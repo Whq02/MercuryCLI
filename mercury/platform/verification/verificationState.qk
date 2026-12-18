@@ -326,3 +326,979 @@ function treeScanStatus(cwd: string): TreeScanStatus uses shell {
   }
   return { state: rec.scans == 0 ? "unknown" : "measured", reason: "", detail: "", fileCount: rec.fileCount, scans: rec.scans, lastScanMs: rec.lastScanMs, minIntervalMs: rec.minIntervalMs, notice: rec.notice }
 }
+
+const EVIDENCE_SCHEMA = 1
+const MAX_RECORDS = 20
+const VERIFIABLE_TTL_MS = 60000
+const VERIFIABLE_NEGATIVE_TTL_MS = 5000
+const MUTATION_TOOLS = ["Edit", "Write", "NotebookEdit", "MultiEdit"]
+const NOOP_COMMAND_HEADS = ["echo", "printf", "true", "false", ":", "cat", "ls", "pwd", "test", "[", "grep", "rg", "head", "tail", "sed", "awk", "wc", "cut", "sort", "uniq", "diff", "cmp", "sleep", "wait"]
+const SAFE_TAIL_HEADS = ["git", "echo", "printf", "true", ":"]
+const PREFIX_HEADS = ["timeout", "nice", "nohup", "stdbuf", "env"]
+const PREFIX_VALUE_OPTIONS = ["-k", "--kill-after", "-s", "--signal", "-n", "--adjustment", "-i", "-o", "-e", "--input", "--output", "--error", "-u", "--unset"]
+const QUOTED = regex.compile("\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'", "")
+const MASKED = regex.compile("\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'|\\\\[^\\n]|\\d*>&\\d*|&>>?", "")
+const CONTROL_OP = regex.compile("&&|\\|\\||;|\\n|&|\\|", "")
+const FD_JOIN = regex.compile("\\d*>&\\d*", "")
+const BOTH_OUT = regex.compile("&>>?", "")
+const SPACES = regex.compile("\\s+", "")
+const DIR_PART = regex.compile("^.*[\\\\/]", "")
+const ASSIGNMENT = regex.compile("^[A-Za-z_][\\w]*=", "")
+const DURATION = regex.compile("^\\d+(?:\\.\\d+)?[smhd]?$", "")
+const PYTHON_HEAD = regex.compile("^(?:python(?:3(?:\\.\\d+)?)?|py)(?:\\.exe)?$", "")
+const PYTHON_FLAG = regex.compile("^-(?:[IBuEsSOd]+|3(?:\\.\\d+)?|[WX].*)$", "")
+const PIPEFAIL = regex.compile("\\bset\\s+(?:-[a-zA-Z]+\\s+)*-[a-zA-Z]*o\\s+pipefail\\b", "")
+const NPM_VERB_RE = regex.compile("\\b(npm|yarn|pnpm|bun)\\s+(?:(?:--prefix|-w|--workspace|-C|--dir|--cwd|cwd|--filter|-F)(?:[=\\s]\\S+)?\\s+)?(?:workspace\\s+\\S+\\s+)?(?:run\\s+)?(test|build|typecheck|lint|check|validate|verify|ci)(?::\\S+)?\\b", "i")
+const MAKE_VERB_RE = regex.compile("\\bmake\\s+(test|build|typecheck|lint|check|validate|verify|ci)\\b", "i")
+const JUST_VERB_RE = regex.compile("\\bjust\\s+(test|build|typecheck|lint|check|validate|verify|ci)\\b", "i")
+const RUNS_NOTHING_RE = regex.compile("(?:^|\\s)(?:--help|-h|-\\?|--version|--list|--list-tests|--listTests|-list|--collect-only|--co|--dry-run|--just-print|--recon|--no-run|--showConfig)(?=[\\s=]|$)", "")
+const HELP_VERB_RE = regex.compile("^\\S+\\s+help(?:\\s|$)", "")
+const MAKE_DRY_RUN_RE = regex.compile("^\\S*make\\s+(?:\\S+\\s+)*-[a-zA-Z]*n[a-zA-Z]*(?:\\s|$)", "")
+const BUN_TYPECHECK = regex.compile("bun run typecheck\\b", "")
+const BUN_BUILD = regex.compile("bun run build\\.ts|bun run build\\b", "")
+const BUN_TEST = regex.compile("\\bbun\\s+(run\\s+)?test\\b|\\bvitest\\b", "")
+const PYTEST = regex.compile("\\bpytest\\b", "i")
+const UNITTEST = regex.compile("(?:^|\\s)(?:python(?:3(?:\\.\\d+)?)?|py)(?:\\.exe)?\\s+(?:-3(?:\\.\\d+)?\\s+)?-m\\s+unittest(?:\\s|$)", "i")
+const PYTHON_TEST = regex.compile("\\bpython3?\\s+\\S*test", "i")
+const GO_BUILD = regex.compile("^(?:\\S*[\\\\/])?go(?:\\.exe)? build \\./\\.\\.\\.$", "")
+const GO_VET = regex.compile("^(?:\\S*[\\\\/])?go(?:\\.exe)? vet \\./\\.\\.\\.$", "")
+const CMAKE_BUILD = regex.compile("^(?:\\S*[\\\\/])?cmake(?:\\.exe)? --build (?!-)[^\\s]+$", "")
+const GO_TEST = regex.compile("\\bgo\\s+test\\b", "i")
+const CARGO = regex.compile("\\bcargo\\s+(test|build|check)\\b", "i")
+const TSC = regex.compile("\\btsc\\b", "")
+const JEST = regex.compile("\\bjest\\b", "i")
+const NODE_TEST = regex.compile("\\bnode\\s+--test\\b", "i")
+const GRADLE = regex.compile("\\bgradlew?\\s+(test|check|build)\\b", "i")
+const MVN = regex.compile("\\bmvn\\s+(?:-\\S+\\s+)*(test|verify|package)\\b", "i")
+const SBT = regex.compile("\\bsbt\\s+test\\b", "i")
+const DOTNET = regex.compile("\\bdotnet\\s+(test|build)\\b", "i")
+const BAZEL = regex.compile("\\bbazel\\s+(test|build)\\b", "i")
+const RAKE = regex.compile("\\brake\\s+(test|spec)\\b", "i")
+const MIX = regex.compile("\\bmix\\s+test\\b", "i")
+const TOX = regex.compile("\\btox\\b(?!\\S)", "i")
+const GODOT = regex.compile("\\bgodot[\\w.-]*(\\s|$)", "i")
+const GODOT_SCRIPT = regex.compile("(?:--script|-s)\\s+(\\S+)", "i")
+const GODOT_HEADLESS = regex.compile("--headless\\b", "i")
+const GODOT_CHECK = regex.compile("--check-only\\b|--validate-only\\b", "i")
+const GREEN_GATE = regex.compile("\\bgreen-?gate\\b", "i")
+const SHELL_SCRIPT = regex.compile("^\\s*(?:bash|sh)\\s+(\\S*(?:test|check|verify|gate|suite|ci|lint)\\S*)", "i")
+const LOCAL_SCRIPT = regex.compile("^\\s*(\\./\\S*(?:test|check|verify|gate|suite|ci|lint)\\S*)", "i")
+const REDIRECTS = regex.compile("(^|\\s)>>?\\s", "")
+const DEVICE_REDIRECT = regex.compile(">{1,2}\\s*['\"]?/(?:dev|proc)/", "")
+const ABSOLUTE_CD = regex.compile("^\\s*cd\\s+['\"]?[/~]", "")
+const PYRIGHT_BIN = regex.compile("(?:^|/)pyright(?:\\.cmd)?$", "")
+const NODE_BIN = regex.compile("(?:^|/)node(?:\\.exe)?$", "")
+
+type VerificationScope = "full-gate" | "typecheck" | "suite" | "proof" | "build" | "artifact-smoke" | "fast" | "test" | "lint" | "check" | "read-back"
+
+type VerificationStart = { treeDigest: string | null, startedAt: int, mutationSeq: int }
+
+type EvidenceRecord = { command: string, ok: bool, scope: VerificationScope, coverage: string, gateId?: string, minRuns?: int, exitCode?: int, ranAt: int, startedAt?: int, treeDigest: string | null, seq: int, inherited?: bool }
+
+type ReceiptState = "verified" | "stale" | "failed" | "unverified"
+
+type EvidenceReceipt = { state: ReceiptState, detail: string, lastEvidence: EvidenceRecord | null, mutationsSinceEvidence: int }
+
+type LatestTool = { dir: string, tree: string | null, seq: int }
+
+type LatestCheck = { command: string, outcome: "ok" | "failed" | "indeterminate" | "info", at: int, resolved: int, selection?: string, tool?: LatestTool }
+
+type CheckProgress = { outstanding: checkCoverage.CheckObservation[], latest: LatestCheck }
+
+type VerificationSnapshot = { state: checkCoverage.VerificationState, detail: string, receipt: EvidenceReceipt, latest: LatestCheck | null, outstanding: checkCoverage.CheckObservation[] }
+
+type OwnerVerification = { mutationSeq: int, lastMutationAt: int | null, sessionRecords: EvidenceRecord[], progress: CheckProgress | null, persistedLoaded: bool, pendingUnknownMutation: bool }
+
+type SavedEvidence = { schema: int, records: EvidenceRecord[], progress?: CheckProgress }
+
+type Verifiable = { verdict: bool, at: int }
+
+type ShellSegment = { text: string, opBefore: "start" | "&&" | "pipe" | "or" | "break" }
+
+type VerifyClassification = { scope: VerificationScope, coverage: string, gateId?: string, minRuns?: int, exitCode?: int }
+
+type VerificationSubscriber = () => void uses files, shell, clock, random, screen fails shell.NotStarted
+
+type EvidenceRecordedSubscriber = (owner: string, record: EvidenceRecord, cwd: string, step: checkCoverage.CheckObservation) => void uses files, shell, clock, random, screen fails shell.NotStarted
+
+let ownerStates: Map<string, OwnerVerification> = new Map()
+let verificationSubscribers: VerificationSubscriber[] = []
+let evidenceSubscribers: EvidenceRecordedSubscriber[] = []
+let verifiableCache: Map<string, Verifiable> = new Map()
+
+door function peekOwnerState(owner: string): OwnerVerification | null {
+  return ownerStates.get(owner)
+}
+
+door function ownerState(owner: string): OwnerVerification {
+  return ownerStates.get(owner) ?? { mutationSeq: 0, lastMutationAt: null, sessionRecords: [], progress: null, persistedLoaded: false, pendingUnknownMutation: false }
+}
+
+door function keepOwnerState(owner: string, state: OwnerVerification) {
+  ownerStates.set(owner, state)
+}
+
+door function subscribeVerification(cb: VerificationSubscriber) {
+  verificationSubscribers.push(cb)
+}
+
+door function verificationListeners(): VerificationSubscriber[] {
+  return verificationSubscribers
+}
+
+door function subscribeEvidenceRecorded(cb: EvidenceRecordedSubscriber) {
+  evidenceSubscribers.push(cb)
+}
+
+door function evidenceListeners(): EvidenceRecordedSubscriber[] {
+  return evidenceSubscribers
+}
+
+door function verifiable(cwd: string): Verifiable | null {
+  return verifiableCache.get(cwd)
+}
+
+door function keepVerifiable(cwd: string, entry: Verifiable) {
+  verifiableCache.set(cwd, entry)
+}
+
+door function forgetMeasured(cwd: string | null) {
+  if (cwd == null) {
+    digestCache = new Map()
+    verifiableCache = new Map()
+    return
+  }
+  digestCache.delete(cwd)
+  verifiableCache.delete(cwd)
+  const known = treeScanRecords.get(cwd)
+  if (known != null && known.rec == null) {
+    treeScanRecords.delete(cwd)
+  }
+}
+
+function effectiveOwner(owner: string | null): string uses files, shell, random {
+  return owner ?? resolveOwner.processMainOwner()
+}
+
+function notify() uses files, shell, clock, random, screen {
+  for (const cb of verificationListeners()) {
+    try {
+      cb()
+    } catch (e: shell.NotStarted) {
+    }
+  }
+}
+
+function treeScanNote(cwd: string): string | null uses shell {
+  const s = treeScanStatus(cwd)
+  if (s.state == "unmeasured") {
+    return `tree unmeasured \u{2014} ${s.detail}`
+  }
+  return s.state == "measured" ? s.notice : null
+}
+
+function evidencePath(cwd: string): string uses files, shell {
+  return paths.join(filesPath.style(), verifyStoreDir(cwd), "evidence.json")
+}
+
+function workspaceEvidencePath(cwd: string): string uses files {
+  return paths.join(filesPath.style(), projectConfig.projectLocalPath(cwd, "verify"), "evidence.json")
+}
+
+function workspaceEvidenceOptIn(): bool uses shell {
+  const v = flagRegistry.flagEnv("MERCURY_WORKSPACE_EVIDENCE")
+  return v == "1" || v == "true"
+}
+
+function savedEvidence(cwd: string): string | null uses files, shell {
+  try {
+    return files.read(evidencePath(cwd))
+  } catch (e: NotFound | Denied) {
+  }
+  try {
+    return files.read(workspaceEvidencePath(cwd))
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function loadPersisted(cwd: string, mut state: OwnerVerification) uses files, shell, clock, random, screen {
+  if (state.persistedLoaded) {
+    return
+  }
+  state.persistedLoaded = true
+  const raw = savedEvidence(cwd)
+  if (raw == null) {
+    return
+  }
+  const parsed = json.parse(raw) catch {
+    return
+  }
+  const schema = wirecore.at(parsed, "schema")
+  const records = wirecore.at(parsed, "records")
+  if (schema == null || schema.kind != "int" || schema.int != EVIDENCE_SCHEMA || records == null || records.kind != "list") {
+    return
+  }
+  const saved = wirecore.at(parsed, "progress")
+  if (saved != null) {
+    try {
+      let progress: CheckProgress = parsed.progress
+      let whole = true
+      for (const row of progress.outstanding) {
+        whole = whole && row.check?.command != null
+      }
+      if (whole) {
+        const tool = progress.latest.tool
+        if (tool != null) {
+          progress.latest.tool = { ...tool, seq: 0 }
+        }
+        state.progress = progress
+      }
+    } catch (e: json.Mismatch) {
+    }
+  }
+  const restored = state.progress != null
+  for (let at = max(0, records.list.length - MAX_RECORDS); at < records.list.length; at += 1) {
+    let kept: EvidenceRecord | null = null
+    try {
+      const record: EvidenceRecord = parsed.records[at]
+      kept = { ...record, seq: 0, inherited: true }
+    } catch (e: json.Mismatch) {
+    }
+    if (kept == null) {
+      continue
+    }
+    state.sessionRecords.push(kept)
+    if (!restored) {
+      const seen = state
+      observeCheck(state, shellCheck(cwd, kept), () => summarizeReceipt(cwd, seen, true).state == "verified", null)
+    }
+  }
+}
+
+function persist(cwd: string, state: OwnerVerification) uses files, shell, clock, random, screen {
+  let records: EvidenceRecord[] = []
+  for (const r of state.sessionRecords.slice(max(0, state.sessionRecords.length - MAX_RECORDS))) {
+    let plain = r
+    plain.inherited = null
+    records.push(plain)
+  }
+  let saved: SavedEvidence = { schema: EVIDENCE_SCHEMA, records }
+  const progress = state.progress
+  if (progress != null) {
+    saved.progress = progress
+  }
+  const payload = json.stringify(saved, 2)
+  try {
+    durablePublish.durableAtomicPublishSync(evidencePath(cwd), payload, {})
+    if (workspaceEvidenceOptIn()) {
+      durablePublish.durableAtomicPublishSync(workspaceEvidencePath(cwd), payload, {})
+    }
+  } catch (e: durablePublish.DurablePublishError) {
+    debugLog.logForDebugging(`[verify] the evidence could not be saved, so a resumed session asks for verification again: Error: ${e.message}`, "warn")
+  }
+}
+
+function markMutation(owner: string | null, changedPaths: string[] | null, cwd: string | null) uses files, shell, clock, random, screen {
+  const who = effectiveOwner(owner)
+  let state = ownerState(who)
+  state.mutationSeq += 1
+  state.lastMutationAt = clock.now()
+  if (changedPaths == null || changedPaths.length == 0) {
+    state.pendingUnknownMutation = true
+  }
+  keepOwnerState(who, state)
+  forgetMeasured(cwd)
+  notify()
+}
+
+function verifyEvidenceEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_VERIFY_EVIDENCE")
+}
+
+function observeCompletedToolCall(toolName: string, input: json.Value, ok: bool, cwd: string, owner: string | null, lifecycle: string | null, code: int | null, pipelineStatus: int[] | null) uses files, shell, clock, random, screen {
+  if (!verifyEvidenceEnabled()) {
+    return
+  }
+  if (ok && MUTATION_TOOLS.includes(toolName)) {
+    const file = wirecore.text(input, "file_path")
+    const filePath = file != "" ? file : wirecore.text(input, "notebook_path")
+    markMutation(owner, filePath != "" ? [filePath] : null, cwd)
+    return
+  }
+  if (toolName == "Bash" || toolName == "PowerShell") {
+    if (lifecycle == "launch") {
+      return
+    }
+    recordShellCommandOutcome(wirecore.text(input, "command"), code ?? (ok ? 0 : 1), cwd, owner, pipelineStatus, null)
+  }
+}
+
+function has(cwd: string, rel: string): bool uses files {
+  files.lstat(paths.join(filesPath.style(), cwd, rel)) catch {
+    return false
+  }
+  return true
+}
+
+function workspaceVerifiable(cwd: string, owner: string | null): bool uses files, shell, clock, random, screen {
+  const state = peekOwnerState(effectiveOwner(owner))
+  if (state != null) {
+    for (const r of state.sessionRecords) {
+      if (r.scope != "read-back") {
+        return true
+      }
+    }
+  }
+  const held = verifiable(cwd)
+  if (held != null && clock.now() - held.at < (held.verdict ? VERIFIABLE_TTL_MS : VERIFIABLE_NEGATIVE_TTL_MS)) {
+    return held.verdict
+  }
+  let verdict = false
+  try {
+    verdict = projectGates.loadDeclaredGates(cwd).length > 0
+  } catch (e: projectGates.GatesUnreadable) {
+    debugLog.logForDebugging(`[verify] declared gates unreadable in ${cwd}, so they are not counted: ${e.message}`, "warn")
+  }
+  if (!verdict && has(cwd, "project.godot")) {
+    verdict = true
+  }
+  if (!verdict && has(cwd, "package.json")) {
+    try {
+      const scripts = wirecore.at(json.parse(files.read(paths.join(filesPath.style(), cwd, "package.json"))), "scripts")
+      for (const k of ["test", "typecheck", "verify", "check", "lint"]) {
+        const script = wirecore.at(scripts, k)
+        verdict = verdict || (script != null && script.kind == "string")
+      }
+    } catch (e: NotFound | Denied | json.BadJson) {
+    }
+  }
+  if (!verdict) {
+    for (const rel of ["vitest.config.ts", "vitest.config.js", "jest.config.ts", "jest.config.js", "Makefile"]) {
+      verdict = verdict || has(cwd, rel)
+    }
+  }
+  keepVerifiable(cwd, { verdict, at: clock.now() })
+  return verdict
+}
+
+function stripQuotedShellArgs(text: string): string {
+  return regex.replace(QUOTED, text, "\"\"")
+}
+
+function baseName(token: string): string {
+  return regex.replace(DIR_PART, token, "")
+}
+
+function stripVerificationPrefixes(segment: string): string {
+  let tokens = regex.split(SPACES, segment.trim())
+  while (tokens.length > 0) {
+    const head = baseName(tokens[0]).toLowerCase()
+    if (regex.test(ASSIGNMENT, tokens[0])) {
+      tokens = tokens.slice(1)
+      continue
+    }
+    if (!PREFIX_HEADS.includes(head)) {
+      break
+    }
+    tokens = tokens.slice(1)
+    while (tokens.length > 0 && tokens[0].startsWith("-")) {
+      const option = tokens[0]
+      tokens = tokens.slice(1)
+      if (option == "--") {
+        break
+      }
+      if (PREFIX_VALUE_OPTIONS.includes(option)) {
+        tokens = tokens.slice(1)
+      }
+    }
+    if (head == "timeout") {
+      if (tokens.length == 0 || !regex.test(DURATION, tokens[0])) {
+        return segment.trim()
+      }
+      tokens = tokens.slice(1)
+    }
+  }
+  if (tokens.length > 0 && regex.test(PYTHON_HEAD, baseName(tokens[0]))) {
+    while (tokens.length > 1 && regex.test(PYTHON_FLAG, tokens[1])) {
+      const flag = tokens[1]
+      tokens = [tokens[0], ...tokens.slice(flag == "-W" || flag == "-X" ? 3 : 2)]
+    }
+  }
+  return tokens.join(" ")
+}
+
+function leadingShellCommandToken(segment: string): string {
+  const tokens = regex.split(SPACES, stripVerificationPrefixes(segment))
+  return baseName(tokens.length > 0 ? tokens[0] : "").toLowerCase()
+}
+
+function splitRawShellControlOps(command: string): ShellSegment[] {
+  let masked = ""
+  let at = 0
+  for (const m of regex.all(MASKED, command)) {
+    masked += command.slice(at, m.start) + repeat(" ", m.end - m.start).join("")
+    at = m.end
+  }
+  masked += command.slice(at)
+  let segments: ShellSegment[] = []
+  let opBefore: ShellSegment["opBefore"] = "start"
+  let start = 0
+  for (const m of regex.all(CONTROL_OP, masked)) {
+    const text = command.slice(start, m.start)
+    if (text.trim() != "") {
+      segments.push({ text, opBefore })
+    }
+    const op = masked.slice(m.start, m.end)
+    opBefore = op == "&&" ? "&&" : op == "|" ? "pipe" : op == "||" ? "or" : "break"
+    start = m.end
+  }
+  const text = command.slice(start)
+  if (text.trim() != "") {
+    segments.push({ text, opBefore })
+  }
+  return segments
+}
+
+function splitShellControlOps(command: string): ShellSegment[] {
+  let out: ShellSegment[] = []
+  for (const segment of splitRawShellControlOps(command)) {
+    out.push({ opBefore: segment.opBefore, text: regex.replace(BOTH_OUT, regex.replace(FD_JOIN, stripQuotedShellArgs(segment.text), ">"), ">") })
+  }
+  return out
+}
+
+function pipefailActiveBefore(segments: ShellSegment[], i: int): bool {
+  for (let j = 0; j < i; j += 1) {
+    if (regex.test(PIPEFAIL, segments[j].text)) {
+      return true
+    }
+  }
+  return false
+}
+
+function verifyPatternFault(): string | null uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_VERIFY_PATTERN") ?? ""
+  if (raw == "") {
+    return null
+  }
+  try {
+    regex.compile(raw, "i")
+    return null
+  } catch (e: regexparse.BadPattern) {
+    return `Invalid regular expression: /${raw}/i: ${e.reason}`
+  } catch (e: regexprog.TooBig) {
+    return `Invalid regular expression: /${raw}/i: Regular expression too large`
+  }
+}
+
+function matchesProjectVerifyPattern(c: string): bool uses files, shell, clock, random, screen {
+  const raw = flagRegistry.flagEnv("MERCURY_VERIFY_PATTERN") ?? ""
+  if (raw == "") {
+    return false
+  }
+  try {
+    return regex.test(regex.compile(raw, "i"), c)
+  } catch (e: regexparse.BadPattern) {
+    debugLog.logForDebugging(`[verify] invalid MERCURY_VERIFY_PATTERN (Invalid regular expression: /${raw}/i: ${e.reason})`, "warn")
+  } catch (e: regexprog.TooBig) {
+    debugLog.logForDebugging(`[verify] invalid MERCURY_VERIFY_PATTERN (Invalid regular expression: /${raw}/i: Regular expression too large)`, "warn")
+  }
+  return false
+}
+
+function verifyPatternNote(): string | null uses shell {
+  const fault = verifyPatternFault()
+  return fault == null ? null : `MERCURY_VERIFY_PATTERN is not a valid regular expression (${fault}); fix it so matching commands count as verification.`
+}
+
+function verbScope(verb: string): VerificationScope {
+  const v = verb.toLowerCase()
+  if (v == "test") {
+    return "test"
+  }
+  if (v == "typecheck") {
+    return "typecheck"
+  }
+  if (v == "build") {
+    return "build"
+  }
+  return v == "lint" ? "lint" : "check"
+}
+
+function runsNothing(command: string): bool {
+  return regex.test(RUNS_NOTHING_RE, command) || regex.test(HELP_VERB_RE, command) || regex.test(MAKE_DRY_RUN_RE, command)
+}
+
+function firstGroup(re: regex.Regex, text: string, k: int): string {
+  const found = regex.find(re, text, 0)
+  return found == null ? "" : regex.group(found, text, k) ?? ""
+}
+
+function verbOf(re: regex.Regex, c: string, tool: string): VerifyClassification | null {
+  const verb = firstGroup(re, c, 1)
+  return verb == "" ? null : { scope: verbScope(verb), coverage: `${tool} ${verb.toLowerCase()}` }
+}
+
+function classifyVerifySegment(segment: string, cwd: string | null): VerifyClassification | null uses files, shell, clock, random, screen {
+  const c = stripVerificationPrefixes(segment)
+  if (c == "" || NOOP_COMMAND_HEADS.includes(leadingShellCommandToken(c))) {
+    return null
+  }
+  if (cwd != null) {
+    try {
+      const declared = projectGates.matchDeclaredGate(c, cwd)
+      if (declared != null) {
+        return { scope: declared.scope, coverage: declared.coverage, gateId: declared.gateId, minRuns: declared.minRuns }
+      }
+    } catch (e: projectGates.GatesUnreadable) {
+      debugLog.logForDebugging(`[verify] declared gates unreadable in ${cwd}: ${e.message}`, "warn")
+    }
+  }
+  if (runsNothing(c)) {
+    return null
+  }
+  if (regex.test(BUN_TYPECHECK, c)) {
+    return { scope: "typecheck", coverage: "typecheck" }
+  }
+  if (regex.test(BUN_BUILD, c)) {
+    return { scope: "build", coverage: "real artifact build" }
+  }
+  if (regex.test(BUN_TEST, c)) {
+    return { scope: "test", coverage: "test run" }
+  }
+  const npm = regex.find(NPM_VERB_RE, c, 0)
+  if (npm != null) {
+    const runner = regex.group(npm, c, 1) ?? ""
+    const verb = regex.group(npm, c, 2) ?? ""
+    if (runner != "" && verb != "") {
+      return { scope: verbScope(verb), coverage: `${runner.toLowerCase()} ${verb.toLowerCase()}` }
+    }
+  }
+  if (regex.test(PYTEST, c)) {
+    return { scope: "test", coverage: "pytest" }
+  }
+  if (regex.test(UNITTEST, c)) {
+    return { scope: "test", coverage: "python unittest" }
+  }
+  if (regex.test(PYTHON_TEST, c)) {
+    return { scope: "test", coverage: "python test run" }
+  }
+  if (regex.test(GO_BUILD, c)) {
+    return { scope: "build", coverage: "go build" }
+  }
+  if (regex.test(GO_VET, c)) {
+    return { scope: "lint", coverage: "go vet" }
+  }
+  if (regex.test(CMAKE_BUILD, c)) {
+    return { scope: "build", coverage: "cmake --build" }
+  }
+  if (regex.test(GO_TEST, c)) {
+    return { scope: "test", coverage: "go test" }
+  }
+  const cargo = verbOf(CARGO, c, "cargo")
+  if (cargo != null) {
+    return cargo
+  }
+  if (regex.test(TSC, c)) {
+    return { scope: "typecheck", coverage: "tsc" }
+  }
+  if (regex.test(JEST, c)) {
+    return { scope: "test", coverage: "jest" }
+  }
+  const make = verbOf(MAKE_VERB_RE, c, "make")
+  if (make != null) {
+    return make
+  }
+  if (regex.test(NODE_TEST, c)) {
+    return { scope: "test", coverage: "node --test" }
+  }
+  const just = verbOf(JUST_VERB_RE, c, "just")
+  if (just != null) {
+    return just
+  }
+  const gradle = verbOf(GRADLE, c, "gradle")
+  if (gradle != null) {
+    return gradle
+  }
+  const mvn = firstGroup(MVN, c, 1)
+  if (mvn != "") {
+    return { scope: mvn.toLowerCase() == "test" ? "test" : "check", coverage: `mvn ${mvn.toLowerCase()}` }
+  }
+  if (regex.test(SBT, c)) {
+    return { scope: "test", coverage: "sbt test" }
+  }
+  const dotnet = verbOf(DOTNET, c, "dotnet")
+  if (dotnet != null) {
+    return dotnet
+  }
+  const bazel = verbOf(BAZEL, c, "bazel")
+  if (bazel != null) {
+    return bazel
+  }
+  if (regex.test(RAKE, c)) {
+    return { scope: "test", coverage: "rake test" }
+  }
+  if (regex.test(MIX, c)) {
+    return { scope: "test", coverage: "mix test" }
+  }
+  if (regex.test(TOX, c)) {
+    return { scope: "test", coverage: "tox" }
+  }
+  if (regex.test(GODOT, c)) {
+    const script = firstGroup(GODOT_SCRIPT, c, 1)
+    if (regex.test(GODOT_HEADLESS, c) && script != "") {
+      return { scope: "test", coverage: `godot headless ${script}` }
+    }
+    if (regex.test(GODOT_CHECK, c)) {
+      return { scope: "check", coverage: "godot parse check" }
+    }
+  }
+  if (regex.test(GREEN_GATE, c)) {
+    return { scope: "check", coverage: "green-gate runner" }
+  }
+  const shellScript = firstGroup(SHELL_SCRIPT, c, 1)
+  const script = shellScript != "" ? shellScript : firstGroup(LOCAL_SCRIPT, c, 1)
+  if (script != "") {
+    return { scope: "check", coverage: `project script ${script}` }
+  }
+  if (matchesProjectVerifyPattern(c)) {
+    return { scope: "check", coverage: "project verify pattern (MERCURY_VERIFY_PATTERN)" }
+  }
+  return null
+}
+
+function classifyDeclaredCheck(command: string): VerifyClassification | null uses files, shell, clock, random, screen {
+  const cls = classifyVerifySegment(stripQuotedShellArgs(command), null)
+  return cls == null ? null : { scope: cls.scope, coverage: cls.coverage }
+}
+
+function safeTailSegment(segment: string): bool {
+  if (regex.test(REDIRECTS, segment) && !regex.test(DEVICE_REDIRECT, segment)) {
+    return false
+  }
+  return SAFE_TAIL_HEADS.includes(leadingShellCommandToken(segment))
+}
+
+function pyrightJsonCheck(command: string): bool {
+  if (!command.endsWith(" --outputjson")) {
+    return false
+  }
+  const parsed = shellQuote.tryParseShellCommand(command)
+  if (!parsed.success) {
+    return false
+  }
+  let words: string[] = []
+  for (const token of parsed.tokens) {
+    if (token.kind != "word") {
+      return false
+    }
+    words.push(token.text.split("\\").join("/"))
+  }
+  if (words.length < 2 || words[0] == "" || words[words.length - 1] != "--outputjson") {
+    return false
+  }
+  const bin = words[0]
+  const args = words.slice(1, words.length - 1)
+  if (regex.test(PYRIGHT_BIN, bin)) {
+    return args.length == 0
+  }
+  if (!regex.test(NODE_BIN, bin)) {
+    return false
+  }
+  if (args.length == 1) {
+    return args[0].endsWith("/pyright/index.js")
+  }
+  return args.length == 4 && args[0].endsWith("/pyright/launch.cjs") && args[1].endsWith("/pyright/pyright.pack") && args[3] == "index.js"
+}
+
+function recordedPipelineExit(segments: ShellSegment[], i: int, pipelineStatus: int[] | null): int | null {
+  if (pipelineStatus == null || segments[i].opBefore == "pipe" || i + 1 >= segments.length || pipelineStatus.length != segments.length - i) {
+    return null
+  }
+  for (const segment of segments.slice(i + 1)) {
+    if (segment.opBefore != "pipe") {
+      return null
+    }
+  }
+  for (const code of pipelineStatus) {
+    if (code < 0) {
+      return null
+    }
+  }
+  return pipelineStatus[0]
+}
+
+function verifyExitPropagates(segments: ShellSegment[], i: int): bool uses files, shell, clock, random, screen {
+  const pipefail = pipefailActiveBefore(segments, i)
+  for (let j = i + 1; j < segments.length; j += 1) {
+    const op = segments[j].opBefore
+    if (op == "pipe" && pipefail) {
+      continue
+    }
+    if (op != "&&") {
+      return false
+    }
+    if (classifyVerifySegment(segments[j].text, null) == null && !safeTailSegment(segments[j].text)) {
+      return false
+    }
+  }
+  return true
+}
+
+function classifyVerificationCommand(command: string, cwd: string | null, code: int | null, pipelineStatus: int[] | null): VerifyClassification | null uses files, shell, clock, random, screen {
+  if (pyrightJsonCheck(command)) {
+    return { scope: "typecheck", coverage: "pyright" }
+  }
+  const segments = splitShellControlOps(command)
+  for (let i = 0; i < segments.length; i += 1) {
+    const cls = classifyVerifySegment(segments[i].text, cwd)
+    if (cls == null) {
+      continue
+    }
+    let guarded = false
+    let chained = false
+    for (let j = 0; j <= i; j += 1) {
+      const seg = segments[j]
+      guarded = guarded || seg.opBefore == "or" || (j < i && regex.test(ABSOLUTE_CD, seg.text))
+      chained = chained || seg.opBefore == "&&"
+    }
+    if (guarded) {
+      continue
+    }
+    const pipelineExit = recordedPipelineExit(segments, i, pipelineStatus)
+    if (pipelineExit != null) {
+      if (code != null && code != 0 && chained) {
+        continue
+      }
+      return { ...cls, exitCode: pipelineExit }
+    }
+    if (verifyExitPropagates(segments, i)) {
+      return cls
+    }
+  }
+  return null
+}
+
+function shellCheck(cwd: string, record: EvidenceRecord): checkCoverage.CheckObservation {
+  let check: checkCoverage.CheckTarget = { dir: cwd, tree: record.treeDigest, scope: record.scope, command: record.command }
+  if (record.scope != "read-back") {
+    check.tool = "Bash"
+  }
+  const startedAt = record.startedAt
+  if (startedAt != null) {
+    check.startedAt = startedAt
+  }
+  const gateId = record.gateId
+  const minRuns = record.minRuns
+  if (gateId != null && minRuns != null && minRuns > 1) {
+    check.gate = { id: gateId, minRuns }
+  }
+  return { kind: record.scope == "test" || record.scope == "suite" ? "test" : record.scope == "build" ? "build" : "verify", at: record.ranAt, outcome: record.ok ? "ok" : "failed", check }
+}
+
+function observeCheck(mut state: OwnerVerification, step: checkCoverage.CheckObservation, current: () => bool uses files, shell, clock, random, screen, tool: LatestTool | null) uses files, shell, clock, random, screen {
+  const check = step.check
+  const command = check == null ? null : check.command
+  if (check == null || command == null || command == "" || step.outcome == "info") {
+    return
+  }
+  const prior = state.progress
+  const pending: checkCoverage.CheckObservation[] = prior == null ? [] : prior.outstanding
+  const reconciled = checkCoverage.reconcileChecks(pending, step, row => row, current)
+  const scope = check.scope
+  const selection = checkCoverage.selectionNote(check) ?? (scope != null && (scope == "combined" || scope.startsWith("fold:")) ? "combined checks only" : null)
+  let latest: LatestCheck = { command, outcome: step.outcome, at: step.at, resolved: reconciled.resolved }
+  if (selection != null) {
+    latest.selection = selection
+  }
+  if (tool != null) {
+    latest.tool = tool
+  }
+  state.progress = { outstanding: reconciled.outstanding, latest }
+}
+
+function recordToolCheck(cwd: string, owner: string, step: checkCoverage.CheckObservation) uses files, shell, clock, random, screen {
+  const check = step.check
+  if (!verifyEvidenceEnabled() || check == null || (check.command ?? "") == "" || step.outcome == "info") {
+    return
+  }
+  let state = ownerState(owner)
+  loadPersisted(cwd, state)
+  const mutatedAt = state.lastMutationAt
+  const current = mutatedAt == null || (check.startedAt ?? step.at) >= mutatedAt
+  observeCheck(state, step, () => current, { dir: check.dir, tree: check.tree, seq: current ? state.mutationSeq : state.mutationSeq - 1 })
+  keepOwnerState(owner, state)
+  persist(cwd, state)
+  notify()
+}
+
+function captureVerificationStart(command: string, cwd: string, owner: string | null): VerificationStart | null uses files, shell, clock, random, screen {
+  if (!verifyEvidenceEnabled() || classifyVerificationCommand(command, cwd, null, null) == null) {
+    return null
+  }
+  return { treeDigest: computeWorkingTreeDigest(cwd, true), startedAt: clock.now(), mutationSeq: ownerState(effectiveOwner(owner)).mutationSeq }
+}
+
+function recordEvidence(cwd: string, command: string, ok: bool, cls: VerifyClassification, owner: string | null, start: VerificationStart | null) uses files, shell, clock, random, screen {
+  const who = effectiveOwner(owner)
+  let state = ownerState(who)
+  loadPersisted(cwd, state)
+  let record: EvidenceRecord = { command, ok, scope: cls.scope, coverage: cls.coverage, ranAt: clock.now(), treeDigest: start != null ? start.treeDigest : computeWorkingTreeDigest(cwd, true), seq: start != null ? start.mutationSeq : state.mutationSeq }
+  const gateId = cls.gateId
+  if (gateId != null) {
+    record.gateId = gateId
+  }
+  const minRuns = cls.minRuns
+  if (minRuns != null) {
+    record.minRuns = minRuns
+  }
+  const exitCode = cls.exitCode
+  if (exitCode != null) {
+    record.exitCode = exitCode
+  }
+  if (start != null) {
+    record.startedAt = start.startedAt
+  }
+  state.pendingUnknownMutation = false
+  state.sessionRecords.push(record)
+  if (state.sessionRecords.length > MAX_RECORDS) {
+    state.sessionRecords = state.sessionRecords.slice(state.sessionRecords.length - MAX_RECORDS)
+  }
+  const step = shellCheck(cwd, record)
+  const seen = state
+  observeCheck(state, step, () => summarizeReceipt(cwd, seen, false).state == "verified", null)
+  keepOwnerState(who, state)
+  persist(cwd, state)
+  for (const cb of evidenceListeners()) {
+    try {
+      cb(who, record, cwd, step)
+    } catch (e: shell.NotStarted) {
+    }
+  }
+  notify()
+}
+
+function recordShellCommandOutcome(command: string, exitCode: int, cwd: string, owner: string | null, pipelineStatus: int[] | null, start: VerificationStart | null) uses files, shell, clock, random, screen {
+  if (!verifyEvidenceEnabled()) {
+    return
+  }
+  const cls = classifyVerificationCommand(command, cwd, exitCode, pipelineStatus)
+  if (cls != null) {
+    recordEvidence(cwd, command, (cls.exitCode ?? exitCode) == 0, cls, owner, start)
+  }
+}
+
+function evidenceRecordsFor(owner: string | null): EvidenceRecord[] uses files, shell, random {
+  const state = peekOwnerState(effectiveOwner(owner))
+  let out: EvidenceRecord[] = []
+  if (state != null) {
+    for (const r of state.sessionRecords) {
+      if (r.inherited != true) {
+        out.push(r)
+      }
+    }
+  }
+  return out
+}
+
+function commandLabel(command: string): string {
+  const text = regex.replace(SPACES, command, " ").trim()
+  return text.length > 120 ? `${text.slice(0, 119)}\u{2026}` : text
+}
+
+function ageLabel(t: int): string uses clock {
+  const s = max(0, (clock.now() - t + 500) / 1000)
+  if (s < 90) {
+    return `${s}s ago`
+  }
+  if (s < 5400) {
+    return `${(s + 30) / 60}m ago`
+  }
+  return `${(s + 1800) / 3600}h ago`
+}
+
+function summarizeReceipt(cwd: string, state: OwnerVerification, skipDigest: bool): EvidenceReceipt uses files, shell, clock, random, screen {
+  const records = state.sessionRecords
+  const last = records.length > 0 ? records[records.length - 1] : null
+  const mutations = state.mutationSeq - (last == null ? 0 : last.seq)
+  if (last == null) {
+    return { lastEvidence: null, mutationsSinceEvidence: mutations, state: "unverified", detail: mutations > 0 ? `${mutations} mutation(s) this session \u{2014} no verification evidence yet` : "no verification evidence for this tree yet" }
+  }
+  const label = last.scope == "read-back" ? last.coverage : commandLabel(last.command)
+  if (!last.ok) {
+    return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "failed", detail: `latest: ${label} failed (${ageLabel(last.ranAt)})${mutations > 0 ? ` \u{b7} ${mutations} mutation(s) since` : ""}` }
+  }
+  if (mutations > 0) {
+    return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "stale", detail: `${mutations} mutation(s) after the last evidence (${label}, ${ageLabel(last.ranAt)})` }
+  }
+  const need = last.minRuns ?? 1
+  if (last.gateId != null && need > 1) {
+    let got = 0
+    for (let i = records.length - 1; i >= 0; i -= 1) {
+      const r = records[i]
+      if (r.gateId != last.gateId) {
+        continue
+      }
+      if (!r.ok || r.seq != last.seq) {
+        break
+      }
+      got += 1
+    }
+    if (got < need) {
+      return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "stale", detail: `soak ${got}/${need} \u{2014} ${last.coverage} needs ${need} green runs on this tree` }
+    }
+  }
+  if (!skipDigest && last.treeDigest != null) {
+    const current = computeWorkingTreeDigest(cwd, true)
+    if (current != null && current != last.treeDigest) {
+      return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "stale", detail: `tree changed since the last evidence (${label}, ${ageLabel(last.ranAt)})` }
+    }
+  }
+  return { lastEvidence: last, mutationsSinceEvidence: mutations, state: "verified", detail: `latest: ${label} passed (${ageLabel(last.ranAt)})` }
+}
+
+function verificationSummary(cwd: string, skipDigest: bool, owner: string | null): VerificationSnapshot uses files, shell, clock, random, screen {
+  const who = effectiveOwner(owner)
+  let state = ownerState(who)
+  loadPersisted(cwd, state)
+  keepOwnerState(who, state)
+  const receipt = summarizeReceipt(cwd, state, skipDigest)
+  const progress = state.progress
+  const latest = progress == null ? null : progress.latest
+  const outstanding: checkCoverage.CheckObservation[] = progress == null ? [] : progress.outstanding
+  let status: checkCoverage.VerificationState = receipt.state
+  let notes: string[] = []
+  const tool = latest == null ? null : latest.tool
+  if (latest != null && tool != null) {
+    const current = !skipDigest && tool.tree != null && tool.dir == cwd ? computeWorkingTreeDigest(cwd, true) : null
+    const stale = tool.seq != state.mutationSeq || (current != null && current != tool.tree)
+    status = latest.outcome == "failed" ? "failed" : latest.outcome == "indeterminate" ? "partial" : stale ? "stale" : "verified"
+    notes.push(`latest: ${commandLabel(latest.command)} ${latest.outcome == "ok" ? "passed" : latest.outcome} (${ageLabel(latest.at)})`)
+    if (stale) {
+      notes.push("files changed since the check started")
+    }
+  } else {
+    notes.push(receipt.detail)
+  }
+  const selection = latest == null ? null : latest.selection
+  if (selection != null && selection != "") {
+    notes.push(selection)
+  }
+  if (latest != null && latest.resolved > 0) {
+    notes.push(checkCoverage.resolutionNote(latest.resolved))
+  }
+  if (outstanding.length > 0) {
+    const first = outstanding[0].check?.command ?? ""
+    notes.push(`${outstanding.length} unresolved${first != "" ? `: ${commandLabel(first)}` : ""}`)
+  }
+  if (status == "verified" && (outstanding.length > 0 || (selection != null && selection != ""))) {
+    status = "partial"
+  }
+  for (const note of [treeScanNote(cwd), verifyPatternNote()]) {
+    if (note != null && note != "") {
+      notes.push(note)
+    }
+  }
+  return { state: status, detail: notes.filter(note => note != "").join(" \u{b7} "), receipt, latest, outstanding }
+}

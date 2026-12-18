@@ -70,7 +70,7 @@ function sameCheck(a: CheckObservation, b: CheckObservation): bool {
   return a.kind == b.kind && x?.command == y?.command && x?.dir == y?.dir && x?.scope == y?.scope && json.stringify(x?.tests ?? null) == json.stringify(y?.tests ?? null)
 }
 
-function reconcileChecks<T>(pending: T[], given: T, seen: (row: T) => CheckObservation, current: () => bool uses files, shell, clock, random, screen): Reconciled<T> uses files, shell, clock, random, screen {
+function reconcileChecks<T, D, F>(pending: T[], given: T, seen: (row: T) => CheckObservation, current: () => bool uses D fails F): Reconciled<T> uses D fails F {
   const step = seen(given)
   if (step.outcome == "failed" || step.outcome == "indeterminate") {
     let outstanding = pending.slice()

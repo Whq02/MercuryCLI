@@ -213,7 +213,7 @@ src/platform/settings/unknownKeyRemoval.ts -> mercury/platform/settings/unknownK
 src/platform/settings/validateSettingsEdit.ts -> mercury/platform/settings/validateSettingsEdit.qk
 src/platform/logs/errorLog.ts -> mercury/platform/logs/errorLog.qk (getListingDisplayTitle; logError's sinks, MCP logs and API request capture wait)
 src/platform/verification/scanCeiling.ts -> mercury/platform/verification/scanCeiling.qk
-src/platform/verification/verificationState.ts -> mercury/platform/verification/verificationState.qk (the working tree's digest and its scan record; evidence records, check classification and the verification summary are not ported yet)
+src/platform/verification/verificationState.ts -> mercury/platform/verification/verificationState.qk (git's fact cache is not here, so markGitTreeSuspect has nothing to mark)
 src/platform/shell/bash/ast.ts -> mercury/platform/shell/bash/bashAst.qk (named bashAst: the compiler has an ast namespace)
 src/platform/host-os/wards.ts -> mercury/platform/host-os/wardHost.qk (named wardHost: permissions/wards/wards holds the name wards)
 src/platform/secrets/secretScanner.ts -> mercury/platform/secrets/secretScanner.qk
