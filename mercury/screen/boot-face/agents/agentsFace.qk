@@ -1,0 +1,152 @@
+const AGENT_FACE_LEGEND = "\u{2191}\u{2193} move \u{b7} \u{21b5} edit \u{b7} n new \u{b7} x on/off \u{b7} \u{232b} delete \u{b7} u trash \u{b7} esc back"
+const AGENT_FACE_LEGEND_FORM = "\u{2191}\u{2193} move \u{b7} \u{21b5} edit field \u{b7} g generate \u{b7} s save \u{b7} \u{232b} clear \u{b7} esc back"
+const AGENT_FACE_LEGEND_PROMPT = "type \u{b7} \u{21b5} apply \u{b7} esc cancel"
+const AGENT_FACE_LEGEND_PICK = "\u{2191}\u{2193} move \u{b7} \u{21b5} pick \u{b7} esc back"
+const AGENT_FACE_LEGEND_TRASH = "\u{2191}\u{2193} move \u{b7} \u{21b5} restore \u{b7} esc back"
+const AGENT_FACE_LEGEND_CONFIRM = "y / \u{21b5} delete (recoverable) \u{b7} n / esc cancel"
+const BODY_CAP = 20000
+const TEXT_CAP = 4096
+
+function entryIn(label: string, group: string, groupTitle: string, summary: string, valueLabel: string, valueIsDefault: bool, inert: bool): splashCore.BootMenuEntry {
+  return { label, detailLabel: null, group, groupTitle, summary, valueLabel, valueIsDefault, pinnedVal: null, detail: null, detailExtra: [], inert, warn: null }
+}
+
+function entry(label: string, group: string, summary: string, valueLabel: string, valueIsDefault: bool, inert: bool): splashCore.BootMenuEntry {
+  return entryIn(label, group, group, summary, valueLabel, valueIsDefault, inert)
+}
+
+function lastTwo(path: string): string {
+  const parts = path.split("\\").join("/").split("/")
+  return parts.slice(max(0, parts.length - 2)).join("/")
+}
+
+function agentFaceEntryOf(row: studioData.StudioRow): splashCore.BootMenuEntry {
+  const bad = row.invalid
+  const agent = row.agent
+  if (row.kind == "invalid" || agent == null) {
+    return entry(`invalid: ${lastTwo(bad?.path ?? "")}`, "needs attention", bad?.error ?? "", "unreadable", false, false)
+  }
+  const disabled = agent.disabled ?? false
+  const group = agentsUtils.getAgentSourceDisplayName(agent.source)
+  const value = disabled ? "off" : `${agent.model ?? "inherit"}${agent.operatorOverride != null ? " (override)" : ""}${row.shadowed ? " \u{b7} shadowed" : ""}`
+  return entry(agent.agentType, group, agent.whenToUse.split("\n").join(" "), value, !disabled && agent.operatorOverride == null && !row.shadowed, false)
+}
+
+function fileLine(agent: agentDefinition.AgentDefinition): string {
+  const path = agent.filePath
+  if (path != null) {
+    return path
+  }
+  return agent.source == "built-in" ? "built-in (no file)" : agent.source == "extension" ? `extension: ${agent.extensionName ?? "?"}` : "in-memory (--agent-defs flag)"
+}
+
+function agentFaceDetailLines(row: studioData.StudioRow, estate: Map<string, agentResolver.AgentEstateEntry>, eff: agentResolver.EffectiveAgentRuntime | null, availabilityNote: string | null): string[] {
+  const bad = row.invalid
+  const agent = row.agent
+  if (row.kind == "invalid" || agent == null) {
+    return ["invalid definition", "", bad?.path ?? "", bad?.error ?? "", "", "the file stays visible until it parses \u{2014}", "fix it in your editor; the roster repaints", "as it lands on disk."]
+  }
+  let lines = [`${agent.agentType}${agent.disabled ?? false ? " (disabled)" : ""}`, "", fileLine(agent), `scope: ${agentsUtils.getAgentSourceDisplayName(agent.source)}`]
+  if (eff != null) {
+    const intent = eff.effortIntent
+    const effortLine = intent != null ? `effort: ${intent} \u{2192} ${eff.effort.label}` : eff.effort.supportsEffort && eff.effort.label == "default" ? "effort: session" : `effort: session \u{2192} ${eff.effort.label}`
+    lines.push(`model: ${eff.modelIntent} \u{2192} ${eff.model}${eff.modelIntent == "inherit" ? " (your session's model)" : ""}`)
+    lines.push(effortLine)
+    if (availabilityNote != null) {
+      lines.push(`availability: ${availabilityNote} \u{2014} Logins signs in`)
+    }
+    const tools = eff.tools
+    if (tools != null) {
+      lines.push(tools.readOnly ? `tools: ${scoutPolicy.SCOUT_TOOLS_DESCRIPTION}` : tools.hasWildcard ? "tools: all (MCP tools join at session time)" : `tools: ${tools.validTools.length} of the base roster${tools.invalidTools.length > 0 ? ` \u{b7} unknown: ${tools.invalidTools.join(", ")}` : ""}`)
+    }
+  }
+  const skills = agent.skills ?? []
+  if (skills.length > 0) {
+    lines.push(`skills: ${skills.join(", ")}`)
+  }
+  const memory = agent.memory ?? ""
+  if (memory != "") {
+    lines.push(`memory: ${memory}`)
+  }
+  const found = estate.get(agent.agentType)
+  if (found != null && found.candidates.length > 1) {
+    lines.push("")
+    lines.push("shadow chain:")
+    for (const c of found.candidates) {
+      lines.push(`  ${c.winner ? "\u{25cf} wins" : `\u{25cc} ${c.shadowReason != "" ? c.shadowReason : "shadowed"}`} \u{2014} ${agentsUtils.getAgentSourceDisplayName(c.agent.source)}`)
+    }
+  }
+  return lines
+}
+
+type FaceCounts = { active: int, disabled: int, issues: int }
+
+function agentFaceSummaryRows(counts: FaceCounts): splashCore.BootMenuSummaryRow[] {
+  return [
+    { key: "Agents", value: `${counts.active} active \u{b7} ${counts.disabled} off`, tone: "" },
+    { key: "Issues", value: counts.issues > 0 ? `${counts.issues} need attention` : "none", tone: "" },
+    { key: "Applies", value: "\u{25cf} live sessions see new agents", tone: "teal" }
+  ]
+}
+
+function agentFaceStatusLine(counts: FaceCounts): string {
+  return `${counts.active} agent${counts.active == 1 ? "" : "s"} active \u{2014} a create lands in every session, running ones included`
+}
+
+function agentDeleteConfirmLines(agent: agentDefinition.AgentDefinition): string[] {
+  return ["delete agent", "", `delete ${agent.agentType}?`, "", "the file moves to the recovery area \u{2014}", "never a permanent unlink; 'u' on the", "library restores it.", "", agent.filePath ?? ""]
+}
+
+function agentTrashEntryOf(trashed: agentStore.AgentTrashEntry): splashCore.BootMenuEntry {
+  return entry(trashed.agentType, "recovery area", `deleted ${trashed.deletedAt.slice(0, 16)} \u{b7} was ${trashed.originalPath}`, "restorable", true, false)
+}
+
+function agentFormRowIds(mode: "create" | "edit"): string[] {
+  return mode == "create" ? ["destination", ...studioEditorModel.FIELD_IDS] : studioEditorModel.FIELD_IDS
+}
+
+function agentFormEntryOf(id: string, editor: studioEditorModel.Editor): splashCore.BootMenuEntry {
+  if (id == "destination") {
+    return entry("destination", "agent form", "where the definition file lands \u{2014} the project repo or your personal home.", editor.scope, editor.scope == "project", false)
+  }
+  return entry(studioEditorModel.labelOf(id), "agent form", "", studioEditorModel.fieldValueLabel(editor.doc, id), false, false)
+}
+
+function agentFormDetailLines(editor: studioEditorModel.Editor, validation: studioEditorModel.StudioValidation, destination: string, effectiveLine: string | null): string[] {
+  if (editor.recoverOffer != null) {
+    return ["unsaved draft found", "", "an unsaved draft from a previous session", "exists for this target.", "", "y / \u{21b5} recover it \u{b7} n discard it"]
+  }
+  if (editor.conflict != null) {
+    return ["revision conflict", "", "the file changed on disk while you edited.", "", "L load theirs + re-apply your edits", "esc keep editing (save will keep refusing)"]
+  }
+  if (editor.busy) {
+    return [editor.mode == "create" ? "create agent" : "edit agent", "", "\u{25d3} working \u{2026} (esc cancels generation)"]
+  }
+  let lines = [editor.mode == "create" ? "create agent" : `edit ${editor.doc.fields.name}`, "", `\u{2192} ${destination}`]
+  if (effectiveLine != null) {
+    lines.push(`runs: ${effectiveLine}`)
+  }
+  lines.push("")
+  for (const e of validation.errors) {
+    lines.push(`\u{2717} ${e}`)
+  }
+  for (const w of validation.warnings) {
+    lines.push(`\u{25b2} ${w}`)
+  }
+  if (validation.errors.length == 0 && validation.warnings.length == 0) {
+    lines.push("\u{2713} ready to save")
+  }
+  lines.push("")
+  lines.push(validation.canSave ? "s saves it" : "save disabled while errors exist")
+  return lines
+}
+
+function agentFormFieldKind(id: string): "cycle" | "text" | "body" | "pick" | "tools" {
+  return match (id) {
+    "destination" | "background" | "isolation" => "cycle",
+    "name" | "description" | "skills" | "maxTurns" | "initialPrompt" => "text",
+    "body" => "body",
+    "tools" | "disallowedTools" => "tools",
+    _ => "pick"
+  }
+}

@@ -123,23 +123,21 @@ function selectedMenuRow(m: Menu): startupMenu.MenuRow | null {
   return m.sel >= 0 && m.sel < m.rows.length ? m.rows[m.sel].menu : null
 }
 
-const AGENTS_NOT_YET = "Agents is not built yet \u{2014} waits for screen/boot-face/BootAgentsScreen.tsx"
-
-function activate(mut m: Menu, direction: int, now: int) uses files, shell, clock, secrets, random, screen {
+function activate(mut m: Menu, direction: int, now: int) uses files, shell, clock, secrets, random, screen, network {
   if (m.sel < 0 || m.sel >= m.rows.length) {
     return
   }
   const row = m.rows[m.sel]
   const menu = row.menu
-  if (menu == null && row.editor == "kit") {
-    KitMenuScreen.KitMenuScreen(m.core, m.motion)
+  if (menu == null) {
+    if (row.editor == "kit") {
+      KitMenuScreen.KitMenuScreen(m.core, m.motion)
+    } else {
+      BootAgentsScreen.BootAgentsScreen(m.core, m.motion)
+    }
     m.previous = compositor.start()
     m.reader = keys.start(PASTE)
     refresh(m, clock.now())
-    return
-  }
-  if (menu == null) {
-    m.note = AGENTS_NOT_YET
     return
   }
   let ctx = m.ctx
