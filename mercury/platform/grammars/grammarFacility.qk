@@ -1,0 +1,288 @@
+type Unavailable = { note: string }
+
+type LoadedEngine = { dir: string, source: string, engine: treesitter.Engine, languages: Map<string, treesitter.Language>, poisoned: bool }
+
+type ParseErrorRegion = { type: string, missing: bool, startIndex: int, endIndex: int, line: int, column: int, endLine: int, endColumn: int }
+
+type PolyglotParse = { tree: treesitter.Tree, parseErrors: string[], errorRegions: ParseErrorRegion[] }
+
+const POLYGLOT_LANGUAGES = grammarRegistry.GRAMMAR_REGISTRY
+const EXT_TO_LANG = byExtension()
+const BASENAME_TO_LANG = byBasename()
+
+function byExtension(): Map<string, int> {
+  let found: Map<string, int> = new Map()
+  for (let k = 0; k < POLYGLOT_LANGUAGES.length; k += 1) {
+    for (const ext of POLYGLOT_LANGUAGES[k].extensions) {
+      found.set(ext, k)
+    }
+  }
+  return found
+}
+
+function byBasename(): Map<string, int> {
+  let found: Map<string, int> = new Map()
+  for (let k = 0; k < POLYGLOT_LANGUAGES.length; k += 1) {
+    for (const base of POLYGLOT_LANGUAGES[k].basenames ?? []) {
+      found.set(base.toLowerCase(), k)
+    }
+  }
+  return found
+}
+
+function patternLanguageForFile(fileName: string): grammarRegistry.GrammarRegistryEntry | null {
+  const cut = fileName.lastIndexOf("/") > fileName.lastIndexOf("\\") ? fileName.lastIndexOf("/") : fileName.lastIndexOf("\\")
+  const base = fileName.slice(cut + 1).toLowerCase()
+  const byBase = BASENAME_TO_LANG.get(base)
+  if (byBase != null) {
+    return POLYGLOT_LANGUAGES[byBase]
+  }
+  const dot = base.lastIndexOf(".")
+  const byExt = dot > 0 ? EXT_TO_LANG.get(base.slice(dot)) : null
+  if (byExt != null) {
+    return POLYGLOT_LANGUAGES[byExt]
+  }
+  for (const lang of POLYGLOT_LANGUAGES) {
+    for (const prefix of lang.basenamePrefixes ?? []) {
+      if (base.startsWith(prefix.toLowerCase())) {
+        return lang
+      }
+    }
+  }
+  return null
+}
+
+function languageForFile(fileName: string): grammarRegistry.GrammarRegistryEntry | null {
+  const lang = patternLanguageForFile(fileName)
+  return lang != null && !(lang.patternOnly ?? false) ? lang : null
+}
+
+function languageByName(name: string): grammarRegistry.GrammarRegistryEntry | null {
+  for (const lang of POLYGLOT_LANGUAGES) {
+    if (lang.name == name) {
+      return lang
+    }
+  }
+  return null
+}
+
+function grammarFileNames(wasm: string): string[] {
+  return [wasm, `${wasm}.zst`]
+}
+
+function grammarBytes(wasm: string): string | null {
+  switch (wasm) {
+    case "tree-sitter-python.wasm":
+      return carried("vendor/treesitter/tree-sitter-python.wasm.zst")
+    case "tree-sitter-go.wasm":
+      return carried("vendor/treesitter/tree-sitter-go.wasm.zst")
+    case "tree-sitter-rust.wasm":
+      return carried("vendor/treesitter/tree-sitter-rust.wasm.zst")
+    case "tree-sitter-javascript.wasm":
+      return carried("vendor/treesitter/tree-sitter-javascript.wasm.zst")
+    case "tree-sitter-typescript.wasm":
+      return carried("vendor/treesitter/tree-sitter-typescript.wasm.zst")
+    case "tree-sitter-tsx.wasm":
+      return carried("vendor/treesitter/tree-sitter-tsx.wasm.zst")
+    case "tree-sitter-bash.wasm":
+      return carried("vendor/treesitter/tree-sitter-bash.wasm.zst")
+    case "tree-sitter-c-sharp.wasm":
+      return carried("vendor/treesitter/tree-sitter-c-sharp.wasm.zst")
+    case "tree-sitter-cpp.wasm":
+      return carried("vendor/treesitter/tree-sitter-cpp.wasm.zst")
+    case "tree-sitter-css.wasm":
+      return carried("vendor/treesitter/tree-sitter-css.wasm.zst")
+    case "tree-sitter-java.wasm":
+      return carried("vendor/treesitter/tree-sitter-java.wasm.zst")
+    case "tree-sitter-php.wasm":
+      return carried("vendor/treesitter/tree-sitter-php.wasm.zst")
+    case "tree-sitter-ruby.wasm":
+      return carried("vendor/treesitter/tree-sitter-ruby.wasm.zst")
+    case "tree-sitter-powershell.wasm":
+      return carried("vendor/treesitter/tree-sitter-powershell.wasm.zst")
+    case "tree-sitter-ini.wasm":
+      return carried("vendor/treesitter/tree-sitter-ini.wasm.zst")
+    case "tree-sitter-regex.wasm":
+      return carried("vendor/treesitter/tree-sitter-regex.wasm.zst")
+    case "tree-sitter-c.wasm":
+      return carried("vendor/treesitter/tree-sitter-c.wasm.zst")
+    case "tree-sitter-html.wasm":
+      return carried("vendor/treesitter/tree-sitter-html.wasm.zst")
+    case "tree-sitter-json.wasm":
+      return carried("vendor/treesitter/tree-sitter-json.wasm.zst")
+    case "tree-sitter-toml.wasm":
+      return carried("vendor/treesitter/tree-sitter-toml.wasm.zst")
+    case "tree-sitter-kotlin.wasm":
+      return carried("vendor/treesitter/tree-sitter-kotlin.wasm.zst")
+    case "tree-sitter-swift.wasm":
+      return carried("vendor/treesitter/tree-sitter-swift.wasm.zst")
+    case "tree-sitter-vue.wasm":
+      return carried("vendor/treesitter/tree-sitter-vue.wasm.zst")
+    case "tree-sitter-yaml.wasm":
+      return carried("vendor/treesitter/tree-sitter-yaml.wasm.zst")
+    case "tree-sitter-markdown.wasm":
+      return carried("vendor/treesitter/tree-sitter-markdown.wasm.zst")
+    case "tree-sitter-sql.wasm":
+      return carried("vendor/treesitter/tree-sitter-sql.wasm.zst")
+    case "tree-sitter-containerfile.wasm":
+      return carried("vendor/treesitter/tree-sitter-containerfile.wasm.zst")
+    case "tree-sitter-lua.wasm":
+      return carried("vendor/treesitter/tree-sitter-lua.wasm.zst")
+    case "tree-sitter-make.wasm":
+      return carried("vendor/treesitter/tree-sitter-make.wasm.zst")
+    case "tree-sitter-cmake.wasm":
+      return carried("vendor/treesitter/tree-sitter-cmake.wasm.zst")
+    case "tree-sitter-xml.wasm":
+      return carried("vendor/treesitter/tree-sitter-xml.wasm.zst")
+    case "tree-sitter-hcl.wasm":
+      return carried("vendor/treesitter/tree-sitter-hcl.wasm.zst")
+    case "tree-sitter-graphql.wasm":
+      return carried("vendor/treesitter/tree-sitter-graphql.wasm.zst")
+    case "tree-sitter-protobuf.wasm":
+      return carried("vendor/treesitter/tree-sitter-protobuf.wasm.zst")
+    case "tree-sitter-dart.wasm":
+      return carried("vendor/treesitter/tree-sitter-dart.wasm.zst")
+    case "tree-sitter-scala.wasm":
+      return carried("vendor/treesitter/tree-sitter-scala.wasm.zst")
+    case "tree-sitter-elixir.wasm":
+      return carried("vendor/treesitter/tree-sitter-elixir.wasm.zst")
+    case "tree-sitter-zig.wasm":
+      return carried("vendor/treesitter/tree-sitter-zig.wasm.zst")
+    case "tree-sitter-haskell.wasm":
+      return carried("vendor/treesitter/tree-sitter-haskell.wasm.zst")
+    case "tree-sitter-ocaml.wasm":
+      return carried("vendor/treesitter/tree-sitter-ocaml.wasm.zst")
+    case "tree-sitter-svelte.wasm":
+      return carried("vendor/treesitter/tree-sitter-svelte.wasm.zst")
+    case "tree-sitter-astro.wasm":
+      return carried("vendor/treesitter/tree-sitter-astro.wasm.zst")
+    case "tree-sitter-nix.wasm":
+      return carried("vendor/treesitter/tree-sitter-nix.wasm.zst")
+    case "tree-sitter-r.wasm":
+      return carried("vendor/treesitter/tree-sitter-r.wasm.zst")
+    case "tree-sitter-julia.wasm":
+      return carried("vendor/treesitter/tree-sitter-julia.wasm.zst")
+    case "tree-sitter-starlark.wasm":
+      return carried("vendor/treesitter/tree-sitter-starlark.wasm.zst")
+    case "tree-sitter-clojure.wasm":
+      return carried("vendor/treesitter/tree-sitter-clojure.wasm.zst")
+    case "tree-sitter-erlang.wasm":
+      return carried("vendor/treesitter/tree-sitter-erlang.wasm.zst")
+    case "tree-sitter-objc.wasm":
+      return carried("vendor/treesitter/tree-sitter-objc.wasm.zst")
+    case "tree-sitter-fortran.wasm":
+      return carried("vendor/treesitter/tree-sitter-fortran.wasm.zst")
+    case "tree-sitter-solidity.wasm":
+      return carried("vendor/treesitter/tree-sitter-solidity.wasm.zst")
+    case "tree-sitter-systemverilog.wasm":
+      return carried("vendor/treesitter/tree-sitter-systemverilog.wasm.zst")
+    case "tree-sitter-elisp.wasm":
+      return carried("vendor/treesitter/tree-sitter-elisp.wasm.zst")
+    case "tree-sitter-just.wasm":
+      return carried("vendor/treesitter/tree-sitter-just.wasm.zst")
+    case "tree-sitter-odin.wasm":
+      return carried("vendor/treesitter/tree-sitter-odin.wasm.zst")
+    case "tree-sitter-tlaplus.wasm":
+      return carried("vendor/treesitter/tree-sitter-tlaplus.wasm.zst")
+    case "tree-sitter-diff.wasm":
+      return carried("vendor/treesitter/tree-sitter-diff.wasm.zst")
+  }
+  return null
+}
+
+function loadGrammarEngine(): LoadedEngine fails Unavailable {
+  const engine = treesitter.start(carried("vendor/treesitter/tree-sitter.wasm")) catch (e) {
+    fail Unavailable { note: `tree-sitter runtime wasm failed to initialize: ${e}` }
+  }
+  return { dir: "vendor/treesitter", source: "vendored", engine, languages: new Map(), poisoned: false }
+}
+
+function fold(name: string): string {
+  return name.toLowerCase().split("-").join("").split("_").join("")
+}
+
+function loadLanguage(mut engine: LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry): treesitter.Language fails Unavailable {
+  const cached = engine.languages.get(lang.name)
+  if (cached != null) {
+    return cached
+  }
+  const bytes = grammarBytes(lang.wasm)
+  if (bytes == null) {
+    fail Unavailable { note: `grammar '${lang.name}' missing (${lang.wasm} not in ${engine.dir})` }
+  }
+  const loaded = treesitter.language(engine.engine, bytes) catch (e) {
+    fail Unavailable { note: `grammar '${lang.name}' failed to load: ${e}` }
+  }
+  if (loaded.name != "" && fold(loaded.name) != fold(lang.declares ?? lang.name)) {
+    fail Unavailable { note: `grammar '${lang.name}' rejected: the wasm at ${lang.wasm} declares itself '${loaded.name}' — wrong grammar at the expected filename` }
+  }
+  engine.languages.set(lang.name, loaded)
+  return loaded
+}
+
+function collectErrorRegions(tree: treesitter.Tree): ParseErrorRegion[] {
+  let errors: ParseErrorRegion[] = []
+  let stack = [0]
+  while (stack.length > 0) {
+    const node = tree.nodes[stack[stack.length - 1]]
+    stack.pop()
+    if (node.type == "ERROR" || node.missing) {
+      errors.push({ type: node.type, missing: node.missing, startIndex: node.start, endIndex: node.end, line: node.startRow + 1, column: node.startColumn + 1, endLine: node.endRow + 1, endColumn: node.endColumn + 1 })
+    }
+    if (node.error || node.type == "ERROR" || node.missing) {
+      for (let i = node.children.length - 1; i >= 0; i -= 1) {
+        stack.push(node.children[i])
+      }
+    }
+  }
+  return errors
+}
+
+function collectParseErrors(tree: treesitter.Tree): string[] {
+  let errors: string[] = []
+  let stack = [0]
+  let visited = 0
+  while (stack.length > 0 && errors.length < 3 && visited < 50000) {
+    const node = tree.nodes[stack[stack.length - 1]]
+    stack.pop()
+    visited += 1
+    if (node.type == "ERROR" || node.missing) {
+      errors.push(`${node.startRow + 1}:${node.startColumn + 1} ${node.missing ? `missing ${node.type}` : "syntax error"}`)
+    } else if (node.error) {
+      for (let i = node.children.length - 1; i >= 0; i -= 1) {
+        stack.push(node.children[i])
+      }
+    }
+  }
+  return errors
+}
+
+function parsePolyglot(mut engine: LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, text: string, errorRegions: bool): PolyglotParse fails Unavailable {
+  if (engine.poisoned) {
+    const fresh = loadGrammarEngine()
+    engine.engine = fresh.engine
+    engine.languages = fresh.languages
+    engine.poisoned = false
+  }
+  const language = loadLanguage(engine, lang)
+  const source = (lang.finalNewline ?? false) && !text.endsWith("\n") ? `${text}\n` : text
+  const tree = treesitter.parse(engine.engine, language, source) catch (e) {
+    engine.poisoned = true
+    fail Unavailable { note: `the ${lang.name} grammar failed at parse time (runtime/ABI mismatch): ${e}` }
+  }
+  let made: PolyglotParse = { tree, parseErrors: [], errorRegions: [] }
+  if (tree.nodes[0].error) {
+    if (errorRegions) {
+      made.errorRegions = collectErrorRegions(tree)
+      for (const error of made.errorRegions.slice(0, 3)) {
+        made.parseErrors.push(`${error.line}:${error.column}${error.missing ? ` missing ${error.type}` : `${error.endLine > error.line ? `-${error.endLine}:${error.endColumn}` : ""} syntax error`}`)
+      }
+    } else {
+      made.parseErrors = collectParseErrors(tree)
+    }
+    if (made.parseErrors.length == 0) {
+      made.parseErrors = ["syntax error (recovery token; exact location unavailable)"]
+    }
+  }
+  return made
+}

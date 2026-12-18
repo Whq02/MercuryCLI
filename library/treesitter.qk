@@ -2,7 +2,7 @@ type Node = { type: string, named: bool, missing: bool, extra: bool, error: bool
 
 type Tree = { text: string, nodes: Node[] }
 
-type Language = { address: int, types: string[], named: bool[], fields: string[] }
+type Language = { address: int, name: string, types: string[], named: bool[], fields: string[] }
 
 type Engine = { m: wasm.Machine, calls: Map<string, int>, hosts: string[], takes: int[], gives: int[], buffer: int, pointer: int, parser: int, input: int, units: int[] }
 
@@ -150,7 +150,8 @@ function language(mut e: Engine, packed: string): Language fails wasm.BadModule 
   if (address == 0) {
     fail wasm.BadModule { at: 0, reason: "no language in it" }
   }
-  let known: Language = { address, types: [], named: [], fields: [] }
+  const title = call(e, named(e, "ts_language_name"), [address])
+  let known: Language = { address, name: title == 0 ? "" : wasm.line(e.m, title), types: [], named: [], fields: [] }
   const symbols = call(e, named(e, "ts_language_symbol_count"), [address])
   const kindOf = named(e, "ts_language_symbol_type")
   const nameOf = named(e, "ts_language_symbol_name")
