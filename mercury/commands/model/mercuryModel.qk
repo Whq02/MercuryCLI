@@ -103,7 +103,7 @@ door function pressed(key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens
     for (const event of out.events) {
       held.events.push(event)
     }
-  } catch (e: engineRows.NotYet | localWindow.NotYet) {
+  } catch (e: engineRows.NotYet) {
   }
   return { open: true, order: held.events.length > 0 }
 }
@@ -396,7 +396,9 @@ function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
         }
       case "effort":
         handleEffort(now, chatting, event.level)
-      case "engine", "window", "truth":
+      case "window":
+        localWindow.setLocalModelWindow(event.model, event.setting)
+      case "engine", "truth":
     }
   }
   return "done"

@@ -65,7 +65,7 @@ function press(mut p: ChoicePick, key: keys.Key, tokens: mercuryTokens.Tokens): 
     const out = MercuryModelPicker.press(p.props, p.state, key, false, p.slot, tokens)
     p.state = out.state
     return settled(out.events)
-  } catch (e: engineRows.NotYet | localWindow.NotYet) {
+  } catch (e: engineRows.NotYet) {
     return { closed: false, selected: null, signIn: null }
   }
 }

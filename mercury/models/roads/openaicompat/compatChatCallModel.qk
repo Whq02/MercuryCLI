@@ -9,7 +9,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
     return compatCallModel.admit(target, request, now)
   }
   if (target.family == "local" && target.port == 0) {
-    return localCallModel.admit(target, now)
+    return localCallModel.admit(target, request, now)
   }
   if (target.family == "qwen") {
     return qwenCallModel.admit(target, now)
@@ -157,7 +157,7 @@ function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | nu
 
 function observed(target: route.Target, reply: dialog.Reply, now: int, tools: dialog.Tool[]): dialog.Reply uses files, shell, network, clock, random, secrets {
   if (target.family == "local" && target.plain != null) {
-    return localCallModel.markedCalls(reply, tools)
+    return localCallModel.observed(target, reply, tools, now)
   }
   const lane = road(target.family)
   if (lane == null) {

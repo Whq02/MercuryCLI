@@ -1,0 +1,114 @@
+const TOOL_DIALECT_WORDS = "The tools you can use are declared below as JSON, one per line: the name, what it does, and the JSON Schema of its arguments.\nTo call a tool, end your reply with one tool_call block per call, each holding one JSON object with the tool's name and its arguments, and write nothing after the last block:\n<tool_call>\n{\"name\": \"ToolName\", \"arguments\": {\"argument\": \"value\"}}\n</tool_call>\nThe result of each call comes back in the next message as a tool_result block carrying the call's id and the tool's name. A reply with no tool_call block is your answer."
+
+function toolLine(tool: dialog.Tool): string {
+  const schema = wirecore.parse(tool.schema)
+  const parameters = schema == null ? tool.schema : json.stringify(schema)
+  const described = tool.description == "" ? "" : `,"description":${json.stringify(tool.description)}`
+  return `{"type":"function","function":{"name":${json.stringify(tool.name)}${described},"parameters":${parameters}}}`
+}
+
+function toolDialectSystemText(systemText: string, tools: dialog.Tool[]): string {
+  return `${systemText}\n\n${TOOL_DIALECT_WORDS}\n<tools>\n${tools.map(tool => toolLine(tool)).join("\n")}\n</tools>`
+}
+
+function toolDialectCall(name: string, argumentsJson: string): string {
+  const parsed = wirecore.parse(argumentsJson == "" ? "{}" : argumentsJson)
+  const args = parsed == null ? json.stringify(argumentsJson) : json.stringify(parsed)
+  return `<tool_call>\n{"name":${json.stringify(name)},"arguments":${args}}\n</tool_call>`
+}
+
+function toolDialectResult(callId: string, name: string | null, text: string): string {
+  return `<tool_result id="${callId}"${name != null ? ` name="${name}"` : ""}>\n${text}\n</tool_result>`
+}
+
+function withResults(parts: dialog.Part[], results: string): dialog.Part[] {
+  let out: dialog.Part[] = []
+  let merged = false
+  for (const part of parts) {
+    if (!merged && part.kind == "text" && (part.attachment ?? "") == "") {
+      out.push({ ...part, text: part.text == "" ? results : `${results}\n\n${part.text}` })
+      merged = true
+    } else {
+      out.push(part)
+    }
+  }
+  if (!merged) {
+    out.unshift(dialog.text(results))
+  }
+  return out
+}
+
+function renderToolDialectHistory(history: dialog.Turn[]): dialog.Turn[] {
+  let names: Map<string, string> = new Map()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call") {
+        names.set(part.id, part.name)
+      }
+    }
+  }
+  let out: dialog.Turn[] = []
+  let pending: string[] = []
+  for (const turn of history) {
+    if (turn.role == "assistant") {
+      if (pending.length > 0) {
+        out.push({ role: "user", parts: [dialog.text(pending.join("\n\n"))] })
+        pending = []
+      }
+      const calls = turn.parts.filter(part => part.kind == "call")
+      if (calls.length == 0) {
+        out.push(turn)
+        continue
+      }
+      let kept: dialog.Part[] = []
+      let words: string[] = []
+      let rendered: string[] = []
+      for (const part of turn.parts) {
+        if (part.kind == "call") {
+          rendered.push(toolDialectCall(part.name, part.text))
+        } else if (part.kind == "text") {
+          words.push(part.text)
+        } else {
+          kept.push(part)
+        }
+      }
+      const said = words.join("\n")
+      const joined = rendered.join("\n")
+      kept.push(dialog.text(said == "" ? joined : `${said}\n\n${joined}`))
+      out.push({ ...turn, parts: kept })
+      continue
+    }
+    let rest: dialog.Part[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "result") {
+        const answer = part.failed ? "[tool error] " + part.text : part.text
+        pending.push(part.id == "" ? answer : toolDialectResult(part.id, names.get(part.id), answer))
+      } else {
+        rest.push(part)
+      }
+    }
+    if (rest.length == 0) {
+      continue
+    }
+    if (pending.length > 0) {
+      out.push({ ...turn, parts: withResults(rest, pending.join("\n\n")) })
+      pending = []
+    } else {
+      out.push({ ...turn, parts: rest })
+    }
+  }
+  if (pending.length > 0) {
+    out.push({ role: "user", parts: [dialog.text(pending.join("\n\n"))] })
+  }
+  return out
+}
+
+function toolDialectRequest(r: dialog.Request): dialog.Request {
+  const tools = r.tools.filter(tool => tool.deferred != true)
+  const chat = r.chatSystem
+  const history = renderToolDialectHistory(r.history)
+  if (chat != null) {
+    return { ...r, chatSystem: { ...chat, system: toolDialectSystemText(chat.system, tools) }, history, tools: [], toolChoiceWire: null }
+  }
+  return { ...r, systemPrompt: [toolDialectSystemText(dialog.instructions(r), tools)], history, tools: [], toolChoiceWire: null }
+}

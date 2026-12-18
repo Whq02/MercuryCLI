@@ -174,7 +174,7 @@ function navigationKeys(k: PickerKeys, mut s: MercuryModelPicker.State, props: M
   return false
 }
 
-function chordKeys(k: PickerKeys, mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, v: MercuryModelPicker.View, mut events: MercuryModelPicker.Event[]): bool fails localWindow.NotYet {
+function chordKeys(k: PickerKeys, mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, v: MercuryModelPicker.View, mut events: MercuryModelPicker.Event[]): bool {
   const chord = chordOf(k)
   if (chord == modelPickerGroups.MODEL_PICKER_EFFORT_CHORD_KEY && v.hasEffort) {
     events.push({ kind: "effort", level: props.efforts[(v.ei + 1) % props.efforts.length] })
