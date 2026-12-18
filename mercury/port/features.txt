@@ -167,3 +167,4 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - an image too big for the model · paste or attach an oversized image · engine/requests/imageValidation.qk · not seen beside today's: the turn ends before sending, in today's words (629890d0)
 - mercury://mission/current · Read mercury://mission/current · sessions/mission/missionProjection.qk · not seen beside today's (2029c7a9)
 - review artifacts and the walkthrough · Read mercury://artifact/<ra-id>, a completed interactive run that changed files · sessions/artifact-reviews/reviewStore.qk, sessions/walkthrough · not seen beside today's; the review screen and /rewind's branch are not wired yet (34cba361, 7003598e, f9b44efb)
+- a new session starts on a runner already warmed in its folder · switchboard, the daemon · daemon/runner-link/warmRunner.qk · not seen beside today's

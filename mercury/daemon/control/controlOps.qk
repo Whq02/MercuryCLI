@@ -484,6 +484,23 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
   if (op == sessionVerbs.daemonOp("phoneDoor")) {
     return phoneDoor.answer(raw)
   }
+  if (op == "concourseWarm") {
+    const kitValue = raw.get("kit")
+    let kit: sessionKit.SessionKitV1 | null = null
+    if (kitValue != null && kitValue.kind == "map") {
+      kit = json.parse<sessionKit.SessionKitV1>(json.stringify(kitValue)) catch {
+        return protocol.refusal("EUNKNOWN", "concourseWarm carried a kit it could not read")
+      }
+    }
+    const retiring = protocol.text(raw, "retiring")
+    const warmed = warmRunner.ensureWarmRunner({ workspaceDir: protocol.text(raw, "workspaceDir"), retiring: retiring == "" ? null : retiring, bootCarriesRunnerOptions: protocol.flag(raw, "runnerOptionsPresent"), kit, bypassConsent: protocol.flag(raw, "bypassConsent"), spareDefault: null })
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("ok", { kind: "bool", bool: true })
+    fields.set("op", { kind: "string", string: op })
+    fields.set("state", { kind: "string", string: warmed.state })
+    fields.set("detail", { kind: "string", string: warmed.detail })
+    return json.stringify({ kind: "map", map: fields })
+  }
   if (op == "processSweep") {
     return sweep.processSweepAnswer(raw)
   }

@@ -208,6 +208,57 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       retainedNote = retainedNote == "" ? gitNote : `${retainedNote} \u{2014} ${gitNote}`
     }
   }
+  if (kind == "oculus" && !keyless && resumeSessionId == null && (effectiveIsolation == "exclusive" || effectiveIsolation == "shared") && req.runnerArgv.length == 0) {
+    const claimSessionId = oauthLifecycle.uuid(random.bytes(16))
+    const claimEffort = effort ?? "high"
+    const claimPosture = spec.seatInitialPermissionMode(req.permissionMode)
+    const claimStartedAt = clock.now()
+    const claimTitle = req.title
+    const claimed = warmRunner.claimWarmRunner({ workspaceId, sessionId: claimSessionId, modelKey, modelSignOuts, effort: claimEffort, permissionMode: claimPosture, permissionModeTyped: req.permissionModeTyped, bypassConsent: req.bypassConsent, kit, title: claimTitle == null || claimTitle == "" ? null : claimTitle.slice(0, 120) })
+    if (claimed.claimed) {
+      daemonLogStamp.say(`[daemon] warm claim acked in ${clock.now() - claimStartedAt}ms: ${claimed.short} takes session ${claimSessionId}`)
+      const now = clock.now()
+      const pidFields = concourseMarks.pidFieldsOf(claimed.pid, claimed.startInstant)
+      const agentName = (req.agentName ?? "").trim()
+      let rec: concourseRecord.ConcourseWorkerRecordV1 = {
+        schema: 1, runnerId: claimed.short, sessionId: claimSessionId, workspaceId, isolation: effectiveIsolation, modelKey, modelSignOuts, effort: claimEffort, spawnedAt: now, lastLiveAt: now, pid: pidFields.pid, procStart: pidFields.procStart,
+        buildTree: concourseMarks.buildTreeFields().get("buildTree"), settingsSnapshot: startupMenu.resolveEffectiveSettingsSnapshot(claimSessionId), workspaceKind: inspected.kind, title: req.title, birthKey, kit: sessionKit.kitStampOf(kit)
+      }
+      if (agentName != "") {
+        rec.agentName = agentName.slice(0, 24)
+      }
+      const seatsMax = req.seatsMax
+      if (seatsMax == 1 || seatsMax == 2) {
+        rec.seatsMax = seatsMax
+      }
+      if (req.bornBlank) {
+        rec.bornBlankAt = now
+      }
+      if (req.resumedAtRest) {
+        rec.resumedAtRestAt = now
+      }
+      const claimedSpec = claimed.spec
+      if (claimedSpec != null) {
+        rec = spec.stampSpawnPosture(rec, spec.spawnPostureOf(claimedSpec))
+      }
+      try {
+        concourseStore.updateConcourseWorkers(held => {
+          let workers = held
+          workers.set(claimed.short, rec)
+          return workers
+        })
+      } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+        roster.kill(claimed.short, "SIGTERM")
+        return refused("not-ready", `no session was started: ${e.words}`)
+      }
+      daemonRunState.markHosted()
+      seatRows.onSeatSpawned(claimed.short)
+      admitWarm.rewarmAfterFirstLine(workspaceId, kit, req.bypassConsent, admission.spareDefault)
+      return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: claimed.short, sessionId: claimSessionId, workspaceId, modelId: modelKey, modelDisplayName: entry.displayName, effort: claimEffort, kitSource, presetName, presetNote: presetNote == "" ? null : presetNote, pid: claimed.pid }
+    }
+    debugLog.logForDebugging(`[daemon] warm claim declined (${claimed.reason}) \u{2014} spawning cold`, "debug")
+    admitWarm.rewarmAfterFirstLine(workspaceId, kit, req.bypassConsent, admission.spareDefault)
+  }
   const runnerId = coldRunnerIdOf(records)
   if (runnerId == null) {
     return refused("runtime-ceiling", `at the live-session limit \u{2014} ${capacityCheck.describeSeatReading(concourseAdmission.effectiveSeatCeiling())}`)

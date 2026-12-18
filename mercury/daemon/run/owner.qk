@@ -53,6 +53,9 @@ function stopWhatNoWindowHolds(by: string, left: concourseWindowHold.OpenWindow 
 }
 
 function settleAfterAWindow(gone: int | null, signal: string, by: string) uses files, shell, screen, network, clock, random, secrets {
+  const left = concourseWindowHold.recordedWindow(gone)
+  const windows = concourseWindowHold.openWindows(gone)
+  warmRunner.retireWarmRunnersWhere(workspace => (left == null || concourseWindowHold.aWindowIsOn(workspace, [left])) && !concourseWindowHold.aWindowIsOn(workspace, windows), "no window is open on its folder")
   stopWhatNoWindowHolds(by, concourseWindowHold.recordedWindow(gone), false, gone, turnCut.WINDOW_CLOSED)
   if (daemonRunState.isShuttingDown()) {
     return

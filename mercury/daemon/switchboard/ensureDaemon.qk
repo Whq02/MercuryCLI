@@ -334,6 +334,39 @@ function ensureOwnedDaemon(): bool uses files, shell, network, clock, random, se
   return ensureOwnedDaemonWithOutcome(false).ok
 }
 
+function warmSessionRunner(workspaceDir: string, retiring: string | null): bool uses files, shell, network, clock, random, secrets {
+  if (!ensureOwnedDaemon()) {
+    return false
+  }
+  const birth = bootBirthFacts.bootBirthFacts()
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", { kind: "string", string: "concourseWarm" })
+  asked.set("workspaceDir", { kind: "string", string: workspaceDir })
+  if (retiring != null) {
+    asked.set("retiring", { kind: "string", string: retiring })
+  }
+  if (birth.bypassConsent) {
+    asked.set("bypassConsent", { kind: "bool", bool: true })
+  }
+  if (birth.runnerArgv.length > 0) {
+    asked.set("runnerOptionsPresent", { kind: "bool", bool: true })
+  }
+  const kit = birth.kit
+  if (kit != null) {
+    const carried = json.parse(json.stringify(kit)) catch {
+      return false
+    }
+    asked.set("kit", carried)
+  }
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 5000 })
+  const state = protocol.text(reply.fields, "state")
+  return reply.ok && (state == "warmed" || state == "kept")
+}
+
+function ensureAndWarm(workspaceDir: string): bool uses files, shell, network, clock, random, secrets {
+  return ensureOwnedDaemon() && warmSessionRunner(workspaceDir, null)
+}
+
 door function ensureAtBoot(): int uses files, shell, network, clock, random, secrets {
-  return jobs.kept(spawn ensureOwnedDaemon())
+  return jobs.kept(spawn ensureAndWarm(filesCwd.getCwd("")))
 }

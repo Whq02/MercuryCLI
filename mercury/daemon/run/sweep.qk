@@ -70,6 +70,7 @@ function bootReconcile() uses files, shell, screen, network, clock, random, secr
 
 function reconcileTick() uses files, shell, screen, network, clock, random, secrets {
   reconcile(false)
+  warmRunner.sweepIdleWarmRunners()
 }
 
 type SweepFactsReply = { ok: bool, op: string, action: string, facts: processSweep.ProcessSweepDaemonAnswer }
@@ -84,12 +85,13 @@ function recordCensusAtBoot() uses files, shell, screen, network, clock, random 
 function sweepRunners(known: Map<string, concourseRecord.ConcourseWorkerRecordV1> | null): processSweep.ProcessSweepRunnerRecord[] uses shell, clock {
   let runners: processSweep.ProcessSweepRunnerRecord[] = []
   let seen: string[] = []
+  const warm = warmRunner.warmRunnerShorts()
   for (const worker of roster.liveWorkerFacts()) {
     const record = known == null ? null : known.get(worker.short)
     if (record != null) {
       seen.push(worker.short)
     }
-    runners.push(processSweepRun.sweepRunnerRecord(record, worker.pid ?? (record == null ? null : record.pid ?? null), false))
+    runners.push(processSweepRun.sweepRunnerRecord(record, worker.pid ?? (record == null ? null : record.pid ?? null), warm.includes(worker.short)))
   }
   if (known != null) {
     for (const [short, record] of known) {
