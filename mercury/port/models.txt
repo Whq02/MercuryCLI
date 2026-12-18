@@ -759,3 +759,4 @@ src/models/facts/tokenEstimation.ts -> mercury/models/facts/tokenEstimation.qk (
 src/models/facts/modelNames.ts -> mercury/models/facts/modelNames.qk (engineModel's default models call it; factsCapabilities.getCanonicalName keeps its own copy without the pins' overrides)
 src/models/facts/pinnedModelIds.ts -> mercury/models/facts/pinnedModelIds.qk
 src/models/facts/familyWords.ts -> mercury/models/facts/familyWords.qk
+src/models/hosting/bankPull.ts -> mercury/models/hosting/bankPull.qk (native: each file is pulled from Hugging Face with network.resume a piece at a time, so a stop lands between pieces and a part file goes on where it stopped, in place of today's hf CLI in a python venv; bank.ts's bankDownloadPlan with it)
