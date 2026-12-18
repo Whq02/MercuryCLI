@@ -113,6 +113,8 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       wired.set("sec-fetch-mode", "cors")
       body = permits(target, request.effort) ? anthropic.body(request, road) : null
     case "responses":
+      wired.set("accept-language", "*")
+      wired.set("sec-fetch-mode", "cors")
       openaiClient.headers(road, wired)
       body = responses.encode(request, target.variant, target.family)
     case "completions":
