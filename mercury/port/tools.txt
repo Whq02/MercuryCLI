@@ -662,3 +662,4 @@ src/tools/read/profileParse.ts -> mercury/tools/read/profileParse.qk
 src/tools/read/profileStream.ts -> mercury/tools/read/profileStream.qk
 src/tools/read/readProfiles.ts -> mercury/tools/read/readProfiles.qk
 src/tools/copyedit/engines/local/fit.ts -> mercury/tools/copyedit/engines/local/copyeditFit.qk
+src/tools/copyedit/engines/local/files.ts -> mercury/tools/copyedit/engines/local/copyeditFiles.qk (installCopyeditFile goes in with hosting's bankPull.pullIntoBank)
