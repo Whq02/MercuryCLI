@@ -14,6 +14,8 @@ type OlderList = { entries: olderChats.OlderChatFact[], total: int, at: int }
 
 type ComposeContext = { kind: "chat" | "answer" | "rename", obligationId: string, sessionId: string, title: string }
 
+type RowLine = { glyph: string, words: string, tone: "info" | "success" | "instruction" | "warning" | "failure" }
+
 type Landing = { kind: "face" | "open" | "new" | "quit", record: string, dir: string }
 
 type Board = {
@@ -180,6 +182,56 @@ function liveComposerGate(b: Board, sel: contracts.ConcourseRowV1 | null): strin
   return ""
 }
 
+function selectedRowLineOf(b: Board, sel: contracts.ConcourseRowV1 | null, nowCellWidth: int): RowLine | null {
+  if (sel == null) {
+    return null
+  }
+  const note = b.controlNotes.get(`board:row-control:${sel.sessionId}`)
+  if (note != null) {
+    const reason = note.reason ?? note.state
+    const words = `${reason}${note.next != null ? ` \u{b7} ${note.next}` : ""}`
+    return match (note.state) {
+      "applied" => { glyph: "\u{25cf}", words, tone: "success" },
+      "pending" => { glyph: "\u{25cb}", words, tone: "instruction" },
+      "held" => { glyph: "\u{25cb}", words, tone: "warning" },
+      _ => { glyph: "\u{2715}", words, tone: "failure" }
+    }
+  }
+  if (b.armed == sel.sessionId) {
+    const drafted = b.liveDraft.text.trim().length > 0
+    const typing = !drafted && liveComposerGate(b, sel) == "" && b.markedIds.length < 2 ? " \u{b7} tab to message" : ""
+    return { glyph: "\u{21c4}", words: `${drafted ? `armed \u{2014} \u{21b5} ${contracts.sessionDraftQueues(sel) ? "queues" : "sends"} the draft \u{b7} \u{2192} enters` : "armed \u{2014} \u{21b5} again enters"}${typing} \u{b7} esc disarms`, tone: "info" }
+  }
+  const refusal = sel.nowLabel ?? ""
+  if (refusal.startsWith(concourseSnapshot.PARK_REFUSED_NOW_LEAD) && wrap.width(refusal) > nowCellWidth) {
+    return { glyph: "\u{2715}", words: refusal, tone: "failure" }
+  }
+  return null
+}
+
+function rowLineInk(line: RowLine, t: mercuryTokens.Tokens): int {
+  return match (line.tone) {
+    "success" => t.success,
+    "instruction" => t.textInstruction,
+    "warning" => t.warning,
+    "failure" => t.failureText,
+    _ => t.info
+  }
+}
+
+function rowLineWidths(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): int[] {
+  const lineShown = newSessionLineNow(b, rows)
+  let groupCount = 0
+  for (const g of groups) {
+    if (g.rows.length > 0) {
+      groupCount += 1
+    }
+  }
+  const bare = ConcourseLayout.switchboardGeometry(cols, termRows, b.snapshot.needsYou.length, rows.length + (lineShown ? 1 : 0), groupCount, lineDraft.draftWindow(b.liveDraft, 3).bandRows, 0, b.region, 0)
+  const pane = bare.profile == "wide" ? ConcourseLayout.bandRows(bare.rightCols) : bare.interior
+  return [max(16, pane - rowLine.ROW_LINE_INSET), rowLine.rowNowCellWidth(bare.constrained ? bare.interior : pane - 4)]
+}
+
 function geometryOf(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): ConcourseLayout.Geometry {
   const lineShown = newSessionLineNow(b, rows)
   let groupCount = 0
@@ -191,7 +243,10 @@ function geometryOf(b: Board, groups: contracts.GroupV1[], rows: contracts.Conco
   const older = b.olderList
   const olderRows = older != null ? max(2, min(ConcourseLayout.ROW_PEEK_DESIRED_ROWS, older.entries.length + 1)) : 0
   const draftRows = lineDraft.draftWindow(b.liveDraft, 3).bandRows
-  return ConcourseLayout.switchboardGeometry(cols, termRows, b.snapshot.needsYou.length, rows.length + (lineShown ? 1 : 0), groupCount, draftRows, b.rowPeekOpen ? ConcourseLayout.ROW_PEEK_DESIRED_ROWS : olderRows, b.region, 0)
+  const widths = rowLineWidths(b, groups, rows, cols, termRows)
+  const line = selectedRowLineOf(b, selectedRow(b, rows), widths[1])
+  const chipRows = !b.rowPeekOpen && line != null ? rowLine.rowLineRows(line.words, widths[0]) : 0
+  return ConcourseLayout.switchboardGeometry(cols, termRows, b.snapshot.needsYou.length, rows.length + (lineShown ? 1 : 0), groupCount, draftRows, b.rowPeekOpen ? ConcourseLayout.ROW_PEEK_DESIRED_ROWS : olderRows > 0 ? olderRows : chipRows, b.region, 0)
 }
 
 function appStateOf(b: Board, now: int): AppStateStore.AppState {
@@ -354,8 +409,20 @@ function peekRows(b: Board, sel: contracts.ConcourseRowV1 | null, rows: int, wid
   if (sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) && older != null) {
     return olderPeekRows(older, rows, width, now, t)
   }
+  const line = selectedRowLineOf(b, sel, rowLine.rowNowCellWidth(max(16, width + 7) - 4))
   if (!b.rowPeekOpen) {
-    return []
+    if (line == null) {
+      return []
+    }
+    const ink = rowLineInk(line, t)
+    const lines = rowLine.rowLineLines(line.words, max(16, width + 1))
+    const whole = rows >= lines.length
+    let out: string[] = []
+    const shown = whole ? lines : [line.words]
+    for (let i = 0; i < shown.length; i += 1) {
+      out.push(color.paint(i == 0 ? `${line.glyph} ` : "  ", ink) + glyphs.truncateToWidth(color.paint(shown[i], ink), max(0, width - 2)))
+    }
+    return out
   }
   if (sel.sessionId.startsWith("dispatch:") || sel.workspaceDir == null) {
     const door = sel.door
@@ -680,7 +747,37 @@ function plainText(key: keys.Key, text: string): bool {
   return key.name == "text" && key.text == text && !key.ctrl && !key.alt
 }
 
-function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int): bool uses files, shell, screen {
+function rowControlRefusal(b: Board, sel: contracts.ConcourseRowV1 | null): string {
+  return match (controlManifest.boardSelectionClassOf(sel)) {
+    "parked" => "parked \u{b7} \u{21b5} brings it back",
+    "queued" => `queued \u{2014} not running yet \u{b7} m queues a message \u{b7} ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} withdraws`,
+    "attached" => "with you \u{2014} its own chat carries the controls",
+    "stopped" => `stopped \u{2014} ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} archives it`,
+    "door" => "a door \u{2014} \u{21b5} is its move",
+    "none" => "no session selected",
+    _ => ""
+  }
+}
+
+function rowControl(mut b: Board, sel: contracts.ConcourseRowV1 | null, letter: string, now: int) uses files, shell, network, clock, random {
+  const control = `board:row-control:${b.boardSel ?? "none"}`
+  const selection = controlManifest.boardSelectionClassOf(sel)
+  const refusal = rowControlRefusal(b, sel)
+  if (sel == null || (refusal != "" && !(letter == "a" && selection == "stopped"))) {
+    noteControl(b, control, { state: "refused", reason: refusal != "" ? refusal : "nothing to control" })
+    return
+  }
+  const note = match (letter) {
+    "p" => rowControls.pauseOrResume(sel.sessionId, sel.state != "paused", b.zone),
+    "i" => rowControls.interruptSession(sel.sessionId, b.zone),
+    "x" => rowControls.stopSession(sel.sessionId, b.system),
+    _ => rowControls.archiveSession(sel.sessionId, b.system)
+  }
+  noteControl(b, letter == "x" || letter == "a" ? "strip:composer" : control, note)
+  rebuild(b, now)
+}
+
+function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int): bool uses files, shell, screen, network, clock, random {
   if (b.region != "list") {
     return false
   }
@@ -758,7 +855,11 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     }
     return true
   }
-  for (const [letter, what, waits] of [["x", "stopping a session", "screen/concourse/route/sessionControls.ts"], ["a", "archiving a session", "screen/concourse/route/sessionControls.ts"], ["p", "pausing a session", "screen/concourse/route/rowControls.ts"], ["i", "interrupting a session", "screen/concourse/route/rowControls.ts"], ["e", "a session's effort", "screen/concourse/route/rowControls.ts"], ["r", "renaming a session", "screen/concourse/route/sessionControls.ts"], ["s", "the split view", "screen/concourse/splitView.ts"]]) {
+  if (plainText(key, "p") || plainText(key, "i") || plainText(key, "x") || plainText(key, "a")) {
+    rowControl(b, sel, key.text, now)
+    return true
+  }
+  for (const [letter, what, waits] of [["e", "a session's effort", "screen/concourse/RowPickModal.tsx"], ["r", "renaming a session", "screen/concourse/route/sessionControls.ts"], ["s", "the split view", "screen/concourse/splitView.ts"]]) {
     if (plainText(key, letter)) {
       notBuilt(b, what, waits)
       return true
@@ -768,7 +869,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     if (rows.length == 0 || (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows))) {
       return false
     }
-    notBuilt(b, "a session's model", "screen/concourse/route/rowControls.ts")
+    notBuilt(b, "a session's model", "commands/model/mercuryModel.tsx")
     return true
   }
   return false
@@ -955,7 +1056,7 @@ function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[],
   }
 }
 
-function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen {
+function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen, network, clock, random {
   const rows = sessionRowsOf(boardGroups(b))
   if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt && !(b.region == "live" && b.liveDraft.text.length > 0)) {
     if (b.exitUntil > now) {
@@ -1076,7 +1177,7 @@ function start(now: int): Board uses files, shell, clock, random, secrets {
   }
 }
 
-function ConcourseScreen(): Landing uses files, shell, screen, clock, random, secrets {
+function ConcourseScreen(): Landing uses files, shell, screen, network, clock, random, secrets {
   let b = start(clock.now())
   paint(b, clock.now())
   while (b.landing == null) {

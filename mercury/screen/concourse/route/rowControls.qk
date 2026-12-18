@@ -1,0 +1,81 @@
+function rowReceiptClock(zone: localtime.Zone, now: int): string {
+  return concourseSnapshot.clockOf(zone, now)
+}
+
+function rowReceipt(what: string, zone: localtime.Zone, now: int): string {
+  return `${what} \u{2014} you \u{b7} ${rowReceiptClock(zone, now)}`
+}
+
+function field(reply: protocol.DaemonReply, key: string): string | null {
+  const v = reply.fields.get(key)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function lost(reply: protocol.DaemonReply): bool {
+  return reply.code == "ETIMEOUT" || reply.code == "ENOCONN"
+}
+
+function opId(): string uses random {
+  return `concourse-op-${obligations.hex(random.bytes(16))}`
+}
+
+function ask(fields: Map<string, json.Value>): protocol.DaemonReply uses files, shell, network, clock {
+  return controlSocket.daemonControlRpc(fields, { timeoutMs: 15000 })
+}
+
+function noteFromReceipt(reply: protocol.DaemonReply): contracts.ControlNote {
+  const outcome = reply.ok ? field(reply, "outcome") ?? "applied" : lost(reply) ? "failed" : "refused"
+  const detail = reply.ok ? field(reply, "detail") : reply.error != "" ? reply.error : lost(reply) ? "the daemon did not answer" : "daemon refused"
+  return match (outcome) {
+    "applied" => { state: "applied" },
+    "noop" => { state: "applied", reason: detail ?? "no change" },
+    "failed" => { state: "failed", reason: detail ?? "the daemon did not answer", next: "\u{21b5} retries the same request" },
+    _ => { state: "refused", reason: detail, next: "the draft is kept \u{b7} \u{21b5} retries" }
+  }
+}
+
+function pauseOrResume(sessionId: string, pause: bool, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock, random {
+  let fields: Map<string, json.Value> = { op: "sessionControl", action: pause ? "pause" : "resume", sessionId, by: "operator", clientOpId: opId() }
+  if (pause) {
+    fields.set("reason", "operator pause after turn")
+  }
+  const reply = ask(fields)
+  if (reply.ok && (field(reply, "outcome") ?? "applied") == "applied") {
+    return { state: "applied", reason: pause ? `paused by you \u{b7} ${rowReceiptClock(zone, clock.now())}` : rowReceipt("resumed", zone, clock.now()) }
+  }
+  return noteFromReceipt(reply)
+}
+
+function interruptSession(sessionId: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock, random {
+  const reply = ask({ op: "concourseControl", action: "interrupt", sessionId, by: "operator", clientOpId: opId() })
+  if (!reply.ok) {
+    return { state: lost(reply) ? "failed" : "refused", reason: reply.error != "" ? reply.error : "the interrupt did not reach the daemon", next: "i retries" }
+  }
+  const outcome = field(reply, "outcome") ?? "applied"
+  return outcome == "applied" ? { state: "applied", reason: rowReceipt("interrupted \u{b7} idle", zone, clock.now()) } : outcome == "noop" ? { state: "applied", reason: field(reply, "detail") ?? "no turn to interrupt" } : { state: "refused", reason: field(reply, "detail") ?? "the session refused the interrupt" }
+}
+
+function stopSession(sessionId: string, system: string): contracts.ControlNote uses files, shell, network, clock {
+  const reply = ask({ op: "concourseControl", action: "stop", sessionId, by: "operator" })
+  if (!reply.ok) {
+    return lost(reply) ? { state: "failed", reason: "the daemon was unreachable", next: `${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", system)} retries` } : { state: "refused", reason: reply.error != "" ? reply.error : `stop refused (${reply.code})` }
+  }
+  const outcome = field(reply, "outcome") ?? "applied"
+  const detail = field(reply, "detail")
+  if (outcome == "refused") {
+    return { state: "refused", reason: detail ?? "stop refused" }
+  }
+  const acknowledged = outcome == "applied" && detail != null && detail.startsWith("stopped ")
+  return { state: "applied", reason: acknowledged || outcome == "noop" || detail == null ? `stopped \u{2014} ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", system)} archives it (the chat stands parked)` : detail }
+}
+
+function archiveSession(sessionId: string, system: string): contracts.ControlNote uses files, shell, network, clock {
+  const reply = ask({ op: "sessionControl", action: "park", sessionId, by: "operator", reason: "archived" })
+  if (!reply.ok) {
+    return lost(reply) ? { state: "failed", reason: "the daemon was unreachable", next: `${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", system)} retries` } : { state: "refused", reason: reply.error != "" ? reply.error : `archive refused (${reply.code})` }
+  }
+  if (field(reply, "outcome") == "refused") {
+    return { state: "refused", reason: field(reply, "detail") ?? "archive refused" }
+  }
+  return { state: "applied", reason: `archived \u{2014} the chat stands parked; ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", system)} again in 5 s deletes it` }
+}
