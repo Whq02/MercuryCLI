@@ -38,7 +38,7 @@ function readForFloors(command: string, powershell: bool, cwd: string, returnsTo
 
 function mercuryHomes(): string[] uses files, shell {
   let found: string[] = []
-  for (const path of [envUtils.getMercuryHome(), envUtils.getAuthScope(), envUtils.defaultMercuryHome()]) {
+  for (const path of envUtils.homesGuarded().concat([envUtils.getAuthScope() ?? ""])) {
     if (path == null || path == "") {
       continue
     }
@@ -248,10 +248,9 @@ function globNamesStore(word: string, cwd: string, homes: string[], hidden: bool
     }
     tests.push(made.regex)
   }
-  const ownHomeName = paths.basename("posix", envUtils.defaultMercuryHome().split("\\").join("/")).toLowerCase()
   for (const folder of shellWordPaths.protectedPathForms(fixed, cwd)) {
     const under = `${folder}/`
-    const candidates = regex.test(HOLDS_CONVENTIONAL_HOME, folder) ? homes.concat([under + ownHomeName]) : homes
+    const candidates = regex.test(HOLDS_CONVENTIONAL_HOME, folder) ? homes.concat(envUtils.guardedHomeNames().map(name => under + name.toLowerCase())) : homes
     for (const home of candidates) {
       if (!home.startsWith(under)) {
         continue
