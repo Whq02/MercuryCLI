@@ -110,7 +110,7 @@ function laneList(lane: string): CachedList | null {
   return held == null ? null : { ids: held.models.map(model => model.id), fetchedAtMs: held.fetchedAtMs, lastError: held.lastError, lastAttemptAtMs: held.lastAttemptAtMs }
 }
 
-function anthropicTypedIds(): string[] uses shell {
+function anthropicTypedIds(): string[] uses shell, files {
   let ids: string[] = []
   for (const id of [engineModel.getDefaultFableModel(), engineModel.getDefaultOpusModel(), engineModel.getDefaultSonnetModel(), engineModel.getDefaultHaikuModel()]) {
     const sent = engineModel.normalizeModelStringForAPI(id)

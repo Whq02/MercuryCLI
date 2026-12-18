@@ -389,7 +389,7 @@ function getAssistantMessageFromError(fault: dialog.Fault, model: string, nonInt
   return row
 }
 
-function getErrorMessageIfRefusal(stopReason: string, model: string, requestId: string | null, nonInteractive: bool): ApiErrorRow | null uses shell {
+function getErrorMessageIfRefusal(stopReason: string, model: string, requestId: string | null, nonInteractive: bool): ApiErrorRow | null uses shell, files {
   if (stopReason != "refusal") {
     return null
   }

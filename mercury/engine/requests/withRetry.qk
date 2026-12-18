@@ -274,7 +274,7 @@ function overflowed(target: route.Target, fault: dialog.Fault): bool {
   return fault.kind == "context_length" || overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: "", message: fault.message, measured: null }) != null
 }
 
-function refusalWords(target: route.Target, model: string): string uses shell, random {
+function refusalWords(target: route.Target, model: string): string uses shell, random, files {
   const light = target.family == "anthropic" ? engineModel.getDefaultSonnetModel() : model
   const words = processState.getIsNonInteractiveSession() ? prompts.REFUSAL_HEADLESS : prompts.REFUSAL_INTERACTIVE
   return light != model ? `${words} ${prompts.refusalLighter(light)}` : words
