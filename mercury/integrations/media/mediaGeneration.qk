@@ -1,0 +1,112 @@
+function mediaGenerationKind(serverName: string, toolName: string): mediaSettings.MediaKind | null {
+  if (serverName != mediaSettings.MEDIA_SERVER_NAME) {
+    return null
+  }
+  return toolName == "image_generate" || toolName == "pipeline_run" ? "image" : toolName == "video_generate" ? "video" : null
+}
+
+function jsNumber(value: json.Value): float {
+  if (value == null) {
+    return 0.0
+  }
+  if (value.kind == "bool") {
+    return value.bool ? 1.0 : 0.0
+  }
+  if (value.kind == "int") {
+    return float(`${value}`) ?? 0.0
+  }
+  if (value.kind == "decimal") {
+    return float(value.literal) ?? 0.0
+  }
+  if (value.kind == "string") {
+    const text = value.string.trim()
+    return text == "" ? 0.0 : parseNumber(text) ?? parseFloat("NaN")
+  }
+  if (value.kind == "list" && value.list.length == 0) {
+    return 0.0
+  }
+  return parseFloat("NaN")
+}
+
+function shown(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  if (value.kind == "decimal") {
+    return `${float(value.literal) ?? 0.0}`
+  }
+  if (value.kind == "list") {
+    return value.list.map(item => item == null ? "" : shown(item)).join(",")
+  }
+  if (value.kind == "map") {
+    return "[object Object]"
+  }
+  return json.stringify(value)
+}
+
+function stringAt(input: json.Value, key: string): string | null {
+  const value = wirecore.at(input, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function given(input: json.Value, key: string): bool {
+  return input != null && input.kind == "map" && input.map.has(key)
+}
+
+function mediaGenerationDetails(kind: mediaSettings.MediaKind, input: json.Value, catalogue: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig, cwd: string): string uses files fails mediaSettings.MediaFailed {
+  const id = stringAt(input, "model") ?? (kind == "image" ? config.imageModel : config.videoModel)
+  const model = catalogue.models.find(row => row.id == id && row.kind == kind && row.control == null && row.upscaler == null)
+  if (model == null) {
+    fail mediaSettings.MediaFailed { message: `Choose the ${kind} model in /imagesetup.` }
+  }
+  const minimax = (model.recipe ?? model.id) == "minimax-h3-fl2va"
+  const width: json.Value = wirecore.at(input, "width") ?? model.width ?? (kind == "image" ? 1024 : minimax ? 864 : 1280)
+  const height: json.Value = wirecore.at(input, "height") ?? model.height ?? (kind == "image" ? 1024 : minimax ? 480 : 704)
+  const output = config.outputs ?? paths.join(filesPath.style(), stringAt(input, "cwd") ?? cwd, "media")
+  let length = ""
+  if (kind == "video") {
+    const seconds = wirecore.at(input, "seconds")
+    const frames: json.Value = wirecore.at(input, "frames") ?? model.frames ?? (minimax ? 56 : 49)
+    const fps: json.Value = wirecore.at(input, "fps") ?? model.fps ?? 24
+    length = ` \u{b7} ${seconds != null ? `${shown(seconds)} s` : `${shown(frames)} frames`} \u{b7} ${shown(fps)} fps`
+  }
+  const reference = wirecore.at(input, "reference_image") ?? wirecore.at(input, "image")
+  const downsize = jsNumber(wirecore.at(input, "downsize") ?? model.downsize ?? 1)
+  const upscale = jsNumber(wirecore.at(input, "upscale") ?? 1)
+  let saved = ""
+  if (kind == "image" && (downsize > 1.0 || upscale > 1.0)) {
+    const savedWidth = Math.floor(jsNumber(width) / downsize) * upscale
+    const savedHeight = Math.floor(jsNumber(height) / downsize) * upscale
+    saved = ` \u{b7} saved at ${savedWidth}\u{d7}${savedHeight}`
+  }
+  let lines = [`${model.id}${given(input, "model") ? "" : ` \u{b7} default ${kind}`}`, `${shown(width)}\u{d7}${shown(height)} \u{b7} ${shown(wirecore.at(input, "steps") ?? model.steps)} steps${length}${saved}`, `Output: ${output}`]
+  if (reference != null && reference.kind == "string") {
+    const mask = stringAt(input, "mask")
+    lines.push(`Reference: ${reference.string}${kind == "image" ? ` \u{b7} strength ${shown(wirecore.at(input, "strength") ?? { kind: "decimal", literal: "0.75" })}${mask != null ? ` \u{b7} mask ${mask}` : ""}` : ""}`)
+  }
+  const prompt = stringAt(input, "prompt")
+  if (prompt != null) {
+    lines.push(`Prompt: ${prompt}`)
+  }
+  return lines.join("\n")
+}
+
+function readMediaGenerationDetails(kind: mediaSettings.MediaKind, input: json.Value, cwd: string): string uses files, shell fails mediaSettings.MediaFailed | mediaHost.NotYet {
+  const chosen = mediaSettings.readMediaSettings()
+  let catalogue: mediaCatalogue.MediaCatalogue | null = null
+  let config: mediaConfig.MediaConfig | null = null
+  if ((chosen.host ?? "") != "") {
+    const snapshot = mediaHost.readMediaHostSnapshot(chosen)
+    catalogue = snapshot.catalogue
+    config = snapshot.config
+  } else {
+    catalogue = mediaCatalogue.readMediaCatalogue(chosen)
+    config = mediaConfig.readMediaConfig(mediaSettings.mediaRoot(chosen))
+  }
+  const details = mediaGenerationDetails(kind, input, catalogue, config, cwd)
+  const location = mediaHost.mediaHostLocation(chosen)
+  return location != null && location != "" ? `${location}\n${details}` : details
+}

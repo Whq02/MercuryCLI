@@ -1,0 +1,331 @@
+const HASH = regex.compile("\\A[a-f0-9]{64}\\z", "")
+const STEP_STATUSES = ["completed", "reused", "failed", "cancelled"]
+const PIPELINE_TOOLS = ["pipeline_validate", "pipeline_describe", "pipeline_run"]
+
+type Issue = { fields: Map<string, json.Value> }
+
+function pathValue(path: (string | int)[]): json.Value {
+  let out: json.Value[] = []
+  for (const part of path) {
+    if (typeof part == "string") {
+      out.push(part)
+    } else {
+      out.push(part)
+    }
+  }
+  return { kind: "list", list: out }
+}
+
+function got(row: json.Value, key: string): string {
+  return present(row, key) ? mediaConfig.received(wirecore.at(row, key)) : "undefined"
+}
+
+function wrongType(mut issues: Issue[], path: (string | int)[], expected: string, receivedWord: string) {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("expected", expected)
+  fields.set("code", "invalid_type")
+  fields.set("path", pathValue(path))
+  fields.set("message", `Invalid input: expected ${expected}, received ${receivedWord}`)
+  issues.push({ fields })
+}
+
+function tooSmall(mut issues: Issue[], path: (string | int)[], origin: "string" | "array") {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("origin", origin)
+  fields.set("code", "too_small")
+  fields.set("minimum", 1)
+  fields.set("inclusive", true)
+  fields.set("path", pathValue(path))
+  fields.set("message", origin == "string" ? "Too small: expected string to have >=1 characters" : "Too small: expected array to have >=1 items")
+  issues.push({ fields })
+}
+
+function unmatched(mut issues: Issue[], path: (string | int)[], pattern: string) {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("origin", "string")
+  fields.set("code", "invalid_format")
+  fields.set("format", "regex")
+  fields.set("pattern", pattern)
+  fields.set("path", pathValue(path))
+  fields.set("message", `Invalid string: must match pattern ${pattern}`)
+  issues.push({ fields })
+}
+
+function present(row: json.Value, key: string): bool {
+  return row != null && row.kind == "map" && row.map.has(key)
+}
+
+function typed(row: json.Value, key: string): json.Value {
+  return wirecore.at(row, key)
+}
+
+function text(mut issues: Issue[], row: json.Value, path: (string | int)[], key: string, required: bool, least: bool): string | null {
+  if (!present(row, key)) {
+    if (required) {
+      wrongType(issues, path.concat([key]), "string", "undefined")
+    }
+    return null
+  }
+  const value = typed(row, key)
+  if (value == null || value.kind != "string") {
+    wrongType(issues, path.concat([key]), "string", got(row, key))
+    return null
+  }
+  if (least && value.string == "") {
+    tooSmall(issues, path.concat([key]), "string")
+  }
+  return value.string
+}
+
+function hashed(mut issues: Issue[], row: json.Value, path: (string | int)[], key: string) {
+  const value = text(issues, row, path, key, true, false)
+  if (value != null && !regex.test(HASH, value)) {
+    unmatched(issues, path.concat([key]), "/^[a-f0-9]{64}$/")
+  }
+}
+
+function object(mut issues: Issue[], value: json.Value, path: (string | int)[], receivedWord: string): bool {
+  if (value == null || value.kind != "map") {
+    wrongType(issues, path, "object", receivedWord)
+    return false
+  }
+  return true
+}
+
+function nullableNumber(mut issues: Issue[], row: json.Value, path: (string | int)[], key: string) {
+  const value = typed(row, key)
+  if (present(row, key) && value == null) {
+    return
+  }
+  if (value == null || (value.kind != "int" && value.kind != "decimal")) {
+    wrongType(issues, path.concat([key]), "number", got(row, key))
+  }
+}
+
+function nullableString(mut issues: Issue[], row: json.Value, path: (string | int)[], key: string) {
+  const value = typed(row, key)
+  if (present(row, key) && value == null) {
+    return
+  }
+  if (value == null || value.kind != "string") {
+    wrongType(issues, path.concat([key]), "string", got(row, key))
+  }
+}
+
+function stringList(mut issues: Issue[], row: json.Value, key: string, path: (string | int)[]) {
+  const value = typed(row, key)
+  if (value == null || value.kind != "list") {
+    wrongType(issues, path, "array", got(row, key))
+    return
+  }
+  for (let i = 0; i < value.list.length; i += 1) {
+    const item = value.list[i]
+    if (item == null || item.kind != "string") {
+      wrongType(issues, path.concat([i]), "string", mediaConfig.received(item))
+    }
+  }
+}
+
+function zodFailure(issues: Issue[]): mediaSettings.MediaFailed {
+  return { message: slowOperations.jsonStringify({ kind: "list", list: issues.map(issue => ({ kind: "map", map: issue.fields })) }, 2) }
+}
+
+function checkedDocument(value: json.Value, receivedWord: string): { name: string, steps: string[] } fails mediaSettings.MediaFailed {
+  let issues: Issue[] = []
+  if (!object(issues, value, [], receivedWord)) {
+    fail zodFailure(issues)
+  }
+  const name = text(issues, value, [], "name", true, true)
+  let steps: string[] = []
+  const rows = typed(value, "steps")
+  if (rows == null || rows.kind != "list") {
+    wrongType(issues, ["steps"], "array", got(value, "steps"))
+  } else {
+    if (rows.list.length == 0) {
+      tooSmall(issues, ["steps"], "array")
+    }
+    for (let i = 0; i < rows.list.length; i += 1) {
+      if (object(issues, rows.list[i], ["steps", i], mediaConfig.received(rows.list[i]))) {
+        const id = text(issues, rows.list[i], ["steps", i], "id", true, true)
+        if (id != null) {
+          steps.push(id)
+        }
+      }
+    }
+  }
+  if (issues.length > 0 || name == null) {
+    fail zodFailure(issues)
+  }
+  return { name, steps }
+}
+
+function checkedRunRecord(value: json.Value) fails mediaSettings.MediaFailed {
+  let issues: Issue[] = []
+  if (!object(issues, value, [], mediaConfig.received(value))) {
+    fail zodFailure(issues)
+  }
+  const version = typed(value, "version")
+  if (version == null || version.kind != "int" || version != 1) {
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("code", "invalid_value")
+    fields.set("values", { kind: "list", list: [1] })
+    fields.set("path", pathValue(["version"]))
+    fields.set("message", "Invalid input: expected 1")
+    issues.push({ fields })
+  }
+  text(issues, value, [], "runId", true, true)
+  const pipeline = typed(value, "pipeline")
+  if (object(issues, pipeline, ["pipeline"], got(value, "pipeline"))) {
+    text(issues, pipeline, ["pipeline"], "name", true, true)
+    hashed(issues, pipeline, ["pipeline"], "hash")
+    text(issues, pipeline, ["pipeline"], "path", false, false)
+  }
+  hashed(issues, value, [], "pipelineHash")
+  text(issues, value, [], "status", true, false)
+  text(issues, value, [], "fromStep", false, false)
+  const steps = typed(value, "steps")
+  if (steps == null || steps.kind != "list") {
+    wrongType(issues, ["steps"], "array", got(value, "steps"))
+  } else {
+    for (let i = 0; i < steps.list.length; i += 1) {
+      const step = steps.list[i]
+      const at: (string | int)[] = ["steps", i]
+      if (!object(issues, step, at, mediaConfig.received(step))) {
+        continue
+      }
+      text(issues, step, at, "id", true, true)
+      text(issues, step, at, "kind", true, false)
+      const status = typed(step, "status")
+      if (status == null || status.kind != "string" || !STEP_STATUSES.includes(status.string)) {
+        let fields: Map<string, json.Value> = new Map()
+        fields.set("code", "invalid_value")
+        fields.set("values", { kind: "list", list: STEP_STATUSES.map(each => each) })
+        fields.set("path", pathValue(at.concat(["status"])))
+        fields.set("message", "Invalid option: expected one of \"completed\"|\"reused\"|\"failed\"|\"cancelled\"")
+        issues.push({ fields })
+      }
+      nullableString(issues, step, at, "model")
+      nullableNumber(issues, step, at, "seed")
+      const outputs = typed(step, "outputs")
+      if (present(step, "outputs") && object(issues, outputs, at.concat(["outputs"]), got(step, "outputs"))) {
+        text(issues, outputs, at.concat(["outputs"]), "image", true, false)
+        stringList(issues, outputs, "images", at.concat(["outputs", "images"]))
+      }
+      const files = typed(step, "files")
+      if (present(step, "files")) {
+        if (files == null || files.kind != "list") {
+          wrongType(issues, at.concat(["files"]), "array", got(step, "files"))
+        } else {
+          for (let k = 0; k < files.list.length; k += 1) {
+            const fileAt = at.concat(["files", k])
+            if (object(issues, files.list[k], fileAt, mediaConfig.received(files.list[k]))) {
+              text(issues, files.list[k], fileAt, "path", true, false)
+              text(issues, files.list[k], fileAt, "sha256", true, false)
+            }
+          }
+        }
+      }
+      text(issues, step, at, "error", false, false)
+    }
+  }
+  stringList(issues, value, "outputs", ["outputs"])
+  text(issues, value, [], "remote", false, false)
+  if (issues.length > 0) {
+    fail zodFailure(issues)
+  }
+}
+
+function isMediaPipelineTool(serverName: string, toolName: string): bool {
+  return serverName == mediaSettings.MEDIA_SERVER_NAME && PIPELINE_TOOLS.includes(toolName)
+}
+
+function resolved(cwd: string, path: string): string uses files {
+  return paths.join(filesPath.style(), cwd, path)
+}
+
+function discoverMediaPipelines(cwd: string): string[] uses files {
+  let found: string[] = []
+  let pending = [cwd]
+  while (pending.length > 0) {
+    const dir = pending.pop() ?? ""
+    const entries = files.list(dir) catch {
+      continue
+    }
+    for (const entry of entries) {
+      const path = resolved(dir, entry.name)
+      if (entry.kind == "folder" && entry.name != ".git" && entry.name != "node_modules" && !projectConfig.PROJECT_CONFIG_DIR_NAMES.includes(entry.name)) {
+        pending.push(path)
+      } else if (entry.kind == "file" && entry.name.endsWith(".pipeline.json")) {
+        found.push(path)
+      }
+    }
+  }
+  return found.sort()
+}
+
+function mediaPipelineDetail(name: string, step: string): string {
+  return strings.collapseWhitespace(strings.stripTerminalControls(`Pipeline: ${name} \u{b7} step ${step}`))
+}
+
+function readMediaPipelineFile(path: string, cwd: string): json.Value uses files fails mediaSettings.MediaFailed {
+  const full = resolved(cwd, path)
+  const raw = files.read(full) catch {
+    NotFound => fail mediaSettings.MediaFailed { message: `ENOENT: no such file or directory, open '${full}'` }
+    e => fail mediaSettings.MediaFailed { message: `EACCES: permission denied, open '${full}'` }
+  }
+  const value = wirecore.parse(raw)
+  if (value == null) {
+    fail mediaSettings.MediaFailed { message: jsonfault.message(raw) ?? "Unexpected end of JSON input" }
+  }
+  return value
+}
+
+function readMediaPipelineDetails(input: json.Value, cwd: string): string uses files, shell fails mediaSettings.MediaFailed {
+  const named = wirecore.at(input, "cwd")
+  const project = named != null && named.kind == "string" ? resolved(cwd, named.string) : cwd
+  const pipeline = wirecore.at(input, "pipeline")
+  const document = checkedDocument(pipeline != null && pipeline.kind == "string" ? readMediaPipelineFile(pipeline.string, project) : pipeline, pipeline != null && pipeline.kind == "string" ? "undefined" : got(input, "pipeline"))
+  const chosen = wirecore.at(input, "step")
+  const step = chosen != null && chosen.kind == "string" ? chosen.string : document.steps[0]
+  if (!document.steps.includes(step)) {
+    fail mediaSettings.MediaFailed { message: `Pipeline step ${step} does not exist.` }
+  }
+  const resume = wirecore.at(input, "resume")
+  if (resume != null && resume.kind == "string") {
+    checkedRunRecord(readMediaPipelineFile(resume.string, project))
+  }
+  const location = mediaHost.mediaHostLocation(mediaSettings.readMediaSettings())
+  const lines = [mediaPipelineDetail(document.name, step), `Output: ${resolved(project, "media")}`]
+  return location != null && location != "" ? [location].concat(lines).join("\n") : lines.join("\n")
+}
+
+function mediaPipelineArguments(serverName: string, toolName: string, input: json.Value, cwd: string): json.Value uses files {
+  if (!isMediaPipelineTool(serverName, toolName) || input == null || input.kind != "map") {
+    return input
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of input.map) {
+    out.set(key, value)
+  }
+  const given = input.map.get("cwd")
+  if (!input.map.has("cwd")) {
+    out.set("cwd", cwd)
+  } else if (given != null && given.kind == "string") {
+    out.set("cwd", resolved(cwd, given.string))
+  }
+  return { kind: "map", map: out }
+}
+
+function mediaPipelineDiscoveryContent(serverName: string, toolName: string, input: json.Value, cwd: string): json.Value[] uses files {
+  const named = wirecore.at(input, "cwd")
+  if (serverName != mediaSettings.MEDIA_SERVER_NAME || toolName != "pipeline_describe" || present(input, "pipeline") || (present(input, "cwd") && (named == null || named.kind != "string"))) {
+    return []
+  }
+  const project = named != null && named.kind == "string" ? resolved(cwd, named.string) : cwd
+  let found: Map<string, json.Value> = new Map()
+  found.set("pipelines", { kind: "list", list: discoverMediaPipelines(project).map(path => path) })
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "text")
+  block.set("text", json.stringify({ kind: "map", map: found }))
+  return [{ kind: "map", map: block }]
+}

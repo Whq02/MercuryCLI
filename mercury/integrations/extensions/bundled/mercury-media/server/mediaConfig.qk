@@ -1,0 +1,223 @@
+const LOCK_NAME = regex.compile("\\A[a-z-]+\\z", "")
+const SLOT_LIMIT = 2147483
+
+type MediaPorts = { image: int, video: int }
+
+type MediaConfig = { imageModel: string, videoModel: string, outputs?: string, logs: string, jobCap: int, deadlines: Map<string, int>, ports: MediaPorts, nice: int }
+
+function style(): paths.Style uses files {
+  return filesPath.style()
+}
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(style(), base, name)
+}
+
+function readJson(path: string): json.Value uses files fails mediaSettings.MediaFailed {
+  const text = files.read(path) catch {
+    NotFound => return null
+    e => fail mediaSettings.MediaFailed { message: `EACCES: permission denied, open '${path}'` }
+  }
+  const value = wirecore.parse(text)
+  if (value == null) {
+    fail mediaSettings.MediaFailed { message: jsonfault.message(text) ?? "Unexpected end of JSON input" }
+  }
+  return value
+}
+
+function writeJson(path: string, value: json.Value) uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  fileStore.publishAtomicSync(path, `${slowOperations.jsonStringify(value, 2)}\n`, { mode: 384 }) catch (e) {
+    fail mediaSettings.MediaFailed { message: `EACCES: permission denied, open '${path}'` }
+  }
+}
+
+function takeLease(root: string, name: string, wait: bool): int | null uses files, clock fails mediaSettings.MediaFailed {
+  if (!regex.test(LOCK_NAME, name)) {
+    fail mediaSettings.MediaFailed { message: "Invalid media lock name." }
+  }
+  const run = joined(root, "run")
+  durablePublish.makeFolders(run)
+  const path = joined(run, `${name}.lock`)
+  while (true) {
+    try {
+      return files.lock(path)
+    } catch (e: files.Locked) {
+      if (!wait) {
+        return null
+      }
+      clock.sleep(100)
+    } catch (e: files.NotFound | files.Denied) {
+      fail mediaSettings.MediaFailed { message: `EACCES: permission denied, open '${path}'` }
+    }
+  }
+  return null
+}
+
+function received(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  return value.kind == "string" ? "string" : value.kind == "int" || value.kind == "decimal" ? "number" : value.kind == "bool" ? "boolean" : value.kind == "list" ? "array" : "object"
+}
+
+function textField(mut issues: string[], given: json.Value, key: string, fallback: string | null): string | null {
+  const value = wirecore.at(given, key)
+  if (value == null) {
+    return fallback
+  }
+  if (value.kind != "string") {
+    issues.push(`${key}: Invalid input: expected string, received ${received(value)}`)
+    return fallback
+  }
+  if (value.string == "") {
+    issues.push(`${key}: Too small: expected string to have >=1 characters`)
+  }
+  return value.string
+}
+
+function intIn(mut issues: string[], path: string, value: json.Value, least: int, most: int, positive: bool): int {
+  if (value == null || value.kind != "int") {
+    issues.push(`${path}: Invalid input: expected ${value != null && value.kind == "decimal" ? "int" : "number"}, received ${received(value)}`)
+    return least
+  }
+  if (positive && value <= 0) {
+    issues.push(`${path}: Too small: expected number to be >0`)
+  } else if (value < least) {
+    issues.push(`${path}: Too small: expected number to be >=${least}`)
+  }
+  if (value > most) {
+    issues.push(`${path}: Too big: expected number to be <=${most}`)
+  }
+  return value
+}
+
+function checked(given: json.Value): Map<string, json.Value> fails mediaSettings.MediaFailed {
+  if (given == null || given.kind != "map") {
+    fail mediaSettings.MediaFailed { message: `Invalid media config: : Invalid input: expected object, received ${received(given)}` }
+  }
+  let issues: string[] = []
+  let out: Map<string, json.Value> = new Map()
+  out.set("imageModel", textField(issues, given, "imageModel", "z-image-turbo") ?? "")
+  out.set("videoModel", textField(issues, given, "videoModel", "wan22-ti2v-5b") ?? "")
+  const outputs = textField(issues, given, "outputs", null)
+  if (outputs != null) {
+    out.set("outputs", outputs)
+  }
+  const logs = textField(issues, given, "logs", null)
+  if (logs != null) {
+    out.set("logs", logs)
+  }
+  const jobCap = wirecore.at(given, "jobCap")
+  out.set("jobCap", jobCap == null ? 0 : intIn(issues, "jobCap", jobCap, 0, 9007199254740991, false))
+  const deadlines = wirecore.at(given, "deadlines")
+  let limits: Map<string, json.Value> = new Map()
+  if (deadlines != null && deadlines.kind != "map") {
+    issues.push(`deadlines: Invalid input: expected record, received ${received(deadlines)}`)
+  } else if (deadlines != null) {
+    for (const [key, value] of deadlines.map) {
+      limits.set(key, intIn(issues, `deadlines.${key}`, value, 1, SLOT_LIMIT, true))
+    }
+  }
+  out.set("deadlines", { kind: "map", map: limits })
+  const ports = wirecore.at(given, "ports")
+  let image = 0
+  let video = 0
+  if (ports != null && ports.kind != "map") {
+    issues.push(`ports: Invalid input: expected object, received ${received(ports)}`)
+  } else if (ports != null) {
+    const imagePort = wirecore.at(ports, "image")
+    const videoPort = wirecore.at(ports, "video")
+    image = imagePort == null ? 0 : intIn(issues, "ports.image", imagePort, 0, 65535, false)
+    video = videoPort == null ? 0 : intIn(issues, "ports.video", videoPort, 0, 65535, false)
+  }
+  let portMap: Map<string, json.Value> = new Map()
+  portMap.set("image", image)
+  portMap.set("video", video)
+  out.set("ports", { kind: "map", map: portMap })
+  const nice = wirecore.at(given, "nice")
+  out.set("nice", nice == null ? 10 : intIn(issues, "nice", nice, -20, 19, false))
+  for (const [key, value] of given.map) {
+    if (!out.has(key)) {
+      out.set(key, value)
+    }
+  }
+  if (issues.length == 0 && image != 0 && image == video) {
+    issues.push(": Image and video ports must differ; use 0 for automatic ports.")
+  }
+  if (issues.length > 0) {
+    fail mediaSettings.MediaFailed { message: `Invalid media config: ${issues.join("; ")}` }
+  }
+  return out
+}
+
+function intOf(given: Map<string, json.Value>, key: string): int {
+  const value = given.get(key)
+  return value != null && value.kind == "int" ? value : 0
+}
+
+function variable(name: string): string | null uses shell {
+  const value = shell.env(name) ?? ""
+  return value == "" ? null : value
+}
+
+function readMediaConfig(root: string): MediaConfig uses files, shell fails mediaSettings.MediaFailed {
+  const stored = readJson(joined(root, "config.json"))
+  const config = checked(stored ?? { kind: "map", map: new Map() })
+  let deadlines: Map<string, int> = new Map()
+  const limits = config.get("deadlines")
+  if (limits != null && limits.kind == "map") {
+    for (const [key, value] of limits.map) {
+      deadlines.set(key, value != null && value.kind == "int" ? value : 0)
+    }
+  }
+  const ports = config.get("ports")
+  const portMap = ports != null && ports.kind == "map" ? ports.map : new Map()
+  const imageModel = config.get("imageModel")
+  const videoModel = config.get("videoModel")
+  const outputs = config.get("outputs")
+  const logs = config.get("logs")
+  return {
+    imageModel: variable("MEDIA_IMAGE_MODEL") ?? (imageModel != null && imageModel.kind == "string" ? imageModel.string : ""),
+    videoModel: variable("MEDIA_VIDEO_MODEL") ?? (videoModel != null && videoModel.kind == "string" ? videoModel.string : ""),
+    outputs: variable("MEDIA_OUTPUT_DIR") ?? (outputs != null && outputs.kind == "string" ? paths.join(style(), root, outputs.string) : null),
+    logs: paths.join(style(), root, logs != null && logs.kind == "string" ? logs.string : "logs"),
+    jobCap: intOf(config, "jobCap"),
+    deadlines,
+    ports: { image: intOf(portMap, "image"), video: intOf(portMap, "video") },
+    nice: intOf(config, "nice"),
+  }
+}
+
+function writeMediaConfig(root: string, patch: Map<string, json.Value>): Map<string, json.Value> uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const lease = takeLease(root, "config", true)
+  const outcome = catch mergedConfig(root, patch)
+  if (lease != null) {
+    files.unlock(lease)
+  }
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function mergedConfig(root: string, patch: Map<string, json.Value>): Map<string, json.Value> uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const previous = readJson(joined(root, "config.json"))
+  let merged: Map<string, json.Value> = previous != null && previous.kind == "map" ? previous.map : new Map()
+  for (const [key, value] of patch) {
+    if (key == "ports" || key == "deadlines") {
+      const before = merged.get(key)
+      let both: Map<string, json.Value> = before != null && before.kind == "map" ? before.map : new Map()
+      if (value != null && value.kind == "map") {
+        for (const [inner, item] of value.map) {
+          both.set(inner, item)
+        }
+      }
+      merged.set(key, { kind: "map", map: both })
+    } else {
+      merged.set(key, value)
+    }
+  }
+  const next = checked({ kind: "map", map: merged })
+  writeJson(joined(root, "config.json"), { kind: "map", map: next })
+  return next
+}
