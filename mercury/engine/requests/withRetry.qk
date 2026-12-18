@@ -21,7 +21,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   }
   const admitted = compatChatCallModel.admit(target, request, clock.now())
   if (admitted.refusal != "") {
-    return problem(admitted.kind, admitted.refusal)
+    return problem(admitted.kind, apiErrorPrefix.startsWithApiErrorPrefix(admitted.refusal) ? admitted.refusal : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${admitted.refusal}`)
   }
   target = admitted.target
   const joining = show ? signin.claim() : ""
@@ -81,6 +81,10 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     const why = way.refused(clock.now())
     reply = retried(target, request, show, account, typed, way.fresh ? signin.road(account, request.seat ?? "") : road)
     fault = reply.fault
+    if (fault != null && fault.kind == "auth" && target.family == "openai") {
+      reply.fault = { ...fault, message: `${fault.message}${openaiCallModel.recoveryWords(why == "")}` }
+      return reply
+    }
     if (fault != null && fault.kind == "auth" && target.wire != "anthropic") {
       reply.fault = { kind: fault.kind, message: way.words(fault.message, why), retryMs: fault.retryMs }
       return reply
@@ -104,15 +108,11 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   }
   if (fault != null && compatChatCallModel.road(target.family) != null) {
     reply.fault = compatChatCallModel.worded(target, fault)
-  } else if (target.family != "local" && fault != null && fault.kind == "auth") {
+  } else if (target.family != "local" && target.family != "openai" && fault != null && fault.kind == "auth") {
     reply.fault = { kind: fault.kind, message: `${fault.message} Sign in again.`, retryMs: fault.retryMs }
   }
   if (typed != null && fault == null && signin.store(joining, typed) != 0) {
     reply.fault = { kind: "auth", message: "Reply received, but sign-in was not saved.", retryMs: -1 }
-  }
-  const limited = reply.fault
-  if (limited != null && limited.kind == "usage-limit" && target.family == "openai") {
-    reply.fault = { ...limited, message: usageLimitWords(limited, road, request.model) }
   }
   if (reply.fault == null && reply.stop == "refusal") {
     reply.fault = { kind: "refusal", message: refusalWords(target, request.model), retryMs: -1 }
@@ -315,6 +315,9 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   while (true) {
     const reply = passed(target, asking, show, account, typed, road)
     const fault = reply.fault
+    if (fault == null && target.family == "openai" && asking.effort != "") {
+      qualificationStore.noteWireEffortAccepted(target.model, road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key", asking.effort)
+    }
     if (fault == null || reply.parts.length > 0 || stopped(request)) {
       return reply
     }
@@ -384,6 +387,66 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       cacheDiagnostics.refuseCacheDiagnostics(fault.message)
       continue
     }
+    if (sharedTurnRetries(target) && ((fault.status ?? 0) > 0 || fault.inStream == true)) {
+      const now = clock.now()
+      const asked = fault.retryMs >= 0 ? fault.retryMs : askedMs(fault, now)
+      const window = recoveryBudget.providerWaitIsWindow(asked >= 0 ? asked : null, recoveryBudget.recoveryBudgetMs())
+      const retryable = fault.retryable == true && retryAfter.retryBeyondClock(fault.headers, now) == null
+      if (target.family == "openai" && attempt < openaiFaults.OPENAI_MAX_ATTEMPTS && !window) {
+        const served = faultReissue.reissueAtServedEffort(target.model, asking.effort, asking.effortAsked ?? "", fault, road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key", now)
+        if (served != null) {
+          asking = { ...asking, effort: served }
+          const reissueMs = max(openaiFaults.openaiRetryDelayMs(attempt), max(asked, 0))
+          notice(fault, reissueMs, attempt, 1, show, request)
+          if (!paused(reissueMs, request)) {
+            return reply
+          }
+          attempt += 1
+          continue
+        }
+      }
+      if (retryable && !window && busyRetry.takesBusyLadder(fault)) {
+        let ladder = busy ?? busyRetry.openBusyRetryLadder(now)
+        const step = busyRetry.nextBusyRetry(ladder, asked, now, spread())
+        busy = ladder
+        if (step != null) {
+          if (!step.quiet) {
+            notice(fault, step.waitMs, step.attempt, step.total, show, request)
+          }
+          if (!paused(step.waitMs, request)) {
+            return reply
+          }
+          attempt += 1
+          continue
+        }
+      } else if (retryable && !window && (fault.status ?? 0) == 429) {
+        if (attempt <= maxRetries) {
+          const limitedMs = getRetryDelay(attempt, asked)
+          notice(fault, limitedMs, attempt, maxRetries, show, request)
+          if (!paused(limitedMs, request)) {
+            return reply
+          }
+          attempt += 1
+          continue
+        }
+      } else if (retryable && !window && busy == null && attempt < openaiFaults.OPENAI_MAX_ATTEMPTS) {
+        const againMs = max(openaiFaults.openaiRetryDelayMs(attempt), max(asked, 0))
+        notice(fault, againMs, attempt, openaiFaults.OPENAI_MAX_ATTEMPTS - 1, show, request)
+        if (!paused(againMs, request)) {
+          return reply
+        }
+        attempt += 1
+        continue
+      }
+      if (target.family != "openai") {
+        return reply
+      }
+      const subscription = road.kind == "chatgpt"
+      const label = prepareTurn.sourceOf(subscription, typed != null).label
+      const line = (fault.status ?? 0) == 429 ? usageLimitWords(fault, label, request.model) : openaiCallModel.refusalWords(fault, label, subscription)
+      const stayed = busy
+      return { ...reply, fault: { ...fault, message: stayed != null && busyRetry.takesBusyLadder(fault) ? openaiCallModel.busyPrefix(line, stayed.waitsMs.length, now - stayed.startedAtMs) : line } }
+    }
     const overloaded = busyRetry.isBusyRefusal(fault)
     if (overloaded) {
       if (!isForegroundQuerySource(request.querySource ?? "main_thread")) {
@@ -432,9 +495,11 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   return problem("bad_request", "")
 }
 
-function usageLimitWords(fault: dialog.Fault, road: anthropicClient.Road, model: string): string uses files, shell, clock, secrets {
-  const plan = road.kind == "chatgpt" ? openaiAccounts.readAuthFile().planType ?? "" : ""
-  const label = road.kind == "chatgpt" ? (plan == "" ? "ChatGPT subscription" : `ChatGPT ${plan} subscription`) : "OpenAI API key"
+function sharedTurnRetries(target: route.Target): bool {
+  return target.wire != "anthropic" && (target.family == "openai" || compatChatCallModel.road(target.family) != null)
+}
+
+function usageLimitWords(fault: dialog.Fault, label: string, model: string): string uses files, shell, clock, secrets {
   const carry = providerUsage.usageCarryProse(providerUsage.usageForProvider("openai", model).carry, clock.now())
   return `API Error: the ${label} request was refused (${fault.code ?? "http-429"}) \u{2014} ${fault.message}${carry == null ? "" : ` \u{b7} ${carry}`}. ${prompts.USAGE_LIMIT_ADVICE}`
 }

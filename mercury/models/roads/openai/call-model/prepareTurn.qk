@@ -21,6 +21,7 @@ function sourceOf(subscription: bool, typed: bool): openaiCatalogue.OpenaiAccoun
 
 function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscription: bool, typed: bool, now: int): PreparedOpenaiTurn uses files, shell, network, secrets {
   const account = sourceOf(subscription, typed)
+  qualificationStore.load(now)
   const qualification = qualify.qualifyRequestedModel(target.model, account, now)
   if (qualification.kind == "refused") {
     return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${qualification.message}`, target, request, note: "" }
@@ -33,7 +34,7 @@ function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscr
   return {
     refusal: "",
     target: { ...target, model: qualification.modelId, variant: servedWords(candidate.live) },
-    request: { ...request, model: qualification.modelId, effort: profile.wireEffort ?? "" },
+    request: { ...request, model: qualification.modelId, effort: profile.wireEffort ?? "", effortAsked: request.effort },
     note: ""
   }
 }

@@ -273,7 +273,7 @@ function resolveEffortTruthWithEnv(target: route.Target, sessionEffortValue: str
       if (target.variant == "noeffort" || (row != null && row.reasoningEffortsStated)) {
         return { supportsEffort: false, selectable: [], requested: rawRequest, requestedSource, wire: "", label: NO_EFFORT_CONTROL_LABEL, adjustedFrom: stated }
       }
-      return { supportsEffort: true, selectable: effortLadder.EFFORT_LEVELS, requested: rawRequest, requestedSource, wire: stated, label: EXTERNAL_DEFAULT_LABEL, adjustedFrom: "" }
+      return { supportsEffort: true, selectable: effortLadder.EFFORT_LEVELS, requested: rawRequest, requestedSource, wire: "", label: EXTERNAL_DEFAULT_LABEL, adjustedFrom: stated }
     }
     const fallback = (row != null && live ? gptPins.wireEffortForListDefault(row.defaultReasoningEffort, vocabulary, row.effortWordsFromRow == true) : gptPins.wireEffortForListDefault(gptListDefault(target.model), vocabulary, false)) ?? ""
     const wire = rawRequest == "" ? fallback : gptPins.nearestSupportedWireEffort(rawRequest, vocabulary) ?? fallback
@@ -321,6 +321,11 @@ function resolveEffortTruthIn(target: route.Target, appStateEffortValue: string,
 
 function resolveEffortTruth(target: route.Target, appStateEffortValue: string): EffortResolution {
   return resolveEffortTruthIn(target, appStateEffortValue, {})
+}
+
+function requestEffort(target: route.Target, appStateEffortValue: string): string {
+  const truth = resolveEffortTruth(target, appStateEffortValue)
+  return target.family == "openai" ? truth.requested : truth.wire
 }
 
 function resolveStampedEffortTruth(target: route.Target, stamped: string, context: EffortTruthContext): EffortResolution {

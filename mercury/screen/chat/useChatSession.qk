@@ -132,7 +132,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   if (opened.last == text) {
     return opened.status
   }
-  opened.effort = modelEffort.resolveEffortTruth(target, effortCommand.session()).wire
+  opened.effort = modelEffort.requestEffort(target, effortCommand.session())
   shellTaskState.live("turn")
   crew.attach(record)
   joined(record, selector)

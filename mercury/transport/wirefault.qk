@@ -198,6 +198,84 @@ function yearOf(days: int): int {
   return era * 400 + years + ((5 * day + 2) / 153 >= 10 ? 1 : 0)
 }
 
+function unbraced(text: string): string {
+  return text.split("{").join("").split("}").join("").trim()
+}
+
+function clause(raw: json.Value): string {
+  if (raw != null && raw.kind == "string") {
+    return unbraced(raw.string)
+  }
+  if (raw == null || raw.kind != "list") {
+    return ""
+  }
+  let parts: string[] = []
+  for (const item of raw.list) {
+    if (item != null && item.kind == "string") {
+      if (item.string.trim() != "") {
+        parts.push(item.string)
+      }
+      continue
+    }
+    if (item == null || item.kind != "map") {
+      continue
+    }
+    const where = wirecore.at(item, "loc")
+    let loc = where != null && where.kind == "string" ? where.string : ""
+    if (where != null && where.kind == "list") {
+      loc = where.list.map(each => each != null && each.kind == "string" ? each.string : json.stringify(each)).join(".")
+    }
+    const msg = wirecore.text(item, "msg") != "" ? wirecore.text(item, "msg") : wirecore.text(item, "message")
+    if (msg.trim() != "") {
+      parts.push(loc != "" ? `${loc}: ${msg}` : msg)
+    }
+  }
+  return unbraced(parts.join("; "))
+}
+
+function openai(fault: dialog.Fault, body: string): dialog.Fault {
+  const o = wirecore.parse(body)
+  const stated = wirecore.at(o, "error")
+  let err: json.Value = null
+  if (stated != null && stated.kind == "map") {
+    err = stated
+  }
+  const code = wirecore.text(err, "code")
+  const errType = wirecore.text(err, "type")
+  const status = fault.status ?? 0
+  const detail = wirecore.at(o, "detail")
+  let primary = wirecore.text(err, "message")
+  if (primary == "") {
+    primary = detail != null && detail.kind == "string" ? detail.string : clause(detail)
+  }
+  if (primary == "") {
+    primary = wirecore.text(o, "message")
+  }
+  if (primary == "" && stated != null && stated.kind == "string") {
+    primary = stated.string
+  }
+  if (primary == "") {
+    primary = `HTTP ${status}`
+  }
+  let extra: string[] = []
+  if (status >= 400 && status < 500 && status != 429) {
+    for (const candidate of [wirecore.at(err, "detail"), wirecore.at(err, "details"), detail, wirecore.at(o, "message")]) {
+      const text = clause(candidate)
+      if (text != "" && text != primary && !primary.includes(text) && !extra.includes(text)) {
+        extra.push(text)
+      }
+    }
+    const param = clause(wirecore.at(err, "param") ?? wirecore.at(o, "param"))
+    if (param != "" && !primary.includes(param) && !extra.some(part => part.includes(param))) {
+      extra.push(`param ${param}`)
+    }
+  }
+  const wireMessage = extra.length > 0 ? `${primary} \u{2014} ${extra.join("; ")}` : primary
+  const kind = wirecore.text(o, "error_type") != "" ? wirecore.text(o, "error_type") : wirecore.text(err, "error_type") != "" ? wirecore.text(err, "error_type") : wirecore.text(wirecore.at(err, "metadata"), "error_type")
+  const named = code != "" ? code : errType
+  return { ...fault, code: named != "" ? `openai-${named}` : `http-${status}`, said: wireMessage, retryable: temporaryStreamError.isTemporaryStreamError([code, errType, kind], wireMessage, status) }
+}
+
 function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fault {
   const parsed = wirecore.parse(body)
   const envelope = parsed != null && parsed.kind == "list" ? parsed.list.find(item => wirecore.at(item, "error") != null) : parsed
@@ -209,7 +287,8 @@ function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fau
   const stated = wirecore.at(error, "code") ?? wirecore.at(envelope, "code")
   const number = stated == null ? null : stated.kind == "int" ? stated.int : stated.kind == "string" ? parseInt(stated.string.trim()) : null
   const code = numbered != "" ? (number != null && number > 0 ? `${numbered}-${number}` : `http-${status}`) : word != "" ? `api-${word}` : `http-${status}`
-  return { kind: billing ? "billing" : fault.kind, message: fault.message, retryMs: billing ? -1 : fault.retryMs, status: fault.status, code, said: message, wire: fault.wire, headers: fault.headers }
+  const retryable = !billing && (status == 429 || status == 408 || status == 409 || status >= 500)
+  return { retryable, kind: billing ? "billing" : fault.kind, message: fault.message, retryMs: billing ? -1 : fault.retryMs, status: fault.status, code, said: message, wire: fault.wire, headers: fault.headers }
 }
 
 const BILLING = ["insufficient_quota", "exceeded_current_quota_error", "billing_hard_limit_reached", "billing_error", "payment_required", "insufficient_credit", "insufficient_credits", "insufficient_balance", "insufficient_funds"]

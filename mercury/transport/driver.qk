@@ -307,6 +307,9 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
   if (s.target.wire == "responses" && fault.status == 429) {
     return responses.usageLimit(body, first.headers) ?? worded
   }
+  if (s.target.wire == "responses" && s.target.family == "openai") {
+    return wirefault.openai(worded, body)
+  }
   return s.target.wire == "completions" ? wirefault.compat(worded, body, route.lane(s.target.family)?.codes ?? "") : worded
 }
 

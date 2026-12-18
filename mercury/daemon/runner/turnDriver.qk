@@ -45,7 +45,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     runnerPorts.sessionRowSent(live.sessionId)
     sessionRow(live)
   }
-  kept.effort = modelEffort.resolveEffortTruth(target, live.effort).wire
+  kept.effort = modelEffort.requestEffort(target, live.effort)
   shellTaskState.live("turn")
   useChatSession.joined(live.record, live.selector)
   lineage.asked(item.text, clock.now())

@@ -1,0 +1,63 @@
+const OPENAI_MAX_ATTEMPTS = 2
+const OPENAI_RETRY_BACKOFF_MS = 400
+const INVALID_VALUE = regex.compile("Invalid value: '([^']+)'\\. Supported values are: (.+?)\\.?\\s*$", "")
+const QUOTED = regex.compile("'([^']+)'", "")
+
+type TypedError = "invalid_request" | "rate_limit" | "authentication_failed" | "billing_error" | "server_error"
+
+type EffortRefusal = { refused: string, levels: string[] }
+
+function openaiRetryDelayMs(attempt: int): int {
+  return OPENAI_RETRY_BACKOFF_MS * attempt
+}
+
+function modelNotFound(code: string): bool {
+  return code == "model_not_found" || code.endsWith("_model_not_found") || code.endsWith("-model_not_found")
+}
+
+function effortVocabularyRefusalOf(fault: dialog.Fault, sentEffort: string): EffortRefusal | null {
+  if (sentEffort == "" || fault.code != "openai-invalid_value") {
+    return null
+  }
+  const text = fault.said ?? fault.message
+  const match = regex.find(INVALID_VALUE, text, 0)
+  if (match == null || regex.group(match, text, 1) != sentEffort) {
+    return null
+  }
+  const listed = regex.group(match, text, 2) ?? ""
+  let levels: string[] = []
+  for (const each of regex.all(QUOTED, listed)) {
+    const level = regex.group(each, listed, 1)
+    if (level != null) {
+      levels.push(level)
+    }
+  }
+  return levels.length > 0 ? { refused: sentEffort, levels } : null
+}
+
+function openaiFaultToTypedError(fault: dialog.Fault): TypedError {
+  const code = fault.code ?? ""
+  const status = fault.status ?? 0
+  if (modelNotFound(code)) {
+    return "invalid_request"
+  }
+  if (status == 401 || status == 403) {
+    return "authentication_failed"
+  }
+  if (status == 402) {
+    return "billing_error"
+  }
+  if (status == 429) {
+    return "rate_limit"
+  }
+  if (status == 408 || status >= 500) {
+    return "server_error"
+  }
+  if (status >= 400) {
+    return code.includes("invalid_api_key") || code.includes("authentication") ? "authentication_failed" : "invalid_request"
+  }
+  if (code.includes("http-401") || code.includes("http-403") || code.includes("openai-invalid_api_key") || code.includes("openai-authentication")) {
+    return "authentication_failed"
+  }
+  return "server_error"
+}

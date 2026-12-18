@@ -1,0 +1,22 @@
+function busyPrefix(line: string, waits: int, busyMs: int): string {
+  const prefix = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: `
+  return `${prefix}OpenAI stayed busy through ${waits} ${waits == 1 ? "retry" : "retries"} over ${recoveryBudget.retrySeconds(busyMs, "wait")} \u{2014} ${line.startsWith(prefix) ? line.slice(prefix.length) : line}`
+}
+
+function refusalWords(fault: dialog.Fault, label: string, subscription: bool): string {
+  const code = fault.code ?? `http-${fault.status ?? 0}`
+  const said = fault.said ?? ""
+  const detail = said != "" ? `${code}: ${said}` : code
+  const typed = openaiFaults.openaiFaultToTypedError(fault)
+  if (typed == "authentication_failed") {
+    return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: OpenAI rejected the ${label} credential (${detail}) \u{2014} ${subscription ? "/logins signs in to the ChatGPT account again" : "set a valid OPENAI_API_KEY, or /logins attaches a fresh API key"}.`
+  }
+  if (typed == "billing_error") {
+    return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: OpenAI reports the ${label} account out of credit (${detail}) \u{2014} add credit to the OpenAI account, then retry; /model picks another model meanwhile.`
+  }
+  return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: OpenAI stream failed (${code}) \u{2014} ${said}`
+}
+
+function recoveryWords(refreshed: bool): string {
+  return refreshed ? " The stored token was refreshed and the call retried once before this refusal." : " A token refresh was attempted first and produced no new credential."
+}
