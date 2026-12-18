@@ -1,0 +1,36 @@
+const KEEP = "rt_own.keep"
+const SAME = "rt_own.same"
+const MARK = "rt_share.mark"
+
+function unshare(mut functions: schema.Piece[]) {
+  for (let i = 0; i < functions.length; i += 1) {
+    const count = functions[i].ops.length
+    for (let k = 0; k < count; k += 1) {
+      const word = functions[i].ops[k]
+      if ((word & 127) == opcode.CALL) {
+        const at = word >> 8 & 0xffffff
+        const name = functions[i].texts[at]
+        if (name == MARK) {
+          functions[i].texts[at] = SAME
+        } else if (name == holds.GAIN && (k + 1 == count || functions[i].ops[k + 1] != holds.tag(holds.MADE))) {
+          functions[i].texts[at] = KEEP
+        }
+      }
+    }
+  }
+}
+
+function unshared(p: schema.Piece): schema.Piece {
+  let out = p
+  for (const word of p.ops) {
+    if ((word & 127) == opcode.CALL) {
+      const at = word >> 8 & 0xffffff
+      if (p.texts[at] == MARK) {
+        out.texts[at] = SAME
+      } else if (p.texts[at] == holds.GAIN) {
+        out.texts[at] = KEEP
+      }
+    }
+  }
+  return out
+}

@@ -10,7 +10,7 @@ function slice(h: int, ptr: int, start: int, end: int): int {
   store(out + layout.LENGTH, count)
   let i = 0
   while (heap == 1 && i < count) {
-    rt_share.gain(load(data + i * 8))
+    store(data + i * 8, rt_share.gain(load(data + i * 8)))
     i += 1
   }
   return out

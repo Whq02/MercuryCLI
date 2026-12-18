@@ -83,7 +83,7 @@ function fill(ptr: int, at: int, from: int, count: int): int {
   rt_bytes.copy(at, from, count * 8)
   if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
     for (let i = 0; i < count; i += 1) {
-      rt_share.gain(load(at + i * 8))
+      store(at + i * 8, rt_share.gain(load(at + i * 8)))
     }
   }
   return 0

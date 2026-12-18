@@ -24,11 +24,7 @@ function copy(h: int, ptr: int): int {
   let from = ptr + layout.FIELDS
   let heap = shape + 16
   while (to < end) {
-    const value = load(from)
-    if (load(heap) != 0) {
-      rt_share.gain(value)
-    }
-    store(to, value)
+    store(to, load(heap) != 0 ? rt_share.gain(load(from)) : load(from))
     to += 8
     from += 8
     heap += 16

@@ -46,7 +46,10 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     }
   }
   closures.lift(t, b, functions, shapes)
-  const held = holds.lower(functions)
+  if (t.target.own) {
+    owns.unshare(functions)
+  }
+  const held = holds.lower(functions, t.target.own)
   if (held != "") {
     t.error = held
   }
@@ -64,7 +67,10 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       }
     }
   }
-  const showing = holds.lower(shows)
+  if (t.target.own) {
+    owns.unshare(shows)
+  }
+  const showing = holds.lower(shows, t.target.own)
   if (showing != "") {
     t.error = showing
   }
