@@ -30,6 +30,11 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   terminalExperience.armTitles(terminalExperience.resolveTerminalExperience().terminalTitle.effective)
   terminalWrite.armTabRing(globalConfig.getGlobalConfig().terminalProgressBarEnabled && capabilities.isProgressReportingAvailable(), terminalWrite.multiplexer())
   terminalQuerier.armTerminalProbe(terminalQuerier.planTerminalProbe())
+  const unheld = concurrentSessions.jobRefusal()
+  if (unheld != null) {
+    screen.error(unheld)
+    return 1
+  }
   if (chat.begin(mouseCapture.isMouseCaptureEnabled(), flagRegistry.flagEnabled("MERCURY_POINTER_SHAPE"), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())) {
     processState.setIsInteractive(true)
     concurrentSessions.registerSession("interactive")

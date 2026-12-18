@@ -17,7 +17,6 @@ failure Refusal { message: string }
 
 failure Invalid { message: string }
 
-failure NotYet { asked: string }
 
 function matches(source: string, text: string): bool {
   const re = regex.compile(source, "") catch {
@@ -395,7 +394,7 @@ function clientReach(grant: Grant, lead: string | null): Reach fails Invalid {
   return { name: grant.name, run: grant.run, send }
 }
 
-function launchingSession(cwd: string): string | null uses files, shell, clock fails NotYet {
+function launchingSession(cwd: string): string | null uses files, shell, clock {
   let workers: concourseRecord.ConcourseWorkerRecordV1[] = []
   for (const row of concourseStore.readSessionWorkers().values()) {
     if (row.endedAt == null && row.workspaceId == cwd) {
@@ -403,7 +402,28 @@ function launchingSession(cwd: string): string | null uses files, shell, clock f
     }
   }
   if (files.system() == "windows") {
-    fail NotYet { asked: "the session that launched this server on Windows waits for platform/processes/sessionJob (sessionJobsHolding, sessionJobMaker); name it with --lead" }
+    const parent = windowsJobs.parentPid()
+    for (const row of workers) {
+      if (parent != null && row.pid == parent && queries.sessionOwnedByLiveWorker(row.sessionId) != null) {
+        return row.sessionId
+      }
+    }
+    const jobs = sessionJob.sessionJobsHolding(shell.self(), null, sessionJob.ownHome())
+    let makers: sessionJobName.SessionJobMaker[] = []
+    for (const job of jobs.names) {
+      const maker = sessionJobName.sessionJobMaker(job)
+      if (maker != null) {
+        makers.push(maker)
+      }
+    }
+    for (const maker of makers.sorted((a, b) => b.madeAtMs - a.madeAtMs)) {
+      for (const row of workers) {
+        if (row.pid == maker.pid && queries.sessionOwnedByLiveWorker(row.sessionId) != null) {
+          return row.sessionId
+        }
+      }
+    }
+    return null
   }
   if (!processes.posixProcessTableSupported() || workers.length == 0) {
     return null

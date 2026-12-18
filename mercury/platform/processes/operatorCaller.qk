@@ -10,10 +10,6 @@ const UNREADABLE = "the processes that started it could not be read, so it canno
 
 const SESSION_COMMANDS = ["run", "runner", "daemon"]
 
-const WINDOWS_JOBS = "process jobs: on Windows today's tells a Mercury session by the named process job it holds, which needs a door to name and query a job object"
-
-failure NotYet { asked: string }
-
 type ProcessRow = { pid: int, ppid: int, group: int | null, session: int | null, startedAt: int | null }
 
 type Above = { pid: int, argv: string[], words: string[] | null }
@@ -23,6 +19,10 @@ type AboveRead = { rows: Above[], unread: string }
 type PeerProcess = { pid: int, startedAtMs: int }
 
 type PeerVerdict = { inside: string | null, session: string | null }
+
+type MakerRead = { maker: sessionJobName.SessionJobMaker | null, reason: string }
+
+type CimRow = { pid: int, ppid: int, startedAt: int, argv: string[] }
 
 let verdict: string | null = null
 let settled = false
@@ -207,9 +207,75 @@ function wordsOf(line: string): string[] {
   return words
 }
 
+function familyHomes(): string[] uses files, shell {
+  return [settings.home() ?? ""]
+}
+
+function cim(command: string): shell.Output uses files, shell {
+  const exe = powershellDetection.powerShellPath()
+  if (exe == null) {
+    return { code: 1, stdout: "", stderr: "" }
+  }
+  try {
+    return shell.run([exe, "-NoProfile", "-NonInteractive", "-Command", command], READ_TIMEOUT_MS)
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return { code: 1, stdout: "", stderr: "" }
+  }
+}
+
+function whereProcess(field: string, pid: int): string {
+  return [field, String(pid)].join("=")
+}
+
+function windowsArguments(line: string): string[] {
+  let words: string[] = []
+  let word: string | null = null
+  let quoted = false
+  let at = 0
+  while (at <= line.length) {
+    let slashes = 0
+    while (at + slashes < line.length && line[at + slashes] == "\\") {
+      slashes += 1
+    }
+    at += slashes
+    const char = at < line.length ? line[at] : ""
+    const quote = char == "\""
+    if (slashes > 0) {
+      word = (word ?? "") + "\\".repeat(quote ? slashes >> 1 : slashes)
+    }
+    if (quote && (slashes % 2 == 1 || (quoted && at + 1 < line.length && line[at + 1] == "\""))) {
+      word = (word ?? "") + "\""
+      if (slashes % 2 == 0) {
+        at += 1
+      }
+    } else if (quote) {
+      quoted = !quoted
+      word = word ?? ""
+    } else if (char == "" || (!quoted && (char == " " || char == "\t"))) {
+      if (word != null) {
+        words.push(word)
+      }
+      word = null
+    } else {
+      word = (word ?? "") + char
+    }
+    at += 1
+  }
+  return word == null ? words : words.concat([word])
+}
+
 function argvsOf(pids: int[]): Map<int, string[]> uses files, shell {
   let argvs: Map<int, string[]> = new Map()
   if (pids.length == 0) {
+    return argvs
+  }
+  if (files.system() == "windows") {
+    for (const pid of pids) {
+      const read = cim("(Get-CimInstance Win32_Process -Filter \"" + whereProcess("ProcessId", pid) + "\").CommandLine")
+      if (read.code == 0 && read.stdout.trim() != "") {
+        argvs.set(pid, windowsArguments(read.stdout.trimEnd()))
+      }
+    }
     return argvs
   }
   if (files.system() == "linux") {
@@ -387,12 +453,124 @@ function answeredFrom(table: Map<int, ProcessRow>): int uses files, shell {
   return starter != null && recorded != null && startedBy(table.get(starter), recorded.startedAt) ? starter : host
 }
 
-function insideMercury(): string | null uses files, shell, clock fails NotYet {
+function holdsASession(words: string[]): bool {
+  return SESSION_COMMANDS.includes(commandOf(words) ?? "")
+}
+
+function makerOnRecord(makers: sessionJobName.SessionJobMaker[]): sessionJobName.SessionJobMaker | null uses files, shell {
+  for (const maker of makers) {
+    const recorded = concurrentSessions.recordedSessionStart(maker.pid)
+    if (recorded != null && maker.madeAtMs <= recorded.startedAt + START_CLOCK_SLACK_MS) {
+      return maker
+    }
+  }
+  return null
+}
+
+function cimRows(text: string): CimRow[] {
+  let rows: CimRow[] = []
+  for (const raw of text.split("\n")) {
+    const parts = raw.trim().split(" ")
+    const pid = int(parts.at(0) ?? "")
+    const ppid = int(parts.at(1) ?? "")
+    const startedAt = int(parts.at(2) ?? "")
+    if (pid == null || ppid == null || startedAt == null) {
+      continue
+    }
+    rows.push({ pid, ppid, startedAt, argv: windowsArguments(parts.slice(3).join(" ")) })
+  }
+  return rows
+}
+
+function makerHoldingASession(makers: sessionJobName.SessionJobMaker[]): MakerRead uses files, shell {
+  if (makers.length == 0) {
+    return { maker: null, reason: "" }
+  }
+  const program = baseName(shell.program())
+  const filter = makers.map(maker => whereProcess("ProcessId", maker.pid) + " or " + whereProcess("ParentProcessId", maker.pid)).join(" or ")
+  const read = cim("Get-CimInstance Win32_Process -Filter \"" + filter + "\" | ForEach-Object { '{0} {1} {2} {3}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds(), ($_.CommandLine -replace '[\\r\\n]+', ' ') }")
+  if (read.code != 0) {
+    return { maker: null, reason: "the Mercury commands that made the jobs it runs in could not be read" }
+  }
+  const rows = cimRows(read.stdout)
+  let ended: int | null = null
+  for (const maker of makers) {
+    const own = rows.find(row => row.pid == maker.pid)
+    if (own == null || own.startedAt > maker.madeAtMs + START_CLOCK_SLACK_MS) {
+      ended = ended ?? maker.pid
+      continue
+    }
+    const at = own.argv.findIndex(word => baseName(word) == program)
+    if (at < 0 || holdsASession(own.argv.slice(at + 1))) {
+      return { maker, reason: "" }
+    }
+  }
+  return { maker: null, reason: ended == null ? "" : `Mercury command ${ended} made a job it runs in and has ended` }
+}
+
+function starterOnRecord(job: string): bool uses files, shell {
+  const maker = sessionJobName.sessionJobMaker(job)
+  const recorded = maker == null ? null : concurrentSessions.recordedSessionStart(maker.pid)
+  if (maker == null || recorded == null || maker.madeAtMs > recorded.startedAt + START_CLOCK_SLACK_MS) {
+    return false
+  }
+  const held = sessionJob.sessionJobsHolding(maker.pid, null, familyHomes())
+  return held.reason == null && held.names.includes(job)
+}
+
+function jobsAboveTheAnswerer(jobs: string[]): string[] uses files, shell {
+  if (commandOf(debugLog.givenArgs()) != "runner") {
+    return jobs
+  }
+  const host = windowsJobs.parentPid()
+  const aboveHost = jobs.filter(job => sessionJobName.sessionOfJob(job) != host).sorted((a, b) => (sessionJobName.sessionJobMaker(b)?.madeAtMs ?? 0) - (sessionJobName.sessionJobMaker(a)?.madeAtMs ?? 0))
+  if (host == null || aboveHost.length == jobs.length) {
+    return jobs
+  }
+  const argv = processArgv(host)
+  const program = baseName(shell.program())
+  const at = argv == null ? -1 : argv.findIndex(word => baseName(word) == program)
+  if (argv == null || at < 0 || commandOf(argv.slice(at + 1)) != "daemon") {
+    return jobs
+  }
+  return aboveHost.length > 0 && starterOnRecord(aboveHost[0]) ? aboveHost.slice(1) : aboveHost
+}
+
+function makersOf(jobs: string[]): sessionJobName.SessionJobMaker[] {
+  let makers: sessionJobName.SessionJobMaker[] = []
+  for (const job of jobs) {
+    const maker = sessionJobName.sessionJobMaker(job)
+    if (maker != null) {
+      makers.push(maker)
+    }
+  }
+  return makers
+}
+
+function holderOf(makers: sessionJobName.SessionJobMaker[]): MakerRead uses files, shell {
+  const recorded = makerOnRecord(makers)
+  return recorded != null ? { maker: recorded, reason: "" } : makerHoldingASession(makers)
+}
+
+function insideMercury(): string | null uses files, shell, clock {
   if (toolShellStamped()) {
     return "it runs in a Mercury tool shell or hook"
   }
   if (files.system() == "windows") {
-    fail NotYet { asked: WINDOWS_JOBS }
+    const jobs = sessionJob.sessionJobsHolding(shell.self(), null, familyHomes())
+    if (jobs.reason != null) {
+      return `whether it runs under a Mercury session cannot be told (${jobs.reason})`
+    }
+    const above = jobsAboveTheAnswerer(jobs.names)
+    const unnamed = above.find(job => sessionJobName.sessionJobMaker(job) == null)
+    if (unnamed != null) {
+      return `it runs under Mercury session ${sessionJobName.sessionOfJob(unnamed)}`
+    }
+    const holder = holderOf(makersOf(above))
+    if (holder.reason != "") {
+      return `whether it runs under a Mercury session cannot be told (${holder.reason})`
+    }
+    return holder.maker == null ? null : `it runs under Mercury session ${holder.maker.pid}`
   }
   const table = processTable()
   if (table == null) {
@@ -415,7 +593,7 @@ door function keepVerdict(inside: string | null) {
   settled = true
 }
 
-function callerInsideMercury(): string | null uses files, shell, clock fails NotYet {
+function callerInsideMercury(): string | null uses files, shell, clock {
   if (settledVerdict()) {
     return keptVerdict()
   }
@@ -424,9 +602,31 @@ function callerInsideMercury(): string | null uses files, shell, clock fails Not
   return inside
 }
 
-function judgePeer(peer: PeerProcess, runnerSession: (pid: int) => string | null): PeerVerdict uses files, shell, clock fails NotYet {
+function judgePeer(peer: PeerProcess, runnerSession: (pid: int) => string | null): PeerVerdict uses files, shell, clock {
   if (files.system() == "windows") {
-    fail NotYet { asked: WINDOWS_JOBS }
+    const held = peerMembership.heldByJob(peer, runnerSession, familyHomes(), home => home)
+    if (held.kind == "none") {
+      return { inside: null, session: null }
+    }
+    if (held.kind == "unread") {
+      return { inside: `whether it runs under a Mercury session cannot be told (${held.unread})`, session: null }
+    }
+    if (held.kind == "runner") {
+      return { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
+    }
+    let makers: sessionJobName.SessionJobMaker[] = []
+    for (const maker of held.makers) {
+      makers.push({ pid: maker.pid, madeAtMs: maker.madeAtMs })
+    }
+    const command = holderOf(makers)
+    if (command.reason != "") {
+      return { inside: `whether it runs under a Mercury session cannot be told (${command.reason})`, session: null }
+    }
+    if (command.maker != null) {
+      return { inside: `it runs under Mercury command ${command.maker.pid} of this home`, session: null }
+    }
+    const session = makerOnRecord(makers)
+    return { inside: session == null ? null : `it runs under Mercury session ${session.pid}`, session: null }
   }
   const table = processTable()
   if (table == null) {
@@ -440,11 +640,9 @@ function judgePeer(peer: PeerProcess, runnerSession: (pid: int) => string | null
   if (startedAt == null || Math.abs(startedAt - peer.startedAtMs) > START_CLOCK_SLACK_MS) {
     return { inside: `process ${peer.pid} is not the process that connected: its number now names another process`, session: null }
   }
-  for (const runner of forebears(table, peer.pid)) {
-    const session = runnerSession(runner)
-    if (session != null) {
-      return { inside: `it runs under runner ${runner} of this daemon`, session }
-    }
+  const held = peerMembership.runnerAbove(forebears(table, peer.pid), runnerSession)
+  if (held != null) {
+    return { inside: `it runs under runner ${held.runner} of this daemon`, session: held.session }
   }
   return { inside: underTheFamily(table, peer.pid) ?? insideOf(table, peer.pid), session: null }
 }
@@ -474,9 +672,20 @@ function sessionIn(table: Map<int, ProcessRow>, pid: int): string | null uses fi
   return null
 }
 
-function callerSessionId(): string | null uses files, shell, clock fails NotYet {
+function callerSessionId(): string | null uses files, shell, clock {
   if (files.system() == "windows") {
-    fail NotYet { asked: WINDOWS_JOBS }
+    const jobs = sessionJob.sessionJobsHolding(shell.self(), null, familyHomes())
+    if (jobs.reason != null) {
+      return null
+    }
+    let holders: concurrentSessions.SessionStart[] = []
+    for (const job of jobs.names) {
+      const recorded = concurrentSessions.recordedSessionStart(sessionJobName.sessionOfJob(job) ?? 0)
+      if (recorded != null) {
+        holders.push(recorded)
+      }
+    }
+    return holders.sorted((a, b) => b.startedAt - a.startedAt).at(0)?.sessionId
   }
   const table = processTable()
   return table == null || !table.has(shell.self()) ? null : sessionIn(table, shell.self())
@@ -484,13 +693,9 @@ function callerSessionId(): string | null uses files, shell, clock fails NotYet 
 
 function processCommand(pid: int): string | null uses files, shell {
   if (files.system() == "windows") {
-    try {
-      const out = shell.run(`powershell -NoProfile -NonInteractive -Command "(Get-CimInstance Win32_Process -Filter \\"ProcessId=${pid}\\").Name"`, READ_TIMEOUT_MS)
-      const name = out.code == 0 ? baseName(out.stdout.trim().split(" ")[0]) : ""
-      return name == "" ? null : name
-    } catch (e: shell.TimedOut | shell.NotStarted) {
-      return null
-    }
+    const read = cim("(Get-CimInstance Win32_Process -Filter \"" + whereProcess("ProcessId", pid) + "\").Name")
+    const name = read.code == 0 ? baseName(read.stdout.trim().split(" ")[0]) : ""
+    return name == "" ? null : name
   }
   const program = baseName((processArgv(pid) ?? []).at(0) ?? "")
   return program == "" ? null : program

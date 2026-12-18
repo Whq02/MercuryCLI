@@ -89,9 +89,7 @@ function standingOfPeer(peer: peerProcess.PeerRead): PeerStanding uses files, sh
     return { kind: "outside", pid: who.pid }
   }
   const sessions = runnerSessions()
-  const judged = operatorCaller.judgePeer(who, pid => sessions.get(pid)) catch (e: operatorCaller.NotYet) {
-    return { kind: "unread", why: e.asked }
-  }
+  const judged = operatorCaller.judgePeer(who, pid => sessions.get(pid))
   const inside = judged.inside
   if (inside != null) {
     return { kind: "inside", pid: who.pid, why: inside, session: judged.session }

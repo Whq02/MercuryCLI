@@ -42,13 +42,7 @@ function trustAction(rest: string[]): int uses files, shell, clock, random, scre
 }
 
 function trustVerb(yes: bool): int uses files, shell, clock, random, screen {
-  let inside: string | null = null
-  try {
-    inside = operatorCaller.callerInsideMercury()
-  } catch (e: operatorCaller.NotYet) {
-    screen.error(`mercury trust is not built yet on this system \u{2014} waits for ${e.asked}`)
-    return 1
-  }
+  const inside = operatorCaller.callerInsideMercury()
   if (inside != null) {
     screen.error(`Approving project settings needs your own yes, so nothing was approved: ${inside}. Run mercury trust in a terminal of your own, outside any Mercury session.`)
     return 1

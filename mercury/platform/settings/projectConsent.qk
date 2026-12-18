@@ -586,12 +586,7 @@ function recordOperatorWrite(path: string, before: string | null, after: string)
   if (place == null || !heldUnderConsent(place)) {
     return
   }
-  try {
-    if (operatorCaller.callerInsideMercury() != null) {
-      return
-    }
-  } catch (e: operatorCaller.NotYet) {
-    debugLog.logForDebugging(`project consent: the write to ${path} is not recorded as the operator's (NotYet: ${e.asked})`, "warn")
+  if (operatorCaller.callerInsideMercury() != null) {
     return
   }
   const found = readRecord(place.repository)

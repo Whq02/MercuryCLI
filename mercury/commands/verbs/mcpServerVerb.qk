@@ -92,9 +92,7 @@ function startMcpServer(given: Map<string, string[]>) uses files, shell, screen,
   const grants = grantsOf(cwd, commandLine.text(given, "tokenFile"))
   let lead = commandLine.text(given, "lead")
   if (lead == null && grants.some(grant => grant.send.includes("lead"))) {
-    lead = automationAccess.launchingSession(cwd) catch (e: automationAccess.NotYet) {
-      fail refused(`not built yet: ${e.asked}`)
-    }
+    lead = automationAccess.launchingSession(cwd)
   }
   const options: automationBridge.Options = { cwd, mode: resolved.mode, model: commandLine.text(given, "model") ?? "", effort: commandLine.text(given, "effort") ?? "", allowSovereign: commandLine.on(given, "allowSovereign") }
   let served: Served[] = []
