@@ -1,0 +1,71 @@
+const SCHEDULE_WAKEUP_TOOL_NAME = "ScheduleWakeup"
+const WAKEUP_MIN_DELAY_SECONDS = 60
+const WAKEUP_MAX_DELAY_SECONDS = 3600
+
+const TOOL: tool.Tool = { name: SCHEDULE_WAKEUP_TOOL_NAME, description: prompts.SCHEDULE_WAKEUP_DESCRIPTION, schema: prompts.SCHEDULE_WAKEUP_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: prompts.SCHEDULE_WAKEUP_SEARCH_HINT, isReadOnly: _ => false }
+
+function clampDelaySeconds(requested: float | null): int {
+  if (requested == null || Number.isNaN(requested) || requested == math.infinity() || requested == -math.infinity()) {
+    return WAKEUP_MIN_DELAY_SECONDS
+  }
+  if (requested >= WAKEUP_MAX_DELAY_SECONDS) {
+    return WAKEUP_MAX_DELAY_SECONDS
+  }
+  if (requested <= WAKEUP_MIN_DELAY_SECONDS) {
+    return WAKEUP_MIN_DELAY_SECONDS
+  }
+  return Math.round(requested)
+}
+
+function nextWakeInstantMs(delaySeconds: int, nowMs: int): int {
+  const target = nowMs + delaySeconds * 1000
+  return target % 60000 == 0 ? target : target - target % 60000 + 60000
+}
+
+function buildOneShotCron(fireAtMs: int): string uses files, shell {
+  const zone = cron.here()
+  const at = dates.civil(localtime.local(zone, fireAtMs))
+  return at == null ? "" : `${at.minute} ${at.hour} ${at.day} ${at.month} *`
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const prompt = wirecore.text(given, "prompt")
+  const reason = wirecore.text(given, "reason")
+  const secretReason = secretRefusal.saturnSecretProseRefusal("prompt", prompt)
+  if (secretReason != null) {
+    fail tools.Refused { why: prompts.scheduleWakeupRefused(secretReason) }
+  }
+  const clamped = clampDelaySeconds(toolErrors.number(wirecore.at(given, "delaySeconds")))
+  const nowMs = clock.now()
+  const fireAtMs = nextWakeInstantMs(clamped, nowMs)
+  const safeReason = reason != "" && detectSecrets.detectSecrets(reason).length == 0 ? reason : null
+  const fired = sessionScheduleBridge.applyWakeReason(prompt, safeReason)
+  const humanSchedule = cron.cronToHuman(buildOneShotCron(fireAtMs))
+  const spelling = noticeRows.wakeDelaySpelling(clamped)
+  let out: Map<string, json.Value> = { delaySeconds: clamped, humanSchedule }
+  if (sessionScheduleBridge.scheduleSeatObserved()) {
+    let schedule: Map<string, json.Value> = { when: { kind: "at", atMs: fireAtMs, spelling }, action: { kind: "fire", prompt: fired, onParked: "wake" } }
+    if (safeReason != null) {
+      schedule.set("note", safeReason)
+    }
+    const submitted = sessionScheduleBridge.submitSessionScheduleEdit({ op: "add", schedule })
+    if (submitted.road == "refused") {
+      fail tools.Refused { why: prompts.scheduleWakeupRefused(submitted.reason) }
+    }
+    out.set("road", "session")
+    return { ...tool.answer(use, prompts.scheduleWakeupArmed(clamped, humanSchedule, true)), toolUseResult: out }
+  }
+  if (!sessionScheduleBridge.localWakeAvailable()) {
+    fail tools.Refused { why: prompts.SCHEDULE_WAKEUP_NO_QUEUE }
+  }
+  let facts: sessionScheduleBridge.LocalWakeFacts = { spelling }
+  if (safeReason != null) {
+    facts.reason = safeReason
+  }
+  const armed = sessionScheduleBridge.armLocalWake(clamped, fired, facts, nowMs)
+  if (armed.kind == "no") {
+    fail tools.Refused { why: prompts.scheduleWakeupRefused(armed.reason) }
+  }
+  out.set("road", "local")
+  return { ...tool.answer(use, prompts.scheduleWakeupArmed(clamped, humanSchedule, false)), toolUseResult: out }
+}

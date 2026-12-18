@@ -54,4 +54,5 @@ const TOOLS: tool.Tool[] = [
   video.TOOL,
   EnterWorktreeTool.TOOL,
   ExitWorktreeTool.TOOL,
+  ScheduleWakeupTool.TOOL,
 ]
