@@ -35,7 +35,9 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   return status
 }
 
-function answered(target: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool, mut ended: Ended): int uses files, shell, screen, network, clock, random, secrets {
+function answered(given: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool, mut ended: Ended): int uses files, shell, screen, network, clock, random, secrets {
+  let target = given
+  let backups = backupEngines.backupEngineLadder()
   const turnId = oauthLifecycle.uuid(random.bytes(16))
   let state = turnState.fresh()
   let rounds = 0
@@ -73,6 +75,22 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       const received = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
       const fault = received.fault
       if (fault != null) {
+        const backup = received.parts.length == 0 ? backupEngines.next(backups, request.model) : null
+        const cause = backup == null ? null : backupEngines.failoverCauseOf(fault)
+        if (backup != null && cause != null && backupEngines.take(backups, backup)) {
+          const opened = catch callModelRouter.resolve(backup, request.effort)
+          if (opened.ok) {
+            const line = backupEngines.backupEngineNoticeLine(request.model, backup, cause)
+            target = opened.value.target
+            request.model = opened.value.selector
+            if (session.crew.name == crew.LEAD) {
+              chat.noticed("warning", line)
+            } else {
+              chat.told(session.crew.name, line)
+            }
+            continue
+          }
+        }
         const recovery = received.parts.length == 0 ? makeRequest.overflowed(target, request, session, fault) : "go"
         if (recovery == "again") {
           state.stopHookActive = false

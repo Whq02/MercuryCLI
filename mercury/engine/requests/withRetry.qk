@@ -137,7 +137,8 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       catalogueOnDemand.readCataloguesForOtherFamilies("anthropic")
     }
     anthropicLimits.extractQuotaStatusFromError(fault, clock.now())
-    reply.fault = { ...fault, message: apiErrorRows.getAssistantMessageFromError(fault, request.model, processState.getIsNonInteractiveSession(), clock.now()).content }
+    const row = apiErrorRows.getAssistantMessageFromError(fault, request.model, processState.getIsNonInteractiveSession(), clock.now())
+    reply.fault = { ...fault, message: row.content, failover: row.failover }
     return reply
   }
   if (fault != null && compatChatCallModel.road(target.family) != null) {

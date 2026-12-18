@@ -63,6 +63,10 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (named != null) {
     processState.setEngineModelOverride(named == "default" ? engineModel.getDefaultEngineModelSetting() : named)
   }
+  const backup = commandLine.text(opts, "backupModel")
+  if (backup != null) {
+    backupEngines.setBackupModel(backup == "default" ? engineModel.getDefaultEngineModelSetting() : backup)
+  }
   let prompt = inputPromptArg
   if (runMode && prompt == "-") {
     prompt = null
