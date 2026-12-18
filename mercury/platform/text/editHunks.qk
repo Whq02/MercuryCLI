@@ -1,0 +1,232 @@
+type EditHunkInput = { lines: string, replace: string, insert?: "before" | "after" }
+
+type HunkSpan = { index: int, start: int, end: int, insert?: "before" | "after", replace: string }
+
+type HunkOutcome = { index: int, lines: string, ok: bool, message: string }
+
+type HunkPlan = { ok: bool, spans: HunkSpan[], totalLines: int, message: string, outcomes: HunkOutcome[] }
+
+type EndingChange = { start: int, removed: int, added: int }
+
+type Range = { start: int, end: int }
+
+function editHunksEnabled(): bool uses shell {
+  return lineAnchors.changeTransactionEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_EDIT_HUNKS"))
+}
+
+function formatHunkOutcomes(outcomes: HunkOutcome[]): string {
+  let parts: string[] = []
+  for (const o of outcomes) {
+    const prefix = `hunk ${o.index}: `
+    parts.push(`hunk ${o.index} (${o.lines}): ${o.ok ? "ok" : o.message.startsWith(prefix) ? o.message.slice(prefix.length) : o.message}`)
+  }
+  return parts.join(" · ")
+}
+
+function digitsOnly(text: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] < "0" || text[i] > "9") {
+      return false
+    }
+  }
+  return true
+}
+
+function parseHunkRange(lines: string): Range | null {
+  const trimmed = lines.trim()
+  const dash = trimmed.indexOf("-")
+  const first = dash < 0 ? trimmed : trimmed.slice(0, dash)
+  const second = dash < 0 ? first : trimmed.slice(dash + 1)
+  if (!digitsOnly(first) || !digitsOnly(second) || first.length > 15 || second.length > 15) {
+    return null
+  }
+  return { start: int(first) ?? 0, end: int(second) ?? 0 }
+}
+
+function countLines(content: string): int {
+  if (content == "") {
+    return 0
+  }
+  const lines = content.split("\n").length
+  return content.endsWith("\n") ? lines - 1 : lines
+}
+
+function failed(message: string, outcomes: HunkOutcome[]): HunkPlan {
+  return { ok: false, spans: [], totalLines: 0, message, outcomes }
+}
+
+function planHunks(content: string, hunks: EditHunkInput[], expectedAnchor: string | null): HunkPlan uses shell {
+  if (hunks.length == 0) {
+    return failed("hunks is empty — provide at least one hunk or use old_string/new_string", [])
+  }
+  const anchorsOn = lineAnchors.lineAnchorsEnabled()
+  let domainLines: string[] | null = null
+  const totalLines = countLines(content)
+  const parsedAnchor = snapshotAnchor.parseAnchor(expectedAnchor ?? "")
+  const window: Range | null = parsedAnchor != null && parsedAnchor.kind == "range" ? { start: parsedAnchor.startLine, end: parsedAnchor.startLine + parsedAnchor.lineCount - 1 } : null
+  let spans: HunkSpan[] = []
+  let outcomes: HunkOutcome[] = []
+  let failures: string[] = []
+  for (let i = 0; i < hunks.length; i += 1) {
+    const h = hunks[i]
+    const n = i + 1
+    let range: Range | null = null
+    let refs: lineAnchors.LineRef[] | null = null
+    const hashed = anchorsOn ? lineAnchors.parseHashedLinesSpelling(h.lines) : null
+    if (hashed != null) {
+      if (!hashed.ok) {
+        outcomes.push({ index: n, lines: h.lines, ok: false, message: `hunk ${n}: ${hashed.message}` })
+        failures.push(`hunk ${n}: ${hashed.message}`)
+        continue
+      }
+      range = { start: hashed.start.line, end: hashed.end.line }
+      refs = hashed.start.line == hashed.end.line && hashed.start.hash == hashed.end.hash ? [hashed.start] : [hashed.start, hashed.end]
+    } else {
+      range = parseHunkRange(h.lines)
+    }
+    let message = ""
+    if (range == null) {
+      message = `hunk ${n}: lines '${h.lines}' does not parse — use "N" or "N-M" (1-based, inclusive)`
+    } else if (range.start < 1) {
+      message = `hunk ${n}: lines are 1-based — '${h.lines}' starts below 1`
+    } else if (range.end < range.start) {
+      message = `hunk ${n}: range '${h.lines}' ends before it starts`
+    } else if (h.insert != null && range.end != range.start) {
+      message = `hunk ${n}: insert takes a single anchor line, not a range ('${h.lines}') — drop the insert flag to replace lines ${range.start}-${range.end}, or give one anchor line to insert ${h.insert == "before" ? "before" : "after"}`
+    } else if (h.insert != null && h.replace == "") {
+      message = `hunk ${n}: insert with an empty body does nothing — drop the hunk`
+    } else if (refs == null && content.endsWith("\n") && range.end == totalLines + 1) {
+      if (range.start > totalLines) {
+        message = `hunk ${n}: line ${range.end} is the empty tail after the final newline, not a line — the file has ${totalLines} line(s); to add at the end, insert after line ${totalLines}`
+      } else {
+        range = { start: range.start, end: totalLines }
+      }
+    }
+    if (message == "" && range != null && refs != null) {
+      let lines = domainLines ?? lineAnchors.anchorDomainLines(content)
+      domainLines = lines
+      for (const ref of refs) {
+        const verdict = lineAnchors.verifyLineRef(lines, ref)
+        if (!verdict.ok) {
+          message = lineAnchors.formatStaleLineAnchorRefusal(n, h.lines, verdict, lines)
+          break
+        }
+      }
+    }
+    if (message == "" && range != null) {
+      const emptyInsert = totalLines == 0 && range.start == 1 && range.end == 1 && h.insert == "before" && refs == null
+      if (range.end > totalLines && !emptyInsert) {
+        message = `hunk ${n}: lines '${h.lines}' out of bounds — the file has ${totalLines} line(s)`
+      } else if (window != null && (range.start < window.start || range.end > window.end)) {
+        message = `hunk ${n}: lines '${h.lines}' fall outside the read window L${window.start}-L${window.end} the range anchor covers — re-read the wider range first`
+      }
+    }
+    if (message != "" || range == null) {
+      outcomes.push({ index: n, lines: h.lines, ok: false, message })
+      failures.push(message)
+      continue
+    }
+    outcomes.push({ index: n, lines: h.lines, ok: true, message: "" })
+    spans.push({ index: n, start: range.start, end: range.end, insert: h.insert, replace: h.replace })
+  }
+  if (failures.length > 0) {
+    return failed(failures[0], outcomes)
+  }
+  const sorted = spans.sorted((a, b) => a.start != b.start ? a.start - b.start : a.end - b.end)
+  for (let i = 1; i < sorted.length; i += 1) {
+    const prev = sorted[i - 1]
+    const cur = sorted[i]
+    if (cur.start <= prev.end) {
+      const message = `hunk ${prev.index} and hunk ${cur.index} overlap (lines ${prev.start}-${prev.end} vs ${cur.start}-${cur.end}) — hunks must be disjoint`
+      let marked: HunkOutcome[] = []
+      for (const o of outcomes) {
+        marked.push(o.index == prev.index || o.index == cur.index ? { index: o.index, lines: o.lines, ok: false, message } : o)
+      }
+      return failed(message, marked)
+    }
+  }
+  return { ok: true, spans: sorted, totalLines, message: "", outcomes }
+}
+
+function replacementLines(given: string): string[] {
+  if (given == "") {
+    return []
+  }
+  const replace = given.split("\r\n").join("\n")
+  const body = replace.endsWith("\n") ? replace.slice(0, replace.length - 1) : replace
+  return body.split("\n")
+}
+
+function hunkEndingChanges(spans: HunkSpan[]): EndingChange[] {
+  let changes: EndingChange[] = []
+  for (const span of spans) {
+    changes.push({ start: span.insert == "after" ? span.end : span.start - 1, removed: span.insert != null ? 0 : span.end - span.start + 1, added: replacementLines(span.replace).length })
+  }
+  return changes
+}
+
+function applyHunks(content: string, plan: HunkPlan): string {
+  const hadTrailingNL = content.endsWith("\n")
+  let lines: string[] = content == "" ? [] : content.split("\n")
+  if (hadTrailingNL) {
+    lines.pop()
+  }
+  for (let i = plan.spans.length - 1; i >= 0; i -= 1) {
+    const span = plan.spans[i]
+    const rep = replacementLines(span.replace)
+    if (span.insert == "before") {
+      lines = [...lines.slice(0, span.start - 1), ...rep, ...lines.slice(span.start - 1)]
+    } else if (span.insert == "after") {
+      lines = [...lines.slice(0, span.end), ...rep, ...lines.slice(span.end)]
+    } else {
+      lines = [...lines.slice(0, span.start - 1), ...rep, ...lines.slice(span.end)]
+    }
+  }
+  if (lines.length == 0) {
+    return ""
+  }
+  return lines.join("\n") + (hadTrailingNL ? "\n" : "")
+}
+
+function spanText(content: string, span: HunkSpan): string {
+  return content.split("\n").slice(span.start - 1, span.end).join("\n")
+}
+
+function planApplyRegions(plan: HunkPlan): lineAnchors.Region[] {
+  let delta = 0
+  let regions: lineAnchors.Region[] = []
+  for (const span of plan.spans) {
+    const rep = replacementLines(span.replace).length
+    if (span.insert == "before") {
+      regions.push({ start: span.start + delta, lineCount: rep })
+      delta += rep
+    } else if (span.insert == "after") {
+      regions.push({ start: span.end + delta + 1, lineCount: rep })
+      delta += rep
+    } else {
+      regions.push({ start: span.start + delta, lineCount: rep })
+      delta += rep - (span.end - span.start + 1)
+    }
+  }
+  return regions
+}
+
+type HunkEdit = { old_string: string, new_string: string, replace_all: bool }
+
+function hunksToEdits(content: string, plan: HunkPlan): HunkEdit[] {
+  let edits: HunkEdit[] = []
+  for (const span of plan.spans) {
+    const original = spanText(content, span)
+    if (span.insert == "before") {
+      edits.push({ old_string: original, new_string: `${span.replace}\n${original}`, replace_all: false })
+    } else if (span.insert == "after") {
+      edits.push({ old_string: original, new_string: `${original}\n${span.replace}`, replace_all: false })
+    } else {
+      edits.push({ old_string: original, new_string: span.replace, replace_all: false })
+    }
+  }
+  return edits
+}

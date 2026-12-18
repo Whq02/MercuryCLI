@@ -37,3 +37,6 @@ src/platform/text/cutOutput.ts -> mercury/platform/text/cutOutput.qk
 src/platform/text/fuzzyMatch.ts -> mercury/platform/text/fuzzyMatch.qk
 src/platform/text/normaliseForMatch.ts -> mercury/platform/text/normaliseForMatch.qk (NotYet inside)
 src/platform/text/truncate.ts -> mercury/platform/text/truncate.qk
+src/platform/text/snapshotAnchor.ts -> mercury/platform/text/snapshotAnchor.qk
+src/platform/text/lineAnchors.ts -> mercury/platform/text/lineAnchors.qk
+src/platform/text/editHunks.ts -> mercury/platform/text/editHunks.qk

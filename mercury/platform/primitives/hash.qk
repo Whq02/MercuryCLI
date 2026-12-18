@@ -8,3 +8,13 @@ function djb2Hash(str: string): int {
   }
   return value
 }
+
+function sha256Hex(data: string): string {
+  const digits = "0123456789abcdef"
+  let hex = ""
+  for (const b of shash256.digest(data.bytes())) {
+    hex += digits[b >> 4]
+    hex += digits[b & 15]
+  }
+  return hex
+}
