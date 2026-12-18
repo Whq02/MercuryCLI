@@ -53,7 +53,7 @@ function settledCut(reply: dialog.Reply, label: string): dialog.Reply uses files
     chat.noticed("warning", `the OpenAI stream went silent ${patience.patienceSeconds(fault.cut?.silentMs ?? 0, "elapsed")} after its last item; the reply stands`)
     return settledReply({ ...reply, fault: null })
   }
-  if (stands && fault.code == null) {
+  if (stands && code == "no-terminal-event") {
     chat.noticed("warning", "the OpenAI stream closed without its end event after its last item; the reply stands")
     return settledReply({ ...reply, fault: null })
   }

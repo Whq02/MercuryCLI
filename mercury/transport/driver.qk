@@ -33,7 +33,11 @@ type Stream = {
   again: Again | null,
   via: int,
   tally: streamCutForensics.Tally,
+<<<<<<< Updated upstream
   follow: Follow | null
+=======
+  riding: openaiSocketTransport.Riding | null
+>>>>>>> Stashed changes
 }
 
 type Follow = { url: string, method: string, headers: Map<string, string>, payload: string, limitMs: int, hops: int, secrets: string[] }
@@ -97,7 +101,11 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     again: null,
     via: 0,
     tally: streamCutForensics.opened(clock.now(), 0),
+<<<<<<< Updated upstream
     follow: null
+=======
+    riding: null
+>>>>>>> Stashed changes
   }
   let request = r
   request.model = target.model
@@ -213,6 +221,16 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     }
     for (const [name, value] of slotHeaders) {
       joined.set(name, value)
+    }
+    if (target.wire == "responses" && completions.has(target.variant, "socket")) {
+      const ridden = openaiSocketTransport.ride(request, target.variant, at, joined, payload, wait.firstByteMs, limitMs, clock.now())
+      const socket = ridden.socket
+      if (socket != null) {
+        s.socket = socket
+        s.riding = ridden.riding
+        return s
+      }
+      openaiSocketTransport.note(`[openai-socket] ${ridden.why} \u{2014} the request rides HTTP`)
     }
     send(s, at, joined, payload, limitMs)
     if (target.guarded == true) {
@@ -345,7 +363,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   }
   const socket = s.socket
   if (socket != null) {
-    return listen(s, socket)
+    return s.riding != null ? ridden(s, socket) : listen(s, socket)
   }
   const p = pull(s, cap)
   if (!s.head && p.status != "") {
@@ -465,6 +483,89 @@ function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses cl
     }
   }
   return out
+}
+
+function ridden(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses clock, network, random {
+  const held = s.riding
+  if (held == null) {
+    return []
+  }
+  let socket = opened
+  let riding = held
+  if (!s.head) {
+    s.head = true
+    s.headers = socket.headers
+    s.tally.headersAtMs = clock.now()
+  }
+  socket.wait = riding.started ? s.idleMs : riding.firstByteMs
+  let out: dialog.Event[] = []
+  for (const message of websocket.next(socket)) {
+    s.tally.bytes += message.length
+    s.tally.lastByteAtMs = clock.now()
+    const data = wirecore.parse(message)
+    const kind = wirecore.text(data, "type")
+    if (!riding.started && kind == "error") {
+      const code = wirecore.text(wirecore.at(data, "error"), "code")
+      if (code == "previous_response_not_found" && riding.chained) {
+        riding.chained = false
+        openaiSocketTransport.resend(socket, riding)
+        continue
+      }
+      websocket.close(socket)
+      openaiSocketTransport.faulted(riding.key, clock.now())
+      const status = wirecore.at(data, "status")
+      return fellBack(s, riding, `the socket answered an error before the response began (${code != "" ? code : status != null ? json.stringify(status) : "no code"})`)
+    }
+    if (!riding.started) {
+      riding.started = true
+      openaiSocketTransport.served(riding.key)
+    }
+    s.events += 1
+    const fed = feed(s, { event: kind, data: message, id: "" })
+    streamCutForensics.heard(s.tally, fed)
+    out = [...out, ...fed]
+    if (s.responses.done) {
+      break
+    }
+  }
+  s.riding = riding
+  if (s.responses.done) {
+    const reply = responses.finish(s.responses)
+    const bound = reply.parts.map(part => part.kind == "thinking" ? { ...part, binding: binding(s.target) } : part)
+    const replayed = apiPlan.projectForFamily(kept([{ role: "assistant", parts: bound }], s.target))
+    openaiSocketTransport.settled(riding, socket, s.responses.identity, s.responses.stop, replayed.length == 0 ? [] : replayed[0].parts, clock.now())
+    s.socket = null
+    s.riding = null
+    s.done = true
+    return out
+  }
+  s.socket = socket
+  if (!socket.done) {
+    return out
+  }
+  const silent = socket.error.includes("timed out")
+  if (!riding.started && !silent) {
+    openaiSocketTransport.faulted(riding.key, clock.now())
+    return fellBack(s, riding, openaiSocketTransport.closedWords(socket.code, socket.error, false))
+  }
+  s.done = true
+  const cut = wirefault.transport("cut_off")
+  const words = openaiSocketTransport.closedWords(socket.code, socket.error, true)
+  let fault: dialog.Fault = !riding.started ? { ...wirefault.transport(socket.error), code: "first-byte-timeout" } : s.responses.bare ?? { ...cut, code: silent ? "idle-timeout" : "no-terminal-event", message: silent ? socket.error : words, cut: { events: s.events, blocks: 0, silentMs: silent ? s.idleMs : 0, words: socket.error } }
+  fault.forensics = streamCutForensics.streamCutForensicsWords(streamCutForensics.composeStreamCutForensics(s.tally, clock.now(), s.events, s.responses.items.filter(item => item.done).length, s.headers, socket.error))
+  s.fault = fault
+  out.push(failure(fault))
+  return out
+}
+
+function fellBack(mut s: Stream, riding: openaiSocketTransport.Riding, why: string): dialog.Event[] uses clock, network {
+  openaiSocketTransport.note(`[openai-socket] ${why} \u{2014} the request rides HTTP`)
+  s.socket = null
+  s.riding = null
+  s.head = false
+  s.events = 0
+  send(s, riding.at, riding.headers, riding.body, riding.limitMs)
+  return []
 }
 
 function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, random {
