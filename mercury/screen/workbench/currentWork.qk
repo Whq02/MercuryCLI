@@ -1,0 +1,181 @@
+const CURRENT_WORK_SCHEMA = 2
+
+const ACTIVE_THREAD_STATES = ["running", "ready", "starting", "waiting"]
+
+type WorkScale = "none" | "direct" | "substantial"
+
+type CurrentWorkPlanItem = { id: string, title: string, state: "open" | "in-progress" | "done" | "dropped", blockedBy: string[] }
+
+type CurrentWorkReview = { openArtifacts: int, openComments: int, awaitingReview: int, latestRef: string | null, anyStale: bool }
+
+type CurrentWorkRecovery =
+  | { state: "live" }
+  | { state: "none" }
+  | { state: "unreconciled", runId: string }
+  | { state: "terminal-receipt", runId: string }
+  | { state: "recoverable", reason: string }
+  | { state: "unavailable", reason: string, retryable: bool }
+
+type CurrentWork = {
+  schema: int,
+  identity: { owner: string, workspace: string, runId: string | null },
+  outcome: string | null,
+  scale: WorkScale,
+  lifecycle: string | null,
+  phase: string | null,
+  planItems: CurrentWorkPlanItem[],
+  activeItem: CurrentWorkPlanItem | null,
+  completedCount: int,
+  blockedItems: CurrentWorkPlanItem[],
+  ledger: "live" | "unavailable",
+  blocker: { description: string, ownedBy: string, resumeCondition: string } | null,
+  nextAction: string | null,
+  agents: { active: int, lanes: int } | null,
+  changedPaths: string[],
+  totalChangedPaths: int,
+  review: CurrentWorkReview | null,
+  verification: { state: string, detail: string } | null,
+  effectiveModelAndEffort: { model: string, effortLabel: string | null },
+  usage: { contextPct: int | null },
+  artifactRefs: string[],
+  recovery: CurrentWorkRecovery,
+  generatedAt: int
+}
+
+type TaskFact = { id: string, subject: string, status: string, blockedBy: string[] }
+
+type CurrentWorkInputs = {
+  now: int,
+  owner: string,
+  workspace: string,
+  run: runKernel.RunSnapshot | null,
+  tasks: TaskFact[] | null,
+  workbench: workbenchContracts.WorkbenchSnapshot | null,
+  model: string,
+  effortLabel: string | null,
+  contextPct: int | null,
+  recovery: CurrentWorkRecovery
+}
+
+function openBlockedIds(tasks: TaskFact[]): string[] {
+  let ids: string[] = []
+  for (const t of tasks) {
+    if (t.status != "completed" && t.blockedBy.length > 0 && tasks.some(b => t.blockedBy.includes(b.id) && b.status != "completed")) {
+      ids.push(t.id)
+    }
+  }
+  return ids
+}
+
+function blockedByOf(tasks: TaskFact[], id: string): string[] {
+  for (const t of tasks) {
+    if (t.id == id) {
+      return t.blockedBy
+    }
+  }
+  return []
+}
+
+function reviewOf(wb: workbenchContracts.WorkbenchSnapshot | null): CurrentWorkReview | null {
+  if (wb == null || !sourceState.wasObserved(`${wb.sources.artifacts.state}`)) {
+    return null
+  }
+  return {
+    openArtifacts: wb.artifactHeads.length,
+    openComments: wb.reviewQueue.filter(r => r.ref.endsWith("/comments")).length,
+    awaitingReview: wb.reviewQueue.length,
+    latestRef: wb.artifactHeads.length > 0 ? wb.artifactHeads[0].ref : null,
+    anyStale: wb.artifactHeads.some(a => a.stale ?? false)
+  }
+}
+
+function recoveryRunId(recovery: CurrentWorkRecovery): string | null {
+  switch (recovery.state) {
+    case "unreconciled": return recovery.runId
+    case "terminal-receipt": return recovery.runId
+    default: return null
+  }
+}
+
+function deriveCurrentWork(inputs: CurrentWorkInputs): CurrentWork {
+  const run = inputs.run
+  const hasRun = run != null && run.objective.trim() != "" && run.lifecycle != "idle"
+  const scale: WorkScale = run == null || !hasRun || !run.substantive ? "none" : run.deliverables.length >= 2 ? "substantial" : "direct"
+  const tasks = inputs.tasks ?? []
+  const blockedIds = openBlockedIds(tasks)
+  const planItems: CurrentWorkPlanItem[] = (run?.deliverables ?? []).map(d => ({ id: d.id, title: d.title, state: d.state, blockedBy: blockedByOf(tasks, d.id) }))
+  let activeItem: CurrentWorkPlanItem | null = null
+  for (const item of planItems) {
+    if (activeItem == null && item.state == "in-progress") {
+      activeItem = item
+    }
+  }
+  const wb = inputs.workbench
+  const blocker = run?.blocker
+  const nextAction = wb?.nextAction ?? (run != null && hasRun && run.nextAction != "" ? run.nextAction : null)
+  return {
+    schema: CURRENT_WORK_SCHEMA,
+    identity: { owner: inputs.owner, workspace: inputs.workspace, runId: run?.runId ?? recoveryRunId(inputs.recovery) },
+    outcome: run != null && hasRun ? run.objective : null,
+    scale,
+    lifecycle: run == null ? null : `${run.lifecycle}`,
+    phase: run != null && hasRun ? run.phase : null,
+    planItems,
+    activeItem,
+    completedCount: planItems.filter(i => i.state == "done").length,
+    blockedItems: planItems.filter(i => (i.state == "open" || i.state == "in-progress") && blockedIds.includes(i.id)),
+    ledger: inputs.tasks == null ? "unavailable" : "live",
+    blocker: blocker == null ? null : { description: blocker.description, ownedBy: `${blocker.ownedBy}`, resumeCondition: blocker.resumeCondition },
+    nextAction,
+    agents: wb == null ? null : { active: wb.threads.filter(t => ACTIVE_THREAD_STATES.includes(t.state)).length, lanes: wb.lanes.length },
+    changedPaths: run?.changedPaths ?? [],
+    totalChangedPaths: run?.totalChangedPaths ?? 0,
+    review: reviewOf(wb),
+    verification: run == null ? null : { state: `${run.verification.state}`, detail: run.verification.detail },
+    effectiveModelAndEffort: { model: inputs.model, effortLabel: inputs.effortLabel },
+    usage: { contextPct: inputs.contextPct },
+    artifactRefs: wb?.artifactHeads.map(a => a.ref) ?? [],
+    recovery: inputs.recovery,
+    generatedAt: inputs.now
+  }
+}
+
+function classifyRecovery(owner: string, run: runKernel.RunSnapshot | null): CurrentWorkRecovery uses files, shell {
+  if (run != null) {
+    return { state: "live" }
+  }
+  const load = runSidecar.loadRunSidecar(owner)
+  switch (load.state) {
+    case "none": return { state: "none" }
+    case "unavailable": return { state: "unavailable", reason: load.reason, retryable: load.retryable }
+    case "recoverable": return { state: "recoverable", reason: load.reason }
+    case "loaded": return runKernel.isTerminalLifecycle(load.snapshot.lifecycle) ? { state: "terminal-receipt", runId: load.snapshot.runId } : { state: "unreconciled", runId: load.snapshot.runId }
+  }
+}
+
+function listedTasks(): TaskFact[] | null uses files, shell, random {
+  const listed = tasks.listTasks(tasks.getTaskListId()) catch {
+    return null
+  }
+  return listed.map(t => ({ id: t.id, subject: t.subject, status: `${t.status}`, blockedBy: t.blockedBy }))
+}
+
+function gatherCurrentWork(effort: string, now: int): CurrentWork uses files, shell, clock, random, screen, secrets {
+  const owner = resolveOwner.processMainOwner()
+  const run = runCoordinator.getRunSnapshot(owner)
+  const model = engineModel.getEngineModel()
+  const target = route.pick(model)
+  const ctx = contextUsageLive.getLiveContextUsage(chat.history(), model)
+  return deriveCurrentWork({
+    now,
+    owner,
+    workspace: filesCwd.getCwd(""),
+    run,
+    tasks: listedTasks(),
+    workbench: workbenchProjection.resolveWorkbenchSnapshot(now),
+    model,
+    effortLabel: target == null ? null : modelEffort.getDisplayedEffortLabel(target, effort),
+    contextPct: ctx.usedPct,
+    recovery: classifyRecovery(owner, run)
+  })
+}

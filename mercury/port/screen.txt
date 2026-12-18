@@ -944,3 +944,9 @@ src/screen/messages-list/useRowExpansion.ts -> mercury/screen/messages/Messages.
 src/screen/messages-list/useSearchFacets.ts -> mercury/screen/virtual-message-list/transcriptSearch.qk (folded: facetsOf and the row's search text)
 src/screen/messages-list/header.tsx -> mercury/screen/mouse/pane.qk (folded: the home above a conversation not yet begun; below the cockpit every frame is compact, so the hero and brand row never draw, as today's tiers; the status notices row waits on screen/status-notices)
 src/screen/concourse/route/useConcourseAdmissionPump.ts -> mercury/screen/concourse/route/useConcourseAdmissionPump.qk (the boot ground's seed reset has no twin: the board keeps no seed overrides, the repo choice moves the ground itself)
+src/screen/workbench/contracts.ts -> mercury/screen/workbench/workbenchContracts.qk
+src/screen/workbench/selectors.ts -> mercury/screen/workbench/workbenchSelectors.qk
+src/screen/workbench/projection.ts -> mercury/screen/workbench/workbenchProjection.qk (the window's tick drives the engine: a gather in a kept job every 20 s and when the main owner's executions move; the crew's agents are the rich tasks and their seat meta, read from crew; the live attention is read into the snapshot when it is handed out)
+src/screen/workbench/serialCoalescer.ts -> mercury/screen/workbench/serialCoalescer.qk (a value its owner keeps: poke, due, started, finished; the owner spawns the job)
+src/screen/workbench/attentionBridge.ts -> mercury/screen/workbench/attentionBridge.qk (the projection publishes the facts after each gather, where today's registered a gatherer)
+src/screen/workbench/currentWork.ts -> mercury/screen/workbench/currentWork.qk (gatherCurrentWork takes the window's effort word)
