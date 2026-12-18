@@ -2915,6 +2915,7 @@ function resumeOverridesKept(list: string, one: bool): string { return ` Its ${l
 
 function resumeResumed(who: string, ended: string, outputFile: string): string { return `Crewmate ${who} had ${ended}; it was resumed in the background with your message, and its completion notice will come to you. Output file: ${outputFile}` }
 
+function resumeEffortUnserved(level: string, model: string, available: string, ladder: string): string { return `Effort '${level}' is not served by ${model}; available: ${available}. The ladder is ${ladder}. Max is admitted; no lower tier was substituted. Read mercury://models for the model's choices.` }
 function resumeUnresumed(who: string, ended: string, words: string, launch: bool): string { return `Crewmate ${who} had ${ended} and could not be resumed: ${words}${launch ? " Launch a new crewmate with Crewmate if the work is still wanted." : ""}` }
 
 function resumeDirectWords(text: string): string { return `${text.length > 400 ? text.slice(0, 400) : text}\u{2026} (sent directly)` }

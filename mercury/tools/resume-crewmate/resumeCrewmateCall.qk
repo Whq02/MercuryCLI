@@ -102,13 +102,25 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
       }
     }
   }
-  const definition = CrewmateTool.offered().find(each => each.agentType == meta.agentType)
+  const offered = CrewmateTool.offered()
+  const definition = offered.find(each => each.agentType == meta.agentType) ?? offered.find(each => each.agentType == crewmate.MERCURY_CREW_AGENT_TYPE) ?? (offered.length > 0 ? offered[0] : null)
   if (definition != null) {
     crew.defined(name, definition)
   }
+  const outputSchema = meta.outputSchema ?? ""
+  if (outputSchema != "") {
+    const parsed = json.parse(outputSchema) catch {
+      return null
+    }
+    const bound = jsonSchemaEngine.compileJsonSchema(parsed)
+    if (!bound.ok) {
+      debugLog.logForDebugging(`resumeAgent: crewmate ${meta.agentId} is not restored: output_schema is not a valid JSON Schema: ${bound.error}`, "debug")
+      return null
+    }
+  }
   const status = meta.status == "running" ? "stopped" : meta.status
   crew.admit({
-    id: meta.agentId, name, description: meta.description, agentType: meta.agentType, outputSchema: "", schemaMode: "", worktreePath: meta.worktreePath, worktreeBranch: "", gitRoot: meta.gitRoot,
+    id: meta.agentId, name, description: meta.description, agentType: definition == null ? meta.agentType : definition.agentType, outputSchema, schemaMode: meta.schemaMode ?? "", worktreePath: meta.worktreePath, worktreeBranch: "", gitRoot: meta.gitRoot,
     background: true, toolUseId: "", began: clock.now(), turnBegan: 0, team: "", captain: false, foreground: false, status, stopReason: ""
   })
   crew.keep(name, on, meta.effort, allowed, turns)
@@ -189,6 +201,16 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (input.model != null || input.effort != null) {
     const kept = crew.current(name)
     if (kept != null) {
+      const level = input.effort
+      if (level != null && level != "max") {
+        const wanted = callModelRouter.resolve(input.model ?? kept.on.selector, "") catch (e: callModelRouter.Refused) {
+          return answer(use, false, prompts.resumeUnresumed(named, endedWords(agent.id), callModelRouter.words(e), true))
+        }
+        const selectable = modelEffort.resolveEffortTruthIn(wanted.target, level, { thinkingEnabled: true }).selectable
+        if (!selectable.includes(level)) {
+          return answer(use, false, prompts.resumeUnresumed(named, endedWords(agent.id), prompts.resumeEffortUnserved(level, wanted.selector, selectable.length > 0 ? selectable.join(" | ") : "no effort control", effortLadder.EFFORT_LEVELS.join(" | ")), true))
+        }
+      }
       const on = callModelRouter.open(input.model ?? kept.on.selector, input.effort ?? kept.wanted) catch (e: callModelRouter.Refused) {
         return answer(use, false, prompts.resumeUnresumed(named, endedWords(agent.id), callModelRouter.words(e), true))
       }

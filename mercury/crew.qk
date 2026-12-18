@@ -235,7 +235,7 @@ function blank(name: string) uses files {
   }
 }
 
-type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string }
+type SeatMeta = { agentId: string, name: string, description: string, agentType: string, selector: string, effort: string, worktreePath: string, gitRoot: string, toolUseId: string, launchedAt: int, running: bool, status: string, outputSchema?: string, schemaMode?: string }
 
 function seatMetaFile(record: string, name: string): string {
   return `${crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)}.json`
@@ -248,7 +248,11 @@ function writeSeatMeta(name: string, running: bool, status: string) uses files {
   if (record == "" || agent == null || kept == null) {
     return
   }
-  const meta: SeatMeta = { agentId: agent.id, name, description: agent.description, agentType: agent.agentType, selector: kept.on.selector, effort: kept.wanted, worktreePath: agent.worktreePath, gitRoot: agent.gitRoot, toolUseId: agent.toolUseId, launchedAt: agent.began, running, status }
+  let meta: SeatMeta = { agentId: agent.id, name, description: agent.description, agentType: agent.agentType, selector: kept.on.selector, effort: kept.wanted, worktreePath: agent.worktreePath, gitRoot: agent.gitRoot, toolUseId: agent.toolUseId, launchedAt: agent.began, running, status }
+  if (agent.outputSchema != "") {
+    meta.outputSchema = agent.outputSchema
+    meta.schemaMode = agent.schemaMode
+  }
   files.write(seatMetaFile(record, name), json.stringify(meta)) catch {
     return
   }
