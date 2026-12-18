@@ -1,0 +1,44 @@
+type BrokenReason = { id: string, reason: string }
+
+type ExtensionsHealthRow = { summary: extensionHealth.HealthSummary, problems: string[], brokenReasons: BrokenReason[], onlyPlatformUnavailable: bool }
+
+function ensureExtensionsLoaded(): activeExtensions.ActiveSet uses files, shell, clock, random {
+  const kept = activeExtensions.held()
+  if (kept != null) {
+    return kept
+  }
+  return extensionReload.reloaded(filesCwd.getOriginalCwd()).set
+}
+
+function extensionsHealthRow(): ExtensionsHealthRow uses files, shell, clock, random {
+  const held = activeExtensions.held()
+  const set = held ?? activeExtensions.computeActiveSet(filesCwd.getOriginalCwd())
+  if (held == null) {
+    activeExtensions.publishActiveSet(null)
+  }
+  let rows: extensionHealth.SummaryRow[] = []
+  let brokenReasons: BrokenReason[] = []
+  let partials = 0
+  let platformOnly = 0
+  for (const entry of set.roster.entries) {
+    let health: extensionHealth.Health | null = null
+    for (const row of set.healthById) {
+      if (row.id == entry.id) {
+        health = row.health
+      }
+    }
+    rows.push({ id: entry.id, active: health != null, health })
+    if (health == null) {
+      continue
+    }
+    if (health.outcome == "broken") {
+      brokenReasons.push({ id: entry.id, reason: health.reasons.at(0) ?? "broken" })
+    } else if (health.outcome == "partial") {
+      partials += 1
+      if (entry.home == "bundled" && health.reasons.length > 0 && health.reasons.every(reason => bundledExtensions.isBundledNoReleaseDefect(reason))) {
+        platformOnly += 1
+      }
+    }
+  }
+  return { summary: extensionHealth.summariseHealth(rows), problems: set.roster.problems, brokenReasons, onlyPlatformUnavailable: partials > 0 && platformOnly == partials }
+}

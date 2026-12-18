@@ -35,6 +35,18 @@ type RosterEntry = {
 
 type RosterResult = { entries: RosterEntry[], problems: string[] }
 
+type Loaded = { version: string, contributionsHash: string }
+
+let snapshotHeld: Map<string, Loaded> | null = null
+
+door function setActiveSnapshot(snapshot: Map<string, Loaded> | null) {
+  snapshotHeld = snapshot
+}
+
+door function activeSnapshot(): Map<string, Loaded> | null {
+  return snapshotHeld
+}
+
 function blank(id: string, name: string, label: string, home: "installed" | "project" | "session" | "bundled" | "proposal"): RosterEntry {
   return {
     id, name, version: "", description: "", label, home, root: null, manifest: null, manifestWarnings: [], manifestErrors: [], record: null, source: null,
@@ -361,6 +373,21 @@ function computeRoster(cwd: string, sessionPaths: string[]): RosterResult uses f
       shadowed.push({ ...entry, shadowedBy: winner.id })
     } else {
       shadowed.push(entry)
+    }
+  }
+  const snapshot = activeSnapshot()
+  if (snapshot != null) {
+    for (let i = 0; i < shadowed.length; i += 1) {
+      const entry = shadowed[i]
+      const live = snapshot.get(entry.id)
+      const wants = isActiveByRecords(entry) && entry.shadowedBy == null
+      if (wants && live == null) {
+        shadowed[i].pending = "on"
+      } else if (!wants && live != null) {
+        shadowed[i].pending = "off"
+      } else if (wants && live != null && (live.version != entry.version || live.contributionsHash != (entry.contributionsHash ?? ""))) {
+        shadowed[i].pending = "update"
+      }
     }
   }
   shadowed.sort(compareEntries)

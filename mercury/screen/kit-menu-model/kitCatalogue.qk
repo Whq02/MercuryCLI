@@ -60,7 +60,7 @@ function enumerateKitCatalogueFresh(cwd: string): kitTypes.KitCatalogue uses fil
 }
 
 function enumerateKitCatalogue(cwd: string): kitTypes.KitCatalogue uses files, shell, clock, random {
-  const activeSet = activeExtensions.ensureExtensionsLoaded()
+  const activeSet = extensionBoot.ensureExtensionsLoaded()
   let servers = serverConfigs.getAllMcpConfigs().servers
   for (const [name, config] of activeSet.servers.servers) {
     if (!servers.has(name)) {

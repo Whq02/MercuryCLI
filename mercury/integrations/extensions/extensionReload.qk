@@ -1,0 +1,109 @@
+type ReloadCounts = {
+  on: int,
+  partial: int,
+  broken: int,
+  off: int,
+  skills: int,
+  commands: int,
+  agents: int,
+  hooks: int,
+  servers: int,
+  language: int,
+  keybindings: int,
+}
+
+type ReloadResult = { set: activeExtensions.ActiveSet, counts: ReloadCounts, line: string, warnings: string[] }
+
+function plural(n: int, word: string): string {
+  return `${n} ${word}${n == 1 ? "" : "s"}`
+}
+
+function reloadLine(counts: ReloadCounts): string {
+  return `extensions: ${[`${counts.on} on`, `${counts.partial} partial`, `${counts.broken} broken`, plural(counts.skills, "skill"), plural(counts.agents, "agent"), plural(counts.hooks, "hook"), plural(counts.servers, "server")].join(" \u{b7} ")}`
+}
+
+function sameServer(a: mcpServerRecords.ServerConfig, b: mcpServerRecords.ServerConfig): bool {
+  return json.stringify(mcpServerRecords.configJson(a)) == json.stringify(mcpServerRecords.configJson(b))
+}
+
+function reconnectServers(before: Map<string, mcpServerRecords.ServerConfig>, after: Map<string, mcpServerRecords.ServerConfig>) uses files, network, shell, clock, random, secrets {
+  for (const [name, config] of before) {
+    const next = after.get(name)
+    if (next == null || !sameServer(config, next)) {
+      mcpClient.clearServerCache(name)
+      mcpClient.forget(name)
+    }
+  }
+  for (const [name, config] of after) {
+    const was = before.get(name)
+    if (was != null && sameServer(was, config)) {
+      continue
+    }
+    if (!membership.isMcpCatalogueMember(name)) {
+      mcpClient.keep(mcpClient.fresh(name, config, "disabled"))
+      continue
+    }
+    mcpClient.connectToServer(name, config)
+    mcpClient.discover(name)
+  }
+}
+
+function reloaded(cwd: string): ReloadResult uses files, shell, clock, random {
+  const set = activeExtensions.computeActiveSet(cwd)
+  activeExtensions.publishActiveSet(set)
+  const skills = extensionCommands.getExtensionSkills()
+  const commands = extensionCommands.getExtensionCommands()
+  loadAgentsDir.clearAgentDefinitionsCache()
+  const hooks = extensionHooks.extensionHookCount()
+  const servers = set.servers.servers
+  const language = extensionLanguage.getExtensionLspServers()
+  let snapshot: Map<string, extensionRoster.Loaded> = new Map()
+  for (const entry of extensionRoster.activeEntries(set.roster.entries)) {
+    snapshot.set(entry.id, { version: entry.version, contributionsHash: entry.contributionsHash ?? "" })
+  }
+  extensionRoster.setActiveSnapshot(snapshot)
+  for (const entry of set.roster.entries) {
+    const record = entry.record
+    if (record != null && extensionRecords.flag(record, "pendingFirstLoad") && entry.home == "installed") {
+      let broken = false
+      for (const row of set.healthById) {
+        const health = row.health
+        broken = broken || row.id == entry.id && health != null && health.outcome == "broken"
+      }
+      extensionInstall.settleFirstLoad(entry.id, broken)
+    }
+  }
+  let on = 0
+  let partial = 0
+  let broken = 0
+  let off = 0
+  for (const row of set.healthById) {
+    const health = row.health
+    if (health == null) {
+      off += 1
+    } else if (health.outcome == "loads") {
+      on += 1
+    } else if (health.outcome == "partial") {
+      partial += 1
+    } else {
+      broken += 1
+    }
+  }
+  let keybindings = 0
+  for (const ext of set.active) {
+    keybindings += extensionRecords.flag(ext.switches, "keybindings") ? ext.resolution.keybindings.length : 0
+  }
+  const counts: ReloadCounts = { on, partial, broken, off, skills: skills.length, commands: commands.length, agents: extensionAgents.getExtensionAgents().length, hooks, servers: servers.size, language: language.length, keybindings }
+  const warnings = set.servers.warnings
+  const baseLine = reloadLine(counts)
+  const line = warnings.length > 0 ? `${baseLine} \u{b7} ${warnings.join(" \u{b7} ")}` : baseLine
+  return { set, counts, line, warnings }
+}
+
+function reloadExtensions(cwd: string): ReloadResult uses files, network, shell, clock, random, secrets, screen {
+  const serversBefore = extensionServers.getExtensionMcpServers()
+  const result = reloaded(cwd)
+  reconnectServers(serversBefore, result.set.servers.servers)
+  debugLog.logForDebugging(result.line, "debug")
+  return result
+}

@@ -1,3 +1,7 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets fails command.NotYet {
+  if (args.trim() == "reload") {
+    const result = extensionReload.reloadExtensions(filesCwd.getOriginalCwd())
+    return processSlashCommand.closed("extensions", args, result.line, "system", false, chatting)
+  }
   fail command.NotYet { asked: "screen/extensions/ExtensionsBoard" }
 }

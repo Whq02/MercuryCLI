@@ -166,7 +166,7 @@ src/integrations/extensions/records.ts -> mercury/integrations/extensions/extens
 src/integrations/extensions/tree.ts -> mercury/integrations/extensions/extensionTree.qk
 src/integrations/extensions/blocklist.ts -> mercury/integrations/extensions/extensionBlocklist.qk
 src/integrations/extensions/options.ts -> mercury/integrations/extensions/extensionOptions.qk (sensitive options kept in the secrets door's extensionsecrets; reading them and saveOptionValues not ported yet)
-src/integrations/extensions/health.ts -> mercury/integrations/extensions/extensionHealth.qk (runtime server and language facts and summariseHealth not ported yet)
+src/integrations/extensions/health.ts -> mercury/integrations/extensions/extensionHealth.qk (runtime server and language facts not ported yet)
 src/integrations/extensions/roster.ts -> mercury/integrations/extensions/extensionRoster.qk (catalogue updates wait on sources.ts; rosterSummary not ported yet)
 src/integrations/extensions/active.ts -> mercury/integrations/extensions/activeExtensions.qk
 src/integrations/extensions/install.ts -> mercury/integrations/extensions/extensionInstall.qk (setKindSwitch not ported yet)
@@ -341,3 +341,5 @@ src/integrations/antigravity/agyBinary.ts -> mercury/integrations/antigravity/ag
 src/integrations/antigravity/agyFailures.ts -> mercury/integrations/antigravity/agyFailures.qk (liftAgySuspensionAtStart takes whether this process wrote MERCURY_ENTRYPOINT itself; the suspension record lives under ~/.quicksilver)
 src/integrations/antigravity/agyFailures.ts -> mercury/integrations/antigravity/agyFailures.qk (NotYet inside: noteAgyFailure waits for platform/substrate/pidLock; liftAgySuspensionAtStart takes whether this process wrote MERCURY_ENTRYPOINT itself; the suspension record lives under ~/.quicksilver)
 src/integrations/desktop/desktopClaim.ts -> mercury/integrations/desktop/desktopClaim.qk (the claim is let go 30 s after the last act or at exit; ours has no abort signal on a tool call, so an interrupted act waits for that same release)
+src/integrations/extensions/boot.ts -> mercury/integrations/extensions/extensionBoot.qk (no retired plugins folder to remove: ours never kept one; the pending flag and the readiness rows wait for their readers, screen/extensions and platform/health/readiness; the keybinding layer is read where bindings are assembled)
+src/integrations/extensions/reload.ts -> mercury/integrations/extensions/extensionReload.qk (commands, skills, hooks and language servers are read from the published set, so no cache is cleared for them; a reload asked while another runs is not queued behind it)

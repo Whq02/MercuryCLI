@@ -41,7 +41,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "daemon": return daemonCommand.call()
     case "defaultprovider": return defaultproviderCommand.call()
     case "diff": return diffCommand.call()
-    case "extensions": return extensionsCommand.call()
+    case "extensions": return extensionsCommand.call(args, chatting)
     case "feedback": return feedbackCommand.call()
     case "general": return generalCommand.call(args, chatting)
     case "goal": return missionCommand.call(args, chatting)
