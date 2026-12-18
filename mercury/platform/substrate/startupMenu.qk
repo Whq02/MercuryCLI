@@ -500,38 +500,49 @@ function profileText(profile: BootDefaultsProfileV1): string {
   return `${lines.join("\n")}\n`
 }
 
-function saveBootDefaultsProfile(env: Map<string, string>, path: string): BootEnvWrite uses files, clock {
+type BootDefaultsSave = { ok: bool, reason: string, revision: int, digest: string, receipt: string }
+
+function saveBootDefaultsProfile(env: Map<string, string>, path: string, existingSessionsUnchanged: int | null): BootDefaultsSave uses files, clock {
+  const refused = (reason: string): BootDefaultsSave => ({ ok: false, reason, revision: 0, digest: "", receipt: "" })
   for (const key of env.keys()) {
     const row = allSettingRows().find(r => r.env == key)
     if (row == null) {
-      return { ok: false, reason: `${key} is not a registered setting row` }
+      return refused(`${key} is not a registered setting row`)
     }
     const value = env.get(key) ?? ""
     if (!offers(row, value)) {
-      return { ok: false, reason: `value ${wirecore.quote(value)} not among ${row.env}'s declared choices` }
+      return refused(`value ${json.stringify(value)} not among ${row.env}'s declared choices`)
     }
   }
   const prior = readBootDefaultsProfileStrict(path)
   if (!prior.ok) {
-    return { ok: false, reason: `could not be read (${prior.reason})` }
+    return refused(`could not be read (${prior.reason})`)
   }
   const previous = prior.profile
   const revision = (previous == null ? 0 : previous.revision) + 1
-  const profile: BootDefaultsProfileV1 = {
-    version: BOOT_ENV_VERSION,
-    savedAt: dates.format(clock.now()) ?? "",
-    env,
-    revision,
-    digest: profileDigestOf(env),
-    receipt: `Saved as future defaults \u{b7} applies to sessions created after revision ${revision} \u{b7} existing sessions unchanged`
-  }
+  const digest = profileDigestOf(env)
+  const previousChoices: Map<string, string> = previous == null ? new Map() : previous.env
+  const changedRows = allSettingRows().filter(row => {
+    const before = previousChoices.get(row.env)
+    const prevVal = before != null && offers(row, before) ? before : null
+    return prevVal != env.get(row.env)
+  })
+  const liveRows = changedRows.filter(isLiveEnvRow)
+  const liveChanged = liveRows.length > 0
+  const newSessionChanged = changedRows.length == 0 || changedRows.some(r => !isLiveEnvRow(r))
+  const liveNames = liveRows.length <= 2 ? liveRows.map(r => r.label).join(", ") : `${liveRows.length} rows`
+  const count = existingSessionsUnchanged ?? -1
+  const unchanged = count >= 0 ? `${count} existing session${count == 1 ? "" : "s"} unchanged` : "existing sessions unchanged"
+  const runningCount = count >= 0 ? ` \u{b7} ${count} running session${count == 1 ? "" : "s"}` : ""
+  const receipt = !liveChanged ? `Saved as future defaults \u{b7} applies to sessions created after revision ${revision} \u{b7} ${unchanged}` : !newSessionChanged ? `Saved defaults \u{b7} reaches running sessions at their next turn${runningCount}` : `Saved defaults \u{b7} ${liveNames}: running sessions at their next turn \u{b7} the rest: sessions created after revision ${revision} (${unchanged})`
+  const profile: BootDefaultsProfileV1 = { version: BOOT_ENV_VERSION, savedAt: dates.format(clock.now()) ?? "", env, revision, digest, receipt }
   try {
     files.write(path, profileText(profile))
-    return { ok: true, reason: "" }
+    return { ok: true, reason: "", revision, digest, receipt }
   } catch (e: NotFound) {
-    return { ok: false, reason: `NotFound: ${e.path}` }
+    return refused(`NotFound: ${e.path}`)
   } catch (e: Denied) {
-    return { ok: false, reason: `Denied: ${e.path}` }
+    return refused(`Denied: ${e.path}`)
   }
 }
 
@@ -557,7 +568,8 @@ function writeBootEnvChoice(envKey: string, value: string | null, path: string):
   if (value != null) {
     env.set(row.env, value)
   }
-  return saveBootDefaultsProfile(env, path)
+  const committed = saveBootDefaultsProfile(env, path, null)
+  return { ok: committed.ok, reason: committed.reason }
 }
 
 door function bootEnvValue(env: string): string | null {
@@ -629,15 +641,15 @@ function resolveEffectiveSettingsSnapshot(sessionId: string): SessionEffectiveSe
   for (const row of allSettingRows()) {
     const pin = realEnvPin(row.env)
     if (pin != null) {
-      rows.push({ env: row.env, value: pin.value, source: "process-env", applicationClass: "new-session" })
+      rows.push({ env: row.env, value: pin.value, source: "process-env", applicationClass: row.applicationClass ?? "new-session" })
       continue
     }
     const profValue = profile == null ? null : profile.env.get(row.env)
     if (profValue != null && offers(row, profValue)) {
-      rows.push({ env: row.env, value: profValue, source: "profile", applicationClass: "new-session" })
+      rows.push({ env: row.env, value: profValue, source: "profile", applicationClass: row.applicationClass ?? "new-session" })
       continue
     }
-    rows.push({ env: row.env, value: null, source: "default", applicationClass: "new-session" })
+    rows.push({ env: row.env, value: null, source: "default", applicationClass: row.applicationClass ?? "new-session" })
   }
   let keyed: Map<string, string> = new Map()
   for (const r of rows) {
@@ -653,4 +665,38 @@ function resolveEffectiveSettingsSnapshot(sessionId: string): SessionEffectiveSe
     resolvedAt: clock.now(),
     rows
   }
+}
+
+let admissionSnapshot: SessionEffectiveSettingsSnapshotV1 | null = null
+
+door function recordBootAdmissionSnapshot(snapshot: SessionEffectiveSettingsSnapshotV1) {
+  admissionSnapshot = snapshot
+}
+
+door function bootAdmissionSnapshot(): SessionEffectiveSettingsSnapshotV1 | null {
+  return admissionSnapshot
+}
+
+function readBootDefaultsProfile(path: string): BootDefaultsProfileV1 | null uses files {
+  const read = readBootDefaultsProfileStrict(path)
+  return read.ok ? read.profile : null
+}
+
+type ExplicitApplyReceipt = { env: string, outcome: "applied" | "queued" | "refused" | "no-change", target: string | null, reason: string }
+
+function evaluateExplicitApply(snapshot: SessionEffectiveSettingsSnapshotV1, profile: BootDefaultsProfileV1 | null, liveValues: Map<string, string | null>): ExplicitApplyReceipt[] {
+  return snapshot.rows.map(row => {
+    const target = profile == null ? null : profile.env.get(row.env)
+    if (row.source == "process-env") {
+      return { env: row.env, outcome: "refused", target, reason: "pinned by the environment \u{2014} explicit env always wins (the :634 law); unset it and restart to follow the saved value" }
+    }
+    const current = row.applicationClass == "live" && liveValues.has(row.env) ? liveValues.get(row.env) ?? null : row.value
+    if (current == target) {
+      return { env: row.env, outcome: "no-change", target, reason: "already at the saved value \u{2014} nothing to apply" }
+    }
+    if (row.applicationClass == "live") {
+      return { env: row.env, outcome: "queued", target, reason: SPAWN_SWITCH_MENU_ENV.includes(row.env) ? "a session's own switch (application class: live) \u{2014} lands at the session's next turn boundary through its switch; the tool leaves or rejoins the roster, reasoning restarts on the next turn, a spawn already running finishes" : `reaches running sessions at their next turn (application class: live) \u{2014} read from boot-env.json at the next turn boundary while the session keeps its captured snapshot r${snapshot.profileRevision} for new-session rows` }
+    }
+    return { env: row.env, outcome: "refused", target, reason: `applies at session creation (application class: ${row.applicationClass}) \u{2014} the session keeps its captured snapshot r${snapshot.profileRevision}; recreate or resume-fresh to receive the newer saved values` }
+  })
 }
