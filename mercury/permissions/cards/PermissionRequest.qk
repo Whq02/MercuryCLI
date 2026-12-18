@@ -9,10 +9,11 @@ type Ask = {
   folder: string,
   crewmate: string,
   reason: string,
-  alwaysName: string
+  alwaysName: string,
+  input?: json.Value
 }
 
-type Answer = { outcome: "allow" | "allow-always" | "deny", feedback: string }
+type Answer = { outcome: "allow" | "allow-always" | "deny", feedback: string, input?: json.Value }
 
 type Answered = { id: string, source: "local" | "session", answer: Answer }
 

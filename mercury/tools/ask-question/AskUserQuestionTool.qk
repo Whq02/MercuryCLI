@@ -3,9 +3,9 @@ const FULL_HTML_DOC_RE = regex.compile("<\\s*(?:html|body)[\\s>]|<!doctype", "i"
 const SCRIPT_OR_STYLE_RE = regex.compile("<\\s*(?:script|style)[\\s>]", "i")
 const HTML_ELEMENT_RE = regex.compile("<[a-zA-Z][^>]*>", "")
 
-type Input = { questions: interviewController.AskedQuestion[] }
+type Input = { questions: interviewController.AskedQuestion[], answers?: Map<string, string>, annotations?: Map<string, interviewController.Annotation>, outcome?: interviewContracts.InterviewOutcome }
 
-const TOOL: tool.Tool = { name: ASK_USER_QUESTION_TOOL_NAME, isConcurrencySafe: _ => true, maxResultSizeChars: 100000, description: prompts.ASK_USER_QUESTION_DESCRIPTION, schema: prompts.ASK_USER_QUESTION_SCHEMA, call, deferred: true, searchHint: prompts.ASK_USER_QUESTION_SEARCH_HINT, searchKeywords: ["ask", "multiple-choice"], isReadOnly: _ => true }
+const TOOL: tool.Tool = { name: ASK_USER_QUESTION_TOOL_NAME, isConcurrencySafe: _ => true, maxResultSizeChars: 100000, description: prompts.ASK_USER_QUESTION_DESCRIPTION, schema: prompts.ASK_USER_QUESTION_SCHEMA, call, checkPermissions, requiresUserInteraction: _ => true, deferred: true, searchHint: prompts.ASK_USER_QUESTION_SEARCH_HINT, searchKeywords: ["ask", "multiple-choice"], isReadOnly: _ => true }
 
 function description(format: string): string {
   if (format == "markdown") {
@@ -56,38 +56,39 @@ function validateInput(input: Input, format: string): string {
   return ""
 }
 
-function answersSoFarBlock(output: interviewController.UpdatedInput): string {
+function answersSoFarBlock(answers: Map<string, string>): string {
   let lines: string[] = []
-  for (const [key, value] of output.answers) {
+  for (const [key, value] of answers) {
     lines.push(`- ${json.stringify(key)} -> ${json.stringify(value)}`)
   }
   return lines.length == 0 ? "" : `\nAnswers so far:\n${lines.join("\n")}`
 }
 
-function resultText(output: interviewController.UpdatedInput): string {
-  const outcome = output.outcome
-  if (outcome.kind == "discussion-requested") {
+function resultText(input: Input, answers: Map<string, string>): string {
+  const outcome = input.outcome
+  if (outcome != null && outcome.kind == "discussion-requested") {
     const asked = outcome.questionId ?? ""
     let label = asked
-    for (const q of output.questions) {
+    for (const q of input.questions) {
       if (q.id == asked || q.question == asked) {
         label = q.question
         break
       }
     }
-    return prompts.askDiscuss(json.stringify(label), answersSoFarBlock(output))
+    return prompts.askDiscuss(json.stringify(label), answersSoFarBlock(answers))
   }
-  if (outcome.kind == "cancelled") {
-    return prompts.askCancelled(outcome.preserveDraft == true, answersSoFarBlock(output))
+  if (outcome != null && outcome.kind == "cancelled") {
+    return prompts.askCancelled(outcome.preserveDraft == true, answersSoFarBlock(answers))
   }
   let lines = [prompts.ASK_ANSWERED_HEAD]
-  for (let i = 0; i < output.questions.length; i += 1) {
-    const q = output.questions[i]
-    const id = q.id != "" ? q.id : `q${i + 1}`
-    const answer = q.id != "" && output.answers.has(q.id) ? output.answers.get(q.id) : output.answers.get(q.question)
+  for (let i = 0; i < input.questions.length; i += 1) {
+    const q = input.questions[i]
+    const own = q.id ?? ""
+    const id = own != "" ? own : `q${i + 1}`
+    const answer = own != "" && answers.has(own) ? answers.get(own) : answers.get(q.question)
     let line = `- [${id}] ${json.stringify(q.question)} -> ${answer == null ? "(unanswered)" : json.stringify(answer)}`
-    const annotations = output.annotations
-    const annotation = annotations == null ? null : q.id != "" && annotations.has(q.id) ? annotations.get(q.id) : annotations.get(q.question)
+    const annotations = input.annotations
+    const annotation = annotations == null ? null : own != "" && annotations.has(own) ? annotations.get(own) : annotations.get(q.question)
     const notes = annotation?.notes
     if (notes != null && notes != "") {
       line += `\n  notes: ${json.stringify(notes)}`
@@ -102,12 +103,24 @@ function resultText(output: interviewController.UpdatedInput): string {
   return lines.join("\n")
 }
 
-function answered(use: tool.Use, output: interviewController.UpdatedInput): dialog.Part {
-  const shaped = wirecore.parse(json.stringify(output))
-  return { ...tool.answer(use, resultText(output)), toolUseResult: shaped }
+function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult {
+  return { behavior: "ask", message: "Answer the assistant's questions?", updatedInput: given }
 }
 
-function call(given: json.Value, _use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+function data(given: json.Value): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("questions", wirecore.at(given, "questions") ?? { kind: "list", list: [] })
+  fields.set("answers", wirecore.at(given, "answers") ?? { kind: "map", map: new Map() })
+  for (const key of ["annotations", "outcome"]) {
+    const value = wirecore.at(given, key)
+    if (value != null) {
+      fields.set(key, value)
+    }
+  }
+  return { kind: "map", map: fields }
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
   }
@@ -115,5 +128,9 @@ function call(given: json.Value, _use: tool.Use): dialog.Part uses files, shell,
   if (invalid != "") {
     fail tools.Refused { why: invalid }
   }
-  fail tools.Refused { why: prompts.browserNotYet("AskUserQuestion's card (permissions/cards/ask-user-question); the answers come back through AskUserQuestionTool.answered") }
+  const answers = input.answers
+  if (answers == null) {
+    fail tools.Refused { why: prompts.browserNotYet("AskUserQuestion's card (permissions/cards/ask-user-question): the ask's answer carries no input yet") }
+  }
+  return { ...tool.answer(use, resultText(input, answers)), toolUseResult: data(given) }
 }

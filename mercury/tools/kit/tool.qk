@@ -24,6 +24,7 @@ type Tool = {
   shellCommandOf?: ((given: json.Value) => string | null),
   checkPermissions?: ((given: json.Value, context: permissions.ToolPermissionContext, seat: string) => permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied),
   mcpInfo?: permissions.McpInfo,
+  requiresUserInteraction?: ((given: json.Value) => bool),
 }
 
 function answer(use: Use, text: string): dialog.Part {
