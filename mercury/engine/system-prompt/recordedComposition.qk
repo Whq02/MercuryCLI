@@ -1,4 +1,79 @@
 const RECORDED_WHOLE = "recorded-composition"
+const STATIC_SET = "static-composition"
+
+type Section = { name: string, key: string | null, value: string | null }
+
+function staticSet(law: string): string {
+  return json.stringify(["product-project-session", law])
+}
+
+function recordCurrentStaticComposition(law: string) {
+  processState.setSystemPromptSectionCacheEntry(STATIC_SET, staticSet(law), null)
+}
+
+function lastNamed(sections: Section[], name: string): Section | null {
+  for (let i = sections.length - 1; i >= 0; i -= 1) {
+    if (sections[i].name == name) {
+      return sections[i]
+    }
+  }
+  return null
+}
+
+function carriesRecordedWhole(sections: Section[]): bool {
+  return sections.some(section => section.name == RECORDED_WHOLE)
+}
+
+function staticCompositionChanged(sections: Section[]): bool {
+  const recorded = lastNamed(sections, STATIC_SET)
+  if (recorded != null) {
+    return ![mercuryContract.MERCURY_CONSTITUTION, mercuryContract.MERCURY_HEADLESS_CONSTITUTION, mercuryContract.MERCURY_SHORT_MAIN].some(law => staticSet(law) == (recorded.value ?? ""))
+  }
+  const contract = lastNamed(sections, "mercury-contract")
+  const value = contract?.value
+  if (value == null) {
+    return false
+  }
+  const rows = wirecore.parse(value)
+  if (rows == null || rows.kind != "list") {
+    return true
+  }
+  return rows.list.some(row => wirecore.text(row, "name") != "response-profile")
+}
+
+function restoreWholeRecordedComposition(boundKey: string): bool uses files, shell {
+  const parts = boundKey.split("|")
+  const owner = parts.slice(0, max(0, parts.length - 2)).join("|")
+  if (!ownerKey.isOwnerKey(owner)) {
+    return false
+  }
+  const identity = catch ownerKey.parseOwnerKey(owner)
+  if (!identity.ok) {
+    return false
+  }
+  const text = files.read(prefixRecordStore.prefixLedgerPath(identity.value.sessionId)) catch {
+    return false
+  }
+  const saved = wirecore.parse(text)
+  const record = wirecore.at(saved, "record")
+  if (wirecore.number(saved, "version") != 1 || wirecore.text(saved, "owner") != owner || wirecore.text(record, "key") != boundKey) {
+    return false
+  }
+  const blocks = wirecore.list(record, "system")
+  let texts: string[] = []
+  for (const block of blocks) {
+    const said = wirecore.at(block, "text")
+    if (said == null || said.kind != "string") {
+      return false
+    }
+    texts.push(said)
+  }
+  if (texts.length == 0) {
+    return false
+  }
+  processState.setSystemPromptSectionCacheEntry(RECORDED_WHOLE, json.stringify(texts), parts.length == 0 ? null : parts[parts.length - 1])
+  return true
+}
 
 function recordedComposition(model: string | null): string[] | null {
   const entry = processState.getSystemPromptSectionCacheEntry(RECORDED_WHOLE)
