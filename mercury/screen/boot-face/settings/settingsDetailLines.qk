@@ -10,7 +10,7 @@ function bootDetailLines(facts: string[]): string[] {
 
 function jevBootDetailLines(now: int): string[] uses files, shell, secrets {
   const settings = jevSetting.readJevSettings()
-  return bootDetailLines([jevStatus.jevStatusLine(jevStatus.jevStatus(now)), jevKey.jevKeySourceWords(jevKey.jevKeyPresence(settings.road), settings.road), ...jevSetting.jevSettingLines(settings)])
+  return bootDetailLines([jevStatus.jevStatusLine(jevStatus.jevStatus(now, null)), jevKey.jevKeySourceWords(jevKey.jevKeyPresence(settings.road), settings.road), ...jevSetting.jevSettingLines(settings)])
 }
 
 function backgroundLaunchBootDetailLines(on: bool): string[] {
