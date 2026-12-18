@@ -139,11 +139,11 @@ function askJsonWithin(url: string, method: string, body: string, timeoutMs: int
   }
   const rest = url.slice(LOOPBACK.length)
   const slash = rest.indexOf("/")
-  let headers: Map<string, string> = { accept: "application/json" }
+  let headers: Map<string, string> = { accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
   if (body != "") {
     headers.set("content-type", "application/json")
   }
-  let c = loophttp.request(port, method, slash < 0 ? "/" : rest.slice(slash), headers, body, timeoutMs)
+  let c = loophttp.request(port, method, slash < 0 ? "/" : rest.slice(slash), fetchDeadline.withFetchDefaults(headers), body, timeoutMs)
   let parts: string[] = []
   while (!c.done) {
     const piece = loophttp.next(c)
