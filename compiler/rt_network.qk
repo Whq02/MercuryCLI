@@ -261,6 +261,34 @@ function listen(h: int, host: int, port: int): int {
   return fd < 0 ? fd : rt_handles.open(h, fd + LISTENER)
 }
 
+function extra(h: int): int {
+  const named = rt_os.variable(h, literal("NODE_EXTRA_CA_CERTS"))
+  const text = named == 0 ? -1 : rt_files.raw(h, named)
+  return text < 0 ? rt_text.make(h, 0) : text
+}
+
+function proxy(h: int): int {
+  return chosen(h, literal("https_proxy"), literal("HTTPS_PROXY"), literal("http_proxy"), literal("HTTP_PROXY"))
+}
+
+function unproxied(h: int): int {
+  return chosen(h, literal("no_proxy"), literal("NO_PROXY"), 0, 0)
+}
+
+function chosen(h: int, first: int, second: int, third: int, fourth: int): int {
+  const cell = rt_heap.alloc(h, 32)
+  store(cell, first)
+  store(cell + 8, second)
+  store(cell + 16, third)
+  store(cell + 24, fourth)
+  let found = 0
+  for (let at = 0; at < 32 && found == 0; at += 8) {
+    const value = load(cell + at) == 0 ? 0 : rt_os.variable(h, load(cell + at))
+    found = value != 0 && load(value + layout.LENGTH) != 0 ? value : 0
+  }
+  return rt_heap.freed(h, cell, found == 0 ? rt_text.make(h, 0) : found)
+}
+
 function port(h: int, fd: int): int {
   const native = rt_handles.held(h, fd)
   return native < 0 ? 0 : rt_os.netPort(h, native < LISTENER ? native : native - LISTENER)

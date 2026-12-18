@@ -7,6 +7,7 @@ const CERTIFICATES = 0x80001000
 type Bundle = { text: string, roots: int[][] }
 
 let pending: Bundle | null = null
+let added: Bundle | null = null
 let synced = false
 
 function linux(): string uses network {
@@ -96,6 +97,25 @@ function extend(mut chain: int[][], path: int[][]): int[][] {
 }
 
 function candidates(mut chain: int[][]): int[][] uses network {
+  let roots = system(chain)
+  for (const root of extra()) {
+    roots.push(root)
+  }
+  return roots
+}
+
+door function extra(): int[][] uses network {
+  const text = network.extra()
+  const seen = added
+  if (seen != null && seen.text == text) {
+    return seen.roots
+  }
+  const roots = bundle(text)
+  added = { text, roots }
+  return roots
+}
+
+function system(mut chain: int[][]): int[][] uses network {
   if (network.system() != "macos" || chain.length == 0 || chain.length > certchain.MAX_CHAIN) { return load(chain) }
   let names: string[] = []
   for (const raw of chain) {

@@ -58,7 +58,7 @@ function reach(host: string, port: int, method: string, path: string, headers: M
   }
   const until = c.began + (c.idle < CAP ? c.idle : CAP)
   try {
-    c.fd = network.open(host, port, until - network.now())
+    c.fd = tunnel.open(host, port, until - network.now())
     network.send(c.fd, message, until - network.now())
   } catch (e: network.TimedOut) {
     stop(c, "timeout", `${c.host} timed out before the request was sent`)

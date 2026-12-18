@@ -160,7 +160,9 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
   c.heard = c.began
   const budget = c.silence < CAP ? c.silence : CAP
   const deadline = c.began + budget
-  network.beginDial(name, port, budget)
+  if (tunnel.way(name, port) == null) {
+    network.beginDial(name, port, budget)
+  }
   const started = tlshandshake.start(name, fresh.slice(0, 32), fresh.slice(32, 192))
   if (started == null) {
     network.cancelDial()
@@ -169,7 +171,7 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
   }
   let s = started
   try {
-    c.fd = network.open(name, port, budget)
+    c.fd = tunnel.open(name, port, budget)
   } catch (e: network.TimedOut) {
     stop(c, -1, "timeout", `connecting to ${name} timed out`)
   } catch (e: network.Unreachable) {
