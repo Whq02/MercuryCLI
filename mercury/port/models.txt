@@ -193,3 +193,4 @@ src/models/wallet/identityWords.ts -> mercury/models/wallet/identityWords.qk
 src/models/sign-in/accounts/sessionSignIn.ts -> mercury/models/sign-in/accounts/sessionSignIn.qk
 src/models/sign-in/accounts/sessionAccount.ts -> mercury/models/sign-in/accounts/sessionAccount.qk
 src/models/facts/chooseAModel.ts -> mercury/models/facts/chooseAModel.qk
+src/models/roads/deferralWire.ts -> mercury/models/roads/deferralWire.qk
