@@ -667,3 +667,5 @@ src/tools/read/sqliteQuery.ts -> mercury/tools/read/sqliteQuery.qk (a leftover W
 src/tools/read/sqliteQueryProcess.ts -> mercury/tools/read/sqliteQueryProcess.qk (the query runs on the SQL engine in tools/read/sql, no node child; EXPLAIN's bytecode listing is not built)
 src/tools/copyedit/engines/local/host.ts -> mercury/tools/copyedit/engines/local/copyeditHost.qk (its node -e keeper is copyeditKeeper.qk, run as the binary's copyedit-engine word)
 src/tools/copyedit/session.ts -> mercury/tools/copyedit/copyeditSession.qk
+src/tools/copyedit/call.ts -> mercury/tools/copyedit/copyeditCall.qk
+src/tools/copyedit/CopyeditTool.ts -> mercury/tools/copyedit/CopyeditTool.qk (its input schema is copyeditPrompt.COPYEDIT_SCHEMA)
