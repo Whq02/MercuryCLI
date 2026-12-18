@@ -13,8 +13,10 @@ function prefetched(): int uses files, shell, clock, random, screen {
   return 0
 }
 
-door function startDeferredPrefetches() uses files, shell, clock, random, screen {
+door function startDeferredPrefetches() uses files, shell, clock, random, screen, network, secrets {
   if (!loadSkillsDir.isBareMode()) {
+    jobs.kept(spawn clientContractLearned.peekClientContract())
+    jobs.kept(spawn antigravityClientContract.peekAntigravityClient())
     jobs.kept(spawn prefetched())
   }
   backgroundHousekeeping.startBackgroundHousekeeping()

@@ -12,9 +12,9 @@ const FLOOR_SHAPE = regex.compile("^\\d+(?:\\.\\d+)+$", "")
 
 type ModelRefusalKind = "contract-floor" | "tier" | "not-served"
 
-type ModelRefusal = { id: string, door: string, kind: ModelRefusalKind, words: string, seenAtMs: int, status?: int, floor?: string, read?: string, presented: string }
+type ModelRefusal = { id: string, door: string, kind: ModelRefusalKind, words: string, seenAtMs: int, status?: int, floor?: string, read?: string, presented: string, presentedSource?: clientContractLearned.ClientContractSource, contractStory?: string }
 
-type ModelRefusalRequest = { id: string, door: string, subscriber: bool, presented: string }
+type ModelRefusalRequest = { id: string, door: string, subscriber: bool, presented: string, source: clientContractLearned.ClientContractSource }
 
 type StoredFile = { path: string, row: ModelRefusal }
 
@@ -56,7 +56,7 @@ function modelRefusalSentence(refusal: ModelRefusal): string {
   const name = engineModel.renderModelName(refusal.id)
   if (refusal.kind == "contract-floor") {
     const floor = refusal.floor
-    return `${name} is refused on ${refusal.door}: it needs ${floor != null && floor != "" ? `client version ${floor}` : "a newer client version"} and Mercury presents ${refusal.presented} (constant) \u{2014} ${modelRefusalFix(refusal.kind, floor)}.`
+    return `${name} is refused on ${refusal.door}: it needs ${floor != null && floor != "" ? `client version ${floor}` : "a newer client version"} and ${refusal.contractStory ?? `Mercury presents ${refusal.presented}${refusal.presentedSource != null ? ` (${refusal.presentedSource})` : ""}`} \u{2014} ${modelRefusalFix(refusal.kind, floor)}.`
   }
   if (refusal.kind == "tier") {
     return `${name} is not available on the tier for ${refusal.door} \u{2014} ${modelRefusalFix(refusal.kind, null)}.`
@@ -64,12 +64,9 @@ function modelRefusalSentence(refusal: ModelRefusal): string {
   return `${name} is not served on ${refusal.door} (the endpoint answered ${refusal.status ?? 0}) \u{2014} ${modelRefusalFix(refusal.kind, null)}.`
 }
 
-function captureModelRefusalRequest(model: string): ModelRefusalRequest uses secrets {
-  return { id: modelRefusalId(model), door: activeModelRefusalDoor() ?? "an unknown door", subscriber: oauthLifecycle.subscribed(), presented: oauth.getAnthropicClientContractVersion() }
-}
-
-function clientContractGateText(text: string): bool {
-  return (text.includes("does not support this model") && text.includes("or newer is required")) || text.includes("claude_code_version_too_old")
+function captureModelRefusalRequest(model: string): ModelRefusalRequest uses files, shell, secrets {
+  const contract = oauth.describeAnthropicClientContract()
+  return { id: modelRefusalId(model), door: activeModelRefusalDoor() ?? "an unknown door", subscriber: oauthLifecycle.subscribed(), presented: contract.presented, source: contract.source }
 }
 
 function modelRefusalFromError(fault: dialog.Fault, request: ModelRefusalRequest, nowMs: int): ModelRefusal | null {
@@ -93,10 +90,13 @@ function modelRefusalFromError(fault: dialog.Fault, request: ModelRefusalRequest
     return null
   }
   let refusal: ModelRefusal = { id, door: request.door, kind: "not-served", words: "", seenAtMs: nowMs, status, presented: request.presented }
-  if (status == 400 && clientContractGateText(wireText)) {
+  if (status == 400 && clientContractGate.clientContractGateText(wireText)) {
     const floor = regex.find(FLOOR, wireText, 0)
     const read = regex.find(READ, wireText, 0)
+    const heal = clientContractLearned.clientContractHealOf(fault)
     refusal.kind = "contract-floor"
+    refusal.presentedSource = request.source
+    refusal.contractStory = heal == null ? null : clientContractLearned.clientContractStory(heal)
     refusal.floor = floor == null ? null : regex.group(floor, wireText, 1)
     refusal.read = read == null ? null : regex.group(read, wireText, 1)
     refusal.words = modelRefusalSentence(refusal)

@@ -32,19 +32,6 @@ type NousClientPeek = { kind: "read" | "skipped", why: string, answer: NousClien
 
 type Source = { ok: bool, text: string, words: string }
 
-function compareClientContractVersions(a: string, b: string): int {
-  const left = a.split(".")
-  const right = b.split(".")
-  for (let i = 0; i < 3; i += 1) {
-    const l = i < left.length ? parseInt(left[i]) ?? 0 : 0
-    const r = i < right.length ? parseInt(right[i]) ?? 0 : 0
-    if (l != r) {
-      return l < r ? -1 : 1
-    }
-  }
-  return 0
-}
-
 function isoDay(ms: int): string {
   return (dates.format(ms) ?? "").slice(0, 10)
 }
@@ -118,7 +105,7 @@ function writeNousClientRecord(next: NousClientRecord): bool uses files, shell {
 
 function presentedNousClient(): NousClientPresented uses files, shell {
   const learned = readNousClientRecord().learned
-  if (learned != null && compareClientContractVersions(learned.release, NOUS_CLIENT_CONTRACT_RELEASE) > 0) {
+  if (learned != null && clientContractLearned.compareClientContractVersions(learned.release, NOUS_CLIENT_CONTRACT_RELEASE) > 0) {
     return { clientId: learned.clientId, scope: learned.scope, release: learned.release, source: "learned", asOf: isoDay(learned.learnedAtMs) }
   }
   return { clientId: NOUS_PORTAL_CLIENT_ID, scope: NOUS_PORTAL_SIGNIN_SCOPE, release: NOUS_CLIENT_CONTRACT_RELEASE, source: "constant", asOf: NOUS_CLIENT_CONTRACT_AS_OF }
@@ -221,8 +208,8 @@ function peekNousClient(): NousClientPeek uses files, shell, network, clock {
     return { kind: "read", why: "", answer, learned: false }
   }
   const held = fresh.learned
-  const floor = held != null && compareClientContractVersions(held.release, NOUS_CLIENT_CONTRACT_RELEASE) > 0 ? held.release : NOUS_CLIENT_CONTRACT_RELEASE
-  const newest = compareClientContractVersions(facts.release, floor) > 0
+  const floor = held != null && clientContractLearned.compareClientContractVersions(held.release, NOUS_CLIENT_CONTRACT_RELEASE) > 0 ? held.release : NOUS_CLIENT_CONTRACT_RELEASE
+  const newest = clientContractLearned.compareClientContractVersions(facts.release, floor) > 0
   let next: NousClientRecord = { ...fresh, lastPeekAtMs: clock.now(), lastFailure: null }
   if (newest) {
     next.learned = { clientId: facts.clientId, scope: facts.scope, release: facts.release, learnedAtMs: clock.now(), from: answer.from }

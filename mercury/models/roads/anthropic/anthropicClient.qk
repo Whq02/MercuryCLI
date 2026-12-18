@@ -1,7 +1,7 @@
-type Road = { kind: string, session: string, request: string, entrypoint: string, account: string }
+type Road = { kind: string, session: string, request: string, entrypoint: string, account: string, contract: string }
 
 function keyRoad(): Road {
-  return { kind: "key", session: "", request: "", entrypoint: "", account: "" }
+  return { kind: "key", session: "", request: "", entrypoint: "", account: "", contract: "" }
 }
 
 function path(path: string): string {

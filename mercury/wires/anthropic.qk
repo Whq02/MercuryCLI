@@ -79,7 +79,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
   } else {
     if (signed) {
       out.push("{\"type\":\"text\",\"text\":")
-      json.quote(attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages(r.history), road.entrypoint), out)
+      json.quote(attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages(r.history), road.entrypoint, road.contract), out)
       out.push("}")
     }
     if (dialog.instructions(r) != "") {
