@@ -3,6 +3,9 @@ type StopNote = { level: "info" | "warning" | "suggestion", text: string }
 type StopOutcome = { preventContinuation: bool, blocking: bool, interrupted: bool, rows: dialog.Part[], notes: StopNote[], shown: string[] }
 
 function handleStopHooks(history: dialog.Turn[], answer: string, again: bool, turnId: string, seat: string): StopOutcome uses files, shell, screen, network, clock, random, secrets {
+  if (seat == "") {
+    mnemeMaintenance.scheduleMnemeMaintenance("turn-end")
+  }
   let rows: dialog.Part[] = []
   let notes: StopNote[] = []
   const guardKey = seat == "" ? processState.getSessionId() : seat

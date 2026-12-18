@@ -113,7 +113,7 @@ function writePins(pins: PinRecord[], dir: string) uses files, shell, clock, ran
   let file: Map<string, json.Value> = new Map()
   file.set("version", 1)
   file.set("pins", entryCodec.list(pins.map(pinValue)))
-  mnemeLibrary.publishLibraryFile(paths.join(gitRoot.style(), dir, "pins.json"), mnemeLibrary.oneSpaced(entryCodec.value(file), ""))
+  mnemeLibrary.publishLibraryFile(paths.join(gitRoot.style(), dir, "pins.json"), json.stringify(entryCodec.value(file), null, 1))
 }
 
 function isPinned(seq: int, dir: string): bool uses files {

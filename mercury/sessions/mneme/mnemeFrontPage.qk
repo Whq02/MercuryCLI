@@ -252,20 +252,8 @@ function publishFrontPage(dir: string, now: int): PinnedStatus | null uses files
   if (!mnemeLibrary.publishLibraryFile(paths.join(gitRoot.style(), dir, "front-page.md"), rendered.text)) {
     return null
   }
-  let status: Map<string, json.Value> = new Map()
-  status.set("pinned", rendered.status.pinned)
-  status.set("used", rendered.status.used)
-  status.set("limit", rendered.status.limit)
-  status.set("over", rendered.status.over)
-  status.set("loaded", entryCodec.list(rendered.status.loaded.map(seq => seqValue(seq))))
-  status.set("asked", entryCodec.list(rendered.status.asked.map(seq => seqValue(seq))))
-  status.set("renderedAt", rendered.status.renderedAt)
-  if (!mnemeLibrary.publishLibraryFile(pinnedStatusPath(dir), mnemeLibrary.oneSpaced(entryCodec.value(status), ""))) {
+  if (!mnemeLibrary.publishLibraryFile(pinnedStatusPath(dir), json.stringify(rendered.status, null, 1))) {
     return null
   }
   return rendered.status
-}
-
-function seqValue(seq: int): json.Value {
-  return seq
 }
