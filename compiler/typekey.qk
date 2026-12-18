@@ -670,8 +670,15 @@ function clauses(mut t: schema.Tree, mut b: schema.Table, id: int, module: strin
   unique(t, b, doors, "door")
   for (const door of doors) {
     const word = t.nodes[door].text
-    if (!t.doors.spaces.has(word)) {
-      const spaces = t.doors.spaces.keys()
+    if (word == "system") {
+      diag.reject(t, b, door, "write uses shell here: system's calls go through the shell door")
+    } else if (!t.doors.spaces.has(word)) {
+      let spaces: string[] = []
+      for (const space of t.doors.spaces.keys()) {
+        if (space != "system") {
+          spaces.push(space)
+        }
+      }
       diag.reject(t, b, door, `uses takes ${spaces.slice(0, spaces.length - 1).join(", ")} or ${spaces[spaces.length - 1]}, not ${word}`)
     }
   }

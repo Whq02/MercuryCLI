@@ -289,14 +289,16 @@ function handlers(mut t: schema.Tree, mut found: int[]) {
   found.push(ast.makeCatch(t, site, spelling, types, body))
 }
 
-function headed(t: schema.Tree): bool {
+function headed(mut t: schema.Tree): bool {
   let at = t.cursor + 1
+  lexer.ensure(t, at + 1)
   while (((t.tokens[at] >> 24) & 7) == tokenkind.ID) {
     const next = t.tokens[at + 1] & 16777215
     if (next != lex.DOT && next != lex.OR) {
       return next == lex.ARROW
     }
     at += 2
+    lexer.ensure(t, at + 1)
   }
   return false
 }
