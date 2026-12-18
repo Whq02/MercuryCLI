@@ -128,3 +128,103 @@ function quoteOne(s: string): string {
 function quote(args: string[]): string {
   return args.map(quoteOne).join(" ")
 }
+
+type QuoteCounts = { doubleQuotes: int, singleQuotes: int }
+
+function countUnmatchedQuotes(command: string): QuoteCounts {
+  let doubleQuotes = 0
+  let singleQuotes = 0
+  let state = "plain"
+  let i = 0
+  while (i < command.length) {
+    const ch = command[i]
+    if (state == "single") {
+      if (ch == "'") {
+        singleQuotes += 1
+        state = "plain"
+      }
+    } else if (ch == "\\") {
+      i += 1
+    } else if (ch == "\"") {
+      doubleQuotes += 1
+      state = state == "double" ? "plain" : "double"
+    } else if (ch == "'" && state == "plain") {
+      singleQuotes += 1
+      state = "single"
+    }
+    i += 1
+  }
+  return { doubleQuotes, singleQuotes }
+}
+
+function hasUnbalancedPair(text: string, open: string, close: string): bool {
+  let opens = 0
+  let closes = 0
+  for (const ch of text) {
+    if (ch == open) {
+      opens += 1
+    } else if (ch == close) {
+      closes += 1
+    }
+  }
+  return opens != closes
+}
+
+function countUnescapedQuoteChars(text: string, mark: string): int {
+  let count = 0
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] == mark && !(i > 0 && text[i - 1] == "\\")) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function hasMalformedTokens(command: string, parsed: ParseEntry[]): bool {
+  const counts = countUnmatchedQuotes(command)
+  if (counts.doubleQuotes % 2 == 1 || counts.singleQuotes % 2 == 1) {
+    return true
+  }
+  for (const token of parsed) {
+    if (token.kind != "word") {
+      continue
+    }
+    if (countUnescapedQuoteChars(token.text, "\"") % 2 == 1 || countUnescapedQuoteChars(token.text, "'") % 2 == 1) {
+      return true
+    }
+    if (hasUnbalancedPair(token.text, "{", "}") || hasUnbalancedPair(token.text, "(", ")") || hasUnbalancedPair(token.text, "[", "]")) {
+      return true
+    }
+  }
+  return false
+}
+
+function hasShellQuoteSingleQuoteBug(command: string): bool {
+  let state = "plain"
+  let i = 0
+  while (i < command.length) {
+    const ch = command[i]
+    if (state == "single") {
+      if (ch == "'") {
+        let backslashes = 0
+        let j = i - 1
+        while (j >= 0 && command[j] == "\\") {
+          backslashes += 1
+          j -= 1
+        }
+        if (backslashes % 2 == 1 || (backslashes > 0 && command.indexOf("'", i + 1) != -1)) {
+          return true
+        }
+        state = "plain"
+      }
+    } else if (ch == "\\") {
+      i += 1
+    } else if (ch == "\"") {
+      state = state == "double" ? "plain" : "double"
+    } else if (ch == "'" && state == "plain") {
+      state = "single"
+    }
+    i += 1
+  }
+  return false
+}

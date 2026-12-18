@@ -1,0 +1,239 @@
+const BOX_LOCK_SCRIPT = "with-box-lock.sh"
+
+const BASE_LINE = regex.compile("^BASE=(/[^\\s'\"$`\\\\]+)$", "m")
+
+const SLOT_NAME = regex.compile("^box\\.lock\\.(\\d+)$", "")
+
+const TICKET_STAMP = regex.compile("^(\\d{16,20})-", "")
+
+const WAIT_RECEIPT = regex.compile("\\[box-lock\\] (\\S+) holds the box from \\S+ \\(waited (\\d+)s; slot ([^)]+)\\)", "")
+
+type BoxLockHolder = { slot: int, pid: int, label: string, since: string, alive: bool }
+
+type BoxLockWaiter = { label: string, waitedS: int }
+
+type BoxLockState = { dir: string, holders: BoxLockHolder[], waiters: BoxLockWaiter[] }
+
+type BoxMemory = { availableMb: int, totalMb: int, read: processes.AvailableMemoryReader, sampledAtMs: int }
+
+type BoxLoadReading = { cores: int, loadPerCore: float | null, memory: BoxMemory }
+
+type BoxReadingV1 = { atMs: int, cores: int, loadPerCore: float | null, memory: BoxMemory, lock: BoxLockState | null, lockNote?: string }
+
+type BoxLockWait = { label: string, waitedS: int, slot: string }
+
+let rememberedDir: string | null = null
+
+function commandWords(command: string): string[] | null {
+  const parsed = shellQuote.tryParseShellCommand(command)
+  if (!parsed.success || shellQuote.hasMalformedTokens(command, parsed.tokens) || shellQuote.hasShellQuoteSingleQuoteBug(command)) {
+    return null
+  }
+  let words: string[] = []
+  for (const token of parsed.tokens) {
+    if (token.kind == "comment") {
+      continue
+    }
+    if (token.kind != "word") {
+      return null
+    }
+    if (token.text.includes("$") || token.text.includes("`")) {
+      return null
+    }
+    words.push(token.text)
+  }
+  return words
+}
+
+door function rememberBoxLockDir(dir: string) {
+  rememberedDir = dir
+}
+
+door function rememberedBoxLockDir(): string | null {
+  return rememberedDir
+}
+
+function boxLockDir(): string | null uses shell {
+  const pinned = (flagRegistry.flagEnv("MERCURY_BOX_LOCK_DIR") ?? "").trim()
+  if (pinned != "") {
+    return pinned
+  }
+  return rememberedBoxLockDir()
+}
+
+function boxLockDirOfScript(scriptPath: string): string | null uses files {
+  const text = files.read(scriptPath) catch {
+    return null
+  }
+  const m = regex.find(BASE_LINE, text, 0)
+  return m == null ? null : regex.group(m, text, 1)
+}
+
+function boxLockScriptOf(words: string[]): string | null {
+  for (const word of words) {
+    if (paths.basename("posix", word) == BOX_LOCK_SCRIPT) {
+      return word
+    }
+  }
+  return null
+}
+
+function slotNumber(name: string): int | null {
+  if (name == "box.lock") {
+    return 1
+  }
+  const m = regex.find(SLOT_NAME, name, 0)
+  if (m == null) {
+    return null
+  }
+  return int(regex.group(m, name, 1) ?? "")
+}
+
+function readBoxLockState(dir: string, now: int): BoxLockState | null uses files, shell fails files.Denied {
+  let names: files.Entry[] = []
+  try {
+    names = files.list(dir)
+  } catch (e: NotFound) {
+    return null
+  }
+  let holders: BoxLockHolder[] = []
+  let waiters: BoxLockWaiter[] = []
+  for (const entry of names) {
+    const slot = slotNumber(entry.name)
+    if (slot == null) {
+      continue
+    }
+    let line = ""
+    try {
+      line = files.read(`${dir}/${entry.name}/holder`).trim()
+    } catch (e: NotFound) {
+      continue
+    }
+    const words = line.split(" ").filter(word => word != "")
+    const pid = int(words[0] ?? "")
+    if (pid == null || pid <= 0) {
+      continue
+    }
+    holders.push({ slot, pid, label: words[1] ?? "", since: words[2] ?? "", alive: pidAlive.pidAlive(pid) })
+  }
+  let tickets: files.Entry[] = []
+  try {
+    tickets = files.list(`${dir}/box.queue`)
+  } catch (e: NotFound) {
+    tickets = []
+  }
+  for (const ticket of tickets) {
+    if (!ticket.name.endsWith(".ticket")) {
+      continue
+    }
+    const path = `${dir}/box.queue/${ticket.name}`
+    let label = ""
+    let ageS = 0
+    try {
+      label = files.read(path).trim()
+      if (label == "") {
+        const plain = ticket.name.slice(0, ticket.name.length - ".ticket".length)
+        let digits = 0
+        while (digits < plain.length && plain[digits] >= "0" && plain[digits] <= "9") {
+          digits += 1
+        }
+        label = digits > 0 && plain[digits] == "-" ? plain.slice(digits + 1) : plain
+      }
+      const stamp = regex.find(TICKET_STAMP, ticket.name, 0)
+      const arrivedAtMs = stamp == null ? files.stat(path).modified / 1000000 : int(ticket.name.slice(0, stamp.end - 7)) ?? 0
+      const waited = now - arrivedAtMs
+      ageS = waited <= 0 ? 0 : (waited + 500) / 1000
+    } catch (e: NotFound) {
+      continue
+    }
+    waiters.push({ label, waitedS: ageS })
+  }
+  holders.sort((a, b) => a.slot - b.slot)
+  waiters.sort((a, b) => b.waitedS - a.waitedS)
+  return { dir, holders, waiters }
+}
+
+function boxLoadReading(now: int): BoxLoadReading uses files, shell, clock {
+  const cores = max(1, processes.logicalCores())
+  const load1 = processes.loadAverageSupported() ? processes.loadAverageOne() : null
+  const last = capacityCheck.lastMemorySample(now)
+  const sample = last?.sample ?? capacityCheck.runtimeMemorySample()
+  let loadPerCore: float | null = null
+  if (load1 != null) {
+    const hundredths: float = Math.round(load1 / cores * 100.0)
+    loadPerCore = hundredths / 100.0
+  }
+  return {
+    cores,
+    loadPerCore,
+    memory: { availableMb: (sample.availableBytes + 524288) / 1048576, totalMb: (sample.totalBytes + 524288) / 1048576, read: sample.read, sampledAtMs: last?.sampledAt ?? now },
+  }
+}
+
+function refreshBoxReading() uses files, shell, clock {
+  capacityCheck.refreshMemorySample()
+}
+
+function commandNamesBoxLock(command: string): bool {
+  const words = commandWords(command)
+  return words != null && boxLockScriptOf(words) != null
+}
+
+function boxReading(): BoxReadingV1 uses files, shell, clock {
+  const now = clock.now()
+  const dir = boxLockDir()
+  let lock: BoxLockState | null = null
+  let unreadable = false
+  if (dir != null) {
+    try {
+      lock = readBoxLockState(dir, now)
+    } catch {
+      lock = null
+      unreadable = true
+    }
+  }
+  const load = boxLoadReading(now)
+  const note = dir == null ? "no box lock directory is named (MERCURY_BOX_LOCK_DIR) and no with-box-lock.sh command has run in this session" : unreadable ? "the box lock state is not readable" : lock == null ? `the box lock directory ${dir} is not there` : null
+  return { atMs: now, cores: load.cores, loadPerCore: load.loadPerCore, memory: load.memory, lock, lockNote: note }
+}
+
+function boxLockWaitOf(text: string): BoxLockWait | null {
+  const m = regex.find(WAIT_RECEIPT, text, 0)
+  if (m == null) {
+    return null
+  }
+  return { label: regex.group(m, text, 1) ?? "", waitedS: int(regex.group(m, text, 2) ?? "") ?? 0, slot: regex.group(m, text, 3) ?? "" }
+}
+
+function boxLockStateWords(state: BoxLockState): string {
+  const holders = state.holders.length == 0 ? "no slot held" : `held by ${state.holders.map(h => `${h.label} (slot ${h.slot}, pid ${h.pid}${h.alive ? "" : ", gone"})`).join(", ")}`
+  const waiters = state.waiters.length == 0 ? "nobody waiting" : `${state.waiters.length} waiting: ${state.waiters.map(w => `${w.label} ${w.waitedS}s`).join(", ")}`
+  return `${holders}; ${waiters}`
+}
+
+function boxLoadWords(cores: int, loadPerCore: float | null, memory: BoxMemory): string {
+  const load = loadPerCore == null ? "load n/a" : `load ${loadPerCore.toFixed(2)}/core`
+  return `${load} (${cores} cores), ${memory.availableMb} MB available of ${memory.totalMb}`
+}
+
+function boxLockWaitLine(wait: BoxLockWait, reading: BoxReadingV1): string {
+  const state = reading.lock == null ? (reading.lockNote ?? "the box lock state is not readable") : boxLockStateWords(reading.lock)
+  return `Waited ${wait.waitedS} s for the box lock (${wait.label} took ${wait.slot}): ${state}; ${boxLoadWords(reading.cores, reading.loadPerCore, reading.memory)}`
+}
+
+function boxLockLineForCommand(command: string, output: string, cwd: string): string | null uses files, shell, clock {
+  const words = commandWords(command)
+  const script = words == null ? null : boxLockScriptOf(words)
+  if (script == null) {
+    return null
+  }
+  const dir = boxLockDirOfScript(paths.join("posix", cwd, script))
+  if (dir != null) {
+    rememberBoxLockDir(dir)
+  }
+  const wait = boxLockWaitOf(output)
+  if (wait == null || wait.waitedS == 0) {
+    return null
+  }
+  return boxLockWaitLine(wait, boxReading())
+}

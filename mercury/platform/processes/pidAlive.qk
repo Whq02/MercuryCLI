@@ -1,0 +1,3 @@
+function pidAlive(pid: int): bool uses shell {
+  return shell.alive(pid)
+}

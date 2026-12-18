@@ -1,11 +1,18 @@
 const ADAPTER: resourceContracts.ResourceAdapter = { kind: "health", describe: prompts.RESOURCE_HEALTH_DESCRIBE, resolve: (ref, _ctx) => resolveHealth(ref) }
 
-function resolveHealth(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell fails resourceContracts.NotYet | FileError {
+function resolveHealth(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell, clock fails FileError {
   if (ref.id != "" && ref.id != "cert" && ref.id != "box") {
     return resourceContracts.missing("absent", prompts.RESOURCE_HEALTH_FORMS)
   }
   if (ref.id == "box") {
-    fail resourceContracts.NotYet { asked: "mercury://health/box: not built yet \u{2014} waits for platform/storage/boxLock" }
+    boxLock.refreshBoxReading()
+    const reading = boxLock.boxReading()
+    const lockWords = reading.lock == null ? (reading.lockNote ?? "no box lock directory is named") : `${reading.lock.dir}: ${boxLock.boxLockStateWords(reading.lock)}`
+    const load = boxLock.boxLoadWords(reading.cores, reading.loadPerCore, reading.memory)
+    const structured = json.parse(json.stringify(reading)) catch {
+      return resourceContracts.missing("unavailable", "the box reading is not readable")
+    }
+    return resourceContracts.found({ ref: "mercury://health/box", kind: "health", title: "the box now", summary: `${load} \u{b7} lock: ${lockWords}`, mutable: true, structured, text: [`load and memory: ${load}`, `box lock: ${lockWords}`, "", "A live reading of this machine; the session facts carry the same box row. Nothing here schedules or throttles."].join("\n") })
   }
   let text = ""
   try {
