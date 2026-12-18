@@ -299,3 +299,7 @@ src/models/roads/toolCallGate.ts -> mercury/models/roads/toolCallGate.qk (the re
 src/models/roads/anthropic/stream-core/watchStream.ts -> mercury/transport/driver.qk (the three waits: first byte, silent after headers, idle; the reply that stands after its last item is wires/anthropic.stands)
 src/models/roads/anthropic/stream-core/reissueRows.ts -> mercury/engine/requests/withRetry.qk (the reissue and one-shot notice words; streamCreation404Row waits)
 src/models/roads/anthropic/stream-core/keptReply.ts -> mercury/engine/requests/withRetry.qk (the kept reply's fault line; a cut reply that already continues a cut is still kept)
+src/models/roads/xai/xaiOauth.ts -> mercury/models/roads/xai/xaiOauth.qk (the tokens live in the secrets store, expiry and email in xai-auth.json)
+src/models/roads/xai/xaiAccounts.ts -> mercury/models/roads/xai/xaiAccounts.qk (the proxy's base and headers; the management key waits with xaiUsageState)
+src/models/roads/xai/xaiResponsesTransport.ts -> mercury/wires/responses.qk (family xai)
+src/models/sign-in/flow-cards/XaiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device way; its check count and the management key step wait)

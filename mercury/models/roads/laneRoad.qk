@@ -21,6 +21,8 @@ type LaneRoad = {
   bareList?: bool,
   refusedBody?: (parsed: json.Value) => int,
   list?: (() => compatRoadCatalogue.Listed uses files, shell, network, secrets fails shell.NotStarted),
+  signedIn?: (() => bool uses secrets),
+  listRoad?: ((now: int) => compatRoadCatalogue.ListRoad | null uses files, shell, network, secrets fails shell.NotStarted),
   elsewhere?: ((target: route.Target, fault: dialog.Fault) => route.Target | null uses shell fails shell.NotStarted),
   settled?: ((target: route.Target) => void),
 }

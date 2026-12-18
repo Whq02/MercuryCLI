@@ -57,7 +57,7 @@ function ported(name: string, way: string): string {
   if (way == "key" || way == "coding" || way == "general") {
     return ""
   }
-  if ((way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || (way == "browser" && name == "openrouter")) {
+  if ((way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || (way == "browser" && name == "openrouter") || (way == "device" && name == "xai")) {
     return ""
   }
   return `not built yet \u{2014} waits for ${waitsFor(name, way)}`
@@ -69,9 +69,6 @@ function waitsFor(name: string, way: string): string {
   }
   if (name == "gemini") {
     return way == "agy" ? "src/models/sign-in/agy-connect/agyConnectRow.ts" : "src/models/roads/gemini/geminiLogin.ts"
-  }
-  if (name == "xai") {
-    return "src/models/roads/xai/xaiOauth.ts"
   }
   if (name == "nous") {
     return "src/models/roads/nous/nousOauth.ts"

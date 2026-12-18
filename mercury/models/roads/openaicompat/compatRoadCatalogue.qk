@@ -35,7 +35,17 @@ function fetchRoadModelsBody(lane: string, name: string, url: string): Body uses
 }
 
 function fetchRoadModelsBodyWith(lane: string, name: string, url: string, typed: string | null): Body uses files, shell, network, secrets {
-  const got = typed == null ? answered(lane, url) : answeredWith(lane, url, typed)
+  return bodyOf(lane, name, typed == null ? answered(lane, url) : answeredWith(lane, url, typed))
+}
+
+function fetchRoadModelsBodyOn(lane: string, name: string, own: ListRoad): Body uses shell, network {
+  let headers = own.headers
+  headers.set("accept", "application/json")
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  return bodyOf(lane, name, fetchDeadline.fetchWithProviderDeadline(lane, ROAD_FETCH_TIMEOUT_MS, "GET", own.url, headers, ""))
+}
+
+function bodyOf(lane: string, name: string, got: fetchDeadline.Answered): Body {
   if (got.status == 0) {
     return { parsed: null, status: 0, error: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error) }
   }
@@ -118,15 +128,17 @@ type Pin = { id: string, contextWindow?: int, outputMax?: int }
 
 type Snapshot = { models: Live[], tally: int, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
 
+type ListRoad = { url: string, headers: Map<string, string> }
+
 type Listed = { models: Live[], tally: int, error: string, status: int, unread?: bool, said?: string }
 
 let lives: Map<string, Live[]> = new Map()
 
-function fetchLive(lane: string): Listed uses files, shell, network, secrets {
-  return fetchLiveWith(lane, null)
+function fetchLiveWith(lane: string, typed: string | null): Listed uses files, shell, network, secrets {
+  return fetchLiveOn(lane, typed, null)
 }
 
-function fetchLiveWith(lane: string, typed: string | null): Listed uses files, shell, network, secrets {
+function fetchLiveOn(lane: string, typed: string | null, other: ListRoad | null): Listed uses files, shell, network, secrets {
   const line = route.lane(lane)
   const road = compatChatCallModel.road(lane)
   if (line == null || road == null) {
@@ -137,7 +149,7 @@ function fetchLiveWith(lane: string, typed: string | null): Listed uses files, s
     return own()
   }
   const label = line.listLabel ?? line.label ?? lane
-  const got = fetchRoadModelsBodyWith(lane, label, `${compatRoadAccounts.apiBase(lane)}${line.modelsPath ?? "/models"}`, typed)
+  const got = other != null ? fetchRoadModelsBodyOn(lane, label, other) : fetchRoadModelsBodyWith(lane, label, `${compatRoadAccounts.apiBase(lane)}${line.modelsPath ?? "/models"}`, typed)
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status, said: got.said }
   }
@@ -205,11 +217,12 @@ function getCached(lane: string): Snapshot | null {
 }
 
 function refresh(lane: string, force: bool, now: int): Refreshed uses files, shell, network, secrets {
-  if (!compatRoadAccounts.keyed(lane) || !due(lane, force, now)) {
+  if (!compatChatCallModel.credentialed(lane) || !due(lane, force, now)) {
     return "idle"
   }
   const before = reading(lane)
-  const listed = fetchLive(lane)
+  const signedRoad = compatChatCallModel.road(lane)?.listRoad
+  const listed = fetchLiveOn(lane, null, signedRoad == null ? null : signedRoad(now))
   let changed = false
   if (listed.error == "") {
     changed = keep(lane, listed.models) && before != null && before.fetchedAtMs > 0

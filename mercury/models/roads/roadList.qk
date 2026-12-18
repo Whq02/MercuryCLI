@@ -10,6 +10,7 @@ type Way = {
 const ROADS: Way[] = [
   { kind: "claude", before: oauthLifecycle.checkAndRefreshOAuthTokenIfNeeded, sign: oauthLifecycle.signed, refused: oauthLifecycle.handleOAuth401Error, words: oauthLifecycle.refusal, fresh: false },
   { kind: "chatgpt", before: openaiAccounts.currentSubscriptionTokens, sign: openaiAccounts.signed, refused: openaiAccounts.refresh, words: openaiAccounts.refusal, fresh: true },
+  { kind: "grok", before: xaiOauth.currentTokens, sign: xaiOauth.signed, refused: xaiOauth.refresh, words: xaiOauth.refusal, fresh: true },
 ]
 
 function way(kind: string): Way | null {

@@ -1,0 +1,33 @@
+const XAI_GROK_PROXY_BASE_URL = "https://cli-chat-proxy.grok.com/v1"
+const XAI_GROK_PROXY_HOST = "cli-chat-proxy.grok.com"
+const XAI_GROK_PROXY_CLIENT_VERSION = "1.0.4"
+const XAI_GROK_PROXY_CHAT_CLIENT_VERSION = "2026.9.7"
+const XAI_GROK_PROXY_TOKEN_AUTH = "xai-grok-cli"
+const GROK_SUBSCRIPTION_LABEL = "Grok subscription"
+
+function xaiGrokProxyBase(): string uses shell {
+  let base = (flagRegistry.flagEnv("MERCURY_XAI_GROK_PROXY_BASE") ?? "").trim()
+  if (base == "") {
+    base = XAI_GROK_PROXY_BASE_URL
+  }
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return base
+}
+
+function xaiGrokProxyChatHeaders(model: string): Map<string, string> {
+  return { "X-XAI-Token-Auth": XAI_GROK_PROXY_TOKEN_AUTH, "x-grok-client-version": XAI_GROK_PROXY_CHAT_CLIENT_VERSION, "x-grok-model-override": model }
+}
+
+function xaiGrokProxyListHeaders(): Map<string, string> {
+  return { "X-XAI-Token-Auth": XAI_GROK_PROXY_TOKEN_AUTH, "x-grok-client-version": XAI_GROK_PROXY_CHAT_CLIENT_VERSION }
+}
+
+function xaiGrokProxyBillingHeaders(): Map<string, string> {
+  return { "X-XAI-Token-Auth": XAI_GROK_PROXY_TOKEN_AUTH, "x-grok-client-mode": "cli", "x-grok-client-version": XAI_GROK_PROXY_CLIENT_VERSION }
+}
+
+function grokSubscriptionTarget(target: route.Target): route.Target {
+  return { ...target, wire: "responses", host: XAI_GROK_PROXY_HOST, path: "/v1/responses" }
+}

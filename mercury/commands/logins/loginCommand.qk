@@ -50,7 +50,7 @@ function signingIn(id: string, name: string, first: string): int uses files, she
   let way = first
   let status = 1
   while (way != "") {
-    status = way == "device" ? openaiLogin.runOpenaiDeviceLogin() : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
+    status = way == "device" && id == "xai" ? xaiLogin.runXaiDeviceLogin() : way == "device" ? openaiLogin.runOpenaiDeviceLogin() : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
     way = SignInFlow.ended(status, states(), slots())
     chat.repaint(clock.now())
   }

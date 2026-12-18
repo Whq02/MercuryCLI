@@ -21,3 +21,78 @@ function storeXaiApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, 
   const shadow = signin.shadowOf(["XAI_API_KEY"]) != "" ? " (XAI_API_KEY is set and overrides this stored key.)" : ""
   return { ok: true, stored: true, receipt: `xAI API key stored (auth-scoped, mode 600) \u{b7} ${note}. Requests use api.x.ai under usage-based billing.${shadow}` }
 }
+
+const XAI_CONNECT_STOPPED_RECEIPT = "Grok sign-in cancelled \u{2014} an approval already in flight still lands; /accounts shows and removes it."
+
+door function runXaiDeviceLogin(): int uses files, screen, shell, network, clock, secrets {
+  SignInFlow.say("Connect Grok (device code)")
+  SignInFlow.say("Requesting a device code\u{2026}")
+  const started = xaiOauth.startXaiDeviceAuth(clock.now())
+  const start = started.start
+  if (start == null) {
+    SignInFlow.say(started.error)
+    return 1
+  }
+  const address = start.verificationUriComplete != "" ? start.verificationUriComplete : start.verificationUri
+  SignInFlow.say(`Enter this code on the xAI sign-in page: ${start.userCode}`)
+  SignInFlow.say(address)
+  SignInFlow.offer(address)
+  authCodeListener.openBrowser(address)
+  SignInFlow.say(`Waiting for approval \u{b7} expires ${slotSwitch.timeWords(start.expiresAtMs)}`)
+  let interval = start.intervalSec
+  let unanswered = false
+  while (clock.now() < start.expiresAtMs) {
+    if (SignInFlow.closed(min(interval * 1000, start.expiresAtMs - clock.now()))) {
+      SignInFlow.say(XAI_CONNECT_STOPPED_RECEIPT)
+      return 1
+    }
+    if (clock.now() >= start.expiresAtMs) {
+      break
+    }
+    const result = xaiOauth.pollXaiDeviceToken(start, clock.now())
+    if (result.state == "unanswered") {
+      if (!unanswered) {
+        SignInFlow.say("xAI did not return a token answer \u{2014} waiting until the code expires.")
+      }
+      unanswered = true
+      continue
+    }
+    if (result.state == "slow-down") {
+      interval += 5
+    }
+    if (result.state == "pending" || result.state == "slow-down") {
+      continue
+    }
+    const tokens = result.tokens
+    if (result.state != "authorized" || tokens == null) {
+      SignInFlow.say(`Grok sign-in ${result.state} \u{2014} nothing stored; /logins xai retries.`)
+      return 1
+    }
+    SignInFlow.say("Authorized \u{2014} storing sign-in and reading models\u{2026}")
+    if (xaiOauth.store(tokens) != "") {
+      SignInFlow.say("xAI approved sign-in but storing the grant failed; /logins xai retries.")
+      return 1
+    }
+    signin.unselect("xai")
+    try {
+      xaiOauth.preferKey(false)
+    } catch {
+      SignInFlow.say("The Grok subscription is saved, but an API key saved earlier may still be used first.")
+    }
+    let note = "UNVERIFIED \u{2014} the model list did not answer; the first turn proves access"
+    const road = xaiCallModel.xaiListRoad(clock.now())
+    if (road != null) {
+      const listed = compatRoadCatalogue.fetchLiveOn("xai", null, road)
+      if (listed.error == "") {
+        note = `${listed.models.length} chat models listed; inference is not yet verified`
+      } else if (listed.status != 0) {
+        note = `UNVERIFIED \u{2014} model list HTTP ${listed.status}; xAI decides subscription eligibility`
+      }
+    }
+    compatRoadCatalogue.forget()
+    SignInFlow.say(`Grok subscription sign-in stored (auth-scoped, mode 600) \u{b7} ${note}. Requests use cli-chat-proxy.grok.com on the subscription's included pool. Subscription wins over API keys; /accounts manages it. The consent page may call the shared public client Grok Build.`)
+    return 0
+  }
+  SignInFlow.say("Grok device code expired \u{2014} /logins xai retries.")
+  return 1
+}
