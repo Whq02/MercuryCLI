@@ -4,7 +4,7 @@ function road(lane: string): laneRoad.LaneRoad | null {
   return laneRoads.LANE_ROADS.find(each => each.lane == lane)
 }
 
-function admit(target: route.Target, request: dialog.Request, now: int): Admitted uses files, shell, network, secrets {
+function admit(target: route.Target, request: dialog.Request, now: int): Admitted uses files, shell, network, clock, secrets {
   const line = route.lane(target.family)
   const lane = road(target.family)
   if (line == null || lane == null) {
@@ -35,7 +35,11 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   if (refused != "") {
     return { refusal: refused, kind: "bad_request", target }
   }
-  return { refusal: "", kind: "", target: { ...target, model: verdict.model, variant: flags(lane, verdict.model), path: verdict.path ?? target.path, wire: verdict.wire ?? target.wire } }
+  const admitted = { ...target, model: verdict.model, variant: flags(lane, verdict.model), path: verdict.path ?? target.path, wire: verdict.wire ?? target.wire }
+  if (lane.nativeResponses == true && admitted.path.endsWith("/chat/completions") && toolEconomy.planToolPayload(request, request.model).form == "openrouter-native") {
+    return { refusal: "", kind: "", target: { ...admitted, wire: "responses", path: admitted.path.slice(0, admitted.path.length - "/chat/completions".length) + "/responses", variant: admitted.variant == "" ? "toolsearch" : admitted.variant + "+toolsearch" } }
+  }
+  return { refusal: "", kind: "", target: admitted }
 }
 
 type Verdict = { refusal: string, kind: string, model: string, path?: string, wire?: string }
@@ -84,7 +88,15 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   }
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
   const conversationKey = toolEconomy.conversationRosterKey(owner, request.history, target.model)
-  const extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null, conversationKey, session: processState.getSessionId(), owner })
+  const policy = lane.policy
+  let schemas: string[] = []
+  for (const tool of request.tools) {
+    if (tool.deferred != true) {
+      schemas.push(`${tool.name}\0${tool.description}\0${tool.schema}`)
+    }
+  }
+  const cacheDomainKey = cacheDomain.mintCacheDomainKey({ providerScope: target.family, servedModel: target.model, projectPath: shell.env("PWD") ?? "", behaviorContractDigest: cacheDomain.digest(dialog.instructions(request), 16), toolSchemaDigest: cacheDomain.digest(schemas.join("\0"), 16), profileId: "" })
+  const extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null, conversationKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: policy == null ? null : policy() })
   const headers = lane.headers
   return { ...request, extra: json.stringify(extras), extraHeaders: headers == null ? null : headers(conversationKey) }
 }
@@ -95,7 +107,7 @@ function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | nu
   return other == null || fault == null || reply.parts.length > 0 ? null : other(target, fault)
 }
 
-function observed(target: route.Target, reply: dialog.Reply, now: int): dialog.Reply uses shell, network, clock, secrets {
+function observed(target: route.Target, reply: dialog.Reply, now: int): dialog.Reply uses files, shell, network, clock, secrets {
   const lane = road(target.family)
   if (lane == null) {
     return reply
@@ -129,7 +141,7 @@ function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses 
   return stated ?? { auth: signInAuth }
 }
 
-function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dialog.Fault {
+function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dialog.Fault uses files, shell {
   const line = route.lane(target.family)
   const code = fault.code
   if (line == null || road(target.family) == null || code == null) {

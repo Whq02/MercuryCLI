@@ -26,7 +26,9 @@ type LaneRoad = {
   listRoad?: ((now: int) => compatRoadCatalogue.ListRoad | null uses files, shell, network, secrets fails shell.NotStarted),
   elsewhere?: ((target: route.Target, fault: dialog.Fault) => route.Target | null uses shell fails shell.NotStarted),
   settled?: ((target: route.Target) => void),
-  policyFaultNote?: (fault: dialog.Fault) => string,
-  seen?: ((headers: Map<string, string>, status: int, stated: string, key: string, url: string, now: int) => void uses shell, network, clock, secrets fails shell.NotStarted),
+  policyFaultNote?: ((fault: dialog.Fault) => string uses files, shell fails shell.NotStarted),
+  policy?: (() => json.Value uses files, shell fails shell.NotStarted),
+  nativeResponses?: bool,
+  seen?: ((headers: Map<string, string>, status: int, stated: string, key: string, url: string, now: int) => void uses files, shell, network, clock, secrets fails shell.NotStarted),
   refault?: (fault: dialog.Fault, headers: Map<string, string>) => dialog.Fault,
 }

@@ -9,7 +9,7 @@ type Stream = { items: Item[], identity: string, stop: string, done: bool, usage
 
 function encode(r: dialog.Request, variant: string, family: string): string | null {
   const first = family == "openai"
-  const system = first || family == "zen" ? r.systemText : null
+  const system = first || family == "zen" || family == "openrouter" ? r.systemText : null
   const router = family == "openrouter"
   const search = router && completions.has(variant, "toolsearch")
   const proxy = family == "zen" || family == "openai-compat"
@@ -35,6 +35,20 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   }
   let out: string[] = []
   put(out, "{\"model\":", r.model)
+  const routed = router ? wirecore.parse(r.extra ?? "") : null
+  if (router) {
+    if (openrouterCache.openrouterResponsesCache(r.model)) {
+      out.push(',"cache_control":{"type":"ephemeral"}')
+    }
+    const provider = wirecore.at(routed, "provider")
+    if (provider != null) {
+      out.push(',"provider":' + json.stringify(provider))
+    }
+    const session = wirecore.text(routed, "session_id")
+    if (session != "") {
+      put(out, ',"session_id":', session)
+    }
+  }
   const instructions = system == null ? dialog.instructions(r) : system.instructions
   if (instructions != "") {
     put(out, ",\"instructions\":", instructions)
@@ -212,6 +226,9 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
         out.push(form.strict ? ',"strict":true' : ',"strict":false')
       } else {
         out.push(tool.schema)
+        if (router && tool.deferred == true) {
+          out.push(',"defer_loading":true')
+        }
       }
       out.push("}")
     }
@@ -236,6 +253,30 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
       put(out, ',"prompt_cache_key":', cacheKey)
     }
     out.push(',"include":["reasoning.encrypted_content"],"store":false,"stream":true}')
+    return out.join("")
+  }
+  if (router) {
+    const reasoning = wirecore.at(routed, "reasoning")
+    if (reasoning != null && reasoning.kind == "map") {
+      let asked: Map<string, json.Value> = new Map()
+      for (const [name, value] of reasoning.map) {
+        asked.set(name, value)
+      }
+      if (!asked.has("summary")) {
+        asked.set("summary", "auto")
+      }
+      out.push(',"reasoning":' + json.stringify(asked))
+    }
+    const ceiling = wirecore.number(routed, "max_tokens")
+    if (ceiling > 0) {
+      out.push(`,"max_output_tokens":${ceiling}`)
+    }
+    out.push(',"stream":true')
+    const routedKey = wirecore.text(routed, "prompt_cache_key")
+    if (routedKey != "") {
+      put(out, ',"prompt_cache_key":', routedKey)
+    }
+    out.push("}")
     return out.join("")
   }
   if (!router && !proxy) {
