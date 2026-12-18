@@ -309,7 +309,16 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
     return opsApply.applyPrepared(w, env, operation, prepared.files, prepared.snapshots, prompts.lspRopePrefix(intent), useId)
   }
   if (target != "" && language == "go") {
-    fail mercuryOps.NotYet { operation: "Go moveSymbol", waits: "tools/lsp/mercury-ops/goRefactor" }
+    const moved = goRefactor.prepareGoMove(w, env, source, target, range.start)
+    const prepared = moved.prepared
+    if (!prepared.ok) {
+      return refuse(prepared.reason)
+    }
+    let output = input.apply != true ? opsPreview.previewOf(env, "moveSymbol", prepared.files, prepared.snapshots, prompts.LSP_PURPOSE_GO) : opsApply.applyPrepared(w, env, "moveSymbol", prepared.files, prepared.snapshots, prompts.LSP_GO_PREFIX, useId)
+    if (moved.leftover != "") {
+      output.result = `${output.result}\n${moved.leftover}`
+    }
+    return output
   }
   let kind = ""
   if (intent != "") {

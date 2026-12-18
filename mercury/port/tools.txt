@@ -317,7 +317,7 @@ src/tools/cron/CronListTool.ts -> mercury/tools/cron/CronListTool.qk
 src/tools/cron/listCall.ts -> mercury/tools/cron/listCall.qk
 src/tools/cron/prompt.ts -> mercury/prompts.qk (folded: CRON_* and cron* lines; cronToolsMountable is in CronCreateTool.qk)
 src/tools/kit/meta/cron.ts -> mercury/tools/cron/CronCreateTool.qk (folded)
-src/tools/lsp/mercury-ops/codeActions.ts -> mercury/tools/lsp/mercury-ops/opsCodeActions.qk (NotYet inside: Go moves wait for tools/lsp/mercury-ops/goRefactor)
+src/tools/lsp/mercury-ops/codeActions.ts -> mercury/tools/lsp/mercury-ops/opsCodeActions.qk
 src/tools/lsp/mercury-ops/format.ts -> mercury/tools/lsp/mercury-ops/opsFormat.qk
 src/tools/read/readQueryTarget.ts -> mercury/tools/read/readQueryTarget.qk (the queries it names: readJson's jq waits on its pack, sqliteQuery on a SQL engine written in Quicksilver, readProfiles not ported yet)
 src/tools/engines/journeys/contracts.ts -> mercury/tools/engines/journeys/journeyContracts.qk
@@ -510,3 +510,4 @@ src/tools/powershell/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/kit/meta/powershell.ts -> mercury/tools/kit/meta/metaPowerShell.qk
 src/tools/kit/names/powershell.ts -> mercury/tools/powershell/PowerShellTool.qk (folded)
 src/tools/kit/shellTools.ts -> mercury/tools/kit/shellTools.qk
+src/tools/lsp/mercury-ops/goRefactor.ts -> mercury/tools/lsp/mercury-ops/goRefactor.qk

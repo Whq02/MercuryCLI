@@ -155,9 +155,9 @@ function preparePython(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
     }
     let shas: Map<string, string> = new Map()
     for (const [name, copy] of copies) {
-      shas.set(name, copy.sha)
+      shas.set(paths.join(style, env.cwd, name), copy.sha)
     }
-    const req: opsPrepare.EditRequest = { kind: "rope", server: "", method: "", params: "", uri: "", title: "", actionKind: "", command: "", edit: { kind: "map", map: edit }, shas }
+    const req: opsPrepare.EditRequest = { kind: "planned", server: "", method: "", params: "", uri: "", title: "Rope", actionKind: "", command: "", edit: { kind: "map", map: edit }, shas }
     const prepared = opsPrepare.prepareApply(w, env, req, create, source)
     scratchpad.removeTree(folder)
     return prepared

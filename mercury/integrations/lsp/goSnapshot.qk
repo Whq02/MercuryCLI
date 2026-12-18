@@ -164,7 +164,7 @@ function wantedName(name: string, dir: string): bool uses files {
   return name.endsWith(".go") || MODULE_FILES.includes(name) || (name == "modules.txt" && paths.basename(style(), dir) == "vendor")
 }
 
-function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths: string[]) => string uses files, shell, random, gowork: string): GoSnapshot uses files, shell, random fails SnapshotFailed {
+function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths: string[]) => string uses files, shell, random fails files.Denied | shell.NotStarted, gowork: string): GoSnapshot uses files, shell, random fails SnapshotFailed {
   const workspace = goWorkspace(sourcePath, gowork)
   const real = workspace.real
   let planned: string[] = []
@@ -218,7 +218,9 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
   if (!planned.some(path => hostPaths.foldCaseInsensitivePath(path) == sourceKey)) {
     fail SnapshotFailed { message: prompts.goIgnoresSource(sourcePath) }
   }
-  const denied = unreadable(planned)
+  const denied = unreadable(planned) catch {
+    fail SnapshotFailed { message: prompts.goNeedsRead(real, planned[0] ?? real) }
+  }
   if (denied != "") {
     fail SnapshotFailed { message: prompts.goNeedsRead(real, denied) }
   }
