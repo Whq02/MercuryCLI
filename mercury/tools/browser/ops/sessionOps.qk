@@ -9,12 +9,23 @@ function downloadOp(id: string): browserOps.OpDone fails NotYet {
   fail NotYet { asked: `waiting for download ${id}` }
 }
 
-function attachOp(run: browserOps.OpRun): browserOps.OpDone fails sessionAttach.NotYet {
+function attachOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
   const endpoint = sessionAttach.parseAttachEndpoint(run.input.endpoint)
   if (endpoint.kind == "refused") {
     return { result: endpoint.refusal, outcome: "failed" }
   }
-  return { result: sessionAttach.attachBrowserSession(endpoint), outcome: "succeeded" }
+  const joined = sessionAttach.attachBrowserSession(w, endpoint)
+  const attached = joined.attached
+  if (joined.state == "refused" || attached == null) {
+    return { result: prompts.browserAttachFailed(joined.note), outcome: "failed" }
+  }
+  const tabs = owners.browserTabs(w)
+  let lines: string[] = [prompts.browserAttachedTabs(attached.endpoint, attached.product, tabs.length)]
+  for (const t of tabs) {
+    lines.push(`  ${page.tabLine(w, t)}`)
+  }
+  lines.push(prompts.BROWSER_ATTACHED_NOTE)
+  return { result: lines.join("\n"), outcome: "succeeded" }
 }
 
 function closeOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random {

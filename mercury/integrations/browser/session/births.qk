@@ -256,7 +256,32 @@ function openerTab(w: sessionShapes.World, h: int, opener: string): int {
   return wiring.tabOf(w, h, opener)
 }
 
+function armAttached(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+  const session = w.holds[h].pages[p].session
+  cdpPage.arm(w, h, session, false)
+  const id = cdp.post(w, h, session, "Page.getFrameTree", "{}")
+  wiring.waitFor(w, h, id, "tree", w.holds[h].pages[p].target, session)
+  watchFrames(w, h, session)
+  cdp.post(w, h, session, "Runtime.runIfWaitingForDebugger", "{}")
+}
+
+function bornAttached(mut w: sessionShapes.World, h: int, session: string, info: json.Value) uses network, random {
+  const opener = openerTab(w, h, cdp.text(info, "openerId"))
+  let openerName: string | null = null
+  if (opener >= 0) {
+    openerName = w.tabs[opener].tab
+  }
+  const baseline = w.holds[h].baseline
+  const kit: sessionShapes.PageKit = { session, identity: null, languages: baseline.languages, timeZone: baseline.timeZone, presented: null, born: null, fetchHeld: false, firstRequestUnarmed: false, frames: [] }
+  const birth: sessionShapes.Birth = { opener: openerName, keep: false, posted: false, ready: false, due: 0, waited: false, died: 0, watching: true }
+  armAttached(w, h, newPage(w, h, cdp.text(info, "targetId"), session, cdp.text(info, "url"), kit, birth))
+}
+
 function bornPage(mut w: sessionShapes.World, h: int, session: string, info: json.Value) uses files, network, shell, clock, random {
+  if (w.holds[h].attached != null) {
+    bornAttached(w, h, session, info)
+    return
+  }
   const target = cdp.text(info, "targetId")
   const openerId = cdp.text(info, "openerId")
   const opener = openerTab(w, h, openerId)
