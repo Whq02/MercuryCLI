@@ -16,6 +16,7 @@ type Modal =
   | { kind: "workbench", workbench: PromptsPanel.State }
   | { kind: "extensions", extensions: ExtensionsBoard.State }
   | { kind: "hooks", hooks: HooksConfigMenu.State }
+  | { kind: "elicitation", elicitation: ElicitationDialog.State }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -49,6 +50,7 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
     case "workbench": return pane(PromptsPanel.PromptsPanel(modal.workbench, columns, slotRows, facts.compact, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
     case "extensions": return pane(ExtensionsBoard.ExtensionsBoard(modal.extensions, columns, termRows, facts.compact, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
     case "hooks": return pane(HooksConfigMenu.HooksConfigMenu(modal.hooks, columns, exitNotice))
+    case "elicitation": return pane(ElicitationDialog.ElicitationDialog(modal.elicitation, columns, termRows, exitNotice, facts.now))
     case "daemon": return pane(DaemonView.DaemonView(modal.daemon, columns, slotRows, facts.compact, facts.now, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
   }
 }
@@ -72,6 +74,7 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
     case "agents": return AgentStudio.panePressed(modal, key)
     case "extensions": return ExtensionsBoard.panePressed(modal, key, facts, columns, termRows)
     case "hooks": return HooksConfigMenu.panePressed(modal, key, columns)
+    case "elicitation": return ElicitationDialog.panePressed(modal, key, facts, termRows)
   }
 }
 
@@ -94,6 +97,7 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
     case "workbench": return modal
     case "extensions": return modal
     case "hooks": return modal
+    case "elicitation": return modal
   }
 }
 

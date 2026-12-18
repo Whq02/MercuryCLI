@@ -988,3 +988,5 @@ src/screen/event-hooks-menu/SelectEventMode.tsx -> mercury/screen/event-hooks-me
 src/screen/event-hooks-menu/SelectMatcherMode.tsx -> mercury/screen/event-hooks-menu/SelectMatcherMode.qk
 src/screen/event-hooks-menu/SelectHookMode.tsx -> mercury/screen/event-hooks-menu/SelectHookMode.qk
 src/screen/event-hooks-menu/ViewHookMode.tsx -> mercury/screen/event-hooks-menu/ViewHookMode.qk
+src/screen/mcp/elicitation-dialog/form.tsx -> mercury/screen/mcp/elicitation-dialog/elicitationForm.qk
+src/screen/mcp/ElicitationDialog.tsx -> mercury/screen/mcp/ElicitationDialog.qk (the elicitation modal opens on the window's tick when nothing covers the input; a URL that fails to open says so without the system's reason)
