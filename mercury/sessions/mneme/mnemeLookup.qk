@@ -1,0 +1,185 @@
+const ZERO: float = 0
+const ONE: float = 1
+type LookupCandidate = { id: string, text: string, signature: string, slug: string, dir: string, seq: int, pending: bool, time: string, pinned: bool, kind: string, useCount: int }
+
+type Scored = { id: string, score: float, useCount: int, seq: int, discriminating: bool }
+
+const MAX_QUERY_TOKENS = 16
+const BM25_K1 = 1.2
+const BM25_B = 0.75
+const RECENCY_TAU_MS = 7776000000
+
+const STOPWORDS = [
+  "the", "and", "for", "are", "but", "not", "you", "all", "any", "can", "had", "her", "was", "one", "our", "out", "has", "his",
+  "how", "its", "let", "may", "new", "now", "old", "see", "two", "way", "who", "did", "get", "got", "him", "she", "too", "use",
+  "that", "with", "this", "from", "they", "what", "when", "your", "have", "will", "been", "into", "then", "than", "them", "were",
+  "some", "would", "there", "their", "about", "which", "could", "other", "these", "those", "should", "after", "before", "where",
+  "while", "does", "make", "made", "just", "like", "also", "only", "over", "such", "very", "want", "need", "please", "thanks",
+  "here", "know", "think", "thing", "things", "something", "anything", "first", "last", "next", "more", "most", "much", "many",
+  "each", "every", "both", "same", "still", "again", "back", "well", "help", "tell", "show", "look", "give", "take", "come", "went",
+  "going", "doing", "done", "okay", "yes", "why", "say", "said", "run", "file", "files", "code", "work", "working"
+]
+
+function tokenByte(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || c == "." || c == "-" || c == "/"
+}
+
+function edgeByte(c: string): bool {
+  return c == "." || c == "_" || c == "-" || c == "/"
+}
+
+function lookupTerms(raw: string): string[] {
+  const lowered = raw.toLowerCase()
+  let tokens: string[] = []
+  let current = ""
+  for (let i = 0; i < lowered.length; i += 1) {
+    const c = lowered[i]
+    if (tokenByte(c)) {
+      current += c
+    } else {
+      tokens.push(current)
+      current = ""
+    }
+  }
+  tokens.push(current)
+  let out: string[] = []
+  for (const token of tokens) {
+    let from = 0
+    let to = token.length
+    while (from < to && edgeByte(token[from])) {
+      from += 1
+    }
+    while (to > from && edgeByte(token[to - 1])) {
+      to -= 1
+    }
+    const t = token.slice(from, to)
+    if (t.length < 3 || STOPWORDS.includes(t) || t.split("").every(c => c >= "0" && c <= "9")) {
+      continue
+    }
+    const stem = mnemeText.stemLookupToken(t)
+    if (stem.length >= 3 && !STOPWORDS.includes(stem)) {
+      out.push(stem)
+    }
+  }
+  return out
+}
+
+function lookupTokens(raw: string): string[] {
+  let out: string[] = []
+  for (const term of lookupTerms(raw)) {
+    if (!out.includes(term) && out.length < MAX_QUERY_TOKENS) {
+      out.push(term)
+    }
+  }
+  return out
+}
+
+function candidates(dirs: string[]): LookupCandidate[] uses files {
+  let out: LookupCandidate[] = []
+  for (const dir of dirs) {
+    const pins = mnemeUsage.readPins(dir).map(pin => pin.seq)
+    const usage = mnemeUsage.readUsage(dir)
+    for (const doc of mnemeLibrary.listTopicDocs(dir)) {
+      for (const section of doc.sections) {
+        for (const entry of section.entries) {
+          const pinned = pins.includes(entry.seq)
+          const used = usage.get(String(entry.seq))
+          out.push({ id: `seq:${entry.seq}`, text: entry.text, signature: mnemeTopicDocs.serializeSignature(entry), slug: doc.slug, dir, seq: entry.seq, pending: false, time: entry.time, pinned, kind: pinned ? "ruling" : "fact", useCount: used == null ? 0 : used.count })
+        }
+      }
+    }
+    for (const row of mnemeBuffer.pendingRows(dir)) {
+      out.push({ id: `pending:${row.ts}`, text: row.text, signature: `[unconsolidated, ${row.ts}, ${row.source}]`, slug: row.topicHint ?? "general", dir, seq: -1, pending: true, time: row.ts, pinned: false, kind: "pending", useCount: 0 })
+    }
+  }
+  return out
+}
+
+function recencyOf(candidate: LookupCandidate, now: int): float {
+  if (candidate.pinned || candidate.kind == "ruling") {
+    return ONE
+  }
+  const observed = dates.parse(candidate.time) catch {
+    return ONE
+  }
+  const age = now > observed ? now - observed : 0
+  return Math.exp(-(age / RECENCY_TAU_MS))
+}
+
+function scoreCandidates(query: string, pool: LookupCandidate[], now: int): Scored[] {
+  const total = pool.length
+  let lengths: int[] = []
+  let frequencies: Map<string, int>[] = []
+  let holders: Map<string, int[]> = new Map()
+  let sum = 0
+  for (let at = 0; at < pool.length; at += 1) {
+    const terms = lookupTerms(pool[at].text)
+    let counts: Map<string, int> = new Map()
+    for (const term of terms) {
+      counts.set(term, (counts.get(term) ?? 0) + 1)
+    }
+    for (const term of counts.keys()) {
+      let list = holders.get(term) ?? []
+      list.push(at)
+      holders.set(term, list)
+    }
+    frequencies.push(counts)
+    lengths.push(terms.length)
+    sum += terms.length
+  }
+  const average = total == 0 || sum == 0 ? ONE : sum / total
+  let bm25: float[] = pool.map(_ => ZERO)
+  let discriminating: bool[] = pool.map(_ => false)
+  for (const token of lookupTokens(query)) {
+    const holding = holders.get(token)
+    if (holding == null) {
+      continue
+    }
+    const n = holding.length
+    const idf = Math.log(ONE + (total - n + 0.5) / (n + 0.5))
+    for (const at of holding) {
+      const frequency = frequencies[at].get(token) ?? 0
+      bm25[at] = bm25[at] + idf * frequency * (BM25_K1 + ONE) / (frequency + BM25_K1 * (ONE - BM25_B + BM25_B * lengths[at] / average))
+      if (n < total || total == 1) {
+        discriminating[at] = true
+      }
+    }
+  }
+  let out: Scored[] = []
+  for (let at = 0; at < pool.length; at += 1) {
+    const candidate = pool[at]
+    out.push({ id: candidate.id, score: discriminating[at] ? bm25[at] * recencyOf(candidate, now) : ZERO, useCount: candidate.useCount, seq: candidate.seq, discriminating: discriminating[at] })
+  }
+  return out
+}
+
+function fuseRankings(rankings: string[][]): string[] {
+  let scores: Map<string, float> = new Map()
+  let order: string[] = []
+  for (const ranking of rankings) {
+    let seen: string[] = []
+    for (const id of ranking) {
+      if (seen.includes(id)) {
+        continue
+      }
+      seen.push(id)
+      if (!scores.has(id)) {
+        order.push(id)
+      }
+      scores.set(id, (scores.get(id) ?? ZERO) + ONE / (60 + seen.length))
+    }
+  }
+  let ranked = order.slice(0)
+  ranked.sort((a, b) => {
+    const x = scores.get(a) ?? ZERO
+    const y = scores.get(b) ?? ZERO
+    return x > y ? -1 : x < y ? 1 : 0
+  })
+  return ranked
+}
+
+function fuseRecallRankings(query: string, pool: LookupCandidate[], grepIds: string[], now: int): string[] {
+  let lexical = scoreCandidates(query, pool, now).filter(hit => hit.discriminating)
+  lexical.sort((a, b) => a.score > b.score ? -1 : a.score < b.score ? 1 : a.useCount != b.useCount ? b.useCount - a.useCount : (b.seq < 0 ? 9007199254740991 : b.seq) - (a.seq < 0 ? 9007199254740991 : a.seq))
+  return fuseRankings([grepIds, lexical.map(hit => hit.id)])
+}

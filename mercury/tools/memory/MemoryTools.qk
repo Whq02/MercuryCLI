@@ -1,0 +1,102 @@
+const RETAIN: tool.Tool = { name: namesMemory.RETAIN_TOOL_NAME, description: prompts.RETAIN_DESCRIPTION, schema: prompts.RETAIN_SCHEMA, prompt: retainPrompt, enabled: memoryOn, call: retainCall, deferred: true, searchHint: prompts.RETAIN_SEARCH_HINT }
+
+const RECALL: tool.Tool = { name: namesMemory.RECALL_TOOL_NAME, description: prompts.RECALL_DESCRIPTION, schema: prompts.RECALL_SCHEMA, prompt: recallPrompt, enabled: memoryOn, call: recallCall, deferred: true, searchHint: prompts.RECALL_SEARCH_HINT }
+
+function retainPrompt(): string {
+  return prompts.RETAIN_PROMPT
+}
+
+function recallPrompt(): string {
+  return prompts.RECALL_PROMPT
+}
+
+function memoryOn(): bool uses files, shell {
+  return memoryVerbs.memoryVerbsEnabled()
+}
+
+function itemsOf(given: json.Value): memoryVerbs.RetainItemInput[] {
+  let out: memoryVerbs.RetainItemInput[] = []
+  for (const each of wirecore.list(given, "items")) {
+    let item: memoryVerbs.RetainItemInput = { content: wirecore.text(each, "content") }
+    const context = wirecore.at(each, "context")
+    if (context != null && context.kind == "string") {
+      item.context = context
+    }
+    const topic = wirecore.at(each, "topic")
+    if (topic != null && topic.kind == "string") {
+      item.topic = topic
+    }
+    if (entryCodec.yes(wirecore.at(each, "pin"))) {
+      item.pin = true
+    }
+    const replaces = wirecore.at(each, "replaces")
+    if (replaces != null && replaces.kind == "string") {
+      item.replaces = replaces
+    }
+    out.push(item)
+  }
+  return out
+}
+
+function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random {
+  const items = itemsOf(given)
+  const crewmate = use.seat != ""
+  const unasked = memoryPinIntent.memoryAskRefusal(use.history, crewmate)
+  let outcomes: memoryVerbs.RetainItemOutcome[] = []
+  if (unasked != null) {
+    for (let index = 0; index < items.length; index += 1) {
+      outcomes.push(memoryVerbs.refused(index, unasked))
+    }
+  } else {
+    const dir = mnemePaths.mnemeLibraryDir()
+    if (dir == null) {
+      for (let index = 0; index < items.length; index += 1) {
+        outcomes.push(memoryVerbs.refused(index, "memory is off \u{2014} nothing was stored"))
+      }
+    } else {
+      outcomes = memoryVerbs.retainItems(items, { session: processState.getSessionId(), crewmate: use.seat, pinIntent: memoryPinIntent.latestPinIntent(use.history, crewmate) }, dir)
+    }
+  }
+  let stored = 0
+  let refusedCount = 0
+  let lines: string[] = []
+  for (const outcome of outcomes) {
+    if (outcome.status == "refused") {
+      refusedCount += 1
+      lines.push(`- item ${outcome.index}: REFUSED \u{2014} ${outcome.reason} (the fact was NOT stored)`)
+    } else {
+      if (outcome.status == "stored") {
+        stored += 1
+      }
+      lines.push(`- item ${outcome.index}: ${outcome.status} \u{2192} ${outcome.id}`)
+    }
+  }
+  const text = `${stored} stored \u{b7} ${refusedCount} refused\n${lines.join("\n")}`
+  return dialog.result(use.id, text, refusedCount > 0 && stored == 0)
+}
+
+function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock {
+  const query = wirecore.text(given, "query")
+  const read = wirecore.text(given, "read")
+  if ((query == "") == (read == "")) {
+    return tool.failed(use, "pass exactly one of query or read")
+  }
+  const dirs = mnemePaths.libraryDirs()
+  const sessions = mnemeFootnotes.currentLedger()
+  if (read != "") {
+    const output = memoryVerbs.readMemoryRecord(read, dirs, sessions)
+    if (!output.found) {
+      return tool.failed(use, `not found: ${output.id}${output.note == "" ? "" : ` \u{2014} ${output.note}`}`)
+    }
+    const footnotes = mnemeFootnotes.renderFootnotes(output.footnotes)
+    return tool.answer(use, `${output.renderedContent != "" ? output.renderedContent : output.content}${output.note == "" ? "" : `\n[${output.note}]`}${footnotes == "" ? "" : `\n[footnotes: ${footnotes}]`}`)
+  }
+  const limit = wirecore.at(given, "limit")
+  const output = mnemePointers.searchPointers(query, limit != null && limit.kind == "int" ? limit : mnemePointers.POINTER_DEFAULT_LIMIT, dirs, sessions, clock.now())
+  if (output.pointers.length == 0) {
+    return tool.answer(use, `No memory matched. [elidable: this result carries no information \u{2014} safe to drop from context]${output.catalog.length > 0 ? `\nNearby topics: ${output.catalog.map(row => row.slug).join(", ")}` : ""}`)
+  }
+  const catalog = output.catalog.length > 0 ? `\nTopics: ${output.catalog.map(row => `${row.slug} (${row.summary.slice(0, 60)})`).join(" \u{b7} ")}` : ""
+  const cut = mnemePointers.limitCutLine(output)
+  return tool.answer(use, `${output.pointers.length} pointer(s) \u{2014} a pointer carries no content: open one with read:"<id>" before you rely on it\nranked by ${prompts.MEMORY_WORD_MATCH_ONLY_WORDS}\n${cut == null ? "" : `${cut}\n`}${output.pointers.map(mnemePointers.renderPointerLine).join("\n")}${catalog}`)
+}

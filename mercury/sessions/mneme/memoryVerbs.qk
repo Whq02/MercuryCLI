@@ -1,0 +1,394 @@
+type RetainItemInput = { content: string, context?: string, topic?: string, pin?: bool, replaces?: string }
+
+type RetainItemOutcome = { index: int, status: "stored" | "already-staged" | "refused", id: string, reason: string }
+
+type Provenance = { session: string, crewmate: string, pinIntent: memoryApplicability.PinIntent | null }
+
+type Replacement = { seq: int, slug: string, asked: bool, reason: string }
+
+type RecallHit = { id: string, label: string, slug: string, preview: string, signature: string, dir: string }
+
+type CatalogRow = { slug: string, summary: string }
+
+type RecallResult = { hits: RecallHit[], elidable: bool, catalog: CatalogRow[], cutHits: int }
+
+type MemoryReadResult = { found: bool, id: string, content: string, renderedContent: string, slug: string, note: string, footnotes: mnemeFootnotes.Footnotes }
+
+const PREVIEW_CHARS = 200
+const RECALL_RESULT_CAP_CHARS = 40000
+const DOC_RENDER_BUDGET_CHARS = 38000
+const PLAIN_WORDS = regex.compile("^[a-z0-9_\\s-]+$", "i")
+const PENDING_FIELDS = regex.compile("^\\[unconsolidated, ([^,]+), ([^\\]]+)\\]$", "s")
+
+let sessionRetained: Map<string, string> = new Map()
+
+door function retainedId(key: string): string | null {
+  return sessionRetained.get(key)
+}
+
+door function noteRetainedId(key: string, id: string) {
+  sessionRetained.set(key, id)
+}
+
+function clip(text: string): string {
+  return text.length > PREVIEW_CHARS ? `${text.slice(0, PREVIEW_CHARS)}\u{2026} [clipped \u{2014} read the full record by id]` : text
+}
+
+function memoryVerbsEnabled(): bool uses files, shell {
+  return mnemePaths.isMnemeEnabled()
+}
+
+function allDocs(dir: string): mnemeTopicDocs.MnemeTopicDoc[] uses files {
+  return mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir))
+}
+
+function recallSlug(doc: mnemeTopicDocs.MnemeTopicDoc): string {
+  return mnemeTopicDocs.isArchiveDoc(doc) ? `${mnemeTopicDocs.ARCHIVE_PREFIX}${doc.slug}` : doc.slug
+}
+
+function userAskedRuleMessage(seq: int): string {
+  return `seq ${seq} is a rule the user asked Mercury to remember \u{2014} only the user changes it: ${prompts.USER_ASKED_RULE_ROAD}`
+}
+
+function replacementTarget(spec: string, dir: string): Replacement uses files {
+  const trimmed = spec.trim()
+  const seq = trimmed.startsWith("seq:") ? int(trimmed.slice(4)) : null
+  if (seq == null || seq < 0) {
+    return { seq: -1, slug: "", asked: false, reason: `replaces must name the rule it replaces as seq:<n> (got '${spec}')` }
+  }
+  let asked = false
+  for (const pin of mnemeUsage.readPins(dir)) {
+    if (pin.seq == seq && (pin.asked ?? false)) {
+      asked = true
+    }
+  }
+  if (asked) {
+    return { seq: -1, slug: "", asked, reason: `${userAskedRuleMessage(seq)}; retain the new rule without replaces to add it beside` }
+  }
+  for (const doc of allDocs(dir)) {
+    if (mnemeTopicDocs.liveSeqs(doc).includes(seq)) {
+      return { seq, slug: doc.slug, asked, reason: "" }
+    }
+  }
+  return { seq: -1, slug: "", asked, reason: `seq ${seq} is not live in this library \u{2014} recall it again for its current id` }
+}
+
+function refused(index: int, reason: string): RetainItemOutcome {
+  return { index, status: "refused", id: "", reason }
+}
+
+function retainItems(items: RetainItemInput[], provenance: Provenance, dir: string): RetainItemOutcome[] uses files, shell, clock {
+  let outcomes: RetainItemOutcome[] = []
+  const crewmate = provenance.crewmate
+  const sourceBase = `tool:Retain s:${provenance.session.slice(0, 8)}${crewmate == "" ? "" : ` a:${crewmate.slice(0, 12)}`}`
+  const usersOwnChat = crewmate == ""
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]
+    const content = item.content.trim()
+    if (content == "") {
+      outcomes.push(refused(index, "empty content"))
+      continue
+    }
+    const context = (item.context ?? "").trim()
+    const topic = (item.topic ?? "").trim()
+    const replaces = (item.replaces ?? "").trim()
+    const requestedPin = (item.pin ?? false) && replaces == ""
+    const intent = usersOwnChat ? memoryPinIntent.pinIntentSpan(provenance.pinIntent, content) : null
+    if (requestedPin && intent == null) {
+      outcomes.push(refused(index, usersOwnChat ? "pin needs the originating owner message asking for these words as a standing rule (none found in this turn); nothing was stored \u{2014} retain the fact without pin, or the owner pins it in /memory" : "a crewmate cannot pin: a standing rule needs the owner's own words in the main chat; nothing was stored \u{2014} retain the fact without pin"))
+      continue
+    }
+    const text = context == "" ? content : `${content} (context: ${context})`
+    const overflow = mnemeBuffer.observationOverflow(text)
+    if (overflow != null) {
+      outcomes.push(refused(index, context == "" ? overflow : overflow.split(" characters;").join(" characters with its context;")))
+      continue
+    }
+    const secret = mnemeSecretGuard.memorySecretRefusal(text)
+    if (secret != null) {
+      outcomes.push(refused(index, secret))
+      continue
+    }
+    const existing = retainedId(text)
+    if (existing != null && mnemeBuffer.pendingRows(dir).some(row => `pending:${row.ts}` == existing && row.text == mnemeBuffer.observationText(text))) {
+      outcomes.push({ index, status: "already-staged", id: existing, reason: "" })
+      continue
+    }
+    let replacement: Replacement | null = null
+    if (replaces != "") {
+      const target = replacementTarget(replaces, dir)
+      if (target.reason != "") {
+        outcomes.push(refused(index, target.reason))
+        continue
+      }
+      replacement = target
+    }
+    const conflicts = mnemeContradiction.contradictionCandidates(content, mnemePaths.libraryDirs(), replacement == null ? [] : [`seq:${replacement.seq}`])
+    if (conflicts.length > 0) {
+      outcomes.push(refused(index, mnemeContradiction.conflictReason(conflicts[0])))
+      continue
+    }
+    const pin = (item.pin ?? false) || replacement != null
+    const askedByUser = (requestedPin || replacement != null) && intent != null
+    const before = mnemeBuffer.pendingRows(dir).length
+    const written = mnemeBuffer.appendObservation({ text, source: sourceBase, topicHint: topic != "" ? topic : replacement == null ? "" : replacement.slug, pin, asked: askedByUser, replaces: replacement == null ? 0 : replacement.seq, applicability: askedByUser && intent != null ? memoryApplicability.applicabilityOf(provenance.pinIntent) : null }, dir)
+    if (!written) {
+      outcomes.push(refused(index, mnemePaths.isMnemeEnabled() ? "the buffer append failed (a disk error) \u{2014} the fact was NOT stored" : "memory is off \u{2014} nothing was stored"))
+      continue
+    }
+    const after = mnemeBuffer.pendingRows(dir)
+    if (after.length <= before) {
+      outcomes.push(refused(index, "the append did not land (post-write read saw no new row)"))
+      continue
+    }
+    const id = `pending:${after[after.length - 1].ts}`
+    noteRetainedId(text, id)
+    outcomes.push({ index, status: "stored", id, reason: "" })
+  }
+  return outcomes
+}
+
+function historyStarts(dir: string, slug: string): int uses files {
+  const raw = files.read(paths.join(gitRoot.style(), dir, mnemeRetrieval.pageFileForSlug(slug))) catch {
+    return -1
+  }
+  return mnemeRetrieval.historyStartLine(raw.split("\n"))
+}
+
+function recallQuery(query: string, limit: int, dirs: string[], now: int): RecallResult uses files {
+  const cap = limit < 1 ? 1 : limit > 50 ? 50 : limit
+  let hits: RecallHit[] = []
+  let starts: Map<string, int> = new Map()
+  for (const hit of mnemeRetrieval.grepAll(query, dirs, -1)) {
+    if (hit.pending) {
+      hits.push({ id: `pending:${hit.ts}`, label: "pending", slug: mnemeRetrieval.PENDING_SLUG, preview: clip(hit.text), signature: `time=${hit.ts}, source=${hit.source}`, dir: hit.dir })
+      continue
+    }
+    const key = `${hit.dir}\u{0}${hit.slug}`
+    if (!starts.has(key)) {
+      starts.set(key, historyStarts(hit.dir, hit.slug))
+    }
+    const start = starts.get(key) ?? -1
+    if (start >= 0 && hit.line >= start) {
+      continue
+    }
+    const entry = hit.entry
+    if (entry != null) {
+      hits.push({ id: `seq:${entry.seq}`, label: hit.slug.startsWith(mnemeTopicDocs.ARCHIVE_PREFIX) ? "archived" : "consolidated", slug: hit.slug, preview: clip(entry.text), signature: `seq=${entry.seq}, time=${entry.time}, source=${entry.source}`, dir: hit.dir })
+      continue
+    }
+    hits.push({ id: `doc:${hit.slug}:${hit.line}`, label: "consolidated", slug: hit.slug, preview: clip(hit.text.trim()), signature: `doc=${hit.slug} line=${hit.line}`, dir: hit.dir })
+  }
+  if (hits.length == 0 || regex.test(PLAIN_WORDS, query)) {
+    let pool = mnemeLookup.candidates(dirs)
+    for (const dir of dirs) {
+      const pins = mnemeUsage.readPins(dir).map(pin => pin.seq)
+      for (const doc of mnemeLibrary.listArchiveDocs(dir)) {
+        for (const section of doc.sections) {
+          for (const entry of section.entries) {
+            pool.push({ id: `seq:${entry.seq}`, text: entry.text, signature: mnemeTopicDocs.serializeSignature(entry), slug: recallSlug(doc), dir, seq: entry.seq, pending: false, time: entry.time, pinned: pins.includes(entry.seq), kind: "fact", useCount: 0 })
+          }
+        }
+      }
+    }
+    let byId: Map<string, RecallHit> = new Map()
+    for (const hit of pool) {
+      const m = regex.find(PENDING_FIELDS, hit.signature, 0)
+      const signature = hit.pending && m != null ? `time=${regex.group(m, hit.signature, 1) ?? ""}, source=${regex.group(m, hit.signature, 2) ?? ""}` : trimAngles(hit.signature)
+      byId.set(hit.id, { id: hit.id, label: hit.pending ? "pending" : hit.slug.startsWith(mnemeTopicDocs.ARCHIVE_PREFIX) ? "archived" : "consolidated", slug: hit.pending ? mnemeRetrieval.PENDING_SLUG : hit.slug, preview: clip(hit.text), signature, dir: hit.dir })
+    }
+    for (const hit of hits) {
+      byId.set(hit.id, hit)
+    }
+    let ordered: RecallHit[] = []
+    for (const id of mnemeLookup.fuseRecallRankings(query, pool, hits.map(hit => hit.id), now)) {
+      const hit = byId.get(id)
+      if (hit != null) {
+        ordered.push(hit)
+      }
+    }
+    hits = ordered
+  }
+  const lowered = query.toLowerCase()
+  let catalog: CatalogRow[] = []
+  for (const dir of dirs) {
+    for (const doc of mnemeLibrary.listTopicDocs(dir)) {
+      if (catalog.length < 6 && (doc.slug.includes(lowered) || doc.summary.toLowerCase().includes(lowered))) {
+        catalog.push({ slug: doc.slug, summary: doc.summary })
+      }
+    }
+  }
+  let kept: RecallHit[] = []
+  let beyond = 0
+  let records = 0
+  let lines = 0
+  for (const hit of hits) {
+    if (hit.id.startsWith("doc:")) {
+      if (lines < cap) {
+        kept.push(hit)
+      }
+      lines += 1
+    } else if (records < cap) {
+      kept.push(hit)
+      records += 1
+    } else {
+      beyond += 1
+    }
+  }
+  return { hits: kept, elidable: hits.length == 0, catalog, cutHits: beyond }
+}
+
+function trimAngles(signature: string): string {
+  let out = signature
+  if (out.startsWith("<")) {
+    out = out.slice(1)
+  }
+  if (out.endsWith(">")) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out
+}
+
+function gradedDocLine(line: string, dir: string): string uses files {
+  if (line.trim() == "") {
+    return line
+  }
+  const entry = mnemeTopicDocs.parseEntryLine(line.trim())
+  return `${entry == null ? memoryEvidence.STRUCTURE_GRADE : memoryEvidence.recordGrade(`seq:${entry.seq}`, entry.source, dir)} ${line}`
+}
+
+function notFound(id: string, note: string): MemoryReadResult {
+  return { found: false, id, content: "", renderedContent: "", slug: "", note, footnotes: {} }
+}
+
+function readSeq(id: string, seq: int, dirs: string[], sessions: ledger.Entry[]): MemoryReadResult uses files {
+  for (const dir of dirs) {
+    for (const doc of allDocs(dir)) {
+      const slug = recallSlug(doc)
+      const raw = files.read(paths.join(gitRoot.style(), dir, mnemeRetrieval.pageFileForSlug(slug))) catch {
+        continue
+      }
+      const lines = raw.split("\n")
+      let at = -1
+      for (let i = 0; i < lines.length; i += 1) {
+        if (lines[i].includes(`<seq=${seq},`)) {
+          at = i
+          break
+        }
+      }
+      if (at < 0) {
+        continue
+      }
+      const row = mnemeTopicDocs.parseEntryLine(lines[at].trim())
+      const footnotes: mnemeFootnotes.Footnotes = row == null ? {} : mnemeFootnotes.footnotesOf(row, sessions)
+      const rowLine = lines[at]
+      const grade = memoryEvidence.recordGrade(id, row == null ? "" : row.source, dir)
+      let heading = doc.slug
+      for (let i = at - 1; i >= 0; i -= 1) {
+        if (lines[i].startsWith("## ")) {
+          heading = lines[i].slice(3)
+          break
+        }
+      }
+      const breadcrumb = `doc:${slug} \u{203a} ${heading}`
+      if (rowLine.length > DOC_RENDER_BUDGET_CHARS) {
+        return { found: true, id, slug: doc.slug, content: `${rowLine.slice(0, DOC_RENDER_BUDGET_CHARS)}\u{2026}`, renderedContent: `${grade} ${rowLine.slice(0, DOC_RENDER_BUDGET_CHARS)}\u{2026}`, note: `this row alone is ${rowLine.length} chars \u{2014} past the ${DOC_RENDER_BUDGET_CHARS}-char render budget, the FULL row cannot be shown, and amend stays locked for seq ${seq}; ${breadcrumb}`, footnotes }
+      }
+      const start = mnemeRetrieval.historyStartLine(lines)
+      const by = row == null ? null : row.supersededBy
+      const inHistory = (start >= 0 && at + 1 >= start) || by != null
+      const note = inHistory ? `this row is history, not the current record${by != null ? ` \u{2014} superseded by seq:${by}; read or correct seq:${by} instead` : ""}; ${breadcrumb}` : `full record read \u{2014} amend is now unlocked for this seq; ${breadcrumb}`
+      return { found: true, id, slug: doc.slug, content: rowLine, renderedContent: `${grade} ${rowLine}`, note, footnotes }
+    }
+  }
+  return notFound(id, `seq ${seq} is not live in this library (it may be history \u{2014} recall again)`)
+}
+
+function readDoc(id: string, slug: string, dirs: string[]): MemoryReadResult uses files {
+  for (const dir of dirs) {
+    const result = mnemeRetrieval.readDocLines(slug, dir)
+    if (result == null) {
+      continue
+    }
+    const lines = result.content.split("\n")
+    let used = 0
+    let total = 0
+    for (const line of lines) {
+      total += gradedDocLine(line, dir).length + 1
+    }
+    const clipped = total > DOC_RENDER_BUDGET_CHARS
+    let kept: string[] = []
+    for (const line of lines) {
+      const chars = gradedDocLine(line, dir).length + 1
+      if (clipped && used + chars > DOC_RENDER_BUDGET_CHARS) {
+        break
+      }
+      kept.push(line)
+      used += chars
+    }
+    const content = kept.join("\n")
+    const rendered = kept.map(line => gradedDocLine(line, dir)).join("\n")
+    if (!clipped) {
+      return { found: true, id, slug, content, renderedContent: rendered, note: "", footnotes: {} }
+    }
+    let dropped: int[] = []
+    for (const line of lines.slice(kept.length)) {
+      const entry = mnemeTopicDocs.parseEntryLine(line)
+      if (entry != null && entry.supersededBy == null && !dropped.includes(entry.seq)) {
+        dropped.push(entry.seq)
+      }
+    }
+    const named = dropped.length == 0 ? "no live rows" : `${dropped.slice(0, 12).map(seq => `seq:${seq}`).join(", ")}${dropped.length > 12 ? ` \u{2026} and ${dropped.length - 12} more` : ""}`
+    return { found: true, id, slug, content, renderedContent: rendered, note: `TRUNCATED: the doc is ${result.content.length} chars, past the ${DOC_RENDER_BUDGET_CHARS}-char render budget \u{2014} showing lines 1\u{2013}${kept.length} of ${lines.length}. DROPPED ${lines.length - kept.length} line(s) carrying ${dropped.length} live row(s): ${named}. Dropped rows are NOT marked seen \u{2014} read one with read:"seq:<n>" before amending it`, footnotes: {} }
+  }
+  return notFound(id, `no topic page '${slug}'`)
+}
+
+function readPending(id: string, dirs: string[]): MemoryReadResult uses files {
+  const ts = id.slice(8)
+  for (const dir of dirs) {
+    for (const row of mnemeBuffer.pendingRows(dir)) {
+      if (row.ts != ts) {
+        continue
+      }
+      const was = row.history
+      const history = was == null ? "" : `\n  history: replaced pending:${was.ts} \u{2014} ${was.text}`
+      const content = `${row.text} [unconsolidated, ${row.ts}, ${row.source}]${history}`
+      return { found: true, id, slug: "", content, renderedContent: `${memoryEvidence.recordGrade(id, row.source, dir)} ${content}`, note: "full record read \u{2014} amend is now unlocked for this pending row", footnotes: {} }
+    }
+  }
+  return notFound(id, "that pending row is gone (consolidated, struck or never existed) \u{2014} recall again")
+}
+
+function readMemoryRecord(id: string, dirs: string[], sessions: ledger.Entry[]): MemoryReadResult uses files {
+  if (id.startsWith("seq:")) {
+    const seq = int(id.slice(4))
+    if (seq != null) {
+      return readSeq(id, seq, dirs, sessions)
+    }
+  }
+  if (id.startsWith("ledger:")) {
+    const ordinal = int(id.slice(7))
+    for (const s of sessions) {
+      if (ordinal != null && s.ordinal == ordinal) {
+        return { found: true, id, slug: "", content: mnemeFootnotes.renderLedgerEntry(s, sessions.length), renderedContent: "", note: "", footnotes: {} }
+      }
+    }
+    return notFound(id, sessions.length == 0 ? "the ledger has no session yet" : `no session ${ordinal ?? 0} in the ledger (${sessions.length} so far)`)
+  }
+  if (id.startsWith("pending:")) {
+    return readPending(id, dirs)
+  }
+  let slug = id
+  if (id.startsWith("doc:")) {
+    let end = 4
+    while (end < id.length && ((id[end] >= "a" && id[end] <= "z") || (id[end] >= "0" && id[end] <= "9") || id[end] == "-")) {
+      end += 1
+    }
+    slug = id.slice(4, end)
+  }
+  if (slug != "") {
+    return readDoc(id, slug, dirs)
+  }
+  return notFound(id, "unrecognized id \u{2014} use seq:<n>, doc:<slug>, pending:<ts>, or ledger:<ordinal>")
+}

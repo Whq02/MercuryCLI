@@ -1,0 +1,273 @@
+const ZERO: float = 0
+const ONE: float = 1
+type RecordEntry = { id: string, seq: int, kind: "rule" | "fact" | "pending", asked: bool, text: string }
+
+type ContradictionCandidate = { entry: RecordEntry, overlap: float, flip: string }
+
+type Analysed = { stems: string[], negatedClauses: string[][], negated: string[], sides: mnemePolarity.Side[], valueWords: string[], labelWords: int, scoped: bool }
+
+type Found = { overlap: float, flip: string }
+
+type Pair = { fresh: Analysed, old: Analysed, share: float }
+
+const CONTRADICTION_OVERLAP_SHARE = 0.75
+const COMPARABLE_LENGTH_RATIO = 0.4
+const NUMBER_FLIP = "a number that differs"
+const VALUE_FLIP = "a value that differs"
+const NEGATION_FLIP = "a negation"
+const VALUE_PREDICATES = ["is", "are", "was", "were", "has", "have", "had", "holds", "hold", "contains", "contain", "runs", "run", "lives", "live"]
+const NEGATION_WORDS = ["not", "never", "no", "none", "nothing", "neither", "nor", "without"]
+const SCOPE_WORDS = ["except", "excepting", "exception", "exceptions", "unless", "when", "whenever", "if", "while", "until", "during"]
+const SCOPE_PHRASES = ["only for", "only when", "only if", "only in", "only on", "only with", "only after", "only before", "only by", "only under", "only during", "only once", "only where", "only while", "apart from", "aside from", "other than", "save for", "in case", "but not", "but only"]
+const IDENTIFIER_MARKERS = ["rule", "rules", "seq", "fact", "facts", "session", "sessions", "line", "lines", "page", "pages", "row", "rows", "issue", "pr", "step", "steps", "item", "items", "id", "number", "no", "ordinal"]
+const LABEL_HEAD = regex.compile("^([^:.!?]+):\\s+\\S", "")
+const CONTEXT_TAIL = regex.compile("\\s*\\(context:[\\s\\S]*\\)\\s*$", "i")
+
+function skipped(): string[] {
+  return NEGATION_WORDS.concat(SCOPE_WORDS, ["only", "but"], mnemePolarity.polarityWords())
+}
+
+function valueWordsOf(text: string): string[] {
+  let out: string[] = []
+  let word = ""
+  const lowered = text.toLowerCase()
+  for (let i = 0; i < lowered.length; i += 1) {
+    const c = lowered[i]
+    if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9")) {
+      word += c
+    } else if (word != "") {
+      out.push(word)
+      word = ""
+    }
+  }
+  if (word != "") {
+    out.push(word)
+  }
+  return out
+}
+
+function labelWordCount(text: string): int {
+  const m = regex.find(LABEL_HEAD, text, 0)
+  const label = m == null ? null : regex.group(m, text, 1)
+  return label == null ? 0 : valueWordsOf(label).length
+}
+
+function negatedClausesOf(text: string): string[][] {
+  let out: string[][] = []
+  for (const clause of mnemeText.clausesOf(text)) {
+    for (let index = 0; index < clause.length; index += 1) {
+      if (!NEGATION_WORDS.includes(clause[index])) {
+        continue
+      }
+      const governed = mnemeText.distinct(mnemeText.contentStemsSkipping(clause.slice(index + 1), skipped()))
+      if (governed.length > 0) {
+        out.push(governed)
+      }
+    }
+  }
+  return out
+}
+
+function isScoped(words: string[]): bool {
+  if (words.some(word => SCOPE_WORDS.includes(word))) {
+    return true
+  }
+  const joined = ` ${words.join(" ")} `
+  return SCOPE_PHRASES.some(phrase => joined.includes(` ${phrase} `))
+}
+
+function analyse(text: string): Analysed {
+  const words = mnemeText.wordsOf(text)
+  const negatedClauses = negatedClausesOf(text)
+  let negated: string[] = []
+  for (const clause of negatedClauses) {
+    negated = negated.concat(clause)
+  }
+  return { stems: mnemeText.distinct(mnemeText.contentStemsSkipping(words, skipped())), negatedClauses, negated: mnemeText.distinct(negated), sides: mnemePolarity.polaritySides(words), valueWords: valueWordsOf(text), labelWords: labelWordCount(text), scoped: isScoped(words) }
+}
+
+function negationFlip(a: Analysed, b: Analysed): bool {
+  return a.negatedClauses.some(clause => clause.every(stem => b.stems.includes(stem)) && clause.some(stem => !b.negated.includes(stem)))
+}
+
+function slotFlip(left: string[], right: string[]): string | null {
+  let changed = -1
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] == right[index]) {
+      continue
+    }
+    if (changed != -1) {
+      return null
+    }
+    changed = index
+  }
+  if (changed < 1 || IDENTIFIER_MARKERS.includes(left[changed - 1])) {
+    return null
+  }
+  let predicate = -1
+  for (let i = changed - 1; i >= 0; i -= 1) {
+    if (VALUE_PREDICATES.includes(left[i])) {
+      predicate = i
+      break
+    }
+  }
+  if (predicate < 1) {
+    return null
+  }
+  const oldValue = left[changed]
+  const newValue = right[changed]
+  if (mnemeText.isNumberWord(oldValue) && mnemeText.isNumberWord(newValue)) {
+    return (int(oldValue) ?? -1) == (int(newValue) ?? -2) ? null : NUMBER_FLIP
+  }
+  const article = left[changed - 1] == "the" || left[changed - 1] == "a" || left[changed - 1] == "an"
+  const prep = article ? changed >= 2 ? left[changed - 2] : "" : left[changed - 1]
+  return prep == "from" || prep == "in" ? VALUE_FLIP : null
+}
+
+function valueFlip(a: Analysed, b: Analysed): string | null {
+  const left = a.valueWords
+  const right = b.valueWords
+  if (left.length == right.length) {
+    return slotFlip(left, right)
+  }
+  const shorter = left.length < right.length ? left : right
+  const longer = left.length < right.length ? right : left
+  const label = left.length < right.length ? b.labelWords : a.labelWords
+  if (label == 0 || longer.length - label != shorter.length) {
+    return null
+  }
+  return slotFlip(shorter, longer.slice(label))
+}
+
+function factOf(text: string): string {
+  const m = regex.find(CONTEXT_TAIL, text, 0)
+  return m == null ? text : text.slice(0, m.start)
+}
+
+function flipOf(a: Analysed, b: Analysed): string | null {
+  if (negationFlip(a, b) || negationFlip(b, a)) {
+    return NEGATION_FLIP
+  }
+  const polarity = mnemePolarity.flippedPolarity(a.sides, b.sides)
+  return polarity != null ? polarity : valueFlip(a, b)
+}
+
+function shareOfShorter(a: string[], b: string[]): float {
+  if (a.length < 2 || b.length < 2) {
+    return ZERO
+  }
+  return a.length <= b.length ? mnemeText.containment(a, b) : mnemeText.containment(b, a)
+}
+
+function comparableLength(a: string[], b: string[]): bool {
+  const shorter = a.length < b.length ? a.length : b.length
+  const longer = a.length < b.length ? b.length : a.length
+  const wide: float = longer
+  return shorter >= 2 && shorter / wide >= COMPARABLE_LENGTH_RATIO
+}
+
+function shareOf(a: string[], b: string[]): float {
+  return comparableLength(a, b) ? shareOfShorter(a, b) : mnemeText.jaccard(a, b)
+}
+
+function restates(candidate: string, existing: string): bool {
+  const fresh = mnemeText.sentencesOf(factOf(candidate)).filter(s => mnemeText.normalisedText(s) != "")
+  const old = mnemeText.sentencesOf(factOf(existing)).filter(s => mnemeText.normalisedText(s) != "")
+  if (fresh.length == 0 || old.length == 0) {
+    return false
+  }
+  const part = fresh.length <= old.length ? fresh : old
+  const whole = fresh.length <= old.length ? old : fresh
+  return part.every(p => whole.some(w => mnemeText.normalisedText(w) == mnemeText.normalisedText(p) && valueFlip(analyse(p), analyse(w)) == null))
+}
+
+function contradictionBetween(candidateText: string, existingText: string): Found | null {
+  const candidate = factOf(candidateText)
+  const existing = factOf(existingText)
+  if (restates(candidate, existing)) {
+    return null
+  }
+  const fresh = analyse(candidate)
+  const old = analyse(existing)
+  const wholeShare = shareOf(fresh.stems, old.stems)
+  let pairs: Pair[] = [{ fresh, old, share: wholeShare }]
+  const freshSentences = mnemeText.sentencesOf(candidate)
+  const oldSentences = mnemeText.sentencesOf(existing)
+  if (freshSentences.length > 1 || oldSentences.length > 1) {
+    const freshUnits = freshSentences.map(analyse)
+    for (const sentence of oldSentences) {
+      const oldUnit = analyse(sentence)
+      for (const freshUnit of freshUnits) {
+        pairs.push({ fresh: freshUnit, old: oldUnit, share: comparableLength(freshUnit.stems, oldUnit.stems) ? shareOfShorter(freshUnit.stems, oldUnit.stems) : wholeShare })
+      }
+    }
+  }
+  let best: Found | null = null
+  for (const pair of pairs) {
+    if (pair.fresh.scoped || pair.old.scoped) {
+      continue
+    }
+    const flip = flipOf(pair.fresh, pair.old)
+    if (flip == null) {
+      continue
+    }
+    const overlap = flip == VALUE_FLIP || flip == NUMBER_FLIP ? ONE : pair.share
+    if (overlap < CONTRADICTION_OVERLAP_SHARE) {
+      continue
+    }
+    if (best == null || overlap > best.overlap) {
+      best = { overlap, flip }
+    }
+  }
+  return best
+}
+
+function recordEntries(dir: string): RecordEntry[] uses files {
+  const pins = mnemeUsage.readPins(dir)
+  let out: RecordEntry[] = []
+  for (const doc of mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir))) {
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        const pin = pins.find(p => p.seq == entry.seq)
+        out.push({ id: `seq:${entry.seq}`, seq: entry.seq, kind: pin != null ? "rule" : "fact", asked: pin != null && (pin.asked ?? false), text: entry.text })
+      }
+    }
+  }
+  for (const row of mnemeBuffer.pendingRows(dir)) {
+    out.push({ id: `pending:${row.ts}`, seq: -1, kind: (row.pin ?? false) ? "rule" : "pending", asked: row.asked ?? false, text: row.text })
+  }
+  return out
+}
+
+function contradictionCandidates(text: string, dirs: string[], exclude: string[]): ContradictionCandidate[] uses files {
+  let out: ContradictionCandidate[] = []
+  for (const dir of dirs) {
+    for (const entry of recordEntries(dir)) {
+      if (exclude.includes(entry.id)) {
+        continue
+      }
+      const found = contradictionBetween(text, entry.text)
+      if (found != null) {
+        out.push({ entry, overlap: found.overlap, flip: found.flip })
+      }
+    }
+  }
+  out.sort((a, b) => a.overlap > b.overlap ? -1 : a.overlap < b.overlap ? 1 : 0)
+  return out
+}
+
+function entryName(entry: RecordEntry): string {
+  if (entry.kind == "rule") {
+    return entry.seq < 0 ? "a pinned rule" : `rule ${entry.seq}`
+  }
+  return entry.kind == "fact" ? `fact ${entry.seq}` : "a pending fact"
+}
+
+function conflictReason(candidate: ContradictionCandidate): string {
+  const entry = candidate.entry
+  const head = `conflicts with ${entryName(entry)}: "${mnemeText.firstWords(factOf(entry.text), 8)}"`
+  if (entry.kind == "rule") {
+    return `${head} \u{2014} a pinned rule stands until the user changes it: ${prompts.USER_ASKED_RULE_ROAD}; if both are true, retain it again with the difference stated (when, where, which)`
+  }
+  return `${head}: ask the user which is true; on their word, Correct ${entry.id} with their reason, or retain both with the difference stated (when, where, which)`
+}

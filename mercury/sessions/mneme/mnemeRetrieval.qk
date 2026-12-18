@@ -1,0 +1,117 @@
+type GrepPage = { slug: string, lines: string[], dir: string }
+
+type GrepHit = { slug: string, line: int, text: string, dir: string, pending: bool, ts: string, source: string, entry?: mnemeTopicDocs.MnemeEntry }
+
+type LineAt = { page: int, line: int }
+
+type ReadLines = { slug: string, from: int, to: int, content: string }
+
+const PENDING_SLUG = "(recent)"
+
+function pageFileForSlug(slug: string): string {
+  return slug.startsWith(mnemeTopicDocs.ARCHIVE_PREFIX) ? mnemeTopicDocs.archiveFileName(slug.slice(mnemeTopicDocs.ARCHIVE_PREFIX.length)) : mnemeTopicDocs.docFileName(slug)
+}
+
+function libraryGrepPages(dir: string): GrepPage[] uses files {
+  let pages: GrepPage[] = []
+  for (const page of mnemeLibrary.listTopicPages(dir)) {
+    pages.push({ slug: page.doc.slug, lines: page.raw.split("\n"), dir })
+  }
+  for (const page of mnemeLibrary.listArchivePages(dir)) {
+    pages.push({ slug: `${mnemeTopicDocs.ARCHIVE_PREFIX}${page.doc.slug}`, lines: page.raw.split("\n"), dir })
+  }
+  return pages
+}
+
+function lineMatches(re: regex.Regex | null, literal: string, line: string): bool {
+  return re == null ? line.toLowerCase().includes(literal) : regex.test(re, line)
+}
+
+function patternOf(pattern: string): regex.Regex | null {
+  if (regex.escape(pattern) == pattern) {
+    return null
+  }
+  const re = regex.compile(pattern, "i") catch {
+    return null
+  }
+  return re
+}
+
+function matchingLines(pattern: string, pages: string[][], room: int): LineAt[] {
+  const re = patternOf(pattern)
+  const literal = pattern.toLowerCase()
+  let hits: LineAt[] = []
+  for (let page = 0; page < pages.length; page += 1) {
+    const lines = pages[page]
+    for (let line = 0; line < lines.length && (room < 0 || hits.length < room); line += 1) {
+      if (lineMatches(re, literal, lines[line])) {
+        hits.push({ page, line })
+      }
+    }
+  }
+  return hits
+}
+
+function grepLibrary(pattern: string, dirs: string[], room: int): GrepHit[] uses files {
+  let pages: GrepPage[] = []
+  for (const dir of dirs) {
+    pages = pages.concat(libraryGrepPages(dir))
+  }
+  let out: GrepHit[] = []
+  for (const at of matchingLines(pattern, pages.map(page => page.lines), room)) {
+    const page = pages[at.page]
+    const line = page.lines[at.line]
+    let hit: GrepHit = { slug: page.slug, line: at.line + 1, text: line.slice(0, 240), dir: page.dir, pending: false, ts: "", source: "" }
+    const entry = mnemeTopicDocs.parseEntryLine(line.trim())
+    if (entry != null) {
+      hit.entry = entry
+    }
+    out.push(hit)
+  }
+  return out
+}
+
+function grepPending(pattern: string, dirs: string[], room: int): GrepHit[] uses files {
+  let rows: mnemeBuffer.MnemeObservation[] = []
+  let homes: string[] = []
+  for (const dir of dirs) {
+    for (const row of mnemeBuffer.pendingRows(dir)) {
+      rows.push(row)
+      homes.push(dir)
+    }
+  }
+  let out: GrepHit[] = []
+  for (const at of matchingLines(pattern, [rows.map(row => row.text)], room)) {
+    const r = rows[at.line]
+    out.push({ slug: PENDING_SLUG, line: at.line + 1, text: r.text.slice(0, 200), dir: homes[at.line], pending: true, ts: r.ts, source: r.source })
+  }
+  return out
+}
+
+function grepAll(pattern: string, dirs: string[], room: int): GrepHit[] uses files {
+  const docHits = grepLibrary(pattern, dirs, room)
+  const pending = grepPending(pattern, dirs, room).filter(h => !docHits.some(d => d.text.includes(h.text)))
+  const all = docHits.concat(pending)
+  return room < 0 ? all : all.slice(0, room)
+}
+
+function headingLine(line: string): bool {
+  return line.startsWith("##") && line.length > 2 && (line[2] == " " || line[2] == "\t")
+}
+
+function readDocLines(slug: string, dir: string): ReadLines | null uses files {
+  const raw = files.read(paths.join(gitRoot.style(), dir, pageFileForSlug(slug))) catch {
+    return null
+  }
+  const lines = raw.split("\n")
+  return { slug, from: 1, to: lines.length, content: lines.join("\n") }
+}
+
+function historyStartLine(lines: string[]): int {
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].startsWith("##") && lines[i].slice(2).trim().toLowerCase() == "history") {
+      return i + 1
+    }
+  }
+  return -1
+}

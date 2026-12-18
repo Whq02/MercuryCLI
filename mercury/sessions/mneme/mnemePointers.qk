@@ -1,0 +1,96 @@
+type PointerResult = { pointers: ledgerPointers.MemoryPointer[], elidable: bool, catalog: memoryVerbs.CatalogRow[], found: int, cutStale: int, limit: int }
+
+type LiveRow = { entry: mnemeTopicDocs.MnemeEntry, slug: string, heading: string }
+
+const POINTER_LIMIT = 20
+const POINTER_DEFAULT_LIMIT = 12
+const LEDGER_WORDS = regex.compile("\\bledger\\b|\\b(?:session|handoff)s?\\s*#?\\d+\\b", "i")
+const LEDGER_RECENT = regex.compile("\\b(?:last|latest|previous|recent|prior)\\s+(?:session|handoff)s?\\b", "i")
+const LEDGER_HEAD = regex.compile("^(?:the\\s+)?(?:(?:last|latest|previous|recent)\\s+(?:session|handoff)s?\\b|sessions?\\s+(?:handoffs?|notes?|history)\\b|handoffs?\\s+notes?\\b)", "i")
+const LEDGER_VERB = regex.compile("^(?:(?:show|find|read|open|list|search|recall|summari[sz]e)\\s+(?:(?:me|the|a|all|our|my|last|latest|previous|recent)\\s+)*(?:sessions?|handoffs?)\\b|(?:which|what)\\s+(?:(?:previous|last|recent)\\s+)?(?:session|handoff)\\b|handoffs?(?:\\s+(?:for|from|of|about)\\b|$)|sessions?$)", "i")
+
+function liveRows(dir: string): Map<int, LiveRow> uses files {
+  let out: Map<int, LiveRow> = new Map()
+  for (const doc of memoryVerbs.allDocs(dir)) {
+    const slug = memoryVerbs.recallSlug(doc)
+    for (const s of doc.sections) {
+      for (const e of s.entries) {
+        out.set(e.seq, { entry: e, slug, heading: s.heading })
+      }
+    }
+  }
+  return out
+}
+
+function wantsLedger(query: string): bool {
+  const trimmed = query.trim()
+  return regex.test(LEDGER_WORDS, query) || regex.test(LEDGER_RECENT, query) || regex.test(LEDGER_HEAD, trimmed) || regex.test(LEDGER_VERB, trimmed)
+}
+
+function factPointer(hit: memoryVerbs.RecallHit, ms: ledgerPointers.Matcher[], sessions: ledger.Entry[]): ledgerPointers.MemoryPointer | null uses files {
+  if (hit.label == "pending") {
+    const ts = hit.id.slice(8)
+    for (const row of mnemeBuffer.pendingRows(hit.dir)) {
+      if (row.ts != ts) {
+        continue
+      }
+      const ordinal = mnemeFootnotes.sessionOrdinal(mnemeFootnotes.sessionOfSource(row.source), sessions)
+      let footnotes: mnemeFootnotes.Footnotes = {}
+      if (ordinal != null) {
+        footnotes.session = ordinal
+      }
+      return { id: hit.id, title: `pending \u{b7} ${row.topicHint ?? "general"} \u{b7} ${ledgerPointers.day(row.ts)} \u{b7} ${row.source} \u{b7} ${ledgerPointers.matchesLine(ledgerPointers.matchedWords(row.text, ms))}`, kind: "fact", footnotes, source: { kind: "pending", source: row.source, time: row.ts, page: "", heading: "", grade: memoryEvidence.recordGrade(hit.id, row.source, hit.dir), library: hit.dir }, status: "unconsolidated" }
+    }
+    return null
+  }
+  if (!hit.id.startsWith("seq:")) {
+    return null
+  }
+  const seq = int(hit.id.slice(4)) ?? -1
+  const row = liveRows(hit.dir).get(seq)
+  if (row == null) {
+    return null
+  }
+  const entry = row.entry
+  const pinned = mnemeUsage.readPins(hit.dir).some(pin => pin.seq == seq)
+  return { id: hit.id, title: `${row.slug} \u{203a} ${row.heading} \u{b7} ${ledgerPointers.day(entry.time)} \u{b7} ${entry.source} \u{b7} ${ledgerPointers.matchesLine(ledgerPointers.matchedWords(entry.text, ms))}`, kind: pinned ? "ruling" : "fact", footnotes: mnemeFootnotes.footnotesOf(entry, sessions), source: { kind: "entry", source: entry.source, time: entry.time, page: row.slug, heading: row.heading, grade: memoryEvidence.recordGrade(hit.id, entry.source, hit.dir), library: hit.dir }, status: "current" }
+}
+
+function searchPointers(query: string, limit: int, dirs: string[], sessions: ledger.Entry[], now: int): PointerResult uses files {
+  const cap = limit < 1 ? 1 : limit > POINTER_LIMIT ? POINTER_LIMIT : limit
+  const recall = memoryVerbs.recallQuery(query, cap, dirs, now)
+  const ms = ledgerPointers.matchers(query)
+  let facts: ledgerPointers.MemoryPointer[] = []
+  let seen: string[] = []
+  for (const hit of recall.hits) {
+    if (seen.includes(hit.id)) {
+      continue
+    }
+    const pointer = factPointer(hit, ms, sessions)
+    if (pointer == null) {
+      continue
+    }
+    seen.push(pointer.id)
+    facts.push(pointer)
+  }
+  const ledgerHits = ledgerPointers.ledgerPointers(query, sessions, 5)
+  const pointers = wantsLedger(query) ? ledgerHits.concat(facts) : facts.concat(ledgerHits)
+  const offered = pointers.slice(0, cap)
+  return { pointers: offered, elidable: pointers.length == 0, catalog: recall.catalog, found: pointers.length + recall.cutHits, cutStale: 0, limit: cap }
+}
+
+function limitCutLine(result: PointerResult): string | null {
+  if (result.found <= result.pointers.length) {
+    return null
+  }
+  const left = result.found - result.pointers.length
+  const stale = result.cutStale > 0 ? `, ${result.cutStale} of the ${left} left out stale` : ""
+  const remedy = result.limit >= POINTER_LIMIT ? `the limit is at its most (${POINTER_LIMIT}): narrow the words, or open a whole page with read:"doc:<slug>"` : "narrow the words or raise the limit"
+  return `${result.pointers.length} of ${result.found} hits shown${stale}; ${remedy}`
+}
+
+function renderPointerLine(p: ledgerPointers.MemoryPointer): string uses files {
+  const notes = mnemeFootnotes.renderFootnotes(p.footnotes)
+  const grade = p.source.grade != "" ? p.source.grade : memoryEvidence.memoryGrade({ id: p.id, source: p.source.source, kind: p.kind, pinned: false, asked: false, pending: p.source.kind == "pending", dir: p.source.library })
+  return `- [${p.id}] ${grade} ${p.kind} \u{b7} ${p.title}${notes == "" ? "" : ` {${notes}}`}`
+}
