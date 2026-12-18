@@ -201,7 +201,7 @@ door function save(name: string): int uses files, screen, clock, secrets, networ
   return store(id, key)
 }
 
-type Slot = { kind: string, label: string, identity: string, active: bool, tail?: string, expired?: bool, note?: string, ranked?: bool }
+type Slot = { kind: string, label: string, identity: string, active: bool, tail?: string, fingerprint?: string, expired?: bool, note?: string, ranked?: bool }
 
 type Outcome = { note: string, mutated: bool }
 
@@ -225,13 +225,13 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
     const sends = minted != null && !expired && !env
     let ranked: Slot[] = []
     if (env && variable != null) {
-      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), ranked: true })
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named), ranked: true })
     }
     if (minted != null) {
-      ranked.push({ kind: "oauth", label: "OAuth-minted key", identity: openrouterAccounts.mintedWords(), active: sends, tail: credentialIdentity.maskedKeyTail(minted), expired, note: expired ? openrouterAccounts.mintedExpiry() : env ? SHADOWED_BY_ENV : null, ranked: true })
+      ranked.push({ kind: "oauth", label: "OAuth-minted key", identity: openrouterAccounts.mintedWords(), active: sends, tail: credentialIdentity.maskedKeyTail(minted), fingerprint: credentialIdentity.credentialFingerprint(minted), expired, note: expired ? openrouterAccounts.mintedExpiry() : env ? SHADOWED_BY_ENV : null, ranked: true })
     }
     if (saved) {
-      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the OAuth-minted key wins" : null, ranked: true })
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the OAuth-minted key wins" : null, ranked: true })
     }
     return ranked
   }
@@ -240,13 +240,13 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
     const sends = kimi.held && !kimi.expired
     let ranked: Slot[] = []
     if (env && variable != null) {
-      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), ranked: true })
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named), ranked: true })
     }
     if (kimi.held) {
       ranked.push({ kind: "subscription", label: moonshotAccounts.KIMI_SIGN_IN_LABEL, identity: identityWords.signInWords("moonshot", "oauth", "", identityWords.kimiHostWords(moonshotAccounts.moonshotLoginRegion())), active: sends && !env, expired: kimi.expired, note: kimi.expired ? moonshotAccounts.KIMI_EXPIRED_NOTE : env ? SHADOWED_BY_ENV : null, ranked: true })
     }
     if (saved) {
-      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the Kimi sign-in wins" : null, ranked: true })
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the Kimi sign-in wins" : null, ranked: true })
     }
     return ranked
   }
@@ -255,13 +255,13 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
     const sends = hub.held && !hub.expired
     let ranked: Slot[] = []
     if (env && variable != null) {
-      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), ranked: true })
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named), ranked: true })
     }
     if (hub.held) {
       ranked.push({ kind: "subscription", label: "OAuth", identity: identityWords.signInWords("huggingface", "oauth", huggingfaceAccounts.huggingfaceOauthIdentity()?.username ?? "", ""), active: sends && !env, expired: hub.expired, note: hub.expired ? huggingfaceAccounts.HUGGINGFACE_EXPIRED_NOTE : env ? SHADOWED_BY_ENV : null, ranked: true })
     }
     if (saved) {
-      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the OAuth sign-in wins" : null, ranked: true })
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the OAuth sign-in wins" : null, ranked: true })
     }
     return ranked
   }
@@ -279,7 +279,7 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
       ranked.push({ kind: "env", label: muse.env, identity: "set in the environment", active: !active, tail: credentialIdentity.maskedKeyTail(secrets.env(muse.env)), note: active ? "Muse Code sign-in selected" : null, ranked: true })
     }
     if (saved) {
-      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !active && muse.env == "", tail: credentialIdentity.maskedKeyTail(stored), note: active ? "Muse Code sign-in selected" : muse.env != "" ? SHADOWED_BY_ENV : null, ranked: true })
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !active && muse.env == "", tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: active ? "Muse Code sign-in selected" : muse.env != "" ? SHADOWED_BY_ENV : null, ranked: true })
     }
     return ranked
   }
@@ -293,10 +293,10 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
       ranked.push({ kind: "subscription", label: nousOauth.NOUS_SIGN_IN_LABEL, identity: accountId != null ? `Nous Portal account ${accountId}` : "Nous Portal account", active: selects && !dead, expired: dead, note: dead ? nousOauth.NOUS_SIGNIN_EXPIRED_LINE : null, ranked: true })
     }
     if (env && variable != null) {
-      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), ranked: true })
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named), ranked: true })
     }
     if (saved) {
-      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !selects, tail: credentialIdentity.maskedKeyTail(stored), note: env ? SHADOWED_BY_ENV : selects ? "Nous Portal sign-in selected" : null, ranked: true })
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !selects, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored), note: env ? SHADOWED_BY_ENV : selects ? "Nous Portal sign-in selected" : null, ranked: true })
     }
     return ranked
   }
@@ -305,7 +305,7 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
   let found: Slot[] = []
   const grok = id == "xai" && plan && xaiOauth.subscribed()
   if (env && variable != null) {
-    found.push({ kind: "env", label: variable, identity: "set in the environment", active: !grok, tail: credentialIdentity.maskedKeyTail(named) })
+    found.push({ kind: "env", label: variable, identity: "set in the environment", active: !grok, tail: credentialIdentity.maskedKeyTail(named), fingerprint: credentialIdentity.credentialFingerprint(named) })
   }
   if (plan && id == "xai") {
     found.push({ kind: "subscription", label: xaiAccounts.GROK_SUBSCRIPTION_LABEL, identity: xaiOauth.readAuthFile().email ?? "", active: grok })
@@ -314,7 +314,7 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
     found.push({ kind: "subscription", label: id == "anthropic" ? "Claude subscription" : openaiAccounts.label(file.planType ?? ""), identity: id == "openai" ? file.email ?? "" : "", active: !env && !keyFirst })
   }
   if (saved) {
-    found.push({ kind: "api-key", label: "API key", identity: "", active: !env && keyFirst && !grok, tail: credentialIdentity.maskedKeyTail(stored) })
+    found.push({ kind: "api-key", label: "API key", identity: "", active: !env && keyFirst && !grok, tail: credentialIdentity.maskedKeyTail(stored), fingerprint: credentialIdentity.credentialFingerprint(stored) })
   }
   return found
 }

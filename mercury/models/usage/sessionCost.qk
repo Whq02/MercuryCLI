@@ -77,8 +77,7 @@ function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int) u
     return
   }
   const model = pricingModel(requested, reply.served)
-  const sentOn = catch spendCredential.costCredential(model)
-  const credential = sentOn.ok ? sentOn.value : null
+  const credential = spendCredential.costCredential(model)
   const price = catch modelCost.priceRequest(model, usage, null)
   if (price.ok) {
     const settled = catch addToTotalSessionCost(price.value.costUSD, usage, model, price.value.basis, credential, null)

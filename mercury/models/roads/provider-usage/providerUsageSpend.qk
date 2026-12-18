@@ -14,11 +14,8 @@ function sessionRows(): modelSpendFacts.ModelSpendRowV1[] {
   return modelSpendFacts.sessionModelSpendRows()
 }
 
-function routeCredential(route: string): string | null fails spendCredential.NotYet {
-  if (route == "unrecognised") {
-    return null
-  }
-  fail spendCredential.NotYet { asked: "providerIdentityLine.familySpendCredential" }
+function routeCredential(route: string): string | null {
+  return route == "unrecognised" ? null : spendCredential.familySpendCredential(route)
 }
 
 function on(route: string, model: string): bool {
@@ -62,8 +59,7 @@ function withoutRecorded(rows: modelSpendFacts.ModelSpendRowV1[]): modelSpendFac
 
 function spendForRoute(route: string): providerUsage.ProviderSessionSpend {
   const rows = sessionRows()
-  const read = catch routeCredential(route)
-  const credential = read.ok ? read.value : null
+  const credential = routeCredential(route)
   let spend = laneSpend(rows.filter(row => row.sentOn == credential), route)
   if (credential == null) {
     return spend
@@ -122,8 +118,7 @@ function sessionSpendByModel(modelSpend: modelSpendFacts.ModelSpendRowV1[] | nul
   if (modelSpend == null) {
     return []
   }
-  const read = catch routeCredential(route)
-  const credential = read.ok ? read.value : null
+  const credential = routeCredential(route)
   const own = modelSpend.filter(row => row.workload == null && row.sentOn == credential && on(route, row.model))
   let out: ModelSessionSpend[] = []
   for (const row of own) {
