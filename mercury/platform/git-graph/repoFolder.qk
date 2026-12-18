@@ -1,0 +1,54 @@
+const NAMED_AT_MOST = 8
+
+type RepoFolder = { state: "ok" | "refused", root: string, folder: string, via: string, note: string }
+
+function hasGitEntry(path: string): bool uses files {
+  const entry = files.stat(path) catch {
+    return false
+  }
+  return entry.kind == "folder" || entry.kind == "file"
+}
+
+function insideRepository(folder: string): bool uses files {
+  const style = filesPath.style()
+  let current = paths.normalize(style, folder)
+  while (true) {
+    if (hasGitEntry(paths.join(style, current, ".git"))) {
+      return true
+    }
+    const parent = paths.dirname(style, current)
+    if (parent == current) {
+      return false
+    }
+    current = parent
+  }
+}
+
+function repositoriesDirectlyBelow(folder: string): string[] uses files {
+  const style = filesPath.style()
+  const entries = files.list(folder) catch {
+    return []
+  }
+  let names: string[] = []
+  for (const entry of entries) {
+    if (entry.kind == "folder" && entry.name != ".git" && hasGitEntry(paths.join(style, paths.join(style, folder, entry.name), ".git"))) {
+      names.push(entry.name)
+    }
+  }
+  return names.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0)
+}
+
+function resolveRepoFolder(folder: string): RepoFolder uses files {
+  if (insideRepository(folder)) {
+    return { state: "ok", root: folder, folder, via: "folder", note: "" }
+  }
+  const below = repositoriesDirectlyBelow(folder)
+  if (below.length == 1) {
+    return { state: "ok", root: paths.join(filesPath.style(), folder, below[0]), folder, via: "below", note: "" }
+  }
+  if (below.length == 0) {
+    return { state: "refused", root: "", folder, via: "", note: prompts.repoFolderNone(folder) }
+  }
+  const named = below.slice(0, NAMED_AT_MOST).join(", ") + (below.length > NAMED_AT_MOST ? ` and ${below.length - NAMED_AT_MOST} more` : "")
+  return { state: "refused", root: "", folder, via: "", note: prompts.repoFolderMany(folder, below.length, named) }
+}

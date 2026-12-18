@@ -18,3 +18,85 @@ function sha256Hex(data: string): string {
   }
   return hex
 }
+
+function rotl32(x: int, n: int): int {
+  return ((x << n) | (x >> (32 - n))) & 0xffffffff
+}
+
+function sha1Digest(message: int[]): int[] {
+  let h0 = 0x67452301
+  let h1 = 0xefcdab89
+  let h2 = 0x98badcfe
+  let h3 = 0x10325476
+  let h4 = 0xc3d2e1f0
+  let padded = message.slice(0)
+  padded.push(0x80)
+  while (padded.length % 64 != 56) {
+    padded.push(0)
+  }
+  const bits = message.length * 8
+  for (let shift = 56; shift >= 0; shift -= 8) {
+    padded.push((bits >> shift) & 0xff)
+  }
+  for (let chunk = 0; chunk < padded.length; chunk += 64) {
+    let w: int[] = []
+    for (let i = 0; i < 16; i += 1) {
+      const at = chunk + i * 4
+      w.push((padded[at] << 24) | (padded[at + 1] << 16) | (padded[at + 2] << 8) | padded[at + 3])
+    }
+    for (let i = 16; i < 80; i += 1) {
+      w.push(rotl32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1))
+    }
+    let a = h0
+    let b = h1
+    let c = h2
+    let d = h3
+    let e = h4
+    for (let i = 0; i < 80; i += 1) {
+      let f = 0
+      let k = 0
+      if (i < 20) {
+        f = (b & c) | ((b ^ 0xffffffff) & d)
+        k = 0x5a827999
+      } else if (i < 40) {
+        f = b ^ c ^ d
+        k = 0x6ed9eba1
+      } else if (i < 60) {
+        f = (b & c) | (b & d) | (c & d)
+        k = 0x8f1bbcdc
+      } else {
+        f = b ^ c ^ d
+        k = 0xca62c1d6
+      }
+      const temp = (rotl32(a, 5) + f + e + k + w[i]) & 0xffffffff
+      e = d
+      d = c
+      c = rotl32(b, 30)
+      b = a
+      a = temp
+    }
+    h0 = (h0 + a) & 0xffffffff
+    h1 = (h1 + b) & 0xffffffff
+    h2 = (h2 + c) & 0xffffffff
+    h3 = (h3 + d) & 0xffffffff
+    h4 = (h4 + e) & 0xffffffff
+  }
+  let out: int[] = []
+  for (const h of [h0, h1, h2, h3, h4]) {
+    out.push((h >> 24) & 0xff)
+    out.push((h >> 16) & 0xff)
+    out.push((h >> 8) & 0xff)
+    out.push(h & 0xff)
+  }
+  return out
+}
+
+function sha1Hex(data: string): string {
+  const digits = "0123456789abcdef"
+  let hex = ""
+  for (const b of sha1Digest(data.bytes())) {
+    hex += digits[b >> 4]
+    hex += digits[b & 15]
+  }
+  return hex
+}

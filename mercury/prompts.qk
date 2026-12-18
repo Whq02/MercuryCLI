@@ -3219,3 +3219,31 @@ function spawnSwitchOff(label: string, command: string): string { return `${labe
 function spawnSwitchTransition(label: string, on: bool, tool: string): string { return `you turned ${label} ${on ? "on" : "off"}: ${tool} ${on ? "is back on" : "has left"} the roster; reasoning restarts on the next turn` }
 function backgroundedLaunchRefusal(kind: string, label: string): string { return `this session is backgrounded \u{2014} ${kind} wait until the operator visits it, until it holds the crewmates-allowed tag (granted by choosing keep-and-background on leave, or the manual-start option), or until the operator turns on ${label} (/config, or the boot menu's Agents section). Keep working on the task single-handed.` }
 function nestedGuideClipped(rest: int, cap: int, path: string): string { return `[the rest of this file, ${rest} characters, was not loaded: a folder guide is loaded up to ${cap} characters; read ${path} for the rest]` }
+
+function repoFolderNone(folder: string): string { return `no git repository at ${folder}, above it, or directly below it \u{2014} pass cwd naming a repository folder` }
+
+function repoFolderMany(folder: string, count: int, named: string): string { return `${folder} is not inside a git repository and holds ${count} repositories directly below it: ${named} \u{2014} pass cwd naming one` }
+
+function gitNoCommitIdentity(missing: string): string { return `no commit identity here (${missing} unset): apply would commit as git's guessed identity \u{2014} the operator sets one with git config if the author matters; do not invent one` }
+
+const GIT_COMMIT_SCOPE_NEEDS_REF = "scope 'commit' needs ref (a sha)"
+
+const GIT_RANGE_SCOPE_NEEDS_REF = "scope 'range' needs ref 'A..B'"
+
+function gitCommandFailed(command: string, what: string): string { return `git ${command} failed for ${what}` }
+
+function gitNoCommit(sha: string): string { return `no commit '${sha}' here` }
+
+function gitNoMergeBase(a: string, b: string): string { return `no merge base between '${a}' and '${b}'` }
+
+const GIT_WORKTREE_LIST_FAILED = "git worktree list failed"
+
+function gitStagesFailed(code: int): string { return `git cat-file failed reading conflict stages (${code})` }
+
+function gitRefNotCommit(ref: string): string { return `ref '${ref}' does not resolve to a commit here` }
+
+function gitPathNotAtRef(path: string, ref: string): string { return `'${path}' does not exist at ${ref} (check the path as of that ref)` }
+
+function gitNotATree(spec: string): string { return `'${spec}' does not resolve to a tree (bad ref, or the path is a file/absent at that ref)` }
+
+function gitCannotCompare(base: string, head: string): string { return `cannot compare '${base}...${head}' \u{2014} check both refs resolve here` }

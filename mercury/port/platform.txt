@@ -183,3 +183,7 @@ src/platform/files/sqliteTargetPreview.ts -> mercury/platform/files/sqliteTarget
 src/platform/primitives/uuid.ts -> mercury/platform/primitives/uuid.qk
 src/platform/product/artifactIdentity.ts -> mercury/platform/product/artifactIdentity.qk
 src/platform/files/scratchpad.ts -> mercury/platform/files/scratchpad.qk (sweepScratchpadDir added)
+src/platform/git-graph/contracts.ts -> mercury/platform/git-graph/gitGraphContracts.qk
+src/platform/git-graph/repoFolder.ts -> mercury/platform/git-graph/repoFolder.qk
+src/platform/git-graph/observe.ts -> mercury/platform/git-graph/observe.qk (each reading gives a record of the value or today's unavailable note; conflict stages read one object a call)
+src/platform/git-graph/conflictRegionStore.ts -> mercury/platform/git-graph/conflictRegionStore.qk (the resolution plans join when conflictRegions.ts lands)

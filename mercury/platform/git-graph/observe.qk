@@ -1,0 +1,540 @@
+failure GitFailed { status: int }
+
+const MAX_HUNKS = 200
+const MAX_HUNK_LINES = 120
+const MAX_CONFLICT_LINES = 80
+const GIT_TIMEOUT_MS = 30000
+const CONTENT_DIGEST_FILES = 500
+const MAX_FILE_AT_REF_BYTES = 400000
+const MAX_TREE_ENTRIES = 500
+const MAX_COMPARE_COMMITS = 20
+const MAX_COMPARE_FILES = 60
+
+type ParsedStatus = { branch: string, upstream: string | null, ahead: int, behind: int, files: gitGraphContracts.GitFileState[], head: string }
+
+type Unmerged = { path: string, staged: string, unstaged: string, base: string, ours: string, theirs: string }
+
+type ParsedDiff = { files: gitGraphContracts.DiffFile[], hunks: gitGraphContracts.GitHunk[], truncated: bool }
+
+type DiffOptions = { scope: "worktree" | "staged" | "commit" | "range", ref?: string, paths?: string[] }
+
+type DiffRead = { diff: gitGraphContracts.GitDiff | null, unavailable: gitShapes.GitUnavailable | null }
+type MetaRead = { meta: gitGraphContracts.GitCommitMeta | null, unavailable: gitShapes.GitUnavailable | null }
+type MergeBaseRead = { base: string | null, unavailable: gitShapes.GitUnavailable | null }
+type WorktreesRead = { worktrees: gitShapes.GitWorktreeInfo[] | null, unavailable: gitShapes.GitUnavailable | null }
+type ConflictsRead = { conflicts: gitGraphContracts.GitConflict[] | null, unavailable: gitShapes.GitUnavailable | null }
+type FileAtRefRead = { file: GitFileAtRef | null, unavailable: gitShapes.GitUnavailable | null }
+type TreeRead = { tree: GitTreeAtRef | null, unavailable: gitShapes.GitUnavailable | null }
+type CompareRead = { compare: GitCompare | null, unavailable: gitShapes.GitUnavailable | null }
+
+type StatusRead = { status: gitGraphContracts.GitStatus | null, unavailable: gitShapes.GitUnavailable | null }
+
+type RefPath = { ref: string, path: string }
+
+type GitFileAtRef = { ref: string, path: string, text: string, bytes: int, truncated: bool, binary: bool }
+
+type GitTreeEntry = { mode: string, type: "blob" | "tree" | "commit" | "other", name: string, size: int | null }
+
+type GitTreeAtRef = { ref: string, path: string, entries: GitTreeEntry[], truncated: bool }
+
+type CommitLine = { sha: string, subject: string }
+
+type CompareFile = { path: string, additions: int, deletions: int }
+
+type GitCompare = { base: string, head: string, mergeBase: string, ahead: int, behind: int, commitsAhead: CommitLine[], commitsBehind: CommitLine[], files: CompareFile[], filesTruncated: bool }
+
+let lastProbeFailure: string | null = null
+let gitVersion: int[] = []
+
+door function noteProbeFailure(failure: string | null) {
+  lastProbeFailure = failure
+}
+
+door function probeFailure(): string | null {
+  return lastProbeFailure
+}
+
+door function knownVersion(): int[] {
+  return gitVersion
+}
+
+door function keepVersion(version: int[]) {
+  gitVersion = version
+}
+
+function gitEnv(): Map<string, string> uses files, shell {
+  let env = subprocessEnv.subprocessEnv(false)
+  env.set("GIT_OPTIONAL_LOCKS", "0")
+  return env
+}
+
+function runGit(root: string, args: string[]): git.ProbeOutcome uses files, shell {
+  return git.execGit(root, ["git", ...spawnArgs.gitArgs(args, root)], gitEnv(), GIT_TIMEOUT_MS)
+}
+
+function gitOutput(root: string, args: string[]): string uses files, shell fails GitFailed {
+  const run = runGit(root, args)
+  if (run.fault != null || run.status != 0) {
+    fail GitFailed { status: run.status }
+  }
+  return run.stdout
+}
+
+function tryGit(root: string, args: string[]): string | null uses files, shell {
+  const run = runGit(root, args)
+  if (run.fault != null) {
+    noteProbeFailure(run.fault)
+    return null
+  }
+  noteProbeFailure(null)
+  return run.status == 0 ? run.stdout : null
+}
+
+function isGitRepo(root: string): bool uses files, shell {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const out = tryGit(root, ["rev-parse", "--is-inside-work-tree"])
+    if (out == null) {
+      return false
+    }
+    const verdict = out.trim()
+    if (verdict == "true") {
+      return true
+    }
+    if (verdict == "false") {
+      return false
+    }
+    noteProbeFailure("empty-stdout")
+  }
+  return false
+}
+
+function notARepo(): gitShapes.GitUnavailable {
+  return worktrees.notARepoNote(probeFailure())
+}
+
+function statusArgs(root: string): string[] uses files, shell {
+  return ["-c", "status.relativePaths=true", "status", "--porcelain=v2", "--branch", "--untracked-files=all", ...projectBoundary.projectScopePathspec(root)]
+}
+
+function unmergedEntry(line: string): Unmerged {
+  const parts = line.split(" ")
+  return { path: parts.slice(10).join(" "), staged: parts[1].slice(0, 1), unstaged: parts[1].slice(1, 2), base: parts[7], ours: parts[8], theirs: parts[9] }
+}
+
+function aheadBehind(line: string): int[] | null {
+  const plus = line.indexOf("+")
+  const minus = line.indexOf(" -", plus)
+  if (plus < 0 || minus < 0) {
+    return null
+  }
+  return [Number(line.slice(plus + 1, minus)), Number(line.slice(minus + 2).trim())]
+}
+
+function parseStatusV2(raw: string): ParsedStatus {
+  let head = "(unborn)"
+  let branch = "(detached)"
+  let upstream: string | null = null
+  let ahead = 0
+  let behind = 0
+  let found: gitGraphContracts.GitFileState[] = []
+  for (const line of raw.split("\n")) {
+    if (line == "") {
+      continue
+    }
+    if (line.startsWith("# branch.oid ")) {
+      const oid = line.slice(13)
+      if (oid != "(initial)") {
+        head = oid
+      }
+    } else if (line.startsWith("# branch.head ")) {
+      branch = line.slice(14)
+    } else if (line.startsWith("# branch.upstream ")) {
+      upstream = line.slice(18)
+    } else if (line.startsWith("# branch.ab ")) {
+      const counts = aheadBehind(line)
+      if (counts != null) {
+        ahead = counts[0]
+        behind = counts[1]
+      }
+    } else if (line.startsWith("1 ") || line.startsWith("2 ")) {
+      const parts = line.split(" ")
+      const xy = parts[1]
+      const tail = parts.slice(line.startsWith("2 ") ? 9 : 8).join(" ")
+      const tab = tail.indexOf("\t")
+      let entry: gitGraphContracts.GitFileState = { path: tab < 0 ? tail : tail.slice(0, tab), staged: xy.slice(0, 1) == "." ? "" : xy.slice(0, 1), unstaged: xy.slice(1, 2) == "." ? "" : xy.slice(1, 2), kind: "tracked" }
+      if (tab >= 0) {
+        entry.origPath = tail.slice(tab + 1)
+      }
+      found.push(entry)
+    } else if (line.startsWith("u ")) {
+      const u = unmergedEntry(line)
+      found.push({ path: u.path, staged: u.staged, unstaged: u.unstaged, kind: "unmerged" })
+    } else if (line.startsWith("? ")) {
+      found.push({ path: line.slice(2), staged: "", unstaged: "?", kind: "untracked" })
+    }
+  }
+  return { branch, upstream, ahead, behind, files: found, head }
+}
+
+function configValue(root: string, key: string): string uses files, shell fails GitFailed {
+  const run = runGit(root, ["config", key])
+  if (run.fault == null && run.status == 1) {
+    return ""
+  }
+  if (run.fault != null || run.status != 0) {
+    fail GitFailed { status: run.status }
+  }
+  return run.stdout.trim()
+}
+
+function commitIdentityLine(root: string): string | null uses files, shell fails GitFailed {
+  const name = configValue(root, "user.name")
+  const email = configValue(root, "user.email")
+  if (name != "" && email != "") {
+    return null
+  }
+  let missing: string[] = []
+  if (name == "") {
+    missing.push("user.name")
+  }
+  if (email == "") {
+    missing.push("user.email")
+  }
+  return prompts.gitNoCommitIdentity(missing.join(" and "))
+}
+
+function gitStatus(root: string): StatusRead uses files, shell {
+  const raw = tryGit(root, statusArgs(root))
+  if (raw == null) {
+    return { status: null, unavailable: notARepo() }
+  }
+  const parsed = parseStatusV2(raw)
+  let material = `${parsed.head}\n${raw}`
+  const style = filesPath.style()
+  const ordered = parsed.files.sorted((a, b) => tools.localeOrder(a.path, b.path))
+  for (let at = 0; at < ordered.length; at += 1) {
+    const f = ordered[at]
+    const full = paths.join(style, root, f.path)
+    material += `\n${f.path}\u{0}`
+    if (at < CONTENT_DIGEST_FILES) {
+      const content = files.read(full) catch {
+        material += "DELETED"
+        continue
+      }
+      material += content
+    } else {
+      const info = files.stat(full) catch {
+        material += "DELETED"
+        continue
+      }
+      material += `${info.size}:${info.modified / 1000000}`
+    }
+  }
+  return { status: { root, branch: parsed.branch, upstream: parsed.upstream, ahead: parsed.ahead, behind: parsed.behind, head: parsed.head, files: parsed.files, digest: hash.sha1Hex(material).slice(0, 16), clean: parsed.files.length == 0 }, unavailable: null }
+}
+
+function hunkId(file: string, header: string, body: string): string {
+  return `gh-${hash.sha1Hex(`${file}\n${header}\n${body}`).slice(0, 12)}`
+}
+
+function parseUnifiedDiff(raw: string): ParsedDiff {
+  let fileList: gitGraphContracts.DiffFile[] = []
+  let hunks: gitGraphContracts.GitHunk[] = []
+  let truncated = false
+  let currentFile: string | null = null
+  let header: string | null = null
+  let hunkLines: string[] = []
+  for (const line of [...raw.split("\n"), "diff --git "]) {
+    const opensFile = line.startsWith("diff --git ")
+    const opensHunk = line.startsWith("@@")
+    if (opensFile || opensHunk) {
+      const file = currentFile
+      const head = header
+      if (file != null && head != null) {
+        if (hunks.length >= MAX_HUNKS) {
+          truncated = true
+        } else {
+          const bounded = hunkLines.slice(0, MAX_HUNK_LINES)
+          if (bounded.length < hunkLines.length) {
+            truncated = true
+          }
+          hunks.push({ id: hunkId(file, head, hunkLines.join("\n")), file, header: head, lines: bounded, additions: hunkLines.filter(l => l.startsWith("+")).length, deletions: hunkLines.filter(l => l.startsWith("-")).length })
+        }
+      }
+      header = null
+      hunkLines = []
+    }
+    if (opensFile) {
+      const at = line.indexOf(" b/")
+      currentFile = at < 0 ? null : line.slice(at + 3)
+      const named = currentFile
+      if (named != null && line != "diff --git ") {
+        fileList.push({ path: named, additions: 0, deletions: 0, binary: false })
+      }
+    } else if (line.startsWith("Binary files")) {
+      if (fileList.length > 0) {
+        fileList[fileList.length - 1].binary = true
+      }
+    } else if (opensHunk) {
+      header = line
+    } else if (header != null && (line.startsWith("+") || line.startsWith("-") || line.startsWith(" ") || line == "\\ No newline at end of file")) {
+      hunkLines.push(line)
+      if (fileList.length > 0) {
+        if (line.startsWith("+")) {
+          fileList[fileList.length - 1].additions += 1
+        } else if (line.startsWith("-")) {
+          fileList[fileList.length - 1].deletions += 1
+        }
+      }
+    }
+  }
+  return { files: fileList, hunks, truncated }
+}
+
+function readsAsOption(revision: string): bool {
+  return revision.trimStart().startsWith("-")
+}
+
+function endOfOptions(root: string, command: string): string[] uses files, shell {
+  let version = knownVersion()
+  if (version.length == 0) {
+    const text = tryGit(root, ["--version"]) ?? ""
+    const words = text.split(" ")
+    for (const word of words) {
+      const dot = word.indexOf(".")
+      if (dot > 0) {
+        const rest = word.slice(dot + 1)
+        const next = rest.indexOf(".")
+        const major = word.slice(0, dot)
+        const minor = next < 0 ? rest : rest.slice(0, next)
+        if (major != "" && minor != "" && Number(major) >= 0) {
+          version = [Number(major), Number(minor)]
+          keepVersion(version)
+          break
+        }
+      }
+    }
+  }
+  if (version.length == 0) {
+    return []
+  }
+  const major = version[0]
+  const minor = version[1]
+  return major > 2 || (major == 2 && minor >= (command == "parse" ? 30 : 24)) ? ["--end-of-options"] : []
+}
+
+function gitDiff(root: string, opts: DiffOptions): DiffRead uses files, shell {
+  if (!isGitRepo(root)) {
+    return { diff: null, unavailable: notARepo() }
+  }
+  const ref = opts.ref ?? ""
+  let args = ["diff", "--no-color", "--unified=3"]
+  if (opts.scope == "staged") {
+    args.push("--cached")
+  } else if (opts.scope == "commit") {
+    if (ref == "" || readsAsOption(ref)) {
+      return { diff: null, unavailable: { state: "unavailable", note: prompts.GIT_COMMIT_SCOPE_NEEDS_REF } }
+    }
+    args = ["show", "--no-color", "--unified=3", "--format=", ...endOfOptions(root, "walk"), ref]
+  } else if (opts.scope == "range") {
+    if (!ref.includes("..") || readsAsOption(ref)) {
+      return { diff: null, unavailable: { state: "unavailable", note: prompts.GIT_RANGE_SCOPE_NEEDS_REF } }
+    }
+    args = [...args, ...endOfOptions(root, "walk"), ref]
+  }
+  const chosen = opts.paths ?? []
+  if (chosen.length > 0 && opts.scope != "commit") {
+    args = [...args, "--", ...chosen]
+  }
+  const raw = tryGit(root, args)
+  if (raw == null) {
+    return { diff: null, unavailable: { state: "unavailable", note: prompts.gitCommandFailed(args[0], opts.ref ?? opts.scope) } }
+  }
+  const parsed = parseUnifiedDiff(raw)
+  let diff: gitGraphContracts.GitDiff = { scope: opts.scope, files: parsed.files, hunks: parsed.hunks, truncated: parsed.truncated }
+  const given = opts.ref
+  if (given != null) {
+    diff.ref = given
+  }
+  return { diff, unavailable: null }
+}
+
+function gitCommitMeta(root: string, sha: string): MetaRead uses files, shell {
+  if (!isGitRepo(root)) {
+    return { meta: null, unavailable: notARepo() }
+  }
+  const raw = readsAsOption(sha) ? null : tryGit(root, ["show", "-s", "--format=%H%x00%an%x00%ae%x00%aI%x00%P%x00%s%x00%b", ...endOfOptions(root, "walk"), sha])
+  if (raw == null) {
+    return { meta: null, unavailable: { state: "unavailable", note: prompts.gitNoCommit(sha) } }
+  }
+  const parts = raw.split("\u{0}")
+  const field = (at: int) => at < parts.length ? parts[at] : ""
+  const full = field(0).trim()
+  const nameStatus = tryGit(root, ["show", "--name-status", "--format=", ...endOfOptions(root, "walk"), full]) ?? ""
+  let changed: gitGraphContracts.CommitFile[] = []
+  for (const line of nameStatus.split("\n").filter(l => l != "").slice(0, 200)) {
+    const pieces = line.split("\t")
+    changed.push({ path: pieces.length > 1 ? pieces[pieces.length - 1] : "", status: pieces[0] })
+  }
+  return { meta: { sha: full, author: field(1), authorEmail: field(2), date: field(3), subject: field(5), body: field(6).trim().slice(0, 2000), files: changed, parents: field(4).trim().split(" ").filter(p => p != "") }, unavailable: null }
+}
+
+function gitMergeBase(root: string, a: string, b: string): MergeBaseRead uses files, shell {
+  if (!isGitRepo(root)) {
+    return { base: null, unavailable: notARepo() }
+  }
+  const raw = readsAsOption(a) || readsAsOption(b) ? null : tryGit(root, ["merge-base", ...endOfOptions(root, "walk"), a, b])
+  if (raw == null) {
+    return { base: null, unavailable: { state: "unavailable", note: prompts.gitNoMergeBase(a, b) } }
+  }
+  return { base: raw.trim(), unavailable: null }
+}
+
+function gitWorktrees(root: string): WorktreesRead uses files, shell {
+  if (!isGitRepo(root)) {
+    return { worktrees: null, unavailable: notARepo() }
+  }
+  const raw = tryGit(root, ["worktree", "list", "--porcelain"])
+  if (raw == null) {
+    return { worktrees: null, unavailable: { state: "unavailable", note: prompts.GIT_WORKTREE_LIST_FAILED } }
+  }
+  return { worktrees: worktrees.parseWorktreeList(raw), unavailable: null }
+}
+
+function conflictId(path: string): string {
+  return `gc-${hash.sha1Hex(path).slice(0, 10)}`
+}
+
+function allZeros(id: string): bool {
+  return id != "" && id.split("").every(c => c == "0")
+}
+
+function readStages(root: string, ids: string[]): Map<string, string[]> uses files, shell fails GitFailed {
+  let stages: Map<string, string[]> = new Map()
+  for (const id of ids) {
+    const kind = tryGit(root, ["cat-file", "-t", id])
+    if (kind == null) {
+      continue
+    }
+    const objectType = kind.trim()
+    if (objectType == "commit") {
+      stages.set(id, (tryGit(root, ["show", id]) ?? "").split("\n").slice(0, MAX_CONFLICT_LINES))
+    } else if (objectType == "blob") {
+      stages.set(id, gitOutput(root, ["cat-file", "blob", id]).split("\n").slice(0, MAX_CONFLICT_LINES))
+    }
+  }
+  return stages
+}
+
+function gitConflicts(root: string, owner: string | null): ConflictsRead uses files, shell, random {
+  const status = worktrees.tryGitAsync(root, ["status", "--porcelain=v2", "-z", "--no-renames", "--untracked-files=no", ...projectBoundary.projectScopePathspec(root)])
+  const out = status.out
+  if (out == null) {
+    return { conflicts: null, unavailable: worktrees.classifyAsyncFailure(root, status.failure, "git status failed") }
+  }
+  const unmerged = out.split("\u{0}").filter(line => line.startsWith("u ")).map(unmergedEntry)
+  let ids: string[] = []
+  for (const file of unmerged) {
+    for (const id of [file.base, file.ours, file.theirs]) {
+      if (!allZeros(id) && !ids.includes(id)) {
+        ids.push(id)
+      }
+    }
+  }
+  const stages = readStages(root, ids) catch (e: GitFailed) {
+    return { conflicts: null, unavailable: { state: "unavailable", note: prompts.gitStagesFailed(e.status) } }
+  }
+  let conflicts: gitGraphContracts.GitConflict[] = []
+  for (const file of unmerged) {
+    let conflict: gitGraphContracts.GitConflict = { id: conflictId(file.path), path: file.path, base: stages.get(file.base) ?? [""], ours: stages.get(file.ours) ?? [""], theirs: stages.get(file.theirs) ?? [""] }
+    if (owner != null) {
+      conflict.regions = conflictRegionStore.readConflictRegions(owner, root, file.path)
+    }
+    conflicts.push(conflict)
+  }
+  return { conflicts, unavailable: null }
+}
+
+function splitRefPath(root: string, rest: string, allowEmptyPath: bool): RefPath | null uses files, shell {
+  const segments = rest.split("/")
+  const most = min(segments.length - (allowEmptyPath ? 0 : 1), 8)
+  for (let i = 1; i <= most; i += 1) {
+    const ref = segments.slice(0, i).join("/")
+    if (readsAsOption(ref)) {
+      return null
+    }
+    if (tryGit(root, ["rev-parse", "--verify", "--quiet", ...endOfOptions(root, "parse"), `${ref}^{commit}`]) != null) {
+      return { ref, path: segments.slice(i).join("/") }
+    }
+  }
+  return null
+}
+
+function gitFileAtRef(root: string, ref: string, filePath: string): FileAtRefRead uses files, shell {
+  if (!isGitRepo(root)) {
+    return { file: null, unavailable: notARepo() }
+  }
+  const raw = readsAsOption(ref) ? null : tryGit(root, ["show", ...endOfOptions(root, "walk"), `${ref}:${filePath}`])
+  if (raw == null) {
+    const refOk = readsAsOption(ref) ? null : tryGit(root, ["rev-parse", "--verify", "--quiet", ...endOfOptions(root, "parse"), `${ref}^{commit}`])
+    return { file: null, unavailable: { state: "unavailable", note: refOk == null ? prompts.gitRefNotCommit(ref) : prompts.gitPathNotAtRef(filePath, ref) } }
+  }
+  const truncated = raw.length > MAX_FILE_AT_REF_BYTES
+  return { file: { ref, path: filePath, text: truncated ? raw.slice(0, MAX_FILE_AT_REF_BYTES) : raw, bytes: raw.bytes().length, truncated, binary: raw.includes("\u{0}") }, unavailable: null }
+}
+
+function gitTreeAtRef(root: string, ref: string, subPath: string): TreeRead uses files, shell {
+  if (!isGitRepo(root)) {
+    return { tree: null, unavailable: notARepo() }
+  }
+  const spec = subPath != "" ? `${ref}:${subPath}` : ref
+  const raw = readsAsOption(ref) ? null : tryGit(root, ["-c", "core.quotepath=off", "ls-tree", "-l", ...endOfOptions(root, "walk"), spec])
+  if (raw == null) {
+    return { tree: null, unavailable: { state: "unavailable", note: prompts.gitNotATree(spec) } }
+  }
+  const lines = raw.split("\n").filter(l => l.length > 0)
+  let entries: GitTreeEntry[] = []
+  for (const line of lines.slice(0, MAX_TREE_ENTRIES)) {
+    const tab = line.indexOf("\t")
+    const fields = line.slice(0, tab).split(" ").filter(f => f != "")
+    const entryType = fields.length > 1 ? fields[1] : ""
+    const sizeRaw = fields.length > 3 ? fields[3] : ""
+    let size: int | null = null
+    if (sizeRaw != "-" && sizeRaw != "") {
+      size = Number(sizeRaw)
+    }
+    entries.push({ mode: fields.length > 0 ? fields[0] : "", type: entryType == "blob" ? "blob" : entryType == "tree" ? "tree" : entryType == "commit" ? "commit" : "other", name: line.slice(tab + 1), size })
+  }
+  return { tree: { ref, path: subPath, entries, truncated: lines.length > MAX_TREE_ENTRIES }, unavailable: null }
+}
+
+function commitLines(root: string, range: string): CommitLine[] uses files, shell {
+  let out: CommitLine[] = []
+  for (const l of (tryGit(root, ["log", "--format=%H%x09%s", `-${MAX_COMPARE_COMMITS}`, ...endOfOptions(root, "walk"), range]) ?? "").split("\n")) {
+    const tab = l.indexOf("\t")
+    if (tab >= 0) {
+      out.push({ sha: l.slice(0, tab), subject: l.slice(tab + 1) })
+    }
+  }
+  return out
+}
+
+function gitCompare(root: string, base: string, head: string): CompareRead uses files, shell {
+  if (!isGitRepo(root)) {
+    return { compare: null, unavailable: notARepo() }
+  }
+  const counts = readsAsOption(base) || readsAsOption(head) ? null : tryGit(root, ["rev-list", "--left-right", "--count", ...endOfOptions(root, "walk"), `${base}...${head}`])
+  if (counts == null) {
+    return { compare: null, unavailable: { state: "unavailable", note: prompts.gitCannotCompare(base, head) } }
+  }
+  const numbers = counts.trim().split("\t").join(" ").split(" ").filter(n => n != "")
+  const mergeBase = (tryGit(root, ["merge-base", ...endOfOptions(root, "walk"), base, head]) ?? "").trim()
+  const numstat = tryGit(root, ["-c", "core.quotepath=off", "diff", "--numstat", ...endOfOptions(root, "walk"), `${base}...${head}`]) ?? ""
+  const fileLines = numstat.split("\n").filter(l => l.includes("\t"))
+  let changed: CompareFile[] = []
+  for (const l of fileLines.slice(0, MAX_COMPARE_FILES)) {
+    const cols = l.split("\t")
+    changed.push({ path: cols.slice(2).join("\t"), additions: cols[0] == "-" ? 0 : Number(cols[0]), deletions: cols.length < 2 || cols[1] == "-" ? 0 : Number(cols[1]) })
+  }
+  return { compare: { base, head, mergeBase, ahead: numbers.length > 1 ? Number(numbers[1]) : 0, behind: numbers.length > 0 ? Number(numbers[0]) : 0, commitsAhead: commitLines(root, `${base}..${head}`), commitsBehind: commitLines(root, `${head}..${base}`), files: changed, filesTruncated: fileLines.length > MAX_COMPARE_FILES }, unavailable: null }
+}
