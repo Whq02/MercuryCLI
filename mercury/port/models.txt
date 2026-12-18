@@ -676,3 +676,5 @@ src/models/local-engine/remembered.ts -> mercury/models/local-engine/localEngine
 src/models/local-engine/refusal.ts -> mercury/models/local-engine/localEngineRefusal.qk
 src/models/hosting/boxExecution.ts -> mercury/models/hosting/boxExecution.qk (whole: shQuote, psQuote, boxJoin takes the os and two parts, boxAbsolutePath, runBoxScript, writeBoxFile)
 src/models/hosting/sshSend.ts -> mercury/models/hosting/sshSend.qk (whole: collectLocalBankFiles, sendSecretOverSsh, sendFilesOverSsh with the size probe, resume, printf batch for small files, streamed large files read a piece at a time, SHA256SUMS check and one resend; the abort signal is a stopped() asked between pieces)
+src/models/local-setup/ggufFault.ts -> mercury/models/local-setup/ggufFault.qk
+src/models/local-setup/ggufFit.ts -> mercury/models/local-setup/ggufFit.qk (the three cache ladders run as jobs side by side, as today's Promise.all)
