@@ -21,7 +21,7 @@ src/sessions/transcripts/loading.ts -> mercury/sessions/transcripts/transcriptsF
 src/sessions/mneme/mnemeTopicDocs.ts -> mercury/sessions/mneme/mnemeTopicDocs.qk (the page model, parse and write; split, merge and revision come with consolidation)
 src/sessions/mneme/mnemeLibrary.ts -> mercury/sessions/mneme/mnemeLibrary.qk (reading; publishing comes with consolidation)
 src/sessions/mneme/memoryApplicability.ts -> mercury/sessions/mneme/memoryApplicability.qk
-src/sessions/mneme/mnemeUsage.ts -> mercury/sessions/mneme/mnemeUsage.qk (reading pins and usage; writes come with Retain and /memory)
+src/sessions/mneme/mnemeUsage.ts -> mercury/sessions/mneme/mnemeUsage.qk
 src/sessions/mneme/memoryEvidence.ts -> mercury/sessions/mneme/memoryEvidence.qk
 src/sessions/mneme/mnemeArchive.ts -> mercury/sessions/mneme/mnemeArchive.qk (indexTopics; archiving comes with consolidation)
 src/sessions/mneme/mnemeFrontPage.ts -> mercury/sessions/mneme/mnemeFrontPage.qk (the # Memory section; front-page.md and pinned-status.json publishing come with consolidation)
