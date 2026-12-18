@@ -120,6 +120,9 @@ function cfUserTextEncoding(): string uses files, shell {
 
 function main(given: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
   startupProfiler.profileCheckpoint("cli_entry")
+  if (given.at(0) == localEngineIdentity.ENGINE_FLAG) {
+    return localEngineMain.runLocalEngine(given.slice(1))
+  }
   shell.setenv("NoDefaultCurrentDirectoryInExePath", "1")
   shell.setenv("COREPACK_ENABLE_AUTO_PIN", "0")
   if (files.system() == "macos" && shell.env("__CF_USER_TEXT_ENCODING") == null) {

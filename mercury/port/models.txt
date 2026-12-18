@@ -695,3 +695,5 @@ src/models/hosting/keptWeights.ts -> mercury/models/hosting/keptWeights.qk (whol
 src/models/sign-in/slot/kiro/turn.ts -> mercury/wires/kirowire.qk (folded: the turn rides the kirowire wire at the runtime's root; the conversation id, the profile and Kiro's service headers are the kiro sign-in's shape, kiroSignIn.shape)
 src/models/sign-in/slot/kiro/request.ts -> mercury/wires/kirowire.qk (folded: the request's body; kiroSignIn.shape adds the conversation id and the profile in today's order)
 src/models/sign-in/slot/kiro/eventStream.ts -> mercury/transport/awsevents.qk (folded: the AWS event stream's frames)
+src/models/local-engine/server/serve.ts -> mercury/models/local-engine/server/localEngineServe.qk
+src/models/local-engine/server/main.ts -> mercury/models/local-engine/server/localEngineMain.qk

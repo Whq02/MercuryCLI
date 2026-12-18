@@ -68,7 +68,7 @@ type EngineLimitsGpu = { backend: "metal" | "cuda" | "vulkan", usableBytes: int,
 
 type EngineLimits = { cpuBytes: int, availableRamBytes?: int, promptCacheExplicit?: bool, gpu?: EngineLimitsGpu, llamaBuild?: int, projected?: (seat: EngineSeat) => localEngineProjection.LlamaProjection | null }
 
-type EngineLoad = { weightsBytes: int, kvBytesPerToken: int, onGpu: EngineOnGpu, kvCache: EngineKv[], promptCacheGib: int, draft?: EngineDraft }
+type EngineLoad = { weightsBytes: int, kvBytesPerToken: int, onGpu: EngineOnGpu, kvCache: EngineKv[], promptCacheGib: float, draft?: EngineDraft }
 
 const MIB = 1048576
 const ENGINE_ADMISSION_SHARE = 0.7
@@ -84,7 +84,8 @@ function engineStartNeed(fits: bool, backend: EngineBackend, placement: localFit
 }
 
 function loadOf(point: EngineCheckpoint): EngineLoad {
-  return { weightsBytes: point.weightsBytes, kvBytesPerToken: point.kvBytesPerToken, onGpu: point.onGpu, kvCache: point.kvCache, promptCacheGib: point.promptCacheGib, draft: point.draft }
+  const promptCacheGib: float = point.promptCacheGib
+  return { weightsBytes: point.weightsBytes, kvBytesPerToken: point.kvBytesPerToken, onGpu: point.onGpu, kvCache: point.kvCache, promptCacheGib, draft: point.draft }
 }
 
 function kvOf(cacheType: string): EngineKv {
@@ -98,7 +99,7 @@ function engineFitLoad(load: EngineLoad, window: int, draft: EngineDraft | null,
   } else if (draft != null && draft.type == "draft-dflash2") {
     fitDraft = { weightsBytes: draft.weightsBytes, kvBytes: draft.kvBytes }
   }
-  const promptMib = load.promptCacheGib * 1024
+  const promptMib = Math.round(load.promptCacheGib * 1024)
   let fit: localFitEvaluate.LocalFitLoad = { weightsBytes: load.weightsBytes, kv: { bytesPerToken: load.kvBytesPerToken }, window, cacheTypes: cacheTypes.map(kv => { const name: string = kv; return name }), gpu: { weightsBytes: load.onGpu.weightsBytes, contextBytes: load.onGpu.contextBytes, computeBytes: load.onGpu.computeBytes, computeBytesPerToken: load.onGpu.computeBytesPerToken, computeBytesPerTokenByKv: load.onGpu.computeBytesPerTokenByKv }, draft: fitDraft }
   if (promptCacheExplicit) {
     fit.promptCacheMib = promptMib
