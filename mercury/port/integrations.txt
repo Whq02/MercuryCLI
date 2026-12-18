@@ -217,3 +217,5 @@ src/integrations/acp/server/prompt.ts -> mercury/integrations/acp/server/prompt.
 src/integrations/acp/server/state.ts -> mercury/integrations/acp/server/state.qk
 src/integrations/acp/server/sessionRequests.ts -> mercury/integrations/acp/server/sessionRequests.qk (NotYet inside)
 src/integrations/acp/server/mercuryRequests.ts -> mercury/integrations/acp/server/mercuryRequests.qk (NotYet inside)
+src/integrations/extensions/catalogue.ts -> mercury/integrations/extensions/extensionCatalogue.qk
+src/integrations/extensions/sources.ts -> mercury/integrations/extensions/extensionSources.qk (refreshSource and copyTree not ported yet)
