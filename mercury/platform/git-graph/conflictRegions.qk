@@ -1,0 +1,367 @@
+const PLAN_RING = 16
+const MARKER = regex.compile("^(<{7,}|>{7,})(?: .*)?\\r?$", "")
+const TRAILING_NEWLINE = regex.compile("\\r?\\n$", "")
+const STAGE_TWO = regex.compile("^\\d+ [0-9a-f]+ 2\\t", "")
+
+type RegionChoice = { region: string, take?: string, content?: string }
+
+type SelectedEdit = { region: string, startLine: int, endLine: int, content: string }
+
+type ResolutionFile = { path: string, before: string, after: string, mode: int, selected: SelectedEdit[], remaining: string[] }
+
+type ResolutionPlan = { id: string, owner: string, root: string, choices: string, indexPath: string, index: string, files: ResolutionFile[] }
+
+type PreparedResolution = { plan: ResolutionPlan | null, reason: string }
+
+type AppliedResolution = { ok: bool, detail: string, changedPaths: string[], reason: string }
+
+let plansByOwner: Map<string, Map<string, ResolutionPlan>> = new Map()
+
+door function plansOf(owner: string): Map<string, ResolutionPlan> {
+  return plansByOwner.get(owner) ?? new Map()
+}
+
+door function keepPlans(owner: string, plans: Map<string, ResolutionPlan>) {
+  plansByOwner.set(owner, plans)
+}
+
+function conflictBlockLines(text: string): [int, int][] {
+  let opened: Map<int, int> = new Map()
+  let blocks: [int, int][] = []
+  const lines = text.split("\n")
+  for (let index = 0; index < lines.length; index += 1) {
+    const found = regex.find(MARKER, lines[index], 0)
+    if (found == null || found.start != 0) {
+      continue
+    }
+    const mark = regex.group(found, lines[index], 1) ?? ""
+    const from = opened.get(mark.length)
+    if (mark[0] == "<") {
+      if (from == null) {
+        opened.set(mark.length, index + 1)
+      }
+    } else if (from != null) {
+      blocks.push([from, index + 1])
+      opened.delete(mark.length)
+    }
+  }
+  return blocks
+}
+
+function markerBlockRemains(text: string): bool {
+  return conflictBlockLines(text).length > 0
+}
+
+function conflictRegion(owner: string, root: string, id: string): conflictRegionStore.ConflictRegion | null {
+  for (const [_, regions] of conflictRegionStore.filesFor(owner, root)) {
+    for (const r of regions) {
+      if (r.id == id) {
+        return r
+      }
+    }
+  }
+  return null
+}
+
+function refusedResolution(reason: string): PreparedResolution {
+  return { plan: null, reason }
+}
+
+function prepareResolution(owner: string, root: string, choices: RegionChoice[], choicesJson: string): PreparedResolution uses files, shell, random {
+  const read = observe.gitStatus(root)
+  const status = read.status
+  if (status == null) {
+    return refusedResolution(read.unavailable?.note ?? "")
+  }
+  if (choices.length == 0) {
+    return refusedResolution("resolve needs at least one region")
+  }
+  let selected: string[] = []
+  let order: string[] = []
+  let grouped: Map<string, RegionChoice[]> = new Map()
+  let asked: Map<string, conflictRegionStore.ConflictRegion> = new Map()
+  for (const choice of choices) {
+    if (selected.includes(choice.region)) {
+      return refusedResolution(`region ${choice.region} is selected twice`)
+    }
+    selected.push(choice.region)
+    if ((choice.take == null) == (choice.content == null)) {
+      return refusedResolution(`region ${choice.region} needs take or content, not both`)
+    }
+    const region = conflictRegion(owner, root, choice.region)
+    let unmerged = false
+    if (region != null) {
+      for (const f of status.files) {
+        unmerged = unmerged || (f.path == region.path && f.kind == "unmerged")
+      }
+    }
+    if (region == null || !unmerged) {
+      return refusedResolution(`region ${choice.region} is absent or stale — nothing written`)
+    }
+    asked.set(choice.region, region)
+    let group = grouped.get(region.path) ?? []
+    group.push(choice)
+    grouped.set(region.path, group)
+    if (!order.includes(region.path)) {
+      order.push(region.path)
+    }
+  }
+  let planned: ResolutionFile[] = []
+  for (const file of order) {
+    const absolute = paths.join(filesPath.style(), root, file)
+    let mode = 0
+    let text = ""
+    try {
+      mode = files.lstat(absolute).mode
+      text = files.read(absolute)
+    } catch (e: NotFound | Denied) {
+      return refusedResolution(`resolve failed: ENOENT: no such file or directory, open '${absolute}'`)
+    }
+    const current = conflictRegionStore.readConflictRegions(owner, root, file)
+    let edits: SelectedEdit[] = []
+    let resolved: conflictRegionStore.ConflictRegion[] = []
+    for (const choice of grouped.get(file) ?? []) {
+      const region = asked.get(choice.region)
+      let live: conflictRegionStore.ConflictRegion | null = null
+      for (const r of current) {
+        if (r.id == choice.region) {
+          live = r
+        }
+      }
+      if (live == null || region == null || live.raw != region.raw) {
+        return refusedResolution(`region ${choice.region} is stale — nothing written`)
+      }
+      let replacement = choice.content ?? ""
+      const take = choice.take
+      if (take != null) {
+        const base = live.base
+        if (take == "both") {
+          replacement = live.ours.text + live.theirs.text
+        } else if (take == "base") {
+          if (base == null) {
+            return refusedResolution(`region ${live.id} has no base section`)
+          }
+          replacement = base.text
+        } else {
+          replacement = take == "ours" ? live.ours.text : live.theirs.text
+        }
+        if (live.end == text.length && !text.endsWith("\n")) {
+          replacement = regex.replace(TRAILING_NEWLINE, replacement, "")
+        }
+      }
+      edits.push({ region: live.id, startLine: live.startLine, endLine: live.endLine, content: replacement })
+      resolved.push(live)
+    }
+    let after = text
+    for (const region of resolved.sorted((a, b) => b.start - a.start)) {
+      for (const edit of edits) {
+        if (edit.region == region.id) {
+          after = after.slice(0, region.start) + edit.content + after.slice(region.end)
+        }
+      }
+    }
+    let remaining: string[] = []
+    for (const r of current) {
+      if (!selected.includes(r.id)) {
+        remaining.push(r.id)
+      }
+    }
+    planned.push({ path: file, before: text, after, mode, selected: edits, remaining })
+  }
+  const indexPath = paths.join(filesPath.style(), root, (observe.tryGit(root, ["rev-parse", "--git-path", "index"]) ?? "").trim())
+  const index = files.read(indexPath) catch {
+    return refusedResolution(`resolve failed: ENOENT: no such file or directory, open '${indexPath}'`)
+  }
+  let digests: string[] = []
+  for (const f of planned) {
+    digests.push(`[${json.stringify(f.path)},"${hash.sha256Hex(f.before)}","${hash.sha256Hex(f.after)}"]`)
+  }
+  const plan: ResolutionPlan = { id: `grp-${hash.sha256Hex(`[${json.stringify(root)},${choicesJson},[${digests.join(",")}],"${hash.sha256Hex(index)}"]`).slice(0, 16)}`, owner, root, choices: choicesJson, indexPath, index, files: planned }
+  let plans = plansOf(owner)
+  plans.delete(plan.id)
+  plans.set(plan.id, plan)
+  while (plans.size > PLAN_RING) {
+    plans.delete(plans.keys()[0])
+  }
+  keepPlans(owner, plans)
+  return { plan, reason: "" }
+}
+
+function storedResolution(owner: string, id: string): ResolutionPlan | null {
+  return plansOf(owner).get(id)
+}
+
+function resolutionPreview(plan: ResolutionPlan): string {
+  let rows: string[] = []
+  for (const f of plan.files) {
+    for (const r of f.selected) {
+      rows.push(`${f.path}:${r.startLine}-${r.endLine} ${r.region} → ${json.stringify(r.content)}`)
+    }
+  }
+  return rows.join("\n")
+}
+
+function refusedApply(reason: string): AppliedResolution {
+  return { ok: false, detail: "", changedPaths: [], reason }
+}
+
+function staged(plan: ResolutionPlan, final: ResolutionFile[], temporary: string): string uses files, shell, random {
+  const root = plan.root
+  let env = subprocessEnv.subprocessEnv(false)
+  env.set("GIT_INDEX_FILE", temporary)
+  const mode = gitPlan.ran(root, ["config", "--bool", "core.filemode"], env, null)
+  if (mode.status != 0 && mode.status != 1) {
+    return `core.filemode could not be read, so the staged mode is unknown (${mode.message.trim()}) — nothing written`
+  }
+  const trusted = mode.stdout.trim() != "false"
+  for (const f of final) {
+    const hashed = gitPlan.ran(root, ["hash-object", "-w", "--stdin", `--path=${f.path}`], env, f.after)
+    if (hashed.status != 0) {
+      return hashed.message
+    }
+    let held = ""
+    if (!trusted) {
+      const rows = gitPlan.ran(root, ["ls-files", "--stage", "--", `:(literal)${f.path}`], env, null).stdout.split("\n").filter(row => row != "")
+      let chosen = rows.length > 0 ? rows[0] : ""
+      for (const row of rows) {
+        if (regex.test(STAGE_TWO, row)) {
+          chosen = row
+          break
+        }
+      }
+      held = chosen.slice(0, 6)
+    }
+    const updated = gitPlan.ran(root, ["update-index", "--add", "--cacheinfo", held == "100755" || held == "100644" ? held : (f.mode & 0o111) != 0 ? "100755" : "100644", hashed.stdout.trim(), f.path], env, null)
+    if (updated.status != 0) {
+      return updated.message
+    }
+  }
+  return ""
+}
+
+function held(path: string): string | null uses files {
+  try {
+    return files.read(path)
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function applyResolution(plan: ResolutionPlan, cancelled: bool): AppliedResolution uses files, shell, clock, random {
+  const root = plan.root
+  const style = filesPath.style()
+  const lockPath = `${plan.indexPath}.lock`
+  const temporary = `${plan.indexPath}.mercury-${transactionPlane.hex(random.bytes(16))}`
+  const stale = refusedApply(`${plan.id} is stale — nothing written`)
+  let plans = plansOf(plan.owner)
+  plans.delete(plan.id)
+  keepPlans(plan.owner, plans)
+  if (cancelled) {
+    return refusedApply("resolution cancelled — nothing written")
+  }
+  try {
+    files.lstat(lockPath)
+    return refusedApply(`resolve failed: EEXIST: file already exists, open '${lockPath}'`)
+  } catch (e: NotFound | Denied) {
+  }
+  files.write(lockPath, "") catch {
+    return refusedApply(`resolve failed: EACCES: permission denied, open '${lockPath}'`)
+  }
+  let out = stale
+  let fresh = held(plan.indexPath) == plan.index
+  for (const f of plan.files) {
+    fresh = fresh && held(paths.join(style, root, f.path)) == f.before
+  }
+  if (fresh) {
+    out = settled(plan, temporary)
+  }
+  files.remove(temporary) catch {
+  }
+  files.remove(lockPath) catch {
+  }
+  return out
+}
+
+function settled(plan: ResolutionPlan, temporary: string): AppliedResolution uses files, shell, clock, random {
+  const root = plan.root
+  const style = filesPath.style()
+  let targets: changeSetCommit.CommitTarget[] = []
+  let final: ResolutionFile[] = []
+  for (const f of plan.files) {
+    targets.push({ canonicalPath: paths.join(style, root, f.path), originalBytes: f.before, plannedBytes: f.after, originalDigest: hash.sha256Hex(f.before), plannedDigest: hash.sha256Hex(f.after), kind: "write" })
+    if (f.remaining.length == 0 && !markerBlockRemains(f.after)) {
+      final.push(f)
+    }
+  }
+  if (final.length > 0) {
+    try {
+      files.copy(plan.indexPath, temporary)
+    } catch (e: NotFound | Denied) {
+      return refusedApply(`resolve failed: EACCES: permission denied, copyfile '${plan.indexPath}' -> '${temporary}'`)
+    }
+    const fault = staged(plan, final, temporary)
+    if (fault != "") {
+      return refusedApply(`resolve failed: ${fault}`)
+    }
+    const planned = files.read(temporary) catch {
+      return refusedApply(`resolve failed: ENOENT: no such file or directory, open '${temporary}'`)
+    }
+    targets.push({ canonicalPath: plan.indexPath, originalBytes: plan.index, plannedBytes: planned, originalDigest: hash.sha256Hex(plan.index), plannedDigest: hash.sha256Hex(planned), kind: "write" })
+  }
+  const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: plan.owner, source: "git.resolve", planDigest: plan.id, targets })
+  if (outcome.kind == "stale") {
+    return refusedApply(`${plan.id} is stale — nothing written`)
+  }
+  if (outcome.kind != "committed" && outcome.kind != "replayed") {
+    return refusedApply(`${outcome.kind}${outcome.reason != "" ? `: ${outcome.reason}` : " — nothing written"}`)
+  }
+  let remaining: string[] = []
+  let unidentified: string[] = []
+  let known = conflictRegionStore.filesFor(plan.owner, root)
+  for (const f of plan.files) {
+    let kept: conflictRegionStore.ConflictRegion[] = []
+    for (const r of known.get(f.path) ?? []) {
+      let taken = false
+      for (const s of f.selected) {
+        taken = taken || s.region == r.id
+      }
+      if (!taken) {
+        kept.push(r)
+      }
+    }
+    known.set(f.path, kept)
+  }
+  conflictRegionStore.keepFiles(plan.owner, root, known)
+  let changedPaths: string[] = []
+  let written: string[] = []
+  let stagedPaths: string[] = []
+  let regionCount = 0
+  for (const f of plan.files) {
+    changedPaths.push(paths.join(style, root, f.path))
+    written.push(f.path)
+    regionCount += f.selected.length
+    const regions = conflictRegionStore.readConflictRegions(plan.owner, root, f.path)
+    for (const r of regions) {
+      remaining.push(r.id)
+    }
+    let isFinal = false
+    for (const done of final) {
+      isFinal = isFinal || done.path == f.path
+    }
+    if (isFinal) {
+      stagedPaths.push(f.path)
+      continue
+    }
+    let unregistered = f.after
+    for (const region of regions.sorted((a, b) => b.start - a.start)) {
+      unregistered = unregistered.slice(0, region.start) + unregistered.slice(region.end)
+    }
+    if (markerBlockRemains(unregistered)) {
+      unidentified.push(f.path)
+    }
+  }
+  const unidentifiedNote = unidentified.length > 0 ? `unidentified marker blocks in ${unidentified.join(", ")} — use whole-file resolve` : ""
+  const remainder = [remaining.join(", "), unidentifiedNote].filter(part => part != "").join("; ")
+  const ev = evidencePlane.recordCanonicalEvidence({ owner: plan.owner, kind: "change", origin: "observed", claim: `resolved ${regionCount} conflict region(s); ${final.length} file(s) staged; ${remaining.length} region(s) remain${unidentifiedNote != "" ? `; ${unidentifiedNote}` : ""}`, refs: ["mercury://git/status"] })
+  return { ok: true, changedPaths, reason: "", detail: [`resolved regions — bytes written: ${written.join(", ")}; staged: ${stagedPaths.length > 0 ? stagedPaths.join(", ") : "(none)"}; unresolved regions: ${remainder != "" ? remainder : "(none)"}; evidence mercury://evidence/${ev.id}`, ...spawnArgs.gitFilterSkipMessages(root)].join("\n") }
+}
