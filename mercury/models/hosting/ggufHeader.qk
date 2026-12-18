@@ -1,0 +1,641 @@
+const SHIPPED_ENGINE_TABLE = carried("vendor/host/llamacpp-engine.json")
+
+type GgufHeader = { version: int, tensorCount: int, architecture?: string, kv: Map<string, json.Value>, tensors: string[], types: int[], offsets: int[], dims: int[][], headerBytes: int }
+
+type EngineBuilds = { floor: int, through: int, architectures: Map<string, int>, preTokenizers: Map<string, int> }
+
+type EngineTable = { llamacpp: string, build: int, architectures: string[], preTokenizers: string[], bpeTokenizers: string[], tensors: string[], types: Map<string, int>, typeCount: int, builds: EngineBuilds }
+
+type GgufEngineVerdict = { state: "known" | "unknown" | "unchecked", words: string, firstBuild?: int }
+
+type GgufParse = { state: "ok" | "more" | "bad", header?: GgufHeader, reason: string }
+
+type GgufHeaderRead = { ok: bool, header?: GgufHeader, bytes: int, raw: string, status?: int, words: string, bad: bool }
+
+type GgufEngineCheck = { state: "known" | "unknown" | "unread", words: string }
+
+type Cursor = { bytes: string, pos: int }
+
+type EngineName = { kind: string, name: string, known: string[], first: int | null }
+
+type PinFault = { fault: string, firstBuild: int | null }
+
+type Ranged = { status: int, bytes: string, location: string | null }
+
+failure NeedMore {}
+
+failure BadGguf { reason: string }
+
+const GGUF_HEADER_CAP = 67108864
+const GGML_MAX_DIMS = 4
+const FIRST_CHUNK = 262144
+const READ_TIMEOUT_MS = 20000
+const SCALAR_ARRAY_KEEP = 1024
+const MAX_SAFE = 9007199254740991
+const SHARD_NAME = regex.compile("-00001-of-(\\d{5})\\.gguf$", "i")
+const DIGITS = regex.compile("^\\d+$", "")
+const TENSOR_END = regex.compile("\\.(?:weight|bias)$", "")
+
+const LLAMACPP_ENGINE_TABLE = engineTableOf(SHIPPED_ENGINE_TABLE)
+
+function engineTableOf(text: string): EngineTable {
+  const parsed = json.parse(text) catch {
+    return emptyTable()
+  }
+  return parsed is EngineTable ? parsed : emptyTable()
+}
+
+function emptyTable(): EngineTable {
+  return { llamacpp: "", build: 0, architectures: [], preTokenizers: [], bpeTokenizers: [], tensors: [], types: new Map(), typeCount: 0, builds: { floor: 0, through: 0, architectures: new Map(), preTokenizers: new Map() } }
+}
+
+function scalarSize(type: int): int {
+  return match (type) {
+    0 => 1,
+    1 => 1,
+    2 => 2,
+    3 => 2,
+    4 => 4,
+    5 => 4,
+    6 => 4,
+    7 => 1,
+    10 => 8,
+    11 => 8,
+    12 => 8,
+    _ => 0
+  }
+}
+
+function need(c: Cursor, n: int) fails NeedMore {
+  if (c.pos + n > c.bytes.length) {
+    fail NeedMore {}
+  }
+}
+
+function byteAt(c: Cursor, at: int): int {
+  return c.bytes.charCodeAt(at)
+}
+
+function littleEndian(c: Cursor, at: int, size: int): int {
+  let value = 0
+  for (let i = size - 1; i >= 0; i -= 1) {
+    value = (value << 8) | byteAt(c, at + i)
+  }
+  return value
+}
+
+function signed(value: int, bits: int): int {
+  const top = 1 << (bits - 1)
+  return value >= top ? value - (top << 1) : value
+}
+
+function float32Of(bits: int): float {
+  const sign = (bits >> 31) & 1
+  const exponent = (bits >> 23) & 255
+  const mantissa = bits & 8388607
+  if (exponent == 0) {
+    const tiny = (mantissa * 1.0) * Math.pow(2.0, -149.0)
+    return sign == 1 ? -tiny : tiny
+  }
+  if (exponent == 255) {
+    return float.of((sign << 63) | (2047 << 52) | (mantissa << 29))
+  }
+  return float.of((sign << 63) | ((exponent - 127 + 1023) << 52) | (mantissa << 29))
+}
+
+function u32(mut c: Cursor): int fails NeedMore {
+  need(c, 4)
+  const value = littleEndian(c, c.pos, 4)
+  c.pos += 4
+  return value
+}
+
+function u64(mut c: Cursor): int fails NeedMore | BadGguf {
+  need(c, 8)
+  const high = littleEndian(c, c.pos + 4, 4)
+  const value = littleEndian(c, c.pos, 8)
+  c.pos += 8
+  if (high > 2097151) {
+    fail BadGguf { reason: "a GGUF count exceeds 2^53" }
+  }
+  return value
+}
+
+function decimalOf(x: float): json.Value {
+  return { kind: "decimal", literal: `${x}` }
+}
+
+function scalar(mut c: Cursor, type: int): json.Value fails NeedMore | BadGguf {
+  const size = scalarSize(type)
+  if (size == 0) {
+    fail BadGguf { reason: `unknown GGUF value type ${type}` }
+  }
+  need(c, size)
+  const at = c.pos
+  c.pos += size
+  const raw = littleEndian(c, at, size)
+  return match (type) {
+    0 => raw,
+    1 => signed(raw, 8),
+    2 => raw,
+    3 => signed(raw, 16),
+    4 => raw,
+    5 => signed(raw, 32),
+    6 => decimalOf(float32Of(raw)),
+    7 => raw != 0,
+    10 => raw,
+    11 => raw,
+    _ => decimalOf(float.of(raw))
+  }
+}
+
+function text(mut c: Cursor): string fails NeedMore | BadGguf {
+  const length = u64(c)
+  if (length > GGUF_HEADER_CAP) {
+    fail BadGguf { reason: "a GGUF string exceeds the header cap" }
+  }
+  need(c, length)
+  const value = c.bytes.slice(c.pos, c.pos + length)
+  c.pos += length
+  return value
+}
+
+function array(mut c: Cursor): json.Value[] | null fails NeedMore | BadGguf {
+  const type = u32(c)
+  const count = u64(c)
+  if (type == 8) {
+    for (let i = 0; i < count; i += 1) {
+      text(c)
+    }
+    return null
+  }
+  if (type == 9) {
+    for (let i = 0; i < count; i += 1) {
+      array(c)
+    }
+    return null
+  }
+  const size = scalarSize(type)
+  if (size == 0) {
+    fail BadGguf { reason: `unknown GGUF array type ${type}` }
+  }
+  if (count > SCALAR_ARRAY_KEEP) {
+    need(c, count * size)
+    c.pos += count * size
+    return null
+  }
+  let values: json.Value[] = []
+  for (let i = 0; i < count; i += 1) {
+    values.push(scalar(c, type))
+  }
+  return values
+}
+
+function parseGgufHeader(bytes: string): GgufParse {
+  if (bytes.length < 4) {
+    return bytes.length == 0 ? { state: "more", reason: "" } : { state: "bad", reason: "the file does not start with GGUF" }
+  }
+  if (bytes.slice(0, 4) != "GGUF") {
+    return { state: "bad", reason: "the file does not start with GGUF" }
+  }
+  let c: Cursor = { bytes, pos: 4 }
+  try {
+    const version = u32(c)
+    if (version != 2 && version != 3) {
+      return { state: "bad", reason: `GGUF version ${version} is not one the engine reads` }
+    }
+    const tensorCount = u64(c)
+    const kvCount = u64(c)
+    if (tensorCount > 1000000 || kvCount > 1000000) {
+      return { state: "bad", reason: "the GGUF header names an impossible count" }
+    }
+    let kv: Map<string, json.Value> = new Map()
+    for (let i = 0; i < kvCount; i += 1) {
+      const key = text(c)
+      const type = u32(c)
+      if (type == 8) {
+        const value = text(c)
+        if (value.length <= 200) {
+          kv.set(key, value)
+        }
+      } else if (type == 9) {
+        const values = array(c)
+        if (values != null) {
+          kv.set(key, values)
+        }
+      } else {
+        kv.set(key, scalar(c, type))
+      }
+    }
+    let tensors: string[] = []
+    let types: int[] = []
+    let offsets: int[] = []
+    let shapes: int[][] = []
+    for (let i = 0; i < tensorCount; i += 1) {
+      const name = text(c)
+      const dims = u32(c)
+      if (dims > GGML_MAX_DIMS) {
+        return { state: "bad", reason: `tensor ${name} claims ${dims} dimensions; llama.cpp reads at most ${GGML_MAX_DIMS}` }
+      }
+      let shape: int[] = []
+      for (let d = 0; d < dims; d += 1) {
+        shape.push(u64(c))
+      }
+      shapes.push(shape)
+      const type = u32(c)
+      offsets.push(u64(c))
+      tensors.push(name)
+      types.push(type)
+    }
+    const named = kv.get("general.architecture")
+    const architecture = named != null && named.kind == "string" ? named.string : null
+    return { state: "ok", header: { version, tensorCount, architecture, kv, tensors, types, offsets, dims: shapes, headerBytes: c.pos }, reason: "" }
+  } catch (e: NeedMore) {
+    return { state: "more", reason: "" }
+  } catch (e: BadGguf) {
+    return { state: "bad", reason: e.reason }
+  }
+}
+
+function kvText(header: GgufHeader, key: string): string | null {
+  const value = header.kv.get(key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function kvNumber(header: GgufHeader, key: string): float | null {
+  const value = header.kv.get(key)
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return value.int * 1.0
+  }
+  if (value.kind == "decimal") {
+    return parseFloat(value.literal)
+  }
+  return null
+}
+
+function tensorFamily(name: string): string {
+  return regex.replace(TENSOR_END, name, "").split(".").map(segment => regex.test(DIGITS, segment) ? "N" : segment).join(".")
+}
+
+function engineNames(header: GgufHeader, architecture: string, table: EngineTable): EngineName[] {
+  const model = kvText(header, "tokenizer.ggml.model")
+  const pre = kvText(header, "tokenizer.ggml.pre")
+  let names: EngineName[] = [{ kind: "architecture", name: architecture, known: table.architectures, first: table.builds.architectures.get(architecture) }]
+  if (model != null && table.bpeTokenizers.includes(model) && pre != null && pre != "") {
+    names.push({ kind: "pre-tokenizer", name: pre, known: table.preTokenizers, first: table.builds.preTokenizers.get(pre) })
+  }
+  return names
+}
+
+function firstBuildOf(names: EngineName[]): int | null {
+  let most = 0
+  for (const name of names) {
+    const first = name.first
+    if (first == null) {
+      return null
+    }
+    most = max(most, first)
+  }
+  return names.length == 0 ? null : most
+}
+
+function engineWords(table: EngineTable, ownEngine: bool): string {
+  return ownEngine ? `llama.cpp b${table.build}` : `llama.cpp ${table.llamacpp.slice(0, 7)}`
+}
+
+function pinFault(header: GgufHeader | null, table: EngineTable, ownEngine: bool): PinFault | null {
+  const architecture = header?.architecture
+  if (header == null || architecture == null || architecture == "") {
+    return { fault: "its header names no architecture", firstBuild: null }
+  }
+  const names = engineNames(header, architecture, table)
+  const missing = names.find(name => !name.known.includes(name.name))
+  if (missing == null) {
+    return null
+  }
+  const unknown = `its ${missing.kind} "${missing.name}" is not known to ${engineWords(table, ownEngine)}`
+  return { fault: unknown + (ownEngine ? " \u{b7} a newer llama.cpp is needed" : `, the engine Mercury runs \u{b7} choose another model; its other quantisations carry the same ${missing.kind}`), firstBuild: firstBuildOf(names) }
+}
+
+function buildVerdict(header: GgufHeader | null, build: int, table: EngineTable): GgufEngineVerdict {
+  const floor = table.builds.floor
+  const through = table.builds.through
+  const at = `llama.cpp b${build}`
+  if (!localEngineIdentity.llamaBuildStated(build)) {
+    return { state: "unchecked", words: "not checked: this llama-server does not say its build" }
+  }
+  const architecture = header?.architecture
+  if (header == null || architecture == null || architecture == "") {
+    return { state: "unknown", words: "engine cannot load this file: its header names no architecture" }
+  }
+  const names = engineNames(header, architecture, table)
+  const unread = names.find(name => name.first == null)
+  if (unread != null) {
+    return build > through
+      ? { state: "unchecked", words: `not checked: its ${unread.kind} "${unread.name}" is newer than llama.cpp b${through}, the newest build Mercury has read` }
+      : { state: "unknown", words: `engine cannot load this file: its ${unread.kind} "${unread.name}" is not known to ${at} \u{b7} a newer llama.cpp is needed` }
+  }
+  const firstBuild = firstBuildOf(names) ?? 0
+  const late = names.find(name => (name.first ?? 0) > max(build, floor))
+  if (late != null) {
+    return { state: "unknown", words: `engine cannot load this file: its ${late.kind} "${late.name}" is not known to ${at} \u{b7} llama.cpp b${firstBuild} or newer knows it`, firstBuild }
+  }
+  if (build < floor) {
+    return { state: "unchecked", words: `not checked: ${at} is older than b${floor}, the oldest build Mercury has read` }
+  }
+  return { state: "known", words: `header read \u{b7} ${names.map(name => `${name.kind} ${name.name}`).join(" \u{b7} ")} \u{b7} known to ${at}`, firstBuild }
+}
+
+function tensorTypeFault(headers: GgufHeader[], table: EngineTable, ownEngine: bool): string | null {
+  let known: Map<int, bool> = new Map()
+  for (const [_, value] of table.types) {
+    known.set(value, true)
+  }
+  for (const header of headers) {
+    for (let i = 0; i < header.types.length; i += 1) {
+      const type = header.types[i]
+      if (known.has(type)) {
+        continue
+      }
+      const example = ` (e.g. ${header.tensors[i]})`
+      return type >= table.typeCount
+        ? `tensor type ${type} is unknown to ${engineWords(table, ownEngine)}${example}${ownEngine ? " \u{b7} a newer llama.cpp is needed" : " \u{b7} choose another quantisation of this model"}`
+        : `tensor type ${type} was removed from llama.cpp${example} \u{b7} look for another quantisation of this model`
+    }
+  }
+  return null
+}
+
+function splitCount(header: GgufHeader | null): float {
+  return header == null ? 1.0 : kvNumber(header, "split.count") ?? 1.0
+}
+
+function shardFault(headers: GgufHeader[]): string | null {
+  let seen: Map<string, bool> = new Map()
+  for (const header of headers) {
+    for (const name of header.tensors) {
+      if (seen.has(name)) {
+        return `tensor '${name}' appears twice`
+      }
+      seen.set(name, true)
+    }
+  }
+  const count = splitCount(headers.length == 0 ? null : headers[0])
+  if (!(count > 1.0)) {
+    return null
+  }
+  const counted = Math.round(count)
+  if (headers.length > counted) {
+    return `split.count names ${counted} shards but ${headers.length} headers were read`
+  }
+  for (let index = 0; index < headers.length; index += 1) {
+    const no = headers[index].kv.get("split.no")
+    if (no == null || no.kind != "int" || no.int != index) {
+      return `shard ${index + 1} of ${counted} carries split.no ${no == null ? "nothing" : json.stringify(no)} \u{b7} llama.cpp expects ${index}`
+    }
+  }
+  const declared = kvNumber(headers[0], "split.tensors.count")
+  if (declared == null) {
+    return "the first shard names no split.tensors.count"
+  }
+  if (headers.length < counted) {
+    return null
+  }
+  if (Math.round(declared) != seen.size) {
+    return `split.tensors.count names ${Math.round(declared)} tensors but the ${counted} shards carry ${seen.size}`
+  }
+  return null
+}
+
+function compareGgufWithEngine(headers: GgufHeader[], build: int | null): GgufEngineVerdict {
+  const table = LLAMACPP_ENGINE_TABLE
+  const first = headers.length == 0 ? null : headers[0]
+  if (build != null && build != table.build) {
+    return buildVerdict(first, build, table)
+  }
+  const ownEngine = build != null
+  const engine = engineWords(table, ownEngine)
+  const pin = pinFault(first, table, ownEngine)
+  if (pin != null) {
+    return { state: "unknown", words: `engine cannot load this file: ${pin.fault}`, firstBuild: pin.firstBuild }
+  }
+  const head = headers[0]
+  const firstBuild = firstBuildOf(engineNames(head, head.architecture ?? "", table))
+  let names: string[] = []
+  for (const header of headers) {
+    names.push(...header.tensors)
+  }
+  let families: string[] = []
+  let familySeen: Map<string, bool> = new Map()
+  for (const name of names) {
+    const family = tensorFamily(name)
+    if (!familySeen.has(family)) {
+      familySeen.set(family, true)
+      families.push(family)
+    }
+  }
+  let knownTensors: Map<string, bool> = new Map()
+  for (const tensor of table.tensors) {
+    knownTensors.set(tensor, true)
+  }
+  const unknown = families.filter(family => !knownTensors.has(family))
+  if (unknown.length > 0) {
+    return { state: "unknown", words: `engine cannot load this file: ${unknown.length} tensor famil${unknown.length == 1 ? "y is" : "ies are"} unknown to ${engine} (e.g. ${unknown[0]}) \u{b7} ${ownEngine ? "a newer llama.cpp is needed" : "choose another model"}` }
+  }
+  const type = tensorTypeFault(headers, table, ownEngine)
+  if (type != null) {
+    return { state: "unknown", words: `engine cannot load this file: ${type}` }
+  }
+  const shard = shardFault(headers)
+  if (shard != null) {
+    return { state: "unknown", words: `engine cannot load this file: ${shard}` }
+  }
+  const count = Math.round(splitCount(head))
+  if (count > headers.length) {
+    const unreadWords = count - headers.length == 1 ? `shard ${count} of ${count} was` : `shards ${headers.length + 1} to ${count} of ${count} were`
+    return { state: "unchecked", words: `not checked: ${unreadWords} not read` }
+  }
+  return { state: "known", words: `header read \u{b7} architecture ${head.architecture ?? ""} \u{b7} ${names.length} tensors in ${families.length} families, all known to ${engine}`, firstBuild }
+}
+
+function readRange(url: string, start: int, end: int, token: string | null): Ranged uses network {
+  const at = route.address(url)
+  if (at == null) {
+    return { status: 0, bytes: "", location: null }
+  }
+  let headers: Map<string, string> = { range: `bytes=${start}-${end}`, "user-agent": "node" }
+  if (token != null) {
+    headers.set("authorization", `Bearer ${token}`)
+  }
+  const sent = fetchDeadline.withFetchDefaults(headers)
+  const path = at.path == "" ? "/" : at.path
+  const want = end - start + 1
+  let parts: string[] = []
+  let have = 0
+  if (at.plain) {
+    let c = loophttp.reach(at.host, at.port, "GET", path, sent, "", READ_TIMEOUT_MS)
+    while (!c.done && have < want) {
+      const got = loophttp.next(c)
+      if (got.length > 0 && c.http.code >= 200 && c.http.code < 300) {
+        parts.push(String.fromCharCode(...got))
+        have += got.length
+      }
+    }
+    const status = c.http.code
+    const location = c.http.headers.get("location")
+    loophttp.close(c)
+    return rangedOf(status, location, parts.join(""), want)
+  }
+  let c = at.port == 443 ? secureio.request(at.host, "GET", path, sent, "", READ_TIMEOUT_MS) : secureio.requestAt(at.host, at.port, "GET", path, sent, "", READ_TIMEOUT_MS)
+  while (!c.done && have < want) {
+    const got = secureio.next(c)
+    if (got.length > 0 && c.http.code >= 200 && c.http.code < 300) {
+      parts.push(String.fromCharCode(...got))
+      have += got.length
+    }
+  }
+  const status = c.http.code
+  const location = c.http.headers.get("location")
+  secureio.close(c)
+  return rangedOf(status, location, parts.join(""), want)
+}
+
+function rangedOf(status: int, location: string | null, body: string, want: int): Ranged {
+  if (status >= 300 && status < 400 && location != null && location != "") {
+    return { status, bytes: "", location }
+  }
+  if (status != 200 && status != 206) {
+    return { status, bytes: "", location: null }
+  }
+  return { status, bytes: body.length > want ? body.slice(0, want) : body, location: null }
+}
+
+function unreadHeader(words: string, status: int | null, bad: bool): GgufHeaderRead {
+  return { ok: false, bytes: 0, raw: "", status, words, bad }
+}
+
+function readGgufHeader(url: string, token: string | null): GgufHeaderRead uses network {
+  const cap = GGUF_HEADER_CAP
+  let step = FIRST_CHUNK
+  let target = url
+  let authorised = true
+  let have = ""
+  let ignoresRange = false
+  let hops = 0
+  while (have.length < cap) {
+    const start = ignoresRange ? 0 : have.length
+    const end = min(have.length + step, cap) - 1
+    const read = readRange(target, start, end, authorised ? token : null)
+    const location = read.location
+    if (location != null) {
+      hops += 1
+      if (hops > 5) {
+        return unreadHeader("Hugging Face redirected the file header more than five times", null, false)
+      }
+      const from = webUrl.parse(target)
+      const next = from == null ? null : webUrl.resolve(location, from)
+      if (from == null || next == null) {
+        return unreadHeader("Hugging Face did not answer the file header", null, false)
+      }
+      if (webUrl.origin(next) != webUrl.origin(from)) {
+        authorised = false
+      }
+      target = webUrl.href(next)
+      continue
+    }
+    if (read.status == 0) {
+      return unreadHeader("Hugging Face did not answer the file header", null, false)
+    }
+    if (read.status != 200 && read.status != 206) {
+      return unreadHeader(`Hugging Face answered HTTP ${read.status} for the file header`, read.status, false)
+    }
+    if (read.status == 200) {
+      ignoresRange = true
+    }
+    const short = read.bytes.length < end - start + 1
+    have = ignoresRange ? read.bytes : have + read.bytes
+    if (have.length == 0) {
+      return unreadHeader("the file is empty", null, true)
+    }
+    const parsed = parseGgufHeader(have)
+    const header = parsed.header
+    if (parsed.state == "ok" && header != null) {
+      return { ok: true, header, bytes: have.length, raw: have.slice(0, header.headerBytes), words: "", bad: false }
+    }
+    if (parsed.state == "bad") {
+      return unreadHeader(parsed.reason, null, true)
+    }
+    if (short) {
+      return unreadHeader("the file ends inside its header", null, true)
+    }
+    step = min(step * 4, cap)
+  }
+  return unreadHeader(`the file header is larger than ${Math.round(cap / 1024 / 1024)} MB`, null, false)
+}
+
+function hubFileUrl(base: string, repo: string, revision: string, path: string): string {
+  let root = base
+  while (root.endsWith("/")) {
+    root = root.slice(0, root.length - 1)
+  }
+  return `${root}/${repo.split("/").map(part => webUrl.encodeURIComponent(part)).join("/")}/resolve/${webUrl.encodeURIComponent(revision)}/${path.split("/").map(part => webUrl.encodeURIComponent(part)).join("/")}`
+}
+
+function shardPath(first: string, index: int): string {
+  const found = regex.find(SHARD_NAME, first, 0)
+  if (found == null) {
+    return first
+  }
+  const total = regex.group(found, first, 1) ?? ""
+  return `${first.slice(0, found.start)}-${`${index}`.padStart(5, "0")}-of-${total}.gguf`
+}
+
+function checkGgufAgainstEngine(base: string, repo: string, revision: string, weightFile: string, token: string | null): GgufEngineCheck uses network {
+  const first = readGgufHeader(hubFileUrl(base, repo, revision, weightFile), token)
+  const head = first.header
+  if (!first.ok || head == null) {
+    if (first.bad) {
+      return { state: "unknown", words: `engine cannot load this file: ${first.words}` }
+    }
+    if (first.status == 401 || first.status == 403) {
+      return { state: "unread", words: `engine check skipped \u{b7} Hugging Face answered HTTP ${first.status} for the file header (gated \u{b7} sign in with /logins huggingface or accept the terms at https://huggingface.co/${repo})` }
+    }
+    return { state: "unread", words: `engine check skipped \u{b7} ${first.words}` }
+  }
+  const early = pinFault(head, LLAMACPP_ENGINE_TABLE, false)
+  if (early != null) {
+    return { state: "unknown", words: `engine cannot load this file: ${early.fault}` }
+  }
+  let headers: GgufHeader[] = [head]
+  const splits = splitCount(head)
+  const named = regex.find(SHARD_NAME, weightFile, 0)
+  const sharded = named != null
+  if (named != null) {
+    const said = parseInt(regex.group(named, weightFile, 1) ?? "") ?? 0
+    if (said * 1.0 != splits) {
+      return { state: "unknown", words: `engine cannot load this file: its name says ${said} shards but ${head.kv.has("split.count") ? `split.count says ${Math.round(splits)}` : "its header names no split.count"}` }
+    }
+  }
+  if (!sharded && splits > 1.0) {
+    return { state: "unknown", words: `engine cannot load this file: its header names ${Math.round(splits)} shards but its name is not the first of a split set` }
+  }
+  const total = Math.round(splits)
+  if (sharded && total * 1.0 == splits && total > 1) {
+    for (let index = 2; index <= total; index += 1) {
+      const shard = readGgufHeader(hubFileUrl(base, repo, revision, shardPath(weightFile, index)), token)
+      const read = shard.header
+      if (!shard.ok || read == null) {
+        if (shard.bad) {
+          return { state: "unknown", words: `engine cannot load this file: shard ${index} of ${total} \u{b7} ${shard.words}` }
+        }
+        return { state: "unread", words: `engine check skipped \u{b7} shard ${index} of ${total} \u{b7} ${shard.words}` }
+      }
+      headers.push(read)
+    }
+  }
+  const verdict = compareGgufWithEngine(headers, null)
+  return verdict.state == "unchecked" ? { state: "unread", words: `engine check skipped \u{b7} ${verdict.words}` } : { state: verdict.state == "known" ? "known" : "unknown", words: verdict.words }
+}

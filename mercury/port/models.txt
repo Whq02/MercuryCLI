@@ -583,3 +583,14 @@ src/models/sign-in/slot/cursor/models.ts -> mercury/models/sign-in/slot/cursor/c
 src/models/sign-in/slot/gitlab-duo-agent/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentSignIn.qk (the turn waits for workflow.ts's workflow socket)
 src/models/sign-in/slot/gitlab-duo-agent/workflow.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentWorkflow.qk (NotYet inside: the group, project and model list are read as today's; the workflow socket a turn takes is not built)
 src/models/roads/account-slots/compat.ts -> mercury/models/roads/account-slots/accountSlotsCompat.qk
+src/models/hosting/ggufHeader.ts -> mercury/models/hosting/ggufHeader.qk (today's assets/host/llamacpp-engine.json is carried from vendor/host/llamacpp-engine.json)
+src/models/local-server/localServerKnobs.ts -> mercury/models/local-server/localServerKnobs.qk
+src/models/local-setup/setupTypes.ts -> mercury/models/local-setup/setupTypes.qk
+src/models/local-setup/setupIo.ts -> mercury/models/local-setup/setupIo.qk
+src/models/local-setup/setupDetect.ts -> mercury/models/local-setup/setupDetect.qk
+src/models/local-setup/setupInstall.ts -> mercury/models/local-setup/setupInstall.qk
+src/models/local-setup/setupStart.ts -> mercury/models/local-setup/setupStart.qk
+src/models/local-setup/setupPull.ts -> mercury/models/local-setup/setupPull.qk
+src/models/local-setup/setupWindow.ts -> mercury/models/local-setup/setupWindow.qk
+src/models/local-setup/setupChoose.ts -> mercury/models/local-setup/setupChoose.qk (the session's model is switched through the chat's order, as /model's picker switches it)
+src/models/local-setup/setupRoad.ts -> mercury/models/local-setup/setupRoad.qk

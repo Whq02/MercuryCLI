@@ -53,7 +53,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "kill": return killCommand.call(args, chatting)
     case "unkill": return unkillCommand.call(args, chatting)
     case "llmhost": return llmhostCommand.call(command, chatting)
-    case "localsetup": return localsetupCommand.call()
+    case "localsetup": return localsetupCommand.call(command, chatting)
     case "lsp": return lspCommand.call()
     case "mcp": return mcpCommand.call(args, command)
     case "memory": return memoryCommand.call(args, chatting)

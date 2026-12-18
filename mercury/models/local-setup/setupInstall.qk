@@ -1,0 +1,175 @@
+type InstallDoc = { platform: setupTypes.SetupPlatform, via: setupTypes.InstallVia, url: string, excerpt: string, command: string }
+
+const INSTALL_DOCS: InstallDoc[] = [
+  {
+    platform: "darwin",
+    via: "brew",
+    url: "https://formulae.brew.sh/formula/ollama",
+    excerpt: "Install command: brew install ollama \u{b7} Create, run, and share large language models (LLMs) \u{b7} Start now and at login: brew services start ollama \u{b7} Run directly: $HOMEBREW_PREFIX/opt/ollama/bin/ollama serve",
+    command: "brew install ollama"
+  },
+  {
+    platform: "darwin",
+    via: "dmg",
+    url: "https://ollama.com/download/mac \u{b7} https://docs.ollama.com/macos",
+    excerpt: "\"Download for macOS\" links to /download/Ollama.dmg \u{b7} \"Requires macOS 14 Sonoma or later\" \u{b7} docs.ollama.com/macos: \"The preferred method of installation is to mount the ollama.dmg and drag-and-drop the Ollama application to the system-wide Applications folder.\"",
+    command: "curl -fsSL -o ~/Downloads/Ollama.dmg https://ollama.com/download/Ollama.dmg && open ~/Downloads/Ollama.dmg"
+  },
+  {
+    platform: "linux",
+    via: "script",
+    url: "https://ollama.com/download/linux \u{b7} https://docs.ollama.com/linux",
+    excerpt: "docs.ollama.com/linux, Install: \"To install Ollama, run the following command: curl -fsSL https://ollama.com/install.sh | sh\" \u{b7} Manual install: \"curl -fsSL https://ollama.com/download/ollama-linux-amd64.tar.zst | sudo tar x -C /usr\" \u{b7} Adding Ollama as a startup service (recommended): \"sudo systemctl daemon-reload\", \"sudo systemctl enable ollama\" \u{b7} Start Ollama: \"sudo systemctl start ollama\"",
+    command: "curl -fsSL https://ollama.com/install.sh | sh"
+  },
+  {
+    platform: "win32",
+    via: "exe",
+    url: "https://ollama.com/download/windows \u{b7} https://docs.ollama.com/windows",
+    excerpt: "\"Download for Windows\" links to /download/OllamaSetup.exe \u{b7} \"Requires Windows 10 or later\" \u{b7} docs.ollama.com/windows: \"The easiest way to install Ollama on Windows is to use the OllamaSetup.exe installer.\" \u{b7} \"It installs in your account without requiring Administrator rights.\" \u{b7} \"explorer %LOCALAPPDATA%\\Programs\\Ollama contains the binaries (The installer adds this to your user PATH)\" \u{b7} \"After installing Ollama for Windows, Ollama will run in the background\"",
+    command: "curl.exe -fsSL -o \"%TEMP%\\OllamaSetup.exe\" https://ollama.com/download/OllamaSetup.exe && start \"\" \"%TEMP%\\OllamaSetup.exe\""
+  }
+]
+
+const BREW_BIN = regex.compile("[\\\\/]bin[\\\\/]ollama$", "")
+const BREW_TAIL = regex.compile("[\\\\/]bin[\\\\/]brew$", "")
+const APP_CONTENTS = regex.compile("/Contents/Resources/ollama.*$", "")
+const APP_BUNDLE = regex.compile("/Ollama\\.app/", "")
+const BREW_PLACES = regex.compile("/Cellar/ollama/|^/opt/homebrew/|^/usr/local/Cellar/|^/home/linuxbrew/", "")
+
+function present(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function windowsAppExe(): string uses shell {
+  const local = shell.env("LOCALAPPDATA") ?? shell.env("localappdata") ?? ""
+  return `${local != "" ? local : "%LOCALAPPDATA%"}\\Programs\\Ollama\\ollama app.exe`
+}
+
+function brewListing(): string | null uses files, shell {
+  const brew = setupIo.whichOnPath("brew")
+  if (brew == null) {
+    return null
+  }
+  const listed = setupIo.runSetupCommand(brew, ["list", "--formula", "ollama"], { timeoutMs: 20000 })
+  if (listed.rc != 0) {
+    return null
+  }
+  const bin = listed.stdout.split("\n").map(line => line.trim()).find(line => regex.test(BREW_BIN, line))
+  return bin ?? `${regex.replace(BREW_TAIL, brew, "")}/opt/ollama/bin/ollama`
+}
+
+function classifyPathHit(where: string): setupTypes.OllamaInstallForm uses files {
+  const real = setupIo.realpathOf(where) ?? where
+  if (localEngineIdentity.nodePlatform() == "darwin" && regex.test(APP_BUNDLE, real)) {
+    return "app"
+  }
+  if (regex.test(BREW_PLACES, real)) {
+    return "brew"
+  }
+  return "path"
+}
+
+function findOllamaInstall(): setupTypes.OllamaInstallFound uses files, shell {
+  const platform = localEngineIdentity.nodePlatform()
+  let looked: string[] = []
+  looked.push("ollama on PATH")
+  const onPath = setupIo.whichOnPath("ollama")
+  if (onPath != null) {
+    const form = classifyPathHit(onPath)
+    const real = setupIo.realpathOf(onPath)
+    const app = form == "app" && real != null ? regex.replace(APP_CONTENTS, real, "") : null
+    const said = form == "app" ? ` (the app ${app ?? ""})` : form == "brew" ? " (Homebrew)" : ""
+    return { found: form, where: app ?? onPath, looked, words: `found ollama on PATH at ${onPath}${said}` }
+  }
+  const places = vendors.ollamaFixedPlaces(filesPath.homedir(), platform)
+  if (platform == "darwin") {
+    for (const app of places.apps) {
+      looked.push(app)
+      if (present(app)) {
+        return { found: "app", where: app, looked, words: `found the app at ${app}` }
+      }
+    }
+    looked.push("brew list --formula ollama")
+    const brewBin = brewListing()
+    if (brewBin != null) {
+      return { found: "brew", where: brewBin, looked, words: `found the Homebrew formula (brew list --formula ollama): ${brewBin}` }
+    }
+  }
+  if (platform == "linux") {
+    looked.push("systemctl status ollama")
+    const systemctl = setupIo.whichOnPath("systemctl")
+    if (systemctl != null) {
+      const status = setupIo.runSetupCommand(systemctl, ["status", "ollama"], { timeoutMs: 10000 })
+      if (status.rc == 0 || status.rc == 3) {
+        return { found: "systemd", where: "ollama.service", looked, words: `found the systemd unit ollama.service (${status.rc == 0 ? "active" : "inactive"})` }
+      }
+    }
+    for (const bin of places.bins) {
+      looked.push(bin)
+      if (present(bin)) {
+        return { found: "path", where: bin, looked, words: `found ${bin}` }
+      }
+    }
+    looked.push("brew list --formula ollama")
+    const brewBin = brewListing()
+    if (brewBin != null) {
+      return { found: "brew", where: brewBin, looked, words: `found the Homebrew formula (brew list --formula ollama): ${brewBin}` }
+    }
+  }
+  const exe = vendors.ollamaWindowsExeCandidate(windowsAppExe(), platform)
+  if (exe != null) {
+    looked.push(exe)
+    if (present(exe)) {
+      return { found: "windows", where: exe, looked, words: `found ${exe}` }
+    }
+  }
+  return { found: "none", where: "", looked, words: `ollama not found (looked: ${looked.join(", ")})` }
+}
+
+function docOf(platform: setupTypes.SetupPlatform, via: setupTypes.InstallVia): InstallDoc {
+  return INSTALL_DOCS.find(d => d.platform == platform && d.via == via) ?? INSTALL_DOCS[0]
+}
+
+function planInstall(platform: setupTypes.SetupPlatform): setupTypes.InstallPlan uses files, shell {
+  if (platform == "darwin") {
+    const brew = setupIo.whichOnPath("brew")
+    if (brew != null) {
+      const d = docOf(platform, "brew")
+      return { platform, via: "brew", command: d.command, says: [`Homebrew is at ${brew}: the formula installs the ollama binary, no drag to Applications`, `the docs: ${d.excerpt}`], needsSudo: false, waitsFor: "ollama on PATH", source: { url: d.url, excerpt: d.excerpt } }
+    }
+    const d = docOf(platform, "dmg")
+    return { platform, via: "dmg", command: d.command, says: ["downloads the app image to ~/Downloads and opens it; drag Ollama to Applications when the window shows", `the docs: ${d.excerpt}`], needsSudo: false, waitsFor: vendors.ollamaFixedPlaces(filesPath.homedir(), platform).apps[0], source: { url: d.url, excerpt: d.excerpt } }
+  }
+  if (platform == "linux") {
+    const d = docOf(platform, "script")
+    return { platform, via: "script", command: d.command, says: ["the script asks for sudo: it installs to /usr/local and creates the ollama systemd service", `the docs: ${d.excerpt}`], needsSudo: true, waitsFor: "ollama on PATH", source: { url: d.url, excerpt: d.excerpt } }
+  }
+  const d = docOf(platform, "exe")
+  return { platform, via: "exe", command: d.command, says: ["downloads the installer and starts it; finish the installer window, the dialog waits for ollama app.exe to appear", `the docs: ${d.excerpt}`], needsSudo: false, waitsFor: windowsAppExe(), source: { url: d.url, excerpt: d.excerpt } }
+}
+
+function commandShellArgv(command: string, platform: string): string[] {
+  return platform == "win32" ? ["cmd.exe", "/d", "/s", "/c", command] : ["/bin/sh", "-c", command]
+}
+
+function runInstall(plan: setupTypes.InstallPlan): setupTypes.ExecResult uses files, shell {
+  const argv = commandShellArgv(plan.command, localEngineIdentity.nodePlatform())
+  return setupIo.runSetupCommand(argv[0], argv.slice(1), { timeoutMs: setupTypes.SETUP_EXEC_TIMEOUT_MS })
+}
+
+function waitForInstall(plan: setupTypes.InstallPlan, run: setupTypes.SetupRun, onWait: (line: string) => void uses clock, screen): setupTypes.OllamaInstallFound uses files, shell, clock, screen {
+  const started = clock.now()
+  let last = findOllamaInstall()
+  while (last.found == "none" && clock.now() - started < setupTypes.SETUP_INSTALL_WAIT_MS && !run.stopped()) {
+    onWait(`waiting for ${plan.waitsFor} \u{b7} ${setupIo.seconds(clock.now() - started)}`)
+    clock.sleep(setupTypes.SETUP_INSTALL_POLL_MS)
+    last = findOllamaInstall()
+  }
+  return last
+}

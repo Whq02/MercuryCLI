@@ -1,0 +1,77 @@
+const LISTED_IN_WORDS = 4
+
+function ollamaRootOf(): string | null uses shell {
+  const targets = localDiscovery.localProbeTargets()
+  return (targets.find(t => t.kind == "ollama") ?? targets.find(t => t.kind == "openai-compatible"))?.root
+}
+
+function probeUrl(target: localDiscovery.ProbeTarget): string {
+  return match (target.kind) {
+    "ollama" => `GET ${target.root}/api/tags`,
+    "lmstudio" => `GET ${target.root}/api/v1/models`,
+    "vllm" => `GET ${target.root}/v1/models`,
+    "mercury" => `GET ${target.root}/v1/models`,
+    "llamacpp" => `GET ${target.root}/props`,
+    "openai-compatible" => `GET ${target.root}/api/tags`
+  }
+}
+
+function probeWords(): string uses shell {
+  const targets = localDiscovery.localProbeTargets()
+  if (targets.length == 0) {
+    return "nothing: probing is off (MERCURY_LOCAL_PROBE_TARGETS=none)"
+  }
+  return targets.map(probeUrl).join(" \u{b7} ")
+}
+
+function modelsOf(server: localDiscovery.LocalServerRecord): string[] {
+  const loaded = server.models.filter(m => m.loaded == true).map(m => m.id)
+  const rest = server.models.filter(m => m.loaded != true).map(m => m.id)
+  return [...loaded, ...rest]
+}
+
+function listedWords(models: string[]): string {
+  const count = `${models.length} model${models.length == 1 ? "" : "s"}`
+  if (models.length == 0) {
+    return "no model"
+  }
+  const shown = models.slice(0, LISTED_IN_WORDS).join(", ")
+  return models.length > LISTED_IN_WORDS ? `${count}: ${shown}, \u{2026}` : `${count}: ${shown}`
+}
+
+function detectLocalServers(now: int): setupTypes.DetectedServer uses shell, network {
+  const probed = localDiscovery.localProbeTargets()
+  if (probed.length == 0) {
+    return { kind: "none", models: [], root: "", label: "none", probed, words: "no server probed: MERCURY_LOCAL_PROBE_TARGETS=none turns probing off" }
+  }
+  localDiscovery.refreshLocalDiscovery(true, now)
+  const servers = localDiscovery.getCachedLocalDiscovery()?.servers ?? []
+  const ollama = servers.find(s => s.kind == "ollama")
+  const others = servers.filter(s => s.kind != "ollama" && s.models.length > 0)
+  const pick = ollama != null && ollama.models.length > 0 ? ollama : others.at(0) ?? ollama ?? servers.at(0)
+  if (pick == null) {
+    const roots = probed.map(t => `${localCatalogue.localServerName(t.kind)} ${t.root}`).join(", ")
+    return { kind: "none", models: [], root: "", label: "none", probed, words: `no local server answered (${roots})` }
+  }
+  const models = modelsOf(pick)
+  const loaded = pick.models.filter(m => m.loaded == true).map(m => m.id)
+  const words = pick.kind == "ollama"
+    ? `${pick.label} at ${pick.root} answers with ${listedWords(models)}`
+    : `${pick.label} at ${pick.root} answers with ${listedWords(models)} \u{2014} it keeps working; nothing is installed or started`
+  let found: setupTypes.DetectedServer = { kind: pick.kind, models, root: pick.root, label: pick.label, probed, words }
+  if (loaded.length > 0) {
+    found.loaded = loaded
+  }
+  return found
+}
+
+function serverKindOf(kind: string): compatWire.LocalServerKind {
+  return match (kind) {
+    "ollama" => "ollama",
+    "lmstudio" => "lmstudio",
+    "vllm" => "vllm",
+    "llamacpp" => "llamacpp",
+    "mercury" => "mercury",
+    _ => "openai-compatible"
+  }
+}
