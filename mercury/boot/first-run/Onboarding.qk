@@ -113,19 +113,49 @@ function families(): loginFamilyRows.LoginFamilyRow[] uses files, shell {
   return loginFamilyRows.firstRunLoginFamilyRows(loginFamilyRows.loginFamilyRows())
 }
 
+function providerRows(): loginFamilyRows.LoginFamilyRow[] uses files, shell {
+  return flowCards.idleRowsOf(families(), true, localCatalogue.localDiscoverySummary(), "").shown
+}
+
 function providerBody(b: Board, inner: int, rows: int): string[] uses files, shell {
   const t = useMercuryTokens.tokens()
   const width = inner - 4
+  const intro = `Use a Claude or OpenAI subscription, usage-based billing, or connect one of the ${loginFamilyRows.connectableLoginFamilyCount()} other providers listed below.`
   let content = [color.bold("Sign in", t.textPrimary), ""]
-  for (const line of wrap.lines(`Use a Claude or OpenAI subscription, usage-based billing, or connect one of the ${loginFamilyRows.connectableLoginFamilyCount()} other providers listed below.`, width)) {
+  for (const line of wrap.lines(intro, width)) {
     content.push(line)
   }
   content.push("")
-  const listed = families()
-  const room = max(1, MercurySetupFrame.setupFrameBodyRows(rows) - content.length - 2)
-  const first = min(max(0, b.familySel - room + 1), max(0, listed.length - room))
-  for (let i = first; i < min(listed.length, first + room); i += 1) {
-    content.push(i == b.familySel ? color.paint(`\u{276f} ${listed[i].label}`, t.accent) : `  ${listed[i].label}`)
+  const listed = providerRows()
+  const fit = flowCards.signInCardFit(MercurySetupFrame.setupFrameBodyRows(rows), width, intro, listed.length, false)
+  let rowHeight = 1
+  for (const row of listed) {
+    rowHeight = max(rowHeight, wrap.lines(row.label, max(1, inner - 6)).length)
+  }
+  const single = fit.roster < rowHeight
+  const window = max(1, fit.roster / (single ? 1 : rowHeight))
+  const pinned = window > 1 && window < listed.length && listed[listed.length - 1].value == loginFamilyRows.SIGN_IN_LATER_VALUE ? 1 : 0
+  const scrolled = listed.length - pinned
+  const span = max(1, min(window, listed.length) - pinned)
+  const focus = min(b.familySel, scrolled - 1)
+  const first = min(max(0, focus - span + 1), max(0, scrolled - span))
+  let shown: int[] = []
+  for (let i = first; i < min(scrolled, first + span); i += 1) {
+    shown.push(i)
+  }
+  if (pinned == 1) {
+    shown.push(listed.length - 1)
+  }
+  for (const i of shown) {
+    const parts = single ? [listed[i].label] : wrap.lines(listed[i].label, max(1, inner - 6))
+    for (let k = 0; k < parts.length; k += 1) {
+      const lead = k > 0 ? "  " : i == b.familySel ? "\u{276f} " : "  "
+      content.push(i == b.familySel ? color.paint(`${lead}${parts[k].trimEnd()}`, t.accent) : `${lead}${parts[k].trimEnd()}`)
+    }
+  }
+  const hidden = max(0, scrolled - (first + span))
+  if (window < listed.length && hidden > 0) {
+    content.push(style.paint(signInReadiness.moreBelowRow(hidden), ThemedText.dim()))
   }
   let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(inner - 2)}\u{256e}`, t.textMuted)]
   for (const line of content) {
@@ -305,7 +335,7 @@ function signIn(mut b: Board) uses files, shell, screen, network, clock, random,
   const motion = motionGovernor.readMotion()
   const core = splashCore.create(false, accent, splashCore.groundOf(useMercuryTokens.themeName()))
   const moving = !motion.reducedMotion && motionGovernor.idleMotionLevel(motion, "glyphs", true) != "off"
-  const listed = families()
+  const listed = providerRows()
   const family = b.familySel < listed.length ? listed[b.familySel].value : ""
   BootLoginsScreen.BootLoginsScreen(core, moving, family, BootSettingsScreen.gitTail(processState.getOriginalCwd()))
   b.previous = compositor.start()
@@ -345,8 +375,10 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
   }
   if (id == "provider") {
     if (key.name == "up" || key.name == "down") {
-      const count = families().length
+      const count = providerRows().length
       b.familySel = count == 0 ? 0 : (b.familySel + (key.name == "up" ? count - 1 : 1)) % count
+    } else if (key.name == "enter" && providerRows()[b.familySel]?.value == loginFamilyRows.SIGN_IN_LATER_VALUE) {
+      advance(b)
     } else if (key.name == "enter") {
       signIn(b)
     } else if (key.name == "text" && key.text == "s") {
