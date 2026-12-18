@@ -1,0 +1,71 @@
+type Forgot = { note: string, mutated: bool }
+
+function signInSlots(signIn: signInList.SignIn, now: int | null): accountSlots.AccountSlot[] uses files, shell, secrets {
+  const ambient = slotStore.signInOn(signIn) ? slotStore.ambientSignIn(signIn) : null
+  const stored = slotStore.storedStandingAt(signIn, now)
+  const pinned = ambient != null && ambient.login != null ? ambient.envName : null
+  let slots: accountSlots.AccountSlot[] = []
+  if (pinned != null) {
+    slots.push({ family: "openai-compat", id: `openai-compat:${signIn.id}:env-token`, name: signIn.id, kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(shell.env(pinned)), kindLabel: `${signIn.label} \u{b7} token \u{b7} env`, identity: `${pinned} (env)`, active: true, envPinned: true, signedIn: true })
+  }
+  const login = stored.login
+  if (stored.state != "absent" && login != null) {
+    const ended = stored.state == "ended"
+    slots.push({
+      family: "openai-compat",
+      id: `openai-compat:${signIn.id}:sign-in`,
+      name: signIn.id,
+      kind: "oauth",
+      kindLabel: `${signIn.label} \u{b7} sign-in`,
+      identity: ended ? login.who ?? "" : slotStore.signedInWords(signIn, login, stored.borrowed),
+      active: !ended && pinned == null,
+      envPinned: false,
+      signedIn: !ended,
+      expired: ended ? true : null,
+      stateNote: ended ? "ended, sign in again" : pinned != null ? "shadowed \u{2014} the environment variable wins" : null
+    })
+  }
+  return slots
+}
+
+function compatSignInSlots(now: int | null): accountSlots.AccountSlot[] uses files, shell, secrets {
+  const endpoints = compatAccounts.configuredCompatEndpoints() catch {
+    return []
+  }
+  let held: signInList.SignIn[] = []
+  for (const endpoint of endpoints) {
+    const signIn = endpoint.named && (endpoint.builtIn ?? false) ? signInList.signInOf(endpoint.name) : null
+    if (signIn != null) {
+      held.push(signIn)
+    }
+  }
+  for (const signIn of signInList.signIns()) {
+    if (signIn.feeds != null) {
+      held.push(signIn)
+    }
+  }
+  let slots: accountSlots.AccountSlot[] = []
+  for (const signIn of held) {
+    try {
+      slots.push(...signInSlots(signIn, now))
+    } catch {
+    }
+  }
+  return slots
+}
+
+function signInOfSlot(slotId: string): signInList.SignIn | null {
+  if (!slotId.startsWith("openai-compat:") || !slotId.endsWith(":sign-in")) {
+    return null
+  }
+  return signInList.signInOf(slotId.slice(14, slotId.length - 8))
+}
+
+function forgetSlotSignIn(signIn: signInList.SignIn): Forgot uses files, shell, secrets {
+  try {
+    slotStore.forgetSignIn(signIn.id)
+  } catch (e: slotSignIn.Failed) {
+    return { note: e.message, mutated: false }
+  }
+  return { note: `${signIn.label} sign-in forgotten locally; its provider's account page ends it there`, mutated: true }
+}

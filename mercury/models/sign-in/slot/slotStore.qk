@@ -186,13 +186,17 @@ function absentStanding(): Standing {
 }
 
 function storedStanding(signIn: signInList.SignIn): Standing uses files, shell, clock, secrets {
+  return storedStandingAt(signIn, clock.now())
+}
+
+function storedStandingAt(signIn: signInList.SignIn, now: int | null): Standing uses files, shell, secrets {
   const stored = signInOn(signIn) ? storedSignIn(signIn.id) : null
   if (stored == null) {
     return absentStanding()
   }
   const login = stored.login
   const lasts = login.expiresAtMs ?? 0
-  const spent = login.refreshToken == "" || (slotRoster.flowsOf(signIn.id).refresh == null && lasts > 0 && lasts <= clock.now())
+  const spent = login.refreshToken == "" || (slotRoster.flowsOf(signIn.id).refresh == null && lasts > 0 && now != null && lasts <= now)
   return { state: spent ? "ended" : "signed-in", source: "stored", login, borrowed: stored.borrowed, since: stored.since, envName: "", unusedEnv: "", unusedLacks: "" }
 }
 
