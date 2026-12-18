@@ -173,3 +173,22 @@ function estimateRequestTokens(request: dialog.Request): int {
   }
   return max(1, total)
 }
+
+type StreamEnd = { reason: "silent-after-last-item" | "closed-after-last-item", provider: string, silentMs: int }
+
+function streamEndReceiptLine(end: StreamEnd): string {
+  return end.reason == "silent-after-last-item" ? `the ${end.provider} stream went silent ${elapsedSeconds(end.silentMs)} after its last item; the reply stands` : `the ${end.provider} stream closed without its end event after its last item; the reply stands`
+}
+
+function typedStreamEndOf(code: string, provider: string, tailStands: bool, silentMs: int): StreamEnd | null {
+  if (!tailStands) {
+    return null
+  }
+  if (code == "idle-timeout") {
+    return { reason: "silent-after-last-item", provider, silentMs }
+  }
+  if (code == "no-terminal-event" || code == "no-finish") {
+    return { reason: "closed-after-last-item", provider, silentMs: 0 }
+  }
+  return null
+}
