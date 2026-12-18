@@ -1,0 +1,108 @@
+const STICKY = ["summary", "custom-title", "ai-title", "last-prompt", "tag", "agent-name", "agent-color", "agent-setting", "session-brief", "session-brief-add", "mode", "advisor-switch", "swarm-switch", "code-mode", "model", "worktree-state", "pr-link"]
+
+type Range = { at: int, len: int }
+
+function isFoldBoundary(line: string): Map<string, json.Value> | null {
+  if (!line.includes("\"boundaryKind\":\"compact\"")) {
+    return null
+  }
+  const record = entryCodec.object(wirecore.parse(line))
+  if (record == null) {
+    return null
+  }
+  const payload = entryCodec.object(record.get("payload")) ?? new Map()
+  return entryCodec.str(payload.get("kind")) == "boundary" && entryCodec.str(payload.get("boundaryKind")) == "compact" ? record : null
+}
+
+function sealHistoryPart(file: string, text: string, line: string, boundary: Map<string, json.Value>): string | null uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  const head = historyParts.historyHead(file)
+  if (head.end == 0 || head.end != text.length) {
+    return null
+  }
+  const end = head.before + head.end - head.start
+  const part = historyParts.sealedFile(file, end)
+  ledger.ensured(historyParts.historyPartDir(file))
+  let index: string[] = [`${json.stringify([head.before, head.start, head.end])}\n`]
+  let metadata: Map<string, Range> = new Map()
+  let turnStart: Range | null = null
+  let turnEnd: Range | null = null
+  let at = 0
+  while (at < text.length) {
+    const nl = text.indexOf("\n", at)
+    const stop = nl < 0 ? text.length : nl + 1
+    const bytes = text.slice(at, stop)
+    const range: Range = { at, len: stop - at }
+    at = stop
+    const parsed = wirecore.parse(bytes)
+    if (parsed == null) {
+      if (range.at >= head.start && bytes.trim() != "") {
+        index.push(`${json.stringify(["", null, range.at, range.len, null])}\n`)
+      }
+      continue
+    }
+    const record = entryCodec.object(parsed)
+    const payload = record == null ? null : entryCodec.object(record.get("payload"))
+    const id = record == null ? null : entryCodec.string(record.get("recordId"))
+    if (record == null || payload == null || id == null) {
+      continue
+    }
+    if (range.at >= head.start) {
+      const annotations = entryCodec.object(record.get("annotations"))
+      const uid = annotations == null ? null : entryCodec.string(annotations.get("uuid"))
+      const shown = mirrorRecord.foldWorkerRecord(parsed, id)
+      const mirror = shown == null ? null : entryCodec.string(shown.get("uuid"))
+      index.push(`[${json.stringify(id)},${uid == null ? "null" : json.stringify(uid)},${range.at},${range.len},${mirror == null ? "null" : json.stringify(mirror)}]\n`)
+    }
+    if (entryCodec.str(payload.get("kind")) == "session-meta") {
+      const metaKind = entryCodec.str(payload.get("metaKind"))
+      const fields = entryCodec.object(payload.get("fields")) ?? new Map()
+      if (STICKY.includes(metaKind)) {
+        const owner = metaKind == "summary" ? entryCodec.str(fields.get("leafUuid")) : entryCodec.str(record.get("sessionId"))
+        metadata.set(json.stringify([metaKind, owner]), range)
+      } else if (metaKind == "turn-start" && fields.has("quicksilver")) {
+        turnStart = range
+      } else if (metaKind == "turn-end" && fields.has("quicksilver")) {
+        turnEnd = range
+      }
+    }
+  }
+  let carry = [...metadata.values()]
+  if (turnStart != null) {
+    carry.push(turnStart)
+  }
+  if (turnEnd != null) {
+    carry.push(turnEnd)
+  }
+  carry.sort((a, b) => a.at - b.at)
+  let carrySize = 0
+  for (const row of carry) {
+    carrySize += row.len
+  }
+  let source: Map<string, json.Value> = new Map()
+  source.set("channel", "sdk")
+  let header: Map<string, json.Value> = new Map()
+  header.set("type", "mercury-transcript-header")
+  header.set("fileVersion", 1)
+  header.set("format", "mercury-records")
+  const ctx: entryCodec.EncodeContext = { sessionId: entryCodec.str(boundary.get("sessionId")), ordinal: entryCodec.str(boundary.get("creationOrdinal")), observedAt: entryCodec.str(boundary.get("occurredAt")), source: boundary.get("source") ?? entryCodec.value(source), recordId: transcriptMessages.mint() }
+  let annotations: Map<string, json.Value> = new Map()
+  annotations.set("historyPart", 1)
+  annotations.set("before", end)
+  annotations.set("carry", carrySize)
+  annotations.set("boundary", entryCodec.str(boundary.get("recordId")))
+  let marker: Map<string, json.Value> = new Map()
+  marker.set("annotations", entryCodec.value(annotations))
+  for (const [k, v] of entryCodec.entryToRecord(header, ctx)) {
+    marker.set(k, v)
+  }
+  fileStore.publishAtomicSync(part, text, { mode: 0o600 })
+  fileStore.publishAtomicSync(`${part}.index`, index.join(""), { mode: 0o600 })
+  let contents: string[] = [`${json.stringify(entryCodec.value(marker))}\n`]
+  for (const row of carry) {
+    contents.push(text.slice(row.at, row.at + row.len))
+  }
+  contents.push(`${line}\n`)
+  const sealed = contents.join("")
+  fileStore.publishAtomicSync(file, sealed, { mode: 0o600 })
+  return sealed
+}

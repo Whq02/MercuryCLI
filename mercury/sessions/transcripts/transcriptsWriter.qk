@@ -9,33 +9,53 @@ type Kept = {
 type Tail = { ordinal: string, parent: string, source: string, turnId: string, setting: string, line: string, sessionId: string }
 
 function keep(record: string, line: string): bool uses files, shell, screen, clock, random {
-  if (!kept(record, line)) {
-    chat.say("cannot write the record")
+  const fault = fault(record, line)
+  if (fault != "") {
+    const sentence = storeHealth.describeTranscriptStoreFailure(record, fault)
+    storeHealth.setStoreHealth({ failing: true, sentence })
+    chat.say(sentence)
     return false
   }
+  storeHealth.setStoreHealth({ failing: false, sentence: null })
   return true
 }
 
 function kept(record: string, line: string): bool uses files, shell, clock, random {
-  const had = files.notes(record) catch (e) {
-    return false
+  return fault(record, line) == ""
+}
+
+function fault(record: string, line: string): string uses files, shell, clock, random {
+  const had = files.notes(record) catch {
+    files.NotFound => return "no such file or directory"
+    files.Denied => return "permission denied"
   }
   let text = had ?? ""
   for (const note of line.split("\n")) {
     if (note == "") {
       continue
     }
-    const written = recordsOf(record, text, note) catch (e) {
-      return false
+    const written = recordsOf(record, text, note) catch {
+      return "the record is damaged"
     }
     for (const each of written) {
-      files.note(record, each) catch (e) {
-        return false
+      const boundary = sealPart.isFoldBoundary(each)
+      if (boundary != null) {
+        const sealed = sealPart.sealHistoryPart(record, text, each, boundary) catch (e) {
+          return e.message
+        }
+        if (sealed != null) {
+          text = sealed
+          continue
+        }
+      }
+      files.note(record, each) catch {
+        files.NotFound => return "no such file or directory"
+        files.Denied => return "permission denied"
       }
       text += `${each}\n`
     }
   }
-  return true
+  return ""
 }
 
 function migrated(record: string, notes: string): string | null uses files, shell, screen, clock, random {
