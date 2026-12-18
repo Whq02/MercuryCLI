@@ -10,6 +10,7 @@ type Turning = {
   rules: operatorRules.Rule[],
   asked: transcriptReader.Asked[],
   openerAt: int,
+  ledger: foldLedger.FoldLedger | null,
   recorded: int,
   turn: int,
   notes: string[]
@@ -18,11 +19,11 @@ type Turning = {
 type Decision = "go" | "again" | "end"
 
 function unrecorded(): Turning {
-  return { tracking: null, episode: overflowRecovery.freshOverflowEpisode(), pending: null, advance: { lastFiredTurn: null, rearmed: true }, entries: [], now: "", rules: [], asked: [], openerAt: -1, recorded: 0, turn: 0, notes: [] }
+  return { tracking: null, episode: overflowRecovery.freshOverflowEpisode(), pending: null, advance: { lastFiredTurn: null, rearmed: true }, entries: [], now: "", rules: [], asked: [], openerAt: -1, ledger: null, recorded: 0, turn: 0, notes: [] }
 }
 
 function recalled(past: transcriptReader.Past, turn: int): Turning {
-  return { ...unrecorded(), entries: past.entries, now: past.now, rules: past.rules, asked: past.asked, recorded: past.history.length, turn }
+  return { ...unrecorded(), entries: past.entries, now: past.now, rules: past.rules, asked: past.asked, ledger: past.ledger, recorded: past.history.length, turn }
 }
 
 function opened(mut session: chat.Session, history: dialog.Turn[]) {
@@ -106,6 +107,7 @@ function landed(mut request: dialog.Request, mut session: chat.Session, result: 
   const openerAt = session.fold.openerAt
   session.fold.openerAt = carry.length > 0 ? history.length : openerAt >= result.folded ? openerAt - result.folded + 1 : result.ask.length > 0 ? 0 : -1
   session.fold.entries = entries
+  session.fold.ledger = result.ledger
   session.fold.now = result.now
   session.fold.recorded = history.length
   request.history = [...history, ...carry]
@@ -118,6 +120,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
   const seat = request.seat ?? ""
   const now = clock.now()
   const nonInteractive = !chat.screened()
+  transcriptMessages.ensureRows(request.history)
   const split = overflowRecovery.splitCarriedOperatorTail(request.history)
   const pending = session.fold.pending
   const prior = session.fold.tracking
@@ -144,6 +147,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
       rules: session.fold.rules,
       asked: session.fold.asked,
       openerAt: session.fold.openerAt >= split.head ? -1 : session.fold.openerAt,
+      ledger: session.fold.ledger,
       zone: localtime.load(),
       nonInteractive,
       turnCounter: prior == null ? null : prior.turnCounter

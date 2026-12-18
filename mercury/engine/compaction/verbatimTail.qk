@@ -27,7 +27,7 @@ function withoutThinking(turn: dialog.Turn): dialog.Turn {
 
 function carried(turn: dialog.Turn): dialog.Turn {
   const kept = withoutThinking(turn)
-  return { role: kept.role, parts: kept.parts, at: kept.at }
+  return { role: kept.role, parts: kept.parts, at: kept.at, row: kept.row }
 }
 
 function verbatimTailTokens(turns: dialog.Turn[]): int {
@@ -136,7 +136,7 @@ function withFoldedResults(keep: dialog.Turn[], replacements: Map<string, string
     let parts: dialog.Part[] = []
     for (const part of turn.parts) {
       const text = part.kind == "result" ? replacements.get(part.id) : null
-      parts.push(part.kind == "result" && text != null ? dialog.result(part.id, text, part.failed) : part)
+      parts.push(part.kind == "result" && text != null ? { kind: "result", id: part.id, text, failed: part.failed, row: part.row } : part)
     }
     out.push({ ...turn, parts })
   }

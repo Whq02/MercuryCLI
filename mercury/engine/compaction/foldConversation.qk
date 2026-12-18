@@ -11,6 +11,7 @@ type FoldInput = {
   rules: operatorRules.Rule[],
   asked: transcriptReader.Asked[],
   openerAt: int,
+  ledger: foldLedger.FoldLedger | null,
   instructions: string,
   auto: bool,
   refold: foldResult.RefoldInfo | null,
@@ -35,8 +36,13 @@ function makeFitsUnder(params: FitsParams): foldTail.FitsUnder {
   }
 }
 
-function recapTurn(entries: foldEntries.Entry[], now: string, closes: string, ask: dialog.Part[], at: int | null): dialog.Turn {
-  return { role: "user", parts: [dialog.text(foldEntries.recap(entries, now, closes)), ...ask], at }
+function recapTurn(entries: foldEntries.Entry[], now: string, closes: string, ask: dialog.Part[], at: int | null, ledger: foldLedger.FoldLedger | null): dialog.Turn {
+  const summary: dialog.Part = { kind: "text", id: "", text: foldEntries.recap(entries, now, closes, ledger), row: ledger == null ? null : transcriptMessages.derived(ledger.boundary, "summary") }
+  return { role: "user", parts: [summary, ...ask], at }
+}
+
+function attachedTurns(attached: dialog.Part[], at: int): dialog.Turn[] {
+  return attached.length == 0 ? [] : [{ role: "user", parts: attached, at }]
 }
 
 function firstWorking(history: dialog.Turn[]): int {
@@ -44,10 +50,14 @@ function firstWorking(history: dialog.Turn[]): int {
 }
 
 function foldConversation(input: FoldInput): foldResult.FoldResult uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
-  const history = input.history
+  let history = input.history
   if (history.length == 0) {
     fail foldLimits.Failed { message: foldLimits.ERROR_MESSAGE_NOT_ENOUGH_MESSAGES, cause: "error" }
   }
+  transcriptMessages.ensureRows(history)
+  const owner = resolveOwner.processOwnerForLane(input.seat == "" ? null : input.seat)
+  const boundary = transcriptMessages.mint()
+  const ledger = foldLedger.buildFoldLedger(foldLedger.rowsOf(history), input.ledger, owner, contextEpochs.getContextEpoch(owner).epoch + 1, boundary)
   const seated = autoFoldWindow.seated(input.selector)
   const fixed = summariserFit.fixedRequestTokens(history, input.request)
   const meter = foldMeasure.createFoldMeter(history, input.carry, fixed)
@@ -61,7 +71,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   let landing: int | null = ceiling == null ? null : verbatimTail.foldLandingCeiling(ceiling, history, turnReserve)
   const own = autoFoldWindow.getModelFoldThreshold(seated, fixed)
   let wall: int | null = ceiling != null && autoFoldWindow.chosenBelowModel(seated) && own > ceiling ? own : null
-  const obligations = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null)])
+  const obligations = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null, ledger)])
   const bar = wall == null ? ceiling : wall
   if (bar != null && input.entries.length > 0 && obligations >= bar) {
     fail foldLimits.Failed { message: obligationsOverThresholdMessage(obligations, ceiling ?? bar), cause: "error" }
@@ -82,7 +92,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const promptText = prompts.foldPrompt(input.instructions, false)
   const instructed = input.instructions.trim() != ""
   const s: summarise.Summariser = { target: input.target, base: { ...input.request, history: [] }, seat: input.seat, family: input.target.family, rules: operatorRules.block(input.rules), instructed }
-  const priorBase = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn(input.entries, input.now, "", [], null)])
+  const priorBase = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn(input.entries, input.now, "", [], null, ledger)])
   const summarised = foldSummary.summariseForFold(s, {
     messages: history,
     seated,
@@ -108,7 +118,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const now = parts.now == "" ? input.now : parts.now
   const closes = foldEntries.closing(true, newestMessageFollows, input.auto || overflow != null, input.seat)
   const sample = entryPage.stampLocal(input.zone, clock.now())
-  const base = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry }], now, closes, [], null)])
+  const base = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry }], now, closes, [], null, ledger)])
   const wants: foldTail.Needs = { keepTail, tokenBudget, ask, selectTail, fitsUnder, base, landing, ceiling, wall }
   const choice = foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
     fail foldLimits.Failed { message: `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${e.message}`, cause: "error" }
@@ -127,14 +137,15 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const to = stamps.length > 0 ? stamps[stamps.length - 1] : ""
   const prior = input.entries.length > 0 ? input.entries[input.entries.length - 1].work ?? null : null
   const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior) }]
-  const carriedAsk = turnAsk.turnAskRows(ask, cut)
+  const carriedAsk = turnAsk.turnAskRows(ask, cut).map(part => transcriptMessages.rekeyedPart(part, boundary))
   const closed = foldEntries.closing(landed.keep > 0, newestMessageFollows, input.auto || overflow != null, input.seat)
   let replaced: Map<string, string> = new Map()
   for (const result of landed.results) {
     replaced.set(result.id, result.text)
   }
-  const tail = verbatimTail.withFoldedResults(history.slice(cut), replaced).map(turn => verbatimTail.carried(turn))
-  const roster = agentRoster.agentRosterText(input.seat)
+  const tail = verbatimTail.withFoldedResults(history.slice(cut), replaced).map(turn => transcriptMessages.rekeyed(verbatimTail.carried(turn), boundary))
+  const attached = foldAttachments.assembleAttachments(input.seat)
+  const kept = foldLedger.withKeptLedgerRows(ledger, foldLedger.rowsOf(tail))
   const tokensAfter = mustShrink ? foldMeasure.afterFold(meter, landed.truePostFoldTokenCount) : landed.truePostFoldTokenCount
   return {
     summary: answer,
@@ -159,8 +170,9 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     results: landed.results,
     entries,
     now,
-    history: [recapTurn(entries, now, closed, carriedAsk, clock.now()), ...tail, ...agentRoster.rosterTurns(roster, clock.now())],
-    roster,
+    history: [recapTurn(entries, now, closed, carriedAsk, clock.now(), kept), ...tail, ...attachedTurns(attached, clock.now())],
+    attached,
+    ledger: kept,
     preFoldTokenCount,
     truePostFoldTokenCount: landed.truePostFoldTokenCount
   }

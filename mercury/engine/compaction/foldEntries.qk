@@ -201,7 +201,7 @@ function renderFoldedWork(work: FoldWork | null): string | null {
   return lines.join("\n")
 }
 
-function recap(entries: Entry[], now: string, closes: string): string {
+function recap(entries: Entry[], now: string, closes: string, ledger: foldLedger.FoldLedger | null): string {
   let body: string[] = []
   let work: FoldWork | null = null
   for (const entry of entries) {
@@ -215,6 +215,9 @@ function recap(entries: Entry[], now: string, closes: string): string {
   let blocks = [prompts.TURNOVER_INTRO, `Summary:\n${body.join("\n")}${worked == null ? "" : `\n\n${worked}`}`, prompts.SUMMARY_STYLE_NOTE]
   if (closes != "") {
     blocks.push(closes)
+  }
+  if (ledger != null) {
+    blocks.push(foldLedger.renderFoldLedger(ledger))
   }
   return blocks.join("\n\n")
 }

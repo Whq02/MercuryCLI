@@ -1357,6 +1357,7 @@ const TURN_ASK_NOTE = "The operator's message that opened the turn in flight fol
 function foldTranscriptNote(historyDir: string, transcript: string): string { return `When a precise artifact from before the turnover matters \u{2014} an exact snippet, an error text, something you wrote \u{2014} the complete transcript is on disk: the parts before each turnover in ${historyDir}, the live part at ${transcript}` }
 
 const FOLDED_WORK_HEADING = "## Folded work (deterministic \u{2014} from the fold's receipts, not summarized)"
+function foldLedger(page: int, index: string): string { return `## Fold ledger\nSource facts below are deterministic; generated summary text does not change them. This index covers the stretch folded now, its newest ${page} tool receipts and file anchors whole and the older ones by count; the earlier folds' receipts are counted here. Each fold's receipts are carried whole in its own boundary record in the transcript. An observed file anchor is not permission to edit unread content. Missing command exit codes are unknown. Open operator asks are not marked complete by a summary.\n\n${index}` }
 function foldedWorkTotals(turns: int, toolWords: string, failures: int): string { return `Operator turns folded: ${turns} \u{b7} tool calls: ${toolWords} \u{b7} failed tool calls: ${failures}` }
 function foldedWorkMore(more: int): string { return ` \u{2026}+${more} more` }
 function foldedWorkPart(words: string): string { return `Folded part of a turn that continues below: ${words}` }

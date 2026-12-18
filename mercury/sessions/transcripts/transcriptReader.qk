@@ -15,6 +15,7 @@ type Past = {
   closes: string,
   asked: Asked[],
   fileHistorySnapshots: json.Value[],
+  ledger: foldLedger.FoldLedger | null,
 }
 
 function empty(): Past {
@@ -31,6 +32,7 @@ function empty(): Past {
     closes: "",
     asked: [],
     fileHistorySnapshots: [],
+    ledger: null,
   }
 }
 

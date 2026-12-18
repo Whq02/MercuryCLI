@@ -72,7 +72,15 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
         if (rowGraph.isFoldBoundary(row)) {
           prunes = []
           if (fields != null) {
-            const note: transcriptEntries.Note = json.parse(json.stringify(entryCodec.value(fields)))
+            let noted: Map<string, json.Value> = new Map()
+            for (const [key, value] of fields) {
+              noted.set(key, value)
+            }
+            const ledger = wirecore.at(row.get("compactMetadata") ?? null, "ledger")
+            if (ledger != null) {
+              noted.set("ledger", ledger)
+            }
+            const note: transcriptEntries.Note = json.parse(json.stringify(entryCodec.value(noted)))
             foldResult.recalled(past, note)
           }
         }
@@ -130,7 +138,7 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
   let history = transcriptMessages.turnsOfRows(chain)
   const summary = chain.find(row => rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isVirtual")))
   if (past.entries.length > 0 && history.length > 0 && summary != null && entryCodec.yes(summary.get("isCompactSummary")) && history[0].parts.length > 0) {
-    history[0].parts[0] = dialog.text(foldEntries.recap(past.entries, past.now, past.closes))
+    history[0].parts[0] = foldConversation.recapTurn(past.entries, past.now, past.closes, [], null, past.ledger).parts[0]
   }
   for (const replaced of prunes) {
     history = pruneToolResults.pruned(history, replaced)

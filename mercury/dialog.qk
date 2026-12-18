@@ -11,7 +11,7 @@ type StrictAsk = { name: string, schema: string }
 
 type Picture = { media: string, data: string }
 
-type HookRow = { outcome: string, event: string, name: string, words: string, notice?: string }
+type HookRow = { outcome: string, event: string, name: string, words: string, notice?: string, row?: string }
 
 type Block = { kind: "text", text: string } | { kind: "image", media: string, data: string }
 
@@ -24,6 +24,7 @@ type Part =
     attachment?: string,
     fields?: json.Value,
     asWritten?: bool,
+    row?: string,
   }
   | { kind: "thinking", id: string, binding: string, text: string }
   | { kind: "call", id: string, name: string, text: string }
@@ -39,9 +40,10 @@ type Part =
     blocks?: Block[],
     statesError?: bool,
     effect?: ToolEffect,
+    row?: string,
   }
-  | { kind: "image", media: string, data: string }
-  | { kind: "document", media: string, data: string }
+  | { kind: "image", media: string, data: string, row?: string }
+  | { kind: "document", media: string, data: string, row?: string }
 
 type ToolEffectOutcome = "succeeded" | "failed" | "no-change" | "indeterminate"
 
@@ -58,6 +60,7 @@ type Turn = {
   usage?: Usage,
   origin?: json.Value,
   apiError?: bool,
+  row?: string,
 }
 
 type CacheControl = { type: string, ttl?: string }
