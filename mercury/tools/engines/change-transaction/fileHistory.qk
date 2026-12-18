@@ -1,0 +1,402 @@
+const MAX_SNAPSHOTS = 100
+const MAX_FAILURES_LISTED = 10
+const RACY_MTIME_WINDOW_MS = 2000
+
+type FileHistoryBackup = { backupFileName: string | null, version: int, backupTime: int, sourceSize: int | null, sourceMtimeMs: int | null }
+
+type FileHistorySnapshot = { messageId: string, trackedFileBackups: Map<string, FileHistoryBackup>, timestamp: int }
+
+type RewindUndo = { messageId: string, trackedFileBackups: Map<string, FileHistoryBackup>, timestamp: int, restoredDigests: Map<string, string | null> }
+
+type FileHistoryState = { snapshots: FileHistorySnapshot[], trackedFiles: string[], snapshotSequence: int, rewindUndo: RewindUndo | null }
+
+type RestoreOptions = { dryRun: bool, ownerKey: string, seat: string, filePath: string | null, undo: bool }
+
+type RestoreResult = { ok: bool, changed: string[], insertions: int, deletions: int, dryRun: bool, kind: "" | "no-checkpoint" | "drift" | "backup-missing" | "restore-failed", paths: string[], detail: string }
+
+let history: FileHistoryState = { snapshots: [], trackedFiles: [], snapshotSequence: 0, rewindUndo: null }
+
+door function fileHistoryState(): FileHistoryState {
+  return history
+}
+
+door function putFileHistoryState(next: FileHistoryState) {
+  history = next
+}
+
+function fileHistoryEnabled(): bool uses files, shell, clock {
+  if (processState.getIsNonInteractiveSession()) {
+    return false
+  }
+  return globalConfig.getGlobalConfig().fileCheckpointingEnabled != false
+}
+
+function toTrackingKey(filePath: string): string uses files, shell {
+  const system = filesPath.style()
+  if (!paths.isAbsolute(system, filePath)) {
+    return filePath
+  }
+  const cwd = processState.getOriginalCwd()
+  if (filePath.startsWith(cwd)) {
+    return paths.relative(system, cwd, filePath) ?? filePath
+  }
+  return filePath
+}
+
+function maybeExpandFilePath(trackingKey: string): string uses files, shell {
+  const system = filesPath.style()
+  if (paths.isAbsolute(system, trackingKey)) {
+    return trackingKey
+  }
+  return paths.join(system, processState.getOriginalCwd(), trackingKey)
+}
+
+function backupDirectory(sessionId: string): string uses files, shell {
+  return `${settings.home() ?? "."}/file-history/${sessionId}`
+}
+
+function backupFileName(filePath: string, version: int): string {
+  return `${hash.sha256Hex(filePath).slice(0, 16)}@v${version}`
+}
+
+function backupPath(name: string): string uses files, shell, random {
+  return `${backupDirectory(processState.getSessionId())}/${name}`
+}
+
+function statOf(path: string): files.Stat | null uses files {
+  try {
+    return files.stat(path)
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function hinted(version: int, name: string | null, now: int, stats: files.Stat | null): FileHistoryBackup {
+  if (stats == null || now - stats.modified / 1000000 < RACY_MTIME_WINDOW_MS) {
+    return { backupFileName: name, version, backupTime: now, sourceSize: null, sourceMtimeMs: null }
+  }
+  return { backupFileName: name, version, backupTime: now, sourceSize: stats.size, sourceMtimeMs: stats.modified / 1000000 }
+}
+
+function createBackup(filePath: string, version: int, now: int): FileHistoryBackup uses files, shell, random {
+  const stats = statOf(filePath)
+  if (stats == null) {
+    return { backupFileName: null, version, backupTime: now, sourceSize: null, sourceMtimeMs: null }
+  }
+  const name = backupFileName(filePath, version)
+  try {
+    const bytes = files.read(filePath)
+    tools.parents(backupDirectory(processState.getSessionId()))
+    files.write(backupPath(name), bytes)
+  } catch (e: files.NotFound | files.Denied) {
+    return { backupFileName: null, version, backupTime: now, sourceSize: null, sourceMtimeMs: null }
+  }
+  return hinted(version, name, now, stats)
+}
+
+function readOrNull(path: string): string | null uses files {
+  try {
+    return files.read(path)
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function fileHistoryTrackEdit(filePath: string, messageId: string) uses files, shell, clock, random {
+  if (!fileHistoryEnabled()) {
+    return
+  }
+  const state = fileHistoryState()
+  if (state.snapshots.length == 0) {
+    return
+  }
+  const key = toTrackingKey(filePath)
+  if (state.snapshots[state.snapshots.length - 1].trackedFileBackups.has(key)) {
+    return
+  }
+  const backup = createBackup(filePath, 1, clock.now())
+  let next = fileHistoryState()
+  if (next.snapshots.length == 0) {
+    return
+  }
+  let latest = next.snapshots[next.snapshots.length - 1]
+  if (latest.trackedFileBackups.has(key)) {
+    return
+  }
+  let backups = latest.trackedFileBackups
+  backups.set(key, backup)
+  latest = { ...latest, trackedFileBackups: backups }
+  let snapshots = next.snapshots.slice(0, next.snapshots.length - 1)
+  snapshots.push(latest)
+  let tracked = next.trackedFiles
+  if (!tracked.includes(key)) {
+    tracked.push(key)
+  }
+  putFileHistoryState({ ...next, snapshots, trackedFiles: tracked })
+  if (messageId == "") {
+    return
+  }
+}
+
+function fileHistoryMakeSnapshot(messageId: string) uses files, shell, clock, random {
+  const cleared = fileHistoryState()
+  putFileHistoryState({ ...cleared, rewindUndo: null })
+  if (!fileHistoryEnabled()) {
+    return
+  }
+  const state = fileHistoryState()
+  let backups: Map<string, FileHistoryBackup> = new Map()
+  const now = clock.now()
+  if (state.snapshots.length > 0) {
+    const previous = state.snapshots[state.snapshots.length - 1]
+    for (const key of state.trackedFiles) {
+      const prior = previous.trackedFileBackups.get(key)
+      const nextVersion = prior == null ? 1 : prior.version + 1
+      const fullPath = maybeExpandFilePath(key)
+      const stats = statOf(fullPath)
+      if (stats == null) {
+        backups.set(key, { backupFileName: null, version: nextVersion, backupTime: now, sourceSize: null, sourceMtimeMs: null })
+        continue
+      }
+      const priorName = prior == null ? null : prior.backupFileName
+      if (prior != null && priorName != null) {
+        if (prior.sourceSize == stats.size && prior.sourceMtimeMs == stats.modified / 1000000) {
+          backups.set(key, prior)
+          continue
+        }
+        const current = readOrNull(fullPath)
+        const saved = readOrNull(backupPath(priorName))
+        if (current != null && saved != null && current == saved) {
+          backups.set(key, hinted(prior.version, priorName, prior.backupTime, stats))
+          continue
+        }
+      }
+      backups.set(key, createBackup(fullPath, nextVersion, now))
+    }
+  }
+  const live = fileHistoryState()
+  if (live.snapshots.length > 0) {
+    const livePrevious = live.snapshots[live.snapshots.length - 1]
+    for (const key of live.trackedFiles) {
+      const entry = livePrevious.trackedFileBackups.get(key)
+      if (!backups.has(key) && entry != null) {
+        backups.set(key, entry)
+      }
+    }
+  }
+  let snapshots = [...live.snapshots, { messageId, trackedFileBackups: backups, timestamp: now }]
+  if (snapshots.length > MAX_SNAPSHOTS) {
+    snapshots = snapshots.slice(snapshots.length - MAX_SNAPSHOTS)
+  }
+  putFileHistoryState({ ...live, snapshots, snapshotSequence: live.snapshotSequence + 1 })
+}
+
+function resolveTargetBackup(state: FileHistoryState, trackedFileBackups: Map<string, FileHistoryBackup>, key: string): FileHistoryBackup | null {
+  const own = trackedFileBackups.get(key)
+  if (own != null) {
+    return own
+  }
+  for (const candidate of state.snapshots) {
+    const entry = candidate.trackedFileBackups.get(key)
+    if (entry != null && entry.version == 1) {
+      return entry
+    }
+  }
+  return null
+}
+
+function fileHistoryCanRestore(messageId: string): bool uses files, shell, clock {
+  if (!fileHistoryEnabled()) {
+    return false
+  }
+  for (const snapshot of fileHistoryState().snapshots) {
+    if (snapshot.messageId == messageId) {
+      return true
+    }
+  }
+  return false
+}
+
+function listPaths(list: string[]): string {
+  const shown = list.slice(0, MAX_FAILURES_LISTED).join(", ")
+  const rest = list.length - MAX_FAILURES_LISTED
+  return rest > 0 ? `${shown} and ${rest} more` : shown
+}
+
+function lineDiffCounts(key: string, before: string, after: string): int[] {
+  let added = 0
+  let removed = 0
+  for (const hunk of diff.hunksBetween(key, before, after, 0)) {
+    for (const line of hunk.lines) {
+      if (line.startsWith("+")) {
+        added += 1
+      } else if (line.startsWith("-")) {
+        removed += 1
+      }
+    }
+  }
+  return [added, removed]
+}
+
+function restoreRefused(kind: "no-checkpoint" | "drift" | "backup-missing" | "restore-failed", paths: string[], detail: string): RestoreResult {
+  return { ok: false, changed: [], insertions: 0, deletions: 0, dryRun: false, kind, paths, detail }
+}
+
+function driftedSinceLastTouch(seat: string, filePath: string, current: string) : bool uses files {
+  const known = fileStateCache.get(seat, filePath)
+  if (known == null) {
+    return false
+  }
+  const stats = statOf(filePath)
+  if (stats == null || stats.modified / 1000000 <= known.timestamp) {
+    return false
+  }
+  const fullView = (known.offset == null || known.offset == 0) && known.limit == null
+  if (fullView || known.isPartialView) {
+    return known.content != current && known.content.split("\r\n").join("\n") != current.split("\r\n").join("\n")
+  }
+  return true
+}
+
+function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreResult uses files, shell, clock, random {
+  const state = fileHistoryState()
+  let backupsOf: Map<string, FileHistoryBackup> | null = null
+  const undo = state.rewindUndo
+  if (opts.undo) {
+    if (undo != null && undo.messageId == messageId) {
+      backupsOf = undo.trackedFileBackups
+    }
+  } else {
+    for (let i = state.snapshots.length - 1; i >= 0; i -= 1) {
+      if (state.snapshots[i].messageId == messageId) {
+        backupsOf = state.snapshots[i].trackedFileBackups
+        break
+      }
+    }
+  }
+  if (backupsOf == null) {
+    return restoreRefused("no-checkpoint", [], "no saved files at this point — the checkpoint store holds nothing for it")
+  }
+  const chosen = opts.filePath
+  let keys: string[] = []
+  if (chosen != null) {
+    const selected = toTrackingKey(chosen)
+    if (!state.trackedFiles.includes(selected)) {
+      return restoreRefused("no-checkpoint", [selected], `${selected} is not tracked at this checkpoint — nothing was restored`)
+    }
+    keys = [selected]
+  } else if (opts.undo) {
+    keys = backupsOf.keys()
+  } else {
+    keys = state.trackedFiles
+  }
+  let targets: changeSetCommit.CommitTarget[] = []
+  let changed: string[] = []
+  let drifted: string[] = []
+  let missing: string[] = []
+  let insertions = 0
+  let deletions = 0
+  for (const key of keys) {
+    const filePath = maybeExpandFilePath(key)
+    const target = resolveTargetBackup(state, backupsOf, key)
+    if (target == null) {
+      missing.push(key)
+      continue
+    }
+    const current = readOrNull(filePath)
+    if (opts.undo && undo != null && (undo.restoredDigests.get(key) ?? "") != (current == null ? "" : hash.sha256Hex(current))) {
+      drifted.push(key)
+      continue
+    }
+    let planned: string | null = null
+    const name = target.backupFileName
+    if (name != null) {
+      planned = readOrNull(backupPath(name))
+      if (planned == null || (target.sourceSize != null && target.sourceSize != planned.length)) {
+        missing.push(key)
+        continue
+      }
+    }
+    if (current == null && planned == null) {
+      continue
+    }
+    if (current != null && planned != null && current == planned) {
+      continue
+    }
+    if (current != null && driftedSinceLastTouch(opts.seat, filePath, current)) {
+      drifted.push(key)
+      continue
+    }
+    const originalBytes = current ?? ""
+    const plannedBytes = planned ?? ""
+    targets.push({ canonicalPath: filePath, originalDigest: hash.sha256Hex(originalBytes), plannedDigest: hash.sha256Hex(plannedBytes), originalBytes, plannedBytes, kind: current == null ? "create" : planned == null ? "delete" : "write" })
+    changed.push(key)
+    const counts = lineDiffCounts(key, originalBytes, plannedBytes)
+    insertions += counts[0]
+    deletions += counts[1]
+  }
+  if (drifted.length > 0) {
+    return restoreRefused("drift", drifted, `${listPaths(drifted)} changed outside this session since its last edit — nothing was restored; reconcile it, then /rewind again`)
+  }
+  if (missing.length > 0) {
+    return restoreRefused("backup-missing", missing, `the saved copy of ${listPaths(missing)} is gone from the checkpoint store — nothing was restored`)
+  }
+  if (opts.dryRun || targets.length == 0) {
+    return { ok: true, changed, insertions, deletions, dryRun: opts.dryRun, kind: "", paths: [], detail: "" }
+  }
+  let undoNext: RewindUndo | null = null
+  if (!opts.undo) {
+    let hex = ""
+    for (const byte of random.bytes(16)) {
+      hex += "0123456789abcdef"[byte >> 4]
+      hex += "0123456789abcdef"[byte & 15]
+    }
+    let saved: Map<string, FileHistoryBackup> = new Map()
+    let digests: Map<string, string | null> = new Map()
+    const now = clock.now()
+    for (let i = 0; i < targets.length; i += 1) {
+      const t = targets[i]
+      let name: string | null = null
+      if (t.kind != "create") {
+        name = `${backupFileName(t.canonicalPath, 0)}-${hex}`
+        try {
+          tools.parents(backupDirectory(processState.getSessionId()))
+          files.write(backupPath(name), t.originalBytes)
+        } catch (e: files.NotFound | files.Denied) {
+          return restoreRefused("restore-failed", [changed[i]], "the pre-rewind snapshot could not be verified — nothing was restored")
+        }
+        if (readOrNull(backupPath(name)) != t.originalBytes) {
+          return restoreRefused("restore-failed", [changed[i]], "the pre-rewind snapshot could not be verified — nothing was restored")
+        }
+      }
+      saved.set(changed[i], { backupFileName: name, version: 0, backupTime: now, sourceSize: t.originalBytes.length, sourceMtimeMs: null })
+      digests.set(changed[i], t.kind == "delete" ? null : t.plannedDigest)
+    }
+    undoNext = { messageId: hex, trackedFileBackups: saved, timestamp: now, restoredDigests: digests }
+  }
+  const outcome = changeSetCommit.runTextChangeSetCommit({ ownerKey: opts.ownerKey, source: changeSetCommit.OPERATOR_SOURCE, planDigest: changeSetCommit.commitPlanDigest(targets), targets })
+  switch (outcome.kind) {
+    case "committed", "replayed": {
+      for (const t of targets) {
+        if (t.kind == "delete") {
+          fileStateCache.delete(opts.seat, t.canonicalPath)
+          continue
+        }
+        const stats = statOf(t.canonicalPath)
+        fileStateCache.set(opts.seat, t.canonicalPath, fileStateCache.held(t.plannedBytes.split("\r\n").join("\n"), stats == null ? clock.now() : stats.modified / 1000000, null, null, false, false))
+      }
+      putFileHistoryState({ ...fileHistoryState(), rewindUndo: undoNext })
+      return { ok: true, changed, insertions, deletions, dryRun: false, kind: "", paths: [], detail: "" }
+    }
+    case "stale":
+      return restoreRefused("drift", outcome.stalePaths, `${listPaths(outcome.stalePaths)} changed while the restore was being prepared — nothing was restored; /rewind again`)
+    case "cancelled":
+      return restoreRefused("restore-failed", [], "the restore was cancelled before any file was written")
+    case "in-flight":
+      return restoreRefused("restore-failed", [], "another apply is still committing these files — nothing was restored; /rewind again once it settles")
+    case "failed-restored":
+      return restoreRefused("restore-failed", [], `the restore could not land and every file was put back: ${outcome.reason}`)
+    case "indeterminate":
+      return restoreRefused("restore-failed", outcome.divergedPaths, `the restore was interrupted: ${outcome.landedPaths.length} file(s) restored, ${listPaths(outcome.divergedPaths)} could not be put back without overwriting later bytes (${outcome.reason}) — the tree is mixed; check those files by hand`)
+  }
+}
