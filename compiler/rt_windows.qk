@@ -1757,3 +1757,21 @@ function died(process: int): int {
 function netPeer(h: int, fd: int, out: int): int {
   return 0
 }
+
+function sync(h: int, path: int): int {
+  const name = widen(h, path)
+  const marks = name == 0 ? 0xffffffff : syscall(GET_FILE_ATTRIBUTES, name, 0, 0, 0, 0, 0) & 0xffffffff
+  if (marks == 0xffffffff) {
+    return name == 0 ? -2 : linux(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff)
+  }
+  if ((marks & 0x10) != 0) {
+    return 0
+  }
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 7, 0, 3, 0, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const done = answered(syscall(FLUSH_FILE_BUFFERS, fd, 0, 0, 0, 0, 0))
+  close(fd)
+  return done
+}

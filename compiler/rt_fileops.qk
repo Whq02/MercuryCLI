@@ -158,6 +158,10 @@ function chmod(h: int, path: int, bits: int): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.chmod(h, path + layout.TEXT, bits)
 }
 
+function sync(h: int, path: int): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.sync(h, path + layout.TEXT)
+}
+
 function realpath(h: int, path: int): int {
   return !plain(path) ? -2 : rt_os.realpath(h, path + layout.TEXT)
 }
