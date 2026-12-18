@@ -9,7 +9,10 @@ function socialHeaders(): Map<string, string> {
 }
 
 function sdkAgent(api: string): string uses files {
-  const system = files.system()
+  return sdkAgentOn(api, files.system())
+}
+
+function sdkAgentOn(api: string, system: string): string {
   const os = system == "macos" ? "macos" : system == "linux" ? "linux" : system == "windows" ? "windows" : "other"
   return `${SDK} ${api} os/${os} ${RUST}`
 }
@@ -21,10 +24,14 @@ function oneAttempt(mut headers: Map<string, string>) uses random {
 }
 
 function serviceHeaders(operation: string, token: string): Map<string, string> uses files, random {
+  return serviceHeadersOn(operation, token, files.system())
+}
+
+function serviceHeadersOn(operation: string, token: string, system: string): Map<string, string> uses random {
   const target = operation == "GenerateAssistantResponse" ? "AmazonCodeWhispererStreamingService.GenerateAssistantResponse" : operation == "ListAvailableModels" ? "KiroControlPlaneBearerService.ListAvailableModels" : "AmazonCodeWhispererService.ListAvailableProfiles"
   const api = operation == "GenerateAssistantResponse" ? "api/codewhispererstreaming/0.1.19636" : operation == "ListAvailableModels" ? "api/kirocontrolplanebearer/0.1.0" : "api/codewhispererruntime/0.1.19636"
   const features = operation == "ListAvailableModels" ? "F,C" : "F"
-  const agent = sdkAgent(api)
+  const agent = sdkAgentOn(api, system)
   let headers: Map<string, string> = { "content-type": "application/x-amz-json-1.0", "x-amz-target": target, "user-agent": `${agent} md/appVersion-${APP_VERSION} ${APP}`, "x-amz-user-agent": `${agent} m/${features} ${APP}`, "x-amzn-codewhisperer-optout": "true" }
   if (operation == "GenerateAssistantResponse") {
     headers.set("x-amzn-kiro-attempt", "1;max=1")

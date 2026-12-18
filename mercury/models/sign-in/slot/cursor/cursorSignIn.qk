@@ -118,6 +118,6 @@ function wire(_login: slotSignIn.Login): slotSignIn.SignInWire {
   return { baseUrl: cursorIdentity.API, dialect: "chat-completions", models: [], liveList: true }
 }
 
-function shape(_login: slotSignIn.Login, _method: string, _url: string, _body: string): slotSignIn.Shaped fails slotSignIn.Failed {
+function shape(_login: slotSignIn.Login, _method: string, _url: string, _body: string, _system: string): slotSignIn.Shaped fails slotSignIn.Failed {
   fail slotSignIn.Failed { message: "Cursor's turn is not ported yet: it waits for cursor/turn.ts, dispatch.ts and history.ts." }
 }

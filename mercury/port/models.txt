@@ -691,3 +691,6 @@ src/models/local-setup/ggufFault.ts -> mercury/models/local-setup/ggufFault.qk
 src/models/local-setup/ggufFit.ts -> mercury/models/local-setup/ggufFit.qk (the three cache ladders run as jobs side by side, as today's Promise.all)
 src/models/roads/gemini/geminiPrefix.ts -> mercury/models/roads/gemini/geminiPrefix.qk (the discipline is a bool on the target: its turn system text goes to the latest turn and its schema keys are sorted on the interactions wire; today's wirePrompt has no caller)
 src/models/hosting/keptWeights.ts -> mercury/models/hosting/keptWeights.qk (whole: keptWeightsPath, pinnedWeightManifest, weightManifestWords, today's weight check and fill script, terminateVerified, prepareKeptWeights with the failed-disk words and the prepare-only cleanup; the abort signal is a stopped() asked before the download)
+src/models/sign-in/slot/kiro/turn.ts -> mercury/wires/kirowire.qk (folded: the turn rides the kirowire wire at the runtime's root; the conversation id, the profile and Kiro's service headers are the kiro sign-in's shape, kiroSignIn.shape)
+src/models/sign-in/slot/kiro/request.ts -> mercury/wires/kirowire.qk (folded: the request's body; kiroSignIn.shape adds the conversation id and the profile in today's order)
+src/models/sign-in/slot/kiro/eventStream.ts -> mercury/transport/awsevents.qk (folded: the AWS event stream's frames)
