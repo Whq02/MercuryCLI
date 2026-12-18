@@ -1,0 +1,91 @@
+const QWEN_CODING_PLAN_FALLBACK_MODEL = "qwen3.5-plus"
+const QWEN_KEY_PAGE_WORDS = "qwencloud.com (API Keys) or modelstudio.alibabacloud.com (API-KEY, in the region the key is for)"
+const QWEN_KEY_KINDS_LINE = "A QwenCloud (qwencloud.com) or Model Studio API key (pay-as-you-go or Token Plan), or a QwenCloud Token Plan or Coding Plan key (sk-sp-\u{2026}): each binds to the endpoint that accepts it."
+const QWEN_KEY_KINDS_SHORT = "Model Studio, QwenCloud or Coding Plan (sk-sp-\u{2026}) key"
+
+type Stored = { ok: bool, stored: bool, receipt: string }
+
+function authenticateQwenCodingKey(baseUrl: string, key: string, model: string | null) uses shell, network fails qwenCatalogue.QwenHttp, qwenCatalogue.QwenUnread {
+  const label = qwenAccounts.qwenEndpointWhere(baseUrl)
+  let headers: Map<string, string> = new Map()
+  headers.set("accept", "application/json")
+  headers.set("content-type", "application/json")
+  headers.set("authorization", `Bearer ${key}`)
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  const body = `{"model":${wirecore.quote(model ?? QWEN_CODING_PLAN_FALLBACK_MODEL)},"messages":[{"role":"user","content":"hi"}],"max_tokens":1,"stream":false}`
+  const got = fetchDeadline.fetchWithProviderDeadline("qwen", 15000, "POST", `${qwenAccounts.untrailed(baseUrl)}/chat/completions`, headers, body)
+  if (got.status == 0) {
+    fail qwenCatalogue.QwenUnread { message: `${label} chat endpoint could not be reached (${got.error})` }
+  }
+  if ((got.status >= 200 && got.status <= 299) || got.status == 429) {
+    return
+  }
+  const failed = qwenCatalogue.httpFailure(got.status, label, "chat", catalogueBody.serviceWordsOf(wirecore.parse(got.body)), key)
+  fail qwenCatalogue.QwenHttp { status: failed.status, refused: failed.refused, said: failed.said, message: failed.message }
+}
+
+function listForSignIn(baseUrl: string, key: string, now: int): qwenCatalogue.Listed uses shell, network fails qwenCatalogue.QwenHttp, qwenCatalogue.QwenUnread {
+  const result = qwenCatalogue.fetchQwenLiveModels(baseUrl, key, now)
+  if (qwenAccounts.qwenListAnswersEveryCaller(baseUrl)) {
+    authenticateQwenCodingKey(baseUrl, key, result.models.length > 0 ? result.models[0].id : null)
+  }
+  return result
+}
+
+function qwenKeyReceiptTail(origin: string | null): string {
+  return `Text models only; the key is bound to the region and plan it was minted in, so requests ride that endpoint alone. Usage and balance are shown in the ${qwenAccounts.qwenConsoleWords(origin)} console (no endpoint states them to an API key).`
+}
+
+function listedWords(count: int, otherLines: int): string {
+  return `${count} text ${count == 1 ? "model" : "models"} listed${otherLines > 0 ? ` (${otherLines} non-text rows set aside)` : ""}`
+}
+
+function storeQwenApiKeyLogin(raw: string, now: int): Stored uses files, shell, network, clock, random, screen, secrets {
+  const key = raw.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: `Paste a non-empty ${qwenAccounts.QWEN_CONSOLES} API key.` }
+  }
+  const safe = (message: string) => message.split(key).join("[redacted]")
+  let note = ""
+  let boundBase: string | null = null
+  const override = qwenAccounts.qwenBaseOverride()
+  if (override != null) {
+    try {
+      const result = listForSignIn(override, key, now)
+      boundBase = override
+      note = `bound to ${qwenAccounts.qwenEndpointLabelOf(override)} (${qwenAccounts.bareHost(override)}, from ${qwenAccounts.QWEN_BASE_OVERRIDE_ENV}) \u{b7} ${listedWords(result.models.length, result.otherLines)}`
+    } catch (e: qwenCatalogue.QwenHttp) {
+      if (e.status == 401 || e.status == 403) {
+        return { ok: false, stored: false, receipt: `${safe(e.message)} \u{2014} nothing stored; ${qwenAccounts.QWEN_BASE_OVERRIDE_ENV} names ${qwenAccounts.bareHost(override)}, which is not the endpoint this key was minted for.` }
+      }
+      note = `UNVERIFIED \u{2014} the model list at ${qwenAccounts.bareHost(override)} could not confirm the key (${safe(e.message)})`
+    } catch (e: qwenCatalogue.QwenUnread) {
+      note = `UNVERIFIED \u{2014} the model list at ${qwenAccounts.bareHost(override)} could not confirm the key (${safe(e.message)})`
+    }
+  } else {
+    const probe = qwenCatalogue.probeQwenEndpoints(key, (baseUrl: string) => listForSignIn(baseUrl, key, now), now)
+    const endpoint = probe.endpoint
+    const baseUrl = probe.baseUrl
+    if (probe.kind == "refused") {
+      return { ok: false, stored: false, receipt: `No ${qwenAccounts.QWEN_CONSOLES} endpoint accepted this key \u{2014} nothing stored; ${probe.words}. Keys are made at ${QWEN_KEY_PAGE_WORDS}.` }
+    }
+    if (probe.kind == "bound" && endpoint != null && baseUrl != null) {
+      boundBase = baseUrl
+      const plan = qwenCatalogue.qwenPinRows("coding-plan")
+      note = endpoint.plan == "coding-plan" ? `bound to ${endpoint.label} (${qwenAccounts.bareHost(baseUrl)}) \u{b7} the plan's ${plan.length} documented models, ${qwenPins.qwenDisplayName(plan.length > 0 ? plan[0].id : "")} first (the endpoint's own model list answers every caller and is not the plan's)` : `bound to ${endpoint.label} (${qwenAccounts.bareHost(baseUrl)}) \u{b7} ${listedWords(probe.models.length, probe.otherLines)}`
+    } else {
+      note = `UNVERIFIED \u{2014} no endpoint confirmed the key: ${safe(probe.words)}; the first turn probes the endpoints again`
+    }
+  }
+  providerSecrets.writeStoredQwenApiKey(key, boundBase)
+  if (boundBase != null) {
+    qwenAccounts.rememberQwenBoundBase(key, boundBase)
+  }
+  qwenCatalogue.forgetQwenCatalogue()
+  const ambient = qwenAccounts.qwenEnvKey()
+  const shadow = ambient != null ? ` NOTE: ${qwenAccounts.QWEN_ENV_KEY} is set and wins over this stored key.` : ""
+  const skipped = qwenAccounts.qwenBaseOverrideSkipped()
+  const unused = skipped != null ? ` NOTE: ${qwenAccounts.QWEN_BASE_OVERRIDE_ENV} is not a usable URL (${skipped}), so it is not used and requests go to the endpoint above; fix or unset it.` : ""
+  const origin = qwenAccounts.qwenConsoleOfBase(boundBase)
+  return { ok: true, stored: true, receipt: `${qwenAccounts.qwenConsoleWords(origin)} API key stored (auth-scoped, mode 600) \u{b7} ${note}. ${qwenKeyReceiptTail(origin)}${shadow}${unused}` }
+}

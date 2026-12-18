@@ -248,8 +248,24 @@ function qwenBoundConsole(): string | null uses files, shell, clock, random, scr
   return qwenConsoleOfBase(qwenBoundBase())
 }
 
+function qwenSettledBase(): string | null uses shell, secrets {
+  const override = qwenBaseOverride()
+  if (override != null) {
+    return override
+  }
+  const env = qwenEnvKey()
+  if (env != null) {
+    return boundFor(qwenBindingIdentity(env))
+  }
+  const stored = providerSecrets.readStoredQwenApiKey()
+  return stored == null ? null : boundFor(qwenBindingIdentity(stored)) ?? providerSecrets.readStoredQwenKeyBase()
+}
+
 function qwenBoundPlanLabel(): QwenPlanLabel | null uses files, shell, clock, random, screen, secrets {
-  const base = qwenBoundBase()
+  return qwenPlanLabelOf(qwenBoundBase())
+}
+
+function qwenPlanLabelOf(base: string | null): QwenPlanLabel | null uses shell {
   if (base == null) {
     return null
   }

@@ -504,3 +504,5 @@ src/models/local-engine/server/models.ts -> mercury/models/local-engine/server/l
 src/models/roads/qwen/qwenAccounts.ts -> mercury/models/roads/qwen/qwenAccounts.qk (the stored key and its endpoint are the secrets named qwen and qwen-base)
 src/models/roads/qwen/qwenCallModel.ts -> mercury/models/roads/qwen/qwenCallModel.qk (the list-unavailable road note waits for road notes)
 src/models/roads/qwen/qwenAdapter.ts -> mercury/families/qwenfamily.qk (folded: one family, the account qwen)
+src/models/roads/qwen/qwenLogin.ts -> mercury/models/roads/qwen/qwenLogin.qk
+src/models/roads/qwen/qwenUsageState.ts -> mercury/models/roads/qwen/qwenUsageState.qk (the key command is not run for the view; a key it gives shows when a turn has bound it)
