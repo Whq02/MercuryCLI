@@ -426,6 +426,10 @@ door function targeted(target: route.Target) {
   chatTarget = target
 }
 
+door function aimed(): route.Target | null {
+  return chatTarget
+}
+
 door function explainRequest(): ExplainRequest | null {
   if (app == null || app.state.composer.explainWanted == "") {
     return null
