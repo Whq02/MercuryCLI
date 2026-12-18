@@ -7,41 +7,6 @@ type Item = { kind: string, id: string, call: string, name: string, pieces: stri
 
 type Stream = { items: Item[], identity: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
-function strict(schema: string): bool {
-  const value = wirecore.parse(schema)
-  const fields = wirecore.at(value, "properties")
-  if (value == null || value.kind != "map" || fields == null || fields.kind != "map" || wirecore.text(value, "type") != "object" || json.stringify(wirecore.at(value, "additionalProperties")) != "false") {
-    return false
-  }
-  for (const key of value.map.keys()) {
-    if (key != "type" && key != "properties" && key != "required" && key != "additionalProperties" && key != "description") {
-      return false
-    }
-  }
-  const names = fields.map.keys()
-  const required = wirecore.list(value, "required")
-  if (required.length != names.length) {
-    return false
-  }
-  for (let i = 0; i < names.length; i += 1) {
-    const name = required[i]
-    const field = fields.map.get(names[i])
-    if (name == null || name.kind != "string" || name.string != names[i] || field == null || field.kind != "map") {
-      return false
-    }
-    const kind = wirecore.text(field, "type")
-    if (kind != "string" && kind != "integer" && kind != "boolean" && kind != "number") {
-      return false
-    }
-    for (const key of field.map.keys()) {
-      if (key != "type" && key != "description" && key != "minLength" && key != "maxLength" && key != "minimum" && key != "maximum") {
-        return false
-      }
-    }
-  }
-  return true
-}
-
 function encode(r: dialog.Request, variant: string, family: string): string | null {
   const first = family == "openai"
   const system = first ? r.systemText : null
@@ -241,9 +206,12 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
         put(out, ',"description":', tool.description)
       }
       out.push(',"parameters":')
-      out.push(tool.schema)
       if (first) {
-        out.push(strict(tool.schema) ? ',"strict":true' : ',"strict":false')
+        const form = toolSchemaDialect.toOpenaiStrictToolSchema(wirecore.parse(tool.schema))
+        out.push(form.strict ? json.stringify(form.schema) : tool.schema)
+        out.push(form.strict ? ',"strict":true' : ',"strict":false')
+      } else {
+        out.push(tool.schema)
       }
       out.push("}")
     }
