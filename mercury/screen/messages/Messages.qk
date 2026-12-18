@@ -22,7 +22,7 @@ type Row =
   | { kind: "fault", at: int | null, text: string }
   | { kind: "retry", retry: streamToScreen.Retrying }
   | { kind: "attachment", attachment: string, fields: json.Value }
-  | { kind: "bash-input", at: int | null, text: string }
+  | { kind: "bash-input", at: int | null, text: string, id: string }
   | { kind: "bash-output", text: string }
   | { kind: "memory-input", text: string, seed: int }
   | { kind: "channel", text: string }
@@ -335,7 +335,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.anchored = true
           settled = true
         }
-        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, turn.at)) {
+        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, turn.at, false, part.id)) {
           w.rows.push({ kind: "fold", text: part.text, landing: landing(history) })
           break
         }
@@ -567,13 +567,13 @@ function reminderOnly(said: string): bool {
   return trimmed.startsWith("<system-reminder>") && trimmed.endsWith("</system-reminder>")
 }
 
-function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, lane: bool = false): bool {
+function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, lane: bool = false, id: string = ""): bool {
   const cut = turnCut.turnCutOfText(said)
   const noticed = lane ? noticeRows.noticeOfText(said, true) : null
   if (said.startsWith("<bash-stdout") || said.startsWith("<bash-stderr")) {
     w.rows.push({ kind: "bash-output", text: said })
   } else if (said.trimStart().startsWith("<bash-input>")) {
-    w.rows.push({ kind: "bash-input", at, text: said })
+    w.rows.push({ kind: "bash-input", at, text: said, id })
   } else if (said.trimStart().startsWith("<user-memory-input>")) {
     w.rows.push({ kind: "memory-input", text: said, seed: w.rows.length })
   } else if (said.trimStart().startsWith("<mcp-resource-update") || said.trimStart().startsWith("<mcp-polling-update")) {
@@ -950,7 +950,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       skip = wrap.width(plate)
     }
     case "bash-input":
-      body = UserBashInputMessage.UserBashInputMessage(theme, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false }, user, state.crewmatePlate), row.text, width)
+      body = UserBashInputMessage.UserBashInputMessage(theme, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false }, user, state.crewmatePlate), row.text, width).concat(ShellLiveTail.ShellLiveTail(row.id, state.columns, state.rows, now, width))
     case "bash-output":
       body = UserBashOutputMessage.UserBashOutputMessage(theme, row.text, verbose || latestShellOutput(list, index), width)
     case "memory-input":

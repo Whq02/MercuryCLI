@@ -996,3 +996,7 @@ src/screen/scroll-keys/scrollKeyHandlers.ts -> mercury/screen/scroll-keys/scroll
 src/screen/tips/tipRegistry.ts -> mercury/screen/tips/tipRegistry.qk (the cycle-mode tip names flow, Yolo mode - No permissions and default, the apollo tip is gone with the mode, the skills tip names .quicksilver; the context overrides nothing sets are not carried)
 src/screen/tips/tipScheduler.ts -> mercury/screen/tips/tipScheduler.qk (the tip is chosen as the turn starts and held on the turn's live state, so it goes when the turn ends)
 src/screen/tips/types.ts -> mercury/screen/tips/tipRegistry.qk (folded)
+src/screen/shell-output/ShellTimeDisplay.tsx -> mercury/screen/shell-output/ShellTimeDisplay.qk
+src/screen/shell-output/ShellProgressMessage.tsx -> mercury/screen/shell-output/ShellProgressMessage.qk (the progress is read from the running task's live view, which shellProcess samples from its output file as today's TaskOutput does)
+src/screen/shell-output/liveShellTail.ts -> mercury/screen/shell-output/liveShellTail.qk
+src/screen/shell-output/ShellLiveTail.tsx -> mercury/screen/shell-output/ShellLiveTail.qk

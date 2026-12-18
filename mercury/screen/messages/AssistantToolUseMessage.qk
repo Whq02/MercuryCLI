@@ -72,7 +72,9 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     }
   }
   if (use.running && (call.name == "Bash" || call.name == "PowerShell")) {
-    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(color.paint("running\u{2026}", mercuryPalette.FAINT)), max(1, width - 2), 1)) {
+    const progress = ShellProgressMessage.shellProgressOf(call.id, call.name, input, use.now)
+    const live = progress == null ? MessageResponse.MessageResponse(ThemedText.dimColor(color.paint("running\u{2026}", mercuryPalette.FAINT)), max(1, width - 2), 1) : ShellProgressMessage.ShellProgressMessage(call.id, progress, verbose, max(1, width - 2))
+    for (const row of live) {
       rows.push(`  ${row}`)
     }
   } else if (use.running && call.name == "quick") {
