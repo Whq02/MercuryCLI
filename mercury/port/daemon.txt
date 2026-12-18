@@ -218,3 +218,5 @@ src/daemon/runner-link/warmRunner.ts -> mercury/daemon/runner-link/warmRunner.qk
 src/daemon/concourse-workers/admitWarm.ts -> mercury/daemon/concourse-workers/admitWarm.qk (warmSeatAnswer folded into admit.qk; the re-warm runs three seconds after the claim, without the first-line ear)
 src/daemon/runner/boot/armWarm.ts -> mercury/daemon/runner/claimSession.qk (folded: a warm runner waits for its claim)
 src/daemon/runner/sendNow.ts -> mercury/daemon/runner/sendNow.qk
+src/daemon/run/heal.ts -> mercury/daemon/run/heal.qk (the plane and the installed build are looked at every 250 ms on the daemon's beat, where today's watches their folders and waits 250 ms)
+src/daemon/control/daemonBuild.ts -> mercury/daemon/control/daemonBuild.qk (a build is the program file itself: its mark is drawn from that file's device, inode, size and time, where today's reads the tree of a manifest beside the bundle; nothing holds a build folder open, the running program is the build)
