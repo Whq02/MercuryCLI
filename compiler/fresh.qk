@@ -1,6 +1,6 @@
 function owned(t: schema.Tree, id: int): bool {
   const convert = (t.nodes[id].m & 15)
-  if (convert == builtin.WRAP || convert == builtin.BOX || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX || convert == builtin.COPY || convert == builtin.COPIES || convert == builtin.UNBOX && ast.home(t, id) >= 0) {
+  if (convert == builtin.WRAP || convert == builtin.BOX || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX || convert == builtin.COPY || convert == builtin.COPIES) {
     return true
   }
   return convert != builtin.UNBOX && convert != builtin.UNBOX_WIDE && convert != builtin.WIDEN && convert != builtin.TESTED && bare(t, id)
@@ -12,13 +12,7 @@ function bare(t: schema.Tree, id: int): bool {
   if ((kind == tag.NAME || kind == tag.MEMBER) && (convert == builtin.UNBOX || convert == builtin.UNBOX_WIDE || convert == builtin.UNBOX_WIDE_BOX)) {
     return false
   }
-  return (typekey.heap(t.nodes[id].ty) || boxed(t, id)) && made(t, id)
-}
-
-function boxed(t: schema.Tree, id: int): bool {
-  const kind = t.nodes[id].tag
-  const ref = t.nodes[id].ref
-  return (kind == tag.NAME || kind == tag.MEMBER) && ref >= 0 && (t.nodes[id].m & 15) == 0 && typekey.scalar(t.nodes[id].ty) && t.nodes[ref].ty == t.nulls[t.nodes[id].ty]
+  return typekey.heap(t.nodes[id].ty) && made(t, id)
 }
 
 function made(t: schema.Tree, id: int): bool {

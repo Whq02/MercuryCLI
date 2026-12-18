@@ -68,15 +68,12 @@ function begin(h: int, args: int, program: int): int {
       if (count > 2 && !same(past, head, size)) {
         return stop(0x203a64726f636572, 0x726120676e6f7277, 0xa73746e656d7567, 24)
       }
-      rt_heap.free(h, head)
       store(j + KINDS, table(h))
       return users(h, past)
     }
     if (length == 0 || length >= 16) {
       append(h, j, head, size, 0)
-      const given = users(h, head)
-      rt_heap.free(h, head)
-      return given
+      return users(h, head)
     }
   }
   return stop(0x6f20746f6e6e6163, 0x20656874206e6570, 0xa64726f636572, 23)
@@ -101,12 +98,6 @@ function call(h: int, task: int, word: int, a: int, b: int): int {
   const first = (word & layout.WORD) != 0 ? rt_heap.box(h, a) : a
   const second = (word & (layout.PAIR | layout.TEXTS)) != 0 ? pair(h, b, (word & layout.TEXTS) != 0 ? 1 : 0) : b
   const found = seek(h, task, operation, first, second, (word & layout.QUIET) == 0 ? 1 : 0)
-  if (first != a) {
-    rt_heap.free(h, first)
-  }
-  if (second != b) {
-    rt_heap.free(h, second)
-  }
   if (found < 0) {
     return 0
   }
@@ -122,13 +113,7 @@ function call(h: int, task: int, word: int, a: int, b: int): int {
     return 0
   }
   const result = rt_door.perform(h, operation, a, b)
-  if (result < 0 || (word & layout.SCALAR) != 0) {
-    const boxed = rt_heap.box(h, result)
-    conclude(h, boxed)
-    rt_heap.free(h, boxed)
-  } else {
-    conclude(h, result)
-  }
+  conclude(h, (result < 0 || (word & layout.SCALAR) != 0) ? rt_heap.box(h, result) : result)
   return result
 }
 
@@ -212,9 +197,7 @@ function conclude(h: int, value: int): int {
   const answer = rt_heap.alloc(h, size)
   store(answer, size + ANSWER)
   put(h, answer + 16, value)
-  const done = append(h, load(h + STATE), answer, size, 0)
-  rt_heap.free(h, answer)
-  return done
+  return append(h, load(h + STATE), answer, size, 0)
 }
 
 function close(h: int): int {
@@ -241,7 +224,6 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
   if (past == 0) {
     if (prompt != 0 && rt_screen.asking(h) != 0) {
       append(h, j, ask, size, 0)
-      rt_heap.free(h, ask)
       marker(h, j, TYPED, 0, 0)
       const saved = rt_screen.show(h, prompt)
       store(j + SAVED, saved == 0 ? -1 : saved)
@@ -251,14 +233,11 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
       }
       return 0
     }
-    const done = append(h, j, ask, size, flush)
-    rt_heap.free(h, ask)
-    return done
+    return append(h, j, ask, size, flush)
   }
   if (!same(past, ask, size)) {
     return wrong()
   }
-  rt_heap.free(h, ask)
   const after = take(h, j)
   if (after != 0 && (load(after) & 7) == ANSWER) {
     return after
@@ -271,7 +250,6 @@ function lose(h: int, operation: int, after: int): int {
     const lost = rt_heap.alloc(h, 24)
     store(lost, 24 + LOST)
     append(h, load(h + STATE), lost, 24, 0)
-    rt_heap.free(h, lost)
   }
   rt_job.interrupt(h, operation)
   return -1
@@ -345,9 +323,7 @@ function marker(h: int, j: int, source: int, name: int, flush: int): int {
   store(frame, size + NAMED)
   store(frame + 16, source)
   put(h, frame + 24, name)
-  const done = append(h, j, frame, size, flush)
-  rt_heap.free(h, frame)
-  return done
+  return append(h, j, frame, size, flush)
 }
 
 function hidden(h: int): int {
