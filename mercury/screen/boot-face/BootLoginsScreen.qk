@@ -61,6 +61,9 @@ function closeFlow(mut l: Logins) {
   if (flow != null && flow.kind == "run") {
     SignInFlow.cancelRun()
   }
+  if (flow != null && flow.kind == "signin") {
+    slotCard.stopNow()
+  }
   l.flow = null
   l.draft = ""
   l.copied = false
@@ -76,6 +79,38 @@ function showKeyLeg(mut l: Logins, leg: string) uses files, shell {
   l.flow = loginsFlowLines.keyFlow(leg, null, false, pageId != null ? "asked" : "")
   if (pageId != null && keyPage.askKeyPage(pageId)) {
     l.flow = loginsFlowLines.keyFlow(leg, null, false, "opened")
+  }
+}
+
+function startSignIn(mut l: Logins, id: string) uses files, shell, screen, network, random, clock, secrets {
+  const signIn = signInList.signInOf(id)
+  if (signIn == null) {
+    return
+  }
+  slotCard.begin(signIn)
+  loginCommand.bootSlotRun(id)
+  l.draft = ""
+  l.pickSel = 0
+  l.copied = false
+  l.flow = loginsFlowLines.signinFlow(id)
+}
+
+function settleSignIn(mut l: Logins, now: int) uses files, shell, clock, secrets {
+  const flow = l.flow
+  if (flow == null || flow.kind != "signin") {
+    return
+  }
+  const done = slotCard.current().done
+  if (done == null) {
+    l.flow = { ...flow, typed: l.draft, sel: l.pickSel }
+    return
+  }
+  l.draft = ""
+  if (done.stopped) {
+    l.flow = null
+  } else {
+    l.flow = loginsFlowLines.receiptFlow(done.receipt, done.ok, true)
+    refreshFacts(l, now)
   }
 }
 
@@ -108,7 +143,7 @@ function openFlow(mut l: Logins, arm: loginsFacts.LoginsArm) uses files, shell, 
   }
   const signIn = loginsFacts.offeredSignIn(value)
   if (signIn != null) {
-    l.flow = loginsFlowLines.receiptFlow(`${signIn.label} \u{2014} not built yet \u{2014} waits for models/sign-in/slot/card.ts`, false, false)
+    startSignIn(l, signIn.id)
     return
   }
   if (value.startsWith("compat/")) {
@@ -123,8 +158,9 @@ function openFlow(mut l: Logins, arm: loginsFacts.LoginsArm) uses files, shell, 
 
 function resolvePick(mut l: Logins, pick: string, value: string) uses files, shell, screen, network, random, clock, secrets {
   l.draft = ""
-  if (loginsFacts.offeredSignIn(value) != null) {
-    l.flow = loginsFlowLines.receiptFlow(`${loginsFacts.offeredSignIn(value)?.label ?? value} \u{2014} not built yet \u{2014} waits for models/sign-in/slot/card.ts`, false, false)
+  const offered = loginsFacts.offeredSignIn(value)
+  if (offered != null) {
+    startSignIn(l, offered.id)
     return
   }
   if (pick == "zai") {
@@ -288,6 +324,34 @@ function pressFlow(mut l: Logins, flow: loginsFlowLines.OpenFlow, key: keys.Key,
       } else if (typed != "") {
         l.draft += typed
       }
+    case "signin":
+      const view = slotCard.current()
+      const asking = view.asking
+      if (key.name == "escape") {
+        closeFlow(l)
+      } else if (asking != null && asking.choices.length > 0) {
+        if (key.name == "enter") {
+          if (slotCard.answer(asking.choices[max(0, min(l.pickSel, asking.choices.length - 1))][0])) {
+            l.pickSel = 0
+          }
+        } else if (key.name == "up" || key.name == "down") {
+          l.pickSel = (l.pickSel + (key.name == "up" ? asking.choices.length - 1 : 1)) % asking.choices.length
+        }
+      } else if (typed == "c" && l.draft == "" && view.page != null && (view.page?.waits ?? false)) {
+        screen.write(osc.setClipboardWithReceipt(view.page?.url ?? "", files.system()).sequence)
+        l.copied = true
+      } else if (asking != null) {
+        if (key.name == "enter") {
+          if (slotCard.answer(l.draft)) {
+            l.draft = ""
+          }
+        } else if (key.name == "backspace" || key.name == "delete") {
+          l.draft = l.draft.slice(0, grapheme.previous(l.draft, l.draft.length))
+        } else if (typed != "") {
+          l.draft += typed
+        }
+      }
+      settleSignIn(l, now)
     case "run":
       if (key.name == "escape") {
         closeFlow(l)
@@ -472,6 +536,7 @@ function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, d
       }
     }
     settleRun(l, clock.now())
+    settleSignIn(l, clock.now())
     const flow = l.flow
     if (flow != null && flow.kind == "receipt" && flow.ok) {
       signedIn = true

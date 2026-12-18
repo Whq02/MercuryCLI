@@ -75,6 +75,10 @@ function storing(name: string, key: string, plan: string): int uses files, shell
   return outcome.ok ? 0 : 1
 }
 
+door function bootSlotRun(id: string): int uses files, shell, screen, network, random, clock, secrets {
+  return jobs.kept(spawn slotRun.cardRun(id))
+}
+
 door function addingRun(next: string): int uses files, shell, screen, network, random, clock, secrets {
   return jobs.kept(spawn adding(next))
 }
