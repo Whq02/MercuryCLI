@@ -1,0 +1,6 @@
+function readSteeringLine(): string | null uses shell {
+  if (!projectIntelContracts.projectIntelEnabled() || !resourceContracts.mercuryRefsEnabled()) {
+    return null
+  }
+  return prompts.READ_STEERING_LINE
+}
