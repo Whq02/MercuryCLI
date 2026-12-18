@@ -108,6 +108,7 @@ type Table = {
   effectLacks: string,
   inferred: Map<int, string>,
   deferred: int,
+  empties: int[],
   pending: int[],
   misfit: int,
   wanted: int,

@@ -536,8 +536,9 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     const handled = ast.catchBody(t, handler)
     const clean = b.error == ""
     const out = walk(t, b, s, handled)
-    if (clean && b.error != "" && keys.length == 0 && b.deferred < 0 && b.pending.length == 0) {
-      b.deferred = handler
+    if (clean && b.error != "" && keys.length == 0 && b.pending.length == 0) {
+      b.deferred = b.deferred < 0 ? handler : b.deferred
+      b.empties.push(handler)
       b.pending = b.needed.slice(start - 2, limit)
       return 1
     }
