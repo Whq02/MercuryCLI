@@ -143,5 +143,5 @@ function renameSession(sessionId: string, title: string): contracts.ControlNote 
   if (!reply.ok) {
     return { state: "failed", reason: "the daemon was unreachable", next: "r retries" }
   }
-  return field(reply, "outcome") == "applied" ? { state: "applied", reason: `renamed to "${title.trim().slice(0, 40)}"` } : { state: "refused", reason: field(reply, "detail") ?? "the title was not set" }
+  return field(reply, "outcome") == "applied" ? { state: "applied", reason: `renamed to "${title.trim().slice(0, workspaceEditApply.unitsToBytes(title.trim(), 0, title.trim().length, 40))}"` } : { state: "refused", reason: field(reply, "detail") ?? "the title was not set" }
 }
