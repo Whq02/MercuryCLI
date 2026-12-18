@@ -181,13 +181,37 @@ function titleOf(name: string): string {
   return name
 }
 
+function idleLines(all: loginFamilyRows.LoginFamilyRow[], described: Map<string, string>, header: int): int[] {
+  let lines = repeat(-1, header)
+  for (let i = 0; i < all.length; i += 1) {
+    lines.push(i)
+    if ((described.get(all[i].value) ?? "") != "") {
+      lines.push(i)
+    }
+  }
+  return lines
+}
+
+function idleTop(lines: int[], cursor: int, top: int, budget: int): int {
+  const first = lines.indexOf(cursor)
+  const last = lines.lastIndexOf(cursor)
+  let at = top
+  if (first >= 0 && first < at) {
+    at = first
+  }
+  if (last >= at + budget) {
+    at = last - budget + 1
+  }
+  return max(0, min(at, lines.length - budget))
+}
+
 function stepped(cursor: int, total: int, key: keys.Key, page: int): int {
   const last = max(0, total - 1)
   if (key.name == "up" || (key.name == "text" && key.ctrl && key.text == "p")) {
-    return max(0, cursor - 1)
+    return cursor <= 0 ? last : cursor - 1
   }
   if (key.name == "down" || (key.name == "text" && key.ctrl && key.text == "n")) {
-    return min(last, cursor + 1)
+    return cursor >= last ? 0 : cursor + 1
   }
   if (key.name == "pageup") {
     return max(0, cursor - max(1, page - 1))
@@ -482,14 +506,14 @@ door function pointed(index: int): bool {
 }
 
 function clicked(index: int, now: int): string {
-  return pointed(index) ? pressed(ENTER, 1, now).run ?? "" : ""
+  return pointed(index) ? pressed(ENTER, 1, 0, now).run ?? "" : ""
 }
 
 function clickable(row: string, index: int): string {
   return click.zone(row, `run ${PICK_LINE} ${index}`)
 }
 
-door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pressed {
+door function pressed(key: keys.Key, capacity: int, header: int, now: int): settingsPopup.Pressed {
   const typed = (key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste" ? key.text.split("\n")[0] : ""
   const erase = key.name == "backspace" || key.name == "delete"
   const home = armsOf(flow.name).length > 0 ? "legs" : "idle"
@@ -528,8 +552,8 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
       flow = { ...flow, filter: erase ? flow.filter.slice(0, grapheme.previous(flow.filter, flow.filter.length)) : flow.filter + typed, searching: true, cursor: 0, offset: 0 }
       return { position: 0 }
     }
-    const cursor = stepped(flow.cursor, rows.length, key, capacity)
-    flow = { ...flow, cursor, offset: settingsPopup.settingsPopupWindow(cursor, flow.offset, rows.length, capacity).offset }
+    const cursor = stepped(flow.cursor, rows.length, key, rows.length)
+    flow = { ...flow, cursor, offset: idleTop(idleLines(rows, chips, header), cursor, flow.offset, capacity + header) }
     return { position: 0 }
   }
   if (flow.level == "account") {
@@ -1153,28 +1177,30 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   if (view.level == "idle") {
     const all = shownRows(view.filter)
     const total = loginFamilyRows.loginFamilyRows().length
-    const capacity = listed(geometry)
-    const scrolls = all.length > capacity
     if (!geometry.compact) {
       rows.push(INTRO)
       rows.push("")
     }
     const described = chipShot()
-    let drawn: int[] = []
-    let left = capacity
-    for (let i = view.offset; i < all.length && left > 0; i += 1) {
-      drawn.push(i)
-      left -= (described.get(all[i].value) ?? "") != "" && left > 1 ? 2 : 1
-    }
-    const lastDrawn = drawn.length > 0 ? drawn[drawn.length - 1] : -1
-    for (const i of drawn) {
-      const chip = described.get(all[i].value) ?? ""
-      const room = scrolls ? inner - 1 : inner
-      const row = selectRow(all[i].label, i == view.cursor, room)
-      const sign = !scrolls ? "" : i == view.offset && view.offset > 0 ? "\u{2191}" : i == lastDrawn && lastDrawn < all.length - 1 ? "\u{2193}" : " "
-      rows.push(clickable(scrolls ? row + color.paint(sign, tok.textMuted) : row, i))
-      if (chip != "" && !(i == lastDrawn && left < 0)) {
-        rows.push(clickable(compositor.fit("    " + style.paint(wrap.clip(chip, max(0, room - 4), "\u{2026}"), ThemedText.dim()), room) + (scrolls ? " " : ""), i))
+    const lines = idleLines(all, described, rows.length)
+    const budget = listed(geometry) + rows.length
+    const scrolls = lines.length > budget
+    const top = idleTop(lines, view.cursor, view.offset, budget)
+    const room = scrolls ? inner - 1 : inner
+    const shown = lines.slice(top, top + budget)
+    const header = rows
+    rows = []
+    for (let k = 0; k < shown.length; k += 1) {
+      const i = shown[k]
+      const at = top + k
+      const sign = !scrolls ? "" : k == 0 && top > 0 ? "\u{2191}" : k == shown.length - 1 && top + budget < lines.length ? "\u{2193}" : " "
+      const mark = scrolls ? color.paint(sign, tok.textMuted) : ""
+      if (i < 0) {
+        rows.push(compositor.fit(header[at], room) + mark)
+      } else if (at > 0 && lines[at - 1] == i) {
+        rows.push(clickable(compositor.fit("    " + style.paint(wrap.clip(described.get(all[i].value) ?? "", max(0, room - 4), "\u{2026}"), ThemedText.dim()), room) + mark, i))
+      } else {
+        rows.push(clickable(selectRow(all[i].label, i == view.cursor, room) + mark, i))
       }
     }
     const line = menuFold.MenuFilterLine(view.searching, view.filter, view.searching ? modelPickerGroups.MODEL_PICKER_SEARCH_PLACEHOLDER : modelPickerGroups.MODEL_PICKER_FILTER_PLACEHOLDER, tok.accent, tok.textMuted, tok.textPrimary, inner, "")
@@ -1386,5 +1412,5 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
 }
 
 function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now: int): settingsPopup.Pressed {
-  return pressed(key, listed(geometry), now)
+  return pressed(key, listed(geometry), geometry.compact ? 0 : 4, now)
 }
