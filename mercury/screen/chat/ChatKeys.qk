@@ -9,7 +9,8 @@ function advance(mut s: chat.Screen, bytes: string, now: int): int uses screen {
   press(s, bytes, now)
   useTurnEndPing.fire(s, now)
   renderer.paint(s, now)
-  return min(useBlink.wait(now), s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, useComposerState.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE)
+  const pasteWait = usePasteHandler.pendingFor(s.state.composer, now)
+  return min(min(useBlink.wait(now), pasteWait < 0 ? IDLE : pasteWait), s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, useComposerState.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE)
 }
 
 function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) {
@@ -63,6 +64,9 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
     }
   }
   s.reader = reader
+  const wrapped = usePasteHandler.wrappedOnInput(s.state.composer, found, s.system == "windows", now)
+  s.state.composer = wrapped.composer
+  found = wrapped.keys
   const height = s.pane.height
   let notches = 0
   let dragged = 0
