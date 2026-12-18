@@ -571,7 +571,7 @@ src/models/hosting/keepSafe.ts -> mercury/models/hosting/keepSafe.qk (upload pre
 src/models/hosting/vastVolumes.ts -> mercury/models/hosting/vastVolumes.qk (NotYet inside: the boot estimate is here; Vast.ai volumes wait for vendors/vast.ts)
 src/models/hosting/privateRecipes.ts -> mercury/models/hosting/privateRecipes.qk
 src/models/hosting/fastLoad.ts -> mercury/models/hosting/fastLoad.qk (NotYet inside: the Bank's list and keys are here; the Bank door and its actions wait)
-src/models/hosting/jobs.ts -> mercury/models/hosting/hostJobs.qk (whole but queueHostWatch: the watch and bank lists, requireHostJobOwner, queueHostSetup, stopHostSetup, hostJobRunning, hostLogTail, watchRateWords, watchModel, sweepHostJobs and the daemon's sweep as a kept job that waits on files.watch of the pods folder)
+src/models/hosting/jobs.ts -> mercury/models/hosting/hostJobs.qk (whole: the watch and bank lists, requireHostJobOwner, queueHostSetup, queueHostWatch, queueHostBank, stopHostSetup, hostJobRunning, hostLogTail, watchRateWords, watchModel, sweepHostJobs and the daemon's sweep as a kept job that waits on files.watch of the pods folder)
 src/models/hosting/reliability.ts -> mercury/models/hosting/hostReliability.qk (a record that does not read is passed over without the debug log line)
 src/models/roads/anthropic/boundPrefixRecord.ts -> mercury/models/roads/anthropic/boundPrefixRecord.qk
 src/models/hosting/boxService.ts -> mercury/models/hosting/boxService.qk (NotYet inside: the service record and its notices are here; installing and steering the service wait for boxExecution.ts)
@@ -579,7 +579,7 @@ src/models/hosting/vendors/vast.ts -> mercury/models/hosting/vendors/vast.qk (No
 src/models/hosting/hfRecipes.ts -> mercury/models/hosting/hfRecipes.qk (NotYet inside: the search and its rows are here; reading a repository and deriving its recipe wait for ggufHeader.ts; the key read reports ok or absent, since ours keeps keys in the secret store)
 src/models/hosting/doorList.ts -> mercury/models/hosting/hostDoorList.qk (a machine read carries its pod as a field beside its vendor and state words)
 src/models/hosting/door.ts -> mercury/models/hosting/hostDoor.qk (NotYet inside: switching to a running machine and reading a Hugging Face repository wait; the vendor reads are kept jobs whose answers wake the question, as today's changed promise does)
-src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside: the door's reads, keys and connect are here; renting, the paid list, the SSH box, watches and the setup job wait for the rest of index.ts and worker.ts; a job whose record says running is not forgotten, since its liveness check waits for jobs.ts)
+src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (the door's reads, keys and connect, renting with its confirm card, the paid list and pod controls, the stock watch with its ceiling, cancel and adopt of what it rented; still to come and named where they wait: a box over SSH (boxRoad.ts), the Bank's actions (fastLoad.ts), a Hugging Face repository picked by name, switching to a running machine (door.ts), and choosing the weights on the confirm card)
 src/models/roads/local/toolDialect.ts -> mercury/models/roads/local/toolDialect.qk (the history is rendered from the chat turns before the wire maps them)
 src/models/local-engine/hfCache.ts -> mercury/models/local-engine/hfCache.qk
 src/models/roads/localPromptProfile.ts -> mercury/models/roads/localPromptProfile.qk
