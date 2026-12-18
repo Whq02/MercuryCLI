@@ -211,7 +211,7 @@ src/screen/widgets/LiveGlyphs.tsx -> mercury/screen/widgets/LiveGlyphs.qk
 src/screen/widgets/PaletteView.tsx -> mercury/screen/widgets/PaletteView.qk
 src/screen/widgets/RailPanel.tsx -> mercury/screen/widgets/RailPanel.qk
 src/screen/widgets/assets.tsx -> mercury/screen/widgets/assets.qk
-src/screen/widgets/compactModeChip.ts -> mercury/screen/widgets/compactModeChip.qk
+src/screen/widgets/compactModeChip.ts -> mercury/screen/widgets/compactModeChip.qk (sovereign reads by its new name, yolo mode - no permissions, which says what auto-approved said)
 src/screen/widgets/composerFloor.ts -> mercury/screen/widgets/composerFloor.qk
 src/screen/widgets/faces/CrewView.tsx -> mercury/screen/widgets/faces/CrewView.qk
 src/screen/widgets/faces/crewPauseDoor.ts -> mercury/screen/widgets/faces/crewPauseDoor.qk
