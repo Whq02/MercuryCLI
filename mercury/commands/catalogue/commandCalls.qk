@@ -69,7 +69,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "schedule": return saturnCommand.call()
     case "seats": return seatsCommand.call(args, chatting)
     case "sessions": return sessionsCommand.call(command, args)
-    case "skills": return skillsCommand.call()
+    case "skills": return skillsCommand.call(command)
     case "submodels": return submodelsCommand.call()
     case "swarm": return swarmCommand.call(args)
     case "swarmchat": return swarmchatCommand.call(args)

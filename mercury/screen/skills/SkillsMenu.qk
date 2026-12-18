@@ -1,0 +1,85 @@
+type Item = { name: string, tail: string }
+
+type Group = { title: string, subtitle: string, items: Item[] }
+
+type State = { groups: Group[], total: int, configHome: string }
+
+const SOURCE_ORDER = ["projectSettings", "userSettings", "policySettings", "extension", "mcp"]
+
+function isSkillCommand(skill: loadSkillsDir.Skill): bool {
+  return skill.loadedFrom == "skills" || skill.loadedFrom == "extension" || skill.loadedFrom == "mcp"
+}
+
+function groupTitle(source: string): string {
+  if (source == "extension") {
+    return "Extension skills"
+  }
+  if (source == "mcp") {
+    return "MCP skills"
+  }
+  const name = source is settingSources.SettingSource ? settingSources.getSettingSourceName(source) : source
+  return `${name.slice(0, 1).toUpperCase()}${name.slice(1)} skills`
+}
+
+function mcpServerName(skill: loadSkillsDir.Skill): string {
+  const colon = skill.name.indexOf(":")
+  return colon > 0 ? skill.name.slice(0, colon) : ""
+}
+
+function groupSubtitle(source: string, skills: loadSkillsDir.Skill[], cwd: string): string uses files, shell {
+  if (source == "mcp") {
+    let servers: string[] = []
+    for (const skill of skills) {
+      const server = mcpServerName(skill)
+      if (server != "" && !servers.includes(server)) {
+        servers.push(server)
+      }
+    }
+    return servers.join(", ")
+  }
+  if (source == "userSettings" || source == "projectSettings") {
+    const folders = loadSkillsDir.getSkillFolders(source, cwd).filter(folder => skills.some(skill => skill.skillRoot.startsWith(`${folder}/`)))
+    if (folders.length > 0) {
+      return folders.map(folder => FilePathLink.getDisplayPath(folder)).join(" \u{b7} ")
+    }
+  }
+  return FilePathLink.getDisplayPath(loadSkillsDir.getSkillsPath(source, "skills"))
+}
+
+function open(commands: loadSkillsDir.Skill[], cwd: string, configHome: string): State uses files, shell {
+  const skills = commands.filter(isSkillCommand)
+  let groups: Group[] = []
+  for (const source of SOURCE_ORDER) {
+    const found = skills.filter(skill => (skill.loadedFrom == "skills" ? skill.source : skill.loadedFrom) == source)
+    if (found.length == 0) {
+      continue
+    }
+    const sorted = found.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+    let items: Item[] = []
+    for (const skill of sorted) {
+      items.push({ name: skill.displayName ?? skill.name, tail: `${source == "extension" && skill.extensionName != "" ? ` \u{b7} ${skill.extensionName}` : ""} \u{b7} ~${textFormat.formatTokens(loadSkillsDir.estimateSkillFrontmatterTokens(skill))} tokens` })
+    }
+    groups.push({ title: groupTitle(source), subtitle: groupSubtitle(source, sorted, cwd), items })
+  }
+  return { groups, total: skills.length, configHome }
+}
+
+function SkillsMenu(s: State, columns: int, rows: int, isCompact: bool): string[] {
+  const t = useMercuryTokens.tokens()
+  const inner = isCompact ? max(1, columns) : max(1, columns - 4)
+  let body: string[] = []
+  if (s.total == 0) {
+    body = ["", color.paint(`Create skills in .mercury/skills/ or ${s.configHome}/skills/`, mercuryPalette.FAINT)]
+  }
+  for (const group of s.groups) {
+    body.push(widgetsComponents.SectionHeader(group.title, group.items.length, inner, t))
+    if (group.subtitle != "") {
+      body.push(color.paint(group.subtitle, mercuryPalette.FAINT))
+    }
+    for (const item of group.items) {
+      body.push(color.paint(item.name, mercuryPalette.IVORY) + color.paint(item.tail, mercuryPalette.FAINT))
+    }
+  }
+  const center: widgetsComponents.Center = { view: "skills", subtitle: s.total == 0 ? "no skills found" : `${s.total} ${s.total == 1 ? "skill" : "skills"}`, footer: "", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, rows, isCompact, t)
+}
