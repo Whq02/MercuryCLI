@@ -767,3 +767,4 @@ src/models/roads/validate-model/credentials.ts -> mercury/models/roads/validate-
 src/models/roads/validate-model/onDemandCatalogues.ts -> mercury/models/roads/validate-model/validateOnDemandCatalogues.qk (renamed twin)
 src/models/roads/validateModel.ts -> mercury/models/roads/validateModel.qk (/model runs it before setting a model, as model.tsx does)
 src/models/agent-host/remote/relayBoard.ts -> mercury/models/agent-host/remote/relayBoard.qk (a cloud seat's board posts and reads over the relay's board paths, with the reconnect ladder; its CrewBoard is relayBoard.TOOL, its packets and brief as today's; the acknowledgement is sent before the turn goes on)
+src/models/effort/effortStamp.ts -> mercury/models/effort/effortStamp.qk
