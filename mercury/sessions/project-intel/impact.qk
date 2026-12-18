@@ -1,0 +1,82 @@
+type ChangeStats = { added: int, deleted: int }
+
+type Diagnostics = { pendingCount: int, note: string }
+
+type Established = { imports: string[], importedBy: string[], tests: string[], change: ChangeStats | null, diagnostics: Diagnostics }
+
+type ImpactCaps = { scannedFiles: int, capped: bool, omissions: string[] }
+
+type ImpactProjection = { target: string, generation: projectIntelContracts.SnapshotGeneration, established: Established, inferences: string[], caps: ImpactCaps }
+
+function changeStats(workspace: string, target: string): ChangeStats | null uses files, shell {
+  let added = 0
+  let deleted = 0
+  let any = false
+  for (const args of [["diff", "--numstat", "--", target], ["diff", "--cached", "--numstat", "--", target]]) {
+    const out = (observe.tryGit(workspace, args) ?? "").trim()
+    if (out == "") {
+      continue
+    }
+    const fields = out.split("\t")
+    added += parseInt(fields[0]) ?? 0
+    deleted += fields.length > 1 ? parseInt(fields[1]) ?? 0 : 0
+    any = true
+  }
+  return any ? { added, deleted } : null
+}
+
+function projectImpact(workspace: string, named: string): ImpactProjection | null uses files, shell, clock, random, screen {
+  if (!projectIntelContracts.projectIntelEnabled()) {
+    return null
+  }
+  const read = projectSnapshot.getProjectSnapshot(workspace, null)
+  if (read == null) {
+    return null
+  }
+  const targets = capsule.pathTokens(named, workspace)
+  if (targets.length != 1) {
+    return null
+  }
+  const target = targets[0]
+  if (!capsule.existsFile(workspace, target)) {
+    return null
+  }
+  let neighbourMemo: Map<string, string[]> = new Map()
+  function neighboursOf(file: string): string[] uses files {
+    const cached = neighbourMemo.get(file)
+    if (cached != null) {
+      return cached
+    }
+    const found = capsule.importNeighbours(workspace, file)
+    neighbourMemo.set(file, found)
+    return found
+  }
+  const imports = neighboursOf(target)
+  const scan = capsule.collectCodeFiles(workspace)
+  const importedBy = scan.files.filter(file => file != target && neighboursOf(file).includes(target))
+  const callers = importedBy.filter(f => !capsule.isTestPath(f))
+  let omissions: string[] = []
+  if (scan.capped) {
+    omissions.push(`reverse-import scan capped at ${capsule.SCAN_FILE_CAP} files \u{2014} importer list may be partial`)
+  }
+  omissions.push("package imports and inherited tsconfig aliases are not walked")
+  let secondOrder: string[] = []
+  for (const importer of callers.slice(0, 8)) {
+    for (const file of scan.files) {
+      if (file != importer && file != target && !secondOrder.includes(file) && neighboursOf(file).includes(importer)) {
+        secondOrder.push(file)
+      }
+    }
+  }
+  let inferences: string[] = []
+  if (secondOrder.length > 0) {
+    inferences.push(`second-order (importers-of-importers, INFERRED reach \u{2014} not verified callers): ${secondOrder.sorted().slice(0, 8).join(", ")}${secondOrder.length > 8 ? ` \u{2026}+${secondOrder.length - 8}` : ""}`)
+  }
+  return {
+    target,
+    generation: read.snapshot.generation,
+    established: { imports, importedBy: callers, tests: importedBy.filter(f => capsule.isTestPath(f)), change: changeStats(workspace, target), diagnostics: { pendingCount: 0, note: "LSP registry unavailable \u{2014} diagnostics resolve live via LspRead when connected" } },
+    inferences,
+    caps: { scannedFiles: scan.files.length, capped: scan.capped, omissions },
+  }
+}

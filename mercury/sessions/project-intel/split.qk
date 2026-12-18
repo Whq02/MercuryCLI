@@ -1,0 +1,65 @@
+type TaskSplit = { task: string, files: string[], tests: string[] }
+
+type Contested = { path: string, tasks: int[], note: string }
+
+type SplitCaps = { omissions: string[] }
+
+type WorkSplitSuggestion = { advisory: bool, generation: projectIntelContracts.SnapshotGeneration, perTask: TaskSplit[], contested: Contested[], caps: SplitCaps }
+
+function suggestWorkSplit(workspace: string, tasks: string[]): WorkSplitSuggestion | null uses files, shell, clock, random, screen {
+  if (!projectIntelContracts.projectIntelEnabled()) {
+    return null
+  }
+  const read = projectSnapshot.getProjectSnapshot(workspace, null)
+  if (read == null || tasks.length == 0) {
+    return null
+  }
+  let omissions: string[] = []
+  let perTask: TaskSplit[] = []
+  for (const task of tasks) {
+    const assembled = capsule.assembleContextCapsule({ workspace, task, goal: null, activeTaskSubjects: [], zonePaths: [], recentFiles: [], pins: [], drops: [], maxItems: 16, maxBytes: null, snapshotMaxStaleMs: null, snapshotRead: null, snapshotGiven: false })
+    let files: string[] = []
+    if (assembled != null) {
+      for (const item of assembled.items) {
+        if (item.tier <= 3 && !files.includes(item.path)) {
+          files.push(item.path)
+        }
+      }
+    }
+    let tests: string[] = []
+    for (const f of files.slice(0, 6)) {
+      const reach = impact.projectImpact(workspace, f)
+      if (reach != null) {
+        for (const t of reach.established.tests) {
+          if (!tests.includes(t)) {
+            tests.push(t)
+          }
+        }
+      }
+    }
+    if (assembled != null && assembled.caps.omitted.count > 0) {
+      omissions.push(`task '${task.slice(0, 40)}\u{2026}': ${assembled.caps.omitted.count} capsule candidate(s) omitted`)
+    }
+    perTask.push({ task, files: files.sorted(), tests: tests.sorted() })
+  }
+  let claimed: string[] = []
+  let owners: int[][] = []
+  for (let index = 0; index < perTask.length; index += 1) {
+    for (const p of [...perTask[index].files, ...perTask[index].tests]) {
+      const at = claimed.indexOf(p)
+      if (at < 0) {
+        claimed.push(p)
+        owners.push([index])
+      } else {
+        owners[at].push(index)
+      }
+    }
+  }
+  let contested: Contested[] = []
+  for (let at = 0; at < claimed.length; at += 1) {
+    if (owners[at].length > 1) {
+      contested.push({ path: claimed[at], tasks: owners[at], note: `needed by ${owners[at].length} streams \u{2014} sequence it (one edits, others wait) or transfer through the zone owner` })
+    }
+  }
+  return { advisory: true, generation: read.snapshot.generation, perTask, contested: contested.sorted((x, y) => tools.localeOrder(x.path, y.path)), caps: { omissions } }
+}

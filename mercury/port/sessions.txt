@@ -88,3 +88,6 @@ src/sessions/project-intel-pins/contracts.ts -> mercury/sessions/project-intel-p
 src/sessions/project-intel-pins/pins.ts -> mercury/sessions/project-intel-pins/pins.qk
 src/sessions/project-intel/snapshot.ts -> mercury/sessions/project-intel/projectSnapshot.qk
 src/sessions/project-intel/capsule.ts -> mercury/sessions/project-intel/capsule.qk (a symbol named in the task finds its file by its declaration line, not by the TypeScript parser)
+src/sessions/project-intel/impact.ts -> mercury/sessions/project-intel/impact.qk (pending diagnostics read as today's does without a registry)
+src/sessions/project-intel/split.ts -> mercury/sessions/project-intel/split.qk
+src/sessions/project-intel/steering.ts -> mercury/sessions/project-intel/steering.qk
