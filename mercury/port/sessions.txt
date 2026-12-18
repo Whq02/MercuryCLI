@@ -142,3 +142,5 @@ src/sessions/transcripts/recordFacts.ts -> mercury/sessions/transcripts/rowGraph
 src/sessions/transcripts/paths.ts -> mercury/sessions/transcripts/transcriptsPaths.qk (a crewmate's conversation and launch facts are the crew's own files beside the record, RECORD.NAME.crewmate and RECORD.NAME.seat.json)
 src/sessions/transcripts/fileWatch.ts -> not needed: the readers of a changing record (the phone door's chat watch, the session board) look at its size and time when they tick; nothing is pushed to them in-process
 src/sessions/transcripts/resumeSnapshot.ts -> missing: a resume folds the record whole from its last seal; today's keeps a digest-checked snapshot of the fold beside the record and reads only what came after it
+src/sessions/artifacts/reviewContracts.ts -> mercury/sessions/artifacts/reviewContracts.qk
+src/sessions/artifacts/anchors.ts -> mercury/sessions/artifacts/anchors.qk

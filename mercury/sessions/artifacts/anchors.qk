@@ -1,0 +1,201 @@
+type MdBlock = { headingPath: string[], text: string, digest: string }
+
+type DiffLineSite = { path: string, side: "old" | "new", hunkIndex: int, line: int, content: string, digest: string }
+
+type AnchorCheck = { ok: bool, reason: string }
+
+type Relocation = { outcome: "relocated", anchor: reviewContracts.ReviewAnchor } | { outcome: "outdated", reason: string }
+
+function contentDigest(text: string): string {
+  return hash.sha256Hex(text).slice(0, 16)
+}
+
+function headingLevel(line: string): int {
+  let level = 0
+  while (level < line.length && line[level] == "#") {
+    level += 1
+  }
+  if (level == 0 || level > 6 || level >= line.length || (line[level] != " " && line[level] != "\t")) {
+    return 0
+  }
+  return level
+}
+
+function listMdBlocks(markdown: string): MdBlock[] {
+  let blocks: MdBlock[] = []
+  let headingPath: string[] = []
+  let current: string[] = []
+  for (const rawLine of markdown.split("\n")) {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, rawLine.length - 1) : rawLine
+    const level = headingLevel(line)
+    if (level > 0 || line.trim() == "") {
+      const text = current.join("\n").trim()
+      current = []
+      if (text.length > 0) {
+        blocks.push({ headingPath: headingPath.slice(), text, digest: contentDigest(text) })
+      }
+    }
+    if (level > 0) {
+      while (headingPath.length < level - 1) {
+        headingPath.push("")
+      }
+      headingPath = headingPath.slice(0, level - 1)
+      headingPath.push(line.slice(level).trim())
+      blocks.push({ headingPath: headingPath.slice(), text: line.trim(), digest: contentDigest(line.trim()) })
+      continue
+    }
+    if (line.trim() != "") {
+      current.push(line)
+    }
+  }
+  const text = current.join("\n").trim()
+  if (text.length > 0) {
+    blocks.push({ headingPath: headingPath.slice(), text, digest: contentDigest(text) })
+  }
+  return blocks
+}
+
+function listDiffLineSites(files: reviewContracts.DiffBodyFile[]): DiffLineSite[] {
+  let sites: DiffLineSite[] = []
+  for (const file of files) {
+    for (let hunkIndex = 0; hunkIndex < file.hunks.length; hunkIndex += 1) {
+      const hunk = file.hunks[hunkIndex]
+      let oldLine = hunk.oldStart
+      let newLine = hunk.newStart
+      for (const raw of hunk.lines) {
+        const marker = raw == "" ? " " : raw[0]
+        const sliced = raw.slice(1)
+        const content = sliced.endsWith("\r") ? sliced.slice(0, sliced.length - 1) : sliced
+        const digest = contentDigest(content)
+        if (marker == "-" || marker == " ") {
+          sites.push({ path: file.path, side: "old", hunkIndex, line: oldLine, content, digest })
+          oldLine += 1
+        }
+        if (marker == "+" || marker == " ") {
+          sites.push({ path: file.path, side: "new", hunkIndex, line: newLine, content, digest })
+          newLine += 1
+        }
+      }
+    }
+  }
+  return sites
+}
+
+function markdownOf(body: reviewContracts.ReviewArtifactBody): string | null {
+  switch (body.kind) {
+    case "plan", "walkthrough", "report":
+      return body.markdown
+  }
+  return null
+}
+
+function captureHasElement(capture: reviewContracts.VisualBodyCapture, elementId: string): bool {
+  return (capture.elements ?? []).some(e => e.id == elementId)
+}
+
+function validateAnchor(body: reviewContracts.ReviewArtifactBody, anchor: reviewContracts.ReviewAnchor): AnchorCheck {
+  const yes: AnchorCheck = { ok: true, reason: "" }
+  switch (anchor.t) {
+    case "whole":
+      return yes
+    case "md-block":
+      const markdown = markdownOf(body)
+      if (markdown == null) {
+        return { ok: false, reason: `md-block anchors need a markdown body (kind '${body.kind}')` }
+      }
+      if (anchor.ordinal < 0) {
+        return { ok: false, reason: `ordinal must be a non-negative integer (got ${anchor.ordinal})` }
+      }
+      const matches = listMdBlocks(markdown).filter(b => b.digest == anchor.blockDigest)
+      if (matches.length == 0) {
+        return { ok: false, reason: "no block with this content digest exists in the version" }
+      }
+      if (anchor.ordinal >= matches.length) {
+        return { ok: false, reason: `ordinal ${anchor.ordinal} out of range (${matches.length} matching blocks)` }
+      }
+      return yes
+    case "diff-line":
+      if (body.kind != "diff") {
+        return { ok: false, reason: `diff-line anchors need a diff body (kind '${body.kind}')` }
+      }
+      const found = listDiffLineSites(body.files).some(s => s.path == anchor.path && s.side == anchor.side && s.line == anchor.line && s.digest == anchor.lineDigest)
+      return found ? yes : { ok: false, reason: "no line at this path/side/line with this content digest" }
+    case "vis-elem":
+      if (body.kind != "visual") {
+        return { ok: false, reason: `vis-elem anchors need a visual body (kind '${body.kind}')` }
+      }
+      const capture = body.captures.find(c => c.ref == anchor.captureRef)
+      if (capture == null) {
+        return { ok: false, reason: `no capture '${anchor.captureRef}' in the version` }
+      }
+      return captureHasElement(capture, anchor.elementId) ? yes : { ok: false, reason: `capture has no element '${anchor.elementId}'` }
+    case "vis-region":
+      if (body.kind != "visual") {
+        return { ok: false, reason: `vis-region anchors need a visual body (kind '${body.kind}')` }
+      }
+      return body.captures.some(c => c.ref == anchor.captureRef) ? yes : { ok: false, reason: `no capture '${anchor.captureRef}' in the version` }
+    case "journey-step":
+      if (body.kind != "journey") {
+        return { ok: false, reason: `journey-step anchors need a journey body (kind '${body.kind}')` }
+      }
+      return body.steps.some(s => s.id == anchor.stepId) ? yes : { ok: false, reason: `no step '${anchor.stepId}' in the version` }
+  }
+  return yes
+}
+
+function relocateAnchor(newBody: reviewContracts.ReviewArtifactBody, anchor: reviewContracts.ReviewAnchor): Relocation {
+  switch (anchor.t) {
+    case "whole":
+      return { outcome: "relocated", anchor }
+    case "md-block":
+      const markdown = markdownOf(newBody)
+      if (markdown == null) {
+        return { outcome: "outdated", reason: "the new version has no markdown body" }
+      }
+      const matches = listMdBlocks(markdown).filter(b => b.digest == anchor.blockDigest)
+      if (matches.length == 1) {
+        return { outcome: "relocated", anchor: { t: "md-block", headingPath: matches[0].headingPath, blockDigest: matches[0].digest, ordinal: 0 } }
+      }
+      if (matches.length > 1 && anchor.ordinal >= 0 && anchor.ordinal < matches.length) {
+        const m = matches[anchor.ordinal]
+        return { outcome: "relocated", anchor: { t: "md-block", headingPath: m.headingPath, blockDigest: m.digest, ordinal: anchor.ordinal } }
+      }
+      return { outcome: "outdated", reason: matches.length == 0 ? "the commented block no longer exists" : "the commented block is ambiguous in the new version" }
+    case "diff-line":
+      if (newBody.kind != "diff") {
+        return { outcome: "outdated", reason: "the new version has no diff body" }
+      }
+      const candidates = listDiffLineSites(newBody.files).filter(s => s.path == anchor.path && s.side == anchor.side && s.digest == anchor.lineDigest)
+      if (candidates.length == 1) {
+        const c = candidates[0]
+        return { outcome: "relocated", anchor: { t: "diff-line", path: c.path, side: c.side, lineDigest: c.digest, hunkIndex: c.hunkIndex, line: c.line } }
+      }
+      return { outcome: "outdated", reason: candidates.length == 0 ? "the commented line is no longer in the diff" : "the commented line is ambiguous in the new diff" }
+    case "vis-elem":
+      if (newBody.kind != "visual") {
+        return { outcome: "outdated", reason: "the new version has no captures" }
+      }
+      const holders = newBody.captures.filter(c => captureHasElement(c, anchor.elementId))
+      if (holders.length == 1) {
+        return { outcome: "relocated", anchor: { t: "vis-elem", captureRef: holders[0].ref, elementId: anchor.elementId } }
+      }
+      return { outcome: "outdated", reason: holders.length == 0 ? "no capture in the new version carries this element" : "the element appears in multiple captures" }
+    case "vis-region":
+      if (newBody.kind != "visual") {
+        return { outcome: "outdated", reason: "the new version has no captures" }
+      }
+      const wanted = anchor.captureDigest
+      const identical = newBody.captures.filter(c => wanted != null ? c.digest == wanted : c.ref == anchor.captureRef)
+      if (identical.length == 1) {
+        const c = identical[0]
+        return { outcome: "relocated", anchor: { t: "vis-region", captureRef: c.ref, captureDigest: c.digest, rect: anchor.rect } }
+      }
+      return { outcome: "outdated", reason: "the capture changed \u{2014} a pixel region cannot relocate" }
+    case "journey-step":
+      if (newBody.kind != "journey") {
+        return { outcome: "outdated", reason: "the new version has no journey steps" }
+      }
+      return newBody.steps.some(s => s.id == anchor.stepId) ? { outcome: "relocated", anchor } : { outcome: "outdated", reason: `step '${anchor.stepId}' is gone from the journey` }
+  }
+  return { outcome: "relocated", anchor }
+}
