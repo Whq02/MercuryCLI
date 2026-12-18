@@ -73,6 +73,14 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   const laned = target.family == "openai" || compatChatCallModel.road(target.family) != null || target.wire == "anthropic"
   const signInAsked = laned ? signInRefusal.captureSignInRequest(target.family, null) : null
   const refusalAsked = target.wire == "anthropic" ? modelRefusal.captureModelRefusalRequest(request.model) : null
+  if (show) {
+    for (const note of admitted.notes ?? []) {
+      const event: dialog.Event = { kind: "text", index: -1, id: "", name: "", text: `${note}\n\n`, usage: null, fault: null }
+      if (!runnerRows.relay(event, clock.now())) {
+        chat.relay(event)
+      }
+    }
+  }
   let reply = retried(target, request, show, account, typed, road)
   const other = compatChatCallModel.elsewhere(target, reply)
   if (other != null) {

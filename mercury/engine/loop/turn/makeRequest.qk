@@ -183,6 +183,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
     notice(seat, refusal, request.history.length)
   }
   if (result != null) {
+    invocationTrace.emitFoldTrace("auto-compact", { tokensFreed: result.preFoldTokenCount - result.truePostFoldTokenCount })
     landed(request, session, result, split.head, carry, now)
     session.fold.tracking = { folded: true, turnCounter: 0, turnId: `${now}`, consecutiveFailures: 0, consecutiveRapidRefills: asked.consecutiveRapidRefills, rapidRefillPaused: pauseHolds }
     session.fold.episode = { pruned: session.fold.episode.pruned, folded: true }
