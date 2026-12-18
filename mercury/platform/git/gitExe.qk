@@ -1,0 +1,22 @@
+function gitExe(): string uses files, shell {
+  const executable = which.whichSync("git") ?? "git"
+  if (files.system() != "macos" || executable != "/usr/bin/git") {
+    return executable
+  }
+  const developer = (shell.env("DEVELOPER_DIR") ?? "").trim()
+  const directories = developer != "" ? [developer] : ["/Library/Developer/CommandLineTools", "/Applications/Xcode.app/Contents/Developer"]
+  for (const directory of directories) {
+    if (!directory.startsWith("/")) {
+      continue
+    }
+    const base = directory.endsWith(".app") ? `${directory}/Contents/Developer` : directory
+    const candidate = `${base}/usr/bin/git`
+    try {
+      if (files.stat(candidate).kind == "file") {
+        return candidate
+      }
+    } catch {
+    }
+  }
+  return executable
+}

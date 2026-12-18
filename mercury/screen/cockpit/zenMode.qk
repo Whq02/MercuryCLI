@@ -4,5 +4,5 @@ function zenModeOn(): bool uses files, shell {
 }
 
 function setZenMode(on: bool): string uses files, shell {
-  return settings.updateSettingsForSource("view", "zen", on ? { kind: "bool", bool: true } : null)
+  return settings.updateSettingsAt(["view", "zen"], on ? { kind: "bool", bool: true } : null)
 }

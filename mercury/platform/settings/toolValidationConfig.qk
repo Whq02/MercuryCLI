@@ -1,0 +1,37 @@
+type CustomValidationResult = { valid: bool, error?: string, suggestion?: string, examples?: string[] }
+
+const FILE_PATTERN_TOOLS = ["Read", "Write", "Edit", "Glob", "NotebookRead", "NotebookEdit"]
+const BASH_PREFIX_TOOLS = ["Bash"]
+
+function searchTerm(toolName: string, content: string): CustomValidationResult {
+  if (content.includes("*") || content.includes("?")) {
+    return { valid: false, error: `${toolName} rules do not support wildcards`, suggestion: "Use exact search terms instead", examples: [`${toolName}(weather in tokyo)`, `${toolName}(typescript generics tutorial)`] }
+  }
+  return { valid: true }
+}
+
+function validateWebFetchContent(content: string): CustomValidationResult {
+  if (content.includes("://") || content.startsWith("http")) {
+    return { valid: false, error: "WebFetch permissions use a domain format, not URLs", suggestion: "Use the domain:hostname form", examples: ["WebFetch(domain:example.com)", "WebFetch(domain:docs.example.com)"] }
+  }
+  if (!content.startsWith("domain:")) {
+    return { valid: false, error: "WebFetch rules require the domain: prefix", suggestion: "Use the domain:hostname form", examples: ["WebFetch(domain:example.com)", "WebFetch(domain:*.example.com)"] }
+  }
+  return { valid: true }
+}
+
+function isFilePatternTool(name: string): bool {
+  return FILE_PATTERN_TOOLS.includes(name)
+}
+
+function isBashPrefixTool(name: string): bool {
+  return BASH_PREFIX_TOOLS.includes(name)
+}
+
+function hasCustomValidation(name: string): bool {
+  return name == "WebSearch" || name == "ProviderSearch" || name == "WebFetch"
+}
+
+function customValidation(name: string, content: string): CustomValidationResult {
+  return name == "WebFetch" ? validateWebFetchContent(content) : searchTerm(name, content)
+}

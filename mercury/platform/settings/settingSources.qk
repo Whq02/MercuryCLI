@@ -1,0 +1,106 @@
+type SettingSource = "userSettings" | "projectSettings" | "localSettings" | "flagSettings" | "policySettings"
+
+type EditableSettingSource = "userSettings" | "projectSettings" | "localSettings"
+
+const SETTING_SOURCES: SettingSource[] = ["userSettings", "projectSettings", "localSettings", "flagSettings", "policySettings"]
+
+const SOURCES: EditableSettingSource[] = ["localSettings", "projectSettings", "userSettings"]
+
+const CHECKOUT_SOURCES: SettingSource[] = ["projectSettings", "localSettings"]
+
+function parseSettingSourcesFlag(flag: string): SettingSource[] fails UnknownSource {
+  let sources: SettingSource[] = []
+  for (const piece of flag.split(",")) {
+    const word = piece.trim()
+    if (word == "") {
+      continue
+    }
+    const source: SettingSource = match (word) {
+      "user" => "userSettings",
+      "project" => "projectSettings",
+      "local" => "localSettings",
+      _ => fail UnknownSource { message: `Unknown setting source "${word}". Valid options are: user, project, local` }
+    }
+    sources.push(source)
+  }
+  return sources
+}
+
+failure UnknownSource { message: string }
+
+function getLaunchSettingSources(): SettingSource[] {
+  const allowed = processState.getAllowedSettingSources()
+  let out: SettingSource[] = []
+  for (const source of SETTING_SOURCES) {
+    if (source == "flagSettings" || source == "policySettings" || allowed.includes(source)) {
+      out.push(source)
+    }
+  }
+  return out
+}
+
+function isCheckoutSourceHeldForTrust(source: SettingSource): bool uses files, shell {
+  return CHECKOUT_SOURCES.includes(source) && trust.untrustedWorkspaceHeadless()
+}
+
+function getEnabledSettingSources(): SettingSource[] uses files, shell {
+  const launch = getLaunchSettingSources()
+  if (!trust.untrustedWorkspaceHeadless()) {
+    return launch
+  }
+  let out: SettingSource[] = []
+  for (const source of launch) {
+    if (!CHECKOUT_SOURCES.includes(source)) {
+      out.push(source)
+    }
+  }
+  return out
+}
+
+function isSettingSourceEnabled(source: SettingSource): bool uses files, shell {
+  return getEnabledSettingSources().includes(source)
+}
+
+function getSettingSourceName(source: SettingSource): string {
+  return match (source) {
+    "userSettings" => "user",
+    "projectSettings" => "project",
+    "localSettings" => "project, gitignored",
+    "flagSettings" => "cli flag",
+    "policySettings" => "managed"
+  }
+}
+
+function getSourceDisplayName(source: string): string {
+  return match (source) {
+    "userSettings" => "User",
+    "projectSettings" => "Project",
+    "localSettings" => "Local",
+    "flagSettings" => "Flag",
+    "policySettings" => "Managed",
+    "extension" => "Extension",
+    "built-in" => "Built-in",
+    _ => source
+  }
+}
+
+function getSettingSourceDisplayNameLowercase(source: string): string {
+  return match (source) {
+    "userSettings" => "user settings",
+    "projectSettings" => "shared project settings",
+    "localSettings" => "project local settings",
+    "flagSettings" => "command line arguments",
+    "policySettings" => "managed settings",
+    "cliArg" => "CLI argument",
+    "command" => "command configuration",
+    "session" => "current session",
+    "toolsNarrowing" => "tools narrowing",
+    "mcpServerPolicy" => "MCP server policy",
+    _ => source
+  }
+}
+
+function getSettingSourceDisplayNameCapitalized(source: string): string {
+  const words = getSettingSourceDisplayNameLowercase(source)
+  return words == "" ? words : words.slice(0, 1).toUpperCase() + words.slice(1)
+}

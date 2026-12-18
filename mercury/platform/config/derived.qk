@@ -9,8 +9,7 @@ door function noteCopyOnSelect(on: bool) {
 }
 
 function loadCopyOnSelect() uses files, shell {
-  const stored = wirecore.at(settings.getInitialSettings(), "copyOnSelect")
-  noteCopyOnSelect(stored == null || stored.kind != "bool" || stored.bool)
+  noteCopyOnSelect(globalConfig.getGlobalConfig().copyOnSelect != false)
 }
 
 function isMercurySubstrateProfileOn(): bool uses shell {

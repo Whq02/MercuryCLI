@@ -36,7 +36,7 @@ function unbuilt(command: commands.Command): Answer uses screen {
   return "done"
 }
 
-function captured(args: string): Answer uses files, shell, screen {
+function captured(args: string): Answer uses files, shell, screen, clock {
   const switched = chat.capture(args.trim().toLowerCase())
   if (switched.changed) {
     mouseCapture.saveMouseCapture(switched.on)

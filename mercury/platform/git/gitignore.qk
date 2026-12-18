@@ -1,0 +1,66 @@
+function quoted(text: string): string {
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function gitIn(cwd: string, args: string): shell.Output uses files, shell {
+  return shell.run(`cd ${quoted(cwd)} && ${quoted(gitExe.gitExe())} ${args}`)
+}
+
+function isPathGitignored(filePath: string, cwd: string): bool uses files, shell {
+  try {
+    return gitIn(cwd, `check-ignore --quiet -- ${quoted(filePath)}`).code == 0
+  } catch {
+    return false
+  }
+}
+
+function resolveGlobalIgnoreFile(cwd: string): string uses files, shell {
+  let configured = ""
+  try {
+    const out = gitIn(cwd, "config --global --path core.excludesFile")
+    configured = out.code == 0 ? out.stdout.trim() : ""
+  } catch {
+    configured = ""
+  }
+  if (configured != "") {
+    return configured
+  }
+  const xdg = shell.env("XDG_CONFIG_HOME") ?? ""
+  const root = xdg != "" ? xdg : paths.join(filesPath.style(), filesPath.homedir(), ".config")
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), root, "git"), "ignore")
+}
+
+function addFileGlobRuleToGitignore(filename: string) uses files, shell {
+  const dir = filesCwd.getCwd("")
+  if (gitRoot.findGitRoot(dir) == null) {
+    return
+  }
+  const normalized = filename.split("\\").join("/")
+  const probePath = normalized.endsWith("/") ? `${normalized}sample-file` : normalized
+  if (isPathGitignored(probePath, dir)) {
+    return
+  }
+  let bare = normalized
+  while (bare.startsWith("/")) {
+    bare = bare.slice(1)
+  }
+  const entry = normalized.startsWith("**/") ? normalized : `**/${bare}`
+  const ignoreFile = resolveGlobalIgnoreFile(dir)
+  settings.made(paths.dirname(filesPath.style(), ignoreFile))
+  let existing: string | null = null
+  try {
+    existing = files.read(ignoreFile)
+  } catch (e: NotFound) {
+    existing = null
+  } catch (e: Denied) {
+    return
+  }
+  if (existing != null && existing.includes(entry)) {
+    return
+  }
+  const prefix = existing == null || existing == "" ? "" : existing.endsWith("\n") ? existing : `${existing}\n`
+  try {
+    files.write(ignoreFile, `${prefix}${entry}\n`)
+  } catch {
+  }
+}

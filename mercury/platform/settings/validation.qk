@@ -1,0 +1,583 @@
+type ValidationError = {
+  file?: string,
+  path: string,
+  message: string,
+  expected?: string,
+  invalidValue?: json.Value,
+  suggestion?: string,
+  docLink?: string,
+  severity?: string,
+  kept?: bool,
+  unknownKeys?: string[],
+}
+
+type Issue = {
+  code: string,
+  path: string[],
+  message: string,
+  expected: string,
+  received: string,
+  values: json.Value[],
+  keys: string[],
+  bound: string,
+  branches: Issue[],
+}
+
+type Checked = { settings: json.Value, errors: ValidationError[] }
+
+const REMOVED = "\u{0}settings-salvage-removed"
+
+const EDIT_STRICT_GROUPS = ["credentials", "files", "records", "briefs", "memory", "turns", "environment", "credit", "engine", "kit", "events", "voice", "activity", "view", "context", "input", "shell", "routing", "workspace", "local", "fold", "crew"]
+
+function schema(): json.Value {
+  return schemaOutput.settingsSchemaTree()
+}
+
+function fault(file: string, path: string, message: string): ValidationError {
+  return { file, path, message }
+}
+
+function issue(code: string, path: string[], message: string): Issue {
+  return { code, path, message, expected: "", received: "", values: [], keys: [], bound: "", branches: [] }
+}
+
+function field(node: json.Value, name: string): json.Value {
+  return node != null && node.kind == "map" ? node.map.get(name) : null
+}
+
+function word(node: json.Value, name: string): string {
+  const value = field(node, name)
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function typeName(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  return match (value.kind) {
+    "map" => "object",
+    "list" => "array",
+    "int" => "number",
+    "decimal" => "number",
+    "string" => "string",
+    "bool" => "boolean"
+  }
+}
+
+function numberText(value: json.Value): string {
+  if (value == null) {
+    return ""
+  }
+  if (value.kind == "int") {
+    return `${value.int}`
+  }
+  return value.kind == "decimal" ? value.literal : ""
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return float(`${value.int}`)
+  }
+  return value.kind == "decimal" ? float(value.literal) : null
+}
+
+function expectedType(node: json.Value): string {
+  const declared = word(node, "type")
+  if (declared == "object") {
+    return field(node, "propertyNames") != null ? "record" : "object"
+  }
+  return declared == "integer" ? "number" : declared
+}
+
+function fits(node: json.Value, value: json.Value): bool {
+  const declared = word(node, "type")
+  if (declared == "") {
+    return true
+  }
+  const got = typeName(value)
+  if (declared == "integer") {
+    return got == "number"
+  }
+  return declared == got
+}
+
+function check(node: json.Value, value: json.Value, path: string[], mut issues: Issue[]) {
+  if (node == null || node.kind != "map") {
+    return
+  }
+  if (value != null && value.kind == "string" && value.string == REMOVED) {
+    return
+  }
+  const anyOf = field(node, "anyOf")
+  if (anyOf != null && anyOf.kind == "list") {
+    let branches: Issue[] = []
+    for (const branch of anyOf.list) {
+      let found: Issue[] = []
+      check(branch, value, path, found)
+      if (found.length == 0) {
+        return
+      }
+      branches.push(found[0])
+    }
+    let union = issue("invalid_union", path, "Invalid input")
+    union.branches = branches
+    issues.push(union)
+    return
+  }
+  if (!fits(node, value)) {
+    let wrong = issue("invalid_type", path, "")
+    wrong.expected = expectedType(node)
+    wrong.received = value == null ? "null" : typeName(value)
+    wrong.message = `Invalid input: expected ${wrong.expected}, received ${wrong.received}`
+    issues.push(wrong)
+    return
+  }
+  const allowed = field(node, "enum")
+  if (allowed != null && allowed.kind == "list" && !allowed.list.some(item => item == value)) {
+    let bad = issue("invalid_value", path, "")
+    bad.values = allowed.list
+    issues.push(bad)
+    return
+  }
+  const fixed = field(node, "const")
+  if (fixed != null && fixed != value) {
+    let bad = issue("invalid_value", path, "")
+    bad.values = [fixed]
+    issues.push(bad)
+    return
+  }
+  if (value == null) {
+    return
+  }
+  switch (value.kind) {
+    case "string":
+      checkText(node, value.string, path, issues)
+    case "int", "decimal":
+      checkNumber(node, value, path, issues)
+    case "list":
+      checkList(node, value.list, path, issues)
+    case "map":
+      checkObject(node, value.map, path, issues)
+    default:
+  }
+}
+
+function checkText(node: json.Value, text: string, path: string[], mut issues: Issue[]) {
+  const least = field(node, "minLength")
+  if (least != null && least.kind == "int" && text.length < least.int) {
+    let small = issue("too_small", path, `Too small: expected string to have >=${least.int} characters`)
+    small.bound = `${least.int}`
+    issues.push(small)
+    return
+  }
+  const most = field(node, "maxLength")
+  if (most != null && most.kind == "int" && text.length > most.int) {
+    let big = issue("too_big", path, `Too big: expected string to have <=${most.int} characters`)
+    big.bound = `${most.int}`
+    issues.push(big)
+    return
+  }
+  const pattern = word(node, "pattern")
+  if (pattern != "") {
+    const compiled = regex.compile(pattern, "u") catch {
+      return
+    }
+    if (!regex.test(compiled, text)) {
+      const said = word(node, "x-message")
+      issues.push(issue("invalid_format", path, said != "" ? said : `Invalid string: must match pattern /${pattern}/`))
+    }
+  }
+}
+
+function checkNumber(node: json.Value, value: json.Value, path: string[], mut issues: Issue[]) {
+  const number = numberOf(value) ?? 0.0
+  if (word(node, "type") == "integer" && value.kind != "int") {
+    let wrong = issue("invalid_type", path, "Invalid input: expected int, received number")
+    wrong.expected = "int"
+    wrong.received = "number"
+    issues.push(wrong)
+    return
+  }
+  for (const [name, inclusive] of [["minimum", true], ["exclusiveMinimum", false]]) {
+    const bound = field(node, name)
+    const limit = numberOf(bound)
+    if (limit != null && (inclusive ? number < limit : number <= limit)) {
+      let small = issue("too_small", path, `Too small: expected number to be ${inclusive ? ">=" : ">"}${numberText(bound)}`)
+      small.bound = numberText(bound)
+      issues.push(small)
+      return
+    }
+  }
+  for (const [name, inclusive] of [["maximum", true], ["exclusiveMaximum", false]]) {
+    const bound = field(node, name)
+    const limit = numberOf(bound)
+    if (limit != null && (inclusive ? number > limit : number >= limit)) {
+      const said = word(node, "x-message")
+      let big = issue("too_big", path, said != "" ? said : `Too big: expected number to be ${inclusive ? "<=" : "<"}${numberText(bound)}`)
+      big.bound = numberText(bound)
+      issues.push(big)
+      return
+    }
+  }
+}
+
+function checkList(node: json.Value, items: json.Value[], path: string[], mut issues: Issue[]) {
+  const least = field(node, "minItems")
+  if (least != null && least.kind == "int" && items.length < least.int) {
+    let small = issue("too_small", path, `Too small: expected array to have >=${least.int} items`)
+    small.bound = `${least.int}`
+    issues.push(small)
+    return
+  }
+  const each = field(node, "items")
+  if (each == null) {
+    return
+  }
+  for (let i = 0; i < items.length; i += 1) {
+    check(each, items[i], path.concat([`${i}`]), issues)
+  }
+}
+
+function checkObject(node: json.Value, entries: Map<string, json.Value>, path: string[], mut issues: Issue[]) {
+  const properties = field(node, "properties")
+  let declared: Map<string, json.Value> = new Map()
+  if (properties != null && properties.kind == "map") {
+    declared = properties.map
+  }
+  const required = field(node, "required")
+  for (const [name, child] of declared) {
+    if (entries.has(name)) {
+      check(child, entries.get(name), path.concat([name]), issues)
+    } else if (required != null && required.kind == "list" && required.list.some(item => item != null && item.kind == "string" && item.string == name)) {
+      let missing = issue("invalid_type", path.concat([name]), "")
+      missing.expected = expectedType(child)
+      missing.received = "undefined"
+      missing.message = `Invalid input: expected ${missing.expected}, received undefined`
+      issues.push(missing)
+    }
+  }
+  const keyShape = field(node, "propertyNames")
+  const extra = field(node, "additionalProperties")
+  let unknown: string[] = []
+  for (const [name, item] of entries) {
+    if (declared.has(name)) {
+      continue
+    }
+    if (keyShape != null) {
+      let bad: Issue[] = []
+      check(keyShape, name, [], bad)
+      if (bad.length > 0) {
+        issues.push(issue("invalid_key", path.concat([name]), "Invalid key in record"))
+        continue
+      }
+    }
+    if (extra != null && extra.kind == "map" && extra.map.size > 0) {
+      check(extra, item, path.concat([name]), issues)
+    } else if (extra != null && extra.kind == "bool" && !extra.bool) {
+      unknown.push(name)
+    }
+  }
+  const strict = field(node, "x-strict")
+  if (unknown.length > 0 && strict != null && strict.kind == "bool" && strict.bool) {
+    let keys = issue("unrecognized_keys", path, `Unrecognized key${unknown.length == 1 ? "" : "s"}: ${unknown.map(name => `"${name}"`).join(", ")}`)
+    keys.keys = unknown
+    issues.push(keys)
+  }
+}
+
+function inQuotes(values: json.Value[]): string {
+  return values.map(value => value != null && value.kind == "string" ? `"${value.string}"` : `"${json.stringify(value)}"`).join(", ")
+}
+
+function wordingOf(found: Issue, path: string): ValidationError {
+  switch (found.code) {
+    case "invalid_value": {
+      const list = inQuotes(found.values)
+      return { path, message: `Invalid value; accepted values are: ${list}`, expected: list }
+    }
+    case "invalid_type": {
+      if (found.expected == "object" && path == "" && found.received == "null") {
+        return { path, message: "The settings file contains malformed JSON (or is empty)", invalidValue: found.received }
+      }
+      return { path, message: `Expected ${found.expected == "" ? "a different type" : found.expected}, received ${found.received}`, invalidValue: found.received }
+    }
+    case "unrecognized_keys":
+      return { path, message: `Unrecognized ${found.keys.length == 1 ? "field" : "fields"}: ${found.keys.join(", ")}`, unknownKeys: found.keys }
+    case "too_small":
+      return { path, message: `Value must be at least ${found.bound == "" ? "0" : found.bound}`, expected: found.bound == "" ? "0" : found.bound }
+    case "too_big": {
+      if (!path.startsWith("swarm.")) {
+        return { path, message: found.message }
+      }
+      return { path, message: `Value must be at most ${found.bound}`, expected: found.bound }
+    }
+    case "invalid_union": {
+      let values: json.Value[] = []
+      let shapes: string[] = []
+      for (const branch of found.branches) {
+        if (branch.path.length != found.path.length) {
+          continue
+        }
+        if (branch.code == "invalid_value") {
+          values = values.concat(branch.values)
+        } else if (branch.code == "invalid_type" && branch.expected != "") {
+          shapes.push(branch.expected)
+        }
+      }
+      if (values.length == 0 && shapes.length == 0) {
+        return { path, message: found.message }
+      }
+      const listed = inQuotes(values)
+      const kinds = shapes.map(shape => `an ${shape}`).join(" or ")
+      const message = listed == "" ? `Invalid value; expected ${kinds}` : `Invalid value; accepted values are: ${listed}${kinds == "" ? "" : `, or ${kinds}`}`
+      return { path, message, expected: [listed, kinds].filter(part => part != "").join(" | ") }
+    }
+  }
+  return { path, message: found.message }
+}
+
+function tipFor(found: Issue, path: string): string {
+  if (path == "guardrails.mode" && found.code == "invalid_value") {
+    return validationTips.defaultModeSuggestion()
+  }
+  if (path == "credentials.keyCommand" && found.code == "invalid_type") {
+    return "credentials.keyCommand must be a shell command that prints only the API key to stdout, e.g. \"/usr/local/bin/print-api-key.sh\""
+  }
+  if (path == "records.retentionDays" && found.code == "too_small") {
+    return "records.retentionDays must be 0 or greater. A positive number is the retention window for recordings and tool results in days (default 30); session transcripts are never aged out. 0 turns transcript writing off: no new transcript is written, and the ones already on disk stay"
+  }
+  if (path.startsWith("environment.values.") && found.code == "invalid_type") {
+    return "Environment values must be strings \u{2014} quote numbers and booleans, e.g. \"MY_FLAG\": \"true\""
+  }
+  if ((path == "guardrails.allow" || path == "guardrails.ask" || path == "guardrails.deny") && found.code == "invalid_type") {
+    return "Use an array of Tool(specifier) rules, e.g. [\"Bash(npm run build)\", \"Bash(npm run *)\", \"Edit(src/**)\", \"Read(~/docs/**)\"]. The * character is the wildcard; a space and a star end a \"starts with\" rule"
+  }
+  if ((path == "hooks" || path.startsWith("hooks.")) && found.code == "invalid_type") {
+    return "Hooks are a map of event name to a list of entries; one entry is one hook with its own match. The match is a STRING: a tool name, a pipe-separated list, a regular expression, or * or empty to match everything. Example: {\"tool.before\": [{\"match\": \"Bash|Edit\", \"run\": \"./check.sh\"}]}"
+  }
+  if (path == "" && found.code == "invalid_type" && found.expected == "object" && found.received == "null") {
+    return "Check for missing commas, unmatched brackets, or trailing commas \u{2014} a JSON validator can pinpoint the problem"
+  }
+  if (found.code == "invalid_type" && found.expected == "boolean") {
+    return "Use unquoted true or false, e.g. \"engine\": { \"reasoning\": true }"
+  }
+  if (found.code == "unrecognized_keys") {
+    return "Check for typos, or consult the settings documentation for the supported fields"
+  }
+  if (found.code == "invalid_value" && found.values.length > 0) {
+    return `Valid values: ${inQuotes(found.values)}`
+  }
+  return ""
+}
+
+function formatIssues(found: Issue[], filePath: string, severity: string): ValidationError[] {
+  let out: ValidationError[] = []
+  for (const one of found) {
+    const path = one.path.join(".")
+    let record = wordingOf(one, path)
+    record.file = filePath
+    const tip = tipFor(one, path)
+    if (tip != "") {
+      record.suggestion = tip
+    }
+    if (severity != "") {
+      record.severity = severity
+    }
+    out.push(record)
+  }
+  return out
+}
+
+function issuesOf(value: json.Value): Issue[] {
+  let found: Issue[] = []
+  check(schema(), value, [], found)
+  return found
+}
+
+function pruned(value: json.Value, path: string[]): json.Value {
+  if (path.length == 0 || value == null) {
+    return value
+  }
+  if (value.kind == "map") {
+    if (!value.map.has(path[0])) {
+      return value
+    }
+    let entries = value.map
+    if (path.length == 1) {
+      entries.delete(path[0])
+    } else {
+      const inner = entries.get(path[0])
+      const deeper = inner != null && (inner.kind == "map" || inner.kind == "list") && path.length > 1
+      if (deeper && reaches(inner, path.slice(1))) {
+        entries.set(path[0], pruned(inner, path.slice(1)))
+      } else {
+        entries.delete(path[0])
+      }
+    }
+    return { kind: "map", map: entries }
+  }
+  if (value.kind == "list") {
+    const at = int(path[0])
+    if (at == null || at < 0 || at >= value.list.length) {
+      return value
+    }
+    let items = value.list
+    if (path.length == 1) {
+      items[at] = REMOVED
+    } else {
+      const inner = items[at]
+      if (inner != null && (inner.kind == "map" || inner.kind == "list") && reaches(inner, path.slice(1))) {
+        items[at] = pruned(inner, path.slice(1))
+      } else {
+        items[at] = REMOVED
+      }
+    }
+    return { kind: "list", list: items }
+  }
+  return value
+}
+
+function reaches(value: json.Value, path: string[]): bool {
+  if (path.length == 0 || value == null) {
+    return false
+  }
+  if (value.kind == "map") {
+    return value.map.has(path[0])
+  }
+  if (value.kind == "list") {
+    const at = int(path[0])
+    return at != null && at >= 0 && at < value.list.length
+  }
+  return false
+}
+
+function swept(value: json.Value): json.Value {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "map") {
+    let out: Map<string, json.Value> = new Map()
+    for (const [k, v] of value.map) {
+      out.set(k, swept(v))
+    }
+    return { kind: "map", map: out }
+  }
+  if (value.kind == "list") {
+    let out: json.Value[] = []
+    for (const item of value.list) {
+      if (item != null && item.kind == "string" && item.string == REMOVED) {
+        continue
+      }
+      out.push(swept(item))
+    }
+    return { kind: "list", list: out }
+  }
+  return value
+}
+
+function unknownKeyWarnings(data: json.Value, filePath: string): ValidationError[] {
+  const tree = schema()
+  let found: Issue[] = []
+  const top = field(tree, "properties")
+  if (data == null || data.kind != "map" || top == null || top.kind != "map") {
+    return []
+  }
+  let unknown: string[] = []
+  for (const name of data.map.keys()) {
+    if (!top.map.has(name)) {
+      unknown.push(name)
+    }
+  }
+  if (unknown.length > 0) {
+    let keys = issue("unrecognized_keys", [], "")
+    keys.keys = unknown
+    found.push(keys)
+  }
+  for (const group of EDIT_STRICT_GROUPS) {
+    const value = data.map.get(group)
+    const declared = field(field(top, group), "properties")
+    if (value == null || value.kind != "map" || declared == null || declared.kind != "map") {
+      continue
+    }
+    let extra: string[] = []
+    for (const name of value.map.keys()) {
+      if (!declared.map.has(name)) {
+        extra.push(name)
+      }
+    }
+    if (extra.length > 0) {
+      let keys = issue("unrecognized_keys", [group], "")
+      keys.keys = extra
+      found.push(keys)
+    }
+  }
+  return formatIssues(found, filePath, "warning")
+}
+
+function checkSettings(parsed: json.Value, filePath: string): Checked uses files, shell {
+  let warnings = permissionValidation.filterInvalidPermissionRules(parsed, filePath)
+  const cleaned = warnings.cleaned
+  const first = issuesOf(cleaned)
+  if (first.length == 0) {
+    return { settings: cleaned, errors: warnings.errors.concat(unknownKeyWarnings(cleaned, filePath)) }
+  }
+  let working = cleaned
+  let reported: Issue[] = []
+  let named: string[] = []
+  let found = first
+  for (let round = 0; round < 8; round += 1) {
+    for (const one of found) {
+      const key = `${one.path.join(".")}|${one.message}`
+      if (!named.includes(key)) {
+        named.push(key)
+        reported.push(one)
+      }
+    }
+    if (found.some(one => one.path.length == 0)) {
+      break
+    }
+    for (const one of found) {
+      working = pruned(working, one.path)
+    }
+    found = issuesOf(working)
+    if (found.length == 0) {
+      const settings = swept(working)
+      return { settings, errors: formatIssues(reported, filePath, "warning").concat(warnings.errors, unknownKeyWarnings(settings, filePath)) }
+    }
+  }
+  return { settings: null, errors: formatIssues(first, filePath, "").concat(warnings.errors) }
+}
+
+function checkSettingsStrictly(parsed: json.Value, filePath: string): Checked uses files, shell {
+  let warnings = permissionValidation.filterInvalidPermissionRules(parsed, filePath)
+  const found = issuesOf(warnings.cleaned)
+  if (found.length > 0) {
+    return { settings: { kind: "map", map: new Map() }, errors: formatIssues(found, filePath, "").concat(warnings.errors) }
+  }
+  return { settings: warnings.cleaned, errors: warnings.errors }
+}
+
+function settingsFaultEffect(error: ValidationError): string {
+  if (error.kept == true) {
+    return "the rule stays in force; the rest of the file applies"
+  }
+  return match (error.severity ?? "") {
+    "error" => "this rule is not in force until it is corrected; the rest of the file applies",
+    "warning" => "this value is skipped; the rest of the file applies",
+    "held" => "the file cannot be read; the last good settings stay in force",
+    _ => "the file is skipped"
+  }
+}
+
+function settingsFaultLine(error: ValidationError): string {
+  let parts: string[] = []
+  for (const part of [error.file ?? "", error.path, error.message]) {
+    if (part != "") {
+      parts.push(part)
+    }
+  }
+  return `settings: ${parts.join(" \u{b7} ")} \u{2014} ${settingsFaultEffect(error)}`
+}

@@ -9,7 +9,7 @@ door function themeSetting(): string {
 }
 
 function loadTheme() uses files, shell {
-  const stored = wirecore.text(settings.getInitialSettings(), "theme")
+  const stored = globalConfig.getGlobalConfig().theme
   chooseTheme(storedThemeSetting.initialThemeSetting(flagRegistry.flagEnv("MERCURY_THEME_PIN"), stored == "" ? null : stored))
 }
 

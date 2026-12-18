@@ -41,7 +41,7 @@ function effect(write: Write) uses files, shell, screen, memory {
   if (path.length == 2 && path[0] == "view" && path[1] == "zen") {
     chat.zen(value != null && value.kind == "bool" && value.bool)
   }
-  if (path.length == 2 && path[0] == "view" && path[1] == "mouseCapture") {
+  if (path.length == 1 && path[0] == "mouseCapture") {
     chat.capture(value != null && value.kind == "bool" && !value.bool ? "off" : "on")
   }
   if (path.length == 1 && path[0] == "copyOnSelect") {
@@ -55,9 +55,10 @@ function effect(write: Write) uses files, shell, screen, memory {
   }
 }
 
-function applied(writes: Write[]): string uses files, shell, screen, memory {
+function applied(writes: Write[]): string uses files, shell, screen, memory, clock {
   for (const write of writes) {
-    const error = settings.updateSettingsAt(write.path, write.value, write.prune)
+    const global = write.path.length == 1 && globalConfig.isGlobalConfigKey(write.path[0])
+    const error = global ? globalConfig.saveGlobalConfig(write.path[0], write.value) : settings.updateSettingsAt(write.path, write.value)
     if (error != "") {
       return writeFailed(error)
     }

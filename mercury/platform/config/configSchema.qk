@@ -1,15 +1,72 @@
-failure NotYet { asked: string }
-
 type PastedContent = { id: int, type: "text" | "image", content: string, contentHash?: string, mediaType?: string, filename?: string, dimensions?: imageResizer.ImageDimensions, sourcePath?: string }
 
 type HistoryEntry = { display: string, pastedContents: Map<int, PastedContent> }
 
-const GLOBAL_CONFIG_KEYS = ["theme", "toolOutput", "shiftEnterKeyBindingInstalled", "editorMode", "hasUsedBackslashReturn", "autoCompactEnabled", "showTurnDuration", "tipsHistory", "showExpandedTasks", "fileCheckpointingEnabled", "terminalProgressBarEnabled", "copyOnSelect", "mouseCapture", "defaultCritter", "showCritter", "defaultProvider", "concourseEnabled", "backgroundSessionsLaunchCrewmates", "permissionExplainerEnabled", "prStatusFooterEnabled", "remoteControlAtStartup", "agents"]
-
-function isGlobalConfigKey(key: string): bool {
-  return GLOBAL_CONFIG_KEYS.includes(key)
-}
-
-function createDefaultGlobalConfig(): globalConfig.GlobalConfig fails NotYet {
-  fail NotYet { asked: "the default global config record" }
+type GlobalConfig = {
+  numStartups: int,
+  firstStartTime?: string,
+  hasCompletedOnboarding?: bool,
+  lastOnboardingVersion?: string,
+  lastReleaseNotesSeen?: string,
+  fileCheckpointingEnabled: bool,
+  hasHomeTrustDialogAccepted?: bool,
+  projects?: Map<string, json.Value>,
+  skillUsage?: Map<string, json.Value>,
+  theme: string,
+  toolOutput: string,
+  editorMode?: string,
+  motion?: string,
+  mouseCapture?: bool,
+  copyOnSelect?: bool,
+  defaultCritter?: string,
+  showCritter?: bool,
+  expandedView?: string,
+  showExpandedTasks?: bool,
+  showTurnDuration: bool,
+  prStatusFooterEnabled?: bool,
+  terminalProgressBarEnabled: bool,
+  primaryApiKey?: string,
+  oauthAccount?: json.Value,
+  anthropicPreferredSource?: string,
+  anthropicApiKeyWorkspace?: json.Value,
+  customApiKeyResponses?: json.Value,
+  mcpServers?: Map<string, json.Value>,
+  claudeAiMcpEverConnected?: string[],
+  githubRepoPaths?: Map<string, json.Value>,
+  kitPresets?: Map<string, json.Value>,
+  inheritedSkillsOff?: string[],
+  duckduckgoScraping?: bool,
+  concourseEnabled?: bool,
+  switchboardCapacity?: json.Value,
+  backgroundSessionsLaunchCrewmates?: bool,
+  defaultProvider?: string,
+  compatProvider?: json.Value,
+  videoProvider?: json.Value,
+  responseProfile?: string,
+  autoCompactEnabled: bool,
+  autoCompactWindow?: int,
+  compactTailTokens?: int,
+  localModelBatch?: Map<string, json.Value>,
+  localModelWindows?: Map<string, json.Value>,
+  agents?: json.Value,
+  advisor?: json.Value,
+  subModels?: json.Value,
+  helperModel?: json.Value,
+  copyeditEngine?: string,
+  copyeditVoice?: string,
+  jev?: json.Value,
+  launchEffortUnpins?: json.Value,
+  tipsHistory: Map<string, json.Value>,
+  hasSeenTasksHint?: bool,
+  hasUsedStash?: bool,
+  hasUsedBackslashReturn?: bool,
+  hasAcknowledgedCostThreshold?: bool,
+  permissionExplainerEnabled?: bool,
+  shiftEnterKeyBindingInstalled?: bool,
+  optionAsMetaKeyInstalled?: bool,
+  appleTerminalSetupInProgress?: bool,
+  appleTerminalBackupPath?: string,
+  terminalChecksContinued?: Map<string, json.Value>,
+  voiceInputEnabled?: bool,
+  remoteControlAtStartup?: bool,
 }

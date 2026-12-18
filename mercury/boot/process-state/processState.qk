@@ -82,3 +82,40 @@ door function setSystemPromptSectionCacheEntry(name: string, value: string | nul
 door function clearSystemPromptSectionState() {
   systemPromptSectionCache = []
 }
+
+let allowedSettingSources: string[] = ["userSettings", "projectSettings", "localSettings"]
+let flagSettingsPath = ""
+let flagSettingsInline: json.Value = null
+let sessionTrustAccepted = false
+
+door function getAllowedSettingSources(): string[] {
+  return allowedSettingSources
+}
+
+door function setAllowedSettingSources(sources: string[]) {
+  allowedSettingSources = sources
+}
+
+door function getFlagSettingsPath(): string | null {
+  return flagSettingsPath == "" ? null : flagSettingsPath
+}
+
+door function setFlagSettingsPath(path: string) {
+  flagSettingsPath = path
+}
+
+door function getFlagSettingsInline(): json.Value {
+  return flagSettingsInline
+}
+
+door function setFlagSettingsInline(value: json.Value) {
+  flagSettingsInline = value
+}
+
+door function getSessionTrustAccepted(): bool {
+  return sessionTrustAccepted
+}
+
+door function setSessionTrustAccepted(value: bool) {
+  sessionTrustAccepted = value
+}

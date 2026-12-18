@@ -1,6 +1,6 @@
 const MOTION_SETTINGS = ["auto", "full", "reduced", "off"]
 
 function readMotionSetting(): string uses files, shell {
-  const raw = wirecore.text(settings.getInitialSettings(), "motion")
+  const raw = globalConfig.getGlobalConfig().motion ?? ""
   return MOTION_SETTINGS.includes(raw) ? raw : "auto"
 }
