@@ -740,3 +740,4 @@ src/models/roads/account-slots/zai.ts -> mercury/models/roads/account-slots/acco
 src/models/roads/account-slots/devin.ts -> mercury/models/roads/account-slots/accountSlotsDevin.qk
 src/models/roads/account-slots/local.ts -> mercury/models/roads/account-slots/accountSlotsLocal.qk
 src/models/roads/openaicompat/chat-call-model/faults.ts -> mercury/models/roads/openaicompat/chat-call-model/compatFaults.qk (apiErrorMessage and overflowOf are the reply's fault in withRetry and compatChatCallModel.worded)
+src/models/local-setup/setupList.ts -> mercury/models/local-setup/setupList.qk (the reads take no abort signal: a list closed while one runs drops its answer)
