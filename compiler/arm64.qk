@@ -135,6 +135,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
     for (const zeroing of [0xd53b00f0, 0xf100121f, 0x54000261, 0xf240141f, 0x540000a0, 0xeb01001f, 0x540001e2, 0xf800841f, 0x17fffffb, 0xd1040030, 0xeb10001f, 0x54000148, 0xd50b7420, 0x91010011, 0xd50b7431, 0x91020011, 0xd50b7431, 0x91030011, 0xd50b7431, 0x91040000, 0x17fffff6]) { word(a, zeroing) }
   }
   if (p.name.startsWith("rt_fault.")) { fault(a, p, target) }
+  if (p.name.startsWith("rt_native.")) { native(a, p, target) }
   const start = a.size
   const patches = a.patches.length
   const rows = a.rows.length
@@ -1230,6 +1231,16 @@ function exitGroup(mut a: schema.Code, status: int) {
   move(a, 0, status)
   move(a, 8, 94)
   word(a, 0xd4000001)
+}
+
+function native(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
+  if (p.name == "rt_native.call" && p.argc == 2) {
+    for (const w of [0xa9ba7bfd, 0x910003fd, 0xa90153f3, 0xa90227e8, 0xa9032fea, 0xa90437ec, 0xa9053fee, 0xaa0103f3, 0xaa0003f0, 0xf9404669, 0xf9404a6a, 0xd37df12b, 0x91003d6b, 0x927ced6b, 0xcb2b63ff, 0x910003ec, 0xb40000a9, 0xf840854d, 0xf800858d, 0xf1000529, 0x54ffffa1, 0x6d448660, 0x6d458e62, 0x6d469664, 0x6d479e66, 0xa9400660, 0xa9410e62, 0xa9421664, 0xa9431e66, 0xf9402268, 0xd63f0200, 0xa9098660, 0x6d0a8660, 0x6d0b8e62, 0x910003bf, 0xa94227e8, 0xa9432fea, 0xa94437ec, 0xa9453fee, 0xa94153f3, 0xa8c67bfd, 0xd65f03c0]) { word(a, w) }
+  } else if (p.name == "rt_native.image" && p.argc == 0 && target.system == "macos") {
+    const pages = 0 - (a.size >> 12)
+    word(a, 0x90000000 | (pages & 3) << 29 | (pages >> 2 & 0x7ffff) << 5)
+    word(a, 0xd65f03c0)
+  }
 }
 
 function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {

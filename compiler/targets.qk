@@ -1,6 +1,6 @@
 function all(): schema.Target[] {
   let list: schema.Target[] = []
-  list.push({ name: "macos-arm64", system: "macos", chip: "arm64", format: "macho", start: 528, iat: 0, slots: 0, debug: false, limit: 0, own: false })
+  list.push({ name: "macos-arm64", system: "macos", chip: "arm64", format: "macho", start: 680, iat: 0, slots: 0, debug: false, limit: 0, own: false })
   list.push({ name: "linux-x86-64", system: "linux", chip: "x86-64", format: "elf", start: 120, iat: 0, slots: 0, debug: false, limit: 0, own: false })
   list.push({ name: "linux-arm64", system: "linux", chip: "arm64", format: "elf", start: 120, iat: 0, slots: 0, debug: false, limit: 0, own: false })
   list.push({ name: "windows-x86-64", system: "windows", chip: "x86-64", format: "pe", start: 0, iat: 0, slots: 0, debug: false, limit: 0, own: false })

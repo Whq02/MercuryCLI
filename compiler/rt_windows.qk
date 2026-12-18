@@ -1366,6 +1366,8 @@ const SET_CURRENT_DIRECTORY = 132
 const CREATE_SYMBOLIC_LINK = 133
 const CREATE_HARD_LINK = 134
 const DISK_FREE_SPACE = 135
+const LOAD_LIBRARY = 117
+const PROC_ADDRESS = 118
 
 function chmod(h: int, path: int, bits: int): int {
   const name = widen(h, path)
@@ -1527,6 +1529,26 @@ function variable(h: int, name: int): int {
 
 function handed(h: int, name: int): int {
   return rt_winstore.handed(h, name)
+}
+
+function library(h: int, name: int): int {
+  return syscall(LOAD_LIBRARY, name, 0, 0, 0, 0, 0)
+}
+
+function symbol(h: int, library: int, name: int): int {
+  return syscall(PROC_ADDRESS, library, name, 0, 0, 0, 0)
+}
+
+function borrow(h: int, size: int): int {
+  const kernel = library(h, literal("kernel32.dll") + layout.TEXT)
+  const make = kernel == 0 ? 0 : symbol(h, kernel, literal("LocalAlloc") + layout.TEXT)
+  return make == 0 ? 0 : rt_native.direct(h, make, 0x40, size, 0)
+}
+
+function repay(h: int, address: int): int {
+  const kernel = library(h, literal("kernel32.dll") + layout.TEXT)
+  const drop = kernel == 0 ? 0 : symbol(h, kernel, literal("LocalFree") + layout.TEXT)
+  return drop == 0 ? 0 : rt_native.direct(h, drop, address, 0, 0)
 }
 
 function secret(h: int, op: int, dir: int, name: int, value: int): int {

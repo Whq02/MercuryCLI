@@ -425,7 +425,7 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   const called = doortable.called(t.doors, callee < 0 ? target : "")
   if (direct && callee < 0 && called.name == "" && target != builtin.TO_NUMBER) { return }
   if (fn >= 0) {
-    const held = called.name.startsWith("secrets.") ? "secrets" : called.call == "rt_random.secret" || called.call == "rt_os.generated" || called.call.startsWith("rt_handles.") ? called.name : ""
+    const held = called.name.startsWith("secrets.") ? "secrets" : called.name.startsWith("system.") ? "system" : called.call == "rt_random.secret" || called.call == "rt_os.generated" || called.call.startsWith("rt_handles.") ? called.name : ""
     if (direct && callee >= 0 && runtime(t, callee) && !runtime(t, fn)) {
       diag.reject(t, b, id, `call ${t.nodes[callee].target} only from rt_ files`)
     } else if (held != "" && !ast.isDoor(t, fn)) {
