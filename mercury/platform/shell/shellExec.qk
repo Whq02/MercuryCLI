@@ -22,10 +22,33 @@ door function writeShellCwd(seat: string, next: string | null) {
   }
 }
 
+let loginFilesRun = false
+
+door function loginFilesAskedOnce(): bool {
+  const first = !loginFilesRun
+  loginFilesRun = true
+  return first
+}
+
 function settleLoginFiles() uses files, shell, clock, random {
+  if (windowsShellRoad.windowsShellRoadActive() || engineSession.resolveShellEngine(engineSession.shellEngineSetting()).engine == "brush") {
+    return
+  }
+  const readOnly = diagnosticReadOnly.isReadOnlyDiagnostic()
+  if (readOnly && !diagnosticReadOnly.diagnosticAsksFor("shell")) {
+    return
+  }
+  if (engineSession.perCommandEngineBinary(engineSession.shellEngineSetting()) != null) {
+    return
+  }
   const record = shellRecord.shellRecordIfAny()
-  if (record != null) {
+  if (record == null) {
+    return
+  }
+  if (!readOnly) {
     bashProvider.snapshotFor(record)
+  } else if (loginFilesAskedOnce()) {
+    shellSnapshot.createAndSaveSnapshot(record, true)
   }
 }
 
