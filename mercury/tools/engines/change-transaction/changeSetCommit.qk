@@ -1,0 +1,365 @@
+const TEXT_CHANGE_SET_KIND = "text-change-set"
+const OPERATOR_SOURCE = "rewind"
+
+type CommitTargetKind = "write" | "create" | "delete"
+
+type CommitTarget = { canonicalPath: string, originalDigest: string, plannedDigest: string, originalBytes: string, plannedBytes: string, kind: CommitTargetKind }
+
+type CommitRequest = { ownerKey: string, source: string, planDigest: string, targets: CommitTarget[] }
+
+type CommitOutcome = { kind: "committed" | "replayed" | "stale" | "cancelled" | "in-flight" | "failed-restored" | "indeterminate", changedPaths: string[], operationId: string, stalePaths: string[], reason: string, divergedPaths: string[], landedPaths: string[] }
+
+type JournalTarget = { path: string, originalDigest: string, plannedDigest: string, bundleFile: string, kind: CommitTargetKind }
+
+type JournalEntry = { operationId: string, kind: string, idempotencyKey: string, ownerKey: string, writerPid: int, state: "running" | "committed" | "compensated" | "unresolved", source: string, planDigest: string, bundleDir: string, targets: JournalTarget[], made: string[], changedPaths: string[], note: string, at: int }
+
+function outcome(kind: "committed" | "replayed" | "stale" | "cancelled" | "in-flight" | "failed-restored" | "indeterminate"): CommitOutcome {
+  return { kind, changedPaths: [], operationId: "", stalePaths: [], reason: "", divergedPaths: [], landedPaths: [] }
+}
+
+function readOrNull(path: string): string | null uses files {
+  try {
+    return files.read(path)
+  } catch (e: files.NotFound) {
+    return null
+  } catch (e: files.Denied) {
+    return null
+  }
+}
+
+function classifyDiskState(kind: CommitTargetKind, raw: string | null, originalDigest: string, plannedDigest: string): string {
+  if (kind == "create") {
+    if (raw == null) {
+      return "original"
+    }
+    return hash.sha256Hex(raw) == plannedDigest ? "planned" : "other"
+  }
+  if (kind == "delete") {
+    if (raw == null) {
+      return "planned"
+    }
+    return hash.sha256Hex(raw) == originalDigest ? "original" : "other"
+  }
+  if (raw == null) {
+    return "other"
+  }
+  const digest = hash.sha256Hex(raw)
+  return digest == originalDigest ? "original" : digest == plannedDigest ? "planned" : "other"
+}
+
+function commitPlanDigest(targets: CommitTarget[]): string {
+  let rows: string[] = []
+  for (const t of targets) {
+    rows.push(json.stringify([t.canonicalPath, t.originalDigest, t.plannedDigest, t.kind]))
+  }
+  return hash.sha256Hex(`[${rows.join(",")}]`)
+}
+
+function journalPath(name: string): string uses files, shell {
+  return `${changeSetContracts.changeSetJournalDir()}/${name}.json`
+}
+
+function writeJournal(entry: JournalEntry) uses files, shell {
+  try {
+    tools.parents(changeSetContracts.changeSetJournalDir())
+    files.write(journalPath(entry.operationId), json.stringify(entry))
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}
+
+function listJournal(): JournalEntry[] uses files, shell {
+  let entries: JournalEntry[] = []
+  let names: files.Entry[] = []
+  try {
+    names = files.list(changeSetContracts.changeSetJournalDir())
+  } catch (e: files.NotFound | files.Denied) {
+    return []
+  }
+  for (const n of names) {
+    if (!n.name.endsWith(".json")) {
+      continue
+    }
+    const text = readOrNull(`${changeSetContracts.changeSetJournalDir()}/${n.name}`)
+    if (text == null) {
+      continue
+    }
+    try {
+      entries.push(json.parse<JournalEntry>(text))
+    } catch (e: json.BadJson | json.Mismatch) {
+    }
+  }
+  return entries.sorted((a, b) => a.at - b.at)
+}
+
+function restoreTarget(t: JournalTarget, bundleDir: string): bool uses files {
+  const current = readOrNull(t.path)
+  const state = classifyDiskState(t.kind, current, t.originalDigest, t.plannedDigest)
+  if (state == "original") {
+    return true
+  }
+  if (state == "other") {
+    return false
+  }
+  try {
+    if (t.kind == "create") {
+      files.remove(t.path)
+      return readOrNull(t.path) == null
+    }
+    const original = files.read(`${bundleDir}/${t.bundleFile}`)
+    if (hash.sha256Hex(original) != t.originalDigest) {
+      return false
+    }
+    files.write(t.path, original)
+    const reread = readOrNull(t.path)
+    return reread != null && hash.sha256Hex(reread) == t.originalDigest
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function removeEmptyParents(made: string[]) uses files {
+  for (let i = made.length - 1; i >= 0; i -= 1) {
+    try {
+      if (files.list(made[i]).length == 0) {
+        files.remove(made[i])
+      }
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+}
+
+function recoverChangeSetJournal() uses files, shell, clock {
+  for (const entry of listJournal()) {
+    if (entry.state != "running" || entry.kind != TEXT_CHANGE_SET_KIND) {
+      continue
+    }
+    if (entry.writerPid != shell.self() && shell.alive(entry.writerPid)) {
+      continue
+    }
+    let planned = 0
+    let original = 0
+    for (const t of entry.targets) {
+      const state = classifyDiskState(t.kind, readOrNull(t.path), t.originalDigest, t.plannedDigest)
+      if (state == "planned") {
+        planned += 1
+      } else if (state == "original") {
+        original += 1
+      }
+    }
+    if (planned == entry.targets.length) {
+      writeJournal({ ...entry, state: "committed", changedPaths: entry.targets.map(t => t.path), note: "recovered: every target had landed", at: clock.now() })
+      continue
+    }
+    let unresolved: string[] = []
+    for (const t of entry.targets) {
+      if (!restoreTarget(t, entry.bundleDir)) {
+        unresolved.push(t.path)
+      }
+    }
+    if (unresolved.length == 0) {
+      removeEmptyParents(entry.made)
+      writeJournal({ ...entry, state: "compensated", note: original == entry.targets.length ? "recovered: nothing had landed" : "recovered: every landed target was put back", at: clock.now() })
+    } else {
+      writeJournal({ ...entry, state: "unresolved", note: `unresolved: bytes at ${unresolved.join(", ")} match neither the original nor the planned output — recovery will not overwrite them; re-read those files and settle by hand (bundle retained: ${entry.bundleDir})`, at: clock.now() })
+    }
+  }
+}
+
+function makeParents(path: string, mut made: string[]) uses files {
+  const system = filesPath.style()
+  let missing: string[] = []
+  let dir = paths.dirname(system, path)
+  while (dir != paths.dirname(system, dir)) {
+    try {
+      files.stat(dir)
+      break
+    } catch (e: files.NotFound) {
+      missing.push(dir)
+    } catch (e: files.Denied) {
+      break
+    }
+    dir = paths.dirname(system, dir)
+  }
+  for (let i = missing.length - 1; i >= 0; i -= 1) {
+    try {
+      files.mkdir(missing[i])
+      made.push(missing[i])
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+}
+
+function compactChangeSetBundles(keep: string) uses files, shell {
+  let terminal: { name: string, at: int }[] = []
+  let running: string[] = []
+  for (const entry of listJournal()) {
+    const name = entry.bundleDir.slice(entry.bundleDir.lastIndexOf("/") + 1)
+    if (entry.state == "running" || entry.state == "unresolved") {
+      running.push(name)
+    } else {
+      terminal.push({ name, at: entry.at })
+    }
+  }
+  let kept: string[] = [keep]
+  for (const row of terminal.sorted((a, b) => b.at - a.at)) {
+    if (kept.length > changeSetContracts.CHANGESET_BUNDLE_KEEP_TERMINAL || running.includes(row.name) || kept.includes(row.name)) {
+      continue
+    }
+    kept.push(row.name)
+  }
+  try {
+    for (const dir of files.list(changeSetContracts.changeSetBundleRoot())) {
+      if (kept.includes(dir.name) || running.includes(dir.name)) {
+        continue
+      }
+      const at = `${changeSetContracts.changeSetBundleRoot()}/${dir.name}`
+      for (const f of files.list(at)) {
+        files.remove(`${at}/${f.name}`)
+      }
+      files.remove(at)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}
+
+function runTextChangeSetCommit(req: CommitRequest): CommitOutcome uses files, shell, clock, random {
+  let seen: string[] = []
+  for (const t of req.targets) {
+    if (seen.includes(t.canonicalPath)) {
+      return { ...outcome("failed-restored"), reason: `${t.canonicalPath} appears more than once in the target set — fold one file's edits into one target` }
+    }
+    seen.push(t.canonicalPath)
+  }
+  recoverChangeSetJournal()
+  const idempotencyKey = `${req.ownerKey}#${req.planDigest}`
+  let diskState: string[] = []
+  for (const t of req.targets) {
+    diskState.push(classifyDiskState(t.kind, readOrNull(t.canonicalPath), t.originalDigest, t.plannedDigest))
+  }
+  let priorCommits: JournalEntry[] = []
+  for (const entry of listJournal()) {
+    if (entry.kind != TEXT_CHANGE_SET_KIND || (entry.idempotencyKey != idempotencyKey && !entry.idempotencyKey.startsWith(`${idempotencyKey}#r`))) {
+      continue
+    }
+    if (entry.state == "running" && entry.writerPid != shell.self() && shell.alive(entry.writerPid)) {
+      return { ...outcome("in-flight"), operationId: entry.operationId }
+    }
+    if (entry.state == "committed") {
+      priorCommits.push(entry)
+    }
+  }
+  let effectiveKey = idempotencyKey
+  if (priorCommits.length > 0) {
+    let creates = false
+    let allPlanned = true
+    for (let i = 0; i < req.targets.length; i += 1) {
+      creates = creates || req.targets[i].kind == "create"
+      allPlanned = allPlanned && diskState[i] == "planned"
+    }
+    if (!creates && allPlanned) {
+      const prior = priorCommits[priorCommits.length - 1]
+      return { ...outcome("replayed"), changedPaths: prior.changedPaths, operationId: prior.operationId }
+    }
+    effectiveKey = `${idempotencyKey}#r${priorCommits.length}`
+  }
+  let stalePaths: string[] = []
+  for (let i = 0; i < req.targets.length; i += 1) {
+    if (diskState[i] != "original") {
+      stalePaths.push(req.targets[i].canonicalPath)
+    }
+  }
+  if (stalePaths.length > 0) {
+    return { ...outcome("stale"), stalePaths }
+  }
+  let hex = ""
+  for (const byte of random.bytes(8)) {
+    hex += "0123456789abcdef"[byte >> 4]
+    hex += "0123456789abcdef"[byte & 15]
+  }
+  const operationId = `op-${hex}`
+  const bundleDir = `${changeSetContracts.changeSetBundleRoot()}/${req.planDigest.slice(0, 16)}`
+  let journalTargets: JournalTarget[] = []
+  try {
+    tools.parents(bundleDir)
+    for (let i = 0; i < req.targets.length; i += 1) {
+      const t = req.targets[i]
+      const bundleFile = t.kind == "create" ? "" : `t${i}.bin`
+      if (bundleFile != "") {
+        files.write(`${bundleDir}/${bundleFile}`, t.originalBytes)
+      }
+      journalTargets.push({ path: t.canonicalPath, originalDigest: t.originalDigest, plannedDigest: t.plannedDigest, bundleFile, kind: t.kind })
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    return { ...outcome("failed-restored"), reason: `the recovery bundle could not be written at ${e.path} — nothing was written` }
+  }
+  let entry: JournalEntry = { operationId, kind: TEXT_CHANGE_SET_KIND, idempotencyKey: effectiveKey, ownerKey: req.ownerKey, writerPid: shell.self(), state: "running", source: req.source, planDigest: req.planDigest, bundleDir, targets: journalTargets, made: [], changedPaths: [], note: "", at: clock.now() }
+  writeJournal(entry)
+  let made: string[] = []
+  let failure = ""
+  let touched: JournalTarget[] = []
+  for (let i = 0; i < req.targets.length && failure == ""; i += 1) {
+    const t = req.targets[i]
+    if (classifyDiskState(t.kind, readOrNull(t.canonicalPath), t.originalDigest, t.plannedDigest) != "original") {
+      failure = `${t.canonicalPath} drifted before it could be written`
+      break
+    }
+    try {
+      if (t.kind == "delete") {
+        files.remove(t.canonicalPath)
+      } else {
+        if (t.kind == "create") {
+          makeParents(t.canonicalPath, made)
+          entry = { ...entry, made }
+          writeJournal(entry)
+        }
+        files.write(t.canonicalPath, t.plannedBytes)
+      }
+      touched.push(journalTargets[i])
+    } catch (e: files.NotFound | files.Denied) {
+      failure = `${t.canonicalPath} could not be written (${e.path})`
+    }
+  }
+  let diverged: string[] = []
+  let landed: string[] = []
+  if (failure == "") {
+    for (const t of req.targets) {
+      const state = classifyDiskState(t.kind, readOrNull(t.canonicalPath), t.originalDigest, t.plannedDigest)
+      if (state == "planned") {
+        landed.push(t.canonicalPath)
+      } else {
+        diverged.push(t.canonicalPath)
+      }
+    }
+    if (diverged.length > 0) {
+      failure = `post-write reread diverged at ${diverged.join(", ")}`
+    }
+  }
+  if (failure == "") {
+    let changedPaths: string[] = []
+    for (const t of req.targets) {
+      changedPaths.push(t.canonicalPath)
+    }
+    writeJournal({ ...entry, state: "committed", changedPaths, at: clock.now() })
+    compactChangeSetBundles(req.planDigest.slice(0, 16))
+    return { ...outcome("committed"), changedPaths, operationId }
+  }
+  let unrestored: string[] = []
+  for (let i = touched.length - 1; i >= 0; i -= 1) {
+    if (!restoreTarget(touched[i], bundleDir)) {
+      unrestored.push(touched[i].path)
+    }
+  }
+  if (unrestored.length == 0) {
+    removeEmptyParents(made)
+    writeJournal({ ...entry, state: "compensated", note: failure, at: clock.now() })
+    return { ...outcome("failed-restored"), reason: failure }
+  }
+  writeJournal({ ...entry, state: "unresolved", note: failure, at: clock.now() })
+  let landedPaths: string[] = []
+  for (const t of touched) {
+    if (!unrestored.includes(t.path)) {
+      landedPaths.push(t.path)
+    }
+  }
+  return { ...outcome("indeterminate"), reason: failure, divergedPaths: unrestored, landedPaths }
+}
