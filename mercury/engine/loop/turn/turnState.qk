@@ -8,6 +8,9 @@ type TurnState = {
   chantRecoveryCount: int,
   announcedStepNudges: int,
   checkpointSettleWarned: bool,
+  streamFaultRecoveryCount: int,
+  streamFaultNoProgressCount: int,
+  streamFaultStartedAtMs: int | null,
 }
 
 function fresh(): TurnState {
@@ -21,5 +24,12 @@ function fresh(): TurnState {
     chantRecoveryCount: 0,
     announcedStepNudges: 0,
     checkpointSettleWarned: false,
+    streamFaultRecoveryCount: 0,
+    streamFaultNoProgressCount: 0,
+    streamFaultStartedAtMs: null,
   }
+}
+
+function afterTools(state: TurnState): TurnState {
+  return { ...fresh(), stopHookActive: state.stopHookActive, announcedStepNudges: state.announcedStepNudges, checkpointSettleWarned: state.checkpointSettleWarned }
 }

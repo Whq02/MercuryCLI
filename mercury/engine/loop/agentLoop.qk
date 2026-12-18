@@ -40,6 +40,13 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           crew.spoken(session.crew, request.history)
           return 130
         }
+        if (partial.length > 0 && apiErrorRows.isContinuableStreamFaultText(fault.message)) {
+          if (streamFaultRecovered(request, session, state, partial, fault.message)) {
+            continue
+          }
+          crew.spoken(session.crew, request.history)
+          return 0
+        }
         crew.failed(session.crew, fault.message)
         return 1
       }
@@ -147,12 +154,38 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)], at: clock.now() })
         return 130
       }
+      state = turnState.afterTools(state)
       makeRequest.afterTools(session)
     } catch (e: Interrupted) {
       chat.note(`${e.door}.${e.call} was interrupted. Its outcome is unknown; the request was not repeated.`)
       return 1
     }
   }
+}
+
+function streamFaultRecovered(mut request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, partial: dialog.Part[], faultText: string): bool uses files, shell, screen, clock {
+  const said = noToolReply.replyTextOf(partial)
+  const now = clock.now()
+  const startedAt = state.streamFaultStartedAtMs ?? now
+  state.streamFaultStartedAtMs = startedAt
+  const noProgressStreak = state.streamFaultRecoveryCount == 0 ? 0 : said.trim().length > 0 ? 0 : state.streamFaultNoProgressCount + 1
+  const decision = judgements.decideStreamFaultRecovery(true, state.streamFaultRecoveryCount, noProgressStreak, max(0, now - startedAt), recoveryBudget.recoveryBudgetMs())
+  if (decision.kind == "continue") {
+    noToolReply.noted(session, "warning", apiErrorRows.streamFaultNoticeLine(faultText, `asked the model to continue from where it stopped (continuation ${decision.attempt})`))
+    let parts: dialog.Part[] = []
+    for (const words of apiErrorRows.streamFaultRecoveryContent(said)) {
+      parts.push({ kind: "text", id: "", text: words, meta: true })
+    }
+    noToolReply.pushed(request, session, parts)
+    state.streamFaultRecoveryCount += 1
+    state.streamFaultNoProgressCount = noProgressStreak
+    state.stopHookActive = false
+    return true
+  }
+  const count = state.streamFaultRecoveryCount
+  const why = decision.why == "budget" ? " (patience budget spent)" : decision.why == "limit" ? " (the most for one reply)" : ""
+  noToolReply.noted(session, "warning", apiErrorRows.streamFaultNoticeLine(faultText, `stopped after ${count} continuation${count == 1 ? "" : "s"}${why}; the reply so far stands`))
+  return false
 }
 
 function boundGauge(target: route.Target, request: dialog.Request): requestGauge.RequestGaugeView uses files, shell, random {
