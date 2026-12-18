@@ -24,6 +24,7 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "trust": return trustVerb.trustAction(rest)
     case "update": return update.updateAction(rest)
     case "upgrade": return update.updateAction(rest)
+    case "tune": return tuneDoor.tuneMain(rest)
     case "usage": return subcommands.runAlone(usage.USAGE, rest)
     case "version": return subcommands.runAlone(subcommands.VERSION, rest)
   }

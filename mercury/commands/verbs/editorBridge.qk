@@ -70,7 +70,7 @@ function editorBridgeMain(action: string): int uses files, shell, screen {
       screen.error(`  3. Pick: ${vsix}`)
       return 1
     }
-    const code = spawnPlan.runShown({ line: spawnPlan.commandLineOf([cli, "--install-extension", vsix, "--force"]), refused: "", missing: "" })
+    const code = spawnPlan.runInherited(spawnPlan.commandLineOf([cli, "--install-extension", vsix, "--force"]))
     if (code != 0) {
       screen.error(`editor: install failed: Command failed: ${cli} --install-extension ${vsix} --force`)
       return 1
@@ -82,7 +82,7 @@ function editorBridgeMain(action: string): int uses files, shell, screen {
     screen.error(`editor: nothing uninstalled \u{2014} no VS Code-family CLI is available (${roster}). Manual uninstall: VS Code \u{2192} Extensions \u{2192} Mercury \u{2192} Uninstall.`)
     return 1
   }
-  const code = spawnPlan.runShown({ line: spawnPlan.commandLineOf([cli, "--uninstall-extension", id]), refused: "", missing: "" })
+  const code = spawnPlan.runInherited(spawnPlan.commandLineOf([cli, "--uninstall-extension", id]))
   if (code != 0) {
     screen.error(`editor: uninstall failed (was it installed?): Command failed: ${cli} --uninstall-extension ${id}`)
     return 1

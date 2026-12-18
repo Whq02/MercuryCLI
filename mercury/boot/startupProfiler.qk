@@ -62,7 +62,7 @@ function profileReport() uses files, shell, random, clock, screen {
     return
   }
   const report = reportText()
-  const home = envUtils.getMercuryHome()
+  const home = settings.home()
   if (home != null) {
     const style = filesPath.style()
     const folder = paths.join(style, home, "startup-perf")

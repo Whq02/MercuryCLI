@@ -33,35 +33,9 @@ function commandLineOf(words: string[]): string uses files {
   return files.system() == "windows" ? windowsBatchLine.windowsBatchTail(words) ?? words.join(" ") : shellQuote.quote(words)
 }
 
-function runShown(plan: SpawnPlan): int | null uses screen, shell {
-  let child = -1
-  try {
-    child = shell.start(plan.line)
-  } catch (e: shell.NotStarted) {
+function runInherited(line: string): int | null uses shell {
+  const ran = shell.run(line, { inherit: true }) catch {
     return null
   }
-  let pending = ""
-  let code = -1
-  while (code == -1) {
-    try {
-      const piece = shell.read(child)
-      if (piece.stdout != "") {
-        screen.write(piece.stdout)
-      }
-      pending += piece.stderr
-      let cut = pending.indexOf("\n")
-      while (cut >= 0) {
-        screen.error(pending.slice(0, cut))
-        pending = pending.slice(cut + 1)
-        cut = pending.indexOf("\n")
-      }
-      code = piece.code
-    } catch (e: shell.Closed) {
-      code = 1
-    }
-  }
-  if (pending != "") {
-    screen.error(pending)
-  }
-  return code
+  return ran.code
 }

@@ -20,7 +20,7 @@ const COMMANDS: commandLine.Term[] = [
   { term: "runner [options]", words: "Serve a session to a host over stdio (JSON-RPC 2.0, one message per line): the host sends the prompts and answers the permission asks" },
   { term: "sessions [options]", words: "Saved sessions: list, delete", page: sessionsPage },
   { term: "trust [options]", words: "Show what changed in this project's settings since you approved them, and approve it"},
-  { term: "tune [options] [args...]", words: "Train your own model on your own sessions", waits: "shell.run with the terminal inherited" },
+  { term: "tune [options] [args...]", words: "Train your own model on your own sessions", page: tuneDoor.tunePage },
   { term: "update|upgrade [options]", words: "Update to the newest release (no GitHub sign-in needed)", page: update.updatePage },
   { term: "usage [options]", words: "Print the usage figures the /usage screen shows, read the way the screen reads them (each signed-in provider's reader sampled once, as on open): the compact figures line as text, or the whole reading as JSON \u{2014} per sign-in the windows with used and reset, the figures and credits the provider stated, each with its source and age, and the session spend per model", page: usagePage },
   { term: "version", words: "Print the version (the same line as --version)" },
