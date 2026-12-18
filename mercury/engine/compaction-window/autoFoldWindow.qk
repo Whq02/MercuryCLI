@@ -3,9 +3,12 @@ const MAX_AUTO_FOLD_WINDOW = 1000000
 const WARNING_THRESHOLD_BUFFER_TOKENS = 20000
 const MANUAL_FOLD_BUFFER_TOKENS = 3000
 const AUTO_FOLD_BUFFER_TOKENS = 20000
+const DEFAULT_FOLD_TAIL_TOKENS = 30000
 const MIN_FOLD_TAIL_TOKENS = 5000
 const MAX_FOLD_TAIL_TOKENS = 200000
-const FOLD_TAIL_WINDOW_SHARE = 5
+const FOLD_TAIL_FULL_WINDOW = 1000000
+const FOLD_TAIL_WINDOW_EXPONENT = 0.25
+const FOLD_TAIL_MAX_WINDOW_SHARE = 0.2
 const SUMMARY_OUTPUT_RESERVE_TOKENS = 20000
 const SUMMARY_RESERVE_MAX_WINDOW_DIVISOR = 4
 const WARNING_MIN_CEILING_NUMERATOR = 4
@@ -78,17 +81,17 @@ function chosenWindow(s: Seated): int {
   return resolveAutoFoldWindow(s, null).window
 }
 
-function resolveFoldTailSetting(s: Seated, settingsTail: int | null): int | null {
+function resolveFoldTailSetting(s: Seated, settingsTail: int | null): int {
   const fromSettings = settingsTail ?? s.compactTailTokens ?? 0
   if (fromSettings <= 0) {
-    return null
+    return DEFAULT_FOLD_TAIL_TOKENS
   }
   return min(max(fromSettings, MIN_FOLD_TAIL_TOKENS), MAX_FOLD_TAIL_TOKENS)
 }
 
-function foldTailBudgetAt(window: int, setting: int | null): int {
-  const share = window / FOLD_TAIL_WINDOW_SHARE
-  return setting == null ? share : min(setting, share)
+function foldTailBudgetAt(window: int, setting: int): int {
+  const scaled = setting * Math.min(1.0, Math.pow(window / (FOLD_TAIL_FULL_WINDOW * 1.0), FOLD_TAIL_WINDOW_EXPONENT))
+  return Math.floor(Math.min(scaled, FOLD_TAIL_MAX_WINDOW_SHARE * window))
 }
 
 function getFoldTailTokenBudget(s: Seated, settingsTail: int | null): int {
