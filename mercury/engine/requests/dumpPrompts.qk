@@ -1,0 +1,92 @@
+const ANTHROPIC_KEY = regex.compile("sk-ant-[A-Za-z0-9_-]{8,}", "g")
+const PROJECT_KEY = regex.compile("sk-proj-[A-Za-z0-9_-]{8,}", "g")
+const ROUTER_KEY = regex.compile("sk-or-v1-[A-Za-z0-9_-]{8,}", "g")
+const OTHER_KEY = regex.compile("\\bsk-(?!ant-|proj-|or-v1-)[A-Za-z0-9_-]{12,}", "g")
+const BEARER = regex.compile("Bearer\\s+[A-Za-z0-9._~+/=-]{8,}", "g")
+const BASIC = regex.compile("Basic\\s+[A-Za-z0-9+/=]{8,}", "g")
+const WEB_TOKEN = regex.compile("\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}", "g")
+
+type WireDumpResponse = {
+  status: int,
+  ms: int,
+  firstByteMs?: int,
+  contentType?: string,
+  usage?: Map<string, json.Value>,
+  input_transformations?: json.Value[],
+  model?: string,
+  stop_reason?: string,
+  text?: string,
+  error?: string,
+}
+
+type WireDumpRow = { kind: string, seq: int, at: int, url: string, model: string, source?: string, body: json.Value, response: WireDumpResponse }
+
+let wireSeq = 0
+
+function wireDumpDir(): string | null uses shell {
+  const raw = (flagRegistry.flagEnv("MERCURY_WIRE_DUMP") ?? "").trim()
+  return raw == "" ? null : raw
+}
+
+function scrubCredentials(text: string): string {
+  let out = regex.replace(ANTHROPIC_KEY, text, "sk-ant-***")
+  out = regex.replace(PROJECT_KEY, out, "sk-proj-***")
+  out = regex.replace(ROUTER_KEY, out, "sk-or-v1-***")
+  out = regex.replace(OTHER_KEY, out, "sk-***")
+  out = regex.replace(BEARER, out, "Bearer ***")
+  out = regex.replace(BASIC, out, "Basic ***")
+  return regex.replace(WEB_TOKEN, out, "eyJ***")
+}
+
+function responseOf(r: wireDumpReader.WireReader, fault: dialog.Fault | null, now: int): WireDumpResponse {
+  if (!r.head) {
+    return { status: 0, ms: now - r.at, error: fault == null ? "the request ended before an answer" : fault.message }
+  }
+  let response: WireDumpResponse = { status: r.status, ms: now - r.at, firstByteMs: r.firstByteMs }
+  if (r.contentType != "") {
+    response.contentType = r.contentType
+  }
+  response.usage = r.usage
+  response.input_transformations = r.transformations
+  response.model = r.model
+  response.stop_reason = r.stop
+  if (r.text.length > 0) {
+    response.text = r.text.slice(0, wireDumpReader.REPLY_TEXT_KEEP)
+  }
+  response.error = r.error
+  const cut = fault == null ? null : fault.cut
+  const terminal = r.stopSeen || r.usage != null || r.error != null
+  if (cut != null && !terminal) {
+    response.error = `the body ended early: ${cut.words}`
+  }
+  return response
+}
+
+door function nextWireSeq(): int {
+  wireSeq += 1
+  return wireSeq
+}
+
+function appendWireRow(dir: string, row: string) uses files, shell, random {
+  try {
+    files.mkdir(dir)
+  } catch {
+  }
+  try {
+    files.append(paths.join(filesPath.style(), dir, `${processState.getSessionId()}.jsonl`), `${row}\n`)
+  } catch {
+  }
+}
+
+function recordWireRequest(dir: string, r: wireDumpReader.WireReader, fault: dialog.Fault | null, now: int) uses files, shell, random {
+  const seq = nextWireSeq()
+  let parsed = wirecore.parse(scrubCredentials(r.sent))
+  if (parsed == null) {
+    let marker: Map<string, json.Value> = new Map()
+    marker.set("unparseable", { kind: "bool", bool: true })
+    parsed = { kind: "map", map: marker }
+  }
+  const model = wirecore.text(parsed, "model")
+  const row: WireDumpRow = { kind: "request", seq, at: r.at, url: r.path, model, source: r.source == "" ? null : r.source, body: parsed, response: responseOf(r, fault, now) }
+  appendWireRow(dir, json.stringify(row))
+}

@@ -28,7 +28,8 @@ type Stream = {
   ollamachat: ollamachat.Stream,
   connectwire: connectwire.Stream,
   kirowire: kirowire.Stream,
-  duowire: duowire.Stream
+  duowire: duowire.Stream,
+  dump: wireDumpReader.WireReader | null
 }
 
 type Windows = { firstByteMs: int, quietMs: int, idleMs: int }
@@ -79,7 +80,8 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     ollamachat: ollamachat.start(),
     connectwire: connectwire.start(),
     kirowire: kirowire.start(),
-    duowire: duowire.start()
+    duowire: duowire.start(),
+    dump: null
   }
   let request = r
   request.model = target.model
@@ -165,6 +167,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     return s
   }
   const payload = target.wire == "connectwire" ? connectwire.frame(body, sender) : body
+  s.dump = wireDumpReader.openReader(target, r, local ? target.path : at.path, body, clock.now())
   if (target.wire == "duowire") {
     let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local)
     if (!socket.done) {
@@ -262,6 +265,11 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   if (!s.head && p.status != "") {
     s.head = true
     s.headers = p.headers
+    let tapped = s.dump
+    if (tapped != null) {
+      wireDumpReader.headed(tapped, p.code, p.headers.get("content-type") ?? p.media, clock.now())
+      s.dump = tapped
+    }
     const fault = wirefault.http(p.code, p.retry, clock.now())
     if (fault != null) {
       return stop(s, refusal(s, p, fault))
@@ -306,6 +314,11 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
     done = p.done
   }
   const body = parts.join("")
+  let tapped = s.dump
+  if (tapped != null) {
+    wireDumpReader.takeWhole(tapped, body)
+    s.dump = tapped
+  }
   const said = wirefault.said(body)
   const worded: dialog.Fault = { kind: fault.kind, message: said == "" ? fault.message : `${fault.message} ${said}`, retryMs: fault.retryMs, status: fault.status, wire: wirefault.sdkMessage(fault.status ?? 0, body), headers: first.headers, body: body }
   if (s.target.wire == "responses" && fault.status == 429) {
@@ -360,6 +373,11 @@ function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, ra
     if (!p.done || p.error != "") {
       return []
     }
+    let whole = s.dump
+    if (whole != null) {
+      wireDumpReader.takeWhole(whole, s.whole.join(""))
+      s.dump = whole
+    }
     if (s.target.wire == "anthropic") {
       let a = s.anthropic
       const answered = anthropic.finite(a, s.whole.join(""))
@@ -391,6 +409,14 @@ function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, ra
   }
   if (found == null) {
     return stop(s, { kind: "protocol", message: "the provider sent a frame this wire cannot read", retryMs: -1 })
+  }
+  const tapped = s.dump
+  if (tapped != null) {
+    let reader = tapped
+    for (const e of found) {
+      wireDumpReader.takeEvent(reader, e.data)
+    }
+    s.dump = reader
   }
   let out: dialog.Event[] = []
   for (const e of found) {
