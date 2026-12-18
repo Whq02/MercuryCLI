@@ -7,59 +7,30 @@ const DELETE_OPTIONS: commandLine.Option[] = [
   { flags: "--yes", words: "Delete without the question (for scripts)" },
 ]
 
-const SESSIONS_COMMANDS: commandLine.Term[] = [
-  { term: "list", words: "List the saved sessions of this project, newest first, with the id a resume or a delete takes; --all reads every project" },
-  { term: "delete <id>", words: "Delete one saved session on purpose \u{2014} its transcript and the records kept beside it (receipts, resume snapshot) \u{2014} after a question; a session the background process (the daemon) hosts now is refused" },
-  { term: "help [command]", words: "Show help for a command" },
-]
-
-function sessionsPage(): commandLine.Page {
-  return { usage: `${product.binaryName()} sessions [options] [command]`, words: "Saved sessions: list, delete", arguments: [], options: LIST_OPTIONS, commands: SESSIONS_COMMANDS }
+const GROUP: subcommands.Group = {
+  name: "sessions",
+  words: "Saved sessions: list, delete",
+  options: LIST_OPTIONS,
+  subs: [
+    { name: "list", args: "", words: "List the saved sessions of this project, newest first, with the id a resume or a delete takes; --all reads every project", options: LIST_OPTIONS, run: listAction },
+    { name: "delete", args: "<id>", words: "Delete one saved session on purpose \u{2014} its transcript and the records kept beside it (receipts, resume snapshot) \u{2014} after a question; a session the background process (the daemon) hosts now is refused", options: DELETE_OPTIONS, run: deleteAction },
+  ],
+  run: listAction,
 }
+
+const BLANKS = regex.compile("\\s+", "")
 
 function kib(bytes: int): string {
   return `${max(1, (bytes + 512) / 1024)} KB`
 }
 
-function sessionsAction(rest: string[]): int uses files, shell, clock, random, screen {
-  const verb = rest.at(0) ?? ""
-  if (verb == "delete") {
-    const parsed = commandLine.parse(DELETE_OPTIONS, [], rest.slice(1))
-    if (parsed.fault != "") {
-      screen.error(parsed.fault)
-      return 2
-    }
-    if (parsed.unknown.length > 0) {
-      screen.error(commandLine.unknownOption(parsed.unknown[0], DELETE_OPTIONS))
-      return 2
-    }
-    if (parsed.operands.length != 1) {
-      screen.error("error: missing required argument 'id'")
-      return 2
-    }
-    return sessionsDeleteCli(parsed.operands[0], commandLine.on(parsed.given, "yes"))
-  }
-  const listing = verb == "list" ? rest.slice(1) : rest
-  const parsed = commandLine.parse(LIST_OPTIONS, [], listing)
-  if (parsed.fault != "") {
-    screen.error(parsed.fault)
-    return 2
-  }
-  if (commandLine.helpAsked(parsed.unknown) || verb == "help") {
-    screen.print(commandHelp.page(sessionsPage(), commandHelp.helpWidth()))
-    return 0
-  }
-  if (parsed.unknown.length > 0) {
-    screen.error(commandLine.unknownOption(parsed.unknown[0], LIST_OPTIONS))
-    return 2
-  }
-  if (parsed.operands.length > 0) {
-    screen.error(`error: unknown command '${parsed.operands[0]}'`)
-    return 2
-  }
-  const limitText = commandLine.text(parsed.given, "limit")
-  const limit = limitText == null ? null : int(limitText.trim())
-  return sessionsListCli(commandLine.on(parsed.given, "all"), limit)
+function listAction(_operands: string[], given: Map<string, string[]>): int uses files, shell, clock, random, screen {
+  const limitText = commandLine.text(given, "limit")
+  return sessionsListCli(commandLine.on(given, "all"), limitText == null ? null : int(limitText.trim()))
+}
+
+function deleteAction(operands: string[], given: Map<string, string[]>): int uses screen {
+  return sessionsDeleteCli(operands[0], commandLine.on(given, "yes"))
 }
 
 function sessionsListCli(all: bool, limitGiven: int | null): int uses files, shell, clock, random, screen {
@@ -86,7 +57,7 @@ function sessionsListCli(all: bool, limitGiven: int | null): int uses files, she
     if (id == "") {
       id = "?"
     }
-    const title = (listedSessions.listedSessionName(log, "") ?? "").split("\n").join(" ").split("\t").join(" ").split("  ").join(" ").trim()
+    const title = regex.replace(BLANKS, listedSessions.listedSessionName(log, "") ?? "", " ").trim()
     const words = title.length > 80 ? `${textSegments.sliceHeadAtGrapheme(title, 77)}\u{2026}` : title
     const place = all && log.projectPath != null && log.projectPath != "" ? ` \u{b7} ${log.projectPath}` : ""
     const stamp = dates.format(log.lastUsedAt ?? log.modified) ?? ""

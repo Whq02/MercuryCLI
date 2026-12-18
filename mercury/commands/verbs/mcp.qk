@@ -1,0 +1,391 @@
+type Probe = { outcome: "connected" | "needs-authentication" | "disabled" | "failed-to-connect", reason: string }
+
+const SCOPE_OPTION: commandLine.Option = { flags: "-s, --scope <scope>", words: "Configuration scope" }
+
+const GROUP: subcommands.Group = {
+  name: "mcp",
+  words: "Manage MCP servers",
+  options: [],
+  subs: [
+    { name: "serve", args: "", words: "Run the MCP server", options: [{ flags: "-d, --debug", words: "Debug output" }], run: serveAction },
+    addCommand.ADD,
+    { name: "remove", args: "<name>", words: "Remove an MCP server", options: [SCOPE_OPTION], run: removeAction },
+    { name: "list", args: "", words: "List the configured MCP servers and check each by connecting to it (a stdio server is started for the check; the project's servers are included without the approval question)", options: [], run: listAction },
+    { name: "get", args: "<name>", words: "Show one MCP server and check it by connecting to it (a stdio server is started for the check; a project server is included without the approval question)", options: [], run: getAction },
+    { name: "import", args: "<name> <json>", words: "Add an MCP server from a JSON definition", options: [{ flags: "-s, --scope <scope>", words: "Configuration scope", initial: "\"local\"" }, { flags: "--client-secret", words: "Prompt for a client secret" }], run: importAction },
+    { name: "trust-reset", args: "", words: "Reset project MCP server approval choices", options: [], run: trustResetAction },
+  ],
+}
+
+function failed(message: string): int uses screen {
+  screen.error(message)
+  return 1
+}
+
+function done(message: string): int uses screen {
+  screen.print(message)
+  return 0
+}
+
+function probeServer(name: string, config: mcpServerRecords.ServerConfig): Probe uses files, network, shell, clock, random, secrets {
+  if (!membership.recordMembership(name)) {
+    return { outcome: "disabled", reason: "" }
+  }
+  mcpClient.connectToServer(name, config)
+  const conn = mcpClient.connection(name)
+  if (mcpServerRecords.transportOf(config) == "stdio") {
+    mcpClient.stopStdio(name)
+  }
+  if (conn != null && conn.type == "connected") {
+    return { outcome: "connected", reason: "" }
+  }
+  if (conn != null && conn.type == "needs-auth") {
+    return { outcome: "needs-authentication", reason: "" }
+  }
+  return { outcome: "failed-to-connect", reason: conn?.error ?? "" }
+}
+
+function renderStatus(result: Probe): string {
+  const reason = result.reason != "" ? ` \u{2014} ${mcpUtils.clipToWord(result.reason, 160)}` : ""
+  switch (result.outcome) {
+    case "connected": return `${glyphs.GLYPH.ok} connected`
+    case "needs-authentication": return "- needs authentication"
+    case "disabled": return "- disabled (enable from /mcp)"
+  }
+  return `${glyphs.GLYPH.failed} failed to connect${reason}`
+}
+
+function normalizeScope(scope: string | null, fallback: string): string | null {
+  if (scope == null) {
+    return fallback
+  }
+  return scope == "local" || scope == "user" || scope == "project" ? scope : null
+}
+
+function scopeRefusal(scope: string): string {
+  return `Invalid scope '${scope}'. Valid scopes: local, user, project`
+}
+
+function scopeConfigFileLabel(scope: string): string {
+  switch (scope) {
+    case "local": return "the local project config"
+    case "project": return "the project's .mercury/mcp.json"
+  }
+  return "the user config"
+}
+
+function serveAction(_operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  const cwd = filesCwd.getOriginalCwd()
+  try {
+    files.list(cwd)
+  } catch (e: files.NotFound) {
+    return failed(`The working directory is not accessible: ${cwd} (ENOENT: no such file or directory, stat '${e.path}')`)
+  } catch (e: files.Denied) {
+    return failed(`The working directory is not accessible: ${cwd} (EACCES: permission denied, stat '${e.path}')`)
+  }
+  if (!main.enroll()) {
+    return 1
+  }
+  mcpServer.startMCPServer(cwd)
+  return 0
+}
+
+function removeAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  const name = operands[0]
+  let targetScope = ""
+  let targetConfig: mcpServerRecords.ServerConfig | null = null
+  const asked = commandLine.text(given, "scope")
+  if (asked != null) {
+    const scope = normalizeScope(asked, "local")
+    if (scope == null) {
+      return failed(scopeRefusal(asked))
+    }
+    targetScope = scope
+    targetConfig = serverConfigs.getMcpConfigsByScope(scope).servers.get(name)
+  } else {
+    let holders: string[] = []
+    let configs: mcpServerRecords.ServerConfig[] = []
+    for (const scope of ["local", "project", "user"]) {
+      const entry = serverConfigs.getMcpConfigsByScope(scope).servers.get(name)
+      if (entry != null) {
+        holders.push(scope)
+        configs.push(entry)
+      }
+    }
+    if (holders.length == 0) {
+      return failed(`No MCP server named ${name} is configured`)
+    }
+    if (holders.length > 1) {
+      const details = holders.map(scope => `  - ${scope} (${scopeConfigFileLabel(scope)})`).join("\n")
+      const commands = holders.map(scope => `  ${product.binaryName()} mcp remove ${name} -s ${scope}`).join("\n")
+      return failed(`MCP server ${name} exists in multiple scopes:\n${details}\n\nRemove it from a specific scope with:\n${commands}`)
+    }
+    targetScope = holders[0]
+    targetConfig = configs[0]
+  }
+  if (targetConfig != null && (targetConfig.type == "sse" || targetConfig.type == "http")) {
+    mcpOAuth.revokeServerTokens(name, targetConfig)
+    try {
+      mcpOAuth.clearServerTokensFromLocalStorage(name, targetConfig)
+      mcpOAuth.clearMcpClientConfig(name, targetConfig)
+    } catch (e: mcpOAuthSdk.AuthFailed) {
+      return failed(e.message)
+    }
+  }
+  try {
+    serverConfigs.removeMcpConfig(name, targetScope)
+  } catch (e: serverConfigs.ConfigFault) {
+    return failed(e.message)
+  }
+  return done(`Removed MCP server ${name} from ${targetScope} scope\nModified: ${scopeConfigFileLabel(targetScope)}`)
+}
+
+function formatServerSummary(config: mcpServerRecords.ServerConfig): string {
+  const written = mcpUtils.mcpConfigAsWritten(config)
+  const type = mcpServerRecords.transportOf(config)
+  if (type == "stdio") {
+    return [written.command != "" ? written.command : config.command].concat(written.args).filter(part => part != "").join(" ")
+  }
+  const url = written.url != "" ? written.url : config.url
+  if (type == "http" || type == "sse") {
+    return `${redactHeaders.describeUrlRedacted(url)} (${type.toUpperCase()})`
+  }
+  if (type == "claudeai-proxy") {
+    return redactHeaders.describeUrlRedacted(url)
+  }
+  return written.url != "" ? `${redactHeaders.describeUrlRedacted(written.url)} (${type})` : `(${type})`
+}
+
+function resolutionReads(): serverConfigs.ScopeRead[] uses files, shell {
+  if (serverConfigs.doesEnterpriseMcpConfigExist()) {
+    return [serverConfigs.getEnterpriseMcpConfigs()]
+  }
+  if (extensionOnlyPolicy.isRestrictedToExtensionsOnly("mcp")) {
+    return []
+  }
+  return trust.untrustedWorkspaceHeadless() ? [serverConfigs.getUserMcpConfigs(), serverConfigs.getLocalMcpConfigs()] : [serverConfigs.getUserMcpConfigs(), serverConfigs.getProjectMcpConfigs(), serverConfigs.getLocalMcpConfigs()]
+}
+
+function listAction(_operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  const servers = serverConfigs.getMercuryMcpConfigs().servers
+  let quiet = true
+  for (const read of resolutionReads()) {
+    for (const error of read.errors) {
+      screen.error(`${error.path}: ${error.message}`)
+      quiet = false
+    }
+    for (const notice of read.notices) {
+      screen.print(notice)
+      quiet = false
+    }
+  }
+  const trustLine = serverConfigs.mcpServersSkippedForTrustLine()
+  if (trustLine != null) {
+    screen.print(trustLine)
+    quiet = false
+  }
+  for (const item of serverConfigs.mcpServersSkippedForApprovalLines()) {
+    screen.print(item.line)
+    quiet = false
+  }
+  let names: string[] = []
+  for (const name of servers.keys()) {
+    names.push(name)
+  }
+  names.sort((a, b) => a.localeCompare(b))
+  if (names.length == 0) {
+    if (quiet) {
+      screen.print(`No MCP servers configured. Add one with: ${product.binaryName()} mcp add`)
+    }
+    return 0
+  }
+  screen.print("Checking MCP server health\u{2026}\n")
+  for (const name of names) {
+    const config = servers.get(name)
+    if (config != null) {
+      screen.print(`${name}: ${formatServerSummary(config)} \u{2014} ${renderStatus(probeServer(name, config))}`)
+    }
+  }
+  return 0
+}
+
+function getAction(operands: string[], _given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  const name = operands[0]
+  const config = serverConfigs.getMcpConfigByName(name)
+  if (config == null) {
+    return failed(`No MCP server named ${name} is configured`)
+  }
+  const trustLine = serverConfigs.mcpServerSkippedForTrustLine(name, config)
+  if (trustLine != null) {
+    return done(trustLine)
+  }
+  const approvalLine = serverConfigs.mcpServerSkippedForApprovalLine(name, config)
+  if (approvalLine != null) {
+    return done(approvalLine)
+  }
+  const result = probeServer(name, config)
+  const written = mcpUtils.mcpConfigAsWritten(config)
+  const scope = config.scope != "" ? config.scope : "local"
+  const type = mcpServerRecords.transportOf(config)
+  screen.print(`${name}:`)
+  screen.print(`  Scope: ${scope}`)
+  screen.print(`  Status: ${renderStatus(result)}`)
+  screen.print(`  Type: ${type}`)
+  if (type == "stdio") {
+    screen.print(`  Command: ${written.command != "" ? written.command : config.command}`)
+    if (written.args.length > 0) {
+      screen.print(`  Args: ${written.args.join(" ")}`)
+    }
+    const envLines = redactHeaders.describeEnvRedacted(config.env)
+    if (envLines.length > 0) {
+      screen.print("  Environment:")
+      for (const line of envLines) {
+        screen.print(`    ${line}`)
+      }
+    }
+  } else if (type == "http" || type == "sse" || type == "ws" || type == "claudeai-proxy") {
+    screen.print(`  URL: ${redactHeaders.describeUrlRedacted(written.url != "" ? written.url : config.url)}`)
+    const headers = config.headers
+    if (type != "claudeai-proxy" && headers != null && headers.size > 0) {
+      screen.print(`  Headers: ${redactHeaders.describeHeadersRedacted(headers)}`)
+    }
+    if (type == "http" || type == "sse") {
+      let oauthBits: string[] = []
+      const clientId = config.oauth?.clientId
+      if (clientId != null && clientId != "") {
+        oauthBits.push("client_id configured")
+      }
+      const secret = mcpOAuth.getMcpClientConfig(name, config)?.clientSecret
+      if (secret != null && secret != "") {
+        oauthBits.push("client_secret configured")
+      }
+      const callbackPort = config.oauth?.callbackPort
+      if (callbackPort != null) {
+        oauthBits.push(`callback port ${callbackPort}`)
+      }
+      if (oauthBits.length > 0) {
+        screen.print(`  OAuth: ${oauthBits.join(", ")}`)
+      }
+    }
+  }
+  if (scope == "local" || scope == "project" || scope == "user") {
+    screen.print(`\nRemove this server with: ${product.binaryName()} mcp remove ${name} -s ${scope}`)
+  }
+  return 0
+}
+
+function readClientSecret(): string uses shell, screen fails mcpClient.Failed {
+  const fromEnv = flagRegistry.flagEnv("MERCURY_MCP_CLIENT_SECRET")
+  if (fromEnv != null && fromEnv != "") {
+    return fromEnv
+  }
+  if (!screen.isTerminal("in")) {
+    fail mcpClient.Failed { message: "No TTY available to prompt for the client secret; set MERCURY_MCP_CLIENT_SECRET." }
+  }
+  screen.error("Client secret: ")
+  return screen.readHidden() ?? fail mcpClient.Failed { message: "Cancelled" }
+}
+
+function typeWordOf(parsed: json.Value): string | null {
+  if (parsed == null || parsed.kind != "map") {
+    return null
+  }
+  const typed = parsed.map.get("type")
+  return typed != null && typed.kind == "string" ? typed.string : null
+}
+
+function received(present: bool, value: json.Value): string {
+  if (value == null) {
+    return present ? "null" : "undefined"
+  }
+  switch (value.kind) {
+    case "bool": return "boolean"
+    case "int", "decimal": return "number"
+    case "string": return "string"
+    case "list": return "array"
+  }
+  return "object"
+}
+
+function fieldIssue(parsed: json.Value, field: string, expected: string, required: bool): string | null {
+  if (parsed == null || parsed.kind != "map") {
+    return null
+  }
+  const present = parsed.map.has(field)
+  if (!present && !required) {
+    return null
+  }
+  const got = received(present, parsed.map.get(field))
+  const fits = expected == "record" ? got == "object" : got == expected
+  return fits ? null : `${field}: Invalid input: expected ${expected}, received ${got}`
+}
+
+function describeMcpConfigIssues(parsed: json.Value): string {
+  const typeWord = typeWordOf(parsed)
+  const type = typeWord ?? "stdio"
+  let issues: string[] = []
+  const add = (issue: string | null) => {
+    if (issue != null) {
+      issues.push(issue)
+    }
+  }
+  if (type == "stdio") {
+    add(fieldIssue(parsed, "command", "string", true))
+    add(fieldIssue(parsed, "args", "array", false))
+    add(fieldIssue(parsed, "env", "record", false))
+  } else if (type == "sse" || type == "http" || type == "ws") {
+    add(fieldIssue(parsed, "url", "string", true))
+    add(fieldIssue(parsed, "headers", "record", false))
+  } else {
+    return `type: "${type}" is not a server type \u{2014} one of stdio, sse, http, ws`
+  }
+  if (issues.length == 0) {
+    issues.push(serverConfigs.configProblem(parsed))
+  }
+  return typeWord == null ? issues.join(" \u{b7} ") : `for a ${typeWord} server \u{2014} ${issues.join(" \u{b7} ")}`
+}
+
+function importAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets {
+  const name = operands[0]
+  const asked = commandLine.text(given, "scope")
+  const scope = normalizeScope(asked, "local")
+  if (scope == null) {
+    return failed(scopeRefusal(asked ?? ""))
+  }
+  const parsed = jsonc.safeParseJSONC(operands[1])
+  if (parsed == null || parsed.kind != "map") {
+    return failed(`Invalid JSON for MCP server ${name}`)
+  }
+  const config = mcpServerRecords.parseServerConfig(parsed, scope)
+  if (config == null) {
+    return failed(`mcp import ${name}: the config does not match the server schema \u{2014} ${describeMcpConfigIssues(parsed)}`)
+  }
+  const type = mcpServerRecords.transportOf(config)
+  const clientId = config.oauth?.clientId
+  let clientSecret: string | null = null
+  if (commandLine.on(given, "clientSecret") && (type == "http" || type == "sse") && clientId != null && clientId != "") {
+    try {
+      clientSecret = readClientSecret()
+    } catch (e: mcpClient.Failed) {
+      return failed(e.message)
+    }
+  }
+  try {
+    serverConfigs.addMcpConfig(name, parsed, scope)
+  } catch (e: serverConfigs.ConfigFault) {
+    return failed(e.message)
+  }
+  if (clientSecret != null) {
+    mcpOAuth.saveMcpClientSecret(name, config, clientSecret)
+  }
+  return done(`Added ${type} MCP server ${name} to ${scope} scope\nModified: ${scopeConfigFileLabel(scope)}`)
+}
+
+function trustResetAction(_operands: string[], _given: Map<string, string[]>): int uses files, shell, screen {
+  const kit: Map<string, json.Value> = { projectOn: [], projectOff: [], trustProjectServers: false }
+  const fault = settings.updateSettingsForSource("localSettings", { kit })
+  if (fault != "") {
+    return failed(fault)
+  }
+  return done("All project-scoped MCP server approvals and rejections were reset. You will be asked to approve them again on the next start.")
+}

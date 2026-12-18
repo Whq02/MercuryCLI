@@ -239,16 +239,3 @@ function startMCPServer(cwd: string) uses files, shell, screen, network, clock, 
     }
   }
 }
-
-function mcpCommand(given: string[]): int uses files, shell, screen, network, clock, random, secrets {
-  const verb = given[0] ?? ""
-  if (verb == "serve") {
-    if (!main.enroll()) {
-      return 1
-    }
-    startMCPServer(filesCwd.getOriginalCwd())
-    return 0
-  }
-  screen.error(`mercury mcp ${verb} is not built yet \u{2014} waits for commands/verbs/mcp (add, add-json, add-from-claude-desktop, remove, list, get, reset-project-choices)`)
-  return 1
-}
