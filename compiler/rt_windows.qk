@@ -74,6 +74,36 @@ function installed(h: int): int {
   return (syscall(MEMORY_STATUS, status, 0, 0, 0, 0, 0) & 0xffffffff) != 0 ? load(status + 8) : 0
 }
 
+function available(h: int): int {
+  const status = h + layout.SCRATCH
+  store(status, 64)
+  return (syscall(MEMORY_STATUS, status, 0, 0, 0, 0, 0) & 0xffffffff) != 0 ? load(status + 16) : 0
+}
+
+const PROCESS_MEMORY = 140
+const PROCESS_TIMES = 141
+
+function usage(h: int, pid: int): int {
+  const process = pid < 1 ? 0 : syscall(OPEN_PROCESS, 0x1410, 0, pid, 0, 0, 0)
+  if (process == 0) {
+    return 0
+  }
+  const cell = rt_heap.alloc(h, 112)
+  store(cell, 72)
+  store(cell + 104, 0)
+  const read = (syscall(GET_EXIT_CODE, process, cell + 104, 0, 0, 0, 0) & 0xffffffff) != 0 && (load(cell + 104) & 0xffffffff) == 259 && (syscall(PROCESS_MEMORY, process, cell, 72, 0, 0, 0) & 0xffffffff) != 0 && (syscall(PROCESS_TIMES, process, cell + 72, cell + 80, cell + 88, cell + 96, 0) & 0xffffffff) != 0
+  close(process)
+  if (!read) {
+    return rt_heap.freed(h, cell, 0)
+  }
+  const packed = rt_text.make(h, 32)
+  store(packed + layout.TEXT, load(cell + 16))
+  store(packed + layout.TEXT + 8, load(cell + 56))
+  store(packed + layout.TEXT + 16, load(cell + 8))
+  store(packed + layout.TEXT + 24, (load(cell + 72) - 116444736000000000) / 10000)
+  return rt_heap.freed(h, cell, packed)
+}
+
 function faulty(h: int, entry: int): int {
   return h - h + entry - entry
 }
