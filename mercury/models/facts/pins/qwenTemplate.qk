@@ -1,0 +1,60 @@
+const EFFORT_LADDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+const QWEN_TEMPLATE_EFFORTS = ["low", "medium", "xhigh"]
+
+const QWEN4_TEMPLATE_EFFORTS = ["low", "high", "xhigh"]
+
+const GENERATION = regex.compile("(?:^|[^a-z0-9])qwen[-_ ]?([0-9])(?:[._]([0-9]+))?(?=[-:_. ]|$)", "")
+
+function qwenTemplateSteps(vocabulary: string[]): string[][] {
+  let steps: string[][] = []
+  for (let rank = 0; rank < EFFORT_LADDER.length; rank += 1) {
+    const word = EFFORT_LADDER[rank]
+    if (vocabulary.includes(word)) {
+      continue
+    }
+    let step = ""
+    for (let above = rank + 1; above < EFFORT_LADDER.length && step == ""; above += 1) {
+      if (vocabulary.includes(EFFORT_LADDER[above])) {
+        step = EFFORT_LADDER[above]
+      }
+    }
+    for (let below = rank - 1; below >= 0 && step == ""; below -= 1) {
+      if (vocabulary.includes(EFFORT_LADDER[below])) {
+        step = EFFORT_LADDER[below]
+      }
+    }
+    if (step != "") {
+      steps.push([word, step])
+    }
+  }
+  return steps
+}
+
+function qwenTemplateEffort(effort: string, vocabulary: string[]): string | null {
+  let word = effort
+  for (const step of qwenTemplateSteps(vocabulary)) {
+    if (step[0] == effort) {
+      word = step[1]
+    }
+  }
+  return vocabulary.includes(word) ? word : null
+}
+
+function qwenTemplateGeneration(id: string): int | null {
+  const found = regex.find(GENERATION, id.toLowerCase(), 0)
+  if (found == null) {
+    return null
+  }
+  const major = int(regex.group(found, id.toLowerCase(), 1) ?? "0") ?? 0
+  const minor = int(regex.group(found, id.toLowerCase(), 2) ?? "0") ?? 0
+  return major > 3 || (major == 3 && minor >= 8) ? major : null
+}
+
+function qwenTemplateEfforts(id: string): string[] | null {
+  const major = qwenTemplateGeneration(id)
+  if (major == null) {
+    return null
+  }
+  return major >= 4 ? QWEN4_TEMPLATE_EFFORTS : QWEN_TEMPLATE_EFFORTS
+}

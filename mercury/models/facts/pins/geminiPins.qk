@@ -1,3 +1,72 @@
+type GeminiPriceTier = { costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float }
+
+type GeminiLongPrompt = { costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float, promptTokensAbove: int }
+
+type GeminiAnnounced = { costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float, effectiveOn: string }
+
+type GeminiRoutedTo = { effectiveOn: string, id: string }
+
+type GeminiPricePin = { id: string, observedAt: string, source: string, costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float, longPrompt?: GeminiLongPrompt, announced?: GeminiAnnounced, routedTo?: GeminiRoutedTo }
+
+type GeminiKeyRoute = { id: string, notice: string }
+
+const GEMINI_DEPRECATIONS_PAGE = "https://aistudio.google.com/docs/deprecations"
+
+const GEMINI_PRICE_PINS: GeminiPricePin[] = [
+  { id: "gemini-4-neon", observedAt: "2026-11-20", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 3, costOutPerMtok: 15, cachedInPerMtok: 0.15 },
+  { id: "gemini-4-hydrogen", observedAt: "2026-11-15", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 1.5, costOutPerMtok: 7.5, cachedInPerMtok: 0.075 },
+  { id: "gemini-4-carbon", observedAt: "2026-11-11", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 2, costOutPerMtok: 10, cachedInPerMtok: 0.1, announced: { effectiveOn: "2026-12-01", costInPerMtok: 4, costOutPerMtok: 20, cachedInPerMtok: 0.2 } },
+  { id: "gemini-4-argon", observedAt: "2026-12-12", routedTo: { effectiveOn: "2026-12-15", id: "gemini-4-carbon" }, source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 2, costOutPerMtok: 10, cachedInPerMtok: 0.1, announced: { effectiveOn: "2026-12-01", costInPerMtok: 4, costOutPerMtok: 20, cachedInPerMtok: 0.2 } },
+  { id: "gemini-3.8-flash", observedAt: "2026-10-31", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 0.75, costOutPerMtok: 3.75, cachedInPerMtok: 0.075, announced: { effectiveOn: "2027-01-01", costInPerMtok: 1.5, costOutPerMtok: 7.5, cachedInPerMtok: 0.15 } },
+  { id: "gemini-3.7-flash", observedAt: "2026-12-12", routedTo: { effectiveOn: "2026-10-08", id: "gemini-3.8-flash" }, source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 0.75, costOutPerMtok: 3.75, cachedInPerMtok: 0.075, announced: { effectiveOn: "2027-01-01", costInPerMtok: 1.5, costOutPerMtok: 7.5, cachedInPerMtok: 0.15 } },
+  { id: "gemini-3.6-flash", observedAt: "2026-10-31", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 0.75, costOutPerMtok: 3.75, cachedInPerMtok: 0.075, announced: { effectiveOn: "2027-01-01", costInPerMtok: 1.5, costOutPerMtok: 7.5, cachedInPerMtok: 0.15 } },
+  { id: "gemini-3.5-flash", observedAt: "2026-12-12", routedTo: { effectiveOn: "2026-10-08", id: "gemini-3.6-flash" }, source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 1.5, costOutPerMtok: 9, cachedInPerMtok: 0.15 },
+  { id: "gemini-3.5-flash-lite", observedAt: "2026-10-31", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 0.3, costOutPerMtok: 2.5, cachedInPerMtok: 0.03 },
+  { id: "gemini-3.1-flash-lite", observedAt: "2026-10-31", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 0.25, costOutPerMtok: 1.5, cachedInPerMtok: 0.025 },
+  { id: "gemini-3.1-pro-preview", observedAt: "2026-10-31", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 2, costOutPerMtok: 12, cachedInPerMtok: 0.2, longPrompt: { promptTokensAbove: 200_000, costInPerMtok: 4, costOutPerMtok: 18, cachedInPerMtok: 0.4 } },
+  { id: "gemini-3-flash-preview", observedAt: "2026-10-31", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 0.5, costOutPerMtok: 3, cachedInPerMtok: 0.05 },
+  { id: "gemini-2.5-pro", observedAt: "2026-10-31", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 1.25, costOutPerMtok: 10, cachedInPerMtok: 0.125, longPrompt: { promptTokensAbove: 200_000, costInPerMtok: 2.5, costOutPerMtok: 15, cachedInPerMtok: 0.25 }, routedTo: { effectiveOn: "2026-12-01", id: "gemini-3.8-flash" } },
+  { id: "gemini-2.5-flash", observedAt: "2026-10-31", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 0.3, costOutPerMtok: 2.5, cachedInPerMtok: 0.03, routedTo: { effectiveOn: "2026-12-01", id: "gemini-3.5-flash-lite" } },
+  { id: "gemini-2.5-flash-lite", observedAt: "2026-10-31", source: "https://ai.google.dev/gemini-api/docs/pricing", costInPerMtok: 0.1, costOutPerMtok: 0.4, cachedInPerMtok: 0.01 },
+]
+
+function geminiPricePin(model: string): GeminiPricePin | null {
+  const lower = model.trim().toLowerCase()
+  return GEMINI_PRICE_PINS.find(pin => pin.id == lower)
+}
+
+function activeRoute(pin: GeminiPricePin | null, today: string): GeminiRoutedTo | null {
+  const routed = pin?.routedTo
+  return routed != null && today >= routed.effectiveOn ? routed : null
+}
+
+function geminiKeyRoute(model: string, today: string): GeminiKeyRoute | null {
+  const routed = activeRoute(geminiPricePin(model), today)
+  if (routed == null) {
+    return null
+  }
+  return { id: routed.id, notice: `Google routes ${model.trim().toLowerCase()} to ${routed.id} since ${routed.effectiveOn} and bills that model's rates (${GEMINI_DEPRECATIONS_PAGE}); /model ${routed.id} names it directly.` }
+}
+
+function geminiPriceTierFor(pin: GeminiPricePin, promptTokens: int | null, today: string): GeminiPriceTier {
+  const route = activeRoute(pin, today)
+  if (route != null) {
+    const routed = geminiPricePin(route.id)
+    if (routed != null) {
+      return geminiPriceTierFor(routed, promptTokens, today)
+    }
+  }
+  const long = pin.longPrompt
+  if (long != null && promptTokens != null && promptTokens > long.promptTokensAbove) {
+    return { costInPerMtok: long.costInPerMtok, costOutPerMtok: long.costOutPerMtok, cachedInPerMtok: long.cachedInPerMtok }
+  }
+  const announced = pin.announced
+  if (announced != null && today >= announced.effectiveOn) {
+    return { costInPerMtok: announced.costInPerMtok, costOutPerMtok: announced.costOutPerMtok, cachedInPerMtok: announced.cachedInPerMtok }
+  }
+  return { costInPerMtok: pin.costInPerMtok, costOutPerMtok: pin.costOutPerMtok, cachedInPerMtok: pin.cachedInPerMtok }
+}
+
 type GeminiRequestPin = { id: string, released?: string, observedAt: string, source: string, thinkingLevels?: string[], segmentOutputTokens?: int, responseMedia?: string[] }
 
 const GEMINI_REQUEST_PINS: GeminiRequestPin[] = [

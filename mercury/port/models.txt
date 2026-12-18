@@ -194,3 +194,7 @@ src/models/sign-in/accounts/sessionSignIn.ts -> mercury/models/sign-in/accounts/
 src/models/sign-in/accounts/sessionAccount.ts -> mercury/models/sign-in/accounts/sessionAccount.qk
 src/models/facts/chooseAModel.ts -> mercury/models/facts/chooseAModel.qk
 src/models/roads/deferralWire.ts -> mercury/models/roads/deferralWire.qk
+src/models/facts/pins/huggingfacePins.ts -> mercury/models/facts/pins/huggingfacePins.qk
+src/models/facts/pins/qwenPins.ts -> mercury/models/facts/pins/qwenPins.qk
+src/models/facts/pins/qwenTemplate.ts -> mercury/models/facts/pins/qwenTemplate.qk
+src/models/facts/pins/geminiPins.ts -> mercury/models/facts/pins/geminiPins.qk
