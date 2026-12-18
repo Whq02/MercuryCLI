@@ -168,9 +168,11 @@ function raw(h: int, leave: int): int {
     store(state + 40, saved)
   } else {
     rt_os.unguard(h, load(state + 56))
+    rt_heap.free(h, load(state + 48))
   }
-  store(state + 48, leave)
-  store(state + 56, rt_os.guard(h, load(state + 40), leave))
+  const kept = rt_text.from(h, leave + layout.TEXT, load(leave + layout.LENGTH))
+  store(state + 48, kept)
+  store(state + 56, rt_os.guard(h, load(state + 40), kept))
   return 1
 }
 
@@ -183,6 +185,7 @@ function cooked(h: int): int {
     rt_stream.send(1, leave + layout.TEXT, load(leave + layout.LENGTH))
     rt_os.screen(0, saved, 2)
     rt_os.unguard(h, load(state + 56))
+    rt_heap.free(h, leave)
   }
   return 0
 }
