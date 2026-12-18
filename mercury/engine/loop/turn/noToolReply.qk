@@ -234,5 +234,6 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       return AGAIN
     }
   }
+  mnemeSignal.finishMemorySignal(said)
   return STANDS
 }
