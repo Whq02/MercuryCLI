@@ -1,0 +1,3 @@
+function moreBelowRow(hidden: int): string {
+  return `\u{2026}and ${hidden} more below`
+}

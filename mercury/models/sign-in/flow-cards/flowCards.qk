@@ -1,0 +1,21 @@
+type SignInCardFit = { introLines: int, roster: int }
+
+type IdleRows = { all: loginFamilyRows.LoginFamilyRow[], shown: loginFamilyRows.LoginFamilyRow[] }
+
+function signInCardFit(bodyRows: int, textWidth: int, intro: string, rosterRows: int, searchLine: bool): SignInCardFit {
+  const introLines = wrap.lines(intro, max(1, textWidth)).length
+  const fixed = 1 + 1 + 1 + introLines + 1 + 1 + (searchLine ? 1 : 0)
+  const forRoster = bodyRows - fixed
+  if (forRoster < rosterRows) {
+    return { introLines, roster: max(1, forRoster - 2) }
+  }
+  return { introLines, roster: rosterRows }
+}
+
+function idleRowsOf(familyRows: loginFamilyRows.LoginFamilyRow[], skips: bool, localRoad: localCatalogue.DiscoverySummary | null, filter: string): IdleRows {
+  let all = [...familyRows]
+  if (skips) {
+    all.push(loginFamilyRows.signInLaterRow(localRoad))
+  }
+  return { all, shown: all.filter(row => loginFamilyRows.loginRowMatches(row, filter)) }
+}

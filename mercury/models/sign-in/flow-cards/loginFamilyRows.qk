@@ -3,6 +3,20 @@ const ADD_ENDPOINT_TITLE = "Add an OpenAI-compatible endpoint"
 
 type LoginFamilyRow = { label: string, value: string, id: string }
 
+const SIGN_IN_LATER_VALUE = "later"
+const SIGN_IN_LATER_LABEL = "Sign in later to look around. The agent needs a sign-in or a local model (/localsetup)."
+
+function localRoadOpen(local: localCatalogue.DiscoverySummary | null): bool {
+  return local != null && local.models > 0 && local.labels.length > 0
+}
+
+function signInLaterRow(local: localCatalogue.DiscoverySummary | null): LoginFamilyRow {
+  if (local == null || !localRoadOpen(local)) {
+    return { label: SIGN_IN_LATER_LABEL, value: SIGN_IN_LATER_VALUE, id: "" }
+  }
+  return { label: `Sign in later to look around, or run a local model \u{2014} ${local.models} found on ${local.labels.join(" \u{b7} ")}`, value: SIGN_IN_LATER_VALUE, id: "" }
+}
+
 function cardOf(family: string): loginCard.Card | null {
   for (const card of loginCards.CARDS) {
     if (card.family == family) {
