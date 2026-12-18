@@ -68,11 +68,18 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   if (named == null) {
     return dialog.result(part.id, prompts.toolUseError(unknownToolWords(part.name, offered, history)), true)
   }
+  const owner = resolveOwner.processOwnerForLane(seat)
+  const started = clock.now()
+  effectObserver.observeToolStart({ owner, toolName: named.name, toolUseId: part.id })
+  let result = dialog.result(part.id, prompts.interrupted(part.name), true)
   try {
-    return tools.invoke(named.name == part.name ? part : { ...part, name: named.name }, seat, allowed, target, model, names, history)
+    result = tools.invoke(named.name == part.name ? part : { ...part, name: named.name }, seat, allowed, target, model, names, history)
   } catch (e: Interrupted) {
-    return dialog.result(part.id, prompts.interrupted(part.name), true)
+    result = dialog.result(part.id, prompts.interrupted(part.name), true)
   }
+  const effect = result.kind == "result" ? result.effect ?? null : null
+  effectObserver.observeToolTerminal({ owner, toolName: named.name, toolUseId: part.id, input: wirecore.parse(part.text), ok: result.kind == "result" && !result.failed, durationMs: clock.now() - started, effect, cwd: filesCwd.getCwd(seat) })
+  return result
 }
 
 door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random {

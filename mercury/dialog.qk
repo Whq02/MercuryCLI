@@ -35,9 +35,14 @@ type Part =
     toolUseResult?: json.Value,
     blocks?: Block[],
     statesError?: bool,
+    effect?: ToolEffect,
   }
   | { kind: "image", media: string, data: string }
   | { kind: "document", media: string, data: string }
+
+type ToolEffectOutcome = "succeeded" | "failed" | "no-change" | "indeterminate"
+
+type ToolEffect = { outcome: ToolEffectOutcome, operation: string, changedPaths: string[], evidence: string, startedAt: int, completedAt: int, check?: json.Value, details?: json.Value }
 
 type Turn = {
   role: string,
