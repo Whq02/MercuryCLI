@@ -1,0 +1,27 @@
+type HookWait = { event: string, names: string[], sinceMs: int, timeoutS: int }
+
+function hookWaitWords(wait: HookWait, nowMs: int): string {
+  const elapsedS = math.max(0, (nowMs - wait.sinceMs) / 1000)
+  const clock = wait.timeoutS > 0 ? `${elapsedS} s of ${wait.timeoutS}` : `${elapsedS} s`
+  if (wait.names.length == 1) {
+    return `waiting on hook ${wait.names[0]} \u{b7} ${clock}`
+  }
+  return `waiting on ${wait.names.length} ${wait.event} hooks (${wait.names.join(", ")}) \u{b7} ${clock}`
+}
+
+function hookWaitSeconds(atLeast: int, sinceMs: int, nowMs: int): int {
+  return math.max(atLeast, (nowMs - sinceMs) / 1000)
+}
+
+function hookWaitLineOf(frames: (hookProgress.HookProgress | null)[]): string | null {
+  for (let index = frames.length - 1; index >= 0; index -= 1) {
+    const data = frames[index]
+    if (data != null && data.state == "waiting") {
+      const line = data.line
+      if (line != null && line != "") {
+        return line
+      }
+    }
+  }
+  return null
+}

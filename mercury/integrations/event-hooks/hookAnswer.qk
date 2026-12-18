@@ -183,6 +183,43 @@ function fieldsSet(answer: HookAnswer): string[] {
   return out
 }
 
+function answerJson(answer: HookAnswer): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  const words: [string, string | null][] = [["block", answer.block], ["stop", answer.stop], ["context", answer.context], ["notice", answer.notice], ["permission", answer.permission]]
+  for (const pair of words) {
+    const value = pair[1]
+    if (value != null) {
+      out.set(pair[0], value)
+    }
+  }
+  const input = answer.input
+  if (input != null) {
+    out.set("input", { kind: "map", map: input })
+  }
+  if (answer.outputSet) {
+    out.set("output", answer.output)
+  }
+  const rules = answer.rules
+  if (rules != null) {
+    out.set("rules", { kind: "list", list: rules })
+  }
+  for (const pair of [["instructions", answer.instructions], ["prompt", answer.prompt]]) {
+    const value = pair[1]
+    if (value != null) {
+      out.set(pair[0], value)
+    }
+  }
+  const watch = answer.watch
+  if (watch != null) {
+    let names: json.Value[] = []
+    for (const name of watch) {
+      names.push(name)
+    }
+    out.set("watch", { kind: "list", list: names })
+  }
+  return { kind: "map", map: out }
+}
+
 function plainTextIsContext(event: string): bool {
   return contract.eventRow(event).stdoutIsContext
 }

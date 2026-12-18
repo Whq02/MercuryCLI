@@ -52,6 +52,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   processState.switchSession(sid)
   warnAtBoot.warnAtBoot(false)
   runnerRows.arm(sid, commandLine.on(given, "partial"))
+  runnerRows.armHookRows()
   if (resumedRun) {
     const history = transcriptReader.past(record).history
     runnerPorts.resumed(sid)

@@ -1,0 +1,98 @@
+type HookEventCard = {
+  event: string,
+  moment: string,
+  roads: string[],
+  match: string | null,
+  matchValues: string[] | null,
+  answers: string[],
+  kinds: string[],
+}
+
+function hookEventCard(event: string, toolNames: string[]): HookEventCard {
+  const row = contract.eventRow(event)
+  const values = row.match == "tool" ? toolNames.slice() : contract.hookMatchValues(event)
+  return {
+    event,
+    moment: row.moment,
+    roads: row.roads,
+    match: row.match != "" ? row.match : null,
+    matchValues: values.length > 0 ? values : null,
+    answers: row.answers,
+    kinds: contract.hookKindsOf(event),
+  }
+}
+
+function hookEventCards(toolNames: string[]): Map<string, HookEventCard> {
+  let cards: Map<string, HookEventCard> = new Map()
+  for (const event of contract.hookEvents()) {
+    cards.set(event, hookEventCard(event, toolNames))
+  }
+  return cards
+}
+
+function eventHasMatch(event: string): bool {
+  return contract.eventRow(event).match != ""
+}
+
+function groupHooksByEventAndMatch(): Map<string, Map<string, hooksSettings.HookRow[]>> uses files, shell, random {
+  let grouped: Map<string, Map<string, hooksSettings.HookRow[]>> = new Map()
+  for (const event of contract.hookEvents()) {
+    grouped.set(event, new Map())
+  }
+  for (const row of hooksSettings.listHooks()) {
+    let byMatch = grouped.get(row.event) ?? new Map()
+    const key = eventHasMatch(row.event) ? row.match : ""
+    let list = byMatch.get(key) ?? []
+    list.push(row)
+    byMatch.set(key, list)
+    grouped.set(row.event, byMatch)
+  }
+  return grouped
+}
+
+function matchRank(rows: hooksSettings.HookRow[]): int | null {
+  let rank: int | null = null
+  for (const row of rows) {
+    const own = hooksSettings.hookSourceRank(row.source)
+    if (rank == null || own < rank) {
+      rank = own
+    }
+  }
+  return rank
+}
+
+function sortedMatchesForEvent(grouped: Map<string, Map<string, hooksSettings.HookRow[]>>, event: string): string[] {
+  const byMatch = grouped.get(event) ?? new Map()
+  return byMatch.keys().sorted((a, b) => {
+    const ra = matchRank(byMatch.get(a) ?? [])
+    const rb = matchRank(byMatch.get(b) ?? [])
+    if (ra != null && rb != null && ra != rb) {
+      return ra - rb
+    }
+    return a.localeCompare(b)
+  })
+}
+
+function hooksForMatch(grouped: Map<string, Map<string, hooksSettings.HookRow[]>>, event: string, match: string | null): hooksSettings.HookRow[] {
+  const byMatch = grouped.get(event)
+  if (byMatch == null) {
+    return []
+  }
+  return byMatch.get(match ?? "") ?? []
+}
+
+function answerWords(field: string): string {
+  return match (field) {
+    "block" => "block the moment",
+    "stop" => "stop the turn",
+    "context" => "add words the model reads",
+    "notice" => "add a line the operator reads",
+    "permission" => "settle the permission",
+    "input" => "rewrite the tool's input",
+    "output" => "rewrite the tool's result",
+    "rules" => "apply permission rules",
+    "instructions" => "guide the summariser",
+    "prompt" => "set the session's first prompt",
+    _ => "name the files to watch",
+  }
+}
