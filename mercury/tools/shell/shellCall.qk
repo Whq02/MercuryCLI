@@ -269,7 +269,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     out += `\n${commandSemantics.exitLine(code, own.length == 0 && !interrupted, !p.windows)}`
   }
   const redactor = redactSecrets.createShellResultRedactor()
-  out = redactSecrets.redactShellResult(redactor, out)
+  out = outputFilter.applyShellOutputFilter(redactSecrets.redactShellResult(redactor, out), p.id, spilled ? p.output : null)
   const windowed = !spilled
   const clause = shellOutput.outputBudgetClause(p.budget) ?? ""
   let persistedPath = ""
