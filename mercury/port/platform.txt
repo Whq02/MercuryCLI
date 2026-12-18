@@ -211,3 +211,4 @@ src/platform/settings/internalWrites.ts -> mercury/platform/settings/internalWri
 src/platform/settings/snapshot.ts -> mercury/platform/settings/snapshot.qk
 src/platform/settings/unknownKeyRemoval.ts -> mercury/platform/settings/unknownKeyRemoval.qk
 src/platform/settings/validateSettingsEdit.ts -> mercury/platform/settings/validateSettingsEdit.qk
+src/platform/logs/errorLog.ts -> mercury/platform/logs/errorLog.qk (getListingDisplayTitle; logError's sinks, MCP logs and API request capture wait)

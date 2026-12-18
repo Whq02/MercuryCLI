@@ -65,10 +65,18 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       prompt = prompt == null || prompt == "" ? collected : runMode ? `${prompt}\n\n<stdin>\n${collected}${collected.endsWith("\n") ? "" : "\n"}</stdin>` : `${prompt}\n${collected}`
     }
   }
-  const resumed = resumedRecord(opts, runMode, headless)
+  let resumed = resumedRecord(opts, runMode, headless)
   if (resumed.refusal != "") {
     screen.error(resumed.refusal)
     return resumed.status
+  }
+  const chooser = resumed.chooser
+  if (chooser != null) {
+    const picked = ResumeSession.ResumeSession(chooser)
+    if (picked == null) {
+      return 1
+    }
+    resumed = { ...resumed, record: picked }
   }
   const request = main.launch(opts)
   if (!headless) {
@@ -152,18 +160,18 @@ function note(kind: string, text: string) {
   }
 }
 
-type Resumed = { record: string, refusal: string, status: int }
+type Resumed = { record: string, refusal: string, status: int, chooser: string | null }
 
 function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: bool): Resumed uses files, shell, clock, random {
   if (commandLine.on(opts, "continue")) {
     const last = sessionListings.sessionToContinue(queries.sessionsHeldByWindows(), clock.now())
     if (last == null) {
-      return { record: "", refusal: "No conversation found to continue", status: 1 }
+      return { record: "", refusal: "No conversation found to continue", status: 1, chooser: null }
     }
-    return { record: last.path, refusal: "", status: 0 }
+    return { record: last.path, refusal: "", status: 0, chooser: null }
   }
   if (!opts.has("resume")) {
-    return { record: "", refusal: "", status: 0 }
+    return { record: "", refusal: "", status: 0, chooser: null }
   }
   const given = commandLine.text(opts, "resume") ?? ""
   if (runMode || headless) {
@@ -181,11 +189,15 @@ function resumedRecord(opts: Map<string, string[]>, runMode: bool, headless: boo
   const active = transcriptsPaths.activeProjectDir()
   const direct = sessionStoragePortable.validateUuid(given) ?? sessionIdentifier.resolveSessionIdPrefix(given, active == null ? [] : [active])
   if (direct == null) {
-    return { record: "", refusal: cli.notBuilt(given == "" ? "--resume without a session id (the session chooser)" : "--resume by title (the session chooser)", "screen/session-chooser"), status: 1 }
+    const matches = sessionListings.searchSessionsByCustomTitle(given, false, clock.now())
+    if (matches.length == 1) {
+      return { record: matches[0].fullPath, refusal: "", status: 0, chooser: null }
+    }
+    return { record: "", refusal: "", status: 0, chooser: given }
   }
   const record = sessionListings.findSessionRecord(direct)
   if (record == null || paths.dirname(gitRoot.style(), record) != active) {
-    return { record: "", refusal: resumeMiss.resumeMissMessage(direct, null), status: 1 }
+    return { record: "", refusal: resumeMiss.resumeMissMessage(direct, null), status: 1, chooser: null }
   }
   return { record, refusal: "", status: 0 }
 }

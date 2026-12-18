@@ -1,0 +1,16 @@
+function isAutonomousPrompt(firstPrompt: string | null): bool {
+  return firstPrompt != null && firstPrompt.trimStart().startsWith(`<${messageTags.TICK_TAG}`)
+}
+
+function getListingDisplayTitle(log: transcriptEntries.SessionListing, defaultTitle: string): string {
+  const autonomous = isAutonomousPrompt(log.firstPrompt)
+  const stripped = log.firstPrompt != "" ? displayTags.stripDisplayTagsAllowEmpty(log.firstPrompt) : ""
+  const prompt = !autonomous && stripped.trim() != "" ? stripped : ""
+  let title = log.agentName ?? ""
+  for (const next of [log.customTitle ?? "", log.summary ?? "", prompt, defaultTitle, autonomous ? "Autonomous session" : "", (log.sessionId ?? "").slice(0, 8)]) {
+    if (title == "") {
+      title = next
+    }
+  }
+  return displayTags.stripDisplayTags(title).trim()
+}

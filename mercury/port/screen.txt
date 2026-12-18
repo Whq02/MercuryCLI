@@ -518,3 +518,10 @@ src/screen/tool-views/kit/bridgeToolRows.tsx -> mercury/screen/tool-views/kit/br
 src/screen/tool-views/unity.tsx -> mercury/screen/tool-views/kit/bridgeToolRows.qk (folded)
 src/screen/tool-views/godot.tsx -> mercury/screen/tool-views/kit/bridgeToolRows.qk (folded)
 src/screen/tool-views/blender.tsx -> mercury/screen/tool-views/kit/bridgeToolRows.qk (folded)
+src/screen/session-chooser/SessionBrowser.tsx -> mercury/screen/session-chooser/SessionBrowser.qk
+src/screen/session-chooser/views.tsx -> mercury/screen/session-chooser/views.qk
+src/screen/session-chooser/SessionPreview.tsx -> mercury/screen/session-chooser/SessionPreview.qk
+src/screen/session-chooser/TagTabs.tsx -> mercury/screen/session-chooser/TagTabs.qk
+src/screen/session-chooser/sessionFilter.ts -> mercury/screen/session-chooser/sessionFilter.qk
+src/screen/session-chooser/crossProjectResume.ts -> mercury/screen/session-chooser/crossProjectResume.qk
+src/screen/chat/ResumeSession.tsx -> mercury/screen/chat/ResumeSession.qk (a picked session opens in this process's chat; the daemon's hop waits for daemon/switchboard/hopIntoSession.ts)

@@ -12,3 +12,55 @@ type Note =
   | { kind: "agentName", at: int, name: string }
   | { kind: "rules", at: int, rules: operatorRules.Rule[] }
   | { kind: "command", at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool }
+
+type SessionListing = {
+  sessionId: string | null,
+  fullPath: string,
+  value: int,
+  created: int,
+  modified: int,
+  date: string,
+  firstPrompt: string,
+  fileSize: int | null,
+  messageCount: int | null,
+  isSidechain: bool,
+  isLite: bool,
+  projectPath: string | null,
+  gitBranch: string | null,
+  customTitle: string | null,
+  summary: string | null,
+  tag: string | null,
+  agentSetting: string | null,
+  agentName: string | null,
+  prNumber: int | null,
+  prUrl: string | null,
+  prRepository: string | null,
+  endedOnError: bool | null,
+  isAuthFailureHusk: bool,
+  lastUsedAt: int | null
+}
+
+function newestDate(a: SessionListing, b: SessionListing): int {
+  const ta = catch dates.parse(a.date)
+  const tb = catch dates.parse(b.date)
+  if (ta.ok && tb.ok && tb.value != ta.value) {
+    return tb.value > ta.value ? 1 : -1
+  }
+  return b.date < a.date ? -1 : b.date > a.date ? 1 : 0
+}
+
+function compareSessionListings(a: SessionListing, b: SessionListing): int {
+  if (a.isAuthFailureHusk != b.isAuthFailureHusk) {
+    return a.isAuthFailureHusk ? 1 : -1
+  }
+  return sessionIndex.compareSessionRecency({ lastUsedMs: a.lastUsedAt, mtimeMs: a.modified, createdMs: a.created, sessionId: a.sessionId ?? "" }, { lastUsedMs: b.lastUsedAt, mtimeMs: b.modified, createdMs: b.created, sessionId: b.sessionId ?? "" })
+}
+
+function sortSessionListings(logs: SessionListing[]): SessionListing[] {
+  let out = logs
+  out.sort((a, b) => {
+    const by = compareSessionListings(a, b)
+    return by != 0 ? by : newestDate(a, b)
+  })
+  return out
+}

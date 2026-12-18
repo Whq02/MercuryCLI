@@ -61,3 +61,235 @@ function findSessionRecord(sessionId: string): string | null uses files, shell {
   }
   return null
 }
+
+const INITIAL_ENRICH_COUNT = 50
+
+type SessionReadFailures = { count: int, firstPath: string, firstError: string }
+
+type SessionPage = { logs: transcriptEntries.SessionListing[], allStatLogs: transcriptEntries.SessionListing[], nextIndex: int, readFailures: SessionReadFailures | null }
+
+type Enriched = { logs: transcriptEntries.SessionListing[], nextIndex: int, readFailures: SessionReadFailures | null }
+
+function formatSessionReadFailures(failures: SessionReadFailures | null): string | null {
+  if (failures == null || failures.count <= 0) {
+    return null
+  }
+  return `${failures.count} sessions or folders could not be read and are not listed (first: ${failures.firstPath}: ${failures.firstError})`
+}
+
+function mergeSessionReadFailures(a: SessionReadFailures | null, b: SessionReadFailures | null): SessionReadFailures | null {
+  if (a == null || a.count <= 0) {
+    return b != null && b.count > 0 ? b : null
+  }
+  if (b == null || b.count <= 0) {
+    return a
+  }
+  return { count: a.count + b.count, firstPath: a.firstPath, firstError: a.firstError }
+}
+
+function failed(prior: SessionReadFailures | null, path: string, error: string): SessionReadFailures {
+  return prior == null ? { count: 1, firstPath: path, firstError: error } : { ...prior, count: prior.count + 1 }
+}
+
+function sessionIdOfListing(log: transcriptEntries.SessionListing): string | null {
+  return log.sessionId
+}
+
+function isLiteListing(log: transcriptEntries.SessionListing): bool {
+  return log.isLite && log.sessionId != null
+}
+
+function numbered(logs: transcriptEntries.SessionListing[]): transcriptEntries.SessionListing[] {
+  let out = transcriptEntries.sortSessionListings(logs)
+  for (let i = 0; i < out.length; i += 1) {
+    out[i].value = i
+  }
+  return out
+}
+
+function newestPerSession(logs: transcriptEntries.SessionListing[]): transcriptEntries.SessionListing[] {
+  let byKey: Map<string, transcriptEntries.SessionListing> = new Map()
+  for (const log of logs) {
+    const key = log.sessionId ?? ""
+    if (key == "") {
+      continue
+    }
+    const existing = byKey.get(key)
+    if (existing == null || transcriptEntries.compareSessionListings(log, existing) < 0) {
+      byKey.set(key, log)
+    }
+  }
+  let out: transcriptEntries.SessionListing[] = []
+  for (const [_, log] of byKey) {
+    out.push(log)
+  }
+  return out
+}
+
+function sessionFilesLite(projectDir: string, projectPath: string | null): transcriptEntries.SessionListing[] uses files {
+  let found = sessionIndex.sessionFiles(projectDir, true)
+  found.sort((a, b) => b.mtime != a.mtime ? (b.mtime > a.mtime ? 1 : -1) : a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0)
+  let logs: transcriptEntries.SessionListing[] = []
+  for (const file of found) {
+    logs.push({ sessionId: file.sessionId, fullPath: file.path, value: 0, created: file.ctime, modified: file.mtime, date: dates.format(file.mtime) ?? "", firstPrompt: "", fileSize: file.size, messageCount: null, isSidechain: false, isLite: true, projectPath, gitBranch: null, customTitle: null, summary: null, tag: null, agentSetting: null, agentName: null, prNumber: null, prUrl: null, prRepository: null, endedOnError: null, isAuthFailureHusk: false, lastUsedAt: null })
+  }
+  return numbered(logs)
+}
+
+function enrichListing(log: transcriptEntries.SessionListing, nowMs: int): transcriptEntries.SessionListing | null uses files {
+  if (!log.isLite || log.fullPath == "") {
+    return log
+  }
+  const facts = sessionIndex.readSessionLabelFacts(log.fullPath, log.fileSize ?? 0, builtInCommands.isBuiltInCommandName, nowMs)
+  if (facts.isSidechain) {
+    return null
+  }
+  const missionGoal = missionCard.missionGoalBeside(log.fullPath)
+  const rawFirstPrompt = missionGoal != null ? sessionIndex.promptLabel(missionGoal) : facts.firstPrompt
+  const labelled = (facts.customTitle ?? "") != "" || (facts.summary ?? "") != ""
+  const projectPath = (facts.projectPath ?? "") != "" ? facts.projectPath : log.projectPath
+  return { ...log, isLite: false, date: (facts.lastTimestamp ?? "") != "" ? facts.lastTimestamp ?? log.date : log.date, firstPrompt: rawFirstPrompt != "" ? rawFirstPrompt : labelled ? "" : "(session)", isSidechain: facts.isSidechain, gitBranch: facts.gitBranch, customTitle: facts.customTitle, summary: facts.summary, tag: facts.tag, agentSetting: facts.agentSetting, prNumber: facts.prNumber, prUrl: facts.prUrl, prRepository: facts.prRepository, endedOnError: facts.endedOnError, isAuthFailureHusk: facts.isAuthFailureHusk, lastUsedAt: facts.lastUsedAt, projectPath }
+}
+
+function enrichSessionListings(allLogs: transcriptEntries.SessionListing[], startIndex: int, count: int, nowMs: int): Enriched uses files {
+  let logs: transcriptEntries.SessionListing[] = []
+  let readFailures: SessionReadFailures | null = null
+  let nextIndex = startIndex
+  while (nextIndex < allLogs.length && logs.length < count) {
+    const log = allLogs[nextIndex]
+    nextIndex += 1
+    const readable = catch files.stat(log.fullPath)
+    if (!readable.ok) {
+      readFailures = failed(readFailures, log.fullPath, "the file could not be read")
+      continue
+    }
+    const enriched = enrichListing(log, nowMs)
+    if (enriched != null) {
+      logs.push(enriched)
+    }
+  }
+  return { logs, nextIndex, readFailures }
+}
+
+function progressivePage(allStatLogs: transcriptEntries.SessionListing[], initialEnrichCount: int, priorFailures: SessionReadFailures | null, nowMs: int): SessionPage uses files {
+  const first = enrichSessionListings(allStatLogs, 0, initialEnrichCount, nowMs)
+  let logs = first.logs
+  let nextIndex = first.nextIndex
+  let readFailures = first.readFailures
+  if (initialEnrichCount > 0 && logs.length > 0 && nextIndex < allStatLogs.length) {
+    logs = numbered(logs)
+    while (nextIndex < allStatLogs.length) {
+      const boundary = logs[min(logs.length, initialEnrichCount) - 1]
+      const boundaryMs = boundary.isAuthFailureHusk ? null : boundary.lastUsedAt
+      if (boundaryMs != null && allStatLogs[nextIndex].modified + sessionIndex.RECENCY_CLOCK_SLACK_MS < boundaryMs) {
+        break
+      }
+      const more = enrichSessionListings(allStatLogs, nextIndex, 1, nowMs)
+      nextIndex = more.nextIndex
+      readFailures = mergeSessionReadFailures(readFailures, more.readFailures)
+      if (more.logs.length > 0) {
+        logs.push(more.logs[0])
+        logs = numbered(logs)
+      }
+    }
+  }
+  return { logs: numbered(logs), allStatLogs, nextIndex, readFailures: mergeSessionReadFailures(priorFailures, readFailures) }
+}
+
+function projectDirectories(projectsDir: string): string[] | null uses files {
+  const entries = files.list(projectsDir) catch {
+    return null
+  }
+  let out: string[] = []
+  for (const entry of entries) {
+    if (entry.kind == "folder") {
+      out.push(paths.join(gitRoot.style(), projectsDir, entry.name))
+    }
+  }
+  return out
+}
+
+function foldPathCase(filePath: string): string uses files {
+  return gitRoot.style() == "windows" ? filePath.toLowerCase() : filePath
+}
+
+function worktreeStores(projectDirs: string[], worktreePaths: string[]): string[][] uses files {
+  let slugs: string[][] = []
+  for (const wtPath of worktreePaths) {
+    slugs.push([wtPath, foldPathCase(sessionStoragePortable.sanitizePath(wtPath))])
+  }
+  slugs.sort((a, b) => b[1].length - a[1].length)
+  let claimed: string[] = []
+  let stores: string[][] = []
+  for (const dir of projectDirs) {
+    const name = foldPathCase(paths.basename(gitRoot.style(), dir))
+    if (claimed.includes(name)) {
+      continue
+    }
+    const owner = slugs.find(s => name == s[1] || name.startsWith(`${s[1]}-`))
+    if (owner == null) {
+      continue
+    }
+    claimed.push(name)
+    stores.push([dir, owner[0]])
+  }
+  return stores
+}
+
+function listRepoSessionsProgressive(worktreePaths: string[], nowMs: int): SessionPage uses files, shell {
+  const cwd = processState.getOriginalCwd()
+  const here = sessionStoragePortable.getProjectDir(cwd)
+  if (worktreePaths.length <= 1) {
+    return progressivePage(here == null ? [] : sessionFilesLite(here, cwd), INITIAL_ENRICH_COUNT, null, nowMs)
+  }
+  const projectsDir = getProjectsDirOrEmpty()
+  const projectDirs = projectsDir == "" ? null : projectDirectories(projectsDir)
+  if (projectDirs == null) {
+    return progressivePage(here == null ? [] : sessionFilesLite(here, cwd), INITIAL_ENRICH_COUNT, null, nowMs)
+  }
+  let all: transcriptEntries.SessionListing[] = []
+  for (const store of worktreeStores(projectDirs, worktreePaths)) {
+    all = [...all, ...sessionFilesLite(store[0], store[1])]
+  }
+  return progressivePage(numbered(newestPerSession(all)), INITIAL_ENRICH_COUNT, null, nowMs)
+}
+
+function getProjectsDirOrEmpty(): string uses files, shell {
+  return transcriptsPaths.getProjectsDir() ?? ""
+}
+
+function listSessionsAcrossProjectsProgressive(nowMs: int): SessionPage uses files, shell {
+  const projectsDir = getProjectsDirOrEmpty()
+  const projectDirs = projectsDir == "" ? null : projectDirectories(projectsDir)
+  if (projectDirs == null) {
+    return { logs: [], allStatLogs: [], nextIndex: 0, readFailures: null }
+  }
+  let all: transcriptEntries.SessionListing[] = []
+  for (const dir of projectDirs) {
+    all = [...all, ...sessionFilesLite(dir, null)]
+  }
+  return progressivePage(numbered(newestPerSession(all)), INITIAL_ENRICH_COUNT, null, nowMs)
+}
+
+function searchSessionsByCustomTitle(query: string, exact: bool, nowMs: int): transcriptEntries.SessionListing[] uses files, shell {
+  const trimmed = query.trim().toLowerCase()
+  if (trimmed == "") {
+    return []
+  }
+  const worktreePaths = worktreePathsPortable.getWorktreePathsPortable(processState.getOriginalCwd())
+  const page = listRepoSessionsProgressive(worktreePaths, nowMs)
+  const all = enrichSessionListings(page.allStatLogs, 0, page.allStatLogs.length, nowMs).logs
+  let matched = all.filter(log => {
+    const title = (log.customTitle ?? "").toLowerCase().trim()
+    return title != "" && (exact ? title == trimmed : title.includes(trimmed))
+  })
+  return numbered(newestPerSession(matched))
+}
+
+function saveCustomTitle(fullPath: string, title: string, nowMs: int): bool uses files, shell, screen, clock, random {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("kind", "title")
+  fields.set("at", nowMs)
+  fields.set("title", title)
+  return transcriptsWriter.keep(fullPath, json.stringify(entryCodec.value(fields)))
+}

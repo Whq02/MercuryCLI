@@ -71,7 +71,7 @@ src/sessions/instructions/sourceText.ts -> mercury/sessions/instructions/sourceT
 src/sessions/instructions/discovery.ts -> mercury/sessions/instructions/discovery.qk
 src/sessions/instructions/attachedText.ts -> mercury/sessions/instructions/attachedText.qk
 src/sessions/resume/sessionIdentifier.ts -> mercury/sessions/resume/sessionIdentifier.qk
-src/sessions/transcripts/sessionListings.ts -> mercury/sessions/transcripts/sessionListings.qk (sessionToContinue, a project's sessions by last use, a session's record by id; the chooser's listings, titles, PR links and metadata saves come with the session chooser)
+src/sessions/transcripts/sessionListings.ts -> mercury/sessions/transcripts/sessionListings.qk (sessionToContinue, a project's sessions by last use, a session's record by id, the chooser's listings in this repo and across projects, their enrichment, read failures, title search and saveCustomTitle; fillSessionListing, lastSession, PR links, crewmate transcripts and the other metadata saves wait)
 src/sessions/transcripts/resumeMiss.ts -> mercury/sessions/transcripts/resumeMiss.qk
 src/sessions/mneme/lastSession.ts -> mercury/sessions/mneme/lastSession.qk
 src/sessions/mneme/lineageSession.ts -> mercury/sessions/mneme/lineage.qk (noteRetained, noteCorrected, noteFileTouched, noteSessionEngine beside the session's open and close; reconciling interrupted entries waits on the daemon's worker files)
@@ -82,3 +82,4 @@ src/sessions/mneme/memoryCitations.ts -> mercury/sessions/mneme/memoryCitations.
 src/sessions/instructions/projectInstructionWriter.ts -> mercury/sessions/instructions/projectInstructionWriter.qk
 src/sessions/notices/unreadLedger.ts -> mercury/sessions/notices/unreadLedger.qk
 src/sessions/mneme/mnemeSimilarity.ts -> mercury/sessions/mneme/mnemeSimilarity.qk
+src/sessions/transcripts/transcriptEntries.ts -> mercury/sessions/transcripts/transcriptEntries.qk (SessionListing, compareSessionListings, sortSessionListings; the record entry shapes live in transcriptMessages.qk)

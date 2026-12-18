@@ -1,0 +1,27 @@
+function isProjectSession(log: transcriptEntries.SessionListing, root: string, nowMs: int): bool uses files, shell {
+  const raw = (log.projectPath ?? "").trim()
+  if (raw == "") {
+    return true
+  }
+  let bare = root
+  while (bare.endsWith("/") || bare.endsWith("\\")) {
+    bare = bare.slice(0, bare.length - 1)
+  }
+  if (bare == "") {
+    return true
+  }
+  return bootCardFacts.workspaceRecognizedByGround(root, raw, nowMs)
+}
+
+function partitionByProject(logs: transcriptEntries.SessionListing[], root: string, nowMs: int): transcriptEntries.SessionListing[][] uses files, shell {
+  let inProject: transcriptEntries.SessionListing[] = []
+  let elsewhere: transcriptEntries.SessionListing[] = []
+  for (const l of logs) {
+    if (isProjectSession(l, root, nowMs)) {
+      inProject.push(l)
+    } else {
+      elsewhere.push(l)
+    }
+  }
+  return [inProject, elsewhere]
+}

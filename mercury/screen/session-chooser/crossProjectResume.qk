@@ -1,0 +1,62 @@
+type CrossProjectResumeResult = { isCrossProject: bool, isSameRepoWorktree: bool, projectPath: string, command: string }
+
+function shellWord(s: string): string {
+  const spaced = s.includes(" ") || s.includes("\t") || s.includes("\n") || s.includes("\"")
+  if (spaced && !s.includes("'")) {
+    return `'${s}'`
+  }
+  let out = ""
+  if (spaced || s.includes("'")) {
+    for (const c of s.split("")) {
+      out += "\"\\$`!".includes(c) ? `\\${c}` : c
+    }
+    return `"${out}"`
+  }
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s[i]
+    const drive = c == ":" && i == 1 && ((s[0] >= "A" && s[0] <= "Z") || (s[0] >= "a" && s[0] <= "z"))
+    out += !drive && "#!\"$&'()*,:;<=>?@[\\]^`{|}".includes(c) ? `\\${c}` : c
+  }
+  return out
+}
+
+function normalizeDir(dir: string): string uses files {
+  const normalized = discovery.normalizePathForComparison(dir)
+  const sep = fsOperations.style() == "windows" ? "\\" : "/"
+  const drive = normalized.length == 3 && normalized[1] == ":" && (normalized[2] == "\\" || normalized[2] == "/")
+  if (normalized.length > 1 && normalized.endsWith(sep) && !drive) {
+    return normalized.slice(0, normalized.length - 1)
+  }
+  return normalized
+}
+
+function checkCrossProjectResume(log: transcriptEntries.SessionListing, showAllProjects: bool, worktreePaths: string[]): CrossProjectResumeResult uses files, shell {
+  const notCross: CrossProjectResumeResult = { isCrossProject: false, isSameRepoWorktree: false, projectPath: "", command: "" }
+  const projectPath = log.projectPath ?? ""
+  if (!showAllProjects || projectPath == "") {
+    return notCross
+  }
+  const currentCwd = normalizeDir(processState.getOriginalCwd())
+  const normalizedProject = normalizeDir(projectPath)
+  if (normalizedProject == currentCwd) {
+    return notCross
+  }
+  const there = catch files.stat(projectPath)
+  if (!there.ok) {
+    return notCross
+  }
+  const sep = fsOperations.style() == "windows" ? "\\" : "/"
+  const isSameRepoWorktree = worktreePaths.some(worktreePath => {
+    const normalizedWorktree = normalizeDir(worktreePath)
+    const prefix = normalizedWorktree.endsWith(sep) ? normalizedWorktree : `${normalizedWorktree}${sep}`
+    return normalizedProject == normalizedWorktree || normalizedProject.startsWith(prefix)
+  })
+  if (isSameRepoWorktree) {
+    return { isCrossProject: true, isSameRepoWorktree: true, projectPath, command: "" }
+  }
+  const sessionId = sessionListings.sessionIdOfListing(log) ?? ""
+  if (sessionId == "") {
+    return notCross
+  }
+  return { isCrossProject: true, isSameRepoWorktree: false, projectPath, command: `cd ${shellWord(projectPath)} && ${product.binaryName()} --resume ${sessionId}` }
+}

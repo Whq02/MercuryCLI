@@ -1,0 +1,242 @@
+const LOAD_MORE_BATCH = 20
+
+const TICK = 80
+
+const IDLE = 500
+
+const HELD = 30
+
+const PASTE = 1048576
+
+type Resume = {
+  browser: SessionBrowser.Browser | null,
+  allStatLogs: transcriptEntries.SessionListing[],
+  nextIndex: int,
+  readFailures: sessionListings.SessionReadFailures | null,
+  worktreeFailure: sessionListings.SessionReadFailures | null,
+  showAllProjects: bool,
+  worktreePaths: string[],
+  initialQuery: string,
+  notice: string | null,
+  preview: SessionPreview.Preview | null,
+  reader: keys.Reader,
+  previous: compositor.Frame,
+  fed: int,
+  depth: style.Depth,
+  ground: style.Style,
+  exitUntil: int,
+  picked: string | null,
+  done: bool
+}
+
+function resumable(logs: transcriptEntries.SessionListing[]): transcriptEntries.SessionListing[] {
+  return logs.filter(log => !log.isSidechain)
+}
+
+function load(mut r: Resume, nowMs: int) uses files, shell, screen {
+  const page = r.showAllProjects ? sessionListings.listSessionsAcrossProjectsProgressive(nowMs) : sessionListings.listRepoSessionsProgressive(r.worktreePaths, nowMs)
+  r.allStatLogs = page.allStatLogs
+  r.nextIndex = page.nextIndex
+  r.readFailures = page.readFailures
+  const logs = resumable(page.logs)
+  r.browser = logs.length == 0 ? null : SessionBrowser.start(logs, screen.rows(), r.showAllProjects, true, r.initialQuery)
+}
+
+function loadMore(mut r: Resume, count: int, nowMs: int) uses files {
+  const browser = r.browser
+  if (browser == null || r.nextIndex >= r.allStatLogs.length) {
+    return
+  }
+  const batch = sessionListings.enrichSessionListings(r.allStatLogs, r.nextIndex, count > 0 ? count : LOAD_MORE_BATCH, nowMs)
+  r.nextIndex = batch.nextIndex
+  r.readFailures = sessionListings.mergeSessionReadFailures(r.readFailures, batch.readFailures)
+  const more = resumable(batch.logs)
+  if (more.length > 0) {
+    let b = browser
+    b.logs = transcriptEntries.sortSessionListings([...b.logs, ...more])
+    r.browser = b
+  }
+}
+
+function readNotice(r: Resume): string | null {
+  return sessionListings.formatSessionReadFailures(sessionListings.mergeSessionReadFailures(r.worktreeFailure, r.readFailures))
+}
+
+function selectListing(mut r: Resume, log: transcriptEntries.SessionListing) uses files, shell, screen {
+  r.notice = null
+  const cross = crossProjectResume.checkCrossProjectResume(log, r.showAllProjects, r.worktreePaths)
+  if (cross.isCrossProject && !cross.isSameRepoWorktree) {
+    const receipt = osc.setClipboardWithReceipt(cross.command, files.system())
+    screen.write(receipt.sequence)
+    r.notice = `that conversation lives in another folder \u{2014} to resume it run: ${cross.command} (copied to the clipboard) \u{b7} the picker stays open`
+    return
+  }
+  if ((sessionListings.sessionIdOfListing(log) ?? "") == "") {
+    r.notice = "could not resume \u{2014} the session file carries no session id \u{b7} the file was left untouched"
+    return
+  }
+  r.picked = log.fullPath
+  r.done = true
+}
+
+function press(mut r: Resume, key: keys.Key, nowMs: int) uses files, shell, screen, clock, random {
+  const preview = r.preview
+  if (preview != null) {
+    if (key.name == "enter" || (key.name == "text" && key.text == "y" && !key.ctrl)) {
+      r.preview = null
+      selectListing(r, preview.log)
+    } else if (key.name == "escape" || (key.name == "text" && key.text == "n" && !key.ctrl)) {
+      r.preview = null
+    }
+    return
+  }
+  const browser = r.browser
+  if (browser == null) {
+    if (key.name == "text" && key.ctrl && key.text == "c") {
+      r.done = true
+    }
+    return
+  }
+  let b = browser
+  const outcome = SessionBrowser.press(b, key, screen.columns(), nowMs)
+  r.browser = b
+  const listing = outcome.listing
+  if (outcome.kind == "select" && listing != null) {
+    selectListing(r, listing)
+  } else if (outcome.kind == "cancel") {
+    r.done = true
+  } else if (outcome.kind == "toggle-all") {
+    r.showAllProjects = !r.showAllProjects
+    load(r, nowMs)
+  } else if (outcome.kind == "renamed" && listing != null) {
+    r.allStatLogs = r.allStatLogs.map(log => log.sessionId == listing.sessionId ? { ...log, customTitle: outcome.title } : log)
+  }
+  const opened = b.previewLog
+  if (opened != null) {
+    b.previewLog = null
+    r.browser = b
+    r.preview = SessionPreview.load(opened)
+  }
+  const live = r.browser
+  if (live != null && !r.done) {
+    const want = SessionBrowser.wantsMore(live, SessionBrowser.grouped(live))
+    if (want > 0) {
+      loadMore(r, want, nowMs)
+    }
+  }
+}
+
+function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
+  const cols = screen.columns()
+  const termRows = screen.rows()
+  if (cols < 1 || termRows < 1) {
+    return
+  }
+  const t = useMercuryTokens.tokens()
+  let lines: string[] = []
+  const preview = r.preview
+  const browser = r.browser
+  const notice = readNotice(r)
+  if (preview != null) {
+    lines = SessionPreview.SessionPreview(preview, cols, termRows, nowMs)
+  } else if (browser == null) {
+    if (notice != null) {
+      for (const line of wrap.lines(notice, max(1, cols - 2))) {
+        lines.push(" " + color.paint(line, t.warning))
+      }
+    }
+    lines.push(" No conversations to resume. Press ctrl+c to exit and start fresh.")
+  } else {
+    if (notice != null) {
+      for (const line of wrap.lines(notice, max(1, cols - 2))) {
+        lines.push(" " + color.paint(line, t.warning))
+      }
+    }
+    const said = r.notice
+    if (said != null) {
+      for (const line of wrap.lines(`\u{2715} ${said}`, max(1, cols - 2))) {
+        lines.push(" " + color.paint(line, t.failureText))
+      }
+    }
+    let b = browser
+    SessionBrowser.settle(b, SessionBrowser.rowsOf(b, SessionBrowser.grouped(b), cols, nowMs))
+    r.browser = b
+    lines = [...lines, ...views.sessionBrowserView(b, cols, nowMs)]
+  }
+  while (lines.length < termRows) {
+    lines.push("")
+  }
+  const read = click.read(lines.slice(0, termRows))
+  const next = compositor.frame(read.rows, cols, termRows, -1, 0, r.ground, r.depth)
+  const changed = compositor.draw(r.previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  r.previous = next
+}
+
+function ResumeSession(initialQuery: string): string | null uses files, shell, screen, clock, random {
+  if (!screen.isTerminal() || !screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
+    return null
+  }
+  screen.write(compositor.enter() + keys.mouseOn() + paste.on())
+  oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+  const now = clock.now()
+  const depth = compositor.depth()
+  const cwd = processState.getOriginalCwd()
+  let r: Resume = {
+    browser: null,
+    allStatLogs: [],
+    nextIndex: 0,
+    readFailures: null,
+    worktreeFailure: null,
+    showAllProjects: false,
+    worktreePaths: worktreePaths.getWorktreePaths(cwd),
+    initialQuery,
+    notice: null,
+    preview: null,
+    reader: keys.start(PASTE),
+    previous: compositor.start(),
+    fed: now,
+    depth,
+    ground: mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth),
+    exitUntil: 0,
+    picked: null,
+    done: false
+  }
+  load(r, now)
+  paint(r, clock.now())
+  while (!r.done) {
+    const browser = r.browser
+    const exitPending = browser != null && browser.exitUntil > clock.now()
+    const bytes = screen.keys(r.reader.pending != "" ? HELD : exitPending ? TICK : IDLE)
+    if (bytes == null) {
+      break
+    }
+    let reader = r.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      r.fed = clock.now()
+    } else if (clock.now() - r.fed >= HELD) {
+      found = keys.flush(reader)
+    }
+    r.reader = reader
+    for (const key of found) {
+      press(r, key, clock.now())
+      if (r.done) {
+        break
+      }
+    }
+    if (!r.done) {
+      paint(r, clock.now())
+    }
+  }
+  if (r.picked == null) {
+    oasisBg.exitOasisBg()
+    screen.cooked()
+  } else {
+    screen.write(keys.mouseOff() + paste.off())
+  }
+  return r.picked
+}

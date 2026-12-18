@@ -1,0 +1,555 @@
+const MIN_LABEL_WIDTH = 8
+
+const EXPANDED_MARKER = "\u{25b8} "
+
+const COLLAPSED_MARKER = "\u{203a} "
+
+const CHILD_MARKER = "  \u{25b8} "
+
+type Group = { listing: transcriptEntries.SessionListing, children: transcriptEntries.SessionListing[] }
+
+type Row = { id: string, label: string, description: string, listing: transcriptEntries.SessionListing, depth: int, hasChildren: bool, expanded: bool, parentId: string | null }
+
+type Browser = {
+  logs: transcriptEntries.SessionListing[],
+  maxHeight: int,
+  showAllProjects: bool,
+  canToggleAllProjects: bool,
+  renaming: bool,
+  searchMode: bool,
+  query: lineDraft.LineDraft,
+  branchFilter: bool,
+  allWorktrees: bool,
+  selectedTag: string | null,
+  focusedId: string,
+  nav: useSelectNavigation.NavigationState,
+  renameTarget: transcriptEntries.SessionListing | null,
+  rename: lineDraft.LineDraft,
+  renameError: string | null,
+  previewLog: transcriptEntries.SessionListing | null,
+  expanded: string[],
+  currentBranch: string,
+  multipleWorktrees: bool,
+  exitUntil: int,
+  exitKey: string
+}
+
+type Outcome = { kind: "none" | "select" | "cancel" | "toggle-all" | "renamed", listing: transcriptEntries.SessionListing | null, title: string }
+
+function stay(): Outcome {
+  return { kind: "none", listing: null, title: "" }
+}
+
+function start(logs: transcriptEntries.SessionListing[], maxHeight: int, showAllProjects: bool, canToggleAllProjects: bool, initialQuery: string): Browser uses files, shell {
+  const cwd = processState.getOriginalCwd()
+  const branch = catch git.getBranch(cwd)
+  return {
+    logs,
+    maxHeight,
+    showAllProjects,
+    canToggleAllProjects,
+    renaming: true,
+    searchMode: initialQuery != "",
+    query: { text: initialQuery, caret: initialQuery.length },
+    branchFilter: false,
+    allWorktrees: false,
+    selectedTag: null,
+    focusedId: "",
+    nav: { focused: 0, visibleFromIndex: 0, visibleToIndex: 0 },
+    renameTarget: null,
+    rename: { text: "", caret: 0 },
+    renameError: null,
+    previewLog: null,
+    expanded: [],
+    currentBranch: branch.ok ? branch.value : "",
+    multipleWorktrees: worktreePaths.getWorktreePaths(cwd).length > 1,
+    exitUntil: 0,
+    exitKey: ""
+  }
+}
+
+function displayTitle(log: transcriptEntries.SessionListing): string {
+  return collapseWhitespace(errorLog.getListingDisplayTitle(log, "(no prompt)"))
+}
+
+function collapseWhitespace(text: string): string {
+  let out = ""
+  let gap = false
+  for (const c of text.trim().split("")) {
+    if (c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\u{b}") {
+      gap = true
+      continue
+    }
+    out += gap && out != "" ? ` ${c}` : c
+    gap = false
+  }
+  return out
+}
+
+function prDescriptor(log: transcriptEntries.SessionListing): string {
+  const pr = log.prNumber
+  if (pr == null) {
+    return ""
+  }
+  const repo = log.prRepository ?? ""
+  return `#${pr}${repo != "" ? ` ${repo}` : ""}`
+}
+
+function truncateLabel(text: string, width: int): string {
+  return glyphs.truncateToWidth(text, max(MIN_LABEL_WIDTH, width))
+}
+
+function hasMeaningfulEntry(log: transcriptEntries.SessionListing): bool {
+  return (log.customTitle ?? "") != "" || log.firstPrompt.trim() != ""
+}
+
+function metadataOf(log: transcriptEntries.SessionListing): textFormat.ListingMetadata {
+  return { modifiedMs: log.modified, lastUsedAt: log.lastUsedAt, messageCount: log.messageCount, fileSize: log.fileSize, gitBranch: log.gitBranch ?? "", tag: log.tag ?? "", agentSetting: log.agentSetting ?? "", prNumber: log.prNumber, prRepository: log.prRepository, endedOnError: log.endedOnError == true }
+}
+
+function describeListing(log: transcriptEntries.SessionListing, withProjectPath: bool, nowMs: int): string {
+  const base = textFormat.formatListingMetadata(metadataOf(log), nowMs)
+  const place = log.projectPath ?? ""
+  return withProjectPath && place != "" ? `${base} \u{b7} ${place}` : base
+}
+
+function describeListingFitted(log: transcriptEntries.SessionListing, withProjectPath: bool, width: int, nowMs: int): string {
+  return glyphs.truncateToWidth(describeListing(log, withProjectPath, nowMs), max(MIN_LABEL_WIDTH, width))
+}
+
+function keptByFilters(b: Browser, log: transcriptEntries.SessionListing): bool uses shell, files {
+  if (b.renaming && !hasMeaningfulEntry(log)) {
+    return false
+  }
+  const tag = b.selectedTag
+  if (tag != null && log.tag != tag) {
+    return false
+  }
+  if (b.branchFilter && b.currentBranch != "" && log.gitBranch != b.currentBranch) {
+    return false
+  }
+  const place = log.projectPath
+  if (b.multipleWorktrees && !b.allWorktrees && place != null && place != processState.getOriginalCwd()) {
+    return false
+  }
+  return true
+}
+
+function matchesQuery(log: transcriptEntries.SessionListing, needle: string): bool {
+  if (needle == "") {
+    return true
+  }
+  return displayTitle(log).toLowerCase().includes(needle) || (log.gitBranch ?? "").toLowerCase().includes(needle) || (log.tag ?? "").toLowerCase().includes(needle) || prDescriptor(log).toLowerCase().includes(needle) || (sessionIdentifier.isSessionIdPrefix(needle) && (log.sessionId ?? "").toLowerCase().startsWith(needle))
+}
+
+function groupListings(logs: transcriptEntries.SessionListing[], renaming: bool): Group[] {
+  let groups: Group[] = []
+  if (!renaming) {
+    for (const listing of logs) {
+      groups.push({ listing, children: [] })
+    }
+    return groups
+  }
+  let order: string[] = []
+  let bySession: Map<string, transcriptEntries.SessionListing[]> = new Map()
+  for (const listing of logs) {
+    const id = listing.sessionId
+    if (id == null) {
+      groups.push({ listing, children: [] })
+      continue
+    }
+    if (!bySession.has(id)) {
+      order.push(id)
+      bySession.set(id, [])
+    }
+    bySession.set(id, [...(bySession.get(id) ?? []), listing])
+  }
+  for (const id of order) {
+    let bucket = bySession.get(id) ?? []
+    bucket.sort((x, y) => transcriptEntries.compareSessionListings(x, y))
+    if (bucket.length > 0) {
+      groups.push({ listing: bucket[0], children: bucket.slice(1) })
+    }
+  }
+  groups.sort((x, y) => transcriptEntries.compareSessionListings(x.listing, y.listing))
+  return groups
+}
+
+function grouped(b: Browser): Group[] uses shell, files {
+  const needle = b.query.text.trim().toLowerCase()
+  return groupListings(b.logs.filter(log => keptByFilters(b, log) && matchesQuery(log, needle)), b.renaming)
+}
+
+function tagTabsOf(logs: transcriptEntries.SessionListing[]): string[] {
+  let tags: string[] = []
+  for (const log of logs) {
+    const tag = log.tag ?? ""
+    if (tag != "" && !tags.includes(tag)) {
+      tags.push(tag)
+    }
+  }
+  tags.sort((a, c) => a < c ? -1 : a > c ? 1 : 0)
+  return tags.length > 0 ? ["all", ...tags] : []
+}
+
+function forceExpanded(b: Browser): bool {
+  return b.query.text.trim() != "" || b.branchFilter
+}
+
+function headerLines(b: Browser): int {
+  const filtered = b.branchFilter || b.selectedTag != null || (b.multipleWorktrees && !b.allWorktrees) || b.showAllProjects
+  return 10 + (filtered ? 1 : 0) + (tagTabsOf(b.logs).length > 0 ? 1 : 0)
+}
+
+function visibleCount(b: Browser): int {
+  return max(1, (b.maxHeight - headerLines(b) - 2) / 3)
+}
+
+function labelWidthOf(columns: int): int {
+  return max(30, columns - 8)
+}
+
+function rowLabel(log: transcriptEntries.SessionListing, kind: string, forkCount: int, labelWidth: int): string {
+  const forked = kind == "header" && forkCount > 0
+  const prefixWidth = forked ? 2 : kind == "child" ? 4 : 0
+  const sidechain = log.isSidechain ? " (sidechain)" : ""
+  const forks = forked ? ` (+${forkCount})` : ""
+  return `${truncateLabel(displayTitle(log), labelWidth - prefixWidth - sidechain.length - forks.length)}${sidechain}${forks}`
+}
+
+function nodeId(log: transcriptEntries.SessionListing): string {
+  return log.sessionId ?? `path:${log.fullPath}`
+}
+
+function rowsOf(b: Browser, groups: Group[], columns: int, nowMs: int): Row[] {
+  const labelWidth = labelWidthOf(columns)
+  let out: Row[] = []
+  for (const g of groups) {
+    const id = nodeId(g.listing)
+    const hasChildren = g.children.length > 0
+    const expanded = hasChildren && (forceExpanded(b) || b.expanded.includes(id))
+    const base = rowLabel(g.listing, hasChildren ? "header" : "flat", g.children.length, labelWidth)
+    out.push({ id, label: hasChildren ? `${expanded ? EXPANDED_MARKER : COLLAPSED_MARKER}${base}` : base, description: describeListingFitted(g.listing, b.showAllProjects, labelWidth, nowMs), listing: g.listing, depth: 0, hasChildren, expanded, parentId: null })
+    if (expanded) {
+      for (const child of g.children) {
+        out.push({ id: `${child.sessionId ?? ""}:${child.value}`, label: `${CHILD_MARKER}${rowLabel(child, "child", 0, labelWidth)}`, description: `    ${describeListingFitted(child, b.showAllProjects, max(MIN_LABEL_WIDTH, labelWidth - 4), nowMs)}`, listing: child, depth: 1, hasChildren: false, expanded: false, parentId: id })
+      }
+    }
+  }
+  return out
+}
+
+function optionsOf(rows: Row[]): useSelectNavigation.Option[] {
+  return rows.map(r => ({ label: r.label, value: r.id, description: r.description, disabled: false }))
+}
+
+function settle(mut b: Browser, rows: Row[]) {
+  const options = optionsOf(rows)
+  const count = visibleCount(b)
+  let index = 0
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].id == b.focusedId) {
+      index = i
+    }
+  }
+  const fresh = b.nav.focused != index || b.nav.visibleToIndex > options.length || b.nav.visibleToIndex - b.nav.visibleFromIndex != min(count, options.length) || index < b.nav.visibleFromIndex || index >= b.nav.visibleToIndex
+  if (fresh) {
+    b.nav = useSelectNavigation.createNavigationState(options, count, index)
+  }
+  b.focusedId = rows.length > 0 ? rows[b.nav.focused].id : ""
+}
+
+function focusedRow(b: Browser, rows: Row[]): Row | null {
+  return rows.find(r => r.id == b.focusedId)
+}
+
+function hints(b: Browser): string[] {
+  if (b.searchMode) {
+    return ["\u{21b5} to list", b.query.text != "" ? "esc clear" : "esc back", "ctrl+n exit search"]
+  }
+  let out = ["\u{2191}\u{2193} select", "pgup/pgdn page", "\u{21b5} resume", "/ search"]
+  if (b.canToggleAllProjects) {
+    out.push("ctrl+a all projects")
+  }
+  out.push("ctrl+b branch")
+  if (b.multipleWorktrees) {
+    out.push("ctrl+w worktrees")
+  }
+  if (b.renaming) {
+    out.push("ctrl+r rename")
+    out.push("ctrl+v preview")
+  }
+  if (tagTabsOf(b.logs).length > 0) {
+    out.push("tab tags")
+  }
+  out.push("esc close")
+  return out
+}
+
+function filterParts(b: Browser): string[] {
+  let out: string[] = []
+  if (b.branchFilter && b.currentBranch != "") {
+    out.push(`branch: ${b.currentBranch}`)
+  }
+  const tag = b.selectedTag
+  if (tag != null) {
+    out.push(`tag: ${tag}`)
+  }
+  if (b.multipleWorktrees && !b.allWorktrees) {
+    out.push("this worktree")
+  }
+  if (b.showAllProjects) {
+    out.push("all projects")
+  }
+  return out
+}
+
+function expandHint(b: Browser, groups: Group[]): string | null {
+  const focused = groups.find(g => nodeId(g.listing) == b.focusedId)
+  if (!b.renaming || focused == null || focused.children.length == 0 || forceExpanded(b)) {
+    return null
+  }
+  return b.expanded.includes(b.focusedId) ? "\u{2190} collapse" : "\u{2192} expand"
+}
+
+function positionSuffix(b: Browser, groups: Group[]): string {
+  let index = -1
+  for (let i = 0; i < groups.length; i += 1) {
+    if (nodeId(groups[i].listing) == b.focusedId) {
+      index = i
+    }
+  }
+  return groups.length > visibleCount(b) && index >= 0 ? ` (${index + 1}/${groups.length})` : ""
+}
+
+function wantsMore(b: Browser, groups: Group[]): int {
+  let index = -1
+  for (let i = 0; i < groups.length; i += 1) {
+    if (nodeId(groups[i].listing) == b.focusedId) {
+      index = i
+    }
+  }
+  const count = visibleCount(b)
+  return index >= 0 && index + 2 * count >= groups.length ? 3 * count : 0
+}
+
+function renamed(mut b: Browser, sessionId: string, title: string) {
+  b.logs = b.logs.map(log => log.sessionId == sessionId ? { ...log, customTitle: title } : log)
+}
+
+function plain(key: keys.Key): bool {
+  return key.name == "text" && !key.ctrl && !key.alt
+}
+
+function ctrl(key: keys.Key, letter: string): bool {
+  return key.name == "text" && key.ctrl && !key.alt && key.text == letter
+}
+
+function searchKeys(mut b: Browser, key: keys.Key) {
+  if (ctrl(key, "n") || key.name == "enter" || key.name == "down") {
+    b.searchMode = false
+    return
+  }
+  if (key.name == "escape") {
+    if (b.query.text.length > 0) {
+      b.query = { text: "", caret: 0 }
+    } else {
+      b.searchMode = false
+    }
+    return
+  }
+  if (key.name == "backspace" || ctrl(key, "h")) {
+    b.query = lineDraft.backspaceAt(b.query)
+    return
+  }
+  if (key.name == "delete" || ctrl(key, "d")) {
+    b.query = lineDraft.deleteAt(b.query)
+    return
+  }
+  if (key.name == "left") {
+    b.query = lineDraft.caretLeft(b.query)
+    return
+  }
+  if (key.name == "right") {
+    b.query = lineDraft.caretRight(b.query)
+    return
+  }
+  const moved = lineDraft.editorMotion(b.query, key.name)
+  if (moved != null) {
+    b.query = moved
+    return
+  }
+  if (plain(key) || key.name == "paste") {
+    b.query = lineDraft.insertAt(b.query, lineDraft.singleLine(key.text))
+  }
+}
+
+function renameKeys(mut b: Browser, key: keys.Key, nowMs: int): Outcome uses files, shell, screen, clock, random {
+  if (key.name == "escape") {
+    b.renameTarget = null
+    return stay()
+  }
+  if (key.name == "enter") {
+    const target = b.renameTarget
+    b.renameTarget = null
+    const trimmed = b.rename.text.trim()
+    if (target == null || trimmed == "" || target.sessionId == null) {
+      return stay()
+    }
+    b.renameError = null
+    if (!sessionListings.saveCustomTitle(target.fullPath, trimmed, nowMs)) {
+      b.renameError = "Could not rename session (the record could not be written) \u{2014} press ctrl+r to try again"
+      return stay()
+    }
+    renamed(b, target.sessionId, trimmed)
+    return { kind: "renamed", listing: target, title: trimmed }
+  }
+  if (key.name == "backspace") {
+    b.rename = lineDraft.backspaceAt(b.rename)
+  } else if (key.name == "delete") {
+    b.rename = lineDraft.deleteAt(b.rename)
+  } else if (key.name == "left") {
+    b.rename = lineDraft.caretLeft(b.rename)
+  } else if (key.name == "right") {
+    b.rename = lineDraft.caretRight(b.rename)
+  } else if (plain(key) || key.name == "paste") {
+    b.rename = lineDraft.insertAt(b.rename, lineDraft.singleLine(key.text))
+  } else {
+    const moved = lineDraft.editorMotion(b.rename, key.name)
+    if (moved != null) {
+      b.rename = moved
+    }
+  }
+  return stay()
+}
+
+function treeKeys(mut b: Browser, key: keys.Key, rows: Row[]): bool {
+  const current = focusedRow(b, rows)
+  if (current == null) {
+    return false
+  }
+  if (key.name == "right" && current.hasChildren && !current.expanded) {
+    b.expanded = [...b.expanded, current.id]
+    return true
+  }
+  if (key.name == "left") {
+    if (current.hasChildren && current.expanded) {
+      b.expanded = b.expanded.filter(id => id != current.id)
+      return true
+    }
+    const parent = current.parentId
+    if (parent != null) {
+      b.focusedId = parent
+      b.expanded = b.expanded.filter(id => id != parent)
+      return true
+    }
+  }
+  return false
+}
+
+function selectKeys(mut b: Browser, key: keys.Key, rows: Row[]): Outcome {
+  const options = optionsOf(rows)
+  const count = visibleCount(b)
+  if (key.name == "up" || ctrl(key, "p") || (plain(key) && key.text == "k")) {
+    if (b.nav.focused == 0 && b.nav.visibleFromIndex == 0) {
+      b.searchMode = true
+    } else {
+      b.nav = useSelectNavigation.focusPreviousOption(b.nav, options, count)
+    }
+  } else if (key.name == "down" || ctrl(key, "n") || (plain(key) && key.text == "j")) {
+    b.nav = useSelectNavigation.focusNextOption(b.nav, options, count)
+  } else if (key.name == "home") {
+    b.nav = useSelectNavigation.focusFirstOption(b.nav, options, count)
+  } else if (key.name == "end") {
+    b.nav = useSelectNavigation.focusLastOption(b.nav, options, count)
+  } else if (key.name == "pageup") {
+    b.nav = useSelectNavigation.focusPreviousPage(b.nav, options, count)
+  } else if (key.name == "pagedown") {
+    b.nav = useSelectNavigation.focusNextPage(b.nav, options, count)
+  } else if (key.name == "enter") {
+    return rows.length > 0 ? { kind: "select", listing: rows[b.nav.focused].listing, title: "" } : stay()
+  } else if (key.name == "escape") {
+    return { kind: "cancel", listing: null, title: "" }
+  } else if (plain(key) && key.text >= "1" && key.text <= "9" && key.text.length == 1) {
+    const n = parseInt(key.text) ?? 0
+    if (n >= 1 && n <= rows.length) {
+      return { kind: "select", listing: rows[n - 1].listing, title: "" }
+    }
+    return stay()
+  } else {
+    return { kind: "none", listing: null, title: "unhandled" }
+  }
+  if (rows.length > 0) {
+    b.focusedId = rows[b.nav.focused].id
+  }
+  return stay()
+}
+
+function browserKeys(mut b: Browser, key: keys.Key, rows: Row[]): Outcome {
+  const tabs = tagTabsOf(b.logs)
+  if (ctrl(key, "a")) {
+    return b.canToggleAllProjects ? { kind: "toggle-all", listing: null, title: "" } : stay()
+  }
+  if (ctrl(key, "b")) {
+    b.branchFilter = !b.branchFilter
+  } else if (ctrl(key, "w")) {
+    if (b.multipleWorktrees) {
+      b.allWorktrees = !b.allWorktrees
+    }
+  } else if (ctrl(key, "r")) {
+    const focused = focusedRow(b, rows)
+    if (b.renaming && focused != null) {
+      const title = focused.listing.customTitle ?? ""
+      b.renameTarget = focused.listing
+      b.rename = { text: title, caret: title.length }
+    }
+  } else if (ctrl(key, "v")) {
+    const focused = focusedRow(b, rows)
+    if (b.renaming && focused != null) {
+      b.previewLog = focused.listing
+    }
+  } else if (key.name == "tab") {
+    if (tabs.length > 0) {
+      const tag = b.selectedTag
+      const current = tag == null ? 0 : max(0, tabs.indexOf(tag))
+      const next = (current + (key.shift ? -1 : 1) + tabs.length) % tabs.length
+      b.selectedTag = next == 0 ? null : tabs[next]
+    }
+  } else if (plain(key) && key.text == "/") {
+    b.searchMode = true
+  } else if (plain(key) && key.text.length == 1 && key.text.trim() != "" && focusedRow(b, rows) != null) {
+    b.searchMode = true
+    b.query = { text: key.text, caret: key.text.length }
+  }
+  return stay()
+}
+
+function press(mut b: Browser, key: keys.Key, columns: int, nowMs: int): Outcome uses files, shell, screen, clock, random {
+  if (b.renameTarget != null) {
+    return renameKeys(b, key, nowMs)
+  }
+  const groups = grouped(b)
+  const rows = rowsOf(b, groups, columns, nowMs)
+  settle(b, rows)
+  if (b.searchMode) {
+    searchKeys(b, key)
+    return stay()
+  }
+  const chord = ctrl(key, "c") ? "Ctrl-C" : ctrl(key, "d") ? "Ctrl-D" : ""
+  if (chord != "") {
+    if (b.exitUntil > nowMs && b.exitKey == chord) {
+      return { kind: "cancel", listing: null, title: "" }
+    }
+    b.exitUntil = nowMs + useDoublePress.EXIT_CHORD_WINDOW_MS
+    b.exitKey = chord
+    return stay()
+  }
+  if (treeKeys(b, key, rows)) {
+    return stay()
+  }
+  const picked = rows.length > 0 ? selectKeys(b, key, rows) : key.name == "escape" ? { kind: "cancel", listing: null, title: "" } : { kind: "none", listing: null, title: "unhandled" }
+  if (picked.kind != "none" || picked.title != "unhandled") {
+    return picked
+  }
+  return browserKeys(b, key, rows)
+}

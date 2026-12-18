@@ -1,0 +1,109 @@
+function framed(body: string[], columns: int, rows: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const inner = max(0, columns - 4)
+  const edge = (s: string): string => color.paint(s, t.borderSubtle)
+  let out = [edge(`\u{256d}${repeat("\u{2500}", max(0, columns - 2)).join("")}\u{256e}`)]
+  for (const line of body) {
+    out.push(edge("\u{2502}") + " " + compositor.fit(line, inner) + " " + edge("\u{2502}"))
+  }
+  while (rows > 0 && out.length < rows - 1) {
+    out.push(edge("\u{2502}") + repeat(" ", max(0, columns - 2)).join("") + edge("\u{2502}"))
+  }
+  out.push(edge(`\u{2570}${repeat("\u{2500}", max(0, columns - 2)).join("")}\u{256f}`))
+  return out
+}
+
+function searchBox(query: lineDraft.LineDraft, placeholder: string, focused: bool): string {
+  const quiet = ThemedText.dim()
+  const prefix = focused ? "/ " : style.paint("/ ", quiet)
+  if (query.text.length == 0) {
+    if (focused) {
+      return prefix + style.paint(placeholder.slice(0, 1), { ...quiet, inverse: true }) + style.paint(placeholder.slice(1), quiet)
+    }
+    return prefix + style.paint(placeholder, quiet)
+  }
+  if (!focused) {
+    return prefix + query.text
+  }
+  const at = max(0, min(query.text.length, query.caret))
+  const cursor = at < query.text.length ? query.text[at] : " "
+  return prefix + query.text.slice(0, at) + style.paint(cursor, { ...style.plain(), inverse: true }) + (at < query.text.length ? query.text.slice(at + 1) : "")
+}
+
+function caretInput(d: lineDraft.LineDraft): string {
+  const at = max(0, min(d.text.length, d.caret))
+  const cursor = at < d.text.length ? d.text[at] : " "
+  return d.text.slice(0, at) + style.paint(cursor, { ...style.plain(), inverse: true }) + (at < d.text.length ? d.text.slice(at + 1) : "")
+}
+
+function listRows(b: SessionBrowser.Browser, rows: SessionBrowser.Row[], width: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const quiet = ThemedText.dim()
+  const above = b.nav.visibleFromIndex
+  const below = rows.length - b.nav.visibleToIndex
+  const scrolls = above > 0 || below > 0
+  const body = scrolls ? width - 1 : width
+  let out: string[] = []
+  for (let i = b.nav.visibleFromIndex; i < min(b.nav.visibleToIndex, rows.length); i += 1) {
+    const row = rows[i]
+    const focused = !b.searchMode && b.nav.focused == i
+    const indicator = focused ? color.paint("\u{276f}", theme.suggestion) : i == b.nav.visibleToIndex - 1 && below > 0 ? style.paint("\u{2193}", quiet) : i == b.nav.visibleFromIndex && above > 0 ? style.paint("\u{2191}", quiet) : " "
+    const label = focused ? color.paint(row.label, theme.suggestion) : row.label
+    let line = compositor.fit(`${indicator} ${label}`, body)
+    if (focused) {
+      const band: style.Style = { ...style.plain(), bg: { kind: "rgb", value: t.selectionBand } }
+      const ink: style.Style = { ...band, fg: { kind: "rgb", value: theme.suggestion } }
+      const text = glyphs.truncateToWidth(row.label, max(0, body - 2))
+      line = style.paint("\u{276f}", ink) + style.paint(" ", band) + style.paint(text, ink) + style.paint(repeat(" ", max(0, body - 2 - wrap.width(text))).join(""), band)
+    }
+    out.push(click.bare(line, `pick ${i}`))
+    if (row.description != "") {
+      out.push("  " + color.paint(row.description, theme.inactive))
+    }
+    out.push("")
+  }
+  return popupList.PopupListViewport(out, width, above, below)
+}
+
+function sessionBrowserView(b: SessionBrowser.Browser, columns: int, nowMs: int): string[] uses shell, files {
+  const t = useMercuryTokens.tokens()
+  const quiet = ThemedText.dim()
+  const groups = SessionBrowser.grouped(b)
+  const rows = SessionBrowser.rowsOf(b, groups, columns, nowMs)
+  const inner = max(0, columns - 4)
+  const tabs = SessionBrowser.tagTabsOf(b.logs)
+  let body = [color.bold("Mercury \u{b7} resume", t.accent), ""]
+  if (tabs.length > 0) {
+    const tag = b.selectedTag
+    let tagged: TagTabs.TagTab[] = []
+    for (let i = 0; i < tabs.length; i += 1) {
+      tagged.push({ label: tabs[i], isAll: i == 0 })
+    }
+    body.push(TagTabs.TagTabs(tagged, tag == null ? 0 : max(0, tabs.indexOf(tag)), columns - 4, b.showAllProjects))
+  } else {
+    body.push(style.paint(`Select a session${SessionBrowser.positionSuffix(b, groups)}`, { ...style.plain(), bold: true }))
+  }
+  body.push(searchBox(b.query, "Search sessions\u{2026}", b.searchMode))
+  const parts = SessionBrowser.filterParts(b)
+  if (parts.length > 0) {
+    body.push(style.paint(parts.join(" \u{b7} "), quiet))
+  }
+  if (b.renameTarget != null) {
+    body.push(color.paint("Rename: ", t.info) + caretInput(b.rename))
+  } else if (groups.length == 0) {
+    const reasons = b.query.text.trim() != "" ? [...parts, `search: ${b.query.text.trim()}`] : parts
+    body.push(style.paint(`no sessions match${reasons.length > 0 ? ` \u{2014} ${reasons.join(" \u{b7} ")}` : ""}`, quiet))
+  } else {
+    body = [...body, ...listRows(b, rows, inner)]
+  }
+  const hint = SessionBrowser.expandHint(b, groups)
+  const footer = b.exitUntil > nowMs ? ExitChordNotice.exitChordNoticeText(b.exitKey) : footerHint.packFooter([...SessionBrowser.hints(b), ...(hint != null ? [hint] : [])].join(" \u{b7} "), inner)
+  body.push(style.paint(footer, quiet))
+  let out = framed(body, columns, 0)
+  const error = b.renameError
+  if (error != null) {
+    out.push(color.paint(error, t.warning))
+  }
+  return out
+}

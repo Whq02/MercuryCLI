@@ -1,0 +1,33 @@
+type Preview = { log: transcriptEntries.SessionListing, history: dialog.Turn[] }
+
+function load(log: transcriptEntries.SessionListing): Preview uses files {
+  const text = catch files.read(log.fullPath)
+  if (!text.ok) {
+    return { log, history: [] }
+  }
+  const whole = text.value.endsWith("\n") ? text.value : text.value.slice(0, text.value.lastIndexOf("\n") + 1)
+  const past = catch transcriptsFold.recall(whole)
+  return { log, history: past.ok ? past.value.history : [] }
+}
+
+function SessionPreview(p: Preview, columns: int, rows: int, nowMs: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const quiet = ThemedText.dim()
+  const cardHeight = max(6, rows)
+  const interior = max(20, columns - 4)
+  const title = SessionBrowser.collapseWhitespace(errorLog.getListingDisplayTitle(p.log, "(no prompt)"))
+  const head = color.bold("Mercury \u{b7} resume \u{b7} preview", t.accent) + " " + style.paint(title, quiet)
+  const bodyRows = max(0, cardHeight - 2 - 2)
+  let state = AppStateStore.getDefaultAppState()
+  state.history = p.history
+  state.columns = interior
+  const messages = [style.paint(`showing all \u{2014} ctrl+e hides older rows`, quiet), ...Messages.latest(state, interior, bodyRows)]
+  const shown = messages.slice(max(0, messages.length - bodyRows))
+  let body = [glyphs.truncateToWidth(head, interior)]
+  for (let i = shown.length; i < bodyRows; i += 1) {
+    body.push("")
+  }
+  body = [...body, ...shown]
+  body.push(glyphs.truncateToWidth(style.paint(`${textFormat.formatListingMetadata(SessionBrowser.metadataOf(p.log), nowMs)} \u{b7} `, quiet) + color.paint("\u{21b5} resume", t.info) + style.paint(" \u{b7} esc back", quiet), interior))
+  return views.framed(body, columns, cardHeight)
+}
