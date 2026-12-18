@@ -1,10 +1,8 @@
-type TrimChipSnapshot = { armed: bool, effectiveLines: int, guide: string }
-
 function trimChipText(guide: string): string {
   return `trim ${guide.toLowerCase()} to optimise performance and reduce context bloat`
 }
 
-function TrimChip(snap: TrimChipSnapshot, tokens: mercuryTokens.Tokens): string {
+function TrimChip(snap: effectiveSize.TrimChipSnapshot, tokens: mercuryTokens.Tokens): string {
   if (!snap.armed) {
     return ""
   }

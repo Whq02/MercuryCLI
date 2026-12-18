@@ -37,6 +37,7 @@ let loaded: instructionContracts.InstructionSourceEntry[] | null = null
 let heldBeside: discovery.HeldShare[] = []
 let nextEagerLoadReason = "session_start"
 let nextLoadIsEager = true
+let generation = 0
 
 function getMaxInstructionFileCharacterCount(model: string): int {
   const limit = factsCapabilities.getContextWindowForModel(model)
@@ -78,7 +79,12 @@ door function consumeNextEagerLoadReason(): string | null {
   return reason
 }
 
+door function generationOf(): int {
+  return generation
+}
+
 door function forget(reason: string | null) {
+  generation += 1
   loaded = null
   heldBeside = []
   if (reason != null) {
