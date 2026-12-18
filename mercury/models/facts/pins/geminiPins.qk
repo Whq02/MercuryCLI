@@ -1,0 +1,47 @@
+type GeminiRequestPin = { id: string, released?: string, observedAt: string, source: string, thinkingLevels?: string[], segmentOutputTokens?: int, responseMedia?: string[] }
+
+const GEMINI_REQUEST_PINS: GeminiRequestPin[] = [
+  { id: "gemini-4-neon", observedAt: "2026-11-20", source: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon", thinkingLevels: ["low", "medium", "high", "xhigh"], segmentOutputTokens: 65536, responseMedia: ["image/png", "image/jpeg", "image/webp", "application/pdf"] },
+  { id: "gemini-4-hydrogen", observedAt: "2026-11-15", source: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen", thinkingLevels: ["low", "medium", "high", "xhigh"], segmentOutputTokens: 65536, responseMedia: ["image/png", "image/jpeg", "image/webp", "application/pdf"] },
+  { id: "gemini-4-hydrogen-sonar", observedAt: "2026-12-02", source: "https://github.com/router-for-me/CLIProxyAPI/issues/7669", thinkingLevels: ["low"], segmentOutputTokens: 65536 },
+  { id: "gemini-4-carbon", released: "2026-11-10", observedAt: "2026-11-15", source: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-carbon", thinkingLevels: ["low", "medium", "high"], segmentOutputTokens: 65536 },
+  { id: "gemini-4-argon", observedAt: "2026-11-15", source: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-argon", thinkingLevels: ["low", "medium", "high"], segmentOutputTokens: 65536 },
+  { id: "tab_flash_lite_preview", observedAt: "2026-12-02", source: "https://github.com/nimbalyst/nimbalyst", thinkingLevels: [] },
+  { id: "tab_jump_flash_lite_preview", observedAt: "2026-12-02", source: "https://github.com/nimbalyst/nimbalyst", thinkingLevels: [] }
+]
+
+function bareGeminiRequestId(model: string): string {
+  let bare = model.trim().toLowerCase()
+  if (bare.startsWith("google/")) {
+    bare = bare.slice(7)
+  }
+  return promptTier.stripBrackets(bare)
+}
+
+function withoutVariantTier(id: string): string {
+  for (const tier of ["low", "medium", "high", "xhigh"]) {
+    if (id.endsWith(`-tiered-${tier}`)) {
+      return id.slice(0, id.length - tier.length - 8)
+    }
+    if (id.endsWith(`-${tier}`)) {
+      return id.slice(0, id.length - tier.length - 1)
+    }
+  }
+  return id
+}
+
+function geminiRequestPin(model: string): GeminiRequestPin | null {
+  const bare = bareGeminiRequestId(model)
+  for (const pin of GEMINI_REQUEST_PINS) {
+    if (pin.id == bare) {
+      return pin
+    }
+  }
+  const base = withoutVariantTier(bare)
+  for (const pin of GEMINI_REQUEST_PINS) {
+    if (pin.id == base) {
+      return pin
+    }
+  }
+  return null
+}

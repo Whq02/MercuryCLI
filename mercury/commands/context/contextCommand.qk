@@ -133,7 +133,7 @@ function ContextVisualization(data: ContextData, signedOut: bool, columns: int):
   return `${lines.join("\n")}\n`
 }
 
-function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, random {
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, random, clock {
   const history = transcriptReader.history(chatting.kept.record)
   const request = useChatSession.offered(chatting)
   const data = analyzeContextUsage(history, request, useMercuryTokens.theme())

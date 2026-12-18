@@ -1,0 +1,124 @@
+const GIT_STATUS_MAX_LENGTH = 2000
+const GIT_LIMIT = 10000
+
+type Outcome = { stdout: string, code: int }
+
+let systemContexts: Map<string, string[][]> = new Map()
+let userContexts: Map<string, string[][]> = new Map()
+
+function gitOutcome(command: string): Outcome uses shell {
+  try {
+    const said = shell.run(command, GIT_LIMIT)
+    return said.code == 0 ? { stdout: said.stdout.trim(), code: 0 } : { stdout: "", code: said.code }
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return { stdout: "", code: -1 }
+  }
+}
+
+function getIsGit(): bool uses files, shell {
+  return gitRoot.findGitRoot(filesCwd.getCwd("")) != null
+}
+
+function getBranch(): string uses shell {
+  const branch = gitOutcome("git rev-parse --abbrev-ref HEAD").stdout
+  return branch == "" ? "HEAD" : branch
+}
+
+function getDefaultBranch(): string uses shell {
+  const symbolic = gitOutcome("git symbolic-ref refs/remotes/origin/HEAD")
+  if (symbolic.code == 0 && symbolic.stdout.startsWith("refs/remotes/origin/")) {
+    return symbolic.stdout.slice(20)
+  }
+  for (const candidate of ["main", "master"]) {
+    if (gitOutcome(`git rev-parse --verify --quiet refs/remotes/origin/${candidate}`).code == 0) {
+      return candidate
+    }
+  }
+  return "main"
+}
+
+function getGitStatus(): string | null uses files, shell {
+  if (!getIsGit()) {
+    return null
+  }
+  const cwd = filesCwd.getCwd("")
+  const currentBranch = getBranch()
+  const mainBranch = getDefaultBranch()
+  const status = gitOutcome(["git --no-optional-locks status --short", ...projectBoundary.projectScopePathspec(cwd)].join(" "))
+  const log = gitOutcome("git --no-optional-locks log --oneline -n 5").stdout
+  const gitUser = gitOutcome("git config user.name").stdout
+  let statusBody = ""
+  if (status.code != 0) {
+    statusBody = prompts.GIT_STATUS_NOT_READ
+  } else if (status.stdout.length > GIT_STATUS_MAX_LENGTH) {
+    statusBody = `${status.stdout.slice(0, GIT_STATUS_MAX_LENGTH)}\n${prompts.GIT_STATUS_TRUNCATED_NOTE}`
+  } else {
+    statusBody = status.stdout == "" ? "(clean)" : status.stdout
+  }
+  let blocks = [prompts.GIT_STATUS_SNAPSHOT_INTRO, `Current branch: ${currentBranch}`, `Main branch (pull requests normally target this): ${mainBranch}`]
+  if (gitUser != "") {
+    blocks.push(`Git user: ${gitUser}`)
+  }
+  blocks.push(`Status:\n${statusBody}`)
+  blocks.push(`Recent commits:\n${log}`)
+  return blocks.join("\n\n")
+}
+
+door function rememberSystem(key: string, value: string[][]) {
+  systemContexts.set(key, value)
+}
+
+door function knownSystem(key: string): string[][] | null {
+  return systemContexts.get(key)
+}
+
+door function rememberUser(key: string, value: string[][]) {
+  userContexts.set(key, value)
+}
+
+door function knownUser(key: string): string[][] | null {
+  return userContexts.get(key)
+}
+
+door function clearContexts() {
+  systemContexts = new Map()
+  userContexts = new Map()
+}
+
+function getSystemContext(): string[][] uses files, shell {
+  const key = filesCwd.getCwd("")
+  const known = knownSystem(key)
+  if (known != null) {
+    return known
+  }
+  const gitStatus = gitSettings.shouldIncludeGitInstructions() ? getGitStatus() : null
+  const rules = gitStatus == null ? "" : gitRules.gitRulesText()
+  let result: string[][] = []
+  if (gitStatus != null) {
+    result.push(["gitStatus", gitStatus])
+    if (rules != "") {
+      result.push(["gitRules", rules])
+    }
+  }
+  rememberSystem(key, result)
+  return result
+}
+
+function localIsoDate(): string uses files, shell, clock {
+  const civil = dates.civil(localtime.local(localtime.load(), clock.now()))
+  if (civil == null) {
+    return ""
+  }
+  return `${civil.year}-${civil.month < 10 ? "0" : ""}${civil.month}-${civil.day < 10 ? "0" : ""}${civil.day}`
+}
+
+function getUserContext(): string[][] uses files, shell, clock {
+  const key = filesCwd.getCwd("")
+  const known = knownUser(key)
+  if (known != null) {
+    return known
+  }
+  const result = [["environment", prompts.isGitRepositoryLine(getIsGit())], ["currentDate", prompts.currentDateLine(localIsoDate())]]
+  rememberUser(key, result)
+  return result
+}

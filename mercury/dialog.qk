@@ -3,7 +3,13 @@ type Tool = { name: string, description: string, schema: string }
 type Picture = { media: string, data: string }
 
 type Part =
-  | { kind: "text", id: string, text: string }
+  | {
+    kind: "text",
+    id: string,
+    text: string,
+    meta?: bool,
+    attachment?: string,
+  }
   | { kind: "thinking", id: string, binding: string, text: string }
   | { kind: "call", id: string, name: string, text: string }
   | {

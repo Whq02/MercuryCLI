@@ -128,7 +128,7 @@ function absolute(path: string): bool {
   return path.startsWith("/") || path.startsWith("\\\\") || path.length > 2 && path[1] == ":" && (path[2] == "\\" || path[2] == "/")
 }
 
-function create(m: Message, selector: string, mut state: State): string uses shell, screen, random, files {
+function create(m: Message, selector: string, mut state: State): string uses shell, screen, random, files, clock {
   const servers = wirecore.at(m.params, "mcpServers")
   if (!absolute(wirecore.text(m.params, "cwd")) || servers == null || servers.kind != "list") {
     return deny(m, -32602, "Invalid params: session/new takes an absolute cwd and an mcpServers list")

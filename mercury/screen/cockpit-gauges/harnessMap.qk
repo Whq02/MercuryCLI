@@ -1,0 +1,19 @@
+let memo: string | null = null
+let memoed = false
+
+function harnessMapEnabled(): bool {
+  return !runtimePosture.isSessionMarkedNonInteractive() || (runtimePosture.canAnswerAsks() && runtimePosture.sessionKindOf() == "oculus")
+}
+
+function computeHarnessMapLines(): string[] uses shell {
+  return [prompts.harnessDiscoveryLine(flagRegistry.flagEnabled("MERCURY_HEALTH_CERT")), prompts.HARNESS_BANG_LINE]
+}
+
+door function getHarnessMapSection(): string | null uses shell {
+  if (memoed) {
+    return memo
+  }
+  memo = harnessMapEnabled() ? [prompts.HARNESS_MAP_HEADING, ...computeHarnessMapLines()].join("\n") : null
+  memoed = true
+  return memo
+}

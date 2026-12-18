@@ -64,3 +64,12 @@ src/engine/attachments/skillListingFormat.ts -> mercury/engine/attachments/skill
 src/engine/connector/workCounts.ts -> mercury/engine/connector/workCounts.qk
 src/engine/compaction/fold/hooks.ts -> mercury/engine/compaction/fold/hooks.qk
 src/engine/tasks/local-agent/agentMessage.ts -> mercury/engine/tasks/local-agent/agentMessage.qk
+src/engine/system-prompt/promptTier.ts -> mercury/engine/system-prompt/promptTier.qk
+src/engine/system-prompt/antiSycophancy.ts -> mercury/engine/system-prompt/antiSycophancy.qk
+src/engine/posture/runtimePosture.ts -> mercury/engine/posture/runtimePosture.qk
+src/engine/requestContext.ts -> mercury/engine/requestContext.qk
+src/engine/gitRules.ts -> mercury/engine/gitRules.qk
+src/engine/gitSettings.ts -> mercury/engine/gitSettings.qk
+src/engine/attributionText.ts -> mercury/engine/attributionText.qk
+src/engine/attachments/userContextReminder.ts -> mercury/engine/attachments/userContextReminder.qk
+src/engine/attachment-shapes/userContext.ts -> mercury/engine/attachment-shapes/userContext.qk

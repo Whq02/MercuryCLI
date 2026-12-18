@@ -43,3 +43,19 @@ function splitSystemPromptBlocks(systemPrompt: string[]): SystemPromptBlock[] {
   }
   return blocks
 }
+
+function appendSystemContext(systemPrompt: string[], context: string[][]): string[] {
+  if (recordedComposition.isWholeRecordedComposition(systemPrompt)) {
+    return systemPrompt
+  }
+  let projectLines: string[] = []
+  let sessionLines: string[] = []
+  for (const [name, value] of context) {
+    if (name == "gitRules") {
+      projectLines.push(`${name}: ${value}`)
+    } else {
+      sessionLines.push(`${name}: ${value}`)
+    }
+  }
+  return [...systemPrompt, projectLines.join("\n"), sessionLines.join("\n")].filter(segment => segment != "")
+}

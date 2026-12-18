@@ -1,0 +1,7 @@
+function gitRulesText(): string uses files, shell {
+  if (!gitSettings.shouldIncludeGitInstructions()) {
+    return ""
+  }
+  const attribution = attributionText.getAttributionTexts()
+  return [prompts.gitRulesHead(attribution.commit != ""), prompts.gitRulesCommit(attribution.commit), prompts.gitRulesGithub(bash.BASH_TOOL_NAME, attribution.pr)].join("\n\n")
+}

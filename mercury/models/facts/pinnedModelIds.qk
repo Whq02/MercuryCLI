@@ -1,0 +1,22 @@
+function readOverrides(): string[][] uses files, shell {
+  const raw = wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "pins")
+  if (raw == null || raw.kind != "map") {
+    return []
+  }
+  let filtered: string[][] = []
+  for (const [key, value] of raw.map) {
+    if (builtInModelTable.canonicalIdToKey(key) != null && value != null && value.kind == "string" && value.string != "") {
+      filtered.push([key, value.string])
+    }
+  }
+  return filtered
+}
+
+function resolveOverriddenModel(id: string): string uses files, shell {
+  for (const [canonicalId, overrideId] of readOverrides()) {
+    if (overrideId == id) {
+      return canonicalId
+    }
+  }
+  return id
+}

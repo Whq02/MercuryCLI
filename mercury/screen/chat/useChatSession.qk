@@ -1,13 +1,25 @@
-function initial(selector: string): dialog.Request uses shell, random, files {
-  return { model: selector, systemPrompt: defaultSystemPrompt.getSystemPrompt(null, processState.getSessionId()), history: [], tools: tools.catalogue(), maxOutput: 0, effort: "", querySource: processState.getIsNonInteractiveSession() ? "sdk" : "main_thread" }
+function bare(selector: string): dialog.Request uses shell, random, files {
+  return { model: selector, systemPrompt: [], history: [], tools: tools.catalogue(), maxOutput: 0, effort: "", querySource: processState.getIsNonInteractiveSession() ? "sdk" : "main_thread" }
 }
 
-function briefed(selector: string): dialog.Request uses shell, random, files {
+function initial(selector: string): dialog.Request uses shell, random, files, clock {
+  return composed(bare(selector), null)
+}
+
+function briefed(selector: string): dialog.Request uses shell, random, files, clock {
   const entry = lineage.page()
-  return { ...crew.offer(initial(selector)), systemPrompt: defaultSystemPrompt.getSystemPrompt(entry == "" ? null : entry, processState.getSessionId()) }
+  return composed(crew.offer(bare(selector)), entry == "" ? null : entry)
 }
 
-function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files {
+function composed(request: dialog.Request, entry: string | null): dialog.Request uses shell, random, files, clock {
+  let names: string[] = []
+  for (const tool of request.tools) {
+    names.push(tool.name)
+  }
+  return { ...request, systemPrompt: apiSystemAndToolSchema.appendSystemContext(defaultSystemPrompt.getSystemPrompt(names, request.model, entry), requestContext.getSystemContext()) }
+}
+
+function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock {
   return briefed(chatting.selector)
 }
 
@@ -24,9 +36,10 @@ function left(record: string, status: int) uses files, clock {
 
 function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
   shellTaskState.live("turn")
-  let request = crew.offer(initial(selector))
+  runtimePosture.markSessionNonInteractive("run", "")
+  let request = composed(crew.offer(bare(selector)), null)
   let session: chat.Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands), rules: "", fold: makeRequest.unrecorded() }
-  request.history.push({ role: "user", parts: [dialog.text(text)] })
+  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request.history, ""), dialog.text(text)] })
   makeRequest.opened(session, request.history)
   const status = agentLoop.answer(target, request, session, allowCommands)
   crew.close()
@@ -50,7 +63,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
     for (const raw of ended) {
       parts.push(dialog.text(prompts.backgroundFinished(raw)))
     }
-    request.history.push({ role: "user", parts: parts.concat(note.parts), at: clock.now() })
+    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request.history, ""), ...note.parts], at: clock.now() })
     makeRequest.opened(session, request.history)
     status = agentLoop.answer(target, request, session, allowed)
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {
@@ -64,6 +77,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
 }
 
 function single(target: route.Target, selector: string, allowCommands: bool, text: string, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets {
+  runtimePosture.markSessionNonInteractive("run", "")
   const opened = conversationRecovery.open(target, selector, allowCommands, record, setting)
   if (opened == null) {
     return 70

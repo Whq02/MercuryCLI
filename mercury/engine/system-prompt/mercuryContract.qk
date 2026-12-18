@@ -1,0 +1,33 @@
+const MERCURY_CONSTITUTION = prompts.MERCURY_CONSTITUTION
+const MERCURY_HEADLESS_CONSTITUTION = prompts.MERCURY_HEADLESS_CONSTITUTION
+const MERCURY_SHORT_MAIN = prompts.SYSTEM
+const MERCURY_SHORT_CREWMATE = prompts.MERCURY_SHORT_CREWMATE
+const MERCURY_SHORT_SCOUT = prompts.MERCURY_SHORT_SCOUT
+const MERCURY_CREWMATE_CONTRACT = prompts.mercuryCrewmateContract("a crewmate")
+
+type PromptLayerSet = "stock" | "replace" | "whole"
+
+type PromptLayers = { message: string }
+
+function mercuryCrewmateContract(seat: string): string {
+  return prompts.mercuryCrewmateContract(seat)
+}
+
+function promptLayerSet(): PromptLayerSet uses shell fails PromptLayers {
+  const raw = flagRegistry.flagEnv("MERCURY_PROMPT_LAYERS")
+  if (raw == null || raw == "") {
+    return "stock"
+  }
+  if (raw is PromptLayerSet) {
+    return raw
+  }
+  fail PromptLayers { message: `MERCURY_PROMPT_LAYERS=${raw} names no layer set (stock · replace · whole)` }
+}
+
+function promptReplacementText(): string uses files, shell fails PromptLayers {
+  const path = flagRegistry.flagEnv("MERCURY_PROMPT_REPLACE_FILE")
+  if (path == null || path == "") {
+    fail PromptLayers { message: `MERCURY_PROMPT_LAYERS=${promptLayerSet()} needs MERCURY_PROMPT_REPLACE_FILE to name the file whose text fills the slot` }
+  }
+  return files.read(path)
+}
