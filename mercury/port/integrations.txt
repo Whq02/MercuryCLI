@@ -170,7 +170,6 @@ src/integrations/extensions/health.ts -> mercury/integrations/extensions/extensi
 src/integrations/extensions/roster.ts -> mercury/integrations/extensions/extensionRoster.qk (catalogue updates wait on sources.ts; rosterSummary not ported yet)
 src/integrations/extensions/active.ts -> mercury/integrations/extensions/activeExtensions.qk
 src/integrations/extensions/install.ts -> mercury/integrations/extensions/extensionInstall.qk (setKindSwitch not ported yet)
-src/integrations/extensions/installConsent.ts -> mercury/integrations/extensions/installConsent.qk (the craft_install consent wrapper waits on mcp tool permissions)
 src/integrations/extensions/load/contributions.ts -> mercury/integrations/extensions/load/extensionContributions.qk
 src/integrations/extensions/load/commands.ts -> mercury/integrations/extensions/load/extensionCommands.qk
 src/integrations/extensions/load/hooks.ts -> mercury/integrations/extensions/load/extensionHooks.qk
@@ -178,24 +177,6 @@ src/integrations/extensions/load/servers.ts -> mercury/integrations/extensions/l
 src/integrations/extensions/bundled/index.ts -> mercury/integrations/extensions/bundled/bundledExtensions.qk
 src/integrations/extensions/bundled/payload.ts -> mercury/integrations/extensions/bundled/bundledContent.qk (folded: payloads packed at the port)
 src/integrations/extensions/bundled/content.generated.ts -> mercury/integrations/extensions/bundled/bundledContent.qk
-src/integrations/extensions/bundled/filmcraft/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/filmcraft/server/notices.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/filmcraft/server/filmcraft-cli.lock.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/filmcraft/server/install.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/filmcraft/server/filmcraft.lock.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/filmcraft/server/bridge.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/filmcraft/skills/filmcraft/SKILL.md -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/lightcraft/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/lightcraft/server/lightcraft.lock.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/lightcraft/server/install.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/lightcraft/server/bridge.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/lightcraft/server/lightcraft-cli.lock.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/lightcraft/skills/lightcraft/SKILL.md -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/photocraft/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/photocraft/server/photocraft.lock.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/photocraft/server/install.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/photocraft/server/bridge.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
-src/integrations/extensions/bundled/photocraft/skills/photocraft/SKILL.md -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
 src/integrations/extensions/bundled/computerpilot/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
 src/integrations/extensions/bundled/shared/install.d.mts -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
 src/integrations/extensions/bundled/shared/launch.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
@@ -289,14 +270,8 @@ src/integrations/ide/cppProjectProfile.ts -> mercury/integrations/ide/cppProject
 src/integrations/ide/cppBuild.ts -> mercury/integrations/ide/cppBuild.qk (configurePreset and configureConventional take the folder the call runs from, which today's reads from the session)
 src/integrations/ide/cppProject.ts -> mercury/integrations/ide/cppBuild.qk (folded: it only named cppProjectProfile's and cppBuild's functions)
 src/integrations/mcp/client/transports.ts -> mercury/integrations/mcp/client/mcpSse.qk (sseTransportFor and the SDK's SSE client: a kept reader job per stream, replies routed by id; the standalone GET stream streamable HTTP opens after initialized lives here too; buildStdioTransport is mcpClient.stdioLine, httpTransportFor mcpHttp; wsTransportFor and proxyTransportFor wait in mcpHttp.connect)
-src/integrations/lsp/godotLane.ts -> mercury/integrations/lsp/godotLane.qk (the bridge is this program's own hidden tcp-bridge verb)
-src/integrations/lsp/respawnEntry.ts -> mercury/integrations/lsp/godotLane.qk (folded: a bridge runs this program itself, so there is no entry script to find)
-src/integrations/ide/godotSession.ts -> mercury/integrations/ide/godotSession.qk (NotYet inside: with MERCURY_GODOT_TOOLS on inside a project, the editor's presence, its current scene and its errors wait for integrations/vulcan addonInstaller, editorPresence, instances and vulcanClient; classCache's SKIP_DIRS lives here)
-src/integrations/ide/blenderDebug.ts -> mercury/integrations/ide/blenderDebug.qk
-src/integrations/vulcan/godotConfigSection.ts -> mercury/integrations/vulcan/godotConfigSection.qk
-src/integrations/vulcan/vulcanGates.ts -> mercury/integrations/vulcan/vulcanGates.qk (NotYet inside: vulcanToolCatalogEnabled and godotToolWithholding, with MERCURY_GODOT_TOOLS on, wait for integrations/vulcan/portabilityHealth godotExecutablePresence)
 src/integrations/mcp/mcpServer.ts -> mercury/integrations/mcp/mcpServer.qk (mcp serve: initialize and the 2026 server/discover, tools/list and tools/call over stdio, each call through validateInput, the guards and the permission decision with no asks; a result's toolUseResult is the JSON today's writes from result.data)
-src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session; with MERCURY_GODOT_TOOLS on, the godot source's current editor scene waits for integrations/vulcan and shows as its source error)
+src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session)
 src/integrations/mcp/client/needsAuth.ts -> mercury/integrations/mcp/mcpAuth.qk (the needs-auth cache under the quicksilver home)
 src/integrations/mcp/serverConfigs.ts -> mercury/integrations/mcp/serverConfigs.qk (the claude.ai connectors join waits for integrations/mcp/anthropicConnectors; a server added is stored as written, less its scope)
 src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session)
