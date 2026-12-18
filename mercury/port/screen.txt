@@ -925,3 +925,5 @@ src/screen/extensions/board/SidePanes.tsx -> mercury/screen/extensions/board/ext
 src/screen/extensions/board/rowActions.ts -> mercury/screen/extensions/board/extensionRowActions.qk
 src/screen/boot-face/bootCardFacts.ts -> mercury/screen/boot-face/bootCardFacts.qk (subscribeCurrentProject's listeners have no twin: a screen reads currentProject as it paints, and a first chat's card forgets the cached project)
 src/screen/boot-face/splash/settingsLayerDeepLink.ts -> mercury/screen/boot-face/splash/settingsLayerDeepLink.qk
+src/screen/messages/transcriptMemory.ts -> mercury/screen/chat/CrewmateTranscript.qk (folded: each view's opened rows and place are the transcript swap's memories, 64 views kept)
+src/screen/messages/withheldThinkingDisclosure.ts -> mercury/screen/messages/Messages.qk (folded: the walk marks the row a withheld thought is disclosed on, the answer or else the work)
