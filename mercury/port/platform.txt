@@ -290,3 +290,4 @@ src/platform/node-runtime/compileCachePrune.ts -> not needed: as compileCachePat
 src/platform/node-runtime/win32Console.ts -> not needed: the shell door sets the command's own console to UTF-8 (chcp 65001) on Windows
 src/platform/product/bundledAsset.ts -> not needed: an asset is carried in the binary and read with carried(...)
 src/platform/product/legalNotice.ts -> not needed: nothing reads it, today's included
+src/platform/host-os/words.ts -> mercury/platform/host-os/words.qk (brushPackRemedyWords names today's build scripts for a pack this build does not carry, so it is left out with the brush engine)

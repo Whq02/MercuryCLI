@@ -12,3 +12,117 @@ door function platformKernelLine(): string uses files, shell {
   }
   return kernel
 }
+
+const WINGET_PACKAGE = regex.compile("[/\\\\]WinGet[/\\\\]Packages[/\\\\]MercuryCLI\\.MercuryCLI_[^/\\\\]+[/\\\\]", "i")
+
+type ErrorHint = { pattern: string, words: string }
+
+type RemovalCommands = { inspect: string, remove: string }
+
+function windows(): bool uses files {
+  return files.system() == "windows"
+}
+
+function platformDisplayName(): string uses files {
+  return match (files.system()) {
+    "macos" => "macOS",
+    "windows" => "Windows",
+    "linux" => "Linux",
+    _ => files.system()
+  }
+}
+
+function systemBashLabel(): string uses files {
+  return windows() ? "an installed bash" : "the system's bash"
+}
+
+function clearEnvVarCommandWords(varName: string): string uses files {
+  return windows() ? `clear ${varName} (PowerShell: Remove-Item Env:\\${varName} \u{b7} cmd: set ${varName}=)` : `unset ${varName}`
+}
+
+function portListenerLookupCommand(port: int): string uses files {
+  return windows() ? `netstat -ano | findstr :${port}` : `lsof -ti:${port} -sTCP:LISTEN`
+}
+
+function editorNotConfiguredWords(filePath: string): string uses files {
+  return windows() ? `written to ${filePath} \u{2014} set EDITOR (or VISUAL) to open it` : `written to ${filePath} \u{2014} set $EDITOR to open it`
+}
+
+function homeRepoRemovalCommands(insideSegments: string[], onWindows: bool): RemovalCommands {
+  if (onWindows) {
+    const segments = ["$env:USERPROFILE"].concat(insideSegments.map(s => `'${s}'`))
+    const folder = insideSegments.length == 0 ? "$env:USERPROFILE" : `([IO.Path]::Combine(${segments.join(", ")}))`
+    return { inspect: `git -C ${folder} log --oneline`, remove: `Remove-Item -Recurse -Force ([IO.Path]::Combine(${segments.concat(["'.git'"]).join(", ")}))` }
+  }
+  const folder = insideSegments.length == 0 ? "\"$HOME\"" : `"$HOME/${insideSegments.join("/")}"`
+  return { inspect: `git -C ${folder} log --oneline`, remove: `rm -rf ${folder.slice(0, folder.length - 1)}/.git"` }
+}
+
+function quoteResumeTitleForShell(title: string): string uses files {
+  if (windows()) {
+    return `'${powershellLiteral.escapeForPowershellSingleQuotes(title)}'`
+  }
+  let out = ""
+  for (const ch of title) {
+    if (ch == "\\" || ch == "\"") {
+      out += `\\${ch}`
+    } else if (ch == "$" || ch == "`" || ch == "!") {
+      out += `"'${ch}'"`
+    } else {
+      out += ch
+    }
+  }
+  return `"${out}"`
+}
+
+function ollamaProbeCommandWords(platform: string, apps: string[], bins: string[], brewWords: string, windowsExe: string): string {
+  return match (platform) {
+    "darwin" => `which ollama \u{b7} ls ${apps.join(" ")}${brewWords}`,
+    "linux" => `which ollama \u{b7} systemctl status ollama \u{b7} ls ${bins.join(" ")}${brewWords}`,
+    "win32" => `where ollama \u{b7} dir "${windowsExe}"`,
+    _ => "which ollama"
+  }
+}
+
+function mercuryInstallUpdateCommand(invokedPath: string, platform: string): string {
+  if (platform == "win32" && regex.test(WINGET_PACKAGE, invokedPath)) {
+    return "winget upgrade MercuryCLI.MercuryCLI"
+  }
+  return platform == "win32" ? "irm https://mercury-cli.ai/install.ps1 | iex" : "curl -fsSL https://mercury-cli.ai/install.sh | sh"
+}
+
+function gdbInstallHintWords(platform: string): string {
+  return platform == "win32" ? "install gdb 14+ from MSYS2 (pacman -S mingw-w64-ucrt-x86_64-gdb) \u{2014} the first release with the native -i=dap interpreter" : "install gdb 14+ (the first release with the native -i=dap interpreter)"
+}
+
+function desktopGrantWordsForPlatform(platform: string): string {
+  return match (platform) {
+    "darwin" => "allow your terminal application under System Settings \u{2192} Privacy & Security \u{2192} Screen Recording and \u{2192} Accessibility, then restart the terminal application",
+    "win32" => "run Mercury from an interactive desktop session (not a service, not a locked desktop); input into an elevated window needs an elevated terminal",
+    _ => "an X11 session with DISPLAY set; Wayland sessions are refused"
+  }
+}
+
+function modelBankCandidateWords(): string uses files {
+  return windows() ? "~\\mercury-model-bank or ~\\models" : "~/mercury-model-bank, ~/models, /Volumes/*/mercury-model-bank or /mnt/*/mercury-model-bank"
+}
+
+function selectPlatformRemedy(remedy: string, remedyWin32: string | null): string uses files {
+  return windows() ? remedyWin32 ?? remedy : remedy
+}
+
+function accessDeniedErrorHint(platform: string): ErrorHint {
+  return platform == "win32" ? { pattern: "\\bEACCES\\b|\\bEPERM\\b|\\bEBUSY\\b", words: "file in use: on Windows another program often holds a brief lock (antivirus, search indexer, or open handle). Mercury retried; if it persists, close the holder or exclude the folder from real-time scanning" } : { pattern: "\\bEACCES\\b|\\bEPERM\\b", words: "permission denied \u{2014} check file modes/ownership" }
+}
+
+function ffmpegInstallCommandWords(): string uses files {
+  return match (files.system()) {
+    "macos" => "brew install ffmpeg",
+    "windows" => "winget install ffmpeg",
+    _ => "apt install ffmpeg"
+  }
+}
+
+function credentialStoreWaitNote(platform: string): string {
+  return platform == "win32" ? "checking the credential store and managed settings\u{2026}" : "checking the system keychain and managed settings\u{2026}"
+}
