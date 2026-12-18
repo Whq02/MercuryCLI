@@ -144,16 +144,16 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
         if (checked.problem != "") {
           return dialog.result(part.id, cut(prompts.toolUseError(`${checked.problem}${schemaNotSentHint.buildSchemaNotSentHint(t, history, offered, model) ?? ""}`)), true)
         }
-        const refused = guardRefusal(part, checked.value, seat, offered, history)
-        if (refused != null) {
-          return refused
-        }
         const validate = t.validateInput
         if (validate != null) {
           const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history })
           if (invalid != "") {
             return dialog.result(part.id, cut(prompts.toolUseError(invalid)), true)
           }
+        }
+        const refused = guardRefusal(part, checked.value, seat, offered, history)
+        if (refused != null) {
+          return refused
         }
         return toolHooks.around(part, checked.value, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, checked.value, given, { id: part.id, seat, allowed, target, model, offered, history }, keeps, changed))
       } catch (e: json.BadJson) {

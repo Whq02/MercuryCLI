@@ -244,7 +244,7 @@ function edit(raw: Input, use: tool.Use, checking: bool): Edited uses files, net
     fileHistory.fileHistoryTrackEdit(expandedPath, use.id)
   }
   let sameCall: readKnowledge.Knowledge | null = null
-  if (fileExists && mode != "append") {
+  if (!checking && fileExists && mode != "append") {
     sameCall = sameCallKnowledge(seat, given, mode, expandedPath, content)
   }
   const plan = planEdit({ ...given, hunks: hunkInput, expected_anchor: hunkAnchor }, mode, content, meta.rawContent, expandedPath, fileExists)

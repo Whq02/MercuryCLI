@@ -301,10 +301,12 @@ function readRunsUnasked(seat: string, path: string): bool uses files, shell, cl
   let fields: Map<string, json.Value> = new Map()
   fields.set("file_path", { kind: "string", string: path })
   const input: json.Value = { kind: "map", map: fields }
-  const call: wrapper.Call = { tool: tool.permissionView(ReadTool.TOOL, "", seat), input, toolUseID: "", seat, agentType: seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(seat) }
-  const decision = decisionDoor.hasPermissionsToUseTool(call, permissionDoor.toolPermissionContext)
+  const decision = engine.decideToolPermission(tool.permissionView(ReadTool.TOOL, "", seat), input, permissionDoor.toolPermissionContext, seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(seat)).decision
+  if (decision == null || decision.behavior != "allow") {
+    return false
+  }
   const reason = decision.decisionReason
-  if (decision.behavior != "allow" || (reason != null && reason.type == "bypassedAsk")) {
+  if (reason != null && reason.type == "bypassedAsk") {
     return false
   }
   const scope = hookFire.scopeOf(seat)

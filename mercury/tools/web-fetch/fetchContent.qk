@@ -237,7 +237,7 @@ function blankPage(): FetchedContent {
 }
 
 function attempt(target: route.Target, userPrompt: string, querySource: string): string uses files, shell, screen, network, clock, random, secrets fails Unanswered {
-  const request: dialog.Request = { model: target.model, systemPrompt: [], history: [{ role: "user", parts: [dialog.text(userPrompt)] }], tools: [], maxOutput: 0, effort: "", querySource, enablePromptCaching: false, thinking: "disabled" }
+  const request: dialog.Request = { model: target.model, systemPrompt: [], history: [{ role: "user", parts: [dialog.text(userPrompt)] }], tools: [], maxOutput: 0, effort: "", querySource, enablePromptCaching: false, thinking: "" }
   const reply = sideQuestion.sent(target, request)
   const text = sideQuestion.textOf(reply)
   if (jsSpace.trim(text) == "") {
