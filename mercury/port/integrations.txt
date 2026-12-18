@@ -263,7 +263,7 @@ src/integrations/extensions/load/keybindings.ts -> mercury/integrations/extensio
 src/integrations/extensions/load/language.ts -> mercury/integrations/extensions/load/extensionLanguage.qk
 src/integrations/ide/ideTransaction.ts -> mercury/integrations/ide/ideTransaction.qk
 src/integrations/ide/txAutoCapture.ts -> mercury/integrations/ide/txAutoCapture.qk (captures run in the call that caused them, so there is no lane to queue in)
-src/integrations/ide/pythonProject.ts -> mercury/integrations/ide/pythonProject.qk (findPythonProjectRoot only; the interpreter probe, test files and the profile are not ported yet)
+src/integrations/ide/pythonProject.ts -> mercury/integrations/ide/pythonProject.qk (the debugger provenance is read from the folded debugpy resolver in dapAdapters; no Python ships inside quicksilver, so no bundled candidate)
 src/integrations/mcp/membership.ts -> mercury/integrations/mcp/membership.qk
 src/integrations/mcp/toolsAnswer.ts -> mercury/integrations/mcp/toolsAnswer.qk
 src/integrations/mcp/mercuryServerConfig.ts -> mercury/integrations/mcp/mercuryServerConfig.qk
@@ -274,3 +274,4 @@ src/integrations/media-video/minimax.ts -> mercury/integrations/media-video/mini
 src/integrations/media-video/generate.ts -> mercury/integrations/media-video/videoGenerate.qk (built against MiniMax's live docs of 2026-12-18: each of the seven H3 models is held to its own resolutions, MiniMax-H3 takes 480P, MiniMax-H3-Max and -Max-Turbo take 1080P and extra.prompt_expansion_mode)
 src/integrations/media-video/ffmpeg.ts -> mercury/integrations/media-video/ffmpeg.qk (ffmpegInstallCommand comes with its one reader, voice's file transcripts)
 src/integrations/video-shapes/types.ts -> mercury/integrations/video-shapes/videoShapes.qk
+src/integrations/ide/childSettle.ts -> mercury/integrations/ide/childSettle.qk (the run is a shell door child read to its end or its limit; an interrupted call is stopped with its job)
