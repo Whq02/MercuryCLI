@@ -126,9 +126,10 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/set_mode": return setMode(asked.params)
     case "session/leave": return leave()
     case "session/quiesce": return quiesce(asked.params)
+    case "session/file_restore": return controlHandlers.handleFileRestoreSession(asked.params)
   }
   const refusal = wireErrors.methodNotFound(method)
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/set_model", "session/set_effort", "session/set_mode", "session/leave", "session/quiesce"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "session/set_model", "session/set_effort", "session/set_mode", "session/leave", "session/quiesce", "session/file_restore"]

@@ -1,0 +1,50 @@
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function refusedRewind(mode: string, refusal: string, detail: string): json.Value {
+  return { kind: "map", map: { outcome: str("refused"), mode: str(mode), refusal: str(refusal), detail: str(detail) } }
+}
+
+function operatorTurnIn(record: string, messageId: string): bool uses files {
+  for (const turn of transcriptReader.history(record)) {
+    if (turn.role == "user" && turn.id == messageId) {
+      return true
+    }
+  }
+  return false
+}
+
+function handleFileRestoreSession(params: json.Value): json.Value uses files, shell, clock, random {
+  const live = runnerPorts.state()
+  if (live.inFlight) {
+    return refusedRewind("code", "turn-active", "a turn is running in this session — press esc to stop it, then /rewind again")
+  }
+  if (!fileHistory.fileHistoryEnabled()) {
+    return refusedRewind("code", "capture-off", "file checkpoints are off for this session")
+  }
+  const id = wirecore.text(params, "user_message_id")
+  const undo = wirecore.text(params, "action") == "undo"
+  const standing = fileHistory.fileHistoryState().rewindUndo
+  if (undo && (standing == null || standing.messageId != id)) {
+    return refusedRewind("code", "no-checkpoint", "there is no rewind to undo before this prompt")
+  }
+  if (!undo && (live.record == "" || !operatorTurnIn(live.record, id))) {
+    return refusedRewind("code", "not-found", "that point is not in this session's conversation")
+  }
+  const dry = wirecore.at(params, "dry_run")
+  const dryRun = dry != null && dry.kind == "bool" && dry.bool
+  const path = wirecore.text(params, "file_path")
+  const result = fileHistory.fileHistoryRestore(id, { dryRun, ownerKey: `rewind:${id}`, seat: "", filePath: undo || path == "" ? null : path, undo })
+  if (!result.ok) {
+    return refusedRewind("code", result.kind == "" ? "restore-failed" : result.kind, result.detail)
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("outcome", str(result.changed.length == 0 ? "noop" : "applied"))
+  out.set("mode", str("code"))
+  if (result.dryRun) {
+    out.set("dry_run", { kind: "bool", bool: true })
+  }
+  out.set("code", { kind: "map", map: { files_changed: { kind: "list", list: result.changed.map(p => str(p)) }, insertions: { kind: "int", int: result.insertions }, deletions: { kind: "int", int: result.deletions } } })
+  return { kind: "map", map: out }
+}
