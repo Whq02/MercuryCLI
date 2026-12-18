@@ -2832,6 +2832,7 @@ function imageLimitWords(family: string, parts: string, doc: string): string { r
 const IMAGE_BUFFER_EMPTY = "Image resizing failed: the image buffer is empty."
 function imageUndecodable(size: string, base64: string, limits: string): string { return `The image is ${size} (${base64} as base64), over ${limits}, and its format could not be decoded here to shrink it.` }
 function imageSizeWords(width: int, height: int, size: string, base64: string): string { return `${width}x${height} px, ${size} (${base64} as base64)` }
+function imageSmallestOver(sizeWords: string, width: int, height: int, kind: string, limits: string): string { return `The image is ${sizeWords}; even the smallest encoding tried (${width}x${height} px ${kind}) is over ${limits}.` }
 function imageNotReencoded(sizeWords: string, limits: string, reason: string): string { return `The image is ${sizeWords}, over ${limits}, and it could not be re-encoded here.${reason == "" ? "" : ` ${reason}.`}` }
 function notBuiltYet(what: string): string { return `not built yet \u{2014} waits for ${what}` }
 function imageCompressionFailed(size: string, budget: string): string { return `Image compression failed: the image is ${size} and no encoding tried fit the ${budget} read budget (the Read tool's token budget, not a provider limit). Supply a smaller image or a smaller budget.` }

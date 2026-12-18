@@ -12,7 +12,7 @@ src/platform/host-os/programs.ts -> mercury/platform/host-os/programs.qk
 src/platform/images/imagePath.ts -> mercury/platform/images/imagePath.qk
 src/platform/images/imageProcessorJs.ts -> mercury/platform/images/imageProcessorJs.qk (NotYet inside)
 src/platform/images/imageResizer.ts -> mercury/platform/images/imageResizer.qk (sizing, compression and captions; re-encoding waits on the image processor; the request-wide fit, fitImagesToRequestCap and clampToolResultImageBlocks, not ported yet)
-src/platform/images/imageStore.ts -> mercury/platform/images/imageStore.qk (NotYet inside)
+src/platform/images/imageStore.ts -> mercury/platform/images/imageStore.qk (the stored-image blocks for a request: readStoredImageRefsInBlocks; the walk over messages is the request's)
 src/platform/logs/debugLog.ts -> mercury/platform/logs/debugLog.qk
 src/platform/logs/debugFilter.ts -> mercury/platform/logs/debugFilter.qk
 src/platform/primitives/hash.ts -> mercury/platform/primitives/hash.qk
@@ -176,7 +176,7 @@ src/platform/text/hiddenCharacterFindings.ts -> mercury/platform/text/hiddenChar
 src/platform/text/unicodeSanitization.ts -> mercury/platform/text/unicodeSanitization.qk
 src/platform/text/hyperlink.ts -> mercury/platform/text/hyperlink.qk
 src/platform/environment/agyRunGeneration.ts -> mercury/platform/environment/agyRunGeneration.qk
-src/platform/images/imageProcessor.ts -> mercury/platform/images/imageProcessor.qk (today's native road: PNG, GIF and BMP decoded, a lanczos3 fit inside, PNG and palette PNG written; JPEG waits on the language's jpeg library, WebP on a decoder and encoder)
+src/platform/images/imageProcessor.ts -> mercury/platform/images/imageProcessor.qk (today's native road: PNG, GIF, BMP and JPEG decoded, a lanczos3 fit inside, PNG, palette PNG and JPEG written; WebP waits on a decoder and encoder)
 src/platform/images/imagePackArm.ts -> not needed: it arms sharp's native pack, and the processor here is in the binary
 src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectConsent.qk (projectConsentFolder; the consent records come with settings)
 src/platform/files/sqliteTargetPreview.ts -> mercury/platform/files/sqliteTargetPreview.qk (rich targets and the container bound; the SQLite half waits on a SQLite engine)

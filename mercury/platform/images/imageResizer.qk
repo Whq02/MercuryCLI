@@ -144,6 +144,12 @@ function decoded(source: string): imageProcessor.Pixels fails NotYet {
   return image
 }
 
+function floored(width: int, height: int, factor: float): Size {
+  const w: float = width
+  const h: float = height
+  return { width: math.max(1, Math.floor(w * factor)), height: math.max(1, Math.floor(h * factor)) }
+}
+
 function scaled(width: int, height: int, factor: float): Size {
   const w: float = width
   const h: float = height
@@ -246,14 +252,18 @@ function maybeResizeAndDownsampleImageBuffer(imageBuffer: string, originalSize: 
   let candidates: { target: Size | null, encoding: Encoding }[] = []
   if (fitted != null) {
     candidates.push({ target: fitted, encoding: { kind: "source", palette: false, quality: 0 } })
-  } else {
-    candidates.push({ target: null, encoding: { kind: "png", palette: false, quality: 0 } })
   }
+  candidates.push({ target: fitted, encoding: { kind: "png", palette: true, quality: 0 } })
+  candidates.push({ target: fitted, encoding: { kind: "jpeg", palette: false, quality: 80 } })
+  candidates.push({ target: fitted, encoding: { kind: "jpeg", palette: false, quality: 60 } })
+  candidates.push({ target: fitted, encoding: { kind: "jpeg", palette: false, quality: 40 } })
   const factors: float[] = [0.75, 0.5, 0.35, 0.25, 0.15]
   for (const factor of factors) {
-    candidates.push({ target: scaled(baseWidth, baseHeight, factor), encoding: { kind: "png", palette: false, quality: 0 } })
+    const target = floored(baseWidth, baseHeight, factor)
+    candidates.push({ target, encoding: { kind: "png", palette: true, quality: 0 } })
+    candidates.push({ target, encoding: { kind: "jpeg", palette: false, quality: 60 } })
   }
-  candidates.push({ target: { width: math.max(1, baseWidth / 10), height: math.max(1, baseHeight / 10) }, encoding: { kind: "png", palette: false, quality: 0 } })
+  candidates.push({ target: floored(baseWidth, baseHeight, 0.1), encoding: { kind: "jpeg", palette: false, quality: 30 } })
   let firstError = ""
   let image: imageProcessor.Pixels = { width: 0, height: 0, rgba: [] }
   try {
@@ -262,9 +272,15 @@ function maybeResizeAndDownsampleImageBuffer(imageBuffer: string, originalSize: 
     firstError = e.asked
     candidates = []
   }
+  let producedAny = false
+  let lastTried: Size = { width: dims.width, height: dims.height }
+  let lastKind = "PNG"
   for (const candidate of candidates) {
     try {
       const produced = attempt(image, sourceSubtype, candidate.target, candidate.encoding)
+      producedAny = true
+      lastTried = candidate.target ?? { width: dims.width, height: dims.height }
+      lastKind = candidate.encoding.kind == "jpeg" ? "JPEG" : "PNG"
       if (produced.length <= caps.rawBytes) {
         const outHeader = imageProcessorJs.imageDimensionsFromHeader(produced)
         const target = candidate.target
@@ -279,7 +295,10 @@ function maybeResizeAndDownsampleImageBuffer(imageBuffer: string, originalSize: 
     }
   }
   const sizeWords = prompts.imageSizeWords(dims.width, dims.height, textFormat.formatFileSize(imageBuffer.length), textFormat.formatFileSize(base64LengthOf(imageBuffer.length)))
-  fail ImageResizeError { message: prompts.imageNotReencoded(sizeWords, limitWords(caps, role), firstError) }
+  if (!producedAny) {
+    fail ImageResizeError { message: prompts.imageNotReencoded(sizeWords, limitWords(caps, role), firstError) }
+  }
+  fail ImageResizeError { message: prompts.imageSmallestOver(sizeWords, lastTried.width, lastTried.height, lastKind, limitWords(caps, role)) }
 }
 
 function compressImageBuffer(imageBuffer: string, maxBytes: int, originalMediaType: string): Compressed fails ImageResizeError {
