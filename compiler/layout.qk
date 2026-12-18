@@ -203,6 +203,7 @@ function direct(): string[] {
     "0 files.unlock(int): void call rt_fileops.unlock",
     "0 shell.asked(): string|null call rt_heldprocess.asked",
     "0 shell.setenv(string, string|null): void call rt_args.set",
+    "0 shell.secrets(): string[] call rt_os.kept",
     "0 system.open(string): int raise rt_native.missing call rt_native.open",
     "0 system.find(int, string): int raise rt_native.missing second call rt_native.find",
     "0 system.call(int, string, int[]): int call rt_native.ints",

@@ -1270,6 +1270,10 @@ function handed(h: int, name: int): int {
   return rt_posixstore.handed(h, name)
 }
 
+function kept(h: int): int {
+  return rt_posixstore.names(h)
+}
+
 function pointers(): int {
   const image = rt_native.image()
   let at = image + 32

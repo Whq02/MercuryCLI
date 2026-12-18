@@ -369,7 +369,8 @@ function handover(mut t: schema.Tree, mut b: schema.Table, options: int) {
   const vars = entry(t, options, " env ")
   const tok = t.nodes[names].tok
   const shell = ast.add(t, tag.NAME, "shell", tok, t.emptyKids)
-  const call = vars < 0 ? ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "handed", tok, [shell]), names]) : ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "handing", tok, [shell]), vars, names])
+  const all = t.nodes[names].tag == tag.BOOL_LIT ? "All" : ""
+  const call = vars < 0 ? ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "handed" + all, tok, [shell]), names]) : ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "handing" + all, tok, [shell]), vars, names])
   let rest: int[] = []
   for (const each of t.nodes[options].kids) {
     const held = t.nodes[each].kids[0]

@@ -33,6 +33,14 @@ function handed(names: string[]): Map<string, string> uses shell {
   return handing(shell.environ(), names)
 }
 
+function handingAll(env: Map<string, string>, on: bool): Map<string, string> uses shell {
+  return on ? handing(env, shell.secrets()) : env
+}
+
+function handedAll(on: bool): Map<string, string> uses shell {
+  return handingAll(shell.environ(), on)
+}
+
 type Output = { code: int, stdout: string, stderr: string }
 
 type TimedOutput = { code: int, stdout: string, stderr: string, timedOut: bool }

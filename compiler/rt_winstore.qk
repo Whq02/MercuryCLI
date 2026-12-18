@@ -129,6 +129,16 @@ function variable(h: int, name: int, take: bool): int {
   return text
 }
 
+function names(h: int): int {
+  const found = rt_list.make(h, 1, 4)
+  const list = load(h + layout.ENVIRONMENT)
+  for (let i = 0; list != 0 && i + 1 < load(list + layout.LENGTH); i += 2) {
+    const name = rt_list.get(list, i)
+    rt_list.push(h, found, rt_text.from(h, name + layout.TEXT, load(name + layout.LENGTH)))
+  }
+  return found
+}
+
 function handed(h: int, name: int): int {
   const known = kept(h, name)
   return known != 0 ? rt_text.from(h, known + layout.TEXT, load(known + layout.LENGTH)) : variable(h, name, false)

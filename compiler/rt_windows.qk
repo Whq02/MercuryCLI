@@ -1561,6 +1561,10 @@ function handed(h: int, name: int): int {
   return rt_winstore.handed(h, name)
 }
 
+function kept(h: int): int {
+  return rt_winstore.names(h)
+}
+
 function library(h: int, name: int): int {
   return syscall(LOAD_LIBRARY, name, 0, 0, 0, 0, 0)
 }
