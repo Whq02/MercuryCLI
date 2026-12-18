@@ -1,0 +1,17 @@
+type TranscriptStoreHealth = { failing: bool, sentence: string | null }
+
+failure StoreUnwritable { words: string }
+
+let storeHealth: TranscriptStoreHealth = { failing: false, sentence: null }
+
+door function setStoreHealth(next: TranscriptStoreHealth) {
+  storeHealth = next
+}
+
+door function transcriptStoreHealth(): TranscriptStoreHealth {
+  return storeHealth
+}
+
+function describeTranscriptStoreFailure(filePath: string, raw: string): string uses files {
+  return `the session transcript store is unwritable (${paths.dirname(filesPath.style(), filePath)}): ${raw}. Repair the directory, or run with --ephemeral to skip transcripts for this run.`
+}

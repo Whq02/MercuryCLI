@@ -1,15 +1,22 @@
 const PREFIX = "{\"annotations\":{\"historyPart\":1,"
 const HEADER_MAX = 2048
 
-type HistoryExtent = { path: string, before: int, start: int, end: int }
+const EVERYTHING = 9223372036854775807
 
-function historyPartDir(file: string): string {
-  const name = paths.basename("posix", file)
-  return paths.join("posix", paths.dirname("posix", file), `${name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name}/history`)
+type HistoryExtent = { path: string, before: int, start: int, end: int, boundary?: string }
+
+type HistoryIndexRow = { id: string, uuid: string | null, offset: int, length: int, mirrorUuid: string | null }
+
+failure InvalidHistory { path: string }
+
+function historyPartDir(file: string): string uses files {
+  const style = filesPath.style()
+  const name = paths.basename(style, file)
+  return paths.join(style, paths.join(style, paths.dirname(style, file), name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name), "history")
 }
 
-function sealedFile(file: string, end: int): string {
-  return paths.join("posix", historyPartDir(file), `${end}.jsonl`)
+function sealedFile(file: string, end: int): string uses files {
+  return paths.join(filesPath.style(), historyPartDir(file), `${end}.jsonl`)
 }
 
 function historyHead(file: string): HistoryExtent uses files {
@@ -38,10 +45,11 @@ function historyHead(file: string): HistoryExtent uses files {
   const row = wirecore.at(header, "annotations")
   const before = wirecore.number(row, "before")
   const carry = wirecore.number(row, "carry")
-  if (before < 1 || carry < 0 || carry > size - nl - 1 || wirecore.at(row, "boundary") == null) {
+  const boundary = wirecore.text(row, "boundary")
+  if (before < 1 || carry < 0 || carry > size - nl - 1 || boundary == "") {
     return plain
   }
-  return { path: file, before, start: nl + 1 + carry, end: size }
+  return { path: file, before, start: nl + 1 + carry, end: size, boundary }
 }
 
 function sealedExtents(head: HistoryExtent): HistoryExtent[] uses files {
@@ -89,6 +97,93 @@ function historyRange(head: HistoryExtent, start: int, end: int): string uses fi
     }
   }
   return out
+}
+
+function missingHistoryPart(file: string): string | null uses files {
+  const head = historyHead(file)
+  const sealed = sealedExtents(head)
+  const oldest = sealed.length > 0 ? sealed[0].before : head.before
+  return oldest > 0 ? sealedFile(file, oldest) : null
+}
+
+function historyLines(file: string, from: int, until: int, visit: (line: string) => bool) uses files fails HistoryChanged | files.NotFound | files.Denied {
+  const head = historyHead(file)
+  const extents = from < head.before ? [...sealedExtents(head), head] : [head]
+  for (const extent of extents) {
+    const start = extent.start + max(0, from - extent.before)
+    const end = min(extent.end, extent.start + min(until, EVERYTHING - extent.start) - extent.before)
+    if (start >= end) {
+      continue
+    }
+    if (extent.path != head.path && files.stat(extent.path).size != extent.end) {
+      fail HistoryChanged { path: extent.path }
+    }
+    if (transcriptBytes.transcriptLineBytes(extent.path, start, end, visit)) {
+      return
+    }
+  }
+}
+
+function allHistoryLines(file: string, visit: (line: string) => bool) uses files fails HistoryChanged | files.NotFound | files.Denied {
+  historyLines(file, 0, EVERYTHING, visit)
+}
+
+function historyLinesBackwards(file: string, visit: (line: string) => bool) uses files fails HistoryChanged | files.NotFound | files.Denied {
+  const head = historyHead(file)
+  if (transcriptBytes.transcriptLinesInReverse(file, head.start, head.end, -1, visit)) {
+    return
+  }
+  for (const extent of sealedExtents(head).reverse()) {
+    if (files.stat(extent.path).size != extent.end) {
+      fail HistoryChanged { path: extent.path }
+    }
+    if (transcriptBytes.transcriptLinesInReverse(extent.path, extent.start, extent.end, -1, visit)) {
+      return
+    }
+  }
+}
+
+function historyIndex(extent: HistoryExtent): HistoryIndexRow[] uses files fails InvalidHistory | files.NotFound | files.Denied {
+  const path = `${extent.path}.index`
+  let rows: HistoryIndexRow[] = []
+  let header = true
+  let bad = false
+  transcriptBytes.transcriptLineBytes(path, 0, files.stat(path).size, line => {
+    if (header) {
+      header = false
+      return false
+    }
+    const row = wirecore.parse(line.trim())
+    if (row == null || row.kind != "list" || row.list.length < 4) {
+      bad = true
+      return true
+    }
+    const cells = row.list
+    const id = cells[0]
+    const uuid = cells[1]
+    const offset = cells[2]
+    const length = cells[3]
+    const mirror = cells[4] ?? null
+    if (id == null || id.kind != "string" || (uuid != null && uuid.kind != "string") || offset == null || offset.kind != "int" || length == null || length.kind != "int" || offset.int < extent.start || length.int < 1 || length.int > extent.end - offset.int) {
+      bad = true
+      return true
+    }
+    rows.push({ id: id.string, uuid: uuid != null && uuid.kind == "string" ? uuid.string : null, offset: offset.int, length: length.int, mirrorUuid: mirror != null && mirror.kind == "string" ? mirror.string : null })
+    return false
+  })
+  if (bad) {
+    fail InvalidHistory { path }
+  }
+  return rows
+}
+
+type HistoryTail = { text: string, skipped: int }
+
+function historyTail(file: string, limit: int): HistoryTail uses files {
+  const head = historyHead(file)
+  const size = head.before + head.end - head.start
+  const skipped = max(0, size - limit)
+  return { text: historyRange(head, skipped, size), skipped }
 }
 
 type OwnedHistory = { dir: string, files: string[], bytes: int }

@@ -1,0 +1,17 @@
+let told: Set<string> = new Set()
+
+door function firstTelling(missing: string): bool {
+  if (told.has(missing)) {
+    return false
+  }
+  told.add(missing)
+  return true
+}
+
+function untoldMissingHistoryLines(record: string): string[] uses files {
+  const missing = historyParts.missingHistoryPart(record)
+  if (missing == null || !firstTelling(missing)) {
+    return []
+  }
+  return [`Older history of this session is not on this computer (history/${paths.basename(filesPath.style(), missing)}). The session goes on from its last fold; what came before cannot be reopened.`]
+}

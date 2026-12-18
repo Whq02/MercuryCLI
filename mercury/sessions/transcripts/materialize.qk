@@ -1,0 +1,59 @@
+function transcriptMessageIndex(path: string, uuid: string): int uses files {
+  let index = 0
+  let found = -1
+  let first = true
+  let refused = false
+  historyParts.allHistoryLines(path, line => {
+    const decoded = transcriptDecode.decodeTranscriptBuffer(line)
+    if (first && decoded.refusal != "") {
+      refused = true
+      return true
+    }
+    if (decoded.refusal != "" || decoded.invalid.length > 0 || decoded.entries.length > 0) {
+      first = false
+    }
+    for (const entry of decoded.entries) {
+      if (rowGraph.uuidOf(entry) == uuid) {
+        found = index
+        return true
+      }
+      index += 1
+    }
+    return false
+  }) catch {
+    return -1
+  }
+  return refused ? -1 : found
+}
+
+function materializationDigest(fold: json.Value): string {
+  let out: string[] = []
+  feed(fold, out)
+  return hash.sha256Hex(out.join(""))
+}
+
+function feed(value: json.Value, mut out: string[]) {
+  if (value != null && value.kind == "list") {
+    out.push("[")
+    for (let i = 0; i < value.list.length; i += 1) {
+      if (i > 0) {
+        out.push(",")
+      }
+      feed(value.list[i], out)
+    }
+    out.push("]")
+  } else if (value != null && value.kind == "map") {
+    const keys = [...value.map.keys()].sort()
+    out.push("{")
+    for (let i = 0; i < keys.length; i += 1) {
+      if (i > 0) {
+        out.push(",")
+      }
+      out.push(`${json.stringify(keys[i])}:`)
+      feed(value.map.get(keys[i]) ?? null, out)
+    }
+    out.push("}")
+  } else {
+    out.push(json.stringify(value))
+  }
+}
