@@ -30,16 +30,16 @@ type Stream = {
 
 type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string, framed: bool, headers: Map<string, string> }
 
-function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, road: anthropicClient.Road): Stream uses clock, network, random, secrets {
-  return begin(r, target, headers, limitMs, sender, target.family != "local" && target.port == 443 && same(route.resolve(target.family, r.model), target), road)
+function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
+  return begin(r, target, headers, limitMs, sender, target.family != "local" && target.port == 443 && same(route.resolve(target.family, r.model), target), road, bases)
 }
 
 function local(r: dialog.Request, target: route.Target, limitMs: int): Stream uses files, clock, network, random, secrets {
   const sender = target.wire == "connectwire" ? connectwire.client(files.target(), "", random.bytes(16)) : connectwire.empty()
-  return begin(r, target, new Map(), limitMs, sender, same(route.local(target.wire, target.model, target.port), target), anthropicClient.keyRoad())
+  return begin(r, target, new Map(), limitMs, sender, same(route.local(target.wire, target.model, target.port), target), anthropicClient.keyRoad(), new Map())
 }
 
-function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, routed: bool, road: anthropicClient.Road): Stream uses clock, network, random, secrets {
+function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, routed: bool, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
   let s: Stream = {
     done: false,
     target: target,
@@ -130,8 +130,13 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       body = duowire.body(request, target.model)
   }
   const local = target.host == "127.0.0.1"
+  const at = route.endpoint(openaiClient.host(road, target.host), target.wire == "anthropic" ? anthropicClient.path(road, target.path) : openaiClient.path(road, target.path), bases)
   if (body == null || !pictured || !routed) {
     s.fault = { kind: "bad_request", message: !routed ? "the route for this model was refused" : !pictured ? "an image in the request cannot be sent to this model" : "this model cannot take the request's effort or content", retryMs: -1 }
+    return s
+  }
+  if (!local && !at.plain && at.port != 443) {
+    s.fault = { kind: "unreachable", message: `https://${at.host}:${at.port} cannot be reached yet: https goes only to port 443`, retryMs: -1 }
     return s
   }
   const payload = target.wire == "connectwire" ? connectwire.frame(body, sender) : body
@@ -151,7 +156,11 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
         joined.set(name, value)
       }
     }
-    s.tls = secureio.request(openaiClient.host(road, target.host), "POST", target.wire == "anthropic" ? anthropicClient.path(road, target.path) : openaiClient.path(road, target.path), joined, payload, limitMs)
+    if (at.plain) {
+      s.loop = at.host == "127.0.0.1" ? loophttp.request(at.port, "POST", at.path, joined, payload, limitMs) : loophttp.reach(at.host, at.port, "POST", at.path, joined, payload, limitMs)
+    } else {
+      s.tls = secureio.request(at.host, "POST", at.path, joined, payload, limitMs)
+    }
   }
   return s
 }
