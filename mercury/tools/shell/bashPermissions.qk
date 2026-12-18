@@ -1,0 +1,1149 @@
+const TOOL_NAME = "Bash"
+const MAX_SUGGESTED_RULES_FOR_COMPOUND = 5
+const CURRENT_FOLDER_RELATIVE = regex.compile("^\\.(?:[\\\\/]\\.?)*[\\\\/]?\$", "")
+const SENTENCE_END = regex.compile("[.!?]\$", "")
+const APPROVE_WORDS = regex.compile("approve|approval", "i")
+const LINE_CONTINUATION = regex.compile("\\\\\\r?\\n", "")
+const LINE_CONTINUATIONS = regex.compile("\\\\\\r?\\n", "g")
+const ASSIGNMENT = regex.compile("^[A-Za-z_][A-Za-z0-9_]*=", "")
+const ANSI_C = regex.compile("^\\\$'([\\s\\S]*)'\$", "")
+const HEX_TWO = regex.compile("^[0-9A-Fa-f]{1,2}", "")
+const HEX_FOUR = regex.compile("^[0-9A-Fa-f]{1,4}", "")
+const HEX_EIGHT = regex.compile("^[0-9A-Fa-f]{1,8}", "")
+const OCTAL = regex.compile("^[0-7]{1,3}", "")
+const CL_FLAGS = regex.compile("^-[cl]+\$", "")
+const CL_THEN_A = regex.compile("^-[cl]*a", "")
+const VERBOSE_LETTERS = regex.compile("[vV]", "")
+const ONLY_P = regex.compile("^p+\$", "")
+const NAMED_AT_RUN_TIME = regex.compile("[\$`]", "")
+const SINGLE_QUOTED = regex.compile("'[^']*'", "g")
+const PRIVILEGE_VALUE_LETTERS = "ugCDhprtTURa"
+const PRIVILEGE_VALUE_LONGS = ["--user", "--group", "--close-from", "--chdir", "--host", "--prompt", "--role", "--type", "--command-timeout", "--other-user", "--chroot"]
+const XARGS_VALUE_SHORTS = "adEIJLnPs"
+const XARGS_VALUE_LONGS = ["--arg-file", "--delimiter", "--eof", "--replace", "--max-lines", "--max-args", "--max-procs", "--max-chars", "--process-slot-var"]
+const FIND_EXEC_FLAGS = ["-exec", "-execdir", "-ok", "-okdir"]
+const ANSI_C_SIMPLE = ["a", "\u{7}", "b", "\u{8}", "e", "\u{1b}", "E", "\u{1b}", "f", "\u{c}", "n", "\n", "r", "\r", "t", "\t", "v", "\u{b}", "\\", "\\", "'", "'", "\"", "\"", "?", "?"]
+
+type BashInput = { command: string, cwd: string | null, seat: string, given: json.Value }
+
+type StartedCommand = { command: string, cwd: string | null }
+
+type Decided = { result: permissions.PermissionResult, hidden: denyRuleReach.HiddenDenyRule | null, unread: denyRuleReach.HiddenDenyRule | null, budget: denyRuleReach.ReachBudget | null }
+
+type Named = { named: string | null, budget: denyRuleReach.ReachBudget }
+
+type ReadAsBash = { context: permissions.ToolPermissionContext, own: string[] }
+
+type Span = { start: int, end: int, text: string }
+
+const IDENTITY: compoundCommandPermissions.CommandIdentityCheckers = { isGitCommand: isNormalizedGitCommand, isDirectoryChange: isNormalizedCdCommand }
+const IDENTITY_WITHOUT_CD: compoundCommandPermissions.CommandIdentityCheckers = { isGitCommand: isNormalizedGitCommand, isDirectoryChange: (_command) => false }
+
+function stringField(given: json.Value, name: string): string | null {
+  if (given.kind != "map") {
+    return null
+  }
+  const value = given.map.get(name)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function bashInputOf(given: json.Value, seat: string): BashInput {
+  return { command: stringField(given, "command") ?? "", cwd: stringField(given, "cwd"), seat, given }
+}
+
+function givenOf(command: string, cwd: string | null): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("command", command)
+  if (cwd != null) {
+    fields.set("cwd", cwd)
+  }
+  return fields
+}
+
+function inputJson(input: BashInput): json.Value {
+  let fields: Map<string, json.Value> = input.given.kind == "map" ? input.given.map : new Map()
+  fields.set("command", input.command)
+  const cwd = input.cwd
+  if (cwd != null) {
+    fields.set("cwd", cwd)
+  } else {
+    fields.delete("cwd")
+  }
+  return fields
+}
+
+function withCommand(input: BashInput, command: string): BashInput {
+  return { ...input, command }
+}
+
+function normalizedWords(command: string): string[][] uses random {
+  const parsed = bashAst.preparedSecurityParse(command)
+  if (parsed.kind != "simple") {
+    return []
+  }
+  let out: string[][] = []
+  for (const simple of commandAnalysis.shellCCommands(parsed.commands, 0)) {
+    const peeled = wrappers.peelWrappers(simple.argv)
+    if (peeled.failReason == "") {
+      out.push(peeled.words)
+    }
+  }
+  return out
+}
+
+function isNormalizedGitCommand(command: string): bool uses random {
+  return normalizedWords(command).some(argv => argv.length > 0 && (argv[0] == "git" || (argv[0] == "xargs" && argv.includes("git"))))
+}
+
+function isNormalizedCdCommand(command: string): bool uses random {
+  return normalizedWords(command).some(argv => argv.length > 0 && ["cd", "pushd", "popd"].includes(argv[0]))
+}
+
+function isCurrentFolderSpelling(spelled: string, cwd: string): bool uses files {
+  return commandForms.shellFolderComparisonKey(spelled) == commandForms.shellFolderComparisonKey(cwd) || regex.test(CURRENT_FOLDER_RELATIVE, spelled)
+}
+
+function isCurrentDirectoryCommand(command: reading.SimpleCommand, cwd: string): bool uses files, shell, clock, random, screen {
+  return command.argv.length == 2 && command.argv[0] == "cd" && isCurrentFolderSpelling(command.argv[1], cwd) && command.envVars.length == 0 && command.redirects.length == 0 && git.isCurrentDirectoryBareGitRepo(cwd) == ""
+}
+
+function suggestionForCommand(command: string): permissions.PermissionUpdate[] {
+  const prefix = commandPrefix.suggestedCommandPrefix(command)
+  return prefix == null ? shellRuleMatching.suggestionForExactCommand(TOOL_NAME, command.trim()) : shellRuleMatching.suggestionForPrefix(TOOL_NAME, prefix)
+}
+
+function allowed(input: BashInput, decisionReason: permissions.PermissionDecisionReason): permissions.PermissionResult {
+  return { behavior: "allow", message: "", updatedInput: inputJson(input), decisionReason }
+}
+
+function bashToolCheckExactMatchPermission(input: BashInput, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell, random {
+  const command = input.command.trim()
+  const deny = bashRuleVerdict.matchRules(command, context, "deny", "exact", true)
+  if (deny != null) {
+    return bashRuleVerdict.denyByRule(context, command, deny, bashRuleVerdict.matchAllRules(command, context, "deny", "exact", true))
+  }
+  const ask = bashRuleVerdict.matchRules(command, context, "ask", "exact", true)
+  if (ask != null) {
+    return bashRuleVerdict.askByRule(context, command, ask)
+  }
+  const allow = bashRuleVerdict.matchRules(command, context, "allow", "exact", false)
+  if (allow != null) {
+    return allowed(input, bashRuleVerdict.ruleReason(context, allow, "allow"))
+  }
+  return { behavior: "passthrough", message: `${TOOL_NAME}(${command}) requires approval.`, suggestions: shellRuleMatching.suggestionForExactCommand(TOOL_NAME, command) }
+}
+
+function bashToolCheckPermission(input: BashInput, context: permissions.ToolPermissionContext, compoundHasCd: bool, astCommand: reading.SimpleCommand | null, shown: string | null): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const command = input.command.trim()
+  const exact = bashToolCheckExactMatchPermission(input, context)
+  if (exact.behavior == "deny") {
+    return exact
+  }
+  const parsed: reading.ParseForSecurityResult = astCommand != null ? { kind: "simple", commands: [astCommand] } : bashAst.preparedSecurityParse(input.command)
+  if (parsed.kind == "too-complex") {
+    return unprovenAsk(parsed.reason)
+  }
+  if (parsed.kind != "simple") {
+    return unprovenAsk("the shell parser has not produced a tree; retry the command, or approve")
+  }
+  const semantics = bashAst.checkSemantics(parsed.commands)
+  if (!semantics.ok) {
+    return unprovenAsk(semantics.reason)
+  }
+  if (parsed.commands.length != 1) {
+    return unprovenAsk("this entry needs one parsed command; split the command, or approve")
+  }
+  const simple = parsed.commands[0]
+  if (exact.behavior == "ask") {
+    return exact
+  }
+  const prefixDeny = bashRuleVerdict.matchRules(command, context, "deny", "prefix", true)
+  if (prefixDeny != null) {
+    return bashRuleVerdict.denyByRule(context, command, prefixDeny, bashRuleVerdict.matchAllRules(command, context, "deny", "prefix", true))
+  }
+  const prefixAsk = bashRuleVerdict.matchRules(command, context, "ask", "prefix", true)
+  if (prefixAsk != null) {
+    return bashRuleVerdict.askByRule(context, command, prefixAsk)
+  }
+  const cwd = shellExec.resolveShellCwd(input.cwd, input.seat)
+  const pathResult = bashPathValidation.checkPathConstraints(input.command, cwd, context, compoundHasCd, simple.redirects, [simple], input.seat)
+  if (pathResult.behavior != "passthrough") {
+    return pathResult
+  }
+  if (exact.behavior == "allow") {
+    return exact
+  }
+  const prefixAllow = bashRuleVerdict.matchRules(command, context, "allow", "prefix", false)
+  if (prefixAllow != null) {
+    return allowed(input, bashRuleVerdict.ruleReason(context, prefixAllow, "allow"))
+  }
+  const sedResult = sedValidation.checkSedConstraints(input.command, context)
+  if (sedResult.behavior != "passthrough") {
+    return sedResult
+  }
+  const modeResult = modeValidation.checkPermissionMode(input, context)
+  if (modeResult.behavior != "passthrough") {
+    return modeResult
+  }
+  if (!compoundHasCd && isCurrentDirectoryCommand(simple, cwd)) {
+    return allowed(input, { type: "other", reason: "The directory is already current" })
+  }
+  const readOnly = readOnlyValidation.checkPreparedReadOnlyConstraints(input.command, input.cwd, input.seat, compoundHasCd, { ...simple, redirects: [] }, commandAnalysis.SHELL_C_MAX_DEPTH)
+  if (readOnly.behavior == "allow") {
+    return allowed(input, { type: "other", reason: "Read-only command is allowed" })
+  }
+  const label = readOnlyValidation.cutPart((shown ?? command).trim())
+  const notReadOnly = readOnly.notReadOnly
+  const clause = notReadOnly != null ? readOnlyValidation.notReadOnlyClause(notReadOnly).trim() : ""
+  let sentence = `\`${label}\` requires approval.`
+  if (clause != "") {
+    sentence = regex.test(SENTENCE_END, clause) ? `\`${label}\` requires approval: ${clause}` : `\`${label}\` requires approval: ${clause}.`
+  }
+  return { behavior: "passthrough", message: sentence, decisionReason: { type: "other", reason: sentence }, suggestions: shellRuleMatching.suggestionForExactCommand(TOOL_NAME, command) }
+}
+
+function checkCommandAndSuggestRules(input: BashInput, context: permissions.ToolPermissionContext, compoundHasCd: bool, shown: string | null, astCommand: reading.SimpleCommand | null): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const check = bashToolCheckPermission(input, context, compoundHasCd, astCommand, shown)
+  if (check.behavior == "deny" || check.behavior == "ask" || check.behavior == "allow") {
+    return check
+  }
+  return { ...check, suggestions: suggestionForCommand(input.command) }
+}
+
+function rewriteReadOnlyGitCommand(command: string, cwd: string, seat: string, depth: int): string uses files, shell, clock, random, screen {
+  if (depth > commandAnalysis.SHELL_C_MAX_DEPTH) {
+    return command
+  }
+  const nodes = commandSpans.preparedCommandSpans(command)
+  if (nodes == null) {
+    return command
+  }
+  let spans: Span[] = []
+  for (const node of nodes) {
+    if (node.declaration) {
+      continue
+    }
+    const parsed = commandSpans.exact(node)
+    if (parsed.kind != "simple" || parsed.commands.length != 1) {
+      continue
+    }
+    const simple = parsed.commands[0]
+    if (simple.envVars.length > 0 || simple.globOperand == true) {
+      continue
+    }
+    if (readOnlyValidation.checkPreparedReadOnlyConstraints(node.text, cwd, seat, false, simple, depth).behavior != "allow") {
+      continue
+    }
+    if (simple.argv.length > 0 && simple.argv[0] == "git") {
+      const rewrittenArgs = spawnArgs.gitArgs(simple.argv.slice(1), cwd)
+      let changed = rewrittenArgs.length != simple.argv.length - 1
+      for (let index = 0; index < rewrittenArgs.length && !changed; index += 1) {
+        changed = rewrittenArgs[index] != simple.argv[index + 1]
+      }
+      if (changed) {
+        spans.push({ start: node.start, end: node.end, text: bashAst.shellCommandText(["git"].concat(rewrittenArgs)) })
+      }
+      continue
+    }
+    const script = commandAnalysis.extractShellCScript(simple)
+    if (script != null) {
+      const rewrittenScript = rewriteReadOnlyGitCommand(script, cwd, seat, depth + 1)
+      if (rewrittenScript != script) {
+        let nextArgv = simple.argv.slice(0)
+        nextArgv[2] = rewrittenScript
+        spans.push({ start: node.start, end: node.end, text: bashAst.shellCommandText(nextArgv) })
+      }
+    }
+  }
+  if (spans.length == 0) {
+    return command
+  }
+  let rewritten = command
+  for (const span of spans.sort((a, b) => b.start - a.start)) {
+    rewritten = rewritten.slice(0, span.start) + span.text + rewritten.slice(span.end)
+  }
+  return rewritten
+}
+
+function asWrittenSingle(command: string, fallback: string, cwd: string): string uses files {
+  const posixCwd = hostPaths.nativePathToShell(cwd)
+  const written = sequence.splitListSegments(command).filter(segment => segment != `cd ${cwd}` && segment != `cd ${posixCwd}`)
+  return written.length == 1 ? written[0] : fallback
+}
+
+function bashToolHasPermission(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  return shellTextVerdict(bashInputOf(given, seat), context, true)
+}
+
+function shellTextVerdict(input: BashInput, context: permissions.ToolPermissionContext, knownForCommand: bool): permissions.PermissionResult uses files, shell, clock, random, screen {
+  bashAst.openParseScope()
+  const verdict = scopedVerdict(input, context, knownForCommand) catch (e: shell.NotStarted) {
+    bashAst.closeParseScope()
+    fail e
+  }
+  bashAst.closeParseScope()
+  return verdict
+}
+
+function scopedVerdict(input: BashInput, context: permissions.ToolPermissionContext, knownForCommand: bool): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const resolvedInput = input.cwd == null ? input : { ...input, cwd: shellExec.resolveShellCwd(input.cwd, input.seat) }
+  const reached = decideWithDenyRuleReach(resolvedInput, context, 0, null)
+  if (reached.result.behavior == "deny") {
+    return reached.result
+  }
+  const unread = reached.unread
+  const reachedHidden = reached.hidden
+  const printed = unread != null && reached.result.behavior == "allow" ? unprovenAsk(`${unread.why}, and ${ruleReason.ruleWords(unread.rule)} denies what it may print; name the paths it should print, or approve`) : reached.result
+  const hidden = reachedHidden ?? unread
+  if (knownForCommand && hidden != null && printed.behavior != "allow" && (permissionMode.modeBypassesPermissions(context.mode) || context.mode == "flow")) {
+    return denyRuleReach.hiddenDenyRuleRefusal(hidden, permissionMode.permissionModeTitle(context.mode))
+  }
+  const result = knownForCommand && reachedHidden != null && printed.behavior != "allow" ? denyRuleReach.hiddenDenyRuleAsk(reachedHidden) : printed
+  const cwd = bashPathValidation.checkShellCwd(resolvedInput.cwd, context, input.seat)
+  if (cwd != null) {
+    return cwd
+  }
+  if (context.mode == "flow" && result.behavior != "allow" && !keptByFlow(result)) {
+    const named = namesMercuryConfiguration(resolvedInput, context, 0, null).named
+    if (named != null) {
+      return { behavior: "ask", message: named, decisionReason: { type: "safetyCheck", reason: named, operatorOnly: true } }
+    }
+  }
+  if (result.behavior != "allow") {
+    return result
+  }
+  const base = inputJson(resolvedInput)
+  let merged: Map<string, json.Value> = base.kind == "map" ? base.map : new Map()
+  const carried = result.updatedInput
+  if (carried != null && carried.kind == "map") {
+    for (const [key, value] of carried.map) {
+      merged.set(key, value)
+    }
+  }
+  const mergedCommand = stringField(merged, "command") ?? resolvedInput.command
+  merged.set("command", rewriteReadOnlyGitCommand(mergedCommand, shellExec.resolveShellCwd(stringField(merged, "cwd"), input.seat), input.seat, 0))
+  return { ...result, updatedInput: merged }
+}
+
+function keptByFlow(result: permissions.PermissionResult): bool {
+  if (result.behavior != "ask") {
+    return false
+  }
+  const reason = result.decisionReason
+  if (reason == null) {
+    return false
+  }
+  if (reason.type == "safetyCheck") {
+    return reason.operatorOnly
+  }
+  if (reason.type != "subcommandResults") {
+    return false
+  }
+  for (const sub of reason.reasons.values()) {
+    if (keptByFlow(sub)) {
+      return true
+    }
+  }
+  return false
+}
+
+function namesMercuryConfiguration(input: BashInput, context: permissions.ToolPermissionContext, depth: int, budget: denyRuleReach.ReachBudget | null): Named uses files, shell, clock, random, screen {
+  const plain: permissions.ToolPermissionContext = { ...context, alwaysDenyRules: new Map() }
+  const estate: (path: string) => bool uses files, shell fails shell.NotStarted | files.Denied = (path) => filesystem.isInstructionEstatePath(path, true)
+  const ports: denyRuleReach.DenyRuleReachPorts = {
+    judge: (command, cwd, left) => namedByJudge({ ...input, command, cwd }, context, plain, depth, left),
+    bashDenyRule: (_candidate) => null,
+    estate,
+    readOnly: null
+  }
+  const reach = denyRuleReach.denyRuleReach(input.command, shellExec.resolveShellCwd(input.cwd, input.seat), input.seat, plain, ports, depth, budget)
+  const denied = reach.denied
+  if (denied != null) {
+    const said = denied.message
+    return { named: denied.behavior == "ask" || said.startsWith("Permission ") ? said : `Permission to run this command is required: ${said}.`, budget: reach.budget }
+  }
+  const hidden = reach.hidden
+  return { named: hidden == null ? null : `Permission to run this command is required: ${hidden.why}, which is Mercury's configuration.`, budget: reach.budget }
+}
+
+function namedByJudge(input: BashInput, context: permissions.ToolPermissionContext, plain: permissions.ToolPermissionContext, depth: int, left: denyRuleReach.ReachBudget): denyRuleReach.DenyRuleReach uses files, shell, clock, random, screen {
+  const inner = decideBashPermission(input, plain, 0, false, true)
+  if (keptByFlow(inner)) {
+    return { denied: inner, hidden: null, unread: null, budget: left }
+  }
+  if (inner.behavior == "allow") {
+    return { denied: null, hidden: null, unread: null, budget: left }
+  }
+  const found = namesMercuryConfiguration(input, context, depth + 1, left)
+  const named = found.named
+  return { denied: named == null ? null : { behavior: "deny", message: named, decisionReason: { type: "other", reason: named } }, hidden: null, unread: null, budget: found.budget }
+}
+
+function decideWithDenyRuleReach(input: BashInput, context: permissions.ToolPermissionContext, depth: int, budget: denyRuleReach.ReachBudget | null): Decided uses files, shell, clock, random, screen {
+  const result = decideBashPermission(input, context, 0, false, true)
+  if (result.behavior == "deny") {
+    return { result, hidden: null, unread: null, budget }
+  }
+  const ports: denyRuleReach.DenyRuleReachPorts = {
+    judge: (command, cwd, left) => reachedByJudge({ ...input, command, cwd }, context, depth, left),
+    bashDenyRule: (candidate) => bashDenyRuleFor(candidate, context),
+    estate: null,
+    readOnly: (command, cwd) => readsOnly(command, cwd, input.seat)
+  }
+  const reach = denyRuleReach.denyRuleReach(input.command, shellExec.resolveShellCwd(input.cwd, input.seat), input.seat, context, ports, depth, budget)
+  const denied = reach.denied
+  if (denied != null) {
+    return { result: denied, hidden: null, unread: null, budget: reach.budget }
+  }
+  return { result, hidden: reach.hidden, unread: reach.unread, budget: reach.budget }
+}
+
+function reachedByJudge(input: BashInput, context: permissions.ToolPermissionContext, depth: int, left: denyRuleReach.ReachBudget): denyRuleReach.DenyRuleReach uses files, shell, clock, random, screen {
+  const inner = decideWithDenyRuleReach(input, context, depth + 1, left)
+  const spent = inner.budget ?? left
+  if (inner.result.behavior == "deny") {
+    return { denied: inner.result, hidden: null, unread: null, budget: spent }
+  }
+  return { denied: null, hidden: inner.hidden, unread: inner.unread, budget: spent }
+}
+
+function bashDenyRuleFor(candidate: string, context: permissions.ToolPermissionContext): permissions.PermissionRule | null uses random {
+  const deny = bashRuleVerdict.matchRules(candidate, context, "deny", "exact", true) ?? bashRuleVerdict.matchRules(candidate, context, "deny", "prefix", true)
+  return deny == null ? null : bashRuleVerdict.ruleFor(context, deny, "deny")
+}
+
+function readsOnly(command: string, cwd: string, seat: string): bool uses files, shell, clock, random, screen {
+  const verdict = readOnlyValidation.checkReadOnlyConstraints(command, cwd, seat, false) catch {
+    return false
+  }
+  return verdict.behavior == "allow"
+}
+
+function contentRulesReadAsBash(context: permissions.ToolPermissionContext, toolName: string): ReadAsBash {
+  let own: string[] = []
+  if (toolName == TOOL_NAME) {
+    return { context, own }
+  }
+  const given = context.ruleReasons
+  let nextReasons: Map<string, Map<string, string>> | null = null
+
+  function projectMap(map: Map<string, string[]>): Map<string, string[]> {
+    let out: Map<string, string[]> = new Map()
+    for (const [source, written] of map) {
+      let projected = written.slice(0)
+      for (const raw of written) {
+        const parsed = permissionRuleParser.permissionRuleValueFromString(raw)
+        const content = parsed.ruleContent
+        if (parsed.toolName != toolName || content == null) {
+          continue
+        }
+        if (!own.includes(content)) {
+          own.push(content)
+        }
+        const bashSpelling = permissionRuleParser.permissionRuleValueToString({ toolName: TOOL_NAME, ruleContent: content })
+        if (!projected.includes(bashSpelling)) {
+          projected.push(bashSpelling)
+        }
+        const sourceReasons = given == null ? null : given.get(source)
+        const ownReason = sourceReasons == null ? null : sourceReasons.get(raw)
+        if (ownReason != null && sourceReasons != null && sourceReasons.get(bashSpelling) == null) {
+          let reasons: Map<string, Map<string, string>> = nextReasons ?? (given ?? new Map())
+          let target: Map<string, string> = reasons.get(source) ?? new Map()
+          if (target.get(bashSpelling) == null) {
+            target.set(bashSpelling, ownReason)
+          }
+          reasons.set(source, target)
+          nextReasons = reasons
+        }
+      }
+      out.set(source, projected)
+    }
+    return out
+  }
+
+  const alwaysAllowRules = projectMap(context.alwaysAllowRules)
+  const alwaysDenyRules = projectMap(context.alwaysDenyRules)
+  const alwaysAskRules = projectMap(context.alwaysAskRules)
+  if (own.length == 0) {
+    return { context, own }
+  }
+  const reasons = nextReasons
+  const projected: permissions.ToolPermissionContext = {
+    ...context,
+    alwaysAllowRules,
+    alwaysDenyRules,
+    alwaysAskRules,
+    ruleReasons: reasons ?? context.ruleReasons
+  }
+  return { context: projected, own }
+}
+
+function spelledForTool(result: permissions.PermissionResult, context: permissions.ToolPermissionContext, toolName: string, own: string[]): permissions.PermissionResult {
+  const reason = result.decisionReason
+  if (reason == null || reason.type != "rule" || reason.rule.ruleValue.toolName != TOOL_NAME) {
+    return result
+  }
+  const content = reason.rule.ruleValue.ruleContent
+  if (content == null || !own.includes(content)) {
+    return result
+  }
+  if (rules.getRuleByContentsForToolName(context, TOOL_NAME, reason.rule.ruleBehavior).has(content)) {
+    return result
+  }
+  const bashSpelling = permissionRuleParser.permissionRuleValueToString(reason.rule.ruleValue)
+  const ownSpelling = permissionRuleParser.permissionRuleValueToString({ toolName, ruleContent: content })
+  return { ...result, message: result.message.split(bashSpelling).join(ownSpelling), decisionReason: { type: "rule", rule: { ...reason.rule, ruleValue: { ...reason.rule.ruleValue, toolName } } } }
+}
+
+function shellCommandHasPermission(toolName: string, given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const read = contentRulesReadAsBash(context, toolName)
+  const decided = bashToolHasPermission(given, read.context, seat)
+  const result = read.own.length == 0 ? decided : spelledForTool(decided, context, toolName, read.own)
+  if ((result.behavior != "ask" && result.behavior != "passthrough") || result.suggestions != null) {
+    return result
+  }
+  const command = stringField(given, "command") ?? ""
+  const namedAtRunTime = regex.test(NAMED_AT_RUN_TIME, regex.replace(SINGLE_QUOTED, command, ""))
+  return { ...result, suggestions: namedAtRunTime ? [] : suggestionForCommand(command) }
+}
+
+function startedCommandVerdict(started: StartedCommand[], context: permissions.ToolPermissionContext | null, own: permissions.PermissionResult, knownForCommand: bool, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const asked = context ?? permissions.getEmptyToolPermissionContext()
+  let held: permissions.PermissionResult | null = null
+  for (const one of started) {
+    const verdict = shellTextVerdict({ command: one.command, cwd: one.cwd, seat, given: givenOf(one.command, one.cwd) }, asked, knownForCommand)
+    if (verdict.behavior == "deny") {
+      return verdict
+    }
+    if (verdict.behavior != "ask" || held != null) {
+      continue
+    }
+    const reason = verdict.decisionReason
+    if (reason != null && (reason.type == "rule" || reason.type == "safetyCheck")) {
+      held = { behavior: "ask", message: `${own.message}\n${verdict.message}`, decisionReason: reason }
+    }
+  }
+  return held ?? own
+}
+
+function leaseDenial(command: string, cwd: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+  return leaseTargets.shellLeaseDenial(command, false, cwd) catch (e: leaseTargets.NotYet) {
+    debugLog.logForDebugging(`lease gate: the permission check could not test this command against the leases; the write itself is tested again where its bytes land: ${e.asked}`, "error")
+    return null
+  }
+}
+
+function decideBashPermission(input: BashInput, context: permissions.ToolPermissionContext, depth: int, inheritedHasCd: bool, whole: bool): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const command = input.command
+  const cwd = shellExec.resolveShellCwd(input.cwd, input.seat)
+  const selfProtection = shellProtectedPaths.shellSelfProtectionReason(command, false, cwd)
+  if (selfProtection != null) {
+    return { behavior: "deny", message: selfProtection, decisionReason: { type: "other", reason: selfProtection } }
+  }
+  if (depth == 0 && whole) {
+    const leased = leaseDenial(command, cwd)
+    if (leased != null) {
+      return leased
+    }
+  }
+  const hiddenCharacter = unicodeSanitization.hiddenCommandCharacterReason(command, true)
+  if (hiddenCharacter != null) {
+    return { behavior: "deny", message: hiddenCharacter, decisionReason: { type: "safetyCheck", reason: hiddenCharacter, operatorOnly: true } }
+  }
+  const upload = commandContent.credentialUploadReason(command)
+  const uploadAsk: permissions.PermissionResult | null = upload == null ? null : { behavior: "ask", message: upload, decisionReason: { type: "safetyCheck", reason: upload, operatorOnly: true } }
+  const raw = parser.parseCommandRaw(command)
+  const rooted = raw.kind != "none"
+  const astRoot: bashParser.TsNode | null = raw.kind == "tree" ? raw.root : null
+  const secretRead = shellProtectedPaths.shellMercurySecretPath(command, false, cwd)
+  if (secretRead != null) {
+    const message = shellProtectedPaths.mercurySecretRefusal(secretRead, "it")
+    return { behavior: "deny", message, decisionReason: { type: "other", reason: message } }
+  }
+  const protectedWrite = shellProtectedPaths.shellCredentialWritePath(command, false, cwd)
+  if (protectedWrite != null) {
+    const denied = rooted ? astDenyCheck(input, context, astRoot) : earlyExitDenyCheck(input, context)
+    if (denied != null) {
+      return denied
+    }
+    const refusal = filesystem.credentialStoreWriteRefusal(protectedWrite, cwd, context, command)
+    if (refusal != null) {
+      return { behavior: "deny", message: refusal, decisionReason: { type: "other", reason: refusal } }
+    }
+  }
+  const remote = uncPath.uncPathRisk(command, { command: true, powershell: false, quotedScripts: quotedScripts.quotedScripts(command) })
+  if (remote.risky) {
+    const denied = earlyExitDenyCheck(input, context)
+    if (denied != null) {
+      return denied
+    }
+    if (bashRuleVerdict.matchRules(command.trim(), context, "allow", "exact", false) == null) {
+      const message = uncPath.uncPathMessage(command, remote)
+      return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: true } }
+    }
+  }
+  let compoundHasCd = inheritedHasCd
+  if (parser.utf16Length(command) > 10000) {
+    return earlyExitDenyCheck(input, context) ?? unprovenAsk("the command exceeds the parser\u{2019}s 10,000-character limit; split it into shorter commands, or approve")
+  }
+  if (!rooted) {
+    return earlyExitDenyCheck(input, context) ?? uploadAsk ?? unprovenAsk("the shell parser is unavailable for this command; retry it, or approve")
+  }
+  const parsed = bashAst.parseForSecurity(command)
+  commandAnalysis.prepareShellCScripts(parsed, depth)
+  const astDenied = astDenyCheck(input, context, astRoot)
+  if (astDenied != null) {
+    return astDenied
+  }
+  if (parsed.kind == "too-complex") {
+    return uploadAsk ?? unprovenAsk(parsed.reason)
+  }
+  if (parsed.kind != "simple") {
+    return unprovenAsk("the shell parser could not establish the commands; simplify the command, or approve")
+  }
+  const early = semanticsDenyCheck(input, context, parsed.commands)
+  if (early != null) {
+    return early
+  }
+  if (uploadAsk != null) {
+    return uploadAsk
+  }
+  const semantic = bashAst.checkSemantics(parsed.commands)
+  if (!semantic.ok) {
+    return unprovenAsk(semantic.reason)
+  }
+  const astCommands = parsed.commands
+  compoundHasCd = compoundHasCd || commandAnalysis.shellCCommands(astCommands, 0).some(simple => isNormalizedCdCommand(simple.text) && !isCurrentDirectoryCommand(simple, cwd))
+  if (astCommands.some(simple => simple.globOperand == true && !wildcardAnswered(simple, context, compoundHasCd, input.seat))) {
+    return unprovenAsk(exactWords.WILDCARD_REASON)
+  }
+  const exact = bashToolCheckExactMatchPermission(input, context)
+  if (exact.behavior == "deny") {
+    return exact
+  }
+  let redirects: reading.Redirect[] = []
+  for (const simple of astCommands) {
+    redirects = redirects.concat(simple.redirects)
+  }
+  const operator = compoundCommandPermissions.checkCommandOperatorPermissions(command, inputJson(input), segment => decideBashPermission(withCommand(input, segment), context, depth, inheritedHasCd, false), compoundHasCd ? IDENTITY : IDENTITY_WITHOUT_CD, astRoot)
+  if (operator.behavior != "passthrough") {
+    if (operator.behavior == "deny") {
+      return operator
+    }
+    const path = bashPathValidation.checkPathConstraints(command, cwd, context, compoundHasCd, redirects, astCommands, input.seat)
+    if (path.behavior == "deny") {
+      return path
+    }
+    if (exact.behavior == "ask") {
+      return exact
+    }
+    if (operator.behavior == "allow") {
+      return path.behavior != "passthrough" ? path : operator
+    }
+    return operator
+  }
+  const subcommands = astCommands.map(simple => simple.text)
+  if (compoundHasCd && subcommands.filter(sub => isNormalizedCdCommand(sub)).length > 1) {
+    return { behavior: "ask", message: compoundCommandPermissions.MULTIPLE_CD_REASON, decisionReason: { type: "other", reason: compoundCommandPermissions.MULTIPLE_CD_REASON } }
+  }
+  if (compoundHasCd && subcommands.some(isNormalizedCdCommand) && subcommands.some(isNormalizedGitCommand)) {
+    return { behavior: "ask", message: compoundCommandPermissions.CD_GIT_BARE_REPO_REASON, decisionReason: { type: "other", reason: compoundCommandPermissions.CD_GIT_BARE_REPO_REASON } }
+  }
+  let decisions: permissions.PermissionResult[] = []
+  for (const simple of astCommands) {
+    decisions.push(subcommandDecision(input, context, simple, depth, compoundHasCd))
+  }
+  for (const decision of decisions) {
+    if (decision.behavior != "deny") {
+      continue
+    }
+    const deniedReason = decision.decisionReason
+    const sentence = deniedReason != null && deniedReason.type == "rule" ? decision.message : ruleReason.refusalWithReason("A subcommand was denied.", null)
+    return { behavior: "deny", message: sentence, decisionReason: subcommandResultsReason(subcommands, decisions) }
+  }
+  const originalPath = bashPathValidation.checkPathConstraints(command, cwd, context, compoundHasCd, redirects, astCommands, input.seat)
+  if (originalPath.behavior == "deny") {
+    return originalPath
+  }
+  if (exact.behavior == "ask") {
+    return exact
+  }
+  const anySubcommandAsked = decisions.some(d => d.behavior == "ask")
+  if (originalPath.behavior == "ask" && !anySubcommandAsked) {
+    return originalPath
+  }
+  const nonAllow = decisions.filter(d => d.behavior != "allow")
+  if (nonAllow.length == 1 && nonAllow[0].behavior == "ask") {
+    return nonAllow[0]
+  }
+  if (exact.behavior == "allow" && !anySubcommandAsked) {
+    return exact
+  }
+  if (decisions.every(d => d.behavior == "allow")) {
+    return allowed(input, subcommandResultsReason(subcommands, decisions))
+  }
+  let substantive: int[] = []
+  for (let index = 0; index < subcommands.length; index += 1) {
+    if (!(decisions[index].behavior == "allow" && isCurrentDirectoryCommand(astCommands[index], cwd))) {
+      substantive.push(index)
+    }
+  }
+  if (substantive.length == 1) {
+    const index = substantive[0]
+    const subcommand = subcommands[index]
+    return checkCommandAndSuggestRules(withCommand(input, subcommand), context, compoundHasCd, asWrittenSingle(command, subcommand, cwd), astCommands[index])
+  }
+  let merged: permissions.PermissionResult[] = []
+  for (let index = 0; index < subcommands.length; index += 1) {
+    merged.push(decisions[index].behavior != "passthrough" ? decisions[index] : checkCommandAndSuggestRules(withCommand(input, subcommands[index]), context, compoundHasCd, null, astCommands[index]))
+  }
+  if (merged.every(r => r.behavior == "allow")) {
+    return allowed(input, subcommandResultsReason(subcommands, merged))
+  }
+  let collected: permissions.PermissionUpdate[] = []
+  let seen: string[] = []
+  for (let i = 0; i < subcommands.length; i += 1) {
+    const result = merged[i]
+    if (result.behavior == "allow") {
+      continue
+    }
+    let suggested: permissions.PermissionUpdate[] = result.suggestions ?? []
+    const reason = result.decisionReason
+    if (result.behavior == "ask" && suggested.length == 0 && (reason == null || reason.type != "rule")) {
+      suggested = shellRuleMatching.suggestionForExactCommand(TOOL_NAME, subcommands[i])
+    }
+    for (const rule of suggested) {
+      const key = json.stringify(rule)
+      if (!seen.includes(key) && collected.length < MAX_SUGGESTED_RULES_FOR_COMPOUND) {
+        seen.push(key)
+        collected.push(rule)
+      }
+    }
+  }
+  const reason = subcommandResultsReason(subcommands, decisions)
+  const message = requestMessage.createPermissionRequestMessage(TOOL_NAME, reason)
+  if (collected.length > 0) {
+    return { behavior: anySubcommandAsked ? "ask" : "passthrough", message, decisionReason: reason, suggestions: collected }
+  }
+  return { behavior: anySubcommandAsked ? "ask" : "passthrough", message, decisionReason: reason }
+}
+
+function subcommandDecision(input: BashInput, context: permissions.ToolPermissionContext, simple: reading.SimpleCommand, depth: int, compoundHasCd: bool): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const outer = bashToolCheckPermission(withCommand(input, simple.text), context, compoundHasCd, simple, null)
+  const script = depth < commandAnalysis.SHELL_C_MAX_DEPTH ? commandAnalysis.extractShellCScript(simple) : null
+  if (script == null || outer.behavior == "deny") {
+    return outer
+  }
+  const inner = decideBashPermission(withCommand(input, script), context, depth + 1, compoundHasCd, true)
+  if (inner.behavior == "deny") {
+    return inner
+  }
+  if (outer.behavior == "ask" || inner.behavior == "ask") {
+    return outer.behavior == "ask" ? outer : inner
+  }
+  return outer.behavior == "allow" ? outer : inner
+}
+
+function subcommandResultsReason(subcommands: string[], results: permissions.PermissionResult[]): permissions.PermissionDecisionReason {
+  let reasons: Map<string, permissions.PermissionResult> = new Map()
+  for (let i = 0; i < subcommands.length; i += 1) {
+    reasons.set(subcommands[i], results[i])
+  }
+  return { type: "subcommandResults", reasons }
+}
+
+function earlyExitDenyCheck(input: BashInput, context: permissions.ToolPermissionContext): permissions.PermissionResult | null uses files, shell, random {
+  const exact = bashToolCheckExactMatchPermission(input, context)
+  if (exact.behavior == "deny") {
+    return exact
+  }
+  const trimmed = input.command.trim()
+  const deny = bashRuleVerdict.matchRules(trimmed, context, "deny", "prefix", true)
+  if (deny != null) {
+    return bashRuleVerdict.denyByRule(context, input.command, deny, bashRuleVerdict.matchAllRules(trimmed, context, "deny", "prefix", true))
+  }
+  return null
+}
+
+function unprovenAsk(reason: string): permissions.PermissionResult {
+  const message = regex.test(APPROVE_WORDS, reason) ? reason : `${reason}; simplify the command, or approve`
+  return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: false } }
+}
+
+function wildcardAnswered(command: reading.SimpleCommand, context: permissions.ToolPermissionContext, compoundHasCd: bool, seat: string): bool uses files, shell, clock, random, screen {
+  const text = command.text.trim()
+  if (bashRuleVerdict.matchRules(text, context, "allow", "exact", true) != null || bashRuleVerdict.matchRules(text, context, "allow", "prefix", true) != null) {
+    return true
+  }
+  return context.mode == "flow" && readOnlyValidation.checkPreparedReadOnlyConstraints(text, null, seat, compoundHasCd, { ...command, redirects: [] }, 0).behavior == "allow"
+}
+
+function astDenyCheck(input: BashInput, context: permissions.ToolPermissionContext, root: bashParser.TsNode | null): permissions.PermissionResult | null uses files, shell, random {
+  const early = earlyExitDenyCheck(input, context)
+  if (early != null) {
+    return early
+  }
+  for (const node of commandSpans.commandSpans(root, true)) {
+    let candidates: string[] = [node.text]
+    if (regex.test(LINE_CONTINUATION, node.text)) {
+      candidates.push(regex.replace(LINE_CONTINUATIONS, node.text, ""))
+    }
+    const parsed = commandSpans.exact(node)
+    if (parsed.kind == "simple") {
+      for (const simple of parsed.commands) {
+        candidates = candidates.concat(restrictedCommandCandidates(simple, 0))
+      }
+    }
+    const name = node.name
+    if (name != null) {
+      const named = commandSpans.nameWord(node)
+      if (named != null && named != "") {
+        candidates.push(named + name.rest)
+      }
+      const decoded = name.ansiC ? decodeAnsiCString(name.text) : null
+      if (decoded != null && decoded != "") {
+        candidates.push(decoded + name.rest)
+      }
+    }
+    for (const candidate of candidates) {
+      const deny = bashRuleVerdict.matchRules(candidate, context, "deny", "prefix", true)
+      if (deny != null) {
+        return bashRuleVerdict.denyByRule(context, input.command, deny, bashRuleVerdict.matchAllRules(candidate, context, "deny", "prefix", true))
+      }
+    }
+  }
+  return null
+}
+
+function privilegeTarget(argv: string[]): string[] {
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if (word == "--") {
+      i += 1
+      break
+    }
+    if (regex.test(ASSIGNMENT, word)) {
+      i += 1
+      continue
+    }
+    if (!word.startsWith("-")) {
+      break
+    }
+    if (word.startsWith("--")) {
+      i += PRIVILEGE_VALUE_LONGS.includes(word) ? 2 : 1
+      continue
+    }
+    const letters = word.slice(1)
+    let valueAt = -1
+    for (let k = 0; k < letters.length && valueAt < 0; k += 1) {
+      if (PRIVILEGE_VALUE_LETTERS.includes(letters[k])) {
+        valueAt = k
+      }
+    }
+    i += valueAt != -1 && valueAt == letters.length - 1 ? 2 : 1
+  }
+  return argv.slice(i)
+}
+
+function ansiCSimple(next: string): string | null {
+  for (let k = 0; k + 1 < ANSI_C_SIMPLE.length; k += 2) {
+    if (ANSI_C_SIMPLE[k] == next) {
+      return ANSI_C_SIMPLE[k + 1]
+    }
+  }
+  return null
+}
+
+function decodeAnsiCString(text: string): string | null {
+  const found = regex.find(ANSI_C, text, 0)
+  if (found == null) {
+    return null
+  }
+  const body = text.slice(found.groups[2], found.groups[3])
+  let out = ""
+  let i = 0
+  while (i < body.length) {
+    const ch = body[i]
+    if (ch != "\\") {
+      out += ch
+      i += 1
+      continue
+    }
+    i += 1
+    if (i >= body.length) {
+      return null
+    }
+    const next = body[i]
+    const simple = ansiCSimple(next)
+    if (simple != null) {
+      out += simple
+      i += 1
+      continue
+    }
+    const pattern = next == "x" ? HEX_TWO : (next == "u" ? HEX_FOUR : (next == "U" ? HEX_EIGHT : null))
+    const digits = pattern == null ? null : regex.find(pattern, body.slice(i + 1), 0)
+    if (digits != null) {
+      const hex = body.slice(i + 1, i + 1 + digits.end)
+      out += char(parseInt(hex, 16) ?? 0)
+      i += hex.length + 1
+      continue
+    }
+    const octal = regex.find(OCTAL, body.slice(i), 0)
+    if (octal == null) {
+      return null
+    }
+    const value = body.slice(i, i + octal.end)
+    out += char(parseInt(value, 8) ?? 0)
+    i += value.length
+  }
+  return out
+}
+
+function extractEvalScript(command: reading.SimpleCommand): string | null {
+  if (command.argv.length < 2 || command.argv[0] != "eval" || command.globOperand == true) {
+    return null
+  }
+  return command.argv.slice(1).join(" ")
+}
+
+function shortFlagLetters(word: string): string | null {
+  return word.length > 1 && word[0] == "-" && word[1] != "-" ? word.slice(1) : null
+}
+
+function unwrapCommandBuiltin(argv: string[]): string[] | null {
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if (word == "--") {
+      i += 1
+      break
+    }
+    if (!word.startsWith("-") || word == "-") {
+      break
+    }
+    const letters = shortFlagLetters(word)
+    if (letters == null || regex.test(VERBOSE_LETTERS, letters) || !regex.test(ONLY_P, letters)) {
+      return null
+    }
+    i += 1
+  }
+  return i < argv.length ? argv.slice(i) : null
+}
+
+function unwrapExecBuiltin(argv: string[]): string[] | null {
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if (word == "--") {
+      i += 1
+      break
+    }
+    if (!word.startsWith("-") || word == "-") {
+      break
+    }
+    if (word == "-a") {
+      i += 2
+      continue
+    }
+    if (regex.test(CL_FLAGS, word)) {
+      i += 1
+      continue
+    }
+    if (regex.test(CL_THEN_A, word)) {
+      i += word.endsWith("a") ? 2 : 1
+      continue
+    }
+    return null
+  }
+  return i < argv.length ? argv.slice(i) : null
+}
+
+function unwrapXargs(argv: string[]): string[] | null {
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    if (word == "--") {
+      i += 1
+      break
+    }
+    if (!word.startsWith("-") || word == "-") {
+      break
+    }
+    if (word.startsWith("--")) {
+      i += !word.includes("=") && XARGS_VALUE_LONGS.includes(word) ? 2 : 1
+      continue
+    }
+    let tookNext = false
+    for (let k = 1; k < word.length; k += 1) {
+      if (XARGS_VALUE_SHORTS.includes(word[k])) {
+        tookNext = k == word.length - 1
+        break
+      }
+    }
+    i += tookNext ? 2 : 1
+  }
+  return i < argv.length ? argv.slice(i) : null
+}
+
+function unwrapFindExecs(argv: string[]): string[][] {
+  let results: string[][] = []
+  let i = 1
+  while (i < argv.length) {
+    if (!FIND_EXEC_FLAGS.includes(argv[i])) {
+      i += 1
+      continue
+    }
+    let inner: string[] = []
+    let j = i + 1
+    while (j < argv.length) {
+      const token = argv[j]
+      if (token == ";" || token == "+") {
+        i = j
+        break
+      }
+      inner.push(token)
+      j += 1
+    }
+    if (inner.length > 0) {
+      results.push(inner)
+    }
+    i += 1
+  }
+  return results
+}
+
+function restrictedCommandCandidates(command: reading.SimpleCommand, depth: int): string[] uses random {
+  let candidates: string[] = []
+  let seenArgv: string[] = []
+  let queue: string[][] = []
+
+  function addText(text: string) {
+    const trimmed = text.trim()
+    if (trimmed != "" && !candidates.includes(trimmed)) {
+      candidates.push(trimmed)
+    }
+  }
+
+  function enqueue(argv: string[]) {
+    if (argv.length == 0) {
+      return
+    }
+    const text = bashAst.shellCommandText(argv)
+    if (seenArgv.includes(text)) {
+      return
+    }
+    seenArgv.push(text)
+    addText(text)
+    queue.push(argv)
+  }
+
+  addText(command.text)
+  enqueue(command.argv)
+  while (queue.length > 0) {
+    const argv = queue[0]
+    queue = queue.slice(1)
+    const head = argv[0]
+    const name = shellRuleMatching.programComparedName(paths.basename("posix", head.split("\\").join("/")))
+    if (name != head && name != "") {
+      enqueue([name].concat(argv.slice(1)))
+    }
+    const peeled = wrappers.peelWrappers(argv)
+    if (peeled.failReason == "" && peeled.words.length > 0) {
+      enqueue(peeled.words)
+    }
+    if (name == "time") {
+      let i = 1
+      while (i < argv.length && (shortFlagLetters(argv[i]) == "p" || argv[i] == "--")) {
+        const stop = argv[i] == "--"
+        i += 1
+        if (stop) {
+          break
+        }
+      }
+      if (i < argv.length) {
+        enqueue(argv.slice(i))
+      }
+    } else if (name == "sudo" || name == "doas") {
+      const target = privilegeTarget(argv)
+      if (target.length > 0) {
+        enqueue(target)
+      }
+    } else if (name == "busybox") {
+      if (argv.length > 1) {
+        enqueue(argv.slice(1))
+      }
+    } else if (name == "builtin") {
+      const rest = argv.length > 1 && argv[1] == "--" ? argv.slice(2) : argv.slice(1)
+      if (rest.length > 0) {
+        enqueue(rest)
+      }
+    } else if (name == "command") {
+      const target = unwrapCommandBuiltin(argv)
+      if (target != null) {
+        enqueue(target)
+      }
+    } else if (name == "exec") {
+      const target = unwrapExecBuiltin(argv)
+      if (target != null) {
+        enqueue(target)
+      }
+    } else if (name == "xargs") {
+      const target = unwrapXargs(argv)
+      if (target != null) {
+        enqueue(target)
+      }
+    } else if (name == "git") {
+      const at = spawnArgs.gitSubcommandIndex(argv.slice(1))
+      if (at > 0 && at + 1 < argv.length) {
+        enqueue(["git"].concat(argv.slice(at + 1)))
+      }
+    } else if (name == "find") {
+      for (const inner of unwrapFindExecs(argv)) {
+        enqueue(inner)
+      }
+    }
+  }
+  if (depth < commandAnalysis.SHELL_C_MAX_DEPTH) {
+    let scripts: string[] = []
+    const shellC = commandAnalysis.extractShellCScript(command)
+    if (shellC != null) {
+      scripts.push(shellC)
+    }
+    const evaluated = extractEvalScript(command)
+    if (evaluated != null) {
+      scripts.push(evaluated)
+    }
+    for (const script of scripts) {
+      addText(script)
+      for (const piece of bashCommands.splitCommand(script)) {
+        addText(piece)
+      }
+      const inner = bashAst.preparedSecurityParse(script)
+      if (inner.kind == "simple") {
+        for (const sub of inner.commands) {
+          for (const subCandidate of restrictedCommandCandidates(sub, depth + 1)) {
+            addText(subCandidate)
+          }
+        }
+      }
+    }
+  }
+  return candidates
+}
+
+function semanticsDenyCheck(input: BashInput, context: permissions.ToolPermissionContext, commands: reading.SimpleCommand[]): permissions.PermissionResult | null uses files, shell, random {
+  const early = earlyExitDenyCheck(input, context)
+  if (early != null) {
+    return early
+  }
+  for (const command of commands) {
+    for (const candidate of restrictedCommandCandidates(command, 0)) {
+      const deny = bashRuleVerdict.matchRules(candidate, context, "deny", "exact", true) ?? bashRuleVerdict.matchRules(candidate, context, "deny", "prefix", true)
+      if (deny != null) {
+        return bashRuleVerdict.denyByRule(context, command.text, deny, bashRuleVerdict.matchAllRules(candidate, context, "deny", "exact", true).concat(bashRuleVerdict.matchAllRules(candidate, context, "deny", "prefix", true)))
+      }
+    }
+  }
+  return null
+}

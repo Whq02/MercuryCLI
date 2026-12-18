@@ -403,3 +403,6 @@ src/tools/kit/sqliteRowTarget.ts -> mercury/tools/kit/sqliteRowTarget.qk
 src/tools/shell/leaseTargets.ts -> mercury/tools/shell/leaseTargets.qk (not ported yet: shellLeaseDenial fails NotYet until crew/leases is ported, and the Bash check goes on as today's does when no lease is held)
 src/tools/shell/gitPrintedNames.ts -> mercury/tools/shell/gitPrintedNames.qk
 src/tools/shell/denyRuleReach.ts -> mercury/tools/shell/denyRuleReach.qk (it takes the seat a path command's operands are read for; the budget comes back with each answer where today's shares one object; a folder the files door cannot list is passed over, as today's passes over ENOENT and EACCES)
+src/tools/shell/modeValidation.ts -> mercury/tools/shell/modeValidation.qk
+src/tools/shell/compoundCommandPermissions.ts -> mercury/tools/shell/compoundCommandPermissions.qk (the check of each segment takes the segment's text)
+src/tools/shell/bashPermissions.ts -> mercury/tools/shell/bashPermissions.qk (BashInput carries the tool's input as given and the seat whose folder the command runs in, and an allow hands the input back as JSON; startedCommandVerdict takes the permission context itself; the lease gate waits on leaseTargets, which is not ported yet)

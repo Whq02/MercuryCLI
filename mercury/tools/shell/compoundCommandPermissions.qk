@@ -1,0 +1,92 @@
+const MULTIPLE_CD_REASON = "A command that changes the working directory more than once needs approval \u{2014} its net effect on the working directory is not obvious to a reader."
+const CD_GIT_BARE_REPO_REASON = "A compound command pairing cd with git needs approval \u{2014} the cd could land the git call inside a hostile bare repository"
+
+type CommandIdentityCheckers = { isGitCommand: (command: string) => bool uses random, isDirectoryChange: (command: string) => bool uses random }
+
+function askCompound(message: string): permissions.PermissionResult {
+  return { behavior: "ask", message, decisionReason: { type: "other", reason: message } }
+}
+
+function checkCommandOperatorPermissions(command: string, given: json.Value, permissionFn: (segment: string) => permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted, checkers: CommandIdentityCheckers, astRoot: bashParser.TsNode | null): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const parsed = astRoot != null ? parsedCommand.buildParsedCommandFromRoot(command, astRoot) : parsedCommand.parseCommand(command)
+  if (parsed == null) {
+    return { behavior: "passthrough", message: "Command could not be parsed for operator handling." }
+  }
+  if (parsed.analysis.compoundStructure.hasCommandGroup && bashAst.preparedSecurityParse(command).kind != "simple") {
+    return askCompound("This command uses the shell operator `{`, which needs approval.")
+  }
+  const rawSegments = parsedCommand.pipeSegments(parsed)
+  if (rawSegments.length <= 1) {
+    return { behavior: "passthrough", message: "Not a segmented command." }
+  }
+  let segments: string[] = []
+  for (const raw of rawSegments) {
+    let segment = raw.trim()
+    if (segment.includes(">")) {
+      const segParsed = parsedCommand.parseCommand(segment)
+      if (segParsed != null) {
+        segment = parsedCommand.withoutOutputRedirections(segParsed).trim()
+      }
+    }
+    if (segment.length > 0) {
+      segments.push(segment)
+    }
+  }
+  if (segments.length == 0) {
+    return { behavior: "passthrough", message: "Not a segmented command." }
+  }
+  if (segments.filter(segment => checkers.isDirectoryChange(segment)).length > 1) {
+    return { behavior: "ask", message: MULTIPLE_CD_REASON, decisionReason: { type: "other", reason: MULTIPLE_CD_REASON } }
+  }
+  let hasCd = false
+  let hasGit = false
+  for (const segment of segments) {
+    for (const sub of bashCommands.splitCommand(segment)) {
+      if (checkers.isDirectoryChange(sub)) {
+        hasCd = true
+      }
+      if (checkers.isGitCommand(sub)) {
+        hasGit = true
+      }
+    }
+  }
+  if (hasCd && hasGit) {
+    return { behavior: "ask", message: CD_GIT_BARE_REPO_REASON, decisionReason: { type: "other", reason: CD_GIT_BARE_REPO_REASON } }
+  }
+  let reasons: Map<string, permissions.PermissionResult> = new Map()
+  for (const segment of segments) {
+    reasons.set(segment, permissionFn(segment))
+  }
+  const decisionReason: permissions.PermissionDecisionReason = { type: "subcommandResults", reasons }
+  for (const segment of reasons.keys()) {
+    const result = reasons.get(segment)
+    if (result != null && result.behavior == "deny") {
+      return { behavior: "deny", message: result.message != "" ? result.message : `The command segment "${segment}" was denied.`, decisionReason }
+    }
+  }
+  let results: permissions.PermissionResult[] = []
+  for (const segment of reasons.keys()) {
+    const result = reasons.get(segment)
+    if (result != null) {
+      results.push(result)
+    }
+  }
+  if (results.every(result => result.behavior == "allow")) {
+    return { behavior: "allow", message: "", updatedInput: given, decisionReason }
+  }
+  let suggestions: permissions.PermissionUpdate[] = []
+  for (const result of results) {
+    if (result.behavior == "ask" || result.behavior == "passthrough") {
+      suggestions = suggestions.concat(result.suggestions ?? [])
+    }
+  }
+  const message = requestMessage.createPermissionRequestMessage("Bash", decisionReason)
+  let behavior: "ask" | "passthrough" = "passthrough"
+  if (results.some(result => result.behavior == "ask")) {
+    behavior = "ask"
+  }
+  if (suggestions.length > 0) {
+    return { behavior, message, decisionReason, suggestions }
+  }
+  return { behavior, message, decisionReason }
+}
