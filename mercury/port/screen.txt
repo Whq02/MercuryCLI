@@ -796,3 +796,16 @@ src/screen/attention/statusFeed.ts -> not needed: nothing in today's publishes o
 src/screen/widgets/parity/DaemonView.tsx -> mercury/screen/widgets/parity/DaemonView.qk (the status is read as the view opens, so today's probing line never shows; the fire-outcome lines wait for daemon/control/status's fireOutcomes)
 src/screen/cockpit-gauges/daemonRows.ts -> mercury/screen/cockpit-gauges/daemonRows.qk (fireLine and recentLine wait for daemon/control/status's fireOutcomes)
 src/screen/widgets/useInteractiveList.ts -> mercury/screen/widgets/useInteractiveList.qk (an action's note, pending or final, is the host's: it runs the action press names and sets the note with noted)
+src/screen/composer/composerInsert.ts -> mercury/screen/composer/composer.qk (folded: a surface's insert act puts its text at the caret)
+src/screen/composer/input-core/composer-document.ts -> mercury/screen/composer/input-core/composerDocument.qk
+src/screen/composer/input-core/pending-input.ts -> mercury/screen/composer/input-core/pendingInput.qk (folded: the draft, its mode, pastes and stash live in the composer's state; pendingInput starts a session's draft and cleans what is put in)
+src/screen/composer/text-input/SearchBox.tsx -> mercury/screen/session-chooser/views.qk (folded: searchBox; /config's settings search draws its own)
+src/screen/composer/text-input/TextInput.tsx -> mercury/screen/composer/text-input/BaseTextInput.qk (folded: the blinking caret, the selection paint and the clipboard image hint are drawn there and in composerView)
+src/screen/composer/ShimmeredInput.tsx -> mercury/screen/composer/text-input/BaseTextInput.qk (folded: the highlighted runs; no highlight of the composer's carries a shimmer)
+src/screen/composer/typeahead/fetch.ts -> mercury/screen/composer/typeahead/useTypeahead.qk (folded: the ladder runs on every key and the path and file lists are read then)
+src/screen/composer/typeahead/keys.ts -> mercury/screen/composer/composer.qk (folded: keyed() moves, takes and dismisses the typeahead)
+src/screen/composer/typeahead/tokens.ts -> mercury/screen/composer/typeahead/typeaheadTokens.qk
+src/screen/composer/useComposerSelection.ts -> mercury/screen/composer/composerSelection.qk
+src/screen/composer/useCopyOnSelect.ts -> mercury/screen/chat/ChatKeys.qk (folded: a settled selection is copied where the pointer lets go)
+src/screen/composer/exampleCommands.ts -> not needed: today's shows an example only while promptSuggestionEnabled, which its launch sets false and nothing sets true
+src/screen/composer/usePromptSuggestion.ts -> not needed: today's launch sets promptSuggestionEnabled false and nothing sets it true, so no suggestion is ever made
