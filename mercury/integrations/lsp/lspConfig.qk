@@ -4,14 +4,14 @@ let memo: Row[] = []
 let memoKey = ""
 
 function sourceKey(cwd: string): string uses shell {
-  return `${cwd}\n${shell.env("PATH") ?? ""}\n${mercuryLsp.mercuryLspServersEnv() ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_CPP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_PYTHON") ?? ""}`
+  return `${cwd}\n${shell.env("PATH") ?? ""}\n${mercuryLsp.mercuryLspServersEnv() ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_CPP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_PYTHON") ?? ""}\n${extensionLanguage.languageStamp()}`
 }
 
 function gather(cwd: string): Row[] uses files, shell {
   const sources = builtinServers.getMercuryLspServerSources(cwd)
   let rows: Row[] = []
   let seen: string[] = []
-  for (const source of [sources[0], sources[1], serverCatalogue.catalogueServerConfigs(cwd)]) {
+  for (const source of [sources[0], extensionLanguage.getExtensionLspServers(), sources[1], serverCatalogue.catalogueServerConfigs(cwd)]) {
     for (const row of source) {
       if (row.config.disabled || seen.includes(row.name)) {
         continue

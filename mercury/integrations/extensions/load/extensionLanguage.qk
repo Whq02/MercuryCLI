@@ -1,0 +1,34 @@
+function getExtensionLspServers(): builtinServers.Named[] uses files, shell {
+  let out: builtinServers.Named[] = []
+  for (const ext of activeExtensions.activeFor("language")) {
+    const id = ext.entry.id
+    const resolve = (text: string): string => extensionOptions.substituteOptionsInCommand(extensionOptions.substituteRootAndData(text, ext.root, id), ext.options)
+    for (const language of ext.resolution.language) {
+      const read = lspTypes.readConfig({ kind: "map", map: language.config }, extensionManifest.textOf(ext.manifest, "name"))
+      if (read == null) {
+        continue
+      }
+      let config = read
+      config.command = resolve(config.command)
+      config.args = config.args.map(resolve)
+      let env = flagRegistry.flagPair("MERCURY_EXTENSION_ROOT", ext.root)
+      for (const [key, value] of flagRegistry.flagPair("MERCURY_EXTENSION_DATA", extensionPaths.getExtensionDataDir(id))) {
+        env.set(key, value)
+      }
+      for (const [key, value] of extensionOptions.optionEnv(ext.options)) {
+        env.set(key, value)
+      }
+      for (const [key, value] of config.env) {
+        env.set(key, resolve(value))
+      }
+      config.env = env
+      out.push({ name: language.runtimeName, config })
+    }
+  }
+  return out
+}
+
+function languageStamp(): string {
+  const set = activeExtensions.held()
+  return set == null ? "" : `${set.computedAt}`
+}

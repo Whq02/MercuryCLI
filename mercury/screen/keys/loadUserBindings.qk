@@ -237,8 +237,11 @@ function parseLayer(raw: string, layer: Layer): ParsedLayer {
   return { blocks: blocks.list.map(blockOf), raw: blocks.list, warnings: keysValidate.checkDuplicateKeysInJson(raw) }
 }
 
-function assemble(user: ParsedLayer | null, project: ParsedLayer | null, system: string): KeybindingsLoadResult {
+function assemble(user: ParsedLayer | null, project: ParsedLayer | null, system: string, extension: keysTypes.KeybindingBlock[]): KeybindingsLoadResult {
   let bindings = keysParser.parseBindings(defaultBindings.DEFAULT_BINDINGS(system))
+  for (const binding of keysParser.parseBindings(extension)) {
+    bindings.push(binding)
+  }
   let warnings: keysValidate.KeybindingWarning[] = []
   let userBlocks: keysTypes.KeybindingBlock[] = []
   let rawBlocks: json.Value[] = []
@@ -286,7 +289,7 @@ function readLayerSync(path: string | null, layer: Layer): ParsedLayer | null us
 }
 
 function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult uses files, shell {
-  return assemble(readLayerSync(getKeybindingsPath(), "user"), readLayerSync(getProjectKeybindingsPath(), "project"), files.system())
+  return assemble(readLayerSync(getKeybindingsPath(), "user"), readLayerSync(getProjectKeybindingsPath(), "project"), files.system(), extensionKeybindings.getExtensionKeybindingBlocks(files.system()))
 }
 
 function loadKeybindingsSync(): keysTypes.ParsedBinding[] uses files, shell {
