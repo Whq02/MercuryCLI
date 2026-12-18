@@ -1013,3 +1013,4 @@ src/screen/tasks/BackgroundTaskStatus.tsx -> mercury/screen/tasks/BackgroundTask
 src/screen/help/Commands.tsx -> mercury/screen/help/helpCommands.qk (named so beside commands.qk)
 src/screen/prompt-suggestion/promptSuggestion.ts -> not needed: today's launch sets promptSuggestionEnabled false and nothing sets it true, so no suggestion is ever made
 src/screen/prompt-suggestion/speculation.ts -> not needed: today's isSpeculationEnabled is false, so no speculation ever starts and nothing is ever active to abort or accept
+src/screen/tree-select/TreeSelect.tsx -> mercury/screen/session-chooser/SessionBrowser.qk (folded: its one user, the session list, flattens the tree with its markers and takes → and ← there)
