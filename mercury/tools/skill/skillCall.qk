@@ -154,8 +154,18 @@ function skillCall(given: json.Value, use: tool.Use): dialog.Part uses files, sh
     }
     processState.addInvokedSkill(command.name, command.source != "" ? command.source : command.name, expansion, use.seat == "" ? null : crew.agentOf(use.seat))
     skillUsage.recordSkillUsage(name)
-    toolHooks.pend(use.seat, [dialog.text(expansion)])
-    return tool.answer(use, prompts.skillLaunching(commandName))
+    toolHooks.pend(use.seat, [{ ...dialog.text(expansion), meta: true }])
+    let shown: Map<string, json.Value> = new Map()
+    shown.set("success", { kind: "bool", bool: true })
+    shown.set("commandName", { kind: "string", string: commandName })
+    if (command.allowedTools.length > 0) {
+      shown.set("allowedTools", { kind: "list", list: command.allowedTools.map(entry => ({ kind: "string", string: entry })) })
+    }
+    const model = command.model
+    if (model != null) {
+      shown.set("model", { kind: "string", string: model })
+    }
+    return { ...tool.answer(use, prompts.skillLaunching(commandName)), toolUseResult: { kind: "map", map: shown } }
   } catch (e: promptShellExecution.MalformedCommand) {
     fail tools.Refused { why: prompts.skillFailed(name, e.message) }
   } catch (e: bundledSkills.NotYet) {
