@@ -1,0 +1,96 @@
+const ARM_MS = 350
+
+function isHardError(error: validation.ValidationError): bool {
+  return error.severity != "warning"
+}
+
+function optionsOf(errors: validation.ValidationError[], removable: bool): string[][] {
+  const hard = errors.some(isHardError)
+  const allKept = errors.filter(error => error.kept == true).length == errors.length
+  const continueOption = [allKept ? "Continue" : "Continue without these settings", "continue"]
+  const exitOption = ["Exit and fix manually", "exit"]
+  const removeOptions = removable ? [["Remove these fields and continue", "remove"]] : []
+  return hard ? [exitOption].concat(removeOptions).concat([continueOption]) : removeOptions.concat([continueOption, exitOption])
+}
+
+function footerText(errors: validation.ValidationError[], removable: bool): string {
+  const hard = errors.some(isHardError)
+  const kept = errors.filter(error => error.kept == true).length
+  const skip = hard ? "A file with an error is left out whole; none of its settings are in effect." : kept == errors.length ? "The rules listed above stay in force as written; the rest of the file is in effect." : kept > 0 ? "The rules marked \"stays in force\" stay as written; the other values listed were skipped; the rest of the file is in effect." : "The values listed above were skipped; the rest of the file is in effect."
+  return removable ? `${skip} Removing deletes the unrecognized fields from the file where they sit and keeps every other setting.` : skip
+}
+
+function body(errors: validation.ValidationError[], removable: bool, selected: int, width: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const hard = errors.some(isHardError)
+  const inner = width - 4
+  let content = [color.bold(hard ? "Settings Error" : "Settings Warning", t.warning), ""]
+  for (const line of ValidationErrorsList.ValidationErrorsList(errors, inner)) {
+    content.push(line)
+  }
+  for (const line of wrap.lines(footerText(errors, removable), inner)) {
+    content.push(style.paint(line, ThemedText.dim()))
+  }
+  const options = optionsOf(errors, removable)
+  for (let i = 0; i < options.length; i += 1) {
+    content.push(i == selected ? color.paint(`\u{276f} ${i + 1}. ${options[i][0]}`, t.accent) : `  ${i + 1}. ${options[i][0]}`)
+  }
+  content.push("")
+  content.push(style.paint("\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} confirm \u{b7} esc cancel", ThemedText.dim()))
+  let lines = [color.paint(`\u{256d}${"\u{2500}".repeat(width - 2)}\u{256e}`, t.warning)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > inner ? wrap.clip(line, inner, "\u{2026}") : line
+    lines.push(`${color.paint("\u{2502}", t.warning)} ${fitted}${" ".repeat(max(0, inner - wrap.width(fitted)))} ${color.paint("\u{2502}", t.warning)}`)
+  }
+  lines.push(color.paint(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`, t.warning))
+  return lines
+}
+
+function InvalidSettingsDialog(errors: validation.ValidationError[], removable: bool): string uses files, shell, screen, clock {
+  const options = optionsOf(errors, removable)
+  const hard = errors.some(isHardError)
+  const opened = clock.now()
+  const depth = compositor.depth()
+  let selected = 0
+  let reader = keys.start(1048576)
+  let previous = compositor.start()
+  while (true) {
+    const columns = screen.columns()
+    const rows = screen.rows()
+    const drawn = body(errors, removable, selected, max(40, columns))
+    let lines = [""]
+    for (const line of drawn) {
+      lines.push(line)
+    }
+    while (lines.length < rows) {
+      lines.push("")
+    }
+    const next = compositor.frame(lines.slice(0, rows), columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
+    const changed = compositor.draw(previous, next)
+    if (changed != "") {
+      screen.write(changed)
+    }
+    previous = next
+    const bytes = screen.keys(500)
+    if (bytes == null) {
+      return hard ? "exit" : "continue"
+    }
+    if (bytes == "" || clock.now() - opened < ARM_MS) {
+      continue
+    }
+    for (const key of keys.feed(reader, bytes)) {
+      if (key.name == "up") {
+        selected = (selected + options.length - 1) % options.length
+      } else if (key.name == "down") {
+        selected = (selected + 1) % options.length
+      } else if (key.name == "text" && int(key.text) != null && int(key.text) >= 1 && int(key.text) <= options.length) {
+        return options[int(key.text) - 1][1]
+      } else if (key.name == "enter") {
+        return options[selected][1]
+      } else if (key.name == "escape") {
+        return hard ? "exit" : "continue"
+      }
+    }
+  }
+  return "continue"
+}

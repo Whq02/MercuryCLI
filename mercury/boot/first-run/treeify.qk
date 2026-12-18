@@ -1,0 +1,48 @@
+type TreeNode = { key: string, value: string | null, children: TreeNode[] }
+
+const BRANCH_TEE = "\u{251c}\u{2500}"
+const BRANCH_LAST = "\u{2514}\u{2500}"
+const CONTINUE_LINE = "\u{2502}"
+const CONTINUE_SPACE = " "
+
+type Paint = { tree: int, key: int, value: int }
+
+function pushKeyValue(mut lines: string[], prefix: string, branch: string, childPrefix: string, key: string, formatted: string, p: Paint) {
+  const valueLines = formatted.split("\n")
+  const first = valueLines[0]
+  lines.push(`${prefix}${branch}${key == "" ? color.paint(first, p.value) : `${color.paint(key, p.key)}: ${color.paint(first, p.value)}`}`)
+  for (let j = 1; j < valueLines.length; j += 1) {
+    lines.push(`${childPrefix}${color.paint(valueLines[j], p.value)}`)
+  }
+}
+
+function walk(mut lines: string[], node: TreeNode, prefix: string, p: Paint) {
+  for (let i = 0; i < node.children.length; i += 1) {
+    const child = node.children[i]
+    const last = i == node.children.length - 1
+    const branch = color.paint(`${last ? BRANCH_LAST : BRANCH_TEE} `, p.tree)
+    const childPrefix = prefix + color.paint(`${last ? CONTINUE_SPACE : CONTINUE_LINE}  `, p.tree)
+    const value = child.value
+    if (value == null) {
+      lines.push(`${prefix}${branch}${child.key == "" ? "" : color.paint(child.key, p.key)}`)
+      walk(lines, child, childPrefix, p)
+    } else {
+      pushKeyValue(lines, prefix, branch, childPrefix, child.key, value, p)
+    }
+  }
+}
+
+function treeify(root: TreeNode, p: Paint): string {
+  if (root.children.length == 0) {
+    return "(empty)"
+  }
+  let lines: string[] = []
+  const only = root.children[0]
+  const onlyValue = only.value
+  if (root.children.length == 1 && only.key == "" && onlyValue != null) {
+    pushKeyValue(lines, "", color.paint(`${BRANCH_LAST} `, p.tree), color.paint(`${CONTINUE_SPACE}  `, p.tree), "", onlyValue, p)
+    return lines.join("\n")
+  }
+  walk(lines, root, "", p)
+  return lines.join("\n")
+}
