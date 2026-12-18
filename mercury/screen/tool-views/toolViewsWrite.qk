@@ -43,14 +43,7 @@ function CreateResult(tok: mercuryTokens.Tokens, filePath: string, content: stri
       all.pop()
     }
     const shown = verbose ? all : all.slice(0, MAX_LINES_TO_RENDER)
-    const digits = `${shown.length}`.length
-    const room = max(1, max(20, width + 2 - 6) - digits - 2)
-    for (let i = 0; i < shown.length; i += 1) {
-      const rows = wrap.flowed(shown[i] == "" ? " " : shown[i], room)
-      for (let k = 0; k < rows.length; k += 1) {
-        body.push(click.unselectable(ThemedText.dimColor(k == 0 ? `${glyphs.padStartTo(`${i + 1}`, digits)}  ` : glyphs.padTo("", digits + 2))) + rows[k])
-      }
-    }
+    body = body.concat(HighlightedCode.HighlightedCode(shown.join("\n"), filePath, max(20, width + 2 - 6)))
     const hiddenLines = max(0, lines - MAX_LINES_TO_RENDER)
     if (!verbose && hiddenLines > 0) {
       body.push(`${color.paint(`+${hiddenLines} more ${hiddenLines == 1 ? "line" : "lines"}`, tok.textMuted)} ${CtrlOToExpand.CtrlOToExpand(true, false)}`)

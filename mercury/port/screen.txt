@@ -1024,3 +1024,6 @@ src/screen/effects/useTypingPause.ts -> mercury/boot/process-state/typingActivit
 
 src/screen/chat/chatStore.ts -> mercury/screen/chat/chatStore.qk (the store is door memory, one a process, as today's is one a chat; useChatAsks records the answered head and numbers the card from it)
 src/screen/model-picker/useDisplayedSessionModel.ts -> mercury/screen/model-picker/useDisplayedSessionModel.qk (the frame, the tag bar and the effort chip still read the window's own model and effort: the queued switch, the plan ride and the seat's sent effort show once they read these)
+src/screen/highlighted-code/cliHighlight.ts -> mercury/screen/highlighted-code/cliHighlight.qk (NotYet inside: the colours wait for highlight.js's engine and grammars in the library; code shows plain meanwhile, as today's does while cli-highlight loads)
+src/screen/highlighted-code/CliHighlightedCode.tsx -> mercury/screen/highlighted-code/CliHighlightedCode.qk
+src/screen/highlighted-code/HighlightedCode.tsx -> mercury/screen/highlighted-code/HighlightedCode.qk (the window is always the fullscreen layout, so it draws numbered lines)

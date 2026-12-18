@@ -1,0 +1,31 @@
+failure NotYet { asked: string }
+
+const MAX_HIGHLIGHT_LINE_CHARS = 2_000
+const MAX_HIGHLIGHT_TOTAL_CHARS = 200_000
+
+function shouldSkipHighlight(code: string): bool {
+  if (code.length > MAX_HIGHLIGHT_TOTAL_CHARS) {
+    return true
+  }
+  let lineStart = 0
+  for (let i = 0; i <= code.length; i += 1) {
+    if (i == code.length || code.charCodeAt(i) == 10) {
+      if (i - lineStart > MAX_HIGHLIGHT_LINE_CHARS) {
+        return true
+      }
+      lineStart = i + 1
+    }
+  }
+  return false
+}
+
+function supportsLanguage(language: string): bool fails NotYet {
+  fail NotYet { asked: `highlight.js's grammars in the library, to tell whether it reads ${language}` }
+}
+
+function highlight(code: string, language: string, stripped: bool): string fails NotYet {
+  if (shouldSkipHighlight(code) || stripped) {
+    return code
+  }
+  fail NotYet { asked: `highlight.js's engine and grammars in the library, to colour ${language} code` }
+}

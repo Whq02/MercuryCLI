@@ -1,0 +1,72 @@
+const HIGHLIGHT_CACHE_LIMIT = 500
+
+let highlightCache: Map<string, string> = new Map()
+let syntaxOff = false
+let stripped = false
+
+door function settle(off: bool, strip: bool) {
+  syntaxOff = off
+  stripped = strip
+}
+
+door function coloringSkipped(): bool {
+  return syntaxOff
+}
+
+function detect() uses files, shell {
+  const view = wirecore.at(settings.getInitialSettings(), "view")
+  const off = wirecore.at(view, "syntaxOff")
+  settle(off != null && off.kind == "bool" && off.bool, compositor.depth() == "none")
+}
+
+function detabbed(code: string): string {
+  return code.split("\n").map(line => {
+    let tabs = 0
+    while (tabs < line.length && line[tabs] == "\t") {
+      tabs += 1
+    }
+    return repeat("  ", tabs).join("") + line.slice(tabs)
+  }).join("\n")
+}
+
+function languageOf(filePath: string): string {
+  const at = filePath.lastIndexOf(".")
+  return at == -1 ? "" : filePath.slice(at + 1)
+}
+
+door function highlightText(language: string, prepared: string): string fails cliHighlight.NotYet {
+  const key = `${language}\0${prepared}`
+  const cached = highlightCache.get(key)
+  if (cached != null) {
+    highlightCache.delete(key)
+    highlightCache.set(key, cached)
+    return cached
+  }
+  const chosen = cliHighlight.supportsLanguage(language) ? language : "markdown"
+  const result = cliHighlight.highlight(prepared, chosen, stripped)
+  if (highlightCache.size >= HIGHLIGHT_CACHE_LIMIT) {
+    for (const oldest of highlightCache.keys()) {
+      highlightCache.delete(oldest)
+      break
+    }
+  }
+  highlightCache.set(key, result)
+  return result
+}
+
+function dimmed(text: string, dim: bool): string {
+  return dim ? ThemedText.dimColor(text) : text
+}
+
+function CliHighlightedCode(code: string, filePath: string, dim: bool = false, skipColoring: bool = false): string {
+  const prepared = detabbed(code)
+  const plain = dimmed(hyperlink.linkifyCodeUrls(prepared), dim)
+  if (skipColoring) {
+    return plain
+  }
+  try {
+    return dimmed(hyperlink.linkifyCodeUrls(highlightText(languageOf(filePath), prepared)), dim)
+  } catch (e: cliHighlight.NotYet) {
+    return plain
+  }
+}
