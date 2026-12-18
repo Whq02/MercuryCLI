@@ -23,6 +23,7 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
       const agents = crew.working()
       runnerRows.agentsWaiting(agents, agents == 0, clock.now())
       nudgeWhenIdle.nudgeWhenIdle()
+      watchBuildBehind.beat(clock.now())
       if (live.inputClosed && live.queue.length == 0 && crew.names().length == 0) {
         structuredIO.flush(p)
         return 0

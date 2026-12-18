@@ -1,0 +1,96 @@
+const BUILD_BEHIND_FLOOR_MS = 60000
+const BUILD_BEHIND_THROTTLE_MS = 2000
+const BUILD_BEHIND_CONFIRM_MS = 2000
+
+let checkedAt = 0
+let seen: string | null = null
+let confirmAt = 0
+let nextFloor = 0
+let toldFor: string[] = []
+
+door function throttled(now: int, forced: bool): bool {
+  if (!forced && now - checkedAt < BUILD_BEHIND_THROTTLE_MS) {
+    return true
+  }
+  checkedAt = now
+  return false
+}
+
+door function seenTree(): string | null {
+  return seen
+}
+
+door function saw(tree: string | null, now: int) {
+  seen = tree
+  if (tree != null && confirmAt == 0) {
+    confirmAt = now + BUILD_BEHIND_CONFIRM_MS
+  }
+}
+
+door function told(tree: string): bool {
+  if (toldFor.includes(tree)) {
+    return true
+  }
+  toldFor.push(tree)
+  return false
+}
+
+door function hasTold(tree: string): bool {
+  return toldFor.includes(tree)
+}
+
+door function due(now: int): bool {
+  let forced = false
+  if (confirmAt != 0 && now >= confirmAt) {
+    confirmAt = 0
+    forced = true
+  }
+  if (now >= nextFloor) {
+    nextFloor = now + BUILD_BEHIND_FLOOR_MS
+    forced = true
+  }
+  return forced
+}
+
+function concourseWorker(): bool uses shell {
+  return flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1"
+}
+
+function checkBuildBehind(now: int, forced: bool) uses files, shell, screen, clock {
+  const live = runnerPorts.state()
+  if (!concourseWorker() || live.awaitingClaim || live.inputClosed || live.inFlight || throttled(now, forced)) {
+    return
+  }
+  const own = daemonBuild.selfBuildTree()
+  if (own == null) {
+    return
+  }
+  const installed = handover.deployedRuntime()
+  const installedTree = installed?.buildTree
+  if (installed == null || installedTree == null || installedTree == own || hasTold(installedTree)) {
+    saw(null, now)
+    return
+  }
+  if (seenTree() != installedTree) {
+    saw(installedTree, now)
+    return
+  }
+  if (told(installedTree)) {
+    return
+  }
+  const line = watchReceipts.composeBuildBehindLine(installedTree, own, true)
+  const home = paths.dirname(filesPath.style(), live.record)
+  const sid = live.sessionId
+  if (sessionReceipts.readSessionReceipts(home, sid).some(r => r.kind == "build-behind" && (wirecore.text(r.details ?? { kind: "map", map: new Map() }, "installedTree") == installedTree || r.summary == line))) {
+    return
+  }
+  let details: Map<string, json.Value> = new Map()
+  details.set("installedTree", { kind: "string", string: installedTree })
+  details.set("runningTree", { kind: "string", string: own })
+  sessionReceipts.appendSessionReceipt(home, sid, { at: dates.format(now) ?? "", by: "runner", kind: "build-behind", summary: line, details: { kind: "map", map: details } })
+  runnerRows.noticed("warning", line, "", now)
+}
+
+function beat(now: int) uses files, shell, screen, clock {
+  checkBuildBehind(now, due(now))
+}
