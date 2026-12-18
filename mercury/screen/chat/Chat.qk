@@ -101,6 +101,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   if (switchedOff != null) {
     chat.toast(switchedOff, clock.now())
   }
+  useAuthWallHold.opened(clock.now())
   useChatBoot.useChatBootNotices(clock.now())
   useChatBoot.useChatBootStart()
   useChatBoot.useChatBootLines()
@@ -191,6 +192,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       return 70
     }
     const history = transcriptReader.history(chatting.kept.record)
+    useAuthWallHold.observed(history)
     chat.gauged(TokenWarning.ofConversation(history, chatting.selector))
     const spent = chat.readAppState(state => state.live)
     chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())

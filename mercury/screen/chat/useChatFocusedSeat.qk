@@ -70,6 +70,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
       if (chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? now, daemonConnector.queuedWords(id), live.inProgressToolUseIDs, live.calls, now)) {
         daemonConnector.interrupt(id, now)
       }
+      useAuthWallHold.observed(daemonConnector.records(id))
       if (CostThresholdDialog.costThresholdDue()) {
         chat.surface(CostThresholdDialog.opened())
       }
