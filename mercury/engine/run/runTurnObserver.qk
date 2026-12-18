@@ -30,13 +30,17 @@ function observeTurnStart(history: dialog.Turn[], querySource: string | null, se
   if (root == null) {
     return
   }
-  runCoordinator.acceptUserRequest(resolveOwner.processOwnerForLane(seat), objectiveFromRequest(root.text), root.id)
+  const owner = resolveOwner.processOwnerForLane(seat)
+  runCoordinator.acceptUserRequest(owner, objectiveFromRequest(root.text), root.id)
+  canonicalStream.beginModelTurnExecution(owner, objectiveFromRequest(root.text))
 }
 
 function observeTurnEnd(querySource: string | null, seat: string, reason: string, aborted: bool) uses files, shell, clock, random, screen {
   if (!turnOwningSource(querySource)) {
     return
   }
-  runCoordinator.noteTurnEnd(resolveOwner.processOwnerForLane(seat), reason, aborted)
+  const owner = resolveOwner.processOwnerForLane(seat)
+  runCoordinator.noteTurnEnd(owner, reason, aborted)
+  canonicalStream.settleModelTurnExecution(owner, aborted, reason)
   verificationState.markTreeSuspectAfterTurn()
 }
