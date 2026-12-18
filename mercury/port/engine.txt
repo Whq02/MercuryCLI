@@ -180,7 +180,7 @@ src/engine/loop/turn/turnHistory.ts -> mercury/engine/loop/agentLoop.qk (rows ar
 src/engine/loop/budget-guard.ts -> mercury/engine/loop/agentLoop.qk (waits for the runner's --max-turns)
 src/engine/loop/attachment-drain.ts -> mercury/engine/loop/attachmentDrain.qk
 src/engine/loop/turn/readStream.ts -> mercury/engine/loop/turn/readStream.qk
-src/engine/tool-dispatch/toolExecution.ts -> mercury/engine/tool-dispatch/toolExecution.qk
+src/engine/tool-dispatch/toolExecution.ts -> mercury/engine/tool-dispatch/toolExecution.qk (each call goes through canUseTool in tools.called; a refused call answers with today's words, the headless note included)
 src/engine/turn-entry/startTurn.ts -> mercury/engine/turn-entry/startTurn.qk
 src/engine/runtime-kernel/transaction.ts -> mercury/engine/runtime-kernel/transaction.qk
 src/engine/runtime-kernel/transactionPlane.ts -> mercury/engine/runtime-kernel/transactionPlane.qk

@@ -1,13 +1,13 @@
 type Launch = {
-  asking: bool, confining: bool, account: string | null, message: string | null,
+  given: Map<string, string[]>, confining: bool, account: string | null, message: string | null,
   starting: bool, scheduling: bool, at: int, fixed: bool
 }
 
 function usage(): string {
   return [
-    "usage: quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--say TEXT]",
-    "       quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] chat RECORD MODEL",
-    "       quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT",
+    "usage: quicksilver [--secrets DIR] [--confine] [--rules FILE] [--say TEXT]",
+    "       quicksilver [--secrets DIR] [--confine] [--rules FILE] [--login NAME] [--say TEXT] chat RECORD MODEL",
+    "       quicksilver [--secrets DIR] [--confine] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT",
     "       quicksilver [--secrets DIR] login [NAME [--browser | --device]]",
     "       quicksilver [--secrets DIR] logout NAME",
     "       quicksilver prompt [local WIRE] MODEL [CREWMATE]"
@@ -60,8 +60,6 @@ function enroll(): bool uses files, screen {
 }
 
 const OWN: commandLine.Option[] = [
-  { flags: "--ask", words: "", hidden: true },
-  { flags: "--allow-commands", words: "", hidden: true },
   { flags: "--confine", words: "", hidden: true },
   { flags: "--rules <file>", words: "", hidden: true },
   { flags: "--login <name>", words: "", hidden: true },
@@ -70,7 +68,7 @@ const OWN: commandLine.Option[] = [
 
 function launch(given: Map<string, string[]>): Launch {
   processState.setSessionExtensions(given.get("extension") ?? [])
-  return { asking: commandLine.on(given, "ask"), confining: commandLine.on(given, "confine"), account: commandLine.text(given, "login"), message: commandLine.text(given, "say"), starting: false, scheduling: false, at: 0, fixed: false }
+  return { given, confining: commandLine.on(given, "confine"), account: commandLine.text(given, "login"), message: commandLine.text(given, "say"), starting: false, scheduling: false, at: 0, fixed: false }
 }
 
 function rootPage(): commandLine.Page {
@@ -243,17 +241,22 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
     return 1
   }
   const selector = remote ? callModelRouter.named(args[2]) : target.model
-  const asking = request.asking
+  const refused = sessionChoices.resolvePermissions(request.given, false)
+  if (refused != "") {
+    screen.error(refused)
+    return 1
+  }
+  const allowed = processState.getSessionSovereign()
   if (request.confining) {
     toolExecution.confine()
   }
   if (request.starting) {
-    return schedule.background(target, selector, !asking, args[1])
+    return schedule.background(target, selector, allowed, args[1])
   }
   if (request.scheduling) {
-    return schedule.run(target, selector, !asking, args[1], request.at, request.fixed)
+    return schedule.run(target, selector, allowed, args[1], request.at, request.fixed)
   }
-  return converse(target, selector, args[1], `${asking ? "--ask " : ""}${args[0]} ${args.slice(2, args.length).join(" ")}`, request)
+  return converse(target, selector, args[1], `${args[0]} ${args.slice(2, args.length).join(" ")}`, request)
 }
 
 function converse(target: route.Target, selector: string, record: string, setting: string, request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
@@ -270,14 +273,14 @@ function converse(target: route.Target, selector: string, record: string, settin
     if (request.account != null) {
       screen.planHidden(signin.notice())
     }
-    const delivered = useChatSession.single(target, selector, !request.asking, message, record, setting)
+    const delivered = useChatSession.single(target, selector, processState.getSessionSovereign(), message, record, setting)
     dapActor.reap()
     lspActor.reap()
     return delivered
   }
   let at = record
   while (true) {
-    const status = Chat.run(target, selector, !request.asking, at, setting, "")
+    const status = Chat.run(target, selector, processState.getSessionSovereign(), at, setting, "")
     const next = chat.takeHop()
     if (next == "") {
       dapActor.reap()
