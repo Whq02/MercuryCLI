@@ -663,3 +663,4 @@ src/screen/select/optionMap.ts -> mercury/screen/select/optionMap.qk
 src/screen/tool-views/askUserQuestion.tsx -> mercury/screen/tool-views/toolViewsAskUserQuestion.qk
 src/screen/tool-views/kit/EditDiff.tsx -> mercury/screen/tool-views/kit/EditDiff.qk (the diff of one edit is taken from the whole file up to 10 MB rather than from a scan around the edit; the hunks are the same)
 src/screen/tool-views/apolloReview.tsx -> mercury/screen/tool-views/toolViewsApolloReview.qk
+src/screen/cockpit/realConversation.ts -> mercury/screen/cockpit/realConversation.qk

@@ -977,6 +977,12 @@ door function finished(result: dialog.Part) {
   }
 }
 
+door function sentCommand(line: string) {
+  if (app != null) {
+    app.state.sent.push(line)
+  }
+}
+
 door function began(line: string, typed: bool, now: int) {
   if (app != null) {
     app.state.history.push({ role: "user", parts: [dialog.text(line)], at: now })

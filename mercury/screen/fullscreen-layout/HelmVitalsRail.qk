@@ -24,8 +24,8 @@ function otherWindowUsages(state: AppStateStore.AppState, primary: string): prov
   return others
 }
 
-function certSnapshot(): cockpitTypes.Snapshot<healthCertCore.CertChip> {
-  return healthCertSnapshot.healthCertSnapshot()
+function certSnapshot(now: int): cockpitTypes.Snapshot<healthCertCore.CertChip> {
+  return healthCertSnapshot.healthCertSnapshot(now)
 }
 
 function caret(selected: bool, tok: mercuryTokens.Tokens): string {
@@ -89,7 +89,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
     ctx,
     ctxTurns: ctx.window > 0 ? ctxForecast.estimateTurnsToFold(ctx.usedPct, ctx.compactAtPct, state.vitals.forecast) : null,
     crew: state.crew,
-    cert: certSnapshot(),
+    cert: certSnapshot(state.now),
     now: state.now,
     readNow: state.now,
     tok

@@ -168,7 +168,7 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
       focusedSpendUSD: usage.spend.costUSD,
       focusedUnpriced: pricing == null ? 0 : pricing.unpricedTurns,
       ctx: contextUsageLive.getLiveContextUsage(state.history, state.model),
-      chip: HelmVitalsRail.certSnapshot().data,
+      chip: HelmVitalsRail.certSnapshot(state.now).data,
       nowMs: state.now
     }
   }

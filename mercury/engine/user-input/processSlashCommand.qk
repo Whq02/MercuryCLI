@@ -73,11 +73,18 @@ function said(name: string, args: string, text: string, markdown: bool, mut chat
   if (noticed(name, text)) {
     return "done"
   }
+  chat.sentCommand(typedLine(name, args))
   kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "system", caveat: true, asWritten: !markdown }, text, chatting)
   return "done"
 }
 
+function typedLine(name: string, args: string): string {
+  const said = args.trim()
+  return said == "" ? `/${name}` : `/${name} ${said}`
+}
+
 function failed(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  chat.sentCommand(typedLine(name, args))
   kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stderrWrapped(text), answered: "system", caveat: true, asWritten: true }, text, chatting)
   return "done"
 }
@@ -95,6 +102,7 @@ function closed(name: string, args: string, text: string, display: "user" | "sys
     kept({ kind: "command", at: clock.now(), echo, echoed: "system", said: stdoutWrapped(text), answered: "system", caveat: false, asWritten: !markdown }, text, chatting)
     return "done"
   }
+  chat.sentCommand(typedLine(name, args))
   kept({ kind: "command", at: clock.now(), echo, echoed: "user", said: stdoutWrapped(text), answered: "user", caveat: true, asWritten: !markdown }, text, chatting)
   return "done"
 }
@@ -104,13 +112,12 @@ function unbuilt(command: commands.Command): Answer uses screen {
   return "done"
 }
 
-function captured(args: string): Answer uses files, shell, screen, clock {
+function captured(args: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
   const switched = chat.capture(args.trim().toLowerCase())
   if (switched.changed) {
     mouseCapture.saveMouseCapture(switched.on)
   }
-  chat.show(switched.text)
-  return "done"
+  return closed("mouse", args, switched.text, "user", false, chatting)
 }
 
 function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets, memory {
