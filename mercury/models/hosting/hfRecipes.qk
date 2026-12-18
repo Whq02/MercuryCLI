@@ -15,6 +15,8 @@ const QUANT_FOUND = regex.compile("(?:UD-)?(?:IQ|Q)\\d(?:_[A-Z0-9]+)*|(?<![A-Z0-
 const MMPROJ = regex.compile("(^|/)mmproj", "i")
 const SAFETENSORS = regex.compile("\\.safetensors$", "i")
 const ORIGINAL = regex.compile("(^|/)(original|consolidated)/", "i")
+const REVISION = regex.compile("^[a-f0-9]{40}$", "")
+const NEXT_LINK = regex.compile("<([^>]+)>;\\s*rel=\"next\"", "")
 const NOT_CHAT_ARCH = regex.compile("ForConditionalGeneration|Vision|ForImage|Embedding|ForSequenceClassification|ForTokenClassification|ForMaskedLM|Encoder$", "i")
 
 type HfModel = { id: string, downloads: int, gated: bool, private: bool, library?: string, pipeline?: string, tags: string[], files: string[], params?: int, dtypes: Map<string, int>, license?: string, ggufContext?: int, config: Map<string, json.Value> }
@@ -26,6 +28,14 @@ type HfSearchOutcome = { state: "ready", models: HfModel[] } | { state: "offline
 type HuggingFaceTokenRead = { state: "ok", token: string } | { state: "absent" } | { state: "unread", error: string }
 
 type QuantGroup = { quant: string, files: HfFile[], bytes: int }
+
+type HfRepoOutcome = { ok: bool, files: HfFile[], config: Map<string, json.Value>, revision: string | null, words: string }
+
+type TreeLfs = { size?: int, oid?: string }
+
+type TreeEntry = { type: string, path: string, size?: int, oid?: string, lfs?: TreeLfs }
+
+failure Unreachable { why: string }
 
 type Sibling = { rfilename: string }
 
@@ -87,6 +97,123 @@ function hfRateLimitWords(answer: fetchDeadline.Answered, token: string | null):
     reset = digitsOnly(after) ? after : ""
   }
   return `${HF_RATE_LIMIT_WORDS}${reset != "" ? ` \u{b7} resets in ${reset} s` : ""}${token != null && token != "" ? "" : " \u{b7} sign in with /logins huggingface for a higher limit"}`
+}
+
+function originOf(url: string): string {
+  const scheme = url.indexOf("://")
+  if (scheme < 0) {
+    return ""
+  }
+  const slash = url.indexOf("/", scheme + 3)
+  return slash < 0 ? url : url.slice(0, slash)
+}
+
+function repoRefused(words: string): HfRepoOutcome {
+  return { ok: false, files: [], config: new Map(), revision: null, words }
+}
+
+function gatedWords(id: string): string {
+  return `gated \u{b7} your Hugging Face account has no access to ${id} \u{b7} accept its terms at https://huggingface.co/${id}`
+}
+
+function repoFiles(id: string, base: string | null, token: string | null): HfRepoOutcome uses network fails Unreachable {
+  const repoPath = id.split("/").map(part => webUrl.encodeURIComponent(part)).join("/")
+  const info = hubGet(`/api/models/${repoPath}?expand=sha`, base, token, "application/json")
+  if (info.status == 401 || info.status == 403) {
+    return repoRefused(gatedWords(id))
+  }
+  if (info.status == 429) {
+    return repoRefused(`${hfRateLimitWords(info, token)} \u{b7} nothing was derived`)
+  }
+  if (info.status < 200 || info.status >= 300) {
+    fail Unreachable { why: `HTTP ${info.status}` }
+  }
+  const said = json.parse(info.body) catch {
+    fail Unreachable { why: "not JSON" }
+  }
+  const sha = wirecore.text(said, "sha")
+  if (!regex.test(REVISION, sha)) {
+    fail Unreachable { why: "no revision" }
+  }
+  let files: HfFile[] = []
+  const treePath = `/api/models/${repoPath}/tree/${sha}`
+  let next: string | null = `${treePath}?recursive=true&limit=1000`
+  let pages: string[] = []
+  while (next != null) {
+    const page = next
+    if (pages.includes(page)) {
+      fail Unreachable { why: "Repeated file-list page" }
+    }
+    pages.push(page)
+    const response = hubGet(page, base, token, "application/json")
+    if (response.status == 401 || response.status == 403) {
+      return repoRefused(gatedWords(id))
+    }
+    if (response.status == 429) {
+      return repoRefused(`${hfRateLimitWords(response, token)} \u{b7} nothing was derived`)
+    }
+    if (response.status < 200 || response.status >= 300) {
+      fail Unreachable { why: `HTTP ${response.status}` }
+    }
+    const entries = json.parse<TreeEntry[]>(response.body) catch {
+      fail Unreachable { why: "not a file list" }
+    }
+    for (const entry of entries) {
+      if (entry.type == "file") {
+        const lfs = entry.lfs
+        const lfsOid = lfs?.oid
+        const oid = entry.oid
+        let file: HfFile = { path: entry.path, size: lfs?.size ?? entry.size ?? 0 }
+        if (lfsOid != null && lfsOid != "") {
+          file.sha256 = lfsOid
+        } else if (oid != null && oid != "") {
+          file.git = oid
+        }
+        files.push(file)
+      }
+    }
+    const linked = regex.find(NEXT_LINK, response.headers.get("link") ?? "", 0)
+    const link = linked == null ? null : regex.group(linked, response.headers.get("link") ?? "", 1)
+    next = null
+    if (link != null) {
+      const root = base ?? HF_HUB
+      const absolute = link.startsWith("/") ? `${originOf(root)}${link}` : link
+      const origin = originOf(absolute)
+      const rest = absolute.slice(origin.length)
+      const query = rest.indexOf("?")
+      const pathname = query < 0 ? rest : rest.slice(0, query)
+      if (origin != originOf(root) || pathname != treePath) {
+        fail Unreachable { why: "File-list page changed repository or revision" }
+      }
+      next = rest
+    }
+  }
+  let config: Map<string, json.Value> = new Map()
+  if (files.some(file => file.path == "config.json")) {
+    const response = hubGet(`/${repoPath}/raw/${sha}/config.json`, base, token, "text/plain")
+    if (response.status == 429) {
+      return repoRefused(`${hfRateLimitWords(response, token)} \u{b7} nothing was derived`)
+    }
+    if (response.status >= 200 && response.status < 300) {
+      const parsed = json.parse(response.body) catch {
+        fail Unreachable { why: "config.json is not JSON" }
+      }
+      if (parsed.kind != "map") {
+        fail Unreachable { why: "config.json is not an object" }
+      }
+      config = parsed.map
+    } else if (response.status != 404) {
+      fail Unreachable { why: `HTTP ${response.status}` }
+    }
+  }
+  return { ok: true, files, config, revision: sha, words: "" }
+}
+
+function fetchHuggingFaceRepo(id: string, base: string | null, token: string | null): HfRepoOutcome uses network {
+  const outcome = repoFiles(id, base, token) catch (e: Unreachable) {
+    return repoRefused(`${HF_OFFLINE_WORDS} \u{b7} nothing was derived`)
+  }
+  return outcome
 }
 
 function licenceWords(row: ModelRow): string | null {

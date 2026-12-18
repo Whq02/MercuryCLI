@@ -698,3 +698,6 @@ src/models/sign-in/slot/kiro/eventStream.ts -> mercury/transport/awsevents.qk (f
 src/models/local-engine/server/serve.ts -> mercury/models/local-engine/server/localEngineServe.qk
 src/models/local-engine/server/main.ts -> mercury/models/local-engine/server/localEngineMain.qk
 src/models/sign-in/slot/factory-droid/gemini.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidGemini.qk (the turn rides the generatecontent wire at Factory's Gemini address; the session id is a fresh one each turn, the generatecontent body carrying no prompt cache key)
+src/models/local-setup/llamaEngine.ts -> mercury/models/local-setup/llamaEngine.qk
+src/models/local-setup/ggufModels.ts -> mercury/models/local-setup/ggufModels.qk (a GGUF recipe is built as a typed record where today's parses it through the recipe schema; the hub headers are read six at a time as jobs)
+src/models/local-setup/ggufServers.ts -> mercury/models/local-setup/ggufServers.qk
