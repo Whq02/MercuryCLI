@@ -1,0 +1,279 @@
+type Converted = { html: string, messages: string[] }
+
+type Word = { doc: officeText.Doc, styles: Map<string, string>, rels: Map<string, string>, ordered: Map<string, bool>, archive: documentArchive.Archive, notes: string[], noteDoc: officeText.Doc | null, messages: string[] }
+
+const KNOWN_PARAGRAPH = ["heading 1", "heading 2", "heading 3", "heading 4", "heading 5", "heading 6", "normal", "list paragraph", "footnote text", "endnote text", "annotation text"]
+const KNOWN_RUN = ["strong", "hyperlink", "footnote reference", "endnote reference", "annotation reference", "default paragraph font"]
+
+function styleMap(archive: documentArchive.Archive): Map<string, string> fails documentSchema.DocumentError {
+  let out: Map<string, string> = new Map()
+  if (!documentArchive.has(archive, "word/styles.xml")) {
+    return out
+  }
+  const doc = documentArchive.xmlPart(archive, "word/styles.xml")
+  for (const style of officeText.all(doc, 0, "style")) {
+    const id = officeText.attr(doc, style, "styleId") ?? ""
+    const name = officeText.first(doc, style, "name")
+    out.set(id, name < 0 ? id : officeText.attr(doc, name, "val") ?? id)
+  }
+  return out
+}
+
+function relationships(archive: documentArchive.Archive): Map<string, string> fails documentSchema.DocumentError {
+  let out: Map<string, string> = new Map()
+  if (!documentArchive.has(archive, "word/_rels/document.xml.rels")) {
+    return out
+  }
+  const doc = documentArchive.xmlPart(archive, "word/_rels/document.xml.rels")
+  for (const r of officeText.all(doc, 0, "Relationship")) {
+    out.set(officeText.attr(doc, r, "Id") ?? "", officeText.attr(doc, r, "Target") ?? "")
+  }
+  return out
+}
+
+function orderedLists(archive: documentArchive.Archive): Map<string, bool> fails documentSchema.DocumentError {
+  let out: Map<string, bool> = new Map()
+  if (!documentArchive.has(archive, "word/numbering.xml")) {
+    return out
+  }
+  const doc = documentArchive.xmlPart(archive, "word/numbering.xml")
+  let abstracts: Map<string, Map<string, bool>> = new Map()
+  for (const a of officeText.all(doc, 0, "abstractNum")) {
+    let levels: Map<string, bool> = new Map()
+    for (const lvl of officeText.named(doc, a, "lvl")) {
+      const fmt = officeText.first(doc, lvl, "numFmt")
+      levels.set(officeText.attr(doc, lvl, "ilvl") ?? "0", fmt >= 0 && (officeText.attr(doc, fmt, "val") ?? "bullet") != "bullet")
+    }
+    abstracts.set(officeText.attr(doc, a, "abstractNumId") ?? "", levels)
+  }
+  for (const num of officeText.all(doc, 0, "num")) {
+    const ref = officeText.first(doc, num, "abstractNumId")
+    const levels = abstracts.get(ref < 0 ? "" : officeText.attr(doc, ref, "val") ?? "") ?? new Map()
+    for (const [level, ordered] of levels) {
+      out.set(`${officeText.attr(doc, num, "numId") ?? ""}:${level}`, ordered)
+    }
+  }
+  return out
+}
+
+function esc(text: string): string {
+  return text.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;").split("\"").join("&quot;")
+}
+
+function flag(w: Word, props: int, name: string): bool {
+  if (props < 0) {
+    return false
+  }
+  const node = officeText.first(w.doc, props, name)
+  if (node < 0) {
+    return false
+  }
+  const val = officeText.attr(w.doc, node, "val")
+  return val == null || (val != "false" && val != "0")
+}
+
+function runHtml(mut w: Word, run: int): string fails documentSchema.DocumentError {
+  const props = officeText.first(w.doc, run, "rPr")
+  const style = props < 0 ? -1 : officeText.first(w.doc, props, "rStyle")
+  if (style >= 0) {
+    const id = officeText.attr(w.doc, style, "val") ?? ""
+    const name = w.styles.get(id) ?? id
+    if (!KNOWN_RUN.includes(name.toLowerCase())) {
+      const message = prompts.mammothRunStyle(name, id)
+      if (!w.messages.includes(message)) {
+        w.messages.push(message)
+      }
+    }
+  }
+  let out = ""
+  for (const k of officeText.nodes(w.doc, run)) {
+    const name = w.doc.nodes[k].name
+    if (name == "t") {
+      out += esc(officeText.text(w.doc, k))
+    } else if (name == "tab") {
+      out += "\t"
+    } else if (name == "br" || name == "cr") {
+      out += officeText.attr(w.doc, k, "type") == "page" ? "" : "<br />"
+    } else if (name == "footnoteReference") {
+      const id = officeText.attr(w.doc, k, "id") ?? ""
+      w.notes.push(id)
+      out += `<sup><a href="#footnote-${id}" id="footnote-ref-${id}">[${w.notes.length}]</a></sup>`
+    } else if (name == "drawing" || name == "pict") {
+      out += imagesHtml(w, k)
+    }
+  }
+  if (out == "") {
+    return ""
+  }
+  if (flag(w, props, "vertAlign") && props >= 0) {
+    const align = officeText.attr(w.doc, officeText.first(w.doc, props, "vertAlign"), "val") ?? ""
+    if (align == "superscript") {
+      out = `<sup>${out}</sup>`
+    } else if (align == "subscript") {
+      out = `<sub>${out}</sub>`
+    }
+  }
+  if (flag(w, props, "strike")) {
+    out = `<s>${out}</s>`
+  }
+  if (flag(w, props, "i")) {
+    out = `<em>${out}</em>`
+  }
+  if (flag(w, props, "b")) {
+    out = `<strong>${out}</strong>`
+  }
+  return out
+}
+
+function imagesHtml(w: Word, node: int): string fails documentSchema.DocumentError {
+  let out = ""
+  for (const blip of officeText.all(w.doc, node, "blip")) {
+    const target = w.rels.get(officeText.attr(w.doc, blip, "embed") ?? "") ?? ""
+    const path = documentArchive.normalized(`word/${target}`)
+    const bytes = w.archive.entries.get(path)
+    if (bytes == null) {
+      continue
+    }
+    const docPr = officeText.first(w.doc, node, "docPr")
+    const alt = docPr < 0 ? "" : officeText.attr(w.doc, docPr, "descr") ?? ""
+    const lower = path.toLowerCase()
+    const media = lower.endsWith(".png") ? "image/png" : lower.endsWith(".gif") ? "image/gif" : "image/jpeg"
+    out += `<img src="data:${media};base64,${wirebase64.encode(httpwire.bytes(bytes))}"${alt == "" ? "" : ` alt="${esc(alt)}"`} />`
+  }
+  return out
+}
+
+function inlineHtml(mut w: Word, node: int): string fails documentSchema.DocumentError {
+  let out = ""
+  for (const k of officeText.nodes(w.doc, node)) {
+    const name = w.doc.nodes[k].name
+    if (name == "r") {
+      out += runHtml(w, k)
+    } else if (name == "hyperlink") {
+      const target = w.rels.get(officeText.attr(w.doc, k, "id") ?? "") ?? ""
+      const anchor = officeText.attr(w.doc, k, "anchor") ?? ""
+      const inner = inlineHtml(w, k)
+      out += target != "" ? `<a href="${esc(target)}">${inner}</a>` : anchor != "" ? `<a href="#${esc(anchor)}">${inner}</a>` : inner
+    } else if (name == "ins" || name == "smartTag" || name == "sdt" || name == "sdtContent" || name == "fldSimple") {
+      out += inlineHtml(w, k)
+    }
+  }
+  return out
+}
+
+function headingLevel(name: string): int {
+  const lower = name.toLowerCase()
+  if (lower.startsWith("heading ") && lower.length == 9) {
+    const n = int(lower.slice(8)) ?? 0
+    return n >= 1 && n <= 6 ? n : 0
+  }
+  return 0
+}
+
+type Item = { html: string, list: string, level: int, ordered: bool }
+
+function paragraphItem(mut w: Word, p: int): Item fails documentSchema.DocumentError {
+  const props = officeText.first(w.doc, p, "pPr")
+  const styleNode = props < 0 ? -1 : officeText.first(w.doc, props, "pStyle")
+  const id = styleNode < 0 ? "" : officeText.attr(w.doc, styleNode, "val") ?? ""
+  const name = id == "" ? "" : w.styles.get(id) ?? id
+  const level = headingLevel(name)
+  if (id != "" && level == 0 && !KNOWN_PARAGRAPH.includes(name.toLowerCase())) {
+    const message = prompts.mammothParagraphStyle(name, id)
+    if (!w.messages.includes(message)) {
+      w.messages.push(message)
+    }
+  }
+  const content = inlineHtml(w, p)
+  const numPr = props < 0 ? -1 : officeText.first(w.doc, props, "numPr")
+  if (numPr >= 0) {
+    const ilvl = officeText.first(w.doc, numPr, "ilvl")
+    const numId = officeText.first(w.doc, numPr, "numId")
+    const lvl = ilvl < 0 ? "0" : officeText.attr(w.doc, ilvl, "val") ?? "0"
+    const num = numId < 0 ? "" : officeText.attr(w.doc, numId, "val") ?? ""
+    if (num != "" && num != "0") {
+      return { html: content, list: num, level: int(lvl) ?? 0, ordered: w.ordered.get(`${num}:${lvl}`) ?? false }
+    }
+  }
+  if (content == "") {
+    return { html: "", list: "", level: 0, ordered: false }
+  }
+  return { html: level > 0 ? `<h${level}>${content}</h${level}>` : `<p>${content}</p>`, list: "", level: 0, ordered: false }
+}
+
+function listHtml(items: Item[], from: int, level: int): string[] {
+  let out = ""
+  let i = from
+  const tag = items[from].ordered ? "ol" : "ul"
+  while (i < items.length && items[i].list != "" && items[i].level >= level) {
+    if (items[i].level > level) {
+      const nested = listHtml(items, i, items[i].level)
+      out = out.endsWith("</li>") ? `${out.slice(0, out.length - 5)}${nested[0]}</li>` : `${out}<li>${nested[0]}</li>`
+      i = int(nested[1]) ?? i + 1
+      continue
+    }
+    out += `<li>${items[i].html}</li>`
+    i += 1
+  }
+  return [`<${tag}>${out}</${tag}>`, `${i}`]
+}
+
+function blockHtml(mut w: Word, node: int): string fails documentSchema.DocumentError {
+  let items: Item[] = []
+  for (const k of officeText.nodes(w.doc, node)) {
+    const name = w.doc.nodes[k].name
+    if (name == "p") {
+      items.push(paragraphItem(w, k))
+    } else if (name == "tbl") {
+      let rows = ""
+      for (const tr of officeText.named(w.doc, k, "tr")) {
+        let cells = ""
+        for (const tc of officeText.named(w.doc, tr, "tc")) {
+          cells += `<td>${blockHtml(w, tc)}</td>`
+        }
+        rows += `<tr>${cells}</tr>`
+      }
+      items.push({ html: `<table>${rows}</table>`, list: "", level: 0, ordered: false })
+    } else if (name == "sdt" || name == "sdtContent" || name == "ins") {
+      items.push({ html: blockHtml(w, k), list: "", level: 0, ordered: false })
+    }
+  }
+  let out = ""
+  let i = 0
+  while (i < items.length) {
+    if (items[i].list != "") {
+      const made = listHtml(items, i, items[i].level)
+      out += made[0]
+      i = int(made[1]) ?? i + 1
+      continue
+    }
+    out += items[i].html
+    i += 1
+  }
+  return out
+}
+
+function convertToHtml(bytes: string, filePath: string): Converted fails documentSchema.DocumentError {
+  const archive = documentArchive.openDocumentArchive(bytes, filePath)
+  const doc = documentArchive.xmlPart(archive, "word/document.xml")
+  let w: Word = { doc, styles: styleMap(archive), rels: relationships(archive), ordered: orderedLists(archive), archive, notes: [], noteDoc: null, messages: [] }
+  const body = officeText.first(doc, 0, "body")
+  let html = body < 0 ? "" : blockHtml(w, body)
+  if (w.notes.length > 0 && documentArchive.has(archive, "word/footnotes.xml")) {
+    const notesDoc = documentArchive.xmlPart(archive, "word/footnotes.xml")
+    let list = ""
+    for (const id of w.notes) {
+      for (const note of officeText.all(notesDoc, 0, "footnote")) {
+        if (officeText.attr(notesDoc, note, "id") == id) {
+          let inner: Word = { ...w, doc: notesDoc, notes: [] }
+          let content = blockHtml(inner, note)
+          const back = ` <a href="#footnote-ref-${id}">\u{2191}</a>`
+          content = content.endsWith("</p>") ? `${content.slice(0, content.length - 4)}${back}</p>` : `${content}<p>${back.trim()}</p>`
+          list += `<li id="footnote-${id}">${content}</li>`
+        }
+      }
+    }
+    html += `<ol>${list}</ol>`
+  }
+  return { html, messages: w.messages }
+}

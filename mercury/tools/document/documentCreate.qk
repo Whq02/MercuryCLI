@@ -1,0 +1,171 @@
+type Io = { seat: string, cwd: string, read: (path: string) => string uses files, shell fails documentSchema.DocumentError }
+
+function documentHtml(input: documentSchema.Input, blocks: documentSchema.Block[], images: Map<string, documentImages.Loaded>): string {
+  let parts: string[] = []
+  for (const b of blocks) {
+    switch (b.kind) {
+      case "heading":
+        parts.push(`<h${b.level ?? 1}>${documentContent.inlineHtml(b.text)}</h${b.level ?? 1}>`)
+      case "paragraph":
+        parts.push(`<p>${documentContent.inlineHtml(b.text)}</p>`)
+      case "pageBreak":
+        parts.push("<div class=\"page-break\"></div>")
+      case "list": {
+        const tag = b.ordered ?? false ? "ol" : "ul"
+        let items = ""
+        for (const t of b.items) {
+          items += `<li>${documentContent.inlineHtml(t)}</li>`
+        }
+        parts.push(`<${tag}>${items}</${tag}>`)
+      }
+      case "table": {
+        let rows = ""
+        const cells = documentContent.cellRows(b.rows)
+        for (let i = 0; i < cells.length; i += 1) {
+          const tag = i == 0 ? "th" : "td"
+          let row = ""
+          for (const c of cells[i]) {
+            row += `<${tag}>${documentContent.inlineHtml(c)}</${tag}>`
+          }
+          rows += `<tr>${row}</tr>`
+        }
+        parts.push(`<table>${rows}</table>`)
+      }
+      case "footnote":
+        parts.push(`<p class="footnote">[${documentContent.escapeXml(b.id)}] ${documentContent.inlineHtml(b.text)}</p>`)
+      case "image": {
+        const image = images.get(b.path)
+        if (image != null) {
+          const alt = documentContent.escapeXml(b.alt ?? "")
+          parts.push(`<figure><img src="data:image/${image.format == "jpg" ? "jpeg" : "png"};base64,${wirebase64.encode(httpwire.bytes(image.bytes))}" alt="${alt}" style="max-width:100%;width:${json.stringify(b.width ?? 480.0)}px;height:auto"><figcaption>${alt}</figcaption></figure>`)
+        }
+      }
+    }
+  }
+  const m = input.metadata
+  const titlePage = input.titlePage
+  const metaTitle = m == null ? null : m.title
+  const title = metaTitle != null ? metaTitle : titlePage != null ? titlePage.title : ""
+  const header = input.header
+  const footer = input.footer
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>${documentContent.escapeXml(title)}</title><style>body{font:11pt/1.5 Georgia,serif;color:#202020}h1,h2,h3,h4,h5,h6{break-after:avoid}table{border-collapse:collapse;width:100%;break-inside:auto}th,td{border:1px solid #999;padding:6px;text-align:left}tr,figure{break-inside:avoid}.page-break{break-after:page}.footnote,footer{font-size:9pt}pre{white-space:pre-wrap}</style></head><body>${header != null ? `<header>${documentContent.escapeXml(header)}</header>` : ""}${parts.join("\n")}${footer != null ? `<footer>${documentContent.escapeXml(footer)}</footer>` : ""}</body></html>`
+}
+
+function extensionOf(path: string): string {
+  const base = paths.basename("posix", path.split("\\").join("/"))
+  const dot = base.lastIndexOf(".")
+  return dot <= 0 ? "" : base.slice(dot).toLowerCase()
+}
+
+function workbook(input: documentSchema.Input, blocks: documentSchema.Block[], images: Map<string, documentImages.Loaded>, now: int): string fails documentSchema.DocumentError {
+  let sheets: documentWorkbook.OutSheet[] = []
+  let names: string[] = []
+  let found: documentSchema.Sheet[] = []
+  try {
+    found = documentContent.contentSheets(input, blocks)
+  } catch (e: documentContent.CsvError) {
+    fail documentSchema.DocumentError { message: e.message }
+  }
+  const footer = `${input.footer ?? ""}${input.pageNumbers ?? false ? " &P" : ""}`
+  for (const sheet of found) {
+    if (names.includes(sheet.name.toLowerCase())) {
+      fail documentSchema.DocumentError { message: prompts.workbookSheetExists(sheet.name) }
+    }
+    names.push(sheet.name.toLowerCase())
+    sheets.push({ name: sheet.name, rows: sheet.rows, width: 24, header: input.header ?? "", footer, pictures: [] })
+  }
+  let prose = false
+  let tables = false
+  for (const b of blocks) {
+    if (b.kind == "table") {
+      tables = true
+    } else if (b.kind != "image" && b.kind != "pageBreak") {
+      prose = true
+    }
+  }
+  let target = 0
+  if (prose && tables) {
+    let name = "Document"
+    let n = 1
+    while (names.includes(name.toLowerCase())) {
+      name = `Document${n}`
+      n += 1
+    }
+    let rows: json.Value[][] = []
+    for (const b of blocks) {
+      if (b.kind == "heading" || b.kind == "paragraph" || b.kind == "footnote") {
+        rows.push([{ kind: "string", string: b.kind }, { kind: "string", string: documentContent.plainInline(b.text) }])
+      } else if (b.kind == "list") {
+        for (const t of b.items) {
+          rows.push([{ kind: "string", string: "list" }, { kind: "string", string: documentContent.plainInline(t) }])
+        }
+      }
+    }
+    sheets.push({ name, rows, width: 40, header: "", footer: "", pictures: [] })
+    target = sheets.length - 1
+  }
+  let imageRow = sheets[target].rows.length
+  for (const b of blocks) {
+    if (b.kind == "image") {
+      const image = images.get(b.path)
+      if (image != null) {
+        const height = b.height ?? 320.0
+        sheets[target].pictures.push({ bytes: image.bytes, format: image.format, row: imageRow, width: b.width ?? 480.0, height })
+        imageRow += Math.trunc(Math.ceil(height / 20.0)) + 1
+      }
+    }
+  }
+  const m = input.metadata
+  return documentWorkbook.writeBook(sheets, m == null ? "" : m.title ?? "", m == null ? "" : m.author ?? "", now)
+}
+
+function createDocument(input: documentSchema.Input, io: Io): documentSchema.Product uses files, network, shell, clock, random, secrets fails documentSchema.DocumentError {
+  const given = input.output
+  if (given == null) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_CREATE_NEEDS_OUTPUT }
+  }
+  const output = documentFiles.documentPath(given, io.cwd)
+  const format = extensionOf(output)
+  const blocks = documentContent.contentBlocks(input)
+  const now = clock.now()
+  let bytes = ""
+  let road = ""
+  if (format == ".md") {
+    bytes = documentContent.blocksMarkdown(blocks)
+    road = "markdown"
+  } else if (format == ".html") {
+    bytes = documentHtml(input, blocks, documentImages.loadImages(blocks, io.read))
+    road = "html"
+  } else if (format == ".docx") {
+    const template = input.template
+    if (template != null) {
+      if (blocks.length > 0 || input.header != null || input.footer != null || input.titlePage != null) {
+        fail documentSchema.DocumentError { message: prompts.DOCUMENT_TEMPLATE_ONLY }
+      }
+      bytes = documentDocx.patchTemplate(io.read(template), input.replacements ?? new Map(), template)
+      road = "docx template"
+    } else {
+      bytes = documentDocx.createDocx(input, blocks, documentImages.loadImages(blocks, io.read), now)
+      road = "docx"
+    }
+  } else if (format == ".pdf") {
+    const images = documentImages.loadImages(blocks, io.read)
+    const printed = documentPrint.printDocument(documentHtml(input, blocks, images), input, io.seat)
+    if (printed != null) {
+      bytes = input.metadata != null ? documentPdf.withMetadata(printed, input, now) : printed
+      road = "browser print"
+    } else {
+      bytes = documentPdf.plainPdf(input, blocks, images, now)
+      road = "pdf-lib plain layout"
+    }
+  } else if (format == ".xlsx") {
+    bytes = workbook(input, blocks, documentImages.loadImages(blocks, io.read), now)
+    road = "exceljs"
+  } else if (format == ".pptx") {
+    bytes = documentPptx.createPptx(input, blocks, documentImages.loadImages(blocks, io.read), now)
+    road = "pptxgenjs"
+  } else {
+    fail documentSchema.DocumentError { message: prompts.documentUnsupportedOutput(format) }
+  }
+  return { road, files: [{ path: output, bytes }], detail: null }
+}
