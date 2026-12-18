@@ -103,3 +103,9 @@ src/tools/kit/names/read.ts -> mercury/tools/kit/names/namesRead.qk
 src/tools/kit/notebook.ts -> mercury/tools/kit/notebook.qk
 src/tools/kit/pdfSupport.ts -> mercury/tools/read/call/readValidate.qk (folded)
 src/tools/edit/readThrough.ts -> mercury/tools/edit/readThrough.qk
+src/tools/write/WriteTool.ts -> mercury/tools/write/WriteTool.qk
+src/tools/write/call/call.ts -> mercury/tools/write/writeCall.qk
+src/tools/write/call/checks.ts -> mercury/tools/write/writeCall.qk (folded)
+src/tools/write/call/schema.ts -> mercury/tools/write/writeCall.qk (folded)
+src/tools/kit/names/write.ts -> mercury/tools/kit/names/namesWrite.qk
+src/tools/edit/otherSession.ts -> mercury/tools/edit/otherSession.qk

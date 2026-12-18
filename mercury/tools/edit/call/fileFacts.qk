@@ -1,0 +1,13 @@
+function isFullReadEntry(entry: fileStateCache.FileState): bool {
+  const offset = entry.offset
+  return (offset == null || offset == 0) && entry.limit == null
+}
+
+function readStillMatches(entry: fileStateCache.FileState, currentContent: string): bool {
+  if (isFullReadEntry(entry)) {
+    return entry.content == currentContent
+  }
+  const start = math.max(1, entry.offset ?? 1)
+  const count = entry.content.split("\n").length
+  return currentContent.split("\n").slice(start - 1, start - 1 + count).join("\n") == entry.content
+}

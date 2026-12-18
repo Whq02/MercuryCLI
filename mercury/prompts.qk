@@ -12,9 +12,7 @@ const DEBUG_DESCRIPTION = "Debug a local program through a debug adapter install
 
 function debugSchema(debugging: int): string { return `{"type":"object","properties":{"action":{"type":"string","enum":["launch","break","continue","next","stepIn","stepOut","frames","locals","evaluate","stop"]},"program":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"adapter":{"type":"string"},"breakpoints":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1}},"required":["path","line"],"additionalProperties":false}},"path":{"type":"string"},"lines":{"type":"array","items":{"type":"integer","minimum":1}},"frame":{"type":"integer","minimum":0},"expression":{"type":"string"},"timeoutMs":{"type":"integer","minimum":1,"maximum":${debugging}}},"required":["action"],"additionalProperties":false}` }
 
-const WRITE_DESCRIPTION = "Create a file, or replace everything in it, with text."
 
-const WRITE_SCHEMA = '{"type":"object","properties":{"path":{"type":"string"},"text":{"type":"string"}},"required":["path","text"],"additionalProperties":false}'
 
 const SCHEDULE_DESCRIPTION = `Keep a message for this project's model to get later as a turn of its own: once at at, an RFC 3339 UTC instant such as 2026-12-17T09:00:00Z, every everyMinutes minutes from it, or at each instant cron names: five fields in UTC, minute hour day month weekday, such as "30 9 * * 1-5". Without at, the first turn is the runner's next look. {} lists the schedules and {"cancel":"ID"} removes one. A schedule runs only while the schedule runner runs in this project.`
 
@@ -1717,3 +1715,15 @@ const MISSION_COMPLETED_NOTICE_HEAD = "A mission completed:"
 function crewmateNoticeHead(status: string): string { return match (status) { "completed" => "A background crewmate completed a task:", "failed" => "A background crewmate failed:", "killed" => "A background crewmate was stopped:", "interrupted" => "A background crewmate was interrupted:", "paused" => "A background crewmate paused:", "resumed" => "A background crewmate resumed:", _ => RUNTIME_NOTICE_HEAD } }
 const MAIN_AGENT_MESSAGE_SUMMARY = "The main agent sent a message"
 const CREWMATE_MESSAGE_HEAD = "A background crewmate sent a message:"
+const WRITE_DESCRIPTION = "Writes the whole content to a file, creating it or replacing what was there. Replacing an existing file needs current read coverage of it. A new syntax error in a supported source file is named in the result."
+const WRITE_SCHEMA = '{"type":"object","properties":{"file_path":{"type":"string","description":"Absolute path of the file to write"},"content":{"type":"string","description":"The content to write to the file"}},"required":["file_path","content"],"additionalProperties":false}'
+const APPLIED_NO_REREAD_NOTE = "The change is applied and its lines count as read (a failed call would have errored); no Read is needed before the next edit."
+function writeCreated(path: string): string { return `File created successfully at: ${path}\n${APPLIED_NO_REREAD_NOTE}` }
+function writeUpdated(path: string): string { return `The file ${path} has been updated successfully. ${APPLIED_NO_REREAD_NOTE}` }
+function writeNoChange(path: string): string { return `No changes were made to ${path}: the file content already matches what was provided, so nothing was written.` }
+function pathIsDirectory(path: string): string { return `The path is a directory, not a file: ${path}` }
+const NOT_UTF8_RESULT = "The result cannot be encoded as UTF-8. Supply valid text. Nothing was written."
+const FILE_UNEXPECTEDLY_MODIFIED_ERROR = "The file changed on disk after your last read \u{2014} the change may be another session's work. Read it again before editing it."
+const UNREAD_EXISTING_FILE_NOTE = "it exists and was not read in this session, so it may be another session's work"
+function unreadExistingWrite(clause: string): string { return `Read the file before overwriting it \u{2014} ${UNREAD_EXISTING_FILE_NOTE}; a prior read of the current content is required.${clause}` }
+function unreadBeforeReplacement(ranges: string, one: bool, single: bool, quoted: string, start: int, limit: int): string { return `${one ? "Line" : "Lines"} ${ranges} ${one ? "was" : "were"} not read; Read(file_path: ${quoted}, offset: ${start}, limit: ${limit}) shows ${one ? "it" : single ? "them" : "the first range"} before replacement.` }

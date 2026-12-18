@@ -16,6 +16,6 @@ const TOOLS: tool.Tool[] = [
   tools.COPY,
   ReadTool.TOOL,
   tools.REPLACE,
-  tools.WRITE,
+  WriteTool.TOOL,
   video.TOOL,
 ]

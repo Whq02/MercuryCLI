@@ -1,0 +1,7 @@
+function modifiedSinceReadMessage(): string {
+  return prompts.FILE_UNEXPECTEDLY_MODIFIED_ERROR
+}
+
+function unreadExistingWriteMessage(): string {
+  return prompts.unreadExistingWrite("")
+}

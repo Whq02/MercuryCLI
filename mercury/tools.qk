@@ -8,9 +8,7 @@ type Order = { command: string, limit: int }
 
 type Reach = { path: string, shown: string, bound: string | null, linked: bool }
 
-type Native = "write" | "replace" | "copy" | "changes" | "apply" | "schedule"
-
-const WRITE: tool.Tool = { name: "write", description: prompts.WRITE_DESCRIPTION, schema: prompts.WRITE_SCHEMA, call: (given, use) => native("write", given, use) }
+type Native = "replace" | "copy" | "changes" | "apply" | "schedule"
 
 const REPLACE: tool.Tool = { name: "replace", description: prompts.REPLACE_DESCRIPTION, schema: prompts.REPLACE_SCHEMA, call: (given, use) => native("replace", given, use) }
 
@@ -81,8 +79,6 @@ door function fileCall(name: Native, given: json.Value, seat: string): string us
 
 function run(name: Native, given: json.Value, seat: string): string uses files, shell, clock fails Refused {
   switch (name) {
-    case "write":
-      return write(only(given, 2), seat)
     case "replace":
       return replace(only(given, 3), seat)
     case "copy":
@@ -286,13 +282,6 @@ function parents(path: string) uses files {
       }
     }
   }
-}
-
-function write(args: Map<string, json.Value>, seat: string): string uses files, shell fails Refused {
-  const at = judged("write", reach(field(args, "path"), seat))
-  const body = field(args, "text")
-  put(at, body)
-  return prompts.wrote(body.length, at.shown)
 }
 
 function replace(args: Map<string, json.Value>, seat: string): string uses files, shell fails Refused {

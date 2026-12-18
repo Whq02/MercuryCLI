@@ -1,0 +1,120 @@
+type Refusal = { message: string }
+
+function text(given: json.Value, name: string): string {
+  if (given == null || given.kind != "map") {
+    return ""
+  }
+  const value = given.map.get(name)
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function shapeToExistingFile(rawBody: string, content: string, majority: syncFileRead.LineEndingType): string {
+  let body = content.split("\r\n").join("\n")
+  if (body != "") {
+    if (!rawBody.endsWith("\n") && body.endsWith("\n")) {
+      body = body.slice(0, body.length - 1)
+    } else if (rawBody.endsWith("\n") && !body.endsWith("\n")) {
+      body = `${body}\n`
+    }
+  }
+  return filesFile.preserveUntouchedLineEndings(rawBody, body, majority, null)
+}
+
+function validateInput(filePath: string, expanded: string) uses files fails Refusal {
+  const pathRefusal = filesPath.controlCharacterPathRefusal(filePath)
+  if (pathRefusal != null) {
+    fail Refusal { message: pathRefusal }
+  }
+  const denied = ruleBook.judge("write", expanded)
+  if (denied != "") {
+    fail Refusal { message: denied }
+  }
+  try {
+    if (files.stat(expanded).kind == "folder") {
+      fail Refusal { message: prompts.pathIsDirectory(filePath) }
+    }
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function lineTotal(content: string): int {
+  return content == "" ? 0 : content.split("\n").length - (content.endsWith("\n") ? 1 : 0)
+}
+
+function unreadRefusal(filePath: string, entry: fileStateCache.FileState | null, body: string) fails Refusal {
+  const end = lineTotal(body)
+  if (entry == null || entry.isPartialView || end == 0) {
+    fail Refusal { message: otherSession.unreadExistingWriteMessage() }
+  }
+  const start = math.max(1, entry.offset ?? 1)
+  const count = entry.limit ?? entry.content.split("\n").length
+  if (!fileFacts.readStillMatches(entry, body)) {
+    fail Refusal { message: otherSession.unreadExistingWriteMessage() }
+  }
+  const unread = readThrough.linesOutside([{ start: 1, end }], [{ start, end: start + count - 1 }])
+  if (unread.length == 0 || (unread[0].start == 1 && unread[0].end == end)) {
+    fail Refusal { message: otherSession.unreadExistingWriteMessage() }
+  }
+  const first = unread[0]
+  const one = unread.length == 1 && first.start == first.end
+  fail Refusal { message: prompts.unreadBeforeReplacement(readThrough.spellLineRanges(unread), one, unread.length == 1, json.stringify({ kind: "string", string: filePath }), first.start, first.end - first.start + 1) }
+}
+
+function write(filePath: string, given: string, seat: string): string uses files, shell fails Refusal {
+  const cwd = filesCwd.getCwd(seat)
+  const expandedPath = filesPath.expandPath(filePath, cwd)
+  validateInput(filePath, expandedPath)
+  tools.parents(paths.dirname(filesPath.style(), expandedPath))
+  let fileExists = true
+  let meta: syncFileRead.FileWithMetadata = { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
+  try {
+    meta = syncFileRead.readFileSyncWithMetadata(expandedPath)
+  } catch (e: files.NotFound) {
+    fileExists = false
+  } catch (e: syncFileRead.NotARegularFile) {
+    fail Refusal { message: prompts.notRegularFile(e.path, e.kind) }
+  }
+  const hadBom = meta.rawContent.startsWith("\u{feff}")
+  const rawBody = hadBom ? meta.rawContent.slice(3) : meta.rawContent
+  let content = given
+  if (fileExists) {
+    try {
+      content = editMatching.stripSequentialReadPrefixes(given, rawBody, fileStateCache.get(seat, expandedPath), false)
+    } catch (e: editMatching.Refused) {
+      fail Refusal { message: e.message }
+    }
+  }
+  const shaped = fileExists && rawBody != "" ? shapeToExistingFile(rawBody, content, meta.lineEndings) : content
+  const wantsBom = hadBom || (filesFile.needsPowerShellBom(expandedPath) && meta.encoding == "utf8")
+  const producedContent = wantsBom && !shaped.startsWith("\u{feff}") ? `\u{feff}${shaped}` : shaped
+  if (meta.encoding == "utf8" && !utf8.valid(producedContent)) {
+    fail Refusal { message: prompts.NOT_UTF8_RESULT }
+  }
+  if (fileExists && meta.rawContent == producedContent) {
+    return prompts.writeNoChange(expandedPath)
+  }
+  if (fileExists) {
+    const entry = fileStateCache.get(seat, expandedPath)
+    const normalized = meta.content.startsWith("\u{feff}") ? meta.content.slice(3) : meta.content
+    const fullRead = entry != null && !entry.isPartialView && fileFacts.isFullReadEntry(entry) && entry.content == normalized
+    if (!fullRead) {
+      if (entry != null && !entry.isPartialView && fileFacts.isFullReadEntry(entry) && files.stat(expandedPath).modified / 1000000 > entry.timestamp) {
+        fail Refusal { message: otherSession.modifiedSinceReadMessage() }
+      }
+      unreadRefusal(filePath, entry, normalized)
+    }
+  }
+  filesFile.writeTextContent(expandedPath, shaped, meta.encoding, "LF", hadBom)
+  const writtenContent = shaped.split("\r\n").join("\n")
+  fileStateCache.set(seat, expandedPath, fileStateCache.held(writtenContent, files.stat(expandedPath).modified / 1000000, null, null, false, false))
+  const head = fileExists ? prompts.writeUpdated(expandedPath) : prompts.writeCreated(expandedPath)
+  return `${head}\n(anchor: ${snapshotAnchor.mintFileAnchor(writtenContent)})`
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell fails tools.Refused {
+  try {
+    return tool.answer(use, write(text(given, "file_path"), text(given, "content"), use.seat))
+  } catch (e: Refusal) {
+    fail tools.Refused { why: e.message }
+  }
+}
