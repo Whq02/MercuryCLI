@@ -31,6 +31,7 @@ type Skill = {
   markdown: string,
   pathFilters: string[],
   extensionName: string,
+  menuDescription?: string,
 }
 
 type SkillLoadRefusal = { path: string, error: string, source: string }
