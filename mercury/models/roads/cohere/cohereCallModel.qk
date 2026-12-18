@@ -17,7 +17,7 @@ function cohereToolRefusal(model: string): string {
 
 function cohereAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
   const listed = compatRoadCatalogue.listedModel("cohere", snapshot, asked)
-  const model = asked.trim().toLowerCase() == "cohere" ? cohereCatalogue.newestCohereModel() : listed?.id ?? asked
+  const model = asked.trim().toLowerCase() == "cohere" ? compatRoadCatalogue.newest("cohere") : listed?.id ?? asked
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
   const kind = refused ? "auth" : "bad_request"

@@ -57,7 +57,8 @@ function flags(lane: laneRoad.LaneRoad, id: string): string {
   if (!lane.images(id)) {
     words.push("noimage")
   }
-  if (lane.replay ?? false) {
+  const replays = lane.replays
+  if ((lane.replay ?? false) || (replays != null && replays(id))) {
     words.push("replay")
   }
   return words.join("+")

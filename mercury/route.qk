@@ -150,6 +150,9 @@ function pick(model: string): Target | null {
     const head = lowered.slice(0, slash)
     return resolve(called(head)?.name ?? head, model)
   }
+  if (lane(lowered)?.named ?? false) {
+    return resolve(lowered, model)
+  }
   if (lowered == "deepseek-v4-1-flash-1017") {
     return resolve("mistral", model)
   }

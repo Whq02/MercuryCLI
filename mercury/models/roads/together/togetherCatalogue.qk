@@ -16,8 +16,8 @@ function rate(value: json.Value): float | null {
   return read != null && read >= 0.0 ? read : null
 }
 
-function togetherRank(id: string): int {
-  const wanted = id.toLowerCase()
+function togetherRank(model: compatRoadCatalogue.Live): int {
+  const wanted = model.id.toLowerCase()
   for (let index = 0; index < togetherPins.TOGETHER_DISPLAY_PINS.length; index += 1) {
     if (togetherPins.TOGETHER_DISPLAY_PINS[index].id.toLowerCase() == wanted) {
       return index
