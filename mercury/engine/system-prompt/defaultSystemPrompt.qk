@@ -32,14 +32,14 @@ function environmentLines(agentId: string | null, withScratchpad: bool): string[
   return lines
 }
 
-function buildEnvBlock(modelId: string, agentId: string | null): string uses files, shell, random, clock {
-  const env = prompts.envBlock([`Working directory: ${filesCwd.getCwd(agentId ?? "")}`, ...environmentLines(agentId, true)])
+function buildEnvBlock(modelId: string, agentId: string | null, withScratchpad: bool): string uses files, shell, random, clock {
+  const env = prompts.envBlock([`Working directory: ${filesCwd.getCwd(agentId ?? "")}`, ...environmentLines(agentId, withScratchpad)])
   const cutoff = factsCapabilities.getModelKnowledgeCutoff(modelId)
   return cutoff == null ? env : `${env}\n\n${prompts.knowledgeCutoffLine(cutoff)}`
 }
 
 function computeEnvInfo(modelId: string, agentId: string | null): string uses files, shell, random, clock {
-  return `${buildEnvBlock(modelId, agentId)}\n\n${modelCurrencySection()}`
+  return `${buildEnvBlock(modelId, agentId, true)}\n\n${modelCurrencySection()}`
 }
 
 function computeSimpleEnvInfo(modelId: string): string uses files, shell, random, clock {
@@ -72,12 +72,18 @@ function languageSection(): string | null uses files, shell {
   return prompts.languageSection(language.string)
 }
 
-function shortSeat(blocks: string[]): string[] {
+function shortSeat(blocks: string[]): string[] uses files, shell {
+  const scout = builtInAgents.buildScoutPrompt()
+  const isScout = blocks.includes(scout)
+  const note = isScout ? builtInAgents.searchToolGuidance().trim() : ""
   let out: string[] = []
   for (const block of blocks) {
     if (block == mercuryContract.MERCURY_CONSTITUTION) {
-      out.push(mercuryContract.MERCURY_SHORT_CREWMATE)
-    } else if (!block.startsWith("<subagent-doctrine>")) {
+      out.push(isScout ? mercuryContract.MERCURY_SHORT_SCOUT : mercuryContract.MERCURY_SHORT_CREWMATE)
+      if (note != "") {
+        out.push(note)
+      }
+    } else if (!block.startsWith("<subagent-doctrine>") && block != scout) {
       out.push(block)
     }
   }
@@ -86,6 +92,13 @@ function shortSeat(blocks: string[]): string[] {
 
 function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, enabledToolNames: string[] | null, agentId: string | null): string[] uses files, shell, random, clock {
   const filtered = existing.filter(block => block != "")
+  if (localPromptProfile.localPromptProfileApplies(model)) {
+    let rewritten: string[] = []
+    for (const block of filtered) {
+      rewritten.push(block == mercuryContract.MERCURY_CONSTITUTION ? localPromptProfile.localLaw(model) : block.startsWith("<subagent-doctrine>") ? prompts.LOCAL_CREWMATE_DOCTRINE : block)
+    }
+    return [...rewritten, `Notes:\n${prependBullets(prompts.LOCAL_CREWMATE_NOTES).join("\n")}`, buildEnvBlock(model, agentId, false), scratchpadLineFor(agentId)]
+  }
   const short = promptTier.promptTierOf(model) == "short" && (enabledToolNames == null || enabledToolNames.includes(crewBoard.CREW_BOARD_TOOL_NAME))
   let notes: string[] = []
   if (!short) {
