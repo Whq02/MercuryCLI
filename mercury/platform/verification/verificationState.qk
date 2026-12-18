@@ -1,0 +1,335 @@
+const SLOW_SCAN_MS = 2000
+const SCAN_INTERVAL_FLOOR_MS = 30000
+const SCAN_INTERVAL_CAP_MS = 600000
+const DEFAULT_SCAN_TIMEOUT_MS = 30000
+const STALE_INDEX_LOCK_MS = 60000
+const SHAPE_PROBE = ["rev-parse", "--show-prefix", "--git-path", "objects", "--absolute-git-dir"]
+const COUNT_PROBE = ["ls-files", "-z", "-c", "-o", "--exclude-standard", "--", "."]
+
+type TreeScanFault = { kind: "timeout" | "error", detail: string, at: int }
+
+type TreeScanRecord = {
+  prefix: string,
+  indexFile: string,
+  objectsDir: string,
+  repoObjects: string,
+  gitDir: string,
+  repoToken: string,
+  fileCount: int,
+  aboveCeiling: bool,
+  scans: int,
+  lastScanAt: int,
+  lastScanMs: int,
+  minIntervalMs: int,
+  measured: bool,
+  lastDigest: string | null,
+  fault: TreeScanFault | null,
+  notice: string | null,
+  road: "exclude" | "reset",
+}
+
+type Known = { rec: TreeScanRecord | null }
+
+type Cached = { digest: string | null }
+
+type TreeScanStatus = { state: "unknown" | "measured" | "unmeasured", reason: string, detail: string, fileCount: int, scans: int, lastScanMs: int, minIntervalMs: int, notice: string | null }
+
+failure GitStep { step: string, stderr: string, timedOut: bool }
+
+let treeScanRecords: Map<string, Known> = new Map()
+let digestCache: Map<string, Cached> = new Map()
+
+door function knownRecord(cwd: string): Known | null {
+  return treeScanRecords.get(cwd)
+}
+
+door function keepRecord(cwd: string, rec: TreeScanRecord | null) {
+  treeScanRecords.set(cwd, { rec })
+}
+
+door function cachedDigest(cwd: string): Cached | null {
+  return digestCache.get(cwd)
+}
+
+door function keepDigest(cwd: string, digest: string | null) {
+  digestCache.set(cwd, { digest })
+}
+
+door function forgetRepository(cwd: string) {
+  treeScanRecords.delete(cwd)
+  digestCache.delete(cwd)
+}
+
+door function markTreeSuspectAfterTurn() {
+  digestCache = new Map()
+  for (const cwd of treeScanRecords.keys()) {
+    const known = treeScanRecords.get(cwd)
+    if (known != null && known.rec == null) {
+      treeScanRecords.delete(cwd)
+    }
+  }
+}
+
+function scanTimeoutMs(): int uses shell {
+  const raw = parseInt(flagRegistry.flagEnv("MERCURY_TREE_SCAN_TIMEOUT_MS") ?? "")
+  return raw != null && raw > 0 ? raw : DEFAULT_SCAN_TIMEOUT_MS
+}
+
+function verifyStoreDir(cwd: string): string uses files, shell {
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), settings.home() ?? "", "verify"), sessionStoragePortable.sanitizePath(cwd))
+}
+
+function fmtCount(n: int): string {
+  const digits = String(n)
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
+
+function fmtInterval(ms: int): string {
+  return ms >= 60000 ? `${(ms + 30000) / 60000} min` : `${(ms + 500) / 1000} s`
+}
+
+function gitText(cwd: string, env: Map<string, string>, args: string[]): string uses files, shell fails GitStep {
+  const step = args.length > 0 ? args[0] : "git"
+  try {
+    const out = shell.run({ command: `cd ${shellQuote.quoteOne(cwd)} && ${shellQuote.quote([gitExe.gitExe(), ...spawnArgs.gitArgs(args, cwd)])} </dev/null`, timeout: scanTimeoutMs(), env })
+    if (out.code != 0) {
+      fail GitStep { step, stderr: out.stderr, timedOut: false }
+    }
+    return out.stdout
+  } catch (e: shell.TimedOut) {
+    fail GitStep { step, stderr: "", timedOut: true }
+  } catch (e: shell.NotStarted) {
+    fail GitStep { step, stderr: "git could not start", timedOut: false }
+  }
+}
+
+function isIndexBusy(e: GitStep): bool {
+  return !e.timedOut && e.stderr.includes("index.lock")
+}
+
+function repoTokenOf(gitDir: string): string uses files fails NotFound | Denied {
+  const st = files.stat(gitDir)
+  return `${st.device}:${st.inode}${st.created > 0 ? `:${(st.created + 500000) / 1000000}` : ""}`
+}
+
+function repositoryStillThere(rec: TreeScanRecord): bool uses files {
+  const token = repoTokenOf(rec.gitDir) catch {
+    return false
+  }
+  return token == rec.repoToken
+}
+
+function countNul(text: string): int {
+  let n = 0
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) == 0) {
+      n += 1
+    }
+  }
+  return n
+}
+
+function scanRecord(cwd: string): TreeScanRecord | null uses files, shell {
+  const known = knownRecord(cwd)
+  if (known != null) {
+    return known.rec
+  }
+  let rec: TreeScanRecord | null = null
+  try {
+    const env = subprocessEnv.subprocessEnv(false)
+    const lines = gitText(cwd, env, SHAPE_PROBE).split("\n").map(line => line.trim())
+    const objects = lines.length > 1 ? lines[1] : ""
+    const gitDir = lines.length > 2 ? lines[2] : ""
+    if (objects != "" && gitDir != "") {
+      const style = filesPath.style()
+      const ceiling = scanCeiling.scanCeiling()
+      const files = countNul(gitText(cwd, env, COUNT_PROBE))
+      const store = verifyStoreDir(cwd)
+      const resolvedGitDir = paths.join(style, cwd, gitDir)
+      rec = {
+        prefix: lines[0],
+        indexFile: paths.join(style, store, "index"),
+        objectsDir: paths.join(style, store, "objects"),
+        repoObjects: paths.join(style, cwd, objects),
+        gitDir: resolvedGitDir,
+        repoToken: repoTokenOf(resolvedGitDir),
+        fileCount: files,
+        aboveCeiling: files > ceiling,
+        scans: 0,
+        lastScanAt: 0,
+        lastScanMs: 0,
+        minIntervalMs: 0,
+        measured: false,
+        lastDigest: null,
+        fault: null,
+        notice: null,
+        road: "exclude",
+      }
+    }
+  } catch {
+    rec = null
+  }
+  keepRecord(cwd, rec)
+  return rec
+}
+
+function scanEnv(rec: TreeScanRecord): Map<string, string> uses files, shell {
+  let env = subprocessEnv.subprocessEnv(false)
+  env.set("GIT_INDEX_FILE", rec.indexFile)
+  env.set("GIT_OBJECT_DIRECTORY", rec.objectsDir)
+  env.set("GIT_ALTERNATE_OBJECT_DIRECTORIES", rec.repoObjects)
+  return env
+}
+
+function prepareStore(rec: TreeScanRecord) uses files, clock {
+  try {
+    files.mkdir(paths.dirname(filesPath.style(), rec.indexFile))
+  } catch (e: NotFound | Denied) {
+  }
+  try {
+    files.mkdir(rec.objectsDir)
+  } catch (e: NotFound | Denied) {
+  }
+  const lock = `${rec.indexFile}.lock`
+  const held = files.stat(lock) catch {
+    return
+  }
+  if (clock.now() - held.modified / 1000000 > STALE_INDEX_LOCK_MS) {
+    try {
+      files.remove(lock)
+    } catch (e: NotFound | Denied) {
+    }
+  }
+}
+
+function stage(cwd: string, env: Map<string, string>, mut rec: TreeScanRecord) uses files, shell fails GitStep {
+  if (rec.road == "exclude") {
+    try {
+      gitText(cwd, env, ["add", "-A", "--", ".", ...projectConfig.PROJECT_CONFIG_DIR_NAMES.map(dir => `:(exclude,glob)**/${dir}/**`)])
+      return
+    } catch (e: GitStep) {
+      if (isIndexBusy(e) || e.timedOut) {
+        fail e
+      }
+      rec.road = "reset"
+    }
+  }
+  gitText(cwd, env, ["add", "-A", "--", "."])
+  gitText(cwd, env, ["reset", "-q", "--", ...projectConfig.PROJECT_CONFIG_DIR_NAMES])
+}
+
+function scanTree(cwd: string, mut rec: TreeScanRecord): string | null uses files, shell, clock fails GitStep {
+  const env = scanEnv(rec)
+  prepareStore(rec)
+  if (!fsOperations.exists(rec.indexFile)) {
+    gitText(cwd, env, ["read-tree", "HEAD"])
+  }
+  stage(cwd, env, rec)
+  const tree = gitText(cwd, env, ["write-tree", "--missing-ok", ...(rec.prefix != "" ? [`--prefix=${rec.prefix}`] : [])]).trim()
+  scratchpad.removeTree(rec.objectsDir)
+  return tree == "" ? null : tree
+}
+
+function noticed(mut rec: TreeScanRecord, text: string) uses files, shell, clock, random, screen {
+  if (rec.notice == null) {
+    rec.notice = text
+    debugLog.logForDebugging(`[verify] ${text}`, "warn")
+  }
+}
+
+function withinBudget(rec: TreeScanRecord, now: int): bool {
+  return rec.minIntervalMs > 0 && rec.measured && now - rec.lastScanAt < rec.minIntervalMs
+}
+
+function nextInterval(rec: TreeScanRecord): int {
+  const doubled = rec.minIntervalMs * 2
+  const floored = doubled > SCAN_INTERVAL_FLOOR_MS ? doubled : SCAN_INTERVAL_FLOOR_MS
+  return floored < SCAN_INTERVAL_CAP_MS ? floored : SCAN_INTERVAL_CAP_MS
+}
+
+function computeWorkingTreeDigest(cwd: string, fresh: bool): string | null uses files, shell, clock, random, screen {
+  const cached = cachedDigest(cwd)
+  if (cached != null && !fresh) {
+    return cached.digest
+  }
+  const found = scanRecord(cwd)
+  if (found == null) {
+    keepDigest(cwd, null)
+    return null
+  }
+  let rec: TreeScanRecord = found
+  if (!repositoryStillThere(rec)) {
+    forgetRepository(cwd)
+    return null
+  }
+  if (rec.aboveCeiling) {
+    noticed(rec, `tree unmeasured \u{2014} ${fmtCount(rec.fileCount)}+ files, above the ${fmtCount(scanCeiling.scanCeiling())}-file scan ceiling`)
+    keepRecord(cwd, rec)
+    keepDigest(cwd, null)
+    return null
+  }
+  if (!fresh && withinBudget(rec, clock.now())) {
+    return rec.lastDigest
+  }
+  const t0 = clock.now()
+  let digest: string | null = null
+  try {
+    digest = scanTree(cwd, rec)
+    const ms = clock.now() - t0
+    rec.scans += 1
+    rec.lastScanAt = clock.now()
+    rec.lastScanMs = ms
+    rec.lastDigest = digest
+    rec.measured = true
+    rec.fault = null
+    if (ms > SLOW_SCAN_MS && rec.scans > 1) {
+      rec.minIntervalMs = nextInterval(rec)
+      noticed(rec, `tree scan took ${fmtCount(ms)} ms over ${fmtCount(rec.fileCount)} files \u{2014} the fingerprint now refreshes at most every ${fmtInterval(rec.minIntervalMs)}`)
+    }
+  } catch (e: GitStep) {
+    if (isIndexBusy(e)) {
+      keepRecord(cwd, rec)
+      return rec.lastDigest
+    }
+    const words = e.stderr.trim()
+    const detail = e.timedOut ? `the scan timed out after ${scanTimeoutMs() / 1000} s over ${fmtCount(rec.fileCount)} files (git ${e.step})` : `git ${e.step}: ${words != "" ? words : "failed"}`.slice(0, 160)
+    rec.fault = { kind: e.timedOut ? "timeout" : "error", detail, at: clock.now() }
+    rec.lastScanAt = clock.now()
+    rec.lastDigest = null
+    rec.measured = true
+    rec.minIntervalMs = nextInterval(rec)
+    if (!e.timedOut) {
+      try {
+        files.remove(rec.indexFile)
+      } catch (e: NotFound | Denied) {
+      }
+    }
+    noticed(rec, `tree unmeasured \u{2014} ${detail}`)
+  }
+  keepRecord(cwd, rec)
+  keepDigest(cwd, digest)
+  return digest
+}
+
+function treeScanStatus(cwd: string): TreeScanStatus uses shell {
+  const known = knownRecord(cwd)
+  const rec = known == null ? null : known.rec
+  if (rec == null) {
+    return { state: "unknown", reason: "", detail: "", fileCount: 0, scans: 0, lastScanMs: 0, minIntervalMs: 0, notice: null }
+  }
+  if (rec.aboveCeiling) {
+    return { state: "unmeasured", reason: "ceiling", detail: `${fmtCount(rec.fileCount)}+ files, above the ${fmtCount(scanCeiling.scanCeiling())}-file scan ceiling`, fileCount: rec.fileCount, scans: rec.scans, lastScanMs: rec.lastScanMs, minIntervalMs: rec.minIntervalMs, notice: rec.notice }
+  }
+  const fault = rec.fault
+  if (fault != null) {
+    return { state: "unmeasured", reason: fault.kind, detail: fault.detail, fileCount: rec.fileCount, scans: rec.scans, lastScanMs: rec.lastScanMs, minIntervalMs: rec.minIntervalMs, notice: rec.notice }
+  }
+  return { state: rec.scans == 0 ? "unknown" : "measured", reason: "", detail: "", fileCount: rec.fileCount, scans: rec.scans, lastScanMs: rec.lastScanMs, minIntervalMs: rec.minIntervalMs, notice: rec.notice }
+}

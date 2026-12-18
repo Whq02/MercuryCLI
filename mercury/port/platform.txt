@@ -212,3 +212,5 @@ src/platform/settings/snapshot.ts -> mercury/platform/settings/snapshot.qk
 src/platform/settings/unknownKeyRemoval.ts -> mercury/platform/settings/unknownKeyRemoval.qk
 src/platform/settings/validateSettingsEdit.ts -> mercury/platform/settings/validateSettingsEdit.qk
 src/platform/logs/errorLog.ts -> mercury/platform/logs/errorLog.qk (getListingDisplayTitle; logError's sinks, MCP logs and API request capture wait)
+src/platform/verification/scanCeiling.ts -> mercury/platform/verification/scanCeiling.qk
+src/platform/verification/verificationState.ts -> mercury/platform/verification/verificationState.qk (the working tree's digest and its scan record; evidence records, check classification and the verification summary are not ported yet)

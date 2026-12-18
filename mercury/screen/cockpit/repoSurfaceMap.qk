@@ -1,0 +1,302 @@
+const MAX_DEPTH = 5
+const MAX_ENTRIES = 4000
+const MAX_MAP_CHARS = 3000
+
+const SKIP_DIRS = [".git", "node_modules", "dist", "build", "out", ".next", ".nuxt", "target", "vendor", "venv", ".venv", "__pycache__", ".cache", "coverage", ".turbo", ".parcel-cache", ".gradle", ".idea", ".vscode", "Pods", "DerivedData"]
+
+const LANG_BY_EXT: Map<string, string> = {
+  ".ts": "TypeScript", ".tsx": "TypeScript", ".mts": "TypeScript", ".cts": "TypeScript",
+  ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
+  ".py": "Python", ".go": "Go", ".rs": "Rust", ".rb": "Ruby", ".java": "Java",
+  ".kt": "Kotlin", ".swift": "Swift", ".c": "C", ".h": "C/C++ header", ".cc": "C++",
+  ".cpp": "C++", ".hpp": "C++", ".cs": "C#", ".php": "PHP", ".ex": "Elixir",
+  ".exs": "Elixir", ".erl": "Erlang", ".hs": "Haskell", ".ml": "OCaml",
+  ".scala": "Scala", ".zig": "Zig", ".lua": "Lua", ".sh": "Shell", ".bash": "Shell",
+  ".sql": "SQL", ".tf": "Terraform", ".proto": "Protobuf", ".sol": "Solidity",
+  ".vue": "Vue", ".svelte": "Svelte", ".dart": "Dart", ".r": "R", ".jl": "Julia",
+}
+
+const MARKERS = [
+  ["package.json", "Node package"],
+  ["pnpm-lock.yaml", "pnpm"],
+  ["yarn.lock", "yarn"],
+  ["package-lock.json", "npm"],
+  ["bun.lock", "bun"],
+  ["bun.lockb", "bun"],
+  ["deno.json", "Deno"],
+  ["pyproject.toml", "Python project"],
+  ["requirements.txt", "Python requirements"],
+  ["setup.py", "Python setup.py"],
+  ["Pipfile", "pipenv"],
+  ["poetry.lock", "poetry"],
+  ["uv.lock", "uv"],
+  ["go.mod", "Go module"],
+  ["Cargo.toml", "Rust crate"],
+  ["Gemfile", "Ruby bundler"],
+  ["pom.xml", "Maven"],
+  ["build.gradle", "Gradle"],
+  ["build.gradle.kts", "Gradle"],
+  ["CMakeLists.txt", "CMake"],
+  ["Makefile", "Make"],
+  ["justfile", "just"],
+  ["Dockerfile", "Docker"],
+  ["docker-compose.yml", "docker-compose"],
+  ["docker-compose.yaml", "docker-compose"],
+  ["flake.nix", "Nix flake"],
+  ["shell.nix", "Nix shell"],
+  ["tsconfig.json", "TypeScript config"],
+  [".eslintrc.json", "ESLint"],
+  ["eslint.config.js", "ESLint"],
+  ["eslint.config.mjs", "ESLint"],
+  ["vite.config.ts", "Vite"],
+  ["next.config.js", "Next.js"],
+  ["next.config.ts", "Next.js"],
+  ["turbo.json", "Turborepo"],
+  ["nx.json", "Nx"],
+  ["lerna.json", "Lerna"],
+]
+
+const TEST_DIR_NAMES = ["test", "tests", "__tests__", "spec", "e2e", "integration"]
+const DOC_FILES = ["README.md", "README.rst", "README.txt", "README", "CONTRIBUTING.md", "ARCHITECTURE.md", "AGENTS.md"]
+const HOME_SHAPE_MARKERS = ["Desktop", "Documents", "Downloads", "Library", "AppData"]
+const TEST_FILE = regex.compile("\\.(test|spec)\\.[a-z]+\$", "")
+const PY_TEST_FILE = regex.compile("^test_.+\\.py\$", "")
+const HEADING_MARK = regex.compile("^#+\\s*", "")
+const WORKFLOW_FILE = regex.compile("\\.ya?ml\$", "")
+
+type ScanState = { visited: int, truncated: bool, extCounts: Map<string, int>, testFiles: int, testDirs: string[] }
+
+type PkgFacts = { name: string | null, bin: string[] | null, scripts: string[] | null, workspaces: bool }
+
+type LangCount = { lang: string, count: int }
+
+type RepoSurfaceFacts = {
+  headline: string | null,
+  pkg: PkgFacts | null,
+  topDirs: string[],
+  topLangs: LangCount[],
+  markerLabels: string[],
+  markerFiles: string[],
+  docs: string[],
+  ci: int,
+  testFiles: int,
+  testDirs: string[],
+  visited: int,
+  truncated: bool,
+}
+
+function join(dir: string, name: string): string uses files {
+  return paths.join(filesPath.style(), dir, name)
+}
+
+function listed(dir: string): files.Entry[] uses files {
+  const entries = files.list(dir) catch {
+    return []
+  }
+  return entries
+}
+
+function walk(dir: string, depth: int, mut state: ScanState, inTestTree: bool) uses files {
+  if (depth > MAX_DEPTH || state.visited >= MAX_ENTRIES) {
+    if (state.visited >= MAX_ENTRIES) {
+      state.truncated = true
+    }
+    return
+  }
+  for (const entry of listed(dir)) {
+    if (state.visited >= MAX_ENTRIES) {
+      state.truncated = true
+      return
+    }
+    const name = entry.name
+    if ((name.startsWith(".") && name != ".github") || entry.kind == "link") {
+      continue
+    }
+    state.visited += 1
+    if (entry.kind == "folder") {
+      if (SKIP_DIRS.includes(name)) {
+        continue
+      }
+      const isTest = TEST_DIR_NAMES.includes(name.toLowerCase())
+      if (isTest && !state.testDirs.includes(name)) {
+        state.testDirs.push(name)
+      }
+      walk(join(dir, name), depth + 1, state, inTestTree || isTest)
+    } else {
+      const dot = name.lastIndexOf(".")
+      const ext = dot >= 0 ? name.slice(dot).toLowerCase() : ""
+      if (ext != "") {
+        state.extCounts.set(ext, (state.extCounts.get(ext) ?? 0) + 1)
+      }
+      if (inTestTree || regex.test(TEST_FILE, name) || regex.test(PY_TEST_FILE, name)) {
+        state.testFiles += 1
+      }
+    }
+  }
+}
+
+function present(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function readmeHeadline(root: string): string | null uses files {
+  for (const f of ["README.md", "README.rst", "README.txt", "README"]) {
+    try {
+      for (const raw of files.part(join(root, f), 0, 4000).split("\n")) {
+        const line = raw.trim()
+        if (line != "") {
+          return regex.replace(HEADING_MARK, line, "").slice(0, 100)
+        }
+      }
+    } catch (e: NotFound | Denied) {
+    }
+  }
+  return null
+}
+
+function packageFacts(root: string): PkgFacts | null uses files {
+  try {
+    const pkg = json.parse(files.read(join(root, "package.json")))
+    if (pkg == null || pkg.kind != "map") {
+      return null
+    }
+    const name = pkg.map.get("name")
+    const bin = pkg.map.get("bin")
+    const scripts = pkg.map.get("scripts")
+    const workspaces = pkg.map.get("workspaces")
+    return {
+      name: name != null && name.kind == "string" ? name.string.slice(0, 80) : null,
+      bin: bin == null ? null : bin.kind == "string" ? ["(default)"] : bin.kind == "map" ? bin.map.keys().slice(0, 6) : null,
+      scripts: scripts != null && scripts.kind == "map" ? scripts.map.keys().slice(0, 12) : null,
+      workspaces: workspaces != null && (workspaces.kind == "list" || workspaces.kind == "map"),
+    }
+  } catch {
+    return null
+  }
+}
+
+function isHomeShapedRoot(root: string): bool uses files, shell {
+  const style = filesPath.style()
+  if (paths.normalize(style, root) == paths.normalize(style, filesPath.homedir())) {
+    return true
+  }
+  let markers = 0
+  for (const entry of listed(root)) {
+    if (HOME_SHAPE_MARKERS.includes(entry.name)) {
+      markers += 1
+    }
+  }
+  return markers >= 2
+}
+
+function scanRepoSurface(root: string): RepoSurfaceFacts | null uses files, shell {
+  if (isHomeShapedRoot(root)) {
+    return null
+  }
+  let state: ScanState = { visited: 0, truncated: false, extCounts: new Map(), testFiles: 0, testDirs: [] }
+  let topDirs: string[] = []
+  for (const entry of listed(root)) {
+    const name = entry.name
+    if ((name.startsWith(".") && name != ".github") || SKIP_DIRS.includes(name)) {
+      continue
+    }
+    const stat = files.stat(join(root, name)) catch {
+      continue
+    }
+    if (stat.kind == "folder") {
+      topDirs.push(name)
+    }
+  }
+  walk(root, 0, state, false)
+  if (state.visited == 0) {
+    return null
+  }
+  let langs: LangCount[] = []
+  for (const ext of state.extCounts.keys()) {
+    const lang = LANG_BY_EXT.get(ext)
+    if (lang != null) {
+      const n = state.extCounts.get(ext) ?? 0
+      let at = -1
+      for (let i = 0; i < langs.length; i += 1) {
+        if (langs[i].lang == lang) {
+          at = i
+        }
+      }
+      if (at < 0) {
+        langs.push({ lang, count: n })
+      } else {
+        langs[at].count += n
+      }
+    }
+  }
+  const markers = MARKERS.filter(marker => present(join(root, marker[0])))
+  let markerLabels: string[] = []
+  for (const marker of markers) {
+    if (!markerLabels.includes(marker[1])) {
+      markerLabels.push(marker[1])
+    }
+  }
+  return {
+    headline: readmeHeadline(root),
+    pkg: packageFacts(root),
+    topDirs,
+    topLangs: langs.sorted((a, b) => b.count - a.count).slice(0, 5),
+    markerLabels,
+    markerFiles: markers.map(marker => marker[0]),
+    docs: DOC_FILES.filter(f => present(join(root, f))),
+    ci: listed(join(join(root, ".github"), "workflows")).filter(entry => regex.test(WORKFLOW_FILE, entry.name)).length,
+    testFiles: state.testFiles,
+    testDirs: state.testDirs.sorted(),
+    visited: state.visited,
+    truncated: state.truncated,
+  }
+}
+
+function renderRepoSurfaceMap(facts: RepoSurfaceFacts): string {
+  let lines: string[] = ["# Repo surface map"]
+  const headline = facts.headline ?? ""
+  if (headline != "") {
+    lines.push(`> ${headline}`)
+  }
+  lines.push("")
+  const pkg = facts.pkg
+  const name = pkg == null ? "" : pkg.name ?? ""
+  if (pkg != null && name != "") {
+    lines.push(`- **package**: ${name}${pkg.workspaces ? " (workspaces monorepo)" : ""}`)
+  }
+  if (facts.topLangs.length > 0) {
+    lines.push(`- **languages**: ${facts.topLangs.map(each => `${each.lang} (${each.count})`).join(" \u{b7} ")}`)
+  }
+  if (facts.markerLabels.length > 0) {
+    lines.push(`- **stack markers**: ${facts.markerLabels.join(" \u{b7} ")}`)
+  }
+  const bin = pkg == null ? null : pkg.bin
+  if (bin != null && bin.length > 0) {
+    lines.push(`- **bin**: ${bin.join(" \u{b7} ")}`)
+  }
+  const scripts = pkg == null ? null : pkg.scripts
+  if (scripts != null && scripts.length > 0) {
+    lines.push(`- **scripts**: ${scripts.join(" \u{b7} ")}`)
+  }
+  if (facts.topDirs.length > 0) {
+    lines.push(`- **top-level dirs**: ${facts.topDirs.slice(0, 16).join(" \u{b7} ")}`)
+  }
+  if (facts.testFiles > 0 || facts.testDirs.length > 0) {
+    lines.push(`- **tests**: ~${facts.testFiles} test files${facts.testDirs.length > 0 ? ` (dirs: ${facts.testDirs.join(", ")})` : ""}`)
+  }
+  if (facts.ci > 0) {
+    lines.push(`- **CI**: ${facts.ci} GitHub workflow${facts.ci == 1 ? "" : "s"}`)
+  }
+  if (facts.docs.length > 0) {
+    lines.push(`- **docs present**: ${facts.docs.join(" \u{b7} ")}`)
+  }
+  lines.push("")
+  lines.push(`_${facts.visited} entries scanned${facts.truncated ? ` (CAPPED at ${MAX_ENTRIES} \u{2014} large repo, map is partial)` : ""}, depth \u{2264} ${MAX_DEPTH}. Structure only \u{2014} no file contents. Regenerate: /orient_`)
+  const md = lines.join("\n")
+  return md.length > MAX_MAP_CHARS ? `${md.slice(0, MAX_MAP_CHARS - 1)}\u{2026}` : md
+}
