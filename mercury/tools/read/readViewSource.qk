@@ -1,0 +1,17 @@
+function withReadViewSource(request: readJson.Request, source: string, additional: bool): string uses files, shell, random fails readJson.QueryFailed {
+  if (target.isRemotePath(source)) {
+    fail readJson.QueryFailed { message: prompts.notBuiltYet("a view of a file on another machine (platform/remote-files/bridge remoteCopy)") }
+  }
+  const local = filesPath.expandPath(source, request.cwd)
+  let input: Map<string, json.Value> = new Map()
+  input.set("file_path", source)
+  const decision = filesystem.checkReadPermissionForTool({ name: "Read", path: local }, input, permissionDoor.toolPermissionContext())
+  if (decision.behavior == "deny" || (additional && decision.behavior == "ask")) {
+    fail readJson.QueryFailed { message: decision.message }
+  }
+  const stats = readJson.statOf(local)
+  if (stats.kind != "file") {
+    fail readJson.QueryFailed { message: regularFile.notAFileRefusal(source, regularFile.notAFileKind(stats)) }
+  }
+  return local
+}
