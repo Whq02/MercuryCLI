@@ -59,7 +59,7 @@ src/boot/sinks.ts -> mercury/main.qk (folded: the error log sink waits for platf
 src/boot/startupProfiler.ts -> mercury/boot/startupProfiler.qk (MERCURY_PROFILE_STARTUP=1 writes the report under the home's startup-perf)
 src/boot/warningHandler.ts -> not needed: node's process warnings
 src/boot/first-run/Onboarding.tsx -> mercury/boot/first-run/Onboarding.qk (theme, sign in, an environment key's approval, guardrails, then trust; the sign-in step opens the boot face's Logins on the chosen family; the terminal-keys step waits for commands/keysetup; the syntax line reads off, as ours paints no syntax colours)
-src/boot/first-run/MercurySetupFrame.tsx -> mercury/boot/first-run/MercurySetupFrame.qk (the boot notes disclosure waits for platform/substrate/bootNotes)
+src/boot/first-run/MercurySetupFrame.tsx -> mercury/boot/first-run/MercurySetupFrame.qk (the boot notes disclosure folds with the fold glyphs the rest of ours draws; a click on its row opens it)
 src/boot/first-run/SovereignModeDialog.tsx -> mercury/boot/setupScreens.qk (folded)
 src/boot/first-run/logoDisplayData.ts -> not needed: the boot face reads recent activity from its own facts (screen/boot-face/bootCardFacts)
 src/boot/setupScreens.tsx -> mercury/boot/setupScreens.qk (onboarding and the trust card before the first screen; the project-settings and MCP approvals are the trust verb's and the boot face's)
