@@ -13,12 +13,18 @@ function named(model: string): string {
 
 const CHOOSE_A_MODEL_TARGET: route.Target = { family: "", wire: "", host: "", port: 0, path: "", model: chooseAModel.CHOOSE_A_MODEL_ID, auth: "none", variant: "" }
 
-function resolve(model: string, effort: string): Opened fails Refused {
+function homeLaneOf(selector: string): route.Target | null uses shell {
+  const recognition = idSpaces.recognizeModelId(selector)
+  const admitted = recognition.kind == "first-party" || (recognition.kind == "unrecognised" && !providers.isFirstPartyAnthropicBaseUrl())
+  return admitted ? anthropicfamily.homeLane(selector.trim()) : null
+}
+
+function resolve(model: string, effort: string): Opened uses shell fails Refused {
   if (chooseAModel.isChooseAModel(model)) {
     return { target: CHOOSE_A_MODEL_TARGET, selector: chooseAModel.CHOOSE_A_MODEL_ID, effort: "", label: "", adjustedFrom: "" }
   }
   const selector = engineModel.parseUserSpecifiedModel(named(model))
-  const target = route.pick(selector)
+  const target = route.pick(selector) ?? homeLaneOf(selector)
   if (target == null) {
     fail Refused { kind: "model", model: model.trim(), effort, login: "" }
   }
@@ -54,7 +60,7 @@ door function signedIn(target: route.Target): string uses secrets {
   return modelaccess.loginName(id)
 }
 
-door function open(model: string, effort: string): Opened uses secrets fails Refused {
+door function open(model: string, effort: string): Opened uses shell, secrets fails Refused {
   const opened = resolve(model, effort)
   const login = signedIn(opened.target)
   if (login != "") {
@@ -63,10 +69,10 @@ door function open(model: string, effort: string): Opened uses secrets fails Ref
   return opened
 }
 
-function words(refused: Refused): string {
+function words(refused: Refused): string uses shell {
   switch (refused.kind) {
     case "model":
-      return `Model ${refused.model} not found.`
+      return homeLaneAdmission.homeLaneAdmissionRefusal(refused.model) ?? `Model ${refused.model} not found.`
     case "effort":
       return effortLadder.parseCliEffortRefusal(refused.effort)
     case "signin":
