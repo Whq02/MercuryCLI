@@ -16,6 +16,10 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
 }
 
 door function receive(target: route.Target, request: dialog.Request, show: bool): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  const relay = relayArm.armedRelay()
+  if (relay != null) {
+    return relayClient.receive(target, request, show)
+  }
   if (chooseAModel.isChooseAModel(target.model)) {
     return problem("auth", chooseAModel.CHOOSE_A_MODEL_DOOR)
   }
@@ -447,12 +451,15 @@ function getRetryDelay(attempt: int, asked: int): int uses random {
 }
 
 function stopped(request: dialog.Request): bool uses screen {
-  return crew.halted(request.seat ?? "")
+  return crew.halted(request.seat ?? "") || relayServer.dropped(request.relayCall ?? 0)
 }
 
-function notice(fault: dialog.Fault, waitMs: int, attempt: int, total: int, show: bool, request: dialog.Request) uses screen, clock {
+function notice(fault: dialog.Fault, waitMs: int, attempt: int, total: int, show: bool, request: dialog.Request) uses screen, clock, network {
   const event: dialog.Event = { kind: "retry", index: attempt, id: "", name: "", text: "", usage: null, fault, retry: { attempt, total, waitMs } }
-  if (show) {
+  const relayed = request.relayCall
+  if (relayed != null) {
+    relayServer.forward(relayed, [event])
+  } else if (show) {
     chat.relay(event)
   } else {
     crew.streaming(request.seat ?? "", [event], clock.now())

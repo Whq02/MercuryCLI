@@ -117,6 +117,7 @@ type Request = {
   deferral?: string,
   foldReloadNames?: string[],
   workload?: string,
+  relayCall?: int,
 }
 
 type Usage = {

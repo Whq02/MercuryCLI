@@ -40,7 +40,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   let watch = chantGuard.streamChantWatch()
   let chanted = false
   chantGuard.dropStreamChant(request.seat ?? "")
-  while (!stream.done && !chanted && !crew.halted(request.seat ?? "") && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
+  while (!stream.done && !chanted && !crew.halted(request.seat ?? "") && !relayServer.dropped(request.relayCall ?? 0) && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
     if (crewmateWatch.resendOwed(crewmate)) {
       debugLog.logForDebugging(`runAgent: ${crew.agentOf(crewmate)} stalled request \u{2014} retrying the same request once on ${request.model}`, "warn")
       driver.close(stream)
@@ -53,6 +53,10 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       continue
     }
     const batch = driver.within(stream, GLANCE)
+    const relayed = request.relayCall
+    if (relayed != null && batch.length > 0) {
+      relayServer.forward(relayed, batch)
+    }
     if (batch.length > 0) {
       crewmateWatch.produced(crewmate)
     }
