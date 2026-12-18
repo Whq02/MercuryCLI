@@ -1,0 +1,39 @@
+type Summary = { status: "info", evidence: string }
+
+function isModelFromDisabledProvider(model: string | null): bool {
+  if (model == null || model.trim() == "") {
+    return false
+  }
+  const route = routeLaw.declaredRouteOf(model)
+  return route != null && modelOptions.isProviderDisabled(route)
+}
+
+function disabledProvidersHealthSummary(): Summary | null {
+  let disabled: string[] = []
+  let unknown: string[] = []
+  for (const raw of modelOptions.stated().disabled) {
+    const trimmed = raw.trim()
+    if (trimmed == "") {
+      continue
+    }
+    const normalized = modelOptions.normalizeDisabledProviderId(trimmed)
+    if (normalized == null) {
+      if (!unknown.includes(trimmed)) {
+        unknown.push(trimmed)
+      }
+    } else if (!disabled.includes(normalized)) {
+      disabled.push(normalized)
+    }
+  }
+  if (disabled.length == 0 && unknown.length == 0) {
+    return null
+  }
+  let parts: string[] = []
+  if (disabled.length > 0) {
+    parts.push(`disabled in engine.disabledProviders: ${disabled.map(id => `${routeLaw.providerDisplayName(id)} (${id})`).join(", ")} (rows omitted from /model and mercury://models; stored keys untouched; active sessions keep running)`)
+  }
+  if (unknown.length > 0) {
+    parts.push(`unknown provider name(s) in engine.disabledProviders ignored: ${unknown.join(", ")}`)
+  }
+  return { status: "info", evidence: parts.join(" \u{b7} ") }
+}
