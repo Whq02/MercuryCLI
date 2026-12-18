@@ -1,0 +1,286 @@
+const POINTER_PROSE_MAX_LINES = 6
+
+const FRESH_ENTRY_HEADER = "# MERCURY.md\nStanding orders for the Mercury harness in this repository.\n"
+
+type CaptureResult =
+  | { action: "recorded", path: string, created: bool }
+  | { action: "updated", path: string }
+  | { action: "already-recorded", path: string }
+  | { action: "replace-miss", path: string, searched: string[] }
+  | { action: "invalid", reason: string }
+
+type Entry = { path: string, exists: bool }
+
+type ParsedEstateFile = { path: string, raw: string, content: string, includePaths: string[] }
+
+type EstateRead = { ok: bool, file: ParsedEstateFile | null, error: string }
+
+type CapturePlan = { write: bool, result: CaptureResult, path: string, before: string, after: string }
+
+function projectInstructionRoot(cwd: string): string uses files {
+  return gitRoot.findGitRoot(cwd) ?? cwd
+}
+
+function resolveProjectInstructionEntry(cwd: string): Entry uses files {
+  const root = projectInstructionRoot(cwd)
+  for (const dir of root == cwd ? [root] : [root, cwd]) {
+    for (const candidate of nativeSource.projectDirFiles(nativeSource.NATIVE, dir)) {
+      if (fsOperations.exists(candidate)) {
+        return { path: candidate, exists: true }
+      }
+    }
+  }
+  return { path: nativeSource.join(root, ["MERCURY.md"]), exists: false }
+}
+
+function readEstateFileStrict(path: string): EstateRead uses files, shell {
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: NotFound) {
+    return { ok: true, file: null, error: "" }
+  } catch (e: Denied) {
+    return { ok: false, file: null, error: `EACCES: permission denied, open '${path}'` }
+  }
+  const parsed = sourceText.parseInstructionFileContent(raw, path, "Project", path)
+  const info = parsed.info
+  if (info == null) {
+    return { ok: true, file: null, error: "" }
+  }
+  return { ok: true, file: { path, raw, content: info.content, includePaths: [...parsed.includePaths, ...parsed.bareMentionPaths] }, error: "" }
+}
+
+function readEstateFile(path: string): ParsedEstateFile | null uses files, shell {
+  return readEstateFileStrict(path).file
+}
+
+function heading(trimmed: string): bool {
+  let n = 0
+  while (n < trimmed.length && trimmed[n] == "#") {
+    n += 1
+  }
+  return n >= 1 && n <= 6 && (n == trimmed.length || sourceText.space(trimmed[n]))
+}
+
+function withoutImports(text: string): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] == "@" && (i == 0 || sourceText.space(text[i - 1]))) {
+      let end = i + 1
+      while (end < text.length) {
+        if (text[end] == "\\" && end + 1 < text.length && text[end + 1] == " ") {
+          end += 2
+        } else if (text[end] == "\\" || sourceText.space(text[end])) {
+          break
+        } else {
+          end += 1
+        }
+      }
+      if (end > i + 1) {
+        if (i > 0) {
+          out = out.slice(0, out.length - 1)
+        }
+        i = end
+        continue
+      }
+    }
+    out += text[i]
+    i += 1
+  }
+  return out
+}
+
+function proseLineCount(content: string): int {
+  let count = 0
+  for (const line of content.split("\n")) {
+    const trimmed = line.trim()
+    if (trimmed == "" || heading(trimmed) || withoutImports(trimmed).trim() == "") {
+      continue
+    }
+    count += 1
+  }
+  return count
+}
+
+function followPointerLaw(entryPath: string, root: string): string uses files, shell {
+  let visited = [entryPath]
+  let current = entryPath
+  for (let depth = 0; depth < discovery.MAX_INCLUDE_DEPTH; depth += 1) {
+    const parsed = readEstateFile(current)
+    if (parsed == null || proseLineCount(parsed.content) > POINTER_PROSE_MAX_LINES) {
+      break
+    }
+    const next = parsed.includePaths.find(p => !visited.includes(p) && discovery.withinInstructionDir(p, root) && fsOperations.exists(p))
+    if (next == null) {
+      break
+    }
+    visited.push(next)
+    current = next
+  }
+  return current
+}
+
+function resolveCaptureTargetPath(cwd: string): string uses files, shell {
+  const entry = resolveProjectInstructionEntry(cwd)
+  return entry.exists ? followPointerLaw(entry.path, projectInstructionRoot(cwd)) : entry.path
+}
+
+function estateClosure(entryPath: string, root: string): ParsedEstateFile[] uses files, shell {
+  let found: ParsedEstateFile[] = []
+  let visited: string[] = []
+  let queue = [entryPath]
+  let depths = [0]
+  let at = 0
+  while (at < queue.length) {
+    const path = queue[at]
+    const depth = depths[at]
+    at += 1
+    if (visited.includes(path)) {
+      continue
+    }
+    visited.push(path)
+    const parsed = readEstateFile(path)
+    if (parsed == null) {
+      continue
+    }
+    found.push(parsed)
+    if (depth + 1 >= discovery.MAX_INCLUDE_DEPTH) {
+      continue
+    }
+    for (const include of parsed.includePaths) {
+      if (discovery.withinInstructionDir(include, root) && fsOperations.exists(include)) {
+        queue.push(include)
+        depths.push(depth + 1)
+      }
+    }
+  }
+  return found
+}
+
+function bulletLength(line: string): int {
+  let n = 0
+  while (n < line.length && sourceText.space(line[n])) {
+    n += 1
+  }
+  if (n >= line.length || (line[n] != "-" && line[n] != "*")) {
+    return 0
+  }
+  let end = n + 1
+  while (end < line.length && sourceText.space(line[end])) {
+    end += 1
+  }
+  return end > n + 1 ? end : 0
+}
+
+function ruleAsLine(rule: string): string {
+  return sourceText.oneSpaced(rule).trim()
+}
+
+function normalizeRuleLine(line: string): string {
+  const trimmed = line.trim()
+  const spaced = sourceText.oneSpaced(trimmed.slice(bulletLength(trimmed)))
+  return (spaced.endsWith(".") ? spaced.slice(0, spaced.length - 1) : spaced).toLowerCase()
+}
+
+function appendRuleToContent(raw: string, rule: string): string {
+  let end = raw.length
+  while (end > 0 && sourceText.space(raw[end - 1])) {
+    end -= 1
+  }
+  const trimmedEnd = raw.slice(0, end)
+  if (trimmedEnd == "") {
+    return `- ${rule}\n`
+  }
+  const lastLine = trimmedEnd.slice(trimmedEnd.lastIndexOf("\n") + 1)
+  return `${trimmedEnd}${bulletLength(lastLine) > 0 ? "\n" : "\n\n"}- ${rule}\n`
+}
+
+function held(result: CaptureResult): CapturePlan {
+  return { write: false, result, path: "", before: "", after: "" }
+}
+
+function planProjectInstruction(cwd: string, given: string, replaces: string | null): CapturePlan uses files, shell {
+  const rule = ruleAsLine(given)
+  if (rule == "") {
+    return held({ action: "invalid", reason: "an empty rule records nothing" })
+  }
+  const root = projectInstructionRoot(cwd)
+  const entry = resolveProjectInstructionEntry(cwd)
+  if (!entry.exists) {
+    if (replaces != null) {
+      return held({ action: "replace-miss", path: entry.path, searched: [] })
+    }
+    return { write: true, result: { action: "recorded", path: entry.path, created: true }, path: entry.path, before: "", after: `${FRESH_ENTRY_HEADER}\n- ${rule}\n` }
+  }
+  const entryRead = readEstateFileStrict(entry.path)
+  if (!entryRead.ok) {
+    return held({ action: "invalid", reason: entryRead.error })
+  }
+  const closure = estateClosure(entry.path, root)
+  if (replaces != null) {
+    const needle = replaces.trim()
+    if (needle == "") {
+      return held({ action: "invalid", reason: "an empty replaces matches nothing" })
+    }
+    for (const file of closure) {
+      let lines = file.raw.split("\n")
+      let index = -1
+      for (let i = 0; i < lines.length && index == -1; i += 1) {
+        if (lines[i].includes(needle)) {
+          index = i
+        }
+      }
+      if (index == -1) {
+        continue
+      }
+      lines[index] = `${lines[index].slice(0, bulletLength(lines[index]))}${rule}`
+      return { write: true, result: { action: "updated", path: file.path }, path: file.path, before: file.raw, after: lines.join("\n") }
+    }
+    return held({ action: "replace-miss", path: entry.path, searched: closure.map(f => f.path) })
+  }
+  const normalized = normalizeRuleLine(rule)
+  for (const file of closure) {
+    for (const line of file.content.split("\n")) {
+      if (normalized != "" && normalizeRuleLine(line) == normalized) {
+        return held({ action: "already-recorded", path: file.path })
+      }
+    }
+  }
+  const targetPath = followPointerLaw(entry.path, root)
+  const targetRead = readEstateFileStrict(targetPath)
+  if (!targetRead.ok) {
+    return held({ action: "invalid", reason: targetRead.error })
+  }
+  const target = targetRead.file
+  const currentRaw = target == null ? "" : target.raw
+  return { write: true, result: { action: "recorded", path: targetPath, created: false }, path: targetPath, before: currentRaw, after: appendRuleToContent(currentRaw, rule) }
+}
+
+function captureProjectInstruction(cwd: string, rule: string, replaces: string | null): CaptureResult uses files, shell fails NotFound | Denied {
+  const plan = planProjectInstruction(cwd, rule, replaces)
+  if (!plan.write) {
+    return plan.result
+  }
+  files.mkdir(paths.dirname(fsOperations.style(), plan.path))
+  files.write(plan.path, plan.after)
+  instructionFiles.clearInstructionFileCaches()
+  return plan.result
+}
+
+function describeCaptureResult(result: CaptureResult): string uses files {
+  const system = fsOperations.style()
+  switch (result.action) {
+    case "recorded":
+      return `Recorded in ${paths.basename(system, result.path)}${result.created ? " (born now)" : ""} \u{2014} ${result.path} \u{b7} the user finds it in /memory by its words`
+    case "updated":
+      return `Updated the existing rule in ${paths.basename(system, result.path)} \u{2014} ${result.path} \u{b7} the user finds it in /memory by its words`
+    case "already-recorded":
+      return `Already recorded in ${paths.basename(system, result.path)} \u{2014} nothing written`
+    case "replace-miss":
+      return `No line matching \`replaces\` found${result.searched.length > 0 ? ` in ${result.searched.map(p => paths.basename(system, p)).join(", ")}` : ""} \u{2014} nothing written; re-read the estate and retry`
+    case "invalid":
+      return `Nothing recorded: ${result.reason}`
+  }
+  return ""
+}
