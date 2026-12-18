@@ -16,3 +16,12 @@ src/boot/words.ts -> mercury/boot/slugWords.qk
 src/boot/plans.ts -> mercury/boot/plans.qk
 src/boot/launchGraph.ts -> mercury/boot/launchGraph.qk
 src/boot/main/deferredPrefetches.ts -> mercury/boot/main/deferredPrefetches.qk (the user and system context and the debug adapters are read in a kept job when a chat opens; the client contract peeks, the file count, the settings and skill watchers and the stall detector are not started here)
+src/boot/process-state/runtime/api-capture.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/boot-config.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/cache-latches.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/collections.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/hook-registry.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/interaction-clock.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/model-config.ts -> mercury/boot/process-state/processState.qk (folded)
+src/boot/process-state/runtime/posture.ts -> mercury/boot/process-state/processState.qk (folded; the ask channel and the session kind are kept by engine/posture/runtimePosture, which processState reads)
+src/boot/process-state/runtime/session-identity.ts -> mercury/boot/process-state/processState.qk (folded; the start folder is platform/files/filesCwd's)
