@@ -68,9 +68,17 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   instructionFiles.clearInstructionFileCaches()
   instructionFiles.getInstructionFiles()
+  if (trimmed == "files") {
+    chat.popup(InstructionFileSelector.opening(true, memoryCentreLayout.MEMORY_POPUP_WIDTH, memoryCentreLayout.MEMORY_POPUP_ROWS))
+    return "done"
+  }
   MemoryCentreView.opening(localtime.load(), lineage.sessionHere())
-  const hint = memoryCentreLayout.memoryFooter(memoryCentreLayout.footerState("overview"))
-  chat.popup({ ...settingsPopup.request(memoryCentreLayout.MEMORY_POPUP_TITLE_VIEW, popupLineNow(), hint, memoryCentreLayout.MEMORY_POPUP_WIDTH, memoryCentreLayout.MEMORY_POPUP_ROWS), bodyOwnsEscape: true })
+  chat.popup(centrePopup())
   MemoryCentreView.obey()
   return "done"
+}
+
+function centrePopup(): settingsPopup.SettingsPopupRequest uses files, shell {
+  const hint = memoryCentreLayout.memoryFooter(memoryCentreLayout.footerState("overview"))
+  return { ...settingsPopup.request(memoryCentreLayout.MEMORY_POPUP_TITLE_VIEW, popupLineNow(), hint, memoryCentreLayout.MEMORY_POPUP_WIDTH, memoryCentreLayout.MEMORY_POPUP_ROWS), bodyOwnsEscape: true }
 }

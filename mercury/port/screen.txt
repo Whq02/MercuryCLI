@@ -1033,3 +1033,4 @@ src/screen/notifications/useRateLimitWarningNotice.tsx -> mercury/screen/notific
 src/screen/app-state/onChangeAppState.ts -> mercury/screen/app-state/onChangeAppState.qk (called where the permission context is set and where the settings are applied again; the engine model is set where it is chosen, tool output where /config writes it, MCP clients count their own generation, and ours keeps no api-key-helper cache to clear)
 src/screen/app-state/ephemeralProgressStore.ts -> mercury/engine/connector/daemon/live.qk (folded: the progress frames are its State.progress, keyed by the parent call)
 src/screen/memory/instructionFilePath.ts -> mercury/screen/memory/instructionFilePath.qk
+src/screen/memory/InstructionFileSelector.tsx -> mercury/screen/memory/InstructionFileSelector.qk (with memory.tsx's files route: /memory files, or the centre's instruction files row, opens a file in the editor)
