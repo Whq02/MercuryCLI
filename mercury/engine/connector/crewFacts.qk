@@ -24,6 +24,7 @@ type CrewmateFacts = {
   phase: crewmateWait.CrewmateWaitV1 | null,
   pendingAsks: int,
   unreadNotices: int,
+  recent?: renderToolActivity.ToolActivity[],
   worktree: string | null
 }
 
@@ -115,6 +116,7 @@ function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
     phase: running ? seat.phase : null,
     pendingAsks: 0,
     unreadNotices: 0,
+    recent: seat.recent ?? [],
     worktree: null
   }
 }

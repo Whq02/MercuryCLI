@@ -1,0 +1,14 @@
+type ToolActivity = { toolName: string, input: string }
+
+function renderToolActivity(activity: ToolActivity): string {
+  const input = toolViewsRegistry.parsed(activity.input)
+  const displayName = toolViewsRegistry.userFacingName(activity.toolName, input)
+  if (displayName == "") {
+    return activity.toolName
+  }
+  const rendered = toolViewsRegistry.renderToolUseMessage(activity.toolName, input, false)
+  if (rendered == null || rendered == "") {
+    return displayName
+  }
+  return `${displayName}(${rendered})`
+}

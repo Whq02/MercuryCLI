@@ -1023,3 +1023,5 @@ src/screen/effects/useMinDisplayTime.ts -> mercury/screen/effects/useMinDisplayT
 src/screen/effects/useTypingPause.ts -> mercury/boot/process-state/typingActivity.qk (folded: isTypingActive is read into LiveGlyphs' typing at paint)
 
 src/screen/chat/chatStore.ts -> mercury/screen/chat/chatStore.qk (the store is door memory, one a process, as today's is one a chat; useChatAsks records the answered head and numbers the card from it)
+src/screen/tasks/renderToolActivity.tsx -> mercury/screen/tasks/renderToolActivity.qk (a crewmate's last five tool calls ride its crew seat as recent, newest first under Progress in its detail view)
+src/screen/tasks/useCrewLedger.ts -> mercury/screen/app-state/crewLedger.qk (folded: the session's crew is state.crew, whose roster keeps each crewmate until it is cleared, so no ledger is kept beside it)

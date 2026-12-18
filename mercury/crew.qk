@@ -1,4 +1,5 @@
 const LEAD = "main"
+const MAX_RECENT_ACTIVITIES = 5
 const PAUSE = 200
 const THINKING = "thinking"
 const INTERRUPTED = "interrupted"
@@ -162,7 +163,7 @@ function running(crew: Crew, call: dialog.Part) uses files, clock, random {
   if (crew.name == LEAD) {
     chat.running(call)
   } else {
-    chat.crewed(worked(crew.name, activity(call), call.kind == "call" && (call.name != structuredResult.TOOL || contractOf(crew.name).source != "built-in"), clock.now()))
+    chat.crewed(worked(crew.name, activity(call), call.kind == "call" && (call.name != structuredResult.TOOL || contractOf(crew.name).source != "built-in"), clock.now(), call.kind == "call" ? { toolName: call.name, input: call.text } : null))
   }
 }
 
@@ -478,10 +479,12 @@ door function enrol(name: string, model: string, effort: string, selector: strin
   return kept
 }
 
-door function worked(name: string, doing: string, counted: bool, now: int): helmLanesModelTypes.CrewSeat[] {
+door function worked(name: string, doing: string, counted: bool, now: int, did: renderToolActivity.ToolActivity | null): helmLanesModelTypes.CrewSeat[] {
   for (let i = 0; i < roster.length; i += 1) {
     if (roster[i].name == name) {
-      roster[i] = { ...roster[i], doing, tools: roster[i].tools + (counted ? 1 : 0), phase: crewmateWait.toolCalled(roster[i].phase, now) }
+      const had = roster[i].recent ?? []
+      const recent = did == null ? had : had.concat([did]).slice(max(0, had.length + 1 - MAX_RECENT_ACTIVITIES))
+      roster[i] = { ...roster[i], doing, tools: roster[i].tools + (counted ? 1 : 0), phase: crewmateWait.toolCalled(roster[i].phase, now), recent }
     }
   }
   return roster
@@ -626,7 +629,7 @@ door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat[] {
         ...was, state: to.state ?? was.state, doing: to.doing ?? was.doing, tokens: to.tokens ?? was.tokens, last: to.last ?? was.last, since: to.since ?? was.since, ended: to.ended ?? was.ended,
         input: to.input ?? was.input, output: to.output ?? was.output, spent: to.spent ?? was.spent, phase: to.state == "running" ? null : was.phase, reason: to.reason ?? was.reason,
         wait: to.wait ?? was.wait, model: to.model ?? was.model, effort: to.effort ?? was.effort, selector: to.selector ?? was.selector, next: to.next ?? was.next,
-        cleared: was.cleared && to.state != "running"
+        cleared: was.cleared && to.state != "running", recent: to.state == "running" ? [] : was.recent
       }
     }
   }
