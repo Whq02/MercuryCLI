@@ -670,3 +670,4 @@ src/models/sign-in/credentials/authPortable.ts -> mercury/models/sign-in/credent
 src/models/roads/primaryBackend.ts -> mercury/models/roads/primaryBackend.qk (a backend's readiness is primaryBackendReadiness(backend), read from modelRegistry's provider rows with today's words)
 src/models/roads/registerCapabilities.ts -> not needed: the capability facts call the roads by name, so nothing is registered to break an import cycle
 src/models/roads/gemini/geminiAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: Gemini's provider row, its account and no-account reason, as providerAdapter's 26 adapters are)
+src/models/roads/patience.ts -> mercury/models/roads/patience.qk
