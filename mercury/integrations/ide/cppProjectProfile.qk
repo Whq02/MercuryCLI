@@ -1,0 +1,240 @@
+const CACHE_TTL_MS = 30000
+const ROOT_WALK_LIMIT = 12
+const PRESETS_FILE_MAX_BYTES = 524288
+const BUILD_DIR_SCAN_MAX = 8
+const CPP_PROJECT_MARKERS = ["CMakeLists.txt", "CMakePresets.json", "compile_commands.json", "compile_flags.txt", ".clangd", "Makefile", "meson.build"]
+const BUILD_DIR_NAME = regex.compile("^(build|out|_build|cmake-build-)", "i")
+
+type CompileDbSource = "root" | "build-dir" | "compile-flags" | "clangd-config"
+
+type CppCompileDb = { state: "ok", path: string, source: CompileDbSource } | { state: "absent", remedy: string }
+
+type CppCmakePreset = { name: string, displayName?: string, binaryDir?: string }
+
+type CppBuildDirInfo = { path: string, configured: bool, compileDb: bool, generator?: "ninja" | "make" }
+
+type Evidence = { configured: bool, evidence?: string }
+
+type CppCmake = { lists?: string, presetsFile?: string, presets: CppCmakePreset[], buildPresets: string[], presetsError?: string }
+
+type BuildSystem = { ninja: bool, make: bool }
+
+type CppProjectProfile = { projectRoot: string, markers: string[], compileDb: CppCompileDb, clangd: Evidence, clangTidy: Evidence, clangFormat: Evidence, cmake: CppCmake, buildDirs: CppBuildDirInfo[], buildSystem: BuildSystem, collectedAt: int }
+
+type CppRoot = { root: string, markers: string[] }
+
+type PresetFileRead = { configure: CppCmakePreset[], build: string[], error: string }
+
+type Presets = { presetsFile?: string, presets: CppCmakePreset[], buildPresets: string[], presetsError?: string }
+
+type Profiled = { at: int, key: string, profile: CppProjectProfile }
+
+let profileCache: Profiled | null = null
+
+door function cachedProfile(key: string, now: int): CppProjectProfile | null {
+  const held = profileCache
+  return held != null && held.key == key && now - held.at < CACHE_TTL_MS ? held.profile : null
+}
+
+door function keepProfile(key: string, now: int, profile: CppProjectProfile) {
+  profileCache = { at: now, key, profile }
+}
+
+function style(): paths.Style uses files {
+  return filesPath.style()
+}
+
+function exists(path: string): bool uses files {
+  files.stat(path) catch {
+    return false
+  }
+  return true
+}
+
+function findCppProjectRoot(from: string): CppRoot uses files, shell {
+  const start = filesPath.expandPath(from, filesCwd.getCwd(""))
+  let dir = start
+  for (let depth = 0; depth < ROOT_WALK_LIMIT; depth += 1) {
+    const markers = CPP_PROJECT_MARKERS.filter(m => exists(paths.join(style(), dir, m)))
+    if (markers.length > 0) {
+      return { root: dir, markers }
+    }
+    const parent = paths.dirname(style(), dir)
+    if (parent == dir) {
+      break
+    }
+    dir = parent
+  }
+  return { root: start, markers: [] }
+}
+
+function classifyCompileDb(dbPath: string): CompileDbSource uses files {
+  const base = paths.basename(style(), dbPath)
+  if (base == "compile_flags.txt") {
+    return "compile-flags"
+  }
+  if (base == ".clangd") {
+    return "clangd-config"
+  }
+  return paths.basename(style(), paths.dirname(style(), dbPath)) == "build" ? "build-dir" : "root"
+}
+
+function cppCompileDbVerdict(from: string): CppCompileDb uses files, shell {
+  const probe = clangdLane.probeCompileDb(from)
+  const db = probe.compileDb
+  if (db != null) {
+    return { state: "ok", path: db, source: classifyCompileDb(db) }
+  }
+  return { state: "absent", remedy: clangdLane.compileDbRemedy(probe) }
+}
+
+function expandPresetMacros(value: string, root: string, presetName: string): string {
+  return value.split("${sourceDir}").join(root).split("${presetName}").join(presetName)
+}
+
+function readPresetFile(file: string, root: string): PresetFileRead uses files {
+  const base = paths.basename(style(), file)
+  const seen = files.stat(file) catch {
+    return { configure: [], build: [], error: `${base}: ENOENT: no such file or directory, stat '${file}'` }
+  }
+  if (seen.size > PRESETS_FILE_MAX_BYTES) {
+    return { configure: [], build: [], error: `${base} exceeds ${PRESETS_FILE_MAX_BYTES} bytes \u{2014} not parsed` }
+  }
+  const raw = files.read(file) catch {
+    return { configure: [], build: [], error: `${base}: EACCES: permission denied, open '${file}'` }
+  }
+  const parsed = json.parse(raw) catch {
+    return { configure: [], build: [], error: `${base}: ${jsonfault.message(raw) ?? "Unexpected end of JSON input"}` }
+  }
+  let configure: CppCmakePreset[] = []
+  const configurePresets = parsed?.configurePresets
+  if (configurePresets != null && configurePresets.kind == "list") {
+    for (const p of configurePresets.list) {
+      const name = p?.name
+      const hidden = p?.hidden
+      if (name == null || name.kind != "string" || (hidden != null && hidden.kind == "bool" && hidden.bool)) {
+        continue
+      }
+      const display = p?.displayName
+      const binary = p?.binaryDir
+      configure.push({ name: name.string, displayName: display != null && display.kind == "string" ? display.string : null, binaryDir: binary != null && binary.kind == "string" ? expandPresetMacros(binary.string, root, name.string) : null })
+    }
+  }
+  let build: string[] = []
+  const buildPresets = parsed?.buildPresets
+  if (buildPresets != null && buildPresets.kind == "list") {
+    for (const p of buildPresets.list) {
+      const name = p?.name
+      const hidden = p?.hidden
+      if (name != null && name.kind == "string" && !(hidden != null && hidden.kind == "bool" && hidden.bool)) {
+        build.push(name.string)
+      }
+    }
+  }
+  return { configure, build, error: "" }
+}
+
+function parseCMakePresets(root: string): Presets uses files {
+  let presets: CppCmakePreset[] = []
+  let buildPresets: string[] = []
+  let presetsFile: string | null = null
+  let presetsError: string | null = null
+  for (const name of ["CMakePresets.json", "CMakeUserPresets.json"]) {
+    const file = paths.join(style(), root, name)
+    if (!exists(file)) {
+      continue
+    }
+    presetsFile ??= file
+    const parsed = readPresetFile(file, root)
+    if (parsed.error != "") {
+      presetsError = presetsError != null ? `${presetsError}; ${parsed.error}` : parsed.error
+      continue
+    }
+    for (const p of parsed.configure) {
+      if (!presets.some(existing => existing.name == p.name)) {
+        presets.push(p)
+      }
+    }
+    for (const b of parsed.build) {
+      if (!buildPresets.includes(b)) {
+        buildPresets.push(b)
+      }
+    }
+  }
+  return { presetsFile, presets, buildPresets, presetsError }
+}
+
+function buildDirInfo(dir: string): CppBuildDirInfo uses files {
+  const ninja = exists(paths.join(style(), dir, "build.ninja"))
+  const make = exists(paths.join(style(), dir, "Makefile"))
+  return { path: dir, configured: exists(paths.join(style(), dir, "CMakeCache.txt")), compileDb: exists(paths.join(style(), dir, "compile_commands.json")), generator: ninja ? "ninja" : make ? "make" : null }
+}
+
+function findCppBuildDirs(root: string, presets: CppCmakePreset[]): CppBuildDirInfo[] uses files, shell {
+  let seen: string[] = []
+  let dirs: CppBuildDirInfo[] = []
+  function push(dir: string) uses files, shell {
+    const abs = filesPath.expandPath(dir, root)
+    if (seen.includes(abs) || dirs.length >= BUILD_DIR_SCAN_MAX) {
+      return
+    }
+    seen.push(abs)
+    dirs.push(buildDirInfo(abs))
+  }
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(root)
+  } catch {
+    entries = []
+  }
+  for (const entry of entries) {
+    if (entry.kind == "folder" && regex.test(BUILD_DIR_NAME, entry.name)) {
+      push(paths.join(style(), root, entry.name))
+    }
+  }
+  for (const p of presets) {
+    const binary = p.binaryDir ?? ""
+    if (binary != "" && !binary.includes("${") && exists(binary)) {
+      push(binary)
+    }
+  }
+  return dirs
+}
+
+function profileKey(root: string, from: string): string uses files, shell {
+  return [root, filesPath.expandPath(from, filesCwd.getCwd("")), shell.env("PATH") ?? ""].join("\x00")
+}
+
+function evidenceOf(path: string, name: string): Evidence uses files {
+  return exists(path) ? { configured: true, evidence: name } : { configured: false }
+}
+
+function buildCppProjectProfile(from: string): CppProjectProfile uses files, shell, clock {
+  const found = findCppProjectRoot(from)
+  const root = found.root
+  const key = profileKey(root, from)
+  const held = cachedProfile(key, clock.now())
+  if (held != null) {
+    return held
+  }
+  const compileDb = cppCompileDbVerdict(from)
+  const walk = clangdLane.probeCompileDb(from)
+  const listsHere = paths.join(style(), root, "CMakeLists.txt")
+  const lists = exists(listsHere) ? listsHere : walk.cmakeLists
+  const presetInfo = parseCMakePresets(root)
+  const buildDirs = findCppBuildDirs(root, presetInfo.presets)
+  const profile: CppProjectProfile = {
+    projectRoot: root,
+    markers: found.markers,
+    compileDb,
+    clangd: evidenceOf(paths.join(style(), root, ".clangd"), ".clangd"),
+    clangTidy: evidenceOf(paths.join(style(), root, ".clang-tidy"), ".clang-tidy"),
+    clangFormat: evidenceOf(paths.join(style(), root, ".clang-format"), ".clang-format"),
+    cmake: { lists, presetsFile: presetInfo.presetsFile, presets: presetInfo.presets, buildPresets: presetInfo.buildPresets, presetsError: presetInfo.presetsError },
+    buildDirs,
+    buildSystem: { ninja: buildDirs.some(d => d.generator == "ninja"), make: buildDirs.some(d => d.generator == "make") || exists(paths.join(style(), root, "Makefile")) },
+    collectedAt: clock.now()
+  }
+  keepProfile(key, clock.now(), profile)
+  return profile
+}

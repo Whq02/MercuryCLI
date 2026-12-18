@@ -1,6 +1,8 @@
 const MERCURY_CLANGD_SERVER_NAME = "mercury-clangd"
 const BREW_LLVM_CANDIDATES = ["/opt/homebrew/opt/llvm/bin/clangd", "/usr/local/opt/llvm/bin/clangd"]
 
+const COMPILE_DB_WALK_LIMIT = 12
+
 type ClangdProbe = { available: bool, clangdPath: string, reason: string }
 
 let probed: ClangdProbe | null = null
@@ -109,4 +111,45 @@ function builtinClangdServer(cwd: string): builtinServers.Named[] uses files, sh
   config.startupTimeout = 30000
   config.maxRestarts = 2
   return [{ name: MERCURY_CLANGD_SERVER_NAME, config }]
+}
+
+type CompileDbProbe = { compileDb?: string, cmakeLists?: string }
+
+function probeCompileDb(from: string): CompileDbProbe uses files, shell {
+  const style = filesPath.style()
+  let dir = filesPath.expandPath(from, filesCwd.getCwd(""))
+  let cmakeLists: string | null = null
+  for (let depth = 0; depth < COMPILE_DB_WALK_LIMIT; depth += 1) {
+    for (const rel of ["compile_commands.json", "build/compile_commands.json", "compile_flags.txt", ".clangd"]) {
+      const candidate = paths.join(style, dir, rel)
+      try {
+        files.stat(candidate)
+        return { compileDb: candidate, cmakeLists }
+      } catch {
+      }
+    }
+    if (cmakeLists == null) {
+      const lists = paths.join(style, dir, "CMakeLists.txt")
+      try {
+        files.stat(lists)
+        cmakeLists = lists
+      } catch {
+      }
+    }
+    const parent = paths.dirname(style, dir)
+    if (parent == dir) {
+      break
+    }
+    dir = parent
+  }
+  return { cmakeLists }
+}
+
+function compileDbRemedy(probe: CompileDbProbe): string uses files {
+  const windows = files.system() == "windows"
+  if (probe.cmakeLists != null) {
+    return `no compile_commands.json \u{2014} generate one: cmake -B build${windows ? " -G Ninja" : ""} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON (clangd runs on fallback flags until then)`
+  }
+  const generators = windows ? "cmake -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON or a compile_flags.txt" : "cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON, `bear -- make`, or a compile_flags.txt"
+  return `no compile_commands.json \u{2014} clangd runs on fallback flags (${generators} give it real flags)`
 }
