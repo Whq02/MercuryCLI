@@ -386,6 +386,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   const liveAt: int | null = live.began > 0 ? live.began : null
+  if (live.prompt >= 0) {
+    w.turnPrompt = live.prompt
+  }
   for (const block of live.blocks) {
     while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
       w.rows.push({ kind: "notice", level: notices[noticed].level, text: notices[noticed].text })
@@ -399,7 +402,12 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       w.rows.push({ kind: "prompt", at: block.at, text: block.text, drained: true })
     } else {
       const result = results.get(block.id)
-      w.rows.push({ kind: "call", at: liveAt, call: dialog.call(block.id, block.name, block.text), result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
+      const called = dialog.call(block.id, block.name, block.text)
+      turnReceipt.countToolUse(tally, block.id, block.name)
+      if (result != null) {
+        turnReceipt.countResult(tally, called, result)
+      }
+      w.rows.push({ kind: "call", at: liveAt, call: called, result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
       if (board != null && block.name == "Crewmate" && result != null && result.kind == "result" && !result.failed) {
         enlisted(w, block.text, null)
       }
@@ -770,7 +778,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     }
     case "group": {
       const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
-      body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, !expanded && state.pointer.hover == `toggle ${key}`, true, now, width)
+      body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, true, now, width)
       clickable = !verbose
       skip = wrap.width(plate) + 2
       for (const member of row.group.members) {

@@ -29,11 +29,12 @@ type Live = {
   running: string[],
   starts: int[],
   results: dialog.Part[],
-  retry: Retrying | null
+  retry: Retrying | null,
+  prompt: int
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, grewAt: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [], retry: null }
+  return { busy: false, began: 0, mode: "requesting", received: 0, grewAt: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [], retry: null, prompt: -1 }
 }
 
 function start(at: int): Live {
@@ -95,6 +96,9 @@ function handle(mut l: Live, e: dialog.Event, now: int) {
   const usage = e.usage
   if (usage != null && usage.output > 0) {
     l.outputTokens = l.spentTokens + usage.output
+  }
+  if (usage != null && usage.input > 0) {
+    l.prompt = usage.input
   }
   if (now - l.sampledAt >= RATE_WINDOW_MS && l.sampledAt > 0) {
     l.rate = (l.received - l.sampled) * 1000 / LIVE_CHARS_PER_TOKEN / (now - l.sampledAt)

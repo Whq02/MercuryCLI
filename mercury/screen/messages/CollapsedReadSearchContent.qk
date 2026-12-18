@@ -1,7 +1,11 @@
 type Fragment = { verb: string, rest: string }
 
-function counted(verb: string, n: int, noun: string, many: string, ink: int): Fragment {
-  return { verb, rest: ` ${color.bold(`${n}`, ink)} ${n == 1 ? noun : many}` }
+function emphasis(text: string, ink: int | null): string {
+  return ink == null ? style.paint(text, { ...style.plain(), bold: true }) : color.bold(text, ink)
+}
+
+function counted(verb: string, n: int, noun: string, many: string, ink: int | null): Fragment {
+  return { verb, rest: ` ${emphasis(`${n}`, ink)} ${n == 1 ? noun : many}` }
 }
 
 function commitVerb(kind: string, active: bool): string {
@@ -32,19 +36,19 @@ function prActionVerb(action: string, active: bool): string {
   return `${stem}ing`
 }
 
-function buildFragments(group: collapseReadSearch.CollapsedReadSearchGroup, active: bool, bashRan: int, bashBlocked: int, bashInterrupted: int, ink: int): Fragment[] {
+function buildFragments(group: collapseReadSearch.CollapsedReadSearchGroup, active: bool, bashRan: int, bashBlocked: int, bashInterrupted: int, ink: int | null): Fragment[] {
   let fragments: Fragment[] = []
   for (const commit of group.commits) {
-    fragments.push({ verb: commitVerb(commit.kind, active), rest: ` ${color.bold(commit.sha.slice(0, 7), ink)}` })
+    fragments.push({ verb: commitVerb(commit.kind, active), rest: ` ${emphasis(commit.sha.slice(0, 7), ink)}` })
   }
   for (const push of group.pushes) {
-    fragments.push({ verb: active ? "pushing" : "pushed", rest: ` ${color.bold(push.branch, ink)}` })
+    fragments.push({ verb: active ? "pushing" : "pushed", rest: ` ${emphasis(push.branch, ink)}` })
   }
   for (const branch of group.branches) {
-    fragments.push({ verb: branchVerb(branch.action, active), rest: ` ${color.bold(branch.ref, ink)}` })
+    fragments.push({ verb: branchVerb(branch.action, active), rest: ` ${emphasis(branch.ref, ink)}` })
   }
   for (const pr of group.prs) {
-    fragments.push({ verb: prActionVerb(pr.action, active), rest: ` PR ${color.bold(`#${pr.number}`, ink)}` })
+    fragments.push({ verb: prActionVerb(pr.action, active), rest: ` PR ${emphasis(`#${pr.number}`, ink)}` })
   }
   if (group.searchCount > 0) {
     fragments.push(counted(active ? "searching for" : "searched for", group.searchCount, "pattern", "patterns", ink))
@@ -76,7 +80,7 @@ function buildFragments(group: collapseReadSearch.CollapsedReadSearchGroup, acti
   return fragments
 }
 
-function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, verbose: bool, hovered: bool, isActiveGroup: bool, now: int, width: int): string[] {
+function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, verbose: bool, isActiveGroup: bool, now: int, width: int): string[] {
   if (verbose) {
     return collapsedReadSearchViews.verboseGroupView(tok, theme, group, plate, verbose, width)
   }
@@ -97,7 +101,7 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
       }
     }
   }
-  const ink = active || hovered ? theme.text : theme.subtle
+  const ink: int | null = active ? null : theme.subtle
   const fragments = buildFragments(group, active, max(0, group.bashCount - group.gitOpBashCount - bashDenied), bashDenied - bashInterrupted, bashInterrupted, ink)
   let sentence = ""
   for (let i = 0; i < fragments.length; i += 1) {
@@ -113,8 +117,8 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
         slowest = max(slowest, now - member.started)
       }
     }
-    if (slowest > 2000) {
-      parts.push(`${(slowest + 500) / 1000}s`)
+    if (slowest / 1000 > 2) {
+      parts.push(`${slowest / 1000}s`)
     }
     tail = ThemedText.dimColor(` \u{b7} ${parts.join(" \u{b7} ")}`)
   }

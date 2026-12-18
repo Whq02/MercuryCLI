@@ -1,0 +1,48 @@
+const INHERIT = "inherit"
+
+type AgentModelPickerRow = { value: string, label: string, description: string, group: string, kind: "inherit" | "model" | "connect", unavailable: string | null }
+
+type AgentModelPickOutcome = { kind: "picked", model: string | null } | { kind: "needs-sign-in", hint: string }
+
+function getAgentModelPickerRows(): AgentModelPickerRow[] {
+  let rows: AgentModelPickerRow[] = [{ value: INHERIT, label: "Inherit", description: "Use the same model as the parent session", group: "Agent", kind: "inherit", unavailable: null }]
+  for (const opt of modelOptions.getModelOptions()) {
+    const group = opt.group ?? modelOptions.ANTHROPIC_MODEL_GROUP
+    if (modelOptions.isProviderActionRow(opt.value)) {
+      rows.push({ value: opt.value, label: opt.label, description: opt.description, group, kind: "connect", unavailable: null })
+      continue
+    }
+    rows.push({ value: opt.value, label: opt.value, description: opt.description, group, kind: "model", unavailable: opt.unavailable ?? null })
+  }
+  return rows
+}
+
+function agentModelAvailabilityNote(model: string | null): string | null {
+  if (model == null || model == INHERIT) {
+    return null
+  }
+  const rows = getAgentModelPickerRows()
+  const id = engineModel.parseUserSpecifiedModel(model)
+  for (const row of rows) {
+    if (row.value == id) {
+      return row.unavailable
+    }
+  }
+  for (const row of rows) {
+    if (row.kind == "model" && modelOptions.stripContext1m(row.value) == modelOptions.stripContext1m(id)) {
+      return row.unavailable
+    }
+  }
+  return null
+}
+
+function agentModelPickOutcome(row: AgentModelPickerRow): AgentModelPickOutcome {
+  if (row.kind == "connect") {
+    return { kind: "needs-sign-in", hint: `${row.label} \u{2014} ${row.description}` }
+  }
+  const unavailable = row.unavailable
+  if (unavailable != null) {
+    return { kind: "needs-sign-in", hint: `${row.label} \u{2014} ${unavailable}` }
+  }
+  return { kind: "picked", model: row.kind == "inherit" ? null : row.value }
+}
