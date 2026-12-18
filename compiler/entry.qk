@@ -88,6 +88,9 @@ function literal(mut t: schema.Tree, b: schema.Table, unit: int, id: int, fixed:
       return -1
     }
     const on = t.nodes[said].tag == tag.MEMBER ? t.nodes[said].kids[0] : -1
+    if (callee < 0 && on >= 0 && t.nodes[on].tag == tag.NAME && t.nodes[on].text == "files" && t.nodes[said].text == "system" && t.nodes[id].kids.length == 1) {
+      return -1
+    }
     if (fixed && callee < 0 && on >= 0 && !(t.nodes[on].tag == tag.NAME && (bindings.meant(t, on) >= 0 || t.doors.spaces.has(t.nodes[on].text)))) {
       for (let k = 1; k < t.nodes[id].kids.length; k += 1) {
         if (t.nodes[t.nodes[id].kids[k]].tag == tag.ARROW) {
