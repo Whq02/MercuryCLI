@@ -1,7 +1,7 @@
 const SLOT_HINT = "the OpenAI-compatible endpoint slot is not configured \u{2014} set MERCURY_COMPAT_BASE_URL (and MERCURY_COMPAT_API_KEY if the endpoint needs one)."
 const SLOT_AUTH_REMEDY = "set MERCURY_COMPAT_API_KEY to the key this endpoint expects; a keyless endpoint needs neither."
 
-type Road = { endpoint: compatEndpoints.CompatEndpoint, wireId: string, dialect: string, baseUrl: string, signIn: signInList.SignIn | null }
+type Road = { endpoint: compatEndpoints.CompatEndpoint, wireId: string, dialect: string, baseUrl: string, signIn: signInList.SignIn | null, bearer: bool }
 
 type Key = { key: string | null, refusal: string }
 
@@ -31,12 +31,14 @@ function roadNamed(name: string, wireId: string): Road | null uses files, shell,
   const wire = signIn == null ? null : slotStore.wireOf(signIn)
   let dialect = endpoint.dialect ?? "chat-completions"
   let baseUrl = endpoint.baseUrl
+  let bearer = true
   if (signIn != null && wire != null) {
     const routed = slotRoad.routed(signIn, wireId)
     dialect = routed?.dialect ?? wire.dialect
     baseUrl = routed?.baseUrl ?? wire.baseUrl
+    bearer = routed?.bearer ?? true
   }
-  return { endpoint, wireId, dialect, baseUrl, signIn }
+  return { endpoint, wireId, dialect, baseUrl, signIn, bearer }
 }
 
 function roadOf(target: route.Target): Road | null uses files, shell, secrets {
@@ -156,7 +158,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
     idSlot = total == null ? null : compatSlots.assignLlamacppSlot(road.endpoint.baseUrl, resolveOwner.processOwnerForLane(seat), total, seat != null)
   }
   keepTurned(`${road.endpoint.name}|${road.wireId}`, { idSlot, prefill: compatPrefill.readCompatPrefillSpeed(road.endpoint, road.wireId, key.key, now), dialect: road.dialect })
-  return { refusal: "", kind: "", target: { family: "openai-compat", wire: kiro ? "kirowire" : gemini ? "generatecontent" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name } }
+  return { refusal: "", kind: "", target: { family: "openai-compat", wire: kiro ? "kirowire" : gemini ? "generatecontent" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null || !road.bearer ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name } }
 }
 
 function outputCeiling(road: Road, modelId: string): int | null uses files, shell, secrets {
@@ -225,7 +227,8 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   if (affinity != null) {
     headers.set(affinity, processState.getSessionId())
   }
-  return { ...request, extra: json.stringify(built), extraHeaders: headers.size == 0 ? null : headers }
+  const spoken = road.dialect != "generatecontent" || (compatCatalogue.cachedCompatCatalogue(road.endpoint)?.efforts.get(road.wireId) ?? []).includes(request.effort)
+  return { ...request, effort: spoken ? request.effort : "", extra: json.stringify(built), extraHeaders: headers.size == 0 ? null : headers }
 }
 
 function credential(target: route.Target): string | null uses files, shell, network, clock, random, screen, secrets {

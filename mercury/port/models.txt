@@ -438,7 +438,7 @@ src/models/sign-in/slot/snowflake/signIn.ts -> mercury/models/sign-in/slot/snowf
 src/models/sign-in/slot/snowflake/account.ts -> mercury/models/sign-in/slot/snowflake/snowflakeAccount.qk
 src/models/sign-in/slot/gitlab-duo/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo/gitlabDuoSignIn.qk (the routing headers ride the wire's headers)
 src/models/roads/cacheFieldRetry.ts -> mercury/models/roads/cacheFieldRetry.qk (prompt_cache_key on the chat-completions roads; the resend is in withRetry.passed, the field stays off for the session and address after a refusal)
-src/models/sign-in/slot/google-vertex/signIn.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexSignIn.qk (the API key and gcloud's credentials; the Gemini stream a turn takes waits for slot/road.ts and the Gemini road)
+src/models/sign-in/slot/google-vertex/signIn.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexSignIn.qk
 src/models/sign-in/slot/google-vertex/adc.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk
 src/models/roads/faultUsageEstimate.ts -> mercury/models/roads/faultUsageEstimate.qk (withRetry.passed settles a faulted stream that streamed something and sent no usage frame at the character estimate)
 src/models/roads/limitWarning.ts -> mercury/models/roads/limitWarning.qk (the facts, the words a model and a chat get, the emission key and the once-per-tier take; preferSessionLimitWarning waits for anthropicLimits' withdrawn-warning reads, the header warning's observedAtMs for anthropicWindowFact)
@@ -579,7 +579,7 @@ src/models/roads/account-slots/gemini.ts -> mercury/models/roads/accountSlots.qk
 src/models/roads/openaicompat/compatSlots.ts -> mercury/models/roads/openaicompat/compatSlots.qk
 src/models/roads/openaicompat/compatPrefill.ts -> mercury/models/roads/openaicompat/compatPrefill.qk (read when the turn is admitted; the stream's first-byte and quiet windows take it from there)
 src/models/roads/openaicompat/compatPrefixCache.ts -> mercury/models/roads/openaicompat/compatPrefixCache.qk
-src/models/sign-in/slot/road.ts -> mercury/models/sign-in/slot/slotRoad.qk (the turn's wire headers, per-model route and request shape ride driver.Shaping, and Kiro's and Factory's Gemini turns ride the kirowire and generatecontent wires; Cursor's and Vertex's turns of their own are not built)
+src/models/sign-in/slot/road.ts -> mercury/models/sign-in/slot/slotRoad.qk (the turn's wire headers, per-model route and request shape ride driver.Shaping, and Kiro's, Vertex's and Factory's Gemini turns ride the kirowire and generatecontent wires; Cursor's turn of its own is not built)
 src/models/sign-in/slot/factory-droid/turn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidTurn.qk
 src/models/sign-in/slot/feed.ts -> mercury/models/sign-in/slot/slotFeed.qk
 src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside: the door's reads, keys and connect, renting (vendor, budget, models, shapes, tuned confirm, key, create, setup record), Machines I'm paying for and the machine controls (logs, resume, stop, terminate) are here; the read-failure rows, the SSH box, the stock watch, Vast.ai renting and choosing the weights wait)
