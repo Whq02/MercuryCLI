@@ -270,8 +270,12 @@ function huggingfaceFloorPricing(asked: Asked): ResolvedModelPricing | null {
   return { costs, basis: "floor" }
 }
 
-function orcarouterPricing(asked: Asked): ResolvedModelPricing | null fails NotYet {
-  fail NotYet { asked: `orcarouterCatalogue.orcarouterListedModel for ${asked.model}` }
+function orcarouterPricing(asked: Asked): ResolvedModelPricing | null {
+  const price = orcarouterCatalogue.orcarouterListedModel(asked.model)?.pricing
+  if (price == null) {
+    return null
+  }
+  return recorded({ inputTokens: price.input, outputTokens: price.output, promptCacheReadTokens: price.input, promptCacheWriteTokens: price.input, webSearchRequests: 0.0 })
 }
 
 function qwenPricing(asked: Asked): ResolvedModelPricing | null fails NotYet {

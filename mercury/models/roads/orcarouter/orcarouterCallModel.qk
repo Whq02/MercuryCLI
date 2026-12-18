@@ -1,0 +1,23 @@
+function buildOrcarouterExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  const effort = args.effortValue
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
+  const output = args.maxOutputTokensOverride ?? orcarouterCatalogue.orcarouterListedModel(orcarouterCatalogue.orcarouterQualifiedId(args.wireModel))?.outputMax
+  if (output != null) {
+    extras.set("max_completion_tokens", output)
+  }
+  if (args.conversationKey != "") {
+    extras.set("prompt_cache_key", cacheDomain.mintConversationCacheKey(args.conversationKey))
+  }
+  return extras
+}
+
+function orcarouterHeaders(_conversationKey: string): Map<string, string> uses random {
+  let headers: Map<string, string> = new Map()
+  headers.set("X-OrcaRouter-Include-Cost", "true")
+  headers.set("X-OrcaRouter-Session-Id", cacheDomain.mintConversationCacheKey(processState.getSessionId()))
+  return headers
+}

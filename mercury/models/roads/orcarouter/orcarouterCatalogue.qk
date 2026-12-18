@@ -1,8 +1,94 @@
-failure NotYet { asked: string }
+const ORCAROUTER_OBSERVED_AT = "2026-10-24"
+const ORCAROUTER_DISPLAY_PINS = [
+  ["orcarouter/auto", "OrcaRouter Auto"],
+  ["openai/gpt-4o-mini", "openai/gpt-4o-mini"],
+  ["anthropic/claude-sonnet-4.6", "anthropic/claude-sonnet-4.6"],
+  ["google/gemini-2.5-flash", "google/gemini-2.5-flash"]
+]
+const ORCAROUTER_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"]
+const ORCAROUTER_ENDPOINTS = ["openai", "anthropic", "gemini"]
 
-function orcarouterCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected OrcaRouter account" }
+function isOrcarouterModelId(model: string): bool {
+  return model.trim().toLowerCase().startsWith("orcarouter/")
+}
+
+function orcarouterWireId(model: string): string {
+  if (!isOrcarouterModelId(model)) {
+    return model.trim()
   }
-  return []
+  const verdict = routeLaw.canonicalWireModelId(model)
+  return verdict.ok ? verdict.wireId : ""
+}
+
+function orcarouterQualifiedId(wireId: string): string {
+  return `orcarouter/${wireId}`
+}
+
+function orcarouterEffortVocabulary(model: string): string[] {
+  return model == "" ? [] : ORCAROUTER_EFFORTS
+}
+
+function words(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item == null || item.kind != "string") {
+      return null
+    }
+    out.push(item.string)
+  }
+  return out
+}
+
+function perMillion(prices: json.Value, perToken: string, stated: string): float | null {
+  const each = catalogueBody.price(wirecore.at(prices, perToken))
+  if (each != null) {
+    return each * 1000000.0
+  }
+  return catalogueBody.price(wirecore.at(prices, stated))
+}
+
+function decodeOrcarouterModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const stated = wirecore.at(raw, "id")
+  if (stated == null || stated.kind != "string" || !routeLaw.canonicalWireModelId(orcarouterQualifiedId(stated.string)).ok) {
+    return null
+  }
+  const architecture = wirecore.at(raw, "architecture")
+  const output = words(wirecore.at(architecture, "output_modalities"))
+  if (output != null && !output.includes("text")) {
+    return null
+  }
+  const endpoints = words(wirecore.at(raw, "supported_endpoint_types"))
+  if (endpoints != null && !endpoints.some(value => ORCAROUTER_ENDPOINTS.includes(value))) {
+    return null
+  }
+  const id = stated.string.trim()
+  const name = wirecore.text(raw, "name")
+  const prices = wirecore.at(raw, "pricing")
+  const prompt = perMillion(prices, "prompt", "prompt_per_million")
+  const completion = perMillion(prices, "completion", "completion_per_million")
+  let pricing: compatRoadCatalogue.Pricing | null = null
+  if (prompt != null && completion != null) {
+    pricing = { input: prompt, output: completion, cacheRead: prompt, cacheWrite: prompt, currency: "USD" }
+  }
+  return { id, created: 0, displayName: name.trim() != "" ? name : id, contextWindow: catalogueBody.positive(raw, "context_length"), outputMax: catalogueBody.positive(raw, "max_completion_tokens"), inputModalities: words(wirecore.at(architecture, "input_modalities")), pricing }
+}
+
+function orcarouterRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  return { id: orcarouterQualifiedId(model.id), displayName: model.displayName ?? model.id, observedAt: compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow, listedLive: true }
+}
+
+function orcarouterPinRows(): compatRoadCatalogue.Row[] {
+  return ORCAROUTER_DISPLAY_PINS.map(pin => ({ id: orcarouterQualifiedId(pin[0]), displayName: pin[1], observedAt: ORCAROUTER_OBSERVED_AT, listedLive: false }))
+}
+
+function orcarouterListedModel(model: string): compatRoadCatalogue.Live | null {
+  return compatRoadCatalogue.listedModel("orcarouter", compatRoadCatalogue.held("orcarouter"), model)
+}
+
+function orcarouterImages(model: string): bool {
+  const modalities = orcarouterListedModel(model)?.inputModalities
+  return modalities == null || modalities.includes("image")
 }

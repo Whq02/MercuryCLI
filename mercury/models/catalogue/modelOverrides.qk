@@ -26,11 +26,11 @@ const RECORDED: Recorded[] = [
   { route: "bedrock", has: model => bedrockPins.bedrockDisplayPin(model) != null },
   { route: "gemini", has: model => geminiPins.geminiPricePin(model) != null },
   { route: "huggingface", has: model => huggingfacePins.huggingfaceDisplayPin(model.startsWith("huggingface/") ? model.slice(12) : model) != null },
-  { route: "qwen", has: model => qwenPins.qwenDisplayPin(model) != null }
+  { route: "qwen", has: model => qwenPins.qwenDisplayPin(model) != null },
+  { route: "orcarouter", has: model => orcarouterCatalogue.orcarouterListedModel(model) != null }
 ]
 
 const AWAITED = [
-  ["orcarouter", "orcarouterCatalogue.orcarouterListedModel"],
   ["devin", "devinCatalogue.devinListedModel"]
 ]
 

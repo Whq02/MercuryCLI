@@ -87,7 +87,6 @@ src/models/roads/openai/openaiUsageState.ts -> mercury/models/roads/openai/opena
 src/models/roads/openaicompat/compatRoadCatalogue.ts -> mercury/models/roads/openaicompat/compatRoadCatalogue.qk
 src/models/roads/openaicompat/compatWire.ts -> mercury/models/roads/openaicompat/compatWire.qk
 src/models/roads/openrouter/openrouterCatalogue.ts -> mercury/models/roads/openrouter/openrouterCatalogue.qk (NotYet inside)
-src/models/roads/orcarouter/orcarouterCatalogue.ts -> mercury/models/roads/orcarouter/orcarouterCatalogue.qk (NotYet inside)
 src/models/roads/providerUsability.ts -> mercury/models/roads/providerUsability.qk
 src/models/roads/providerUsage.ts -> mercury/models/roads/providerUsage.qk
 src/models/roads/qwen/qwenCatalogue.ts -> mercury/models/roads/qwen/qwenCatalogue.qk (NotYet inside)
@@ -283,3 +282,7 @@ src/models/catalogue/modelFamilies.ts -> mercury/models/catalogue/modelFamilies.
 src/models/catalogue/modelAllowlist.ts -> mercury/models/catalogue/modelAllowlist.qk
 src/models/facts/settingResolution.ts -> skipped (the allowlist calls engineModel.parseUserSpecifiedModel itself)
 src/models/catalogue/agyModel.ts -> mercury/models/catalogue/agyModel.qk (NotYet inside: agy's offered rows wait on integrations/antigravity)
+src/models/roads/orcarouter/orcarouterCatalogue.ts -> mercury/models/roads/orcarouter/orcarouterCatalogue.qk
+src/models/roads/orcarouter/orcarouterCallModel.ts -> mercury/models/roads/orcarouter/orcarouterCallModel.qk (the served-model header and its fault codes wait on the lane's fault table)
+src/models/roads/orcarouter/orcarouterAccounts.ts -> mercury/models/roads/laneList.qk
+src/models/roads/orcarouter/orcarouterAdapter.ts -> mercury/models/roads/laneRoads.qk
