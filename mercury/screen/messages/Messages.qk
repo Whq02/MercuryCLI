@@ -137,6 +137,33 @@ function holds(s: State): bool {
   return s.cursor != ""
 }
 
+function cursorRow(state: AppStateStore.AppState): Row | null {
+  const list = rows(state)
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (keyOf(list, i) == state.messages.cursor) {
+      return list[i]
+    }
+  }
+  return null
+}
+
+function copied(mut state: AppStateStore.AppState, key: keys.Key): string {
+  const row = state.messages.cursor == "" || key.name != "text" || key.ctrl ? null : cursorRow(state)
+  if (row == null || key.text != "c" && key.text != "p") {
+    return ""
+  }
+  const text = key.text == "c" ? messageActions.copyTextOf(row) : row.kind == "call" ? messageActions.primaryInputValue(row.call) : ""
+  if (text != "") {
+    state.messages.cursor = ""
+  }
+  return text
+}
+
+function actionsBar(state: AppStateStore.AppState, width: int): string[] {
+  const row = state.messages.cursor == "" ? null : cursorRow(state)
+  return row == null ? [] : messageActions.MessageActionsBar(useMercuryTokens.theme(), row, pointer.open(state.pointer, state.messages.cursor), width)
+}
+
 function rows(state: AppStateStore.AppState): Row[] {
   const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text") } : state.live
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history

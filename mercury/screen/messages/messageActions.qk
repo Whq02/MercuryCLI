@@ -1,0 +1,83 @@
+type Primary = { label: string, field: string }
+
+function primaryOf(name: string): Primary | null {
+  switch (name) {
+    case "Read", "Edit", "Write":
+      return { label: "path", field: "file_path" }
+    case "NotebookEdit":
+      return { label: "path", field: "notebook_path" }
+    case "Bash":
+      return { label: "command", field: "command" }
+    case "Grep", "Glob":
+      return { label: "pattern", field: "pattern" }
+    case "WebFetch":
+      return { label: "url", field: "url" }
+    case "WebSearch", "ProviderSearch":
+      return { label: "query", field: "query" }
+    case "Task", "Crewmate":
+      return { label: "prompt", field: "prompt" }
+  }
+  return null
+}
+
+function primaryInputValue(call: dialog.Part): string {
+  if (call.kind != "call") {
+    return ""
+  }
+  const primary = primaryOf(call.name)
+  return primary == null ? "" : toolViewsRegistry.field(toolViewsRegistry.parsed(call.text), primary.field)
+}
+
+function stripSystemReminders(text: string): string {
+  let out = text.trimStart()
+  while (out.startsWith("<system-reminder>")) {
+    const closeAt = out.indexOf("</system-reminder>")
+    if (closeAt < 0) {
+      break
+    }
+    out = out.slice(closeAt + "</system-reminder>".length).trimStart()
+  }
+  return out
+}
+
+function resultText(result: dialog.Part | null): string {
+  return result != null && result.kind == "result" ? result.text : ""
+}
+
+function copyTextOf(row: Messages.Row): string {
+  switch (row.kind) {
+    case "prompt":
+      return stripSystemReminders(row.text)
+    case "reply":
+      return row.text
+    case "call":
+      return primaryInputValue(row.call)
+    case "group":
+      return row.group.members.map(member => resultText(member.result)).filter(text => text != "").join("\n\n")
+    case "task":
+      return [row.block.plate, ...row.block.lines].join("\n")
+    case "fault", "notice":
+      return row.text
+  }
+  return ""
+}
+
+function actionsOf(row: Messages.Row, expanded: bool): string[] {
+  let found: string[] = []
+  if (row.kind == "group" || row.kind == "task" || row.kind == "call") {
+    found.push(`${style.paint("enter", { ...style.plain(), bold: true })}${ThemedText.dimColor(expanded ? " collapse" : " expand")}`)
+  }
+  found.push(`${style.paint("c", { ...style.plain(), bold: true })}${ThemedText.dimColor(" copy")}`)
+  if (row.kind == "call" && row.call.kind == "call") {
+    const primary = primaryOf(row.call.name)
+    if (primary != null) {
+      found.push(`${style.paint("p", { ...style.plain(), bold: true })}${ThemedText.dimColor(` copy ${primary.label}`)}`)
+    }
+  }
+  return found
+}
+
+function MessageActionsBar(theme: themeTheme.Theme, row: Messages.Row, expanded: bool, width: int): string[] {
+  const line = [...actionsOf(row, expanded), `${style.paint("\u{2191}\u{2193}", { ...style.plain(), bold: true })}${ThemedText.dimColor(" navigate")}`, `${style.paint("esc", { ...style.plain(), bold: true })}${ThemedText.dimColor(" back")}`].join(ThemedText.dimColor(" \u{b7} "))
+  return ["", color.paint(repeat("\u{2500}", max(0, width)).join(""), theme.promptBorderResting), "", `  ${line}`, ""]
+}

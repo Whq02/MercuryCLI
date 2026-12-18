@@ -165,6 +165,12 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
     }
     if (!covered && (Messages.holds(s.state.messages) || (key.name == "up" && key.shift))) {
       let view = CrewmateTranscript.TranscriptSwap(s.state)
+      const copying = Messages.copied(view, key)
+      if (copying != "") {
+        s.copying = copying
+        s.state.messages = { ...view.messages, expanded: s.state.messages.expanded }
+        continue
+      }
       const steered = Messages.steer(view, key, s.pane.width, height)
       s.state.messages = { ...view.messages, expanded: s.state.messages.expanded }
       s.state.pointer = view.pointer

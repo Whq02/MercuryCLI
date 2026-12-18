@@ -23,7 +23,9 @@ function centre(a: Args, width: int, height: int): Centre {
 
 function fullscreenFrame(a: Args): Shown {
   const band = MercuryFrame.rows(a.state, a.columns, a.rows, a.isCompact)
-  const below = a.state.messages.expanded && !composer.covered(a.state.composer) ? useChatSearch.view(a.state, a.columns) : composer.view(a.state.composer, useComposerState.facts(a.state), a.columns, a.rows)
+  const facts = useComposerState.facts(a.state)
+  const acting = Messages.actionsBar(a.state, a.columns)
+  const below = a.state.messages.expanded && !composer.covered(a.state.composer) ? useChatSearch.view(a.state, a.columns) : acting.length > 0 ? { rows: [...(facts.compact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, a.columns)]), ...acting], row: -1, column: 0, overlay: [], raised: null } : composer.view(a.state.composer, facts, a.columns, a.rows)
   const foot = [...below.overlay, ...band, ...below.rows]
   const height = max(0, a.rows - foot.length)
   const lanesW = a.cockpit && a.plan.lanes ? a.plan.lanesW : 0
