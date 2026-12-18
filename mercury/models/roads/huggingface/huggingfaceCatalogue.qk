@@ -36,8 +36,8 @@ function decodeHuggingfaceModel(raw: json.Value): compatRoadCatalogue.Live | nul
   return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), inputModalities: strings(wirecore.at(wirecore.at(raw, "architecture"), "input_modalities")), providers }
 }
 
-function huggingfaceList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
-  const got = compatRoadCatalogue.fetchRoadModelsBody("huggingface", "huggingface", `${compatRoadAccounts.apiBase("huggingface")}/models`)
+function huggingfaceList(signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+  const got = signed != null ? compatRoadCatalogue.fetchRoadModelsBodyOn("huggingface", "huggingface", signed) : compatRoadCatalogue.fetchRoadModelsBody("huggingface", "huggingface", `${compatRoadAccounts.apiBase("huggingface")}/models`)
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }
   }
@@ -126,6 +126,9 @@ function catalogueRows(models: compatRoadCatalogue.Live[], source: string, bound
 
 function source(): string {
   const slot = accountSlots.activeSlot("huggingface")
+  if (slot != null && slot.kind == "oauth") {
+    return slot.name != "hf" ? `Hugging Face account (${slot.name})` : "Hugging Face account (OAuth device flow)"
+  }
   return slot != null && slot.envPinned ? slot.identity : route.lane("huggingface")?.storedLabel ?? ""
 }
 

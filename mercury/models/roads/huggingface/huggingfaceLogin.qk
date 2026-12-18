@@ -18,3 +18,91 @@ function storeHuggingfaceTokenLogin(token: string): compatRoadLogin.Stored uses 
   }
   return { ok: true, stored: true, receipt: `Hugging Face token stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the Hub could not be reached to confirm it${probe.state == "unreachable" ? ` (${probe.message})` : ""}; the first turn refuses if the token is wrong.` }
 }
+
+const HUGGINGFACE_CONNECT_STOPPED_RECEIPT = "Hugging Face sign-in cancelled \u{2014} if the approval was already in flight it still lands; /accounts shows and removes it."
+const HUGGINGFACE_SETTLED_AFTER_CANCEL_RECEIPT = "Hugging Face sign-in completed after cancel \u{2014} the approval landed while this flow was being cancelled, so the account IS signed in (an unstored copy would orphan the live grant). \u{232b} on its /accounts row signs it out."
+const HUGGINGFACE_EXPIRED_RECEIPT = "Hugging Face sign-in expired before the code was entered \u{2014} retry from /logins."
+const HUGGINGFACE_CONNECT_TITLE = "Connect Hugging Face (device code)"
+const RFC_SLOW_DOWN_STEP_SEC = 5
+
+function huggingfaceWaitLines(start: huggingfaceAccounts.HuggingfaceDeviceAuthStart, address: string, polls: int, note: string, expires: string): string[] {
+  let lines = [HUGGINGFACE_CONNECT_TITLE, "A browser window should be opening. On the Hugging Face page, enter this code:", `    ${start.userCode}`, "If nothing opened, visit:", address, `waiting for the Hub to confirm${polls > 0 ? ` (${polls} check${polls == 1 ? "" : "s"})` : ""} \u{b7} expires ${expires}`]
+  if (note != "") {
+    lines.push(note)
+  }
+  return lines
+}
+
+function catalogueNote(): string {
+  const snapshot = compatRoadCatalogue.held("huggingface")
+  const failed = snapshot?.lastError ?? ""
+  if (failed != "") {
+    return ` \u{b7} catalogue: unavailable (${failed})`
+  }
+  return snapshot != null && snapshot.models.length > 0 ? ` \u{b7} live catalogue: ${snapshot.models.length} model(s)` : ""
+}
+
+door function runHuggingfaceDeviceLogin(): int uses files, screen, shell, network, clock, random, secrets {
+  SignInFlow.show([HUGGINGFACE_CONNECT_TITLE, "Requesting a device code from huggingface.co\u{2026}"])
+  const started = huggingfaceAccounts.startHuggingfaceDeviceAuth(clock.now())
+  const start = started.start
+  if (start == null) {
+    return SignInFlow.landed(`Hugging Face sign-in could not start: ${started.error} \u{2014} retry from /logins, or paste a token.`, false)
+  }
+  const address = start.verificationUriComplete != "" ? start.verificationUriComplete : start.verificationUri
+  const expires = slotSwitch.timeWords(start.expiresAtMs)
+  SignInFlow.offer(address)
+  SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+  SignInFlow.show(huggingfaceWaitLines(start, address, 0, "", expires))
+  SignInFlow.visit(start.verificationUri, start.userCode)
+  authCodeListener.openBrowser(address)
+  let intervalSec = start.intervalSec
+  let polls = 0
+  while (true) {
+    if (clock.now() >= start.expiresAtMs) {
+      return SignInFlow.landed(HUGGINGFACE_EXPIRED_RECEIPT, false)
+    }
+    if (SignInFlow.closed(intervalSec * 1000)) {
+      return SignInFlow.landed(HUGGINGFACE_CONNECT_STOPPED_RECEIPT, false)
+    }
+    polls += 1
+    const result = huggingfaceAccounts.pollHuggingfaceDeviceToken(start, clock.now())
+    switch (result.state) {
+      case "unreachable":
+        const note = `the Hub did not answer (${result.message}) \u{2014} still trying until the code expires`
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, note)
+        SignInFlow.show(huggingfaceWaitLines(start, address, polls, note, expires))
+        continue
+      case "pending":
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show(huggingfaceWaitLines(start, address, polls, "", expires))
+        continue
+      case "slow-down":
+        intervalSec += RFC_SLOW_DOWN_STEP_SEC
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show(huggingfaceWaitLines(start, address, polls, "", expires))
+        continue
+      case "denied":
+        return SignInFlow.landed(result.code == "expired_token" ? HUGGINGFACE_EXPIRED_RECEIPT : result.code == "access_denied" ? "Hugging Face sign-in was denied on the Hub \u{2014} nothing stored." : `Hugging Face sign-in refused (${result.code}${result.description != "" ? `: ${result.description}` : ""}) \u{2014} nothing stored.`, false)
+      case "authorized":
+        const tokens = result.tokens
+        SignInFlow.waited("finishing", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show([HUGGINGFACE_CONNECT_TITLE, "Authorized \u{2014} reading your Hub identity and the live catalogue\u{2026}"])
+        const late = SignInFlow.asked().cancel
+        const probe = late ? null : huggingfaceAccounts.fetchHuggingfaceIdentity(tokens.accessToken)
+        const identity = probe != null && probe.state == "confirmed" ? probe.identity : null
+        const trouble = huggingfaceAccounts.writeHuggingfaceTokens(tokens, identity, clock.now())
+        if (trouble != "") {
+          return SignInFlow.landed(`Hugging Face authorized but the tokens could not be stored: ${trouble} \u{2014} retry from /logins.`, false)
+        }
+        signInLedger.recordSignIn("huggingface", "oauth")
+        compatRoadCatalogue.forget()
+        if (late) {
+          screen.error(HUGGINGFACE_SETTLED_AFTER_CANCEL_RECEIPT)
+          return 0
+        }
+        compatRoadCatalogue.refresh("huggingface", true, clock.now())
+        return SignInFlow.landed(`Hugging Face connected${identity != null ? ` as ${identity.username}` : ""} (OAuth device flow${tokens.refreshToken != "" ? ", refresh token stored" : ""})${catalogueNote()}. The rows join /model; /accounts manages the sign-in.`, true)
+    }
+  }
+}

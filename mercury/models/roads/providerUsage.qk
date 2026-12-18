@@ -542,6 +542,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "nous" && (nousOauth.wins() || keyed("nous"))) {
     return providerUsageNous.nousUsageView()
   }
+  if (provider == "huggingface" && (huggingfaceAccounts.subscribed() || keyed("huggingface"))) {
+    return providerUsageHuggingface.huggingfaceUsageView()
+  }
   for (const row of route.accounts()) {
     if (row[1] == provider && keyed(row[0])) {
       return keyUsage(provider)
@@ -566,6 +569,8 @@ door function providerFamilyPresences(families: string[], model: string): Provid
       subscription = xaiAccounts.GROK_SUBSCRIPTION_LABEL
     } else if (id == "moonshot" && moonshotAccounts.connected()) {
       subscription = moonshotAccounts.KIMI_SIGN_IN_LABEL
+    } else if (id == "huggingface" && huggingfaceAccounts.connected()) {
+      subscription = huggingfaceAccounts.HUGGINGFACE_SIGN_IN_LABEL
     }
     const key: string | null = id == "nous" && nousOauth.wins() ? nousOauth.NOUS_SIGN_IN_LABEL : stored ? `${routeLaw.providerDisplayName(id)} API key` : null
     presences.push({ id, usage: usageForProvider(id, model), subscriptionLabel: subscription, keyLabel: key })
@@ -594,6 +599,9 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses files, sh
   if (provider == "nous" && (nousOauth.wins() || keyed("nous"))) {
     return providerUsageNous.nousUsageView()
   }
+  if (provider == "huggingface" && (huggingfaceAccounts.subscribed() || keyed("huggingface"))) {
+    return providerUsageHuggingface.huggingfaceUsageView()
+  }
   const account = route.account(target)
   if (account == null || !keyed(account)) {
     return absent(provider)
@@ -608,7 +616,8 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   const grok = (reason != "open" || family == "xai") && xaiUsageState.refreshXaiSubscriptionCredits(reason)
   const kimi = (reason != "open" || family == "moonshot") && moonshotUsageState.refreshKimiManagedUsage(reason != "open")
   const nous = (reason != "open" || family == "nous") && nousUsageState.refreshNousAccount(reason != "open")
-  return anthropic || openai || grok || kimi || nous
+  const hub = (reason != "open" || family == "huggingface") && huggingfaceUsageState.refreshHuggingfaceAccountFacts(reason != "open")
+  return anthropic || openai || grok || kimi || nous || hub
 }
 
 function recordRateHeaders(road: string, headers: Map<string, string>, now: int): bool {

@@ -1,4 +1,4 @@
-const DEVICE_FAMILIES = ["openai", "xai", "moonshot", "nous"]
+const DEVICE_FAMILIES = ["openai", "xai", "moonshot", "nous", "huggingface"]
 
 function offers(id: string): bool {
   return DEVICE_FAMILIES.includes(id)
@@ -10,6 +10,8 @@ function run(id: string, plan: string): int uses files, screen, shell, network, 
       return xaiLogin.runXaiDeviceLogin()
     case "moonshot":
       return moonshotLogin.runKimiDeviceLogin(plan == "mainland-cn" ? plan : "global")
+    case "huggingface":
+      return huggingfaceLogin.runHuggingfaceDeviceLogin()
     case "nous":
       return nousLogin.runNousDeviceLogin()
   }

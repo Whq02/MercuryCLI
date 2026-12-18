@@ -63,6 +63,9 @@ door function road(id: string, seat: string): anthropicClient.Road uses files, s
   if (id == "moonshot" && moonshotAccounts.subscribed()) {
     return { kind: "kimi", session: "", request: "", entrypoint: requestHeaders.getEntrypoint(), account: "" }
   }
+  if (id == "huggingface" && huggingfaceAccounts.subscribed()) {
+    return { kind: "huggingface", session: "", request: "", entrypoint: requestHeaders.getEntrypoint(), account: "" }
+  }
   if (id == "nous" && nousOauth.wins()) {
     return { kind: "nous", session: "", request: "", entrypoint: requestHeaders.getEntrypoint(), account: "" }
   }
@@ -219,6 +222,21 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
     }
     return ranked
   }
+  if (id == "huggingface") {
+    const hub = huggingfaceAccounts.row()
+    const sends = hub.held && !hub.expired
+    let ranked: Slot[] = []
+    if (env && variable != null) {
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), ranked: true })
+    }
+    if (hub.held) {
+      ranked.push({ kind: "subscription", label: "OAuth", identity: identityWords.signInWords("huggingface", "oauth", huggingfaceAccounts.huggingfaceOauthIdentity()?.username ?? "", ""), active: sends && !env, expired: hub.expired, note: hub.expired ? huggingfaceAccounts.HUGGINGFACE_EXPIRED_NOTE : env ? SHADOWED_BY_ENV : null, ranked: true })
+    }
+    if (saved) {
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the OAuth sign-in wins" : null, ranked: true })
+    }
+    return ranked
+  }
   if (id == "nous") {
     const nous = nousOauth.row()
     const selects = !env && nous.held && !(nous.keyPreferred && saved)
@@ -270,6 +288,8 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, secre
       xaiOauth.clearStoredXaiSubscription()
     } else if (id == "moonshot") {
       moonshotAccounts.disconnectMoonshotOauth()
+    } else if (id == "huggingface") {
+      huggingfaceAccounts.disconnectHuggingfaceOauth()
     } else if (id == "nous") {
       nousOauth.clearStoredNousSignin()
     } else {
@@ -285,6 +305,9 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, secre
   }
   if (kind != "api-key" && id == "moonshot") {
     return { note: "Kimi sign-in disconnected \u{2014} tokens dropped (the region choice stays remembered for the next /logins moonshot).", mutated: true }
+  }
+  if (kind != "api-key" && id == "huggingface") {
+    return { note: "Hugging Face OAuth tokens dropped \u{2014} revoke the grant at huggingface.co \u{2192} Settings \u{2192} Connected applications to kill it server-side", mutated: true }
   }
   if (kind != "api-key" && id == "nous") {
     return { note: "Nous Portal sign-in forgotten locally; the Portal account page ends it server-side", mutated: true }
@@ -318,11 +341,11 @@ door function source(id: string): string uses secrets fails secrets.Exposed | se
   const variable = modelaccess.variable(id)
   const stated = variable != null && secrets.env(variable) != null ? variable : ""
   const saved = secrets.get(id) != null
-  const kimi = id == "moonshot" && moonshotAccounts.connected()
+  const kimi = (id == "moonshot" && moonshotAccounts.connected()) || (id == "huggingface" && huggingfaceAccounts.connected())
   const nous = id == "nous" && nousOauth.connected()
   const plan = kimi || nous || (id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null)
   const first = kimi || (nous ? nousOauth.wins() : plan && !(saved && (id == "anthropic" ? oauthLifecycle.preferred() : id == "xai" ? xaiOauth.preferred() : openaiAccounts.preferred())))
-  const named = kimi ? moonshotAccounts.KIMI_SIGN_IN_LABEL : nous ? nousOauth.NOUS_SIGN_IN_LABEL : id == "anthropic" ? "Claude subscription" : id == "xai" ? xaiAccounts.GROK_SUBSCRIPTION_LABEL : "ChatGPT subscription"
+  const named = id == "huggingface" ? huggingfaceAccounts.HUGGINGFACE_SIGN_IN_LABEL : kimi ? moonshotAccounts.KIMI_SIGN_IN_LABEL : nous ? nousOauth.NOUS_SIGN_IN_LABEL : id == "anthropic" ? "Claude subscription" : id == "xai" ? xaiAccounts.GROK_SUBSCRIPTION_LABEL : "ChatGPT subscription"
   const grok = id == "xai" && plan && xaiOauth.subscribed()
   let found = grok ? named : stated
   for (const each of [grok ? stated : first ? named : "", saved ? "saved" : "", plan && !first && !grok ? named : ""]) {
