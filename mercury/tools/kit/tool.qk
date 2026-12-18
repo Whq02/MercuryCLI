@@ -22,6 +22,7 @@ type Tool = {
   isConcurrencySafe?: ((given: json.Value) => bool),
   getPath?: ((given: json.Value) => string | null),
   shellCommandOf?: ((given: json.Value) => string | null),
+  checkPermissions?: ((given: json.Value, context: permissions.ToolPermissionContext, seat: string) => permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied),
   mcpInfo?: permissions.McpInfo,
 }
 

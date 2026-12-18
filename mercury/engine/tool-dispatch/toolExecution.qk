@@ -1,4 +1,5 @@
 const DIGITS = "0123456789abcdef"
+const FALLBACK_RUNS_CODE = ["Debug", "Eval", "Launch", "Test"]
 
 type Messages = { seat: string, parts: dialog.Part[] }
 
@@ -123,37 +124,157 @@ door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files,
     if (check.refusal != "") {
       return dialog.result(use.id, check.refusal, true)
     }
-    const allowed = liveAllowed(use.allowed, use.seat) || check.granted
-    if (!allowed && runnerAsks.armed()) {
-      const answer = runnerAsks.askPermission(BashTool.TOOL.name, use.id, given, "", input.description, "")
-      if (answer.outcome == "deny") {
-        return dialog.result(use.id, answer.message, true)
-      }
-      return shellCall.bashCall(use.id, input, confined(), use.seat, use.offered)
-    }
-    const refusal = asksOnScreen(allowed) ? carded(use, input) : prompt(input.command, allowed, files.system())
-    if (refusal != "") {
-      return dialog.result(use.id, refusal, true)
-    }
     return shellCall.bashCall(use.id, input, confined(), use.seat, use.offered)
   } catch (e: tools.Refused) {
     return dialog.result(use.id, prompts.toolUseError(e.why), true)
   }
 }
 
-door function asksOnScreen(allowed: bool): bool {
-  return !allowed && !always && chat.alive()
+function permissionToolOf(t: tool.Tool, model: string, seat: string): permissions.PermissionTool uses files, shell, clock {
+  let made: permissions.PermissionTool = { name: t.name, aliases: [], capability: toolSearchCall.capabilityToolOf(t, model) }
+  const info = t.mcpInfo
+  if (info != null) {
+    made.mcpInfo = info
+  }
+  const check = t.checkPermissions
+  if (check != null) {
+    made.checkPermissions = (given, context) => check(given, context, seat)
+  }
+  const shellOf = t.shellCommandOf
+  if (shellOf != null) {
+    made.shellCommandOf = shellOf
+  }
+  return made
 }
 
-function carded(use: tool.Use, input: BashTool.Input): string uses files, shell, clock {
-  const answer = useChatAsks.wait({ id: use.id, source: "local", toolName: BashTool.TOOL.name, kind: "shell", title: "Bash command", text: input.command, description: input.description, folder: filesPath.toTildePath(input.cwd ?? processState.getOriginalCwd()), crewmate: use.seat, reason: "", alwaysName: "" })
-  if (answer.outcome != "deny") {
+function followShownMode() uses files, shell, clock, random, screen {
+  const shown = chat.shownPermissionMode()
+  if (shown != null && shown != permissionDoor.toolPermissionContext().mode) {
+    permissionSetup.setPermissionModeWithGuards(shown, "carousel")
+  }
+}
+
+function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random {
+  return decidedCall(t, given, use) catch {
+    return { behavior: "deny", message: "Tool permission request failed: the permission check could not run", decisionReason: { type: "other", reason: "permission request failed" } }
+  }
+}
+
+function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random {
+  followShownMode()
+  const call: wrapper.Call = { tool: permissionToolOf(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat, agentType: use.seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(use.seat) }
+  const decided = decisionDoor.hasPermissionsToUseTool(call, permissionDoor.toolPermissionContext)
+  if (decided.behavior != "ask") {
+    return decided
+  }
+  if (runnerAsks.armed()) {
+    return answeredByHost(t, given, use, decided)
+  }
+  if (chat.alive()) {
+    return answeredOnCard(t, given, use, decided)
+  }
+  return decided
+}
+
+function askReason(decided: permissions.PermissionResult): string {
+  const reason = decided.decisionReason
+  if (reason == null) {
     return ""
   }
-  if (use.seat != "") {
-    return answer.feedback == "" ? prompts.CREWMATE_REJECT_MESSAGE : prompts.CREWMATE_REJECT_MESSAGE_WITH_REASON_PREFIX + answer.feedback
+  switch (reason.type) {
+    case "rule":
+      return ""
+    case "mode":
+      return ""
+    case "subcommandResults":
+      return ""
+    case "permissionPromptTool":
+      return ""
+    case "hook":
+      return reason.reason
+    case "guard":
+      return reason.reason
+    case "asyncAgent":
+      return reason.reason
+    case "workingDir":
+      return reason.reason
+    case "safetyCheck":
+      return reason.reason
+    case "lease":
+      return reason.reason
+    case "other":
+      return reason.reason
+    case "bypassedAsk":
+      return ""
   }
-  return answer.feedback == "" ? prompts.REJECT_MESSAGE : prompts.REJECT_MESSAGE_WITH_REASON_PREFIX + answer.feedback
+}
+
+function granted(updates: permissions.PermissionUpdate[]) uses files, shell, clock, random, screen {
+  if (updates.length == 0) {
+    return
+  }
+  permissionUpdate.persistPermissionUpdates(updates)
+  permissionDoor.setToolPermissionContext(permissionUpdate.applyPermissionUpdates(permissionDoor.toolPermissionContext(), updates, "permission-answer"))
+}
+
+function answerWire(outcome: string, message: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("outcome", outcome)
+  if (message != "") {
+    fields.set("message", message)
+  }
+  return fields
+}
+
+function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const answer = runnerAsks.askPermission(t.name, use.id, given, "", wirecore.text(given, "description"), askReason(decided))
+  if (answer.outcome == "allow") {
+    const rules = json.parse<permissions.PermissionUpdate[]>(json.stringify({ kind: "list", list: answer.rules })) catch {
+      return { behavior: "deny", message: "Tool permission request failed: the host's rules could not be read", decisionReason: { type: "other", reason: "permission request failed" } }
+    }
+    granted(rules)
+    return { behavior: "allow", message: "", updatedInput: answer.input ?? given, userModified: false, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("allow", "") } }
+  }
+  const message = answer.message == "" ? "Permission denied by the host" : answer.message
+  const denied: permissions.PermissionResult = { behavior: "deny", message, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("deny", message) } }
+  return answer.unanswered ? { ...denied, unanswered: true } : denied
+}
+
+function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided: permissions.PermissionResult): permissions.PermissionResult uses files, shell, screen, clock, random {
+  const shellOf = t.shellCommandOf
+  const command = shellOf == null ? null : shellOf(given)
+  const runsCode = shellOf != null || FALLBACK_RUNS_CODE.includes(t.name)
+  const alwaysName = !runsCode && permissionsLoader.shouldShowAlwaysAllowOptions() ? t.name : ""
+  const cwd = wirecore.text(given, "cwd")
+  const folder = command == null ? "" : filesPath.toTildePath(shellExec.resolveShellCwd(cwd == "" ? null : cwd, use.seat))
+  const answer = useChatAsks.wait({ id: use.id, source: "local", toolName: t.name, kind: command == null ? "fallback" : "shell", title: command == null ? t.name : `${t.name} command`, text: command ?? json.stringify(given), description: wirecore.text(given, "description"), folder, crewmate: use.seat, reason: askReason(decided), alwaysName })
+  if (answer.outcome == "deny") {
+    const message = rejection(use.seat, answer.feedback)
+    return { behavior: "deny", message, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("deny", message) } }
+  }
+  if (answer.outcome == "allow-always") {
+    const always: permissions.PermissionUpdate[] = command == null ? [{ type: "addRules", rules: [{ toolName: t.name }], behavior: "allow", destination: "localSettings" }] : (decided.suggestions ?? [])
+    granted(always)
+  }
+  const allowed: permissions.PermissionResult = { behavior: "allow", message: "", updatedInput: given, userModified: false, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("allow", "") } }
+  return answer.feedback == "" ? allowed : { ...allowed, acceptFeedback: answer.feedback }
+}
+
+function rejection(seat: string, feedback: string): string {
+  if (seat != "") {
+    return feedback == "" ? prompts.CREWMATE_REJECT_MESSAGE : prompts.CREWMATE_REJECT_MESSAGE_WITH_REASON_PREFIX + feedback
+  }
+  return feedback == "" ? prompts.REJECT_MESSAGE : prompts.REJECT_MESSAGE_WITH_REASON_PREFIX + feedback
+}
+
+function headlessPermissionWords(toolName: string): string {
+  return `This session runs headless and cannot ask for approval, so the request was auto-denied \u{2014} it was not run. To allow it, pre-approve the tool at launch with --allowed-tools (for example --allowed-tools "${toolName}"), or start in a permission mode that does not stop here with --mode. (Interactive-only shortcuts such as the "!" prefix do not apply to a headless run.)`
+}
+
+function refusalWords(t: tool.Tool, decision: permissions.PermissionResult): string {
+  const own = decision.message != "" ? decision.message : `Permission to use ${t.name} was denied.`
+  const nobodyToAsk = !chat.alive() && !runnerAsks.armed()
+  return decision.behavior == "ask" && nobodyToAsk ? `${own}\n\n${headlessPermissionWords(t.name)}` : own
 }
 
 function liveAllowed(allowed: bool, seat: string): bool {
