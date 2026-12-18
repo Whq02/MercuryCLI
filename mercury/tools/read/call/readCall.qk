@@ -100,6 +100,19 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
   } catch (e: readValidate.Refusal) {
     fail textLane.Failed { message: e.message }
   }
+  let query = readQueryTarget.parseReadQueryTarget(request.file_path, cwd)
+  if (query != null && query.parameters.get("view") == "raw") {
+    request = { ...request, file_path: query.source, offset: request.offset ?? 1 }
+    query = null
+  }
+  if (query != null) {
+    const sourceKind = readTarget.classifyReadTarget(query.source)
+    if (sourceKind == "url" || sourceKind == "resource") {
+      request = { ...request, file_path: query.source }
+    } else {
+      fail textLane.Failed { message: prompts.notBuiltYet(queryWaits(query)) }
+    }
+  }
   if (readTarget.readTargetsEnabled()) {
     const kind = readTarget.classifyReadTarget(request.file_path)
     if (kind == "resource") {
@@ -266,4 +279,15 @@ function dimensionsJson(dims: imageResizer.ImageDimensions | null): string {
     parts.push(`"displayHeight":${dh}`)
   }
   return `,"dimensions":{${parts.join(",")}}`
+}
+
+function queryWaits(query: readQueryTarget.ReadQueryTarget): string {
+  if (query.parameters.get("view") == "profile") {
+    return "a profile summary (tools/read/readProfiles)"
+  }
+  const sqlite = query.source.toLowerCase()
+  if (query.parameters.has("sql") || query.parameters.has("table") || (!query.parameters.has("q") && !query.parameters.has("query") && (sqlite.endsWith(".sqlite") || sqlite.endsWith(".sqlite3") || sqlite.endsWith(".db") || sqlite.includes(".db:") || sqlite.includes(".sqlite:") || sqlite.includes(".sqlite3:")))) {
+    return "a SQL query (tools/read/sqliteQuery, a SQLite engine)"
+  }
+  return "a jq query (tools/read/readJson and its jq pack)"
 }
