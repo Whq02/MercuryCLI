@@ -150,7 +150,7 @@ function ported(name: string, way: string): string {
   if (name == "devin" && (way == "browser" || way == "headless")) {
     return ""
   }
-  if (name == "gemini" && (way == "plan" || way == "google" || way == "google6" || way == "client" || way.startsWith("activate:"))) {
+  if (name == "gemini" && (way == "plan" || way == "google" || way == "google6" || way == "client" || way == "agy" || way.startsWith("activate:"))) {
     return ""
   }
   if ((way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || ((way == "browser" || way == "headless") && name == "openrouter") || (way == "device" && deviceRuns.offers(name)) || (name == "moonshot" && way == "region")) {
@@ -164,7 +164,7 @@ function waitsFor(name: string, way: string): string {
     return `src/models/sign-in/slot/${way.slice(8)}/signIn.ts`
   }
   if (name == "gemini") {
-    return way == "agy" ? "src/models/sign-in/agy-connect/agyConnectRow.ts" : "src/models/roads/gemini/geminiAiPlan.ts"
+    return "src/models/roads/gemini/geminiAiPlan.ts"
   }
   if (name == "nous") {
     return "src/models/roads/nous/nousOauth.ts"
@@ -352,6 +352,15 @@ door function wanted(): Wanted {
     flow = { ...flow, running: true, cancel: false, lines: [], offered: "", receipt: "", status: -1, way: want.way, line: "", next: "" }
   }
   return want
+}
+
+door function agyRan(ok: bool, lines: string[]) {
+  if (ok) {
+    const receipt = lines.at(0) ?? ""
+    flow = { ...flow, running: false, level: "receipt", receipt, changed: receipt, field: "", note: "" }
+    return
+  }
+  flow = { ...flow, running: false, level: "agy", lines, field: "", note: "" }
 }
 
 door function stored(outcome: compatRoadLogin.Stored, states: Map<string, string>, slots: Map<string, signin.Slot[]>) {
@@ -599,6 +608,13 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
       }
       if (flow.name == "gemini" && way != "plan") {
         guide = { ...guide, gateAt: 0, gatePresses: 0 }
+      }
+      if (flow.name == "gemini" && way == "agy") {
+        if (flow.pending == "" && !flow.running) {
+          flow = { ...flow, pending: "agy", way, note: "" }
+          return { position: 0, run: START_LINE }
+        }
+        return { position: 0 }
       }
       if (flow.name == "gemini" && way.startsWith("activate:")) {
         flow = { ...flow, pending: "switch", way: way.slice(9), note: "" }
@@ -852,6 +868,12 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
       if (erase || typed != "") {
         flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
       }
+    }
+    return { position: 0 }
+  }
+  if (flow.level == "agy") {
+    if (key.name == "escape") {
+      flow = { ...flow, level: "legs", lines: [], note: "" }
     }
     return { position: 0 }
   }
@@ -1255,12 +1277,24 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
         rows.push(clickable(pad + "  " + (i == view.leg ? color.paint(part.trimEnd(), useMercuryTokens.theme().suggestion) : part.trimEnd()), i))
       }
     }
+    if (view.name == "gemini" && (arms.at(view.leg)?.at(1) ?? "") == agyConnectRow.AGY_ROW_VALUE) {
+      rows.push("")
+      wrapped(rows, agyConnectRow.AGY_HELP_LINE, inner - 2, pad, tok.textSecondary)
+    }
     if (view.note != "" && view.note != geminiConnectGuide.GEMINI_PLAN_GATE_LINE) {
       rows.push("")
       wrapped(rows, view.note, inner - 2, pad, tok.warning)
     }
     const legsHint = view.name == "anthropic" || view.name == "openai" ? LOGINS_PICK_HINT : KEY_CARD_HINT
     return view.note == geminiConnectGuide.GEMINI_PLAN_GATE_LINE ? { rows, line: "", hint: legsHint, warning: view.note } : { rows, line: "", hint: legsHint }
+  }
+  if (view.level == "agy") {
+    rows.push(" " + color.bold("Google's agy", tok.accent))
+    rows.push("")
+    for (const line of view.lines) {
+      wrapped(rows, line, inner - 2, " ", tok.textPrimary)
+    }
+    return { rows, line: "", hint: "esc back" }
   }
   if (view.level == "region") {
     rows.push(" " + color.bold(wrap.clip("Connect Kimi \u{2014} which deployment holds your account?", inner - 2, "\u{2026}"), tok.accent))

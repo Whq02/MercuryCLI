@@ -48,11 +48,7 @@ function geminiLegs() uses files, shell, clock, secrets {
     const value = row[1]
     rows.push([row[0], geminiConnectGuide.geminiConnectRowAction(facts, value) == "activate" ? `activate:${value}` : value == "google" && geminiConnectGuide.geminiGuideOpeningStep(facts) == 6 ? "google6" : value])
   }
-  for (const pick of loginFamilyRows.cardOf("gemini")?.picks ?? []) {
-    if (pick[1] == "agy") {
-      rows.push(pick)
-    }
-  }
+  rows.push(agyConnectRow.agyConnectRow(agyConnectRow.agyRowFacts() ?? agyConnectRow.refreshAgyRowFacts()))
   SignInFlow.legged("gemini", rows)
   SignInFlow.geminiClientId(geminiAccounts.geminiOauthClientConfig()?.clientId ?? "")
 }
@@ -168,6 +164,14 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
       }
     } else if (want.way == "add-run") {
       addingRun("write")
+    } else if (want.way == "agy") {
+      const run = agyConnectRow.runAgyRow()
+      SignInFlow.agyRan(run.ok, run.lines)
+      if (run.ok) {
+        chat.hopTo(daemonConnector.recordPathOf(run.sessionId))
+        chat.hopDue("route:hop")
+      }
+      legs()
     } else if (want.way == "switch" && want.id == "gemini") {
       SignInFlow.stored(geminiLogin.activateGeminiSource(want.plan == "key" ? "api-key" : want.plan == "google" ? "oauth" : want.plan), states(), slots())
       legs()
