@@ -47,6 +47,7 @@ function loadSessionCritter() uses files, shell {
   }
   noteShown(config.showCritter == true)
   critterIdle.loadCritterIdle()
+  critterGaze.loadCritterGaze()
   critterSleep.loadCritterSleep()
 }
 

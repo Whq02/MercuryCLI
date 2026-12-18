@@ -149,7 +149,7 @@ function crewSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec 
 }
 
 function workbenchSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec {
-  const opens = commands.hasCommand("/workbench")
+  const opens = commands.isBuilt("/workbench")
   return {
     key: "workbench",
     glyph: glyphs.GLYPH.prompt,
@@ -168,7 +168,7 @@ function nextSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec 
     hints.push("/goal")
   }
   let rows: helmLanesModelTypes.LanesRowSpec[] = []
-  for (const command of hints.filter(hint => commands.hasCommand(hint)).slice(0, facts.hintCap)) {
+  for (const command of hints.filter(hint => commands.isBuilt(hint)).slice(0, facts.hintCap)) {
     rows.push({ kind: "rail", key: `hint:${command}`, glyph: "", glyphColor: facts.tok.textMuted, name: command, nameColor: facts.tok.textMuted, row: { kind: "command", command, label: `hint:${command}` } })
   }
   if (rows.length == 0) {
@@ -222,7 +222,7 @@ function glanceSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpe
   const tok = facts.tok
   const labels = glanceLabelsOf(glance, tok)
   let rows: helmLanesModelTypes.LanesRowSpec[] = [muted(labels.usage, "tel:usage", "/usage", tok), muted(labels.ctx, "tel:ctx", "/context", tok)]
-  if (commands.hasCommand("/health")) {
+  if (commands.isBuilt("/health")) {
     rows.push({
       kind: "rail",
       key: "tel:health",

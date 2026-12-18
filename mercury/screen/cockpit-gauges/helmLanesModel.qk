@@ -140,7 +140,7 @@ function shedPointerOf(shed: string[]): string {
   let named: string[] = []
   for (const key of shed) {
     const command = shedCommandOf(key)
-    if (!named.includes(command) && commands.hasCommand(command)) {
+    if (!named.includes(command) && commands.isBuilt(command)) {
       named.push(command)
     }
   }
