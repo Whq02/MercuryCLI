@@ -132,7 +132,7 @@ function done(h: int, operation: int, a: int, b: int): int {
     case 54:
       return rt_screen.raw(h, a)
     case 55:
-      return rt_screen.cooked(h)
+      return rt_screen.given(h)
     case 56:
       return rt_screen.keys(h, a)
     case 57:

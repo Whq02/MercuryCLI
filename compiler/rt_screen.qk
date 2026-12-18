@@ -170,7 +170,11 @@ function raw(h: int, leave: int): int {
     rt_os.unguard(h, load(state + 56))
     rt_heap.free(h, load(state + 48))
   }
-  const kept = rt_text.from(h, leave + layout.TEXT, load(leave + layout.LENGTH))
+  const off = literal("\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1049l\x1b[?25h")
+  const size = load(leave + layout.LENGTH)
+  const kept = rt_text.make(h, size + OFF)
+  rt_bytes.copy(kept + layout.TEXT, leave + layout.TEXT, size)
+  rt_bytes.copy(kept + layout.TEXT + size, off + layout.TEXT, OFF)
   store(state + 48, kept)
   store(state + 56, rt_os.guard(h, load(state + 40), kept))
   if (load(h + layout.ASKED) == 0) {
@@ -180,13 +184,23 @@ function raw(h: int, leave: int): int {
   return 1
 }
 
+const OFF = 54
+
 function cooked(h: int): int {
+  return back(h, 0)
+}
+
+function given(h: int): int {
+  return back(h, OFF)
+}
+
+function back(h: int, less: int): int {
   const state = h == 0 ? 0 : load(h + layout.SCREEN)
   const saved = state == 0 ? 0 : load(state + 40)
   if (saved != 0) {
     const leave = load(state + 48)
     store(state + 40, 0)
-    rt_stream.send(1, leave + layout.TEXT, load(leave + layout.LENGTH))
+    rt_stream.send(1, leave + layout.TEXT, load(leave + layout.LENGTH) - less)
     rt_os.screen(0, saved, 2)
     rt_os.unguard(h, load(state + 56))
     rt_heap.free(h, leave)
