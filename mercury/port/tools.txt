@@ -519,3 +519,27 @@ src/tools/ask-advisor/constants.ts -> mercury/tools/ask-advisor/AskAdvisorTool.q
 src/tools/kit/names/askAdvisor.ts -> mercury/tools/kit/names/namesAskAdvisor.qk
 src/tools/kit/meta/askAdvisor.ts -> mercury/tools/kit/meta/metaAskAdvisor.qk
 src/tools/computer/keyChord.ts -> mercury/tools/computer/keyChord.qk
+src/tools/kit/names/bash.ts -> mercury/tools/kit/names/bash.qk
+src/tools/kit/names/checkpoint.ts -> mercury/tools/kit/names/checkpoint.qk
+src/tools/kit/names/crewBoard.ts -> mercury/tools/kit/names/crewBoard.qk
+src/tools/kit/names/rewind.ts -> mercury/tools/kit/names/rewind.qk
+src/tools/kit/names/changeSet.ts -> mercury/tools/change-set/ChangeSetTool.qk (folded)
+src/tools/kit/names/enterWorktree.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
+src/tools/kit/names/exitWorktree.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)
+src/tools/kit/names/glob.ts -> mercury/tools/glob/GlobTool.qk (folded)
+src/tools/kit/names/grep.ts -> mercury/tools/grep/GrepTool.qk (folded)
+src/tools/kit/names/inspect.ts -> mercury/tools/inspect/InspectTool.qk (folded)
+src/tools/kit/names/journey.ts -> mercury/tools/journey/JourneyTool.qk (folded)
+src/tools/kit/names/listMcpResources.ts -> mercury/tools/list-mcp-resources/ListMcpResourcesTool.qk (folded)
+src/tools/kit/names/readMcpResource.ts -> mercury/tools/read-mcp-resource/ReadMcpResourceTool.qk (folded)
+src/tools/kit/names/mcpAuth.ts -> mercury/tools/mcp-auth/McpAuthTool.qk (folded)
+src/tools/kit/names/monitor.ts -> mercury/tools/monitor/MonitorTool.qk (folded)
+src/tools/kit/names/recordConvention.ts -> mercury/tools/record-convention/RecordConventionTool.qk (folded)
+src/tools/kit/names/scheduleWakeup.ts -> mercury/tools/schedule-wakeup/ScheduleWakeupTool.qk (folded)
+src/tools/kit/names/structuredOutput.ts -> mercury/tools/structured-output/StructuredOutputTool.qk (folded)
+src/tools/kit/names/webFetch.ts -> mercury/tools/web-fetch/WebFetchTool.qk (folded)
+src/tools/kit/names/webSearch.ts -> mercury/tools/web-search/WebSearchTool.qk, mercury/tools/web-search/ProviderSearchTool.qk (folded)
+src/tools/kit/names/skill.ts -> mercury/tools/skill/SkillTool.qk, mercury/engine/attachments/skillListingFormat.qk (MAX_LISTING_DESC_CHARS) (folded)
+src/tools/kit/names/taskStop.ts -> mercury/tools/task-stop/TaskStopTool.qk, mercury/prompts.qk (TASK_STOP_DESCRIPTION) (folded)
+src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk, mercury/prompts.qk (descriptions and prompts), mercury/tools/memory/ruleCard.qk (RULE_CARD_KEEP) (folded)
+src/tools/kit/names/eval.ts -> mercury/codemode.qk (folded: the code tool is `quick`)
