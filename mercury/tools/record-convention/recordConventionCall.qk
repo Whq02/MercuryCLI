@@ -14,6 +14,15 @@ function recordConventionCall(given: json.Value, use: tool.Use): dialog.Part use
   }
   const rule = tools.field(given.map, "rule")
   const startedAt = clock.now()
+  const unanswered = given.map.get(RecordConventionTool.UNANSWERED_ASK)
+  if (unanswered != null && unanswered.kind == "string") {
+    const intended = projectInstructionWriter.resolveCaptureTargetPath(filesCwd.getCwd(use.seat))
+    const note = prompts.conventionNotRecorded(rule, intended)
+    let said: Map<string, json.Value> = new Map()
+    said.set("action", "not-recorded")
+    said.set("detail", note)
+    return { kind: "result", id: use.id, text: note, failed: false, toolUseResult: { kind: "map", map: said }, effect: { outcome: "no-change", operation: "file.convention", changedPaths: [], evidence: note, startedAt, completedAt: clock.now() } }
+  }
   const replaces = given.map.get("replaces")
   const result = projectInstructionWriter.captureProjectInstruction(filesCwd.getCwd(use.seat), rule, replaces != null && replaces.kind == "string" ? replaces.string : null) catch (e: NotFound | Denied) {
     fail tools.Refused { why: prompts.cannotWrite(e.path) }

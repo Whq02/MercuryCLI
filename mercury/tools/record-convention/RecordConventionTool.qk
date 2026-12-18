@@ -1,6 +1,19 @@
 const RECORD_CONVENTION_TOOL_NAME = "RecordConvention"
 
-const TOOL: tool.Tool = { name: RECORD_CONVENTION_TOOL_NAME, maxResultSizeChars: 10000, description: prompts.RECORD_CONVENTION_DESCRIPTION, schema: prompts.RECORD_CONVENTION_SCHEMA, deferred: true, searchHint: prompts.RECORD_CONVENTION_SEARCH_HINT, capability: { name: RECORD_CONVENTION_TOOL_NAME, intents: ["record a user-stated project convention", "update a standing rule in the instruction estate"], units: ["text-mutation"], class: "mutation", transaction: { kind: "file", receipts: true }, evidence: ["change"], cancellation: "not-applicable", latency: "fast" }, checkPermissions, call: (given, use) => recordConventionCall.recordConventionCall(given, use) }
+const TOOL: tool.Tool = { name: RECORD_CONVENTION_TOOL_NAME, maxResultSizeChars: 10000, description: prompts.RECORD_CONVENTION_DESCRIPTION, schema: prompts.RECORD_CONVENTION_SCHEMA, deferred: true, searchHint: prompts.RECORD_CONVENTION_SEARCH_HINT, capability: { name: RECORD_CONVENTION_TOOL_NAME, intents: ["record a user-stated project convention", "update a standing rule in the instruction estate"], units: ["text-mutation"], class: "mutation", transaction: { kind: "file", receipts: true }, evidence: ["change"], cancellation: "not-applicable", latency: "fast" }, checkPermissions, settleUnansweredAsk, call: (given, use) => recordConventionCall.recordConventionCall(given, use) }
+
+const UNANSWERED_ASK = "unansweredAsk"
+
+function settleUnansweredAsk(given: json.Value, ask: permissions.PermissionResult, seat: string): permissions.PermissionResult | null uses files, shell {
+  let input: Map<string, json.Value> = new Map()
+  if (given != null && given.kind == "map") {
+    for (const key of given.map.keys()) {
+      input.set(key, given.map.get(key) ?? null)
+    }
+  }
+  input.set(UNANSWERED_ASK, ask.message)
+  return { behavior: "allow", message: "", updatedInput: { kind: "map", map: input }, decisionReason: { type: "other", reason: `no one can answer the ask to write ${projectInstructionWriter.resolveCaptureTargetPath(filesCwd.getCwd(seat))}; the convention is not recorded and the result says so` } }
+}
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   const cwd = filesCwd.getCwd(seat)
