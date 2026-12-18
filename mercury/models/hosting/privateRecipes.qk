@@ -1,0 +1,54 @@
+const PRIVATE_RECIPES_ROW = "private-recipes"
+const PRIVATE_RECIPES_EMPTY = "Private recipes \u{b7} none \u{b7} choose a file \u{2192}"
+const PRIVATE_RECIPES_REPLACES = "joins the shipped list, its ids first"
+const PRIVATE_RECIPES_PROMPT = "Which private recipes file?"
+
+function privateRecipesRow(state: recipesFile.PrivateHostRecipes): llmHost.LlmHostRow uses files, shell {
+  const path = state.path ?? ""
+  return { value: PRIVATE_RECIPES_ROW, label: path != "" && state.recipes.length > 0 ? `Private recipes \u{b7} ${hostBank.shortFolder(path)} \u{b7} ${state.recipes.length} rows \u{b7} ${PRIVATE_RECIPES_REPLACES}` : PRIVATE_RECIPES_EMPTY }
+}
+
+function summary(state: recipesFile.PrivateHostRecipes): string uses files, shell {
+  const path = state.path ?? ""
+  let names: string[] = []
+  for (const row of state.recipes) {
+    const name = `${row.label.split(" \u{b7} ")[0]} \u{b7} ${row.model}`
+    if (!names.includes(name)) {
+      names.push(name)
+    }
+  }
+  return `${path != "" ? `${hostBank.shortFolder(path)} \u{b7} ` : ""}${state.recipes.length} rows\n${names.join("\n")}`
+}
+
+function choosePrivateRecipesFile(ask: llmHost.LlmHostAsk): string | null uses files, shell, clock, random, screen {
+  const current = recipesFile.currentPrivateHostRecipes()
+  const candidates = recipesFile.privateHostRecipesCandidates()
+  let initial = hostBank.shortFolder(current.path ?? candidates.at(0) ?? "")
+  let error = current.errors.join("\n")
+  while (true) {
+    const found = [error, current.recipes.length > 0 ? `Loaded: ${summary(current)}` : "No private recipes loaded.", `Candidates:\n${candidates.map(hostBank.shortFolder).join("\n")}`].filter(part => part != "").join("\n")
+    const named = ask({ step: "door-private-recipes-file", title: PRIVATE_RECIPES_PROMPT, found, willRun: "Enter an absolute file path. Its rows join the shipped list; a row with a shipped id replaces that row. Checked before saving; nothing runs.", initial })
+    if (named == null) {
+      return null
+    }
+    initial = named
+    const inspected = recipesFile.validatePrivateHostRecipesPath(named) catch (e: hostStore.HostFailed) {
+      error = e.message
+      continue
+    }
+    const choice = ask({ step: "door-private-recipes-confirm", title: "Use this private recipes file?", found: summary(inspected), willRun: "Its rows join the shipped list; a row with a shipped id replaces that row. Only use recipes you trust: they can contain install commands. Nothing runs now.", rows: [{ value: "use", label: "Use this file" }, { value: "change", label: "Change file" }] })
+    if (choice == null) {
+      return null
+    }
+    if (choice != "use") {
+      error = ""
+      continue
+    }
+    const saved = recipesFile.rememberPrivateHostRecipesFile(inspected.path ?? named) catch (e: hostStore.HostFailed) {
+      error = e.message
+      continue
+    }
+    return `Private recipes loaded \u{b7} ${saved.recipes.length} rows \u{b7} ${hostBank.shortFolder(saved.path ?? "")}`
+  }
+  return null
+}

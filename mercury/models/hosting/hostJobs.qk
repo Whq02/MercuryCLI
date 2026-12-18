@@ -1,0 +1,23 @@
+function recordsOrNone(): hostStore.HostRecord[] uses files, shell {
+  return hostStore.hostRecords() catch {
+    return []
+  }
+}
+
+function live(record: hostStore.HostRecord): bool {
+  const state = record.jobState
+  return state == "queued" || state == "starting" || state == "running"
+}
+
+function activeHostWatches(): hostStore.HostRecord[] uses files, shell {
+  return recordsOrNone().filter(row => row.jobKind == "watch" && live(row))
+}
+
+function activeHostBanks(): hostStore.HostRecord[] uses files, shell {
+  return recordsOrNone().filter(row => row.jobKind == "bank" && live(row))
+}
+
+function bankJobModel(record: hostStore.HostRecord): string uses files, shell, clock, random, screen {
+  const recipe = recipesFile.currentHostRecipes().find(row => row.id == record.recipe) ?? record.recipeRow
+  return recipe == null ? record.name : `${recipe.model}\n${recipe.include ?? ""}`
+}

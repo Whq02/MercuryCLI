@@ -1,0 +1,7 @@
+function vastBootMinutes(recipe: recipes.HostRecipe, _volume: hostVolumes.KeptVolume): string {
+  const words = hostVolumes.recipeEstimate(recipe, true)
+  const end = words.indexOf(" min total")
+  const start = end < 0 ? -1 : words.lastIndexOf("~", end)
+  const digits = start < 0 ? "" : words.slice(start + 1, end)
+  return int(digits) == null ? "?" : digits
+}
