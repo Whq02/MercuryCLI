@@ -1,3 +1,40 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "commands/update-notes/changelog" }
+function section(version: string, notes: string[]): string {
+  return [`Version ${version}:`, ...notes.map(note => `\u{2022} ${note}`)].join("\n")
+}
+
+function notesText(): string uses shell {
+  const notes = releaseNotes.getAllReleaseNotes()
+  if (notes.length == 0) {
+    return "No bundled release notes in this build. See docs/README.md in the repository, or run `git log --oneline` for the change history."
+  }
+  const newestFirst = notes.slice().reverse()
+  if (processState.getIsNonInteractiveSession() && flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1") {
+    return newestFirst.map(entry => section(entry[0], entry[1])).join("\n\n")
+  }
+  let shownAt = 0
+  for (let i = 0; i < newestFirst.length; i += 1) {
+    if (newestFirst[i][0] == product.MERCURY_VERSION) {
+      shownAt = i
+      break
+    }
+  }
+  const shown = newestFirst[shownAt]
+  let blocks = [section(shown[0], shown[1])]
+  let earlier: [string, string[]][] = []
+  for (let i = 0; i < newestFirst.length; i += 1) {
+    if (i != shownAt) {
+      earlier.push(newestFirst[i])
+    }
+  }
+  if (earlier.length > 0) {
+    blocks.push(releaseNotes.earlierReleasesLine(earlier.length))
+    for (const entry of earlier) {
+      blocks.push(section(entry[0], entry[1]))
+    }
+  }
+  return blocks.join("\n\n")
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  return processSlashCommand.closed("update-notes", args, notesText(), "user", false, chatting)
 }
