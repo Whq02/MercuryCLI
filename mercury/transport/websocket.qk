@@ -14,7 +14,7 @@ function open(host: string, port: int, path: string, headers: Map<string, string
   const fit = httpwire.target(path) && fields(headers) && (local ? host == LOOPBACK && path == "/" && port > 0 && port < 65536 && headers.size == 0 && limitMs >= 0 : name != null)
   const key = fit ? wirebase64.encode(nonce()) : ""
   if (!local) {
-    keep(s, secureio.connectBytes(host, port, name == null || !fit ? [] : upgrade(port == 443 ? name : `${name}:${port}`, path, headers, key), limitMs))
+    keep(s, secureio.connectBytes(host, port, name == null || !fit ? [] : upgrade(port == 443 ? name : `${name}:${port}`, path, headers, key, ""), limitMs))
   } else if (!fit) {
     halt(s, "invalid local WebSocket target")
   } else {
@@ -25,8 +25,39 @@ function open(host: string, port: int, path: string, headers: Map<string, string
     } catch (e: network.Unreachable) {
       halt(s, `${LOOPBACK}:${port} is unreachable`)
     }
-    write(s, began + budget, upgrade(`${LOOPBACK}:${port}`, path, headers, key))
+    write(s, began + budget, upgrade(`${LOOPBACK}:${port}`, path, headers, key, ""))
   }
+  settle(s, began, key, "")
+  return s
+}
+
+function dial(secure: bool, host: string, port: int, path: string, headers: Map<string, string>, protocol: string, limitMs: int): Socket uses clock, network, secrets {
+  const began = clock.now()
+  const name = certnames.host(host)
+  let s: Socket = { tls: null, fd: -1, wait: limitMs == 0 ? 300000 : limitMs, host: secure && name != null ? name : host, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, pongs: [], sent: false, fault: 0, code: 1006 }
+  const budget = s.wait < CAP ? s.wait : CAP
+  const fit = httpwire.target(path) && fields(headers) && port > 0 && port < 65536 && limitMs >= 0 && (!secure || name != null) && (protocol == "" || httpwire.token(httpwire.bytes(protocol), 0) == protocol.length)
+  const key = fit ? wirebase64.encode(nonce()) : ""
+  const authority = port == (secure ? 443 : 80) ? s.host : `${s.host}:${port}`
+  if (!fit) {
+    halt(s, "invalid WebSocket target")
+  } else if (secure) {
+    keep(s, secureio.connectBytes(host, port, upgrade(authority, path, headers, key, protocol), limitMs))
+  } else {
+    try {
+      s.fd = network.open(host, port, budget)
+    } catch (e: network.TimedOut) {
+      halt(s, `connecting to ${host}:${port} timed out`)
+    } catch (e: network.Unreachable) {
+      halt(s, `${host}:${port} is unreachable`)
+    }
+    write(s, began + budget, upgrade(authority, path, headers, key, protocol))
+  }
+  settle(s, began, key, protocol)
+  return s
+}
+
+function settle(mut s: Socket, began: int, key: string, protocol: string) uses clock, network {
   let head = ""
   while (!s.done && head.indexOf("\r\n\r\n") < 0 && s.input.length <= httpwire.LIMIT) {
     for (const b of pull(s, began + s.wait)) s.input.push(b)
@@ -37,23 +68,23 @@ function open(host: string, port: int, path: string, headers: Map<string, string
     halt(s, `${s.host} sent a WebSocket opening answer over ${httpwire.LIMIT} bytes`)
   } else if (!s.done) {
     s.input = s.input.slice(end + 4, s.input.length)
-    const problem = answer(s, head.slice(0, end), wirebase64.encode(shaone.digest(httpwire.bytes(key + GUID))))
+    const problem = answer(s, head.slice(0, end), wirebase64.encode(shaone.digest(httpwire.bytes(key + GUID))), protocol)
     if (problem != "") halt(s, `${s.host} ${problem}`)
   }
-  return s
 }
 
 door function nonce(): int[] uses secrets {
   return secrets.random(16)
 }
 
-function upgrade(authority: string, path: string, headers: Map<string, string>, key: string): int[] {
+function upgrade(authority: string, path: string, headers: Map<string, string>, key: string, protocol: string): int[] {
   if (!fields(headers) || !httpwire.target(path)) return []
   let out = httpwire.bytes(`GET ${path} HTTP/1.1\r\nHost: ${authority}\r\n`)
   httpwire.header(out, "Upgrade", "websocket")
   httpwire.header(out, "Connection", "Upgrade")
   httpwire.header(out, "Sec-WebSocket-Key", key)
   httpwire.header(out, "Sec-WebSocket-Version", "13")
+  if (protocol != "") httpwire.header(out, "Sec-WebSocket-Protocol", protocol)
   for (const field of headers.keys()) {
     const value = headers.get(field)
     if (value != null) httpwire.header(out, field, value)
@@ -73,7 +104,7 @@ function fields(headers: Map<string, string>): bool {
   return true
 }
 
-function answer(mut s: Socket, head: string, accept: string): string {
+function answer(mut s: Socket, head: string, accept: string, protocol: string): string {
   const lines = head.split("\r\n")
   const top = httpwire.bytes(lines[0])
   let ok = lines[0].startsWith("HTTP/1.1 ") && top.length > 12 && httpwire.digit(top[9]) && httpwire.digit(top[10]) && httpwire.digit(top[11]) && top[12] == 32
@@ -94,9 +125,13 @@ function answer(mut s: Socket, head: string, accept: string): string {
   const upgraded = s.headers.get("upgrade")
   const connection = s.headers.get("connection")
   const accepted = s.headers.get("sec-websocket-accept")
-  if (upgraded == null || connection == null || accepted == null || upgraded.toLowerCase() != "websocket" || !listed(connection, "upgrade") || accepted != accept || s.headers.has("sec-websocket-extensions") || s.headers.has("sec-websocket-protocol")) {
+  if (upgraded == null || connection == null || accepted == null || upgraded.toLowerCase() != "websocket" || !listed(connection, "upgrade") || accepted != accept || s.headers.has("sec-websocket-extensions")) {
     return "answered the WebSocket opening without the RFC 6455 handshake"
   }
+  const chosen = s.headers.get("sec-websocket-protocol")
+  if (protocol == "" && chosen != null) return "sent a subprotocol but none was requested"
+  if (protocol != "" && chosen == null) return "sent no subprotocol"
+  if (protocol != "" && chosen != protocol) return "sent an invalid subprotocol"
   return ""
 }
 
@@ -204,24 +239,69 @@ function keep(mut s: Socket, c: secureio.Connection) {
 function next(mut s: Socket): string[] uses clock, network, random {
   let found: string[] = []
   while (!s.done && found.length == 0) {
-    found = decode(s)
-    if (s.fault != 0 || s.code != 1006) {
-      const code = s.fault != 0 ? s.fault : s.code
-      const why = s.fault == 1007 ? "sent WebSocket text that is not UTF-8" : s.fault == 1009 ? "sent a WebSocket message over 16 MiB" : "broke the WebSocket framing rules"
-      const until = due(s)
-      if (!s.sent) write(s, until, frame(8, code == 1005 ? [] : [code >> 8, code & 255], random.bytes(4)))
-      halt(s, s.fault == 0 ? "" : `${s.host} ${why}`)
-    } else {
-      const pongs = s.pongs
-      const until = due(s)
-      s.pongs = []
-      for (const p of pongs) write(s, until, frame(10, p, random.bytes(4)))
-      if (found.length == 0 && !s.done) {
-        for (const b of pull(s, clock.now() + s.wait)) s.input.push(b)
-      }
+    found = step(s)
+    if (found.length == 0 && !s.done) {
+      for (const b of pull(s, clock.now() + s.wait)) s.input.push(b)
     }
   }
   return found
+}
+
+function poll(mut s: Socket, glance: int): string[] uses clock, network, random {
+  let found: string[] = s.done ? [] : step(s)
+  if (found.length == 0 && !s.done) {
+    for (const b of glimpse(s, glance)) s.input.push(b)
+    found = step(s)
+  }
+  return found
+}
+
+function step(mut s: Socket): string[] uses clock, network, random {
+  const found = decode(s)
+  if (s.fault != 0 || s.code != 1006) {
+    const code = s.fault != 0 ? s.fault : s.code
+    const why = s.fault == 1007 ? "sent WebSocket text that is not UTF-8" : s.fault == 1009 ? "sent a WebSocket message over 16 MiB" : "broke the WebSocket framing rules"
+    const until = due(s)
+    if (!s.sent) write(s, until, frame(8, code == 1005 ? [] : [code >> 8, code & 255], random.bytes(4)))
+    halt(s, s.fault == 0 ? "" : `${s.host} ${why}`)
+  } else {
+    const pongs = s.pongs
+    const until = due(s)
+    s.pongs = []
+    for (const p of pongs) write(s, until, frame(10, p, random.bytes(4)))
+  }
+  return found
+}
+
+function glimpse(mut s: Socket, glance: int): int[] uses clock, network {
+  const t = s.tls
+  if (t == null) {
+    try {
+      const got = network.receive(s.fd, 65536, glance)
+      if (got.length == 0) halt(s, `${s.host} closed the connection before the WebSocket closed`)
+      return got
+    } catch (e: network.TimedOut) {
+      return []
+    } catch (e: network.Closed) {
+      halt(s, `${s.host} reset the connection before the WebSocket closed`)
+    }
+    return []
+  }
+  let c = t
+  let data: int[] = []
+  const wire = secureio.take(c)
+  if (wire.length == 0) {
+    secureio.pull(c, clock.now() + s.wait, glance)
+  } else {
+    const content = secureio.unwrap(c, wire)
+    if (content != null && content.kind == 21) {
+      secureio.stop(c, 0, "closed", `${c.host} closed TLS before the WebSocket closed`)
+    } else if (content != null) {
+      data = content.data
+    }
+  }
+  keep(s, c)
+  return data
 }
 
 function send(mut s: Socket, text: string) uses clock, network, random {

@@ -1,0 +1,260 @@
+const REPLY_POLL_MS = 2
+const GLANCE_MS = 20
+const SUBPROTOCOL = "mcp"
+
+type Link = { serial: int, opened: bool, ended: bool, why: string, outbox: string[] }
+
+let links: Map<string, Link> = new Map()
+let replies: Map<string, json.Value> = new Map()
+let dropped: Map<string, bool> = new Map()
+let serials = 0
+
+door function linkOf(name: string): Link | null {
+  return links.get(name)
+}
+
+door function begin(name: string): int {
+  serials += 1
+  links.set(name, { serial: serials, opened: false, ended: false, why: "", outbox: [] })
+  return serials
+}
+
+door function current(name: string, serial: int): bool {
+  const link = links.get(name)
+  return link != null && link.serial == serial && !link.ended
+}
+
+door function opened(name: string, serial: int) {
+  const held = links.get(name)
+  if (held != null && held.serial == serial) {
+    let link = held
+    link.opened = true
+    links.set(name, link)
+  }
+}
+
+door function ended(name: string, serial: int, why: string) {
+  const held = links.get(name)
+  if (held != null && held.serial == serial && !held.ended) {
+    let link = held
+    link.ended = true
+    link.why = why
+    links.set(name, link)
+  }
+}
+
+door function post(name: string, message: string): bool {
+  const held = links.get(name)
+  if (held == null || held.ended) {
+    return false
+  }
+  let link = held
+  link.outbox.push(message)
+  links.set(name, link)
+  return true
+}
+
+door function drained(name: string, serial: int): string[] {
+  const held = links.get(name)
+  if (held == null || held.serial != serial) {
+    return []
+  }
+  let link = held
+  const out = link.outbox
+  link.outbox = []
+  links.set(name, link)
+  return out
+}
+
+door function keepReply(key: string, frame: json.Value) {
+  if (dropped.has(key)) {
+    dropped.delete(key)
+  } else {
+    replies.set(key, frame)
+  }
+}
+
+door function takeReply(key: string): json.Value {
+  const frame = replies.get(key)
+  replies.delete(key)
+  return frame
+}
+
+door function waiting(key: string): bool {
+  return replies.has(key)
+}
+
+door function drop(key: string) {
+  if (replies.has(key)) {
+    replies.delete(key)
+  } else {
+    dropped.set(key, true)
+  }
+}
+
+door function launch(name: string, serial: int, at: network.Target, headers: Map<string, string>, limitMs: int): int uses files, shell, network, clock, random, secrets {
+  return jobs.kept(spawn pump(name, serial, at, headers, limitMs))
+}
+
+door function close(name: string) {
+  const held = links.get(name)
+  if (held != null && !held.ended) {
+    let link = held
+    link.ended = true
+    link.why = "WebSocket closed"
+    links.set(name, link)
+  }
+}
+
+function failure(s: websocket.Socket): string {
+  if (s.status != 0 && s.status != 101) {
+    return `Unexpected server response: ${s.status}`
+  }
+  return s.error == "" ? "WebSocket closed" : s.error
+}
+
+function pump(name: string, serial: int, at: network.Target, headers: Map<string, string>, limitMs: int): int uses files, shell, network, clock, random, secrets {
+  let s = websocket.dial(at.secure, at.host, at.port, at.path, headers, SUBPROTOCOL, limitMs)
+  if (s.done) {
+    ended(name, serial, failure(s))
+    return 0
+  }
+  opened(name, serial)
+  while (!s.done) {
+    if (!current(name, serial)) {
+      websocket.close(s)
+      return 0
+    }
+    for (const message of drained(name, serial)) {
+      websocket.send(s, message)
+    }
+    for (const text of websocket.poll(s, GLANCE_MS)) {
+      dispatch(name, text)
+    }
+  }
+  ended(name, serial, failure(s))
+  return 0
+}
+
+function dispatch(name: string, text: string) uses files, shell {
+  const message = wirecore.parse(text)
+  if (message == null || message.kind != "map") {
+    return
+  }
+  const method = wirecore.text(message, "method")
+  const id = message.map.get("id")
+  if (method == "") {
+    if (id != null) {
+      keepReply(`${name}\t${json.stringify(id)}`, message)
+    }
+    return
+  }
+  if (id == null) {
+    mcpActor.notice({ server: name, kind: method, params: wirecore.at(message, "params") })
+    return
+  }
+  const reply = elicitationHandler.answered(name, method, json.stringify(id), wirecore.at(message, "params"))
+  if (reply != null) {
+    post(name, reply)
+  }
+}
+
+function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses clock {
+  if (!post(conn.name, message)) {
+    return { kind: "closed", frame: null, code: -1, oversized: 0, status: 0 }
+  }
+  if (id == "") {
+    return { kind: "sent", frame: null, code: 0, oversized: 0, status: 0 }
+  }
+  const deadline = clock.now() + limitMs
+  const key = `${conn.name}\t${id}`
+  while (true) {
+    if (waiting(key)) {
+      return { kind: "frame", frame: takeReply(key), code: 0, oversized: 0, status: 0 }
+    }
+    if (seat != "" && crew.halted(seat)) {
+      drop(key)
+      return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 0 }
+    }
+    if (mcpProgress.idleOver(key, clock.now())) {
+      drop(key)
+      return { kind: "idle", frame: null, code: -1, oversized: 0, status: 0 }
+    }
+    const now = linkOf(conn.name)
+    if (now == null || now.ended) {
+      return { kind: "closed", frame: null, code: -1, oversized: 0, status: 0 }
+    }
+    if (clock.now() >= deadline) {
+      drop(key)
+      return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
+    }
+    clock.sleep(REPLY_POLL_MS)
+  }
+  return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
+}
+
+function target(url: string): network.Target | null {
+  const lower = url.toLowerCase()
+  const http = lower.startsWith("wss://") ? `https://${url.slice(6)}` : lower.startsWith("ws://") ? `http://${url.slice(5)}` : url
+  try {
+    return network.target(http)
+  } catch (e: network.Unreachable | network.Untrusted) {
+    return null
+  }
+}
+
+function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets {
+  close(name)
+  const timeoutMs = mcpLimits.connectTimeoutMs()
+  const deadline = clock.now() + timeoutMs
+  let conn = mcpClient.fresh(name, config, "pending")
+  mcpClient.keep(conn)
+  const url = config.url ?? ""
+  const at = target(url)
+  if (at == null) {
+    mcpClient.keep(mcpClient.failedConn(name, config, `Invalid URL: ${url}`))
+    return
+  }
+  let headers: Map<string, string> = new Map()
+  headers.set("User-Agent", mcpHttp.getMCPUserAgent())
+  try {
+    for (const [key, value] of mcpHttp.serverHeaders(name, config)) {
+      headers.set(key, value)
+    }
+  } catch (e: mcpClient.Failed) {
+    mcpClient.keep(mcpClient.failedConn(name, config, e.message))
+    return
+  }
+  const serial = begin(name)
+  launch(name, serial, at, headers, timeoutMs)
+  while (true) {
+    const link = linkOf(name)
+    if (link == null || link.ended) {
+      mcpClient.keep(mcpClient.failedConn(name, config, link == null ? "WebSocket closed" : link.why))
+      return
+    }
+    if (link.opened) {
+      break
+    }
+    if (clock.now() >= deadline) {
+      close(name)
+      mcpClient.keep(mcpClient.failedConn(name, config, mcpClient.connectTimeoutMessage(name, config, "ws", timeoutMs, null)))
+      return
+    }
+    clock.sleep(10)
+  }
+  const probe = exchange(conn, protocolClient.probeRequest(mcpClient.PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify({ kind: "string", string: mcpClient.PROBE_ID }), timeoutMs + 1000, "")
+  if (probe.kind == "frame" && mcpClient.modernResult(wirecore.at(probe.frame, "result"))) {
+    conn.era = "modern"
+    conn.version = protocolClient.MODERN_PROTOCOL_VERSION
+    mcpClient.settle(conn, wirecore.at(probe.frame, "result"))
+    mcpClient.keep(conn)
+    return
+  }
+  try {
+    mcpClient.handshake(conn, deadline)
+  } catch (e: mcpClient.Failed) {
+    close(name)
+    mcpClient.keep(mcpClient.failedConn(name, config, e.message))
+  }
+}
