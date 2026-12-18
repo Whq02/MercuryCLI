@@ -1,0 +1,640 @@
+const CLASSES = "0+8L1I1H1I1J1H1+dL1+2H1I1J1+1K1+2E1+4K1D1G1D1+1G1+9C1G1+5Kr+5Kr+3K1+5L1H1+pL1G1K1+3E1+3K2+1K1L1+1K1+1E1+1C1K2+2K1C2+4KoKwKci+1K8+dK3+dK6+8K2+gK1+33M5+1K9K6+1K2K33K3x+6M75K3+1K1E1B1+18M1B1M1B1+1M1B1+1M1B1M1+1jB1+5F1+1K1N1+1E1N1G1N1+1K1+aM1+1bN1+kM1+9F1E1+1F1+2N1M1+2sN1+6M1F1K1+5M1+1N1+1M1K1+3M1+1N1+9C1+mN1M1+tN1+qM1+2iN1+aM1+eN1+16B1+8M1+1B1+3K1+2B1M1+nB1+3M1B1+8M1B1+2M1B1+4M1+16B1+2M1+3B1+fN1+1bB1+1eN1+eM1F1+vM1kM2M5+7M5M4+6Mb+1MuM1nM5+3M9Ml+1Mf+1E8E3M3+1M1mM5+1M5+1M3+2M4Mv+1M4Mc+1M1mM5+4M2+1M5Ml+1MeE9+5M2M1nM3M2+3M9M8+1Mc+1MvM1qMdM12+5K1E1K6M4M1m+2M6+2M2+3M8+1Mc+1Ml+6K3M1nMg+1Ml+1Mt+1M1m+1M5+3M9Ml+1MuM21M8+2M2M2jM3+6M5E8+7M2rM3+8Mc+5M23+1MsM2M2M1+3K1g+dM2+4M2+1M6+aM2+zMaM2v+3M2+5M2+1M3+1Mq+1M5+2Mh+3MeM3+1M7MgMjk+2M1d+9K2vKhsJr+1K3a+2Mu+2Mu+1Mv+1M1t+1M2+6M9M3+aM8E2Mj+9K7+aK1+2M1L3b+1MzM3b+2M5+1MaM7+2M5K4+1K49+xKo+1M3M1nM2+6M2M2M3+7M7+9M3M1d+gM1s+3M1dM2+4M2M6M15+8Md+1Mx+3M3+1M2+2M1lM2+1M4M2+2M1n+7M3+1M49+2M2+cM2+6M5M7M4+1M5j+1lM2+4MceK2+2Kc+2Ke+2Ke+2Ke+1K2+aJ1+2L2B1+nK1J1H1Q1R1S1O1P1G1+4E1+eK1G1+pK1J1+5L1T1U1V1W1+5L1C4+5C1+1D1+2K2+9C1+1D1+2Ki+1bE1+wMg+1K2+3K2+1KbK2+2K6+5K2K2K2K5Ec+1K5+4K6+3K3+fK16+2K5+3lK1D1E1+81K1y+pK2+40Kq+aKm+13K1+jC27+chK2+9eK75+hfK3+vK2+2wK6e+5K5+2M8+6K3kM2p+vM1+2aK1a+pK2+2gKd+5xKr+bK5J1+3K4+oKa+3M3K6+1K6+2K2i+1M1+1K4K2jK5h+zK1m+1K1e+fKt+2K1f+eKd+3K4o+3K2s+1KwK535+1rKh3l+1iK93+2K2o+3M1K1+9M1+1Kv+1M29+1Mf+xK2vK3eM4M5Mq+1M2+3K1Mc+1E1n+3K25+1Mr+hMeM13+7Mq+aM1b+2M1dM3+3M3+1M14M1w+5M3+1M3+1MdM9M1cM1gM2+2M3+1M6+1M2M17+1M9M38+1K3eM3M5Mfn4B1M1+9B1D1+11B1+dpN1+1K1+3zN1+vL1+cN1K1+1N1+fM1+9K7+fM1+vK1G1K1G2K1G1+8K1E1+1K1+1D1+2K2K1+1E1K5+3yN1L2+1K1+2E1+4K1D1G1D1+1G1+9C1G1+5Kr+5Kr+aK3f+1E1+2K1+1E2+6K2+8L1+4K1+1L"
+const CLOSES = "14>15,1f>2l,w>3h,2wv>30b,2>30d,1gf>4gs,1wq>6di,1k>6f2,g>6fi,hn>6x5,2>6x7,v>6y2,u7>7s9,2>7sb,2>7sd,2>7sf,2>7sh,2>7sj,2>7sl,29>7uu,x>7vr,2>7vt,2>7vv,2>7vx,2>7vz,b9>878,2>87a,2>87c,2>87e,2>87g,2>87k,2>87i,2>87m,2>87o,2>87q,2>87s,1t>89l,2>89n,y>8al,ti>943,2>945,2>947,2>949,dc>9hl,2>9hn,2>9hp,2>9hr,2>9ht,4>9hx,2>9hz,2>9i1,2>9i3,14qn>1e8q,2>1e8s,2>1e8u,4r>1edl,1f>1ef1,w>1efx,4>1eg0,3>1eg3"
+const OPENS = "15>14,1g>2j,w>3f,2wu>30a,2>30c,1gf>4gr,1wq>6dh,1k>6f1,g>6fh,hn>6x4,2>6x6,v>6y1,u7>7s8,2>7sa,2>7sc,2>7se,2>7sg,2>7si,2>7sk,29>7ut,x>7vq,2>7vs,2>7vu,2>7vw,2>7vy,b9>877,2>879,2>87b,2>87d,2>87f,2>87j,2>87h,2>87l,2>87n,2>87p,2>87r,1t>89k,2>89m,y>8ak,ti>942,2>944,2>946,2>948,dc>9hk,2>9hm,2>9ho,2>9hq,2>9hs,4>9hw,2>9hy,2>9i0,2>9i2,14qn>1e8p,2>1e8r,2>1e8t,4r>1edk,1g>1eez,w>1efv,3>1efz,3>1eg2"
+const CANONICAL = "6f1>14,1>15,f>14,1>15,ij>9hk,1>9hl,17an>14,1>15,1>3f,1>3h,1>9hw,1>9hx,4q>14,1>15,1e>2j,2>2l,u>3f,2>3h,2>879,1>87a,2>9ho,1>9hp"
+const MIRRORS = "14>15,1>14,j>1q,2>1o,t>2l,2>2j,u>3h,2>3f,1a>57,g>4r,2v3>30b,1>30a,1>30d,1>30c,1ge>4gs,1>4gr,1wd>6d6,1>6d5,b>6di,1>6dh,1j>6f2,1>6f1,f>6fi,1>6fh,ai>6q3,1>6q4,1>6q5,1>6q0,1>6q1,1>6q2,8>8ad,a>8ou,1>883,1>87v,1>880,2>8ha,o>6rh,1>6rg,6>6vh,2>6rw,7>6rp,6>6s3,1>6s2,1>6s5,1>6s4,f>6sl,1>6sk,1>6sn,1>6sm,1>6sp,1>6so,1>6sr,1>6sq,3>6sv,1>6su,1>6sx,1>6sw,1>6sz,1>6sy,1>6t1,1>6t0,1>6t3,1>6t2,1>6t5,1>6t4,1>6t7,1>6t6,1>6t9,1>6t8,1>6tb,1>6ta,1>6td,1>6tc,1>6tf,1>6te,1>6th,1>6tg,1>6tj,1>6ti,1>6tl,1>6tk,1>6tn,1>6tm,4>6ts,1>6tr,1>6tu,1>6tt,6>88o,a>6ub,1>6ua,3>8gu,2>8h0,1>8gz,2>8h1,5>6up,1>6uo,1>6ur,1>6uq,1>6ut,1>6us,1>6uv,1>6uu,1>7vg,h>6ve,1>6vd,1>6vg,1>6vf,1>6rn,3>6vl,1>6vk,5>6vr,1>6vq,1>6vt,1>6vs,1>6vv,1>6vu,1>6vx,1>6vw,1>6vz,1>6vy,1>6w1,1>6w0,1>6w3,1>6w2,1>6w5,1>6w4,1>6w7,1>6w6,1>6w9,1>6w8,1>6wb,1>6wa,1>6wd,1>6wc,3>6wh,1>6wg,1>6wq,1>6wr,1>6ws,2>6wt,1>6wu,3>6wi,1>6wj,1>6wk,1>6wm,1>6wn,a>6x5,1>6x4,1>6x7,1>6x6,u>6y2,1>6y1,u6>7s9,1>7s8,1>7sb,1>7sa,1>7sd,1>7sc,1>7sf,1>7se,1>7sh,1>7sg,1>7sj,1>7si,1>7sl,1>7sk,26>7us,1>7ur,1>7uu,1>7ut,2>7ux,1>7uw,2>7v1,2>7uz,8>7va,1>7v9,6>6uw,1>7vi,1>7vh,4>7vn,1>7vm,1>7vp,1>7vo,1>7vr,1>7vq,1>7vt,1>7vs,1>7vv,1>7vu,1>7vx,1>7vw,1>7vz,1>7vy,b8>878,1>877,1>87a,1>879,1>87c,1>87b,1>87e,1>87d,1>87g,1>87f,1>87k,1>87j,1>87i,1>87h,1>87m,1>87l,1>87o,1>87n,1>87q,1>87p,1>87s,1>87r,3>6qp,5>6qq,3>6qo,1>885,1>884,3>889,1>888,1>88b,1>88a,1>88d,1>88c,1>88f,1>88e,9>6u0,8>88x,1>88w,3>891,1>890,a>89c,1>89b,1>89e,1>89d,2>89h,1>89g,3>89l,1>89k,1>89n,1>89m,d>8a1,1>8a0,c>6qd,3>8ah,1>8ag,3>8al,1>8ak,1a>8bw,1>8bv,1>8by,1>8bx,6>8c5,1>8c4,7>8cd,1>8cc,13>8dh,1>8dg,k>8e2,1>8e1,1>8e4,1>8e3,1>8e6,1>8e5,1>8e8,1>8e7,1>8ea,1>8e9,1>8ec,1>8eb,1>8ee,1>8ed,1>8eg,1>8ef,1>8ei,1>8eh,1>8ek,1>8ej,1>8em,1>8el,1>8eo,1>8en,1>8eq,1>8ep,1>8es,1>8er,1>8eu,1>8et,1>8ew,1>8ev,1>8ey,1>8ex,1>8f0,1>8ez,1>8f2,1>8f1,1>8f4,1>8f3,1>8f6,1>8f5,4>8fb,1>8fa,1>8fd,1>8fc,1>8ff,1>8fe,1>8fh,1>8fg,2>8fk,1>8fj,1>8fm,1>8fl,1>8fo,1>8fn,1>8fq,1>8fp,1>8fs,1>8fr,1>8fu,1>8ft,1>8fw,1>8fv,1>8fy,1>8fx,1>8g0,1>8fz,1>8g2,1>8g1,1>8g4,1>8g3,1>8g6,1>8g5,1>8g8,1>8g7,1>8ga,1>8g9,1>8gc,1>8gb,1>8ge,1>8gd,1>8gg,1>8gf,1>8gi,1>8gh,1>8gk,1>8gj,1>8gm,1>8gl,8>6ue,5>6uh,1>6ug,1>6uj,7>8h9,1>8h8,1>6qs,9>8hk,1>8hj,1>8hm,1>8hl,78>6qn,ec>937,1>936,1>939,1>938,4>93e,1>93d,2>93h,1>93g,f>93x,1>93w,3>941,1>940,1>943,1>942,1>945,1>944,1>947,1>946,1>949,1>948,db>9hl,1>9hk,1>9hn,1>9hm,1>9hp,1>9ho,1>9hr,1>9hq,1>9ht,1>9hs,3>9hx,1>9hw,1>9hz,1>9hy,1>9i1,1>9i0,1>9i3,1>9i2,14qm>1e8q,1>1e8p,1>1e8s,1>1e8r,1>1e8u,1>1e8t,6>1e91,1>1e90,4j>1edl,1>1edk,j>1ee6,2>1ee4,t>1ef1,2>1eez,u>1efx,2>1efv,2>1eg0,1>1efz,2>1eg3,1>1eg2"
+
+type Tables = { starts: int[], ends: int[], kinds: int[], closes: Map<int, int>, opens: Map<int, int>, canonical: Map<int, int>, mirrors: Map<int, int> }
+
+type Sequence = { indices: int[], sos: int, eos: int }
+
+const TABLES = built()
+
+const L = 1
+const R = 2
+const EN = 4
+const ES = 8
+const ET = 16
+const AN = 32
+const CS = 64
+const B = 128
+const S = 256
+const WS = 512
+const ON = 1024
+const BN = 2048
+const NSM = 4096
+const AL = 8192
+const LRO = 16384
+const RLO = 32768
+const LRE = 65536
+const RLE = 131072
+const PDF = 262144
+const LRI = 524288
+const RLI = 1048576
+const FSI = 2097152
+const PDI = 4194304
+const INITS = 3670016
+const STRONG = 8195
+const NEUTRAL = 7866240
+const BN_LIKE = 509952
+const TRAILING = 8375168
+const FORMATTING = 8372352
+const EMBEDS = 196608
+const OVERRIDES = 49152
+const RIGHT = 8194
+const FIRST = 129
+const SEPARATORS = 72
+const NUMBERS = 36
+const TERMINATED = 509968
+const TERMINATING = 509972
+const WEAK = 88
+const ISOLATES = 7864320
+const RTL = 38
+const SIDED = 39
+const NEUTRAL_RUN = 8376192
+const RAISED = 37
+const BREAKS = 384
+const DEEPEST = 125
+
+function levels(text: string, base: string): int[] {
+  return resolved(points(text), base)
+}
+
+function points(text: string): int[] {
+  let out: int[] = []
+  let at = 0
+  while (at < text.length) {
+    out.push(utf8.point(text, at))
+    at = utf8.next(text, at)
+  }
+  return out
+}
+
+function resolved(codes: int[], base: string): int[] {
+  const n = codes.length
+  let original: int[] = []
+  let kinds: int[] = []
+  let out: int[] = []
+  for (const code of codes) {
+    const k = kind(code)
+    original.push(k)
+    kinds.push(k)
+    out.push(0)
+  }
+  let starts: int[] = []
+  let ends: int[] = []
+  let bases: int[] = []
+  let inside = false
+  for (let i = 0; i < n; i += 1) {
+    if (!inside) {
+      starts.push(i)
+      ends.push(n - 1)
+      bases.push(base == "rtl" ? 1 : base == "ltr" ? 0 : direction(kinds, i, false))
+      inside = true
+    }
+    if ((kinds[i] & B) != 0) {
+      ends[ends.length - 1] = i
+      inside = false
+    }
+  }
+  let pairs: Map<int, int> = new Map()
+  for (let p = 0; p < starts.length; p += 1) {
+    explicit(kinds, out, pairs, starts[p], ends[p], bases[p])
+    for (const s of sequences(kinds, out, pairs, starts[p], ends[p], bases[p])) {
+      weak(kinds, s)
+      neutral(kinds, original, codes, s, (out[s.indices[0]] & 1) != 0 ? R : L)
+    }
+    implicit(kinds, original, out, starts[p], ends[p], bases[p])
+  }
+  return out
+}
+
+function mirrored(code: int): int {
+  return TABLES.mirrors.get(code) ?? code
+}
+
+function order(ranks: int[]): int[] {
+  let at: int[] = []
+  let deepest = 0
+  for (let i = 0; i < ranks.length; i += 1) {
+    at.push(i)
+    deepest = ranks[i] > deepest ? ranks[i] : deepest
+  }
+  for (let level = deepest; level >= 1; level -= 1) {
+    let i = 0
+    while (i < at.length) {
+      let j = i
+      while (j < at.length && ranks[at[j]] >= level) {
+        j += 1
+      }
+      let low = i
+      let high = j - 1
+      while (low < high) {
+        const kept = at[low]
+        at[low] = at[high]
+        at[high] = kept
+        low += 1
+        high -= 1
+      }
+      i = j > i ? j : i + 1
+    }
+  }
+  return at
+}
+
+function reordered(text: string, ranks: int[]): string {
+  const codes = points(text)
+  let parts: string[] = []
+  for (const i of order(ranks)) {
+    if (i < codes.length) {
+      const piece = utf8.char((ranks[i] & 1) != 0 ? mirrored(codes[i]) : codes[i]) catch (e: utf8.BadScalar) {
+        return text
+      }
+      parts.push(piece)
+    }
+  }
+  return parts.join("")
+}
+
+function kind(code: int): int {
+  let low = 0
+  let high = code > 0xffff ? -1 : TABLES.starts.length - 1
+  while (low <= high) {
+    const middle = (low + high) / 2
+    if (code < TABLES.starts[middle]) {
+      high = middle - 1
+    } else if (code > TABLES.ends[middle]) {
+      low = middle + 1
+    } else {
+      return TABLES.kinds[middle]
+    }
+  }
+  return L
+}
+
+function direction(kinds: int[], start: int, isolated: bool): int {
+  let i = start
+  while (i < kinds.length) {
+    const k = kinds[i]
+    if ((k & RIGHT) != 0) {
+      return 1
+    }
+    if ((k & FIRST) != 0 || isolated && k == PDI) {
+      return 0
+    }
+    if ((k & INITS) != 0) {
+      const pdi = matching(kinds, i)
+      i = pdi < 0 ? kinds.length : pdi
+    }
+    i += 1
+  }
+  return 0
+}
+
+function matching(kinds: int[], start: int): int {
+  let depth = 1
+  for (let i = start + 1; i < kinds.length; i += 1) {
+    const k = kinds[i]
+    if ((k & B) != 0) {
+      return -1
+    }
+    if ((k & PDI) != 0) {
+      depth -= 1
+      if (depth == 0) {
+        return i
+      }
+    } else if ((k & INITS) != 0) {
+      depth += 1
+    }
+  }
+  return -1
+}
+
+function odd(level: int): int {
+  return level + ((level & 1) != 0 ? 2 : 1)
+}
+
+function even(level: int): int {
+  return level + ((level & 1) != 0 ? 1 : 2)
+}
+
+function explicit(mut kinds: int[], mut out: int[], mut pairs: Map<int, int>, start: int, end: int, base: int) {
+  let depths: int[] = [base]
+  let forced: int[] = [0]
+  let isolates: int[] = [-1]
+  let lostIsolates = 0
+  let lostEmbeddings = 0
+  let held = 0
+  for (let i = start; i <= end; i += 1) {
+    let k = kinds[i]
+    let top = depths.length - 1
+    if ((k & FORMATTING) == 0) {
+      out[i] = depths[top]
+      if (forced[top] != 0 && k != BN) {
+        kinds[i] = forced[top]
+      }
+    } else if ((k & EMBEDS) != 0 || (k & OVERRIDES) != 0) {
+      out[i] = depths[top]
+      const level = k == RLE || k == RLO ? odd(depths[top]) : even(depths[top])
+      if (level <= DEEPEST && lostIsolates == 0 && lostEmbeddings == 0) {
+        depths.push(level)
+        forced.push(k == RLO ? R : k == LRO ? L : 0)
+        isolates.push(-1)
+      } else if (lostIsolates == 0) {
+        lostEmbeddings += 1
+      }
+    } else if ((k & INITS) != 0) {
+      if (k == FSI) {
+        k = direction(kinds, i + 1, true) == 1 ? RLI : LRI
+      }
+      out[i] = depths[top]
+      if (forced[top] != 0) {
+        kinds[i] = forced[top]
+      }
+      const level = k == RLI ? odd(depths[top]) : even(depths[top])
+      if (level <= DEEPEST && lostIsolates == 0 && lostEmbeddings == 0) {
+        held += 1
+        depths.push(level)
+        forced.push(0)
+        isolates.push(i)
+      } else {
+        lostIsolates += 1
+      }
+    } else if ((k & PDI) != 0) {
+      if (lostIsolates > 0) {
+        lostIsolates -= 1
+      } else if (held > 0) {
+        lostEmbeddings = 0
+        while (isolates[isolates.length - 1] < 0) {
+          depths.pop()
+          forced.pop()
+          isolates.pop()
+        }
+        const init = isolates[isolates.length - 1]
+        pairs.set(init, i)
+        pairs.set(i, init)
+        depths.pop()
+        forced.pop()
+        isolates.pop()
+        held -= 1
+      }
+      top = depths.length - 1
+      out[i] = depths[top]
+      if (forced[top] != 0) {
+        kinds[i] = forced[top]
+      }
+    } else if ((k & PDF) != 0) {
+      if (lostIsolates == 0 && lostEmbeddings > 0) {
+        lostEmbeddings -= 1
+      } else if (lostIsolates == 0 && isolates[top] < 0 && depths.length > 1) {
+        depths.pop()
+        forced.pop()
+        isolates.pop()
+        top = depths.length - 1
+      }
+      out[i] = depths[top]
+    } else {
+      out[i] = base
+    }
+  }
+}
+
+function sequences(kinds: int[], out: int[], pairs: Map<int, int>, start: int, end: int, base: int): Sequence[] {
+  let from: int[] = []
+  let to: int[] = []
+  let depth: int[] = []
+  let closing: bool[] = []
+  let opening: bool[] = []
+  for (let i = start; i <= end; i += 1) {
+    const k = kinds[i]
+    if ((k & BN_LIKE) == 0) {
+      const last = from.length - 1
+      if (last >= 0 && out[i] == depth[last]) {
+        to[last] = i
+        opening[last] = (k & INITS) != 0
+      } else {
+        from.push(i)
+        to.push(i)
+        depth.push(out[i])
+        closing.push(k == PDI)
+        opening.push((k & INITS) != 0)
+      }
+    }
+  }
+  let found: Sequence[] = []
+  for (let r = 0; r < from.length; r += 1) {
+    if (!closing[r] || !pairs.has(from[r])) {
+      let indices: int[] = []
+      let current = r
+      while (current >= 0) {
+        for (let j = from[current]; j <= to[current]; j += 1) {
+          indices.push(j)
+        }
+        const pdi = opening[current] ? pairs.get(to[current]) ?? -1 : -1
+        current = -1
+        for (let i = r + 1; i < from.length && pdi >= 0 && current < 0; i += 1) {
+          if (from[i] == pdi) {
+            current = i
+          }
+        }
+      }
+      const first = indices[0]
+      const last = indices[indices.length - 1]
+      let before = base
+      for (let i = first - 1; i >= 0; i -= 1) {
+        if ((kinds[i] & BN_LIKE) == 0) {
+          before = out[i]
+          break
+        }
+      }
+      let after = base
+      for (let i = last + 1; i <= end && (kinds[last] & INITS) == 0; i += 1) {
+        if ((kinds[i] & BN_LIKE) == 0) {
+          after = out[i]
+          break
+        }
+      }
+      const sos = (before > out[first] ? before : out[first]) % 2 == 1 ? R : L
+      const eos = (after > out[last] ? after : out[last]) % 2 == 1 ? R : L
+      found.push({ indices, sos, eos })
+    }
+  }
+  return found
+}
+
+function weak(mut kinds: int[], s: Sequence) {
+  const seq = s.indices
+  const n = seq.length
+  for (let si = 0; si < n; si += 1) {
+    if ((kinds[seq[si]] & NSM) != 0) {
+      let before = s.sos
+      for (let sj = si - 1; sj >= 0; sj -= 1) {
+        if ((kinds[seq[sj]] & BN_LIKE) == 0) {
+          before = kinds[seq[sj]]
+          break
+        }
+      }
+      kinds[seq[si]] = (before & ISOLATES) != 0 ? ON : before
+    }
+  }
+  for (let si = 0; si < n; si += 1) {
+    if ((kinds[seq[si]] & EN) != 0) {
+      for (let sj = si - 1; sj >= -1; sj -= 1) {
+        const before = sj < 0 ? s.sos : kinds[seq[sj]]
+        if ((before & STRONG) != 0) {
+          if (before == AL) {
+            kinds[seq[si]] = AN
+          }
+          break
+        }
+      }
+    }
+  }
+  for (let si = 0; si < n; si += 1) {
+    if ((kinds[seq[si]] & AL) != 0) {
+      kinds[seq[si]] = R
+    }
+  }
+  for (let si = 1; si < n - 1; si += 1) {
+    const k = kinds[seq[si]]
+    if ((k & SEPARATORS) != 0) {
+      let before = 0
+      let after = 0
+      for (let sj = si - 1; sj >= 0; sj -= 1) {
+        before = kinds[seq[sj]]
+        if ((before & BN_LIKE) == 0) {
+          break
+        }
+      }
+      for (let sj = si + 1; sj < n; sj += 1) {
+        after = kinds[seq[sj]]
+        if ((after & BN_LIKE) == 0) {
+          break
+        }
+      }
+      if (before == after && (k == ES ? before == EN : (before & NUMBERS) != 0)) {
+        kinds[seq[si]] = before
+      }
+    }
+  }
+  let at = 0
+  while (at < n) {
+    if ((kinds[seq[at]] & EN) != 0) {
+      for (let sj = at - 1; sj >= 0 && (kinds[seq[sj]] & TERMINATED) != 0; sj -= 1) {
+        kinds[seq[sj]] = EN
+      }
+      at += 1
+      while (at < n && (kinds[seq[at]] & TERMINATING) != 0) {
+        kinds[seq[at]] = EN
+        at += 1
+      }
+    }
+    at += 1
+  }
+  for (let si = 0; si < n; si += 1) {
+    if ((kinds[seq[si]] & WEAK) != 0) {
+      kinds[seq[si]] = ON
+      for (let sj = si - 1; sj >= 0 && (kinds[seq[sj]] & BN_LIKE) != 0; sj -= 1) {
+        kinds[seq[sj]] = ON
+      }
+      for (let sj = si + 1; sj < n && (kinds[seq[sj]] & BN_LIKE) != 0; sj += 1) {
+        kinds[seq[sj]] = ON
+      }
+    }
+  }
+  let strong = s.sos
+  for (let si = 0; si < n; si += 1) {
+    const k = kinds[seq[si]]
+    if ((k & EN) != 0) {
+      if (strong == L) {
+        kinds[seq[si]] = L
+      }
+    } else if ((k & STRONG) != 0) {
+      strong = k
+    }
+  }
+}
+
+function neutral(mut kinds: int[], original: int[], codes: int[], s: Sequence, embedding: int) {
+  const seq = s.indices
+  const n = seq.length
+  let opened: int[] = []
+  let closed: int[] = []
+  let waiting: int[] = []
+  let places: int[] = []
+  let full = false
+  for (let si = 0; si < n && !full; si += 1) {
+    if ((kinds[seq[si]] & NEUTRAL) != 0) {
+      const code = codes[seq[si]]
+      const opposite = TABLES.opens.get(code) ?? 0
+      if (TABLES.closes.has(code)) {
+        full = waiting.length >= 63
+        if (!full) {
+          waiting.push(code)
+          places.push(si)
+        }
+      } else if (opposite != 0) {
+        const plain = TABLES.opens.get(TABLES.canonical.get(code) ?? 0) ?? 0
+        let k = waiting.length - 1
+        while (k >= 0) {
+          const kept = waiting[k]
+          if (kept == opposite || kept == plain || (TABLES.closes.get(TABLES.canonical.get(kept) ?? 0) ?? 0) == code) {
+            let slot = opened.length
+            opened.push(places[k])
+            closed.push(si)
+            while (slot > 0 && opened[slot - 1] > opened[slot]) {
+              const a = opened[slot]
+              opened[slot] = opened[slot - 1]
+              opened[slot - 1] = a
+              const b = closed[slot]
+              closed[slot] = closed[slot - 1]
+              closed[slot - 1] = b
+              slot -= 1
+            }
+            while (waiting.length > k) {
+              waiting.pop()
+              places.pop()
+            }
+            k = -1
+          }
+          k -= 1
+        }
+      }
+    }
+  }
+  for (let p = 0; p < opened.length; p += 1) {
+    let any = false
+    let use = 0
+    for (let si = opened[p] + 1; si < closed[p] && use == 0; si += 1) {
+      const k = kinds[seq[si]]
+      if ((k & SIDED) != 0) {
+        any = true
+        use = ((k & RTL) != 0 ? R : L) == embedding ? embedding : 0
+      }
+    }
+    if (any && use == 0) {
+      use = s.sos
+      for (let si = opened[p] - 1; si >= 0; si -= 1) {
+        const k = kinds[seq[si]]
+        if ((k & SIDED) != 0) {
+          use = (k & RTL) != 0 ? R : L
+          break
+        }
+      }
+    }
+    if (use != 0) {
+      kinds[seq[opened[p]]] = use
+      kinds[seq[closed[p]]] = use
+    }
+    if (use != 0 && use != embedding) {
+      for (const edge of [opened[p], closed[p]]) {
+        for (let si = edge + 1; si < n; si += 1) {
+          if ((kinds[seq[si]] & BN_LIKE) == 0) {
+            if ((original[seq[si]] & NSM) != 0) {
+              kinds[seq[si]] = use
+            }
+            break
+          }
+        }
+      }
+    }
+  }
+  let at = 0
+  while (at < n) {
+    if ((kinds[seq[at]] & NEUTRAL) != 0) {
+      let from = at
+      let to = at
+      let before = s.sos
+      for (let sj = at - 1; sj >= 0; sj -= 1) {
+        if ((kinds[seq[sj]] & BN_LIKE) == 0) {
+          before = (kinds[seq[sj]] & RTL) != 0 ? R : L
+          break
+        }
+        from = sj
+      }
+      let after = s.eos
+      for (let sj = at + 1; sj < n; sj += 1) {
+        if ((kinds[seq[sj]] & NEUTRAL_RUN) == 0) {
+          after = (kinds[seq[sj]] & RTL) != 0 ? R : L
+          break
+        }
+        to = sj
+      }
+      for (let sj = from; sj <= to; sj += 1) {
+        kinds[seq[sj]] = before == after ? before : embedding
+      }
+      at = to
+    }
+    at += 1
+  }
+}
+
+function implicit(kinds: int[], original: int[], mut out: int[], start: int, end: int, base: int) {
+  for (let i = start; i <= end; i += 1) {
+    const k = kinds[i]
+    if ((out[i] & 1) != 0) {
+      out[i] += (k & RAISED) != 0 ? 1 : 0
+    } else {
+      out[i] += (k & R) != 0 ? 1 : (k & NUMBERS) != 0 ? 2 : 0
+    }
+    if ((k & BN_LIKE) != 0) {
+      out[i] = i == 0 ? base : out[i - 1]
+    }
+    if (i == end || (original[i] & BREAKS) != 0) {
+      for (let j = i; j >= 0 && (original[j] & TRAILING) != 0; j -= 1) {
+        out[j] = base
+      }
+    }
+  }
+}
+
+function built(): Tables {
+  let starts: int[] = []
+  let ends: int[] = []
+  let kinds: int[] = []
+  let at = 0
+  let last = 0
+  while (at < CLASSES.length) {
+    let gap = 0
+    let run = 0
+    let plus = false
+    let c = CLASSES.charCodeAt(at)
+    while (c < 65 || c > 90) {
+      if (c == 43) {
+        plus = true
+      } else if (plus) {
+        run = run * 36 + (c <= 57 ? c - 48 : c - 87)
+      } else {
+        gap = gap * 36 + (c <= 57 ? c - 48 : c - 87)
+      }
+      at += 1
+      c = CLASSES.charCodeAt(at)
+    }
+    starts.push(last + gap)
+    ends.push(last + gap + run)
+    kinds.push(1 << (c - 65))
+    last = last + gap + run
+    at += 1
+  }
+  return { starts, ends, kinds, closes: mapped(CLOSES), opens: mapped(OPENS), canonical: mapped(CANONICAL), mirrors: mapped(MIRRORS) }
+}
+
+function mapped(table: string): Map<int, int> {
+  let out: Map<int, int> = new Map()
+  let code = 0
+  for (const entry of table.split(",")) {
+    const cut = entry.indexOf(">")
+    code += base36(entry.slice(0, cut))
+    out.set(code, base36(entry.slice(cut + 1, entry.length)))
+  }
+  return out
+}
+
+function base36(text: string): int {
+  let n = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    n = n * 36 + (c <= 57 ? c - 48 : c - 87)
+  }
+  return n
+}
