@@ -19,7 +19,7 @@ function intoLog(command: string, logPath: string): string uses files {
   return `{\n${command}\n} > '${hostPaths.nativePathToShell(logPath).split("'").join("'\\''")}' 2>&1`
 }
 
-function begun(worktreePath: string, command: string, limitMs: int, logPath: string, seat: string | null): commandRunner.Started uses files, shell, clock, random, screen fails foldContracts.Stopped {
+function begun(worktreePath: string, command: string, limitMs: int, logPath: string, seat: string | null): commandRunner.Started uses files, shell, clock, random, screen, secrets fails foldContracts.Stopped {
   foldStore.folderMade(paths.dirname(gitRoot.style(), logPath))
   foldGit.removed(logPath)
   if (seat != null && crew.halted(seat)) {

@@ -56,7 +56,21 @@ function optionEnvName(key: string): string {
   return `${OPTION_ENV_PREFIX}${out.toUpperCase()}`
 }
 
-function loadOptionValues(id: string, schema: Map<string, json.Value>) : Map<string, json.Value> uses files, shell {
+door function storedExtensionSecrets(id: string): Map<string, json.Value> uses secrets {
+  const stored = secrets.get(EXTENSION_SECRETS) catch {
+    return new Map()
+  }
+  if (stored == null) {
+    return new Map()
+  }
+  const blob = json.parse(stored) catch {
+    return new Map()
+  }
+  const own = blob != null && blob.kind == "map" ? blob.map.get(id) ?? null : null
+  return own != null && own.kind == "map" ? own.map : new Map()
+}
+
+function loadOptionValues(id: string, schema: Map<string, json.Value>) : Map<string, json.Value> uses files, shell, secrets {
   let values: Map<string, json.Value> = new Map()
   for (const [key, option] of schema) {
     if (option != null && option.kind == "map" && option.map.has("default")) {
@@ -71,10 +85,13 @@ function loadOptionValues(id: string, schema: Map<string, json.Value>) : Map<str
       }
     }
   }
+  for (const [key, value] of storedExtensionSecrets(id)) {
+    values.set(key, value)
+  }
   return values
 }
 
-function isOptionSet(id: string, schema: Map<string, json.Value>, key: string): bool uses files, shell {
+function isOptionSet(id: string, schema: Map<string, json.Value>, key: string): bool uses files, shell, secrets {
   const value = loadOptionValues(id, schema).get(key)
   if (value == null) {
     return false

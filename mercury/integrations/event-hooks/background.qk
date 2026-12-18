@@ -53,7 +53,7 @@ function readBackgroundAnswer(hook: BackgroundHook, stdout: string, stderr: stri
   return hookAnswer.answered(answer)
 }
 
-function watched(hook: BackgroundHook): int uses files, shell, clock, random {
+function watched(hook: BackgroundHook): int uses files, shell, clock, random, secrets {
   const started = commandRunner.startCommandHook(hook.run, hook.sessionId, hook.startedAt)
   let end = started.end
   while (end == null) {
@@ -83,11 +83,11 @@ function watched(hook: BackgroundHook): int uses files, shell, clock, random {
   return 0
 }
 
-door function keep(hook: BackgroundHook): int uses files, shell, clock, random {
+door function keep(hook: BackgroundHook): int uses files, shell, clock, random, secrets {
   return jobs.kept(spawn watched(hook))
 }
 
-function startBackgroundHook(hook: BackgroundHook) uses files, shell, clock, random {
+function startBackgroundHook(hook: BackgroundHook) uses files, shell, clock, random, secrets {
   noteRunning(hook.id)
   keep(hook)
 }

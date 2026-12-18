@@ -916,7 +916,7 @@ function setWorktreeHooksPath(repoRoot: string, worktreePath: string) uses files
   }
 }
 
-function runPostCreationSetup(repoRoot: string, worktreePath: string, dependencyLinksFrom: string | null, permission: SessionRules, carry: bool, waitsForTrust: bool): SetUp uses files, shell, clock, random, screen fails WorktreeError {
+function runPostCreationSetup(repoRoot: string, worktreePath: string, dependencyLinksFrom: string | null, permission: SessionRules, carry: bool, waitsForTrust: bool): SetUp uses files, shell, clock, random, screen, secrets fails WorktreeError {
   propagateLocalSettings(repoRoot, worktreePath, false)
   const links = placeCheckoutFolders(repoRoot, worktreePath, dependencyLinksFrom, false, permission, carry)
   if (links == null) {
@@ -930,7 +930,7 @@ function launchWaitsForFolders(repoRoot: string): bool uses files, shell {
   return prepareSetting().trim() != "" || present(join(repoRoot, ".worktreeinclude"))
 }
 
-function runWorktreePrepareCommand(worktreePath: string, waitsForTrust: bool): string | null uses files, shell, clock, random, screen {
+function runWorktreePrepareCommand(worktreePath: string, waitsForTrust: bool): string | null uses files, shell, clock, random, screen, secrets {
   const command = prepareSetting()
   if (command.trim() == "") {
     return null
@@ -1003,7 +1003,7 @@ function rulesOf(permission: permissions.ToolPermissionContext | null): SessionR
   return { unknown: false, context: permission }
 }
 
-function createWorktreeForSession(sessionId: string, slug: string, tmuxSessionName: string | null, options: SessionWorktreeOptions): session.WorktreeSession uses files, shell, clock, random, screen fails WorktreeError {
+function createWorktreeForSession(sessionId: string, slug: string, tmuxSessionName: string | null, options: SessionWorktreeOptions): session.WorktreeSession uses files, shell, clock, random, screen, secrets fails WorktreeError {
   try {
     worktreeSlug.validateWorktreeSlug(slug)
   } catch (e: worktreeSlug.InvalidSlug) {
@@ -1158,7 +1158,7 @@ function preflightWorktreeCapability(cwd: string): WorktreeCapability uses files
   return { available: false, detail, prerequisite: "git-repository", repeatCount }
 }
 
-function createCrewmateWorktree(slug: string, options: CrewmateWorktreeOptions): CrewmateWorktree uses files, shell, clock, random, screen fails WorktreeError {
+function createCrewmateWorktree(slug: string, options: CrewmateWorktreeOptions): CrewmateWorktree uses files, shell, clock, random, screen, secrets fails WorktreeError {
   try {
     worktreeSlug.validateWorktreeSlug(slug)
   } catch (e: worktreeSlug.InvalidSlug) {
@@ -1562,7 +1562,7 @@ function filterRelaunchArgs(args: string[]): string[] {
   return kept
 }
 
-function execIntoTmuxWorktree(args: string[]): TmuxOutcome uses files, shell, clock, random, screen {
+function execIntoTmuxWorktree(args: string[]): TmuxOutcome uses files, shell, clock, random, screen, secrets {
   if (files.system() == "windows") {
     return { handled: false, error: "--multiplex is not supported on Windows" }
   }

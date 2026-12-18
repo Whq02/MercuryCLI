@@ -362,7 +362,7 @@ function engineRecords(): ReadinessRecord[] uses files, shell, clock, random, sc
   return [idePlaneRecord(), waiting("engine:backends", "engine", "primary backends", "models/roads/primaryBackend.ts")]
 }
 
-function extensionRecords(): ReadinessRecord[] uses files, shell, clock, random {
+function extensionRecords(): ReadinessRecord[] uses files, shell, clock, random, secrets {
   return extensionBoot.extensionReadinessRows()
 }
 

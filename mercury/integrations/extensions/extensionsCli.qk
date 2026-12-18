@@ -103,7 +103,7 @@ function rowJson(set: activeExtensions.ActiveSet, entry: extensionRoster.RosterE
   return { kind: "map", map: row }
 }
 
-function listVerb(json: bool) : int uses files, shell, screen, clock, random {
+function listVerb(json: bool) : int uses files, shell, screen, clock, random, secrets {
   const set = activeExtensions.computeActiveSet(filesCwd.getOriginalCwd())
   if (json) {
     let whole: Map<string, json.Value> = new Map()
@@ -459,7 +459,7 @@ function ask(question: string): bool uses screen {
   return answer == "y" || answer == "yes"
 }
 
-function installVerb(target: string, yes: bool, project: bool): int uses files, shell, screen, network, clock, random {
+function installVerb(target: string, yes: bool, project: bool): int uses files, shell, screen, network, clock, random, secrets {
   const parsed = extensionManifest.parseExtensionId(target)
   const name = parsed != null ? parsed.name : target
   let label = parsed != null ? parsed.label : ""
@@ -496,7 +496,7 @@ function installVerb(target: string, yes: bool, project: bool): int uses files, 
   return 0
 }
 
-function approveVerb(target: string, yes: bool, project: bool): int uses files, shell, screen, clock, random {
+function approveVerb(target: string, yes: bool, project: bool): int uses files, shell, screen, clock, random, secrets {
   const set = activeExtensions.computeActiveSet(filesCwd.getOriginalCwd())
   const entry = extensionRoster.findEntry(set.roster.entries, target)
   if (entry == null) {
@@ -550,7 +550,7 @@ function approveVerb(target: string, yes: bool, project: bool): int uses files, 
   return 0
 }
 
-function updateVerb(target: string | null, all: bool, yes: bool, previous: bool): int uses files, shell, screen, network, clock {
+function updateVerb(target: string | null, all: bool, yes: bool, previous: bool): int uses files, shell, screen, network, clock, secrets {
   if (previous) {
     if (target == null) {
       screen.error("--previous needs an id")
@@ -636,7 +636,7 @@ function uninstallVerb(id: string, keepData: bool, yes: bool): int uses files, s
   return 0
 }
 
-function validateVerb(path: string, json: bool): int uses files, shell, screen {
+function validateVerb(path: string, json: bool): int uses files, shell, screen, secrets {
   const style = filesPath.style()
   const report = extensionValidate.validatePath(paths.join(style, filesCwd.getCwd(""), path))
   if (json) {

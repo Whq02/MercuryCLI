@@ -35,7 +35,7 @@ function refuseMultiplex(ask: WorktreeAsk): Refusal | null uses files, shell {
   return null
 }
 
-function enterSessionWorktree(cwd: string, ask: WorktreeAsk): Entered uses files, shell, clock, random, screen {
+function enterSessionWorktree(cwd: string, ask: WorktreeAsk): Entered uses files, shell, clock, random, screen, secrets {
   if (!git.getIsGit(cwd)) {
     return { cwd, refusal: `Cannot create a worktree: ${cwd} is not a git repository.` }
   }

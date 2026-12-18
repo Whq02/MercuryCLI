@@ -24,7 +24,7 @@ function failedEnd(klass: string, code: int, detail: string | null, startedAt: i
 
 failure Unprepared { detail: string }
 
-function prepareCommand(run: CommandHookRun, sessionId: string): string uses files, shell fails Unprepared {
+function prepareCommand(run: CommandHookRun, sessionId: string): string uses files, shell, secrets fails Unprepared {
   let command = run.command
   let lines = [
     `export MERCURY_PROJECT_DIR=${quoted(filesCwd.getOriginalCwd())}`,
@@ -64,7 +64,7 @@ function hookEnvFilePath(event: string, index: int, sessionId: string): string u
   return `${base}/session-env/${sessionId}/${event.split(".").join("-")}-hook-${index}.sh`
 }
 
-function startCommandHook(run: CommandHookRun, sessionId: string, now: int): Started uses files, shell {
+function startCommandHook(run: CommandHookRun, sessionId: string, now: int): Started uses files, shell, secrets {
   if (run.shell == "powershell") {
     return { child: -1, end: failedEnd("spawn", 1, "No PowerShell on PATH (pwsh or powershell) for hook \"" + run.command + "\", which asks for it: install PowerShell, or remove \"shell\": \"powershell\" so the hook runs under bash.", now, now), startedAt: now, deadline: now, timeoutMs: run.timeoutMs }
   }

@@ -72,7 +72,7 @@ function reachLines(manifest: json.Value, resolution: extensionContributions.Res
   return lines
 }
 
-function needsLines(manifest: json.Value, id: string): Line[] uses files, shell {
+function needsLines(manifest: json.Value, id: string): Line[] uses files, shell, secrets {
   let lines: Line[] = []
   const wanted = extensionManifest.needsOf(manifest)
   const binaries = extensionManifest.strings(wanted.get("binaries"))
@@ -123,7 +123,7 @@ function render(lines: Line[], indent: string): string[] {
   return lines.map(l => `${indent}${l.mark != "" ? l.mark : " "} ${l.text}`)
 }
 
-function approvalCardLines(manifest: json.Value, root: string, kind: string, label: string, where: string | null, commit: string | null, previous: CardPrevious | null): string[] uses files, shell {
+function approvalCardLines(manifest: json.Value, root: string, kind: string, label: string, where: string | null, commit: string | null, previous: CardPrevious | null): string[] uses files, shell, secrets {
   const name = extensionManifest.textOf(manifest, "name")
   const version = extensionManifest.textOf(manifest, "version")
   const id = `${name}@${label}`

@@ -514,7 +514,7 @@ function passes(verification: foldContracts.FoldVerification): bool {
   return verification.state == "verified" || verification.state == "unverified"
 }
 
-function verifyLink(mut run: Run, facts: foldGit.WorktreeFacts, whole: string, link: foldStore.Link): foldContracts.FoldVerification uses files, shell, clock, random, screen fails foldContracts.Stopped | foldContracts.LaneMoved {
+function verifyLink(mut run: Run, facts: foldGit.WorktreeFacts, whole: string, link: foldStore.Link): foldContracts.FoldVerification uses files, shell, clock, random, screen, secrets fails foldContracts.Stopped | foldContracts.LaneMoved {
   if (run.record.candidate != link.commit || (run.record.lane == null && run.record.handover == null)) {
     stageLane(run, facts, whole, { commit: link.commit, stage: link.stage })
   }
@@ -532,7 +532,7 @@ function verifyLink(mut run: Run, facts: foldGit.WorktreeFacts, whole: string, l
   return foldVerify.ended(started, command, logPath, run.ports.seat)
 }
 
-function sift(mut run: Run, facts: foldGit.WorktreeFacts, whole: string, links: foldStore.Link[]): Sifted uses files, shell, clock, random, screen fails foldContracts.Stopped | foldContracts.LaneMoved {
+function sift(mut run: Run, facts: foldGit.WorktreeFacts, whole: string, links: foldStore.Link[]): Sifted uses files, shell, clock, random, screen, secrets fails foldContracts.Stopped | foldContracts.LaneMoved {
   const all = verifyLink(run, facts, whole, links[links.length - 1])
   if (passes(all)) {
     return { landing: links.length, verification: all, culprit: null }

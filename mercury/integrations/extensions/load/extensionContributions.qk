@@ -234,7 +234,7 @@ function declaredName(frontmatter: Map<string, json.Value>): string | null {
   return value != null && value.kind == "string" && value.string.trim() != "" ? value.string.trim() : null
 }
 
-function resolveContributions(manifest: json.Value, root: string, id: string, options: Map<string, json.Value>, shipped: [string, string][] | null): Resolution uses files, shell {
+function resolveContributions(manifest: json.Value, root: string, id: string, options: Map<string, json.Value>, shipped: [string, string][] | null): Resolution uses files, shell, secrets {
   const name = extensionManifest.textOf(manifest, "name")
   const given = extensionManifest.contributes(manifest)
   const wanted = extensionManifest.needsOf(manifest)

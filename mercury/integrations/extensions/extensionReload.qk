@@ -48,7 +48,7 @@ function reconnectServers(before: Map<string, mcpServerRecords.ServerConfig>, af
   }
 }
 
-function reloaded(cwd: string): ReloadResult uses files, shell, clock, random {
+function reloaded(cwd: string): ReloadResult uses files, shell, clock, random, secrets {
   const set = activeExtensions.computeActiveSet(cwd)
   activeExtensions.publishActiveSet(set)
   const skills = extensionCommands.getExtensionSkills()

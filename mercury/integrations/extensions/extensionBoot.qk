@@ -2,7 +2,7 @@ type BrokenReason = { id: string, reason: string }
 
 type ExtensionsHealthRow = { summary: extensionHealth.HealthSummary, problems: string[], brokenReasons: BrokenReason[], onlyPlatformUnavailable: bool }
 
-function ensureExtensionsLoaded(): activeExtensions.ActiveSet uses files, shell, clock, random {
+function ensureExtensionsLoaded(): activeExtensions.ActiveSet uses files, shell, clock, random, secrets {
   const kept = activeExtensions.held()
   if (kept != null) {
     return kept
@@ -10,7 +10,7 @@ function ensureExtensionsLoaded(): activeExtensions.ActiveSet uses files, shell,
   return extensionReload.reloaded(filesCwd.getOriginalCwd()).set
 }
 
-function extensionsHealthRow(): ExtensionsHealthRow uses files, shell, clock, random {
+function extensionsHealthRow(): ExtensionsHealthRow uses files, shell, clock, random, secrets {
   const held = activeExtensions.held()
   const set = held ?? activeExtensions.computeActiveSet(filesCwd.getOriginalCwd())
   if (held == null) {
@@ -43,7 +43,7 @@ function extensionsHealthRow(): ExtensionsHealthRow uses files, shell, clock, ra
   return { summary: extensionHealth.summariseHealth(rows), problems: set.roster.problems, brokenReasons, onlyPlatformUnavailable: partials > 0 && platformOnly == partials }
 }
 
-function extensionReadinessRows(): readiness.ReadinessRecord[] uses files, shell, clock, random {
+function extensionReadinessRows(): readiness.ReadinessRecord[] uses files, shell, clock, random, secrets {
   const row = extensionsHealthRow()
   const summary = row.summary
   const source = "extensions health (one owner)"
