@@ -1,0 +1,114 @@
+type ImageRule = "bytes" | "patches" | "request"
+
+type OversizedImage = { index: int, size: int, width: int, height: int, patches: int, patchPx: int }
+
+type Found = { rule: ImageRule, limit: int, oversized: OversizedImage[] }
+
+function grouped(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
+
+function limitPhrase(limit: int, family: string | null, rule: ImageRule): string {
+  if (rule == "patches") {
+    return `${family ?? "the provider"}'s ${grouped(limit)}-patch per-image limit`
+  }
+  if (rule == "request") {
+    return `${family ?? "the provider"}'s ${textFormat.formatFileSize(limit)} per-request limit`
+  }
+  return family != null ? `${family}'s ${textFormat.formatFileSize(limit)} per-image limit` : `the ${textFormat.formatFileSize(limit)} limit`
+}
+
+function sizeOf(image: OversizedImage, rule: ImageRule): string {
+  if (rule == "patches") {
+    return `${image.width}x${image.height} px (${grouped(image.patches)} patches of ${image.patchPx} px)`
+  }
+  return `${textFormat.formatFileSize(image.size)}${rule == "bytes" ? " as base64" : ""}`
+}
+
+function describe(oversized: OversizedImage[], limit: int, family: string | null, rule: ImageRule): string {
+  const whose = limitPhrase(limit, family, rule)
+  if (rule == "request") {
+    let total = 0
+    for (const image of oversized) {
+      total += image.size
+    }
+    const count = oversized.length == 1 ? "The one image is" : `${oversized.length} images total`
+    return `${count} ${textFormat.formatFileSize(total)} as base64, which exceeds ${whose}. Remove or resize images before sending them.`
+  }
+  if (oversized.length == 1) {
+    return `Image ${oversized[0].index} is ${sizeOf(oversized[0], rule)}, which exceeds ${whose}. Resize the image before sending it.`
+  }
+  const list = oversized.map(image => `image ${image.index}: ${rule == "patches" ? sizeOf(image, rule) : textFormat.formatFileSize(image.size)}`).join(", ")
+  return `${oversized.length} images exceed ${whose} (${list}). Resize the images before sending them.`
+}
+
+function findOversizedImages(history: dialog.Turn[], limits: mediaLimits.ImageLimits): Found | null {
+  let images: OversizedImage[] = []
+  let data: string[] = []
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "image" && part.data != "") {
+        images.push({ index: images.length + 1, size: part.data.length, width: 0, height: 0, patches: 0, patchPx: 0 })
+        data.push(part.data)
+      }
+    }
+  }
+  if (images.length == 0) {
+    return null
+  }
+  const cap = limits.maxBase64Bytes
+  if (cap != null) {
+    const oversized = images.filter(image => image.size > cap)
+    if (oversized.length > 0) {
+      return { rule: "bytes", limit: cap, oversized }
+    }
+  }
+  const patches = limits.maxPatchesPerImage
+  if (patches != null) {
+    let oversized: OversizedImage[] = []
+    for (let i = 0; i < images.length; i += 1) {
+      const bytes = wirebase64.decode(data[i].slice(0, 65536))
+      const dims = bytes == null ? null : imageResizer.readDimensions(fromCharCode(...bytes))
+      if (dims == null) {
+        continue
+      }
+      const count = imageResizer.patchCountOf(dims.width, dims.height, patches.patchPx)
+      if (count > patches.count) {
+        oversized.push({ ...images[i], width: dims.width, height: dims.height, patches: count, patchPx: patches.patchPx })
+      }
+    }
+    if (oversized.length > 0) {
+      return { rule: "patches", limit: patches.count, oversized }
+    }
+  }
+  if (cap == null) {
+    let total = 0
+    for (const image of images) {
+      total += image.size
+    }
+    if (total > limits.maxRequestBytes) {
+      return { rule: "request", limit: limits.maxRequestBytes, oversized: images }
+    }
+  }
+  return null
+}
+
+function validateImagesForAPI(history: dialog.Turn[], model: string): string | null uses files, shell {
+  const limits = imageResizer.imageLimitsForModel(model)
+  const found = findOversizedImages(history, limits)
+  if (found == null) {
+    return null
+  }
+  return describe(found.oversized, found.limit, limits.family == "generic" ? null : limits.family, found.rule)
+}
