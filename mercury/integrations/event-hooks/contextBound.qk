@@ -21,11 +21,6 @@ function shapeBoundedContext(text: string, cap: int, spill: Spill): BoundedHookC
   return { text: shaped.text, truncated: shaped.cut, omittedChars: shaped.omittedChars, spilledTo: spill.path }
 }
 
-function getToolResultsDir(): string | null uses files, shell, random {
-  const project = transcriptsPaths.activeProjectDir()
-  return project == null ? null : paths.join(gitRoot.style(), paths.join(gitRoot.style(), project, processState.getSessionId()), "tool-results")
-}
-
 function safeLabelOf(label: string): string {
   let out = ""
   let gap = false
@@ -44,7 +39,7 @@ function safeLabelOf(label: string): string {
 }
 
 function spillSeamContext(text: string, fileLabel: string): Spill uses files, shell, random {
-  const dir = getToolResultsDir()
+  const dir = toolResultStorage.getToolResultsDir()
   if (dir == null) {
     return { path: "", error: "no project folder for this session" }
   }
