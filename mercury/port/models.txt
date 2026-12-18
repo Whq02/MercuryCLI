@@ -8,7 +8,7 @@ src/models/catalogue/modelTransition.ts -> mercury/models/catalogue/modelTransit
 src/models/effort/effortLadder.ts -> mercury/models/effort/effortLadder.qk
 src/models/effort/thinking.ts -> mercury/models/effort/thinking.qk
 src/models/facts/builtInModelTable.ts -> mercury/models/facts/builtInModelTable.qk
-src/models/facts/contextWindowUpgradeCheck.ts -> mercury/models/facts/contextWindowUpgradeCheck.qk (NotYet inside)
+src/models/facts/contextWindowUpgradeCheck.ts -> mercury/models/facts/contextWindowUpgradeCheck.qk (upgradeMessageWith takes the two accesses so a screen that reads its facts once calls it without the shell)
 src/models/facts/liveModelName.ts -> mercury/models/facts/liveModelName.qk
 src/models/facts/modelNameMatcher.ts -> mercury/models/facts/modelNameMatcher.qk
 src/models/facts/modelPickerFooter.ts -> mercury/models/facts/modelPickerFooter.qk
@@ -750,3 +750,8 @@ src/models/hosting/idle.ts -> mercury/models/hosting/hostIdle.qk (whole: the 2-h
 src/models/agent-host/remote/relayClient.ts -> mercury/models/agent-host/remote/relayClient.qk (an armed runner's every model call goes whole to the relay from withRetry.receive, the reconnect ladder over it when the tunnel is down before a word arrives; the stream itself is transport/relayStream.qk, the driver's own source, so readStream shows the relayed events as any stream's; the spend the host sends is added to the runner's session cost)
 src/models/agent-host/local/relayServer.ts -> mercury/models/agent-host/local/relayServer.qk (the host runs the call through its own withRetry.receive, sign-in and retries included, and readStream hands each batch and each retry notice to the relay as it comes; the runner's target is matched against the policy's models as this computer resolves them, and this computer's target is the one called; one hold a relayed call, charged at the reply's priced usage or, cut or unreported, at what was held; the board's two paths answer once the crew board's cloud door is in)
 src/models/agent-host/local/relayMoney.ts -> mercury/models/agent-host/local/relayMoney.qk (promptReadUsd is not needed: a relayed call is one attempt, charged once when it ends)
+src/models/facts/aliases.ts -> mercury/models/facts/modelAliases.qk (CREWMATE_DISPATCH_MODELS has no reader in today's tree and is left out)
+src/models/facts/betasClearing.ts -> mercury/models/roads/betas.qk (folded: the betas are worked out on each call and nothing is kept, so a sign-in change has nothing to clear)
+src/models/facts/check1mAccess.ts -> mercury/models/facts/check1mAccess.qk
+src/models/facts/deadThinkingPlaceholder.ts -> mercury/prompts.qk (folded: DEAD_THINKING_PLACEHOLDER; its readers compare a text part with it)
+src/models/facts/providerRoute.ts -> mercury/route.qk (folded: a route is a target's family string; routeLaw names each)

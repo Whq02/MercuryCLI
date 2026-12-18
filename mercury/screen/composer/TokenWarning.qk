@@ -1,10 +1,8 @@
 type Line = { text: string, error: bool }
 
-function upgradeTip(model: string): string {
-  const tip = contextWindowUpgradeCheck.getUpgradeMessage(model) catch (e: contextWindowUpgradeCheck.NotYet) {
-    return ""
-  }
-  return tip == null ? "" : ` \u{b7} ${tip}`
+function upgradeTip(model: string): string uses shell {
+  const upgrade = contextWindowUpgradeCheck.getUpgradeMessage(model)
+  return upgrade == null ? "" : ` \u{b7} ${upgrade.tip}`
 }
 
 function ofConversation(history: dialog.Turn[], model: string): Line | null uses files, shell {
