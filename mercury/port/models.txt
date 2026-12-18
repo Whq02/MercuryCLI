@@ -188,3 +188,8 @@ src/models/roads/fireworks/FireworksConnect.tsx -> mercury/models/sign-in/flow-c
 src/models/sign-in/flow-cards/TogetherConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
 src/models/sign-in/flow-cards/CohereConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
 src/models/sign-in/flow-cards/keyPage.ts -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded)
+src/models/wallet/wallet.ts -> mercury/models/wallet/wallet.qk
+src/models/wallet/identityWords.ts -> mercury/models/wallet/identityWords.qk
+src/models/sign-in/accounts/sessionSignIn.ts -> mercury/models/sign-in/accounts/sessionSignIn.qk
+src/models/sign-in/accounts/sessionAccount.ts -> mercury/models/sign-in/accounts/sessionAccount.qk
+src/models/facts/chooseAModel.ts -> mercury/models/facts/chooseAModel.qk

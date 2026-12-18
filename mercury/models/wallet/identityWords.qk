@@ -1,0 +1,55 @@
+const ACCOUNT_WORDS = {
+  anthropic: "Claude account",
+  openai: "ChatGPT account",
+  gemini: "Google account",
+  moonshot: "Kimi account",
+  huggingface: "Hugging Face account",
+  openrouter: "OpenRouter account",
+}
+
+const FAMILY_ACCOUNT_WORDS = {
+  anthropic: "Claude account",
+  openai: "ChatGPT account",
+  gemini: "Google account",
+  moonshot: "Kimi account",
+  huggingface: "Hugging Face account",
+  openrouter: "OpenRouter account",
+  xai: "Grok account",
+  meta: "Meta account",
+  nous: "Nous Portal account",
+}
+
+const DEVICE_CODE_SIGN_INS = ["moonshot", "huggingface"]
+
+function familyAccountWord(family: string): string | null {
+  return FAMILY_ACCOUNT_WORDS.get(family)
+}
+
+function accountIdentityShown(): bool uses files, shell {
+  const shown = wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "accountIdentity")
+  return !(shown != null && shown.kind == "bool" && !shown.bool)
+}
+
+function identityKindOf(provider: string, kind: string): string {
+  if (kind == "api-key") {
+    return "api-key"
+  }
+  if (kind == "subscription-oauth") {
+    return "subscription"
+  }
+  return DEVICE_CODE_SIGN_INS.includes(provider) ? "device-code" : "oauth"
+}
+
+function kimiHostWords(region: string): string {
+  return region == "mainland-cn" ? "mainland China" : "global"
+}
+
+function identityWords(provider: string, kind: string, account: string, host: string): string {
+  const how = host != "" ? `${kind}, ${host}` : kind
+  const word = ACCOUNT_WORDS.get(provider) ?? provider
+  return account != "" ? `${word} \u{b7} ${account} (${how})` : `${word} \u{b7} ${how}`
+}
+
+function signInWords(provider: string, kind: string, account: string, host: string): string {
+  return identityWords(provider, identityKindOf(provider, kind), account, host)
+}
