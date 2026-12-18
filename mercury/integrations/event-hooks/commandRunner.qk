@@ -1,0 +1,84 @@
+const HOOK_OUTPUT_MAX_BYTES = 10485760
+const TRUNCATION_NOTE = "\n[hook output truncated at 10MB]"
+const ENV_FILE_EVENTS = ["session.start", "file.changed"]
+
+type Ending = { status: "ok" | "failed", class: string, exit_code: int, detail: string | null }
+
+type CommandHookEnd = { kind: "exited" | "ended", code: int, stdout: string, stderr: string, durationMs: int, ending: Ending }
+
+type CommandHookRun = { command: string, shell: string, name: string, event: string, index: int, payloadJson: string, timeoutMs: int, source: hookAnswer.HookSource, cwd: string }
+
+type Started = { child: int, end: CommandHookEnd | null, startedAt: int, deadline: int, timeoutMs: int }
+
+function quoted(text: string): string {
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function bounded(text: string): string {
+  return text.length >= HOOK_OUTPUT_MAX_BYTES ? text.slice(0, HOOK_OUTPUT_MAX_BYTES) + TRUNCATION_NOTE : text
+}
+
+function failedEnd(klass: string, code: int, detail: string | null, startedAt: int, now: int): CommandHookEnd {
+  return { kind: "ended", code, stdout: "", stderr: "", durationMs: now - startedAt, ending: { status: "failed", class: klass, exit_code: code, detail } }
+}
+
+function prepareCommand(run: CommandHookRun, sessionId: string): string uses files, shell {
+  let command = run.command
+  let lines = [
+    `export MERCURY_PROJECT_DIR=${quoted(filesCwd.getOriginalCwd())}`,
+    `export MERCURY_SESSION_ID=${quoted(sessionId)}`,
+    `export MERCURY_HOOK_EVENT=${quoted(run.event)}`,
+  ]
+  if (run.source.kind == "extension" || run.source.kind == "skill") {
+    command = command.split("${MERCURY_EXTENSION_ROOT}").join(run.source.root)
+    lines.push(`export MERCURY_EXTENSION_ROOT=${quoted(run.source.root)}`)
+  }
+  if (ENV_FILE_EVENTS.includes(run.event)) {
+    lines.push(`export MERCURY_ENV_FILE=${quoted(hookEnvFilePath(run.event, run.index, sessionId))}`)
+  }
+  if (run.cwd != "") {
+    lines.push(`cd ${quoted(run.cwd)} 2>/dev/null || cd ${quoted(filesCwd.getOriginalCwd())}`)
+  }
+  return `${lines.join("\n")}\n${command}`
+}
+
+function hookEnvFilePath(event: string, index: int, sessionId: string): string uses files, shell {
+  const base = settings.home() ?? filesPath.homedir()
+  return `${base}/session-env/${sessionId}/${event.split(".").join("-")}-hook-${index}.sh`
+}
+
+function startCommandHook(run: CommandHookRun, sessionId: string, now: int): Started uses files, shell {
+  if (run.shell == "powershell") {
+    return { child: -1, end: failedEnd("spawn", 1, "No PowerShell on PATH (pwsh or powershell) for hook \"" + run.command + "\", which asks for it: install PowerShell, or remove \"shell\": \"powershell\" so the hook runs under bash.", now, now), startedAt: now, deadline: now, timeoutMs: run.timeoutMs }
+  }
+  let child = -1
+  try {
+    child = shell.start(prepareCommand(run, sessionId))
+    shell.write(child, `${run.payloadJson}\n`)
+  } catch (e: shell.NotStarted) {
+    return { child: -1, end: failedEnd("spawn", 1, `spawn /bin/sh ENOENT (exit ${e.code})`, now, now), startedAt: now, deadline: now, timeoutMs: run.timeoutMs }
+  } catch (e: shell.Closed) {
+  }
+  return { child, end: null, startedAt: now, deadline: now + run.timeoutMs, timeoutMs: run.timeoutMs }
+}
+
+function finishCommandHook(started: Started, now: int): CommandHookEnd uses shell, clock {
+  const ended = started.end
+  if (ended != null) {
+    return ended
+  }
+  const child = started.child
+  if (child < 0) {
+    return failedEnd("spawn", 1, null, started.startedAt, now)
+  }
+  const left = started.deadline > now ? started.deadline - now : 0
+  try {
+    const out = shell.wait(child, left)
+    return { kind: "exited", code: out.code, stdout: bounded(out.stdout), stderr: bounded(out.stderr), durationMs: clock.now() - started.startedAt, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
+  } catch (e: shell.TimedOut) {
+    shell.stop(child)
+    return { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: clock.now() - started.startedAt, ending: { status: "failed", class: "timed_out", exit_code: 143, detail: textFormat.formatTimeLimit(started.timeoutMs) } }
+  } catch (e: shell.Closed) {
+    return failedEnd("spawn", 1, null, started.startedAt, clock.now())
+  }
+}

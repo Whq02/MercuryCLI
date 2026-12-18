@@ -70,6 +70,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       for (const notice of shellTask.taken(request.seat ?? "")) {
         results.push(dialog.text(notice))
       }
+      results = results.concat(toolHooks.taken(request.seat ?? ""))
       request.history.push({ role: "user", parts: results, at: clock.now() })
       crew.spoken(session.crew, request.history)
       if (halted || crew.halted(request.seat ?? "")) {

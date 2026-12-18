@@ -1,0 +1,169 @@
+const LSP_TOOL_NAMES = ["LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest"]
+
+failure NotYet { asked: string }
+
+type MatchedHook = { id: string, event: string, entry: hookSchema.HookEntry, source: hookAnswer.HookSource }
+
+let spent: string[] = []
+
+function nameMatches(name: string, value: string): bool {
+  if (name == value || (name == "LSP" && LSP_TOOL_NAMES.includes(value))) {
+    return true
+  }
+  if (!name.startsWith("mcp__") || !value.startsWith("mcp__")) {
+    return false
+  }
+  let server = name.slice(5)
+  if (server.endsWith("__*")) {
+    server = server.slice(0, server.length - 3)
+  } else if (server.includes("__")) {
+    return false
+  }
+  return value.startsWith(`mcp__${server}__`)
+}
+
+function argumentMatches(name: string, content: string, input: json.Value): bool fails NotYet {
+  switch (matcherGrammar.ruleArgumentOf(name)) {
+    case "command":
+      fail NotYet { asked: `permissions/rules/shellRuleMatching (parsePermissionRule, matchWildcardPattern), to match ${name}(${content}) against the command` }
+    case "path":
+      fail NotYet { asked: `permissions/rules/filesystem.pathMatchesRulePattern, to match ${name}(${content}) against the path` }
+    case "domain":
+      fail NotYet { asked: `permissions/rules/webFetchRuleMatches, to match ${name}(${content}) against the url` }
+    case "crewmate": {
+      let kind = "Crewmate"
+      if (input != null && input.kind == "map") {
+        const given = input.map.get("crewmate_type")
+        if (given != null && given.kind == "string") {
+          kind = given.string
+        }
+      }
+      return kind == content
+    }
+  }
+  return false
+}
+
+function matchesPattern(value: string, matcher: string, input: json.Value): bool fails NotYet {
+  const shape = matcherGrammar.matcherShape(matcher)
+  if (shape == "everything") {
+    return true
+  }
+  if (shape == "names") {
+    return matcher.split("|").some(name => nameMatches(name, value))
+  }
+  if (shape == "rules") {
+    for (const clause of matcherGrammar.ruleClausesOf(matcher) ?? []) {
+      if (!nameMatches(clause.toolName, value)) {
+        continue
+      }
+      const content = clause.ruleContent
+      if (content == null || argumentMatches(clause.toolName, content, input)) {
+        return true
+      }
+    }
+    return false
+  }
+  try {
+    return regex.test(regex.compile(matcher, ""), value)
+  } catch {
+    return false
+  }
+}
+
+function sourceKey(source: hookAnswer.HookSource): string {
+  switch (source.kind) {
+    case "settings":
+      return ""
+    case "extension":
+      return `extension\u{0}${source.root}`
+    case "skill":
+      return `skill\u{0}${source.root}`
+  }
+  return `agent\u{0}${source.name}`
+}
+
+function hookIdentity(hook: hooksConfigSnapshot.LayeredHook): string {
+  return [hook.event, sourceKey(hook.source), hookSchema.hookKindOf(hook.entry), hookSchema.hookEntryText(hook.entry), hook.entry.match ?? ""].join("\u{0}")
+}
+
+function hookId(hook: hooksConfigSnapshot.LayeredHook): string {
+  return loadSkillsDir.hex(shash256.digest(hookIdentity(hook).bytes())).slice(0, 16)
+}
+
+door function isHookSpent(id: string, scope: sessionHooks.HookScope): bool {
+  return spent.includes(`${scope.sessionId}\u{0}${id}`)
+}
+
+door function claimOnceHook(id: string, scope: sessionHooks.HookScope): bool {
+  const key = `${scope.sessionId}\u{0}${id}`
+  if (spent.includes(key)) {
+    return false
+  }
+  spent.push(key)
+  return true
+}
+
+function hooksFor(event: string, scope: sessionHooks.HookScope): hooksConfigSnapshot.LayeredHook[] uses files, shell {
+  if (hooksConfigSnapshot.hooksDisabled()) {
+    return []
+  }
+  let hooks = hooksConfigSnapshot.settingsHooksFor(event)
+  if (hooksConfigSnapshot.managedHooksOnly()) {
+    return hooks
+  }
+  return hooks.concat(sessionHooks.sessionHooksFor(scope, event))
+}
+
+function hasHooksFor(event: string, scope: sessionHooks.HookScope): bool uses files, shell {
+  return hooksFor(event, scope).length > 0
+}
+
+function dedupeHooks(hooks: hooksConfigSnapshot.LayeredHook[]): MatchedHook[] {
+  let order: string[] = []
+  let byIdentity: Map<string, MatchedHook> = new Map()
+  for (const hook of hooks) {
+    const identity = hookIdentity(hook)
+    if (byIdentity.has(identity)) {
+      order = order.filter(seen => seen != identity)
+    }
+    order.push(identity)
+    byIdentity.set(identity, { id: hookId(hook), event: hook.event, entry: hook.entry, source: hook.source })
+  }
+  let out: MatchedHook[] = []
+  for (const identity of order) {
+    const matched = byIdentity.get(identity)
+    if (matched != null) {
+      out.push(matched)
+    }
+  }
+  return out
+}
+
+function matchHooks(event: string, payload: Map<string, json.Value>, scope: sessionHooks.HookScope): MatchedHook[] uses files, shell {
+  const candidates = hooksFor(event, scope)
+  const value = contract.hookMatchValue(event, payload)
+  let input: json.Value = null
+  const given = payload.get("input")
+  if (given != null) {
+    input = given
+  }
+  let kept: hooksConfigSnapshot.LayeredHook[] = []
+  for (const hook of candidates) {
+    const match = hook.entry.match
+    if (match == null || value == null) {
+      kept.push(hook)
+      continue
+    }
+    try {
+      if (matchesPattern(value, match, input)) {
+        kept.push(hook)
+      }
+    } catch (e: NotYet) {
+      if (hook.entry.failClosed) {
+        kept.push(hook)
+      }
+    }
+  }
+  return dedupeHooks(kept).filter(hook => !isHookSpent(hook.id, scope))
+}

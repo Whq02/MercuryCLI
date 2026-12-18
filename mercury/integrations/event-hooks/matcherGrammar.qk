@@ -1,0 +1,137 @@
+const COMMAND_TOOLS = ["Bash", "PowerShell"]
+const PATH_TOOLS = ["Read", "Edit", "Write", "NotebookEdit", "NotebookRead", "Glob", "Grep"]
+const RULE_ARGUMENT_WORDS = "the command of Bash and PowerShell and the path of Read, Edit, Write, NotebookEdit, NotebookRead, Glob and Grep, the domain of WebFetch and the type of Crewmate"
+
+function word(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_"
+}
+
+function toolName(text: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    if (!word(text[i])) {
+      return false
+    }
+  }
+  return true
+}
+
+function mcpServerGlob(text: string): bool {
+  if (!text.startsWith("mcp__") || !text.endsWith("__*") || text.length <= 8) {
+    return false
+  }
+  return toolName(text.slice(5, text.length - 3))
+}
+
+function ruleArgumentOf(name: string): string {
+  if (COMMAND_TOOLS.includes(name)) {
+    return "command"
+  }
+  if (PATH_TOOLS.includes(name)) {
+    return "path"
+  }
+  if (name == "WebFetch") {
+    return "domain"
+  }
+  if (name == "Crewmate") {
+    return "crewmate"
+  }
+  return ""
+}
+
+function splitClauses(matcher: string): string[] {
+  let clauses: string[] = []
+  let depth = 0
+  let start = 0
+  let i = 0
+  while (i < matcher.length) {
+    const ch = matcher[i]
+    if (ch == "\\") {
+      i += 2
+      continue
+    }
+    if (ch == "(") {
+      depth += 1
+    } else if (ch == ")") {
+      depth = depth > 0 ? depth - 1 : 0
+    } else if (ch == "|" && depth == 0) {
+      clauses.push(matcher.slice(start, i))
+      start = i + 1
+    }
+    i += 1
+  }
+  clauses.push(matcher.slice(start))
+  return clauses
+}
+
+function ruleClausesOf(matcher: string): permissions.PermissionRuleValue[] | null {
+  if (!matcher.includes("(")) {
+    return null
+  }
+  let clauses: permissions.PermissionRuleValue[] = []
+  for (const clause of splitClauses(matcher)) {
+    const value = permissionRuleParser.permissionRuleValueFromString(clause)
+    if (!toolName(value.toolName) && !mcpServerGlob(value.toolName)) {
+      return null
+    }
+    clauses.push(value)
+  }
+  return clauses
+}
+
+function namesOnly(matcher: string): bool {
+  let plain = true
+  for (let i = 0; i < matcher.length; i += 1) {
+    if (!word(matcher[i]) && matcher[i] != "|") {
+      plain = false
+    }
+  }
+  if (plain) {
+    return true
+  }
+  return matcher.split("|").every(name => toolName(name) || mcpServerGlob(name))
+}
+
+function matcherShape(matcher: string | null): string {
+  if (matcher == null || matcher == "" || matcher == "*") {
+    return "everything"
+  }
+  if (namesOnly(matcher)) {
+    return "names"
+  }
+  if (ruleClausesOf(matcher) != null) {
+    return "rules"
+  }
+  return "regex"
+}
+
+function matcherCompiles(matcher: string | null): bool {
+  if (matcher == null || matcherShape(matcher) != "regex") {
+    return true
+  }
+  try {
+    regex.compile(matcher, "")
+    return true
+  } catch {
+    return false
+  }
+}
+
+function matcherArgumentFault(matcher: string | null): string | null {
+  if (matcher == null) {
+    return null
+  }
+  const clauses = ruleClausesOf(matcher)
+  if (clauses == null) {
+    return null
+  }
+  for (const clause of clauses) {
+    if (clause.ruleContent == null || ruleArgumentOf(clause.toolName) != "") {
+      continue
+    }
+    return `match reads ${RULE_ARGUMENT_WORDS}, not the arguments of ${clause.toolName}: ${json.stringify({ kind: "string", string: matcher })}`
+  }
+  return null
+}

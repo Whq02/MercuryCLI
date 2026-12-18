@@ -52,15 +52,21 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
         if (checked.problem != "") {
           return dialog.result(part.id, cut(prompts.toolUseError(checked.problem)), true)
         }
-        return t.call(checked.value, { id: part.id, seat, allowed, target, offered })
+        return toolHooks.around(part, checked.value, seat, allowed ? "sovereign" : "default", given => called(t, given, { id: part.id, seat, allowed, target, offered }))
       } catch (e: json.BadJson) {
         return dialog.result(part.id, prompts.unreadable(e.at), true)
-      } catch (e: Refused) {
-        return dialog.result(part.id, cut(prompts.toolUseError(e.why)), true)
       }
     }
   }
   return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
+}
+
+function called(t: tool.Tool, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  try {
+    return t.call(given, use)
+  } catch (e: Refused) {
+    return dialog.result(use.id, cut(prompts.toolUseError(e.why)), true)
+  }
 }
 
 function native(name: Native, given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock {
