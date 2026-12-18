@@ -389,7 +389,7 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
   }
   const surface = c.surface
   if (surface != null) {
-    return surfaced(c, composerSurface.press(surface, key, facts, rows))
+    return surfaced(c, composerSurface.press(surface, key, facts, columns, rows))
   }
   const ran = owned(c, bound, facts)
   if (ran != null) {

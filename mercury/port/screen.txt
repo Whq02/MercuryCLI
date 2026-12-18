@@ -1003,3 +1003,8 @@ src/screen/shell-output/ShellProgressMessage.tsx -> mercury/screen/shell-output/
 src/screen/shell-output/liveShellTail.ts -> mercury/screen/shell-output/liveShellTail.qk
 src/screen/shell-output/ShellLiveTail.tsx -> mercury/screen/shell-output/ShellLiveTail.qk
 src/screen/chat/useChatSubmit.ts -> mercury/screen/chat/Chat.qk (folded: shown reads each act, resolves pasted references, sends to the hosted session through submit/sessionSend or runs the turn in the window)
+
+src/screen/chat/crashResume.ts -> mercury/screen/chat/crashResume.qk
+src/screen/chat/CrashResumeDialog.tsx -> mercury/screen/chat/CrashResumeDialog.qk (a card on the composer surface, as the cost card)
+src/screen/chat/useChatBoot.tsx -> mercury/screen/chat/useChatBoot.qk (today's subscriptions read once a second while the window lives; the session title mint, settings change, extensions, cost summary, daemon warm, update notice, sovereign killswitch and tmux hint stand in Chat.qk, background housekeeping in boot/main/deferredPrefetches; finish marks, skills and agents change, fps metrics, key reverify, project snapshot, settings errors, rate limit, model deprecation and LSP failure notices, and the transcript load degradation line wait for their own files)
+src/screen/chat/useChatDialogs.tsx -> mercury/screen/chat/useChatDialogs.qk (the crash card's resume; the cost card's due check is CostThresholdDialog's, the dialog slot and centred modal are frame.qk and panes.qk; the worktree exit flow waits for commands/exit/ExitFlow.tsx)
