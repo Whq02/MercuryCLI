@@ -1,0 +1,160 @@
+const WAIT = 200
+
+type Input = {
+  description: string,
+  prompt: string,
+  payloads?: string[],
+  crewmate_type?: string,
+  model?: string,
+  effort?: string,
+  run_in_background?: bool,
+  name?: string,
+  team?: string,
+  captain?: bool,
+  isolation?: string,
+  worktree_at?: string,
+  merge_back?: bool,
+  leases?: string[],
+  strict_leases?: bool,
+  cwd?: string,
+  review_receipt?: string,
+  output_schema?: json.Value,
+  schema_mode?: string
+}
+
+function enabled(): bool {
+  return crew.offers()
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const done = crew.takeLaunch(use.id) ?? launch(use.id, given, use.target, use.allowed)
+  if (!done.wait) {
+    return dialog.result(use.id, done.text, done.failed)
+  }
+  return waited(use.id, done)
+}
+
+function prelaunch(part: dialog.Part, target: route.Target, allowed: bool) uses files, shell, screen, network, clock, random, secrets {
+  if (part.kind != "call") {
+    return
+  }
+  const given = json.parse(part.text) catch {
+    return
+  }
+  try {
+    crew.launched(part.id, launch(part.id, given, target, allowed))
+  } catch (e: tools.Refused) {
+    crew.launched(part.id, { text: prompts.toolUseError(e.why), failed: true, agentId: "", wait: false })
+  }
+}
+
+function notYet(input: Input): string {
+  if (input.payloads != null && input.payloads.length > 0) {
+    return "payloads"
+  }
+  if (input.isolation != null || input.worktree_at != null || input.merge_back != null) {
+    return "isolation"
+  }
+  if (input.leases != null || input.strict_leases != null) {
+    return "leases"
+  }
+  if (input.review_receipt != null) {
+    return "review_receipt"
+  }
+  if (input.output_schema != null || input.schema_mode != null) {
+    return "output_schema"
+  }
+  return ""
+}
+
+function launch(callId: string, given: json.Value, target: route.Target, allowed: bool): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const missing = notYet(input)
+  if (missing != "") {
+    fail tools.Refused { why: prompts.crewmateParamNotYet(missing) }
+  }
+  const kind = input.crewmate_type ?? crewmate.MERCURY_CREW_AGENT_TYPE
+  if (kind == crewmate.MERCURY_SCOUT_AGENT_TYPE) {
+    fail tools.Refused { why: prompts.crewmateTypeNotYet(kind) }
+  }
+  if (kind != crewmate.MERCURY_CREW_AGENT_TYPE) {
+    fail tools.Refused { why: prompts.crewmateNoType(kind, `${crewmate.MERCURY_CREW_AGENT_TYPE}, ${crewmate.MERCURY_SCOUT_AGENT_TYPE}`) }
+  }
+  const named = input.name ?? ""
+  if (named.includes("@") || named == "*") {
+    fail tools.Refused { why: prompts.CREWMATE_NAME_ADDRESSABLE }
+  }
+  if (input.captain == true && (named.trim() == "" || (input.team ?? "") == "")) {
+    fail tools.Refused { why: prompts.BOARD_CAPTAIN_NEEDS }
+  }
+  const folder = input.cwd == null ? "" : crewmateDirectory(input.cwd)
+  const leadModel = crew.leadSelector()
+  const asked = input.model ?? ""
+  const on = callModelRouter.open(asked != "" ? asked : target.family == "local" ? localfamily.name(target) : leadModel, input.effort ?? "") catch (e: callModelRouter.Refused) {
+    fail tools.Refused { why: callModelRouter.words(e) }
+  }
+  const agentId = taskBase.generateTaskId("a")
+  const name = named != "" ? named : crew.brief(input.description)
+  boardSeam.opened()
+  const first = boardStore.seats().length <= 1
+  boardStore.reserve(agentId, name, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
+  const foreground = input.run_in_background != true
+  crew.admit({ id: agentId, name, description: crew.brief(input.description), background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" })
+  const shown = crew.brief(engineModel.renderModelName(on.selector))
+  crew.keep(name, on, input.effort ?? "", allowed, [])
+  filesCwd.seatIn(name, folder)
+  crew.blank(name)
+  chat.talked(name, [])
+  chat.crewed(crew.enrol(name, shown, on.label, on.selector, crew.brief(input.description), crew.brief(input.prompt), clock.now()))
+  if (first) {
+    boardSeam.notice(boardStore.LEAD, boardStore.LEAD, "launched", prompts.BOARD_SWARM_LAUNCHED, "", "")
+  }
+  crew.begin(name, input.prompt)
+  const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.adjustedFrom, shown, on.effort)
+  const note = [asked == "" ? "" : prompts.crewmateEngineNote(routeLaw.providerDisplayName(on.target.family), on.selector), stepped].filter(line => line != "").join("\n")
+  if (foreground) {
+    return { text: note, failed: false, agentId, wait: true }
+  }
+  return { text: crewmateResultBlock.launchedBlock({ agentId, agentName: named, modelNote: note, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }), failed: false, agentId, wait: false }
+}
+
+function waited(callId: string, done: crew.Launch): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    const outcome = crew.outcomeOf(done.agentId)
+    if (outcome != null) {
+      const text = crewmateResultBlock.finishedText({ status: outcome.status == "completed" ? "completed" : "failed", agentId: done.agentId, content: outcome.report, error: outcome.status == "stopped" ? (outcome.stopReason == "" ? prompts.STOPPED_WORD : outcome.stopReason) : outcome.error, totalTokens: outcome.tokens, toolUses: outcome.toolUses, durationMs: outcome.durationMs, envelope: outcome.envelope, lastCalls: outcome.lastCalls })
+      return dialog.result(callId, text, outcome.status != "completed")
+    }
+    if (chat.stopped() && crew.background(done.agentId)) {
+      const name = crew.seatOf(done.agentId)
+      return dialog.result(callId, crewmateResultBlock.launchedBlock({ agentId: done.agentId, agentName: name, modelNote: done.text, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "turn-interrupted" }), false)
+    }
+    clock.sleep(WAIT)
+  }
+  return dialog.result(callId, prompts.UNKNOWN_ERROR, true)
+}
+
+function crewmateDirectory(spelling: string): string uses files, shell fails tools.Refused {
+  const session = filesCwd.getOriginalCwd()
+  const system: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  let control = false
+  for (let i = 0; i < spelling.length; i += 1) {
+    control = control || spelling.charCodeAt(i) < 32
+  }
+  if (!paths.isAbsolute(system, spelling) || control) {
+    fail tools.Refused { why: prompts.crewmateCwdAbsolute(spelling, session) }
+  }
+  const folder = paths.normalize(system, spelling)
+  const kind = files.stat(folder).kind catch (e: NotFound) {
+    fail tools.Refused { why: prompts.crewmateCwdMissing(spelling, session) }
+  }
+  if (kind != "folder") {
+    fail tools.Refused { why: prompts.crewmateCwdNotFolder(spelling) }
+  }
+  if (filesCwd.inside(folder) == null) {
+    fail tools.Refused { why: prompts.CREWMATE_CWD_ASK_NOT_YET }
+  }
+  return folder
+}

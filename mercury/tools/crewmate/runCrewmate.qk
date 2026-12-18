@@ -1,0 +1,99 @@
+function seatTurn(name: string, prompt: string): int uses files, shell, screen, network, clock, random, secrets {
+  let text = prompt
+  let status = 0
+  while (true) {
+    status = oneTurn(name, text)
+    const next = crew.nextOrEnd(name)
+    if (next == "") {
+      boardSeam.dispatchWakes()
+      return status
+    }
+    text = next
+  }
+  return status
+}
+
+function oneTurn(name: string, text: string): int uses files, shell, screen, network, clock, random, secrets {
+  const first = crew.current(name)
+  const agent = crew.agentNamed(name)
+  if (first == null || agent == null) {
+    return 0
+  }
+  const began = clock.now()
+  const facts = crew.seatFacts(name)
+  const spentBefore = facts == null ? 0 : facts.spent
+  const toolsBefore = facts == null ? 0 : facts.tools
+  boardSeam.running(agent.id, name)
+  let request = crew.asked(first.on.selector, name, first.on.effort)
+  request.history = first.history
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
+  request.history.push({ role: "user", parts: [dialog.text(text)], at: clock.now() })
+  makeRequest.opened(session, request.history)
+  crew.spoken(session.crew, request.history)
+  chat.crewed(crew.change(name, { state: "running", doing: crew.THINKING, since: began, ended: 0, reason: "", phase: "requesting", streamed: 0, model: crew.brief(engineModel.renderModelName(first.on.selector)), effort: first.on.label, selector: first.on.selector, next: "" }))
+  let status = answered(name, first.on.target, request, session)
+  while (status == 0) {
+    const owed = structuredResult.repairOwed(request.history)
+    if (owed == null) {
+      break
+    }
+    request.history.push({ role: "user", parts: [dialog.text(structuredResult.repairRow(owed, structuredResult.reportStands(request.history)))], at: clock.now() })
+    crew.spoken(session.crew, request.history)
+    status = answered(name, first.on.target, request, session)
+  }
+  killShellTasks.killShellTasksForCrewmate(name)
+  crew.spoken(session.crew, request.history)
+  const after = crew.seatFacts(name)
+  settle(name, agent, status, request.history, began, after == null ? 0 : after.spent - spentBefore, after == null ? 0 : after.tools - toolsBefore)
+  return status
+}
+
+function answered(name: string, target: route.Target, mut request: dialog.Request, mut session: chat.Session): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    return agentLoop.answer(target, request, session, session.crew.allowed)
+  } catch (e) {
+    chat.told(name, `crewmate ${name}: its turn stopped`)
+  }
+  return 1
+}
+
+function lastCalls(history: dialog.Turn[]): string[] {
+  let out: string[] = []
+  for (let i = history.length - 1; i >= 0 && out.length < 3; i -= 1) {
+    if (history[i].role != "assistant") {
+      continue
+    }
+    for (const part of history[i].parts) {
+      if (part.kind == "call") {
+        out.push(`${part.name} ${part.text.length > 120 ? `${part.text.slice(0, 120)}\u{2026}` : part.text}`)
+      }
+    }
+  }
+  return out.reverse()
+}
+
+function settle(name: string, agent: crew.Agent, status: int, history: dialog.Turn[], began: int, tokens: int, toolUses: int) uses files, shell, screen, network, clock, random, secrets {
+  const why = crew.blamed(name)
+  const wasCut = crew.uncut(name)
+  const stopped = crew.halts_(name)
+  const now = clock.now()
+  const completed = status == 0
+  const report = structuredResult.reportOf(history, completed)
+  const cutByOperator = status == 130 && wasCut && !stopped
+  const outcome: crew.Outcome = completed ? { status: "completed", report, error: "", tokens, toolUses, durationMs: now - began, lastCalls: [], envelope: "", statusWord: "", stopReason: "" } : status == 130 ? { status: "stopped", report, error: "", tokens, toolUses, durationMs: now - began, lastCalls: [], envelope: "", statusWord: cutByOperator ? "interrupted" : "", stopReason: agent.stopReason == "" ? (cutByOperator ? prompts.SEAT_INTERRUPTED : "") : agent.stopReason } : { status: "failed", report, error: why == "" ? prompts.TURN_FAILED : why, tokens, toolUses, durationMs: now - began, lastCalls: lastCalls(history), envelope: "", statusWord: "", stopReason: "" }
+  const envelope = agentResultsNormalize.envelopeBlock(outcome, history)
+  const settledOutcome = { ...outcome, envelope }
+  chat.crewed(crew.change(name, completed ? { state: "idle", doing: "", last: crew.brief(report == "" ? prompts.NO_REPORT : report), ended: now } : status == 130 ? { state: "stopped", doing: "", last: crew.INTERRUPTED, ended: now, reason: settledOutcome.stopReason } : { state: "failed", doing: "", last: crew.brief(settledOutcome.error), ended: now }))
+  boardSeam.settled(agent.id, name, settledOutcome.status, report)
+  if (status == 130 && crew.queuedFor(name)) {
+    return
+  }
+  if (crew.operatorTurn(name)) {
+    return
+  }
+  if (agent.foreground) {
+    crew.settled(agent.id, settledOutcome)
+    return
+  }
+  crew.notify(crewmateTask.crewmateNotification({ taskId: agent.id, description: agent.description, status: settledOutcome.status, error: settledOutcome.error, finalMessage: report, usage: { totalTokens: tokens, toolUses, durationMs: now - began }, toolUseId: agent.toolUseId, outputFile: crew.outputFile(name), envelopeBlock: envelope, stopReason: settledOutcome.stopReason, statusWord: settledOutcome.statusWord, lastCalls: settledOutcome.lastCalls }))
+}

@@ -1,0 +1,1 @@
+const TOOL: tool.Tool = { name: "CrewBoard", description: prompts.CREW_BOARD_PROMPT, schema: prompts.CREW_BOARD_SCHEMA, call: boardImplementation.toolCall, deferred: true, searchHint: prompts.CREW_BOARD_SEARCH_HINT }

@@ -1,0 +1,19 @@
+const CREWMATE_SEAT = "a crewmate"
+
+function crewmateDoctrineFor(seat: string): string {
+  return `<subagent-doctrine>\n${mercuryContract.mercuryCrewmateContract(seat)}\n</subagent-doctrine>`
+}
+
+function buildCrewmateMercurySections(): string[] {
+  let sections = [mercuryContract.MERCURY_CONSTITUTION, crewmateDoctrineFor(CREWMATE_SEAT)]
+  const posture = runtimePosture.getRuntimePostureDoctrineLine()
+  if (posture != null) {
+    sections.push(posture)
+  }
+  return sections
+}
+
+function systemPrompt(agentId: string, name: string, model: string, toolNames: string[]): string[] uses files, shell, clock, random {
+  const prompt = defaultSystemPrompt.enhanceSystemPromptWithEnvDetails(buildCrewmateMercurySections(), model, toolNames, agentId)
+  return prompt.concat([structuredResult.contractLine(), boardSeam.brief(agentId, name)])
+}

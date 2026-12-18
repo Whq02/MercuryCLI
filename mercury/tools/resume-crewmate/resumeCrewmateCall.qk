@@ -1,0 +1,125 @@
+type Input = { to: string, message: string, payloads?: string[], model?: string, effort?: string, interrupt?: bool }
+
+function answer(use: tool.Use, success: bool, message: string): dialog.Part {
+  return dialog.result(use.id, message, !success)
+}
+
+function messageNoticeFor(agentId: string, body: string): string uses files {
+  const name = crew.seatOf(agentId)
+  return `<task-notification>\n${crewFrames.crewElement("task-id", agentId)}\n${crewFrames.crewElement("output-file", crew.outputFile(name))}\n${crewFrames.crewElement("status", "message")}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(prompts.MAIN_AGENT_MESSAGE_SUMMARY))}\n${crewFrames.crewElement("message", body)}\n</task-notification>`
+}
+
+function who(name: string, agentId: string): string {
+  return name == "" ? agentId : `${name} (id ${agentId})`
+}
+
+function endedWords(agentId: string): string {
+  const outcome = crew.outcomeOf(agentId)
+  const name = crew.seatOf(agentId)
+  const agent = crew.agentNamed(name)
+  if (outcome != null && outcome.status == "failed") {
+    return outcome.error == "" ? "failed" : `failed (${outcome.error})`
+  }
+  if (agent != null && agent.status != "") {
+    return agent.status
+  }
+  return outcome == null ? "completed" : outcome.status
+}
+
+function unknown(to: string): string {
+  let running: string[] = []
+  let finished: string[] = []
+  for (const agent of crew.everyAgent()) {
+    if (agent.name == to || agent.id == to || agent.name.toLowerCase() == to.toLowerCase()) {
+      return prompts.resumeKnownAddress(to, agent.id, crew.busy(agent.name) ? "running" : endedWords(agent.id))
+    }
+    if (crew.busy(agent.name)) {
+      running.push(agent.name)
+    } else {
+      finished.push(agent.name)
+    }
+  }
+  if (running.length == 0 && finished.length == 0) {
+    return prompts.resumeNoCrewmates(to)
+  }
+  return prompts.resumeNoneNamed(to, running.join(", "), finished.join(", "))
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const to = input.to.trim()
+  if (to == "") {
+    fail tools.Refused { why: prompts.RESUME_TO_EMPTY }
+  }
+  if (input.message.trim() == "") {
+    fail tools.Refused { why: prompts.RESUME_MESSAGE_EMPTY }
+  }
+  if (input.payloads != null && input.payloads.length > 0) {
+    fail tools.Refused { why: prompts.CREW_PAYLOADS_NOT_YET }
+  }
+  const own = use.seat == "" ? "" : crew.agentOf(use.seat)
+  if (own != "" && (to == own || to == use.seat)) {
+    return answer(use, false, prompts.resumeSelf(to))
+  }
+  if (to.toLowerCase() == boardStore.LEAD) {
+    return answer(use, false, prompts.RESUME_MAIN)
+  }
+  const name = crew.addressed(to)
+  const agent = crew.agentNamed(name)
+  if (agent == null) {
+    return answer(use, false, unknown(to))
+  }
+  if (own != "" && agent.id == own) {
+    return answer(use, false, prompts.resumeSelf(to))
+  }
+  const running = crew.busy(name)
+  if (use.seat != "" && (input.interrupt == true || input.model != null || input.effort != null)) {
+    return answer(use, false, prompts.RESUME_LEAD_ONLY_OVERRIDES)
+  }
+  if (use.seat != "" && !running) {
+    return answer(use, false, prompts.RESUME_LEAD_ONLY)
+  }
+  const named = who(name, agent.id)
+  if (running && input.interrupt != true) {
+    const receipt = boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "ask", input.message), mentions: [agent.id] }, false)
+    if (!receipt.ok) {
+      return answer(use, false, prompts.resumeNotPosted(named, receipt.reason))
+    }
+    boardSeam.dispatchWakes()
+    let overrides: string[] = []
+    if (input.model != null) {
+      overrides.push(`model ${input.model}`)
+    }
+    if (input.effort != null) {
+      overrides.push(`effort ${input.effort}`)
+    }
+    return answer(use, true, prompts.resumePosted(named, receipt.note, overrides.length == 0 ? "" : prompts.resumeOverridesKept(overrides.join(" and "), overrides.length == 1)))
+  }
+  if (input.model != null || input.effort != null) {
+    const kept = crew.current(name)
+    if (kept != null) {
+      const on = callModelRouter.open(input.model ?? kept.on.selector, input.effort ?? kept.wanted) catch (e: callModelRouter.Refused) {
+        return answer(use, false, prompts.resumeUnresumed(named, endedWords(agent.id), callModelRouter.words(e), true))
+      }
+      crew.switched(name, on, input.effort ?? kept.wanted)
+    }
+  }
+  const body = crewFrames.proseForCaller(input.message)
+  const notice = messageNoticeFor(agent.id, body)
+  boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "notice", prompts.resumeDirectWords(input.message)), taskId: agent.id, refs: [{ uri: `mercury://agent/${agent.id}`, digest: hash.sha256Hex(input.message) }] }, true)
+  if (running) {
+    crew.stopping(name, prompts.CREWMATE_CUT_BY_LEAD)
+    crew.enqueue(name, notice)
+    crew.cut(name)
+    return answer(use, true, prompts.resumeResumed(named, "stopped", crew.outputFile(name)))
+  }
+  const ended = endedWords(agent.id)
+  if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(name)) {
+    return answer(use, false, prompts.resumeUnresumed(named, ended, prompts.PAUSE_IN_FORCE, false))
+  }
+  crew.revive(name)
+  crew.begin(name, notice)
+  return answer(use, true, prompts.resumeResumed(named, ended, crew.outputFile(name)))
+}

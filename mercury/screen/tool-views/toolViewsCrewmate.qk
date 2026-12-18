@@ -27,7 +27,7 @@ function renderToolUseTag(input: json.Value, sessionModel: string): string {
 }
 
 function renderToolResultMessage(theme: themeTheme.Theme, input: json.Value, isTranscriptMode: bool, width: int): string[] {
-  const prompt = toolViewsRegistry.field(input, "task")
+  const prompt = toolViewsRegistry.field(input, "prompt")
   let rows = MessageResponse.MessageResponse(LAUNCHED_WORDS, width, 1)
   if (prompt == "") {
     return rows

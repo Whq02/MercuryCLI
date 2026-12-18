@@ -2,6 +2,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   while (true) {
     try {
       crew.parked(session.crew, "")
+      boarded(request)
       const step = makeRequest.makeRequest(target, request, session)
       if (step == "again") {
         continue
@@ -46,6 +47,9 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       crew.spoken(session.crew, request.history)
       const halted = crew.halted(request.seat ?? "")
       let results: dialog.Part[] = []
+      if (!halted) {
+        crew.launching(reply.parts, session.crew)
+      }
       for (const part of reply.parts) {
         if (part.kind == "call") {
           session.model += 1
@@ -54,7 +58,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           } else {
             crew.parked(session.crew, part.name)
             crew.running(session.crew, part)
-            const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : toolExecution.invoke(part, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target, request.model, request.seat ?? "")
+            const result = toolExecution.invoke(part, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target, request.model, request.seat ?? "")
             crew.finished(session.crew, result)
             results.push(result)
             if (part.name == "Browser" && !BrowserTool.manualIn(request.history, results)) {
@@ -69,6 +73,11 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       if (results.length == 0) {
         return 0
       }
+      if ((request.seat ?? "") != "" && structuredResult.yielded(reply.parts, results)) {
+        request.history.push({ role: "user", parts: results, at: clock.now() })
+        crew.spoken(session.crew, request.history)
+        return 0
+      }
       for (const notice of shellTask.taken(request.seat ?? "")) {
         results.push(dialog.text(notice))
       }
@@ -76,6 +85,9 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       const cut = halted || crew.halted(request.seat ?? "")
       if (!cut) {
         results = results.concat(attachmentDrain.drainQueuedCommands(request.seat ?? "", reply.parts.some(part => part.kind == "call" && part.name == "Sleep")))
+      }
+      for (const packet of boardSeam.boundaryParts(request.seat ?? "")) {
+        results.push(dialog.text(packet))
       }
       request.history.push({ role: "user", parts: results, at: clock.now() })
       crew.spoken(session.crew, request.history)
@@ -97,5 +109,15 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       chat.note(`${e.door}.${e.call} was interrupted. Its outcome is unknown; the request was not repeated.`)
       return 1
     }
+  }
+}
+
+function boarded(mut request: dialog.Request) {
+  const last = request.history.length - 1
+  if (last < 0 || request.history[last].role != "user") {
+    return
+  }
+  for (const packet of boardSeam.boundaryParts(request.seat ?? "")) {
+    request.history[last].parts.push(dialog.text(packet))
   }
 }

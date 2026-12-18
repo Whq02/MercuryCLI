@@ -1,0 +1,148 @@
+const LEAD = "main"
+
+function uuid(): string uses random {
+  const digits = "0123456789abcdef"
+  const bytes = random.bytes(16)
+  let out = ""
+  for (let i = 0; i < 16; i += 1) {
+    const b = i == 6 ? (bytes[i] & 15) | 64 : i == 8 ? (bytes[i] & 63) | 128 : bytes[i]
+    if (i == 4 || i == 6 || i == 8 || i == 10) {
+      out += "-"
+    }
+    out += digits[b >> 4]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function opened() uses random {
+  if (boardStore.wave() == "") {
+    boardStore.open(processState.getSessionId(), uuid())
+  }
+}
+
+function agentOf(seat: string): string {
+  return seat == "" ? LEAD : crew.agentOf(seat)
+}
+
+function principal(seat: string): boardStore.Principal {
+  return seat == "" ? { agent: LEAD, name: LEAD } : { agent: crew.agentOf(seat), name: seat }
+}
+
+function wrap(text: string): string {
+  return `<system-reminder>\n${text}\n</system-reminder>`
+}
+
+function emptyPost(clientOpId: string, kind: string, text: string): boardStore.Post {
+  return { clientOpId, kind, text, threadId: "", replyTo: "", corrects: "", taskId: "", about: "", mentions: [], relatedTasks: [], files: [], refs: [], lifecycle: boardStore.noLifecycle() }
+}
+
+function stamp(now: int): string {
+  return dates.format(now) ?? ""
+}
+
+function post(p: boardStore.Principal, input: boardStore.Post, mirror: bool): boardStore.Receipt uses random, clock fails tools.Refused {
+  opened()
+  const now = clock.now()
+  const receipt = boardStore.post(p, input, uuid(), uuid(), now, stamp(now), mirror)
+  if (receipt.ok && !receipt.replay && !mirror) {
+    crew.boardChanged()
+  }
+  return receipt
+}
+
+function notice(agent: string, name: string, kind: "launched" | "joined" | "parked" | "done", text: string, event: string, result: string) uses random, clock {
+  opened()
+  const now = clock.now()
+  try {
+    boardStore.post({ agent, name }, { ...emptyPost(`lifecycle:${kind}:${uuid()}`, "notice", text), lifecycle: { kind, event, result } }, uuid(), uuid(), now, stamp(now), true)
+  } catch (e: tools.Refused) {
+    return
+  }
+  crew.boardChanged()
+}
+
+function boundaryParts(seat: string): string[] {
+  if (boardStore.wave() == "") {
+    return []
+  }
+  const agent = agentOf(seat)
+  const packet = boardStore.boundary(agent, [])
+  if (packet == null) {
+    return []
+  }
+  boardStore.presented(agent, packet.eventIds)
+  return [wrap(packet.text)]
+}
+
+function brief(agent: string, name: string): string uses random {
+  opened()
+  const seats = boardStore.seats()
+  let own: boardStore.Seat = { agent, name, team: "", captain: false, state: "running", wait: null }
+  let peers: boardStore.Seat[] = []
+  for (const seat of seats) {
+    if (seat.agent == agent) {
+      own = seat
+    } else if (seat.agent != LEAD) {
+      peers.push(seat)
+    }
+  }
+  const label = (seat: boardStore.Seat): string => seat.captain ? `[${boardStore.seatName({ name: seat.name, captain: true })}]` : seat.name
+  let others: string[] = []
+  for (const peer of peers) {
+    others.push(peer.team == "" ? label(peer) : `${label(peer)} (${peer.team})`)
+  }
+  const captain = own.team == "" ? "" : boardStore.captain(own.team)
+  let captainName = ""
+  for (const seat of seats) {
+    if (seat.agent == captain) {
+      captainName = seat.name
+    }
+  }
+  const closing = own.captain ? prompts.boardBriefCaptain(own.team) : captainName != "" ? prompts.boardBriefCaptained(captainName) : prompts.BOARD_BRIEF_OWNER
+  return prompts.boardBrief(label(own), own.team, others.join(", "), closing)
+}
+
+function dispatchWakes() uses files, shell, screen, network, clock, random, secrets {
+  for (const wake of boardStore.wakes()) {
+    const seat = crew.seatOf(wake.agent)
+    if (seat == "" || crew.busy(seat) || !boardStore.claim(wake)) {
+      continue
+    }
+    const packet = boardStore.boundary(wake.agent, [])
+    if (packet == null || !packet.eventIds.includes(wake.eventId)) {
+      boardStore.release(wake.agent)
+      continue
+    }
+    boardStore.presented(wake.agent, packet.eventIds)
+    crew.wake(seat, wrap(packet.text))
+  }
+}
+
+function running(agent: string, name: string) uses random, clock {
+  opened()
+  const joined = boardStore.seats().some(seat => seat.agent == agent)
+  boardStore.enroll(agent, name, uuid())
+  boardStore.running(agent)
+  if (!joined) {
+    notice(agent, name, "joined", prompts.BOARD_JOINED, "", "")
+  }
+}
+
+function settled(agent: string, name: string, status: string, report: string) uses random, clock {
+  opened()
+  boardStore.settle(agent, status == "stopped" ? "stopped" : status)
+  notice(agent, name, "parked", report, status, report)
+}
+
+function leadWakeFree(): string {
+  if (boardStore.wave() == "" || !boardStore.leadWakeDue()) {
+    return ""
+  }
+  const packet = boardStore.boundary(LEAD, [])
+  if (packet == null) {
+    return ""
+  }
+  boardStore.presented(LEAD, packet.eventIds)
+  return `${wrap(prompts.BOARD_WAKE_ADVICE)}\n${wrap(packet.text)}`
+}

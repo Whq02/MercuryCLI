@@ -1,0 +1,49 @@
+type Launched = { agentId: string, agentName: string, modelNote: string, outputFile: string, canReadOutputFile: bool, backgroundReason: string }
+
+type Finished = { status: "completed" | "failed", agentId: string, content: string, error: string, totalTokens: int, toolUses: int, durationMs: int, envelope: string, lastCalls: string[] }
+
+function continuationHint(agentId: string, name: string): string {
+  return prompts.crewmateContinuationHint(agentId, name)
+}
+
+function launchedBlock(l: Launched): string {
+  let lines = [prompts.CREWMATE_LAUNCHED_BACKGROUND]
+  if (l.backgroundReason != "") {
+    lines.push(prompts.crewmateForegroundNotKept(l.backgroundReason))
+  }
+  if (l.modelNote != "") {
+    lines.push(l.modelNote)
+  }
+  lines.push(continuationHint(l.agentId, l.agentName))
+  lines.push(prompts.CREWMATE_WORKING_BACKGROUND)
+  if (l.canReadOutputFile) {
+    lines.push(prompts.CREWMATE_DO_NOT_REPEAT)
+    lines.push(prompts.crewmateOutputFile(l.outputFile))
+  } else {
+    lines.push(prompts.CREWMATE_NOTE_AND_STOP)
+  }
+  return lines.join("\n")
+}
+
+function usageBlock(f: Finished): string {
+  return crewFrames.crewElement("usage", `total_tokens: ${f.totalTokens}\ntool_uses: ${f.toolUses}\nduration_ms: ${f.durationMs}`)
+}
+
+function finishedText(f: Finished): string {
+  if (f.status == "failed") {
+    let trailer = [crewFrames.proseForCaller(prompts.crewmateExecutionFailed(f.error == "" ? prompts.UNKNOWN_ERROR : f.error)), prompts.CREWMATE_PARTIAL_WORK, continuationHint(f.agentId, "")]
+    if (f.lastCalls.length > 0) {
+      trailer.push(crewFrames.proseForCaller(prompts.crewmateLastCalls(f.lastCalls)))
+    }
+    trailer.push(usageBlock(f))
+    if (f.envelope != "") {
+      trailer.push(f.envelope)
+    }
+    return `${f.content == "" ? prompts.CREWMATE_FAILED_EMPTY : crewFrames.proseForCaller(f.content)}\n${trailer.join("\n")}`
+  }
+  let trailer = [continuationHint(f.agentId, ""), usageBlock(f)]
+  if (f.envelope != "") {
+    trailer.push(f.envelope)
+  }
+  return `${f.content == "" ? prompts.CREWMATE_FINISHED_EMPTY : crewFrames.proseForCaller(f.content)}\n${trailer.join("\n")}`
+}

@@ -22,7 +22,7 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
   if (!toolViewsRegistry.hasResultView(call.name)) {
     return part.text.trim() == "" ? [] : OutputLine.OutputLine(part.text, verbose, -1, width)
   }
-  if (call.name == "launch") {
+  if (call.name == "Crewmate") {
     return toolViewsCrewmate.renderToolResultMessage(theme, input, isTranscriptMode, width)
   }
   if (output == null) {

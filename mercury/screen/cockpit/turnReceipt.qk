@@ -177,7 +177,7 @@ function countDelegatedResult(mut c: TurnReceiptCounts, call: dialog.Part, resul
     return false
   }
   const r = result.toolUseResult
-  if (call.name != "launch" && wirecore.text(r, "agentId") == "") {
+  if (call.name != "Crewmate" && wirecore.text(r, "agentId") == "") {
     return false
   }
   c.agents += 1
