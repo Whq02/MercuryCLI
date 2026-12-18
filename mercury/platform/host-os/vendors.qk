@@ -49,19 +49,6 @@ function editorCliCandidates(): EditorCandidates uses files {
   return { candidates, execShell: false }
 }
 
-function blenderUserConfigBase(version: string, home: string): string uses files, shell {
-  const platform = files.system()
-  if (platform == "macos") {
-    return joinAll(platform, [home, "Library", "Application Support", "Blender", version])
-  }
-  if (platform == "windows") {
-    const appData = envOf("APPDATA")
-    return joinAll(platform, [appData != "" ? appData : joinAll(platform, [home, "AppData", "Roaming"]), "Blender Foundation", "Blender", version])
-  }
-  const config = envOf("XDG_CONFIG_HOME")
-  return joinAll(platform, [config != "" ? config : joinAll(platform, [home, ".config"]), "blender", version])
-}
-
 function browserDiscoveryCandidates(family: BrowserFamily, platform: string): BrowserCandidates {
   if (platform == "macos") {
     return { kind: "paths", candidates: family.darwin }
@@ -78,61 +65,6 @@ function ollamaFixedPlaces(home: string, platform: string): OllamaPlaces {
 
 function ollamaWindowsExeCandidate(windowsExePath: string, platform: string): string | null {
   return platform == "windows" ? windowsExePath : null
-}
-
-function godotWellKnownRootsForPlatform(platform: string): string[] uses shell {
-  let roots: string[] = []
-  function add(parts: string[]) {
-    if (parts.some(p => p == "")) {
-      return
-    }
-    const root = joinAll(platform, parts)
-    if (!roots.includes(root)) {
-      roots.push(root)
-    }
-  }
-  if (platform == "windows") {
-    const home = envOf("USERPROFILE")
-    const scoop = envOf("SCOOP") != "" ? envOf("SCOOP") : home != "" ? joinAll(platform, [home, "scoop"]) : ""
-    const chocolatey = envOf("ChocolateyInstall") != "" ? envOf("ChocolateyInstall") : envOf("ProgramData") != "" ? joinAll(platform, [envOf("ProgramData"), "chocolatey"]) : ""
-    add([envOf("LOCALAPPDATA"), "Programs", "Godot"])
-    add([envOf("ProgramFiles"), "Godot"])
-    add([envOf("ProgramFiles(x86)"), "Godot"])
-    add([envOf("ProgramFiles(x86)"), "Steam", "steamapps", "common", "Godot Engine"])
-    add([envOf("ProgramFiles"), "Steam", "steamapps", "common", "Godot Engine"])
-    add([envOf("LOCALAPPDATA"), "Microsoft", "WinGet", "Links"])
-    add([envOf("LOCALAPPDATA"), "Microsoft", "WinGet", "Packages"])
-    add([scoop, "shims"])
-    add([scoop, "apps", "godot", "current"])
-    add([chocolatey, "bin"])
-    return roots
-  }
-  const home = envOf("HOME")
-  if (platform == "macos") {
-    add(["/Applications"])
-    add([home, "Applications"])
-    add([home, "Library", "Application Support", "Steam", "steamapps", "common", "Godot Engine"])
-    add(["/opt/homebrew/bin"])
-    add(["/usr/local/bin"])
-    return roots
-  }
-  add([home, ".local", "bin"])
-  add(["/usr/local/bin"])
-  add(["/usr/bin"])
-  add(["/var/lib/flatpak/exports/bin"])
-  add([home, ".local", "share", "flatpak", "exports", "bin"])
-  add([home, ".steam", "steam", "steamapps", "common", "Godot Engine"])
-  add([home, ".local", "share", "Steam", "steamapps", "common", "Godot Engine"])
-  add([home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam", "steamapps", "common", "Godot Engine"])
-  return roots
-}
-
-function isWinGetGodotPackageDir(lowerName: string, platform: string): bool {
-  return platform == "windows" && lowerName.startsWith("godotengine.")
-}
-
-function godotBinaryNeedsExeSuffix(lowerName: string, platform: string): bool {
-  return platform == "windows" && !lowerName.endsWith(".exe")
 }
 
 function asepriteSteamInstallCandidates(platform: string): string[] uses files, shell {
@@ -161,33 +93,6 @@ function asepriteWindowsInstallCandidates(platform: string): AsepriteWindowsInst
     { candidate: joinAll(platform, [pf86, "Aseprite", "Aseprite.exe"]), source: "program-files" },
     { candidate: joinAll(platform, [localAppData, "itch", "apps", "aseprite", "Aseprite.exe"]), source: "itch" }
   ]
-}
-
-function blenderProgramFilesRoot(platform: string): string | null uses shell {
-  if (platform != "windows") {
-    return null
-  }
-  return joinAll(platform, [envOf("ProgramFiles") != "" ? envOf("ProgramFiles") : "C:\\Program Files", "Blender Foundation"])
-}
-
-function unityHubEditorRoots(platform: string): string[] uses files, shell {
-  if (platform == "macos") {
-    return ["/Applications/Unity/Hub/Editor"]
-  }
-  if (platform == "windows") {
-    return [joinAll(platform, [envOf("ProgramFiles") != "" ? envOf("ProgramFiles") : "C:\\Program Files", "Unity", "Hub", "Editor"])]
-  }
-  return [joinAll(platform, [filesPath.homedir(), "Unity", "Hub", "Editor"])]
-}
-
-function unityEditorExecutablePath(versionDir: string, platform: string): string {
-  if (platform == "macos") {
-    return joinAll(platform, [versionDir, "Unity.app", "Contents", "MacOS", "Unity"])
-  }
-  if (platform == "windows") {
-    return joinAll(platform, [versionDir, "Editor", "Unity.exe"])
-  }
-  return joinAll(platform, [versionDir, "Editor", "Unity"])
 }
 
 function agyProgramName(platform: string): string {

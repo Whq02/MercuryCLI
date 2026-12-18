@@ -6,7 +6,6 @@ const COMMANDS: commandLine.Term[] = [
   { term: "daemon [subcommand]", words: "The background process that hosts your sessions and runs scheduled jobs (the daemon): run | status | stop | restart" },
   { term: "extension-api [options]", words: "JSON operations for external programs", waits: "integrations/extensions" },
   { term: "extensions", words: "Install extensions and manage their sources" },
-  { term: "godot [verb] [args...]", words: "Godot engine jobs, each on a copy of the project taken the moment the job is submitted (a frozen project): run | check | capture | frames | profile | tour | jobs | cancel | result", waits: "integrations/godot" },
   { term: "health [options] [topic]", words: "Check the installation health: configured MCP servers are validated WITHOUT starting them; `health processes` lists Mercury's own processes as JSON" },
   { term: "help [command...]", words: "Show help: this page, or one command's page (help mcp serve reaches a sub-command)" },
   { term: "host [subcommand]", words: "Run a model on one of your computers: start | status | stop | restart | logs | uninstall | add | remove | recipes", waits: "commands/host" },

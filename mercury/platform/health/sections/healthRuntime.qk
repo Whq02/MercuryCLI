@@ -11,7 +11,6 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     { id: "media", label: "Local media", run: () => localMedia() },
     healthReport.waitsFor("lsp", "IDE-hands (LspRead)", "integrations/lsp/lspManager.ts"),
     healthReport.waitsFor("editor-door", "Editor door", "integrations/ide/editorDoor.ts"),
-    { id: "vulcan", label: "Godot control (VULCAN)", run: () => vulcan() },
     healthReport.waitsFor("substrate", "Substrate & trace", "platform/observability/invocationTrace.ts"),
     { id: "resources", label: "Device headroom", run: () => resources() },
     { id: "box-lock", label: "Box lock", run: () => boxLockRow() },
@@ -40,14 +39,6 @@ function localMedia(): healthReport.CheckResult uses files, shell {
     return { status: "off", evidence: "off" }
   }
   return { status: "info", evidence: "on" }
-}
-
-function vulcan(): healthReport.CheckResult uses shell {
-  const armed = shell.env("MERCURY_GODOT_TOOLS") ?? ""
-  if (armed == "") {
-    return { status: "off", evidence: "MERCURY_GODOT_TOOLS unset \u{2014} the Godot control surface is disabled (arm it in the boot menu, miscellaneous)" }
-  }
-  return { status: "info", evidence: `MERCURY_GODOT_TOOLS=${armed}` }
 }
 
 function resources(): healthReport.CheckResult uses files, shell {

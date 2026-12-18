@@ -376,10 +376,6 @@ const BAZEL = regex.compile("\\bbazel\\s+(test|build)\\b", "i")
 const RAKE = regex.compile("\\brake\\s+(test|spec)\\b", "i")
 const MIX = regex.compile("\\bmix\\s+test\\b", "i")
 const TOX = regex.compile("\\btox\\b(?!\\S)", "i")
-const GODOT = regex.compile("\\bgodot[\\w.-]*(\\s|$)", "i")
-const GODOT_SCRIPT = regex.compile("(?:--script|-s)\\s+(\\S+)", "i")
-const GODOT_HEADLESS = regex.compile("--headless\\b", "i")
-const GODOT_CHECK = regex.compile("--check-only\\b|--validate-only\\b", "i")
 const GREEN_GATE = regex.compile("\\bgreen-?gate\\b", "i")
 const SHELL_SCRIPT = regex.compile("^\\s*(?:bash|sh)\\s+(\\S*(?:test|check|verify|gate|suite|ci|lint)\\S*)", "i")
 const LOCAL_SCRIPT = regex.compile("^\\s*(\\./\\S*(?:test|check|verify|gate|suite|ci|lint)\\S*)", "i")
@@ -659,9 +655,6 @@ function workspaceVerifiable(cwd: string, owner: string | null): bool uses files
     verdict = projectGates.loadDeclaredGates(cwd).length > 0
   } catch (e: projectGates.GatesUnreadable) {
     debugLog.logForDebugging(`[verify] declared gates unreadable in ${cwd}, so they are not counted: ${e.message}`, "warn")
-  }
-  if (!verdict && has(cwd, "project.godot")) {
-    verdict = true
   }
   if (!verdict && has(cwd, "package.json")) {
     try {
@@ -944,15 +937,6 @@ function classifyVerifySegment(segment: string, cwd: string | null): VerifyClass
   }
   if (regex.test(TOX, c)) {
     return { scope: "test", coverage: "tox" }
-  }
-  if (regex.test(GODOT, c)) {
-    const script = firstGroup(GODOT_SCRIPT, c, 1)
-    if (regex.test(GODOT_HEADLESS, c) && script != "") {
-      return { scope: "test", coverage: `godot headless ${script}` }
-    }
-    if (regex.test(GODOT_CHECK, c)) {
-      return { scope: "check", coverage: "godot parse check" }
-    }
   }
   if (regex.test(GREEN_GATE, c)) {
     return { scope: "check", coverage: "green-gate runner" }
