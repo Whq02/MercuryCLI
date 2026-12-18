@@ -250,6 +250,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   let busy: busyRetry.BusyRetryLadder | null = null
   let consecutive529Errors = 0
   let emptyStreamEnds = 0
+  let afterHeaders: streamFaultPolicy.StreamCutLadder | null = null
   const startedAtMs = clock.now()
   let attempt = 1
   while (true) {
@@ -272,6 +273,21 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
         return reply
       }
       const provider = routeLaw.providerDisplayName(target.family)
+      if (fault.code == "read-failed") {
+        let ladder = afterHeaders ?? streamFaultPolicy.openAfterHeadersCutLadder()
+        const capMs = recoveryBudget.recoveryBudgetMs()
+        const bounded = capMs < recoveryBudget.UNBOUNDED
+        const step = streamFaultPolicy.nextStreamCutStep(ladder, bounded ? capMs - (clock.now() - startedAtMs) : capMs, bounded, spread())
+        afterHeaders = ladder
+        if (step == null) {
+          return { ...reply, fault: { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${streamIdleBudget.streamReconnectSpentLine(provider, null)}` } }
+        }
+        notice({ ...fault, message: streamIdleBudget.streamReconnectingLine(step.attempt, step.of, null) }, step.waitMs, step.attempt, step.of, show, request)
+        if (!paused(step.waitMs, request)) {
+          return reply
+        }
+        continue
+      }
       emptyStreamEnds += 1
       if (emptyStreamEnds >= emptyStreamRetry.EMPTY_STREAM_TRIES) {
         return { ...reply, fault: { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${emptyStreamRetry.emptyStreamSpentWords(provider, clock.now() - startedAtMs, emptyStreamRetry.EMPTY_STREAM_TRIES, false)} \u{2014} ${emptyStreamRetry.EMPTY_CLOSE_DETAIL}; try again shortly` } }

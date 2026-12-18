@@ -253,7 +253,8 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   if (p.done && !s.done) {
     s.done = true
     if (p.error != "") {
-      const fault = wirefault.transport(s.head ? "cut_off" : p.error)
+      const cut = wirefault.transport("cut_off")
+      const fault: dialog.Fault = s.head ? { ...cut, code: "read-failed" } : wirefault.transport(p.error)
       s.fault = fault
       out.push(failure(fault))
     }
