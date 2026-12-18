@@ -22,13 +22,13 @@ function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
 function again(t: schema.Tree, read: schema.Tree, meter: times.Meter): Turn {
   const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
   let next = t
-  if (!t.lexed && read.kept.length == read.files.length) {
+  if (t.lexed == 0 && read.kept.length >= t.files.length) {
     next.kept = read.kept
-    next.words = read.words
-    next.homes = read.homes
-    next.slots = read.slots
+    next.words = read.readWords
+    next.homes = read.readHomes
+    next.slots = read.readSlots
     next.first = read.first
-    next.lexed = true
+    next.lexed = t.files.length
   }
   return { front: { program: nothing, error: "", lacks: "", claims: false, meter: meter, doors: [] }, again: next, more: true }
 }
@@ -54,6 +54,11 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     times.mark(timing, "read")
   }
   tree.skimming = false
+  if (tree.lexed == 0) {
+    tree.readWords = tree.words
+    tree.readSlots = tree.slots
+    tree.readHomes = tree.homes
+  }
   if (!tree.whole && (tree.error != "" || led)) {
     let next = t
     next.whole = true
@@ -161,7 +166,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
         const added = b.inferred.get(site)
         const held = next.inferred.get(site)
         if (added != null) {
-          next.inferred.set(site, held == null ? added : `${held} or ${added}`)
+          next.inferred.set(site, syntax.sorted(syntax.members(held == null ? added : `${held} or ${added}`)).join(" or "))
         }
       }
     }

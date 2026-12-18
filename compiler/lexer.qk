@@ -4,7 +4,7 @@ const BUCKETS = 4096
 
 function begin(mut t: schema.Tree, unit: int) {
   t.start = unit == 0 ? 0 : t.starts[unit - 1] + t.files[unit - 1].text.length + 1
-  if (unit == 0 && !t.lexed) {
+  if (unit == 0 && t.lexed == 0) {
     for (let c = 0; c < 256; c += 1) {
       t.first.push(word(c) ? -1 : c == 32 || c == 10 || c == 9 || c == 13 ? -2 : c == 34 || c == 39 || c == 96 ? -3 : 0)
     }
@@ -28,7 +28,7 @@ function begin(mut t: schema.Tree, unit: int) {
   t.ready = 0
   t.resume = 0
   t.pos = 0
-  if (t.lexed) {
+  if (unit < t.lexed) {
     t.tokens = t.kept[unit]
     t.ready = t.tokens.length
     t.resume = -1
@@ -63,7 +63,7 @@ function ensure(mut t: schema.Tree, through: int) {
 
 function finish(mut t: schema.Tree) {
   ensure(t, t.src.length)
-  if (!t.lexed) {
+  if (t.lexed == 0) {
     let read = t.tokens.slice(0, t.ready)
     for (let k = 0; k < t.mended.length; k += 2) {
       read[t.mended[k]] = t.mended[k + 1]
