@@ -35,6 +35,10 @@ function failed(use: Use, text: string): dialog.Part {
   return dialog.result(use.id, text, true)
 }
 
+function effect(outcome: dialog.ToolEffectOutcome, operation: string, changedPaths: string[], result: string, startedAt: int): dialog.ToolEffect uses clock {
+  return { outcome, operation, changedPaths, evidence: result.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() }
+}
+
 function describe(t: Tool, model: string): string uses files, shell, clock fails FileError | ShellError {
   const promptFor = t.promptFor
   if (promptFor != null) {

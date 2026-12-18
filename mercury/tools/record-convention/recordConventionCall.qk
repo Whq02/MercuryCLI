@@ -8,11 +8,12 @@ function pathOf(result: projectInstructionWriter.CaptureResult): string {
   }
 }
 
-function recordConventionCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell fails tools.Refused {
+function recordConventionCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: prompts.FIELDS }
   }
   const rule = tools.field(given.map, "rule")
+  const startedAt = clock.now()
   const replaces = given.map.get("replaces")
   const result = projectInstructionWriter.captureProjectInstruction(filesCwd.getCwd(use.seat), rule, replaces != null && replaces.kind == "string" ? replaces.string : null) catch (e: NotFound | Denied) {
     fail tools.Refused { why: prompts.cannotWrite(e.path) }
@@ -25,5 +26,6 @@ function recordConventionCall(given: json.Value, use: tool.Use): dialog.Part use
     out.set("path", tasks.words(path))
   }
   out.set("detail", tasks.words(detail))
-  return { kind: "result", id: use.id, text: detail, failed: false, toolUseResult: { kind: "map", map: out } }
+  const wrote = result.action == "recorded" || result.action == "updated"
+  return { kind: "result", id: use.id, text: detail, failed: false, toolUseResult: { kind: "map", map: out }, effect: { outcome: wrote ? "succeeded" : "no-change", operation: "file.convention", changedPaths: wrote && path != "" ? [path] : [], evidence: detail, startedAt, completedAt: clock.now() } }
 }

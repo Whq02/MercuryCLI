@@ -14,6 +14,7 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
   if (refusal != "") {
     return tool.failed(use, prompts.toolUseError(refusal))
   }
+  const startedAt = clock.now()
   const cwd = filesCwd.getCwd(use.seat)
   const allowed = toolExecution.liveAllowed(use.allowed, use.seat)
   for (const ask of debugCall.asks(input, given, cwd)) {
@@ -34,7 +35,13 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
   if (answer.debuggee != "") {
     output.set("debuggee", answer.debuggee)
   }
-  return { kind: "result", id: use.id, text: answer.result, failed: answer.outcome == "failed", toolUseResult: output }
+  let effect = tool.effect(answer.outcome == "failed" ? "failed" : answer.outcome == "no-change" ? "no-change" : answer.outcome == "indeterminate" ? "indeterminate" : "succeeded", `debug.${input.op}`, [], answer.result, startedAt)
+  if (answer.debuggee != "") {
+    let details: Map<string, json.Value> = new Map()
+    details.set("debuggee", answer.debuggee)
+    effect = { ...effect, details: { kind: "map", map: details } }
+  }
+  return { kind: "result", id: use.id, text: answer.result, failed: answer.outcome == "failed", toolUseResult: output, effect }
 }
 
 
