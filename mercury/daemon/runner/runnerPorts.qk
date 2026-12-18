@@ -137,6 +137,10 @@ door function withdraw(id: string): Queued | null {
   return null
 }
 
+door function dropNotificationsCarrying(words: string[]) {
+  live.queue = live.queue.filter(item => item.kind != "notification" || !words.some(said => item.text.includes(said)))
+}
+
 door function dequeue(): Queued | null {
   if (live.inFlight || live.queue.length == 0) {
     return null

@@ -1,0 +1,52 @@
+const QUIET_SWEEP_MS = 1000
+
+let nextSweepAt = 0
+
+door function due(now: int): bool {
+  return now >= nextSweepAt
+}
+
+door function after(at: int) {
+  nextSweepAt = at
+}
+
+function recipientOf(agentId: string): idleNudge.NoticeRecipientState {
+  if (agentId != unreadLedger.MAIN_THREAD_AGENT) {
+    const agent = crew.agentNamed(crew.seatOf(agentId))
+    return idleNudge.crewmateRecipientState(agent == null ? null : agent.status, false, null)
+  }
+  const live = runnerPorts.state()
+  if (live.exitCode >= 0) {
+    return { state: "gone", why: "the session is shutting down" }
+  }
+  if (live.inputClosed) {
+    return { state: "gone", why: "the session's input closed" }
+  }
+  return live.awaitingClaim || live.inFlight ? { state: "busy" } : { state: "idle" }
+}
+
+function wakeOf(agentId: string, notices: unreadLedger.NoticeRecord[]): bool uses clock {
+  if (agentId != unreadLedger.MAIN_THREAD_AGENT) {
+    return false
+  }
+  let first = clock.now()
+  for (const notice of notices) {
+    first = min(first, notice.deliveredAtMs)
+  }
+  const words = idleNudge.nudgeWords(notices, clock.now() - first, null)
+  runnerPorts.enqueue({ id: "", kind: "notification", text: words, parts: [dialog.text(words)], priority: "later" })
+  return true
+}
+
+function discardOf(notices: unreadLedger.NoticeRecord[]) {
+  runnerPorts.dropNotificationsCarrying(notices.map(notice => notice.words))
+}
+
+function nudgeWhenIdle() uses files, shell, clock, random, screen {
+  const now = clock.now()
+  if (!due(now)) {
+    return
+  }
+  const receipt = idleNudge.sweep({ recipient: recipientOf, wake: wakeOf, discard: discardOf })
+  after(clock.now() + (receipt.nextInMs ?? QUIET_SWEEP_MS))
+}
