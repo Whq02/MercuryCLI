@@ -95,3 +95,23 @@ function hookMatchValue(event: string, payload: Map<string, json.Value>): string
   }
   return null
 }
+
+const HOOK_ANSWER_FIELD_SCHEMAS: [string, string][] = [
+  ["block", "{\"description\":\"The moment is blocked with these words; the model reads them\",\"type\":\"string\"}"],
+  ["stop", "{\"description\":\"The whole turn ends now; the operator reads the words\",\"type\":\"string\"}"],
+  ["context", "{\"description\":\"Words the model reads at this moment\",\"type\":\"string\"}"],
+  ["notice", "{\"description\":\"One line the operator reads, saved in the session\",\"type\":\"string\"}"],
+  ["permission", "{\"description\":\"allow: no ask (a deny rule still denies); ask: the operator is asked; a deny is block\",\"type\":\"string\",\"enum\":[\"allow\",\"ask\"]}"],
+  ["input", "{\"description\":\"The input the tool runs with instead\",\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{}}"],
+  ["output", "{\"description\":\"What the model sees as the result instead\"}"],
+  ["rules", "{\"description\":\"Permission updates applied with the allow\",\"type\":\"array\",\"items\":{\"oneOf\":[{\"type\":\"object\",\"properties\":{\"type\":{\"type\":\"string\",\"const\":\"addRules\"},\"rules\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"toolName\":{\"type\":\"string\"},\"ruleContent\":{\"type\":\"string\"}},\"required\":[\"toolName\"],\"additionalProperties\":false}},\"behavior\":{\"type\":\"string\",\"enum\":[\"allow\",\"deny\",\"ask\"]},\"destination\":{\"type\":\"string\",\"enum\":[\"userSettings\",\"projectSettings\",\"localSettings\",\"session\",\"cliArg\"]}},\"required\":[\"type\",\"rules\",\"behavior\",\"destination\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"type\":{\"type\":\"string\",\"const\":\"replaceRules\"},\"rules\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"toolName\":{\"type\":\"string\"},\"ruleContent\":{\"type\":\"string\"}},\"required\":[\"toolName\"],\"additionalProperties\":false}},\"behavior\":{\"type\":\"string\",\"enum\":[\"allow\",\"deny\",\"ask\"]},\"destination\":{\"type\":\"string\",\"enum\":[\"userSettings\",\"projectSettings\",\"localSettings\",\"session\",\"cliArg\"]}},\"required\":[\"type\",\"rules\",\"behavior\",\"destination\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"type\":{\"type\":\"string\",\"const\":\"removeRules\"},\"rules\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"toolName\":{\"type\":\"string\"},\"ruleContent\":{\"type\":\"string\"}},\"required\":[\"toolName\"],\"additionalProperties\":false}},\"behavior\":{\"type\":\"string\",\"enum\":[\"allow\",\"deny\",\"ask\"]},\"destination\":{\"type\":\"string\",\"enum\":[\"userSettings\",\"projectSettings\",\"localSettings\",\"session\",\"cliArg\"]}},\"required\":[\"type\",\"rules\",\"behavior\",\"destination\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"type\":{\"type\":\"string\",\"const\":\"setMode\"},\"mode\":{\"type\":\"string\",\"enum\":[\"default\",\"dontAsk\",\"sovereign\"]},\"destination\":{\"type\":\"string\",\"enum\":[\"userSettings\",\"projectSettings\",\"localSettings\",\"session\",\"cliArg\"]}},\"required\":[\"type\",\"mode\",\"destination\"],\"additionalProperties\":false}]}}"],
+  ["instructions", "{\"description\":\"Guidance appended to the summariser's\",\"type\":\"string\"}"],
+  ["prompt", "{\"description\":\"The session's first prompt\",\"type\":\"string\"}"],
+  ["watch", "{\"description\":\"The files to watch, replacing the list\",\"type\":\"array\",\"items\":{\"type\":\"string\"}}"],
+]
+
+function hookAnswerJsonSchema(event: string): string {
+  const answers = hookAnswerFieldsOf(event)
+  const properties = HOOK_ANSWER_FIELD_SCHEMAS.filter(pair => answers.includes(pair[0])).map(pair => `${json.stringify(pair[0])}:${pair[1]}`)
+  return `{"type":"object","properties":{${properties.join(",")}},"additionalProperties":false}`
+}

@@ -264,7 +264,7 @@ function settleAskObligation(ask: PendingAsk, kind: obligations.ObligationSettle
   }
 }
 
-function publishAsksFor(sessionId: string, left: seatProjections.SessionAskSettlementV1[]) uses files, shell, clock, random, screen {
+function publishAsksFor(sessionId: string, left: seatProjections.SessionAskSettlementV1[]) uses files, shell, clock, random, screen, network, secrets {
   if (sessionId.startsWith("folder:")) {
     return
   }
@@ -324,7 +324,7 @@ function publishAsksFor(sessionId: string, left: seatProjections.SessionAskSettl
   sessionStateHooks.noteSessionAsking(sessionId, asks.length > 0 || cloudSeatAsks.length > 0, concourseStore.readSessionWorkers())
 }
 
-function retireWorkerAsks(short: string, cause: string): string[] uses files, shell, clock, random, screen {
+function retireWorkerAsks(short: string, cause: string): string[] uses files, shell, clock, random, screen, network, secrets {
   let retiredIds: string[] = []
   let sessions: Map<string, seatProjections.SessionAskSettlementV1[]> = new Map()
   const now = clock.now()
@@ -360,7 +360,7 @@ function sessionsWithNamedAsks(): string[] {
   return sessions
 }
 
-function withdrawAsksNoRunnerHolds(heldByAnEarlierDaemon: (sessionId: string) => bool): string[] uses files, shell, clock, random, screen {
+function withdrawAsksNoRunnerHolds(heldByAnEarlierDaemon: (sessionId: string) => bool): string[] uses files, shell, clock, random, screen, network, secrets {
   let named: string[] = []
   let names: string[] = []
   try {
@@ -381,7 +381,7 @@ function withdrawAsksNoRunnerHolds(heldByAnEarlierDaemon: (sessionId: string) =>
   return named
 }
 
-function settleUnanswered(ask: PendingAsk, cause: "expired" | "evicted") uses files, shell, clock, random, screen {
+function settleUnanswered(ask: PendingAsk, cause: "expired" | "evicted") uses files, shell, clock, random, screen, network, secrets {
   const by = cause == "expired" ? sessionVerbs.ASK_LEFT_BY_TIMEOUT : sessionVerbs.ASK_LEFT_BY_NOBODY
   if (settled(ask.requestId, denial(expiredAskDenialMessage(ask.toolName, ask.limitMs, cause), by, false)) == null) {
     return
@@ -392,7 +392,7 @@ function settleUnanswered(ask: PendingAsk, cause: "expired" | "evicted") uses fi
   settleAskObligation(ask, "withdrawn", cause == "expired" ? `daemon: ${askClock.askExpiredCause(ask.limitMs)}` : "daemon: dropped unanswered (parked-ask table full)", null)
 }
 
-function evictOldest() uses files, shell, clock, random, screen {
+function evictOldest() uses files, shell, clock, random, screen, network, secrets {
   if (pendingCount() < MAX_PENDING) {
     return
   }
@@ -414,7 +414,7 @@ function denyUnattended(requestId: string, short: string, rec: concourseRecord.C
   return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, NO_CLIENT_ATTACHED_CAUSE), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
 }
 
-function onWorkerAskWithdrawn(requestId: string, cause: string | null) uses files, shell, clock, random, screen {
+function onWorkerAskWithdrawn(requestId: string, cause: string | null) uses files, shell, clock, random, screen, network, secrets {
   const found = held(requestId)
   if (found == null || found.gitInit) {
     return
@@ -526,7 +526,7 @@ function holdWorkerAsk(short: string, params: json.Value, wireId: int): json.Val
   }
 }
 
-function mintGitInitAsk(folder: string): GitInitMint uses files, shell, clock, random, screen {
+function mintGitInitAsk(folder: string): GitInitMint uses files, shell, clock, random, screen, network, secrets {
   const refusal = projectBoundary.gitInitRefusal(folder)
   if (refusal != null) {
     debugLog.logForDebugging(`[daemon] git-init ask not minted for ${folder}: ${refusal.words}`, "debug")
@@ -715,7 +715,7 @@ function holdCloudSeatAsk(short: string, params: json.Value, wireId: int): json.
   }
 }
 
-function answerCloudSeatAsk(requestId: string, allow: bool, by: string, sessionId: string | null): AskOutcome uses files, shell, clock, random, screen {
+function answerCloudSeatAsk(requestId: string, allow: bool, by: string, sessionId: string | null): AskOutcome uses files, shell, clock, random, screen, network, secrets {
   const ask = heldCloudSeat(requestId)
   if (ask == null) {
     return { outcome: "noop", detail: `cloud-seat ask ${requestId} is no longer pending` }

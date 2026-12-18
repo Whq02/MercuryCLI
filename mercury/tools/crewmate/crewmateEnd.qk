@@ -13,7 +13,7 @@ function stepsOfRun(history: dialog.Turn[], began: int): int {
   return history.filter(turn => turn.role == "assistant" && (turn.at ?? 0) >= began).length
 }
 
-function fireCrewmateEnd(name: string, agent: crew.Agent, outcome: crew.Outcome, history: dialog.Turn[], began: int, now: int) uses files, shell, clock, random, screen {
+function fireCrewmateEnd(name: string, agent: crew.Agent, outcome: crew.Outcome, history: dialog.Turn[], began: int, now: int) uses files, shell, clock, random, screen, network, secrets {
   const usage = vocabulary.usageOf(usageOfRun(history, began))
   const answer = outcome.status == "completed" ? outcome.report : ""
   const interrupted = outcome.status == "stopped"

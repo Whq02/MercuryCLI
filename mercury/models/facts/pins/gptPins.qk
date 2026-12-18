@@ -2,6 +2,8 @@ const GPT_SERVED_WINDOW_SUFFIX = "[served]"
 const CONVENTION_WIRE_EFFORT = "high"
 const WIRE_EFFORT_WORDS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 
+const WIRE_EFFORT_RANK: Map<string, int> = { none: 0, minimal: 1, low: 2, medium: 3, high: 4, xhigh: 5, max: 6 }
+
 type GptModelIdentity = { family: "gpt", major: int, minor: int, variant: string, canonicalId: string, unparsed: bool }
 
 type PromptCache = { instructions: "after-input", key: "accounting", source: string }

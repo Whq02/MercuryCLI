@@ -81,7 +81,7 @@ door function disposeFileChangedWatcher() {
   generation += 1
 }
 
-door function keep(): int uses files, shell, clock, random, screen {
+door function keep(): int uses files, shell, clock, random, screen, network, secrets {
   return jobs.kept(spawn watchLoop())
 }
 
@@ -126,7 +126,7 @@ function changeWords(event: string): string {
   }
 }
 
-function handleWatchEvent(event: string, path: string, watchedPaths: string[]) uses files, shell, clock, random, screen {
+function handleWatchEvent(event: string, path: string, watchedPaths: string[]) uses files, shell, clock, random, screen, network, secrets {
   const style = filesPath.style()
   const known = watchedPaths.includes(path) || watchedPaths.some(watched => paths.basename(style, watched) == paths.basename(style, path))
   if (!known) {
@@ -222,7 +222,7 @@ function stopArms(arms: Arm[]) uses files {
   }
 }
 
-function watchLoop(): int uses files, shell, clock, random, screen {
+function watchLoop(): int uses files, shell, clock, random, screen, network, secrets {
   const style = filesPath.style()
   let seen = -1
   let arms: Arm[] = []
@@ -315,14 +315,14 @@ function watchLoop(): int uses files, shell, clock, random, screen {
   }
 }
 
-function queueRestart() uses files, shell, clock, random, screen {
+function queueRestart() uses files, shell, clock, random, screen, network, secrets {
   bump()
   if (claimWatching()) {
     keep()
   }
 }
 
-function initializeFileChangedWatcher(cwd: string) uses files, shell, clock, random, screen {
+function initializeFileChangedWatcher(cwd: string) uses files, shell, clock, random, screen, network, secrets {
   if (!claim(cwd)) {
     return
   }
@@ -337,7 +337,7 @@ function initializeFileChangedWatcher(cwd: string) uses files, shell, clock, ran
   }
 }
 
-function updateWatchPaths(paths: string[]) uses files, shell, clock, random, screen {
+function updateWatchPaths(paths: string[]) uses files, shell, clock, random, screen, network, secrets {
   if (!setDynamic(paths)) {
     return
   }

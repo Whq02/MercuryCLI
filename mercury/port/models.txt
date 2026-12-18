@@ -663,3 +663,4 @@ src/models/roads/workloadContext.ts -> mercury/models/roads/workloadContext.qk (
 src/models/roads/openai/streamCutForensics.ts -> mercury/models/roads/openai/streamCutForensics.qk (the tally is transport/driver.qk's; the line is logged by attemptSettle.settledCut, and the detail waits for a fault row that carries error details)
 src/models/roads/slotSwitchReceipt.ts -> mercury/screen/composer/composerModelDoorsParts.qk (folded: paintSlotSwitchReceipt)
 src/models/roads/slotSwitchReceipt.ts -> mercury/models/roads/slotSwitchReceipt.qk (the receipt rides the seat receipts the focused chat draws)
+src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk (labelCallFor's pick on a road waits for providerFrontier labelModelOnRoute)

@@ -95,6 +95,7 @@ type Request = {
   systemText?: SystemText,
   chatSystem?: ChatSystem,
   strictTool?: StrictAsk,
+  outputFormat?: string,
   toolChoice?: string,
   nativeWebSearch?: NativeWebSearch,
   toolChoiceWire?: string,
