@@ -220,7 +220,7 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   return entry
 }
 
-function said(mut chain: Chain, at: int | null, blocks: json.Value[], mut out: Map<string, json.Value>[], origin: json.Value) uses random {
+function said(mut chain: Chain, at: int | null, blocks: json.Value[], mut out: Map<string, json.Value>[], origin: json.Value, mut id: string) uses random {
   if (blocks.length == 0) {
     return
   }
@@ -230,7 +230,11 @@ function said(mut chain: Chain, at: int | null, blocks: json.Value[], mut out: M
   if (origin != null) {
     extra.set("origin", origin)
   }
-  out.push(userEntry(chain, at, only && first != null ? first.get("text") : entryCodec.list(blocks), extra))
+  let entry = annotated(chain, at, id == "" ? mint() : id, extra)
+  id = ""
+  entry.set("type", "user")
+  entry.set("message", value(message("user", only && first != null ? first.get("text") : entryCodec.list(blocks))))
+  out.push(entry)
 }
 
 function attachmentEntry(mut chain: Chain, at: int | null, kind: string, text: string, fields: json.Value): Map<string, json.Value> uses random {
@@ -306,6 +310,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
     return [entry]
   }
   const at: int | null = turn.at
+  let id = turn.id ?? ""
   let out: Map<string, json.Value>[] = []
   let blocks: json.Value[] = []
   let attached: dialog.Part[] = []
@@ -318,7 +323,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       if (kind == "user_context" || (kind != "" && part.fields != null)) {
         attached.push(part)
       } else if (kind != "" || (part.meta ?? false)) {
-        said(chain, at, blocks, out, turn.origin)
+        said(chain, at, blocks, out, turn.origin, id)
         blocks = []
         out.push(metaEntry(chain, at, part.text, kind))
       } else {
@@ -327,7 +332,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
     } else if (part.kind == "image") {
       blocks.push(imageBlock(part.media, part.data))
     } else if (part.kind == "result") {
-      said(chain, at, blocks, out, turn.origin)
+      said(chain, at, blocks, out, turn.origin, id)
       blocks = []
       let extra: Map<string, json.Value> = new Map()
       const shaped = part.toolUseResult
@@ -341,7 +346,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       }
     }
   }
-  said(chain, at, blocks, out, turn.origin)
+  said(chain, at, blocks, out, turn.origin, id)
   for (const part of attached) {
     if (part.kind == "text") {
       out.push(attachmentEntry(chain, at, part.attachment ?? "", part.text, part.fields))
@@ -651,6 +656,9 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
     const last = turns.length - 1
     if (last >= 0 && turns[last].role == role && (role == "user" || (id != "" && id == lastId))) {
       turns[last].parts = turns[last].parts.concat(parts)
+      if (turns[last].id == null && prompt(row)) {
+        turns[last].id = rowGraph.uuidOf(row)
+      }
       if (usage != null) {
         turns[last].usage = usage
       }
@@ -662,6 +670,9 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
       const origin = row.get("origin")
       if (role == "user" && origin != null) {
         turn.origin = origin
+      }
+      if (prompt(row)) {
+        turn.id = rowGraph.uuidOf(row)
       }
       if (role == "assistant") {
         const message = rowGraph.messageOf(row)
@@ -690,4 +701,8 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
     lastId = role == "assistant" ? id : ""
   }
   return turns
+}
+
+function prompt(row: Map<string, json.Value>): bool {
+  return rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isMeta")) && !anchor(row) && rowGraph.uuidOf(row) != ""
 }
