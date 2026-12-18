@@ -124,6 +124,11 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       return reminder(unread == "" ? prompts.droppedImageMention(wirecore.text(fields, "filename"), wirecore.text(fields, "reason")) : prompts.droppedUnreadMention(wirecore.text(fields, "filename"), wirecore.text(fields, "reason"), unread == "retry", namesRead.READ_TOOL_NAME))
     case "edited_text_file":
       return reminder(prompts.editedTextFile(wirecore.text(fields, "filename"), wirecore.text(fields, "snippet")))
+    case "nested_memory":
+      const guide: instructionContracts.InstructionSourceEntry = json.parse(json.stringify(wirecore.at(fields, "content"))) catch (e) {
+        return null
+      }
+      return reminder(attachedText.attachedInstructionText(guide))
   }
   return null
 }

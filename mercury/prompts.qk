@@ -3187,3 +3187,4 @@ function directoryMore(count: int): string { return `… and ${count} more entri
 function listsFilesIn(path: string): string { return `Lists files in ${path}` }
 const NAME_SYSTEM_PROMPT = "Generate a short kebab-case name for this coding session: 2-4 words, lower-cased, joined by hyphens, capturing the main topic or goal.\nGood examples: \"fix-auth-tests\", \"billing-webhook-retries\", \"csv-export-reports\".\nBad examples: \"Coding Session\" (not kebab-case), \"fix-the-bug-where-the-login-page-throws\" (too long).\nRespond with JSON containing a single \"name\" field."
 function jsonQueryDiscovery(target: string): string { return `To ask a question of it instead: Read(file_path: ${target})` }
+function nestedGuideClipped(rest: int, cap: int, path: string): string { return `[the rest of this file, ${rest} characters, was not loaded: a folder guide is loaded up to ${cap} characters; read ${path} for the rest]` }

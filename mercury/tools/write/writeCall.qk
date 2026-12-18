@@ -127,6 +127,9 @@ function write(filePath: string, given: string, use: tool.Use): Written uses fil
     seenLines.recordWholeFileSeen(seat, expandedPath, writtenGeneration, writtenContent)
   }
   fileStateCache.set(seat, expandedPath, fileStateCache.held(writtenContent, files.stat(expandedPath).modified / 1000000, null, null, false, false))
+  if (!target.isRemotePath(expandedPath)) {
+    nestedInstructions.trigger(seat, expandedPath)
+  }
   const head = fileExists ? prompts.writeUpdated(expandedPath) : prompts.writeCreated(expandedPath)
   const text = `${head}\n(anchor: ${snapshotAnchor.mintFileAnchor(writtenContent)})`
   if (!fileExists) {

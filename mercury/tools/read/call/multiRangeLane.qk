@@ -103,6 +103,9 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
     }
   }
   fileStateCache.set(seat, keyPath, fileStateCache.held(joinedContent, mtimeMs, firstStartLine, totalShownLines, parsedRanges.length > 1, anchored))
+  if (!target.isRemotePath(keyPath)) {
+    nestedInstructions.trigger(seat, keyPath)
+  }
   if (anchor != "" && counted != null && (anchorPatch.anchorPatchEnabled() || stalePatchRecovery.staleEditRecoveryEnabled())) {
     snapshotRing.rememberAnchoredSnapshot(seat, anchor, counted.content, resolvedPath, clock.now())
   }

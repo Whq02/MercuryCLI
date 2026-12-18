@@ -248,6 +248,9 @@ function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, rando
   }
   const covered = plan.updatedFile == "" || seenLines.wholeFileSeen(seat, expandedPath, plan.updatedFile)
   fileStateCache.set(seat, expandedPath, fileStateCache.held(plan.updatedFile, writtenAt, null, null, !covered, false))
+  if (!target.isRemotePath(expandedPath)) {
+    nestedInstructions.trigger(seat, expandedPath)
+  }
   return { text: answer(expandedPath, plan, content, built.editedLines), result: output(expandedPath, plan, content, given.replace_all, false) }
 }
 

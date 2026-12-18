@@ -383,6 +383,9 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
     }
     const landed = t.landedAnchor
     fileStateCache.set(owner, landedPath, fileStateCache.held(t.plannedContent, modified, null, null, !(landed != null && landed.startsWith("fa:")) && t.plannedContent != "", false))
+    if (!target.isRemotePath(landedPath)) {
+      nestedInstructions.trigger(owner, landedPath)
+    }
     snapshotRing.rememberAnchoredSnapshot(owner, snapshotAnchor.mintFileAnchor(t.plannedContent), t.plannedContent, landedPath, clock.now())
     listed.push(`  ${targetLabel(t)}${landed != null ? ` (anchor: ${landed})` : ""}`)
     const generation = seenLines.fileGeneration(landedPath)
