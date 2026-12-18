@@ -1,0 +1,19 @@
+type LocalKey = { key: string, source: "env" | "stored" }
+
+door function envKey(): string | null uses secrets {
+  const value = (secrets.env("MERCURY_LOCAL_API_KEY") ?? "").trim()
+  return value == "" ? null : value
+}
+
+function resolveLocalApiKey(): LocalKey | null uses files, shell, clock, random, screen, secrets {
+  const env = envKey()
+  if (env != null) {
+    return { key: env, source: "env" }
+  }
+  const fromCommand = providerKeyCommand.resolveProviderKeyCommand("local")
+  if (fromCommand != null) {
+    return { key: fromCommand, source: "stored" }
+  }
+  const stored = providerSecrets.readStoredLocalApiKey()
+  return stored == null ? null : { key: stored, source: "stored" }
+}

@@ -267,7 +267,7 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
     }
     return 2
   }
-  if (remote && target.family == "local") {
+  if (remote && target.family == "local" && target.port != 0) {
     screen.error("Use quicksilver local RECORD [WIRE] MODEL PORT for loopback models.")
     return 2
   }

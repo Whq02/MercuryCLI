@@ -1,0 +1,34 @@
+const LOCAL_PULL_RECOMMENDATION = "ollama pull qwen3.5:9b (tool-capable, ~6.6 GB; qwen3.5:27b for 48 GB and up)"
+const LOCAL_SETUP_WORDS = "/localsetup sets one up (Ollama, LM Studio, vLLM, llama.cpp)"
+const LOCAL_NO_SERVER_ANSWERING = "no local server answering"
+const LOCAL_NO_MODEL_REMEDY = "no model pulled yet \u{2014} /localsetup pulls one"
+const LOCAL_NO_SERVER_BLOCKER = "no local server discovered \u{2014} /localsetup sets one up (Ollama, LM Studio, vLLM, llama.cpp), or start one and set MERCURY_LOCAL_BASE_URL"
+const LOCAL_UNREACHABLE_REMEDY = "no local server discovered \u{2014} start Ollama (:11434), LM Studio (:1234), vLLM (:8000) or llama.cpp-server (:8080), or set MERCURY_LOCAL_BASE_URL; then ollama pull qwen3.5:9b (tool-capable, ~6.6 GB; qwen3.5:27b for 48 GB and up)"
+
+type LocalAccountRef = { kind: "keyless" | "api-key", label: string, keySource?: "env" | "stored", serverCount: int, modelCount: int }
+
+function localRoadBesideSignIn(): string uses files, shell, clock, random, screen, secrets {
+  const account = resolveLocalAccount()
+  if (account != null && account.modelCount > 0) {
+    return `or run a local model with --model local/<name> (${account.label})`
+  }
+  return `or run a local model \u{2014} ${LOCAL_SETUP_WORDS}`
+}
+
+function resolveLocalAccount(): LocalAccountRef | null uses files, shell, clock, random, screen, secrets {
+  const snapshot = localDiscovery.getCachedLocalDiscovery()
+  if (snapshot == null || snapshot.servers.length == 0) {
+    return null
+  }
+  let modelCount = 0
+  for (const server of snapshot.servers) {
+    modelCount += server.models.length
+  }
+  const listed = snapshot.servers.map(server => `${server.label} (${server.models.length})`).join(" \u{b7} ")
+  const servers = modelCount == 0 ? `${listed} \u{b7} ${LOCAL_NO_MODEL_REMEDY}` : listed
+  const key = localApiKey.resolveLocalApiKey()
+  if (key == null) {
+    return { kind: "keyless", label: servers, serverCount: snapshot.servers.length, modelCount }
+  }
+  return { kind: "api-key", label: `${servers} \u{b7} key (${key.source})`, keySource: key.source, serverCount: snapshot.servers.length, modelCount }
+}

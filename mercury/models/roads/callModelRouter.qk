@@ -106,7 +106,7 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road): string u
 }
 
 door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): driver.Stream uses files, shell, screen, network, clock, random, secrets fails modelaccess.Unsigned {
-  if (target.family == "local") {
+  if (target.family == "local" && target.plain == null) {
     const forced = forcedTool(request, target.wire == "anthropic" ? { ...target, family: "anthropic" } : target)
     return driver.localWith({ ...request, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }, target, streamWindows(target, request))
   }
@@ -123,8 +123,8 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     if (road.kind == "grok") {
       headers.set("x-grok-model-override", target.model)
     }
-  } else if (target.family == "openai-compat") {
-    const key = typed ?? compatCallModel.credential(target)
+  } else if (target.family == "openai-compat" || target.family == "local") {
+    const key = typed ?? (target.family == "local" ? localCallModel.credential() : compatCallModel.credential(target))
     if (key != null) {
       headers.set("authorization", `Bearer ${key}`)
     }

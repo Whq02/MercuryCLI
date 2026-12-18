@@ -8,6 +8,9 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   if (target.family == "openai-compat") {
     return compatCallModel.admit(target, request, now)
   }
+  if (target.family == "local") {
+    return localCallModel.admit(target, now)
+  }
   const line = route.lane(target.family)
   const lane = road(target.family)
   if (line == null || lane == null) {
@@ -106,6 +109,9 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   if (target.family == "openai-compat") {
     return compatCallModel.prepared(target, request)
   }
+  if (target.family == "local") {
+    return localCallModel.prepared(target, request)
+  }
   const lane = road(target.family)
   if (lane == null) {
     return request
@@ -169,6 +175,9 @@ function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses 
   if (target.family == "openai-compat") {
     return compatCallModel.remedy(target)
   }
+  if (target.family == "local") {
+    return localCallModel.remedy()
+  }
   const own = road(target.family)?.remedy
   const stated = own == null ? null : own()
   return stated ?? { auth: signInAuth }
@@ -176,7 +185,10 @@ function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses 
 
 function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dialog.Fault uses files, shell, secrets {
   if (target.family == "openai-compat") {
-    return compatWorded(target, fault, remedy)
+    return compatWorded(target, fault, remedy, compatCallModel.label(target), compatCallModel.roadOf(target)?.dialect)
+  }
+  if (target.family == "local") {
+    return compatWorded(target, fault, remedy, localCallModel.label(target), null)
   }
   const line = route.lane(target.family)
   const code = fault.code
@@ -199,13 +211,11 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dial
   return { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${words}${note == null ? "" : note(fault)}` }
 }
 
-function compatWorded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dialog.Fault uses files, shell, secrets {
+function compatWorded(target: route.Target, fault: dialog.Fault, remedy: Remedy, label: string, dialect: string | null): dialog.Fault {
   const code = fault.code
   if (code == null) {
     return fault
   }
-  const label = compatCallModel.label(target)
-  const dialect = compatCallModel.roadOf(target)?.dialect
   const said = fault.said ?? ""
   const detail = said != "" ? `${code}: ${said}` : code
   let words = `${label} stream failed (${code}) \u{2014} ${said}`

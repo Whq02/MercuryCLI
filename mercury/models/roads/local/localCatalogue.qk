@@ -1,6 +1,7 @@
 const LOCAL_MODEL_PREFIX = "local/"
 const LOCAL_MODEL_GROUP = "Mercury \u{2014} local models"
 const HEX = "0123456789abcdef"
+const LOCAL_DISCOVERED_SHOWN = 8
 
 type EndpointRoute = { server: string, host: string, id: string }
 
@@ -235,4 +236,26 @@ function getLocalModelOptions(): modelOptions.ModelOption[] {
     })
   }
   return rows
+}
+
+function enginesOwnLocalModel(model: string): bool {
+  const wire = localWireId(model).toLowerCase()
+  return localEngineModels.engineCheckpointOf(wire)?.shortName == wire
+}
+
+function localIdsWords(records: localDiscovery.LocalModelRecord[], all: localDiscovery.LocalModelRecord[]): string {
+  const ids = records.map(record => localModelIdOf(record, all))
+  const rest = ids.length - LOCAL_DISCOVERED_SHOWN
+  return `${ids.slice(0, LOCAL_DISCOVERED_SHOWN).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`
+}
+
+function localDiscoveredWords(): string | null {
+  const all = localDiscovery.cachedLocalModels()
+  return all.length == 0 ? null : `discovered: ${localIdsWords(all, all)}`
+}
+
+function localSharedNameWords(name: string): string | null {
+  const all = localDiscovery.cachedLocalModels()
+  const sharing = localDiscovery.localModelsNamed(name, all)
+  return sharing.length > 1 ? `${sharing.length} local models carry this name \u{2014} the full path selects one (${localIdsWords(sharing, all)})` : null
 }
