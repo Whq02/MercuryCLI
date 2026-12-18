@@ -162,6 +162,7 @@ function paint(mut b: Board) uses files, shell, screen {
   for (let i = 0; i < rows; i += 1) {
     lines.push(i >= placed.top && i - placed.top < placed.lines.length ? placed.lines[i - placed.top] : "")
   }
+  oasisBg.syncPainted(useMercuryTokens.themeName())
   const tokens = useMercuryTokens.tokens()
   const next = compositor.frame(lines, columns, rows, -1, 0, mercuryTokens.estateGroundBg(tokens, b.depth), b.depth)
   const changed = compositor.draw(b.previous, next)
@@ -220,7 +221,7 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
   const id = b.steps[b.index]
   if (id == "theme") {
     if (key.name == "up" || key.name == "down") {
-      b.themeSel = (b.themeSel + (key.name == "up" ? THEME_ROWS.length - 1 : 1)) % THEME_ROWS.length
+      b.themeSel = key.name == "up" ? max(0, b.themeSel - 1) : min(THEME_ROWS.length - 1, b.themeSel + 1)
       useMercuryTokens.chooseTheme(THEME_ROWS[b.themeSel][0])
     } else if (key.name == "enter") {
       keepTheme(b)
@@ -299,6 +300,7 @@ function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell
     return "done"
   }
   useMercuryTokens.loadTheme()
+  oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   let selected = 0
   for (let i = 0; i < THEME_ROWS.length; i += 1) {
     if (THEME_ROWS[i][0] == useMercuryTokens.themeSetting()) {
