@@ -21,3 +21,84 @@ function bankJobModel(record: hostStore.HostRecord): string uses files, shell, c
   const recipe = recipesFile.currentHostRecipes().find(row => row.id == record.recipe) ?? record.recipeRow
   return recipe == null ? record.name : `${recipe.model}\n${recipe.include ?? ""}`
 }
+
+function serviceName(id: string): string {
+  return `host-${id.toLowerCase()}`
+}
+
+function active(record: hostStore.HostRecord): bool uses files, shell, clock, random {
+  const service = serviceManager.reconcileRecord(hostStore.hostDirectory(), serviceName(record.id))
+  return service != null && (service.state == "starting" || service.state == "running" || service.state == "ready")
+}
+
+function hostJobRunning(record: hostStore.HostRecord): bool uses files, shell, clock, random {
+  return record.jobState == "queued" || active(record)
+}
+
+function requireHostJobOwner() uses files, shell fails hostStore.HostFailed {
+  const daemon = controlSocket.readDaemonState()
+  if (daemon == null || !ownerWatch.isProcessAlive(daemon.pid)) {
+    fail hostStore.HostFailed { message: "Background setup is not running. Reopen Mercury before renting a machine; no machine was created." }
+  }
+}
+
+function jobRecipe(record: hostStore.HostRecord): recipes.HostRecipe | null uses files, shell, clock, random, screen {
+  return record.recipeRow ?? recipesFile.currentHostRecipes().find(row => row.id == record.recipe)
+}
+
+function jobTune(record: hostStore.HostRecord, recipe: recipes.HostRecipe | null): hostTune.HostTunePreferences | null uses files, shell {
+  if (recipe == null) {
+    return null
+  }
+  const saved = record.tune
+  const preference = saved != null ? saved : hostTune.readTunePreferences(hostTune.titleOf(recipe)) catch {
+    return null
+  }
+  if (preference == null || preference.quality != recipe.id || !hostTune.tunes(recipe, preference)) {
+    return null
+  }
+  return preference
+}
+
+function queueHostSetup(record: hostStore.HostRecord): hostStore.HostRecord uses files, shell, clock, random, screen, secrets fails hostStore.HostFailed {
+  if (active(record)) {
+    return hostStore.readHostRecord(record.id) ?? record
+  }
+  const stored = hostStore.readHostRecord(record.id)
+  if (stored != null && hostTune.hostRetuneLive(stored)) {
+    fail hostStore.HostFailed { message: "This pod is reloading its engine; resume setup once the reload ends." }
+  }
+  const recipe = jobRecipe(record)
+  const credential = jobCredentials.captureHostHuggingfaceCredential({ id: record.id, huggingfaceCredential: record.huggingfaceCredential })
+  const now = clock.now()
+  const logs = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "logs"))
+  const queued: hostStore.HostRecord = { ...record, huggingfaceCredential: credential, vendor: record.vendor ?? "runpod", recipeRow: recipe, tune: jobTune(record, recipe), jobKind: "setup", generation: uuid.randomUUID(), jobState: "queued", jobStartedAt: now, advancedAt: now, step: "waiting for SSH", error: null, engineDeath: null, log: hostStore.joined(logs, `${record.id}.log`), steps: [{ step: "waiting for SSH", at: now }] }
+  hostStore.writeHostRecord(queued)
+  return queued
+}
+
+function stopHostSetup(id: string) uses files, shell, clock, random fails hostStore.HostFailed {
+  hostStore.patchHostRecord(id, record => ({ ...record, jobState: "stopped" }))
+  if (serviceManager.reconcileRecord(hostStore.hostDirectory(), serviceName(id)) == null) {
+    return
+  }
+  const stopped = serviceManager.stopService(hostStore.hostDirectory(), serviceName(id))
+  if (stopped.error != "") {
+    fail hostStore.HostFailed { message: stopped.error }
+  }
+  if (stopped.note != "") {
+    fail hostStore.HostFailed { message: stopped.note }
+  }
+}
+
+function hostLogTail(record: hostStore.HostRecord): string uses files {
+  const log = record.log
+  if (log == null) {
+    return ""
+  }
+  const text = files.read(log) catch {
+    return ""
+  }
+  const tail = text.length > 16384 ? text.slice(text.length - 16384) : text
+  return tail.replaceAll("MERCURY_STEP ", "").replaceAll("\r", "\n").split("\n").filter(line => line != "").slice(-3).join(" \u{b7} ")
+}

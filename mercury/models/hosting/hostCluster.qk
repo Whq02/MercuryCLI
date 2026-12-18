@@ -148,3 +148,23 @@ function terminateHostResource(client: hostVendors.HostVendor, pod: runpod.HostP
   }
   hostStore.forgetPodKnownHosts(pod.id, record?.target?.pinnedHostsFile)
 }
+
+type CreateRefusal = { status: int | null, detail: string }
+
+function withCluster(record: hostStore.HostRecord, pod: runpod.HostPod): hostStore.HostRecord {
+  const family = pod.family
+  return family != null ? { ...record, cluster: family, nodes: pod.nodes ?? [] } : record
+}
+
+function hostCreateRefusal(recipe: recipes.HostRecipe, failed: () => void fails hostVendors.VendorFailure): CreateRefusal | null {
+  try {
+    failed()
+  } catch (e: hostHttp.HostCreateError) {
+    return e.outcome == "refused" ? { status: e.status, detail: e.message } : null
+  } catch (e: runpod.RunpodHttpError) {
+    const refused = (recipe.nodes ?? 1) > 1 ? runpod.clusterCreateRefusal(e.status) : runpod.createRefusal(e.status)
+    return refused ? { status: e.status, detail: e.detail } : null
+  } catch {
+  }
+  return null
+}

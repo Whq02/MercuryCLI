@@ -1,3 +1,476 @@
 type HostTunePreferences = { quality: string, conversations: int | null, contextPerConversation: int | null, effort: string, updatedAt: string }
 
 type HostRetune = { pid: int, at: int, from: HostTunePreferences, to: HostTunePreferences }
+
+type TuneCandidate = { conversations: int | null, contextPerConversation: int | null, totalTokens: int | null, requiredGb: float | null, needsCount: int | null, larger: bool, fits: bool, measured: bool, label: string, offer: runpod.HostOffer | null }
+
+type TuneBudget = { weightsGb: float | null, kvBytesPerToken: int | null, totalTokens: int | null, words: string, candidates: TuneCandidate[] }
+
+type RentalDecor = { willRun?: string, lines?: string[], confirmLabel?: string, rows?: llmHost.LlmHostRow[] }
+
+failure TuneRefused { message: string }
+
+const THINKING_RANK = ["max", "xhigh", "high", "medium", "low"]
+const ENGINE_ALLOWANCE_GB = 12.0
+const GIGA = 1000000000.0
+const MEBI = 1048576
+const KIBI = 1024
+const SPLITS = [[1, 1048576], [2, 524288], [4, 262144], [4, 131072], [8, 65536], [8, 131072], [4, 524288], [8, 1048576]]
+
+function titleOf(recipe: recipes.HostRecipe): string {
+  return recipe.label.split(" \u{b7} ")[0]
+}
+
+function tokens(n: int): string {
+  return n >= MEBI && n % MEBI == 0 ? `${n / MEBI}M` : n % KIBI == 0 ? `${n / KIBI}k` : `${n}`
+}
+
+function oneDecimal(n: float): string {
+  const text = spendSpelling.fixed(n, 1)
+  return text.endsWith(".0") ? text.slice(0, text.length - 2) : text
+}
+
+function about(n: int): string {
+  const whole: float = n
+  const mebi: float = MEBI
+  return n >= MEBI ? `${oneDecimal(whole / mebi)}M` : `${n / KIBI}k`
+}
+
+function rate(n: float): string {
+  return `$${spendSpelling.fixed(n, 2)}/hr`
+}
+
+function plain(n: float): string {
+  const whole = Math.round(n)
+  const back: float = whole
+  return back == n ? `${whole}` : `${n}`
+}
+
+function flag(recipe: recipes.HostRecipe, name: string): string | null {
+  const at = recipe.flags.indexOf(name)
+  return at < 0 ? null : recipe.flags.at(at + 1)
+}
+
+function variantOf(recipe: recipes.HostRecipe): string {
+  let variant = recipe.label.split(" \u{b7} ").slice(1).join(" \u{b7} ")
+  const found = "found on Hugging Face \u{b7} not booted by Mercury \u{b7} "
+  if (variant.startsWith(found)) {
+    variant = variant.slice(found.length)
+  }
+  if (variant.startsWith("GGUF ")) {
+    return variant.slice(5)
+  }
+  return variant.startsWith("safetensors ") ? variant.slice(12) : variant
+}
+
+function fourBit(variant: string): bool {
+  const upper = variant.toUpperCase()
+  const rest = upper.startsWith("UD-") ? upper.slice(3) : upper
+  return rest == "Q4" || rest.startsWith("Q4_")
+}
+
+function qualityWords(recipe: recipes.HostRecipe): string {
+  const variant = variantOf(recipe)
+  if (fourBit(variant)) {
+    return "Balanced \u{b7} 4-bit"
+  }
+  if (variant.toUpperCase() == "FP8") {
+    return "Best quality \u{b7} 8-bit FP8"
+  }
+  if (variant.toUpperCase() == "NVFP4") {
+    return "Fast crew \u{b7} NVFP4"
+  }
+  return variant != "" ? variant : recipe.label
+}
+
+function thinkingLevels(recipe: recipes.HostRecipe): string[] {
+  const levels = recipe.efforts?.levels ?? []
+  return recipe.engine == "llamacpp" ? THINKING_RANK.filter(level => levels.includes(level)) : []
+}
+
+function positiveInt(text: string | null): int | null {
+  const value = int(text ?? "")
+  return value != null && value != 0 ? value : null
+}
+
+function statedEffort(recipe: recipes.HostRecipe): string | null {
+  const raw = flag(recipe, "--chat-template-kwargs") ?? "{}"
+  const parsed = catch json.parse(raw)
+  if (!parsed.ok) {
+    return null
+  }
+  return hostHttp.str(parsed.value, "reasoning_effort")
+}
+
+function defaultTune(recipe: recipes.HostRecipe, now: int): HostTunePreferences {
+  const llamacpp = recipe.engine == "llamacpp"
+  const conversations = positiveInt(flag(recipe, llamacpp ? "--parallel" : "--max-running-requests"))
+  const flagged = llamacpp && conversations != null ? (positiveInt(flag(recipe, "--ctx-size")) ?? 0) / conversations : positiveInt(flag(recipe, "--context-length")) ?? 0
+  const window = recipe.contextPerSlot ?? recipe.context ?? flagged
+  const levels = thinkingLevels(recipe)
+  let effort = levels.at(0) ?? "default"
+  const stated = statedEffort(recipe)
+  if (stated != null && levels.includes(stated)) {
+    effort = stated
+  }
+  return { quality: recipe.id, conversations, contextPerConversation: window != 0 ? window : null, effort, updatedAt: dates.format(now) ?? "" }
+}
+
+function tuneSummary(prefs: HostTunePreferences, recipe: recipes.HostRecipe): string {
+  const window = prefs.contextPerConversation
+  const conversations = prefs.conversations
+  const split = window != null ? `${conversations != null ? `${conversations} \u{d7} ` : ""}${tokens(window)}` : "engine default"
+  return `${split} \u{b7} ${qualityWords(recipe)} \u{b7} ${prefs.effort}`
+}
+
+function preferencesPath(): string uses files, shell {
+  return hostStore.joined(hostStore.hostDirectory(), "preferences.json")
+}
+
+function validPreferences(prefs: HostTunePreferences): bool {
+  const conversations = prefs.conversations
+  const window = prefs.contextPerConversation
+  return (conversations == null || conversations > 0) && (window == null || window > 0) && (THINKING_RANK.includes(prefs.effort) || prefs.effort == "default") && dated(prefs.updatedAt)
+}
+
+function dated(text: string): bool {
+  const at = catch dates.parse(text)
+  return at.ok
+}
+
+function entryOf(value: json.Value): HostTunePreferences | null {
+  try {
+    const prefs: HostTunePreferences = json.parse(json.stringify(value))
+    return validPreferences(prefs) ? prefs : null
+  } catch {
+    return null
+  }
+}
+
+function preferencesFile(): Map<string, json.Value> | null uses files, shell fails hostStore.HostFailed {
+  let text = ""
+  try {
+    text = files.read(preferencesPath())
+  } catch (e: files.NotFound) {
+    return null
+  } catch (e) {
+    fail hostStore.HostFailed { message: `Host preferences could not be read: ${e}` }
+  }
+  try {
+    const all: Map<string, json.Value> = json.parse(text)
+    return all
+  } catch (e) {
+    fail hostStore.HostFailed { message: `Host preferences could not be read: ${e}` }
+  }
+}
+
+function readTunePreferences(modelTitle: string): HostTunePreferences | null uses files, shell fails hostStore.HostFailed {
+  const all = preferencesFile()
+  if (all == null) {
+    return null
+  }
+  const entry = all.get(modelTitle)
+  return entry == null ? null : entryOf(entry)
+}
+
+function jsonInt(value: int | null): json.Value {
+  if (value == null) {
+    return null
+  }
+  return value
+}
+
+function saveTunePreferences(modelTitle: string, prefs: HostTunePreferences) uses files, shell, clock, random fails hostStore.HostFailed {
+  const saved: HostTunePreferences = { ...prefs, updatedAt: dates.format(clock.now()) ?? "" }
+  if (!validPreferences(saved)) {
+    fail hostStore.HostFailed { message: "The tune could not be saved: its values are out of range." }
+  }
+  let all = preferencesFile() ?? new Map()
+  let entry: Map<string, json.Value> = new Map()
+  entry.set("quality", saved.quality)
+  entry.set("conversations", jsonInt(saved.conversations))
+  entry.set("contextPerConversation", jsonInt(saved.contextPerConversation))
+  entry.set("effort", saved.effort)
+  entry.set("updatedAt", saved.updatedAt)
+  all.set(modelTitle, entry)
+  try {
+    fileStore.publishAtomicSync(preferencesPath(), `${json.stringify(all)}\n`, { mode: 384 })
+  } catch {
+    fail hostStore.HostFailed { message: "Host preferences could not be written." }
+  }
+}
+
+function staticShare(recipe: recipes.HostRecipe): float | null {
+  if (recipe.engine == "llamacpp") {
+    return null
+  }
+  const fraction = float(flag(recipe, "--mem-fraction-static") ?? "")
+  return fraction != null && fraction > 0.0 && fraction < 1.0 ? fraction : null
+}
+
+function stateGb(conversations: int | null, kv: recipes.HostKvBytes | null): float {
+  const bytes: float = (conversations ?? 1) * (kv?.conversationBytes ?? 0)
+  return bytes / GIGA
+}
+
+function cheapestFirst(a: runpod.HostOffer, b: runpod.HostOffer): int {
+  return a.price < b.price ? -1 : a.price > b.price ? 1 : 0
+}
+
+function tuneBudget(recipe: recipes.HostRecipe, gpuMemory: int, count: int, offers: runpod.HostOffer[]): TuneBudget {
+  const defaults = defaultTune(recipe, 0)
+  const memoryGb: float = gpuMemory
+  const weightsGb = recipe.weightsGb > 0.0 ? recipe.weightsGb : null
+  const kv = recipe.kvBytesPerToken
+  const cacheMatches = recipe.engine != "llamacpp" || (flag(recipe, "--cache-type-k") == kv?.cacheType && flag(recipe, "--cache-type-v") == kv?.cacheType)
+  const share = staticShare(recipe)
+  const allowanceGb = share != null ? (1.0 - share) * memoryGb : ENGINE_ALLOWANCE_GB
+  const known = weightsGb != null && kv != null && kv.bytes > 0 && kv.verified.by != "unverified" && cacheMatches && memoryGb > allowanceGb && count > 0
+  const defaultConversations = defaults.conversations
+  const defaultWindow = defaults.contextPerConversation
+  const measuredTotal = defaultConversations != null && defaultWindow != null ? defaultConversations * defaultWindow : null
+  const kvBytes: float = kv?.bytes ?? 1
+  const perGpu: float = recipe.count
+  const gpus: float = count
+  const weights = weightsGb ?? 0.0
+  const capacity = !known ? null : share != null ? max(0, Math.floor((share * memoryGb - weights / perGpu - stateGb(defaultConversations, kv)) * GIGA / kvBytes)) : max(0, Math.floor(((memoryGb - ENGINE_ALLOWANCE_GB) * gpus - weights - stateGb(defaultConversations, kv)) * GIGA / kvBytes))
+  const memory = `${count}\u{d7} ${recipe.gpu} \u{b7} ${gpuMemory} GB/GPU`
+  const words = memory + (weightsGb == null ? "" : ` \u{b7} weights ${oneDecimal(weights)} GB`)
+  let splits: (int | null)[][] = known && recipe.engine == "llamacpp" ? SPLITS.map(pair => [pair[0], pair[1]]) : [[defaultConversations, defaultWindow]]
+  if (!splits.some(pair => pair[0] == defaultConversations && pair[1] == defaultWindow)) {
+    splits.push([defaultConversations, defaultWindow])
+  }
+  let candidates: TuneCandidate[] = []
+  for (const pair of splits) {
+    const conversations = pair[0]
+    const window = pair[1]
+    if (known && window != null && kv != null && window > kv.maxContext) {
+      continue
+    }
+    const totalTokens = window != null ? (conversations ?? 1) * window : null
+    const total: float = totalTokens ?? 0
+    const requiredGb = known && totalTokens != null ? share != null ? perGpu * (weights / perGpu + total * kvBytes / GIGA + stateGb(conversations, kv) + allowanceGb) : weights + total * kvBytes / GIGA + stateGb(conversations, kv) + gpus * ENGINE_ALLOWANCE_GB : null
+    let needsCount: int | null = null
+    let larger = false
+    if (requiredGb != null) {
+      if (share != null) {
+        if (requiredGb / perGpu <= memoryGb) {
+          needsCount = recipe.count
+        } else {
+          larger = true
+        }
+      } else {
+        needsCount = max(recipe.count, Math.ceil((requiredGb - gpus * ENGINE_ALLOWANCE_GB) / (memoryGb - ENGINE_ALLOWANCE_GB)))
+      }
+    }
+    const measured = known && recipe.verified.by == "measured" && gpuMemory >= recipe.vramGb && count >= recipe.count && conversations != null && defaultConversations != null && conversations <= defaultConversations && totalTokens != null && measuredTotal != null && totalTokens <= measuredTotal
+    const fits = !known || measured || (needsCount != null && !larger && needsCount <= count)
+    const offer = larger ? null : offers.filter(row => row.recipe.id == recipe.id && row.recipe.count >= (needsCount ?? count)).sort(cheapestFirst).at(0)
+    const split = window != null ? `${conversations != null ? `${conversations} \u{d7} ` : ""}${tokens(window)}` : "engine default"
+    const verdict = !known || fits ? "" : larger ? " \u{b7} choose a larger shape" : ` \u{b7} needs ${needsCount}\u{d7} ${recipe.gpu}`
+    candidates.push({ conversations, contextPerConversation: window, totalTokens, requiredGb, needsCount, larger, fits, measured, offer, label: split + verdict + (offer != null ? ` \u{b7} ${rate(offer.price)}` : "") })
+  }
+  return { weightsGb, kvBytesPerToken: known ? kv?.bytes : null, totalTokens: capacity, words, candidates }
+}
+
+function withFlag(flags: string[], name: string, value: string): string[] {
+  const at = flags.indexOf(name)
+  if (at < 0) {
+    return [...flags, name, value]
+  }
+  return [...flags.slice(0, at), name, value, ...flags.slice(at + 2)]
+}
+
+function withEffort(recipe: recipes.HostRecipe, effort: string): string fails TuneRefused {
+  const raw = flag(recipe, "--chat-template-kwargs") ?? "{}"
+  const parsed = catch json.parse(raw)
+  if (!parsed.ok) {
+    fail TuneRefused { message: "The recipe's chat template settings could not be read." }
+  }
+  const held = parsed.value
+  let kwargs: Map<string, json.Value> = new Map()
+  if (held != null && held.kind == "map") {
+    kwargs = held
+  }
+  kwargs.set("reasoning_effort", effort)
+  return json.stringify(kwargs)
+}
+
+function tunedRecipe(recipe: recipes.HostRecipe, prefs: HostTunePreferences): recipes.HostRecipe fails TuneRefused {
+  if (!validPreferences(prefs)) {
+    fail TuneRefused { message: "The saved tune is not valid." }
+  }
+  if (prefs.quality != recipe.id) {
+    fail TuneRefused { message: "The tune names different weights." }
+  }
+  const candidate = tuneBudget(recipe, recipe.vramGb, recipe.count, []).candidates.find(row => row.conversations == prefs.conversations && row.contextPerConversation == prefs.contextPerConversation && row.fits)
+  if (candidate == null) {
+    fail TuneRefused { message: "This tune is outside the known memory budget. Open Tune again." }
+  }
+  if (recipe.engine != "llamacpp") {
+    return recipe
+  }
+  const levels = thinkingLevels(recipe)
+  if (levels.length > 0 ? !levels.includes(prefs.effort) : prefs.effort != "default") {
+    fail TuneRefused { message: `This model takes ${levels.length > 0 ? `the thinking levels ${levels.join(", ")}` : "no named thinking level"}; open Tune again.` }
+  }
+  const conversations = prefs.conversations ?? 0
+  const window = prefs.contextPerConversation ?? 0
+  if (conversations <= 0 || window <= 0) {
+    fail TuneRefused { message: "The recipe has no known conversation window." }
+  }
+  let flags = withFlag(recipe.flags, "--ctx-size", `${conversations * window}`)
+  flags = withFlag(flags, "--parallel", `${conversations}`)
+  if (levels.length > 0) {
+    flags = withFlag(flags, "--chat-template-kwargs", withEffort(recipe, prefs.effort))
+  }
+  return { ...recipe, flags, context: window, contextPerSlot: window }
+}
+
+function tunes(recipe: recipes.HostRecipe, prefs: HostTunePreferences): bool {
+  const tuned = catch tunedRecipe(recipe, prefs)
+  return tuned.ok
+}
+
+function refusalOf(recipe: recipes.HostRecipe, prefs: HostTunePreferences): string {
+  tunedRecipe(recipe, prefs) catch (e: TuneRefused) {
+    return e.message
+  }
+  return ""
+}
+
+function runTune(modelTitle: string, listed: recipes.HostRecipe[], offers: runpod.HostOffer[], initial: HostTunePreferences | null, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): HostTunePreferences | null uses files, shell, clock, random, screen fails hostStore.HostFailed {
+  const rows = listed.filter(row => titleOf(row) == modelTitle)
+  if (rows.length == 0) {
+    fail hostStore.HostFailed { message: `No recipes for ${modelTitle}` }
+  }
+  const saved = initial ?? readTunePreferences(modelTitle)
+  let recipe = rows.find(row => row.id == saved?.quality) ?? rows[0]
+  let qualityRows: llmHost.LlmHostRow[] = []
+  for (const row of rows) {
+    const cheapest = offers.filter(offer => offer.recipe.id == row.id).sort(cheapestFirst).at(0)
+    const window = defaultTune(row, 0).contextPerConversation
+    qualityRows.push({ value: row.id, label: `${qualityWords(row)} \u{b7} ${row.count}\u{d7} ${row.gpu}${cheapest != null ? ` \u{b7} from ${rate(cheapest.price)}` : ""}${window != null ? ` \u{b7} ${tokens(window)}/conversation` : ""}` })
+  }
+  const quality = ask({ step: "tune-quality", title: `QUALITY \u{b7} ${modelTitle}`, found: tuneBudget(recipe, recipe.vramGb, recipe.count, offers).words, willRun: "", initial: recipe.id, rows: qualityRows })
+  if (quality == null || quality == "") {
+    return null
+  }
+  const chosen = rows.find(row => row.id == quality)
+  if (chosen == null) {
+    fail hostStore.HostFailed { message: llmhostWords.word("inputError") }
+  }
+  recipe = chosen
+  const previous = saved != null && saved.quality == recipe.id ? saved : defaultTune(recipe, clock.now())
+  const budget = tuneBudget(recipe, recipe.vramGb, recipe.count, offers)
+  const initialAt = budget.candidates.findIndex(row => row.conversations == previous.conversations && row.contextPerConversation == previous.contextPerConversation)
+  const total = budget.totalTokens
+  const maxContext = recipe.kvBytesPerToken?.maxContext ?? 0
+  const choice = ask({ step: "tune-context", title: "CONVERSATIONS \u{d7} CONTEXT", found: budget.words, willRun: total == null ? "" : total < 1024 ? "No room for context beside the weights." : `~${about(total)} tokens total \u{b7} up to ${tokens(maxContext)} each`, initial: `${max(0, initialAt)}`, rows: budget.candidates.map((row, index) => ({ value: `${index}`, label: row.label })) })
+  if (choice == null) {
+    return null
+  }
+  const candidate = budget.candidates.at(int(choice) ?? -1)
+  if (candidate == null || !candidate.fits) {
+    emit({ title: "Tune", words: candidate?.label ?? llmhostWords.word("inputError") })
+    return null
+  }
+  const levels = thinkingLevels(recipe)
+  const effort = ask({ step: "tune-thinking", title: "THINKING \u{b7} /effort", found: "", willRun: "", initial: levels.length > 0 ? (levels.includes(previous.effort) ? previous.effort : levels[0]) : "default", rows: levels.length > 0 ? levels.map(value => ({ value, label: value })) : [{ value: "default", label: "default" }] })
+  if (effort == null || effort == "") {
+    return null
+  }
+  if (!(levels.length > 0 ? levels : ["default"]).includes(effort)) {
+    fail hostStore.HostFailed { message: llmhostWords.word("inputError") }
+  }
+  const prefs: HostTunePreferences = { quality: recipe.id, conversations: candidate.conversations, contextPerConversation: candidate.contextPerConversation, effort, updatedAt: dates.format(clock.now()) ?? "" }
+  const confirm = ask({ step: "tune-confirm", title: `Confirm tune \u{b7} ${modelTitle}`, found: budget.words, willRun: tuneSummary(prefs, recipe), rows: [{ value: "confirm", label: "Confirm \u{b7} save for the next rental" }, { value: "cancel", label: llmhostWords.word("cancel") }] })
+  if (confirm != "confirm") {
+    return null
+  }
+  saveTunePreferences(modelTitle, prefs)
+  emit({ title: "Tune", words: `${modelTitle} \u{b7} ${tuneSummary(prefs, recipe)} \u{b7} saved for next rental; no pod changed` })
+  return prefs
+}
+
+function preferredOffer(offer: runpod.HostOffer, offers: runpod.HostOffer[], quality: string): runpod.HostOffer | null {
+  if (offer.recipe.id == quality) {
+    return offer
+  }
+  return offers.find(row => row.recipe.id == quality && row.dataCenter == offer.dataCenter && row.hostingType == offer.hostingType) ?? offers.find(row => row.recipe.id == quality)
+}
+
+type RentalDecorate = (offer: runpod.HostOffer) => RentalDecor uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure
+
+type RentalChoose = (offer: runpod.HostOffer, value: string) => void uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure
+
+function confirmTunedRental(initial: runpod.HostOffer, offers: runpod.HostOffer[], budget: float | null, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, decorate: RentalDecorate, choose: RentalChoose): runpod.HostOffer | null uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
+  const title = titleOf(initial.recipe)
+  let offer = initial
+  const previous = readTunePreferences(title)
+  let preferences: HostTunePreferences | null = previous == null ? null : { ...previous, quality: initial.recipe.id }
+  const held = preferences
+  if (held != null && previous?.quality != initial.recipe.id && !tunes(initial.recipe, held)) {
+    preferences = null
+  }
+  while (true) {
+    const saved = preferences
+    if (saved != null) {
+      const preferred = preferredOffer(offer, offers, saved.quality)
+      if (preferred == null) {
+        emit({ title: "Tune", words: "Saved quality has no stock. Choose another quality in Tune; no pod created." })
+      } else {
+        offer = preferred
+      }
+    }
+    const prefs = saved != null && saved.quality == offer.recipe.id ? saved : defaultTune(offer.recipe, clock.now())
+    let refusal = saved != null && !offers.some(row => row.recipe.id == saved.quality) ? "Saved quality has no stock; choose another quality in Tune." : ""
+    const tuneRefusal = refusalOf(offer.recipe, prefs)
+    if (tuneRefusal != "") {
+      refusal = tuneRefusal
+    }
+    const recipe = offer.recipe
+    const window = prefs.contextPerConversation
+    const decor = decorate(offer)
+    const kind = offer.hostingType
+    const found = `${recipe.label} \u{b7} ${hostCluster.hostShape(recipe)} \u{b7} ${rate(offer.price)}${offer.dataCenter != null ? ` \u{b7} ${offer.dataCenter ?? ""}` : ""}${kind != null ? ` \u{b7} ${kind}` : ""}${budget != null ? ` \u{b7} ~${spendSpelling.fixed(budget / offer.price, 1)}h for $${plain(budget)}` : ""}`
+    const willRun = refusal != "" ? refusal : decor.willRun ?? `${window != null ? `${llmhostWords.grouped(window)} context \u{b7} ` : ""}${recipe.diskGb} GB disk (extra). Billing starts now.`
+    let rows: llmHost.LlmHostRow[] = [{ value: "tune", label: `Tune: ${tuneSummary(prefs, recipe)} \u{2014} change` }, ...(decor.rows ?? [])]
+    if (refusal == "") {
+      rows.push({ value: "rent", label: decor.confirmLabel ?? `Confirm ${rate(offer.price)} + storage \u{b7} create this pod` })
+    }
+    rows.push({ value: "cancel", label: llmhostWords.word("cancel") })
+    let question: llmHost.LlmHostQuestion = { step: "rent-confirm", title: llmhostWords.word("rentalConfirm"), found, willRun, rows }
+    const lines = decor.lines
+    if (lines != null) {
+      question = { ...question, lines }
+    }
+    const confirm = ask(question)
+    if (confirm == "tune") {
+      preferences = runTune(title, [recipe, ...recipesFile.currentHostRecipes().filter(row => row.id != recipe.id)], offers, prefs, ask, emit) ?? preferences
+      continue
+    }
+    if (confirm != null && (decor.rows ?? []).some(row => row.value == confirm)) {
+      choose(offer, confirm)
+      continue
+    }
+    if (confirm != "rent") {
+      return null
+    }
+    if (refusal != "") {
+      continue
+    }
+    saveTunePreferences(title, prefs)
+    return offer
+  }
+  return null
+}
+
+
+function hostRetuneLive(record: hostStore.HostRecord): bool uses shell, clock {
+  const claim = record.retuning
+  if (claim == null || claim.pid <= 0 || !(clock.now() - claim.at < 7200000)) {
+    return false
+  }
+  return ownerWatch.isProcessAlive(claim.pid)
+}

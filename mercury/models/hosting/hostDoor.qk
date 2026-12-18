@@ -350,10 +350,6 @@ function offerTail(offer: runpod.HostOffer): string {
   return `${centre != null ? ` \u{b7} ${centre}` : ""}${kind != null ? ` \u{b7} ${kind}` : ""}`
 }
 
-function rentalSentence(offer: runpod.HostOffer): string {
-  return `${modelTitle(offer.recipe)} \u{b7} ${shape(offer.recipe)} \u{b7} ${hourly(offer.price)}${offer.dataCenter != null ? ` \u{b7} ${offer.dataCenter ?? ""}` : ""}\n${qualityWords(offer.recipe)} \u{b7} ${conversationWords(offer.recipe)} \u{b7} thinking ${thinkingWords(offer.recipe)}\n${offer.recipe.diskGb} GB disk extra \u{b7} Runpod bills it per GB-month (runpod.io/pricing). Billing starts now and continues after closing.`
-}
-
 function stopped(): llmHost.LlmHostResult {
   return { ok: false, words: STOPPED }
 }
@@ -895,18 +891,6 @@ function modelScreen(model: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHo
   return { kind: "result", result: stopped() }
 }
 
-function rentalDisclosure(vendor: hostVendors.HostVendorId, picked: runpod.HostOffer): string {
-  const notice = hostVendors.vendorKeyNotice(vendor) catch (e: hostVendors.NotYet) {
-    return e.message
-  }
-  return `${hostVendors.vendorLabel(vendor)} \u{b7} ${modelTitle(picked.recipe)} \u{b7} ${shape(picked.recipe)} \u{b7} ${hourly(picked.price)}${offerTail(picked)}\n${qualityWords(picked.recipe)} \u{b7} ${conversationWords(picked.recipe)} \u{b7} thinking ${thinkingWords(picked.recipe)}\n${hostVendors.vendorStorage(vendor)}\n${notice}\nBilling starts now and continues after closing. Setup failures pause; Resume or Terminate.`
-}
-
-function confirmRental(ask: llmHost.LlmHostAsk, vendor: hostVendors.HostVendorId | null, picked: runpod.HostOffer): string | null uses clock, screen {
-  const disclosure = vendor == null ? rentalSentence(picked) : rentalDisclosure(vendor, picked)
-  return ask({ step: "door-confirm", title: "Confirm the rental", found: disclosure, willRun: "", rows: [{ value: "rent", label: `Confirm ${hourly(picked.price)}${vendor == null ? " + storage" : ""}` }, { value: "cancel", label: "Cancel" }] })
-}
-
 function enterRoad(road: llmHost.LlmHostRoad, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, route: string | null, recipe: recipes.HostRecipe | null, offer: runpod.HostOffer | null, vendor: hostVendors.HostVendorId | null): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
   let selecting = recipe != null
   let chosen = offer
@@ -934,14 +918,9 @@ function enterRoad(road: llmHost.LlmHostRoad, ask: llmHost.LlmHostAsk, emit: llm
       return selected.value
     }
     if (plan.step == "rent-confirm" && held != null && selecting) {
-      const expected = `${held.recipe.label} \u{b7} ${shape(held.recipe)} \u{b7} ${hourly(held.price)}${offerTail(held)}`
-      if (vendor == null && plan.found != expected) {
-        emit({ title: "Rental", words: CHANGED_OFFER })
-        return null
-      }
       selecting = false
       chosen = null
-      return confirmRental(ask, vendor, held)
+      return ask(plan)
     }
     if (selecting && plan.step == "rent-confirm") {
       selecting = false
