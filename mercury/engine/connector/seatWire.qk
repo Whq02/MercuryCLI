@@ -1,0 +1,266 @@
+type WireSpec = {
+  list: bool,
+  item?: WireSpec,
+  keys: Map<string, string>,
+  children: Map<string, WireSpec>,
+  alwaysOwn: string[],
+  accept: "" | "facts" | "rewind"
+}
+
+function obj(keys: Map<string, string>, children: Map<string, WireSpec>): WireSpec {
+  return { list: false, keys, children, alwaysOwn: [], accept: "" }
+}
+
+function listOf(item: WireSpec): WireSpec {
+  return { list: true, item, keys: {}, children: {}, alwaysOwn: [], accept: "" }
+}
+
+function windowSpec(): WireSpec {
+  return obj({ observedAtMs: "observed_at_ms", resetsAtMs: "resets_at_ms" }, {})
+}
+
+function bandSpec(): WireSpec {
+  return obj({ usedPct: "used_pct", windowMinutes: "window_minutes", resetsAtMs: "resets_at_ms", observedAtMs: "observed_at_ms" }, {})
+}
+
+function scheduleEditSpec(): WireSpec {
+  const birth = obj({ workspaceDir: "workspace_dir", modelKey: "model_key", kitPreset: "kit_preset" }, {})
+  const action = obj({ onParked: "on_parked" }, { birth })
+  const when = obj({ atMs: "at_ms" }, {})
+  const schedule = obj({ modelKey: "model_key" }, { when, action })
+  return obj({ scheduleId: "schedule_id" }, { schedule })
+}
+
+function kitSpec(): WireSpec {
+  return obj({ mcpKnown: "mcp_known", skillsOff: "skills_off" }, { deltas: obj({ mcpOff: "mcp_off", skillStates: "skill_states", extensionsOff: "extensions_off" }, {}) })
+}
+
+function catalogueSpec(): WireSpec {
+  return obj({ sourceKind: "source_kind", fetchedAtMs: "fetched_at_ms" }, {})
+}
+
+function scheduleRowSpec(): WireSpec {
+  return obj({ nextFireMs: "next_fire_ms" }, {})
+}
+
+function rewindSpec(): WireSpec {
+  let spec = obj({ dryRun: "dry_run" }, { code: obj({ filesChanged: "files_changed" }, {}), conversation: obj({ turnUuid: "turn_uuid" }, {}) })
+  spec.accept = "rewind"
+  return spec
+}
+
+function usageSpec(): WireSpec {
+  const context = obj({ usedTokens: "used_tokens", usedPct: "used_pct", fillSource: "fill_source", windowSource: "window_source", windowPinned: "window_pinned", windowReason: "window_reason", compactAtPct: "compact_at_pct", leftUntilCompactPct: "left_until_compact_pct" }, {})
+  const spend = listOf(obj({ inputTokens: "input_tokens", outputTokens: "output_tokens", cacheReadInputTokens: "cache_read_input_tokens", cacheCreationInputTokens: "cache_creation_input_tokens", costUSD: "cost_usd", unpricedTurns: "unpriced_turns", lastUsedAtMs: "last_used_at_ms" }, {}))
+  const observed = obj({}, { primary: bandSpec(), secondary: bandSpec() })
+  const jev = obj({ lastCostUsd: "last_cost_usd", lastRequestId: "last_request_id", lastFailure: "last_failure", spendUsd: "spend_usd", inputTokens: "input_tokens", unconfirmedCharges: "unconfirmed_charges", holdUntilMs: "hold_until_ms", lastAnsweredAtMs: "last_answered_at_ms", lastModel: "last_model" }, { lastFailure: obj({ requestId: "request_id" }, {}) })
+  return obj(
+    {
+      totalCostUSD: "total_cost_usd",
+      totalAPIDurationMs: "total_api_duration_ms",
+      totalDurationMs: "total_duration_ms",
+      totalLinesAdded: "total_lines_added",
+      totalLinesRemoved: "total_lines_removed",
+      totalInputTokens: "total_input_tokens",
+      totalOutputTokens: "total_output_tokens",
+      totalCacheReadInputTokens: "total_cache_read_input_tokens",
+      totalCacheCreationInputTokens: "total_cache_creation_input_tokens",
+      hasUnknownModelCost: "has_unknown_model_cost",
+      unpricedTurns: "unpriced_turns",
+      modelSpend: "model_spend",
+      limitWarning: "limit_warning",
+      openaiObserved: "openai_observed",
+      anthropicWindow: "anthropic_window",
+      openaiWindow: "openai_window",
+      geminiWindow: "gemini_window",
+      openrouterWindow: "openrouter_window",
+      huggingfaceWindow: "huggingface_window"
+    },
+    { context, modelSpend: spend, openaiObserved: observed, anthropicWindow: windowSpec(), openaiWindow: windowSpec(), geminiWindow: windowSpec(), openrouterWindow: windowSpec(), huggingfaceWindow: windowSpec(), jev }
+  )
+}
+
+function workSpec(): WireSpec {
+  return listOf(obj(
+    {
+      startTime: "start_time",
+      endTime: "end_time",
+      totalTokens: "total_tokens",
+      inputTokens: "input_tokens",
+      outputTokens: "output_tokens",
+      contextTokens: "context_tokens",
+      contextWindow: "context_window",
+      cacheReadTokens: "cache_read_tokens",
+      costUSD: "cost_usd",
+      unpricedTurns: "unpriced_turns",
+      toolUses: "tool_uses",
+      toolUseId: "tool_use_id",
+      workflowRunId: "workflow_run_id",
+      agentCount: "agent_count",
+      pendingAsks: "pending_asks",
+      pausedBy: "paused_by",
+      agentType: "agent_type",
+      stopReason: "stop_reason",
+      unreadNotices: "unread_notices",
+      outputFile: "output_file",
+      exitCode: "exit_code"
+    },
+    {
+      pulse: obj({ phaseTitle: "phase_title", maxAttempt: "max_attempt", lastEventAt: "last_event_at" }, {}),
+      phase: obj({ sinceMs: "since_ms", budgetMs: "budget_ms", streamedChars: "streamed_chars" }, {}),
+      paused: obj({ resumesAtMs: "resumes_at_ms" }, {})
+    }
+  ))
+}
+
+function factsSpec(): WireSpec {
+  const box = obj({ atMs: "at_ms", loadPerCore: "load_per_core", lockNote: "lock_note" }, { memory: obj({ availableMb: "available_mb", totalMb: "total_mb", sampledAtMs: "sampled_at_ms" }, {}), lock: obj({}, { waiters: listOf(obj({ waitedS: "waited_s" }, {})) }) })
+  let spec = obj(
+    {
+      recoveredCommandIds: "recovered_command_ids",
+      missionCard: "mission_card",
+      permissionMode: "permission_mode",
+      effortSent: "effort_sent",
+      pendingScheduleEdits: "pending_schedule_edits",
+      fileCheckpoints: "file_checkpoints",
+      streamIdleTimeoutMs: "stream_idle_timeout_ms",
+      spawnSwitches: "spawn_switches",
+      openaiCatalogue: "openai_catalogue",
+      pauseGate: "pause_gate",
+      editOutcomes: "edit_outcomes",
+      buildTree: "build_tree",
+      transcriptStoreFailing: "transcript_store_failing"
+    },
+    {
+      usage: usageSpec(),
+      identity: obj({ firstPartyApi: "first_party_api", consoleBilling: "console_billing", claudeAiBilling: "claude_ai_billing", accountEmail: "account_email" }, {}),
+      workspace: obj({ originalCwd: "original_cwd", projectRoot: "project_root" }, {}),
+      work: workSpec(),
+      mission: listOf(obj({ blockedBy: "blocked_by", activeForm: "active_form" }, {})),
+      missionCard: obj({ nextStep: "next_step", setAt: "set_at", updatedAt: "updated_at" }, { outcome: obj({ metAt: "met_at" }, {}) }),
+      samples: listOf(obj({ updatedAt: "updated_at" }, {})),
+      notices: listOf(obj({ agentId: "agent_id", deliveredAtMs: "delivered_at_ms", consumedAtMs: "consumed_at_ms", nudgedAtMs: "nudged_at_ms", retiredAtMs: "retired_at_ms", retiredWhy: "retired_why" }, {})),
+      kit: kitSpec(),
+      box,
+      pendingScheduleEdits: listOf(scheduleEditSpec()),
+      openaiCatalogue: catalogueSpec()
+    }
+  )
+  spec.alwaysOwn = ["usage", "identity", "workspace"]
+  spec.accept = "facts"
+  return spec
+}
+
+function flipped(table: Map<string, string>): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  for (const [key, wire] of table) {
+    out.set(wire, key)
+  }
+  return out
+}
+
+function apply(value: json.Value, spec: WireSpec, toWire: bool): json.Value {
+  if (spec.list) {
+    const item = spec.item
+    if (value == null || value.kind != "list" || item == null) {
+      return value
+    }
+    let items: json.Value[] = []
+    for (const each of value.list) {
+      items.push(apply(each, item, toWire))
+    }
+    return entryCodec.list(items)
+  }
+  if (value == null || value.kind != "map") {
+    return value
+  }
+  const table = toWire ? spec.keys : flipped(spec.keys)
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, inner] of value.map) {
+    out.set(table.get(key) ?? key, inner)
+  }
+  for (const [camelKey, child] of spec.children) {
+    const outKey = toWire ? spec.keys.get(camelKey) ?? camelKey : camelKey
+    const held = out.get(outKey)
+    if (out.has(outKey) && held != null) {
+      out.set(outKey, apply(held, child, toWire))
+    }
+  }
+  for (const key of spec.alwaysOwn) {
+    if (!out.has(key)) {
+      out.set(key, null)
+    }
+  }
+  return entryCodec.value(out)
+}
+
+function factsAccepted(raw: Map<string, json.Value>): bool {
+  const model = entryCodec.object(raw.get("model") ?? null)
+  const usage = entryCodec.object(raw.get("usage") ?? null)
+  const cost = usage == null ? null : usage.get("total_cost_usd") ?? null
+  const skills = raw.get("skills") ?? null
+  const mcp = raw.get("mcp") ?? null
+  const queue = raw.get("queue") ?? null
+  const recovered = raw.get("recovered_command_ids") ?? null
+  return model != null && (model.get("effective") ?? null)?.kind == "string" && cost != null && (cost.kind == "int" || cost.kind == "decimal") && skills != null && skills.kind == "list" && mcp != null && mcp.kind == "list" && (raw.get("permission_mode") ?? null)?.kind == "string" && entryCodec.object(raw.get("workspace") ?? null) != null && queue != null && queue.kind == "list" && (recovered == null || (recovered.kind == "list" && recovered.list.every(id => id != null && id.kind == "string")))
+}
+
+function rewindAccepted(raw: Map<string, json.Value>): bool {
+  const outcome = entryCodec.str(raw.get("outcome") ?? null)
+  const mode = entryCodec.str(raw.get("mode") ?? null)
+  return (outcome == "applied" || outcome == "refused" || outcome == "noop") && (mode == "code" || mode == "conversation" || mode == "both")
+}
+
+function fromWire(raw: json.Value, spec: WireSpec): json.Value {
+  if (!spec.list && spec.accept != "") {
+    const fields = entryCodec.object(raw)
+    if (fields == null || (spec.accept == "facts" && !factsAccepted(fields)) || (spec.accept == "rewind" && !rewindAccepted(fields))) {
+      return null
+    }
+  }
+  return apply(raw, spec, false)
+}
+
+function scheduleEditToWire(value: json.Value): json.Value {
+  return apply(value, scheduleEditSpec(), true)
+}
+
+function scheduleEditFromWire(raw: json.Value): json.Value {
+  return fromWire(raw, scheduleEditSpec())
+}
+
+function sessionFactsToWire(value: json.Value): json.Value {
+  return apply(value, factsSpec(), true)
+}
+
+function sessionFactsFromWire(raw: json.Value): json.Value {
+  return fromWire(raw, factsSpec())
+}
+
+function rewindOutcomeToWire(value: json.Value): json.Value {
+  return apply(value, rewindSpec(), true)
+}
+
+function rewindOutcomeFromWire(raw: json.Value): json.Value {
+  return fromWire(raw, rewindSpec())
+}
+
+function sessionKitToWire(value: json.Value): json.Value {
+  return apply(value, kitSpec(), true)
+}
+
+function sessionKitFromWire(raw: json.Value): json.Value {
+  return fromWire(raw, kitSpec())
+}
+
+function scheduleRosterToWire(value: json.Value): json.Value {
+  return apply(value, listOf(scheduleRowSpec()), true)
+}
+
+function openaiCatalogueToWire(value: json.Value): json.Value {
+  return apply(value, catalogueSpec(), true)
+}
+
+function openaiCatalogueFromWire(raw: json.Value): json.Value {
+  return fromWire(raw, catalogueSpec())
+}
