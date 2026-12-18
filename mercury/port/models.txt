@@ -599,3 +599,6 @@ src/models/hosting/vendors/lambda.ts -> mercury/models/hosting/vendors/lambda.qk
 src/models/roads/anthropic/thinkingBinding.ts -> mercury/models/roads/anthropic/thinkingBinding.qk (dropped-thinking marks live for the process where today's also writes them as dropped_thinking rows; dead-thinking marks wait for the context plan's thinking clear; a fold is seen by its first row and a switch by its model, as ours writes no boundary or transition rows)
 src/models/roads/anthropic/prefixLedger.ts -> mercury/models/roads/anthropic/prefixLedger.qk (the record is written at once where today's writes it a tick later; the client-contract move a ledger names waits for engine/requests/clientContractLearned)
 src/models/roads/anthropic/prefixMessages.ts -> mercury/models/roads/anthropic/prefixMessages.qk (a message is recorded from the blocks wires/anthropic.qk writes)
+src/models/sign-in/account-ledger/scopeScan.ts -> mercury/models/sign-in/account-ledger/scopeScan.qk
+src/models/sign-in/account-ledger/scopedCredentialRead.ts -> mercury/models/sign-in/account-ledger/scopedCredentialRead.qk (the secrets door holds the session home's store; another config dir's store is not read)
+src/models/sign-in/account-ledger/accountIdentity.ts -> mercury/models/sign-in/account-ledger/accountIdentity.qk

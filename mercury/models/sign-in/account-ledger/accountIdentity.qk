@@ -1,0 +1,190 @@
+type ScopeIdentityState = { state: "verified", email: string, uuid?: string } | { state: "expired", snapshotEmail?: string } | { state: "signed-out" } | { state: "unverified", email?: string, note: string }
+
+type Cached = { at: int, epoch: int, value: ScopeIdentityState }
+
+const CACHE_TTL_MS = 300000
+
+const PROFILE_TIMEOUT_MS = 4000
+
+let cache: Map<string, Cached> = new Map()
+
+door function forgetScopeIdentity(dir: string | null) {
+  if (dir == null) {
+    cache = new Map()
+  } else {
+    cache.delete(dir)
+  }
+}
+
+door function cachedScopeIdentity(dir: string, now: int): ScopeIdentityState | null {
+  const cached = cache.get(dir)
+  return cached != null && cached.epoch == signInLedger.signInLedgerEpoch() && now - cached.at < CACHE_TTL_MS ? cached.value : null
+}
+
+door function keepScopeIdentity(dir: string, value: ScopeIdentityState, now: int) {
+  cache.set(dir, { at: now, epoch: signInLedger.signInLedgerEpoch(), value })
+}
+
+function resolveLiveScopeIdentity(dir: string, now: int): ScopeIdentityState uses files, shell, network, clock, random, screen, secrets {
+  const cached = cachedScopeIdentity(dir, now)
+  if (cached != null) {
+    return cached
+  }
+  const value = resolveUncached(dir)
+  if (value.state != "unverified") {
+    keepScopeIdentity(dir, value, clock.now())
+  }
+  return value
+}
+
+function snapshotEmail(dir: string): string | null uses files {
+  return scopeScan.readScopeIdentity(scopeScan.scopeIdentityFile(dir)).email
+}
+
+function isSessionHome(dir: string): bool uses files, shell {
+  return paths.normalize(filesPath.style(), dir) == scopeScan.sessionHome()
+}
+
+function unverified(dir: string, note: string): ScopeIdentityState uses files {
+  const snap = snapshotEmail(dir)
+  return snap == null ? { state: "unverified", note } : { state: "unverified", email: snap, note }
+}
+
+function anthropicAccountApiBase(): string uses shell {
+  const base = shell.env("ANTHROPIC_BASE_URL") ?? ""
+  return base != "" ? base : oauth.BASE_API_URL
+}
+
+function resolveUncached(dir: string): ScopeIdentityState uses files, shell, network, clock, random, screen, secrets {
+  const creds = scopedCredentialRead.readAccountOAuthCreds(dir)
+  if (creds == null) {
+    if (isSessionHome(dir)) {
+      const login = scopeScan.storedLoginLive(dir)
+      const unread = login.unreadError
+      if (unread != null) {
+        return unverified(dir, `credentials could not be read (${unread})`)
+      }
+    }
+    return { state: "signed-out" }
+  }
+  const response = fetchDeadline.fetchWithProviderDeadline("anthropic", PROFILE_TIMEOUT_MS, "GET", `${anthropicAccountApiBase()}/api/oauth/profile`, { authorization: `Bearer ${creds.accessToken}` }, "")
+  if (response.status == 0) {
+    return unverified(dir, `offline (${response.error == fetchDeadline.deadlineBreachLine("anthropic", PROFILE_TIMEOUT_MS) ? "TimeoutError" : "TypeError"})`)
+  }
+  if (response.status == 401 || response.status == 403) {
+    const snap = snapshotEmail(dir)
+    return snap == null ? { state: "expired" } : { state: "expired", snapshotEmail: snap }
+  }
+  if (response.status < 200 || response.status > 299) {
+    return unverified(dir, `profile endpoint answered ${response.status}`)
+  }
+  const profile = json.parse(response.body) catch {
+    return unverified(dir, "offline (SyntaxError)")
+  }
+  const account = wirecore.at(profile, "account")
+  const named = wirecore.text(account, "email_address")
+  const email = named != "" ? named : wirecore.text(account, "email")
+  if (email == "") {
+    return unverified(dir, "profile carried no email")
+  }
+  const uuid = wirecore.text(account, "uuid")
+  healScopeIdentitySnapshot(dir, email, uuid == "" ? null : uuid)
+  return uuid == "" ? { state: "verified", email } : { state: "verified", email, uuid }
+}
+
+function merged(prior: json.Value, email: string, uuid: string | null): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  if (prior != null && prior.kind == "map") {
+    for (const [key, value] of prior.map) {
+      fields.set(key, value)
+    }
+  }
+  fields.set("emailAddress", email)
+  if (uuid != null) {
+    fields.set("accountUuid", uuid)
+  }
+  return { kind: "map", map: fields }
+}
+
+function sameIdentity(prior: json.Value, email: string, uuid: string | null): bool {
+  return wirecore.text(prior, "emailAddress") == email && (uuid == null || wirecore.text(prior, "accountUuid") == uuid)
+}
+
+function healScopeIdentitySnapshot(dir: string, email: string, uuid: string | null) uses files, shell, clock, random, screen {
+  if (scopeScan.isForeignHarnessDir(dir)) {
+    debugLog.logForDebugging(`[accounts] identity heal skipped for ${dir}: another harness's home is never written`, "debug")
+    return
+  }
+  if (isSessionHome(dir)) {
+    const prior = globalConfig.getGlobalConfig().oauthAccount
+    if (sameIdentity(prior, email, uuid)) {
+      return
+    }
+    const failed = globalConfig.saveGlobalConfig("oauthAccount", merged(prior, email, uuid))
+    debugLog.logForDebugging(failed == "" ? `[accounts] healed the home's identity \u{2192} ${email}` : `[accounts] identity heal failed for the home: ${failed}`, "debug")
+    return
+  }
+  const file = scopeScan.scopeIdentityFile(dir)
+  let parsed: Map<string, json.Value> = new Map()
+  let text = ""
+  try {
+    text = files.read(file)
+  } catch {
+    text = ""
+  }
+  if (text != "") {
+    const value = json.parse(text) catch {
+      debugLog.logForDebugging(`[accounts] snapshot heal skipped for ${dir}: the file is not readable JSON`, "debug")
+      return
+    }
+    if (value == null || value.kind != "map") {
+      debugLog.logForDebugging(`[accounts] snapshot heal skipped for ${dir}: the file is not a JSON object`, "debug")
+      return
+    }
+    parsed = value.map
+  }
+  const prior = parsed.get("oauthAccount") ?? null
+  if (sameIdentity(prior, email, uuid)) {
+    return
+  }
+  parsed.set("oauthAccount", merged(prior, email, uuid))
+  try {
+    durablePublish.durableAtomicPublishSync(file, `${json.stringify({ kind: "map", map: parsed }, 2)}\n`, {})
+    debugLog.logForDebugging(`[accounts] healed identity snapshot for ${dir} \u{2192} ${email}`, "debug")
+  } catch {
+    debugLog.logForDebugging(`[accounts] snapshot heal failed for ${dir}`, "debug")
+  }
+}
+
+function clearScopeIdentitySnapshot(dir: string) uses files, shell, clock, random, screen {
+  if (scopeScan.isForeignHarnessDir(dir)) {
+    return
+  }
+  if (isSessionHome(dir)) {
+    if (globalConfig.getGlobalConfig().oauthAccount == null) {
+      return
+    }
+    const failed = globalConfig.saveGlobalConfig("oauthAccount", null)
+    debugLog.logForDebugging(failed == "" ? "[accounts] cleared the home's identity" : `[accounts] identity clear failed for the home: ${failed}`, "debug")
+    return
+  }
+  const file = scopeScan.scopeIdentityFile(dir)
+  const text = files.read(file) catch {
+    return
+  }
+  const value = json.parse(text) catch {
+    debugLog.logForDebugging(`[accounts] snapshot clear skipped for ${dir}: the file is not readable JSON`, "debug")
+    return
+  }
+  if (value == null || value.kind != "map" || value.map.get("oauthAccount") == null) {
+    return
+  }
+  let record = value.map
+  record.delete("oauthAccount")
+  try {
+    durablePublish.durableAtomicPublishSync(file, `${json.stringify({ kind: "map", map: record }, 2)}\n`, {})
+    debugLog.logForDebugging(`[accounts] cleared the identity snapshot for ${dir}`, "debug")
+  } catch {
+    debugLog.logForDebugging(`[accounts] snapshot clear failed for ${dir}`, "debug")
+  }
+}

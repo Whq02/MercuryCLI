@@ -1,0 +1,80 @@
+type ScopeIdentity = { uuid?: string, email?: string }
+
+type AccountScope = { name: string, dir: string, isCurrent: bool, hasConfig: bool, authed: bool, unreadError?: string, email?: string, uuid?: string, foreignHarness: bool }
+
+type LoginLive = { authed: bool, unreadError?: string }
+
+const FOREIGN_HARNESS_HOMES = [".codex", ".gemini", ".copilot", ".cursor", ".kiro", ".cline", ".continue", ".qwen", ".pi", ".omp"]
+
+const FOREIGN_HARNESS_CONFIG_HOMES = ["opencode", "amp", "goose"]
+
+function isForeignHarnessDir(dir: string): bool uses files {
+  const style = filesPath.style()
+  let trimmed = dir
+  while (trimmed.endsWith("/") || trimmed.endsWith("\\")) {
+    trimmed = trimmed.slice(0, -1)
+  }
+  const base = paths.basename(style, trimmed)
+  const parent = paths.basename(style, paths.dirname(style, trimmed))
+  if (FOREIGN_HARNESS_HOMES.includes(base) || FOREIGN_HARNESS_HOMES.includes(parent)) {
+    return true
+  }
+  return parent == ".config" && FOREIGN_HARNESS_CONFIG_HOMES.includes(base)
+}
+
+function readScopeIdentity(configFile: string): ScopeIdentity uses files {
+  const text = files.read(configFile) catch {
+    return {}
+  }
+  const parsed = json.parse(text) catch {
+    return {}
+  }
+  const oa = wirecore.at(parsed, "oauthAccount")
+  const uuid = wirecore.text(oa, "accountUuid").trim()
+  if (uuid == "") {
+    return {}
+  }
+  const email = wirecore.text(oa, "emailAddress").trim()
+  return email == "" ? { uuid } : { uuid, email }
+}
+
+function scopeIdentityFile(dir: string): string uses files {
+  const style = filesPath.style()
+  const older = paths.join(style, dir, environmentEnv.GLOBAL_CONFIG_NAMES[0])
+  try {
+    files.stat(older)
+    return older
+  } catch {
+    return paths.join(style, dir, environmentEnv.GLOBAL_CONFIG_NAMES[1])
+  }
+}
+
+function sessionHome(): string uses files, shell {
+  return paths.normalize(filesPath.style(), settings.home() ?? ".")
+}
+
+door function storedLoginLive(dir: string): LoginLive uses files, shell, secrets {
+  if (paths.normalize(filesPath.style(), dir) == sessionHome()) {
+    try {
+      return { authed: secrets.get(oauthLifecycle.ACCESS) != null }
+    } catch (e: secrets.Exposed) {
+      return { authed: false, unreadError: "the sign-in store is not private" }
+    } catch (e: secrets.Denied) {
+      return { authed: false, unreadError: "the sign-in store cannot be read" }
+    }
+  }
+  return { authed: scopedCredentialRead.readAccountOAuthCreds(dir) != null }
+}
+
+function scanAccountScopes(): AccountScope[] uses files, shell, secrets {
+  const dir = sessionHome()
+  const id = readScopeIdentity(scopeIdentityFile(dir))
+  const login = storedLoginLive(dir)
+  let hasConfig = true
+  try {
+    files.stat(scopeIdentityFile(dir))
+  } catch {
+    hasConfig = false
+  }
+  return [{ name: "primary", dir, isCurrent: true, hasConfig, foreignHarness: isForeignHarnessDir(dir), authed: login.authed, unreadError: login.unreadError, uuid: id.uuid, email: id.email }]
+}
