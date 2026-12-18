@@ -1,6 +1,6 @@
 const CONSENT_FILES = ["settings", "settings.local", "mcp"]
 const TIGHTENING_RULES = ["deny", "ask"]
-const APPLIES_FREELY = ["$schema", "view", "activity", "voice", "context", "input", "turns", "patience", "briefs", "apollo", "crew", "memory", "local"]
+const APPLIES_FREELY = ["$schema", "view", "activity", "voice", "context", "input", "turns", "patience", "briefs", "crew", "memory", "local"]
 const ADDRESS_KEY = regex.compile("(_BASE_URL|_API_BASE|_ENDPOINT|_API_URL)$", "i")
 const HEADERS_KEY = regex.compile("HEADERS$", "i")
 const SECRET_KEY = regex.compile("KEY|TOKEN|SECRET|PASSWORD|AUTH|CREDENTIAL", "i")

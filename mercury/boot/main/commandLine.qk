@@ -3,6 +3,7 @@ type Option = {
   words: string,
   hidden?: bool,
   choices?: string[],
+  retired?: string[],
   initial?: string,
   repeats?: bool,
   invalid?: (value: string) => string,
@@ -20,7 +21,7 @@ type Term = {
 
 type Page = { usage: string, words: string, arguments: string[][], options: Option[], commands: Term[] }
 
-type Shape = { short: string, long: string, key: string, required: bool, optional: bool, variadic: bool, negate: bool }
+type Shape = { short: string, long: string, longs: string[], key: string, required: bool, optional: bool, variadic: bool, negate: bool }
 
 type Parsed = { given: Map<string, string[]>, operands: string[], unknown: string[], fault: string }
 
@@ -29,10 +30,12 @@ const HELP: Option = { flags: "-h, --help", words: "Show help" }
 function shape(option: Option): Shape {
   let short = ""
   let long = ""
+  let longs: string[] = []
   for (const part of option.flags.split(" ")) {
     const flag = part.endsWith(",") ? part.slice(0, part.length - 1) : part
     if (flag.startsWith("--")) {
       long = flag
+      longs.push(flag)
     } else if (flag.startsWith("-")) {
       short = flag
     }
@@ -43,13 +46,13 @@ function shape(option: Option): Shape {
   for (let i = 0; i < name.length; i += 1) {
     key += name[i] == "-" ? "" : i > 0 && name[i - 1] == "-" ? name[i].toUpperCase() : name[i]
   }
-  return { short, long, key, required: option.flags.includes("<"), optional: option.flags.includes("["), variadic: option.flags.endsWith("...>") || option.flags.endsWith("...]"), negate }
+  return { short, long, longs, key, required: option.flags.includes("<"), optional: option.flags.includes("["), variadic: option.flags.endsWith("...>") || option.flags.endsWith("...]"), negate }
 }
 
 function find(options: Option[], flag: string): Option | null {
   for (const each of options) {
     const s = shape(each)
-    if (s.short == flag || s.long == flag) {
+    if (s.short == flag || s.longs.includes(flag)) {
       return each
     }
   }
@@ -62,7 +65,7 @@ function maybe(arg: string): bool {
 
 function take(mut given: Map<string, string[]>, option: Option, value: string): string {
   const choices = option.choices
-  if (choices != null && !choices.includes(value)) {
+  if (choices != null && !choices.includes(value) && !(option.retired ?? []).includes(value)) {
     return `error: option '${option.flags}' argument '${value}' is invalid. Allowed choices are ${choices.join(", ")}.`
   }
   const invalid = option.invalid
