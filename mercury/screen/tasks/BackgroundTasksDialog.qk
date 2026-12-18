@@ -2,7 +2,7 @@ const VIEW = "runs"
 const ORDER = "runs:"
 const STOP_ARM_MS = 3000
 
-type Model = { selectedId: string | null, mission: tasks.Task[], armed: string, armedAt: int, detail: string | null, skipList: bool, tail: ShellDetailDialog.Tail | null }
+type Model = { selectedId: string | null, mission: tasks.Task[], armed: string, armedAt: int, detail: string | null, skipList: bool, tail: ShellDetailDialog.Tail | null, summary: bool, git: git.GitRepoState | null, billing: bool }
 
 let held: Model | null = null
 
@@ -58,10 +58,20 @@ function runs(item: rows.BoardItem): bool {
 
 function open() uses files, shell, random, clock {
   const mission = tasks.listSessionMission() catch {
-    keep({ selectedId: null, mission: [], armed: "", armedAt: 0, detail: null, skipList: true, tail: null })
+    keep({ selectedId: null, mission: [], armed: "", armedAt: 0, detail: null, skipList: true, tail: null, summary: false, git: null, billing: false })
     return
   }
-  keep({ selectedId: null, mission, armed: "", armedAt: 0, detail: null, skipList: true, tail: null })
+  keep({ selectedId: null, mission, armed: "", armedAt: 0, detail: null, skipList: true, tail: null, summary: false, git: null, billing: false })
+}
+
+function summarize() uses files, shell, clock, random, screen, secrets {
+  const model = kept()
+  if (model == null) {
+    return
+  }
+  const facts = sessionFactsArm.identityFacts()
+  const billing = wirecore.at(facts, "consoleBilling")
+  keep({ ...model, summary: true, git: git.getGitState(processState.getOriginalCwd(), { untrackedFiles: "normal", fresh: true }), billing: billing != null && billing.kind == "bool" && billing.bool })
 }
 
 function detailOf(model: Model, items: rows.BoardItem[]): rows.BoardItem | null {
@@ -81,7 +91,7 @@ function shellOf(model: Model): shellTaskState.LocalShellTaskState | null {
 
 type Pressed = { open: bool, order: string }
 
-function body(facts: useComposerState.Facts, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+function body(facts: useComposerState.Facts, turns: int, contextUsedPct: int | null, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const model = kept()
   if (model == null) {
     return { rows: [] }
@@ -98,12 +108,16 @@ function body(facts: useComposerState.Facts, geometry: settingsPopup.SettingsPop
   if (crew != null) {
     return CrewmateDetailDialog.CrewmateDetailDialog(useMercuryTokens.tokens(), crew, facts.now)
   }
-  return backgroundTasksViews.boardListView(useMercuryTokens.tokens(), g, model, items, geometry)
+  const board = backgroundTasksViews.boardListView(useMercuryTokens.tokens(), g, model, items, geometry)
+  if (!model.summary) {
+    return board
+  }
+  return { ...board, rows: overview.CompactSessionOverview(useMercuryTokens.tokens(), facts, turns, contextUsedPct, model.git, model.billing, geometry.inner).concat([""], board.rows), view: "activity" }
 }
 
 function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const facts = useComposerState.facts(state)
-  return { rows: widgetsComponents.ElevatedCenter(body(facts, widgetsComponents.elevatedGeometry(slot)), VIEW, facts.folder, slot, useMercuryTokens.tokens()) }
+  return { rows: widgetsComponents.ElevatedCenter(body(facts, operatorTurns.countOperatorTurns(state.history), state.contextUsedPct, widgetsComponents.elevatedGeometry(slot)), VIEW, facts.folder, slot, useMercuryTokens.tokens()) }
 }
 
 function pressed(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
