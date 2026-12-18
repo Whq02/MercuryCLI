@@ -1,0 +1,364 @@
+const BODY_MAX_BYTES = 524288
+const LOCK_TIMEOUT_MS = 5000
+const LOCK_STEP_MS = 15
+
+type RelocationReport = { relocated: string[], outdated: { commentId: string, reason: string }[] }
+
+type Created = { ok: bool, reason: string, id: string, version: int }
+
+type Revised = { ok: bool, reason: string, version: int, relocation: RelocationReport }
+
+type Commented = { ok: bool, reason: string, commentId: string }
+
+type Settled = { ok: bool, reason: string }
+
+type Locked = { lock: int, reason: string }
+
+type CreateInput = { kind: reviewContracts.ReviewArtifactKind, title: string, producer: reviewContracts.ReviewArtifactProducer, workspace: reviewContracts.ReviewArtifactWorkspace, body: reviewContracts.ReviewArtifactBody, evidenceRefs?: string[], initialStatus?: "draft" | "ready-for-review" }
+
+type ReviseInput = { id: string, title?: string, body: reviewContracts.ReviewArtifactBody, evidenceRefs?: string[], producer: reviewContracts.ReviewArtifactProducer, workspace: reviewContracts.ReviewArtifactWorkspace }
+
+type CommentInput = { artifactId: string, version: int, anchor: reviewContracts.ReviewAnchor, author: string, authorRef?: reviewContracts.ReviewActorRef, parentCommentId?: string, body: string }
+
+type CommentStateInput = { artifactId: string, commentId: string, state: "open" | "resolved", resolutionRef?: string, by?: string, authorRef?: reviewContracts.ReviewActorRef }
+
+type HeadFilter = { sessionId?: string, root?: string }
+
+function reviewArtifactsRoot(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", "review-artifacts")
+}
+
+function isReviewArtifactId(id: string): bool {
+  if (id.length != 11 || !id.startsWith("ra-")) {
+    return false
+  }
+  return id.slice(3).split("").every(c => (c >= "0" && c <= "9") || (c >= "a" && c <= "f"))
+}
+
+function artifactDir(id: string): string uses files, shell {
+  return paths.join(filesPath.style(), reviewArtifactsRoot(), id)
+}
+
+function journalPath(id: string): string uses files, shell {
+  return paths.join(filesPath.style(), artifactDir(id), "journal.jsonl")
+}
+
+function reviewArtifactJournalExists(id: string): bool uses files, shell {
+  if (!isReviewArtifactId(id)) {
+    return false
+  }
+  files.stat(journalPath(id)) catch {
+    return false
+  }
+  return true
+}
+
+function locked(id: string): Locked uses files, shell, clock {
+  const dir = artifactDir(id)
+  ledger.ensured(dir)
+  const until = clock.now() + LOCK_TIMEOUT_MS
+  while (true) {
+    try {
+      return { lock: files.lock(paths.join(filesPath.style(), dir, ".write-lock")), reason: "" }
+    } catch (e: files.Locked) {
+      if (clock.now() > until) {
+        return { lock: -1, reason: `write failed: the artifact '${id}' write lock is held (waited ${LOCK_TIMEOUT_MS}ms)` }
+      }
+      clock.sleep(LOCK_STEP_MS)
+    } catch (e: files.NotFound | files.Denied) {
+      return { lock: -1, reason: `write failed: the artifact '${id}' write lock could not be taken (waited ${LOCK_TIMEOUT_MS}ms): ${e}` }
+    }
+  }
+  return { lock: -1, reason: "" }
+}
+
+function appendEvents(id: string, events: reviewContracts.ReviewJournalEvent[]) uses files, shell {
+  ledger.ensured(artifactDir(id))
+  const file = journalPath(id)
+  let lead = ""
+  try {
+    const size = files.stat(file).size
+    if (size > 0 && files.part(file, size - 1, 1) != "\n") {
+      lead = "\n"
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    lead = ""
+  }
+  files.append(file, `${lead}${events.map(e => json.stringify(e)).join("\n")}\n`) catch {}
+}
+
+function decodeEvent(line: string): reviewContracts.ReviewJournalEvent | null {
+  const value = wirecore.parse(line)
+  if (value == null || wirecore.number(value, "v") != 1 || wirecore.text(value, "type") == "") {
+    return null
+  }
+  const at = wirecore.at(value, "at")
+  if (at == null || at.kind != "int") {
+    return null
+  }
+  const event: reviewContracts.ReviewJournalEvent = json.parse(line) catch {
+    return null
+  }
+  return event
+}
+
+function hasComment(state: reviewContracts.ReviewArtifactState, id: string): bool {
+  return state.comments.some(c => c.id == id)
+}
+
+function foldJournal(id: string, raw: string): reviewContracts.ReviewArtifactState | null {
+  let state: reviewContracts.ReviewArtifactState = { id, kind: "plan", title: "", versions: [], statuses: new Map(), comments: [], latestVersion: 0, createdAt: 0, updatedAt: 0 }
+  let sawVersion = false
+  for (const line of raw.split("\n")) {
+    if (line.trim() == "") {
+      continue
+    }
+    const ev = decodeEvent(line)
+    if (ev == null) {
+      continue
+    }
+    state.updatedAt = max(state.updatedAt, ev.at)
+    switch (ev.type) {
+      case "version":
+        const rec = ev.record
+        if (rec.schema != 1 || rec.id != id || rec.version != state.latestVersion + 1) {
+          continue
+        }
+        state.versions.push(rec)
+        state.latestVersion = rec.version
+        state.kind = rec.kind
+        state.title = rec.title
+        if (!sawVersion) {
+          state.createdAt = rec.createdAt
+          sawVersion = true
+        }
+      case "status":
+        if (ev.version < 1 || ev.version > state.latestVersion) {
+          continue
+        }
+        state.statuses.set(ev.version, ev.status)
+      case "comment":
+        const c = ev.comment
+        if (c.version < 1 || c.version > state.latestVersion || hasComment(state, c.id)) {
+          continue
+        }
+        const parent = c.parentCommentId
+        state.comments.push({ id: c.id, artifactId: id, version: c.version, anchor: c.anchor, author: c.author, authorRef: c.authorRef, parentCommentId: parent != null && hasComment(state, parent) ? parent : null, body: c.body, state: "open", createdAt: ev.at, updatedAt: ev.at })
+      case "comment-state":
+        for (let i = 0; i < state.comments.length; i += 1) {
+          if (state.comments[i].id == ev.commentId) {
+            state.comments[i].state = ev.state
+            const resolution = ev.resolutionRef
+            if (resolution != null) {
+              state.comments[i].resolutionRef = resolution
+            }
+            state.comments[i].updatedAt = ev.at
+            break
+          }
+        }
+      case "comment-relocated":
+        if (ev.version < 1 || ev.version > state.latestVersion) {
+          continue
+        }
+        for (let i = 0; i < state.comments.length; i += 1) {
+          if (state.comments[i].id == ev.commentId) {
+            if (ev.outcome == "relocated") {
+              state.comments[i].version = ev.version
+              state.comments[i].anchor = ev.anchor
+            } else {
+              state.comments[i].state = "outdated"
+            }
+            state.comments[i].updatedAt = ev.at
+            break
+          }
+        }
+    }
+  }
+  return sawVersion ? state : null
+}
+
+function readReviewArtifactState(id: string): reviewContracts.ReviewArtifactState | null uses files, shell {
+  if (!isReviewArtifactId(id)) {
+    return null
+  }
+  const raw = files.read(journalPath(id)) catch {
+    return null
+  }
+  return foldJournal(id, raw)
+}
+
+function realpathOr(path: string): string uses files {
+  return files.realpath(path) catch {
+    return path
+  }
+}
+
+function listReviewArtifactHeads(filter: HeadFilter): reviewContracts.ReviewArtifactHead[] uses files, shell {
+  const entries = files.list(reviewArtifactsRoot()) catch {
+    return []
+  }
+  let heads: reviewContracts.ReviewArtifactHead[] = []
+  for (const entry of entries) {
+    if (!isReviewArtifactId(entry.name)) {
+      continue
+    }
+    const state = readReviewArtifactState(entry.name)
+    if (state == null) {
+      continue
+    }
+    const latest = state.versions[state.versions.length - 1]
+    const session = filter.sessionId
+    if (session != null && session != "" && latest.producer.sessionId != session) {
+      continue
+    }
+    const root = filter.root
+    const first = latest.workspace.roots[0] ?? null
+    if (root != null && root != "" && (first == null || realpathOr(first) != realpathOr(root))) {
+      continue
+    }
+    heads.push({ id: state.id, kind: state.kind, title: state.title, latestVersion: state.latestVersion, status: state.statuses.get(state.latestVersion) ?? "draft", treeDigest: latest.workspace.treeDigest, producerSessionId: latest.producer.sessionId, openComments: state.comments.filter(c => c.state == "open").length, updatedAt: state.updatedAt })
+  }
+  return heads.sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+function bodyOversize(body: reviewContracts.ReviewArtifactBody): bool {
+  return json.stringify(body).length > BODY_MAX_BYTES
+}
+
+function newId(prefix: string): string uses random {
+  return `${prefix}-${hash.hexOf(random.bytes(4))}`
+}
+
+function createReviewArtifact(input: CreateInput): Created uses files, shell, clock, random {
+  const refused: Created = { ok: false, reason: "", id: "", version: 0 }
+  if (input.body.kind != input.kind) {
+    return { ...refused, reason: `body kind '${input.body.kind}' does not match artifact kind '${input.kind}'` }
+  }
+  if (bodyOversize(input.body)) {
+    return { ...refused, reason: `body exceeds ${BODY_MAX_BYTES} bytes inline \u{2014} link large payloads as resource refs` }
+  }
+  let id = newId("ra")
+  for (let i = 0; i < 8; i += 1) {
+    files.stat(artifactDir(id)) catch {
+      break
+    }
+    id = newId("ra")
+  }
+  const held = locked(id)
+  if (held.lock < 0) {
+    return { ...refused, reason: held.reason }
+  }
+  if (readReviewArtifactState(id) != null) {
+    files.unlock(held.lock)
+    return { ...refused, reason: `artifact id collision on '${id}' \u{2014} retry` }
+  }
+  const at = clock.now()
+  const status = input.initialStatus ?? "draft"
+  const record: reviewContracts.ReviewArtifactVersion = { schema: 1, id, version: 1, kind: input.kind, title: input.title, producer: input.producer, workspace: input.workspace, createdAt: at, body: input.body, evidenceRefs: input.evidenceRefs ?? [] }
+  appendEvents(id, [{ v: 1, at, type: "version", record }, { v: 1, at, type: "status", version: 1, status }])
+  files.unlock(held.lock)
+  return { ok: true, reason: "", id, version: 1 }
+}
+
+function reviseReviewArtifact(input: ReviseInput): Revised uses files, shell, clock {
+  const refused: Revised = { ok: false, reason: "", version: 0, relocation: { relocated: [], outdated: [] } }
+  const held = locked(input.id)
+  if (held.lock < 0) {
+    return { ...refused, reason: held.reason }
+  }
+  const done = revisedLocked(input, refused)
+  files.unlock(held.lock)
+  return done
+}
+
+function revisedLocked(input: ReviseInput, refused: Revised): Revised uses files, shell, clock {
+  const state = readReviewArtifactState(input.id)
+  if (state == null) {
+    return { ...refused, reason: `no review artifact '${input.id}'` }
+  }
+  if (input.body.kind != state.kind) {
+    return { ...refused, reason: `body kind '${input.body.kind}' does not match artifact kind '${state.kind}'` }
+  }
+  if (bodyOversize(input.body)) {
+    return { ...refused, reason: `body exceeds ${BODY_MAX_BYTES} bytes inline \u{2014} link large payloads as resource refs` }
+  }
+  const at = clock.now()
+  const prior = state.latestVersion
+  const version = prior + 1
+  const record: reviewContracts.ReviewArtifactVersion = { schema: 1, id: input.id, version, kind: state.kind, title: input.title ?? state.title, producer: input.producer, workspace: input.workspace, createdAt: at, body: input.body, evidenceRefs: input.evidenceRefs ?? [], priorVersion: prior }
+  let events: reviewContracts.ReviewJournalEvent[] = [{ v: 1, at, type: "version", record }, { v: 1, at, type: "status", version: prior, status: "superseded" }, { v: 1, at, type: "status", version, status: "ready-for-review" }]
+  let relocation: RelocationReport = { relocated: [], outdated: [] }
+  for (const comment of state.comments) {
+    if (comment.state != "open") {
+      continue
+    }
+    const result = anchors.relocateAnchor(input.body, comment.anchor)
+    if (result.outcome == "relocated") {
+      relocation.relocated.push(comment.id)
+      events.push({ v: 1, at, type: "comment-relocated", commentId: comment.id, version, anchor: result.anchor, outcome: "relocated" })
+    } else {
+      relocation.outdated.push({ commentId: comment.id, reason: result.reason })
+      events.push({ v: 1, at, type: "comment-relocated", commentId: comment.id, version: comment.version, anchor: comment.anchor, outcome: "outdated" })
+    }
+  }
+  appendEvents(input.id, events)
+  return { ok: true, reason: "", version, relocation }
+}
+
+function addReviewComment(input: CommentInput): Commented uses files, shell, clock, random {
+  const held = locked(input.artifactId)
+  if (held.lock < 0) {
+    return { ok: false, reason: held.reason, commentId: "" }
+  }
+  const done = commentedLocked(input)
+  files.unlock(held.lock)
+  return done
+}
+
+function commentedLocked(input: CommentInput): Commented uses files, shell, clock, random {
+  const state = readReviewArtifactState(input.artifactId)
+  if (state == null) {
+    return { ok: false, reason: `no review artifact '${input.artifactId}'`, commentId: "" }
+  }
+  const version = state.versions.find(v => v.version == input.version)
+  if (version == null) {
+    return { ok: false, reason: `no version ${input.version} (latest is ${state.latestVersion})`, commentId: "" }
+  }
+  const valid = anchors.validateAnchor(version.body, input.anchor)
+  if (!valid.ok) {
+    return { ok: false, reason: `anchor does not validate against v${input.version}: ${valid.reason}`, commentId: "" }
+  }
+  const parent = input.parentCommentId
+  if (parent != null && !hasComment(state, parent)) {
+    return { ok: false, reason: `no parent comment '${parent}' \u{2014} a reply needs its thread`, commentId: "" }
+  }
+  const commentId = newId("rc")
+  appendEvents(input.artifactId, [{ v: 1, at: clock.now(), type: "comment", comment: { id: commentId, version: input.version, anchor: input.anchor, author: input.author, authorRef: input.authorRef, parentCommentId: parent, body: input.body } }])
+  return { ok: true, reason: "", commentId }
+}
+
+function setReviewCommentState(input: CommentStateInput): Settled uses files, shell, clock {
+  const held = locked(input.artifactId)
+  if (held.lock < 0) {
+    return { ok: false, reason: held.reason }
+  }
+  const done = statedLocked(input)
+  files.unlock(held.lock)
+  return done
+}
+
+function statedLocked(input: CommentStateInput): Settled uses files, shell, clock {
+  const state = readReviewArtifactState(input.artifactId)
+  if (state == null) {
+    return { ok: false, reason: `no review artifact '${input.artifactId}'` }
+  }
+  const comment = state.comments.find(c => c.id == input.commentId)
+  if (comment == null) {
+    return { ok: false, reason: `no comment '${input.commentId}'` }
+  }
+  if (comment.state == "outdated" && input.state == "resolved") {
+    return { ok: false, reason: "an outdated comment cannot be resolved \u{2014} reopen it against a live anchor first" }
+  }
+  appendEvents(input.artifactId, [{ v: 1, at: clock.now(), type: "comment-state", commentId: input.commentId, state: input.state, resolutionRef: input.resolutionRef, by: input.by, authorRef: input.authorRef }])
+  return { ok: true, reason: "" }
+}

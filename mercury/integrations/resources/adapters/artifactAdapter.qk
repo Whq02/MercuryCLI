@@ -1,5 +1,111 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "artifact", describe: prompts.RESOURCE_ARTIFACT_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "artifact", describe: prompts.RESOURCE_ARTIFACT_DESCRIBE, resolve: (ref, ctx) => resolved(ref, ctx) }
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for sessions/artifacts/store and platform/verification/verificationState` }
+function staleNote(version: reviewContracts.ReviewArtifactVersion, fallbackCwd: string): string uses files, shell, clock, random, screen {
+  const bound = version.workspace.treeDigest
+  if (bound == null || bound == "") {
+    return ""
+  }
+  const current = verificationState.computeWorkingTreeDigest(version.workspace.roots[0] ?? fallbackCwd, false)
+  return current != null && current != bound ? " \u{b7} STALE (tree moved since this version)" : ""
+}
+
+function statusOf(state: reviewContracts.ReviewArtifactState, version: int): string {
+  return state.statuses.get(version) ?? "draft"
+}
+
+function versionLines(v: reviewContracts.ReviewArtifactVersion, status: string, cwd: string): string[] uses files, shell, clock, random, screen {
+  const turn = v.producer.turn
+  const digest = v.workspace.treeDigest
+  let lines = [
+    `${v.title} \u{2014} ${v.kind} v${v.version} \u{b7} ${status}${staleNote(v, cwd)}`,
+    `produced by session ${v.producer.sessionId}${v.producer.agentId ? ` \u{b7} crewmate ${v.producer.agentId}` : ""}${v.producer.laneId ? ` \u{b7} lane ${v.producer.laneId}` : ""}${turn != null ? ` \u{b7} turn ${turn}` : ""}`,
+    `workspace ${v.workspace.roots.join(", ")}${digest ? ` \u{b7} tree ${digest.slice(0, 12)}` : ""}`,
+  ]
+  const body = v.body
+  switch (body.kind) {
+    case "plan", "report", "walkthrough":
+      lines.push("", body.markdown)
+    case "diff":
+      lines.push("", ...body.files.map(f => `${f.path} (${f.hunks.length} hunks)`))
+    case "visual":
+      lines.push("", ...body.captures.map(c => `capture ${c.ref}${c.title ? ` \u{2014} ${c.title}` : ""} (${(c.elements ?? []).length} elements)`))
+    case "journey":
+      lines.push("", ...body.steps.map(s => `step ${s.id}: ${s.title}${s.result ? ` \u{2192} ${s.result}` : ""}`))
+  }
+  if (v.evidenceRefs.length > 0) {
+    lines.push("", `evidence: ${v.evidenceRefs.join(" \u{b7} ")}`)
+  }
+  return lines
+}
+
+function valueOf(text: string): json.Value {
+  return wirecore.parse(text)
+}
+
+function resolveReviewArtifact(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
+  const parts = ref.id.split("/")
+  const id = parts[0]
+  const rest = parts.slice(1)
+  const state = reviewStore.readReviewArtifactState(id)
+  if (state == null) {
+    if (reviewStore.reviewArtifactJournalExists(id)) {
+      return { state: "unavailable", resource: null, note: `the review artifact '${id}' journal exists but cannot be folded (damaged or unreadable) \u{2014} nothing was deleted` }
+    }
+    return { state: "absent", resource: null, note: `no review artifact '${id}'` }
+  }
+  const latest = state.versions[state.versions.length - 1]
+  const open = state.comments.filter(c => c.state == "open")
+  if (rest.length == 0) {
+    const status = statusOf(state, state.latestVersion)
+    const full = [...versionLines(latest, status, ctx.cwd), "", `versions: ${state.versions.map(v => `v${v.version} (${statusOf(state, v.version)})`).join(" \u{b7} ")}`, `comments: ${open.length} open \u{b7} ${state.comments.filter(c => c.state == "resolved").length} resolved \u{b7} ${state.comments.filter(c => c.state == "outdated").length} outdated`].join("\n")
+    const view = resourceContracts.boundedTextView(full, ref.selectors, 200, false)
+    let children: resourceContracts.ResourceChild[] = []
+    for (const v of state.versions) {
+      children.push({ ref: resourceContracts.formatRef("artifact", `${state.id}/v/${v.version}`), title: `v${v.version}`, summary: `${statusOf(state, v.version)} \u{b7} ${transcriptMessages.iso(v.createdAt)}` })
+    }
+    children.push({ ref: resourceContracts.formatRef("artifact", `${state.id}/comments`), title: "comments", summary: `${open.length} open of ${state.comments.length}` })
+    return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: state.title, summary: `${state.kind} v${state.latestVersion} \u{b7} ${status} \u{b7} ${open.length} open comment(s)`, version: `v${state.latestVersion}`, mutable: true, text: view.text, page: view.page, structured: valueOf(`{"head":true,"id":${json.stringify(state.id)},"kind":${json.stringify(state.kind)},"status":${json.stringify(status)},"latestVersion":${state.latestVersion}}`), children }, note: "" }
+  }
+  if (rest[0] == "v") {
+    const n = parseInt(rest[1] ?? "") ?? -1
+    const version = state.versions.find(v => v.version == n)
+    if (version == null) {
+      return { state: "absent", resource: null, note: `no version ${rest[1] ?? ""} of '${id}' (latest is v${state.latestVersion})` }
+    }
+    const status = statusOf(state, version.version)
+    const view = resourceContracts.boundedTextView(versionLines(version, status, ctx.cwd).join("\n"), ref.selectors, 200, false)
+    return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: `${version.title} v${version.version}`, summary: `${version.kind} \u{b7} ${status} \u{2014} immutable`, version: `v${version.version}`, mutable: false, text: view.text, page: view.page, structured: valueOf(json.stringify(version)) }, note: "" }
+  }
+  if (rest[0] == "comments") {
+    const lines = state.comments.map(c => `[${c.state}] ${c.id} (${c.author}, v${c.version}, ${c.anchor.t}) ${c.body}${c.resolutionRef ? ` \u{2192} ${c.resolutionRef}` : ""}`)
+    const view = resourceContracts.boundedTextView(lines.length > 0 ? lines.join("\n") : "(no comments)", ref.selectors, 200, false)
+    return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: `${state.title} \u{2014} comments`, summary: `${open.length} open of ${state.comments.length}`, mutable: true, text: view.text, page: view.page, structured: valueOf(json.stringify(state.comments)) }, note: "" }
+  }
+  return { state: "absent", resource: null, note: `unknown review-artifact form '${rest.join("/")}' \u{2014} forms: <id> \u{b7} <id>/v/<n> \u{b7} <id>/comments` }
+}
+
+function resolved(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random, screen {
+  if (ref.id == "") {
+    return { state: "absent", resource: null, note: "artifact refs need a scope: mercury://artifact/<scope> lists, mercury://artifact/<scope>/<id> reads (review artifacts: mercury://artifact/<ra-id>)" }
+  }
+  if (reviewStore.isReviewArtifactId(ref.id.split("/")[0])) {
+    return resolveReviewArtifact(ref, ctx)
+  }
+  const slash = ref.id.indexOf("/")
+  const scope = slash < 0 ? ref.id : ref.id.slice(0, slash)
+  const id = slash < 0 ? "" : ref.id.slice(slash + 1)
+  if (id == "") {
+    const items = artifactStore.listArtifacts(scope)
+    let children: resourceContracts.ResourceChild[] = []
+    for (const a of items.slice(0, 50)) {
+      children.push({ ref: resourceContracts.formatRef("artifact", `${scope}/${a.id}`), title: a.name, summary: `${a.kind} \u{b7} ${a.sizeBytes} bytes \u{b7} ${a.createdAt}` })
+    }
+    return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: `artifacts \u{b7} ${scope}`, summary: `${items.length} artifact(s) in scope '${scope}'`, mutable: false, children }, note: "" }
+  }
+  const artifact = artifactStore.getArtifact(scope, id)
+  if (artifact == null) {
+    return { state: "absent", resource: null, note: `no artifact '${id}' in scope '${scope}' (it may have been pruned \u{2014} the store self-prunes)` }
+  }
+  const view = resourceContracts.boundedTextView(artifact.content, ref.selectors, 200, false)
+  return { state: "ok", resource: { ref: ref.canonical, kind: "artifact", title: artifact.meta.name, summary: `${artifact.meta.kind} \u{b7} ${artifact.meta.sizeBytes} bytes \u{b7} sha ${artifact.meta.sha256.slice(0, 12)}`, version: artifact.meta.sha256.slice(0, 12), mutable: false, text: view.text, page: view.page, structured: valueOf(json.stringify(artifact.meta)) }, note: "" }
 }

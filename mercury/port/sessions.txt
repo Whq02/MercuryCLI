@@ -144,3 +144,4 @@ src/sessions/transcripts/fileWatch.ts -> not needed: the readers of a changing r
 src/sessions/transcripts/resumeSnapshot.ts -> missing: a resume folds the record whole from its last seal; today's keeps a digest-checked snapshot of the fold beside the record and reads only what came after it
 src/sessions/artifacts/reviewContracts.ts -> mercury/sessions/artifacts/reviewContracts.qk
 src/sessions/artifacts/anchors.ts -> mercury/sessions/artifacts/anchors.qk
+src/sessions/artifact-reviews/reviewStore.ts -> mercury/sessions/artifact-reviews/reviewStore.qk (kept under the quicksilver home; a status is not mirrored to the crew directory's conversations until crew/crewmates identity, conversations and activity come; the write lock is the system's file lock)
