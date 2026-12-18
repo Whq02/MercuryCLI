@@ -1,0 +1,96 @@
+const PROJECT_HOME_STORES = [["workflows", "runs"], ["test-runs"], ["agent-memory-local"], ["ide-transactions"], ["reviews"], ["health"]]
+
+let migrated: string[] = []
+
+door function firstMove(key: string): bool {
+  if (migrated.includes(key)) {
+    return false
+  }
+  migrated.push(key)
+  return true
+}
+
+function joined(base: string, segments: string[]): string uses files {
+  let out = base
+  for (const segment of segments) {
+    out = paths.join(filesPath.style(), out, segment)
+  }
+  return out
+}
+
+function projectFolderPath(root: string, segments: string[]): string uses files {
+  return joined(paths.join(filesPath.style(), root, projectConfig.MERCURY_PROJECT_DIR), segments)
+}
+
+function projectHomePath(root: string, segments: string[]): string uses files, shell {
+  return joined(sessionStoragePortable.getProjectDir(root) ?? projectFolderPath(root, []), segments)
+}
+
+function folderIdentityKey(dir: string): string uses files, shell {
+  return projectStoreIdentity.resolveDirectoryIdentity(filesPath.expandPath(dir, filesPath.homedir())).key
+}
+
+function isConfigHomeFolder(root: string): bool uses files, shell {
+  const folderKey = folderIdentityKey(projectFolderPath(root, []))
+  const home = envUtils.getMercuryHome()
+  return folderKey == folderIdentityKey(envUtils.defaultMercuryHome()) || folderKey == folderIdentityKey(paths.join(filesPath.style(), projectBoundary.homeDirectory(), projectConfig.MERCURY_PROJECT_DIR)) || (home != null && folderKey == folderIdentityKey(home))
+}
+
+function isFolder(path: string): bool uses files {
+  const info = files.stat(path) catch {
+    return false
+  }
+  return info.kind == "folder"
+}
+
+function exists(path: string): bool uses files {
+  files.lstat(path) catch {
+    return false
+  }
+  return true
+}
+
+function copied(from: string, to: string) uses files fails files.NotFound | files.Denied {
+  const stat = files.stat(from)
+  if (stat.kind == "folder") {
+    durablePublish.makeFolders(to)
+    for (const entry of files.list(from)) {
+      copied(paths.join(filesPath.style(), from, entry.name), paths.join(filesPath.style(), to, entry.name))
+    }
+    return
+  }
+  if (!exists(to)) {
+    files.write(to, files.read(from))
+    files.chmod(to, stat.mode & 0o777)
+  }
+}
+
+function projectHomeStore(root: string, segments: string[]): string uses files, shell, clock, random, screen {
+  const home = projectHomePath(root, segments)
+  if (isConfigHomeFolder(root) || !firstMove([root].concat(segments).join("\u{0}"))) {
+    return home
+  }
+  const folder = projectFolderPath(root, segments)
+  if (isFolder(folder) && !exists(home)) {
+    try {
+      copied(folder, home)
+      debugLog.logForDebugging(`[project-home] migrated ${folder} → ${home} (the project's copy stays)`, "debug")
+    } catch (e: files.NotFound | files.Denied) {
+      debugLog.logForDebugging(`[project-home] migration of ${folder} failed: ${e.path}`, "debug")
+    }
+  }
+  return home
+}
+
+function projectHomeLeftovers(root: string): string[] uses files, shell {
+  let out: string[] = []
+  if (isConfigHomeFolder(root)) {
+    return out
+  }
+  for (const segments of PROJECT_HOME_STORES) {
+    if (isFolder(projectFolderPath(root, segments))) {
+      out.push([projectConfig.MERCURY_PROJECT_DIR, ...segments].join("/"))
+    }
+  }
+  return out
+}

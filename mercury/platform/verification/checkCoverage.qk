@@ -1,10 +1,14 @@
-type TestCoverage = { framework: string, all: bool, complete: bool, passed: string[], failed: string[] }
+type VerificationState = "verified" | "stale" | "failed" | "unverified" | "partial"
 
-type CheckTarget = { dir: string, tree: string | null, startedAt?: int, command?: string, scope?: string, covered?: string[], tests?: TestCoverage }
+type TestCoverage = { framework: string, all: bool, passed: string[], failed: string[], complete: bool, selections?: string[] }
+
+type CheckGate = { id: string, minRuns: int }
+
+type CheckTarget = { dir: string, tree: string | null, scope?: string, command?: string, tool?: string, covered?: string[], problem?: string, startedAt?: int, tests?: TestCoverage, gate?: CheckGate }
 
 type CheckObservation = { kind: string, at: int, outcome: "ok" | "failed" | "indeterminate" | "info", check?: CheckTarget }
 
-type Reconciled = { outstanding: CheckObservation[], resolved: int }
+type Reconciled<T> = { outstanding: T[], resolved: int }
 
 function isTestCoverage(value: json.Value): bool {
   return value is TestCoverage
@@ -66,19 +70,20 @@ function sameCheck(a: CheckObservation, b: CheckObservation): bool {
   return a.kind == b.kind && x?.command == y?.command && x?.dir == y?.dir && x?.scope == y?.scope && json.stringify(x?.tests ?? null) == json.stringify(y?.tests ?? null)
 }
 
-function reconcileChecks(pending: CheckObservation[], step: CheckObservation, current: () => bool): Reconciled {
+function reconcileChecks<T>(pending: T[], given: T, seen: (row: T) => CheckObservation, current: () => bool uses files, shell, clock, random, screen): Reconciled<T> uses files, shell, clock, random, screen {
+  const step = seen(given)
   if (step.outcome == "failed" || step.outcome == "indeterminate") {
     let outstanding = pending.slice()
     let same = -1
     for (let i = 0; i < outstanding.length && same < 0; i += 1) {
-      if (sameCheck(outstanding[i], step)) {
+      if (sameCheck(seen(outstanding[i]), step)) {
         same = i
       }
     }
     if (same >= 0) {
-      outstanding[same] = step
+      outstanding[same] = given
     } else {
-      outstanding.push(step)
+      outstanding.push(given)
     }
     return { outstanding, resolved: 0 }
   }
@@ -87,10 +92,11 @@ function reconcileChecks(pending: CheckObservation[], step: CheckObservation, cu
     return { outstanding: pending.slice(), resolved: 0 }
   }
   const start = check.startedAt ?? step.at
-  let outstanding: CheckObservation[] = []
-  for (const failure of pending) {
+  let outstanding: T[] = []
+  for (const row of pending) {
+    const failure = seen(row)
     if (start < failure.at || !covers(failure, step)) {
-      outstanding.push(failure)
+      outstanding.push(row)
     }
   }
   if (outstanding.length < pending.length && !current()) {

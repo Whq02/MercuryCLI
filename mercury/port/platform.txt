@@ -234,3 +234,4 @@ src/platform/shell/windowsShellRoad.ts -> mercury/platform/shell/windowsShellRoa
 src/platform/git-graph/plan.ts -> mercury/platform/git-graph/gitPlan.qk
 src/platform/git-graph/conflictRegions.ts -> mercury/platform/git-graph/conflictRegions.qk
 src/platform/verification/checkCoverage.ts -> mercury/platform/verification/checkCoverage.qk
+src/platform/storage/projectHomeStores.ts -> mercury/platform/storage/projectHomeStores.qk
