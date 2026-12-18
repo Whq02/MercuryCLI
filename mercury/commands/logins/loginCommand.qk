@@ -18,6 +18,18 @@ door function states(): Map<string, string> uses secrets {
   return found
 }
 
+function chips(): Map<string, string> uses files, shell, clock, secrets {
+  const facts = loginsFacts.collectLoginsScreenFacts(clock.now())
+  let found: Map<string, string> = new Map()
+  for (const arm of loginsFacts.loginsCatalogue()) {
+    const state = loginsFacts.loginsRowStateOf(arm, facts)
+    if (state.chip != "" && (state.signedIn || state.loud)) {
+      found.set(arm.row.value, state.chip)
+    }
+  }
+  return found
+}
+
 door function slots(): Map<string, signin.Slot[]> uses files, shell, secrets {
   let found: Map<string, signin.Slot[]> = new Map()
   for (const row of route.logins()) {
@@ -204,7 +216,8 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   const named = words.filter(word => !word.startsWith("--"))
   const focus = named.length == 0 ? "" : named[0] == "console" ? "anthropic" : named[0] == "kimi" ? "moonshot/global" : named[0] == "glm" ? "zai" : named[0]
   legs()
-  SignInFlow.opened(focus, states(), slots(), bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
+  SignInFlow.chipped(chips())
+  SignInFlow.opened(focus != "" ? focus : loginFamilyRows.loginFamilyFocusFor(computedDefault.mostRecentSignInFamily() ?? ""), states(), slots(), bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
   if (!chat.popup({ ...settingsPopup.request("logins", "", "esc or click outside closes", 100, 29), bodyOwnsEscape: true })) {
     chatting.status = 1
     chat.note(processSlashCommand.unavailableCommandLine(command))

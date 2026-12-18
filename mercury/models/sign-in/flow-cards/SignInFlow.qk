@@ -46,6 +46,15 @@ type Entered = { flow: Flow, guide: Guide, pressed: settingsPopup.Pressed }
 let guide: Guide = { step: 1, note: "", field: "id", clientId: "", back: "step4", gateAt: 0, gatePresses: 0 }
 
 let anthropicHeld = ""
+let chips: Map<string, string> = new Map()
+
+door function chipped(found: Map<string, string>) {
+  chips = found
+}
+
+door function chipShot(): Map<string, string> {
+  return chips
+}
 let adding: compatCardWords.AddEndpointState = { step: "address", baseUrl: "", name: "", key: "", model: "", note: "", found: "" }
 
 door function addShot(): compatCardWords.AddEndpointState {
@@ -961,6 +970,13 @@ function field(label: string, typed: string, inner: int, tok: mercuryTokens.Toke
   return color.paint(label, tok.textMuted) + color.paint(tail, tok.textPrimary) + color.paint("\u{258c}", tok.textMuted)
 }
 
+function selectRow(label: string, focused: bool, room: int): string {
+  const theme = useMercuryTokens.theme()
+  const indicator = focused ? color.paint("\u{276f}", theme.suggestion) : " "
+  const line = compositor.fit(wrap.clip(`${indicator} ${focused ? color.paint(label, theme.suggestion) : label}`, room, "\u{2026}"), room)
+  return focused ? celltint.paint(line, 0, room, celltint.ground(useMercuryTokens.tokens().selectionBand), "49") : line
+}
+
 function chosen(label: string, selected: bool, tok: mercuryTokens.Tokens): string {
   return color.paint(selected ? "\u{276f} " : "  ", selected ? tok.accent : tok.textMuted) + color.paint(label, selected ? tok.textPrimary : tok.textSecondary)
 }
@@ -1138,17 +1154,28 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     const all = shownRows(view.filter)
     const total = loginFamilyRows.loginFamilyRows().length
     const capacity = listed(geometry)
-    const end = min(all.length, view.offset + capacity)
     const scrolls = all.length > capacity
     if (!geometry.compact) {
       rows.push(INTRO)
       rows.push("")
     }
-    for (let i = view.offset; i < end; i += 1) {
-      const state = view.states.get(all[i].id) ?? ""
-      const row = wrap.clip(chosen(all[i].label, i == view.cursor, tok) + (state == "" ? "" : color.paint(` \u{b7} ${state}`, tok.success)), scrolls ? inner - 1 : inner, "\u{2026}")
-      const sign = !scrolls ? "" : i == view.offset && view.offset > 0 ? "\u{2191}" : i == end - 1 && end < all.length ? "\u{2193}" : " "
-      rows.push(clickable(scrolls ? compositor.fit(row, inner - 1) + color.paint(sign, tok.textMuted) : row, i))
+    const described = chipShot()
+    let drawn: int[] = []
+    let left = capacity
+    for (let i = view.offset; i < all.length && left > 0; i += 1) {
+      drawn.push(i)
+      left -= (described.get(all[i].value) ?? "") != "" && left > 1 ? 2 : 1
+    }
+    const lastDrawn = drawn.length > 0 ? drawn[drawn.length - 1] : -1
+    for (const i of drawn) {
+      const chip = described.get(all[i].value) ?? ""
+      const room = scrolls ? inner - 1 : inner
+      const row = selectRow(all[i].label, i == view.cursor, room)
+      const sign = !scrolls ? "" : i == view.offset && view.offset > 0 ? "\u{2191}" : i == lastDrawn && lastDrawn < all.length - 1 ? "\u{2193}" : " "
+      rows.push(clickable(scrolls ? row + color.paint(sign, tok.textMuted) : row, i))
+      if (chip != "" && !(i == lastDrawn && left < 0)) {
+        rows.push(clickable(compositor.fit("    " + style.paint(wrap.clip(chip, max(0, room - 4), "\u{2026}"), ThemedText.dim()), room) + (scrolls ? " " : ""), i))
+      }
     }
     const line = menuFold.MenuFilterLine(view.searching, view.filter, view.searching ? modelPickerGroups.MODEL_PICKER_SEARCH_PLACEHOLDER : modelPickerGroups.MODEL_PICKER_FILTER_PLACEHOLDER, tok.accent, tok.textMuted, tok.textPrimary, inner, "")
     const parts = view.searching ? [SEARCH_SELECT, "pgup/pgdn page", SEARCH_TYPING, "\u{21b5} sign in", SEARCH_TO_ROWS] : [SEARCH_SELECT, "pgup/pgdn page", "\u{21b5} sign in", SEARCH_TO_SEARCH]
@@ -1197,9 +1224,9 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     }
     for (let i = 0; i < arms.length; i += 1) {
       const parts = wrap.lines(`${i + 1}. ${arms[i][0]}`, max(1, inner - 4))
-      rows.push(clickable(pad + chosen(parts[0].trimEnd(), i == view.leg, tok), i))
+      rows.push(clickable(pad + selectRow(parts[0].trimEnd(), i == view.leg, max(1, inner - 2 * pad.length)), i))
       for (const part of parts.slice(1)) {
-        rows.push(clickable(pad + "  " + color.paint(part.trimEnd(), i == view.leg ? tok.textPrimary : tok.textSecondary), i))
+        rows.push(clickable(pad + "  " + (i == view.leg ? color.paint(part.trimEnd(), useMercuryTokens.theme().suggestion) : part.trimEnd()), i))
       }
     }
     if (view.note != "" && view.note != geminiConnectGuide.GEMINI_PLAN_GATE_LINE) {
