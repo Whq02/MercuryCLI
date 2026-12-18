@@ -74,7 +74,10 @@ function resultBlock(part: dialog.Part): json.Value {
   block.set("tool_use_id", part.id)
   const images = part.images ?? []
   const references = part.references ?? []
-  if (images.length > 0 || references.length > 0) {
+  const blocks = part.blocks ?? []
+  if (blocks.length > 0 && references.length == 0) {
+    block.set("content", entryCodec.list(blocks.map(each => each.kind == "text" ? textBlock(each.text) : imageBlock(each.media, each.data))))
+  } else if (images.length > 0 || references.length > 0) {
     let content: json.Value[] = []
     if (part.text != "") {
       content.push(textBlock(part.text))
@@ -429,6 +432,26 @@ function listed(qk: Map<string, json.Value> | null, key: string, i: int): string
   return items != null && items.kind == "list" && i < items.list.length ? rowGraph.str(items.list[i]) : ""
 }
 
+function orderedBlocks(items: json.Value[]): dialog.Block[] {
+  let out: dialog.Block[] = []
+  for (const item of items) {
+    const b = entryCodec.object(item)
+    if (b == null) {
+      return []
+    }
+    const kind = rowGraph.str(b.get("type"))
+    if (kind == "text") {
+      out.push({ kind: "text", text: rowGraph.str(b.get("text")) })
+    } else if (kind == "image") {
+      const source = entryCodec.object(b.get("source")) ?? new Map()
+      out.push({ kind: "image", media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")) })
+    } else {
+      return []
+    }
+  }
+  return out
+}
+
 function resultText(content: json.Value): string {
   if (content == null) {
     return ""
@@ -512,6 +535,12 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
       }
       if (result.kind == "result" && references.length > 0) {
         result.references = references
+      }
+      if (result.kind == "result" && references.length == 0 && body != null && body.kind == "list") {
+        const ordered = orderedBlocks(body.list)
+        if (ordered.length > 0) {
+          result.blocks = ordered
+        }
       }
       parts.push(result)
     } else if (kind == "image") {

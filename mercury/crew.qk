@@ -37,7 +37,8 @@ let leading = ""
 let opening: Map<string, string[]> = new Map()
 
 function kit(selector: string, name: string): dialog.Tool[] uses files, shell, clock {
-  let offered = tools.catalogue(selector, name)
+  const pool = tools.catalogue(selector, name)
+  let offered = pool.filter(each => !each.name.startsWith("mcp__")).sorted((a, b) => tools.localeOrder(a.name, b.name)).concat(pool.filter(each => each.name.startsWith("mcp__")))
   offered.push({ name: StructuredOutputTool.TOOL.name, description: StructuredOutputTool.TOOL.description, schema: contractOf(name).schema })
   return isScout(name) ? scoutPolicy.restrictScoutTools(offered) : offered
 }
@@ -736,7 +737,9 @@ door function finish(token: int): string uses files, shell, screen, network, clo
 function asked(selector: string, name: string, effort: string): dialog.Request uses files, shell, clock, random {
   const agent = agentNamed(name)
   const offered = kit(selector, name)
-  return { model: selector, systemPrompt: crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, agent == null ? crewmate.MERCURY_CREW_AGENT_TYPE : agent.agentType, selector, offered.map(tool => tool.name)), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
+  const agentType = agent == null ? crewmate.MERCURY_CREW_AGENT_TYPE : agent.agentType
+  const context = requestContext.getSystemContext().filter(pair => agentType != crewmate.MERCURY_SCOUT_AGENT_TYPE || !pair[0].toLowerCase().includes("gitstatus"))
+  return { model: selector, systemPrompt: apiSystemAndToolSchema.appendSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, agentType, selector, offered.map(tool => tool.name)), context), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
 }
 
 function boardLines(): Line[] uses files, shell {

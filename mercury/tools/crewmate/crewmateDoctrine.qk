@@ -4,16 +4,20 @@ function crewmateDoctrineFor(seat: string): string {
   return `<subagent-doctrine>\n${mercuryContract.mercuryCrewmateContract(seat)}\n</subagent-doctrine>`
 }
 
-function buildCrewmateMercurySections(): string[] {
+function buildCrewmateMercurySections(agentType: string, toolNames: string[]): string[] uses files, shell {
   let sections = [mercuryContract.MERCURY_CONSTITUTION, crewmateDoctrineFor(CREWMATE_SEAT)]
   const posture = runtimePosture.getRuntimePostureDoctrineLine()
   if (posture != null) {
     sections.push(posture)
   }
+  const memory = mnemeFrontPage.loadMemoryPrompt(agentType == crewmate.MERCURY_SCOUT_AGENT_TYPE || !toolNames.includes(namesMemory.RETAIN_TOOL_NAME) ? "read" : "all", "child") ?? ""
+  if (memory != "") {
+    sections.push(memory)
+  }
   return sections
 }
 
 function systemPrompt(agentId: string, name: string, agentType: string, model: string, toolNames: string[]): string[] uses files, shell, clock, random {
-  const prompt = defaultSystemPrompt.enhanceSystemPromptWithEnvDetails(buildCrewmateMercurySections().concat([builtInAgents.ownPrompt(agentType)]), model, toolNames, agentId)
+  const prompt = defaultSystemPrompt.enhanceSystemPromptWithEnvDetails(buildCrewmateMercurySections(agentType, toolNames).concat([builtInAgents.ownPrompt(agentType)]), model, toolNames, agentId)
   return prompt.concat([structuredResult.contractLine(crew.contractOf(name)), boardSeam.brief(agentId, name)])
 }
