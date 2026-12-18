@@ -443,6 +443,10 @@ function connectToServer(name: string, config: mcpServerRecords.ServerConfig) us
     keep(mercuryServer.served(name, config))
     return
   }
+  if (mediaServer.servedHere(name, config)) {
+    keep(mediaServer.served(name, config))
+    return
+  }
   const transport = mcpServerRecords.transportOf(config)
   if (transport == "stdio") {
     const refusal = stdioCommandSafety.mcpStdioCommandRefusal(name, config)
@@ -617,7 +621,7 @@ function fetchList(conn: Conn, method: string, field: string): json.Value[] uses
 function fetchToolsForClient(conn: Conn): ToolDef[] uses files, network, shell, clock, random, secrets {
   let raw: json.Value[] = []
   try {
-    raw = served(conn.name) ? mercuryServer.listed() : mcpToolList.listAllTools(conn.name)
+    raw = served(conn.name) ? mercuryServer.listed() : mediaServer.servedHere(conn.name, conn.config) ? mediaServer.listed() : mcpToolList.listAllTools(conn.name)
   } catch (e: Failed) {
     return []
   }
@@ -883,6 +887,9 @@ function callTool(server: string, tool: string, args: json.Value, toolUseId: str
   }
   if (served(server)) {
     return callServed(tool, args, inputSchema, seat)
+  }
+  if (mediaServer.servedHere(server, config)) {
+    return mcpResults.processMCPResult(mediaServer.call(tool, args, seat), tool, server)
   }
   let retried = false
   let asked = 0
