@@ -1,0 +1,39 @@
+const SNIFF_BYTES = 4096
+
+type LineEndingType = "CRLF" | "LF"
+
+type Encoding = "utf8" | "utf16le"
+
+type FileWithMetadata = { content: string, rawContent: string, encoding: Encoding, lineEndings: LineEndingType, losslessDecode: bool }
+
+type NotARegularFile = { path: string, kind: string }
+
+function detectLineEndingsForString(content: string): LineEndingType {
+  let balance = 0
+  for (let i = 0; i < content.length; i += 1) {
+    if (content.charCodeAt(i) == 10) {
+      balance += i > 0 && content.charCodeAt(i - 1) == 13 ? 1 : -1
+    }
+  }
+  return balance > 0 ? "CRLF" : "LF"
+}
+
+function detectEncodingOf(bytes: string): Encoding {
+  return bytes.length >= 2 && bytes.charCodeAt(0) == 255 && bytes.charCodeAt(1) == 254 ? "utf16le" : "utf8"
+}
+
+function readFileSyncWithMetadata(filePath: string): FileWithMetadata uses files fails NotARegularFile {
+  const stats = files.stat(filePath)
+  if (stats.kind == "other") {
+    fail NotARegularFile { path: filePath, kind: regularFile.notAFileKind(stats) }
+  }
+  const bytes = files.read(filePath)
+  const encoding = detectEncodingOf(bytes)
+  const rawContent = encoding == "utf16le" ? readFileInRange.decodeUtf16le(bytes) : utf8.repair(bytes)
+  const lossless = encoding == "utf16le" ? filesFile.encodeUtf16le(rawContent) == bytes : rawContent == bytes
+  return { content: rawContent.split("\r\n").join("\n"), rawContent, encoding, lineEndings: detectLineEndingsForString(rawContent.slice(0, SNIFF_BYTES)), losslessDecode: lossless }
+}
+
+function readFileSync(filePath: string): string uses files fails NotARegularFile {
+  return readFileSyncWithMetadata(filePath).content
+}

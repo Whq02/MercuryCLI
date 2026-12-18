@@ -46,3 +46,311 @@ function suggestPathUnderCwd(requestedPath: string, cwd: string): string uses fi
   const candidate = paths.join(system, cwd, underParent)
   return pathExists(candidate) ? candidate : ""
 }
+
+const MAX_OUTPUT_SIZE = 262144
+
+const ALIGNMENT_CELL_BUDGET = 4000000
+
+type EndingChange = { start: int, removed: int, added: int }
+
+function addLineNumbers(content: string, startLine: int): string {
+  if (content == "") {
+    return ""
+  }
+  let out: string[] = []
+  let index = 0
+  for (const raw of content.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    out.push(`${startLine + index}\t${line}`)
+    index += 1
+  }
+  return out.join("\n")
+}
+
+function stripLineNumberPrefix(line: string): string {
+  let i = 0
+  while (i < line.length && line.charCodeAt(i) >= 48 && line.charCodeAt(i) <= 57) {
+    i += 1
+  }
+  if (i == 0) {
+    return line
+  }
+  if (i < line.length && line.charCodeAt(i) == 35) {
+    let h = i + 1
+    while (h < line.length && ((line.charCodeAt(h) >= 48 && line.charCodeAt(h) <= 57) || (line.charCodeAt(h) >= 97 && line.charCodeAt(h) <= 102))) {
+      h += 1
+    }
+    if (h == i + 1) {
+      return line
+    }
+    i = h
+  }
+  return i < line.length && line.charCodeAt(i) == 9 ? line.slice(i + 1) : line
+}
+
+function convertLeadingTabsToSpaces(content: string): string {
+  let out: string[] = []
+  for (const line of content.split("\n")) {
+    let tabs = 0
+    while (tabs < line.length && line.charCodeAt(tabs) == 9) {
+      tabs += 1
+    }
+    out.push(tabs == 0 ? line : repeat("  ", tabs).join("") + line.slice(tabs))
+  }
+  return out.join("\n")
+}
+
+function detectLineEndings(filePath: string): syncFileRead.LineEndingType uses files {
+  try {
+    const head = files.part(filePath, 0, 4096)
+    return syncFileRead.detectLineEndingsForString(utf16(head) ? readFileInRange.decodeUtf16le(head) : head)
+  } catch (e: NotFound | Denied) {
+    return "LF"
+  }
+}
+
+function utf16(bytes: string): bool {
+  return bytes.length >= 2 && bytes.charCodeAt(0) == 255 && bytes.charCodeAt(1) == 254
+}
+
+function pairAlignedGaps(mut owner: int[], oldLength: int): int[] {
+  let rawStart = 0
+  let newStart = 0
+  for (let next = 0; next <= owner.length; next += 1) {
+    const old = next == owner.length ? oldLength : owner[next]
+    if (old == -1) {
+      continue
+    }
+    if (old - rawStart == next - newStart) {
+      for (let i = newStart; i < next; i += 1) {
+        owner[i] = rawStart + i - newStart
+      }
+    }
+    rawStart = old + 1
+    newStart = next + 1
+  }
+  return owner
+}
+
+function alignReplacedLines(rawNormalized: string[], updated: string[]): int[] {
+  let owner = repeat(-1, updated.length)
+  const n = rawNormalized.length
+  const m = updated.length
+  if (n == 0 || m == 0) {
+    return owner
+  }
+  if (n * m > ALIGNMENT_CELL_BUDGET) {
+    let old = 0
+    let next = 0
+    for (const change of difference.changes(rawNormalized, updated)) {
+      while (old < change.before) {
+        owner[next] = old
+        old += 1
+        next += 1
+      }
+      old = change.before + change.removed
+      next = change.after + change.added
+    }
+    while (old < n && next < m) {
+      owner[next] = old
+      old += 1
+      next += 1
+    }
+    return pairAlignedGaps(owner, n)
+  }
+  const width = m + 1
+  let table = repeat(0, (n + 1) * width)
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      table[i * width + j] = rawNormalized[i] == updated[j] ? table[(i + 1) * width + j + 1] + 1 : math.max(table[(i + 1) * width + j], table[i * width + j + 1])
+    }
+  }
+  let i = 0
+  let j = 0
+  while (i < n && j < m) {
+    if (rawNormalized[i] == updated[j]) {
+      owner[j] = i
+      i += 1
+      j += 1
+    } else if (table[(i + 1) * width + j] >= table[i * width + j + 1]) {
+      i += 1
+    } else {
+      j += 1
+    }
+  }
+  return pairAlignedGaps(owner, n)
+}
+
+function linesWithEndings(text: string): string[] {
+  let lines: string[] = []
+  let start = 0
+  let end = text.indexOf("\n", start)
+  while (end != -1) {
+    lines.push(text.slice(start, end + 1))
+    start = end + 1
+    end = text.indexOf("\n", start)
+  }
+  if (start < text.length || lines.length == 0) {
+    lines.push(text.slice(start))
+  }
+  return lines
+}
+
+function newlines(text: string, from: int, to: int): int {
+  let count = 0
+  for (let i = from; i < to; i += 1) {
+    if (text.charCodeAt(i) == 10) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function exactEndingChanges(text: string, placements: editMatching.Placement[]): EndingChange[] {
+  let out: EndingChange[] = []
+  let cursor = 0
+  let start = 0
+  let open = false
+  let region: EndingChange = { start: 0, removed: 0, added: 0 }
+  for (const p of placements) {
+    const removed = newlines(text, p.at, p.end)
+    const added = newlines(p.replacement, 0, p.replacement.length)
+    if (removed == added) {
+      continue
+    }
+    start += newlines(text, cursor, p.at)
+    const tail = p.end > 0 && text.charCodeAt(p.end - 1) == 10 ? 0 : 1
+    if (open && start < region.start + region.removed) {
+      region.removed += removed + tail - 1
+      region.added += added + tail - 1
+    } else {
+      if (open) {
+        out.push(region)
+      }
+      region = { start, removed: removed + tail, added: added + tail }
+      open = true
+    }
+    start += removed
+    cursor = p.end
+  }
+  if (open) {
+    out.push(region)
+  }
+  return out
+}
+
+function styled(line: string, own: string | null, majority: syncFileRead.LineEndingType): string {
+  const ending = own == null ? majority : own.endsWith("\r\n") ? "CRLF" : own.endsWith("\n") ? "LF" : majority
+  return ending == "CRLF" && line.endsWith("\n") ? line.slice(0, line.length - 1) + "\r\n" : line
+}
+
+function withoutBom(line: string, first: bool): string {
+  return first && line.startsWith("\u{feff}") ? line.slice(3) : line
+}
+
+function withoutEnding(line: string): string {
+  if (line.endsWith("\r\n")) {
+    return line.slice(0, line.length - 2)
+  }
+  return line.endsWith("\n") ? line.slice(0, line.length - 1) : line
+}
+
+function normalizeEnding(line: string): string {
+  return line.endsWith("\r\n") ? line.slice(0, line.length - 2) + "\n" : line
+}
+
+function preserveUntouchedLineEndings(raw: string, updated: string, majority: syncFileRead.LineEndingType, changes: EndingChange[] | null): string {
+  if (majority == "LF" && !raw.includes("\r\n")) {
+    return updated
+  }
+  const rawLines = linesWithEndings(raw)
+  let updatedLines = linesWithEndings(updated)
+  if (changes != null) {
+    let old = 0
+    let next = 0
+    for (const change of changes) {
+      while (old < change.start && next < updatedLines.length) {
+        updatedLines[next] = styled(updatedLines[next], old < rawLines.length ? rawLines[old] : null, majority)
+        old += 1
+        next += 1
+      }
+      let owners: int[] = []
+      if (change.removed > 0 && change.added > 0 && change.removed != change.added) {
+        let rawSide: string[] = []
+        for (let i = 0; i < change.removed && old + i < rawLines.length; i += 1) {
+          rawSide.push(withoutEnding(withoutBom(rawLines[old + i], old + i == 0)))
+        }
+        let newSide: string[] = []
+        for (let i = 0; i < change.added && next + i < updatedLines.length; i += 1) {
+          newSide.push(withoutEnding(withoutBom(updatedLines[next + i], next + i == 0)))
+        }
+        owners = alignReplacedLines(rawSide, newSide)
+      }
+      for (let i = 0; i < change.added && next < updatedLines.length; i += 1) {
+        const owner = change.removed == change.added ? i : i < owners.length ? owners[i] : -1
+        updatedLines[next] = styled(updatedLines[next], owner < 0 || old + owner >= rawLines.length ? null : rawLines[old + owner], majority)
+        next += 1
+      }
+      old = change.start + change.removed
+    }
+    while (next < updatedLines.length) {
+      updatedLines[next] = styled(updatedLines[next], old < rawLines.length ? rawLines[old] : null, majority)
+      old += 1
+      next += 1
+    }
+    return updatedLines.join("")
+  }
+  let top = 0
+  while (top < rawLines.length && top < updatedLines.length && normalizeEnding(rawLines[top]) == updatedLines[top]) {
+    top += 1
+  }
+  let bottomRaw = rawLines.length - 1
+  let bottomUpdated = updatedLines.length - 1
+  while (bottomRaw >= top && bottomUpdated >= top && normalizeEnding(rawLines[bottomRaw]) == updatedLines[bottomUpdated]) {
+    bottomRaw -= 1
+    bottomUpdated -= 1
+  }
+  const rawMiddle = rawLines.slice(top, bottomRaw + 1)
+  const updatedMiddle = updatedLines.slice(top, bottomUpdated + 1)
+  let normalized: string[] = []
+  for (const line of rawMiddle) {
+    normalized.push(normalizeEnding(line))
+  }
+  const owner = alignReplacedLines(normalized, updatedMiddle)
+  let out = rawLines.slice(0, top)
+  for (let index = 0; index < updatedMiddle.length; index += 1) {
+    out.push(styled(updatedMiddle[index], owner[index] < 0 ? null : rawMiddle[owner[index]], majority))
+  }
+  return out.concat(rawLines.slice(bottomRaw + 1)).join("")
+}
+
+function needsPowerShellBom(filePath: string): bool uses files {
+  const lower = filePath.toLowerCase()
+  return files.system() == "windows" && (lower.endsWith(".ps1") || lower.endsWith(".psm1") || lower.endsWith(".psd1"))
+}
+
+function encodeUtf16le(text: string): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    const point = utf8.point(text, i)
+    i = utf8.next(text, i)
+    if (point >= 65536) {
+      const v = point - 65536
+      const high = 55296 + (v >> 10)
+      const low = 56320 + (v & 1023)
+      out += String.fromCharCode(...[high & 255, high >> 8, low & 255, low >> 8])
+    } else {
+      out += String.fromCharCode(...[point & 255, point >> 8])
+    }
+  }
+  return out
+}
+
+function writeTextContent(filePath: string, content: string, encoding: syncFileRead.Encoding, endings: syncFileRead.LineEndingType, keepBom: bool) uses files {
+  let text = endings == "CRLF" ? content.split("\r\n").join("\n").split("\n").join("\r\n") : content
+  if (!text.startsWith("\u{feff}") && (keepBom || (encoding == "utf8" && needsPowerShellBom(filePath)))) {
+    text = "\u{feff}" + text
+  }
+  files.write(filePath, encoding == "utf16le" ? encodeUtf16le(text) : text)
+}

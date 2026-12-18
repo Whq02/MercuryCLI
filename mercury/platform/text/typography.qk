@@ -1,0 +1,47 @@
+function dash(point: int): bool {
+  return (point >= 8208 && point <= 8213) || point == 8722
+}
+
+function space(point: int): bool {
+  return point == 160 || (point >= 8192 && point <= 8202) || point == 8239 || point == 8287 || point == 12288
+}
+
+function plainPoint(point: int, quotesOnly: bool): string {
+  if (point == 8216 || point == 8217) {
+    return "'"
+  }
+  if (point == 8220 || point == 8221) {
+    return "\""
+  }
+  if (!quotesOnly && dash(point)) {
+    return "-"
+  }
+  if (!quotesOnly && space(point)) {
+    return " "
+  }
+  return ""
+}
+
+type Mapped = { text: string, at: int[] }
+
+function plainMapped(text: string, quotesOnly: bool): Mapped {
+  let out = ""
+  let at: int[] = []
+  let i = 0
+  while (i < text.length) {
+    const next = utf8.next(text, i)
+    const plain = text.charCodeAt(i) < 128 ? "" : plainPoint(utf8.point(text, i), quotesOnly)
+    const piece = plain == "" ? text.slice(i, next) : plain
+    for (let k = 0; k < piece.length; k += 1) {
+      at.push(i)
+    }
+    out += piece
+    i = next
+  }
+  at.push(text.length)
+  return { text: out, at }
+}
+
+function plainTypography(text: string): string {
+  return plainMapped(text, false).text
+}

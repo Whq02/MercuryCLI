@@ -58,3 +58,11 @@ src/platform/substrate/flags/screen.ts -> mercury/platform/substrate/flagRegistr
 src/platform/substrate/flags/session.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
 src/platform/substrate/flags/spec.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
 src/platform/substrate/flags/tools.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/files/readFileInRange.ts -> mercury/platform/files/readFileInRange.qk
+src/platform/files/regularFile.ts -> mercury/platform/files/regularFile.qk
+src/platform/files/syncFileRead.ts -> mercury/platform/files/syncFileRead.qk
+src/platform/files/fileStateCache.ts -> mercury/platform/files/fileStateCache.qk
+src/platform/text/editMatching.ts -> mercury/platform/text/editMatching.qk
+src/platform/text/curlyQuotes.ts -> mercury/platform/text/curlyQuotes.qk
+src/platform/text/typography.ts -> mercury/platform/text/typography.qk
+src/platform/text/diff.ts -> mercury/platform/text/diff.qk
