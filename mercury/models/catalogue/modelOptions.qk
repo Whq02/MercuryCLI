@@ -517,10 +517,6 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails or
         zenPinned.push({ id: zenPins.zenQualifiedId(row.id), displayName: row.free ? `${row.displayName} (free)` : row.displayName, observedAt: pin != null ? zenPins.zenPinObservedAt(pin) : row.observedAt, contextWindow: row.contextWindow, listedLive: true, liveUnknown: pin == null ? true : null })
       }
       return { pins: zenPinned, state: listStateOf(zen.source, zenRead?.lastError) }
-    case "minimax":
-      const minimax = minimaxCatalogue.minimaxCatalogueRows()
-      const minimaxRead = minimaxCatalogue.getCachedMinimaxCatalogue()
-      return { pins: minimax.rows.map(row => pinOf(row, minimaxPins.minimaxDisplayPin(row.id) == null)), state: listStateOf(minimax.source, minimaxRead?.lastError) }
     case "together":
       const together = compatRoadCatalogue.rows("together")
       const togetherRead = compatRoadCatalogue.getCached("together")

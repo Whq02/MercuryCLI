@@ -113,6 +113,11 @@ function fetchLive(lane: string): Listed uses files, shell, network, secrets {
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }
   }
+  const refusing = road.refusedBody
+  const refusedWith = refusing == null ? 0 : refusing(got.parsed)
+  if (refusedWith != 0) {
+    return { models: [], tally: 0, error: refusalWords(label, refusedWith), status: refusedWith }
+  }
   const bare = road.bareList ?? false
   const parsed = got.parsed
   let data: json.Value = wirecore.at(parsed, "data")

@@ -16,4 +16,5 @@ type LaneRoad = {
   admit?: (id: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string) => compatChatCallModel.Verdict,
   toolRefusal?: (model: string) => string,
   bareList?: bool,
+  refusedBody?: (parsed: json.Value) => int,
 }
