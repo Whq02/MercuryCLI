@@ -39,18 +39,20 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   const request: dialog.Request = { ...useChatSession.offered(chatting), effort: modelEffort.requestEffort(chatting.target, chatting.effort) }
   const seated = autoFoldWindow.seated(chatting.selector)
   const fixed = summariserFit.fixedRequestTokens(history, request)
-  const meter = foldMeasure.createFoldMeter(history, [], fixed)
+  const meter = foldMeasure.createFoldMeter(history, [], fixed, request.model)
+  const density = meter.density.ratio
   const ceiling = autoFoldWindow.getAutoFoldThreshold(seated)
   const refold = projection.isRefold(history)
   const tokenBudget = autoFoldWindow.getFoldTailTokenBudget(seated, null)
   const projected = projection.projectManualFold(history, meter, past.now, {
     keepTail: verbatimTail.isMercuryFoldKeepTailEnabled(),
     tokenBudget,
+    density,
     ask: null,
-    selectTail: opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, maxRounds: opts.maxRounds, fits: opts.fits }),
-    fitsUnder: foldConversation.makeFitsUnder({ messages: history, turnAsk: null, count: verbatimTail.verbatimTailTokens }),
+    selectTail: opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, density, maxRounds: opts.maxRounds, fits: opts.fits }),
+    fitsUnder: foldConversation.makeFitsUnder({ messages: history, turnAsk: null, density }),
     base: 0,
-    landing: verbatimTail.foldLandingCeiling(ceiling, history, autoFoldWindow.getTurnReserveTokens(seated)),
+    landing: verbatimTail.foldLandingCeiling(ceiling, history, density, meter.density.residuals, autoFoldWindow.getTurnReserveTokens(seated)),
     ceiling,
     wall: null
   })

@@ -54,7 +54,11 @@ function rowsOf(history: dialog.Turn[]): Map<string, json.Value>[] uses random {
   let chain: transcriptMessages.Chain = { parent: "", source: "", sessionId: "", cwd: "", model: "", now: 0 }
   let rows: Map<string, json.Value>[] = []
   for (const turn of history) {
-    rows = rows.concat(transcriptMessages.entriesOfTurn(chain, turn))
+    let entries = transcriptMessages.entriesOfTurn(chain, turn)
+    if (entries.length > 0 && ladder.isFoldCapsule(turn)) {
+      entries[0].set("isCompactSummary", true)
+    }
+    rows = rows.concat(entries)
   }
   return rows
 }

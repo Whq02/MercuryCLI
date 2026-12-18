@@ -9,6 +9,7 @@ type FitsUnder = (limit: int | null, resultsFolded: bool, base: int) => (keep: d
 type Needs = {
   keepTail: bool,
   tokenBudget: int,
+  density: float,
   ask: verbatimTail.Ask | null,
   selectTail: TailSelector,
   fitsUnder: FitsUnder,

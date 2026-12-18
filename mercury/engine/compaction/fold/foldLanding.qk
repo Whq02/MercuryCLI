@@ -6,7 +6,7 @@ function postFoldOverThresholdMessage(estimate: int, threshold: int): string {
 
 function estimate(history: dialog.Turn[], keep: int, n: foldTail.Needs, folded: Map<string, string>): int {
   const from = history.length - keep
-  return n.base + verbatimTail.askTokens(n.ask, from) + verbatimTail.verbatimTailTokens(verbatimTail.withFoldedResults(history.slice(from), folded))
+  return n.base + verbatimTail.askTokens(n.ask, from, n.density) + verbatimTail.verbatimTailTokens(verbatimTail.withFoldedResults(history.slice(from), folded), n.density)
 }
 
 function landFold(history: dialog.Turn[], choice: foldTail.Choice, n: foldTail.Needs, before: int, splitRounds: int): Landed fails foldLimits.Failed {
