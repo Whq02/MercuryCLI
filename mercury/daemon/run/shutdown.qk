@@ -16,7 +16,7 @@ function stopVerb(reapWorkers: bool): Stopped uses files, shell, screen, network
   return { reaped: workers.length, workers }
 }
 
-function shutdownDaemon(listener: int, lock: int | null, signal: string, workspace: string) uses files, shell, screen, network, clock, random, secrets {
+function shutdownDaemon(lock: int | null, signal: string, workspace: string) uses files, shell, screen, network, clock, random, secrets {
   if (!daemonRunState.beginShutdown()) {
     return
   }
@@ -29,15 +29,9 @@ function shutdownDaemon(listener: int, lock: int | null, signal: string, workspa
       roster.kill(j.short, "SIGTERM")
     }
   }
-  network.close(listener)
+  controlServer.closeListener()
   rosterEnd.askedSettled()
-  if (controlSocket.ownsControlPlaneSync()) {
-    try {
-      daemonHome.removed(controlSocket.controlSockPath())
-    } catch (e: controlSocket.ControlFolder) {
-      daemonLogStamp.say(`[daemon] ${e.words}`)
-    }
-  }
+  controlServer.unpublishOwnPlane()
   controlSocket.clearControlKey()
   controlSocket.clearDaemonState()
   if (lock != null) {

@@ -43,8 +43,141 @@ let serving: Map<int, int> = new Map()
 let settled: int[] = []
 let served = 0
 
-function startControlServer(path: string): int uses files, network fails network.Taken | network.Untrusted {
-  return network.listen(path)
+let listening = -1
+let listenedPath = ""
+
+door function bound(listener: int, path: string) {
+  listening = listener
+  listenedPath = path
+}
+
+door function listenerNow(): int {
+  return listening
+}
+
+door function boundAt(): string {
+  return listenedPath
+}
+
+function publishSocket(own: string) uses files, shell fails controlSocket.ControlFolder | files.NotFound | files.Denied {
+  const plane = controlSocket.controlSockPath()
+  if (own == plane) {
+    return
+  }
+  const pending = `${plane}.${shell.self()}.next`
+  daemonHome.removed(pending)
+  try {
+    files.symlink(paths.basename(filesPath.style(), own), pending)
+    files.rename(pending, plane)
+  } catch (e: files.NotFound | files.Denied) {
+    daemonHome.removed(pending)
+    fail e
+  }
+}
+
+function sweepDeadPidSockets(own: string) uses files, shell fails controlSocket.ControlFolder {
+  const plane = controlSocket.controlSockPath()
+  if (own == plane) {
+    return
+  }
+  const dir = paths.dirname(filesPath.style(), plane)
+  const names = files.list(dir) catch {
+    return
+  }
+  for (const entry of names) {
+    const pid = controlSocket.predecessorSockPidOf(entry.name, plane)
+    if (pid == null || pid == shell.self() || shell.alive(pid)) {
+      continue
+    }
+    daemonHome.removed(paths.join(filesPath.style(), dir, entry.name))
+  }
+}
+
+function startControlServer(): int uses files, shell, network, clock, random, screen fails controlSocket.ControlFolder | network.Taken | network.Untrusted | files.NotFound | files.Denied {
+  const own = controlSocket.ownControlSockPath()
+  sweepDeadPidSockets(own)
+  const listener = network.listen(own)
+  bound(listener, own)
+  debugLog.logForDebugging(`[daemon] control server listening at ${own}`, "debug")
+  publishSocket(own)
+  return listener
+}
+
+function planeTakeRefusal(): string | null uses files, shell {
+  const record = planeRecords.readPlaneRecordSync()
+  if (record.state == "unreadable") {
+    return `the daemon record ${controlSocket.daemonStatePath()} could not be read (${record.why}), so a live owner of the plane cannot be ruled out`
+  }
+  if (record.state == "read" && record.owner.pid != shell.self() && record.owner.alive) {
+    return "a live foreign pid owns the plane"
+  }
+  return null
+}
+
+function rebind() uses files, shell, network, clock, random, screen fails controlSocket.ControlFolder {
+  const own = boundAt()
+  const plane = controlSocket.controlSockPath()
+  if (own != plane && filesFile.pathExists(own) && controlSocket.ownsControlPlaneSync()) {
+    try {
+      publishSocket(own)
+    } catch (e: files.NotFound | files.Denied) {
+      debugLog.logForDebugging(`[daemon] control socket publication failed: ${e}`, "debug")
+    }
+    return
+  }
+  const was = listenerNow()
+  if (was >= 0) {
+    network.close(was)
+  }
+  bound(-1, own)
+  const refusal = controlSocket.ownsControlPlaneSync() ? null : planeTakeRefusal()
+  if (refusal != null && own == plane) {
+    debugLog.logForDebugging(`[daemon] rebind aborted \u{2014} ${refusal}`, "debug")
+    return
+  }
+  const listener = network.listen(own) catch (e: network.Taken | network.Untrusted | files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`[daemon] rebind listen failed (next beat retries): ${e}`, "debug")
+    return
+  }
+  bound(listener, own)
+  debugLog.logForDebugging(`[daemon] control server re-bound at ${own} (self-heal)`, "debug")
+  if (refusal == null) {
+    try {
+      publishSocket(own)
+    } catch (e: files.NotFound | files.Denied) {
+      debugLog.logForDebugging(`[daemon] control socket publication failed: ${e}`, "debug")
+    }
+  }
+}
+
+function unpublishOwnPlane() uses files, shell, clock, random, screen {
+  const plane = controlSocket.controlSockPath() catch {
+    return
+  }
+  const own = boundAt()
+  if (own == plane) {
+    if (controlSocket.ownsControlPlaneSync()) {
+      daemonHome.removed(plane)
+    }
+    return
+  }
+  try {
+    if (files.lstat(plane).kind == "link" && files.readlink(plane) == paths.basename(filesPath.style(), own)) {
+      daemonHome.removed(plane)
+    }
+  } catch (e: files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`[daemon] the published ${plane} could not be removed: ${e}`, "debug")
+  }
+  if (own != "") {
+    daemonHome.removed(own)
+  }
+}
+
+function closeListener() uses network {
+  const was = listenerNow()
+  if (was >= 0) {
+    network.close(was)
+  }
 }
 
 function readControlFrame(conn: int): string | null uses network {
@@ -130,7 +263,13 @@ function reap() uses files, shell, screen, network, clock, random, secrets {
   }
 }
 
-function serveOne(listener: int, limitMs: int) uses files, shell, screen, network, clock, random, secrets {
+function serveOne(limitMs: int) uses files, shell, screen, network, clock, random, secrets {
+  const listener = listenerNow()
+  if (listener < 0) {
+    clock.sleep(limitMs)
+    reap()
+    return
+  }
   try {
     serve(network.accept(listener, limitMs))
   } catch (e: TimedOut | Closed) {

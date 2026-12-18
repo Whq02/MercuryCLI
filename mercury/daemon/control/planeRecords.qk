@@ -15,12 +15,33 @@ function lockHeldByLivePidSync(): int | null uses files, shell {
   return holder.pid
 }
 
-function readPlaneOwnerSync(): PlaneOwnerV1 | null uses files, shell {
-  const state = controlSocket.readDaemonState()
-  if (state == null || state.pid <= 0) {
-    return null
+type PlaneRecordRead = { state: "missing" } | { state: "unreadable", why: string } | { state: "read", owner: PlaneOwnerV1 }
+
+type Recorded = { pid?: json.Value, buildTree?: json.Value }
+
+function readPlaneRecordSync(): PlaneRecordRead uses files, shell {
+  let text = ""
+  try {
+    text = files.read(controlSocket.daemonStatePath())
+  } catch (e: NotFound) {
+    return { state: "missing" }
+  } catch (e: Denied) {
+    return { state: "unreadable", why: "EACCES" }
   }
-  return { pid: state.pid, buildTree: state.buildTree, alive: shell.alive(state.pid) }
+  const parsed = json.parse<Recorded>(text) catch {
+    return { state: "unreadable", why: "it is not valid JSON" }
+  }
+  const pid = parsed.pid
+  if (pid == null || pid.kind != "int" || pid.int <= 0) {
+    return { state: "unreadable", why: "it names no daemon pid" }
+  }
+  const tree = parsed.buildTree
+  return { state: "read", owner: { pid: pid.int, buildTree: tree != null && tree.kind == "string" ? tree.string : null, alive: shell.alive(pid.int) } }
+}
+
+function readPlaneOwnerSync(): PlaneOwnerV1 | null uses files, shell {
+  const record = readPlaneRecordSync()
+  return record.state == "read" ? record.owner : null
 }
 
 function supersededByLivePlaneOwnerSync(): PlaneOwnerV1 | null uses files, shell {
