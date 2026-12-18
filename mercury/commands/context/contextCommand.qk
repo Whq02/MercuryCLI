@@ -2,10 +2,53 @@ const FREE_SPACE_NAME = "Free space"
 const RESERVE_NAMES = ["Autocompact buffer", "Compact buffer"]
 const SECTION_ROWS = 8
 const SOURCE_ORDER = ["project", "user", "managed", "extension", "built-in"]
+const VIEW = "context"
+const ORDER = "context:"
+const CHARTED = "charted"
+const CLOSED = "closed"
+const COUNTING_WORDS = "counting the context window\u{2026} \u{b7} esc closes"
+const CLOSED_WHILE_COUNTING = "/context closed \u{2014} the chart was not counted"
+const CLOSE_HINT = "esc closes"
 
 type DetailRow = { label: string, tokens: int | null, note: string }
 
 type Sourced = { name: string, source: string, tokens: int }
+
+type Card = { counting: bool, failure: string, chart: string, settled: bool }
+
+let card: Card = { counting: false, failure: "", chart: "", settled: true }
+
+door function cardNow(): Card {
+  return card
+}
+
+door function cardBegun() {
+  card = { counting: true, failure: "", chart: "", settled: false }
+}
+
+door function cardCharted(chart: string): bool {
+  if (card.settled) {
+    return false
+  }
+  card = { ...card, counting: false, chart }
+  return true
+}
+
+door function cardFailed(failure: string) {
+  if (!card.settled) {
+    card = { ...card, counting: false, failure }
+  }
+}
+
+door function cardSettled(): Card {
+  const was = card
+  card = { ...card, settled: true }
+  return was
+}
+
+function failedWords(reason: string): string {
+  return `the chart could not be built \u{2014} ${reason}`
+}
 
 function meterGlyph(square: analyzeContext.GridSquare): string {
   if (square.categoryName == FREE_SPACE_NAME) {
@@ -58,7 +101,7 @@ function DetailSection(title: string, board: string, rows: DetailRow[], extraHea
   return lines
 }
 
-function ContextVisualization(data: analyzeContext.ContextData, signedOut: bool, columns: int): string {
+function ContextVisualization(data: analyzeContext.ContextData, plan: contextHeadless.InspectionPlan, signedOut: bool, columns: int): string {
   const theme = useMercuryTokens.theme()
   const dim = ThemedText.dim()
   const bold = { ...style.plain(), bold: true }
@@ -67,6 +110,13 @@ function ContextVisualization(data: analyzeContext.ContextData, signedOut: bool,
   const reserved = data.categories.filter(category => RESERVE_NAMES.includes(category.name))
   let lines = [assets.Wordmark("") + style.paint(" \u{2014} context", dim), ""]
   lines.push(style.paint(data.model, bold) + style.paint(` ${textFormat.formatNumber(data.totalTokens)}/${textFormat.formatModelWindow(data.maxTokens, localCatalogue.isLocalModelId(data.model))} tokens `, dim) + color.paint(`(${data.percentage}%)`, gaugeColor(theme, data.percentage)))
+  lines.push(style.paint(`plan ${plan.digest.slice(0, 12)} \u{b7} epoch ${plan.epoch} \u{b7} ${plan.mode == "apply" ? "what was sent" : "what the next request would send"}`, dim))
+  for (const reason of plan.reasons) {
+    lines.push(style.paint(`  \u{2212} ${reason}`, dim))
+  }
+  for (const field of plan.unknownFields) {
+    lines.push(style.paint(`  ? ${field}`, dim))
+  }
   if (signedOut) {
     lines.push(style.paint("not logged in \u{2014} /logins connects", dim))
   }
@@ -136,11 +186,85 @@ function ContextVisualization(data: analyzeContext.ContextData, signedOut: bool,
   return `${lines.join("\n")}\n`
 }
 
+function renderContextChart(record: string, selector: string, columns: int): string uses files, shell, screen, secrets, random, clock, network {
+  const offered = useChatSession.offeredParts(selector)
+  const plan = contextHeadless.buildContextInspectionPlan("", transcriptReader.history(record), offered.request.tools.map(tool => tool.name), offered.request.model)
+  const data = analyzeContext.analyzeContextUsage(plan.messages, offered.request, offered.effective, offered.context, useMercuryTokens.theme(), columns, plan.messages)
+  return ContextVisualization(data, plan, providerUsage.activeSourceUsage(selector).sourceKind == "none", columns)
+}
+
+function charting(record: string, selector: string, columns: int): int uses files, shell, screen, secrets, random, clock, network {
+  if (cardCharted(renderContextChart(record, selector, columns))) {
+    chat.orderDue(`${ORDER}${CHARTED}`)
+    chat.repaint(clock.now())
+  }
+  return 0
+}
+
+function watched(record: string, selector: string, columns: int) uses files, shell, screen, secrets, random, clock, network {
+  const job = spawn charting(record, selector, columns)
+  try {
+    await job
+  } catch (e: Fault) {
+    cardFailed(`${e.what} at ${e.at}`)
+    chat.repaint(clock.now())
+  }
+}
+
+door function started(record: string, selector: string, columns: int): int uses files, shell, screen, secrets, random, clock, network {
+  return jobs.kept(spawn watched(record, selector, columns))
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const t = useMercuryTokens.tokens()
+  const dim = ThemedText.dim()
+  const now = cardNow()
+  let rows = [assets.Wordmark("") + style.paint(" \u{2014} context", dim)]
+  if (now.failure == "") {
+    rows.push(style.paint(COUNTING_WORDS, dim))
+  } else {
+    rows.push(color.paint(wrap.clip(failedWords(now.failure), geometry.inner, "\u{2026}"), t.warning))
+    rows.push(style.paint(CLOSE_HINT, dim))
+  }
+  return { rows }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+  if (key.name != "escape") {
+    return { position: request.position }
+  }
+  state.order = `${ORDER}${CLOSED}`
+  return { position: request.position, close: true }
+}
+
+function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (order == CHARTED) {
+    const was = cardSettled()
+    if (was.settled || was.chart == "") {
+      return "done"
+    }
+    chat.unpop(VIEW)
+    return processSlashCommand.closed("context", "", was.chart, "user", false, chatting)
+  }
+  if (order == CLOSED) {
+    const was = cardSettled()
+    if (was.settled) {
+      return "done"
+    }
+    return processSlashCommand.closed("context", "", was.failure == "" ? CLOSED_WHILE_COUNTING : `/context \u{2014} ${failedWords(was.failure)}`, "user", false, chatting)
+  }
+  return "done"
+}
+
 function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, random, clock, network {
-  const history = transcriptReader.history(chatting.kept.record)
-  const offered = useChatSession.offeredParts(chatting)
-  const columns = max(20, screen.columns())
-  const data = analyzeContext.analyzeContextUsage(history, offered.request, offered.effective, offered.context, useMercuryTokens.theme(), columns, history)
-  const usage = providerUsage.activeSourceUsage(chatting.selector)
-  return processSlashCommand.closed("context", "", ContextVisualization(data, usage.sourceKind == "none", columns), "user", false, chatting)
+  if (processState.getIsNonInteractiveSession()) {
+    return contextHeadless.call(chatting)
+  }
+  cardBegun()
+  if (!chat.popup(settingsPopup.inputCard(VIEW))) {
+    cardSettled()
+    return processSlashCommand.closed("context", "", renderContextChart(chatting.kept.record, chatting.selector, max(20, screen.columns())), "user", false, chatting)
+  }
+  started(chatting.kept.record, chatting.selector, max(20, screen.columns()))
+  return "done"
 }
