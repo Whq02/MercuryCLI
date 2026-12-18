@@ -1,0 +1,109 @@
+const NAME_CELL_WIDTH = 16
+const ORDER = "critter "
+
+type State = { sel: int, note: string }
+
+type Pressed = { state: State | null, order: string }
+
+function rowCount(): int {
+  return sessionAccentState.ALL_CRITTERS.length + 1
+}
+
+function open(): State {
+  const live = sessionAccentState.getSessionCritterKey()
+  let index = 0
+  for (let i = 0; i < sessionAccentState.ALL_CRITTERS.length; i += 1) {
+    if (sessionAccentState.ALL_CRITTERS[i].key == live) {
+      index = i
+    }
+  }
+  return { sel: index, note: "" }
+}
+
+function onCritter(s: State): bool {
+  return s.sel < sessionAccentState.ALL_CRITTERS.length
+}
+
+function hints(s: State): string {
+  const parts = onCritter(s) ? ["\u{21b5} pick", "t try once"] : ["\u{21b5} toggle"]
+  return [...parts, "pgup/pgdn page"].join(" \u{b7} ")
+}
+
+function moved(to: int): State {
+  return { sel: max(0, min(rowCount() - 1, to)), note: "" }
+}
+
+function press(s: State, key: keys.Key): Pressed {
+  if (key.name == "escape") {
+    return { state: null, order: "" }
+  }
+  if (key.name == "up" || key.name == "left") {
+    return { state: moved(s.sel - 1), order: "" }
+  }
+  if (key.name == "down" || key.name == "right") {
+    return { state: moved(s.sel + 1), order: "" }
+  }
+  if (key.name == "pageup" || key.name == "home") {
+    return { state: moved(0), order: "" }
+  }
+  if (key.name == "pagedown" || key.name == "end") {
+    return { state: moved(rowCount() - 1), order: "" }
+  }
+  if (key.name == "enter") {
+    return { state: s, order: onCritter(s) ? `${ORDER}pick ${sessionAccentState.ALL_CRITTERS[s.sel].key}` : `${ORDER}toggle` }
+  }
+  if (key.name == "text" && !key.ctrl && !key.alt) {
+    if (key.text == "t" && onCritter(s)) {
+      return { state: s, order: `${ORDER}try ${sessionAccentState.ALL_CRITTERS[s.sel].key}` }
+    }
+    const n = parseInt(key.text)
+    if (n != null && n >= 1 && n <= sessionAccentState.ALL_CRITTERS.length) {
+      return { state: moved(n - 1), order: "" }
+    }
+  }
+  return { state: s, order: "" }
+}
+
+function clicked(s: State, index: int): State {
+  return index < 0 || index >= rowCount() ? s : moved(index)
+}
+
+function noted(s: State, note: string): State {
+  return { ...s, note }
+}
+
+function CritterSelect(s: State, motion: motionGovernor.Motion, now: int, columns: int, rows: int, isCompact: bool): string[] {
+  const t = useMercuryTokens.tokens()
+  const inner = isCompact ? max(1, columns) : max(1, columns - 4)
+  const live = sessionAccentState.getSessionCritterKey()
+  const accent = sessionAccentState.getSessionAccent()
+  let list: string[] = []
+  for (let i = 0; i < sessionAccentState.ALL_CRITTERS.length; i += 1) {
+    const c = sessionAccentState.ALL_CRITTERS[i]
+    const on = i == s.sel
+    const line = color.paint(on ? `${glyphs.GLYPH.prompt} ` : "  ", on ? c.accent : mercuryPalette.FAINT) + style.paint(glyphs.padTo(`[${i + 1}] ${c.name}`, NAME_CELL_WIDTH), { ...color.ink(c.accent), bold: on }) + (c.key == live ? color.paint("current", mercuryPalette.TEAL) : "")
+    for (const row of InteractiveRow.InteractiveRow([line], 27, InteractiveRow.row(on, false), `critter ${i}`, t)) {
+      list.push(row)
+    }
+  }
+  const visibilityOn = s.sel == sessionAccentState.ALL_CRITTERS.length
+  const shown = sessionAccentState.isCritterShown()
+  const visibility = color.paint(visibilityOn ? `${glyphs.GLYPH.prompt} ` : "  ", visibilityOn ? accent.accent : mercuryPalette.FAINT) + style.paint(glyphs.padTo("show critter", NAME_CELL_WIDTH), { ...style.plain(), bold: visibilityOn }) + color.paint(shown ? "on" : "off", shown ? mercuryPalette.TEAL : mercuryPalette.FAINT)
+  for (const row of InteractiveRow.InteractiveRow([visibility], 27, InteractiveRow.row(visibilityOn, false), `critter ${sessionAccentState.ALL_CRITTERS.length}`, t)) {
+    list.push(row)
+  }
+  const preview = visibilityOn ? live : sessionAccentState.ALL_CRITTERS[s.sel].key
+  const art = AnimatedCritterArt.AnimatedCritterArt(critterData.critterDefForKey(preview), { ...AnimatedCritterArt.plain(), square: true, specimen: true }, motion, now)
+  const height = max(list.length, critterData.SQUARE_DOCK_ART_LINES)
+  let body = ["", widgetsComponents.SectionHeader("Session theme", -1, inner, t)]
+  for (let i = 0; i < height; i += 1) {
+    const left = i < list.length ? list[i] : glyphs.padTo("", 27)
+    body.push(left + "    " + (i < art.length ? art[i] : ""))
+  }
+  if (s.note != "") {
+    body.push("")
+    body.push(color.paint(s.note, mercuryPalette.TEAL))
+  }
+  const center: widgetsComponents.Center = { view: "critter", subtitle: "", footer: `${hints(s)} \u{b7} \u{2191}\u{2193} / click move`, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, rows, isCompact, t)
+}

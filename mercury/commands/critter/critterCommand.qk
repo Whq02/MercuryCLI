@@ -1,3 +1,48 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "screen/widgets/CritterArt" }
+function critterVisibilityReceipt(shown: bool, changed: bool): string {
+  if (!changed) {
+    return shown ? "critter is already on \u{2014} kept across relaunches" : "critter is already off \u{2014} click the thinking verb to change colours; kept across relaunches"
+  }
+  return shown ? "critter on \u{2014} shown in the working band; kept across relaunches" : "critter off \u{2014} working line moves left; click the thinking verb to change colours; kept across relaunches"
+}
+
+function call(args: string): processSlashCommand.Answer uses files, shell, screen, clock {
+  const token = args.trim().toLowerCase()
+  if (token == "off" || token == "on") {
+    const next = token == "on"
+    const changed = sessionAccentState.isCritterShown() != next
+    sessionAccentState.setCritterShown(next)
+    chat.note(critterVisibilityReceipt(next, changed))
+    return "done"
+  }
+  if (token != "") {
+    chat.note(`unknown /critter argument '${token}' \u{2014} use /critter, /critter off, or /critter on`)
+    return "done"
+  }
+  if (!chat.modal({ kind: "critter", critter: CritterSelect.open() })) {
+    chat.note("/critter opens in the chat screen.")
+  }
+  return "done"
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock {
+  if (order == "toggle") {
+    const next = !sessionAccentState.isCritterShown()
+    sessionAccentState.setCritterShown(next)
+    chat.critterNoted(critterVisibilityReceipt(next, true))
+    return "done"
+  }
+  const trying = order.startsWith("try ")
+  const key = order.slice(trying ? 4 : order.startsWith("pick ") ? 5 : order.length)
+  const critter = sessionAccentState.critterOf(key)
+  if (critter == null) {
+    return "done"
+  }
+  sessionAccentState.setSessionCritter(key)
+  if (trying) {
+    chat.critterNoted(`trying ${critter.name} \u{2014} this session only (\u{21b5} to keep it)`)
+    return "done"
+  }
+  sessionAccentState.persistSessionCritter(key)
+  chat.critterNoted(`switched to ${critter.name} \u{2014} yours across relaunches (MERCURY_CRITTER overrides)`)
+  return "done"
 }

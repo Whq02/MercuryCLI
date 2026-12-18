@@ -18,9 +18,9 @@ function themeName(): string {
 }
 
 function tokens(): mercuryTokens.Tokens {
-  return mercuryTokens.resolveMercuryTokens(themeName(), mercuryPalette.TERRA)
+  return mercuryTokens.resolveMercuryTokens(themeName(), sessionAccentState.getSessionAccent().accent)
 }
 
 function theme(): themeTheme.Theme {
-  return themeTheme.getTheme(themeName(), mercuryPalette.TERRA)
+  return themeTheme.getTheme(themeName(), sessionAccentState.getSessionAccent().accent)
 }

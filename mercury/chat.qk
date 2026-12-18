@@ -273,6 +273,15 @@ door function surface(open: composerSurface.Open): bool {
   return true
 }
 
+door function critterNoted(note: string) {
+  if (app != null) {
+    const open = app.state.composer.modal
+    if (open != null && open.kind == "critter") {
+      app.state.composer.modal = { kind: "critter", critter: CritterSelect.noted(open.critter, note) }
+    }
+  }
+}
+
 door function rewindFailed(message: string) {
   if (app != null) {
     const open = app.state.composer.surface
