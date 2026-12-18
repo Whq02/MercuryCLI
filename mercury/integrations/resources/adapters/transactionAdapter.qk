@@ -1,5 +1,63 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "transaction", describe: prompts.RESOURCE_TRANSACTION_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "transaction", describe: prompts.RESOURCE_TRANSACTION_DESCRIBE, resolve }
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for engine/runtime-kernel/transaction` }
+function describeTransaction(t: transaction.TransactionRecord): string {
+  const failure = t.failure
+  return `${t.kind} \u{b7} ${t.state}${failure != null ? ` \u{2014} ${failure.code}: ${failure.message.slice(0, 80)}` : ""} \u{b7} ${t.resultRefs.length} result ref(s)`
+}
+
+function transactionChildren(t: transaction.TransactionRecord): resourceContracts.ResourceChild[] {
+  let children: resourceContracts.ResourceChild[] = []
+  const effectRef = t.effectRef
+  if (effectRef != null && effectRef != "") {
+    children.push({ ref: effectRef, title: "effect", summary: `observed effect \u{2192} ${effectRef}` })
+  }
+  for (const ref of t.inputRefs.slice(0, 8)) {
+    children.push({ ref, title: "input", summary: `input \u{2192} ${ref}` })
+  }
+  for (const ref of t.resultRefs.slice(0, 8)) {
+    children.push({ ref, title: "result", summary: `result \u{2192} ${ref}` })
+  }
+  for (const ref of t.evidenceRefs.slice(max(0, t.evidenceRefs.length - 8))) {
+    children.push({ ref, title: "evidence", summary: `evidence \u{2192} ${ref}` })
+  }
+  const executionRef = t.executionRef
+  if (executionRef != null && executionRef != "") {
+    children.push({ ref: executionRef, title: "execution", summary: `execution \u{2192} ${executionRef}` })
+  }
+  return children
+}
+
+function ownersOf(ctx: resourceContracts.ResourceContext): string[] uses files, shell, random {
+  const keyed = receiptAdapter.ownerOf(ctx)
+  return keyed == ctx.owner ? [keyed] : [ctx.owner, keyed]
+}
+
+function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, random {
+  let known: transaction.TransactionRecord[] = []
+  for (const owner of ownersOf(ctx)) {
+    known = known.concat(transactionPlane.transactionsFor(owner))
+  }
+  if (ref.id == "") {
+    let children: resourceContracts.ResourceChild[] = []
+    for (let i = known.length - 1; i >= max(0, known.length - 50); i -= 1) {
+      children.push({ ref: resourceContracts.formatRef("transaction", known[i].id), title: `${known[i].kind} (${known[i].state})`, summary: describeTransaction(known[i]) })
+    }
+    return resourceContracts.found({ ref: "mercury://transaction", kind: "transaction", title: "transactions", summary: `${children.length} transaction(s) this conversation`, mutable: false, children })
+  }
+  let record: transaction.TransactionRecord | null = null
+  for (const t of known) {
+    if (t.id == ref.id) {
+      record = t
+    }
+  }
+  if (record == null) {
+    return known.length >= 128 ? resourceContracts.missing("expired", `transaction '${ref.id}' is not retained \u{2014} the bounded ring holds the newest 128`) : resourceContracts.missing("absent", `no transaction '${ref.id}' for this conversation`)
+  }
+  let versions: json.Value[] = []
+  for (const v of record.expectedVersions) {
+    versions.push(v)
+  }
+  const failure = record.failure
+  const structured: Map<string, json.Value> = { id: record.id, kind: record.kind, state: `${record.state}`, createdAt: record.createdAt, expectedVersions: versions, failure: failure == null ? null : { code: failure.code, message: failure.message, recoverable: failure.recoverable } }
+  return resourceContracts.found({ ref: ref.canonical, kind: "transaction", title: `${record.kind} (${record.state})`, summary: describeTransaction(record), version: `u${record.updatedAt}`, mutable: !transaction.isTerminalTransactionState(record.state), children: transactionChildren(record), structured })
 }

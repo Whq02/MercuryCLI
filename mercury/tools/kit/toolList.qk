@@ -56,5 +56,6 @@ const TOOLS: tool.Tool[] = [
   EnterWorktreeTool.TOOL,
   ExitWorktreeTool.TOOL,
   ScheduleWakeupTool.TOOL,
+  TransactionTool.TOOL,
   AskUserQuestionTool.TOOL,
 ]

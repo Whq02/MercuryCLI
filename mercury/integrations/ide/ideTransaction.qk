@@ -1,0 +1,615 @@
+const STORE_SEGMENT = "ide-transactions"
+const RECORD_PREFIX = "tx-"
+const POINTER_FILE = "latest.json"
+const STEP_CAP = 100
+const SUMMARY_MAX = 300
+const LIST_MAX = 50
+const INTENT_ROW_MAX = 120
+const ROOT_MEMO_CAP = 256
+const ROOT_MARKERS = ["package.json", "go.mod", "Cargo.toml", "CMakeLists.txt"]
+const ID_PATTERN = regex.compile("^[a-z][a-z0-9-]{2,79}$", "")
+const AUTO_PREFIX = regex.compile("^\\[auto\\] ", "")
+
+type TxStepKind = "profile" | "diagnose" | "select" | "context" | "propose" | "preview" | "apply" | "stabilize" | "format" | "test" | "build" | "debug" | "verify"
+
+type TxStepOutcome = "ok" | "failed" | "indeterminate" | "info"
+
+type TxVerdict = "open" | "completed" | "failed" | "abandoned"
+
+type TxStepAuto = { toolUseId: string, lane?: string }
+
+type TxReplay = { command: string, dir: string, tool: string }
+
+type TxContribution = { lane: string, paths: string[], checks: TxReplay[] }
+
+type TxStep = { kind: TxStepKind, at: int, summary: string, refs: string[], outcome: TxStepOutcome, auto?: TxStepAuto, check?: checkCoverage.CheckTarget, paths?: string[], adopted?: TxContribution }
+
+type TxRecord = { _v: int, id: string, intent: string, owner: string, projectRoot: string, verdict: TxVerdict, steps: TxStep[], outstanding?: TxStep[], contributors?: TxContribution[], unresolved: string[], openedAt: int, finishedAt?: int, elided?: int }
+
+type TxListRow = { id: string, intent: string, verdict: TxVerdict, openedAt: int }
+
+type OpenTransactionOptions = { owner: string, intent: string, from: string, steps?: TxStep[], outstanding?: TxStep[], contributors?: TxContribution[], elided?: int }
+
+type NoteStepOptions = { id: string, owner: string, from: string, seat: string, step: TxStep }
+
+type NoteStepResult = { record: TxRecord | null, reason: string }
+
+type FinishTransactionOptions = { id: string, owner: string, verdict: TxVerdict, unresolved?: string[], from: string }
+
+type OpenId = { id: string | null }
+
+failure TxFault { message: string }
+
+let rootMemo: Map<string, string> = new Map()
+let openIndex: Map<string, OpenId> = new Map()
+
+door function rememberedRoot(key: string): string | null {
+  return rootMemo.get(key)
+}
+
+door function rememberRoot(key: string, root: string) {
+  if (rootMemo.size >= ROOT_MEMO_CAP) {
+    rootMemo = new Map()
+  }
+  rootMemo.set(key, root)
+}
+
+door function seededOpen(root: string): OpenId | null {
+  return openIndex.get(root)
+}
+
+door function keepOpen(root: string, id: string | null) {
+  openIndex.set(root, { id })
+}
+
+function ideLoopEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_IDE_LOOP")
+}
+
+function isRecordId(id: string): bool {
+  return id != "latest" && regex.test(ID_PATTERN, id)
+}
+
+function projectMarkerRoot(from: string): string uses files, shell {
+  const python = pythonProject.findPythonProjectRoot(from)
+  if (python.markers.length > 0) {
+    return python.root
+  }
+  let dir = python.root
+  while (dir != paths.dirname(filesPath.style(), dir)) {
+    for (const file of ROOT_MARKERS) {
+      if (pythonProject.stands(dir, file)) {
+        return dir
+      }
+    }
+    dir = paths.dirname(filesPath.style(), dir)
+  }
+  return python.root
+}
+
+function resolveRoot(from: string): string uses files, shell {
+  const memoized = rememberedRoot(from)
+  if (memoized != null) {
+    return memoized
+  }
+  const root = gitRoot.findGitRoot(from) ?? projectMarkerRoot(from)
+  rememberRoot(from, root)
+  return root
+}
+
+function storeDir(root: string): string uses files, shell, clock, random, screen {
+  return projectHomeStores.projectHomeStore(root, [STORE_SEGMENT])
+}
+
+function stringsOf(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item == null || item.kind != "string") {
+      return null
+    }
+    out.push(item.string)
+  }
+  return out
+}
+
+function decodeCheck(whole: json.Value): checkCoverage.CheckTarget | null fails TxFault {
+  const raw = whole
+  if (raw == null || raw.kind != "map" || !raw.map.has("tree")) {
+    return null
+  }
+  const dir = wirecore.at(raw, "dir")
+  const tree = wirecore.at(raw, "tree")
+  if (dir == null || dir.kind != "string" || (tree != null && tree.kind != "string")) {
+    return null
+  }
+  let check: checkCoverage.CheckTarget = { dir: dir.string, tree: tree == null ? null : tree.string }
+  const scope = wirecore.at(raw, "scope")
+  if (scope != null && scope.kind == "string") {
+    check.scope = scope.string
+  }
+  const command = wirecore.at(raw, "command")
+  if (command != null && command.kind == "string") {
+    check.command = command.string
+  }
+  const tool = wirecore.at(raw, "tool")
+  if (tool != null && tool.kind == "string") {
+    check.tool = tool.string
+  }
+  const covered = stringsOf(wirecore.at(raw, "covered"))
+  if (covered != null) {
+    check.covered = covered
+  }
+  const problem = wirecore.at(raw, "problem")
+  if (problem != null && problem.kind == "string") {
+    check.problem = problem.string
+  }
+  const startedAt = wirecore.at(raw, "startedAt")
+  if (startedAt != null && startedAt.kind == "int") {
+    check.startedAt = startedAt.int
+  }
+  if (raw.map.has("tests")) {
+    try {
+      const tests: checkCoverage.TestCoverage = whole.tests
+      check.tests = tests
+    } catch (e: json.Mismatch) {
+      fail TxFault { message: "invalid transaction test coverage" }
+    }
+  }
+  return check
+}
+
+function decodeStep(whole: json.Value): TxStep | null fails TxFault {
+  const raw = whole
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const summary = wirecore.at(raw, "summary")
+  if (summary == null || summary.kind != "string") {
+    return null
+  }
+  let step: TxStep = { kind: "verify", at: 0, summary: summary.string, refs: [], outcome: "info" }
+  try {
+    const kind: TxStepKind = whole["kind"]
+    step.kind = kind
+  } catch (e: json.Mismatch) {
+    return null
+  }
+  const at = wirecore.at(raw, "at")
+  if (at != null && at.kind == "int") {
+    step.at = at.int
+  }
+  for (const ref of wirecore.list(raw, "refs")) {
+    if (ref != null && ref.kind == "string") {
+      step.refs.push(ref.string)
+    }
+  }
+  try {
+    const outcome: TxStepOutcome = whole.outcome
+    step.outcome = outcome
+  } catch (e: json.Mismatch) {
+  }
+  const auto = wirecore.at(raw, "auto")
+  const toolUseId = wirecore.at(auto, "toolUseId")
+  if (toolUseId != null && toolUseId.kind == "string") {
+    step.auto = { toolUseId: toolUseId.string }
+    const lane = wirecore.at(auto, "lane")
+    if (lane != null && lane.kind == "string") {
+      step.auto = { toolUseId: toolUseId.string, lane: lane.string }
+    }
+  }
+  const check = decodeCheck(wirecore.at(raw, "check"))
+  if (check != null) {
+    step.check = check
+  }
+  const touched = stringsOf(wirecore.at(raw, "paths"))
+  if (touched != null) {
+    step.paths = touched
+  }
+  return step
+}
+
+function decodeRecord(whole: json.Value): TxRecord | null fails TxFault {
+  const raw = whole
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const id = wirecore.at(raw, "id")
+  const intent = wirecore.at(raw, "intent")
+  const given = wirecore.at(raw, "steps")
+  if (id == null || id.kind != "string" || intent == null || intent.kind != "string" || given == null || given.kind != "list") {
+    return null
+  }
+  let record: TxRecord = { _v: 1, id: id.string, outstanding: [], contributors: [], intent: intent.string, owner: "", projectRoot: wirecore.text(raw, "projectRoot"), verdict: "open", steps: [], unresolved: [], openedAt: 0 }
+  try {
+    const verdict: TxVerdict = whole.verdict
+    record.verdict = verdict
+  } catch (e: json.Mismatch) {
+    return null
+  }
+  for (const s of given.list) {
+    const step = decodeStep(s)
+    if (step == null) {
+      return null
+    }
+    record.steps.push(step)
+  }
+  if (raw.map.has("contributors")) {
+    try {
+      const contributors: TxContribution[] = whole.contributors
+      record.contributors = contributors
+    } catch (e: json.Mismatch) {
+      return null
+    }
+  }
+  let outstanding: TxStep[] = []
+  if (raw.map.has("outstanding")) {
+    const rows = wirecore.at(raw, "outstanding")
+    if (rows == null || rows.kind != "list") {
+      return null
+    }
+    for (const row of rows.list) {
+      const failure = decodeStep(row)
+      if (failure == null || !isCheckKind(failure.kind)) {
+        return null
+      }
+      outstanding.push(failure)
+    }
+  } else if (record.verdict == "open") {
+    for (let i = record.steps.length - 1; i >= 0; i -= 1) {
+      if (isCheckStep(record.steps[i])) {
+        if (record.steps[i].outcome == "failed") {
+          outstanding.push(record.steps[i])
+        }
+        break
+      }
+    }
+  }
+  record.outstanding = outstanding
+  const owner = wirecore.at(raw, "owner")
+  record.owner = owner == null ? "" : owner.kind == "string" ? owner.string : json.stringify(owner)
+  for (const u of wirecore.list(raw, "unresolved")) {
+    if (u != null && u.kind == "string") {
+      record.unresolved.push(u.string)
+    }
+  }
+  const openedAt = wirecore.at(raw, "openedAt")
+  if (openedAt != null && openedAt.kind == "int") {
+    record.openedAt = openedAt.int
+  }
+  const finishedAt = wirecore.at(raw, "finishedAt")
+  if (finishedAt != null && finishedAt.kind == "int") {
+    record.finishedAt = finishedAt.int
+  }
+  const elided = wirecore.at(raw, "elided")
+  if (elided != null && elided.kind == "int" && elided.int > 0) {
+    record.elided = elided.int
+  }
+  return record
+}
+
+function readRecordFile(dir: string, file: string, root: string): TxRecord | null uses files fails TxFault {
+  const filePath = paths.join(filesPath.style(), dir, file)
+  let raw = ""
+  try {
+    raw = files.read(filePath)
+  } catch (e: NotFound) {
+    return null
+  } catch (e: Denied) {
+    fail TxFault { message: `EACCES: permission denied, open '${filePath}'` }
+  }
+  const parsed = json.parse(raw) catch {
+    fail TxFault { message: `corrupt transaction record ${filePath}: ${jsonfault.message(raw) ?? "Unexpected end of JSON input"}` }
+  }
+  let record = decodeRecord(parsed)
+  if (record == null) {
+    fail TxFault { message: `corrupt transaction record ${filePath}: invalid schema` }
+  }
+  if (record.projectRoot == "") {
+    record.projectRoot = root
+  }
+  return record
+}
+
+function getTransaction(id: string, from: string): TxRecord | null uses files, shell, clock, random, screen fails TxFault {
+  if (!isRecordId(id)) {
+    return null
+  }
+  const root = resolveRoot(from)
+  return readRecordFile(storeDir(root), `${id}.json`, root)
+}
+
+function latestTransaction(from: string): TxRecord | null uses files, shell, clock, random, screen fails TxFault {
+  const root = resolveRoot(from)
+  return readRecordFile(storeDir(root), POINTER_FILE, root)
+}
+
+function listTransactions(from: string): TxListRow[] uses files, shell, clock, random, screen fails TxFault {
+  const root = resolveRoot(from)
+  const dir = storeDir(root)
+  let rows: TxListRow[] = []
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(dir)
+  } catch (e: NotFound) {
+    return rows
+  } catch (e: Denied) {
+    fail TxFault { message: `EACCES: permission denied, scandir '${dir}'` }
+  }
+  for (const entry of entries) {
+    const file = entry.name
+    if (!file.endsWith(".json") || file == POINTER_FILE || !isRecordId(file.slice(0, file.length - 5))) {
+      continue
+    }
+    const record = readRecordFile(dir, file, root)
+    if (record != null) {
+      rows.push({ id: record.id, intent: record.intent.slice(0, INTENT_ROW_MAX), verdict: record.verdict, openedAt: record.openedAt })
+    }
+  }
+  return rows.sorted((a, b) => b.openedAt - a.openedAt).slice(0, LIST_MAX)
+}
+
+function openTransactionIdFor(from: string): string | null uses files, shell, clock, random, screen fails TxFault {
+  const root = resolveRoot(from)
+  const seeded = seededOpen(root)
+  if (seeded != null) {
+    return seeded.id
+  }
+  const latest = latestTransaction(root)
+  const id = latest != null && latest.verdict == "open" ? latest.id : null
+  keepOpen(root, id)
+  return id
+}
+
+function persist(record: TxRecord, root: string) uses files, shell, clock, random, screen fails TxFault {
+  const dir = storeDir(root)
+  const body = `${json.stringify(record, 2)}\n`
+  try {
+    durablePublish.durableAtomicPublishSync(paths.join(filesPath.style(), dir, `${record.id}.json`), body, {})
+    durablePublish.durableAtomicPublishSync(paths.join(filesPath.style(), dir, POINTER_FILE), body, {})
+  } catch (e: durablePublish.DurablePublishError) {
+    fail TxFault { message: e.message }
+  }
+}
+
+function openTransaction(opts: OpenTransactionOptions): TxRecord uses files, shell, clock, random, screen fails TxFault {
+  const root = resolveRoot(opts.from)
+  const now = clock.now()
+  const steps = opts.steps ?? []
+  const elided = (opts.elided ?? 0) + max(0, steps.length - STEP_CAP)
+  let record: TxRecord = { _v: 1, id: `${RECORD_PREFIX}${now}-${transactionPlane.hex(random.bytes(3))}`, intent: opts.intent, owner: opts.owner, projectRoot: root, verdict: "open", steps: steps.slice(max(0, steps.length - STEP_CAP)), outstanding: opts.outstanding ?? [], contributors: opts.contributors ?? [], unresolved: [], openedAt: now }
+  if (elided > 0) {
+    record.elided = elided
+  }
+  persist(record, root)
+  keepOpen(root, record.id)
+  return record
+}
+
+function refused(reason: string): NoteStepResult {
+  return { record: null, reason }
+}
+
+function sameAuto(row: TxStep, step: TxStep): bool {
+  const mine = step.auto
+  const theirs = row.auto
+  return mine != null && theirs != null && row.kind == step.kind && theirs.toolUseId == mine.toolUseId && theirs.lane == mine.lane
+}
+
+function noteStep(opts: NoteStepOptions): NoteStepResult uses files, shell, clock, random, screen fails TxFault {
+  const root = resolveRoot(opts.from)
+  let record = getTransaction(opts.id, root)
+  if (record == null) {
+    return refused(`no transaction ${opts.id}`)
+  }
+  if (record.verdict != "open") {
+    return refused(`transaction ${opts.id} is ${record.verdict} \u{2014} open a new transaction to keep working`)
+  }
+  const step = opts.step
+  for (const row of record.steps) {
+    if (sameAuto(row, step)) {
+      return { record, reason: "" }
+    }
+  }
+  for (const ref of step.refs) {
+    let resolved: resourceContracts.ResourceResult = { state: "busy", resource: null, note: "" }
+    try {
+      resolved = resourceRegistry.resolveResource(ref, { owner: opts.owner, cwd: opts.from, engineModel: null, seat: opts.seat }).result
+    } catch (e: files.Locked) {
+    }
+    if (resolved.state != "ok") {
+      return refused(`evidence ref ${ref} does not resolve (${resolved.state}${resolved.note != "" ? ` \u{2014} ${resolved.note.slice(0, 160)}` : ""}); every ref must resolve at note time`)
+    }
+  }
+  appendTransactionStep(record, { ...step, summary: step.summary.slice(0, SUMMARY_MAX) })
+  persist(record, root)
+  return { record, reason: "" }
+}
+
+function lastLandedChangeIndex(steps: TxStep[]): int {
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    if (steps[i].kind == "apply" && steps[i].outcome == "ok") {
+      return i
+    }
+  }
+  return -1
+}
+
+function isCheckKind(kind: TxStepKind): bool {
+  return kind == "test" || kind == "build" || kind == "verify"
+}
+
+function isCheckStep(step: TxStep): bool {
+  return isCheckKind(step.kind) && (step.outcome == "ok" || step.outcome == "failed")
+}
+
+function shortStep(step: TxStep): string {
+  const text = regex.replace(AUTO_PREFIX, step.summary, "").split(" \u{2014} ")[0]
+  return text.length > 100 ? `${text.slice(0, 99)}\u{2026}` : text
+}
+
+function evidenceGapOf(check: TxStep): string | null uses files, shell, clock, random, screen {
+  if (check.outcome == "failed") {
+    return `the newest check since the last change failed (${shortStep(check)}) \u{2014} fix the cause and run it again, or finish with verdict "failed"`
+  }
+  const evidence = check.check
+  if (evidence == null) {
+    return `the newest check since the last change (${shortStep(check)}) was recorded by an older build, which kept no evidence with it \u{2014} run it again`
+  }
+  const tree = evidence.tree
+  if (tree != null) {
+    const now = verificationState.computeWorkingTreeDigest(evidence.dir, true)
+    if (now != null && now != tree) {
+      return `the files changed after the newest check ran (${shortStep(check)}), by something this record did not see \u{2014} run the check again`
+    }
+  }
+  return null
+}
+
+function observed(step: TxStep): checkCoverage.CheckObservation {
+  let seen: checkCoverage.CheckObservation = { kind: step.kind, at: step.at, outcome: step.outcome }
+  const check = step.check
+  if (check != null) {
+    seen.check = check
+  }
+  return seen
+}
+
+function updateFailures(mut record: TxRecord, given: TxStep): TxStep uses files, shell, clock, random, screen {
+  if (!isCheckKind(given.kind)) {
+    return given
+  }
+  let step = given
+  const selection = checkCoverage.selectionNote(step.check ?? null)
+  if (selection != null && selection != "") {
+    step.summary += ` \u{b7} ${selection}`
+  }
+  const steps = record.steps
+  const reconciled = checkCoverage.reconcileChecks(record.outstanding ?? [], step, observed, () => {
+    const last = lastLandedChangeIndex(steps)
+    const start = step.check?.startedAt ?? step.at
+    return (last < 0 || start >= steps[last].at) && evidenceGapOf(step) == null
+  })
+  record.outstanding = reconciled.outstanding
+  if (reconciled.resolved > 0) {
+    step.summary += ` \u{b7} ${checkCoverage.resolutionNote(reconciled.resolved)}`
+  }
+  return step
+}
+
+function appendTransactionStep(mut record: TxRecord, given: TxStep): bool uses files, shell, clock, random, screen {
+  for (const row of record.steps) {
+    if (sameAuto(row, given)) {
+      return false
+    }
+  }
+  const adopted = given.adopted
+  const lane = adopted != null ? adopted.lane : given.auto?.lane ?? ""
+  if (lane != "" && lane != "main" && (given.outcome == "ok" || adopted != null)) {
+    let contributors = record.contributors ?? []
+    let at = -1
+    for (let i = 0; i < contributors.length; i += 1) {
+      if (contributors[i].lane == lane) {
+        at = i
+      }
+    }
+    if (at < 0) {
+      contributors.push({ lane, paths: [], checks: [] })
+      at = contributors.length - 1
+    }
+    let member = contributors[at]
+    const touched = adopted != null ? adopted.paths : given.kind == "apply" ? given.paths : null
+    if (touched != null) {
+      for (const path of touched) {
+        if (!member.paths.includes(path)) {
+          member.paths.push(path)
+        }
+      }
+    }
+    let next: TxReplay[] = adopted != null ? adopted.checks.slice() : []
+    const check = given.check
+    const command = check == null ? null : check.command
+    const tool = check == null ? null : check.tool
+    if (check != null && command != null && command != "" && tool != null && tool != "") {
+      const selected = tool == "Test" ? check.tests?.selections ?? null : null
+      for (const replay of selected ?? [command]) {
+        next.push({ tool, command: replay, dir: paths.relative(filesPath.style(), record.projectRoot, check.dir) ?? check.dir })
+      }
+    }
+    for (const replay of next) {
+      let held = false
+      for (const c of member.checks) {
+        held = held || (c.dir == replay.dir && c.command == replay.command && c.tool == replay.tool)
+      }
+      if (!held) {
+        member.checks.push(replay)
+      }
+    }
+    contributors[at] = member
+    record.contributors = contributors
+  }
+  record.steps.push(given)
+  let kept = updateFailures(record, given)
+  kept.adopted = null
+  const check = kept.check
+  if (check != null && check.tests != null) {
+    let bare = check
+    bare.tests = null
+    kept.check = bare
+  }
+  record.steps[record.steps.length - 1] = kept
+  const dropped = max(0, record.steps.length - STEP_CAP)
+  if (dropped > 0) {
+    const first = lastLandedChangeIndex(record.steps) == 0 ? 1 : 0
+    record.steps = [...record.steps.slice(0, first), ...record.steps.slice(first + dropped)]
+    record.elided = (record.elided ?? 0) + dropped
+  }
+  return true
+}
+
+function outstandingWords(record: TxRecord): string[] uses files {
+  let out: string[] = []
+  for (const step of record.outstanding ?? []) {
+    const check = step.check
+    const problem = check == null ? null : check.problem
+    if (problem != null && problem != "") {
+      out.push(problem)
+      continue
+    }
+    const command = check == null ? null : check.command
+    if (check == null || command == null) {
+      out.push(`The check failed (${shortStep(step)}) \u{2014} run it again.`)
+      continue
+    }
+    const local = paths.relative(filesPath.style(), record.projectRoot, check.dir) ?? check.dir
+    const dir = check.dir != record.projectRoot ? ` in ${local != "" ? local : "."}` : ""
+    const tests = check.tests
+    const failed: string[] = tests == null ? [] : tests.failed
+    const again = tests != null && tests.complete && failed.length > 0 ? "rerun this selection or a suite covering it" : "the same command must pass"
+    out.push(`${step.outcome == "indeterminate" ? "incomplete" : "failed"}${failed.length > 0 ? ` (${failed.join(", ")})` : ""}: ${command}${dir} \u{2014} ${again}`)
+  }
+  return out
+}
+
+function finishTransaction(opts: FinishTransactionOptions): NoteStepResult uses files, shell, clock, random, screen fails TxFault {
+  const root = resolveRoot(opts.from)
+  let record = getTransaction(opts.id, root)
+  if (record == null) {
+    return refused(`no transaction ${opts.id}`)
+  }
+  if (record.verdict != "open") {
+    return refused(`transaction ${opts.id} already finished as ${record.verdict}`)
+  }
+  if (opts.verdict != "completed") {
+    record.unresolved = record.unresolved.concat(outstandingWords(record))
+  }
+  record.unresolved = record.unresolved.concat(opts.unresolved ?? [])
+  record.verdict = opts.verdict
+  record.finishedAt = clock.now()
+  persist(record, root)
+  keepOpen(root, null)
+  txAutoCapture.clearTxJournal(root)
+  return { record, reason: "" }
+}

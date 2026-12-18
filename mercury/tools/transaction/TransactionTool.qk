@@ -1,0 +1,154 @@
+const TRANSACTION_TOOL_NAME = "Transaction"
+const AUTO_PREFIX = regex.compile("^\\[auto\\] ", "")
+
+const TOOL: tool.Tool = { name: TRANSACTION_TOOL_NAME, maxResultSizeChars: 40000, description: prompts.TRANSACTION_DESCRIPTION, schema: prompts.TRANSACTION_SCHEMA, call, enabled: mounted, deferred: true, searchHint: prompts.TRANSACTION_SEARCH_HINT, isReadOnly: given => wirecore.text(given, "op") == "status", isConcurrencySafe: _ => false }
+
+type Output = { op: string, result: string, outcome: dialog.ToolEffectOutcome }
+
+function mounted(): bool uses shell {
+  return ideTransaction.ideLoopEnabled() && lineAnchors.changeTransactionEnabled() && txAutoCapture.txAutoCaptureEnabled()
+}
+
+function refLine(id: string): string {
+  return `mercury://ide/transaction/${id}`
+}
+
+function stepText(step: ideTransaction.TxStep): string {
+  return step.auto != null ? regex.replace(AUTO_PREFIX, step.summary, "") : `${step.kind} \u{2014} ${step.summary}`
+}
+
+function describeRecord(record: ideTransaction.TxRecord, owner: string, seat: string): string uses files, shell, clock, random {
+  let changes: ideTransaction.TxStep[] = []
+  let landed = 0
+  let checks = 0
+  let manual = 0
+  for (const step of record.steps) {
+    if (step.kind == "apply") {
+      changes.push(step)
+      landed += step.outcome == "ok" ? 1 : 0
+    }
+    checks += ideTransaction.isCheckStep(step) ? 1 : 0
+    manual += step.auto == null ? 1 : 0
+  }
+  let lines: string[] = []
+  const outstanding = record.verdict == "open" ? ideTransaction.outstandingWords(record) : []
+  if (outstanding.length > 0) {
+    lines.push("Outstanding checks:")
+    for (const row of outstanding) {
+      lines.push(`  - ${row}`)
+    }
+  }
+  const elided = record.elided ?? 0
+  lines.push(`${record.id != "" ? record.id : "unsaved record"} [${record.verdict}] ${record.intent}`)
+  lines.push(prompts.transactionCounts(record.projectRoot, landed, checks, record.steps.length, manual, elided))
+  lines.push("Changes (newest last):")
+  for (const step of changes.slice(max(0, changes.length - 8))) {
+    const refs = step.refs.filter(ref => ref.startsWith("mercury://receipt/"))
+    let stale = false
+    for (const ref of refs) {
+      let state: resourceContracts.ResourceState = "busy"
+      try {
+        state = resourceRegistry.resolveResource(ref, { owner, cwd: record.projectRoot, engineModel: null, seat }).result.state
+      } catch (e: files.Locked) {
+      }
+      stale = stale || state != "ok"
+    }
+    lines.push(`  [${step.outcome}] ${stepText(step)}${refs.length > 0 ? ` (${refs.join(", ")})` : ""}${stale ? prompts.TRANSACTION_RECEIPT_STALE : ""}`)
+  }
+  if (changes.length > 8) {
+    lines.push(`  \u{2026} ${changes.length - 8} earlier change(s) not shown`)
+  }
+  const last = ideTransaction.lastLandedChangeIndex(record.steps)
+  lines.push(last < 0 ? "Checks:" : "Checks since the last change:")
+  const after = record.steps.slice(last + 1).filter(step => ideTransaction.isCheckKind(step.kind))
+  for (const step of after.slice(max(0, after.length - 8))) {
+    lines.push(`  [${step.outcome}] ${stepText(step)}`)
+  }
+  if (after.length == 0) {
+    lines.push("  (none yet)")
+  }
+  if (after.length > 8) {
+    lines.push(`  \u{2026} ${after.length - 8} earlier check(s) not shown`)
+  }
+  if (record.unresolved.length > 0) {
+    lines.push("Unresolved:")
+    for (const item of record.unresolved) {
+      lines.push(`  - ${item}`)
+    }
+  }
+  lines.push(record.id != "" ? refLine(record.id) : prompts.TRANSACTION_SAVED_ON_FINISH)
+  return lines.join("\n")
+}
+
+function runStatus(from: string, owner: string, seat: string): Output uses files, shell, clock, random, screen fails ideTransaction.TxFault {
+  const id = ideTransaction.openTransactionIdFor(from)
+  const record = id != null && id != "" ? ideTransaction.getTransaction(id, from) : txAutoCapture.txJournalFor(from)
+  if (record != null) {
+    return { op: "status", result: describeRecord(record, owner, seat), outcome: "no-change" }
+  }
+  const latest = ideTransaction.latestTransaction(from)
+  return { op: "status", outcome: "no-change", result: prompts.TRANSACTION_NOTHING_RECORDED + (latest != null ? `\nLatest record: ${latest.id} [${latest.verdict}] ${latest.intent} \u{2014} ${refLine(latest.id)}` : "") }
+}
+
+function runFinish(verdict: ideTransaction.TxVerdict, unresolved: string[] | null, from: string, owner: string, seat: string): Output uses files, shell, clock, random, screen fails ideTransaction.TxFault {
+  let id = ideTransaction.openTransactionIdFor(from)
+  if (id == null || id == "") {
+    const saved = txAutoCapture.saveTxJournal(from, owner)
+    id = saved == null ? null : saved.id
+  }
+  if (id == null || id == "") {
+    return { op: "finish", result: prompts.TRANSACTION_NOTHING_TO_FINISH, outcome: "no-change" }
+  }
+  let opts: ideTransaction.FinishTransactionOptions = { id, owner, verdict, from }
+  if (unresolved != null) {
+    opts.unresolved = unresolved
+  }
+  const finished = ideTransaction.finishTransaction(opts)
+  const record = finished.record
+  if (record == null) {
+    return { op: "finish", result: finished.reason, outcome: "failed" }
+  }
+  txAutoCapture.clearTxJournal(from)
+  return { op: "finish", outcome: record.verdict == "completed" ? "succeeded" : "no-change", result: `Finished ${id} as ${record.verdict}.\n${describeRecord(record, owner, seat)}` }
+}
+
+function verdictOf(given: json.Value): ideTransaction.TxVerdict | null {
+  const verdict = wirecore.text(given, "verdict")
+  return verdict == "completed" || verdict == "failed" || verdict == "abandoned" ? verdict : null
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen fails tools.Refused {
+  const op = wirecore.text(given, "op")
+  const verdict = verdictOf(given)
+  if (op == "finish" && verdict == null) {
+    fail tools.Refused { why: prompts.TRANSACTION_FINISH_NEEDS_VERDICT }
+  }
+  const startedAt = clock.now()
+  const from = filesCwd.getCwd(use.seat)
+  const owner = resolveOwner.processOwnerForLane(use.seat)
+  let output: Output = { op, outcome: "failed", result: "" }
+  try {
+    if (op == "finish" && verdict != null) {
+      let unresolved: string[] | null = null
+      const listed = wirecore.at(given, "unresolved")
+      if (listed != null && listed.kind == "list") {
+        unresolved = []
+        for (const item of listed.list) {
+          if (item != null && item.kind == "string") {
+            unresolved.push(item.string)
+          }
+        }
+      }
+      output = runFinish(verdict, unresolved, from, owner, use.seat)
+    } else {
+      output = runStatus(from, owner, use.seat)
+    }
+  } catch (e: ideTransaction.TxFault) {
+    output = { op, outcome: "failed", result: prompts.transactionOpFailed(op, e.message) }
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("op", tasks.words(output.op))
+  out.set("result", tasks.words(output.result))
+  out.set("outcome", tasks.words(output.outcome))
+  return { kind: "result", id: use.id, text: output.result, failed: output.outcome == "failed", toolUseResult: { kind: "map", map: out }, effect: { outcome: output.outcome, operation: `transaction.${op}`, changedPaths: [], evidence: output.result.split("\n")[0].slice(0, 200), startedAt, completedAt: clock.now() } }
+}

@@ -1,0 +1,33 @@
+const ROOT_WALK_LIMIT = 12
+const PROJECT_MARKERS = ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "Pipfile", "poetry.lock", "uv.lock", "pytest.ini", "tox.ini"]
+
+type PythonRoot = { root: string, markers: string[] }
+
+function stands(dir: string, name: string): bool uses files {
+  files.stat(paths.join(filesPath.style(), dir, name)) catch {
+    return false
+  }
+  return true
+}
+
+function findPythonProjectRoot(from: string): PythonRoot uses files, shell {
+  const start = filesPath.expandPath(from, filesCwd.getCwd(""))
+  let dir = start
+  for (let depth = 0; depth < ROOT_WALK_LIMIT; depth += 1) {
+    const parent = paths.dirname(filesPath.style(), dir)
+    if (parent == dir) {
+      break
+    }
+    let markers = PROJECT_MARKERS.filter(m => stands(dir, m))
+    if (stands(dir, ".venv")) {
+      markers.push(".venv")
+    } else if (stands(dir, "venv")) {
+      markers.push("venv")
+    }
+    if (markers.length > 0) {
+      return { root: dir, markers }
+    }
+    dir = parent
+  }
+  return { root: start, markers: [] }
+}

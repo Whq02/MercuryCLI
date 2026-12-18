@@ -1,5 +1,56 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "receipt", describe: prompts.RESOURCE_RECEIPT_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "receipt", describe: prompts.RESOURCE_RECEIPT_DESCRIBE, resolve }
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for tools/engines/change-transaction/receipts` }
+function ownerOf(ctx: resourceContracts.ResourceContext): string uses files, shell, random {
+  return ownerKey.isOwnerKey(ctx.owner) ? ctx.owner : resolveOwner.processOwnerForLane(ctx.seat)
+}
+
+function wholeNumber(text: string): int | null {
+  const n = parseInt(text)
+  return n != null && String(n) == text ? n : null
+}
+
+function resolve(ref: resourceContracts.ParsedRef, ctx: resourceContracts.ResourceContext): resourceContracts.ResourceResult uses files, shell, clock, random {
+  if (!lineAnchors.changeTransactionEnabled()) {
+    return resourceContracts.missing("unavailable", "change receipts are disabled (MERCURY_CHANGE_RECEIPTS=0)")
+  }
+  const owner = ownerOf(ctx)
+  const all = receipts.receiptsFor(owner)
+  const cursor = receipts.receiptCursor(owner)
+  if (ref.id == "") {
+    let children: resourceContracts.ResourceChild[] = []
+    for (const r of all.slice(max(0, all.length - 50))) {
+      children.push({ ref: resourceContracts.formatRef("receipt", r.id), title: `#${r.seq} ${r.effect.operation} (${r.effect.outcome})`, summary: r.effect.evidence.slice(0, 120) })
+    }
+    return resourceContracts.found({ ref: "mercury://receipt", kind: "receipt", title: "change receipts", summary: `${all.length} retained receipt(s) \u{b7} cursor ${cursor}`, version: `c${cursor}`, mutable: false, children })
+  }
+  const seq = wholeNumber(ref.id)
+  let receipt = receipts.receiptById(owner, ref.id)
+  if (receipt == null && seq != null) {
+    for (const r of all) {
+      if (receipt == null && r.seq == seq) {
+        receipt = r
+      }
+    }
+  }
+  if (receipt == null) {
+    if (seq != null && seq >= 1 && seq <= cursor) {
+      return resourceContracts.missing("expired", `receipt #${seq} existed but fell off the bounded ring (retention ${all.length}, cursor ${cursor}) \u{2014} the durable record is the run sidecar`)
+    }
+    return resourceContracts.missing("absent", `no receipt '${ref.id}' in this conversation`)
+  }
+  let lines = [`tool: ${receipt.toolName} (${receipt.toolUseId ?? "no tool-use id"})`, `intent: ${receipt.intent.operation} \u{2190} ${receipt.intent.source}`, `targets: ${receipt.intent.targetPaths.length > 0 ? receipt.intent.targetPaths.join(", ") : "(none)"}`]
+  const anchor = receipt.intent.expectedAnchor
+  if (anchor != null && anchor != "") {
+    lines.push(`carried anchor: ${anchor}`)
+  }
+  lines.push(`outcome: ${receipt.effect.outcome}`)
+  lines.push(`changed: ${receipt.effect.changedPaths.length > 0 ? receipt.effect.changedPaths.join(", ") : "(nothing)"}`)
+  lines.push(`evidence: ${receipt.effect.evidence}`)
+  lines.push(`window: ${dates.format(receipt.startedAt) ?? String(receipt.startedAt)} \u{2192} ${dates.format(receipt.completedAt) ?? String(receipt.completedAt)}`)
+  let changed: json.Value[] = []
+  for (const path of receipt.effect.changedPaths) {
+    changed.push(path)
+  }
+  const structured: Map<string, json.Value> = { seq: receipt.seq, operation: receipt.effect.operation, outcome: `${receipt.effect.outcome}`, changedPaths: changed }
+  return resourceContracts.found({ ref: ref.canonical, kind: "receipt", title: `receipt #${receipt.seq} \u{2014} ${receipt.effect.operation}`, summary: `${receipt.effect.outcome} \u{b7} ${receipt.effect.changedPaths.length} path(s) \u{b7} ${receipt.toolName}`, version: `s${receipt.seq}`, mutable: false, text: lines.join("\n"), structured })
 }

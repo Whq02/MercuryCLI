@@ -1,0 +1,346 @@
+const WHITESPACE = regex.compile("\\s+", "")
+
+type Journal = { record: ideTransaction.TxRecord, paths: string[] }
+
+type ToolCheck = { verdict: string, dir: string, tests: checkCoverage.TestCoverage | null }
+
+let reminders: Map<string, string> = new Map()
+let journals: Map<string, Journal> = new Map()
+let evidenceSequence = 0
+let installed = false
+
+door function journalOf(root: string): Journal | null {
+  return journals.get(root)
+}
+
+door function keepJournal(root: string, journal: Journal) {
+  journals.set(root, journal)
+}
+
+door function dropJournal(root: string) {
+  journals.delete(root)
+}
+
+door function reminderOf(root: string): string | null {
+  return reminders.get(root)
+}
+
+door function keepReminder(root: string, words: string | null) {
+  if (words == null) {
+    reminders.delete(root)
+  } else {
+    reminders.set(root, words)
+  }
+}
+
+door function nextEvidence(): int {
+  evidenceSequence += 1
+  return evidenceSequence
+}
+
+door function claimInstall(): bool {
+  if (installed) {
+    return false
+  }
+  installed = true
+  return true
+}
+
+function txAutoCaptureEnabled(): bool uses shell {
+  return ideTransaction.ideLoopEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_TX_AUTOCAPTURE"))
+}
+
+function classifyEffectStep(effect: dialog.ToolEffect): ideTransaction.TxStepKind | null {
+  if (effect.operation == "git.stage") {
+    return null
+  }
+  if (effect.operation == "git.commit") {
+    return "verify"
+  }
+  if (changeContracts.isReceiptShaped(effect)) {
+    return "apply"
+  }
+  switch (effect.operation) {
+    case "test.run", "test.rerunFailed", "launch.test":
+      return "test"
+    case "launch.build":
+      return "build"
+    case "journey.run":
+      return "verify"
+    case "test.debug":
+      return "debug"
+    default:
+      return effect.operation.startsWith("debug.") ? "debug" : null
+  }
+}
+
+function toolCheckOf(effect: dialog.ToolEffect): ToolCheck | null {
+  const given: json.Value = effect.check ?? null
+  const dir = wirecore.text(given, "dir")
+  if (given == null || dir == "") {
+    return null
+  }
+  let check: ToolCheck = { verdict: wirecore.text(given, "verdict"), dir, tests: null }
+  try {
+    const tests: checkCoverage.TestCoverage = given.tests
+    check.tests = tests
+  } catch (e: json.Mismatch) {
+  }
+  return check
+}
+
+function outcomeOf(kind: ideTransaction.TxStepKind, effect: dialog.ToolEffect, ok: bool): ideTransaction.TxStepOutcome {
+  const verdict = toolCheckOf(effect)?.verdict ?? ""
+  if (!ok || effect.outcome == "failed" || verdict == "failed") {
+    return "failed"
+  }
+  if (effect.outcome == "indeterminate") {
+    return "indeterminate"
+  }
+  if (effect.outcome == "no-change") {
+    return "info"
+  }
+  if (ideTransaction.isCheckKind(kind)) {
+    return verdict == "passed" ? "ok" : "info"
+  }
+  return "ok"
+}
+
+function takeFailureReminder(from: string): string | null uses files, shell {
+  if (!txAutoCaptureEnabled()) {
+    return null
+  }
+  const root = ideTransaction.resolveRoot(from)
+  const pending = reminderOf(root)
+  keepReminder(root, null)
+  return pending
+}
+
+function txJournalFor(from: string): ideTransaction.TxRecord | null uses files, shell {
+  const journal = journalOf(ideTransaction.resolveRoot(from))
+  return journal == null ? null : journal.record
+}
+
+function currentTx(from: string): ideTransaction.TxRecord | null uses files, shell, clock, random, screen fails ideTransaction.TxFault {
+  const id = ideTransaction.openTransactionIdFor(from)
+  return id != null && id != "" ? ideTransaction.getTransaction(id, from) : txJournalFor(from)
+}
+
+function clearTxJournal(from: string) uses files, shell {
+  const root = ideTransaction.resolveRoot(from)
+  dropJournal(root)
+  keepReminder(root, null)
+}
+
+function saveTxJournal(from: string, owner: string): ideTransaction.TxRecord | null uses files, shell, clock, random, screen fails ideTransaction.TxFault {
+  const root = ideTransaction.resolveRoot(from)
+  const journal = journalOf(root)
+  if (journal == null) {
+    return null
+  }
+  let opts: ideTransaction.OpenTransactionOptions = { owner, intent: journal.record.intent, from: root, steps: journal.record.steps }
+  const contributors = journal.record.contributors
+  if (contributors != null) {
+    opts.contributors = contributors
+  }
+  const outstanding = journal.record.outstanding
+  if (outstanding != null) {
+    opts.outstanding = outstanding
+  }
+  const elided = journal.record.elided
+  if (elided != null) {
+    opts.elided = elided
+  }
+  const record = ideTransaction.openTransaction(opts)
+  dropJournal(root)
+  return record
+}
+
+function captureStep(root: string, owner: string, step: ideTransaction.TxStep) uses files, shell, clock, random, screen fails ideTransaction.TxFault {
+  if (ideTransaction.isCheckKind(step.kind)) {
+    verificationState.recordToolCheck(root, owner, ideTransaction.observed(step))
+  }
+  captureIntoJournal(root, owner, step, [])
+}
+
+function laneOf(owner: string): string {
+  try {
+    return ownerKey.parseOwnerKey(owner).lane
+  } catch (e: ownerKey.NotOwnerKey) {
+    return ownerKey.MAIN_LANE
+  }
+}
+
+function captureIntoJournal(root: string, owner: string, given: ideTransaction.TxStep, touched: string[]) uses files, shell, clock, random, screen fails ideTransaction.TxFault {
+  let step = given
+  const auto = step.auto
+  if (auto != null) {
+    step.auto = { toolUseId: auto.toolUseId, lane: laneOf(owner) }
+  }
+  if (touched.length > 0) {
+    step.paths = touched
+  }
+  const record = captureIntoRecord(root, owner, step, touched)
+  if (record == null || !ideTransaction.isCheckKind(step.kind)) {
+    return
+  }
+  const failed = record.outstanding ?? []
+  if (failed.length == 0) {
+    keepReminder(root, null)
+  } else if (step.outcome == "failed" || step.outcome == "indeterminate" || reminderOf(root) != null) {
+    keepReminder(root, `Transaction: ${failed.length} outstanding \u{2014} ${regex.replace(WHITESPACE, ideTransaction.outstandingWords(record)[0], " ").slice(0, 200)}.`)
+  }
+}
+
+function captureIntoRecord(root: string, owner: string, step: ideTransaction.TxStep, touched: string[]): ideTransaction.TxRecord | null uses files, shell, clock, random, screen fails ideTransaction.TxFault {
+  const id = ideTransaction.openTransactionIdFor(root)
+  if (id != null && id != "") {
+    const noted = ideTransaction.noteStep({ id, owner, from: root, seat: "", step })
+    if (noted.record == null) {
+      debugLog.logForDebugging(`txAutoCapture: note refused (${noted.reason})`, "debug")
+    }
+    return noted.record
+  }
+  let journal = journalOf(root)
+  if (journal == null) {
+    const scope = step.check?.scope ?? ""
+    if ((step.kind != "apply" || step.outcome != "ok") && !scope.startsWith("fold:")) {
+      return null
+    }
+    journal = { record: { _v: 1, id: "", intent: "", owner, projectRoot: root, verdict: "open", steps: [], unresolved: [], openedAt: step.at }, paths: [] }
+    keepJournal(root, journal)
+  }
+  if (!ideTransaction.appendTransactionStep(journal.record, step)) {
+    return null
+  }
+  if (step.kind == "apply" && step.outcome == "ok") {
+    for (const path of touched) {
+      if (!journal.paths.includes(path)) {
+        journal.paths.push(path)
+      }
+    }
+  }
+  const changed = journal.paths
+  let landed = 0
+  for (const row of journal.record.steps) {
+    if (row.kind == "apply" && row.outcome == "ok") {
+      landed += 1
+    }
+  }
+  journal.record.intent = `auto: ${landed} change(s) in ${changed.length} file(s) \u{2014} ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ", \u{2026}" : ""}`.slice(0, 120)
+  keepJournal(root, journal)
+  let shared = (journal.record.outstanding ?? []).length > 0
+  for (const member of journal.record.contributors ?? []) {
+    shared = shared || member.paths.length > 0
+  }
+  return shared ? saveTxJournal(root, owner) : journal.record
+}
+
+function relativeInRoot(root: string, cwd: string, file: string): string | null uses files, shell {
+  const local = paths.relative(filesPath.style(), root, filesPath.expandPath(file, cwd))
+  if (local == null || paths.isAbsolute(filesPath.style(), local) || local == ".." || local.startsWith("../") || local.startsWith("..\\")) {
+    return null
+  }
+  const head = local.split("/")[0].split("\\")[0]
+  if (head == projectConfig.MERCURY_PROJECT_DIR) {
+    return null
+  }
+  return local != "" ? local : "."
+}
+
+function onTerminal(event: effectObserver.ToolTerminalEvent) uses files, shell, clock, random, screen {
+  const effect = event.effect
+  const toolUseId = event.toolUseId
+  if (effect == null || toolUseId == null || toolUseId == "") {
+    return
+  }
+  const capture = txAutoCaptureEnabled()
+  const classified = classifyEffectStep(effect)
+  if (classified == null) {
+    return
+  }
+  const kind: ideTransaction.TxStepKind = classified
+  if (!capture && (!ideTransaction.isCheckKind(kind) || !verificationState.verifyEvidenceEnabled())) {
+    return
+  }
+  const ran = ideTransaction.isCheckKind(kind) && effect.operation != "git.commit" ? toolCheckOf(effect) : null
+  const dir = ran != null ? ran.dir : event.cwd
+  const root = ideTransaction.resolveRoot(dir)
+  let receipt: changeContracts.ChangeReceipt | null = null
+  for (const row of receipts.receiptsFor(event.owner)) {
+    if (row.toolUseId == toolUseId) {
+      receipt = row
+    }
+  }
+  const intended: string[] = receipt == null ? [] : receipt.intent.targetPaths
+  const targets = intended.concat(effect.changedPaths)
+  let inside = targets.length == 0
+  for (const file of targets) {
+    inside = inside || relativeInRoot(root, event.cwd, file) != null
+  }
+  if (!inside) {
+    return
+  }
+  let touched: string[] = []
+  for (const file of effect.changedPaths) {
+    const local = relativeInRoot(root, event.cwd, file)
+    if (local != null && !touched.includes(local)) {
+      touched.push(local)
+    }
+  }
+  let outcome = outcomeOf(kind, effect, event.ok)
+  if (effect.operation == "git.commit") {
+    outcome = "info"
+  }
+  if (kind == "apply" && outcome == "ok" && touched.length == 0) {
+    outcome = "info"
+  }
+  if (kind == "apply" && outcome == "ok" && receipt == null) {
+    return
+  }
+  const listed = touched.length > 0 ? `${touched.slice(0, 3).join(", ")}${touched.length > 3 ? ", \u{2026}" : ""}` : "(no file written)"
+  const summary = kind == "apply" ? `[auto] ${effect.operation}: ${listed} \u{2014} ${effect.evidence}` : `[auto] ${effect.operation}: ${effect.evidence}`
+  let step: ideTransaction.TxStep = { kind, outcome, refs: kind == "apply" && receipt != null ? [`mercury://receipt/${receipt.id}`] : [], summary: summary.slice(0, 300), at: effect.completedAt, auto: { toolUseId } }
+  if (ran != null || (ideTransaction.isCheckKind(kind) && (outcome == "failed" || outcome == "indeterminate"))) {
+    let check: checkCoverage.CheckTarget = { dir, tree: verificationState.computeWorkingTreeDigest(dir, true), startedAt: effect.startedAt, scope: event.toolName == "Test" ? "Test" : effect.operation, tool: event.toolName, command: `${event.toolName} ${json.stringify(event.input)}` }
+    const tests = ran == null ? null : ran.tests
+    if (tests != null) {
+      check.tests = tests
+    }
+    step.check = check
+  }
+  if (ideTransaction.isCheckKind(kind)) {
+    verificationState.recordToolCheck(event.cwd, event.owner, ideTransaction.observed(step))
+  }
+  if (capture) {
+    try {
+      captureIntoJournal(root, event.owner, step, touched)
+    } catch (e: ideTransaction.TxFault) {
+      debugLog.logForDebugging(`txAutoCapture: ${e.message}`, "debug")
+    }
+  }
+}
+
+function onEvidence(owner: string, record: verificationState.EvidenceRecord, cwd: string, step: checkCoverage.CheckObservation) uses files, shell, clock, random, screen {
+  if (!txAutoCaptureEnabled()) {
+    return
+  }
+  const root = ideTransaction.resolveRoot(cwd)
+  let noted: ideTransaction.TxStep = { kind: step.kind == "test" ? "test" : step.kind == "build" ? "build" : "verify", at: step.at, outcome: step.outcome, refs: [], summary: `[auto] ${record.scope}: ${record.scope == "read-back" ? record.coverage : record.command.slice(0, 160)} \u{2014} ${record.ok ? "green" : "RED"}`.slice(0, 300), auto: { toolUseId: `evidence:${record.ranAt}:${record.seq}:${nextEvidence()}` } }
+  const check = step.check
+  if (check != null) {
+    noted.check = check
+  }
+  try {
+    captureIntoJournal(root, owner, noted, [])
+  } catch (e: ideTransaction.TxFault) {
+    debugLog.logForDebugging(`txAutoCapture: ${e.message}`, "debug")
+  }
+}
+
+function installTxAutoCapture() {
+  if (claimInstall()) {
+    effectObserver.subscribeToolTerminal(onTerminal)
+    verificationState.subscribeEvidenceRecorded(onEvidence)
+  }
+}

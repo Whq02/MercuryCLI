@@ -15,7 +15,7 @@ type ToolTerminalEvent = {
 
 type ToolStartEvent = { owner: string, toolName: string, toolUseId: string | null, parentToolUseId?: string }
 
-type TerminalSubscriber = (event: ToolTerminalEvent) => void uses files, shell, clock, random, screen
+type TerminalSubscriber = (event: ToolTerminalEvent) => void uses files, shell, clock, random, screen fails shell.NotStarted
 
 type StartSubscriber = (event: ToolStartEvent) => void uses files, shell, clock, random, screen
 
@@ -68,6 +68,9 @@ function observeToolTerminal(event: ToolTerminalEvent) uses files, shell, clock,
   }
   runCoordinator.noteToolTerminal(event)
   for (const cb of terminalListeners()) {
-    cb(event)
+    try {
+      cb(event)
+    } catch (e: shell.NotStarted) {
+    }
   }
 }
