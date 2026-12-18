@@ -44,7 +44,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   let markFile = ""
   let scrubbed: string[] = []
   if (!windows) {
-    const ready = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, seat })
+    const ready = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, seat, powershell: null })
     if (ready.refused != "") {
       return { ...dialog.result(toolUseId, failure(1, ready.refused, false, "", false), true), toolUseResult: BashTool.failedValue(1, ready.refused, false) }
     }

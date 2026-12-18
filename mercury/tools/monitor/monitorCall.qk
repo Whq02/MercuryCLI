@@ -54,7 +54,7 @@ function text(value: json.Value): string {
 }
 
 function prepared(command: string, id: string, outputFile: string, seat: string): shellExec.Prepared uses files, shell, clock, random {
-  return shellExec.prepare(command, id, { cwd: null, preventCwdChanges: true, inheritSessionEnv: false, closing: null, output: outputFile, onStdout: true, seat })
+  return shellExec.prepare(command, id, { cwd: null, preventCwdChanges: true, inheritSessionEnv: false, closing: null, output: outputFile, onStdout: true, seat, powershell: null })
 }
 
 function quoted(text: string): string {
