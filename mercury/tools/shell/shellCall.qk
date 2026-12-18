@@ -46,7 +46,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   if (!windows) {
     const ready = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, seat })
     if (ready.refused != "") {
-      return dialog.result(toolUseId, failure(1, ready.refused, false, "", false), true)
+      return { ...dialog.result(toolUseId, failure(1, ready.refused, false, "", false), true), toolUseResult: BashTool.failedValue(1, ready.refused, false) }
     }
     prepared = ready
     folder = ready.folder
@@ -83,8 +83,8 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
 }
 
 function answered(toolUseId: string, out: BashTool.Out, p: Plan): dialog.Part {
-  const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
-  return { ...dialog.result(toolUseId, resultBlock.mapResultToBlock({ ...out, sessionEnvNotice: notice }), false), statesError: true }
+  const data = { ...out, scrubbedSessionEnv: p.scrubbed, sessionEnvNotice: sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat) }
+  return { ...dialog.result(toolUseId, resultBlock.mapResultToBlock(data), false), statesError: true, toolUseResult: BashTool.outValue(data) }
 }
 
 function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int): BashTool.Out {
@@ -200,7 +200,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
       shellExec.afterTheCommand(prepared, 1, true, false)
     }
     dropped(p.output)
-    return dialog.result(toolUseId, failure(1, prompts.NOT_STARTED, false, "", false), true)
+    return { ...dialog.result(toolUseId, failure(1, prompts.NOT_STARTED, false, "", false), true), toolUseResult: BashTool.failedValue(1, prompts.NOT_STARTED, false) }
   }
   let code = task.code
   let own: string[] = []
@@ -280,10 +280,13 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
       thrown = prompts.fullOutputSaved(persistedPath, cutOutput.readFileCall(persistedPath, { bytes: persistedSize }), cutOutput.cut(out, o).text)
     }
     const text = [thrown, clause, copyNotice].filter(part => part != "").join("\n")
-    return dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice, interrupted), true)
+    return { ...dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice, interrupted), true), toolUseResult: BashTool.failedValue(code, text, interrupted) }
   }
   let result = BashTool.blank()
   result.stdout = shellOutput.formatOutput(shellOutput.stripEmptyLines(out), spilled, p.budget.effective)
+  result.code = code
+  result.interrupted = interrupted
+  result.returnCodeInterpretation = read.message
   result.exitNote = code != 0 && read.message != "" ? prompts.exitNote(read.message, code) : ""
   result.timeoutClampNotice = p.clamp
   result.outputBudgetNotice = windowed ? clause : ""
