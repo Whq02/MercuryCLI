@@ -57,6 +57,19 @@ function dropSelfWakesAtFlip(sessionId: string, by: string, why: saturn.SaturnSe
 }
 
 function parked(action: string, sessionId: string, by: string, reason: string, rec: concourseRecord.ConcourseWorkerRecordV1): ControlResult uses files, shell, screen, network, clock, random, secrets {
+  if (!park.parkingThisRunner(rec) && rec.pid != null && !concourseRecord.isNewbornRecord(rec) && !concourseRecord.turnInFlightOf(rec) && workerIdentity.workerPidAlive(rec) && rec.attachedAt == null) {
+    const retired = park.retireConcourseSession(sessionId, by, reason == concourseRecord.ARCHIVE_REASON ? reason : null, false)
+    if (retired.outcome == "parked") {
+      return { outcome: "applied", detail: `parked ${retired.runnerId}` }
+    }
+    if (!retired.fenced) {
+      return { outcome: "refused", detail: `${retired.runnerId == "" ? rec.runnerId : retired.runnerId}: ${retired.reason}` }
+    }
+    if (park.retirementFenced(rec.runnerId) || concourseStore.readSessionWorkers().get(rec.runnerId)?.parkIntent != null) {
+      return { outcome: "draining", detail: `${rec.runnerId} is still leaving the session` }
+    }
+    return concourseStore.readSessionWorkers().get(rec.runnerId)?.parkedAt != null ? { outcome: "applied", detail: `parked ${rec.runnerId}` } : { outcome: "refused", detail: `${rec.runnerId} did not park` }
+  }
   const out = park.parkConcourseSession(sessionId, by, reason == concourseRecord.ARCHIVE_REASON ? reason : null, true)
   if (out.outcome == "refused") {
     return { outcome: "refused", detail: out.detail == "" ? out.reason : out.detail }

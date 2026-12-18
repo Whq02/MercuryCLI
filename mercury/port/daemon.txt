@@ -97,7 +97,7 @@ src/daemon/session-seat/sessionSeat.ts -> not needed: it only re-exports; caller
 src/daemon/switchboard/runnerArgv.ts -> mercury/daemon/switchboard/runnerArgv.qk
 src/daemon/switchboard/spawnSwitches.ts -> mercury/daemon/switchboard/spawnSwitches.qk
 src/daemon/switchboard/launchAuthority.ts -> mercury/daemon/switchboard/launchAuthority.qk
-src/daemon/run/concourseControl.ts -> mercury/daemon/run/concourseControl.qk (NotYet inside: the session-seat verbs backgroundShell and sendNow; missing: the applied-ops ledger, retiring an idle runner through its fence)
+src/daemon/run/concourseControl.ts -> mercury/daemon/run/concourseControl.qk (NotYet inside: the session-seat verbs backgroundShell and sendNow; missing: the applied-ops ledger)
 src/daemon/control/directoryIdentity.ts -> mercury/daemon/control/directoryIdentity.qk
 src/daemon/session-seat/state.ts -> mercury/daemon/session-seat/seatState.qk
 src/daemon/session-seat/door.ts -> mercury/daemon/session-seat/seatDoor.qk
