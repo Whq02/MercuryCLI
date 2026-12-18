@@ -8,7 +8,7 @@ const VIA_LAUNCH = "launch"
 const VIA_REPLY = "reply"
 const VIA_MESSAGE = "message"
 
-type Line = { from: string, to: string[], kind: string, text: string, at: int, via: string }
+type Line = { from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
@@ -966,6 +966,15 @@ function element(text: string, tag: string): string {
   return open < 0 || close < 0 ? "" : text.slice(open + tag.length + 2, close)
 }
 
+function describedIn(summary: string, status: string): string | null {
+  const head = "Crewmate \""
+  if (!summary.startsWith(head)) {
+    return null
+  }
+  const end = status == "completed" ? summary.lastIndexOf("\" completed") : status == "failed" ? summary.indexOf("\" failed: ") : summary.indexOf("\" was ")
+  return end < head.length ? null : summary.slice(head.length, end)
+}
+
 function hearing(text: string): Line[] {
   let found: Line[] = []
   let at = text.indexOf("<task-notification>")
@@ -973,7 +982,7 @@ function hearing(text: string): Line[] {
     const end = text.indexOf("</task-notification>", at)
     const block = end < 0 ? text.slice(at) : text.slice(at, end)
     const status = element(block, "status")
-    found.push({ from: seatOf(element(block, "task-id")), to: [LEAD], kind: status, text: element(block, "result"), at: 0, via: VIA_REPLY })
+    found.push({ from: seatOf(element(block, "task-id")), to: [LEAD], kind: status, text: element(block, "result"), at: 0, via: VIA_REPLY, described: describedIn(element(block, "summary"), status) })
     at = end < 0 ? -1 : text.indexOf("<task-notification>", end)
   }
   let head = text.indexOf("crew-board-event:")
