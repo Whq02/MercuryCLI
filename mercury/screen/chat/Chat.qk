@@ -463,7 +463,7 @@ function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[]
   return parts
 }
 
-function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shell, secrets, clock, random, screen {
+function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shell, secrets, clock, random, screen, network {
   const selector = chatting.selector
   const record = chatting.kept.record
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
@@ -491,6 +491,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
   state.branch = branch()
   state.homeFacts = MercuryHome.homeFacts(selector, shell.env("PWD") ?? "")
+  useApiKeyVerification.startReverify(false)
   state.statusNotices = StatusNotices.read(selector)
   state.faultFacts = AssistantTextMessage.readFacts()
   state.turnEndPing = useTurnEndPing.pingBytes()

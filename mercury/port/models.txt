@@ -786,3 +786,4 @@ src/models/roads/openaicompat/chat-call-model/attempt.ts -> mercury/transport/dr
 src/models/roads/openaicompat/chat-call-model/attemptBlocks.ts -> mercury/wires/completions.qk (folded: text, thinking and tool-call blocks from the stream)
 src/models/roads/openaicompat/chat-call-model/attemptSettle.ts -> mercury/wires/completions.qk (folded: usage and the stop reason; differs: the provider-termination road note)
 src/models/hosting/boxRegistration.ts -> mercury/models/hosting/boxRegistration.qk (whole: the tunnel kept as a login service on this computer, the wait for its answer, registerManagedLlmHost, stopBoxTunnel)
+src/models/sign-in/credentials/useApiKeyVerification.ts -> mercury/models/sign-in/credentials/useApiKeyVerification.qk (the hook's state is the module's held verdict; the chat checks without a probe at start and with one after /logins changes a credential, in a job)
