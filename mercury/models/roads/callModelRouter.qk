@@ -163,7 +163,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   }
   const plan = target.wire == "anthropic" ? null : toolEconomy.planToolPayload(request, request.model)
   const forced = forcedTool(request, target)
-  const planned = { ...request, tools: plan == null ? request.tools : plan.tools, deferral: plan == null ? request.deferral ?? "" : plan.form, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }
+  const planned = { ...request, tools: plan == null ? request.tools : plan.tools, deferral: plan == null ? request.deferral ?? "" : plan.form, foldReloadNames: plan?.foldReloadNames, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }
   const bases = route.bases()
   const contract = behaviourContract.resolveBehaviourContract(planned.systemPrompt.filter(segment => segment != ""))
   if (target.family == "openai") {
@@ -182,7 +182,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   if (target.family == "zen" && target.wire == "responses") {
     return driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases, slot)
   }
-  const chatSystem = target.wire == "completions" || target.wire == "generatecontent" || target.wire == "connectwire" ? prepare.chatSystemOf(contract, target.family, false) : null
+  const chatSystem = target.wire == "completions" || target.wire == "generatecontent" || target.wire == "connectwire" || target.wire == "interactions" ? prepare.chatSystemOf(contract, target.family, false) : null
   return driver.openWith({ ...planned, chatSystem }, bound, headers, streamWindows(target, request), sender, road, bases, slot)
 }
 
