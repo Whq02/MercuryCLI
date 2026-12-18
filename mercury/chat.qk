@@ -726,6 +726,10 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
     return -1
   }
   const wait = ChatKeys.advance(app, bytes, now)
+  const length = app.state.history.length
+  if (useChatScroll.followed(length, length > 0 ? app.state.history[length - 1] : null)) {
+    app.state.messages.scroll = 0
+  }
   if (app.continued) {
     app.continued = false
     screen.write(entered(app.keyboard, app.capture, app.system))
