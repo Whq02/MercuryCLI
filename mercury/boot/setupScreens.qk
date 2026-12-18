@@ -1,3 +1,11 @@
+function enterSetup(): string uses files, shell {
+  return compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(mouseCapture.isMouseCaptureEnabled(), files.system())
+}
+
+function leaveSetup(): string {
+  return keys.mouseOff() + keys.scrollOff() + keys.focusOff() + paste.off() + compositor.leave()
+}
+
 function showSetupScreens(allowSovereign: bool): string uses files, shell, screen, network, clock, random, secrets {
   if (flagRegistry.flagEnv("MERCURY_DEMO") != null || !screen.isTerminal()) {
     return "done"
@@ -11,12 +19,12 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
   const askTrust = !pathTrusted && !trustedBefore
   const onboarding = Onboarding.needsOnboarding()
   if ((askTrust || onboarding) && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
-    screen.write(compositor.enter())
+    screen.write(enterSetup())
     const ending = Onboarding.Onboarding(askTrust, onboarding)
     if (ending != "done") {
       oasisBg.exitOasisBg()
     }
-    screen.write(compositor.leave())
+    screen.write(leaveSetup())
     screen.cooked()
     if (ending == "stopped") {
       screen.error(TrustDialog.stoppedLine())
@@ -43,9 +51,9 @@ function settingsFaultsAtLaunch(): string uses files, shell, screen, clock {
   if (!screen.raw(shutdownRestoration.cleanupTerminalModes())) {
     return "continue"
   }
-  screen.write(compositor.enter())
+  screen.write(enterSetup())
   const chosen = InvalidSettingsDialog.InvalidSettingsDialog(errors, removals.length > 0)
-  screen.write(compositor.leave())
+  screen.write(leaveSetup())
   screen.cooked()
   if (chosen == "remove") {
     const fault = unknownKeyRemoval.removeUnknownKeys(removals)
@@ -118,7 +126,7 @@ function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {
   let previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), compositor.start())
   while (true) {
     const found = nextKeys(reader)
-    if (found != null && instanceStopContinue.suspended(found, compositor.enter())) {
+    if (found != null && instanceStopContinue.suspended(found, enterSetup())) {
       previous = compositor.start()
     }
     if (found == null) {
@@ -143,7 +151,7 @@ function sovereignConsentCard(): string uses files, shell, screen, clock {
   let previous = paintCard(sovereignCard(select, screen.columns()), compositor.start())
   while (true) {
     const found = nextKeys(reader)
-    if (found != null && instanceStopContinue.suspended(found, compositor.enter())) {
+    if (found != null && instanceStopContinue.suspended(found, enterSetup())) {
       previous = compositor.start()
     }
     if (found == null) {
@@ -176,7 +184,7 @@ function launchCards(allowSovereign: bool): string uses files, shell, screen, cl
   const suppressed = settings.hasSkipSovereignConsentPrompt()
   let ending = "done"
   if ((keyNew || (bypassArmed && !suppressed)) && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
-    screen.write(compositor.enter())
+    screen.write(enterSetup())
     oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
     if (keyNew && !keyApprovalCard(tail)) {
       ending = "exit"
@@ -187,7 +195,7 @@ function launchCards(allowSovereign: bool): string uses files, shell, screen, cl
     if (ending != "done") {
       oasisBg.exitOasisBg()
     }
-    screen.write(compositor.leave())
+    screen.write(leaveSetup())
     screen.cooked()
   }
   if (ending == "done") {

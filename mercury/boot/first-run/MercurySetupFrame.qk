@@ -1,11 +1,15 @@
 type SetupRailStep = { key: string, label: string, state: "done" | "current" | "pending" }
 
-type Placed = { lines: string[], top: int, left: int, width: int }
+type Placed = { lines: string[], top: int, left: int, width: int, notesRow: int }
 
-function setupFrameBodyRows(rows: int): int {
+function setupFrameBodyRows(rows: int, bootNoteRows: int): int {
   const frameCap = max(8, rows - 1)
   const gap = rows >= 28 ? 1 : 0
-  return max(1, frameCap - (2 + 1 + 1 + gap + gap + 1))
+  return max(1, frameCap - (2 + 1 + 1 + gap + (bootNoteRows > 0 ? gap + bootNoteRows : 0) + gap + 1))
+}
+
+function bootNoteRows(notes: bootNotes.BootNote[], notesOpen: bool): int {
+  return notes.length > 0 ? 1 + (notesOpen ? notes.length : 0) : 0
 }
 
 function frameWidth(columns: int): int {
@@ -46,7 +50,7 @@ function padded(text: string, inner: int): string {
   return `${fitted}${" ".repeat(max(0, inner - wrap.width(fitted)))}`
 }
 
-function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone: bool, footer: string, body: string[], columns: int, rows: int): Placed {
+function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone: bool, footer: string, body: string[], notes: bootNotes.BootNote[], notesOpen: bool, columns: int, rows: int): Placed {
   const t = useMercuryTokens.tokens()
   const width = frameWidth(columns)
   const inner = width - 4
@@ -63,9 +67,22 @@ function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone
   for (let i = 0; i < gap; i += 1) {
     lines.push(row(""))
   }
-  const room = setupFrameBodyRows(rows)
+  const room = setupFrameBodyRows(rows, bootNoteRows(notes, notesOpen))
   for (const line of body.slice(0, room)) {
     lines.push(row(line))
+  }
+  let notesRow = -1
+  if (notes.length > 0) {
+    for (let i = 0; i < gap; i += 1) {
+      lines.push(row(""))
+    }
+    notesRow = lines.length
+    lines.push(row(color.paint(`${notesOpen ? menuFold.foldOpenLead() : menuFold.foldClosedLead()}${notes.length} boot note${notes.length == 1 ? "" : "s"}`, t.textMuted)))
+    if (notesOpen) {
+      for (const note of notes) {
+        lines.push(row(`${note.kind == "warn" ? color.paint(`${glyphs.GLYPH.warn} `, t.cardBrown) : color.paint("\u{b7} ", t.textMuted)}${color.paint(note.text, t.textSecondary)}`))
+      }
+    }
   }
   for (let i = 0; i < gap; i += 1) {
     lines.push(row(""))
@@ -76,5 +93,5 @@ function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone
   const centred = width <= columns && rows >= 28 && lines.length <= frameCap
   const top = centred ? max(0, (frameCap - lines.length + 1) / 2) : 0
   const leftAt = centred ? max(0, (columns - width + 1) / 2) : 0
-  return { lines: lines.map(line => `${" ".repeat(leftAt)}${line}`), top, left: leftAt, width }
+  return { lines: lines.map(line => `${" ".repeat(leftAt)}${line}`), top, left: leftAt, width, notesRow: notesRow < 0 ? -1 : top + notesRow }
 }

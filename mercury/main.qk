@@ -145,6 +145,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
     return 1
   }
   startupMenu.applyBootMenuEnv()
+  bootNotes.collectLauncherNotes()
   memoryLimit.apply()
   try {
     relayArm.armRelay(flagRegistry.flagEnv("MERCURY_CLOUD_RELAY_SOCKET"), flagRegistry.flagEnv("MERCURY_CLOUD_RELAY_FD"))

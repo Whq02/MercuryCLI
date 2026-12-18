@@ -79,7 +79,7 @@ function InvalidSettingsDialog(errors: validation.ValidationError[], removable: 
       continue
     }
     const found = keys.feed(reader, bytes)
-    if (instanceStopContinue.suspended(found, compositor.enter())) {
+    if (instanceStopContinue.suspended(found, setupScreens.enterSetup())) {
       previous = compositor.start()
       continue
     }
