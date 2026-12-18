@@ -278,3 +278,7 @@ src/integrations/ide/childSettle.ts -> mercury/integrations/ide/childSettle.qk (
 src/integrations/ide/pythonTests.ts -> mercury/integrations/ide/pythonTests.qk (the run's provenance callbacks are plain functions; an interrupted run is stopped with its call and leaves no record)
 src/integrations/ide/runnerReporters.ts -> mercury/integrations/ide/runnerReporters.qk
 src/integrations/ide/projectRunners.ts -> mercury/integrations/ide/projectRunners.qk (Windows batch shims run through cmd as the shell door starts them, so no node entry swap; the pending LSP diagnostic count is asked of the LSP actor)
+src/integrations/ide/runComparison.ts -> mercury/integrations/ide/runComparison.qk
+src/integrations/ide/reproducers.ts -> mercury/integrations/ide/reproducers.qk
+src/integrations/ide/nativeReproducers.ts -> mercury/integrations/ide/nativeReproducers.qk
+src/integrations/ide/testDebugPlans.ts -> mercury/integrations/ide/testDebugPlans.qk (a JS test's line is found with the carried tree-sitter grammar where today's loads the project's own typescript)

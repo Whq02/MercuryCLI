@@ -1,0 +1,366 @@
+const SCRIPT_SOURCES = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]
+const TYPED_SOURCES = [".ts", ".mts", ".cts"]
+const NAME = regex.compile("^[A-Za-z_$][A-Za-z0-9_$]*$", "")
+const PYTHON_NAME = regex.compile("^[A-Za-z_][A-Za-z0-9_]*$", "")
+const WORD = regex.compile("[A-Za-z0-9]+", "g")
+const LEADS_WITH_DIGIT = regex.compile("^[0-9]", "")
+const PYTHON_WORDS = ["False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield"]
+
+type Behaviour = { returns?: json.Value, throws?: string }
+
+type BehaviourExample = { module: string, call: string, construct?: json.Value[], args?: json.Value[], expected: Behaviour, observed?: Behaviour }
+
+type SourceKind = "python" | "script" | "go" | "rust"
+
+type ReproducerWriter = "unittest" | "node-test" | "vitest" | "jest"
+
+type Seen = { verb: string, value: json.Value }
+
+type ReproducerSpec = { example: BehaviourExample, writer: ReproducerWriter, module: string, file: string, name: string, esm?: bool, jestGlobals?: bool }
+
+type Proposal = { content: string, refused: string }
+
+type PythonImport = { root: string, dotted: string }
+
+function style(): paths.Style uses files {
+  return filesPath.style()
+}
+
+function extname(module: string): string uses files {
+  return paths.extname(style(), module).toLowerCase()
+}
+
+function sourceKind(module: string): SourceKind | null uses files {
+  const extension = extname(module)
+  if (extension == ".py") {
+    return "python"
+  }
+  if (extension == ".go") {
+    return "go"
+  }
+  if (extension == ".rs") {
+    return "rust"
+  }
+  return SCRIPT_SOURCES.includes(extension) ? "script" : null
+}
+
+function isData(value: json.Value): bool {
+  if (value == null) {
+    return true
+  }
+  if (value.kind == "decimal") {
+    const n = parseFloat(value.literal)
+    return n - n == 0.0
+  }
+  if (value.kind == "list") {
+    return value.list.every(isData)
+  }
+  if (value.kind == "map") {
+    return value.map.values().every(isData)
+  }
+  return true
+}
+
+function seenOf(behaviour: Behaviour): Seen {
+  return behaviour.throws != null ? { verb: "raised", value: behaviour.throws } : { verb: "returned", value: behaviour.returns }
+}
+
+function exampleFault(example: BehaviourExample): string | null {
+  const segments = example.call.split(".")
+  if (!segments.every(segment => regex.test(NAME, segment))) {
+    return `call '${example.call}' is not an exported name (dotted for a member, like Cart.total)`
+  }
+  if (example.construct != null && segments.length < 2) {
+    return "construct builds an instance of the first name, so call needs a member after it (Cart.total)"
+  }
+  const expected = seenOf(example.expected)
+  const observed = example.observed
+  const reported = observed == null ? null : seenOf(observed)
+  const values: json.Value[] = [example.args ?? [], example.construct ?? [], expected.value, reported?.value]
+  if (!values.every(isData)) {
+    return "example values are JSON data: null, booleans, finite numbers, strings, arrays and plain objects"
+  }
+  if (reported != null && reported.verb == expected.verb && json.stringify(reported.value) == json.stringify(expected.value)) {
+    return "observed is the expected behaviour: a reproducer of it could not fail"
+  }
+  return null
+}
+
+function behaviourWords(behaviour: Behaviour): string {
+  return behaviour.throws != null ? `raises an error naming ${json.stringify(behaviour.throws)}` : `returns ${json.stringify(behaviour.returns)}`
+}
+
+function listed(values: json.Value[] | null): string {
+  return (values ?? []).map(value => json.stringify(value)).join(", ")
+}
+
+function exerciseWords(example: BehaviourExample): string {
+  const segments = example.call.split(".")
+  const rest = segments.slice(1).map(segment => `.${segment}`).join("")
+  return `${segments[0]}${example.construct != null ? `(${listed(example.construct)})` : ""}${rest}(${listed(example.args)})`
+}
+
+function wordsOf(name: string): string[] {
+  return regex.all(WORD, name).map(m => name.slice(m.start, m.end))
+}
+
+function defaultReproducerName(example: BehaviourExample): string uses files {
+  const subject = example.call == "default" ? paths.basename(style(), example.module).slice(0, paths.basename(style(), example.module).length - paths.extname(style(), example.module).length) : example.call.split(".").join(" ")
+  return `${subject} regression`
+}
+
+function reproducerExtension(writer: ReproducerWriter, module: string): string uses files {
+  if (writer == "unittest") {
+    return ".py"
+  }
+  if (writer == "node-test") {
+    return ".mjs"
+  }
+  return TYPED_SOURCES.includes(extname(module)) ? ".ts" : ".js"
+}
+
+function reproducerFileName(writer: ReproducerWriter, name: string, module: string): string | null uses files {
+  const words = wordsOf(name).map(word => word.toLowerCase())
+  if (words.length == 0) {
+    return null
+  }
+  return writer == "unittest" ? `test_${words.join("_")}.py` : `${words.join("-")}.test${reproducerExtension(writer, module)}`
+}
+
+function hexPad(code: int, width: int): string {
+  let out = ""
+  let n = code
+  while (n > 0) {
+    out = "0123456789abcdef"[n % 16] + out
+    n = n / 16
+  }
+  while (out.length < width) {
+    out = "0" + out
+  }
+  return out
+}
+
+function pythonString(text: string): string {
+  let out = "\""
+  for (const char of text) {
+    const code = char.codePointAt(0)
+    if (char == "\"" || char == "\\") {
+      out += `\\${char}`
+    } else if (char == "\n") {
+      out += "\\n"
+    } else if (char == "\r") {
+      out += "\\r"
+    } else if (char == "\t") {
+      out += "\\t"
+    } else if (code >= 32 && code < 127) {
+      out += char
+    } else if (code < 256) {
+      out += `\\x${hexPad(code, 2)}`
+    } else if (code < 65536) {
+      out += `\\u${hexPad(code, 4)}`
+    } else {
+      out += `\\U${hexPad(code, 8)}`
+    }
+  }
+  return `${out}"`
+}
+
+function pythonLiteral(value: json.Value): string {
+  if (value == null) {
+    return "None"
+  }
+  switch (value.kind) {
+    case "bool":
+      return value.bool ? "True" : "False"
+    case "int":
+      return String(value.int)
+    case "decimal":
+      return `${parseFloat(value.literal)}`
+    case "string":
+      return pythonString(value.string)
+    case "list":
+      return `[${value.list.map(pythonLiteral).join(", ")}]`
+    case "map": {
+      let parts: string[] = []
+      for (const [key, item] of value.map) {
+        parts.push(`${pythonString(key)}: ${pythonLiteral(item)}`)
+      }
+      return `{${parts.join(", ")}}`
+    }
+  }
+  return "None"
+}
+
+function pythonWord(part: string): bool {
+  return regex.test(PYTHON_NAME, part) && !PYTHON_WORDS.includes(part)
+}
+
+function pythonImport(module: string): PythonImport | null uses files {
+  const base = paths.basename(style(), module)
+  let parts = [base.endsWith(".py") ? base.slice(0, base.length - 3) : base]
+  if (parts[0] == "__init__") {
+    parts = []
+  }
+  let dir = paths.dirname(style(), module)
+  while (pythonProject.stands(dir, "__init__.py") && paths.dirname(style(), dir) != dir) {
+    parts = [paths.basename(style(), dir), ...parts]
+    dir = paths.dirname(style(), dir)
+  }
+  return parts.length > 0 && parts.every(pythonWord) ? { root: dir, dotted: parts.join(".") } : null
+}
+
+function posixRelative(from: string, to: string): string uses files {
+  return (paths.relative(style(), from, to) ?? to).split("\\").join("/")
+}
+
+function pythonPair(seen: Seen): string {
+  return `(${pythonString(seen.verb)}, ${pythonLiteral(seen.value)})`
+}
+
+function pythonReproducer(spec: ReproducerSpec, expected: Seen, reported: Seen | null): Proposal uses files {
+  const example = spec.example
+  const segments = example.call.split(".")
+  for (const segment of segments) {
+    if (!pythonWord(segment)) {
+      return { content: "", refused: `'${segment}' in call '${example.call}' is not a Python name` }
+    }
+  }
+  const imported = pythonImport(spec.module)
+  if (imported == null) {
+    return { content: "", refused: `${paths.basename(style(), spec.module)} is not importable by name (its file or a package folder above it is not a Python name)` }
+  }
+  const words = wordsOf(spec.name)
+  const title = words.map(word => word[0].toUpperCase() + word.slice(1)).join("")
+  const hop = posixRelative(paths.dirname(style(), spec.file), imported.root)
+  const pyList = (values: json.Value[] | null): string => (values ?? []).map(pythonLiteral).join(", ")
+  const rest = segments.slice(1).map(segment => `.${segment}`).join("")
+  const call = `importlib.import_module(${pythonString(imported.dotted)}).${segments[0]}${example.construct != null ? `(${pyList(example.construct)})` : ""}${rest}`
+  let lines = ["import asyncio", "import importlib", "import inspect", "import json", "import sys", "import unittest", "from pathlib import Path", "", `sys.path.insert(0, str(${hop == "" ? "Path(__file__).resolve().parent" : `(Path(__file__).resolve().parent / ${pythonString(hop)}).resolve()`}))`, "", `EXPECTED = ${pythonPair(expected)}`]
+  if (reported != null) {
+    lines.push(`REPORTED = ${pythonPair(reported)}`)
+  }
+  lines.push(...["", "", "def shown(value):", "    def data(item):", "        if isinstance(item, float) and item.is_integer():", "            return int(item)", "        if isinstance(item, (list, tuple)):", "            return [data(part) for part in item]", "        if isinstance(item, dict):", "            return {str(key): data(part) for key, part in item.items()}", "        return item", "", "    return json.dumps(data(value), sort_keys=True, default=repr)", "", "", "def shows(seen, wanted):", "    if wanted[0] == \"raised\":", "        return seen[0] == \"raised\" and wanted[1] in seen[1]", "    return seen == (\"returned\", shown(wanted[1]))", "", ""])
+  lines.push(`class ${regex.test(LEADS_WITH_DIGIT, title) ? "Test" : ""}${title}(unittest.TestCase):`)
+  lines.push(`    def test_${words.map(word => word.toLowerCase()).join("_")}(self):`)
+  lines.push(`        call = ${call}`)
+  lines.push(...["        try:", `            result = call(${pyList(example.args)})`, "            if inspect.iscoroutine(result):", "                result = asyncio.run(result)", "        except Exception as error:", "            seen = (\"raised\", f\"{type(error).__name__}: {error}\")", "        else:", "            seen = (\"returned\", shown(result))", "        if not shows(seen, EXPECTED):"])
+  if (reported != null) {
+    lines.push("            kind = \"reported\" if shows(seen, REPORTED) else \"other\"", "            self.fail(f\"reproducer:{kind}-behaviour {seen[0]} {seen[1][:200]}\")")
+  } else {
+    lines.push("            self.fail(f\"reproducer:unexpected-behaviour {seen[0]} {seen[1][:200]}\")")
+  }
+  lines.push("")
+  return { content: lines.join("\n"), refused: "" }
+}
+
+function nodeString(text: string): string {
+  let out = "'"
+  for (const char of text) {
+    const code = char.codePointAt(0)
+    if (char == "\\" || char == "'") {
+      out += `\\${char}`
+    } else if (code < 32 || code == 8232 || code == 8233) {
+      out += `\\u${hexPad(code, 4)}`
+    } else {
+      out += char
+    }
+  }
+  return `${out}'`
+}
+
+function nodeData(value: json.Value): string {
+  const text = json.stringify(value)
+  return text.includes("\"__proto__\"") ? `JSON.parse(${nodeString(text)})` : text
+}
+
+function scriptReproducer(spec: ReproducerSpec, expected: Seen, reported: Seen | null): Proposal uses files {
+  const example = spec.example
+  const writer = spec.writer
+  const extension = extname(spec.module)
+  const source = paths.basename(style(), spec.module)
+  if (writer == "jest" && (extension == ".mts" || extension == ".cts")) {
+    return { content: "", refused: `how a jest test imports a ${extension} source depends on the project's transform and module mapping, so reproduce writes none for ${source}: write this test by hand` }
+  }
+  if (writer == "jest" && extension == ".mjs" && spec.esm != true) {
+    return { content: "", refused: `${source} is an ES module, and a jest test in this CommonJS package (no "type": "module" in package.json) cannot load it: write this test by hand` }
+  }
+  const framework = writer != "node-test"
+  const requires = writer == "jest" && spec.esm != true && !TYPED_SOURCES.includes(extension)
+  const typed = reproducerExtension(writer, spec.module) == ".ts"
+  const hop = posixRelative(paths.dirname(style(), spec.file), spec.module)
+  const pointed = hop.startsWith(".") ? hop : `./${hop}`
+  const specifier = framework && extension == ".ts" ? pointed.slice(0, pointed.length - extension.length) : pointed
+  const jsList = (values: json.Value[] | null): string => (values ?? []).map(nodeData).join(", ")
+  const pair = (seen: Seen): string => `[${nodeString(seen.verb)}, ${seen.verb == "raised" && seen.value != null && seen.value.kind == "string" ? nodeString(seen.value.string) : nodeData(seen.value)}]`
+  const segments = example.call.split(".")
+  const first = segments[0]
+  const method = segments.length > 1 ? segments[segments.length - 1] : null
+  const owner = `${example.construct != null ? `new base(${jsList(example.construct)})` : "base"}${segments.slice(1, segments.length - 1).map(segment => `?.${segment}`).join("")}`
+  const exportsName = typed || requires ? "exported" : "subject"
+  const located = requires && first == "default" ? "'default' in exported ? exported.default : subject" : `${nodeString(first)} in ${exportsName} ? ${exportsName}.${first} : ${exportsName}.default?.${first}`
+  const missing = nodeString(`${example.call} is not a function exported by ${specifier}`)
+  const seenWords = "${seen[0]} ${String(seen[0] === 'raised' ? seen[1] : JSON.stringify(seen[1])).slice(0, 200)}"
+  const typing = typed ? ": unknown[]" : ""
+  const exists = (what: string): string => framework ? `  if (typeof ${what} !== 'function') throw new TypeError(${missing})` : `  assert.equal(typeof ${what}, 'function', ${missing})`
+  const failing = (kind: string): string => `    ${framework ? "throw new Error" : "assert.fail"}(\`reproducer:${kind}-behaviour ${seenWords}\`)`
+  const globals = writer == "vitest" ? "vitest" : writer == "jest" && spec.jestGlobals == true ? "@jest/globals" : ""
+  let lines: string[] = []
+  if (!framework) {
+    lines.push("import assert from 'node:assert/strict'", "import { test } from 'node:test'", "import { isDeepStrictEqual } from 'node:util'", `import * as subject from ${nodeString(specifier)}`)
+  } else if (requires) {
+    if (globals != "") {
+      lines.push(`const { expect, test } = require(${nodeString(globals)})`)
+    }
+    lines.push(`const subject = require(${nodeString(specifier)})`)
+  } else {
+    if (globals != "") {
+      lines.push(`import { expect, test } from ${nodeString(globals)}`)
+    }
+    lines.push(`import * as subject from ${nodeString(specifier)}`)
+  }
+  lines.push("")
+  if (typed) {
+    lines.push("const exported: Record<string, any> = subject")
+  } else if (requires) {
+    lines.push("const exported = Object(subject)")
+  }
+  lines.push(`const EXPECTED${typing} = ${pair(expected)}`)
+  if (reported != null) {
+    lines.push(`const REPORTED${typing} = ${pair(reported)}`)
+  }
+  lines.push("")
+  lines.push(`const data = (value${typed ? ": unknown" : ""})${typed ? ": unknown" : ""} => (value === undefined ? undefined : JSON.parse(JSON.stringify(value, (_, item) => (typeof item === 'number' && !Number.isFinite(item) ? String(item) : item))))`)
+  if (framework) {
+    lines.push(`const same = (seen${typing}, wanted${typing})${typed ? ": boolean" : ""} => {`, "  try {", "    expect(seen).toStrictEqual(wanted)", "    return true", "  } catch {", "    return false", "  }", "}", `const shows = (seen${typing}, wanted${typing})${typed ? ": boolean" : ""} => (wanted[0] === 'raised' ? seen[0] === 'raised' && String(seen[1]).includes(String(wanted[1])) : same(seen, wanted))`)
+  } else {
+    lines.push("const shows = (seen, wanted) => (wanted[0] === 'raised' ? seen[0] === 'raised' && seen[1].includes(wanted[1]) : isDeepStrictEqual(seen, wanted))")
+  }
+  lines.push("")
+  lines.push(`test(${nodeString(spec.name)}, async () => {`)
+  if (method == null) {
+    lines.push(`  const target = ${located}`, exists("target"))
+  } else {
+    lines.push(`  const base = ${located}`, `  const owner = ${owner}`, exists(`owner?.${method}`))
+  }
+  lines.push(`  let seen${typing}`, "  try {", `    seen = ['returned', await ${method == null ? "target" : `owner.${method}`}(${jsList(example.args)})]`, "  } catch (error) {")
+  lines.push(typed ? "    seen = ['raised', `${(error as Error)?.name ?? 'Error'}: ${(error as Error)?.message ?? error}`]" : "    seen = ['raised', `${error?.name ?? 'Error'}: ${error?.message ?? error}`]")
+  lines.push("  }", "  if (seen[0] === 'returned') seen[1] = data(seen[1])", "  if (!shows(seen, EXPECTED)) {")
+  if (reported != null) {
+    lines.push("    const kind = shows(seen, REPORTED) ? 'reported' : 'other'", failing("${kind}"))
+  } else {
+    lines.push(failing("unexpected"))
+  }
+  lines.push("  }")
+  if (framework) {
+    lines.push("  expect(shows(seen, EXPECTED)).toBe(true)")
+  }
+  lines.push("})", "")
+  return { content: lines.join("\n"), refused: "" }
+}
+
+function reproducerText(spec: ReproducerSpec): Proposal uses files {
+  const expected = seenOf(spec.example.expected)
+  const observed = spec.example.observed
+  const reported = observed == null ? null : seenOf(observed)
+  return spec.writer == "unittest" ? pythonReproducer(spec, expected, reported) : scriptReproducer(spec, expected, reported)
+}

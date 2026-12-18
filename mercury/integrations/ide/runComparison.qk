@@ -1,0 +1,292 @@
+const LISTED = 20
+const REPRODUCER = regex.compile("reproducer:(reported|other|unexpected)-behaviour([^\\n]*)", "g")
+const CASE_TRANSITIONS = ["now-passing", "now-failing", "same-failure", "other-failure", "passing", "not-compared"]
+const CASE_TRANSITION_WORDS = ["now passing", "now failing", "still failing, the same failure", "still failing, another failure", "passing in both", "not compared"]
+
+type ReproducerSight = "reported" | "other" | "unexpected"
+
+type ReproducerSeen = { saw: ReproducerSight, detail: string }
+
+type CaseSeen = { outcome: pythonTests.TestOutcome, message?: string, reproducer?: ReproducerSeen }
+
+type CaseTransition = "now-passing" | "now-failing" | "same-failure" | "other-failure" | "passing" | "not-compared"
+
+type CaseComparison = { id: string, transition: CaseTransition, earlier?: CaseSeen, later?: CaseSeen, note?: string }
+
+type ComparedRun = { id: string, framework: pythonTests.RecordFramework, selection: string, counts: pythonTests.TestCounts, tree: string | null }
+
+type RunComparison = { state: "incomparable", reason: string } | { state: "compared", earlier: ComparedRun, later: ComparedRun, cases: CaseComparison[], pinned: string | null, unshown: string[] }
+
+type Pinned = { pinned: string | null, unshown: string | null }
+
+type Baseline = { baseline: pythonTests.TestRunRecord | null, none: string }
+
+function reproducerWords(saw: ReproducerSight): string {
+  return match (saw) {
+    "reported" => "the example's reported behaviour",
+    "other" => "another result than the example's reported behaviour",
+    "unexpected" => "a result other than the expected one (the example reports no observed behaviour)"
+  }
+}
+
+function failureSeen(row: pythonTests.TestCaseResult | null): CaseSeen {
+  const message = row?.message ?? ""
+  const tokens = regex.all(REPRODUCER, message)
+  let reproducer: ReproducerSeen | null = null
+  if (tokens.length > 0) {
+    const last = tokens[tokens.length - 1]
+    const saw = regex.group(last, message, 1) ?? "unexpected"
+    reproducer = { saw: saw == "reported" ? "reported" : saw == "other" ? "other" : "unexpected", detail: (regex.group(last, message, 2) ?? "").trim().slice(0, 200) }
+  }
+  return { outcome: row?.outcome == "errored" ? "errored" : "failed", message: message != "" ? message : null, reproducer }
+}
+
+function rowOf(record: pythonTests.TestRunRecord, id: string): pythonTests.TestCaseResult | null {
+  for (const row of record.cases) {
+    if (row.id == id) {
+      return row
+    }
+  }
+  for (const row of record.cases) {
+    if (row.file != null && `${row.file}::${row.id}` == id) {
+      return row
+    }
+  }
+  for (const row of record.cases) {
+    if (id.endsWith(`::${row.id}`)) {
+      return row
+    }
+  }
+  return null
+}
+
+function caseOutcomes(record: pythonTests.TestRunRecord): Map<string, CaseSeen> | null {
+  const named = record.identities
+  if (named == null) {
+    return null
+  }
+  let seen: Map<string, CaseSeen> = new Map()
+  for (const id of named.passed) {
+    seen.set(id, { outcome: "passed" })
+  }
+  for (const id of named.failed) {
+    seen.set(id, failureSeen(rowOf(record, id)))
+  }
+  for (const row of record.cases) {
+    if (seen.has(row.id)) {
+      continue
+    }
+    if (row.outcome == "skipped") {
+      seen.set(row.id, { outcome: "skipped" })
+    }
+    if (row.outcome == "errored") {
+      seen.set(row.id, failureSeen(row))
+    }
+  }
+  return seen.size > 0 ? seen : null
+}
+
+function unnamedWhy(record: pythonTests.TestRunRecord): string {
+  const ran = record.counts.passed + record.counts.failed + record.counts.errored
+  if (record.verdict == "no-match" || record.verdict == "zero-run") {
+    return `${record.id} matched no test`
+  }
+  if (ran > pythonTests.CASE_CAP) {
+    return `${record.id} ran ${ran} cases and a record names at most ${pythonTests.CASE_CAP}: select the tests to compare`
+  }
+  return record.identities == null ? `${record.id} was recorded without case names` : `${record.id} ran no test`
+}
+
+function failing(seen: CaseSeen): bool {
+  return seen.outcome == "failed" || seen.outcome == "errored"
+}
+
+function compareCase(id: string, earlier: CaseSeen | null, later: CaseSeen | null): CaseComparison {
+  if (earlier == null || later == null) {
+    return { id, transition: "not-compared", earlier, later, note: `ran only in the ${earlier != null ? "earlier" : "later"} run` }
+  }
+  if (earlier.outcome == "skipped" || later.outcome == "skipped") {
+    return { id, transition: "not-compared", earlier, later, note: `skipped in ${earlier.outcome == later.outcome ? "both runs" : `the ${earlier.outcome == "skipped" ? "earlier" : "later"} run`}` }
+  }
+  if (!failing(earlier)) {
+    return { id, transition: failing(later) ? "now-failing" : "passing", earlier, later }
+  }
+  if (!failing(later)) {
+    return { id, transition: "now-passing", earlier, later }
+  }
+  return { id, transition: earlier.outcome == later.outcome && (earlier.message ?? "") == (later.message ?? "") ? "same-failure" : "other-failure", earlier, later }
+}
+
+function known(tree: string | null): bool {
+  return tree != null && tree != ""
+}
+
+function pinnedFacts(earlier: pythonTests.TestRunRecord, later: pythonTests.TestRunRecord): Pinned {
+  const before = earlier.sources
+  const after = later.sources
+  if (before == null || after == null) {
+    const unpinned = [earlier, later].filter(record => record.sources == null).map(record => record.id)
+    return { pinned: null, unshown: `that the tests are the same: ${unpinned.join(" and ")} pinned no test file (a run pins the file its path or node names)` }
+  }
+  let names: string[] = []
+  for (const file of [...before.keys(), ...after.keys()]) {
+    if (!names.includes(file)) {
+      names.push(file)
+    }
+  }
+  names.sort()
+  const changed = names.filter(file => before.has(file) && after.has(file) && before.get(file) != after.get(file))
+  if (changed.length > 0) {
+    return { pinned: null, unshown: `that the tests are the same: ${changed.join(", ")} changed between the runs` }
+  }
+  const apart = names.filter(file => !before.has(file) || !after.has(file))
+  if (apart.length > 0) {
+    return { pinned: null, unshown: `that the tests are the same: only one of the runs pinned ${apart.join(", ")}` }
+  }
+  return { pinned: names.map(file => `${file} (sha256 ${(after.get(file) ?? "").slice(0, 12)})`).join(", "), unshown: null }
+}
+
+function comparedRun(record: pythonTests.TestRunRecord): ComparedRun {
+  return { id: record.id, framework: record.framework, selection: record.selection, counts: record.counts, tree: known(record.tree) ? record.tree : null }
+}
+
+function resolved(cwd: string): string uses files, shell {
+  return filesPath.expandPath(cwd, filesCwd.getCwd(""))
+}
+
+function compareRuns(one: pythonTests.TestRunRecord, other: pythonTests.TestRunRecord): RunComparison uses files, shell {
+  if (one.id == other.id) {
+    return { state: "incomparable", reason: `${one.id} is one run: a run is not compared with itself` }
+  }
+  const earlier = one.startedAt <= other.startedAt ? one : other
+  const later = one.startedAt <= other.startedAt ? other : one
+  if (earlier.framework != later.framework) {
+    return { state: "incomparable", reason: `${earlier.id} ran ${earlier.framework} and ${later.id} ran ${later.framework}` }
+  }
+  if (resolved(earlier.cwd) != resolved(later.cwd)) {
+    return { state: "incomparable", reason: `${earlier.id} ran in ${earlier.cwd} and ${later.id} in ${later.cwd}` }
+  }
+  const before = caseOutcomes(earlier)
+  const after = caseOutcomes(later)
+  if (before == null || after == null) {
+    let why: string[] = []
+    if (before == null) {
+      why.push(unnamedWhy(earlier))
+    }
+    if (after == null) {
+      why.push(unnamedWhy(later))
+    }
+    return { state: "incomparable", reason: why.join("; ") }
+  }
+  let ids: string[] = []
+  for (const id of [...before.keys(), ...after.keys()]) {
+    if (!ids.includes(id)) {
+      ids.push(id)
+    }
+  }
+  ids.sort()
+  if (!ids.some(id => before.has(id) && after.has(id))) {
+    return { state: "incomparable", reason: `${earlier.id} and ${later.id} ran no test in common` }
+  }
+  const cases = ids.map(id => compareCase(id, before.get(id), after.get(id))).sort((a, b) => CASE_TRANSITIONS.indexOf(a.transition) - CASE_TRANSITIONS.indexOf(b.transition))
+  const facts = pinnedFacts(earlier, later)
+  let unshown: string[] = []
+  const earlierTree = earlier.tree ?? ""
+  const laterTree = later.tree ?? ""
+  if (earlierTree != "" && laterTree != "") {
+    if (earlierTree == laterTree) {
+      unshown.push(`an effect of a change: both runs saw the same tree (${laterTree.slice(0, 12)})`)
+    }
+  } else {
+    unshown.push(`that the code differs between the runs: ${[earlier, later].filter(record => !known(record.tree)).map(record => record.id).join(" and ")} recorded no tree (no git repository, or the tree was not measured)`)
+  }
+  if (facts.unshown != null) {
+    unshown.push(facts.unshown)
+  }
+  for (const record of [earlier, later]) {
+    if (record.verdictNote != null && record.verdictNote != "") {
+      unshown.push(`that ${record.id} ran cleanly: ${record.verdictNote}`)
+    }
+  }
+  return { state: "compared", earlier: comparedRun(earlier), later: comparedRun(later), cases, pinned: facts.pinned, unshown }
+}
+
+function pickBaseline(later: pythonTests.TestRunRecord, recorded: pythonTests.TestRunRecord[]): Baseline uses files, shell {
+  const cases = caseOutcomes(later)
+  if (cases == null) {
+    return { baseline: null, none: unnamedWhy(later) }
+  }
+  const earlier = recorded.filter(record => record.id != later.id && record.startedAt <= later.startedAt && record.framework == later.framework && resolved(record.cwd) == resolved(later.cwd)).filter(record => (caseOutcomes(record)?.keys() ?? []).some(id => cases.has(id))).sorted((a, b) => b.startedAt - a.startedAt)
+  for (const record of earlier) {
+    if (known(record.tree) && known(later.tree) && record.tree != later.tree) {
+      return { baseline: record, none: "" }
+    }
+  }
+  for (const record of earlier) {
+    if (!known(record.tree) || !known(later.tree)) {
+      return { baseline: record, none: "" }
+    }
+  }
+  return { baseline: null, none: earlier.length > 0 ? `the ${earlier.length} earlier run(s) of these tests saw the same tree as ${later.id}` : `no earlier run of the tests of ${later.id} is recorded` }
+}
+
+function failureWords(seen: CaseSeen): string {
+  const reproducer = seen.reproducer
+  if (reproducer != null) {
+    return `${reproducerWords(reproducer.saw)}${reproducer.detail != "" ? ` (${reproducer.detail})` : ""}`
+  }
+  const lines = (seen.message ?? "").split("\n").map(line => line.trim()).filter(line => line != "")
+  return lines.length > 0 ? lines.slice(lines.length > 2 ? lines.length - 2 : 0).join(" \u{b7} ").slice(0, 240) : "no failure text recorded"
+}
+
+function runLine(when: string, run: ComparedRun): string {
+  const c = run.counts
+  const tree = run.tree
+  return `${when} ${run.id}: ${run.selection} \u{2014} ${c.passed} passed \u{b7} ${c.failed} failed \u{b7} ${c.skipped} skipped \u{b7} ${c.errored} errored \u{b7} ${tree != null ? `tree ${tree.slice(0, 12)}` : "no tree recorded"}`
+}
+
+function caseLines(item: CaseComparison): string[] {
+  const earlier = item.earlier
+  const later = item.later
+  if (item.transition == "not-compared" || earlier == null || later == null) {
+    return [`  ${item.id}: ${item.note ?? "undefined"}`]
+  }
+  let lines = [`  ${item.id}: ${earlier.outcome} \u{2192} ${later.outcome}`]
+  if (failing(earlier)) {
+    lines.push(`    earlier failure: ${failureWords(earlier)}`)
+  }
+  if (failing(later) && item.transition != "same-failure") {
+    lines.push(`    later failure: ${failureWords(later)}`)
+  }
+  return lines
+}
+
+function comparisonWords(comparison: RunComparison): string {
+  if (comparison.state == "incomparable") {
+    return `not comparable: ${comparison.reason} \u{2014} nothing is compared`
+  }
+  const cases = comparison.cases
+  const count = (transitions: string[]): int => cases.filter(item => transitions.includes(item.transition)).length
+  let lines = [`compare ${comparison.earlier.id} \u{2192} ${comparison.later.id} \u{b7} ${comparison.later.framework}`, runLine("earlier", comparison.earlier), runLine("later", comparison.later)]
+  if (comparison.pinned != null) {
+    lines.push(`test files unchanged between the runs: ${comparison.pinned}`)
+  }
+  for (const words of comparison.unshown) {
+    lines.push(`not shown: ${words}`)
+  }
+  for (let t = 0; t < CASE_TRANSITIONS.length; t += 1) {
+    const items = cases.filter(item => item.transition == CASE_TRANSITIONS[t])
+    if (items.length == 0) {
+      continue
+    }
+    lines.push(`${CASE_TRANSITION_WORDS[t]} (${items.length}):`)
+    for (const item of items.slice(0, LISTED)) {
+      lines.push(...caseLines(item))
+    }
+    if (items.length > LISTED) {
+      lines.push(`  (+${items.length - LISTED} more)`)
+    }
+  }
+  lines.push(`result: ${count(["now-passing"])} now passing \u{b7} ${count(["now-failing"])} now failing \u{b7} ${count(["same-failure", "other-failure"])} still failing \u{b7} ${count(["passing"])} passing in both \u{b7} ${count(["not-compared"])} not compared${comparison.unshown.length > 0 ? ` \u{b7} ${comparison.unshown.length} not shown` : ""}`)
+  return lines.join("\n")
+}
