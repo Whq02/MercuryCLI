@@ -402,7 +402,7 @@ src/tools/crewmate/loadAgentsDir.ts -> mercury/tools/crewmate/loadAgentsDir.qk (
 src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/crewmateLifecycle.qk (resolveAgentTools only; the rest of the lifecycle lives in crew.qk)
 src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded: crewAgent)
 src/tools/kit/sqliteRowTarget.ts -> mercury/tools/kit/sqliteRowTarget.qk
-src/tools/shell/leaseTargets.ts -> mercury/tools/shell/leaseTargets.qk (not ported yet: shellLeaseDenial fails NotYet until crew/leases is ported, and the Bash check goes on as today's does when no lease is held)
+src/tools/shell/leaseTargets.ts -> mercury/tools/shell/leaseTargets.qk (a PowerShell stage is never counted read-only, since the PowerShell read-only validation is not ported; the command is tested once, where Bash asks permission)
 src/tools/engines/structure/pattern.ts -> mercury/tools/engines/structure/structurePattern.qk
 src/tools/engines/structure/polyglotQuery.ts -> mercury/tools/engines/structure/polyglotQuery.qk
 src/tools/engines/structure/scanPaths.ts -> mercury/tools/engines/structure/structureScanPaths.qk
@@ -424,7 +424,7 @@ src/tools/kit/meta/transaction.ts -> mercury/tools/transaction/TransactionTool.q
 src/tools/kit/names/transaction.ts -> mercury/tools/transaction/TransactionTool.qk
 src/tools/shell/modeValidation.ts -> mercury/tools/shell/modeValidation.qk
 src/tools/shell/compoundCommandPermissions.ts -> mercury/tools/shell/compoundCommandPermissions.qk (the check of each segment takes the segment's text)
-src/tools/shell/bashPermissions.ts -> mercury/tools/shell/bashPermissions.qk (BashInput carries the tool's input as given and the seat whose folder the command runs in, and an allow hands the input back as JSON; startedCommandVerdict takes the permission context itself; the lease gate waits on leaseTargets, which is not ported yet)
+src/tools/shell/bashPermissions.ts -> mercury/tools/shell/bashPermissions.qk (BashInput carries the tool's input as given and the seat whose folder the command runs in, and an allow hands the input back as JSON; startedCommandVerdict takes the permission context itself)
 src/tools/engines/structure/astPatterns.ts -> mercury/tools/engines/structure/astPatterns.qk
 src/tools/engines/structure/ast-patterns/rewriteParts.ts -> mercury/tools/engines/structure/ast-patterns/astRewriteParts.qk
 src/tools/engines/structure/ast-patterns/singleRewrite.ts -> mercury/tools/engines/structure/ast-patterns/astSingleRewrite.qk (releaseCompiled has nothing to free here)
