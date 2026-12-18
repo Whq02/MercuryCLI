@@ -92,23 +92,8 @@ function exited(runnerId: string): bool uses files, shell {
   return !roster.has(runnerId).alive && !(now != null && workerIdentity.workerPidAlive(now))
 }
 
-function retireConcourseSession(sessionId: string, by: string, reason: string | null, requestStands: bool): ConcourseRetireOutcome uses files, shell, screen, network, clock, random, secrets {
-  const held = concourseStore.readSessionWorkers() catch {
-    return { outcome: "refused", runnerId: "", reason: "unknown-session", fenced: false }
-  }
-  const rec = held.values().find(r => r.sessionId == sessionId && r.endedAt == null)
-  if (rec == null) {
-    return { outcome: "refused", runnerId: "", reason: "unknown-session", fenced: false }
-  }
-  const runnerId = rec.runnerId
-  if (runnerQuiescence.fenceOf(runnerId).phase != "open") {
-    const standing = runnerQuiescence.demand(runnerId)
-    return { outcome: standing.outcome, runnerId, reason: standing.reason, fenced: standing.fenced }
-  }
-  const requestedAt = rec.parkRequestedAt
-  const pid = rec.pid
-  forgetIntent(runnerId)
-  const effects: runnerQuiescence.FenceEffects = {
+function fenceEffects(runnerId: string, pid: int | null, by: string, reason: string | null, requestStands: bool, requestedAt: int | null): runnerQuiescence.FenceEffects {
+  return {
     request: request => quiesceSessionRunner(runnerId, request),
     refusal: () => {
       try {
@@ -191,6 +176,23 @@ function retireConcourseSession(sessionId: string, by: string, reason: string | 
       }
     }
   }
+}
+
+function retireConcourseSession(sessionId: string, by: string, reason: string | null, requestStands: bool): ConcourseRetireOutcome uses files, shell, screen, network, clock, random, secrets {
+  const held = concourseStore.readSessionWorkers() catch {
+    return { outcome: "refused", runnerId: "", reason: "unknown-session", fenced: false }
+  }
+  const rec = held.values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (rec == null) {
+    return { outcome: "refused", runnerId: "", reason: "unknown-session", fenced: false }
+  }
+  const runnerId = rec.runnerId
+  if (runnerQuiescence.fenceOf(runnerId).phase != "open") {
+    const standing = runnerQuiescence.demand(runnerId)
+    return { outcome: standing.outcome, runnerId, reason: standing.reason, fenced: standing.fenced }
+  }
+  forgetIntent(runnerId)
+  const effects = fenceEffects(runnerId, rec.pid, by, reason, requestStands, rec.parkRequestedAt)
   const result = runnerQuiescence.retire(runnerId, oauthLifecycle.uuid(random.bytes(16)).split("-").join(""), effects)
   forgetIntent(runnerId)
   if (!runnerQuiescence.fenced(runnerId)) {
@@ -375,4 +377,32 @@ function parkAllConcourseSessions(by: string, reason: string | null, exceptFocus
     }
   }
   return receipt
+}
+
+function completeFencedRetirement(runnerId: string): bool uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  if (runnerQuiescence.fenceOf(runnerId).phase != "open") {
+    if (!runnerQuiescence.fenced(runnerId)) {
+      return false
+    }
+    const rec = recordOf(runnerId)
+    const intent = rec?.parkIntent
+    const result = runnerQuiescence.reconcileExit(runnerId, fenceEffects(runnerId, rec?.pid, intent?.by ?? "daemon", intent?.reason, false, null))
+    if (!runnerQuiescence.fenced(runnerId)) {
+      runnerQuiescence.dropFence(runnerId)
+    }
+    return result.outcome == "parked"
+  }
+  let completed = false
+  concourseStore.updateConcourseWorkers(workers => {
+    let next = workers
+    const w = next.get(runnerId)
+    const intent = w?.parkIntent
+    if (w == null || intent == null || w.endedAt != null || w.parkedAt != null || workerIdentity.workerPidAlive(w)) {
+      return next
+    }
+    next.set(runnerId, concourseRecord.stampParked(w, intent.by, intent.reason, clock.now()))
+    completed = true
+    return next
+  })
+  return completed
 }
