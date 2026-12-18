@@ -34,7 +34,6 @@ function compatRoadKeyLogin(road: Road, typed: string): Stored uses files, shell
   if (trouble != "") {
     return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
   }
-  signInLedger.recordSignIn(road.lane, "api-key")
   const ambient = signin.shadowOf(route.lane(road.lane)?.envKeys ?? [])
   const shadow = ambient != "" ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
   return { ok: true, stored: true, receipt: `${road.keyOf} API key stored (auth-scoped, mode 600) \u{b7} ${checked.note}. ${road.receiptTail}${shadow}` }

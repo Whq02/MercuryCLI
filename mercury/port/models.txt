@@ -246,3 +246,7 @@ src/models/roads/xai/xaiLogin.ts -> mercury/models/roads/xai/xaiLogin.qk (the AP
 src/models/roads/orcarouter/orcarouterLogin.ts -> mercury/models/roads/orcarouter/orcarouterLogin.qk (the API key; the device sign-in waits)
 src/models/roads/nous/nousLogin.ts -> mercury/models/roads/nous/nousLogin.qk (the API key; the device sign-in waits)
 src/models/roads/nous/nousUsageState.ts -> mercury/models/roads/nous/nousUsageState.qk
+src/models/roads/moonshot/moonshotLogin.ts -> mercury/models/roads/moonshot/moonshotLogin.qk (the API key; the Kimi device sign-in waits)
+src/models/roads/moonshot/moonshotUsageState.ts -> mercury/models/roads/moonshot/moonshotUsageState.qk (the balance; the Kimi plan usages wait on the Kimi sign-in)
+src/models/roads/openrouter/openrouterLogin.ts -> mercury/models/roads/openrouter/openrouterLogin.qk (the API key; the browser and headless sign-ins wait)
+src/models/roads/openrouter/openrouterUsageState.ts -> mercury/models/roads/openrouter/openrouterUsageState.qk (the key probe and payload; the observed read waits on openrouter's request auth)

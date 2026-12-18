@@ -312,7 +312,15 @@ door function remove(name: string): int uses files, shell, screen, secrets {
   return 0
 }
 
-door function kept(id: string, key: string): string uses secrets {
+function kept(id: string, key: string): string uses files, shell, clock, random, screen, secrets {
+  const trouble = keptInStore(id, key)
+  if (trouble == "" && credentialEnvSpellings.PROVIDER_CREDENTIAL_ENV_VARS.has(id)) {
+    signInLedger.recordSignIn(id, "api-key")
+  }
+  return trouble
+}
+
+door function keptInStore(id: string, key: string): string uses secrets {
   try {
     secrets.set(id, key)
   } catch (e: secrets.Exposed) {

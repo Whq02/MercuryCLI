@@ -1,0 +1,25 @@
+const OPENROUTER_CONNECT_CANCELLED_RECEIPT = "OpenRouter connect cancelled \u{2014} nothing stored."
+
+function storeOpenrouterApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty OpenRouter API key." }
+  }
+  const probe = openrouterUsageState.probeOpenrouterKey(key)
+  if (probe.state == "refused") {
+    return { ok: false, stored: false, receipt: `OpenRouter refused this key (HTTP ${probe.status}: ${probe.message}) \u{2014} nothing stored; keys are made at openrouter.ai/settings/keys, paste again.` }
+  }
+  const trouble = signin.kept("openrouter", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
+  }
+  let keyNote = ""
+  switch (probe.state) {
+    case "accepted":
+      const label = probe.usage.label
+      keyNote = ` The key endpoint confirmed it${label != null ? ` (${label})` : ""}.`
+    case "unreachable":
+      keyNote = ` UNVERIFIED \u{2014} the key endpoint could not confirm it (${probe.message}); the first turn proves it.`
+  }
+  return { ok: true, stored: true, receipt: `OpenRouter API key stored (auth-scoped, mode 600). Requests bill OpenRouter credits.${keyNote}` }
+}

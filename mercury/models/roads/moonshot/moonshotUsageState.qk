@@ -1,0 +1,74 @@
+const PROBE_TIMEOUT_MS = 10000
+
+type MoonshotObservedBalance = { observedAtMs: int, availableBalance: float, voucherBalance?: float, cashBalance?: float }
+
+type MoonshotKeyProbe = { state: "confirmed", balance: MoonshotObservedBalance } | { state: "refused", status: int } | { state: "unreachable", message: string }
+
+let observed: MoonshotObservedBalance | null = null
+let observedIdentity = "none"
+
+function moonshotBalanceUrl(): string uses shell {
+  return `${compatRoadAccounts.apiBase("moonshot")}/users/me/balance`
+}
+
+function activeKeyIdentity(): string uses secrets {
+  return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("moonshot")?.key)
+}
+
+door function held(identity: string): MoonshotObservedBalance | null {
+  if (observedIdentity != identity) {
+    observed = null
+    observedIdentity = "none"
+  }
+  return observed
+}
+
+door function keep(balance: MoonshotObservedBalance, identity: string) {
+  observed = balance
+  observedIdentity = identity
+}
+
+function moonshotObservedBalance(): MoonshotObservedBalance | null uses secrets {
+  return held(activeKeyIdentity())
+}
+
+function decodeMoonshotBalance(body: json.Value, nowMs: int): MoonshotObservedBalance | null {
+  const data = wirecore.at(body, "data")
+  if (data == null || data.kind != "map") {
+    return null
+  }
+  const available = catalogueBody.amount(wirecore.at(data, "available_balance"))
+  if (available == null) {
+    return null
+  }
+  return { observedAtMs: nowMs, availableBalance: available, voucherBalance: catalogueBody.amount(wirecore.at(data, "voucher_balance")), cashBalance: catalogueBody.amount(wirecore.at(data, "cash_balance")) }
+}
+
+function fetchMoonshotBalance(key: string): MoonshotKeyProbe uses shell, network, clock {
+  const got = fetchDeadline.fetchWithProviderDeadline("moonshot", PROBE_TIMEOUT_MS, "GET", moonshotBalanceUrl(), { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  if (got.status == 0) {
+    return { state: "unreachable", message: got.error }
+  }
+  if (got.status < 200 || got.status > 299) {
+    return { state: "refused", status: got.status }
+  }
+  const decoded = decodeMoonshotBalance(wirecore.parse(got.body), clock.now())
+  if (decoded == null) {
+    return { state: "refused", status: got.status }
+  }
+  keep(decoded, credentialIdentity.credentialFingerprint(key))
+  return { state: "confirmed", balance: decoded }
+}
+
+function refreshMoonshotBalance(force: bool): MoonshotObservedBalance | null uses shell, network, clock, secrets {
+  const now = clock.now()
+  const seen = moonshotObservedBalance()
+  if (!force && seen != null && now - seen.observedAtMs < usageFreshness.USAGE_POLL_TTL_MS) {
+    return seen
+  }
+  const key = compatRoadAccounts.resolveApiKey("moonshot")
+  if (key != null) {
+    fetchMoonshotBalance(key.key)
+  }
+  return moonshotObservedBalance()
+}

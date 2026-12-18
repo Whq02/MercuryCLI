@@ -33,7 +33,6 @@ function storeMistralApiKeyLogin(typed: string): compatRoadLogin.Stored uses fil
   if (trouble != "") {
     return { ok: false, stored: false, receipt: `Could not store the key: ${safe(trouble, key)}` }
   }
-  signInLedger.recordSignIn("mistral", "api-key")
   const ambient = compatRoadAccounts.envKey("mistral")
   const shadow = ambient != null ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
   return { ok: true, stored: true, receipt: `Mistral API key stored (auth-scoped, mode 600) \u{b7} ${note}. Requests draw on the plan's included monthly usage, then pay-as-you-go when it is switched on.${shadow}` }

@@ -28,7 +28,6 @@ function storeNousApiKeyLogin(key: string): compatRoadLogin.Stored uses files, s
   if (trouble != "") {
     return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
   }
-  signInLedger.recordSignIn("nous", "api-key")
   const shadowNote = signin.shadowOf(["NOUS_API_KEY"]) != "" ? " NOTE: NOUS_API_KEY is set in the environment and WINS over the store this session." : ""
   const ride = `Requests ride ${compatRoadAccounts.apiBase("nous")} against the Portal credits or subscription behind the key (portal.nousresearch.com manages both); the Portal rows join /model.`
   const probe = nousUsageState.fetchNousAccount(key, "stored")

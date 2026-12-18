@@ -36,7 +36,6 @@ function storeMinimaxApiKeyLogin(typed: string): compatRoadLogin.Stored uses fil
   if (trouble != "") {
     return { ok: false, stored: false, receipt: `Could not store the key: ${safe(trouble)}` }
   }
-  signInLedger.recordSignIn("minimax", "api-key")
   const ambient = compatRoadAccounts.envKey("minimax")
   const shadow = ambient != null ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
   return { ok: true, stored: true, receipt: `MiniMax API key stored (auth-scoped, mode 600) \u{b7} ${note}. ${MINIMAX_KEY_RECEIPT_TAIL}${shadow}` }
