@@ -99,16 +99,6 @@ function progressBar(t: mercuryTokens.Tokens, value: float, most: int, width: in
 
 const USAGE_METER_CELLS = 4
 
-function usageMeterCompact(t: mercuryTokens.Tokens, window: string, value: float | null, resetIn: string | null): string {
-  if (value == null || Number.isNaN(value)) {
-    const s = widgetsTheme.stateStyleOf(t, "unavailable")
-    return color.paint(`${window} `, t.textMuted) + color.paint(s.glyph, s.color)
-  }
-  const pct = Math.round((value < 0.0 ? 0.0 : value) / 100.0 * 100.0)
-  const tail = resetIn == null || resetIn == "" ? "" : color.paint(` ${resetIn}`, t.textMuted)
-  return color.paint(`${window} `, t.textMuted) + progressBar(t, value, 100, USAGE_METER_CELLS, false) + color.paint(` ${pct}%`, t.textMuted) + tail
-}
-
 function elevatedGeometry(slot: settingsPopup.SettingsPopupGeometry): settingsPopup.SettingsPopupGeometry {
   const rows = slot.rowBudget + 2
   return { width: slot.width, inner: slot.compact ? max(1, slot.width) : max(1, slot.width - 4), rowBudget: max(1, rows - (slot.compact ? 2 : 5)), compact: slot.compact }
@@ -122,4 +112,131 @@ function ElevatedCenter(found: settingsPopup.Body, view: string, folder: string,
     rows.push(wrap.clip(line, inner, "\u{2026}"))
   }
   return CommandCenter(center, rows, slot.width, slot.rowBudget + 2, slot.compact, t)
+}
+
+type KVRow = { k: string, v: string, tone: int | null, note: string, fit: "middle" | "end" | "" }
+
+type TraceEvent = { time: string, tool: string, risk: "low" | "medium" | "high" | "", surface: string, duration: string, ok: bool | null, killed: bool }
+
+const TRACE_TOOL_WIDTH = 16
+const TRACE_SURFACE_WIDTH = 14
+
+function Sep(t: mercuryTokens.Tokens): string {
+  return color.paint(` ${glyphs.GLYPH.sep} `, t.textMuted)
+}
+
+function FreshnessLine(at: int, now: int, source: string, staleMs: int, t: mercuryTokens.Tokens): string {
+  const stale = freshness.freshnessTone(now, at, staleMs) == "stale"
+  return color.paint(`${source != "" ? `${source} \u{b7} ` : ""}${freshness.formatFreshness(now, at)}${stale ? " \u{b7} stale" : ""}`, stale ? t.warning : t.textMuted)
+}
+
+function StateBadge(state: cockpitTypes.SnapshotState, label: string, mono: bool, t: mercuryTokens.Tokens): string {
+  const s = widgetsTheme.stateStyleOf(t, state)
+  return color.paint(s.glyph, s.color) + color.paint(` ${label != "" ? label : s.label}`, mono ? t.textSecondary : s.color)
+}
+
+function chipTone(t: mercuryTokens.Tokens, tone: string): int {
+  switch (tone) {
+    case "active":
+      return t.success
+    case "warn":
+      return t.warning
+    case "danger":
+      return t.failure
+    case "idle":
+      return t.textMuted
+    case "accent":
+      return t.accent
+    default:
+      return t.textSecondary
+  }
+}
+
+function Chip(tone: string, solid: bool, text: string, t: mercuryTokens.Tokens): string {
+  const words = `[ ${text} ]`
+  return solid ? color.bold(words, chipTone(t, tone)) : color.paint(words, chipTone(t, tone))
+}
+
+function KeyValueGrid(rows: KVRow[], keyWidth: int, width: int, t: mercuryTokens.Tokens): string[] {
+  let out: string[] = []
+  for (const r of rows) {
+    const key = color.paint(glyphs.padTo(r.k, keyWidth), t.textMuted)
+    const tone = r.tone ?? t.textPrimary
+    const note = r.note != "" ? color.paint(` ${r.note}`, t.textMuted) : ""
+    if (r.fit == "") {
+      for (const line of wrap.lines(key + color.paint(r.v, tone) + note, max(1, width))) {
+        out.push(line)
+      }
+      continue
+    }
+    const room = max(0, width - keyWidth)
+    const value = color.paint(r.v, tone) + note
+    const fitted = wrap.width(value) <= room ? value : r.fit == "middle" ? color.paint(glyphs.truncateMiddleToWidth(wrap.plain(value), room), tone) : wrap.clip(value, room, "\u{2026}")
+    out.push(key + fitted)
+  }
+  return out
+}
+
+function Sparkline(values: float[], hue: int | null, most: float | null, t: mercuryTokens.Tokens): string {
+  let hi = 0.0
+  for (const v of values) {
+    hi = v > hi ? v : hi
+  }
+  const top = most ?? hi
+  const steps: float = glyphs.SPARK.length - 1
+  let cells = ""
+  for (const v of values) {
+    if (!(v > 0.0) || top <= 0.0) {
+      cells += glyphs.SPARK[0]
+    } else {
+      cells += glyphs.SPARK[max(1, min(glyphs.SPARK.length - 1, Math.round(v / top * steps)))]
+    }
+  }
+  return color.paint(cells, hue ?? t.info)
+}
+
+function WarningBanner(tone: "warn" | "danger" | "info", title: string, detail: string, width: int, t: mercuryTokens.Tokens): string[] {
+  const hue = tone == "danger" ? t.failure : tone == "info" ? t.info : t.warning
+  const glyph = tone == "danger" ? glyphs.GLYPH.failed : tone == "info" ? glyphs.GLYPH.trace : glyphs.GLYPH.warn
+  const text = color.bold(`${glyph} ${title}`, hue) + (detail != "" ? color.paint(` \u{b7} ${detail}`, t.textMuted) : "")
+  const edge = color.paint("\u{2502}", hue)
+  return wrap.lines(text, max(1, width - 3)).map(line => `${edge} ${line}`)
+}
+
+function TraceRow(e: TraceEvent, toolWidth: int, surfaceWidth: int, t: mercuryTokens.Tokens): string {
+  const riskColor = e.risk == "high" ? t.failure : e.risk == "medium" ? t.warning : e.risk == "low" ? t.success : t.textMuted
+  const ok = e.ok
+  const mark = e.killed ? color.paint(glyphs.GLYPH.circledSlash, t.failure) : ok == false ? color.paint(glyphs.GLYPH.failed, t.failure) : ok == true ? color.paint(glyphs.GLYPH.ok, t.success) : color.paint("\u{b7}", t.textMuted)
+  return color.paint(`${e.time} `, t.textMuted) + color.paint(glyphs.padTo(e.tool, toolWidth), e.killed ? t.textMuted : t.textPrimary) + color.paint(glyphs.padTo(e.risk != "" ? e.risk : "?", 7), riskColor) + color.paint(glyphs.padTo(e.surface != "" ? e.surface : "?", surfaceWidth), t.textSecondary) + color.paint(glyphs.padTo(e.duration, 7), t.textMuted) + mark + (e.killed ? color.paint(" killed", t.failure) : "")
+}
+
+function ActivityFeed(events: TraceEvent[], showHeader: bool, t: mercuryTokens.Tokens): string[] {
+  let out: string[] = []
+  if (showHeader) {
+    out.push(color.paint(`${glyphs.padTo("time", 9)}${glyphs.padTo("tool", 16)}${glyphs.padTo("risk", 7)}${glyphs.padTo("surface", 14)}${glyphs.padTo("dur", 7)}ok`, t.textMuted))
+  }
+  for (const e of events) {
+    out.push(TraceRow(e, TRACE_TOOL_WIDTH, TRACE_SURFACE_WIDTH, t))
+  }
+  return out
+}
+
+function UsageMeter(t: mercuryTokens.Tokens, window: string, value: float | null, most: int, resetIn: string, state: cockpitTypes.SnapshotState, hint: string, labelWidth: int, compact: bool, numberOnly: bool): string {
+  const reset = resetIn != "" ? color.paint(compact ? ` ${resetIn}` : ` \u{b7} resets ${resetIn}`, t.textMuted) : ""
+  if (state != "live" || value == null || !Number.isFinite(value)) {
+    const s = widgetsTheme.stateStyleOf(t, state == "live" ? "unavailable" : state)
+    if (compact) {
+      return color.paint(`${window} `, t.textMuted) + color.paint(s.glyph, s.color)
+    }
+    return color.paint(`${glyphs.padTo(window, labelWidth)} `, t.textMuted) + color.paint(`${s.glyph} `, s.color) + color.paint(hint != "" ? hint : s.label, t.textSecondary)
+  }
+  if (!compact) {
+    return color.paint(`${glyphs.padTo(window, labelWidth)} `, t.textMuted) + progressBar(t, value, most, 8, true) + reset
+  }
+  const scale: float = most
+  const pct = Math.round((value < 0.0 ? 0.0 : value) / scale * 100.0)
+  if (numberOnly) {
+    return color.paint(`${window} `, t.textMuted) + color.paint(`${pct}%`, widgetsTheme.gaugeColorOf(t, pct)) + reset
+  }
+  return color.paint(`${window} `, t.textMuted) + progressBar(t, value, most, USAGE_METER_CELLS, false) + color.paint(` ${pct}%`, t.textMuted) + reset
 }

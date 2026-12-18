@@ -730,3 +730,5 @@ src/screen/widgets/FailoverMark.tsx -> mercury/screen/widgets/FailoverMark.qk
 src/screen/widgets/appearanceSnapshot.ts -> mercury/screen/widgets/appearanceSnapshot.qk
 src/screen/widgets/TrimChip.tsx -> mercury/screen/widgets/TrimChip.qk (its snapshot waits for sessions/instructions/effectiveSize)
 src/screen/widgets/EffortChip.tsx -> mercury/screen/chat/Chat.qk (folded: the session's effort label where the model takes one; the seat's served, sent and born effort wait for screen/model-picker/useDisplayedSessionModel)
+src/screen/widgets/components.tsx -> mercury/screen/widgets/widgetsComponents.qk (useNowTick not needed: a view is given the time)
+src/screen/cockpit/freshness.ts -> mercury/screen/cockpit/freshness.qk

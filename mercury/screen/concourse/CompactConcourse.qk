@@ -46,7 +46,7 @@ function footRow(text: string, note: FootNote | null, filtering: bool, filter: l
       "info" => t.infoText,
       _ => t.textMuted
     }
-    return color.paint(ConcourseStrips.truncateMiddle(` ${note.text}`, width), ink)
+    return color.paint(glyphs.truncateMiddleToWidth(` ${note.text}`, width), ink)
   }
   return glyphs.truncateToWidth(color.paint(` ${text}`, t.textInstruction), width)
 }

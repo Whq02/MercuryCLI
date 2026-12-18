@@ -50,7 +50,7 @@ function paintRow(spec: helmVitalsModel.VitalsRowSpec, rowW: int, selected: bool
     case "empty":
       return glyphs.truncateToWidth(caret(selected, tok) + color.paint(spec.text, tok.textMuted), rowW)
     case "meter":
-      return glyphs.truncateToWidth(caret(selected, tok) + widgetsComponents.usageMeterCompact(tok, spec.window, spec.value, spec.resetIn), rowW)
+      return glyphs.truncateToWidth(caret(selected, tok) + widgetsComponents.UsageMeter(tok, spec.window, spec.value, 100, spec.resetIn ?? "", "live", "", 4, true, false), rowW)
     case "spend":
       return glyphs.truncateToWidth(caret(selected, tok) + color.paint("spend ", tok.textMuted) + color.paint(spec.spent, tok.textSecondary), rowW)
     case "ctx":
