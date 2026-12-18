@@ -870,6 +870,15 @@ function item(theme: themeTheme.Theme, state: AppStateStore.AppState, rows: stri
   return clickable ? out.map(row => click.bare(compositor.fit(row, width), action)) : out
 }
 
+function latestShellOutput(list: Row[], index: int): bool {
+  for (let i = list.length - 1; i > index; i -= 1) {
+    if (list[i].kind == "bash-output") {
+      return false
+    }
+  }
+  return true
+}
+
 function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStateStore.AppState, list: Row[], index: int, width: int): string[] {
   const row = list[index]
   const zone = state.zone
@@ -963,7 +972,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "bash-input":
       body = UserBashInputMessage.UserBashInputMessage(theme, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false }, user, state.crewmatePlate), row.text, width)
     case "bash-output":
-      body = UserBashOutputMessage.UserBashOutputMessage(theme, row.text, verbose, width)
+      body = UserBashOutputMessage.UserBashOutputMessage(theme, row.text, verbose || latestShellOutput(list, index), width)
     case "memory-input":
       body = UserMemoryInputMessage.UserMemoryInputMessage(theme, row.text, row.seed)
     case "channel":
