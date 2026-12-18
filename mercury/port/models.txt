@@ -638,3 +638,5 @@ src/models/roads/gemini/geminiClient.ts -> mercury/wires/generatecontent.qk (the
 src/models/hosting/vendors/verda.ts -> mercury/models/hosting/vendors/verda.qk (whole; the client-credentials token as the live API docs give it, refreshed before expiry)
 src/models/roads/gemini/geminiAiPlanModels.ts -> mercury/models/roads/gemini/geminiAiPlanModels.qk
 src/models/roads/gemini/geminiAiPlanDpop.ts -> mercury/models/roads/gemini/geminiAiPlanDpop.qk (ES256 through secure/p256sign)
+src/models/roads/gemini/geminiAiPlan.ts -> mercury/models/roads/gemini/geminiAiPlan.qk (the token road, the authorize address, the ID token check and the revoke; the sign-in that calls them waits in geminiAccounts' AI plan leg)
+src/models/roads/gemini/geminiAiPlanRefusals.ts -> mercury/models/roads/gemini/geminiAiPlanRefusals.qk
