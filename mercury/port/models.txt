@@ -487,3 +487,5 @@ src/models/roads/devin/devinFrames.ts -> mercury/models/roads/devin/devinFrames.
 src/models/roads/devin/devinCodec.ts -> mercury/models/roads/devin/devinCodec.qk (metadata, the unary request, the model list and the user status; the chat request and its replies are wires/connectwire's)
 src/models/roads/devin/devinClient.ts -> mercury/models/roads/devin/devinClient.qk (the unary call; the chat stream is transport/driver with wires/connectwire)
 src/models/roads/devin/devinProto.ts -> mercury/transport/protobuf.qk
+src/models/roads/openaicompat/compatResponsesTransport.ts -> mercury/models/roads/openaicompat/compatResponsesTransport.qk (the system text; the body and the replayed items are wires/responses.qk's proxy family)
+src/models/roads/openaicompat/compatLogin.ts -> mercury/models/roads/openaicompat/compatLogin.qk

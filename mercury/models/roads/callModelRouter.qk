@@ -150,6 +150,9 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   if (target.family == "openrouter" && target.wire == "responses") {
     return driver.openWith({ ...planned, systemText: openrouterResponsesTransport.openrouterSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases)
   }
+  if (target.family == "openai-compat" && target.wire == "responses") {
+    return driver.openWith({ ...planned, systemText: compatResponsesTransport.compatSystemText(contract) }, target, headers, streamWindows(target, request), sender, road, bases)
+  }
   if (target.family == "zen" && target.wire == "responses") {
     return driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases)
   }

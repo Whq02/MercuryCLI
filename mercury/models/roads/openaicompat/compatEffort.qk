@@ -6,6 +6,11 @@ function hostModelEfforts(wireModel: string, dialect: string, reported: string[]
     return []
   }
   const id = wireModel.toLowerCase().split(":")[0]
+  const recipe = recipes.HOST_RECIPES.find(row => row.model.toLowerCase() == id && row.efforts != null)
+  const levels = recipe?.efforts?.levels
+  if (levels != null) {
+    return levels
+  }
   if (id == "kimi-k3" || id == "moonshotai/kimi-k3") {
     return ["low", "high", "max"]
   }
