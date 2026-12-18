@@ -295,5 +295,6 @@ function runDevinConnect(mode: string): int uses files, screen, shell, network, 
   if (SignInFlow.asked().cancel) {
     return 1
   }
-  return SignInFlow.landed(devinLogin.finishDevinConnect(DEVIN_SIGN_IN_LABEL), true)
+  const receipt = devinLogin.finishDevinConnect(DEVIN_SIGN_IN_LABEL)
+  return SignInFlow.landed(receipt, !receipt.startsWith("Devin signed you in, then"))
 }

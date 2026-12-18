@@ -4,8 +4,41 @@ const DEVIN_CONNECT_INTRO = "Sign in with your Devin account in the browser, or 
 const DEVIN_EXCHANGING_WORDS = "Exchanging the authorization code \u{2014} Devin returns the sign-in\u{2026}"
 const DEVIN_HEADLESS_WORDS = "Open this URL on any signed-in browser; Devin displays a code \u{2014} paste it below."
 
-function finishDevinConnect(label: string): string {
-  return `Devin connected: ${label}. The Devin rows join /model; /accounts manages the credential.`
+function storeDevinApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty Devin API key." }
+  }
+  const safe = (message: string): string => message.split(key).join("[redacted]")
+  let note = ""
+  try {
+    const models = devinCatalogue.fetchDevinModels(devinAccounts.DEVIN_SERVER_BASE, key)
+    note = `${models.length} ${models.length == 1 ? "model" : "models"} listed`
+  } catch (e: devinClient.DevinUnaryError) {
+    if (e.refusesCredential) {
+      return { ok: false, stored: false, receipt: `Devin refused this key (HTTP ${e.status}) \u{2014} nothing stored; sign in with the browser instead, or paste the current token.` }
+    }
+    note = `UNVERIFIED \u{2014} the model list could not confirm the key (${safe(e.message != "" ? `HTTP ${e.status} ${e.code}: ${e.message}` : `HTTP ${e.status}`)})`
+  } catch (e: devinCodec.Undecodable) {
+    note = `UNVERIFIED \u{2014} the model list could not confirm the key (${safe(e.what)})`
+  }
+  const trouble = signin.kept("devin", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${safe(trouble)}` }
+  }
+  const shadow = signin.shadowOf([devinAccounts.DEVIN_ENV_KEY]) != "" ? ` NOTE: ${devinAccounts.DEVIN_ENV_KEY} is set and wins over this stored key.` : ""
+  return { ok: true, stored: true, receipt: `Devin API key stored (auth-scoped, mode 600) \u{b7} ${note}. Turns draw the Devin plan behind the key.${shadow}` }
+}
+
+function finishDevinConnect(label: string): string uses files, shell, network, clock, random, screen, secrets {
+  const snapshot = devinCatalogue.refreshDevinCatalogue(true)
+  const lastError = snapshot?.lastError ?? ""
+  if (snapshot?.credentialRefused ?? false) {
+    return `Devin signed you in, then its model list answered: ${lastError}. No Devin model runs on this sign-in; /logins devin signs in again, /accounts removes it.`
+  }
+  const count = snapshot?.models.length ?? 0
+  const catalogueNote = lastError != "" ? ` \u{b7} model list: unavailable (${lastError})` : count > 0 ? ` \u{b7} live model list: ${count} model(s)` : ""
+  return `Devin connected: ${label}${catalogueNote}. The Devin rows join /model; /accounts manages the credential.`
 }
 
 function devinConnectFailedReceipt(message: string): string {
