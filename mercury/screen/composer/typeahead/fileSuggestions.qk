@@ -6,6 +6,7 @@ const GIT_UNTRACKED_TIMEOUT_MS = 10000
 const WALK_TIMEOUT_MS = 10000
 const WALK_MAX_BUFFER = 67108864
 const REFRESH_FLOOR_MS = 5000
+const FILE_SUGGESTER_TIMEOUT_MS = 5000
 
 let index: fileIndex.FileIndex | null = null
 let indexedFiles: string[] = []
@@ -16,6 +17,11 @@ let builds = 0
 let cachedQuery = ""
 let cachedBuild = -1
 let cachedItems: SuggestionItem[] = []
+let suggester = ""
+let suggesterWanted: string | null = null
+let suggesterAsked: string | null = null
+let suggesterQuery: string | null = null
+let suggesterItems: SuggestionItem[] = []
 
 function canonicalizeSuggestionPath(path: string, windows: bool): string {
   return windows ? path.split("\\").join("/") : path
@@ -58,6 +64,15 @@ door function generateFileSuggestions(partialPath: string, showOnEmpty: bool, wi
   if (partialPath == "" && !showOnEmpty) {
     return []
   }
+  if (suggester != "") {
+    if (suggesterQuery == partialPath) {
+      return suggesterItems
+    }
+    if (suggesterAsked != partialPath) {
+      suggesterWanted = partialPath
+    }
+    return []
+  }
   wanted = true
   const held = index
   if (held == null) {
@@ -70,6 +85,62 @@ door function generateFileSuggestions(partialPath: string, showOnEmpty: bool, wi
   cachedBuild = builds
   cachedItems = partialPath == "" || partialPath == "." || partialPath == "./" || partialPath == ".\\" ? topLevel(indexedFiles, windows) : searched(held, partialPath, windows, home)
   return cachedItems
+}
+
+function activeFileSuggesterCommand(): string uses files, shell {
+  if (hooksConfigSnapshot.hooksDisabled()) {
+    return ""
+  }
+  const source = hooksConfigSnapshot.managedHooksOnly() ? settings.getSettingsForSource("policySettings") : settings.getInitialSettings()
+  const found = wirecore.at(wirecore.at(source, "files"), "suggester")
+  return wirecore.text(found, "type") == "command" ? wirecore.text(found, "command") : ""
+}
+
+door function noteSuggester(command: string) {
+  if (command != suggester) {
+    suggester = command
+    suggesterQuery = null
+    suggesterItems = []
+  }
+}
+
+door function suggesterClaimed(): string | null {
+  const query = suggesterWanted
+  suggesterWanted = null
+  suggesterAsked = query
+  return query
+}
+
+door function suggesterSettled(query: string, items: SuggestionItem[]) {
+  suggesterAsked = null
+  suggesterQuery = query
+  suggesterItems = items
+}
+
+function runFileSuggester(command: string, query: string, now: int): SuggestionItem[] uses files, shell, clock, random, screen {
+  const sessionId = processState.getSessionId()
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("session_id", { kind: "string", string: sessionId })
+  fields.set("transcript_path", { kind: "string", string: transcriptsPaths.getTranscriptPathForSession(sessionId) ?? "" })
+  fields.set("cwd", { kind: "string", string: filesCwd.getCwd("") })
+  fields.set("query", { kind: "string", string: query })
+  const payload: json.Value = { kind: "map", map: fields }
+  const run: commandRunner.CommandHookRun = { command, shell: "bash", name: "files.suggester", event: "files.suggester", index: 0, payloadJson: json.stringify(payload), timeoutMs: FILE_SUGGESTER_TIMEOUT_MS, source: { kind: "settings", layer: "", name: "", id: "", root: "" }, cwd: filesCwd.getCwd("") }
+  const end = commandRunner.finishCommandHook(commandRunner.startCommandHook(run, sessionId, now), now)
+  if (end.kind != "exited" || end.code != 0) {
+    if (end.ending.detail != null) {
+      debugLog.logForDebugging(`files.suggester failed: ${end.ending.detail}`, "error")
+    }
+    return []
+  }
+  let items: SuggestionItem[] = []
+  for (const line of end.stdout.split("\n")) {
+    const path = line.trim()
+    if (path != "" && items.length < RESULT_CAP) {
+      items.push({ id: `file-${path}`, displayText: path, description: "" })
+    }
+  }
+  return items
 }
 
 door function scanning(): bool {

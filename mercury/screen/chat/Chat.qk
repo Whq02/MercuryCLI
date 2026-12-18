@@ -85,6 +85,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   follow()
   index()
   pullRequests()
+  suggestFiles()
   hint()
   quietUpdateNotice.scheduleQuietUpdateNotice()
   recents(focusedConnector.conversationIdHere())
@@ -542,6 +543,24 @@ function hinting(): int uses shell, screen, clock {
   if (words != null) {
     chat.toast({ key: "tmux-mouse-hint", text: words, priority: "low", timeoutMs: chat.RECEIPT }, clock.now())
     chat.repaint(clock.now())
+  }
+  return 0
+}
+
+door function suggestFiles(): int uses files, shell, screen, clock, random {
+  return jobs.kept(spawn suggestingFiles())
+}
+
+function suggestingFiles(): int uses files, shell, screen, clock, random {
+  while (chat.alive()) {
+    const command = fileSuggestions.activeFileSuggesterCommand()
+    fileSuggestions.noteSuggester(command)
+    const query = command == "" ? null : fileSuggestions.suggesterClaimed()
+    if (query != null) {
+      fileSuggestions.suggesterSettled(query, fileSuggestions.runFileSuggester(command, query, clock.now()))
+      chat.repaint(clock.now())
+    }
+    clock.sleep(INDEX)
   }
   return 0
 }

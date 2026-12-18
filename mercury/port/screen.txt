@@ -855,3 +855,4 @@ src/screen/cockpit-gauges/daemonSnapshot.ts -> mercury/screen/cockpit-gauges/dae
 src/screen/composer/composerRouteInput.ts -> mercury/screen/composer/composerRouteInput.qk (the detail is the /runs dialog, opened by order; ctrl+t outside the compact chrome waits on the expanded tasks view)
 src/screen/composer/useComposerCompactFocus.ts -> mercury/screen/composer/useComposerCompactFocus.qk
 src/screen/renderer/root/frame-trace.ts -> mercury/screen/renderer/root/frameTrace.qk (the chat's frames are timed in renderer.paint: compose, diff and write; a key's resolved action comes from ChordInterceptor)
+src/screen/composer/typeahead/fileSuggestion.ts -> mercury/screen/composer/typeahead/fileSuggestions.qk (folded: runFileSuggester's payload; the files.suggester command runs in a job of its own and its list shows once it answers)
