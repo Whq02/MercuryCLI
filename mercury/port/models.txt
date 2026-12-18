@@ -517,3 +517,8 @@ src/models/advisor/advisorSummarizer.ts -> mercury/models/advisor/advisorSummari
 src/models/advisor/askAdvisor.ts -> mercury/models/advisor/askAdvisor.qk
 src/models/sign-in/slot/cursor/signIn.ts -> mercury/models/sign-in/slot/cursor/cursorSignIn.qk (the browser sign-in, renewal and the account's email; the usable models list and Cursor's own turn wait for cursor/models.ts, turn.ts, dispatch.ts, frames.ts, history.ts and proto.ts)
 src/models/sign-in/slot/cursor/identity.ts -> mercury/models/sign-in/slot/cursor/cursorIdentity.qk
+src/models/sign-in/slot/bedrock-mantle/signIn.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSignIn.qk (the API key and the AWS CLI's credentials, renewal; the turn's SigV4 signing waits for slot/road.ts's sign hook)
+src/models/sign-in/slot/bedrock-mantle/sigv4.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSigv4.qk
+src/models/sign-in/slot/bedrock-mantle/sts.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSts.qk
+src/models/sign-in/slot/bedrock-mantle/sso.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSso.qk
+src/models/sign-in/slot/bedrock-mantle/awsFiles.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleAwsFiles.qk

@@ -1,0 +1,92 @@
+const FORM = "application/x-www-form-urlencoded"
+const VERSION = "2011-06-15"
+
+type Minted = { accessKeyId: string, secretAccessKey: string, sessionToken?: string, expiresAtMs?: int }
+
+type Role = { arn: string, sessionName?: string, duration?: string, externalId?: string }
+
+function stsHost(region: string): string {
+  return `sts.${region}.amazonaws.com`
+}
+
+function decoded(text: string): string {
+  return text.split("&lt;").join("<").split("&gt;").join(">").split("&quot;").join("\"").split("&apos;").join("'").split("&amp;").join("&")
+}
+
+function tag(xml: string, name: string): string | null {
+  const open = xml.indexOf(`<${name}>`)
+  if (open < 0) {
+    return null
+  }
+  const from = open + name.length + 2
+  const close = xml.indexOf(`</${name}>`, from)
+  if (close < 0) {
+    return null
+  }
+  const value = xml.slice(from, close).trim()
+  return value != "" ? decoded(value) : null
+}
+
+function sessionName(now: int): string {
+  return `mercury-${now / 1000}`
+}
+
+function collapsed(text: string): string {
+  return text.split(" ").join("").split("\n").join("").split("\r").join("").split("\t").join("")
+}
+
+function minted(answer: slotSignIn.Answer, asked: string, remedy: string): Minted fails slotSignIn.Failed | slotSignIn.Ended {
+  const xml = answer.text
+  if (answer.status < 200 || answer.status > 299) {
+    const code = tag(xml, "Code")
+    const message = tag(xml, "Message")
+    const said = `AWS STS refused ${asked} (HTTP ${answer.status}${code == null ? "" : `, ${code ?? ""}`}${message == null ? "" : `: ${message ?? ""}`})`
+    if (answer.status >= 500 || code == "ThrottlingException" || code == "IDPCommunicationError") {
+      fail slotSignIn.Failed { message: `${said}; try again.` }
+    }
+    fail slotSignIn.Ended { message: `${said}: ${remedy}.` }
+  }
+  const accessKeyId = tag(xml, "AccessKeyId")
+  const secretAccessKey = tag(xml, "SecretAccessKey")
+  const token = tag(xml, "SessionToken")
+  let expires = 0
+  try {
+    expires = dates.parse(tag(xml, "Expiration") ?? "")
+  } catch {
+    expires = 0
+  }
+  if (accessKeyId == null || secretAccessKey == null || token == null || expires == 0) {
+    fail slotSignIn.Failed { message: `AWS STS answered ${asked} with no credentials.` }
+  }
+  const sessionToken = collapsed(token ?? "")
+  slotIo.secret(secretAccessKey ?? "")
+  slotIo.secret(sessionToken)
+  return { accessKeyId: accessKeyId ?? "", secretAccessKey: secretAccessKey ?? "", sessionToken, expiresAtMs: expires }
+}
+
+function assumeRole(run: slotSignIn.Run, region: string, source: bedrockMantleSigv4.AwsKeys, role: Role, profile: string): Minted uses network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  const url = `https://${stsHost(region)}/`
+  let pairs = [["Action", "AssumeRole"], ["Version", VERSION], ["RoleArn", role.arn], ["RoleSessionName", role.sessionName ?? sessionName(slotIo.now())]]
+  const duration = role.duration
+  if (duration != null) {
+    pairs.push(["DurationSeconds", duration ?? ""])
+  }
+  const external = role.externalId
+  if (external != null) {
+    pairs.push(["ExternalId", external ?? ""])
+  }
+  const body = percent.query(pairs)
+  const answer = slotIo.fetch(run, "POST", url, bedrockMantleSigv4.signedHeaders(url, "POST", body, FORM, source, region, "sts", slotIo.now()), body)
+  return minted(answer, `to let the AWS profile ${profile} assume ${role.arn}`, "check the role's trust policy and that the profile's source credentials may call sts:AssumeRole on it, then sign in again")
+}
+
+function assumeRoleWithWebIdentity(run: slotSignIn.Run, region: string, arn: string, tokenFile: string, named: string | null): Minted uses files, shell, network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  const token = (slotIo.readFile(run, tokenFile) ?? "").trim()
+  if (token == "") {
+    fail slotSignIn.Ended { message: `AWS_WEB_IDENTITY_TOKEN_FILE names ${tokenFile}, which holds no token: point it at the token your identity provider writes, then sign in again.` }
+  }
+  slotIo.secret(token)
+  const body = percent.query([["Action", "AssumeRoleWithWebIdentity"], ["Version", VERSION], ["RoleArn", arn], ["RoleSessionName", named ?? sessionName(slotIo.now())], ["WebIdentityToken", token]])
+  const answer = slotIo.fetch(run, "POST", `https://${stsHost(region)}/`, { "content-type": FORM }, body)
+  return minted(answer, `the web identity token in ${tokenFile} for ${arn}`, "check AWS_ROLE_ARN and that the token in AWS_WEB_IDENTITY_TOKEN_FILE is current, then sign in again")
+}

@@ -1,0 +1,184 @@
+type Plan = { kind: string, keys?: bedrockMantleSigv4.AwsKeys, arn?: string, source?: Plan, sessionName?: string, duration?: string, externalId?: string, tokenFile?: string, sso?: bedrockMantleSso.Sso, refusal?: string }
+
+type Files = { paths: string[], credentials: Map<string, Map<string, string>>, config: Map<string, Map<string, string>> }
+
+type Profile = { plan: Plan, region?: string }
+
+function filesOf(env: Map<string, string>, home: string, windows: bool): string[] {
+  const style: paths.Style = windows ? "windows" : "posix"
+  const credentials = (env.get("AWS_SHARED_CREDENTIALS_FILE") ?? "").trim()
+  const config = (env.get("AWS_CONFIG_FILE") ?? "").trim()
+  return [credentials != "" ? credentials : paths.join(style, paths.join(style, home, ".aws"), "credentials"), config != "" ? config : paths.join(style, paths.join(style, home, ".aws"), "config")]
+}
+
+function awsFilePaths(env: Map<string, string>, home: string, windows: bool, fields: Map<string, string>): string[] {
+  const style: paths.Style = windows ? "windows" : "posix"
+  let named = filesOf(env, home, windows)
+  const token = (env.get("AWS_WEB_IDENTITY_TOKEN_FILE") ?? "").trim()
+  if (token != "") {
+    named.push(token)
+  }
+  const cache = fields.get("ssoCache")
+  if (cache != null && bedrockMantleSso.ssoCacheShaped(cache ?? "")) {
+    named.push(paths.join(style, paths.join(style, paths.join(style, paths.join(style, home, ".aws"), "sso"), "cache"), cache ?? ""))
+  }
+  return named
+}
+
+function sectionsOf(text: string | null): Map<string, Map<string, string>> {
+  let sections: Map<string, Map<string, string>> = new Map()
+  let current = ""
+  for (const raw of (text ?? "").split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    const trimmed = line.trim()
+    if (trimmed == "" || trimmed.startsWith("#") || trimmed.startsWith(";")) {
+      continue
+    }
+    if (trimmed.startsWith("[") && trimmed.endsWith("]") && trimmed.length > 2) {
+      current = trimmed.slice(1, trimmed.length - 1).trim().split(" ").filter(part => part != "").join(" ")
+      if (!sections.has(current)) {
+        sections.set(current, new Map())
+      }
+      continue
+    }
+    const equals = trimmed.indexOf("=")
+    if (current == "" || line.startsWith(" ") || line.startsWith("\t") || equals <= 0) {
+      continue
+    }
+    let section = sections.get(current) ?? new Map()
+    section.set(trimmed.slice(0, equals).trim().toLowerCase(), trimmed.slice(equals + 1).trim())
+    sections.set(current, section)
+  }
+  return sections
+}
+
+function keysOf(section: Map<string, string> | null): bedrockMantleSigv4.AwsKeys | null {
+  const accessKeyId = section?.get("aws_access_key_id") ?? ""
+  const secretAccessKey = section?.get("aws_secret_access_key") ?? ""
+  if (accessKeyId == "" || secretAccessKey == "") {
+    return null
+  }
+  const token = section?.get("aws_session_token") ?? ""
+  return { accessKeyId, secretAccessKey, sessionToken: token != "" ? token : null }
+}
+
+function refused(words: string): Plan {
+  return { kind: "refusal", refusal: words }
+}
+
+function unread(name: string, setting: string): Plan {
+  return refused(`The AWS profile ${name} gets its credentials through ${setting}, which Mercury does not read: aws configure export-credentials --profile ${name} --format env prints them as AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN, which Mercury reads, or sign in with an Amazon Bedrock API key.`)
+}
+
+function configSection(files: Files, name: string): Map<string, string> | null {
+  return files.config.get(name == "default" ? name : `profile ${name}`)
+}
+
+function keysPlan(files: Files, name: string): Plan {
+  const credentials = files.credentials.get(name)
+  const config = configSection(files, name)
+  const fromCredentials = keysOf(credentials)
+  if (fromCredentials != null) {
+    return { kind: "keys", keys: fromCredentials }
+  }
+  if ((credentials?.get("credential_process") ?? "") != "" || (config?.get("credential_process") ?? "") != "") {
+    return unread(name, "credential_process")
+  }
+  const fromConfig = keysOf(config)
+  return fromConfig != null ? { kind: "keys", keys: fromConfig } : refused(`Mercury found no access keys for the AWS profile ${name} in ${files.paths.join(" or ")}: run aws configure, or sign in with an Amazon Bedrock API key.`)
+}
+
+function settingOf(files: Files, name: string, key: string): string | null {
+  const fromCredentials = files.credentials.get(name)?.get(key) ?? ""
+  if (fromCredentials != "") {
+    return fromCredentials
+  }
+  const fromConfig = configSection(files, name)?.get(key) ?? ""
+  return fromConfig != "" ? fromConfig : null
+}
+
+function ssoPlan(files: Files, name: string): Plan {
+  const sessionName = settingOf(files, name, "sso_session")
+  const session = sessionName == null ? null : files.config.get(`sso-session ${sessionName ?? ""}`)
+  const startUrl = session?.get("sso_start_url") ?? settingOf(files, name, "sso_start_url") ?? ""
+  const ssoRegion = session?.get("sso_region") ?? settingOf(files, name, "sso_region") ?? ""
+  const accountId = settingOf(files, name, "sso_account_id") ?? ""
+  const roleName = settingOf(files, name, "sso_role_name") ?? ""
+  if (startUrl == "" || ssoRegion == "" || accountId == "" || roleName == "") {
+    let missing: string[] = []
+    for (const pair of [["sso_start_url", startUrl], ["sso_region", ssoRegion], ["sso_account_id", accountId], ["sso_role_name", roleName]]) {
+      if (pair[1] == "") {
+        missing.push(pair[0])
+      }
+    }
+    return refused(`The AWS profile ${name} signs in through IAM Identity Center but names no ${missing.join(" or ")}: run aws configure sso --profile ${name}, then sign in again.`)
+  }
+  return { kind: "sso", sso: { startUrl, ssoRegion, accountId, roleName, cache: bedrockMantleSso.ssoCacheName(sessionName ?? startUrl) } }
+}
+
+function planOf(files: Files, env: Map<string, string>, name: string, seen: string[]): Plan {
+  const arn = settingOf(files, name, "role_arn")
+  const sourceName = settingOf(files, name, "source_profile")
+  if (arn != null && sourceName != null) {
+    if (settingOf(files, name, "mfa_serial") != null) {
+      return unread(name, "mfa_serial")
+    }
+    const source = sourceName == name ? keysPlan(files, name) : seen.includes(sourceName ?? "") ? refused(`The AWS profile ${name} names source_profile ${sourceName ?? ""}, which leads back to it: break the loop in the AWS config, then sign in again.`) : planOf(files, env, sourceName ?? "", [...seen, name])
+    if (source.kind == "refusal") {
+      return source
+    }
+    return { kind: "role", arn, source, sessionName: settingOf(files, name, "role_session_name"), duration: settingOf(files, name, "duration_seconds"), externalId: settingOf(files, name, "external_id") }
+  }
+  const identityArn = (env.get("AWS_ROLE_ARN") ?? "").trim()
+  const tokenFile = (env.get("AWS_WEB_IDENTITY_TOKEN_FILE") ?? "").trim()
+  const identitySession = (env.get("AWS_ROLE_SESSION_NAME") ?? "").trim()
+  if (seen.length == 0 && identityArn != "" && tokenFile != "") {
+    return { kind: "web-identity", arn: identityArn, tokenFile, sessionName: identitySession != "" ? identitySession : null }
+  }
+  if (arn != null) {
+    if (settingOf(files, name, "web_identity_token_file") != null) {
+      return refused(`The AWS profile ${name} names its web identity token file in the AWS config, which Mercury does not read: set AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE, then sign in again.`)
+    }
+    return unread(name, settingOf(files, name, "credential_source") != null ? "credential_source" : "role_arn without source_profile")
+  }
+  if (settingOf(files, name, "sso_session") != null || settingOf(files, name, "sso_start_url") != null) {
+    return ssoPlan(files, name)
+  }
+  if (settingOf(files, name, "login_session") != null) {
+    return unread(name, "login_session")
+  }
+  return keysPlan(files, name)
+}
+
+function awsProfile(run: slotSignIn.Run, env: Map<string, string>, name: string): Profile uses files, shell fails slotSignIn.Failed {
+  const named = filesOf(env, slotIo.home(), slotIo.windows())
+  const files: Files = { paths: named, credentials: sectionsOf(slotIo.readFile(run, named[0])), config: sectionsOf(slotIo.readFile(run, named[1])) }
+  const plan = planOf(files, env, name, [])
+  const region = configSection(files, name)?.get("region") ?? ""
+  return { plan, region: region != "" ? region : null }
+}
+
+function awsCredentials(plan: Plan, run: slotSignIn.Run, region: string, name: string): bedrockMantleSts.Minted uses files, shell, network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  const keys = plan.keys
+  if (plan.kind == "keys" && keys != null) {
+    slotIo.secret(keys.secretAccessKey)
+    const token = keys.sessionToken
+    if (token != null) {
+      slotIo.secret(token ?? "")
+    }
+    return { accessKeyId: keys.accessKeyId, secretAccessKey: keys.secretAccessKey, sessionToken: keys.sessionToken }
+  }
+  const source = plan.source
+  if (plan.kind == "role" && source != null) {
+    const from = awsCredentials(source, run, region, name)
+    return bedrockMantleSts.assumeRole(run, region, { accessKeyId: from.accessKeyId, secretAccessKey: from.secretAccessKey, sessionToken: from.sessionToken }, { arn: plan.arn ?? "", sessionName: plan.sessionName, duration: plan.duration, externalId: plan.externalId }, name)
+  }
+  if (plan.kind == "web-identity") {
+    return bedrockMantleSts.assumeRoleWithWebIdentity(run, region, plan.arn ?? "", plan.tokenFile ?? "", plan.sessionName)
+  }
+  const sso = plan.sso
+  if (sso == null) {
+    fail slotSignIn.Failed { message: plan.refusal ?? "the AWS profile names no credentials" }
+  }
+  return bedrockMantleSso.ssoCredentials(run, sso, paths.join(filesPath.style(), paths.join(filesPath.style(), paths.join(filesPath.style(), paths.join(filesPath.style(), slotIo.home(), ".aws"), "sso"), "cache"), sso.cache), name)
+}
