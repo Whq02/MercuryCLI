@@ -149,3 +149,4 @@ src/permissions/guards/structuredOutput.ts -> mercury/permissions/guards/structu
 src/permissions/rules/decision/loadedInstructionsPeek.ts -> mercury/permissions/rules/decision/engine.qk (folded: composedInstructionImportsRead reads instructionFiles.cachedFiles by name)
 src/permissions/rules/permissionModeListener.ts -> mercury/daemon/runner/runnerRows.qk (folded: moded is called where the runner sets a mode; the root notice is permissionSetup's)
 src/permissions/rules/permissionFocus.ts -> missing: a rail gesture made while a permission card is open is not refused with `… waits — answer the open question first (esc dismisses it)`
+src/permissions/cards/PermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk (the card router; an external seat's ask is drawn by ofSeat and its chosen option goes back by askId through seatBridge.answerExternalSeatAsk, an empty option for a cancel; the card's first moments are cardArrival's)

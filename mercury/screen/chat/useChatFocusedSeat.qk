@@ -53,7 +53,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
       }
     }
     chat.sessionAsks(asks.map(ask => useChatAsks.ofSession(ask)))
-    for (const done of chat.sessionAnswers()) {
+    for (const done of chat.answersOf("session")) {
       const given = asks.find(ask => ask.id == done.id)?.ask?.input ?? null
       const answer = QuestionPermissionRequest.settle(done.answer, given)
       const feedback = answer.feedback == "" ? null : answer.feedback

@@ -69,6 +69,7 @@ let externalAsks: externalSeatAsk.ExternalSeatPermissionAsk[] = []
 let askConsumers = 0
 let asksVersion = 0
 let lastTurns: Map<string, SeatTurnSettlement> = new Map()
+let answers: Map<string, string> = new Map()
 
 door function liveSeat(seatId: string): LiveSeat | null {
   return live.get(seatId)
@@ -129,6 +130,20 @@ door function settleExternalSeatAsk(askId: string): bool {
   }
   asksVersion += 1
   return true
+}
+
+door function answerExternalSeatAsk(askId: string, optionId: string) {
+  if (settleExternalSeatAsk(askId)) {
+    answers.set(askId, optionId)
+  }
+}
+
+door function takeExternalSeatAnswer(askId: string): string | null {
+  const answered = answers.get(askId)
+  if (answered != null) {
+    answers.delete(askId)
+  }
+  return answered
 }
 
 door function withdrawSeatAsks(seatId: string) {
