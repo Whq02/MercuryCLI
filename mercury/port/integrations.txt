@@ -400,3 +400,4 @@ src/integrations/samples/facts.ts -> mercury/integrations/samples/sampleFacts.qk
 src/integrations/antigravity/agyClient.ts -> mercury/integrations/antigravity/agyClient.qk (the client is a record of facts and an id the session functions take; a permission handler gets a stopped() in place of the AbortSignal)
 src/integrations/antigravity/agyPermission.ts -> mercury/integrations/antigravity/agyPermission.qk (choose is agyChoose(ask, optionId))
 src/integrations/extensions/bundled/paraphrase/runtime/split.ts -> mercury/integrations/extensions/bundled/paraphrase/runtime/paraphraseSplit.qk
+src/integrations/extensions/bundled/paraphrase/runtime/errors.ts -> mercury/integrations/extensions/bundled/paraphrase/runtime/paraphraseErrors.qk (no Node gate: ours drives the browser itself)
