@@ -231,34 +231,11 @@ function loginRunHandedOver(read: LoginFilesRead): shellRecord.LoginFilesAbsence
   }
 }
 
-function accountShell(): string | null uses shell, clock {
-  let user: string | null = shell.env("USER")
-  if (user == null || user == "") {
-    user = shell.env("LOGNAME")
-  }
-  if (user == null || user == "") {
-    return null
-  }
-  const read = shell.run(["dscl", ".", "-read", `/Users/${user}`, "UserShell"], { timeout: 5000 }) catch {
-    return null
-  }
-  const said = read.stdout.trim()
-  if (read.code == 0 && said.startsWith("UserShell:")) {
-    const shellPath = said.slice(10).trim()
-    return shellPath == "" ? null : shellPath
-  }
-  const entry = shell.run(["getent", "passwd", user], { timeout: 5000 }) catch {
-    return null
-  }
-  const shellPath = entry.code == 0 ? (entry.stdout.trim().split(":").at(6) ?? "") : ""
-  return shellPath == "" ? null : shellPath
-}
-
 function zshOfTheUser(): string | null uses files, shell, clock {
   if (files.system() == "windows") {
     return null
   }
-  return shellRecord.zshNamedBeforeBash([subprocessEnv.subprocessEnv(false).get("SHELL"), accountShell()])
+  return shellRecord.zshNamedBeforeBash([subprocessEnv.subprocessEnv(false).get("SHELL"), userinfo.read().shell])
 }
 
 function settleAgentOfTheLoginFiles(exported: string | null, reached: bool) uses shell, clock {
