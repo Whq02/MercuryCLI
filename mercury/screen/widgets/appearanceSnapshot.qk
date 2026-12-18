@@ -23,7 +23,7 @@ function getMercuryAppearanceSnapshot(changedAt: int = 0): MercuryAppearanceSnap
     requestedTheme,
     concreteTheme: systemTheme.resolveThemeSetting(requestedTheme),
     colorMode: colorModeFromDepth(compositor.depth()),
-    accent: oasisBg.hexSpec(sessionAccentState.getSessionAccent().accent),
+    accent: oasisBg.hexSpec(sessionAccentState.getSessionAccent().accent).toUpperCase(),
     motion: reduced != null && reduced.kind == "bool" && reduced.bool ? "reduced" : "full",
     changedAt
   }
