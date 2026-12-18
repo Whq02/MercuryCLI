@@ -1,0 +1,25 @@
+type SchemaHintSilence = "tool-search-off" | "tool-search-not-callable" | "schema-sent" | "server-side-search" | "already-loaded"
+
+function schemaHintSilence(t: tool.Tool, history: dialog.Turn[], offered: string[], model: string): SchemaHintSilence | null uses files, shell, clock {
+  if (!toolSearch.isToolSearchEnabledOptimistic()) {
+    return "tool-search-off"
+  }
+  if (!offered.includes(namesToolSearch.TOOL_SEARCH_TOOL_NAME)) {
+    return "tool-search-not-callable"
+  }
+  const form = deferralWire.deferralWireFormFor(model).form
+  if (!toolSearchPrompt.deferredAtStart(t, model, form)) {
+    return "schema-sent"
+  }
+  if (deferralWire.deferralSearchIsServerSide(form)) {
+    return "server-side-search"
+  }
+  if (toolSearch.extractDiscoveredToolNames(history).includes(t.name)) {
+    return "already-loaded"
+  }
+  return null
+}
+
+function buildSchemaNotSentHint(t: tool.Tool, history: dialog.Turn[], offered: string[], model: string): string | null uses files, shell, clock {
+  return schemaHintSilence(t, history, offered, model) == null ? prompts.schemaNotSentWords(t.name) : null
+}
