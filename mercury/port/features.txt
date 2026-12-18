@@ -1,0 +1,61 @@
+# Feature map: what the user calls each thing
+
+From Lauren Tan's talk (18 Dec 2026): a list of the product's features from the user's point of view, so
+the person asking and the lane building mean the same thing. It is also the list the user tries at the end.
+
+One line a feature, in the section it belongs to:
+
+    what he calls it · how to reach it · ours (file) · state
+
+State is one of: `equal` (seen beside today's, with the commit), `differs: how`, `missing`, `not seen`.
+Use his words for the name where he has used some. Add a line when a piece lands; fix a line that is wrong.
+
+## First screen
+
+- the first screen (boot face) · run `quicksilver` · screen/boot-face · not seen whole
+- Shift+Right and Shift+Left between the first screen, the session board and the chat · ⇧→ ⇧← · screen/routes · the crash on a stale session is fixed (4433cabd); not seen beside today's since
+- a session whose process is gone · first screen, row reads `parked · ↵ brings it back` · daemon/concourse-workers · equal (02e4b289)
+- Boot Menu, Logins/Keys, Profiles doors · from the first screen · screen/boot-face · equal but data (lane notes); Profiles new and remove wait for his answer
+
+## Chat
+
+- the blinking cursor in the input box · type in a chat · screen/composer · equal (cc07f4da)
+- the words under the input (`esc interrupt`, a pasted picture's hint line) · mid-turn, paste a picture · screen footer · equal (lane check, 18 Dec)
+- a turn that fails before any reply shows the user row and an API Error card · a 401 or 500 from the provider · screen/messages · equal (f0819835)
+- tool rows folded (`Ran 1 bash command`) and opened on a click · any tool turn · screen/messages · equal (lane check); fold marks are ▸ ▾ by his choice
+- the thinking row · a model that thinks · screen/messages · his fix for hidden notes is pinned, not decided
+
+## Side cards and pop-ups
+
+- the files card (hover lights it, click opens Mercury · files) · left rail · screen/fullscreen-layout · equal (7e0bbdec)
+- the usage card · left rail · screen/settings/usage · not seen since his finding (bars not lined up)
+- the model picker · /model · commands/model/picker · equal (lane check)
+- /mcp · /mcp · commands/mcp · on main (be5f5349)
+- the approval card (`allow this?`) · a Bash command in default mode · permissions/cards · basic card on main; the tailored cards are missing
+- the question card · a model calls AskUserQuestion · permissions/cards · on main (3af16643), not seen
+
+## Sessions, daemon, crew
+
+- a chat born in the daemon that outlives its window · New Session · daemon · on main; seen by the daemon lane
+- /rewind · /rewind · screen/rewind-picker · on main end to end (lane note)
+- a crewmate launched by the lead, its row, its notice · the Crewmate tool · tools/crewmate, crew · basic; q-crew is running the whole scenario beside today's
+
+## Tools, models, sign-in
+
+- file tools Read, Write, Edit, NotebookEdit, Glob, Grep · a model's call · tools/read, write, edit, notebook-edit, glob, grep · equal (07221691, 13 calls); Read on a sqlite view or SQL is missing
+- Bash · a model's call · tools/shell · differs: today's adds a line naming the node stamps it scrubbed; ours has none (07221691)
+- the code tool (today's Eval) · `quick` · codemode.qk · differs: a Quicksilver program, state through keep.set/get; no pipeline, no parallel over closures, no read_file bytes, no sample
+- Video · ToolSearch "select:Video" with a videoProvider in settings · tools/video, integrations/media-video · differs: held to MiniMax's live docs (c3616c94: H3 takes 480P, H3-Max 1080P); else equal (07221691, 12 calls)
+- ApolloReview · Apollo Mode's closing review · tools/apollo-review · differs: its review card (build, ask first, more questions) is missing; the tool is equal (26fd74b2, 4 calls)
+- Service · a model starts a dev server · tools/service · differs: a project-lifecycle service on a pseudo-terminal is missing; else equal (6d17f2a1, 14 calls)
+- Git, AstSearch, Structure, Document, Inspect, Transaction, Skill, Recall, Journey, Sleep · ToolSearch then a call · tools/* · equal (07221691, 1-2 calls each)
+- ContextLeft, Checkpoint · ToolSearch then a call · tools/context-left, checkpoint · differs: their counts read each side's own transcript (07221691)
+- ChangeSet, AstEdit, Rewind, Monitor, Debug, WebFetch, WebSearch, ProviderSearch, Browser, RecordConvention, Lsp tools, MCP tools · a model's call · tools/* · not seen
+- Test, Launch · ToolSearch · tools/test, tools/launch · missing
+- Computer · ToolSearch · tools/computer · missing
+- JevEval, Copyedit, AskAdvisor, Journal, PowerShell, Godot, Unity, Blender, Aseprite · gated in today's (provider, flag, Windows, the app) · missing
+- (the models lanes keep one line a provider: equal, or what differs; fold it in here)
+
+## Command line, settings, updates
+
+- (q-platform: the verbs, settings, how an update reaches him)
