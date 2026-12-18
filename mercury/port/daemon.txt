@@ -38,11 +38,11 @@ src/daemon/control/stopDaemons.ts -> mercury/daemon/control/stopDaemons.qk (NotY
 src/daemon/control/status.ts -> mercury/daemon/control/status.qk
 src/daemon/control/ownedDaemon.ts -> mercury/daemon/control/ownedDaemon.qk (missing: the sign-in and extensions pokes, the stored-token scrub, the owner pipe)
 src/daemon/run/state.ts -> mercury/daemon/run/daemonRunState.qk
-src/daemon/run/shutdown.ts -> mercury/daemon/run/shutdown.qk (NotYet inside: parking every session at stop)
-src/daemon/run/owner.ts -> mercury/daemon/run/owner.qk (NotYet inside: parking the sessions no window holds; missing: the phone's door keeping the daemon, warm runners retired with their window)
+src/daemon/run/shutdown.ts -> mercury/daemon/run/shutdown.qk
+src/daemon/run/owner.ts -> mercury/daemon/run/owner.qk (missing: the phone's door keeping the daemon, warm runners retired with their window, the asks of a cut session retired)
 src/daemon/control/clientPresence.ts -> mercury/daemon/control/clientPresence.qk
 src/daemon/concourse-workers/windowHold.ts -> mercury/daemon/concourse-workers/concourseWindowHold.qk
-src/daemon/concourse-workers/focus.ts -> mercury/daemon/concourse-workers/concourseFocus.qk (nextLiveCockpitOwner only; the rest is not ported yet)
+src/daemon/concourse-workers/focus.ts -> mercury/daemon/concourse-workers/concourseFocus.qk
 src/daemon/run/owner.ts -> mercury/daemon/run/owner.qk (NotYet inside: ownership passing to another open window, parking a window's sessions)
 src/daemon/roster/roster.ts -> mercury/daemon/roster/roster.qk
 src/daemon/roster/types.ts -> mercury/daemon/roster/rosterTypes.qk
@@ -85,3 +85,10 @@ src/daemon/runner/parkRefusal.ts -> mercury/daemon/runner/parkRefusal.qk
 src/daemon/concourse-workers/concourseWorktrees.ts -> mercury/daemon/concourse-workers/concourseWorktrees.qk
 src/daemon/concourse-workers/admission.ts -> mercury/daemon/concourse-workers/concourseAdmission.qk
 src/daemon/runner/boot/catalogueModels.ts -> mercury/daemon/runner/boot/catalogueModels.qk (missing: each entry's effort levels and adaptive thinking)
+src/daemon/concourse-workers/concourseLifecycle.ts -> mercury/daemon/concourse-workers/concourseLifecycle.qk
+src/daemon/concourse-workers/settle.ts -> mercury/daemon/concourse-workers/settle.qk (NotYet inside: reaping a settled session's worktree)
+src/daemon/concourse-workers/park.ts -> mercury/daemon/concourse-workers/park.qk (missing: retiring through the runner's fence, ending runners left without a host)
+src/daemon/concourse-workers/collisions.ts -> mercury/daemon/concourse-workers/collisions.qk
+src/daemon/concourse-workers/workerRecon.ts -> mercury/daemon/concourse-workers/workerRecon.qk
+src/daemon/concourse-workers/concourseWorkers.ts -> not needed: a file of re-exports
+src/daemon/run/sweep.ts -> mercury/daemon/run/sweep.qk (missing: asks withdrawn after a runner exits, the process census at boot, the process sweep's daemon road, the warm runner sweep, idle retirement)

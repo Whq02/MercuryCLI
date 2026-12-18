@@ -1,0 +1,71 @@
+const RECONCILE_TICK_MS = 60000
+
+let reconcileRosterSig = ""
+let reconcileRecordsStamp = ""
+let reconcileHadLive = true
+let namedReconcileFailures: string[] = []
+
+door function reconcileDue(rosterSig: string, stamp: string): bool {
+  return rosterSig != reconcileRosterSig || stamp != reconcileRecordsStamp || reconcileHadLive
+}
+
+door function reconciled(rosterSig: string, stamp: string, hadLive: bool) {
+  reconcileRosterSig = rosterSig
+  reconcileRecordsStamp = stamp
+  reconcileHadLive = hadLive
+}
+
+door function firstFailure(words: string): bool {
+  if (namedReconcileFailures.includes(words)) {
+    return false
+  }
+  namedReconcileFailures.push(words)
+  return true
+}
+
+function rostered(): string[] uses shell, clock {
+  let shorts = roster.list().filter(j => j.outcome == null).map(j => j.short)
+  shorts.sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
+  return shorts
+}
+
+function fileMoveStamp(path: string): string uses files {
+  try {
+    const stat = files.stat(path)
+    return `${stat.modified}:${stat.size}`
+  } catch (e: NotFound | Denied) {
+    return ""
+  }
+}
+
+function recordsPath(): string uses files, shell {
+  return concourseStore.concourseWorkersPath(controlSocket.daemonDir())
+}
+
+function reconcile(force: bool) uses files, shell, screen, clock, random {
+  if (!daemonHome.daemonHomeStands("the reconcile tick")) {
+    return
+  }
+  const live = rostered()
+  const rosterSig = live.join(" ")
+  if (!force && !reconcileDue(rosterSig, fileMoveStamp(recordsPath()))) {
+    return
+  }
+  try {
+    const receipt = settle.reconcileConcourseWorkers(live)
+    reconciled(rosterSig, fileMoveStamp(recordsPath()), receipt.live.length > 0)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    if (firstFailure(e.words)) {
+      daemonLogStamp.say(`[daemon] the reconcile tick failed, so the records of ended sessions are not corrected and idle retirement does not run until it succeeds: ${e.words}`)
+    }
+  }
+}
+
+function bootReconcile() uses files, shell, screen, clock, random {
+  daemonRunState.atBootStep("the boot reconcile")
+  reconcile(true)
+}
+
+function reconcileTick() uses files, shell, screen, clock, random {
+  reconcile(false)
+}

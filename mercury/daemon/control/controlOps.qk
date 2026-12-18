@@ -2,7 +2,7 @@ failure NotYet { asked: string }
 
 type Applied = { ok: bool, op: string, outcome: string }
 
-function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, clock fails NotYet {
+function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   const action = protocol.text(raw, "action")
   if (op == "sessionControl" && action == "window-leaves") {
     owner.windowLeaves(protocol.text(raw, "by"))

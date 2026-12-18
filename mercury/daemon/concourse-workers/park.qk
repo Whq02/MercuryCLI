@@ -1,0 +1,184 @@
+type ConcourseParkOutcome = { outcome: "applied" | "draining" | "noop" | "refused", runnerId: string, released: bool, reason: "" | "already-parked" | "already-parking" | "unknown-session" | "no-kill-channel" | "record-unavailable", detail: string }
+
+type ConcourseParkAllReceipt = { parked: string[], draining: string[], released: string[], skipped: string[], refused: string[] }
+
+function parkingThisRunner(rec: concourseRecord.ConcourseWorkerRecordV1): bool {
+  const intent = rec.parkIntent
+  return intent != null && intent.pid == rec.pid
+}
+
+function stopOutranksPark(rec: concourseRecord.ConcourseWorkerRecordV1): bool {
+  return rec.stopRequestedAt != null || rec.stoppedAt != null
+}
+
+function clearParkIntent(runnerId: string, token: string) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const w = workers.get(runnerId)
+    if (w != null && w.parkIntent?.token == token) {
+      workers.set(runnerId, { ...w, parkIntent: null })
+    }
+    return workers
+  })
+}
+
+function parkConcourseSession(sessionId: string, by: string, reason: string | null, afterTurn: bool): ConcourseParkOutcome uses files, shell, screen, network, clock, random, secrets {
+  let out: ConcourseParkOutcome = { outcome: "refused", runnerId: "", released: false, reason: "unknown-session", detail: "" }
+  let toEnd: concourseRecord.ConcourseWorkerRecordV1 | null = null
+  const token = oauthLifecycle.uuid(random.bytes(16))
+  const now = clock.now()
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const rec = workers.values().find(r => r.sessionId == sessionId && r.endedAt == null)
+      if (rec == null) {
+        return workers
+      }
+      if (rec.parkedAt != null) {
+        out = { outcome: "noop", runnerId: "", released: false, reason: "already-parked", detail: "" }
+        return workers
+      }
+      const alive = workerIdentity.workerPidAlive(rec)
+      const released = concourseRecord.isNewbornRecord(rec)
+      if (alive && parkingThisRunner(rec)) {
+        out = { outcome: "noop", runnerId: "", released: false, reason: "already-parking", detail: "" }
+        return workers
+      }
+      if (alive && !released && concourseRecord.turnInFlightOf(rec) && afterTurn) {
+        if (rec.parkRequestedAt == null) {
+          workers.set(rec.runnerId, { ...rec, parkRequestedAt: now, parkRequestedBy: by, parkRequestedReason: reason ?? rec.parkRequestedReason })
+        }
+        out = { outcome: "draining", runnerId: rec.runnerId, released: false, reason: "", detail: "" }
+        return workers
+      }
+      let ending = rec
+      if (!released) {
+        const intent = rec.parkIntent
+        ending = alive ? concourseRecord.intendPark(rec, token, by, reason, now) : concourseRecord.stampParked(rec, intent?.by ?? by, intent?.reason ?? reason, now)
+        workers.set(rec.runnerId, ending)
+      }
+      toEnd = ending
+      out = { outcome: "applied", runnerId: rec.runnerId, released, reason: "", detail: "" }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    return { outcome: "refused", runnerId: "", released: false, reason: "record-unavailable", detail: e.words }
+  }
+  const ending = toEnd
+  if (ending == null) {
+    return out
+  }
+  if (!roster.kill(ending.runnerId, "SIGTERM") && workerIdentity.workerPidAlive(ending)) {
+    try {
+      clearParkIntent(ending.runnerId, token)
+    } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+      screen.error(`[daemon] ${ending.runnerId}: its park intent was not cleared: ${e.words}`)
+    }
+    return { outcome: "refused", runnerId: "", released: false, reason: "no-kill-channel", detail: `worker ${ending.runnerId} has a live child (pid ${ending.pid ?? 0}) and no kill channel \u{2014} record left live` }
+  }
+  if (concourseRecord.isNewbornRecord(ending)) {
+    try {
+      settle.settleConcourseWorker(ending.runnerId)
+    } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+      screen.error(`[daemon] ${ending.runnerId}: the released newborn was not settled: ${e.words}`)
+    }
+  }
+  return out
+}
+
+function holderLeftWordsOf(sessionId: string, pid: int): string | null uses files, shell {
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.pid == pid)
+  return turnCut.holderStoppedAs(rec?.parkReason ?? rec?.parkIntent?.reason ?? rec?.parkRequestedReason)?.words
+}
+
+function nameParkRequestReason(runnerId: string, reason: string): bool uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let named = false
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = workers.get(runnerId)
+    if (rec == null || rec.endedAt != null || rec.parkedAt != null || rec.parkRequestedAt == null) {
+      return workers
+    }
+    workers.set(runnerId, { ...rec, parkRequestedReason: reason })
+    named = true
+    return workers
+  })
+  return named
+}
+
+function completeRequestedPark(runnerId: string): bool uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const standing = concourseStore.readSessionWorkers().get(runnerId)
+  if (standing == null || standing.endedAt != null || standing.parkedAt != null || standing.parkRequestedAt == null) {
+    return false
+  }
+  let completed = false
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = workers.get(runnerId)
+    if (rec == null || rec.endedAt != null || rec.parkedAt != null || rec.parkRequestedAt == null) {
+      return workers
+    }
+    if (stopOutranksPark(rec) || rec.parkIntent != null || workerIdentity.workerPidAlive(rec)) {
+      return workers
+    }
+    roster.kill(rec.runnerId, "SIGTERM")
+    workers.set(runnerId, concourseRecord.stampParked(rec, rec.parkRequestedBy ?? "daemon", rec.parkRequestedReason, now))
+    completed = true
+    return workers
+  })
+  return completed
+}
+
+function operatorTookSessionBack(sessionId: string): bool uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (standing == null || standing.parkRequestedAt == null) {
+    return false
+  }
+  let withdrawn = false
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = workers.values().find(r => r.sessionId == sessionId && r.endedAt == null)
+    const taken = rec == null ? null : concourseRecord.withdrawTerminalParkRequest(rec)
+    if (taken != null) {
+      workers.set(taken.runnerId, taken)
+      withdrawn = true
+    }
+    return workers
+  })
+  return withdrawn
+}
+
+function pendingParkRequests(): string[] uses files, shell {
+  return concourseStore.readSessionWorkers().values().filter(r => r.endedAt == null && r.parkedAt == null && r.parkRequestedAt != null && workerIdentity.workerPidAlive(r)).map(r => r.runnerId)
+}
+
+function parkAllConcourseSessions(by: string, reason: string | null, exceptFocusedByLiveTerminal: bool, afterTurn: bool): ConcourseParkAllReceipt uses files, shell, screen, network, clock, random, secrets {
+  let receipt: ConcourseParkAllReceipt = { parked: [], draining: [], released: [], skipped: [], refused: [] }
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt != null || rec.parkedAt != null) {
+      continue
+    }
+    if (rec.stoppedAt != null || rec.attachedAt != null) {
+      receipt.skipped.push(rec.runnerId)
+      continue
+    }
+    if (exceptFocusedByLiveTerminal && (concourseWindowHold.heldByThePhone(rec) || concourseFocus.terminalsFocusing(rec).some(terminal => terminal != by))) {
+      receipt.skipped.push(rec.runnerId)
+      continue
+    }
+    const out = parkConcourseSession(rec.sessionId, by, reason, afterTurn)
+    if (out.outcome == "applied") {
+      if (out.released) {
+        receipt.released.push(rec.runnerId)
+      } else {
+        receipt.parked.push(rec.runnerId)
+      }
+    } else if (out.outcome == "draining") {
+      receipt.draining.push(rec.runnerId)
+    } else if (out.outcome == "refused") {
+      receipt.refused.push(rec.runnerId)
+    }
+  }
+  return receipt
+}

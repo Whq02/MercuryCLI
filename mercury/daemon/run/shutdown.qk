@@ -3,10 +3,10 @@ type Stopped = { reaped: int, workers: rosterTypes.LiveWorkerFact[] }
 function stopVerb(reapWorkers: bool): Stopped uses files, shell, screen, network, clock, random, secrets {
   let workers: rosterTypes.LiveWorkerFact[] = []
   if (reapWorkers) {
-    for (const w of roster.liveWorkerFacts()) {
-      if (w.short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)) {
-        daemonLogStamp.say(`[daemon] ${w.short} is not parked: ${cli.notBuilt("parking every active session at stop", "daemon/concourse-workers/park")}`)
-      }
+    const live = roster.liveWorkerFacts()
+    const parked = park.parkAllConcourseSessions("daemon:stop", "parked \u{2014} the daemon was stopped", false, false)
+    daemonLogStamp.say(`[daemon] stop parks every active session: parked ${parked.parked.length}, released ${parked.released.length} newborn(s), skipped ${parked.skipped.length}${parked.refused.length > 0 ? `, refused ${parked.refused.join(", ")}` : ""}`)
+    for (const w of live) {
       if (roster.kill(w.short, "SIGTERM")) {
         workers.push(w)
       }

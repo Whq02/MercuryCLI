@@ -6,19 +6,54 @@ function passOwnership(next: int) uses files, shell {
   }
 }
 
+const TURN_CUT_SETTLE_MS = 8000
+const SESSIONS_SAY_WHAT_RUNS_WITHIN_MS = 3000
+
 function whatNoWindowHolds(left: concourseWindowHold.OpenWindow | null, everything: bool, gone: int | null): concourseRecord.ConcourseWorkerRecordV1[] uses files, shell {
   const windows = concourseWindowHold.openWindows(gone)
-  return concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null && rec.parkedAt == null && rec.stoppedAt == null && (everything || concourseWindowHold.heldByThatWindow(rec, left)) && !concourseWindowHold.heldByAWindow(rec, windows, gone))
+  return concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null && rec.parkedAt == null && !park.parkingThisRunner(rec) && rec.stoppedAt == null && (everything || concourseWindowHold.heldByThatWindow(rec, left)) && !concourseWindowHold.heldByAWindow(rec, windows, gone))
 }
 
-function stopWhatNoWindowHolds(left: concourseWindowHold.OpenWindow | null, everything: bool, gone: int | null) uses files, shell, screen, clock {
-  for (const rec of whatNoWindowHolds(left, everything, gone)) {
-    daemonLogStamp.say(`[daemon] ${rec.runnerId} is not parked: ${cli.notBuilt("parking a session no window holds", "daemon/concourse-workers/park")}`)
+function stillToPark(shorts: string[]): concourseRecord.ConcourseWorkerRecordV1[] uses files, shell {
+  return concourseStore.readSessionWorkers().values().filter(rec => shorts.includes(rec.runnerId) && rec.endedAt == null && rec.parkedAt == null && rec.parkRequestedAt != null)
+}
+
+function cutTurn(runnerId: string, stopped: string) uses files, shell, screen, clock {
+  try {
+    if (!park.nameParkRequestReason(runnerId, stopped)) {
+      return
+    }
+    let hard: Map<string, json.Value> = new Map()
+    hard.set("hard", { kind: "bool", bool: true })
+    runnerConnection.request(runnerId, sessionVerbs.runnerName("interrupt"), { kind: "map", map: hard }, null)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread | peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
+    return
   }
 }
 
-function settleAfterAWindow(gone: int | null, signal: string) uses files, shell, screen, clock {
-  stopWhatNoWindowHolds(concourseWindowHold.recordedWindow(gone), false, gone)
+function stopWhatNoWindowHolds(by: string, left: concourseWindowHold.OpenWindow | null, everything: bool, gone: int | null, holder: turnCut.HolderThatLeft) uses files, shell, screen, network, clock, random, secrets {
+  let shorts: string[] = []
+  for (const rec of whatNoWindowHolds(left, everything, gone)) {
+    const work = concourseWindowHold.workOfASessionNow(rec, SESSIONS_SAY_WHAT_RUNS_WITHIN_MS)
+    const parked = park.parkConcourseSession(rec.sessionId, by, work == "nothing" ? null : holder.stopped, true)
+    if (parked.outcome != "draining") {
+      continue
+    }
+    cutTurn(rec.runnerId, holder.stopped)
+    shorts.push(rec.runnerId)
+  }
+  const until = clock.now() + TURN_CUT_SETTLE_MS
+  while (shorts.length > 0 && stillToPark(shorts).length > 0 && clock.now() < until) {
+    clock.sleep(100)
+  }
+  for (const rec of stillToPark(shorts)) {
+    const ended = park.parkConcourseSession(rec.sessionId, by, holder.stopped, false)
+    daemonLogStamp.say(`[daemon] ${rec.runnerId} did not end its turn when asked \u{2014} ${ended.outcome == "applied" ? "its runner is ended and it parks" : ended.outcome}`)
+  }
+}
+
+function settleAfterAWindow(gone: int | null, signal: string, by: string) uses files, shell, screen, network, clock, random, secrets {
+  stopWhatNoWindowHolds(by, concourseWindowHold.recordedWindow(gone), false, gone, turnCut.WINDOW_CLOSED)
   if (daemonRunState.isShuttingDown()) {
     return
   }
@@ -28,7 +63,7 @@ function settleAfterAWindow(gone: int | null, signal: string) uses files, shell,
   }
   const open = concourseWindowHold.openWindows(gone)
   if (open.length == 0) {
-    stopWhatNoWindowHolds(null, true, gone)
+    stopWhatNoWindowHolds(by, null, true, gone, turnCut.WINDOW_CLOSED)
   }
   const next = concourseFocus.nextLiveCockpitOwner(gone) ?? open.at(0)?.pid
   if (next != null) {
@@ -40,8 +75,11 @@ function settleAfterAWindow(gone: int | null, signal: string) uses files, shell,
   daemonRunState.askToLeave(signal)
 }
 
-function windowLeaves(by: string) uses files, shell, screen, clock {
-  settleAfterAWindow(concourseRecord.stampedTerminalPid(by), "window-left")
+function windowLeaves(by: string) uses files, shell, screen, network, clock, random, secrets {
+  settleAfterAWindow(concourseRecord.stampedTerminalPid(by), "window-left", by)
+  if (!daemonRunState.isShuttingDown()) {
+    park.parkAllConcourseSessions(by, null, true, true)
+  }
 }
 
 function sessionlessBeat(now: int) uses files, shell, screen, clock {
