@@ -23,7 +23,7 @@ function parse(text: string): Value fails BadJson {
     if (naming) {
       const start = at
       names[top] = c == 34 ? quoted(text, at) : ""
-      if (c != 34 || open[top].map.has(names[top])) {
+      if (c != 34) {
         fail BadJson { at: start }
       }
       if (next(text, at) != 58) {
