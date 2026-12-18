@@ -12,6 +12,8 @@ type Notification = {
   usage: Usage,
   toolUseId: string,
   outputFile: string,
+  worktreePath: string,
+  worktreeBranch: string,
   envelopeBlock: string,
   structuredBlock: string,
   stopReason: string,
@@ -24,7 +26,23 @@ function crewmateNotification(n: Notification): string {
   const tool = n.toolUseId == "" ? "" : `\n${crewFrames.crewElement("tool-use-id", n.toolUseId)}`
   const result = n.finalMessage == "" ? "" : `\n${crewFrames.crewElement("result", crewFrames.proseForCaller(cutOutput.cutForModel(n.finalMessage, CREWMATE_RESULT_CAP_CHARS, CREWMATE_RESULT_HEAD_SHARE, "")))}`
   const usage = `\n${crewFrames.crewElement("usage", `${crewFrames.crewElement("total_tokens", `${n.usage.totalTokens}`)}${crewFrames.crewElement("tool_uses", `${n.usage.toolUses}`)}${crewFrames.crewElement("duration_ms", `${n.usage.durationMs}`)}`)}`
+  const leftover = n.worktreePath == "" ? null : crewWorktreeReminder.crewWorktreeLeftoverNoted(n.worktreePath)
+  let lane = ""
+  if (n.worktreePath != "") {
+    let parts = [crewFrames.crewElement("worktreePath", crewFrames.proseForCaller(n.worktreePath))]
+    if (n.worktreeBranch != "") {
+      parts.push(crewFrames.crewElement("worktreeBranch", crewFrames.proseForCaller(n.worktreeBranch)))
+    }
+    const head = leftover == null ? null : leftover.head
+    if (head != null) {
+      parts.push(crewFrames.crewElement("worktreeHead", crewFrames.proseForCaller(head)))
+    }
+    if (leftover != null) {
+      parts.push(crewFrames.crewElement("worktreeState", crewFrames.proseForCaller(leftover.detail)))
+    }
+    lane = `\n${crewFrames.crewElement("worktree", parts.join(""))}`
+  }
   const lastCalls = n.lastCalls.length == 0 ? "" : `\n${crewFrames.crewElement("last_tool_calls", `\n${crewFrames.proseForCaller(n.lastCalls.join("\n"))}\n`)}`
   const envelope = n.envelopeBlock == "" ? "" : `\n${n.envelopeBlock}`
-  return `<task-notification>\n${crewFrames.crewElement("task-id", n.taskId)}${tool}\n${crewFrames.crewElement("output-file", n.outputFile)}\n${crewFrames.crewElement("status", n.statusWord == "" ? n.status : n.statusWord)}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(summary))}${n.structuredBlock == "" ? "" : `\n${n.structuredBlock}`}${result}${usage}${lastCalls}${envelope}\n</task-notification>`
+  return `<task-notification>\n${crewFrames.crewElement("task-id", n.taskId)}${tool}\n${crewFrames.crewElement("output-file", n.outputFile)}\n${crewFrames.crewElement("status", n.statusWord == "" ? n.status : n.statusWord)}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(summary))}${n.structuredBlock == "" ? "" : `\n${n.structuredBlock}`}${result}${usage}${lane}${lastCalls}${envelope}\n</task-notification>`
 }

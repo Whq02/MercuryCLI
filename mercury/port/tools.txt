@@ -276,3 +276,5 @@ src/tools/shell/prompt.ts -> mercury/tools/shell/BashTool.qk (folded: its words 
 src/tools/shell/maxOutputChars.ts -> mercury/tools/shell/BashTool.qk (folded: the schema check is toolErrors')
 src/tools/shell/call.ts -> mercury/tools/shell/shellCall.qk (the web-content notice waits on platform/shell/bash/ast; the result redactor on platform/secrets' createShellResultRedactor)
 src/tools/kit/sessionEnvNotice.ts -> mercury/tools/kit/sessionEnvNotice.qk
+src/tools/crewmate/frozenWorktreeNotice.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/worktreePrepareNotice.ts -> mercury/prompts.qk (folded)

@@ -2,7 +2,7 @@ const RESULT_WHOLE_CHARS = 100000
 
 type Launched = { agentId: string, agentName: string, modelNote: string, outputFile: string, canReadOutputFile: bool, backgroundReason: string }
 
-type Finished = { status: "completed" | "failed", oneShot: bool, agentId: string, prompt: string, content: string, error: string, totalTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, structuredBlock: string, lastCalls: string[] }
+type Finished = { status: "completed" | "failed", oneShot: bool, agentId: string, prompt: string, content: string, error: string, totalTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, structuredBlock: string, kept: string, lastCalls: string[] }
 
 function continuationHint(agentId: string, name: string): string {
   return prompts.crewmateContinuationHint(agentId, name)
@@ -36,11 +36,17 @@ function finishedPart(callId: string, f: Finished): dialog.Part {
   let trailer: string[] = []
   if (failed) {
     trailer = [crewFrames.proseForCaller(prompts.crewmateExecutionFailed(f.error == "" ? prompts.UNKNOWN_ERROR : f.error)), prompts.CREWMATE_PARTIAL_WORK, continuationHint(f.agentId, "")]
+    if (f.kept != "") {
+      trailer.push(crewFrames.proseForCaller(f.kept))
+    }
     if (f.lastCalls.length > 0) {
       trailer.push(crewFrames.proseForCaller(prompts.crewmateLastCalls(f.lastCalls)))
     }
   } else {
     trailer = [continuationHint(f.agentId, "")]
+    if (f.kept != "") {
+      trailer.push(crewFrames.proseForCaller(f.kept))
+    }
   }
   trailer.push(usageBlock(f))
   const whole = !failed && f.content != "" && f.content.length <= RESULT_WHOLE_CHARS
