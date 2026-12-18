@@ -247,6 +247,9 @@ door function line(id: int, fd: int): string | null uses network fails TimedOut 
   let cut = parked.cut
   let got = linecut.take(cut)
   const live = parked.live
+  if (live == null && got == null) {
+    got = linecut.rest(cut)
+  }
   if (live == null || got != null) {
     lodge(id, live, cut)
     return got
