@@ -497,3 +497,4 @@ src/models/sign-in/slot/kiro/management.ts -> mercury/models/sign-in/slot/kiro/k
 src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/slotRoster.qk (each sign-in's flows by id, apart from signInList's data so the families and wires that read the list carry no flow)
 src/models/sign-in/flow-cards/compatCardWords.ts -> mercury/models/sign-in/flow-cards/compatCardWords.qk (adding an endpoint; the key host card's address legs and the endpoint remove rows wait)
 src/models/sign-in/flow-cards/CompatAddConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the add level; the first screen's Logins still names it waiting)
+src/models/hosting/vendors/http.ts -> mercury/models/hosting/vendors/hostHttp.qk (a vendor decodes the json.Value request returns itself, in place of a zod schema; a request runs to its 30 s deadline with no abort signal)
