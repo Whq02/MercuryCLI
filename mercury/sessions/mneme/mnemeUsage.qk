@@ -89,3 +89,157 @@ function formatTextSize(chars: int): string {
   const tenths = (chars + 50) / 100
   return tenths % 10 == 0 ? `${tenths / 10}k` : `${tenths / 10}.${tenths % 10}k`
 }
+
+type PinOutcome = { ok: bool, pinned: int }
+
+function publishLibraryFile(path: string, content: string) uses files {
+  ledger.ensured(paths.dirname(gitRoot.style(), path))
+  files.write(path, content) catch {
+    return
+  }
+}
+
+function pinValue(pin: PinRecord): json.Value {
+  let row: Map<string, json.Value> = new Map()
+  row.set("seq", pin.seq)
+  row.set("at", pin.at)
+  if (pin.asked ?? false) {
+    row.set("asked", true)
+  }
+  const applies = pin.applicability
+  if (applies != null) {
+    const shaped = json.parse(json.stringify(applies)) catch {
+      return entryCodec.value(row)
+    }
+    row.set("applicability", shaped)
+  }
+  return entryCodec.value(row)
+}
+
+function writePins(pins: PinRecord[], dir: string) uses files {
+  let file: Map<string, json.Value> = new Map()
+  file.set("version", 1)
+  file.set("pins", entryCodec.list(pins.map(pinValue)))
+  publishLibraryFile(paths.join(gitRoot.style(), dir, "pins.json"), spaced(entryCodec.value(file), ""))
+}
+
+function isPinned(seq: int, dir: string): bool uses files {
+  return readPins(dir).some(p => p.seq == seq)
+}
+
+function pinFact(seq: int, dir: string, now: int, asked: bool, applicability: memoryApplicability.MemoryApplicability | null): PinOutcome uses files {
+  let pins = readPins(dir)
+  for (let i = 0; i < pins.length; i += 1) {
+    if (pins[i].seq != seq) {
+      continue
+    }
+    let existing = pins[i]
+    const changed = applicability != null || (asked && !(existing.asked ?? false))
+    if (applicability != null) {
+      existing.applicability = applicability
+    }
+    if (asked) {
+      existing.asked = true
+    }
+    pins[i] = existing
+    if (changed) {
+      writePins(pins, dir)
+    }
+    return { ok: true, pinned: pins.length }
+  }
+  let pin: PinRecord = { seq, at: mnemeFootnotes.iso(now) }
+  if (asked) {
+    pin.asked = true
+  }
+  if (applicability != null) {
+    pin.applicability = applicability
+  }
+  pins.push(pin)
+  writePins(pins, dir)
+  return { ok: true, pinned: pins.length }
+}
+
+function unpinFact(seq: int, dir: string): PinOutcome uses files {
+  const pins = readPins(dir)
+  const kept = pins.filter(p => p.seq != seq)
+  if (kept.length != pins.length) {
+    writePins(kept, dir)
+  }
+  return { ok: true, pinned: kept.length }
+}
+
+function movePin(fromSeq: int, toSeq: int, dir: string, asked: bool): bool uses files {
+  const pins = readPins(dir)
+  const from = pins.find(p => p.seq == fromSeq)
+  if (from == null) {
+    return false
+  }
+  const already = pins.find(p => p.seq == toSeq)
+  const keepAsked = (from.asked ?? false) || (already != null && (already.asked ?? false)) || asked
+  let kept: PinRecord[] = []
+  for (const pin of pins) {
+    if (pin.seq == fromSeq) {
+      let moved: PinRecord = { ...pin, seq: toSeq }
+      if (keepAsked) {
+        moved.asked = true
+      }
+      kept.push(moved)
+    } else if (pin.seq != toSeq) {
+      kept.push(pin)
+    }
+  }
+  writePins(kept, dir)
+  return true
+}
+
+function bumpUsage(seqs: int[], dir: string, now: int, opened: bool) uses files {
+  let distinct: int[] = []
+  for (const seq of seqs) {
+    if (seq > 0 && !distinct.includes(seq)) {
+      distinct.push(seq)
+    }
+  }
+  if (distinct.length == 0) {
+    return
+  }
+  const usage = readUsage(dir)
+  const stamp = mnemeFootnotes.iso(now)
+  let rows: Map<string, json.Value> = new Map()
+  for (const key of usage.keys()) {
+    const row = usage.get(key)
+    if (row != null) {
+      rows.set(key, usageValue(row))
+    }
+  }
+  for (const seq of distinct) {
+    const prior = usage.get(String(seq))
+    const last = prior != null && prior.last > stamp ? prior.last : stamp
+    rows.set(String(seq), usageValue({ last, count: (prior == null ? 0 : prior.count) + (opened ? 1 : 0) }))
+  }
+  let file: Map<string, json.Value> = new Map()
+  file.set("version", 1)
+  file.set("rows", entryCodec.value(rows))
+  publishLibraryFile(paths.join(gitRoot.style(), dir, "usage.json"), json.stringify(entryCodec.value(file)))
+}
+
+function usageValue(row: UsageRecord): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("last", row.last)
+  out.set("count", row.count)
+  return entryCodec.value(out)
+}
+
+function spaced(v: json.Value, indent: string): string {
+  if (v != null && v.kind == "list" && v.list.length > 0) {
+    return `[\n${v.list.map(item => `${indent} ${spaced(item, `${indent} `)}`).join(",\n")}\n${indent}]`
+  }
+  const row = entryCodec.object(v)
+  if (row != null && row.size > 0) {
+    let items: string[] = []
+    for (const [k, item] of row) {
+      items.push(`${indent} ${json.stringify(k)}: ${spaced(item, `${indent} `)}`)
+    }
+    return `{\n${items.join(",\n")}\n${indent}}`
+  }
+  return json.stringify(v)
+}
