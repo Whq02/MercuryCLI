@@ -1,0 +1,7 @@
+function openrouterCachesDeveloperInput(model: string): bool {
+  return model.startsWith("openai/") && gptPins.gptDisplayPin(model.slice(7))?.promptCache?.instructions == "after-input"
+}
+
+function openrouterResponsesCache(model: string): bool {
+  return model.startsWith("anthropic/")
+}

@@ -563,6 +563,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "zai") {
     return providerUsageZai.zaiUsageView()
   }
+  if (provider == "openrouter") {
+    return providerUsageOpenrouter.openrouterUsageView()
+  }
   if (provider == "together" || provider == "cohere") {
     return providerUsageTogether.togetherUsageView(provider)
   }

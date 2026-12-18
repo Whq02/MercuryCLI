@@ -1,0 +1,27 @@
+function openrouterProviderObject(setting: json.Value): json.Value {
+  let provider: Map<string, json.Value> = new Map()
+  const data = wirecore.text(setting, "dataCollection")
+  if (data == "" || data == "deny") {
+    provider.set("data_collection", "deny")
+  }
+  const required = wirecore.at(setting, "requireParameters")
+  if (required == null || required.kind != "bool" || required.bool) {
+    provider.set("require_parameters", true)
+  }
+  const fallbacks = wirecore.at(setting, "allowFallbacks")
+  if (fallbacks != null && fallbacks.kind == "bool" && !fallbacks.bool) {
+    provider.set("allow_fallbacks", false)
+  }
+  const retention = wirecore.at(setting, "zeroDataRetention")
+  if (retention != null && retention.kind == "bool" && retention.bool) {
+    provider.set("zdr", true)
+  }
+  return provider.size == 0 ? null : provider
+}
+
+function openrouterRoutingPolicy(): json.Value uses files, shell {
+  const read = settings.getInitialSettings() catch {
+    return openrouterProviderObject(null)
+  }
+  return openrouterProviderObject(wirecore.at(wirecore.at(read, "routing"), "openrouter"))
+}

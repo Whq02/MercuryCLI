@@ -1,0 +1,132 @@
+const OPENROUTER_ROUTING_NOTE = " \u{2014} no OpenRouter endpoint met your routing policy; /config \u{2192} OpenRouter routing policy widens it"
+
+function listedRow(id: string): compatRoadCatalogue.Live | null {
+  const wanted = id.trim().toLowerCase()
+  return compatRoadCatalogue.kept("openrouter").find(row => row.id.toLowerCase() == wanted)
+}
+
+function openrouterEfforts(id: string): string[] {
+  const row = listedRow(id)
+  if (row == null) {
+    return []
+  }
+  const stated = row.efforts
+  if (stated != null) {
+    return stated
+  }
+  return (row.supportedParameters ?? []).includes("reasoning") ? compatWire.OPENROUTER_REASONING_EFFORTS : []
+}
+
+function openrouterImages(id: string): bool {
+  const row = listedRow(id)
+  return row == null || (row.inputModalities ?? []).includes("image")
+}
+
+function untagged(id: string): string {
+  const open = id.lastIndexOf("[")
+  if (open < 0 || !id.endsWith("]")) {
+    return id
+  }
+  const tag = id.slice(open + 1, id.length - 1).toLowerCase()
+  const counted = tag.endsWith("m") && tag.length > 1 && tag.slice(0, tag.length - 1).split("").every(c => c >= "0" && c <= "9")
+  return counted || tag == "served" ? id.slice(0, open) : id
+}
+
+function openrouterWireId(id: string): string {
+  return id.trim()
+}
+
+function openrouterAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict {
+  const models = snapshot?.models ?? []
+  if (models.length == 0) {
+    return { refusal: "", kind: "", model: asked }
+  }
+  const hit = (candidate: string): string | null => {
+    const wanted = candidate.trim().toLowerCase()
+    return models.find(row => row.id.toLowerCase() == wanted)?.id
+  }
+  const direct = hit(asked)
+  if (direct != null) {
+    return { refusal: "", kind: "", model: direct }
+  }
+  const segments = asked.split("/")
+  const devendored = segments.length >= 3 ? segments.slice(1).join("/") : null
+  for (const candidate of [untagged(asked) != asked ? untagged(asked) : null, devendored, devendored == null ? null : untagged(devendored)]) {
+    if (candidate == null || candidate == asked) {
+      continue
+    }
+    const found = hit(candidate)
+    if (found != null) {
+      return { refusal: "", kind: "", model: found }
+    }
+  }
+  return { refusal: "", kind: "", model: asked }
+}
+
+function buildOpenrouterExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  let extras = compatWire.openrouterExtras(args, openrouterEfforts(args.wireModel))
+  if (args.policy != null) {
+    extras.set("provider", args.policy)
+  }
+  if (args.conversationKey != "") {
+    extras.set("session_id", cacheDomain.mintConversationCacheKey(args.conversationKey))
+  }
+  extras.set("prompt_cache_key", args.cacheDomainKey)
+  return extras
+}
+
+function openrouterHeaders(_conversationKey: string): Map<string, string> {
+  let headers: Map<string, string> = new Map()
+  headers.set("HTTP-Referer", "https://mercury-cli.ai")
+  headers.set("X-Title", "Mercury CLI")
+  return headers
+}
+
+function openrouterPolicyFaultNote(fault: dialog.Fault): string uses files, shell {
+  const lowered = fault.message.toLowerCase()
+  const named = lowered.includes("no available provider") || lowered.includes("no available model provider")
+  return fault.status == 503 && named && openrouterRoutingPolicy.openrouterRoutingPolicy() != null ? OPENROUTER_ROUTING_NOTE : ""
+}
+
+function openrouterRemedy(): compatChatCallModel.Remedy | null {
+  return { auth: openrouterAccounts.OPENROUTER_AUTH_REMEDY, billing: "the OpenRouter account has insufficient credits \u{2014} add credits, then retry; /model picks another model meanwhile." }
+}
+
+function liveOf(model: openrouterCatalogue.OpenrouterLiveModel): compatRoadCatalogue.Live {
+  const stated = model.reasoning?.supportedEfforts
+  let efforts: string[] | null = null
+  if (stated != null) {
+    efforts = stated.filter(level => compatWire.OPENROUTER_REASONING_EFFORTS.includes(level))
+  }
+  return { id: model.id, created: model.createdAtS ?? 0, displayName: model.name, contextWindow: model.contextLength, outputMax: model.maxCompletionTokens, efforts, defaultEffort: model.reasoning?.defaultEffort, supportedParameters: model.supportedParameters, inputModalities: model.inputModalities, deprecation: model.expirationDate }
+}
+
+function decodeOpenrouterRow(raw: json.Value): compatRoadCatalogue.Live | null {
+  const model = openrouterCatalogue.decodeModel(raw)
+  return model == null ? null : liveOf(model)
+}
+
+function openrouterRow(model: compatRoadCatalogue.Live, _fetchedAtMs: int): compatRoadCatalogue.Row {
+  return { id: model.id, displayName: model.displayName ?? model.id, observedAt: "", contextWindow: model.contextWindow, listedLive: true }
+}
+
+function openrouterList(_signed: compatRoadCatalogue.ListRoad | null): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+  const key = openrouterAccounts.resolveOpenrouterApiKey()
+  if (key == null) {
+    return { models: [], tally: 0, error: "no credential attached", status: 0 }
+  }
+  const fetched = openrouterCatalogue.fetchOpenrouterLiveModels(openrouterAccounts.openrouterApiBase(), key.key)
+  if (fetched.error != "") {
+    return { models: [], tally: 0, error: fetched.error, status: fetched.error.includes("refused the credential") ? 401 : 0 }
+  }
+  return { models: fetched.models.map(model => liveOf(model)), tally: 0, error: "", status: 200 }
+}
+
+function openrouterSeen(headers: Map<string, string>, status: int, _stated: string, _key: string, _url: string, now: int) uses files, shell, network, clock, secrets {
+  openrouterUsageState.recordOpenrouterRateHeaders(headers, now)
+  if (status >= 200 && status < 300) {
+    openrouterUsageState.clearOpenrouterUsageLimit()
+    openrouterAccounts.clearOpenrouterKeyRefusal(openrouterAccounts.resolveOpenrouterApiKey())
+  }
+  openrouterUsageState.refreshOpenrouterKeyUsage(status == 429, now)
+}

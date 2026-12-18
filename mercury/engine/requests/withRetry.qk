@@ -109,6 +109,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     return reply
   }
   if (target.wire == "anthropic" && fault != null && fault.kind != "cut_off" && !overflowed(target, fault)) {
+    if ((fault.status ?? 0) == 429) {
+      catalogueOnDemand.readCataloguesForOtherFamilies("anthropic")
+    }
     anthropicLimits.extractQuotaStatusFromError(fault, clock.now())
     reply.fault = { ...fault, message: apiErrorRows.getAssistantMessageFromError(fault, request.model, processState.getIsNonInteractiveSession(), clock.now()).content }
     return reply
@@ -175,15 +178,34 @@ function refusalWords(target: route.Target, model: string): string uses shell, r
 }
 
 function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
-  const sent = wireParams.wireParamsFor(target, request, road, true)
+  const sent = wireParams.wireParamsFor(target, request, road, true, false)
   const started = clock.now()
   const reply = compatChatCallModel.observed(target, readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road, tries), clock.now())
   streamEvents.observeStreamEnd(sent.cacheRequest, reply, sent.turnOwning, sent.prefixKey)
   sessionCost.recordReply(request.model, reply, started)
+  const ask = request.strictTool
+  if (ask != null && target.wire == "anthropic") {
+    const seat = request.seat ?? ""
+    const flagged = strictTools.carriesStrictTool(sent.request.tools)
+    const firstParty = providers.isFirstPartyAnthropicBaseUrl()
+    const refused = reply.fault
+    if (refused == null || ((refused.status ?? 0) == 0 && (reply.headers?.size ?? 0) > 0)) {
+      strictTools.noteStrictAccepted(ask, seat, flagged, firstParty)
+    } else if (reply.parts.length == 0 && !crew.halted(seat) && strictTools.strictResendOwed(ask, seat, flagged, refused, firstParty)) {
+      debugLog.logForDebugging(`strict tool arguments: the request that carried the flag was refused (${refused.message}); it goes out once more without the flag and its header`, "warn")
+      const plainWire = wireParams.wireParamsFor(target, request, road, true, true)
+      const resent = clock.now()
+      const second = readStream.attempt(target, plainWire.request, show, account, typed, road, tries)
+      streamEvents.observeStreamEnd(plainWire.cacheRequest, second, plainWire.turnOwning, plainWire.prefixKey)
+      sessionCost.recordReply(request.model, second, resent)
+      strictTools.noteStrictResend(ask, seat, request.model, refused, second.fault)
+      return second
+    }
+  }
   if (reply.parts.length > 0 || crew.halted(request.seat ?? "") || !thinkingDisplay.thinkingSummaryRefusedBy(sent.display, reply.fault)) {
     return reply
   }
-  const again = wireParams.wireParamsFor(target, request, road, false)
+  const again = wireParams.wireParamsFor(target, request, road, false, false)
   const restarted = clock.now()
   const plain = readStream.attempt(target, again.request, show, account, typed, road, tries)
   streamEvents.observeStreamEnd(again.cacheRequest, plain, again.turnOwning, again.prefixKey)

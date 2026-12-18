@@ -254,7 +254,7 @@ src/models/roads/nous/nousCatalogue.ts -> mercury/models/roads/nous/nousCatalogu
 src/models/roads/nous/nousCallModel.ts -> mercury/models/roads/nous/nousCallModel.qk
 src/models/roads/nous/nousAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/openrouter/openrouterLogin.ts -> mercury/models/roads/openrouter/openrouterLogin.qk
-src/models/roads/openrouter/openrouterUsageState.ts -> mercury/models/roads/openrouter/openrouterUsageState.qk (the key probe and payload; the observed read waits on openrouter's request auth)
+src/models/roads/openrouter/openrouterUsageState.ts -> mercury/models/roads/openrouter/openrouterUsageState.qk
 src/models/roads/providerKeyCommand.ts -> mercury/models/roads/providerKeyCommand.qk
 src/models/sign-in/account-ledger/providerSecrets.ts -> mercury/models/sign-in/account-ledger/providerSecrets.qk (familyHoldsStoredKey; stored keys live behind the secrets door)
 src/models/roads/huggingface/huggingfaceCatalogue.ts -> mercury/models/roads/huggingface/huggingfaceCatalogue.qk
@@ -372,3 +372,18 @@ src/models/roads/mistral/mistralCallModel.ts -> mercury/models/roads/mistral/mis
 src/models/roads/zai/zaiUsageState.ts -> mercury/models/roads/zai/zaiUsageState.qk
 src/models/roads/provider-usage/zai.ts -> mercury/models/roads/provider-usage/providerUsageZai.qk (zaiAccountFacts is zaiCatalogue.zaiPlan)
 src/models/roads/zen/zenResponsesTransport.ts -> mercury/models/roads/zen/zenResponsesTransport.qk (the system text: a developer message and the session reminder before the input on an after-input model, else instructions; the body and the replayed items are wires/responses.qk's proxy family)
+src/models/roads/toolRules.ts -> mercury/models/roads/toolRules.qk (settlesOnCall on a Gemini plan sign-in fails NotYet until the Gemini road's accounts are in; the named-choice verdict rides SettledChoice.why instead of a report callback)
+src/models/roads/anthropic/strictTools.ts -> mercury/models/roads/anthropic/strictTools.qk (an ask's held flag, sent counts and resend live in door memory keyed by seat and tool; strictReport reads them for the crewmate's result file)
+src/models/roads/anthropic/anthropicWire.ts -> mercury/wires/anthropic.qk (folded: the body these types describe is written there; output_config.format and tool_choice wait for a request that asks them)
+src/models/roads/anthropic/connectorText.ts -> mercury/wires/anthropic.qk (folded: a type in the block union the wire reads)
+src/models/roads/anthropic/anthropicBilling.ts -> mercury/screen/messages/AssistantTextMessage.qk (folded: ANTHROPIC_BILLING_PAGE)
+src/models/roads/anthropic/index.ts -> not needed: re-exports
+src/models/roads/anthropic/signInRoad.ts -> mercury/signin.qk (folded: a signed-in Claude road is the anthropicClient.Road of kind claude that signin.road gives when no key is typed)
+src/models/roads/anthropic/anthropicStream.ts -> mercury/transport/driver.qk (folded with mercury/wires/anthropic.qk: the SSE frames are read there and an error event is a fault)
+src/models/roads/anthropic/stream-core/requestFailed.ts -> mercury/engine/requests/withRetry.qk (folded: the refusal words from apiErrorRows.getAssistantMessageFromError, and a 429 reads the other families' catalogues first)
+src/models/roads/openrouter/openrouterAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/openrouter/openrouterCallModel.ts -> mercury/models/roads/openrouter/openrouterCallModel.qk (a refused key is marked by the /key read every response triggers)
+src/models/roads/openrouter/openrouterRoutingPolicy.ts -> mercury/models/roads/openrouter/openrouterRoutingPolicy.qk
+src/models/roads/openrouter/openrouterCache.ts -> mercury/models/roads/openrouter/openrouterCache.qk (the Responses cache mark; the chat road's cache marks wait, that road is taken only when no tool is deferred)
+src/models/roads/openrouter/openrouterResponsesTransport.ts -> mercury/models/roads/openrouter/openrouterResponsesTransport.qk (the system text) and mercury/wires/responses.qk (the body; the reissue without encrypted reasoning from several upstreams waits)
+src/models/roads/provider-usage/openrouter.ts -> mercury/models/roads/provider-usage/providerUsageOpenrouter.qk (a stated rate wall stands until a 2xx clears it; whether its reset has passed is the reader's to judge)
