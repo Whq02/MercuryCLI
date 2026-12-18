@@ -1,0 +1,256 @@
+type SignInOutcome = "connected" | "refused" | "mismatch" | "exchange-failed" | "unsaved" | "late" | "in-progress"
+
+type SignInRoadKind = "sign-in" | "mcp-oauth"
+
+type SignInNextStep = { beforeCommand: string, command?: string, afterCommand?: string }
+
+type SignInPageLook = { band: string, bandDeep: string }
+
+type SignInPageInput = {
+  roadKind: SignInRoadKind,
+  look: SignInPageLook | null,
+  providerName: string,
+  authorityName?: string,
+  accountLabel?: string,
+  planBadge?: string,
+  outcome: SignInOutcome,
+  reasonCode?: string,
+  reasonDetail?: string,
+  effect?: string,
+  terminalStatus?: string,
+  credentialsSaved?: bool,
+  upstream?: bool,
+  nextStep?: SignInNextStep,
+}
+
+type SignInPageResponse = { status: int, headers: Map<string, string>, body: string }
+
+type OutcomeFace = { word: string, tone: string, alert: bool, icon: string, status: int }
+
+const SHARED_HEADERS: Map<string, string> = { "Cache-Control": "no-store, max-age=0", Pragma: "no-cache", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY" }
+
+const MISMATCH_CODE = "state_mismatch"
+const MISMATCH_DETAIL = "The callback state token was missing or came from an older attempt."
+const UNSAVED_DETAIL = "The credentials could not be saved."
+const REASON_CODE_SHAPE = regex.compile("^[A-Za-z0-9._:-]{1,64}$", "")
+const ADDRESS = regex.compile("[a-z][a-z0-9+.-]*:\\/\\/\\S*", "i")
+const BLANKS = regex.compile("\\s+", "")
+const HEX_COLOUR = regex.compile("^#[0-9a-f]{6}$", "i")
+const SIGN_IN_WORD = regex.compile("\\b([Ss])ign-in\\b", "")
+const LEADING_PUNCTUATION = regex.compile("^[.,;:!?)]", "")
+
+function signInSharedHeaders(): Map<string, string> {
+  return SHARED_HEADERS
+}
+
+function pageHeaders(): Map<string, string> {
+  let headers: Map<string, string> = { "Content-Type": "text/html; charset=utf-8" }
+  for (const [name, value] of SHARED_HEADERS) {
+    headers.set(name, value)
+  }
+  headers.set("Cross-Origin-Opener-Policy", "same-origin")
+  headers.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+  return headers
+}
+
+function icon(name: string): string {
+  return signInPageArt.SIGN_IN_PAGE_ICONS.get(name) ?? ""
+}
+
+function faceOf(outcome: SignInOutcome): OutcomeFace {
+  switch (outcome) {
+    case "connected": return { word: "Connected", tone: "t-ok", alert: false, icon: icon("check"), status: 200 }
+    case "refused": return { word: "Refused", tone: "t-err", alert: true, icon: icon("cross"), status: 400 }
+    case "mismatch": return { word: "State mismatch", tone: "t-warn", alert: true, icon: icon("warning"), status: 400 }
+    case "exchange-failed": return { word: "Sign-in failed", tone: "t-err", alert: true, icon: icon("cross"), status: 400 }
+    case "unsaved": return { word: "Sign-in failed", tone: "t-err", alert: true, icon: icon("cross"), status: 500 }
+    case "late": return { word: "Sign-in ended", tone: "t-warn", alert: false, icon: icon("clock"), status: 410 }
+  }
+  return { word: "In progress", tone: "t-warn", alert: false, icon: icon("arc"), status: 409 }
+}
+
+function plain(value: string | null, limit: int): string {
+  if (value == null) {
+    return ""
+  }
+  let spaced = ""
+  for (const ch of value) {
+    const point = ch.codePointAt(0)
+    spaced += point < 32 || point == 127 ? " " : ch
+  }
+  const collapsed = regex.replace(BLANKS, regex.replace(ADDRESS, spaced, " "), " ").trim()
+  let kept = ""
+  let count = 0
+  for (const ch of collapsed) {
+    if (count >= limit) {
+      break
+    }
+    kept += ch
+    count += 1
+  }
+  return kept.trim()
+}
+
+function escaped(text: string): string {
+  return text.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;").split("\"").join("&quot;").split("'").join("&#39;")
+}
+
+function shown(text: string): string {
+  return regex.replace(SIGN_IN_WORD, escaped(text), "$1ign&#8209;in")
+}
+
+function signInReasonCode(raw: string | null): string {
+  const word = raw == null ? "" : raw.trim()
+  if (word == "") {
+    return ""
+  }
+  return regex.test(REASON_CODE_SHAPE, word) ? word : "error"
+}
+
+function paired(first: string, second: string): string {
+  return second == "" ? shown(first) : `<span class="val-wrap"><span>${shown(first)}</span><span class="meta">${shown(second)}</span></span>`
+}
+
+function row(label: string, value: string): string {
+  return `      <div class="row"><dt>${label}</dt><dd>${value}</dd></div>\n`
+}
+
+function defaultNextStep(outcome: SignInOutcome, command: string): SignInNextStep {
+  switch (outcome) {
+    case "connected": return { beforeCommand: "You can close this tab and return to your terminal." }
+    case "mismatch": return { beforeCommand: "Close this tab, finish in the tab Mercury opened, or run", command, afterCommand: "to retry." }
+    case "late": return { beforeCommand: "Close this tab and run", command, afterCommand: "in Mercury to check your accounts." }
+    case "in-progress": return { beforeCommand: "Close this extra tab and check Mercury in your terminal." }
+  }
+  return { beforeCommand: "Close this tab and run", command, afterCommand: "in Mercury to retry." }
+}
+
+function afterCommand(text: string | null): string {
+  const words = plain(text, 240)
+  return words == "" ? "" : regex.test(LEADING_PUNCTUATION, words) ? shown(words) : ` ${shown(words)}`
+}
+
+function nextStepMarkup(step: SignInNextStep): string {
+  const command = step.command == "/logins" || step.command == "/mcp" ? `<code>${step.command}</code>` : ""
+  return `${shown(plain(step.beforeCommand, 240))}${command == "" ? "" : ` ${command}`}${command == "" ? "" : afterCommand(step.afterCommand)}`
+}
+
+function headline(outcome: SignInOutcome, provider: string): string {
+  switch (outcome) {
+    case "connected": return `${provider} is connected`
+    case "refused": return `${provider} refused sign-in`
+    case "mismatch": return "Callback state did not match"
+    case "exchange-failed": return `${provider} refused the sign-in code`
+    case "unsaved": return `${provider} sign-in was not saved`
+    case "late": return "This sign-in has already closed"
+  }
+  return "Sign-in is already underway"
+}
+
+function leadLine(outcome: SignInOutcome, provider: string, authority: string): string {
+  switch (outcome) {
+    case "connected": return "Mercury in your terminal is ready."
+    case "refused": return `${authority} declined this authorization request.`
+    case "mismatch": return "This request did not match the sign-in waiting in Mercury."
+    case "exchange-failed": return "Mercury received the redirect, then the token exchange failed."
+    case "unsaved": return "Mercury received the redirect and the token exchange succeeded."
+    case "late": return `This tab arrived after the ${provider} sign-in finished in Mercury.`
+  }
+  return `An earlier ${provider} callback is already completing the exchange.`
+}
+
+function defaultTerminal(outcome: SignInOutcome): string {
+  switch (outcome) {
+    case "refused": return "Sign-in ended; nothing was saved"
+    case "mismatch": return "Still waiting for the original browser tab"
+    case "exchange-failed", "unsaved": return "Sign-in ended; no credentials saved"
+    case "late": return "Listener closed"
+    case "in-progress": return "Finishing token exchange"
+  }
+  return ""
+}
+
+function factRows(input: SignInPageInput, provider: string): string {
+  const mcp = input.roadKind == "mcp-oauth"
+  const badge = plain(input.planBadge, 32)
+  const face = faceOf(input.outcome)
+  let rows = row("Status", `<span class="status-val">${face.icon}<span>${shown(face.word)}</span></span>`)
+  rows += row(mcp ? "MCP server" : "Provider", paired(provider, mcp ? badge : ""))
+  if (input.outcome == "connected") {
+    const account = plain(input.accountLabel, 120)
+    if (account != "") {
+      rows += row("Account", paired(account, mcp ? "" : badge))
+    }
+    if (input.credentialsSaved != false) {
+      rows += row("Credentials", "Saved locally for Mercury CLI")
+    }
+    return rows
+  }
+  if (input.outcome == "late" || input.outcome == "in-progress") {
+    const said = plain(input.effect, 240)
+    const effect = said != "" ? said : input.outcome == "late" ? "No credentials were changed by this request" : "This extra callback was ignored"
+    rows += row("Effect", shown(effect))
+  } else {
+    const mismatch = input.outcome == "mismatch"
+    const code = mismatch ? MISMATCH_CODE : input.outcome == "unsaved" ? "" : signInReasonCode(input.reasonCode)
+    const detail = mismatch ? MISMATCH_DETAIL : input.outcome == "unsaved" ? UNSAVED_DETAIL : plain(input.reasonDetail, 240)
+    if (code != "") {
+      rows += row("Reason", `<span class="code">${escaped(code)}</span>${detail == "" ? "" : `<span class="detail">${shown(detail)}</span>`}`)
+    } else if (detail != "") {
+      rows += row("Reason", shown(detail))
+    }
+  }
+  const terminal = plain(input.terminalStatus, 120)
+  return rows + row("Terminal", shown(terminal != "" ? terminal : defaultTerminal(input.outcome)))
+}
+
+function styleFor(look: SignInPageLook | null): string {
+  if (look == null) {
+    return `${signInPageArt.SIGN_IN_PAGE_DARK}\n${signInPageArt.SIGN_IN_PAGE_LIGHT_SWITCH}\n${signInPageArt.SIGN_IN_PAGE_STYLE_REST}`
+  }
+  let band: string[] = []
+  if (regex.test(HEX_COLOUR, look.band)) {
+    band.push(`--terra:${look.band}`)
+  }
+  if (regex.test(HEX_COLOUR, look.bandDeep)) {
+    band.push(`--claw:${look.bandDeep}`)
+  }
+  return `${signInPageArt.SIGN_IN_PAGE_DARK}\n${signInPageArt.SIGN_IN_PAGE_STYLE_REST}${band.length == 0 ? "" : `\n:root{${band.join(";")}}`}`
+}
+
+function renderSignInPage(input: SignInPageInput): SignInPageResponse {
+  const face = faceOf(input.outcome)
+  const named = plain(input.providerName, 80)
+  const provider = named != "" ? named : "Provider"
+  const authorityNamed = plain(input.authorityName, 80)
+  const authority = authorityNamed != "" ? authorityNamed : provider
+  const step = input.nextStep ?? defaultNextStep(input.outcome, input.roadKind == "mcp-oauth" ? "/mcp" : "/logins")
+  const body = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="${input.look == null ? "dark light" : "dark"}">
+<meta name="referrer" content="no-referrer">
+<title>${escaped(`${face.word} - ${provider} - Mercury`)}</title>
+<style>${styleFor(input.look)}</style>
+</head>
+<body>
+<main class="sheet ${face.tone}">
+  <header class="brand">
+    ${signInPageArt.SIGN_IN_PAGE_HERMES}
+    ${signInPageArt.SIGN_IN_PAGE_WORDMARK}
+  </header>
+  <section role="${face.alert ? "alert" : "status"}" aria-live="${face.alert ? "assertive" : "polite"}">
+    <h1>${shown(headline(input.outcome, provider))}</h1>
+    <p class="lead">${shown(leadLine(input.outcome, provider, authority))}</p>
+    <dl class="facts">
+${factRows(input, provider)}    </dl>
+  </section>
+  <footer class="next">${nextStepMarkup(step)}</footer>
+</main>
+</body>
+</html>
+`
+  return { status: input.outcome == "exchange-failed" && input.upstream == true ? 502 : face.status, headers: pageHeaders(), body }
+}
