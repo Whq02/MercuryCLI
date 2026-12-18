@@ -572,3 +572,12 @@ src/screen/concourse/screen/useConcourseCloseChord.ts -> mercury/screen/concours
 src/screen/concourse-model/closeChordStage.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the stage is the board's closeStageId and closeStageAt)
 src/screen/messages-list/foldShellNotices.ts -> mercury/screen/messages/Messages.qk (folded: foldShellNotices) + mercury/engine/message-shapes/noticeRows.qk (foldedBlock, foldedSummaryRuns)
 src/screen/concourse/screen/useConcourseDraft.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: sends, the two-step broadcast and rename; answering waits for screen/concourse/route/obligationControls.ts)
+src/screen/tool-views/cron.tsx -> mercury/screen/tool-views/toolViewsCron.qk
+src/screen/tool-views/listMcpResources.tsx -> mercury/screen/tool-views/toolViewsMcpResources.qk
+src/screen/tool-views/readMcpResource.tsx -> mercury/screen/tool-views/toolViewsMcpResources.qk
+src/screen/tool-views/launch.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
+src/screen/tool-views/journey.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
+src/screen/tool-views/test.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
+src/screen/tool-views/git.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
+src/screen/tool-views/transaction.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
+src/screen/tool-views/structure.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)

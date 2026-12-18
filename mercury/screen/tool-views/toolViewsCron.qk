@@ -1,0 +1,40 @@
+const HEADER_PROMPT_CHARS = 60
+
+function bold(text: string): string {
+  return style.paint(text, { ...style.plain(), bold: true })
+}
+
+function quoted(title: string): string {
+  return title == "" ? "" : ` "${wrap.plain(title)}"`
+}
+
+function renderCreateToolUseMessage(input: json.Value): string {
+  const delay = wirecore.at(input, "delayMinutes")
+  const spelling = wirecore.text(input, "cron") != "" ? wirecore.text(input, "cron") : wirecore.text(input, "at") != "" ? `at ${wirecore.text(input, "at")}` : delay != null && delay.kind == "int" ? `in ${delay.int} min` : ""
+  const prompt = wirecore.text(input, "prompt")
+  return wrap.plain(prompt == "" ? spelling : `${spelling}: ${prompt.length > HEADER_PROMPT_CHARS ? `${prompt.slice(0, utf8.start(prompt, HEADER_PROMPT_CHARS))}\u{2026}` : prompt}`)
+}
+
+function renderCreateResultMessage(output: json.Value, width: int): string[] {
+  const state = wirecore.text(output, "state")
+  const title = quoted(wirecore.text(output, "title"))
+  if (state == "scheduled") {
+    return MessageResponse.MessageResponse(`Scheduled ${bold(wrap.plain(wirecore.text(output, "id")))}${title} ${ThemedText.dimColor(`(${wrap.plain(wirecore.text(output, "nextFireLocal"))})`)}`, width, 1)
+  }
+  if (state == "queued") {
+    return MessageResponse.MessageResponse(`Queued, not confirmed ${ThemedText.dimColor(`(${wrap.plain(wirecore.text(output, "humanSchedule"))})`)}`, width, 1)
+  }
+  return MessageResponse.MessageResponse(`Schedule${title} submitted ${ThemedText.dimColor(`(${wrap.plain(wirecore.text(output, "humanSchedule"))})`)}`, width, 1)
+}
+
+function renderListResultMessage(output: json.Value, width: int): string[] {
+  const known = wirecore.at(output, "rosterKnown")
+  if (known == null || known.kind != "bool" || !known.bool) {
+    return MessageResponse.MessageResponse(ThemedText.dimColor("No roster yet"), width, 1)
+  }
+  const schedules = wirecore.list(output, "schedules")
+  if (schedules.length == 0) {
+    return MessageResponse.MessageResponse(ThemedText.dimColor("No schedules"), width, 1)
+  }
+  return MessageResponse.MessageResponse(schedules.map(row => `${bold(wrap.plain(wirecore.text(row, "id")))}${wirecore.text(row, "title") != "" ? ` \u{b7} ${wrap.plain(wirecore.text(row, "title"))}` : ""} ${ThemedText.dimColor(wrap.plain(wirecore.text(row, "when")))}`).join("\n"), width, 0)
+}

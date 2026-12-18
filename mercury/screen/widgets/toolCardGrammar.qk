@@ -31,3 +31,18 @@ function cardToneOf(t: mercuryTokens.Tokens, state: string): CardTone {
   const s = widgetsTheme.stateStyleOf(t, spine)
   return { glyph: spine == "ready" ? glyphs.GLYPH.check : s.glyph, tone: s.color }
 }
+
+function tonedCard(t: mercuryTokens.Tokens, toneKey: string, label: string, word: string, extra: string, result: string, verbose: bool, shown: int, width: int): string[] {
+  const tone = cardToneOf(t, toneKey)
+  const head = color.paint(`${tone.glyph} `, tone.tone) + color.paint(label, mercuryPalette.FAINT) + color.paint(` ${word}`, tone.tone) + extra
+  const lines = wrap.plain(result).split("\n")
+  const kept = verbose ? lines : lines.slice(0, shown)
+  let rows = [head]
+  for (const line of kept) {
+    rows.push(wrap.clip(line == "" ? " " : line, max(1, width), "\u{2026}"))
+  }
+  if (!verbose && lines.length > kept.length) {
+    rows.push(ThemedText.dimColor(`\u{2026} +${lines.length - kept.length} lines (ctrl+o expands)`))
+  }
+  return rows
+}

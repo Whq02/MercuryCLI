@@ -1,0 +1,22 @@
+function renderReadToolUseMessage(input: json.Value): string | null {
+  const server = wirecore.text(input, "server")
+  const uri = wirecore.text(input, "uri")
+  return server == "" || uri == "" ? null : wrap.plain(`Read resource "${uri}" from server "${server}"`)
+}
+
+function renderListResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value, verbose: bool, width: int): string[] {
+  const count = output != null && output.kind == "list" ? output.list.length : 0
+  if (count == 0) {
+    return MessageResponse.MessageResponse(color.paint("no resources", tok.textMuted), width, 0)
+  }
+  const head = `Found ${color.bold(`${count}`, theme.text)} ${count == 1 ? "resource" : "resources"}`
+  return MessageResponse.MessageResponse(head, width, 0).concat(OutputLine.OutputLine(json.stringify(output, 2), verbose, -1, max(1, width - 4)).map(row => `    ${row}`))
+}
+
+function renderReadResultMessage(theme: themeTheme.Theme, output: json.Value, verbose: bool, width: int): string[] {
+  const contents = wirecore.list(output, "contents")
+  if (contents.length == 0) {
+    return MessageResponse.MessageResponse(ThemedText.dimColor("(No content)"), width, 0)
+  }
+  return MessageResponse.MessageResponse(`Read ${color.bold(`${contents.length}`, theme.text)} ${contents.length == 1 ? "item" : "items"}`, width, 0).concat(OutputLine.OutputLine(json.stringify(output, 2), verbose, -1, width))
+}

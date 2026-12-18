@@ -1,0 +1,164 @@
+function texts(values: json.Value[]): string[] {
+  let out: string[] = []
+  for (const value of values) {
+    if (value != null && value.kind == "string") {
+      out.push(value.string)
+    }
+  }
+  return out
+}
+
+function renderToolUseMessage(name: string, input: json.Value): string | null {
+  const op = wirecore.text(input, "op")
+  if (op == "") {
+    return null
+  }
+  let parts = [op]
+  switch (name) {
+    case "Launch": {
+      if (wirecore.text(input, "profile") != "") {
+        parts.push(wirecore.text(input, "profile"))
+      }
+      if (wirecore.text(input, "session") != "" && wirecore.text(input, "session") != "launch") {
+        parts.push(`[${wirecore.text(input, "session")}]`)
+      }
+    }
+    case "Journey": {
+      if (op == "run" && wirecore.text(input, "objective") != "") {
+        parts.push(wirecore.text(input, "objective").slice(0, utf8.start(wirecore.text(input, "objective"), 60)))
+      }
+      const steps = wirecore.at(input, "steps")
+      if (op == "run" && steps != null && steps.kind == "list") {
+        parts.push(`(${steps.list.length} steps)`)
+      }
+      if (op == "status" && wirecore.text(input, "id") != "") {
+        parts.push(wirecore.text(input, "id"))
+      }
+    }
+    case "Test": {
+      const call = wirecore.text(wirecore.at(input, "example"), "call")
+      if (op == "reproduce" && call != "") {
+        parts.push(call)
+      }
+      if (op == "compare") {
+        for (const key of ["baseline", "runId"]) {
+          if (wirecore.text(input, key) != "") {
+            parts.push(wirecore.text(input, key))
+          }
+        }
+      }
+      if (wirecore.text(input, "node") != "") {
+        parts.push(wirecore.text(input, "node"))
+      } else if (wirecore.text(input, "path") != "") {
+        parts.push(wirecore.text(input, "path"))
+      }
+      const changed = wirecore.at(input, "changed")
+      if (changed != null && changed.kind == "bool" && changed.bool) {
+        parts.push("changed")
+      }
+      if (wirecore.text(input, "profile") != "") {
+        parts.push(wirecore.text(input, "profile"))
+      }
+      if (wirecore.text(input, "framework") != "") {
+        parts.push(`[${wirecore.text(input, "framework")}]`)
+      }
+    }
+    case "Git": {
+      if (op == "diff" && wirecore.text(input, "scope") != "") {
+        parts.push(wirecore.text(input, "scope"))
+      }
+      if (op == "show" && wirecore.text(input, "sha") != "") {
+        parts.push(wirecore.text(input, "sha").slice(0, 8))
+      }
+      const groups = wirecore.list(input, "groups")
+      if (op == "plan" && wirecore.at(input, "groups") != null) {
+        parts.push(`${groups.length} group(s)`)
+      }
+      if ((op == "apply" || op == "verify") && wirecore.text(input, "planId") != "") {
+        parts.push(wirecore.text(input, "planId"))
+      }
+      if ((op == "stage" || op == "restore") && wirecore.at(input, "files") != null) {
+        parts.push(texts(wirecore.list(input, "files")).join(" "))
+      }
+      if (op == "resolve" && wirecore.text(input, "path") != "") {
+        parts.push(wirecore.text(input, "path"))
+      }
+      if (op == "resolve" && wirecore.at(input, "resolutions") != null) {
+        parts.push(`${wirecore.list(input, "resolutions").length} region(s)`)
+        if (wirecore.text(input, "resolutionPreview") != "") {
+          parts.push(`\nExact replacements (JSON strings):\n${wirecore.text(input, "resolutionPreview")}`)
+        }
+      }
+    }
+    case "Transaction": {
+      if (op == "begin" && wirecore.text(input, "intent") != "") {
+        parts.push(wirecore.text(input, "intent").slice(0, utf8.start(wirecore.text(input, "intent"), 60)))
+      }
+      if (op == "step" && wirecore.text(input, "kind") != "") {
+        parts.push(`${wirecore.text(input, "kind")}${wirecore.text(input, "outcome") != "" && wirecore.text(input, "outcome") != "ok" ? ` [${wirecore.text(input, "outcome")}]` : ""}`)
+      }
+      if (op == "finish" && wirecore.text(input, "verdict") != "") {
+        parts.push(wirecore.text(input, "verdict"))
+      }
+      if (wirecore.text(input, "id") != "") {
+        parts.push(wirecore.text(input, "id"))
+      }
+    }
+    case "Structure": {
+      if (op == "query" && wirecore.text(input, "select") != "") {
+        for (const key of ["select", "name", "callee", "module"]) {
+          if (wirecore.text(input, key) != "") {
+            parts.push(wirecore.text(input, key))
+          }
+        }
+      }
+      if (op == "preview" && wirecore.text(input, "action") != "") {
+        parts.push(wirecore.text(input, "action"))
+      }
+      if (op == "apply" && wirecore.text(input, "previewId") != "") {
+        parts.push(wirecore.text(input, "previewId"))
+      }
+      if (op == "explain" && wirecore.text(input, "matchId") != "") {
+        parts.push(wirecore.text(input, "matchId"))
+      }
+    }
+  }
+  return wrap.plain(parts.join(" "))
+}
+
+function proposedWord(op: string, outcome: string, planOp: string): string {
+  return op == planOp && outcome == "succeeded" ? "proposed" : op == "apply" && outcome == "succeeded" ? "applied" : outcome
+}
+
+function proposedTone(op: string, outcome: string, planOp: string): string {
+  return op == planOp && outcome == "succeeded" ? "queued" : op == "apply" && outcome == "succeeded" ? "succeeded" : outcome
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, name: string, output: json.Value, verbose: bool, width: int): string[] {
+  const op = wirecore.text(output, "op")
+  const outcome = wirecore.text(output, "outcome")
+  const result = wirecore.text(output, "result")
+  switch (name) {
+    case "Launch", "Transaction":
+      return toolCardGrammar.tonedCard(tok, outcome, op, outcome, "", result, verbose, name == "Launch" ? 12 : 10, width)
+    case "Journey": {
+      const state = wirecore.text(output, "journeyState")
+      return toolCardGrammar.tonedCard(tok, state != "" ? state : outcome, `journey ${op}`, state != "" ? state : outcome, "", result, verbose, 14, width)
+    }
+    case "Test": {
+      const counts = wirecore.at(wirecore.at(output, "record"), "counts")
+      const extra = counts == null ? "" : color.paint(` \u{b7} ${wirecore.number(counts, "passed")} passed${wirecore.number(counts, "failed") > 0 ? ` \u{b7} ${wirecore.number(counts, "failed")} failed` : ""}${wirecore.number(counts, "errored") > 0 ? ` \u{b7} ${wirecore.number(counts, "errored")} errored` : ""}${wirecore.number(counts, "skipped") > 0 ? ` \u{b7} ${wirecore.number(counts, "skipped")} skipped` : ""}`, mercuryPalette.IVORY)
+      return toolCardGrammar.tonedCard(tok, outcome, op, outcome, extra, result, verbose, 12, width)
+    }
+    case "Git":
+      return toolCardGrammar.tonedCard(tok, proposedTone(op, outcome, "plan"), `git ${op}`, proposedWord(op, outcome, "plan"), "", result, verbose, 12, width)
+    case "Structure": {
+      const view = wirecore.at(output, "changeView")
+      if (view != null && wirecore.list(view, "files").some(file => wirecore.list(file, "hunks").length > 0)) {
+        return InlineChangeView.InlineChangeView(tok, theme, view, verbose, width)
+      }
+      return toolCardGrammar.tonedCard(tok, proposedTone(op, outcome, "preview"), `structure ${op}`, proposedWord(op, outcome, "preview"), "", result, verbose, 12, width)
+    }
+  }
+  return []
+}

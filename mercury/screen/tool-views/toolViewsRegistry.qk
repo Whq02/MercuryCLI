@@ -122,6 +122,18 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return toolViewsSleep.paintedSleepWait(input) ?? ""
     case "Unity", "Godot", "Blender":
       return bridgeToolRows.renderBridgeToolUseMessage(input, verbose)
+    case "CronCreate":
+      return toolViewsCron.renderCreateToolUseMessage(input)
+    case "CronDelete":
+      return wrap.plain(field(input, "id"))
+    case "CronList":
+      return ""
+    case "ListMcpResources":
+      return field(input, "server") == "" ? "all" : wrap.plain(field(input, "server"))
+    case "ReadMcpResource":
+      return toolViewsMcpResources.renderReadToolUseMessage(input)
+    case "Launch", "Journey", "Test", "Git", "Transaction", "Structure":
+      return toolViewsOps.renderToolUseMessage(name, input)
     case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
       return toolViewsSmall.renderToolUseMessage(name, input)
   }
@@ -165,7 +177,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Unity", "Godot", "Blender", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit":
+    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Unity", "Godot", "Blender", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure":
       return true
   }
   return false
@@ -211,6 +223,18 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return toolViewsSleep.renderToolResultMessage(tok, output)
     case "Unity", "Godot", "Blender":
       return bridgeToolRows.renderBridgeToolResultMessage(output, verbose, width)
+    case "CronCreate":
+      return toolViewsCron.renderCreateResultMessage(output, width)
+    case "CronDelete":
+      return MessageResponse.MessageResponse(`Cancel submitted for ${style.paint(wrap.plain(wirecore.text(output, "id")), { ...style.plain(), bold: true })}`, width, 1)
+    case "CronList":
+      return toolViewsCron.renderListResultMessage(output, width)
+    case "ListMcpResources":
+      return toolViewsMcpResources.renderListResultMessage(tok, theme, output, verbose || isTranscriptMode, width)
+    case "ReadMcpResource":
+      return toolViewsMcpResources.renderReadResultMessage(theme, output, verbose, width)
+    case "Launch", "Journey", "Test", "Git", "Transaction", "Structure":
+      return toolViewsOps.renderToolResultMessage(tok, theme, name, output, verbose, width)
     case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
       return toolViewsSmall.renderToolResultMessage(tok, theme, name, output, verbose, width)
   }
