@@ -470,7 +470,7 @@ function wrapper(t: schema.Tree, arm: int): int {
     return -1
   }
   const kind = t.nodes[fields[0]].kids[0]
-  return t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == t.nodes[fields[1]].text ? fields[1] : -1
+  return t.nodes[fields[1]].tok == t.nodes[arm].tok && t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == t.nodes[fields[1]].text ? fields[1] : -1
 }
 
 function fallback(t: schema.Tree, arm: int, name: string): bool {
