@@ -1,0 +1,53 @@
+function printDocument(html: string, input: documentSchema.Input, seat: string): string | null uses files, network, shell, clock, random, secrets fails documentSchema.DocumentError {
+  if (input.renderer == "plain") {
+    return null
+  }
+  if (!flagRegistry.flagEnabled("MERCURY_BROWSER")) {
+    if (input.renderer == "browser") {
+      fail documentSchema.DocumentError { message: prompts.DOCUMENT_BROWSER_DISABLED }
+    }
+    return null
+  }
+  const resolution = browserResolver.resolveBrowser()
+  const missing = resolution.unavailable
+  if (resolution.ok == null) {
+    if (input.renderer == "browser") {
+      fail documentSchema.DocumentError { message: missing == null ? "" : missing.note }
+    }
+    return null
+  }
+  let w = sessionShapes.world(seat == "" ? "main" : seat, `document-${oauthLifecycle.uuid(random.bytes(16))}`)
+  try {
+    const ensured = sessionLaunch.ensureBrowserSession(w, { origin: null, headless: true, tab: "", births: false, downloads: null })
+    if (ensured.state != "") {
+      fail documentSchema.DocumentError { message: ensured.note == "" ? ensured.state : ensured.note }
+    }
+    const tab = w.tabs[ensured.tab]
+    const h = tab.hold
+    const p = cdpPage.pageAt(w, h, tab.target)
+    const session = w.holds[h].pages[p].session
+    cdp.call(w, h, session, "Emulation.setScriptExecutionDisabled", "{\"value\":true}")
+    cdpPage.goto(w, h, tab.target, `data:text/html;base64,${wirebase64.encode(httpwire.bytes(html))}`, "load", 30000)
+    const margin = (input.margin ?? 54.0) / 72.0
+    const letter = input.paper == "Letter"
+    const pageNumbers = input.pageNumbers ?? false
+    const footer = pageNumbers ? "<div style=\"font-size:9px;width:100%;text-align:center\"><span class=\"pageNumber\"></span></div>" : "<span></span>"
+    const params = `{"paperWidth":${letter ? 8.5 : 8.27},"paperHeight":${letter ? 11 : 11.7},"marginTop":${json.stringify(margin)},"marginBottom":${json.stringify(margin)},"marginLeft":${json.stringify(margin)},"marginRight":${json.stringify(margin)},"printBackground":true,"displayHeaderFooter":${pageNumbers},"headerTemplate":"<span></span>","footerTemplate":${json.stringify(footer)},"preferCSSPageSize":false}`
+    const printed = cdp.call(w, h, session, "Page.printToPDF", params)
+    const data = cdp.text(printed, "data")
+    sessionLaunch.closeBrowserSession(w)
+    return readImage.textOf(wirebase64.decode(data) ?? [])
+  } catch (e: cdp.Protocol) {
+    sessionLaunch.closeBrowserSession(w)
+    fail documentSchema.DocumentError { message: e.message }
+  } catch (e: cdp.Halted) {
+    sessionLaunch.closeBrowserSession(w)
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_PRINT_HALTED }
+  } catch (e: cdpPage.Detached) {
+    sessionLaunch.closeBrowserSession(w)
+    fail documentSchema.DocumentError { message: e.message }
+  } catch (e: cdpPage.NavigationTimeout) {
+    sessionLaunch.closeBrowserSession(w)
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_PRINT_TIMEOUT }
+  }
+}

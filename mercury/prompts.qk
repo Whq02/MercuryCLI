@@ -3464,3 +3464,6 @@ function documentPageRangeOutside(part: string, count: int): string { return `Pa
 function documentImageKind(path: string): string { return `Document image must be PNG or JPEG: ${path}` }
 const DOCUMENT_NO_BODY = "DOCX has no document body"
 function documentDuplicateFootnote(id: string): string { return `Duplicate footnote: ${id}` }
+const DOCUMENT_BROWSER_DISABLED = "Browser rendering is disabled (MERCURY_BROWSER=0)"
+const DOCUMENT_PRINT_HALTED = "This operation was aborted"
+const DOCUMENT_PRINT_TIMEOUT = "Navigation timeout of 30000 ms exceeded"
