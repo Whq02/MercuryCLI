@@ -155,6 +155,8 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
   }
   settingsEnv.applyStartupConfigEnvironment()
   caCertsConfig.applyExtraCACertsFromConfig()
+  authFileDescriptor.readFileDescriptorCredentials()
+  credentialsAuth.noteEnvironmentApiKeyChoice()
   oauthClient.startPopulateOAuthAccountInfo()
   modelEffort.noteSessionEffortFacts()
   stampEntrypoint(argv)

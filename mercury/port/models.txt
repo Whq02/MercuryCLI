@@ -666,3 +666,4 @@ src/models/roads/slotSwitchReceipt.ts -> mercury/models/roads/slotSwitchReceipt.
 src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk (labelCallFor's pick on a road waits for providerFrontier labelModelOnRoute)
 src/models/roads/anthropic/documentCount.ts -> mercury/models/roads/anthropic/anthropicDocumentCount.qk (named apart from models/roads/documentCount.qk)
 src/models/roads/openai/documentCount.ts -> mercury/models/roads/openai/openaiDocumentCount.qk (named apart from models/roads/documentCount.qk)
+src/models/sign-in/credentials/authPortable.ts -> mercury/models/sign-in/credentials/authPortable.qk (the async and sync removals are one function here)
