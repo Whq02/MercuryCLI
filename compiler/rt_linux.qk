@@ -1472,6 +1472,18 @@ function netPeer(h: int, fd: int, out: int): int {
     store(out, load(cell) & 0xffffffff)
     store(out + 8, load(cell) >> 32 & 0xffffffff)
   }
+  const name = rt_heap.alloc(h, 40)
+  store(name, 28)
+  if (syscall(0xcd0034, fd, name + 8, name, 0, 0, 0) == 0) {
+    const family = load8(name + 8)
+    const start = family == 2 ? name + 12 : name + 16
+    const size = family == 2 ? 4 : family == 10 ? 16 : 0
+    if (size > 0) {
+      store(out + 16, load8(name + 10) << 8 | load8(name + 11))
+      store(out + 24, size)
+      rt_bytes.copy(out + 32, start, size)
+    }
+  }
   return 0
 }
 

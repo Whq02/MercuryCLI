@@ -144,6 +144,8 @@ A function reaches the machine only through a door, and names each door it or it
 
 ### It stops
 
+`network.peer(conn)` gives `{ pid, uid, port, address }`: the process and user at the other end of a local socket, and the port and address at the other end of a TCP connection, as `{pid=0 uid=-1 port=45112 address="127.0.0.1"}`.
+
 Index out of range, a field or method of `null`, integer division by zero: the program prints why and where, as in `index out of range at tools/list.qk:41`, to standard error and exits 70. Floating-point division by zero gives `Infinity`, `-Infinity` or `NaN`.
 
 In a program that spawns, such a stop ends only the job it happens in. So does a read of memory the program does not hold, and a private value met where a record is written. The job fails with `Fault { what: string, at: string }`, `at` being the file and line, and everything the job had not finished is dropped; every other job carries on. `await` raises the `Fault` where the job is awaited, to be caught as any failure is, as in `try { board = await job } catch (e: Fault) { note = `${e.what} at ${e.at}` }`. A function that awaits passes a `Fault` on by itself, with no `fails`, and a job's type does not name it. A `Fault` nothing catches ends the program as an escaping failure does, and one in `main` itself ends it with the line above; either way the terminal is given back first. Out of memory still ends the program, with exit 71. Where the stop is found: every program carries a table from its code to its source lines.
