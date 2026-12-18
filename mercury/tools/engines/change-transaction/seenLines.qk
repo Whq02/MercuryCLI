@@ -1,0 +1,891 @@
+const SEEN_LINES_RANGE_CAP = 256
+const SEEN_LINES_FILE_CAP = 512
+const SEEN_LINES_FILE_BYTES = 1073741824
+const SEEN_LINES_HELD_ROWS = 4096
+const SEEN_LINES_HELD_USES = 1024
+const SEEN_LINES_OWNER_CAP = 32
+const SESSION_WRITES_CAP = 32
+const NUMBERED_LINE = regex.compile("^([0-9]+)(?:#[0-9a-f]+)?\t", "")
+const TRUNCATED_TAIL = regex.compile("… \\[truncated [0-9]+ characters\\]$", "")
+
+type SeenRange = { start: int, end: int }
+
+type ColumnCut = { line: int, visibleChars: int }
+
+type FileLedger = { generation: string, cuts: ColumnCut[], ranges: SeenRange[] }
+
+type ShownLine = { row: int, line: int, visibleChars?: int }
+
+type ShownRows = { path: string, generation: string, rows: string[], lines: ShownLine[] }
+
+type HandedRows = { request: string, carried: string, earlier: string | null, rows: ShownRows[] }
+
+type LedgerState = { files: Map<string, FileLedger>, handed: Map<string, HandedRows> }
+
+type Seen = { generation: string, ranges: SeenRange[] }
+
+type SeenLinesVerdict = { ok: bool, unseen: SeenRange[], hint: string }
+
+type ShownUse = { toolUseId?: string, calledByProgram?: bool }
+
+type Repeat = { words: string, earlier: string }
+
+type Rebuilt = { files: int, lines: int }
+
+type Current = { generation: string, content: string }
+
+type Shown = { path: string, shown: Map<int, string>, written: string | null }
+
+let owners: Map<string, LedgerState> = new Map()
+let sessionWrites: Map<string, Map<string, FileLedger>> = new Map()
+let heldRows: Map<string, ShownRows[]> = new Map()
+
+door function peekState(owner: string): LedgerState | null {
+  return owners.get(owner)
+}
+
+door function putState(owner: string, state: LedgerState) {
+  owners.delete(owner)
+  owners.set(owner, state)
+  while (owners.size > SEEN_LINES_OWNER_CAP) {
+    owners.delete(owners.keys()[0])
+  }
+}
+
+door function sessionWritesOf(session: string): Map<string, FileLedger> | null {
+  return sessionWrites.get(session)
+}
+
+door function putSessionWrites(session: string, files: Map<string, FileLedger>) {
+  const fresh = !sessionWrites.has(session)
+  sessionWrites.set(session, files)
+  if (fresh) {
+    while (sessionWrites.size > SESSION_WRITES_CAP) {
+      sessionWrites.delete(sessionWrites.keys()[0])
+    }
+  }
+}
+
+door function heldRowsOf(key: string): ShownRows[] | null {
+  return heldRows.get(key)
+}
+
+door function putHeldRows(key: string, rows: ShownRows[]) {
+  const fresh = !heldRows.has(key)
+  heldRows.set(key, rows)
+  if (fresh) {
+    while (heldRows.size > SEEN_LINES_HELD_USES) {
+      heldRows.delete(heldRows.keys()[0])
+    }
+  }
+}
+
+door function openHeldRows(key: string) {
+  heldRows.delete(key)
+  heldRows.set(key, [])
+  while (heldRows.size > SEEN_LINES_HELD_USES) {
+    heldRows.delete(heldRows.keys()[0])
+  }
+}
+
+door function takeHeldRows(key: string): ShownRows[] {
+  const held = heldRows.get(key) ?? []
+  heldRows.delete(key)
+  return held
+}
+
+function stateOf(owner: string): LedgerState {
+  return peekState(owner) ?? { files: new Map(), handed: new Map() }
+}
+
+function peekFile(owner: string, path: string): FileLedger | null {
+  const state = peekState(owner)
+  return state == null ? null : state.files.get(path)
+}
+
+function putFile(owner: string, path: string, entry: FileLedger) {
+  let state = stateOf(owner)
+  state.files.delete(path)
+  state.files.set(path, entry)
+  while (state.files.size > SEEN_LINES_FILE_CAP) {
+    state.files.delete(state.files.keys()[0])
+  }
+  putState(owner, state)
+}
+
+function regularStat(path: string): files.Stat | null uses files {
+  try {
+    const stats = files.stat(path)
+    return stats.kind == "file" && stats.size <= SEEN_LINES_FILE_BYTES ? stats : null
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function generationOf(stats: files.Stat): string {
+  return `m${stats.modified / 1000000}:${stats.size}`
+}
+
+function fileGeneration(path: string): string | null uses files {
+  const stats = regularStat(path)
+  if (stats == null) {
+    return null
+  }
+  try {
+    return `${generationOf(stats)}:${files.digest(path).slice(0, 12)}`
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function readCurrent(path: string): Current | null uses files {
+  const stats = regularStat(path)
+  if (stats == null) {
+    return null
+  }
+  try {
+    const content = files.read(path)
+    return { generation: `${generationOf(stats)}:${hash.sha256Hex(content).slice(0, 12)}`, content }
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function coalesce(ranges: SeenRange[]): SeenRange[] {
+  if (ranges.length <= 1) {
+    return ranges
+  }
+  const sorted = ranges.sorted((a, b) => a.start != b.start ? a.start - b.start : a.end - b.end)
+  let out: SeenRange[] = [sorted[0]]
+  for (let i = 1; i < sorted.length; i += 1) {
+    const cur = sorted[i]
+    const last = out[out.length - 1]
+    if (cur.start <= last.end + 1) {
+      if (cur.end > last.end) {
+        out[out.length - 1] = { start: last.start, end: cur.end }
+      }
+    } else {
+      out.push(cur)
+    }
+  }
+  return out
+}
+
+function sessionOf(owner: string): string uses shell, random {
+  try {
+    const id = ownerKey.parseOwnerKey(owner)
+    return `${id.workspace}|${id.sessionId}`
+  } catch (e: ownerKey.NotOwnerKey) {
+    return `${processState.getOriginalCwd()}|${processState.getSessionId()}`
+  }
+}
+
+function recordSessionWrite(owner: string, path: string, generation: string, ranges: SeenRange[]) uses shell, random {
+  if (ranges.length == 0) {
+    return
+  }
+  const session = sessionOf(owner)
+  let written = sessionWritesOf(session) ?? new Map()
+  const entry = written.get(path)
+  const kept = entry != null && entry.generation == generation ? entry.ranges : []
+  written.delete(path)
+  written.set(path, { generation, cuts: [], ranges: coalesce([...kept, ...ranges]).slice(0, SEEN_LINES_RANGE_CAP) })
+  while (written.size > SEEN_LINES_FILE_CAP) {
+    written.delete(written.keys()[0])
+  }
+  putSessionWrites(session, written)
+}
+
+function recordLinesWritten(owner: string, path: string, generation: string, ranges: SeenRange[]) uses shell, random {
+  recordSessionWrite(owner, path, generation, ranges)
+}
+
+function sessionWrittenRanges(owner: string, path: string, generation: string): SeenRange[] uses shell, random {
+  const written = sessionWritesOf(sessionOf(owner))
+  if (written == null) {
+    return []
+  }
+  const entry = written.get(path)
+  return entry != null && entry.generation == generation ? entry.ranges : []
+}
+
+function cutAt(cuts: ColumnCut[], line: int): int | null {
+  for (const cut of cuts) {
+    if (cut.line == line) {
+      return cut.visibleChars
+    }
+  }
+  return null
+}
+
+function recordSeenLines(owner: string, path: string, generation: string, startLine: int, lineCount: int, cuts: ColumnCut[]) {
+  if (lineCount <= 0 || startLine < 1) {
+    return
+  }
+  let entry: FileLedger = { generation, ranges: [], cuts: columnCutsOf(owner, path, generation) }
+  const known = peekFile(owner, path)
+  if (known != null && known.generation == generation) {
+    entry = known
+  }
+  const endLine = startLine + lineCount - 1
+  let keptCuts: ColumnCut[] = []
+  for (const cut of entry.cuts) {
+    if (cut.line >= startLine && cut.line <= endLine && cutAt(cuts, cut.line) == null) {
+      continue
+    }
+    keptCuts.push(cut)
+  }
+  for (const cut of cuts) {
+    let covered = false
+    for (const range of entry.ranges) {
+      if (range.start <= cut.line && range.end >= cut.line) {
+        covered = true
+        break
+      }
+    }
+    if (covered) {
+      continue
+    }
+    let placed = false
+    for (let i = 0; i < keptCuts.length; i += 1) {
+      if (keptCuts[i].line == cut.line) {
+        keptCuts[i] = { line: cut.line, visibleChars: math.max(cut.visibleChars, keptCuts[i].visibleChars) }
+        placed = true
+      }
+    }
+    if (!placed) {
+      keptCuts.push(cut)
+    }
+  }
+  let ranges = coalesce([...entry.ranges, ...withoutCutLines([{ start: startLine, end: endLine }], cuts)])
+  if (ranges.length > SEEN_LINES_RANGE_CAP) {
+    let indexed: { range: SeenRange, index: int }[] = []
+    for (let i = 0; i < ranges.length; i += 1) {
+      indexed.push({ range: ranges[i], index: i })
+    }
+    indexed.sort((a, b) => {
+      const width = (b.range.end - b.range.start) - (a.range.end - a.range.start)
+      return width != 0 ? width : b.index - a.index
+    })
+    let kept = indexed.slice(0, SEEN_LINES_RANGE_CAP)
+    kept.sort((a, b) => a.index - b.index)
+    ranges = []
+    for (const k of kept) {
+      ranges.push(k.range)
+    }
+  }
+  putFile(owner, path, { generation, cuts: keptCuts, ranges })
+}
+
+function withoutCutLines(ranges: SeenRange[], cuts: ColumnCut[]): SeenRange[] {
+  if (cuts.length == 0 || ranges.length == 0) {
+    return ranges
+  }
+  let lines: int[] = []
+  for (const cut of cuts) {
+    if (!lines.includes(cut.line)) {
+      lines.push(cut.line)
+    }
+  }
+  lines.sort()
+  let kept: SeenRange[] = []
+  for (const range of ranges) {
+    let start = range.start
+    for (const line of lines) {
+      if (line < range.start) {
+        continue
+      }
+      if (line > range.end) {
+        break
+      }
+      if (line > start) {
+        kept.push({ start, end: line - 1 })
+      }
+      start = line + 1
+    }
+    if (start <= range.end) {
+      kept.push({ start, end: range.end })
+    }
+  }
+  return kept
+}
+
+function retainColumnCuts(owner: string, path: string, generation: string, cuts: ColumnCut[]) {
+  const entry = peekFile(owner, path)
+  putFile(owner, path, { generation, ranges: withoutCutLines(entry != null && entry.generation == generation ? entry.ranges : [], cuts), cuts })
+}
+
+function bytesTail(generation: string): string | null {
+  if (!generation.startsWith("m")) {
+    return null
+  }
+  const colon = generation.indexOf(":")
+  if (colon < 2 || int(generation.slice(1, colon)) == null) {
+    return null
+  }
+  return generation.slice(colon)
+}
+
+function columnCutsOf(owner: string, path: string, generation: string | null): ColumnCut[] {
+  const entry = peekFile(owner, path)
+  if (entry == null || generation == null) {
+    return []
+  }
+  const kept = bytesTail(entry.generation)
+  const asked = bytesTail(generation)
+  const sameBytes = kept != null && asked != null && kept == asked
+  return entry.generation == generation || sameBytes ? entry.cuts : []
+}
+
+function recordDisplayedLines(owner: string, path: string, generation: string, start: int, content: string, maxChars: int) {
+  const lines = content.split("\n")
+  let cuts: ColumnCut[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].length > maxChars) {
+      cuts.push({ line: start + i, visibleChars: maxChars })
+    }
+  }
+  recordSeenLines(owner, path, generation, start, lines.length, cuts)
+}
+
+function heldKey(owner: string, toolUseId: string): string {
+  return `${owner}\u{0}${toolUseId}`
+}
+
+function recordShownRows(owner: string, shown: ShownRows, reach: int) {
+  for (const l of shown.lines) {
+    if (l.row < reach) {
+      const visible = l.visibleChars
+      recordSeenLines(owner, shown.path, shown.generation, l.line, 1, visible == null ? [] : [{ line: l.line, visibleChars: visible }])
+    }
+  }
+}
+
+function reachIn(text: string, shown: ShownRows): int {
+  if (shown.rows.length == 0) {
+    return 0
+  }
+  const lines = text.split("\n")
+  let reach = 0
+  for (let start = 0; start < lines.length; start += 1) {
+    if (lines[start] != shown.rows[0]) {
+      continue
+    }
+    let count = 1
+    while (count < shown.rows.length && start + count < lines.length && lines[start + count] == shown.rows[count]) {
+      count += 1
+    }
+    reach = math.max(reach, count)
+  }
+  return reach
+}
+
+function recordDeliveredRows(owner: string, held: ShownRows[], text: string | null) uses files {
+  let current: Map<string, string | null> = new Map()
+  for (const shown of held) {
+    const reach = text == null ? shown.rows.length : reachIn(text, shown)
+    if (reach == 0) {
+      continue
+    }
+    const entry = peekFile(owner, shown.path)
+    if (entry != null && entry.generation != shown.generation) {
+      if (!current.has(shown.path)) {
+        current.set(shown.path, fileGeneration(shown.path))
+      }
+      if (current.get(shown.path) != shown.generation) {
+        continue
+      }
+    }
+    recordShownRows(owner, shown, reach)
+  }
+}
+
+function holdShownRows(use: ShownUse, owner: string, shown: ShownRows) {
+  const id = use.toolUseId
+  if (id == null || use.calledByProgram == true) {
+    recordShownRows(owner, shown, shown.rows.length)
+    return
+  }
+  const key = heldKey(owner, id)
+  let held = heldRowsOf(key)
+  if (held != null && held.length < SEEN_LINES_HELD_ROWS) {
+    held.push(shown)
+    putHeldRows(key, held)
+  }
+}
+
+function openShownRows(owner: string, toolUseId: string) {
+  openHeldRows(heldKey(owner, toolUseId))
+  let state = peekState(owner)
+  if (state != null && state.handed.has(toolUseId)) {
+    state.handed.delete(toolUseId)
+    putState(owner, state)
+  }
+}
+
+function shownRowsDelivered(owner: string, toolUseId: string, words: string) uses files {
+  const shown = takeHeldRows(heldKey(owner, toolUseId))
+  if (shown.length > 0) {
+    recordDeliveredRows(owner, shown, words)
+  }
+}
+
+function shownRowsHandedOn(owner: string, toolUseId: string, words: string, repeat: Repeat | null, request: string) {
+  const shown = takeHeldRows(heldKey(owner, toolUseId))
+  if (shown.length == 0) {
+    return
+  }
+  let rows: ShownRows[] = []
+  for (const each of shown) {
+    const count = reachIn(words, each)
+    if (count > 0) {
+      rows.push({ ...each, rows: each.rows.slice(0, count) })
+    }
+  }
+  if (rows.length == 0) {
+    return
+  }
+  let state = stateOf(owner)
+  state.handed.delete(toolUseId)
+  state.handed.set(toolUseId, { request, carried: repeat == null ? words : repeat.words, earlier: repeat == null ? null : repeat.earlier, rows })
+  while (state.handed.size > SEEN_LINES_HELD_USES) {
+    state.handed.delete(state.handed.keys()[0])
+  }
+  putState(owner, state)
+}
+
+function closeShownRows(owner: string, toolUseId: string) {
+  takeHeldRows(heldKey(owner, toolUseId))
+}
+
+function settleHandedRows(owner: string, request: string, resultWords: Map<string, string>) uses files {
+  let state = peekState(owner)
+  if (state == null || state.handed.size == 0) {
+    return
+  }
+  let due: string[] = []
+  for (const [toolUseId, use] of state.handed) {
+    if (use.request != request) {
+      due.push(toolUseId)
+    }
+  }
+  if (due.length == 0) {
+    return
+  }
+  for (const toolUseId of due) {
+    const use = state.handed.get(toolUseId)
+    state.handed.delete(toolUseId)
+    putState(owner, state)
+    const carried = resultWords.get(toolUseId)
+    if (use == null || carried == null) {
+      continue
+    }
+    const earlier = use.earlier
+    if (earlier == null) {
+      recordDeliveredRows(owner, use.rows, carried == use.carried ? null : carried)
+    } else if (carried.startsWith(use.carried)) {
+      recordDeliveredRows(owner, use.rows, resultWords.get(earlier) ?? "")
+    }
+  }
+}
+
+function handedResultIds(owner: string, request: string): string[] {
+  const state = peekState(owner)
+  let ids: string[] = []
+  if (state == null) {
+    return ids
+  }
+  for (const [toolUseId, use] of state.handed) {
+    if (use.request == request) {
+      continue
+    }
+    ids.push(toolUseId)
+    const earlier = use.earlier
+    if (earlier != null) {
+      ids.push(earlier)
+    }
+  }
+  return ids
+}
+
+function losslessReadCall(path: string, line: int): string {
+  return `Read(file_path: ${json.stringify(path)}, offset: ${line}, limit: 1, lossless: true)`
+}
+
+function clippedLinesRefusal(owner: string, path: string, displayPath: string, generation: string | null, touched: SeenRange[] | null): string | null {
+  for (const cut of columnCutsOf(owner, path, generation)) {
+    if (touched != null) {
+      let hit = false
+      for (const range of touched) {
+        if (range.start <= cut.line && range.end >= cut.line) {
+          hit = true
+          break
+        }
+      }
+      if (!hit) {
+        continue
+      }
+    }
+    return `Line ${cut.line} was clipped; ${losslessReadCall(displayPath, cut.line)} shows it before replacement.`
+  }
+  return null
+}
+
+function seenLinesOf(owner: string, path: string, generation: string | null): Seen | null uses files, shell, random {
+  const entry = peekFile(owner, path)
+  let at = generation
+  if (at == null && entry != null) {
+    at = entry.generation
+  }
+  if (at == null) {
+    at = fileGeneration(path)
+  }
+  let written: SeenRange[] = []
+  if (at != null) {
+    written = sessionWrittenRanges(owner, path, at)
+  }
+  const own = entry != null && entry.generation == at ? entry.ranges : []
+  if (own.length == 0 && written.length == 0) {
+    return entry == null ? null : { generation: entry.generation, ranges: entry.ranges }
+  }
+  if (at == null) {
+    return null
+  }
+  return { generation: at, ranges: withoutCutLines(coalesce([...own, ...written]), entry != null && entry.generation == at ? entry.cuts : []) }
+}
+
+function lineCountOfText(text: string): int {
+  if (text == "") {
+    return 0
+  }
+  return text.split("\n").length - (text.endsWith("\n") ? 1 : 0)
+}
+
+function generationOfWrittenBytes(path: string, bytes: string): string | null uses files {
+  const stats = regularStat(path)
+  if (stats == null || stats.size != bytes.length) {
+    return null
+  }
+  const file = readCurrent(path)
+  return file != null && file.content == bytes ? file.generation : null
+}
+
+function recordWholeFileSeen(owner: string, path: string, generation: string, content: string) uses shell, random {
+  const lines = lineCountOfText(content)
+  recordSeenLines(owner, path, generation, 1, lines, [])
+  if (lines > 0) {
+    recordSessionWrite(owner, path, generation, [{ start: 1, end: lines }])
+  }
+}
+
+function wholeFileSeen(owner: string, path: string, content: string): bool uses files, shell, random {
+  const generation = fileGeneration(path)
+  if (generation == null) {
+    return false
+  }
+  const seen = seenLinesOf(owner, path, generation)
+  if (seen == null || seen.generation != generation) {
+    return false
+  }
+  const lastLine = lineCountOfText(content)
+  if (lastLine <= 0) {
+    return false
+  }
+  for (const range of seen.ranges) {
+    if (range.start <= 1 && range.end >= lastLine) {
+      return true
+    }
+  }
+  return false
+}
+
+function spellRange(r: SeenRange): string {
+  return r.start == r.end ? `${r.start}` : `${r.start}-${r.end}`
+}
+
+function checkSeenLines(owner: string, path: string, generation: string, spans: editHunks.HunkSpan[], displayPath: string | null): SeenLinesVerdict uses files, shell, random {
+  const seen = seenLinesOf(owner, path, generation)
+  const ranges = seen != null && seen.generation == generation ? seen.ranges : []
+  let unseen: SeenRange[] = []
+  for (const span of spans) {
+    let cursor = span.start
+    for (const r of ranges) {
+      if (r.end < cursor) {
+        continue
+      }
+      if (r.start > span.end) {
+        break
+      }
+      if (r.start > cursor) {
+        unseen.push({ start: cursor, end: math.min(r.start - 1, span.end) })
+      }
+      cursor = math.max(cursor, r.end + 1)
+      if (cursor > span.end) {
+        break
+      }
+    }
+    if (cursor <= span.end) {
+      unseen.push({ start: cursor, end: span.end })
+    }
+  }
+  if (unseen.length == 0) {
+    return { ok: true, unseen: [], hint: "" }
+  }
+  const merged = coalesce(unseen).slice(0, 8)
+  let spelled: string[] = []
+  for (const r of merged) {
+    spelled.push(spellRange(r))
+  }
+  const first = merged[0]
+  return { ok: false, unseen: merged, hint: `lines ${spelled.join(", ")} of ${displayPath ?? path} were never displayed this session — Read(offset: ${first.start}, limit: ${first.end - first.start + 1}) the smallest missing range (and the others if needed), then re-apply` }
+}
+
+function insertOf(span: editHunks.HunkSpan): string {
+  const insert = span.insert
+  return insert == null ? "" : insert
+}
+
+function shiftSeenLinesAfterApply(owner: string, path: string, fromGeneration: string | null, newGeneration: string, spans: editHunks.HunkSpan[], replacementLineCount: (span: editHunks.HunkSpan) => int) uses shell, random {
+  const entry = peekFile(owner, path)
+  const oldRanges = entry != null && fromGeneration != null && entry.generation == fromGeneration ? entry.ranges : []
+  const events = spans.sorted((a, b) => a.start - b.start)
+  let newRanges: SeenRange[] = []
+  for (const r of oldRanges) {
+    let delta = 0
+    let start = r.start
+    let end = r.end
+    let dropped = false
+    for (const s of events) {
+      const repLines = replacementLineCount(s)
+      const insert = insertOf(s)
+      if (insert == "before" || insert == "after") {
+        const at = insert == "before" ? s.start : s.end + 1
+        if (at <= start) {
+          delta += repLines
+        } else if (at <= end) {
+          end += repLines
+        }
+        continue
+      }
+      const removed = s.end - s.start + 1
+      const shift = repLines - removed
+      if (s.end < start) {
+        delta += shift
+        continue
+      }
+      if (s.start > end) {
+        continue
+      }
+      if (s.start <= start && s.end >= end) {
+        dropped = true
+        break
+      }
+      if (s.start > start && s.end < end) {
+        end = end + shift
+        continue
+      }
+      if (s.start <= start) {
+        start = s.end + 1 + shift
+        delta += shift
+        continue
+      }
+      end = s.start - 1
+    }
+    if (!dropped && end >= start) {
+      newRanges.push({ start: start + delta, end: end + delta })
+    }
+  }
+  let authored: SeenRange[] = []
+  let running = 0
+  for (const s of events) {
+    const repLines = replacementLineCount(s)
+    const insert = insertOf(s)
+    if (insert == "before") {
+      if (repLines > 0) {
+        authored.push({ start: s.start + running, end: s.start + running + repLines - 1 })
+      }
+      running += repLines
+      continue
+    }
+    if (insert == "after") {
+      if (repLines > 0) {
+        authored.push({ start: s.end + 1 + running, end: s.end + running + repLines })
+      }
+      running += repLines
+      continue
+    }
+    const removed = s.end - s.start + 1
+    if (repLines > 0) {
+      authored.push({ start: s.start + running, end: s.start + running + repLines - 1 })
+    }
+    running += repLines - removed
+  }
+  putFile(owner, path, { generation: newGeneration, cuts: [], ranges: coalesce([...newRanges, ...authored]).slice(0, SEEN_LINES_RANGE_CAP) })
+  recordSessionWrite(owner, path, newGeneration, authored)
+}
+
+function moveSeenLines(owner: string, fromPath: string, toPath: string, newGeneration: string) uses shell, random {
+  const session = sessionOf(owner)
+  let written = sessionWritesOf(session)
+  if (written != null) {
+    const writtenEntry = written.get(fromPath)
+    if (writtenEntry != null) {
+      written.delete(fromPath)
+      written.set(toPath, { generation: newGeneration, cuts: [], ranges: writtenEntry.ranges })
+      putSessionWrites(session, written)
+    }
+  }
+  let state = peekState(owner)
+  if (state == null) {
+    return
+  }
+  const entry = state.files.get(fromPath)
+  if (entry == null) {
+    return
+  }
+  state.files.delete(fromPath)
+  state.files.set(toPath, { generation: newGeneration, ranges: entry.ranges, cuts: entry.cuts })
+  putState(owner, state)
+}
+
+function dropSeenLines(owner: string, path: string) uses shell, random {
+  let state = peekState(owner)
+  if (state != null && state.files.has(path)) {
+    state.files.delete(path)
+    putState(owner, state)
+  }
+  const session = sessionOf(owner)
+  let written = sessionWritesOf(session)
+  if (written != null && written.has(path)) {
+    written.delete(path)
+    putSessionWrites(session, written)
+  }
+}
+
+function shownLinesOf(text: string): Map<int, string> {
+  let shown: Map<int, string> = new Map()
+  for (const line of text.split("\n")) {
+    const found = regex.find(NUMBERED_LINE, line, 0)
+    if (found == null) {
+      continue
+    }
+    const number = int(line.slice(found.groups[2], found.groups[3]))
+    if (number != null) {
+      shown.set(number, line.slice(found.end))
+    }
+  }
+  return shown
+}
+
+function inputPath(text: string): string | null {
+  try {
+    const input = json.parse(text)
+    if (input.kind != "map") {
+      return null
+    }
+    const filePath = input.map.get("file_path")
+    if (filePath != null && filePath.kind == "string") {
+      return filePath.string
+    }
+    const notebookPath = input.map.get("notebook_path")
+    if (notebookPath != null && notebookPath.kind == "string") {
+      return notebookPath.string
+    }
+  } catch (e: json.BadJson) {
+    return null
+  }
+  return null
+}
+
+function writtenContent(text: string): string | null {
+  try {
+    const input = json.parse(text)
+    if (input.kind != "map") {
+      return null
+    }
+    const content = input.map.get("content")
+    return content != null && content.kind == "string" ? content.string : null
+  } catch (e: json.BadJson) {
+    return null
+  }
+}
+
+function rebuildSeenLinesFromTranscript(owner: string, turns: dialog.Turn[], excludedResultIds: string[]): Rebuilt uses files, shell, random {
+  let pathOfUse: Map<string, { path: string, tool: string, content: string | null }> = new Map()
+  let results: Shown[] = []
+  for (const turn of turns) {
+    if (turn.role != "assistant" && turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "call") {
+        const path = inputPath(part.text)
+        if (path == null) {
+          continue
+        }
+        pathOfUse.set(part.id, { path, tool: part.name, content: part.name == "Write" ? writtenContent(part.text) : null })
+        continue
+      }
+      if (part.kind != "result" || part.failed || excludedResultIds.includes(part.id)) {
+        continue
+      }
+      const use = pathOfUse.get(part.id)
+      if (use == null) {
+        continue
+      }
+      const written = use.content
+      if (use.tool == "Write" && written != null) {
+        results.push({ path: use.path, shown: new Map(), written })
+        continue
+      }
+      results.push({ path: use.path, shown: shownLinesOf(part.text), written: null })
+    }
+  }
+  let current: Map<string, Current | null> = new Map()
+  let touched: string[] = []
+  let lines = 0
+  for (const result of results) {
+    if (!current.has(result.path)) {
+      current.set(result.path, readCurrent(result.path))
+    }
+    const state = current.get(result.path)
+    if (state == null) {
+      continue
+    }
+    const written = result.written
+    if (written != null) {
+      if (state.content == written) {
+        recordWholeFileSeen(owner, result.path, state.generation, written)
+        lines += written.split("\n").length
+        if (!touched.includes(result.path)) {
+          touched.push(result.path)
+        }
+      }
+      continue
+    }
+    const fileLines = state.content.split("\n")
+    for (const [line, body] of result.shown) {
+      if (line < 1 || line > fileLines.length) {
+        continue
+      }
+      const text = fileLines[line - 1]
+      const tail = regex.find(TRUNCATED_TAIL, body, 0)
+      if (tail != null) {
+        const prefix = body.slice(0, tail.start)
+        if (text.startsWith(prefix) && text.length > prefix.length) {
+          recordSeenLines(owner, result.path, state.generation, line, 1, [{ line, visibleChars: prefix.length }])
+        }
+        continue
+      }
+      if (text != body) {
+        continue
+      }
+      recordSeenLines(owner, result.path, state.generation, line, 1, [])
+      lines += 1
+      if (!touched.includes(result.path)) {
+        touched.push(result.path)
+      }
+    }
+  }
+  return { files: touched.length, lines }
+}

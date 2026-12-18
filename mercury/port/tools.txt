@@ -185,3 +185,4 @@ src/tools/structured-output/StructuredOutputTool.ts -> mercury/tools/structured-
 src/tools/structured-output/call.ts -> mercury/tools/structured-output/structuredOutputCall.qk
 src/tools/structured-output/crewmateOutcome.ts -> mercury/tools/crewmate/structuredResult.qk (folded)
 src/tools/kit/names/resumeCrewmate.ts -> mercury/crew.qk (folded)
+src/tools/engines/change-transaction/seenLines.ts -> mercury/tools/engines/change-transaction/seenLines.qk (remote and IDE generations join when platform/remote-file-target/target and integrations/acp/ideToolBridge land)
