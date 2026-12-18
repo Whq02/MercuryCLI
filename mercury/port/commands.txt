@@ -75,7 +75,7 @@ src/commands/mission/index.ts -> mercury/commands/catalogue/commandList.qk (fold
 src/commands/orient/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/orient/orient.ts -> mercury/commands/orient/orientCommand.qk (NotYet inside)
 src/commands/phone/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/phone/phone.tsx -> mercury/commands/phone/phoneCommand.qk (one home: no other profile keeps the door; the first question is a popup; dates read as en-US or en-GB by LANG)
+src/commands/phone/phone.tsx -> mercury/commands/phone/phoneCommand.qk (one home: no other profile keeps the door; dates read as en-US or en-GB by LANG)
 src/commands/rename/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/rename/rename.ts -> mercury/commands/rename/renameCommand.qk
 src/commands/restart/index.ts -> mercury/commands/catalogue/commandList.qk (folded)

@@ -94,7 +94,7 @@ function fullscreenFrame(a: Args): Shown {
   const tokens = useMercuryTokens.tokens()
   const target = recessBackdrop.recessTargetFor(tokens, a.state.depth)
   const modal = a.state.composer.modal
-  const card = request != null && request.atInput ? InputCardSlot.InputCardSlot(request, a.state, a.columns) : null
+  const card = request != null && request.atInput ? popupBodies.body(request, a.state, { width: a.columns, inner: max(1, a.columns - 4), rowBudget: a.rows, compact: false }).rows : null
   if (modal != null || card != null) {
     const view = modal != null ? panes.ModalPaneBody(modal, useComposerState.facts(a.state), a.columns, a.rows, max(0, a.rows - 1), composer.exitNotice(a.state.composer, a.state.now)) : { rows: card ?? [], row: -1, column: 0 }
     const laid = [color.paint(repeat("\u{2594}", max(1, a.columns)).join(""), tokens.info), ...view.rows].slice(0, a.rows)

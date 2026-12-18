@@ -490,11 +490,11 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     rows.push(color.paint(line, t.textMuted))
   }
   rows.push(isTurning() ? color.paint("Turning it on\u{2026}", t.textMuted) : `${color.paint("[y]", t.success)} ${color.paint("turn on", t.textSecondary)}${color.paint(" \u{b7} \u{21b5} turn on", t.textMuted)}   ${color.paint("[n]", t.failure)} ${color.paint("leave it off", t.textSecondary)}${color.paint(" \u{b7} esc leave it off", t.textMuted)}`)
-  return { rows }
+  return { rows: ["", ...compositor.box(rows, geometry.width, rows.length + 2, color.ink(t.warning), 1)] }
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
-  if (isTurning() || key.name != "escape" && !settingsPopup.deliberateAnswerKey(key)) {
+  if (isTurning() || key.name != "escape" && !deliberateAnswerKey.deliberateAnswerKey(key)) {
     return { position: request.position }
   }
   if (key.name == "escape" || (key.name == "text" && (key.text == "n" || key.text == "N"))) {
