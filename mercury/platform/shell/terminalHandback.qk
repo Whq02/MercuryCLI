@@ -1,0 +1,22 @@
+type HandbackReceipt = { label: string, reclaimed: bool, reason: string, note: string }
+
+type HandbackDescription = { native: bool, line: string }
+
+const PACK_ABSENT = "this build carries no native tty pack: quicksilver reaches the terminal only through its screen and shell doors, which set no foreground process group"
+
+function jobControl(): bool uses files {
+  return files.system() != "windows"
+}
+
+function reclaimTerminalAfterChild(label: string): HandbackReceipt uses files, shell, clock, random, screen {
+  const receipt: HandbackReceipt = jobControl() ? { label, reclaimed: false, reason: "pack absent", note: PACK_ABSENT } : { label, reclaimed: false, reason: "unsupported", note: "no POSIX job control on this platform" }
+  debugLog.logForDebugging(`terminal hand-back [${label}]: ${receipt.reason} \u{2014} ${receipt.note}`, "debug")
+  return receipt
+}
+
+function describeTerminalHandback(): HandbackDescription uses files {
+  if (!jobControl()) {
+    return { native: false, line: "Terminal hand-back: not applicable \u{2014} no POSIX job control on this platform" }
+  }
+  return { native: false, line: `Terminal hand-back: pack absent \u{21d2} stop + fg \u{2014} a killed editor or panel shell leaves a clean job-control stop; fg resumes (${PACK_ABSENT})` }
+}

@@ -259,3 +259,5 @@ src/platform/shell/powershellDetection.ts -> mercury/platform/shell/powershellDe
 src/platform/shell/powershellProvider.ts -> mercury/platform/shell/powershellProvider.qk (the command, its preludes and trailer, the arguments and the environment; the PowerShell tool that runs it is tools/powershell, not on main)
 src/platform/shell/windowsBatchInvocation.ts -> not needed yet: today's road keeps MSYS bash from mangling a .cmd or .bat call; ours runs a Windows command under cmd, which starts one itself (windowsBatchLine.qk holds the line it would build)
 src/platform/shell/outputFilter.ts -> mercury/platform/shell/outputFilter.qk
+src/platform/shell/terminalHandback.ts -> mercury/platform/shell/terminalHandback.qk (today's road without the native tty pack: a killed editor or panel shell leaves a job-control stop and fg resumes; quicksilver has no tcsetpgrp to reclaim the foreground group with)
+src/platform/shell/parentGuard.ts -> not needed: the shell door's warden ends each command's process group once the program is gone, however it ends, which is the job today's --tool-shell-parent guard does
