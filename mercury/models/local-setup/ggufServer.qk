@@ -1,0 +1,281 @@
+failure GgufServerFailed { message: string }
+
+type GgufServerIo = { port?: int, owner?: string, engine?: llamaEngine.LlamaEngine }
+
+type EngineOf = { command: string, flags: string[], discreteCard: bool }
+
+type GgufServerStart = { spec: serviceContracts.ServiceSpec, startNeed: localFitEvaluate.LocalStartNeed }
+
+type GgufStarted = { root: string, project: string, name: string }
+
+const GGUF_IDLE_SECONDS = 900
+const GGUF_SAMPLING_KEYS = ["temp", "top_p", "top_k", "min_p"]
+const GGUF_SAMPLING_FLAGS = ["--temp", "--top-p", "--top-k", "--min-p"]
+const START_WAIT_MS = 600000
+const READY_SLICE_MS = 500
+
+function ggufDraftArgs(depth: int): string[] {
+  return ["--spec-draft-n-max", `${depth}`, "--spec-draft-type-k", ggufFit.GGUF_DRAFT_CACHE, "--spec-draft-type-v", ggufFit.GGUF_DRAFT_CACHE, "--spec-draft-n-ubatch", `${ggufFit.GGUF_DRAFT_UBATCH}`]
+}
+
+function findLlamaServer(): string | null uses files, shell, clock, random, screen {
+  const found = llamaEngine.llamaServerPaths()
+  return found.length == 0 ? null : found[0].path
+}
+
+function engineOf(seam: GgufServerIo): EngineOf uses files, shell, clock, random, screen fails GgufServerFailed {
+  let engine = seam.engine
+  if (engine == null) {
+    const candidates = llamaEngine.llamaEngineCandidates()
+    if (candidates.length > 0) {
+      engine = candidates[0]
+    }
+  }
+  if (engine != null) {
+    return { command: engine.path, flags: engine.flags, discreteCard: engine.card != null }
+  }
+  const found = findLlamaServer()
+  if (found != null) {
+    return { command: found, flags: [], discreteCard: false }
+  }
+  fail GgufServerFailed { message: "No llama.cpp on this machine: open /localsetup and pick the model; its engine line fetches llama.cpp or takes one you name." }
+}
+
+function flagNumber(value: float): string {
+  const scaled: float = Math.round(value * 10000)
+  return `${scaled / 10000}`
+}
+
+function ggufSamplingArgs(model: ggufModels.GgufModel, flags: string[]): string[] {
+  const header = model.header
+  let args: string[] = []
+  if (header == null) {
+    return args
+  }
+  for (let i = 0; i < GGUF_SAMPLING_KEYS.length; i += 1) {
+    const value = ggufHeader.kvNumber(header, `general.sampling.${GGUF_SAMPLING_KEYS[i]}`)
+    const flag = GGUF_SAMPLING_FLAGS[i]
+    if (value != null && !isNaN(value) && value != math.infinity() && value != -math.infinity() && flags.includes(flag)) {
+      args.push(flag)
+      args.push(flagNumber(value))
+    }
+  }
+  return args
+}
+
+function joined(directory: string, name: string): string uses files {
+  return paths.join(filesPath.style(), directory, name)
+}
+
+function ggufServerArgs(model: ggufModels.GgufModel, directory: string, port: int, flags: string[], line: ggufFit.GgufLine | null, cacheRamMib: int): string[] uses files {
+  const today = line == null
+  const fit = model.fit
+  const window = line == null ? fit?.window ?? 0 : line.window
+  const cache = line == null ? fit?.cacheType ?? "f16" : line.cache
+  const asBefore = today && ggufModels.ggufLargestFirst(model)
+  const drafted = line != null && line.draft
+  const draft = drafted || (today && ggufModels.ggufCarriesDraftHead(model))
+  const lazy = !today && ggufModels.ggufLazyOnCpu(model.headers ?? [], flags)
+  let args = ["--model", joined(directory, model.recipe.weightFile ?? "")]
+  const mmproj = model.recipe.mmproj
+  if (mmproj != null && mmproj != "") {
+    args.push("--mmproj")
+    args.push(joined(directory, mmproj))
+    if (line != null && line.projector == "cpu") {
+      args.push("--no-mmproj-offload")
+    }
+  }
+  args = [...args, "--alias", ggufModels.ggufModelName(model.recipe), "--host", "127.0.0.1", "--port", `${port}`, "--jinja"]
+  const template = model.recipe.chatTemplateFile
+  if (template != null && template != "") {
+    args = [...args, "--chat-template-file", joined(directory, template)]
+  }
+  if (draft) {
+    args = [...args, "--spec-type", "draft-mtp"]
+  }
+  args = [...args, "--n-gpu-layers", "all", "--ctx-size", `${window}`, "--parallel", "1", "--flash-attn", "on", "--cache-type-k", cache, "--cache-type-v", cache]
+  if (flags.includes("--cache-ram")) {
+    args = [...args, "--cache-ram", `${cacheRamMib}`]
+  }
+  if (line != null) {
+    const ubatch = line.ubatch
+    if (ubatch != null) {
+      args = [...args, "--ubatch-size", `${ubatch}`]
+    }
+    if (drafted) {
+      args = [...args, ...ggufDraftArgs(line.depth ?? ggufFit.GGUF_DRAFT_DEPTH)]
+    }
+  }
+  if (lazy) {
+    args = [...args, "--override-tensor", `${ggufFit.GGUF_LAZY_TENSOR}=CPU`]
+    if (flags.includes("--load-mode")) {
+      args = [...args, "--load-mode", "mmap"]
+    }
+    if (flags.includes("--lazy-mode")) {
+      args = [...args, "--lazy-mode", "on"]
+    }
+  }
+  if (!asBefore) {
+    args = [...args, ...ggufSamplingArgs(model, flags)]
+    if (flags.includes("--sleep-idle-seconds")) {
+      args = [...args, "--sleep-idle-seconds", `${GGUF_IDLE_SECONDS}`]
+    }
+  }
+  return args
+}
+
+function lineOf(choice: ggufModels.GgufChoice): ggufFit.GgufLine | null {
+  match (choice) {
+    { kind: "derived", option } => {
+      let line: ggufFit.GgufLine = { window: option.window, cache: option.cache, draft: option.draft }
+      if (option.projector != null) {
+        line.projector = option.projector
+      }
+      if (option.ubatch != null) {
+        line.ubatch = option.ubatch
+      }
+      if (option.depth != null) {
+        line.depth = option.depth
+      }
+      return line
+    },
+    _ => {
+      return null
+    }
+  }
+}
+
+function ggufServerPlan(model: ggufModels.GgufModel, folder: string, seam: GgufServerIo, choice: ggufModels.GgufChoice | null): GgufServerStart uses files, shell, clock, random, screen fails GgufServerFailed {
+  const plan = ggufModels.ggufPlanOf(model, choice)
+  if (choice == null || plan == null || !plan.fits) {
+    fail GgufServerFailed { message: model.error ?? "This model does not fit. Choose another file or free memory." }
+  }
+  const port = seam.port ?? 8080
+  if (port < 1024 || port > 65535) {
+    fail GgufServerFailed { message: "Choose a port from 1024 to 65535." }
+  }
+  const engine = engineOf(seam)
+  const totalBytes: float = availableMemory.totalmem()
+  const limitBytes: int | null = engine.discreteCard ? Math.round(totalBytes * localEngineModels.ENGINE_ADMISSION_SHARE) : model.derived?.limitBytes ?? model.fit?.usableBytes
+  const freeBytes = availableMemory.readAvailableRamBytes()
+  const startNeed: localFitEvaluate.LocalStartNeed = { needBytes: plan.takesBytes, onDiscreteCard: engine.discreteCard }
+  if (localFitEvaluate.localStartShort(startNeed, freeBytes)) {
+    fail GgufServerFailed { message: localFitEvaluate.localStartRefusal(startNeed, freeBytes) }
+  }
+  const freeRoom = engine.discreteCard ? freeBytes : freeBytes - plan.takesBytes
+  const hardwareRoom = limitBytes == null ? freeRoom : engine.discreteCard ? limitBytes : limitBytes - plan.needBytes
+  const promptCacheMib = localFitPromptCache.sizedPromptCacheMib(Math.min(freeRoom, hardwareRoom), localFitPromptCache.PROMPT_CACHE_MAX_MIB)
+  const project = filesCwd.getCwd("")
+  const directory = model.folder ?? hostBank.bankModelPath(folder, model.recipe)
+  return {
+    startNeed,
+    spec: { name: "local-gguf", command: engine.command, args: ggufServerArgs(model, directory, port, engine.flags, lineOf(choice), promptCacheMib), cwd: serviceManager.servicesDir(project), project, lifecycle: "project", readiness: [{ kind: "http", url: `http://127.0.0.1:${port}/health` }], readinessMode: "all", restart: "never" }
+  }
+}
+
+function requireFreePort(port: int) uses network fails GgufServerFailed {
+  const held = network.listen("127.0.0.1", port) catch {
+    fail GgufServerFailed { message: `Port ${port} is in use. Stop its server before loading this model.` }
+  }
+  network.close(held)
+}
+
+function stopGgufServer(root: string) uses files, shell, clock, random, screen fails GgufServerFailed {
+  const service = ggufServers.ggufServiceOf(root)
+  if (service == null) {
+    fail GgufServerFailed { message: `Mercury did not start the server at ${root}: stop it where it was started.` }
+  }
+  const stopped = serviceManager.stopService(service.cwd, service.name)
+  if (stopped.error != "") {
+    fail GgufServerFailed { message: `Stop ${service.name} with Service: ${stopped.error}` }
+  }
+  forget(root)
+}
+
+function forget(root: string) uses files, shell, clock, random, screen fails GgufServerFailed {
+  try {
+    ggufServers.forgetGgufServer(root)
+  } catch (e: files.Denied) {
+    fail GgufServerFailed { message: `${root} could not be forgotten: ${e}` }
+  } catch (e: durablePublish.DurablePublishError) {
+    fail GgufServerFailed { message: `${root} could not be forgotten: ${e.message}` }
+  }
+}
+
+function stopStarted(started: GgufStarted) uses files, shell, clock, random, screen fails GgufServerFailed {
+  const stopped = serviceManager.stopService(started.project, started.name)
+  if (stopped.error != "" || stopped.note != "") {
+    fail GgufServerFailed { message: `Stop ${started.name} with Service: ${stopped.error != "" ? stopped.error : stopped.note}` }
+  }
+  forget(started.root)
+}
+
+function servedAsPlanned(model: ggufModels.GgufModel, root: string, window: int): bool uses network {
+  const record = localDiscovery.probeLlamaCpp(root).record
+  if (record == null) {
+    return false
+  }
+  const served = record.models.find(row => row.id == ggufModels.ggufModelName(model.recipe))
+  const context = served?.contextWindow
+  return context != null && context.source == "served" && context.tokens == window
+}
+
+function awaitReady(model: ggufModels.GgufModel, spec: serviceContracts.ServiceSpec, startNeed: localFitEvaluate.LocalStartNeed, root: string, window: int, stopAsked: () => bool) uses files, shell, network, clock, random, screen fails GgufServerFailed {
+  const project = serviceContracts.projectOfService(spec)
+  const deadline = clock.now() + START_WAIT_MS
+  while (true) {
+    if (stopAsked()) {
+      fail GgufServerFailed { message: setupTypes.SETUP_STOP }
+    }
+    const ready = serviceManager.waitForReady(project, spec.name, READY_SLICE_MS)
+    if (ready.ready) {
+      break
+    }
+    const record = ready.record
+    if (record == null || record.state == "failed" || record.state == "stopped") {
+      fail GgufServerFailed { message: `llama-server exited. Open Service logs for ${spec.name}.` }
+    }
+    if (clock.now() >= deadline) {
+      fail GgufServerFailed { message: `llama-server has not loaded the model. Open Service logs for ${spec.name}.` }
+    }
+  }
+  if (!servedAsPlanned(model, root, window)) {
+    fail GgufServerFailed { message: "llama-server did not serve the selected model and context." }
+  }
+  try {
+    ggufServers.rememberGgufServer(root, { cwd: project, name: spec.name, startNeed })
+  } catch (e: files.Denied) {
+    fail GgufServerFailed { message: `${root} could not be remembered: ${e}` }
+  } catch (e: durablePublish.DurablePublishError) {
+    fail GgufServerFailed { message: `${root} could not be remembered: ${e.message}` }
+  }
+}
+
+function startGgufServer(model: ggufModels.GgufModel, start: GgufServerStart, seam: GgufServerIo, choice: ggufModels.GgufChoice | null, stopAsked: () => bool): GgufStarted uses files, shell, network, clock, random, screen fails GgufServerFailed {
+  if (stopAsked()) {
+    fail GgufServerFailed { message: setupTypes.SETUP_STOP }
+  }
+  const plan = ggufModels.ggufPlanOf(model, choice)
+  if (plan == null) {
+    fail GgufServerFailed { message: model.error ?? "This model does not fit. Choose another file or free memory." }
+  }
+  const spec = start.spec
+  const port = int(spec.args[spec.args.indexOf("--port") + 1])
+  requireFreePort(port)
+  if (stopAsked()) {
+    fail GgufServerFailed { message: setupTypes.SETUP_STOP }
+  }
+  const started = serviceManager.startService(spec, processState.getSessionId(), seam.owner ?? null)
+  if (started.error != "") {
+    fail GgufServerFailed { message: started.error }
+  }
+  const root = `http://127.0.0.1:${port}`
+  const held: GgufStarted = { root, project: serviceContracts.projectOfService(spec), name: spec.name }
+  try {
+    awaitReady(model, spec, start.startNeed, root, plan.window, stopAsked)
+  } catch (e: GgufServerFailed) {
+    stopStarted(held)
+    fail e
+  }
+  return held
+}
