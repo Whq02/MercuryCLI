@@ -175,7 +175,7 @@ function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: in
     refine(t, b, s, kids[kids.length - 1], t.nodes[label].text, positive)
     return
   }
-  if (!positive || t.nodes[member].tag != tag.MEMBER || t.nodes[label].tag != tag.STRING_LIT) {
+  if (t.nodes[member].tag != tag.MEMBER || t.nodes[label].tag != tag.STRING_LIT) {
     return
   }
   const subject = t.nodes[member].kids[0]
@@ -187,12 +187,55 @@ function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: in
   if (u.field != t.nodes[member].text) {
     return
   }
-  for (const arm of u.arms) {
-    if (arm.label == t.nodes[label].text && arm.ty != 0) {
-      s.narrow.set(decl, arm.ty)
-      return
+  let named = 0
+  for (let k = 0; k < u.arms.length; k += 1) {
+    if (u.arms[k].label == t.nodes[label].text) {
+      if (u.arms[k].ty != 0) {
+        if (positive) {
+          s.narrow.set(decl, u.arms[k].ty)
+        }
+        return
+      }
+      named = named | 1 << k
     }
   }
+  if (named == 0 || u.arms.length > 60) {
+    return
+  }
+  const key = nulls.path(decl, decl)
+  const had = s.narrow.get(key)
+  const open = had == null ? (1 << u.arms.length) - 1 : had
+  s.narrow.set(key, positive ? open & named : open - (open & named))
+}
+
+function armed(t: schema.Tree, s: schema.Scope, receiver: int): int {
+  const decl = t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].ref : -1
+  if (decl < 0 || s.narrow.size == 0 || caught(t, decl)) {
+    return -1
+  }
+  const open = s.narrow.get(nulls.path(decl, decl))
+  return open == null ? -1 : open
+}
+
+function caught(t: schema.Tree, decl: int): bool {
+  return t.types[t.nodes[decl].ty].startsWith("Caught<")
+}
+
+function masked(t: schema.Tree, key: int): bool {
+  return nulls.arms(key) && !caught(t, (-1 - key) % nulls.SPAN)
+}
+
+function left(arms: int[], open: int): int[] {
+  if (open < 0) {
+    return arms
+  }
+  let found: int[] = []
+  for (let k = 0; k < arms.length; k += 1) {
+    if ((open >> k & 1) == 1) {
+      found.push(arms[k])
+    }
+  }
+  return found
 }
 
 function chosen(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int {

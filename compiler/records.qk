@@ -120,7 +120,7 @@ function update(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, en
       diag.reject(t, b, entry, `give ${name} once`)
       return 0
     }
-    const field = place.field(t, b, entry, ty)
+    const field = place.field(t, b, entry, ty, tagged.armed(t, s, t.nodes[entries[0]].kids[0]))
     if (field == 0) {
       return 0
     }
@@ -169,7 +169,8 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     outcomes.access(t, b, s, id)
   }
   const key = whole * 16777216 + ast.key(t, id)
-  const known = b.reads.get(key)
+  const open = tagged.armed(t, s, receiver)
+  const known = open < 0 ? b.reads.get(key) : null
   if (known != null) {
     if (known.opened != 0) {
       t.nodes[receiver].ty = known.opened
@@ -197,7 +198,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     diag.reject(t, b, id, `${t.types[whole]} has no member ${name}${counted ? size : ""}`)
     return 0
   }
-  const arms = armsOf(t, b, id, ty)
+  const arms = tagged.left(armsOf(t, b, id, ty), open)
   let found = -1
   let labels: string[] = []
   let plain = false
@@ -205,7 +206,8 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     const field = find(t, t.nodes[arm].kids, name)
     if (field >= 0) {
       if (found >= 0 && t.nodes[field].ty != t.nodes[found].ty) {
-        diag.reject(t, b, id, `give ${name} one type in every arm of ${t.types[ty]}`)
+        const told = discriminant(t, arm)
+        diag.reject(t, b, id, told != "" && t.nodes[receiver].tag == tag.NAME ? `test ${t.nodes[receiver].text}.${told} first: ${name} is ${t.types[t.nodes[found].ty]} in one arm of ${t.types[ty]} and ${t.types[t.nodes[field].ty]} in another` : `give ${name} one type in every arm of ${t.types[ty]}`)
         return 0
       }
       found = found < 0 ? field : found
@@ -228,7 +230,9 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   t.nodes[id].ref = found
   const read = plain ? t.nodes[found].ty : typekey.labelled(t, b, labels)
-  b.reads.set(key, { opened: opened, found: found, read: read })
+  if (open < 0) {
+    b.reads.set(key, { opened: opened, found: found, read: read })
+  }
   return optional ? t.nulls[read] : nulls.read(t, s, id, read)
 }
 

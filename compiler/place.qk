@@ -63,7 +63,7 @@ function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       }
       outcomes.access(t, b, s, id)
     }
-    const ty = field(t, b, id, owner)
+    const ty = field(t, b, id, owner, tagged.armed(t, s, t.nodes[id].kids[0]))
     return whole ? ty : nulls.known(t, s, id, ty)
   }
   const keyed = t.forms[owner] == typekey.MAP
@@ -132,11 +132,11 @@ function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
   return refuse(t, b, id, `change a let name or a mut parameter; ${name} is neither`)
 }
 
-function field(mut t: schema.Tree, mut b: schema.Table, id: int, owner: int): int {
+function field(mut t: schema.Tree, mut b: schema.Table, id: int, owner: int, open: int): int {
   const name = t.nodes[id].text
   let ty = 0
   for (const decl of tagged.decls(t, b, t.types[typekey.base(t, owner)])) {
-    for (const arm of ast.typeDeclArms(t, decl)) {
+    for (const arm of tagged.left(ast.typeDeclArms(t, decl), open)) {
       for (const each of t.nodes[arm].kids) {
         if (t.nodes[each].text == name) {
           if (t.nodes[t.nodes[each].kids[0]].tag == tag.KIND_TYPE) {
