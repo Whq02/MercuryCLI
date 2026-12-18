@@ -45,16 +45,31 @@ door function confined(): bool {
   return confining
 }
 
+function unknownToolWords(requestedName: string, offered: dialog.Tool[], history: dialog.Turn[]): string {
+  const names = offered.map(each => each.name)
+  const shownName = toolNameDisplay.displayToolName(requestedName)
+  const near = tool.closestToolByName(tools.records(names), requestedName)
+  if (near == null) {
+    return prompts.noSuchTool(shownName, tool.offeredToolNamesClause(names))
+  }
+  const held = offered.find(each => each.name == near.name)
+  if (held != null && held.deferred == true && !toolSearch.extractDiscoveredToolNames(history).includes(near.name)) {
+    return prompts.noSuchToolDeferredNear(shownName, near.name)
+  }
+  return prompts.noSuchToolNear(shownName, near.name)
+}
+
 function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   let names: string[] = []
   for (const tool of offered) {
     names.push(tool.name)
   }
-  if (!names.includes(part.name)) {
-    return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
+  const named = tool.findToolByName(tools.records(names), part.name)
+  if (named == null) {
+    return dialog.result(part.id, prompts.toolUseError(unknownToolWords(part.name, offered, history)), true)
   }
   try {
-    return tools.invoke(part, seat, allowed, target, model, names, history)
+    return tools.invoke(named.name == part.name ? part : { ...part, name: named.name }, seat, allowed, target, model, names, history)
   } catch (e: Interrupted) {
     return dialog.result(part.id, prompts.interrupted(part.name), true)
   }

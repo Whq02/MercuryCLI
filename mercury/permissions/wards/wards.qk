@@ -85,7 +85,7 @@ const DRIVE_PATH = regex.compile("^[a-zA-Z]:[\\\\/]", "")
 const GODOT_RESOURCE = regex.compile("^(?:res|user):\\/\\/", "")
 const BLANK_RUN = regex.compile("[ \\t]+", "")
 const SPACE_RUN = regex.compile("\\s+", "")
-const ESCAPABLE = regex.compile("[.*+?^\${}()|[\\]\\\\]", "")
+const ESCAPABLE = regex.compile("[.*+?^\${}()|\\[\\]\\\\]", "")
 const PATH_BREAK = regex.compile("[\\\\/]", "")
 
 const ALLOWED: WardVerdict = { allow: true, rule: null, project: false, excerpt: "", line: 0, target: "", generator: null, sources: null, unread: null, said: null }
