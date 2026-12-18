@@ -1,0 +1,374 @@
+const DIGITALOCEAN_API = "https://api.digitalocean.com/v2"
+const DIGITALOCEAN_STORAGE_NOTICE = "Local disk included; Terminate deletes it. Compute bills per second, five-minute minimum, even while powered off."
+const DIGITALOCEAN_KEY_NOTICE = "Adds an SSH key to your DigitalOcean account for new rentals. Remove it in the console when finished."
+const GPU_SIZE = regex.compile("^gpu-h(?:100|200)x(?:1|8)-\\d+gb$", "")
+const GIB_BYTES = 1073741824.0
+const GB_BYTES = 1000000000.0
+
+type DoClient = { id: int, api: hostHttp.VendorApi }
+
+type DoUnits = { amount: float, unit: string }
+
+type DoDisk = { type: string, size: DoUnits }
+
+type DoGpu = { count: int, model: string, vram: DoUnits }
+
+type DoSize = { slug: string, available: bool, regions: string[], price_hourly: float, disk: float, disk_info?: DoDisk[], gpu_info?: DoGpu }
+
+type DoPrice = { price_hourly: float }
+
+type DoNetwork = { type: string, ip_address: string }
+
+type DoNetworks = { v4: DoNetwork[] }
+
+type DoDroplet = { id: int, name: string, status: string, created_at: string, size: DoPrice, networks: DoNetworks }
+
+type DoKey = { id: int, name: string, public_key: string }
+
+type DoPlacement = { size: string, region: string, scratch: bool }
+
+type DoSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[] }
+
+let clients = 0
+let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+let placements: Map<string, DoPlacement> = new Map()
+
+door function nextClient(): int {
+  clients += 1
+  return clients
+}
+
+door function keepShapes(client: int, shapes: runpod.HostOffer[]) {
+  lastShapes.set(client, shapes)
+}
+
+door function shapes(client: DoClient): runpod.HostOffer[] {
+  return lastShapes.get(client.id) ?? []
+}
+
+door function place(offer: runpod.HostOffer, placement: DoPlacement) {
+  placements.set(vm.placementKey(offer), placement)
+}
+
+door function placementOf(offer: runpod.HostOffer): DoPlacement | null {
+  return placements.get(vm.placementKey(offer))
+}
+
+function digitalOceanClient(key: string, base: string | null): DoClient fails hostStore.HostFailed {
+  return { id: nextClient(), api: hostHttp.vendorApi("DigitalOcean", key, base ?? DIGITALOCEAN_API, [DIGITALOCEAN_API], [400, 401, 403, 404, 422, 429], false, null, [], true) }
+}
+
+function rateLimitPolicy(client: DoClient): string {
+  return hostHttp.policy(client.api) ?? "DigitalOcean read failures use bounded backoff. Creates are never retried."
+}
+
+function offersNote(_client: DoClient): string {
+  return "On-demand H100/H200 only. No B200 stock; B300 is spot or contract-only. Prices include local disk. Per-second billing, five-minute minimum."
+}
+
+function gb(value: DoUnits): float {
+  const unit = value.unit.toLowerCase()
+  return unit == "gib" ? value.amount * GIB_BYTES / GB_BYTES : unit == "gb" ? value.amount : 0.0
+}
+
+function userData(scratch: bool): string {
+  let config: Map<string, json.Value> = new Map()
+  config.set("package_update", true)
+  config.set("packages", ["curl", "util-linux", "docker.io"])
+  if (scratch) {
+    config.set("mounts", [["LABEL=DOSCRATCH", "/workspace", "ext4", "discard,errors=remount-ro", "0", "2"]])
+  }
+  config.set("runcmd", [["bash", "-ec", `mkdir -p /workspace; ${scratch ? "mountpoint -q /workspace; " : ""}nvidia-ctk runtime configure --runtime=docker; systemctl enable --now docker; systemctl restart docker; docker info >/dev/null; touch /workspace/.mercury-vm-ready`]])
+  return `#cloud-config\n${json.stringify(config)}`
+}
+
+function anyJson(text: string): json.Value | null {
+  return wirecore.parse(text)
+}
+
+function typeParam(search: string): string | null {
+  for (const part of (search.startsWith("?") ? search.slice(1) : search).split("&")) {
+    if (part.startsWith("type=")) {
+      return part.slice(5)
+    }
+  }
+  return null
+}
+
+function identityOf(row: json.Value): string {
+  const id = hostHttp.whole(row, "id")
+  return id != null ? `${id}` : hostHttp.str(row, "slug") ?? ""
+}
+
+function pages(client: DoClient, path: string, field: string): json.Value[] uses clock, network fails hostVendors.VendorFailure {
+  const original = webUrl.parse(`${client.api.base}${path}`)
+  const official = webUrl.parse(DIGITALOCEAN_API)
+  if (original == null || official == null) {
+    fail hostStore.HostFailed { message: "DigitalOcean needs a valid API URL." }
+  }
+  let next = `${path}${path.includes("?") ? "&" : "?"}per_page=200`
+  let seen: string[] = []
+  let ids: string[] = []
+  let result: json.Value[] = []
+  while (true) {
+    if (seen.includes(next)) {
+      fail hostStore.HostFailed { message: "DigitalOcean repeated a page; the account list is incomplete." }
+    }
+    seen.push(next)
+    const page = hostHttp.request(client.api, next, "GET", null, false, anyJson)
+    const total = hostHttp.whole(wirecore.at(page, "meta"), "total")
+    if (total == null || total < 0) {
+      fail hostHttp.HostVendorShapeError { message: "DigitalOcean returned an unreadable page; the list is incomplete." }
+    }
+    const rows = hostHttp.items(page, field)
+    if (rows == null) {
+      fail hostHttp.HostVendorShapeError { message: `DigitalOcean returned an unreadable ${field} shape; the list is incomplete.` }
+    }
+    for (const row of rows) {
+      const identity = identityOf(row)
+      if (ids.includes(identity)) {
+        fail hostStore.HostFailed { message: "DigitalOcean repeated a resource; the list is incomplete." }
+      }
+      ids.push(identity)
+      result.push(row)
+    }
+    const link = hostHttp.str(wirecore.at(wirecore.at(page, "links"), "pages"), "next")
+    if (link == null) {
+      if (result.length != total) {
+        fail hostStore.HostFailed { message: `DigitalOcean returned an incomplete ${field} list.` }
+      }
+      return result
+    }
+    const url = webUrl.resolve(link, original)
+    const wanted = typeParam(original.search)
+    if (url == null || rows.length == 0 || !(webUrl.origin(url) == webUrl.origin(official) || webUrl.origin(url) == webUrl.origin(original)) || url.username != "" || url.password != "" || url.hash != "" || url.pathname != original.pathname || (wanted != null && typeParam(url.search) != wanted)) {
+      fail hostStore.HostFailed { message: "DigitalOcean returned an unsafe or incomplete pagination link." }
+    }
+    next = `${url.pathname.slice(3)}${url.search}`
+  }
+  return result
+}
+
+function sizesOf(rows: json.Value[]): DoSize[] fails hostVendors.VendorFailure {
+  const read = catch json.parse<DoSize[]>(json.stringify(rows))
+  if (!read.ok) {
+    fail hostHttp.HostVendorShapeError { message: "DigitalOcean returned an unreadable sizes shape; the list is incomplete." }
+  }
+  return read.value
+}
+
+function dropletsOf(rows: json.Value[]): DoDroplet[] fails hostVendors.VendorFailure {
+  const read = catch json.parse<DoDroplet[]>(json.stringify(rows))
+  if (!read.ok || read.value.some(row => row.id <= 0)) {
+    fail hostHttp.HostVendorShapeError { message: "DigitalOcean returned an unreadable droplets shape; the list is incomplete." }
+  }
+  return read.value
+}
+
+function keysOf(rows: json.Value[]): DoKey[] fails hostVendors.VendorFailure {
+  const read = catch json.parse<DoKey[]>(json.stringify(rows))
+  if (!read.ok || read.value.some(row => row.id <= 0)) {
+    fail hostHttp.HostVendorShapeError { message: "DigitalOcean returned an unreadable ssh_keys shape; the list is incomplete." }
+  }
+  return read.value
+}
+
+function diskOf(size: DoSize, kinds: string[]): DoUnits | null {
+  return (size.disk_info ?? []).find(row => kinds.includes(row.type))?.size
+}
+
+function search(client: DoClient, listed: recipes.HostRecipe[]): DoSearch uses clock, network fails hostVendors.VendorFailure {
+  const sizes = sizesOf(pages(client, "/sizes", "sizes"))
+  let offers: runpod.HostOffer[] = []
+  let found: runpod.HostOffer[] = []
+  for (const size of sizes) {
+    const gpu = size.gpu_info
+    if (gpu == null || !regex.test(GPU_SIZE, size.slug) || !(gpu.model == "nvidia_h100" || gpu.model == "nvidia_h200") || size.price_hourly <= 0.0) {
+      continue
+    }
+    const gpuId = gpu.model == "nvidia_h200" ? "NVIDIA H200" : "NVIDIA H100"
+    const scratchGb = diskOf(size, ["scratch"])
+    const root = diskOf(size, ["boot", "local"])
+    for (const recipe of listed) {
+      const disk: float = recipe.diskGb
+      const scratch = scratchGb != null && gb(scratchGb) >= disk
+      const rootGb = root != null ? gb(root) : size.disk * GIB_BYTES / GB_BYTES
+      const cuda = float(recipe.cuda) ?? 0.0
+      if (gpu.count != recipe.count || !recipes.recipeFits(recipe, gpuId, gb(gpu.vram), gpu.count, 1) || (!scratch && rootGb < disk) || cuda > 13.1) {
+        continue
+      }
+      const shape: runpod.HostOffer = { recipe, gpuId, price: size.price_hourly, availability: size.available && size.regions.length > 0 ? "HIGH" : "NONE" }
+      found.push(shape)
+      if (shape.availability == "NONE") {
+        continue
+      }
+      for (const region of size.regions) {
+        const offer: runpod.HostOffer = { ...shape, dataCenter: region }
+        place(offer, { size: size.slug, region, scratch })
+        offers.push(offer)
+      }
+    }
+  }
+  return { offers: offers.sort(vm.sortVmOffers), shapes: found.sort(vm.sortVmOffers) }
+}
+
+function offers(client: DoClient): runpod.HostOffer[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  keepShapes(client.id, [])
+  const read = search(client, recipesFile.currentHostRecipes())
+  keepShapes(client.id, read.shapes)
+  return read.offers
+}
+
+function watchOffer(client: DoClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null uses clock, network fails hostVendors.VendorFailure {
+  return search(client, [recipe]).offers.find(row => row.price <= maxPrice)
+}
+
+function podOf(client: DoClient, row: DoDroplet): runpod.HostPod {
+  const host = row.networks.v4.find(network => network.type == "public" && lambda.ipv4(network.ip_address))?.ip_address
+  return { id: `${row.id}`, name: hostHttp.redact(client.api, row.name), status: row.status == "active" ? "RUNNING" : row.status.toUpperCase(), cost: row.size.price_hourly, createdAt: row.created_at, startedAt: row.created_at, ssh: row.status == "active" && host != null ? { direct: { host, port: 22, username: "root" } } : {} }
+}
+
+function pods(client: DoClient): runpod.HostPod[] uses clock, network fails hostVendors.VendorFailure {
+  return dropletsOf(pages(client, "/droplets?type=gpus", "droplets")).map(row => podOf(client, row))
+}
+
+function numericId(id: string): bool {
+  return id != "" && id[0] != "0" && id.split("").every(c => c >= "0" && c <= "9")
+}
+
+function dropletOne(text: string): DoDroplet | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  if (value == null) {
+    return null
+  }
+  const read: DoDroplet = json.parse(json.stringify(wirecore.at(value, "droplet")))
+  return read.id > 0 ? read : null
+}
+
+function get(client: DoClient, id: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  if (!numericId(id)) {
+    fail hostStore.HostFailed { message: "DigitalOcean requires a numeric Droplet ID." }
+  }
+  const droplet = hostHttp.request(client.api, `/droplets/${id}`, "GET", null, false, dropletOne)
+  if (`${droplet.id}` != id) {
+    fail hostStore.HostFailed { message: "DigitalOcean returned a different Droplet ID." }
+  }
+  return podOf(client, droplet)
+}
+
+function accountKeys(client: DoClient): DoKey[] uses clock, network fails hostVendors.VendorFailure {
+  return keysOf(pages(client, "/account/keys", "ssh_keys"))
+}
+
+function keyAdded(text: string): DoKey | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  if (value == null) {
+    return null
+  }
+  const read: DoKey = json.parse(json.stringify(wirecore.at(value, "ssh_key")))
+  return read.id > 0 ? read : null
+}
+
+function addKey(client: DoClient, publicKey: string): int uses clock, network fails hostVendors.VendorFailure {
+  const material = hostHttp.keyMaterial(publicKey)
+  const name = vm.vmKeyName(publicKey)
+  const known = accountKeys(client)
+  const existing = known.find(row => hostHttp.keyMaterial(row.public_key) == material)
+  if (existing != null) {
+    return existing.id
+  }
+  if (known.some(row => row.name == name)) {
+    fail hostStore.HostFailed { message: "DigitalOcean has a different public key with Mercury\u{2019}s key name; no instance was created." }
+  }
+  let body: Map<string, json.Value> = new Map()
+  body.set("name", name)
+  body.set("public_key", publicKey.trim())
+  const added = catch hostHttp.request(client.api, "/account/keys", "POST", body, false, keyAdded)
+  if (!added.ok) {
+    const observed = accountKeys(client).find(row => row.name == name && hostHttp.keyMaterial(row.public_key) == material)
+    if (observed != null) {
+      return observed.id
+    }
+    fail added.failure
+  }
+  const confirmed = accountKeys(client).find(row => row.name == name && hostHttp.keyMaterial(row.public_key) == material)
+  if (confirmed == null) {
+    fail hostStore.HostFailed { message: "DigitalOcean did not confirm Mercury\u{2019}s SSH public key; no instance was created." }
+  }
+  return confirmed.id
+}
+
+function registerKey(client: DoClient, publicKey: string): int uses clock, network fails hostVendors.VendorFailure {
+  return hostHttp.serial(client.api, () => addKey(client, publicKey))
+}
+
+function createdId(text: string): int | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  const id = value == null ? null : hostHttp.whole(wirecore.at(value, "droplet"), "id")
+  return id != null && id > 0 ? id : null
+}
+
+function create(client: DoClient, offer: runpod.HostOffer, publicKey: string, name: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  const placement = placementOf(offer)
+  if (placement == null) {
+    fail hostStore.HostFailed { message: vm.UNCHANGED_OFFER }
+  }
+  vm.validateVmCreate(publicKey, name, 63)
+  hostHttp.reconcile(client.api, pods(client), clock.now())
+  const key = registerKey(client, publicKey)
+  let body: Map<string, json.Value> = new Map()
+  body.set("name", name)
+  body.set("region", placement.region)
+  body.set("size", placement.size)
+  body.set("image", offer.recipe.count == 8 ? "gpu-h100x8-base" : "gpu-h100x1-base")
+  body.set("ssh_keys", [key])
+  body.set("user_data", userData(placement.scratch))
+  body.set("backups", false)
+  body.set("public_networking", true)
+  const sent = catch hostHttp.request(client.api, "/droplets", "POST", body, true, createdId)
+  if (!sent.ok) {
+    if (lambda.ambiguous(() => {
+      fail sent.failure
+    })) {
+      hostHttp.remember(client.api, name, clock.now())
+    }
+    fail sent.failure
+  }
+  const id = `${sent.value}`
+  return hostHttp.readBack(client.api, id, () => get(client, id))
+}
+
+function stop(_client: DoClient, _id: string): runpod.HostPod fails hostStore.HostFailed {
+  fail hostStore.HostFailed { message: "Powering off DigitalOcean keeps compute billing. Use terminate to delete the instance and its local data." }
+}
+
+function anything(_text: string): bool {
+  return true
+}
+
+function missing(failed: () => void fails hostVendors.VendorFailure): bool {
+  try {
+    failed()
+  } catch (e: hostHttp.HostVendorHttpError) {
+    return e.status == 404
+  } catch {
+  }
+  return false
+}
+
+function terminate(client: DoClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  if (!numericId(id)) {
+    fail hostStore.HostFailed { message: "DigitalOcean requires a numeric Droplet ID." }
+  }
+  const deleted = catch hostHttp.request(client.api, `/droplets/${id}`, "DELETE", null, false, anything)
+  if (!deleted.ok && !missing(() => {
+    fail deleted.failure
+  })) {
+    fail deleted.failure
+  }
+  vm.verifyVmAbsent("DigitalOcean", id, () => pods(client), readOnly, null)
+}
+
+function logs(_client: DoClient, _id: string): string {
+  return "DigitalOcean has no instance log-read API here. Use SSH to read /var/log/cloud-init-output.log and /workspace/mercury-host."
+}

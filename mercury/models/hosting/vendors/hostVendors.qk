@@ -6,7 +6,7 @@ type VendorFailure = hostHttp.HostCreateError | hostHttp.HostVendorHttpError | h
 
 type HostVendorCapabilities = { stop: bool, dataCenters: bool, persistentDisk: "volume" | "root" | "filesystem" | "none", managed?: bool, vm?: bool }
 
-type HostVendor = { vendor: HostVendorId, label: string, keyHelp: string, capabilities: HostVendorCapabilities, runpod?: runpod.RunpodClient, lambda?: lambda.LambdaClient }
+type HostVendor = { vendor: HostVendorId, label: string, keyHelp: string, capabilities: HostVendorCapabilities, runpod?: runpod.RunpodClient, lambda?: lambda.LambdaClient, digitalocean?: digitalocean.DoClient }
 
 const HOST_VENDORS: HostVendorId[] = ["runpod", "vast", "lambda", "huggingface", "hyperstack", "verda", "digitalocean", "modal"]
 
@@ -111,6 +111,9 @@ function vendorClient(vendor: HostVendorId, key: string | null, base: string | n
     fail hostStore.HostFailed { message: `The saved ${label} key is unavailable. Connect ${label} from /llmhost.` }
   }
   const keyHelp = hostVendor.vendorInfo(vendor).keyHelp
+  if (vendor == "digitalocean") {
+    return { vendor, label, keyHelp, capabilities: { stop: false, dataCenters: true, persistentDisk: "root", vm: true }, digitalocean: digitalocean.digitalOceanClient(held, base) }
+  }
   if (vendor == "lambda") {
     return { vendor, label, keyHelp, capabilities: { stop: false, dataCenters: true, persistentDisk: "root" }, lambda: lambda.lambdaClient(held, base) }
   }
@@ -130,6 +133,10 @@ function runpodOf(client: HostVendor): runpod.RunpodClient fails NotYet {
 }
 
 function offers(client: HostVendor): runpod.HostOffer[] uses files, shell, network, clock, random, screen fails VendorFailure {
+  const droplet = client.digitalocean
+  if (droplet != null) {
+    return digitalocean.offers(droplet)
+  }
   const vm = client.lambda
   if (vm != null) {
     return lambda.offers(vm)
@@ -138,6 +145,10 @@ function offers(client: HostVendor): runpod.HostOffer[] uses files, shell, netwo
 }
 
 function shapes(client: HostVendor): runpod.HostOffer[] {
+  const droplet = client.digitalocean
+  if (droplet != null) {
+    return digitalocean.shapes(droplet)
+  }
   const vm = client.lambda
   if (vm != null) {
     return lambda.shapes(vm)
@@ -147,6 +158,10 @@ function shapes(client: HostVendor): runpod.HostOffer[] {
 }
 
 function watchOffer(client: HostVendor, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null uses files, shell, network, clock, random, screen fails VendorFailure {
+  const droplet = client.digitalocean
+  if (droplet != null) {
+    return digitalocean.watchOffer(droplet, recipe, maxPrice)
+  }
   const vm = client.lambda
   if (vm != null) {
     return lambda.watchOffer(vm, recipe, maxPrice)
@@ -155,6 +170,10 @@ function watchOffer(client: HostVendor, recipe: recipes.HostRecipe, maxPrice: fl
 }
 
 function create(client: HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses clock, network fails VendorFailure {
+  const droplet = client.digitalocean
+  if (droplet != null) {
+    return digitalocean.create(droplet, offer, publicKey, name)
+  }
   const vm = client.lambda
   if (vm != null) {
     return lambda.create(vm, offer, publicKey, name)
@@ -163,6 +182,10 @@ function create(client: HostVendor, offer: runpod.HostOffer, publicKey: string, 
 }
 
 function pods(client: HostVendor): runpod.HostPod[] uses clock, network fails VendorFailure {
+  const droplet = client.digitalocean
+  if (droplet != null) {
+    return digitalocean.pods(droplet)
+  }
   const vm = client.lambda
   if (vm != null) {
     return lambda.pods(vm)
@@ -171,6 +194,10 @@ function pods(client: HostVendor): runpod.HostPod[] uses clock, network fails Ve
 }
 
 function get(client: HostVendor, id: string): runpod.HostPod uses clock, network fails VendorFailure {
+  const droplet = client.digitalocean
+  if (droplet != null) {
+    return digitalocean.get(droplet, id)
+  }
   const vm = client.lambda
   if (vm != null) {
     return lambda.get(vm, id)
@@ -179,6 +206,10 @@ function get(client: HostVendor, id: string): runpod.HostPod uses clock, network
 }
 
 function stop(client: HostVendor, id: string): runpod.HostPod uses clock, network fails VendorFailure {
+  const droplet = client.digitalocean
+  if (droplet != null) {
+    return digitalocean.stop(droplet, id)
+  }
   const vm = client.lambda
   if (vm != null) {
     return lambda.stop(vm, id)
@@ -187,6 +218,11 @@ function stop(client: HostVendor, id: string): runpod.HostPod uses clock, networ
 }
 
 function terminate(client: HostVendor, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  const droplet = client.digitalocean
+  if (droplet != null) {
+    digitalocean.terminate(droplet, id, readOnly)
+    return
+  }
   const vm = client.lambda
   if (vm != null) {
     lambda.terminate(vm, id, readOnly)
@@ -196,6 +232,10 @@ function terminate(client: HostVendor, id: string, readOnly: hostRetry.HostReadO
 }
 
 function logs(client: HostVendor, id: string, strict: bool): string uses clock, network fails VendorFailure {
+  const droplet = client.digitalocean
+  if (droplet != null) {
+    return digitalocean.logs(droplet, id)
+  }
   const vm = client.lambda
   if (vm != null) {
     return lambda.logs(vm, id)
@@ -204,6 +244,10 @@ function logs(client: HostVendor, id: string, strict: bool): string uses clock, 
 }
 
 function rateLimitPolicy(client: HostVendor): string | null {
+  const droplet = client.digitalocean
+  if (droplet != null) {
+    return digitalocean.rateLimitPolicy(droplet)
+  }
   const vm = client.lambda
   if (vm != null) {
     return lambda.rateLimitPolicy(vm)
@@ -213,6 +257,10 @@ function rateLimitPolicy(client: HostVendor): string | null {
 }
 
 function offersNote(client: HostVendor): string {
+  const droplet = client.digitalocean
+  if (droplet != null) {
+    return digitalocean.offersNote(droplet)
+  }
   const vm = client.lambda
   return vm != null ? lambda.offersNote(vm) : ""
 }

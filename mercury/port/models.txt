@@ -615,3 +615,5 @@ src/models/roads/gemini/geminiImplicitCache.ts -> mercury/models/roads/gemini/ge
 src/models/roads/gemini/geminiInteractionsCodec.ts -> mercury/wires/interactions.qk (the request: one user step for the rows between model steps, the session reminder in the first user text, tool_search with the deferred tools sorted and marked, codeAssistSchema parameters, the fold's reload note, tool_choice and the thinking level in generation_config, a call from another model under the skip signature; result media nested into function_result waits)
 src/models/roads/qwen/qwenPricing.ts -> mercury/models/roads/qwen/qwenPricing.qk (the pay-as-you-go region is read by modelCost and handed in)
 src/models/local-engine/contracts.ts -> mercury/models/local-engine/localEngineContracts.qk
+src/models/hosting/vendors/vm.ts -> mercury/models/hosting/vendors/vm.qk (whole; VmPlacements is each vendor's placements map keyed by vm.placementKey)
+src/models/hosting/vendors/digitalocean.ts -> mercury/models/hosting/vendors/digitalocean.qk (whole; image slugs gpu-h100x1-base and gpu-h100x8-base as the live images table gives them)
