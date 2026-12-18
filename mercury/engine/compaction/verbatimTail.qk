@@ -1,5 +1,4 @@
 const MIN_HEAD_ROUNDS = 2
-const FOLD_TAIL_WINDOW_SHARE = 5
 const LANDING_ROOM_FLOOR_TOKENS = 20000
 const LANDING_ROOM_MAX_SHARE = 2
 const INCOMPLETE_ROUND = "The recent round is incomplete; the original context is kept."
@@ -19,10 +18,6 @@ function isMercuryFoldKeepTailEnabled(): bool uses shell {
     return false
   }
   return envUtils.isEnvTruthy(flag) || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_CTX_COMPACTION")) || derived.isMercurySubstrateProfileOn()
-}
-
-function getFoldTailTokenBudget(window: int): int {
-  return window / FOLD_TAIL_WINDOW_SHARE
 }
 
 function withoutThinking(turn: dialog.Turn): dialog.Turn {
@@ -121,7 +116,7 @@ function foldableResults(keep: dialog.Turn[]): FoldableResult[] {
       }
       const call = calls.get(part.id)
       if (call != null && call.kind == "call") {
-        out.push({ id: part.id, name: call.name, file: wirecore.text(wirecore.parse(call.text), "path"), bytes: part.text.length })
+        out.push({ id: part.id, name: call.name, file: wirecore.text(wirecore.parse(call.text), "file_path"), bytes: part.text.length })
       }
     }
   }
