@@ -2,7 +2,7 @@ type Loaded = { bytes: string, format: string }
 
 const DATA_IMAGE = regex.compile("^data:image\\/(png|jpeg);base64,[a-z0-9+/=\\r\\n]+$", "i")
 
-function loadImages(blocks: documentSchema.Block[], read: (path: string) => string uses files, shell fails documentSchema.DocumentError): Map<string, Loaded> uses files, shell fails documentSchema.DocumentError {
+function loadImages(blocks: documentSchema.Block[], read: (path: string) => string uses files, shell fails documentSchema.DocumentError | shell.NotStarted): Map<string, Loaded> uses files, shell fails documentSchema.DocumentError {
   let images: Map<string, Loaded> = new Map()
   for (const b of blocks) {
     if (b.kind != "image" || images.has(b.path)) {

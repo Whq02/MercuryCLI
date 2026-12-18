@@ -1,4 +1,4 @@
-type Io = { seat: string, cwd: string, read: (path: string) => string uses files, shell fails documentSchema.DocumentError }
+type Io = { seat: string, cwd: string, read: (path: string) => string uses files, shell fails documentSchema.DocumentError | shell.NotStarted }
 
 function documentHtml(input: documentSchema.Input, blocks: documentSchema.Block[], images: Map<string, documentImages.Loaded>): string {
   let parts: string[] = []

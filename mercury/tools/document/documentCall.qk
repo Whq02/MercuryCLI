@@ -1,0 +1,145 @@
+const OFFICE = regex.compile("^\\.(?:docx|xlsx|pptx|odt|ods|odp|epub)$", "i")
+
+function validate(input: documentSchema.Input, cwd: string) uses files, shell fails documentSchema.DocumentError {
+  const paths = documentFiles.documentPaths(input, cwd)
+  const op = input.op
+  if (op != "inspect" && op != "cite" && op != "split" && input.output == null) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_REQUIRES_OUTPUT }
+  }
+  if ((op == "inspect" || op == "convert" || op == "split") && input.source == null) {
+    fail documentSchema.DocumentError { message: prompts.documentRequiresSource(op) }
+  }
+  if (op == "inspect" && input.output != null) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_INSPECT_NO_OUTPUT }
+  }
+  if (op == "create" && input.source != null) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_CREATE_NOT_FROM_SOURCE }
+  }
+  if (op == "create" && (input.renderer == "libreoffice" || input.renderer == "pandoc")) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_CONVERT_RENDERERS }
+  }
+  if (op == "merge" && (input.sources ?? []).length == 0) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_MERGE_SOURCES }
+  }
+  if (op == "split" && ((input.parts ?? []).length == 0 || input.output != null)) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_SPLIT_PARTS }
+  }
+  if (op == "merge" || op == "split") {
+    for (const path of paths.reads.concat(paths.writes)) {
+      if (documentCreate.extensionOf(path) != ".pdf") {
+        fail documentSchema.DocumentError { message: prompts.DOCUMENT_MERGE_SPLIT_PDF }
+      }
+    }
+  }
+}
+
+function readFor(cwd: string, path: string): string uses files, shell fails documentSchema.DocumentError {
+  const file = documentFiles.documentPath(path, cwd)
+  const denied = ruleBook.judge("read", file)
+  if (denied != "") {
+    fail documentSchema.DocumentError { message: denied }
+  }
+  const max = documentCreate.extensionOf(file) == ".pdf" ? mediaLimits.PDF_MAX_EXTRACT_SIZE : sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES
+  let bytes = ""
+  try {
+    const info = files.stat(file)
+    if (info.kind != "file") {
+      fail documentSchema.DocumentError { message: prompts.documentNotRegular(file) }
+    }
+    if (info.size > max) {
+      fail documentSchema.DocumentError { message: prompts.documentOverSizeLimit(file, max / 1048576) }
+    }
+    bytes = files.read(file)
+  } catch (e: files.NotFound) {
+    fail documentSchema.DocumentError { message: prompts.lspNoSuchFile("stat", file) }
+  } catch (e: files.Denied) {
+    fail documentSchema.DocumentError { message: prompts.lspNoAccess("open", file) }
+  }
+  if (bytes.length > max) {
+    fail documentSchema.DocumentError { message: prompts.documentOverLimitShort(file, max / 1048576) }
+  }
+  if (regex.test(OFFICE, documentCreate.extensionOf(file))) {
+    if (readRichFormats.findEocdOffset(bytes) == -1) {
+      fail documentSchema.DocumentError { message: prompts.documentTruncatedZip(file) }
+    }
+    try {
+      let total = 0
+      for (const entry of readRichFormats.readZipEntries(bytes, file)) {
+        total += entry.uncompressedSize
+        if (entry.uncompressedSize > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
+          fail documentSchema.DocumentError { message: prompts.documentEntryOverLimit(file, entry.name) }
+        }
+        if (total > sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES) {
+          fail documentSchema.DocumentError { message: prompts.documentContentsOverLimit(file) }
+        }
+        readRichFormats.extractZipEntryBuffer(bytes, entry)
+      }
+    } catch (e: readRichFormats.RichRefusal) {
+      fail documentSchema.DocumentError { message: e.message }
+    }
+  }
+  return bytes
+}
+
+function render(input: documentSchema.Input, io: documentCreate.Io): documentSchema.Product uses files, network, shell, clock, random, secrets fails documentSchema.DocumentError {
+  switch (input.op) {
+    case "create":
+      return documentCreate.createDocument(input, io)
+    case "convert":
+      return documentConvert.convertDocument(input, io)
+    case "merge", "split":
+      return documentConvert.handlePdf(input, io)
+    case "cite":
+      return documentCite.citeDocument(input, io)
+    case "inspect":
+      return documentInspect.inspectDocument(input, io)
+  }
+  fail documentSchema.DocumentError { message: prompts.documentUnsupportedOp(input.op) }
+}
+
+function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files, network, shell, clock, random, secrets fails tools.Refused {
+  const cwd = filesCwd.getCwd(use.seat)
+  let input: documentSchema.Input = documentSchema.blank()
+  try {
+    input = documentSchema.readInput(given)
+    validate(input, cwd)
+  } catch (e: documentSchema.DocumentError) {
+    fail tools.Refused { why: `Error: ${e.message}` }
+  }
+  try {
+    const denied = documentFiles.documentPermission(input, cwd)
+    if (denied != "") {
+      fail tools.Refused { why: denied }
+    }
+    const io: documentCreate.Io = { seat: use.seat, cwd, read: path => readFor(cwd, path) }
+    const targets = documentFiles.captureDestinations(input, cwd)
+    let product: documentSchema.Product = { files: [], road: "", detail: null }
+    try {
+      product = render(input, io)
+    } catch (e: documentSchema.DocumentError) {
+      const source = input.source ?? ""
+      fail documentSchema.DocumentError { message: source != "" && !e.message.includes(source) ? `${source}: ${e.message}` : e.message }
+    }
+    documentFiles.commitDocuments(product, targets)
+    let written: json.Value[] = []
+    for (const file of product.files) {
+      let entry: Map<string, json.Value> = new Map()
+      entry.set("path", { kind: "string", string: file.path })
+      entry.set("bytes", { kind: "int", int: file.bytes.length })
+      entry.set("sha256", { kind: "string", string: documentFiles.digest(file.bytes) })
+      written.push({ kind: "map", map: entry })
+    }
+    let data: Map<string, json.Value> = new Map()
+    data.set("op", { kind: "string", string: input.op })
+    data.set("road", { kind: "string", string: product.road })
+    data.set("files", { kind: "list", list: written })
+    const detail = product.detail
+    if (detail != null) {
+      data.set("detail", detail)
+    }
+    const value: json.Value = { kind: "map", map: data }
+    return { kind: "result", id: use.id, text: json.stringify(value, null, 2), failed: false, toolUseResult: value }
+  } catch (e: documentSchema.DocumentError) {
+    fail tools.Refused { why: e.message }
+  }
+}
