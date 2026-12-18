@@ -18,19 +18,17 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
     return dialog.result(use.id, prompts.toolUseError(refusal), true)
   }
   const who = owner(use.seat)
-  if (!use.allowed) {
-    const checked = browserActor.ask(who, who, json.stringify({ kind: "check", input: asked }), use.seat)
-    const decision = json.parse<opsPermissions.Decision>(checked) catch {
-      return dialog.result(use.id, prompts.browserNoOp(asked.op), true)
-    }
-    if (decision.behavior == "deny") {
-      return dialog.result(use.id, decision.message, true)
-    }
-    if (decision.behavior == "ask") {
-      const answer = consent(decision.message, decision.reason)
-      if (answer != "") {
-        return dialog.result(use.id, answer, true)
-      }
+  const checked = browserActor.ask(who, who, json.stringify({ kind: "check", input: asked }), use.seat)
+  const decision = json.parse<opsPermissions.Decision>(checked) catch {
+    return dialog.result(use.id, prompts.browserNoOp(asked.op), true)
+  }
+  if (decision.behavior == "deny") {
+    return dialog.result(use.id, decision.message, true)
+  }
+  if (decision.behavior == "ask" && !use.allowed) {
+    const answer = consent(decision.message, decision.reason)
+    if (answer != "") {
+      return dialog.result(use.id, answer, true)
     }
   }
   const reply = browserActor.ask(who, who, json.stringify({ kind: "op", input: asked }), use.seat)
