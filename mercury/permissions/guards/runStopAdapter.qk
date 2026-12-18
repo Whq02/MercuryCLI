@@ -1,0 +1,74 @@
+type RunStopAdapterOptions = { maxBlocks: int, wordingUnfinished: bool, owner: string | null, aborted: bool }
+
+type RunStopVerdict = { decision: completionEvaluator.StopDecision, allowStop: bool }
+
+function turnBoundaryUserText(history: dialog.Turn[]): string {
+  const idx = continuationLatch.turnBoundaryIndex(history)
+  if (idx == -1) {
+    return ""
+  }
+  let texts: string[] = []
+  for (const part of history[idx].parts) {
+    if (part.kind == "text" && part.meta != true) {
+      texts.push(part.text)
+    }
+  }
+  return texts.join("\n").trim()
+}
+
+function decisionDetail(decision: completionEvaluator.StopDecision, verification: completionEvaluator.StopVerification | null): string {
+  return match (decision) {
+    { kind: "continue", reason } => reason,
+    { kind: "blocked", blocker } => blocker,
+    { kind: "complete", satisfied } => [...satisfied, ...(verification != null && verification.state != "verified" ? [`checks ${verification.state}: ${verification.detail}`] : [])].join("; "),
+    { kind: "budget-exhausted", unfinished } => `unfinished: ${unfinished.length > 0 ? unfinished.join("; ") : "(none named)"}`,
+    { kind: "pause", cause } => cause,
+    { kind: "cancel", cause } => cause,
+    { kind: "fail", cause } => cause,
+  }
+}
+
+function evaluateStopAttempt(history: dialog.Turn[], opts: RunStopAdapterOptions): RunStopVerdict uses files, shell, clock, random, screen {
+  const owner = opts.owner ?? resolveOwner.processMainOwner()
+  const cwd = filesCwd.getCwd("")
+  const turnIdx = continuationLatch.turnBoundaryIndex(history)
+  runCoordinator.syncDeliverablesFromTasks(owner)
+  const observed = runCoordinator.syncVerification(owner, cwd)
+  const directive = operatorPause.parseOperatorPauseDirective(turnBoundaryUserText(history))
+  if (directive.kind == "pause") {
+    const snap = runCoordinator.getRunSnapshot(owner)
+    if (snap != null && snap.substantive && !runKernel.isTerminalLifecycle(snap.lifecycle) && snap.lifecycle != "paused") {
+      runCoordinator.noteRunEvent(owner, { type: "paused", at: clock.now(), reason: `operator: "${directive.directive}"` })
+    }
+  }
+  const snapshot = runCoordinator.getRunSnapshot(owner)
+  const summary = observed ?? verificationState.verificationSummary(cwd, true, owner)
+  const verification: completionEvaluator.StopVerification = { state: summary.state, detail: summary.detail, receipt: summary.receipt, workspaceVerifiable: verificationState.workspaceVerifiable(cwd, owner) }
+  const contract = invocationContract.resolveInvocationContract(!processState.getIsNonInteractiveSession(), mission.getActiveMission(processState.getSessionId()) != null, null)
+  const decision = completionEvaluator.evaluateStop({
+    snapshot,
+    wordingUnfinished: opts.wordingUnfinished,
+    continuationsThisTurn: continuationLatch.continuationsThisTurn(owner, turnIdx),
+    maxContinuationsPerTurn: opts.maxBlocks,
+    aborted: opts.aborted,
+    apiError: false,
+    verification,
+    pendingIdeFeedback: snapshot != null && snapshot.ideFeedback.state == "pending",
+    surface: contract.surface,
+    terminalPolicy: contract.terminalPolicy,
+  })
+  const at = clock.now()
+  if (snapshot != null) {
+    runCoordinator.noteRunEvent(owner, { type: "stop-decision", at, decision: decision.kind, detail: decisionDetail(decision, verification) })
+  }
+  if (decision.kind == "blocked") {
+    if (snapshot != null && snapshot.lifecycle != "blocked") {
+      runCoordinator.noteRunEvent(owner, { type: "blocked", at, blocker: { description: decision.blocker, ownedBy: "operator", resumeCondition: decision.resumeCondition, at } })
+    }
+  } else if (decision.kind == "complete") {
+    if (snapshot != null && snapshot.substantive && snapshot.lifecycle == "active") {
+      runCoordinator.noteRunEvent(owner, { type: "completed", at, satisfied: decision.satisfied })
+    }
+  }
+  return { decision, allowStop: true }
+}
