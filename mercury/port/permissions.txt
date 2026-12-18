@@ -85,3 +85,4 @@ src/permissions/cards/bash/ShellPermissionRequest.tsx -> mercury/permissions/car
 src/permissions/cards/bash/shellAskOptions.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded: Yes and No; the suggestion options wait as above)
 src/permissions/cards/ConsentBodyText.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded; ctrl+f expand not wired)
 src/permissions/rules/shell-protected-paths/credentialWrite.ts -> mercury/permissions/rules/shell-protected-paths/credentialWrite.qk
+src/permissions/rules/shell-protected-paths/secretReach.ts -> mercury/permissions/rules/shell-protected-paths/secretReach.qk
