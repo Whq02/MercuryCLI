@@ -464,23 +464,33 @@ function hear(mut state: Stream, mut out: dialog.Event[], field: string, piece: 
 }
 
 function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value): bool {
-  const id = wirecore.text(piece, "id")
+  const named = wirecore.at(piece, "id")
+  const id = named != null && named.kind == "int" ? `${named.int}` : wirecore.text(piece, "id")
   const called = wirecore.at(piece, "function")
   const name = wirecore.text(called, "name")
   const given = wirecore.at(called, "arguments")
   const fragment = given == null ? "" : given.kind == "string" ? given.string : json.stringify(given)
-  const at = wirecore.number(piece, "index")
+  const indexed = wirecore.at(piece, "index")
+  const at = indexed != null && indexed.kind == "int" ? indexed.int : -1
   let slot = -1
-  if (id == "") {
+  for (let i = 0; i < state.calls.length && id != ""; i += 1) {
+    if (state.calls[i].id == id) {
+      slot = i
+    }
+  }
+  const last = state.calls.length - 1
+  if (slot < 0 && at >= 0) {
     const held = state.slots.get(at)
     if (held != null) {
-      slot = held
+      const existing = state.calls[held]
+      const another = id != "" && id != existing.id && name != "" && (name != existing.name || closedArguments(whole(existing)))
+      slot = another ? -1 : held
     }
-  } else {
-    for (let i = 0; i < state.calls.length; i += 1) {
-      if (state.calls[i].id == id) {
-        slot = i
-      }
+  } else if (slot < 0 && last >= 0) {
+    if (id != "" && name == "" && !closedArguments(whole(state.calls[last]))) {
+      slot = last
+    } else if (id == "" && (name == "" || name == state.calls[last].name)) {
+      slot = last
     }
   }
   if (slot < 0) {
@@ -491,12 +501,55 @@ function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value): bo
     state.calls.push({ id: id, name: name, pieces: [] })
     out.push(wirecore.event("call_start", slot, id, name, ""))
   }
-  state.slots.set(at, slot)
+  if (at >= 0) {
+    state.slots.set(at, slot)
+  }
   if (fragment != "") {
     state.calls[slot].pieces.push(fragment)
     out.push(wirecore.event("arguments", slot, state.calls[slot].id, state.calls[slot].name, fragment))
   }
   return true
+}
+
+function closedArguments(raw: string): bool {
+  let stack: string[] = []
+  let quoted = false
+  let escaped = false
+  let started = false
+  let closed = false
+  for (let i = 0; i < raw.length; i += 1) {
+    const c = raw[i]
+    if (quoted) {
+      if (escaped) {
+        escaped = false
+      } else if (c == "\\") {
+        escaped = true
+      } else if (c == "\"") {
+        quoted = false
+      }
+      continue
+    }
+    if (c == " " || c == "\n" || c == "\t" || c == "\r") {
+      continue
+    }
+    if (closed) {
+      return false
+    }
+    if (c == "{" || c == "[") {
+      started = true
+      stack.push(c == "{" ? "}" : "]")
+    } else if (!started) {
+      return false
+    } else if (c == "\"") {
+      quoted = true
+    } else if (c == "}" || c == "]") {
+      if (stack.pop() != c) {
+        return false
+      }
+      closed = stack.length == 0
+    }
+  }
+  return closed && !quoted
 }
 
 function tallyFor(mut state: Stream, mut out: dialog.Event[], usage: json.Value, family: string) {
