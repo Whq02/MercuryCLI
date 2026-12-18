@@ -313,3 +313,32 @@ src/platform/shell/brushPack.ts -> mercury/platform/shell/brushPack.qk (the engi
 src/platform/shell/engineSession.ts -> mercury/platform/shell/engineSession.qk (the engine's resolution, its ceilings and its flags; the persistent session per conversation and per crewmate is not built yet, so an engine command runs in an engine process of its own)
 src/platform/files/windowsPaths.ts -> mercury/platform/files/windowsPaths.qk (a MERCURY_GIT_BASH_PATH that names nothing stops the launch from main, with today's words)
 src/platform/substrate/stateLifecycle.ts -> mercury/platform/substrate/stateLifecycle.qk (no compile-cache class: there is no node to cache for; the session-scratchpads class joins when daemon/control/scratchpadRetention's census and files/scratchpad's isSessionScratchpad and forgetSweptScratchpad are in)
+src/platform/declarations/asset-modules.d.ts -> not needed: a TypeScript module declaration
+src/platform/declarations/build-globals.d.ts -> not needed: a TypeScript module declaration
+src/platform/declarations/missing-modules.d.ts -> not needed: a TypeScript module declaration
+src/platform/declarations/untyped-deps.d.ts -> not needed: a TypeScript module declaration
+src/platform/native/bindings.d.ts -> not needed: the native addon pack's declarations; the program is one binary and reaches the system through its doors
+src/platform/native/exports.ts -> not needed: the native addon pack's exports, as bindings.d.ts
+src/platform/native/loader.ts -> not needed: loads the native addon pack, as bindings.d.ts
+src/platform/native/pack.ts -> not needed: lays out the native addon pack, as bindings.d.ts
+src/platform/native/resolve.ts -> not needed: finds the native addon pack, as bindings.d.ts
+src/platform/native/open.ts -> not needed: the native addon pack's file opener, as bindings.d.ts
+src/platform/native/cpuFloor.ts -> not needed: the CPU feature floor of the native addon pack; the build names its targets
+src/platform/archive/vendorPack.ts -> not needed: today's packed vendor archive; vendor files are carried in the binary (carried) and laid out where they run
+src/platform/archive/unpackedVendor.ts -> not needed: as vendorPack.ts
+src/platform/environment/bundledMode.ts -> not needed: tells node's bundle from a source checkout
+src/platform/environment/platform.ts -> not needed: files.system() names the system
+src/platform/node-runtime/nodePolicy.ts -> not needed: node's version floor
+src/platform/terminal/ansi.ts -> not needed: escape spellings the screen library writes itself (library/compositor, library/keys)
+src/platform/terminal/csi.ts -> not needed: as ansi.ts
+src/platform/terminal/dec.ts -> not needed: as ansi.ts
+src/platform/terminal/oscCodes.ts -> not needed: as ansi.ts
+src/platform/terminal/teardown.ts -> not needed: compositor.leave and keys.mouseOff give the terminal back, and the language does when a fault ends the program
+src/platform/processes/process.ts -> not needed: node's stream error handlers; a write to a closed output ends the program with its own line
+src/platform/processes/syncExit.ts -> not needed: node's exit hooks; the terminal is given back by the language
+src/platform/processes/exitCliffDrain.ts -> not needed: node's pending writes at exit; door writes are done when the call returns
+src/platform/processes/execFileNoThrow.ts -> not needed: the shell door gives a command's code as data
+src/platform/processes/findExecutable.ts -> mercury/platform/processes/which.qk (folded: whichSync)
+src/platform/files/bufferedWriter.ts -> not needed: node's write batching; a file append is one door call
+src/platform/files/tempFilePath.ts -> mercury/platform/files/filesPath.qk (folded: tmpdir)
+src/platform/observability/stats.tsx -> not needed: the React context that carried the frame-rate store
