@@ -107,18 +107,12 @@ door function remember(key: string, value: Outline): Outline {
   return value
 }
 
-door function engine(): grammarFacility.LoadedEngine fails grammarFacility.Unavailable {
-  const known = grammarEngine
-  if (known != null) {
-    return known
+door function spansOf(lang: grammarRegistry.GrammarRegistryEntry, content: string): ElidedSpan[] fails grammarFacility.Unavailable {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine()
   }
-  const made = grammarFacility.loadGrammarEngine()
-  grammarEngine = made
-  return made
-}
-
-door function keep(e: grammarFacility.LoadedEngine) {
-  grammarEngine = e
+  const parsed = grammarFacility.parsePolyglot(grammarEngine, lang, content, false)
+  return collectElidedSpans(parsed.tree, lang.name)
 }
 
 function namedChildren(tree: treesitter.Tree, node: int): int[] {
@@ -218,10 +212,7 @@ function buildOutlineNumberedWindow(filePath: string, content: string, startLine
   }
   let spans: ElidedSpan[] = []
   try {
-    let loaded = engine()
-    const parsed = grammarFacility.parsePolyglot(loaded, lang, content, false)
-    keep(loaded)
-    spans = collectElidedSpans(parsed.tree, lang.name)
+    spans = spansOf(lang, content)
   } catch (e: grammarFacility.Unavailable) {
     return null
   }

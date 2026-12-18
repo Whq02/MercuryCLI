@@ -7,7 +7,7 @@ type Language = { address: int, name: string, types: string[], named: bool[], fi
 type Engine = { m: wasm.Machine, calls: Map<string, int>, hosts: string[], takes: int[], gives: int[], buffer: int, pointer: int, parser: int, input: int, units: int[] }
 
 function start(runtime: string): Engine fails wasm.BadModule | wasm.Trap {
-  let e: Engine = { m: wasm.machine(512, 32768, 400000), calls: new Map(), hosts: [], takes: [], gives: [], buffer: 0, pointer: -1, parser: 0, input: 0, units: [] }
+  let e: Engine = { m: wasm.machine(4, 32768, 400000), calls: new Map(), hosts: [], takes: [], gives: [], buffer: 0, pointer: -1, parser: 0, input: 0, units: [] }
   const mod = wasm.parse(runtime)
   let binds: int[] = []
   for (const each of mod.imports) {
