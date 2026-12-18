@@ -64,7 +64,7 @@ function queueOf(c: useComposerState.Composer): [int, int] | null {
 }
 
 function view(c: useComposerState.Composer, asking: PermissionRequest.State, facts: useComposerState.Facts, columns: int, termRows: int): string[] {
-  return [...PermissionRequest.PermissionRequest(asking, permissionMode.permissionModeFromString(facts.permissionMode), queueOf(c), facts.editor, columns, termRows), SwitchboardTagBar.FocusedSessionStatusRow(facts, columns)]
+  return PermissionRequest.PermissionRequest(asking, permissionMode.permissionModeFromString(facts.permissionMode), queueOf(c), facts.editor, columns, termRows)
 }
 
 function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses clock {
