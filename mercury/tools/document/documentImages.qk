@@ -1,0 +1,37 @@
+type Loaded = { bytes: string, format: string }
+
+const DATA_IMAGE = regex.compile("^data:image\\/(png|jpeg);base64,[a-z0-9+/=\\r\\n]+$", "i")
+
+function loadImages(blocks: documentSchema.Block[], read: (path: string) => string uses files, shell fails documentSchema.DocumentError): Map<string, Loaded> uses files, shell fails documentSchema.DocumentError {
+  let images: Map<string, Loaded> = new Map()
+  for (const b of blocks) {
+    if (b.kind != "image" || images.has(b.path)) {
+      continue
+    }
+    let bytes = ""
+    if (regex.test(DATA_IMAGE, b.path)) {
+      bytes = readImage.textOf(wirebase64.decode(b.path.slice(b.path.indexOf(",") + 1).split("\r").join("").split("\n").join("")) ?? [])
+    } else {
+      bytes = read(b.path)
+    }
+    const isPng = bytes.length >= 8 && bytes.slice(0, 8) == `${String.fromCharCode(137)}PNG\r\n${String.fromCharCode(26)}\n`
+    const isJpg = bytes.length >= 2 && bytes.charCodeAt(0) == 255 && bytes.charCodeAt(1) == 216
+    if (!isPng && !isJpg) {
+      fail documentSchema.DocumentError { message: prompts.documentImageKind(b.path) }
+    }
+    images.set(b.path, { bytes, format: isPng ? "png" : "jpg" })
+  }
+  return images
+}
+
+function dimensions(image: Loaded): int[] {
+  if (image.format == "jpg") {
+    const info = documentPdf.jpegInfo(image.bytes)
+    return [info[0], info[1]]
+  }
+  const b = image.bytes
+  if (b.length < 24) {
+    return [0, 0]
+  }
+  return [(b.charCodeAt(16) << 24) + (b.charCodeAt(17) << 16) + (b.charCodeAt(18) << 8) + b.charCodeAt(19), (b.charCodeAt(20) << 24) + (b.charCodeAt(21) << 16) + (b.charCodeAt(22) << 8) + b.charCodeAt(23)]
+}

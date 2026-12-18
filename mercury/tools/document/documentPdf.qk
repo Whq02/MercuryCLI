@@ -1,0 +1,808 @@
+type Builder = { objects: string[] }
+
+type Font = { name: string, widths: Map<string, int> }
+
+type PdfImage = { num: int, width: int, height: int }
+
+type Page = { width: float, height: float, content: string[], fonts: string[], images: string[] }
+
+type Layout = { pages: Page[], y: float, width: float, height: float, margin: float, imageObjects: Map<string, PdfImage>, b: Builder }
+
+type Copier = { doc: pdfEngine.Doc, map: Map<int, int> }
+
+type Outline = { level: int, title: string, page: int }
+
+const PRODUCER = "pdf-lib (https://github.com/Hopding/pdf-lib)"
+const RANGE = regex.compile("^\\s*(\\d+)(?:\\s*-\\s*(\\d+))?\\s*$", "")
+const NAME_SAFE = regex.compile("^[A-Za-z0-9_.+-]$", "")
+
+function builder(): Builder {
+  return { objects: [] }
+}
+
+function reserve(mut b: Builder): int {
+  b.objects.push("null")
+  return b.objects.length
+}
+
+function put(mut b: Builder, num: int, body: string) {
+  b.objects[num - 1] = body
+}
+
+function add(mut b: Builder, body: string): int {
+  b.objects.push(body)
+  return b.objects.length
+}
+
+function numberText(n: float): string {
+  if (n == Math.trunc(n) && n > -1.0e15 && n < 1.0e15) {
+    return `${Math.trunc(n)}`
+  }
+  const scale: float = 1000000.0
+  const rounded: float = Math.round(n * scale)
+  let text = json.stringify(rounded / scale)
+  if (text.includes("e")) {
+    return "0"
+  }
+  return text
+}
+
+function hexString(bytes: string): string {
+  const digits = "0123456789ABCDEF"
+  let out = "<"
+  for (let i = 0; i < bytes.length; i += 1) {
+    const c = bytes.charCodeAt(i)
+    out += digits[c >> 4] + digits[c & 15]
+  }
+  return `${out}>`
+}
+
+function textString(text: string): string {
+  let units = String.fromCharCode(254) + String.fromCharCode(255)
+  let at = 0
+  while (at < text.length) {
+    const point = utf8.point(text, at)
+    at = utf8.next(text, at)
+    if (point >= 65536) {
+      const v = point - 65536
+      const high = 55296 + (v >> 10)
+      const low = 56320 + (v & 1023)
+      units += String.fromCharCode(high >> 8) + String.fromCharCode(high & 255) + String.fromCharCode(low >> 8) + String.fromCharCode(low & 255)
+    } else {
+      units += String.fromCharCode(point >> 8) + String.fromCharCode(point & 255)
+    }
+  }
+  return hexString(units)
+}
+
+function nameText(name: string): string {
+  let out = "/"
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name[i]
+    if (regex.test(NAME_SAFE, c)) {
+      out += c
+    } else {
+      const code = name.charCodeAt(i)
+      out += `#${"0123456789ABCDEF"[code >> 4]}${"0123456789ABCDEF"[code & 15]}`
+    }
+  }
+  return out
+}
+
+function pdfDate(ms: int): string {
+  const iso = dates.format(ms) ?? "1970-01-01T00:00:00.000Z"
+  return `D:${iso.slice(0, 4)}${iso.slice(5, 7)}${iso.slice(8, 10)}${iso.slice(11, 13)}${iso.slice(14, 16)}${iso.slice(17, 19)}Z`
+}
+
+function tenDigits(n: int): string {
+  const text = `${n}`
+  return repeat("0", math.max(0, 10 - text.length)).join("") + text
+}
+
+function stream(dict: string, data: string): string {
+  return `<<${dict} /Length ${data.length}>>\nstream\n${data}\nendstream`
+}
+
+function save(b: Builder, root: int, info: int): string {
+  let out = `%PDF-1.7\n%${String.fromCharCode(129)}${String.fromCharCode(129)}${String.fromCharCode(129)}${String.fromCharCode(129)}\n\n`
+  let offsets: int[] = []
+  let parts: string[] = [out]
+  let length = out.length
+  for (let i = 0; i < b.objects.length; i += 1) {
+    offsets.push(length)
+    const body = `${i + 1} 0 obj\n${b.objects[i]}\nendobj\n\n`
+    parts.push(body)
+    length += body.length
+  }
+  let xref = `xref\n0 ${b.objects.length + 1}\n0000000000 65535 f \n`
+  for (const offset of offsets) {
+    xref += `${tenDigits(offset)} 00000 n \n`
+  }
+  parts.push(`${xref}trailer\n<<\n/Size ${b.objects.length + 1}\n/Root ${root} 0 R\n/Info ${info} 0 R\n>>\nstartxref\n${length}\n%%EOF`)
+  return parts.join("")
+}
+
+function infoDict(metadata: Map<string, string>, keywords: string[], now: int): string {
+  let out = "<<"
+  for (const [key, value] of metadata) {
+    out += `\n/${key} ${textString(value)}`
+  }
+  if (keywords.length > 0) {
+    out += `\n/Keywords ${textString(keywords.join(" "))}`
+  }
+  out += `\n/Producer ${textString(PRODUCER)}\n/Creator ${textString(PRODUCER)}\n/CreationDate ${textString(pdfDate(now))}\n/ModDate ${textString(pdfDate(now))}\n>>`
+  return out
+}
+
+function metadataOf(input: documentSchema.Input, base: Map<string, string>): Map<string, string> {
+  let out = base
+  const m = input.metadata
+  if (m != null) {
+    const title = m.title
+    if (title != null) {
+      out.set("Title", title)
+    }
+    const author = m.author
+    if (author != null) {
+      out.set("Author", author)
+    }
+    const subject = m.subject
+    if (subject != null) {
+      out.set("Subject", subject)
+    }
+  }
+  return out
+}
+
+function keywordsOf(input: documentSchema.Input): string[] {
+  const m = input.metadata
+  return m == null ? [] : m.keywords ?? []
+}
+
+door function winAnsi(): Map<int, int> {
+  let map: Map<int, int> = new Map()
+  const names = pdfTables.WIN_ANSI_ENCODING.split(" ")
+  const glyphs = pdfFonts.tables().glyphs
+  for (let code = 0; code < names.length; code += 1) {
+    if (names[code] == "") {
+      continue
+    }
+    const u = glyphs.get(names[code])
+    if (u != null && !map.has(u)) {
+      map.set(u, code)
+    }
+  }
+  return map
+}
+
+function encodeWinAnsi(text: string): string fails documentSchema.DocumentError {
+  const map = winAnsi()
+  let out = ""
+  let at = 0
+  while (at < text.length) {
+    const point = utf8.point(text, at)
+    at = utf8.next(text, at)
+    const code = map.get(point)
+    if (code == null) {
+      fail documentSchema.DocumentError { message: prompts.DOCUMENT_PLAIN_FONT }
+    }
+    out += String.fromCharCode(code)
+  }
+  return out
+}
+
+function fontNamed(name: string): Font {
+  return { name, widths: pdfFonts.tables().metrics.get(name) ?? new Map() }
+}
+
+function widthOf(font: Font, text: string, size: float): float fails documentSchema.DocumentError {
+  const names = pdfTables.WIN_ANSI_ENCODING.split(" ")
+  const encoded = encodeWinAnsi(text)
+  let total = 0
+  for (let i = 0; i < encoded.length; i += 1) {
+    total += font.widths.get(names[encoded.charCodeAt(i)]) ?? 0
+  }
+  const sum: float = total
+  return sum * size / 1000.0
+}
+
+function words(paragraph: string): string[] {
+  let out: string[] = []
+  let word = ""
+  let space = true
+  for (let i = 0; i < paragraph.length; i += 1) {
+    const c = paragraph[i]
+    const blank = c == " " || c == "\t" || c == "\r" || c == "\f" || c == "\u{b}"
+    if (blank) {
+      if (!space) {
+        out.push(word)
+        word = ""
+      }
+      space = true
+      if (i == 0) {
+        out.push("")
+      }
+    } else {
+      word += c
+      space = false
+    }
+  }
+  if (!space || paragraph == "") {
+    out.push(word)
+  } else if (paragraph.length > 0) {
+    out.push("")
+  }
+  return out
+}
+
+function wrap(text: string, font: Font, size: float, width: float): string[] fails documentSchema.DocumentError {
+  let lines: string[] = []
+  for (const paragraph of text.split("\n")) {
+    let line = ""
+    for (const word of words(paragraph)) {
+      if (line != "" && widthOf(font, `${line} ${word}`, size) > width) {
+        lines.push(line)
+        line = ""
+      }
+      let at = 0
+      while (at < word.length) {
+        const next = utf8.next(word, at)
+        const char = word.slice(at, next)
+        if (line != "" && widthOf(font, line + char, size) > width) {
+          lines.push(line)
+          line = ""
+        }
+        line += char
+        at = next
+      }
+      line += " "
+    }
+    lines.push(line.trimEnd())
+  }
+  return lines
+}
+
+function jpegInfo(bytes: string): int[] {
+  let i = 2
+  while (i + 9 < bytes.length) {
+    if (bytes.charCodeAt(i) != 255) {
+      i += 1
+      continue
+    }
+    const marker = bytes.charCodeAt(i + 1)
+    const length = bytes.charCodeAt(i + 2) * 256 + bytes.charCodeAt(i + 3)
+    if (marker >= 192 && marker <= 207 && marker != 196 && marker != 200 && marker != 204) {
+      return [bytes.charCodeAt(i + 7) * 256 + bytes.charCodeAt(i + 8), bytes.charCodeAt(i + 5) * 256 + bytes.charCodeAt(i + 6), bytes.charCodeAt(i + 9)]
+    }
+    i += 2 + length
+  }
+  return [0, 0, 3]
+}
+
+function embedImage(mut b: Builder, bytes: string, format: string): PdfImage fails documentSchema.DocumentError {
+  if (format == "jpg") {
+    const info = jpegInfo(bytes)
+    const space = info[2] == 1 ? "/DeviceGray" : info[2] == 4 ? "/DeviceCMYK /Decode [1 0 1 0 1 0 1 0]" : "/DeviceRGB"
+    const num = add(b, stream(`/Type /XObject /Subtype /Image /Width ${info[0]} /Height ${info[1]} /ColorSpace ${space} /BitsPerComponent 8 /Filter /DCTDecode`, bytes))
+    return { num, width: info[0], height: info[1] }
+  }
+  let image: png.Image = { width: 0, height: 0, rgba: "" }
+  try {
+    image = png.decode(bytes)
+  } catch (e: png.BadImage) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_BAD_PNG }
+  }
+  let rgb: int[] = []
+  let alpha: int[] = []
+  let opaque = true
+  for (let i = 0; i + 3 < image.rgba.length; i += 4) {
+    rgb.push(image.rgba.charCodeAt(i))
+    rgb.push(image.rgba.charCodeAt(i + 1))
+    rgb.push(image.rgba.charCodeAt(i + 2))
+    const a = image.rgba.charCodeAt(i + 3)
+    alpha.push(a)
+    if (a != 255) {
+      opaque = false
+    }
+  }
+  let mask = ""
+  if (!opaque) {
+    const smask = add(b, stream(`/Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`, zlib.deflate(pdfEngine.bytesText(alpha))))
+    mask = ` /SMask ${smask} 0 R`
+  }
+  const num = add(b, stream(`/Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode${mask}`, zlib.deflate(pdfEngine.bytesText(rgb))))
+  return { num, width: image.width, height: image.height }
+}
+
+function newPage(mut layout: Layout) {
+  layout.pages.push({ width: layout.width, height: layout.height, content: [], fonts: [], images: [] })
+  layout.y = layout.height - layout.margin
+}
+
+function drawText(mut page: Page, text: string, x: float, y: float, size: float, font: string) fails documentSchema.DocumentError {
+  if (!page.fonts.includes(font)) {
+    page.fonts.push(font)
+  }
+  page.content.push(`q\nBT\n0 0 0 rg\n/${font == "Helvetica" ? "F1" : "F2"} ${numberText(size)} Tf\n1 0 0 1 ${numberText(x)} ${numberText(y)} Tm\n${hexString(encodeWinAnsi(text))} Tj\nET\nQ`)
+}
+
+function line(mut layout: Layout, text: string, size: float, font: Font) fails documentSchema.DocumentError {
+  let lines: string[] = []
+  try {
+    lines = wrap(documentContent.plainInline(text), font, size, layout.width - layout.margin * 2.0)
+  } catch (e: documentSchema.DocumentError) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_PLAIN_FONT }
+  }
+  for (const row of lines) {
+    if (layout.y - size * 1.5 < layout.margin) {
+      newPage(layout)
+    }
+    drawText(layout.pages[layout.pages.length - 1], row, layout.margin, layout.y - size, size, font.name)
+    layout.y -= size * 1.5
+  }
+  layout.y -= 5.0
+}
+
+function plainPdf(input: documentSchema.Input, blocks: documentSchema.Block[], images: Map<string, documentImages.Loaded>, now: int): string fails documentSchema.DocumentError {
+  const letter = input.paper == "Letter"
+  const width: float = letter ? 612.0 : 595.28
+  const height: float = letter ? 792.0 : 841.89
+  const margin = input.margin ?? 54.0
+  if (margin * 2.0 >= width - 40.0 || margin * 2.0 >= height - 40.0) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_NO_CONTENT_AREA }
+  }
+  const regular = fontNamed("Helvetica")
+  const bold = fontNamed("Helvetica-Bold")
+  let layout: Layout = { pages: [], y: 0.0, width, height, margin, imageObjects: new Map(), b: builder() }
+  newPage(layout)
+  for (const b of blocks) {
+    switch (b.kind) {
+      case "pageBreak":
+        newPage(layout)
+      case "heading": {
+        const level: float = b.level ?? 1
+        line(layout, b.text, 24.0 - (level - 1.0) * 2.0, bold)
+      }
+      case "paragraph":
+        line(layout, b.text, 11.0, regular)
+      case "list":
+        for (let i = 0; i < b.items.length; i += 1) {
+          line(layout, `${b.ordered ?? false ? `${i + 1}.` : "-"} ${b.items[i]}`, 11.0, regular)
+        }
+      case "table":
+        for (const row of documentContent.cellRows(b.rows)) {
+          line(layout, row.join(" | "), 11.0, regular)
+        }
+      case "footnote":
+        line(layout, `[${b.id}] ${b.text}`, 9.0, regular)
+      case "image": {
+        const source = images.get(b.path)
+        if (source == null) {
+          continue
+        }
+        let placed = layout.imageObjects.get(b.path)
+        if (placed == null) {
+          const made = embedImage(layout.b, source.bytes, source.format)
+          layout.imageObjects.set(b.path, made)
+          placed = made
+        }
+        const iw: float = placed.width
+        const ih: float = placed.height
+        const scale = Math.min(Math.min((b.width ?? iw) / iw, (width - margin * 2.0) / iw), (height - margin * 2.0) / ih)
+        const w = iw * scale
+        const h = ih * scale
+        if (layout.y - h < margin) {
+          newPage(layout)
+        }
+        let page = layout.pages[layout.pages.length - 1]
+        const key = `Im${placed.num}`
+        if (!page.images.includes(key)) {
+          page.images.push(key)
+        }
+        page.content.push(`q\n${numberText(w)} 0 0 ${numberText(h)} ${numberText(margin)} ${numberText(layout.y - h)} cm\n/${key} Do\nQ`)
+        layout.pages[layout.pages.length - 1] = page
+        layout.y -= h + 10.0
+      }
+    }
+  }
+  for (let i = 0; i < layout.pages.length; i += 1) {
+    let page = layout.pages[i]
+    const header = input.header
+    if (header != null) {
+      drawText(page, header, margin, height - margin / 2.0, 9.0, "Helvetica")
+    }
+    const footer = input.footer
+    if (footer != null) {
+      drawText(page, footer, margin, margin / 2.0, 9.0, "Helvetica")
+    }
+    if (input.pageNumbers ?? false) {
+      drawText(page, `${i + 1}`, width - margin, margin / 2.0, 9.0, "Helvetica")
+    }
+    layout.pages[i] = page
+  }
+  let b = layout.b
+  const f1 = add(b, "<<\n/Type /Font\n/Subtype /Type1\n/BaseFont /Helvetica\n/Encoding /WinAnsiEncoding\n>>")
+  const f2 = add(b, "<<\n/Type /Font\n/Subtype /Type1\n/BaseFont /Helvetica-Bold\n/Encoding /WinAnsiEncoding\n>>")
+  const pagesNum = reserve(b)
+  let kids: string[] = []
+  for (const page of layout.pages) {
+    const content = add(b, stream("", page.content.join("\n")))
+    let xobjects = ""
+    for (const key of page.images) {
+      xobjects += ` /${key} ${key.slice(2)} 0 R`
+    }
+    const resources = `<< /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >>${xobjects == "" ? "" : ` /XObject <<${xobjects} >>`} >>`
+    kids.push(`${add(b, `<<\n/Type /Page\n/Parent ${pagesNum} 0 R\n/MediaBox [0 0 ${numberText(width)} ${numberText(height)}]\n/Resources ${resources}\n/Contents ${content} 0 R\n>>`)} 0 R`)
+  }
+  put(b, pagesNum, `<<\n/Type /Pages\n/Kids [${kids.join(" ")}]\n/Count ${kids.length}\n>>`)
+  const root = add(b, `<<\n/Type /Catalog\n/Pages ${pagesNum} 0 R\n>>`)
+  const info = add(b, infoDict(metadataOf(input, new Map()), keywordsOf(input), now))
+  return save(b, root, info)
+}
+
+function serialize(mut c: Copier, mut b: Builder, o: pdfEngine.PObj, depth: int): string fails pdfEngine.PdfError {
+  if (depth > 200) {
+    return "null"
+  }
+  switch (o.kind) {
+    case "null":
+      return "null"
+    case "bool":
+      return o.b ? "true" : "false"
+    case "num":
+      return numberText(o.n)
+    case "str":
+      return hexString(o.s)
+    case "name":
+      return nameText(o.s)
+    case "op":
+      return o.s
+    case "ref":
+      return `${copyRef(c, b, o.num)} 0 R`
+    case "array": {
+      let parts: string[] = []
+      for (const item of o.items) {
+        parts.push(serialize(c, b, item, depth + 1))
+      }
+      return `[${parts.join(" ")}]`
+    }
+  }
+  let parts: string[] = []
+  for (const [key, value] of o.dict) {
+    if (key == "Parent" || (o.kind == "stream" && key == "Length")) {
+      continue
+    }
+    parts.push(`${nameText(key)} ${serialize(c, b, value, depth + 1)}`)
+  }
+  if (o.kind == "stream") {
+    parts.push(`/Length ${o.data.length}`)
+    return `<<${parts.join(" ")}>>\nstream\n${o.data}\nendstream`
+  }
+  return `<<${parts.join(" ")}>>`
+}
+
+function copyRef(mut c: Copier, mut b: Builder, num: int): int fails pdfEngine.PdfError {
+  const known = c.map.get(num)
+  if (known != null) {
+    return known
+  }
+  const target = pdfEngine.fetch(c.doc, num)
+  const kind = pdfEngine.get(target, "Type").s
+  if (kind == "Pages" || kind == "Catalog") {
+    const nothing = add(b, "null")
+    c.map.set(num, nothing)
+    return nothing
+  }
+  const fresh = reserve(b)
+  c.map.set(num, fresh)
+  put(b, fresh, serialize(c, b, target, 0))
+  return fresh
+}
+
+type SourcePage = { ref: int, page: pdfEngine.PObj, resources: pdfEngine.PObj, mediaBox: pdfEngine.PObj, cropBox: pdfEngine.PObj, rotate: int }
+
+function collect(mut doc: pdfEngine.Doc, node: pdfEngine.PObj, ref: int, inherited: SourcePage, depth: int, mut out: SourcePage[]) fails pdfEngine.PdfError {
+  if (depth > 64) {
+    fail pdfEngine.PdfError { message: pdfEngine.DAMAGED }
+  }
+  const dict = pdfEngine.resolve(doc, node)
+  if (dict.kind != "dict") {
+    return
+  }
+  let here = inherited
+  if (dict.dict.has("Resources")) {
+    here = { ...here, resources: pdfEngine.get(dict, "Resources") }
+  }
+  if (dict.dict.has("MediaBox")) {
+    here = { ...here, mediaBox: pdfEngine.get(dict, "MediaBox") }
+  }
+  if (dict.dict.has("CropBox")) {
+    here = { ...here, cropBox: pdfEngine.get(dict, "CropBox") }
+  }
+  if (dict.dict.has("Rotate")) {
+    here = { ...here, rotate: Math.trunc(pdfEngine.getR(doc, dict, "Rotate").n) }
+  }
+  const kids = pdfEngine.getR(doc, dict, "Kids")
+  if (pdfEngine.getR(doc, dict, "Type").s == "Pages" || kids.kind == "array") {
+    for (const kid of kids.items) {
+      collect(doc, kid, kid.kind == "ref" ? kid.num : 0, here, depth + 1, out)
+    }
+    return
+  }
+  out.push({ ...here, ref, page: dict })
+}
+
+function sourcePages(mut doc: pdfEngine.Doc): SourcePage[] fails pdfEngine.PdfError {
+  const catalog = pdfEngine.resolve(doc, doc.trailer.get("Root") ?? pdfEngine.pnull())
+  let out: SourcePage[] = []
+  const empty = pdfEngine.pnull()
+  collect(doc, pdfEngine.get(catalog, "Pages"), 0, { ref: 0, page: empty, resources: empty, mediaBox: empty, cropBox: empty, rotate: 0 }, 0, out)
+  return out
+}
+
+function loadPdf(bytes: string): pdfEngine.Doc fails documentSchema.DocumentError {
+  if (!bytes.slice(0, 1024).includes("%PDF-")) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_PDF_NO_HEADER }
+  }
+  try {
+    const doc = pdfEngine.openDocument(bytes)
+    if (doc.trailer.has("Encrypt")) {
+      fail documentSchema.DocumentError { message: prompts.PDF_ENCRYPTED }
+    }
+    return doc
+  } catch (e: pdfEngine.PdfError) {
+    fail documentSchema.DocumentError { message: e.message }
+  }
+}
+
+function copyPage(mut c: Copier, mut b: Builder, source: SourcePage, parent: int, rotate: int): string fails pdfEngine.PdfError {
+  const fresh = reserve(b)
+  if (source.ref > 0) {
+    c.map.set(source.ref, fresh)
+  }
+  let parts: string[] = ["/Type /Page", `/Parent ${parent} 0 R`]
+  for (const [key, value] of source.page.dict) {
+    if (key == "Parent" || key == "Type" || key == "Rotate" || key == "Resources" || key == "MediaBox" || key == "CropBox") {
+      continue
+    }
+    parts.push(`${nameText(key)} ${serialize(c, b, value, 0)}`)
+  }
+  for (const pair of [["Resources", source.resources], ["MediaBox", source.mediaBox], ["CropBox", source.cropBox]]) {
+    if (pair[1].kind != "null") {
+      parts.push(`/${pair[0]} ${serialize(c, b, pair[1], 0)}`)
+    }
+  }
+  const angle = ((source.rotate + rotate) % 360 + 360) % 360
+  if (angle != 0 || source.page.dict.has("Rotate")) {
+    parts.push(`/Rotate ${angle}`)
+  }
+  put(b, fresh, `<<\n${parts.join("\n")}\n>>`)
+  return `${fresh} 0 R`
+}
+
+function assemble(mut b: Builder, pagesNum: int, kids: string[], info: Map<string, string>, keywords: string[], now: int): string {
+  put(b, pagesNum, `<<\n/Type /Pages\n/Kids [${kids.join(" ")}]\n/Count ${kids.length}\n>>`)
+  const root = add(b, `<<\n/Type /Catalog\n/Pages ${pagesNum} 0 R\n>>`)
+  const infoNum = add(b, infoDict(info, keywords, now))
+  return save(b, root, infoNum)
+}
+
+function merge(sources: string[], input: documentSchema.Input, now: int): string fails documentSchema.DocumentError {
+  let b = builder()
+  const pagesNum = reserve(b)
+  let kids: string[] = []
+  try {
+    for (const bytes of sources) {
+      let doc = loadPdf(bytes)
+      let c: Copier = { doc, map: new Map() }
+      for (const page of sourcePages(c.doc)) {
+        kids.push(copyPage(c, b, page, pagesNum, 0))
+      }
+    }
+  } catch (e: pdfEngine.PdfError) {
+    fail documentSchema.DocumentError { message: e.message }
+  }
+  return assemble(b, pagesNum, kids, metadataOf(input, new Map()), keywordsOf(input), now)
+}
+
+function pageCount(bytes: string): int fails documentSchema.DocumentError {
+  let doc = loadPdf(bytes)
+  try {
+    return sourcePages(doc).length
+  } catch (e: pdfEngine.PdfError) {
+    fail documentSchema.DocumentError { message: e.message }
+  }
+}
+
+function selectedPages(ranges: string, count: int): int[] fails documentSchema.DocumentError {
+  let out: int[] = []
+  if (ranges == "") {
+    for (let i = 0; i < count; i += 1) {
+      out.push(i)
+    }
+    return out
+  }
+  for (const part of ranges.split(",")) {
+    const m = regex.find(RANGE, part, 0)
+    if (m == null) {
+      fail documentSchema.DocumentError { message: prompts.documentBadPageRange(part) }
+    }
+    const start = int(part.slice(m.groups[2], m.groups[3])) ?? 0
+    const end = m.groups[4] < 0 ? start : int(part.slice(m.groups[4], m.groups[5])) ?? 0
+    if (start < 1 || end > count || end < start) {
+      fail documentSchema.DocumentError { message: prompts.documentPageRangeOutside(part, count) }
+    }
+    for (let n = start; n <= end; n += 1) {
+      out.push(n - 1)
+    }
+  }
+  return out
+}
+
+function infoText(mut doc: pdfEngine.Doc, key: string): string fails pdfEngine.PdfError {
+  const info = pdfEngine.resolve(doc, doc.trailer.get("Info") ?? pdfEngine.pnull())
+  const value = pdfEngine.getR(doc, info, key)
+  return value.kind == "str" ? pdfText.stringToPDFString(value.s) : ""
+}
+
+function extract(bytes: string, ranges: string, rotate: int, input: documentSchema.Input, now: int): string fails documentSchema.DocumentError {
+  let doc = loadPdf(bytes)
+  let b = builder()
+  const pagesNum = reserve(b)
+  let kids: string[] = []
+  let base: Map<string, string> = new Map()
+  try {
+    const title = infoText(doc, "Title")
+    if (title != "") {
+      base.set("Title", title)
+    }
+    const author = infoText(doc, "Author")
+    if (author != "") {
+      base.set("Author", author)
+    }
+    const pages = sourcePages(doc)
+    let c: Copier = { doc, map: new Map() }
+    for (const index of selectedPages(ranges, pages.length)) {
+      kids.push(copyPage(c, b, pages[index], pagesNum, rotate))
+    }
+  } catch (e: pdfEngine.PdfError) {
+    fail documentSchema.DocumentError { message: e.message }
+  }
+  return assemble(b, pagesNum, kids, metadataOf(input, base), keywordsOf(input), now)
+}
+
+function withMetadata(bytes: string, input: documentSchema.Input, now: int): string fails documentSchema.DocumentError {
+  let doc = loadPdf(bytes)
+  let base: Map<string, string> = new Map()
+  let rootRef = 0
+  let prev = bytes.lastIndexOf("startxref")
+  let lx: pdfEngine.Lexer = { data: bytes, at: prev + 9 }
+  pdfEngine.skipSpace(lx)
+  const previous = pdfEngine.wholeOf(pdfEngine.readToken(lx))
+  try {
+    for (const key of ["Title", "Author", "Subject", "Keywords", "Creator", "Producer", "CreationDate"]) {
+      const value = infoText(doc, key)
+      if (value != "") {
+        base.set(key, value)
+      }
+    }
+    const root = doc.trailer.get("Root") ?? pdfEngine.pnull()
+    rootRef = root.num
+  } catch (e: pdfEngine.PdfError) {
+    fail documentSchema.DocumentError { message: e.message }
+  }
+  let size = 0
+  for (const num of doc.xref.keys()) {
+    if (num >= size) {
+      size = num + 1
+    }
+  }
+  const meta = metadataOf(input, base)
+  let body = "<<"
+  for (const [key, value] of meta) {
+    if (key != "Keywords" && key != "Producer" && key != "Creator" && key != "CreationDate") {
+      body += `\n/${key} ${textString(value)}`
+    }
+  }
+  const keywords = keywordsOf(input)
+  const keptKeywords = base.get("Keywords") ?? ""
+  if (keywords.length > 0 || keptKeywords != "") {
+    body += `\n/Keywords ${textString(keywords.length > 0 ? keywords.join(" ") : keptKeywords)}`
+  }
+  body += `\n/Producer ${textString(PRODUCER)}\n/Creator ${textString(base.get("Creator") ?? PRODUCER)}\n/CreationDate ${textString(base.get("CreationDate") ?? pdfDate(now))}\n/ModDate ${textString(pdfDate(now))}\n>>`
+  const start = bytes.endsWith("\n") ? bytes : `${bytes}\n`
+  const offset = start.length
+  const object = `${size} 0 obj\n${body}\nendobj\n`
+  const xrefAt = offset + object.length
+  return `${start}${object}xref\n${size} 1\n${tenDigits(offset)} 00000 n \ntrailer\n<<\n/Size ${size + 1}\n/Root ${rootRef} 0 R\n/Info ${size} 0 R\n/Prev ${previous}\n>>\nstartxref\n${xrefAt}\n%%EOF\n`
+}
+
+function walkOutline(mut doc: pdfEngine.Doc, node: pdfEngine.PObj, level: int, pages: SourcePage[], mut seen: int[], mut out: Outline[]) fails pdfEngine.PdfError {
+  let current = node
+  while (current.kind == "ref" && !seen.includes(current.num)) {
+    seen.push(current.num)
+    const dict = pdfEngine.resolve(doc, current)
+    if (dict.kind != "dict") {
+      return
+    }
+    const title = pdfEngine.getR(doc, dict, "Title")
+    let destination = pdfEngine.getR(doc, dict, "Dest")
+    const action = pdfEngine.getR(doc, dict, "A")
+    if (destination.kind == "null" && action.kind == "dict") {
+      destination = pdfEngine.getR(doc, action, "D")
+    }
+    let page = -1
+    if (destination.kind == "array" && destination.items.length > 0 && destination.items[0].kind == "ref") {
+      for (let i = 0; i < pages.length; i += 1) {
+        if (pages[i].ref == destination.items[0].num) {
+          page = i + 1
+        }
+      }
+    }
+    if (title.kind == "str") {
+      out.push({ level, title: pdfText.stringToPDFString(title.s), page })
+    }
+    const child = pdfEngine.get(dict, "First")
+    if (child.kind == "ref") {
+      walkOutline(doc, child, level + 1, pages, seen, out)
+    }
+    current = pdfEngine.get(dict, "Next")
+  }
+}
+
+function countImages(mut doc: pdfEngine.Doc, resources: pdfEngine.PObj, mut forms: string[], mut images: string[], depth: int) fails pdfEngine.PdfError {
+  if (depth > 32) {
+    return
+  }
+  const dict = pdfEngine.resolve(doc, resources)
+  if (dict.kind != "dict") {
+    return
+  }
+  const key = resources.kind == "ref" ? `r${resources.num}` : `d${forms.length}`
+  if (forms.includes(key)) {
+    return
+  }
+  forms.push(key)
+  const objects = pdfEngine.getR(doc, dict, "XObject")
+  if (objects.kind != "dict") {
+    return
+  }
+  for (const [name, ref] of objects.dict) {
+    const value = pdfEngine.resolve(doc, ref)
+    if (value.kind != "stream") {
+      continue
+    }
+    const id = ref.kind == "ref" ? `r${ref.num}` : `${key}/${name}`
+    if (pdfEngine.getR(doc, value, "Subtype").s == "Image" && !images.includes(id)) {
+      images.push(id)
+    }
+    const nested = pdfEngine.get(value, "Resources")
+    if (nested.kind != "null") {
+      countImages(doc, nested, forms, images, depth + 1)
+    }
+  }
+}
+
+type Structure = { outline: Outline[], images: int }
+
+function pdfStructure(bytes: string): Structure fails documentSchema.DocumentError {
+  let doc = loadPdf(bytes)
+  try {
+    const pages = sourcePages(doc)
+    const catalog = pdfEngine.resolve(doc, doc.trailer.get("Root") ?? pdfEngine.pnull())
+    let outline: Outline[] = []
+    const root = pdfEngine.getR(doc, catalog, "Outlines")
+    if (root.kind == "dict") {
+      let seen: int[] = []
+      walkOutline(doc, pdfEngine.get(root, "First"), 1, pages, seen, outline)
+    }
+    let forms: string[] = []
+    let images: string[] = []
+    for (const page of pages) {
+      countImages(doc, page.resources, forms, images, 0)
+    }
+    return { outline, images: images.length }
+  } catch (e: pdfEngine.PdfError) {
+    fail documentSchema.DocumentError { message: e.message }
+  }
+}
