@@ -1,8 +1,10 @@
 type RetainItemInput = { content: string, context?: string, topic?: string, pin?: bool, replaces?: string }
 
-type RetainItemOutcome = { index: int, status: "stored" | "already-staged" | "refused", id: string, reason: string }
+type Replaced = { seq: int, via: string }
 
-type Provenance = { session: string, crewmate: string, pinIntent: memoryApplicability.PinIntent | null }
+type RetainItemOutcome = { index: int, status: "stored" | "already-staged" | "refused", id: string, reason: string, replaced?: Replaced }
+
+type Provenance = { session: string, crewmate: string, pinIntent: memoryApplicability.PinIntent | null, authority: string }
 
 type Replacement = { seq: int, slug: string, asked: bool, reason: string }
 
@@ -73,7 +75,7 @@ function userAskedRuleMessage(seq: int): string {
   return `seq ${seq} is a rule the user asked Mercury to remember \u{2014} only the user changes it: ${prompts.USER_ASKED_RULE_ROAD}`
 }
 
-function replacementTarget(spec: string, dir: string): Replacement uses files {
+function replacementTarget(spec: string, dir: string, authority: string): Replacement uses files {
   const trimmed = spec.trim()
   const seq = trimmed.startsWith("seq:") ? int(trimmed.slice(4)) : null
   if (seq == null || seq < 0) {
@@ -85,7 +87,7 @@ function replacementTarget(spec: string, dir: string): Replacement uses files {
       asked = true
     }
   }
-  if (asked) {
+  if (asked && authority == "") {
     return { seq: -1, slug: "", asked, reason: `${userAskedRuleMessage(seq)}; retain the new rule without replaces to add it beside` }
   }
   for (const doc of allDocs(dir)) {
@@ -100,7 +102,7 @@ function refused(index: int, reason: string): RetainItemOutcome {
   return { index, status: "refused", id: "", reason }
 }
 
-function retainItems(items: RetainItemInput[], provenance: Provenance, dir: string): RetainItemOutcome[] uses files, shell, clock {
+function retainItems(items: RetainItemInput[], provenance: Provenance, dir: string): RetainItemOutcome[] uses files, shell, clock, random {
   let outcomes: RetainItemOutcome[] = []
   const crewmate = provenance.crewmate
   const sourceBase = `tool:Retain s:${provenance.session.slice(0, 8)}${crewmate == "" ? "" : ` a:${crewmate.slice(0, 12)}`}`
@@ -117,7 +119,7 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
     const replaces = (item.replaces ?? "").trim()
     const requestedPin = (item.pin ?? false) && replaces == ""
     const intent = usersOwnChat ? memoryPinIntent.pinIntentSpan(provenance.pinIntent, content) : null
-    if (requestedPin && intent == null) {
+    if (requestedPin && intent == null && provenance.authority == "") {
       outcomes.push(refused(index, usersOwnChat ? "pin needs the originating owner message asking for these words as a standing rule (none found in this turn); nothing was stored \u{2014} retain the fact without pin, or the owner pins it in /memory" : "a crewmate cannot pin: a standing rule needs the owner's own words in the main chat; nothing was stored \u{2014} retain the fact without pin"))
       continue
     }
@@ -139,7 +141,7 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
     }
     let replacement: Replacement | null = null
     if (replaces != "") {
-      const target = replacementTarget(replaces, dir)
+      const target = replacementTarget(replaces, dir, provenance.authority)
       if (target.reason != "") {
         outcomes.push(refused(index, target.reason))
         continue
@@ -151,8 +153,19 @@ function retainItems(items: RetainItemInput[], provenance: Provenance, dir: stri
       outcomes.push(refused(index, mnemeContradiction.conflictReason(conflicts[0])))
       continue
     }
+    if (replacement != null && replacement.asked && provenance.authority != "") {
+      const corrected = mnemeCorrect.correctFact(replacement.seq, text, authoritySource(sourceBase, provenance.authority), dir, true, clock.now())
+      if (!corrected.ok) {
+        outcomes.push(refused(index, corrected.message))
+        continue
+      }
+      const id = `seq:${corrected.seq}`
+      outcomes.push({ index, status: "stored", id, reason: "", replaced: { seq: corrected.targetSeq, via: provenance.authority } })
+      lineage.noteRetained(id, true)
+      continue
+    }
     const pin = (item.pin ?? false) || replacement != null
-    const askedByUser = (requestedPin || replacement != null) && intent != null
+    const askedByUser = (requestedPin || replacement != null) && (intent != null || provenance.authority != "")
     const before = mnemeBuffer.pendingRows(dir).length
     const written = mnemeBuffer.appendObservation({ text, source: sourceBase, topicHint: topic != "" ? topic : replacement == null ? "" : replacement.slug, pin, asked: askedByUser, replaces: replacement == null ? 0 : replacement.seq, applicability: askedByUser && intent != null ? memoryApplicability.applicabilityOf(provenance.pinIntent) : null }, dir)
     if (!written) {

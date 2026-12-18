@@ -2,6 +2,12 @@ const RETAIN: tool.Tool = { name: namesMemory.RETAIN_TOOL_NAME, description: pro
 
 const RECALL: tool.Tool = { name: namesMemory.RECALL_TOOL_NAME, description: prompts.RECALL_DESCRIPTION, schema: prompts.RECALL_SCHEMA, prompt: recallPrompt, enabled: memoryOn, call: recallCall, deferred: true, searchHint: prompts.RECALL_SEARCH_HINT }
 
+const CORRECT: tool.Tool = { name: namesMemory.CORRECT_TOOL_NAME, description: prompts.CORRECT_DESCRIPTION, schema: prompts.CORRECT_SCHEMA, prompt: correctPrompt, enabled: memoryOn, call: correctCall, deferred: true, searchHint: prompts.CORRECT_SEARCH_HINT, searchKeywords: ["correct", "supersede", "amend", "retract", "memory"] }
+
+function correctPrompt(): string {
+  return prompts.CORRECT_PROMPT
+}
+
 function retainPrompt(): string {
   return prompts.RETAIN_PROMPT
 }
@@ -38,7 +44,7 @@ function itemsOf(given: json.Value): memoryVerbs.RetainItemInput[] {
   return out
 }
 
-function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random {
+function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen {
   const items = itemsOf(given)
   const crewmate = use.seat != ""
   const unasked = memoryPinIntent.memoryAskRefusal(use.history, crewmate)
@@ -54,7 +60,21 @@ function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
         outcomes.push(memoryVerbs.refused(index, "memory is off \u{2014} nothing was stored"))
       }
     } else {
-      outcomes = memoryVerbs.retainItems(items, { session: processState.getSessionId(), crewmate: use.seat, pinIntent: memoryPinIntent.latestPinIntent(use.history, crewmate) }, dir)
+      const asked = ruleCard.askedReplacements(items, dir)
+      let verdict: ruleCard.RuleVerdict | null = null
+      if (asked.length > 0) {
+        verdict = ruleCard.askRuleCard(ruleCard.ruleCardText(namesMemory.RETAIN_TOOL_NAME, asked.map(a => a.change), ""), asked.map(a => a.change.rule), toolExecution.liveAllowed(use.allowed, use.seat))
+      }
+      outcomes = memoryVerbs.retainItems(items, { session: processState.getSessionId(), crewmate: use.seat, pinIntent: memoryPinIntent.latestPinIntent(use.history, crewmate), authority: verdict != null && verdict.ok ? verdict.via : "" }, dir)
+      if (verdict != null && !verdict.ok) {
+        for (const a of asked) {
+          for (let i = 0; i < outcomes.length; i += 1) {
+            if (outcomes[i].index == a.index && outcomes[i].status == "refused") {
+              outcomes[i].reason = verdict.message
+            }
+          }
+        }
+      }
     }
   }
   let stored = 0
@@ -68,7 +88,12 @@ function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
       if (outcome.status == "stored") {
         stored += 1
       }
-      lines.push(`- item ${outcome.index}: ${outcome.status} \u{2192} ${outcome.id}`)
+      const replaced = outcome.replaced
+      if (outcome.status == "stored" && replaced != null) {
+        lines.push(`- item ${outcome.index}: stored \u{2192} ${outcome.id}, in place of seq ${replaced.seq}; the old wording is kept in history and the pin follows the new one.${ruleAnswerWords(replaced.via, "replaced", true)}`)
+      } else {
+        lines.push(`- item ${outcome.index}: ${outcome.status} \u{2192} ${outcome.id}`)
+      }
     }
   }
   if (pinnedItemStored(items, outcomes)) {
@@ -80,7 +105,7 @@ function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
 }
 
 function pinnedItemStored(items: memoryVerbs.RetainItemInput[], outcomes: memoryVerbs.RetainItemOutcome[]): bool {
-  return outcomes.some(outcome => outcome.status == "stored" && outcome.index < items.length && ((items[outcome.index].pin ?? false) || (items[outcome.index].replaces ?? "").trim() != ""))
+  return outcomes.some(outcome => outcome.status == "stored" && outcome.replaced == null && outcome.index < items.length && ((items[outcome.index].pin ?? false) || (items[outcome.index].replaces ?? "").trim() != ""))
 }
 
 function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random {
@@ -114,4 +139,66 @@ function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
   const catalog = output.catalog.length > 0 ? `\nTopics: ${output.catalog.map(row => `${row.slug} (${row.summary.slice(0, 60)})`).join(" \u{b7} ")}` : ""
   const cut = mnemePointers.limitCutLine(output)
   return tool.answer(use, `${output.pointers.length} pointer(s) \u{2014} a pointer carries no content: open one with read:"<id>" before you rely on it\nranked by ${prompts.MEMORY_WORD_MATCH_ONLY_WORDS}\n${cut == null ? "" : `${cut}\n`}${output.pointers.map(mnemePointers.renderPointerLine).join("\n")}${catalog}`)
+}
+
+function ruleAnswerWords(via: string, verb: string, history: bool): string {
+  if (via == "card") {
+    return ` The user said yes on the card: the rule they asked Mercury to remember was ${verb} from the chat.`
+  }
+  if (via == "sovereign") {
+    return ` Under sovereign no card was asked: the rule the user asked Mercury to remember was ${verb} from the chat under sovereign${history ? ", and /memory's history says so" : ""}.`
+  }
+  return ""
+}
+
+function correctCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random {
+  const op = wirecore.text(given, "op")
+  const givenId = wirecore.text(given, "id")
+  if (use.seat != "") {
+    return dialog.result(use.id, memoryPinIntent.CREWMATE_CORRECT_REFUSAL, true)
+  }
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (dir == null) {
+    return dialog.result(use.id, `${op} refused (off): ${mnemeCorrect.OFF_MESSAGE}`, true)
+  }
+  const consolidated = memoryVerbs.consolidatedIdOf(givenId, dir)
+  const id = consolidated ?? givenId
+  const followed = consolidated == null ? "" : ` (${givenId} had consolidated as ${consolidated}; the correction followed it)`
+  let correction: memoryVerbs.CorrectInput = { op, id, content: wirecore.text(given, "content"), replacementId: wirecore.text(given, "replacementId"), reason: wirecore.text(given, "reason"), session: processState.getSessionId(), authority: "" }
+  const rule = ruleCard.askedRuleOf(id, dir)
+  let outcome: memoryVerbs.CorrectOutcome | null = null
+  if (rule == null) {
+    const unasked = memoryPinIntent.correctAskRefusal(use.history, false)
+    if (unasked != null) {
+      return dialog.result(use.id, unasked, true)
+    }
+    outcome = memoryVerbs.correctMemory(correction, dir, clock.now())
+  } else {
+    outcome = memoryVerbs.correctionPreflight(correction, dir)
+    if (outcome == null) {
+      const verdict = ruleCard.askRuleCard(ruleCard.ruleCardText(namesMemory.CORRECT_TOOL_NAME, [{ rule, change: ruleCard.correctionChange(op, id, correction.content, correction.replacementId, dir) }], correction.reason), [rule], toolExecution.liveAllowed(use.allowed, use.seat))
+      if (!verdict.ok) {
+        return verdict.code == "user-kept-rule" ? dialog.result(use.id, `${verdict.message}${followed}`, false) : dialog.result(use.id, `${op} refused (${verdict.code}): ${verdict.message}${followed}`, true)
+      }
+      correction.authority = verdict.via
+      outcome = memoryVerbs.correctMemory(correction, dir, clock.now())
+    }
+  }
+  if (outcome == null) {
+    return dialog.result(use.id, `${op} refused (error): ${followed}`, true)
+  }
+  const verb = op == "retract" ? "unpinned and struck" : "corrected"
+  if (!outcome.ok && outcome.code == "user-kept-rule") {
+    return dialog.result(use.id, `${outcome.message}${followed}`, false)
+  }
+  if (outcome.ok && outcome.draft) {
+    const newId = outcome.newId
+    const replacedBy = outcome.replacedBy
+    const tail = newId != null ? `the draft was replaced by ${newId}, which keeps the old draft's words as its history (read it with Recall read:"${newId}") until consolidation files the fact` : replacedBy != null ? `the draft was struck and seq ${replacedBy} carries the truth; a draft that is struck is gone, it leaves no history and its bytes are gone from the buffer` : "the draft was struck; a draft that is struck is gone, it leaves no history and its bytes are gone from the buffer"
+    return dialog.result(use.id, `${op} landed on the pending row ${outcome.targetId}: ${tail}.${ruleAnswerWords(outcome.via, verb, false)}`, false)
+  }
+  if (outcome.ok) {
+    return dialog.result(use.id, `${op} landed: seq ${outcome.targetSeq} \u{2192} ${outcome.newSeq} in topic-${outcome.slug}. The old record is retained under history.${ruleAnswerWords(outcome.via, verb, true)}${followed}`, false)
+  }
+  return dialog.result(use.id, `${op} refused (${outcome.code}): ${outcome.message}${followed}`, true)
 }

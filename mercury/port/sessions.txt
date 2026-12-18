@@ -87,3 +87,5 @@ src/sessions/mneme/mnemeConsolidate.ts -> mercury/sessions/mneme/mnemeConsolidat
 src/sessions/project-intel-pins/contracts.ts -> mercury/sessions/project-intel-pins/projectIntelContracts.qk
 src/sessions/project-intel-pins/pins.ts -> mercury/sessions/project-intel-pins/pins.qk
 src/sessions/project-intel/snapshot.ts -> mercury/sessions/project-intel/projectSnapshot.qk
+src/sessions/mneme/mnemeCorrect.ts -> mercury/sessions/mneme/mnemeCorrect.qk
+src/tools/memory/ruleCard.ts -> mercury/tools/memory/ruleCard.qk (the card is put to the user the way ours asks before a command runs, until the permission card is ours)
