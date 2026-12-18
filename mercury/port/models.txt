@@ -429,3 +429,4 @@ src/models/sign-in/slot/perplexity/signIn.ts -> mercury/models/sign-in/slot/perp
 src/models/sign-in/slot/snowflake/signIn.ts -> mercury/models/sign-in/slot/snowflake/snowflakeSignIn.qk
 src/models/sign-in/slot/snowflake/account.ts -> mercury/models/sign-in/slot/snowflake/snowflakeAccount.qk
 src/models/sign-in/slot/gitlab-duo/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo/gitlabDuoSignIn.qk (the routing headers ride the wire's headers; the codex models' responses route waits for slot/road.ts)
+src/models/roads/cacheFieldRetry.ts -> mercury/models/roads/cacheFieldRetry.qk (prompt_cache_key on the chat-completions roads; the resend is in withRetry.passed, the field stays off for the session and address after a refusal)

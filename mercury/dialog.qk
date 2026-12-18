@@ -126,6 +126,7 @@ type Fault = {
   headers?: Map<string, string>,
   retryable?: bool,
   inStream?: bool,
+  body?: string,
 }
 
 type Retry = { attempt: int, total: int, waitMs: int }

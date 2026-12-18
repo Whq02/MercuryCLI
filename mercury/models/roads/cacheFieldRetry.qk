@@ -1,0 +1,86 @@
+const QUALIFIERS = regex.compile("\\b(?:(not\\s+(?:an?\\s+)?(?:expected|one\\s+of|supported|allowed|permitted|valid|accepted|available)|unsupported|unknown|unrecognized|unexpected|invalid|extra\\s+inputs)|expected|one\\s+of|supported|allowed|permitted|valid|accepted|available)\\b", "i")
+const FIELD_LIMIT = 65536
+
+type Qualifier = { start: int, end: int, refusing: bool }
+
+let refusedFields: string[] = []
+
+function wordByte(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 45
+}
+
+function wordsRefuseField(words: string, field: string): bool {
+  if (words == "" || field == "") {
+    return false
+  }
+  let qualifiers: Qualifier[] = []
+  for (const m of regex.all(QUALIFIERS, words)) {
+    qualifiers.push({ start: m.start, end: m.end, refusing: regex.group(m, words, 1) != null })
+  }
+  let at = words.indexOf(field)
+  while (at >= 0) {
+    const end = at + field.length
+    const alone = (at == 0 || !wordByte(words.charCodeAt(at - 1))) && (end == words.length || !wordByte(words.charCodeAt(end)))
+    if (alone) {
+      let near: Qualifier | null = null
+      for (const q of qualifiers) {
+        if (q.end <= at) {
+          near = q
+        }
+      }
+      if (near == null) {
+        near = qualifiers.find(q => q.start >= end)
+      }
+      if (near != null && near.refusing) {
+        return true
+      }
+    }
+    at = words.indexOf(field, at + 1)
+  }
+  return false
+}
+
+function refusalNamesField(text: string, field: string): bool {
+  const body = wirecore.parse(text)
+  if (body == null) {
+    return wordsRefuseField(text, field)
+  }
+  const error = wirecore.at(body, "error")
+  const param = wirecore.text(error, "param") != "" ? wirecore.text(error, "param") : wirecore.text(body, "param")
+  if (param != "") {
+    return param == field
+  }
+  const detail = wirecore.at(body, "detail")
+  if (detail != null && detail.kind == "list") {
+    return detail.list.some(item => {
+      const loc = wirecore.at(item, "loc")
+      return loc != null && loc.kind == "list" && loc.list.length > 0 && loc.list[loc.list.length - 1] != null && loc.list[loc.list.length - 1].kind == "string" && loc.list[loc.list.length - 1].string == field
+    })
+  }
+  for (const words of [wirecore.text(error, "message"), wirecore.text(body, "error"), wirecore.text(body, "message"), wirecore.text(body, "detail")]) {
+    if (wordsRefuseField(words, field)) {
+      return true
+    }
+  }
+  return false
+}
+
+function fieldRefused(fault: dialog.Fault, field: string): bool {
+  const status = fault.status ?? 0
+  const body = fault.body ?? ""
+  return (status == 400 || status == 422) && body.length <= FIELD_LIMIT && refusalNamesField(body, field)
+}
+
+function fieldKey(session: string, url: string, field: string): string {
+  return json.stringify([session, url, field, ""])
+}
+
+door function noteRefusedField(key: string) {
+  if (!refusedFields.includes(key)) {
+    refusedFields.push(key)
+  }
+}
+
+door function fieldWasRefused(key: string): bool {
+  return refusedFields.includes(key)
+}
