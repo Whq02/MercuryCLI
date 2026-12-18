@@ -213,3 +213,4 @@ src/engine/attachments/sessionNotices.ts -> mercury/engine/attachments/sessionNo
 src/engine/attachments/reminders.ts -> mercury/engine/attachments/reminders.qk
 src/engine/attachments/agentRoster.ts -> mercury/engine/attachments/agentRoster.qk (the agents in flight at a context turnover, with their words from engine/messages/attachmentText.ts; kept in the fold note so a reopened session reads them back)
 src/engine/compaction/foldLedger.ts -> mercury/engine/compaction/foldLedger.qk (the ledger under a fold's summary and whole in the boundary record; a turn's parts carry their record ids as `row`, kept by sessions/transcripts/transcriptMessages.qk)
+src/engine/messages/apiView.ts -> mercury/engine/messages/apiView.qk (normalizeMessagesForAPI is apiPlan.qk's plan; a call part carries no caller field to strip; normalizeToolInput from apiSystemAndToolSchema.ts lives here)

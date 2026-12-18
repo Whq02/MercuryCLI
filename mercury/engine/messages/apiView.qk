@@ -1,0 +1,95 @@
+function normalizeContentFromAPI(parts: dialog.Part[], seat: string): dialog.Part[] uses files, shell, clock, random, screen {
+  let out: dialog.Part[] = []
+  for (const part of parts) {
+    if (part.kind != "call") {
+      out.push(part)
+      continue
+    }
+    const parsed = wirecore.parse(part.text)
+    if (parsed == null && part.text.length > 0) {
+      debugLog.logForDebugging(`normalizeContentFromAPI: streamed tool_use input for ${part.name} failed to parse (${part.text.length} chars); using empty input`, "error")
+    }
+    const input = parsed == null ? entryCodec.value(new Map()) : parsed
+    const fields = entryCodec.object(input)
+    const found = fields == null ? null : tool.findToolByName(tools.all(), part.name)
+    out.push(dialog.call(part.id, part.name, json.stringify(fields == null || found == null ? input : normalizeToolInput(found, fields, seat))))
+  }
+  return out
+}
+
+function stripCwdChangePrefix(command: string, cwd: string): string uses files {
+  let result = command
+  const spellings = files.system() == "windows" ? [cwd, hostPaths.win32ToPosixPath(cwd)] : [cwd]
+  for (const spelling of spellings) {
+    const prefix = `cd ${spelling} && `
+    if (result.startsWith(prefix)) {
+      result = result.slice(prefix.length)
+    }
+  }
+  return result
+}
+
+function carried(mut into: Map<string, json.Value>, from: Map<string, json.Value>, key: string) {
+  const value = from.get(key)
+  if (value != null) {
+    into.set(key, value)
+  }
+}
+
+function normalizeToolInput(t: tool.Tool, input: Map<string, json.Value>, seat: string): json.Value uses files, shell {
+  if (t.name != "Bash" && t.name != "Edit" && t.name != "Write") {
+    return entryCodec.value(input)
+  }
+  const schema = tool.parsing(t) catch {
+    return entryCodec.value(input)
+  }
+  const checked = toolErrors.checked(t.name, schema, entryCodec.value(input))
+  const parsed = entryCodec.object(checked.value)
+  if (checked.problem != "" || parsed == null) {
+    return entryCodec.value(input)
+  }
+  let rebuilt: Map<string, json.Value> = new Map()
+  switch (t.name) {
+    case "Bash":
+      const cwd = entryCodec.string(parsed.get("cwd"))
+      rebuilt.set("command", stripCwdChangePrefix(entryCodec.str(parsed.get("command")), shellExec.resolveShellCwd(cwd, seat)).split("\\\\;").join("\\;"))
+      carried(rebuilt, parsed, "description")
+      carried(rebuilt, parsed, "cwd")
+      carried(rebuilt, parsed, "timeout")
+      carried(rebuilt, parsed, "run_in_background")
+      carried(rebuilt, parsed, "inherit_session_env")
+      carried(rebuilt, parsed, "max_output_chars")
+    case "Edit":
+      const path = entryCodec.str(parsed.get("file_path"))
+      const old = entryCodec.string(parsed.get("old_string"))
+      const fresh = entryCodec.string(parsed.get("new_string"))
+      let edit: editMatching.FileEdit | null = null
+      if (old != null && fresh != null) {
+        try {
+          const content = files.read(filesPath.expandPath(path, filesCwd.getCwd(seat)))
+          edit = editMatching.normalizeFileEdit(content, { old_string: old, new_string: fresh, replace_all: entryCodec.yes(parsed.get("replace_all")) })
+        } catch (e: files.NotFound | files.Denied) {
+          edit = null
+        }
+      }
+      rebuilt.set("file_path", path)
+      if (edit != null) {
+        rebuilt.set("old_string", edit.old_string)
+        rebuilt.set("new_string", edit.new_string)
+      } else {
+        carried(rebuilt, parsed, "old_string")
+        carried(rebuilt, parsed, "new_string")
+      }
+      if (input.has("replace_all")) {
+        carried(rebuilt, parsed, "replace_all")
+      }
+      carried(rebuilt, parsed, "expected_anchor")
+      carried(rebuilt, parsed, "hunks")
+      carried(rebuilt, parsed, "append")
+      carried(rebuilt, parsed, "section")
+    case "Write":
+      carried(rebuilt, parsed, "file_path")
+      carried(rebuilt, parsed, "content")
+  }
+  return entryCodec.value(rebuilt)
+}

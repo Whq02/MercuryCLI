@@ -79,7 +79,7 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       if (refused.length > 0 && !crew.halted(request.seat ?? "") && modelReply.cutToolCallRecovered(target, request, session, state, received, refused)) {
         continue
       }
-      const reply = refused.length == 0 ? received : { ...received, parts: modelReply.withRefusalNotes(received.parts, refused, target.family) }
+      const reply = { ...received, parts: apiView.normalizeContentFromAPI(refused.length == 0 ? received.parts : modelReply.withRefusalNotes(received.parts, refused, target.family), request.seat ?? "") }
       const summaries = session.crew.name == crew.LEAD ? thinkingDisplay.takeThinkingSummaryNotice() : null
       if (summaries != null) {
         chat.warned(summaries, request.history.length)
