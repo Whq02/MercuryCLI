@@ -1194,7 +1194,7 @@ function interrupt(id: string, now: int): bool uses files, shell, network, clock
   return true
 }
 
-function answerAsk(id: string, askId: string, answer: connectorTypes.AskAnswerV1, now: int): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen {
+function answerAsk(id: string, askId: string, answer: connectorTypes.AskAnswerV1, now: int): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   if (!askPending(id, askId)) {
     return { ok: false, detail: "no pending ask carries that id" }
   }
@@ -1211,12 +1211,12 @@ function answerAsk(id: string, askId: string, answer: connectorTypes.AskAnswerV1
   return { ok: true }
 }
 
-function sendWords(id: string, text: string, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
+function sendWords(id: string, text: string, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   questionRead(id, null)
   return daemonDelivery.deliver(id, text, { blocks: [], mode: opts.mode == "bash" ? "bash" : "prompt", meta: opts.metaFrom, named: opts.clientMessageId, notes: true, pastes: opts.pastedContents }, now)
 }
 
-function dispatchSlash(id: string, line: string, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
+function dispatchSlash(id: string, line: string, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const trimmed = line.trim()
   return daemonDelivery.deliver(id, trimmed.startsWith("/") ? trimmed : `/${trimmed}`, { blocks: [], mode: "prompt", meta: null, named: null, notes: false }, now)
 }

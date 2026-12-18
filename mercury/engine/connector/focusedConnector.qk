@@ -69,7 +69,7 @@ function beat(now: int): bool uses files, shell, network, clock, random, screen 
   return id != "" && daemonConnector.beat(id, now)
 }
 
-function sendWords(text: string, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
+function sendWords(text: string, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const id = focusedSessionId()
   return id == "" ? noSessionConnector.sendWords() : daemonConnector.sendWords(id, text, opts, now)
 }
@@ -79,7 +79,7 @@ function interrupt(now: int): bool uses files, shell, network, clock, random, sc
   return id != "" && daemonConnector.interrupt(id, now)
 }
 
-function answerAsk(askId: string, answer: connectorTypes.AskAnswerV1, now: int): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen {
+function answerAsk(askId: string, answer: connectorTypes.AskAnswerV1, now: int): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const id = focusedSessionId()
   return id == "" ? noSessionConnector.answerAsk() : daemonConnector.answerAsk(id, askId, answer, now)
 }

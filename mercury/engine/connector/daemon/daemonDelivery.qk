@@ -72,7 +72,7 @@ function openQuestion(id: string): string | null uses files, shell {
   return null
 }
 
-function deliver(id: string, text: string, opts: Options, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
+function deliver(id: string, text: string, opts: Options, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const resolved = promptHistory.resolvePastedContents(promptHistory.historyHome(), text, opts.pastes ?? new Map())
   if (resolved.missing.length > 0) {
     return { state: "refused", detail: promptHistory.pasteUnavailableLine(resolved.missing[0]) }

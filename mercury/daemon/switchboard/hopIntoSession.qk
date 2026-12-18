@@ -9,7 +9,7 @@ function basename(path: string): string {
   return at < 0 ? path : path.slice(at + 1)
 }
 
-function hopIntoBoardSessionLanding(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen {
+function hopIntoBoardSessionLanding(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen, secrets {
   const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
   if (rec == null) {
     return { ok: false, title: "", reason: "no live session record owns this id" }
@@ -35,7 +35,7 @@ function hopIntoBoardSessionLanding(sessionId: string): HopOutcome uses files, s
   return { ok: true, title, reason: "" }
 }
 
-function hopIntoBoardSession(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen {
+function hopIntoBoardSession(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen, secrets {
   focusedConnector.landingBegan()
   const outcome = hopIntoBoardSessionLanding(sessionId)
   focusedConnector.landingEnded()
@@ -57,7 +57,7 @@ function heldLiveUnderDaemon(sessionId: string): bool uses files, shell, network
   return rec != null && rec.parkedAt == null && queries.sessionOwnedByLiveWorker(sessionId) != null
 }
 
-function focusResumedSession(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen fails NotYet {
+function focusResumedSession(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen, secrets fails NotYet {
   if (heldLiveUnderDaemon(sessionId)) {
     return hopIntoBoardSession(sessionId)
   }

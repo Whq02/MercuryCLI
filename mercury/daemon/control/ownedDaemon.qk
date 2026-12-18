@@ -70,7 +70,7 @@ function logSizeAfterRotation(logPath: string): int uses files {
   return 0
 }
 
-function spawnOwnedDaemonHandle(projectDir: string, label: string, allowRetry: bool, extraEnv: Map<string, string>): Spawned uses files, shell, clock {
+function spawnOwnedDaemonHandle(projectDir: string, label: string, allowRetry: bool, extraEnv: Map<string, string>): Spawned uses files, shell, clock, secrets {
   const dir = controlSocket.daemonDir()
   const logPath = `${dir}/daemon.log`
   const now = clock.now()
@@ -92,14 +92,14 @@ function spawnOwnedDaemonHandle(projectDir: string, label: string, allowRetry: b
     env.set(name, value)
   }
   try {
-    const pid = shell.detach(`cd ${shellQuote.quote([projectDir])} && exec ${shellQuote.quote([shell.program(), "daemon", "run", projectDir])} >>${shellQuote.quote([logPath])} 2>&1`, { env })
+    const pid = shell.detach(`cd ${shellQuote.quote([projectDir])} && exec ${shellQuote.quote(headlessRun.selfStart().concat(["daemon", "run", projectDir]))} >>${shellQuote.quote([logPath])} 2>&1`, { env })
     return { ok: true, pid, logPath, logOffset, refusal: "", detail: "" }
   } catch (e: shell.NotStarted) {
     return { ok: false, pid: 0, logPath, logOffset, refusal: "spawn-error", detail: `could not start the daemon process (${shell.program()})` }
   }
 }
 
-function spawnOwnedDaemon(projectDir: string): int | null uses files, shell, clock {
+function spawnOwnedDaemon(projectDir: string): int | null uses files, shell, clock, secrets {
   const spawned = spawnOwnedDaemonHandle(projectDir, "daemon", false, new Map())
   return spawned.ok ? spawned.pid : null
 }

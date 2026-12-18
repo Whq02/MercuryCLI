@@ -241,7 +241,7 @@ function otherStartTimedOut(waited: Waited, pid: int | null, limitMs: int): Ensu
   return failOutcome({ kind: "other-start-timed-out", pid: timedOut ? waited.pid : pid, elapsedMs: timedOut ? waited.elapsedMs : limitMs, limitMs, logPath, logTail: ownedDaemon.readDaemonLogTail(logPath, timedOut ? waited.logOffset : 0), detail: "" })
 }
 
-function startedUnderLock(sPath: string, ownerName: string, allowRetry: bool, limitMs: int): EnsureDaemonOutcome uses files, shell, network, clock {
+function startedUnderLock(sPath: string, ownerName: string, allowRetry: bool, limitMs: int): EnsureDaemonOutcome uses files, shell, network, clock, secrets {
   const recheck = handshake.handshakeDaemon(500)
   if (usable(recheck)) {
     return usableNow(recheck.daemon?.pid)
@@ -262,7 +262,7 @@ function startedUnderLock(sPath: string, ownerName: string, allowRetry: bool, li
   return awaitSpawnedUsable(spawned, limitMs)
 }
 
-function healed(allowRetry: bool, limitMs: int, reentered: bool): EnsureDaemonOutcome uses files, shell, network, clock, random {
+function healed(allowRetry: bool, limitMs: int, reentered: bool): EnsureDaemonOutcome uses files, shell, network, clock, random, secrets {
   const dep = awaitDeparture(limitMs)
   if (dep.outcome == "usable") {
     return usableNow(dep.pid)
@@ -293,7 +293,7 @@ function healed(allowRetry: bool, limitMs: int, reentered: bool): EnsureDaemonOu
   return outcome
 }
 
-function ensureOwnedDaemonInner(allowRetry: bool, limitMs: int, reentered: bool): EnsureDaemonOutcome uses files, shell, network, clock, random {
+function ensureOwnedDaemonInner(allowRetry: bool, limitMs: int, reentered: bool): EnsureDaemonOutcome uses files, shell, network, clock, random, secrets {
   const first = handshake.handshakeDaemon(500)
   if (first.state == "starting") {
     const res = awaitUsableOrGone(limitMs)
@@ -315,7 +315,7 @@ function ensureOwnedDaemonInner(allowRetry: bool, limitMs: int, reentered: bool)
   return healed(allowRetry, limitMs, reentered)
 }
 
-function ensureOwnedDaemonWithOutcome(allowRetry: bool): EnsureDaemonOutcome uses files, shell, network, clock, random {
+function ensureOwnedDaemonWithOutcome(allowRetry: bool): EnsureDaemonOutcome uses files, shell, network, clock, random, secrets {
   while (!beginEnsuring()) {
     clock.sleep(50)
     if (!isEnsuring()) {
@@ -330,10 +330,10 @@ function ensureOwnedDaemonWithOutcome(allowRetry: bool): EnsureDaemonOutcome use
   return outcome
 }
 
-function ensureOwnedDaemon(): bool uses files, shell, network, clock, random {
+function ensureOwnedDaemon(): bool uses files, shell, network, clock, random, secrets {
   return ensureOwnedDaemonWithOutcome(false).ok
 }
 
-door function ensureAtBoot(): int uses files, shell, network, clock, random {
+door function ensureAtBoot(): int uses files, shell, network, clock, random, secrets {
   return jobs.kept(spawn ensureOwnedDaemon())
 }
