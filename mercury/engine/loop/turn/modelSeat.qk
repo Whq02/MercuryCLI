@@ -1,0 +1,17 @@
+function take(request: dialog.Request, session: chat.Session): string | null uses files, shell, screen, network, clock, random, secrets {
+  const seated = request.seat ?? ""
+  const permitKey = governor.callKey(seated)
+  composeCeilings.refreshGovernorCeilings()
+  if (governor.acquireModelPermit({ lane: session.crew.name == crew.LEAD ? "foreground" : "background-session", callId: permitKey, holder: crew.seatHolder(seated) }, seated, seated == "" ? null : words => foldDoor.seatWaits(seated, words ?? "")) == null) {
+    return null
+  }
+  return permitKey
+}
+
+function giveBack(permitKey: string) {
+  governor.releaseModelPermitByCall(permitKey)
+}
+
+function dropped(request: dialog.Request) {
+  governor.releaseSeat(request.seat ?? "")
+}
