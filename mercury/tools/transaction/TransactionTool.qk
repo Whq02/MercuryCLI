@@ -46,11 +46,7 @@ function describeRecord(record: ideTransaction.TxRecord, owner: string, seat: st
     const refs = step.refs.filter(ref => ref.startsWith("mercury://receipt/"))
     let stale = false
     for (const ref of refs) {
-      let state: resourceContracts.ResourceState = "busy"
-      try {
-        state = resourceRegistry.resolveResource(ref, { owner, cwd: record.projectRoot, engineModel: null, seat }).result.state
-      } catch (e: files.Locked) {
-      }
+      const state: resourceContracts.ResourceState = resourceRegistry.resolveResource(ref, { owner, cwd: record.projectRoot, engineModel: null, seat }).result.state catch { files.Locked => "busy" }
       stale = stale || state != "ok"
     }
     lines.push(`  [${step.outcome}] ${stepText(step)}${refs.length > 0 ? ` (${refs.join(", ")})` : ""}${stale ? prompts.TRANSACTION_RECEIPT_STALE : ""}`)
