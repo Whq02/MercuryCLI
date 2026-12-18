@@ -455,3 +455,4 @@ src/platform/processes/sessionJob.ts -> mercury/platform/processes/sessionJob.qk
 src/platform/processes/holdSessionJob.ts -> mercury/platform/processes/holdSessionJob.qk (the native pack's job calls are windowsJobs.qk, today's job.rs call for call on the system door; the job is given back by the cleanup registry)
 src/platform/processes/adoptOrphans.ts -> mercury/platform/processes/adoptOrphans.qk (shell.adoptOrphans, then a kept job sweeps each second where today's sweeps a second after SIGCHLD)
 src/platform/host-os/peerMembership.ts -> mercury/platform/host-os/peerMembership.qk
+src/platform/substrate/storeRevision.ts -> mercury/platform/substrate/storeRevision.qk

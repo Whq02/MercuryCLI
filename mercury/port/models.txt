@@ -793,3 +793,4 @@ src/models/facts/capabilities.ts -> mercury/models/facts/factsCapabilities.qk (t
 src/models/facts/capabilityRegistry.ts -> mercury/models/facts/factsCapabilities.qk (folded: a Quicksilver file calls each road's facts by name, so no registry stands between them)
 src/models/facts/deprecation.ts -> mercury/models/facts/deprecation.qk
 src/models/sign-in/slot/cursor/history.ts -> mercury/models/sign-in/slot/cursor/cursorHistory.qk (reads the compat chat request as JSON and the failed calls from the dialog's results; the turn that sends it waits for cursor/turn.ts)
+src/models/agent-host/local/pullBack.ts -> mercury/models/agent-host/local/pullBack.qk (a stop function in place of the signal; the inspection reads git one call after another)
