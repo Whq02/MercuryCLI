@@ -584,3 +584,6 @@ src/screen/tool-views/structure.tsx -> mercury/screen/tool-views/toolViewsOps.qk
 src/screen/tool-views/astSearch.tsx -> mercury/screen/tool-views/toolViewsAst.qk
 src/screen/tool-views/astEdit.tsx -> mercury/screen/tool-views/toolViewsAst.qk
 src/screen/tool-views/eval.tsx -> mercury/screen/tool-views/toolViewsEval.qk
+src/screen/messages/Message.tsx -> mercury/screen/messages/Messages.qk (folded: draw dispatches a row to its message)
+src/screen/messages/MessageRow.tsx -> mercury/screen/messages/Messages.qk (folded: margins, plates, cursor band)
+src/screen/messages-list/transcript.ts -> mercury/screen/messages/Messages.qk (folded: compose, isAssistantContinuationRow)
