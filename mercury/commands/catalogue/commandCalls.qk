@@ -66,7 +66,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "run": return runCommand.call()
     case "runs": return runsCommand.call()
     case "samples": return samplesCommand.call(args, chatting)
-    case "schedule": return saturnCommand.call()
+    case "schedule": return saturnCommand.call(chatting)
     case "seats": return seatsCommand.call(args, chatting)
     case "sessions": return sessionsCommand.call(command, args)
     case "skills": return skillsCommand.call(command)

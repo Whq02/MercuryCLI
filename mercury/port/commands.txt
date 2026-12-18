@@ -230,3 +230,6 @@ src/commands/catalogue/builtInCommandNames.ts -> mercury/commands/catalogue/comm
 src/commands/catalogue/enablement.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: a needsConcourse command in a chat-only boot answers with today's words)
 src/commands/localsetup/words.ts -> mercury/commands/localsetup/localsetupWords.qk (renamed)
 src/commands/verbs/healthProcesses.ts -> mercury/commands/verbs/healthProcesses.qk
+src/commands/saturn/saturn.tsx -> mercury/commands/saturn/saturnCommand.qk
+src/commands/saturn/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/crewmates/spawnSwitch.ts -> mercury/commands/crewmates/crewmatesCommand.qk (folded: today's receipts through crew.flip)

@@ -1,3 +1,520 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "daemon/saturn" }
+const VIEW = "saturn"
+const ORDER = "saturn "
+
+type FormPrompt = { field: string, draft: string }
+
+type FormPick = { field: string, options: string[] }
+
+type Board = { sel: int, form: BootSaturnScreen.SaturnFormStateV1 | null, formSel: int, prompt: FormPrompt | null, pick: FormPick | null, pickSel: int, note: string | null, formNote: string | null }
+
+type Held = {
+  facts: BootSaturnScreen.SaturnScreenFactsV1,
+  entries: splashCore.BootMenuEntry[],
+  atMs: int,
+  models: string[],
+  presets: string[],
+  projects: string[],
+  mainModel: string,
+  cwd: string,
+  shown: bool,
+  system: string,
+  compiled: BootSaturnScreen.SaturnCompiled | null,
+  preflight: BootSaturnScreen.SaturnFormPreflightV1 | null,
+  previewNow: int
+}
+
+type Ordered = { verb: string, board: Board, index: int }
+
+let held: Held | null = null
+
+door function keep(h: Held) {
+  held = h
+}
+
+door function kept(): Held | null {
+  return held
+}
+
+function fresh(): Board {
+  return { sel: 0, form: null, formSel: 0, prompt: null, pick: null, pickSel: 0, note: null, formNote: null }
+}
+
+function boardNote(b: Board): string {
+  return json.stringify(b)
+}
+
+function boardOf(note: string): Board {
+  const b: Board = json.parse(note) catch {
+    return fresh()
+  }
+  return b
+}
+
+function request(board: Board): settingsPopup.SettingsPopupRequest {
+  return { ...settingsPopup.request(VIEW, "", "", CrewViewSlot.CREW_POPUP_WIDTH, 999), bodyOwnsEscape: true, bodyOwnsFrame: true, door: "crew", note: boardNote(board) }
+}
+
+function ordered(mut state: AppStateStore.AppState, verb: string, board: Board, index: int) {
+  state.order = `${ORDER}${json.stringify({ verb, board, index })}`
+}
+
+function gather(previous: Held | null, mainModel: string): Held uses files, shell, screen, clock, secrets, random {
+  const now = clock.now()
+  const facts = BootSaturnScreen.collectSaturnScreenFacts()
+  return {
+    facts,
+    entries: facts.rows.map(row => BootSaturnScreen.saturnEntryOf(row, now)),
+    atMs: now,
+    models: BootSaturnScreen.liveModelOptions(),
+    presets: presetStore.listKitPresets(),
+    projects: BootSaturnScreen.liveProjectDirs(processState.getSessionId(), now),
+    mainModel,
+    cwd: processState.getOriginalCwd(),
+    shown: identityWords.accountIdentityShown(),
+    system: files.system(),
+    compiled: previous?.compiled ?? null,
+    preflight: previous?.preflight ?? null,
+    previewNow: previous?.previewNow ?? now
+  }
+}
+
+function previewed(h: Held, form: BootSaturnScreen.SaturnFormStateV1 | null): Held uses files, shell, clock, secrets {
+  if (form == null) {
+    return { ...h, compiled: null, preflight: null }
+  }
+  const now = clock.now()
+  let compiled: BootSaturnScreen.SaturnCompiled | null = null
+  let nextFire: int | null = null
+  if (form.when != "") {
+    const made = whenSpelling.compileWhenSpelling(form.when, now)
+    if (made.kind == "ok") {
+      compiled = { ok: true, when: made.when, reason: "" }
+      nextFire = saturn.saturnNextFireMs(made.when, now)
+    } else {
+      compiled = { ok: false, when: null, reason: made.reason }
+    }
+  }
+  return { ...h, compiled, preflight: BootSaturnScreen.livePreflightOf(form.modelKey, nextFire), previewNow: now }
+}
+
+function pickTitle(field: string): string {
+  return match (field) {
+    "model" => "pick the model",
+    "workspace" => "pick the project",
+    "opening" => "pick the opening mission",
+    _ => "pick the preset"
+  }
+}
+
+function pickSummary(field: string, option: string): string {
+  if (field == "opening" && option == BootSaturnScreen.SATURN_OPENING_AUDIT_ROW) {
+    return BootSaturnScreen.clampText(BootSaturnScreen.SATURN_AUDIT_MISSION, 60)
+  }
+  if (field == "opening" && option == BootSaturnScreen.SATURN_OPENING_REVIEW_ROW) {
+    return BootSaturnScreen.clampText(BootSaturnScreen.SATURN_REVIEW_MISSION, 60)
+  }
+  return ""
+}
+
+function pickCurrent(form: BootSaturnScreen.SaturnFormStateV1, field: string, option: string): bool {
+  return match (field) {
+    "model" => form.modelKey == option,
+    "workspace" => form.workspaceDir == option,
+    "opening" => BootSaturnScreen.saturnOpeningRowIsCurrent(option, form.opening),
+    _ => (form.kitPreset ?? "none") == option
+  }
+}
+
+function pickEntries(form: BootSaturnScreen.SaturnFormStateV1, pick: FormPick): splashCore.BootMenuEntry[] {
+  return pick.options.map(o => agentsFace.entryIn(pick.field == "workspace" && o != BootSaturnScreen.SATURN_WORKSPACE_CUSTOM_ROW ? `${bootCardFacts.projectDisplayName(o)}  ${BootSaturnScreen.clampText(o, 40)}` : o, pick.field, pickTitle(pick.field), pickSummary(pick.field, o), pickCurrent(form, pick.field, o) ? "current" : "", true, false))
+}
+
+type Menu = { entries: splashCore.BootMenuEntry[], selIdx: int, status: string, legend: string, subtitle: string, empty: string[] }
+
+function menuOf(board: Board, h: Held): Menu {
+  const form = board.form
+  if (form != null) {
+    const pick = board.pick
+    if (pick != null) {
+      return { entries: pickEntries(form, pick), selIdx: board.pickSel, status: `${pick.options.length} option${pick.options.length == 1 ? "" : "s"}`, legend: BootSaturnScreen.saturnFormLegendOf(false, true), subtitle: pick.field, empty: [] }
+    }
+    const prompt = board.prompt
+    const promptLine = prompt != null ? `${prompt.field}: ${prompt.draft == "" ? "(type)" : prompt.draft}\u{258c}` : null
+    return { entries: BootSaturnScreen.saturnFormEntries(form), selIdx: prompt == null ? board.formSel : -1, status: promptLine ?? board.formNote ?? "the seven facts \u{2014} \u{21b5} edits a row", legend: BootSaturnScreen.saturnFormLegendOf(prompt != null, false), subtitle: "schedule a birth", empty: [] }
+  }
+  const facts = h.facts
+  const entries = h.entries
+  const subtitle = `${facts.rows.length} schedule${facts.rows.length == 1 ? "" : "s"}${facts.heldTotal > 0 ? ` \u{b7} ${facts.heldTotal} held` : ""}`
+  return { entries, selIdx: entries.length > 0 ? board.sel : -1, status: board.note ?? BootSaturnScreen.saturnStatusLine(facts), legend: BootSaturnScreen.saturnLegendOf(false), subtitle, empty: BootSaturnScreen.saturnEmptyDetailLines(facts, h.system) }
+}
+
+function paragraphs(lines: string[]): string[] {
+  let out: string[] = []
+  let open = false
+  for (const line of lines) {
+    if (line == "") {
+      open = false
+      continue
+    }
+    if (!open) {
+      out.push(line)
+      open = true
+    } else {
+      out[out.length - 1] = `${out[out.length - 1]} ${line}`
+    }
+  }
+  return out
+}
+
+function entryRow(entry: splashCore.BootMenuEntry, selected: bool, width: int, t: mercuryTokens.Tokens): string {
+  const value = entry.valueLabel
+  const valueW = value == "" ? 0 : wrap.width(value) + 2
+  const room = max(1, width - 2 - valueW)
+  const label = wrap.clip(entry.label, room, "\u{2026}")
+  const lead = selected ? color.bold(`${glyphs.GLYPH.prompt} `, t.textPrimary) : "  "
+  const named = selected ? color.bold(label, t.textPrimary) : color.paint(label, t.textSecondary)
+  const tail = value == "" ? "" : "  " + color.paint(value, entry.valueIsDefault ? t.textMuted : t.warning)
+  return InteractiveRow.InteractiveRow([lead + named + repeat(" ", max(0, room - wrap.width(label))).join("") + tail], width, InteractiveRow.row(selected, false), "", t)[0]
+}
+
+function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const h = kept()
+  if (h == null) {
+    return { rows: [] }
+  }
+  const t = useMercuryTokens.tokens()
+  const board = boardOf(request.note)
+  const m = menuOf(board, h)
+  const width = max(1, geometry.width - 4)
+  let rows: string[] = []
+  let focus = 0
+  if (m.entries.length == 0) {
+    const said = paragraphs(m.empty)
+    for (let i = 0; i < said.length; i += 1) {
+      if (i > 0) {
+        rows.push("")
+      }
+      for (const line of wrap.lines(said[i], width)) {
+        rows.push(color.paint(line, i == 0 ? t.textSecondary : t.textMuted))
+      }
+    }
+  } else {
+    let title = ""
+    let groups = 0
+    for (let i = 0; i < m.entries.length; i += 1) {
+      const entry = m.entries[i]
+      const groupTitle = entry.groupTitle ?? entry.group
+      if (i == 0 || groupTitle != title) {
+        title = groupTitle
+        let count = 0
+        for (let k = i; k < m.entries.length && (m.entries[k].groupTitle ?? m.entries[k].group) == title; k += 1) {
+          count += 1
+        }
+        if (groups > 0) {
+          rows.push("")
+        }
+        rows.push(widgetsComponents.SectionHeader(title, count, width, t))
+        groups += 1
+      }
+      if (i == m.selIdx) {
+        focus = rows.length
+      }
+      rows.push(entryRow(entry, i == m.selIdx, width, t))
+    }
+  }
+  if (m.status != "") {
+    rows.push("")
+    for (const line of wrap.lines(m.status, width)) {
+      rows.push(color.paint(line, board.prompt != null ? t.textPrimary : t.textMuted))
+    }
+  }
+  const footer = board.form == null && m.legend.endsWith("esc back") ? `${m.legend.slice(0, m.legend.length - 8)}esc close` : m.legend
+  const center: widgetsComponents.Center = { view: VIEW, subtitle: m.subtitle, footer, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  const budget = max(1, geometry.rowBudget - 2 - widgetsComponents.guideRows(center, geometry.width))
+  const from = max(0, min(focus - budget + 3, rows.length - budget))
+  return { rows: widgetsComponents.CommandCenter(center, rows.slice(from, from + budget), geometry.width, geometry.rowBudget + 2, geometry.compact, t) }
+}
+
+function moved(key: keys.Key, at: int, total: int, page: int): int {
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == null || action == "activate" || action == "cancel") {
+    return at
+  }
+  return navSemantics.applyNavMotion(action, at, total, 1, max(1, page)) ?? at
+}
+
+function committedPrompt(form: BootSaturnScreen.SaturnFormStateV1, field: string, draft: string): BootSaturnScreen.SaturnFormStateV1 {
+  const text = draft.trim()
+  return match (field) {
+    "when" => { ...form, when: text },
+    "workspace" => text == "" ? form : { ...form, workspaceDir: text },
+    "opening" => { ...form, opening: text == "" ? null : text },
+    "title" => { ...form, title: text == "" ? null : text },
+    "note" => { ...form, note: text == "" ? null : text },
+    _ => form
+  }
+}
+
+function cleared(form: BootSaturnScreen.SaturnFormStateV1, field: string): BootSaturnScreen.SaturnFormStateV1 {
+  return match (field) {
+    "when" => { ...form, when: "" },
+    "kit" => { ...form, kitPreset: null },
+    "opening" => { ...form, opening: null },
+    "title" => { ...form, title: null },
+    "note" => { ...form, note: null },
+    _ => form
+  }
+}
+
+function typed(prompt: FormPrompt, key: keys.Key): FormPrompt {
+  if (key.name == "backspace" || key.name == "delete") {
+    return { ...prompt, draft: prompt.draft.slice(0, grapheme.previous(prompt.draft, prompt.draft.length)) }
+  }
+  const text = key.name == "paste" ? key.text : key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  let clean = ""
+  for (const ch of text) {
+    const c = ch.codePointAt(0)
+    if (c >= 32 && c != 127) {
+      clean += ch
+    }
+  }
+  const joined = prompt.draft + clean
+  const cap = BootSaturnScreen.formPromptCap(prompt.field)
+  return { ...prompt, draft: splashCore.jsLength(joined) > cap ? wrap.clip(joined, cap, "") : joined }
+}
+
+function editRow(board: Board, form: BootSaturnScreen.SaturnFormStateV1, h: Held): Board {
+  const id = BootSaturnScreen.SATURN_FORM_ROWS[board.formSel]
+  const at = { ...board, formNote: null }
+  return match (id) {
+    "when" => { ...at, prompt: { field: "when", draft: form.when } },
+    "model" => { ...at, pick: { field: "model", options: h.models }, pickSel: 0 },
+    "workspace" => { ...at, pick: { field: "workspace", options: BootSaturnScreen.saturnWorkspacePickOptions(h.projects) }, pickSel: 0 },
+    "presence" => { ...at, form: { ...form, presence: form.presence == "headless" ? "screen-present" : "headless" } },
+    "kit" => { ...at, pick: { field: "kit", options: ["none", ...h.presets] }, pickSel: 0 },
+    "opening" => { ...at, pick: { field: "opening", options: BootSaturnScreen.saturnOpeningPickOptions() }, pickSel: 0 },
+    "title" => { ...at, prompt: { field: "title", draft: form.title ?? "" } },
+    _ => { ...at, prompt: { field: "note", draft: form.note ?? "" } }
+  }
+}
+
+function picked(board: Board, form: BootSaturnScreen.SaturnFormStateV1, pick: FormPick): Board {
+  if (board.pickSel >= pick.options.length) {
+    return board
+  }
+  const r = pick.options[board.pickSel]
+  if (pick.field == "workspace" && r == BootSaturnScreen.SATURN_WORKSPACE_CUSTOM_ROW) {
+    return { ...board, pick: null, prompt: { field: "workspace", draft: form.workspaceDir } }
+  }
+  if (pick.field == "opening") {
+    if (r == BootSaturnScreen.SATURN_OPENING_CUSTOM_ROW) {
+      return { ...board, pick: null, prompt: { field: "opening", draft: form.opening ?? "" } }
+    }
+    const mission = r == BootSaturnScreen.SATURN_OPENING_AUDIT_ROW ? BootSaturnScreen.SATURN_AUDIT_MISSION : r == BootSaturnScreen.SATURN_OPENING_REVIEW_ROW ? BootSaturnScreen.SATURN_REVIEW_MISSION : null
+    return { ...board, pick: null, form: { ...form, opening: mission } }
+  }
+  const next = pick.field == "model" ? { ...form, modelKey: r } : pick.field == "workspace" ? { ...form, workspaceDir: r } : { ...form, kitPreset: r == "none" ? null : r }
+  return { ...board, pick: null, form: next }
+}
+
+function pressForm(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, board: Board, form: BootSaturnScreen.SaturnFormStateV1, h: Held, key: keys.Key, page: int): settingsPopup.Pressed {
+  const prompt = board.prompt
+  if (prompt != null) {
+    if (key.name == "escape") {
+      return { position: request.position, note: boardNote({ ...board, prompt: null }) }
+    }
+    if (key.name == "enter") {
+      const next = { ...board, prompt: null, form: committedPrompt(form, prompt.field, prompt.draft) }
+      ordered(state, "preview", next, 0)
+      return { position: request.position, note: boardNote(next) }
+    }
+    return { position: request.position, note: boardNote({ ...board, prompt: typed(prompt, key) }) }
+  }
+  const pick = board.pick
+  if (pick != null) {
+    if (key.name == "escape") {
+      return { position: request.position, note: boardNote({ ...board, pick: null }) }
+    }
+    if (key.name == "enter") {
+      const next = picked(board, form, pick)
+      if (pick.field == "model") {
+        ordered(state, "preview", next, 0)
+      }
+      return { position: request.position, note: boardNote(next) }
+    }
+    return { position: request.position, note: boardNote({ ...board, pickSel: moved(key, board.pickSel, pick.options.length, page) }) }
+  }
+  const typedKey = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (key.name == "escape") {
+    return { position: request.position, note: boardNote({ ...board, form: null, formNote: null }) }
+  }
+  if (key.name == "enter") {
+    return { position: request.position, note: boardNote(editRow(board, form, h)) }
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    const next = { ...board, form: cleared(form, BootSaturnScreen.SATURN_FORM_ROWS[board.formSel]) }
+    ordered(state, "preview", next, 0)
+    return { position: request.position, note: boardNote(next) }
+  }
+  if (typedKey == "s") {
+    ordered(state, "submit", board, 0)
+    return { position: request.position, note: request.note }
+  }
+  return { position: request.position, note: boardNote({ ...board, formSel: moved(key, board.formSel, BootSaturnScreen.SATURN_FORM_ROWS.length, page) }) }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  const h = kept()
+  if (h == null) {
+    return { position: 0, close: true }
+  }
+  const board = boardOf(request.note)
+  const page = max(1, geometry.rowBudget - 4)
+  const form = board.form
+  if (form != null) {
+    return pressForm(request, state, board, form, h, key, page)
+  }
+  const rows = h.facts.rows
+  const typedKey = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (key.name == "escape") {
+    return { position: 0, close: true }
+  }
+  if (typedKey == "a") {
+    const next = { ...board, formNote: null, form: BootSaturnScreen.freshSaturnForm(h.mainModel, h.cwd), formSel: 0 }
+    ordered(state, "preview", next, 0)
+    return { position: request.position, note: boardNote(next) }
+  }
+  if (typedKey == "r") {
+    ordered(state, "refresh", { ...board, note: null }, 0)
+    return { position: request.position, note: request.note }
+  }
+  if ((typedKey == "x" || typedKey == "n" || typedKey == "p") && board.sel < rows.length) {
+    const row = rows[board.sel]
+    const verb = typedKey == "x" ? "remove" : typedKey == "n" ? "run" : row.facts.paused == true ? "resume" : "pause"
+    ordered(state, verb, board, board.sel)
+    return { position: request.position, note: request.note }
+  }
+  return { position: request.position, note: boardNote({ ...board, sel: moved(key, board.sel, rows.length, page) }) }
+}
+
+function edited(row: BootSaturnScreen.SaturnScreenRowV1, op: string, doneWord: string): string uses files, shell, network, clock {
+  let edit: Map<string, json.Value> = new Map()
+  edit.set("op", op)
+  edit.set("scheduleId", row.facts.id)
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", "sessionControl")
+  asked.set("proto", protocol.MERCURY_DAEMON_PROTO)
+  asked.set("action", "set-schedule")
+  asked.set("sessionId", row.sessionId)
+  asked.set("by", "operator:saturn-screen")
+  asked.set("scheduleEdit", edit)
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 3000 })
+  const outcome = reply.fields.get("outcome")
+  const detail = reply.fields.get("detail")
+  const detailText = detail != null && detail.kind == "string" ? detail.string : null
+  const applied = outcome != null && outcome.kind == "string" && (outcome.string == "applied" || outcome.string == "noop")
+  return reply.ok && applied ? `${doneWord} '${row.facts.id}' \u{2014} ${detailText ?? "receipted"}` : `${op} refused \u{2014} ${detailText ?? (reply.error != "" ? reply.error : "no detail")}`
+}
+
+function ranNow(row: BootSaturnScreen.SaturnScreenRowV1, now: int): string uses files, shell, network, clock {
+  const action = row.schedule.action
+  if (action.kind != "fire") {
+    return "run-now takes fire schedules; a birth fires on its own clock"
+  }
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", "sessionDispatch")
+  asked.set("proto", protocol.MERCURY_DAEMON_PROTO)
+  asked.set("clientMessageId", `saturn-screen-run-${row.facts.id}-${now}`)
+  asked.set("prompt", action.prompt)
+  asked.set("workspaceDir", row.workspaceId)
+  asked.set("by", "operator:saturn-screen")
+  asked.set(row.parked ? "resumeSessionId" : "targetSessionId", row.sessionId)
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 5000 })
+  return reply.ok ? `fired '${row.facts.id}' into ${row.sessionTitle}` : `run-now refused \u{2014} ${reply.error != "" ? reply.error : "no detail"}`
+}
+
+function submitted(board: Board, form: BootSaturnScreen.SaturnFormStateV1): Board uses files, shell, clock, screen, random, secrets {
+  if (form.when == "") {
+    return { ...board, formNote: "say when first \u{2014} \u{21b5} on the When row" }
+  }
+  const made = whenSpelling.compileWhenSpelling(form.when, clock.now())
+  if (made.kind != "ok") {
+    return { ...board, formNote: made.reason }
+  }
+  let birth: Map<string, json.Value> = new Map()
+  birth.set("workspaceDir", form.workspaceDir)
+  birth.set("modelKey", form.modelKey)
+  birth.set("presence", form.presence)
+  const preset = form.kitPreset
+  if (preset != null) {
+    birth.set("kitPreset", preset)
+  }
+  const opening = form.opening
+  if (opening != null) {
+    birth.set("opening", opening)
+  }
+  const title = form.title
+  if (title != null) {
+    birth.set("title", title)
+  }
+  let action: Map<string, json.Value> = new Map()
+  action.set("kind", "birth")
+  action.set("birth", birth)
+  const when: json.Value = json.parse(json.stringify(made.when)) catch {
+    return { ...board, formNote: "the when could not be written" }
+  }
+  let submission: Map<string, json.Value> = new Map()
+  submission.set("when", when)
+  submission.set("action", action)
+  const note = form.note
+  if (note != null) {
+    submission.set("note", note)
+  }
+  const res = saturnBoxSchedules.addBoxSchedule(submission, "operator:saturn-screen", seatFacts.seatScheduleDeps())
+  if (res.kind != "ok") {
+    return { ...board, formNote: res.reason }
+  }
+  return { ...board, form: null, prompt: null, pick: null, formNote: null, note: `schedule '${res.id}' set \u{2014} a ${form.presence} box birth, ${made.when.spelling ?? form.when}; the next daemon tick sees it` }
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const asked: Ordered = json.parse(order) catch {
+    return "done"
+  }
+  const before = kept()
+  if (before == null) {
+    return "done"
+  }
+  let board = asked.board
+  if (asked.verb == "preview") {
+    keep(previewed(before, board.form))
+    chat.popup(request(board))
+    return "done"
+  }
+  const rows = before.facts.rows
+  const row = asked.index >= 0 && asked.index < rows.length ? rows[asked.index] : null
+  if (asked.verb == "submit") {
+    const form = board.form
+    if (form != null) {
+      board = submitted(board, form)
+    }
+  } else if (asked.verb == "remove" && row != null) {
+    board = { ...board, note: row.box ? BootSaturnScreen.runBoxRemoveNote(row.facts.id) : edited(row, "remove", "removed") }
+  } else if ((asked.verb == "pause" || asked.verb == "resume") && row != null) {
+    board = { ...board, note: row.box ? BootSaturnScreen.runBoxPauseResumeNote(row.facts.id, asked.verb == "pause") : edited(row, asked.verb, asked.verb == "pause" ? "paused" : "resumed") }
+  } else if (asked.verb == "run" && row != null) {
+    board = { ...board, note: ranNow(row, clock.now()) }
+  }
+  const h = previewed(gather(before, before.mainModel), board.form)
+  keep(h)
+  chat.popup(request({ ...board, sel: min(board.sel, max(0, h.facts.rows.length - 1)) }))
+  return "done"
+}
+
+function call(chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets, random {
+  keep(gather(null, chatting.selector))
+  if (!chat.popup(request(fresh()))) {
+    chat.note("/schedule opens in the chat screen.")
+  }
+  return "done"
 }
