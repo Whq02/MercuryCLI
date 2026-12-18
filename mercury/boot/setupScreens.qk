@@ -13,7 +13,7 @@ function showSetupScreens(): string uses files, shell, screen, network, clock, r
   if (!askTrust && !onboarding) {
     return settingsFaultsAtLaunch() == "exit" ? "stopped-quiet" : "done"
   }
-  if (!screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
+  if (!screen.raw(shutdownRestoration.cleanupTerminalModes())) {
     return "done"
   }
   screen.write(compositor.enter())
@@ -38,7 +38,7 @@ function settingsFaultsAtLaunch(): string uses files, shell, screen, clock {
     return "continue"
   }
   const removals = unknownKeyRemoval.removableUnknownKeys(errors)
-  if (!screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
+  if (!screen.raw(shutdownRestoration.cleanupTerminalModes())) {
     return "continue"
   }
   screen.write(compositor.enter())

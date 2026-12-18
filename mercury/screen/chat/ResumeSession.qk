@@ -176,7 +176,7 @@ function paint(mut r: Resume, nowMs: int) uses files, shell, screen {
 }
 
 function ResumeSession(initialQuery: string): string | null uses files, shell, screen, clock, random {
-  if (!screen.isTerminal() || !screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
+  if (!screen.isTerminal() || !screen.raw(shutdownRestoration.cleanupTerminalModes())) {
     return null
   }
   screen.write(compositor.enter() + keys.mouseOn() + paste.on())
