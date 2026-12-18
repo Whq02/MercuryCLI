@@ -78,29 +78,28 @@ function hookPermissionOutcomeOf(result: hookFire.HookFireResult, tool: string):
   return null
 }
 
-function hookContexts(result: hookFire.HookFireResult): dialog.Part[] {
+function noticed(outcome: string, event: string, name: string, words: string): dialog.HookRow uses files, shell, random {
+  if (outcome == "context") {
+    return { outcome, event, name, words, notice: prompts.hookContextNotice(name, event, contextBound.boundHookContext(words, `${name}-context`).text) }
+  }
+  if (outcome == "block" && event == "tool.after") {
+    return { outcome, event, name, words, notice: prompts.hookObjected(name, event, contextBound.boundHookContext(words, `${name}-block`).text) }
+  }
+  return { outcome, event, name, words }
+}
+
+function hookContexts(result: hookFire.HookFireResult): dialog.Part[] uses files, shell, random {
   let parts: dialog.Part[] = []
-  for (const outcome of result.outcomes) {
-    const state = outcome.state
-    if (state.kind == "text" && hookAnswer.plainTextIsContext(outcome.event)) {
-      parts.push(dialog.text(prompts.hookContextNotice(outcome.name, outcome.event, state.text)))
-    }
-    if (state.kind != "answered") {
-      continue
-    }
-    const context = state.answer.context
-    if (context != null) {
-      parts.push(dialog.text(prompts.hookContextNotice(outcome.name, outcome.event, context)))
-    }
-    const block = state.answer.block
-    if (block != null && outcome.event == "tool.after") {
-      parts.push(dialog.text(prompts.hookObjected(outcome.name, outcome.event, block)))
+  for (const row of hookRowsOf(result)) {
+    const notice = row.notice
+    if (notice != null) {
+      parts.push({ kind: "text", id: "", text: notice, meta: true, attachment: "hook", fields: wirecore.parse(json.stringify({ outcome: row.outcome, event: row.event, name: row.name, words: row.words })) })
     }
   }
   return parts
 }
 
-function hookRowsOf(result: hookFire.HookFireResult): dialog.HookRow[] {
+function hookRowsOf(result: hookFire.HookFireResult): dialog.HookRow[] uses files, shell, random {
   let rows: dialog.HookRow[] = []
   for (const outcome of result.outcomes) {
     const state = outcome.state
@@ -112,17 +111,17 @@ function hookRowsOf(result: hookFire.HookFireResult): dialog.HookRow[] {
       continue
     }
     if (state.kind == "text") {
-      rows.push({ outcome: hookAnswer.plainTextIsContext(outcome.event) ? "context" : "text", event: outcome.event, name: outcome.name, words: state.text })
+      rows.push(noticed(hookAnswer.plainTextIsContext(outcome.event) ? "context" : "text", outcome.event, outcome.name, state.text))
       continue
     }
     const answer = state.answer
     const context = answer.context
     if (context != null) {
-      rows.push({ outcome: "context", event: outcome.event, name: outcome.name, words: context })
+      rows.push(noticed("context", outcome.event, outcome.name, context))
     }
     const block = answer.block
     if (block != null) {
-      rows.push({ outcome: "block", event: outcome.event, name: outcome.name, words: block })
+      rows.push(noticed("block", outcome.event, outcome.name, block))
     }
     const stop = answer.stop
     if (stop != null) {
@@ -219,7 +218,6 @@ function around(part: dialog.Part, input: json.Value, seat: string, mode: string
   }
   const before = beforeToolHooks(part.name, part.id, input, seat, mode)
   shown(seat, before)
-  pend(seat, hookContexts(before))
   const outcome = hookPermissionOutcomeOf(before, part.name)
   if (outcome != null && outcome.behavior == "deny") {
     return withHooks(dialog.result(part.id, prompts.toolUseError(outcome.message), true), hookRowsOf(before))
@@ -233,7 +231,6 @@ function around(part: dialog.Part, input: json.Value, seat: string, mode: string
   const result = call(given)
   const after = afterToolHooks(part.name, part.id, given, result, clock.now() - started, seat, mode)
   shown(seat, after)
-  pend(seat, hookContexts(after))
   const rows = hookRowsOf(before).concat(hookRowsOf(after))
   if (after.answer.outputSet && result.kind == "result") {
     const out = after.answer.output

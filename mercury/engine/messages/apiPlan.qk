@@ -136,8 +136,31 @@ function mergeUserTurns(left: dialog.Turn, right: dialog.Turn): dialog.Turn {
   return { ...left, parts: resultsFirst([...left.parts, ...right.parts]) }
 }
 
+function hookNotice(hook: dialog.HookRow, after: bool): dialog.Part[] {
+  const notice = hook.notice
+  return notice == null || (hook.event == "tool.after") != after ? [] : [{ kind: "text", id: "", text: notice, meta: true, attachment: "hook" }]
+}
+
+function withHookNotices(turn: dialog.Turn): dialog.Turn {
+  if (turn.role != "user" || !turn.parts.some(part => part.kind == "result" && (part.hooks ?? []).some(hook => hook.notice != null))) {
+    return turn
+  }
+  let parts: dialog.Part[] = []
+  for (const part of turn.parts) {
+    const hooks: dialog.HookRow[] = part.kind == "result" ? part.hooks ?? [] : []
+    for (const hook of hooks) {
+      parts = parts.concat(hookNotice(hook, false))
+    }
+    parts.push(part)
+    for (const hook of hooks) {
+      parts = parts.concat(hookNotice(hook, true))
+    }
+  }
+  return { ...turn, parts }
+}
+
 function planned(history: dialog.Turn[]): dialog.Turn[] {
-  return apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(history)))
+  return apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(history))).map(withHookNotices)
 }
 
 function projectForAnthropic(history: dialog.Turn[]): dialog.Turn[] {
