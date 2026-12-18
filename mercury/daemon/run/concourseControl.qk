@@ -81,6 +81,20 @@ function parked(action: string, sessionId: string, by: string, reason: string, r
   return now?.parkedAt != null ? { outcome: "applied", detail: `parked ${rec.runnerId}` } : { outcome: "refused", detail: `${rec.runnerId} did not ${action}` }
 }
 
+function replayed(folder: string, denied: bool): int uses files, shell, screen, network, clock, random, secrets {
+  const rows = denied ? concourseDispatch.replayDenyProceedDispatches(folder) : concourseDispatch.replayGitBlockedDispatches(folder)
+  for (const row of rows) {
+    const branch = row.branchName
+    const started = denied ? `started as ${row.sessionId ?? "?"} \u{2014} in the folder as it is, alone` : `started as ${row.sessionId ?? "?"}${branch == null ? "" : ` on ${branch}`}`
+    daemonLogStamp.say(`[daemon] ${denied ? "deny-proceed" : "git-ready"} replay ${row.clientMessageId} (${row.title ?? "untitled"}): ${row.ok ? started : row.error ?? "still held"}`)
+  }
+  return rows.length
+}
+
+door function replayLater(folder: string, denied: bool): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn replayed(folder, denied))
+}
+
 function concourseControl(action: string, sessionId: string, by: string, raw: Map<string, json.Value>): ControlResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
   if (action == sessionVerbs.daemonAction("parkAll")) {
     const all = park.parkAllConcourseSessions(by, null, true, true)
@@ -90,6 +104,37 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
   if (action == sessionVerbs.daemonAction("windowLeaves")) {
     owner.windowLeaves(by)
     return { outcome: "applied", detail: "" }
+  }
+  if (action == sessionVerbs.daemonAction("answerCloudSeatAsk")) {
+    const requestId = protocol.text(raw, "requestId")
+    if (requestId == "") {
+      return { outcome: "refused", detail: `${action} requires requestId` }
+    }
+    const out = permissionAsks.answerCloudSeatAsk(requestId, protocol.flag(raw, "allow"), by, sessionId == "" ? null : sessionId)
+    return { outcome: out.outcome, detail: out.detail ?? "" }
+  }
+  if (action == sessionVerbs.daemonAction("answerAsk")) {
+    const requestId = protocol.text(raw, "requestId")
+    if (requestId == "") {
+      return { outcome: "refused", detail: `${action} requires requestId` }
+    }
+    const answer = raw.get("answer")
+    const out = permissionAsks.answerPermissionAsk(requestId, sessionId, protocol.flag(raw, "allow"), by, answer, folder => {
+      const waiting = concourseDispatch.heldGitLaunchesFor(folder)
+      replayLater(folder, false)
+      return waiting
+    }, folder => {
+      const proceeding = concourseDispatch.denyProceedLaunchesFor(folder)
+      if (proceeding.length > 0) {
+        replayLater(folder, true)
+      }
+      return proceeding
+    })
+    const asker = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+    if (out.outcome == "applied" && asker != null && wirecore.list(answer, "permissionUpdates").length > 0) {
+      seatFacts.requestSessionFacts(asker.runnerId, true)
+    }
+    return { outcome: out.outcome, detail: out.detail ?? "" }
   }
   const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
   if (rec == null) {

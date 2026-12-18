@@ -1,0 +1,732 @@
+type PendingAsk = {
+  requestId: string,
+  workerId: string,
+  sessionId: string,
+  workspaceId: string,
+  toolName: string,
+  input: json.Value,
+  toolUseId: string | null,
+  agentId: string | null,
+  suggestions: json.Value[],
+  blockedPath: string | null,
+  cwd: string | null,
+  decisionReason: string | null,
+  decisionReasonDetail: json.Value,
+  description: string | null,
+  obligationId: string | null,
+  askedAt: int,
+  limitMs: int,
+  gitInit: bool,
+  heldUnknown: bool,
+  named: bool,
+  virtual: bool,
+}
+
+type PendingCloudSeatAsk = { requestId: string, workerId: string, sessionId: string, askedAt: int, card: seatProjections.CloudSeatCardV1, heldUnknown: bool }
+
+type AskOutcome = { outcome: "applied" | "noop" | "refused", detail: string | null }
+
+type Starting = { clientMessageId: string, title: string | null }
+
+type GitInitMint = { requestId: string | null, refused: projectBoundary.GitInitRefusal | null }
+
+const NO_CLIENT_ATTACHED_CAUSE = "no operator client is attached to the switchboard"
+const NO_SEAT_OWNER_CAUSE = "no operator holds this seat"
+const RUNNER_RESTARTED_ASK_CAUSE = "the session's runner restarted before this ask was answered \u{2014} nothing was run"
+const CLOUD_SEAT_NO_SCREEN_REFUSAL = "A cloud crewmate needs your yes on this computer\u{2019}s screen, and there is none here, so nothing was started."
+const MAX_RETIRED = 200
+const MAX_PENDING = 200
+const SETTLEMENTS_KEPT = 16
+const ASK_BEAT_MS = 50
+const GIT_INIT_ASKS = "the git-init asks"
+
+let pending: Map<string, PendingAsk> = new Map()
+let pendingCloudSeat: Map<string, PendingCloudSeatAsk> = new Map()
+let answers: Map<string, json.Value> = new Map()
+let retired: Map<string, string> = new Map()
+let gitOfferGeneration: Map<string, int> = new Map()
+
+door function held(requestId: string): PendingAsk | null {
+  return pending.get(requestId)
+}
+
+door function hold(ask: PendingAsk) {
+  pending.set(ask.requestId, ask)
+}
+
+door function holdGitOffer(ask: PendingAsk) {
+  gitOfferGeneration.set(ask.requestId, (gitOfferGeneration.get(ask.requestId) ?? 0) + 1)
+  pending.set(ask.requestId, ask)
+}
+
+door function generationOfGitOffer(requestId: string): int {
+  return gitOfferGeneration.get(requestId) ?? 0
+}
+
+door function dropped(requestId: string): PendingAsk | null {
+  const ask = pending.get(requestId)
+  pending.delete(requestId)
+  return ask
+}
+
+door function settled(requestId: string, answer: json.Value): PendingAsk | null {
+  const ask = pending.get(requestId)
+  if (ask != null) {
+    pending.delete(requestId)
+    answers.set(requestId, answer)
+  }
+  return ask
+}
+
+door function taken(requestId: string): json.Value {
+  const answer = answers.get(requestId)
+  answers.delete(requestId)
+  return answer
+}
+
+door function allPending(): PendingAsk[] {
+  return pending.values()
+}
+
+door function pendingCount(): int {
+  return pending.size
+}
+
+door function known(requestId: string) {
+  const ask = pending.get(requestId)
+  if (ask != null) {
+    pending.set(requestId, { ...ask, heldUnknown: false })
+  }
+}
+
+door function obliged(requestId: string, obligationId: string) {
+  const ask = pending.get(requestId)
+  if (ask != null) {
+    pending.set(requestId, { ...ask, obligationId })
+  }
+}
+
+door function rememberRetired(requestId: string, cause: string) {
+  retired.delete(requestId)
+  retired.set(requestId, cause)
+  while (retired.size > MAX_RETIRED) {
+    const oldest = retired.keys()[0]
+    retired.delete(oldest)
+  }
+}
+
+door function retiredCause(requestId: string): string | null {
+  return retired.get(requestId)
+}
+
+door function heldCloudSeat(requestId: string): PendingCloudSeatAsk | null {
+  return pendingCloudSeat.get(requestId)
+}
+
+door function holdCloudSeat(ask: PendingCloudSeatAsk) {
+  pendingCloudSeat.set(ask.requestId, ask)
+}
+
+door function droppedCloudSeat(requestId: string): PendingCloudSeatAsk | null {
+  const ask = pendingCloudSeat.get(requestId)
+  pendingCloudSeat.delete(requestId)
+  return ask
+}
+
+door function settledCloudSeat(requestId: string, answer: json.Value): PendingCloudSeatAsk | null {
+  const ask = pendingCloudSeat.get(requestId)
+  if (ask != null) {
+    pendingCloudSeat.delete(requestId)
+    answers.set(requestId, answer)
+  }
+  return ask
+}
+
+door function knownCloudSeat(requestId: string) {
+  const ask = pendingCloudSeat.get(requestId)
+  if (ask != null) {
+    pendingCloudSeat.set(requestId, { ...ask, heldUnknown: false })
+  }
+}
+
+door function allCloudSeat(): PendingCloudSeatAsk[] {
+  return pendingCloudSeat.values()
+}
+
+function str(words: string): json.Value {
+  return { kind: "string", string: words }
+}
+
+function denial(message: string, by: string, stop: bool): json.Value {
+  let answer: Map<string, json.Value> = new Map()
+  answer.set("outcome", str("deny"))
+  answer.set("message", str(message))
+  if (stop) {
+    answer.set("stop", { kind: "bool", bool: true })
+  }
+  answer.set("by", str(by))
+  return { kind: "map", map: answer }
+}
+
+function cloudSeatAnswer(outcome: string, reason: string | null): json.Value {
+  let answer: Map<string, json.Value> = new Map()
+  answer.set("outcome", str(outcome))
+  if (reason != null) {
+    answer.set("reason", str(reason))
+  }
+  return { kind: "map", map: answer }
+}
+
+function gitInitAsksPath(): string uses files, shell {
+  return `${controlSocket.daemonDir()}/git-init-asks.json`
+}
+
+function readGitInitAsks(): Map<string, string> uses files, shell {
+  let out: Map<string, string> = new Map()
+  try {
+    const raw = json.parse(files.read(gitInitAsksPath()))
+    if (raw == null || raw.kind != "map") {
+      return out
+    }
+    for (const [key, value] of raw.map) {
+      if (value != null && value.kind == "string" && key.startsWith("git-init:")) {
+        out.set(key, value.string)
+      }
+    }
+  } catch (e: FileError | JsonError) {
+    return out
+  }
+  return out
+}
+
+function readGitInitAsksToRewrite(): Map<string, string> | null uses files, shell, clock, random, screen {
+  try {
+    files.read(gitInitAsksPath())
+  } catch (e: NotFound) {
+    return readGitInitAsks()
+  } catch (e: Denied) {
+    debugLog.logForDebugging(`[daemon] the git-init asks at ${gitInitAsksPath()} could not be read (${e}), so they are not written over`, "debug")
+    return null
+  }
+  return readGitInitAsks()
+}
+
+function writeGitInitAsks(asks: Map<string, string>) uses files, shell, clock, random, screen {
+  try {
+    if (!daemonHome.daemonHomeStands(GIT_INIT_ASKS)) {
+      return
+    }
+    daemonHome.publishInDaemonHome(GIT_INIT_ASKS, gitInitAsksPath(), json.stringify(asks))
+  } catch (e: FileError) {
+    debugLog.logForDebugging(`[daemon] git-init ask sidecar write failed: ${e}`, "debug")
+  }
+}
+
+function expiredAskDenialMessage(toolName: string, limitMs: int, cause: "expired" | "evicted"): string {
+  if (cause == "expired") {
+    return askClock.unansweredAskRefusal(toolName, limitMs)
+  }
+  return `Permission to use ${toolName} has been denied: the permission ask was dropped unanswered because the switchboard's parked-ask table was full. ${prompts.DENIAL_WORKAROUND_GUIDANCE}`
+}
+
+function operatorClientPresence(now: int): clientPresence.ClientPresenceVerdict uses files, shell {
+  const beat = clientPresence.clientPresenceVerdict(now)
+  if (beat == "attached") {
+    return "attached"
+  }
+  const record = controlSocket.readDaemonState()
+  if (record == null) {
+    return "unknown"
+  }
+  const ownerPid = record.ownerPid
+  if (ownerPid != null && ownerWatch.isProcessAlive(ownerPid)) {
+    return "attached"
+  }
+  if (concourseFocus.nextLiveCockpitOwner(null) != null) {
+    return "attached"
+  }
+  return beat
+}
+
+function holderLeftAskCause(words: string): string {
+  return `${words} before this ask was answered \u{2014} nothing was run`
+}
+
+function settleAskObligation(ask: PendingAsk, kind: obligations.ObligationSettlementKind, by: string, generation: int | null) uses files, shell, clock, random, screen {
+  const obligationId = ask.obligationId
+  if (obligationId == null) {
+    return
+  }
+  try {
+    obligations.resolveObligation(obligationId, { kind, by, scope: "switchboard" }, generation == null ? null : () => generationOfGitOffer(ask.requestId) == generation)
+  } catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[daemon] permission-ask obligation settle failed: ${e.words}`, "debug")
+  }
+}
+
+function publishAsksFor(sessionId: string, left: seatProjections.SessionAskSettlementV1[]) uses files, shell, clock, random, screen {
+  if (sessionId.startsWith("folder:")) {
+    return
+  }
+  let asks: seatProjections.SessionAskProjectionV1[] = []
+  for (const a of allPending()) {
+    if (a.gitInit || a.sessionId != sessionId) {
+      continue
+    }
+    let shown: seatProjections.SessionAskProjectionV1 = { requestId: a.requestId, toolUseId: a.toolUseId ?? a.requestId, toolName: a.toolName, input: a.input, askedAt: a.askedAt }
+    if (a.suggestions.length > 0) {
+      try {
+        shown.suggestions = json.parse<permissions.PermissionUpdate[]>(json.stringify({ kind: "list", list: a.suggestions }))
+      } catch (e: JsonError) {
+        debugLog.logForDebugging(`[daemon] the suggestions of ask ${a.requestId} were not read: ${e}`, "debug")
+      }
+    }
+    shown.blockedPath = a.blockedPath
+    shown.cwd = a.cwd
+    shown.decisionReason = a.decisionReason
+    if (a.decisionReasonDetail != null) {
+      shown.decisionReasonDetail = a.decisionReasonDetail
+    }
+    shown.description = a.description
+    shown.agentId = a.agentId
+    if (a.agentId != null && a.limitMs > 0) {
+      shown.limitMs = a.limitMs
+    }
+    if (a.named) {
+      shown.named = true
+    }
+    if (a.virtual) {
+      shown.virtual = true
+    }
+    asks.push(shown)
+  }
+  let cloudSeatAsks: seatProjections.SessionCloudSeatAskProjectionV1[] = []
+  for (const ask of allCloudSeat()) {
+    if (ask.sessionId == sessionId) {
+      cloudSeatAsks.push({ requestId: ask.requestId, askedAt: ask.askedAt, card: ask.card })
+    }
+  }
+  const before = seatProjections.readSessionAsks(sessionId, null)?.settled ?? []
+  const kept = before.concat(left)
+  const settledRows = kept.slice(Math.max(0, kept.length - SETTLEMENTS_KEPT))
+  let next: seatProjections.SessionAsksV1 = { schema: 1, sessionId, asks }
+  if (cloudSeatAsks.length > 0) {
+    next.cloudSeatAsks = cloudSeatAsks
+  }
+  if (settledRows.length > 0) {
+    next.settled = settledRows
+  }
+  try {
+    seatProjections.publishSessionAsks(next)
+  } catch (e: FileError) {
+    debugLog.logForDebugging(`[daemon] session asks publish failed for ${sessionId}: ${e}`, "debug")
+  }
+  sessionStateHooks.noteSessionAsking(sessionId, asks.length > 0 || cloudSeatAsks.length > 0, concourseStore.readSessionWorkers())
+}
+
+function retireWorkerAsks(short: string, cause: string): string[] uses files, shell, clock, random, screen {
+  let retiredIds: string[] = []
+  let sessions: Map<string, seatProjections.SessionAskSettlementV1[]> = new Map()
+  const now = clock.now()
+  for (const ask of allPending()) {
+    if (ask.gitInit || ask.workerId != short || dropped(ask.requestId) == null) {
+      continue
+    }
+    rememberRetired(ask.requestId, cause)
+    sessions.set(ask.sessionId, (sessions.get(ask.sessionId) ?? []).concat([{ requestId: ask.requestId, how: "withdrawn", at: now }]))
+    retiredIds.push(ask.requestId)
+    daemonLogStamp.say(`[daemon] permission ask ${ask.requestId} (${ask.toolName} for ${short}) withdrawn \u{2014} ${cause}`)
+    settleAskObligation(ask, "withdrawn", `daemon: ${cause}`, null)
+  }
+  for (const ask of allCloudSeat()) {
+    if (ask.workerId != short || settledCloudSeat(ask.requestId, cloudSeatAnswer("no-screen", CLOUD_SEAT_NO_SCREEN_REFUSAL)) == null) {
+      continue
+    }
+    sessions.set(ask.sessionId, sessions.get(ask.sessionId) ?? [])
+  }
+  for (const [sessionId, left] of sessions) {
+    publishAsksFor(sessionId, left)
+  }
+  return retiredIds
+}
+
+function sessionsWithNamedAsks(): string[] {
+  let sessions: string[] = []
+  for (const ask of allPending()) {
+    if (ask.named && !sessions.includes(ask.sessionId)) {
+      sessions.push(ask.sessionId)
+    }
+  }
+  return sessions
+}
+
+function withdrawAsksNoRunnerHolds(heldByAnEarlierDaemon: (sessionId: string) => bool): string[] uses files, shell, clock, random, screen {
+  let named: string[] = []
+  let names: string[] = []
+  try {
+    names = files.list(seatProjections.sessionAsksDir(null)).map(entry => entry.name)
+  } catch (e: FileError) {
+    return named
+  }
+  for (const name of names) {
+    const shown = seatProjections.readSessionAsks(name.endsWith(".json") ? name.slice(0, name.length - 5) : name, null)
+    if (shown == null || shown.asks.length + (shown.cloudSeatAsks ?? []).length == 0 || heldByAnEarlierDaemon(shown.sessionId)) {
+      continue
+    }
+    if (shown.asks.some(ask => ask.named == true)) {
+      named.push(shown.sessionId)
+    }
+    publishAsksFor(shown.sessionId, [])
+  }
+  return named
+}
+
+function settleUnanswered(ask: PendingAsk, cause: "expired" | "evicted") uses files, shell, clock, random, screen {
+  const by = cause == "expired" ? sessionVerbs.ASK_LEFT_BY_TIMEOUT : sessionVerbs.ASK_LEFT_BY_NOBODY
+  if (settled(ask.requestId, denial(expiredAskDenialMessage(ask.toolName, ask.limitMs, cause), by, false)) == null) {
+    return
+  }
+  const now = clock.now()
+  publishAsksFor(ask.sessionId, [{ requestId: ask.requestId, how: "expired", at: now }])
+  daemonLogStamp.say(`[daemon] permission ask ${ask.requestId} (${ask.toolName} for ${ask.workerId}) ${cause} after ${deadline.formatLimit(now - ask.askedAt)} \u{2014} the runner was told`)
+  settleAskObligation(ask, "withdrawn", cause == "expired" ? `daemon: ${askClock.askExpiredCause(ask.limitMs)}` : "daemon: dropped unanswered (parked-ask table full)", null)
+}
+
+function evictOldest() uses files, shell, clock, random, screen {
+  if (pendingCount() < MAX_PENDING) {
+    return
+  }
+  for (const oldest of allPending()) {
+    if (!oldest.gitInit) {
+      settleUnanswered(oldest, "evicted")
+      return
+    }
+  }
+}
+
+function denyUnattended(requestId: string, short: string, rec: concourseRecord.ConcourseWorkerRecordV1, toolName: string): json.Value uses files, shell, clock, random, screen {
+  daemonLogStamp.say(`[daemon] permission ask ${requestId} (${toolName} for ${short}) denied at once \u{2014} ${NO_CLIENT_ATTACHED_CAUSE}`)
+  try {
+    obligations.recordSettledObligation({ ref: `permission:${requestId}`, sessionId: rec.sessionId, question: `"${rec.title ?? short}" asked to run ${toolName} \u{2014} denied at once: ${NO_CLIENT_ATTACHED_CAUSE}`, owner: "operator", scope: "switchboard" }, "withdrawn", `daemon: denied at once \u{2014} ${NO_CLIENT_ATTACHED_CAUSE}`)
+  } catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[daemon] unattended-ask receipt write failed: ${e.words}`, "debug")
+  }
+  return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, NO_CLIENT_ATTACHED_CAUSE), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+}
+
+function onWorkerAskWithdrawn(requestId: string, cause: string | null) uses files, shell, clock, random, screen {
+  const found = held(requestId)
+  if (found == null || found.gitInit) {
+    return
+  }
+  const ask = dropped(requestId)
+  if (ask == null) {
+    return
+  }
+  const now = clock.now()
+  const expired = cause != null && askClock.isAskExpiredCause(cause)
+  publishAsksFor(ask.sessionId, [{ requestId, how: expired ? "expired" : "withdrawn", at: now }])
+  if (expired) {
+    daemonLogStamp.say(`[daemon] permission ask ${requestId} (${ask.toolName} for ${ask.workerId}) ${cause ?? ""} (after ${deadline.formatLimit(now - ask.askedAt)}) \u{2014} the runner refused it`)
+  }
+  settleAskObligation(ask, "withdrawn", expired ? `the session: ${cause ?? ""}` : "daemon: the session moved on (its ask was cancelled)", null)
+}
+
+function optional(params: json.Value, key: string): string | null {
+  const found = wirecore.at(params, key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function holdWorkerAsk(short: string, params: json.Value, wireId: int): json.Value uses files, shell, screen, network, clock, random, secrets {
+  const toolName = wirecore.text(params, "tool_name")
+  if (!short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)) {
+    daemonLogStamp.say(`[daemon] permission ask (${toolName} for ${short}) denied at once \u{2014} ${NO_SEAT_OWNER_CAUSE}`)
+    return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, NO_SEAT_OWNER_CAUSE), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+  }
+  const rec = concourseStore.readSessionWorkers().get(short)
+  if (rec == null || rec.endedAt != null) {
+    return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, "the session this seat served has ended"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+  }
+  const named = optional(params, "request_id")
+  if (named != null && (uuid.validateUuid(named) == null || held(named) != null)) {
+    const cause = held(named) != null ? `another ask already stands under the id ${named}` : `its id ${named.slice(0, 40)} is not an ask id`
+    daemonLogStamp.say(`[daemon] permission ask (${toolName} for ${short}) refused at once \u{2014} ${cause}`)
+    return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, cause), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+  }
+  const requestId = named ?? oauthLifecycle.uuid(random.bytes(16))
+  const askedAt = clock.now()
+  const phoneHeld = concourseWindowHold.heldByThePhone(rec)
+  const stood = phoneHeld ? "attached" : operatorClientPresence(askedAt)
+  if (stood == "absent") {
+    return denyUnattended(requestId, short, rec, toolName)
+  }
+  evictOldest()
+  const limitMs = askClock.askLimitMs(optional(params, "mode") ?? rec.permissionMode, true, rec.kind ?? "headless")
+  const agentId = optional(params, "agent_id")
+  const detail = wirecore.at(params, "reason_detail")
+  const virtual = wirecore.at(params, "virtual")
+  let ask: PendingAsk = {
+    requestId, workerId: short, sessionId: rec.sessionId, workspaceId: rec.workspaceId, toolName,
+    input: wirecore.at(params, "input"),
+    toolUseId: optional(params, "tool_use_id"),
+    agentId: agentId == "" ? null : agentId,
+    suggestions: wirecore.list(params, "suggestions"),
+    blockedPath: optional(params, "blocked_path"),
+    cwd: optional(params, "cwd"),
+    decisionReason: optional(params, "reason"),
+    decisionReasonDetail: decisionReasonWire.decisionReasonReadsFromWire(detail) ? detail : null,
+    description: optional(params, "description"),
+    obligationId: null, askedAt, limitMs, gitInit: false,
+    heldUnknown: stood == "unknown",
+    named: named != null,
+    virtual: virtual != null && virtual.kind == "bool" && virtual.bool
+  }
+  hold(ask)
+  publishAsksFor(rec.sessionId, [])
+  try {
+    const upserted = obligations.upsertObligation({ ref: `permission:${requestId}`, sessionId: rec.sessionId, question: askWords.askBoardQuestion(rec.title ?? short, toolName), owner: "operator", scope: "switchboard" })
+    obliged(requestId, upserted.obligationId)
+    ask.obligationId = upserted.obligationId
+  } catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[daemon] permission-ask obligation write failed: ${e.words}`, "debug")
+  }
+  while (true) {
+    const answer = taken(requestId)
+    if (answer != null) {
+      return answer
+    }
+    const standing = held(requestId)
+    if (standing == null) {
+      return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, retiredCause(requestId) ?? "the session moved on"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+    }
+    const now = clock.now()
+    const withdrawn = runnerConnection.askWithdrawn(short, wireId)
+    if (withdrawn != null || runnerConnection.closed(short)) {
+      onWorkerAskWithdrawn(requestId, withdrawn == "" ? null : withdrawn)
+      return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, withdrawn ?? "the session moved on"), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+    }
+    if (standing.agentId != null && limitMs > 0 && now - askedAt >= limitMs) {
+      settleUnanswered(standing, "expired")
+      continue
+    }
+    if (standing.heldUnknown) {
+      const verdict = operatorClientPresence(now)
+      if (verdict != "unknown") {
+        known(requestId)
+        const current = concourseStore.readSessionWorkers().get(short)
+        if (verdict != "attached" && !(current != null && concourseWindowHold.heldByThePhone(current)) && dropped(requestId) != null) {
+          daemonLogStamp.say(`[daemon] permission ask ${requestId} (${toolName} for ${short}) denied \u{2014} ${NO_CLIENT_ATTACHED_CAUSE}, known only after it was asked`)
+          settleAskObligation(standing, "withdrawn", `daemon: denied \u{2014} ${NO_CLIENT_ATTACHED_CAUSE}`, null)
+          publishAsksFor(standing.sessionId, [{ requestId, how: "withdrawn", at: now }])
+          return denial(rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(toolName, NO_CLIENT_ATTACHED_CAUSE), sessionVerbs.ASK_LEFT_BY_NOBODY, false)
+        }
+      }
+    }
+    clock.sleep(ASK_BEAT_MS)
+  }
+}
+
+function mintGitInitAsk(folder: string): GitInitMint uses files, shell, clock, random, screen {
+  const refusal = projectBoundary.gitInitRefusal(folder)
+  if (refusal != null) {
+    debugLog.logForDebugging(`[daemon] git-init ask not minted for ${folder}: ${refusal.words}`, "debug")
+    return { requestId: null, refused: refusal }
+  }
+  for (const a of allPending()) {
+    if (a.gitInit && a.workspaceId == folder) {
+      return { requestId: a.requestId, refused: null }
+    }
+  }
+  const requestId = `git-init:${controlSocket.hex(shaone.digest(folder.bytes())).slice(0, 12)}`
+  const sidecar = readGitInitAsksToRewrite()
+  if (sidecar != null) {
+    let next = sidecar
+    next.set(requestId, folder)
+    writeGitInitAsks(next)
+  }
+  evictOldest()
+  let ask = gitOfferOf(requestId, folder)
+  holdGitOffer(ask)
+  const entries = projectBoundary.entryCountWords(projectBoundary.countEntriesBounded(folder))
+  try {
+    const upserted = obligations.upsertObligation({ ref: `permission:${requestId}`, sessionId: ask.sessionId, question: `this folder has no git \u{2014} start one in ${folder} (${entries}) so sessions can fork it?`, owner: "operator", scope: "switchboard" })
+    obliged(requestId, upserted.obligationId)
+  } catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[daemon] git-init ask obligation write failed: ${e.words}`, "debug")
+  }
+  return { requestId, refused: null }
+}
+
+function gitOfferOf(requestId: string, folder: string): PendingAsk {
+  return {
+    requestId, workerId: "", sessionId: `folder:${folder}`, workspaceId: folder, toolName: "git init", input: { kind: "map", map: new Map() }, toolUseId: null, agentId: null, suggestions: [],
+    blockedPath: null, cwd: null, decisionReason: null, decisionReasonDetail: null, description: null, obligationId: null, askedAt: 0, limitMs: 0, gitInit: true, heldUnknown: false, named: false, virtual: false
+  }
+}
+
+function mintGitRefusedReceipt(clientMessageId: string, folder: string, refusal: projectBoundary.GitInitRefusal) uses files, shell, clock, random, screen {
+  try {
+    obligations.upsertObligation({ ref: `git-refused:${clientMessageId}`, sessionId: `dispatch:${clientMessageId}`, question: `no git offer for ${folder} \u{2014} ${refusal.words} \u{b7} kept without git: the launch waits until the folder frees`, owner: "operator", scope: "switchboard" })
+  } catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[daemon] git-refused receipt write failed: ${e.words}`, "debug")
+  }
+}
+
+function settleGitOffer(requestId: string, kind: obligations.ObligationSettlementKind, by: string, ask: PendingAsk | null) uses files, shell, clock, random, screen {
+  const generation = generationOfGitOffer(requestId)
+  if (ask != null && ask.obligationId != null) {
+    settleAskObligation(ask, kind, by, generation)
+    return
+  }
+  try {
+    obligations.resolveObligationByRef(`permission:${requestId}`, { kind, by, scope: "switchboard" })
+  } catch (e: storeLock.LockBusy) {
+    debugLog.logForDebugging(`[daemon] git offer ${requestId} obligation settle failed: ${e.words}`, "debug")
+  }
+}
+
+function namesOf(starting: Starting[]): string[] {
+  return starting.map(s => s.title ?? s.clientMessageId).filter(n => n.length > 0).slice(0, 4)
+}
+
+function dropSidecar(requestId: string) uses files, shell, clock, random, screen {
+  const sidecar = readGitInitAsksToRewrite()
+  if (sidecar != null && sidecar.has(requestId)) {
+    let next = sidecar
+    next.delete(requestId)
+    writeGitInitAsks(next)
+  }
+}
+
+function answerPermissionAsk(requestId: string, sessionId: string, allow: bool, by: string, answer: json.Value, onGitReady: (folder: string) => Starting[] uses files, shell, screen, network, clock, random, secrets, onDenyProceed: (folder: string) => Starting[] uses files, shell, screen, network, clock, random, secrets): AskOutcome uses files, shell, screen, network, clock, random, secrets {
+  let ask = held(requestId)
+  if (ask == null && requestId.startsWith("git-init:")) {
+    const folder = readGitInitAsks().get(requestId)
+    if (folder != null) {
+      ask = gitOfferOf(requestId, folder)
+      holdGitOffer(ask)
+    }
+  }
+  if (ask == null) {
+    if (requestId.startsWith("git-init:")) {
+      settleGitOffer(requestId, "withdrawn", "daemon: no git offer is held under this reference", null)
+    }
+    return { outcome: "refused", detail: retiredCause(requestId) ?? "unknown or already-answered permission request" }
+  }
+  if (ask.gitInit) {
+    const offer = held(requestId) ?? ask
+    if (!allow) {
+      dropped(requestId)
+      dropSidecar(requestId)
+      settleGitOffer(requestId, "answered", by, offer)
+      const names = namesOf(onDenyProceed(ask.workspaceId))
+      return { outcome: "applied", detail: names.length > 0 ? `kept without git \u{2014} starting in the folder as it is, alone: ${names.join(", ")}` : "kept without git \u{2014} the launch stays queued until the folder frees or git lands" }
+    }
+    const r = concourseWorktrees.initGitRepository(ask.workspaceId)
+    dropped(requestId)
+    dropSidecar(requestId)
+    settleGitOffer(requestId, "answered", by, offer)
+    if (!r.ok) {
+      return { outcome: "refused", detail: r.error ?? "git init failed" }
+    }
+    const names = namesOf(onGitReady(ask.workspaceId))
+    return { outcome: "applied", detail: names.length > 0 ? `git ready in ${ask.workspaceId} \u{2014} starting: ${names.join(", ")}` : `git ready in ${ask.workspaceId} \u{2014} the queued launch starts on its own` }
+  }
+  if (ask.sessionId != sessionId) {
+    return { outcome: "refused", detail: `permission request ${requestId} belongs to another session, so it was not answered` }
+  }
+  const updatedInput = wirecore.at(answer, "updatedInput")
+  const updates = wirecore.list(answer, "permissionUpdates")
+  const feedback = wirecore.text(answer, "feedback").trim()
+  const interrupt = wirecore.at(answer, "interrupt")
+  let said: Map<string, json.Value> = new Map()
+  if (allow) {
+    said.set("outcome", str("allow"))
+    if (updatedInput != null && updatedInput.kind == "map") {
+      said.set("input", updatedInput)
+    }
+    if (updates.length > 0) {
+      said.set("rules", { kind: "list", list: updates })
+    }
+    said.set("by", str(by))
+  }
+  const reply: json.Value = allow ? { kind: "map", map: said } : denial(feedback == "" ? prompts.REJECT_MESSAGE : `${prompts.REJECT_MESSAGE_WITH_REASON_PREFIX}${feedback}`, by, interrupt != null && interrupt.kind == "bool" && interrupt.bool)
+  const answered = settled(requestId, reply)
+  if (answered == null) {
+    return { outcome: "refused", detail: "the ask has no runner to answer" }
+  }
+  let row: seatProjections.SessionAskSettlementV1 = { requestId, how: "answered", at: clock.now(), by, allow }
+  if (feedback != "") {
+    row.message = feedback
+  }
+  publishAsksFor(answered.sessionId, [row])
+  settleAskObligation(answered, "answered", by, null)
+  return { outcome: "applied", detail: `${allow ? "allowed" : "denied"} ${answered.toolName} for ${answered.workerId}` }
+}
+
+function holdCloudSeatAsk(short: string, params: json.Value, wireId: int): json.Value uses files, shell, screen, network, clock, random, secrets {
+  const sessionId = concourseStore.readSessionWorkers().get(short)?.sessionId
+  if (sessionId == null || sessionId == "") {
+    return cloudSeatAnswer("no-screen", CLOUD_SEAT_NO_SCREEN_REFUSAL)
+  }
+  const askedAt = clock.now()
+  const stood = operatorClientPresence(askedAt)
+  if (stood == "absent") {
+    return cloudSeatAnswer("no-screen", CLOUD_SEAT_NO_SCREEN_REFUSAL)
+  }
+  if (allCloudSeat().length >= MAX_PENDING) {
+    return cloudSeatAnswer("declined", "Too many cloud crewmate confirmations are waiting at once; try again after answering one.")
+  }
+  let card: seatProjections.CloudSeatCardV1 = { title: "", subtitle: "", lines: [], yesLabel: "", cancelLabel: "", legend: "" }
+  try {
+    card = json.parse<seatProjections.CloudSeatCardV1>(json.stringify(wirecore.at(params, "card")))
+  } catch (e: JsonError) {
+    return cloudSeatAnswer("declined", "Cloud crewmate launch was cancelled before confirmation.")
+  }
+  const requestId = `cloud-seat:${oauthLifecycle.uuid(random.bytes(16))}`
+  holdCloudSeat({ requestId, workerId: short, sessionId, askedAt, card, heldUnknown: stood == "unknown" })
+  publishAsksFor(sessionId, [])
+  while (true) {
+    const answer = taken(requestId)
+    if (answer != null) {
+      return answer
+    }
+    const standing = heldCloudSeat(requestId)
+    if (standing == null) {
+      return cloudSeatAnswer("no-screen", CLOUD_SEAT_NO_SCREEN_REFUSAL)
+    }
+    if (runnerConnection.askWithdrawn(short, wireId) != null || runnerConnection.closed(short)) {
+      if (droppedCloudSeat(requestId) != null) {
+        publishAsksFor(sessionId, [])
+      }
+      return cloudSeatAnswer("declined", "Cloud crewmate launch was cancelled before confirmation.")
+    }
+    if (standing.heldUnknown) {
+      const verdict = operatorClientPresence(clock.now())
+      if (verdict != "unknown") {
+        knownCloudSeat(requestId)
+        if (verdict != "attached" && droppedCloudSeat(requestId) != null) {
+          publishAsksFor(sessionId, [])
+          return cloudSeatAnswer("no-screen", CLOUD_SEAT_NO_SCREEN_REFUSAL)
+        }
+      }
+    }
+    clock.sleep(ASK_BEAT_MS)
+  }
+}
+
+function answerCloudSeatAsk(requestId: string, allow: bool, by: string, sessionId: string | null): AskOutcome uses files, shell, clock, random, screen {
+  const ask = heldCloudSeat(requestId)
+  if (ask == null) {
+    return { outcome: "noop", detail: `cloud-seat ask ${requestId} is no longer pending` }
+  }
+  if (sessionId != null && ask.sessionId != sessionId) {
+    return { outcome: "refused", detail: `cloud-seat ask ${requestId} belongs to another session` }
+  }
+  if (settledCloudSeat(requestId, allow ? cloudSeatAnswer("approved", null) : cloudSeatAnswer("declined", "You declined to start this cloud crewmate, so nothing was started.")) == null) {
+    return { outcome: "noop", detail: `cloud-seat ask ${requestId} is no longer pending` }
+  }
+  publishAsksFor(ask.sessionId, [])
+  debugLog.logForDebugging(`[daemon] cloud-seat ask ${requestId} answered ${allow ? "approved" : "declined"} by ${by}`, "debug")
+  return { outcome: "applied", detail: `${allow ? "approved" : "declined"} cloud-seat ask for ${ask.workerId}` }
+}

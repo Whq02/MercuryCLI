@@ -43,3 +43,6 @@ src/permissions/wards/wards.ts -> mercury/permissions/wards/wards.qk (the three 
 src/permissions/wards/wardsShellRead.ts -> mercury/permissions/rules/decision/command-analysis/textReader.qk (folded)
 src/permissions/wards/wardsRefusals.ts -> mercury/permissions/wards/wardsRefusals.qk (not ported yet: the refusal wards over a shell command wait for the total shell reader; a shell command meets the built-in, autonomous and project wards)
 src/permissions/guards/wardsGuard.ts -> mercury/permissions/guards/wardsGuard.qk
+src/permissions/rules/askClock.ts -> mercury/permissions/rules/askClock.qk
+src/permissions/rules/askWords.ts -> mercury/permissions/rules/askWords.qk (missing: parkedAskRowWords, waits for engine/tasks/local-agent/crewmatePause)
+src/permissions/rules/decisionReasonWire.ts -> mercury/permissions/rules/decisionReasonWire.qk (missing: encodeDecisionReasonForWire and the typed decode; the wire check is whole)
