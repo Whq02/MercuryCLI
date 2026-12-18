@@ -105,3 +105,22 @@ function settleChildRun(spec: ChildSpec): ChildRun uses files, shell, clock {
   run.tail = tails.join("")
   return run
 }
+
+function scratchFolder(prefix: string): string uses files, shell, random {
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+  while (true) {
+    let tail = ""
+    for (const b of random.bytes(6)) {
+      tail += letters[b % letters.length]
+    }
+    const dir = paths.join(filesPath.style(), pdf.tmpdir(), `${prefix}${tail}`)
+    try {
+      files.mkdir(dir)
+      files.chmod(dir, 0o700)
+      return dir
+    } catch {
+      continue
+    }
+  }
+  return ""
+}

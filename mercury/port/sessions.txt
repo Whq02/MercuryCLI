@@ -105,3 +105,4 @@ src/sessions/session-memory/template.ts -> mercury/sessions/session-memory/templ
 src/sessions/transcripts/sessionMeta.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (restamp: the title, name and last request at a chat's close; tag, mode, model, worktree and PR rows come when ours keeps them)
 src/sessions/transcript-projector/registerTranscriptProjector.ts -> none (a seam for JavaScript's import cycles: ours calls screenshot retention and attachment text directly)
 src/sessions/transcripts/transcriptProjector.ts -> none (the same seam)
+src/sessions/artifacts/store.ts -> mercury/sessions/artifacts/artifactStore.qk (kept under the quicksilver home)
