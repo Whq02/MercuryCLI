@@ -1,0 +1,106 @@
+const NO_FILE_LABEL = "(no file)"
+
+const DIGITS = regex.compile("^\\d+$", "")
+
+function formatInvalidValue(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  if (value.kind == "string") {
+    return `"${value.string}"`
+  }
+  return json.stringify(value)
+}
+
+function place(mut node: treeify.TreeNode, segments: string[], at: int, leaf: string) {
+  const segment = segments[at]
+  let found = -1
+  for (let i = 0; i < node.children.length; i += 1) {
+    if (node.children[i].key == segment) {
+      found = i
+    }
+  }
+  if (at == segments.length - 1) {
+    if (found < 0) {
+      node.children.push({ key: segment, value: leaf, children: [] })
+    } else {
+      node.children[found] = { key: segment, value: leaf, children: [] }
+    }
+    return
+  }
+  if (found < 0 || node.children[found].value != null) {
+    if (found < 0) {
+      node.children.push({ key: segment, value: null, children: [] })
+      found = node.children.length - 1
+    } else {
+      node.children[found] = { key: segment, value: null, children: [] }
+    }
+  }
+  place(node.children[found], segments, at + 1, leaf)
+}
+
+function buildTree(errors: validation.ValidationError[]): treeify.TreeNode {
+  let root: treeify.TreeNode = { key: "", value: null, children: [] }
+  for (const error of errors) {
+    if (error.path == "") {
+      place(root, [""], 0, error.message)
+      continue
+    }
+    let segments = error.path.split(".")
+    const invalid = error.invalidValue
+    if (invalid != null && regex.test(DIGITS, segments[segments.length - 1])) {
+      segments[segments.length - 1] = formatInvalidValue(invalid)
+    }
+    place(root, segments, 0, error.kept == true ? `${error.message} \u{b7} stays in force` : error.message)
+  }
+  return root
+}
+
+function ValidationErrorsList(errors: validation.ValidationError[], width: int): string[] {
+  const t = useMercuryTokens.tokens()
+  let files: string[] = []
+  for (const error of errors) {
+    const file = error.file ?? NO_FILE_LABEL
+    if (!files.includes(file)) {
+      files.push(file)
+    }
+  }
+  files.sort()
+  let lines: string[] = []
+  for (const file of files) {
+    const fileErrors = errors.filter(error => (error.file ?? NO_FILE_LABEL) == file).sorted((a, b) => a.path == "" && b.path != "" ? -1 : a.path != "" && b.path == "" ? 1 : a.path.localeCompare(b.path))
+    for (const line of wrap.lines(file, width)) {
+      lines.push(line)
+    }
+    const rendered = treeify.treeify(buildTree(fileErrors), { tree: t.textMuted, key: t.textPrimary, value: t.textMuted })
+    for (const line of rendered.split("\n")) {
+      lines.push(` ${style.paint(line, ThemedText.dim())}`)
+    }
+    let seen: string[] = []
+    let suggestions: string[] = []
+    for (const error of fileErrors) {
+      if (error.suggestion == null && error.docLink == null) {
+        continue
+      }
+      const key = `${error.suggestion ?? ""}\u{0}${error.docLink ?? ""}`
+      if (seen.includes(key)) {
+        continue
+      }
+      seen.push(key)
+      const suggestion = error.suggestion
+      if (suggestion != null) {
+        suggestions.push(suggestion)
+      }
+    }
+    if (suggestions.length > 0) {
+      lines.push("")
+      for (const suggestion of suggestions) {
+        for (const line of wrap.lines(suggestion, width)) {
+          lines.push(style.paint(line, ThemedText.dim()))
+        }
+        lines.push("")
+      }
+    }
+  }
+  return lines
+}

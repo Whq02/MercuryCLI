@@ -11,7 +11,7 @@ function showSetupScreens(): string uses files, shell, screen, network, clock, r
   const askTrust = !pathTrusted && !trustedBefore
   const onboarding = Onboarding.needsOnboarding()
   if (!askTrust && !onboarding) {
-    return "done"
+    return settingsFaultsAtLaunch() == "exit" ? "stopped-quiet" : "done"
   }
   if (!screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
     return "done"
@@ -23,5 +23,30 @@ function showSetupScreens(): string uses files, shell, screen, network, clock, r
   if (ending == "stopped") {
     screen.error(TrustDialog.stoppedLine())
   }
+  if (ending == "done" && settingsFaultsAtLaunch() == "exit") {
+    return "stopped-quiet"
+  }
   return ending
+}
+
+function settingsFaultsAtLaunch(): string uses files, shell, screen, clock {
+  const errors = settings.getSettingsWithErrors().errors
+  if (errors.length == 0 || !screen.isTerminal()) {
+    return "continue"
+  }
+  const removals = unknownKeyRemoval.removableUnknownKeys(errors)
+  if (!screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
+    return "continue"
+  }
+  screen.write(compositor.enter())
+  const chosen = InvalidSettingsDialog.InvalidSettingsDialog(errors, removals.length > 0)
+  screen.write(compositor.leave())
+  screen.cooked()
+  if (chosen == "remove") {
+    const fault = unknownKeyRemoval.removeUnknownKeys(removals)
+    if (fault != "") {
+      bootNotes.addBootNote("warn", `settings: the unrecognized fields were not removed \u{2014} ${fault}`)
+    }
+  }
+  return chosen
 }
