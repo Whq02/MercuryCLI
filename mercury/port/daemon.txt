@@ -149,3 +149,5 @@ src/daemon/phone-door/wire/pairing.ts -> mercury/daemon/phone-door/wire/wirePair
 src/daemon/phone-door/wire/reach.ts -> mercury/daemon/phone-door/wire/wireReach.qk
 src/daemon/phone-door/wire/directory.ts -> mercury/daemon/phone-door/wire/wireDirectory.qk (the directory is built in directory.qk)
 src/daemon/phone-door/wire/SOURCE.md -> not needed: the wire files are ported, not copied
+src/daemon/phone-door/record.ts -> mercury/daemon/phone-door/record.qk (one home: the family of profiles waits for an answer on profiles)
+src/daemon/phone-door/place.ts -> mercury/daemon/phone-door/doorPlace.qk (one home: phone.app is read from this home's settings only)
