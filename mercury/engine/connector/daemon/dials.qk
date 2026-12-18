@@ -1,0 +1,165 @@
+const SEAT_VERB_SETTLE_MS = 4000
+
+function refusedSwitch(id: string, action: string, detail: string, now: int): connectorTypes.ModelSwitchReceiptV1 uses files, shell, network, clock, random, screen {
+  debugLog.logForDebugging(`[engine-connector] daemon ${action} refused: ${detail}`, "debug")
+  daemonConnector.readFacts(id, now)
+  return { state: "refused", detail }
+}
+
+function setModel(id: string, setting: string | null, words: string | null, replacedDefault: string | null, now: int): connectorTypes.ModelSwitchReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+  const target = setting ?? engineModel.getEngineModel()
+  const current = daemonConnector.modelFacts(id)
+  if (current.effective == target && current.pendingSwitch == null) {
+    return { state: "no-op" }
+  }
+  const busy = daemonConnector.turnActive(id)
+  const action = sessionVerbs.daemonAction("setModel")
+  daemonConnector.modelShown(id, target, busy)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("model", target)
+  if (words != null) {
+    fields.set("words", words)
+  }
+  if (replacedDefault != null) {
+    fields.set("replacedDefault", replacedDefault)
+  }
+  const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("setModel", id, fields), controlCarrier.RPC_TIMEOUT_MS)
+  if (!reply.ok) {
+    return refusedSwitch(id, action, reply.code == "ENOCONN" ? `the daemon is not answering \u{2014} the switch did not land (${reply.error})` : controlCarrier.errorOr(reply, "the daemon refused the switch"), now)
+  }
+  const outcome = controlCarrier.said(reply, "outcome")
+  const detail = controlCarrier.said(reply, "detail")
+  if (outcome == "refused") {
+    return refusedSwitch(id, action, detail != "" ? detail : "the daemon refused the switch", now)
+  }
+  if (outcome != "applied" && outcome != "queued" && outcome != "noop") {
+    return refusedSwitch(id, action, `unexpected outcome ${controlCarrier.saidOr(reply, "outcome", "undefined")}`, now)
+  }
+  if (outcome == "noop" || (outcome == "queued") != busy) {
+    daemonConnector.readFacts(id, now)
+  }
+  if (outcome == "noop") {
+    return { state: "no-op" }
+  }
+  if (outcome == "applied") {
+    const respawned = controlCarrier.yes(reply, "respawned")
+    if (respawned) {
+      daemonConnector.readFacts(id, now)
+    }
+    if (detail != "" && (respawned || detail != `${daemonConnector.runnerIdOf(id)} \u{2192} ${target}`)) {
+      return { state: "applied", note: detail }
+    }
+    return { state: "applied" }
+  }
+  return { state: "queued" }
+}
+
+function setEffort(id: string, level: string, now: int): connectorTypes.ModelSwitchReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+  const current = daemonConnector.modelFacts(id)
+  if (current.effort == level) {
+    return { state: "no-op" }
+  }
+  const busy = daemonConnector.turnActive(id)
+  const action = sessionVerbs.daemonAction("setEffort")
+  daemonConnector.effortShown(id, level, busy)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("effort", level)
+  const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("setEffort", id, fields), controlCarrier.RPC_TIMEOUT_MS)
+  if (!reply.ok) {
+    return refusedSwitch(id, action, reply.code == "ENOCONN" ? `the daemon is not answering \u{2014} the effort did not land (${reply.error})` : controlCarrier.errorOr(reply, "the daemon refused the effort"), now)
+  }
+  const outcome = controlCarrier.said(reply, "outcome")
+  const detail = controlCarrier.said(reply, "detail")
+  if (outcome == "refused") {
+    return refusedSwitch(id, action, detail != "" ? detail : "the daemon refused the effort", now)
+  }
+  if (outcome != "applied" && outcome != "queued" && outcome != "noop") {
+    return refusedSwitch(id, action, `unexpected outcome ${controlCarrier.saidOr(reply, "outcome", "undefined")}`, now)
+  }
+  if ((outcome == "queued") != busy) {
+    daemonConnector.readFacts(id, now)
+  }
+  return match (outcome) {
+    "noop" => { state: "no-op" },
+    "applied" => { state: "applied" },
+    _ => { state: "queued" },
+  }
+}
+
+function mcpAction(id: string, name: string, action: string): connectorTypes.KitDialReceiptV1 uses files, shell, network, clock {
+  let ask: Map<string, json.Value> = new Map()
+  ask.set("name", name)
+  ask.set("action", action)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("mcpAction", entryCodec.value(ask))
+  const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("mcpAction", id, fields), sessionVerbs.verb("mcpAction").runner?.deadlineMs ?? controlCarrier.RPC_TIMEOUT_MS)
+  if (reply.ok && controlCarrier.said(reply, "outcome") == "applied") {
+    const detail = controlCarrier.said(reply, "detail")
+    return { outcome: "applied", detail: detail != "" ? detail : null }
+  }
+  return { outcome: "refused", detail: controlCarrier.saidOr(reply, "detail", controlCarrier.errorOr(reply, "the MCP action refused")) }
+}
+
+function mcpTools(id: string, serverName: string): connectorTypes.McpToolsV1 uses files, shell, network, clock {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("mcpServer", serverName)
+  const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("mcpTools", id, fields), controlCarrier.RPC_TIMEOUT_MS)
+  if (!reply.ok) {
+    return { server: serverName, state: "unavailable", tools: [], omitted: 0, detail: reply.code == "ENOCONN" ? `the daemon is not answering \u{2014} ${reply.error}` : controlCarrier.errorOr(reply, "the daemon refused the MCP tools list") }
+  }
+  if (controlCarrier.said(reply, "outcome") != "applied") {
+    return { server: serverName, state: "unavailable", tools: [], omitted: 0, detail: controlCarrier.saidOr(reply, "detail", `unexpected outcome ${controlCarrier.saidOr(reply, "outcome", "undefined")}`) }
+  }
+  const unread: connectorTypes.McpToolsV1 = { server: serverName, state: "unavailable", tools: [], omitted: 0, detail: "the daemon answered the MCP tools list with a payload this screen cannot read" }
+  const listed = reply.fields.get("mcpTools")
+  if (listed == null) {
+    return unread
+  }
+  const read = json.parse<connectorTypes.McpToolsV1>(json.stringify(listed)) catch {
+    return unread
+  }
+  return read
+}
+
+function setKit(id: string, edit: json.Value): connectorTypes.KitDialReceiptV1 uses files, shell, network, clock, random, screen {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("kitEdit", edit)
+  fields.set("clientOpId", `kit-${boardSeam.uuid()}`)
+  return controlCarrier.sendDialReceipt(id, "setKit", fields, "the daemon refused the dial", "the daemon is not answering \u{2014} the dial did not land").receipt
+}
+
+function setSpawnSwitch(id: string, kind: string, on: bool, now: int): connectorTypes.KitDialReceiptV1 uses files, shell, network, clock, random, screen {
+  let switched: Map<string, json.Value> = new Map()
+  switched.set("kind", kind)
+  switched.set("on", on)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("spawnSwitch", entryCodec.value(switched))
+  const dialed = controlCarrier.sendDialReceipt(id, "setSpawnSwitch", fields, "the daemon refused the toggle", "the daemon is not answering \u{2014} the toggle did not land")
+  if (dialed.settled) {
+    daemonConnector.readFacts(id, now)
+  }
+  return dialed.receipt
+}
+
+function setPermissionMode(id: string, mode: permissionMode.PermissionMode, now: int): connectorTypes.PermissionModeReceiptV1 uses files, shell, network, clock, random, screen {
+  const before = daemonConnector.modeShown(id, mode)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("mode", mode)
+  const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("setPermissionMode", id, fields), controlCarrier.RPC_TIMEOUT_MS)
+  const outcome = controlCarrier.said(reply, "outcome")
+  const detail = controlCarrier.said(reply, "detail")
+  let receipt: connectorTypes.PermissionModeReceiptV1 = { outcome: "refused", detail: detail != "" ? detail : controlCarrier.errorOr(reply, "the daemon refused the mode change") }
+  if (reply.code == "ENOCONN") {
+    debugLog.logForDebugging(`[engine-connector] daemon ${sessionVerbs.daemonAction("setPermissionMode")} failed: ${reply.error}`, "debug")
+    receipt = { outcome: "refused", detail: "the daemon is not answering \u{2014} the mode change did not land" }
+  } else if (reply.ok && outcome == "applied") {
+    receipt = { outcome: "applied", detail: detail != "" ? detail : null }
+  } else if (reply.ok && outcome == "noop") {
+    receipt = { outcome: "noop", detail: detail != "" ? detail : null }
+  }
+  if (receipt.outcome == "refused") {
+    daemonConnector.modeRestored(id, before, mode)
+    daemonConnector.readFacts(id, now)
+  }
+  return receipt
+}

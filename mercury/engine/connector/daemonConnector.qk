@@ -1,0 +1,1285 @@
+const IDLE_PROJECTION_FLOOR_MS = 10000
+const TURN_END_SETTLE_MS = 4000
+const RECALL_TAKEN_LINE = "already taken \u{2014} esc interrupts the turn"
+const RECALL_UNKNOWN_LINE = "nothing queued to take back \u{2014} esc interrupts the turn"
+const QUOTED_WORDS_MAX = 32
+const TAKEN_KEPT = 64
+
+type DaemonSessionRecordV1 = {
+  sessionId: string,
+  runnerId: string,
+  title: string,
+  projectLabel: string,
+  workspaceId: string,
+  home: string,
+  isolation?: string,
+  branchLabel?: string,
+  modelKey?: string,
+  effort?: string,
+  worktreePath?: string
+}
+
+type Retained = { draftKey: string, id: string, sentAtMs: int }
+
+type Delivery = { taken: string[], retained: Retained | null, unreadQuestion: string | null, unreadQuestionNoted: bool }
+
+type Seat = {
+  record: DaemonSessionRecordV1,
+  attached: bool,
+  turnInFlight: bool,
+  facts: daemonFacts.State,
+  tail: daemonTail.State,
+  live: live.State,
+  sends: sends.State,
+  asks: daemonAsks.State,
+  carrier: carrier.State,
+  admission: daemonAdmission.State,
+  completion: completion.State,
+  transcript: daemonTranscript.State,
+  fold: daemonFold.State,
+  work: work.State,
+  delivery: Delivery,
+  version: int
+}
+
+type Seed = { facts: seatProjections.SessionFactsV1 | null, completion: completion.State, now: int }
+
+type Begun = { clientMessageId: string, provisionalId: string, sentAtMs: int }
+
+type Interrupted = { pressed: bool, hard: bool, sent: bool }
+
+let seats: Map<string, Seat> = new Map()
+let latestHop = -1
+let latestHopSession = ""
+
+function quoteWords(words: string): string {
+  let folded = ""
+  let blank = false
+  for (const c of words.trim()) {
+    const space = c == " " || c == "\n" || c == "\t" || c == "\r"
+    if (space) {
+      if (!blank) {
+        folded += " "
+      }
+      blank = true
+    } else {
+      folded += c
+      blank = false
+    }
+  }
+  return folded.length > QUOTED_WORDS_MAX ? `"${folded.slice(0, QUOTED_WORDS_MAX - 1).trimEnd()}\u{2026}"` : `"${folded}"`
+}
+
+function lostLine(words: string): string {
+  return `the session did not take ${quoteWords(words)}; type it again`
+}
+
+function lostWithRunnerLine(lines: string[]): string {
+  const named = lines.map(quoteWords).join(" \u{b7} ")
+  return lines.length == 1 ? `the runner restarted (${named} not taken); type it again` : `the runner restarted (${named} not taken); type them again`
+}
+
+function recordPath(record: DaemonSessionRecordV1): string {
+  return `${record.home}/${record.sessionId}.jsonl`
+}
+
+function freshSeat(record: DaemonSessionRecordV1, seed: Seed): Seat {
+  return {
+    record,
+    attached: false,
+    turnInFlight: false,
+    facts: daemonFacts.seed(seed.facts),
+    tail: daemonTail.fresh(),
+    live: live.fresh(),
+    sends: sends.fresh(),
+    asks: daemonAsks.fresh(),
+    carrier: carrier.fresh(),
+    admission: daemonAdmission.seed(seed.facts?.atMs, record.runnerId == "", seed.now),
+    completion: seed.completion,
+    transcript: daemonTranscript.fresh(recordPath(record)),
+    fold: daemonFold.fresh(),
+    work: work.fresh(),
+    delivery: { taken: [], retained: null, unreadQuestion: null, unreadQuestionNoted: false },
+    version: 0
+  }
+}
+
+function folding(seat: Seat): bool {
+  return seat.live.stateWord == "compacting"
+}
+
+function paintSeat(mut seat: Seat) {
+  const tailSeq = seat.tail.tailSeq
+  let sendsPart113 = seat.sends
+  let echoes = sends.echoes(sendsPart113, seat.transcript.rows, tailSeq, null)
+  seat.sends = sendsPart113
+  for (const committed of seat.tail.textRows) {
+    let at = -1
+    for (let i = 0; at < 0 && i < echoes.held.length; i += 1) {
+      if (echoes.held[i].seq > committed.seq) {
+        at = i
+      }
+    }
+    const entry: sends.Held = { seq: committed.seq, turn: committed.turn }
+    if (at < 0) {
+      echoes.held.push(entry)
+    } else {
+      echoes.held = [...echoes.held.slice(0, at), entry, ...echoes.held.slice(at)]
+    }
+  }
+  const answered = daemonTranscript.endedRunResults(seat.transcript, seat.facts.facts, carrier.gone(seat.carrier))
+  let transcriptPart129 = seat.transcript
+  daemonTranscript.paint(transcriptPart129, echoes.held.map(entry => entry.turn), echoes.afterTail, answered)
+  seat.transcript = transcriptPart129
+  seat.version += 1
+}
+
+function settledDeliveryOf(seat: Seat): (sentAtMs: int) => bool {
+  const marks = seat.completion
+  return (sentAtMs: int) => completion.settledDeliverySince(marks, sentAtMs)
+}
+
+function recomputeSeat(mut seat: Seat, now: int): bool {
+  let livePart = seat.live
+  const effects = live.recomputeLive(livePart, {
+    factsBusy: seat.facts.busy,
+    deliveredSendAtMs: carrier.gone(seat.carrier) ? null : sends.deliveredSinceMs(seat.sends),
+    transcriptLive: seat.transcript.rows.live,
+    issued: seat.transcript.rows.issued,
+    foldStillRuns: daemonFold.stillRuns(seat.fold),
+    work: seat.facts.facts?.work ?? [],
+    factsTurnStartedAt: seat.facts.facts?.turnStartedAt,
+    now
+  })
+  seat.live = livePart
+  let painted = false
+  if (effects.clearTail && daemonTail.read(seat.tail) != null) {
+    let tailPart154 = seat.tail
+    painted = daemonTail.clearTail(tailPart154, seat.transcript.rows, now) || painted
+    seat.tail = tailPart154
+  }
+  if (effects.redressQueued) {
+    let tailPart157 = seat.tail
+    let sendsPart157 = seat.sends
+    painted = sends.redressQueued(sendsPart157, tailPart157, folding(seat), now) || painted
+    seat.tail = tailPart157
+    seat.sends = sendsPart157
+  }
+  if (effects.dropRunningFold) {
+    let foldPart160 = seat.fold
+    daemonFold.dropRunningAtIdle(foldPart160, now)
+    seat.fold = foldPart160
+  }
+  if (seat.turnInFlight != effects.inFlight) {
+    seat.turnInFlight = effects.inFlight
+  }
+  let completionPart165 = seat.completion
+  const step = completion.stepTurnCompletion(completionPart165, effects.inFlight, seat.facts.busy, daemonTranscript.hasUnreadTranscript(seat.transcript, seat.transcript.lastFingerprint), now)
+  seat.completion = completionPart165
+  if (step.readTranscript) {
+    seat.transcript.lastFingerprint = ""
+  }
+  if (painted) {
+    paintSeat(seat)
+  }
+  const moved = effects.changed || step.advanced || painted
+  if (moved) {
+    seat.version += 1
+  }
+  return moved
+}
+
+function seedOf(record: DaemonSessionRecordV1, now: int): Seed uses files, shell {
+  const facts = seatProjections.readSessionFacts(record.sessionId, null)
+  return { facts, completion: completion.fresh(record.sessionId, facts?.busy ?? false), now }
+}
+
+door function adopt(record: DaemonSessionRecordV1, runnerLive: bool, seed: Seed) {
+  const had = seats.get(record.sessionId)
+  if (had == null) {
+    let seat = freshSeat(record, seed)
+    let workPart188 = seat.work
+    work.refreshWork(workPart188, seat.facts.facts, false)
+    seat.work = workPart188
+    let workPart189 = seat.work
+    work.refreshCheckpoints(workPart189, seat.facts.facts)
+    seat.work = workPart189
+    seats.set(record.sessionId, seat)
+    return
+  }
+  let seat = had
+  if (daemonAdmission.parksAgain(seat.admission, record.runnerId)) {
+    let factsPart195 = seat.facts
+    daemonFacts.seedAgain(factsPart195, seed.facts)
+    seat.facts = factsPart195
+    let admissionPart196 = seat.admission
+    daemonAdmission.parked(admissionPart196, seat.facts.facts?.atMs, seed.now)
+    seat.admission = admissionPart196
+  }
+  seat.record = record
+  if (runnerLive) {
+    let admissionPart200 = seat.admission
+    daemonAdmission.runnerLive(admissionPart200)
+    seat.admission = admissionPart200
+  }
+  seat.version += 1
+  seats.set(record.sessionId, seat)
+}
+
+function daemonSessionConnectorFor(record: DaemonSessionRecordV1, runnerLive: bool, now: int): connectorTypes.EngineConnectorV1 uses files, shell {
+  adopt(record, runnerLive, seedOf(record, now))
+  return { carrier: "daemon", sessionId: record.sessionId }
+}
+
+door function hasSeat(sessionId: string): bool {
+  return seats.has(sessionId)
+}
+
+door function markAttached(sessionId: string, on: bool, now: int): bool {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return false
+  }
+  let seat = found
+  if (seat.attached == on) {
+    return false
+  }
+  seat.attached = on
+  if (!on) {
+    let carrierPart226 = seat.carrier
+    carrier.disarmBusyStall(carrierPart226)
+    seat.carrier = carrierPart226
+    let tailPart227 = seat.tail
+    daemonTail.detached(tailPart227, now)
+    seat.tail = tailPart227
+    let livePart228 = seat.live
+    live.detached(livePart228)
+    seat.live = livePart228
+  }
+  seat.version += 1
+  seats.set(sessionId, seat)
+  return true
+}
+
+function feedPaths(sessionId: string, record: string): string[] uses files, shell {
+  return [seatProjections.sessionFactsPath(sessionId, null), seatProjections.sessionAsksPath(sessionId, null), seatProjections.sessionTailPath(sessionId, null), seatProjections.sessionProgressPath(sessionId, null), record]
+}
+
+function seatVerb(action: string, sessionId: string) uses files, shell, network, clock, random, screen {
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", sessionVerbs.daemonOp("sessionControl"))
+  frame.set("action", action)
+  frame.set("sessionId", sessionId)
+  frame.set("by", `operator:${shell.self()}`)
+  const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
+  if (!reply.ok) {
+    debugLog.logForDebugging(`[engine-connector] ${action} ${sessionId} not applied: ${controlCarrier.errorOr(reply, "no reply")}`, "debug")
+  }
+}
+
+function attach(sessionId: string, now: int) uses files, shell, network, clock, random, screen {
+  if (!markAttached(sessionId, true, now)) {
+    return
+  }
+  const record = recordPathOf(sessionId)
+  for (const path of feedPaths(sessionId, record)) {
+    projectionFeed.stop(path)
+  }
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", sessionVerbs.daemonOp("sessionControl"))
+  frame.set("action", sessionVerbs.daemonAction("sessionFacts"))
+  frame.set("sessionId", sessionId)
+  frame.set("by", "operator")
+  controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
+  seatVerb("focus", sessionId)
+  beat(sessionId, now)
+}
+
+function detach(sessionId: string, now: int) uses files, shell, network, clock, random, screen {
+  if (!markAttached(sessionId, false, now)) {
+    return
+  }
+  for (const path of feedPaths(sessionId, recordPathOf(sessionId))) {
+    projectionFeed.stop(path)
+  }
+  seatVerb("blur", sessionId)
+}
+
+door function recordPathOf(sessionId: string): string {
+  const seat = seats.get(sessionId)
+  return seat == null ? "" : seat.transcript.path
+}
+
+door function attachedSessionIds(): string[] {
+  let ids: string[] = []
+  for (const [id, seat] of seats) {
+    if (seat.attached) {
+      ids.push(id)
+    }
+  }
+  return ids
+}
+
+function focusDaemonSession(record: DaemonSessionRecordV1, runnerLive: bool, now: int): connectorTypes.EngineConnectorV1 uses files, shell, network, clock, random, screen {
+  const connector = daemonSessionConnectorFor(record, runnerLive, now)
+  const epoch = focusedConnector.claimHopEpoch()
+  hopClaimed(epoch, record.sessionId)
+  attach(record.sessionId, now)
+  const wanted = focusedConnector.focusedSessionId() == record.sessionId || hopIsLatest(epoch, record.sessionId)
+  if (!wanted) {
+    detach(record.sessionId, now)
+  }
+  if (!focusedConnector.hopEpochIsCurrent(epoch)) {
+    return connector
+  }
+  focusedConnector.setFocusedSessionConnector(connector)
+  for (const id of attachedSessionIds()) {
+    if (id != record.sessionId) {
+      detach(id, now)
+    }
+  }
+  return connector
+}
+
+door function hopClaimed(epoch: int, sessionId: string) {
+  latestHop = epoch
+  latestHopSession = sessionId
+}
+
+door function hopIsLatest(epoch: int, sessionId: string): bool {
+  return latestHop == epoch && latestHopSession == sessionId
+}
+
+door function factsTaken(sessionId: string, next: seatProjections.SessionFactsV1 | null, fileThere: bool, marks: completion.Marks, now: int) {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  if (next == null) {
+    let factsPart331 = seat.facts
+    const held331 = daemonFacts.dropRowsWithNoFile(factsPart331, fileThere)
+    seat.facts = factsPart331
+    if (held331) {
+      let workPart332 = seat.work
+      work.refreshWork(workPart332, seat.facts.facts, carrier.gone(seat.carrier))
+      seat.work = workPart332
+      seat.version += 1
+    }
+    seats.set(sessionId, seat)
+    return
+  }
+  let admissionPart338 = seat.admission
+  const held338 = !daemonAdmission.factsArrive(admissionPart338, next.atMs)
+  seat.admission = admissionPart338
+  if (held338) {
+    seats.set(sessionId, seat)
+    return
+  }
+  let carrierPart342 = seat.carrier
+  const held = carrier.factsFromCarrier(carrierPart342, next)
+  seat.carrier = carrierPart342
+  let factsPart343 = seat.facts
+  const taken = daemonFacts.take(factsPart343, next, held)
+  seat.facts = factsPart343
+  let admissionPart344 = seat.admission
+  daemonAdmission.runnerReported(admissionPart344, held.runner)
+  seat.admission = admissionPart344
+  let workPart345 = seat.work
+  work.refreshCheckpoints(workPart345, seat.facts.facts)
+  seat.work = workPart345
+  let factsPart346 = seat.facts
+  daemonFacts.handOn(factsPart346)
+  seat.facts = factsPart346
+  const settled = next.modelSettled
+  const prev = taken.prev
+  if (prev != null && settled != null && prev.modelSettled?.atMs != settled.atMs) {
+    let transcriptPart350 = seat.transcript
+    daemonTranscript.addDisplayRow(transcriptPart350, { kind: "model_transition", content: "", level: "info", previous: settled.from, applied: settled.to, atMs: settled.atMs })
+    seat.transcript = transcriptPart350
+  }
+  let factsPart352 = seat.facts
+  const held352 = daemonFacts.followBusy(factsPart352)
+  seat.facts = factsPart352
+  if (held352) {
+    if (seat.carrier.busyStallSinceMs == null || taken.prev?.atMs != next.atMs) {
+      let carrierPart354 = seat.carrier
+      carrier.armBusyStall(carrierPart354, now)
+      seat.carrier = carrierPart354
+    }
+  } else {
+    let carrierPart357 = seat.carrier
+    carrier.disarmBusyStall(carrierPart357)
+    seat.carrier = carrierPart357
+  }
+  let tailPart359 = seat.tail
+  let sendsPart359 = seat.sends
+  const queued = sends.reconcileQueuedSends(sendsPart359, tailPart359, next, seat.transcript.rows, folding(seat), settledDeliveryOf(seat), lostWithRunnerLine, now)
+  seat.tail = tailPart359
+  seat.sends = sendsPart359
+  if (queued.retiredWithRunner) {
+    let tailPart361 = seat.tail
+    daemonTail.retireTextRowsWithRunner(tailPart361)
+    seat.tail = tailPart361
+  }
+  if (queued.demoted) {
+    seat.completion.sendDemotedToQueued = true
+  }
+  if (queued.taken) {
+    seat.completion.sendDeliveredTaken = true
+  }
+  let completionPart369 = seat.completion
+  completion.takeMarks(completionPart369, marks)
+  seat.completion = completionPart369
+  recomputeSeat(seat, now)
+  paintSeat(seat)
+  let workPart372 = seat.work
+  work.refreshWork(workPart372, seat.facts.facts, carrier.gone(seat.carrier))
+  seat.work = workPart372
+  seat.version += 1
+  seats.set(sessionId, seat)
+}
+
+door function asksTaken(sessionId: string, projection: seatProjections.SessionAsksV1 | null) {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  let asksPart383 = seat.asks
+  const held383 = daemonAsks.readAsks(asksPart383, projection)
+  seat.asks = asksPart383
+  if (held383) {
+    seat.version += 1
+  }
+  seats.set(sessionId, seat)
+}
+
+door function tailTaken(sessionId: string, tail: seatProjections.SessionTailV1 | null, now: int) {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  if (tail == null) {
+    let livePart396 = seat.live
+    live.tailGone(livePart396)
+    seat.live = livePart396
+    let foldPart397 = seat.fold
+    daemonFold.setLiveFold(foldPart397, null, now)
+    seat.fold = foldPart397
+    let tailPart398 = seat.tail
+    daemonTail.clearTail(tailPart398, seat.transcript.rows, now)
+    seat.tail = tailPart398
+  } else {
+    let livePart400 = seat.live
+    live.takeTail(livePart400, tail)
+    seat.live = livePart400
+    let foldPart401 = seat.fold
+    daemonFold.setLiveFold(foldPart401, tail.fold, now)
+    seat.fold = foldPart401
+    let tailPart402 = seat.tail
+    daemonTail.takeTail(tailPart402, tail, seat.transcript.rows)
+    seat.tail = tailPart402
+  }
+  recomputeSeat(seat, now)
+  paintSeat(seat)
+  seats.set(sessionId, seat)
+}
+
+door function progressTaken(sessionId: string, progress: seatProjections.SessionProgressV1, now: int) {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  let livePart415 = seat.live
+  const held415 = live.readProgress(livePart415, progress)
+  seat.live = livePart415
+  if (held415) {
+    recomputeSeat(seat, now)
+    seat.version += 1
+  }
+  seats.set(sessionId, seat)
+}
+
+door function recordTaken(sessionId: string, reading: daemonTranscript.Reading | null, at: string, now: int) {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  if (reading == null) {
+    let transcriptPart429 = seat.transcript
+    daemonTranscript.unreadable(transcriptPart429, at)
+    seat.transcript = transcriptPart429
+    recomputeSeat(seat, now)
+    seats.set(sessionId, seat)
+    return
+  }
+  let transcriptPart434 = seat.transcript
+  daemonTranscript.take(transcriptPart434, reading, at)
+  seat.transcript = transcriptPart434
+  let tailPart435 = seat.tail
+  daemonTail.releaseTail(tailPart435, seat.transcript.rows, now)
+  seat.tail = tailPart435
+  let sendsPart436 = seat.sends
+  sends.reconcileSends(sendsPart436, seat.transcript.rows, seat.facts.busy, settledDeliveryOf(seat), now)
+  seat.sends = sendsPart436
+  let delivery = seat.delivery
+  for (const id of sends.landedIds(seat.sends, seat.transcript.rows)) {
+    noteLanded(delivery, id)
+  }
+  seat.delivery = delivery
+  let tailPart440 = seat.tail
+  daemonTail.retireTextRows(tailPart440, seat.transcript.rows, now)
+  seat.tail = tailPart440
+  paintSeat(seat)
+  recomputeSeat(seat, now)
+  seats.set(sessionId, seat)
+}
+
+door function verdictTaken(sessionId: string, verdict: carrier.Verdict, now: int) {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  let carrierPart452 = seat.carrier
+  const held452 = carrier.probed(carrierPart452, verdict, seat.facts.facts?.atMs ?? 0)
+  seat.carrier = carrierPart452
+  if (held452) {
+    seat.facts.busy = false
+    let factsPart454 = seat.facts
+    daemonFacts.strip(factsPart454)
+    seat.facts = factsPart454
+    let workPart455 = seat.work
+    work.refreshWork(workPart455, seat.facts.facts, true)
+    seat.work = workPart455
+    recomputeSeat(seat, now)
+    let transcriptPart457 = seat.transcript
+    daemonTranscript.addDisplayRow(transcriptPart457, { kind: "seat_receipt", content: carrier.CARRIER_GONE_WORDS, level: "warning", previous: "", applied: "", atMs: now })
+    seat.transcript = transcriptPart457
+    paintSeat(seat)
+  }
+  seats.set(sessionId, seat)
+}
+
+door function stallSettled(sessionId: string, now: int): bool {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return false
+  }
+  let seat = found
+  let carrierPart = seat.carrier
+  carrier.disarmBusyStall(carrierPart)
+  seat.carrier = carrierPart
+  const busy = seat.facts.busy
+  if (busy) {
+    seat.facts.busy = false
+    recomputeSeat(seat, now)
+  }
+  seats.set(sessionId, seat)
+  return busy
+}
+
+door function stallChecked(sessionId: string, now: int) {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  if (seat.facts.busy) {
+    let carrierPart485 = seat.carrier
+    carrier.armBusyStall(carrierPart485, now)
+    seat.carrier = carrierPart485
+  }
+  seats.set(sessionId, seat)
+}
+
+door function livenessDue(sessionId: string, now: int): bool {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return false
+  }
+  let seat = found
+  let livePart496 = seat.live
+  const due = live.livenessDue(livePart496, now)
+  seat.live = livePart496
+  seats.set(sessionId, seat)
+  return due
+}
+
+door function busyStalled(sessionId: string, now: int): bool {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return false
+  }
+  const seat = found
+  return carrier.busyStalled(seat.carrier, now)
+}
+
+door function carrierSeen(sessionId: string): carrier.State {
+  const found = seats.get(sessionId)
+  if (found == null) {
+    return carrier.fresh()
+  }
+  const seat = found
+  return seat.carrier
+}
+
+door function versionOf(sessionId: string): int {
+  const seat = seats.get(sessionId)
+  return seat == null ? -1 : seat.version
+}
+
+function beat(sessionId: string, now: int): bool uses files, shell, network, clock, random, screen {
+  if (!hasSeat(sessionId) || !attachedSessionIds().includes(sessionId)) {
+    return false
+  }
+  const before = versionOf(sessionId)
+  const factsPath = seatProjections.sessionFactsPath(sessionId, null)
+  if (projectionFeed.tick(factsPath)) {
+    const next = seatProjections.readSessionFacts(sessionId, null)
+    factsTaken(sessionId, next, transcriptExists(factsPath), completion.readWorkerMarks(sessionId), now)
+  }
+  if (projectionFeed.tick(seatProjections.sessionAsksPath(sessionId, null))) {
+    asksTaken(sessionId, seatProjections.readSessionAsks(sessionId, null))
+  }
+  if (projectionFeed.tick(seatProjections.sessionTailPath(sessionId, null))) {
+    tailTaken(sessionId, seatProjections.readSessionTail(sessionId, null), now)
+  }
+  if (projectionFeed.tick(seatProjections.sessionProgressPath(sessionId, null))) {
+    const progress = seatProjections.readSessionProgress(sessionId, null)
+    if (progress != null) {
+      progressTaken(sessionId, progress, now)
+    }
+  }
+  const record = recordPathOf(sessionId)
+  const at = daemonTranscript.fingerprint(record)
+  if (at != "" && at != recordFingerprint(sessionId)) {
+    recordTaken(sessionId, daemonTranscript.readRecord(record), at, now)
+  }
+  if (livenessDue(sessionId, now)) {
+    let probe = carrierSeen(sessionId)
+    verdictTaken(sessionId, carrier.carrierVerdict(probe), now)
+  }
+  if (busyStalled(sessionId, now)) {
+    probeStalledTurn(sessionId, now)
+  }
+  return versionOf(sessionId) != before
+}
+
+function transcriptExists(path: string): bool uses files {
+  files.stat(path) catch {
+    return false
+  }
+  return true
+}
+
+door function recordFingerprint(sessionId: string): string {
+  const seat = seats.get(sessionId)
+  return seat == null ? "" : seat.transcript.lastFingerprint
+}
+
+function probeStalledTurn(sessionId: string, now: int) uses files, shell, network, clock, random, screen {
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", sessionVerbs.daemonOp("sessionControl"))
+  frame.set("action", sessionVerbs.daemonAction("sessionFacts"))
+  frame.set("sessionId", sessionId)
+  frame.set("by", "operator")
+  const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
+  if (reply.ok && controlCarrier.said(reply, "outcome") != "refused") {
+    stallChecked(sessionId, now)
+    return
+  }
+  if (stallSettled(sessionId, now)) {
+    debugLog.logForDebugging(`[engine-connector] busy turn stalled ${carrier.BUSY_STALL_MS}ms with no facts and no live runner \u{2014} settling idle (${reply.ok ? `daemon: ${controlCarrier.saidOr(reply, "detail", controlCarrier.saidOr(reply, "outcome", "refused"))}` : `daemon unreachable: ${reply.error}`})`, "debug")
+  }
+}
+
+door function seatOf(sessionId: string): Seat | null {
+  return seats.get(sessionId)
+}
+
+function sessionId(c: connectorTypes.EngineConnectorV1): string {
+  return c.sessionId
+}
+
+function records(id: string): dialog.Turn[] {
+  return seatOf(id)?.transcript?.painted ?? []
+}
+
+function displayRows(id: string): daemonTranscript.DisplayRow[] {
+  return seatOf(id)?.transcript?.displayRows ?? []
+}
+
+function sessionRows(id: string): dialog.Turn[] {
+  return seatOf(id)?.transcript?.history ?? []
+}
+
+function queuedEchoIds(id: string): string[] {
+  const seat = seatOf(id)
+  return seat == null ? [] : sends.queuedEchoIds(seat.sends)
+}
+
+function turnActive(id: string): bool {
+  return seatOf(id)?.live?.effective?.inFlight ?? false
+}
+
+function sessionLive(id: string): seatLive.SessionLiveV1 {
+  return seatOf(id)?.live?.effective ?? seatLive.IDLE_LIVE
+}
+
+function turnFacts(id: string): seatLive.LiveTurnFactsV1 {
+  const seat = seatOf(id)
+  return seat == null ? seatLive.IDLE_TURN_FACTS : live.turnFacts(seat.live)
+}
+
+function tailText(id: string): string | null {
+  const seat = seatOf(id)
+  return seat == null ? null : daemonTail.read(seat.tail)
+}
+
+function tailPhase(id: string): string | null {
+  return seatOf(id)?.tail?.store?.currentPhase
+}
+
+function tailAnchor(id: string): int {
+  const seat = seatOf(id)
+  return seat == null ? 0 : daemonTranscript.tailAnchor(seat.transcript)
+}
+
+function progress(id: string): Map<string, seatProjections.SessionProgressEntryV1> {
+  return seatOf(id)?.live?.progress ?? new Map()
+}
+
+function fold(id: string, now: int): json.Value {
+  const seat = seatOf(id)
+  return seat == null ? null : daemonFold.fold(seat.fold, now)
+}
+
+function asks(id: string): connectorTypes.SessionAskV1[] {
+  return seatOf(id)?.asks?.entries ?? []
+}
+
+function lostLineOf(id: string): seatLive.LostLineV1 | null {
+  return seatOf(id)?.sends?.lostLine
+}
+
+function sendingSinceMs(id: string): int | null {
+  const seat = seatOf(id)
+  return seat == null ? null : sends.pendingSinceMs(seat.sends)
+}
+
+function recallableSend(id: string): connectorTypes.RecallableSendV1 | null {
+  const seat = seatOf(id)
+  return seat == null ? null : sends.recallableSend(seat.sends)
+}
+
+function queuedSendCount(id: string): int {
+  const seat = seatOf(id)
+  return seat == null ? 0 : sends.queuedSendCount(seat.sends)
+}
+
+function heldForCompaction(id: string): string[] {
+  const seat = seatOf(id)
+  return seat == null ? [] : sends.heldForCompaction(seat.sends)
+}
+
+function lastTurnCompletedAtMs(id: string): int | null {
+  return seatOf(id)?.completion?.completedTurnAtMs
+}
+
+function admissionRefusal(id: string): string | null {
+  return seatOf(id)?.admission?.refusedAdmission
+}
+
+function transcriptFile(id: string): string {
+  return recordPathOf(id)
+}
+
+function modelFacts(id: string): connectorTypes.ModelFactsV1 uses files, shell, secrets {
+  const seat = seatOf(id)
+  if (seat == null) {
+    return noSessionConnector.modelFacts()
+  }
+  return daemonFacts.modelFacts(seat.facts, seat.admission.awaitingRunnerFacts, seat.record.modelKey, seat.record.effort, engineModel.getEngineModel())
+}
+
+function usage(id: string): connectorTypes.UsageFactsV1 {
+  const seat = seatOf(id)
+  return seat == null ? noSessionConnector.ZERO_USAGE : daemonFacts.usage(seat.facts)
+}
+
+function identity(id: string): connectorTypes.SeatIdentityV1 {
+  const seat = seatOf(id)
+  return seat == null ? noSessionConnector.NO_IDENTITY : daemonFacts.identity(seat.facts)
+}
+
+function skillsRoster(id: string): connectorTypes.SkillsRosterV1 {
+  const seat = seatOf(id)
+  return seat == null ? { skills: [] } : daemonFacts.skillsRoster(seat.facts)
+}
+
+function mcpRoster(id: string): connectorTypes.McpRosterV1 {
+  const seat = seatOf(id)
+  return seat == null ? { clients: [] } : daemonFacts.mcpRoster(seat.facts)
+}
+
+function spawnSwitches(id: string): seatProjections.SpawnSwitchFactsV1 {
+  const seat = seatOf(id)
+  return seat == null ? noSessionConnector.NO_SPAWN_SWITCHES : daemonFacts.spawnSwitches(seat.facts)
+}
+
+function advisorFacts(id: string): connectorTypes.AdvisorFactsV1 | null {
+  const seat = seatOf(id)
+  return seat == null ? null : daemonFacts.advisorFacts(seat.facts)
+}
+
+function editOutcomes(id: string): connectorTypes.EditOutcomeRowV1[] | null {
+  const seat = seatOf(id)
+  return seat == null ? null : daemonFacts.editOutcomes(seat.facts)
+}
+
+function lspFacts(id: string): connectorTypes.LspFactsV1 | null {
+  const seat = seatOf(id)
+  return seat == null ? null : daemonFacts.lspFacts(seat.facts)
+}
+
+function transcriptStoreFailing(id: string): string | null {
+  const seat = seatOf(id)
+  return seat == null ? null : daemonFacts.transcriptStoreFailing(seat.facts)
+}
+
+function swarmBoard(id: string): json.Value {
+  const seat = seatOf(id)
+  return seat == null ? null : daemonFacts.swarmBoard(seat.facts)
+}
+
+function workRoster(id: string): connectorTypes.WorkRosterV1 {
+  return seatOf(id)?.work?.work ?? noSessionConnector.EMPTY_WORK
+}
+
+function checkpointFacts(id: string): connectorTypes.CheckpointFactsV1 {
+  return seatOf(id)?.work?.checkpoints ?? work.UNKNOWN_CHECKPOINTS
+}
+
+function permissionMode(id: string): permissionMode.PermissionMode | null {
+  return seatOf(id)?.facts?.facts?.permissionMode
+}
+
+function workspace(id: string): connectorTypes.WorkspaceFactsV1 uses files, shell {
+  const seat = seatOf(id)
+  if (seat == null) {
+    return noSessionConnector.workspace()
+  }
+  return daemonFacts.workspace(seat.facts, seat.record.worktreePath ?? seat.record.workspaceId, seat.record.workspaceId)
+}
+
+function status(id: string, now: int): seatLive.SeatStatusV1 | null {
+  const seat = seatOf(id)
+  if (seat == null) {
+    return null
+  }
+  const facts = seat.facts.facts
+  const floor: int | null = seat.facts.busy ? (facts?.turnOpenedAt ?? facts?.turnStartedAt) : null
+  const base: seatLive.SeatStatusV1 = {
+    title: seat.record.title,
+    projectLabel: seat.record.projectLabel,
+    interrupting: false,
+    hardStopping: false,
+    wait: null,
+    quietMs: null,
+    watchdogMs: null,
+    phaseMs: null,
+    toolBudgetMs: null,
+    stuck: false,
+    isolation: seat.record.isolation,
+    branchLabel: seat.record.branchLabel,
+    runner: daemonAdmission.runnerShown(seat.admission, facts?.runner)
+  }
+  return live.status(seat.live, base, floor, carrier.gone(seat.carrier) ? null : sends.deliveredSinceMs(seat.sends), daemonFacts.streamIdleTimeoutMs(seat.facts), now)
+}
+
+function tookFromHere(id: string, clientMessageId: string): bool {
+  return (seatOf(id)?.delivery?.taken ?? []).includes(clientMessageId)
+}
+
+door function tookSentLine(id: string, clientMessageId: string): bool {
+  let seat = seats.get(id)
+  if (seat == null) {
+    return false
+  }
+  if (seat.delivery.taken.includes(clientMessageId)) {
+    return true
+  }
+  if (!sends.carries(seat.transcript.rows, clientMessageId)) {
+    return false
+  }
+  let delivery = seat.delivery
+  noteLanded(delivery, clientMessageId)
+  seat.delivery = delivery
+  seats.set(id, seat)
+  return true
+}
+
+function noteLanded(mut delivery: Delivery, clientMessageId: string) {
+  if (delivery.taken.includes(clientMessageId)) {
+    return
+  }
+  delivery.taken.push(clientMessageId)
+  if (delivery.taken.length > TAKEN_KEPT) {
+    delivery.taken = delivery.taken.slice(delivery.taken.length - TAKEN_KEPT)
+  }
+}
+
+door function addDisplayRow(id: string, row: daemonShared.DisplayRowV1) {
+  let seat = seats.get(id)
+  if (seat == null) {
+    return
+  }
+  let transcriptPart826 = seat.transcript
+  daemonTranscript.addDisplayRow(transcriptPart826, row)
+  seat.transcript = transcriptPart826
+  paintSeat(seat)
+  seats.set(id, seat)
+}
+
+door function sendBegun(id: string, draftKey: string, named: string | null, words: string, text: string, mode: string, pastes: Map<int, configSchema.PastedContent>, meta: bool, fresh: string, now: int): Begun {
+  const found = seats.get(id)
+  if (found == null) {
+    return { clientMessageId: "", provisionalId: "", sentAtMs: now }
+  }
+  let seat = found
+  const unconfirmed: daemonShared.SeatSend | null = named == null ? sends.unconfirmedDraft(seat.sends, draftKey) : null
+  const retained = seat.delivery.retained
+  const kept: Retained | null = named == null && retained != null && retained.draftKey == draftKey ? retained : null
+  const provisionalId = named ?? unconfirmed?.clientMessageId ?? kept?.id ?? fresh
+  const shown = mode == "bash" ? `<bash-input>${words}</bash-input>` : words
+  let sendsPart842 = seat.sends
+  sends.echo(sendsPart842, provisionalId, daemonShared.echoTurn(provisionalId, shown, now, meta), seat.facts.busy)
+  seat.sends = sendsPart842
+  const sentAtMs = unconfirmed?.sentAtMs ?? kept?.sentAtMs ?? now
+  let send: daemonShared.SeatSend = { clientMessageId: provisionalId, draftKey, text: words, sentAtMs, state: "pending", mode }
+  if (!meta) {
+    send.source = { text, mode, pastedContents: pastes }
+  }
+  let tailPart848 = seat.tail
+  let sendsPart848 = seat.sends
+  sends.enlist(sendsPart848, tailPart848, send)
+  seat.tail = tailPart848
+  seat.sends = sendsPart848
+  paintSeat(seat)
+  recomputeSeat(seat, now)
+  seats.set(id, seat)
+  return { clientMessageId: provisionalId, provisionalId, sentAtMs }
+}
+
+door function questionRead(id: string, unread: string | null) {
+  const found = seats.get(id)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  if (unread == null) {
+    seat.delivery.unreadQuestion = null
+    seat.delivery.unreadQuestionNoted = false
+  } else {
+    seat.delivery.unreadQuestion = unread
+  }
+  seats.set(id, seat)
+}
+
+door function admitting(id: string): bool {
+  const seat = seats.get(id)
+  return seat != null && seat.admission.admitting
+}
+
+door function sendSettled(id: string, clientMessageId: string, draftKey: string, sentAtMs: int, state: string, notes: bool, now: int): string | null {
+  const found = seats.get(id)
+  if (found == null) {
+    return null
+  }
+  let seat = found
+  let note: string | null = null
+  if (state != "delivered") {
+    let sendsPart883 = seat.sends
+    sends.drop(sendsPart883, clientMessageId)
+    seat.sends = sendsPart883
+  } else {
+    let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
+    let tailPart886 = seat.tail
+    let sendsPart886 = seat.sends
+    sends.dressSend(sendsPart886, tailPart886, clientMessageId, seat.facts.busy || folding(seat) ? "queued" : "delivered", folding(seat), now, out)
+    seat.tail = tailPart886
+    seat.sends = sendsPart886
+    if (out.demoted) {
+      seat.completion.sendDemotedToQueued = true
+    }
+  }
+  seat.delivery.retained = state == "held" || state == "failed" ? { draftKey, id: clientMessageId, sentAtMs } : null
+  if (state == "delivered") {
+    let carrierPart893 = seat.carrier
+    carrier.noteAlive(carrierPart893)
+    seat.carrier = carrierPart893
+    let admissionPart894 = seat.admission
+    daemonAdmission.sendDelivered(admissionPart894, now)
+    seat.admission = admissionPart894
+    let delivery = seat.delivery
+    noteLanded(delivery, clientMessageId)
+    seat.delivery = delivery
+    if (notes) {
+      const unread = seat.delivery.unreadQuestion
+      seat.delivery.unreadQuestion = null
+      if (unread != null && !seat.delivery.unreadQuestionNoted) {
+        seat.delivery.unreadQuestionNoted = true
+        note = `open questions could not be read (${unread}), so this went out as an ordinary message; answer the question from its card if it still shows.`
+      }
+    }
+  } else if (notes) {
+    seat.delivery.unreadQuestion = null
+  }
+  paintSeat(seat)
+  recomputeSeat(seat, now)
+  seats.set(id, seat)
+  return note
+}
+
+door function sendUnconfirmed(id: string, clientMessageId: string, now: int) {
+  const found = seats.get(id)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
+  let tailPart920 = seat.tail
+  let sendsPart920 = seat.sends
+  sends.dressSend(sendsPart920, tailPart920, clientMessageId, "unconfirmed", folding(seat), now, out)
+  seat.tail = tailPart920
+  seat.sends = sendsPart920
+  recomputeSeat(seat, now)
+  paintSeat(seat)
+  seats.set(id, seat)
+}
+
+door function sendOf(id: string, clientMessageId: string): daemonShared.SeatSend | null {
+  const seat = seats.get(id)
+  return seat == null ? null : sends.sendOf(seat.sends, clientMessageId)
+}
+
+door function withdrawing(id: string, clientMessageId: string, on: bool) {
+  let seat = seats.get(id)
+  if (seat == null) {
+    return
+  }
+  let sendsPart936 = seat.sends
+  sends.markWithdrawing(sendsPart936, clientMessageId, on)
+  seat.sends = sendsPart936
+  seats.set(id, seat)
+}
+
+door function withdrawLanded(id: string, clientMessageId: string, outcome: string, now: int) {
+  const found = seats.get(id)
+  if (found == null) {
+    return
+  }
+  let seat = found
+  if (outcome == "withdrawn") {
+    let sendsPart947 = seat.sends
+    sends.withdrawn(sendsPart947, clientMessageId)
+    seat.sends = sendsPart947
+  } else if (outcome == "taken") {
+    let sendsPart949 = seat.sends
+    sends.markWithdrawing(sendsPart949, clientMessageId, false)
+    seat.sends = sendsPart949
+    let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
+    let tailPart951 = seat.tail
+    let sendsPart951 = seat.sends
+    sends.dressSend(sendsPart951, tailPart951, clientMessageId, "taken", folding(seat), now, out)
+    seat.tail = tailPart951
+    seat.sends = sendsPart951
+  } else if (outcome == "unknown") {
+    let sendsPart953 = seat.sends
+    sends.retireSendUnknownToRunner(sendsPart953, clientMessageId)
+    seat.sends = sendsPart953
+  }
+  paintSeat(seat)
+  recomputeSeat(seat, now)
+  seats.set(id, seat)
+}
+
+door function interruptPressed(id: string, now: int): Interrupted {
+  let seat = seats.get(id)
+  if (seat == null) {
+    return { pressed: false, hard: false, sent: false }
+  }
+  const running = seat.live.effective.inFlight || seat.asks.entries.length > 0
+  if (!running) {
+    return { pressed: false, hard: false, sent: false }
+  }
+  let asksPart969 = seat.asks
+  daemonAsks.dropAll(asksPart969)
+  seat.asks = asksPart969
+  let livePart970 = seat.live
+  const press = live.pressInterrupt(livePart970, now)
+  seat.live = livePart970
+  if (press == null) {
+    seat.version += 1
+    seats.set(id, seat)
+    return { pressed: true, hard: false, sent: false }
+  }
+  if (!press.hard) {
+    let tailPart977 = seat.tail
+    daemonTail.interrupted(tailPart977, seat.transcript.rows, now)
+    seat.tail = tailPart977
+    paintSeat(seat)
+  }
+  seat.version += 1
+  seats.set(id, seat)
+  return { pressed: true, hard: press.hard, sent: true }
+}
+
+door function interruptUndone(id: string, hard: bool) {
+  let seat = seats.get(id)
+  if (seat == null) {
+    return
+  }
+  let livePart990 = seat.live
+  live.undoInterrupt(livePart990, hard)
+  seat.live = livePart990
+  if (!hard) {
+    let tailPart992 = seat.tail
+    daemonTail.interruptUndone(tailPart992)
+    seat.tail = tailPart992
+  }
+  seat.version += 1
+  seats.set(id, seat)
+}
+
+door function askSettled(id: string, askId: string): bool {
+  let seat = seats.get(id)
+  if (seat == null) {
+    return false
+  }
+  let asksPart1003 = seat.asks
+  const had = daemonAsks.settleAsk(asksPart1003, askId)
+  seat.asks = asksPart1003
+  if (had) {
+    seat.version += 1
+    seats.set(id, seat)
+  }
+  return had
+}
+
+door function askPending(id: string, askId: string): bool {
+  const seat = seats.get(id)
+  return seat != null && daemonAsks.has(seat.asks, askId)
+}
+
+function interrupt(id: string, now: int): bool uses files, shell, network, clock, random, screen {
+  const pressed = interruptPressed(id, now)
+  if (!pressed.sent) {
+    return pressed.pressed
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("clientOpId", boardSeam.uuid())
+  if (pressed.hard) {
+    fields.set("hard", true)
+  }
+  const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("interrupt", id, fields), controlCarrier.RPC_TIMEOUT_MS)
+  if (!(reply.ok && controlCarrier.said(reply, "outcome") == "applied")) {
+    interruptUndone(id, pressed.hard)
+  }
+  return true
+}
+
+function answerAsk(id: string, askId: string, answer: connectorTypes.AskAnswerV1, now: int): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen {
+  if (!askPending(id, askId)) {
+    return { ok: false, detail: "no pending ask carries that id" }
+  }
+  askSettled(id, askId)
+  const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("answerAsk", id, daemonAsks.answerFields(askId, answer)), controlCarrier.RPC_TIMEOUT_MS)
+  if (!(reply.ok && controlCarrier.said(reply, "outcome") == "applied")) {
+    return { ok: false, detail: controlCarrier.saidOr(reply, "detail", controlCarrier.errorOr(reply, "the ask was already answered")) }
+  }
+  const feedback = daemonAsks.feedbackOf(answer)
+  const blocks = daemonAsks.blocksOf(answer)
+  if ((answer.kind == "allow" && feedback != "") || blocks.length > 0) {
+    daemonDelivery.deliver(id, feedback, { blocks, mode: "prompt", meta: null, named: null, notes: false }, now)
+  }
+  return { ok: true }
+}
+
+function sendWords(id: string, text: string, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
+  questionRead(id, null)
+  return daemonDelivery.deliver(id, text, { blocks: [], mode: opts.mode == "bash" ? "bash" : "prompt", meta: opts.metaFrom, named: opts.clientMessageId, notes: true, pastes: opts.pastedContents }, now)
+}
+
+function dispatchSlash(id: string, line: string, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen {
+  const trimmed = line.trim()
+  return daemonDelivery.deliver(id, trimmed.startsWith("/") ? trimmed : `/${trimmed}`, { blocks: [], mode: "prompt", meta: null, named: null, notes: false }, now)
+}
+
+function readFacts(id: string, now: int) uses files, shell {
+  const path = seatProjections.sessionFactsPath(id, null)
+  factsTaken(id, seatProjections.readSessionFacts(id, null), transcriptExists(path), completion.readWorkerMarks(id), now)
+}
+
+door function runnerIdOf(id: string): string {
+  const seat = seats.get(id)
+  return seat == null ? "" : seat.record.runnerId
+}
+
+door function modelShown(id: string, target: string, busy: bool) {
+  let seat = seats.get(id)
+  if (seat == null) {
+    return
+  }
+  let factsPart1075 = seat.facts
+  const held1075 = daemonFacts.showModel(factsPart1075, target, busy)
+  seat.facts = factsPart1075
+  if (held1075) {
+    seat.version += 1
+  }
+  seats.set(id, seat)
+}
+
+door function effortShown(id: string, level: string, busy: bool) {
+  let seat = seats.get(id)
+  if (seat == null) {
+    return
+  }
+  let factsPart1086 = seat.facts
+  const held1086 = daemonFacts.showEffort(factsPart1086, level, busy)
+  seat.facts = factsPart1086
+  if (held1086) {
+    seat.version += 1
+  }
+  seats.set(id, seat)
+}
+
+door function modeShown(id: string, mode: permissionMode.PermissionMode): seatProjections.SessionFactsV1 | null {
+  let seat = seats.get(id)
+  if (seat == null) {
+    return null
+  }
+  let factsPart1097 = seat.facts
+  const before = daemonFacts.showMode(factsPart1097, mode)
+  seat.facts = factsPart1097
+  seat.version += 1
+  seats.set(id, seat)
+  return before
+}
+
+door function modeRestored(id: string, before: seatProjections.SessionFactsV1 | null, mode: permissionMode.PermissionMode) {
+  let seat = seats.get(id)
+  if (seat == null) {
+    return
+  }
+  let factsPart1108 = seat.facts
+  daemonFacts.restoreMode(factsPart1108, before, mode)
+  seat.facts = factsPart1108
+  seat.version += 1
+  seats.set(id, seat)
+}

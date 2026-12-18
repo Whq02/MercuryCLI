@@ -1,0 +1,134 @@
+function rewind(id: string, req: connectorTypes.RewindRequestV1, now: int): connectorTypes.RewindReceiptV1 uses files, shell, network, clock, random, screen {
+  let frame: Map<string, json.Value> = new Map()
+  const restore = req.undo == true || req.filePath != null
+  frame.set("op", sessionVerbs.daemonOp(restore ? "fileRestore" : "rewind"))
+  frame.set("sessionId", id)
+  frame.set("by", "operator")
+  frame.set("userMessageId", req.userMessageId)
+  if (restore) {
+    if (req.undo == true) {
+      frame.set("action", "undo")
+    } else {
+      frame.set("action", "restore")
+      frame.set("filePath", req.filePath ?? "")
+    }
+  } else {
+    frame.set("mode", req.mode)
+  }
+  if (req.dryRun == true) {
+    frame.set("dryRun", true)
+  }
+  const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
+  if (reply.code == "ENOCONN") {
+    return { outcome: "refused", mode: req.mode, refusal: "restore-failed", detail: `the daemon is not answering \u{2014} nothing is assumed restored (${reply.error})` }
+  }
+  if (!reply.ok) {
+    if (controlCarrier.said(reply, "refusal") == "daemon-older") {
+      return { outcome: "refused", mode: req.mode, refusal: "daemon-older", detail: reply.error }
+    }
+    return { outcome: "refused", mode: req.mode, refusal: "restore-failed", detail: `${controlCarrier.errorOr(reply, "the daemon refused the rewind")} \u{2014} nothing is assumed restored` }
+  }
+  const outcome = controlCarrier.said(reply, "outcome")
+  if (outcome != "applied" && outcome != "refused" && outcome != "noop") {
+    return { outcome: "refused", mode: req.mode, refusal: "restore-failed", detail: `unexpected outcome ${controlCarrier.saidOr(reply, "outcome", "undefined")}` }
+  }
+  const refusal = controlCarrier.said(reply, "refusal")
+  const detail = controlCarrier.said(reply, "detail")
+  const code = controlCarrier.said(reply, "code")
+  let receipt: connectorTypes.RewindReceiptV1 = { outcome, mode: req.mode }
+  receipt.refusal = refusal != "" ? refusal : null
+  receipt.detail = detail != "" ? detail : null
+  receipt.dryRun = controlCarrier.yes(reply, "dryRun") ? true : null
+  receipt.code = code != "" ? code : null
+  receipt.conversation = reply.fields.get("conversation")
+  if (outcome == "applied" && receipt.conversation != null && receipt.dryRun != true) {
+    daemonConnector.beat(id, now)
+  }
+  return receipt
+}
+
+function sendAgentNote(id: string, agentId: string, text: string): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random {
+  const trimmed = text.trim()
+  if (trimmed == "" || agentId == "") {
+    return daemonShared.REFUSED_EMPTY
+  }
+  const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
+  if (!ensured.ok) {
+    return { state: "refused", detail: `${ensured.reason} \u{2014} \u{21b5} again retries` }
+  }
+  let request: Map<string, json.Value> = new Map()
+  request.set("op", sessionVerbs.daemonOp("sendWords"))
+  request.set("clientMessageId", boardSeam.uuid())
+  request.set("prompt", trimmed)
+  request.set("workspaceDir", "")
+  request.set("targetSessionId", id)
+  request.set("by", "operator")
+  request.set("mode", "task-notification")
+  request.set("agentId", agentId)
+  const reply = controlCarrier.carrierRpc(request, controlCarrier.RPC_TIMEOUT_MS)
+  if (reply.ok) {
+    return { state: "accepted" }
+  }
+  if (reply.code == "ENOCONN") {
+    return { state: "refused", detail: `the daemon was unreachable \u{2014} ${reply.error}` }
+  }
+  return { state: "refused", detail: controlCarrier.errorOr(reply, "the session did not take it") }
+}
+
+function pauseGate(id: string, paused: bool, now: int): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock, random, screen {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("paused", paused)
+  const receipt = controlCarrier.sendControlReceipt(id, "pauseGate", fields)
+  if (receipt.outcome == "applied") {
+    daemonConnector.readFacts(id, now)
+  }
+  return receipt
+}
+
+function screenCompanion(id: string, took: int[]): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  let companion: Map<string, json.Value> = new Map()
+  companion.set("took", json.parse(json.stringify(took)))
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("companion", entryCodec.value(companion))
+  return controlCarrier.sendControlReceipt(id, "screenCompanion", fields)
+}
+
+function postBoard(id: string, post: json.Value, clientOpId: string): connectorTypes.BoardPostReceiptV1 uses files, shell, network, clock {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("clientOpId", clientOpId)
+  fields.set("boardPost", post)
+  const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("postBoard", id, fields), controlCarrier.RPC_TIMEOUT_MS)
+  if (reply.code == "ENOCONN") {
+    return { ok: false, reason: `the daemon is not answering \u{2014} ${reply.error}` }
+  }
+  if (!reply.ok) {
+    return { ok: false, reason: controlCarrier.errorOr(reply, "the daemon refused the post") }
+  }
+  const detail = controlCarrier.said(reply, "detail")
+  if (!detail.startsWith("{")) {
+    return { ok: false, reason: detail != "" ? detail : `unexpected outcome ${controlCarrier.saidOr(reply, "outcome", "undefined")}` }
+  }
+  const answer = json.parse<{ ok: bool, event_id?: string, seq?: int, replay?: bool, address?: string, recipients?: string[], reason?: string, candidates?: string[] }>(detail) catch {
+    return { ok: false, reason: detail }
+  }
+  if (!answer.ok) {
+    return { ok: false, reason: answer.reason ?? "", candidates: answer.candidates }
+  }
+  return { ok: true, eventId: answer.event_id, seq: answer.seq, replay: answer.replay, address: answer.address, recipients: answer.recipients }
+}
+
+function agentVerb(id: string, action: string, agentId: string, note: string | null): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  if (agentId == "") {
+    return { outcome: "refused", detail: `${action} needs a crewmate` }
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("agentId", agentId)
+  if (note != null) {
+    fields.set("note", note)
+  }
+  return controlCarrier.sendControlReceipt(id, action == sessionVerbs.daemonAction("stopAgent") ? "stopAgent" : "resumeAgent", fields)
+}
+
+function controlVerb(id: string, key: string): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  return controlCarrier.sendEmptyDetailControl(id, key)
+}
