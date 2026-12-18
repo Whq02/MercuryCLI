@@ -218,6 +218,17 @@ function notBuilt(what: string, asked: string): centreRefs.Note {
   return { text: `${glyphs.GLYPH.failed} ${what} is not built yet \u{2014} waits for ${asked}`, kind: "fail" }
 }
 
+function ownLibrary(): string uses files, shell {
+  return mnemePaths.mnemeLibraryDir() ?? ""
+}
+
+function pendingDone(mut c: MemoryCentreView.Centre, r: mnemeCorrect.PendingCorrectResult, done: string, verb: string) {
+  c.note = r.ok ? { text: `${glyphs.GLYPH.check} ${done} \u{b7} ${centreRefs.NEXT_SESSION_WORDS}`, kind: "ok" } : { text: `${glyphs.GLYPH.failed} ${verb} ${r.code}: ${glyphs.truncateToWidth(r.message, 52)}`, kind: "fail" }
+  if (r.ok) {
+    c.detail = null
+  }
+}
+
 function runMaintenanceOf(mut c: MemoryCentreView.Centre) uses files, shell, clock, random {
   const out = mnemeMaintenance.runDueMaintenance("operator", true)
   c.note = out.ran ? { text: `${glyphs.GLYPH.check} maintenance: ${out.reason}${out.entries > 0 ? ` \u{2014} ${out.entries} entr${out.entries == 1 ? "y" : "ies"} consolidated` : ""}`, kind: "ok" } : { text: `maintenance skipped: ${out.reason}`, kind: "warn" }
@@ -259,11 +270,35 @@ function act(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want) uses file
       return
     }
     case "pin-pending": {
-      c.note = notBuilt("pinning", "sessions/mneme/mnemeCorrect")
+      pendingDone(c, mnemeCorrect.pinPendingRow(w.ts, ownLibrary(), true, clock.now()), "pinned word for word, asked for by you \u{2014} it lands pinned when it consolidates", "pin")
       return
     }
-    case "correct", "retire", "retire-pending": {
-      c.note = notBuilt(w.kind == "correct" ? "correcting" : "retiring", "sessions/mneme/mnemeCorrect")
+    case "retire-pending": {
+      pendingDone(c, mnemeCorrect.strikePendingRow(w.ts, ownLibrary(), true, clock.now()), "retired the pending fact \u{2014} struck before it consolidated", "retire")
+      return
+    }
+    case "retire": {
+      const r = mnemeCorrect.retireFact(w.seq, "operator marked no longer current", "operator", ownLibrary(), true, clock.now())
+      c.note = r.ok ? { text: `${glyphs.GLYPH.check} retired seq ${r.targetSeq} \u{2014} kept in history \u{b7} ${centreRefs.NEXT_SESSION_WORDS}`, kind: "ok" } : { text: `${glyphs.GLYPH.failed} retire ${r.code}: ${glyphs.truncateToWidth(r.message, 52)}`, kind: "fail" }
+      if (r.ok) {
+        c.detail = null
+      }
+      return
+    }
+    case "correct": {
+      if (w.seq == 0) {
+        const r = mnemeCorrect.replacePendingRow(w.ts, w.text, "operator", ownLibrary(), true, clock.now())
+        c.note = r.ok ? { text: `${glyphs.GLYPH.check} corrected the pending fact \u{2014} the old wording is struck, the new one consolidates in its place \u{b7} ${centreRefs.NEXT_SESSION_WORDS}`, kind: "ok" } : { text: `${glyphs.GLYPH.failed} correction ${r.code}: ${glyphs.truncateToWidth(r.message, 48)}`, kind: "fail" }
+        if (r.ok) {
+          c.detail = null
+        }
+        return
+      }
+      const r = mnemeCorrect.correctFact(w.seq, w.text, "operator", ownLibrary(), true, clock.now())
+      c.note = r.ok ? { text: `${glyphs.GLYPH.check} corrected seq ${r.targetSeq} \u{2192} ${r.seq} (old kept as history) \u{b7} ${centreRefs.NEXT_SESSION_WORDS}`, kind: "ok" } : { text: `${glyphs.GLYPH.failed} correction ${r.code}: ${glyphs.truncateToWidth(r.message, 48)}`, kind: "fail" }
+      if (r.ok) {
+        c.detail = null
+      }
       return
     }
   }
