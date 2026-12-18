@@ -10,48 +10,103 @@ function formatShortcut(shortcut: string): string {
   return shortcut.split("+").join(" + ")
 }
 
-function ComposerHelpMenu(availableColumns: int, system: string, dimColor: bool, fixedWidth: bool, viewedLive: bool | null, cockpitActive: bool): string[] {
+const DECK_CHIPS = ["subs N/M caps on/total", "trace N", "\u{2715}N = killed by a gate", "mcp \u{2264}X risk ceiling", "saturn \u{2014} scheduler pulse", "\u{25cf} on", "\u{25cb} off", "\u{25d0} busy", "\u{25b2} warn", "\u{2715} killed"]
+
+function chipRows(chips: string[], width: int): string[] {
+  let rows: string[] = []
+  let line = ""
+  for (const chip of chips) {
+    const joined = line == "" ? chip : `${line}   ${chip}`
+    if (line != "" && glyphs.displayWidth(joined) > width) {
+      rows.push(line)
+      line = chip
+    } else {
+      line = joined
+    }
+  }
+  if (line != "") {
+    rows.push(line)
+  }
+  return rows
+}
+
+function ComposerHelpMenu(availableColumns: int, width: int, availableRows: int, system: string, dimColor: bool, fixedWidth: bool, viewedLive: bool | null, cockpitActive: bool, strip: string, deck: bool): string[] {
   const gap = 2
+  const transcriptShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", system))
+  const tasksShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:toggleTasks", "Global", "ctrl+t", system))
+  const undoShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:undo", "Chat", "ctrl+_", system))
+  const redoShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:redo", "Chat", "ctrl+x ctrl+r", system))
+  const stashShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:stash", "Chat", "ctrl+s", system))
+  const cycleModeShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:cycleMode", "Chat", "shift+tab", system))
+  const modelPickerShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:modelPicker", "Chat", "alt+p", system))
+  const externalEditorShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:externalEditor", "Chat", "ctrl+g", system))
+  const imagePasteShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:imagePaste", "Chat", "ctrl+v", system))
   const paletteShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:commandPalette", "Global", "ctrl+x p", system))
   const fileOpenShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:fileOpen", "Global", "ctrl+x f", system))
   const contentSearchShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:contentSearch", "Global", "ctrl+x g", system))
-  const undoShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:undo", "Chat", "ctrl+_", system))
-  const redoShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:redo", "Chat", "ctrl+x ctrl+r", system))
-  const transcriptShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", system))
-  const cycleModeShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:cycleMode", "Chat", "shift+tab", system))
-  const imagePasteShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:imagePaste", "Chat", "ctrl+v", system))
-  const stashShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:stash", "Chat", "ctrl+s", system))
-  const externalEditorShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:externalEditor", "Chat", "ctrl+g", system))
-  const modelPickerShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:modelPicker", "Chat", "alt+p", system))
+  const sessionsShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("command:sessions", "Global", "ctrl+x s", system))
   const groupPrefixes = ["! for shell mode", "/ for commands", "@ for file paths"]
-  const groupChat = [viewedLive == null ? "double tap esc to clear input" : viewedLive ? "esc interrupts this crewmate" : "esc closes this view", `${cycleModeShortcut} to cycle the mode`, `${transcriptShortcut} for the transcript`, composerConfig.getNewlineInstructions()]
-  const groupGlobal = [`${paletteShortcut} for command palette`, `${fileOpenShortcut} to open a file`, `${contentSearchShortcut} to search contents`, `${undoShortcut} to undo`, `${redoShortcut} to redo`, `${imagePasteShortcut} to paste images`, `${modelPickerShortcut} to switch model`, `${stashShortcut} to stash prompt`, `${externalEditorShortcut} to edit in \$EDITOR`, "/keybindings to customize"]
+  const groupChat = [viewedLive == null ? "double tap esc to clear input" : viewedLive ? "esc interrupts this crewmate" : "esc closes this view", `${cycleModeShortcut} to cycle the mode`, `${transcriptShortcut} for the transcript`, `${tasksShortcut} to toggle tasks`, composerConfig.getNewlineInstructions()]
+  let groupGlobal: string[] = strip != "" ? [strip] : []
+  for (const row of [`${paletteShortcut} for command palette`, `${fileOpenShortcut} to open a file`, `${contentSearchShortcut} to search contents`, `${sessionsShortcut} to switch session`, `${undoShortcut} to undo`, `${redoShortcut} to redo`]) {
+    groupGlobal.push(row)
+  }
+  if (system != "windows") {
+    groupGlobal.push("ctrl + z to suspend")
+  }
+  for (const row of [`${imagePasteShortcut} to paste images`, `${modelPickerShortcut} to switch model`, `${stashShortcut} to stash prompt`, `${externalEditorShortcut} to edit in \$EDITOR`]) {
+    groupGlobal.push(row)
+  }
+  if (loadUserBindings.isKeybindingCustomizationEnabled()) {
+    groupGlobal.push("/keybindings to customize")
+  }
   const need3 = (fixedWidth ? 24 : widest(groupPrefixes)) + gap + (fixedWidth ? 35 : widest(groupChat)) + gap + widest(groupGlobal)
   const need2 = max(widest(groupPrefixes), widest(groupChat)) + gap + widest(groupGlobal)
   const colCount = availableColumns >= need3 ? 3 : (availableColumns >= need2 ? 2 : 1)
   const columnGroups = colCount == 3 ? [groupPrefixes, groupChat, groupGlobal] : (colCount == 2 ? [[...groupPrefixes, ...groupChat], groupGlobal] : [[...groupPrefixes, ...groupChat, ...groupGlobal]])
-  let height = 0
+  let hiddenRows = 0
+  let shownGroups: string[][] = []
   for (const group of columnGroups) {
+    if (group.length <= availableRows) {
+      shownGroups.push(group)
+    } else {
+      hiddenRows += group.length - (availableRows - 1)
+      shownGroups.push(group.slice(0, availableRows - 1))
+    }
+  }
+  let height = 0
+  for (const group of shownGroups) {
     height = max(height, group.length)
   }
   const look = dimColor ? ThemedText.dim() : style.plain()
+  const room = max(1, width)
   let out: string[] = []
-  if (viewedLive != null && cockpitActive) {
-    out.push(style.paint(wrap.clip(`tab \u{2192} ${crewmateWords.LEAD_ROW_NAME} \u{2192} \u{21b5} \u{b7} or click its rail row`, max(1, availableColumns), "\u{2026}"), look))
+  if (viewedLive != null) {
+    const lead = cockpitActive ? `tab \u{2192} ${crewmateWords.LEAD_ROW_NAME} \u{2192} \u{21b5} \u{b7} or click its rail row` : `${tasksShortcut} \u{2192} \u{21b5} \u{2192} ${crewmateWords.LEAD_ROW_NAME} \u{2192} \u{21b5} \u{b7} or click viewing`
+    out.push(style.paint(wrap.clip(lead, room, "\u{2026}"), look))
   }
   for (let i = 0; i < height; i += 1) {
     let line = ""
-    for (let k = 0; k < columnGroups.length; k += 1) {
-      const group = columnGroups[k]
+    for (let k = 0; k < shownGroups.length; k += 1) {
+      const group = shownGroups[k]
       const text = i < group.length ? group[i] : ""
       const wide = colCount == 3 && fixedWidth && k < 2 ? (k == 0 ? 24 : 35) : widest(group)
-      line += k == columnGroups.length - 1 ? text : glyphs.padTo(glyphs.truncateToWidth(text, wide), wide + gap)
+      line += k == shownGroups.length - 1 ? text : glyphs.padTo(glyphs.truncateToWidth(text, wide), wide + gap)
     }
-    out.push(style.paint(wrap.clip(line, max(1, availableColumns), "\u{2026}"), look))
+    out.push(style.paint(wrap.clip(line, room, "\u{2026}"), look))
   }
-  if (cockpitActive) {
+  if (hiddenRows > 0) {
+    out.push(style.paint(wrap.clip(`\u{2026} +${hiddenRows} more \u{b7} /help lists every shortcut`, room, "\u{2026}"), look))
+  }
+  if (deck) {
     out.push("")
-    out.push(style.paint(wrap.clip("tab \u{2014} focus cockpit rails \u{b7} /help \u{2014} all commands + shortcuts", max(1, availableColumns), "\u{2026}"), look))
+    out.push(style.paint("deck chips", { ...look, bold: true }))
+    for (const row of chipRows(cockpitActive ? [...DECK_CHIPS, "tab \u{2014} focus cockpit rails"] : DECK_CHIPS, room)) {
+      out.push(style.paint(row, look))
+    }
+  } else if (cockpitActive) {
+    out.push("")
+    out.push(style.paint(wrap.clip("tab \u{2014} focus cockpit rails \u{b7} /help \u{2014} all commands + shortcuts", room, "\u{2026}"), look))
   }
   return out
 }

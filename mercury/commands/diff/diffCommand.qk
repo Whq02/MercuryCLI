@@ -1,6 +1,6 @@
 function call(): processSlashCommand.Answer uses files, shell, screen {
   DiffDialog.open(null, chat.history())
-  if (!chat.popup({ ...settingsPopup.request(DiffDialog.VIEW, "", "", 999, 999), bodyOwnsEscape: true, bodyOwnsFrame: true })) {
+  if (!chat.popup({ ...settingsPopup.request(DiffDialog.VIEW, "", "", CrewViewSlot.CREW_POPUP_WIDE, 999), bodyOwnsEscape: true, bodyOwnsFrame: true, door: "crew" })) {
     chat.note("/diff opens in the chat screen.")
   }
   return "done"

@@ -36,7 +36,7 @@ function laid(s: State, facts: useComposerState.Facts, columns: int, termRows: i
   let content: string[] = []
   switch (s.tab) {
     case 0:
-      content = General.General(inner, facts.system)
+      content = General.General(inner, facts)
     case 1:
       content = helpCommands.Commands(listed, nav, s.headerFocused, "Browse default commands", "", inner)
       if (!s.headerFocused) {

@@ -137,6 +137,11 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     chat.note(command.name == "model" ? crewmateCommands.setModel(seat, args.trim()) : crewmateCommands.setEffort(seat, args.trim()))
     return "done"
   }
+  if ((command.needsConcourse ?? false) && surfaceRoute.chatOnlyBoot()) {
+    chatting.status = 1
+    const sentence = surfaceRoute.concourseOffSentence()
+    return failed(command.name, args, `The /${command.name} command opens a Session Manager surface \u{2014} ${sentence != "" ? sentence : "the Session Manager is off in this boot"}.`, chatting)
+  }
   const answer = commandCalls.call(command, args, chatting) catch (e: command.NotYet) {
     chat.note(`/${command.name} is not built yet \u{2014} waits for ${e.asked}`)
     return "done"

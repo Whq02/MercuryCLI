@@ -19,8 +19,39 @@ function stripStops(concourseOn: bool, chatPresent: bool): StripStop[] {
   return stops
 }
 
+let chatBoot = false
+
+door function markChatBoot() {
+  chatBoot = true
+}
+
+door function chatBootMarked(): bool {
+  return chatBoot
+}
+
+function chatOnlyBoot(): bool uses files, shell {
+  return chatBootMarked() || !concourseEnabled.concourseEnabled()
+}
+
+function plainWorldWhy(): string uses files, shell {
+  const on = concourseEnabled.concourseEnabled()
+  if (chatBootMarked()) {
+    return on ? "--chat" : "--chat \u{b7} Session Manager off"
+  }
+  return on ? "" : "Session Manager off"
+}
+
+function concourseWayBack(): string uses files, shell {
+  return concourseEnabled.concourseEnabled() ? `a plain \`${product.binaryName()}\` boot has it` : `\`${product.binaryName()} --concourse-on\` or /config turns it back`
+}
+
+function concourseOffSentence(): string uses files, shell {
+  const why = plainWorldWhy()
+  return why == "" ? "" : `the Session Manager is off in this boot (${why}) \u{2014} ${concourseWayBack()}`
+}
+
 function presentStripStops(chatPresent: bool): StripStop[] uses files, shell {
-  return stripStops(concourseEnabled.concourseEnabled(), chatPresent)
+  return stripStops(concourseEnabled.concourseEnabled() && !chatBootMarked(), chatPresent)
 }
 
 function stripMove(at: StripStop, dir: string, present: StripStop[]): StripMove {

@@ -67,6 +67,9 @@ const OWN: commandLine.Option[] = [
 
 function launch(given: Map<string, string[]>): Launch {
   processState.setSessionExtensions(given.get("extension") ?? [])
+  if (commandLine.on(given, "chat")) {
+    surfaceRoute.markChatBoot()
+  }
   return { given, confining: commandLine.on(given, "confine"), account: commandLine.text(given, "login"), message: commandLine.text(given, "say"), starting: false, scheduling: false, at: 0, fixed: false }
 }
 

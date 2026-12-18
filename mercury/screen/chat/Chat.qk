@@ -413,6 +413,8 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()
+  state.strip = surfaceRoute.stripKeyMapHintOf("repl", surfaceRoute.presentStripStops(true), state.system)
+  state.deck = fullscreen.isDeckPaneActive()
   state.usage = providerUsage.activeSourceUsage(selector)
   state.usageFamilies = providerUsage.providerFamilyPresences([routeLaw.declaredRouteOf(selector) ?? "unrecognised"], selector)
   return state

@@ -57,7 +57,7 @@ function fullscreenFrame(a: Args): Shown {
     const slot = CrewViewSlot.CrewViewSlot(rows, a.state, host, a.rows)
     rows = slot.rows
     raised = slot.popup
-    crewSlot = CrewViewSlot.crewPopupGeometry(host, a.rows)
+    crewSlot = CrewViewSlot.crewPopupGeometry(host, a.rows, CrewViewSlot.CREW_POPUP_WIDTH)
   } else if (a.state.composer.model) {
     const slot = ModelPickerPopupSlot.ModelPickerPopupSlot(rows, host, middle.band > 0 ? { top: 0, rows: middle.band } : null, a.rows, useMercuryTokens.tokens())
     if (slot != null) {

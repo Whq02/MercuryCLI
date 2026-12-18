@@ -39,6 +39,8 @@ type Face = {
   picker: DefaultPicker.DefaultPick | null,
   pickerZones: click.Zone[],
   overChat: bool,
+  chatBoot: bool,
+  plainWhy: string,
   landing: Landing | null
 }
 
@@ -97,7 +99,7 @@ function ansi16(rgb: int): int {
 }
 
 function composedRows(f: Face, columns: int, rows: int): rowActions.BootRow[] {
-  const base = rowActions.assembleCardRows(continueTarget(f.facts), true, { ctx: rowActions.concourseRowCtx(true, "", f.liveCount), dim: false }, "")
+  const base = rowActions.assembleCardRows(continueTarget(f.facts), true, f.chatBoot ? null : { ctx: rowActions.concourseRowCtx(true, f.plainWhy, f.liveCount), dim: false }, "")
   return rowActions.withProfilesRow(base, (more: rowActions.BootRow[]): bool => composition(f, columns, rows, 0, null, more).boxed)
 }
 
@@ -325,7 +327,7 @@ function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen, 
   if (key.name != "text" || key.ctrl || key.alt) {
     return
   }
-  if (key.text == "o") {
+  if (key.text == "o" && !f.chatBoot) {
     f.concourse = true
   } else if (key.text == "m") {
     if (f.modelDefaultDoor) {
@@ -454,6 +456,8 @@ function start(now: int, overChat: bool): Face uses files, shell, random, secret
     picker: null,
     pickerZones: [],
     overChat,
+    chatBoot: surfaceRoute.chatBootMarked(),
+    plainWhy: surfaceRoute.plainWorldWhy(),
     landing: null
   }
 }

@@ -1,11 +1,11 @@
-function General(columns: int, system: string): string[] {
+function General(columns: int, facts: useComposerState.Facts): string[] {
   let rows = [""]
   for (const line of wrap.lines("Mercury is a coding harness \u{2014} it reads your codebase, edits with your consent, and runs commands, never leaving the terminal.", max(1, columns))) {
     rows.push(line)
   }
   rows.push("")
   rows.push(style.paint("Shortcuts", { ...style.plain(), bold: true }))
-  for (const line of ComposerHelpMenu.ComposerHelpMenu(max(20, columns - 4), system, false, true, null, false)) {
+  for (const line of ComposerHelpMenu.ComposerHelpMenu(max(20, columns - 4), columns, columns, facts.system, false, true, null, !facts.compact, facts.strip, facts.deck)) {
     rows.push(line)
   }
   rows.push("")

@@ -33,6 +33,9 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       return 1
     }
   }
+  if (commandLine.on(opts, "chat")) {
+    surfaceRoute.markChatBoot()
+  }
   let named = commandLine.text(opts, "model")
   if (named != null && named != "default") {
     const matched = modelNameRoad.matchReachableModelName(named, "pass")

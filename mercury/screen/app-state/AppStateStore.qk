@@ -56,6 +56,8 @@ type AppState = {
   recent: transcriptEntries.SessionListing[] | null,
   turnEndPing: string,
   motion: motionGovernor.Motion,
+  strip: string,
+  deck: bool,
 }
 
 function getDefaultAppState(): AppState {
@@ -117,5 +119,7 @@ function getDefaultAppState(): AppState {
     recent: null,
     turnEndPing: "",
     motion: { posture: "auto", glyphs: true, reducedMotion: false },
+    strip: "",
+    deck: false,
   }
 }

@@ -55,7 +55,7 @@ door function splitViewRatio(): string {
 }
 
 function plainWorld(): bool uses files, shell {
-  return !concourseEnabled.concourseEnabled()
+  return surfaceRoute.chatOnlyBoot()
 }
 
 function splitActiveAt(cols: int, rows: int, compact: bool): bool uses files, shell {
