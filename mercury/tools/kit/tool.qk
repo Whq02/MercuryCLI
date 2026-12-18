@@ -174,3 +174,15 @@ function closestToolByName(tools: Tool[], name: string): Tool | null {
   }
   return closest
 }
+
+const OFFERED_TOOL_NAMES_SHOWN = 64
+
+function offeredToolNamesClause(offered: string[]): string {
+  const names = offered.filter(name => name != "")
+  if (names.length == 0) {
+    return ""
+  }
+  const shown = names.slice(0, OFFERED_TOOL_NAMES_SHOWN)
+  const rest = names.length - shown.length
+  return `: ${shown.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`
+}

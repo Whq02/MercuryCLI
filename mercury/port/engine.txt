@@ -145,3 +145,5 @@ src/engine/run/contextCalibration.ts -> mercury/engine/run/contextCalibration.qk
 src/engine/run/contextEpochs.ts -> mercury/engine/run/contextEpochs.qk (advanceContextEpoch's run event waits for engine/run/runCoordinator)
 src/engine/command-queue/commandQueue.ts -> mercury/engine/command-queue/commandQueue.qk (the drain takes its commands in one step, so markDraining has nothing to mark; the queue-operation record rows wait for sessions/transcripts/writer.recordQueueOperation, the consumption listeners for their subscribers)
 src/engine/user-input/processBashCommand.ts -> mercury/engine/user-input/processBashCommand.qk
+src/engine/loop/turn/modelReply.ts -> mercury/engine/loop/turn/modelReply.qk (the stream, its chant trim and Esc are agentLoop's and readStream's here; a refused call is read from the reply's call parts, so collectRefusedToolCalls has no stamped messages to gather)
+src/engine/tool-dispatch/toolNameDisplay.ts -> mercury/engine/tool-dispatch/toolNameDisplay.qk

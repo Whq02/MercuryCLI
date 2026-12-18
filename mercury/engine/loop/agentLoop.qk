@@ -13,12 +13,14 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       if (step == "end") {
         return 1
       }
-      const asking = operatorRules.tailed(request, session.rules)
+      const tailed = operatorRules.tailed(request, session.rules)
+      const override = state.maxOutputTokensOverride
+      const asking = override == null ? tailed : { ...tailed, maxOutput: override }
       const gauge = boundGauge(target, request)
-      const reply = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
-      const fault = reply.fault
+      const received = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
+      const fault = received.fault
       if (fault != null) {
-        const recovery = reply.parts.length == 0 ? makeRequest.overflowed(target, request, session, fault) : "go"
+        const recovery = received.parts.length == 0 ? makeRequest.overflowed(target, request, session, fault) : "go"
         if (recovery == "again") {
           state.stopHookActive = false
           continue
@@ -27,13 +29,13 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           return 1
         }
         let partial: dialog.Part[] = []
-        for (const part of reply.parts) {
+        for (const part of received.parts) {
           if (part.kind == "text" && part.text != "") {
             partial.push(part)
           }
         }
         if (partial.length > 0) {
-          request.history.push({ role: "assistant", parts: partial, at: clock.now(), stop: reply.stop })
+          request.history.push({ role: "assistant", parts: partial, at: clock.now(), stop: received.stop })
         }
         if (crew.halted(request.seat ?? "")) {
           request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
@@ -50,6 +52,11 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         crew.failed(session.crew, fault.message)
         return 1
       }
+      const refused = modelReply.refusalsOf(received)
+      if (refused.length > 0 && !crew.halted(request.seat ?? "") && modelReply.cutToolCallRecovered(target, request, session, state, received, refused)) {
+        continue
+      }
+      const reply = refused.length == 0 ? received : { ...received, parts: modelReply.withRefusalNotes(received.parts, refused, target.family) }
       const summaries = session.crew.name == crew.LEAD ? thinkingDisplay.takeThinkingSummaryNotice() : null
       if (summaries != null) {
         chat.warned(summaries, request.history.length)
@@ -98,7 +105,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           crew.spoken(session.crew, request.history)
           return 130
         }
-        const settled = noToolReply.noToolReply(request, session, state, reply, turnId)
+        const settled = noToolReply.noToolReply(request, session, state, reply, turnId, refused)
         if (settled.kind == "end") {
           return settled.status
         }

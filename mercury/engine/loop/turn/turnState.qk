@@ -11,6 +11,9 @@ type TurnState = {
   streamFaultRecoveryCount: int,
   streamFaultNoProgressCount: int,
   streamFaultStartedAtMs: int | null,
+  maxOutputTokensOverride: int | null,
+  cutToolCallRecoveryCount: int,
+  toolCallRefusalRecoveryCount: int,
 }
 
 function fresh(): TurnState {
@@ -27,6 +30,9 @@ function fresh(): TurnState {
     streamFaultRecoveryCount: 0,
     streamFaultNoProgressCount: 0,
     streamFaultStartedAtMs: null,
+    maxOutputTokensOverride: null,
+    cutToolCallRecoveryCount: 0,
+    toolCallRefusalRecoveryCount: 0,
   }
 }
 

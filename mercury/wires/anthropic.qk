@@ -333,7 +333,6 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       if (state.blocks[last].kind == "text") return [said("text-item-done", index, "", "", "")]
       if (state.blocks[last].kind == "tool_use") {
         const whole = state.blocks[last].pieces.join("")
-        if (whole != "" && !object(whole)) return failed(state, "protocol", "tool input must be a JSON object")
         return [said("call_stop", index, state.blocks[last].id, state.blocks[last].name, whole == "" ? "{}" : whole)]
       }
     case "message_delta":
@@ -444,7 +443,7 @@ function finish(state: Stream): dialog.Reply {
     const whole = block.pieces.join("")
     if (block.kind == "text" && whole != "") {
       reply.parts.push(dialog.text(whole))
-    } else if (block.kind == "tool_use" && sound && state.stop == "tool_use") {
+    } else if (block.kind == "tool_use" && sound && (state.stop == "tool_use" || state.stop == "max_tokens")) {
       reply.parts.push(dialog.call(block.id, block.name, whole == "" ? "{}" : whole))
     } else if (block.kind == "thinking" && sound) {
       reply.parts.push(dialog.thinking("", `{"type":"thinking","thinking":${quote(whole)},"signature":${quote(block.seal)}}`))
