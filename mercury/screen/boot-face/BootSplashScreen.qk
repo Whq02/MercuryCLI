@@ -7,6 +7,7 @@ type Landing = { kind: "new" | "open" | "quit", record: string }
 
 type Face = {
   core: splashCore.Core,
+  basic: splashCore.Core | null,
   facts: bootCardFacts.BootCardFacts,
   cardRows: rowActions.BootRow[],
   sel: int,
@@ -49,8 +50,40 @@ function compactOf(columns: int, rows: int): bool {
   return useLayoutTier.layoutChromeLive(useLayoutTier.latched(useLayoutTier.start(), columns, rows)).isCompact
 }
 
+function composed(f: Face, core: splashCore.Core, columns: int, rows: int, selected: int, glow: splashCore.Phase | null, cardRows: rowActions.BootRow[]): face.Composition {
+  return face.bootSplashCompositionOf({ isCompact: compactOf(columns, rows), composedRows: cardRows, selectedIndex: selected, core, columns, rows, modelDefaultDoor: f.modelDefaultDoor, stripHint: f.stripHint, wordGlow: glow, updateLine: null, chips: f.chips, plainWhy: "", keyMapHint: f.keyMapHint })
+}
+
+function artAlone(line: string): bool {
+  let block = false
+  for (const ch of wrap.plain(line)) {
+    const c = ch.codePointAt(0)
+    if (c >= 0x2580 && c <= 0x259f) {
+      block = true
+    } else if (ch != " ") {
+      return false
+    }
+  }
+  return block
+}
+
 function composition(f: Face, columns: int, rows: int, selected: int, glow: splashCore.Phase | null, cardRows: rowActions.BootRow[]): face.Composition {
-  return face.bootSplashCompositionOf({ isCompact: compactOf(columns, rows), composedRows: cardRows, selectedIndex: selected, core: f.core, columns, rows, modelDefaultDoor: f.modelDefaultDoor, stripHint: f.stripHint, wordGlow: glow, updateLine: null, chips: f.chips, plainWhy: "", keyMapHint: f.keyMapHint })
+  const full = composed(f, f.core, columns, rows, selected, glow, cardRows)
+  const basic = f.basic
+  if (basic == null) {
+    return full
+  }
+  const art = composed(f, basic, columns, rows, selected, glow, cardRows)
+  let placed: string[] = []
+  for (let y = 0; y < full.placed.length; y += 1) {
+    placed.push(y < art.placed.length && artAlone(full.placed[y]) && artAlone(art.placed[y]) ? art.placed[y] : full.placed[y])
+  }
+  return { ...full, placed }
+}
+
+function ansi16(rgb: int): int {
+  const index = style.basic(rgb)
+  return index < 8 ? 30 + index : 82 + index
 }
 
 function composedRows(f: Face, columns: int, rows: int): rowActions.BootRow[] {
@@ -245,6 +278,7 @@ function start(now: int): Face uses files, shell, random, secrets {
   const motion = motionGovernor.readMotion()
   return {
     core: splashCore.create(false, accent, splashCore.groundOf(useMercuryTokens.themeName())),
+    basic: depth == "basic" ? splashCore.create(true, { ...accent, t16: ansi16(accent.main), t16deep: ansi16(accent.deep), t16mid: ansi16(splashCore.mixc(accent.deep, accent.main, 0.5)) }, splashCore.groundOf(useMercuryTokens.themeName())) : null,
     facts: bootCardFacts.scanBootFaceFacts(cwd, processState.getSessionId(), now),
     cardRows: [],
     sel: 0,
