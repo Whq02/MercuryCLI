@@ -177,6 +177,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     prepared, budget: outputLimits.resolveOutputBudget(input.max_output_chars.given ? input.max_output_chars.whole : null), scrubbed: prepared.scrubbed
   }
   shellTaskState.enrol({
+    kind: "bash",
     id, command: input.command, description: input.description == "" ? input.command : input.description, seat: use.seat, toolUseId: use.id,
     frame: prepared.line, env: prepared.env, confined: false, pump: false, outputFile: output, markFile: prepared.built.cwdFilePath,
     status: "starting", backgrounded: false, notified: false, startTime: clock.now(), endTime: 0, code: 0,

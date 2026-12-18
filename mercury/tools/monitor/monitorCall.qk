@@ -85,6 +85,7 @@ function monitorCall(given: json.Value, toolUseId: string, seat: string, route: 
   }
   const now = clock.now()
   shellTaskState.enrol({
+    kind: "monitor",
     id, command, description, seat, toolUseId,
     frame, env, confined, pump: true, outputFile, markFile,
     status: "starting", backgrounded: true, notified: false, startTime: now, endTime: 0, code: 0,

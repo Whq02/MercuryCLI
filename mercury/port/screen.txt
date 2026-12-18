@@ -1061,3 +1061,9 @@ src/screen/chat/submit/screenCommand.ts -> mercury/screen/chat/Chat.qk (folded: 
 src/screen/chat/submit/dialogCommand.ts -> mercury/screen/chat/Chat.qk (folded: a dialog command opens its popup in the window and its result is drawn as a receipt or a notice; missing: a second dialog command queued behind the open one (`/x queued — runs when /y settles`), `had nothing to show`, and the line held behind a sign-in wall resent after /logins or /model, see useAuthWallHold)
 
 src/screen/chat/useAuthWallHold.ts -> mercury/screen/chat/useAuthWallHold.qk (the hold is door memory; Chat.qk reads it after each turn, the hosted mirror on each change; /logins closing and the /model order once its picker is closed send it again; the sign-in refresh re-reads the global config, since ours keeps no token cache to clear)
+src/screen/cockpit-gauges/helm-lanes-model/sections.ts -> mercury/screen/cockpit-gauges/helm-lanes-model/helmLanesModelSections.qk
+src/screen/cockpit-gauges/helm-lanes-model/types.ts -> mercury/screen/cockpit-gauges/helm-lanes-model/helmLanesModelTypes.qk (the crew rows come from the board's seats, today's from the crew ledger)
+src/screen/select/popup-list.tsx -> mercury/screen/select/popupList.qk (the page owners and the measured scroll viewport are React's: ours pages the rows it is handed)
+src/screen/select/index.ts -> mercury/screen/select/Select.qk (folded: re-exports)
+src/screen/chat/computerPilot.ts -> mercury/screen/chat/computerPilot.qk (the pilot's state is door memory driven by the window's tick in place of a class with subscriptions)
+src/screen/chat/useComputerPilot.ts -> mercury/screen/chat/useComputerPilot.qk (a settings change is seen on the tick, where today's subscribes to the change detector)
