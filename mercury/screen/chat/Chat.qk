@@ -36,7 +36,9 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     sessionScheduleBridge.registerLocalWakeSink()
     resumeFoldToasts(clock.now())
     ensureDaemon.ensureAtBoot()
+    const receipts = useSeatReceipts.useSeatReceipts()
     const status = shown(allowCommands, chatting, opening)
+    seatReceipts.unsubscribeSeatReceipts(receipts)
     useChatSession.left(record, chatting.kept.status)
     crew.leave()
     if (!hosted) {
