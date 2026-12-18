@@ -1,0 +1,4 @@
+const EVAL_IDLE_TTL_MS = 900000
+const EVAL_KEPT_CALLS = 500
+
+type EvalBridgeCall = { tool: string, target: string, outcome: "ok" | "error" | "refused" | "cut", ms: int }

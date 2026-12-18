@@ -60,3 +60,18 @@ src/tools/monitor/MonitorTool.ts -> mercury/tools/monitor/MonitorTool.qk
 src/tools/monitor/call.ts -> mercury/tools/monitor/monitorCall.qk
 src/tools/monitor/watchMailbox.ts -> mercury/tools/monitor/watchMailbox.qk
 src/tools/monitor/laneWall.ts -> mercury/tools/monitor/laneWall.qk (the Anthropic window; no other road here says when its window closes)
+src/tools/eval/call.ts -> mercury/codemode.qk (folded)
+src/tools/engines/eval-kernels/evalBridge.ts -> mercury/tools/engines/eval-kernels/evalBridge.qk
+src/tools/engines/eval-kernels/oneShotCompletion.ts -> mercury/tools/engines/eval-kernels/evalBridge.qk (folded)
+src/tools/engines/eval-kernels/contracts.ts -> mercury/tools/engines/eval-kernels/evalContracts.qk
+src/tools/engines/eval-kernels/kernelManager.ts -> mercury/tools/engines/eval-kernels/kernelManager.qk
+src/tools/engines/eval-kernels/jsonExtract.ts -> mercury/tools/engines/eval-kernels/jsonExtract.qk
+src/tools/engines/eval-kernels/protocol.ts -> mercury/codemode.qk (folded)
+src/tools/engines/eval-kernels/outputSink.ts -> mercury/codemode.qk (folded)
+src/tools/engines/eval-kernels/pyRunnerSource.ts -> mercury/tools/engines/eval-kernels/qkRunnerSource.qk (folded: code mode's language is Quicksilver here)
+src/tools/engines/eval-kernels/jsRunnerSource.ts -> mercury/tools/engines/eval-kernels/qkRunnerSource.qk (folded: code mode's language is Quicksilver here)
+src/tools/engines/eval-kernels/jsCellTransform.ts -> not needed: code mode's language is Quicksilver here
+src/tools/engines/eval-kernels/jsKernelWords.ts -> not needed: code mode's language is Quicksilver here
+src/tools/engines/eval-kernels/procKernel.ts -> not needed: code mode's language is Quicksilver here
+src/tools/engines/eval-kernels/kernelEnv.ts -> not needed: code mode's language is Quicksilver here
+src/tools/engines/eval-kernels/bridgeProgress.ts -> not needed: code mode's language is Quicksilver here

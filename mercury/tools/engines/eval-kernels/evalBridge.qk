@@ -1,0 +1,273 @@
+const IMAGE_NOTE = "[image result — view it in the transcript; binary does not cross the bridge]"
+
+type Bridge = { use: tool.Use, cwd: string, made: evalContracts.EvalBridgeCall[] }
+
+type Answer = { ok: bool, value: json.Value, error: string, errorKind: string, code: int | null }
+
+function answered(value: json.Value): Answer {
+  return { ok: true, value, error: "", errorKind: "", code: null }
+}
+
+function refused(error: string, errorKind: string): Answer {
+  return { ok: false, value: null, error, errorKind, code: null }
+}
+
+function replyLine(a: Answer): string {
+  let m: Map<string, json.Value> = new Map()
+  m.set("ok", a.ok)
+  if (a.ok) {
+    m.set("value", a.value)
+  } else {
+    m.set("error", a.error)
+    m.set("errorKind", a.errorKind == "" ? "error" : a.errorKind)
+  }
+  return json.stringify(m)
+}
+
+function field(m: Map<string, json.Value>, key: string): json.Value {
+  return m.get(key)
+}
+
+function textField(m: Map<string, json.Value>, key: string): string | null {
+  const v = m.get(key)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function unwrapToolUseError(text: string): string {
+  const open = prompts.TOOL_USE_ERROR_OPEN
+  const close = prompts.TOOL_USE_ERROR_CLOSE
+  const trimmed = text.trim()
+  if (trimmed.startsWith(open) && trimmed.endsWith(close)) {
+    return trimmed.slice(open.length, trimmed.length - close.length)
+  }
+  return text
+}
+
+function callTargetOf(input: json.Value): string {
+  let target = ""
+  if (input != null && input.kind == "map") {
+    for (const key of ["file_path", "path", "notebook_path", "command", "pattern", "url", "query", "name"]) {
+      const v = input.map.get(key)
+      if (v != null && v.kind == "string" && v.string != "") {
+        target = v.string
+        break
+      }
+    }
+  }
+  if (target == "") {
+    target = json.stringify(input)
+  }
+  let out = ""
+  let blank = false
+  for (const c of target.trim()) {
+    const space = c == " " || c == "\t" || c == "\n" || c == "\r"
+    if (space) {
+      if (!blank) {
+        out += " "
+      }
+      blank = true
+    } else {
+      out += c
+      blank = false
+    }
+  }
+  return out.slice(0, 160)
+}
+
+function shellCode(text: string, failed: bool): int | null {
+  if (!failed) {
+    return 0
+  }
+  const mark = "Exited with code "
+  const at = text.lastIndexOf(mark)
+  if (at < 0) {
+    return null
+  }
+  let digits = ""
+  for (const c of text.slice(at + mark.length)) {
+    if (c < "0" || c > "9") {
+      break
+    }
+    digits += c
+  }
+  return int(digits)
+}
+
+function shellOutput(text: string, code: int): string {
+  let body = unwrapToolUseError(text)
+  const trailer = `\n\nExited with code ${code}`
+  if (body.endsWith(trailer)) {
+    body = body.slice(0, body.length - trailer.length)
+  }
+  if (body.startsWith("Shell command failed")) {
+    const nl = body.indexOf("\n")
+    body = nl < 0 ? "" : body.slice(nl + 1)
+  }
+  return body
+}
+
+function reenterTool(mut b: Bridge, name: string, input: json.Value): Answer uses files, shell, screen, network, clock, random, secrets {
+  if (name == "quick") {
+    return refused("quick cannot re-enter itself — run the code in this program instead", "error")
+  }
+  let hex = ""
+  for (const byte of random.bytes(12)) {
+    hex += "0123456789abcdef"[byte >> 4]
+    hex += "0123456789abcdef"[byte & 15]
+  }
+  const target = callTargetOf(input)
+  const began = clock.now()
+  if (!b.use.offered.includes(name)) {
+    b.made.push({ tool: name, target, outcome: "error", ms: 0 })
+    return refused(prompts.UNKNOWN_TOOL, "error")
+  }
+  chat.told(b.use.seat, `> quick: ${name}`)
+  const result = tools.invoke(dialog.call(`evalb_${hex}`, name, json.stringify(input)), b.use.seat, b.use.allowed, b.use.target, b.use.offered)
+  let text = ""
+  let failed = true
+  if (result.kind == "result") {
+    text = result.text
+    failed = result.failed
+  }
+  const ms = clock.now() - began
+  const refusedCall = failed && (text == prompts.REFUSED || text == prompts.NO_TERMINAL)
+  b.made.push({ tool: name, target, outcome: !failed ? "ok" : refusedCall ? "refused" : "error", ms })
+  if (name == "Bash") {
+    const code = shellCode(text, failed)
+    if (code != null) {
+      let value: Map<string, json.Value> = new Map()
+      value.set("code", code)
+      value.set("stdout", shellOutput(text, code))
+      value.set("stderr", "")
+      return answered(value)
+    }
+  }
+  if (failed) {
+    const said = unwrapToolUseError(text)
+    return refused(said == "" ? `the ${name} call failed` : said, refusedCall ? "permission" : "error")
+  }
+  return answered(text)
+}
+
+function withSchema(prompt: string, options: Map<string, json.Value>, lead: string): string {
+  const schema = options.get("schema")
+  if (schema == null) {
+    return prompt
+  }
+  return `${prompt}\n\n${lead}\n${json.stringify(schema)}`
+}
+
+function applySchemaToReply(text: string, options: Map<string, json.Value>, strict: bool): Answer {
+  const schema = options.get("schema")
+  if (schema == null) {
+    return answered(text)
+  }
+  const parsed = jsonExtract.extractJsonValue(text)
+  if (!parsed.ok) {
+    return strict ? refused(`schema requested but ${parsed.error}`, "error") : answered(text)
+  }
+  const issues = toolErrors.check("reply", json.stringify(schema), parsed.value)
+  if (issues != "") {
+    return strict ? refused(`the reply failed schema validation — ${issues}`, "error") : answered(json.stringify(parsed.value))
+  }
+  return answered(json.stringify(parsed.value))
+}
+
+function optionsOf(payload: Map<string, json.Value>): Map<string, json.Value> {
+  const options = payload.get("options")
+  if (options != null && options.kind == "map") {
+    return options.map
+  }
+  return new Map()
+}
+
+function boolOption(options: Map<string, json.Value>, key: string, otherwise: bool): bool {
+  const v = options.get(key)
+  return v != null && v.kind == "bool" ? v.bool : otherwise
+}
+
+function agent(mut b: Bridge, payload: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
+  const prompt = textField(payload, "prompt") ?? ""
+  if (prompt == "") {
+    return refused("bad agent payload: prompt must be a non-empty string", "error")
+  }
+  const options = optionsOf(payload)
+  const strict = boolOption(options, "strict", true)
+  const label = textField(options, "label") ?? prompt.slice(0, 40)
+  let input: Map<string, json.Value> = new Map()
+  input.set("description", label.slice(0, 60))
+  input.set("prompt", withSchema(prompt, options, "Your FINAL message must be exactly one JSON value matching this JSON Schema — no prose around it:"))
+  const agentType = textField(options, "agentType")
+  if (agentType != null && agentType != "") {
+    input.set("crewmate_type", agentType)
+  }
+  if (boolOption(options, "worktree", false)) {
+    input.set("isolation", "worktree")
+  }
+  const answer = reenterTool(b, crewmate.CREWMATE_TOOL_NAME, input)
+  if (!answer.ok) {
+    return answer
+  }
+  const value = answer.value
+  return applySchemaToReply(value != null && value.kind == "string" ? value.string : json.stringify(value), options, strict)
+}
+
+function completion(b: Bridge, payload: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
+  const prompt = textField(payload, "prompt") ?? ""
+  if (prompt == "") {
+    return refused("bad completion payload: prompt must be a non-empty string", "error")
+  }
+  const options = optionsOf(payload)
+  let target = b.use.target
+  const model = textField(options, "model")
+  if (model != null && model != "") {
+    const picked = route.pick(model)
+    if (picked == null) {
+      return refused(`unknown model ${model}`, "error")
+    }
+    target = picked
+  } else if (textField(options, "tier") == "fast") {
+    return refused("tier 'fast' is not built here yet: it waits for models/catalogue/utilityModel", "error")
+  }
+  const system = textField(options, "system")
+  const asked = withSchema(prompt, options, "Answer with exactly one JSON value matching this JSON Schema — no prose around it:")
+  const request: dialog.Request = { model: target.model, systemPrompt: system == null ? [] : [system], history: [{ role: "user", parts: [dialog.text(asked)] }], tools: [], maxOutput: 0, effort: "", querySource: "eval_completion", enablePromptCaching: false }
+  const reply = sideQuestion.sent(target, request)
+  const fault = reply.fault
+  const text = sideQuestion.textOf(reply).trim()
+  if (fault != null && text == "") {
+    return refused(fault.message.trim() == "" ? "the provider refused the completion" : fault.message.trim(), "error")
+  }
+  if (text == "") {
+    return refused("the completion returned no text (is a provider signed in for this model?)", "error")
+  }
+  return applySchemaToReply(text, options, true)
+}
+
+function serve(mut b: Bridge, kind: string, payload: json.Value): string uses files, shell, screen, network, clock, random, secrets {
+  if (payload == null || payload.kind != "map") {
+    return replyLine(refused(`bad ${kind} payload: expected an object`, "error"))
+  }
+  const p = payload.map
+  switch (kind) {
+    case "tool": {
+      const name = textField(p, "name")
+      if (name == null) {
+        return replyLine(refused("bad tool payload: name must be a string", "error"))
+      }
+      const input = field(p, "input")
+      return replyLine(reenterTool(b, name, input == null ? new Map() : input))
+    }
+    case "agent":
+      return replyLine(agent(b, p))
+    case "completion":
+      return replyLine(completion(b, p))
+    case "keep.get":
+      return replyLine(answered(kernelManager.keepGet(b.use.seat, b.cwd, textField(p, "name") ?? "", clock.now())))
+    case "keep.set": {
+      kernelManager.keepSet(b.use.seat, b.cwd, textField(p, "name") ?? "", field(p, "value"), clock.now())
+      return replyLine(answered(null))
+    }
+  }
+  return replyLine(refused(`unknown bridge request ${kind}`, "error"))
+}

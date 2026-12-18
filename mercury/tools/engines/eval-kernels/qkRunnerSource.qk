@@ -1,0 +1,141 @@
+const HELPERS = ["call", "attempt", "invoke", "ask", "text", "TOKEN", "Failed", "Attempt", "Shell"]
+
+const RESERVED = ["if", "else", "while", "for", "of", "switch", "case", "default", "break", "continue", "return", "function", "type", "const", "let", "mut", "uses", "needs", "fails", "fail", "try", "catch", "new", "spawn", "await", "arena", "true", "false", "null", "none", "fn", "number", "duration", "boolean", "undefined"]
+
+function callable(name: string): bool {
+  if (name == "" || HELPERS.includes(name) || RESERVED.includes(name)) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name[i]
+    const letter = (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c == "_"
+    if (!letter && (i == 0 || c < "0" || c > "9")) {
+      return false
+    }
+  }
+  return true
+}
+
+function toolSource(token: string, names: string[]): string {
+  let lines = [
+    `const TOKEN = ${json.stringify(token)}`,
+    "",
+    "failure Failed { kind: string, name: string, message: string }",
+    "",
+    "type Attempt = { ok: bool, value: string, error: Failed | null }",
+    "",
+    "type Shell = { code: int | null, stdout: string, stderr: string }",
+    "",
+    "function field(m: Map<string, json.Value>, key: string): string {",
+    "  const v = m.get(key)",
+    "  return v != null && v.kind == \"string\" ? v.string : \"\"",
+    "}",
+    "",
+    "function ask(kind: string, payload: json.Value): json.Value uses screen fails Failed {",
+    "  let frame: Map<string, json.Value> = new Map()",
+    "  frame.set(\"kind\", kind)",
+    "  frame.set(\"payload\", payload)",
+    "  screen.print(`\\u{1e}${TOKEN} ${json.stringify(frame)}`)",
+    "  const line = screen.readLine()",
+    "  if (line == null) {",
+    "    fail Failed { kind: \"cancelled\", name: \"BridgeClosed\", message: \"mercury closed the bridge\" }",
+    "  }",
+    "  let reply: json.Value = null",
+    "  try {",
+    "    reply = json.parse(line)",
+    "  } catch (e: json.BadJson) {",
+    "    fail Failed { kind: \"error\", name: \"BridgeError\", message: \"mercury answered with unreadable JSON\" }",
+    "  }",
+    "  if (reply == null || reply.kind != \"map\") {",
+    "    fail Failed { kind: \"error\", name: \"BridgeError\", message: \"mercury answered with no object\" }",
+    "  }",
+    "  const ok = reply.map.get(\"ok\")",
+    "  if (ok != null && ok.kind == \"bool\" && ok.bool) {",
+    "    return reply.map.get(\"value\")",
+    "  }",
+    "  const errorKind = field(reply.map, \"errorKind\")",
+    "  fail Failed { kind: errorKind == \"\" ? \"error\" : errorKind, name: field(reply.map, \"name\"), message: field(reply.map, \"error\") }",
+    "}",
+    "",
+    "function text(value: json.Value): string {",
+    "  return value != null && value.kind == \"string\" ? value.string : json.stringify(value)",
+    "}",
+    "",
+    "function invoke(name: string, input: json.Value): json.Value uses screen fails Failed {",
+    "  let payload: Map<string, json.Value> = new Map()",
+    "  payload.set(\"name\", name)",
+    "  payload.set(\"input\", input)",
+    "  return ask(\"tool\", payload)",
+    "}",
+    "",
+    "function call(name: string, input: json.Value): string uses screen fails Failed {",
+    "  return text(invoke(name, input))",
+    "}",
+    "",
+    "function attempt(name: string, input: json.Value): Attempt uses screen {",
+    "  try {",
+    "    return { ok: true, value: call(name, input), error: null }",
+    "  } catch (e: Failed) {",
+    "    return { ok: false, value: \"\", error: e }",
+    "  }",
+    "}"
+  ]
+  for (const name of names) {
+    if (!callable(name)) {
+      continue
+    }
+    lines.push("")
+    if (name == "Bash") {
+      lines.push("function Bash(input: json.Value): Shell uses screen fails Failed {")
+      lines.push("  const value = invoke(\"Bash\", input)")
+      lines.push("  if (value == null || value.kind != \"map\") {")
+      lines.push("    return { code: null, stdout: text(value), stderr: \"\" }")
+      lines.push("  }")
+      lines.push("  const code = value.map.get(\"code\")")
+      lines.push("  return { code: code != null && code.kind == \"int\" ? code.int : null, stdout: field(value.map, \"stdout\"), stderr: field(value.map, \"stderr\") }")
+      lines.push("}")
+    } else {
+      lines.push(`function ${name}(input: json.Value): string uses screen fails Failed {`)
+      lines.push(`  return call(${json.stringify(name)}, input)`)
+      lines.push("}")
+    }
+  }
+  return lines.join("\n") + "\n"
+}
+
+function askingSource(kind: string): string {
+  return [
+    `function run(prompt: string, options: json.Value): string uses screen fails tool.Failed {`,
+    "  let payload: Map<string, json.Value> = new Map()",
+    "  payload.set(\"prompt\", prompt)",
+    "  payload.set(\"options\", options)",
+    `  return tool.text(tool.ask(${json.stringify(kind)}, payload))`,
+    "}"
+  ].join("\n") + "\n"
+}
+
+function keepSource(): string {
+  return [
+    "function get(name: string): json.Value uses screen fails tool.Failed {",
+    "  let payload: Map<string, json.Value> = new Map()",
+    "  payload.set(\"name\", name)",
+    "  return tool.ask(\"keep.get\", payload)",
+    "}",
+    "",
+    "function set(name: string, value: json.Value) uses screen fails tool.Failed {",
+    "  let payload: Map<string, json.Value> = new Map()",
+    "  payload.set(\"name\", name)",
+    "  payload.set(\"value\", value)",
+    "  tool.ask(\"keep.set\", payload)",
+    "}"
+  ].join("\n") + "\n"
+}
+
+function helperSources(token: string, names: string[]): Map<string, string> {
+  let given: Map<string, string> = new Map()
+  given.set("tool.qk", toolSource(token, names))
+  given.set("agent.qk", askingSource("agent"))
+  given.set("completion.qk", askingSource("completion"))
+  given.set("keep.qk", keepSource())
+  return given
+}

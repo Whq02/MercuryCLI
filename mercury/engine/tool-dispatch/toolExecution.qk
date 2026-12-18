@@ -88,8 +88,8 @@ door function prompt(command: string, allowed: bool, system: string, seat: strin
   return ""
 }
 
-door function quick(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock {
-  return codemode.call(use.id, given, confined())
+door function quick(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  return codemode.call(use.id, given, confined(), { ...use, allowed: liveAllowed(use.allowed, use.seat) })
 }
 
 function visible(command: string): string {

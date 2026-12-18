@@ -1,8 +1,10 @@
 const HANDED = ["screen", "clock", "random", "files", "shell", "network"]
 
-const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION, schema: prompts.quickSchema(tools.LONGEST), call: toolExecution.quick }
+const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION, schema: prompts.QUICK_SCHEMA, call: toolExecution.quick }
 
-function call(id: string, given: json.Value, confined: bool): dialog.Part uses files, shell, clock {
+const GLANCE = 100
+
+function call(id: string, given: json.Value, confined: bool, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const order = tools.order(given, "program") catch (e) {
     return dialog.result(id, e.why, true)
   }
@@ -12,36 +14,97 @@ function call(id: string, given: json.Value, confined: bool): dialog.Part uses f
   }
   const target = targets.limited(host, memoryLimit.built())
   const image = `.quick-${clock.ticks()}${target.system == "windows" ? ".exe" : ""}`
-  const refusal = make(image, order.command, target) catch (e) {
+  let token = ""
+  for (const byte of random.bytes(16)) {
+    token += "0123456789abcdef"[byte >> 4]
+    token += "0123456789abcdef"[byte & 15]
+  }
+  const refusal = make(image, order.command, target, qkRunnerSource.helperSources(token, use.offered)) catch (e) {
     return dialog.result(id, prompts.notBuilt(e.path), true)
   }
   if (refusal != "") {
     return dialog.result(id, tools.cut(refusal), true)
   }
   const path = target.system == "windows" ? image : `./${image}`
-  if (target.system == "macos" && !confined) {
-    return launch(id, path, order.limit)
-  }
-  const answer = tools.execute(id, { command: path, limit: order.limit }, confined, "")
-  discard(image)
-  return answer
+  return launch(id, image, path, target.system == "macos" && !confined, confined, order.limit, token, use)
 }
 
-door function launch(id: string, image: string, limit: int): dialog.Part uses files, shell {
-  const child = shell.image(image) catch (e) {
+door function launch(id: string, image: string, path: string, direct: bool, confined: bool, limit: int, token: string, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  let child = -1
+  try {
+    child = direct ? shell.image(path) : shell.start(path, { confine: confined })
+  } catch (e: shell.NotStarted) {
     discard(image)
     return dialog.result(id, prompts.NOT_STARTED, true)
   }
-  discard(image)
-  try {
-    return tools.output(id, shell.wait(child, limit))
-  } catch (e: shell.TimedOut) {
-    shell.stop(child)
-    return dialog.result(id, prompts.stoppedAfter(limit), true)
-  } catch (e: shell.Closed) {
-    shell.stop(child)
-    return dialog.result(id, prompts.NOT_STARTED, true)
+  if (direct) {
+    discard(image)
   }
+  let bridge: evalBridge.Bridge = { use, cwd: filesCwd.getCwd(use.seat), made: [] }
+  const mark = `\u{1e}${token} `
+  let pending = ""
+  let out: string[] = []
+  let err: string[] = []
+  let code = -1
+  let deadline = clock.now() + limit
+  while (code == -1) {
+    try {
+      const seen = shell.read(child, GLANCE)
+      err.push(seen.stderr)
+      pending += seen.stdout
+      let nl = pending.indexOf("\n")
+      while (nl >= 0) {
+        const line = pending.slice(0, nl)
+        pending = pending.slice(nl + 1)
+        if (line.startsWith(mark)) {
+          const began = clock.now()
+          let reply = ""
+          try {
+            const frame = json.parse(line.slice(mark.length))
+            if (frame != null && frame.kind == "map") {
+              const kind = frame.map.get("kind")
+              reply = evalBridge.serve(bridge, kind != null && kind.kind == "string" ? kind.string : "", frame.map.get("payload"))
+            }
+          } catch (e: json.BadJson) {
+            reply = evalBridge.replyLine(evalBridge.refused("the bridge frame was not JSON", "error"))
+          }
+          deadline += clock.now() - began
+          try {
+            shell.write(child, `${reply}\n`)
+          } catch (e: shell.Closed) {
+          }
+        } else {
+          out.push(`${line}\n`)
+        }
+        nl = pending.indexOf("\n")
+      }
+      code = seen.code
+    } catch (e: shell.TimedOut) {
+      const halted = crew.halted(use.seat)
+      if (halted || clock.now() >= deadline) {
+        shell.stop(child)
+        if (!halted) {
+          if (!direct) {
+            discard(image)
+          }
+          return dialog.result(id, prompts.stoppedAfter(limit), true)
+        }
+        code = 137
+      }
+    } catch (e: shell.Closed) {
+      if (!direct) {
+        discard(image)
+      }
+      return dialog.result(id, prompts.NOT_STARTED, true)
+    }
+  }
+  if (!direct) {
+    discard(image)
+  }
+  out.push(pending)
+  const calls = bridge.made.length
+  const text = prompts.output(code, out.join(""), err.join("")) + (calls > 0 ? `\n${prompts.bridgeToolsNote(calls)}` : "")
+  return dialog.result(id, tools.cut(text), code != 0)
 }
 
 function discard(image: string) uses files {
@@ -51,10 +114,16 @@ function discard(image: string) uses files {
   }
 }
 
-function make(image: string, text: string, target: schema.Target): string uses files, clock fails NotFound | Denied {
-  let given: Map<string, string> = new Map()
+function make(image: string, text: string, target: schema.Target, helpers: Map<string, string>): string uses files, clock fails NotFound | Denied {
+  let given: Map<string, string> = helpers
   given.set("main.qk", text)
-  const built = build.program(["main.qk"], given, target, files.runtime(), false, false, false, false, times.start(false))
+  let sources = ["main.qk"]
+  for (const name of helpers.keys()) {
+    if (name != "main.qk") {
+      sources.push(name)
+    }
+  }
+  const built = build.program(sources, given, target, files.runtime(), false, false, false, false, times.start(false))
   if (built.lacks != "" && build.fromTree(built.lacks) && !HANDED.includes(built.lacks)) {
     return refused(built.lacks)
   }

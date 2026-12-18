@@ -1,0 +1,38 @@
+type Kept = { values: Map<string, json.Value>, usedAt: int }
+
+let kept: Map<string, Kept> = new Map()
+
+door function keepGet(owner: string, cwd: string, name: string, now: int): json.Value {
+  sweep(kept, now)
+  const key = `${owner}\u{0}${cwd}`
+  const held = kept.get(key)
+  if (held == null) {
+    return null
+  }
+  kept.set(key, { values: held.values, usedAt: now })
+  return held.values.get(name)
+}
+
+door function keepSet(owner: string, cwd: string, name: string, value: json.Value, now: int) {
+  sweep(kept, now)
+  const key = `${owner}\u{0}${cwd}`
+  let values: Map<string, json.Value> = new Map()
+  const held = kept.get(key)
+  if (held != null) {
+    values = held.values
+  }
+  values.set(name, value)
+  kept.set(key, { values, usedAt: now })
+}
+
+function sweep(mut all: Map<string, Kept>, now: int) {
+  let gone: string[] = []
+  for (const [key, held] of all) {
+    if (now - held.usedAt >= evalContracts.EVAL_IDLE_TTL_MS) {
+      gone.push(key)
+    }
+  }
+  for (const key of gone) {
+    all.delete(key)
+  }
+}

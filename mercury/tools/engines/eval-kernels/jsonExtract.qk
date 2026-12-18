@@ -1,0 +1,86 @@
+type Extracted = { ok: bool, value: json.Value, error: string }
+
+function tryParse(text: string): Extracted {
+  try {
+    return { ok: true, value: json.parse(text), error: "" }
+  } catch (e: json.BadJson) {
+    return { ok: false, value: null, error: `SyntaxError: Unexpected token at position ${e.at}` }
+  }
+}
+
+function fenced(text: string): string | null {
+  let at = text.indexOf("```")
+  while (at >= 0) {
+    let body = at + 3
+    if (text.startsWith("json", body)) {
+      body += 4
+    }
+    while (body < text.length && (text[body] == " " || text[body] == "\t" || text[body] == "\r")) {
+      body += 1
+    }
+    if (body < text.length && text[body] == "\n") {
+      const close = text.indexOf("```", body + 1)
+      if (close < 0) {
+        return null
+      }
+      let end = close
+      while (end > body && (text[end - 1] == " " || text[end - 1] == "\t")) {
+        end -= 1
+      }
+      if (end > body && text[end - 1] == "\n") {
+        return text.slice(body + 1, end - 1)
+      }
+    }
+    at = text.indexOf("```", at + 3)
+  }
+  return null
+}
+
+function extractJsonValue(text: string): Extracted {
+  const direct = tryParse(text.trim())
+  if (direct.ok) {
+    return direct
+  }
+  const inner = fenced(text)
+  if (inner != null && inner.trim() != "") {
+    const parsed = tryParse(inner.trim())
+    if (parsed.ok) {
+      return parsed
+    }
+  }
+  for (const open of ["{", "["]) {
+    const start = text.indexOf(open)
+    if (start < 0) {
+      continue
+    }
+    const close = open == "{" ? "}" : "]"
+    let depth = 0
+    let inString = false
+    for (let i = start; i < text.length; i += 1) {
+      const c = text[i]
+      if (inString) {
+        if (c == "\\") {
+          i += 1
+        } else if (c == "\"") {
+          inString = false
+        }
+        continue
+      }
+      if (c == "\"") {
+        inString = true
+      } else if (c == open) {
+        depth += 1
+      } else if (c == close) {
+        depth -= 1
+        if (depth == 0) {
+          const candidate = tryParse(text.slice(start, i + 1))
+          if (candidate.ok) {
+            return candidate
+          }
+          break
+        }
+      }
+    }
+  }
+  return { ok: false, value: null, error: "no parsable JSON value found in the reply" }
+}
