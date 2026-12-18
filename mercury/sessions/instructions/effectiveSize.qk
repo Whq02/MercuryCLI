@@ -1,0 +1,73 @@
+const PROJECT_INSTRUCTION_TRIM_LINE_THRESHOLD = 400
+
+type TrimChipSnapshot = { armed: bool, effectiveLines: int, guide: string }
+
+type Measured = { generation: int, snapshot: TrimChipSnapshot }
+
+let measured: Measured | null = null
+
+function entryBasenamesByRank(): string[] {
+  return [nativeSource.NATIVE_INSTRUCTION_FILE_NAMES[0], compositionOrder.SHARED_INSTRUCTION_FILE, nativeSource.NATIVE_INSTRUCTION_FILE_NAMES[1]]
+}
+
+function basename(path: string): string {
+  const slash = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  return path.slice(slash + 1)
+}
+
+function projectLike(file: instructionContracts.InstructionSourceEntry): bool {
+  return file.type == "Project" || file.type == "Local"
+}
+
+function measuredGuideName(found: instructionContracts.InstructionSourceEntry[]): string {
+  let entries: string[] = []
+  for (const file of found) {
+    if (projectLike(file) && file.content.trim() != "") {
+      entries.push(basename(file.path))
+    }
+  }
+  const ranked = entryBasenamesByRank()
+  for (const name of ranked) {
+    if (entries.includes(name)) {
+      return name
+    }
+  }
+  return ranked[0]
+}
+
+function measureEffectiveProjectInstructionLines(found: instructionContracts.InstructionSourceEntry[]): int {
+  const entries = entryBasenamesByRank()
+  let lines = 0
+  for (const file of found) {
+    if (!projectLike(file) || (!entries.includes(basename(file.path)) && file.parent == null)) {
+      continue
+    }
+    const content = file.content.trim()
+    if (content != "") {
+      lines += content.split("\n").length
+    }
+  }
+  return lines
+}
+
+door function heldSnapshot(generation: int): TrimChipSnapshot | null {
+  const held = measured
+  return held != null && held.generation == generation ? held.snapshot : null
+}
+
+door function keepSnapshot(generation: int, snapshot: TrimChipSnapshot) {
+  measured = { generation, snapshot }
+}
+
+function getTrimChipSnapshot(): TrimChipSnapshot uses files, shell {
+  const generation = instructionFiles.generationOf()
+  const held = heldSnapshot(generation)
+  if (held != null) {
+    return held
+  }
+  const found = instructionFiles.getInstructionFiles()
+  const lines = measureEffectiveProjectInstructionLines(found)
+  const snapshot: TrimChipSnapshot = { armed: lines > PROJECT_INSTRUCTION_TRIM_LINE_THRESHOLD, effectiveLines: lines, guide: measuredGuideName(found) }
+  keepSnapshot(generation, snapshot)
+  return snapshot
+}
