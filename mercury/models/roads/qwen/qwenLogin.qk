@@ -3,8 +3,6 @@ const QWEN_KEY_PAGE_WORDS = "qwencloud.com (API Keys) or modelstudio.alibabaclou
 const QWEN_KEY_KINDS_LINE = "A QwenCloud (qwencloud.com) or Model Studio API key (pay-as-you-go or Token Plan), or a QwenCloud Token Plan or Coding Plan key (sk-sp-\u{2026}): each binds to the endpoint that accepts it."
 const QWEN_KEY_KINDS_SHORT = "Model Studio, QwenCloud or Coding Plan (sk-sp-\u{2026}) key"
 
-type Stored = { ok: bool, stored: bool, receipt: string }
-
 function authenticateQwenCodingKey(baseUrl: string, key: string, model: string | null) uses shell, network fails qwenCatalogue.QwenHttp, qwenCatalogue.QwenUnread {
   const label = qwenAccounts.qwenEndpointWhere(baseUrl)
   let headers: Map<string, string> = new Map()
@@ -40,7 +38,8 @@ function listedWords(count: int, otherLines: int): string {
   return `${count} text ${count == 1 ? "model" : "models"} listed${otherLines > 0 ? ` (${otherLines} non-text rows set aside)` : ""}`
 }
 
-function storeQwenApiKeyLogin(raw: string, now: int): Stored uses files, shell, network, clock, random, screen, secrets {
+function storeQwenApiKeyLogin(raw: string): compatRoadLogin.Stored uses files, shell, network, clock, random, screen, secrets {
+  const now = clock.now()
   const key = raw.trim()
   if (key == "") {
     return { ok: false, stored: false, receipt: `Paste a non-empty ${qwenAccounts.QWEN_CONSOLES} API key.` }
@@ -77,7 +76,13 @@ function storeQwenApiKeyLogin(raw: string, now: int): Stored uses files, shell, 
       note = `UNVERIFIED \u{2014} no endpoint confirmed the key: ${safe(probe.words)}; the first turn probes the endpoints again`
     }
   }
-  providerSecrets.writeStoredQwenApiKey(key, boundBase)
+  try {
+    providerSecrets.writeStoredQwenApiKey(key, boundBase)
+  } catch (e: secrets.Exposed) {
+    return { ok: false, stored: false, receipt: "The key was not stored: the sign-in store is not private." }
+  } catch (e: secrets.Denied) {
+    return { ok: false, stored: false, receipt: "The key was not stored: the sign-in store cannot be updated." }
+  }
   if (boundBase != null) {
     qwenAccounts.rememberQwenBoundBase(key, boundBase)
   }

@@ -621,3 +621,5 @@ src/models/sign-in/account-ledger/scopeScan.ts -> mercury/models/sign-in/account
 src/models/sign-in/account-ledger/scopedCredentialRead.ts -> mercury/models/sign-in/account-ledger/scopedCredentialRead.qk (the secrets door holds the session home's store; another config dir's store is not read)
 src/models/sign-in/account-ledger/accountIdentity.ts -> mercury/models/sign-in/account-ledger/accountIdentity.qk
 src/models/roads/gemini/geminiInteractionsUsage.ts -> mercury/models/roads/gemini/geminiInteractionsUsage.qk (the context input reaches requestGauge as usage.context)
+src/models/roads/qwen/QwenConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded: the Qwen card's words and its store)
+src/models/roads/local/localFetch.ts -> mercury/transport/loophttp.qk (folded: a local server on this machine is reached on its own socket, never through the proxy)
