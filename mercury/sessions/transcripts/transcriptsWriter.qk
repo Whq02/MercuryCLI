@@ -434,6 +434,10 @@ function parts(given: dialog.Part[], mut out: string[]) {
         if (p.meta == true) {
           out.push(",\"meta\":true")
         }
+        const attachment = p.attachment
+        if (attachment != null) {
+          text("attachment", attachment, out)
+        }
       case "thinking":
         text("id", p.id, out)
         text("binding", p.binding, out)
@@ -446,6 +450,21 @@ function parts(given: dialog.Part[], mut out: string[]) {
         text("id", p.id, out)
         text("text", p.text, out)
         out.push(p.failed ? ",\"failed\":true" : ",\"failed\":false")
+        const images = p.images ?? []
+        if (images.length > 0) {
+          out.push(",\"images\":")
+          out.push(json.stringify(images))
+        }
+        const shaped = p.toolUseResult
+        if (shaped != null) {
+          out.push(",\"toolUseResult\":")
+          out.push(json.stringify(shaped))
+        }
+        const hooks = p.hooks ?? []
+        if (hooks.length > 0) {
+          out.push(",\"hooks\":")
+          out.push(json.stringify(hooks))
+        }
       case "image":
         text("media", p.media, out)
         text("data", p.data, out)
