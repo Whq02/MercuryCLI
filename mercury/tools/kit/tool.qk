@@ -18,6 +18,7 @@ type Tool = {
   searchKeywords?: string[],
   capability?: capabilityContract.ToolCapability,
   isReadOnly?: ((given: json.Value) => bool),
+  shellCommandOf?: ((given: json.Value) => string | null),
   mcpInfo?: permissions.McpInfo,
 }
 

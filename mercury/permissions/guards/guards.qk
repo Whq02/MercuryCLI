@@ -6,7 +6,7 @@ type TurnGuard = { id: string, silent: bool, judge: (history: dialog.Turn[]) => 
 
 type TurnHold = { guard: string, words: string, silent: bool }
 
-type ToolCallUnderGuard = { tool: string, input: json.Value, callId: string, history: dialog.Turn[], offeredTools: string[], operatorAllows: string[], asksAnswerable: bool }
+type ToolCallUnderGuard = { tool: string, input: json.Value, callId: string, seat: string, history: dialog.Turn[], offeredTools: string[], operatorAllows: string[], asksAnswerable: bool }
 
 type ToolVerdict = { allow: bool, reason: string, note: TurnNote | null }
 

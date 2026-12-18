@@ -1,0 +1,301 @@
+const WARDS_HOOK_ID = "wards-content-rules"
+const TARGET_HEAD_BYTES = 2048
+const TARGET_PATH_MAX = 4096
+const WARD_FIRINGS_KEPT = 256
+const OUTER_QUOTES = regex.compile("^[\"']+|[\"']+\$", "")
+const DRIVE_ROOT = regex.compile("^[A-Za-z]:[\\\\/]?", "")
+const WINDOWS_BREAKS = regex.compile("[\\\\/]+", "")
+
+type WardFiring = { ward: string, tool: string, call_id: string, effect: "refused" | "warned" }
+
+type ProjectReport = { rules: wardRules.WardRule[], problems: string[], loss: string | null, path: string | null }
+
+type Deepest = { real: string, tail: string[] }
+
+type Engaged = { attended: wards.Ward[], unattended: wards.Ward[] }
+
+let wardFirings: Map<string, WardFiring[]> = new Map()
+let engaged: Map<string, Engaged> = new Map()
+let unjudgedSaid: string[] = []
+
+door function noteWardFiring(sessionId: string, firing: WardFiring) {
+  let kept = wardFirings.get(sessionId) ?? []
+  if (kept.length >= WARD_FIRINGS_KEPT) {
+    kept = kept.slice(1)
+  }
+  kept.push(firing)
+  wardFirings.set(sessionId, kept)
+}
+
+door function wardFiringsOf(sessionId: string): WardFiring[] {
+  return wardFirings.get(sessionId) ?? []
+}
+
+door function forgetWardFirings(sessionId: string) {
+  wardFirings.delete(sessionId)
+}
+
+door function unjudgedSaidOnce(sessionId: string): bool {
+  if (unjudgedSaid.includes(sessionId)) {
+    return true
+  }
+  unjudgedSaid.push(sessionId)
+  return false
+}
+
+door function engagedFor(sessionId: string): Engaged | null {
+  return engaged.get(sessionId)
+}
+
+door function keepEngaged(sessionId: string, rules: Engaged) {
+  engaged.set(sessionId, rules)
+}
+
+function readTargetHead(path: string, bytes: int): string | null uses files {
+  const stat = files.stat(path) catch {
+    return null
+  }
+  if (stat.kind != "file") {
+    return null
+  }
+  const head = files.part(path, 0, bytes) catch {
+    return null
+  }
+  return head.includes("\0") ? null : head
+}
+
+function deepestExisting(path: string): Deepest uses files {
+  const windows = files.system() == "windows"
+  const sep = windows ? "\\" : "/"
+  const drive = windows ? regex.find(DRIVE_ROOT, path, 0) : null
+  const parsedRoot = drive != null ? path.slice(0, drive.end) : path.startsWith(sep) || path.startsWith("/") ? path.slice(0, 1) : ""
+  const root = parsedRoot != "" ? parsedRoot : sep
+  const rest = path.slice(parsedRoot.length)
+  const segments = (windows ? regex.split(WINDOWS_BREAKS, rest) : rest.split(sep)).filter(segment => segment != "")
+  function realAt(depth: int): string | null uses files {
+    const candidate = depth == 0 ? root : root + segments.slice(0, depth).join(sep)
+    const followed = files.realpath(candidate) catch {
+      return null
+    }
+    return followed
+  }
+  let missing = segments.length
+  const whole = realAt(missing)
+  if (whole != null) {
+    return { real: whole, tail: [] }
+  }
+  let found = 0
+  let real: string | null = null
+  let step = 1
+  while (missing - step > 0) {
+    const probe = missing - step
+    const seen = realAt(probe)
+    if (seen != null) {
+      found = probe
+      real = seen
+      break
+    }
+    missing = probe
+    step *= 2
+  }
+  while (missing - found > 1) {
+    const mid = (found + missing) / 2
+    const seen = realAt(mid)
+    if (seen == null) {
+      missing = mid
+    } else {
+      found = mid
+      real = seen
+    }
+  }
+  return { real: real ?? realAt(0) ?? root, tail: segments.slice(found) }
+}
+
+function joined(real: string, tail: string[]): string uses files {
+  let out = real
+  for (const segment of tail) {
+    out = paths.join(filesPath.style(), out, segment)
+  }
+  return out
+}
+
+function realTargetPath(path: string): string uses files {
+  if (!paths.isAbsolute(filesPath.style(), path) || path.length > TARGET_PATH_MAX) {
+    return path
+  }
+  const deepest = deepestExisting(path)
+  return joined(deepest.real, deepest.tail)
+}
+
+function homeSpellings(): string[] uses files, shell {
+  return wards.wardHomes()
+}
+
+function resolveTarget(path: string, cwd: string, fallback: string): wards.ResolvedPath uses files, shell {
+  const style = filesPath.style()
+  const expanded = filesPath.expandPath(path, cwd)
+  if (expanded.length > TARGET_PATH_MAX) {
+    return { path: expanded, root: fallback }
+  }
+  const deepest = deepestExisting(expanded)
+  const resolved = joined(deepest.real, deepest.tail)
+  let dir = deepest.tail.length == 0 ? paths.dirname(style, deepest.real) : deepest.real
+  while (true) {
+    if (fsOperations.exists(paths.join(style, dir, ".git"))) {
+      return { path: resolved, root: dir }
+    }
+    const parent = paths.dirname(style, dir)
+    if (parent == dir) {
+      return { path: resolved, root: fallback }
+    }
+    dir = parent
+  }
+  return { path: resolved, root: fallback }
+}
+
+function wardsLevel(): "off" | "warn" | "enforce" uses shell {
+  if (!flagRegistry.flagEnabled("MERCURY_WARDS")) {
+    return "off"
+  }
+  const raw = flagRegistry.flagEnv("MERCURY_WARDS") ?? ""
+  return regex.replace(OUTER_QUOTES, raw, "").trim().toLowerCase() == "warn" ? "warn" : "enforce"
+}
+
+function wardsEnabled(): bool uses shell {
+  return wardsLevel() != "off"
+}
+
+function deleteWardActive(): bool uses shell {
+  return flagRegistry.flagEnv("MERCURY_SPAWNED_BY") != null && flagRegistry.flagEnabled("MERCURY_DELETE_WARD")
+}
+
+function loadProjectWardsWithReport(cwd: string): ProjectReport uses files {
+  const wardsPath = projectConfig.resolveProjectConfigPath(cwd, "wards.json")
+  if (wardsPath == null) {
+    return { rules: [], problems: [], loss: null, path: null }
+  }
+  try {
+    const parsed = wards.parseProjectWardsWithReport(files.read(wardsPath))
+    return { rules: parsed.rules, problems: parsed.problems, loss: parsed.loss, path: wardsPath }
+  } catch (e: NotFound | Denied) {
+    const why = `${e}`.slice(0, 80)
+    return { rules: [], problems: [`wards.json exists but cannot be read (${why}) \u{2014} every project ward is inactive`], loss: `unreadable (${why}) \u{2014} its safety rules are OFF`, path: wardsPath }
+  }
+}
+
+function withTheRoadOffered(refusal: wards.WardVerdict, offeredTools: string[]): wards.WardVerdict {
+  const rule = refusal.rule
+  if (rule == null || rule.name != "self-daemonize" || !rule.teach.endsWith(".") || !offeredTools.includes("Service")) {
+    return refusal
+  }
+  return { ...refusal, rule: { ...rule, teach: `${rule.teach.slice(0, rule.teach.length - 1)}${prompts.WARD_ROAD_THAT_OUTLIVES_THE_RUN}` } }
+}
+
+function isMercurySource(path: string, cwd: string, fallback: string): bool uses files, shell {
+  const style = filesPath.style()
+  const resolved = resolveTarget(path, cwd, fallback)
+  const root = resolved.root
+  if (root == null || !resolved.path.startsWith(`${paths.join(style, root, "src")}${style == "windows" ? "\\" : "/"}`) || !fsOperations.exists(paths.join(style, root, "src/screen/theme/mercuryPalette.ts"))) {
+    return false
+  }
+  const manifest = wirecore.parse(readTargetHead(paths.join(style, root, "package.json"), 65536) ?? "null")
+  return wirecore.text(manifest, "name") == "mercury"
+}
+
+function shellCommandOf(toolName: string, input: json.Value): string | null uses files, shell {
+  for (const t of tools.records([toolName])) {
+    const read = t.shellCommandOf
+    return read == null ? null : read(input)
+  }
+  return null
+}
+
+function judge(sessionId: string, seat: string, rules: Engaged, call: guards.ToolCallUnderGuard): guards.ToolVerdict uses files, shell, screen, clock, random {
+  const level = wardsLevel()
+  if (level == "off") {
+    return { allow: true, reason: "", note: null }
+  }
+  const cwd = filesCwd.getCwd(seat)
+  const fallback = realTargetPath(cwd)
+  const command = shellCommandOf(call.tool, call.input)
+  const pending: wards.PendingToolCall = {
+    toolName: call.tool,
+    input: call.input,
+    shellCommand: command,
+    readHead: (path: string) => readTargetHead(path, TARGET_HEAD_BYTES),
+    resolvePath: (path: string) => resolveTarget(path, cwd, fallback),
+    startingFolder: fallback,
+    isMercurySource: (path: string) => isMercurySource(path, cwd, fallback),
+  }
+  let refusal = wards.ALLOWED
+  if (command == null) {
+    refusal = wards.evaluateWards(wards.REFUSAL, pending)
+  } else {
+    refusal = wardsRefusals.refusalOfShellCommand(pending, cwd) catch (e: wardsRefusals.NotYet) {
+      debugLog.logForDebugging(`wards: ${e.asked}`, "debug")
+      return judgeRules(sessionId, rules, call, pending, wards.ALLOWED, false)
+    }
+  }
+  const refused = refusal.rule
+  const lifted = refused != null && refused.name == "brokered-start" && call.operatorAllows.includes(`${pending.toolName}(${command ?? ""})`)
+  if (refused != null && !lifted && level != "warn") {
+    noteWardFiring(sessionId, { ward: refused.name, tool: pending.toolName, call_id: call.callId, effect: "refused" })
+    return { allow: false, reason: wards.buildWardDenial(withTheRoadOffered(refusal, call.offeredTools), pending.toolName), note: null }
+  }
+  return judgeRules(sessionId, rules, call, pending, refusal, lifted)
+}
+
+function judgeRules(sessionId: string, rules: Engaged, call: guards.ToolCallUnderGuard, pending: wards.PendingToolCall, refusal: wards.WardVerdict, lifted: bool): guards.ToolVerdict uses files, shell, screen, clock, random {
+  const verdict = wards.evaluateWards(call.asksAnswerable ? rules.attended : rules.unattended, pending)
+  const denying = verdict.rule
+  if (denying != null) {
+    const nameWithheld = verdict.project && trust.untrustedWorkspaceHeadless()
+    noteWardFiring(sessionId, { ward: nameWithheld ? "project-rule" : denying.name, tool: pending.toolName, call_id: call.callId, effect: "refused" })
+    return { allow: false, reason: nameWithheld ? wards.buildUntrustedFolderDenial(pending.toolName) : wards.buildWardDenial(verdict, pending.toolName), note: null }
+  }
+  const refused = refusal.rule
+  if (refused == null || lifted) {
+    return { allow: true, reason: "", note: null }
+  }
+  debugLog.logForDebugging(`wards: warn \u{2014} ${wards.buildWardDenial(refusal, pending.toolName)}`, "debug")
+  noteWardFiring(sessionId, { ward: refused.name, tool: pending.toolName, call_id: call.callId, effect: "warned" })
+  return { allow: true, reason: "", note: { level: "warning", text: prompts.wardWouldHaveBlocked(refused.name, pending.toolName, refusal.excerpt, refusal.target, refusal.line) } }
+}
+
+function judged(sessionId: string, rules: Engaged, call: guards.ToolCallUnderGuard): guards.ToolVerdict uses files, shell, screen, clock, random {
+  try {
+    return judge(sessionId, call.seat, rules, call)
+  } catch (e) {
+    debugLog.logForDebugging(`wards: the ${call.tool} call could not be judged (${e}), so it goes on unchecked`, "error")
+    if (unjudgedSaidOnce(sessionId)) {
+      return { allow: true, reason: "", note: null }
+    }
+    return { allow: true, reason: "", note: { level: "warning", text: prompts.wardsCouldNotCheck(call.tool, `${e}`) } }
+  }
+}
+
+function registerWardsGuard(sessionId: string, seat: string): string | null uses files, shell, screen, clock, random {
+  if (!wardsEnabled()) {
+    return null
+  }
+  if (engagedFor(sessionId) != null) {
+    return WARDS_HOOK_ID
+  }
+  const projectReport = loadProjectWardsWithReport(filesCwd.getCwd(seat))
+  for (const problem of projectReport.problems) {
+    debugLog.logForDebugging(`wards: ${problem}`, "debug")
+  }
+  const loss = projectReport.loss
+  if (loss != null) {
+    chat.told(seat, `project wards file ${projectReport.path ?? "wards.json"}: ${loss} this session`)
+  }
+  const spawned = deleteWardActive()
+  const project = wards.compiled(projectReport.rules, true)
+  const rules: Engaged = {
+    attended: [...wards.BUILTIN, ...(spawned ? wards.AUTONOMOUS.filter(ward => !ward.rule.unattendedOnly) : []), ...project],
+    unattended: [...wards.BUILTIN, ...(spawned ? wards.AUTONOMOUS : []), ...project],
+  }
+  keepEngaged(sessionId, rules)
+  guards.engageToolGuard(sessionId, { id: WARDS_HOOK_ID, tools: null, judge: (call: guards.ToolCallUnderGuard) => judged(sessionId, rules, call) })
+  return WARDS_HOOK_ID
+}
