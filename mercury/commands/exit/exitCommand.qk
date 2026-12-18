@@ -1,6 +1,7 @@
 const FAREWELL = "Session saved. Reopen it any time with /sessions."
 const VIEW = "exit"
 const ORDER = "exit:quit"
+const ASK = "exit:ask"
 
 type LiveWorkCounts = { total: int, shells: int, agents: int }
 

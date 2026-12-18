@@ -224,7 +224,11 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       case "submit":
         queuedWith(s, pressed.text, false, pressed.pastedContents ?? new Map())
       case "close":
-        s.closing = true
+        if (s.state.busy) {
+          s.closing = true
+        } else {
+          s.state.order = exitCommand.ASK
+        }
       case "interrupt":
         if (!viewing) {
           if (!s.stopping) {

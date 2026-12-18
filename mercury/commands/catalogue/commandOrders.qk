@@ -5,6 +5,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order.startsWith(keysCommand.ORDER)) return keysCommand.obey(order.slice(keysCommand.ORDER.length))
   if (order == Config.ORDER) return Config.obey()
   if (order == exitCommand.ORDER) return exitCommand.quit()
+  if (order == exitCommand.ASK) return exitCommand.call()
   if (order.startsWith(healthCommand.ORDER)) return healthCommand.obey(order.slice(healthCommand.ORDER.length))
   if (order.startsWith(BackgroundTasksDialog.ORDER)) return runsCommand.obey(order.slice(BackgroundTasksDialog.ORDER.length))
   if (order.startsWith(DiffDialog.ORDER)) return diffCommand.obey(order.slice(DiffDialog.ORDER.length), chat.history())
