@@ -1,0 +1,90 @@
+const MODELS_ROUTE = "/agent.v1.AgentService/GetUsableModels"
+const WINDOW = 200000
+const WIDE_WINDOW = 1000000
+const REPLY = 64000
+
+type UsableModel = { id: string, name: string, maxMode: bool, model: slotSignIn.SignInModel }
+
+function family(id: string): string {
+  const lower = id.toLowerCase()
+  if (lower.startsWith("claude") || lower.startsWith("anthropic")) {
+    return "anthropic"
+  }
+  if (lower.startsWith("gemini")) {
+    return "gemini"
+  }
+  if (lower.startsWith("gpt") || lower.startsWith("codex") || (lower.startsWith("o") && lower.length > 1 && lower[1] >= "0" && lower[1] <= "9")) {
+    return "openai"
+  }
+  return ""
+}
+
+function oneMillion(name: string): bool {
+  const lower = ` ${name.toLowerCase()} `
+  for (let at = lower.indexOf("1m"); at >= 0; at = lower.indexOf("1m", at + 1)) {
+    const before = lower.charCodeAt(at - 1)
+    const after = lower.charCodeAt(at + 2)
+    const word = (c: int): bool => (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || c == 95
+    if (!word(before) && !word(after)) {
+      return true
+    }
+  }
+  return false
+}
+
+function usableOf(details: string): UsableModel | null fails cursorProto.ProtoError {
+  const id = cursorProto.textOf(cursorProto.one(details, 1)).trim()
+  if (id == "") {
+    return null
+  }
+  let names: string[] = []
+  for (const name of [cursorProto.textOf(cursorProto.one(details, 4)), cursorProto.textOf(cursorProto.one(details, 5)), cursorProto.textOf(cursorProto.one(details, 3))].concat(cursorProto.all(details, 6).map(alias => cursorProto.textOf(alias)))) {
+    if (name.trim() != "") {
+      names.push(name.trim())
+    }
+  }
+  const maxMode = (cursorProto.one(details, 7)?.int ?? 0) != 0
+  const kind = family(id)
+  const wide = [id].concat(names).some(name => oneMillion(name)) || (maxMode && (kind == "anthropic" || kind == "gemini"))
+  return { id, name: names.length > 0 ? names[0] : id, maxMode, model: { id, contextWindow: wide ? WIDE_WINDOW : WINDOW, maxOutputTokens: REPLY, images: kind != "" } }
+}
+
+function uuid(): string uses random {
+  const digits = "0123456789abcdef"
+  const bytes = random.bytes(16)
+  let out = ""
+  for (let i = 0; i < 16; i += 1) {
+    const b = i == 6 ? (bytes[i] & 15) | 64 : i == 8 ? (bytes[i] & 63) | 128 : bytes[i]
+    if (i == 4 || i == 6 || i == 8 || i == 10) {
+      out += "-"
+    }
+    out += digits[b >> 4]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function usableModels(run: slotSignIn.Run, token: string): UsableModel[] uses network, random fails slotSignIn.Failed | slotSignIn.Stopped {
+  let headers = cursorIdentity.clientHeaders(token, "application/proto")
+  headers.set("x-request-id", uuid())
+  const answer = slotIo.fetch(run, "POST", `${cursorIdentity.API}${MODELS_ROUTE}`, headers, "")
+  if (answer.status < 200 || answer.status > 299) {
+    fail slotSignIn.Failed { message: cursorFrames.httpFault(answer.status, answer.text).message }
+  }
+  let listed: Map<string, UsableModel> = new Map()
+  try {
+    for (const entry of cursorProto.all(cursorFrames.unframed(answer.text), 1)) {
+      const usable = usableOf(entry.data)
+      if (usable != null) {
+        listed.set(usable.id, usable)
+      }
+    }
+  } catch (e: cursorProto.ProtoError) {
+    fail slotSignIn.Failed { message: `Cursor's model list could not be read: ${e.message}` }
+  }
+  return listed.values().sort((a, b) => a.id.localeCompare(b.id))
+}
+
+function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInModel[] uses network, random fails slotSignIn.Failed | slotSignIn.Stopped {
+  return usableModels(run, login.accessToken).map(usable => usable.model)
+}

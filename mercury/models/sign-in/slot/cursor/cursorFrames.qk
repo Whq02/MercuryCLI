@@ -1,0 +1,166 @@
+const END_STREAM = 2
+const COMPRESSED = 1
+const HEADER = 5
+const DETAILS = ["aiserver.v1.ErrorDetails", "type.googleapis.com/aiserver.v1.ErrorDetails"]
+const STATUS_OF_CODE: int[][] = [
+  [401, 1, 2, 3, 11, 12, 18, 38, 42, 65],
+  [403, 4, 23, 46, 47, 48, 49, 54, 58, 64],
+  [404, 5, 6, 33, 39, 61],
+  [413, 20, 43],
+  [429, 7, 8, 9, 10, 14, 22, 28, 34, 35, 41, 44, 45, 50, 51]
+]
+const RETRYABLE_CODES = [13, 25, 55, 56, 57, 59, 63]
+const CONVERSATION_TOO_LONG = 43
+const USER_ABORTED = 21
+const PROVIDER_ERROR = 57
+const STATUS_OF_CONNECT: Map<string, int> = {
+  canceled: 499,
+  unknown: 500,
+  invalid_argument: 400,
+  deadline_exceeded: 504,
+  not_found: 404,
+  already_exists: 409,
+  permission_denied: 403,
+  resource_exhausted: 429,
+  failed_precondition: 400,
+  aborted: 409,
+  out_of_range: 400,
+  unimplemented: 501,
+  internal: 500,
+  unavailable: 503,
+  data_loss: 500,
+  unauthenticated: 401
+}
+
+function statusOfCode(code: int): int | null {
+  for (const row of STATUS_OF_CODE) {
+    if (row.slice(1).includes(code)) {
+      return row[0]
+    }
+  }
+  return null
+}
+
+type Frame = { flags: int, payload: string }
+
+type Fault = { kind: string, code: string, message: string, retryable: bool, status?: int, inStream?: bool }
+
+type Reader = { held: string }
+
+failure FrameError { message: string }
+
+function lengthAt(data: string, at: int): int {
+  return (data.charCodeAt(at) << 24) | (data.charCodeAt(at + 1) << 16) | (data.charCodeAt(at + 2) << 8) | data.charCodeAt(at + 3)
+}
+
+function framed(payload: string, flags: int = 0): string {
+  const n = payload.length
+  return String.fromCharCode(...[flags, (n >> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255]) + payload
+}
+
+function frameReader(): Reader {
+  return { held: "" }
+}
+
+function pending(r: Reader): bool {
+  return r.held.length > 0
+}
+
+function push(mut r: Reader, chunk: string): Frame[] fails FrameError {
+  const joined = r.held + chunk
+  let out: Frame[] = []
+  let at = 0
+  while (joined.length - at >= HEADER) {
+    const length = lengthAt(joined, at + 1)
+    if (joined.length - at - HEADER < length) {
+      break
+    }
+    const flags = joined.charCodeAt(at)
+    if ((flags & COMPRESSED) != 0) {
+      fail FrameError { message: "Cursor sent a compressed frame, which this client did not ask for" }
+    }
+    out.push({ flags, payload: joined.slice(at + HEADER, at + HEADER + length) })
+    at += HEADER + length
+  }
+  r.held = joined.slice(at)
+  return out
+}
+
+function unframed(data: string): string {
+  if (data.length < HEADER) {
+    return data
+  }
+  const length = lengthAt(data, 1)
+  return data.length >= HEADER + length && (data.charCodeAt(0) & (COMPRESSED | END_STREAM)) == 0 ? data.slice(HEADER, HEADER + length) : data
+}
+
+type Structured = { code: int, title: string, detail: string, retryable: bool | null }
+
+function details(error: json.Value): Structured | null {
+  const listed = wirecore.at(error, "details")
+  for (const entry of listed != null && listed.kind == "list" ? listed.list : []) {
+    const kind = wirecore.at(entry, "type")
+    const value = wirecore.at(entry, "value")
+    if (kind == null || kind.kind != "string" || !DETAILS.includes(kind.string) || value == null || value.kind != "string" || value.string == "") {
+      continue
+    }
+    const decoded = wirebase64.decode(value.string)
+    if (decoded == null) {
+      continue
+    }
+    try {
+      const raw = String.fromCharCode(...decoded)
+      const custom = cursorProto.one(raw, 2)?.data ?? ""
+      const retryable = cursorProto.one(custom, 4)
+      return { code: cursorProto.numberOf(cursorProto.one(raw, 1)), title: cursorProto.textOf(cursorProto.one(custom, 1)).trim(), detail: cursorProto.textOf(cursorProto.one(custom, 2)).trim(), retryable: retryable == null ? null : retryable.int != 0 }
+    } catch {
+      continue
+    }
+  }
+  return null
+}
+
+function connectFault(error: json.Value, httpStatus: int | null, inStream: bool): Fault {
+  const structured = details(error)
+  if (structured != null) {
+    const joined = [structured.title, structured.detail].filter(part => part != "").join(": ")
+    const words = joined != "" ? joined : `error ${structured.code}`
+    const message = `Cursor refused the turn (${structured.code}): ${words}`
+    if (structured.code == USER_ABORTED) {
+      return { kind: "cancelled", code: "cancelled", message, retryable: false, inStream: inStream ? true : null }
+    }
+    if (structured.code == CONVERSATION_TOO_LONG) {
+      return { kind: "api-error", code: "context_length_exceeded", message, retryable: false, status: 413, inStream: inStream ? true : null }
+    }
+    const retryable = structured.retryable ?? RETRYABLE_CODES.includes(structured.code)
+    const status = statusOfCode(structured.code) ?? (retryable ? 503 : 400)
+    return { kind: "api-error", code: structured.code == PROVIDER_ERROR ? "conversation-rejected" : `cursor-${structured.code}`, message, retryable: retryable || status == 429, status, inStream: inStream ? true : null }
+  }
+  const said = wirecore.at(error, "code")
+  const code = said != null && said.kind == "string" && said.string != "" ? said.string : "unknown"
+  const status = STATUS_OF_CONNECT.get(code) ?? httpStatus ?? 500
+  const words = wirecore.at(error, "message")
+  const message = `Cursor answered ${code}${words != null && words.kind == "string" && words.string != "" ? `: ${words.string}` : ""}`
+  return { kind: "api-error", code: code == "resource_exhausted" ? "conversation-rejected" : `connect-${code}`, message, retryable: status == 429 || status == 503 || status == 504, status, inStream: inStream ? true : null }
+}
+
+function endStreamFault(payload: string): Fault | null {
+  const parsed = json.parse(payload) catch {
+    return { kind: "truncated-stream", code: "damaged-end", message: "Cursor ended the stream with an end frame that is not JSON", retryable: false, inStream: true }
+  }
+  const error = wirecore.at(parsed, "error")
+  return error == null || error.kind != "map" ? null : connectFault(error, null, true)
+}
+
+function httpFault(status: int, body: string): Fault {
+  const parsed = wirecore.parse(body)
+  const nested = wirecore.at(parsed, "error")
+  const code = wirecore.at(parsed, "code")
+  const listed = wirecore.at(parsed, "details")
+  if (parsed != null && parsed.kind == "map" && ((code != null && code.kind == "string") || (listed != null && listed.kind == "list"))) {
+    return connectFault(parsed, status, false)
+  }
+  const message = wirecore.at(nested, "message")
+  const said = message != null && message.kind == "string" ? message.string : body.trim().slice(0, 300)
+  return { kind: "http-error", code: `http-${status}`, message: `Cursor answered HTTP ${status}${said != "" ? `: ${said}` : ""}`, retryable: status == 408 || status == 429 || status >= 500, status }
+}
