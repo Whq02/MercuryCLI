@@ -1,3 +1,4 @@
+const GLOB_CHARS = regex.compile("[*?[]", "")
 function inside(path: string, root: string): bool {
   return path == root || path.startsWith(`${root}/`)
 }
@@ -8,6 +9,9 @@ function runtimeRoots(cwd: string): string[] uses files, shell {
     if (home != "") {
       roots = roots.concat(protectedPaths.protectedPathForms(paths.join(filesPath.style(), home, "runtime"), cwd))
     }
+  }
+  for (const form of protectedPaths.protectedPathForms(shell.program(), cwd)) {
+    roots = roots.concat(protectedPaths.protectedPathForms(paths.dirname("posix", form), cwd))
   }
   return roots
 }
@@ -87,6 +91,15 @@ function runtimeRootOf(path: string, cwd: string, removesTree: bool): string | n
       if (inside(candidate, root) || (removesTree && inside(root, candidate))) {
         return root
       }
+      if (removesTree && regex.test(GLOB_CHARS, candidate)) {
+        let parent = root
+        while (parent != paths.dirname("posix", parent)) {
+          if (shellRuleMatching.matchWildcardPattern(candidate, parent, true)) {
+            return root
+          }
+          parent = paths.dirname("posix", parent)
+        }
+      }
     }
   }
   return null
@@ -95,4 +108,434 @@ function runtimeRootOf(path: string, cwd: string, removesTree: bool): string | n
 function runtimeWritePath(path: string, cwd: string, removesTree: bool): string | null uses files, shell {
   const root = runtimeRootOf(path, cwd, removesTree)
   return root == null ? null : spelledOnDisk(root)
+}
+
+const KILLS = ["kill", "pkill", "killall", "taskkill", "stop-process", "spps", "launchctl", "lldb", "gdb"]
+const PATH_BREAK = regex.compile("[\\\\/]", "")
+const OPTION_SPLIT = regex.compile("[:=]", "")
+const PS_ROW = regex.compile("^\\s*(\\d+)\\s+(\\d+)\\s+(.*)\$", "")
+const SPACE_RUNS = regex.compile("\\s+", "")
+const DIGITS = regex.compile("^\\d+\$", "")
+const SIGNED_DIGITS = regex.compile("^-?\\d+\$", "")
+const DASH_DIGITS = regex.compile("^-\\d+\$", "")
+const OWN_USER_VARIABLE = regex.compile("^\\\$\\{?(?:USER|LOGNAME|USERNAME|UID|EUID)\\}?\$", "")
+const MERCURY_TARGET = regex.compile("mercury[^/]*\$", "i")
+const PROGRAM_ARGUMENTS = regex.compile("<key>ProgramArguments<\\/key>\\s*<array>([\\s\\S]*?)<\\/array>", "")
+const PROGRAM_KEY = regex.compile("<key>Program<\\/key>\\s*(<string>[^<]*<\\/string>)", "")
+const PLIST_STRING = regex.compile("<string>([^<]+)", "g")
+const PRINTED_PID = regex.compile("\\bpid\\s*=\\s*(\\d+)", "g")
+const HOME_TILDE = regex.compile("^~(?=\\/|\$)", "")
+const WHATIF = regex.compile("^-whatif\$", "i")
+const IMAGE_FLAG = regex.compile("^\\/im\$", "i")
+const PROCESS_NAME_FLAG = regex.compile("^-n(?:a(?:m(?:e)?)?)?\$", "i")
+const PROCESS_ID_FLAG = regex.compile("^-(?:id|inputobject)(?:[:=]|\$)", "i")
+const PROCESS_VALUED = regex.compile("^-(?:erroraction|ea|warningaction|wa)\$", "i")
+const KILLALL_VALUED = regex.compile("^-(?:u|user|s|signal|t)\$", "i")
+const PKILL_VALUED = regex.compile("^-(?:[ugGPUsFt]|-(?:euid|uid|group|pgroup|parent|session|terminal|pidfile|signal))\$", "")
+const DEBUGGER_PID = regex.compile("^(?:-p|--pid|--attach-pid)\$", "")
+const GDB_VALUED = regex.compile("^-(?:ex|x|-command|-eval-command|-args|-pid|p)\$", "")
+const PARENT_PID_WORD = regex.compile("^\\\$\\{?PPID\\}?\$", "")
+const GROUP_FLAG = regex.compile("^-(?:g|s|-pgroup|-session)\$", "")
+const PKILL_USER = regex.compile("^-(?:u|U|-euid|-uid)\$", "")
+const KILLALL_USER = regex.compile("^-(?:u|user)\$", "i")
+const FILTER_FLAG = regex.compile("^\\/fi\$", "i")
+const PID_FILTER = regex.compile("^pid\\s+eq\\s+(\\d+)\$", "i")
+const IMAGE_FILTER = regex.compile("^imagename\\s+eq\\s+(.+)\$", "i")
+const KILL_LISTS = regex.compile("^-(?:l|L|0)\$", "")
+const KILL_SIGNAL = regex.compile("^-(?:s|-signal)\$", "")
+const NULL_SIGNAL = regex.compile("^(?:0|SIG0)\$", "i")
+const TASKKILL_PID = regex.compile("^\\/pid\$", "i")
+const KILL_VALUED = regex.compile("^-(?:s|n|-signal)\$", "")
+const STOP_ID = regex.compile("^-id\$", "i")
+const STOP_VALUED = regex.compile("^-(?:name|n|inputobject|erroraction|ea)\$", "i")
+const PARENT_FLAG = regex.compile("^-(?:P|-parent)\$", "")
+const REGEX_FLAG = regex.compile("^-(?:r|-regexp)\$", "")
+const FULL_FLAG = regex.compile("^-[^-]*f", "")
+const CASE_FLAG = regex.compile("^-[^-]*i", "")
+const EXACT_FLAG = regex.compile("^-(?:[a-z]*x[a-z]*|-exact)\$", "")
+const SLASH_OPTION = regex.compile("^[-/]", "")
+const DASH_OPTION = regex.compile("^-", "")
+
+type OwnProcesses = { lines: string[], names: string[] }
+
+type OwnProcessesRead = { at: int, key: string, found: OwnProcesses }
+
+let ownProcessesRead: OwnProcessesRead | null = null
+
+door function ownProcessesKept(): OwnProcessesRead | null {
+  return ownProcessesRead
+}
+
+door function keepOwnProcesses(read: OwnProcessesRead) {
+  ownProcessesRead = read
+}
+
+function name(word: string): string {
+  const parts = regex.split(PATH_BREAK, word)
+  const last = parts[parts.length - 1].toLowerCase()
+  return last.endsWith(".exe") ? last.slice(0, last.length - 4) : last
+}
+
+function optionValues(args: string[], option: regex.Regex): string[] {
+  let result: string[] = []
+  let i = 0
+  while (i < args.length) {
+    const word = args[i]
+    const split = regex.find(OPTION_SPLIT, word, 0)
+    if (regex.test(option, split == null ? word : word.slice(0, split.start))) {
+      if (split == null) {
+        i += 1
+        result.push(i < args.length ? args[i] : "")
+      } else {
+        result.push(word.slice(split.start + 1))
+      }
+    }
+    i += 1
+  }
+  let out: string[] = []
+  for (const value of result) {
+    out = out.concat(value.split(","))
+  }
+  return out
+}
+
+function positionals(args: string[], valued: regex.Regex, slashOptions: bool): string[] {
+  let result: string[] = []
+  let ended = false
+  let i = 0
+  while (i < args.length) {
+    const word = args[i]
+    if (word == "--") {
+      ended = true
+      i += 1
+      continue
+    }
+    if (!ended && regex.test(valued, word)) {
+      i += 2
+      continue
+    }
+    if (ended || !regex.test(slashOptions ? SLASH_OPTION : DASH_OPTION, word)) {
+      result.push(word)
+    }
+    i += 1
+  }
+  return result
+}
+
+function protectedPids(): int[] uses files, shell {
+  let pids = [shell.self()]
+  const state = daemonHome.readDaemonState()
+  if (state != null && state.pid > 0 && ownerWatch.isProcessAlive(state.pid)) {
+    const recorded = state.startToken ?? ""
+    const token = recorded == "" ? null : ownerWatch.getProcessStartToken(state.pid)
+    if (recorded == "" || token == null || token == recorded) {
+      pids.push(state.pid)
+    }
+  }
+  return pids
+}
+
+function ownProcesses(pids: int[]): OwnProcesses uses files, shell, clock {
+  const state = daemonHome.readDaemonState()
+  const script = state == null ? "" : (state.script ?? "")
+  const recorded: string[] = script == "" ? [] : [script]
+  if (!processes.posixProcessTableSupported()) {
+    return { lines: recorded, names: [] }
+  }
+  const key = pids.map(pid => `${pid}`).join(",")
+  const kept = ownProcessesKept()
+  const now = clock.now()
+  if (kept != null && kept.key == key && now - kept.at < 2000) {
+    return kept.found
+  }
+  let rowPids: int[] = []
+  let rowParents: int[] = []
+  let rowLines: string[] = []
+  try {
+    const listed = shell.run("ps -axo pid=,ppid=,command=", 10000)
+    if (listed.code == 0) {
+      for (const row of listed.stdout.split("\n")) {
+        const read = regex.find(PS_ROW, row, 0)
+        if (read == null) {
+          continue
+        }
+        rowPids.push(parseInt(row.slice(read.groups[2], read.groups[3])) ?? 0)
+        rowParents.push(parseInt(row.slice(read.groups[4], read.groups[5])) ?? 0)
+        rowLines.push(row.slice(read.groups[6], read.groups[7]))
+      }
+    }
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+  }
+  const self = shell.self()
+  let own = pids.slice(0)
+  let grew = true
+  while (grew) {
+    grew = false
+    for (let k = 0; k < rowPids.length; k += 1) {
+      const pid = rowPids[k]
+      if (own.includes(pid) || !own.includes(rowParents[k]) || pid == self || rowParents[k] == self) {
+        continue
+      }
+      own.push(pid)
+      grew = true
+    }
+  }
+  let lines = recorded.slice(0)
+  for (const pid of own) {
+    const at = rowPids.indexOf(pid)
+    if (at >= 0) {
+      lines.push(rowLines[at])
+    }
+  }
+  const found: OwnProcesses = { lines, names: lines.map(line => name(regex.split(SPACE_RUNS, line)[0])).filter(word => word != "") }
+  keepOwnProcesses({ at: now, key, found })
+  return found
+}
+
+function imageMatches(pattern: string, isRegex: bool, full: bool, insensitive: bool, own: OwnProcesses): bool uses files, shell {
+  const program = shell.program()
+  const images = [name(program), `${name(program)}.exe`, "mercury", "mercury.exe"].concat(own.names)
+  const candidates = full ? images.concat([[program].concat(debugLog.givenArgs()).join(" ")], own.lines) : images
+  if (!isRegex) {
+    return candidates.some(image => shellRuleMatching.matchWildcardPattern(pattern, image, insensitive))
+  }
+  const made = regex.built(pattern, insensitive ? "i" : "")
+  return made.kind == "made" && candidates.some(image => regex.test(made.regex, image))
+}
+
+function operandsBeforeRedirect(args: string[], end: int): string[] {
+  return end < 0 ? args : args.slice(0, end - 1 > 0 ? end - 1 : 0)
+}
+
+function selectedImages(argv: string[], end: int): string[] {
+  const command = name(argv.length > 0 ? argv[0] : "")
+  const args = argv.slice(1)
+  if (command == "taskkill") {
+    return optionValues(args, IMAGE_FLAG)
+  }
+  if (command == "stop-process" || command == "get-process" || command == "spps" || command == "gps") {
+    const named = optionValues(args, PROCESS_NAME_FLAG)
+    if (named.length > 0) {
+      return named
+    }
+    if (args.some(arg => regex.test(PROCESS_ID_FLAG, arg))) {
+      return []
+    }
+    return positionals(args, PROCESS_VALUED, true).filter(arg => !regex.test(DIGITS, arg))
+  }
+  if (command == "killall") {
+    return positionals(operandsBeforeRedirect(args, end), KILLALL_VALUED, false)
+  }
+  if (command == "pkill" || command == "pgrep") {
+    const found = positionals(operandsBeforeRedirect(args, end), PKILL_VALUED, false)
+    return found.slice(found.length > 0 ? found.length - 1 : 0)
+  }
+  return []
+}
+
+function namesMercuryProcess(pattern: string): bool uses files, shell, clock {
+  return imageMatches(pattern, true, true, true, ownProcesses(protectedPids()))
+}
+
+function ownUser(named: string): bool uses shell {
+  if (regex.test(OWN_USER_VARIABLE, named)) {
+    return true
+  }
+  const names = [shell.env("USER") ?? "", shell.env("LOGNAME") ?? "", shell.env("USERNAME") ?? "", `${shell.uid()}`]
+  return names.some(candidate => candidate != "" && candidate == named)
+}
+
+function ownsMercury(target: string): string {
+  return `Stopping ${target} is refused: it owns Mercury\u{2019}s running process or daemon.`
+}
+
+function plistNamesMercury(target: string, entries: string[]): bool uses files, shell {
+  const home = filesPath.homedir()
+  const path = paths.join(filesPath.style(), filesCwd.getCwd(""), regex.replace(HOME_TILDE, target, home))
+  const text = files.read(path) catch (e: NotFound | Denied) {
+    return false
+  }
+  const args = regex.find(PROGRAM_ARGUMENTS, text, 0)
+  const single = args == null ? regex.find(PROGRAM_KEY, text, 0) : null
+  const program = args != null ? text.slice(args.groups[2], args.groups[3]) : (single != null ? text.slice(single.groups[2], single.groups[3]) : "")
+  for (const found of regex.all(PLIST_STRING, program)) {
+    const named = program.slice(found.groups[2], found.groups[3])
+    if (protectedPaths.protectedPathForms(named, filesCwd.getCwd("")).some(form => entries.includes(form))) {
+      return true
+    }
+  }
+  return false
+}
+
+function launchAgentReason(args: string[], pids: int[]): string | null uses files, shell {
+  if (args.length == 0 || !["bootout", "unload", "remove", "kill", "stop", "disable", "kickstart"].includes(args[0])) {
+    return null
+  }
+  const targets = args.slice(1).filter(arg => !arg.startsWith("-"))
+  for (const target of targets) {
+    if (regex.test(MERCURY_TARGET, target)) {
+      return ownsMercury(target)
+    }
+  }
+  for (const target of targets) {
+    if (!target.endsWith(".plist") && !target.includes("/")) {
+      continue
+    }
+    if (target.endsWith(".plist")) {
+      const state = daemonHome.readDaemonState()
+      let entries: string[] = protectedPaths.protectedPathForms(shell.program(), filesCwd.getCwd(""))
+      const script = state == null ? "" : (state.script ?? "")
+      if (script != "") {
+        entries = entries.concat(protectedPaths.protectedPathForms(script, filesCwd.getCwd("")))
+      }
+      if (plistNamesMercury(target, entries)) {
+        return ownsMercury(target)
+      }
+    } else if (files.system() == "macos") {
+      try {
+        const printed = shell.run(`launchctl print ${shellQuote.quote([target])}`, 2000)
+        for (const found of regex.all(PRINTED_PID, printed.stdout)) {
+          if (pids.includes(parseInt(printed.stdout.slice(found.groups[2], found.groups[3])) ?? -1)) {
+            return ownsMercury(target)
+          }
+        }
+      } catch (e: shell.TimedOut | shell.NotStarted) {
+      }
+    }
+  }
+  return null
+}
+
+function parentPid(pid: int): int | null uses files, shell {
+  if (pid == shell.self() || processes.parentPidProbeKind() == "win32-ancestors") {
+    const ancestors = processLiveness.getAncestorPids(pid, 1)
+    return ancestors.length > 0 ? ancestors[0] : null
+  }
+  try {
+    const result = shell.run(`ps -o ppid= -p ${pid}`, 10000)
+    const parent = parseInt(result.stdout.trim()) ?? 0
+    return result.code == 0 && parent > 0 ? parent : null
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return null
+  }
+}
+
+function numberIn(text: string, pids: int[]): bool {
+  return regex.test(DIGITS, text) && pids.includes(parseInt(text) ?? -1)
+}
+
+function runtimeProcessRefusal(commands: string[][], ends: int[]): string | null uses files, shell, clock {
+  if (!commands.some(argv => KILLS.includes(name(argv.length > 0 ? argv[0] : "")) || argv.some(word => KILLS.includes(name(word))))) {
+    return null
+  }
+  const pids = protectedPids()
+  const hasPipedKill = commands.some(argv => ["kill", "stop-process", "spps"].includes(name(argv.length > 0 ? argv[0] : "")) || (name(argv.length > 0 ? argv[0] : "") == "xargs" && argv.some(word => name(word) == "kill")))
+  for (let k = 0; k < commands.length; k += 1) {
+    const argv = commands[k]
+    const end = k < ends.length ? ends[k] : -1
+    const command = name(argv.length > 0 ? argv[0] : "")
+    const args = argv.slice(1)
+    if (args.some(arg => regex.test(WHATIF, arg))) {
+      continue
+    }
+    if (command == "launchctl") {
+      const refusal = launchAgentReason(args, pids)
+      if (refusal != null) {
+        return refusal
+      }
+    }
+    if (command == "lldb" || command == "gdb") {
+      const attached = optionValues(args, DEBUGGER_PID).concat(command == "gdb" ? positionals(args, GDB_VALUED, true) : []).filter(value => numberIn(value, pids))
+      if (attached.length > 0) {
+        return `Attaching a debugger to pid ${attached[0]} is refused: it is Mercury\u{2019}s own process or daemon.`
+      }
+      continue
+    }
+    if (command == "kill" && args.some(arg => regex.test(PARENT_PID_WORD, arg))) {
+      return "Killing the shell\u{2019}s parent is refused: it is Mercury\u{2019}s own process."
+    }
+    if (command == "pkill" || command == "killall") {
+      const group = optionValues(args, GROUP_FLAG).filter(value => numberIn(value, pids))
+      if (command == "pkill" && group.length > 0) {
+        return `Killing process group ${group[0]} is refused: it holds Mercury\u{2019}s own process or daemon.`
+      }
+      const users = optionValues(args, command == "pkill" ? PKILL_USER : KILLALL_USER).filter(ownUser)
+      if (users.length > 0 && selectedImages(argv, end).length == 0) {
+        return `Killing every process of user ${users[0]} is refused: Mercury\u{2019}s own process and daemon run as that user.`
+      }
+    }
+    const filters = command == "taskkill" ? optionValues(args, FILTER_FLAG) : []
+    let filterPids: string[] = []
+    for (const value of filters) {
+      const found = regex.find(PID_FILTER, value, 0)
+      if (found != null) {
+        filterPids.push(value.slice(found.groups[2], found.groups[3]))
+      }
+    }
+    if (command == "kill" || command == "taskkill" || command == "stop-process" || command == "spps" || (hasPipedKill && ["get-process", "gps"].includes(command))) {
+      if (command == "kill" && (args.some(arg => regex.test(KILL_LISTS, arg)) || optionValues(args, KILL_SIGNAL).some(value => regex.test(NULL_SIGNAL, value)))) {
+        continue
+      }
+      if (command == "kill" && ((args.length > 1 && args[args.length - 1] == "-1") || args.includes("0"))) {
+        return "Killing all processes or the shell process group is refused: it can terminate Mercury\u{2019}s running process or daemon."
+      }
+      let targets: string[] = []
+      if (command == "taskkill") {
+        targets = optionValues(args, TASKKILL_PID).concat(filterPids)
+      } else if (command == "kill") {
+        targets = positionals(args, KILL_VALUED, true).concat(args.filter(arg => regex.test(DASH_DIGITS, arg)))
+      } else {
+        targets = optionValues(args, STOP_ID).concat(positionals(args, STOP_VALUED, true))
+      }
+      for (const target of targets) {
+        if (!regex.test(SIGNED_DIGITS, target)) {
+          continue
+        }
+        const value = parseInt(target) ?? 0
+        if (pids.includes(value < 0 ? -value : value)) {
+          return `${target.startsWith("-") ? `Killing process group ${target.slice(1)}` : `Killing pid ${target}`} is refused: it is Mercury\u{2019}s own process or daemon.`
+        }
+      }
+    }
+    if (!KILLS.includes(command) && !(hasPipedKill && ["pgrep", "get-process", "gps"].includes(command))) {
+      continue
+    }
+    if (filterPids.length > 0 && !filterPids.some(pid => pids.includes(parseInt(pid) ?? -1))) {
+      continue
+    }
+    const parents = ["pkill", "pgrep"].includes(command) ? optionValues(args, PARENT_FLAG) : []
+    const ownParent = parents.filter(parent => numberIn(parent, pids))
+    if (ownParent.length > 0 && (command == "pkill" || hasPipedKill)) {
+      return `Killing the children of pid ${ownParent[0]} is refused: they are the processes Mercury\u{2019}s own process or daemon runs.`
+    }
+    if (parents.length > 0) {
+      let unrelated = true
+      for (const pid of pids) {
+        const parent = parentPid(pid)
+        if (parent == null || parents.includes(`${parent}`)) {
+          unrelated = false
+        }
+      }
+      if (unrelated) {
+        continue
+      }
+    }
+    const byRegex = command == "pkill" || command == "pgrep" || (command == "killall" && args.some(arg => regex.test(REGEX_FLAG, arg)))
+    const full = byRegex && args.some(arg => regex.test(FULL_FLAG, arg) || arg == "--full")
+    const insensitive = !byRegex || args.some(arg => regex.test(CASE_FLAG, arg) || arg == "--ignore-case")
+    let images = selectedImages(argv, end)
+    for (const value of filters) {
+      const found = regex.find(IMAGE_FILTER, value, 0)
+      if (found != null) {
+        images.push(value.slice(found.groups[2], found.groups[3]))
+      }
+    }
+    for (const image of images) {
+      const exact = byRegex && args.some(arg => regex.test(EXACT_FLAG, arg))
+      if (imageMatches(exact ? `^(?:${image})\$` : image, byRegex, full, insensitive, ownProcesses(pids))) {
+        return `Killing by image ${image} is refused: it can terminate Mercury\u{2019}s running process or daemon. Use the pid of the unrelated process instead.`
+      }
+    }
+  }
+  return null
 }

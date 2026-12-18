@@ -1,0 +1,401 @@
+const GIT_WRITES = ["checkout", "clean", "reset", "restore", "switch", "pull", "merge", "rebase", "stash", "apply", "am", "cherry-pick", "revert", "rm", "mv", "init", "clone", "worktree", "submodule", "read-tree", "checkout-index"]
+const PACKAGE_WRITES = ["install", "i", "ci", "add", "uninstall", "remove", "rm", "update", "up", "upgrade", "dedupe", "prune", "rebuild", "link"]
+const ATTRIBUTE_WRITERS = ["chown", "chgrp", "chflags", "xattr", "touch", "setfacl", "lchown"]
+const PATTERN_READERS = ["grep", "egrep", "fgrep", "rg", "awk", "gawk", "sed", "pgrep", "pidof"]
+const KILL_RECEIVERS = ["kill", "stop-process", "spps"]
+const PS_NET_RUNTIME_WRITER = regex.compile("(?:^|[;\\n])\\s*\\[(?:System\\.)?IO\\.(?:File|Directory)\\]::(?:WriteAllText|WriteAllBytes|AppendAllText|AppendAllLines|Delete|Move|Create|OpenWrite)\\s*\\(\\s*(['\"])([^'\"\\r\\n]+)\\1", "gi")
+const TAR_EXTRACTS = regex.compile("^-?[A-Za-z]*x", "")
+const LETTER_CLUSTER = regex.compile("^-[A-Za-z]+\$", "")
+const KILL_WORDS = regex.compile("kill|terminate", "i")
+const NUMBER = regex.compile("\\b\\d{2,}\\b", "g")
+const KILL_CALL = regex.compile("\\b(?:process|os)\\.kill\\s*\\(\\s*(\\d+)", "g")
+const OUTPUT_OPS = [">", ">>", ">|", "&>", "&>>"]
+
+function groupOf(text: string, found: regex.Match, n: int): string | null {
+  return found.groups[2 * n] < 0 ? null : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
+}
+
+function changing(path: string, hit: string): string {
+  return `Changing ${path} is refused: ${hit} is part of Mercury\u{2019}s running runtime.`
+}
+
+function valuesOf(argv: string[], names: string[]): string[] {
+  let out: string[] = []
+  let i = 1
+  while (i < argv.length) {
+    const word = argv[i]
+    let named = ""
+    for (const name of names) {
+      if (named == "" && (word == name || word.startsWith(`${name}=`) || (name.length == 2 && word.startsWith(name) && word.length > 2 && !word.startsWith("--")))) {
+        named = name
+      }
+    }
+    if (named != "") {
+      if (word == named) {
+        if (i + 1 < argv.length) {
+          i += 1
+          out.push(argv[i])
+        }
+      } else {
+        out.push(word.slice(word.startsWith(`${named}=`) ? named.length + 1 : named.length))
+      }
+    }
+    i += 1
+  }
+  return out
+}
+
+function plainOperands(argv: string[]): string[] {
+  return argv.slice(1).filter(word => !word.startsWith("-"))
+}
+
+function targets(found: string[], removesTree: bool): shellWords.RuntimeOperand[] {
+  return found.map(path => ({ path, removesTree }))
+}
+
+function orHere(found: string[]): string[] {
+  return found.length > 0 ? found : ["."]
+}
+
+function runtimeTargetsOf(program: string, argv: string[]): shellWords.RuntimeOperand[] {
+  if (program == "tar" || program == "bsdtar" || program == "gtar") {
+    const extracts = regex.test(TAR_EXTRACTS, argv.length > 1 ? argv[1] : "") || argv.slice(1).some(word => word == "--extract" || word == "--get" || (regex.test(LETTER_CLUSTER, word) && word.includes("x")))
+    return extracts ? targets(orHere(valuesOf(argv, ["-C", "--directory", "--cd"])), false) : []
+  }
+  if (program == "unzip") {
+    return targets(orHere(valuesOf(argv, ["-d"])), false)
+  }
+  if (program == "wget") {
+    return targets(orHere(valuesOf(argv, ["-O", "--output-document"]).concat(valuesOf(argv, ["-P", "--directory-prefix"]))), false)
+  }
+  if (program == "patch") {
+    return targets(orHere(valuesOf(argv, ["-d", "--directory"])), false)
+  }
+  if (program == "git") {
+    let i = 1
+    let folders: string[] = []
+    while (i < argv.length && argv[i].startsWith("-")) {
+      const word = argv[i]
+      if (word == "-C" || word == "--work-tree" || word == "--git-dir") {
+        folders.push(i + 1 < argv.length ? argv[i + 1] : "")
+      } else if (word.startsWith("--work-tree=") || word.startsWith("--git-dir=")) {
+        folders.push(word.slice(word.indexOf("=") + 1))
+      }
+      i += listings.GIT_OPTION_VALUED.includes(word) ? 2 : 1
+    }
+    const verb = i < argv.length ? argv[i] : ""
+    return GIT_WRITES.includes(verb) ? targets(orHere(folders), verb == "clean") : []
+  }
+  if (program == "npm" || program == "pnpm" || program == "yarn" || program == "bun") {
+    const folders = valuesOf(argv, ["--prefix", "--dir", "--cwd", "-C"])
+    const verbs = plainOperands(argv).filter(word => !folders.includes(word))
+    return PACKAGE_WRITES.includes(verbs.length > 0 ? verbs[0] : "") ? targets(orHere(folders), false) : []
+  }
+  if (program == "ditto") {
+    const operands = plainOperands(argv)
+    return operands.length >= 2 ? targets([operands[operands.length - 1]], false) : []
+  }
+  return ATTRIBUTE_WRITERS.includes(program) ? targets(plainOperands(argv), false) : []
+}
+
+function killOfNamedPid(text: string): string | null uses files, shell, clock {
+  if (!regex.test(KILL_WORDS, text)) {
+    return null
+  }
+  let numbers: string[] = []
+  for (const found of regex.all(NUMBER, text)) {
+    const number = text.slice(found.start, found.end)
+    if (!numbers.includes(number)) {
+      numbers.push(number)
+    }
+  }
+  for (const number of numbers.slice(0, 32)) {
+    const reason = runtimeProtection.runtimeProcessRefusal([["kill", number]], [])
+    if (reason != null) {
+      return reason
+    }
+  }
+  return null
+}
+
+function scriptKills(code: string): string | null uses files, shell, clock {
+  for (const killCall of regex.all(KILL_CALL, code)) {
+    const reason = runtimeProtection.runtimeProcessRefusal([["kill", groupOf(code, killCall, 1) ?? ""]], [])
+    if (reason != null) {
+      return reason
+    }
+  }
+  return null
+}
+
+function withinMercuryRecords(word: string, cwd: string, homes: string[]): bool uses files, shell {
+  if (word == "" || word.startsWith("-") || word.includes(reading.UNREAD_PART)) {
+    return false
+  }
+  return shellWordPaths.protectedPathForms(word, cwd).some(form => homes.some(home => form == home || form.startsWith(`${home}/`)))
+}
+
+function namedSelfProtectionReason(command: string, powershell: bool, cwd: string): string | null uses files, shell, clock, random, screen {
+  return shellWalk.walkShellCommands(command, powershell, (state: shellWalk.WalkState): string | null => {
+    if (state.powershell) {
+      for (const call of regex.all(PS_NET_RUNTIME_WRITER, state.text)) {
+        const path = groupOf(state.text, call, 2) ?? ""
+        const hit = runtimeProtection.runtimeWritePath(path, state.cwd, true)
+        if (hit != null) {
+          return changing(path, hit)
+        }
+      }
+    }
+    const processReason = runtimeProtection.runtimeProcessRefusal(state.commands.map(entry => entry.argv), state.commands.map(entry => entry.end))
+    if (processReason != null) {
+      return processReason
+    }
+    for (const target of shellWords.runtimeOperands(state.argv, state.powershell)) {
+      const hit = runtimeProtection.runtimeWritePath(target.path, state.cwd, target.removesTree)
+      if (hit != null) {
+        return changing(target.path, hit)
+      }
+    }
+    const script = inlineScripts.inlineScriptOfArgv(shellWords.verb(state.argv.length > 0 ? state.argv[0] : ""), state.argv)
+    if (script != null) {
+      for (const target of inlineScripts.inlineScriptWrites(script)) {
+        const hit = runtimeProtection.runtimeWritePath(target, state.cwd, true)
+        if (hit != null) {
+          return changing(target, hit)
+        }
+      }
+      const killed = scriptKills(script)
+      if (killed != null) {
+        return killed
+      }
+    }
+    return null
+  }, cwd)
+}
+
+function feedsKill(read: reading.ShellRead, at: int, simple: reading.ReadCommand): bool {
+  for (let k = 0; k < read.commands.length; k += 1) {
+    if (k == at) {
+      continue
+    }
+    const other = read.commands[k]
+    const handed = listings.sharesEarlierStage(simple, other) || other.inner.some(list => list.includes(at)) || other.inputInner.includes(at)
+    if (handed && layers.layersOf(other.argv, null).some(found => KILL_RECEIVERS.includes(found.program))) {
+      return true
+    }
+  }
+  return false
+}
+
+function feederIndexes(read: reading.ShellRead, simple: reading.ReadCommand, piped: bool): int[] {
+  let out: int[] = []
+  let pending: int[] = []
+  for (const group of simple.inner) {
+    pending = pending.concat(group)
+  }
+  pending = pending.concat(simple.inputInner)
+  while (pending.length > 0) {
+    const index = pending[0]
+    pending = pending.slice(1)
+    if (index < 0 || index >= read.commands.length || out.includes(index)) {
+      continue
+    }
+    out.push(index)
+    const inner = read.commands[index]
+    let nested: int[] = []
+    for (const group of inner.inner) {
+      nested = nested.concat(group)
+    }
+    pending = nested.concat(inner.inputInner, pending)
+  }
+  if (piped) {
+    for (let k = 0; k < read.commands.length; k += 1) {
+      if (listings.sharesEarlierStage(read.commands[k], simple)) {
+        out.push(k)
+      }
+    }
+  }
+  return out
+}
+
+function placeOf(read: reading.ShellRead, index: int, cwd: string): string uses files, shell, clock, random, screen {
+  const folders = shellFolders.foldersAfter(read, index, cwd).folders
+  return folders.length > 0 ? folders[0] : cwd
+}
+
+function selfProtectionFromRead(commandReading: reading.CommandReading, cwd: string): string | null uses files, shell, clock, random, screen {
+  const read = commandReading.read
+  const homes = storeHomes.mercuryHomes().concat(shellWordPaths.protectedPathForms(envUtils.getMercuryHome() ?? "", null))
+  for (let at = 0; at < read.commands.length; at += 1) {
+    const simple = read.commands[at]
+    const killReceiver = feedsKill(read, at, simple)
+    for (const here of shellFolders.foldersAfter(read, at, cwd).folders) {
+      const ps = simple.dialect == "powershell"
+      if (ps) {
+        for (const call of regex.all(PS_NET_RUNTIME_WRITER, simple.text)) {
+          const path = groupOf(simple.text, call, 2) ?? ""
+          const hit = runtimeProtection.runtimeWritePath(path, here, true)
+          if (hit != null) {
+            return changing(path, hit)
+          }
+        }
+      }
+      for (const redirect of simple.redirects) {
+        if (!OUTPUT_OPS.includes(redirect.op)) {
+          continue
+        }
+        const hit = runtimeProtection.runtimeWritePath(redirect.target, here, false)
+        if (hit != null) {
+          return changing(redirect.target, hit)
+        }
+      }
+      for (const layer of layers.layersOf(simple.argv, null)) {
+        const written = shellWords.writtenLayerArgv(simple, layer)
+        const piped = layer.wrappers.includes("xargs")
+        let argvs = shellWords.expandedLayerArgvs(layer)
+        const ownArgv = layer.findRoots == null || layer.program == "find"
+        if (piped) {
+          const words = shellWords.pipedPrinterOperands(feederIndexes(read, simple, true).map(index => read.commands[index]))
+          if (words.length > 0) {
+            argvs.push(layer.argv.concat(words))
+          }
+        }
+        for (let k = 0; k < argvs.length; k += 1) {
+          const processArgv = k == 0 && ownArgv ? shellWords.spelledUserArgv(argvs[k], written) : argvs[k]
+          const reason = runtimeProtection.runtimeProcessRefusal(killReceiver ? [processArgv, ["kill"]] : [processArgv], [])
+          if (reason != null) {
+            return reason
+          }
+        }
+        const writtenScript = written != null ? inlineScripts.inlineScriptOfArgv(layer.program, written) : null
+        const script = inlineScripts.inlineScriptOf(layer)
+        let codes: string[] = []
+        if (writtenScript != null && writtenScript != script) {
+          codes.push(writtenScript)
+        }
+        if (script != null) {
+          codes.push(script)
+        }
+        for (const code of codes) {
+          for (const target of inlineScripts.inlineScriptWrites(code)) {
+            const hit = runtimeProtection.runtimeWritePath(target, here, true)
+            if (hit != null) {
+              return changing(target, hit)
+            }
+          }
+          const killedByCall = scriptKills(code)
+          if (killedByCall != null) {
+            return killedByCall
+          }
+          const killed = killOfNamedPid(code)
+          if (killed != null) {
+            return killed
+          }
+        }
+        const unreadOperand = layer.argv.some(word => word.includes(reading.UNREAD_PART))
+        if (layer.program == "kill" && (piped || unreadOperand)) {
+          const input = simple.input
+          if (input != null) {
+            const killed = killOfNamedPid(`kill ${input}`)
+            if (killed != null) {
+              return killed
+            }
+          }
+          for (const index of feederIndexes(read, simple, piped)) {
+            const there = placeOf(read, index, cwd)
+            for (const fed of layers.layersOf(read.commands[index].argv, null)) {
+              const records = fed.argv.slice(1).filter(word => withinMercuryRecords(word, there, homes))
+              if (records.length > 0) {
+                return `Killing a process named by ${records[0]} is refused: that file is Mercury\u{2019}s own record of its running process or daemon.`
+              }
+              if (!PATTERN_READERS.includes(fed.program)) {
+                continue
+              }
+              for (const word of fed.argv.slice(1)) {
+                if (!word.startsWith("-") && runtimeProtection.namesMercuryProcess(word)) {
+                  return `Killing the processes that match ${word} is refused: it can terminate Mercury\u{2019}s running process or daemon. Use the pid of the unrelated process instead.`
+                }
+              }
+            }
+          }
+        }
+        for (let k = 0; k < argvs.length; k += 1) {
+          const argv = argvs[k]
+          const own = k == 0 && ownArgv
+          const displayWritten = own ? written : null
+          const found = runtimeTargetsOf(layer.program, argv).concat(shellWords.runtimeOperands(argv, ps))
+          for (const target of found) {
+            const hit = runtimeProtection.runtimeWritePath(target.path, here, target.removesTree)
+            if (hit != null) {
+              const removes = target.removesTree
+              const shown = shellWords.spelledTargetWord(target.path, argv, displayWritten, (candidate: string): bool => runtimeProtection.runtimeWritePath(candidate, here, removes) != null)
+              return changing(shown, hit)
+            }
+          }
+        }
+        if (credentialWrite.TREE_REMOVERS.includes(layer.program) && (piped || unreadOperand)) {
+          for (const index of feederIndexes(read, simple, piped)) {
+            const there = placeOf(read, index, cwd)
+            for (const fed of layers.layersOf(read.commands[index].argv, null)) {
+              for (const word of fed.argv.slice(1).concat(fed.findRoots ?? [])) {
+                if (word.startsWith("-") || word.includes(reading.UNREAD_PART)) {
+                  continue
+                }
+                const hit = runtimeProtection.runtimeWritePath(word, there, false)
+                if (hit != null) {
+                  return changing(word, hit)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  const exact = commandReading.exact
+  if (exact.kind == "simple") {
+    for (const simple of exact.commands) {
+      for (const layer of layers.layersOf(simple.argv, null)) {
+        for (const target of runtimeTargetsOf(layer.program, layer.argv).concat(shellWords.runtimeOperands(layer.argv, false))) {
+          const hit = runtimeProtection.runtimeWritePath(target.path, cwd, target.removesTree)
+          if (hit != null) {
+            return changing(target.path, hit)
+          }
+        }
+      }
+    }
+  }
+  return null
+}
+
+function readSelfProtection(command: string, powershell: bool, cwd: string): string | null uses files, shell, clock, random, screen {
+  const named = namedSelfProtectionReason(command, powershell, cwd)
+  if (named != null) {
+    return named
+  }
+  const read = storeHomes.readForFloors(command, powershell, cwd, null, null)
+  const hit = selfProtectionFromRead(read, cwd)
+  if (hit != null) {
+    return !powershell && read.exact.kind == "parse-unavailable" ? `${hit} ${shellWords.UNREAD_ADVICE}.` : hit
+  }
+  const words = shellWords.unreadWords(read.read, command, powershell)
+  const removes = words.some(word => shellWords.TREE_MOVERS.includes(shellWords.verb(word)))
+  if (removes || words.some(word => shellWords.WRITERS.includes(shellWords.verb(word)) || shellWords.OTHER_WRITERS.includes(shellWords.verb(word)) || shellWords.RUNTIME_WRITERS.includes(shellWords.verb(word))) || (words.length > 0 && regex.test(shellWords.WRITE_REDIRECT, command))) {
+    for (const word of words) {
+      const found = shellWords.pathLike(word) ? runtimeProtection.runtimeWritePath(word, cwd, removes) : null
+      if (found != null) {
+        return `${changing(word, found)} ${shellWords.UNREAD_ADVICE}.`
+      }
+    }
+  }
+  if (!powershell) {
+    for (const place of shellFolders.oldFolderPlaces(read.read, command, cwd, storeHomes.floorsWorld(cwd).home, storeHomes.mercuryHomes())) {
+      const again = storeHomes.readForFloors(command, false, cwd, place, null)
+      const found = selfProtectionFromRead(again, cwd)
+      if (found != null) {
+        return again.exact.kind == "parse-unavailable" ? `${found} ${shellWords.UNREAD_ADVICE}.` : found
+      }
+    }
+  }
+  return null
+}

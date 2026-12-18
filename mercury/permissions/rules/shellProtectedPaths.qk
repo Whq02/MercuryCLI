@@ -1,0 +1,89 @@
+const KILL_CALL = regex.compile("\\b(?:process|os)\\.kill\\s*\\(\\s*(\\d+)", "g")
+const QUOTED_LITERAL = regex.compile("(['\"])([^'\"\\r\\n]+)\\1", "g")
+const SPACE_RUNS = regex.compile("\\s+", "")
+const UNREAD_SHOWN = "\$(\u{2026})"
+
+function groupOf(text: string, found: regex.Match, n: int): string | null {
+  return found.groups[2 * n] < 0 ? null : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
+}
+
+function mercurySecretRefusal(named: string, secret: string): string {
+  return `Using ${named} is refused: ${secret} holds Mercury's own credentials; use the product's sign-in and account surfaces instead.`
+}
+
+function shellCredentialWritePath(command: string, powershell: bool, cwd: string): string | null uses files, shell, clock, random, screen {
+  const written = credentialWrite.readCredentialWrite(command, powershell, cwd)
+  return written == null ? null : written.split(reading.UNREAD_PART).join(UNREAD_SHOWN)
+}
+
+function shellMercurySecretPath(command: string, powershell: bool, cwd: string): string | null uses files, shell, clock, random, screen {
+  const reached = secretReach.readSecretReach(command, powershell, cwd)
+  return reached == null ? null : reached.split(reading.UNREAD_PART).join(UNREAD_SHOWN)
+}
+
+function shellSelfProtectionReason(command: string, powershell: bool, cwd: string): string | null uses files, shell, clock, random, screen {
+  return selfProtection.readSelfProtection(command, powershell, cwd)
+}
+
+function inlineScriptWriteTargets(script: string): string[] uses files, shell {
+  return inlineScripts.inlineScriptWriteTargets(script)
+}
+
+function denyVerdict(message: string): permissions.PermissionResult {
+  return { behavior: "deny", message, decisionReason: { type: "other", reason: message } }
+}
+
+function spanOf(writes: inlineScripts.ScriptWrite[], target: string): string {
+  let span = ""
+  for (const write of writes) {
+    if (write.path == target) {
+      span = write.span
+    }
+  }
+  return span
+}
+
+function evalCodePermission(code: string, cwd: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+  const writes = inlineScripts.inlineScriptWriteSpans(code)
+  for (const write of writes) {
+    const runtime = runtimeProtection.runtimeWritePath(write.path, cwd, true)
+    if (runtime != null) {
+      return denyVerdict(`Changing ${write.path} is refused: ${runtime} is part of Mercury\u{2019}s running runtime.\n${spanOf(writes, write.path)}`)
+    }
+  }
+  for (const killCall of regex.all(KILL_CALL, code)) {
+    const reason = runtimeProtection.runtimeProcessRefusal([["kill", groupOf(code, killCall, 1) ?? ""]], [])
+    if (reason != null) {
+      return denyVerdict(reason)
+    }
+  }
+  const killed = selfProtection.killOfNamedPid(code)
+  if (killed != null) {
+    return denyVerdict(killed)
+  }
+  const normalized = inlineScripts.normalizeInlineScript(code)
+  const literals = regex.all(QUOTED_LITERAL, normalized).map(found => groupOf(normalized, found, 2) ?? "")
+  for (const target of inlineScripts.inlineScriptReads(code).concat(literals)) {
+    const secret = shellWordPaths.mercurySecretPath(target, cwd)
+    if (secret != null) {
+      return denyVerdict(mercurySecretRefusal(target, secret))
+    }
+  }
+  const homes = storeHomes.mercuryHomes()
+  for (const literal of literals) {
+    for (const word of regex.split(SPACE_RUNS, literal)) {
+      for (const candidate of storeHomes.spellingsOf(word)) {
+        if (shellWordPaths.mercurySecretPath(candidate, cwd) != null || storeHomes.couldNameSecret(candidate, cwd, homes, false)) {
+          return denyVerdict(`Using ${word} is refused: it can name a file that holds Mercury's own credentials; use the product's sign-in and account surfaces instead.`)
+        }
+      }
+    }
+  }
+  for (const target of inlineScripts.inlineScriptWrites(code)) {
+    const credential = shellWordPaths.credentialStorePath(target, cwd, null)
+    if (credential != null) {
+      return denyVerdict(`Writing ${target} is refused: ${credential} is a protected system or credential path.`)
+    }
+  }
+  return null
+}

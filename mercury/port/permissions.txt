@@ -31,7 +31,7 @@ src/permissions/rules/filesystem.ts -> mercury/permissions/rules/filesystem.qk (
 src/permissions/rules/protectedPaths.ts -> mercury/permissions/rules/protectedPaths.qk
 src/permissions/rules/windowsPath.ts -> mercury/permissions/rules/windowsPath.qk
 src/permissions/rules/uncPath.ts -> mercury/permissions/rules/uncPath.qk (its options are a value: uncPath.PLAIN where today's passes none)
-src/permissions/rules/runtimeProtection.ts -> mercury/permissions/rules/runtimeProtection.qk (the paths; the own-process checks come with Bash)
+src/permissions/rules/runtimeProtection.ts -> mercury/permissions/rules/runtimeProtection.qk (its runtime roots are Mercury's homes' runtime folders and the folder quicksilver runs from; the commands are handed with their operand ends beside them)
 src/permissions/rules/ownGround.ts -> mercury/permissions/rules/ownGround.qk
 src/permissions/rules/thisMachine.ts -> mercury/permissions/rules/thisMachine.qk (this machine's own addresses and host name wait for the language)
 src/permissions/rules/decision/command-analysis/exactCommands.ts -> mercury/permissions/rules/decision/command-analysis/exactCommands.qk
@@ -79,3 +79,5 @@ src/permissions/rules/shell-protected-paths/folders.ts -> mercury/permissions/ru
 src/permissions/rules/shell-protected-paths/inlineScripts.ts -> mercury/permissions/rules/shell-protected-paths/inlineScripts.qk
 src/permissions/rules/shell-protected-paths/credentialWrite.ts -> mercury/permissions/rules/shell-protected-paths/credentialWrite.qk
 src/permissions/rules/shell-protected-paths/secretReach.ts -> mercury/permissions/rules/shell-protected-paths/secretReach.qk
+src/permissions/rules/shell-protected-paths/selfProtection.ts -> mercury/permissions/rules/shell-protected-paths/selfProtection.qk
+src/permissions/rules/shellProtectedPaths.ts -> mercury/permissions/rules/shellProtectedPaths.qk (mercurySecretRefusal takes its second word, "it" where today's defaults it)
