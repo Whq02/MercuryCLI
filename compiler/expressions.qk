@@ -776,9 +776,20 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     s.narrow = narrow
     return other == 0 || other == typekey.NONE || other == typekey.VOID ? other : either(t, b, id, ty, other, t.nulls[other])
   }
-  const wanted = expected == 0 ? ty : expected
+  const spelled = expected == 0 && ty != typekey.STRING && t.plains[ty] == typekey.STRING && nulls.declared(t, first) == typekey.STRING
+  const wanted = spelled ? typekey.STRING : expected == 0 ? ty : expected
+  const clean = b.error == ""
   const other = lenient || expected == 0 && ty != 0 ? open(t, b, s, second, wanted) : infer(t, b, s, second, wanted)
   s.narrow = narrow
+  if (expected == 0 && clean && b.error != "" && b.misfit == second && ty != typekey.STRING && t.plains[ty] == typekey.STRING && t.plains[other] == typekey.STRING) {
+    b.error = ""
+    b.misfit = -1
+    b.wanted = 0
+    return either(t, b, id, ty, other, typekey.STRING)
+  }
+  if (spelled) {
+    return either(t, b, id, ty, other, typekey.STRING)
+  }
   return loose || b.wide == second ? either(t, b, id, ty, other, t.nulls[wanted]) : wanted
 }
 
