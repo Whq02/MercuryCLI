@@ -379,6 +379,10 @@ function mark(mut w: Walk, i: int, kind: int): int {
     return 0
   }
   if (kind == KEPT) {
+    if (live(w, w.der[top])) {
+      w.error = `holds: ${w.name}: a part of a made value is kept without a gain`
+      return 0
+    }
     const mine = w.own[top]
     for (const id of mine) {
       w.temps[id].kept = true
