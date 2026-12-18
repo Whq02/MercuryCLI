@@ -400,3 +400,6 @@ src/models/roads/lawfulPrefixChange.ts -> mercury/models/roads/lawfulPrefixChang
 src/models/roads/providerStatedWindow.ts -> mercury/models/roads/providerStatedWindow.qk (noted from a provider's overflow refusal in withRetry, which warns as today's in a chat; the scope keys on the model until familySpendCredential gives the credential)
 src/models/roads/chatToolCallSlots.ts -> mercury/wires/completions.qk (folded: take() places each tool-call delta as today's toolCallSlot does: by id, by its index unless a closed call under that index meets a new id, else onto the open last call)
 src/models/roads/disabledProviders.ts -> mercury/models/roads/disabledProviders.qk (isModelFromDisabledProvider and the health summary; the reading and the provider test were already modelOptions')
+src/models/roads/sseDecoder.ts -> secure/events.qk (folded: the network library reads server-sent events for every road)
+src/models/roads/callModelContract.ts -> not needed: the types of today's call-model generator; dialog.qk holds ours
+src/models/roads/laneWindowFact.ts -> mercury/models/roads/laneWindowFact.qk (OpenRouter's wall; Gemini's and Hugging Face's fail NotYet until their rate walls are read)
