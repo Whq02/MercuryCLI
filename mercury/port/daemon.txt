@@ -11,3 +11,8 @@ src/daemon/concourse-workers/record.ts -> mercury/daemon/concourse-workers/conco
 src/daemon/concourse-workers/recordState.ts -> mercury/daemon/concourse-workers/recordState.qk
 src/daemon/concourse-workers/workerRole.ts -> mercury/daemon/concourse-workers/workerRole.qk
 src/daemon/concourse-workers/concourseWorkers.ts -> not needed: it only re-exports; callers name the file that defines each
+src/daemon/saturn/loopFire.ts -> mercury/daemon/saturn/loopFire.qk
+src/daemon/saturn/saturnBoxSchedules.ts -> mercury/daemon/saturn/saturnBoxSchedules.qk
+src/daemon/saturn/saturnBirth.ts -> mercury/daemon/saturn/saturnBirth.qk
+src/daemon/saturn/saturnTicker.ts -> mercury/daemon/saturn/saturnTicker.qk
+src/daemon/saturn/sessionScheduleBridge.ts -> mercury/daemon/saturn/sessionScheduleBridge.qk

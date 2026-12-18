@@ -1,0 +1,147 @@
+const LOOP_FILE_SENTINEL = "<<loop.md>>"
+const LOOP_FILE_DYNAMIC_SENTINEL = "<<loop.md-dynamic>>"
+const AUTONOMOUS_LOOP_SENTINEL = "<<autonomous-loop>>"
+const AUTONOMOUS_LOOP_DYNAMIC_SENTINEL = "<<autonomous-loop-dynamic>>"
+const PREAMBLE_SENT_MARKER = "__autonomous_preamble__"
+const LOOP_FILE_BYTE_CAP = 25000
+
+type LoopFireChainStateV1 = { preambleSent: bool, lastExpandedBody: string | null }
+
+type LoopFile = { path: string, content: string }
+
+function isAutonomousLoopSentinel(prompt: string): bool {
+  return prompt == AUTONOMOUS_LOOP_SENTINEL || prompt == AUTONOMOUS_LOOP_DYNAMIC_SENTINEL
+}
+
+function isLoopFileSentinel(prompt: string): bool {
+  return prompt == LOOP_FILE_SENTINEL || prompt == LOOP_FILE_DYNAMIC_SENTINEL
+}
+
+function freshLoopFireChainState(): LoopFireChainStateV1 {
+  return { preambleSent: false, lastExpandedBody: null }
+}
+
+function isLoopPersistentPreambleEnabled(): bool uses shell {
+  const set = flagRegistry.flagEnv("MERCURY_LOOP_PERSISTENT")
+  return envUtils.isEnvTruthy(set) || set != "0"
+}
+
+function isLoopDefaultPromptEnabled(): bool uses shell {
+  return flagRegistry.flagEnv("MERCURY_LOOP_PROMPT") != "0"
+}
+
+function isDynamicLoopEnabled(): bool uses shell {
+  return flagRegistry.flagEnv("MERCURY_LOOP_DYNAMIC") != "0"
+}
+
+function awayHintEnabled(): bool uses shell {
+  return flagRegistry.flagEnv("MERCURY_LOOP_AWAY_HINT") != "0"
+}
+
+function getAutonomousLoopPreamble(): string uses shell {
+  return isLoopPersistentPreambleEnabled() ? prompts.LOOP_PREAMBLE_PERSISTENT : prompts.LOOP_PREAMBLE_STANDARD
+}
+
+function sendMessageOutcomeHint(isLoopFileMode: bool): string uses shell {
+  if (!awayHintEnabled()) {
+    return ""
+  }
+  const softEnd = !isLoopFileMode && isLoopPersistentPreambleEnabled()
+  return prompts.loopOutcomeHint(softEnd ? prompts.LOOP_END_SOFT : prompts.LOOP_END_HARD)
+}
+
+function autonomousFixedTick(): string uses shell {
+  return `${prompts.LOOP_AUTONOMOUS_FIXED_TICK}${sendMessageOutcomeHint(false)}`
+}
+
+function autonomousDynamicTick(): string uses shell {
+  return `${prompts.LOOP_AUTONOMOUS_DYNAMIC_HEAD}${prompts.loopRescheduleReminder(AUTONOMOUS_LOOP_DYNAMIC_SENTINEL)}${prompts.LOOP_DYNAMIC_PACING_FOOTER}${sendMessageOutcomeHint(false)}`
+}
+
+function loopFileFixedTick(): string uses shell {
+  return `${prompts.LOOP_FILE_FIXED_TICK}${sendMessageOutcomeHint(true)}`
+}
+
+function loopFileDynamicTick(): string uses shell {
+  return `${prompts.LOOP_FILE_DYNAMIC_HEAD}${prompts.loopRescheduleReminder(LOOP_FILE_DYNAMIC_SENTINEL)}${prompts.LOOP_DYNAMIC_PACING_FOOTER}${sendMessageOutcomeHint(true)}`
+}
+
+function loopFileAbsentDynamicTick(): string uses shell {
+  return `${prompts.LOOP_FILE_ABSENT_DYNAMIC_HEAD}${prompts.loopRescheduleReminder(LOOP_FILE_DYNAMIC_SENTINEL)}${prompts.LOOP_DYNAMIC_PACING_FOOTER}${sendMessageOutcomeHint(false)}`
+}
+
+function capLoopFile(content: string): string {
+  if (secretRefusal.units(content) <= LOOP_FILE_BYTE_CAP) {
+    return content
+  }
+  const limit = concourseAdmission.slice16(content, LOOP_FILE_BYTE_CAP).length
+  const boundary = content.lastIndexOf("\n", limit)
+  const cutAt = boundary > 0 ? boundary : limit
+  return `${content.slice(0, cutAt)}${prompts.loopFileTruncated(LOOP_FILE_BYTE_CAP)}`
+}
+
+function readLoopFileFrom(workspaceDir: string): LoopFile | null uses files, shell {
+  let candidates: string[] = []
+  const home = settings.home()
+  if (home != null) {
+    candidates.push(`${home}/loop.md`)
+  }
+  candidates.push(`${workspaceDir}/loop.md`)
+  for (const candidate of candidates) {
+    const raw = files.read(candidate) catch {
+      NotFound => continue
+      e => fail e
+    }
+    const trimmed = raw.trim()
+    if (trimmed.length == 0) {
+      continue
+    }
+    return { path: candidate, content: capLoopFile(trimmed) }
+  }
+  return null
+}
+
+function resolveAutonomousWith(prompt: string, mut chain: LoopFireChainStateV1): string | null uses shell {
+  if (!isAutonomousLoopSentinel(prompt) || !isLoopDefaultPromptEnabled()) {
+    return null
+  }
+  const tickBody = prompt == AUTONOMOUS_LOOP_DYNAMIC_SENTINEL ? autonomousDynamicTick() : autonomousFixedTick()
+  if (chain.preambleSent || chain.lastExpandedBody != null) {
+    return tickBody
+  }
+  chain.preambleSent = true
+  return `${getAutonomousLoopPreamble()}\n\n---\n\n${tickBody}`
+}
+
+function resolveLoopFileWith(prompt: string, mut chain: LoopFireChainStateV1, loopFile: LoopFile | null): string | null uses shell {
+  if (!isLoopFileSentinel(prompt) || !isLoopDefaultPromptEnabled()) {
+    return null
+  }
+  const isDynamic = prompt == LOOP_FILE_DYNAMIC_SENTINEL
+  if (loopFile != null) {
+    const tickBody = isDynamic ? loopFileDynamicTick() : loopFileFixedTick()
+    if (chain.lastExpandedBody == loopFile.content) {
+      return tickBody
+    }
+    chain.lastExpandedBody = loopFile.content
+    return prompts.loopFileTasks(loopFile.path, loopFile.content, tickBody)
+  }
+  const fallbackBody = isDynamic ? loopFileAbsentDynamicTick() : autonomousFixedTick()
+  if (chain.lastExpandedBody == PREAMBLE_SENT_MARKER || chain.preambleSent) {
+    return fallbackBody
+  }
+  chain.lastExpandedBody = PREAMBLE_SENT_MARKER
+  chain.preambleSent = true
+  return `${getAutonomousLoopPreamble()}\n\n---\n\n${fallbackBody}`
+}
+
+function resolveLoopFireForWorkspace(prompt: string, workspaceDir: string, mut chain: LoopFireChainStateV1): string uses files, shell {
+  const autonomous = resolveAutonomousWith(prompt, chain)
+  if (autonomous != null) {
+    return autonomous
+  }
+  if (!isLoopFileSentinel(prompt)) {
+    return prompt
+  }
+  return resolveLoopFileWith(prompt, chain, readLoopFileFrom(workspaceDir)) ?? prompt
+}

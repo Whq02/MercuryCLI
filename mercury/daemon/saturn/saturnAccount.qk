@@ -1,0 +1,112 @@
+type CredentialKind = "oauth" | "api-key" | "keyless" | "none"
+
+type FamilyCredentialPresenceV1 = { credentialed: bool, kind: CredentialKind, unread?: string }
+
+type AnthropicOauthDetailV1 = { subscriber: bool, scopeDir: string, identity?: string, knownExpiresAt: int | null, refreshable: bool }
+
+type LiveAccountFactsV1 = { credentialed: bool, stranded: bool, expiresAt: int | null, refreshable: bool }
+
+const LOCAL_UNREACHABLE_REMEDY = "no local model server answered — start Ollama, LM Studio, vLLM or llama.cpp-server on its usual port, or set MERCURY_LOCAL_BASE_URL"
+
+function familyOf(modelKey: string): string {
+  const target = route.pick(modelKey)
+  return target == null ? "" : target.family
+}
+
+function productionPresenceOf(modelKey: string): FamilyCredentialPresenceV1 uses files, shell, secrets {
+  const target = route.pick(modelKey)
+  if (target == null) {
+    return { credentialed: false, kind: "none" }
+  }
+  const id = route.account(target)
+  if (id == null) {
+    return target.auth == "none" ? { credentialed: true, kind: "keyless" } : { credentialed: false, kind: "none" }
+  }
+  let source = ""
+  try {
+    source = signin.source(id)
+  } catch (e: secrets.Exposed) {
+    return { credentialed: false, kind: "none", unread: "the sign-in store is not private" }
+  } catch (e: secrets.Denied) {
+    return { credentialed: false, kind: "none", unread: "the sign-in store cannot be read" }
+  }
+  if (source == "") {
+    return { credentialed: false, kind: "none" }
+  }
+  const subscription = source.startsWith("Claude subscription") || source.startsWith("ChatGPT subscription")
+  return { credentialed: true, kind: subscription ? "oauth" : "api-key" }
+}
+
+function productionAnthropicDetail(): AnthropicOauthDetailV1 uses files, shell, secrets {
+  let refreshable = false
+  let subscriber = false
+  try {
+    refreshable = oauthLifecycle.subscribed()
+    subscriber = refreshable
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    refreshable = false
+  }
+  return { subscriber, scopeDir: settings.home() ?? "", knownExpiresAt: null, refreshable }
+}
+
+function noCredentialRefusal(family: string): string {
+  return `no-credential:${family} — /logins ${family} connects an account or an API key`
+}
+
+function localUnreachableRefusal(): string {
+  return `unreachable:local — ${LOCAL_UNREACHABLE_REMEDY}`
+}
+
+function deriveScheduleAccountForModel(modelKey: string): saturn.AccountDerivation uses files, shell, secrets {
+  const family = familyOf(modelKey)
+  if (family == "") {
+    return { kind: "no", reason: `unknown-family: no provider family answers for '${modelKey}'` }
+  }
+  const presence = productionPresenceOf(modelKey)
+  let scope: string | null = null
+  if (family == "openai-compat") {
+    scope = modelKey
+  }
+  if (!presence.credentialed || presence.kind == "none") {
+    if (family == "local") {
+      return { kind: "no", reason: localUnreachableRefusal(), code: "unreachable" }
+    }
+    const unread = presence.unread
+    return { kind: "no", reason: unread != null ? `unread:${family} — the sign-in could not be read (${unread})` : noCredentialRefusal(family) }
+  }
+  if (presence.kind == "keyless") {
+    return { kind: "ok", account: { family, source: "keyless", modelKey: scope } }
+  }
+  if (family == "anthropic" && presence.kind == "oauth") {
+    const detail = productionAnthropicDetail()
+    return { kind: "ok", account: { family, source: "oauth", scopeDir: detail.scopeDir, identity: detail.identity, knownExpiresAt: detail.knownExpiresAt, refreshable: detail.refreshable } }
+  }
+  return { kind: "ok", account: { family, source: presence.kind == "oauth" ? "oauth" : "api-key", modelKey: scope } }
+}
+
+function scheduleAccountVerdict(account: saturn.ScheduleAccountV1, nextFireMs: int | null, live: LiveAccountFactsV1): saturn.ScheduleAccountVerdictV1 {
+  if (!live.credentialed) {
+    return account.source == "keyless" ? { state: "unreachable" } : { state: "signed-out" }
+  }
+  if (live.stranded && account.source != "keyless") {
+    return { state: "expired" }
+  }
+  const expires = live.expiresAt
+  if (account.source == "oauth" && !live.refreshable && expires != null && nextFireMs != null && expires <= nextFireMs) {
+    return { state: "expiring", expiresAt: expires, beforeFire: true }
+  }
+  return { state: "ready" }
+}
+
+function readLiveAccountFacts(account: saturn.ScheduleAccountV1): LiveAccountFactsV1 uses files, shell, secrets {
+  const presence = productionPresenceOf(account.modelKey ?? account.family)
+  if (account.family != "anthropic" || account.source != "oauth") {
+    return { credentialed: presence.credentialed && presence.kind != "none", stranded: false, expiresAt: null, refreshable: false }
+  }
+  const detail = productionAnthropicDetail()
+  return { credentialed: presence.credentialed && presence.kind != "none", stranded: false, expiresAt: detail.knownExpiresAt, refreshable: detail.refreshable }
+}
+
+function preflight(account: saturn.ScheduleAccountV1, nextFireMs: int | null): saturn.ScheduleAccountVerdictV1 uses files, shell, secrets {
+  return scheduleAccountVerdict(account, nextFireMs, readLiveAccountFacts(account))
+}
