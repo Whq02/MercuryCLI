@@ -21,6 +21,7 @@ type Row =
   | { kind: "view", text: string }
   | { kind: "fault", text: string }
   | { kind: "retry", retry: streamToScreen.Retrying }
+  | { kind: "attachment", attachment: string, fields: json.Value }
   | { kind: "notice", level: "info" | "warning" | "error" | "suggestion", text: string }
   | { kind: "folding", status: foldStatus.FoldStatus }
   | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool }
@@ -133,7 +134,7 @@ function holds(s: State): bool {
 function rows(state: AppStateStore.AppState): Row[] {
   const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text") } : state.live
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
-  let list = compose(history, live, state.notices, state.crewmatePlate == null ? state.boardLines : null)
+  let list = compose(history, live, state.notices, state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded)
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
@@ -240,7 +241,7 @@ function landing(history: dialog.Turn[]): int {
   return -1
 }
 
-function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null): Row[] {
+function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool): Row[] {
   let results: Map<string, dialog.Part> = new Map()
   let resultAt: Map<string, int> = new Map()
   for (const turn of history) {
@@ -277,38 +278,24 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         w.anchored = true
       }
       for (const part of turn.parts) {
-        if (part.kind == "text" && (part.meta == true || part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)) {
+        if (part.kind == "text" && part.meta == true) {
+          const fields = part.fields
+          if (part.attachment == "queued_command" && fields != null) {
+            const queued = AttachmentMessage.queuedPrompt(fields, verbose)
+            if (queued != null && userText(w, board, queued, false, turn.at)) {
+              w.rows.push({ kind: "fold", text: queued, landing: landing(history) })
+              break
+            }
+          } else if (part.attachment != null && fields != null && !AttachmentMessage.isNullRendering(part.attachment, fields, verbose)) {
+            w.rows.push({ kind: "attachment", attachment: part.attachment, fields })
+          }
           continue
         }
-        if (part.kind == "text") {
-          const cut = turnCut.turnCutOfText(part.text)
-          if (cut != null) {
-            w.rows.push({ kind: "cut", why: turnCut.turnCutWhy(cut) })
-          } else if (part.text.startsWith(prompts.TURNOVER_INTRO)) {
-            w.rows.push({ kind: "fold", text: part.text, landing: landing(history) })
-            break
-          } else if (part.text.startsWith(prompts.BACKGROUND_FINISHED_HEAD)) {
-            for (const block of noticeRows.backgroundNoticeBlocks(part.text)) {
-              w.rows.push({ kind: "task", at: turn.at, delivered: null, block })
-            }
-          } else if (part.text.startsWith(`<system-reminder>\n${prompts.MONITOR_EVENT_HEAD}`)) {
-            for (const block of noticeRows.monitorNoticeBlocks(part.text)) {
-              w.rows.push({ kind: "task", at: turn.at, delivered: null, block })
-            }
-          } else if (board != null && crew.posted(part.text)) {
-            heard(w, board, part.text, turn.at)
-          } else if (text.operatorWordsOf(part.text) != null) {
-            w.rows.push({ kind: "prompt", at: turn.at, text: text.operatorWordsOf(part.text) ?? "", drained: true })
-          } else if (UserLocalCommandOutputMessage.isLocalCommandOutput(part.text)) {
-            w.rows.push({ kind: "command", text: part.text, asWritten: part.asWritten ?? false })
-          } else if (UserCommandMessage.isCommand(part.text)) {
-            if (UserCommandMessage.UserCommandMessage(part.text) != "") {
-              w.rows.push({ kind: "echo", text: part.text })
-            }
-          } else if (part.text.trim() != "") {
-            w.rows.push({ kind: "prompt", at: turn.at, text: part.text })
-          }
-        } else if (part.kind == "result") {
+        if (part.kind == "text" && part.text != prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE && userText(w, board, part.text, part.asWritten ?? false, turn.at)) {
+          w.rows.push({ kind: "fold", text: part.text, landing: landing(history) })
+          break
+        }
+        if (part.kind == "result") {
           const call = calls.get(part.id)
           if (call != null) {
             turnReceipt.countResult(tally, call, part)
@@ -398,6 +385,36 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     settle(w, tally)
   }
   return collapseReadSearch.collapseReadSearchGroups(w.rows)
+}
+
+function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null): bool {
+  const cut = turnCut.turnCutOfText(said)
+  if (cut != null) {
+    w.rows.push({ kind: "cut", why: turnCut.turnCutWhy(cut) })
+  } else if (said.startsWith(prompts.TURNOVER_INTRO)) {
+    return true
+  } else if (said.startsWith(prompts.BACKGROUND_FINISHED_HEAD)) {
+    for (const block of noticeRows.backgroundNoticeBlocks(said)) {
+      w.rows.push({ kind: "task", at, delivered: null, block })
+    }
+  } else if (said.startsWith(`<system-reminder>\n${prompts.MONITOR_EVENT_HEAD}`)) {
+    for (const block of noticeRows.monitorNoticeBlocks(said)) {
+      w.rows.push({ kind: "task", at, delivered: null, block })
+    }
+  } else if (board != null && crew.posted(said)) {
+    heard(w, board, said, at)
+  } else if (text.operatorWordsOf(said) != null) {
+    w.rows.push({ kind: "prompt", at, text: text.operatorWordsOf(said) ?? "", drained: true })
+  } else if (UserLocalCommandOutputMessage.isLocalCommandOutput(said)) {
+    w.rows.push({ kind: "command", text: said, asWritten })
+  } else if (UserCommandMessage.isCommand(said)) {
+    if (UserCommandMessage.UserCommandMessage(said) != "") {
+      w.rows.push({ kind: "echo", text: said })
+    }
+  } else if (said.trim() != "") {
+    w.rows.push({ kind: "prompt", at, text: said })
+  }
+  return false
 }
 
 function enlisted(mut w: Walk, input: string, at: int | null) {
@@ -613,7 +630,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "retry" && row.kind != "command" && (row.kind == "echo" || !(userSide(row) && userSide(list[index - 1])))
+  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" || !(userSide(row) && userSide(list[index - 1])))
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
   let under: string[] = []
@@ -681,6 +698,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = row.text.startsWith(overflowRecovery.PROMPT_TOO_LONG_ERROR_MESSAGE)
         ? AssistantTextMessage.AssistantTextMessage(theme, row.text, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: null, agent: true, queued: false }, user, state.crewmatePlate), width)
         : AssistantTextMessage.ErrorCard(tok, `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: ${row.text}`, expanded, width)
+    case "attachment":
+      body = AttachmentMessage.AttachmentMessage(tok, row.attachment, row.fields, verbose, verbose, width)
     case "retry":
       body = SystemAPIErrorMessage.SystemAPIErrorMessage(tok, theme, row.retry, now, verbose, width)
     case "notice":

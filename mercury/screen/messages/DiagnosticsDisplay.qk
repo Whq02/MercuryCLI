@@ -1,0 +1,53 @@
+type Severity = { glyph: string, ink: int | null }
+
+function splitUri(uri: string): { path: string, scheme: string } {
+  if (uri.startsWith("file://")) {
+    return { path: uri.slice("file://".length), scheme: "file://" }
+  }
+  const colon = uri.indexOf(":")
+  return { path: uri, scheme: colon > 0 ? uri.slice(0, colon) : uri }
+}
+
+function severityOf(tok: mercuryTokens.Tokens, severity: string): Severity {
+  switch (severity) {
+    case "Error":
+      return { glyph: "\u{2717}", ink: tok.failure }
+    case "Warning":
+      return { glyph: glyphs.GLYPH.warn, ink: tok.warning }
+    case "Info":
+      return { glyph: glyphs.GLYPH.info, ink: null }
+  }
+  return { glyph: "\u{b7}", ink: null }
+}
+
+function DiagnosticsDisplay(tok: mercuryTokens.Tokens, files: json.Value[], verbose: bool, width: int): string[] {
+  if (files.length == 0) {
+    return []
+  }
+  let total = 0
+  for (const file of files) {
+    total += wirecore.list(file, "diagnostics").length
+  }
+  if (!verbose) {
+    return MessageResponse.MessageResponse(ThemedText.dimColor(`Found ${AttachmentMessage.bold(`${total}`)} new ${AttachmentMessage.plural(total, "diagnostic")} in ${files.length} ${AttachmentMessage.plural(files.length, "file")} ${CtrlOToExpand.CtrlOToExpand(false, false)}`), width, 1)
+  }
+  const cwd = filesCwd.known()
+  let rows: string[] = []
+  for (const file of files) {
+    const split = splitUri(wirecore.text(file, "uri"))
+    const rel = cwd == "" ? null : paths.relative("posix", cwd, split.path)
+    const display = rel == null || rel.startsWith("..") ? split.path : rel
+    rows = rows.concat(MessageResponse.MessageResponse(AttachmentMessage.bold(wrap.plain(display)) + ThemedText.dimColor(` (${split.scheme})`), width, 1))
+    for (const diagnostic of wirecore.list(file, "diagnostics")) {
+      const severity = severityOf(tok, wirecore.text(diagnostic, "severity"))
+      const start = wirecore.at(wirecore.at(diagnostic, "range"), "start")
+      const code = wirecore.at(diagnostic, "code")
+      const codeText = code == null ? "" : code.kind == "string" ? code.string : code.kind == "int" ? `${code.int}` : ""
+      const source = wirecore.text(diagnostic, "source")
+      const glyph = severity.ink == null ? severity.glyph : color.paint(severity.glyph, severity.ink)
+      const text = `  ${glyph} ${ThemedText.dimColor(`[Line ${wirecore.number(start, "line") + 1}:${wirecore.number(start, "character") + 1}]`)} ${wrap.plain(wirecore.text(diagnostic, "message"))}${codeText != "" ? ThemedText.dimColor(` [${wrap.plain(codeText)}]`) : ""}${source != "" ? ThemedText.dimColor(` (${wrap.plain(source)})`) : ""}`
+      rows = rows.concat(MessageResponse.MessageResponse(text, width, 1))
+    }
+  }
+  return rows
+}
