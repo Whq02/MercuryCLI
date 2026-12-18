@@ -183,6 +183,11 @@ function saveCurrentSessionCosts() uses files, shell, clock, random {
   fields.set("lastTotalCacheCreationInputTokens", whole(processState.getTotalCacheCreationInputTokens()))
   fields.set("lastTotalCacheReadInputTokens", whole(processState.getTotalCacheReadInputTokens()))
   fields.set("lastTotalWebSearchRequests", whole(processState.getTotalWebSearchRequests()))
+  const fps = fpsTracker.getMetrics()
+  if (fps != null) {
+    fields.set("lastFpsAverage", amount(fps.averageFps))
+    fields.set("lastFpsLow1Pct", amount(fps.low1PctFps))
+  }
   fields.set("lastSessionId", { kind: "string", string: sessionId })
   fields.set("lastModelUsage", usagesJson(processState.getModelUsage()))
   fields.set("lastUnpricedTurns", turnsJson(processState.getUnpricedTurns()))

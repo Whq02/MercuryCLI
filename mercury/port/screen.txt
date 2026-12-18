@@ -981,3 +981,5 @@ src/screen/chat/useChatStatus.tsx -> mercury/screen/chat/useChatStatus.qk (the s
 src/screen/chat/MercuryTurnRollup.tsx -> mercury/screen/chat/useChatStatus.qk (not drawn: today's draws the session rollup only in the inline chat outside the fullscreen surface, which waits for the inline renderer)
 src/screen/concourse/workerTranscriptFold.ts -> mercury/screen/concourse/SessionMirror.qk (folded: readFold re-reads the record when its size or time moves, keeps the last 500 turns with the shed count, and a read that fails keeps the rows it had with the error for the mirror's note; the rows are drawn by Messages)
 src/screen/concourse/screen/stage.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded: paint, paintCompact and withModals)
+src/screen/frame-rate/fpsTracker.ts -> mercury/screen/frame-rate/fpsTracker.qk
+src/screen/frame-rate/fpsMetrics.tsx -> mercury/screen/frame-rate/fpsTracker.qk (folded: no React context; the renderer records each frame and the cost save reads it)

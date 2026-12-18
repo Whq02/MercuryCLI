@@ -1,0 +1,64 @@
+type FpsMetrics = { averageFps: float, low1PctFps: float }
+
+const FRAME_MS_FLOOR = 0.01
+const FRAME_MS_CEILING = 60000.0
+const BUCKET_GROWTH = 1.01
+const LOG_BUCKET_GROWTH = logOf(BUCKET_GROWTH)
+const BUCKET_COUNT = bucketCount()
+
+let buckets: int[] = []
+let frames = 0
+let firstRecordMs: float | null = null
+let lastRecordMs: float | null = null
+
+function logOf(x: float): float {
+  return Math.log(x)
+}
+
+function bucketCount(): int {
+  return Math.ceil(Math.log(FRAME_MS_CEILING / FRAME_MS_FLOOR) / LOG_BUCKET_GROWTH) + 1
+}
+
+function bucketOf(durationMs: float): int {
+  return Math.min(BUCKET_COUNT - 1, Math.max(0, Math.floor(Math.log(durationMs / FRAME_MS_FLOOR) / LOG_BUCKET_GROWTH)))
+}
+
+door function record(durationMs: float, now: float) {
+  firstRecordMs ??= now
+  lastRecordMs = now
+  frames += 1
+  if (durationMs > 0) {
+    if (buckets.length == 0) {
+      buckets = range(BUCKET_COUNT).map(() => 0)
+    }
+    buckets[bucketOf(durationMs)] += 1
+  }
+}
+
+door function getMetrics(): FpsMetrics | null {
+  const first = firstRecordMs
+  const last = lastRecordMs
+  if (first == null || last == null) {
+    return null
+  }
+  const seconds = (last - first) / 1000
+  if (!(seconds > 0)) {
+    return null
+  }
+  const count: float = frames
+  const duration = slowestMs(buckets, Math.ceil(count / 100))
+  const average: float = Math.round((count / seconds) * 100)
+  const low: float = duration > 0 ? Math.round((1000 / duration) * 100) : 0
+  return { averageFps: average / 100, low1PctFps: low / 100 }
+}
+
+function slowestMs(counts: int[], rank: int): float {
+  let seen = 0
+  for (let bucket = counts.length - 1; bucket >= 0; bucket -= 1) {
+    seen += counts[bucket]
+    if (seen >= rank) {
+      return FRAME_MS_FLOOR * Math.pow(BUCKET_GROWTH, bucket + 0.5)
+    }
+  }
+  return 0.0
+}
