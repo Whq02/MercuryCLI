@@ -1,0 +1,42 @@
+const WRITER_NAP = 2
+
+function reader(p: int): int uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    const line = screen.readLine()
+    if (line == null) {
+      peer.deliver(p, peer.finish(p, "input ended"))
+      runnerPorts.closeInput()
+      return 0
+    }
+    peer.deliver(p, peer.feed(p, `${line}\n`))
+    const bad = peer.takeDesync(p)
+    if (bad > 0) {
+      screen.error(`mercury runner: ${bad} consecutive unreadable lines on stdin — the stream is out of step`)
+      runnerPorts.closeInput()
+      return 1
+    }
+  }
+  return 0
+}
+
+function flush(p: int) uses screen {
+  for (const row of runnerRows.take()) {
+    peer.notify(p, "row", row)
+  }
+  for (const line of peer.takeOut(p)) {
+    screen.print(line)
+  }
+}
+
+function writer(p: int): int uses screen, clock {
+  while (true) {
+    flush(p)
+    clock.sleep(WRITER_NAP)
+  }
+  return 0
+}
+
+door function open(p: int): int uses files, shell, screen, network, clock, random, secrets {
+  jobs.kept(spawn reader(p))
+  return jobs.kept(spawn writer(p))
+}

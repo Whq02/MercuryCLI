@@ -1,0 +1,18 @@
+function answerSessionFacts(): json.Value uses files, shell, screen, network, clock, random, secrets {
+  const live = runnerPorts.state()
+  let queue: json.Value[] = []
+  for (const item of live.queue) {
+    queue.push({ kind: "map", map: { id: { kind: "string", string: item.id }, text: { kind: "string", string: item.text }, mode: { kind: "string", string: item.kind == "shell" ? "bash" : "prompt" } } })
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("session_id", live.awaitingClaim ? null : { kind: "string", string: live.sessionId })
+  out.set("busy", { kind: "bool", bool: live.inFlight })
+  out.set("queue", { kind: "list", list: queue })
+  out.set("model", { kind: "string", string: live.selector })
+  out.set("effort", { kind: "string", string: live.effort })
+  out.set("permission_mode", { kind: "string", string: live.mode })
+  if (live.turnId != "") {
+    out.set("turn_id", { kind: "string", string: live.turnId })
+  }
+  return { kind: "map", map: out }
+}

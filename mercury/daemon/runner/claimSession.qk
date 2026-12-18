@@ -1,0 +1,27 @@
+function claimSession(params: wireMethods.ClaimParams): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const live = runnerPorts.state()
+  if (!live.awaitingClaim && live.sessionId != params.session_id) {
+    const refusal = wireErrors.refused(`this runner already holds session ${live.sessionId}`, "claim", new Map())
+    fail refusal
+  }
+  const record = transcriptsPaths.getTranscriptPathForSession(params.session_id)
+  if (record == null) {
+    const refusal = wireErrors.refused("no home folder is set, so the session has no record", "claim", new Map())
+    fail refusal
+  }
+  ledger.ensured(paths.dirname(gitRoot.style(), record))
+  const model = params.model
+  if (model != null && model != "") {
+    const opened = callModelRouter.resolve(model, params.effort ?? "") catch (e: callModelRouter.Refused) {
+      const refusal = wireErrors.refused(callModelRouter.words(e), "model", new Map())
+      fail refusal
+    }
+    runnerPorts.chose(opened.target, opened.selector, params.effort ?? live.effort, params.mode ?? live.mode, live.allowed)
+  } else if (params.effort != null || params.mode != null) {
+    runnerPorts.chose(live.target, live.selector, params.effort ?? live.effort, params.mode ?? live.mode, live.allowed)
+  }
+  processState.switchSession(params.session_id)
+  runnerPorts.seated(params.session_id, record, params.title ?? "")
+  runnerRows.claimed(params.session_id)
+  return { kind: "map", map: { session_id: { kind: "string", string: params.session_id } } }
+}

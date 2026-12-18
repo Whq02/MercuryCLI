@@ -1,0 +1,61 @@
+function runLaunch(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const sovereign = commandLine.on(given, "sovereign")
+  const mode = sovereign ? "sovereign" : commandLine.text(given, "mode") ?? "default"
+  const allowed = sovereign || mode == "dontAsk"
+  const asked = commandLine.text(given, "model") ?? engineModel.getEngineModel()
+  const effortWord = commandLine.text(given, "effort") ?? effortCommand.session()
+  let selector = asked
+  let target: route.Target | null = null
+  try {
+    const opened = callModelRouter.resolve(asked, "")
+    target = opened.target
+    selector = opened.selector
+  } catch (e: callModelRouter.Refused) {
+    screen.error(callModelRouter.words(e))
+  }
+  if (!main.enroll()) {
+    return 1
+  }
+  runnerPorts.chose(target, selector, effortWord, mode, allowed)
+  let pinned = commandLine.text(given, "sessionId")
+  if (pinned == null) {
+    pinned = commandLine.text(given, "resume")
+  }
+  if (pinned != null && pinned != "") {
+    const record = transcriptsPaths.getTranscriptPathForSession(pinned)
+    if (record == null) {
+      screen.error("Cannot keep this session: no home folder is set.")
+      return 1
+    }
+    ledger.ensured(paths.dirname(gitRoot.style(), record))
+    processState.switchSession(pinned)
+    runnerPorts.seated(pinned, record, commandLine.text(given, "title") ?? "")
+  }
+  const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
+  runnerPorts.opened(p)
+  runnerMethods.bindRunnerMethods(p)
+  structuredIO.open(p)
+  return turnDriver.drive(p)
+}
+
+function runnerOptions(): commandLine.Option[] {
+  return sessionDoors.runOptions().filter(each => !cli.RUN_OUTPUT_OPTIONS.includes(commandLine.shape(each).long))
+}
+
+function runner(rest: string[], root: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const options = runnerOptions()
+  const parsed = commandLine.parse(options, [], rest)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], options))
+    return 2
+  }
+  if (parsed.operands.length > 0) {
+    screen.error(commandLine.excess("runner", 0, parsed.operands))
+    return 2
+  }
+  return runLaunch(commandLine.merged(root, parsed.given))
+}

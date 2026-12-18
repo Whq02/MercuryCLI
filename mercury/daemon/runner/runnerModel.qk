@@ -1,0 +1,23 @@
+function applySeatModel(selector: string) uses files, shell, screen, network, clock, random, secrets {
+  const live = runnerPorts.state()
+  const opened = callModelRouter.resolve(selector, live.effort) catch (e: callModelRouter.Refused) {
+    runnerRows.noticed("error", callModelRouter.words(e), "", clock.now())
+    return
+  }
+  runnerPorts.chose(opened.target, opened.selector, live.effort, live.mode, live.allowed)
+}
+
+function applySeatEffort(level: string) uses files, shell, screen, network, clock, random, secrets {
+  const live = runnerPorts.state()
+  runnerPorts.chose(live.target, live.selector, level, live.mode, live.allowed)
+}
+
+function applyHeld() uses files, shell, screen, network, clock, random, secrets {
+  const held = runnerPorts.takeHeld()
+  if (held.heldModel != "") {
+    applySeatModel(held.heldModel)
+  }
+  if (held.heldEffort != "") {
+    applySeatEffort(held.heldEffort)
+  }
+}

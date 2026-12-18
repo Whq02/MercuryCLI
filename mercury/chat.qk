@@ -516,7 +516,7 @@ door function show(text: string) uses screen {
     let live = app.state.live
     streamToScreen.output(live, text)
     app.state.live = live
-  } else {
+  } else if (!wireStdoutGuard.divert(text)) {
     screen.write(text)
     if (!text.endsWith("\n")) {
       screen.print("")
@@ -538,7 +538,7 @@ door function view(text: string) uses screen {
     let live = app.state.live
     streamToScreen.viewed(live, text)
     app.state.live = live
-  } else {
+  } else if (!wireStdoutGuard.divert(text)) {
     const plain = screen.isTerminal() ? text : wrap.plain(text)
     screen.write(plain.endsWith("\n") ? plain : `${plain}\n`)
   }

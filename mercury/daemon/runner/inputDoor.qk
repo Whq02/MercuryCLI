@@ -1,0 +1,53 @@
+function contentParts(content: json.Value): dialog.Part[] {
+  if (content != null && content.kind == "string") {
+    return [dialog.text(content.string)]
+  }
+  let parts: dialog.Part[] = []
+  if (content != null && content.kind == "list") {
+    for (const block of content.list) {
+      if (wirecore.text(block, "type") == "image") {
+        parts.push({ kind: "image", media: wirecore.text(block, "media_type"), data: wirecore.text(block, "data") })
+      } else {
+        parts.push(dialog.text(wirecore.text(block, "text")))
+      }
+    }
+  }
+  return parts
+}
+
+function contentText(parts: dialog.Part[]): string {
+  let texts: string[] = []
+  for (const part of parts) {
+    if (part.kind == "text") {
+      texts.push(part.text)
+    }
+  }
+  return texts.join("\n")
+}
+
+function accepted(ok: bool): json.Value {
+  if (ok) {
+    return { kind: "map", map: { accepted: { kind: "bool", bool: true } } }
+  }
+  return { kind: "map", map: { accepted: { kind: "bool", bool: false }, reason: { kind: "string", string: "duplicate" } } }
+}
+
+function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const kind = wirecore.text(row, "type")
+  const id = wirecore.text(row, "id")
+  const priority = wirecore.text(row, "priority")
+  if (kind == "prompt") {
+    const parts = contentParts(wirecore.at(row, "content"))
+    return accepted(runnerPorts.enqueue({ id, kind: "prompt", text: contentText(parts), parts, priority }))
+  }
+  if (kind == "shell") {
+    const command = wirecore.text(row, "command")
+    return accepted(runnerPorts.enqueue({ id, kind: "shell", text: `!${command}`, parts: [], priority }))
+  }
+  if (kind == "note" || kind == "outside-report") {
+    const text = wirecore.text(row, "content")
+    return accepted(runnerPorts.enqueue({ id, kind: "prompt", text, parts: [dialog.text(text)], priority: "next" }))
+  }
+  const refusal = wireErrors.invalidParams("queue/add", { kind: "list", list: [] })
+  fail refusal
+}

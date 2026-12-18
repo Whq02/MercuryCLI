@@ -9,9 +9,11 @@ type Line = { kind: "line", text: string } | { kind: "overlong", bytes: int }
 
 type LineSplitter = { pieces: string[], size: int, skipping: bool, skipped: int, maxLineBytes: int }
 
-type RequestHandler = (params: json.Value, id: int) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError
+type Asked = { params: json.Value, id: int }
 
-type NotificationHandler = (params: json.Value) => void uses files, shell, screen, network, clock, random, secrets
+type RequestHandler = (asked: Asked) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError | shell.NotStarted
+
+type NotificationHandler = (params: json.Value) => void uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted
 
 type Settled = { result: json.Value, error: wireErrors.RpcErrorShape | null, closed: string, frameWritten: bool }
 
@@ -922,7 +924,7 @@ function runRequest(p: int, id: int, method: string, params: json.Value) uses fi
     return
   }
   try {
-    const result = handler(params, id)
+    const result = handler({ params, id })
     settle(p, id, result, null)
   } catch (e: wireErrors.RpcError) {
     settle(p, id, null, wireErrors.shapeOf(e))
