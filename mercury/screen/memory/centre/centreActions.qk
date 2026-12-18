@@ -218,11 +218,8 @@ function notBuilt(what: string, asked: string): centreRefs.Note {
   return { text: `${glyphs.GLYPH.failed} ${what} is not built yet \u{2014} waits for ${asked}`, kind: "fail" }
 }
 
-function runMaintenanceOf(mut c: MemoryCentreView.Centre) uses files, shell, clock {
-  const out = mnemeMaintenance.runDueMaintenance("operator", true) catch (e: mnemeMaintenance.NotYet) {
-    c.note = notBuilt("maintenance", e.asked)
-    return
-  }
+function runMaintenanceOf(mut c: MemoryCentreView.Centre) uses files, shell, clock, random {
+  const out = mnemeMaintenance.runDueMaintenance("operator", true)
   c.note = out.ran ? { text: `${glyphs.GLYPH.check} maintenance: ${out.reason}${out.entries > 0 ? ` \u{2014} ${out.entries} entr${out.entries == 1 ? "y" : "ies"} consolidated` : ""}`, kind: "ok" } : { text: `maintenance skipped: ${out.reason}`, kind: "warn" }
 }
 
@@ -236,10 +233,7 @@ function togglePinOf(mut c: MemoryCentreView.Centre, seq: int, pin: bool) uses f
   } else {
     mnemeUsage.unpinFact(seq, dir)
   }
-  mnemeMaintenance.runDueMaintenance("operator", true) catch (e: mnemeMaintenance.NotYet) {
-    c.note = notBuilt("republishing the front page", e.asked)
-    return
-  }
+  mnemeMaintenance.runDueMaintenance("operator", true)
   const status = centreRows.pinnedStatusHere()
   const over = status != null && status.over ? ` \u{2014} the shelf is over its limit (${mnemeUsage.formatTextSize(status.used)} of ${mnemeUsage.formatTextSize(status.limit)}); every rule still loads` : ""
   const undo = pin ? "u unpins it again" : "p pins it again"

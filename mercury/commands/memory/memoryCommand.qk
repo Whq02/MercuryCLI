@@ -39,10 +39,8 @@ function statsReply(): string uses files, shell, clock {
   return lines.join("\n")
 }
 
-function enqueueReply(): string uses files, shell, clock fails command.NotYet {
-  const outcome = mnemeMaintenance.runDueMaintenance("operator", true) catch (e: mnemeMaintenance.NotYet) {
-    fail command.NotYet { asked: e.asked }
-  }
+function enqueueReply(): string uses files, shell, clock, random {
+  const outcome = mnemeMaintenance.runDueMaintenance("operator", true)
   if (!outcome.ran) {
     return `maintenance did not run: ${outcome.reason}`
   }

@@ -1,7 +1,906 @@
+type AssignedRow = { seq: int, row: mnemeBuffer.MnemeObservation }
+
+type MnemeDraftEntry = { text: string, seq: int, time: string, source: string, supersedes?: string }
+
+type MnemeDraftBlock = { topicSlug: string, summary?: string, heading?: string, entries: MnemeDraftEntry[] }
+
+type MnemeDraft = { blocks: MnemeDraftBlock[] }
+
+type CatalogRow = { id: string, slug: string, summary: string }
+
+type MnemeRewriter = (rows: AssignedRow[], catalog: CatalogRow[]) => MnemeDraft
+
+type TidySummary = { archived: int, restored: int, merged: int, topicsArchived: string[], conserved: bool }
+
+type ConsolidateResult = { consolidated: bool, reason: string, docsTouched: string[], entries: int, refusedDraft?: string, tidy?: TidySummary }
+
+type ManifestRow = { seq: int, h: string, pin?: bool, asked?: bool, applicability?: memoryApplicability.MemoryApplicability }
+
+type Consumed = { files: string[], rows: mnemeBuffer.MnemeObservation[], staleManifests: string[], landedCount: int, landedPins: ManifestRow[] }
+
+type Candidate = { seq: int, time: string, text: string, drafted: bool }
+
 const CONSOLIDATE_TOKENS = 5000
 const CONSOLIDATE_AGE_MS = 86400000
 const PINNED_ROW_WAITS = "a pinned rule waits"
+const LOCK_STALE_MS = 300000
+const LOCK_DEAD_GRACE_MS = 15000
+const CONSUMING = regex.compile("^consuming-.*\\.jsonl$", "")
+const BATCH = regex.compile("^batch-\\d+-\\d+\\.json$", "")
 
 function pinnedRowWaits(rows: mnemeBuffer.MnemeObservation[]): bool {
   return rows.some(row => row.pin ?? false)
+}
+
+function deterministicRewriter(rows: AssignedRow[], _catalog: CatalogRow[]): MnemeDraft {
+  let order: string[] = []
+  let bySlug: Map<string, MnemeDraftBlock> = new Map()
+  for (const r of rows) {
+    const hint = r.row.topicHint
+    const slug = mnemeTopicDocs.slugify(hint ?? "general")
+    let block = bySlug.get(slug) ?? { topicSlug: slug, summary: hint ?? "general notes", heading: "notes", entries: [] }
+    if (!bySlug.has(slug)) {
+      order.push(slug)
+    }
+    block.entries.push({ text: r.row.text, seq: r.seq, time: r.row.ts, source: r.row.source })
+    bySlug.set(slug, block)
+  }
+  let blocks: MnemeDraftBlock[] = []
+  for (const slug of order) {
+    const block = bySlug.get(slug)
+    if (block != null) {
+      blocks.push(block)
+    }
+  }
+  return { blocks }
+}
+
+function assignedOf(rows: AssignedRow[], seq: int): AssignedRow | null {
+  return rows.find(r => r.seq == seq)
+}
+
+function validateDraft(draft: MnemeDraft, rows: AssignedRow[], libraryLiveSeqs: int[], userAskedSeqs: int[]): string | null {
+  let seen: int[] = []
+  let supersededBatch: int[] = []
+  let supersededLib: int[] = []
+  const userAsked = userAskedSeqs.concat(rows.filter(r => (r.row.pin ?? false) || (r.row.asked ?? false)).map(r => r.seq))
+  for (const block of draft.blocks) {
+    if (block.topicSlug == "" || mnemeTopicDocs.slugify(block.topicSlug) != block.topicSlug) {
+      return `block slug not slug-safe: '${block.topicSlug}'`
+    }
+    if (block.entries.length == 0) {
+      return `block ${block.topicSlug} has no entries`
+    }
+    for (const e of block.entries) {
+      const row = assignedOf(rows, e.seq)
+      if (row == null) {
+        return `entry seq ${e.seq} was not assigned in this batch (invention)`
+      }
+      if (seen.includes(e.seq)) {
+        return `seq ${e.seq} appears twice as a live entry`
+      }
+      seen.push(e.seq)
+      if (e.text.trim() == "") {
+        return `seq ${e.seq} has empty text (evidence lost)`
+      }
+      if (e.time != row.row.ts || e.source != row.row.source) {
+        return `seq ${e.seq} signature cues rewritten (time/source must move with the entry)`
+      }
+      const supersedes = e.supersedes
+      if (supersedes != null) {
+        const targets = mnemeTopicDocs.expandSeqRange(supersedes)
+        if (targets.length == 0) {
+          return `seq ${e.seq} has unparseable supersedes '${supersedes}'`
+        }
+        for (const t of targets) {
+          if (userAsked.includes(t)) {
+            return `seq ${t} is a rule the user asked for \u{2014} only the user changes it, in /memory`
+          }
+          if (assignedOf(rows, t) != null) {
+            if (t == e.seq) {
+              return `seq ${e.seq} supersedes itself`
+            }
+            if (supersededBatch.includes(t)) {
+              return `batch seq ${t} superseded twice`
+            }
+            supersededBatch.push(t)
+          } else if (!libraryLiveSeqs.includes(t)) {
+            return `supersedes target ${t} is neither in this batch nor live in the library`
+          } else {
+            if (supersededLib.includes(t)) {
+              return `library seq ${t} superseded twice in one draft`
+            }
+            supersededLib.push(t)
+          }
+        }
+      }
+    }
+  }
+  for (const r of rows) {
+    if (!seen.includes(r.seq) && !supersededBatch.includes(r.seq)) {
+      return `input seq ${r.seq} dropped \u{2014} neither live nor explicitly superseded (conservation)`
+    }
+    if (seen.includes(r.seq) && supersededBatch.includes(r.seq)) {
+      return `input seq ${r.seq} is both live and superseded`
+    }
+  }
+  return null
+}
+
+function pidAlive(pid: int): bool uses shell {
+  return shell.alive(pid)
+}
+
+function lockPath(dir: string): string uses files {
+  return paths.join(gitRoot.style(), dir, ".consolidate.lock")
+}
+
+function takeLock(dir: string): bool uses files, shell {
+  const lock = lockPath(dir)
+  ledger.ensured(dir)
+  files.mkdir(lock) catch {
+    return false
+  }
+  files.write(paths.join(gitRoot.style(), lock, "pid"), String(shell.self())) catch {
+    return true
+  }
+  return true
+}
+
+function removeLock(lock: string) uses files {
+  const entries = files.list(lock) catch {
+    return
+  }
+  for (const entry of entries) {
+    files.remove(paths.join(gitRoot.style(), lock, entry.name)) catch {
+      continue
+    }
+  }
+  files.remove(lock) catch {
+    return
+  }
+}
+
+function acquireConsolidateLock(dir: string): bool uses files, shell, clock {
+  if (takeLock(dir)) {
+    return true
+  }
+  const lock = lockPath(dir)
+  const st = files.stat(lock) catch {
+    return false
+  }
+  const ageMs = clock.now() - st.modified / 1000000
+  let holderDead = false
+  const pid = parseInt(pidText(lock).trim())
+  if (pid != null && pid > 0) {
+    holderDead = !pidAlive(pid)
+  }
+  if ((holderDead && ageMs > LOCK_DEAD_GRACE_MS) || ageMs > LOCK_STALE_MS) {
+    removeLock(lock)
+    return takeLock(dir)
+  }
+  return false
+}
+
+function pidText(lock: string): string uses files {
+  const raw = files.read(paths.join(gitRoot.style(), lock, "pid")) catch {
+    return ""
+  }
+  return raw
+}
+
+function removeFile(path: string) uses files {
+  files.remove(path) catch {
+    return
+  }
+}
+
+function releaseConsolidateLock(dir: string) uses files, shell {
+  const lock = lockPath(dir)
+  if (consolidateLockOwnedBy(lock, shell.self())) {
+    removeLock(lock)
+  }
+}
+
+function consolidateLockOwnedBy(lock: string, pid: int): bool uses files {
+  let raw = ""
+  try {
+    raw = files.read(paths.join(gitRoot.style(), lock, "pid"))
+  } catch (e: files.NotFound) {
+    return true
+  } catch (e: files.Denied) {
+    return false
+  }
+  const holder = parseInt(raw.trim())
+  return holder == null || holder <= 0 || holder == pid
+}
+
+function codeUnits(text: string): int[] {
+  let out: int[] = []
+  for (const c of text) {
+    const cp = c.codePointAt(0)
+    if (cp >= 0x10000) {
+      const v = cp - 0x10000
+      out.push(0xd800 + (v >> 10))
+      out.push(0xdc00 + (v & 0x3ff))
+    } else {
+      out.push(cp)
+    }
+  }
+  return out
+}
+
+function rowHash(ts: string, source: string, text: string): string {
+  let h = 0x811c9dc5
+  for (const unit of codeUnits(`${ts}\u{0}${source}\u{0}${text}`)) {
+    h = h ^ unit
+    h = (h * 0x01000193) & 0xffffffff
+  }
+  return radix(h, 16)
+}
+
+function radix(n: int, base: int): string {
+  const digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+  let out = ""
+  let left = n
+  while (left > 0 || out == "") {
+    out = digits[left % base] + out
+    left = left / base
+  }
+  return out
+}
+
+function allDocs(dir: string): mnemeTopicDocs.MnemeTopicDoc[] uses files {
+  return mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir))
+}
+
+function allLibrarySeqs(dir: string): int[] uses files {
+  let out: int[] = []
+  for (const d of allDocs(dir)) {
+    for (const s of d.sections) {
+      for (const e of s.entries) {
+        out.push(e.seq)
+      }
+    }
+    for (const e of d.history) {
+      out.push(e.seq)
+    }
+  }
+  return out
+}
+
+function stampedName(stem: string, ext: string, now: int): string uses shell {
+  return `${stem}-${shell.self()}-${radix(now, 36)}.${ext}`
+}
+
+function claimBufferFile(dir: string, stem: string, now: int): string | null uses files, shell, clock {
+  const current = mnemeBuffer.currentBufferPath(dir)
+  files.stat(current) catch {
+    return null
+  }
+  const claim = paths.join(gitRoot.style(), dir, stampedName(stem, "jsonl", now))
+  durablePublish.renameWithWin32RetrySync(current, claim) catch {
+    return null
+  }
+  return claim
+}
+
+function manifestRowsOf(raw: string): ManifestRow[] {
+  const parsed = json.parse(raw) catch {
+    return []
+  }
+  let out: ManifestRow[] = []
+  for (const r of wirecore.list(parsed, "rows")) {
+    const seq = wirecore.at(r, "seq")
+    const h = wirecore.at(r, "h")
+    if (seq == null || seq.kind != "int" || h == null || h.kind != "string") {
+      continue
+    }
+    let row: ManifestRow = { seq, h }
+    if (entryCodec.yes(wirecore.at(r, "pin"))) {
+      row.pin = true
+    }
+    if (entryCodec.yes(wirecore.at(r, "asked"))) {
+      row.asked = true
+    }
+    const applicability = memoryApplicability.validatedApplicability(wirecore.at(r, "applicability"))
+    if (applicability != null) {
+      row.applicability = applicability
+    }
+    out.push(row)
+  }
+  return out
+}
+
+function consumeBuffer(dir: string, now: int): Consumed uses files, shell, clock {
+  const style = gitRoot.style()
+  let consumingFiles: string[] = []
+  let staleManifests: string[] = []
+  let names = namesIn(dir)
+  names.sort()
+  for (const name of names) {
+    if (regex.test(CONSUMING, name)) {
+      consumingFiles.push(paths.join(style, dir, name))
+    } else if (regex.test(BATCH, name)) {
+      staleManifests.push(paths.join(style, dir, name))
+    }
+  }
+  const claimed = claimBufferFile(dir, "consuming", now)
+  if (claimed != null) {
+    consumingFiles.push(claimed)
+  }
+  let landedByHash: Map<string, ManifestRow> = new Map()
+  for (const m of staleManifests) {
+    const raw = files.read(m) catch {
+      continue
+    }
+    for (const r of manifestRowsOf(raw)) {
+      landedByHash.set(r.h, r)
+    }
+  }
+  const librarySeqs = landedByHash.size > 0 ? allLibrarySeqs(dir) : []
+  let rows: mnemeBuffer.MnemeObservation[] = []
+  let landedPins: ManifestRow[] = []
+  let landedCount = 0
+  let read: string[] = []
+  for (const f of consumingFiles) {
+    let text = ""
+    try {
+      text = files.read(f)
+    } catch (e: files.NotFound) {
+      read.push(f)
+      continue
+    } catch (e: files.Denied) {
+      continue
+    }
+    read.push(f)
+    for (const row of mnemeBuffer.rowsOf(text)) {
+      const landed = landedByHash.get(rowHash(row.ts, row.source, row.text))
+      if (landed != null && librarySeqs.includes(landed.seq)) {
+        landedCount += 1
+        if (landed.pin ?? false) {
+          landedPins.push(landed)
+        }
+        continue
+      }
+      rows.push(row)
+    }
+  }
+  return { files: read, rows, staleManifests, landedCount, landedPins }
+}
+
+function replayLandedPins(dir: string, landedPins: ManifestRow[], now: int) uses files, shell, clock, random {
+  let live: int[] = []
+  let supersededBy: Map<string, int> = new Map()
+  for (const d of allDocs(dir)) {
+    live = live.concat(mnemeTopicDocs.liveSeqs(d))
+    for (const e of d.history) {
+      const by = e.supersededBy
+      if (by != null) {
+        supersededBy.set(String(e.seq), by)
+      }
+    }
+  }
+  for (const pin of mnemeUsage.readPins(dir)) {
+    let seq = pin.seq
+    let hops = 0
+    while (!live.includes(seq) && supersededBy.has(String(seq)) && hops < 100) {
+      seq = supersededBy.get(String(seq)) ?? seq
+      hops += 1
+    }
+    if (seq != pin.seq && live.includes(seq)) {
+      mnemeUsage.movePin(pin.seq, seq, dir, false)
+    }
+  }
+  for (const row of landedPins) {
+    if (live.includes(row.seq)) {
+      mnemeUsage.pinFact(row.seq, dir, now, row.asked ?? false, row.applicability ?? null)
+    }
+  }
+}
+
+function unlinkConsumedFiles(consumed: string[]): int uses files {
+  let left = 0
+  for (const f of consumed) {
+    try {
+      files.remove(f)
+    } catch (e: files.NotFound) {
+      continue
+    } catch (e: files.Denied) {
+      left += 1
+    }
+  }
+  return left
+}
+
+function unlinkBatchManifests(manifests: string[]) uses files {
+  for (const m of manifests) {
+    files.remove(m) catch {
+      continue
+    }
+  }
+}
+
+function restoreConsumed(dir: string, consumed: string[]) uses files {
+  for (const f of consumed) {
+    const text = files.read(f) catch {
+      continue
+    }
+    files.append(mnemeBuffer.currentBufferPath(dir), text) catch {
+      continue
+    }
+    files.remove(f) catch {
+      continue
+    }
+  }
+}
+
+function tidySummary(tidy: mnemeArchive.TidyResult): TidySummary {
+  return { archived: tidy.archived, restored: tidy.restored, merged: tidy.merged, topicsArchived: tidy.topicsArchived, conserved: tidy.conserved }
+}
+
+function replacementAllowed(target: int, pins: mnemeUsage.PinRecord[], libraryLive: int[]): bool {
+  const pin = pins.find(p => p.seq == target)
+  return (pin == null || !(pin.asked ?? false)) && libraryLive.includes(target)
+}
+
+function draftedSupersedes(draft: MnemeDraft, seq: int): string {
+  for (const block of draft.blocks) {
+    for (const e of block.entries) {
+      if (e.seq == seq) {
+        return e.supersedes ?? ""
+      }
+    }
+  }
+  return ""
+}
+
+function setSupersedes(mut draft: MnemeDraft, seq: int, supersedes: string) {
+  for (let b = 0; b < draft.blocks.length; b += 1) {
+    for (let i = 0; i < draft.blocks[b].entries.length; i += 1) {
+      if (draft.blocks[b].entries[i].seq == seq) {
+        draft.blocks[b].entries[i].supersedes = supersedes
+        return
+      }
+    }
+  }
+}
+
+function msOf(iso: string): int | null {
+  const ms = dates.parse(iso) catch {
+    return null
+  }
+  return ms
+}
+
+function mergeRestatements(mut draft: MnemeDraft, rows: AssignedRow[], docs: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.PinRecord[]) {
+  const protectedSeqs = pins.map(p => p.seq).concat(rows.filter(r => (r.row.pin ?? false) || (r.row.asked ?? false) || r.row.replaces != null).map(r => r.seq))
+  let entries: MnemeDraftEntry[] = []
+  for (const block of draft.blocks) {
+    entries = entries.concat(block.entries)
+  }
+  let claimed: int[] = []
+  for (const e of entries) {
+    claimed = claimed.concat(mnemeTopicDocs.expandSeqRange(e.supersedes ?? ""))
+  }
+  let candidates: Candidate[] = entries.map(e => ({ seq: e.seq, time: e.time, text: e.text, drafted: true }))
+  for (const d of docs) {
+    for (const s of d.sections) {
+      for (const e of s.entries) {
+        candidates.push({ seq: e.seq, time: e.time, text: e.text, drafted: false })
+      }
+    }
+  }
+  let profiles: Map<string, mnemeSimilarity.MergeProfile> = new Map()
+  let ordered = entries
+  ordered.sort((a, b) => a.time != b.time ? (b.time < a.time ? -1 : 1) : b.seq - a.seq)
+  for (const newer of ordered) {
+    if (claimed.includes(newer.seq) || draftedSupersedes(draft, newer.seq) != "") {
+      continue
+    }
+    let targets: int[] = []
+    for (const older of candidates) {
+      if (older.seq == newer.seq || protectedSeqs.includes(older.seq) || claimed.includes(older.seq) || (older.drafted && draftedSupersedes(draft, older.seq) != "")) {
+        continue
+      }
+      const oldTime = msOf(older.time)
+      const newTime = msOf(newer.time)
+      if (oldTime == null || newTime == null || oldTime > newTime || (oldTime == newTime && older.seq > newer.seq)) {
+        continue
+      }
+      const olderKey = `${older.drafted ? "d" : "l"}${older.seq}`
+      const newerKey = `d${newer.seq}`
+      if (!profiles.has(olderKey)) {
+        profiles.set(olderKey, mnemeSimilarity.mergeProfile(older.text))
+      }
+      if (!profiles.has(newerKey)) {
+        profiles.set(newerKey, mnemeSimilarity.mergeProfile(newer.text))
+      }
+      const olderProfile = profiles.get(olderKey)
+      const newerProfile = profiles.get(newerKey)
+      if (olderProfile == null || newerProfile == null || !mnemeSimilarity.profilesMerge(olderProfile, newerProfile)) {
+        continue
+      }
+      targets.push(older.seq)
+      claimed.push(older.seq)
+    }
+    if (targets.length > 0) {
+      targets.sort((a, b) => a - b)
+      setSupersedes(draft, newer.seq, targets.map(t => String(t)).join(","))
+    }
+  }
+  for (let b = 0; b < draft.blocks.length; b += 1) {
+    draft.blocks[b].entries = draft.blocks[b].entries.filter(e => !claimed.includes(e.seq))
+  }
+  draft.blocks = draft.blocks.filter(b => b.entries.length > 0)
+}
+
+function applyNamedReplacements(mut draft: MnemeDraft, rows: AssignedRow[], pins: mnemeUsage.PinRecord[], libraryLive: int[]) {
+  let named: int[] = []
+  for (const block of draft.blocks) {
+    for (const e of block.entries) {
+      named = named.concat(mnemeTopicDocs.expandSeqRange(e.supersedes ?? ""))
+    }
+  }
+  for (const r of rows) {
+    const target = r.row.replaces
+    if (target == null || named.includes(target) || !replacementAllowed(target, pins, libraryLive)) {
+      continue
+    }
+    for (const block of draft.blocks) {
+      if (!block.entries.some(e => e.seq == r.seq)) {
+        continue
+      }
+      const was = draftedSupersedes(draft, r.seq)
+      setSupersedes(draft, r.seq, was != "" ? `${was},${target}` : String(target))
+      named.push(target)
+      break
+    }
+  }
+}
+
+function tidyUp(dir: string, now: int, mut alreadyTouched: string[]): mnemeArchive.TidyResult uses files, shell, clock, random {
+  let topics: Map<string, mnemeTopicDocs.MnemeTopicDoc> = new Map()
+  for (const d of mnemeLibrary.listTopicDocs(dir)) {
+    topics.set(d.slug, d)
+  }
+  let archives: Map<string, mnemeTopicDocs.MnemeTopicDoc> = new Map()
+  for (const d of mnemeLibrary.listArchiveDocs(dir)) {
+    archives.set(d.slug, d)
+  }
+  const result = mnemeArchive.tidyLibrary(topics, archives, mnemeUsage.readPins(dir), mnemeUsage.readUsage(dir), now)
+  if (!result.conserved) {
+    return result
+  }
+  for (const move of result.pinMoves) {
+    mnemeUsage.movePin(move[0], move[1], dir, false)
+  }
+  for (const slug of result.touchedTopics) {
+    const doc = topics.get(slug)
+    if (doc != null) {
+      mnemeLibrary.writeDoc(doc, dir)
+    }
+  }
+  for (const slug of result.touchedArchives) {
+    const doc = archives.get(slug)
+    if (doc != null) {
+      mnemeLibrary.writeDoc(doc, dir)
+    }
+  }
+  for (const slug of result.removedTopics) {
+    removeFile(paths.join(gitRoot.style(), dir, mnemeTopicDocs.docFileName(slug)))
+    alreadyTouched = alreadyTouched.filter(t => t != slug)
+  }
+  for (const slug of result.touchedTopics) {
+    if (!alreadyTouched.includes(slug)) {
+      alreadyTouched.push(slug)
+    }
+  }
+  return result
+}
+
+function skipped(reason: string): ConsolidateResult {
+  return { consolidated: false, reason, docsTouched: [], entries: 0 }
+}
+
+function maybeConsolidate(dir: string, force: bool, rewriter: MnemeRewriter | null): ConsolidateResult uses files, shell, clock, random {
+  if (!mnemePaths.isMnemeEnabled()) {
+    return skipped("memory off")
+  }
+  const peek = mnemeBuffer.readBuffer(dir)
+  let staleConsuming = false
+  try {
+    staleConsuming = files.list(dir).some(entry => regex.test(CONSUMING, entry.name))
+  } catch (e: files.NotFound) {
+    staleConsuming = false
+  } catch (e: files.Denied) {
+    return skipped(`error: EACCES: permission denied, scandir '${dir}'`)
+  }
+  const now = clock.now()
+  if (peek.length == 0 && !staleConsuming) {
+    if (!force) {
+      return skipped("buffer empty")
+    }
+    if (!acquireConsolidateLock(dir)) {
+      return skipped("consolidation in progress (lock held)")
+    }
+    ledger.ensured(dir)
+    let untouched: string[] = []
+    const tidy = tidyUp(dir, now, untouched)
+    mnemeFrontPage.publishFrontPage(dir, now)
+    releaseConsolidateLock(dir)
+    return { ...skipped("tidy-up only (buffer empty)"), tidy: tidySummary(tidy) }
+  }
+  if (!force && !staleConsuming) {
+    const oldest = msOf(peek[0].ts)
+    let tokens = 0
+    for (const row of peek) {
+      tokens += mnemeTopicDocs.estimateTokens(row.text)
+    }
+    const dueBySize = tokens >= CONSOLIDATE_TOKENS
+    const dueByAge = oldest != null && now - oldest >= CONSOLIDATE_AGE_MS
+    if (!dueBySize && !dueByAge && !pinnedRowWaits(peek)) {
+      return skipped("below thresholds")
+    }
+  }
+  if (!acquireConsolidateLock(dir)) {
+    return skipped("consolidation in progress (lock held)")
+  }
+  const outcome = consolidateLocked(dir, now, rewriter)
+  releaseConsolidateLock(dir)
+  return outcome
+}
+
+function consolidateLocked(dir: string, now: int, rewriter: MnemeRewriter | null): ConsolidateResult uses files, shell, clock, random {
+  const style = gitRoot.style()
+  const consumed = consumeBuffer(dir, now)
+  const rows = consumed.rows
+  if (consumed.landedCount > 0) {
+    replayLandedPins(dir, consumed.landedPins, now)
+    mnemeFrontPage.publishFrontPage(dir, now)
+  }
+  if (rows.length == 0) {
+    if (consumed.landedCount > 0) {
+      const left = unlinkConsumedFiles(consumed.files)
+      if (left == 0) {
+        unlinkBatchManifests(consumed.staleManifests)
+      }
+      return skipped(left == 0 ? "crashed batch had fully landed; cleanup completed" : `crashed batch had fully landed; cleanup left ${left} file(s) it could not remove`)
+    }
+    restoreConsumed(dir, consumed.files)
+    return skipped("buffer empty")
+  }
+  const meta = mnemeLibrary.readLibraryMeta(dir)
+  let assigned: AssignedRow[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    assigned.push({ seq: meta.seqCounter + 1 + i, row: rows[i] })
+  }
+  const docs = mnemeLibrary.listTopicDocs(dir)
+  let archives: Map<string, mnemeTopicDocs.MnemeTopicDoc> = new Map()
+  for (const d of mnemeLibrary.listArchiveDocs(dir)) {
+    archives.set(d.id, d)
+  }
+  const libraryDocs = docs.concat(archives.values())
+  const catalog: CatalogRow[] = docs.map(d => ({ id: d.id, slug: d.slug, summary: d.summary }))
+  let libraryLive: int[] = []
+  for (const d of libraryDocs) {
+    libraryLive = libraryLive.concat(mnemeTopicDocs.liveSeqs(d))
+  }
+  const pinsBefore = mnemeUsage.readPins(dir)
+  const userAskedSeqs = pinsBefore.filter(p => p.asked ?? false).map(p => p.seq).concat(assigned.filter(r => r.row.asked ?? false).map(r => r.seq))
+  let draft = rewriter == null ? deterministicRewriter(assigned, catalog) : rewriter(assigned, catalog)
+  applyNamedReplacements(draft, assigned, pinsBefore, libraryLive)
+  if (rewriter == null) {
+    mergeRestatements(draft, assigned, libraryDocs, pinsBefore)
+  }
+  const refusal = validateDraft(draft, assigned, libraryLive, userAskedSeqs)
+  if (refusal != null) {
+    restoreConsumed(dir, consumed.files)
+    return { ...skipped(`draft refused: ${refusal}`), refusedDraft: refusal }
+  }
+  const nowIso = mnemeFootnotes.iso(now)
+  const counter = meta.seqCounter + assigned.length
+  if (!mnemeLibrary.writeLibraryMeta({ version: 1, seqCounter: counter, lastConsolidatedAt: nowIso }, dir)) {
+    restoreConsumed(dir, consumed.files)
+    return skipped(`error: memory library meta unreadable at ${mnemeLibrary.libraryMetaPath(dir)}`)
+  }
+  const manifestPath = paths.join(style, dir, `batch-${meta.seqCounter + 1}-${counter}.json`)
+  let manifestRows: ManifestRow[] = []
+  for (const r of assigned) {
+    let row: ManifestRow = { seq: r.seq, h: rowHash(r.row.ts, r.row.source, r.row.text) }
+    if (r.row.pin ?? false) {
+      row.pin = true
+      if (r.row.asked ?? false) {
+        row.asked = true
+        const applicability = r.row.applicability
+        if (applicability != null) {
+          row.applicability = applicability
+        }
+      }
+    }
+    manifestRows.push(row)
+  }
+  const manifest: { version: int, rows: ManifestRow[] } = { version: 1, rows: manifestRows }
+  if (!mnemeLibrary.publishLibraryFile(manifestPath, json.stringify(manifest))) {
+    restoreConsumed(dir, consumed.files)
+    return skipped(`error: the batch manifest ${manifestPath} could not be written`)
+  }
+  let byId: Map<string, mnemeTopicDocs.MnemeTopicDoc> = new Map()
+  for (const d of docs) {
+    byId.set(d.slug, d)
+  }
+  let supersededBatchSeqs: int[] = []
+  for (const block of draft.blocks) {
+    for (const e of block.entries) {
+      for (const t of mnemeTopicDocs.expandSeqRange(e.supersedes ?? "")) {
+        if (assignedOf(assigned, t) != null) {
+          supersededBatchSeqs.push(t)
+        }
+      }
+    }
+  }
+  const supersededInBatch = supersededBatchSeqs
+  let touched: string[] = []
+  let touchedArchives: string[] = []
+  const pinnedSeqs = mnemeUsage.readPins(dir).map(p => p.seq)
+  let pinMoves: int[][] = []
+  let entries = 0
+  for (const block of draft.blocks) {
+    let doc = byId.get(block.topicSlug) ?? mnemeTopicDocs.emptyDoc(block.topicSlug, block.summary ?? block.topicSlug.split("-").join(" "), nowIso)
+    let heading = mnemeBuffer.oneLine(block.heading ?? "").trim()
+    if (heading == "" || heading.toLowerCase() == mnemeTopicDocs.HISTORY_HEADING) {
+      heading = "notes"
+    }
+    for (const e of block.entries) {
+      let entry: mnemeTopicDocs.MnemeEntry = { text: mnemeBuffer.oneLine(e.text).trim(), seq: e.seq, time: e.time, source: mnemeBuffer.sigSafe(e.source).trim() }
+      const supersedes = e.supersedes
+      if (supersedes != null) {
+        entry.supersedes = supersedes
+      }
+      const handled = mnemeTopicDocs.applyRevision(doc, entry, heading)
+      entries += 1
+      const targets = mnemeTopicDocs.expandSeqRange(supersedes ?? "")
+      for (const t of targets) {
+        if (pinnedSeqs.includes(t)) {
+          pinMoves.push([t, e.seq])
+        }
+      }
+      for (const t of targets) {
+        const origin = assignedOf(assigned, t)
+        if (origin != null && supersededBatchSeqs.includes(t)) {
+          doc.history.push({ text: mnemeBuffer.oneLine(origin.row.text).trim(), seq: t, time: origin.row.ts, source: mnemeBuffer.sigSafe(origin.row.source).trim(), supersededBy: e.seq })
+          supersededBatchSeqs = supersededBatchSeqs.filter(s => s != t)
+          continue
+        }
+        if (origin != null || handled.includes(t)) {
+          continue
+        }
+        let found = false
+        for (const otherSlug of byId.keys()) {
+          const other = byId.get(otherSlug)
+          if (other == null || otherSlug == block.topicSlug || !mnemeTopicDocs.liveSeqs(other).includes(t)) {
+            continue
+          }
+          byId.set(otherSlug, supersededElsewhere(other, t, e.seq, doc.slug, nowIso))
+          if (!touched.includes(otherSlug)) {
+            touched.push(otherSlug)
+          }
+          found = true
+          break
+        }
+        if (found) {
+          continue
+        }
+        for (const otherId of archives.keys()) {
+          const other = archives.get(otherId)
+          if (other == null || !mnemeTopicDocs.liveSeqs(other).includes(t)) {
+            continue
+          }
+          archives.set(otherId, supersededElsewhere(other, t, e.seq, doc.slug, nowIso))
+          if (!touchedArchives.includes(otherId)) {
+            touchedArchives.push(otherId)
+          }
+          break
+        }
+      }
+    }
+    doc.updated = nowIso
+    const n = block.entries.length
+    doc.updateLog.push(`${nowIso} +${n} entr${n == 1 ? "y" : "ies"} (seq ${block.entries[0].seq}\u{2013}${block.entries[n - 1].seq})`)
+    byId.set(block.topicSlug, doc)
+    if (!touched.includes(doc.slug)) {
+      touched.push(doc.slug)
+    }
+  }
+
+  ledger.ensured(dir)
+  for (const slug of touched.slice()) {
+    const doc = byId.get(slug)
+    if (doc == null || mnemeTopicDocs.computeDocTokens(doc) <= mnemeTopicDocs.MAX_DOC_TOKENS) {
+      continue
+    }
+    const split = mnemeTopicDocs.splitDoc(doc, nowIso, byId.keys())
+    if (split.length == 2) {
+      byId.set(split[0].slug, split[0])
+      byId.set(split[1].slug, split[1])
+      for (const half of split) {
+        if (!touched.includes(half.slug)) {
+          touched.push(half.slug)
+        }
+      }
+    }
+  }
+  for (const slug of touched.slice()) {
+    const doc = byId.get(slug)
+    if (doc == null || mnemeTopicDocs.computeDocTokens(doc) >= mnemeTopicDocs.MIN_DOC_TOKENS) {
+      continue
+    }
+    const found = mnemeTopicDocs.pickMergePartner(doc, byId.values())
+    if (found == null) {
+      continue
+    }
+    let partner = found
+    mnemeTopicDocs.mergeDocs(partner, doc, nowIso)
+    byId.set(partner.slug, partner)
+    byId.delete(slug)
+    touched = touched.filter(t => t != slug)
+    if (!touched.includes(partner.slug)) {
+      touched.push(partner.slug)
+    }
+    removeFile(paths.join(style, dir, mnemeTopicDocs.docFileName(slug)))
+  }
+
+  for (const id of touchedArchives) {
+    const doc = archives.get(id)
+    if (doc != null && !mnemeLibrary.writeDoc(doc, dir)) {
+      restoreConsumed(dir, consumed.files)
+      return skipped(`error: the archive page ${id} could not be written`)
+    }
+  }
+  for (const slug of touched) {
+    const doc = byId.get(slug)
+    if (doc != null && !mnemeLibrary.writeDoc(doc, dir)) {
+      restoreConsumed(dir, consumed.files)
+      return skipped(`error: the topic page ${slug} could not be written`)
+    }
+  }
+  for (const move of pinMoves) {
+    mnemeUsage.movePin(move[0], move[1], dir, false)
+  }
+  for (const r of assigned) {
+    if ((r.row.pin ?? false) && !supersededInBatch.includes(r.seq)) {
+      mnemeUsage.pinFact(r.seq, dir, now, r.row.asked ?? false, r.row.applicability ?? null)
+    }
+  }
+  const tidy = tidyUp(dir, now, touched)
+  mnemeFrontPage.publishFrontPage(dir, now)
+  if (unlinkConsumedFiles(consumed.files) == 0) {
+    unlinkBatchManifests([manifestPath].concat(consumed.staleManifests))
+  }
+  let docsTouched = touched
+  docsTouched.sort()
+  return { consolidated: true, reason: "ok", docsTouched, entries, tidy: tidySummary(tidy) }
+}
+
+function supersededElsewhere(doc: mnemeTopicDocs.MnemeTopicDoc, seq: int, by: int, into: string, nowIso: string): mnemeTopicDocs.MnemeTopicDoc {
+  let out = doc
+  for (let i = 0; i < out.sections.length; i += 1) {
+    for (const e of out.sections[i].entries) {
+      if (e.seq == seq) {
+        out.history.push({ ...e, supersededBy: by })
+        out.sections[i].entries = out.sections[i].entries.filter(x => x.seq != seq)
+        out.updated = nowIso
+        out.updateLog.push(`${nowIso} seq ${seq} superseded by ${by} (in topic-${into})`)
+        return out
+      }
+    }
+  }
+  return out
+}
+
+function namesIn(dir: string): string[] uses files {
+  const listed = files.list(dir) catch {
+    return []
+  }
+  return listed.map(entry => entry.name)
 }

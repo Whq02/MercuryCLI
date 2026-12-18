@@ -71,8 +71,16 @@ function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
       lines.push(`- item ${outcome.index}: ${outcome.status} \u{2192} ${outcome.id}`)
     }
   }
+  if (pinnedItemStored(items, outcomes)) {
+    const landed = mnemeMaintenance.runDueMaintenance("retain", false)
+    lines.push(landed.consolidated ? "- the pinned rule is on the shelf now and loads into every session from the next chat on" : `- the pinned rule lands on the shelf at the next maintenance pass (${landed.reason})`)
+  }
   const text = `${stored} stored \u{b7} ${refusedCount} refused\n${lines.join("\n")}`
   return dialog.result(use.id, text, refusedCount > 0 && stored == 0)
+}
+
+function pinnedItemStored(items: memoryVerbs.RetainItemInput[], outcomes: memoryVerbs.RetainItemOutcome[]): bool {
+  return outcomes.some(outcome => outcome.status == "stored" && outcome.index < items.length && ((items[outcome.index].pin ?? false) || (items[outcome.index].replaces ?? "").trim() != ""))
 }
 
 function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random {

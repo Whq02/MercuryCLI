@@ -22,8 +22,6 @@ type Due = { due: bool, reason: string | null }
 
 type MnemeMaintenanceReceipt = { ts: string, trigger: string, ran: bool, reason: string, entries?: int, docsTouched?: string[], wallMs?: int }
 
-failure NotYet { asked: string }
-
 const RECEIPT_RING = 50
 
 function lockView(dir: string): LockView uses files, shell, clock {
@@ -161,13 +159,42 @@ function readMaintenanceReceipts(n: int): MnemeMaintenanceReceipt[] uses files, 
   return receiptsIn(raw, n)
 }
 
-function runDueMaintenance(trigger: MnemeMaintenanceTrigger, force: bool): MnemeMaintenanceOutcome uses files, shell, clock fails NotYet {
+function appendReceipt(dir: string, row: MnemeMaintenanceReceipt) uses files, shell, clock, random {
+  let rows: MnemeMaintenanceReceipt[] = []
+  try {
+    rows = receiptsIn(files.read(receiptPath(dir)), RECEIPT_RING - 1)
+  } catch (e: files.Denied) {
+    return
+  } catch (e: files.NotFound) {
+    rows = []
+  }
+  rows.push(row)
+  mnemeLibrary.publishLibraryFile(receiptPath(dir), `${rows.map(r => json.stringify(r)).join("\n")}\n`)
+}
+
+function runDueMaintenance(trigger: MnemeMaintenanceTrigger, force: bool): MnemeMaintenanceOutcome uses files, shell, clock, random {
   const dir = mnemePaths.mnemeLibraryDir()
   if (!mnemePaths.isMnemeEnabled() || dir == null) {
     return { ran: false, trigger, reason: "memory off", consolidated: false, entries: 0, docsTouched: [], wallMs: 0 }
   }
-  if (!dueForMaintenance(dir).due && !force) {
+  const t0 = clock.now()
+  const due = dueForMaintenance(dir)
+  if (!due.due && !force) {
     return { ran: false, trigger, reason: "not due", consolidated: false, entries: 0, docsTouched: [], wallMs: 0 }
   }
-  fail NotYet { asked: "sessions/mneme/mnemeConsolidate" }
+  const lock = lockView(dir)
+  if (lock.present && lock.holderAlive == false && mnemeConsolidate.acquireConsolidateLock(dir)) {
+    mnemeConsolidate.releaseConsolidateLock(dir)
+  }
+  const r = mnemeConsolidate.maybeConsolidate(dir, force, null)
+  const wallMs = clock.now() - t0
+  const reason = due.reason ?? (force ? "forced" : "due")
+  appendReceipt(dir, { ts: mnemeFootnotes.iso(clock.now()), trigger, ran: true, reason: `${reason} \u{2192} ${r.reason}`, entries: r.entries, docsTouched: r.docsTouched, wallMs })
+  return { ran: true, trigger, reason, consolidated: r.consolidated, entries: r.entries, docsTouched: r.docsTouched, wallMs }
+}
+
+function scheduleMnemeMaintenance(trigger: MnemeMaintenanceTrigger) uses files, shell, clock, random {
+  if (mnemePaths.isMnemeEnabled()) {
+    runDueMaintenance(trigger, false)
+  }
 }

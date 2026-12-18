@@ -31,6 +31,7 @@ function joined(record: string, selector: string) uses files, shell, clock, rand
   useCostSummary.useCostSummary()
   const lines = past.history.length > 0 ? transcriptReader.sent(record) : []
   lineage.join(record, past.began, selector, past.history.length > 0, lines.length > 0 ? lines[lines.length - 1] : "", clock.now())
+  mnemeMaintenance.scheduleMnemeMaintenance("boot")
 }
 
 function left(record: string, status: int) uses files, clock {
