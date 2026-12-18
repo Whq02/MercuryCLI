@@ -107,7 +107,7 @@ function processUserSource(): ProcessUserSource uses files {
 
 function logicalCores(): int uses files, shell {
   const system = files.system()
-  const command = system == "macos" ? "sysctl -n hw.ncpu" : system == "linux" ? "getconf _NPROCESSORS_ONLN" : ""
+  const command = system == "macos" ? "/usr/sbin/sysctl -n hw.ncpu" : system == "linux" ? "getconf _NPROCESSORS_ONLN" : ""
   if (command == "") {
     return int(shell.env("NUMBER_OF_PROCESSORS") ?? "") ?? 1
   }
@@ -127,7 +127,7 @@ function loadAverageOne(): float | null uses files, shell {
     }
   } else {
     try {
-      const answer = shell.run("sysctl -n vm.loadavg", 2000)
+      const answer = shell.run("/usr/sbin/sysctl -n vm.loadavg", 2000)
       if (answer.code != 0) {
         return null
       }

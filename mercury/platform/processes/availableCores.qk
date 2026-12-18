@@ -90,7 +90,7 @@ function availableCores(): int uses files, shell {
   let affinityCores: int | null = null
   let quotaCores: int | null = null
   if (system == "macos") {
-    hostCores = countFrom("sysctl -n hw.logicalcpu") ?? 1
+    hostCores = countFrom("/usr/sbin/sysctl -n hw.logicalcpu") ?? 1
     affinityCores = hostCores
   } else if (system == "linux") {
     hostCores = countFrom("getconf _NPROCESSORS_ONLN") ?? 1

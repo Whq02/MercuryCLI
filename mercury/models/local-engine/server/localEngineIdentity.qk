@@ -212,7 +212,7 @@ function cpuModelName(): string | null uses files, shell {
     }
     return null
   }
-  const line = system == "macos" ? "sysctl -n machdep.cpu.brand_string" : "powershell.exe -NoProfile -NonInteractive -Command \"(Get-CimInstance Win32_Processor | Select-Object -First 1).Name\""
+  const line = system == "macos" ? "/usr/sbin/sysctl -n machdep.cpu.brand_string" : "powershell.exe -NoProfile -NonInteractive -Command \"(Get-CimInstance Win32_Processor | Select-Object -First 1).Name\""
   const ran = shell.run(line, 8000) catch {
     return null
   }

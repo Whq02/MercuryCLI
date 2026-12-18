@@ -64,7 +64,7 @@ src/commands/kill/unkill.ts -> mercury/commands/kill/unkillCommand.qk
 src/commands/llmhost/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/llmhost/llmhost.tsx -> mercury/commands/llmhost/llmhostCommand.qk (the road runs as a kept job beside the popup)
 src/commands/localsetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/localsetup/localsetup.tsx -> mercury/commands/localsetup/localsetupCommand.qk (opens the Ollama road at once: the list today opens on waits on local-setup/setupList and the GGUF road)
+src/commands/localsetup/localsetup.tsx -> mercury/commands/localsetup/localsetupCommand.qk (what the popup starts, a list read, a checklist, the Ollama road, a typed address or folder, runs in a job the command starts; the popup's keys hand it work)
 src/commands/lsp/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/lsp/lsp.ts -> mercury/commands/lsp/lspCommand.qk (NotYet inside)
 src/commands/mcp/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -263,3 +263,6 @@ src/commands/memory/memoryPage.ts -> mercury/commands/memory/memoryPage.qk
 src/commands/feedback/issueForms.ts -> mercury/commands/feedback/issueForms.qk
 src/commands/cloud/CloudSeatAskCard.tsx -> mercury/commands/cloud/CloudSeatAskCard.qk (a composer card; its decision goes back as an order)
 src/commands/feedback/healthSection.ts -> mercury/commands/feedback/healthSection.qk
+src/commands/localsetup/SetupList.tsx -> mercury/commands/localsetup/SetupList.qk
+src/commands/localsetup/SetupInput.tsx -> mercury/commands/localsetup/SetupInput.qk
+src/commands/localsetup/SetupChecklist.tsx -> mercury/commands/localsetup/SetupChecklist.qk

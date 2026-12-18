@@ -799,3 +799,5 @@ src/models/agent-host/local/pullBack.ts -> mercury/models/agent-host/local/pullB
 src/models/facts/deprecation.ts -> mercury/models/facts/deprecation.qk
 src/models/hosting/boxRoad.ts -> mercury/models/hosting/boxRoad.qk (whole: the box list, adding one over SSH, the controls (start, restart, stop, logs, uninstall), the recipe, the weights folder and the confirm; /llmhost's "One of my computers" and a box row of the list start it, the row's answers given ahead as today's preset)
 src/models/agent-host/local/pullBack.ts -> mercury/models/agent-host/local/pullBack.qk (a stop function in place of the signal; the inspection reads git one call after another)
+src/models/local-setup/ggufRoad.ts -> mercury/models/local-setup/ggufRoad.qk (the checklist is run with an ask, an emit and a stopped check, as setupRoad's is, where today's yields its events and reads an abort signal)
+src/models/local-setup/index.ts -> not needed: re-exports

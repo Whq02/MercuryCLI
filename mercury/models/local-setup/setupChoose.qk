@@ -132,7 +132,7 @@ function setupModelIdOf(tag: string, server: compatWire.LocalServerKind | null):
   return collides && server != null ? `${localCatalogue.LOCAL_MODEL_PREFIX}${server}/${tag}` : `${localCatalogue.LOCAL_MODEL_PREFIX}${tag}`
 }
 
-function pickLocalModel(tag: string, root: string, server: compatWire.LocalServerKind, run: setupTypes.SetupRun, now: int): setupTypes.LocalSelection uses files, shell, network, clock, screen {
+function pickLocalModel(tag: string, root: string, server: compatWire.LocalServerKind, switchModel: setupTypes.SessionModelSwitch, now: int): setupTypes.LocalSelection uses files, shell, network, clock, screen {
   localDiscovery.refreshLocalDiscovery(true, now)
   let baseUrl = root
   while (baseUrl.endsWith("/")) {
@@ -142,7 +142,7 @@ function pickLocalModel(tag: string, root: string, server: compatWire.LocalServe
   const all = localDiscovery.cachedLocalModels()
   const record = all.find(m => m.id == tag && m.server == server && m.baseUrl == baseUrl)
   const model = localCatalogue.localModelIdOf(record ?? { id: tag, server, baseUrl }, all)
-  const switched = run.switchModel(model)
+  const switched = switchModel(model)
   const window = record != null && record.server == "ollama" ? localWindow.decideLocalWindow(record, 64, localWindow.localWindowSettingOf(record), null).window : record?.contextWindow?.tokens
   const ok = switched.settled != "refused"
   const detail = switched.settledDetail
