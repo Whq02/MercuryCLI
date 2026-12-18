@@ -320,6 +320,7 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       wanted = infer(t, b, s, t.nodes[item].kids[0], wanted)
       if (t.forms[wanted] != typekey.LIST) {
         diag.reject(t, b, item, `spread a list here, not ${t.types[wanted]}`)
+        wanted = 0
       }
     } else if (integers) {
       next = infer(t, b, s, item, 0)
