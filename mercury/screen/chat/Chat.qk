@@ -1,3 +1,4 @@
+const MODEL_DOORS_TICK_MS = 1000
 const PR_STATUS_POLL_MS = 60000
 const PR_STATUS_IDLE_MS = 1000
 const NAP = 20
@@ -84,6 +85,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   follow()
   index()
   pullRequests()
+  modelDoors()
   suggest()
   hint()
   quietUpdateNotice.scheduleQuietUpdateNotice()
@@ -579,6 +581,20 @@ function suggesting(): int uses files, shell, screen, clock, random, network, se
       chat.repaint(clock.now())
     }
     clock.sleep(INDEX)
+  }
+  return 0
+}
+
+door function modelDoors(): int uses files, shell, screen, clock, random, secrets {
+  return jobs.kept(spawn watchingModelDoors())
+}
+
+function watchingModelDoors(): int uses files, shell, screen, clock, random, secrets {
+  while (chat.alive()) {
+    if (useComposerModelDoors.watchModelDoors(clock.now())) {
+      chat.repaint(clock.now())
+    }
+    clock.sleep(MODEL_DOORS_TICK_MS)
   }
   return 0
 }

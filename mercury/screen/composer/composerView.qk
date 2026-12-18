@@ -38,5 +38,6 @@ function composerView(c: useComposerState.Composer, facts: useComposerState.Fact
   const edge = geometry.bordered && !bannered ? 1 : 0
   const summary: string[] = facts.compact ? [CompactWorkSummary.CompactWorkSummary(c, facts, columns)] : []
   const stash = ComposerStashNotice.ComposerStashNotice(c.stash != null && !facts.compact)
-  return { rows: [...frame, ...summary, ...stash, ...Notifications.Notifications(facts, columns), ...ComposerFooter.ComposerFooter(c, facts, columns)], row: (bannered ? 1 : edge) + body.row, column: edge + body.column }
+  const lane = useComposerModelDoors.CapLaneLine(facts.capLaneLine, facts.compact, columns)
+  return { rows: [...lane, ...frame, ...summary, ...stash, ...Notifications.Notifications(facts, columns), ...ComposerFooter.ComposerFooter(c, facts, columns)], row: lane.length + (bannered ? 1 : edge) + body.row, column: edge + body.column }
 }

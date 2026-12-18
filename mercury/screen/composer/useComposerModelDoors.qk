@@ -1,0 +1,173 @@
+const ORDER = "model-doors:"
+
+type Seen = { model: string, busy: bool, covered: bool }
+
+function resetWords(resetsAtMs: int | null, now: int): string | null uses files, shell {
+  return resetsAtMs == null ? null : textFormat.formatResetTime(resetsAtMs / 1000, now)
+}
+
+function carryOf(route: string, model: string, now: int): string | null uses files, screen, shell, clock, random, secrets {
+  return providerUsage.usageCarryWords(providerUsage.usageForProvider(route, model).carry ?? null, now)
+}
+
+function watchSlotWall(seen: Seen, posture: capFailover.CapPosture, family: string, now: int): bool uses files, screen, shell, clock, random, secrets {
+  const view = slotSwitch.slotSeatView(family, now)
+  let walled = false
+  let resetsAtMs: int | null = null
+  if (family == "anthropic") {
+    const limits = anthropicLimits.getCurrentLimits()
+    if (anthropicLimits.anthropicWindowClosed(limits, now)) {
+      walled = true
+      const at = limits.resetsAt
+      resetsAtMs = at == null ? null : at * 1000
+    }
+  } else if (view.active != null) {
+    const window = openaiLimitState.openaiLimitWindow(view.active == "api-key" ? "api-key" : "chatgpt-subscription", now)
+    if (window.state == "limited") {
+      walled = true
+      resetsAtMs = window.resetsAtMs
+    }
+  }
+  const other = view.other
+  const activeLabel = view.activeLabel
+  const action = capFailover.decideSlotWallAction(posture, walled, other != null, other != null && other.walled)
+  if (action == "none" || other == null || activeLabel == null) {
+    return false
+  }
+  const slot = view.active
+  const active = slot == null ? "" : `${slot}`
+  const key = capFailover.slotWallKey(family, active)
+  capFailover.noteSlotWallObserved(family, active, walled)
+  if (action == "offer") {
+    if (seen.busy) {
+      return true
+    }
+    if (!capFailover.offerDismissed(key) && !seen.covered) {
+      chat.modelDoorOffered({ kind: "slotOffer", slotOffer: SlotOfferCard.start({ key, family, fromLabel: activeLabel, toLabel: other.label, headroomObserved: other.wallKnown, resetText: resetWords(resetsAtMs, now), carryWords: carryOf(family, seen.model, now) }, now) })
+      return true
+    }
+  } else if (!capFailover.offerAutoDone(key)) {
+    capFailover.noteOfferAutoDone(key)
+    composerModelDoorsParts.slotSwitched(slotSwitch.switchActiveSlot(family, null), now)
+    return true
+  }
+  return false
+}
+
+function watchModelDoors(now: int): bool uses files, screen, shell, clock, random, secrets {
+  const seen = chat.modelDoorsSeen()
+  if (seen == null) {
+    return false
+  }
+  const posture = capFailover.resolveCapPosture()
+  const facts = focusedConnector.modelFacts()
+  const effective = focusedConnector.hasFocusedSession() ? (facts.sessionPin ?? facts.setting ?? facts.main) : seen.model
+  const liveRoute = routeLaw.declaredRouteOf(effective)
+  if ((liveRoute == "anthropic" || liveRoute == "openai") && watchSlotWall(seen, posture, liveRoute ?? "", now)) {
+    return true
+  }
+  const laneMoved = capLaneLine(effective, now)
+  if (posture == "off") {
+    return laneMoved
+  }
+  const noted = capFailover.capHandoffState()
+  if (noted != null && liveRoute == noted.homeFamily && facts.pendingSwitch == null) {
+    capFailover.noteCapReturn()
+    return laneMoved
+  }
+  const onFailoverLane = noted != null && liveRoute != noted.homeFamily
+  const homeFamily = noted != null && onFailoverLane ? noted.homeFamily : liveRoute
+  if (homeFamily == null) {
+    return laneMoved
+  }
+  const homeUsability = onFailoverLane ? providerUsability.usabilityForRoute(homeFamily) : null
+  if (homeUsability != null && homeUsability.credential == "none") {
+    capFailover.noteCapReturn()
+    return laneMoved
+  }
+  const window = capFailover.observedFamilyWindow(homeFamily, onFailoverLane ? (noted?.homeModel ?? null) : effective, now)
+  capFailover.noteCapWindowObserved(homeFamily, window.state)
+  const action = onFailoverLane && homeUsability != null ? capFailover.decideCapReturn(posture, window.state, homeUsability.usable, true) : capFailover.decideCapAction(posture, window.state)
+  if (action.kind == "none") {
+    return laneMoved
+  }
+  const direction: "handoff" | "return" = onFailoverLane ? "return" : "handoff"
+  const windowName = window.windowName ?? null
+  const resetText = resetWords(window.resetsAtMs ?? null, now)
+  const homeName = routeLaw.providerDisplayName(homeFamily)
+  if (action.kind == "offer") {
+    if (capFailover.capOfferAnswered(direction, homeFamily) || seen.covered) {
+      return laneMoved
+    }
+    let target: string | null = null
+    let rows: capFailover.CapFailoverListedFamily[] = []
+    if (direction == "return") {
+      target = noted?.homeModel ?? facts.main
+    } else {
+      const set = capFailover.liveCapFailoverCandidates(homeFamily)
+      target = set.candidates.length > 0 ? set.candidates[0].model : null
+      rows = set.listed
+    }
+    if (target == null) {
+      return laneMoved
+    }
+    const targetRoute = routeLaw.declaredRouteOf(target)
+    if (targetRoute == null) {
+      return laneMoved
+    }
+    const awayRoute = direction == "return" ? liveRoute : targetRoute
+    if (awayRoute == null) {
+      return laneMoved
+    }
+    let rowResets: string[] = []
+    for (const row of rows) {
+      const rowWindow = row.window
+      rowResets.push(rowWindow == null ? "" : resetWords(rowWindow.resetsAtMs ?? null, now) ?? "")
+    }
+    chat.modelDoorOffered({ kind: "capOffer", capOffer: CapOfferCard.start({ trigger: action.trigger, direction, windowName, resetText, carryWords: direction == "handoff" ? carryOf(homeFamily, effective, now) : null, targetModel: target, targetRoute, rows, homeRoute: homeFamily, awayRoute, homeUsability: providerUsability.usabilityForRoute(homeFamily), awayUsability: providerUsability.usabilityForRoute(awayRoute), rowResets }, now) })
+    return true
+  }
+  if (capFailover.capOfferAnswered(direction, homeFamily)) {
+    return laneMoved
+  }
+  capFailover.noteCapOfferAnswered(direction, homeFamily)
+  if (direction == "handoff") {
+    const picked = capFailover.liveCapFailoverTarget(homeFamily)
+    if (picked == null) {
+      return laneMoved
+    }
+    const homeCarry = carryOf(homeFamily, effective, now)
+    chat.modelDoorOrdered(`${ORDER}handoff\u{1f}${homeFamily}\u{1f}${effective}\u{1f}${picked.model}`)
+    chat.toast({ key: "cap-failover", text: `Usage handoff: ${engineModel.renderModelName(picked.model)} \u{2014} the ${homeName} ${windowName ?? "usage"} window is reached${resetText != null ? ` \u{b7} resets ${resetText}` : ""}${homeCarry != null ? ` \u{b7} ${homeCarry}` : ""}`, priority: "high", timeoutMs: composerModelDoorsParts.DOOR_NOTICE_MS }, now)
+    return true
+  }
+  const home = noted?.homeModel ?? null
+  capFailover.noteCapReturn()
+  chat.modelDoorOrdered(`${ORDER}return\u{1f}${home ?? ""}`)
+  chat.toast({ key: "cap-failover", text: `Returned home: ${home == null ? "Default" : engineModel.renderModelName(home)} \u{2014} the ${homeName} lane`, priority: "high", timeoutMs: composerModelDoorsParts.DOOR_NOTICE_MS }, now)
+  return true
+}
+
+function capLaneLine(effective: string, now: int): bool uses files, screen, shell, clock, random, secrets {
+  const lane = capFailover.capFailoverLaneOf(routeLaw.declaredRouteOf(effective))
+  const note = capFailover.capHandoffState()
+  if (lane == null || note == null) {
+    capFailover.capLaneLineUntil(null, now, 0)
+    return chat.capLaneShown(null)
+  }
+  const homeWindow = capFailover.observedFamilyWindow(note.homeFamily, null, now)
+  const laneFacts: capFailover.CapLaneLineFacts = { lane, modelName: engineModel.renderModelName(effective), homeName: routeLaw.providerDisplayName(note.homeFamily), homeWindow, resetText: resetWords(homeWindow.resetsAtMs ?? null, now) }
+  const until = capFailover.capLaneLineUntil(capFailover.capLaneLineKey(laneFacts), now, capFailover.failoverLineMs())
+  return chat.capLaneShown(until != null && now < until ? capFailover.capLaneLineWords(laneFacts) : null)
+}
+
+function CapLaneLine(line: string | null, compact: bool, columns: int): string[] {
+  if (line == null) {
+    return []
+  }
+  const cut = compact ? capFailover.capLaneLineCut(line, columns - 1) : null
+  if (cut == null) {
+    return [" " + color.paint(glyphs.truncateToWidth(line, max(0, columns - 1)), mercuryPalette.AMBER)]
+  }
+  return [" " + color.paint(glyphs.truncateToWidth(cut.body, cut.bodyColumns), mercuryPalette.AMBER) + color.paint(cut.tail, mercuryPalette.AMBER)]
+}
