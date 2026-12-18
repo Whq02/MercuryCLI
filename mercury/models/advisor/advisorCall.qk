@@ -28,7 +28,7 @@ function liveAdvisorCall(args: AdvisorCallArgs): AdvisorReply uses files, shell,
     debugLog.logForDebugging(`advisor: ${args.model} call failed \u{2014} ${reason}`, "debug")
     return { ok: false, text: "", reason, empty: false }
   }
-  const request: dialog.Request = { model: opened.selector, systemPrompt: [args.system], history: [{ role: "user", parts: [dialog.text(args.prompt)] }], tools: [], maxOutput: 0, effort: opened.effort, querySource: "advisor", enablePromptCaching: false, thinking: "disabled", workload: WORKLOAD_ADVISOR }
+  const request: dialog.Request = { model: opened.selector, systemPrompt: [args.system], history: [{ role: "user", parts: [dialog.text(args.prompt)] }], tools: [], maxOutput: 0, effort: opened.effort, querySource: "advisor", enablePromptCaching: false, thinking: "", workload: WORKLOAD_ADVISOR }
   const reply = withRetry.receive(opened.target, request, false)
   let said = ""
   for (const part of reply.parts) {
