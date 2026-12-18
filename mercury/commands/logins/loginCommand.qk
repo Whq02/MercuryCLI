@@ -102,6 +102,14 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
     const want = SignInFlow.wanted()
     if (want.way == "stored") {
       begin(want.id, want.name, want.way, want.key, want.plan)
+    } else if (want.way == "key" && want.id == "anthropic") {
+      const outcome = anthropicLogin.storeAnthropicApiKeyLogin(want.key, want.plan == "key" ? "" : want.plan)
+      if (outcome.stored) {
+        SignInFlow.settled(loginSuccessReceipt(""))
+        SignInFlow.ended(0, states(), slots())
+      } else {
+        SignInFlow.keyRefused(outcome.receipt, outcome.needsWorkspace, want.key)
+      }
     } else if (want.way == "key") {
       const status = signin.keep(want.id, want.key)
       SignInFlow.settled(status != 0 ? "" : want.id == "openai" ? OPENAI_KEY_RECEIPT : loginSuccessReceipt(""))

@@ -464,3 +464,7 @@ src/models/roads/typedModelIds.ts -> mercury/models/roads/typedModelIds.qk (each
 src/models/roads/devin/devinAccounts.ts -> mercury/models/roads/devin/devinAccounts.qk (the sign-in token in the secrets store, its facts in .devin-auth.json; the browser's page after the loopback is plain words until platform/network/signInResultSlot lands)
 src/models/roads/devin/devinLogin.ts -> mercury/models/roads/devin/devinLogin.qk (the key leg's check and the receipt's model count wait for devinCatalogue)
 src/models/roads/devin/DevinConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the browser and headless cards)
+src/models/roads/anthropic/anthropicLogin.ts -> mercury/models/roads/anthropic/anthropicLogin.qk
+src/models/roads/anthropic/anthropicWorkspace.ts -> mercury/models/roads/anthropic/anthropicWorkspace.qk
+src/models/sign-in/flow-cards/AnthropicKeyLeg.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the key, then the workspace ID when the key asks for one)
+src/models/sign-in/credentials/auth.ts -> mercury/models/sign-in/credentials/credentialsAuth.qk (the key's workspace: getAnthropicApiKeyWorkspaceId, anthropicApiKeyHeaders, its save; the rest of auth.ts is where signin.qk, modelaccess and oauthLifecycle hold it)
