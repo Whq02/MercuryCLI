@@ -150,7 +150,7 @@ src/integrations/lsp/builtinServers.ts -> mercury/integrations/lsp/builtinServer
 src/integrations/lsp/serverCatalogue.ts -> mercury/integrations/lsp/serverCatalogue.qk
 src/integrations/lsp/clangdLane.ts -> mercury/integrations/lsp/clangdLane.qk
 src/integrations/lsp/pyrightLane.ts -> mercury/integrations/lsp/pyrightLane.qk
-src/integrations/lsp/ruffLane.ts -> mercury/integrations/lsp/ruffLane.qk
+src/integrations/lsp/ruffLane.ts -> mercury/integrations/lsp/ruffLane.qk (ruff is the user's, as today's; not seen running, none is on this mac)
 src/integrations/lsp/mercuryLsp.ts -> mercury/integrations/lsp/mercuryLsp.qk
 src/integrations/lsp/lspFacts.ts -> mercury/integrations/lsp/lspFacts.qk
 src/integrations/lsp/failureWords.ts -> mercury/integrations/lsp/failureWords.qk
@@ -294,13 +294,12 @@ src/integrations/mcp/utils.ts -> mercury/integrations/mcp/mcpUtils.qk (filterToo
 src/integrations/mcp/protocolRevision.ts -> mercury/integrations/mcp/protocolRevision.qk
 src/integrations/mcp/clientsChange.ts -> mercury/integrations/mcp/mcpClient.qk (folded: clientsGeneration counts each change of a connection, read where today's subscribes)
 src/integrations/extensions/load/agents.ts -> mercury/integrations/extensions/load/extensionAgents.qk (the memory prompt is joined where an agent's prompt is read, as for a file's agent)
-src/integrations/lsp/ropeLane.ts -> mercury/integrations/lsp/ropeLane.qk (Rope runs in the project's Python; no Rope pack or Python ships inside quicksilver)
 src/integrations/lsp/ropeLane.ts -> mercury/integrations/lsp/ropeLane.qk (the Rope pack is today's pinned wheels, fetched with the install card at the first Python refactor, run under the project's Python)
 src/integrations/lsp/ropeRequest.py -> mercury/integrations/lsp/ropeLane.qk (folded: the script is carried as text and written beside the copied sources for each run)
 src/integrations/acp/server/attach.ts -> mercury/integrations/acp/server/attach.qk (editorDoors is folded into the one dispatcher that forwards fs/* and terminal/* to the editor)
 src/integrations/acp/server/toolWire.ts -> mercury/integrations/acp/server/toolWire.qk
 src/integrations/skills/argumentHint.ts -> mercury/integrations/skills/argumentHint.qk (a command's menu description is its description here)
-src/integrations/lsp/goSnapshot.ts -> mercury/integrations/lsp/goSnapshot.qk
+src/integrations/lsp/goSnapshot.ts -> mercury/integrations/lsp/goSnapshot.qk (not seen running: gopls is the user's, as today's, and none is on this mac)
 src/integrations/mcp/client/wsTransport.ts -> mercury/integrations/mcp/client/wsTransport.qk (the socket is transport/websocket dial with the mcp subprotocol, read and written by one kept job per server; a refused opening reads "Unexpected server response: N" as ws words it, other failures in the socket library's words)
 src/integrations/desktop/driver.ts -> mercury/integrations/desktop/desktopDriver.qk (the driver's shape; a call answers by itself, so no abort signal is passed)
 src/integrations/desktop/resolveDriver.ts -> mercury/integrations/desktop/resolveDriver.qk

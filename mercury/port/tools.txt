@@ -492,7 +492,7 @@ src/tools/journal/call.ts -> mercury/tools/journal/journalCall.qk
 src/tools/journal/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/kit/names/journal.ts -> mercury/tools/kit/names/namesJournal.qk
 src/tools/kit/meta/journal.ts -> mercury/tools/kit/meta/metaJournal.qk
-src/tools/lsp/mercury-ops/pythonRefactor.ts -> mercury/tools/lsp/mercury-ops/pythonRefactor.qk
+src/tools/lsp/mercury-ops/pythonRefactor.ts -> mercury/tools/lsp/mercury-ops/pythonRefactor.qk (not seen running end to end: it wants ruff, which today's expects in the project or on PATH and so does ours; the Rope pack is fetched pinned with its card)
 src/tools/lsp/mercury-ops/refactorSyntax.ts -> mercury/tools/lsp/mercury-ops/refactorSyntax.qk
 src/tools/lsp/mercury-ops/fixDiagnostic.ts -> not needed: no tool reaches it in today's (lspEngineOperation never names fixDiagnostic)
 src/tools/powershell/PowerShellTool.ts -> mercury/tools/powershell/PowerShellTool.qk
@@ -510,7 +510,7 @@ src/tools/powershell/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/kit/meta/powershell.ts -> mercury/tools/kit/meta/metaPowerShell.qk
 src/tools/kit/names/powershell.ts -> mercury/tools/powershell/PowerShellTool.qk (folded)
 src/tools/kit/shellTools.ts -> mercury/tools/kit/shellTools.qk
-src/tools/lsp/mercury-ops/goRefactor.ts -> mercury/tools/lsp/mercury-ops/goRefactor.qk
+src/tools/lsp/mercury-ops/goRefactor.ts -> mercury/tools/lsp/mercury-ops/goRefactor.qk (not seen running: gopls is the user's, as today's, and none is on this mac)
 src/tools/lsp/mercury-ops/sourceHeader.ts -> not needed: no tool reaches it in today's (lspEngineOperation never names switchSourceHeader)
 src/tools/ask-advisor/AskAdvisorTool.ts -> mercury/tools/ask-advisor/AskAdvisorTool.qk
 src/tools/ask-advisor/call.ts -> mercury/tools/ask-advisor/askAdvisorCall.qk
