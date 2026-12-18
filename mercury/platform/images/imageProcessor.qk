@@ -23,7 +23,10 @@ function decodeImage(bytes: string): Pixels fails ProcessorFault {
     return decodeGif(bytes)
   }
   if (format == "jpeg") {
-    fail ProcessorFault { message: prompts.notBuiltYet("decoding a JPEG image (the language's jpeg library)") }
+    const image = jpeg.decode(bytes) catch (e: jpeg.BadImage) {
+      fail ProcessorFault { message: `JPEG image data is not decodable: ${e.reason}` }
+    }
+    return { width: image.width, height: image.height, rgba: image.rgba.bytes() }
   }
   fail ProcessorFault { message: prompts.notBuiltYet("decoding a WebP image") }
 }
@@ -420,8 +423,8 @@ function encodePng(p: Pixels, palette: bool): string {
   return png.encode(p.width, p.height, rgbaText(p))
 }
 
-function encodeJpeg(p: Pixels, quality: int): string fails ProcessorFault {
-  fail ProcessorFault { message: prompts.notBuiltYet(`encoding a ${p.width}x${p.height} JPEG at quality ${quality} (the language's jpeg library)`) }
+function encodeJpeg(p: Pixels, quality: int): string {
+  return jpeg.encode(p.width, p.height, rgbaText(p), quality)
 }
 
 function encodeWebp(p: Pixels, quality: int): string fails ProcessorFault {
