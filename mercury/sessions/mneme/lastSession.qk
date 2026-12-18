@@ -1,0 +1,70 @@
+type LastSessionFacts = { title: string | null, request: string | null, ending: string | null }
+
+const TITLE_CAP = 80
+const REQUEST_LABEL_CAP = 200
+
+function endingOf(tail: string): string | null {
+  const lines = tail.split("\n")
+  let end = -1
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (lines[i].includes("\"metaKind\":\"turn-end\"")) {
+      end = i
+      break
+    }
+  }
+  const status = end < 0 ? null : sessionStoragePortable.extractLastJsonStringField(lines[end], "status")
+  if (status == null) {
+    return null
+  }
+  let start = -1
+  for (let i = end - 1; i >= 0; i -= 1) {
+    if (lines[i].includes("\"metaKind\":\"turn-start\"")) {
+      start = i
+      break
+    }
+  }
+  const cutLines = status == "failed" ? lines.slice(start + 1) : []
+  const holder = turnCut.HOLDERS_THAT_LEFT.find(left => cutLines.some(line => line.includes(`: ${left.words}]`)))
+  if (holder != null) {
+    return holder.stopped
+  }
+  return status == "completed" ? "done" : status == "failed" ? "failed" : status == "interrupted" ? "stopped by the person" : `ended on ${status}`
+}
+
+function lastSessionFacts(sessionId: string): LastSessionFacts uses files, shell {
+  const path = transcriptsPaths.getTranscriptPathForSession(sessionId)
+  const tail = path == null ? "" : transcriptReader.readTranscriptTailSync(path, sessionStoragePortable.LITE_READ_BUF_SIZE)
+  return { title: sessionStoragePortable.extractLastJsonStringField(tail, "customTitle"), request: sessionStoragePortable.extractLastJsonStringField(tail, "lastPrompt"), ending: endingOf(tail) }
+}
+
+function quoted(text: string, cap: int): string {
+  const points = utf8.decode(text) catch {
+    return json.stringify({ kind: "string", string: text })
+  }
+  if (points.length <= cap) {
+    return json.stringify({ kind: "string", string: text })
+  }
+  const head = utf8.encode(points.slice(0, cap)) catch {
+    return json.stringify({ kind: "string", string: text })
+  }
+  return `${json.stringify({ kind: "string", string: `${head.trim()}\u{2026}` })} (clipped)`
+}
+
+function lastSessionLines(last: ledger.Entry, facts: LastSessionFacts, stamp: (iso: string) => string, leftForThisOne: bool): string[] {
+  const ended = last.endedAt
+  const when = leftForThisOne ? "ended as this one started" : ended == null ? "never closed its entry" : `ended ${stamp(ended)}`
+  const ending = facts.ending
+  let lines = [`The last session (${last.ordinal}) ${when}${ending == null ? "" : `, ${ending}`}.`]
+  const titleText = facts.title ?? ""
+  const requestText = facts.request ?? ""
+  const title = titleText.trim() == "" ? "" : quoted(titleText, TITLE_CAP)
+  const request = requestText.trim() == "" ? "" : quoted(requestText, REQUEST_LABEL_CAP)
+  if (title != "" && request != "") {
+    lines.push(`It was titled ${title} and its last request was ${request}.`)
+  } else if (title != "") {
+    lines.push(`It was titled ${title}.`)
+  } else if (request != "") {
+    lines.push(`Its last request was ${request}.`)
+  }
+  return lines
+}

@@ -1,23 +1,28 @@
 let session = ""
 let entry = ""
-let request = ""
 let kept = ""
 
-door function join(record: string, began: int, model: string, asked: bool, last: string, now: int) uses files, shell {
-  const sessionId = `${record}#${began}`
+door function join(_record: string, _began: int, model: string, asked: bool, _last: string, now: int) uses files, shell, random {
+  const sessionId = processState.getSessionId()
   session = ""
   entry = ""
-  request = last
   kept = ""
   const key = mnemePaths.mnemeProjectKey()
   if (key == null) {
     return
   }
   const path = mnemePaths.lineagePath(key)
-  if (path != null && ledger.openEntry(path, sessionId, model, asked, now)) {
+  if (path == null) {
+    return
+  }
+  const opened = ledger.openEntry(path, sessionId, model, ledger.ledgerClock(now))
+  if (opened != null) {
     session = sessionId
     kept = path
-    entry = entryPage.composeEntryPage(ledger.readLedger(path), sessionId, localtime.load(), paths.dirname(gitRoot.style(), path))
+    if (asked && opened.askedAt == null) {
+      ledger.recordAsked(path, sessionId, ledger.ledgerClock(now))
+    }
+    entry = entryPage.composeEntryPage(ledger.readLedger(path), sessionId, localtime.load(), paths.dirname(gitRoot.style(), path), mnemePaths.libraryDirs())
   }
 }
 
@@ -25,27 +30,17 @@ door function page(): string {
   return entry
 }
 
-door function asked(line: string, now: int) uses files {
+door function asked(_line: string, now: int) uses files {
   if (session != "") {
-    request = line
-    ledger.recordAsked(kept, session, now)
+    ledger.recordAsked(kept, session, ledger.ledgerClock(now))
   }
 }
 
-door function close(status: int, title: string, now: int) uses files {
+door function close(status: int, _title: string, now: int) uses files {
   if (session == "") {
     return
   }
-  const own = ledger.ledgerEntryOf(ledger.readLedger(kept), session)
-  let ending: string | null = null
-  if (own != null && own.askedAt != null) {
-    ending = status == 0 ? "completed" : status == 130 ? "interrupted" : "failed"
-  }
-  let last: string | null = null
-  if (request != "") {
-    last = request
-  }
-  ledger.closeEntry(kept, session, "closed", ending, title, last, now)
+  ledger.closeEntry(kept, session, status == 130 ? ledger.INTERRUPTED_OUTCOME : "closed", "", ledger.ledgerClock(now))
   session = ""
 }
 
@@ -58,7 +53,12 @@ door function previousNote(): string | null uses files {
 }
 
 door function noted(text: string, now: int): bool uses files {
-  return session != "" && ledger.recordHandoff(kept, session, text, now)
+  if (session == "") {
+    return false
+  }
+  const written = ledger.recordHandoff(kept, session, text, ledger.ledgerClock(now))
+  const handoff = written == null ? null : written.handoff
+  return handoff != null && handoff.text == ledger.clipHandoff(text)
 }
 
 door function noteGivenLine(now: int): string | null uses files, shell {
@@ -66,5 +66,5 @@ door function noteGivenLine(now: int): string | null uses files, shell {
     return null
   }
   const note = ledger.noteGivenBy(ledger.lastThatAsked(ledger.readLedger(kept), session))
-  return note == null ? null : `Started from the note the last session left, written ${entryPage.stampToday(localtime.load(), note.at, now)} (${handoffCommand.inThousands(handoffCommand.characters(note.text))} characters).`
+  return note == null ? null : `Started from the note the last session left, written ${entryPage.stampToday(localtime.load(), entryPage.msOf(note.at) ?? now, now)} (${handoffCommand.inThousands(handoffCommand.characters(note.text))} characters).`
 }

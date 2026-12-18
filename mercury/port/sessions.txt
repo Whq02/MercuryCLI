@@ -73,3 +73,4 @@ src/sessions/instructions/attachedText.ts -> mercury/sessions/instructions/attac
 src/sessions/resume/sessionIdentifier.ts -> mercury/sessions/resume/sessionIdentifier.qk
 src/sessions/transcripts/sessionListings.ts -> mercury/sessions/transcripts/sessionListings.qk (sessionToContinue, a project's sessions by last use, a session's record by id; the chooser's listings, titles, PR links and metadata saves come with the session chooser)
 src/sessions/transcripts/resumeMiss.ts -> mercury/sessions/transcripts/resumeMiss.qk
+src/sessions/mneme/lastSession.ts -> mercury/sessions/mneme/lastSession.qk

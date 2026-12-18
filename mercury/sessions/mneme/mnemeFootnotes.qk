@@ -86,22 +86,26 @@ function iso(ms: int): string {
   return dates.format(ms) ?? "1970-01-01T00:00:00.000Z"
 }
 
+function idList(label: string, ids: string[]): string {
+  return ids.length == 0 ? `${label}: none` : `${label} (${ids.length}): ${ids.join(", ")}`
+}
+
 function renderLedgerEntry(s: ledger.Entry, count: int): string {
   let lines: string[] = [`session ${s.ordinal} of ${count} \u{b7} ${s.sessionId}`]
   const ended = s.endedAt
   if (ended == null) {
-    lines.push(`started ${iso(s.startedAt)} \u{b7} still open`)
+    lines.push(`started ${s.startedAt} \u{b7} still open`)
   } else {
     const outcome = s.outcome ?? ""
-    lines.push(`started ${iso(s.startedAt)} \u{b7} ended ${iso(ended)}${outcome == "" ? "" : ` (${outcome})`}`)
-    lines.push(s.engines.length == 0 ? "engines: none recorded" : `engines: ${s.engines.map(e => `${e.model} from ${iso(e.at)}`).join("; ")}`)
+    lines.push(`started ${s.startedAt} \u{b7} ended ${ended}${outcome == "" ? "" : ` (${outcome})`}`)
+    lines.push(s.engines.length == 0 ? "engines: none recorded" : `engines: ${s.engines.map(e => `${e.model} from ${e.at}`).join("; ")}`)
   }
-  lines.push("rulings: none", "retained: none", "corrected: none", "files: none")
+  lines.push(idList("rulings", s.rulings), idList("retained", s.retained), idList("corrected", s.corrected), idList("files", s.files))
   const handoff = s.handoff
   if (handoff == null) {
     lines.push("handoff: no note left")
   } else {
-    lines.push(`handoff (${iso(handoff.at)}):`, memoryEvidence.gradeLines(handoff.text, prompts.memoryHandoffGrade()))
+    lines.push(handoff.at.trim() != "" ? `handoff (${handoff.at}):` : "handoff:", memoryEvidence.gradeLines(handoff.text, prompts.memoryHandoffGrade()))
   }
   return lines.join("\n")
 }
