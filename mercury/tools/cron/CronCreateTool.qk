@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: namesCron.CRON_CREATE_TOOL_NAME, description: prompts.CRON_CREATE_DESCRIPTION, schema: prompts.CRON_CREATE_SCHEMA, call, enabled: cronToolsMountable, deferred: true, searchHint: prompts.CRON_CREATE_SEARCH_HINT }
+const TOOL: tool.Tool = { name: namesCron.CRON_CREATE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.CRON_CREATE_DESCRIPTION, schema: prompts.CRON_CREATE_SCHEMA, call, enabled: cronToolsMountable, deferred: true, searchHint: prompts.CRON_CREATE_SEARCH_HINT }
 
 function cronToolsMountable(): bool uses shell {
   return namesCron.isSaturnSchedulingEnabled() && !processState.getIsSessionOneShotHeadless()

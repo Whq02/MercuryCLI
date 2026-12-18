@@ -8,7 +8,7 @@ function transportDescription(config: mcpServerRecords.ServerConfig): string {
 
 function createMcpAuthTool(serverName: string, config: mcpServerRecords.ServerConfig): tool.Tool {
   const description = prompts.mcpAuthDescription(serverName, transportDescription(config))
-  return { name: mcpToolNames.buildMcpToolName(serverName, MCP_AUTH_TOOL_NAME), description, schema: EMPTY_INPUT_SCHEMA, call: (_given, use) => call(serverName, config, use), isReadOnly: _ => false, mcpInfo: { serverName, toolName: MCP_AUTH_TOOL_NAME } }
+  return { name: mcpToolNames.buildMcpToolName(serverName, MCP_AUTH_TOOL_NAME), maxResultSizeChars: 10000, description, schema: EMPTY_INPUT_SCHEMA, call: (_given, use) => call(serverName, config, use), isReadOnly: _ => false, mcpInfo: { serverName, toolName: MCP_AUTH_TOOL_NAME } }
 }
 
 function call(serverName: string, config: mcpServerRecords.ServerConfig, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {

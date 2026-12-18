@@ -2,7 +2,7 @@ const ENTER_WORKTREE_TOOL_NAME = "EnterWorktree"
 
 type Input = { name?: string }
 
-const TOOL: tool.Tool = { name: ENTER_WORKTREE_TOOL_NAME, description: prompts.ENTER_WORKTREE_DESCRIPTION, schema: prompts.ENTER_WORKTREE_SCHEMA, call, deferred: true, searchHint: prompts.ENTER_WORKTREE_SEARCH_HINT, isReadOnly: _ => false }
+const TOOL: tool.Tool = { name: ENTER_WORKTREE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.ENTER_WORKTREE_DESCRIPTION, schema: prompts.ENTER_WORKTREE_SCHEMA, call, deferred: true, searchHint: prompts.ENTER_WORKTREE_SEARCH_HINT, isReadOnly: _ => false }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
   const input = json.parse<Input>(json.stringify(given)) catch {

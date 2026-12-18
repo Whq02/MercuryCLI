@@ -2,7 +2,7 @@ const SCHEDULE_WAKEUP_TOOL_NAME = "ScheduleWakeup"
 const WAKEUP_MIN_DELAY_SECONDS = 60
 const WAKEUP_MAX_DELAY_SECONDS = 3600
 
-const TOOL: tool.Tool = { name: SCHEDULE_WAKEUP_TOOL_NAME, description: prompts.SCHEDULE_WAKEUP_DESCRIPTION, schema: prompts.SCHEDULE_WAKEUP_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: prompts.SCHEDULE_WAKEUP_SEARCH_HINT, isReadOnly: _ => false }
+const TOOL: tool.Tool = { name: SCHEDULE_WAKEUP_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.SCHEDULE_WAKEUP_DESCRIPTION, schema: prompts.SCHEDULE_WAKEUP_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: prompts.SCHEDULE_WAKEUP_SEARCH_HINT, isReadOnly: _ => false }
 
 function clampDelaySeconds(requested: float | null): int {
   if (requested == null || Number.isNaN(requested) || requested == math.infinity() || requested == -math.infinity()) {

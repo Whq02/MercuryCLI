@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "ListMcpResources", description: prompts.LIST_MCP_RESOURCES_PROMPT, schema: prompts.LIST_MCP_RESOURCES_SCHEMA, call: listMcpResourcesCall, enabled: mcpClient.anyResources, deferred: true, searchHint: prompts.LIST_MCP_RESOURCES_SEARCH_HINT }
+const TOOL: tool.Tool = { name: "ListMcpResources", maxResultSizeChars: 100000, description: prompts.LIST_MCP_RESOURCES_PROMPT, schema: prompts.LIST_MCP_RESOURCES_SCHEMA, call: listMcpResourcesCall, enabled: mcpClient.anyResources, deferred: true, searchHint: prompts.LIST_MCP_RESOURCES_SEARCH_HINT }
 
 function listMcpResourcesCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const asked = wirecore.text(given, "server")
