@@ -2,14 +2,5 @@ function ComposerFooter(c: useComposerState.Composer, facts: useComposerState.Fa
   if (c.help) {
     return ComposerHelpMenu.ComposerHelpMenu(columns, facts.system, true, false, facts.viewedLive, !facts.compact)
   }
-  const leftSide = ComposerFooterLeftSide.ComposerFooterLeftSide(c, facts, columns)
-  const warning = facts.tokenWarning
-  if (warning == null) {
-    return leftSide == null ? [] : [leftSide]
-  }
-  const left = leftSide ?? ""
-  const room = max(0, columns - glyphs.displayWidth(left) - 1)
-  const words = glyphs.truncateToWidth(warning.text, room)
-  const text = warning.error ? color.paint(words, useMercuryTokens.theme().error) : ThemedText.dimColor(words)
-  return [`${left}${repeat(" ", max(1, columns - glyphs.displayWidth(left) - glyphs.displayWidth(words))).join("")}${text}`]
+  return ComposerFooterLeftSide.ComposerFooterLeftSide(c, facts, columns)
 }

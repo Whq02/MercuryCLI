@@ -495,3 +495,7 @@ src/screen/messages/user-tool-result/RejectedToolUseMessage.tsx -> mercury/scree
 src/screen/messages-list/chatRowOrder.ts -> mercury/screen/messages/Messages.qk (folded: hook rows under their call, one retry row)
 src/screen/concourse-model/workerModels.ts -> mercury/screen/concourse-model/workerModels.qk (a box endpoint's notice waits on hosting/boxService; Gemini's own availability words wait on roads/gemini)
 src/screen/effects/useBlink.ts -> mercury/screen/effects/useBlink.qk
+src/screen/composer/Notifications.tsx -> mercury/screen/composer/Notifications.qk (the extra-usage, keyCommand wait, debug and token-count rows wait on the limits and helper state reaching the screen)
+src/screen/composer/footerLeftSideView.tsx -> mercury/screen/composer/footerLeftSideView.qk (the tasks pill waits on screen/tasks/BackgroundTaskStatus, the PR badge on usePrStatus)
+src/screen/composer/ComposerFooterLeftSide.tsx -> mercury/screen/composer/ComposerFooterLeftSide.qk (the voice and desktop-driving rows wait on their state reaching the composer)
+src/screen/composer/ComposerFooter.tsx -> mercury/screen/composer/ComposerFooter.qk (MercuryMissionIndicator not drawn yet)

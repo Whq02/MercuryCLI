@@ -78,16 +78,16 @@ function handleImagePaste(c: useComposerState.Composer, image: imagePaste.ImageW
   const imageRef = promptHistory.formatImageRef(id)
   const spacedRef = hadDeferredSpace && composerSelection.range(before) == null && headBefore.length > 0 && !input.blank(headBefore.charCodeAt(headBefore.length - 1)) ? ` ${imageRef}` : imageRef
   const inserted = insertAtomic(before, spacedRef)
-  return { ...inserted, deferredSpace: true, pasting: false, buffer: useInputUndo.pushAtomic(c.buffer, c.input.text, c.input.at, c.pastedContents), notice: { text: `${imageRef} attached \u{2014} ${imageResizer.describeAttachedImage(image.dimensions, image.byteLength)}`, until: now + IMAGE_ATTACHED_MS } }
+  return { ...inserted, deferredSpace: true, pasting: false, buffer: useInputUndo.pushAtomic(c.buffer, c.input.text, c.input.at, c.pastedContents), notifications: notificationQueue.enqueueNotification(c.notifications, { key: `image-attached-${id}`, text: `${imageRef} attached \u{2014} ${imageResizer.describeAttachedImage(image.dimensions, image.byteLength)}`, priority: "low", timeoutMs: IMAGE_ATTACHED_MS }, now) }
 }
 
 function handleImageError(c: useComposerState.Composer, message: string, now: int): useComposerState.Composer {
-  return { ...c, pasting: false, notice: { text: message, until: now + IMAGE_FAILED_MS, color: "warning" } }
+  return { ...c, pasting: false, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "image-attach-failed", text: message, color: "warning", priority: "high", timeoutMs: IMAGE_FAILED_MS }, now) }
 }
 
 function noImage(c: useComposerState.Composer, overSsh: bool, now: int): useComposerState.Composer {
   const text = overSsh ? "no image in the clipboard (over SSH, transfer the file instead)" : "no image in the clipboard (copy one, then press the paste chord)"
-  return { ...c, pasting: false, notice: { text, until: now + NO_IMAGE_MS } }
+  return { ...c, pasting: false, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "no-image-in-clipboard", text, priority: "low", timeoutMs: NO_IMAGE_MS }, now) }
 }
 
 function splitPasteCandidates(text: string): string[] {

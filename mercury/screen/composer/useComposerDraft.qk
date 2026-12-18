@@ -43,14 +43,13 @@ function onChange(before: useComposerState.Composer, changed: useComposerState.C
   let peak = max(after.peakLength, max(prevText.length, actual.length))
   const chord = shortcutFormat.getShortcutDisplay("chat:stash", "Chat", "ctrl+s", facts.system)
   const hint = `${chord} stashes the draft for later`
-  const cleared: composer.Notice = { text: "", until: 0 }
-  let notice = after.notice.text == hint ? cleared : after.notice
+  let notifications = notificationQueue.removeNotification(after.notifications, "stash-hint", facts.now)
   if (peak >= STASH_HINT_PEAK_THRESHOLD && actual.length <= STASH_HINT_SHRINK_MAX && prevText.length < STASH_HINT_PEAK_THRESHOLD && !after.hasUsedStash) {
-    notice = { text: hint, until: facts.now + STASH_HINT_MS }
+    notifications = notificationQueue.enqueueNotification(notifications, { key: "stash-hint", text: hint, priority: "low", timeoutMs: STASH_HINT_MS }, facts.now)
     peak = 0
   }
   if (actual.length == 0) {
     peak = 0
   }
-  return { ...after, peakLength: peak, notice, pastedContents: pruned(after.pastedContents, actual) }
+  return { ...after, peakLength: peak, notifications, pastedContents: pruned(after.pastedContents, actual) }
 }

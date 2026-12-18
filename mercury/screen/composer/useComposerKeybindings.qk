@@ -6,7 +6,7 @@ type StashedPrompt = { text: string, cursorOffset: int, mode: textInput.InputMod
 function handleExternalEditor(c: useComposerState.Composer, facts: useComposerState.Facts): composer.Pressed {
   if (c.input.text.trim() == "" && c.pastedContents.size == 0) {
     const chord = shortcutFormat.getShortcutDisplay("chat:externalEditor", "Chat", "ctrl+x ctrl+e", facts.system)
-    return composer.edited({ ...c, notice: { text: `type a draft first \u{2014} ${chord} edits the current draft`, until: facts.now + EXTERNAL_EDITOR_EMPTY_MS } })
+    return composer.edited({ ...c, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "external-editor-empty", text: `type a draft first \u{2014} ${chord} edits the current draft`, priority: "medium", timeoutMs: EXTERNAL_EDITOR_EMPTY_MS }, facts.now) })
   }
   return { composer: { ...c, externalEditorActive: true }, act: "externalEditor", text: promptHistory.expandPastedTextRefs(c.input.text, c.pastedContents) }
 }
@@ -15,7 +15,7 @@ function externalEdited(c: useComposerState.Composer, expanded: string, result: 
   const done = { ...c, externalEditorActive: false }
   const content = result.content
   if (result.error != "") {
-    return { ...done, notice: { text: `external editor failed: ${result.error}`, until: now + EXTERNAL_EDITOR_ERROR_MS, color: "warning" } }
+    return { ...done, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "external-editor-error", text: `external editor failed: ${result.error}`, color: "warning", priority: "high", timeoutMs: EXTERNAL_EDITOR_ERROR_MS }, now) }
   }
   if (content == null || content == expanded) {
     return done

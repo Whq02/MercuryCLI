@@ -1,34 +1,55 @@
-function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int): string | null {
+const XTERMJS_HOSTS = ["vscode", "cursor", "windsurf", "codium", "antigravity"]
+
+function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int): string[] {
   const tokens = useMercuryTokens.tokens()
   if (useDoublePress.pending(c.exit, "Ctrl-C", facts.now) || useDoublePress.pending(c.exit, "Ctrl-D", facts.now)) {
-    return ExitChordNotice.ExitChordNotice(c.exit.key)
+    return [ExitChordNotice.ExitChordNotice(c.exit.key)]
   }
   if (c.pasting) {
-    return footerLeftSideView.dim("pasting text\u{2026}")
+    return [footerLeftSideView.dim("pasting text\u{2026}")]
   }
-  if (facts.compact) {
-    return null
-  }
+  const currentNotice = c.notifications.current
   const searchField = c.search.searching ? HistorySearchInput.HistorySearchInput(c.search.query, c.search.failed) : ""
+  const noticeBlock = Notifications.noticeRowBlock(currentNotice)
+  const blockRows = Notifications.noticeBlockRows(currentNotice)
+  if (facts.compact) {
+    return searchField != "" ? [searchField] : noticeBlock.slice(0, blockRows)
+  }
   if (c.mode == "bash") {
-    return searchField != "" ? searchField : footerLeftSideView.dim(`${inputModes.BASH_MODE_CHARACTER} for shell mode`)
+    return [searchField != "" ? searchField : footerLeftSideView.dim(`${inputModes.BASH_MODE_CHARACTER} for shell mode`)]
   }
   let parts: string[] = []
   const viewedLive = facts.viewedLive
   if (viewedLive == null ? facts.busy : viewedLive) {
-    const cancelChord = shortcutFormat.getShortcutDisplay("chat:cancel", "Chat", "esc", facts.system)
-    parts.push(KeyboardShortcutHint.KeyboardShortcutHint(cancelChord, "interrupt", false))
+    if (!composer.covered(c)) {
+      parts.push(KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("chat:cancel", "Chat", "esc", facts.system), "interrupt", false))
+    }
+    if (viewedLive == null && facts.shellRunning) {
+      parts.push(KeyboardShortcutHint.KeyboardShortcutHint(keyHintLabel.keyHintLabel("\u{21e7}b", facts.system), "background the command", false))
+    }
+  } else if (facts.seats.some(seat => seat.state == "running") && !(currentNotice != null && currentNotice.key == "kill-agents-confirm")) {
+    parts.push(KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("chat:killAgents", "Chat", "ctrl+x k", facts.system), "stop crewmates", false))
   }
-  if (facts.selected && !derived.isCopyOnSelectEnabled()) {
-    parts.push(KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("selection:copy", "Scroll", "ctrl+shift+c", facts.system), "copy", false))
+  if (facts.selected) {
+    if (!derived.isCopyOnSelectEnabled()) {
+      parts.push(KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("selection:copy", "Scroll", "ctrl+shift+c", facts.system), "copy", false))
+    }
+    if (XTERMJS_HOSTS.includes(facts.terminal)) {
+      parts.push(facts.system == "macos" ? "option+click for native selection" : "shift+click for native selection")
+    }
   }
-  const noticeText = facts.now < c.notice.until ? c.notice.text : ""
-  const noticeStands = noticeText != ""
+  const noticeText = Notifications.noticeRowText(currentNotice)
+  const noticeYields = currentNotice != null && notificationQueue.standsUntilRemoved(currentNotice) && parts.length > 0
+  const noticeStands = !noticeYields && (noticeText != "" || noticeBlock.length > 0)
   const vimInsert = c.vim.enabled && c.vim.mode == "INSERT"
   return footerLeftSideView.footerClusterOf({
     columns,
     paletteChord: shortcutFormat.getShortcutDisplay("app:commandPalette", "Global", "ctrl+k", facts.system),
     noticeText,
+    noticeDetail: noticeText == "" ? "" : Notifications.noticeRowDetail(currentNotice),
+    noticeWayOut: noticeText == "" ? "" : Notifications.noticeRowWayOut(currentNotice),
+    noticeBlock,
+    blockRows,
     parts,
     noticeStands,
     hintsShow: !vimInsert && !noticeStands && parts.length > 0,

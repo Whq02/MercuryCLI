@@ -4,7 +4,7 @@ const CREWMATE_SEND_MS = 6000
 const CREWMATE_COMMAND_RECEIPT_MS = 8000
 
 function notifyCrewmate(mut state: AppStateStore.AppState, noticeText: string, warning: bool, ms: int) {
-  state.composer.notice = { text: noticeText, until: state.now + ms, color: warning ? "warning" : null }
+  state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: "crewmate-send", text: noticeText, priority: "medium", timeoutMs: ms, color: warning ? "warning" : null }, state.now)
 }
 
 function restoreDraft(mut state: AppStateStore.AppState, text: string) {
