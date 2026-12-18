@@ -124,11 +124,12 @@ function copyWay(copied: bool, words: string): string {
   return copied ? "copied to clipboard" : words
 }
 
-function anthropicRunLines(wait: SignInFlow.RunWait, draftLen: int, copied: bool): string[] {
+function anthropicRunLines(wait: SignInFlow.RunWait, draftLen: int, copied: bool, now: int): string[] {
   if (wait.url == "") {
     return ["Opening your browser\u{2026}", "", "esc cancels \u{2014} nothing is stored"]
   }
-  return ["A browser window has been opened \u{2014}", "finish signing in there.", "Browser did not open? Use this URL:", ...loginsAnthropicLines.wrapHard(wait.url, loginsFacts.DETAIL_W), copyWay(copied, "c copies the URL"), "Paste code here if prompted:", loginsAnthropicLines.maskedDraftLine(draftLen), "esc cancels the wait"]
+  const headline = anthropicLoginModel.waitingNow(now)
+  return [...(headline.warns ? BootHealthScreen.wrapPlain(headline.words, loginsFacts.DETAIL_W) : ["A browser window has been opened \u{2014}", "finish signing in there."]), "Browser did not open? Use this URL:", ...loginsAnthropicLines.wrapHard(wait.url, loginsFacts.DETAIL_W), copyWay(copied, "c copies the URL"), "Paste code here if prompted:", loginsAnthropicLines.maskedDraftLine(draftLen), "esc cancels the wait"]
 }
 
 function deviceRunLines(family: string, wait: SignInFlow.RunWait, copied: bool, now: int): string[] {
@@ -175,7 +176,7 @@ function handlesRunLines(flow: OpenFlow, wait: SignInFlow.RunWait, draftLen: int
 function runPaneLines(flow: OpenFlow, draftLen: int, copied: bool, now: int): string[] {
   const wait = SignInFlow.runWait()
   return match (runKind(flow)) {
-    "anthropic" => anthropicRunLines(wait, draftLen, copied),
+    "anthropic" => anthropicRunLines(wait, draftLen, copied, now),
     "device" => deviceRunLines(flow.family, wait, copied, now),
     _ => handlesRunLines(flow, wait, draftLen, copied)
   }

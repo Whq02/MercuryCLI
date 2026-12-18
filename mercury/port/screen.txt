@@ -607,7 +607,7 @@ src/screen/boot-face/logins/facts.ts -> mercury/screen/boot-face/logins/loginsFa
 src/screen/boot-face/logins/menuModel.ts -> mercury/screen/boot-face/logins/loginsMenuModel.qk (loginsFlowPaneOf folded into BootLoginsScreen)
 src/screen/boot-face/logins/pickLines.ts -> mercury/screen/boot-face/logins/loginsPickLines.qk (Gemini's and Meta's live connect rows wait for models/sign-in/gemini-connect/geminiConnectGuide.ts and models/roads/meta/metaLogin.ts; their card rows stand in the list meanwhile)
 src/screen/boot-face/logins/flowLines.ts -> mercury/screen/boot-face/logins/loginsFlowLines.qk (pick, key, receipt, and today's Anthropic, device and handles panes fed by SignInFlow.runWait; the OpenAI device, Gemini client, endpoint, host and slot-card panes wait for their runs)
-src/screen/boot-face/logins/anthropicLines.ts -> mercury/screen/boot-face/logins/loginsAnthropicLines.qk (the Anthropic sign-in model's pane waits for screen/widgets/faces/anthropicLoginModel.ts)
+src/screen/boot-face/logins/anthropicLines.ts -> mercury/screen/boot-face/logins/loginsAnthropicLines.qk (the waiting pane is loginsFlowLines.anthropicRunLines on anthropicLoginModel's headline)
 src/screen/boot-face/logins/keyLegs.ts -> mercury/screen/boot-face/logins/loginsKeyLegs.qk (stores through the family card's store or signin.keep; the Anthropic key and its workspace leg, and the optional xAI management and Mistral Admin legs, in BootLoginsScreen.submitKey)
 src/screen/boot-face/logins/picks.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded)
 src/screen/boot-face/logins/context.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: the Logins record)
@@ -915,3 +915,4 @@ src/screen/mcp/MCPServerApprovalDialog.tsx -> mercury/screen/mcp/MCPServerApprov
 src/screen/mcp/MCPServerMultiselectDialog.tsx -> mercury/screen/mcp/MCPServerMultiselectDialog.qk
 src/screen/mcp/MCPSettings.tsx -> mercury/commands/mcp/McpPopup.qk (folded: /mcp opens McpPopup itself)
 src/screen/mcp/MCPReconnect.tsx -> mercury/commands/mcp/mcpCommand.qk (folded: /mcp reconnect acts in the call and notes mcpActionLine)
+src/screen/widgets/faces/anthropicLoginModel.ts -> mercury/screen/widgets/faces/anthropicLoginModel.qk (the waiting headline after 30 s or a browser that did not open, the manual code, exchange and TLS words; models/sign-in/oauth/oauthIndex.signIn runs the flow, records the sign-in and fetches the roles in the background; the setup-token mode waits on oauthIndex's inference-only flow for auth mint, the forced-organisation check on oauthLifecycle.validateForceLoginOrg)
