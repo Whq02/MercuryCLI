@@ -132,7 +132,7 @@ src/engine/loop/turn/judgements.ts -> mercury/engine/loop/turn/judgements.qk
 src/engine/tool-dispatch/chantGuard.ts -> mercury/engine/tool-dispatch/chantGuard.qk
 src/engine/loop/turn/noToolReply.ts -> mercury/engine/loop/turn/noToolReply.qk (overflow, stream-fault and api-error replies are agentLoop's fault branch; tool-call refusal, max turns and queued swarm messages wait for refused-call collection, a turn cap and attachments.getSwarmAttachments)
 src/engine/loop/turn/turnState.ts -> mercury/engine/loop/turn/turnState.qk (the counters a turn carries between rounds; the rest of IterationState is agentLoop's request and reply)
-src/engine/run/completionEvaluator.ts -> mercury/engine/run/completionEvaluator.qk (announcesNextStep; evaluateStop waits for engine/run/runKernel)
+src/engine/run/completionEvaluator.ts -> mercury/engine/run/completionEvaluator.qk
 src/engine/tool-dispatch/loopGuard.ts -> mercury/engine/tool-dispatch/loopGuard.qk (a round's calls run in order here, so openRoundCall and ambientRound have no order to keep)
 src/engine/connector/daemonConnector.ts -> mercury/engine/connector/daemonConnector.qk
 src/engine/connector/focusedConnector.ts -> mercury/engine/connector/focusedConnector.qk
@@ -155,7 +155,7 @@ src/engine/messages/apiPlan.ts -> mercury/engine/messages/apiPlan.qk
 src/engine/messages/attachmentText.ts -> mercury/engine/messages/attachmentText.qk
 src/engine/run/progressModel.ts -> mercury/engine/run/progressModel.qk
 src/engine/run/runKernel.ts -> mercury/engine/run/runKernel.qk (VerificationState and ToolEffectOutcome are named here until platform/verification/checkCoverage and tools/kit/tool carry them)
-src/engine/run/runCoordinator.ts -> mercury/engine/run/runCoordinator.qk (a tool's start and end are told by agentLoop here, not through effectObserver; a run's save is made at once on a lifecycle event and at the turn's end otherwise, with no timer between; syncVerification waits for platform/verification/verificationState.verificationSummary; subscribeRuns waits for its readers)
+src/engine/run/runCoordinator.ts -> mercury/engine/run/runCoordinator.qk (a run's save is made at once on a lifecycle event and at the turn's end otherwise, with no timer between; subscribeRuns waits for its readers)
 src/engine/run/runSidecar.ts -> mercury/engine/run/runSidecar.qk
 src/engine/run/persistenceActor.ts -> mercury/engine/run/persistenceActor.qk (the writer's identity and generation; each save is written when it is made, so there is no lane to settle)
 src/engine/run/writerEpoch.ts -> mercury/engine/run/writerEpoch.qk
@@ -166,7 +166,7 @@ src/engine/run/invocationContract.ts -> mercury/engine/run/invocationContract.qk
 src/engine/run/operatorPause.ts -> mercury/engine/run/operatorPause.qk
 src/engine/run/unansweredAsk.ts -> mercury/engine/run/unansweredAsk.qk
 src/engine/run/continuationLatch.ts -> mercury/engine/run/continuationLatch.qk
-src/engine/run-owner/effectObserver.ts -> mercury/engine/run-owner/effectObserver.qk (the run coordinator hears each event first by name, the others through subscribeToolStart/subscribeToolTerminal; markMutation and observeCompletedToolCall wait for platform/verification/verificationState)
+src/engine/run-owner/effectObserver.ts -> mercury/engine/run-owner/effectObserver.qk (the run coordinator hears each event by name, the others through subscribeToolStart/subscribeToolTerminal)
 src/engine/tasks/pillLabel.ts -> mercury/engine/tasks/pillLabel.qk (a task is read as its type and kind, the only fields the label names)
 src/engine/loop/agent-loop.ts -> mercury/engine/loop/agentLoop.qk
 src/engine/loop/turn-machine.ts -> mercury/engine/loop/agentLoop.qk (the turn is one loop here, each step a call, not a generator of run events)

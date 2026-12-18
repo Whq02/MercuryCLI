@@ -43,3 +43,127 @@ function announcesNextStep(reply: string): bool {
   }
   return !regex.test(STEP_HELD, regex.replace(STEP_FILLER, opening.slice(intent.end), ""))
 }
+
+type StopDecision =
+  | { kind: "complete", satisfied: string[] }
+  | { kind: "continue", nextAction: string, reason: string }
+  | { kind: "blocked", blocker: string, ownedBy: "operator", resumeCondition: string }
+  | { kind: "pause", cause: string }
+  | { kind: "cancel", cause: string }
+  | { kind: "fail", cause: string }
+  | { kind: "budget-exhausted", unfinished: string[] }
+
+type StopVerification = { state: checkCoverage.VerificationState, detail: string, receipt: verificationState.EvidenceReceipt, workspaceVerifiable: bool | null }
+
+type StopEvaluationInput = {
+  snapshot: runKernel.RunSnapshot | null,
+  wordingUnfinished: bool,
+  continuationsThisTurn: int,
+  maxContinuationsPerTurn: int,
+  aborted: bool,
+  apiError: bool,
+  verification: StopVerification | null,
+  pendingIdeFeedback: bool,
+  surface: invocationContract.InvocationSurface | null,
+  terminalPolicy: invocationContract.TerminalPolicy | null,
+}
+
+function satisfiedConditions(input: StopEvaluationInput): string[] {
+  let s: string[] = []
+  const snap = input.snapshot
+  if (snap != null) {
+    const open = runKernel.openDeliverables(snap)
+    s.push(open.length == 0 ? (snap.deliverables.length > 0 ? `all ${snap.deliverables.length} deliverable(s) closed` : "no open deliverables") : `UNSATISFIED: ${open.length} open`)
+    if (snap.unresolvedBadEffects == 0) {
+      s.push("no failed/indeterminate mutating effects")
+    }
+    if (snap.pendingTools.length == 0) {
+      s.push("no tools in flight")
+    }
+  }
+  const verification = input.verification
+  if (verification != null && verification.state == "verified") {
+    s.push(`evidence verified: ${verification.detail}`)
+  }
+  if (!input.pendingIdeFeedback) {
+    s.push("IDE feedback current")
+  }
+  return s
+}
+
+function evaluateStop(input: StopEvaluationInput): StopDecision {
+  if (input.aborted) {
+    return { kind: "cancel", cause: "operator interrupt (abort signal)" }
+  }
+  if (input.apiError) {
+    return { kind: "fail", cause: "API error terminated the turn" }
+  }
+  const snap = input.snapshot
+  const verification = input.verification
+  if (snap != null && snap.substantive && !runKernel.isTerminalLifecycle(snap.lifecycle)) {
+    const blocker = snap.blocker
+    if (blocker != null && blocker.ownedBy == "operator") {
+      return { kind: "blocked", blocker: blocker.description, ownedBy: "operator", resumeCondition: blocker.resumeCondition }
+    }
+  }
+  if (input.continuationsThisTurn >= input.maxContinuationsPerTurn) {
+    const progress = snap == null ? null : snap.progress
+    const freshProgress = (progress == null ? 0 : progress.progressSinceDecision) > 0
+    if (!freshProgress) {
+      let unfinished: string[] = []
+      if (snap != null) {
+        for (const d of runKernel.openDeliverables(snap)) {
+          unfinished.push(d.title != "" ? d.title : d.id)
+        }
+        if (snap.unresolvedBadEffects > 0) {
+          unfinished.push(`${snap.unresolvedBadEffects} failed/indeterminate effect(s)`)
+        }
+      }
+      if (verification != null && verification.receipt.mutationsSinceEvidence > 0) {
+        unfinished.push(`${verification.receipt.mutationsSinceEvidence} unverified mutation(s)`)
+      }
+      return { kind: "budget-exhausted", unfinished }
+    }
+  }
+  if (snap == null || !snap.substantive) {
+    if (input.wordingUnfinished) {
+      return { kind: "continue", nextAction: "do the promised/planned work now with tool calls", reason: "the last paragraph is a promise, plan, or self-answerable question" }
+    }
+    return { kind: "complete", satisfied: ["no active implementation run; tail is a finished status"] }
+  }
+  const open = runKernel.openDeliverables(snap)
+  const recordedCompleteWithOpenWork = snap.lifecycle == "completed" && open.length > 0
+  if (runKernel.isTerminalLifecycle(snap.lifecycle) && !recordedCompleteWithOpenWork) {
+    return { kind: "complete", satisfied: [`run already ${snap.lifecycle}`] }
+  }
+  if (snap.lifecycle == "paused") {
+    return { kind: "pause", cause: snap.phaseReason != "" ? snap.phaseReason : "run paused" }
+  }
+  if (open.length > 0) {
+    const next = open[0]
+    return { kind: "continue", nextAction: `work the open deliverable: ${next.title != "" ? next.title : next.id}`, reason: recordedCompleteWithOpenWork ? `${open.length} deliverable(s) still open on a run recorded as completed` : `${open.length} deliverable(s) still open` }
+  }
+  const oneShot = input.terminalPolicy == "one-shot" || (input.terminalPolicy == null && (input.surface == "print" || input.surface == "worker"))
+  if (oneShot && snap.pendingTools.length == 0 && snap.unresolvedBadEffects == 0) {
+    return { kind: "complete", satisfied: [...satisfiedConditions(input), "one-shot surface: requested effects settled; no further verification requested"] }
+  }
+  if (snap.unresolvedBadEffects > 0) {
+    return { kind: "continue", nextAction: "inspect the failed/indeterminate operation and reconcile its real state", reason: `${snap.unresolvedBadEffects} mutating effect(s) failed or ended indeterminate` }
+  }
+  if (snap.pendingTools.length > 0) {
+    return { kind: "continue", nextAction: `resolve the in-flight tool call (${snap.pendingTools[0].toolName})`, reason: "a tool started without a terminal effect" }
+  }
+  if (verification != null && verification.receipt.mutationsSinceEvidence > 0) {
+    if (verification.workspaceVerifiable == false) {
+      return { kind: "continue", nextAction: "read each changed file back (Read) to confirm the written content \u{2014} this workspace has no verification machinery, so read-back is the evidence", reason: `${verification.receipt.mutationsSinceEvidence} mutation(s) with no gate to run here` }
+    }
+    return { kind: "continue", nextAction: "run the smallest real verification covering the changed behavior", reason: `${verification.receipt.mutationsSinceEvidence} mutation(s) after the last evidence` }
+  }
+  if (verification != null && verification.receipt.state == "failed") {
+    return { kind: "continue", nextAction: "fix the failing verification and re-run it", reason: "the newest shell verification failed" }
+  }
+  if (input.pendingIdeFeedback) {
+    return { kind: "continue", nextAction: "drain the pending post-edit diagnostics once (bounded), then finish", reason: "IDE feedback for the last edit is still stabilizing" }
+  }
+  return { kind: "complete", satisfied: satisfiedConditions(input) }
+}
