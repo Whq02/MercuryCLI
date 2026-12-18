@@ -1,0 +1,29 @@
+type AgyFound = { path: string, version: string }
+
+failure NotYet { asked: string }
+
+function agyLookupCandidates(system: string, path: string, home: string, localAppData: string): string[] uses files {
+  let out: string[] = []
+  const onPath = path == "" ? null : programs.resolveProgramInPath(vendors.agyProgramName(system), path, system)
+  if (onPath != null) {
+    out.push(onPath)
+  }
+  const atHome = vendors.agyDefaultPlace(home, localAppData, system)
+  if (!out.includes(atHome)) {
+    out.push(atHome)
+  }
+  return out
+}
+
+function agyCandidates(): string[] uses files, shell {
+  const roots = agyLaunchRoots.agyLaunchRoots()
+  return agyLookupCandidates(files.system(), roots.path, roots.home, roots.localAppData ?? "")
+}
+
+function findAgy(): AgyFound | null uses files, shell fails NotYet {
+  fail NotYet { asked: `agy --version of ${agyCandidates().join(", ")} waits for m-language's shell.run([program, ...args]) with no shell` }
+}
+
+function agyInstallCommand(): string uses files {
+  return vendors.agyInstallCommand()
+}

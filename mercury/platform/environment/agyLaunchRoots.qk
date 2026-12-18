@@ -1,0 +1,71 @@
+const ROOTS_ENV = "MERCURY_AGY_LAUNCH_ROOTS"
+
+type AgyLaunchRoots = { path: string, home: string, localAppData?: string }
+
+let frozen: AgyLaunchRoots | null = null
+
+door function held(): AgyLaunchRoots | null {
+  return frozen
+}
+
+door function hold(roots: AgyLaunchRoots): AgyLaunchRoots {
+  if (frozen == null) {
+    frozen = roots
+  }
+  return frozen ?? roots
+}
+
+function agyLaunchPath(path: string): string uses files, shell {
+  if (path == "") {
+    return ""
+  }
+  const system = files.system()
+  const style = filesPath.style()
+  const cwd = filesCwd.getOriginalCwd()
+  return programs.programSearchDirs(path, system).map(dir => paths.isAbsolute(style, dir) ? dir : paths.join(style, cwd, dir)).join(programs.pathDelimiter(system))
+}
+
+function hostVariable(env: Map<string, string>, name: string): string | null uses files {
+  const exact = env.get(name)
+  if (exact != null || files.system() != "windows") {
+    return exact
+  }
+  for (const [key, value] of env) {
+    if (key.toUpperCase() == name) {
+      return value
+    }
+  }
+  return null
+}
+
+function readRoots(): AgyLaunchRoots uses files, shell {
+  const raw = flagRegistry.flagEnv("MERCURY_AGY_LAUNCH_ROOTS")
+  if (raw != null && envStamps.spawnSelfStamped(shell.environ()).get(ROOTS_ENV) == raw) {
+    const roots = wirecore.parse(raw)
+    const path = wirecore.at(roots, "path")
+    const home = wirecore.at(roots, "home")
+    const localAppData = wirecore.at(roots, "localAppData")
+    const fits = roots != null && roots.kind == "map" && (localAppData == null || localAppData.kind == "string") && !(roots.map.has("localAppData") && localAppData == null)
+    if (fits && path != null && path.kind == "string" && home != null && home.kind == "string") {
+      return { path: path.string, home: home.string, localAppData: localAppData != null && localAppData.kind == "string" ? localAppData.string : null }
+    }
+  }
+  const env = hostEnv.hostEnv()
+  return { path: agyLaunchPath(hostVariable(env, "PATH") ?? ""), home: filesPath.homedir(), localAppData: hostVariable(env, "LOCALAPPDATA") }
+}
+
+function agyLaunchRoots(): AgyLaunchRoots uses files, shell {
+  return held() ?? hold(readRoots())
+}
+
+function stampAgyLaunchRoots(mut env: Map<string, string>) uses files, shell {
+  const roots = agyLaunchRoots()
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("path", roots.path)
+  fields.set("home", roots.home)
+  if (roots.localAppData != null) {
+    fields.set("localAppData", roots.localAppData)
+  }
+  flagRegistry.stampFlagOnEnv(env, "MERCURY_AGY_LAUNCH_ROOTS", json.stringify({ kind: "map", map: fields }))
+  envStamps.stampSpawnReceipt(env, [ROOTS_ENV])
+}

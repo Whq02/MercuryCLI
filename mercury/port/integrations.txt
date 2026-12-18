@@ -335,3 +335,5 @@ src/integrations/media/catalogue.ts -> mercury/integrations/media/mediaCatalogue
 src/integrations/media/generation.ts -> mercury/integrations/media/mediaGeneration.qk (NotYet inside: generateMediaTestImage waits for the media engine; no Workflow line, comfyui is not in this port)
 src/integrations/media/pipeline.ts -> mercury/integrations/media/mediaPipeline.qk (pipeline_import_workflow and pipeline_export_workflow are comfyui and not in this port)
 src/integrations/media/host.ts -> mercury/integrations/media/mediaHost.qk (NotYet inside: the host's snapshot, defaults, setup and activity wait for the media engine's own remote server in Quicksilver)
+src/integrations/antigravity/agyBinary.ts -> mercury/integrations/antigravity/agyBinary.qk (NotYet inside: findAgy waits for shell.run with a program and its arguments as a list)
+src/integrations/antigravity/agyFailures.ts -> mercury/integrations/antigravity/agyFailures.qk (NotYet inside: noteAgyFailure waits for platform/substrate/pidLock; liftAgySuspensionAtStart takes whether this process wrote MERCURY_ENTRYPOINT itself; the suspension record lives under ~/.quicksilver)
