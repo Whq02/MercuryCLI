@@ -391,7 +391,7 @@ function admit(h: int, linux: int, block: int, root: int): int {
   store(block, fd + 1)
   store(block + SPELLING, rt_share.gain(root))
   shelter(h, linux, block, load(h + rt_secrets.STORE))
-  shelter(h, linux, block, rt_posixstore.root(h))
+  shelter(h, linux, block, house(h))
   shelter(h, linux, block, account(h, linux))
   return 0
 }
@@ -442,7 +442,12 @@ function outside(h: int, linux: int, fd: int): bool {
   if (here < 0 || marked(h, linux, here) || (load(block + VAULT) != 0 && device(linux, here) == load(block + VAULT_DEVICE) && inode(linux, here) == load(block + VAULT_INODE))) {
     return false
   }
-  return other(h, linux, here, load(h + rt_secrets.STORE)) && other(h, linux, here, rt_posixstore.root(h)) && other(h, linux, here, account(h, linux)) && !stowed(h, linux, fd)
+  return other(h, linux, here, load(h + rt_secrets.STORE)) && other(h, linux, here, house(h)) && other(h, linux, here, account(h, linux)) && !stowed(h, linux, fd)
+}
+
+function house(h: int): int {
+  const dir = rt_posixstore.root(h)
+  return dir > 0 ? rt_heap.noted(h, dir) : dir
 }
 
 function account(h: int, linux: int): int {
@@ -825,7 +830,7 @@ function homeless(h: int, linux: int, there: int, path: int, size: int): bool {
   if (marked(h, linux, there) || load(block + VAULT) != 0 && device(linux, there) == load(block + VAULT_DEVICE) && inode(linux, there) == load(block + VAULT_INODE) || hidden(h, path, size)) {
     return false
   }
-  return unlike(h, linux, there, load(h + rt_secrets.STORE)) && unlike(h, linux, there, rt_posixstore.root(h)) && unlike(h, linux, there, account(h, linux))
+  return unlike(h, linux, there, load(h + rt_secrets.STORE)) && unlike(h, linux, there, house(h)) && unlike(h, linux, there, account(h, linux))
 }
 
 function unlike(h: int, linux: int, there: int, dir: int): bool {
@@ -842,7 +847,7 @@ function unlinked(h: int, linux: int, found: int): bool {
   if (pin != 0 && held < 0) {
     return false
   }
-  return (held < 0 || alone(h, linux, found, 0, held)) && alone(h, linux, found, load(h + rt_secrets.STORE), -1) && alone(h, linux, found, rt_posixstore.root(h), -1) && alone(h, linux, found, account(h, linux), -1)
+  return (held < 0 || alone(h, linux, found, 0, held)) && alone(h, linux, found, load(h + rt_secrets.STORE), -1) && alone(h, linux, found, house(h), -1) && alone(h, linux, found, account(h, linux), -1)
 }
 
 function alone(h: int, linux: int, found: int, dir: int, fd: int): bool {
