@@ -41,8 +41,9 @@ function healthAction(rest: string[]): int uses files, clock, shell, screen, ran
   }
   const depth = commandLine.on(parsed.given, "deep") ? "deep" : "fast"
   const asJson = commandLine.on(parsed.given, "json")
-  const cert = healthReport.runAndRecordHealthReport(depth, !asJson)
   const only = commandLine.text(parsed.given, "only")
+  diagnosticReadOnly.beginReadOnlyDiagnostic(only)
+  const cert = healthReport.runAndRecordHealthReport(depth, !asJson)
   let shown = cert
   if (only != null) {
     const filtered = healthCertCore.filterCertificateToCheck(cert, only)
