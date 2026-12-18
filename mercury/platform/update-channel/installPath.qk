@@ -84,7 +84,7 @@ function zshStartupDir(home: string): string uses files, shell {
     return home
   }
   try {
-    const asked = shell.run(`${shellRecord.quoted(zsh)} -c 'printf %s "\${ZDOTDIR-}"'`, { timeout: 5000 }).stdout.trim()
+    const asked = shell.run([zsh, "-c", "printf %s \"${ZDOTDIR-}\""], { timeout: 5000 }).stdout.trim()
     return asked.startsWith("/") ? asked : home
   } catch {
     return home
@@ -152,7 +152,7 @@ function runPowerShell(script: string, extra: Map<string, string>): string | nul
     env.set(key, value)
   }
   try {
-    return shell.run(`"${exe}" -NoProfile -NonInteractive -EncodedCommand ${encodedPowerShell(script)}`, { timeout: 60000, env }).stdout
+    return shell.run([exe, "-NoProfile", "-NonInteractive", "-EncodedCommand", encodedPowerShell(script)], { timeout: 60000, env }).stdout
   } catch {
     return null
   }

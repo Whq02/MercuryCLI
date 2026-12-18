@@ -73,13 +73,9 @@ function managedFileSettingsExist(): bool uses files, shell {
   return false
 }
 
-function quoted(text: string): string {
-  return `'${text.split("'").join("'\\''")}'`
-}
-
 function plistStdout(path: string): string | null uses shell {
   try {
-    const out = shell.run(`${mdmSources.PLUTIL_PATH} -convert json -o - -- ${quoted(path)}`, { timeout: mdmSources.MDM_SUBPROCESS_TIMEOUT_MS })
+    const out = shell.run([mdmSources.PLUTIL_PATH, "-convert", "json", "-o", "-", "--", path], { timeout: mdmSources.MDM_SUBPROCESS_TIMEOUT_MS })
     return out.code == 0 ? out.stdout : null
   } catch {
     return null
@@ -88,7 +84,7 @@ function plistStdout(path: string): string | null uses shell {
 
 function registryStdout(key: string): string | null uses shell {
   try {
-    const out = shell.run(`reg query "${key}" /v ${mdmSources.WINDOWS_REGISTRY_VALUE_NAME}`, { timeout: mdmSources.MDM_SUBPROCESS_TIMEOUT_MS })
+    const out = shell.run(["reg", "query", key, "/v", mdmSources.WINDOWS_REGISTRY_VALUE_NAME], { timeout: mdmSources.MDM_SUBPROCESS_TIMEOUT_MS })
     return out.code == 0 ? out.stdout : null
   } catch {
     return null

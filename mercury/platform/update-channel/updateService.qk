@@ -85,7 +85,7 @@ function refused(stage: string, reason: string, remedy: string, retryable: bool)
 
 function smokeVersion(binary: string, version: string): Smoke uses files, shell {
   try {
-    const out = shell.run(`${shellRecord.quoted(binary)} --version`, { timeout: SMOKE_TIMEOUT_MS })
+    const out = shell.run([binary, "--version"], { timeout: SMOKE_TIMEOUT_MS })
     if (out.code != 0) {
       return { state: "failed", note: `${binary} --version exited ${out.code}: ${out.stderr.trim().slice(0, 200)}` }
     }
