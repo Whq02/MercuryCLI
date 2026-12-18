@@ -1,0 +1,138 @@
+const SKILL_BUDGET_PER_MILLE = 10
+const CHARS_PER_TOKEN = 4
+const DEFAULT_CHAR_BUDGET = 8000
+const MIN_DESCRIPTION_ALLOWANCE = 20
+const NAME_OVERHEAD = 4
+const MAX_LISTING_DESC_CHARS = 250
+
+type Formatted = { content: string, budgetChars: int, nameOnly: int, withheld: int, truncated: bool }
+
+type Entry = { skill: loadSkillsDir.Skill, name: string, description: string }
+
+function getCharBudget(contextWindowTokens: int): int uses shell {
+  const override = parseInt(shell.env("MERCURY_SKILL_CHAR_BUDGET") ?? "")
+  if (override != null && override != 0) {
+    return override
+  }
+  if (contextWindowTokens > 0) {
+    return contextWindowTokens * SKILL_BUDGET_PER_MILLE * CHARS_PER_TOKEN / 1000
+  }
+  return DEFAULT_CHAR_BUDGET
+}
+
+function sentenceEnd(text: string): int {
+  let best = -1
+  for (let i = 0; i + 1 < text.length; i += 1) {
+    const c = text[i]
+    const next = text[i + 1]
+    if ((c == "." || c == "!" || c == "?") && (next == " " || next == "\n" || next == "\t" || next == "\r")) {
+      best = i + 1
+    }
+  }
+  return best
+}
+
+function clipDescription(description: string, limit: int, width: bool): string {
+  const size = width ? wrap.width(description) : description.length
+  if (size <= limit) {
+    return description
+  }
+  let head = ""
+  if (width) {
+    const cut = truncate.truncateToWidth(description, limit)
+    head = cut.slice(0, cut.length - truncate.ELLIPSIS.length)
+  } else {
+    head = description.slice(0, limit - 1)
+  }
+  const sentence = sentenceEnd(head)
+  if (sentence > 0 && sentence * 10 >= limit * 7) {
+    return head.slice(0, sentence)
+  }
+  const after = head.length < description.length ? description[head.length] : ""
+  if (after == " " || after == "\n" || after == "\t") {
+    return `${head.trimEnd()}\u{2026}`
+  }
+  let boundary = -1
+  for (let i = head.length - 1; i > 0; i -= 1) {
+    if (head[i] == " " || head[i] == "\n" || head[i] == "\t") {
+      boundary = i
+      break
+    }
+  }
+  return `${boundary > 0 ? head.slice(0, boundary).trimEnd() : head}\u{2026}`
+}
+
+function entryDescription(skill: loadSkillsDir.Skill): string {
+  const whenToUse = skill.whenToUse
+  const joined = whenToUse != null && whenToUse != "" ? `${skill.description} - ${whenToUse}` : skill.description
+  return clipDescription(joined, MAX_LISTING_DESC_CHARS, false)
+}
+
+function entryLine(name: string, description: string): string {
+  return description.length > 0 ? `- ${name}: ${description}` : `- ${name}`
+}
+
+function isBundled(skill: loadSkillsDir.Skill): bool {
+  return skill.loadedFrom == "bundled"
+}
+
+function formatCommandsWithinBudgetDetailed(skills: loadSkillsDir.Skill[], contextWindowTokens: int): Formatted uses shell {
+  const budget = getCharBudget(contextWindowTokens)
+  let entries: Entry[] = []
+  for (const skill of skills) {
+    entries.push({ skill, name: skill.name, description: entryDescription(skill) })
+  }
+  let fullLines: string[] = []
+  let fullWidth = 0
+  for (const entry of entries) {
+    const line = entryLine(entry.name, entry.description)
+    fullLines.push(line)
+    fullWidth += wrap.width(line)
+  }
+  fullWidth += fullLines.length > 1 ? fullLines.length - 1 : 0
+  if (fullWidth <= budget) {
+    return { content: fullLines.join("\n"), budgetChars: budget, nameOnly: 0, withheld: 0, truncated: false }
+  }
+  const bundled = entries.filter(entry => isBundled(entry.skill))
+  const nonBundled = entries.filter(entry => !isBundled(entry.skill))
+  if (nonBundled.length == 0) {
+    return { content: fullLines.join("\n"), budgetChars: budget, nameOnly: 0, withheld: 0, truncated: false }
+  }
+  let bundledCost = 0
+  for (const entry of bundled) {
+    bundledCost += wrap.width(entryLine(entry.name, entry.description)) + 1
+  }
+  let nameOverhead = 0
+  for (const entry of nonBundled) {
+    nameOverhead += wrap.width(entry.name) + NAME_OVERHEAD
+  }
+  const joining = nonBundled.length > 1 ? nonBundled.length - 1 : 0
+  const remaining = budget - bundledCost - nameOverhead - joining
+  const allowance = remaining >= 0 ? remaining / nonBundled.length : -((-remaining + nonBundled.length - 1) / nonBundled.length)
+  if (allowance >= MIN_DESCRIPTION_ALLOWANCE) {
+    let lines: string[] = []
+    for (const entry of entries) {
+      lines.push(isBundled(entry.skill) ? entryLine(entry.name, entry.description) : entryLine(entry.name, clipDescription(entry.description, allowance, true)))
+    }
+    return { content: lines.join("\n"), budgetChars: budget, nameOnly: 0, withheld: 0, truncated: false }
+  }
+  let kept: string[] = []
+  let width = bundledCost
+  for (const entry of nonBundled) {
+    const lineWidth = wrap.width(entryLine(entry.name, "")) + 1
+    if (width + lineWidth > budget) {
+      break
+    }
+    width += lineWidth
+    kept.push(entry.name)
+  }
+  let lines: string[] = []
+  for (const entry of entries) {
+    if (isBundled(entry.skill)) {
+      lines.push(entryLine(entry.name, entry.description))
+    } else if (kept.includes(entry.name)) {
+      lines.push(entryLine(entry.name, ""))
+    }
+  }
+  return { content: lines.join("\n"), budgetChars: budget, nameOnly: kept.length, withheld: nonBundled.length - kept.length, truncated: true }
+}

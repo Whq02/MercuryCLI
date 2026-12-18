@@ -1,0 +1,41 @@
+type SkillListing = { content: string, skillCount: int, isInitial: bool, removedNames: string[], nameOnly: int, withheld: int, sentNames: string[], text: string }
+
+function getSkillListingAttachments(sentNames: string[], seat: string, contextWindowTokens: int, suppress: bool): SkillListing | null uses files, shell {
+  let skills = loadSkillsDir.getSkillToolCommands(filesCwd.getOriginalCwd())
+  if (seat != "") {
+    skills = skills.filter(skill => skill.context != "fork")
+  }
+  if (suppress) {
+    let all = sentNames.slice()
+    for (const skill of skills) {
+      if (!all.includes(skill.name)) {
+        all.push(skill.name)
+      }
+    }
+    return { content: "", skillCount: 0, isInitial: false, removedNames: [], nameOnly: 0, withheld: 0, sentNames: all, text: "" }
+  }
+  const added = skills.filter(skill => !sentNames.includes(skill.name))
+  let names: string[] = []
+  for (const skill of skills) {
+    names.push(skill.name)
+  }
+  const removedNames = sentNames.filter(name => !names.includes(name))
+  if (added.length == 0 && removedNames.length == 0) {
+    return null
+  }
+  let kept = sentNames.filter(name => names.includes(name))
+  const isInitial = kept.length == 0
+  for (const skill of added) {
+    kept.push(skill.name)
+  }
+  let content = ""
+  let nameOnly = 0
+  let withheld = 0
+  if (added.length > 0) {
+    const formatted = skillListingFormat.formatCommandsWithinBudgetDetailed(added, contextWindowTokens)
+    content = formatted.content
+    nameOnly = formatted.nameOnly
+    withheld = formatted.withheld
+  }
+  return { content, skillCount: added.length, isInitial, removedNames, nameOnly, withheld, sentNames: kept, text: prompts.skillListing(content, nameOnly, withheld, removedNames) }
+}

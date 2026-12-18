@@ -59,3 +59,5 @@ src/engine/user-input/processSlashCommand.ts -> mercury/engine/user-input/proces
 src/engine/message-shapes/rejectionText.ts -> mercury/engine/message-shapes/rejectionText.qk (isDenialResultText and isUserInterruptResultText wait for turnCut's isInterruptedResultText)
 src/engine/tool-dispatch/toolHooks.ts -> mercury/engine/tool-dispatch/toolHooks.qk
 src/engine/tool-dispatch/promptShellExecution.ts -> mercury/engine/tool-dispatch/promptShellExecution.qk
+src/engine/attachment-shapes/skillListing.ts -> mercury/engine/attachment-shapes/skillListing.qk
+src/engine/attachments/skillListingFormat.ts -> mercury/engine/attachments/skillListingFormat.qk

@@ -61,3 +61,10 @@ function truncatePathMiddle(path: string, maxLength: int): string {
   const room = maxLength - 1 - wrap.width(name)
   return room <= 0 ? truncateStartToWidth(path, maxLength) : wrap.clip(path.slice(0, split), room, "") + "\u{2026}" + name
 }
+
+function truncateToWidth(text: string, maxWidth: int): string {
+  if (wrap.width(text) <= maxWidth) {
+    return text
+  }
+  return maxWidth <= 1 ? ELLIPSIS : takeCells(text, maxWidth - 1, false) + ELLIPSIS
+}
