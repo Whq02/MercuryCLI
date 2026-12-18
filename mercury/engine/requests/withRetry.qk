@@ -70,8 +70,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     target = prepared.target
     request = prepared.request
   }
-  const laned = target.family == "openai" || compatChatCallModel.road(target.family) != null
+  const laned = target.family == "openai" || compatChatCallModel.road(target.family) != null || target.wire == "anthropic"
   const signInAsked = laned ? signInRefusal.captureSignInRequest(target.family, null) : null
+  const refusalAsked = target.wire == "anthropic" ? modelRefusal.captureModelRefusalRequest(request.model) : null
   let reply = retried(target, request, show, account, typed, road)
   const other = compatChatCallModel.elsewhere(target, reply)
   if (other != null) {
@@ -87,6 +88,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   let fault = reply.fault
   if (laned) {
     settledLane(target, reply, signInAsked, road)
+  }
+  if (refusalAsked != null && fault == null) {
+    modelRefusal.clearModelRefusal(refusalAsked.id, refusalAsked.door)
   }
   if (way != null && fault != null && fault.kind == "auth" && reply.parts.length == 0) {
     const why = way.refused(clock.now())
@@ -150,7 +154,7 @@ function settledLane(target: route.Target, reply: dialog.Reply, signInAsked: sig
   if (fault.kind == "auth") {
     signInRefusal.observeSignInResponse(signInAsked, fault.status, fault.said ?? fault.message)
   }
-  if (fault.kind == "billing" && target.family != "openai") {
+  if (fault.kind == "billing" && target.family != "openai" && target.wire != "anthropic") {
     const said = fault.said ?? ""
     const code = fault.code ?? ""
     laneBillingState.recordLaneBillingRefusal(target.family, said != "" ? `${code}: ${said}` : code, compatChatCallModel.remedyOf(target, null).billing ?? route.lane(target.family)?.billingRemedy ?? "top up the account at the provider, then retry; /model picks another model meanwhile.", clock.now())
