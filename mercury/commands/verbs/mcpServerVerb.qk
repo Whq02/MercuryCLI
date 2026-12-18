@@ -232,10 +232,23 @@ function answerLine(server: automationServer.Server, line: string): int uses fil
   }
   const id = message.map.get("id")
   const method = wirecore.text(message, "method")
+  if (id == null && method == "notifications/cancelled") {
+    const asked = wirecore.at(wirecore.at(message, "params"), "requestId")
+    if (asked != null) {
+      automationBridge.cancelCall(json.stringify(asked))
+    }
+    return 0
+  }
   if (id == null || method == "") {
     return 0
   }
-  screen.print(automationServer.reply(id, automationServer.serve(server, method, wirecore.at(message, "params"))))
+  const callKey = json.stringify(id)
+  const out = automationServer.serve(server, method, wirecore.at(message, "params"), callKey)
+  if (automationBridge.isCancelled(callKey)) {
+    automationBridge.forgetCall(callKey)
+    return 0
+  }
+  screen.print(automationServer.reply(id, out))
   return 0
 }
 

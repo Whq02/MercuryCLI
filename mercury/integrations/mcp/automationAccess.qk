@@ -463,7 +463,14 @@ function owned(cwd: string, id: string): Owned | null uses files, shell {
 function recordOwner(cwd: string, id: string, client: string, mode: string) uses files, shell fails Invalid | FileError {
   const path = ownershipPath(id)
   const folder = ownershipFolder()
-  files.mkdir(folder)
+  const parent = paths.dirname(gitRoot.style(), folder)
+  if (!fsOperations.exists(parent)) {
+    files.mkdir(parent)
+    files.chmod(parent, 448)
+  }
+  if (!fsOperations.exists(folder)) {
+    files.mkdir(folder)
+  }
   files.chmod(folder, 448)
   const taken = catch files.stat(path)
   if (taken.ok) {

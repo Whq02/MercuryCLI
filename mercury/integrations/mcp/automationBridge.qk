@@ -19,6 +19,8 @@ type Live = { key: string, client: string, mode: string, busy: bool }
 failure Failed { message: string, issues: string[] }
 
 let children: Map<string, Child> = new Map()
+let cancelledCalls: string[] = []
+let interruptedCalls: string[] = []
 let live: Map<string, Live> = new Map()
 let readers: Map<string, string> = new Map()
 let resuming: Map<string, bool> = new Map()
@@ -402,7 +404,30 @@ function request(key: string, method: string, params: json.Value) : json.Value u
   }
 }
 
-function prompt(key: string, text: string): json.Value uses clock, random fails Failed {
+door function cancelCall(call: string) {
+  if (call != "" && !cancelledCalls.includes(call)) {
+    cancelledCalls.push(call)
+  }
+}
+
+door function isCancelled(call: string): bool {
+  return call != "" && cancelledCalls.includes(call)
+}
+
+door function interruptOnce(call: string): bool {
+  if (interruptedCalls.includes(call)) {
+    return false
+  }
+  interruptedCalls.push(call)
+  return true
+}
+
+door function forgetCall(call: string) {
+  cancelledCalls = cancelledCalls.filter(each => each != call)
+  interruptedCalls = interruptedCalls.filter(each => each != call)
+}
+
+function prompt(key: string, text: string, call: string): json.Value uses clock, random fails Failed {
   const c = childOf(key)
   if (c == null || c.dead || c.closing) {
     fail failedOf("session is closing or closed; connect a new session before sending requests")
@@ -423,6 +448,14 @@ function prompt(key: string, text: string): json.Value uses clock, random fails 
     fail failedOf("prompt was not accepted")
   }
   while (true) {
+    if (isCancelled(call)) {
+      if (interruptOnce(call)) {
+        request(key, "turn/interrupt", object(new Map())) catch {
+        }
+      }
+      forgetPrompt(key, id)
+      fail failedOf("prompt: cancelled")
+    }
     const outcome = outcomeOf(key, id)
     if (outcome != null) {
       if (wirecore.text(outcome, "status") == "refused") {
@@ -639,7 +672,7 @@ door function settleTurn(id: string) {
   }
 }
 
-function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.Value>): json.Value uses files, shell, screen, network, clock, random, secrets fails Failed | automationAccess.Refusal {
+function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.Value>, call: string): json.Value uses files, shell, screen, network, clock, random, secrets fails Failed | automationAccess.Refusal {
   if (!reach.run) {
     fail automationAccess.Refusal { message: "Permission denied: this client may not run sessions" }
   }
@@ -712,7 +745,7 @@ function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.
     report.set("sender", str(reach.name))
     report.set("content", str(text(input, "prompt")))
     request(key, "queue/add", object(report))
-    const outcome = prompt(key, ACKNOWLEDGE)
+    const outcome = prompt(key, ACKNOWLEDGE, call)
     const rows = rowsOf(key)
     let out: Map<string, json.Value> = new Map()
     out.set("session_id", str(id))

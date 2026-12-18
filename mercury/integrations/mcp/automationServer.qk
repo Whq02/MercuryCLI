@@ -229,7 +229,7 @@ function withOp(op: string, args: Map<string, json.Value>): Map<string, json.Val
   return input
 }
 
-function call(s: Server, params: json.Value): Served uses files, shell, screen, network, clock, random, secrets {
+function call(s: Server, params: json.Value, callKey: string): Served uses files, shell, screen, network, clock, random, secrets {
   const name = wirecore.text(params, "name")
   let spec: ToolSpec | null = null
   for (const tool of toolSpecs()) {
@@ -257,7 +257,7 @@ function call(s: Server, params: json.Value): Served uses files, shell, screen, 
   try {
     let value: json.Value = null
     switch (spec.name) {
-      case "mercury_run": value = automationBridge.run(s.options, s.reach, args)
+      case "mercury_run": value = automationBridge.run(s.options, s.reach, args, callKey)
       case "mercury_session_rows": value = automationBridge.query(s.options, s.reach, withOp("rows", args))
       case "mercury_sessions": value = automationBridge.query(s.options, s.reach, withOp("sessions", args))
       case "mercury_send": value = automationBridge.query(s.options, s.reach, withOp("send", args))
@@ -386,12 +386,12 @@ function discovered(): json.Value {
   return object(result)
 }
 
-function served(s: Server, method: string, params: json.Value): Served uses files, shell, screen, network, clock, random, secrets {
+function served(s: Server, method: string, params: json.Value, callKey: string): Served uses files, shell, screen, network, clock, random, secrets {
   switch (method) {
     case "initialize": return answered(initialized(params))
     case "ping": return answered(object(new Map()))
     case "tools/list": return answered(listed())
-    case "tools/call": return call(s, params)
+    case "tools/call": return call(s, params, callKey)
     case "resources/list": return resourcesListed(s)
     case "resources/templates/list": return answered(templates())
     case "resources/read": return resourceRead(s, params)
@@ -399,9 +399,9 @@ function served(s: Server, method: string, params: json.Value): Served uses file
   return errorOf(-32601, "Method not found", null, 404)
 }
 
-function serve(s: Server, method: string, params: json.Value): Served uses files, shell, screen, network, clock, random, secrets {
+function serve(s: Server, method: string, params: json.Value, callKey: string = ""): Served uses files, shell, screen, network, clock, random, secrets {
   if (claimedVersion(params) == null) {
-    return served(s, method, params)
+    return served(s, method, params, callKey)
   }
   const issue = envelopeIssue(params)
   if (issue != null) {
@@ -413,7 +413,7 @@ function serve(s: Server, method: string, params: json.Value): Served uses files
   if (method == "initialize" || method == "ping") {
     return errorOf(-32601, "Method not found", null, 404)
   }
-  const out = served(s, method, params)
+  const out = served(s, method, params, callKey)
   return out.error != null ? out : stamped(out, method)
 }
 
