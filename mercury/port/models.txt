@@ -517,3 +517,5 @@ src/models/advisor/advisorSummarizer.ts -> mercury/models/advisor/advisorSummari
 src/models/advisor/askAdvisor.ts -> mercury/models/advisor/askAdvisor.qk
 src/models/sign-in/slot/cursor/signIn.ts -> mercury/models/sign-in/slot/cursor/cursorSignIn.qk (the browser sign-in, renewal and the account's email; the usable models list and Cursor's own turn wait for cursor/models.ts, turn.ts, dispatch.ts, frames.ts, history.ts and proto.ts)
 src/models/sign-in/slot/cursor/identity.ts -> mercury/models/sign-in/slot/cursor/cursorIdentity.qk
+src/models/roads/qwen/qwenLogin.ts -> mercury/models/roads/qwen/qwenLogin.qk
+src/models/roads/qwen/qwenUsageState.ts -> mercury/models/roads/qwen/qwenUsageState.qk (the key command is not run for the view; a key it gives shows when a turn has bound it)

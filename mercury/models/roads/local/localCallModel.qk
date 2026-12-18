@@ -61,7 +61,7 @@ function ollamaChatUrl(baseUrl: string): string {
 }
 
 function nameOf(target: route.Target): string {
-  return target.port == 0 ? `${localCatalogue.LOCAL_MODEL_PREFIX}${target.model}` : localfamily.name(target)
+  return `${localCatalogue.LOCAL_MODEL_PREFIX}${target.model}`
 }
 
 function recordOf(target: route.Target): localDiscovery.LocalModelRecord | null {

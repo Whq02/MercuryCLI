@@ -118,7 +118,7 @@ function fetchQwenLiveModels(baseUrl: string, key: string, now: int): Listed use
   return { models, otherLines, fetchedAtMs: now }
 }
 
-function probeQwenEndpoints(key: string, signIn: ((baseUrl: string) => Listed uses shell, network fails QwenHttp, QwenUnread) | null, now: int): Probe uses shell, network {
+function probeQwenEndpoints(key: string, signIn: ((baseUrl: string) => Listed uses shell, network fails QwenHttp, QwenUnread, shell.NotStarted) | null, now: int): Probe uses shell, network {
   const endpoints = qwenAccounts.qwenProbeLane(key)
   let faults: string[] = []
   let refusalWords: string[] = []

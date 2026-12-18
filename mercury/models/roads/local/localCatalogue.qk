@@ -202,14 +202,6 @@ function localDiscoverySummary(): DiscoverySummary {
   return { servers: snapshot.servers.length, models, labels: snapshot.servers.map(s => s.label) }
 }
 
-function localRouteName(record: localDiscovery.LocalModelRecord): string | null {
-  const port = localDiscovery.loopbackPort(record.baseUrl)
-  if (port == null) {
-    return null
-  }
-  return `${LOCAL_MODEL_PREFIX}${record.server == "ollama" ? "ollamachat" : "completions"}@127.0.0.1:${port}/${record.id}`
-}
-
 function localRecordAt(port: int, id: string): localDiscovery.LocalModelRecord | null {
   return localDiscovery.cachedLocalModels().find(record => record.id == id && (localDiscovery.loopbackPort(record.baseUrl) ?? 0) == port)
 }

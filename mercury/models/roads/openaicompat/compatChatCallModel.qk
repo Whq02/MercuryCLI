@@ -8,7 +8,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   if (target.family == "openai-compat") {
     return compatCallModel.admit(target, request, now)
   }
-  if (target.family == "local") {
+  if (target.family == "local" && target.port == 0) {
     return localCallModel.admit(target, now)
   }
   if (target.family == "qwen") {
@@ -112,7 +112,7 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   if (target.family == "openai-compat") {
     return compatCallModel.prepared(target, request)
   }
-  if (target.family == "local") {
+  if (target.family == "local" && target.plain != null) {
     return localCallModel.prepared(target, request)
   }
   if (target.family == "qwen") {
