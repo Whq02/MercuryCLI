@@ -179,7 +179,7 @@ function collapseReadSearchGroups(rows: Messages.Row[]): Messages.Row[] {
         flush(out, open)
         out.push(row)
       }
-    } else if (row.kind == "thinking" || row.kind == "notice") {
+    } else if (row.kind == "thinking" || row.kind == "notice" || (row.kind == "prompt" && row.drained == true)) {
       if (open.group.members.length > 0) {
         open.deferred.push(row)
       } else {

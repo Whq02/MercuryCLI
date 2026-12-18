@@ -1,0 +1,116 @@
+const REMINDER_TAG = "system-reminder"
+const BACKGROUND_COMMAND_SUMMARY = "Background command "
+const MISSION_COMPLETED_SUMMARY = "Mission completed:"
+const TASK_NOTICE_OPENING = "<task-notification>"
+const MONITOR_BLOCK_OPENING = "<monitor task="
+
+function withoutReminderEdges(text: string): string {
+  return text.split(`<${REMINDER_TAG}`).join(`<\u{200b}${REMINDER_TAG}`).split(`</${REMINDER_TAG}`).join(`<\u{200b}/${REMINDER_TAG}`)
+}
+
+function wrapInSystemReminder(content: string): string {
+  return [`<${REMINDER_TAG}>`, withoutReminderEdges(content), `</${REMINDER_TAG}>`].join("\n")
+}
+
+function wholeReminderWords(raw: string): string | null {
+  const opening = `<${REMINDER_TAG}>\n`
+  const closing = `\n</${REMINDER_TAG}>`
+  if (!raw.startsWith(opening) || !raw.endsWith(closing) || raw.length < opening.length + closing.length) {
+    return null
+  }
+  const words = raw.slice(opening.length, raw.length - closing.length)
+  return words.includes(`<${REMINDER_TAG}`) || words.includes(`</${REMINDER_TAG}`) ? null : words
+}
+
+function extractTag(html: string, tagName: string): string | null {
+  if (html.trim() == "" || tagName.trim() == "") {
+    return null
+  }
+  const lower = html.toLowerCase()
+  const name = tagName.toLowerCase()
+  const closing = `</${name}>`
+  let at = 0
+  let depth = 0
+  while (at < lower.length) {
+    const open = lower.indexOf(`<${name}`, at)
+    const shut = lower.indexOf(closing, at)
+    if (open < 0 && shut < 0) {
+      return null
+    }
+    if (open >= 0 && (shut < 0 || open < shut)) {
+      const after = open + name.length + 1
+      const end = lower.indexOf(">", after)
+      if (end < 0) {
+        return null
+      }
+      const next = lower[after]
+      if (next != ">" && next != " " && next != "\t" && next != "\n") {
+        at = after
+        continue
+      }
+      if (depth == 0) {
+        const inner = lower.indexOf(closing, end + 1)
+        if (inner < 0) {
+          return null
+        }
+        const text = html.slice(end + 1, inner)
+        if (text != "") {
+          return text
+        }
+        at = inner + closing.length
+        continue
+      }
+      depth += 1
+      at = end + 1
+    } else {
+      depth = max(0, depth - 1)
+      at = shut + closing.length
+    }
+  }
+  return null
+}
+
+function taskNoticeHead(raw: string): string {
+  if (raw.startsWith(MONITOR_BLOCK_OPENING)) {
+    return prompts.MONITOR_NOTICE_HEAD
+  }
+  if (!raw.startsWith(TASK_NOTICE_OPENING)) {
+    return prompts.RUNTIME_NOTICE_HEAD
+  }
+  if (agentMessage.isAgentMessageNotice(raw)) {
+    return agentMessage.agentMessageLine(raw)
+  }
+  const command = raw.indexOf("<command>")
+  const commandEnd = raw.indexOf("</command>", command)
+  const header = command >= 0 && commandEnd > command ? raw.slice(0, command) + raw.slice(commandEnd + 10 + (raw[commandEnd + 10] == "\n" ? 1 : 0)) : raw
+  const summary = extractTag(header, "summary") ?? ""
+  if (summary.startsWith(BACKGROUND_COMMAND_SUMMARY)) {
+    return prompts.BACKGROUND_COMMAND_NOTICE_HEAD
+  }
+  if (summary.startsWith(MISSION_COMPLETED_SUMMARY)) {
+    return prompts.MISSION_COMPLETED_NOTICE_HEAD
+  }
+  if ((extractTag(header, "task-id") ?? "").startsWith("host-")) {
+    return prompts.RUNTIME_NOTICE_HEAD
+  }
+  return prompts.crewmateNoticeHead(extractTag(header, "status") ?? "")
+}
+
+function wrapCommandText(raw: string, origin: string): string {
+  if (origin == "" || origin == "human" || origin == "screen-command") {
+    return `${prompts.OPERATOR_NOTICE_HEAD}\n${raw}\n\n${prompts.OPERATOR_NOTICE_TAIL}`
+  }
+  if (origin == "task-notification") {
+    return wholeReminderWords(raw) ?? `${taskNoticeHead(raw)}\n${raw}`
+  }
+  return `${prompts.RUNTIME_NOTICE_HEAD}\n${raw}`
+}
+
+function operatorWordsOf(text: string): string | null {
+  const head = `<${REMINDER_TAG}>\n${prompts.OPERATOR_NOTICE_HEAD}\n`
+  const tail = `\n\n${prompts.OPERATOR_NOTICE_TAIL}\n</${REMINDER_TAG}>`
+  if (!text.startsWith(head) || !text.endsWith(tail) || text.length < head.length + tail.length) {
+    return null
+  }
+  return text.slice(head.length, text.length - tail.length).split(`<\u{200b}/${REMINDER_TAG}`).join(`</${REMINDER_TAG}`).split(`<\u{200b}${REMINDER_TAG}`).join(`<${REMINDER_TAG}`)
+}

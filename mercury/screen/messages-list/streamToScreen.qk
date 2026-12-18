@@ -3,7 +3,7 @@ const LIVE_CHARS_PER_TOKEN = 4
 
 type SpinnerMode = "requesting" | "thinking" | "responding" | "tool-input" | "tool-use"
 
-type Block = { kind: "thinking" | "text" | "call", round: int, index: int, id: string, name: string, text: string }
+type Block = { kind: "thinking" | "text" | "call" | "queued", round: int, index: int, id: string, name: string, text: string, at?: int }
 
 type Live = {
   busy: bool,
@@ -12,6 +12,7 @@ type Live = {
   received: int,
   first: int,
   outputTokens: int,
+  spentTokens: int,
   rate: int,
   sampledAt: int,
   sampled: int,
@@ -28,7 +29,7 @@ type Live = {
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, first: 0, outputTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [] }
+  return { busy: false, began: 0, mode: "requesting", received: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [] }
 }
 
 function start(at: int): Live {
@@ -86,7 +87,7 @@ function handle(mut l: Live, e: dialog.Event, now: int) {
   }
   const usage = e.usage
   if (usage != null && usage.output > 0) {
-    l.outputTokens = usage.output
+    l.outputTokens = l.spentTokens + usage.output
   }
   if (now - l.sampledAt >= RATE_WINDOW_MS && l.sampledAt > 0) {
     l.rate = (l.received - l.sampled) * 1000 / LIVE_CHARS_PER_TOKEN / (now - l.sampledAt)
@@ -119,7 +120,12 @@ function handle(mut l: Live, e: dialog.Event, now: int) {
     case "stop":
       l.mode = "tool-use"
       l.round += 1
+      l.spentTokens = l.outputTokens
   }
+}
+
+function drained(mut l: Live, text: string, at: int) {
+  l.blocks.push({ kind: "queued", round: l.round, index: -1, id: "", name: "", text, at })
 }
 
 function grow(mut l: Live, kind: "thinking" | "text", index: int, piece: string) {

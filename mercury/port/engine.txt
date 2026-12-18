@@ -63,3 +63,4 @@ src/engine/attachment-shapes/skillListing.ts -> mercury/engine/attachment-shapes
 src/engine/attachments/skillListingFormat.ts -> mercury/engine/attachments/skillListingFormat.qk
 src/engine/connector/workCounts.ts -> mercury/engine/connector/workCounts.qk
 src/engine/compaction/fold/hooks.ts -> mercury/engine/compaction/fold/hooks.qk
+src/engine/tasks/local-agent/agentMessage.ts -> mercury/engine/tasks/local-agent/agentMessage.qk
