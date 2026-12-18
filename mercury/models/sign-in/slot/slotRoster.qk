@@ -11,6 +11,8 @@ type Flows = {
 
 function flowsOf(id: string): Flows {
   switch (id) {
+    case "bedrock-mantle":
+      return { hosts: bedrockMantleSignIn.hosts, start: bedrockMantleSignIn.start, refresh: bedrockMantleSignIn.refresh, wire: bedrockMantleSignIn.wire, ambient: bedrockMantleSignIn.ambient, paths: bedrockMantleSignIn.paths }
     case "cursor":
       return { hosts: cursorSignIn.hosts, start: cursorSignIn.start, refresh: cursorSignIn.refresh, wire: cursorSignIn.wire }
     case "azure":

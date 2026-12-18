@@ -520,3 +520,8 @@ src/models/sign-in/slot/cursor/identity.ts -> mercury/models/sign-in/slot/cursor
 src/models/roads/qwen/qwenLogin.ts -> mercury/models/roads/qwen/qwenLogin.qk
 src/models/roads/qwen/qwenUsageState.ts -> mercury/models/roads/qwen/qwenUsageState.qk (the key command is not run for the view; a key it gives shows when a turn has bound it)
 src/models/roads/devin/devinUsageState.ts -> mercury/models/roads/devin/devinUsageState.qk
+src/models/sign-in/slot/bedrock-mantle/signIn.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSignIn.qk (the API key and the AWS CLI's credentials, renewal; the turn's SigV4 signing waits for slot/road.ts's sign hook)
+src/models/sign-in/slot/bedrock-mantle/sigv4.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSigv4.qk
+src/models/sign-in/slot/bedrock-mantle/sts.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSts.qk
+src/models/sign-in/slot/bedrock-mantle/sso.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSso.qk
+src/models/sign-in/slot/bedrock-mantle/awsFiles.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleAwsFiles.qk
