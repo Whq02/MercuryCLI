@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { validateInput, name: namesCron.CRON_DELETE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.CRON_DELETE_DESCRIPTION, schema: prompts.CRON_DELETE_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: prompts.CRON_DELETE_SEARCH_HINT }
+const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput, name: namesCron.CRON_DELETE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.CRON_DELETE_DESCRIPTION, schema: prompts.CRON_DELETE_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: prompts.CRON_DELETE_SEARCH_HINT }
 
 function onKnownRoster(id: string): bool {
   const roster = sessionScheduleBridge.sessionScheduleRoster()

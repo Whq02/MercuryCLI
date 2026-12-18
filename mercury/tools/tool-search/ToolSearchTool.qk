@@ -1,6 +1,6 @@
 type Output = { matches: string[], query: string, total_deferred_tools: int, match_lines: string[], unresolved: string[], resolved: string[], suggestions: string[] }
 
-const TOOL: tool.Tool = { name: namesToolSearch.TOOL_SEARCH_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: "", schema: prompts.TOOL_SEARCH_SCHEMA, call, promptFor: model => toolSearchPrompt.getPrompt(deferralWire.deferralWireFormFor(model).form, runtimePosture.isUnattendedRun()), enabled: toolSearch.isToolSearchEnabledOptimistic, isReadOnly: (_given, _seat) => true }
+const TOOL: tool.Tool = { checkPermissions: tool.allows, name: namesToolSearch.TOOL_SEARCH_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: "", schema: prompts.TOOL_SEARCH_SCHEMA, call, promptFor: model => toolSearchPrompt.getPrompt(deferralWire.deferralWireFormFor(model).form, runtimePosture.isUnattendedRun()), enabled: toolSearch.isToolSearchEnabledOptimistic, isReadOnly: (_given, _seat) => true }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, clock, shell, screen, random, secrets {
   const output = toolSearchCall.runSearch(given, use)

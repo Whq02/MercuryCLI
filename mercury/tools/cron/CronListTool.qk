@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: namesCron.CRON_LIST_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.CRON_LIST_DESCRIPTION, schema: prompts.CRON_LIST_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: prompts.CRON_LIST_SEARCH_HINT }
+const TOOL: tool.Tool = { checkPermissions: tool.allows, name: namesCron.CRON_LIST_TOOL_NAME, isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.CRON_LIST_DESCRIPTION, schema: prompts.CRON_LIST_SCHEMA, call, enabled: CronCreateTool.cronToolsMountable, deferred: true, searchHint: prompts.CRON_LIST_SEARCH_HINT }
 
 function rowLine(row: saturn.SaturnFactsRowV1, now: int): string {
   const due = row.nextFireMs

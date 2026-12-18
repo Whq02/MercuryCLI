@@ -1,10 +1,10 @@
 const RETAIN: tool.Tool = { name: namesMemory.RETAIN_TOOL_NAME, description: prompts.RETAIN_DESCRIPTION, schema: prompts.RETAIN_SCHEMA, prompt: retainPrompt, enabled: memoryOn, call: retainCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: prompts.RETAIN_SEARCH_HINT, searchKeywords: ["durable"] }
 
-const RECALL: tool.Tool = { name: namesMemory.RECALL_TOOL_NAME, description: prompts.RECALL_DESCRIPTION, schema: prompts.RECALL_SCHEMA, prompt: recallPrompt, enabled: memoryOn, call: recallCall, deferred: true, searchHint: prompts.RECALL_SEARCH_HINT }
+const RECALL: tool.Tool = { checkPermissions: tool.allows, name: namesMemory.RECALL_TOOL_NAME, description: prompts.RECALL_DESCRIPTION, schema: prompts.RECALL_SCHEMA, prompt: recallPrompt, enabled: memoryOn, call: recallCall, deferred: true, searchHint: prompts.RECALL_SEARCH_HINT }
 
 const CORRECT: tool.Tool = { name: namesMemory.CORRECT_TOOL_NAME, description: prompts.CORRECT_DESCRIPTION, schema: prompts.CORRECT_SCHEMA, prompt: correctPrompt, enabled: memoryOn, call: correctCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: prompts.CORRECT_SEARCH_HINT, searchKeywords: ["correct", "supersede", "amend", "retract", "memory"] }
 
-const REFLECT: tool.Tool = { name: namesMemory.REFLECT_TOOL_NAME, description: prompts.REFLECT_DESCRIPTION, schema: prompts.REFLECT_SCHEMA, prompt: reflectPrompt, enabled: memoryOn, call: reflectCall, deferred: true, searchHint: prompts.REFLECT_SEARCH_HINT }
+const REFLECT: tool.Tool = { checkPermissions: tool.allows, name: namesMemory.REFLECT_TOOL_NAME, description: prompts.REFLECT_DESCRIPTION, schema: prompts.REFLECT_SCHEMA, prompt: reflectPrompt, enabled: memoryOn, call: reflectCall, deferred: true, searchHint: prompts.REFLECT_SEARCH_HINT }
 
 function reflectPrompt(): string {
   return prompts.REFLECT_PROMPT
