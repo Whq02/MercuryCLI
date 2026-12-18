@@ -389,7 +389,7 @@ function admit(h: int, linux: int, block: int, root: int): int {
     return shut(fd, REFUSED)
   }
   store(block, fd + 1)
-  store(block + SPELLING, root)
+  store(block + SPELLING, rt_share.gain(root))
   shelter(h, linux, block, load(h + rt_secrets.STORE))
   shelter(h, linux, block, rt_posixstore.root(h))
   shelter(h, linux, block, account(h, linux))

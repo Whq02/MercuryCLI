@@ -94,6 +94,7 @@ function release(h: int, ptr: int): int {
       }
       todo = drop(load(block + rt_job.FAULT), todo)
       todo = drop(load(block + rt_job.OWNER), todo)
+      todo = drop(load(block + rt_job.PROMPT), todo)
       if (load(block + rt_job.PARK) != 0) {
         rt_heap.free(h, load(block + rt_job.PARK))
       }
