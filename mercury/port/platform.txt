@@ -201,3 +201,4 @@ src/platform/text/sliceAnsi.ts -> mercury/platform/text/sliceAnsi.qk
 src/platform/text/displayTags.ts -> mercury/platform/text/displayTags.qk
 src/platform/text/machineJson.ts -> mercury/platform/text/machineJson.qk
 src/platform/text/xml.ts -> mercury/platform/text/xml.qk
+src/platform/shell/bash/heredoc.ts -> mercury/platform/shell/bash/heredoc.qk

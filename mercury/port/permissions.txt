@@ -34,3 +34,7 @@ src/permissions/rules/uncPath.ts -> mercury/permissions/rules/uncPath.qk (Window
 src/permissions/rules/runtimeProtection.ts -> mercury/permissions/rules/runtimeProtection.qk (the paths; the own-process checks come with Bash)
 src/permissions/rules/ownGround.ts -> mercury/permissions/rules/ownGround.qk (the shell command half comes with Bash)
 src/permissions/rules/thisMachine.ts -> mercury/permissions/rules/thisMachine.qk (this machine's own addresses and host name wait for the language)
+src/permissions/rules/decision/command-analysis/exactCommands.ts -> mercury/permissions/rules/decision/command-analysis/exactCommands.qk
+src/permissions/rules/decision/command-analysis/exactWords.ts -> mercury/permissions/rules/decision/command-analysis/exactWords.qk
+src/permissions/rules/decision/command-analysis/preCheck.ts -> mercury/permissions/rules/decision/command-analysis/preCheck.qk
+src/permissions/rules/decision/command-analysis/reading.ts -> mercury/permissions/rules/decision/command-analysis/reading.qk

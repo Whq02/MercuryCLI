@@ -1,0 +1,57 @@
+const UNREAD_PART = "\u{fffc}"
+
+type ShellDialect = "posix" | "powershell"
+
+type EnvVar = { name: string, value: string }
+
+type Redirect = { op: string, target: string, fd?: int }
+
+type SimpleCommand = { argv: string[], envVars: EnvVar[], redirects: Redirect[], text: string, globOperand?: bool }
+
+type ParseForSecurityResult = { kind: "simple", commands: SimpleCommand[] } | { kind: "too-complex", reason: string, nodeType: string } | { kind: "parse-unavailable" }
+
+type Stage = { pipeline: int, stage: int }
+
+type ReadRedirect = { op: string, target: string }
+
+type ReadCommand = {
+  argv: string[],
+  env: EnvVar[],
+  redirects: ReadRedirect[],
+  text: string,
+  line: int,
+  cwd: string | null,
+  background: bool,
+  stages: Stage[],
+  input: string | null,
+  inner: int[][],
+  inputInner: int[],
+  body: string | null,
+  dialect: ShellDialect,
+  around: string | null,
+  gates: int[][] | null,
+  maybes: int[] | null,
+  substituted: bool,
+  called: "name" | "block" | null,
+  handed: string | null,
+}
+
+type Layer = { argv: string[], program: string, wrappers: string[], env: EnvVar[], opaque: string | null, findRoots: string[] | null }
+
+type Unread = { why: string, text: string }
+
+type ShellRead = { commands: ReadCommand[], pipelineSizes: int[], exported: Map<string, string[]>, homes: string[], unread: Unread | null }
+
+type ReadWorld = {
+  cwd: string | null,
+  home: string | null,
+  homesRoot: string,
+  ownNames: string[],
+  user: string | null,
+  uid: string | null,
+  windows: bool,
+  folderOf: ((word: string) => string | null) | null,
+  returnsTo: string | null,
+}
+
+type CommandReading = { read: ShellRead, text: string, dialect: ShellDialect, exact: ParseForSecurityResult }

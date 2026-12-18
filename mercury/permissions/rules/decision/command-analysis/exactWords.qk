@@ -1,0 +1,596 @@
+const WILDCARD_REASON = "an unquoted wildcard expands to paths at runtime; quote it as text or spell out the paths, or approve"
+const UNKNOWN_SUBSTITUTION = "__MERCURY_UNKNOWN_SUBSTITUTION__"
+const UNKNOWN_VALUE = "__MERCURY_UNKNOWN_VALUE__"
+const UNKNOWN_INTEGER = "__MERCURY_UNKNOWN_INTEGER__"
+const GLOB_ITEM = "__MERCURY_GLOB_ITEM__"
+const SHELL_VARIABLES = ["HOME", "PWD", "OLDPWD", "USER", "LOGNAME", "SHELL", "PATH", "HOSTNAME", "UID", "EUID", "PPID", "RANDOM", "SECONDS", "LINENO", "TMPDIR", "BASH_VERSION", "BASHPID", "SHLVL", "HISTFILE", "IFS"]
+const SPECIAL_VARIABLES = ["?", "\$", "!", "#", "0", "-"]
+const ARITHMETIC_OPERATORS = ["\$((", "((", "))", "++", "--", "(", ")", "+", "-", "*", "/", "%", "**", "<<", ">>", "&", "|", "^", "~", "!", "&&", "||", "==", "!=", "<", "<=", ">", ">=", "?", ":", ",", "=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^="]
+const REDIRECT_OPERATORS = [">", ">>", "<", ">&", "<&", ">|", "&>", "&>>", "<<<"]
+const BRACE_EXPANSION_RE = regex.compile("\\{[^{}\\s]*(?:,|\\.\\.)[^{}\\s]*\\}", "")
+const IDENTIFIER_RE = regex.compile("^[A-Za-z_][A-Za-z0-9_]*\$", "")
+const NEWLINE_COMMENT_RE = regex.compile("\\n[ \\t]*#", "")
+const PROCESS_ENVIRON_RE = regex.compile("/proc/.*/environ", "")
+const SYSTEM_CALL_RE = regex.compile("\\bsystem\\s*\\(", "")
+const ARITHMETIC_INTEGER_RE = regex.compile("^(?:0[xX][0-9A-Fa-f]+|[0-9]+#[0-9A-Za-z@_]+|[0-9]+)\$", "")
+const PS4_SAFE_RE = regex.compile("^[A-Za-z0-9 _+:./=[\\]-]*\$", "")
+const PIPELINE_STATUS_EXPANSION = regex.compile("^\\\$\\{(?:PIPESTATUS|pipestatus)\\[[0-9]+\\](?::-(?:\\\$\\?|[A-Za-z0-9_-]+))?\\}\$", "")
+const LOOKUP_VARIABLE = regex.compile("^(?:PATH|LD_.*|DYLD_.*|BASH_ENV|ENV|SHELL|HOME|TMPDIR|PWD|OLDPWD|CDPATH|GLOBIGNORE|SHELLOPTS|BASHOPTS|NODE_OPTIONS|PYTHONPATH|NODE_PATH|RUBYOPT|PERL5OPT|GIT_CONFIG.*|GIT_EXEC_PATH|GIT_SSH|GIT_SSH_COMMAND|GIT_ASKPASS|GIT_PAGER|GIT_EXTERNAL_DIFF|GIT_DIR|GIT_WORK_TREE|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_INDEX_FILE|GIT_COMMON_DIR|GIT_NAMESPACE)\$", "")
+
+failure Refusal { reason: string, nodeType: string }
+
+type Operand = { glob: bool }
+
+type Reference = { value: string, unknown: bool }
+
+type Assignment = { name: string, value: string, append: bool }
+
+type Quoted = { value: string, sawLiteral: bool, sawUnknown: bool }
+
+type NodeRefusal = { reason: string, nodeType: string }
+
+function isKnown(value: string): bool {
+  return !value.includes(UNKNOWN_SUBSTITUTION) && !value.includes(UNKNOWN_VALUE) && !value.includes(UNKNOWN_INTEGER)
+}
+
+function integerValued(value: string | null): bool {
+  return value != null && (value == UNKNOWN_INTEGER || regex.test(ARITHMETIC_INTEGER_RE, value))
+}
+
+function childOfKind(node: bashParser.TsNode, kind: string): bashParser.TsNode | null {
+  for (const child of node.children) {
+    if (child.type == kind) {
+      return child
+    }
+  }
+  return null
+}
+
+function wordListRefusal(fault: string | null): string | null {
+  if (fault == "unplaced") {
+    return "the shell parser cannot place the words of this command in its text; split it into explicit commands, or approve"
+  }
+  if (fault == "line-break") {
+    return "a line break stands between the words of one command, and the shell runs what follows it as a command of its own; put a ; or && between the two commands, or approve"
+  }
+  return null
+}
+
+function refuseWordListFault(fault: string | null, nodeType: string) fails Refusal {
+  const reason = wordListRefusal(fault)
+  if (reason != null) {
+    fail Refusal { reason, nodeType }
+  }
+}
+
+function nodeRefusal(node: bashParser.TsNode): NodeRefusal {
+  if (node.type == "ERROR") {
+    const fault = wordListRefusal(parser.misreadWordList(node))
+    return { reason: fault ?? "the shell parser found incomplete or invalid syntax; fix the quotes or operators, or approve", nodeType: node.type }
+  }
+  if (node.type == "command_substitution") {
+    return { reason: "a command substitution supplies an argument at runtime; spell out its value or run the inner command separately, or approve", nodeType: node.type }
+  }
+  if (node.type == "process_substitution") {
+    return { reason: "a process substitution starts another command; run that command separately, or approve", nodeType: node.type }
+  }
+  if (node.type == "simple_expansion" || node.type == "expansion") {
+    return { reason: `the expansion ${json.stringify(node.text)} supplies a value at runtime; spell out the value, or approve`, nodeType: node.type }
+  }
+  return { reason: `the shell parser cannot establish the effect of this ${node.type.split("_").join(" ")}; split it into explicit commands, or approve`, nodeType: node.type }
+}
+
+function refuseNode(node: bashParser.TsNode) fails Refusal {
+  const refusal = nodeRefusal(node)
+  fail Refusal { reason: refusal.reason, nodeType: refusal.nodeType }
+}
+
+function refuseBraceExpansion(node: bashParser.TsNode) fails Refusal {
+  if (regex.test(BRACE_EXPANSION_RE, node.text)) {
+    fail Refusal { reason: "contains brace expansion syntax", nodeType: node.type }
+  }
+}
+
+function unescapeWord(text: string): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] == "\\" && i + 1 < text.length) {
+      out += text[i + 1]
+      i += 2
+      continue
+    }
+    out += text[i]
+    i += 1
+  }
+  return out
+}
+
+function unquotedWildcard(text: string): bool {
+  let index = 0
+  while (index < text.length) {
+    if (text[index] == "\\") {
+      index += 2
+      continue
+    }
+    if (text[index] == "*" || text[index] == "?" || text[index] == "[") {
+      return true
+    }
+    index += 1
+  }
+  return false
+}
+
+function unescapeQuoted(text: string): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] == "\\" && i + 1 < text.length && (text[i + 1] == "\$" || text[i + 1] == "`" || text[i + 1] == "\"" || text[i + 1] == "\\")) {
+      out += text[i + 1]
+      i += 2
+      continue
+    }
+    out += text[i]
+    i += 1
+  }
+  return out
+}
+
+function hasSplitOrGlob(text: string): bool {
+  return text.includes(" ") || text.includes("\t") || text.includes("\n") || text.includes("*") || text.includes("?") || text.includes("[")
+}
+
+function reference(node: bashParser.TsNode, scope: Map<string, string>, quoted: bool, mut operand: Operand, hasOperand: bool): Reference fails Refusal {
+  const nameNode = childOfKind(node, "variable_name") ?? childOfKind(node, "special_variable_name")
+  if (nameNode == null) {
+    fail Refusal { reason: "variable reference has no name", nodeType: node.type }
+  }
+  const name = nameNode.text
+  const tracked = scope.get(name)
+  if (tracked != null) {
+    if (tracked.startsWith(GLOB_ITEM)) {
+      if (!hasOperand) {
+        fail Refusal { reason: WILDCARD_REASON, nodeType: node.type }
+      }
+      operand.glob = true
+      return { value: tracked.slice(GLOB_ITEM.length), unknown: false }
+    }
+    if (!isKnown(tracked)) {
+      if (node.type == "expansion") {
+        refuseNode(node)
+      }
+      if (quoted) {
+        return { value: tracked, unknown: true }
+      }
+      fail Refusal { reason: `Bash needs approval for \$${name} because its value is unknown. Use its literal path or value.`, nodeType: node.type }
+    }
+    if (!quoted) {
+      if (tracked == "") {
+        fail Refusal { reason: `\$${name} is empty and the shell would drop the argument, shifting what actually runs`, nodeType: node.type }
+      }
+      if (hasSplitOrGlob(tracked)) {
+        fail Refusal { reason: `value of \$${name} would be word-split or glob-expanded into a different argv`, nodeType: node.type }
+      }
+    }
+    return { value: tracked, unknown: false }
+  }
+  if (node.type == "expansion") {
+    refuseNode(node)
+  }
+  if (quoted && (SHELL_VARIABLES.includes(name) || SPECIAL_VARIABLES.includes(name))) {
+    return { value: UNKNOWN_VALUE, unknown: true }
+  }
+  fail Refusal { reason: `reference to variable \$${name} whose value is not statically known`, nodeType: node.type }
+}
+
+function validateArithmetic(node: bashParser.TsNode, scope: Map<string, string>) fails Refusal {
+  for (const child of node.children) {
+    if (child.children.length == 0) {
+      const token = child.text.trim()
+      if (ARITHMETIC_OPERATORS.includes(token) || regex.test(ARITHMETIC_INTEGER_RE, token)) {
+        continue
+      }
+      if (child.type == "variable_name" && integerValued(scope.get(token))) {
+        continue
+      }
+      fail Refusal { reason: `arithmetic expression contains a non-literal term ${json.stringify(token)}`, nodeType: node.type }
+    }
+    if (child.type == "binary_expression" || child.type == "unary_expression" || child.type == "ternary_expression" || child.type == "parenthesized_expression") {
+      validateArithmetic(child, scope)
+      continue
+    }
+    if (child.type == "simple_expansion") {
+      const nameNode = childOfKind(child, "variable_name")
+      if (nameNode != null && integerValued(scope.get(nameNode.text))) {
+        continue
+      }
+      fail Refusal { reason: `arithmetic expression contains a non-literal term ${json.stringify(child.text.trim())}`, nodeType: node.type }
+    }
+    refuseNode(child)
+  }
+}
+
+function heredocBody(node: bashParser.TsNode): string fails Refusal {
+  const start = childOfKind(node, "heredoc_start")
+  const quotedDelimiter = start != null && ((start.text.startsWith("'") && start.text.endsWith("'")) || (start.text.startsWith("\"") && start.text.endsWith("\"")) || start.text.startsWith("\\"))
+  if (!quotedDelimiter) {
+    fail Refusal { reason: "heredoc with an unquoted delimiter undergoes shell expansion", nodeType: node.type }
+  }
+  let body = ""
+  for (const child of node.children) {
+    if (child.type == "<<" || child.type == "<<-" || child.type == "heredoc_start" || child.type == "heredoc_end" || child.type == "file_descriptor") {
+      continue
+    }
+    if (child.type == "heredoc_body") {
+      for (const part of child.children) {
+        if (part.type != "heredoc_content") {
+          refuseNode(part)
+        }
+      }
+      body += child.text
+      continue
+    }
+    refuseNode(child)
+  }
+  return body
+}
+
+function substitutionStatements(node: bashParser.TsNode): bashParser.TsNode[] {
+  return node.children.filter(child => child.type != "\$(" && child.type != ")" && child.type != "`")
+}
+
+function unquotedRedirectExpansion(text: string): bool {
+  let index = 0
+  while (index < text.length) {
+    if (text[index] == "\\") {
+      index += 2
+      continue
+    }
+    if ("*?[]~".includes(text[index])) {
+      return true
+    }
+    index += 1
+  }
+  return false
+}
+
+function plainExpansion(node: bashParser.TsNode): bool {
+  return node.type == "expansion" && node.children.length == 3 && node.children[0].type == "\${" && node.children[1].type == "variable_name" && node.children[2].type == "}"
+}
+
+function withoutPs4References(value: string): string {
+  let out = ""
+  let i = 0
+  while (i < value.length) {
+    if (value.startsWith("\${", i)) {
+      const close = value.indexOf("}", i + 2)
+      if (close > i + 2 && regex.test(IDENTIFIER_RE, value.slice(i + 2, close))) {
+        i = close + 1
+        continue
+      }
+    }
+    out += value[i]
+    i += 1
+  }
+  return out
+}
+
+function trimmedEnd(text: string): string {
+  let end = text.length
+  while (end > 0 && text[end - 1] == "\n") {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function leadingSpace(text: string): string {
+  const trimmed = text.trimStart()
+  return text.slice(0, text.length - trimmed.length)
+}
+
+type Walked = { commands: reading.SimpleCommand[] }
+
+function heredocPrinting(node: bashParser.TsNode): string | null fails Refusal {
+  const inner = substitutionStatements(node)
+  if (inner.length != 1 || inner[0].type != "redirected_statement") {
+    return null
+  }
+  let commandNode: bashParser.TsNode[] = []
+  let heredocNode: bashParser.TsNode[] = []
+  for (const child of inner[0].children) {
+    if (child.type == "command") {
+      if (commandNode.length > 0) {
+        return null
+      }
+      commandNode.push(child)
+    } else if (child.type == "heredoc_redirect") {
+      if (heredocNode.length > 0) {
+        return null
+      }
+      heredocNode.push(child)
+    } else {
+      return null
+    }
+  }
+  if (commandNode.length == 0 || heredocNode.length == 0 || commandNode[0].children.length != 1) {
+    return null
+  }
+  const nameNode = commandNode[0].children[0]
+  if (nameNode.type != "command_name" || nameNode.text != "cat") {
+    return null
+  }
+  const body = trimmedEnd(heredocBody(heredocNode[0]))
+  if (regex.test(PROCESS_ENVIRON_RE, body)) {
+    fail Refusal { reason: "heredoc body references a process environment file", nodeType: heredocNode[0].type }
+  }
+  if (regex.test(SYSTEM_CALL_RE, body)) {
+    fail Refusal { reason: "heredoc body contains a system() call", nodeType: heredocNode[0].type }
+  }
+  return body
+}
+
+function quoted(mut walk: Walked, node: bashParser.TsNode, scope: Map<string, string>, mut operand: Operand, hasOperand: bool): Quoted uses random fails Refusal {
+  let value = ""
+  let sawLiteral = false
+  let sawUnknown = false
+  let sawContent = false
+  let cursor = node.startIndex
+  for (let index = 0; index < node.children.length; index += 1) {
+    const child = node.children[index]
+    if (child.startIndex > cursor) {
+      const literal = unescapeQuoted(node.text.slice(cursor - node.startIndex, child.startIndex - node.startIndex))
+      value += literal
+      if (literal.length > 0) {
+        sawLiteral = true
+      }
+    }
+    cursor = cursor > child.endIndex ? cursor : child.endIndex
+    if (child.type == "\"") {
+      if (index > 0 && child.text.length > 1) {
+        value += child.text.slice(0, child.text.length - 1)
+        sawLiteral = true
+      }
+      continue
+    }
+    sawContent = true
+    if (child.type == "string_content") {
+      const text = unescapeQuoted(child.text)
+      value += text
+      if (text.length > 0) {
+        sawLiteral = true
+      }
+      continue
+    }
+    if (child.type == "\$") {
+      value += unescapeQuoted(child.text)
+      sawLiteral = true
+      continue
+    }
+    if (child.type == "command_substitution") {
+      value += leadingSpace(child.text)
+      const printed = heredocPrinting(child)
+      if (printed != null) {
+        value += printed
+        if (printed.length > 0) {
+          sawLiteral = true
+        }
+      } else {
+        exactCommands.substitution(walk, child, scope)
+        value += UNKNOWN_SUBSTITUTION
+        sawUnknown = true
+      }
+      continue
+    }
+    if (child.type == "expansion") {
+      value += leadingSpace(child.text)
+      if (regex.test(PIPELINE_STATUS_EXPANSION, child.text.trimStart())) {
+        value += UNKNOWN_VALUE
+        sawUnknown = true
+        continue
+      }
+      if (!plainExpansion(child)) {
+        fail Refusal { reason: nodeRefusal(child).reason, nodeType: child.type }
+      }
+    }
+    if (child.type == "expansion" || child.type == "simple_expansion") {
+      const ref = reference(child, scope, true, operand, hasOperand)
+      value += ref.value
+      if (ref.unknown) {
+        sawUnknown = true
+      } else if (ref.value.length > 0) {
+        sawLiteral = true
+      }
+      continue
+    }
+    if (child.type == "arithmetic_expansion") {
+      value += leadingSpace(child.text)
+      validateArithmetic(child, scope)
+      value += UNKNOWN_VALUE
+      sawUnknown = true
+      continue
+    }
+    fail Refusal { reason: nodeRefusal(child).reason, nodeType: child.type }
+  }
+  if (sawUnknown && !sawLiteral) {
+    fail Refusal { reason: "Bash needs approval for this variable-only argument because its value is unknown. Use its literal path or value.", nodeType: node.type }
+  }
+  if (!sawContent && value == "" && node.text.length > 2) {
+    fail Refusal { reason: "whitespace-only quoted string cannot be analyzed faithfully", nodeType: node.type }
+  }
+  return { value, sawLiteral, sawUnknown }
+}
+
+function argument(mut walk: Walked, node: bashParser.TsNode, scope: Map<string, string>, mut operand: Operand, hasOperand: bool): string uses random fails Refusal {
+  if (node.type == "word") {
+    refuseBraceExpansion(node)
+    if (unquotedWildcard(node.text)) {
+      if (!hasOperand) {
+        fail Refusal { reason: WILDCARD_REASON, nodeType: node.type }
+      }
+      operand.glob = true
+    }
+    return unescapeWord(node.text)
+  }
+  if (node.type == "number") {
+    if (node.children.length > 0) {
+      const embedded = node.children[0]
+      fail Refusal { reason: `number carries an embedded expansion (${embedded.type})`, nodeType: embedded.type }
+    }
+    return node.text
+  }
+  if (node.type == "raw_string") {
+    return node.text.slice(1, node.text.length - 1)
+  }
+  if (node.type == "string") {
+    return quoted(walk, node, scope, operand, hasOperand).value
+  }
+  if (node.type == "concatenation") {
+    refuseBraceExpansion(node)
+    let out = ""
+    for (const child of node.children) {
+      out += argument(walk, child, scope, operand, hasOperand)
+    }
+    return out
+  }
+  if (node.type == "arithmetic_expansion") {
+    validateArithmetic(node, scope)
+    return UNKNOWN_VALUE
+  }
+  if ((node.type == "expansion" && plainExpansion(node)) || node.type == "simple_expansion") {
+    return reference(node, scope, false, operand, hasOperand).value
+  }
+  fail Refusal { reason: nodeRefusal(node).reason, nodeType: node.type }
+}
+
+function fileDescriptor(text: string): int {
+  let value = 0
+  for (const c of text.split("")) {
+    value = value * 10 + "0123456789".indexOf(c)
+  }
+  return value
+}
+
+function redirect(mut walk: Walked, node: bashParser.TsNode, scope: Map<string, string>): reading.Redirect uses random fails Refusal {
+  let fd = -1
+  let op = ""
+  let target: string[] = []
+  for (const child of node.children) {
+    if (child.type == "file_descriptor") {
+      fd = fileDescriptor(child.text)
+      continue
+    }
+    if (op == "" && REDIRECT_OPERATORS.includes(child.type)) {
+      op = child.type
+      continue
+    }
+    if (target.length == 0) {
+      target.push(redirectTarget(walk, node, child, scope))
+      continue
+    }
+    fail Refusal { reason: "a redirect is followed by additional words whose argument position is ambiguous; move arguments before the redirect, or approve", nodeType: node.type }
+  }
+  if (op == "" || target.length == 0) {
+    fail Refusal { reason: "unrecognised redirect shape", nodeType: node.type }
+  }
+  return fd < 0 ? { op, target: target[0] } : { op, target: target[0], fd }
+}
+
+function redirectTarget(mut walk: Walked, node: bashParser.TsNode, targetNode: bashParser.TsNode, scope: Map<string, string>): string uses random fails Refusal {
+  let loose: Operand = { glob: false }
+  if (targetNode.type == "word") {
+    if (targetNode.text.includes("*") || targetNode.text.includes("?") || targetNode.text.includes("~")) {
+      fail Refusal { reason: "the redirect target contains an unquoted path expansion; spell out the path, or approve", nodeType: node.type }
+    }
+    return argument(walk, targetNode, scope, loose, false)
+  }
+  if (targetNode.type == "number") {
+    if (targetNode.children.length > 0) {
+      fail Refusal { reason: nodeRefusal(targetNode.children[0]).reason, nodeType: targetNode.children[0].type }
+    }
+    return targetNode.text
+  }
+  if (targetNode.type == "raw_string" || targetNode.type == "string") {
+    return argument(walk, targetNode, scope, loose, false)
+  }
+  if (targetNode.type == "concatenation") {
+    const target = argument(walk, targetNode, scope, loose, false)
+    for (const part of targetNode.children) {
+      if (part.type == "word" && unquotedRedirectExpansion(part.text)) {
+        fail Refusal { reason: "the redirect target contains an unquoted path expansion; spell out the path, or approve", nodeType: node.type }
+      }
+    }
+    return target
+  }
+  fail Refusal { reason: nodeRefusal(targetNode).reason, nodeType: targetNode.type }
+}
+
+function assignment(mut walk: Walked, node: bashParser.TsNode, scope: Map<string, string>): Assignment uses random fails Refusal {
+  let nameNode: bashParser.TsNode[] = []
+  let append = false
+  let valueNode: bashParser.TsNode[] = []
+  let seenOp = false
+  for (const child of node.children) {
+    if (!seenOp && child.type == "variable_name" && nameNode.length == 0) {
+      nameNode.push(child)
+    } else if (!seenOp && (child.type == "=" || child.type == "+=")) {
+      append = child.type == "+="
+      seenOp = true
+    } else if (!seenOp) {
+      fail Refusal { reason: nodeRefusal(child).reason, nodeType: child.type }
+    } else {
+      if (child.type == "ERROR") {
+        fail Refusal { reason: nodeRefusal(child).reason, nodeType: child.type }
+      }
+      valueNode = [child]
+    }
+  }
+  if (nameNode.length == 0) {
+    fail Refusal { reason: "variable assignment has no name", nodeType: node.type }
+  }
+  const name = nameNode[0].text
+  if (!regex.test(IDENTIFIER_RE, name)) {
+    fail Refusal { reason: `assignment name ${json.stringify(name)} is not a valid shell identifier`, nodeType: node.type }
+  }
+  let value = ""
+  let loose: Operand = { glob: false }
+  if (valueNode.length > 0) {
+    const given = valueNode[0]
+    if (given.type == "command_substitution") {
+      const printed = heredocPrinting(given)
+      if (printed != null) {
+        value = printed
+      } else {
+        exactCommands.substitution(walk, given, scope)
+        value = UNKNOWN_SUBSTITUTION
+      }
+    } else if (given.type == "arithmetic_expansion") {
+      validateArithmetic(given, scope)
+      value = UNKNOWN_INTEGER
+    } else if (given.type == "simple_expansion" || plainExpansion(given)) {
+      value = reference(given, scope, true, loose, false).value
+    } else {
+      value = argument(walk, given, scope, loose, false)
+    }
+  }
+  if (regex.test(LOOKUP_VARIABLE, name)) {
+    fail Refusal { reason: `assignment to ${name} changes shell lookup, path expansion or startup code; run without that assignment, or approve`, nodeType: node.type }
+  }
+  if (name == "IFS") {
+    fail Refusal { reason: "assignment to IFS cannot be analyzed safely", nodeType: node.type }
+  }
+  if (name == "PS4") {
+    if (append) {
+      fail Refusal { reason: "appending to PS4 cannot be analyzed safely", nodeType: node.type }
+    }
+    if (!isKnown(value)) {
+      fail Refusal { reason: "PS4 value derived at runtime cannot be analyzed safely", nodeType: node.type }
+    }
+    if (!regex.test(PS4_SAFE_RE, withoutPs4References(value))) {
+      fail Refusal { reason: "PS4 value contains characters outside the safe trace-prefix set", nodeType: node.type }
+    }
+  }
+  if (value.includes("~")) {
+    fail Refusal { reason: "assignment value contains ~, which the shell may expand at assignment time", nodeType: node.type }
+  }
+  return { name, value, append }
+}

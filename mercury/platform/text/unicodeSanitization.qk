@@ -41,3 +41,41 @@ function recursivelySanitizeUnicode(value: json.Value): json.Value fails DidNotC
   }
   return value
 }
+
+function hexWord(code: int): string {
+  const digits = "0123456789ABCDEF"
+  let out = ""
+  let value = code
+  while (value > 0) {
+    out = digits[value % 16] + out
+    value = value / 16
+  }
+  while (out.length < 4) {
+    out = `0${out}`
+  }
+  return out
+}
+
+function firstCodeIn(command: string, ranges: int[]): int {
+  for (const ch of command) {
+    const code = ch.codePointAt(0)
+    for (let i = 0; i + 1 < ranges.length; i += 2) {
+      if (code >= ranges[i] && code <= ranges[i + 1]) {
+        return code
+      }
+    }
+  }
+  return -1
+}
+
+function hiddenCommandCharacterReason(command: string, includeCodePoint: bool): string | null {
+  const checks: string[] = ["Contains control characters", "Contains invisible Unicode whitespace characters", "Contains invisible Unicode direction or zero-width characters"]
+  const classes: int[][] = [[0, 8, 11, 31, 127, 159], [160, 160, 5760, 5760, 8192, 8203, 8232, 8233, 8239, 8239, 8287, 8287, 12288, 12288, 65279, 65279], [8204, 8207, 8234, 8238, 8288, 8297]]
+  for (let index = 0; index < checks.length; index += 1) {
+    const code = firstCodeIn(command, classes[index])
+    if (code >= 0) {
+      return includeCodePoint ? `${checks[index]} (U+${hexWord(code)})` : checks[index]
+    }
+  }
+  return null
+}
