@@ -95,7 +95,7 @@ function startSignIn(mut l: Logins, id: string) uses files, shell, screen, netwo
   l.flow = loginsFlowLines.signinFlow(id)
 }
 
-function settleSignIn(mut l: Logins, now: int) uses files, shell, clock, secrets {
+function settleSignIn(mut l: Logins, now: int) uses files, screen, shell, clock, random, secrets {
   const flow = l.flow
   if (flow == null || flow.kind != "signin") {
     return

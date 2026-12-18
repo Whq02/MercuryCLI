@@ -388,7 +388,7 @@ function chatOf(chat: Listed, offered: logins.Offered): json.Value uses files, s
   return { kind: "map", map: m }
 }
 
-function directoryOf(profile: Profile, chats: Listed[], now: int): json.Value uses files, shell, clock, random, secrets {
+function directoryOf(profile: Profile, chats: Listed[], now: int): json.Value uses files, screen, shell, clock, random, secrets {
   let runs: logins.Runs[] = []
   for (const chat of chats) {
     const run = runsOf(chat)
