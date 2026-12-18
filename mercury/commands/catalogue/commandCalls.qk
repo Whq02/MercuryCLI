@@ -28,7 +28,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "advise": return adviseCommand.call(args, chatting)
     case "agents": return agentsCommand.call(command, chatting)
     case "appearance": return appearanceCommand.call()
-    case "audit": return auditCommand.call()
+    case "audit": return auditCommand.call(command, args, chatting)
     case "bootmenu": return bootmenuCommand.call(chatting)
     case "browse": return browseCommand.call()
     case "capabilities": return capabilitiesCommand.call(command)
