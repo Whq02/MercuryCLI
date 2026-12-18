@@ -42,12 +42,8 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           crew.spoken(session.crew, request.history)
           return 130
         }
-        if (partial.length > 0 && apiErrorRows.isContinuableStreamFaultText(fault.message)) {
-          if (streamFaultRecovered(request, session, state, partial, fault.message)) {
-            continue
-          }
-          crew.spoken(session.crew, request.history)
-          return 0
+        if (partial.length > 0 && apiErrorRows.isContinuableStreamFaultText(fault.message) && streamFaultRecovered(request, session, state, partial, fault.message)) {
+          continue
         }
         crew.failed(session.crew, fault.message)
         return 1
