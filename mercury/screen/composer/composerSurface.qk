@@ -1,6 +1,10 @@
 type Surface = { rows: string[], row: int, column: int }
 
+<<<<<<< Updated upstream
 type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float } | { kind: "capOffer", capOffer: CapOfferCard.State } | { kind: "slotOffer", slotOffer: SlotOfferCard.State } | { kind: "crashResume", crashResume: CrashResumeDialog.State }
+=======
+type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float } | { kind: "capOffer", capOffer: CapOfferCard.State } | { kind: "slotOffer", slotOffer: SlotOfferCard.State } | { kind: "worktreeExit", worktreeExit: WorktreeExitDialog.State }
+>>>>>>> Stashed changes
 
 type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action" | "order", text: string }
 
@@ -92,8 +96,15 @@ function press(open: Open, key: keys.Key, facts: useComposerState.Facts, columns
       const state = pressed.state
       return { surface: state == null ? null : { kind: "slotOffer", slotOffer: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order }
     }
+<<<<<<< Updated upstream
     case "crashResume":
       return CrashResumeDialog.press(open.crashResume, key, columns)
+=======
+    case "worktreeExit": {
+      const pressed = WorktreeExitDialog.press(open.worktreeExit, key, rows)
+      return { surface: { kind: "worktreeExit", worktreeExit: pressed[0] }, act: pressed[1] == "" ? "none" : "order", text: pressed[1] }
+    }
+>>>>>>> Stashed changes
   }
 }
 
@@ -117,7 +128,11 @@ function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed
       return inserted(MercuryFileOpen.picked(open.fileOpen, files(open.fileOpen.query.text, facts), index))
     case "contentSearch":
       return grepped(MercuryContentSearch.picked(open.contentSearch, MercuryContentSearch.held(open.contentSearch).matches, index))
+<<<<<<< Updated upstream
     case "rewind", "costThreshold", "capOffer", "slotOffer", "crashResume":
+=======
+    case "rewind", "costThreshold", "capOffer", "slotOffer", "worktreeExit":
+>>>>>>> Stashed changes
       return { surface: open, act: "none", text: "" }
   }
 }
@@ -159,5 +174,7 @@ function composerSurface(c: useComposerState.Composer, facts: useComposerState.F
       return { rows: CapOfferCard.CapOfferCard(open.capOffer, facts.system, columns, composer.exitNotice(c, facts.now)), row: -1, column: 0 }
     case "slotOffer":
       return { rows: SlotOfferCard.SlotOfferCard(open.slotOffer, facts.system, columns, composer.exitNotice(c, facts.now)), row: -1, column: 0 }
+    case "worktreeExit":
+      return { rows: WorktreeExitDialog.WorktreeExitDialog(open.worktreeExit, columns, facts.now, false), row: -1, column: 0 }
   }
 }
