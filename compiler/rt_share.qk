@@ -1,4 +1,11 @@
 function mark(ptr: int): int {
+  if (ptr != 0 && load(ptr + layout.SHAPE) == 0 && load(ptr + layout.SHARED) == 0) {
+    store(ptr + layout.SHAPE, heap() + layout.STRING_SHAPE)
+  }
+  return ptr
+}
+
+function pin(ptr: int): int {
   if (ptr != 0 && load(ptr + layout.SHARED) == 0) {
     store(ptr + layout.SHARED, 1)
   }

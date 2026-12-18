@@ -134,11 +134,13 @@ function mark(mut a: schema.Code, mut s: arm64.Stack) {
     return
   }
   const r = arm64.value(a, s, item, 0)
-  arm64.word(a, 0xb40000a0 | r)
+  arm64.word(a, 0xb40000e0 | r)
+  field(a, 0xf9400010, layout.SHAPE, r)
+  arm64.word(a, 0xb50000b0)
   field(a, 0xf9400010, layout.SHARED, r)
   arm64.word(a, 0xb5000070)
-  arm64.word(a, 0xd2800030)
-  field(a, 0xf9000010, layout.SHARED, r)
+  arm64.word(a, 0x91000390 | (layout.STRING_SHAPE << 10))
+  field(a, 0xf9000010, layout.SHAPE, r)
   arm64.hold(s, arm64.VALUE | (r << 4))
 }
 
