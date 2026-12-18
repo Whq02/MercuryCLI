@@ -141,7 +141,7 @@ function inside(mut t: schema.Tree, through: int) {
       if ((mark > lex.LC || mark == lex.ASSIGN || mark == lex.DOT) && pos < size && first[src.charCodeAt(pos)] > 0) {
         const next = src.charCodeAt(pos)
         let key = (c << 8) | next
-        if ((next == 61 && (c == 61 || c == 33) || c == next && (c == 46 || c == 42 || c == 60 || c == 62)) && pos + 1 < size && src.charCodeAt(pos + 1) == (c == 46 ? 46 : 61)) {
+        if ((next == 61 && (c == 61 || c == 33) || c == next && (c == 46 || c == 42 || c == 60 || c == 62 || c == 63 || c == 124 || c == 38)) && pos + 1 < size && src.charCodeAt(pos + 1) == (c == 46 ? 46 : 61)) {
           key = (key << 8) | (c == 46 ? 46 : 61)
         }
         const found = find(t, key, "")
@@ -283,9 +283,6 @@ function character(c: int, regex: bool, text: string): string {
   }
   if (c == 35) {
     return "remove the #: every field of a record is plain"
-  }
-  if (c == 126) {
-    return "write x ^ -1 for ~x"
   }
   return "remove the character " + text
 }

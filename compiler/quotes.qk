@@ -58,9 +58,9 @@ function escape(mut t: schema.Tree): string {
   const at = t.pos
   const c = t.src.charCodeAt(at + 1)
   t.pos += 2
-  const index = "\\\"'`$ntr0bf".indexOf(String.fromCharCode(c))
+  const index = "\\\"'`$ntr0bfv".indexOf(String.fromCharCode(c))
   if (index >= 0) {
-    return "\\\"'`$\n\t\r\0\x08\x0c"[index]
+    return "\\\"'`$\n\t\r\0\x08\x0c\x0b"[index]
   }
   let code = -1
   if (c == 120) {
@@ -84,7 +84,7 @@ function escape(mut t: schema.Tree): string {
   if (code >= 0 && (code < 0xd800 || (code > 0xdfff && code <= 0x10ffff))) {
     return utf8(code)
   }
-  stop(t, at, code < 0 ? "use one of \\n \\t \\r \\0 \\b \\f \\\\ \\\" \\' \\` \\$ \\xHH \\uHHHH \\u{hex}" : "write a code point from 0 to d7ff or e000 to 10ffff, or pair surrogates as in \\uD83D\\uDE00")
+  stop(t, at, code < 0 ? "use one of \\n \\t \\r \\0 \\b \\f \\v \\\\ \\\" \\' \\` \\$ \\xHH \\uHHHH \\u{hex}" : "write a code point from 0 to d7ff or e000 to 10ffff, or pair surrogates as in \\uD83D\\uDE00")
   return ""
 }
 
