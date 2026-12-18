@@ -11,9 +11,9 @@ type LineSplitter = { pieces: string[], size: int, skipping: bool, skipped: int,
 
 type Asked = { params: json.Value, id: int }
 
-type RequestHandler = (asked: Asked) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError | shell.NotStarted
+type RequestHandler = (asked: Asked) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError | shell.NotStarted | FileError
 
-type NotificationHandler = (params: json.Value) => void uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted
+type NotificationHandler = (params: json.Value) => void uses files, shell, screen, network, clock, random, secrets fails shell.NotStarted | FileError
 
 type Settled = { result: json.Value, error: wireErrors.RpcErrorShape | null, closed: string, frameWritten: bool }
 
