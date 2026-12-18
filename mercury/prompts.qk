@@ -3405,3 +3405,6 @@ function documentChooseSheet(names: string): string { return `Choose sheet: ${na
 function documentSheetNotFound(name: string): string { return `Worksheet not found: ${name}` }
 function mammothParagraphStyle(name: string, id: string): string { return `Unrecognised paragraph style: '${name}' (Style ID: ${id})` }
 function mammothRunStyle(name: string, id: string): string { return `Unrecognised run style: '${name}' (Style ID: ${id})` }
+const DOCUMENT_INSPECT_SOURCE_ONLY = "inspect requires source and does not write an output"
+const DOCUMENT_DOCX_PAGINATION = "DOCX page count depends on layout; explicit page breaks are counted separately"
+function documentUnsupportedInspect(format: string): string { return `Unsupported inspect format: ${format}` }
