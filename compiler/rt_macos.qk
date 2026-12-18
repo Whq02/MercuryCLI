@@ -1645,8 +1645,8 @@ function signal(h: int, pid: int, number: int): int {
 }
 
 function signalled(h: int): int {
-  const cell = rt_heap.alloc(h, 144)
-  for (let at = 0; at < 144; at += 8) {
+  const cell = rt_heap.alloc(h, 256)
+  for (let at = 0; at < 256; at += 8) {
     store(cell + at, 0)
   }
   let queue = load(h + layout.ASKED) - 1
@@ -1655,26 +1655,34 @@ function signalled(h: int): int {
     if (queue < 0) {
       return rt_heap.freed(h, cell, 0)
     }
-    store(cell + 112, 1)
-    let signals = 0x0f0201
+    store(cell + 208, 1)
+    let signals = 0x1615120f0201
     let at = 0
     while (signals != 0) {
-      syscall(46, signals & 0xff, cell + 112, 0, 0, 0, 0)
+      syscall(46, signals & 0xff, cell + 208, 0, 0, 0, 0)
       store(cell + at, signals & 0xff)
       store(cell + at + 8, 0x1fffa)
       signals = signals >> 8
       at += 32
     }
-    syscall(363, queue, cell, 3, 0, 0, 0)
+    syscall(363, queue, cell, 6, 0, 0, 0)
     store(h + layout.ASKED, queue + 1)
     store(cell + 8, 0)
   }
-  const got = syscall(363, queue, 0, 0, cell, 1, cell + 96)
+  const got = syscall(363, queue, 0, 0, cell, 1, cell + 232)
   if (got == -9) {
     store(h + layout.ASKED, 0)
     return rt_heap.freed(h, cell, signalled(h))
   }
   return rt_heap.freed(h, cell, got > 0 ? load(cell) : 0)
+}
+
+function pausing(number: int): bool {
+  return number == 18 || number == 21 || number == 22
+}
+
+function suspend(h: int, number: int): int {
+  return syscall(37, syscall(20, 0, 0, 0, 0, 0, 0), number, 1, 0, 0, 0)
 }
 
 function unheed(h: int) {
@@ -1683,9 +1691,11 @@ function unheed(h: int) {
     store(act, 0)
     store(act + 8, 0)
     store(act + 16, 0)
-    syscall(46, 1, act, 0, 0, 0, 0)
-    syscall(46, 2, act, 0, 0, 0, 0)
-    syscall(46, 15, act, 0, 0, 0, 0)
+    let signals = 0x1615120f0201
+    while (signals != 0) {
+      syscall(46, signals & 0xff, act, 0, 0, 0, 0)
+      signals = signals >> 8
+    }
   }
 }
 
