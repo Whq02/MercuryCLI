@@ -254,6 +254,14 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   if (compatChatCallModel.cacheFieldRefused(target, asked, reply)) {
     reply = compatChatCallModel.observed(target, readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road, tries), clock.now(), asked.tools)
   }
+  if (target.family == "gemini") {
+    let step = geminiCallModel.planStep(target, sent.request, reply, geminiCallModel.planBegun(started))
+    while (step.again) {
+      const again = compatChatCallModel.observed(target, readStream.attempt(target, geminiCallModel.preparedWith(target, sent.request, step.state.plainTools), show, account, typed, road, tries), clock.now(), asked.tools)
+      step = geminiCallModel.planStep(target, sent.request, again, step.state)
+    }
+    reply = step.reply
+  }
   streamEvents.observeStreamEnd(sent.cacheRequest, reply, sent.turnOwning, sent.prefixKey)
   const faulted = reply.fault
   if (faulted != null && target.wire != "anthropic" && reply.usage.input < 0 && reply.usage.output < 0 && (reply.parts.length > 0 || reply.stop != "")) {

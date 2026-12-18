@@ -29,8 +29,12 @@ type Stream = {
   connectwire: connectwire.Stream,
   kirowire: kirowire.Stream,
   duowire: duowire.Stream,
-  dump: wireDumpReader.WireReader | null
+  dump: wireDumpReader.WireReader | null,
+  again: Again | null,
+  via: int
 }
+
+type Again = { headers: Map<string, string>, payload: string, limitMs: int, rest: string[] }
 
 type Windows = { firstByteMs: int, quietMs: int, idleMs: int }
 
@@ -85,7 +89,9 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     connectwire: connectwire.start(),
     kirowire: kirowire.start(),
     duowire: duowire.start(),
-    dump: null
+    dump: null,
+    again: null,
+    via: 0
   }
   let request = r
   request.model = target.model
@@ -201,13 +207,40 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     for (const [name, value] of slotHeaders) {
       joined.set(name, value)
     }
-    if (at.plain) {
-      s.loop = at.host == "127.0.0.1" ? loophttp.request(at.port, "POST", at.path, joined, payload, limitMs) : loophttp.reach(at.host, at.port, "POST", at.path, joined, payload, limitMs)
-    } else {
-      s.tls = at.port == 443 ? secureio.request(at.host, "POST", at.path, joined, payload, limitMs) : secureio.requestAt(at.host, at.port, "POST", at.path, joined, payload, limitMs)
+    send(s, at, joined, payload, limitMs)
+    const failover = target.failover ?? []
+    if (failover.length > 0) {
+      s.again = { headers: joined, payload, limitMs, rest: failover }
     }
   }
   return s
+}
+
+function send(mut s: Stream, at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int) uses clock, network {
+  if (at.plain) {
+    s.loop = at.host == "127.0.0.1" ? loophttp.request(at.port, "POST", at.path, headers, payload, limitMs) : loophttp.reach(at.host, at.port, "POST", at.path, headers, payload, limitMs)
+  } else {
+    s.tls = at.port == 443 ? secureio.request(at.host, "POST", at.path, headers, payload, limitMs) : secureio.requestAt(at.host, at.port, "POST", at.path, headers, payload, limitMs)
+  }
+}
+
+function failsOver(mut s: Stream, code: int) : bool uses clock, network, random {
+  const again = s.again
+  if (again == null || again.rest.length == 0 || !(code == 0 || code == 408 || code == 429 || code >= 500)) {
+    return false
+  }
+  const at = route.address(again.rest[0])
+  if (at == null) {
+    return false
+  }
+  shut(s)
+  s.tls = null
+  s.loop = null
+  s.again = { ...again, rest: again.rest.slice(1) }
+  s.via += 1
+  s.head = false
+  send(s, at, again.headers, again.payload, again.limitMs)
+  return true
 }
 
 function kept(history: dialog.Turn[], target: route.Target): dialog.Turn[] {
@@ -288,6 +321,9 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
       s.dump = tapped
     }
     const fault = wirefault.http(p.code, p.retry, clock.now())
+    if (fault != null && failsOver(s, p.code)) {
+      return []
+    }
     if (fault != null) {
       return stop(s, refusal(s, p, fault))
     }
@@ -304,6 +340,9 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   if (s.head && !s.heard && s.size < 0 && (p.body.length > 0 || p.messages.length > 0)) {
     s.heard = true
     quieten(s, s.idleMs)
+  }
+  if (!s.head && p.done && p.error != "" && p.fault != "timeout" && failsOver(s, 0)) {
+    return []
   }
   let out = deliver(s, p)
   if (p.done && !s.done) {
@@ -580,6 +619,7 @@ function finish(mut s: Stream): dialog.Reply uses clock, network, random {
   }
   reply.parts = parts
   reply.headers = s.headers
+  reply.via = s.via
   return reply
 }
 

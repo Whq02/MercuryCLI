@@ -1,4 +1,4 @@
-type Target = { family: string, wire: string, host: string, port: int, path: string, model: string, auth: string, variant: string, plain?: bool, endpoint?: string, account?: string }
+type Target = { family: string, wire: string, host: string, port: int, path: string, model: string, auth: string, variant: string, plain?: bool, endpoint?: string, account?: string, failover?: string[] }
 
 type Choice = { known: bool, target: Target | null }
 
