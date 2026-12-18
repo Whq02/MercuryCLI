@@ -1,0 +1,831 @@
+type Image = { width: int, height: int, rgba: string }
+
+type BadImage = { reason: string }
+
+type Decoder = { data: string, at: int, bits: int, count: int, run: int, bad: string, width: int, height: int, progressive: bool, parts: int, ids: int[], across: int[], down: int[], tables: int[], starts: int[], widest: int, tallest: int, wide: int, tall: int, quant: int[], fast: int[], least: int[], last: int[], first: int[], values: int[], restart: int, before: int[], planes: int[], coefficients: int[], work: int[], adobe: int, jfif: bool }
+
+type Writer = { out: int[], bits: int, count: int }
+
+const UNZIG = [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63]
+const QUANT = [16, 11, 12, 14, 12, 10, 16, 14, 13, 14, 18, 17, 16, 19, 24, 40, 26, 24, 22, 22, 24, 49, 35, 37, 29, 40, 58, 51, 61, 60, 57, 51, 56, 55, 64, 72, 92, 78, 64, 68, 87, 69, 55, 56, 80, 109, 81, 87, 95, 98, 103, 104, 103, 62, 77, 113, 121, 112, 100, 120, 92, 101, 103, 99, 17, 18, 18, 24, 21, 24, 47, 26, 26, 47, 99, 66, 56, 66, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99]
+const DC_LUMA_COUNTS = [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+const DC_LUMA_VALUES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+const AC_LUMA_COUNTS = [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 125]
+const AC_LUMA_VALUES = [1, 2, 3, 0, 4, 17, 5, 18, 33, 49, 65, 6, 19, 81, 97, 7, 34, 113, 20, 50, 129, 145, 161, 8, 35, 66, 177, 193, 21, 82, 209, 240, 36, 51, 98, 114, 130, 9, 10, 22, 23, 24, 25, 26, 37, 38, 39, 40, 41, 42, 52, 53, 54, 55, 56, 57, 58, 67, 68, 69, 70, 71, 72, 73, 74, 83, 84, 85, 86, 87, 88, 89, 90, 99, 100, 101, 102, 103, 104, 105, 106, 115, 116, 117, 118, 119, 120, 121, 122, 131, 132, 133, 134, 135, 136, 137, 138, 146, 147, 148, 149, 150, 151, 152, 153, 154, 162, 163, 164, 165, 166, 167, 168, 169, 170, 178, 179, 180, 181, 182, 183, 184, 185, 186, 194, 195, 196, 197, 198, 199, 200, 201, 202, 210, 211, 212, 213, 214, 215, 216, 217, 218, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250]
+const DC_CHROMA_COUNTS = [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0]
+const DC_CHROMA_VALUES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+const AC_CHROMA_COUNTS = [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119]
+const AC_CHROMA_VALUES = [0, 1, 2, 3, 17, 4, 5, 33, 49, 6, 18, 65, 81, 7, 97, 113, 19, 34, 50, 129, 8, 20, 66, 145, 161, 177, 193, 9, 35, 51, 82, 240, 21, 98, 114, 209, 10, 22, 36, 52, 225, 37, 241, 23, 24, 25, 26, 38, 39, 40, 41, 42, 53, 54, 55, 56, 57, 58, 67, 68, 69, 70, 71, 72, 73, 74, 83, 84, 85, 86, 87, 88, 89, 90, 99, 100, 101, 102, 103, 104, 105, 106, 115, 116, 117, 118, 119, 120, 121, 122, 130, 131, 132, 133, 134, 135, 136, 137, 138, 146, 147, 148, 149, 150, 151, 152, 153, 154, 162, 163, 164, 165, 166, 167, 168, 169, 170, 178, 179, 180, 181, 182, 183, 184, 185, 186, 194, 195, 196, 197, 198, 199, 200, 201, 202, 210, 211, 212, 213, 214, 215, 216, 217, 218, 226, 227, 228, 229, 230, 231, 232, 233, 234, 242, 243, 244, 245, 246, 247, 248, 249, 250]
+
+function decode(data: string): Image fails BadImage {
+  if (data.length < 4 || data.charCodeAt(0) != 255 || data.charCodeAt(1) != 216) {
+    fail BadImage { reason: "not a JPEG" }
+  }
+  let d: Decoder = { data, at: 2, bits: 0, count: 0, run: 0, bad: "", width: 0, height: 0, progressive: false, parts: 0, ids: [], across: [], down: [], tables: [], starts: [], widest: 1, tallest: 1, wide: 0, tall: 0, quant: repeat(0, 256), fast: repeat(0, 4096), least: repeat(0, 136), last: repeat(-1, 136), first: repeat(0, 136), values: repeat(0, 2048), restart: 0, before: repeat(0, 4), planes: [], coefficients: repeat(0, 64), work: repeat(0, 64), adobe: -1, jfif: false }
+  let ended = false
+  while (!ended && d.bad == "") {
+    const marker = next(d)
+    if (marker < 0 || marker == 0xd9) {
+      ended = true
+    } else if (marker == 0xc0 || marker == 0xc1 || marker == 0xc2) {
+      frame(d, marker == 0xc2)
+    } else if (marker == 0xc4) {
+      codes(d)
+    } else if (marker == 0xdb) {
+      quantizers(d)
+    } else if (marker == 0xda) {
+      scan(d)
+    } else if (marker == 0xdd || marker == 0xe0 || marker == 0xee) {
+      noted(d, marker)
+    } else if (marker >= 0xc3 && marker <= 0xcf && marker != 0xc8) {
+      d.bad = "a kind of JPEG this reader does not know"
+    } else if (marker < 0xd0 || marker > 0xd7) {
+      d.at += segment(d)
+    }
+  }
+  if (d.bad != "") {
+    fail BadImage { reason: d.bad }
+  }
+  if (d.parts == 0) {
+    fail BadImage { reason: "no picture in it" }
+  }
+  if (d.progressive) {
+    finish(d)
+  }
+  return { width: d.width, height: d.height, rgba: pixels(d) }
+}
+
+function next(mut d: Decoder): int {
+  while (d.at + 1 < d.data.length) {
+    if (d.data.charCodeAt(d.at) == 255) {
+      const marker = d.data.charCodeAt(d.at + 1)
+      if (marker != 0 && marker != 255) {
+        d.at += 2
+        return marker
+      }
+    }
+    d.at += 1
+  }
+  d.at = d.data.length
+  return -1
+}
+
+function pair(data: string, at: int): int {
+  return data.charCodeAt(at) << 8 | data.charCodeAt(at + 1)
+}
+
+function segment(mut d: Decoder): int {
+  const size = d.at + 2 <= d.data.length ? pair(d.data, d.at) - 2 : -1
+  if (size < 0 || d.at + 2 + size > d.data.length) {
+    d.bad = "it ends inside a segment"
+    return 0
+  }
+  d.at += 2
+  return size
+}
+
+function frame(mut d: Decoder, progressive: bool) {
+  const size = segment(d)
+  const p = d.at
+  d.at += size
+  if (size < 6 || d.parts != 0) {
+    d.bad = d.bad == "" ? "a frame header out of place" : d.bad
+    return
+  }
+  const parts = d.data.charCodeAt(p + 5)
+  d.height = pair(d.data, p + 1)
+  d.width = pair(d.data, p + 3)
+  if (d.data.charCodeAt(p) != 8 || (parts != 1 && parts != 3 && parts != 4) || size < 6 + parts * 3 || d.width == 0 || d.height == 0) {
+    d.bad = "a kind of JPEG this reader does not know"
+    return
+  }
+  for (let i = 0; i < parts; i += 1) {
+    const sampling = d.data.charCodeAt(p + 7 + i * 3)
+    const h = parts == 1 ? 1 : sampling >> 4
+    const v = parts == 1 ? 1 : sampling & 15
+    const table = d.data.charCodeAt(p + 8 + i * 3)
+    if (h < 1 || h > 4 || v < 1 || v > 4 || table > 3) {
+      d.bad = "a frame header it cannot use"
+      return
+    }
+    d.ids.push(d.data.charCodeAt(p + 6 + i * 3))
+    d.across.push(h)
+    d.down.push(v)
+    d.tables.push(table)
+    d.widest = h > d.widest ? h : d.widest
+    d.tallest = v > d.tallest ? v : d.tallest
+  }
+  d.wide = (d.width + 8 * d.widest - 1) / (8 * d.widest)
+  d.tall = (d.height + 8 * d.tallest - 1) / (8 * d.tallest)
+  let total = 0
+  for (let i = 0; i < parts; i += 1) {
+    d.starts.push(total)
+    total += d.wide * d.across[i] * d.tall * d.down[i] * 64
+  }
+  d.planes = repeat(0, total)
+  if (progressive) {
+    d.coefficients = repeat(0, total)
+  }
+  d.progressive = progressive
+  d.parts = parts
+}
+
+function codes(mut d: Decoder) {
+  const size = segment(d)
+  let p = d.at
+  const end = p + size
+  d.at = end
+  while (p + 17 <= end) {
+    const head = d.data.charCodeAt(p)
+    const table = (head >> 4) * 4 + (head & 15)
+    let total = 0
+    for (let i = 1; i <= 16; i += 1) {
+      total += d.data.charCodeAt(p + i)
+    }
+    if (head >> 4 > 1 || (head & 15) > 3 || total > 256 || p + 17 + total > end) {
+      d.bad = "a code table it cannot use"
+      return
+    }
+    for (let i = 0; i < 512; i += 1) {
+      d.fast[table * 512 + i] = 0
+    }
+    let code = 0
+    let k = 0
+    for (let length = 1; length <= 16; length += 1) {
+      const count = d.data.charCodeAt(p + length)
+      if (code + count > 1 << length) {
+        d.bad = "a code table it cannot use"
+        return
+      }
+      d.first[table * 17 + length] = k
+      d.least[table * 17 + length] = code
+      for (let j = 0; j < count; j += 1) {
+        const value = d.data.charCodeAt(p + 17 + k)
+        d.values[table * 256 + k] = value
+        if (length <= 9) {
+          const from = table * 512 + (code << (9 - length))
+          for (let x = 0; x < 1 << (9 - length); x += 1) {
+            d.fast[from + x] = length << 8 | value
+          }
+        }
+        code += 1
+        k += 1
+      }
+      d.last[table * 17 + length] = count == 0 ? -1 : code - 1
+      code = code << 1
+    }
+    p += 17 + total
+  }
+}
+
+function quantizers(mut d: Decoder) {
+  const size = segment(d)
+  let p = d.at
+  const end = p + size
+  d.at = end
+  while (p < end) {
+    const head = d.data.charCodeAt(p)
+    const wide = head >> 4
+    const table = head & 15
+    if (wide > 1 || table > 3 || p + 1 + 64 * (wide + 1) > end) {
+      d.bad = "a quantizer table it cannot use"
+      return
+    }
+    for (let i = 0; i < 64; i += 1) {
+      d.quant[table * 64 + i] = wide == 0 ? d.data.charCodeAt(p + 1 + i) : pair(d.data, p + 1 + i * 2)
+    }
+    p += 1 + 64 * (wide + 1)
+  }
+}
+
+function noted(mut d: Decoder, marker: int) {
+  const size = segment(d)
+  const p = d.at
+  d.at += size
+  if (marker == 0xdd && size >= 2) {
+    d.restart = pair(d.data, p)
+  } else if (marker == 0xe0 && size >= 5 && d.data.slice(p, p + 5) == "JFIF\0") {
+    d.jfif = true
+  } else if (marker == 0xee && size >= 12 && d.data.slice(p, p + 5) == "Adobe") {
+    d.adobe = d.data.charCodeAt(p + 11)
+  }
+}
+
+function scan(mut d: Decoder) {
+  const size = segment(d)
+  const p = d.at
+  d.at += size
+  const count = size > 0 ? d.data.charCodeAt(p) : 0
+  if (d.parts == 0 || count < 1 || count > d.parts || size < 4 + count * 2) {
+    d.bad = d.bad == "" ? "a scan header out of place" : d.bad
+    return
+  }
+  let parts: int[] = []
+  let direct: int[] = []
+  let rest: int[] = []
+  for (let i = 0; i < count; i += 1) {
+    const id = d.data.charCodeAt(p + 1 + i * 2)
+    const tables = d.data.charCodeAt(p + 2 + i * 2)
+    let found = -1
+    for (let c = 0; c < d.parts; c += 1) {
+      if (d.ids[c] == id) {
+        found = c
+      }
+    }
+    if (found < 0 || tables >> 4 > 3 || (tables & 15) > 3) {
+      d.bad = "a scan header it cannot use"
+      return
+    }
+    parts.push(found)
+    direct.push(tables >> 4)
+    rest.push(4 + (tables & 15))
+  }
+  let from = 0
+  let to = 63
+  let high = 0
+  let low = 0
+  if (d.progressive) {
+    from = d.data.charCodeAt(p + 1 + count * 2)
+    to = d.data.charCodeAt(p + 2 + count * 2)
+    high = d.data.charCodeAt(p + 3 + count * 2) >> 4
+    low = d.data.charCodeAt(p + 3 + count * 2) & 15
+    if (from > to || to > 63 || (from == 0 && to != 0) || (from != 0 && count != 1)) {
+      d.bad = "a scan header it cannot use"
+      return
+    }
+  }
+  resume(d)
+  let done = 0
+  if (count == 1) {
+    const c = parts[0]
+    const columns = ((d.width * d.across[c] + d.widest - 1) / d.widest + 7) / 8
+    const rows = ((d.height * d.down[c] + d.tallest - 1) / d.tallest + 7) / 8
+    for (let by = 0; by < rows && d.bad == ""; by += 1) {
+      for (let bx = 0; bx < columns; bx += 1) {
+        if (d.restart > 0 && done > 0 && done % d.restart == 0) {
+          restarted(d)
+        }
+        unit(d, c, bx, by, direct[0], rest[0], from, to, high, low)
+        done += 1
+      }
+    }
+    return
+  }
+  for (let my = 0; my < d.tall && d.bad == ""; my += 1) {
+    for (let mx = 0; mx < d.wide; mx += 1) {
+      if (d.restart > 0 && done > 0 && done % d.restart == 0) {
+        restarted(d)
+      }
+      for (let i = 0; i < count; i += 1) {
+        const c = parts[i]
+        const h = d.across[c]
+        const v = d.down[c]
+        for (let j = 0; j < h * v; j += 1) {
+          unit(d, c, h * mx + j % h, v * my + j / h, direct[i], rest[i], from, to, high, low)
+        }
+      }
+      done += 1
+    }
+  }
+}
+
+function resume(mut d: Decoder) {
+  d.bits = 0
+  d.count = 0
+  d.run = 0
+  for (let i = 0; i < 4; i += 1) {
+    d.before[i] = 0
+  }
+}
+
+function restarted(mut d: Decoder) {
+  resume(d)
+  let at = d.at
+  while (at + 1 < d.data.length) {
+    if (d.data.charCodeAt(at) == 255) {
+      const marker = d.data.charCodeAt(at + 1)
+      if (marker >= 0xd0 && marker <= 0xd7) {
+        d.at = at + 2
+        return
+      }
+      if (marker != 0 && marker != 255) {
+        return
+      }
+    }
+    at += 1
+  }
+}
+
+function unit(mut d: Decoder, c: int, bx: int, by: int, direct: int, rest: int, from: int, to: int, high: int, low: int) {
+  const base = d.progressive ? d.starts[c] + (by * d.wide * d.across[c] + bx) * 64 : 0
+  if (high != 0) {
+    refine(d, base, rest, from, to, 1 << low)
+    return
+  }
+  if (!d.progressive) {
+    for (let i = 0; i < 64; i += 1) {
+      d.coefficients[i] = 0
+    }
+  }
+  let zig = from
+  if (zig == 0) {
+    zig = 1
+    const size = symbol(d, direct)
+    if (size > 16) {
+      d.bad = "a number too large for it"
+      return
+    }
+    d.before[c] += extend(d, size)
+    d.coefficients[base] = d.before[c] << low
+  }
+  if (zig <= to && d.run > 0) {
+    d.run -= 1
+  } else {
+    while (zig <= to) {
+      const value = symbol(d, rest)
+      const zeros = value >> 4
+      const size = value & 15
+      if (size != 0) {
+        zig += zeros
+        if (zig > to) {
+          break
+        }
+        d.coefficients[base + UNZIG[zig]] = extend(d, size) << low
+      } else if (zeros == 15) {
+        zig += 15
+      } else {
+        d.run = (1 << zeros) - 1
+        if (zeros != 0) {
+          d.run += take(d, zeros)
+        }
+        break
+      }
+      zig += 1
+    }
+  }
+  if (!d.progressive) {
+    rebuild(d, 0, c, bx, by)
+  }
+}
+
+function refine(mut d: Decoder, base: int, table: int, from: int, to: int, delta: int) {
+  if (from == 0) {
+    if (take(d, 1) == 1) {
+      d.coefficients[base] = d.coefficients[base] | delta
+    }
+    return
+  }
+  let zig = from
+  if (d.run == 0) {
+    while (zig <= to) {
+      const value = symbol(d, table)
+      const zeros = value >> 4
+      const size = value & 15
+      let fresh = 0
+      if (size == 1) {
+        fresh = take(d, 1) == 1 ? delta : 0 - delta
+      } else if (size != 0) {
+        d.bad = "a code out of place"
+        return
+      } else if (zeros != 15) {
+        d.run = 1 << zeros
+        if (zeros != 0) {
+          d.run += take(d, zeros)
+        }
+        break
+      }
+      zig = skip(d, base, zig, to, zeros, delta)
+      if (zig > to) {
+        break
+      }
+      if (fresh != 0) {
+        d.coefficients[base + UNZIG[zig]] = fresh
+      }
+      zig += 1
+    }
+  }
+  if (d.run > 0) {
+    d.run -= 1
+    skip(d, base, zig, to, -1, delta)
+  }
+}
+
+function skip(mut d: Decoder, base: int, start: int, to: int, zeros: int, delta: int): int {
+  let zig = start
+  let left = zeros
+  while (zig <= to) {
+    const at = base + UNZIG[zig]
+    const now = d.coefficients[at]
+    if (now == 0) {
+      if (left == 0) {
+        return zig
+      }
+      left -= 1
+    } else if (take(d, 1) == 1) {
+      d.coefficients[at] = now > 0 ? now + delta : now - delta
+    }
+    zig += 1
+  }
+  return zig
+}
+
+function fill(mut d: Decoder) {
+  while (d.count <= 48) {
+    let value = 0
+    if (d.at < d.data.length) {
+      value = d.data.charCodeAt(d.at)
+      if (value != 255) {
+        d.at += 1
+      } else if (d.at + 1 < d.data.length && d.data.charCodeAt(d.at + 1) == 0) {
+        d.at += 2
+      } else {
+        value = 0
+      }
+    }
+    d.bits = d.bits << 8 | value
+    d.count += 8
+  }
+}
+
+function take(mut d: Decoder, n: int): int {
+  if (d.count < n) {
+    fill(d)
+  }
+  d.count -= n
+  return d.bits >> d.count & ((1 << n) - 1)
+}
+
+function symbol(mut d: Decoder, table: int): int {
+  if (d.count < 16) {
+    fill(d)
+  }
+  const look = d.bits >> (d.count - 16) & 0xffff
+  const entry = d.fast[table * 512 + (look >> 7)]
+  if (entry != 0) {
+    d.count -= entry >> 8
+    return entry & 255
+  }
+  for (let size = 10; size <= 16; size += 1) {
+    const code = look >> (16 - size)
+    if (code <= d.last[table * 17 + size]) {
+      d.count -= size
+      return d.values[table * 256 + d.first[table * 17 + size] + code - d.least[table * 17 + size]]
+    }
+  }
+  d.bad = "a code no table has"
+  return 0
+}
+
+function extend(mut d: Decoder, size: int): int {
+  if (size == 0) {
+    return 0
+  }
+  const value = take(d, size)
+  return value < 1 << (size - 1) ? value - (1 << size) + 1 : value
+}
+
+function rebuild(mut d: Decoder, base: int, c: int, bx: int, by: int) {
+  const table = d.tables[c] * 64
+  for (let zig = 0; zig < 64; zig += 1) {
+    const at = UNZIG[zig]
+    d.work[at] = d.coefficients[base + at] * d.quant[table + zig]
+  }
+  for (let i = 0; i < 8; i += 1) {
+    inverse(d, i, 8, 11)
+  }
+  for (let i = 0; i < 64; i += 8) {
+    inverse(d, i, 1, 18)
+  }
+  const stride = d.wide * d.across[c] * 8
+  const to = d.starts[c] + by * 8 * stride + bx * 8
+  for (let y = 0; y < 8; y += 1) {
+    for (let x = 0; x < 8; x += 1) {
+      const value = d.work[y * 8 + x] + 128
+      d.planes[to + y * stride + x] = value < 0 ? 0 : value > 255 ? 255 : value
+    }
+  }
+}
+
+function inverse(mut d: Decoder, at: int, step: int, shift: int) {
+  const a0 = d.work[at]
+  const a1 = d.work[at + step]
+  const a2 = d.work[at + step * 2]
+  const a3 = d.work[at + step * 3]
+  const a4 = d.work[at + step * 4]
+  const a5 = d.work[at + step * 5]
+  const a6 = d.work[at + step * 6]
+  const a7 = d.work[at + step * 7]
+  const half = 1 << (shift - 1)
+  if (a1 == 0 && a2 == 0 && a3 == 0 && a4 == 0 && a5 == 0 && a6 == 0 && a7 == 0) {
+    const flat = ((a0 << 13) + half) >> shift
+    for (let k = 0; k < 8; k += 1) {
+      d.work[at + step * k] = flat
+    }
+    return
+  }
+  const z = (a2 + a6) * 4433
+  const e2 = z - a6 * 15137
+  const e3 = z + a2 * 6270
+  const e0 = (a0 + a4) << 13
+  const e1 = (a0 - a4) << 13
+  const t10 = e0 + e3
+  const t13 = e0 - e3
+  const t11 = e1 + e2
+  const t12 = e1 - e2
+  const z5 = (a7 + a3 + a5 + a1) * 9633
+  const z1 = (a7 + a1) * -7373
+  const z2 = (a5 + a3) * -20995
+  const z3 = (a7 + a3) * -16069 + z5
+  const z4 = (a5 + a1) * -3196 + z5
+  const o0 = a7 * 2446 + z1 + z3
+  const o1 = a5 * 16819 + z2 + z4
+  const o2 = a3 * 25172 + z2 + z3
+  const o3 = a1 * 12299 + z1 + z4
+  d.work[at] = (t10 + o3 + half) >> shift
+  d.work[at + step * 7] = (t10 - o3 + half) >> shift
+  d.work[at + step] = (t11 + o2 + half) >> shift
+  d.work[at + step * 6] = (t11 - o2 + half) >> shift
+  d.work[at + step * 2] = (t12 + o1 + half) >> shift
+  d.work[at + step * 5] = (t12 - o1 + half) >> shift
+  d.work[at + step * 3] = (t13 + o0 + half) >> shift
+  d.work[at + step * 4] = (t13 - o0 + half) >> shift
+}
+
+function finish(mut d: Decoder) {
+  for (let c = 0; c < d.parts; c += 1) {
+    const across = d.wide * d.across[c]
+    const down = d.tall * d.down[c]
+    for (let by = 0; by < down; by += 1) {
+      for (let bx = 0; bx < across; bx += 1) {
+        rebuild(d, d.starts[c] + (by * across + bx) * 64, c, bx, by)
+      }
+    }
+  }
+}
+
+function pixels(d: Decoder): string {
+  const plain = d.parts == 3 && !d.jfif && (d.adobe == 0 || (d.adobe < 0 && d.ids[0] == 82 && d.ids[1] == 71 && d.ids[2] == 66)) || d.parts == 4 && d.adobe <= 0
+  let rows: string[] = []
+  let row = repeat(255, d.width * 4)
+  let first = repeat(0, d.width)
+  let second = repeat(0, d.width)
+  let third = repeat(0, d.width)
+  let fourth = repeat(255, d.width)
+  for (let y = 0; y < d.height; y += 1) {
+    line(d, 0, y, first)
+    if (d.parts > 1) {
+      line(d, 1, y, second)
+      line(d, 2, y, third)
+    }
+    if (d.parts == 4) {
+      line(d, 3, y, fourth)
+    }
+    for (let x = 0; x < d.width; x += 1) {
+      let red = first[x]
+      let green = red
+      let blue = red
+      if (d.parts > 1) {
+        green = second[x]
+        blue = third[x]
+        if (!plain) {
+          const cb = green - 128
+          const cr = blue - 128
+          const r = red + ((91881 * cr + 32768) >> 16)
+          const g = red + ((-22554 * cb - 46802 * cr + 32768) >> 16)
+          const b = red + ((116130 * cb + 32768) >> 16)
+          red = r < 0 ? 0 : r > 255 ? 255 : r
+          green = g < 0 ? 0 : g > 255 ? 255 : g
+          blue = b < 0 ? 0 : b > 255 ? 255 : b
+        }
+        if (d.parts == 4) {
+          red = (red * fourth[x] + 127) / 255
+          green = (green * fourth[x] + 127) / 255
+          blue = (blue * fourth[x] + 127) / 255
+        }
+      }
+      row[x * 4] = red
+      row[x * 4 + 1] = green
+      row[x * 4 + 2] = blue
+    }
+    rows.push(String.fromCharCode(...row))
+  }
+  return rows.join("")
+}
+
+function line(d: Decoder, c: int, y: int, mut out: int[]) {
+  const h = d.across[c]
+  const v = d.down[c]
+  const stride = d.wide * h * 8
+  const start = d.starts[c]
+  const columns = (d.width * h + d.widest - 1) / d.widest
+  const rows = (d.height * v + d.tallest - 1) / d.tallest
+  const twiceAcross = d.widest == h * 2
+  const twiceDown = d.tallest == v * 2
+  if (twiceAcross && columns > 2 && (twiceDown || v == d.tallest) || twiceDown && h == d.widest) {
+    const cy = twiceDown ? y >> 1 : y
+    const beside = (y & 1) == 1 ? cy + 1 : cy - 1
+    const near = start + cy * stride
+    const far = start + (!twiceDown ? cy : beside < 0 ? 0 : beside >= rows ? rows - 1 : beside) * stride
+    for (let x = 0; x < d.width; x += 1) {
+      if (!twiceAcross) {
+        out[x] = (d.planes[near + x] * 3 + d.planes[far + x] + 1 + (y & 1)) >> 2
+      } else {
+        const cx = x >> 1
+        const next = (x & 1) == 1 ? cx + 1 : cx - 1
+        const side = next < 0 ? 0 : next >= columns ? columns - 1 : next
+        if (twiceDown) {
+          const here = d.planes[near + cx] * 3 + d.planes[far + cx]
+          const there = d.planes[near + side] * 3 + d.planes[far + side]
+          out[x] = (here * 3 + there + 8 - (x & 1)) >> 4
+        } else {
+          out[x] = (d.planes[near + cx] * 3 + d.planes[near + side] + 1 + (x & 1)) >> 2
+        }
+      }
+    }
+    return
+  }
+  const from = start + y * v / d.tallest * stride
+  for (let x = 0; x < d.width; x += 1) {
+    out[x] = d.planes[from + x * h / d.widest]
+  }
+}
+
+function encode(width: int, height: int, rgba: string, quality: int): string {
+  const level = quality < 1 ? 1 : quality > 100 ? 100 : quality
+  const scale = level < 50 ? 5000 / level : 200 - level * 2
+  let quant: int[] = []
+  for (const base of QUANT) {
+    const value = (base * scale + 50) / 100
+    quant.push(value < 1 ? 1 : value > 255 ? 255 : value)
+  }
+  const whole = level >= 90
+  const step = whole ? 8 : 16
+  let head = [255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]
+  head = head.concat([255, 219, 0, 67, 0]).concat(quant.slice(0, 64)).concat([255, 219, 0, 67, 1]).concat(quant.slice(64, 128))
+  head = head.concat([255, 192, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3, 1, whole ? 17 : 34, 0, 2, 17, 1, 3, 17, 1])
+  head = head.concat([255, 196, 0, 31, 0]).concat(DC_LUMA_COUNTS).concat(DC_LUMA_VALUES)
+  head = head.concat([255, 196, 0, 181, 16]).concat(AC_LUMA_COUNTS).concat(AC_LUMA_VALUES)
+  head = head.concat([255, 196, 0, 31, 1]).concat(DC_CHROMA_COUNTS).concat(DC_CHROMA_VALUES)
+  head = head.concat([255, 196, 0, 181, 17]).concat(AC_CHROMA_COUNTS).concat(AC_CHROMA_VALUES)
+  head = head.concat([255, 218, 0, 12, 3, 1, 0, 2, 17, 3, 17, 0, 63, 0])
+  let codes = repeat(0, 1024)
+  let sizes = repeat(0, 1024)
+  book(codes, sizes, 0, DC_LUMA_COUNTS, DC_LUMA_VALUES)
+  book(codes, sizes, 256, AC_LUMA_COUNTS, AC_LUMA_VALUES)
+  book(codes, sizes, 512, DC_CHROMA_COUNTS, DC_CHROMA_VALUES)
+  book(codes, sizes, 768, AC_CHROMA_COUNTS, AC_CHROMA_VALUES)
+  let w: Writer = { out: [], bits: 0, count: 0 }
+  let light = repeat(0, 64)
+  let blue = repeat(0, 64)
+  let red = repeat(0, 64)
+  let before = [0, 0, 0]
+  for (let my = 0; my < height; my += step) {
+    for (let mx = 0; mx < width; mx += step) {
+      for (let i = 0; i < 64; i += 1) {
+        blue[i] = 0
+        red[i] = 0
+      }
+      for (let part = 0; part < (whole ? 1 : 4); part += 1) {
+        for (let y = 0; y < 8; y += 1) {
+          const py = my + (part >> 1) * 8 + y
+          const row = (py < height ? py : height - 1) * width
+          for (let x = 0; x < 8; x += 1) {
+            const px = mx + (part & 1) * 8 + x
+            const from = (row + (px < width ? px : width - 1)) * 4
+            const r = rgba.charCodeAt(from)
+            const g = rgba.charCodeAt(from + 1)
+            const b = rgba.charCodeAt(from + 2)
+            const at = whole ? y * 8 + x : ((part >> 1) * 4 + (y >> 1)) * 8 + (part & 1) * 4 + (x >> 1)
+            light[y * 8 + x] = ((19595 * r + 38470 * g + 7471 * b + 32768) >> 16) - 128
+            blue[at] += (-11059 * r - 21709 * g + 32768 * b + 8421375) >> 16
+            red[at] += (32768 * r - 27439 * g - 5329 * b + 8421375) >> 16
+          }
+        }
+        if (mx + (part & 1) * 8 >= width || my + (part >> 1) * 8 >= height) {
+          put(w, codes[0], sizes[0])
+          put(w, codes[256], sizes[256])
+        } else {
+          before[0] = write(w, light, quant, 0, codes, sizes, 0, before[0])
+        }
+      }
+      for (let i = 0; i < 64; i += 1) {
+        blue[i] = (whole ? blue[i] : (blue[i] + 1 + (i & 1)) >> 2) - 128
+        red[i] = (whole ? red[i] : (red[i] + 1 + (i & 1)) >> 2) - 128
+      }
+      before[1] = write(w, blue, quant, 64, codes, sizes, 512, before[1])
+      before[2] = write(w, red, quant, 64, codes, sizes, 512, before[2])
+    }
+  }
+  if (w.count > 0) {
+    put(w, (1 << (8 - w.count)) - 1, 8 - w.count)
+  }
+  return String.fromCharCode(...head) + String.fromCharCode(...w.out) + "\xff\xd9"
+}
+
+function book(mut codes: int[], mut sizes: int[], at: int, counts: int[], values: int[]) {
+  let code = 0
+  let k = 0
+  for (let length = 1; length <= 16; length += 1) {
+    for (let j = 0; j < counts[length - 1]; j += 1) {
+      codes[at + values[k]] = code
+      sizes[at + values[k]] = length
+      code += 1
+      k += 1
+    }
+    code = code << 1
+  }
+}
+
+function write(mut w: Writer, mut block: int[], quant: int[], table: int, codes: int[], sizes: int[], at: int, before: int): int {
+  for (let i = 0; i < 64; i += 8) {
+    forward(block, i, 1, true)
+  }
+  for (let i = 0; i < 8; i += 1) {
+    forward(block, i, 8, false)
+  }
+  let first = 0
+  let run = 0
+  for (let zig = 0; zig < 64; zig += 1) {
+    const by = quant[table + zig] * 8
+    const raw = block[UNZIG[zig]]
+    const value = raw < 0 ? 0 - (by / 2 - raw) / by : (raw + by / 2) / by
+    if (zig == 0) {
+      first = value
+      const size = span(value - before)
+      put(w, codes[at + size], sizes[at + size])
+      if (size > 0) {
+        put(w, value < before ? value - before + (1 << size) - 1 : value - before, size)
+      }
+    } else if (value == 0) {
+      run += 1
+    } else {
+      while (run > 15) {
+        put(w, codes[at + 496], sizes[at + 496])
+        run -= 16
+      }
+      const size = span(value)
+      put(w, codes[at + 256 + (run << 4 | size)], sizes[at + 256 + (run << 4 | size)])
+      put(w, value < 0 ? value + (1 << size) - 1 : value, size)
+      run = 0
+    }
+  }
+  if (run > 0) {
+    put(w, codes[at + 256], sizes[at + 256])
+  }
+  return first
+}
+
+function span(value: int): int {
+  let left = value < 0 ? 0 - value : value
+  let size = 0
+  while (left > 0) {
+    left = left >> 1
+    size += 1
+  }
+  return size
+}
+
+function put(mut w: Writer, code: int, size: int) {
+  w.bits = w.bits << size | code
+  w.count += size
+  while (w.count >= 8) {
+    w.count -= 8
+    const value = w.bits >> w.count & 255
+    w.out.push(value)
+    if (value == 255) {
+      w.out.push(0)
+    }
+  }
+  w.bits = w.bits & ((1 << w.count) - 1)
+}
+
+function forward(mut b: int[], at: int, step: int, first: bool) {
+  const s0 = b[at] + b[at + step * 7]
+  const d0 = b[at] - b[at + step * 7]
+  const s1 = b[at + step] + b[at + step * 6]
+  const d1 = b[at + step] - b[at + step * 6]
+  const s2 = b[at + step * 2] + b[at + step * 5]
+  const d2 = b[at + step * 2] - b[at + step * 5]
+  const s3 = b[at + step * 3] + b[at + step * 4]
+  const d3 = b[at + step * 3] - b[at + step * 4]
+  const t10 = s0 + s3
+  const t13 = s0 - s3
+  const t11 = s1 + s2
+  const t12 = s1 - s2
+  const shift = first ? 11 : 15
+  const half = 1 << (shift - 1)
+  b[at] = first ? (t10 + t11) << 2 : (t10 + t11 + 2) >> 2
+  b[at + step * 4] = first ? (t10 - t11) << 2 : (t10 - t11 + 2) >> 2
+  const z = (t12 + t13) * 4433
+  b[at + step * 2] = (z + t13 * 6270 + half) >> shift
+  b[at + step * 6] = (z - t12 * 15137 + half) >> shift
+  const z5 = (d3 + d1 + d2 + d0) * 9633
+  const z1 = (d3 + d0) * -7373
+  const z2 = (d2 + d1) * -20995
+  const z3 = (d3 + d1) * -16069 + z5
+  const z4 = (d2 + d0) * -3196 + z5
+  b[at + step * 7] = (d3 * 2446 + z1 + z3 + half) >> shift
+  b[at + step * 5] = (d2 * 16819 + z2 + z4 + half) >> shift
+  b[at + step * 3] = (d1 * 25172 + z2 + z3 + half) >> shift
+  b[at + step] = (d0 * 12299 + z1 + z4 + half) >> shift
+}
