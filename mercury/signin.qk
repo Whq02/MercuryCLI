@@ -168,7 +168,7 @@ function keep(id: string, typed: string): int uses screen, clock, secrets {
   return store(id, line)
 }
 
-door function store(id: string, key: string): int uses screen, clock, secrets {
+door function stored(id: string, key: string): string uses secrets {
   try {
     secrets.set(id, key)
     if (id == "anthropic") {
@@ -178,15 +178,25 @@ door function store(id: string, key: string): int uses screen, clock, secrets {
       openaiAccounts.preferKey(true)
     }
   } catch (e: secrets.Exposed) {
-    SignInFlow.say("The sign-in store is not private.")
-    return 1
+    return "The sign-in store is not private."
   } catch (e: secrets.Denied) {
-    SignInFlow.say("Cannot update the sign-in store.")
-    return 1
+    return "Cannot update the sign-in store."
   }
   selected = id
-  SignInFlow.say("Sign-in saved.")
-  return 0
+  return ""
+}
+
+function store(id: string, key: string): int uses screen, clock, secrets {
+  const trouble = stored(id, key)
+  SignInFlow.say(trouble == "" ? "Sign-in saved." : trouble)
+  return trouble == "" ? 0 : 1
+}
+
+function keepKey(id: string, typed: string): string uses secrets {
+  const key = typed.trim()
+  const line = wire(id, key)
+  const refused = unfit(key, line)
+  return refused != "" ? refused : stored(id, line)
 }
 
 door function save(name: string): int uses files, screen, clock, secrets, network {

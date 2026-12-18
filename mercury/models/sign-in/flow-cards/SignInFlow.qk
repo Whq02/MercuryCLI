@@ -19,6 +19,9 @@ const ENTER: keys.Key = { name: "enter", text: "", ctrl: false, alt: false, shif
 const RE_LOGIN = "Sign in / re-login"
 const SWITCH_SLOT = "Switch active slot"
 const CONFIRM_MS = 8000
+const KEY_CARD_BACK = "esc back"
+const ZAI_CHECKING = "checking the key with Z.AI\u{2026}"
+const ZAI_CANCELLED = "GLM (Z.AI) key entry cancelled \u{2014} nothing stored."
 
 type Flow = {
   level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string, next: string,
@@ -27,6 +30,8 @@ type Flow = {
 }
 
 type Asked = { cancel: bool, line: string }
+
+type KeyText = { title: string | null, short: string, lines: string[] }
 
 type RunWait = { phase: string, code: string, url: string, expiresAt: int, note: string }
 
@@ -378,7 +383,7 @@ function keyPageOf(name: string): string {
   if (host != null) {
     return host.keyPage
   }
-  const page = name == "zai" || name == "gemini" ? "" : loginFamilyRows.cardOf(name)?.keyPage ?? ""
+  const page = name == "gemini" ? "" : loginFamilyRows.cardOf(name)?.keyPage ?? ""
   return page == "" ? "" : `https://${page}`
 }
 
@@ -421,31 +426,15 @@ function openedWord(opened: string, page: string): string {
   return opened == page ? "opened" : opened == `failed:${page}` ? "failed" : "opening"
 }
 
-function storesOf(name: string): string {
-  if (name == "openai") {
-    return "an OpenAI key. Anthropic usage-based billing signs in through the Anthropic row, under Usage-based billing, instead"
+function storesOf(name: string, way: string): string {
+  if (name == "zai") {
+    return `a ${zaiLogin.zaiPlanLabel(zaiPlanOf(way))}`
   }
   const host = name.startsWith("compat/") ? keyHost.keyHostById(name.slice(7)) : null
   if (host != null) {
     return `the key for ${host.label}`
   }
   return loginFamilyRows.cardOf(name)?.stores ?? "an API key"
-}
-
-function keyPasteGuardNote(raw: string, stores: string): string {
-  const value = raw.trim()
-  if (value == "") {
-    return ""
-  }
-  if (value.toLowerCase().startsWith("sk-ant-")) {
-    return `That is an Anthropic API key (sk-ant-\u{2026}) \u{2014} this step stores ${stores}.`
-  }
-  for (const c of [" ", "\t", "\n", "\r"]) {
-    if (value.includes(c)) {
-      return "That does not look like an API key (it contains whitespace)."
-    }
-  }
-  return ""
 }
 
 door function told(outcome: signin.Outcome, states: Map<string, string>, slots: Map<string, signin.Slot[]>) {
@@ -587,6 +576,10 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
   }
   if (flow.level == "legs") {
     const arms = legRows.get(flow.name) ?? armsOf(flow.name)
+    if (key.name == "escape" && flow.name == "zai") {
+      flow = { ...flow, note: "", changed: ZAI_CANCELLED }
+      return { position: 0, close: true, run: CLOSE_LINE }
+    }
     if (key.name == "escape") {
       flow = { ...flow, level: "idle", note: "" }
       return { position: 0 }
@@ -694,8 +687,8 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
       if (flow.field.trim() == "" || flow.running) {
         return { position: 0 }
       }
-      const guard = keyPasteGuardNote(flow.field, storesOf(flow.name))
-      if (guard != "") {
+      const guard = keyPasteGuards.keyPasteGuardNote(flow.field, storesOf(flow.name, flow.way), loginFamilyRows.cardOf(flow.name)?.looksLike ?? null)
+      if (guard != null) {
         flow.note = guard
         return { position: 0 }
       }
@@ -1019,10 +1012,6 @@ function keyLines(view: Shot): string[] {
   if (view.name == "gemini") {
     return geminiConnectGuide.geminiKeyLegLines(openedWord(view.opened, geminiConnectGuide.GEMINI_KEY_PAGE))
   }
-  const card = loginFamilyRows.cardOf(view.name)
-  if (view.name == "openai") {
-    return [view.opened != "" ? `platform.openai.com/api-keys is open in your browser: sign in, API Keys, create, paste it here.` : loginFamilyRows.keyPageLine("openai"), "Paste your OpenAI API key. Stored auth-scoped (mode 600), never logged; an OPENAI_API_KEY env var always wins over the store."]
-  }
   if (view.name == "anthropic") {
     return ["Paste your Anthropic API key"]
   }
@@ -1042,21 +1031,56 @@ function keyLines(view: Shot): string[] {
       return lines
     }
   }
-  if (card == null) {
-    return [view.name]
+  return [view.name]
+}
+
+function zaiPlanOf(way: string): zaiCatalogue.ZaiApiPlan {
+  return way == "coding" ? "coding" : "general"
+}
+
+function keyText(view: Shot): KeyText | null {
+  const card = loginFamilyRows.cardOf(view.name)
+  if (card == null || view.name == "anthropic" || view.name == "devin" || view.name == "gemini" || (view.name == "xai" && view.way == "management")) {
+    return null
   }
-  let lines = [card.title ?? `Connect ${loginFamilyRows.loginFamilyNameOf({ label: card.row, value: card.family, id: "" })} \u{2014} API key`, view.opened != "" ? `${card.keyPage ?? ""} is open in your browser: sign in, ${loginFamilyRows.keyPageMenuWord(view.name)}, create, paste it here.` : loginFamilyRows.keyPageLine(view.name)]
+  const page = view.opened != "" ? `${card.keyPage ?? ""} is open in your browser: sign in, ${loginFamilyRows.keyPageMenuWord(view.name)}, create, paste it here.` : loginFamilyRows.keyPageLine(view.name)
+  if (view.name == "zai") {
+    const label = zaiLogin.zaiPlanLabel(zaiPlanOf(view.way))
+    return { title: `Connect GLM (Z.AI) \u{2014} ${label}`, short: label, lines: [page, `Paste your ${label}. Stored auth-scoped (mode 600), never logged; a ZAI_API_KEY env var always wins over the store (and rides the general base).`] }
+  }
+  let lines = [page]
   for (const line of card.lines ?? []) {
     lines.push(line)
   }
   if (view.name == "bedrock") {
     lines.push(view.regionLine)
   }
-  return lines
+  const keyTitle = card.keyTitle
+  if (keyTitle != null) {
+    return { title: null, short: keyTitle, lines }
+  }
+  const title = card.title ?? `Connect ${loginFamilyRows.loginFamilyNameOf({ label: card.row, value: card.family, id: "" })} \u{2014} API key`
+  return { title, short: card.short ?? title, lines }
 }
 
-function keyCard(mut rows: string[], view: Shot, inner: int, tok: mercuryTokens.Tokens) {
-  const padded = view.name != "openai" && view.name != "anthropic" && view.name != "devin"
+function keyCardTitle(title: string, family: string, inner: int, tok: mercuryTokens.Tokens): string {
+  const page = ` \u{b7} ${loginFamilyRows.cardOf(family)?.keyPage ?? ""}`
+  const back = ` \u{b7} ${KEY_CARD_BACK}`
+  const tail = wrap.width(title + page + back) <= inner ? page + back : back
+  return wrap.clip(color.bold(title, tok.accent) + color.paint(tail, tok.textMuted), inner, "\u{2026}")
+}
+
+function keyLegend(view: Shot): string {
+  return view.name == "anthropic" ? "\u{21b5} save \u{b7} esc back" : view.name == "xai" ? (view.way == "management" ? "enter empty or esc skips \u{2014} API key stays" : "enter empty keeps an existing API key \u{b7} esc back") : KEY_CARD_BACK
+}
+
+function keyCard(mut rows: string[], view: Shot, inner: int, compact: bool, tok: mercuryTokens.Tokens) {
+  const text = keyText(view)
+  if (text != null) {
+    textKeyCard(rows, view, text, inner, compact, tok)
+    return
+  }
+  const padded = view.name != "anthropic" && view.name != "devin"
   const pad = padded ? " " : ""
   const lines = keyLines(view)
   for (let i = 0; i < lines.length; i += 1) {
@@ -1086,7 +1110,49 @@ function keyCard(mut rows: string[], view: Shot, inner: int, tok: mercuryTokens.
     wrapped(rows, view.note, inner - 2, pad, tok.warning)
     rows.push("")
   }
-  rows.push(pad + color.paint(view.name == "anthropic" ? "\u{21b5} save \u{b7} esc back" : view.name == "xai" ? (view.way == "management" ? "enter empty or esc skips \u{2014} API key stays" : "enter empty keeps an existing API key \u{b7} esc back") : "esc back", tok.textMuted))
+  rows.push(pad + color.paint(keyLegend(view), tok.textMuted))
+}
+
+function textKeyCard(mut rows: string[], view: Shot, text: KeyText, inner: int, compact: bool, tok: mercuryTokens.Tokens) {
+  const pad = compact || view.name == "openai" ? "" : " "
+  const width = compact ? inner : inner - 2
+  const card = loginFamilyRows.cardOf(view.name)
+  let blocks: string[][] = []
+  if (compact) {
+    blocks.push([keyCardTitle(text.short, view.name, width, tok)])
+  } else {
+    const title = text.title
+    if (title != null) {
+      blocks.push([pad + color.bold(wrap.clip(title, width, "\u{2026}"), tok.accent)])
+    }
+    for (const line of text.lines) {
+      let block: string[] = []
+      plainWrapped(block, line, width, pad)
+      blocks.push(block)
+    }
+  }
+  blocks.push([pad + keyField(card?.field ?? "Key: ", view.typed, width, !view.running)])
+  const storing = card?.storing ?? ""
+  if (view.running && storing != "") {
+    blocks.push([pad + color.paint(storing, tok.textMuted)])
+  }
+  const note = view.running && view.name == "zai" ? ZAI_CHECKING : view.note
+  if (note != "") {
+    let block: string[] = []
+    wrapped(block, note, width, pad, tok.warning)
+    blocks.push(block)
+  }
+  if (!compact) {
+    blocks.push([pad + color.paint(keyLegend(view), tok.textMuted)])
+  }
+  for (let i = 0; i < blocks.length; i += 1) {
+    if (i > 0 && !compact) {
+      rows.push("")
+    }
+    for (const row of blocks[i]) {
+      rows.push(row)
+    }
+  }
 }
 
 function slotCardRows(mut rows: string[], geometry: settingsPopup.SettingsPopupGeometry, typed: string, leg: int, tok: mercuryTokens.Tokens) {
@@ -1274,7 +1340,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     return { rows, line: "", hint: KEY_CARD_HINT }
   }
   if (view.level == "key") {
-    keyCard(rows, view, inner, tok)
+    keyCard(rows, view, inner, geometry.compact, tok)
     return { rows, line: "", hint: KEY_CARD_HINT }
   }
   if (view.level == "add") {

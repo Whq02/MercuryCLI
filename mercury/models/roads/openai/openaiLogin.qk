@@ -10,6 +10,20 @@ const OPENAI_REQUESTING_WORDS = "Requesting a device code\u{2026}"
 const OPENAI_DEVICE_STOPPED_RECEIPT = "OpenAI device connect: stopped watching \u{2014} if you approve the code before it expires, the connection still lands (check /logins)."
 const OPENAI_CONNECT_STOPPED_RECEIPT = "OpenAI connect cancelled \u{2014} if the exchange was already completing, the subscription still lands; /accounts shows and removes it."
 
+function storeOpenaiApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const trouble = signin.keepKey("openai", typed)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
+  }
+  signInLedger.recordSignIn("openai", "api-key")
+  openaiCatalogue.refreshOpenaiCatalogue("api-key", true, clock.now())
+  const snapshot = openaiCatalogue.getCachedOpenaiCatalogue("api-key")
+  const failed = snapshot?.lastError ?? ""
+  const listed = snapshot == null ? 0 : snapshot.models.length
+  const note = failed != "" ? ` The live catalogue did not answer (${failed}) \u{2014} the key is stored; /logins re-checks readiness.` : listed > 0 ? ` Live catalogue: ${listed} model(s) \u{2014} GPT rows join /model now.` : ""
+  return { ok: true, stored: true, receipt: `OpenAI API key stored (auth-scoped, mode 600). Requests ride api.openai.com under usage-based billing.${note}` }
+}
+
 function finishOpenaiSubscriptionConnect(tokens: openaiAccounts.OpenaiStoredTokens): string uses files, shell, network, secrets, clock {
   openaiCatalogue.refreshOpenaiCatalogue("chatgpt-subscription", true, clock.now())
   const snapshot = openaiCatalogue.getCachedOpenaiCatalogue("chatgpt-subscription")
