@@ -95,7 +95,7 @@ function skillListingAttachment(request: dialog.Request, seat: string): contextC
   return [{ type: "skill_listing", text: attachmentText.reminder(listing.text), fields }]
 }
 
-function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock {
+function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock, random {
   let collected: contextCapsule.Raw[] = [...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...fileAttachments.getChangedFiles(seat), ...skillListingAttachment(request, seat)]
   if (seat == "") {
     for (const part of userContext.getUserContextAttachment(request.history, requestContext.getUserContext(), opening(request.history))) {

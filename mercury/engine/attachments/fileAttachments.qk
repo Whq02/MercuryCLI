@@ -30,7 +30,7 @@ function movedRead(seat: string, key: string, previous: fileStateCache.FileState
   return { key, path, previous, windowed }
 }
 
-function readAgain(seat: string, moved: Moved): readSchema.Output | null uses files, shell, clock {
+function readAgain(seat: string, moved: Moved): readSchema.Output | null uses files, shell, clock, random {
   let input = `{"file_path":${json.stringify(moved.path)}`
   const offset = moved.previous.offset ?? 0
   if (moved.windowed && offset != 0) {
@@ -62,7 +62,7 @@ function readAgain(seat: string, moved: Moved): readSchema.Output | null uses fi
   }
 }
 
-function getChangedFiles(seat: string): contextCapsule.Raw[] uses files, shell, clock {
+function getChangedFiles(seat: string): contextCapsule.Raw[] uses files, shell, clock, random {
   let notes: contextCapsule.Raw[] = []
   for (const key of fileStateCache.shownEntries(seat)) {
     const previous = fileStateCache.shown(seat, key)
