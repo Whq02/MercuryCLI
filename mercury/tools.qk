@@ -8,13 +8,7 @@ type Order = { command: string, limit: int }
 
 type Reach = { path: string, shown: string, bound: string | null, linked: bool }
 
-type Native = "copy" | "changes" | "apply" | "schedule"
-
-const COPY: tool.Tool = { name: "copy", description: prompts.COPY_DESCRIPTION, schema: prompts.COPY_SCHEMA, call: (given, use) => native("copy", given, use) }
-
-const CHANGES: tool.Tool = { name: "changes", description: prompts.CHANGES_DESCRIPTION, schema: prompts.CHANGES_SCHEMA, call: (given, use) => native("changes", given, use) }
-
-const APPLY: tool.Tool = { name: "apply", description: prompts.APPLY_DESCRIPTION, schema: prompts.APPLY_SCHEMA, call: (given, use) => native("apply", given, use) }
+type Native = "schedule"
 
 function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock {
   let pool: tool.Tool[] = []
@@ -141,12 +135,6 @@ door function fileCall(name: Native, given: json.Value): string uses files, shel
 
 function run(name: Native, given: json.Value): string uses files, shell, clock fails Refused {
   switch (name) {
-    case "copy":
-      return worktree.make(only(given, 1))
-    case "changes":
-      return worktree.changes(only(given, 1))
-    case "apply":
-      return worktree.apply(only(given, 1))
     case "schedule":
       return schedule.call(given)
   }
@@ -308,7 +296,7 @@ function text(at: Reach): string uses files fails Refused {
 function put(at: Reach, body: string) uses files fails Refused {
   const bound = at.bound
   if (bound != null) {
-    worktree.parents(bound)
+    projectParents(bound)
     save(bound, body)
     return
   }
@@ -445,4 +433,28 @@ function cut(text: string): string {
     end -= 1
   }
   return end < text.length ? prompts.cut(text.slice(0, end), text.length - end) : text
+}
+
+function projectParents(path: string) uses files fails Refused {
+  const names = path.split("/")
+  let at = ""
+  for (let i = 0; i + 1 < names.length; i += 1) {
+    at = at == "" ? names[i] : `${at}/${names[i]}`
+    if (!projectFolder(at)) {
+      try {
+        files.mkdirIn(".", at)
+      } catch (e: NotFound | Denied) {
+        fail Refused { why: prompts.cannotMake(e.path) }
+      }
+    }
+  }
+}
+
+function projectFolder(path: string): bool uses files {
+  try {
+    files.listIn(".", path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
 }

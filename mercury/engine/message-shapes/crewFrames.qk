@@ -1,0 +1,190 @@
+const HEADS = ["crew-board-event:", "[owner]"]
+const TAGS = ["crew-board", "system-reminder", "envelope", "result", "task-notification", "task-id", "tool-use-id", "output-file", "status", "summary", "structured", "teammate-message", "crewmate-message", "channel", "usage", "total_tokens", "tool_uses", "duration_ms", "last_tool_calls", "worktree", "worktreePath", "worktreeBranch", "worktreeHead", "worktreeState"]
+const RECORDS = ["changed_symbols", "test_results", "diagnostics", "lease_handoff", "merge_verdict", "cited_source"]
+const PROSE = "(prose) "
+
+function invisible(code: int): bool {
+  return code == 0xad || (code >= 0x200b && code <= 0x200f) || (code >= 0x202a && code <= 0x202e) || (code >= 0x2060 && code <= 0x2064) || (code >= 0x2066 && code <= 0x206f) || code == 0xfeff || code == 0x180e
+}
+
+function skipInvisible(text: string, at: int): int {
+  let i = at
+  while (i < text.length && text.charCodeAt(i) >= 0x80) {
+    const code = text.codePointAt(i)
+    if (!invisible(code)) {
+      return i
+    }
+    i = utf8.next(text, i)
+  }
+  return i
+}
+
+function spelledAt(text: string, at: int, word: string): int {
+  let i = at
+  for (let k = 0; k < word.length; k += 1) {
+    if (k > 0) {
+      i = skipInvisible(text, i)
+    }
+    if (i >= text.length || text[i].toLowerCase() != word[k].toLowerCase()) {
+      return -1
+    }
+    i += 1
+  }
+  return i
+}
+
+function gapAt(text: string, at: int): int {
+  let i = at
+  let any = false
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    if (c == 32 || c == 9 || c == 10 || c == 13) {
+      i += 1
+      any = true
+    } else if (c >= 0x80 && (invisible(text.codePointAt(i)) || text.codePointAt(i) == 0x200b)) {
+      i = utf8.next(text, i)
+      any = true
+    } else {
+      break
+    }
+  }
+  return any ? i : -1
+}
+
+function withoutRecordHeads(prose: string): string {
+  let out = ""
+  let i = 0
+  while (i < prose.length) {
+    let matched = false
+    if (prose[i] == "[") {
+      for (const name of RECORDS) {
+        const end = spelledAt(prose, i + 1, name)
+        if (end >= 0 && prose.slice(i + 1, end).toLowerCase() == name) {
+          const gap = gapAt(prose, end)
+          const after = gap < 0 ? -1 : spelledAt(prose, gap, "observed")
+          if (after >= 0 && (after >= prose.length || !word(prose.charCodeAt(after)))) {
+            out += `[${prose.slice(i + 1, end)} (prose) observed`
+            i = after
+            matched = true
+            break
+          }
+        }
+      }
+    }
+    if (!matched && (prose[i] == "r" || prose[i] == "R") && (i == 0 || !word(prose.charCodeAt(i - 1)))) {
+      const end = spelledAt(prose, i, "records")
+      const gap = end < 0 ? -1 : gapAt(prose, end)
+      const mid = gap < 0 ? -1 : spelledAt(prose, gap, "mercury")
+      const gap2 = mid < 0 ? -1 : gapAt(prose, mid)
+      const last = gap2 < 0 ? -1 : spelledAt(prose, gap2, "observed")
+      if (last >= 0 && (last >= prose.length || !word(prose.charCodeAt(last)))) {
+        out += "records (prose) Mercury observed"
+        i = last
+        matched = true
+      }
+    }
+    if (!matched) {
+      out += prose[i]
+      i += 1
+    }
+  }
+  return out
+}
+
+function word(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+function tagEnd(text: string, at: int): bool {
+  if (at >= text.length) {
+    return true
+  }
+  const c = text.charCodeAt(at)
+  return c == 32 || c == 9 || c == 10 || c == 13 || c == 47 || c == 62 || (c >= 0x80 && invisible(text.codePointAt(at)))
+}
+
+function proseForCaller(prose: string): string {
+  const text = withoutRecordHeads(prose)
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    let matched = false
+    for (const head of HEADS) {
+      const end = spelledAt(text, i, head)
+      if (end >= 0 && !out.endsWith(PROSE)) {
+        out += PROSE + text.slice(i, end)
+        i = end
+        matched = true
+        break
+      }
+    }
+    if (!matched && text[i] == "<") {
+      let j = skipInvisible(text, i + 1)
+      const slash = j < text.length && text[j] == "/"
+      if (slash) {
+        j = skipInvisible(text, j + 1)
+      }
+      for (const tag of TAGS) {
+        const end = spelledAt(text, j, tag)
+        if (end >= 0 && tagEnd(text, end)) {
+          out += text.slice(i, j) + PROSE + text.slice(j, end)
+          i = end
+          matched = true
+          break
+        }
+      }
+    }
+    if (!matched) {
+      out += text[i]
+      i += 1
+    }
+  }
+  return out
+}
+
+function crewFrameJson(value: json.Value): string {
+  const text = json.stringify(value)
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    let matched = false
+    for (const head of HEADS) {
+      const end = spelledAt(text, i, head)
+      if (end >= 0) {
+        const first = text.charCodeAt(i)
+        out += `\\u${hex4(first)}${text.slice(i + 1, end)}`
+        i = end
+        matched = true
+        break
+      }
+    }
+    if (!matched && text[i] == "<") {
+      let j = skipInvisible(text, i + 1)
+      const slash = j < text.length && text[j] == "/"
+      const from = slash ? skipInvisible(text, j + 1) : j
+      for (const tag of TAGS) {
+        const end = spelledAt(text, from, tag)
+        if (end >= 0 && tagEnd(text, end)) {
+          out += slash ? `<${text.slice(i + 1, j)}\\/${text.slice(j + 1, end)}` : `\\u003c${text.slice(i + 1, end)}`
+          i = end
+          matched = true
+          break
+        }
+      }
+    }
+    if (!matched) {
+      out += text[i]
+      i += 1
+    }
+  }
+  return out
+}
+
+function hex4(code: int): string {
+  const digits = "0123456789abcdef"
+  return `${digits[(code >> 12) & 15]}${digits[(code >> 8) & 15]}${digits[(code >> 4) & 15]}${digits[code & 15]}`
+}
+
+function crewElement(tag: string, body: string): string {
+  return `<${tag}>${body}</${tag}>`
+}

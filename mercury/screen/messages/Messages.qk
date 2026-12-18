@@ -332,7 +332,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), withheld: false })
             w.work = w.rows.length - 1
           }
-          if (part.name == "launch" && result != null && result.kind == "result" && board != null && !result.failed) {
+          if (part.name == "Crewmate" && result != null && result.kind == "result" && board != null && !result.failed) {
             enlisted(w, part.text, resultAt.get(part.id) ?? turn.at)
           }
         }
@@ -356,7 +356,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       if (verbose || board == null || !launching(block.name, result)) {
         w.rows.push({ kind: "call", at: liveAt, call: dialog.call(block.id, block.name, block.text), result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
       }
-      if (board != null && block.name == "launch" && result != null && result.kind == "result" && !result.failed) {
+      if (board != null && block.name == "Crewmate" && result != null && result.kind == "result" && !result.failed) {
         enlisted(w, block.text, null)
       }
     }
@@ -393,16 +393,16 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
 }
 
 function launching(name: string, result: dialog.Part | null): bool {
-  return name == "launch" && (result == null || (result.kind == "result" && !result.failed))
+  return name == "Crewmate" && (result == null || (result.kind == "result" && !result.failed))
 }
 
 function enlisted(mut w: Walk, input: string, at: int | null) {
   const given = toolViewsRegistry.parsed(input)
-  const name = toolViewsRegistry.field(given, "name")
+  const description = toolViewsRegistry.field(given, "description")
+  const name = toolViewsRegistry.field(given, "name") == "" ? description : toolViewsRegistry.field(given, "name")
   if (name == "") {
     return
   }
-  const description = toolViewsRegistry.field(given, "description")
   w.described.set(name, description == "" ? name : description)
   if (w.slots.size == 0) {
     w.rows.push({ kind: "crew", at, name: crew.LEAD, slot: null, words: party.SWARM_LAUNCHED, seat: "", blocker: false })

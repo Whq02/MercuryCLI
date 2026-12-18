@@ -1,0 +1,232 @@
+const REPAIR_TURNS = 2
+const TOOL = "StructuredOutput"
+
+type Yield = { status: "valid" | "repaired" | "missing" | "invalid", data: json.Value, issues: string, repairTurns: int }
+
+type Outcome = { outcome: string, summary: string, findings: string[], unresolved: string[], checks: string[], recommendedNextAction: string }
+
+function repairText(text: string): bool {
+  return text.startsWith(`${TOOL} repair`)
+}
+
+function wordsOf(turn: dialog.Turn): string {
+  let out: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "text") {
+      out.push(part.text)
+    }
+  }
+  return out.join("\n")
+}
+
+function isRepairRow(turn: dialog.Turn): bool {
+  return turn.role == "user" && repairText(wordsOf(turn))
+}
+
+function sendsOn(turn: dialog.Turn): bool {
+  if (turn.role != "user") {
+    return false
+  }
+  for (const part of turn.parts) {
+    if (part.kind == "result") {
+      return false
+    }
+  }
+  const words = wordsOf(turn).trim()
+  return words != "" && !repairText(words)
+}
+
+function stretchOf(history: dialog.Turn[]): dialog.Turn[] {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (sendsOn(history[i])) {
+      return history.slice(i + 1)
+    }
+  }
+  return history
+}
+
+function withoutRepairTurns(turns: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  let repairing = false
+  for (const turn of turns) {
+    repairing = isRepairRow(turn) || (repairing && !sendsOn(turn))
+    if (!repairing) {
+      out.push(turn)
+    }
+  }
+  return out
+}
+
+function calls(turn: dialog.Turn): bool {
+  for (const part of turn.parts) {
+    if (part.kind == "call") {
+      return true
+    }
+  }
+  return false
+}
+
+function texts(turn: dialog.Turn): string[] {
+  let out: string[] = []
+  if (turn.role != "assistant") {
+    return out
+  }
+  for (const part of turn.parts) {
+    if (part.kind == "text" && part.text.trim() != "") {
+      out.push(part.text)
+    }
+  }
+  return out
+}
+
+function settle(history: dialog.Turn[]): Yield {
+  const turns = stretchOf(history)
+  let repairs = 0
+  for (const turn of turns) {
+    if (isRepairRow(turn)) {
+      repairs += 1
+    }
+  }
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    if (turns[i].role != "assistant") {
+      continue
+    }
+    for (const part of turns[i].parts) {
+      if (part.kind == "call" && part.name == TOOL) {
+        for (let j = i + 1; j < turns.length; j += 1) {
+          for (const answer of turns[j].parts) {
+            if (answer.kind == "result" && answer.id == part.id) {
+              if (!answer.failed) {
+                const data = json.parse(part.text) catch {
+                  return { status: "invalid", data: null, issues: "", repairTurns: repairs }
+                }
+                return { status: repairs > 0 ? "repaired" : "valid", data, issues: "", repairTurns: repairs }
+              }
+              return { status: "invalid", data: null, issues: issueWords(answer.text), repairTurns: repairs }
+            }
+          }
+        }
+        return { status: "invalid", data: null, issues: "", repairTurns: repairs }
+      }
+    }
+  }
+  return { status: "missing", data: null, issues: "", repairTurns: repairs }
+}
+
+function issueWords(text: string): string {
+  let words = text.split("<tool_use_error>").join("").split("</tool_use_error>").join("").trim()
+  const head = "Output does not match the required schema: "
+  if (words.startsWith(head)) {
+    words = words.slice(head.length)
+  }
+  let squeezed: string[] = []
+  for (const word of words.split("\n").join(" ").split("\t").join(" ").split(" ")) {
+    if (word != "") {
+      squeezed.push(word)
+    }
+  }
+  const joined = squeezed.join(" ")
+  return joined.length > 300 ? `${joined.slice(0, 300)}\u{2026}` : joined
+}
+
+function endedOnAReply(history: dialog.Turn[]): bool {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role == "assistant") {
+      return !calls(history[i])
+    }
+    if (history[i].role == "user") {
+      return false
+    }
+  }
+  return false
+}
+
+function repairOwed(history: dialog.Turn[]): Yield | null {
+  if (!endedOnAReply(history)) {
+    return null
+  }
+  const settled = settle(history)
+  if (settled.status == "valid" || settled.status == "repaired" || settled.repairTurns >= REPAIR_TURNS) {
+    return null
+  }
+  let called = false
+  for (const turn of stretchOf(history)) {
+    called = called || calls(turn)
+  }
+  return called ? settled : null
+}
+
+function repairRow(settled: Yield, stands: bool): string {
+  const turn = settled.repairTurns + 1
+  const fault = settled.status == "invalid" ? (settled.issues == "" ? prompts.structuredRepairInvalid(TOOL) : prompts.structuredRepairInvalidIssues(TOOL, settled.issues)) : prompts.structuredRepairMissing(TOOL)
+  const ask = settled.status == "invalid" ? prompts.structuredRepairAgain(TOOL) : prompts.structuredRepairNow(TOOL)
+  const report = stands ? prompts.STRUCTURED_REPORT_STANDS : prompts.STRUCTURED_SUMMARY_IS_REPORT
+  return prompts.structuredRepair(TOOL, turn, REPAIR_TURNS, fault, ask, report, turn >= REPAIR_TURNS)
+}
+
+function contractLine(): string {
+  return prompts.structuredContractBuiltIn(TOOL)
+}
+
+function outcomeOf(data: json.Value): Outcome | null {
+  if (data == null || data.kind != "map") {
+    return null
+  }
+  const parsed = json.parse<Outcome>(json.stringify(data)) catch {
+    return null
+  }
+  return parsed
+}
+
+function reportOf(history: dialog.Turn[], completed: bool): string {
+  const turns = stretchOf(history)
+  const own = withoutRepairTurns(turns)
+  let last: string[] = []
+  for (let i = own.length - 1; i >= 0; i -= 1) {
+    if (own[i].role == "assistant") {
+      last = texts(own[i])
+      break
+    }
+  }
+  if (last.length > 0) {
+    return last.join("\n").trim()
+  }
+  if (completed) {
+    const declared = outcomeOf(settle(history).data)
+    if (declared != null && declared.summary.trim() != "") {
+      return declared.summary.trim()
+    }
+  }
+  for (let i = own.length - 1; i >= 0; i -= 1) {
+    const said = texts(own[i])
+    if (said.length > 0) {
+      return said.join("\n").trim()
+    }
+  }
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    const said = texts(turns[i])
+    if (said.length > 0) {
+      return said.join("\n").trim()
+    }
+  }
+  return ""
+}
+
+function reportStands(history: dialog.Turn[]): bool {
+  const own = withoutRepairTurns(stretchOf(history))
+  for (const turn of own) {
+    if (texts(turn).length > 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function yielded(parts: dialog.Part[], results: dialog.Part[]): bool {
+  const calls = parts.filter(part => part.kind == "call")
+  if (calls.length != 1 || calls[0].kind != "call" || calls[0].name != TOOL) {
+    return false
+  }
+  const id = calls[0].id
+  return results.some(result => result.kind == "result" && result.id == id && !result.failed)
+}

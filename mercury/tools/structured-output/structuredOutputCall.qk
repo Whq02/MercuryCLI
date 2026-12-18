@@ -1,0 +1,14 @@
+const LOOSE = "{\"type\":\"object\"}"
+
+function enabled(): bool {
+  return false
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part {
+  const issues = toolErrors.checked("StructuredOutput", prompts.STRUCTURED_OUTPUT_SCHEMA, given)
+  if (issues.problem != "") {
+    const lines = issues.problem.split("\n")
+    return dialog.result(use.id, prompts.toolUseError(prompts.structuredSchemaMismatch(lines.slice(1).join(", "))), true)
+  }
+  return dialog.result(use.id, prompts.STRUCTURED_OUTPUT_PROVIDED, false)
+}

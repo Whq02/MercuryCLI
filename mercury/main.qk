@@ -171,7 +171,7 @@ function told(words: string[]): int uses files, shell, screen, random, clock, ne
     screen.error("Unknown model.")
     return 2
   }
-  const request = seat == "" ? crew.offer(useChatSession.initial(model)) : crew.asked(model, seat, "")
+  const request = seat == "" ? useChatSession.initial(model) : crew.asked(model, seat, "")
   screen.print(`${model}${seat == "" ? "" : `, crewmate ${seat}`}: the ${target.wire} wire to ${target.host}${target.path}`)
   if (target.wire == "anthropic" && route.account(target) == "anthropic") {
     screen.print("")

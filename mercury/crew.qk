@@ -1,24 +1,21 @@
-const HOME = ".crew"
 const LEAD = "main"
 const PAUSE = 200
-const LONGEST = 600000
 const THINKING = "thinking"
 const INTERRUPTED = "interrupted"
 const OPERATOR = "@operator"
 const SAY = "say"
-const RESUME = "resume"
-const PAUSE_IN_FORCE = "The operator pause is still in force."
 const VIA_LAUNCH = "launch"
 const VIA_REPLY = "reply"
 const VIA_MESSAGE = "message"
 
 type Line = { from: string, to: string, kind: string, text: string, at: int, via: string }
-type Heading = { from: string, kind: string, length: int }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, phase?: string, streamed?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
-type Heard = { operator: bool, texts: string[] }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
+type Agent = { id: string, name: string, description: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string }
+type Outcome = { status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, statusWord: string, stopReason: string }
+type Launch = { text: string, failed: bool, agentId: string, wait: bool }
 
 let seats: Map<string, int> = new Map()
 let offering = true
@@ -29,14 +26,19 @@ let cuts: Map<string, bool> = new Map()
 let talks: Map<string, Kept> = new Map()
 let inked: Map<string, int> = new Map()
 let recorded = ""
+let agents: Map<string, Agent> = new Map()
+let ids: Map<string, string> = new Map()
+let outcomes: Map<string, Outcome> = new Map()
+let queued: Map<string, string> = new Map()
+let notes: string[] = []
+let ticks = 0
+let launches: Map<string, Launch> = new Map()
+let leading = ""
 
 function kit(selector: string, name: string): dialog.Tool[] uses files, shell, clock {
-  return tools.catalogue(selector, name).concat([prompts.seatPost()])
-}
-
-function offer(request: dialog.Request): dialog.Request {
-  const launching = offers()
-  return { ...request, tools: request.tools.concat(prompts.crewing(LONGEST).filter(tool => launching || tool.name != "launch")) }
+  let offered = tools.catalogue(selector, name)
+  offered.push({ name: StructuredOutputTool.TOOL.name, description: StructuredOutputTool.TOOL.description, schema: prompts.STRUCTURED_OUTPUT_SCHEMA })
+  return offered
 }
 
 door function offers(): bool {
@@ -53,97 +55,42 @@ door function seated(): helmLanesModelTypes.CrewSeat[] {
   return roster
 }
 
-function lead(target: route.Target, selector: string, allowed: bool): Crew uses files {
-  return { name: LEAD, target, selector, allowed, seen: cursor() }
+function lead(target: route.Target, selector: string, allowed: bool): Crew {
+  leads(selector)
+  return { name: LEAD, target, selector, allowed, seen: 0 }
 }
 
-function cursor(): int uses files {
-  try {
-    const seen = parseInt(files.readIn(".", `${HOME}/seen`))
-    return seen == null || seen < 0 ? 0 : seen
-  } catch (e: NotFound | Denied) {
-    return 0
-  }
+door function leads(selector: string) {
+  leading = selector
 }
 
-function open(name: string): bool uses files {
-  const found = lines(board(name))
-  for (let i = found.length - 1; i >= 0; i -= 1) {
-    const row = found[i]
-    if (row.from == LEAD && row.to == name && (row.kind == "stop" || row.kind == "ask")) {
-      return row.kind == "ask"
-    }
-  }
-  return false
-}
-
-function owns(name: string): bool {
-  return name == "launch" || name == "post" || name == "board" || name == "stop" || name == "crew"
+door function leadSelector(): string {
+  return leading
 }
 
 function who(crew: Crew): string {
   return crew.name == LEAD ? "model" : `crewmate ${crew.name}`
 }
 
-function board(name: string): string {
-  return name == LEAD ? `${HOME}/board` : `${HOME}/${name}/board`
-}
-
-function call(part: dialog.Part, offered: dialog.Tool[], mut session: chat.Session): dialog.Part uses files, shell, screen, network, clock, random, secrets {
-  let crew = session.crew
-  const result = attempt(part, offered, crew)
-  session.crew = crew
-  return result
-}
-
-function attempt(part: dialog.Part, offered: dialog.Tool[], mut crew: Crew): dialog.Part uses files, shell, screen, network, clock, random, secrets {
-  for (const tool of offered) {
-    if (part.name == tool.name) {
-      chat.told(crew.name == LEAD ? "" : crew.name, `> ${who(crew)}: ${part.name}`)
-      try {
-        return dialog.result(part.id, act(part.name, json.parse(part.text), crew), false)
-      } catch (e: tools.Refused) {
-        return dialog.result(part.id, e.why, true)
-      } catch (e: json.BadJson) {
-        return dialog.result(part.id, prompts.unreadable(e.at), true)
-      } catch (e: Interrupted) {
-        return dialog.result(part.id, prompts.crewInterrupted(part.name), true)
-      }
+function launching(parts: dialog.Part[], crew: Crew) uses files, shell, screen, network, clock, random, secrets {
+  if (crew.name != LEAD || parts.filter(part => part.kind == "call" && part.name == crewmate.CREWMATE_TOOL_NAME).length < 2) {
+    return
+  }
+  for (const part of parts) {
+    if (part.kind == "call" && part.name == crewmate.CREWMATE_TOOL_NAME) {
+      crewmateCall.prelaunch(part, crew.target, crew.allowed)
     }
   }
-  chat.told(crew.name == LEAD ? "" : crew.name, `> ${who(crew)}: unknown tool`)
-  return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
 }
 
-function act(name: string, given: json.Value, mut crew: Crew): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  switch (name) {
-    case "launch":
-      return launch(tools.only(given, 3 + named(given)), crew)
-    case "post":
-      return send(tools.only(given, 3), crew)
-    case "board":
-      return read(tools.only(given, 1), crew)
-    case "stop":
-      return stop(tools.field(tools.only(given, 1), "name"))
-  }
-  tools.only(given, 0)
-  return status()
+door function launched(callId: string, done: Launch) {
+  launches.set(callId, done)
 }
 
-function named(given: json.Value): int {
-  if (given == null || given.kind != "map") {
-    return 0
-  }
-  return (given.map.has("model") ? 1 : 0) + (given.map.has("effort") ? 1 : 0)
-}
-
-function chosen(args: Map<string, json.Value>, crew: Crew): callModelRouter.Opened uses secrets fails tools.Refused {
-  const model = args.has("model") ? tools.field(args, "model") : crew.target.family == "local" ? localfamily.name(crew.target) : crew.selector
-  try {
-    return callModelRouter.open(model, args.has("effort") ? tools.field(args, "effort") : "")
-  } catch (e: callModelRouter.Refused) {
-    fail tools.Refused { why: e.kind == "model" ? prompts.noModel(e.model) : e.kind == "effort" ? prompts.EFFORT : prompts.seatSignIn(engineModel.renderModelName(e.model), e.login) }
-  }
+door function takeLaunch(callId: string): Launch | null {
+  const done = launches.get(callId)
+  launches.delete(callId)
+  return done
 }
 
 function running(crew: Crew, call: dialog.Part) {
@@ -204,6 +151,11 @@ function blank(name: string) uses files {
   } catch (e: NotFound | Denied) {
     return
   }
+}
+
+function outputFile(name: string): string {
+  const record = attached()
+  return record == "" ? "" : crewmateTranscriptReader.crewmateTranscriptFileIn(record, name)
 }
 
 door function attach(record: string) {
@@ -316,14 +268,14 @@ function activity(call: dialog.Part): string {
   const given = json.parse(call.text) catch {
     return call.name
   }
-  if (given.kind != "map") {
+  if (given == null || given.kind != "map") {
     return call.name
   }
   const verb = toolViewsRegistry.toolVerbFor(call.name, given)
   if (verb != "") {
     return verb
   }
-  const word = given.map.get(call.name == "post" ? "to" : "path")
+  const word = given.map.get(call.name == crewBoard.CREW_BOARD_TOOL_NAME ? "op" : "path")
   return word == null || word.kind != "string" || word.string == "" ? call.name : brief(`${call.name} ${word.string}`)
 }
 
@@ -364,12 +316,21 @@ door function cleared(name: string): helmLanesModelTypes.CrewSeat[] {
   for (const seat of roster) {
     if (seat.name != name) {
       kept.push(seat)
-    } else if (seats.has(name)) {
+    } else if (agents.has(name)) {
       kept.push({ ...seat, cleared: seat.state != "running" })
     }
   }
   roster = kept
   return kept
+}
+
+door function seatFacts(name: string): helmLanesModelTypes.CrewSeat | null {
+  for (const seat of roster) {
+    if (seat.name == name) {
+      return seat
+    }
+  }
+  return null
 }
 
 function obey(order: string) uses files, shell, screen, network, clock, random, secrets {
@@ -381,53 +342,68 @@ function obey(order: string) uses files, shell, screen, network, clock, random, 
     chat.crewed(cleared(name))
   } else if (order.startsWith("stop ") && held(name)) {
     chat.crewed(change(name, { reason: crewFacts.CREW_STOPPED_FROM_VIEW_WORDS }))
+    stopping(name, crewFacts.CREW_STOPPED_FROM_VIEW_WORDS)
     halt(name)
-    dismiss(name)
   } else if (order.startsWith("cut ") && held(name)) {
     interrupt(name)
   } else if (order.startsWith("say ")) {
     chat.delivered(name, text, tell(name, text))
   } else if (order.startsWith("resume ")) {
-    chat.resumed(name, resume(name, RESUME, prompts.CREWMATE_RESUME_NOTE))
+    chat.resumed(name, resume(name, prompts.CREWMATE_RESUME_NOTE))
   } else if (order == "pause all") {
     chat.paused(pauseGate.toggle(clock.now()), pauseGate.state())
   }
 }
 
 function tell(name: string, text: string): Told uses files, shell, screen, network, clock, random, secrets {
-  const running = busy(name)
   if (held(name)) {
-    if (!mailbox.write({ from: OPERATOR, to: name, kind: SAY, text, via: VIA_MESSAGE })) {
-      return { outcome: "refused", detail: prompts.cannotPost(name) }
-    }
+    operatorLine(name, text)
     pauseGate.lift(name)
-    return { outcome: running ? "queued" : "resumed", detail: "" }
+    return { outcome: "queued", detail: "" }
   }
-  const told = resume(name, SAY, text)
+  const told = resume(name, text)
+  if (told == "") {
+    speaking(name)
+  }
   return told == "" ? { outcome: "resumed", detail: "" } : { outcome: "refused", detail: told }
 }
 
-function resume(name: string, kind: string, note: string): string uses files, shell, screen, network, clock, random, secrets {
+door function speaking(name: string) {
+  queued.set(`turn:${name}`, "operator")
+}
+
+door function operatorTurn(name: string): bool {
+  const had = queued.has(`turn:${name}`)
+  queued.delete(`turn:${name}`)
+  return had
+}
+
+door function queuedFor(name: string): bool {
+  return queued.has(name)
+}
+
+door function operatorLine(name: string, text: string) {
+  const had = queued.get(`say:${name}`)
+  queued.set(`say:${name}`, had == null ? text : `${had}\n\n${text}`)
+}
+
+door function heardOperator(name: string): string {
+  const had = queued.get(`say:${name}`) ?? ""
+  queued.delete(`say:${name}`)
+  return had
+}
+
+function resume(name: string, note: string): string uses files, shell, screen, network, clock, random, secrets {
   if (held(name)) {
-    if (busy(name)) {
-      return crewFacts.CREW_RESUME_RUNNING_WORDS
-    }
-    return mailbox.write({ from: OPERATOR, to: name, kind, text: note, via: VIA_MESSAGE }) ? "" : prompts.cannotPost(name)
+    return crewFacts.CREW_RESUME_RUNNING_WORDS
   }
   if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(name)) {
-    return PAUSE_IN_FORCE
+    return prompts.PAUSE_IN_FORCE
   }
-  const kept = current(name)
-  if (kept == null) {
-    return prompts.noSeat(name)
+  if (current(name) == null) {
+    return prompts.noCrewmate(name)
   }
-  const start = lines(board(name)).length
-  mailbox.open(name)
-  if (!mailbox.write({ from: OPERATOR, to: name, kind, text: note, via: VIA_MESSAGE })) {
-    return prompts.cannotPost(name)
-  }
-  chat.crewed(change(name, { state: "running", doing: THINKING, since: clock.now(), ended: 0, reason: "", phase: "requesting", streamed: 0 }))
-  hold(name, begin(name, start))
+  begin(name, note)
   return ""
 }
 
@@ -452,12 +428,7 @@ function interrupt(name: string) {
 }
 
 door function busy(name: string): bool {
-  for (const seat of roster) {
-    if (seat.name == name) {
-      return seat.state == "running"
-    }
-  }
-  return false
+  return seats.has(name)
 }
 
 door function cut(name: string) {
@@ -468,19 +439,6 @@ door function uncut(name: string): bool {
   const had = cuts.has(name)
   cuts.delete(name)
   return had
-}
-
-door function dismiss(name: string): int uses files, shell, screen, network, clock, random, secrets {
-  return jobs.kept(spawn dismissed(name))
-}
-
-function dismissed(name: string): int uses files, shell, screen, network, clock, random, secrets {
-  try {
-    stop(name)
-  } catch (e: tools.Refused) {
-    chat.note(e.why)
-  }
-  return 0
 }
 
 door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat[] {
@@ -498,180 +456,127 @@ door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat[] {
   return roster
 }
 
-function launch(args: Map<string, json.Value>, mut crew: Crew): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const name = worktree.seat(args)
-  const description = brief(tools.field(args, "description"))
-  const task = tools.field(args, "task")
-  if (task == "") {
-    fail tools.Refused { why: prompts.NO_TASK }
+door function admit(agent: Agent) {
+  const prior = agents.get(agent.name)
+  if (prior != null) {
+    ids.delete(prior.id)
   }
-  const on = chosen(args, crew)
-  if (name == LEAD) {
-    fail tools.Refused { why: prompts.isYou(name) }
-  }
-  if (held(name)) {
-    fail tools.Refused { why: prompts.seatRunning(name) }
-  }
-  const made = worktree.present(`${HOME}/${name}/work`) ? prompts.keptCopy(name, HOME) : ""
-  if (made != "") {
-    worktree.existing(name)
-  }
-  worktree.folder(HOME)
-  worktree.folder(`${HOME}/${name}`)
-  const start = lines(board(name)).length
-  if (!mailbox.write({ from: LEAD, to: name, kind: "ask", text: task, via: VIA_LAUNCH })) {
-    fail tools.Refused { why: prompts.cannotLaunch(name) }
-  }
-  const shown = brief(engineModel.renderModelName(on.selector))
-  keep(name, on, args.has("effort") ? tools.field(args, "effort") : "", crew.allowed, [])
-  blank(name)
-  chat.talked(name, [])
-  chat.crewed(enrol(name, shown, on.label, on.selector, description, brief(task), clock.now()))
-  hold(name, begin(name, start))
-  return prompts.launched(name, made, on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.adjustedFrom, shown, on.effort), chat.screened())
+  agents.set(agent.name, agent)
+  ids.set(agent.id, agent.name)
 }
 
-function send(args: Map<string, json.Value>, crew: Crew): string uses files, screen, clock fails tools.Refused {
-  const to = worktree.checked(tools.field(args, "to"))
-  const kind = tools.field(args, "kind")
-  if (kind != "ask" && kind != "answer" && kind != "result" && kind != "blocker" && kind != "correction") {
-    fail tools.Refused { why: prompts.KIND }
+door function everyAgent(): Agent[] {
+  let out: Agent[] = []
+  for (const agent of agents.values()) {
+    out.push(agent)
   }
-  if (to == crew.name) {
-    fail tools.Refused { why: prompts.NOT_YOURSELF }
-  }
-  if (crew.name == LEAD ? !held(to) : to != LEAD && !open(to)) {
-    fail tools.Refused { why: crew.name == LEAD && open(to) ? prompts.ended(to) : prompts.noSeat(to) }
-  }
-  const text = tools.field(args, "text")
-  if (text == "") {
-    fail tools.Refused { why: prompts.NO_MESSAGE }
-  }
-  if (!mailbox.write({ from: crew.name, to, kind, text })) {
-    fail tools.Refused { why: prompts.cannotPost(to) }
-  }
-  return prompts.posted(to)
+  return out
 }
 
-function read(args: Map<string, json.Value>, mut crew: Crew): string uses files, screen, clock fails tools.Refused {
-  const limit = args.get("waitMs")
-  if (limit == null || limit.kind != "int" || limit.int < 0 || limit.int > LONGEST) {
-    fail tools.Refused { why: prompts.waitRange(LONGEST) }
+door function revive(name: string) {
+  const agent = agents.get(name)
+  if (agent != null) {
+    agents.set(name, { ...agent, foreground: false, background: true, status: "running", stopReason: "" })
   }
-  let found = lines(board(LEAD))
-  if (crew.seen > found.length) {
-    crew.seen = 0
-  }
-  let waited = 0
-  const seat = crew.name == LEAD ? "" : crew.name
-  const waiting = crewFacts.crewWaitingWords(working()) ?? ""
-  if (found.length == crew.seen && limit.int > 0 && waiting != "") {
-    chat.told(seat, waiting)
-  }
-  while (found.length == crew.seen && waited < limit.int && !halted(seat)) {
-    clock.sleep(PAUSE)
-    waited += PAUSE
-    found = lines(board(LEAD))
-  }
-  const shown = told(found, crew.seen)
-  if (found.length > crew.seen) {
-    if (!mark(found.length)) {
-      fail tools.Refused { why: prompts.UNMARKED }
-    }
-    crew.seen = found.length
-  }
-  return shown.length == 0 ? prompts.nothingNew(waited) : shown.join("\n\n")
 }
 
-function told(found: Line[], seen: int): string[] {
-  let shown: string[] = []
-  for (let i = seen; i < found.length; i += 1) {
-    if (found[i].to == LEAD && found[i].kind != "") {
-      shown.push(heard(found[i]))
+door function ended(name: string, status: string) {
+  const agent = agents.get(name)
+  if (agent != null) {
+    agents.set(name, { ...agent, status })
+  }
+}
+
+door function agentNamed(name: string): Agent | null {
+  return agents.get(name)
+}
+
+door function agentOf(seat: string): string {
+  const agent = agents.get(seat)
+  return agent == null ? seat : agent.id
+}
+
+door function seatOf(agentId: string): string {
+  return ids.get(agentId) ?? ""
+}
+
+door function addressed(to: string): string {
+  const named = ids.get(to)
+  if (named != null) {
+    return named
+  }
+  if (agents.has(to)) {
+    return to
+  }
+  for (const name of agents.keys()) {
+    if (name.toLowerCase() == to.toLowerCase()) {
+      return name
     }
   }
-  return shown
+  return ""
 }
 
-function mark(count: int): bool uses files {
-  try {
-    files.writeIn(".", `${HOME}/seen`, `${count}`)
-  } catch (e: NotFound | Denied) {
+door function liveAgents(): string[] {
+  let out: string[] = []
+  for (const name of seats.keys()) {
+    const agent = agents.get(name)
+    if (agent != null) {
+      out.push(agent.id)
+    }
+  }
+  return out
+}
+
+door function stopping(name: string, reason: string) {
+  const agent = agents.get(name)
+  if (agent != null) {
+    agents.set(name, { ...agent, stopReason: reason })
+  }
+}
+
+door function settled(agentId: string, outcome: Outcome) {
+  outcomes.set(agentId, outcome)
+}
+
+door function outcomeOf(agentId: string): Outcome | null {
+  return outcomes.get(agentId)
+}
+
+door function background(agentId: string): bool {
+  const name = ids.get(agentId) ?? ""
+  const agent = agents.get(name)
+  if (agent == null || !agent.foreground) {
     return false
   }
+  agents.set(agent.name, { ...agent, foreground: false, background: true })
   return true
 }
 
+door function notify(text: string) {
+  notes.push(text)
+}
+
+door function noted(): string[] {
+  const had = notes
+  notes = []
+  return had
+}
+
+door function boardChanged() {
+  ticks += 1
+}
+
+door function boardTicks(): int {
+  return ticks
+}
+
 function news(): string uses files {
-  if (!mailbox.news()) {
-    return ""
+  let parts = noted()
+  const wake = boardSeam.leadWakeFree()
+  if (wake != "") {
+    parts.push(wake)
   }
-  const found = lines(board(LEAD))
-  const seen = cursor()
-  const shown = told(found, seen > found.length ? 0 : seen)
-  return shown.length == 0 || !mark(found.length) ? "" : shown.join("\n\n")
-}
-
-function posted(text: string): bool {
-  return heading(text) != null
-}
-
-function heading(text: string): Heading | null {
-  const end = text.indexOf("): ")
-  const open = text.indexOf(" (")
-  if (open < 1 || end < open) {
-    return null
-  }
-  const kind = text.slice(open + 2, end)
-  try {
-    worktree.checked(text.slice(0, open))
-  } catch (e: tools.Refused) {
-    return null
-  }
-  if (kind == "ask" || kind == "answer" || kind == "result" || kind == "blocker" || kind == "correction" || kind == "stopped" || kind == INTERRUPTED) {
-    return { from: text.slice(0, open), kind, length: end + 3 }
-  }
-  return null
-}
-
-function hearing(text: string): Line[] {
-  let found: Line[] = []
-  for (const chunk of text.split("\n\n")) {
-    const head = heading(chunk)
-    if (head != null) {
-      found.push({ from: head.from, to: LEAD, kind: head.kind, text: chunk.slice(head.length), at: 0, via: "" })
-    } else if (found.length > 0) {
-      const last = found[found.length - 1]
-      found[found.length - 1] = { ...last, text: `${last.text}\n\n${chunk}` }
-    }
-  }
-  return found
-}
-
-function origin(board: Line[], heard: Line): Line {
-  for (let i = board.length - 1; i >= 0; i -= 1) {
-    const row = board[i]
-    if (row.to == LEAD && row.from == heard.from && row.kind == heard.kind && row.text == heard.text) {
-      return row
-    }
-  }
-  return heard
-}
-
-function stop(name: string): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const token = drop(name)
-  if (token < 0) {
-    fail tools.Refused { why: open(name) ? prompts.ended(name) : prompts.noSeat(name) }
-  }
-  let posted = false
-  try {
-    posted = mailbox.write({ from: LEAD, to: name, kind: "stop", text: "stop after this turn" })
-  } catch (e: Interrupted) {
-    mailbox.close(name)
-  }
-  const why = finish(token)
-  chat.crewed(change(name, { state: why == prompts.SEAT_GONE ? "ended" : "stopped", doing: "", ended: clock.now() }))
-  return prompts.stoppedSeat(name, why != "" ? why : !posted ? prompts.SEAT_UNCONFIRMED : worktree.present(`${HOME}/${name}/work`) ? prompts.SEAT_KEPT : prompts.SEAT_BOARD_KEPT)
+  return parts.join("\n")
 }
 
 function working(): int {
@@ -686,6 +591,7 @@ function working(): int {
 
 function leave() uses files, shell, screen, network, clock, random, secrets {
   for (const name of names()) {
+    stopping(name, crewFacts.CREW_STOPPED_FROM_VIEW_WORDS)
     halt(name)
   }
   close()
@@ -693,10 +599,10 @@ function leave() uses files, shell, screen, network, clock, random, secrets {
 
 function close() uses files, shell, screen, network, clock, random, secrets {
   for (const name of names()) {
-    try {
-      stop(name)
-    } catch (e: tools.Refused) {
-      chat.say(`crewmate ${name}: ${e.why}`)
+    halt(name)
+    const token = drop(name)
+    if (token >= 0) {
+      finish(token)
     }
   }
 }
@@ -718,12 +624,12 @@ door function halting(seat: string): bool {
   return halts.has(seat) || cuts.has(seat)
 }
 
-door function stopping(seat: string): bool {
-  return halts.has(seat)
-}
-
 door function halt(seat: string) {
   halts.set(seat, true)
+}
+
+door function halts_(seat: string): bool {
+  return halts.has(seat)
 }
 
 door function drop(name: string): int {
@@ -743,8 +649,63 @@ door function names(): string[] {
   return found
 }
 
-door function begin(name: string, start: int): int uses files, shell, screen, network, clock, random, secrets {
-  return jobs.kept(spawn seat(name, start))
+door function enqueue(name: string, prompt: string) {
+  const had = queued.get(name)
+  queued.set(name, had == null ? prompt : `${had}\n\n${prompt}`)
+}
+
+door function nextOrEnd(name: string): string {
+  const next = queued.get(name)
+  if (next != null) {
+    queued.delete(name)
+    halts.delete(name)
+    cuts.delete(name)
+    return next
+  }
+  const said = queued.get(`say:${name}`)
+  if (said != null && !halts.has(name)) {
+    queued.delete(`say:${name}`)
+    queued.set(`turn:${name}`, "operator")
+    return said
+  }
+  seats.delete(name)
+  return ""
+}
+
+door function start(name: string, prompt: string): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn runCrewmate.seatTurn(name, prompt))
+}
+
+function begin(name: string, prompt: string) uses files, shell, screen, network, clock, random, secrets {
+  if (held(name)) {
+    enqueue(name, prompt)
+    return
+  }
+  hold(name, start(name, prompt))
+}
+
+function wake(name: string, packet: string) uses files, shell, screen, network, clock, random, secrets {
+  begin(name, packet)
+}
+
+function urgent(name: string): string uses files, shell, screen, network, clock, random, secrets {
+  if (!held(name)) {
+    return prompts.URGENT_UNSEEN
+  }
+  if (pauseGate.holds(name)) {
+    return prompts.URGENT_PAUSED
+  }
+  if (halts_(name)) {
+    return prompts.URGENT_STOPPING
+  }
+  const packet = boardSeam.boundaryParts(name)
+  if (packet.length == 0) {
+    return prompts.URGENT_UNSEEN
+  }
+  stopping(name, prompts.CREWMATE_CUT_BY_LEAD_POST)
+  enqueue(name, packet.join("\n"))
+  cut(name)
+  return ""
 }
 
 door function finish(token: int): string uses files, shell, screen, network, clock, random, secrets {
@@ -760,178 +721,76 @@ door function finish(token: int): string uses files, shell, screen, network, clo
   return ""
 }
 
-function status(): string uses files {
-  let shown: string[] = []
-  try {
-    for (const entry of files.listIn(".", HOME)) {
-      if (entry.kind == "folder" && !entry.name.endsWith(".copying")) {
-        let last = prompts.NOTHING_YET
-        for (const line of lines(board(LEAD))) {
-          if (line.from == entry.name) {
-            last = prompts.lastPost(line.kind, line.text)
-          }
-        }
-        shown.push(prompts.seatLine(entry.name, held(entry.name) ? prompts.RUNNING : open(entry.name) ? prompts.ENDED : prompts.STOPPED, last))
-      }
+function asked(selector: string, name: string, effort: string): dialog.Request uses files, shell, clock, random {
+  const agent = agentNamed(name)
+  const offered = kit(selector, name)
+  return { model: selector, systemPrompt: crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, selector, offered.map(tool => tool.name)), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
+}
+
+function boardLines(): Line[] {
+  let out: Line[] = []
+  for (const event of boardStore.events()) {
+    if (event.post.kind == "notice" && event.post.lifecycle.kind != "parked") {
+      continue
     }
-  } catch (e: NotFound | Denied) {
-    return prompts.NO_SEATS
+    const to = event.addresses.length == 0 ? "all" : event.addresses.join(" ")
+    out.push({ from: event.authorName, to, kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "" })
   }
-  return shown.length == 0 ? prompts.NO_SEATS : shown.join("\n")
+  return out
 }
 
-function heard(line: Line): string {
-  return prompts.heard(line.from, line.kind, line.text)
+function posted(text: string): bool {
+  return text.startsWith("<task-notification>") || (text.startsWith("<system-reminder>\n") && (text.includes(prompts.BOARD_PACKET_RULE) || text.includes(prompts.BOARD_WAKE_ADVICE)))
 }
 
-function quoted(text: string): string {
-  return json.stringify({ kind: "string", string: text })
+function element(text: string, tag: string): string {
+  const open = text.indexOf(`<${tag}>`)
+  const close = text.indexOf(`</${tag}>`, open)
+  return open < 0 || close < 0 ? "" : text.slice(open + tag.length + 2, close)
 }
 
-function lines(path: string): Line[] uses files {
+function hearing(text: string): Line[] {
   let found: Line[] = []
-  try {
-    const body = files.readIn(".", path)
-    for (const row of body.split("\n")) {
-      if (row != "") {
-        found.push(line(row))
+  let at = text.indexOf("<task-notification>")
+  while (at >= 0) {
+    const end = text.indexOf("</task-notification>", at)
+    const block = end < 0 ? text.slice(at) : text.slice(at, end)
+    const status = element(block, "status")
+    found.push({ from: seatOf(element(block, "task-id")), to: LEAD, kind: status, text: element(block, "result"), at: 0, via: VIA_REPLY })
+    at = end < 0 ? -1 : text.indexOf("<task-notification>", end)
+  }
+  let head = text.indexOf("crew-board-event:")
+  while (head >= 0) {
+    const lineEnd = text.indexOf("\n", head)
+    const envelopeEnd = lineEnd < 0 ? -1 : text.indexOf("\n", lineEnd + 1)
+    const next = text.indexOf("\ncrew-board-event:", head + 1)
+    const close = text.indexOf("\n</system-reminder>", head)
+    const stop = next >= 0 && (close < 0 || next < close) ? next : close < 0 ? text.length : close
+    if (envelopeEnd > 0 && envelopeEnd < stop) {
+      const body = text.slice(envelopeEnd + 1, stop)
+      const kindAt = body.indexOf("] [")
+      const colon = body.indexOf("]: ")
+      if (body.startsWith("[") && colon > 0) {
+        const name = body.slice(1, body.indexOf("]"))
+        let kind = body.slice(body.lastIndexOf("[", colon) + 1, colon)
+        found.push({ from: name.startsWith("captain ") ? name.slice(8) : name, to: LEAD, kind: kindAt < 0 ? kind : kind, text: body.slice(colon + 3), at: 0, via: "" })
       }
     }
-  } catch (e: NotFound | Denied) {
-    return found
+    head = next < 0 ? -1 : next + 1
   }
   return found
 }
 
-function line(row: string): Line {
-  try {
-    const given = json.parse(row)
-    const stamped = given != null && given.kind == "map" ? given.map.get("at") : null
-    const road = given != null && given.kind == "map" ? given.map.get("via") : null
-    const args = tools.only(given, 4 + (stamped == null ? 0 : 1) + (road == null ? 0 : 1))
-    return { from: tools.field(args, "from"), to: tools.field(args, "to"), kind: tools.field(args, "kind"), text: tools.field(args, "text"), at: stamped != null && stamped.kind == "int" ? stamped.int : 0, via: road != null && road.kind == "string" ? road.string : "" }
-  } catch (e: tools.Refused | json.BadJson) {
-    return { from: "", to: "", kind: "", text: row, at: 0, via: "" }
+function origin(board: Line[], heard: Line): Line {
+  for (let i = board.length - 1; i >= 0; i -= 1) {
+    const row = board[i]
+    if (row.from == heard.from && row.text == heard.text) {
+      return { ...heard, at: row.at }
+    }
   }
+  return heard
 }
 
-function boardLines(): Line[] uses files {
-  let all: Line[] = lines(board(LEAD))
-  for (const seat of seated()) {
-    for (const row of lines(board(seat.name))) {
-      all.push(row)
-    }
-  }
-  return all
-}
-
-function asked(selector: string, name: string, effort: string): dialog.Request uses files, shell, clock {
-  return { model: selector, systemPrompt: [prompts.seat(name, worktree.present(`${HOME}/${name}/work`) ? HOME : "")], history: [], tools: kit(selector, name), maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
-}
-
-function heardFrom(found: Line[], seen: int, name: string, opening: int): Heard[] {
-  let batches: Heard[] = []
-  for (let i = seen; i < found.length; i += 1) {
-    const row = found[i]
-    if (row.to != name || row.kind == "" || (row.kind == "stop" && row.from == LEAD)) {
-      continue
-    }
-    const operator = row.from == OPERATOR && row.kind == SAY
-    const said = row.from == OPERATOR || (i == opening && row.from == LEAD && row.kind == "ask") ? row.text : heard(row)
-    if (batches.length > 0 && batches[batches.length - 1].operator == operator) {
-      batches[batches.length - 1].texts.push(said)
-    } else {
-      batches.push({ operator, texts: [said] })
-    }
-  }
-  return batches
-}
-
-function seat(name: string, start: int): int uses files, shell, screen, network, clock, random, secrets {
-  const first = current(name)
-  if (first == null) {
-    return 0
-  }
-  let request = asked(first.on.selector, name, first.on.effort)
-  request.history = first.history
-  const opening = first.history.length == 0 ? start : -1
-  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
-  let seen = start
-  while (true) {
-    clock.sleep(PAUSE)
-    const mail = mailbox.read(name) catch (e: Interrupted) {
-      continue
-    }
-    const found = mail.rows
-    let ending = mail.stopping
-    for (let i = seen; i < found.length; i += 1) {
-      if (found[i].to == name && found[i].kind == "stop" && found[i].from == LEAD) {
-        ending = true
-      }
-    }
-    const batches = heardFrom(found, seen, name, opening)
-    seen = found.length > seen ? found.length : seen
-    for (const batch of batches) {
-      const now = current(name)
-      const on = now == null ? first.on : now.on
-      request.model = on.selector
-      request.effort = on.effort
-      session.crew = { ...session.crew, target: on.target, selector: on.selector }
-      request.history.push({ role: "user", parts: [dialog.text(batch.texts.join("\n\n"))], at: clock.now() })
-      makeRequest.opened(session, request.history)
-      spoken(session.crew, request.history)
-      chat.crewed(change(name, { state: "running", doing: THINKING, since: clock.now(), ended: 0, reason: "", phase: "requesting", streamed: 0, model: brief(engineModel.renderModelName(on.selector)), effort: on.label, selector: on.selector, next: "" }))
-      let status = 1
-      try {
-        status = agentLoop.answer(on.target, request, session, session.crew.allowed)
-      } catch (e) {
-        chat.told(name, `crewmate ${name}: its turn stopped`)
-      }
-      killShellTasks.killShellTasksForCrewmate(name)
-      spoken(session.crew, request.history)
-      const why = blamed(name)
-      const spoke = report(request, status)
-      const said = status == 0 || status == 130 || why == "" ? spoke : spoke == prompts.TURN_FAILED ? why : `${spoke}\n${why}`
-      const wasCut = uncut(name)
-      const cutShort = status == 130 && wasCut && !stopping(name)
-      chat.crewed(change(name, status == 0 ? { state: "idle", doing: "", last: brief(said), ended: clock.now() } : status == 130 ? { state: "idle", doing: "", last: INTERRUPTED, ended: clock.now(), reason: cutShort ? prompts.SEAT_INTERRUPTED : "" } : { state: "failed", doing: "", last: brief(why == "" ? said : why), ended: clock.now() }))
-      try {
-        if (cutShort) {
-          mailbox.write({ from: name, to: LEAD, kind: INTERRUPTED, text: prompts.SEAT_CUT, via: VIA_REPLY })
-        } else if (status != 130 && !batch.operator) {
-          mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: said, via: VIA_REPLY })
-        }
-      } catch (e: Interrupted) {
-        chat.told(name, `crewmate ${name}: its report was interrupted`)
-      }
-    }
-    if (ending) {
-      return goodbye(name)
-    }
-  }
-}
-
-function goodbye(name: string): int uses files, screen, clock {
-  try {
-    mailbox.write({ from: name, to: LEAD, kind: "stopped", text: stopping(name) ? prompts.SEAT_INTERRUPTED : prompts.seatStopped(name), via: VIA_REPLY })
-  } catch (e: Interrupted) {
-    return goodbye(name)
-  }
-  return 0
-}
-
-function report(request: dialog.Request, status: int): string {
-  const turn = request.history[request.history.length - 1]
-  let said: string[] = []
-  if (turn.role == "assistant") {
-    for (const part of turn.parts) {
-      if (part.kind == "text" && part.text != "") {
-        said.push(part.text)
-      }
-    }
-  }
-  if (said.length > 0) {
-    return said.join("\n")
-  }
-  return status == 0 ? prompts.NO_REPORT : prompts.TURN_FAILED
+function quoted(text: string): string {
+  return json.stringify({ kind: "string", string: text })
 }

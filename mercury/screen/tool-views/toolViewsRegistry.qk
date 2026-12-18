@@ -24,14 +24,14 @@ function userFacingName(name: string, input: json.Value): string {
       return field(input, "old_string") == "" ? "Create" : "Update"
     case "Grep", "Glob":
       return "Search"
-    case "launch":
+    case "Crewmate":
       return metaCrewmate.GENERIC_CREWMATE_LABEL
   }
   return name
 }
 
 function renderToolUseTag(name: string, input: json.Value, sessionModel: string): string {
-  return name == "launch" ? toolViewsCrewmate.renderToolUseTag(input, sessionModel) : ""
+  return name == "Crewmate" ? toolViewsCrewmate.renderToolUseTag(input, sessionModel) : ""
 }
 
 function oneLineCommandDisplay(command: string): string {
@@ -63,7 +63,7 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       const path = field(input, "file_path")
       return path == "" ? "" : FilePathLink.FilePathLink(path, wrap.plain(verbose ? path : FilePathLink.getDisplayPath(path)))
     }
-    case "launch":
+    case "Crewmate":
       return toolViewsCrewmate.renderToolUseMessage(input)
     case "Grep":
       return toolViewsGrep.renderToolUseMessage(input)
@@ -116,7 +116,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "launch":
+    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "Crewmate":
       return true
   }
   return false
@@ -192,7 +192,7 @@ function toolVerbFor(name: string, input: json.Value): string {
       const path = field(input, "file_path")
       return path == "" ? "Writing" : `Writing ${clip(tail(path))}`
     }
-    case "launch", "board":
+    case "Crewmate":
       return "Waiting"
   }
   return ""

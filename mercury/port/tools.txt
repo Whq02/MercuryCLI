@@ -163,3 +163,25 @@ src/tools/list-mcp-resources/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/read-mcp-resource/ReadMcpResourceTool.ts -> mercury/tools/read-mcp-resource/ReadMcpResourceTool.qk
 src/tools/read-mcp-resource/call.ts -> mercury/tools/read-mcp-resource/ReadMcpResourceTool.qk (folded)
 src/tools/read-mcp-resource/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/CrewmateTool.ts -> mercury/tools/crewmate/CrewmateTool.qk
+src/tools/crewmate/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/agentRoster.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/call/schema.ts -> mercury/prompts.qk (folded)
+src/tools/crewmate/call/call.ts -> mercury/tools/crewmate/call/crewmateCall.qk (NotYet inside)
+src/tools/crewmate/call/cwd.ts -> mercury/tools/crewmate/call/crewmateCall.qk (NotYet inside)
+src/tools/crewmate/call/resultBlock.ts -> mercury/tools/crewmate/call/crewmateResultBlock.qk
+src/tools/crewmate/foregroundExecution.ts -> mercury/tools/crewmate/call/crewmateCall.qk (folded)
+src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/runCrewmate.qk (folded)
+src/tools/crewmate/runCrewmate.ts -> mercury/tools/crewmate/runCrewmate.qk
+src/tools/crewmate/crewmateDoctrine.ts -> mercury/tools/crewmate/crewmateDoctrine.qk
+src/tools/crewmate/structuredResult.ts -> mercury/tools/crewmate/structuredResult.qk
+src/tools/resume-crewmate/ResumeCrewmateTool.ts -> mercury/tools/resume-crewmate/ResumeCrewmateTool.qk
+src/tools/resume-crewmate/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/resume-crewmate/call.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (NotYet inside)
+src/tools/resume-crewmate/crewAddress.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (folded)
+src/tools/resume-crewmate/interrupt.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (folded)
+src/tools/structured-output/StructuredOutputTool.ts -> mercury/tools/structured-output/StructuredOutputTool.qk
+src/tools/structured-output/call.ts -> mercury/tools/structured-output/structuredOutputCall.qk
+src/tools/structured-output/crewmateOutcome.ts -> mercury/tools/crewmate/structuredResult.qk (folded)
+src/tools/kit/names/resumeCrewmate.ts -> mercury/crew.qk (folded)

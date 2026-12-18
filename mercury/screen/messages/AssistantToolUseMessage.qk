@@ -71,7 +71,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       rows.push(`  ${row}`)
     }
   } else if (use.running) {
-    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(call.name == "launch" ? toolViewsCrewmate.INITIALIZING_WORDS : "Running\u{2026}"), max(1, width - 2), 1)) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(call.name == "Crewmate" ? toolViewsCrewmate.INITIALIZING_WORDS : "Running\u{2026}"), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)
     }
   }

@@ -9,7 +9,7 @@ function initial(selector: string): dialog.Request uses shell, random, files, cl
 
 function briefed(selector: string): dialog.Request uses shell, random, files, clock, network {
   const entry = lineage.page()
-  return composed(crew.offer(bare(selector)), entry == "" ? null : entry)
+  return composed(bare(selector), entry == "" ? null : entry)
 }
 
 function composed(request: dialog.Request, entry: string | null): dialog.Request uses shell, random, files, clock {
@@ -63,7 +63,7 @@ function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | nul
 function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
   shellTaskState.live("turn")
   runtimePosture.markSessionNonInteractive("run", "")
-  let request = composed(crew.offer(bare(selector)), null)
+  let request = composed(bare(selector), null)
   let session: chat.Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands), rules: "", fold: makeRequest.unrecorded() }
   sessionStart.runSessionStartHooks("new", processState.getSessionId(), selector)
   const hooked = sessionStart.takeFirstPrompt()

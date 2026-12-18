@@ -1,3 +1,18 @@
 src/crew/board/party.ts -> mercury/crew/board/party.qk
 src/crew/crewmates/crewmateTranscriptReader.ts -> mercury/crew/crewmates/crewmateTranscriptReader.qk (NotYet inside)
 src/crew/crewmates/crewmateView.ts -> mercury/crew/crewmates/crewmateView.qk
+src/crew/board/implementation.ts -> mercury/crew/board/boardImplementation.qk (NotYet inside)
+src/crew/board/seam.ts -> mercury/crew/board/boardSeam.qk
+src/crew/board/store.ts -> mercury/crew/board/boardStore.qk
+src/crew/board/store/shared.ts -> mercury/crew/board/boardStore.qk (folded)
+src/crew/board/store/posting.ts -> mercury/crew/board/boardStore.qk (folded)
+src/crew/board/store/reading.ts -> mercury/crew/board/boardStore.qk (folded)
+src/crew/board/store/enrollment.ts -> mercury/crew/board/boardStore.qk (folded)
+src/crew/board/store/wakes.ts -> mercury/crew/board/boardStore.qk (folded)
+src/crew/board/store/context.ts -> not needed: the board is one record in door memory, no sqlite context
+src/crew/board/contracts.ts -> mercury/crew/board/boardStore.qk (folded)
+src/crew/board/waits.ts -> mercury/crew/board/boardStore.qk (folded)
+src/crew/board/wakeState.ts -> mercury/crew/board/boardStore.qk (folded)
+src/crew/agent-results/normalize.ts -> mercury/crew/agent-results/agentResultsNormalize.qk
+src/crew/agent-results/contracts.ts -> mercury/crew/agent-results/agentResultsNormalize.qk (folded)
+src/crew/agent-results/ingest.ts -> mercury/crew/agent-results/agentResultsNormalize.qk (folded)

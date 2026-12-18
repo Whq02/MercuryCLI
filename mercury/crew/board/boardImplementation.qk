@@ -216,3 +216,141 @@ function press(mut state: State, all: boardChat.ChatRow[], key: keys.Key, width:
   }
   return false
 }
+
+type Input = { op: string, seat?: string, team?: string, clientOpId?: string, kind?: string, corrects?: string, text?: string, threadId?: string, replyTo?: string, taskId?: string, about?: string, mentions?: string[], to?: string[], relatedTasks?: string[], files?: string[], refs?: boardStore.Ref[], payloads?: string[], urgent?: bool, since?: int, snapshot?: int, thread?: string, task?: string, mentioned?: string, acknowledge?: string[] }
+
+type Answer = { text: string, failed: bool }
+
+function answered(value: json.Value): Answer {
+  return { text: crewFrames.crewFrameJson(value), failed: false }
+}
+
+function failed(reason: string): Answer {
+  return reason.startsWith("no seat named ") ? { text: crewFrames.proseForCaller(reason), failed: true } : answered({ ok: false, reason })
+}
+
+function call(given: json.Value, seat: string, callId: string): Answer uses files, shell, screen, network, clock, random, secrets {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    return failed(prompts.BOARD_BAD_INPUT)
+  }
+  if (input.payloads != null && input.op != "post") {
+    return { text: prompts.toolUseError(prompts.BOARD_PAYLOADS_ON_POST), failed: true }
+  }
+  if (input.payloads != null && input.payloads.length > 0) {
+    return { text: prompts.toolUseError(prompts.CREW_PAYLOADS_NOT_YET), failed: true }
+  }
+  boardSeam.opened()
+  const p = boardSeam.principal(seat)
+  if (seat != "" && !crew.held(seat)) {
+    return failed(prompts.BOARD_NOT_ON)
+  }
+  try {
+    switch (input.op) {
+      case "swarm_captain": {
+        if ((input.seat ?? "") == "" || (input.team ?? "") == "") {
+          return failed(prompts.BOARD_CAPTAIN_NEEDS_SEAT)
+        }
+        const done = boardStore.assignCaptain(p, input.team ?? "", input.seat ?? "", boardSeam.uuid())
+        crew.boardChanged()
+        return answered(done.ok ? { ok: true, name: done.name, team: done.team } : { ok: false, reason: done.reason })
+      }
+      case "swarm_team": {
+        if ((input.seat ?? "") == "" || (input.team ?? "") == "") {
+          return failed(prompts.BOARD_TEAM_NEEDS_SEAT)
+        }
+        const done = boardStore.assignTeam(p, input.seat ?? "", input.team ?? "")
+        crew.boardChanged()
+        return answered(done.ok ? { ok: true, name: done.name, team: done.team } : { ok: false, reason: done.reason })
+      }
+      case "read":
+        return answered(readAnswer(p, input))
+    }
+    if ((input.kind ?? "") == "" || (input.text ?? "") == "") {
+      return failed(prompts.BOARD_POST_NEEDS)
+    }
+    const urgent = input.urgent == true ? urgentSeats(p, input) : []
+    if (input.urgent == true && urgent.length == 0) {
+      return failed(p.agent != boardStore.LEAD ? prompts.BOARD_URGENT_LEAD_ONLY : prompts.BOARD_URGENT_NAMED)
+    }
+    const receipt = boardSeam.post(p, {
+      clientOpId: input.clientOpId ?? `call:${callId}`, kind: input.kind ?? "", text: input.text ?? "", threadId: input.threadId ?? "", replyTo: input.replyTo ?? "",
+      corrects: input.corrects ?? "", taskId: input.taskId ?? "", about: input.about ?? "", mentions: (input.mentions ?? []).concat(input.to ?? []),
+      relatedTasks: input.relatedTasks ?? [], files: input.files ?? [], refs: input.refs ?? [], lifecycle: boardStore.noLifecycle()
+    }, false)
+    if (!receipt.ok) {
+      return failed(receipt.reason)
+    }
+    boardSeam.dispatchWakes()
+    if (receipt.replay || urgent.length == 0) {
+      return answered(boardStore.receiptJson(receipt))
+    }
+    let interrupted: json.Value[] = []
+    let notInterrupted: json.Value[] = []
+    for (const target of urgent) {
+      const why = crew.urgent(target)
+      if (why == "") {
+        interrupted.push(target)
+      } else {
+        notInterrupted.push({ seat: target, reason: why })
+      }
+    }
+    let out = boardStore.receiptJson(receipt)
+    if (out != null && out.kind == "map") {
+      out.map.set("interrupted", interrupted)
+      if (notInterrupted.length > 0) {
+        out.map.set("notInterrupted", notInterrupted)
+      }
+    }
+    return answered(out)
+  } catch (e: tools.Refused) {
+    return failed(e.why)
+  }
+}
+
+function readAnswer(p: boardStore.Principal, input: Input): json.Value uses random fails tools.Refused {
+  const packet = boardStore.read(p, { since: input.since ?? -1, snapshot: input.snapshot ?? -1, thread: input.thread ?? "", task: input.task ?? "", mentions: input.mentioned ?? "", team: input.team ?? "", files: input.files ?? [], acknowledge: input.acknowledge ?? [] }, boardSeam.uuid())
+  let out: Map<string, json.Value> = new Map()
+  out.set("events", boardStore.eventsJson(packet.events))
+  out.set("snapshot", packet.snapshot)
+  out.set("cursor", packet.cursor)
+  out.set("skippedSeen", packet.skippedSeen)
+  out.set("reread", prompts.BOARD_REREAD)
+  if (packet.packetId != "") {
+    out.set("packetId", packet.packetId)
+  }
+  if (packet.events.length == 0 && boardStore.events().filter(e => !e.mirror).length == 0) {
+    out.set("hint", p.agent == boardStore.LEAD && crew.offers() ? prompts.BOARD_LAUNCH_HINT : prompts.BOARD_LEAD_LAUNCHES)
+  }
+  return out
+}
+
+function urgentSeats(p: boardStore.Principal, input: Input): string[] {
+  if (p.agent != boardStore.LEAD) {
+    return []
+  }
+  let named: string[] = []
+  for (const name of boardStore.namesIn(input.text ?? "").concat(input.mentions ?? [], input.to ?? [])) {
+    named.push((name.startsWith("@") ? name.slice(1) : name).toLowerCase())
+  }
+  let teams: string[] = []
+  for (const seat of boardStore.seats()) {
+    if (seat.team != "") {
+      teams.push(seat.team.toLowerCase())
+    }
+  }
+  if (named.some(name => name == "all" || teams.includes(name))) {
+    return []
+  }
+  let out: string[] = []
+  for (const seat of boardStore.seats()) {
+    if (seat.agent != p.agent && named.some(name => seat.agent.toLowerCase() == name || seat.name.toLowerCase() == name)) {
+      out.push(seat.name)
+    }
+  }
+  return out
+}
+
+function toolCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const answer = call(given, use.seat, use.id)
+  return dialog.result(use.id, answer.text, answer.failed)
+}

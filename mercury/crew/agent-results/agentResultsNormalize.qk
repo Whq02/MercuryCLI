@@ -1,0 +1,108 @@
+const ENVELOPE_VERSION = 2
+const DECLARED_ITEMS = 20
+const ENVELOPE_SUMMARY_CAP_CHARS = 2000
+const ENVELOPE_PROSE_SUMMARY_CAP_CHARS = 500
+const ENVELOPE_ITEM_CAP_CHARS = 500
+const ENVELOPE_CHECK_CAP_CHARS = 200
+const WRITERS = ["Write", "Edit", "NotebookEdit", "write", "replace"]
+
+function said(text: string, maxChars: int): string {
+  let words: string[] = []
+  for (const word of text.split("\n").join(" ").split("\t").join(" ").split("\r").join(" ").split(" ")) {
+    if (word != "") {
+      words.push(word)
+    }
+  }
+  const collapsed = crewFrames.proseForCaller(words.join(" "))
+  return collapsed == "" ? "" : cutOutput.cutLine(collapsed, maxChars).text
+}
+
+function saidList(items: string[], maxChars: int): string[] {
+  let kept: string[] = []
+  for (const item of items) {
+    const one = said(item, maxChars)
+    if (one != "" && kept.length < DECLARED_ITEMS) {
+      kept.push(one)
+    }
+  }
+  return kept
+}
+
+function changedPaths(history: dialog.Turn[]): string[] {
+  let asked: Map<string, string[]> = new Map()
+  let changed: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call" && WRITERS.includes(part.name)) {
+        const given = json.parse(part.text) catch {
+          continue
+        }
+        if (given != null && given.kind == "map") {
+          for (const key of ["file_path", "notebook_path", "path"]) {
+            const path = given.map.get(key)
+            if (path != null && path.kind == "string") {
+              asked.set(part.id, [path.string])
+              break
+            }
+          }
+        }
+      } else if (part.kind == "call" && part.name == "ChangeSet") {
+        const given = json.parse(part.text) catch {
+          continue
+        }
+        let paths: string[] = []
+        const changes = given != null && given.kind == "map" ? given.map.get("changes") : null
+        if (changes != null && changes.kind == "list") {
+          for (const change of changes.list) {
+            const path = change != null && change.kind == "map" ? change.map.get("file_path") : null
+            if (path != null && path.kind == "string") {
+              paths.push(path.string)
+            }
+          }
+        }
+        asked.set(part.id, paths)
+      } else if (part.kind == "result" && !part.failed) {
+        for (const path of asked.get(part.id) ?? []) {
+          if (!changed.includes(path)) {
+            changed.push(path)
+          }
+        }
+      }
+    }
+  }
+  return changed
+}
+
+function envelopeBlock(outcome: crew.Outcome, history: dialog.Turn[]): string {
+  const declared = structuredResult.outcomeOf(structuredResult.settle(history).data)
+  const summary = declared == null ? "" : said(declared.summary, ENVELOPE_SUMMARY_CAP_CHARS)
+  const prose = said(outcome.report, ENVELOPE_PROSE_SUMMARY_CAP_CHARS)
+  let lines = [`<envelope v="${ENVELOPE_VERSION}" status="${outcome.status}">`]
+  lines.push(crewFrames.proseForCaller(`summary: ${summary != "" ? summary : prose != "" ? prose : "(no output)"}`))
+  const findings = saidList(declared == null ? [] : declared.findings, ENVELOPE_ITEM_CAP_CHARS)
+  if (findings.length > 0) {
+    lines.push(crewFrames.proseForCaller(`findings: ${findings.map(f => `\u{b7} ${f}`).join(" ")}`))
+  }
+  const paths = changedPaths(history)
+  if (paths.length == 0) {
+    lines.push("changed (observed): none")
+  } else {
+    const shown = paths.slice(0, 20).join(", ")
+    const more = paths.length > 20 ? ` ${cutOutput.formatCutMarker(`${paths.length - 20} paths`, "20", `${paths.length}`, "", "", "")}` : ""
+    lines.push(crewFrames.proseForCaller(`changed (observed): ${shown}${more}`))
+  }
+  const checks = saidList(declared == null ? [] : declared.checks, ENVELOPE_CHECK_CAP_CHARS)
+  if (checks.length > 0) {
+    lines.push(crewFrames.proseForCaller(`checks: ${checks.map(c => `${c}:declared, no record`).join(" \u{b7} ")}`))
+  }
+  const unresolved = saidList(declared == null ? [] : declared.unresolved, ENVELOPE_ITEM_CAP_CHARS)
+  if (unresolved.length > 0) {
+    lines.push(crewFrames.proseForCaller(`unresolved: ${unresolved.map(u => `\u{b7} ${u}`).join(" ")}`))
+  }
+  const next = declared == null ? "" : said(declared.recommendedNextAction, ENVELOPE_ITEM_CAP_CHARS)
+  if (next != "") {
+    lines.push(crewFrames.proseForCaller(`next: ${next}`))
+  }
+  lines.push("</envelope>")
+  return lines.join("\n")
+}
