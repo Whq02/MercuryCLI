@@ -17,4 +17,5 @@ door function startDeferredPrefetches() uses files, shell, clock, random, screen
   if (!loadSkillsDir.isBareMode()) {
     jobs.kept(spawn prefetched())
   }
+  backgroundHousekeeping.startBackgroundHousekeeping()
 }
