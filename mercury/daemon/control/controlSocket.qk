@@ -8,6 +8,7 @@ type Served = { serves: bool, working: int | null }
 
 let keyMemo = ""
 let negotiated = 0
+let negotiatedVersion = ""
 let lastUnreachable = 0
 
 function daemonDir(): string uses files, shell {
@@ -275,6 +276,16 @@ door function noteDaemonProto(proto: int) {
   if (proto >= protocol.MIN_PROTO) {
     negotiated = proto
   }
+}
+
+door function noteDaemonVersion(version: string) {
+  if (version != "") {
+    negotiatedVersion = version
+  }
+}
+
+door function negotiatedDaemonVersion(): string {
+  return negotiatedVersion
 }
 
 door function negotiatedDaemonProto(): int {

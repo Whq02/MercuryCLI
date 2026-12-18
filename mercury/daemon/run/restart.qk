@@ -3,16 +3,108 @@ const ARMED_RESTART_BEAT_MS = 4000
 
 type RestartAnswer = { state: "refused" | "armed" | "restarting", live: int, detail: string }
 
-function unchangedSuccessorDetail(ageSeconds: int): string {
-  return `came back unchanged ${ageSeconds}s ago (still v${controlSocket.currentVersion()}, protocol ${protocol.MERCURY_DAEMON_PROTO}): a restart runs this same build \u{2014} deploy a new build first`
+function isScreenHealAsk(by: string): bool {
+  if (!by.startsWith("screen ") || by.length == 7) {
+    return false
+  }
+  for (let i = 7; i < by.length; i += 1) {
+    if (by[i] < "0" || by[i] > "9") {
+      return false
+    }
+  }
+  return true
 }
 
-function restartWhenIdle(by: string): RestartAnswer uses files, shell, screen, clock {
+function successorRuntime(): handover.DeployedRuntimeV1 | null uses files, shell {
+  const deployed = handover.deployedRuntime()
+  if (deployed == null) {
+    return null
+  }
+  const own = daemonBuild.selfScriptPath()
+  return own != "" && daemonBuild.resolveScriptPath(deployed.script) == own ? null : deployed
+}
+
+function installedWords(runtime: handover.DeployedRuntimeV1): string {
+  const version = runtime.version
+  return version != null && version != controlSocket.currentVersion() ? `v${version}` : `tree ${runtime.buildTree ?? "unstamped"}`
+}
+
+function reopenDetail(installed: handover.DeployedRuntimeV1): string {
+  const version = installed.version
+  if (version != null && version != controlSocket.currentVersion()) {
+    return `${handshake.REOPEN_WORDS} \u{2014} a newer Mercury (${installedWords(installed)}) is installed and this daemon already runs it`
+  }
+  return `this daemon runs the installed build (${installedWords(installed)}) and cannot become another build of the same version \u{2014} ${handshake.otherBuildWayOut()}`
+}
+
+function otherBuildInstalledDetail(other: handover.DeployedRuntimeV1, live: int): string {
+  const leaves = live > 0 ? `this one leaves when its ${live} live worker(s) finish, re-executing nothing` : "this one leaves now, re-executing nothing"
+  return `another build (${installedWords(other)}) is installed \u{2014} running v${controlSocket.currentVersion()}; ${leaves}`
+}
+
+function liveSessionWords(n: int): string {
+  return `${n} live session${n == 1 ? "" : "s"}`
+}
+
+function predecessorsStillHostingDetail(own: daemonMain.LiveWorkers): string uses files, shell {
+  const pids = handover.predecessorPids()
+  let theirs = 0
+  let rows: string[] = []
+  for (const pid of pids) {
+    const held = handover.heldRunners(pid).length
+    theirs += held
+    rows.push(`pid ${pid}: ${held > 0 ? liveSessionWords(held) : "leaving"}`)
+  }
+  const one = pids.length == 1
+  const who = one ? `the daemon this one took over from (pid ${pids[0]})` : `the daemons this one took over from (${rows.join(", ")})`
+  const hosting = theirs > 0 ? `still ${one ? "hosts" : "host"} ${liveSessionWords(theirs)}` : `${one ? "is" : "are"} still leaving`
+  const mine = own.live == 0 ? "" : ` and this daemon ${own.liveSessions == own.live ? `hosts ${liveSessionWords(own.live)}` : `runs ${own.live} live worker${own.live == 1 ? "" : "s"}`}`
+  const when = theirs > 0 || own.live > 0 ? "when they finish" : one ? "when it has gone" : "when they have gone"
+  return `${who} ${hosting}${mine} \u{2014} the restart runs ${when}`
+}
+
+function unchangedSuccessorDetail(ageSeconds: int): string uses files, shell {
+  const deployed = handover.deployedRuntime()
+  const still = `came back unchanged ${ageSeconds}s ago (still v${controlSocket.currentVersion()}, protocol ${protocol.MERCURY_DAEMON_PROTO})`
+  if (deployed == null) {
+    return `${still}: a restart runs this same build \u{2014} deploy a new build first`
+  }
+  if (deployed.layout == "release") {
+    return `${still}: the install's current version is still v${deployed.version ?? controlSocket.currentVersion()} \u{2014} a restart runs this same build`
+  }
+  return `${still}: the deployed build is still this one \u{2014} deploy a new build first`
+}
+
+function restartWhenIdle(by: string): RestartAnswer uses files, shell, screen, network, clock, random, secrets {
   const boot = daemonRunState.facts()
-  const live = daemonMain.liveWorkers().live
+  const counts = daemonMain.liveWorkers()
+  const live = counts.live
   const births = daemonRunState.births()
   if (boot.foreground) {
     return { state: "refused", live, detail: `runs on a terminal: stop it there (ctrl-c) and run \`${product.binaryName()} daemon\` again` }
+  }
+  const installed = handover.deployedRuntime()
+  const other = successorRuntime()
+  if (other != null) {
+    const detail = otherBuildInstalledDetail(other, live)
+    daemonLogStamp.say(`[daemon] restart asked by ${by} \u{2014} ${detail}`)
+    heal.askLiveSessionsForFacts()
+    if (live > 0 || births > 0 || handover.alive()) {
+      daemonRunState.armRestart()
+      return { state: "armed", live, detail: "" }
+    }
+    daemonRunState.askToLeave("control:restart-when-idle")
+    return { state: "refused", live, detail }
+  }
+  if (installed != null && isScreenHealAsk(by)) {
+    daemonLogStamp.say(`[daemon] restart asked by ${by} \u{2014} refused: ${reopenDetail(installed)}`)
+    return { state: "refused", live, detail: reopenDetail(installed) }
+  }
+  if (handover.alive()) {
+    const detail = predecessorsStillHostingDetail(counts)
+    daemonRunState.armRestart()
+    daemonLogStamp.say(`[daemon] restart armed by ${by} \u{2014} ${detail}`)
+    return { state: "armed", live, detail }
   }
   const age = clock.now() - boot.startedAt
   if (flagRegistry.flagEnv("MERCURY_DAEMON_SUCCESSOR_OF") != null && age < RESTART_STORM_GUARD_MS) {
@@ -36,6 +128,17 @@ function armedRestartBeat() uses files, shell, screen, clock {
   if (daemonMain.liveWorkers().live > 0 || daemonRunState.births() > 0) {
     return
   }
+  const served = daemonRunState.planeServedByOther()
+  if (handover.alive() && (served == null || !ownerWatch.isProcessAlive(served.pid))) {
+    return
+  }
+  daemonRunState.disarmRestart()
+  const other = successorRuntime()
+  if (other != null) {
+    daemonLogStamp.say(`[daemon] armed restart \u{2014} idle now; ${otherBuildInstalledDetail(other, 0)}`)
+    daemonRunState.askToLeave("restart-when-idle:armed")
+    return
+  }
   daemonRunState.restartAfter()
   daemonLogStamp.say("[daemon] armed restart \u{2014} idle now, re-executing as the deployed build")
   daemonRunState.askToLeave("restart-when-idle:armed")
@@ -44,15 +147,15 @@ function armedRestartBeat() uses files, shell, screen, clock {
 function spawnSuccessorDaemon(workspace: string): int | null uses files, shell, screen, clock, secrets {
   let env: Map<string, string> = new Map()
   for (const [name, value] of shell.environ()) {
-    if (name != "MERCURY_DAEMON_HANDOVER_FROM") {
+    if (!flagRegistry.flagSpellings("MERCURY_DAEMON_HANDOVER_FROM").includes(name)) {
       env.set(name, value)
     }
   }
-  env.set("MERCURY_DAEMON_SUCCESSOR_OF", `${shell.self()}`)
+  flagRegistry.stampFlagOnEnv(env, "MERCURY_DAEMON_SUCCESSOR_OF", `${shell.self()}`)
   const logPath = `${controlSocket.daemonDir()}/daemon.log`
   try {
     const pid = shell.detach(`exec ${shellQuote.quote(headlessRun.selfStart().concat(["daemon", "run", workspace]))} >>${shellQuote.quote([logPath])} 2>&1`, { env })
-    daemonLogStamp.say(`[daemon] successor spawned \u{2014} pid ${pid} runs ${shell.program()} (this same build, v${controlSocket.currentVersion()})`)
+    daemonLogStamp.say(`[daemon] successor spawned \u{2014} pid ${pid} runs ${daemonBuild.selfScriptPath() == "" ? "?" : daemonBuild.selfScriptPath()} (this same build, v${controlSocket.currentVersion()})`)
     return pid
   } catch (e: shell.NotStarted) {
     daemonLogStamp.say("[daemon] successor spawn failed \u{2014} the next screen starts a daemon")

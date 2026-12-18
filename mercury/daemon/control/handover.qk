@@ -1,4 +1,3 @@
-const HANDOVER_FROM_ENV = "MERCURY_DAEMON_HANDOVER_FROM"
 const HANDOVER_FORWARD_TIMEOUT_MS = 20000
 const SESSION_FIELDS = ["sessionId", "targetSessionId", "resumeSessionId"]
 const RUNNER_FIELDS = ["short", "runnerId", "workerId"]

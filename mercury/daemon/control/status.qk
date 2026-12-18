@@ -44,7 +44,7 @@ function sockPathOrPlaceholder(): string uses files, shell {
   return path
 }
 
-function getMercuryDaemonStatus(): MercuryDaemonStatus uses files, shell, network, clock {
+function getMercuryDaemonStatus(): MercuryDaemonStatus uses files, shell, network, clock, random, screen {
   const record = controlSocket.readDaemonState()
   const ping = controlSocket.daemonControlRpc(controlSocket.request("ping"), { timeoutMs: 1000 })
   let daemon: Daemon | null = null
@@ -170,7 +170,7 @@ function formatMercuryDaemonStatus(status: MercuryDaemonStatus, cwd: string): st
   return lines.join("\n")
 }
 
-function helperPidsOfHome(): int[] uses files, shell, network, clock {
+function helperPidsOfHome(): int[] uses files, shell, network, clock, random, screen {
   let pids: int[] = []
   const daemon = controlSocket.readDaemonState()
   if (daemon != null && ownerWatch.isProcessAlive(daemon.pid)) {

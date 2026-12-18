@@ -66,7 +66,7 @@ function asking(what: Map<string, json.Value>): protocol.DaemonReply uses files,
   return controlSocket.daemonControlRpc(what, { timeoutMs: ANSWER_WITHIN_MS })
 }
 
-function askTheDoor(what: Map<string, json.Value>, start: bool): protocol.DaemonReply uses files, shell, network, clock, random, secrets {
+function askTheDoor(what: Map<string, json.Value>, start: bool): protocol.DaemonReply uses files, shell, network, clock, random, secrets, screen {
   const reply = asking(what)
   if (reply.ok || reply.code != "ENOCONN" || !start) {
     return reply
@@ -291,7 +291,7 @@ function standing(): string uses files, shell, network, clock, random, secrets f
   return where.concat([phonesWords(pairing.pairedPhonesIn(at)), older ? OLDER_DAEMON : beforeTheFamily ? BEFORE_THE_FAMILY : `${THE_WORDS}.`]).join("\n")
 }
 
-function turnedOn(agreed: bool): Said uses files, shell, network, clock, random, secrets fails record.Unreadable {
+function turnedOn(agreed: bool): Said uses files, shell, network, clock, random, secrets, screen fails record.Unreadable {
   if (!agreed && record.readDoorRecord(folder())?.agreedAt == null) {
     return { words: "", askFirst: true }
   }
@@ -372,7 +372,7 @@ function reachLeftFor(at: string): string uses files {
   return address == null ? "" : `\nIts Tailscale address ${address} will be checked when Mercury\u{2019}s daemon next starts.`
 }
 
-function offWithoutTheDaemon(why: string): string uses files, shell, network, clock, random, secrets {
+function offWithoutTheDaemon(why: string): string uses files, shell, network, clock, random, secrets, screen {
   const at = folder()
   let turned: TurnedOff | null = null
   try {
@@ -400,7 +400,7 @@ function offWithoutTheDaemon(why: string): string uses files, shell, network, cl
   return `The phone\u{2019}s door is turned off and stays closed when Mercury\u{2019}s daemon next starts, but that daemon did not answer (${why}) and something still listens on port ${turned.port}: /health says why.${left}`
 }
 
-function turnedOff(): string uses files, shell, network, clock, random, secrets {
+function turnedOff(): string uses files, shell, network, clock, random, secrets, screen {
   const reply = askTheDoor(doorAsk("close"), false)
   if (reply.ok) {
     const door = doorOf(reply)
@@ -409,7 +409,7 @@ function turnedOff(): string uses files, shell, network, clock, random, secrets 
   return reply.code == "ENOCONN" || reply.code == "ETIMEOUT" ? offWithoutTheDaemon(reply.error) : refusedSaying(reply)
 }
 
-function paired(): string uses files, shell, network, clock, random, secrets fails record.Unreadable {
+function paired(): string uses files, shell, network, clock, random, secrets, screen fails record.Unreadable {
   if (!record.agreedOn(folder())) {
     return OFF_FIRST
   }
@@ -426,7 +426,7 @@ function paired(): string uses files, shell, network, clock, random, secrets fai
   return [reached ? "A new pairing code is ready, and the one before no longer works." : "A new pairing code is ready, and the one before no longer works, but your phone cannot reach Mercury right now: type /phone on to see what is missing.", setUpWords(setUp.string, "The set-up page is open in your browser: follow it on your phone.")].join("\n")
 }
 
-function unpaired(device: string): string uses files, shell, network, clock, random, secrets {
+function unpaired(device: string): string uses files, shell, network, clock, random, secrets, screen {
   const phones = pairing.pairedPhonesIn(folder())
   if (device == "") {
     return phones.length == 0 ? "No phone is paired." : `${phonesWords(phones)}\nType /phone unpair and a phone\u{2019}s name to remove it, as in /phone unpair ${phones[0].name}.`
@@ -453,7 +453,7 @@ function unpaired(device: string): string uses files, shell, network, clock, ran
   return lines.join("\n")
 }
 
-function answerOf(rawArg: string, agreed: bool): Said uses files, shell, network, clock, random, secrets fails record.Unreadable {
+function answerOf(rawArg: string, agreed: bool): Said uses files, shell, network, clock, random, secrets, screen fails record.Unreadable {
   const words = rawArg.trim().split(" ").filter(word => word != "")
   const word = words.length == 0 ? "" : words[0].toLowerCase()
   const rest = words.slice(1).join(" ")
@@ -472,7 +472,7 @@ function answerOf(rawArg: string, agreed: bool): Said uses files, shell, network
   return said(NO_SUCH_WORD)
 }
 
-function phoneAnswer(rawArg: string, agreed: bool): Said uses files, shell, network, clock, random, secrets {
+function phoneAnswer(rawArg: string, agreed: bool): Said uses files, shell, network, clock, random, secrets, screen {
   try {
     return answerOf(rawArg, agreed)
   } catch (e: record.Unreadable) {

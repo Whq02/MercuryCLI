@@ -89,6 +89,10 @@ door function armRestart() {
   restartArmed = true
 }
 
+door function disarmRestart() {
+  restartArmed = false
+}
+
 door function restartAfter() {
   restartArmed = false
   restartAfterTeardown = true
