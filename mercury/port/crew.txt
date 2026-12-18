@@ -93,3 +93,4 @@ src/crew/crewmates/descriptor.ts -> mercury/crew/crewmates/descriptor.qk
 src/crew/crewmates/capabilities.ts -> mercury/crew/crewmates/crewCapabilities.qk (renamed: the terminal session holds the name)
 src/crew/crewmates/activity.ts -> mercury/crew/crewmates/activity.qk (the classifiers are one ordered list in classifiers(): a new one, the board control's, is a line there; a reader asks activityFeedVersion instead of subscribing)
 src/crew/crewmates/seatBridge.ts -> mercury/crew/crewmates/seatBridge.qk (a transport is a record of functions; what it hears it hands in by seatEvent, seatLifecycle, seatSessionIdentity, seatTurnSettled and postAsk, where today's gave it listeners; a reader asks externalSeatAsksVersion instead of subscribing)
+src/crew/crewmates/dispatch.ts -> mercury/crew/crewmates/dispatch.qk (a second dispatch of an id in flight waits for the first and reads its receipt)
