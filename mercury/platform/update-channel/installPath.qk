@@ -297,12 +297,12 @@ function commandOnPath(roots: installLayout.LayoutRoots): CommandOnPath uses fil
   return { state: sameFile(roots.shimPath, resolved, roots.isWindows) ? "stable" : "other", resolved }
 }
 
-function commandOnPathWarning(roots: installLayout.LayoutRoots, found: CommandOnPath): string[] | null uses files, shell {
+function commandOnPathWarning(roots: installLayout.LayoutRoots, found: CommandOnPath, stableWords: string = "the stable command"): string[] | null uses files, shell {
   if (found.state == "stable") {
     return null
   }
   const name = product.binaryName()
-  const fact = found.state == "other" ? `the \`${name}\` your shell runs is ${found.resolved}; the stable command is ${roots.shimPath}` : `no \`${name}\` is on your PATH; the stable command is ${roots.shimPath}`
+  const fact = found.state == "other" ? `the \`${name}\` your shell runs is ${found.resolved}; ${stableWords} is ${roots.shimPath}` : `no \`${name}\` is on your PATH; ${stableWords} is ${roots.shimPath}`
   const fix = roots.isWindows ? `put ${roots.binDir} ${found.state == "other" ? "ahead of it in" : "on"} your user PATH (Settings \u{203a} System \u{203a} Advanced system settings \u{203a} Environment Variables \u{203a} User variables \u{203a} Path)` : `put ${roots.binDir} ${found.state == "other" ? "ahead of it " : ""}on PATH \u{2014} in this terminal: ${manualPathLine(roots)}`
   return [fact, fix]
 }
