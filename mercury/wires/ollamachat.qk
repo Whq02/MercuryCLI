@@ -264,3 +264,103 @@ function finish(state: Stream): dialog.Reply {
   }
   return reply
 }
+
+function chatMessage(row: json.Value, names: Map<string, string>): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  const role = wirecore.text(row, "role")
+  out.set("role", role)
+  const content = wirecore.at(row, "content")
+  let text = ""
+  let images: json.Value[] = []
+  if (content != null && content.kind == "string") {
+    text = content.string
+  } else if (content != null && content.kind == "list") {
+    for (const item of content.list) {
+      const kind = wirecore.text(item, "type")
+      if (kind == "text") {
+        text += wirecore.text(item, "text")
+      } else if (kind == "image_url") {
+        const url = wirecore.text(wirecore.at(item, "image_url"), "url")
+        const marker = ";base64,"
+        const cut = url.indexOf(marker)
+        if (url.startsWith("data:") && cut > 0) {
+          images.push(url.slice(cut + marker.length))
+        } else {
+          text += `[image ${url}]`
+        }
+      }
+    }
+  }
+  out.set("content", text)
+  const thought = wirecore.text(row, "reasoning_content")
+  if (thought != "") {
+    out.set("thinking", thought)
+  }
+  if (images.length > 0) {
+    out.set("images", images)
+  }
+  const calls = wirecore.list(row, "tool_calls")
+  if (calls.length > 0) {
+    let mapped: json.Value[] = []
+    for (const call of calls) {
+      const fn = wirecore.at(call, "function")
+      const raw = wirecore.text(fn, "arguments")
+      const parsed = wirecore.parse(raw.trim() == "" ? "{}" : raw)
+      let blank: Map<string, json.Value> = new Map()
+      const args: json.Value = parsed != null && parsed.kind == "map" ? parsed : blank
+      let named: Map<string, json.Value> = new Map()
+      named.set("name", wirecore.text(fn, "name"))
+      named.set("arguments", args)
+      let entry: Map<string, json.Value> = new Map()
+      entry.set("id", wirecore.text(call, "id"))
+      entry.set("function", named)
+      mapped.push(entry)
+    }
+    out.set("tool_calls", mapped)
+  }
+  const answered = wirecore.at(row, "tool_call_id")
+  if (role == "tool" && answered != null && answered.kind == "string") {
+    out.set("tool_call_id", answered.string)
+    const name = names.get(answered.string)
+    if (name != null) {
+      out.set("tool_name", name)
+    }
+  }
+  return out
+}
+
+function fromChat(chat: string | null, extra: string): string | null {
+  const parsed = chat == null ? null : wirecore.parse(chat)
+  if (parsed == null || parsed.kind != "map") {
+    return null
+  }
+  const messages = wirecore.list(parsed, "messages")
+  let names: Map<string, string> = new Map()
+  for (const row of messages) {
+    for (const call of wirecore.list(row, "tool_calls")) {
+      names.set(wirecore.text(call, "id"), wirecore.text(wirecore.at(call, "function"), "name"))
+    }
+  }
+  let rows: json.Value[] = []
+  for (const row of messages) {
+    if (row != null && row.kind == "map" && row.map.has("content")) {
+      rows.push(chatMessage(row, names))
+    }
+  }
+  let body: Map<string, json.Value> = new Map()
+  body.set("model", wirecore.at(parsed, "model"))
+  body.set("messages", rows)
+  const tools = wirecore.list(parsed, "tools")
+  if (tools.length > 0) {
+    body.set("tools", tools)
+  }
+  body.set("stream", true)
+  body.set("truncate", false)
+  const more = wirecore.parse(extra)
+  if (more != null && more.kind == "map") {
+    for (const [name, value] of more.map) {
+      body.set(name, value)
+    }
+  }
+  return json.stringify(body)
+}
