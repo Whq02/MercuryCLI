@@ -61,6 +61,52 @@ function forkedTurn(name: string, text: string): string uses files, shell, scree
   return report
 }
 
+type Bare = { seat: string, on: callModelRouter.Opened, wanted: string, allowed: bool, systemPrompt: string[], brief: string, schema: string, tools: string[], turnCap: int, parentCall: string }
+
+type BareEnd = { answered: bool, answer: json.Value, turns: int, cut: bool, detail: string }
+
+function bareTurn(name: string, text: string): BareEnd uses files, shell, screen, network, clock, random, secrets {
+  const first = crew.current(name)
+  if (first == null) {
+    return { answered: false, answer: null, turns: 0, cut: false, detail: prompts.TURN_FAILED }
+  }
+  let request = crew.asked(first.on.selector, name, first.on.effort)
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
+  request.history.push({ role: "user", parts: [dialog.text(text)], at: clock.now() })
+  makeRequest.opened(session, request.history)
+  const status = answered(name, first.on.target, request, session)
+  killShellTasks.killShellTasksForCrewmate(name)
+  const yielded = structuredResult.settle(request.history)
+  const turns = request.history.filter(turn => turn.role == "assistant").length
+  if (yielded.status == "valid" || yielded.status == "repaired") {
+    return { answered: true, answer: yielded.data, turns, cut: false, detail: "" }
+  }
+  return { answered: false, answer: null, turns, cut: status == 130, detail: status == 130 || status == 0 ? "" : crew.blamed(name) }
+}
+
+function bare(run: Bare): BareEnd uses files, shell, screen, network, clock, random, secrets {
+  const base = CrewmateTool.offered().find(each => each.agentType == crewmate.MERCURY_CREW_AGENT_TYPE)
+  if (base == null) {
+    return { answered: false, answer: null, turns: 0, cut: false, detail: "No agent definition is available to run this forked command." }
+  }
+  crew.defined(run.seat, { ...base, permissionMode: "dontAsk", maxTurns: run.turnCap })
+  crew.admit({
+    id: run.seat, name: run.seat, description: run.seat, agentType: base.agentType, outputSchema: run.schema, schemaMode: "strict", worktreePath: "", worktreeBranch: "", gitRoot: "",
+    background: false, toolUseId: run.parentCall, began: clock.now(), turnBegan: 0, team: "", captain: false, foreground: true, status: "running", stopReason: "", fork: true, bare: true, prompt: run.systemPrompt, kitNames: run.tools
+  })
+  crew.keep(run.seat, run.on, run.wanted, run.allowed, [])
+  const turn = spawn bareTurn(run.seat, run.brief)
+  let end: BareEnd = { answered: false, answer: null, turns: 0, cut: false, detail: "" }
+  try {
+    end = await turn
+  } catch (e: Fault) {
+    governor.releaseSeat(run.seat)
+    end = { answered: false, answer: null, turns: 0, cut: false, detail: `${e.what} at ${e.at}` }
+  }
+  crew.forkDropped(run.seat)
+  return end
+}
+
 function forked(name: string, text: string): int uses files, shell, screen, network, clock, random, secrets {
   const turn = spawn forkedTurn(name, text)
   try {
