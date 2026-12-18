@@ -768,3 +768,6 @@ src/models/roads/validate-model/onDemandCatalogues.ts -> mercury/models/roads/va
 src/models/roads/validateModel.ts -> mercury/models/roads/validateModel.qk (/model runs it before setting a model, as model.tsx does)
 src/models/agent-host/remote/relayBoard.ts -> mercury/models/agent-host/remote/relayBoard.qk (a cloud seat's board posts and reads over the relay's board paths, with the reconnect ladder; its CrewBoard is relayBoard.TOOL, its packets and brief as today's; the acknowledgement is sent before the turn goes on)
 src/models/hosting/compute/firstContact.ts -> mercury/models/hosting/compute/firstContact.qk (part: HostKeySaved, hostKeySavedWords, watchHostKey with savedAfter, hostKeyChangedWords on hostSsh; reachBox waits for compute/transport.ts)
+src/models/effort/effortStamp.ts -> mercury/models/effort/effortStamp.qk
+src/models/usage/billing.ts -> mercury/models/usage/billing.qk
+src/models/jev/jevSessionFacts.ts -> mercury/models/jev/jevSessionFacts.qk (an unknown status kind from the session reads as unreported)
