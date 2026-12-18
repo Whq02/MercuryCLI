@@ -578,3 +578,4 @@ src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside
 src/models/hosting/vendors/lambda.ts -> mercury/models/hosting/vendors/lambda.qk (whole; the API base is cloud.lambda.com/api/v1 as the live docs at docs.lambda.com/api/cloud give it; seen renting on a stand-in)
 src/models/hosting/vendors/vm.ts -> mercury/models/hosting/vendors/vm.qk (whole; VmPlacements is each vendor's placements map keyed by vm.placementKey)
 src/models/hosting/vendors/digitalocean.ts -> mercury/models/hosting/vendors/digitalocean.qk (whole; image slugs gpu-h100x1-base and gpu-h100x8-base as the live images table gives them)
+src/models/hosting/vendors/hyperstack.ts -> mercury/models/hosting/vendors/hyperstack.qk (whole; base URL and the api_key header as the live API reference gives them)
