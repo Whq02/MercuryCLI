@@ -13,7 +13,6 @@ src/crew/board/store/context.ts -> not needed: the board is one record in door m
 src/crew/board/contracts.ts -> mercury/crew/board/boardStore.qk (folded)
 src/crew/board/waits.ts -> mercury/crew/board/boardStore.qk (folded)
 src/crew/board/wakeState.ts -> mercury/crew/board/boardStore.qk (folded)
-src/crew/agent-results/normalize.ts -> mercury/crew/agent-results/agentResultsNormalize.qk
 src/crew/agent-results/contracts.ts -> mercury/crew/agent-results/agentResultsNormalize.qk (folded)
 src/crew/agent-results/ingest.ts -> mercury/crew/agent-results/agentResultsNormalize.qk (folded)
 src/crew/agents/agentMemory.ts -> mercury/crew/agents/agentMemory.qk
@@ -36,12 +35,11 @@ src/crew/leases/leaseHolders.ts -> mercury/crew/leases/leaseHolders.qk
 src/crew/leases/leaseKeys.ts -> mercury/crew/leases/leaseKeys.qk
 src/crew/leases/leaseRoutes.ts -> mercury/crew/leases/leaseRoutes.qk
 src/crew/leases/store.ts -> mercury/crew/leases/leaseStore.qk
-src/tools/crewmate/laneSettle.ts -> mercury/crew/leases/leaseDoor.qk (folded: the launch's leases; the lane's fold and its worktree's settling wait for crew/fold)
 src/crew/payloads/contracts.ts -> mercury/crew/payloads/crewPayloads.qk (the lease_handoff record, its groups and its rendering; the other five kinds and a sender's declared records are not ported yet, and CrewBoard and ResumeCrewmate refuse payloads until they are)
-src/crew/payloads/observed.ts -> mercury/crew/payloads/observedPayloads.qk (observedLeaseHandoffs; the other observed records are not ported yet)
+src/crew/payloads/observed.ts -> mercury/crew/payloads/observedPayloads.qk (observedMergeVerdict is in crew/fold/foldContracts.qk)
 src/crew/agent-results/announce.ts -> mercury/crew/agent-results/announce.qk (the board post; the crewmate's own ledger of observed records waits for crew/agent-results/observedLedger)
-src/crew/agent-results/normalize.ts -> mercury/crew/agent-results/agentResultsNormalize.qk (the envelope: summary, findings, changed paths and failed attempts from the change receipts, checks, unresolved, next; the observed records under it wait for crew/agent-results/observe and symbols)
-src/crew/payloads/contracts.ts -> mercury/crew/payloads/payloadContracts.qk (the six kinds a sender declares, checked with today's issue words, the limits and the rendering; payloadSchema.qk lets a record arrive as an object; passing on what was observed of an agent says NotYet and waits for crew/agent-results/observedLedger; crewPayloads.qk keeps the typed lease handoff)
+src/crew/agent-results/normalize.ts -> mercury/crew/agent-results/agentResultsNormalize.qk (the envelope whole: its observed records and its checks reconciled with the evidence and the test runs; evidenceRefs is not built, nothing reads it)
+src/crew/payloads/contracts.ts -> mercury/crew/payloads/payloadContracts.qk (the six kinds a sender declares, checked with today's issue words, the limits and the rendering; payloadSchema.qk lets a record arrive as an object; crewPayloads.qk keeps the typed lease handoff)
 src/crew/fold/contracts.ts -> mercury/crew/fold/foldContracts.qk (the verdict with observedMergeVerdict's fitting, the request, the steps, the queue row; the ports are data: the seat whose stop ends a fold, a lease door named lane or session, a reconciler asked for; today's structuralMerge port has no caller and is left out)
 src/crew/fold/git.ts -> mercury/crew/fold/foldGit.qk (whole; nothing calls it yet: the fold queue that drives it is not ported)
 src/crew/fold/store.ts -> mercury/crew/fold/foldStore.qk (the queue is one file of our own, mercury-fold/queue.json, changed under files.lock and written by rename, where today's is a sqlite table)
@@ -62,4 +60,7 @@ src/crew/fold/queue.ts -> mercury/crew/fold/foldQueue.qk
 src/crew/fold/door.ts -> mercury/crew/fold/foldDoor.qk
 src/crew/fold/atStart.ts -> mercury/crew/fold/foldAtStart.qk
 src/crew/agent-results/symbols.ts -> mercury/crew/agent-results/symbols.qk (TypeScript and JavaScript read from the tree-sitter tree the Structure tool reads, where today's asks the project's TypeScript compiler)
-src/tools/crewmate/laneSettle.ts -> mercury/tools/crewmate/laneSettle.qk (laneAskOf is crew.Agent's own fields; takeLaunchLeases is leaseDoor's; the result file's payloads amended after the fold wait for agent-results/observe)
+src/tools/crewmate/laneSettle.ts -> mercury/tools/crewmate/laneSettle.qk (laneAskOf is crew.Agent's own fields; takeLaunchLeases is leaseDoor's)
+src/crew/agent-results/observedLedger.ts -> mercury/crew/agent-results/observedLedger.qk (a first-write copy is taken in integrations/lsp/lspActor.wrote, where today's subscribes to the diagnostic registry)
+src/crew/agent-results/observe.ts -> mercury/crew/agent-results/agentResultsObserve.qk
+src/crew/agent-results/citations.ts -> mercury/crew/agent-results/citations.qk (the citing agent's own Read is asked of the session's rules)

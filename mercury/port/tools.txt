@@ -439,7 +439,7 @@ src/tools/read/jsonQueryRuntime.ts -> mercury/tools/read/jsonQueryRuntime.qk (wi
 src/tools/read/jsonQueryOutput.ts -> mercury/tools/read/jsonQueryOutput.qk
 src/tools/read/jsonQuerySource.ts -> mercury/tools/read/jsonQuerySource.qk (a remote source waits for platform/remote-files/bridge remoteCopy)
 src/tools/read/jsonQueryProvenance.ts -> mercury/tools/read/jsonQueryProvenance.qk
-src/tools/crewmate/resultFile.ts -> mercury/tools/crewmate/resultFile.qk (missing: payloads, which wait for crew/payloads; road.strict's flagged, plain and resend ledger, which waits for models/roads/toolRules; publishCrewmateResult of run/repair.ts folded in)
+src/tools/crewmate/resultFile.ts -> mercury/tools/crewmate/resultFile.qk (missing: road.strict's flagged, plain and resend ledger, which waits for models/roads/toolRules; publishCrewmateResult of run/repair.ts folded in)
 src/tools/structure/StructureTool.ts -> mercury/tools/structure/StructureTool.qk
 src/tools/structure/call.ts -> mercury/tools/structure/structureCall.qk
 src/tools/kit/meta/structure.ts -> mercury/tools/structure/StructureTool.qk (folded)
@@ -470,7 +470,7 @@ src/tools/jev-eval/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/kit/names/jevEval.ts -> mercury/tools/kit/names/namesJevEval.qk
 src/tools/kit/meta/jevEval.ts -> mercury/tools/kit/meta/metaJevEval.qk
 src/tools/test/TestTool.ts -> mercury/tools/test/TestTool.qk (the example's returns-or-throws union keeps today's own error words through a parse schema; the checker reads its errorMessage)
-src/tools/test/call.ts -> mercury/tools/test/testCall.qk (a runner's first-line stop drops its column, which the session spec has no field for; no progress line while a runner runs, and a run is not noted on the crew's observed ledger, crew/agent-results/observedLedger not ported)
+src/tools/test/call.ts -> mercury/tools/test/testCall.qk (a runner's first-line stop drops its column, which the session spec has no field for; no progress line while a runner runs)
 src/tools/kit/names/test.ts -> mercury/tools/kit/names/namesTest.qk
 src/tools/kit/meta/test.ts -> mercury/tools/kit/meta/metaTest.qk
 src/tools/launch/LaunchTool.ts -> mercury/tools/launch/LaunchTool.qk (its description names no game engine or 3D app: their profiles are not part of this port)
