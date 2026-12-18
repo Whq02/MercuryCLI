@@ -99,11 +99,12 @@ function runSignIn(signIn: signInList.SignIn): Outcome uses files, shell, networ
     if (elsewhere != null) {
       fail slotSignIn.Failed { message: elsewhere }
     }
-    const trouble = slotStore.writeSignIn(signIn.id, login, slotIo.borrowed())
+    const keep = signIn.keep
+    const trouble = keep != null ? keep(login) : slotStore.writeSignIn(signIn.id, login, slotIo.borrowed())
     if (trouble != "") {
       fail slotSignIn.Failed { message: trouble }
     }
-    if (wire != null) {
+    if (wire != null && keep == null) {
       signInLedger.recordSignIn("openai-compat", "oauth")
     }
     const who = login.who

@@ -168,7 +168,7 @@ src/models/sign-in/slot/rows.ts -> mercury/models/sign-in/flow-cards/loginFamily
 src/models/sign-in/slot/signIn.ts -> mercury/models/sign-in/slot/slotSignIn.qk
 src/models/sign-in/slot/card.ts -> mercury/models/sign-in/slot/slotCard.qk
 src/models/sign-in/slot/run.ts -> mercury/models/sign-in/slot/slotRun.qk
-src/models/sign-in/slot/flows.ts -> mercury/models/sign-in/slot/slotFlows.qk (the device grant; the browser and code grants wait for gitlab-duo, zai-coding-plan and snowflake)
+src/models/sign-in/slot/flows.ts -> mercury/models/sign-in/slot/slotFlows.qk (the browser's page after the loopback is plain words until platform/network/signInResultSlot lands)
 src/models/sign-in/slot/renewals.ts -> mercury/models/sign-in/slot/slotRenewals.qk
 src/models/sign-in/slot/io.ts -> mercury/models/sign-in/slot/slotIo.qk (the socket and the kept values wait for cursor and kiro; readFile waits for devin-cli)
 src/models/sign-in/slot/reach.ts -> mercury/models/sign-in/slot/slotReach.qk (the socket waits for cursor and kiro; signedFetch for bedrock-mantle)
@@ -407,3 +407,6 @@ src/models/sign-in/slot/factory-droid/signIn.ts -> mercury/models/sign-in/slot/f
 src/models/sign-in/slot/xiaomi/signIn.ts -> mercury/models/sign-in/slot/xiaomi/xiaomiSignIn.qk
 src/models/sign-in/slot/otari/signIn.ts -> mercury/models/sign-in/slot/otari/otariSignIn.qk
 src/models/sign-in/slot/azure/signIn.ts -> mercury/models/sign-in/slot/azure/azureSignIn.qk
+src/models/sign-in/slot/zai-coding-plan/signIn.ts -> mercury/models/sign-in/slot/zai-coding-plan/zaiCodingPlanSignIn.qk
+src/models/sign-in/slot/cloudflare-ai-gateway/signIn.ts -> mercury/models/sign-in/slot/cloudflare-ai-gateway/cloudflareAiGatewaySignIn.qk
+src/models/sign-in/slot/cloudflare-workers-ai/signIn.ts -> mercury/models/sign-in/slot/cloudflare-workers-ai/cloudflareWorkersAiSignIn.qk

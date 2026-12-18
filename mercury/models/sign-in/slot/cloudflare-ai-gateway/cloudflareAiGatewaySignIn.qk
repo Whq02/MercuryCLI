@@ -1,0 +1,118 @@
+const API = "api.cloudflare.com"
+const DASHBOARD = "dash.cloudflare.com"
+const AI_GATEWAY_PAGE = "https://dash.cloudflare.com/?to=/:account/ai/ai-gateway"
+const DEFAULT_GATEWAY = "default"
+const UNREADABLE_TOKEN = 9106
+
+function hosts(_fields: Map<string, string>): string[] {
+  return [API, DASHBOARD]
+}
+
+function accountApi(account: string): string {
+  return `https://${API}/client/v4/accounts/${account}/ai`
+}
+
+function alnum(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9")
+}
+
+function accountShaped(account: string): bool {
+  if (account == "") {
+    return false
+  }
+  for (let i = 0; i < account.length; i += 1) {
+    if (!alnum(account[i])) {
+      return false
+    }
+  }
+  return true
+}
+
+function gatewayShaped(gateway: string): bool {
+  if (gateway == "") {
+    return false
+  }
+  for (let i = 0; i < gateway.length; i += 1) {
+    const c = gateway[i]
+    if (!alnum(c) && c != "_" && c != "." && c != "-") {
+      return false
+    }
+  }
+  return true
+}
+
+function refusalWords(answer: slotSignIn.Answer, account: string, gatewayToken: bool): string {
+  const errors = wirecore.list(wirecore.parse(answer.text), "errors")
+  const code = errors.length > 0 ? wirecore.at(errors[0], "code") : null
+  const said = `HTTP ${answer.status}${code != null && code.kind == "int" ? `, code ${code.int}` : ""}`
+  if (code != null && code.kind == "int" && code.int == UNREADABLE_TOKEN) {
+    return `Cloudflare could not read this token (${said}): copy the whole token again and sign in again.`
+  }
+  if (answer.status == 401 || answer.status == 403) {
+    return gatewayToken ? `Cloudflare refused this token for account ${account} (${said}): it needs Workers AI Read on that account, which an AI Gateway token alone lacks; check the Account ID, or make a token with Use REST API on the Workers AI page, and sign in again.` : `Cloudflare refused this token for account ${account} (${said}): check the Account ID, or make a token with Use REST API on the Workers AI page, and sign in again.`
+  }
+  return `Cloudflare answered ${said} for account ${account}: check the Account ID and sign in again.`
+}
+
+function checked(run: slotSignIn.Run, account: string, accessToken: string, gatewayToken: bool) uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const answer = slotIo.fetch(run, "GET", `${accountApi(account)}/models/search?per_page=1`, { authorization: `Bearer ${accessToken}` }, "")
+  if (answer.status < 200 || answer.status > 299) {
+    fail slotSignIn.Failed { message: refusalWords(answer, account, gatewayToken) }
+  }
+}
+
+function askedAccount(run: slotSignIn.Run): string uses clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  const account = slotRun.ask(run, { name: "account", label: "Cloudflare Account ID", hint: "Use REST API \u{203a} Get Account ID" }).trim()
+  if (!accountShaped(account)) {
+    fail slotSignIn.Failed { message: `${account} is not a Cloudflare Account ID: copy it from Use REST API on the Workers AI page and sign in again.` }
+  }
+  return account
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  slotRun.open(run, AI_GATEWAY_PAGE, "")
+  slotRun.say("Third-party models spend the credits this page shows. The token needs Workers AI Read: Use REST API on the Workers AI page makes one and shows the Account ID.")
+  const accessToken = slotRun.ask(run, { name: "token", label: "Cloudflare API token", hint: "with Workers AI Read", secret: "masked" }).trim()
+  const account = askedAccount(run)
+  const typed = slotRun.ask(run, { name: "gateway", label: "Gateway ID", hint: `empty for ${DEFAULT_GATEWAY}, which Cloudflare makes on the first request`, optional: true }).trim()
+  const gateway = typed == "" ? DEFAULT_GATEWAY : typed
+  if (!gatewayShaped(gateway)) {
+    fail slotSignIn.Failed { message: `${gateway} is not a gateway ID: type the gateway's name as the AI Gateway page shows it, or leave it empty for ${DEFAULT_GATEWAY}, and sign in again.` }
+  }
+  checked(run, account, accessToken, true)
+  return { accessToken, fields: { account, gateway } }
+}
+
+function ambient(env: Map<string, string>): slotStore.Ambient | null {
+  const accessToken = (env.get("CLOUDFLARE_AI_GATEWAY_API_KEY") ?? "").trim()
+  if (accessToken == "") {
+    return null
+  }
+  const account = (env.get("CLOUDFLARE_ACCOUNT_ID") ?? "").trim()
+  if (!accountShaped(account)) {
+    return { login: null, envName: "CLOUDFLARE_AI_GATEWAY_API_KEY", lacks: "CLOUDFLARE_ACCOUNT_ID with the Account ID" }
+  }
+  const named = (env.get("CLOUDFLARE_GATEWAY_ID") ?? "").trim()
+  const gateway = named == "" ? DEFAULT_GATEWAY : named
+  if (!gatewayShaped(gateway)) {
+    return { login: null, envName: "CLOUDFLARE_AI_GATEWAY_API_KEY", lacks: "CLOUDFLARE_GATEWAY_ID as a gateway name" }
+  }
+  return { login: { accessToken, fields: { account, gateway } }, envName: "CLOUDFLARE_AI_GATEWAY_API_KEY", lacks: "" }
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  return {
+    baseUrl: `${accountApi(login.fields?.get("account") ?? "")}/v1`,
+    dialect: "chat-completions",
+    headers: { "cf-aig-gateway-id": login.fields?.get("gateway") ?? DEFAULT_GATEWAY },
+    models: [
+      { id: "openai/gpt-6.2-sol", contextWindow: 1050000 },
+      { id: "openai/gpt-6.2-astra", contextWindow: 1050000 },
+      { id: "openai/gpt-6.1-terra", contextWindow: 1050000 },
+      { id: "xai/grok-4.7", contextWindow: 500000, efforts: ["low", "medium", "high", "xhigh"] },
+      { id: "@cf/zai-org/glm-5.3", contextWindow: 1048576, efforts: ["low", "high", "max"] },
+      { id: "@cf/qwen/qwen3.8-27b", contextWindow: 262144, images: true, efforts: ["low", "medium", "xhigh"] }
+    ],
+    liveList: false
+  }
+}
