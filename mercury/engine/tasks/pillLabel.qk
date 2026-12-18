@@ -1,0 +1,35 @@
+type PillTask = { type: string, kind?: string }
+
+function getPillLabel(tasks: PillTask[]): string {
+  const firstType = tasks.length > 0 ? tasks[0].type : ""
+  if (firstType == "" || !tasks.every(task => task.type == firstType)) {
+    return `${tasks.length} ${strings.plural(tasks.length, "background task", null)}`
+  }
+  if (firstType == "local_bash") {
+    let monitors = 0
+    for (const task of tasks) {
+      if (task.kind == "monitor") {
+        monitors += 1
+      }
+    }
+    const shells = tasks.length - monitors
+    let parts: string[] = []
+    if (shells > 0) {
+      parts.push(`${shells} ${strings.plural(shells, "background command", null)}`)
+    }
+    if (monitors > 0) {
+      parts.push(`${monitors} ${strings.plural(monitors, "monitor", null)}`)
+    }
+    return parts.join(", ")
+  }
+  if (firstType == "local_agent") {
+    return `${tasks.length} ${strings.plural(tasks.length, "local crewmate", null)}`
+  }
+  if (firstType == "remote_agent") {
+    return `${rowGlyphs.DIAMOND_OPEN} ${tasks.length} ${strings.plural(tasks.length, "cloud session", null)}`
+  }
+  if (firstType == "monitor_mcp") {
+    return `${tasks.length} ${strings.plural(tasks.length, "monitor", null)}`
+  }
+  return `${tasks.length} ${strings.plural(tasks.length, "background task", null)}`
+}
