@@ -54,7 +54,7 @@ src/daemon/roster/longLivedRespawn.ts -> mercury/daemon/roster/longLivedRespawn.
 src/daemon/roster/spawnedBy.ts -> mercury/daemon/roster/spawnedBy.qk
 src/daemon/concourse-workers/marks.ts -> mercury/daemon/concourse-workers/concourseMarks.qk (NotYet inside: markConcourseWorkerActivity waits on the store's working-time memo)
 src/daemon/concourse-workers/stop.ts -> mercury/daemon/concourse-workers/stop.qk
-src/daemon/switchboard/ensureDaemon.ts -> mercury/daemon/switchboard/ensureDaemon.qk (missing: warmSessionRunner and the self-warm stamps, heal of another build)
+src/daemon/switchboard/ensureDaemon.ts -> mercury/daemon/switchboard/ensureDaemon.qk (missing: the self-warm stamps, heal of another build)
 src/daemon/switchboard/screenPresence.ts -> mercury/daemon/switchboard/screenPresence.qk
 src/daemon/switchboard/windowLeaves.ts -> mercury/daemon/switchboard/windowLeaves.qk
 src/daemon/switchboard-capacity/capacityCheck.ts -> mercury/daemon/switchboard-capacity/capacityCheck.qk
@@ -91,7 +91,7 @@ src/daemon/concourse-workers/park.ts -> mercury/daemon/concourse-workers/park.qk
 src/daemon/concourse-workers/collisions.ts -> mercury/daemon/concourse-workers/collisions.qk
 src/daemon/concourse-workers/workerRecon.ts -> mercury/daemon/concourse-workers/workerRecon.qk
 src/daemon/concourse-workers/concourseWorkers.ts -> not needed: a file of re-exports
-src/daemon/run/sweep.ts -> mercury/daemon/run/sweep.qk (missing: asks withdrawn after a runner exits, the warm runner sweep)
+src/daemon/run/sweep.ts -> mercury/daemon/run/sweep.qk (missing: asks withdrawn after a runner exits)
 src/daemon/session-seat/sessionKit.ts -> mercury/daemon/session-seat/sessionKit.qk
 src/daemon/session-seat/sessionSeat.ts -> not needed: it only re-exports; callers name the file that defines each
 src/daemon/switchboard/runnerArgv.ts -> mercury/daemon/switchboard/runnerArgv.qk
@@ -114,7 +114,7 @@ src/daemon/session-seat/rows.ts -> mercury/daemon/session-seat/seatRows.qk
 src/daemon/session-seat/lifecycle.ts -> mercury/daemon/session-seat/seatRows.qk (folded)
 src/daemon/concourse-workers/concourseDispatch.ts -> mercury/daemon/concourse-workers/concourseDispatch.qk (NotYet inside: staged and stored pictures; missing: revive on delivery, the control-ops ledger, preflight)
 src/daemon/concourse-workers/spec.ts -> mercury/daemon/concourse-workers/spec.qk
-src/daemon/concourse-workers/admit.ts -> mercury/daemon/concourse-workers/admit.qk (missing: the warm claim, a vacated session's model and code mode carried, a local model not served admitted for the screen, the neutral default when a resumed session's model lost its sign-in)
+src/daemon/concourse-workers/admit.ts -> mercury/daemon/concourse-workers/admit.qk (missing: a vacated session's model and code mode carried, a local model not served admitted for the screen, the neutral default when a resumed session's model lost its sign-in)
 src/daemon/concourse-workers/admitCold.ts -> mercury/daemon/concourse-workers/admit.qk (folded)
 src/daemon/concourse-workers/admitModel.ts -> mercury/daemon/concourse-workers/admitModel.qk (resumeModelChoiceOf, and the effort a resumed session last asked for; dashJoined and modelRefusalWords are in admit.qk; missing: codeModeChoiceOf, localModelNotServedNote, the sign-in read in a refusal)
 src/daemon/session-seat/permissionAsks.ts -> mercury/daemon/session-seat/permissionAsks.qk
@@ -213,3 +213,6 @@ src/daemon/concourse-workers/sessionKind.ts -> mercury/daemon/concourse-workers/
 src/daemon/concourse-workers/workerIdentity.ts -> mercury/daemon/concourse-workers/workerIdentity.qk (askWorkerPidStarts not needed: a start token is read when it is asked, with no cache to warm)
 src/daemon/switchboard/sessionReceipts.ts -> mercury/daemon/switchboard/sessionReceipts.qk (missing: the /clear model and note receipts)
 src/daemon/saturn/saturnAccount.ts -> mercury/daemon/saturn/saturnAccount.qk
+src/daemon/runner-link/warmRunner.ts -> mercury/daemon/runner-link/warmRunner.qk (a second ensure for a folder waits for the first to end, then runs, where today's queues one trailing ensure)
+src/daemon/concourse-workers/admitWarm.ts -> mercury/daemon/concourse-workers/admitWarm.qk (warmSeatAnswer folded into admit.qk; the re-warm runs three seconds after the claim, without the first-line ear)
+src/daemon/runner/boot/armWarm.ts -> mercury/daemon/runner/claimSession.qk (folded: a warm runner waits for its claim)

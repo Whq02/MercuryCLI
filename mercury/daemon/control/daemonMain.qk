@@ -8,7 +8,11 @@ type LiveWorkers = { live: int, liveSessions: int }
 function liveWorkers(): LiveWorkers {
   let live = 0
   let liveSessions = 0
+  const warm = warmRunner.warmRunnerShorts()
   for (const w of roster.liveWorkerFacts()) {
+    if (warm.includes(w.short)) {
+      continue
+    }
     live += 1
     if (w.short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)) {
       liveSessions += 1
@@ -238,6 +242,12 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   daemonRunState.markDaemonReady()
   daemonLogStamp.say("[daemon] control socket up \u{2014} RPC: list/has/status/dispatch/reply/kill/shutdown")
   phoneDoor.follow()
+  if (ownerWatch.parseOwnerPid() != null && flagRegistry.flagEnv("MERCURY_DAEMON_NO_SELF_WARM") != "1") {
+    const selfWarm = warmRunner.ensureWarmRunner({ workspaceDir: dir, retiring: null, bootCarriesRunnerOptions: false, kit: null, bypassConsent: flagRegistry.flagEnv("MERCURY_DAEMON_SELF_WARM_CONSENT") == "1", spareDefault: null })
+    if (selfWarm.state == "refused") {
+      daemonLogStamp.say(`[daemon] boot self-warm refused \u{2014} ${selfWarm.detail == "" ? "unspecified" : selfWarm.detail} (the first dispatch spawns cold)`)
+    }
+  }
   shell.asked()
   let watch: ownerWatch.OwnerWatch | null = null
   clientPresence.tableOpened(startedAt)

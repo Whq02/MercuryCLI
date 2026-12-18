@@ -162,7 +162,7 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
     debugLog.logForDebugging(`[daemon] hello from client v${protocol.text(raw, "clientVersion") == "" ? "?" : protocol.text(raw, "clientVersion")} proto ${protocol.number(raw, "proto") ?? -1} (this daemon v${controlSocket.currentVersion()} proto ${protocol.MERCURY_DAEMON_PROTO})`, "debug")
     const hello: Hello = {
       ok: true, op: "hello", proto: protocol.MERCURY_DAEMON_PROTO, minProto: protocol.MIN_PROTO, ready: daemonRunState.isReady(), version: controlSocket.currentVersion(), buildTree: boot.bootBuildTree,
-      pid: shell.self(), startedAt: boot.startedAt, ownerPid: daemonRunState.ownerPid(), foreground: boot.foreground, live: live.live, liveSessions: live.liveSessions, warm: 0,
+      pid: shell.self(), startedAt: boot.startedAt, ownerPid: daemonRunState.ownerPid(), foreground: boot.foreground, live: live.live, liveSessions: live.liveSessions, warm: warmRunner.warmRunnerCount(),
       restartArmed: daemonRunState.isRestartArmed(), predecessorPid: null, predecessorPids: []
     }
     return json.stringify(hello)
@@ -226,8 +226,8 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
     const now = clock.now()
     const sup = roster.getRespawnState()
     const status: Status = { ok: true, op: "status", status: {
-      pid: shell.self(), version: controlSocket.currentVersion(), startedAt: boot.startedAt, uptimeSec: (now - boot.startedAt) / 1000, dir: boot.dir, workersLive: max(0, roster.liveCount()),
-      workersTotal: max(0, roster.totalCount()), maxInflight: boot.maxInflight, leaseCount: 0, proto: protocol.MERCURY_DAEMON_PROTO, degraded: sup.degraded, degradedReason: sup.degraded ? sup.reason : null
+      pid: shell.self(), version: controlSocket.currentVersion(), startedAt: boot.startedAt, uptimeSec: (now - boot.startedAt) / 1000, dir: boot.dir, workersLive: max(0, roster.liveCount() - warmRunner.warmRunnerCount()),
+      workersTotal: max(0, roster.totalCount() - warmRunner.warmRunnerCount()), maxInflight: boot.maxInflight, leaseCount: 0, proto: protocol.MERCURY_DAEMON_PROTO, degraded: sup.degraded, degradedReason: sup.degraded ? sup.reason : null, warmRunners: warmRunner.warmRunnerCount()
     } }
     return json.stringify(status)
   }
