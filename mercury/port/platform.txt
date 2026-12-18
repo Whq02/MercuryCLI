@@ -40,3 +40,21 @@ src/platform/text/truncate.ts -> mercury/platform/text/truncate.qk
 src/platform/text/snapshotAnchor.ts -> mercury/platform/text/snapshotAnchor.qk
 src/platform/text/lineAnchors.ts -> mercury/platform/text/lineAnchors.qk
 src/platform/text/editHunks.ts -> mercury/platform/text/editHunks.qk
+src/platform/substrate/flags/accounts.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/api.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/boot.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/cockpit.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/context.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/daemon.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/desktop.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/health.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/ide.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/mcp.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/model.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/permissions.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/project.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/providers.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/screen.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/session.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/spec.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
+src/platform/substrate/flags/tools.ts -> mercury/platform/substrate/flagRegistry.qk (folded)
