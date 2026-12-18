@@ -1,18 +1,71 @@
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function num(n: int): json.Value {
+  return { kind: "int", int: n }
+}
+
+function usageFacts(history: dialog.Turn[], model: string): json.Value {
+  let input = 0
+  let output = 0
+  let cached = 0
+  let written = 0
+  for (const turn of history) {
+    const usage = turn.usage
+    if (turn.role == "assistant" && usage != null) {
+      input += usage.input > 0 ? usage.input : 0
+      output += usage.output > 0 ? usage.output : 0
+      cached += usage.cached > 0 ? usage.cached : 0
+      written += usage.written > 0 ? usage.written : 0
+    }
+  }
+  const fill = contextUsageLive.getLiveContextUsage(history, model)
+  let context: Map<string, json.Value> = new Map()
+  context.set("model", str(model))
+  context.set("window", num(fill.window))
+  const used = fill.usedTokens
+  if (used != null) {
+    context.set("usedTokens", num(used))
+  }
+  const pct = fill.usedPct
+  if (pct != null) {
+    context.set("usedPct", num(pct))
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("totalInputTokens", num(input))
+  out.set("totalOutputTokens", num(output))
+  out.set("totalCacheReadInputTokens", num(cached))
+  out.set("totalCacheCreationInputTokens", num(written))
+  out.set("hasUnknownModelCost", { kind: "bool", bool: true })
+  out.set("context", { kind: "map", map: context })
+  return { kind: "map", map: out }
+}
+
 function answerSessionFacts(): json.Value uses files, shell, screen, network, clock, random, secrets {
   const live = runnerPorts.state()
   let queue: json.Value[] = []
   for (const item of live.queue) {
-    queue.push({ kind: "map", map: { id: { kind: "string", string: item.id }, text: { kind: "string", string: item.text }, mode: { kind: "string", string: item.kind == "shell" ? "bash" : "prompt" } } })
+    let row: Map<string, json.Value> = new Map()
+    if (item.id != "") {
+      row.set("uuid", str(item.id))
+    }
+    row.set("value", str(item.kind == "shell" ? item.text.slice(1) : item.text))
+    row.set("mode", str(item.kind == "shell" ? "bash" : "prompt"))
+    if (item.priority != "") {
+      row.set("priority", str(item.priority))
+    }
+    queue.push({ kind: "map", map: row })
   }
+  const history: dialog.Turn[] = live.record == "" ? [] : transcriptReader.history(live.record)
   let out: Map<string, json.Value> = new Map()
-  out.set("session_id", live.awaitingClaim ? null : { kind: "string", string: live.sessionId })
-  out.set("busy", { kind: "bool", bool: live.inFlight })
+  out.set("model", { kind: "map", map: { effective: str(live.selector), setting: null } })
+  out.set("usage", usageFacts(history, live.selector))
+  out.set("permissionMode", str(live.mode))
+  const cwd = processState.getOriginalCwd()
+  out.set("workspace", { kind: "map", map: { cwd: str(cwd), originalCwd: str(cwd), projectRoot: str(cwd) } })
   out.set("queue", { kind: "list", list: queue })
-  out.set("model", { kind: "string", string: live.selector })
-  out.set("effort", { kind: "string", string: live.effort })
-  out.set("permission_mode", { kind: "string", string: live.mode })
-  if (live.turnId != "") {
-    out.set("turn_id", { kind: "string", string: live.turnId })
-  }
+  out.set("work", { kind: "list", list: [] })
+  out.set("pauseGate", { kind: "map", map: { paused: { kind: "bool", bool: false }, parked: num(0) } })
   return { kind: "map", map: out }
 }
