@@ -29,11 +29,15 @@ function sequence(mut t: schema.Tree, arm: bool): int {
 }
 
 function clause(mut t: schema.Tree): int {
-  if (syntax.kind(t) != tokenkind.ID || syntax.fresh(t)) {
+  if (syntax.kind(t) != tokenkind.ID) {
     return block(t)
   }
   const at = t.cursor
-  return ast.branch(t, tag.BLOCK, at, [form(t)])
+  const only = form(t)
+  if (syntax.sees(t, lex.SEMI) && (t.tokens[t.cursor + 1] & 16777215) == lex.ELSE) {
+    syntax.advance(t, 1)
+  }
+  return ast.branch(t, tag.BLOCK, at, [only])
 }
 
 function open(t: schema.Tree): bool {
@@ -44,6 +48,9 @@ function form(mut t: schema.Tree): int {
   if (syntax.kind(t) != tokenkind.ID) {
     diag.bad(t, t.cursor, "start the statement with a keyword or a name")
     return -1
+  }
+  if (syntax.text(t) == "do" && (t.tokens[t.cursor + 1] & 16777215) == lex.LC) {
+    return repeat(t)
   }
   switch ((t.tokens[t.cursor] & 16777215)) {
     case lex.CONST:
@@ -109,6 +116,17 @@ function branch(mut t: schema.Tree): int {
   return ast.branch(t, tag.IF_STMT, at, [condition, body, otherwise])
 }
 
+function repeat(mut t: schema.Tree): int {
+  const at = syntax.take(t)
+  const body = block(t)
+  syntax.want(t, lex.WHILE)
+  const condition = guard(t)
+  const first = ast.at(t, tag.LET_DECL, "do", at, [-1, ast.leaf(t, tag.BOOL_LIT, "true", at)])
+  const again = ast.put(t, tag.BINARY, "||", -1, t.tokens[at] >> 24, [ast.at(t, tag.NAME, "do", at, t.emptyKids), condition])
+  const step = ast.at(t, tag.ASSIGN, "=", at, [ast.at(t, tag.NAME, "do", at, t.emptyKids), ast.leaf(t, tag.BOOL_LIT, "false", at)])
+  return ast.branch(t, tag.FOR_STMT, at, [first, again, step, body])
+}
+
 function iteration(mut t: schema.Tree): int {
   const at = syntax.take(t)
   syntax.want(t, lex.LP)
@@ -133,8 +151,12 @@ function each(mut t: schema.Tree): int {
     return pairs.each(t)
   }
   const at = syntax.name(t)
-  syntax.want(t, lex.OF)
-  const iterable = exprparse.expr(t, 0)
+  const keyed = syntax.eat(t, lex.IN)
+  if (!keyed) {
+    syntax.want(t, lex.OF)
+  }
+  const subject = exprparse.expr(t, 0)
+  const iterable = keyed && t.error == "" ? ast.put(t, tag.CALL, "", -1, t.nodes[subject].tok, [ast.at(t, tag.MEMBER, "keys", at, [ast.at(t, tag.NAME, "Object", at, t.emptyKids)]), subject]) : subject
   syntax.want(t, lex.RP)
   const body = clause(t)
   return ast.word(t, tag.FOR_OF, at, [iterable, body])
@@ -270,8 +292,33 @@ function simple(mut t: schema.Tree): int {
     const value = exprparse.expr(t, 0)
     return ast.at(t, tag.ASSIGN, t.words[op], at, [target, value])
   }
-  if (t.error == "" && t.nodes[target].tag != tag.CALL && !(t.nodes[target].tag == tag.UNARY && t.nodes[target].text == "await")) {
-    diag.bad(t, start, "make the statement a call, an assignment or a declaration")
+  if (op >= lex.NULL_SET && op <= lex.BOTH_SET) {
+    syntax.advance(t, 1)
+    const value = exprparse.expr(t, 0)
+    const end = t.cursor
+    t.cursor = start
+    const again = exprparse.expr(t, 0)
+    t.cursor = end
+    const test = op == lex.NULL_SET ? ast.put(t, tag.BINARY, "==", -1, t.tokens[at] >> 24, [target, ast.leaf(t, tag.NONE_LIT, "", at)]) : op == lex.BOTH_SET ? target : ast.at(t, tag.UNARY, "!", at, [target])
+    return ast.branch(t, tag.IF_STMT, at, [test, ast.branch(t, tag.BLOCK, at, [ast.at(t, tag.ASSIGN, "=", at, [again, value])]), -1])
   }
-  return ast.branch(t, tag.CALL_STMT, start, [target])
+  return t.error == "" ? effect(t, target) : target
+}
+
+function effect(mut t: schema.Tree, id: int): int {
+  const kind = t.nodes[id].tag
+  const word = t.nodes[id].text
+  const site = t.nodes[id].tok
+  const kids = t.nodes[id].kids
+  if (kind == tag.TERNARY) {
+    return ast.put(t, tag.IF_STMT, "", -1, site, [kids[0], ast.put(t, tag.BLOCK, "", -1, site, [effect(t, kids[1])]), ast.put(t, tag.BLOCK, "", -1, site, [effect(t, kids[2])])])
+  }
+  if (kind == tag.BINARY && (word == "&&" || word == "||")) {
+    const test = word == "&&" ? kids[0] : ast.put(t, tag.UNARY, "!", -1, site, [kids[0]])
+    return ast.put(t, tag.IF_STMT, "", -1, site, [test, ast.put(t, tag.BLOCK, "", -1, site, [effect(t, kids[1])]), -1])
+  }
+  if (kind != tag.CALL && !(kind == tag.UNARY && word == "await")) {
+    diag.located(t, site, "make the statement a call, an assignment or a declaration")
+  }
+  return ast.put(t, tag.CALL_STMT, "", -1, site, [id])
 }

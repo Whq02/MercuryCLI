@@ -81,13 +81,13 @@ function local(t: schema.Tree, s: schema.Scope, word: int): int {
 function reserved(word: string): bool {
   switch (word.length) {
     case 2:
-      return word == "if" || word == "of"
+      return word == "if"
     case 3:
       return word == "let" || word == "mut" || word == "for" || word == "new" || word == "try"
     case 4:
-      return word == "type" || word == "uses" || word == "else" || word == "case" || word == "true" || word == "none" || word == "null" || word == "fail"
+      return word == "else" || word == "case" || word == "true" || word == "none" || word == "null" || word == "fail"
     case 5:
-      return word == "const" || word == "needs" || word == "while" || word == "break" || word == "false" || word == "fails" || word == "spawn" || word == "await" || word == "arena"
+      return word == "const" || word == "while" || word == "break" || word == "false" || word == "fails" || word == "spawn" || word == "await" || word == "arena"
     case 6:
       return word == "switch" || word == "return"
     case 7:

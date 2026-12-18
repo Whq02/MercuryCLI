@@ -1,4 +1,4 @@
-const SPELLINGS = ") ] } ; , : = += -= *= /= %= . ( [ { ! ++ -- => ?. ... // /* ? ?? || && | ^ & == != === !== < <= > >= in << >> + - * / % ** if for let new try case else fail true await break catch const fails false spawn while return switch default continue function null none Map arena record of door fn type failure error mut uses needs _ match is &= |= ^= <<= **= >>= start job wait"
+const SPELLINGS = ") ] } ; , : = += -= *= /= %= . ( [ { ! ++ -- => ?. ... // /* ? ?? || && | ^ & == != === !== < <= > >= in << >> + - * / % ** if for let new try case else fail true await break catch const fails false spawn while return switch default continue function null none Map arena record of door fn type failure error mut uses needs _ match is &= |= ^= <<= **= >>= start job wait ~ ??= ||= &&="
 
 const RP = 1
 const RB = 2
@@ -76,3 +76,6 @@ const AND_SET = 88
 const SHR_SET = 93
 const START = 94
 const WAIT = 96
+const TILDE = 97
+const NULL_SET = 98
+const BOTH_SET = 100
