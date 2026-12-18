@@ -226,7 +226,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
         const root = t.roots[j]
         if (t.nodes[root].tag == tag.FN) {
           let lowered = [lower.lowered(t, b, root)]
-          const held = holds.lower(lowered)
+          const held = holds.lower(lowered, false)
           if (held != "") {
             return held
           }

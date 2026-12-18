@@ -100,7 +100,7 @@ function copy(h: int, ptr: int): int {
 
 function each(at: int, count: int): int {
   for (let i = 0; i < count; i += 1) {
-    rt_share.gain(load(at + i * 8))
+    store(at + i * 8, rt_share.gain(load(at + i * 8)))
   }
   return 0
 }

@@ -83,10 +83,10 @@ function enter(mut p: schema.Piece) {
   p.ops.push(tag(ENTER))
 }
 
-function lower(mut functions: schema.Piece[]): string {
+function lower(mut functions: schema.Piece[], own: bool): string {
   for (let i = 0; i < functions.length; i += 1) {
     let p = functions[i]
-    const issue = piece(p)
+    const issue = piece(p, own)
     if (issue != "") {
       return issue
     }
@@ -151,7 +151,7 @@ function level(p: schema.Piece): string {
   return ""
 }
 
-function piece(mut p: schema.Piece): string {
+function piece(mut p: schema.Piece, own: bool): string {
   if (!tagged(p)) {
     return ""
   }
@@ -159,7 +159,7 @@ function piece(mut p: schema.Piece): string {
   if (w.error != "") {
     return w.error
   }
-  p = act(p, w)
+  p = act(p, w, own)
   return ""
 }
 
@@ -523,7 +523,7 @@ function walk(p: schema.Piece): Walk {
       case opcode.CALL:
       case opcode.INTR:
         const name = ilist.text(p, word)
-        const lent = code == opcode.INTR ? name != "invoke" : name.startsWith("rt_") && name != GAIN
+        const lent = code == opcode.INTR ? name != "invoke" : name.startsWith("rt_") && name != GAIN && name != owns.KEEP
         let from: int[] = []
         for (let k = 0; k < n && w.own.length > 0; k += 1) {
           const last = w.own.length - 1
@@ -581,12 +581,12 @@ function clear(mut q: schema.Piece, slot: int) {
   ilist.save(q, slot)
 }
 
-function begin(mut q: schema.Piece, w: Walk, argc: int, kept: int[], late: int[]) {
+function begin(mut q: schema.Piece, w: Walk, argc: int, kept: int[], late: int[], own: bool) {
   for (const slot of w.holding) {
     if (w.entered ? listed(w.preset, slot) : slot < argc) {
       ilist.load(q, slot)
-      ilist.call(q, GAIN, 1)
-      ilist.drop(q)
+      ilist.call(q, own ? owns.KEEP : GAIN, 1)
+      ilist.save(q, slot)
     } else {
       clear(q, slot)
     }
@@ -599,7 +599,7 @@ function begin(mut q: schema.Piece, w: Walk, argc: int, kept: int[], late: int[]
   }
 }
 
-function act(p: schema.Piece, found: Walk): schema.Piece {
+function act(p: schema.Piece, found: Walk, own: bool): schema.Piece {
   let w = found
   let q = lower.piece(p.name, p.argc, p.slots)
   q.labels = p.labels
@@ -638,7 +638,7 @@ function act(p: schema.Piece, found: Walk): schema.Piece {
     }
   }
   if (!w.entered) {
-    begin(q, w, p.argc, kept, late)
+    begin(q, w, p.argc, kept, late, own)
   }
   let free: int[] = []
   let spare = -1
@@ -653,7 +653,7 @@ function act(p: schema.Piece, found: Walk): schema.Piece {
     }
     if (code == opcode.HOLD) {
       if (n == ENTER) {
-        begin(q, w, p.argc, kept, late)
+        begin(q, w, p.argc, kept, late, own)
       } else if (n == MADE) {
         const id = w.made.get(i)
         const slot = id == null ? PURE : w.temps[id].slot
@@ -759,7 +759,7 @@ function act(p: schema.Piece, found: Walk): schema.Piece {
 
 function gains(p: schema.Piece, i: int): bool {
   const word = p.ops[i]
-  return (word & 127) == opcode.CALL && ilist.value(p, word) == 1 && ilist.text(p, word) == GAIN
+  return (word & 127) == opcode.CALL && ilist.value(p, word) == 1 && (ilist.text(p, word) == GAIN || ilist.text(p, word) == owns.KEEP)
 }
 
 function everything(mut q: schema.Piece, w: Walk, kept: int[], late: int[]) {

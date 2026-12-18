@@ -3,7 +3,7 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
   let first = 0
   let name = files.target()
   let flags = ""
-  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--debug" || args[first] == "--target")) {
+  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--debug" || args[first] == "--own" || args[first] == "--target")) {
     flags = flags + args[first]
     if (args[first] == "--target") {
       first += 1
@@ -12,7 +12,7 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     first += 1
   }
   if (args.length < first + 2) {
-    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] OUTPUT|--check PROGRAM.qk ...")
+    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] [--own] OUTPUT|--check PROGRAM.qk ...")
     return 1
   }
   let meter = times.start(flags.indexOf("--times") >= 0)
@@ -27,7 +27,8 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     screen.error(`--target ${name}: unknown target`)
     return 1
   }
-  const target = flags.indexOf("--debug") >= 0 ? targets.debugging(chosen) : chosen
+  const base = flags.indexOf("--debug") >= 0 ? targets.debugging(chosen) : chosen
+  const target = flags.indexOf("--own") >= 0 ? targets.owning(base) : base
   const sources = args.slice(first + 1, args.length)
   const counting = flags.indexOf("--copies") >= 0
   const carrying = flags.indexOf("--carry") >= 0

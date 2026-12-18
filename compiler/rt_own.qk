@@ -1,0 +1,117 @@
+function keep(ptr: int): int {
+  if (ptr == 0) {
+    return 0
+  }
+  const h = heap()
+  const root = twin(h, ptr)
+  let todo = nests(h, root) && root != ptr ? root : 0
+  while (todo != 0) {
+    const block = todo
+    todo = load(block + layout.SHARED)
+    store(block + layout.SHARED, 0)
+    todo = inside(h, block, todo)
+  }
+  return root
+}
+
+function same(ptr: int): int {
+  return ptr
+}
+
+function twin(h: int, ptr: int): int {
+  const held = load(ptr + layout.SHARED)
+  if (held < 0) {
+    return ptr
+  }
+  const shape = load(ptr + layout.SHAPE)
+  if (shape == 0 || shape == h + layout.STRING_SHAPE) {
+    return rt_text.from(h, ptr + layout.TEXT, load(ptr + layout.LENGTH))
+  }
+  const kind = load(shape)
+  if (kind == layout.JOB_TAG) {
+    store(ptr + layout.SHARED, held + 1)
+    return ptr
+  }
+  if (kind >= 0) {
+    const out = rt_record.make(h, shape)
+    rt_bytes.copy(out + layout.FIELDS, ptr + layout.FIELDS, kind * 8)
+    return out
+  }
+  if (kind == layout.BOX_TAG) {
+    return rt_heap.box(h, load(ptr + layout.FIELDS))
+  }
+  if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
+    const length = load(ptr + layout.LENGTH)
+    const out = rt_list.make(h, kind == layout.REFS_TAG ? 1 : 0, length)
+    rt_bytes.copy(load(out + layout.DATA), load(ptr + layout.DATA), length * 8)
+    store(out + layout.LENGTH, length)
+    return out
+  }
+  rt_map.settle(ptr)
+  const fresh = rt_heap.alloc(h, layout.HOLES + 8)
+  store(fresh + layout.SHAPE, shape)
+  store(fresh + layout.STRING_KEYS, load(ptr + layout.STRING_KEYS))
+  return rt_map.resize(h, ptr, fresh, load(ptr + layout.CAPACITY))
+}
+
+function nests(h: int, ptr: int): bool {
+  const shape = load(ptr + layout.SHAPE)
+  if (shape == 0 || shape == h + layout.STRING_SHAPE) {
+    return false
+  }
+  const kind = load(shape)
+  return kind > 0 || kind == layout.REFS_TAG || kind == layout.MAP_REFS_TAG || kind == layout.MAP_INTS_TAG && load(ptr + layout.STRING_KEYS) != 0
+}
+
+function inside(h: int, block: int, rest: int): int {
+  let todo = rest
+  const shape = load(block + layout.SHAPE)
+  const kind = load(shape)
+  if (kind > 0) {
+    let heap = shape + 16
+    const end = block + layout.FIELDS + kind * 8
+    for (let field = block + layout.FIELDS; field < end; field += 8) {
+      if (load(heap) != 0) {
+        todo = child(h, field, todo)
+      }
+      heap += 16
+    }
+  } else if (kind == layout.REFS_TAG) {
+    todo = each(h, load(block + layout.DATA), load(block + layout.LENGTH), todo)
+  } else {
+    const count = load(block + layout.LENGTH)
+    if (load(block + layout.STRING_KEYS) != 0) {
+      todo = each(h, load(block + layout.DATA), count, todo)
+    }
+    if (kind == layout.MAP_REFS_TAG) {
+      todo = each(h, load(block + layout.VALUES), count, todo)
+    }
+  }
+  return todo
+}
+
+function each(h: int, at: int, count: int, rest: int): int {
+  let todo = rest
+  const end = at + count * 8
+  for (let p = at; p < end; p += 8) {
+    todo = child(h, p, todo)
+  }
+  return todo
+}
+
+function child(h: int, at: int, rest: int): int {
+  const old = load(at)
+  if (old == 0) {
+    return rest
+  }
+  const made = twin(h, old)
+  if (made == old) {
+    return rest
+  }
+  store(at, made)
+  if (!nests(h, made)) {
+    return rest
+  }
+  store(made + layout.SHARED, rest)
+  return made
+}

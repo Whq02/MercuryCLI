@@ -33,6 +33,9 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
       piece = lowered.functions[n]
     } else {
       piece = shelf.unfold(t, b, w.names[n], lowered.scheduled)
+      if (piece != null && t.target.own) {
+        piece = owns.unshared(piece)
+      }
       if (piece == null) {
         piece = joins.piece(w.names[n])
         made.push(n)
