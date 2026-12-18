@@ -16,6 +16,8 @@ type VendorApi = { label: string, key: string, base: string, origin: string, acc
 
 type Gate = { nextRequest: int, nextLaunch: int, blockedUntil: int }
 
+type Sent = { status: int, text: string }
+
 let gates: Map<string, Gate> = new Map()
 let policies: Map<string, string> = new Map()
 let busy: string[] = []
@@ -342,7 +344,11 @@ function codeWord(text: string): string {
   return out
 }
 
-function request(api: VendorApi, path: string, method: string, body: json.Value, paid: bool): json.Value uses clock, network fails HostCreateError | HostVendorHttpError | HostVendorShapeError | HostVendorNetworkError | hostStore.HostFailed {
+function unreadable(api: VendorApi, method: string, path: string): hostStore.HostFailed {
+  return { message: redact(api, `${api.label} ${method} ${path.split("?")[0]} failed or returned an unreadable response. Check the ${api.label} console.`) }
+}
+
+function send(api: VendorApi, path: string, method: string, body: json.Value, paid: bool): Sent uses clock, network fails HostCreateError | HostVendorHttpError | HostVendorShapeError | HostVendorNetworkError | hostStore.HostFailed {
   take(api, paid)
   const address = path.startsWith("/api/") ? `${api.origin}${path}` : `${api.base}${path}`
   const url = webUrl.parse(address)
@@ -350,7 +356,7 @@ function request(api: VendorApi, path: string, method: string, body: json.Value,
     if (paid) {
       fail HostCreateError { message: `${api.label} request was not sent; nothing was rented.`, outcome: "refused" }
     }
-    fail hostStore.HostFailed { message: redact(api, `${api.label} ${method} ${path.split("?")[0]} failed or returned an unreadable response. Check the ${api.label} console.`) }
+    fail unreadable(api, method, path)
   }
   const fresh = method != "GET" && !url.pathname.endsWith("/bundles/")
   let headers: Map<string, string> = new Map()
@@ -396,20 +402,71 @@ function request(api: VendorApi, path: string, method: string, body: json.Value,
     }
     fail HostVendorHttpError { message, status: answer.status, retryAfterSeconds: retryAfterSeconds(answer.headers.get("retry-after"), clock.now()) }
   }
-  if (api.textResponses) {
-    const text = answer.body.trim()
-    if (text == "") {
-      return null
-    }
-    const parsed = wirecore.parse(text)
-    return parsed ?? text
-  }
-  const parsed = wirecore.parse(answer.body)
-  if (parsed == null && answer.body.trim() != "null") {
+  if (!api.textResponses && wirecore.parse(answer.body) == null && answer.body.trim() != "null") {
     if (paid) {
       fail ambiguous(api, null)
     }
-    fail shapeError(api, method, path, answer.status, parsed)
+    fail unreadable(api, method, path)
   }
-  return parsed
+  return { status: answer.status, text: answer.body }
+}
+
+function answerOf(api: VendorApi, sent: Sent): json.Value {
+  const text = sent.text.trim()
+  const parsed = wirecore.parse(text)
+  return api.textResponses && parsed == null && text != "null" && text != "" ? text : parsed
+}
+
+function request<T>(api: VendorApi, path: string, method: string, body: json.Value, paid: bool, decode: (text: string) => T | null fails json.BadJson | json.Mismatch): T uses clock, network fails HostCreateError | HostVendorHttpError | HostVendorShapeError | HostVendorNetworkError | hostStore.HostFailed {
+  const sent = send(api, path, method, body, paid)
+  const decoded = catch decode(sent.text)
+  if (!decoded.ok || decoded.value == null) {
+    if (paid) {
+      fail ambiguous(api, null)
+    }
+    fail shapeError(api, method, path, sent.status, answerOf(api, sent))
+  }
+  return decoded.value
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value != null && value.kind == "int") {
+    return value.int * 1.0
+  }
+  if (value != null && value.kind == "decimal") {
+    return float(value.literal)
+  }
+  return null
+}
+
+function str(value: json.Value, key: string): string | null {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function num(value: json.Value, key: string): float | null {
+  return numberOf(wirecore.at(value, key))
+}
+
+function whole(value: json.Value, key: string): int | null {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "int" ? found.int : null
+}
+
+function flag(value: json.Value, key: string): bool | null {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "bool" ? found.bool : null
+}
+
+function items(value: json.Value, key: string): json.Value[] | null {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "list" ? found.list : null
+}
+
+function isMap(value: json.Value): bool {
+  return value != null && value.kind == "map"
+}
+
+function nullish(value: json.Value, key: string): bool {
+  return wirecore.at(value, key) == null
 }

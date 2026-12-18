@@ -1,0 +1,173 @@
+const STOPPED = "The operation was stopped."
+const BUDGET_CAP_MS = 240000
+const LONGEST_WAIT_MS = 60000
+
+failure HostTerminationUnconfirmed { message: string }
+
+type HostReadOnly = { label: string, pauseMs: int, timeoutMs: int, deadline?: int, mark: (step: string) => void uses files, shell, clock, random, screen, stopped: () => bool }
+
+type ReadFailure = { label: string, operation: string, elapsed: int, counts: Map<string, int> }
+
+type Trouble = { unanswered: bool, kind: string, retryAfterSeconds: float, status: int | null }
+
+let failures: Map<string, ReadFailure> = new Map()
+
+door function noteFailure(message: string, failure: ReadFailure) {
+  failures.set(message, failure)
+}
+
+door function failureOf(message: string): ReadFailure | null {
+  return failures.get(message)
+}
+
+function unansweredStatus(status: int): bool {
+  return status == 429 || (status >= 500 && status <= 599)
+}
+
+function http(status: int, retryAfterSeconds: float | null): Trouble {
+  return { unanswered: unansweredStatus(status), kind: `HTTP ${status}`, retryAfterSeconds: retryAfterSeconds ?? 0.0, status }
+}
+
+function troubleOf(failed: () => void fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError): Trouble {
+  try {
+    failed()
+  } catch (e: hostHttp.HostVendorHttpError) {
+    return http(e.status, e.retryAfterSeconds)
+  } catch (e: runpod.RunpodHttpError) {
+    return http(e.status, e.retryAfterSeconds)
+  } catch (e: hostHttp.HostVendorNetworkError) {
+    return { unanswered: true, kind: "network error", retryAfterSeconds: 0.0, status: null }
+  } catch {
+  }
+  return { unanswered: false, kind: "", retryAfterSeconds: 0.0, status: null }
+}
+
+function hostReadUnanswered(failed: () => void fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError): bool {
+  return troubleOf(failed).unanswered
+}
+
+function duration(ms: int): string {
+  const minute: float = 60000
+  const second: float = 1000
+  const spent: float = ms
+  return ms >= 60000 ? `${Math.round(spent / minute)} min` : `${max(1, Math.round(spent / second))} s`
+}
+
+function counted(failure: ReadFailure): string {
+  let parts: string[] = []
+  for (const kind of failure.counts.keys()) {
+    parts.push(`${kind} \u{d7}${failure.counts.get(kind) ?? 0}`)
+  }
+  return parts.join(", ")
+}
+
+function hostReadFailureWords(message: string): string | null {
+  const failure = failureOf(message)
+  return failure == null ? null : `${failure.label} did not answer ${failure.operation} reads for ${duration(failure.elapsed)} (${counted(failure)})`
+}
+
+function terminationUnconfirmed(label: string, message: string, status: int | null): HostTerminationUnconfirmed {
+  const failure = failureOf(message)
+  const why = failure != null ? counted(failure) : status != null ? `HTTP ${status}` : "listing unavailable"
+  return { message: `termination sent; ${label} did not confirm (${why}) \u{2014} check Machines I\u{2019}m paying for` }
+}
+
+function pause(ms: int, stopped: () => bool) uses clock fails hostStore.HostFailed {
+  let left = ms
+  while (left > 0) {
+    if (stopped()) {
+      fail hostStore.HostFailed { message: STOPPED }
+    }
+    clock.sleep(min(250, left))
+    left -= 250
+  }
+}
+
+function hostScreenRead<T, D>(read: () => T uses D fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError, stopped: () => bool): T uses clock, D fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError {
+  let attempt = 0
+  while (true) {
+    if (stopped()) {
+      fail hostStore.HostFailed { message: STOPPED }
+    }
+    const got = catch read()
+    if (got.ok) {
+      return got.value
+    }
+    const trouble = troubleOf(() => {
+      fail got.failure
+    })
+    if (attempt >= 2 || !trouble.unanswered) {
+      fail got.failure
+    }
+    const base = trouble.status == 429 ? 5000 : 250 * Math.pow(2, attempt)
+    pause(max(base, Math.round(trouble.retryAfterSeconds * 1000.0)), stopped)
+    attempt += 1
+  }
+}
+
+function hostJobReadOnly<T, D>(options: HostReadOnly, operation: string, read: () => T uses D fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError): T uses files, shell, clock, random, screen, D fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError {
+  const started = clock.now()
+  const cap = started + min(BUDGET_CAP_MS, options.timeoutMs)
+  const deadline = min(options.deadline ?? cap, cap)
+  let kinds: Map<string, int> = new Map()
+  let wait = max(1, options.pauseMs)
+  let attempt = 0
+  while (true) {
+    if (options.stopped()) {
+      fail hostStore.HostFailed { message: STOPPED }
+    }
+    if (clock.now() >= deadline) {
+      noteFailure("Vendor read budget exhausted", { label: options.label, operation, elapsed: clock.now() - started, counts: kinds })
+      fail hostStore.HostFailed { message: "Vendor read budget exhausted" }
+    }
+    const got = catch read()
+    if (got.ok) {
+      if (attempt > 0) {
+        options.mark(`${options.label} ${operation} read recovered \u{b7} continuing`)
+      }
+      return got.value
+    }
+    const trouble = troubleOf(() => {
+      fail got.failure
+    })
+    if (!trouble.unanswered) {
+      fail got.failure
+    }
+    attempt += 1
+    kinds.set(trouble.kind, (kinds.get(trouble.kind) ?? 0) + 1)
+    wait = max(min(LONGEST_WAIT_MS, wait * 2), Math.round(trouble.retryAfterSeconds * 1000.0))
+    const left = deadline - clock.now()
+    if (left > 0) {
+      const waited: float = wait
+      const second: float = 1000
+      options.mark(`${options.label} read failed (${trouble.kind}) \u{b7} retrying in ${Math.ceil(waited / second)} s \u{b7} attempt ${attempt}`)
+      pause(min(wait, left), options.stopped)
+    }
+    if (clock.now() >= deadline) {
+      const message = messageOf(() => {
+        fail got.failure
+      })
+      noteFailure(message, { label: options.label, operation, elapsed: clock.now() - started, counts: kinds })
+      fail got.failure
+    }
+  }
+}
+
+function messageOf(failed: () => void fails hostHttp.HostCreateError | hostHttp.HostVendorHttpError | hostHttp.HostVendorShapeError | hostHttp.HostVendorNetworkError | hostStore.HostFailed | runpod.RunpodHttpError): string {
+  try {
+    failed()
+  } catch (e: hostHttp.HostCreateError) {
+    return e.message
+  } catch (e: hostHttp.HostVendorHttpError) {
+    return e.message
+  } catch (e: hostHttp.HostVendorShapeError) {
+    return e.message
+  } catch (e: hostHttp.HostVendorNetworkError) {
+    return e.message
+  } catch (e: hostStore.HostFailed) {
+    return e.message
+  } catch (e: runpod.RunpodHttpError) {
+    return e.message
+  }
+  return ""
+}

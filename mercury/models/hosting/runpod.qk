@@ -1,10 +1,22 @@
+const RUNPOD_API = "https://api.runpod.io/v2"
+const RUNPOD_TIMEOUT_MS = 30000
+const LOG_TIMEOUT_MS = 3000
+const LOG_LIMIT = 12000
+const REFUSAL_STATUSES = [400, 401, 402, 403, 413, 422, 429]
+const CLUSTER_REFUSAL_STATUSES = [400, 401, 403, 422, 429]
+const POD_SCRIPT = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server tmux curl && mkdir -p /root/.ssh /run/sshd && chmod 700 /root/.ssh && printf \"%s\n\" \"$PUBLIC_KEY\" >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys && ssh-keygen -A && service ssh start && sleep infinity"
+const CLUSTER_SCRIPT = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server tmux curl iproute2 && mkdir -p /root/.ssh /run/sshd && chmod 700 /root/.ssh && printf \"%s\n\" \"$PUBLIC_KEY\" >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys && ssh-keygen -A && service ssh start && sleep infinity"
+const LOG_UNAVAILABLE = "Log tail unavailable; open this pod in Runpod to read its container logs."
+
+failure RunpodHttpError { message: string, status: int, detail: string, retryAfterSeconds?: float }
+
 type HostSshDirect = { host: string, port: int, username: string }
 
 type HostPodSsh = { direct?: HostSshDirect }
 
-type HostVolumeMount = { volumeId: string }
+type HostPodMount = { volumeId: string }
 
-type HostPodMounts = { network?: HostVolumeMount[], global?: HostVolumeMount[] }
+type HostPodMounts = { network?: HostPodMount[], global?: HostPodMount[] }
 
 type HostClusterMember = { id: string, rank: int | null, ip?: string }
 
@@ -20,6 +32,724 @@ type HostPod = { id: string, name: string, status: string, cost: float, createdA
 
 type HostOffer = { recipe: recipes.HostRecipe, gpuId: string, price: float, dataCenter?: string, availability?: string, hostingType?: "datacenter" | "community host" | "host", machineId?: int }
 
+type HostVolumeMount = { id: string, kind: "network" | "global" | "vast", dataCenter?: string, machineId?: int }
+
+type HostVolume = { id: string, kind: "network" | "global" | "vast", dataCenter?: string, machineId?: int, name: string, size?: int, type?: string, createdAt?: string }
+
+type RunpodClient = { id: int, key: string, base: string }
+
+type HostDataCenter = { id: string, name: string, networkVolumeTypes: string[] }
+
+type Offers = { offers: HostOffer[], shapes: HostOffer[] }
+
+type GpuPrice = { secure: float }
+
+type GpuCount = { secure: int }
+
+type GpuCentre = { id: string, availability: string }
+
+type Gpu = { id: string, name: string, memory: float, secure: bool, price: GpuPrice, maxCount: GpuCount, availability?: string, dataCenters?: GpuCentre[] }
+
+type GpuList = { gpus: Gpu[] }
+
+type Pagination = { hasNextPage: bool, nextCursor: string | null }
+
+type PodPage = { pods: HostPod[], pagination: Pagination }
+
+type ClusterPage = { clusters: HostCluster[], pagination: Pagination }
+
+type ClusterPods = { pods: HostClusterPod[] }
+
+type NetworkVolume = { id: string, name: string, size: int, dataCenter: string, type: string }
+
+type GlobalVolume = { id: string, name: string, createdAt: string }
+
+type VolumePage = { networkVolumes?: NetworkVolume[], globalVolumes?: GlobalVolume[], pagination: Pagination }
+
+type DataCenters = { dataCenters: HostDataCenter[] }
+
+type Response = { status: int, text: string }
+
+let clients = 0
+let lastShapes: Map<int, HostOffer[]> = new Map()
+let policies: Map<int, string> = new Map()
+let clusterFailures: Map<int, string> = new Map()
+
+door function nextClient(): int {
+  clients += 1
+  return clients
+}
+
+door function keepShapes(client: int, shapes: HostOffer[]) {
+  lastShapes.set(client, shapes)
+}
+
+door function shapes(client: RunpodClient): HostOffer[] {
+  return lastShapes.get(client.id) ?? []
+}
+
+door function notePolicy(client: int, policy: string | null) {
+  if (policy == null) {
+    policies.delete(client)
+  } else {
+    policies.set(client, policy)
+  }
+}
+
+door function rateLimitPolicy(client: RunpodClient): string | null {
+  return policies.get(client.id)
+}
+
+door function noteClusterFailure(client: int, words: string | null) {
+  if (words == null) {
+    clusterFailures.delete(client)
+  } else {
+    clusterFailures.set(client, words)
+  }
+}
+
+door function clusterReadError(client: RunpodClient): string | null {
+  return clusterFailures.get(client.id)
+}
+
+door function refreshing(now: int) uses files, shell, network, clock, random, screen {
+  jobs.kept(spawn recipesFile.refreshHostRecipes(now))
+}
+
 function stockRank(value: string | null): int {
   return value == "HIGH" ? 3 : value == "MEDIUM" ? 2 : value == "LOW" ? 1 : 0
+}
+
+function stock(value: string | null): bool {
+  return stockRank(value) > 0
+}
+
+function unverifiedRank(recipe: recipes.HostRecipe): int {
+  return recipe.verified.by == "unverified" ? 1 : 0
+}
+
+function cents(amount: float): int {
+  return Math.round(amount * 100.0)
+}
+
+function order(a: string, b: string): int {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function createRefusal(status: int): bool {
+  return REFUSAL_STATUSES.includes(status)
+}
+
+function clusterCreateRefusal(status: int): bool {
+  return CLUSTER_REFUSAL_STATUSES.includes(status)
+}
+
+function idFits(id: string): bool {
+  if (id == "") {
+    return false
+  }
+  for (let i = 0; i < id.length; i += 1) {
+    const c = id[i]
+    if (!((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_" || c == "-")) {
+      return false
+    }
+  }
+  return true
+}
+
+function podFits(pod: HostPod): bool {
+  const port = pod.ssh?.direct?.port ?? 22
+  return idFits(pod.id) && pod.cost >= 0.0 && port >= 1 && port <= 65535
+}
+
+function clusterFits(cluster: HostCluster): bool {
+  return idFits(cluster.id) && cluster.compute.gpuCountPerPod > 0 && cluster.compute.podCount >= 2 && cluster.compute.podCount <= 250
+}
+
+function clusterPodFits(pod: HostClusterPod): bool {
+  const port = pod.ssh?.direct?.port ?? 22
+  return idFits(pod.id) && pod.cost >= 0.0 && port >= 1 && port <= 65535 && (pod.cluster.rank ?? 0) >= 0
+}
+
+function runpodClient(key: string, base: string | null): RunpodClient fails hostStore.HostFailed {
+  const at = base ?? RUNPOD_API
+  const url = webUrl.parse(at)
+  const local = url != null && url.protocol == "http:" && (url.hostname == "127.0.0.1" || url.hostname == "[::1]")
+  if (url == null || url.username != "" || url.password != "" || url.search != "" || url.hash != "" || !(webUrl.origin(url) == "https://api.runpod.io" || local)) {
+    fail hostStore.HostFailed { message: "Runpod uses its official API URL only." }
+  }
+  return { id: nextClient(), key, base: at }
+}
+
+function redacted(client: RunpodClient, text: string): string {
+  return client.key == "" ? text : text.split(client.key).join("[redacted]")
+}
+
+function spaced(text: string): string {
+  let out = ""
+  let gap = false
+  for (const ch of text) {
+    if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || ch == "\u{c}" || ch == "\u{b}") {
+      gap = true
+      continue
+    }
+    if (gap && out != "") {
+      out += " "
+    }
+    gap = false
+    out += ch
+  }
+  return out
+}
+
+function stringOf(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  if (value.kind == "list") {
+    return value.list.map(each => each == null ? "" : stringOf(each)).join(",")
+  }
+  if (value.kind == "map") {
+    return "[object Object]"
+  }
+  return json.stringify(value)
+}
+
+function problemDetail(text: string): string {
+  const problem = wirecore.parse(text)
+  if (problem == null) {
+    return text.trimStart().startsWith("<") ? "" : text
+  }
+  let first = wirecore.at(problem, "detail")
+  if (first == null) {
+    first = wirecore.at(problem, "error")
+  }
+  if (first == null) {
+    first = wirecore.at(problem, "title")
+  }
+  let parts: string[] = [first == null ? "" : stringOf(first)]
+  for (const each of hostHttp.items(problem, "errors") ?? []) {
+    parts.push(stringOf(each))
+  }
+  return parts.filter(part => part != "").join(" \u{b7} ")
+}
+
+function response(client: RunpodClient, path: string, method: string, body: json.Value, timeoutMs: int): Response uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError {
+  const create = method == "POST" && ["/pods", "/network-volumes", "/global-volumes", "/clusters"].includes(path)
+  const resource = path == "/clusters" ? "cluster" : path == "/pods" ? "pod" : "volume"
+  const refused = path == "/clusters" ? CLUSTER_REFUSAL_STATUSES : REFUSAL_STATUSES
+  const headers: Map<string, string> = { Authorization: `Bearer ${client.key}`, "Content-Type": "application/json" }
+  const answer = fetchDeadline.fetchWithProviderDeadline("Runpod", timeoutMs, method, `${client.base}${path}`, headers, body == null ? "" : json.stringify(body))
+  if (answer.status == 0) {
+    const timedOut = answer.error == fetchDeadline.deadlineBreachLine("Runpod", timeoutMs)
+    fail hostHttp.HostVendorNetworkError { message: timedOut ? "The operation was aborted due to timeout" : "fetch failed", reason: timedOut ? "TimeoutError" : redacted(client, answer.error) }
+  }
+  notePolicy(client.id, answer.headers.get("ratelimit-policy"))
+  if (answer.status < 200 || answer.status > 299) {
+    const detail = spaced(redacted(client, problemDetail(answer.body))).trim().slice(0, 240)
+    const wait = hostHttp.retryAfterSeconds(answer.headers.get("retry-after"), clock.now())
+    const tail = answer.status == 401 || answer.status == 403 ? " \u{2014} check the key and its Pods, Catalog and billing read permissions." : create && refused.includes(answer.status) ? ` \u{b7} Runpod refused it; no ${resource} was created.` : create ? ` \u{2014} no retry was sent. Refresh ${resource}s before retrying; creation may have reached the account.` : ""
+    fail RunpodHttpError { message: `Runpod ${method} ${path.split("?")[0]} returned HTTP ${answer.status}${detail != "" ? ` \u{b7} ${detail}` : ""}${tail}`, status: answer.status, detail, retryAfterSeconds: wait }
+  }
+  return { status: answer.status, text: answer.body }
+}
+
+function shapeFailure(client: RunpodClient, method: string, path: string, got: Response): hostHttp.HostVendorShapeError {
+  return { message: redacted(client, `Runpod ${method} ${path.split("?")[0]} answered HTTP ${got.status} in a shape Mercury does not read (${hostHttp.shapeWords(wirecore.parse(got.text))}); Mercury needs an update \u{2014} nothing was changed by this read. Check the Runpod console.`) }
+}
+
+function gpusOf(client: RunpodClient, product: string, count: int, cuda: string): Gpu[] uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
+  const path = `/catalog/gpus?include=AVAILABILITY&product=${product}&cloud=SECURE&count=${count}&minCudaVersion=${cuda}`
+  const got = response(client, path, "GET", null, RUNPOD_TIMEOUT_MS)
+  const read = catch json.parse<GpuList>(got.text)
+  if (!read.ok) {
+    fail shapeFailure(client, "GET", path, got)
+  }
+  return read.value.gpus
+}
+
+function sortShapes(mut rows: HostOffer[]) {
+  rows.sort((a, b) => {
+    const rank = unverifiedRank(a.recipe) - unverifiedRank(b.recipe)
+    if (rank != 0) {
+      return rank
+    }
+    if (a.price != b.price) {
+      return a.price < b.price ? -1 : 1
+    }
+    return order(a.recipe.id, b.recipe.id)
+  })
+}
+
+function sortOffers(mut rows: HostOffer[]) {
+  rows.sort((a, b) => {
+    const rank = unverifiedRank(a.recipe) - unverifiedRank(b.recipe)
+    if (rank != 0) {
+      return rank
+    }
+    const stocked = stockRank(b.availability) - stockRank(a.availability)
+    if (stocked != 0) {
+      return stocked
+    }
+    if (a.price != b.price) {
+      return a.price < b.price ? -1 : 1
+    }
+    const id = order(a.recipe.id, b.recipe.id)
+    return id != 0 ? id : order(a.dataCenter ?? "", b.dataCenter ?? "")
+  })
+}
+
+function offers(client: RunpodClient): HostOffer[] uses files, shell, network, clock, random, screen fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
+  refreshing(clock.now())
+  const allRecipes = recipesFile.currentHostRecipes()
+  const single = allRecipes.filter(recipe => (recipe.nodes ?? 1) == 1)
+  let found: HostOffer[] = []
+  let shaped: HostOffer[] = []
+  let groups: string[] = []
+  for (const recipe of single) {
+    const group = `${recipe.count}:${recipe.cuda}`
+    if (!groups.includes(group)) {
+      groups.push(group)
+    }
+  }
+  groups.sort((a, b) => (int(a.split(":")[0]) ?? 0) - (int(b.split(":")[0]) ?? 0))
+  for (const group of groups) {
+    const count = int(group.split(":")[0]) ?? 0
+    const cuda = group.split(":")[1]
+    const gpus = gpusOf(client, "POD", count, cuda)
+    for (const recipe of single.filter(each => each.count == count && each.cuda == cuda)) {
+      for (const gpu of gpus) {
+        if (!gpu.secure || gpu.price.secure <= 0.0 || !recipes.recipeFits(recipe, gpu.id, gpu.memory, gpu.maxCount.secure, 1)) {
+          continue
+        }
+        const price = gpu.price.secure * recipe.count
+        shaped.push({ recipe, gpuId: gpu.id, price, availability: gpu.availability })
+        if (!stock(gpu.availability)) {
+          continue
+        }
+        const centres = gpu.dataCenters
+        if (centres != null) {
+          for (const dc of centres) {
+            if (stock(dc.availability)) {
+              found.push({ recipe, gpuId: gpu.id, price, dataCenter: dc.id, availability: dc.availability })
+            }
+          }
+        } else {
+          found.push({ recipe, gpuId: gpu.id, price, availability: gpu.availability })
+        }
+      }
+    }
+  }
+  noteClusterFailure(client.id, null)
+  const clustered = catch clusterOffers(client, allRecipes.filter(recipe => (recipe.nodes ?? 1) > 1))
+  if (clustered.ok) {
+    for (const row of clustered.value.offers) {
+      found.push(row)
+    }
+    for (const row of clustered.value.shapes) {
+      shaped.push(row)
+    }
+  } else {
+    noteClusterFailure(client.id, `Error: ${messageOf(() => {
+      fail clustered.failure
+    })}`)
+  }
+  sortShapes(shaped)
+  keepShapes(client.id, shaped)
+  sortOffers(found)
+  return found
+}
+
+function messageOf(failed: () => void fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError): string {
+  try {
+    failed()
+  } catch (e: RunpodHttpError) {
+    return e.message
+  } catch (e: hostHttp.HostVendorNetworkError) {
+    return e.message
+  } catch (e: hostHttp.HostVendorShapeError) {
+    return e.message
+  }
+  return ""
+}
+
+function sameModel(row: recipes.HostRecipe, recipe: recipes.HostRecipe): bool {
+  return row.id != recipe.id && row.label.split(" \u{b7} ")[0] == recipe.label.split(" \u{b7} ")[0] && row.count == recipe.count && row.cuda == recipe.cuda
+}
+
+function watchOffer(client: RunpodClient, recipe: recipes.HostRecipe, maxPrice: float): HostOffer | null uses files, shell, network, clock, random, screen fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
+  const wanted = recipe.id
+  if ((recipe.nodes ?? 1) > 1) {
+    const candidates = [recipe, ...recipesFile.currentHostRecipes().filter(row => row.id != recipe.id && row.label == recipe.label && row.nodes == recipe.nodes && row.count == recipe.count && row.cuda == recipe.cuda)]
+    let rows = clusterOffers(client, candidates).offers.filter(row => cents(row.price) <= cents(maxPrice))
+    rows.sort((a, b) => {
+      const own = (b.recipe.id == wanted ? 1 : 0) - (a.recipe.id == wanted ? 1 : 0)
+      if (own != 0) {
+        return own
+      }
+      const stocked = stockRank(b.availability) - stockRank(a.availability)
+      if (stocked != 0) {
+        return stocked
+      }
+      return a.price < b.price ? -1 : a.price > b.price ? 1 : 0
+    })
+    return rows.at(0)
+  }
+  const gpus = gpusOf(client, "POD", recipe.count, recipe.cuda)
+  const candidates = [recipe, ...recipesFile.currentHostRecipes().filter(row => sameModel(row, recipe))]
+  let rows: HostOffer[] = []
+  for (const candidate of candidates) {
+    for (const gpu of gpus) {
+      if (!gpu.secure || gpu.price.secure <= 0.0 || !stock(gpu.availability) || !recipes.recipeFits(candidate, gpu.id, gpu.memory, gpu.maxCount.secure, 1)) {
+        continue
+      }
+      const price = gpu.price.secure * candidate.count
+      if (cents(price) > cents(maxPrice)) {
+        continue
+      }
+      const centres = gpu.dataCenters
+      if (centres != null) {
+        for (const dc of centres) {
+          if (stock(dc.availability)) {
+            rows.push({ recipe: candidate, gpuId: gpu.id, price, dataCenter: dc.id, availability: dc.availability })
+          }
+        }
+      } else {
+        rows.push({ recipe: candidate, gpuId: gpu.id, price, availability: gpu.availability })
+      }
+    }
+  }
+  rows.sort((a, b) => {
+    const own = (b.recipe.id == wanted ? 1 : 0) - (a.recipe.id == wanted ? 1 : 0)
+    if (own != 0) {
+      return own
+    }
+    const stocked = stockRank(b.availability) - stockRank(a.availability)
+    if (stocked != 0) {
+      return stocked
+    }
+    if (a.price != b.price) {
+      return a.price < b.price ? -1 : 1
+    }
+    return order(a.dataCenter ?? "", b.dataCenter ?? "")
+  })
+  return rows.at(0)
+}
+
+function cursorQuery(cursor: string | null): string {
+  return cursor == null ? "" : `?cursor=${webUrl.encodeURIComponent(cursor)}`
+}
+
+function pods(client: RunpodClient): HostPod[] uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError | hostStore.HostFailed {
+  let rows: HostPod[] = []
+  let cursor: string | null = null
+  let seen: string[] = []
+  while (true) {
+    const path = `/pods${cursorQuery(cursor)}`
+    const got = response(client, path, "GET", null, RUNPOD_TIMEOUT_MS)
+    const read = catch json.parse<PodPage>(got.text)
+    if (!read.ok || !read.value.pods.every(podFits)) {
+      fail shapeFailure(client, "GET", path, got)
+    }
+    for (const pod of read.value.pods) {
+      rows.push(pod)
+    }
+    const page = read.value.pagination
+    cursor = page.hasNextPage ? page.nextCursor : null
+    if ((page.hasNextPage && cursor == null) || (cursor != null && seen.includes(cursor ?? ""))) {
+      fail hostStore.HostFailed { message: "Runpod returned an invalid pod-list cursor. The paid-pods list is incomplete." }
+    }
+    if (cursor == null) {
+      return rows
+    }
+    seen.push(cursor ?? "")
+  }
+}
+
+function podOf(client: RunpodClient, method: string, path: string, got: Response): HostPod fails hostHttp.HostVendorShapeError {
+  const read = catch json.parse<HostPod>(got.text)
+  if (!read.ok || !podFits(read.value)) {
+    fail shapeFailure(client, method, path, got)
+  }
+  return read.value
+}
+
+function get(client: RunpodClient, id: string): HostPod uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
+  const path = `/pods/${webUrl.encodeURIComponent(id)}`
+  return podOf(client, "GET", path, response(client, path, "GET", null, RUNPOD_TIMEOUT_MS))
+}
+
+function startArgs(recipe: recipes.HostRecipe, script: string): string {
+  return recipe.engine == "vllm" ? json.stringify({ entrypoint: ["bash", "-lc"], cmd: [script] }) : `bash -lc ${json.stringify(script)}`
+}
+
+function create(client: RunpodClient, offer: HostOffer, publicKey: string, name: string, volume: HostVolumeMount | null): HostPod uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError | hostStore.HostFailed {
+  if (volume != null && volume.kind == "vast") {
+    fail hostStore.HostFailed { message: "A Vast.ai volume lives on one Vast.ai machine; it cannot be attached to a Runpod pod. Nothing was created." }
+  }
+  const centre = offer.dataCenter ?? ""
+  if (volume != null && volume.kind == "network" && centre != "" && centre != (volume.dataCenter ?? "")) {
+    fail hostStore.HostFailed { message: `The kept weights disk requires a pod in ${volume.dataCenter ?? ""}. Choose a fitting shape in that data centre.` }
+  }
+  let body: Map<string, json.Value> = { name, image: offer.recipe.image, args: startArgs(offer.recipe, POD_SCRIPT), disk: 30, cloud: "SECURE" }
+  if (volume != null && volume.kind == "network") {
+    body.set("dataCenterIds", [volume.dataCenter ?? ""])
+  } else if (centre != "") {
+    body.set("dataCenterIds", [centre])
+  }
+  body.set("gpu", { id: offer.gpuId, count: offer.recipe.count, minCudaVersion: offer.recipe.cuda })
+  if (volume != null) {
+    const mount: json.Value = [{ volumeId: volume.id, path: "/workspace" }]
+    body.set("mounts", { [volume.kind]: mount })
+  } else {
+    body.set("mounts", { persistent: { size: offer.recipe.diskGb, path: "/workspace" } })
+  }
+  body.set("ports", ["22/tcp"])
+  body.set("env", { PUBLIC_KEY: publicKey, HF_HOME: "/workspace/huggingface" })
+  return podOf(client, "POST", "/pods", response(client, "/pods", "POST", body, RUNPOD_TIMEOUT_MS))
+}
+
+function stop(client: RunpodClient, id: string): HostPod uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
+  const path = `/pods/${webUrl.encodeURIComponent(id)}/action`
+  return podOf(client, "POST", path, response(client, path, "POST", { action: "stop" }, RUNPOD_TIMEOUT_MS))
+}
+
+function terminate(client: RunpodClient, id: string) uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError {
+  response(client, `/pods/${webUrl.encodeURIComponent(id)}`, "DELETE", null, RUNPOD_TIMEOUT_MS)
+}
+
+function podLogLines(stream: string): string[] {
+  let lines: string[] = []
+  for (const frame of stream.replaceAll("\r\n", "\n").split("\n\n")) {
+    const data = frame.split("\n").filter(row => row.startsWith("data:")).map(row => row.slice(5).trim()).join("\n")
+    if (data == "") {
+      continue
+    }
+    if (!data.startsWith("{")) {
+      lines.push(data)
+      continue
+    }
+    const event = wirecore.parse(data)
+    const line = wirecore.at(event, "line")
+    if (line != null && line.kind == "string") {
+      lines.push(`${hostHttp.str(event, "source") == "system" ? "system: " : ""}${line.string}`)
+    }
+  }
+  return lines
+}
+
+function sseShaped(text: string): bool {
+  for (const line of text.split("\n")) {
+    if (line.startsWith("data:") || line.startsWith("id:") || line.startsWith("event:")) {
+      return true
+    }
+  }
+  return false
+}
+
+function logs(client: RunpodClient, id: string, strict: bool): string uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError {
+  let text = ""
+  const got = catch response(client, `/pods/${webUrl.encodeURIComponent(id)}/logs?tail=12`, "GET", null, LOG_TIMEOUT_MS)
+  if (got.ok) {
+    text = got.value.text.slice(0, LOG_LIMIT)
+  } else if (strict) {
+    fail got.failure
+  } else {
+    text = LOG_UNAVAILABLE
+  }
+  const lines = sseShaped(text) ? podLogLines(text) : text.split("\n")
+  const kept = lines.map(line => redacted(client, line)).filter(line => line != "")
+  return kept.slice(max(0, kept.length - 12)).join("\n")
+}
+
+function volumes(client: RunpodClient): HostVolume[] uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError | hostStore.HostFailed {
+  let result: HostVolume[] = []
+  for (const kind of ["network", "global"]) {
+    let cursor: string | null = null
+    let seen: string[] = []
+    while (true) {
+      const path = `/${kind}-volumes${cursorQuery(cursor)}`
+      const got = response(client, path, "GET", null, RUNPOD_TIMEOUT_MS)
+      const read = catch json.parse<VolumePage>(got.text)
+      if (!read.ok) {
+        fail shapeFailure(client, "GET", path, got)
+      }
+      const page = read.value
+      if (kind == "network") {
+        const rows = page.networkVolumes
+        if (rows == null) {
+          fail hostStore.HostFailed { message: "Runpod returned an incomplete network volume list." }
+        }
+        for (const row of rows) {
+          if (!idFits(row.id) || row.size <= 0) {
+            fail shapeFailure(client, "GET", path, got)
+          }
+          result.push({ id: row.id, kind: "network", name: row.name, size: row.size, dataCenter: row.dataCenter, type: row.type })
+        }
+      } else {
+        const rows = page.globalVolumes
+        if (rows == null) {
+          fail hostStore.HostFailed { message: "Runpod returned an incomplete global volume list." }
+        }
+        for (const row of rows) {
+          if (!idFits(row.id)) {
+            fail shapeFailure(client, "GET", path, got)
+          }
+          result.push({ id: row.id, kind: "global", name: row.name, createdAt: row.createdAt })
+        }
+      }
+      cursor = page.pagination.hasNextPage ? page.pagination.nextCursor : null
+      if ((page.pagination.hasNextPage && cursor == null) || (cursor != null && seen.includes(cursor ?? ""))) {
+        fail hostStore.HostFailed { message: "Runpod volume pagination is incomplete. Storage may still bill." }
+      }
+      if (cursor == null) {
+        break
+      }
+      seen.push(cursor ?? "")
+    }
+  }
+  return result
+}
+
+function dataCenters(client: RunpodClient): HostDataCenter[] uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
+  const got = response(client, "/catalog/datacenters", "GET", null, RUNPOD_TIMEOUT_MS)
+  const read = catch json.parse<DataCenters>(got.text)
+  if (!read.ok) {
+    fail shapeFailure(client, "GET", "/catalog/datacenters", got)
+  }
+  return read.value.dataCenters
+}
+
+function createVolume(client: RunpodClient, kind: "network" | "global" | "vast", name: string, size: int, dataCenter: string): HostVolume uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
+  const path = `/${kind}-volumes`
+  const body: json.Value = kind == "network" ? { name, size, dataCenter, type: "STANDARD" } : { name }
+  const got = response(client, path, "POST", body, RUNPOD_TIMEOUT_MS)
+  if (kind == "network") {
+    const read = catch json.parse<NetworkVolume>(got.text)
+    if (!read.ok || !idFits(read.value.id) || read.value.size <= 0) {
+      fail shapeFailure(client, "POST", path, got)
+    }
+    return { id: read.value.id, kind, name: read.value.name, size: read.value.size, dataCenter: read.value.dataCenter, type: read.value.type }
+  }
+  const read = catch json.parse<GlobalVolume>(got.text)
+  if (!read.ok || !idFits(read.value.id)) {
+    fail shapeFailure(client, "POST", path, got)
+  }
+  return { id: read.value.id, kind, name: read.value.name, createdAt: read.value.createdAt }
+}
+
+function deleteVolume(client: RunpodClient, kind: "network" | "global" | "vast", id: string) uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError {
+  response(client, `/${kind}-volumes/${webUrl.encodeURIComponent(id)}`, "DELETE", null, RUNPOD_TIMEOUT_MS)
+}
+
+function clusterOffers(client: RunpodClient, wanted: recipes.HostRecipe[]): Offers uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
+  let found: HostOffer[] = []
+  let shaped: HostOffer[] = []
+  let groups: string[] = []
+  for (const row of wanted) {
+    const group = `${row.count * (row.nodes ?? 1)}:${row.cuda}`
+    if (!groups.includes(group)) {
+      groups.push(group)
+    }
+  }
+  for (const group of groups) {
+    const count = int(group.split(":")[0]) ?? 0
+    const cuda = group.split(":")[1]
+    const gpus = gpusOf(client, "CLUSTER", count, cuda)
+    for (const recipe of wanted.filter(row => row.count * (row.nodes ?? 1) == count && row.cuda == cuda)) {
+      for (const gpu of gpus) {
+        if (!gpu.secure || gpu.price.secure <= 0.0 || !recipes.recipeFits(recipe, gpu.id, gpu.memory, gpu.maxCount.secure, recipe.nodes ?? 1)) {
+          continue
+        }
+        const price = gpu.price.secure * recipe.count * (recipe.nodes ?? 1)
+        shaped.push({ recipe, gpuId: gpu.id, price, availability: gpu.availability })
+        if (!stock(gpu.availability)) {
+          continue
+        }
+        for (const dc of gpu.dataCenters ?? []) {
+          if (stock(dc.availability)) {
+            found.push({ recipe, gpuId: gpu.id, price, dataCenter: dc.id, availability: dc.availability })
+          }
+        }
+      }
+    }
+  }
+  return { offers: found, shapes: shaped }
+}
+
+function clusterOf(client: RunpodClient, method: string, path: string, got: Response): HostCluster fails hostHttp.HostVendorShapeError {
+  const read = catch json.parse<HostCluster>(got.text)
+  if (!read.ok || !clusterFits(read.value)) {
+    fail shapeFailure(client, method, path, got)
+  }
+  return read.value
+}
+
+function createCluster(client: RunpodClient, offer: HostOffer, publicKey: string, name: string): HostCluster uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError | hostStore.HostFailed {
+  const nodes = offer.recipe.nodes ?? 0
+  const centre = offer.dataCenter ?? ""
+  if (nodes < 2 || nodes > 250 || centre == "") {
+    fail hostStore.HostFailed { message: "Choose a fitting cluster offer in one data center before creating it." }
+  }
+  const body: json.Value = {
+    name,
+    type: "APPLICATION",
+    compute: { gpuTypeId: offer.gpuId, gpuCountPerPod: offer.recipe.count, podCount: nodes },
+    image: offer.recipe.image,
+    args: json.stringify({ entrypoint: ["bash", "-lc"], cmd: [CLUSTER_SCRIPT] }),
+    disk: 30,
+    dataCenterIds: [centre],
+    mounts: { persistent: { size: offer.recipe.diskGb, path: "/workspace" } },
+    ports: ["22/tcp"],
+    env: { PUBLIC_KEY: publicKey, HF_HOME: "/workspace/huggingface" },
+  }
+  return clusterOf(client, "POST", "/clusters", response(client, "/clusters", "POST", body, RUNPOD_TIMEOUT_MS))
+}
+
+function clusters(client: RunpodClient): HostCluster[] uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError | hostStore.HostFailed {
+  let rows: HostCluster[] = []
+  let cursor: string | null = null
+  let seen: string[] = []
+  while (true) {
+    const path = `/clusters${cursorQuery(cursor)}`
+    const got = response(client, path, "GET", null, RUNPOD_TIMEOUT_MS)
+    const read = catch json.parse<ClusterPage>(got.text)
+    if (!read.ok || !read.value.clusters.every(clusterFits)) {
+      fail shapeFailure(client, "GET", path, got)
+    }
+    for (const row of read.value.clusters) {
+      rows.push(row)
+    }
+    const page = read.value.pagination
+    cursor = page.hasNextPage ? page.nextCursor : null
+    if ((page.hasNextPage && cursor == null) || (cursor != null && seen.includes(cursor ?? ""))) {
+      fail hostStore.HostFailed { message: "Runpod returned an invalid cluster-list cursor. The paid-clusters list is incomplete." }
+    }
+    if (cursor == null) {
+      return rows
+    }
+    seen.push(cursor ?? "")
+  }
+}
+
+function getCluster(client: RunpodClient, id: string): HostCluster uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
+  const path = `/clusters/${webUrl.encodeURIComponent(id)}`
+  return clusterOf(client, "GET", path, response(client, path, "GET", null, RUNPOD_TIMEOUT_MS))
+}
+
+function clusterPods(client: RunpodClient, id: string): HostClusterPod[] uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
+  const path = `/clusters/${webUrl.encodeURIComponent(id)}/pods`
+  const got = response(client, path, "GET", null, RUNPOD_TIMEOUT_MS)
+  const read = catch json.parse<ClusterPods>(got.text)
+  if (!read.ok || !read.value.pods.every(clusterPodFits)) {
+    fail shapeFailure(client, "GET", path, got)
+  }
+  return read.value.pods
+}
+
+function terminateCluster(client: RunpodClient, id: string) uses clock, network fails RunpodHttpError | hostHttp.HostVendorNetworkError {
+  response(client, `/clusters/${webUrl.encodeURIComponent(id)}`, "DELETE", null, RUNPOD_TIMEOUT_MS)
 }
