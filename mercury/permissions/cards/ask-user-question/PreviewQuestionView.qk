@@ -62,7 +62,7 @@ function press(s: State, ctx: QuestionView.Ctx, key: keys.Key): Pressed {
     if (key.name == "text" && key.ctrl && key.text == "g" && !key.alt && ctx.editor != "") {
       return { state: s, intents: [{ kind: "editor", text: s.notes.text }] }
     }
-    const notes = input.apply(s.notes, key, layoutOf(ctx).notesInputWidth, BaseTextInput.look(NOTES_PLACEHOLDER, "", 1, SelectInputOption.OWN_INK)).input
+    const notes = input.apply(s.notes, key, layoutOf(ctx).notesInputWidth, BaseTextInput.look(NOTES_PLACEHOLDER, "", 1, BaseTextInput.OWN_INK)).input
     return { state: { ...s, notes }, intents: notes.text == s.notes.text ? [] : [{ kind: "update", labels: null, text: notes.text }] }
   }
   if (action == "movePrevious") {
@@ -116,7 +116,7 @@ function notesRow(s: State, layout: interviewLayout.InterviewLayout): string[] {
   const head = `${color.paint("Notes:", theme.suggestion)} `
   let field: string[] = []
   if (s.inNotes) {
-    field = BaseTextInput.BaseTextInput(s.notes.text, s.notes.at, layout.notesInputWidth, 1, NOTES_PLACEHOLDER, "", SelectInputOption.OWN_INK, true, null, [], null).rows
+    field = BaseTextInput.BaseTextInput(s.notes.text, s.notes.at, layout.notesInputWidth, 1, NOTES_PLACEHOLDER, "", BaseTextInput.OWN_INK, true, null, [], null).rows
   } else {
     field = [style.paint(s.notes.text != "" ? s.notes.text : "press n to add notes", { ...ThemedText.dim(), italic: true })]
   }
