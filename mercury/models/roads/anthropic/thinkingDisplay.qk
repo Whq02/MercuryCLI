@@ -24,12 +24,8 @@ function resolveThinkingDisplaySetting(raw: string | null): ThinkingDisplaySetti
   return { display: "summarized", explicit: false }
 }
 
-function summaryRoute(target: route.Target, road: anthropicClient.Road): string {
-  return `${target.host}:${target.port} ${road.kind == "claude" ? "subscription" : "key"}`
-}
-
-function isFirstPartyAnthropicBaseUrl(target: route.Target): bool {
-  return target.host == "api.anthropic.com"
+function summaryRoute(road: anthropicClient.Road): string uses shell {
+  return `${shell.env("ANTHROPIC_BASE_URL") ?? ""} ${road.kind == "claude" ? "subscription" : "key"}`
 }
 
 door function applyThinkingDisplay(target: route.Target, road: anthropicClient.Road, config: thinking.ThinkingConfig, summaries: bool): ThinkingDisplay | null uses shell {
@@ -46,10 +42,10 @@ door function applyThinkingDisplay(target: route.Target, road: anthropicClient.R
   if (!summaries || !factsCapabilities.modelThinkingDisplayDefaultsOmitted(target.model)) {
     return null
   }
-  if (!setting.explicit && !isFirstPartyAnthropicBaseUrl(target)) {
+  if (!setting.explicit && !providers.isFirstPartyAnthropicBaseUrl()) {
     return null
   }
-  if (refusedRoutes.includes(summaryRoute(target, road))) {
+  if (refusedRoutes.includes(summaryRoute(road))) {
     return null
   }
   return "summarized"
@@ -80,8 +76,8 @@ function wordByte(c: int): bool {
   return (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || c == 95
 }
 
-door function noteThinkingSummariesRefused(target: route.Target, road: anthropicClient.Road) {
-  const key = summaryRoute(target, road)
+door function noteThinkingSummariesRefused(road: anthropicClient.Road) uses shell {
+  const key = summaryRoute(road)
   if (!refusedRoutes.includes(key)) {
     refusedRoutes.push(key)
   }

@@ -63,6 +63,6 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   const again = wireParams.wireParamsFor(target, request, road, false)
   const plain = readStream.attempt(target, again.request, show, account, typed, road)
   streamEvents.observeStreamEnd(again.cacheRequest, plain, again.turnOwning, again.prefixKey)
-  thinkingDisplay.noteThinkingSummariesRefused(target, road)
+  thinkingDisplay.noteThinkingSummariesRefused(road)
   return plain
 }

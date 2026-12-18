@@ -59,3 +59,26 @@ function startCacheRequest(ownerKey: string, prefixKey: string | null, model: st
   const ttl = cacheClock.cacheClockTtlDecision({ eligible: eligibility.eligible, ineligible: eligibility.reason, ownerKey, prefixKey, now: startedAt })
   return { ownerKey, startedAt, ttl, model }
 }
+
+function extraObject(name: flagNames.Flag): Map<string, json.Value> uses shell {
+  const raw = flagRegistry.flagEnv(name) ?? ""
+  if (raw == "") {
+    return new Map()
+  }
+  try {
+    const value = json.parse(raw)
+    if (value != null && value.kind == "map") {
+      return value.map
+    }
+  } catch (e: json.BadJson) {
+    return new Map()
+  }
+  return new Map()
+}
+
+function getAPIMetadata(road: anthropicClient.Road): string uses shell, random {
+  let user = extraObject("MERCURY_EXTRA_METADATA")
+  user.set("account_uuid", road.kind == "claude" ? oauthLifecycle.accountUuid() : "")
+  user.set("session_id", processState.getSessionId())
+  return json.stringify({ kind: "map", map: user })
+}

@@ -1,5 +1,4 @@
 const VERSION = "2023-06-01"
-const PRODUCT = "mercury/1.1.9"
 const SSE = "text/event-stream"
 const FINITE = 16777216
 const REFUSAL = 65536
@@ -75,6 +74,11 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
         for (const image of part.images ?? []) {
           pictured = pictured && image.data != "" && accepts(target.wire, image.media) && wirebase64.valid(image.data)
         }
+        for (const block of part.blocks ?? []) {
+          if (block.kind == "image") {
+            pictured = pictured && block.data != "" && accepts(target.wire, block.media) && wirebase64.valid(block.data)
+          }
+        }
       }
     }
   }
@@ -86,7 +90,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     wired.set("accept", media(target.wire))
   }
   if (target.wire == "completions" || target.wire == "responses" || target.wire == "anthropic" || target.wire == "ollamachat" || target.wire == "connectwire") {
-    wired.set("user-agent", PRODUCT)
+    wired.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
   }
   const extraHeaders = request.extraHeaders
   if (extraHeaders != null) {
@@ -104,14 +108,9 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   switch (target.wire) {
     case "anthropic":
       wired.set("anthropic-version", VERSION)
-      wired.set("x-app", "cli")
       wired.set("anthropic-dangerous-direct-browser-access", "true")
-      anthropicClient.headers(road, target.model, wired)
-      const betas = request.betas
-      if (betas != null && betas != "") {
-        const sent = wired.get("anthropic-beta")
-        wired.set("anthropic-beta", sent == null || sent == "" ? betas : `${sent},${betas}`)
-      }
+      wired.set("accept-language", "*")
+      wired.set("sec-fetch-mode", "cors")
       body = permits(target, request.effort) ? anthropic.body(request, road) : null
     case "responses":
       openaiClient.headers(road, wired)
@@ -136,7 +135,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       body = duowire.body(request, target.model)
   }
   const local = target.host == "127.0.0.1"
-  const at = route.endpoint(openaiClient.host(road, target.host), target.wire == "anthropic" ? anthropicClient.path(road, target.path) : openaiClient.path(road, target.path), bases)
+  const at = route.endpoint(openaiClient.host(road, target.host), target.wire == "anthropic" ? anthropicClient.path(target.path) : openaiClient.path(road, target.path), bases)
   if (body == null || !pictured) {
     s.fault = { kind: "bad_request", message: !pictured ? "an image in the request cannot be sent to this model" : "this model cannot take the request's effort or content", retryMs: -1 }
     return s

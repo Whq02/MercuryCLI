@@ -1,0 +1,36 @@
+type ThinkingBindingSetting = { behavior: string | null, explicit: bool }
+
+function resolveThinkingBindingSetting(raw: string | null): ThinkingBindingSetting {
+  if (raw == null || raw.trim() == "") {
+    return { behavior: "drop_block", explicit: false }
+  }
+  const value = raw.trim().toLowerCase()
+  if (value == "error") {
+    return { behavior: "error", explicit: true }
+  }
+  if (value == "0" || value == "off" || value == "false" || value == "none") {
+    return { behavior: null, explicit: true }
+  }
+  return { behavior: "drop_block", explicit: true }
+}
+
+function bindingBehavior(): string | null uses shell {
+  const setting = resolveThinkingBindingSetting(flagRegistry.flagEnv("MERCURY_THINKING_BINDING"))
+  return setting.explicit || providers.isFirstPartyAnthropicBaseUrl() ? setting.behavior : null
+}
+
+function applyThinkingBinding(thinking: string, mut requested: string[]): string uses shell {
+  if (thinking == "") {
+    return thinking
+  }
+  const behavior = bindingBehavior()
+  if (behavior == null) {
+    return thinking
+  }
+  betas.added(requested, betaHeaders.THINKING_BINDING_CONTROLS_BETA_HEADER)
+  return `${thinking.slice(0, thinking.length - 1)},"block_binding":{"prefix_mismatch_behavior":"${behavior}"}}`
+}
+
+function thinkingCarryRides(): bool uses shell {
+  return bindingBehavior() == "drop_block"
+}

@@ -90,8 +90,13 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   let headers: Map<string, string> = new Map()
   let sender = connectwire.empty()
   const way = roadList.way(road.kind)
+  if (target.wire == "anthropic") {
+    headers = anthropicClientFactory.defaultHeaders(road, request.betas ?? "")
+  }
   if (way != null) {
-    headers = way.sign()
+    for (const [name, value] of way.sign()) {
+      headers.set(name, value)
+    }
   } else {
     const key = typed == null ? signin.credential(account) : typed
     if (target.auth == "bearer") {

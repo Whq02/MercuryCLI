@@ -1,4 +1,6 @@
 const LANES: lane.Lane[] = [
+  { lane: "anthropic", baseFlag: "ANTHROPIC_BASE_URL", baseUrl: "https://api.anthropic.com" },
+  { lane: "openai", baseFlag: "MERCURY_OPENAI_API_BASE", baseUrl: "https://api.openai.com/v1", moreBases: [["MERCURY_OPENAI_CHATGPT_BASE", "https://chatgpt.com/backend-api/codex"]] },
   { lane: "zai", baseFlag: "MERCURY_ZAI_API_BASE", baseUrl: "https://api.z.ai/api/paas/v4", moreBases: [["MERCURY_ZAI_CODING_API_BASE", "https://api.z.ai/api/coding/paas/v4"]] },
   { lane: "moonshot", baseFlag: "MERCURY_MOONSHOT_API_BASE", baseUrl: "https://api.moonshot.ai/v1", moreBases: [["MERCURY_MOONSHOT_CODING_BASE", "https://api.kimi.ai/coding/v1"], ["MERCURY_MOONSHOT_CODING_BASE", "https://api.kimi.com/coding/v1"]] },
   { lane: "deepseek", baseFlag: "MERCURY_DEEPSEEK_API_BASE", baseUrl: "https://api.deepseek.com" },

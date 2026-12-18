@@ -50,8 +50,16 @@ function wireParamsFor(target: route.Target, request: dialog.Request, road: anth
     system: cacheControl.ttl != null ? planned.system.map(block => block.cacheControl != null ? { text: block.text, cacheControl } : block) : planned.system,
     marker: cacheAndUsage.addCacheBreakpoints(planned.messagesForAPI, enablePromptCaching, request.skipCacheWrite ?? false, cacheControl, outsideMarkedPrefix(planned.messagesForAPI))
   }
+  let requested = betas.getMergedBetas(request.model, road.kind == "claude", betas.isAgenticQuery(request.querySource ?? ""))
+  if (display == "updates") {
+    betas.added(requested, betaHeaders.THINKING_DISPLAY_UPDATES_BETA_HEADER)
+  }
+  const sent = thinkingParam(target.model, request.effort, config, display, maxTokens)
+  const bound = config.type == "disabled" ? sent : thinkingPolicy.applyThinkingBinding(sent, requested)
+  const eager = providers.isFirstPartyAnthropicBaseUrl() && flagRegistry.flagEnabled("MERCURY_FGTS")
+  const temperature: int | null = config.type != "disabled" || !betas.modelSupportsTemperature(target.model) ? null : 1
   return {
-    request: { ...request, maxOutput: maxTokens, thinking: thinkingParam(target.model, request.effort, config, display, maxTokens), betas: display == "updates" ? betaHeaders.THINKING_DISPLAY_UPDATES_BETA_HEADER : null, prefix },
+    request: { ...request, tools: eager ? request.tools.map(tool => ({ ...tool, eager: true })) : request.tools, maxOutput: maxTokens, thinking: bound, betas: requested.join(","), prefix, metadata: requestParams.getAPIMetadata(road), diagnostics: cacheDiagnostics.cacheDiagnosticsParam(planned.messagesForAPI, request.querySource ?? null), temperature },
     display,
     cacheRequest,
     turnOwning: planned.turnOwning,
