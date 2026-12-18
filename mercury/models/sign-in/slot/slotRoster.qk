@@ -8,7 +8,7 @@ type Flows = {
   paths?: ((env: Map<string, string>, home: string, windows: bool) => string[]),
   keep?: ((login: slotSignIn.Login) => string uses files, shell, clock, random, screen, secrets fails shell.NotStarted),
   route?: ((login: slotSignIn.Login, model: string) => slotSignIn.Route | null),
-  shape?: ((login: slotSignIn.Login, method: string, url: string, body: string) => slotSignIn.Shaped uses clock, random fails slotSignIn.Failed),
+  shape?: ((login: slotSignIn.Login, method: string, url: string, body: string, system: string) => slotSignIn.Shaped uses clock, random fails slotSignIn.Failed),
 }
 
 function flowsOf(id: string): Flows {
@@ -38,7 +38,7 @@ function flowsOf(id: string): Flows {
     case "kilo":
       return { hosts: kiloSignIn.hosts, start: kiloSignIn.start, wire: kiloSignIn.wire }
     case "kiro":
-      return { hosts: kiroSignIn.hosts, start: kiroSignIn.start, refresh: kiroSignIn.refresh, wire: kiroSignIn.wire, list: kiroSignIn.list, ambient: kiroSignIn.ambient, shape: kiroSignIn.shape }
+      return { hosts: kiroSignIn.hosts, start: kiroSignIn.start, refresh: kiroSignIn.refresh, wire: kiroSignIn.wire, list: kiroSignIn.list, ambient: kiroSignIn.ambient, route: kiroSignIn.route, shape: kiroSignIn.shape }
     case "otari":
       return { hosts: otariSignIn.hosts, start: otariSignIn.start, wire: otariSignIn.wire, list: otariSignIn.list, ambient: otariSignIn.ambient }
     case "perplexity":

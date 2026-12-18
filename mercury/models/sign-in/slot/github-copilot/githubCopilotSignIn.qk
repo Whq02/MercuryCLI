@@ -276,7 +276,7 @@ function carriesImage(value: json.Value): bool {
   return kind == "image_url" || kind == "input_image" || value.map.values().some(item => carriesImage(item))
 }
 
-function shape(_login: slotSignIn.Login, _method: string, _url: string, body: string): slotSignIn.Shaped {
+function shape(_login: slotSignIn.Login, _method: string, _url: string, body: string, _system: string): slotSignIn.Shaped {
   let headers: Map<string, string> = new Map()
   const parsed = json.parse(body) catch {
     return { body, headers }

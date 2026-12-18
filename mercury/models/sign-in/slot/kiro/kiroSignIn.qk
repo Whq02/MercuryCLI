@@ -266,6 +266,38 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
   return { baseUrl: kiroAddresses.runtimeBase(kiroAddresses.isRegion(region) ? region ?? "" : kiroAddresses.BUILDER_ID_REGION), dialect: "chat-completions", models: [], liveList: true }
 }
 
-function shape(_login: slotSignIn.Login, _method: string, _url: string, _body: string): slotSignIn.Shaped fails slotSignIn.Failed {
-  fail slotSignIn.Failed { message: "Kiro's turn is not ported yet: it waits for kiro/turn.ts, request.ts and eventStream.ts." }
+function route(_login: slotSignIn.Login, _model: string): slotSignIn.Route | null {
+  return { dialect: "kiro" }
+}
+
+function shape(login: slotSignIn.Login, _method: string, _url: string, body: string, system: string): slotSignIn.Shaped uses random fails slotSignIn.Failed {
+  const sent = wirecore.parse(body)
+  if (sent == null || sent.kind != "map") {
+    fail slotSignIn.Failed { message: "Kiro's request could not be read back" }
+  }
+  let state: Map<string, json.Value> = new Map()
+  const asked = wirecore.at(sent, "conversationState")
+  for (const key of ["chatTriggerType", "agentTaskType"]) {
+    state.set(key, wirecore.at(asked, key))
+  }
+  state.set("conversationId", { kind: "string", string: uuid.randomUUID() })
+  if (asked != null && asked.kind == "map") {
+    for (const [key, value] of asked.map) {
+      if (key != "chatTriggerType" && key != "agentTaskType") {
+        state.set(key, value)
+      }
+    }
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("agentMode", wirecore.at(sent, "agentMode"))
+  out.set("conversationState", { kind: "map", map: state })
+  const profileArn = login.fields?.get("profileArn") ?? ""
+  if (profileArn != "") {
+    out.set("profileArn", { kind: "string", string: profileArn })
+  }
+  const extra = wirecore.at(sent, "additionalModelRequestFields")
+  if (extra != null) {
+    out.set("additionalModelRequestFields", extra)
+  }
+  return { body: json.stringify({ kind: "map", map: out }), headers: kiroIdentity.serviceHeadersOn("GenerateAssistantResponse", login.accessToken, system) }
 }
