@@ -1,0 +1,178 @@
+type RuleTable = { allow: permissions.PermissionRule[], deny: permissions.PermissionRule[], ask: permissions.PermissionRule[], contentScoped: Map<string, permissions.PermissionRule[]> }
+
+type ServerTarget = { name: string, mcpInfo: permissions.McpInfo }
+
+const LSP_TOOL_NAMES = ["LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest"]
+
+function contentBucketKey(behavior: permissions.PermissionBehavior, toolName: string): string {
+  return `${behavior}\0${toolName}`
+}
+
+function permissionRuleSourceDisplayString(source: permissions.PermissionRuleSource): string uses files, shell {
+  return settingSources.getSettingSourceDisplayNameLowercase(source)
+}
+
+function buildRuleTable(context: permissions.ToolPermissionContext): RuleTable {
+  let table: RuleTable = { allow: [], deny: [], ask: [], contentScoped: new Map() }
+  const behaviors: permissions.PermissionBehavior[] = ["allow", "deny", "ask"]
+  for (const behavior of behaviors) {
+    const bySource = permissions.rulesOf(context, behavior)
+    for (const source of permissions.RULE_SOURCES) {
+      const entries = bySource.get(source)
+      if (entries == null) {
+        continue
+      }
+      for (const raw of entries) {
+        const ruleValue = permissionRuleParser.permissionRuleValueFromString(raw)
+        const rule: permissions.PermissionRule = { source, ruleBehavior: behavior, ruleValue }
+        switch (behavior) {
+          case "allow":
+            table.allow.push(rule)
+          case "deny":
+            table.deny.push(rule)
+          case "ask":
+            table.ask.push(rule)
+        }
+        if (ruleValue.ruleContent != null) {
+          const key = contentBucketKey(behavior, ruleValue.toolName)
+          let bucket = table.contentScoped.get(key) ?? []
+          bucket.push(rule)
+          table.contentScoped.set(key, bucket)
+        }
+      }
+    }
+  }
+  return table
+}
+
+function byBehavior(table: RuleTable, behavior: permissions.PermissionBehavior): permissions.PermissionRule[] {
+  switch (behavior) {
+    case "allow":
+      return table.allow
+    case "deny":
+      return table.deny
+    case "ask":
+      return table.ask
+  }
+}
+
+function getAllowRules(context: permissions.ToolPermissionContext): permissions.PermissionRule[] {
+  return buildRuleTable(context).allow
+}
+
+function getDenyRules(context: permissions.ToolPermissionContext): permissions.PermissionRule[] {
+  return buildRuleTable(context).deny
+}
+
+function getAskRules(context: permissions.ToolPermissionContext): permissions.PermissionRule[] {
+  return buildRuleTable(context).ask
+}
+
+function namesWholeServerOf(ruleToolName: string, toolName: string): bool {
+  const ruleTarget = mcpToolNames.mcpInfoFromString(ruleToolName)
+  const toolTarget = mcpToolNames.mcpInfoFromString(toolName)
+  if (ruleTarget == null || toolTarget == null) {
+    return false
+  }
+  const serverWide = ruleTarget.toolName == null || ruleTarget.toolName == "*"
+  return serverWide && ruleTarget.serverName == toolTarget.serverName
+}
+
+function namesWholeServerOfTool(ruleToolName: string, name: string, mcpInfo: permissions.McpInfo | null): bool {
+  if (mcpInfo == null) {
+    return namesWholeServerOf(ruleToolName, mcpToolNames.getToolNameForPermissionCheck(name, null))
+  }
+  const prefix = mcpToolNames.getMcpPrefix(mcpInfo.serverName)
+  return ruleToolName == prefix.slice(0, prefix.length - 2) || ruleToolName == `${prefix}*`
+}
+
+function runsItsCommandAsBash(toolName: string): bool {
+  return toolName == "Monitor"
+}
+
+function lspFamilyMatches(selector: string, name: string): bool {
+  return selector == "LSP" && LSP_TOOL_NAMES.includes(name)
+}
+
+function matchesWholeTool(rule: permissions.PermissionRule, name: string, mcpInfo: permissions.McpInfo | null, toolName: string): bool {
+  if (rule.ruleValue.ruleContent != null) {
+    return false
+  }
+  const ruleToolName = rule.ruleValue.toolName
+  if (ruleToolName == toolName) {
+    return true
+  }
+  if (ruleToolName == "Bash" && runsItsCommandAsBash(toolName)) {
+    return true
+  }
+  if (lspFamilyMatches(ruleToolName, toolName)) {
+    return true
+  }
+  return namesWholeServerOfTool(ruleToolName, name, mcpInfo)
+}
+
+function findWholeToolRule(context: permissions.ToolPermissionContext, behavior: permissions.PermissionBehavior, name: string, mcpInfo: permissions.McpInfo | null): permissions.PermissionRule | null {
+  const toolName = mcpToolNames.getToolNameForPermissionCheck(name, mcpInfo)
+  for (const rule of byBehavior(buildRuleTable(context), behavior)) {
+    if (matchesWholeTool(rule, name, mcpInfo, toolName)) {
+      return rule
+    }
+  }
+  return null
+}
+
+function toolAlwaysAllowedRule(context: permissions.ToolPermissionContext, name: string, mcpInfo: permissions.McpInfo | null): permissions.PermissionRule | null {
+  return findWholeToolRule(context, "allow", name, mcpInfo)
+}
+
+function getDenyRuleForTool(context: permissions.ToolPermissionContext, name: string, mcpInfo: permissions.McpInfo | null): permissions.PermissionRule | null {
+  return findWholeToolRule(context, "deny", name, mcpInfo)
+}
+
+function getAskRuleForTool(context: permissions.ToolPermissionContext, name: string, mcpInfo: permissions.McpInfo | null): permissions.PermissionRule | null {
+  return findWholeToolRule(context, "ask", name, mcpInfo)
+}
+
+function mcpServerPermissionTarget(serverName: string): ServerTarget {
+  return { name: mcpToolNames.getMcpPrefix(serverName), mcpInfo: { serverName, toolName: "" } }
+}
+
+function getDenyRuleForMcpServer(context: permissions.ToolPermissionContext, serverName: string): permissions.PermissionRule | null {
+  const target = mcpServerPermissionTarget(serverName)
+  return getDenyRuleForTool(context, target.name, target.mcpInfo)
+}
+
+function getDenyRuleForAgent(context: permissions.ToolPermissionContext, agentToolName: string, agentType: string): permissions.PermissionRule | null {
+  const found = buildRuleTable(context).contentScoped.get(contentBucketKey("deny", agentToolName))
+  if (found == null) {
+    return null
+  }
+  for (const rule of found) {
+    if (rule.ruleValue.ruleContent == agentType) {
+      return rule
+    }
+  }
+  return null
+}
+
+function deniedAgentTypes(context: permissions.ToolPermissionContext, agentToolName: string): string[] {
+  let denied: string[] = []
+  for (const rule of buildRuleTable(context).contentScoped.get(contentBucketKey("deny", agentToolName)) ?? []) {
+    const content = rule.ruleValue.ruleContent
+    if (content != null && !denied.includes(content)) {
+      denied.push(content)
+    }
+  }
+  return denied
+}
+
+function getRuleByContentsForToolName(context: permissions.ToolPermissionContext, toolName: string, behavior: permissions.PermissionBehavior): Map<string, permissions.PermissionRule> {
+  let found: Map<string, permissions.PermissionRule> = new Map()
+  for (const rule of buildRuleTable(context).contentScoped.get(contentBucketKey(behavior, toolName)) ?? []) {
+    const content = rule.ruleValue.ruleContent
+    if (content != null) {
+      found.set(content, rule)
+    }
+  }
+  return found
+}

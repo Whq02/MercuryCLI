@@ -5,3 +5,5 @@ src/permissions/rules/PermissionRule.ts -> mercury/permissions/rules/permissions
 src/permissions/rules/permissionResult.ts -> mercury/permissions/rules/permissionResult.qk
 src/permissions/rules/permissionRuleParser.ts -> mercury/permissions/rules/permissionRuleParser.qk
 src/permissions/rules/ruleBraces.ts -> mercury/permissions/rules/ruleBraces.qk
+src/permissions/rules/ruleReason.ts -> mercury/permissions/rules/ruleReason.qk
+src/permissions/rules/decision/rules.ts -> mercury/permissions/rules/decision/rules.qk
