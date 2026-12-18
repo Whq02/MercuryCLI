@@ -1,0 +1,13 @@
+type Card = {
+  family: string,
+  row: string,
+  keyPage?: string,
+  short?: string,
+  title?: string,
+  stores?: string,
+  lines?: string[],
+  storing?: string,
+  pickTitle?: string,
+  pickIntro?: string,
+  picks?: string[][],
+}

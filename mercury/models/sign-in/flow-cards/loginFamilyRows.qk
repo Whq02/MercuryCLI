@@ -1,0 +1,148 @@
+const ADD_ENDPOINT_ROW_VALUE = "compat-add"
+const ADD_ENDPOINT_TITLE = "Add an OpenAI-compatible endpoint"
+
+type LoginFamilyRow = { label: string, value: string, id: string }
+
+function cardOf(family: string): loginCard.Card | null {
+  for (const card of loginCards.CARDS) {
+    if (card.family == family) {
+      return card
+    }
+  }
+  return null
+}
+
+function hostRowLabel(host: keyHost.KeyHost): string {
+  return `${host.label} \u{2014} ${host.addressIsYours ?? false ? "a gateway you run, key optional" : "API key"}`
+}
+
+const PUNCTUATION = ["_", "-", "\u{2010}", "\u{2013}", "\u{2014}", ",", ";", ":", "!", "?", ".", "\u{2026}", "'", "\u{2018}", "\u{2019}", "\"", "\u{201c}", "\u{201d}", "(", ")", "[", "]", "{", "}", "@", "*", "/", "\\", "&", "#", "%", "`", "^", "+", "<", "=", ">", "|", "~", "$"]
+
+function weight(text: string, at: int): int {
+  const c = text.codePointAt(at)
+  if (c == 32 || c == 9) {
+    return 256
+  }
+  if (c >= 48 && c <= 57) {
+    return 1024 + c
+  }
+  if (c >= 65 && c <= 90) {
+    return 2048 + c + 32
+  }
+  if (c >= 97 && c <= 122) {
+    return 2048 + c
+  }
+  const mark = PUNCTUATION.indexOf(fromCodePoint(c))
+  return mark >= 0 ? 512 + mark : 768 + c
+}
+
+function localeOrder(a: string, b: string): int {
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    const x = weight(a, i)
+    const y = weight(b, j)
+    if (x != y) {
+      return x < y ? -1 : 1
+    }
+    i += fromCodePoint(a.codePointAt(i)).length
+    j += fromCodePoint(b.codePointAt(j)).length
+  }
+  return i < a.length ? 1 : j < b.length ? -1 : 0
+}
+
+function hostRows(): LoginFamilyRow[] {
+  let rows: LoginFamilyRow[] = []
+  for (const host of keyHost.keyHosts()) {
+    rows.push({ label: hostRowLabel(host), value: `compat/${host.id}`, id: route.login(`compat/${host.id}`) ?? "" })
+  }
+  return rows.sorted((a, b) => localeOrder(a.label, b.label))
+}
+
+function signInRows(): LoginFamilyRow[] {
+  let rows: LoginFamilyRow[] = []
+  for (const signIn of signInList.signIns()) {
+    if (signIn.into == null) {
+      rows.push({ label: `${signIn.label} \u{2014} ${signIn.how}`, value: `compat/${signIn.id}`, id: route.login(`compat/${signIn.id}`) ?? "" })
+    }
+  }
+  return rows.sorted((a, b) => localeOrder(a.label, b.label))
+}
+
+function signInRowsInto(family: string): LoginFamilyRow[] {
+  let rows: LoginFamilyRow[] = []
+  for (const signIn of signInList.signIns()) {
+    if (signIn.into == family) {
+      rows.push({ label: `${signIn.label} \u{2014} ${signIn.how}`, value: `sign-in/${signIn.id}`, id: "" })
+    }
+  }
+  return rows.sorted((a, b) => localeOrder(a.label, b.label))
+}
+
+function loginRowMatches(row: LoginFamilyRow, find: string): bool {
+  const wanted = find.trim().toLowerCase()
+  return wanted == "" || row.label.toLowerCase().includes(wanted) || row.value.toLowerCase().includes(wanted)
+}
+
+function loginFamilySectionOf(row: LoginFamilyRow): string {
+  if (row.value == ADD_ENDPOINT_ROW_VALUE) {
+    return "endpoint"
+  }
+  if (!row.value.startsWith("compat/")) {
+    return "provider"
+  }
+  const name = row.value.slice(7)
+  if (signInList.signInOf(name) != null) {
+    return "sign-in"
+  }
+  const host = keyHost.keyHostById(name)
+  return host != null && row.label == hostRowLabel(host) ? "host" : "provider"
+}
+
+function loginFamilyRows(): LoginFamilyRow[] {
+  let rows: LoginFamilyRow[] = []
+  for (const card of loginCards.CARDS) {
+    rows.push({ label: card.row, value: card.family, id: route.login(card.family) ?? card.family })
+  }
+  for (const row of signInRows()) {
+    rows.push(row)
+  }
+  rows.push({ label: ADD_ENDPOINT_TITLE, value: ADD_ENDPOINT_ROW_VALUE, id: "" })
+  for (const row of hostRows()) {
+    rows.push(row)
+  }
+  return rows
+}
+
+function loginFamilyNameOf(row: LoginFamilyRow): string {
+  return row.label.split(" \u{2014} ")[0]
+}
+
+function firstRunLoginFamilyRows(rows: LoginFamilyRow[]): LoginFamilyRow[] {
+  return rows.filter(row => row.value != ADD_ENDPOINT_ROW_VALUE && loginFamilySectionOf(row) != "host" && loginFamilySectionOf(row) != "sign-in")
+}
+
+function connectableLoginFamilyCount(): int {
+  return firstRunLoginFamilyRows(loginFamilyRows()).filter(row => row.value != "openai" && row.value != "anthropic").length
+}
+
+function keyPageMenuWord(family: string): string {
+  return family == "huggingface" ? "Access Tokens" : "API Keys"
+}
+
+function keyPageLine(family: string): string {
+  const page = cardOf(family)?.keyPage ?? ""
+  if (family == "gemini") {
+    return `API key: ${page} \u{2014} create a key, paste it here.`
+  }
+  return `${family == "huggingface" ? "Token" : "API key"}: ${page} \u{2014} sign in, ${keyPageMenuWord(family)}, create, paste it here.`
+}
+
+function loginFamilyFocusFor(defaultProvider: string): string {
+  for (const row of loginFamilyRows()) {
+    if (row.value == defaultProvider && loginFamilySectionOf(row) != "endpoint") {
+      return defaultProvider
+    }
+  }
+  return ""
+}
