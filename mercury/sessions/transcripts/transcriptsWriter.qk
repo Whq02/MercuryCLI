@@ -432,6 +432,11 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (stop != null) {
       text("stop", stop, out)
     }
+    const origin = turns[i].origin
+    if (origin != null) {
+      out.push(",\"origin\":")
+      out.push(json.stringify(origin))
+    }
     const gauge = turns[i].contextGauge
     if (gauge != null) {
       out.push(",\"contextGauge\":")
