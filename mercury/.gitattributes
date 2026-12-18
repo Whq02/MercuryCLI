@@ -3,3 +3,5 @@ platform/substrate/flagRegistry.qk merge=union
 port/*.txt merge=union
 routetable.qk merge=union
 commands/catalogue/commandList.qk merge=union
+screen/app-state/AppStateStore.qk merge=union
+screen/settings/popupBodies.qk merge=union
