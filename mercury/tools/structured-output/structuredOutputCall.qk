@@ -14,5 +14,8 @@ function call(given: json.Value, use: tool.Use): dialog.Part {
   if (issues.length > 0) {
     return dialog.result(use.id, prompts.toolUseError(prompts.structuredSchemaMismatch(jsonSchemaEngine.formatSchemaIssues(issues))), true)
   }
+  if (crew.agentNamed(use.seat)?.bare == true) {
+    crew.halt(use.seat)
+  }
   return { kind: "result", id: use.id, text: prompts.STRUCTURED_OUTPUT_PROVIDED, failed: false, toolUseResult: conformed }
 }
