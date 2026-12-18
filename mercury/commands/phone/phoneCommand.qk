@@ -1,3 +1,532 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "daemon/phone-door" }
+const ANSWER_WITHIN_MS = 20000
+const CLOSED = "The phone\u{2019}s door is closed."
+const STAYS_UP = "While the door is open and a phone is paired, Mercury\u{2019}s daemon stays up after the last window closes."
+const THE_WORDS = "/phone on lets your phone reach Mercury and opens the set-up page \u{b7} /phone off turns it off \u{b7} /phone pair shows a new pairing code \u{b7} /phone unpair removes a phone"
+const NO_SUCH_WORD = "/phone alone says where things stand. /phone on lets your phone reach Mercury and opens the set-up page \u{b7} /phone off turns it off \u{b7} /phone pair shows a new pairing code \u{b7} /phone unpair removes a phone."
+const NO_DAEMON = "The phone\u{2019}s door needs Mercury\u{2019}s daemon, and it did not start: /health says why."
+const LEFT_OFF = "Nothing was turned on: the phone\u{2019}s door stays off."
+const AGAIN = "then type /phone on again."
+const NOTHING_TURNED_ON = "Nothing was turned on."
+const STANDS_UNREACHED = "The phone\u{2019}s door is on, but your phone cannot reach it right now."
+const ABOUT_TAILSCALE = "Tailscale, the free app that links your phone and this computer privately,"
+const GET_TAILSCALE = "https://tailscale.com/download"
+const MAGIC_DNS = "https://login.tailscale.com/admin/dns"
+const OLDER_DAEMON = "Mercury\u{2019}s daemon is still from the version before, which cannot let your phone reach Mercury: type /daemon restart to move it to this version, then /phone on again."
+const KEPT_BY_THE_VERSION_BEFORE = "The phone\u{2019}s door is open on this computer, kept by a Mercury daemon of the version before: it moves to this version when that daemon restarts."
+const BEFORE_THE_FAMILY = "This profile\u{2019}s Mercury daemon is from the version before: type /daemon restart to move it to this version, then /phone on again."
+const OFF_FIRST = "The phone\u{2019}s door is off: type /phone on first."
+const VIEW = "phone"
+const ORDER = "phone:"
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+type Said = { words: string, askFirst: bool }
+
+type TurnedOff = { kept: bool, port: int }
+
+let asked = ""
+let turning = false
+
+door function card(rawArg: string) {
+  asked = rawArg
+  turning = false
+}
+
+door function askedNow(): string {
+  return asked
+}
+
+door function turningOn() {
+  turning = true
+}
+
+door function isTurning(): bool {
+  return turning
+}
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function said(words: string): Said {
+  return { words, askFirst: false }
+}
+
+function folder(): string uses files, shell {
+  return record.familyDoorFolder()
+}
+
+function doorAsk(what: string): Map<string, json.Value> {
+  let m: Map<string, json.Value> = new Map()
+  m.set("op", str(sessionVerbs.daemonOp("phoneDoor")))
+  m.set("do", str(what))
+  return m
+}
+
+function asking(what: Map<string, json.Value>): protocol.DaemonReply uses files, shell, network, clock {
+  return controlSocket.daemonControlRpc(what, { timeoutMs: ANSWER_WITHIN_MS })
+}
+
+function askTheDoor(what: Map<string, json.Value>, start: bool): protocol.DaemonReply uses files, shell, network, clock, random, secrets {
+  const reply = asking(what)
+  if (reply.ok || reply.code != "ENOCONN" || !start) {
+    return reply
+  }
+  return ensureDaemon.ensureOwnedDaemon() ? asking(what) : protocol.refused("ENOCONN", NO_DAEMON)
+}
+
+function doorOf(reply: protocol.DaemonReply): json.Value {
+  return reply.fields.get("door") ?? null
+}
+
+function refusedSaying(reply: protocol.DaemonReply): string {
+  return reply.code == "EUNKNOWN" ? OLDER_DAEMON : reply.error
+}
+
+function flag(value: json.Value, key: string): bool {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "bool" && found.bool
+}
+
+function texts(value: json.Value): string[] {
+  let out: string[] = []
+  if (value != null && value.kind == "list") {
+    for (const one of value.list) {
+      if (one != null && one.kind == "string") out.push(one.string)
+    }
+  }
+  return out
+}
+
+function quoted(titles: string[]): string {
+  return titles.map(title => `\u{201c}${title}\u{201d}`).join(", ")
+}
+
+function keptWords(held: keeper.PortKeeper, port: int): string | null uses files, shell {
+  if (held.by == "this version") {
+    return held.profile == profiles.currentProfileId() ? null : `The phone\u{2019}s door is open on this computer, kept by profile ${held.profile}\u{2019}s Mercury daemon: type /phone in a moment to see where it stands.`
+  }
+  if (held.by == "a program not named") {
+    return `Port ${port} on this computer is held by a program Mercury could not name, so the phone\u{2019}s door could not open there: if it is not Mercury, end that program or set phone.port in your user settings, then type /phone on again.`
+  }
+  return null
+}
+
+function keptElsewhereWords(): string | null uses files, shell, network fails record.Unreadable {
+  const rec = record.readDoorRecord(folder())
+  const host = rec?.host ?? null
+  if (rec == null || !rec.on || rec.agreedAt == null || (host != null && shell.alive(host.pid))) {
+    return null
+  }
+  const port = doorPlace.doorPortOf(rec)
+  return keptWords(keeper.whoKeepsThePort(port), port)
+}
+
+function closedWords(door: json.Value): string {
+  const stopped = texts(wirecore.at(door, "stopped"))
+  const unanswered = texts(wirecore.at(door, "unanswered"))
+  const named = quoted(stopped)
+  const unknown = quoted(unanswered)
+  let lines = [CLOSED]
+  if (stopped.length == 1) lines.push(`Stopped one chat that still had work running and no window open on its project: ${named}. What it had done is kept; open it to go on.`)
+  if (stopped.length > 1) lines.push(`Stopped ${stopped.length} chats that still had work running and no window open on their projects: ${named}. What each had done is kept; open one to go on.`)
+  if (unanswered.length == 1) lines.push(`Stopped one chat without knowing whether work was running in it, because its session did not answer in time: ${unknown}. What it had done is kept; open it to go on.`)
+  if (unanswered.length > 1) lines.push(`Stopped ${unanswered.length} chats without knowing whether work was running in them, because their sessions did not answer in time: ${unknown}. What each had done is kept; open one to go on.`)
+  const elsewhere = wirecore.at(door, "heldElsewhere")
+  if (elsewhere != null && elsewhere.kind == "int") {
+    const n = elsewhere.int
+    lines.push(`An earlier Mercury daemon of this home holds ${n == 1 ? "one more chat" : `${n} more chats`} for the phone and lets ${n == 1 ? "it" : "them"} go within moments: one with work running is stopped, unless a window is open on its project.`)
+  }
+  return lines.concat(texts(wirecore.at(door, "leftBehind"))).join("\n")
+}
+
+function lackWords(lack: json.Value, shown: bool): string {
+  switch (wirecore.text(lack, "lacks")) {
+    case "consent":
+      return shown ? `Tailscale asks you to allow this computer to share a private web address in your Tailscale network. The page is open in your browser: allow it there, ${AGAIN}` : `Tailscale asks you to allow this computer to share a private web address in your Tailscale network: open ${wirecore.text(lack, "link")} to allow it, ${AGAIN}`
+    case "app":
+      return `Your phone reaches Mercury through Tailscale, a free app that links your phone and this computer privately, and it is not on this computer. Get it at ${GET_TAILSCALE} for this computer and for your phone, sign in on both, ${AGAIN}`
+    case "running":
+      return `${ABOUT_TAILSCALE} is not running on this computer. Open it and connect, ${AGAIN}`
+    case "sign-in":
+      return `${ABOUT_TAILSCALE} is not signed in on this computer. Open it and sign in, ${AGAIN}`
+    case "approval":
+      return `This computer is signed in to Tailscale and needs approval from a network administrator. Ask them to approve it, ${AGAIN}`
+    case "names":
+      return `Tailscale is running, but it gives this computer no name your phone can reach. Turn on MagicDNS at ${MAGIC_DNS}, ${AGAIN}`
+  }
+  return wirecore.text(lack, "why")
+}
+
+function fragmentOf(address: string): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  const hash = address.indexOf("#")
+  if (hash < 0) {
+    return out
+  }
+  for (const pair of address.slice(hash + 1).split("&")) {
+    const eq = pair.indexOf("=")
+    const key = webUrl.decodeURIComponent((eq < 0 ? pair : pair.slice(0, eq)).replaceAll("+", " ")) ?? ""
+    if (!out.has(key)) {
+      out.set(key, webUrl.decodeURIComponent((eq < 0 ? "" : pair.slice(eq + 1)).replaceAll("+", " ")) ?? "")
+    }
+  }
+  return out
+}
+
+function codeWords(setUp: string, now: int): string {
+  const opening = fragmentOf(setUp)
+  const code = opening.get("pair") ?? ""
+  const expires = siblingPairing.instantMs(opening.get("expires") ?? "")
+  if (code == "" || expires == null) {
+    return ""
+  }
+  const minutes = max(1, (expires - now + 30000) / 60000)
+  let groups: string[] = []
+  for (let at = 0; at < code.length; at += 4) {
+    groups.push(code.slice(at, at + 4))
+  }
+  return `Pairing code: ${groups.join(" ")} \u{2014} it works once, for the next ${minutes == 1 ? "minute" : `${minutes} minutes`}.`
+}
+
+function setUpWords(setUp: string, opened: string): string uses files, shell, clock {
+  const shown = hostBrowser.openBrowser(setUp)
+  return [shown ? opened : `Open this link in a browser on this computer to pair a phone: ${setUp}`, codeWords(setUp, clock.now())].filter(line => line != "").join("\n")
+}
+
+function britishTime(): bool uses shell {
+  for (const name of ["LC_ALL", "LC_TIME", "LANG"]) {
+    const value = shell.env(name) ?? ""
+    if (value != "") {
+      return value.startsWith("en_GB")
+    }
+  }
+  return false
+}
+
+function two(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function when(at: string): string uses files, shell {
+  const ms = siblingPairing.instantMs(at)
+  const c = ms == null ? null : dates.civil(localtime.local(localtime.load(), ms))
+  if (c == null) {
+    return "Invalid Date"
+  }
+  if (britishTime()) {
+    return `${c.day} ${MONTHS[c.month - 1]} ${c.year}, ${two(c.hour)}:${two(c.minute)}`
+  }
+  return `${MONTHS[c.month - 1]} ${c.day}, ${c.year}, ${c.hour % 12 == 0 ? 12 : c.hour % 12}:${two(c.minute)} ${c.hour < 12 ? "AM" : "PM"}`
+}
+
+function timeOfDay(at: string): string uses files, shell {
+  const ms = siblingPairing.instantMs(at)
+  const c = ms == null ? null : dates.civil(localtime.local(localtime.load(), ms))
+  if (c == null) {
+    return "Invalid Date"
+  }
+  if (britishTime()) {
+    return `${two(c.hour)}:${two(c.minute)}:${two(c.second)}`
+  }
+  return `${c.hour % 12 == 0 ? 12 : c.hour % 12}:${two(c.minute)}:${two(c.second)} ${c.hour < 12 ? "AM" : "PM"}`
+}
+
+function phonesWords(phones: pairing.PairedPhone[]): string uses files, shell {
+  if (phones.length == 0) {
+    return "No phone is paired."
+  }
+  let named: string[] = []
+  for (const phone of phones) {
+    named.push(`${phone.name} (${phone.earlierBrowser ? "earlier browser, " : ""}since ${when(phone.pairedAt)})`)
+  }
+  return `Paired: ${named.join("\n")}.`
+}
+
+function unremovedWords(at: string): string[] uses files {
+  const pending = reach.rememberedPhoneReach(at)
+  return pending == null ? [] : [`Mercury could not confirm whether Tailscale removed ${pending}. Type /phone off again to remove it.`]
+}
+
+function standing(): string uses files, shell, network, clock, random, secrets fails record.Unreadable {
+  const at = folder()
+  const on = record.agreedOn(at)
+  const port = doorPlace.doorPortOf(record.readDoorRecord(at))
+  const held = keeper.whoKeepsThePort(port)
+  const stillOpen = on || held.by == "this version" || held.by == "another program" ? null : keeper.stillOpenWords(held, port)
+  if (stillOpen != null) {
+    return [stillOpen].concat(unremovedWords(at), [phonesWords(pairing.pairedPhonesIn(at)), `${THE_WORDS}.`]).join("\n")
+  }
+  let ask = doorAsk("state")
+  ask.set("look", { kind: "bool", bool: true })
+  const reply = asking(ask)
+  const known = doorOf(reply)
+  const older = reply.ok ? !flag(known, "oneSwitch") : reply.code == "EUNKNOWN"
+  const beforeTheFamily = reply.ok && !older && !flag(known, "family")
+  const door: json.Value = reply.ok && !older ? known : null
+  const state = wirecore.text(door, "state")
+  const reached = wirecore.at(door, "reach")
+  const unreachable = wirecore.at(door, "unreachable")
+  let where: string[] = []
+  if (state == "open" && reached != null && reached.kind == "string") {
+    where.push(`The phone\u{2019}s door is on: Tailscale publishes ${reached.string}.`)
+  } else if (state == "open" && unreachable != null) {
+    where.push(STANDS_UNREACHED)
+    where.push(lackWords(unreachable, false))
+  } else if (reply.ok && wirecore.text(known, "state") == "open") {
+    where.push("The phone\u{2019}s door is open on this computer but has no Tailscale address, so no phone can reach it: type /phone on.")
+  } else if (on && state == "closed") {
+    const now = doorPlace.doorPortOf(record.readDoorRecord(at))
+    const keeping = keeper.whoKeepsThePort(now)
+    const why = wirecore.text(door, "unopenedWhy")
+    const remedy = keeping.by == "nobody" ? "wait a moment, then type /phone on if it has not opened." : `port ${now} is in use. Wait a moment; if it stays in use, free the port or change phone.port in your user settings, then type /phone on.`
+    where.push(keptWords(keeping, now) ?? `The phone\u{2019}s door is on, but Mercury\u{2019}s daemon could not open it: ${keeping.by == "nobody" && why != "" ? why : remedy}`)
+  } else if (on && !reply.ok && !older) {
+    where.push("The phone\u{2019}s door is on, but Mercury\u{2019}s daemon is not running, so no phone can reach it now; it opens again when the daemon starts.")
+  } else {
+    where.push("The phone\u{2019}s door is off: no phone can reach Mercury.")
+    if (!on && !older) {
+      where = where.concat(unremovedWords(at))
+    }
+  }
+  return where.concat([phonesWords(pairing.pairedPhonesIn(at)), older ? OLDER_DAEMON : beforeTheFamily ? BEFORE_THE_FAMILY : `${THE_WORDS}.`]).join("\n")
+}
+
+function turnedOn(agreed: bool): Said uses files, shell, network, clock, random, secrets fails record.Unreadable {
+  if (!agreed && record.readDoorRecord(folder())?.agreedAt == null) {
+    return { words: "", askFirst: true }
+  }
+  const known = askTheDoor(doorAsk("state"), true)
+  if (!known.ok) {
+    return said(refusedSaying(known))
+  }
+  const stands = doorOf(known)
+  if (!flag(stands, "oneSwitch")) {
+    return said(OLDER_DAEMON)
+  }
+  if (!flag(stands, "family")) {
+    return said(wirecore.text(stands, "state") == "open" ? KEPT_BY_THE_VERSION_BEFORE : BEFORE_THE_FAMILY)
+  }
+  const settings = doorPlace.phoneSettings()
+  let ask = doorAsk("open")
+  ask.set("agreed", { kind: "bool", bool: agreed })
+  const app = settings.app
+  if (app != null) ask.set("app", str(app))
+  const port = settings.port
+  if (port != null) ask.set("port", { kind: "int", int: port })
+  const reply = askTheDoor(ask, true)
+  if (!reply.ok) {
+    return said(keptElsewhereWords() ?? refusedSaying(reply))
+  }
+  const door = doorOf(reply)
+  const lack = wirecore.at(door, "unreachable")
+  const consent = lack != null && wirecore.text(lack, "lacks") == "consent"
+  const lacking = lack == null ? "" : lackWords(lack, consent && hostBrowser.openBrowser(wirecore.text(lack, "link")))
+  if (wirecore.text(door, "state") == "closed") {
+    return said(lack == null ? closedWords(door) : [lacking, NOTHING_TURNED_ON].concat(texts(wirecore.at(door, "leftBehind"))).join("\n"))
+  }
+  const taken = wirecore.at(door, "appTakenAt")
+  let appTaken: string[] = []
+  if (taken != null && taken.kind == "string") {
+    appTaken.push(`It serves the phone app as it was at ${timeOfDay(taken.string)}; type /phone on again after you rebuild the app.`)
+  }
+  if (lack != null) {
+    return said([STANDS_UNREACHED, lacking].concat(appTaken).join("\n"))
+  }
+  let lines = [`Your phone can reach Mercury now at ${wirecore.text(door, "reach")}, a private address that only devices signed in to your Tailscale can open.`]
+  const result = reply.fields.get("result") ?? null
+  if (result != null && result.kind == "string") {
+    lines.push(result.string)
+  }
+  const setUp = wirecore.at(door, "setUp")
+  if (setUp != null && setUp.kind == "string") {
+    lines.push(setUpWords(setUp.string, "The set-up page is open in your browser: follow it on your phone to pair it."))
+  }
+  return said(lines.concat(appTaken, [STAYS_UP]).join("\n"))
+}
+
+function turnedOffInTheRecord(at: string): TurnedOff | null uses files, shell, clock, random fails record.Unreadable | durablePublish.DurablePublishError {
+  const held = record.familyDoorLock(at)
+  if (held == null) {
+    return null
+  }
+  let rec: record.DoorRecord | null = null
+  try {
+    rec = record.readDoorRecord(at)
+    if (rec?.on == true) {
+      record.writeDoorRecord(held, { on: "off-requested" })
+    }
+  } catch (e: record.Unreadable) {
+    record.releaseDoorLock(held)
+    fail e
+  } catch (e: durablePublish.DurablePublishError) {
+    record.releaseDoorLock(held)
+    fail e
+  }
+  record.releaseDoorLock(held)
+  const host = rec?.host ?? null
+  return { kept: host != null && shell.alive(host.pid), port: doorPlace.doorPortOf(rec) }
+}
+
+function reachLeftFor(at: string): string uses files {
+  const address = reach.rememberedPhoneReach(at)
+  return address == null ? "" : `\nIts Tailscale address ${address} will be checked when Mercury\u{2019}s daemon next starts.`
+}
+
+function offWithoutTheDaemon(why: string): string uses files, shell, network, clock, random, secrets {
+  const at = folder()
+  let turned: TurnedOff | null = null
+  try {
+    turned = turnedOffInTheRecord(at)
+  } catch (e: record.Unreadable) {
+    return `Mercury\u{2019}s daemon did not answer (${why}), and the door could not be turned off in its record (${e.words}): it may open again when the daemon next starts. Type /phone off again.`
+  } catch (e: durablePublish.DurablePublishError) {
+    return `Mercury\u{2019}s daemon did not answer (${why}), and the door could not be turned off in its record (it could not be written): it may open again when the daemon next starts. Type /phone off again.`
+  }
+  if (turned == null) {
+    return record.OPENING_ELSEWHERE
+  }
+  if (turned.kept) {
+    const reply = askTheDoor(doorAsk("close"), false)
+    if (reply.ok) {
+      const door = doorOf(reply)
+      return wirecore.text(door, "state") == "closed" ? closedWords(door) : CLOSED
+    }
+    return `The phone\u{2019}s door is turned off in its record, and the Mercury daemon that keeps it did not answer (${reply.error}): that daemon closes the door when it reads the record. /health says why.`
+  }
+  const left = reachLeftFor(at)
+  if (!doorPlace.listensAt(turned.port)) {
+    return `${CLOSED}${left}`
+  }
+  return `The phone\u{2019}s door is turned off and stays closed when Mercury\u{2019}s daemon next starts, but that daemon did not answer (${why}) and something still listens on port ${turned.port}: /health says why.${left}`
+}
+
+function turnedOff(): string uses files, shell, network, clock, random, secrets {
+  const reply = askTheDoor(doorAsk("close"), false)
+  if (reply.ok) {
+    const door = doorOf(reply)
+    return wirecore.text(door, "state") == "closed" ? closedWords(door) : CLOSED
+  }
+  return reply.code == "ENOCONN" || reply.code == "ETIMEOUT" ? offWithoutTheDaemon(reply.error) : refusedSaying(reply)
+}
+
+function paired(): string uses files, shell, network, clock, random, secrets fails record.Unreadable {
+  if (!record.agreedOn(folder())) {
+    return OFF_FIRST
+  }
+  const reply = askTheDoor(doorAsk("pair"), true)
+  if (!reply.ok) {
+    return keptElsewhereWords() ?? refusedSaying(reply)
+  }
+  const door = doorOf(reply)
+  const setUp = wirecore.at(door, "setUp")
+  if (wirecore.text(door, "state") != "open" || setUp == null || setUp.kind != "string") {
+    return OFF_FIRST
+  }
+  const reached = fragmentOf(setUp.string).has("address")
+  return [reached ? "A new pairing code is ready, and the one before no longer works." : "A new pairing code is ready, and the one before no longer works, but your phone cannot reach Mercury right now: type /phone on to see what is missing.", setUpWords(setUp.string, "The set-up page is open in your browser: follow it on your phone.")].join("\n")
+}
+
+function unpaired(device: string): string uses files, shell, network, clock, random, secrets {
+  const phones = pairing.pairedPhonesIn(folder())
+  if (device == "") {
+    return phones.length == 0 ? "No phone is paired." : `${phonesWords(phones)}\nType /phone unpair and a phone\u{2019}s name to remove it, as in /phone unpair ${phones[0].name}.`
+  }
+  const selected = phones.find(phone => phone.name == device)
+  if (selected == null) {
+    return `No phone named \u{201c}${device}\u{201d} is paired. ${phonesWords(phones)}`
+  }
+  let ask = doorAsk("unpair")
+  ask.set("device", str(selected.device))
+  const reply = askTheDoor(ask, true)
+  if (!reply.ok) {
+    return refusedSaying(reply)
+  }
+  const result = reply.fields.get("result") ?? null
+  if (!flag(result, "removed")) {
+    return `No phone named \u{201c}${device}\u{201d} is paired. ${phonesWords(pairing.pairedPhonesIn(folder()))}`
+  }
+  const told = texts(wirecore.at(result, "told"))
+  const missed = texts(wirecore.at(result, "missed"))
+  let lines = [wirecore.text(doorOf(reply), "state") == "open" ? `Unpaired ${device}: it can no longer reach Mercury, and a connection it had open is closed now.` : `Unpaired ${device}: it can no longer reach Mercury.`]
+  if (told.length > 0) lines.push(`Also unpaired on ${told.join(", ")}.`)
+  if (missed.length > 0) lines.push(`Not reached: ${missed.join(", ")}. A computer that was not reached drops the phone when the phone next connects to it while one that unpaired it is on. Type /phone unpair there to be sure.`)
+  return lines.join("\n")
+}
+
+function answerOf(rawArg: string, agreed: bool): Said uses files, shell, network, clock, random, secrets fails record.Unreadable {
+  const words = rawArg.trim().split(" ").filter(word => word != "")
+  const word = words.length == 0 ? "" : words[0].toLowerCase()
+  const rest = words.slice(1).join(" ")
+  switch (word) {
+    case "":
+      return said(standing())
+    case "on":
+      return turnedOn(agreed)
+    case "off":
+      return said(turnedOff())
+    case "pair":
+      return said(paired())
+    case "unpair":
+      return said(unpaired(rest))
+  }
+  return said(NO_SUCH_WORD)
+}
+
+function phoneAnswer(rawArg: string, agreed: bool): Said uses files, shell, network, clock, random, secrets {
+  try {
+    return answerOf(rawArg, agreed)
+  } catch (e: record.Unreadable) {
+    return said(e.words)
+  }
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const t = useMercuryTokens.tokens()
+  let rows = [color.bold("Let your phone reach Mercury?", t.textPrimary)]
+  for (const line of wrap.lines("This turns on a private https address for this computer in your Tailscale network and points it at Mercury, so a phone you pair can reach your sessions from anywhere. Only devices signed in to your Tailscale can open it.", geometry.inner)) {
+    rows.push(color.paint(line, t.textSecondary))
+  }
+  for (const line of wrap.lines("The address\u{2019}s name, this computer\u{2019}s name in Tailscale ending in .ts.net, will be listed in public certificate records, as the name of every https address is.", geometry.inner)) {
+    rows.push(color.paint(line, t.textMuted))
+  }
+  rows.push(isTurning() ? color.paint("Turning it on\u{2026}", t.textMuted) : `${color.paint("[y]", t.success)} ${color.paint("turn on", t.textSecondary)}${color.paint(" \u{b7} \u{21b5} turn on", t.textMuted)}   ${color.paint("[n]", t.failure)} ${color.paint("leave it off", t.textSecondary)}${color.paint(" \u{b7} esc leave it off", t.textMuted)}`)
+  return { rows }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+  if (isTurning()) {
+    return { position: request.position }
+  }
+  if (key.name == "escape" || (key.name == "text" && (key.text == "n" || key.text == "N"))) {
+    state.order = `${ORDER}no`
+    return { position: request.position, close: true }
+  }
+  if (key.name == "enter" || (key.name == "text" && (key.text == "y" || key.text == "Y"))) {
+    turningOn()
+    state.order = `${ORDER}yes`
+  }
+  return { position: request.position }
+}
+
+function obey(answer: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const rawArg = askedNow()
+  if (answer != "yes") {
+    return processSlashCommand.painted("phone", rawArg, LEFT_OFF, chatting)
+  }
+  chat.repaint(clock.now())
+  const answered = phoneAnswer(rawArg, true)
+  chat.unpop(VIEW)
+  return processSlashCommand.painted("phone", rawArg, answered.askFirst ? LEFT_OFF : answered.words, chatting)
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const answered = phoneAnswer(args, false)
+  if (!answered.askFirst) {
+    return processSlashCommand.painted("phone", args, answered.words, chatting)
+  }
+  card(args)
+  if (chat.popup(settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 12))) {
+    return "done"
+  }
+  return processSlashCommand.painted("phone", args, LEFT_OFF, chatting)
 }
