@@ -720,3 +720,9 @@ src/models/local-engine/install.ts -> mercury/models/local-engine/engineInstall.
 src/models/local-engine/pull.ts -> mercury/models/local-engine/enginePull.qk
 src/models/local-engine/serve.ts -> mercury/models/local-engine/engineServe.qk
 src/models/roads/gemini/geminiFiles.ts -> mercury/models/roads/gemini/geminiFiles.qk (the pin is made in prepared, before the body; a pinned part carries its uri, which the interactions wire puts first in its user_input step; pinnedSources waits with the result-media nesting)
+src/models/agent-host/relayWire.ts -> mercury/models/agent-host/relayWire.qk (a call carries ours' dialog.Request and its route.Target; a frame is a dialog.Event, the end with the finished dialog.Reply and its spend, or a failure; ours' engine takes no callbacks from a stream)
+src/models/agent-host/remote/relayArm.ts -> mercury/models/agent-host/remote/relayArm.qk (armed in main.qk before the command line is read, as today's init does)
+src/models/agent-host/local/relayStrike.ts -> mercury/models/agent-host/local/relayStrike.qk
+src/models/agent-host/remote/ownFilesOnly.ts -> not needed: a cloud runner is the one quicksilver binary Mercury sent; it loads no other code from the machine
+src/models/agent-host/remote/relayToolRows.ts -> not needed: ours' dialog.Request carries each tool's name, description and schema as data
+src/models/agent-host/local/relayedTools.ts -> not needed: the relay host sends the request's tools as they came and never builds a tool from them
