@@ -39,16 +39,22 @@ const MCP_SUFFIX = " (MCP)"
 
 const RUNS_PROJECT_PROGRAMS = ["Debug", "quick", "Launch", "Test"]
 
-const SHELL_CARDS = ["Bash", "Monitor"]
+const SHELL_CARDS = ["Bash", "Monitor", POWERSHELL_TOOL_NAME]
 
 const SHELL_TOOL_NAME = "Bash"
+const POWERSHELL_TOOL_NAME = "PowerShell"
 
-function shellFacts(command: string, suggestions: permissions.PermissionUpdate[], reasonType: string, originalCwd: string): ShellFacts uses files, random {
+function ruleToolOf(toolName: string): string {
+  return toolName == POWERSHELL_TOOL_NAME ? POWERSHELL_TOOL_NAME : SHELL_TOOL_NAME
+}
+
+function shellFacts(toolName: string, command: string, suggestions: permissions.PermissionUpdate[], reasonType: string, originalCwd: string): ShellFacts uses files, random {
+  const powershell = toolName == POWERSHELL_TOOL_NAME
   return {
     suggestions,
-    suggestLabel: suggestions.length == 0 ? "" : (shellAskParts.generateShellSuggestionsLabel(suggestions, SHELL_TOOL_NAME, originalCwd, true) ?? ""),
+    suggestLabel: suggestions.length == 0 ? "" : (shellAskParts.generateShellSuggestionsLabel(suggestions, ruleToolOf(toolName), originalCwd, !powershell) ?? ""),
     reasonType,
-    warning: destructiveCommandWarning.getDestructiveCommandWarning(command) ?? ""
+    warning: powershell ? "" : destructiveCommandWarning.getDestructiveCommandWarning(command) ?? ""
   }
 }
 
@@ -87,9 +93,17 @@ function seedEditablePrefix(command: string, suggestions: permissions.Permission
   return raw.endsWith(" *") ? { prefix: raw.slice(0, raw.length - 2), hadWildcard: true } : { prefix: raw, hadWildcard: false }
 }
 
-function editableCanRepresent(suggestions: permissions.PermissionUpdate[]): bool {
-  return suggestions.some(update => update.type == "addRules" && update.rules.some(rule => rule.toolName == SHELL_TOOL_NAME && (rule.ruleContent ?? "").trim() != ""))
-    && suggestions.every(update => update.type == "addRules" && update.rules.every(rule => rule.toolName == SHELL_TOOL_NAME))
+function editableCanRepresent(suggestions: permissions.PermissionUpdate[], ruleTool: string): bool {
+  return suggestions.some(update => update.type == "addRules" && update.rules.some(rule => rule.toolName == ruleTool && (rule.ruleContent ?? "").trim() != ""))
+    && suggestions.every(update => update.type == "addRules" && update.rules.every(rule => rule.toolName == ruleTool))
+}
+
+function powershellSeed(command: string): Seed {
+  if (command.includes("\n") || command.includes("\r")) {
+    return { prefix: null, hadWildcard: false }
+  }
+  const prefix = shellRuleMatching.knownShellCommandPrefix(command)
+  return prefix == null ? { prefix: command, hadWildcard: false } : { prefix: `${prefix} *`, hadWildcard: true }
 }
 
 function start(ask: Ask): State {
@@ -100,9 +114,15 @@ function start(ask: Ask): State {
   if (facts == null || facts.suggestions.length == 0) {
     return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null, expanded: false }
   }
+  if (ask.toolName == POWERSHELL_TOOL_NAME) {
+    const seeded = powershellSeed(ask.text)
+    const text = seeded.prefix
+    const editable = text != null && editableCanRepresent(facts.suggestions, POWERSHELL_TOOL_NAME)
+    return { ask, prompt: PermissionPrompt.seeded(editable ? (text ?? "") : ""), canEdit: editable, hadWildcard: seeded.hadWildcard, question: null, expanded: false }
+  }
   const seed = seedEditablePrefix(ask.text, facts.suggestions, facts.reasonType)
   const prefix = seed.prefix
-  const canEdit = prefix != null && editableCanRepresent(facts.suggestions) && (facts.reasonType != "subcommandResults" || suggestedBashRuleContents(facts.suggestions).length <= 1)
+  const canEdit = prefix != null && editableCanRepresent(facts.suggestions, SHELL_TOOL_NAME) && (facts.reasonType != "subcommandResults" || suggestedBashRuleContents(facts.suggestions).length <= 1)
   return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null, expanded: false }
 }
 
@@ -119,7 +139,7 @@ function options(s: State): PermissionPrompt.Option[] {
   const facts = ask.shell
   let list: PermissionPrompt.Option[] = [{ value: "yes", label: "Yes", feedback: "accept" }]
   if (facts != null && s.canEdit) {
-    list.push({ value: "yes-edited-prefix", label: shellAskParts.editedRuleLabel(s.hadWildcard), feedback: "", placeholder: "npm run *" })
+    list.push({ value: "yes-edited-prefix", label: shellAskParts.editedRuleLabel(s.hadWildcard), feedback: "", placeholder: ask.toolName == POWERSHELL_TOOL_NAME ? "Get-Process *" : "npm run *" })
   } else if (facts != null && facts.suggestLabel != "") {
     list.push({ value: "yes-apply-suggestions", label: facts.suggestLabel, feedback: "" })
   }
@@ -132,7 +152,7 @@ function editedRules(s: State, typed: string): permissions.PermissionUpdate[] {
   if (trimmed == "") {
     return []
   }
-  return [{ type: "addRules", rules: [{ toolName: SHELL_TOOL_NAME, ruleContent: s.hadWildcard && !trimmed.includes("*") ? `${trimmed} *` : trimmed }], behavior: "allow", destination: "localSettings" }]
+  return [{ type: "addRules", rules: [{ toolName: ruleToolOf(s.ask.toolName), ruleContent: s.hadWildcard && !trimmed.includes("*") ? `${trimmed} *` : trimmed }], behavior: "allow", destination: "localSettings" }]
 }
 
 function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
@@ -273,6 +293,11 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
     ...(card.prompt ? PermissionPrompt.PermissionPrompt(card.question, s.prompt, choices, width, t) : [style.paint(card.question, { ...style.plain(), bold: true }), ...PermissionPrompt.rows(s.prompt, choices, width, t)])
   ]
   return PermissionDialog.PermissionDialog(card.title, "", ask.crewmate, queue, mode, body, columns)
+}
+
+function shellDescription(toolName: string, given: json.Value): string {
+  const described = wirecore.text(given, "description")
+  return toolName == POWERSHELL_TOOL_NAME && described == "" ? "Run a PowerShell command" : described
 }
 
 function shellCard(toolName: string): bool {
