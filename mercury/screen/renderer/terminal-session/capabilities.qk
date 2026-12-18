@@ -118,3 +118,46 @@ function isProgressReportingAvailable(): bool uses shell, files, screen {
   }
   return program == "iTerm.app" && semver.gte(version, "3.6.6")
 }
+
+const SYNC_PROGRAMS = ["iTerm.app", "WezTerm", "WarpTerminal", "ghostty", "contour", "vscode", "alacritty"]
+
+type SyncOutputStatus = { armed: bool, why: string }
+
+function isSyncOutputForcedOff(): bool uses shell {
+  return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_NO_SYNC_OUTPUT"))
+}
+
+function sniffSynchronizedOutput(): bool uses shell {
+  if ((shell.env("TMUX") ?? "") != "") {
+    return false
+  }
+  if (SYNC_PROGRAMS.includes(shell.env("TERM_PROGRAM") ?? "")) {
+    return true
+  }
+  const term = shell.env("TERM") ?? ""
+  const namedTerm = term.includes("kitty") || term == "xterm-ghostty" || term.startsWith("foot") || term.includes("alacritty")
+  const hostMarker = (shell.env("KITTY_WINDOW_ID") ?? "") != "" || (shell.env("ZED_TERM") ?? "") != "" || (shell.env("WT_SESSION") ?? "") != ""
+  const vte = shell.env("VTE_VERSION") ?? ""
+  return namedTerm || hostMarker || (vte != "" && leading(vte) >= 6800)
+}
+
+function syncOutputCapabilityNow(): bool uses shell {
+  return sniffSynchronizedOutput()
+}
+
+function syncOutputSupportedNow(): bool uses shell {
+  return !isSyncOutputForcedOff() && syncOutputCapabilityNow()
+}
+
+function syncOutputStatusNow(): SyncOutputStatus uses shell {
+  if (isSyncOutputForcedOff()) {
+    return { armed: false, why: "forced off (MERCURY_NO_SYNC_OUTPUT)" }
+  }
+  if (syncOutputCapabilityNow()) {
+    return { armed: true, why: "terminal identity sniff" }
+  }
+  if ((shell.env("TMUX") ?? "") != "") {
+    return { armed: false, why: "tmux re-chunks BSU/ESU \u{2014} atomicity broken" }
+  }
+  return { armed: false, why: "no terminal sniff match and no DECRQM 2026 probe reply" }
+}

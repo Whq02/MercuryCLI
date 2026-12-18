@@ -393,7 +393,7 @@ src/screen/renderer/elements/AlternateScreen.tsx -> library/compositor.qk
 src/screen/renderer/instance/alt-screen.ts -> library/compositor.qk
 src/screen/renderer/root/cursor-park.ts -> library/compositor.qk
 src/screen/renderer/bindings/use-declared-cursor.ts -> library/compositor.qk
-src/screen/renderer/colorize.ts -> library/style.qk (depth) + library/compositor.qk (depth from NO_COLOR, TERM, COLORTERM)
+src/screen/renderer/colorize.ts -> library/style.qk (depth) + library/compositor.qk (depth from NO_COLOR, TERM, COLORTERM) + mercury/screen/renderer/colorize.qk (truecolorFingerprint; truecolorAnswered comes with the terminal querier)
 src/screen/renderer/wrap-text.ts -> mercury/screen/renderer/wrapText.qk
 src/screen/renderer/wrapAnsi.ts -> mercury/screen/renderer/wrapText.qk
 src/screen/renderer/input/byte-decoder.ts -> library/keys.qk (folded)
@@ -765,7 +765,7 @@ src/screen/keys/useEscapeOwned.ts -> mercury/screen/composer/useComposerState.qk
 src/screen/keys/useExitChord.ts -> mercury/screen/composer/composer.qk (folded: interrupt and exit arm useDoublePress for ctrl+c and ctrl+d)
 src/screen/renderer/terminal-session/terminalExperience.ts -> mercury/screen/renderer/terminal-session/terminalExperience.qk
 src/screen/renderer/terminalWrite.ts -> mercury/screen/renderer/terminalWrite.qk
-src/screen/renderer/terminal-session/capabilities.ts -> mercury/screen/renderer/terminal-session/capabilities.qk (hyperlinks and progress reporting; synchronized output is always on, where today's turns it off for terminals it knows don't take it)
+src/screen/renderer/terminal-session/capabilities.ts -> mercury/screen/renderer/terminal-session/capabilities.qk (hyperlinks, progress reporting, the synchronized-output sniff and status; library/compositor still wraps every frame, where today's wraps only when the status is armed)
 src/screen/renderer/instance/exit.ts -> not needed: a screen's loop ends by returning, and screen.cooked gives the terminal back
 src/screen/renderer/instance/stdin.ts -> not needed: the runtime owns standard input (screen.keys, screen.raw, screen.cooked)
 src/screen/renderer/root/console-read.ts -> not needed: the runtime reads the Windows console itself (screen.keys)
@@ -798,3 +798,4 @@ src/screen/cockpit-gauges/daemonRows.ts -> mercury/screen/cockpit-gauges/daemonR
 src/screen/widgets/useInteractiveList.ts -> mercury/screen/widgets/useInteractiveList.qk (an action's note, pending or final, is the host's: it runs the action press names and sets the note with noted)
 src/screen/renderer/root/stop-continue.ts -> mercury/screen/renderer/root/rootStopContinue.qk (the re-arm bytes are each screen's own enter, written again after the continue)
 src/screen/renderer/instance/stop-continue.ts -> mercury/screen/renderer/instance/instanceStopContinue.qk (ctrl+z gives the terminal back and stops; fg takes it again and paints whole; a TSTP, TTIN or TTOU sent from outside waits on the language hearing them)
+src/screen/renderer/terminal-session/terminalProfile.ts -> mercury/screen/renderer/terminal-session/terminalProfile.qk (the 24-bit check's answered-at-start branch comes with the terminal querier)
