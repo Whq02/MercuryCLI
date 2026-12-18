@@ -586,3 +586,5 @@ src/models/local-setup/setupPull.ts -> mercury/models/local-setup/setupPull.qk
 src/models/local-setup/setupWindow.ts -> mercury/models/local-setup/setupWindow.qk
 src/models/local-setup/setupChoose.ts -> mercury/models/local-setup/setupChoose.qk (the session's model is switched through the chat's order, as /model's picker switches it)
 src/models/local-setup/setupRoad.ts -> mercury/models/local-setup/setupRoad.qk
+src/models/roads/qwen/qwenPricing.ts -> mercury/models/roads/qwen/qwenPricing.qk (the pay-as-you-go region is read by modelCost and handed in)
+src/models/local-engine/contracts.ts -> mercury/models/local-engine/localEngineContracts.qk

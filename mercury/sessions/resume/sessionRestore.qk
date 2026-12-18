@@ -1,4 +1,4 @@
-function restoreSessionStateFromListing(record: string, past: transcriptReader.Past, selector: string) uses files, shell, clock, random, secrets {
+function restoreSessionStateFromListing(record: string, past: transcriptReader.Past, selector: string) uses files, shell, screen, clock, random, secrets {
   if (past.fileHistorySnapshots.length > 0) {
     fileHistory.fileHistoryRestoreStateFromSnapshots(past.fileHistorySnapshots)
   }

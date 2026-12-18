@@ -28,7 +28,7 @@ function offered(chatting: chat.Chatting): dialog.Request uses shell, random, fi
   return briefed(chatting.selector, "")
 }
 
-function joined(record: string, selector: string): string uses files, shell, clock, random, secrets {
+function joined(record: string, selector: string): string uses files, shell, screen, clock, random, secrets {
   const past = transcriptReader.past(record)
   const warning = turnPrompt.settleSessionBriefs(record, past.history, past.fold != null)
   processState.switchSession(transcriptsPaths.sessionIdOf(record) ?? processState.sessionIdFor(`${record}#${past.began}`))
