@@ -1,0 +1,141 @@
+door function keyPresent(road: jevContract.JevRoad): bool uses secrets {
+  try {
+    return jevKey.jevKeyPresence(road).present
+  } catch (e: secrets.Denied | secrets.Exposed) {
+    return false
+  }
+}
+
+function unavailable(status: jevContract.JevStatus, road: jevContract.JevRoad): JevEvalTool.Output {
+  return { status: status.kind, text: jevEvalResult.unavailableText(status, jevLedger.takeJevNotice(status.kind, road)) }
+}
+
+function answerOf(input: jevEvalSchema.Input, seat: string, cwd: string): JevEvalTool.Output uses files, shell, network, clock, random, screen, secrets {
+  const agentId = seat == "" ? null : seat
+  const settings = jevSetting.readJevSettings()
+  const road = settings.road
+  const before = jevStatus.jevStatus(clock.now(), agentId)
+  if (before.kind != "ready") {
+    return unavailable(before, road)
+  }
+  const assembled = jevEvalRequest.assembleJevEvalRequest(input, road, cwd) catch (e: jevEvalEvidence.Refused) {
+    return { status: "refused", text: jevEvalResult.refusedText(e.reason) }
+  }
+  if (!keyPresent(road)) {
+    return unavailable(jevStatus.jevStatus(clock.now(), agentId), road)
+  }
+  let rows: jevEvalResult.Row[] = []
+  let flights: Job<jevClient.Outcome fails secrets.Denied | secrets.Exposed | shell.NotStarted>[] = []
+  let flown: int[] = []
+  for (const entry of assembled.items) {
+    const at = clock.now()
+    const admission = jevStatus.jevStatus(at, agentId)
+    if (admission.kind != "ready") {
+      rows.push({ label: entry.item.label, outcome: { kind: "not-sent", response: null, requestId: null, chargeUsd: 0.0, failure: null, status: admission } })
+      continue
+    }
+    rows.push({ label: entry.item.label, outcome: { kind: "pending", response: null, requestId: null, chargeUsd: 0.0, failure: null, status: null } })
+    jevLedger.noteJevAttempt(at, agentId, road)
+    flights.push(spawn jevClient.jevSystemOne(entry.state, assembled.questions, road))
+    flown.push(rows.length - 1)
+  }
+  for (let i = 0; i < flights.length; i += 1) {
+    let outcome: jevClient.Outcome = { ok: false, response: null, requestId: null, failure: null }
+    try {
+      outcome = await flights[i]
+    } catch (e: shell.NotStarted) {
+      outcome = jevClient.failed({ kind: "provider-down", detail: `no answer \u{2014} ${e.command}` })
+    } catch (e: secrets.Denied | secrets.Exposed) {
+      outcome = jevClient.failed({ kind: "provider-down", detail: "no answer \u{2014} the key could not be read" })
+    }
+    const response = outcome.response
+    rows[flown[i]].outcome = outcome.ok && response != null ? { kind: "answered", response, requestId: outcome.requestId, chargeUsd: 0.0, failure: null, status: null } : { kind: "failed", response: null, requestId: null, chargeUsd: 0.0, failure: outcome.failure, status: null }
+  }
+  const now = clock.now()
+  for (let i = 0; i < rows.length; i += 1) {
+    const response = rows[i].outcome.response
+    if (rows[i].outcome.kind == "answered" && response != null) {
+      rows[i].outcome.chargeUsd = jevLedger.settleJevCall(response.usage, response.model, now, road, rows[i].outcome.requestId)
+    }
+  }
+  let noted: string[] = []
+  for (const row of rows) {
+    const failure = row.outcome.failure
+    if (row.outcome.kind != "failed" || failure == null) {
+      continue
+    }
+    if (failure.kind != "parse-failed" && failure.kind != "aborted" && noted.includes(failure.kind)) {
+      continue
+    }
+    noted.push(failure.kind)
+    jevLedger.noteJevWireFailure(failure, now, road)
+  }
+  const answered = rows.filter(row => row.outcome.kind == "answered").length
+  const after = jevStatus.jevStatus(now, agentId)
+  if (answered == 0) {
+    const first = rows.find(row => row.outcome.kind == "failed")
+    const failure = first?.outcome.failure
+    if (failure == null) {
+      return unavailable(after, road)
+    }
+    const counted = jevEvalResult.unansweredCount(rows.length)
+    if (failure.kind == "bad-request") {
+      return { status: "bad-request", text: `${jevEvalResult.badRequestText(failure)}${counted}` }
+    }
+    if (failure.kind == "aborted") {
+      return { status: "aborted", text: jevEvalResult.abortedText(road, flights.length, rows.length) }
+    }
+    if (after.kind == "ready") {
+      return { status: failure.kind, text: `${jevEvalResult.failureText(failure)}${counted}` }
+    }
+    const shown = unavailable(after, road)
+    const parts = shown.text.split("\n")
+    return { status: shown.status, text: [`${parts[0]} | ${jevEvalResult.failureEvidence(failure)}${counted}`, ...parts.slice(1, parts.length)].join("\n") }
+  }
+  let kinds: Map<string, string> = new Map()
+  for (const question of input.questions) {
+    kinds.set(question.id, question.kind)
+  }
+  const table = jevEvalResult.tableText(rows, assembled.order, kinds, assembled.sources)
+  return { status: "ok", text: after.kind == "ready" ? table : `${table}\n${unavailable(after, road).text}` }
+}
+
+function filePaths(given: json.Value): string[] {
+  let out: string[] = []
+  const evidence = wirecore.at(given, "evidence")
+  if (evidence != null && evidence.kind == "list") {
+    for (const item of evidence.list) {
+      const file = jevEvalEvidence.fileOf(item)
+      if (file != null) {
+        out.push(jevEvalEvidence.stringField(file, "path"))
+      }
+    }
+  }
+  return out
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied {
+  for (const path of filePaths(given)) {
+    const decision = filesystem.checkReadPermissionForTool({ name: namesJevEval.JEV_EVAL_TOOL_NAME, path, seat }, given, context)
+    if (decision.behavior != "allow") {
+      return decision
+    }
+  }
+  return { behavior: "allow", message: "", updatedInput: given }
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const input = jevEvalSchema.inputOf(given)
+  const issues = jevEvalSchema.inputIssues(input)
+  if (issues.length > 0) {
+    fail tools.Refused { why: toolErrors.issues(namesJevEval.JEV_EVAL_TOOL_NAME, issues) }
+  }
+  const output = answerOf(input, use.seat, filesCwd.getCwd(use.seat)) catch (e: secrets.Denied | secrets.Exposed) {
+    const settings = jevSetting.readJevSettings()
+    return tool.answer(use, jevEvalResult.unavailableText(jevStatus.jevSharedStatus(settings, { present: false, source: "" }), false))
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("status", output.status)
+  fields.set("text", output.text)
+  return { ...tool.answer(use, output.text), toolUseResult: { kind: "map", map: fields } }
+}

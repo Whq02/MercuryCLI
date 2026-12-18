@@ -1,0 +1,175 @@
+const CONFIDENCE_FLOOR = 0.6
+const LEVEL_LABEL_CLIP = 40
+const EPSILON = 0.000000001
+
+type Outcome = { kind: "pending" | "answered" | "failed" | "not-sent", response: jevClient.Response | null, requestId: string | null, chargeUsd: float, failure: jevContract.JevWireFailure | null, status: jevContract.JevStatus | null }
+
+type Row = { label: string, outcome: Outcome }
+
+function probability(value: float): string {
+  const fixed = value.toFixed(2)
+  return fixed.startsWith("0.") ? fixed.slice(1, fixed.length) : fixed
+}
+
+function score(value: float): string {
+  return parseFloat(value.toFixed(2)).toString()
+}
+
+function levelIndices(answer: jevClient.Answer): int[] {
+  let out: int[] = []
+  for (const key of answer.legend.keys()) {
+    const index = parseInt(key)
+    if (index != null && index >= 0 && `${index}` == key) {
+      out.push(index)
+    }
+  }
+  return out.sort((a, b) => a - b)
+}
+
+function unsure(answer: jevClient.Answer): bool {
+  if (answer.type == "noul") {
+    return answer.noul >= 1.0 - CONFIDENCE_FLOOR - EPSILON && answer.noul <= CONFIDENCE_FLOOR + EPSILON
+  }
+  return answer.confidence < CONFIDENCE_FLOOR - EPSILON
+}
+
+function numbers(answer: jevClient.Answer): string {
+  if (answer.type == "noul") {
+    return probability(answer.noul)
+  }
+  if (answer.type == "choice") {
+    return `${answer.choice} ${probability(answer.probabilities.get(answer.choice) ?? 0.0)} conf ${probability(answer.confidence)}`
+  }
+  return `${score(answer.score)} of 0..${max(0, levelIndices(answer).length - 1)} conf ${probability(answer.confidence)}`
+}
+
+function cell(answer: jevClient.Answer): string {
+  const shown = numbers(answer)
+  return unsure(answer) ? `${prompts.JEV_EVAL_UNSURE} \u{b7} ${shown}` : shown
+}
+
+function failureEvidence(failure: jevContract.JevWireFailure): string {
+  const status = failure.status
+  const id = failure.requestId
+  return `${status != null ? `HTTP ${status}: ` : ""}${failure.detail}${id != null && id != "" ? ` | id=${id}` : ""}`
+}
+
+function rowLine(row: Row, order: string[]): string {
+  const outcome = row.outcome
+  const response = outcome.response
+  if (outcome.kind == "answered" && response != null) {
+    return `${row.label} | ${order.map(id => {
+      const answer = response.answers.get(id)
+      return answer != null ? cell(answer) : "?"
+    }).join(" | ")}`
+  }
+  const failure = outcome.failure
+  if (outcome.kind == "failed" && failure != null) {
+    return `${row.label} | unavailable \u{2014} ${failure.kind} \u{2014} ${failureEvidence(failure)}`
+  }
+  const status = outcome.status
+  if (outcome.kind == "not-sent" && status != null) {
+    return `${row.label} | not sent \u{2014} ${status.words}`
+  }
+  return `${row.label} | unavailable \u{2014} no answer was read`
+}
+
+function legendLines(rows: Row[], order: string[]): string[] {
+  let lines: string[] = []
+  for (const row of rows) {
+    const response = row.outcome.response
+    if (row.outcome.kind != "answered" || response == null) {
+      continue
+    }
+    for (const id of order) {
+      const answer = response.answers.get(id)
+      if (answer == null || answer.type != "score") {
+        continue
+      }
+      lines.push(`${id} levels: ${levelIndices(answer).map(index => `${index}=${strings.collapseAndClip(answer.legend.get(`${index}`) ?? "", LEVEL_LABEL_CLIP)}`).join(" ")}`)
+    }
+    return lines
+  }
+  return lines
+}
+
+function statedUsd(answered: Outcome[]): float | null {
+  let sum = 0.0
+  for (const outcome of answered) {
+    const cost = outcome.response?.usage.cost
+    if (cost == null) {
+      return null
+    }
+    sum += cost
+  }
+  if (answered.length == 0) {
+    return null
+  }
+  return answered.length == 1 ? sum : parseFloat(sum.toFixed(8))
+}
+
+function tableText(rows: Row[], order: string[], kinds: Map<string, string>, sources: jevEvalEvidence.Source[]): string {
+  let answered: Outcome[] = []
+  for (const row of rows) {
+    if (row.outcome.kind == "answered") {
+      answered.push(row.outcome)
+    }
+  }
+  const model = answered.length > 0 ? answered[0].response?.model ?? "\u{2014}" : "\u{2014}"
+  let inputTokens = 0
+  let charge = 0.0
+  for (const outcome of answered) {
+    inputTokens += outcome.response?.usage.input_tokens ?? 0
+    charge += outcome.chargeUsd
+  }
+  const stated = statedUsd(answered)
+  const requestId = answered.length == 1 ? answered[0].requestId : null
+  const verdict = answered.length == rows.length ? "ok" : `ok ${answered.length} of ${rows.length}`
+  const header = `JEV ${model} | ${jevEvalEvidence.count(rows.length, "item")} \u{d7} ${jevEvalEvidence.count(order.length, "question")} | in ${inputTokens} tok | ${jevContract.jevUsdLabel(charge)}${stated != null ? ` | stated $${stated.toString()}` : ""}${requestId != null && requestId != "" ? ` | id=${requestId}` : ""} | floor ${CONFIDENCE_FLOOR.toString()} | ${verdict}`
+  const columns = `item | ${order.map(id => `${id} (${kinds.get(id) ?? "?"})`).join(" | ")}`
+  return [header, columns, ...rows.map(row => rowLine(row, order)), ...legendLines(rows, order), ...sources.map(jevEvalEvidence.sourceLine)].join("\n")
+}
+
+function noticeSentence(status: jevContract.JevStatus): string {
+  if (jevStatus.jevStatusIsFinalForSession(status.kind)) {
+    return prompts.JEV_EVAL_FINAL_NOTICE
+  }
+  const wait = status.retryInMs
+  if (wait != null) {
+    return `the next attempt is admitted in ${jevContract.jevWaitLabel(wait)}; do not retry before then`
+  }
+  return "do not retry until /jev reads ready"
+}
+
+function unavailableText(status: jevContract.JevStatus, notice: bool): string {
+  const first = `JEV \u{2014} | status=${status.kind} | ${status.words}`
+  return notice ? `${first}\nnotice: ${noticeSentence(status)}` : first
+}
+
+function refusedText(reason: string): string {
+  return `JEV \u{2014} | status=refused | ${reason}`
+}
+
+function unansweredCount(rows: int): string {
+  return rows > 1 ? ` | 0 of ${rows} items answered` : ""
+}
+
+function badRequestText(failure: jevContract.JevWireFailure): string {
+  const status = failure.status
+  const id = failure.requestId
+  return `JEV \u{2014} | status=bad-request | the provider refused the request${status != null ? ` (${status})` : ""}: ${failure.detail}${id != null && id != "" ? ` | id=${id}` : ""} \u{2014} fix the named field and call again; no answer arrived`
+}
+
+function failureText(failure: jevContract.JevWireFailure): string {
+  const status = failure.status
+  const id = failure.requestId
+  return `JEV \u{2014} | status=${failure.kind} | ${status != null ? `${status} ` : ""}${failure.detail}${id != null && id != "" ? ` | id=${id}` : ""}`
+}
+
+function abortedText(road: jevContract.JevRoad, sent: int, rows: int): string {
+  const ceiling = jevContract.jevUsdLabel(jevContract.jevMaxCallUsd(road))
+  if (rows <= 1) {
+    return `JEV \u{2014} | status=aborted | cancelled after the request was sent; no answer was read, the charge is unconfirmed and counted at the ${ceiling} ceiling; nothing was retried`
+  }
+  return `JEV \u{2014} | status=aborted | cancelled after ${sent} of ${rows} requests were sent; no answer was read, each charge is unconfirmed and counted at the ${ceiling} ceiling; nothing was retried`
+}

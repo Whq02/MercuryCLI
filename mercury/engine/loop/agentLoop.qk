@@ -287,7 +287,7 @@ function settled(part: dialog.Part, offered: dialog.Tool[], allowed: bool, targe
   return result
 }
 
-function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shell, clock {
+function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shell, clock, secrets {
   const offered = request.tools.filter(t => t.name.startsWith("mcp__")).map(t => t.name)
   const current = MCPTool.tools().map(t => t.name)
   if (offered.length == current.length && current.every(name => offered.includes(name))) {

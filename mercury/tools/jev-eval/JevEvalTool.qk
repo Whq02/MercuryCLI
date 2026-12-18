@@ -1,0 +1,10 @@
+const MAX_RESULT_CHARS = 20000
+
+type Output = { status: string, text: string }
+
+const TOOL: tool.Tool = { name: namesJevEval.JEV_EVAL_TOOL_NAME, maxResultSizeChars: MAX_RESULT_CHARS, description: prompts.JEV_EVAL_PROMPT, schema: prompts.JEV_EVAL_SCHEMA, deferred: true, searchHint: prompts.JEV_EVAL_SEARCH_HINT, enabled: jevEvalEnabled, isReadOnly: (_given, _seat) => metaJevEval.isReadOnly(), isConcurrencySafe: (_given, _seat) => true, capability: { name: namesJevEval.JEV_EVAL_TOOL_NAME, intents: ["rank hypotheses against the evidence with a second opinion", "get a probability on a yes/no judgement", "make a qualitative call", "check a proposal against recorded rulings"], units: ["web-access"], class: "observation", cancellation: "cooperative", latency: "interactive", conditions: ["JEV on: official key in /jev or OpenRouter key in /logins; crewmates on by default, off by choice in /jev"] }, checkPermissions: jevEvalCall.checkPermissions, call: jevEvalCall.call }
+
+function jevEvalEnabled(): bool uses files, shell, secrets {
+  const settings = jevSetting.readJevSettings()
+  return settings.enabled && jevEvalCall.keyPresent(settings.road)
+}

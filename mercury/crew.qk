@@ -45,7 +45,7 @@ door function definitionOf(name: string): agentDefinition.AgentDefinition | null
   return definitions.get(name)
 }
 
-function kit(selector: string, name: string): dialog.Tool[] uses files, clock, shell, screen, random {
+function kit(selector: string, name: string): dialog.Tool[] uses files, clock, shell, screen, random, secrets {
   let pool = tools.catalogue(selector, name)
   const definition = definitionOf(name)
   if (definition != null) {
@@ -805,7 +805,7 @@ door function finish(token: int): string uses files, shell, screen, network, clo
   return ""
 }
 
-function asked(selector: string, name: string, effort: string): dialog.Request uses files, clock, shell, screen, random {
+function asked(selector: string, name: string, effort: string): dialog.Request uses files, clock, shell, screen, random, secrets {
   const agent = agentNamed(name)
   const offered = kit(selector, name)
   const agentType = agent == null ? crewmate.MERCURY_CREW_AGENT_TYPE : agent.agentType
