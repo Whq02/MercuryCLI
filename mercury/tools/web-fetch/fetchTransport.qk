@@ -158,13 +158,13 @@ function fetchPage(raw: string, robots: bool, depth: int): Fetched uses files, s
       cause = "network failure (ERR_BAD_RESPONSE)"
     }
   } catch (e: network.TimedOut) {
-    cause = fetchErrors.networkFailureClass("timeout", "")
+    cause = fetchErrors.networkFailureClass("ETIMEDOUT")
   } catch (e: network.Closed) {
-    cause = fetchErrors.networkFailureClass("closed", "")
+    cause = fetchErrors.networkFailureClass("ECONNRESET")
   } catch (e: network.Untrusted) {
-    cause = fetchErrors.networkFailureClass("untrusted", e.reason)
+    cause = fetchErrors.networkFailureClass(fetchErrors.reasonCode(e.reason))
   } catch (e: network.Unreachable) {
-    cause = fetchErrors.networkFailureClass("unreachable", "")
+    cause = fetchErrors.networkFailureClass(e.code)
   }
   if (cause != "") {
     const delay = fetchPacing.refuse(key, "", clock.now())

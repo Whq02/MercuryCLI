@@ -103,3 +103,28 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   }
   return filesystem.checkReadPermissionForTool({ name: namesRead.READ_TOOL_NAME, path: filesystem.seatPath(filePath, seat) }, given, context)
 }
+
+function observableInput(input: json.Value, cwd: string): json.Value uses files, shell {
+  if (input == null || input.kind != "map") {
+    return input
+  }
+  const given = input.map.get("file_path")
+  if (given == null || given.kind != "string") {
+    return input
+  }
+  const query = readQueryTarget.parseReadQueryTarget(given.string, cwd)
+  const source = query != null ? query.source : given.string
+  if (filesPath.hasControlCharacter(source) || windowsPath.windowsPathNeedsPermission(source)) {
+    return input
+  }
+  let resolved = source
+  if (target.isRemotePath(source)) {
+    resolved = target.remoteIdentity(source)
+  } else if (readTarget.classifyReadTarget(source) == "file") {
+    const split = filesFile.splitAddressedTarget(source)
+    resolved = `${filesPath.expandPath(split.container, cwd)}${split.address}`
+  }
+  let filled = input.map
+  filled.set("file_path", query != null ? `${resolved}${query.suffix}` : resolved)
+  return { kind: "map", map: filled }
+}

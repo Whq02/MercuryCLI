@@ -1,15 +1,21 @@
 failure FetchRefused { code: int, message: string }
 
-function networkFailureClass(fault: string, reason: string): string {
-  switch (fault) {
-    case "timeout":
-      return "timeout (ETIMEDOUT)"
-    case "closed":
-      return "connection reset (ECONNRESET)"
-    case "untrusted":
-      return reason.startsWith("EPROTO:") ? "network failure (EPROTO)" : "TLS failure (ERR_TLS_CERT_ALTNAME_INVALID)"
-  }
-  return "network failure (unknown)"
+const DNS_CODES = regex.compile("ENOTFOUND|EAI_AGAIN", "")
+const RESET_CODES = regex.compile("ECONNRESET|EPIPE|UND_ERR_SOCKET", "")
+const TIMEOUT_CODES = regex.compile("TIMEOUT|ETIMEDOUT|ECONNABORTED|TimeoutError", "")
+const TLS_CODES = regex.compile("CERT|TLS|SSL|DEPTH_|UNABLE_TO_VERIFY|SELF_SIGNED", "")
+const REFUSED_CODES = regex.compile("ECONNREFUSED", "")
+
+function networkFailureClass(code: string): string {
+  const named = code == "" ? "unknown" : code
+  const kind = regex.test(DNS_CODES, code) ? "DNS failure" : regex.test(RESET_CODES, code) ? "connection reset" : regex.test(TIMEOUT_CODES, code) ? "timeout" : regex.test(TLS_CODES, code) ? "TLS failure" : regex.test(REFUSED_CODES, code) ? "connection refused" : "network failure"
+  return `${kind} (${named})`
+}
+
+const REASON_CODE = regex.compile("^[A-Z][A-Z0-9_]*:", "")
+
+function reasonCode(reason: string): string {
+  return regex.test(REASON_CODE, reason) ? reason.slice(0, reason.indexOf(":")) : ""
 }
 
 function egress(domain: string): string {
