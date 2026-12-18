@@ -405,3 +405,4 @@ src/models/roads/openai/call-model/images.ts -> mercury/models/roads/openai/call
 src/models/roads/anthropic/stream-core/settleCall.ts -> mercury/engine/requests/withRetry.qk (folded: a settled Claude turn answers the sign-in ledger and clears a stood model refusal; the one-shot answer's cost is sessionCost.recordReply's; the last main request id waits for its reader)
 src/models/roads/anthropic/anthropicAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: the provider row; a class's default model, effort and window are engineModel's and modelOptions')
 src/models/roads/openai/openaiAdapter.ts -> mercury/models/roads/openai/openaiAdapter.qk (DEPRECATED_GPT_IDS for the crew's dispatch; the provider row is modelRegistry's, the catalogue rows openaiCatalogue's)
+src/models/roads/anthropic/prefixRecordStore.ts -> mercury/models/roads/anthropic/prefixRecordStore.qk (sweepPrefixRecords takes the live session ids and the clock's now)

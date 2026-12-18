@@ -1,0 +1,190 @@
+const PREFIX_LEDGER_FILE = "prefix-ledger.json"
+const PREFIX_RECORD_RETENTION_DAYS_DEFAULT = 30
+const DAY_MS = 86400000
+const RECORD_HEAD_BYTES = 4096
+
+type PrefixRecordRemoval = { record: bool, folder: bool }
+
+type PrefixRecordSweepReceipt = { seen: int, kept: int, live: int, expired: string[], orphaned: string[] }
+
+function sessionSegment(sessionId: string): string {
+  let out = ""
+  let run = false
+  for (let i = 0; i < sessionId.length; i += 1) {
+    const c = sessionId[i]
+    const kept = (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "_" || c == "." || c == ":" || c == "-"
+    if (kept) {
+      out += c
+      run = false
+    } else if (!run) {
+      out += "-"
+      run = true
+    }
+  }
+  return out == "" ? "session" : out
+}
+
+function sessionRecordsRoot(): string uses files, shell {
+  return `${envUtils.getMercuryHome() ?? "."}/sessions`
+}
+
+function prefixLedgerPath(sessionId: string): string uses files, shell {
+  return `${sessionRecordsRoot()}/${sessionSegment(sessionId)}/${PREFIX_LEDGER_FILE}`
+}
+
+function prefixRecordRetentionDays(): int uses shell {
+  const raw = (flagRegistry.flagEnv("MERCURY_PREFIX_RECORD_RETENTION_DAYS") ?? "").trim()
+  if (raw == "" || !raw.split("").every(c => c >= "0" && c <= "9")) {
+    return PREFIX_RECORD_RETENTION_DAYS_DEFAULT
+  }
+  const parsed = parseInt(raw) ?? 0
+  return parsed >= 1 ? parsed : PREFIX_RECORD_RETENTION_DAYS_DEFAULT
+}
+
+function stagedPid(name: string): int | null {
+  const head = "prefix-ledger.json."
+  if (!name.startsWith(head) || !name.endsWith(".tmp")) {
+    return null
+  }
+  const digits = name.slice(head.length, name.length - 4)
+  return digits != "" && digits.split("").every(c => c >= "0" && c <= "9") ? parseInt(digits) : null
+}
+
+function removePrefixRecordIn(folder: string): PrefixRecordRemoval uses files, shell, clock, random, screen {
+  let removal: PrefixRecordRemoval = { record: false, folder: false }
+  let removed = true
+  files.remove(`${folder}/${PREFIX_LEDGER_FILE}`) catch {
+    files.NotFound => {
+      removed = false
+    }
+    e => {
+      removed = false
+      debugLog.logForDebugging(`preserved thinking: the prefix record beside the session could not be removed (${e})`, "warn")
+    }
+  }
+  removal.record = removed
+  const entries = files.list(folder) catch {
+    return removal
+  }
+  for (const entry of entries) {
+    const pid = stagedPid(entry.name)
+    if (pid == null || processLiveness.isProcessRunning(pid)) {
+      continue
+    }
+    files.remove(`${folder}/${entry.name}`) catch { }
+  }
+  files.remove(folder) catch {
+    return removal
+  }
+  removal.folder = true
+  return removal
+}
+
+function removePrefixRecord(sessionId: string): PrefixRecordRemoval uses files, shell, clock, random, screen {
+  return removePrefixRecordIn(`${sessionRecordsRoot()}/${sessionSegment(sessionId)}`)
+}
+
+function recordTranscriptStamp(path: string): string | null uses files {
+  const head = files.part(path, 0, RECORD_HEAD_BYTES) catch {
+    return null
+  }
+  const mark = "\"transcript\":\""
+  const at = head.indexOf(mark)
+  if (at < 0) {
+    return null
+  }
+  let i = at + mark.length
+  while (i < head.length && head[i] != "\"") {
+    i += head[i] == "\\" ? 2 : 1
+  }
+  if (i >= head.length) {
+    return null
+  }
+  const parsed = wirecore.parse(head.slice(at + mark.length - 1, i + 1))
+  return parsed != null && parsed.kind == "string" ? parsed.string : null
+}
+
+function sweepPrefixRecords(liveSessionIds: string[], now: int): PrefixRecordSweepReceipt uses files, shell, clock, random, screen {
+  const root = sessionRecordsRoot()
+  let receipt: PrefixRecordSweepReceipt = { seen: 0, kept: 0, live: 0, expired: [], orphaned: [] }
+  const entries = files.list(root) catch {
+    return receipt
+  }
+  let live: string[] = [sessionSegment(processState.getSessionId())]
+  for (const id of liveSessionIds) {
+    live.push(sessionSegment(id))
+  }
+  let unreadRegistry: string | null = null
+  for (const entry of entries) {
+    if (entry.kind != "file" || !entry.name.endsWith(".json")) {
+      continue
+    }
+    const digits = entry.name.slice(0, entry.name.length - 5)
+    if (digits == "" || !digits.split("").every(c => c >= "0" && c <= "9")) {
+      continue
+    }
+    const pid = parseInt(digits) ?? 0
+    if (!processLiveness.isProcessRunning(pid)) {
+      continue
+    }
+    const path = `${root}/${entry.name}`
+    const text = files.read(path) catch {
+      files.NotFound => continue
+      e => {
+        unreadRegistry ??= `${path}: ${e}`
+        continue
+      }
+    }
+    const record = json.parse(text) catch {
+      unreadRegistry ??= `${path}: it is not valid JSON`
+      continue
+    }
+    const sessionId = wirecore.at(record, "sessionId")
+    if (sessionId != null && sessionId.kind == "string") {
+      live.push(sessionSegment(sessionId.string))
+    }
+  }
+  const retentionDays = prefixRecordRetentionDays()
+  for (const entry of entries) {
+    if (entry.kind != "folder") {
+      continue
+    }
+    const folder = `${root}/${entry.name}`
+    const path = `${folder}/${PREFIX_LEDGER_FILE}`
+    const facts = files.stat(path) catch {
+      continue
+    }
+    receipt.seen += 1
+    if (live.includes(entry.name)) {
+      receipt.live += 1
+      receipt.kept += 1
+      continue
+    }
+    if (unreadRegistry != null) {
+      receipt.kept += 1
+      continue
+    }
+    if (now - facts.modified / 1000000 > retentionDays * DAY_MS) {
+      removePrefixRecordIn(folder)
+      receipt.expired.push(entry.name)
+      continue
+    }
+    const stamp = recordTranscriptStamp(path)
+    if (stamp != null) {
+      const there = catch files.stat(stamp)
+      if (!there.ok) {
+        removePrefixRecordIn(folder)
+        receipt.orphaned.push(entry.name)
+        continue
+      }
+    }
+    receipt.kept += 1
+  }
+  if (unreadRegistry != null) {
+    debugLog.logForDebugging(`preserved thinking: the boot sweep removed no prefix record: the registry of a running session could not be read (${unreadRegistry}), so its record cannot be told from the others`, "warn")
+  }
+  if (receipt.expired.length > 0 || receipt.orphaned.length > 0) {
+    debugLog.logForDebugging(`preserved thinking: the boot sweep removed ${receipt.expired.length} prefix record(s) older than ${retentionDays} days and ${receipt.orphaned.length} whose transcript is gone; ${receipt.kept} kept, ${receipt.live} of them live`, "debug")
+  }
+  return receipt
+}
