@@ -183,7 +183,7 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   if (request.message == null) {
     const setup = setupScreens.showSetupScreens()
     if (setup != "done") {
-      return setup == "stopped" ? 1 : 0
+      return setup == "exit" ? 0 : 1
     }
   }
   let chosen = resumed

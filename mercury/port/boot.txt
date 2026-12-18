@@ -65,3 +65,6 @@ src/boot/first-run/logoDisplayData.ts -> not needed: the boot face reads recent 
 src/boot/setupScreens.tsx -> mercury/boot/setupScreens.qk (onboarding and the trust card before the first screen; the project-settings and MCP approvals are the trust verb's and the boot face's)
 src/boot/main/interactiveLaunch.ts -> mercury/boot/main/defaultAction.qk (folded: session() runs the setup screens, then the first screen or the chat)
 src/boot/projectOnboarding.ts -> not needed: its steps fed the welcome card that the first screen replaced
+src/boot/first-run/InvalidSettingsDialog.tsx -> mercury/boot/first-run/InvalidSettingsDialog.qk (shown at launch after the setup screens, as interactiveLaunch did)
+src/boot/first-run/ValidationErrorsList.tsx -> mercury/boot/first-run/ValidationErrorsList.qk
+src/boot/first-run/treeify.ts -> mercury/boot/first-run/treeify.qk

@@ -272,8 +272,10 @@ function chooseTrust(mut b: Board) uses files, shell, clock {
 }
 
 function needsOnboarding(): bool uses files, shell {
-  const config = globalConfig.getGlobalConfig()
-  return config.theme == "" || config.hasCompletedOnboarding != true
+  const raw = globalConfig.getGlobalConfigRaw()
+  const theme = raw.get("theme")
+  const done = raw.get("hasCompletedOnboarding")
+  return theme != null && theme.kind == "string" && theme.string == "" || done == null || done.kind != "bool" || !done.bool
 }
 
 function completeOnboarding() uses files, shell, clock {
