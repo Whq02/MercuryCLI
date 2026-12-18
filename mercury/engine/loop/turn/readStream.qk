@@ -36,6 +36,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
         chantGuard.streamChanted(request.seat ?? "", chant)
         chanted = true
       }
+      earlyStarts.offerCall(request.seat ?? "", event)
     }
     if (!show) {
       crew.streaming(request.seat ?? "", batch)

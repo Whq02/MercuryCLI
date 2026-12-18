@@ -31,6 +31,7 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       const override = state.maxOutputTokensOverride
       const asking = turnAttachments.withFirstTurnContext(override == null ? tailed : { ...tailed, maxOutput: override })
       const gauge = boundGauge(target, request)
+      earlyStarts.openRound(request.seat ?? "", request.tools, allowed, target, request.model, request.history)
       const received = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
       const fault = received.fault
       if (fault != null) {
@@ -103,27 +104,41 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
           session.model += 1
           crew.parked(session.crew, part.name)
           crew.running(session.crew, part)
-          runnerRows.running(part, clock.now())
-          const result = toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
+          const early = earlyStarts.wasStarted(seat, part.id) ? earlyStarts.take(seat, part.id) : null
+          if (early == null) {
+            runnerRows.running(part, clock.now())
+          }
+          const result = early ?? toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
           crew.finished(session.crew, result)
           runnerRows.finished(result, clock.now())
           landed.push(result)
         } else {
           let jobs: Job<dialog.Part fails Closed | files.Denied | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
+          let spawned: int[] = []
           for (const call of batch.calls) {
             session.model += 1
             crew.parked(session.crew, call.part.name)
             crew.running(session.crew, call.part)
-            runnerRows.running(call.part, clock.now())
-            jobs.push(spawn toolExecution.invoke(call.part, request.tools, allowed, target, request.model, seat, request.history))
+            if (earlyStarts.wasStarted(seat, call.part.id)) {
+              spawned.push(-1)
+            } else {
+              runnerRows.running(call.part, clock.now())
+              spawned.push(jobs.length)
+              jobs.push(spawn toolExecution.invoke(call.part, request.tools, allowed, target, request.model, seat, request.history))
+            }
           }
-          for (let i = 0; i < jobs.length; i += 1) {
+          for (let i = 0; i < batch.calls.length; i += 1) {
             const part = batch.calls[i].part
             let result = dialog.result(part.id, prompts.interrupted(part.name), true)
-            try {
-              result = await jobs[i]
-            } catch {
-              result = dialog.result(part.id, prompts.interrupted(part.name), true)
+            const at = spawned[i]
+            if (at < 0) {
+              result = earlyStarts.take(seat, part.id) ?? toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
+            } else {
+              try {
+                result = await jobs[at]
+              } catch {
+                result = dialog.result(part.id, prompts.interrupted(part.name), true)
+              }
             }
             crew.finished(session.crew, result)
             runnerRows.finished(result, clock.now())
@@ -145,6 +160,7 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
           results.push(result)
         }
       }
+      earlyStarts.closeRound(seat)
       results = results.concat(toolExecution.takenMessages(request.seat ?? ""))
       const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled())
       if (results.length == 0) {
