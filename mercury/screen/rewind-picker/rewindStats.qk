@@ -13,7 +13,7 @@ function indexOfId(history: dialog.Turn[], id: string): int {
   return -1
 }
 
-function findMutatingShellToolUseIds(history: dialog.Turn[]): string[] {
+function findMutatingShellToolUseIds(history: dialog.Turn[]): string[] uses files, clock, shell, screen, random {
   let mutating: string[] = []
   for (const turn of history) {
     if (turn.role != "assistant") {
@@ -30,7 +30,7 @@ function findMutatingShellToolUseIds(history: dialog.Turn[]): string[] {
       if (command == null || command.kind != "string") {
         continue
       }
-      if (part.name == "Bash" && tool.readsOnly(BashTool.TOOL, input)) {
+      if (part.name == "Bash" && tool.readsOnly(BashTool.TOOL, input, "")) {
         continue
       }
       mutating.push(part.id)

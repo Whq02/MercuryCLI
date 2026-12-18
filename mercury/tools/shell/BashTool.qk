@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Bash", maxResultSizeChars: 30000, shellCommandOf: commandOf, checkPermissions: (given, context, seat) => bashPermissions.bashToolHasPermission(given, context, seat), description: "", schema: "", call: toolExecution.guarded, prompt: description, inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: prompts.BASH_SEARCH_HINT }
+const TOOL: tool.Tool = { name: "Bash", maxResultSizeChars: 30000, shellCommandOf: commandOf, isReadOnly: (given, seat) => commandReadsOnly(given, seat), isConcurrencySafe: (given, seat) => commandReadsOnly(given, seat), checkPermissions: (given, context, seat) => bashPermissions.bashToolHasPermission(given, context, seat), description: "", schema: "", call: toolExecution.guarded, prompt: description, inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: prompts.BASH_SEARCH_HINT }
 
 type Input = { command: string, cwd: string | null, timeout: GrepTool.Count, description: string, run_in_background: bool, inherit_session_env: bool, max_output_chars: GrepTool.Count }
 
@@ -148,6 +148,11 @@ function isSilentCommand(command: string): bool {
 
 function failedValue(code: int, stderr: string, interrupted: bool): json.Value {
   return { stdout: "", stderr, code, interrupted }
+}
+
+function commandReadsOnly(given: json.Value, seat: string): bool uses files, shell, clock, random, screen {
+  const cwd = wirecore.text(given, "cwd")
+  return readOnlyValidation.preparedBashReadsOnly(wirecore.text(given, "command"), cwd == "" ? null : cwd, seat)
 }
 
 function commandOf(given: json.Value): string | null {

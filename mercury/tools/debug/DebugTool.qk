@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: namesDebug.DEBUG_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.DEBUG_WIRE_DESCRIPTION, schema: prompts.DEBUG_SCHEMA, call, enabled, deferred: true, manual, searchHint: prompts.DEBUG_SEARCH_HINT, isReadOnly: given => metaDebug.isReadOnly(wirecore.text(given, "op")) }
+const TOOL: tool.Tool = { name: namesDebug.DEBUG_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.DEBUG_WIRE_DESCRIPTION, schema: prompts.DEBUG_SCHEMA, call, enabled, deferred: true, manual, searchHint: prompts.DEBUG_SEARCH_HINT, isReadOnly: (given, _seat) => metaDebug.isReadOnly(wirecore.text(given, "op")) }
 
 function enabled(): bool uses files, shell {
   return dapAdapters.isDapToolCatalogEnabled(filesCwd.getCwd(""))

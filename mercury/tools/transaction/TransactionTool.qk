@@ -1,7 +1,7 @@
 const TRANSACTION_TOOL_NAME = "Transaction"
 const AUTO_PREFIX = regex.compile("^\\[auto\\] ", "")
 
-const TOOL: tool.Tool = { name: TRANSACTION_TOOL_NAME, maxResultSizeChars: 40000, description: prompts.TRANSACTION_DESCRIPTION, schema: prompts.TRANSACTION_SCHEMA, call, enabled: mounted, deferred: true, searchHint: prompts.TRANSACTION_SEARCH_HINT, isReadOnly: given => wirecore.text(given, "op") == "status", isConcurrencySafe: _ => false }
+const TOOL: tool.Tool = { name: TRANSACTION_TOOL_NAME, maxResultSizeChars: 40000, description: prompts.TRANSACTION_DESCRIPTION, schema: prompts.TRANSACTION_SCHEMA, call, enabled: mounted, deferred: true, searchHint: prompts.TRANSACTION_SEARCH_HINT, isReadOnly: (given, _seat) => wirecore.text(given, "op") == "status", isConcurrencySafe: (_given, _seat) => false }
 
 type Output = { op: string, result: string, outcome: dialog.ToolEffectOutcome }
 

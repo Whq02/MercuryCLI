@@ -148,7 +148,7 @@ function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offere
 }
 
 function called(t: tool.Tool, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
-  const refusal = crew.isScout(use.seat) ? scoutPolicy.scoutRefusal(t, given) : ""
+  const refusal = crew.isScout(use.seat) ? scoutPolicy.scoutRefusal(t, given, use.seat) : ""
   if (refusal != "") {
     return dialog.result(use.id, cut(prompts.toolUseError(refusal)), true)
   }

@@ -6,30 +6,61 @@ function scoutToolRefusal(toolName: string): string {
   return prompts.scoutToolRefusal(crewmate.MERCURY_SCOUT_AGENT_TYPE, toolName)
 }
 
-function scoutRefusal(t: tool.Tool, given: json.Value): string {
+function scoutShellSentence(reason: readOnlyValidation.NotReadOnly): string {
+  switch (reason.kind) {
+    case "not-on-list":
+      return prompts.scoutShellNotOnList(reason.word ?? "")
+    case "form":
+      return prompts.scoutShellForm(reason.part, reason.word ?? "")
+    case "writes":
+      return prompts.scoutShellWrites(reason.target ?? "")
+    case "screen":
+      return prompts.scoutShellScreen(reason.detail ?? "")
+    case "unparseable":
+      return prompts.SCOUT_SHELL_UNPARSEABLE
+    case "simulated-edit":
+      return prompts.SCOUT_SHELL_SIMULATED_EDIT
+    case "git-guard":
+      const detail = reason.detail ?? ""
+      return `${detail.endsWith(".") ? detail.slice(0, detail.length - 1) : detail}.`
+  }
+}
+
+function shellNotReadOnly(command: string, seat: string): readOnlyValidation.NotReadOnly uses files, shell, clock, random, screen {
+  const part = readOnlyValidation.cutPart(command)
+  const reason = readOnlyValidation.describeBashNotReadOnly(command, seat) catch {
+    return { kind: "unparseable", part }
+  }
+  return reason ?? { kind: "screen", part, detail: prompts.SCOUT_SHELL_UNCLASSIFIED }
+}
+
+function scoutRefusal(t: tool.Tool, given: json.Value, seat: string): string uses files, shell, clock, random, screen {
   if (SCOUT_DENIED_TOOLS.includes(t.name)) {
     return scoutToolRefusal(t.name)
   }
   if (t.name == bash.BASH_TOOL_NAME) {
-    return tool.readsOnly(t, given) ? "" : prompts.SCOUT_SHELL_NOT_YET
+    if (tool.readsOnly(t, given, seat)) {
+      return ""
+    }
+    return prompts.scoutShellRefusal(crewmate.MERCURY_SCOUT_AGENT_TYPE, scoutShellSentence(shellNotReadOnly(wirecore.text(given, "command"), seat)))
   }
   if (t.name == "Skill" || t.name == crewBoard.CREW_BOARD_TOOL_NAME) {
     return ""
   }
-  return tool.readsOnly(t, given) ? "" : scoutToolRefusal(t.name)
+  return tool.readsOnly(t, given, seat) ? "" : scoutToolRefusal(t.name)
 }
 
-function scoutOffersTool(t: tool.Tool): bool {
+function scoutOffersTool(t: tool.Tool): bool uses files, shell, clock, random, screen {
   if (SCOUT_DENIED_TOOLS.includes(t.name)) {
     return false
   }
   if (t.name == bash.BASH_TOOL_NAME || t.name == "Skill" || t.name == crewBoard.CREW_BOARD_TOOL_NAME) {
     return true
   }
-  return tool.readsOnly(t, { kind: "map", map: new Map() })
+  return tool.readsOnly(t, { kind: "map", map: new Map() }, "")
 }
 
-function restrictScoutTools(offered: dialog.Tool[]): dialog.Tool[] {
+function restrictScoutTools(offered: dialog.Tool[]): dialog.Tool[] uses files, clock, shell, screen, random {
   let kept: dialog.Tool[] = []
   for (const each of offered) {
     for (const t of toolList.TOOLS) {

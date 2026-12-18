@@ -100,17 +100,17 @@ function intentBoost(t: tool.Tool, queryTokens: string[]): float {
   return best
 }
 
-function capabilityToolOf(t: tool.Tool, model: string): manifest.CapabilityTool uses files, shell, clock {
+function capabilityToolOf(t: tool.Tool, model: string): manifest.CapabilityTool uses files, clock, shell, screen, random {
   const info = t.mcpInfo
   if (info != null) {
     const def = MCPTool.defOf(info.serverName, info.toolName)
     const annotations = def == null ? toolCard.noAnnotations() : def.annotations
     return { name: t.name, isMcp: true, mcpServerName: info.serverName, readOnly: annotations.readOnlyHint ?? false, destructive: annotations.destructiveHint ?? true, openWorld: annotations.openWorldHint, enabled: probeEnabled(t, model), capability: t.capability ?? null }
   }
-  return { name: t.name, isMcp: false, mcpServerName: null, readOnly: tool.readsOnly(t, { kind: "map", map: new Map() }), destructive: false, openWorld: null, enabled: probeEnabled(t, model), capability: t.capability ?? null }
+  return { name: t.name, isMcp: false, mcpServerName: null, readOnly: tool.readsOnly(t, { kind: "map", map: new Map() }, ""), destructive: false, openWorld: null, enabled: probeEnabled(t, model), capability: t.capability ?? null }
 }
 
-function described(t: tool.Tool, model: string): string uses files, shell, clock {
+function described(t: tool.Tool, model: string): string uses files, clock, shell, screen, random {
   const prompt = tool.describe(t, model) catch {
     return ""
   }
@@ -128,7 +128,7 @@ function probeEnabled(t: tool.Tool, model: string): bool uses files, shell, cloc
   return enabled
 }
 
-function searchToolsWithKeywords(query: string, deferred: tool.Tool[], all: tool.Tool[], maxResults: int, model: string): string[] uses files, shell, clock {
+function searchToolsWithKeywords(query: string, deferred: tool.Tool[], all: tool.Tool[], maxResults: int, model: string): string[] uses files, clock, shell, screen, random {
   const queryLower = query.trim().toLowerCase()
   let exact: tool.Tool | null = null
   for (const t of deferred.concat(all)) {
@@ -239,7 +239,7 @@ function matchLinesFor(names: string[], all: tool.Tool[]): string[] {
   return lines
 }
 
-function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses files, shell, clock {
+function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses files, clock, shell, screen, random {
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const queryValue = args.get("query")
   const query = queryValue != null && queryValue.kind == "string" ? queryValue.string : ""

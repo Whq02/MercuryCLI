@@ -4,7 +4,7 @@ type Input = { action: "keep" | "remove" | "merge", discard_changes?: bool }
 
 type WorktreeChangeCounts = { uncommittedFiles: int, unmergedCommits: int }
 
-const TOOL: tool.Tool = { name: EXIT_WORKTREE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.EXIT_WORKTREE_DESCRIPTION, schema: prompts.EXIT_WORKTREE_SCHEMA, call, deferred: true, searchHint: prompts.EXIT_WORKTREE_SEARCH_HINT, isReadOnly: _ => false }
+const TOOL: tool.Tool = { name: EXIT_WORKTREE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.EXIT_WORKTREE_DESCRIPTION, schema: prompts.EXIT_WORKTREE_SCHEMA, call, deferred: true, searchHint: prompts.EXIT_WORKTREE_SEARCH_HINT, isReadOnly: (_given, _seat) => false }
 
 function countWorktreeChanges(held: session.WorktreeSession): WorktreeChangeCounts | null uses files, shell {
   const status = worktreeGit.git(["-C", held.worktreePath, "status", "--porcelain"], held.worktreePath)

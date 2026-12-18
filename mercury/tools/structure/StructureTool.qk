@@ -31,8 +31,8 @@ const TOOL: tool.Tool = {
   searchKeywords: ["JS", "TS", "AST", "node kind", "previewed codemod", "imports", "calls", "declarations", "renames", "import swaps"],
   capability: { name: namesStructure.STRUCTURE_TOOL_NAME, intents: ["find JS/TS calls by dotted callee", "query declarations imports or exports by shape", "transform matching call expressions", "rewrite an import specifier everywhere", "rename a syntactic construct where lsp rename is unsuitable", "set a property value across JS/TS files"], units: ["structural-mutation", "code-intelligence"], class: "mutation", operations: ["query", "preview", "apply", "explain"], transaction: { kind: "structure.apply", receipts: true }, evidence: ["change", "check"], resources: ["structure", "receipt"], preview: true, cancellation: "cooperative", latency: "interactive", gate: "MERCURY_STRUCTURE", conditions: ["a typescript compiler facility (workspace package or the vendored copy)"] },
   maxResultSizeChars: 60000,
-  isReadOnly: given => wirecore.text(given, "op") != "apply",
-  isConcurrencySafe: given => wirecore.text(given, "op") == "query" || wirecore.text(given, "op") == "explain",
+  isReadOnly: (given, _seat) => wirecore.text(given, "op") != "apply",
+  isConcurrencySafe: (given, _seat) => wirecore.text(given, "op") == "query" || wirecore.text(given, "op") == "explain",
   checkPermissions: structureCall.checkPermissions,
   call: (given, use) => structureCall.structureCall(given, use)
 }

@@ -1,6 +1,6 @@
 const INSPECT_TOOL_NAME = "Inspect"
 
-const TOOL: tool.Tool = { name: INSPECT_TOOL_NAME, maxResultSizeChars: 100000, description: "", schema: prompts.INSPECT_SCHEMA, prompt: inspectPrompt, enabled: inspectEnabled, deferred: true, searchHint: prompts.INSPECT_SEARCH_HINT, searchKeywords: ["work-graph", "objects", "ref", "runs", "receipts", "tasks", "crews", "artifacts", "agents", "health", "seat identity", "model", "effort", "posture", "engine history"], isReadOnly: _given => true, call: (given, use) => inspectCall.inspectCall(given, use) }
+const TOOL: tool.Tool = { name: INSPECT_TOOL_NAME, maxResultSizeChars: 100000, description: "", schema: prompts.INSPECT_SCHEMA, prompt: inspectPrompt, enabled: inspectEnabled, deferred: true, searchHint: prompts.INSPECT_SEARCH_HINT, searchKeywords: ["work-graph", "objects", "ref", "runs", "receipts", "tasks", "crews", "artifacts", "agents", "health", "seat identity", "model", "effort", "posture", "engine history"], isReadOnly: (_given, _seat) => true, call: (given, use) => inspectCall.inspectCall(given, use) }
 
 function inspectPrompt(): string {
   return prompts.inspectDescription(resourceRegistry.resourceAdapterKinds().map(k => k.kind).join(", "))

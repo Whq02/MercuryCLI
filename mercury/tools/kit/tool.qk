@@ -17,9 +17,9 @@ type Tool = {
   searchHint?: string,
   searchKeywords?: string[],
   capability?: capabilityContract.ToolCapability,
-  isReadOnly?: ((given: json.Value) => bool),
+  isReadOnly?: ((given: json.Value, seat: string) => bool uses files, shell, clock, random, screen fails shell.NotStarted),
   maxResultSizeChars?: int,
-  isConcurrencySafe?: ((given: json.Value) => bool),
+  isConcurrencySafe?: ((given: json.Value, seat: string) => bool uses files, shell, clock, random, screen fails shell.NotStarted),
   getPath?: ((given: json.Value) => string | null),
   shellCommandOf?: ((given: json.Value) => string | null),
   checkPermissions?: ((given: json.Value, context: permissions.ToolPermissionContext, seat: string) => permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied),
@@ -53,9 +53,9 @@ function shape(t: Tool): string uses files, shell fails FileError | ShellError {
   return made == null ? t.schema : made()
 }
 
-function readsOnly(t: Tool, given: json.Value): bool {
+function readsOnly(t: Tool, given: json.Value, seat: string): bool uses files, shell, clock, random, screen {
   const isReadOnly = t.isReadOnly
-  return isReadOnly != null && isReadOnly(given)
+  return isReadOnly != null && isReadOnly(given, seat)
 }
 
 function on(t: Tool, model: string): bool uses files, shell, clock fails FileError | ShellError {

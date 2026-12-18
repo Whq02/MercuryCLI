@@ -1,2 +1,2 @@
-const TOOL: tool.Tool = { name: "ProviderSearch", isConcurrencySafe: _ => true, maxResultSizeChars: 100000, description: prompts.PROVIDERSEARCH_DESCRIPTION, schema: prompts.PROVIDERSEARCH_SCHEMA, call: providerSearchCall.call, deferred: true, searchHint: "searches the web through the session provider's own native search", isReadOnly: _ => true }
+const TOOL: tool.Tool = { name: "ProviderSearch", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.PROVIDERSEARCH_DESCRIPTION, schema: prompts.PROVIDERSEARCH_SCHEMA, call: providerSearchCall.call, deferred: true, searchHint: "searches the web through the session provider's own native search", isReadOnly: (_given, _seat) => true }
 

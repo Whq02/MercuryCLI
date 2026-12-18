@@ -42,7 +42,7 @@ function asked(req: connectorTypes.RewindRequestV1): connectorTypes.RewindReceip
   return id == "" ? noSessionConnector.rewind(req) : daemonVerbs.rewind(id, req, clock.now())
 }
 
-function call(chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen {
+function call(chatting: chat.Chatting): processSlashCommand.Answer uses files, clock, shell, screen, random {
   const id = focusedConnector.focusedSessionId()
   const history = id == "" ? transcriptReader.history(chatting.kept.record) : daemonConnector.records(id)
   const checkpoints = id == "" ? noSessionConnector.NO_CHECKPOINTS : daemonConnector.checkpointFacts(id)

@@ -129,7 +129,7 @@ door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files,
   }
 }
 
-function permissionToolOf(t: tool.Tool, model: string, seat: string): permissions.PermissionTool uses files, shell, clock {
+function permissionToolOf(t: tool.Tool, model: string, seat: string): permissions.PermissionTool uses files, clock, shell, screen, random {
   let made: permissions.PermissionTool = { name: t.name, aliases: [], capability: toolSearchCall.capabilityToolOf(t, model) }
   const info = t.mcpInfo
   if (info != null) {

@@ -33,7 +33,7 @@ function pathsOverlap(a: string, b: string): bool {
   return longer.startsWith(shorter.endsWith("/") ? shorter : `${shorter}/`)
 }
 
-function batchClaimOf(part: dialog.Part, offered: string[], seat: string): BatchClaim uses files, shell {
+function batchClaimOf(part: dialog.Part, offered: string[], seat: string): BatchClaim uses files, clock, shell, screen, random {
   if (part.kind != "call") {
     return { kind: "exclusive" }
   }
@@ -46,14 +46,14 @@ function batchClaimOf(part: dialog.Part, offered: string[], seat: string): Batch
     return { kind: "exclusive" }
   }
   const safeOf = found.isConcurrencySafe
-  const safe = safeOf != null && safeOf(given)
+  const safe = safeOf != null && safeOf(given, seat)
   const pathOf = found.getPath
   const touched = pathOf == null ? null : pathOf(given)
   if (touched == null || touched == "") {
     return safe ? { kind: "free" } : { kind: "exclusive" }
   }
   const readsOnly = found.isReadOnly
-  if (readsOnly != null && readsOnly(given)) {
+  if (readsOnly != null && readsOnly(given, seat)) {
     return safe ? { kind: "reads", path: canonicalPath(touched, seat) } : { kind: "exclusive" }
   }
   return { kind: "writes", path: canonicalPath(touched, seat) }

@@ -226,7 +226,7 @@ src/tools/web-fetch/reader.ts -> mercury/tools/web-fetch/reader.qk
 src/tools/web-fetch/robots.ts -> mercury/tools/web-fetch/robots.qk
 src/tools/web-fetch/structuredHosts.ts -> mercury/tools/web-fetch/structuredHosts.qk
 src/tools/web-fetch/tableRule.ts -> mercury/tools/web-fetch/turndown.qk (folded, with turndown 7.2.4 itself; its DOM is htmlDom.qk, its URL parsing webUrl.qk)
-src/tools/crewmate/scoutPolicy.ts -> mercury/tools/crewmate/scoutPolicy.qk (NotYet inside)
+src/tools/crewmate/scoutPolicy.ts -> mercury/tools/crewmate/scoutPolicy.qk
 src/tools/crewmate/builtInAgents.ts -> mercury/tools/crewmate/builtInAgents.qk
 src/tools/crewmate/built-in/mercuryScoutAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded)
 src/tools/kit/names/lsp.ts -> mercury/tools/kit/names/lsp.qk (LSP_TOOL_NAMES; the search hints and descriptions come with the Lsp tools)
