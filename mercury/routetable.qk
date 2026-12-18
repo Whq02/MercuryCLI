@@ -1,7 +1,6 @@
 const FAMILIES: route.Family[] = [
   { name: "anthropic", choose: anthropicfamily.choose },
   { name: "openai", choose: openaifamily.choose },
-  { name: "moonshot", choose: moonshotfamily.choose },
   { name: "openai-compat", choose: openaicompatfamily.choose, alias: "compat", login: openaicompatfamily.login, account: openaicompatfamily.account, logins: openaicompatfamily.logins },
   { name: "openrouter", choose: openrouterfamily.choose },
   { name: "gemini", choose: geminifamily.choose, alias: "google" },
@@ -17,9 +16,6 @@ const FAMILIES: route.Family[] = [
 const ACCOUNTS = [
   ["anthropic", "anthropic", "api.anthropic.com", "ANTHROPIC_API_KEY"],
   ["openai", "openai", "api.openai.com", "OPENAI_API_KEY"],
-  ["moonshot-global", "moonshot", "api.moonshot.ai", ""],
-  ["moonshot-kimi-ai", "moonshot", "api.kimi.ai", ""],
-  ["moonshot-kimi-com", "moonshot", "api.kimi.com", ""],
   ["openrouter", "openrouter", "openrouter.ai", "OPENROUTER_API_KEY"],
   ["gemini", "gemini", "generativelanguage.googleapis.com", "GEMINI_API_KEY"],
   ["huggingface", "huggingface", "router.huggingface.co", "HF_TOKEN"],
