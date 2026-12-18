@@ -431,7 +431,7 @@ function span(h: int, ms: int, unit: int): int {
   return time
 }
 
-const UNREACHABLE = -113
+const GAVE_UP = -62
 const EXPIRED = -110
 const IN_PROGRESS = -115
 const AGAIN = -11
@@ -562,7 +562,7 @@ function failure(h: int, fd: int): int {
 }
 
 function timed(result: int): int {
-  return result == AGAIN || result == IN_PROGRESS ? EXPIRED : result == EXPIRED ? UNREACHABLE : result
+  return result == AGAIN || result == IN_PROGRESS ? EXPIRED : result == EXPIRED ? GAVE_UP : result
 }
 
 function resolve(h: int, host: int, end: int, six: int): int {

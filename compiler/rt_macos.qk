@@ -498,7 +498,31 @@ function socket(h: int, kind: int, address: int, port: int, six: int): int {
     return fd
   }
   close(fd)
-  return failed
+  return wire(failed)
+}
+
+function wire(word: int): int {
+  switch (word) {
+    case -49:
+      return -99
+    case -50:
+      return -100
+    case -51:
+      return -101
+    case -52:
+      return -102
+    case -54:
+      return -104
+    case -60:
+      return -62
+    case -61:
+      return -111
+    case -64:
+      return -112
+    case -65:
+      return -113
+  }
+  return word
 }
 
 function established(h: int, fd: int, left: int, limit: int): int {
@@ -511,7 +535,7 @@ function established(h: int, fd: int, left: int, limit: int): int {
   const asked = syscall(118, fd, 0xffff, 0x1007, cell, cell + 8, 0)
   const error = load(cell)
   if (asked < 0 || error != 0) {
-    return rt_heap.freed(h, cell, asked < 0 ? asked : -error)
+    return rt_heap.freed(h, cell, wire(asked < 0 ? asked : -error))
   }
   store(cell, limit / 1000)
   store(cell + 8, limit % 1000 * 1000)
@@ -1351,7 +1375,7 @@ function netReach(h: int, path: int, limit: int): int {
     return netFinish(h, fd, limit, limit)
   }
   close(fd)
-  return linux(failed)
+  return wire(linux(failed))
 }
 
 function lock(h: int, path: int): int {

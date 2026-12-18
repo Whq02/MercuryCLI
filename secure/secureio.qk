@@ -20,7 +20,8 @@ type Connection = {
   messages: events.Event[],
   done: bool,
   fault: string,
-  error: string
+  error: string,
+  code: string
 }
 
 type Control = { update: bool, alert: int, error: string }
@@ -133,7 +134,8 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
     messages: [],
     done: false,
     fault: "",
-    error: ""
+    error: "",
+    code: ""
   }
   const name = certnames.host(host)
   if (limitMs < 0) {
@@ -172,6 +174,7 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
     stop(c, -1, "timeout", `connecting to ${name} timed out`)
   } catch (e: network.Unreachable) {
     stop(c, -1, "unreachable", `${name} is unreachable`)
+    c.code = e.code
   }
   handshake(c, s, message, deadline)
   return c
@@ -346,6 +349,7 @@ function pull(mut c: Connection, until: int, glance: int): bool uses network {
     const got = network.receive(c.fd, RECEIVE, patient ? glance : wait)
     if (got.length == 0) {
       quit(c, 0, silent ? "untrusted" : cut, silent ? unanswered : `${c.host} closed the connection ${stage}`, until - network.now())
+      c.code = silent || open ? "" : "ECONNRESET"
     } else if (c.at == c.inbox.length) {
       c.inbox = got
       c.at = 0
@@ -379,6 +383,7 @@ function write(mut c: Connection, wire: int[], limit: int) uses network {
     stop(c, -1, "timeout", `${c.host} timed out while data was being sent`)
   } catch (e: network.Closed) {
     stop(c, -1, c.read.suite == 0 ? "unreachable" : "closed", `${c.host} closed the connection while data was being sent`)
+    c.code = c.read.suite == 0 ? "ECONNRESET" : ""
   }
 }
 

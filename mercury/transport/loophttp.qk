@@ -13,7 +13,8 @@ type Connection = {
   messages: events.Event[],
   done: bool,
   fault: string,
-  error: string
+  error: string,
+  code: string
 }
 
 const HOST = "127.0.0.1"
@@ -43,7 +44,8 @@ function reach(host: string, port: int, method: string, path: string, headers: M
     messages: [],
     done: false,
     fault: "",
-    error: ""
+    error: "",
+    code: ""
   }
   const message = httpwire.frame(c.host, method, path, headers, body)
   if (limitMs < 0) {
@@ -62,6 +64,7 @@ function reach(host: string, port: int, method: string, path: string, headers: M
     stop(c, "timeout", `${c.host} timed out before the request was sent`)
   } catch (e: network.Unreachable) {
     stop(c, "unreachable", `${c.host} is unreachable`)
+    c.code = e.code
   } catch (e: network.Closed) {
     stop(c, "closed", `${c.host} closed the connection while the request was sent`)
   }
