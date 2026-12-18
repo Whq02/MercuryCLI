@@ -1,9 +1,284 @@
-failure NotYet { asked: string }
+const MAX_TRACKED_PATHS = 200
 
-function storeImage(content: configSchema.PastedContent): string fails NotYet {
-  fail NotYet { asked: `keeping pasted image #${content.id} in the image cache for later requests and a resumed chat` }
+const STORED_IMAGE_SOURCE_TYPE = "mercury-stored-image"
+
+type StoredImageState = { path: string, present: bool }
+
+type StoredImageRead = { kind: "image" | "missing", block: json.Value, words: string }
+
+let storedKeys: string[] = []
+let storedPaths: Map<string, string> = new Map()
+
+door function rememberedPath(key: string): string | null {
+  return storedPaths.get(key)
 }
 
-function cacheImagePath(content: configSchema.PastedContent): string fails NotYet {
-  fail NotYet { asked: `the image cache's path for pasted image #${content.id}` }
+door function rememberPath(key: string, path: string) {
+  if (storedPaths.has(key)) {
+    storedKeys = storedKeys.filter(k => k != key)
+  }
+  while (storedKeys.length >= MAX_TRACKED_PATHS) {
+    storedPaths.delete(storedKeys[0])
+    storedKeys = storedKeys.slice(1)
+  }
+  storedKeys.push(key)
+  storedPaths.set(key, path)
+}
+
+function imageCacheDir(home: string): string uses files {
+  return paths.join(filesPath.style(), home, "image-cache")
+}
+
+function cacheHome(): string uses files, shell {
+  return settings.home() ?? paths.join(filesPath.style(), filesPath.homedir(), ".quicksilver")
+}
+
+function sessionCacheDir(): string uses files, shell, random {
+  return paths.join(filesPath.style(), imageCacheDir(cacheHome()), processState.getSessionId())
+}
+
+function imagePathFor(content: configSchema.PastedContent, dir: string): string uses files {
+  const kind = (content.mediaType ?? "").split("/").at(1) ?? ""
+  return paths.join(filesPath.style(), dir, `${content.id}.${kind == "" ? "png" : kind}`)
+}
+
+function storedPathKey(id: int, dir: string): string {
+  return `${dir}\x00${id}`
+}
+
+function cacheImagePath(content: configSchema.PastedContent): string | null uses files, shell, random {
+  if (content.type != "image") {
+    return null
+  }
+  const dir = sessionCacheDir()
+  const path = imagePathFor(content, dir)
+  rememberPath(storedPathKey(content.id, dir), path)
+  return path
+}
+
+function made(folder: string) uses files {
+  try {
+    files.stat(folder)
+    return
+  } catch {
+  }
+  const parent = paths.dirname(filesPath.style(), folder)
+  if (parent != folder && parent != "") {
+    made(parent)
+  }
+  try {
+    files.mkdir(folder)
+  } catch {
+  }
+}
+
+function storeImage(content: configSchema.PastedContent): string | null uses files, shell, random, clock, screen {
+  if (content.type != "image") {
+    return null
+  }
+  const dir = sessionCacheDir()
+  const path = imagePathFor(content, dir)
+  const bytes = wirebase64.decode(content.content) ?? []
+  try {
+    made(dir)
+    files.write(path, String.fromCharCode(...bytes))
+    files.chmod(path, 0o600)
+  } catch (e: files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`imageStore: failed to store image ${content.id} at ${path}: ${e.path}`, "debug")
+    return null
+  }
+  rememberPath(storedPathKey(content.id, dir), path)
+  debugLog.logForDebugging(`imageStore: stored image ${content.id} at ${path}`, "debug")
+  return path
+}
+
+function storeImages(pastedContents: Map<int, configSchema.PastedContent>): Map<int, string> uses files, shell, random, clock, screen {
+  let stored: Map<int, string> = new Map()
+  for (const content of pastedContents.values()) {
+    if (content.type != "image") {
+      continue
+    }
+    const path = storeImage(content)
+    if (path != null) {
+      stored.set(content.id, path)
+    }
+  }
+  return stored
+}
+
+function getStoredImagePath(imageId: int): string | null uses files, shell, random {
+  return rememberedPath(storedPathKey(imageId, sessionCacheDir()))
+}
+
+function storedImageState(imageId: int): StoredImageState | null uses files, shell, random {
+  const path = rememberedPath(storedPathKey(imageId, sessionCacheDir()))
+  if (path == null) {
+    return null
+  }
+  let present = true
+  try {
+    files.stat(path)
+  } catch {
+    present = false
+  }
+  return { path, present }
+}
+
+function missingStoredImageWords(imageId: int, path: string): string {
+  return `[Image #${imageId}] file missing: ${path} — paste the image again`
+}
+
+function storedImageRefBlock(content: configSchema.PastedContent): json.Value uses files, shell, random {
+  if (content.type != "image" || content.content == "") {
+    return null
+  }
+  const dir = sessionCacheDir()
+  const path = rememberedPath(storedPathKey(content.id, dir)) ?? imagePathFor(content, dir)
+  const bytes = String.fromCharCode(...(wirebase64.decode(content.content) ?? []))
+  try {
+    const onDisk = files.stat(path)
+    if (onDisk.kind != "file" || onDisk.size != bytes.length) {
+      return null
+    }
+  } catch {
+    return null
+  }
+  let source: Map<string, json.Value> = new Map()
+  source.set("type", STORED_IMAGE_SOURCE_TYPE)
+  source.set("path", path)
+  source.set("media_type", content.mediaType ?? "image/png")
+  source.set("sha256", hash.sha256Hex(bytes))
+  source.set("imageId", content.id)
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "image")
+  block.set("source", source)
+  return block
+}
+
+function field(value: json.Value, name: string): json.Value {
+  const fields = entryCodec.object(value)
+  return fields == null ? null : fields.get(name) ?? null
+}
+
+function text(value: json.Value): string | null {
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function isStoredImageRef(block: json.Value): bool {
+  const source = field(block, "source")
+  return text(field(block, "type")) == "image" && text(field(source, "type")) == STORED_IMAGE_SOURCE_TYPE && text(field(source, "path")) != null && text(field(source, "sha256")) != null && text(field(source, "media_type")) != null
+}
+
+function readStoredImageRef(block: json.Value): StoredImageRead uses files, shell {
+  const source = field(block, "source")
+  const path = text(field(source, "path")) ?? ""
+  const id = field(source, "imageId")
+  const imageId = id != null && id.kind == "int" ? id.int : 0
+  if (!paths.isAbsolute(filesPath.style(), path) || !paths.within(filesPath.style(), imageCacheDir(cacheHome()), path)) {
+    return { kind: "missing", block: null, words: `[Image #${imageId}] refused: ${path} is not in the image store` }
+  }
+  const bytes = files.read(path) catch {
+    return { kind: "missing", block: null, words: missingStoredImageWords(imageId, path) }
+  }
+  if (hash.sha256Hex(bytes) != text(field(source, "sha256"))) {
+    return { kind: "missing", block: null, words: `[Image #${imageId}] file changed since it was pasted: ${path} — paste the image again` }
+  }
+  let base64: Map<string, json.Value> = new Map()
+  base64.set("type", "base64")
+  base64.set("media_type", field(source, "media_type"))
+  base64.set("data", wirebase64.encode(bytes.bytes()))
+  let image: Map<string, json.Value> = new Map()
+  image.set("type", "image")
+  image.set("source", base64)
+  return { kind: "image", block: image, words: "" }
+}
+
+function readStoredImageRefsInBlocks(blocks: json.Value[]): json.Value[] | null uses files, shell {
+  if (!blocks.some(isStoredImageRef)) {
+    return null
+  }
+  let out: json.Value[] = []
+  for (const block of blocks) {
+    if (!isStoredImageRef(block)) {
+      out.push(block)
+      continue
+    }
+    const read = readStoredImageRef(block)
+    if (read.kind == "missing") {
+      let text: Map<string, json.Value> = new Map()
+      text.set("type", "text")
+      text.set("text", read.words)
+      out.push(text)
+    } else {
+      out.push(read.block)
+    }
+  }
+  return out
+}
+
+function newestModified(dir: string): int uses files {
+  const info = files.stat(dir) catch {
+    return -1
+  }
+  let newest = info.modified
+  if (info.kind != "folder") {
+    return newest
+  }
+  const names = files.list(dir) catch {
+    return newest
+  }
+  for (const entry of names) {
+    const one = files.stat(paths.join(filesPath.style(), dir, entry.name)) catch {
+      continue
+    }
+    newest = Math.max(newest, one.modified)
+  }
+  return newest
+}
+
+function removeTree(path: string) uses files {
+  const kind = files.lstat(path) catch {
+    return
+  }
+  if (kind.kind == "folder") {
+    const entries = files.list(path) catch {
+      return
+    }
+    for (const entry of entries) {
+      removeTree(paths.join(filesPath.style(), path, entry.name))
+    }
+  }
+  try {
+    files.remove(path)
+  } catch {
+  }
+}
+
+function cleanupOldImageCaches(cutoffMs: int) uses files, shell, random, clock, screen {
+  const base = imageCacheDir(cacheHome())
+  const current = processState.getSessionId()
+  const entries = files.list(base) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (entry.name == current) {
+      continue
+    }
+    const target = paths.join(filesPath.style(), base, entry.name)
+    const newest = newestModified(target)
+    if (newest < 0 || newest / 1000000 >= cutoffMs) {
+      continue
+    }
+    removeTree(target)
+    debugLog.logForDebugging(`imageStore: removed old image cache ${target}`, "debug")
+  }
+  const remaining = files.list(base) catch {
+    return
+  }
+  if (remaining.length == 0) {
+    try {
+      files.remove(base)
+    } catch {
+    }
+  }
 }
