@@ -521,9 +521,9 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
     needsYou.push(needsYouRowOf(o, allRecords, project, nowMs, project.name))
   }
   const workerRegistry = workerModels.composeWorkerModelRegistry()
-  for (const group of groups) {
-    for (let i = 0; i < group.rows.length; i += 1) {
-      let row = group.rows[i]
+  for (let g = 0; g < groups.length; g += 1) {
+    for (let i = 0; i < groups[g].rows.length; i += 1) {
+      let row = groups[g].rows[i]
       const rec = allRecords.find(r => r.sessionId == row.sessionId)
       const id = row.modelId
       if (rec == null || id == null) {
@@ -538,7 +538,7 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
       if (effort != null && effort != "") {
         row.effortLabel = effort
       }
-      group.rows[i] = row
+      groups[g].rows[i] = row
     }
   }
   let peek: contracts.PeekV1 | null = null
