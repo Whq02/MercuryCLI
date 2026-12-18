@@ -1,6 +1,6 @@
-type Option = { value: string, label: string, feedback: "" | "accept" | "reject" }
+type Option = { value: string, label: string, feedback: "" | "accept" | "reject", placeholder?: string }
 
-type State = { focused: int, accept: input.Input, reject: input.Input, acceptInputMode: bool, rejectInputMode: bool }
+type State = { focused: int, accept: input.Input, reject: input.Input, edited: input.Input, acceptInputMode: bool, rejectInputMode: bool }
 
 type Pressed = { state: State, chosen: string, feedback: string }
 
@@ -9,11 +9,19 @@ const REJECT_PLACEHOLDER = "tell Mercury what to do differently"
 const QUESTION = "Do you want to proceed?"
 
 function start(): State {
-  return { focused: 0, accept: input.create(history.create(0)), reject: input.create(history.create(0)), acceptInputMode: false, rejectInputMode: false }
+  return seeded("")
+}
+
+function seeded(edited: string): State {
+  return { focused: 0, accept: input.create(history.create(0)), reject: input.create(history.create(0)), edited: input.insert(input.create(history.create(0)), edited), acceptInputMode: false, rejectInputMode: false }
+}
+
+function edits(option: Option): bool {
+  return option.placeholder != null
 }
 
 function inInput(s: State, option: Option): bool {
-  return (option.feedback == "accept" && s.acceptInputMode) || (option.feedback == "reject" && s.rejectInputMode)
+  return edits(option) || (option.feedback == "accept" && s.acceptInputMode) || (option.feedback == "reject" && s.rejectInputMode)
 }
 
 function focusedInInputMode(s: State, options: Option[]): bool {
@@ -44,7 +52,7 @@ function open(s: State): Pressed {
 }
 
 function select(s: State, option: Option): Pressed {
-  const raw = option.feedback == "accept" ? s.accept.text : option.feedback == "reject" ? s.reject.text : ""
+  const raw = edits(option) ? s.edited.text : option.feedback == "accept" ? s.accept.text : option.feedback == "reject" ? s.reject.text : ""
   return { state: s, chosen: option.value, feedback: raw.trim() }
 }
 
@@ -85,7 +93,10 @@ function press(s: State, options: Option[], key: keys.Key, cancelValue: string, 
     return select(s, option)
   }
   if (inInput(s, option)) {
-    const look = BaseTextInput.look(option.feedback == "accept" ? ACCEPT_PLACEHOLDER : REJECT_PLACEHOLDER, "", 1, 0)
+    const look = BaseTextInput.look(option.placeholder ?? (option.feedback == "accept" ? ACCEPT_PLACEHOLDER : REJECT_PLACEHOLDER), "", 1, 0)
+    if (edits(option)) {
+      return open({ ...s, edited: input.apply(s.edited, key, width, look).input })
+    }
     if (option.feedback == "accept") {
       return open({ ...s, accept: input.apply(s.accept, key, width, look).input })
     }
@@ -111,15 +122,25 @@ function rows(s: State, options: Option[], width: int, t: mercuryTokens.Tokens):
   for (let i = 0; i < options.length; i += 1) {
     const option = options[i]
     const focused = i == s.focused
-    const lead = `${focused ? glyphs.GLYPH.prompt : " "} ${i + 1}. `
-    if (focused && inInput(s, option)) {
+    const mark = `${focused ? glyphs.GLYPH.prompt : " "} `
+    const ordinal = `${i + 1}. `
+    const label = wrap.plain(option.label)
+    if (edits(option)) {
+      const room = max(1, width - mark.length - ordinal.length - glyphs.displayWidth(label) - 2)
+      const field = focused
+        ? BaseTextInput.BaseTextInput(s.edited.text, s.edited.at, room, 1, option.placeholder ?? "", "", t.textPrimary, true, null, [], null).rows
+        : [wrap.clip(s.edited.text, room, "\u{2026}")]
+      const value = field.length > 0 ? field[0] : ""
+      const drawn = color.paint(mark, t.accent) + color.paint(ordinal, t.textMuted) + (focused ? color.paint(`${label}:`, t.accent) : `${label}:`) + ` ${value}`
+      out.push(focused ? color.ground(glyphs.padTo(drawn, width), t.selectionBand) : drawn)
+    } else if (focused && inInput(s, option)) {
       const field = option.feedback == "accept" ? s.accept : s.reject
-      const drawn = BaseTextInput.BaseTextInput(field.text, field.at, max(1, width - lead.length), 1, option.feedback == "accept" ? ACCEPT_PLACEHOLDER : REJECT_PLACEHOLDER, "", t.textPrimary, true, null, [], null)
-      out.push(color.ground(glyphs.padTo(color.paint(lead, t.accent) + (drawn.rows.length > 0 ? drawn.rows[0] : ""), width), t.selectionBand))
+      const drawn = BaseTextInput.BaseTextInput(field.text, field.at, max(1, width - mark.length - ordinal.length), 1, option.feedback == "accept" ? ACCEPT_PLACEHOLDER : REJECT_PLACEHOLDER, "", t.textPrimary, true, null, [], null)
+      out.push(color.ground(glyphs.padTo(color.paint(mark, t.accent) + color.paint(ordinal, t.textMuted) + (drawn.rows.length > 0 ? drawn.rows[0] : ""), width), t.selectionBand))
     } else if (focused) {
-      out.push(color.ground(glyphs.padTo(color.paint(lead + wrap.plain(option.label), t.accent), width), t.selectionBand))
+      out.push(color.ground(glyphs.padTo(color.paint(mark + ordinal + label, t.accent), width), t.selectionBand))
     } else {
-      out.push(lead + option.label)
+      out.push(mark + ordinal + option.label)
     }
   }
   return out

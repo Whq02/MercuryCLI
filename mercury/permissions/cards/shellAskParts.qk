@@ -1,0 +1,143 @@
+const PATH_MOST = 46
+
+function strong(text: string): string {
+  return style.paint(text, { ...style.plain(), bold: true })
+}
+
+function displayFolderOfRule(cleaned: string, windows: bool): string {
+  const anchored = cleaned.startsWith("//") ? cleaned.slice(1) : cleaned
+  if (!windows) {
+    return anchored
+  }
+  const slashed = anchored.length >= 2 && anchored[0] == "/" && letter(anchored[1]) && (anchored.length == 2 || anchored[2] == "/")
+  const coloned = anchored.length >= 3 && letter(anchored[0]) && anchored[1] == ":" && anchored[2] == "/"
+  if (!slashed && !coloned) {
+    return trimmedBack(anchored.split("/").join("\\"))
+  }
+  const drive = slashed ? anchored[1] : anchored[0]
+  return `${drive.toUpperCase()}:\\${trimmedBack(anchored.slice(3).split("/").join("\\"))}`
+}
+
+function letter(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+}
+
+function trimmedBack(text: string): string {
+  let end = text.length
+  while (end > 0 && text[end - 1] == "\\") {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function pathDisplayName(path: string, windows: bool): string {
+  const name = paths.basename(windows ? "windows" : "posix", path)
+  return name == "" ? path : name
+}
+
+function singlePathDisplay(path: string): string {
+  const units = splashCore.jsLength(path)
+  if (units <= PATH_MOST) {
+    return path
+  }
+  const head = (PATH_MOST - 1 + 1) / 2
+  const tail = (PATH_MOST - 1) / 2
+  return `${textSegments.sliceHeadAtGrapheme(path, head)}\u{2026}${path.slice(utf8.start(path, max(0, path.length - tail)))}`
+}
+
+function formatPathList(rulePaths: string[], namesOnly: bool, windows: bool): string {
+  const shown = rulePaths.map(path => displayFolderOfRule(path, windows))
+  const names = shown.map(path => pathDisplayName(path, windows))
+  const sep = windows ? "" : "/"
+  if (names.length == 1) {
+    return strong(`${namesOnly ? names[0] : singlePathDisplay(shown[0])}${sep}`)
+  }
+  if (names.length == 2) {
+    return `${strong(names[0] + sep)} and ${strong(names[1] + sep)}`
+  }
+  return `${strong(names[0] + sep)}, ${strong(names[1] + sep)} and ${shown.length - 2} more`
+}
+
+function commandsPhrase(commands: string[]): string {
+  if (splashCore.jsLength(commands.join(", ")) > 50) {
+    return "similar commands"
+  }
+  if (commands.length == 1) {
+    return `${strong(commands[0])} commands`
+  }
+  if (commands.length == 2) {
+    return `${strong(commands[0])} and ${strong(commands[1])} commands`
+  }
+  return `${strong(commands.slice(0, commands.length - 1).join(", "))}, and ${strong(commands[commands.length - 1])} commands`
+}
+
+function editedRuleLabel(savesPrefix: bool): string {
+  return savesPrefix ? "Yes, and don't ask again for commands starting with" : "Yes, and don't ask again for this command"
+}
+
+function grantPhrase(directories: string[], readPaths: string[], windows: bool): string {
+  if (directories.length > 0 && readPaths.length > 0) {
+    return `file edits in ${formatPathList(directories, true, windows)} and reading from ${formatPathList(readPaths, true, windows)}`
+  }
+  if (readPaths.length > 0) {
+    return `reading from ${formatPathList(readPaths, false, windows)}`
+  }
+  return `file edits in ${formatPathList(directories, false, windows)}`
+}
+
+function withoutRedirections(command: string): string uses random {
+  const extracted = bashCommands.extractOutputRedirections(command)
+  return extracted.redirections.length > 0 ? extracted.commandWithoutRedirections : command
+}
+
+function generateShellSuggestionsLabel(suggestions: permissions.PermissionUpdate[], shellToolName: string, originalCwd: string, stripsRedirections: bool): string | null uses files, random {
+  const windows = files.system() == "windows"
+  let readPaths: string[] = []
+  let directories: string[] = []
+  let commands: string[] = []
+  for (const update of suggestions) {
+    if (update.type != "addRules") {
+      continue
+    }
+    for (const rule of update.rules) {
+      const content = rule.ruleContent ?? ""
+      if (content.trim() == "") {
+        continue
+      }
+      if (rule.toolName == "Read") {
+        const at = content.indexOf("/**")
+        const cleaned = at < 0 ? content : content.slice(0, at) + content.slice(at + 3)
+        if (cleaned != "" && !readPaths.includes(cleaned)) {
+          readPaths.push(cleaned)
+        }
+      } else if (rule.toolName == "Edit") {
+        const cut = content.endsWith("/**") ? content.slice(0, content.length - 3) : content
+        const cleaned = cut.startsWith("//") ? cut.slice(1) : cut
+        if (cleaned != "" && !directories.includes(cleaned)) {
+          directories.push(cleaned)
+        }
+      } else if (rule.toolName == shellToolName) {
+        const raw = shellRuleMatching.permissionRuleExtractPrefix(content) ?? content
+        const command = stripsRedirections ? withoutRedirections(raw) : raw
+        if (command != "" && !commands.includes(command)) {
+          commands.push(command)
+        }
+      }
+    }
+  }
+  const pathCount = directories.length + readPaths.length
+  if (pathCount == 0 && commands.length == 0) {
+    return null
+  }
+  if (pathCount == 0) {
+    return `Yes, and don't ask again for ${commandsPhrase(commands)} in ${strong(originalCwd)}`
+  }
+  if (commands.length == 0) {
+    const allInProject = [...directories, ...readPaths].every(folder => filesystem.pathInWorkingPath(displayFolderOfRule(folder, windows), originalCwd))
+    return `Yes, and allow ${grantPhrase(directories, readPaths, windows)}${allInProject ? " in this project" : ""}`
+  }
+  if (pathCount == 1 && commands.length == 1) {
+    return `Yes, and allow ${grantPhrase(directories, readPaths, windows)} plus ${commandsPhrase(commands)} in ${strong(originalCwd)}`
+  }
+  return `Yes, and allow ${grantPhrase(directories, readPaths, windows)} and don't ask again for ${commandsPhrase(commands)} in ${strong(originalCwd)}`
+}

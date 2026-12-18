@@ -183,6 +183,11 @@ function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permission
   return decided
 }
 
+function reasonType(decided: permissions.PermissionResult): string {
+  const reason = decided.decisionReason
+  return reason == null ? "" : `${reason.type}`
+}
+
 function askReason(decided: permissions.PermissionResult): string {
   const reason = decided.decisionReason
   if (reason == null) {
@@ -254,15 +259,16 @@ function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided:
   const alwaysName = !runsCode && permissionsLoader.shouldShowAlwaysAllowOptions() ? t.name : ""
   const cwd = wirecore.text(given, "cwd")
   const folder = command == null ? "" : filesPath.toTildePath(shellExec.resolveShellCwd(cwd == "" ? null : cwd, use.seat))
-  const answer = useChatAsks.wait({ id: use.id, source: "local", toolName: t.name, kind: command == null ? "fallback" : "shell", title: command == null ? t.name : `${t.name} command`, text: command ?? json.stringify(given), description: wirecore.text(given, "description"), folder, crewmate: use.seat, reason: askReason(decided), alwaysName, input: given })
+  const offered = decided.behavior == "ask" && permissionsLoader.shouldShowAlwaysAllowOptions() ? (decided.suggestions ?? []) : []
+  const answer = useChatAsks.wait({ id: use.id, source: "local", toolName: t.name, kind: command == null ? "fallback" : "shell", title: command == null ? t.name : `${t.name} command`, text: command ?? json.stringify(given), description: wirecore.text(given, "description"), folder, crewmate: use.seat, reason: askReason(decided), alwaysName, input: given, shell: command == null ? null : PermissionRequest.shellFacts(command, offered, reasonType(decided), filesCwd.getOriginalCwd()) })
   if (answer.outcome == "deny") {
     const message = rejection(use.seat, answer.feedback)
     return { behavior: "deny", message, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("deny", message) } }
   }
   if (answer.outcome == "allow-always") {
-    const always: permissions.PermissionUpdate[] = command == null ? [{ type: "addRules", rules: [{ toolName: t.name }], behavior: "allow", destination: "localSettings" }] : (decided.suggestions ?? [])
-    granted(always)
+    granted([{ type: "addRules", rules: [{ toolName: t.name }], behavior: "allow", destination: "localSettings" }])
   }
+  granted(answer.rules ?? [])
   const allowed: permissions.PermissionResult = { behavior: "allow", message: "", updatedInput: answer.input ?? given, userModified: false, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("allow", "") } }
   return answer.feedback == "" ? allowed : { ...allowed, acceptFeedback: answer.feedback }
 }

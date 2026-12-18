@@ -10,14 +10,19 @@ type Ask = {
   crewmate: string,
   reason: string,
   alwaysName: string,
-  input?: json.Value
+  input?: json.Value,
+  shell?: ShellFacts
 }
 
-type Answer = { outcome: "allow" | "allow-always" | "deny", feedback: string, input?: json.Value }
+type ShellFacts = { suggestions: permissions.PermissionUpdate[], suggestLabel: string, reasonType: string, warning: string }
+
+type Answer = { outcome: "allow" | "allow-always" | "deny", feedback: string, input?: json.Value, rules?: permissions.PermissionUpdate[] }
+
+type Seed = { prefix: string | null, hadWildcard: bool }
 
 type Answered = { id: string, source: "local" | "session", answer: Answer }
 
-type State = { ask: Ask, prompt: PermissionPrompt.State }
+type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool }
 
 type Pressed = { state: State, answer: Answer | null }
 
@@ -25,16 +30,81 @@ const CONSENT_CHROME_ROWS = 21
 const CONSENT_BODY_MIN_ROWS = 6
 const NO_LABEL = "No, and tell Mercury what to do differently (esc)"
 
+const SHELL_TOOL_NAME = "Bash"
+
+function shellFacts(command: string, suggestions: permissions.PermissionUpdate[], reasonType: string, originalCwd: string): ShellFacts uses files, random {
+  return {
+    suggestions,
+    suggestLabel: suggestions.length == 0 ? "" : (shellAskParts.generateShellSuggestionsLabel(suggestions, SHELL_TOOL_NAME, originalCwd, true) ?? ""),
+    reasonType,
+    warning: destructiveCommandWarning.getDestructiveCommandWarning(command) ?? ""
+  }
+}
+
+function suggestedBashRuleContents(suggestions: permissions.PermissionUpdate[]): string[] {
+  let contents: string[] = []
+  for (const update of suggestions) {
+    if (update.type != "addRules") {
+      continue
+    }
+    for (const rule of update.rules) {
+      const content = rule.ruleContent ?? ""
+      if (rule.toolName == SHELL_TOOL_NAME && content != "") {
+        contents.push(content)
+      }
+    }
+  }
+  return contents
+}
+
+function seedEditablePrefix(command: string, suggestions: permissions.PermissionUpdate[], reasonType: string): Seed {
+  let raw: string | null = null
+  if (reasonType == "subcommandResults") {
+    const contents = suggestedBashRuleContents(suggestions)
+    raw = contents.length == 1 ? contents[0] : null
+  } else {
+    const prefix = commandPrefix.suggestedCommandPrefix(command)
+    if (prefix != null) {
+      raw = `${prefix} *`
+    } else if (!command.includes("*")) {
+      raw = command
+    }
+  }
+  if (raw == null) {
+    return { prefix: null, hadWildcard: false }
+  }
+  return raw.endsWith(" *") ? { prefix: raw.slice(0, raw.length - 2), hadWildcard: true } : { prefix: raw, hadWildcard: false }
+}
+
+function editableCanRepresent(suggestions: permissions.PermissionUpdate[]): bool {
+  return suggestions.some(update => update.type == "addRules" && update.rules.some(rule => rule.toolName == SHELL_TOOL_NAME && (rule.ruleContent ?? "").trim() != ""))
+    && suggestions.every(update => update.type == "addRules" && update.rules.every(rule => rule.toolName == SHELL_TOOL_NAME))
+}
+
 function start(ask: Ask): State {
-  return { ask, prompt: PermissionPrompt.start() }
+  const facts = ask.shell
+  if (facts == null || facts.suggestions.length == 0) {
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false }
+  }
+  const seed = seedEditablePrefix(ask.text, facts.suggestions, facts.reasonType)
+  const prefix = seed.prefix
+  const canEdit = prefix != null && editableCanRepresent(facts.suggestions) && (facts.reasonType != "subcommandResults" || suggestedBashRuleContents(facts.suggestions).length <= 1)
+  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard }
 }
 
 function consentBodyBudget(termRows: int): int {
   return max(CONSENT_BODY_MIN_ROWS, termRows - CONSENT_CHROME_ROWS)
 }
 
-function options(ask: Ask): PermissionPrompt.Option[] {
+function options(s: State): PermissionPrompt.Option[] {
+  const ask = s.ask
+  const facts = ask.shell
   let list: PermissionPrompt.Option[] = [{ value: "yes", label: "Yes", feedback: "accept" }]
+  if (facts != null && s.canEdit) {
+    list.push({ value: "yes-edited-prefix", label: shellAskParts.editedRuleLabel(s.hadWildcard), feedback: "", placeholder: "npm run *" })
+  } else if (facts != null && facts.suggestLabel != "") {
+    list.push({ value: "yes-apply-suggestions", label: facts.suggestLabel, feedback: "" })
+  }
   if (ask.kind == "fallback" && ask.alwaysName != "") {
     list.push({ value: "yes-dont-ask-again", label: `Yes, and don't ask again for ${style.paint(ask.alwaysName, { ...style.plain(), bold: true })} in this project`, feedback: "" })
   }
@@ -42,13 +112,32 @@ function options(ask: Ask): PermissionPrompt.Option[] {
   return list
 }
 
-function press(s: State, key: keys.Key, columns: int): Pressed {
-  const pressed = PermissionPrompt.press(s.prompt, options(s.ask), key, "no", PermissionDialog.contentWidth(columns))
-  const next: State = { ask: s.ask, prompt: pressed.state }
-  if (pressed.chosen == "") {
-    return { state: next, answer: null }
+function editedRules(s: State, typed: string): permissions.PermissionUpdate[] {
+  const trimmed = typed.trim()
+  if (trimmed == "") {
+    return []
   }
-  return { state: next, answer: { outcome: pressed.chosen == "yes" ? "allow" : pressed.chosen == "yes-dont-ask-again" ? "allow-always" : "deny", feedback: pressed.feedback } }
+  return [{ type: "addRules", rules: [{ toolName: SHELL_TOOL_NAME, ruleContent: s.hadWildcard && !trimmed.includes("*") ? `${trimmed} *` : trimmed }], behavior: "allow", destination: "localSettings" }]
+}
+
+function press(s: State, key: keys.Key, columns: int): Pressed {
+  const pressed = PermissionPrompt.press(s.prompt, options(s), key, "no", PermissionDialog.contentWidth(columns))
+  const next: State = { ...s, prompt: pressed.state }
+  const facts = s.ask.shell
+  switch (pressed.chosen) {
+    case "":
+      return { state: next, answer: null }
+    case "yes":
+      return { state: next, answer: { outcome: "allow", feedback: pressed.feedback } }
+    case "yes-apply-suggestions":
+      return { state: next, answer: { outcome: "allow", feedback: "", rules: facts == null ? [] : facts.suggestions } }
+    case "yes-edited-prefix":
+      return { state: next, answer: { outcome: "allow", feedback: "", rules: editedRules(s, pressed.feedback) } }
+    case "yes-dont-ask-again":
+      return { state: next, answer: { outcome: "allow-always", feedback: "" } }
+    default:
+      return { state: next, answer: { outcome: "deny", feedback: pressed.feedback } }
+  }
 }
 
 function ConsentBodyText(text: string, tail: string, width: int, termRows: int): string[] {
@@ -87,13 +176,14 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
   const t = useMercuryTokens.tokens()
   const ask = s.ask
   const width = PermissionDialog.contentWidth(columns)
-  const choices = options(ask)
+  const choices = options(s)
   const reason: string[] = ask.reason == "" ? [] : wrap.lines(ask.reason, width)
   if (ask.kind == "shell") {
     const body = [
       ...ConsentBodyText(ask.text, " (the whole command runs)", width, termRows),
       ...dimmed(ask.description, width),
       ...dimmed(ask.folder == "" ? "" : `in ${ask.folder}`, width),
+      ...(ask.shell == null || ask.shell.warning == "" ? [] : wrap.lines(ask.shell.warning, width).map(row => color.paint(row, useMercuryTokens.theme().warning))),
       ...reason,
       style.paint(PermissionPrompt.QUESTION, { ...style.plain(), bold: true }),
       ...PermissionPrompt.rows(s.prompt, choices, width, t)

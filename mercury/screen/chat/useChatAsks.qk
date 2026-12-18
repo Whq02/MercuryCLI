@@ -67,7 +67,7 @@ function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses clock {
   return { outcome: "deny", feedback: "" }
 }
 
-function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask {
+function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses files, shell, random {
   const projected = ask.ask
   const shell = ask.toolName == "Bash" || ask.toolName == "Monitor"
   const command = wirecore.text(projected.input, "command")
@@ -83,6 +83,8 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask {
     folder: projected.cwd ?? "",
     crewmate: "",
     reason: projected.decisionReason ?? "",
-    alwaysName: shell ? "" : ask.toolName
+    alwaysName: shell ? "" : ask.toolName,
+    input: projected.input,
+    shell: shell ? PermissionRequest.shellFacts(command, projected.suggestions ?? [], wirecore.text(projected.decisionReasonDetail, "type"), filesCwd.getOriginalCwd()) : null
   }
 }
