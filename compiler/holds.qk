@@ -53,7 +53,7 @@ function taken(mut p: schema.Piece) {
 function keep(t: schema.Tree, mut p: schema.Piece, id: int) {
   if (fresh.owned(t, id)) {
     taken(p)
-  } else if (typekey.heap(t.nodes[id].ty)) {
+  } else if (typekey.heap(t.nodes[id].ty) || fresh.boxed(t, id)) {
     ilist.call(p, GAIN, 1)
   }
 }
@@ -83,23 +83,14 @@ function enter(mut p: schema.Piece) {
   p.ops.push(tag(ENTER))
 }
 
-function lower(t: schema.Tree, mut functions: schema.Piece[]): string {
+function lower(mut functions: schema.Piece[]): string {
   for (let i = 0; i < functions.length; i += 1) {
-    if (tagged(functions[i])) {
-      let p = functions[i]
-      if (t.spawning) {
-        p = bare(p)
-      } else {
-        const issue = piece(p)
-        if (issue != "") {
-          return issue
-        }
-      }
-      functions[i] = p
+    let p = functions[i]
+    const issue = piece(p)
+    if (issue != "") {
+      return issue
     }
-    if (functions[i].name == "main.main" && !t.spawning) {
-      functions[i] = counting(functions[i])
-    }
+    functions[i] = p.name == "main.main" ? counting(p) : p
   }
   return ""
 }
@@ -351,6 +342,10 @@ function walk(p: schema.Piece): Walk {
     const word = p.ops[i]
     const code = word & 127
     const n = ilist.value(p, word)
+    if (!open && code != opcode.LABEL) {
+      tagged = 0
+      continue
+    }
     if (code == opcode.HOLD) {
       tagged = mark(w, i, n)
       continue

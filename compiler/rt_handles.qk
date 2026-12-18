@@ -141,7 +141,7 @@ function keepJob(h: int, job: int, tag: int): int {
   const token = (load(at) & 0x3fffffffffffffff) | 0x4000000000000000
   store(at, token)
   store(at + 8, tag)
-  store(at + 16, job)
+  store(at + 16, rt_share.gain(job))
   return token
 }
 
