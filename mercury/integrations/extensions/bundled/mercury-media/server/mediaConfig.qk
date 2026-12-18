@@ -221,3 +221,92 @@ function mergedConfig(root: string, patch: Map<string, json.Value>): Map<string,
   writeJson(joined(root, "config.json"), { kind: "map", map: next })
   return next
 }
+
+function alive(pid: int | null): bool uses shell {
+  return pid != null && pid > 0 && shell.alive(pid)
+}
+
+function enginePath(root: string): string uses files {
+  return joined(joined(root, "run"), "engines.json")
+}
+
+function pidOf(record: json.Value, key: string): int | null {
+  const value = wirecore.at(record, key)
+  return value != null && value.kind == "int" ? value : null
+}
+
+function engineRecords(root: string): Map<string, json.Value> uses files, shell fails mediaSettings.MediaFailed {
+  const records = readJson(enginePath(root))
+  let out: Map<string, json.Value> = new Map()
+  if (records != null && records.kind == "map") {
+    for (const [kind, record] of records.map) {
+      if (alive(pidOf(record, "pid"))) {
+        out.set(kind, record)
+      }
+    }
+  }
+  return out
+}
+
+function engineRecord(root: string, kind: string): json.Value uses files, shell fails mediaSettings.MediaFailed {
+  return engineRecords(root).get(kind)
+}
+
+function releaseLease(lease: int | null) uses files {
+  if (lease != null) {
+    files.unlock(lease)
+  }
+}
+
+function setEngine(root: string, kind: string, record: json.Value, expectedPid: int | null) uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const lease = takeLease(root, "records", true)
+  const outcome = catch storedEngine(root, kind, record, expectedPid)
+  releaseLease(lease)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+}
+
+function storedEngine(root: string, kind: string, record: json.Value, expectedPid: int | null) uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const stored = readJson(enginePath(root))
+  let records: Map<string, json.Value> = stored != null && stored.kind == "map" ? stored.map : new Map()
+  if (expectedPid != null && pidOf(records.get(kind), "pid") != expectedPid) {
+    return
+  }
+  if (record != null) {
+    records.set(kind, record)
+  } else {
+    records.delete(kind)
+  }
+  writeJson(enginePath(root), { kind: "map", map: records })
+}
+
+function updateEngine(root: string, fields: Map<string, json.Value>, dropped: string[], kind: string, expectedPid: int | null) uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const lease = takeLease(root, "records", true)
+  const outcome = catch updatedEngine(root, fields, dropped, kind, expectedPid)
+  releaseLease(lease)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+}
+
+function updatedEngine(root: string, fields: Map<string, json.Value>, dropped: string[], kind: string, expectedPid: int | null) uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const stored = readJson(enginePath(root))
+  let records: Map<string, json.Value> = stored != null && stored.kind == "map" ? stored.map : new Map()
+  const record = records.get(kind)
+  const pid = pidOf(record, "pid")
+  if (record == null || record.kind != "map" || !alive(pid) || (expectedPid != null && pid != expectedPid)) {
+    return
+  }
+  let next: Map<string, json.Value> = new Map()
+  for (const [key, value] of record.map) {
+    if (!dropped.includes(key)) {
+      next.set(key, value)
+    }
+  }
+  for (const [key, value] of fields) {
+    next.set(key, value)
+  }
+  records.set(kind, { kind: "map", map: next })
+  writeJson(enginePath(root), { kind: "map", map: records })
+}
