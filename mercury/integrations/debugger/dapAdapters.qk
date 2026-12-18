@@ -171,7 +171,7 @@ function mercuryDapEnabled(): bool uses shell {
 function debugpyVendorRoot(): string | null uses files, shell {
   const pin = flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? ""
   if (pin == "") {
-    return null
+    return optionalAdapters.installedOptionalRoot("debugpy")
   }
   try {
     files.stat(`${pin}/debugpy/adapter/__main__.py`)
@@ -189,12 +189,12 @@ door function probedPython(cwd: string, memoed: bool): Python uses files, shell 
   const pin = flagRegistry.flagEnv("MERCURY_PYTHON") ?? ""
   const vendorPin = flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? ""
   const candidates = pythonCandidates(cwd)
-  const key = `${pin}\t${vendorPin}\t${candidates.join(",")}`
+  const vendor = debugpyVendorRoot() ?? ""
+  const key = `${pin}\t${vendorPin}\t${vendor}\t${candidates.join(",")}`
   const memo = pythonMemo
   if (memo != null && (memo.ok || memoed) && key == pythonKey) {
     return memo
   }
-  const vendor = debugpyVendorRoot() ?? ""
   let failures: string[] = []
   let result: Python | null = null
   for (const interpreter of candidates) {

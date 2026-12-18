@@ -54,8 +54,8 @@ src/integrations/debugger/dapTerminal.ts -> mercury/integrations/debugger/dapTer
 src/integrations/debugger/client/adapters.ts -> mercury/integrations/debugger/dapAdapters.qk
 src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the php and bash adapters run under the node on PATH)
 src/integrations/debugger/client/probes.ts -> mercury/integrations/debugger/dapAdapters.qk (folded)
-src/integrations/debugger/debugpyResolver.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; no debugpy ships inside quicksilver, so only an installed one or MERCURY_DEBUGPY_VENDOR_DIR)
-src/integrations/debugger/jsDebugResolver.ts -> mercury/integrations/debugger/jsDebugResolver.qk
+src/integrations/debugger/debugpyResolver.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the bundled debugpy is today's pinned release, fetched with an install card at the first Debug launch that needs it)
+src/integrations/debugger/jsDebugResolver.ts -> mercury/integrations/debugger/jsDebugResolver.qk (the vendored js-debug is today's pinned release, fetched with an install card at the first Debug launch that needs it)
 src/integrations/skill-watch/skillChangeDetector.ts -> mercury/integrations/skills/loadSkillsDir.qk (folded)
 src/integrations/skill-watch/useSkillsChange.ts -> mercury/integrations/skills/loadSkillsDir.qk (folded)
 src/integrations/skill-search/skillDiscovery.ts -> not needed: an untyped alias nothing reads
@@ -279,7 +279,7 @@ src/integrations/mcp/elicitationHandler.ts -> mercury/integrations/mcp/elicitati
 src/integrations/mcp/elicitationValidation.ts -> mercury/integrations/mcp/elicitationValidation.qk (the natural-language date retry runs on the model target its caller gives)
 src/integrations/mcp/dateTimeParser.ts -> mercury/integrations/mcp/dateTimeParser.qk (asks the caller's model target through oneShotCompletion; today's asks the utility model, which waits for models/catalogue/utilityModel)
 src/integrations/mcp/client/urlElicitation.ts -> mercury/integrations/mcp/elicitationHandler.qk (folded: urlElicitations and askUrl, the URL elicitation a tool call's -32042 error asks for, retried up to three times)
-src/integrations/debugger/optionalAdapters.ts -> mercury/integrations/debugger/optionalAdapters.qk (the pins are today's dap-adapters lock; the pinned download, the zip unpack and the tree record it takes from a shared install script are written here)
+src/integrations/debugger/optionalAdapters.ts -> mercury/integrations/debugger/optionalAdapters.qk (the pins are today's dap-adapters, js-debug and debugpy locks; the pinned download, the zip and tar unpack and the tree record it takes from a shared install script are written here)
 src/integrations/debugger/adapterInstallConsent.ts -> mercury/integrations/debugger/adapterInstallConsent.qk
 src/integrations/mcp/normalizeToolSchema.ts -> mercury/integrations/mcp/normalizeToolSchema.qk (wireSchema gives an MCP tool's schema in its road's lane, its local $refs inlined, where the offered tools are made; today's does it where the request's tool schemas are written)
 src/integrations/mcp/client/progress.ts -> mercury/integrations/mcp/client/mcpProgress.qk (a call's progress notices keep its idle watch alive; an open elicitation from its server pauses it)

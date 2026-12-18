@@ -10,6 +10,10 @@ function resolveJsDebugServer(): JsDebug | null uses files, shell {
       return null
     }
   }
+  const fetched = optionalAdapters.installedOptionalAdapter("js")
+  if (fetched != null) {
+    return { path: fetched, source: "vendored" }
+  }
   const home = shell.env("HOME") ?? ""
   const unpacked = `${home}/.js-debug/src/dapDebugServer.js`
   try {
@@ -21,5 +25,5 @@ function resolveJsDebugServer(): JsDebug | null uses files, shell {
 }
 
 function jsDebugSourceLabel(source: string): string {
-  return source == "env-override" ? "MERCURY_JS_DEBUG_DAP" : prompts.DAP_JS_USER_DIR
+  return source == "vendored" ? prompts.DAP_JS_VENDORED : source == "env-override" ? "MERCURY_JS_DEBUG_DAP" : prompts.DAP_JS_USER_DIR
 }
