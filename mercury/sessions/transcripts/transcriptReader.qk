@@ -18,6 +18,16 @@ type Past = {
   ledger: foldLedger.FoldLedger | null,
 }
 
+let toldDamaged: Set<string> = new Set()
+
+door function firstTelling(record: string): bool {
+  if (toldDamaged.has(record)) {
+    return false
+  }
+  toldDamaged.add(record)
+  return true
+}
+
 function empty(): Past {
   return {
     history: [],
@@ -92,11 +102,14 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
   let line = ""
   let today = false
   let at = 0
+  let damaged = false
   for (const each of text.split("\n")) {
+    const from = at
+    at += each.length + 1
     if (each != "") {
-      const value = json.parse(each) catch (e) {
-        chat.say(`record: ${record} is damaged`)
-        return null
+      const value = json.parse(each) catch {
+        damaged = true
+        continue
       }
       const rec = entryCodec.object(value) ?? new Map()
       const payload = entryCodec.object(rec.get("payload")) ?? new Map()
@@ -107,7 +120,7 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
       if (kind == "session-meta" && metaKind == "turn-start") {
         if (own != null) {
           read.begun = begun(own)
-          read.start = at
+          read.start = from
           read.turn = transcriptsFold.number(own.get("turn"))
           line = entryCodec.str(own.get("line"))
           today = false
@@ -135,7 +148,10 @@ function read(record: string): Read | null uses files, shell, screen, clock, ran
         }
       }
     }
-    at += each.length + 1
+  }
+  if (damaged && firstTelling(record)) {
+    const decoded = transcriptDecode.decodeTranscriptBuffer(text)
+    chat.say(decoded.refusal != "" ? `transcript refused on load: ${decoded.refusal} \u{2014} ${record} \u{b7} this session resumed WITHOUT its prior records (nothing was repaired)` : `transcript degraded on load: ${decoded.malformed.length} malformed, ${decoded.invalid.length} invalid of ${decoded.totalLines} line(s) \u{2014} ${record} \u{b7} the valid records loaded; nothing was repaired`)
   }
   return read
 }
