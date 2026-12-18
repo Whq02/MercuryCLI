@@ -12,6 +12,7 @@ type Part =
     text: string,
     failed: bool,
     images?: Picture[],
+    toolUseResult?: json.Value,
   }
   | { kind: "image", media: string, data: string }
 

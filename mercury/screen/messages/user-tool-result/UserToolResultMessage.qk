@@ -5,7 +5,7 @@ function UserToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Them
   if (result.failed) {
     return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result.text, verbose, tok, width)
   }
-  return UserToolSuccessMessage.UserToolSuccessMessage(tok, theme, call, result.text, verbose, isTranscriptMode, width)
+  return UserToolSuccessMessage.UserToolSuccessMessage(tok, theme, call, result, verbose, isTranscriptMode, width)
 }
 
 function isResultTruncated(call: dialog.Part, result: dialog.Part): bool {

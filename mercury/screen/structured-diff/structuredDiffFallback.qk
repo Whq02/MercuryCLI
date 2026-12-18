@@ -1,7 +1,5 @@
 const WORD_DIFF_MAX_CHANGED_PERCENT = 40
 
-type Hunk = { oldStart: int, newStart: int, lines: string[] }
-
 type LineObject = { code: string, kind: "add" | "remove" | "nochange", matched: int, lineNumber: int }
 
 type Cell = { text: string, emphasized: bool }
@@ -9,6 +7,9 @@ type Cell = { text: string, emphasized: bool }
 function transformLinesToObjects(lines: string[]): LineObject[] {
   let out: LineObject[] = []
   for (const line of lines) {
+    if (line.startsWith("\\")) {
+      continue
+    }
     if (line.startsWith("+")) {
       out.push({ code: line.slice(1), kind: "add", matched: -1, lineNumber: 0 })
     } else if (line.startsWith("-")) {
@@ -140,16 +141,13 @@ function ground(text: string, ink: int, bg: int, dim: bool): string {
   return style.paint(text, look)
 }
 
-function StructuredDiffFallback(theme: themeTheme.Theme, patch: Hunk, dim: bool, width: int): string[] {
+function StructuredDiffFallback(theme: themeTheme.Theme, patch: diff.StructuredPatchHunk, dim: bool, width: int): string[] {
   let lines = transformLinesToObjects(patch.lines)
   processAdjacentLines(lines)
   numberDiffLines(lines, patch.oldStart, patch.newStart)
-  let widest = 1
-  for (const line of lines) {
-    widest = max(widest, `${line.lineNumber}`.length)
-  }
-  const numberColumn = widest + 1
-  const contentWidth = max(1, width - numberColumn - 2)
+  const widest = `${max(1, max(patch.oldStart + patch.oldLines - 1, patch.newStart + patch.newLines - 1))}`.length
+  const gutterWidth = widest + 3
+  const contentWidth = max(1, width - gutterWidth)
   let rows: string[] = []
   for (const line of lines) {
     const isAdd = line.kind == "add"
@@ -157,7 +155,8 @@ function StructuredDiffFallback(theme: themeTheme.Theme, patch: Hunk, dim: bool,
     const sigil = isAdd ? "+" : isRemove ? "-" : " "
     const rowBg = isAdd ? (dim ? theme.diffAddedDimmed : theme.diffAdded) : isRemove ? (dim ? theme.diffRemovedDimmed : theme.diffRemoved) : -1
     const wordBg = isAdd ? theme.diffAddedWord : theme.diffRemovedWord
-    const numberText = `${glyphs.padStartTo(`${line.lineNumber}`, numberColumn - 1)} ${sigil}`
+    const sign = isAdd ? theme.success : isRemove ? theme.error : theme.text
+    const numberText = ` ${glyphs.padStartTo(`${line.lineNumber}`, widest)} ${sigil}`
     const cells = line.matched >= 0 && !dim ? wordCells(line, lines[line.matched]) : null
     let painted = ""
     if (cells == null) {
@@ -169,7 +168,7 @@ function StructuredDiffFallback(theme: themeTheme.Theme, patch: Hunk, dim: bool,
     }
     const found = wrap.flowed(painted, contentWidth)
     for (let k = 0; k < found.length; k += 1) {
-      const gutter = ground(k == 0 ? numberText : glyphs.padTo("", numberColumn + 1), theme.text, rowBg, line.kind == "nochange" || dim)
+      const gutter = ground(k == 0 ? numberText : glyphs.padTo("", gutterWidth), sign, rowBg, line.kind == "nochange" || dim)
       const fill = ground(glyphs.padTo("", max(0, contentWidth - wrap.width(found[k]))), theme.text, rowBg, false)
       rows.push(click.unselectable(gutter) + found[k] + fill)
     }

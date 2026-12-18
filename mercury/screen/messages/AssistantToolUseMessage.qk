@@ -44,7 +44,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   }
   let editMeta = ""
   if (showCompactMeta && call.name == "replace") {
-    const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(input))
+    const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(call, result))
     if (added > 0 || removed > 0) {
       editMeta = ThemedText.dimColor(" \u{b7} ") + color.paint(`+${added}`, tok.success) + ThemedText.dimColor("/") + color.paint(`-${removed}`, tok.failure)
     }
