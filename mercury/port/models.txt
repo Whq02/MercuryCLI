@@ -760,3 +760,4 @@ src/models/facts/modelNames.ts -> mercury/models/facts/modelNames.qk (engineMode
 src/models/facts/pinnedModelIds.ts -> mercury/models/facts/pinnedModelIds.qk
 src/models/facts/familyWords.ts -> mercury/models/facts/familyWords.qk
 src/models/catalogue/bareFamilyWords.ts -> mercury/models/catalogue/bareFamilyWords.qk (a family is a { word, route } record and its rows, state and pins are functions of it; engineModel reads the held head row without doors, through heldHeadId)
+src/models/hosting/bankPull.ts -> mercury/models/hosting/bankPull.qk (native: each file is pulled from Hugging Face with network.resume a piece at a time, so a stop lands between pieces and a part file goes on where it stopped, in place of today's hf CLI in a python venv; bank.ts's bankDownloadPlan with it)
