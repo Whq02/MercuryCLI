@@ -3,7 +3,7 @@ type TerminalGround = { state: "painted" | "original" | "unknown", color: int }
 let painted = false
 let paintedSpec = 0
 
-function oasisBgEnabled(theme: string): bool uses screen, shell {
+function oasisBgAllowed(): bool uses screen, shell {
   if (!flagRegistry.flagEnabled("MERCURY_OASIS_BG")) {
     return false
   }
@@ -11,10 +11,11 @@ function oasisBgEnabled(theme: string): bool uses screen, shell {
     return false
   }
   const term = shell.env("TERM") ?? ""
-  if (term == "dumb" || term == "linux") {
-    return false
-  }
-  return mercuryTokens.isDarkThemeFamily(theme)
+  return term != "dumb" && term != "linux"
+}
+
+function oasisBgEnabled(theme: string): bool uses screen, shell {
+  return oasisBgAllowed() && mercuryTokens.isDarkThemeFamily(theme)
 }
 
 function shouldHonorNoColor(): bool uses shell {
@@ -61,9 +62,24 @@ door function terminalGround(): TerminalGround {
   return painted ? { state: "painted", color: paintedSpec } : { state: "unknown", color: 0 }
 }
 
+let allowed = false
+
+door function noteAllowed(on: bool) {
+  allowed = on
+}
+
+door function isAllowed(): bool {
+  return allowed
+}
+
 function syncOasisBgToTheme(theme: string) uses screen, shell {
+  noteAllowed(oasisBgAllowed())
+  syncPainted(theme)
+}
+
+function syncPainted(theme: string) uses screen {
   if (mercuryTokens.isDarkThemeFamily(theme)) {
-    if (!oasisBgEnabled(theme)) {
+    if (!isAllowed()) {
       return
     }
     const spec = mercuryPalette.groundFamilyFor(theme).NIGHT
