@@ -1,3 +1,12 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "permissions/rules/capabilityGate" }
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const arg = args.trim()
+  if (arg == "") {
+    return processSlashCommand.said("kill", args, `${shared.formatKills()}\n\nUsage: \`/kill <tool>\` (all agents) or \`/kill <agent>:<tool>\` \u{b7} restore with \`/unkill\`.`, true, chatting)
+  }
+  const token = shared.parseKillToken(arg)
+  if (token.toolName == "") {
+    return processSlashCommand.said("kill", args, "Usage: `/kill <tool>` or `/kill <agent>:<tool>`", false, chatting)
+  }
+  capabilityGate.killCapability(token.agentType, token.toolName)
+  return processSlashCommand.said("kill", args, `Killed \`${token.toolName}\` for ${shared.scopeLabel(token.agentType)} this session \u{2014} it will be refused at the gate. Restore with \`/unkill ${arg}\`.`, false, chatting)
 }

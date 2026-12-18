@@ -1,0 +1,25 @@
+type KillToken = { agentType: string, toolName: string }
+
+function parseKillToken(token: string): KillToken {
+  const trimmed = token.trim()
+  const sep = trimmed.indexOf(":")
+  if (sep < 0) {
+    return { agentType: capabilityGate.ALL_AGENTS, toolName: trimmed }
+  }
+  const agent = trimmed.slice(0, sep).trim()
+  return { agentType: agent == "" ? capabilityGate.ALL_AGENTS : agent, toolName: trimmed.slice(sep + 1).trim() }
+}
+
+function scopeLabel(agentType: string): string {
+  return agentType == capabilityGate.ALL_AGENTS ? "all agents" : `agent ${agentType}`
+}
+
+function formatKills(): string {
+  let lines: string[] = []
+  for (const [agent, tools] of capabilityGate.listCapabilityKills()) {
+    for (const tool of tools) {
+      lines.push(`  - \`${tool}\` \u{b7} ${scopeLabel(agent)}`)
+    }
+  }
+  return lines.length > 0 ? `Capabilities killed this session:\n${lines.join("\n")}` : "No capabilities killed this session."
+}

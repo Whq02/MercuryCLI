@@ -1,3 +1,59 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "daemon/switchboard-capacity/capacityCheck" }
+function parseSeatsArg(input: string): int | null {
+  const s = input.trim().toLowerCase()
+  if (s == "auto" || s == "reset" || s == "unset" || s == "default") {
+    return 0
+  }
+  if (s == "") {
+    return null
+  }
+  for (let i = 0; i < s.length; i += 1) {
+    if (s[i] < "0" || s[i] > "9") {
+      return null
+    }
+  }
+  const n = parseInt(s, 10)
+  return n != null && n >= 1 ? n : null
+}
+
+function inputsClause(facts: capacityCheck.SeatCeilingFacts): string {
+  const at = facts.readingSentence.indexOf(" (")
+  return at < 0 ? "" : facts.readingSentence.slice(at)
+}
+
+function seatsStatus(): string uses files, shell, clock {
+  const facts = capacityCheck.seatCeilingFacts()
+  const head = facts.source == "machine" ? `Seats: ${capacityCheck.seatCeilingValueWords(facts)}${inputsClause(facts)}` : `Seats: ${capacityCheck.seatCeilingValueWords(facts)} \u{2014} ${facts.readingSentence}`
+  let lines = [head]
+  const warning = capacityCheck.seatCostWarning(facts)
+  if (warning != null) {
+    lines.push(`Note: ${warning}.`)
+  }
+  lines.push("Sessions and crewmates share this ceiling. A seat is held only while a model call is in flight; calls past the ceiling wait and show their state on the row.")
+  lines.push(`/seats N sets the ceiling (a whole number, no upper clamp; above the reading each seat may cost a runner process of about ${Math.round(capacityCheck.SEAT_COST_BYTES.runner / 1048576)} MB) \u{b7} /seats auto returns to the machine's reading \u{b7} the same setting is the Seats row of the Boot Menu and of /config.`)
+  return lines.join("\n")
+}
+
+function applySeats(arg: string): string uses files, shell, clock {
+  if (arg.trim() == "") {
+    return seatsStatus()
+  }
+  const parsed = parseSeatsArg(arg)
+  if (parsed == null) {
+    return `/seats takes a whole number of 1 or more, or auto \u{2014} e.g. /seats 8 \u{b7} /seats auto. Doors: ${capacityCheck.SEAT_DOORS}.`
+  }
+  if (parsed == 0) {
+    const facts = capacityCheck.setOperatorSeats(null)
+    return `Seats follow ${capacityCheck.seatSourceWords(facts.source)} again: ${facts.seats}${facts.source == "machine" ? inputsClause(facts) : ` \u{2014} ${facts.readingSentence}`}. Applies to the next admission at once.`
+  }
+  const facts = capacityCheck.setOperatorSeats(parsed)
+  let lines = [`Seats set to ${facts.seats} \u{b7} set by you \u{2014} applies to the next admission at once (the daemon on its next spawn).`]
+  const warning = capacityCheck.seatCostWarning(facts)
+  if (warning != null) {
+    lines.push(`Note: ${warning}.`)
+  }
+  return lines.join("\n")
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  return processSlashCommand.said("seats", args, applySeats(args), false, chatting)
 }

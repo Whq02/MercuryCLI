@@ -60,8 +60,8 @@ src/commands/jev/jev.tsx -> mercury/commands/jev/jevCommand.qk (NotYet inside)
 src/commands/keysetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/keysetup/keysetup.tsx -> mercury/commands/keysetup/keysetupCommand.qk (NotYet inside)
 src/commands/kill/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/kill/kill.ts -> mercury/commands/kill/killCommand.qk (NotYet inside)
-src/commands/kill/unkill.ts -> mercury/commands/kill/unkillCommand.qk (NotYet inside)
+src/commands/kill/kill.ts -> mercury/commands/kill/killCommand.qk
+src/commands/kill/unkill.ts -> mercury/commands/kill/unkillCommand.qk
 src/commands/llmhost/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/llmhost/llmhost.tsx -> mercury/commands/llmhost/llmhostCommand.qk (NotYet inside)
 src/commands/localsetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -92,7 +92,7 @@ src/commands/samples/index.ts -> mercury/commands/catalogue/commandList.qk (fold
 src/commands/samples/samples.tsx -> mercury/commands/samples/samplesCommand.qk (NotYet inside)
 src/commands/saturn/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/saturn/saturn.tsx -> mercury/commands/saturn/saturnCommand.qk (NotYet inside)
-src/commands/seats/applySeats.ts -> mercury/commands/seats/seatsCommand.qk (NotYet inside)
+src/commands/seats/applySeats.ts -> mercury/commands/seats/seatsCommand.qk
 src/commands/seats/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/sessions/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/sessions/sessions.tsx -> mercury/commands/sessions/sessionsCommand.qk (NotYet inside)
@@ -138,3 +138,4 @@ src/commands/health/health.tsx -> mercury/commands/health/healthCommand.qk
 src/commands/health/HealthCertificate.tsx -> mercury/commands/health/healthCommand.qk (NotYet inside: the f fix card waits for platform/health/healthFix, the live progress line for a report that streams)
 src/commands/health/certificate/healthCertificateView.tsx -> mercury/commands/health/healthCommand.qk (folded)
 src/commands/health/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/kill/shared.ts -> mercury/commands/kill/shared.qk
