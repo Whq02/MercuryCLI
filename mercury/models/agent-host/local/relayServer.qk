@@ -40,6 +40,8 @@ const ROOM_BEAT_MS = 50
 
 const SEND_WITHIN_MS = 30000
 
+const BOARD_BODY_LIMIT_BYTES = 65536
+
 const NDJSON_HEAD = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
 
 let relays: Map<int, Relay> = new Map()
@@ -257,14 +259,14 @@ door function settledTokens(): int[] {
   return out
 }
 
-door function spawnAccept(id: int, listening: int) uses files, shell, screen, network, clock, random, secrets {
+door function spawnAccept(id: int, listening: int, board: cloudDoor.CloudDoor | null) uses files, shell, screen, network, clock, random, secrets {
   lastServed += 1
-  serving.set(lastServed, jobs.kept(spawn accepting(id, listening)))
+  serving.set(lastServed, jobs.kept(spawn accepting(id, listening, board)))
 }
 
-door function spawnConnection(id: int, fd: int) uses files, shell, screen, network, clock, random, secrets {
+door function spawnConnection(id: int, fd: int, board: cloudDoor.CloudDoor | null) uses files, shell, screen, network, clock, random, secrets {
   lastServed += 1
-  serving.set(lastServed, jobs.kept(spawn connection(id, fd, lastServed)))
+  serving.set(lastServed, jobs.kept(spawn connection(id, fd, lastServed, board)))
 }
 
 door function reaped(token: int) uses files, shell, screen, network, clock, random, secrets {
@@ -278,7 +280,7 @@ door function reaped(token: int) uses files, shell, screen, network, clock, rand
   }
 }
 
-function startModelRelay(policy: RelayPolicy, opening: RelayLedger) : ModelRelay uses files, shell, screen, network, clock, random, secrets fails RelayStartFailed {
+function startModelRelay(policy: RelayPolicy, opening: RelayLedger, board: cloudDoor.CloudDoor | null): ModelRelay uses files, shell, screen, network, clock, random, secrets fails RelayStartFailed {
   if (policy.maxInFlight < 1) {
     fail RelayStartFailed { message: "A model relay needs room for one call in flight." }
   }
@@ -302,7 +304,7 @@ function startModelRelay(policy: RelayPolicy, opening: RelayLedger) : ModelRelay
     fail RelayStartFailed { message: `The model relay could not listen at ${socket}.` }
   }
   const id = keepRelay({ policy, wanted: hash.sha256Hex(`Bearer ${policy.capability}`), bodyLimitBytes, folder, socket, listener: listening, running: true, inFlight: 0, calls: opening.calls, spentUsd: opening.spentUsd, callsWaiting: 0, holds: new Map(), counted: new Map() })
-  spawnAccept(id, listening)
+  spawnAccept(id, listening, board)
   return { id, socket, bodyLimitBytes }
 }
 
@@ -319,10 +321,10 @@ function closeModelRelay(relay: ModelRelay) uses files, network {
   }
 }
 
-function accepting(id: int, listening: int): int uses files, shell, screen, network, clock, random, secrets {
+function accepting(id: int, listening: int, board: cloudDoor.CloudDoor | null): int uses files, shell, screen, network, clock, random, secrets {
   while (true) {
     try {
-      spawnConnection(id, network.accept(listening, ACCEPT_BEAT_MS))
+      spawnConnection(id, network.accept(listening, ACCEPT_BEAT_MS), board)
     } catch (e: network.TimedOut) {
     } catch (e: network.Closed) {
       break
@@ -350,16 +352,16 @@ function refused(fd: int, status: int, words: string) uses network, clock {
   listener.written(fd, { status, headers: [["Content-Type", "application/json"], ["Content-Length", `${body.bytes().length}`], ["Connection", "close"]], body, close: true }, "POST", clock.now())
 }
 
-function connection(id: int, fd: int, served: int): int uses files, shell, screen, network, clock, random, secrets {
+function connection(id: int, fd: int, served: int, board: cloudDoor.CloudDoor | null): int uses files, shell, screen, network, clock, random, secrets {
   const relay = relayOf(id)
   if (relay != null) {
     let w = listener.wire(fd)
-    const read = listener.readRequest(w, READ_IDLE_MS, relay.bodyLimitBytes)
+    const read = listener.readRequest(w, READ_IDLE_MS, Math.max(relay.bodyLimitBytes, BOARD_BODY_LIMIT_BYTES))
     if (read.kind == "bad") {
       refused(fd, read.status, "This relay could not read the request.")
     } else if (read.kind == "request") {
       try {
-        answer(id, relay, fd, read.request)
+        answer(id, relay, fd, read.request, board)
       } catch (e: Refusal) {
         refused(fd, e.status, e.words)
       }
@@ -370,11 +372,21 @@ function connection(id: int, fd: int, served: int): int uses files, shell, scree
   return served
 }
 
-function answer(id: int, relay: Relay, fd: int, r: listener.Request) uses files, shell, screen, network, clock, random, secrets fails Refusal {
+function answer(id: int, relay: Relay, fd: int, r: listener.Request, board: cloudDoor.CloudDoor | null) uses files, shell, screen, network, clock, random, secrets fails Refusal {
   if (!sameDigest(hash.sha256Hex(listener.one(r, "authorization") ?? ""), relay.wanted)) {
     fail Refusal { status: 401, words: "This relay does not know the caller." }
   }
-  if (r.method != "POST" || listener.pathOf(r.target) != relayWire.RELAY_CALL_PATH) {
+  const path = listener.pathOf(r.target)
+  if (board != null && r.method == "POST" && (path == relayWire.RELAY_BOARD_POST_PATH || path == relayWire.RELAY_BOARD_READ_PATH)) {
+    if (r.oversize || r.body.bytes().length > BOARD_BODY_LIMIT_BYTES) {
+      fail Refusal { status: 413, words: `The request passed ${BOARD_BODY_LIMIT_BYTES} bytes, the most a provider of this runner\u{2019}s models accepts.` }
+    }
+    const outcome = path == relayWire.RELAY_BOARD_POST_PATH ? cloudDoor.postResultJson(cloudDoor.post(board, r.body)) : cloudDoor.readResultJson(cloudDoor.read(board, r.body))
+    const body = json.stringify(outcome)
+    listener.written(fd, { status: 200, headers: [["Content-Type", "application/json"], ["Cache-Control", "no-store"], ["Content-Length", `${body.bytes().length}`], ["Connection", "close"]], body, close: true }, "POST", clock.now())
+    return
+  }
+  if (r.method != "POST" || path != relayWire.RELAY_CALL_PATH) {
     fail Refusal { status: 404, words: "This relay answers model calls only." }
   }
   while (!takeSlot(id)) {
@@ -401,7 +413,7 @@ function admit(id: int, relay: Relay, serial: int, r: listener.Request): Admitte
   }
   let asked = false
   try {
-    if (r.oversize) {
+    if (r.oversize || r.body.bytes().length > relay.bodyLimitBytes) {
       const declared = int(listener.one(r, "content-length") ?? "") ?? 0
       fail Refusal { status: 413, words: declared > relay.bodyLimitBytes ? `The request is ${declared} bytes; this relay takes at most ${relay.bodyLimitBytes}, the most a provider of this runner\u{2019}s models accepts.` : `The request passed ${relay.bodyLimitBytes} bytes, the most a provider of this runner\u{2019}s models accepts.` }
     }
