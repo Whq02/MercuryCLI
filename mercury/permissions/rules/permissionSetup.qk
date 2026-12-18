@@ -219,8 +219,8 @@ function validateModeEntry(mode: permissionMode.PermissionMode, context: permiss
 }
 
 function guardrailsFlag(name: string): bool uses files, shell {
-  const guardrails = settings.getInitialSettings().guardrails
-  return guardrails != null && guardrails[name] == true
+  const flag = wirecore.at(wirecore.at(settings.getInitialSettings(), "guardrails"), name)
+  return flag != null && flag.kind == "bool" && flag.bool
 }
 
 function isFlowDisabledBySettings(): bool uses files, shell {

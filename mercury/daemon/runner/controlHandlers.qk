@@ -138,7 +138,7 @@ function resolvePermissionModeTransition(mode: string, from: string, bypassAvail
       return "Cannot set permission mode to sovereign because the session was not launched with --sovereign"
     }
   }
-  if (mode == "flow" && from != "flow" && !getNextPermissionMode.canCycleToFlow()) {
+  if (mode == "flow" && from != "flow" && !permissionSetup.isFlowGateEnabled()) {
     return "Flow is not available."
   }
   return ""

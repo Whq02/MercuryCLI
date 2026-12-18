@@ -163,7 +163,6 @@ function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions
 }
 
 function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random {
-  followShownMode()
   const call: wrapper.Call = { tool: permissionToolOf(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat, agentType: use.seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(use.seat) }
   const decided = decisionDoor.hasPermissionsToUseTool(call, permissionDoor.toolPermissionContext)
   if (decided.behavior != "ask") {

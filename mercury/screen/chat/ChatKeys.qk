@@ -259,7 +259,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       case "shellComplete":
         s.completing = { input: pressed.text, at: s.state.composer.input.at }
       case "cycleMode":
-        s.state.permissionMode = getNextPermissionMode.cyclePermissionMode(s.state.permissionMode, s.state.sovereignAvailable)
+        s.state.permissionMode = getNextPermissionMode.getNextPermissionMode(s.state.permissionMode, s.state.sovereignAvailable, s.state.flowAvailable)
       case "transcript":
         let flipped = s.state
         useChatSearch.toggle(flipped)
