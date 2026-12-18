@@ -128,7 +128,7 @@ function terminateHostResource(client: hostVendors.HostVendor, pod: runpod.HostP
     }
   } else {
     const label = client.label
-    hostVendors.terminate(client, pod.id)
+    hostVendors.terminate(client, pod.id, readOnly)
     const listed = catch listedPods(client, readOnly)
     if (!listed.ok) {
       if (readOnly != null) {

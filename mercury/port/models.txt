@@ -575,3 +575,4 @@ src/models/sign-in/slot/road.ts -> mercury/models/sign-in/slot/slotRoad.qk (the 
 src/models/sign-in/slot/factory-droid/turn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidTurn.qk
 src/models/sign-in/slot/feed.ts -> mercury/models/sign-in/slot/slotFeed.qk
 src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside: the door's reads, keys and connect, renting (vendor, budget, models, shapes, tuned confirm, key, create, setup record), Machines I'm paying for and the machine controls (logs, resume, stop, terminate) are here; the read-failure rows, the SSH box, the stock watch, Vast.ai renting and choosing the weights wait)
+src/models/hosting/vendors/lambda.ts -> mercury/models/hosting/vendors/lambda.qk (whole; the API base is cloud.lambda.com/api/v1 as the live docs at docs.lambda.com/api/cloud give it; seen renting on a stand-in)
