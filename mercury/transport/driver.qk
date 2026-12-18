@@ -31,7 +31,8 @@ type Stream = {
   duowire: duowire.Stream,
   dump: wireDumpReader.WireReader | null,
   again: Again | null,
-  via: int
+  via: int,
+  tally: streamCutForensics.Tally
 }
 
 type Again = { headers: Map<string, string>, payload: string, limitMs: int, rest: string[] }
@@ -91,7 +92,8 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     duowire: duowire.start(),
     dump: null,
     again: null,
-    via: 0
+    via: 0,
+    tally: streamCutForensics.opened(clock.now(), 0)
   }
   let request = r
   request.model = target.model
@@ -187,6 +189,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     slotHeaders = turned.headers
   }
   const payload = target.wire == "connectwire" ? connectwire.frame(body, sender) : body
+  s.tally = streamCutForensics.opened(clock.now(), payload.bytes().length)
   s.dump = wireDumpReader.openReader(target, r, local ? target.path : at.path, body, clock.now())
   if (target.wire == "duowire") {
     let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local)
@@ -315,6 +318,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   if (!s.head && p.status != "") {
     s.head = true
     s.headers = p.headers
+    s.tally.headersAtMs = clock.now()
     let tapped = s.dump
     if (tapped != null) {
       wireDumpReader.headed(tapped, p.code, p.headers.get("content-type") ?? p.media, clock.now())
@@ -337,6 +341,10 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     }
   }
   s.events += p.messages.length
+  if (p.body.length > 0) {
+    s.tally.bytes += p.body.length
+    s.tally.lastByteAtMs = clock.now()
+  }
   if (s.head && !s.heard && s.size < 0 && (p.body.length > 0 || p.messages.length > 0)) {
     s.heard = true
     quieten(s, s.idleMs)
@@ -345,6 +353,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     return []
   }
   let out = deliver(s, p)
+  streamCutForensics.heard(s.tally, out)
   if (p.done && !s.done) {
     s.done = true
     if (p.error != "") {
@@ -352,7 +361,10 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
       const silent = p.fault == "timeout"
       const code = !silent ? "read-failed" : s.heard ? "idle-timeout" : "silent-after-headers"
       const unreached = wirefault.transport(p.error)
-      const fault: dialog.Fault = s.head ? { ...cut, code, cut: { events: s.events, blocks: 0, silentMs: silent ? (s.heard || s.quietMs == 0 ? s.idleMs : s.quietMs) : 0, words: p.error } } : p.system == "" ? unreached : { ...unreached, code: p.system }
+      let fault: dialog.Fault = s.head ? { ...cut, code, cut: { events: s.events, blocks: 0, silentMs: silent ? (s.heard || s.quietMs == 0 ? s.idleMs : s.quietMs) : 0, words: p.error } } : p.system == "" ? unreached : { ...unreached, code: p.system }
+      if (s.target.wire == "responses" && s.target.family == "openai") {
+        fault.forensics = streamCutForensics.streamCutForensicsWords(streamCutForensics.composeStreamCutForensics(s.tally, clock.now(), s.events, s.responses.items.filter(item => item.done).length, s.headers, p.system != "" ? `${p.error} (${p.system})` : p.error))
+      }
       s.fault = fault
       out.push(failure(fault))
     }
