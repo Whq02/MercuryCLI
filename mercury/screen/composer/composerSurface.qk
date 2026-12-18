@@ -1,6 +1,6 @@
 type Surface = { rows: string[], row: int, column: int }
 
-type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "inputAtlas", atlas: MercuryInputAtlas.State } | { kind: "rewind", rewind: RewindPicker.State }
+type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "inputAtlas", atlas: MercuryInputAtlas.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float }
 
 type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action" | "order", text: string }
 
@@ -79,6 +79,11 @@ function press(open: Open, key: keys.Key, facts: useComposerState.Facts, rows: i
       return atlased(MercuryInputAtlas.press(open.atlas, key, facts.system, rows, !facts.compact))
     case "rewind":
       return rewound(RewindPicker.press(open.rewind, key))
+    case "costThreshold": {
+      const pressed = CostThresholdDialog.press(open.costThreshold, key, rows)
+      const state = pressed[0]
+      return { surface: state == null ? null : { ...open, costThreshold: state }, act: pressed[1] == "" ? "none" : "order", text: pressed[1] }
+    }
   }
 }
 
@@ -109,7 +114,7 @@ function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed
       return grepped(MercuryContentSearch.picked(open.contentSearch, MercuryContentSearch.held(open.contentSearch).matches, index))
     case "inputAtlas":
       return { surface: { kind: "inputAtlas", atlas: MercuryInputAtlas.clicked(open.atlas, index, facts.system) }, act: "none", text: "" }
-    case "rewind":
+    case "rewind", "costThreshold":
       return { surface: open, act: "none", text: "" }
   }
 }
@@ -145,5 +150,7 @@ function composerSurface(c: useComposerState.Composer, facts: useComposerState.F
       return MercuryInputAtlas.MercuryInputAtlas(open.atlas, columns, rows, !facts.compact, facts.compact, facts.system)
     case "rewind":
       return RewindPicker.RewindPicker(open.rewind, columns, facts.now)
+    case "costThreshold":
+      return { rows: CostThresholdDialog.CostThresholdDialog(open.costThreshold, open.cost, columns, rows, facts.compact), row: -1, column: 0 }
   }
 }
