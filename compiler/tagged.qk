@@ -193,6 +193,8 @@ function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: in
       if (u.arms[k].ty != 0) {
         if (positive) {
           s.narrow.set(decl, u.arms[k].ty)
+        } else if (u.arms.length == 2 && u.arms[1 - k].ty != 0) {
+          s.narrow.set(decl, u.arms[1 - k].ty)
         }
         return
       }

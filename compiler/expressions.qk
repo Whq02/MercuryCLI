@@ -147,9 +147,36 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       b.wide = id
     }
   } else if (expected != 0 && expected != actual) {
+    if (t.unions[actual] && told(t, b, s, id, actual, expected)) {
+      return expected
+    }
     fit(t, b, id, actual, expected)
   }
   return actual
+}
+
+function told(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, actual: int, expected: int): bool {
+  const decl = t.nodes[id].tag == tag.NAME ? scopes.local(t, s, ast.key(t, id)) : -1
+  if (decl < 0 || t.nodes[decl].tag != tag.CATCH) {
+    return false
+  }
+  const keys = syntax.members(t.types[actual])
+  for (const key of keys) {
+    const each = typekey.id(t, b, key)
+    const arm = records.only(t, b, each)
+    if (arm < 0 || records.find(t, t.nodes[arm].kids, "kind") >= 0 || records.held(t, b, expected, each) < 0) {
+      return false
+    }
+  }
+  const tok = t.nodes[id].tok
+  let made = ast.copy(t, id)
+  for (let i = keys.length - 2; i >= 0; i -= 1) {
+    const test = ast.add(t, tag.BINARY, "==", tok, [ast.add(t, tag.MEMBER, "kind", tok, [ast.copy(t, id)]), ast.add(t, tag.STRING_LIT, keys[i], tok, t.emptyKids)])
+    made = ast.add(t, tag.TERNARY, "", tok, [test, ast.copy(t, id), made])
+  }
+  t.nodes[id] = t.nodes[made]
+  infer(t, b, s, id, expected)
+  return true
 }
 
 function lifted(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
@@ -546,6 +573,12 @@ function belongs(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       t.nodes[id].ref = predicate
       t.nodes[id].target = t.types[want]
     }
+  } else if (want != 0 && taken(t, s, t.nodes[id].kids[0], want)) {
+    const subject = t.nodes[id].kids[0]
+    t.nodes[right].text = t.types[want]
+    t.nodes[id].text = "=="
+    t.nodes[id].kids = [ast.add(t, tag.MEMBER, "kind", t.nodes[subject].tok, [subject]), right]
+    caught(t, b, s, id)
   } else if (want != 0) {
     const kind = want == typekey.STRING ? "string" : want == typekey.INT || want == typekey.FLOAT ? "number" : want == typekey.BOOL ? "boolean" : ""
     const left = t.nodes[id].kids[0]
@@ -637,6 +670,46 @@ function divided(mut t: schema.Tree, mut b: schema.Table) {
   diag.reject(t, b, b.divided, `${atoms.pointed(t, b.divided)} is the int ${value}, so this / drops the remainder: write ${value} to mean that, or put it in a float first, as in const f: float = ${value}`)
 }
 
+function short(key: string): string {
+  let at = key.length
+  while (at > 0 && key.charCodeAt(at - 1) != 46) {
+    at -= 1
+  }
+  return key.slice(at, key.length)
+}
+
+function taken(t: schema.Tree, s: schema.Scope, subject: int, want: int): bool {
+  const decl = t.nodes[subject].tag == tag.NAME ? scopes.local(t, s, ast.key(t, subject)) : -1
+  return decl >= 0 && t.nodes[decl].tag == tag.CATCH && syntax.members(t.types[t.nodes[decl].ty]).indexOf(t.types[want]) >= 0
+}
+
+function named(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  const subject = t.nodes[id].kids[0]
+  const decl = t.nodes[subject].tag == tag.NAME ? scopes.local(t, s, ast.key(t, subject)) : -1
+  if (decl < 0 || t.nodes[decl].tag != tag.CATCH) {
+    return 0
+  }
+  let labels: string[] = []
+  for (const key of syntax.members(t.types[t.nodes[decl].ty])) {
+    const each = records.only(t, b, typekey.id(t, b, key))
+    if (each < 0 || records.find(t, t.nodes[each].kids, "kind") >= 0) {
+      return 0
+    }
+    labels.push(short(key))
+  }
+  if (labels.length == 0) {
+    return 0
+  }
+  const tok = t.nodes[id].tok
+  let made = ast.add(t, tag.STRING_LIT, labels[labels.length - 1], tok, t.emptyKids)
+  for (let i = labels.length - 2; i >= 0; i -= 1) {
+    const test = ast.add(t, tag.BINARY, "==", tok, [ast.add(t, tag.MEMBER, "kind", tok, [ast.copy(t, subject)]), ast.add(t, tag.STRING_LIT, labels[i], tok, t.emptyKids)])
+    made = ast.add(t, tag.TERNARY, "", tok, [test, ast.add(t, tag.STRING_LIT, labels[i], tok, t.emptyKids), made])
+  }
+  t.nodes[id] = t.nodes[made]
+  return typekey.labelled(t, b, labels)
+}
+
 function caught(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): bool {
   let left = t.nodes[id].kids[0]
   let right = t.nodes[id].kids[1]
@@ -644,7 +717,7 @@ function caught(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     left = right
     right = t.nodes[id].kids[0]
   }
-  if (t.nodes[right].tag != tag.STRING_LIT || t.nodes[right].text != "timeout" || t.nodes[left].tag != tag.MEMBER || t.nodes[left].text != "kind") {
+  if (t.nodes[right].tag != tag.STRING_LIT || t.nodes[left].tag != tag.MEMBER || t.nodes[left].text != "kind") {
     return false
   }
   const subject = t.nodes[left].kids[0]
@@ -652,17 +725,26 @@ function caught(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if (decl < 0 || t.nodes[decl].tag != tag.CATCH) {
     return false
   }
+  const label = t.nodes[right].text
   let arm = -1
+  let names: string[] = []
   for (const key of syntax.members(t.types[t.nodes[decl].ty])) {
     const made = typekey.id(t, b, key)
     const each = records.only(t, b, made)
     if (each < 0 || records.find(t, t.nodes[each].kids, "kind") >= 0) {
       return false
     }
-    arm = key == "faults.TimedOut" ? each : arm
+    names.push(`"${short(key)}"`)
+    if (arm < 0 && (label == short(key) || label == key || label == "timeout" && key == "faults.TimedOut")) {
+      arm = each
+    }
+  }
+  if (names.length == 0) {
+    return false
   }
   if (arm < 0) {
-    return false
+    diag.reject(t, b, right, `write ${names.join(" or ")}: this catch takes no failure named ${label}`)
+    return true
   }
   infer(t, b, s, subject, 0)
   t.nodes[id].kids = [left, right]
