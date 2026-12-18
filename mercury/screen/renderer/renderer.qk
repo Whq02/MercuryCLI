@@ -1,6 +1,6 @@
 const NOTICE = 4000
 
-function paint(mut s: chat.Screen, now: int) uses screen {
+function paint(mut s: chat.Screen, now: int) uses screen, clock {
   const columns = screen.columns()
   const rows = screen.rows()
   if (columns < 1 || rows < 1 || s.away) {
@@ -37,11 +37,27 @@ function paint(mut s: chat.Screen, now: int) uses screen {
   let placing = s.state
   CrewmateTranscript.placed(placing)
   s.state = placing
+  const began = clock.ticks()
   const shown = FullscreenLayout.screen(s.state, columns, rows)
+  const composed = clock.ticks()
+  const whole = s.previous.width != shown.frame.width || s.previous.height != shown.frame.height
+  let patches = 0
+  for (let i = 0; i < shown.frame.rows.length; i += 1) {
+    if (whole || i >= s.previous.rows.length || s.previous.rows[i] != shown.frame.rows[i]) {
+      patches += 1
+    }
+  }
   const changed = compositor.draw(s.previous, shown.frame)
+  const diffed = clock.ticks()
   if (changed != "") {
     screen.write(changed)
   }
+  const written = clock.ticks()
+  const total: float = written - began
+  const composing: float = composed - began
+  const diffing: float = diffed - composed
+  const writing: float = written - diffed
+  frameTrace.recordFrameTrace({ durationMs: total / 1000000.0, phases: { renderer: composing / 1000000.0, diff: diffing / 1000000.0, optimize: 0.0, write: writing / 1000000.0, patches, yoga: 0.0, commit: 0.0 }, flickers: whole && changed != "" ? [s.previous.width == 0 ? "clear" : "resize"] : [], wireBytes: changed.length }, now)
   const shape = s.capture && s.state.pointer.row >= 0 ? pointer.shape(s.state.pointer, shown.zones, composer.covered(s.state.composer) ? pane.idle() : shown.pane) : ""
   if (shape != s.shape) {
     screen.write(shape == "" ? pointer.POINTER_SHAPE_RESET : pointer.pointerShapeSeq(shape))
