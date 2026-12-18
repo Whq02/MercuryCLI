@@ -43,7 +43,8 @@ const PARK = 120
 const KEPT = 128
 const GIVES = 136
 const ARGS = 144
-const TASK = 152
+const HARD = 152
+const TASK = 160
 
 const KIND = 0
 const HANDLE = 8
@@ -148,6 +149,7 @@ function create(h: int, f: int, g: int, inner: int, gives: int): int {
   store(task + PROMPT, 0)
   store(task + PARK, 0)
   store(task + KEPT, 0)
+  store(task + HARD, 0)
   store(task + OWNER, rt_share.gain(load(state + CURRENT)))
   if (inner == 0) {
     const serial = load(g + SERIAL) + 1
@@ -381,8 +383,15 @@ function next(h: int): int {
     return 0
   }
   store(state + CURRENT, task)
-  store(h + JOURNAL, load(load(task + GROUP)))
+  attend(h, load(load(task + GROUP)))
   return load(task + FRAME)
+}
+
+function attend(h: int, journal: int) {
+  if (load(h + JOURNAL) != journal) {
+    rt_journal.spilled(h)
+    store(h + JOURNAL, journal)
+  }
 }
 
 function apart(task: int): bool {
@@ -594,6 +603,7 @@ function aside(h: int): bool {
 }
 
 function slice(h: int, ms: int): int {
+  rt_journal.spilled(h)
   if (!aside(h)) {
     return ms
   }
@@ -638,13 +648,13 @@ function step(h: int): int {
     turn(h, state, held)
   }
   store(state + CURRENT, current)
-  store(h + JOURNAL, journal)
+  attend(h, journal)
   return 1
 }
 
 function turn(h: int, state: int, task: int): int {
   store(state + CURRENT, task)
-  store(h + JOURNAL, load(load(task + GROUP)))
+  attend(h, load(load(task + GROUP)))
   return invoke(load(state + STEPPER), load(task + FRAME))
 }
 
@@ -680,6 +690,10 @@ function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   if ((operation & layout.PRIVATE) != 0 || active(h) == 0) {
     if ((operation & layout.QUIET) == 0 && inside(h) != 0) {
       rt_journal.settled(h)
+      store(load(state + CURRENT) + HARD, 1)
+      if (load(state + OPEN) != 0) {
+        store(load(state + OPEN) + HARD, 1)
+      }
     }
     return parks(h, operation & 63, a, b) ? 0 : rt_door.perform(h, operation & 63, a, b)
   }
@@ -843,6 +857,7 @@ function inspect(h: int, request: int, name: string): int fails Interrupted {
   if (answer == 0) {
     store(task + ATOMIC, 1)
     store(task + OPENED, rt_handles.count(h))
+    store(task + HARD, 0)
     store(state + OPEN, task)
   }
   return answer
@@ -858,7 +873,7 @@ function seal(h: int, value: int, heap: int, failed: int): int {
   const data = rt_codec.start(h, failed)
   rt_codec.put(h, data, value, heap)
   const packet = rt_codec.bytes(h, data)
-  rt_journal.conclude(h, packet)
+  rt_journal.conclude(h, packet, load(task + HARD) != 0 ? rt_journal.WRITE : rt_journal.KEEP)
   rt_heap.free(h, packet)
   rt_handles.closeFrom(h, load(task + OPENED))
   store(task + ATOMIC, 0)

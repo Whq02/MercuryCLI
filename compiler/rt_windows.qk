@@ -69,6 +69,7 @@ function installed(h: int): int {
 
 function leave(status: int): int {
   rt_screen.cooked(heap())
+  rt_journal.spilled(heap())
   return syscall(EXIT_PROCESS, status, 0, 0, 0, 0, 0)
 }
 

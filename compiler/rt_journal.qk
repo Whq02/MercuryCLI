@@ -11,6 +11,13 @@ const KINDS = 64
 const PLAN = 72
 const SAVED = 80
 const OWED = 88
+const HELD = 96
+const USED = 104
+const ROOM = 112
+const KEEP = 0
+const SYNC = 1
+const WRITE = 2
+const MOST = 1048576
 const FUNCTION = 100
 const SEED = 0x44524f4345525351
 const HEAD = 1
@@ -38,10 +45,13 @@ function begin(h: int, args: int, program: int): int {
   if (tape > 0) {
     const base = tape + layout.TEXT
     const length = load(tape + layout.LENGTH)
-    const j = rt_heap.alloc(h, 96)
+    const j = rt_heap.alloc(h, 120)
     store(j + PLAN, 0)
     store(j + SAVED, 0)
     store(j + OWED, 0)
+    store(j + HELD, 0)
+    store(j + USED, 0)
+    store(j + ROOM, 0)
     store(h + STATE, j)
     store(j + FD, fd)
     store(j + AT, base)
@@ -75,7 +85,7 @@ function begin(h: int, args: int, program: int): int {
       return users(h, past)
     }
     if (length == 0 || length >= 16) {
-      append(h, j, head, size, 0)
+      append(h, j, head, size, WRITE)
       const given = users(h, head)
       rt_heap.free(h, head)
       return given
@@ -95,14 +105,15 @@ function call(h: int, task: int, word: int, a: int, b: int): int {
       store(j + END_TASK, task)
       store(j + END_OPERATION, operation)
     } else {
-      seek(h, task, operation, 0, 0, 0)
-      conclude(h, line)
+      seek(h, task, operation, 0, 0, KEEP)
+      conclude(h, line, WRITE)
     }
     return line
   }
   const first = (word & layout.WORD) != 0 ? rt_heap.box(h, a) : a
   const second = (word & (layout.PAIR | layout.TEXTS)) != 0 ? pair(h, b, (word & layout.TEXTS) != 0 ? 1 : 0) : b
-  const found = seek(h, task, operation, first, second, (word & layout.QUIET) == 0 ? 1 : 0)
+  const effect = (word & layout.QUIET) == 0
+  const found = seek(h, task, operation, first, second, effect ? SYNC : KEEP)
   if (first != a) {
     rt_heap.free(h, first)
   }
@@ -126,10 +137,10 @@ function call(h: int, task: int, word: int, a: int, b: int): int {
   const result = rt_door.perform(h, operation, a, b)
   if (result < 0 || (word & layout.SCALAR) != 0) {
     const boxed = rt_heap.box(h, result)
-    conclude(h, boxed)
+    conclude(h, boxed, effect ? WRITE : KEEP)
     rt_heap.free(h, boxed)
   } else {
-    conclude(h, result)
+    conclude(h, result, effect ? WRITE : KEEP)
   }
   return result
 }
@@ -138,27 +149,53 @@ function pendingEnd(h: int, j: int): int {
   const task = load(j + END_TASK)
   if (task != 0) {
     store(j + END_TASK, 0)
-    seek(h, task, load(j + END_OPERATION), 0, 0, 0)
-    conclude(h, 0)
+    seek(h, task, load(j + END_OPERATION), 0, 0, KEEP)
+    conclude(h, 0, WRITE)
   }
   return 0
 }
 
 function inspect(h: int, task: int, operation: int, key: int): int {
   pendingEnd(h, load(h + STATE))
-  const found = seek(h, task, operation, key, 0, 0)
+  const found = seek(h, task, operation, key, 0, KEEP)
   return found > 0 ? due(h, found + 16, edge(found), TEXT) : 0
 }
 
 function settled(h: int): int {
   const j = load(h + STATE)
-  if (j != 0 && load(j + OWED) != 0) {
-    store(j + OWED, 0)
-    if (rt_os.jobSync(load(j + FD)) != 0) {
-      return unwritten()
+  return j != 0 && load(j + OWED) != 0 ? sure(j) : 0
+}
+
+function sure(j: int): int {
+  store(j + OWED, 0)
+  return spill(j) != 0 || rt_os.jobSync(load(j + FD)) != 0 ? unwritten() : 0
+}
+
+function spilled(h: int): int {
+  const j = load(h + STATE)
+  return j != 0 && load(j + USED) != 0 && spill(j) != 0 ? unwritten() : 0
+}
+
+function spill(j: int): int {
+  const used = load(j + USED)
+  store(j + USED, 0)
+  return used == 0 ? 0 : rt_stream.send(load(j + FD), load(j + HELD), used)
+}
+
+function hold(h: int, j: int, frame: int, size: int) {
+  const used = load(j + USED)
+  if (used + size > load(j + ROOM)) {
+    const room = used + size > 32768 ? (used + size) * 2 : 65536
+    const wider = rt_heap.alloc(h, room)
+    rt_bytes.copy(wider, load(j + HELD), used)
+    if (load(j + HELD) != 0) {
+      rt_heap.free(h, load(j + HELD))
     }
+    store(j + HELD, wider)
+    store(j + ROOM, room)
   }
-  return 0
+  rt_bytes.copy(load(j + HELD) + used, frame, size)
+  store(j + USED, used + size)
 }
 
 function recorded(h: int, frame: int, word: int): int {
@@ -219,21 +256,26 @@ function given(door: layout.Door): int {
   return door.gives == "int[][]|null" ? LISTS | NOTHING : NOTHING
 }
 
-function conclude(h: int, value: int): int {
+function conclude(h: int, value: int, flush: int): int {
   restoreScreen(h)
   const size = 24 + span(value)
   const answer = rt_heap.alloc(h, size)
   store(answer, size + ANSWER)
   put(h, answer + 16, value)
-  const done = append(h, load(h + STATE), answer, size, 0)
+  const done = append(h, load(h + STATE), answer, size, flush)
   rt_heap.free(h, answer)
   return done
 }
 
 function close(h: int): int {
   restoreScreen(h)
-  const fd = load(load(h + STATE) + FD)
+  const j = load(h + STATE)
+  const fd = load(j + FD)
+  spill(j)
   rt_os.jobSync(fd)
+  if (load(j + HELD) != 0) {
+    rt_heap.free(h, load(j + HELD))
+  }
   rt_ospath.released(h, fd)
   return rt_os.close(fd)
 }
@@ -253,16 +295,17 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
   }
   if (past == 0) {
     if (prompt != 0 && rt_screen.asking(h) != 0) {
-      append(h, j, ask, size, 0)
+      append(h, j, ask, size, KEEP)
       rt_heap.free(h, ask)
-      marker(h, j, TYPED, 0, 0)
+      marker(h, j, TYPED, 0, KEEP)
       const saved = rt_screen.show(h, prompt)
       rt_share.lose(h, prompt)
       store(j + SAVED, saved == 0 ? -1 : saved)
-      if (rt_os.jobSync(load(j + FD)) != 0) {
+      if (spill(j) != 0 || rt_os.jobSync(load(j + FD)) != 0) {
         restoreScreen(h)
         return unwritten()
       }
+      store(j + OWED, 0)
       return 0
     }
     rt_share.lose(h, prompt)
@@ -286,7 +329,7 @@ function lose(h: int, operation: int, after: int): int {
   if (after == 0) {
     const lost = rt_heap.alloc(h, 24)
     store(lost, 24 + LOST)
-    append(h, load(h + STATE), lost, 24, 0)
+    append(h, load(h + STATE), lost, 24, WRITE)
     rt_heap.free(h, lost)
   }
   rt_job.interrupt(h, operation)
@@ -350,7 +393,7 @@ function named(h: int, source: int, name: int, value: int): int {
 function announce(h: int, source: int, name: int): int {
   const j = load(h + STATE)
   if (rt_job.inside(h) != 0 && load(j + AT) == load(j + LIMIT)) {
-    return marker(h, j, source, name, 1)
+    return marker(h, j, source, name, SYNC)
   }
   return 0
 }
@@ -411,11 +454,18 @@ function append(h: int, j: int, frame: int, size: int, flush: int): int {
   const cut = at == load(j + LIMIT) ? 0 : rt_os.jobTrim(fd, at - load(j + BASE))
   store(j + CHAIN, load(last))
   store(j + LIMIT, at)
-  store(j + OWED, flush != 0 ? 0 : 1)
-  if (cut != 0 || rt_stream.send(fd, frame, size) != 0 || (flush != 0 && rt_os.jobSync(fd) != 0)) {
+  store(j + OWED, flush == SYNC ? 0 : 1)
+  if (cut != 0) {
     return unwritten()
   }
-  return 0
+  if (size > 65536) {
+    return spill(j) != 0 || rt_stream.send(fd, frame, size) != 0 || (flush == SYNC && rt_os.jobSync(fd) != 0) ? unwritten() : 0
+  }
+  hold(h, j, frame, size)
+  if (flush == KEEP && load(j + USED) < MOST) {
+    return 0
+  }
+  return spill(j) != 0 || (flush == SYNC && rt_os.jobSync(fd) != 0) ? unwritten() : 0
 }
 
 function fold(chain: int, at: int, end: int): int {
