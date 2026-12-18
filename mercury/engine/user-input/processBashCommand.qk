@@ -1,0 +1,40 @@
+function command(line: string, id: string): dialog.Part | null {
+  if (line.startsWith("!")) {
+    if (line.length == 1) {
+      return null
+    }
+    const quoted = json.stringify({ kind: "string", string: line.slice(1) })
+    return dialog.call(id, "Bash", `{"command":${quoted}}`)
+  }
+  if (line.length <= 6) {
+    return null
+  }
+  const end = line.indexOf(" ", 6)
+  if (end <= 6 || end + 1 == line.length) {
+    return null
+  }
+  return dialog.call(id, line.slice(6, end), line.slice(end + 1))
+}
+
+function direct(line: string, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
+  const part = command(line, `user-${session.user + 1}`)
+  if (part == null) {
+    chat.note("usage: /tool NAME JSON or !COMMAND")
+    return 2
+  }
+  session.user += 1
+  const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : toolExecution.invoke(part, request.tools, `user ${session.user}`, allowed, target, "")
+  request.history.push({ role: "user", parts: [dialog.text(prompts.ranByUser(part.name, part.text, result.failed, result.text))] })
+  if (result.failed) {
+    chat.say(result.text)
+    return 1
+  }
+  if (result.text != "") {
+    chat.show(result.text)
+  }
+  return 0
+}
+
+function written(line: string): bool {
+  return line == "/tool" || line.startsWith("/tool ") || line.startsWith("!")
+}

@@ -36,7 +36,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   if (history.length == 0) {
     return refused(chatting, foldLimits.NO_MESSAGES_TO_FOLD)
   }
-  const request: dialog.Request = { ...chat.offered(chatting), effort: modelEffort.resolveEffortTruth(chatting.target, chatting.effort).wire }
+  const request: dialog.Request = { ...useChatSession.offered(chatting), effort: modelEffort.resolveEffortTruth(chatting.target, chatting.effort).wire }
   const seated = autoFoldWindow.seated(chatting.selector)
   const fixed = summariserFit.fixedRequestTokens(history, request)
   const meter = foldMeasure.createFoldMeter(history, [], fixed)

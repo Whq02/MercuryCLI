@@ -1,0 +1,87 @@
+function commanded(mut chatting: chat.Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  if (processBashCommand.written(line) || line == "/image" || line.startsWith("/image ") || line == "/voice" || line.startsWith("/voice ") || line == "/speak" || line.startsWith("/speak ")) {
+    return "raw"
+  }
+  return processSlashCommand.processSlashCommand(line, chatting)
+}
+
+function entered(target: route.Target, selector: string, allowCommands: bool, mut chatting: chat.Chatting, line: string, images: dialog.Part[]): bool uses files, shell, screen, network, clock, random, secrets {
+  let parts: dialog.Part[] = []
+  let sending = false
+  if (line == "/image" || line.startsWith("/image ")) {
+    chatting.pending = null
+    if (line.length <= 7) {
+      chat.note("No image attached. Use /image PATH to attach one.")
+      chatting.status = 0
+    } else {
+      try {
+        chatting.pending = tools.attach(line.slice(7, line.length))
+        chat.note("Image attached to your next message. Use /image to clear it.")
+        chatting.status = 0
+      } catch (e: tools.Refused) {
+        chat.note(e.why)
+        chatting.status = 1
+      } catch (e: Interrupted) {
+        chat.note("Image read was interrupted. No image attached.")
+        chatting.status = 1
+      }
+    }
+  } else if (line == "/voice" || line.startsWith("/voice ")) {
+    try {
+      const heard = voice.transcribe(target, line.length <= 7 ? "" : line.slice(7, line.length))
+      chat.say(`> heard: ${toolExecution.visible(heard)}`)
+      parts = message(chatting.pending, heard)
+      chatting.pending = null
+      sending = true
+    } catch (e: tools.Refused) {
+      chat.note(toolExecution.visible(e.why))
+      chatting.status = 1
+    } catch (e: Interrupted) {
+      chat.note("The recording's transcription was interrupted. Its outcome is unknown; no chat message was sent.")
+      chatting.status = 1
+    }
+  } else if (line == "/speak" || line.startsWith("/speak ")) {
+    try {
+      chat.note(voice.speak(target, voice.last(transcriptReader.history(chatting.kept.record)), line.length <= 7 ? "" : line.slice(7, line.length)))
+      chatting.status = 0
+    } catch (e: tools.Refused) {
+      chat.note(toolExecution.visible(e.why))
+      chatting.status = 1
+    } catch (e: Interrupted) {
+      chat.note("Speech was interrupted. Its outcome is unknown; check the file before using it.")
+      chatting.status = 1
+    }
+  } else if (line.length > 0) {
+    if (!processBashCommand.written(line)) {
+      parts = [...message(chatting.pending, line), ...images]
+      chatting.pending = null
+    }
+    sending = true
+  }
+  if (!sending) {
+    return true
+  }
+  lineage.asked(line, clock.now())
+  return sent(target, selector, allowCommands, chatting, line, parts)
+}
+
+function sent(target: route.Target, selector: string, allowCommands: bool, mut chatting: chat.Chatting, line: string, parts: dialog.Part[]): bool uses files, shell, screen, network, clock, random, secrets {
+  let kept = chatting.kept
+  kept.effort = modelEffort.resolveEffortTruth(target, chatting.effort).wire
+  const next = startTurn.run(target, selector, allowCommands, kept, line, parts)
+  if (next == null) {
+    return false
+  }
+  chatting.kept = next
+  chatting.status = next.status
+  return true
+}
+
+function message(attachment: dialog.Part | null, text: string): dialog.Part[] {
+  let parts: dialog.Part[] = []
+  if (attachment != null) {
+    parts.push(attachment)
+  }
+  parts.push(dialog.text(text))
+  return parts
+}

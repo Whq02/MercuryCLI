@@ -1,0 +1,55 @@
+const NOTICE = 4000
+
+function paint(mut s: chat.Screen, now: int) uses screen {
+  const columns = screen.columns()
+  const rows = screen.rows()
+  if (columns < 1 || rows < 1 || s.away) {
+    return
+  }
+  s.state.now = now
+  s.state.columns = columns
+  if (s.noted != "") {
+    s.state.composer.notice = { text: s.noted, until: now + NOTICE }
+    s.noted = ""
+  }
+  s.state.chrome = useLayoutTier.latched(s.state.chrome, columns, rows)
+  if (columns != s.columns || rows != s.rows || s.state.history.length < s.turns) {
+    s.state.pointer.selection = selection.idle()
+  }
+  s.turns = s.state.history.length
+  if (s.state.composer.model && !mercuryModel.scoped(selectors.pickerAddress(s.state) ?? "")) {
+    s.state.composer = composer.modelled(s.state.composer, false)
+  }
+  if (s.state.composer.command && !CommandPopupSlot.scoped(selectors.pickerAddress(s.state) ?? "")) {
+    s.state.composer = composer.commandPopped(s.state.composer, false)
+  }
+  let placing = s.state
+  CrewmateTranscript.placed(placing)
+  s.state = placing
+  const shown = FullscreenLayout.screen(s.state, columns, rows)
+  const changed = compositor.draw(s.previous, shown.frame)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  const shape = s.capture && s.state.pointer.row >= 0 ? pointer.shape(s.state.pointer, shown.zones, composer.covered(s.state.composer) ? pane.idle() : shown.pane) : ""
+  if (shape != s.shape) {
+    screen.write(shape == "" ? pointer.POINTER_SHAPE_RESET : pointer.pointerShapeSeq(shape))
+    s.shape = shape
+  }
+  s.previous = shown.frame
+  s.zones = shown.zones
+  s.pane = shown.pane
+  s.popup = shown.popup
+  s.slot = shown.slot
+  s.state.helm = helmFocus.publishHelmRows(s.state.helm, shown.helm)
+  s.state.messages.scroll = shown.pane.scroll
+  s.state.pointer.hold = shown.pane.hold
+  s.columns = columns
+  s.rows = rows
+  s.painted = now
+  const mark = s.state.busy ? osc.TITLE_FRAMES[(now / osc.TITLE_INTERVAL_MS) % osc.TITLE_FRAMES.length] : glyphs.GLYPH.spark
+  if (mark != s.mark) {
+    s.mark = mark
+    screen.write(osc.setTitle(mark, s.title))
+  }
+}

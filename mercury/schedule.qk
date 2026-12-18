@@ -416,7 +416,7 @@ function tick(target: route.Target, selector: string, allowed: bool, records: st
         advance(e, now)
         status = 1
       } else {
-        const job = spawn chat.once(target, selector, allowed, e.text) record path
+        const job = spawn useChatSession.once(target, selector, allowed, e.text) record path
         const code = await job
         receipt(`${stamp(now)} ${e.id} due ${due} exit ${code} ${path}`)
         advance(e, now)

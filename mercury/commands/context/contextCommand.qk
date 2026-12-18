@@ -135,7 +135,7 @@ function ContextVisualization(data: ContextData, signedOut: bool, columns: int):
 
 function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, random {
   const history = transcriptReader.history(chatting.kept.record)
-  const request = chat.offered(chatting)
+  const request = useChatSession.offered(chatting)
   const data = analyzeContextUsage(history, request, useMercuryTokens.theme())
   const usage = providerUsage.activeSourceUsage(chatting.selector)
   chat.view(ContextVisualization(data, usage.sourceKind == "none", max(20, screen.columns())))

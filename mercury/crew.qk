@@ -890,7 +890,7 @@ function seat(name: string, start: int): int uses files, shell, screen, network,
       chat.crewed(change(name, { state: "running", doing: THINKING, since: clock.now(), ended: 0, reason: "", phase: "requesting", streamed: 0, model: brief(engineModel.renderModelName(on.selector)), effort: on.label, selector: on.selector, next: "" }))
       let status = 1
       try {
-        status = chat.answer(on.target, request, session, session.crew.allowed)
+        status = agentLoop.answer(on.target, request, session, session.crew.allowed)
       } catch (e) {
         chat.told(name, `crewmate ${name}: its turn stopped`)
       }

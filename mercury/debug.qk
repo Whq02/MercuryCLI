@@ -88,7 +88,7 @@ function invoke(part: dialog.Part, allowed: bool, confined: bool, scope: string)
       }
       launch = launching(program, texts(given, "args"))
       wanted = marks(given)
-      const refusal = chat.approve(`debug adapter: ${adapter}\nlaunch: ${launch}`, allowed)
+      const refusal = toolExecution.approve(`debug adapter: ${adapter}\nlaunch: ${launch}`, allowed)
       if (refusal != "") {
         fail Refused { why: refusal }
       }
@@ -101,7 +101,7 @@ function invoke(part: dialog.Part, allowed: bool, confined: bool, scope: string)
       s.child = shell.start(adapter, { env: env, confine: confined })
     } else {
       if (action == "evaluate") {
-        const refusal = chat.approve(`debug evaluate: ${part.text}`, allowed)
+        const refusal = toolExecution.approve(`debug evaluate: ${part.text}`, allowed)
         if (refusal != "") {
           fail Refused { why: refusal }
         }

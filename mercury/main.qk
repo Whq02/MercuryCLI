@@ -163,7 +163,7 @@ function told(words: string[]): int uses files, shell, screen, random {
     screen.error("Unknown model.")
     return 2
   }
-  const request = seat == "" ? crew.offer(chat.initial(model)) : crew.asked(model, seat, "")
+  const request = seat == "" ? crew.offer(useChatSession.initial(model)) : crew.asked(model, seat, "")
   screen.print(`${model}${seat == "" ? "" : `, crewmate ${seat}`}: the ${target.wire} wire to ${target.host}${target.path}`)
   if (target.wire == "anthropic" && route.account(target) == "anthropic") {
     screen.print("")
@@ -206,7 +206,7 @@ function editor(args: string[], request: Launch): int uses files, shell, screen,
     return 1
   }
   if (request.confining) {
-    chat.confine()
+    toolExecution.confine()
   }
   return acp.serve(served, args.length == 2 ? args[1] : served.model, !request.asking)
 }
@@ -258,7 +258,7 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
   const selector = remote ? args[2] : target.model
   const asking = request.asking
   if (request.confining) {
-    chat.confine()
+    toolExecution.confine()
   }
   if (request.starting) {
     return schedule.background(target, selector, !asking, args[1])
@@ -291,7 +291,7 @@ function session(request: Launch): int uses files, shell, screen, network, clock
     return 1
   }
   if (request.confining) {
-    chat.confine()
+    toolExecution.confine()
   }
   return converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, !request.asking), request)
 }
@@ -303,11 +303,11 @@ function converse(target: route.Target, selector: string, record: string, settin
     if (request.account != null) {
       screen.planHidden(signin.notice())
     }
-    const delivered = chat.single(target, selector, !request.asking, message, record, setting)
+    const delivered = useChatSession.single(target, selector, !request.asking, message, record, setting)
     debug.close("")
     return delivered
   }
-  const status = chat.run(target, selector, !request.asking, record, setting)
+  const status = Chat.run(target, selector, !request.asking, record, setting)
   debug.close("")
   return status
 }

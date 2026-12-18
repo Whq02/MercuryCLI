@@ -137,7 +137,7 @@ function create(m: Message, selector: string, mut state: State): string uses she
     screen.error("The editor's MCP servers are not started: this agent offers its own tools.")
   }
   const id = `session-${state.sessions.size + 1}`
-  state.sessions.set(id, { id: id, cwd: wirecore.text(m.params, "cwd"), request: chat.initial(selector), calls: 0, always: false })
+  state.sessions.set(id, { id: id, cwd: wirecore.text(m.params, "cwd"), request: useChatSession.initial(selector), calls: 0, always: false })
   return answer(m.id, `{"sessionId":${wirecore.quote(id)}}`)
 }
 
@@ -284,7 +284,7 @@ function run(target: route.Target, id: string, name: string, text: string, allow
     change = `{"type":"diff","path":${where},"oldText":${earlier(path)},"newText":${wirecore.quote(wirecore.text(given, "text"))}},`
   }
   screen.print(update(session.id, `{"sessionUpdate":"tool_call_update","toolCallId":${ref},"status":"in_progress"}`))
-  const done = chat.invoke(dialog.call(id, name, text), session.request.tools, `model ${session.calls}`, true, target, "")
+  const done = toolExecution.invoke(dialog.call(id, name, text), session.request.tools, `model ${session.calls}`, true, target, "")
   finish(ref, session, done, change)
   return done
 }

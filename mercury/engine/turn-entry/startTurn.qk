@@ -28,7 +28,7 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
 
 function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptEntries.Kept, before: string, begun: string, turn: int, line: string): transcriptEntries.Kept | null uses files, shell, screen, network, clock, random, secrets {
   try {
-    const job = spawn chat.turn(target, selector, allowed, before, begun) record `${kept.record}.turn`
+    const job = spawn useChatSession.turn(target, selector, allowed, before, begun) record `${kept.record}.turn`
     const ended = await job
     const note: transcriptEntries.Note = json.parse(ended.slice(ended.lastIndexOf("\n") + 1))
     if (note.kind != "end" || !transcriptsWriter.keep(kept.record, ended) || !transcriptsWriter.clear(kept.record)) {
