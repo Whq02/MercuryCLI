@@ -116,9 +116,28 @@ function normalizeSubtype(name: string): string {
 }
 
 function attempt(source: string, sourceSubtype: string, target: Size | null, encoding: Encoding): string fails NotYet {
+  const produced = processed(source, sourceSubtype, target, encoding) catch (e: imageProcessor.ProcessorFault) {
+    fail NotYet { asked: e.message }
+  }
+  return produced
+}
+
+function processed(source: string, sourceSubtype: string, target: Size | null, encoding: Encoding): string fails imageProcessor.ProcessorFault {
+  let image = imageProcessor.decodeImage(source)
+  if (target != null) {
+    image = imageProcessor.resizeInside(image, target.width, target.height)
+  }
   const kind = encoding.kind == "source" ? sourceSubtype : encoding.kind
-  const size = target == null ? "" : ` at ${target.width}x${target.height}`
-  fail NotYet { asked: `re-encoding a ${source.length}-byte ${sourceSubtype} image as ${kind}${size} (today's image processor)` }
+  if (kind == "png" || kind == "gif") {
+    return imageProcessor.encodePng(image, encoding.kind == "png" && encoding.palette)
+  }
+  if (kind == "jpeg") {
+    return imageProcessor.encodeJpeg(image, encoding.kind == "jpeg" ? encoding.quality : 85)
+  }
+  if (kind == "webp") {
+    return imageProcessor.encodeWebp(image, encoding.kind == "webp" ? encoding.quality : 85)
+  }
+  return imageProcessor.encodePng(image, false)
 }
 
 function scaled(width: int, height: int, factor: float): Size {
@@ -249,7 +268,7 @@ function maybeResizeAndDownsampleImageBuffer(imageBuffer: string, originalSize: 
     }
   }
   const sizeWords = prompts.imageSizeWords(dims.width, dims.height, textFormat.formatFileSize(imageBuffer.length), textFormat.formatFileSize(base64LengthOf(imageBuffer.length)))
-  fail ImageResizeError { message: prompts.imageNotReencoded(sizeWords, limitWords(caps, role), firstError == "" ? "" : prompts.notBuiltYet(firstError)) }
+  fail ImageResizeError { message: prompts.imageNotReencoded(sizeWords, limitWords(caps, role), firstError) }
 }
 
 function compressImageBuffer(imageBuffer: string, maxBytes: int, originalMediaType: string): Compressed fails ImageResizeError {

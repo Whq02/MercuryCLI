@@ -175,3 +175,5 @@ src/platform/text/hiddenCodePoints.ts -> mercury/platform/text/hiddenCodePoints.
 src/platform/text/hiddenCharacterFindings.ts -> mercury/platform/text/hiddenCharacterFindings.qk
 src/platform/text/unicodeSanitization.ts -> mercury/platform/text/unicodeSanitization.qk
 src/platform/text/hyperlink.ts -> mercury/platform/text/hyperlink.qk
+src/platform/images/imageProcessor.ts -> mercury/platform/images/imageProcessor.qk (today's native road: PNG, GIF and BMP decoded, a lanczos3 fit inside, PNG and palette PNG written; JPEG waits on the language's jpeg library, WebP on a decoder and encoder)
+src/platform/images/imagePackArm.ts -> not needed: it arms sharp's native pack, and the processor here is in the binary
