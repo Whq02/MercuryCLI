@@ -158,7 +158,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
     idSlot = total == null ? null : compatSlots.assignLlamacppSlot(road.endpoint.baseUrl, resolveOwner.processOwnerForLane(seat), total, seat != null)
   }
   keepTurned(`${road.endpoint.name}|${road.wireId}`, { idSlot, prefill: compatPrefill.readCompatPrefillSpeed(road.endpoint, road.wireId, key.key, now), dialect: road.dialect })
-  return { refusal: "", kind: "", target: { family: "openai-compat", wire: kiro ? "kirowire" : gemini ? "generatecontent" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null || !road.bearer ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name } }
+  return { refusal: "", kind: "", target: { family: "openai-compat", wire: kiro ? "kirowire" : gemini ? "generatecontent" : responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null || !road.bearer ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name, guarded: road.signIn == null } }
 }
 
 function outputCeiling(road: Road, modelId: string): int | null uses files, shell, secrets {

@@ -717,3 +717,5 @@ src/models/local-engine/install.ts -> mercury/models/local-engine/engineInstall.
 src/models/local-engine/pull.ts -> mercury/models/local-engine/enginePull.qk
 src/models/local-engine/serve.ts -> mercury/models/local-engine/engineServe.qk
 src/models/roads/local/engineLoading.ts -> mercury/models/roads/local/engineLoading.qk (the turn waits in admit; the spinner's loading line waits on the stream's wait record)
+src/models/roads/openaicompat/compatRedirect.ts -> mercury/models/roads/openaicompat/compatRedirect.qk (the driver follows a guarded target's redirects)
+src/models/roads/openaicompat/compatRefusalText.ts -> mercury/models/roads/openaicompat/compatRefusalText.qk (the driver takes the sent key out of a guarded target's refusal)

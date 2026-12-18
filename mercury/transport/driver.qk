@@ -32,8 +32,11 @@ type Stream = {
   dump: wireDumpReader.WireReader | null,
   again: Again | null,
   via: int,
-  tally: streamCutForensics.Tally
+  tally: streamCutForensics.Tally,
+  follow: Follow | null
 }
+
+type Follow = { url: string, method: string, headers: Map<string, string>, payload: string, limitMs: int, hops: int, secrets: string[] }
 
 type Again = { headers: Map<string, string>, payload: string, limitMs: int, rest: string[] }
 
@@ -93,7 +96,8 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     dump: null,
     again: null,
     via: 0,
-    tally: streamCutForensics.opened(clock.now(), 0)
+    tally: streamCutForensics.opened(clock.now(), 0),
+    follow: null
   }
   let request = r
   request.model = target.model
@@ -211,6 +215,9 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       joined.set(name, value)
     }
     send(s, at, joined, payload, limitMs)
+    if (target.guarded == true) {
+      s.follow = { url: `${at.plain ? "http" : "https"}://${at.host}${(at.plain && at.port == 80) || (!at.plain && at.port == 443) ? "" : `:${at.port}`}${at.path}`, method: "POST", headers: joined, payload, limitMs, hops: 0, secrets: compatRefusalText.sentSecrets(joined) }
+    }
     const failover = target.failover ?? []
     if (failover.length > 0) {
       s.again = { headers: joined, payload, limitMs, rest: failover }
@@ -220,11 +227,37 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
 }
 
 function send(mut s: Stream, at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int) uses clock, network {
+  sendAs(s, at, "POST", headers, payload, limitMs)
+}
+
+function sendAs(mut s: Stream, at: route.Origin, method: string, headers: Map<string, string>, payload: string, limitMs: int) uses clock, network {
   if (at.plain) {
-    s.loop = at.host == "127.0.0.1" ? loophttp.request(at.port, "POST", at.path, headers, payload, limitMs) : loophttp.reach(at.host, at.port, "POST", at.path, headers, payload, limitMs)
+    s.loop = at.host == "127.0.0.1" ? loophttp.request(at.port, method, at.path, headers, payload, limitMs) : loophttp.reach(at.host, at.port, method, at.path, headers, payload, limitMs)
   } else {
-    s.tls = at.port == 443 ? secureio.request(at.host, "POST", at.path, headers, payload, limitMs) : secureio.requestAt(at.host, at.port, "POST", at.path, headers, payload, limitMs)
+    s.tls = at.port == 443 ? secureio.request(at.host, method, at.path, headers, payload, limitMs) : secureio.requestAt(at.host, at.port, method, at.path, headers, payload, limitMs)
   }
+}
+
+function redirected(mut s: Stream, p: Pull): bool uses clock, network, random {
+  const follow = s.follow
+  const location = p.headers.get("location")
+  if (follow == null || location == null || !compatRedirect.redirects(p.code)) {
+    return false
+  }
+  const step = compatRedirect.redirectStep(follow.url, p.code, location, follow.method, follow.headers, follow.hops)
+  const at = step.refused == "" ? route.address(step.url) : null
+  shut(s)
+  s.tls = null
+  s.loop = null
+  if (at == null) {
+    s.fault = wirefault.transport(step.refused != "" ? step.refused : `fetch failed: ${step.url} cannot be reached`)
+    return true
+  }
+  const payload = step.method == "GET" ? "" : follow.payload
+  s.follow = { ...follow, url: step.url, method: step.method, headers: step.headers, payload, hops: follow.hops + 1 }
+  s.head = false
+  sendAs(s, at, step.method, step.headers, payload, follow.limitMs)
+  return true
 }
 
 function failsOver(mut s: Stream, code: int) : bool uses clock, network, random {
@@ -324,6 +357,9 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
       wireDumpReader.headed(tapped, p.code, p.headers.get("content-type") ?? p.media, clock.now())
       s.dump = tapped
     }
+    if (redirected(s, p)) {
+      return []
+    }
     const fault = wirefault.http(p.code, p.retry, clock.now())
     if (fault != null && failsOver(s, p.code)) {
       return []
@@ -382,7 +418,8 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
     size += p.body.length
     done = p.done
   }
-  const body = parts.join("")
+  const follow = s.follow
+  const body = follow == null ? parts.join("") : compatRefusalText.withoutSentSecrets(parts.join(""), follow.secrets)
   let tapped = s.dump
   if (tapped != null) {
     wireDumpReader.takeWhole(tapped, body)
