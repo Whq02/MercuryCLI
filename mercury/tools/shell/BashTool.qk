@@ -1,4 +1,9 @@
-const TOOL: tool.Tool = { name: "Bash", description: "", schema: "", call: toolExecution.guarded, prompt: () => prompts.bashDescription(outputLimits.getMaxOutputLength()), inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs()), searchHint: prompts.BASH_SEARCH_HINT }
+const TOOL: tool.Tool = { name: "Bash", description: "", schema: "", call: toolExecution.guarded, prompt: () => prompts.bashDescription(outputLimits.getMaxOutputLength(), profileClause()), inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs()), searchHint: prompts.BASH_SEARCH_HINT }
+
+function profileClause(): string {
+  const words = shellRecord.profileShellWords(shellRecord.shellRecordNow())
+  return shellRecord.loginFilesNotCarried() == null ? `each call starts from your profile (${words})` : `no call carries the aliases, functions or options of your profile (${words}) in this session`
+}
 
 type Input = { command: string, timeout: GrepTool.Count, description: string, run_in_background: bool }
 
