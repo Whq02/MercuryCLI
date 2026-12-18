@@ -1,3 +1,191 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "platform/health/healthReport.runHealthReport" }
+const VIEW = "health"
+const ORDER = "health:"
+const LABEL_W = 18
+const CLOSE_HINT = "esc or click outside closes"
+const STATUS_ORDER = ["fail", "stale", "warn", "unknown", "ok", "off", "info"]
+
+type Line = { text: string, check: int }
+
+let held: healthCertCore.HealthCertificate | null = null
+
+door function keep(cert: healthCertCore.HealthCertificate) {
+  held = cert
+}
+
+door function kept(): healthCertCore.HealthCertificate | null {
+  return held
+}
+
+function glyphOf(status: string): string {
+  return status == "ok" ? glyphs.GLYPH.check : status == "warn" ? glyphs.GLYPH.warn : status == "fail" ? glyphs.GLYPH.failed : status == "stale" ? glyphs.GLYPH.drifting : status == "unknown" ? glyphs.GLYPH.read : glyphs.GLYPH.idle
+}
+
+function statusColor(status: string): int {
+  return status == "ok" ? mercuryPalette.TEAL : status == "warn" || status == "stale" ? mercuryPalette.AMBER : status == "fail" ? mercuryPalette.CRIMSON : status == "unknown" ? mercuryPalette.SECOND : mercuryPalette.FAINT
+}
+
+function labelCell(label: string): string {
+  const cut = wrap.clip(label, LABEL_W, "\u{2026}")
+  return cut + repeat(" ", LABEL_W + 1 - wrap.width(cut)).join("")
+}
+
+function badge(verdict: string): string {
+  const live = verdict == "certified"
+  const ink = live ? mercuryPalette.TEAL : verdict == "caution" ? mercuryPalette.AMBER : mercuryPalette.CRIMSON
+  return color.paint(`\u{25cf} ${live ? "OK" : verdict == "caution" ? "ATTENTION" : "FAILED"}`, ink)
+}
+
+function countsLine(checks: healthCertCore.HealthCheck[]): string {
+  const counts = healthCertCore.countByStatus(checks)
+  let out = color.paint(`${checks.length} checks`, mercuryPalette.FAINT)
+  for (const status of STATUS_ORDER) {
+    const n = counts.get(status) ?? 0
+    if (n > 0) {
+      out += color.paint(` \u{b7} ${n} ${status}`, status == "fail" ? mercuryPalette.CRIMSON : status == "stale" || status == "warn" ? mercuryPalette.AMBER : status == "unknown" ? mercuryPalette.SECOND : status == "ok" ? mercuryPalette.TEAL : mercuryPalette.FAINT)
+    }
+  }
+  return out
+}
+
+function sectionHead(title: string, width: int, t: mercuryTokens.Tokens): string {
+  const head = color.bold(title.toUpperCase(), t.textPrimary)
+  return `${head} ${color.paint(repeat("\u{2500}", max(0, width - wrap.width(head) - 3)).join(""), t.borderSubtle)}`
+}
+
+function wrapped(text: string, width: int, ink: int, lead: string): string[] {
+  return wrap.lines(text, max(1, width - wrap.width(lead))).map(row => `${lead}${color.paint(row, ink)}`)
+}
+
+function lines(cert: healthCertCore.HealthCertificate, cursor: int, open: string, width: int, t: mercuryTokens.Tokens): Line[] {
+  let out: Line[] = []
+  const checks = healthCertCore.flattenChecks(cert.sections)
+  const actions = healthCertCore.nextActions(checks, 3)
+  if (actions.length > 0) {
+    out.push({ text: sectionHead("NEXT", width, t), check: -1 })
+    for (const a of actions) {
+      const lead = `${color.paint(glyphOf(a.status), statusColor(a.status))} `
+      for (const row of wrapped(a.fix, width, mercuryPalette.IVORY, lead)) {
+        out.push({ text: row, check: -1 })
+      }
+    }
+    out.push({ text: "", check: -1 })
+  }
+  let index = 0
+  for (let s = 0; s < cert.sections.length; s += 1) {
+    const section = cert.sections[s]
+    if (s > 0) {
+      out.push({ text: "", check: -1 })
+    }
+    out.push({ text: sectionHead(section.title, width, t), check: -1 })
+    for (const check of section.checks) {
+      const active = index == cursor
+      const opened = check.id == open
+      const cursorCell = active ? color.paint(`${glyphs.GLYPH.cursor} `, t.accent) : "  "
+      const ink = check.status == "off" || check.status == "info" ? mercuryPalette.SECOND : mercuryPalette.IVORY
+      out.push({ text: `${cursorCell}${color.paint(`${glyphOf(check.status)} `, statusColor(check.status))}${color.paint(labelCell(check.label), ink)}${opened ? "" : color.paint(check.status, mercuryPalette.FAINT)}`, check: index })
+      if (opened) {
+        const pad = "    "
+        for (const row of wrapped(check.evidence, width, mercuryPalette.SECOND, pad)) {
+          out.push({ text: row, check: index })
+        }
+        const detail = check.detail ?? ""
+        if (detail != "") {
+          for (const row of wrapped(detail, width, mercuryPalette.FAINT, pad)) {
+            out.push({ text: row, check: index })
+          }
+        }
+        const fix = check.fix ?? ""
+        if (fix != "") {
+          for (const row of wrapped(fix, width, mercuryPalette.IVORY, `${pad}${color.paint("\u{2192} ", t.accent)}`)) {
+            out.push({ text: row, check: index })
+          }
+        }
+        const link = check.link ?? ""
+        if (link != "") {
+          out.push({ text: `${pad}${color.paint(`related surface: ${link}`, mercuryPalette.FAINT)}`, check: index })
+        }
+        out.push({ text: "", check: index })
+      }
+      index += 1
+    }
+  }
+  return out
+}
+
+function footer(rows: int, cursor: int): string {
+  if (rows == 0) {
+    return `${CLOSE_HINT} \u{b7} r re-run \u{b7} d deep`
+  }
+  return `\u{2191}\u{2193} move \u{b7} \u{21b5} unfold \u{b7} ${CLOSE_HINT} \u{b7} \u{21de}\u{21df} page \u{b7} r re-run \u{b7} d deep \u{b7} ${cursor + 1}/${rows}`
+}
+
+function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const t = useMercuryTokens.tokens()
+  const cert = kept()
+  if (cert == null) {
+    return { rows: [] }
+  }
+  const checks = healthCertCore.flattenChecks(cert.sections)
+  const cursor = max(0, min(request.position, checks.length - 1))
+  const all = lines(cert, cursor, request.note, geometry.inner, t)
+  let first = 0
+  let last = 0
+  for (let i = 0; i < all.length; i += 1) {
+    if (all[i].check == cursor) {
+      if (last == 0 || i < first) {
+        first = i
+      }
+      last = i
+    }
+  }
+  const budget = max(1, geometry.rowBudget)
+  const from = max(0, min(max(0, first - 2), all.length - budget))
+  const shown = all.slice(from, from + budget).map(line => line.text)
+  return { rows: shown, line: countsLine(checks), subtitle: badge(cert.verdict), hint: footer(checks.length, cursor) }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  const cert = kept()
+  const total = cert == null ? 0 : healthCertCore.flattenChecks(cert.sections).length
+  const at = max(0, min(request.position, total - 1))
+  if (key.name == "escape") {
+    return { position: at, close: true }
+  }
+  if (key.name == "up" || key.name == "down") {
+    return { position: max(0, min(total - 1, at + (key.name == "up" ? -1 : 1))), note: request.note }
+  }
+  if (key.name == "pageup" || key.name == "pagedown") {
+    const page = max(4, geometry.rowBudget - 4)
+    return { position: max(0, min(total - 1, at + (key.name == "pageup" ? -page : page))), note: request.note }
+  }
+  if (key.name == "home" || key.name == "end") {
+    return { position: key.name == "home" ? 0 : max(0, total - 1), note: request.note }
+  }
+  if ((key.name == "enter" || key.name == "right" || key.name == "left") && cert != null && total > 0) {
+    const id = healthCertCore.flattenChecks(cert.sections)[at].id
+    return { position: at, note: request.note == id ? "" : id }
+  }
+  if (key.name == "text" && (key.text == "r" || key.text == "d")) {
+    state.order = `${ORDER}${key.text == "d" ? "deep" : "fast"}`
+    return { position: 0, close: true }
+  }
+  return { position: at, note: request.note }
+}
+
+function open(depth: string): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+  const cert = healthReport.runAndRecordHealthReport(depth, false)
+  keep(cert)
+  healthCertSnapshot.refreshHealthCertSnapshot()
+  if (!chat.popup(settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 999))) {
+    chat.show(healthPresentation.renderPlainCertificate(cert))
+  }
+  return "done"
+}
+
+function obey(depth: string): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+  return open(depth)
+}
+
+function call(): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+  return open("fast")
 }

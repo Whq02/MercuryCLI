@@ -50,7 +50,6 @@ src/commands/extensions/index.ts -> mercury/commands/catalogue/commandList.qk (f
 src/commands/feedback/feedback.tsx -> mercury/commands/feedback/feedbackCommand.qk (NotYet inside)
 src/commands/feedback/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/general/index.ts -> mercury/commands/general/generalCommand.qk (NotYet inside)
-src/commands/health/health.tsx -> mercury/commands/health/healthCommand.qk (NotYet inside)
 src/commands/health/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/hooks/hooks.tsx -> mercury/commands/hooks/hooksCommand.qk (NotYet inside)
 src/commands/hooks/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -135,3 +134,7 @@ src/commands/verbs/verbActions.ts -> mercury/commands/verbs/verbActions.qk (NotY
 src/commands/exit/exit.tsx -> mercury/commands/exit/exitCommand.qk (NotYet inside: the tester-door line waits for screen/cockpit/awaySummary, the closing count of working sessions for the daemon's windowHold)
 src/commands/exit/MercuryExitConfirm.tsx -> mercury/commands/exit/exitCommand.qk (folded)
 src/commands/exit/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/health/health.tsx -> mercury/commands/health/healthCommand.qk
+src/commands/health/HealthCertificate.tsx -> mercury/commands/health/healthCommand.qk (NotYet inside: the f fix card waits for platform/health/healthFix, the live progress line for a report that streams)
+src/commands/health/certificate/healthCertificateView.tsx -> mercury/commands/health/healthCommand.qk (folded)
+src/commands/health/index.ts -> mercury/commands/catalogue/commandList.qk (folded)

@@ -54,7 +54,7 @@ function quit(): processSlashCommand.Answer uses screen {
 }
 
 function call(): processSlashCommand.Answer uses screen {
-  if (liveWorkAtExit().total > 0 && chat.popup(settingsPopup.request(VIEW, "", "", 0, 0))) {
+  if (liveWorkAtExit().total > 0 && chat.popup(settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 9))) {
     return "done"
   }
   return quit()
