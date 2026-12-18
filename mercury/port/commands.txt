@@ -128,7 +128,7 @@ src/sessions/mission/goalJudge.ts -> mercury/sessions/mission/goalJudge.qk (NotY
 src/sessions/mission-card/missionCard.ts -> mercury/sessions/mission-card/missionCard.qk
 src/commands/verbs/healthPresentation.ts -> mercury/commands/verbs/healthPresentation.qk
 src/commands/verbs/verbActions.ts -> mercury/commands/verbs/verbActions.qk (NotYet inside)
-src/commands/exit/exit.tsx -> mercury/commands/exit/exitCommand.qk (NotYet inside: the tester-door line waits for screen/cockpit/awaySummary, the closing count of working sessions for the daemon's windowHold)
+src/commands/exit/exit.tsx -> mercury/commands/exit/exitCommand.qk (the worktree exit waits for WorktreeExitDialog)
 src/commands/exit/MercuryExitConfirm.tsx -> mercury/commands/exit/exitCommand.qk (folded)
 src/commands/exit/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/health/health.tsx -> mercury/commands/health/healthCommand.qk
@@ -255,3 +255,4 @@ src/commands/catalogue/useMergedCommands.ts -> not needed: the MCP prompts reach
 src/commands/verbs/setupTokenAndHealth.tsx -> mercury/commands/verbs/setupTokenAndHealth.qk (healthHandler: `health` on a terminal opens the card, the /health card's rows, keys, r and d; auth mint's setupTokenHandler waits for SignInFlow's setup-token mode, o-signin's, and says so in auth.qk)
 src/commands/context/ContextSuggestions.tsx -> mercury/commands/context/ContextSuggestions.qk
 src/commands/context/contextHeadless.ts -> mercury/commands/context/contextHeadless.qk (the inspection plan applies the session's own result budget with an unbounded ceiling, as the next request would, so no "contentReplacementState absent" line: this lane holds that state)
+src/commands/feedback/testerDoor.ts -> mercury/commands/feedback/testerDoor.qk
