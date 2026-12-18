@@ -1,0 +1,307 @@
+failure StrictViolation { why: string }
+
+type StrictToolSchemaForm = { strict: bool, schema: json.Value, relaxed: string[], reason: string }
+
+type Budget = { properties: int, enumValues: int, chars: int }
+
+const OPENAI_STRICT_TYPES = ["string", "number", "boolean", "integer", "object", "array", "null"]
+
+const OPENAI_STRICT_FORMATS = ["date-time", "time", "date", "duration", "email", "hostname", "ipv4", "ipv6", "uuid"]
+
+const OPENAI_STRICT_UNSUPPORTED_KEYWORDS = [
+  "$anchor", "$dynamicAnchor", "$dynamicRef", "$recursiveAnchor", "$recursiveRef", "additionalItems", "contains", "contentEncoding", "contentMediaType", "contentSchema",
+  "dependentRequired", "dependentSchemas", "dependencies", "else", "if", "maxContains", "maxProperties", "minContains", "minProperties", "not", "patternProperties",
+  "prefixItems", "propertyNames", "then", "unevaluatedItems", "unevaluatedProperties", "uniqueItems"
+]
+
+const NESTING_DEPTH = 10
+const TOTAL_PROPERTIES = 5000
+const TOTAL_ENUM_VALUES = 1000
+const TOTAL_STRING_CHARS = 120000
+const LARGE_ENUM_VALUES = 250
+const LARGE_ENUM_CHARS = 15000
+
+const OPENAI_STRICT_ANNOTATIONS = ["$comment", "default", "description", "examples", "readOnly", "title", "writeOnly"]
+
+const PRIMITIVE_TYPES = ["string", "number", "integer", "boolean"]
+
+function violation(rule: string, message: string, path: string): string {
+  return `${rule} ${message} at ${path == "" ? "root" : path}`
+}
+
+function joined(path: string, key: string): string {
+  return path == "" ? key : `${path}.${key}`
+}
+
+function worded(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function holds(list: json.Value[], word: string): bool {
+  return list.some(item => item != null && item.kind == "string" && item.string == word)
+}
+
+function strictFormAdmitsNull(node: Map<string, json.Value>): bool {
+  const kind = node.get("type")
+  if (kind != null && kind.kind == "string") {
+    return kind.string == "null"
+  }
+  if (kind != null && kind.kind == "list") {
+    return holds(kind.list, "null")
+  }
+  const anyOf = node.get("anyOf")
+  if (anyOf != null && anyOf.kind == "list") {
+    return anyOf.list.some(arm => arm != null && arm.kind == "map" && strictFormAdmitsNull(arm.map))
+  }
+  const values = node.get("enum")
+  if (values != null && values.kind == "list") {
+    return values.list.some(value => value == null)
+  }
+  if (node.has("const")) {
+    return node.get("const") == null
+  }
+  const ref = node.get("$ref")
+  return !(ref != null && ref.kind == "string")
+}
+
+function nullable(node: Map<string, json.Value>): Map<string, json.Value> {
+  if (strictFormAdmitsNull(node)) {
+    return node
+  }
+  const kind = node.get("type")
+  if (kind != null && kind.kind == "string" && PRIMITIVE_TYPES.includes(kind.string) && node.keys().every(key => key == "type" || OPENAI_STRICT_ANNOTATIONS.includes(key))) {
+    let widened: Map<string, json.Value> = new Map()
+    for (const [key, value] of node) {
+      widened.set(key, key == "type" ? { kind: "list", list: [kind, worded("null")] } : value)
+    }
+    return widened
+  }
+  let hoisted: Map<string, json.Value> = new Map()
+  let inner: Map<string, json.Value> = new Map()
+  for (const [key, value] of node) {
+    if (key == "description" || key == "default") {
+      hoisted.set(key, value)
+    } else {
+      inner.set(key, value)
+    }
+  }
+  let nothing: Map<string, json.Value> = new Map()
+  nothing.set("type", worded("null"))
+  hoisted.set("anyOf", { kind: "list", list: [{ kind: "map", map: inner }, { kind: "map", map: nothing }] })
+  return hoisted
+}
+
+function hasObjectShape(node: Map<string, json.Value>): bool {
+  const kind = node.get("type")
+  if (kind != null && ((kind.kind == "string" && kind.string == "object") || (kind.kind == "list" && holds(kind.list, "object")))) {
+    return true
+  }
+  const properties = node.get("properties")
+  const required = node.get("required")
+  return (properties != null && properties.kind == "map") || (required != null && required.kind == "list") || node.has("additionalProperties")
+}
+
+function countStrings(values: json.Value[], mut budget: Budget): int {
+  let chars = 0
+  for (const value of values) {
+    if (value != null && value.kind == "string") {
+      chars += value.string.length
+    }
+  }
+  budget.chars += chars
+  return chars
+}
+
+function closed(node: Map<string, json.Value>): bool {
+  const extra = node.get("additionalProperties")
+  return extra != null && extra.kind == "bool" && !extra.bool
+}
+
+function convert(raw: json.Value, path: string, depth: int, mut budget: Budget, mut relaxed: string[]): Map<string, json.Value> fails StrictViolation {
+  if (raw != null && raw.kind == "bool") {
+    fail StrictViolation { why: violation("G1", raw.bool ? "a schema that admits any value (no type) cannot be sent strict" : "a schema that admits no value cannot be sent strict", path) }
+  }
+  if (raw == null || raw.kind != "map") {
+    fail StrictViolation { why: violation("G1", "a schema node must be an object", path) }
+  }
+  if (depth > NESTING_DEPTH) {
+    fail StrictViolation { why: violation("G5", `nesting deeper than ${NESTING_DEPTH} levels`, path) }
+  }
+  for (const key of raw.map.keys()) {
+    if (OPENAI_STRICT_UNSUPPORTED_KEYWORDS.includes(key)) {
+      fail StrictViolation { why: violation("S1", `keyword ${key} is outside the strict subset`, path) }
+    }
+  }
+  const nestedId = raw.map.get("$id")
+  if (path != "" && nestedId != null && nestedId.kind == "string") {
+    fail StrictViolation { why: violation("S1", "a nested $id is outside the strict subset", path) }
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of raw.map) {
+    if (!(path == "" && key == "$schema")) {
+      out.set(key, value)
+    }
+  }
+  const allOf = out.get("allOf")
+  if (allOf != null && allOf.kind == "list") {
+    const branch = allOf.list.length == 1 ? allOf.list[0] : null
+    if (branch == null || branch.kind != "map") {
+      fail StrictViolation { why: violation("G8", "allOf is outside the strict subset", path) }
+    }
+    out.delete("allOf")
+    for (const [key, value] of branch.map) {
+      if (!out.has(key)) {
+        out.set(key, value)
+      }
+    }
+  }
+  const oneOf = out.get("oneOf")
+  if (oneOf != null && oneOf.kind == "list") {
+    const beside = out.get("anyOf")
+    if (beside != null && beside.kind == "list") {
+      fail StrictViolation { why: violation("S1", "oneOf beside anyOf cannot be rewritten", path) }
+    }
+    out.set("anyOf", oneOf)
+    out.delete("oneOf")
+  }
+  const ref = out.get("$ref")
+  if (ref != null && ref.kind == "string") {
+    if (!ref.string.startsWith("#")) {
+      fail StrictViolation { why: violation("G10", `an external $ref (${ref.string}) is outside the strict subset`, path) }
+    }
+    for (const key of out.keys()) {
+      if (key != "$ref" && !OPENAI_STRICT_ANNOTATIONS.includes(key)) {
+        fail StrictViolation { why: violation("S1", `$ref beside ${key} is outside the strict subset`, path) }
+      }
+    }
+    return out
+  }
+  const stated = out.get("type")
+  if (stated != null && stated.kind == "list" && stated.list.length == 1) {
+    out.set("type", stated.list[0])
+  }
+  const kind = out.get("type")
+  const named: json.Value[] = kind == null ? [] : kind.kind == "string" ? [kind] : kind.kind == "list" ? kind.list : []
+  let types: string[] = []
+  for (const each of named) {
+    if (each == null || each.kind != "string" || !OPENAI_STRICT_TYPES.includes(each.string)) {
+      fail StrictViolation { why: violation("G1", `type ${json.stringify(each)} is outside the strict subset`, path) }
+    }
+    types.push(each.string)
+  }
+  const arms = out.get("anyOf")
+  const values = out.get("enum")
+  const properties = out.get("properties")
+  if (types.length == 0 && !(arms != null && arms.kind == "list") && !(values != null && values.kind == "list") && !out.has("const") && !(properties != null && properties.kind == "map") && !hasObjectShape(out)) {
+    fail StrictViolation { why: violation("G1", "a schema that admits any value (no type) cannot be sent strict", path) }
+  }
+  if (out.has("default") && out.get("default") == null) {
+    out.delete("default")
+  }
+  const format = out.get("format")
+  if (format != null && format.kind == "string" && !OPENAI_STRICT_FORMATS.includes(format.string)) {
+    relaxed.push(`format ${format.string} dropped at ${path == "" ? "root" : path} (G9: not in the published format list)`)
+    out.delete("format")
+  }
+  if (values != null && values.kind == "list") {
+    budget.enumValues += values.list.length
+    const chars = countStrings(values.list, budget)
+    if (values.list.length > LARGE_ENUM_VALUES && chars > LARGE_ENUM_CHARS) {
+      fail StrictViolation { why: violation("G7", `a ${values.list.length}-value enum spelling ${chars} characters`, path) }
+    }
+  }
+  if (out.has("const")) {
+    countStrings([out.get("const")], budget)
+  }
+  if (properties != null && properties.kind == "map") {
+    const required = out.get("required")
+    const original: json.Value[] = required != null && required.kind == "list" ? required.list : []
+    let props: Map<string, json.Value> = new Map()
+    let names: json.Value[] = []
+    for (const [key, child] of properties.map) {
+      budget.properties += 1
+      budget.chars += key.length
+      const walked = convert(child, joined(path, key), depth + 1, budget, relaxed)
+      props.set(key, { kind: "map", map: holds(original, key) ? walked : nullable(walked) })
+      names.push(worded(key))
+    }
+    out.set("properties", { kind: "map", map: props })
+    out.set("required", { kind: "list", list: names })
+    if (!out.has("additionalProperties")) {
+      out.set("additionalProperties", { kind: "bool", bool: false })
+    } else if (!closed(out)) {
+      fail StrictViolation { why: violation("G4", "an object open to extra keys (additionalProperties is not false) cannot be sent strict", path) }
+    }
+    if (!out.has("type")) {
+      out.set("type", worded("object"))
+    }
+  } else if (hasObjectShape(out)) {
+    if (!closed(out)) {
+      fail StrictViolation { why: violation("G4", "a free-form object (no properties, additionalProperties not false) cannot be sent strict", path) }
+    }
+    out.set("properties", { kind: "map", map: new Map() })
+    out.set("required", { kind: "list", list: [] })
+  }
+  const items = out.get("items")
+  if (items != null && items.kind == "list") {
+    fail StrictViolation { why: violation("S4", "tuple-form items is outside the strict subset", path) }
+  }
+  if (out.has("items")) {
+    out.set("items", { kind: "map", map: convert(items, joined(path, "items"), depth + 1, budget, relaxed) })
+  } else if (types.includes("array")) {
+    fail StrictViolation { why: violation("S4", "an array without items cannot be sent strict", path) }
+  }
+  const union = out.get("anyOf")
+  if (union != null && union.kind == "list") {
+    let walked: json.Value[] = []
+    for (let index = 0; index < union.list.length; index += 1) {
+      walked.push({ kind: "map", map: convert(union.list[index], joined(path, `anyOf[${index}]`), depth, budget, relaxed) })
+    }
+    out.set("anyOf", { kind: "list", list: walked })
+  }
+  for (const table of ["$defs", "definitions"]) {
+    const held = out.get(table)
+    if (held == null || held.kind != "map") {
+      continue
+    }
+    let defs: Map<string, json.Value> = new Map()
+    for (const [name, def] of held.map) {
+      budget.chars += name.length
+      defs.set(name, { kind: "map", map: convert(def, joined(path, `${table}.${name}`), depth, budget, relaxed) })
+    }
+    out.set(table, { kind: "map", map: defs })
+  }
+  if (budget.properties > TOTAL_PROPERTIES) {
+    fail StrictViolation { why: violation("G5", `more than ${TOTAL_PROPERTIES} properties`, path) }
+  }
+  if (budget.enumValues > TOTAL_ENUM_VALUES) {
+    fail StrictViolation { why: violation("G7", `more than ${TOTAL_ENUM_VALUES} enum values`, path) }
+  }
+  if (budget.chars > TOTAL_STRING_CHARS) {
+    fail StrictViolation { why: violation("G6", `names, enum and const values past ${TOTAL_STRING_CHARS} characters`, path) }
+  }
+  return out
+}
+
+function toOpenaiStrictToolSchema(schema: json.Value): StrictToolSchemaForm {
+  if (schema == null || schema.kind != "map") {
+    return { strict: false, schema: null, relaxed: [], reason: "G2 the root is not a schema object" }
+  }
+  let relaxed: string[] = []
+  let budget: Budget = { properties: 0, enumValues: 0, chars: 0 }
+  try {
+    const converted = convert(schema, "", 0, budget, relaxed)
+    const union = converted.get("anyOf")
+    if (union != null && union.kind == "list") {
+      return { strict: false, schema: null, relaxed: [], reason: violation("G2", "the root must be one object, not a union", "") }
+    }
+    const kind = converted.get("type")
+    const properties = converted.get("properties")
+    if (kind == null || kind.kind != "string" || kind.string != "object" || properties == null || properties.kind != "map") {
+      return { strict: false, schema: null, relaxed: [], reason: violation("G2", "the root must be an object with properties", "") }
+    }
+    return { strict: true, schema: { kind: "map", map: converted }, relaxed, reason: "" }
+  } catch (e: StrictViolation) {
+    return { strict: false, schema: null, relaxed: [], reason: e.why }
+  }
+}
