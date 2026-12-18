@@ -63,7 +63,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
             crew.parked(session.crew, part.name)
             crew.running(session.crew, part)
             runnerRows.running(part, clock.now())
-            const result = toolExecution.invoke(part, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target, request.model, request.seat ?? "", request.history)
+            const result = toolExecution.invoke(part, request.tools, allowed, target, request.model, request.seat ?? "", request.history)
             crew.finished(session.crew, result)
             runnerRows.finished(result, clock.now())
             results.push(result)
