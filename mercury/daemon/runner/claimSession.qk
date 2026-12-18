@@ -148,6 +148,11 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
   }
   const effort = claimed.effort != "" ? claimed.effort : live.effort
   const mode = claimed.mode != "" ? claimed.mode : live.mode
+  if (claimed.mode != "") {
+    permissionSetup.setPermissionModeWithGuards(permissionMode.permissionModeFromString(claimed.mode), "claim")
+    runtimePosture.markSessionPermissionModeAtClaim(claimed.mode)
+    runtimePosture.markSessionBootRules(permissionDoor.toolPermissionContext())
+  }
   const allowed = claimed.mode != "" ? mode == "sovereign" || mode == "dontAsk" : live.allowed
   if (target != null) {
     runnerPorts.chose(target, selector, effort, mode, allowed)

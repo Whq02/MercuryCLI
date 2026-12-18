@@ -1,3 +1,20 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "sessions/transcripts/sessionStorage.saveCodeModeSwitch" }
+function runCodeModeCommand(rawArg: string, record: string): string uses files, shell, clock, random {
+  const arg = rawArg.trim().toLowerCase()
+  if (arg != "" && arg != "on" && arg != "off") {
+    return prompts.CODEMODE_USAGE
+  }
+  const mode = permissionDoor.toolPermissionContext().mode
+  const has = codeMode.codeModeOfSession()
+  const on = arg == "" ? !has : arg == "on"
+  if (on && !has && !codeMode.codeModeRunsIn(mode)) {
+    return prompts.codeModeNeedsLine(permissionMode.permissionModeTitle(mode))
+  }
+  if (on != has || !codeMode.codeModeIsChosen()) {
+    codeMode.saveCodeModeSwitch(record, on)
+  }
+  return prompts.codeModeIs(on)
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  return processSlashCommand.closed("codemode", args, runCodeModeCommand(args, chatting.kept.record), "system", false, chatting)
 }

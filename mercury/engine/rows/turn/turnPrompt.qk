@@ -1,0 +1,106 @@
+type Given = { brief: string | null, defaultBrief: bool, briefAdd: string | null, host: string | null, codeMode: bool }
+
+type Briefs = { custom: string | null, append: string | null }
+
+type BriefFile = { text: string, refusal: string }
+
+let given: Given = { brief: null, defaultBrief: false, briefAdd: null, host: null, codeMode: false }
+let settled: Briefs = { custom: null, append: null }
+
+door function gave(next: Given) {
+  given = next
+  settled = { custom: next.brief, append: appended(next.host, next.briefAdd) }
+}
+
+door function asked(): Given {
+  return given
+}
+
+door function settle(next: Briefs) {
+  settled = next
+}
+
+door function briefs(): Briefs {
+  return settled
+}
+
+function appended(host: string | null, briefAdd: string | null): string | null {
+  const parts = [host ?? "", briefAdd ?? ""].filter(part => part != "")
+  return parts.length == 0 ? null : parts.join("\n\n")
+}
+
+function readBriefFile(path: string): BriefFile uses files, shell {
+  const resolved = filesPath.expandPath(path, filesCwd.getOriginalCwd())
+  try {
+    return { text: files.read(resolved), refusal: "" }
+  } catch (e: NotFound) {
+    return { text: "", refusal: `Prompt file not found: ${resolved}` }
+  } catch (e: Denied) {
+    return { text: "", refusal: `Failed to read the prompt file: ${resolved}` }
+  }
+}
+
+function readBriefFlags(opts: Map<string, string[]>): string uses files, shell {
+  let brief = commandLine.text(opts, "brief")
+  let briefAdd = commandLine.text(opts, "briefAdd")
+  const file = commandLine.text(opts, "briefFile")
+  if (file != null && file != "") {
+    const read = readBriefFile(file)
+    if (read.refusal != "") {
+      return read.refusal
+    }
+    brief = read.text
+  }
+  const addFile = commandLine.text(opts, "briefAddFile")
+  if (addFile != null && addFile != "") {
+    const read = readBriefFile(addFile)
+    if (read.refusal != "") {
+      return read.refusal
+    }
+    briefAdd = read.text
+  }
+  const host = commandLine.text(opts, "hostBriefAdd")
+  gave({ brief: brief == "" ? null : brief, defaultBrief: commandLine.on(opts, "defaultBrief"), briefAdd: briefAdd == "" ? null : briefAdd, host: host == "" ? null : host, codeMode: commandLine.on(opts, "codeMode") })
+  return ""
+}
+
+function settleSessionBriefs(record: string, history: dialog.Turn[], folded: bool): string uses files, shell, clock, random {
+  const flags = asked()
+  const kept = transcriptsWriter.sessionFacts(record)
+  const brief = flags.brief
+  if (record != "" && brief != null && brief != kept.brief) {
+    transcriptsWriter.saveSessionBrief(record, "brief", brief)
+  }
+  if (record != "" && flags.defaultBrief && kept.brief != null) {
+    transcriptsWriter.saveSessionBrief(record, "brief", null)
+  }
+  const briefAdd = flags.briefAdd
+  if (record != "" && briefAdd != null && briefAdd != kept.briefAdd) {
+    transcriptsWriter.saveSessionBrief(record, "briefAdd", briefAdd)
+  }
+  codeMode.loaded(kept.codeMode)
+  let warning = ""
+  if (flags.codeMode && kept.codeMode == null) {
+    const mode = permissionDoor.toolPermissionContext().mode
+    const begun = codeMode.sessionHasAskedItsModel(history, folded)
+    if (!begun && codeMode.codeModeRunsIn(mode)) {
+      codeMode.saveCodeModeSwitch(record, true)
+    } else {
+      warning = begun ? prompts.CODE_MODE_FLAG_BEGUN : prompts.codeModeFlagNotOn(permissionMode.permissionModeTitle(mode))
+      gave({ ...flags, codeMode: false })
+    }
+  }
+  settle({ custom: brief ?? (flags.defaultBrief ? null : kept.brief), append: appended(flags.host, briefAdd ?? kept.briefAdd) })
+  return warning
+}
+
+function sections(model: string, defaultSystemPrompt: string[]): string[] uses files, shell {
+  const kept = briefs()
+  const custom = kept.custom
+  let out = custom != null ? [promptTier.mainSeatLaw(model, mercuryContract.MERCURY_CONSTITUTION), custom] : defaultSystemPrompt
+  const append = codeMode.withCodeModeWords(kept.append)
+  if (append != null && append != "") {
+    out.push(append)
+  }
+  return out
+}

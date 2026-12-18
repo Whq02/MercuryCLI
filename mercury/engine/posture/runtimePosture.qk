@@ -1,8 +1,11 @@
 type SessionKind = "oculus" | "host" | "run"
 
+type Marked = { nonInteractive: bool, kind: SessionKind, mode: string, rules: permissions.ToolPermissionContext | null }
+
 let nonInteractive = false
 let sessionKind: SessionKind = "run"
 let bootPermissionMode = ""
+let bootRules: permissions.ToolPermissionContext | null = null
 let memo: string | null = null
 let memoed = false
 
@@ -12,6 +15,16 @@ door function markSessionNonInteractive(kind: SessionKind, permissionMode: strin
   if (permissionMode != "") {
     bootPermissionMode = permissionMode
   }
+}
+
+door function markSessionBootRules(context: permissions.ToolPermissionContext) {
+  bootRules = context
+}
+
+function markSessionPosture(kind: SessionKind) {
+  const context = permissionDoor.toolPermissionContext()
+  markSessionNonInteractive(kind, context.mode)
+  markSessionBootRules(context)
 }
 
 door function markSessionPermissionMode(permissionMode: string): string | null {
@@ -46,22 +59,85 @@ door function isUnattendedRun(): bool {
   return nonInteractive && sessionKind == "run"
 }
 
-door function getRuntimePostureSection(): string | null {
-  if (memoed) {
-    return memo
+door function marked(): Marked {
+  return { nonInteractive, kind: sessionKind, mode: bootPermissionMode, rules: bootRules }
+}
+
+door function said(): { memoed: bool, memo: string | null } {
+  return { memoed, memo }
+}
+
+door function say(section: string | null) {
+  memo = section
+  memoed = true
+}
+
+function ruleWordsOf(verdict: permissions.PermissionResult): string {
+  const reason = verdict.decisionReason
+  if (reason == null || reason.type != "rule") {
+    return ""
   }
+  const content = reason.rule.ruleValue.ruleContent
+  const toolName = reason.rule.ruleValue.toolName
+  return prompts.postureRuleWords(content == null || content == "" ? toolName : `${toolName}(${content})`, reason.rule.source)
+}
+
+function pushClause(mode: string, context: permissions.ToolPermissionContext): string uses files, shell, random {
+  let input: Map<string, json.Value> = new Map()
+  input.set("command", { kind: "string", string: "git push" })
+  const verdict = bashRuleVerdict.readBashRuleVerdict({ kind: "map", map: input }, "git push", context)
+  if (verdict.behavior == "allow") {
+    return prompts.posturePushAllowed(ruleWordsOf(verdict))
+  }
+  if (verdict.behavior == "deny") {
+    return prompts.posturePushDenied(ruleWordsOf(verdict))
+  }
+  if (verdict.behavior == "ask") {
+    return prompts.posturePushAsked(ruleWordsOf(verdict), mode)
+  }
+  return prompts.posturePushUnruled(mode)
+}
+
+function composeOperatorNeedsLine(mode: string, context: permissions.ToolPermissionContext | null): string | null uses files, shell, random {
+  if (context == null) {
+    return null
+  }
+  const road = mode != "" ? mode : context.mode
+  return prompts.postureNeeds(road, pushClause(road, context))
+}
+
+function getRuntimePostureSection(): string | null uses files, shell, random {
+  const had = said()
+  if (had.memoed) {
+    return had.memo
+  }
+  const boot = marked()
   let lines: string[] = []
-  const mode = bootPermissionMode == "" ? "" : ` ${prompts.MODE_LINE}${bootPermissionMode}.`
-  if (nonInteractive && sessionKind == "oculus") {
-    lines.push(`${prompts.OCULUS_POSTURE_LINE}${mode}`)
-  } else if (nonInteractive && sessionKind == "host") {
-    lines.push(`${prompts.RUNNER_POSTURE_LINE}${mode}`)
-  } else if (nonInteractive) {
+  const mode = boot.mode == "" ? "" : ` ${prompts.MODE_LINE}${boot.mode}.`
+  if (boot.nonInteractive && boot.kind != "run") {
+    lines.push(`${boot.kind == "oculus" ? prompts.OCULUS_POSTURE_LINE : prompts.RUNNER_POSTURE_LINE}${mode}`)
+    const operator = composeOperatorNeedsLine(boot.mode, boot.rules)
+    if (operator != null) {
+      lines.push(operator)
+    }
+  } else if (boot.nonInteractive) {
     lines.push(prompts.RUN_POSTURE_LINE)
   }
-  memo = lines.length == 0 ? null : [prompts.RUNTIME_POSTURE_HEADING, ...lines].join("\n")
-  memoed = true
-  return memo
+  let killList: string[] = []
+  for (const [agent, names] of capabilityGate.listCapabilityKills()) {
+    for (const name of names) {
+      killList.push(agent == "*" || agent == "" ? name : `${agent}:${name}`)
+    }
+  }
+  if (killList.length > 0) {
+    lines.push(prompts.postureKills(killList.join(", "), boot.nonInteractive))
+  }
+  if (toolPolicy.isMcpPolicyActive()) {
+    lines.push(prompts.postureMcpPolicy(toolPolicy.describeMcpPolicy()))
+  }
+  const section = lines.length == 0 ? null : [prompts.RUNTIME_POSTURE_HEADING, ...lines].join("\n")
+  say(section)
+  return section
 }
 
 door function getRuntimePostureDoctrineLine(): string | null {

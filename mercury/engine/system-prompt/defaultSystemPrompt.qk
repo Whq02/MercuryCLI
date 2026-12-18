@@ -156,7 +156,7 @@ function localFirstTurnFacts(agentId: string | null, task: string): string[][] u
   return facts
 }
 
-function localRuntimePostureSection(): string | null uses shell {
+function localRuntimePostureSection(): string | null uses files, shell, random {
   const full = runtimePosture.getRuntimePostureSection()
   let killed = false
   for (const [_, names] of capabilityGate.listCapabilityKills()) {

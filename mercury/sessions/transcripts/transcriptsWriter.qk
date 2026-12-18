@@ -261,6 +261,21 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       fields.set("agentName", note.name)
       fields.set("sessionId", tail.sessionId)
       out.push(encoded(tail, meta("agent-name", fields), now))
+    case "brief":
+      let fields: Map<string, json.Value> = new Map()
+      const brief = note.text
+      if (brief == null) {
+        fields.set(note.field, null)
+      } else {
+        fields.set(note.field, brief)
+      }
+      fields.set("sessionId", tail.sessionId)
+      out.push(encoded(tail, meta(note.field == "brief" ? "session-brief" : "session-brief-add", fields), now))
+    case "switch":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("on", note.on)
+      fields.set("sessionId", tail.sessionId)
+      out.push(encoded(tail, meta(note.name, fields), now))
     case "rules":
       let fields: Map<string, json.Value> = new Map()
       fields.set("at", note.at)
@@ -400,6 +415,58 @@ function named(kept: Kept, at: int, name: string): bool uses files, screen, shel
   text("name", name, out)
   out.push("}")
   return keep(kept.record, out.join(""))
+}
+
+function saveSessionBrief(record: string, field: "brief" | "briefAdd", brief: string | null): bool uses files, shell, clock, random {
+  return kept(record, `{"kind":"brief","field":"${field}","text":${brief == null ? "null" : json.stringify(brief)}}`)
+}
+
+function saveSwitch(record: string, name: string, on: bool): bool uses files, shell, clock, random {
+  return kept(record, `{"kind":"switch","name":"${name}","on":${on ? "true" : "false"}}`)
+}
+
+type SessionFacts = { brief: string | null, briefAdd: string | null, codeMode: bool | null }
+
+function sessionFacts(record: string): SessionFacts uses files {
+  let facts: SessionFacts = { brief: null, briefAdd: null, codeMode: null }
+  if (record == "") {
+    return facts
+  }
+  const whole = files.read(record) catch {
+    return facts
+  }
+  let seen: string[] = []
+  const lines = whole.split("\n")
+  for (let i = lines.length - 1; i >= 0 && seen.length < 3; i -= 1) {
+    if (!lines[i].includes("\"metaKind\":\"session-brief") && !lines[i].includes("\"metaKind\":\"code-mode\"")) {
+      continue
+    }
+    const parsed = json.parse(lines[i]) catch {
+      continue
+    }
+    const rec = entryCodec.object(parsed)
+    const payload = rec == null ? null : entryCodec.object(rec.get("payload"))
+    if (payload == null) {
+      continue
+    }
+    const metaKind = entryCodec.str(payload.get("metaKind"))
+    if (seen.includes(metaKind)) {
+      continue
+    }
+    seen.push(metaKind)
+    const fields = entryCodec.object(payload.get("fields")) ?? new Map()
+    if (metaKind == "session-brief") {
+      const value = fields.get("brief")
+      facts.brief = value != null && value.kind == "string" ? value.string : null
+    } else if (metaKind == "session-brief-add") {
+      const value = fields.get("briefAdd")
+      facts.briefAdd = value != null && value.kind == "string" ? value.string : null
+    } else if (metaKind == "code-mode") {
+      const value = fields.get("on")
+      facts.codeMode = value != null && value.kind == "bool" ? value.bool : null
+    }
+  }
+  return facts
 }
 
 function titled(kept: Kept, at: int, title: string): bool uses files, screen, shell, clock, random {

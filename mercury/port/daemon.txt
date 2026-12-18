@@ -135,3 +135,4 @@ src/daemon/runner/mcpArms.ts -> mercury/daemon/runner/mcpArms.qk
 src/daemon/concourse-workers/reactivate.ts -> mercury/daemon/concourse-workers/reactivate.qk (missing: the warm claim; a parked session always comes back on a cold runner)
 src/daemon/concourse-workers/revive.ts -> mercury/daemon/concourse-workers/revive.qk
 src/daemon/concourse-workers/archive.ts -> mercury/daemon/concourse-workers/archive.qk (NotYet inside: a chat whose runner is live, waits for park's retireConcourseSession)
+src/daemon/runner/boot/markSessionPosture.ts -> mercury/daemon/runner/runLaunch.qk (folded: the kind from MERCURY_SESSION_KIND, the mode and rules at boot; --max-time is budgetGuard's)

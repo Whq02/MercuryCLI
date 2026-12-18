@@ -33,7 +33,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "browse": return browseCommand.call()
     case "capabilities": return capabilitiesCommand.call()
     case "cloud": return cloudCommand.call()
-    case "codemode": return codemodeCommand.call()
+    case "codemode": return codemodeCommand.call(args, chatting)
     case "concourse": return concourseCommand.call()
     case "copyedit": return copyeditCommand.call()
     case "crew": return crewCommand.call()

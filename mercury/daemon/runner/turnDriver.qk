@@ -65,7 +65,10 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   }
   kept.effort = modelEffort.requestEffort(target, live.effort)
   shellTaskState.live("turn")
-  useChatSession.joined(live.record, live.selector)
+  const briefWarning = useChatSession.joined(live.record, live.selector)
+  if (briefWarning != "") {
+    runnerRows.noticed("warning", briefWarning, "", clock.now())
+  }
   if (item.kind != "notification") {
     lineage.asked(item.text, clock.now())
   }
