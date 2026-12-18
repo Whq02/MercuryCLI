@@ -53,6 +53,7 @@ function lined(allowCommands: bool, mut chatting: chat.Chatting): int uses files
 
 function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   useMercuryTokens.loadTheme()
+  oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   sessionAccentState.loadSessionCritter()
   healthCertSnapshot.refreshHealthCertSnapshot()
   derived.loadCopyOnSelect()
@@ -97,6 +98,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
         promptDraft.saveDraft(promptDraft.owner(), last)
       }
       chat.end()
+      oasisBg.exitOasisBg()
       promptHistory.settle(clock.now())
       return chatting.status
     }
@@ -109,6 +111,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
     const alive = act.kind == "board" ? submitLine.sent(chatting.target, chatting.selector, allowCommands, chatting, words, (act.parts ?? [words]).map(part => dialog.text(part))) : submitLine.entered(chatting.target, chatting.selector, allowCommands, chatting, words, images)
     if (!alive) {
       screen.error(chat.end())
+      oasisBg.exitOasisBg()
       return 70
     }
     const history = transcriptReader.history(chatting.kept.record)

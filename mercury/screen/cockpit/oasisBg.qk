@@ -1,0 +1,82 @@
+type TerminalGround = { state: "painted" | "original" | "unknown", color: int }
+
+let painted = false
+let paintedSpec = 0
+
+function oasisBgEnabled(theme: string): bool uses screen, shell {
+  if (!flagRegistry.flagEnabled("MERCURY_OASIS_BG")) {
+    return false
+  }
+  if (!screen.isTerminal("out") || shouldHonorNoColor()) {
+    return false
+  }
+  const term = shell.env("TERM") ?? ""
+  if (term == "dumb" || term == "linux") {
+    return false
+  }
+  return mercuryTokens.isDarkThemeFamily(theme)
+}
+
+function shouldHonorNoColor(): bool uses shell {
+  const noColor = shell.env("NO_COLOR") ?? ""
+  const force = shell.env("FORCE_COLOR")
+  return noColor != "" && (force == null || !["", "1", "2", "3", "true"].includes(force))
+}
+
+function hexSpec(rgb: int): string {
+  const digits = "0123456789abcdef"
+  let out = "#"
+  for (let shift = 20; shift >= 0; shift -= 4) {
+    out += digits[(rgb >> shift) & 15]
+  }
+  return out
+}
+
+function oasisBgSet(rgb: int): string {
+  return `\x1b]11;${hexSpec(rgb)}\x07`
+}
+
+function oasisBgExit(): string {
+  return "\x1b]111\x07"
+}
+
+door function paint(rgb: int): bool {
+  if (painted && paintedSpec == rgb) {
+    return false
+  }
+  painted = true
+  paintedSpec = rgb
+  return true
+}
+
+door function unpaint(): bool {
+  if (!painted) {
+    return false
+  }
+  painted = false
+  return true
+}
+
+door function terminalGround(): TerminalGround {
+  return painted ? { state: "painted", color: paintedSpec } : { state: "unknown", color: 0 }
+}
+
+function syncOasisBgToTheme(theme: string) uses screen, shell {
+  if (mercuryTokens.isDarkThemeFamily(theme)) {
+    if (!oasisBgEnabled(theme)) {
+      return
+    }
+    const spec = mercuryPalette.groundFamilyFor(theme).NIGHT
+    if (paint(spec)) {
+      screen.write(oasisBgSet(spec))
+    }
+  } else if (unpaint()) {
+    screen.write(oasisBgExit())
+  }
+}
+
+function exitOasisBg() uses screen {
+  if (unpaint()) {
+    screen.write(oasisBgExit())
+  }
+}

@@ -270,3 +270,4 @@ src/screen/messages/markdownText.ts -> mercury/screen/messages/messagesMarkdown.
 src/screen/messages/MarkdownTable.tsx -> mercury/screen/messages/messagesMarkdown.qk (folded; library/markdown.qk draws it)
 src/screen/widgets/toolCardMeta.tsx -> mercury/screen/tool-views/kit/SearchResultSummary.qk (folded)
 src/screen/cockpit/pointerCell.ts -> mercury/screen/widgets/AnimatedCritterArt.qk (folded)
+src/screen/cockpit/oasisBg.ts -> mercury/screen/cockpit/oasisBg.qk
