@@ -4,6 +4,7 @@ const MAX_TURN_REPLY_INLINE_CHARS = 4000
 const MAX_TURN_REPLY_OVERFLOW_CHARS = 524288
 const ANSWER_NAP_MS = 5
 const ASK_NAP_MS = 50
+const ABORTED = "This operation was aborted"
 const REPLY_FILE_MODE = 384
 const URI_SCHEME = regex.compile("^[a-zA-Z][a-zA-Z0-9+.-]*://", "")
 const UNSAFE_NAME = regex.compile("[^A-Za-z0-9._-]", "")
@@ -231,7 +232,7 @@ function answerIncoming(conn: int, id: json.Value, method: string, params: json.
   return 0
 }
 
-function request(conn: int, method: string, params: json.Value, deadlineMs: int | null, late: string): json.Value uses files, shell, screen, network, clock, random, secrets fails AcpFailed {
+function request(conn: int, method: string, params: json.Value, deadlineMs: int | null, late: string, stopped: (() => bool) | null): json.Value uses files, shell, screen, network, clock, random, secrets fails AcpFailed {
   const found = connOf(conn)
   const id = requestOpened(conn)
   if (found == null || id < 0) {
@@ -257,6 +258,10 @@ function request(conn: int, method: string, params: json.Value, deadlineMs: int 
     if (until >= 0 && clock.now() >= until) {
       requestDropped(conn, id)
       fail AcpFailed { message: late, rpc: null }
+    }
+    if (stopped != null && stopped()) {
+      requestDropped(conn, id)
+      fail AcpFailed { message: ABORTED, rpc: null }
     }
     clock.sleep(ANSWER_NAP_MS)
   }
@@ -926,7 +931,7 @@ function ensureSession(tid: int, child: int, conn: int, gen: int): SessionOpened
   if (held != null && gen == state.childGen) {
     return { ok: true, sessionId: held, reason: "" }
   }
-  const res = request(conn, "session/new", obj([["cwd", str(state.seatCwd)], ["mcpServers", listOf([])]]), SESSION_NEW_TIMEOUT_MS, `no response to session/new within ${SESSION_NEW_TIMEOUT_MS}ms`) catch (e: AcpFailed) {
+  const res = request(conn, "session/new", obj([["cwd", str(state.seatCwd)], ["mcpServers", listOf([])]]), SESSION_NEW_TIMEOUT_MS, `no response to session/new within ${SESSION_NEW_TIMEOUT_MS}ms`, null) catch (e: AcpFailed) {
     return { ok: false, sessionId: "", reason: e.message }
   }
   const sid = isRecord(res) ? (textOf(wirecore.at(res, "sessionId")) ?? "").trim() : ""
@@ -966,7 +971,7 @@ function handshake(tid: int): seatBridge.SeatHandshakeResult uses files, shell, 
   if (state == null) {
     fail seatBridge.TransportFailed { message: "ACP connection closed" }
   }
-  const res = request(state.conn, "initialize", initializeParams(), HANDSHAKE_TIMEOUT_MS, `no response to initialize within ${HANDSHAKE_TIMEOUT_MS}ms`) catch (e: AcpFailed) {
+  const res = request(state.conn, "initialize", initializeParams(), HANDSHAKE_TIMEOUT_MS, `no response to initialize within ${HANDSHAKE_TIMEOUT_MS}ms`, null) catch (e: AcpFailed) {
     stopQuietly(tid, state.child, state.conn, state.childGen)
     fail seatBridge.TransportFailed { message: `${state.displayName} ACP handshake failed: ${e.message}` }
   }
@@ -983,7 +988,7 @@ door function prompting(tid: int, turnId: int, conn: int, sessionId: string, pro
 }
 
 function promptRun(tid: int, turnId: int, conn: int, sessionId: string, prompt: json.Value[], displayName: string): int uses files, shell, screen, network, clock, random, secrets {
-  const result = request(conn, "session/prompt", obj([["sessionId", str(sessionId)], ["prompt", listOf(prompt)]]), null, "") catch (e: AcpFailed) {
+  const result = request(conn, "session/prompt", obj([["sessionId", str(sessionId)], ["prompt", listOf(prompt)]]), null, "", null) catch (e: AcpFailed) {
     settleTurn(tid, turnId, "failed", null, e.message)
     return 0
   }
