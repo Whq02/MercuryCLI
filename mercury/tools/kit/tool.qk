@@ -13,6 +13,7 @@ type Tool = {
   alwaysLoad?: bool,
   loadInFullOnCloud?: bool,
   searchHint?: string,
+  isReadOnly?: ((given: json.Value) => bool),
   mcpInfo?: permissions.McpInfo,
 }
 
@@ -36,6 +37,11 @@ function describe(t: Tool, model: string): string uses files, shell, clock fails
 function shape(t: Tool): string uses files, shell fails FileError | ShellError {
   const made = t.inputSchema
   return made == null ? t.schema : made()
+}
+
+function readsOnly(t: Tool, given: json.Value): bool {
+  const isReadOnly = t.isReadOnly
+  return isReadOnly != null && isReadOnly(given)
 }
 
 function on(t: Tool): bool uses files, shell fails FileError | ShellError {

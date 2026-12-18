@@ -1,0 +1,40 @@
+const SCOUT_DENIED_TOOLS = [crewmate.CREWMATE_TOOL_NAME, resumeCrewmate.RESUME_CREWMATE_TOOL_NAME, "EnterWorktree", "ExitWorktree"]
+
+function scoutToolRefusal(toolName: string): string {
+  return prompts.scoutToolRefusal(crewmate.MERCURY_SCOUT_AGENT_TYPE, toolName)
+}
+
+function scoutRefusal(t: tool.Tool, given: json.Value): string {
+  if (SCOUT_DENIED_TOOLS.includes(t.name)) {
+    return scoutToolRefusal(t.name)
+  }
+  if (t.name == bash.BASH_TOOL_NAME) {
+    return tool.readsOnly(t, given) ? "" : prompts.SCOUT_SHELL_NOT_YET
+  }
+  if (t.name == "Skill" || t.name == crewBoard.CREW_BOARD_TOOL_NAME) {
+    return ""
+  }
+  return tool.readsOnly(t, given) ? "" : scoutToolRefusal(t.name)
+}
+
+function scoutOffersTool(t: tool.Tool): bool {
+  if (SCOUT_DENIED_TOOLS.includes(t.name)) {
+    return false
+  }
+  if (t.name == bash.BASH_TOOL_NAME || t.name == "Skill" || t.name == crewBoard.CREW_BOARD_TOOL_NAME) {
+    return true
+  }
+  return tool.readsOnly(t, { kind: "map", map: new Map() })
+}
+
+function restrictScoutTools(offered: dialog.Tool[]): dialog.Tool[] {
+  let kept: dialog.Tool[] = []
+  for (const each of offered) {
+    for (const t of toolList.TOOLS) {
+      if (t.name == each.name && scoutOffersTool(t)) {
+        kept.push(each)
+      }
+    }
+  }
+  return kept
+}

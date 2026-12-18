@@ -22,3 +22,10 @@ function isReadOnly(input: opsSchema.Input): bool {
   const op = input.op
   return op == "status" || op == "waitFor" || op == "extract" || op == "console" || op == "info" || op == "viewport" && !browserEmulationSends(input) || op == "devices" || op == "download" && !browserDownloadActs(input)
 }
+
+function isReadOnlyGiven(given: json.Value): bool {
+  const input = json.parse<opsSchema.Input>(json.stringify(given)) catch {
+    return false
+  }
+  return isReadOnly(input)
+}

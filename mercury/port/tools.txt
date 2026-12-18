@@ -176,7 +176,7 @@ src/tools/resume-crewmate/interrupt.ts -> mercury/tools/resume-crewmate/resumeCr
 src/tools/structured-output/StructuredOutputTool.ts -> mercury/tools/structured-output/StructuredOutputTool.qk
 src/tools/structured-output/call.ts -> mercury/tools/structured-output/structuredOutputCall.qk
 src/tools/structured-output/crewmateOutcome.ts -> mercury/tools/crewmate/structuredResult.qk (folded)
-src/tools/kit/names/resumeCrewmate.ts -> mercury/crew.qk (folded)
+src/tools/kit/names/resumeCrewmate.ts -> mercury/tools/kit/names/resumeCrewmate.qk
 src/tools/engines/change-transaction/seenLines.ts -> mercury/tools/engines/change-transaction/seenLines.qk (remote and IDE generations join when platform/remote-file-target/target and integrations/acp/ideToolBridge land)
 src/tools/engines/web-search/htmlText.ts -> mercury/tools/engines/web-search/htmlText.qk
 src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk (coolDownWindowMs; engines grows the rest)
@@ -224,3 +224,6 @@ src/tools/web-fetch/reader.ts -> mercury/tools/web-fetch/reader.qk
 src/tools/web-fetch/robots.ts -> mercury/tools/web-fetch/robots.qk
 src/tools/web-fetch/structuredHosts.ts -> mercury/tools/web-fetch/structuredHosts.qk
 src/tools/web-fetch/tableRule.ts -> mercury/tools/web-fetch/turndown.qk (folded, with turndown 7.2.4 itself; its DOM is htmlDom.qk, its URL parsing webUrl.qk)
+src/tools/crewmate/scoutPolicy.ts -> mercury/tools/crewmate/scoutPolicy.qk (NotYet inside)
+src/tools/crewmate/builtInAgents.ts -> mercury/tools/crewmate/builtInAgents.qk
+src/tools/crewmate/built-in/mercuryScoutAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded)

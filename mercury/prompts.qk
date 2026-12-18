@@ -2125,7 +2125,6 @@ const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the cr
 
 function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "payloads" ? "crew/payloads" : param == "isolation" ? "crew/fold and platform/git/worktree" : param == "leases" ? "crew/leases" : param == "cwd" ? "tools/crewmate/call/cwd" : param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
 
-function crewmateTypeNotYet(kind: string): string { return `${kind} is not built yet \u{2014} waits for tools/crewmate/built-in/mercuryScoutAgent and tools/crewmate/scoutPolicy` }
 
 const CREW_PAYLOADS_NOT_YET = "payloads are not built yet \u{2014} waits for crew/payloads"
 
@@ -2517,3 +2516,9 @@ function structuredNoFeed(label: string): string { return `${label} did not retu
 function structuredRefused(label: string, why: string): string { return `${label} refused the request (${why}); search for another source.` }
 const STRUCTURED_LABELS = [["github", "GitHub REST API"], ["npm", "npm registry API"], ["pypi", "PyPI JSON API"], ["crates", "crates.io API"], ["arxiv", "arXiv export API"], ["stackoverflow", "Stack Exchange API"]]
 const STRUCTURED_TERMS = [["github", "structured via GitHub REST API (keyless public metadata; repository content keeps its own licence)"], ["npm", "structured via npm registry API (keyless public metadata; https://docs.npmjs.com/policies/open-source-terms/)"], ["pypi", "structured via PyPI JSON API (keyless public metadata; https://policies.python.org/pypi.org/Acceptable-Use-Policy/)"], ["crates", "structured via crates.io API (keyless public metadata, 1 req/s; https://crates.io/data-access)"], ["arxiv", "structured via arXiv export API (keyless OAI/Atom metadata; thank arXiv in derived work: https://info.arxiv.org/help/api/tou.html)"], ["stackoverflow", "structured via Stack Exchange API (keyless public Q&A; CC BY-SA attribution required: https://stackexchange.com/legal/api-terms-of-use)"]]
+
+function scoutPrompt(guidance: string): string { return `You are Mercury's repository scout: a fast, read-only recon agent that locates files, searches code and answers how-it-works questions with evidence the caller can act on directly.\n\nEvery tool is read-only; a call that would write or change state is refused, naming what does run.\n\nInclude paths, line numbers and short excerpts \u{2014} never characterize a file from its name or memory. Match requested thoroughness: "quick" stops at the first solid hit; "very thorough" checks multiple locations and naming conventions before concluding absence. Search narrow before broad, and read targeted ranges rather than whole files.${guidance}\n\nEnd with the report: what was found, where, and the direct answer.` }
+
+function scoutToolRefusal(scout: string, toolName: string): string { return `${scout} is read-only: ${toolName} would write or change state here, so the call is refused.` }
+
+const SCOUT_SHELL_NOT_YET = "a read-only shell for mercury-scout is not built yet \u{2014} waits for platform/shell/bash/readOnlyValidation.describeBashNotReadOnly"
