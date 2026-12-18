@@ -758,3 +758,4 @@ src/models/facts/providerRoute.ts -> mercury/route.qk (folded: a route is a targ
 src/models/facts/tokenEstimation.ts -> mercury/models/facts/tokenEstimation.qk (the rough estimates are engine/context-window/roughTokenEstimation's; the count request is anthropicDocumentCount.countTokensAnswer; the create probe goes through withRetry.receive, which records its cost)
 src/models/facts/modelNames.ts -> mercury/models/facts/modelNames.qk (engineModel's default models call it; factsCapabilities.getCanonicalName keeps its own copy without the pins' overrides)
 src/models/facts/pinnedModelIds.ts -> mercury/models/facts/pinnedModelIds.qk
+src/models/facts/familyWords.ts -> mercury/models/facts/familyWords.qk

@@ -1,0 +1,53 @@
+function familyOfWord(word: string): string | null {
+  switch (word) {
+    case "anthropic", "claude", "claudeai":
+      return "anthropic"
+    case "openai", "chatgpt", "gpt":
+      return "openai"
+    case "openrouter":
+      return "openrouter"
+    case "gemini", "google":
+      return "gemini"
+    case "huggingface", "hf":
+      return "huggingface"
+    case "moonshot", "kimi":
+      return "moonshot"
+    case "zai", "z.ai", "glm":
+      return "zai"
+    case "deepseek":
+      return "deepseek"
+    case "xai", "x.ai", "grok":
+      return "xai"
+    case "meta", "muse":
+      return "meta"
+    case "mistral":
+      return "mistral"
+    case "nous", "nous-portal":
+      return "nous"
+    case "zen", "opencode":
+      return "zen"
+    case "minimax":
+      return "minimax"
+    case "together":
+      return "together"
+    case "cohere":
+      return "cohere"
+    case "groq":
+      return "groq"
+    case "melious":
+      return "melious"
+    case "orcarouter":
+      return "orcarouter"
+    case "cerebras":
+      return "cerebras"
+    case "fireworks":
+      return "fireworks"
+    case "qwen":
+      return "qwen"
+    case "devin":
+      return "devin"
+    case "bedrock":
+      return "bedrock"
+  }
+  return null
+}
