@@ -494,10 +494,11 @@ function obey(order: string) uses files, shell, screen, network, clock, random, 
   const text = cut < 0 ? "" : rest.slice(cut + 1)
   if (order.startsWith("clear ")) {
     chat.crewed(cleared(name))
-  } else if (order.startsWith("stop ") && held(name)) {
-    chat.crewed(change(name, { reason: crewFacts.CREW_STOPPED_FROM_VIEW_WORDS }))
-    stopping(name, crewFacts.CREW_STOPPED_FROM_VIEW_WORDS)
-    halt(name)
+  } else if (order.startsWith("stop ")) {
+    if (held(name)) {
+      chat.crewed(change(name, { reason: crewFacts.CREW_STOPPED_FROM_VIEW_WORDS }))
+    }
+    operatorStop.stopFromView(name)
   } else if (order.startsWith("cut ") && held(name)) {
     interrupt(name)
   } else if (order.startsWith("say ")) {

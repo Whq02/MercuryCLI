@@ -995,6 +995,14 @@ door function delivered(name: string, text: string, told: crew.Told) {
   }
 }
 
+door function stopRefused(name: string, why: string) {
+  if (app != null) {
+    let state = app.state
+    CrewView.stopRefused(state, name, why)
+    app.state = state
+  }
+}
+
 door function resumed(name: string, why: string) {
   if (app != null) {
     let state = app.state

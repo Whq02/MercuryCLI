@@ -79,3 +79,4 @@ src/tools/crewmate/run/repair.ts -> mercury/tools/crewmate/structuredResult.qk, 
 src/tools/crewmate/refusalRetry.ts -> mercury/tools/crewmate/runCrewmate.qk (missing: a reply carries no media refusal stamp here yet, so no retry row is made)
 src/tools/crewmate/run/setup.ts -> mercury/tools/crewmate/crewmatePermissionPosture.qk, mercury/crew.qk (folded: crewmatePostureOf is contextFor, crewmateToolsOf is crew.kit, childContextOf is the seat, runStartRecordOf is crew.writeSeatMeta)
 src/tools/crewmate/run/worktreeReadiness.ts -> mercury/tools/crewmate/call/crewmateCall.qk (no hold: the worktree is made before the crewmate's first turn starts)
+src/crew/agents/operatorStop.ts -> mercury/crew/agents/operatorStop.qk (the crew view's x: the receipt's refusals reach the view's note; the three seconds are waited in a job of their own, never on the screen; a paused crewmate's stop waits for the pause rows)
