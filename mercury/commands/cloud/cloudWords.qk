@@ -1,0 +1,113 @@
+const DESCRIPTION = "Run this project\u{2019}s CI or an agent on a machine you rent or own"
+const OPENING = "Cloud runners"
+const HINT = "\u{2191}\u{2193} choose \u{b7} \u{21b5} continue \u{b7} esc or click outside closes"
+const READING = "Reading machines and runners\u{2026}"
+const SEARCH = "type to search a row, a machine or a runner"
+const SEARCHING = "search a row, a machine or a runner"
+const REFRESH = "read the runners again"
+const KEY_GOES = "Checked with a request that rents nothing, then kept on this computer in a file only you can read. It never enters the conversation. Linking it rents nothing and grants no session anything: what may use it is decided under MODE and by a grant you give under CI."
+const KEY_REPLACES = "Checked with a request that rents nothing before it replaces the saved one. It never enters the conversation. Linking it rents nothing and grants no session anything: what may use it is decided under MODE and by a grant you give under CI."
+const KEY_UNSAVED = " \u{b7} nothing was saved"
+const KEY_KEPT = " \u{b7} the saved key was kept"
+const KEY_SAVED = "Saved \u{b7} model hosting uses this key too"
+const CI_CHOICE = "Let the agent handle it"
+const CI_MANUAL = "Manual setup"
+const CI_PROVIDER = "Which provider?"
+const CI_SENDS = "The agent chooses commands and starts rentals without asking again. The machine gets your commit and tracked changes. Your key stays here."
+const CI_VAST = "Mercury reserves the time and network limits and sets a timer on the machine to destroy it. Vast.ai has no hard stop. Delayed charges or a failed stop can take you over budget."
+const CI_MODAL = "Mercury reserves compute for the time limit. Modal enforces the lifetime even if this computer is off. Volumes and network cost extra."
+const CI_WITHDRAW = "Taking it back stops new starts and ends this budget\u{2019}s running CI."
+const CI_RESERVE = "Unconfirmed charges and stops stay reserved."
+const BUDGET_USAGE = "Use mercury cloud ci status or mercury cloud ci run --target vast|modal [CI options] [-- COMMAND]."
+const GRANT_KEYS = "KEYS \u{b7} none goes to the session \u{b7} it asks this window with mercury cloud ci, and this window starts the command"
+const GRANT_DOLLARS = "DOLLARS \u{b7} this grant counts starts, not dollars \u{b7} each start has its own limits; there is no total budget"
+const GRANT_USE = "USE \u{b7} ask for a run in this chat \u{b7} the session runs mercury cloud ci with nothing after it, and this window starts the command"
+const GRANT_ELSEWHERE = "ELSEWHERE \u{b7} a grant serves the chat it was given in \u{b7} mercury cloud ci from another chat, another window or a terminal of your own starts nothing and uses no run \u{b7} open /cloud in the chat that should run CI"
+const NO_CHAT = "A grant belongs to a session, and no chat is open. Send a first message, then open /cloud again."
+const NOT_A_REPO = "This session\u{2019}s folder is not in a git repository, and a runner is sent a commit. Open /cloud from a session in the repository."
+const NO_GRANT = "This session has no cloud CI grant, so nothing was started. The operator opens /cloud and chooses the CI row; then run mercury cloud ci again."
+const NOT_THIS_SESSION = "This cloud CI grant is another Mercury session\u{2019}s, so nothing was started. The operator opens /cloud in this session and chooses the CI row."
+const NOT_PLAIN_CI = "This session holds a cloud CI grant, and it starts only the plain command `mercury cloud ci` (or `mercury cloud ci --json`) of the Mercury that gave it, so nothing was started and no run was used. Run it with nothing else on the line. If Mercury was updated after this window opened, the operator opens /cloud in a new window and chooses the CI row."
+const HOST_UNKNOWN = "This Mercury window does not know which daemon hosts this session, so nothing was started. The operator opens /cloud in this session and chooses the CI row again."
+const HOST_GONE = "The daemon that answered is not the one that hosts this session, or that daemon has ended, so nothing was started and this session\u{2019}s CI grant is void. The operator opens /cloud and chooses the CI row again."
+const OFF_FOR_GRANT = "Cloud runners are off, so nothing was started. The operator turns them on in /cloud, under MODE."
+const PROFILE_GONE = "The project\u{2019}s CI profile, .mercury/cloud-ci.json, is gone, so nothing was started. The operator chooses the CI row in /cloud to make it again."
+const PROFILE_CHANGED = ".mercury/cloud-ci.json changed after the operator granted this session, so nothing was started. The operator reads it and chooses the CI row in /cloud again."
+const PROFILE_FIX = "Nothing was started. Once the file is right, the operator chooses the CI row in /cloud again."
+const SCREEN_LEFT = "The Mercury window that held this session\u{2019}s grant closed, so its run was stopped. The operator opens /cloud and chooses the CI row again."
+
+function keyTitle(vendor: string, word: string, replaces: bool): string {
+  return `Paste ${replaces ? "the new" : "your"} ${vendor} ${word}`
+}
+
+function ciAmount(name: string): string {
+  return `Total budget for ${name}, in USD`
+}
+
+function ciScope(name: string): string {
+  return `For this chat, across all its CI runs on ${name}. Other providers have separate budgets.`
+}
+
+function ciGrant(name: string, amount: string): string {
+  return `Give this chat ${amount} for CI on ${name}?`
+}
+
+function noBudget(name: string | null): string {
+  return `This chat has no ${name != null && name != "" ? `${name} ` : ""}CI budget. The operator can give it one under CI in /cloud. Nothing was rented.`
+}
+
+function budgetStarted(runner: string, target: string, status: string): string {
+  return `CI started on ${target} \u{b7} runner ${runner} \u{b7} ${status}`
+}
+
+function budgetNote(name: string, left: string, target: string): string {
+  return `The operator gave this chat a ${name} budget for this project\u{2019}s CI now: ${left} left. Bash: mercury cloud ci run --target ${target} [CI options] [-- COMMAND [ARG \u{2026}]] \u{b7} mercury cloud ci status`
+}
+
+function runsAsked(target: string): string {
+  return `A run is one start of the saved command on ${target}. A start that fails uses one; an ask that is refused uses none. The grant ends with this session, or when you take it back here.`
+}
+
+function grants(runs: int): string {
+  return `GRANTS \u{b7} this session may start it ${runs == 1 ? "once" : `${runs} times`} without asking you again \u{b7} a start that fails counts, an ask that is refused does not \u{b7} only you change the machine, the command, the bound or the count, here`
+}
+
+function hostUntold(why: string): string {
+  return `The daemon that hosts this session cannot be told apart from one a Mercury session started: ${why}. Stop it from a terminal of your own (\`mercury daemon stop\`), send this session a prompt so this window starts its own, then grant again`
+}
+
+function grantUsed(runs: int): string {
+  return `This session\u{2019}s CI grant is used up: ${runs == 1 ? "its one run was started" : `all ${runs} of its runs were started`}. The operator chooses the CI row in /cloud to grant more.`
+}
+
+function vastDearer(now: float, ceiling: float): string {
+  return `The Vast.ai machine is $${spendSpelling.fixed(now, 2)}/hr now, above the $${spendSpelling.fixed(ceiling, 2)}/hr the operator granted, so nothing was rented. The operator chooses the CI row in /cloud to grant at today\u{2019}s price, or try again later.`
+}
+
+function stopped(vendor: string | null): string {
+  return vendor == "vast" ? "The operator stopped this run. The Vast.ai machine was destroyed." : vendor == "modal" ? "The operator stopped this run. The Modal sandbox was ended." : "The operator stopped this run."
+}
+
+function started(runner: string, target: string, left: int): string {
+  return `CI started on ${target} \u{b7} runner ${runner} \u{b7} ${left} more ${left == 1 ? "run" : "runs"} granted`
+}
+
+function inside(why: string): string {
+  return `This Mercury was started inside another Mercury session (${why}), so it cannot give a yes of yours. Open /cloud in a Mercury you started from your own terminal.`
+}
+
+function ready(target: string, runs: int): string {
+  return `The operator set up cloud CI for this session in /cloud: ${target}, ${runs} ${runs == 1 ? "run" : "runs"}. Reply with one line saying CI is ready and how to ask for a run; start nothing now.`
+}
+
+function agentStarted(runner: string, target: string): string {
+  return `The operator started a cloud agent from /cloud: runner ${runner} on ${target}. Its lines are in mercury cloud logs ${runner}; its commits arrive as refs/mercury/cloud/${runner}/head, which you never merge. Reply with one line saying it is running.`
+}
+
+function agentEnded(runner: string, last: string): string {
+  return `The cloud agent ${runner} the operator started from /cloud has ended: ${last}. mercury cloud logs ${runner} has its lines. Reply with one line.`
+}
+
+function agentRuns(runner: string, target: string): string {
+  return `The agent is running on ${target} \u{b7} runner ${runner} \u{b7} follow or stop it under RUNNERS \u{b7} quitting this Mercury stops it`
+}
