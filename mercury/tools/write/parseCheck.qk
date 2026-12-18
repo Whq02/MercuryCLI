@@ -1,0 +1,166 @@
+type SourceParseError = { line: int, node: string, key: string }
+
+const PLACE_IN_BRACKETS = regex.compile("\\s*\\(line \\d+(?:, column \\d+)?\\)", "i")
+const PLACE_WORD = regex.compile("\\b(?:line|column|position|offset)\\s+\\d+", "i")
+const PARSE_ERROR_HEAD = regex.compile("^(?:(?:JSON|YAML)\\s+Parse error|BuildMessage):\\s*", "i")
+const PLACE_TAIL = regex.compile("\\s+at line \\d+, column \\d+:?$", "i")
+const SPACES = regex.compile("\\s+", "")
+const LANGUAGE_NAMES: Map<string, string> = { typescript: "TypeScript", javascript: "JavaScript", tsx: "TSX", "c-sharp": "C#", cpp: "C++", css: "CSS", php: "PHP", powershell: "PowerShell", ini: "INI", html: "HTML", toml: "TOML" }
+
+let grammarEngine: grammarFacility.LoadedEngine | null = null
+
+function baseName(filePath: string): string {
+  const cut = filePath.lastIndexOf("/") > filePath.lastIndexOf("\\") ? filePath.lastIndexOf("/") : filePath.lastIndexOf("\\")
+  return filePath.slice(cut + 1)
+}
+
+function formatForPath(filePath: string): string {
+  const base = baseName(filePath)
+  const dot = base.lastIndexOf(".")
+  const ext = dot > 0 ? base.slice(dot).toLowerCase() : ""
+  if (ext == ".json") {
+    return "JSON"
+  }
+  return ext == ".yaml" || ext == ".yml" ? "YAML" : ""
+}
+
+function cleaned(raw: string): string {
+  const first = raw.split("\n")[0]
+  return regex.replace(PLACE_TAIL, regex.replace(PARSE_ERROR_HEAD, first, ""), "").trim()
+}
+
+function parseOnce(format: string, text: string): string | null {
+  const body = readFileInRange.stripBom(text)
+  if (format == "JSON") {
+    const said = jsonfault.message(body)
+    return said == null ? null : prompts.parseError(format, cleaned(said))
+  }
+  try {
+    yaml.parseYaml(body)
+    return null
+  } catch (e: yaml.BadYaml) {
+    return prompts.parseErrorAt(format, e.line, e.column, cleaned(e.message))
+  }
+}
+
+function normalizeParseError(err: string): string {
+  return regex.replace(PLACE_WORD, regex.replace(PLACE_IN_BRACKETS, err, ""), "")
+}
+
+function sourceParseErrors(tree: treesitter.Tree): SourceParseError[] {
+  let errors: SourceParseError[] = []
+  let stack = [0]
+  while (stack.length > 0) {
+    const node = tree.nodes[stack[stack.length - 1]]
+    stack.pop()
+    if (node.error || node.missing || node.type == "ERROR") {
+      let children: int[] = []
+      for (const child of node.children) {
+        const under = tree.nodes[child]
+        if (under.error || under.missing || under.type == "ERROR") {
+          children.push(child)
+        }
+      }
+      if (children.length > 0) {
+        for (let i = children.length - 1; i >= 0; i -= 1) {
+          stack.push(children[i])
+        }
+      } else {
+        const problem = node.missing ? `missing ${node.type}` : node.type == "ERROR" ? "ERROR" : `syntax error in ${node.type}`
+        errors.push({ line: node.startRow + 1, node: problem, key: node.type == "ERROR" ? `${problem}:${regex.replace(SPACES, tree.text.slice(node.start, node.end), " ").trim()}` : problem })
+      }
+    }
+  }
+  return errors
+}
+
+door function errorsIn(lang: grammarRegistry.GrammarRegistryEntry, text: string): SourceParseError[] fails grammarFacility.Unavailable {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine()
+  }
+  const parsed = grammarFacility.parsePolyglot(grammarEngine, lang, readFileInRange.stripBom(text), false)
+  return sourceParseErrors(parsed.tree)
+}
+
+function checkSourceParseError(filePath: string, before: string | null, after: string): string | null {
+  const language = grammarFacility.languageForFile(filePath)
+  if (language == null) {
+    return null
+  }
+  try {
+    const afterErrors = errorsIn(language, after)
+    if (afterErrors.length == 0) {
+      return null
+    }
+    let remaining: Map<string, int> = new Map()
+    if (before != null) {
+      for (const error of errorsIn(language, before)) {
+        remaining.set(error.key, (remaining.get(error.key) ?? 0) + 1)
+      }
+    }
+    for (const error of afterErrors) {
+      const count = remaining.get(error.key) ?? 0
+      if (count == 0) {
+        const name = LANGUAGE_NAMES.get(language.name) ?? language.name.slice(0, 1).toUpperCase() + language.name.slice(1)
+        return prompts.sourceParseError(name, error.line, error.node)
+      }
+      remaining.set(error.key, count - 1)
+    }
+    return null
+  } catch (e: grammarFacility.Unavailable) {
+    return null
+  }
+}
+
+function skillProblem(text: string): string | null {
+  if (frontmatterParser.fence(text) == null) {
+    return prompts.SKILL_NEEDS_FRONTMATTER
+  }
+  const parsed = frontmatterParser.parseFrontmatter(text)
+  const fault = parsed.parseError
+  if (fault != null) {
+    return prompts.skillFrontmatter(fault)
+  }
+  const description = parsed.frontmatter.get("description")
+  if (description == null || description.kind != "string" || description.string.trim() == "") {
+    return prompts.SKILL_NEEDS_DESCRIPTION
+  }
+  if (parser.utf16Length(description.string.trim()) > skillListingFormat.MAX_LISTING_DESC_CHARS) {
+    return prompts.skillDescriptionTooLong(skillListingFormat.MAX_LISTING_DESC_CHARS)
+  }
+  return null
+}
+
+function coveredByLsp(w: lspServerManager.World, filePath: string): bool uses files {
+  for (const k of lspServerManager.getServersForFile(w, filePath)) {
+    if (w.servers[k].state == "running") {
+      return true
+    }
+  }
+  return false
+}
+
+function checkIntroducedParseError(filePath: string, beforeContent: string | null, afterContent: string, hasLspServer: bool): string | null {
+  if (baseName(filePath) == "SKILL.md") {
+    const problem = skillProblem(afterContent)
+    return problem != null && (beforeContent == null || problem != skillProblem(beforeContent)) ? problem : null
+  }
+  if (hasLspServer) {
+    return null
+  }
+  const format = formatForPath(filePath)
+  if (format == "") {
+    return checkSourceParseError(filePath, beforeContent, afterContent)
+  }
+  const afterErr = parseOnce(format, afterContent)
+  if (afterErr == null) {
+    return null
+  }
+  if (beforeContent != null) {
+    const beforeErr = parseOnce(format, beforeContent)
+    if (beforeErr != null && normalizeParseError(beforeErr) == normalizeParseError(afterErr)) {
+      return null
+    }
+  }
+  return afterErr
+}

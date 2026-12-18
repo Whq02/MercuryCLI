@@ -3666,3 +3666,10 @@ function astShowing(first: int, last: int, total: int, capped: bool, files: int,
 function astAllShown(total: int, files: int): string { return `${total} ${total == 1 ? "match" : "matches"} in ${files} ${files == 1 ? "file" : "files"}.` }
 const AST_PATTERN_EMPTY = "pattern is empty \u{2014} give a structural pattern such as \"$FN($$$ARGS)\"."
 const AST_OFFSET_NEGATIVE = "offset must be a non-negative number."
+function parseError(format: string, cleaned: string): string { return `${format} parse error: ${cleaned}` }
+function parseErrorAt(format: string, line: int, column: int, cleaned: string): string { return `${format} parse error (line ${line}, column ${column}): ${cleaned}` }
+function sourceParseError(name: string, line: int, node: string): string { return `${name} parse error at line ${line}: ${node} (the edit introduced it)` }
+const SKILL_NEEDS_FRONTMATTER = "SKILL.md needs YAML frontmatter with a description."
+function skillFrontmatter(message: string): string { return `SKILL.md frontmatter: ${message}` }
+const SKILL_NEEDS_DESCRIPTION = "SKILL.md needs a non-empty text description in frontmatter."
+function skillDescriptionTooLong(most: int): string { return `SKILL.md description exceeds the ${most}-character listing budget; shorten it to keep its trigger visible.` }

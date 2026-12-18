@@ -413,3 +413,4 @@ src/tools/ast-search/AstSearchTool.ts -> mercury/tools/ast-search/AstSearchTool.
 src/tools/ast-search/call.ts -> mercury/tools/ast-search/astSearchCall.qk
 src/tools/ast-search/prompt.ts -> mercury/tools/ast-search/astSearchPrompt.qk
 src/tools/kit/names/astSearch.ts -> mercury/tools/kit/names/namesAstSearch.qk
+src/tools/write/parseCheck.ts -> mercury/tools/write/parseCheck.qk

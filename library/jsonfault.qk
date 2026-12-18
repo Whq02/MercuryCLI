@@ -1,0 +1,363 @@
+type Reader = { units: int[], at: int, said: string }
+
+const END = 0
+const TEXT = 1
+const NUMBER = 2
+const OPEN_MAP = 3
+const CLOSE_MAP = 4
+const OPEN_LIST = 5
+const CLOSE_LIST = 6
+const COLON = 7
+const COMMA = 8
+const TRUE = 9
+const FALSE = 10
+const NULL = 11
+const SPACE = 12
+const OTHER = 13
+const CONTEXT = 10
+const SPECIAL = ["[object Object]", "NaN", "Infinity", "undefined"]
+
+function message(text: string): string | null {
+  let r: Reader = { units: unitsOf(text), at: 0, said: "" }
+  let open: int[] = []
+  let going = true
+  while (going && r.said == "") {
+    value(r, text, open)
+    let settling = r.said == ""
+    while (settling) {
+      if (open.length == 0) {
+        settling = false
+        going = false
+      } else if (check(r, COMMA)) {
+        if (open[open.length - 1] == OPEN_MAP) {
+          key(r, text, "Expected double-quoted property name")
+        }
+        settling = false
+      } else {
+        const map = open[open.length - 1] == OPEN_MAP
+        expect(r, map ? CLOSE_MAP : CLOSE_LIST, map ? "Expected ',' or '}' after property value" : "Expected ',' or ']' after array element")
+        open.pop()
+        settling = r.said == ""
+      }
+    }
+  }
+  if (r.said == "" && !check(r, END)) {
+    r.said = where(r, "Unexpected non-whitespace character after JSON")
+  }
+  return r.said == "" ? null : r.said
+}
+
+function unitsOf(text: string): int[] {
+  let units: int[] = []
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    let size = 1
+    let point = c
+    if (c >= 0xf0 && c < 0xf8 && i + 3 < text.length) {
+      size = 4
+      point = (c & 7) << 18 | (text.charCodeAt(i + 1) & 63) << 12 | (text.charCodeAt(i + 2) & 63) << 6 | text.charCodeAt(i + 3) & 63
+    } else if (c >= 0xe0 && c < 0xf0 && i + 2 < text.length) {
+      size = 3
+      point = (c & 15) << 12 | (text.charCodeAt(i + 1) & 63) << 6 | text.charCodeAt(i + 2) & 63
+    } else if (c >= 0xc0 && c < 0xe0 && i + 1 < text.length) {
+      size = 2
+      point = (c & 31) << 6 | text.charCodeAt(i + 1) & 63
+    } else if (c >= 0x80) {
+      point = 0xfffd
+    }
+    if (point >= 0x10000) {
+      units.push(0xd800 + ((point - 0x10000) >> 10))
+      point = 0xdc00 + ((point - 0x10000) & 1023)
+    }
+    units.push(point)
+    i += size
+  }
+  return units
+}
+
+function shown(units: int[], from: int, to: int): string {
+  let out: string[] = []
+  let k = from
+  while (k < to) {
+    const unit = units[k]
+    if (unit >= 0xd800 && unit < 0xdc00 && k + 1 < to && units[k + 1] >= 0xdc00 && units[k + 1] < 0xe000) {
+      out.push(String.fromCodePoint(0x10000 + ((unit - 0xd800) << 10) + (units[k + 1] - 0xdc00)))
+      k += 2
+    } else {
+      out.push(String.fromCodePoint(unit >= 0xd800 && unit < 0xe000 ? 0xfffd : unit))
+      k += 1
+    }
+  }
+  return out.join("")
+}
+
+function kind(r: Reader): int {
+  if (r.at >= r.units.length) {
+    return END
+  }
+  const c = r.units[r.at]
+  if (c == 32 || c == 9 || c == 10 || c == 13) {
+    return SPACE
+  }
+  if (c == 34) {
+    return TEXT
+  }
+  if (c == 45 || c >= 48 && c <= 57) {
+    return NUMBER
+  }
+  switch (c) {
+    case 123:
+      return OPEN_MAP
+    case 125:
+      return CLOSE_MAP
+    case 91:
+      return OPEN_LIST
+    case 93:
+      return CLOSE_LIST
+    case 58:
+      return COLON
+    case 44:
+      return COMMA
+    case 116:
+      return TRUE
+    case 102:
+      return FALSE
+    case 110:
+      return NULL
+  }
+  return OTHER
+}
+
+function space(mut r: Reader) {
+  while (kind(r) == SPACE) {
+    r.at += 1
+  }
+}
+
+function check(mut r: Reader, wanted: int): bool {
+  space(r)
+  if (kind(r) != wanted) {
+    return false
+  }
+  r.at += wanted == END ? 0 : 1
+  return true
+}
+
+function expect(mut r: Reader, wanted: int, otherwise: string) {
+  if (kind(r) == wanted) {
+    r.at += 1
+  } else {
+    placed(r, otherwise)
+  }
+}
+
+function placed(mut r: Reader, what: string) {
+  r.said = where(r, `${what} in JSON`)
+}
+
+function where(r: Reader, what: string): string {
+  let line = 1
+  let broke = 0
+  let k = 0
+  while (k < r.at && k < r.units.length) {
+    if (r.units[k] == 13 && k + 1 < r.at && r.units[k + 1] == 10) {
+      k += 1
+    }
+    if (r.units[k] == 13 || r.units[k] == 10) {
+      line += 1
+      broke = k + 1
+    }
+    k += 1
+  }
+  return `${what} at position ${r.at} (line ${line} column ${r.at - broke + 1})`
+}
+
+function unexpected(mut r: Reader, text: string, found: int) {
+  if (found == END) {
+    r.said = "Unexpected end of JSON input"
+  } else if (found == NUMBER) {
+    placed(r, "Unexpected number")
+  } else if (found == TEXT) {
+    placed(r, "Unexpected string")
+  } else if (SPECIAL.includes(text)) {
+    r.said = `"${text}" is not valid JSON`
+  } else {
+    const size = r.units.length
+    const token = shown(r.units, r.at, r.at + 1)
+    if (size <= CONTEXT * 2) {
+      r.said = `Unexpected token '${token}', "${shown(r.units, 0, size)}" is not valid JSON`
+    } else if (r.at < CONTEXT) {
+      r.said = `Unexpected token '${token}', "${shown(r.units, 0, r.at + CONTEXT)}"... is not valid JSON`
+    } else if (r.at < size - CONTEXT) {
+      r.said = `Unexpected token '${token}', ..."${shown(r.units, r.at - CONTEXT, r.at + CONTEXT)}"... is not valid JSON`
+    } else {
+      r.said = `Unexpected token '${token}', ..."${shown(r.units, r.at - CONTEXT, size)}" is not valid JSON`
+    }
+  }
+}
+
+function key(mut r: Reader, text: string, otherwise: string) {
+  space(r)
+  if (kind(r) != TEXT) {
+    placed(r, otherwise)
+    return
+  }
+  quoted(r, text)
+  if (r.said == "") {
+    space(r)
+    expect(r, COLON, "Expected ':' after property name")
+  }
+}
+
+function value(mut r: Reader, text: string, mut open: int[]) {
+  while (r.said == "") {
+    space(r)
+    const found = kind(r)
+    if (found == TEXT) {
+      quoted(r, text)
+      return
+    }
+    if (found == NUMBER) {
+      number(r, text)
+      return
+    }
+    if (found == TRUE || found == FALSE || found == NULL) {
+      word(r, text, found == TRUE ? "true" : found == FALSE ? "false" : "null")
+      return
+    }
+    if (found == OPEN_MAP) {
+      r.at += 1
+      if (check(r, CLOSE_MAP)) {
+        return
+      }
+      open.push(OPEN_MAP)
+      key(r, text, "Expected property name or '}'")
+    } else if (found == OPEN_LIST) {
+      r.at += 1
+      if (check(r, CLOSE_LIST)) {
+        return
+      }
+      open.push(OPEN_LIST)
+    } else {
+      unexpected(r, text, found)
+    }
+  }
+}
+
+function word(mut r: Reader, text: string, whole: string) {
+  const left = r.units.length - r.at
+  let same = left >= whole.length
+  for (let k = 0; same && k < whole.length; k += 1) {
+    same = r.units[r.at + k] == whole.charCodeAt(k)
+  }
+  if (same) {
+    r.at += whole.length
+    return
+  }
+  r.at += 1
+  const most = whole.length - 1 < left - 1 ? whole.length - 1 : left - 1
+  for (let k = 0; k < most; k += 1) {
+    if (r.units[r.at] != whole.charCodeAt(k + 1)) {
+      unexpected(r, text, r.units[r.at] > 255 ? OTHER : kind(r))
+      return
+    }
+    r.at += 1
+  }
+  unexpected(r, text, END)
+}
+
+function digit(r: Reader): bool {
+  return r.at < r.units.length && r.units[r.at] >= 48 && r.units[r.at] <= 57
+}
+
+function digits(mut r: Reader) {
+  while (digit(r)) {
+    r.at += 1
+  }
+}
+
+function number(mut r: Reader, text: string) {
+  if (r.units[r.at] == 45) {
+    r.at += 1
+  }
+  if (r.at < r.units.length && r.units[r.at] == 48) {
+    r.at += 1
+    if (digit(r)) {
+      unexpected(r, text, NUMBER)
+      return
+    }
+  } else if (!digit(r)) {
+    placed(r, "No number after minus sign")
+    return
+  } else {
+    digits(r)
+  }
+  if (r.at < r.units.length && r.units[r.at] == 46) {
+    r.at += 1
+    if (!digit(r)) {
+      placed(r, "Unterminated fractional number")
+      return
+    }
+    digits(r)
+  }
+  if (r.at < r.units.length && (r.units[r.at] | 32) == 101) {
+    r.at += 1
+    if (r.at < r.units.length && (r.units[r.at] == 43 || r.units[r.at] == 45)) {
+      r.at += 1
+    }
+    if (!digit(r)) {
+      placed(r, "Exponent part is missing a number")
+      return
+    }
+    digits(r)
+  }
+}
+
+function hex(c: int): bool {
+  return c >= 48 && c <= 57 || (c | 32) >= 97 && (c | 32) <= 102
+}
+
+function quoted(mut r: Reader, text: string) {
+  r.at += 1
+  while (true) {
+    if (r.at >= r.units.length) {
+      placed(r, "Unterminated string")
+      return
+    }
+    const c = r.units[r.at]
+    if (c == 34) {
+      r.at += 1
+      return
+    }
+    if (c < 32) {
+      placed(r, "Bad control character in string literal")
+      return
+    }
+    r.at += 1
+    if (c == 92) {
+      if (r.at >= r.units.length) {
+        unexpected(r, text, END)
+        return
+      }
+      const escaped = r.units[r.at]
+      if (escaped > 255) {
+        unexpected(r, text, OTHER)
+        return
+      }
+      if (escaped == 117) {
+        for (let k = 0; k < 4; k += 1) {
+          r.at += 1
+          if (r.at >= r.units.length || !hex(r.units[r.at])) {
+            placed(r, "Bad Unicode escape")
+            return
+          }
+        }
+      } else if (!"\"\\/bfnrt".includes(String.fromCodePoint(escaped > 127 ? 0 : escaped))) {
+        placed(r, "Bad escaped character")
+        return
+      }
+      r.at += 1
+    }
+  }
+}
