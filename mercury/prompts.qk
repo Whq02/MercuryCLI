@@ -2947,3 +2947,11 @@ const BOARD_OWNER_PROMPT_FOR_MAIN = "Use the prompt line for main."
 const BOARD_OWNER_NAME_ONE = "Name one enrolled crewmate."
 
 const BOARD_OWNER_CHANNELS = "Use general, team or whisper."
+function browserInstalledDiscovery(label: string, path: string): string { return `${label} (${path}) \u{2014} ${BROWSER_INSTALLED_NOT_DRIVEN}` }
+function browserReadyPin(path: string): string { return `operator pin ${path}` }
+function browserReadyManaged(buildId: string, cache: string): string { return `drives Chrome for Testing ${buildId} (managed cache ${cache})` }
+function browserReadyExecutable(path: string): string { return `executable: ${path}` }
+function browserAppsNeverLaunched(labels: string, one: bool): string { return `your installed ${labels} ${one ? "is" : "are"} never launched` }
+const BROWSER_INSTALLED_APPS_NEVER_LAUNCHED = "installed apps are never launched"
+function browserNoManagedReadiness(apps: string): string { return `no managed browser \u{2014} /browser install downloads Chrome for Testing once (the consent step names the exact download size; the current stable is about 185 MB, twice that unpacked); ${apps}` }
+const BROWSER_INSTALL_FIX = "/browser install"

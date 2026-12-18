@@ -28,6 +28,19 @@ const QUIT_FIRST_WORDS = "quit every Mercury window and its background process (
 
 const USER_ROOT_NAMES = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public", "Projects", "Developer", "Code", "src", "dev", "repos", "workspace"]
 
+function browserReadinessCheck(): CheckSpec {
+  return { id: "iface-browser", label: "Browser", depth: "fast", probe: "configuration", run: () => browserReadiness() }
+}
+
+function browserReadiness(): CheckResult uses files, shell {
+  const facts = browserResolver.describeBrowserReadiness()
+  const fix = facts.fix
+  if (fix != null) {
+    return { status: facts.ready ? "ok" : "info", evidence: facts.line, detail: facts.detail, fix }
+  }
+  return { status: facts.ready ? "ok" : "info", evidence: facts.line, detail: facts.detail }
+}
+
 function waitsFor(id: string, label: string, file: string): CheckSpec {
   return { id, label, run: () => waiting(file) }
 }

@@ -2,7 +2,7 @@ function interfaceChecks(): healthReport.CheckSpec[] {
   return [
     healthReport.waitsFor("iface-terminal", "Terminal profile", "screen/terminal/terminalProfile.ts"),
     healthReport.waitsFor("iface-tokens", "Theme tokens", "screen/theme/tokenAudit.ts"),
-    healthReport.waitsFor("iface-browser", "Browser", "integrations/browser/browserResolver.ts"),
+    healthReport.browserReadinessCheck(),
     healthReport.waitsFor("iface-voice", "Voice input", "integrations/voice/voiceReadiness.ts"),
     healthReport.waitsFor("iface-computer-use", "Computer use", "integrations/computer-use/computerUseReadiness.ts"),
     healthReport.waitsFor("iface-samples", "Samples", "integrations/samples/samplesState.ts"),
