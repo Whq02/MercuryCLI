@@ -4,12 +4,34 @@ type ContextSource = "operator" | "suffix-1m" | "live-current" | "static-pin" | 
 
 type ContextResolution = { effectiveWindow: int, source: ContextSource, pinAwaitingLive: bool }
 
+const CLAUDE_ID = regex.compile("claude-[a-z0-9-]+", "")
+
 function getCanonicalName(id: string): string {
-  const lowered = id.toLowerCase()
-  if (lowered.startsWith("claude-mythos-5")) {
-    return `claude-fable-5${lowered.slice(15)}`
+  const name = engineModel.normalizeModelStringForAPI(id)
+  if (idSpaces.isCarrierShapedId(name)) {
+    return name
   }
-  return lowered
+  const lower = name.toLowerCase()
+  let declared: builtInModelTable.ModelConfig | null = null
+  for (const config of builtInModelTable.ALL_MODEL_CONFIGS) {
+    if (lower.endsWith(config.firstParty) && (declared == null || config.firstParty.length > declared.firstParty.length)) {
+      declared = config
+    }
+  }
+  if (declared != null) {
+    return declared.canonical ?? declared.firstParty
+  }
+  const generation = builtInModelTable.parseFirstPartyGeneration(lower)
+  if (generation != null) {
+    return builtInModelTable.declaredStem(generation.stem) ?? generation.stem
+  }
+  for (const stem of ["3-7-sonnet", "3-5-sonnet", "3-5-haiku"]) {
+    if (lower.includes(stem)) {
+      return `claude-${stem}`
+    }
+  }
+  const found = regex.find(CLAUDE_ID, lower, 0)
+  return found == null ? name : lower.slice(found.start, found.end)
 }
 
 function is1mContextDisabled(): bool uses shell {

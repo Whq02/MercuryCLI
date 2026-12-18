@@ -18,7 +18,7 @@ type PricedBasis = "wire-stated" | "recorded" | "floor" | "family-estimate" | "u
 
 type Priced = { costUSD: float, basis: PricedBasis }
 
-type Asked = { model: string, promptTokens: int | null, startedAtMs: int | null, firstPartyDefault: string | null }
+type Asked = { model: string, promptTokens: int | null, startedAtMs: int | null, canonical: string, firstPartyDefault: string | null }
 
 type PricingOwner = { route: string, price: (asked: Asked) => ResolvedModelPricing | null fails NotYet }
 
@@ -108,8 +108,7 @@ function over(promptTokens: int | null, threshold: int | null): bool {
   return promptTokens != null && threshold != null && promptTokens > threshold
 }
 
-function firstPartyCosts(model: string, promptTokens: int | null): ModelCosts | null {
-  const canonical = factsCapabilities.getCanonicalName(model)
+function firstPartyCosts(canonical: string, promptTokens: int | null): ModelCosts | null {
   if (canonical == "claude-haiku-5-5" && promptTokens != null && promptTokens > 100000) {
     return COST_HAIKU_55_LONG
   }
@@ -122,7 +121,7 @@ function firstPartyDefaultSetting(): string | null uses files, shell, secrets {
 }
 
 function firstPartyPricing(asked: Asked): ResolvedModelPricing | null {
-  const tier = firstPartyCosts(asked.model, asked.promptTokens)
+  const tier = firstPartyCosts(asked.canonical, asked.promptTokens)
   if (tier != null) {
     return { costs: tier, basis: "recorded" }
   }
@@ -132,7 +131,7 @@ function firstPartyPricing(asked: Asked): ResolvedModelPricing | null {
     estimateFrom = builtInModelTable.firstPartyOf(head)
   }
   if (estimateFrom != null) {
-    const fallback = firstPartyCosts(estimateFrom, asked.promptTokens)
+    const fallback = firstPartyCosts(factsCapabilities.getCanonicalName(estimateFrom), asked.promptTokens)
     if (fallback != null) {
       return { costs: fallback, basis: "family-estimate" }
     }
@@ -351,11 +350,15 @@ function owned(route: string | null, asked: Asked): ResolvedModelPricing | null 
 
 function resolveModelPricing(model: string, promptTokens: int | null, startedAtMs: int | null): ResolvedModelPricing uses files, shell, secrets fails NotYet | modelOverrides.NotYet {
   const route = routeLaw.declaredRouteOf(model)
+  const canonical = factsCapabilities.getCanonicalName(pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(model)))
   let firstPartyDefault: string | null = null
-  if (route == "anthropic" && firstPartyCosts(model, promptTokens) == null && builtInModelTable.familyHeadOf(model) == null) {
-    firstPartyDefault = firstPartyDefaultSetting()
+  if (route == "anthropic" && firstPartyCosts(canonical, promptTokens) == null && builtInModelTable.familyHeadOf(model) == null) {
+    const byDefault = firstPartyDefaultSetting()
+    if (byDefault != null) {
+      firstPartyDefault = pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(byDefault))
+    }
   }
-  const base = owned(route, { model, promptTokens, startedAtMs, firstPartyDefault }) ?? { costs: COST_UNPRICED, basis: "unpriced" }
+  const base = owned(route, { model, promptTokens, startedAtMs, canonical, firstPartyDefault }) ?? { costs: COST_UNPRICED, basis: "unpriced" }
   const prices = modelOverrides.operatorModelFacts(model, {})?.prices
   if (prices == null) {
     return base
