@@ -78,7 +78,14 @@ function settledActivity(rec: concourseRecord.ConcourseWorkerRecordV1): concours
   return { ...rec, activity }
 }
 
+let writes = 0
+
+door function writeCount(): int {
+  return writes
+}
+
 door function rememberPublished(path: string, text: string) {
+  writes += 1
   lastPublished.set(path, text)
 }
 

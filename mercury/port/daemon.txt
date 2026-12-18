@@ -118,7 +118,7 @@ src/daemon/concourse-workers/admit.ts -> mercury/daemon/concourse-workers/admit.
 src/daemon/concourse-workers/admitCold.ts -> mercury/daemon/concourse-workers/admit.qk (folded; missing: a resumed session's snapshot, effort and arguments read back)
 src/daemon/concourse-workers/admitModel.ts -> mercury/daemon/concourse-workers/admit.qk (folded: dashJoined, modelRefusalWords; missing: resumeModelChoiceOf, codeModeChoiceOf, localModelNotServedNote, the sign-in read in a refusal)
 src/daemon/session-seat/permissionAsks.ts -> mercury/daemon/session-seat/permissionAsks.qk
-src/daemon/session-seat/sessionStateHooks.ts -> mercury/daemon/session-seat/sessionStateHooks.qk (missing: the store calling observeSessionStates on every write)
+src/daemon/session-seat/sessionStateHooks.ts -> mercury/daemon/session-seat/sessionStateHooks.qk (the daemon observes on its beat after its own writes; a screen's writes are not observed)
 src/daemon/session-seat/verbs.ts -> mercury/daemon/session-seat/seatVerbs.qk (quiesceSessionRunner is runner-link/runnerQuiescence.qk)
 src/daemon/session-seat/model.ts -> mercury/daemon/session-seat/seatModel.qk (NotYet inside: restarting a gone runner on another model, waits for concourse-workers/revive)
 src/daemon/session-seat/effort.ts -> mercury/daemon/session-seat/seatEffort.qk

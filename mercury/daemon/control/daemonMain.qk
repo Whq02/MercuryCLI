@@ -233,6 +233,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   let nextSessionless = startedAt + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
   let nextOwner = startedAt + ownerWatch.OWNER_WATCH_INTERVAL_MS
   let nextArmed = startedAt + restart.ARMED_RESTART_BEAT_MS
+  let observedWrites = concourseStore.writeCount()
   let nextReconcile = startedAt + sweep.RECONCILE_TICK_MS
   while (true) {
     const signal = shell.asked()
@@ -254,6 +255,10 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     controlServer.serveOne(listener, ACCEPT_BEAT_MS)
     const now = clock.now()
     seatStream.flush(now)
+    if (concourseStore.writeCount() != observedWrites) {
+      observedWrites = concourseStore.writeCount()
+      sessionStateHooks.observeSessionStates(concourseStore.readSessionWorkers())
+    }
     if (now >= nextReconcile) {
       sweep.reconcileTick()
       nextReconcile = now + sweep.RECONCILE_TICK_MS
