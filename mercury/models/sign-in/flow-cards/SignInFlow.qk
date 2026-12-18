@@ -46,6 +46,24 @@ type Entered = { flow: Flow, guide: Guide, pressed: settingsPopup.Pressed }
 let guide: Guide = { step: 1, note: "", field: "id", clientId: "", back: "step4", gateAt: 0, gatePresses: 0 }
 
 let anthropicHeld = ""
+let adding: compatCardWords.AddEndpointState = { step: "address", baseUrl: "", name: "", key: "", model: "", note: "", found: "" }
+
+door function addShot(): compatCardWords.AddEndpointState {
+  return adding
+}
+
+door function addMoved(move: compatCardWords.AddEndpointMove) {
+  if (move.back) {
+    flow = { ...flow, level: "idle", field: "", note: "", leg: 0 }
+    return
+  }
+  if (move.done != "") {
+    flow = { ...flow, level: "receipt", receipt: move.done, changed: move.done, field: "", note: "" }
+    return
+  }
+  adding = move.state
+  flow = { ...flow, field: move.draft, leg: 0 }
+}
 let xaiApiReceipt = "xAI API key kept."
 let xaiKeyHeld = false
 
@@ -287,7 +305,7 @@ door function asked(): Asked {
 
 door function wanted(): Wanted {
   const held = flow.pending == "key" ? anthropicHeld : ""
-  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: held != "" ? held : flow.pending == "key" || flow.pending == "stored" || flow.pending == "client" ? flow.field : "", plan: held != "" ? flow.field : flow.pending == "client" ? guide.clientId : flow.way }
+  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: held != "" ? held : flow.pending == "key" || flow.pending == "stored" || flow.pending == "client" || flow.pending == "add" ? flow.field : "", plan: held != "" ? flow.field : flow.pending == "client" ? guide.clientId : flow.way }
   if (flow.pending == "key") {
     anthropicHeld = ""
   }
@@ -483,6 +501,11 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
     if (key.name == "enter") {
       if (rows.length > 0) {
         const row = rows[max(0, min(flow.cursor, rows.length - 1))]
+        if (row.value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE) {
+          adding = compatCardWords.ADD_ENDPOINT_START
+          flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level: "add", page: "", opened: "" }
+          return { position: 0 }
+        }
         const held = flow.slots.get(row.id) ?? []
         const level = held.length > 0 ? "account" : armsOf(row.value).length > 0 ? "legs" : slotOf(row.value) != "" ? "slot" : "key"
         const page = level == "key" ? keyPageOf(row.value) : ""
@@ -645,6 +668,44 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
       }
       const card = loginFamilyRows.cardOf(flow.name)
       flow = card?.store != null || card?.storePlan != null ? { ...flow, pending: "stored", note: "" } : { ...flow, level: "card", pending: "key", lines: [], status: -1, note: "" }
+      return { position: 0, run: START_LINE }
+    }
+    if (erase || typed != "") {
+      flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+    }
+    return { position: 0 }
+  }
+  if (flow.level == "add") {
+    if (adding.step == "reading" || adding.step == "writing" || flow.pending != "") {
+      return { position: 0 }
+    }
+    if (key.name == "escape") {
+      const back = compatCardWords.addEndpointBack(adding)
+      if (back.back) {
+        flow = { ...flow, level: "idle", field: "", note: "", leg: 0 }
+      } else {
+        adding = back.state
+        flow = { ...flow, field: back.draft }
+      }
+      return { position: 0 }
+    }
+    if (adding.step == "confirm") {
+      if (key.name == "enter") {
+        const choice = compatCardWords.UNNAMED_CONFIRM_ROWS[max(0, min(flow.leg, 1))][1]
+        const confirmed = compatCardWords.addEndpointConfirm(adding, choice)
+        if (confirmed.back) {
+          flow = { ...flow, level: "idle", field: "", note: "", leg: 0 }
+          return { position: 0 }
+        }
+        adding = confirmed.state
+        flow = { ...flow, pending: "add-run", field: "" }
+        return { position: 0, run: START_LINE }
+      }
+      flow.leg = stepped(flow.leg, 2, key, 2)
+      return { position: 0 }
+    }
+    if (key.name == "enter") {
+      flow = { ...flow, pending: "add" }
       return { position: 0, run: START_LINE }
     }
     if (erase || typed != "") {
@@ -1162,6 +1223,45 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   if (view.level == "key") {
     keyCard(rows, view, inner, tok)
     return { rows, line: "", hint: KEY_CARD_HINT }
+  }
+  if (view.level == "add") {
+    const state = addShot()
+    const pad = geometry.compact ? "" : " "
+    const tight = geometry.compact
+    let blocks: string[][] = [[pad + wrap.clip(compatCardWords.addEndpointHeading(state), inner - 2, "\u{2026}")]]
+    for (const line of compatCardWords.addEndpointInfoLines(state, view.typed)) {
+      let block: string[] = []
+      plainWrapped(block, line, inner - 2, pad)
+      blocks.push(block)
+    }
+    const prompt = compatCardWords.addEndpointPrompt(state.step)
+    if (prompt != "") {
+      blocks.push([pad + keyField(prompt, state.step == "key" ? repeat("*", view.typed.length).join("") : view.typed, inner - 2, true)])
+    }
+    if (state.step == "confirm") {
+      let choices: string[] = []
+      for (let i = 0; i < compatCardWords.UNNAMED_CONFIRM_ROWS.length; i += 1) {
+        choices.push(pad + chosen(`${i + 1}. ${compatCardWords.UNNAMED_CONFIRM_ROWS[i][0]}`, i == view.leg, tok))
+      }
+      blocks.push(choices)
+    }
+    if (state.note != "") {
+      let note: string[] = []
+      wrapped(note, state.note, inner - 2, pad, tok.warning)
+      blocks.push(note)
+    }
+    if (!geometry.compact) {
+      blocks.push([pad + color.paint("esc back", tok.textMuted)])
+    }
+    for (let i = 0; i < blocks.length; i += 1) {
+      if (i > 0 && !tight) {
+        rows.push("")
+      }
+      for (const row of blocks[i]) {
+        rows.push(row)
+      }
+    }
+    return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
   }
   if (view.level == "guide") {
     const g = guideShot()

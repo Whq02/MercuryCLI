@@ -1,0 +1,264 @@
+const ADD_ENDPOINT_ADDRESS_LINE = "The server's address, the part before /chat/completions \u{2014} for example http://localhost:8000/v1"
+const ADD_ENDPOINT_KEY_PROMPT = "Key (leave empty for a server without one): "
+const ADD_ENDPOINT_MODEL_PROMPT = "The server listed no models. Model id: "
+const UNNAMED_BECOMES_DEFAULT = "Your unnamed endpoint becomes \"default\": its models are then compat/default/<model>."
+const UNNAMED_CONFIRM_ROWS = [["Add", "add"], ["Keep it as it is", "keep"]]
+
+type AddEndpointState = { step: string, baseUrl: string, name: string, key: string, model: string, note: string, found: string }
+
+type AddEndpointMove = { state: AddEndpointState, draft: string, next: string, done: string, ok: bool, back: bool }
+
+type Reading = { kind: string, models: string[], status: int, words: string }
+
+const ADD_ENDPOINT_START: AddEndpointState = { step: "address", baseUrl: "", name: "", key: "", model: "", note: "", found: "" }
+
+function moved(state: AddEndpointState, draft: string): AddEndpointMove {
+  return { state, draft, next: "", done: "", ok: false, back: false }
+}
+
+function addressHostPort(baseUrl: string): string {
+  const url = webUrl.parse(baseUrl)
+  return url == null ? baseUrl : url.port == "" ? url.hostname : `${url.hostname}:${url.port}`
+}
+
+function takenEndpointNames(): string[] uses files, shell, secrets {
+  let taken: string[] = ["default"]
+  const configured = compatAccounts.configuredCompatEndpoints() catch {
+    return taken
+  }
+  for (const endpoint of configured) {
+    taken.push(endpoint.name)
+  }
+  for (const host of keyHost.keyHosts()) {
+    taken.push(host.id)
+  }
+  return taken
+}
+
+function freeName(base: string, taken: string[]): string {
+  if (!taken.includes(base)) {
+    return base
+  }
+  let n = 2
+  while (true) {
+    const tail = `${n}`
+    const candidate = `${base.slice(0, 32 - tail.length - 1)}-${n}`
+    if (!taken.includes(candidate)) {
+      return candidate
+    }
+    n += 1
+  }
+}
+
+function dotted(host: string): bool {
+  const parts = host.split(".")
+  return parts.length == 4 && parts.every(part => part != "" && part.split("").every(c => c >= "0" && c <= "9"))
+}
+
+function offeredEndpointName(baseUrl: string): string uses files, shell, secrets {
+  const url = webUrl.parse(baseUrl)
+  let hostname = url == null ? "" : url.hostname
+  if (hostname.startsWith("[")) {
+    hostname = hostname.slice(1)
+  }
+  if (hostname.endsWith("]")) {
+    hostname = hostname.slice(0, hostname.length - 1)
+  }
+  const labels = hostname.split(".").filter(label => label != "")
+  const ip = dotted(hostname)
+  const kept = !ip && labels.length > 1 && ["api", "www", "inference"].includes(labels[0]) ? labels.slice(1) : labels
+  const raw = ip ? hostname : kept.length > 0 ? kept[0] : ""
+  let base = ""
+  let dash = false
+  for (const c of raw.toLowerCase().split("")) {
+    if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "-") {
+      base += c
+      dash = false
+    } else if (!dash) {
+      base += "-"
+      dash = true
+    }
+  }
+  while (base.startsWith("-")) {
+    base = base.slice(1)
+  }
+  while (base.endsWith("-")) {
+    base = base.slice(0, base.length - 1)
+  }
+  base = base.slice(0, 32)
+  return freeName(base != "" ? base : "endpoint", takenEndpointNames())
+}
+
+function endpointNameRefusal(name: string): string uses files, shell, secrets {
+  if (!regex.test(compatProvider.COMPAT_ENDPOINT_NAME, name)) {
+    return "A name is 1 to 32 lowercase letters, digits or hyphens."
+  }
+  const taken = takenEndpointNames()
+  const host = keyHost.keyHostById(name)
+  if (host != null) {
+    return `${name} is Mercury's own ${host.label}; its key goes in /logins compat/${name}. Type another name, such as ${freeName(`${name}-2`, taken)}.`
+  }
+  if (taken.includes(name)) {
+    return `${name} is already an endpoint; type another name.`
+  }
+  return ""
+}
+
+function countWords(n: int): string {
+  return `${n} model${n == 1 ? "" : "s"}`
+}
+
+function readingResultLine(baseUrl: string, reading: Reading): string {
+  if (reading.kind == "listed") {
+    return `${addressHostPort(baseUrl)} listed ${countWords(reading.models.length)}.`
+  }
+  if (reading.kind == "needs-key") {
+    return `The server asks for a key (HTTP ${reading.status}). Paste one, or esc back.`
+  }
+  return `${addressHostPort(baseUrl)} did not answer (${reading.words}). Check the address, or esc back.`
+}
+
+function readEndpointModels(baseUrl: string, key: string): Reading uses shell, network {
+  const endpoint: compatEndpoints.CompatEndpoint = { name: "", named: false, baseUrl, label: "", models: [] }
+  try {
+    const reading = compatProbe.inspectCompatServer(endpoint, key != "" ? key : null, false)
+    return { kind: "listed", models: reading.models, status: 0, words: "" }
+  } catch (e: compatProbe.ProbeFailed) {
+    if (e.status == 401 || e.status == 403) {
+      return { kind: "needs-key", models: [], status: e.status, words: "" }
+    }
+    return { kind: "failed", models: [], status: e.status, words: e.message }
+  }
+}
+
+function writeNamesUnnamedEndpoint(): bool uses files, shell, secrets {
+  const configured = compatAccounts.configuredCompatEndpoints() catch {
+    return false
+  }
+  return configured.some(endpoint => !endpoint.named)
+}
+
+function addEndpointPrompt(step: string): string {
+  return step == "address" ? "Address: " : step == "name" ? "Name: " : step == "key" ? ADD_ENDPOINT_KEY_PROMPT : step == "model" ? ADD_ENDPOINT_MODEL_PROMPT : ""
+}
+
+function addEndpointHeading(state: AddEndpointState): string {
+  return state.baseUrl != "" && state.step != "address" ? `${loginFamilyRows.ADD_ENDPOINT_TITLE} \u{b7} ${addressHostPort(state.baseUrl)}` : loginFamilyRows.ADD_ENDPOINT_TITLE
+}
+
+function addEndpointInfoLines(state: AddEndpointState, draft: string): string[] {
+  let lines: string[] = []
+  if (state.step == "address") {
+    lines.push(ADD_ENDPOINT_ADDRESS_LINE)
+  }
+  if (state.step == "name") {
+    lines.push(`Its models will be compat/${draft.trim() != "" ? draft.trim() : "<name>"}/<model>.`)
+  }
+  if (state.step == "reading") {
+    lines.push(`Reading the model list from ${addressHostPort(state.baseUrl)}\u{2026}`)
+  }
+  if (state.found != "" && state.step != "address" && state.step != "reading") {
+    lines.push(state.found)
+  }
+  if (state.step == "confirm") {
+    lines.push(UNNAMED_BECOMES_DEFAULT)
+  }
+  if (state.step == "writing") {
+    lines.push(`Writing ${state.name} to your settings\u{2026}`)
+  }
+  return lines
+}
+
+function afterModels(state: AddEndpointState): AddEndpointMove uses files, shell, secrets {
+  return writeNamesUnnamedEndpoint() ? moved({ ...state, step: "confirm" }, "") : { ...moved({ ...state, step: "writing" }, ""), next: "write" }
+}
+
+function addEndpointSubmit(state: AddEndpointState, raw: string): AddEndpointMove uses files, shell, secrets {
+  const text = raw.trim()
+  const clear: AddEndpointState = { ...state, note: "" }
+  if (state.step == "address") {
+    const baseUrl = compatProbe.compatServerBase(text) catch (e: compatEndpoints.CompatSettingsError) {
+      return moved({ ...clear, note: e.message }, raw)
+    }
+    return moved({ ...clear, step: "name", baseUrl, found: "" }, offeredEndpointName(baseUrl))
+  }
+  if (state.step == "name") {
+    const refusal = endpointNameRefusal(text)
+    if (refusal != "") {
+      return moved({ ...clear, note: refusal }, raw)
+    }
+    return moved({ ...clear, step: "key", name: text }, "")
+  }
+  if (state.step == "key") {
+    return { ...moved({ ...clear, step: "reading", key: text }, ""), next: "read" }
+  }
+  if (state.step == "model" && text != "") {
+    return afterModels({ ...clear, model: text })
+  }
+  return moved(state, raw)
+}
+
+function addEndpointConfirm(state: AddEndpointState, choice: string): AddEndpointMove {
+  return choice == "add" ? { ...moved({ ...state, step: "writing" }, ""), next: "write" } : { ...moved(state, ""), back: true }
+}
+
+function addEndpointBack(state: AddEndpointState): AddEndpointMove {
+  const clear: AddEndpointState = { ...state, note: "" }
+  if (state.step == "address") {
+    return { ...moved(state, ""), back: true }
+  }
+  if (state.step == "name") {
+    return moved({ ...clear, step: "address" }, state.baseUrl)
+  }
+  if (state.step == "key") {
+    return moved({ ...clear, step: "name" }, state.name)
+  }
+  if (state.step == "model" || state.step == "confirm") {
+    return moved({ ...clear, step: "key" }, "")
+  }
+  return moved(state, "")
+}
+
+function addCompatEndpoint(state: AddEndpointState): AddEndpointMove uses files, shell, network, clock, random, screen, secrets {
+  let endpoint: Map<string, json.Value> = { baseUrl: state.baseUrl }
+  if (state.model != "") {
+    endpoint.set("models", [state.model])
+  }
+  try {
+    llmHost.writeEndpoint(state.name, endpoint, null)
+  } catch (e: llmHost.HostRefused) {
+    return moved({ ...state, step: "address", note: e.message }, state.baseUrl)
+  }
+  if (state.key != "") {
+    const stored = compatLogin.storeCompatApiKeyLogin(state.name, state.key, clock.now())
+    if (!stored.stored) {
+      return { ...moved(state, ""), done: `${state.name} added at ${state.baseUrl}; its key was not stored (${stored.receipt}) \u{2014} /logins compat/${state.name} takes it.`, ok: true }
+    }
+  } else {
+    compatCatalogue.refreshCompatCatalogues(true, state.name, clock.now())
+  }
+  const configured = compatAccounts.configuredCompatEndpoints() catch {
+    return { ...moved(state, ""), done: `${state.name} added at ${state.baseUrl} \u{b7} ${countWords(0)} \u{b7} /model shows them under ${state.name}${state.key != "" ? " \u{b7} key stored (auth-scoped, mode 600)" : ""}`, ok: true }
+  }
+  const added = configured.find(entry => entry.name == state.name)
+  const count = added == null ? 0 : compatCatalogue.compatEndpointModelIds(added).length
+  return { ...moved(state, ""), done: `${state.name} added at ${state.baseUrl} \u{b7} ${countWords(count)} \u{b7} /model shows them under ${state.name}${state.key != "" ? " \u{b7} key stored (auth-scoped, mode 600)" : ""}`, ok: true }
+}
+
+function addEndpointRun(state: AddEndpointState, next: string): AddEndpointMove uses files, shell, network, clock, random, screen, secrets {
+  if (next == "write") {
+    return addCompatEndpoint(state)
+  }
+  const reading = readEndpointModels(state.baseUrl, state.key)
+  if (reading.kind == "failed") {
+    return moved({ ...state, step: "address", found: "", note: readingResultLine(state.baseUrl, reading) }, state.baseUrl)
+  }
+  const found = readingResultLine(state.baseUrl, reading)
+  if (reading.kind == "needs-key") {
+    return moved({ ...state, step: "key", found }, "")
+  }
+  if (reading.models.length == 0) {
+    return moved({ ...state, step: "model", found }, "")
+  }
+  return afterModels({ ...state, found })
+}
