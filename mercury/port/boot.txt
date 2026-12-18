@@ -28,3 +28,4 @@ src/boot/process-state/runtime/session-identity.ts -> mercury/boot/process-state
 src/boot/settingsFlags.ts -> mercury/boot/settingsFlags.qk
 src/boot/entrypoints/projectRoot.ts -> mercury/boot/entrypoints/projectRoot.qk (called first in main.qk, as today's preflight does)
 src/boot/main/mcpConfigs.ts -> mercury/boot/main/mcpConfigs.qk (the servers it keeps reach the connection through serverConfigs.getAllMcpConfigs)
+src/boot/earlyInput.ts -> mercury/boot/earlyInput.qk (keys typed while the process boots wait in the terminal and reach the composer as keys; --draft is read as today's capture reads it and becomes the composer's first text)

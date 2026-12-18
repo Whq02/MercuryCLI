@@ -1,0 +1,52 @@
+let capturedBuffer = ""
+
+function lastCharacterLength(text: string): int {
+  if (text == "") {
+    return 0
+  }
+  return text.length - grapheme.previous(text, text.length)
+}
+
+function readEarlyChunk(start: string, chunk: string): string {
+  let captured = start
+  let at = 0
+  while (at < chunk.length) {
+    const code = chunk.charCodeAt(at)
+    if (code == 0x03 || code == 0x04) {
+      return captured
+    }
+    if (code == 0x08 || code == 0x7f) {
+      captured = captured.slice(0, captured.length - max(1, lastCharacterLength(captured)))
+      at += 1
+      continue
+    }
+    if (code == 0x1b) {
+      const introducer = chunk.at(at + 1) ?? ""
+      at += 2
+      if (introducer == "[" || introducer == "O") {
+        while (at < chunk.length && (chunk.charCodeAt(at) < 0x40 || chunk.charCodeAt(at) > 0x7e)) {
+          at += 1
+        }
+        at += 1
+      }
+      continue
+    }
+    if (code == 0x0d) {
+      captured += "\n"
+    } else if (code >= 0x20 || code == 0x09 || code == 0x0a) {
+      captured += chunk[at]
+    }
+    at += 1
+  }
+  return captured
+}
+
+door function seedEarlyInput(text: string) {
+  capturedBuffer = readEarlyChunk(capturedBuffer, text)
+}
+
+door function consumeEarlyInput(): string {
+  const text = capturedBuffer.trim()
+  capturedBuffer = ""
+  return text
+}

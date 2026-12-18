@@ -408,7 +408,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.sent = transcriptReader.sent(record).filter(line => !crew.posted(line))
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
   state.composer.hasUsedStash = globalConfig.hasUsedStash()
-  state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()))
+  state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()), earlyInput.consumeEarlyInput())
   state.composer.vim = useVimInput.start(globalConfig.getGlobalConfig().editorMode == "vim")
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }

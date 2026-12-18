@@ -131,6 +131,10 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       screen.error(windowRefused.message)
       return windowRefused.code
     }
+    const draft = commandLine.text(opts, "draft")
+    if (draft != null && screen.isTerminal("in")) {
+      earlyInput.seedEarlyInput(draft)
+    }
     return main.ended(session(request, prompt != null && prompt.trim() != "" ? prompt : null, named != null, resumed.record, opts, true))
   }
   if (prompt == null) {

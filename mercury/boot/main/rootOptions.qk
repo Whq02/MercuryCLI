@@ -30,7 +30,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "-r, --resume [value]", words: "Resume a conversation (session id, title, or picker)" },
   { flags: "--fork", words: "Fork to a new session id on resume" },
   { flags: "--pr [value]", words: "Resume the session for a PR", waits: "screen/session-chooser (the chooser's PR filter)" },
-  { flags: "--draft <text>", words: "Prefill the input buffer", hidden: true, waits: "boot/earlyInput" },
+  { flags: "--draft <text>", words: "Prefill the input buffer", hidden: true },
   { flags: "--ephemeral", words: "Keep nothing of the run: no transcript, no lineage row, no note for the next session, no journal line", waits: "daemon/runner/runLaunch" },
   { flags: "--replay-to <message-id>", words: "Truncate the resumed session at a message", hidden: true, waits: "daemon/runner/runLaunch (resumeSessionAt)" },
   { flags: "--restore-files <user-message-id>", words: "Rewind files to a user message", hidden: true, waits: "daemon/runner/boot/restoreFilesAlone" },
