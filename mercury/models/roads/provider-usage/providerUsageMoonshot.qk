@@ -72,6 +72,22 @@ function kimiExtraUsageCarry(usage: moonshotUsageState.KimiManagedUsage | null, 
   return { state: "carries", display: `on Extra Usage \u{b7} ${amount} left`, compact: `on Extra Usage ${amount}`, source: "endpoint", observedAtMs: usage.observedAtMs, freshForMs }
 }
 
+function moonshotKeyUsage(): providerUsage.ActiveSourceUsage uses secrets {
+  const record = moonshotUsageState.moonshotObservedBalance()
+  return {
+    provider: "moonshot",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "Moonshot API key",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    credits: providerUsageShared.polledBalanceCredits(record == null ? null : `USD ${record.availableBalance}`, record?.observedAtMs ?? 0),
+    spend: providerUsage.noSpend(),
+    tier: providerUsageShared.API_BILLING_TIER
+  }
+}
+
 function kimiUsage(): providerUsage.ActiveSourceUsage uses files, shell, secrets {
   const managed = moonshotUsageState.kimiObservedManagedUsage()
   const error = moonshotUsageState.kimiManagedUsageError()

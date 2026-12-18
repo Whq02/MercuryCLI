@@ -65,7 +65,9 @@ type ActiveSourceUsage = {
   whyNot?: string
 }
 
-type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: string, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string }
+type UsageSlotView = { kind: string, kindLabel: string, words: string, stateNote?: string, active: bool }
+
+type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: string, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string, slots?: UsageSlotView[], codingPlan?: bool, accountWords?: string, modelsLine?: string }
 
 const NO_ACCOUNT_WORDS = "no account"
 
@@ -539,6 +541,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "moonshot" && moonshotAccounts.subscribed()) {
     return providerUsageMoonshot.kimiUsage()
   }
+  if (provider == "moonshot" && compatRoadAccounts.resolveApiKey("moonshot") != null) {
+    return providerUsageMoonshot.moonshotKeyUsage()
+  }
   if (provider == "nous" && (nousOauth.wins() || keyed("nous"))) {
     return providerUsageNous.nousUsageView()
   }
@@ -610,6 +615,16 @@ function doorWordOf(slot: accountSlots.AccountSlot): string {
   return bare == "OAuth-minted key" ? "OAuth key" : bare
 }
 
+function shownIdentityWords(family: string, words: string, shown: bool, identity: string): string {
+  if (shown) {
+    return words
+  }
+  const at = words.lastIndexOf("\u{2026}")
+  const bare = at >= 0 && !words.slice(at).includes(" ") ? words.slice(0, at).trimEnd() : words
+  const carries = bare.includes("@") || (identity.trim() != "" && bare.includes(identity.trim()))
+  return carries ? identityWords.familyAccountWord(family) ?? "signed in" : bare
+}
+
 function providerIdentityLineOf(row: modelRegistry.ProviderRow | null, group: accountSlots.FamilySlotGroup | null, shown: bool): string {
   if (row == null || row.account.kind == "none") {
     return NO_ACCOUNT_WORDS
@@ -666,6 +681,23 @@ door function providerFamilyPresences(families: string[], model: string): Provid
       presence.storedNote = metaLogin.metaStoredSourcesNote(facts)
       presence.keyLabel = facts.keySource == "env" ? `${facts.keyEnvName} (env)` : facts.keySource == "stored" ? "Meta API key (stored, auth-scoped)" : null
     }
+    if (id == "zai") {
+      presence.codingPlan = zaiCatalogue.zaiPlan().plan == "coding"
+    }
+    if (id == "huggingface") {
+      const group = accountSlots.familySlotGroup(id)
+      const signedIn = presence.usage.sourceKind == "oauth"
+      const words = signedIn ? presence.usage.identity : presence.keyLabel
+      presence.accountWords = words == null ? null : shownIdentityWords(id, words, shown, group?.identity ?? "")
+      presence.modelsLine = huggingfaceCatalogue.huggingfaceModelsLine(presence.usage.sourceKind != "none")
+    }
+    if (id == "gemini") {
+      presence.keyLabel = geminiCatalogue.keyLabelNow()
+    }
+    if (id == "openrouter") {
+      const group = accountSlots.familySlotGroup(id)
+      presence.slots = (group?.slots ?? []).map(slot => ({ kind: slot.kind, kindLabel: slot.kindLabel, words: shownIdentityWords(id, slot.identity, shown, group?.identity ?? ""), stateNote: slot.stateNote, active: slot.active }))
+    }
     presences.push(presence)
   }
   return presences
@@ -688,6 +720,9 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses files, sh
   }
   if (provider == "moonshot" && moonshotAccounts.subscribed()) {
     return providerUsageMoonshot.kimiUsage()
+  }
+  if (provider == "moonshot" && compatRoadAccounts.resolveApiKey("moonshot") != null) {
+    return providerUsageMoonshot.moonshotKeyUsage()
   }
   if (provider == "nous" && (nousOauth.wins() || keyed("nous"))) {
     return providerUsageNous.nousUsageView()
@@ -715,9 +750,12 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   const anthropic = (reason != "open" || family == "anthropic") && anthropicUsageState.refreshAnthropicUsage(paced)
   const openai = (reason != "open" || family == "openai") && openaiUsageState.refreshOpenaiUsage(paced)
   const grok = (reason != "open" || family == "xai") && xaiUsageState.refreshXaiSubscriptionCredits(paced)
-  const kimi = (reason != "open" || family == "moonshot") && moonshotUsageState.refreshKimiManagedUsage(force)
+  const kimi = (reason != "open" || family == "moonshot") && (moonshotAccounts.subscribed() ? moonshotUsageState.refreshKimiManagedUsage(force) : moonshotUsageState.refreshMoonshotBalance(force) != null)
   const nous = (reason != "open" || family == "nous") && nousUsageState.refreshNousAccount(force)
   const hub = (reason != "open" || family == "huggingface") && huggingfaceUsageState.refreshHuggingfaceAccountFacts(force)
+  if (reason == "pane" && (huggingfaceAccounts.subscribed() || keyed("huggingface"))) {
+    compatRoadCatalogue.readIfPending("huggingface", clock.now())
+  }
   const muse = (reason != "open" || family == "meta") && metaUsageState.refreshMetaMuseCodeUsage(reason == "operator")
   const orca = (reason != "open" || family == "orcarouter") && orcarouterUsageState.refreshOrcarouterUsage(force)
   let lanes = false

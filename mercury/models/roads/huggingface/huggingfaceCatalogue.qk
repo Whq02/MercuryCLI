@@ -124,6 +124,30 @@ function catalogueRows(models: compatRoadCatalogue.Live[], source: string, bound
   return rows
 }
 
+function huggingfaceModelsLine(credentialed: bool): string uses files, shell, secrets {
+  if (!credentialed) {
+    return `Models: ${catalogueGate.connectToBrowseReason("huggingface")} \u{2014} /logins connects (or HF_TOKEN)`
+  }
+  const snapshot = compatRoadCatalogue.getCached("huggingface")
+  if (compatChatCallModel.empty(snapshot)) {
+    return `Models: ${catalogueBody.EMPTY_CATALOGUE}`
+  }
+  const models = snapshot?.models ?? []
+  const verdict = catalogueGate.catalogueTrafficVerdict("huggingface")
+  if (!verdict.allowed) {
+    return `Models: ${models.length > 0 ? `${models.length} live via the router catalogue` : verdict.reason ?? "catalogue pending"}`
+  }
+  const failed = snapshot?.lastError ?? ""
+  if (snapshot != null && models.length == 0 && failed.includes("refused the credential")) {
+    return "Models: the Hugging Face credential was refused \u{2014} /logins re-connects"
+  }
+  if (models.length > 0 && failed == "") {
+    return `Models: ${models.length} live via the router catalogue`
+  }
+  const note = snapshot == null ? "live catalogue not fetched yet \u{2014} the dated pins stand in" : models.length == 0 ? `live catalogue unavailable${failed != "" ? ` (${failed})` : ""} \u{2014} the dated pins stand in` : `last refresh failed (${failed}) \u{2014} showing the list fetched earlier`
+  return models.length > 0 ? `Models: ${models.length} live via the router catalogue` : `Models: ${note}`
+}
+
 function source(): string {
   const slot = accountSlots.activeSlot("huggingface")
   if (slot != null && slot.kind == "oauth") {
