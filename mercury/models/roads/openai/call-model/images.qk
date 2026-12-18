@@ -1,0 +1,4 @@
+function imagesSupportedForLiveModel(live: openaiCatalogue.OpenaiLiveModel | null): bool {
+  const modalities = live?.inputModalities
+  return modalities == null || modalities.includes("image")
+}
