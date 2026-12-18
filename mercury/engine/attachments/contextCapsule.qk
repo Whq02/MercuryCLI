@@ -1,6 +1,39 @@
 type Raw = { type: string, text: string, fields: json.Value, blocks?: string[] }
 
-type Prior = { digest: string, refs: string[] }
+type Prior = { digest: string, refs: string[], baseDigest: string | null, semDigest: string | null, sectioned: bool }
+
+type Attached = { digest: string, refs: string[] }
+
+const CARRIER_PREFIXES = ["<system-reminder", "<local-command", "<command-name", "<command-message", "<task-notification", "<crewmate-message"]
+const ATTACHED_KEPT = 64
+const SNAPSHOT_FRESH_MS = 120000
+
+let lastAttached: Map<string, Attached> = new Map()
+
+door function attachedTo(ownerKey: string): Attached | null {
+  return lastAttached.get(ownerKey)
+}
+
+door function rememberAttached(ownerKey: string, digest: string, refs: string[]) {
+  if (lastAttached.size > ATTACHED_KEPT) {
+    lastAttached.delete(lastAttached.keys()[0])
+  }
+  lastAttached.set(ownerKey, { digest, refs })
+}
+
+function withoutScheme(ref: string): string {
+  const at = ref.indexOf("mercury://file/")
+  return at < 0 ? ref : `${ref.slice(0, at)}${ref.slice(at + 15)}`
+}
+
+function capsuleContinuationLine(ownerKey: string, maxRefs: int): string | null {
+  const last = attachedTo(ownerKey)
+  if (last == null) {
+    return null
+  }
+  const shown = last.refs.map(ref => withoutScheme(ref)).slice(0, maxRefs)
+  return prompts.capsuleContinuationLine(last.digest, shown.join(", "), last.refs.length - shown.length)
+}
 
 const DIGEST_MARK = "\n\ncapsule-digest:"
 
@@ -24,19 +57,22 @@ function visibleCapsule(history: dialog.Turn[]): Prior | null {
     for (let index = parts.length - 1; index >= 0; index -= 1) {
       const part = parts[index]
       if (part.kind == "text" && part.attachment == "context_capsule") {
+        const kept = wirecore.text(part.fields, "digest")
         const at2 = part.text.lastIndexOf(DIGEST_MARK)
-        if (at2 < 0) {
+        if (at2 < 0 && kept == "") {
           return null
         }
-        const rest = part.text.slice(at2 + DIGEST_MARK.length)
+        const rest = at2 < 0 ? kept : part.text.slice(at2 + DIGEST_MARK.length)
         const end = rest.indexOf("\n")
+        const base = wirecore.at(part.fields, "baseDigest")
+        const sem = wirecore.text(part.fields, "semDigest")
         let refs: string[] = []
         for (const ref of wirecore.list(part.fields, "refs")) {
           if (ref != null && ref.kind == "string") {
             refs.push(ref.string)
           }
         }
-        return { digest: end < 0 ? rest : rest.slice(0, end), refs }
+        return { digest: end < 0 ? rest : rest.slice(0, end), refs, baseDigest: base != null && base.kind == "string" ? base.string : null, semDigest: sem == "" ? null : sem, sectioned: wirecore.at(part.fields, "sections") != null }
       }
     }
   }
@@ -106,7 +142,11 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[], 
   let workingSet: attachmentText.WorkingRef[] = []
   let members: int[] = []
   let hasEvent = false
+  let baseAt = -1
   for (let index = 0; index < attachments.length; index += 1) {
+    if (attachments[index].type == "context_capsule" && baseAt < 0) {
+      baseAt = index
+    }
     const kind = capsuleKinds.capsuleKind(attachments[index].type)
     if (kind != null) {
       const last = sections.length - 1
@@ -133,17 +173,28 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[], 
   const generation = capsuleState.capsuleGeneration(history)
   const event = hasEvent ? `,"event":[${quoted(lastTurnId(history))},${input == null ? "null" : quoted(input)}]` : ""
   const sectionDigest = sha12(`{"generation":${quoted(generation)},"sections":${sectionsJson(sections)},"workingSet":${workingSetJson(workingSet)}${event}}`)
-  const digest = sha12(`{"baseDigest":"","sectionDigest":${quoted(sectionDigest)}}`)
-  let kept: Raw[] = []
-  for (let index = 0; index < attachments.length; index += 1) {
-    const each = attachments[index]
-    kept.push(members.includes(index) ? { type: each.type, text: "", fields: withReceipt(each.fields, digest) } : each)
-  }
   const prior = visibleCapsule(history)
+  const base = baseAt < 0 ? null : attachments[baseAt].fields
+  const baseDigest = base != null ? wirecore.text(base, "digest") : prior == null ? "" : prior.baseDigest ?? (prior.sectioned ? "" : prior.digest)
+  const digest = sha12(`{"baseDigest":${quoted(baseDigest)},"sectionDigest":${quoted(sectionDigest)}}`)
+  let kept: Raw[] = []
+  let first = -1
+  for (let index = 0; index < attachments.length; index += 1) {
+    if (first < 0 && (index == baseAt || members.includes(index))) {
+      first = kept.length
+    }
+    if (index != baseAt) {
+      const each = attachments[index]
+      kept.push(members.includes(index) ? { type: each.type, text: "", fields: withReceipt(each.fields, digest) } : each)
+    }
+  }
   if (prior != null && prior.digest == digest) {
     return kept
   }
-  let refs: string[] = prior == null ? [] : prior.refs
+  const markdown = wirecore.text(base, "markdown")
+  const delta = wirecore.text(base, "delta")
+  const semDigest = base != null ? wirecore.text(base, "semDigest") : prior == null ? "" : prior.semDigest ?? ""
+  let refs: string[] = base != null ? namesOf(wirecore.at(base, "refs")) : prior == null ? [] : prior.refs
   for (const item of workingSet) {
     if (!refs.includes(item.ref)) {
       refs.push(item.ref)
@@ -153,9 +204,9 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[], 
   for (const ref of refs) {
     refsJson.push(quoted(ref))
   }
-  const fields = wirecore.parse(`{"markdown":"","digest":${quoted(digest)},"baseDigest":"","sectionDigest":${quoted(sectionDigest)},"refs":[${refsJson.join(",")}],"delta":null,"sections":${sectionsJson(sections)},"workingSet":${workingSetJson(workingSet)}}`)
-  const made: Raw = { type: "context_capsule", text: attachmentText.capsule("", digest, "", workingSet, sections), fields }
-  return [...kept.slice(0, members[0]), made, ...kept.slice(members[0])]
+  const fields = wirecore.parse(`{"markdown":${quoted(markdown)},"digest":${quoted(digest)},"baseDigest":${quoted(baseDigest)},"sectionDigest":${quoted(sectionDigest)}${semDigest == "" ? "" : `,"semDigest":${quoted(semDigest)}`},"refs":[${refsJson.join(",")}],"delta":${delta == "" ? "null" : quoted(delta)},"sections":${sectionsJson(sections)},"workingSet":${workingSetJson(workingSet)}}`)
+  const made: Raw = { type: "context_capsule", text: attachmentText.capsule(markdown, digest, delta, workingSet, sections), fields }
+  return [...kept.slice(0, first), made, ...kept.slice(first)]
 }
 
 function withReceipt(fields: json.Value, digest: string): json.Value {
@@ -168,4 +219,110 @@ function withReceipt(fields: json.Value, digest: string): json.Value {
   }
   out.set("capsuleReceipt", digest)
   return out
+}
+
+function namesOf(value: json.Value): string[] {
+  let out: string[] = []
+  if (value != null && value.kind == "list") {
+    for (const item of value.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+  }
+  return out
+}
+
+function taskTextOf(text: string): string | null {
+  const trimmed = text.trim()
+  return trimmed == "" || CARRIER_PREFIXES.some(prefix => trimmed.startsWith(prefix)) ? null : trimmed
+}
+
+function latestUserTaskText(history: dialog.Turn[]): string | null {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    if (history[at].role != "user") {
+      continue
+    }
+    let texts: string[] = []
+    for (const part of history[at].parts) {
+      if (part.kind == "text" && part.meta != true && (part.attachment ?? "") == "") {
+        texts.push(part.text)
+      }
+    }
+    const task = taskTextOf(texts.join("\n"))
+    if (task != null) {
+      return task
+    }
+  }
+  return null
+}
+
+function capsuleShouldEmit(prior: Prior | null, digest: string, semDigest: string, refs: string[]): bool {
+  if (prior == null) {
+    return true
+  }
+  if (prior.digest == digest) {
+    return false
+  }
+  return !(prior.semDigest != null && prior.semDigest == semDigest && refs.every(ref => prior.refs.includes(ref)))
+}
+
+function deltaLine(prior: Prior, refs: string[]): string | null {
+  const added = refs.filter(ref => !prior.refs.includes(ref)).slice(0, 5)
+  const removed = prior.refs.filter(ref => !refs.includes(ref)).slice(0, 5)
+  if (added.length == 0 && removed.length == 0) {
+    return null
+  }
+  let parts: string[] = []
+  if (added.length > 0) {
+    parts.push(`+${added.map(ref => withoutScheme(ref)).join(", ")}`)
+  }
+  if (removed.length > 0) {
+    parts.push(`\u{2212}${removed.map(ref => withoutScheme(ref)).join(", ")}`)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function quotedList(items: string[]): string {
+  return `[${items.map(item => quoted(item)).join(",")}]`
+}
+
+function getContextCapsuleAttachment(input: string | null, history: dialog.Turn[], seat: string): Raw[] uses files, shell, clock, random, screen {
+  if (!projectIntelContracts.projectIntelEnabled()) {
+    return []
+  }
+  const task = taskTextOf(input ?? "") ?? latestUserTaskText(history)
+  if (task == null) {
+    return []
+  }
+  const system = filesPath.style()
+  const workspace = processState.getOriginalCwd()
+  const keys = fileStateCache.keys(seat)
+  let recentFiles: string[] = []
+  for (const path of keys.slice(keys.length > 10 ? keys.length - 10 : 0)) {
+    if (capsule.standsInside(workspace, path)) {
+      recentFiles.push(capsule.toPosixSeparators(paths.relative(system, workspace, path) ?? path))
+    }
+  }
+  const active = seat == "" ? mission.getActiveMission(processState.getSessionId()) : null
+  const goal = active == null ? null : active.condition
+  const owner = resolveOwner.processOwnerForLane(seat == "" ? null : seat)
+  const marks = pins.getContextMarks(resolveOwner.processMainOwner())
+  const semDigest = sha12(`{"task":${quoted(task)},"goal":${goal == null ? "null" : quoted(goal)},"pins":${quotedList(marks.pins)},"drops":${quotedList(marks.drops)}}`)
+  const seen = visibleCapsule(history)
+  const prior: Prior | null = seen == null ? null : { ...seen, digest: seen.baseDigest ?? seen.digest }
+  const unchanged = prior != null && prior.semDigest != null && prior.semDigest == semDigest
+  const snapshotRead = projectSnapshot.getProjectSnapshot(workspace, unchanged ? projectSnapshot.FOREVER : SNAPSHOT_FRESH_MS)
+  const assembled = capsule.assembleContextCapsule({ workspace, task, goal, activeTaskSubjects: [], zonePaths: [], recentFiles, pins: marks.pins, drops: marks.drops, maxItems: null, maxBytes: null, snapshotMaxStaleMs: null, snapshotRead, snapshotGiven: true })
+  if (assembled == null || !assembled.items.some(item => item.tier <= 4)) {
+    return []
+  }
+  const refs = assembled.items.map(item => item.ref)
+  if (!capsuleShouldEmit(prior, assembled.digest, semDigest, assembled.items.filter(item => item.reason != capsule.RECENTLY_OBSERVED_REASON).map(item => item.ref))) {
+    return []
+  }
+  const delta = prior == null ? null : deltaLine(prior, refs)
+  rememberAttached(owner, assembled.digest, refs)
+  const fields = wirecore.parse(`{"markdown":${quoted(capsule.renderCapsule(assembled))},"digest":${quoted(assembled.digest)},"semDigest":${quoted(semDigest)},"refs":${quotedList(refs)},"delta":${delta == null ? "null" : quoted(delta)}}`)
+  return [{ type: "context_capsule", text: attachmentText.attachmentPart("context_capsule", fields) ?? "", fields }]
 }

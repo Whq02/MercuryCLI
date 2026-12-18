@@ -128,6 +128,14 @@ function firstTurnUserContext(request: dialog.Request, input: string | null): st
   return out
 }
 
+function workingSet(request: dialog.Request, seat: string, input: string | null): contextCapsule.Raw[] uses files, shell, clock, random, screen {
+  if (!opening(request.history)) {
+    return []
+  }
+  verificationState.markTreeSuspectAfterTurn()
+  return contextCapsule.getContextCapsuleAttachment(input, request.history, seat)
+}
+
 function dateChange(request: dialog.Request, seat: string): contextCapsule.Raw[] uses files, shell, clock {
   if (!opening(request.history)) {
     return []
@@ -245,7 +253,7 @@ function missionStatus(history: dialog.Turn[], opening: bool): contextCapsule.Ra
 }
 
 function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock, random, screen {
-  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat)]
+  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...workingSet(request, seat, input)]
   if (seat == "") {
     for (const part of userContext.getUserContextAttachment(request.history, firstTurnUserContext(request, input), opening(request.history))) {
       if (part.kind == "text") {

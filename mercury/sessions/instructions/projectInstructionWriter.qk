@@ -262,7 +262,7 @@ function captureProjectInstruction(cwd: string, rule: string, replaces: string |
   if (!plan.write) {
     return plan.result
   }
-  files.mkdir(paths.dirname(fsOperations.style(), plan.path))
+  scratchpad.makeFolders(paths.dirname(fsOperations.style(), plan.path))
   files.write(plan.path, plan.after)
   instructionFiles.clearInstructionFileCaches()
   return plan.result

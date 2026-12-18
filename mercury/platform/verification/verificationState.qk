@@ -189,14 +189,7 @@ function scanEnv(rec: TreeScanRecord): Map<string, string> uses files, shell {
 }
 
 function prepareStore(rec: TreeScanRecord) uses files, clock {
-  try {
-    files.mkdir(paths.dirname(filesPath.style(), rec.indexFile))
-  } catch (e: NotFound | Denied) {
-  }
-  try {
-    files.mkdir(rec.objectsDir)
-  } catch (e: NotFound | Denied) {
-  }
+  scratchpad.makeFolders(rec.objectsDir)
   const lock = `${rec.indexFile}.lock`
   const held = files.stat(lock) catch {
     return

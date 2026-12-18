@@ -3434,3 +3434,4 @@ const DOCUMENT_BAD_SLIDE_RELATION = "Invalid presentation slide relationship"
 const DOCUMENT_SLIDE_ABSENT = "Presentation slide is absent or outside its package"
 function documentBadEntry(name: string): string { return `Invalid document archive entry: ${name}` }
 function documentLacksPart(name: string): string { return `Document archive lacks ${name}` }
+function capsuleContinuationLine(digest: string, shown: string, more: int): string { return `Working set (context capsule ${digest}): ${shown}${more > 0 ? ` \u{2026}+${more}` : ""}` }
