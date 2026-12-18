@@ -1,0 +1,125 @@
+type SessionKitPinReceipt = { outcome: "none" | "pinned" | "refused", kit: sessionKit.SessionKitV1 | null, reason: string }
+
+type KitSet = { ok: bool, kit: sessionKit.SessionKitV1 | null, reason: string }
+
+type KitEditOutcome = { outcome: "applied" | "noop" | "refused", kit: sessionKit.SessionKitV1 | null, detail: string }
+
+let latched: SessionKitPinReceipt | null = null
+let refusalNoted = false
+
+function emptySessionKit(): sessionKit.SessionKitV1 {
+  return { schema: 1, mcp: [], skills: [], invocable: [] }
+}
+
+door function latch(receipt: SessionKitPinReceipt) {
+  latched = receipt
+}
+
+door function latchedReceipt(): SessionKitPinReceipt | null {
+  return latched
+}
+
+door function noteRefusal(): bool {
+  if (refusalNoted) {
+    return false
+  }
+  refusalNoted = true
+  return true
+}
+
+function refuse(reason: string): SessionKitPinReceipt uses screen {
+  screen.error(`kit refused \u{2014} ${reason}; this session loads no extensions`)
+  return { outcome: "refused", kit: emptySessionKit(), reason }
+}
+
+function consumeSessionKitPin(): SessionKitPinReceipt uses shell, screen {
+  const raw = flagRegistry.flagEnv("MERCURY_SESSION_KIT")
+  shell.setenv("MERCURY_SESSION_KIT", null)
+  const held = latchedReceipt()
+  if (held != null) {
+    return held
+  }
+  if (raw == null || raw.trim() == "") {
+    const unpinned: SessionKitPinReceipt = { outcome: "none", kit: null, reason: "" }
+    latch(unpinned)
+    return unpinned
+  }
+  const parsed = wirecore.parse(raw)
+  if (parsed == null && raw.trim() != "null") {
+    const refused = refuse("the pin is not JSON")
+    latch(refused)
+    return refused
+  }
+  const validated = sessionKit.validateSessionKit(parsed)
+  const receipt: SessionKitPinReceipt = validated.ok ? { outcome: "pinned", kit: validated.kit, reason: "" } : refuse(validated.reason)
+  latch(receipt)
+  return receipt
+}
+
+function sessionKitOf(): sessionKit.SessionKitV1 | null {
+  const held = latchedReceipt()
+  return held != null && held.outcome != "none" ? held.kit : null
+}
+
+function completeProcessSessionKit(resolved: sessionKit.SessionKitV1): bool {
+  const held = latchedReceipt()
+  const kit = held?.kit
+  if (held == null || held.outcome != "pinned" || kit == null || kit.resolved != false) {
+    return false
+  }
+  const validated = sessionKit.validateSessionKit(wirecore.parse(json.stringify(resolved)))
+  if (!validated.ok || validated.kit.resolved == false) {
+    return false
+  }
+  latch({ outcome: "pinned", kit: validated.kit, reason: "" })
+  return true
+}
+
+function setProcessSessionKit(kit: sessionKit.SessionKitV1): KitSet {
+  const validated = sessionKit.validateSessionKit(wirecore.parse(json.stringify(kit)))
+  if (!validated.ok) {
+    return { ok: false, kit: null, reason: validated.reason }
+  }
+  latch({ outcome: "pinned", kit: validated.kit, reason: "" })
+  return { ok: true, kit: validated.kit, reason: "" }
+}
+
+function applyProcessSessionKitEdit(edit: sessionKit.SessionKitEditV1, standingOffNames: string[]): KitEditOutcome {
+  const standing = sessionKitOf()
+  const base = standing ?? sessionKit.materializedWholeConfigKit(standingOffNames)
+  const next = sessionKit.applyKitEdit(base, edit)
+  if (json.stringify(next) == json.stringify(base) && standing != null) {
+    return { outcome: "noop", kit: null, detail: "the kit already reads so" }
+  }
+  const set = setProcessSessionKit(next)
+  if (!set.ok) {
+    return { outcome: "refused", kit: null, detail: `kit refused \u{2014} ${set.reason}` }
+  }
+  return { outcome: "applied", kit: set.kit, detail: "" }
+}
+
+function processKitExtensionOn(name: string): bool {
+  const kit = sessionKitOf()
+  if (kit == null) {
+    return true
+  }
+  if (kit.resolved == false) {
+    return !(kit.deltas?.extensionsOff ?? []).includes(name)
+  }
+  return (kit.extensions?.get(name) ?? "on") != "off"
+}
+
+function noteRefusedKitOnSessionReceipt(home: string, sessionId: string): bool uses files, clock {
+  const held = latchedReceipt()
+  if (held == null || held.outcome != "refused" || !noteRefusal()) {
+    return false
+  }
+  let details: Map<string, json.Value> = new Map()
+  details.set("reason", held.reason)
+  try {
+    sessionReceipts.appendSessionReceipt(home, sessionId, { at: dates.format(clock.now()) ?? "", by: "runner", kind: "kit-refused", summary: `kit refused \u{2014} ${held.reason}; this session loads no extensions`, details: { kind: "map", map: details } })
+    return true
+  } catch {
+    return false
+  }
+}

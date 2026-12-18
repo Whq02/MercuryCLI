@@ -8,6 +8,14 @@ function recordMembership(name: string): bool uses files, shell {
   return !serverConfigs.isMcpServerDisabled(name)
 }
 
+function isMcpCatalogueMember(name: string): bool uses files, shell {
+  const kit = sessionKitPin.sessionKitOf()
+  if (kit == null) {
+    return recordMembership(name)
+  }
+  return isMcpOrgan(name) || kitMembership(kit, name)
+}
+
 function kitMembership(kit: sessionKit.SessionKitV1 | null, name: string): bool uses files, shell {
   if (kit == null) {
     return recordMembership(name)

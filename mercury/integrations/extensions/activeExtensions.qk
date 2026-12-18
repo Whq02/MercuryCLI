@@ -71,7 +71,7 @@ function ensureExtensionsLoaded(): ActiveSet uses files, shell, clock, random {
 
 function activeFor(kind: string): ActiveExtension[] {
   const kept = held()
-  return kept == null ? [] : kept.active.filter(ext => extensionRecords.flag(ext.switches, kind))
+  return kept == null ? [] : kept.active.filter(ext => extensionRecords.flag(ext.switches, kind) && sessionKitPin.processKitExtensionOn(wirecore.text(ext.manifest, "name")))
 }
 
 function hasActiveSet(): bool {

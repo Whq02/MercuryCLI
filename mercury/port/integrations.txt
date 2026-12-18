@@ -287,3 +287,6 @@ src/integrations/mcp/client.ts -> mercury/integrations/mcp/mcpClient.qk (connect
 src/integrations/mcp/serverHeaders.ts -> mercury/integrations/mcp/mcpHttp.qk (folded: serverHeaders with the headersHelper)
 src/integrations/mcp/InProcessTransport.ts -> mercury/integrations/mcp/mercuryServer.qk (folded: the in-process server is answered in the process, with no transport between)
 src/integrations/mcp/client/forTools.ts -> mercury/integrations/mcp/mcpClient.qk (folded: the tools call mcpClient directly)
+src/integrations/mcp/sessionKitPin.ts -> mercury/integrations/mcp/sessionKitPin.qk (the pin is consumed where the command line's MCP configs are resolved)
+src/integrations/mcp/client/bulkParts.ts -> mercury/integrations/mcp/client/bulkParts.qk
+src/integrations/mcp/membership.ts -> mercury/integrations/mcp/membership.qk
