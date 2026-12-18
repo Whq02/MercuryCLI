@@ -11,10 +11,48 @@ function settingsChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("request-context", "Request context", "engine/requests/requestContext.ts"),
     { id: "flags", label: "Env overrides", run: () => envOverrides() },
     healthReport.waitsFor("kills", "Killed tools", "tools/kit/capabilityGate.ts"),
-    healthReport.waitsFor("rule-tools", "Permission rules", "permissions/rules/permissionsLoader.ts"),
-    healthReport.waitsFor("wards", "Content wards", "permissions/wards/wards.ts"),
+    { id: "rule-tools", label: "Permission rules", run: () => ruleTools() },
+    { id: "wards", label: "Content wards", run: () => contentWards() },
     healthReport.waitsFor("memory-lifecycle", "Memory lifecycle", "sessions/mneme/mnemeLifecycle.ts"),
   ]
+}
+
+function ruleTools(): healthReport.CheckResult uses files, shell, clock, random, screen, secrets {
+  let offered: string[] = []
+  for (const t of tools.all()) {
+    offered.push(t.name)
+    offered.push(...(t.aliases ?? []))
+  }
+  const rules = permissionsLoader.loadAllPermissionRulesFromDisk()
+  let spelled: string[] = []
+  for (const rule of rules) {
+    const name = rule.ruleValue.toolName
+    if (name.startsWith("mcp__") || toolFamily.expandLspFamily(name).some(member => offered.includes(member))) {
+      continue
+    }
+    spelled.push(`${rule.ruleBehavior} ${permissionRuleParser.permissionRuleValueToString(rule.ruleValue)} (${settingSources.getSettingSourceDisplayNameLowercase(rule.source)})`)
+  }
+  if (spelled.length == 0) {
+    return { status: "ok", evidence: rules.length == 0 ? "no permission rules in settings" : `${rules.length} rule(s), each names a tool this build offers` }
+  }
+  return {
+    status: "warn",
+    evidence: spelled.length == 1 ? `${spelled[0]} names no tool this build offers; the rule matches nothing` : `${spelled.length} rules name no tool this build offers; each matches nothing: ${spelled.slice(0, 4).join(", ")}${spelled.length > 4 ? "\u{2026}" : ""}`,
+    fix: "Name a tool this build offers, or remove the rule: /capabilities lists the tools, and a rule for an MCP server is spelled mcp__<server>.",
+    link: "/capabilities"
+  }
+}
+
+function contentWards(): healthReport.CheckResult uses files, shell {
+  if (!wardsGuard.wardsEnabled()) {
+    return { status: "off", evidence: `${healthReport.flagAsSet("MERCURY_WARDS")} set \u{2014} content wards off for this session` }
+  }
+  const report = wardsGuard.loadProjectWardsWithReport(filesCwd.getCwd(""))
+  const evidence = `builtin ${wardRules.BUILTIN_WARDS.length} \u{b7} project ${report.rules.length} rule(s)${report.problems.length > 0 ? ` \u{b7} ${report.problems.length} problem(s): ${report.problems.slice(0, 3).join(" | ")}${report.problems.length > 3 ? "\u{2026}" : ""}` : ""}`
+  if (report.problems.length > 0) {
+    return { status: "warn", evidence, fix: "Fix the named entries in .mercury/wards.json \u{2014} a dropped rule guards nothing, and a salvaged one may not match what you meant. Grammar: [{name, teach, scope: edit|bash, patterns: [regex\u{2026}], flags?}]." }
+  }
+  return { status: "ok", evidence }
 }
 
 function keybindings(): healthReport.CheckResult uses files, shell {
