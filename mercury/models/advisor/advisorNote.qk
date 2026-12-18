@@ -8,12 +8,21 @@ const DIGEST_RESULT_CLIP = DIGEST_MAX_CHARS
 const ADVISOR_MEMORY_NOTES = 12
 
 function rowKey(turn: dialog.Turn): string | null {
+  const row = turn.row
+  if (row != null && row != "") {
+    return row
+  }
   const id = turn.id
   if (id != null && id != "") {
     return id
   }
   const at = turn.at
   return at == null ? null : `${turn.role}@${at}`
+}
+
+function isRow(turn: dialog.Turn, key: string): bool {
+  const at = turn.at
+  return turn.row == key || turn.id == key || (at != null && `${turn.role}@${at}` == key)
 }
 
 function resultText(part: dialog.Part): string {
@@ -62,7 +71,7 @@ function renderAgentDigest(messages: dialog.Turn[], since: string | null): Agent
   let start = 0
   if (since != null) {
     for (let i = 0; i < messages.length; i += 1) {
-      if (rowKey(messages[i]) == since) {
+      if (isRow(messages[i], since)) {
         start = i + 1
         break
       }

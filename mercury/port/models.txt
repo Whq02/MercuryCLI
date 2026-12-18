@@ -508,7 +508,7 @@ src/models/advisor/index.ts -> not needed: a file's base name is its namespace
 src/models/advisor/advisorSettings.ts -> mercury/models/advisor/advisorSettings.qk (the chat's switch kept here, saved as the session's advisor-switch)
 src/models/advisor/advisorCall.ts -> mercury/models/advisor/advisorCall.qk (the request carries the advisor workload to the spend)
 src/models/advisor/advisorContext.ts -> mercury/models/advisor/advisorContext.qk
-src/models/advisor/advisorNote.ts -> mercury/models/advisor/advisorNote.qk (the cursor is a row's id, or its role and time where it has none)
+src/models/advisor/advisorNote.ts -> mercury/models/advisor/advisorNote.qk (the cursor is a turn's record id, else its id, else its role and time)
 src/models/advisor/advisorProjection.ts -> mercury/models/advisor/advisorProjection.qk
 src/models/advisor/advisorQuiet.ts -> mercury/models/advisor/advisorQuiet.qk (the quiet row is a chat notice, held while a turn runs)
 src/models/advisor/advisorRoads.ts -> mercury/models/advisor/advisorRoads.qk (a due note is written by a kept job; notes reach the main chat with the turn's attachments)
