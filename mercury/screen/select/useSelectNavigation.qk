@@ -145,3 +145,17 @@ function focusPreviousPage(s: NavigationState, options: Option[], visibleOptionC
   const from = max(0, min(landing, options.length - count))
   return { focused: landing, visibleFromIndex: from, visibleToIndex: min(options.length, from + count) }
 }
+
+function focusIndex(s: NavigationState, options: Option[], visibleOptionCount: int, index: int): NavigationState {
+  if (index < 0 || index >= options.length || index == s.focused) {
+    return s
+  }
+  if (index >= s.visibleFromIndex && index < s.visibleToIndex) {
+    return { ...s, focused: index }
+  }
+  const count = countOf(options, visibleOptionCount)
+  if (index < s.visibleFromIndex) {
+    return { focused: index, visibleFromIndex: index, visibleToIndex: min(options.length, index + count) }
+  }
+  return { focused: index, visibleFromIndex: max(0, index + 1 - count), visibleToIndex: index + 1 }
+}

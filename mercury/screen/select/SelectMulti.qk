@@ -1,0 +1,209 @@
+type Props = { options: optionMap.SelectOption[], visibleOptionCount: int, hideIndexes: bool, isDisabled: bool, submitButtonText: string, submits: bool, cancels: bool, scrollMovesFocus: bool, downFromLast: bool, upFromFirst: bool, tabOut: bool, emptyInputSubmits: bool }
+
+type State = { nav: useSelectNavigation.NavigationState, selected: string[], inputs: Map<string, input.Input>, submitFocused: bool }
+
+type Event = "" | "change" | "submit" | "cancel" | "downFromLast" | "upFromFirst" | "tabNext" | "tabPrevious" | "emptyInputSubmit"
+
+type Pressed = { state: State, event: Event, value: string, typed: string | null }
+
+function props(options: optionMap.SelectOption[]): Props {
+  return { options, visibleOptionCount: 5, hideIndexes: false, isDisabled: false, submitButtonText: "", submits: false, cancels: false, scrollMovesFocus: true, downFromLast: false, upFromFirst: false, tabOut: false, emptyInputSubmits: false }
+}
+
+function hasSubmitButton(p: Props): bool {
+  return p.submitButtonText != "" && p.submits
+}
+
+function start(options: optionMap.SelectOption[], visibleOptionCount: int, defaultValue: string[], focusValue: string | null): State {
+  let inputs: Map<string, input.Input> = new Map()
+  for (const option of options) {
+    if (option.kind == "input" && option.initialValue != "") {
+      inputs.set(option.value, SelectInputOption.field(option.initialValue))
+    }
+  }
+  const focus = focusValue == null ? -1 : optionMap.indexOf(options, focusValue)
+  return { nav: useSelectNavigation.createNavigationState(optionMap.navOptions(options), visibleOptionCount, focus), selected: defaultValue, inputs, submitFocused: false }
+}
+
+function focusedValue(s: State, options: optionMap.SelectOption[]): string {
+  return s.nav.focused >= 0 && s.nav.focused < options.length ? options[s.nav.focused].value : ""
+}
+
+function textOf(s: State, value: string): string {
+  const held = s.inputs.get(value)
+  return held == null ? "" : held.text
+}
+
+function told(s: State, event: Event, value: string): Pressed {
+  return { state: s, event, value, typed: null }
+}
+
+function moved(s: State, nav: useSelectNavigation.NavigationState): Pressed {
+  return told({ ...s, nav }, "", "")
+}
+
+function focusOn(s: State, p: Props, value: string): State {
+  return { ...s, nav: useSelectNavigation.focusIndex(s.nav, optionMap.navOptions(p.options), p.visibleOptionCount, optionMap.indexOf(p.options, value)) }
+}
+
+function toggleValue(s: State, p: Props, value: string): Pressed {
+  const at = optionMap.indexOf(p.options, value)
+  if (at < 0 || p.options[at].disabled) {
+    return told(s, "", "")
+  }
+  const selected = s.selected.includes(value) ? s.selected.filter(item => item != value) : [...s.selected, value]
+  return told({ ...s, selected }, "change", value)
+}
+
+function updateInputValue(s: State, value: string, held: input.Input): Pressed {
+  const before = textOf(s, value)
+  let inputs = s.inputs
+  inputs.set(value, held)
+  if (held.text == before) {
+    return told({ ...s, inputs }, "", value)
+  }
+  const has = s.selected.includes(value)
+  const selected = held.text != "" && !has ? [...s.selected, value] : held.text == "" && has ? s.selected.filter(item => item != value) : s.selected
+  return { state: { ...s, inputs, selected }, event: "change", value, typed: held.text }
+}
+
+function activateInputValue(s: State, p: Props, value: string, via: string): Pressed {
+  const at = optionMap.indexOf(p.options, value)
+  if (at < 0 || p.options[at].disabled) {
+    return told(s, "", "")
+  }
+  if (textOf(s, value).trim() == "") {
+    return told(focusOn({ ...s, submitFocused: false }, p, value), via == "enter" && p.emptyInputSubmits ? "emptyInputSubmit" : "", value)
+  }
+  const added = !s.selected.includes(value)
+  const selected = added ? [...s.selected, value] : s.selected
+  const next = via == "enter" && hasSubmitButton(p) ? { ...s, selected, submitFocused: true } : focusOn({ ...s, selected, submitFocused: false }, p, value)
+  return told(next, added ? "change" : "", value)
+}
+
+function press(s: State, p: Props, key: keys.Key, termCols: int): Pressed {
+  if (p.isDisabled) {
+    return told(s, "", "")
+  }
+  const rolled = Select.wheel(key)
+  if (!p.scrollMovesFocus && (rolled != "" || key.name == "pageup" || key.name == "pagedown")) {
+    return told(s, "", "")
+  }
+  const options = p.options
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  const control = key.name == "text" && key.ctrl ? key.text : ""
+  const current = s.nav.focused
+  const focused = current >= 0 && current < options.length ? options[current] : null
+  const inInput = focused != null && focused.kind == "input" && !s.submitFocused
+  if (inInput && focused != null) {
+    const allowed = key.name == "up" || key.name == "down" || key.name == "pageup" || key.name == "pagedown" || key.name == "escape" || key.name == "tab" || key.name == "enter" || control == "n" || control == "p" || (p.scrollMovesFocus && rolled != "")
+    if (!allowed) {
+      return updateInputValue(s, focused.value, SelectInputOption.edited(s.inputs.get(focused.value) ?? SelectInputOption.field(""), focused, key, termCols))
+    }
+  }
+  const listed = optionMap.navOptions(options)
+  const firstIdx = useSelectNavigation.firstEnabled(listed)
+  const lastIdx = useSelectNavigation.lastEnabled(listed)
+  if (key.name == "tab") {
+    if (p.tabOut) {
+      return told(s, key.shift ? "tabPrevious" : "tabNext", "")
+    }
+    if (key.shift) {
+      return s.submitFocused ? moved({ ...s, submitFocused: false }, useSelectNavigation.focusLastOption(s.nav, listed, p.visibleOptionCount)) : moved(s, useSelectNavigation.focusPreviousOption(s.nav, listed, p.visibleOptionCount))
+    }
+    if (s.submitFocused) {
+      return told(s, "", "")
+    }
+    return current == lastIdx && hasSubmitButton(p) ? told({ ...s, submitFocused: true }, "", "") : moved(s, useSelectNavigation.focusNextOption(s.nav, listed, p.visibleOptionCount))
+  }
+  if (key.name == "down" || control == "n" || (!key.ctrl && !key.shift && typed == "j") || (p.scrollMovesFocus && rolled == "wheeldown")) {
+    if (s.submitFocused) {
+      return told(s, p.downFromLast ? "downFromLast" : "", "")
+    }
+    if (current == lastIdx) {
+      return hasSubmitButton(p) ? told({ ...s, submitFocused: true }, "", "") : told(s, p.downFromLast ? "downFromLast" : "", "")
+    }
+    return moved(s, useSelectNavigation.focusNextOption(s.nav, listed, p.visibleOptionCount))
+  }
+  if (key.name == "up" || control == "p" || (!key.ctrl && !key.shift && typed == "k") || (p.scrollMovesFocus && rolled == "wheelup")) {
+    if (s.submitFocused) {
+      return told({ ...s, submitFocused: false }, "", "")
+    }
+    if (current == firstIdx && p.upFromFirst) {
+      return told(s, "upFromFirst", "")
+    }
+    return moved(s, useSelectNavigation.focusPreviousOption(s.nav, listed, p.visibleOptionCount))
+  }
+  if (key.name == "pagedown") {
+    return s.submitFocused ? told(s, "", "") : moved(s, useSelectNavigation.focusNextPage(s.nav, listed, p.visibleOptionCount))
+  }
+  if (key.name == "pageup") {
+    return s.submitFocused ? told({ ...s, submitFocused: false }, "", "") : moved(s, useSelectNavigation.focusPreviousPage(s.nav, listed, p.visibleOptionCount))
+  }
+  if (key.name == "enter" || typed == " " || typed == "\u{3000}") {
+    const enter = key.name == "enter"
+    if (enter && key.ctrl && inInput && p.submits) {
+      return told(s, "submit", "")
+    }
+    if (enter && s.submitFocused && p.submits) {
+      return told(s, "submit", "")
+    }
+    if (enter && !hasSubmitButton(p) && p.submits) {
+      return told(s, "submit", "")
+    }
+    if (enter && inInput && focused != null) {
+      return activateInputValue(s, p, focused.value, "enter")
+    }
+    return focused == null ? told(s, "", "") : toggleValue(s, p, focused.value)
+  }
+  if (!p.hideIndexes && typed != "") {
+    const target = optionMap.ordinalTarget(options, typed)
+    if (target >= 0) {
+      return options[target].kind == "input" ? activateInputValue(s, p, options[target].value, "ordinal") : toggleValue(s, p, options[target].value)
+    }
+  }
+  if (key.name == "escape" && p.cancels) {
+    return told(s, "cancel", "")
+  }
+  return told(s, "", "")
+}
+
+function view(s: State, p: Props, termCols: int, width: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const options = p.options
+  const from = s.nav.visibleFromIndex
+  const to = min(s.nav.visibleToIndex, options.length)
+  const above = from
+  const below = options.length - to
+  const room = above > 0 || below > 0 ? max(1, width - 1) : width
+  const digitWidth = `${options.length}`.length
+  let rows: string[] = []
+  for (let i = from; i < to; i += 1) {
+    const option = options[i]
+    const isFocused = !p.isDisabled && !s.submitFocused && s.nav.focused == i
+    const checkbox = s.selected.includes(option.value) ? color.paint("\u{2612}", theme.success) : "\u{2610}"
+    if (option.kind == "input") {
+      const held = s.inputs.get(option.value) ?? SelectInputOption.field("")
+      for (const row of SelectInputOption.SelectInputOption(option, held, isFocused, false, p.hideIndexes ? 0 : max(digitWidth, wrap.width(option.indexLabel)), i + 1, "compact", checkbox, termCols, room)) {
+        rows.push(row)
+      }
+      continue
+    }
+    const prefix = p.hideIndexes ? "" : optionMap.ordinalPrefix(option.indexLabel, i + 1, digitWidth + 1)
+    const indicator = isFocused ? color.paint("\u{276f}", theme.suggestion) : " "
+    const label = option.disabled ? ThemedText.dimColor(option.label) : option.label
+    const row = `${indicator} ${prefix == "" ? "" : `${ThemedText.dimColor(prefix)} `}${checkbox} ${label}`
+    rows.push(isFocused ? SelectInputOption.banded(row, room) : row)
+    if (option.description != "") {
+      for (const line of wrap.lines(option.description, max(1, room - 2))) {
+        rows.push("  " + color.paint(line, theme.inactive))
+      }
+    }
+  }
+  let out = popupList.PopupListViewport(rows, width, above, below)
+  if (hasSubmitButton(p)) {
+    const words = `${s.submitFocused ? "\u{276f} " : ""}${p.submitButtonText}`
+    out.push("  " + (s.submitFocused ? color.bold(words, theme.suggestion) : style.paint(words, { ...style.plain(), bold: true })))
+  }
+  return out
+}
