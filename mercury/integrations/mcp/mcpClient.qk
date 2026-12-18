@@ -254,6 +254,9 @@ function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: s
     }
     return answer
   }
+  if (mcpServerRecords.transportOf(conn.config) == "sse") {
+    return mcpSse.exchange(conn, message, id, limitMs, seat)
+  }
   return mcpHttp.exchange(conn, message, id, limitMs, seat)
 }
 
@@ -408,6 +411,10 @@ function connectToServer(name: string, config: mcpServerRecords.ServerConfig) us
     connectStdio(name, config)
     return
   }
+  if (transport == "sse") {
+    mcpSse.connect(name, config)
+    return
+  }
   mcpHttp.connect(name, config)
 }
 
@@ -470,6 +477,10 @@ function handshake(mut conn: Conn, deadline: int) uses files, network, shell, cl
   conn.nextId = 1
   keep(conn)
   const answer = exchange(conn, protocolClient.initializeRequest(0), "0", math.max(1, deadline - clock.now()), "")
+  const kept = connection(conn.name)
+  if (kept != null) {
+    conn.session = kept.session
+  }
   const result = settled(answer)
   const version = wirecore.text(result, "protocolVersion")
   if (!protocolClient.SUPPORTED_PROTOCOL_VERSIONS.includes(version)) {
@@ -480,6 +491,9 @@ function handshake(mut conn: Conn, deadline: int) uses files, network, shell, cl
   conn.type = "connected"
   keep(conn)
   exchange(conn, protocolClient.notification("notifications/initialized", null, "legacy", version), "", math.max(1, deadline - clock.now()), "")
+  if (mcpServerRecords.transportOf(conn.config) == "http") {
+    mcpSse.listenHttp(conn)
+  }
 }
 
 function settle(mut conn: Conn, result: json.Value) {
@@ -501,7 +515,10 @@ function clearServerCache(name: string) uses files, network, shell, clock, rando
   const found = connection(name)
   if (found != null && mcpServerRecords.transportOf(found.config) == "stdio") {
     stopStdio(name)
+  } else if (found != null && mcpServerRecords.transportOf(found.config) == "sse") {
+    mcpSse.close(name)
   } else if (found != null) {
+    mcpSse.unlisten(name)
     mcpHttp.close(found)
   }
   forget(name)
@@ -510,7 +527,8 @@ function clearServerCache(name: string) uses files, network, shell, clock, rando
 function ensureConnectedClient(name: string, config: mcpServerRecords.ServerConfig): Conn uses files, network, shell, clock, random, secrets fails Failed {
   const found = connection(name)
   const lost = mcpActor.endedWhy(name)
-  if (found == null || found.type != "connected" || lost != null && mcpServerRecords.transportOf(found.config) == "stdio") {
+  const stream = mcpSse.linkOf(name)
+  if (found == null || found.type != "connected" || lost != null && mcpServerRecords.transportOf(found.config) == "stdio" || stream != null && stream.ended && mcpServerRecords.transportOf(found.config) == "sse") {
     forget(name)
     connectToServer(name, config)
     discover(name)

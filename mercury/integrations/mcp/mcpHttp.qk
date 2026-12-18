@@ -271,7 +271,7 @@ function handle(conn: mcpClient.Conn, message: json.Value, id: string): mcpClien
 function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets {
   const transport = mcpServerRecords.transportOf(config)
   if (transport != "http") {
-    mcpClient.keep(mcpClient.failedConn(name, config, `not built yet: the ${transport} transport (integrations/mcp/client/transports ${transport == "ws" ? "wsTransportFor" : transport == "sse" ? "sseTransportFor" : "proxyTransportFor"})`))
+    mcpClient.keep(mcpClient.failedConn(name, config, `not built yet: the ${transport} transport (integrations/mcp/client/transports ${transport == "ws" ? "wsTransportFor" : "proxyTransportFor"})`))
     return
   }
   const timeoutMs = mcpLimits.connectTimeoutMs()

@@ -290,3 +290,4 @@ src/integrations/unity-protocol/unityProject.ts -> mercury/integrations/unity-pr
 src/integrations/blender-protocol/blenderProject.ts -> mercury/integrations/blender-protocol/blenderProject.qk
 src/integrations/ide/cppBuild.ts -> mercury/integrations/ide/cppBuild.qk (configurePreset and configureConventional take the folder the call runs from, which today's reads from the session)
 src/integrations/ide/cppProject.ts -> mercury/integrations/ide/cppBuild.qk (folded: it only named cppProjectProfile's and cppBuild's functions)
+src/integrations/mcp/client/transports.ts -> mercury/integrations/mcp/client/mcpSse.qk (sseTransportFor and the SDK's SSE client: a kept reader job per stream, replies routed by id; the standalone GET stream streamable HTTP opens after initialized lives here too; buildStdioTransport is mcpClient.stdioLine, httpTransportFor mcpHttp; wsTransportFor and proxyTransportFor wait in mcpHttp.connect)
