@@ -1,0 +1,47 @@
+const APP_VERSION = "3.2.0"
+const SDK = "aws-sdk-rust/1.6.0 ua/2.1"
+const RUST = "lang/rust/1.94.1"
+const APP = "app/AmazonQ-For-CLI"
+const OIDC_API = "api/ssooidc/1.100.0"
+
+function socialHeaders(): Map<string, string> {
+  return { "content-type": "application/json", "user-agent": "Kiro-CLI", accept: "*/*", "accept-encoding": "gzip" }
+}
+
+function sdkAgent(api: string): string uses files {
+  const system = files.system()
+  const os = system == "macos" ? "macos" : system == "linux" ? "linux" : system == "windows" ? "windows" : "other"
+  return `${SDK} ${api} os/${os} ${RUST}`
+}
+
+function oneAttempt(mut headers: Map<string, string>) uses random {
+  headers.set("amz-sdk-request", "attempt=1; max=1")
+  headers.set("amz-sdk-invocation-id", uuid.randomUUID())
+  headers.set("accept", "*/*")
+  headers.set("accept-encoding", "gzip")
+}
+
+function serviceHeaders(operation: string, token: string): Map<string, string> uses files, random {
+  const target = operation == "GenerateAssistantResponse" ? "AmazonCodeWhispererStreamingService.GenerateAssistantResponse" : operation == "ListAvailableModels" ? "KiroControlPlaneBearerService.ListAvailableModels" : "AmazonCodeWhispererService.ListAvailableProfiles"
+  const api = operation == "GenerateAssistantResponse" ? "api/codewhispererstreaming/0.1.19636" : operation == "ListAvailableModels" ? "api/kirocontrolplanebearer/0.1.0" : "api/codewhispererruntime/0.1.19636"
+  const features = operation == "ListAvailableModels" ? "F,C" : "F"
+  const agent = sdkAgent(api)
+  let headers: Map<string, string> = { "content-type": "application/x-amz-json-1.0", "x-amz-target": target, "user-agent": `${agent} md/appVersion-${APP_VERSION} ${APP}`, "x-amz-user-agent": `${agent} m/${features} ${APP}`, "x-amzn-codewhisperer-optout": "true" }
+  if (operation == "GenerateAssistantResponse") {
+    headers.set("x-amzn-kiro-attempt", "1;max=1")
+    headers.set("x-amzn-kiro-fallback", "0;max=0")
+  }
+  headers.set("authorization", `Bearer ${token}`)
+  if (token.startsWith(kiroAddresses.API_KEY_PREFIX)) {
+    headers.set("tokentype", "API_KEY")
+  }
+  oneAttempt(headers)
+  return headers
+}
+
+function oidcHeaders(): Map<string, string> uses files, random {
+  const agent = `${sdkAgent(OIDC_API)} m/E,N ${APP}`
+  let headers: Map<string, string> = { "content-type": "application/json", "user-agent": agent, "x-amz-user-agent": agent }
+  oneAttempt(headers)
+  return headers
+}

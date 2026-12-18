@@ -1,0 +1,134 @@
+type KiroProfile = { arn: string, name?: string }
+
+const ANTHROPIC_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+const REASONING_EFFORTS = ["none", "low", "medium", "high", "xhigh", "max"]
+
+function call(run: slotSignIn.Run, region: string, token: string, operation: string, body: string): json.Value uses files, random, network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const answer = slotIo.fetch(run, "POST", kiroAddresses.managementUrl(region), kiroIdentity.serviceHeaders(operation, token), body)
+  if (answer.status < 200 || answer.status > 299) {
+    fail slotSignIn.Failed { message: `Kiro's ${operation} in ${region} answered HTTP ${answer.status}` }
+  }
+  const page = wirecore.parse(answer.text)
+  if (page == null || page.kind != "map") {
+    fail slotSignIn.Failed { message: `Kiro's ${operation} in ${region} answered with no page` }
+  }
+  return page
+}
+
+function pagesOf(run: slotSignIn.Run, region: string, token: string, operation: string, fields: string): json.Value[] uses files, random, network fails slotSignIn.Failed | slotSignIn.Stopped {
+  let seen: string[] = []
+  let out: json.Value[] = []
+  let next = ""
+  while (true) {
+    const joined = [fields, next == "" ? "" : `"nextToken":${wirecore.quote(next)}`].filter(part => part != "").join(",")
+    const page = call(run, region, token, operation, `{${joined}}`)
+    out.push(page)
+    const token2 = wirecore.text(page, "nextToken")
+    if (token2 == "" || seen.includes(token2)) {
+      return out
+    }
+    seen.push(token2)
+    next = token2
+  }
+}
+
+function listProfiles(run: slotSignIn.Run, token: string, regions: string[]): KiroProfile[] uses files, random, network fails slotSignIn.Failed | slotSignIn.Stopped {
+  let profiles: KiroProfile[] = []
+  let failure = ""
+  for (const region of regions) {
+    try {
+      for (const page of pagesOf(run, region, token, "ListAvailableProfiles", "")) {
+        for (const row of wirecore.list(page, "profiles")) {
+          const arn = wirecore.text(row, "arn")
+          if (kiroAddresses.profileRegion(arn) == null || profiles.some(profile => profile.arn == arn)) {
+            continue
+          }
+          const name = wirecore.text(row, "profileName").trim()
+          profiles.push({ arn, name: name != "" ? name : null })
+        }
+      }
+    } catch (e: slotSignIn.Failed) {
+      if (failure == "") {
+        failure = e.message
+      }
+    }
+  }
+  if (profiles.length == 0 && failure != "") {
+    fail slotSignIn.Failed { message: `Kiro did not list the account's profiles (${failure})` }
+  }
+  return profiles
+}
+
+function keyRegion(run: slotSignIn.Run, token: string): string | null uses files, random, network fails slotSignIn.Stopped {
+  let took: string[] = []
+  for (const region of kiroAddresses.BOOTSTRAP_REGIONS) {
+    try {
+      call(run, region, token, "ListAvailableModels", "{\"origin\":\"KIRO_CLI\"}")
+      took.push(region)
+    } catch (e: slotSignIn.Failed) {
+    }
+  }
+  return took.length == 1 ? took[0] : null
+}
+
+function schemaAt(schema: json.Value, keys: string[]): json.Value {
+  let node = schema
+  for (const key of keys) {
+    node = wirecore.at(wirecore.at(node, "properties"), key)
+  }
+  return node != null && node.kind == "map" ? node : null
+}
+
+function words(schema: json.Value): string[] {
+  let out: string[] = []
+  for (const word of wirecore.list(schema, "enum")) {
+    if (word != null && word.kind == "string") {
+      out.push(word.string)
+    }
+  }
+  return out
+}
+
+function effortsOf(schema: json.Value): string[] | null {
+  const adaptive = schemaAt(schema, ["output_config", "effort"])
+  const isAdaptive = adaptive != null && words(schemaAt(schema, ["thinking", "type"])).includes("adaptive")
+  const advertised = words(isAdaptive ? adaptive : schemaAt(schema, ["reasoning", "effort"]))
+  const efforts = (isAdaptive ? ANTHROPIC_EFFORTS : REASONING_EFFORTS).filter(word => advertised.includes(word))
+  return efforts.length > 0 ? efforts : null
+}
+
+function count(value: json.Value): int {
+  return value != null && value.kind == "int" && value.int > 0 ? value.int : 0
+}
+
+function modelOf(row: json.Value): slotSignIn.SignInModel | null {
+  const limits = wirecore.at(row, "tokenLimits")
+  const window = count(wirecore.at(limits, "maxInputTokens"))
+  const reply = count(wirecore.at(limits, "maxOutputTokens"))
+  const id = wirecore.text(row, "modelId").trim()
+  if (id == "" || window == 0 || reply == 0) {
+    return null
+  }
+  let images = false
+  for (const kind of wirecore.list(row, "supportedInputTypes")) {
+    if (kind != null && kind.kind == "string" && kind.string == "IMAGE") {
+      images = true
+    }
+  }
+  return { id, contextWindow: window, maxOutputTokens: reply <= window ? reply : null, images, efforts: effortsOf(wirecore.at(row, "additionalModelRequestFieldsSchema")) }
+}
+
+function kiroModels(run: slotSignIn.Run, login: slotSignIn.Login, region: string): slotSignIn.SignInModel[] uses files, random, network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const profileArn = login.fields?.get("profileArn")
+  const fields = profileArn != null ? `"origin":"KIRO_CLI","profileArn":${wirecore.quote(profileArn ?? "")}` : "\"origin\":\"KIRO_CLI\""
+  let models: slotSignIn.SignInModel[] = []
+  for (const page of pagesOf(run, region, login.accessToken, "ListAvailableModels", fields)) {
+    for (const raw of wirecore.list(page, "models")) {
+      const model = modelOf(raw)
+      if (model != null && !models.some(each => each.id == model.id)) {
+        models.push(model)
+      }
+    }
+  }
+  return models
+}

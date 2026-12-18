@@ -61,7 +61,7 @@ function loginOfAnswer(run: slotSignIn.Run, body: json.Value, before: slotSignIn
   return { ...kept, accessToken, refreshToken, expiresAtMs: lasts > 0 ? slotIo.now() + lasts : null }
 }
 
-function wait(run: slotSignIn.Run, intervalMs: int, lifetimeMs: int, poll: () => slotSignIn.Polled uses shell, network, clock fails slotSignIn.Failed | slotSignIn.Stopped): json.Value uses shell, network, clock fails slotSignIn.Failed | slotSignIn.Stopped {
+function wait(run: slotSignIn.Run, intervalMs: int, lifetimeMs: int, poll: () => slotSignIn.Polled uses files, shell, network, clock, random fails slotSignIn.Failed | slotSignIn.Stopped): json.Value uses files, shell, network, clock, random fails slotSignIn.Failed | slotSignIn.Stopped {
   const deadline = slotIo.now() + lifetimeMs
   let interval = intervalMs
   while (true) {
