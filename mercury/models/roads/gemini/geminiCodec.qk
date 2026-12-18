@@ -1,0 +1,293 @@
+const GEMINI_SKIP_SIGNATURE_VALIDATION = "skip_thought_signature_validator"
+const GEMINI_PLAN_CLAUDE_OUTPUT_CAP = 64000
+const GEMINI_SCHEMA_GRAMMAR = ["type", "format", "title", "description", "nullable", "enum", "items", "maxItems", "minItems", "properties", "required", "minProperties", "maxProperties", "minimum", "maximum", "minLength", "maxLength", "pattern", "example", "anyOf", "propertyOrdering", "default", "additionalProperties", "oneOf"]
+const CODE_ASSIST_SUBSET_GRAMMAR = ["type", "title", "description", "enum", "items", "properties", "required", "oneOf", "default"]
+const GEMINI_SCHEMA_SUBSCHEMA_KEYS = ["items", "additionalProperties"]
+const GEMINI_SCHEMA_SUBSCHEMA_LIST_KEYS = ["anyOf", "oneOf"]
+
+function geminiValidatesSignatures(model: string): bool {
+  return model.startsWith("gemini-") && !model.startsWith("gemini-1.") && !model.startsWith("gemini-2.")
+}
+
+function geminiPlanServesClaude(wireModel: string): bool {
+  return wireModel.startsWith("claude-")
+}
+
+function codeAssistGrammarFor(wireModel: string): string[] {
+  return wireModel.startsWith("gemini-") ? GEMINI_SCHEMA_GRAMMAR : CODE_ASSIST_SUBSET_GRAMMAR
+}
+
+function numberWords(value: json.Value): string | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return String(value)
+  }
+  if (value.kind == "decimal") {
+    return String(parseFloat(value.literal))
+  }
+  return null
+}
+
+function counted(value: json.Value, noun: string): string | null {
+  const n = numberWords(value)
+  return n == null ? null : `${n} ${noun}${n == "1" ? "" : "s"}`
+}
+
+function boundWords(key: string, value: json.Value): string | null {
+  const n = numberWords(value)
+  switch (key) {
+    case "exclusiveMinimum":
+      return n == null ? null : `greater than ${n}`
+    case "exclusiveMaximum":
+      return n == null ? null : `less than ${n}`
+    case "minimum":
+      return n == null ? null : `at least ${n}`
+    case "maximum":
+      return n == null ? null : `at most ${n}`
+    case "multipleOf":
+      return n == null ? null : `a multiple of ${n}`
+    case "uniqueItems":
+      return value != null && value.kind == "bool" && value ? "items are unique" : null
+    case "minItems":
+      const fewest = counted(value, "item")
+      return fewest == null ? null : `at least ${fewest}`
+    case "maxItems":
+      const most = counted(value, "item")
+      return most == null ? null : `at most ${most}`
+    case "minLength":
+      const shortest = counted(value, "character")
+      return shortest == null ? null : `at least ${shortest}`
+    case "maxLength":
+      const longest = counted(value, "character")
+      return longest == null ? null : `at most ${longest}`
+    case "minProperties":
+      const fewKeys = counted(value, "key")
+      return fewKeys == null ? null : `at least ${fewKeys}`
+    case "maxProperties":
+      const manyKeys = counted(value, "key")
+      return manyKeys == null ? null : `at most ${manyKeys}`
+    case "pattern":
+      return value != null && value.kind == "string" ? `matches the pattern ${value}` : null
+    case "format":
+      return value != null && value.kind == "string" ? `format ${value}` : null
+    case "nullable":
+      return value != null && value.kind == "bool" && value ? "may be null" : null
+  }
+  return null
+}
+
+function withWords(description: json.Value, words: string[]): string | null {
+  const base = description != null && description.kind == "string" ? description.trim() : ""
+  if (words.length == 0) {
+    return base == "" ? null : base
+  }
+  const tail = `(${words.join("; ")})`
+  if (base == "") {
+    return tail
+  }
+  const closed = base.endsWith(".") || base.endsWith("!") || base.endsWith("?")
+  return `${base}${closed ? "" : "."} ${tail}`
+}
+
+function mapOf(value: json.Value): Map<string, json.Value> | null {
+  return value != null && value.kind == "map" ? value.map : null
+}
+
+function listOf(value: json.Value): json.Value[] | null {
+  return value != null && value.kind == "list" ? value.list : null
+}
+
+function mergeAllOf(variants: json.Value[]): Map<string, json.Value> | null {
+  if (variants.length == 0) {
+    return null
+  }
+  let properties: Map<string, json.Value> = new Map()
+  let required: string[] = []
+  for (const variant of variants) {
+    const object = mapOf(variant)
+    if (object == null) {
+      return null
+    }
+    const type = object.get("type")
+    if ((type != null && !(type.kind == "string" && type == "object")) || (type == null && !object.has("properties"))) {
+      return null
+    }
+    for (const [name, schema] of mapOf(object.get("properties") ?? null) ?? new Map()) {
+      properties.set(name, schema)
+    }
+    for (const name of listOf(object.get("required") ?? null) ?? []) {
+      if (name != null && name.kind == "string" && !required.includes(name)) {
+        required.push(name)
+      }
+    }
+  }
+  let merged: Map<string, json.Value> = new Map()
+  merged.set("type", "object")
+  merged.set("properties", properties)
+  if (required.length > 0) {
+    let names: json.Value[] = []
+    for (const name of required) {
+      names.push(name)
+    }
+    merged.set("required", names)
+  }
+  return merged
+}
+
+function codeAssistSchema(value: json.Value, grammar: string[]): json.Value {
+  const raw = mapOf(value)
+  if (raw == null) {
+    return value != null && value.kind == "bool" ? new Map() : value
+  }
+  let out: Map<string, json.Value> = new Map()
+  let words: string[] = []
+  let constValue: json.Value = null
+  let hasConst = false
+  let allOfMerged: Map<string, json.Value> | null = null
+  for (const [key, entry] of raw) {
+    if (key == "const") {
+      constValue = entry
+      hasConst = true
+      continue
+    }
+    if (key == "examples") {
+      const examples = listOf(entry)
+      if (grammar.includes("example") && examples != null && examples.length > 0 && !out.has("example")) {
+        out.set("example", examples[0])
+      }
+      continue
+    }
+    if (key == "allOf") {
+      const variants = listOf(entry)
+      allOfMerged = variants == null ? null : mergeAllOf(variants)
+      continue
+    }
+    const anyOf = listOf(entry)
+    if (key == "anyOf" && !grammar.includes("anyOf") && grammar.includes("oneOf") && anyOf != null) {
+      let joined: json.Value[] = listOf(out.get("oneOf") ?? null) ?? []
+      for (const sub of anyOf) {
+        joined.push(codeAssistSchema(sub, grammar))
+      }
+      out.set("oneOf", joined)
+      continue
+    }
+    if (!grammar.includes(key)) {
+      const said = boundWords(key, entry)
+      if (said != null) {
+        words.push(said)
+      }
+      continue
+    }
+    if (key == "properties") {
+      let table: Map<string, json.Value> = new Map()
+      for (const [name, schema] of mapOf(entry) ?? new Map()) {
+        table.set(name, codeAssistSchema(schema, grammar))
+      }
+      out.set("properties", table)
+      continue
+    }
+    if (GEMINI_SCHEMA_SUBSCHEMA_KEYS.includes(key)) {
+      out.set(key, entry != null && entry.kind == "bool" ? entry : codeAssistSchema(entry, grammar))
+      continue
+    }
+    if (GEMINI_SCHEMA_SUBSCHEMA_LIST_KEYS.includes(key)) {
+      const listed = listOf(entry)
+      if (listed == null) {
+        out.set(key, entry)
+        continue
+      }
+      let variants: json.Value[] = []
+      for (const sub of listed) {
+        variants.push(codeAssistSchema(sub, grammar))
+      }
+      const prior = listOf(out.get("oneOf") ?? null)
+      if (key == "oneOf" && prior != null) {
+        out.set("oneOf", [...prior, ...variants])
+      } else {
+        out.set(key, variants)
+      }
+      continue
+    }
+    if (key == "enum") {
+      const members = listOf(entry)
+      if (members == null) {
+        out.set("enum", entry)
+      } else {
+        let spelled: json.Value[] = []
+        for (const member of members) {
+          spelled.push(member != null && member.kind == "string" ? member : json.stringify(member))
+        }
+        out.set("enum", spelled)
+      }
+      continue
+    }
+    const types = listOf(entry)
+    if (key == "type" && types != null) {
+      let names: string[] = []
+      for (const name of types) {
+        if (name != null && name.kind == "string") {
+          names.push(name)
+        }
+      }
+      const first = names.find(name => name != "null")
+      if (first != null) {
+        out.set("type", first)
+      }
+      if (names.includes("null")) {
+        if (grammar.includes("nullable")) {
+          out.set("nullable", true)
+        } else {
+          words.push("may be null")
+        }
+      }
+      continue
+    }
+    out.set(key, entry)
+  }
+  if (hasConst) {
+    const spelled = constValue != null && constValue.kind == "string" ? constValue : json.stringify(constValue)
+    let existing: json.Value[] = listOf(out.get("enum") ?? null) ?? []
+    if (!existing.some(member => member != null && member.kind == "string" && member == spelled)) {
+      existing.push(spelled)
+    }
+    out.set("enum", existing)
+    if (!out.has("type") && constValue != null && constValue.kind == "string") {
+      out.set("type", "string")
+    }
+  }
+  const merged = allOfMerged
+  if (merged != null) {
+    const own = mapOf(out.get("properties") ?? null) ?? new Map()
+    out.set("type", "object")
+    let properties: Map<string, json.Value> = new Map()
+    for (const [name, schema] of mapOf(merged.get("properties") ?? null) ?? new Map()) {
+      properties.set(name, codeAssistSchema(schema, grammar))
+    }
+    for (const [name, schema] of own) {
+      properties.set(name, schema)
+    }
+    out.set("properties", properties)
+    let required: string[] = []
+    for (const name of [...(listOf(merged.get("required") ?? null) ?? []), ...(listOf(out.get("required") ?? null) ?? [])]) {
+      if (name != null && name.kind == "string" && !required.includes(name)) {
+        required.push(name)
+      }
+    }
+    if (required.length > 0) {
+      let names: json.Value[] = []
+      for (const name of required) {
+        names.push(name)
+      }
+      out.set("required", names)
+    }
+  }
+  const description = withWords(out.get("description") ?? null, words)
+  if (description != null) {
+    out.set("description", description)
+  } else {
+    out.delete("description")
+  }
+  return out
+}
