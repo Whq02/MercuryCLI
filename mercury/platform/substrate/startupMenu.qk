@@ -56,6 +56,19 @@ function bootEnvPath(): string | null uses files, shell {
   return home == null ? null : paths.join(gitRoot.style(), home, "boot-env.json")
 }
 
+function bootEnvReadPath(): string | null uses files, shell {
+  const own = bootEnvPath()
+  if (own != null && fsOperations.exists(own)) {
+    return own
+  }
+  const todays = envUtils.getMercuryHome()
+  if (todays == null) {
+    return own
+  }
+  const theirs = paths.join(gitRoot.style(), todays, "boot-env.json")
+  return fsOperations.exists(theirs) ? theirs : own
+}
+
 function realEnvPin(rowEnv: string): EnvPin | null uses shell {
   const value = shell.env(rowEnv)
   return value == null ? null : { spelling: rowEnv, value }
@@ -237,7 +250,7 @@ function surfaced(result: BootEnvApplyResult, path: string): BootEnvApplyResult 
 }
 
 function applyBootMenuEnv(): BootEnvApplyResult | null uses files, shell {
-  const path = bootEnvPath()
+  const path = bootEnvReadPath()
   if (path == null || !flagRegistry.flagEnabled("MERCURY_ENTER_MENU")) {
     return null
   }
