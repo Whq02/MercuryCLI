@@ -4,7 +4,7 @@ function StructuredDiffList(theme: themeTheme.Theme, hunks: diff.StructuredPatch
     if (i > 0) {
       rows.push(ThemedText.dimColor("..."))
     }
-    for (const row of structuredDiffFallback.StructuredDiffFallback(theme, { ...hunks[i], lines: hunks[i].lines.map(line => expandTabs(boundLine(line))) }, dim, width)) {
+    for (const row of StructuredDiff.StructuredDiff(theme, hunks[i], dim, width)) {
       rows.push(row)
     }
   }

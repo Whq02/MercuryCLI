@@ -1,0 +1,4 @@
+function StructuredDiff(theme: themeTheme.Theme, patch: diff.StructuredPatchHunk, dim: bool, width: int): string[] {
+  const bounded: diff.StructuredPatchHunk = { ...patch, lines: patch.lines.map(line => StructuredDiffList.expandTabs(StructuredDiffList.boundLine(line))) }
+  return structuredDiffFallback.StructuredDiffFallback(theme, bounded, dim, max(1, width))
+}
