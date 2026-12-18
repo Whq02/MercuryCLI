@@ -19,9 +19,18 @@ function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   return turn.front
 }
 
-function again(t: schema.Tree, meter: times.Meter): Turn {
+function again(t: schema.Tree, read: schema.Tree, meter: times.Meter): Turn {
   const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
-  return { front: { program: nothing, error: "", lacks: "", claims: false, meter: meter, doors: [] }, again: t, more: true }
+  let next = t
+  if (!t.lexed && read.kept.length == read.files.length) {
+    next.kept = read.kept
+    next.words = read.words
+    next.homes = read.homes
+    next.slots = read.slots
+    next.first = read.first
+    next.lexed = true
+  }
+  return { front: { program: nothing, error: "", lacks: "", claims: false, meter: meter, doors: [] }, again: next, more: true }
 }
 
 function last(t: schema.Tree, front: Front): Turn {
@@ -48,7 +57,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   if (!tree.whole && (tree.error != "" || led)) {
     let next = t
     next.whole = true
-    return again(next, timing)
+    return again(next, tree, timing)
   }
   let program: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
   if (tree.error != "") {
@@ -67,7 +76,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   if (!tree.whole && b.error != "") {
     let next = t
     next.whole = true
-    return again(next, timing)
+    return again(next, tree, timing)
   }
   if (!tree.whole) {
     lower.place(tree, b)
@@ -104,7 +113,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
       if (o.whole) {
         let next = t
         next.whole = true
-        return again(next, timing)
+        return again(next, tree, timing)
       }
       next = last
       for (const piece of o.pieces) {
@@ -156,7 +165,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
         }
       }
     }
-    return again(next, timing)
+    return again(next, tree, timing)
   }
   if (b.error == "") {
     arenas.verify(tree, b)

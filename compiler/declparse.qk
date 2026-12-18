@@ -408,7 +408,12 @@ function functionType(mut t: schema.Tree): string {
 
 function close(mut t: schema.Tree) {
   const text = syntax.text(t)
-  if ((t.tokens[t.cursor] & 16777215) == lex.SHR_SET) {
+  const split = (t.tokens[t.cursor] & 16777215) == lex.SHR_SET
+  if ((split || text == ">>" || text == ">=") && (t.mended.length == 0 || t.mended[t.mended.length - 2] != t.cursor)) {
+    t.mended.push(t.cursor)
+    t.mended.push(t.tokens[t.cursor])
+  }
+  if (split) {
     t.tokens[t.cursor] = t.tokens[t.cursor] >> 24 << 24 | (lex.GE)
   } else if (text == ">>" || text == ">=") {
     t.tokens[t.cursor] = t.tokens[t.cursor] >> 24 << 24 | (syntax.kind(t) == tokenkind.PUNCT ? (text == ">>" ? lex.GT : lex.ASSIGN) : lexer.generated(t, text.slice(1, text.length)))
