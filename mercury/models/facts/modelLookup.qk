@@ -1,0 +1,53 @@
+const MODEL_LOOKUP_LADDER = "The ladder is live, then known, then web, then ask: read mercury://models, then mercury://models/known. If neither page carries the word, you may use WebSearch with the provider's name and that word, starting with its published models page listed in mercury://models. Web text is unverified: it informs the ask, never a launch. Then ask the operator for the model id with AskUserQuestion, naming the providers that are signed in, the nearest live or known rows, and any web findings with their links; in a headless run say why in one line and stop. Never switch to another provider on your own \u{2014} if the one you were asked for cannot run, say why and stop."
+
+function providerModelPage(provider: string): string | null {
+  switch (provider) {
+    case "anthropic":
+      return "https://platform.claude.com/docs/en/models/overview"
+    case "openai":
+      return "https://developers.openai.com/api/docs/models"
+    case "xai":
+      return "https://docs.grok.com/developers/models"
+    case "meta":
+      return "https://dev.meta.ai/docs/models"
+    case "zai":
+      return "https://docs.z.ai/guides/overview/overview"
+    case "moonshot":
+      return "https://platform.kimi.ai/docs/models"
+    case "deepseek":
+      return "https://api-docs.deepseek.com/quick_start/pricing/"
+    case "gemini":
+      return "https://aistudio.google.com/docs/models"
+    case "mistral":
+      return "https://docs.mistral.ai/models"
+    case "openrouter":
+      return "https://openrouter.ai/models"
+    case "huggingface":
+      return "https://huggingface.co/models?inference_provider=all"
+    case "zen":
+      return "https://opencode.ai/docs/console/models/"
+    case "minimax":
+      return "https://platform.minimax.io/docs/guides/models-intro"
+    case "together":
+      return "https://docs.together.ai/docs/serverless/models"
+    case "cohere":
+      return "https://docs.cohere.com/docs/models"
+    case "groq":
+      return "https://console.groq.com/docs/models"
+    case "melious":
+      return "https://melious.ai/hub/models"
+    case "orcarouter":
+      return "https://docs.orcarouter.ai/getting-started/models"
+    case "cerebras":
+      return "https://inference-docs.cerebras.ai/models/overview"
+    case "fireworks":
+      return "https://fireworks.ai/models"
+    case "qwen":
+      return "https://www.alibabacloud.com/help/en/model-studio/models"
+    case "devin":
+      return "https://docs.devin.ai/cli/models"
+    case "bedrock":
+      return "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html"
+  }
+  return null
+}

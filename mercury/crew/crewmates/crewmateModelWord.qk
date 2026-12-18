@@ -1,0 +1,19 @@
+error ModelWordRefused { message: string }
+
+function crewmateModelOverride(model: string, parent: string): string uses files, shell, secrets fails ModelWordRefused {
+  if (model.trim() == "") {
+    fail ModelWordRefused { message: "Model is empty. Read mercury://models and name a model id." }
+  }
+  const matched = modelNameRoad.matchReachableModelName(model, "pass")
+  if (matched != null && (matched.kind == "none" || matched.kind == "ambiguous")) {
+    fail ModelWordRefused { message: `${modelNameRoad.modelNameHeadlessRefusal(matched, "model")} ${modelLookup.MODEL_LOOKUP_LADDER}` }
+  }
+  const word = matched != null && (matched.kind == "match" || matched.kind == "exact") ? matched.id : model
+  const resolved = crewmateModel.getCrewmateModel(null, parent, word, null)
+  const provider = engineDispatch.engineProviderOf(resolved)
+  const refusal = provider == null ? engineDispatch.unrecognisedModelWordRefusal(word) : engineDispatch.providerRefusal(provider)
+  if (refusal != null) {
+    fail ModelWordRefused { message: refusal }
+  }
+  return resolved
+}
