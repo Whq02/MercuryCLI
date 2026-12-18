@@ -108,9 +108,79 @@ function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
   return rows
 }
 
+function MetaUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const family = section.family
+  const usage = family.usage
+  const subscription = usage.sourceKind == "subscription-oauth"
+  const plan = family.plan
+  let rows = [style.paint("Meta usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, look), "", usageLines.SlotHeading("Muse Code subscription", look.tok)]
+  if (plan != null) {
+    const readAt = family.planReadAtMs ?? 0
+    const tier = family.planTier ?? "Muse Code"
+    const parts = [family.planIdentity ?? "", readAt > 0 ? `${tier}, read ${healthCertCore.formatAge(look.now - readAt)}` : tier].filter(part => part != "")
+    for (const row of usageLines.dim(parts.join(" \u{b7} "), look)) {
+      rows.push(row)
+    }
+    if (!subscription) {
+      for (const row of usageLines.dim("not active \u{2014} \u{21b5} on its /logins row makes it active", look)) {
+        rows.push(row)
+      }
+    }
+    for (const row of usageLines.SlotSpend(subscription, usage.spend, false, look)) {
+      rows.push(row)
+    }
+    const note = plan.readerNote
+    if (plan.windows.length > 0) {
+      for (const w of plan.windows) {
+        for (const row of usageLines.ObservedWindowMeter(w, w.label == "wk" ? "Current week" : `Window (${w.label})`, look)) {
+          rows.push(row)
+        }
+      }
+      if (note != null) {
+        for (const row of usageLines.dim(note, look)) {
+          rows.push(row)
+        }
+      }
+    } else {
+      const unread = note ?? (subscription ? "Plan windows: not yet observed \u{2014} the key endpoint is asked on this tab." : plan.absence)
+      if (unread != null) {
+        for (const row of usageLines.dim(unread, look)) {
+          rows.push(row)
+        }
+      }
+    }
+    const full = usageLines.fullWindowLine(plan, look)
+    if (full != null) {
+      for (const row of usageLines.dim(full, look)) {
+        rows.push(row)
+      }
+    }
+  } else {
+    for (const row of usageLines.dim(usageLines.absentSlotLine("/logins meta signs in with a device code"), look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", usage.spend, null, look)) {
+    rows.push(row)
+  }
+  const stored = family.storedNote
+  if (stored != null) {
+    for (const row of usageLines.dim(stored, look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.dim(!usagePlan.credentialed(section) ? `Not connected \u{2014} ${section.connect}.` : subscription ? section.limitsNote : (usage.absence ?? section.limitsNote), look)) {
+    rows.push(row)
+  }
+  return rows
+}
+
 function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
   if (section.id == "xai") {
     return XaiUsageSection(section, look)
+  }
+  if (section.id == "meta") {
+    return MetaUsageSection(section, look)
   }
   const usage = section.family.usage
   if (section.id == "openai" && usagePlan.credentialed(section)) {

@@ -35,7 +35,7 @@ const ENGINE_USAGE_PRESENTATION: Map<string, Presentation> = {
   },
   meta: {
     title: "Meta usage",
-    connect: "/logins meta signs in with Meta or adds a Model API key (META_API_KEY)",
+    connect: "/logins meta signs in with Meta or adds a Model API key (MODEL_API_KEY)",
     limitsNote: "A Muse Code subscription meters its window and weekly allowance from the key endpoint; API keys bill pay-as-you-go at dev.meta.ai."
   },
   deepseek: {
