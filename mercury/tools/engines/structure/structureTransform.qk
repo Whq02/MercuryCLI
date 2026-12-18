@@ -1,0 +1,42 @@
+const SPACE = regex.compile("\\s", "")
+
+type Edit = { start: int, end: int, newText: string }
+
+type Range = { start: int, end: int }
+
+function digestOf(text: string): string {
+  return hash.sha1Hex(text).slice(0, 16)
+}
+
+function spaceAt(text: string, at: int): bool {
+  return regex.test(SPACE, text.slice(at, at + 1))
+}
+
+function lineExtendedRange(text: string, start: int, end: int): Range {
+  let s = start
+  while (s > 0 && text.slice(s - 1, s) != "\n" && spaceAt(text, s - 1)) {
+    s -= 1
+  }
+  if (s > 0 && text.slice(s - 1, s) == "\n") {
+    s -= 1
+  }
+  if (text.slice(s, s + 1) == "\n") {
+    s += 1
+  }
+  let e = end
+  while (e < text.length && text.slice(e, e + 1) != "\n" && spaceAt(text, e)) {
+    e += 1
+  }
+  if (e < text.length && text.slice(e, e + 1) == "\n") {
+    e += 1
+  }
+  return { start: s, end: e }
+}
+
+function applyEdits(text: string, edits: Edit[]): string {
+  let out = text
+  for (const e of edits.sorted((a, b) => b.start - a.start)) {
+    out = out.slice(0, e.start) + e.newText + out.slice(e.end)
+  }
+  return out
+}

@@ -1,0 +1,622 @@
+const WHITESPACE = regex.compile("\\s+", "")
+const OUT_REFERENCES = regex.compile("^out references ", "")
+
+type RuleState = {
+  index: int,
+  rule: astRewriteParts.AstRewriteRule,
+  encodedPattern: string,
+  encodedRewrite: string,
+  preToken: string | null,
+  patternCache: Map<string, polyglotQuery.Compiled>,
+  rewriteCache: Map<string, polyglotQuery.Compiled>,
+  shapeByLang: Map<string, astSingleRewrite.ShapeSlot>,
+  terminatorByLang: Map<string, bool>,
+  refusedLangs: Map<string, astPatternSearch.PatternRefusal>,
+  langFiles: Map<string, int>,
+  compiledSomewhere: bool,
+  skippedBeforeCompile: bool,
+  matched: bool,
+  changedMatches: int,
+  unchangedMatches: int,
+  filesChanged: string[],
+}
+
+type CandidateEdit = { ruleIndex: int, pattern: string, startLine: int, startCol: int, matchStart: int, matchEnd: int, matchNewText: string, unchanged: bool, inPlace: bool, subEdits: structureTransform.Edit[], ruleIndices: int[] }
+
+type Admission = { file: astRewriteParts.AstRewriteFile, items: CandidateEdit[] }
+
+type Held = { rel: string, changed: int, admission: Admission | null }
+
+type BatchRun = {
+  globalLangFiles: Map<string, int>,
+  parseFailures: astPatternSearch.ParseFailure[],
+  recovered: astPatternSearch.Recovered[],
+  plannedFiles: astRewriteParts.AstRewriteFile[],
+  coalesced: astRewriteParts.AstBatchCoalescedEdit[],
+  fileChanges: Map<string, astRewriteParts.AstBatchFileChange[]>,
+  filesParsed: int,
+  filesWithMatches: int,
+  skippedLarge: int,
+  truncatedParse: bool,
+  totalChangedMatches: int,
+  totalUnchangedMatches: int,
+  totalInPlaceMatches: int,
+  deferredRefusal: string | null,
+  leftOut: astRender.LeftOut[],
+  held: Held[],
+  heldMatches: int,
+  damagedOver: bool,
+}
+
+type Matching = { rule: int, pattern: structurePattern.CompiledPattern }
+
+type Merging = { merged: CandidateEdit[], left: astRender.LeftOut | null, deferredRefusal: string | null }
+
+function batchRunOf(): BatchRun {
+  return { globalLangFiles: new Map(), parseFailures: [], recovered: [], plannedFiles: [], coalesced: [], fileChanges: new Map(), filesParsed: 0, filesWithMatches: 0, skippedLarge: 0, truncatedParse: false, totalChangedMatches: 0, totalUnchangedMatches: 0, totalInPlaceMatches: 0, deferredRefusal: null, leftOut: [], held: [], heldMatches: 0, damagedOver: false }
+}
+
+function ruleStatesOf(rules: astRewriteParts.AstRewriteRule[]): RuleState[] {
+  let states: RuleState[] = []
+  for (let index = 0; index < rules.length; index += 1) {
+    const rule = rules[index]
+    states.push({ index, rule: { pattern: rule.pattern, rewrite: rule.rewrite }, encodedPattern: structurePattern.encodePattern(rule.pattern), encodedRewrite: structurePattern.encodePattern(rule.rewrite), preToken: astPatternSearch.preFilterToken(rule.pattern), patternCache: new Map(), rewriteCache: new Map(), shapeByLang: new Map(), terminatorByLang: new Map(), refusedLangs: new Map(), langFiles: new Map(), compiledSomewhere: false, skippedBeforeCompile: false, matched: false, changedMatches: 0, unchangedMatches: 0, filesChanged: [] })
+  }
+  return states
+}
+
+function squeezed(text: string): string {
+  return regex.replace(WHITESPACE, text, "")
+}
+
+function bump(mut counts: Map<string, int>, key: string) {
+  counts.set(key, (counts.get(key) ?? 0) + 1)
+}
+
+function candidate(r: RuleState, m: astPatternSearch.AstMatch, matchStart: int, matchEnd: int, matchNewText: string, unchanged: bool, inPlace: bool, subEdits: structureTransform.Edit[]): CandidateEdit {
+  return { ruleIndex: r.index, pattern: r.rule.pattern, startLine: m.startLine, startCol: m.startCol, matchStart, matchEnd, matchNewText, unchanged, inPlace, subEdits, ruleIndices: [r.index] }
+}
+
+function pushCandidate(mut candidates: CandidateEdit[], r: RuleState, m: astPatternSearch.AstMatch, substituted: string, before: string, shape: astRewriteParts.Shape | null, keepsTerminator: bool, tree: treesitter.Tree) {
+  const codeLength = before.slice(m.startIndex, m.endIndex).trimEnd().length
+  const codeEnd = codeLength > 0 ? m.startIndex + codeLength : m.endIndex
+  if (substituted == "") {
+    const ext = structureTransform.lineExtendedRange(before, m.startIndex, codeEnd)
+    candidates.push(candidate(r, m, ext.start, ext.end, "", false, false, [{ start: ext.start, end: ext.end, newText: "" }]))
+    return
+  }
+  if (shape != null) {
+    const codeNode = astRewriteParts.locateMatchNode(tree, m, before)
+    let local: structureTransform.Edit[] = []
+    if (codeNode >= 0 && astRewriteParts.alignEdits(shape, shape.pat, shape.rw, tree, codeNode, m.captures, local)) {
+      local.sort((a, b) => a.start - b.start)
+      const nodeText = before.slice(m.startIndex, m.endIndex)
+      let guardEdits: structureTransform.Edit[] = []
+      for (const e of local.concat(astRewriteParts.uncapturedCommentSpans(tree, codeNode, m.captures))) {
+        guardEdits.push({ start: e.start - m.startIndex, end: e.end - m.startIndex, newText: e.newText })
+      }
+      guardEdits.sort((a, b) => a.start - b.start)
+      let overlapping = false
+      for (let i = 1; i < guardEdits.length; i += 1) {
+        if (guardEdits[i].start < guardEdits[i - 1].end) {
+          overlapping = true
+        }
+      }
+      if (!overlapping && squeezed(structureTransform.applyEdits(nodeText, guardEdits)) == squeezed(substituted)) {
+        if (local.length == 0) {
+          candidates.push(candidate(r, m, m.startIndex, codeEnd, before.slice(m.startIndex, codeEnd), true, false, []))
+        } else {
+          let shiftedLocal: structureTransform.Edit[] = []
+          for (const e of local) {
+            shiftedLocal.push({ start: e.start - m.startIndex, end: e.end - m.startIndex, newText: e.newText })
+          }
+          candidates.push(candidate(r, m, m.startIndex, codeEnd, structureTransform.applyEdits(before.slice(m.startIndex, codeEnd), shiftedLocal), false, true, local))
+        }
+        return
+      }
+    }
+  }
+  let replacedEnd = codeEnd
+  if (keepsTerminator && before.slice(codeEnd - 1, codeEnd) == ";" && !substituted.trimEnd().endsWith(";")) {
+    replacedEnd = m.startIndex + before.slice(m.startIndex, codeEnd - 1).trimEnd().length
+  }
+  const replacement = replacedEnd < m.endIndex ? substituted.trimEnd() : substituted
+  const isUnchanged = replacement == before.slice(m.startIndex, replacedEnd)
+  candidates.push(candidate(r, m, m.startIndex, replacedEnd, replacement, isUnchanged, false, isUnchanged ? [] : [{ start: m.startIndex, end: replacedEnd, newText: replacement }]))
+}
+
+function mergeCandidates(candidates: CandidateEdit[], rules: astRewriteParts.AstRewriteRule[], rel: string, recovering: bool): Merging {
+  let left: astRender.LeftOut | null = null
+  let deferredRefusal: string | null = null
+  const sorted = candidates.sorted((a, b) => a.matchStart != b.matchStart ? a.matchStart - b.matchStart : a.matchEnd != b.matchEnd ? a.matchEnd - b.matchEnd : a.ruleIndex - b.ruleIndex)
+  let merged: CandidateEdit[] = []
+  for (const cand of sorted) {
+    let coalescedHere = false
+    for (let k = 0; k < merged.length; k += 1) {
+      const prev = merged[k]
+      if (prev.matchStart == cand.matchStart && prev.matchEnd == cand.matchEnd && prev.matchNewText == cand.matchNewText) {
+        if (!prev.ruleIndices.includes(cand.ruleIndex)) {
+          merged[k].ruleIndices.push(cand.ruleIndex)
+        }
+        coalescedHere = true
+        break
+      }
+      const overlaps = prev.matchStart == prev.matchEnd || cand.matchStart == cand.matchEnd ? prev.matchStart <= cand.matchEnd && cand.matchStart <= prev.matchEnd : prev.matchStart < cand.matchEnd && cand.matchStart < prev.matchEnd
+      if (overlaps) {
+        const firstRule = prev.ruleIndices[0]
+        const patA = strings.clipWithEllipsis(regex.replace(WHITESPACE, rules[firstRule].pattern, " "), 60)
+        const patB = strings.clipWithEllipsis(regex.replace(WHITESPACE, cand.pattern, " "), 60)
+        const overlapping = prompts.astOverlappingRewrites(rel, firstRule, json.stringify(patA), prev.startLine, prev.startCol, cand.ruleIndex, json.stringify(patB), cand.startLine, cand.startCol)
+        if (recovering) {
+          left = { rel, note: prompts.astOverlapNote(cand.startLine, cand.startCol, firstRule, cand.ruleIndex), refusal: overlapping }
+        } else {
+          deferredRefusal = overlapping
+        }
+        break
+      }
+    }
+    if (deferredRefusal != null || left != null) {
+      break
+    }
+    if (!coalescedHere) {
+      merged.push(cand)
+    }
+  }
+  return { merged, left, deferredRefusal }
+}
+
+function admit(mut run: BatchRun, mut ruleStates: RuleState[], admission: Admission) {
+  let changes: astRewriteParts.AstBatchFileChange[] = []
+  for (const item of admission.items) {
+    if (item.inPlace) {
+      run.totalInPlaceMatches += 1
+    }
+    if (item.ruleIndices.length > 1) {
+      run.coalesced.push({ rel: admission.file.rel, line: item.startLine, col: item.startCol, ruleIndices: item.ruleIndices })
+    }
+    for (const ri of item.ruleIndices) {
+      ruleStates[ri].changedMatches += 1
+      if (!ruleStates[ri].filesChanged.includes(admission.file.rel)) {
+        ruleStates[ri].filesChanged.push(admission.file.rel)
+      }
+    }
+    changes.push({ line: item.startLine, col: item.startCol, ruleIndices: item.ruleIndices })
+  }
+  run.fileChanges.set(admission.file.rel, changes)
+  run.plannedFiles.push(admission.file)
+}
+
+function markUnreadRules(mut ruleStates: RuleState[], matching: Matching[], tree: treesitter.Tree, before: string) {
+  for (const m of matching) {
+    if (!ruleStates[m.rule].matched && structurePattern.findPatternMatches(m.pattern, tree, before, 1).matches.length > 0) {
+      ruleStates[m.rule].matched = true
+    }
+  }
+}
+
+function planBatchFile(mut engine: grammarFacility.LoadedEngine, file: astScope.AstScopeFile, before: string, matching: Matching[], rules: astRewriteParts.AstRewriteRule[], mut ruleStates: RuleState[], mut run: BatchRun) {
+  const bounds = astLanguages.AST_BOUNDS
+  run.filesParsed += 1
+  let parsed: grammarFacility.PolyglotParse = { tree: { text: "", nodes: [] }, parseErrors: [], errorRegions: [] }
+  try {
+    parsed = grammarFacility.parsePolyglot(engine, file.lang, before, true)
+  } catch (e: grammarFacility.Unavailable) {
+    run.parseFailures.push({ rel: file.rel, message: e.note })
+    return
+  }
+  const tree = parsed.tree
+  const hasErrors = parsed.parseErrors.length > 0
+  const errors = parsed.errorRegions
+  if (hasErrors) {
+    run.recovered.push({ rel: file.rel, lang: file.lang.name, source: null, errors: [], diagnostics: errors.length, notes: parsed.parseErrors })
+  }
+  let candidates: CandidateEdit[] = []
+  let left: astRender.LeftOut | null = null
+  let over = false
+  for (const entry of matching) {
+    const ri = entry.rule
+    const found = structurePattern.findPatternMatches(entry.pattern, tree, before, bounds.editMaxMatches + 1)
+    if (found.matches.length > 0) {
+      ruleStates[ri].matched = true
+    }
+    if (found.matches.length > bounds.editMaxMatches) {
+      if (hasErrors) {
+        over = true
+      } else if (run.deferredRefusal == null) {
+        run.deferredRefusal = prompts.astTooManyMatches(bounds.editMaxMatches, "rules")
+      }
+      break
+    }
+    if (found.matches.length == 0) {
+      continue
+    }
+    const shape = astSingleRewrite.shapeFor(engine, ruleStates[ri].shapeByLang, ruleStates[ri].rule.rewrite, ruleStates[ri].encodedPattern, ruleStates[ri].encodedRewrite, ruleStates[ri].patternCache, ruleStates[ri].rewriteCache, file.lang)
+    const keepsTerminator = astSingleRewrite.spansTerminator(engine, ruleStates[ri].terminatorByLang, ruleStates[ri].encodedPattern, ruleStates[ri].patternCache, file.lang)
+    const r = ruleStates[ri]
+    for (const raw of found.matches) {
+      const m = astPatternSearch.materialise(file.rel, file.abs, file.lang.name, tree, raw.node, raw.captures)
+      const n = tree.nodes[raw.node]
+      const hasSyntaxError = hasErrors && (n.type == "ERROR" || n.missing || n.error)
+      if (hasErrors) {
+        let touches = hasSyntaxError || errors.length == 0
+        for (const error of errors) {
+          if (astRewriteParts.touchesParseError(m.startIndex, m.endIndex, error)) {
+            touches = true
+          }
+        }
+        if (touches) {
+          left = { rel: file.rel, note: prompts.astTouchesNote(m.startLine, m.startCol), refusal: prompts.astTouchesError(file.rel, m.startLine, m.startCol, ` (rule ${r.index})`) }
+          break
+        }
+      }
+      let captures: structurePattern.CaptureSpan[] = []
+      for (const c of m.captures) {
+        captures.push({ key: c.key, startIndex: 0, endIndex: 0, text: c.text })
+      }
+      const substituted = structurePattern.substituteRewrite(r.rule.rewrite, captures, entry.pattern.captureNames)
+      const refuse = substituted.refuse
+      if (refuse != null) {
+        if (run.deferredRefusal == null) {
+          run.deferredRefusal = prompts.astRuleRewriteUncaptured(r.index, file.rel, m.startLine, regex.replace(OUT_REFERENCES, refuse, "references "))
+        }
+        break
+      }
+      pushCandidate(candidates, r, m, substituted.text, before, shape, keepsTerminator, tree)
+    }
+    if (run.deferredRefusal != null || left != null) {
+      break
+    }
+  }
+  const leftHere = left
+  if (leftHere != null) {
+    markUnreadRules(ruleStates, matching, tree, before)
+    run.leftOut.push(leftHere)
+    return
+  }
+  if (over) {
+    markUnreadRules(ruleStates, matching, tree, before)
+    run.damagedOver = true
+    run.held.push({ rel: file.rel, changed: 0, admission: null })
+    return
+  }
+  if (run.deferredRefusal != null || candidates.length == 0) {
+    return
+  }
+  if (hasErrors && (run.damagedOver || run.totalChangedMatches + run.heldMatches > bounds.editMaxMatches || run.plannedFiles.length + run.held.length > bounds.editMaxFiles)) {
+    run.held.push({ rel: file.rel, changed: 0, admission: null })
+    return
+  }
+  run.filesWithMatches += 1
+  const merging = mergeCandidates(candidates, rules, file.rel, hasErrors)
+  const mergedLeft = merging.left
+  run.deferredRefusal = merging.deferredRefusal
+  if (mergedLeft != null) {
+    run.leftOut.push(mergedLeft)
+    return
+  }
+  if (run.deferredRefusal != null) {
+    return
+  }
+  let changedItems: CandidateEdit[] = []
+  for (const c of merging.merged) {
+    if (c.unchanged) {
+      run.totalUnchangedMatches += 1
+      for (const ri of c.ruleIndices) {
+        ruleStates[ri].unchangedMatches += 1
+      }
+    } else {
+      changedItems.push(c)
+    }
+  }
+  if (changedItems.length == 0) {
+    return
+  }
+  let edits: structureTransform.Edit[] = []
+  for (const c of changedItems) {
+    edits = edits.concat(c.subEdits)
+  }
+  edits.sort((a, b) => a.start - b.start)
+  for (let i = 1; i < edits.length; i += 1) {
+    if (edits[i].start < edits[i - 1].end) {
+      const sharing = prompts.astSharedLineRules(file.rel)
+      let item = changedItems[0]
+      let found = false
+      for (const c of changedItems) {
+        if (!found && edits[i].start <= c.matchEnd && edits[i].end >= c.matchStart) {
+          item = c
+          found = true
+        }
+      }
+      if (hasErrors) {
+        run.leftOut.push({ rel: file.rel, note: prompts.astSharingNote(item.startLine, item.startCol), refusal: sharing })
+      } else {
+        run.deferredRefusal = sharing
+      }
+      return
+    }
+  }
+  if (hasErrors) {
+    let touching: structureTransform.Edit | null = null
+    for (const edit of edits) {
+      for (const error of errors) {
+        if (touching == null && astRewriteParts.touchesParseError(edit.start, edit.end, error)) {
+          touching = edit
+        }
+      }
+    }
+    if (touching != null) {
+      let item = changedItems[0]
+      let found = false
+      for (const c of changedItems) {
+        if (!found && touching.start <= c.matchEnd && touching.end >= c.matchStart) {
+          item = c
+          found = true
+        }
+      }
+      run.leftOut.push({ rel: file.rel, note: prompts.astTouchesNote(item.startLine, item.startCol), refusal: prompts.astTouchesError(file.rel, item.startLine, item.startCol, ` (rule ${item.ruleIndices[0]})`) })
+      return
+    }
+  }
+  const after = structureTransform.applyEdits(before, edits)
+  if (after == before) {
+    return
+  }
+  let reparsed: grammarFacility.PolyglotParse = { tree: { text: "", nodes: [] }, parseErrors: [], errorRegions: [] }
+  try {
+    reparsed = grammarFacility.parsePolyglot(engine, file.lang, after, hasErrors)
+  } catch (e: grammarFacility.Unavailable) {
+    run.deferredRefusal = prompts.astReparseUnavailable(file.rel, e.note)
+    return
+  }
+  const broken = reparsed.parseErrors.length > 0
+  if (hasErrors && broken && reparsed.errorRegions.length > 0) {
+    const introduced = astRewriteParts.introducedParseError(before, after, edits, errors, reparsed.errorRegions)
+    if (introduced != null) {
+      run.leftOut.push({ rel: file.rel, note: prompts.astIntroducedNote(introduced.line, introduced.column, introduced.missing, introduced.type), refusal: prompts.astIntroducedError(file.rel, introduced.line, introduced.column, introduced.missing, introduced.type) })
+      return
+    }
+  } else if (broken) {
+    run.deferredRefusal = prompts.astLeavesUnparsable(file.rel, file.lang.name, reparsed.parseErrors[0])
+    return
+  }
+  const shown = astRewriteParts.unifiedDiff(file.rel, before, after, bounds.diffLinesPerFile)
+  const bounded = diffBudget.buildDiffHunks(file.rel, before, after, diffBudget.HUNK_LINE_BUDGET)
+  const admission: Admission = { file: { rel: file.rel, abs: file.abs, lang: file.lang.name, matchCount: changedItems.length, before, after, digestBefore: structureTransform.digestOf(before), digestAfter: structureTransform.digestOf(after), diff: shown.text, diffOmittedLines: shown.omittedLines, hunks: bounded.hunks, omittedHunks: bounded.omittedHunks, changedLines: astRewriteParts.countChangedLines(before, after, edits), edits }, items: changedItems }
+  if (hasErrors) {
+    run.heldMatches += changedItems.length
+    run.held.push({ rel: file.rel, changed: changedItems.length, admission })
+    return
+  }
+  run.totalChangedMatches += changedItems.length
+  if (run.totalChangedMatches > bounds.editMaxMatches) {
+    run.deferredRefusal = prompts.astTooManyMatches(bounds.editMaxMatches, "rules")
+    return
+  }
+  admit(run, ruleStates, admission)
+}
+
+function refusalRows(r: RuleState, attributed: bool): astPatternSearch.PatternRefusal[] {
+  let rows: astPatternSearch.PatternRefusal[] = []
+  for (const entry of r.refusedLangs.values()) {
+    rows.push({ ...entry, note: attributed ? `rule ${r.index}: ${entry.note}` : entry.note })
+  }
+  return rows.sort((a, b) => (a.textOnly ? 1 : 0) - (b.textOnly ? 1 : 0))
+}
+
+function emptySearch(): astPatternSearch.AstSearchResult {
+  return { matches: [], capped: false, filesParsed: 0, filesWithMatches: 0, parseFailures: [], recovered: [], patternRefusals: [], captureNamesByLang: new Map(), skippedLarge: 0, truncatedParse: false, languagesSearched: [], compiledSomewhere: false }
+}
+
+function refused(words: string): astPatterns.Planned {
+  return { plan: null, refused: words }
+}
+
+function closeBatchPlan(scope: astScope.AstScope, rules: astRewriteParts.AstRewriteRule[], mut ruleStates: RuleState[], mut run: BatchRun): astPatterns.Planned {
+  const bounds = astLanguages.AST_BOUNDS
+  if (scope.files.length > 0) {
+    for (const r of ruleStates) {
+      if (!r.compiledSomewhere && !r.skippedBeforeCompile && r.refusedLangs.size > 0) {
+        return refused(prompts.astRuleDidNotParse(r.index, astPatternSearch.patternErrorText(r.rule.pattern, { ...emptySearch(), patternRefusals: refusalRows(r, false) })))
+      }
+    }
+  }
+  const deferred = run.deferredRefusal
+  if (deferred != null) {
+    return refused(deferred)
+  }
+  if (run.held.length > 0) {
+    const pastMatches = run.damagedOver || run.totalChangedMatches + run.heldMatches > bounds.editMaxMatches
+    if (pastMatches || run.plannedFiles.length + run.held.length > bounds.editMaxFiles) {
+      const refusal = pastMatches ? prompts.astTooManyMatches(bounds.editMaxMatches, "rules") : prompts.astTooManyFiles(run.plannedFiles.length + run.held.length, bounds.editMaxFiles)
+      if (run.plannedFiles.length == 0) {
+        return refused(refusal)
+      }
+      const note = pastMatches ? prompts.astPastMatches(bounds.editMaxMatches) : prompts.astPastFiles(bounds.editMaxFiles)
+      for (const file of run.held) {
+        run.leftOut.push({ rel: file.rel, note, refusal })
+      }
+    } else {
+      for (const file of run.held) {
+        run.totalChangedMatches += file.changed
+        const admission = file.admission
+        if (admission != null) {
+          admit(run, ruleStates, admission)
+        }
+      }
+    }
+  }
+  if (run.plannedFiles.length == 0 && run.leftOut.length > 0 && run.totalUnchangedMatches == 0) {
+    return refused(run.leftOut[0].refusal)
+  }
+  if (run.plannedFiles.length > bounds.editMaxFiles) {
+    return refused(prompts.astTooManyFiles(run.plannedFiles.length, bounds.editMaxFiles))
+  }
+  run.plannedFiles.sort((a, b) => polyglotQuery.localeCompare(a.rel, b.rel))
+  run.coalesced.sort((a, b) => a.rel != b.rel ? polyglotQuery.localeCompare(a.rel, b.rel) : a.line != b.line ? a.line - b.line : a.col - b.col)
+  let summaries: astRewriteParts.AstBatchRuleSummary[] = []
+  let unmatchedRules: int[] = []
+  let attributed: astPatternSearch.PatternRefusal[] = []
+  let compiledSomewhere = false
+  for (const r of ruleStates) {
+    let rows: astRewriteParts.PatternRefusalRow[] = []
+    for (const row of refusalRows(r, false)) {
+      rows.push({ lang: row.lang, files: row.files, note: row.note })
+    }
+    summaries.push({ ruleIndex: r.index, pattern: r.rule.pattern, rewrite: r.rule.rewrite, changedMatches: r.changedMatches, unchangedMatches: r.unchangedMatches, filesChanged: r.filesChanged.length, patternRefusals: rows })
+    if (!r.matched) {
+      unmatchedRules.push(r.index)
+    }
+    attributed = attributed.concat(refusalRows(r, true))
+    compiledSomewhere = compiledSomewhere || r.compiledSomewhere
+  }
+  let searched: astScope.Count[] = []
+  for (const lang of run.globalLangFiles.keys()) {
+    searched.push({ key: lang, count: run.globalLangFiles.get(lang) ?? 0 })
+  }
+  searched.sort((a, b) => b.count != a.count ? b.count - a.count : polyglotQuery.localeCompare(a.key, b.key))
+  const search: astPatternSearch.AstSearchResult = { ...emptySearch(), filesParsed: run.filesParsed, filesWithMatches: run.filesWithMatches, parseFailures: run.parseFailures, recovered: run.recovered, patternRefusals: attributed, skippedLarge: run.skippedLarge, truncatedParse: run.truncatedParse, languagesSearched: searched, compiledSomewhere }
+  run.leftOut.sort((a, b) => polyglotQuery.localeCompare(a.rel, b.rel))
+  let leftRels: string[] = []
+  for (const f of run.leftOut) {
+    leftRels.push(f.rel)
+  }
+  const token = astRewriteParts.batchRewritePlanToken(rules, scope, run.plannedFiles, leftRels)
+  return { plan: { token, files: run.plannedFiles, matchCount: run.totalChangedMatches, unchangedMatches: run.totalUnchangedMatches, inPlaceMatches: run.totalInPlaceMatches, search, batch: { rules: summaries, coalesced: run.coalesced, unmatchedRules, fileChanges: run.fileChanges }, leftOut: run.leftOut }, refused: "" }
+}
+
+function readBefore(file: astScope.AstScopeFile): string uses files fails astScope.AstRefused {
+  try {
+    return files.read(file.abs)
+  } catch (e: files.NotFound) {
+    fail astScope.AstRefused { refused: prompts.astFileUnreadable(file.rel, polyglotQuery.nodeFailure(false, "open", file.abs)) }
+  } catch (e: files.Denied) {
+    fail astScope.AstRefused { refused: prompts.astFileUnreadable(file.rel, polyglotQuery.nodeFailure(true, "open", file.abs)) }
+  }
+}
+
+function planAstBatchRewrite(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, rules: astRewriteParts.AstRewriteRule[]): astPatterns.Planned uses files {
+  const bounds = astLanguages.AST_BOUNDS
+  if (rules.length == 0) {
+    return refused(prompts.AST_EDIT_EXCLUSIVE_FORMS)
+  }
+  for (let i = 0; i < rules.length; i += 1) {
+    if (rules[i].pattern.trim() == "") {
+      return refused(prompts.astRulePatternEmpty(i))
+    }
+    if (regex.test(astRewriteParts.ANON_IN_REWRITE, rules[i].rewrite)) {
+      return refused(prompts.astRuleAnonymous(i, json.stringify(rules[i].pattern)))
+    }
+  }
+  let ruleStates = ruleStatesOf(rules)
+  let run = batchRunOf()
+  for (const file of scope.files) {
+    if (run.filesParsed >= bounds.maxFilesParsed) {
+      run.truncatedParse = true
+      break
+    }
+    const patternOnly = file.lang.patternOnly ?? false
+    let before: string | null = null
+    let fileCountedLarge = false
+    let fileAcceptedByAnyRule = false
+    let compiledForFile: Matching[] = []
+    for (let ri = 0; ri < ruleStates.length; ri += 1) {
+      const token = ruleStates[ri].preToken
+      if (patternOnly && token != null && !ruleStates[ri].patternCache.has(file.lang.name)) {
+        if (before == null) {
+          if (astPatternSearch.farOverSizeBound(file.abs)) {
+            if (!fileCountedLarge) {
+              run.skippedLarge += 1
+              fileCountedLarge = true
+            }
+            ruleStates[ri].skippedBeforeCompile = true
+            continue
+          }
+          const read = readBefore(file) catch (e: astScope.AstRefused) {
+            return refused(e.refused)
+          }
+          if (read.length > bounds.maxFileBytes) {
+            if (!fileCountedLarge) {
+              run.skippedLarge += 1
+              fileCountedLarge = true
+            }
+            ruleStates[ri].skippedBeforeCompile = true
+            continue
+          }
+          before = read
+        }
+        if (!before.includes(token)) {
+          bump(ruleStates[ri].langFiles, file.lang.name)
+          fileAcceptedByAnyRule = true
+          continue
+        }
+      }
+      const compiled = polyglotQuery.compileFor(engine, file.lang, ruleStates[ri].encodedPattern, ruleStates[ri].patternCache)
+      const pattern = compiled.pattern
+      if (pattern == null) {
+        let entry = ruleStates[ri].refusedLangs.get(file.lang.name) ?? { lang: file.lang.name, files: ruleStates[ri].langFiles.get(file.lang.name) ?? 0, note: compiled.note, textOnly: compiled.textOnly }
+        entry.files += 1
+        ruleStates[ri].refusedLangs.set(file.lang.name, entry)
+        ruleStates[ri].langFiles.delete(file.lang.name)
+        continue
+      }
+      ruleStates[ri].compiledSomewhere = true
+      const check = structurePattern.substituteRewrite(ruleStates[ri].rule.rewrite, [], pattern.captureNames)
+      const refuse = check.refuse
+      if (refuse != null) {
+        return refused(prompts.astRuleRewriteUncapturedWhole(ri, json.stringify(ruleStates[ri].rule.pattern), json.stringify(ruleStates[ri].rule.rewrite), regex.replace(OUT_REFERENCES, refuse, "references ")))
+      }
+      compiledForFile.push({ rule: ri, pattern })
+    }
+    if (fileCountedLarge) {
+      continue
+    }
+    if (compiledForFile.length == 0) {
+      let someAccept = false
+      for (const r of ruleStates) {
+        if (!r.refusedLangs.has(file.lang.name)) {
+          someAccept = true
+        }
+      }
+      if (fileAcceptedByAnyRule && someAccept) {
+        bump(run.globalLangFiles, file.lang.name)
+      }
+      continue
+    }
+    let source = ""
+    const already = before
+    if (already == null) {
+      if (patternOnly && astPatternSearch.farOverSizeBound(file.abs)) {
+        run.skippedLarge += 1
+        continue
+      }
+      source = readBefore(file) catch (e: astScope.AstRefused) {
+        return refused(e.refused)
+      }
+      if (source.length > bounds.maxFileBytes) {
+        run.skippedLarge += 1
+        continue
+      }
+    } else {
+      source = already
+    }
+    for (const entry of compiledForFile) {
+      bump(ruleStates[entry.rule].langFiles, file.lang.name)
+    }
+    bump(run.globalLangFiles, file.lang.name)
+    if (run.deferredRefusal != null) {
+      continue
+    }
+    let matching: Matching[] = []
+    for (const entry of compiledForFile) {
+      const token = ruleStates[entry.rule].preToken
+      if (token == null || source.includes(token)) {
+        matching.push(entry)
+      }
+    }
+    if (matching.length == 0) {
+      continue
+    }
+    planBatchFile(engine, file, source, matching, rules, ruleStates, run)
+  }
+  return closeBatchPlan(scope, rules, ruleStates, run)
+}

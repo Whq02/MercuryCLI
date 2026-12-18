@@ -423,3 +423,12 @@ src/tools/kit/names/transaction.ts -> mercury/tools/transaction/TransactionTool.
 src/tools/shell/modeValidation.ts -> mercury/tools/shell/modeValidation.qk
 src/tools/shell/compoundCommandPermissions.ts -> mercury/tools/shell/compoundCommandPermissions.qk (the check of each segment takes the segment's text)
 src/tools/shell/bashPermissions.ts -> mercury/tools/shell/bashPermissions.qk (BashInput carries the tool's input as given and the seat whose folder the command runs in, and an allow hands the input back as JSON; startedCommandVerdict takes the permission context itself; the lease gate waits on leaseTargets, which is not ported yet)
+src/tools/engines/structure/astPatterns.ts -> mercury/tools/engines/structure/astPatterns.qk
+src/tools/engines/structure/ast-patterns/rewriteParts.ts -> mercury/tools/engines/structure/ast-patterns/astRewriteParts.qk
+src/tools/engines/structure/ast-patterns/singleRewrite.ts -> mercury/tools/engines/structure/ast-patterns/astSingleRewrite.qk (releaseCompiled has nothing to free here)
+src/tools/engines/structure/ast-patterns/batchRewrite.ts -> mercury/tools/engines/structure/ast-patterns/astBatchRewrite.qk
+src/tools/engines/structure/transform.ts -> mercury/tools/engines/structure/structureTransform.qk (Edit, digestOf, lineExtendedRange, applyEdits; Structure's transforms come with the Structure tool)
+src/tools/ast-edit/AstEditTool.ts -> mercury/tools/ast-edit/AstEditTool.qk
+src/tools/ast-edit/call.ts -> mercury/tools/ast-edit/astEditCall.qk
+src/tools/ast-edit/prompt.ts -> mercury/prompts.qk (astEditDescription)
+src/tools/kit/names/astEdit.ts -> mercury/tools/kit/names/namesAstEdit.qk

@@ -1,0 +1,262 @@
+const ANON_IN_REWRITE = regex.compile("\\$\\$\\$(?![A-Z_])|(?<!\\$)\\$_(?![A-Za-z0-9_])", "")
+const WHITESPACE = regex.compile("\\s+", "")
+
+type AstRewriteRule = { pattern: string, rewrite: string }
+
+type PatternRefusalRow = { lang: string, files: int, note: string }
+
+type AstBatchRuleSummary = { ruleIndex: int, pattern: string, rewrite: string, changedMatches: int, unchangedMatches: int, filesChanged: int, patternRefusals: PatternRefusalRow[] }
+
+type AstBatchCoalescedEdit = { rel: string, line: int, col: int, ruleIndices: int[] }
+
+type AstBatchFileChange = { line: int, col: int, ruleIndices: int[] }
+
+type AstBatchDetails = { rules: AstBatchRuleSummary[], coalesced: AstBatchCoalescedEdit[], unmatchedRules: int[], fileChanges: Map<string, AstBatchFileChange[]> }
+
+type AstRewriteFile = { rel: string, abs: string, lang: string, matchCount: int, before: string, after: string, digestBefore: string, digestAfter: string, diff: string, diffOmittedLines: int, hunks: diff.StructuredPatchHunk[], omittedHunks: int, changedLines: int, edits: structureTransform.Edit[] }
+
+type AstRewritePlan = { token: string, files: AstRewriteFile[], matchCount: int, unchangedMatches: int, inPlaceMatches: int, search: astPatternSearch.AstSearchResult, batch: AstBatchDetails | null, leftOut: astRender.LeftOut[] }
+
+type Shape = { pt: treesitter.Tree, pat: int, rt: treesitter.Tree, rw: int, standIn: regex.Regex | null }
+
+type UnifiedDiff = { text: string, omittedLines: int }
+
+function normalisedText(tree: treesitter.Tree, node: int): string {
+  return regex.replace(WHITESPACE, structurePattern.nodeText(tree, node), "")
+}
+
+function sameShape(pt: treesitter.Tree, p: int, rt: treesitter.Tree, r: int, pStandIn: regex.Regex | null, rStandIn: regex.Regex | null): bool {
+  const mp = structurePattern.metavarOf(pt, p, false, pStandIn)
+  const mr = structurePattern.metavarOf(rt, r, false, rStandIn)
+  if (mp != null || mr != null) {
+    return mp != null && mr != null && mp.kind == mr.kind && mp.name == mr.name
+  }
+  if (pt.nodes[p].type != rt.nodes[r].type) {
+    return false
+  }
+  const pk = structurePattern.significantChildren(pt, p)
+  const rk = structurePattern.significantChildren(rt, r)
+  if (pk.length != rk.length) {
+    return false
+  }
+  if (pk.length == 0) {
+    if (pt.nodes[p].children.length == 0 && rt.nodes[r].children.length == 0) {
+      return true
+    }
+    return normalisedText(pt, p) == normalisedText(rt, r)
+  }
+  for (let i = 0; i < pk.length; i += 1) {
+    if (!sameShape(pt, pk[i], rt, rk[i], pStandIn, rStandIn)) {
+      return false
+    }
+  }
+  return true
+}
+
+function alignEdits(shape: Shape, p: int, r: int, ct: treesitter.Tree, c: int, captures: astPatternSearch.AstCapture[], mut out: structureTransform.Edit[]): bool {
+  const pt = shape.pt
+  const rt = shape.rt
+  if (structurePattern.metavarOf(pt, p, false, shape.standIn) != null) {
+    return true
+  }
+  const pk = structurePattern.significantChildren(pt, p)
+  const rk = structurePattern.significantChildren(rt, r)
+  const ck = structurePattern.significantChildren(ct, c)
+  if (pk.length == 0) {
+    if (pt.nodes[p].children.length == 0 && ct.nodes[c].children.length == 0) {
+      const wanted = structurePattern.nodeText(rt, r).trim()
+      if (structurePattern.nodeText(pt, p).trim() != wanted) {
+        out.push({ start: ct.nodes[c].start, end: ct.nodes[c].end, newText: wanted })
+      }
+      return true
+    }
+    return normalisedText(pt, p) == normalisedText(rt, r)
+  }
+  let ci = 0
+  for (let pi = 0; pi < pk.length; pi += 1) {
+    const mv = structurePattern.metavarOf(pt, pk[pi], false, shape.standIn)
+    if (mv != null && mv.kind == "multi") {
+      if (mv.name != "") {
+        let cap: astPatternSearch.AstCapture | null = null
+        for (const x of captures) {
+          if (cap == null && x.key == "$$$" + mv.name) {
+            cap = x
+          }
+        }
+        if (cap == null) {
+          return false
+        }
+        while (ci < ck.length && cap.endIndex > cap.startIndex && ct.nodes[ck[ci]].start >= cap.startIndex && ct.nodes[ck[ci]].end <= cap.endIndex) {
+          ci += 1
+        }
+      } else {
+        const rest = pk.slice(pi + 1)
+        for (const x of rest) {
+          const other = structurePattern.metavarOf(pt, x, false, shape.standIn)
+          if (other != null && other.kind == "multi") {
+            return false
+          }
+        }
+        const take = ck.length - ci - rest.length
+        if (take < 0) {
+          return false
+        }
+        ci += take
+      }
+      continue
+    }
+    if (ci >= ck.length) {
+      return false
+    }
+    if (mv != null) {
+      ci += 1
+      continue
+    }
+    if (pi >= rk.length || !alignEdits(shape, pk[pi], rk[pi], ct, ck[ci], captures, out)) {
+      return false
+    }
+    ci += 1
+  }
+  return ci == ck.length
+}
+
+function uncapturedCommentSpans(ct: treesitter.Tree, node: int, captures: astPatternSearch.AstCapture[]): structureTransform.Edit[] {
+  let out: structureTransform.Edit[] = []
+  let stack = [node]
+  while (stack.length > 0) {
+    const cur = stack[stack.length - 1]
+    stack.pop()
+    const n = ct.nodes[cur]
+    if (structurePattern.COMMENT_TYPES.includes(n.type)) {
+      let inCapture = false
+      for (const c of captures) {
+        if (c.endIndex > c.startIndex && n.start >= c.startIndex && n.end <= c.endIndex) {
+          inCapture = true
+        }
+      }
+      if (!inCapture) {
+        out.push({ start: n.start, end: n.end, newText: "" })
+      }
+      continue
+    }
+    for (let i = n.children.length - 1; i >= 0; i -= 1) {
+      stack.push(n.children[i])
+    }
+  }
+  return out
+}
+
+function locateMatchNode(tree: treesitter.Tree, m: astPatternSearch.AstMatch, text: string): int {
+  let node = structurePattern.findExactSpanNode(tree, 0, m.startIndex, m.endIndex, text)
+  while (node >= 0 && tree.nodes[node].type != m.nodeType) {
+    const parent = tree.nodes[node].parent
+    if (parent < 0 || tree.nodes[parent].start != m.startIndex || tree.nodes[parent].end != m.endIndex) {
+      return -1
+    }
+    node = parent
+  }
+  return node
+}
+
+function digestTriples(files: AstRewriteFile[]): string {
+  let rows: string[] = []
+  for (const f of files) {
+    rows.push(`[${json.stringify(f.rel)},${json.stringify(f.digestBefore)},${json.stringify(f.digestAfter)}]`)
+  }
+  return `[${rows.join(",")}]`
+}
+
+function leftOutList(leftOut: string[]): string {
+  let rows: string[] = []
+  for (const rel of leftOut) {
+    rows.push(json.stringify(rel))
+  }
+  return leftOut.length > 0 ? `,"l":[${rows.join(",")}]` : ""
+}
+
+function rewritePlanToken(pattern: string, rewrite: string, files: AstRewriteFile[], leftOut: string[]): string {
+  return `ae-${hash.sha1Hex(`{"p":${json.stringify(pattern)},"r":${json.stringify(rewrite)},"f":${digestTriples(files)}${leftOutList(leftOut)}}`).slice(0, 12)}`
+}
+
+function batchRewritePlanToken(rules: AstRewriteRule[], scope: astScope.AstScope, files: AstRewriteFile[], leftOut: string[]): string {
+  let pairs: string[] = []
+  for (const r of rules) {
+    pairs.push(`[${json.stringify(r.pattern)},${json.stringify(r.rewrite)}]`)
+  }
+  const glob = scope.glob
+  const lang = scope.lang
+  const scoped = `[${json.stringify(scope.target)},${glob == null ? "null" : json.stringify(glob)},${lang == null ? "null" : json.stringify(lang.name)}]`
+  return `ae-${hash.sha1Hex(`{"rules":[${pairs.join(",")}],"scope":${scoped},"f":${digestTriples(files)}${leftOutList(leftOut)}}`).slice(0, 12)}`
+}
+
+function unifiedDiff(rel: string, before: string, after: string, lineBudget: int): UnifiedDiff {
+  let lines = [`--- a/${rel}`, `+++ b/${rel}`]
+  let omitted = 0
+  let budget = lineBudget
+  for (const h of diff.hunksBetween(rel, before, after, 3)) {
+    if (budget <= 0) {
+      omitted += h.lines.length + 1
+      continue
+    }
+    lines.push(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`)
+    budget -= 1
+    for (const line of h.lines) {
+      if (budget <= 0) {
+        omitted += 1
+        continue
+      }
+      lines.push(line)
+      budget -= 1
+    }
+  }
+  return { text: lines.join("\n"), omittedLines: omitted }
+}
+
+function countChangedLines(before: string, after: string, edits: structureTransform.Edit[]): int {
+  let n = 0
+  for (const e of edits) {
+    n += math.max(before.slice(e.start, e.end).split("\n").length, e.newText.split("\n").length)
+  }
+  return after == before ? 0 : n
+}
+
+function touchesParseError(start: int, end: int, error: grammarFacility.ParseErrorRegion): bool {
+  return error.startIndex == error.endIndex ? start <= error.startIndex && end >= error.startIndex : start < error.endIndex && end > error.startIndex
+}
+
+function shifted(edits: structureTransform.Edit[], index: int): int {
+  let delta = 0
+  for (const edit of edits) {
+    if (edit.end <= index) {
+      delta += edit.newText.length - (edit.end - edit.start)
+    }
+  }
+  return index + delta
+}
+
+function errorKey(error: grammarFacility.ParseErrorRegion, start: int, end: int): string {
+  return `${error.type}\u{0}${error.missing}\u{0}${start}\u{0}${end}`
+}
+
+function introducedParseError(before: string, after: string, edits: structureTransform.Edit[], previous: grammarFacility.ParseErrorRegion[], current: grammarFacility.ParseErrorRegion[]): grammarFacility.ParseErrorRegion | null {
+  let remaining: Map<string, grammarFacility.ParseErrorRegion[]> = new Map()
+  for (const error of previous) {
+    const identity = errorKey(error, shifted(edits, error.startIndex), shifted(edits, error.endIndex))
+    let found = remaining.get(identity) ?? []
+    found.push(error)
+    remaining.set(identity, found)
+  }
+  for (const error of current) {
+    const key = errorKey(error, error.startIndex, error.endIndex)
+    const queue = remaining.get(key) ?? []
+    if (queue.length == 0) {
+      return error
+    }
+    const original = queue[0]
+    remaining.set(key, queue.slice(1))
+    if (before.slice(original.startIndex, original.endIndex) != after.slice(error.startIndex, error.endIndex)) {
+      return error
+    }
+  }
+  return null
+}
