@@ -1,0 +1,2244 @@
+const LONGEST_PARSEABLE_COMMAND = 10000
+
+const WORD_LISTS = ["command", "declaration_command", "unset_command"]
+
+const STATEMENT_STARTS = ["if", "while", "until", "for", "select", "case", "function"]
+
+const DECLARATIONS = ["declare", "typeset", "export", "readonly", "local"]
+
+type Heredoc = { delimiter: string, quoted: bool, strip: bool }
+
+type P = { s: string, at: int, bad: bool, notes: bashParser.TsNode[], noteDepth: int[], depth: int, closers: string }
+
+type RawParse = { kind: "tree", root: bashParser.TsNode } | { kind: "none" } | { kind: "aborted" }
+
+function node(p: P, kind: string, start: int, end: int, children: bashParser.TsNode[]): bashParser.TsNode {
+  return { type: kind, text: p.s.slice(start, end), startIndex: start, endIndex: end, children }
+}
+
+function branch(p: P, kind: string, children: bashParser.TsNode[]): bashParser.TsNode {
+  const start = children.length == 0 ? p.at : children[0].startIndex
+  const end = children.length == 0 ? p.at : children[children.length - 1].endIndex
+  return node(p, kind, start, end, children)
+}
+
+function take(mut p: P, kind: string, length: int): bashParser.TsNode {
+  const made = node(p, kind, p.at, p.at + length, [])
+  p.at += length
+  return made
+}
+
+function put(mut p: P, mut kids: bashParser.TsNode[], made: bashParser.TsNode) {
+  let kept: bashParser.TsNode[] = []
+  let keptDepth: int[] = []
+  for (let i = 0; i < p.notes.length; i += 1) {
+    if (p.noteDepth[i] >= p.depth && p.notes[i].startIndex < made.startIndex) {
+      kids.push(p.notes[i])
+    } else {
+      kept.push(p.notes[i])
+      keptDepth.push(p.noteDepth[i])
+    }
+  }
+  p.notes = kept
+  p.noteDepth = keptDepth
+  kids.push(made)
+}
+
+function enter(mut p: P) {
+  p.depth += 1
+}
+
+function leave(mut p: P) {
+  p.depth -= 1
+}
+
+function at(p: P, text: string): bool {
+  return p.s.startsWith(text, p.at)
+}
+
+function ch(p: P, offset: int): string {
+  const i = p.at + offset
+  return i < p.s.length ? p.s[i] : ""
+}
+
+function blank(c: string): bool {
+  return c == " " || c == "\t" || c == "\r" || c == "\x0b" || c == "\x0c"
+}
+
+function space(c: string): bool {
+  return blank(c) || c == "\n"
+}
+
+function special(c: string): bool {
+  return c == "'" || c == "\"" || c == "<" || c == ">" || c == "{" || c == "}" || c == "[" || c == "]" || c == "(" || c == ")" || c == "`" || c == "$" || c == "|" || c == "&" || c == ";" || c == "\\" || space(c)
+}
+
+function identStart(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c == "_"
+}
+
+function identPart(c: string): bool {
+  return identStart(c) || (c >= "0" && c <= "9")
+}
+
+function digit(c: string): bool {
+  return c >= "0" && c <= "9"
+}
+
+function skip(mut p: P, newlines: bool) {
+  while (p.at < p.s.length) {
+    const c = p.s[p.at]
+    if (blank(c) || (newlines && c == "\n")) {
+      p.at += 1
+    } else if (c == "\\" && (ch(p, 1) == "\n" || (ch(p, 1) == "\r" && ch(p, 2) == "\n"))) {
+      p.at += ch(p, 1) == "\n" ? 2 : 3
+    } else if (c == "\\" && (ch(p, 1) == " " || ch(p, 1) == "\t" || ch(p, 1) == "\x0b" || ch(p, 1) == "\x0c") && !wordAhead(p, 2)) {
+      p.at += 2
+    } else if (c == "#") {
+      const start = p.at
+      while (p.at < p.s.length && p.s[p.at] != "\n") {
+        p.at += 1
+      }
+      p.notes.push(node(p, "comment", start, p.at, []))
+      p.noteDepth.push(p.depth)
+    } else {
+      return
+    }
+  }
+}
+
+function wordAhead(p: P, offset: int): bool {
+  const c = ch(p, offset)
+  return c != "" && !special(c)
+}
+
+function wordLength(p: P, from: int): int {
+  let i = from
+  const s = p.s
+  if (i >= s.length) {
+    return 0
+  }
+  const first = s[i]
+  if (first == "\\") {
+    if (i + 1 >= s.length || space(s[i + 1])) {
+      return 0
+    }
+    i += 2
+  } else if (first == "#" || special(first)) {
+    return 0
+  } else {
+    i += 1
+  }
+  while (i < s.length) {
+    const c = s[i]
+    if (c == "\\") {
+      if (i + 1 < s.length && !space(s[i + 1])) {
+        i += 2
+      } else if (i + 1 < s.length && s[i + 1] == " ") {
+        i += 2
+      } else {
+        break
+      }
+    } else if (special(c)) {
+      break
+    } else {
+      i += 1
+    }
+  }
+  return i - from
+}
+
+function numberLength(p: P, from: int): int {
+  let i = from
+  const s = p.s
+  if (i < s.length && s[i] == "-") {
+    i += 1
+  }
+  if (i + 1 < s.length && s[i] == "0" && s[i + 1] == "x") {
+    i += 2
+  }
+  const digits = i
+  while (i < s.length && digit(s[i])) {
+    i += 1
+  }
+  if (i == digits) {
+    return 0
+  }
+  if (i < s.length && s[i] == "#") {
+    let j = i + 1
+    while (j < s.length && (identPart(s[j]) || s[j] == "@")) {
+      j += 1
+    }
+    if (j > i + 1) {
+      i = j
+    }
+  }
+  return i - from
+}
+
+function keywordHere(p: P, word: string): bool {
+  if (!at(p, word)) {
+    return false
+  }
+  const after = p.at + word.length
+  return after >= p.s.length || special(p.s[after]) || p.s[after] == "#" && false
+}
+
+function nextWord(p: P): string {
+  const length = wordLength(p, p.at)
+  return length == 0 ? "" : p.s.slice(p.at, p.at + length)
+}
+
+function utf16Length(text: string): int {
+  let n = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const b = text.charCodeAt(i)
+    if (b < 0x80 || b >= 0xc0) {
+      n += b >= 0xf0 ? 2 : 1
+    }
+  }
+  return n
+}
+
+function parseCommandRaw(command: string): RawParse {
+  if (command == "" || utf16Length(command) > LONGEST_PARSEABLE_COMMAND) {
+    return { kind: "none" }
+  }
+  let p: P = { s: command, at: 0, bad: false, notes: [], noteDepth: [], depth: 0, closers: "" }
+  let kids: bashParser.TsNode[] = []
+  statements(p, kids, [])
+  skip(p, true)
+  if (p.at < p.s.length) {
+    p.bad = true
+  }
+  for (const note of p.notes) {
+    kids.push(note)
+  }
+  let root = node(p, "program", 0, command.length, kids)
+  if (kids.length > 0) {
+    root = node(p, "program", 0, kids[kids.length - 1].endIndex, kids)
+  }
+  if (p.bad || misreadWordList(root) != null) {
+    root.type = "ERROR"
+  }
+  return { kind: "tree", root }
+}
+
+function stopsAt(p: P, stops: string[]): bool {
+  for (const stop of stops) {
+    if (stop == ")" || stop == "`" || stop == ";;" || stop == "}") {
+      if (at(p, stop)) {
+        return true
+      }
+    } else if (keywordHere(p, stop)) {
+      return true
+    }
+  }
+  return p.at >= p.s.length
+}
+
+function statements(mut p: P, mut kids: bashParser.TsNode[], stops: string[]) {
+  const saved = p.closers
+  p.closers = ""
+  statementsIn(p, kids, stops)
+  p.closers = saved
+}
+
+function statementsIn(mut p: P, mut kids: bashParser.TsNode[], stops: string[]) {
+  while (true) {
+    skip(p, true)
+    if (stopsAt(p, stops)) {
+      return
+    }
+    const before = p.at
+    const statement = andOr(p, stops)
+    if (statement == null) {
+      if (p.at == before) {
+        p.bad = true
+        return
+      }
+      continue
+    }
+    put(p, kids, statement)
+    skip(p, false)
+    if (at(p, ";;") || at(p, ";&")) {
+      return
+    }
+    if (at(p, ";") || (at(p, "&") && !at(p, "&&") && !at(p, "&>"))) {
+      put(p, kids, take(p, p.s[p.at], 1))
+    } else if (at(p, "\n")) {
+      p.at += 1
+    } else if (!stopsAt(p, stops)) {
+      p.bad = true
+      return
+    }
+  }
+}
+
+function andOr(mut p: P, stops: string[]): bashParser.TsNode | null {
+  const first = unit(p, stops)
+  if (first == null) {
+    return null
+  }
+  let cur: bashParser.TsNode = first
+  while (true) {
+    skip(p, false)
+    if (redirectAhead(p) || at(p, "<<<") || hereStringAhead(p)) {
+      cur = redirected(p, cur, true)
+      continue
+    }
+    if (at(p, "|") && !at(p, "||")) {
+      let kids: bashParser.TsNode[] = cur.type == "pipeline" ? cur.children : [cur]
+      enter(p)
+      put(p, kids, take(p, at(p, "|&") ? "|&" : "|", at(p, "|&") ? 2 : 1))
+      skip(p, true)
+      const next = unit(p, stops)
+      if (next == null) {
+        p.bad = true
+      } else {
+        put(p, kids, next)
+      }
+      leave(p)
+      cur = branch(p, "pipeline", kids)
+      continue
+    }
+    if (at(p, "&&") || at(p, "||")) {
+      let kids: bashParser.TsNode[] = [cur]
+      enter(p)
+      put(p, kids, take(p, p.s.slice(p.at, p.at + 2), 2))
+      skip(p, true)
+      const right = unit(p, stops)
+      if (right == null) {
+        p.bad = true
+        leave(p)
+        cur = branch(p, "list", kids)
+        continue
+      }
+      let rhs: bashParser.TsNode = right
+      while (true) {
+        skip(p, false)
+        if (!(at(p, "|") && !at(p, "||"))) {
+          break
+        }
+        let pipe: bashParser.TsNode[] = rhs.type == "pipeline" ? rhs.children : [rhs]
+        enter(p)
+        put(p, pipe, take(p, at(p, "|&") ? "|&" : "|", at(p, "|&") ? 2 : 1))
+        skip(p, true)
+        const next = unit(p, stops)
+        if (next == null) {
+          p.bad = true
+        } else {
+          put(p, pipe, next)
+        }
+        leave(p)
+        rhs = branch(p, "pipeline", pipe)
+      }
+      put(p, kids, rhs)
+      leave(p)
+      cur = branch(p, "list", kids)
+      continue
+    }
+    return cur
+  }
+  return cur
+}
+
+function unit(mut p: P, stops: string[]): bashParser.TsNode | null {
+  skip(p, false)
+  if (p.at >= p.s.length || stopsAt(p, stops)) {
+    return null
+  }
+  const body = bodyOf(p, stops)
+  if (body != null) {
+    return body
+  }
+  let redirects: bashParser.TsNode[] = []
+  enter(p)
+  while (true) {
+    skip(p, false)
+    const r = redirect(p, true)
+    if (r == null) {
+      break
+    }
+    put(p, redirects, r)
+  }
+  leave(p)
+  return redirects.length == 0 ? null : branch(p, "redirected_statement", redirects)
+}
+
+function redirected(mut p: P, body: bashParser.TsNode, herestrings: bool): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = body.type == "redirected_statement" ? body.children : [body]
+  enter(p)
+  while (true) {
+    skip(p, false)
+    const r = redirect(p, herestrings)
+    if (r == null) {
+      break
+    }
+    put(p, kids, r)
+  }
+  leave(p)
+  return kids.length == 1 ? body : branch(p, "redirected_statement", kids)
+}
+
+function bodyOf(mut p: P, stops: string[]): bashParser.TsNode | null {
+  if (at(p, "!") && space(ch(p, 1))) {
+    return negated(p, stops)
+  }
+  if (at(p, "((")) {
+    return testCommand(p, "((", "))")
+  }
+  if (at(p, "(")) {
+    return subshell(p)
+  }
+  if (at(p, "[[") && space(ch(p, 2))) {
+    return testCommand(p, "[[", "]]")
+  }
+  if (at(p, "[") && space(ch(p, 1))) {
+    return testCommand(p, "[", "]")
+  }
+  if (at(p, "{") && space(ch(p, 1))) {
+    return compound(p)
+  }
+  const word = nextWord(p)
+  if (word == "if") {
+    return ifStatement(p)
+  }
+  if (word == "while" || word == "until") {
+    return whileStatement(p)
+  }
+  if (word == "for" || word == "select") {
+    return forStatement(p)
+  }
+  if (word == "case") {
+    return caseStatement(p)
+  }
+  if (word == "function") {
+    return functionDefinition(p, true)
+  }
+  if (DECLARATIONS.includes(word)) {
+    return declaration(p, "declaration_command")
+  }
+  if (word == "unset" || word == "unsetenv") {
+    return declaration(p, "unset_command")
+  }
+  if (word != "" && namesFunction(p, word)) {
+    return functionDefinition(p, false)
+  }
+  return command(p)
+}
+
+function namesFunction(p: P, word: string): bool {
+  let i = p.at + word.length
+  while (i < p.s.length && blank(p.s[i])) {
+    i += 1
+  }
+  if (i >= p.s.length || p.s[i] != "(") {
+    return false
+  }
+  i += 1
+  while (i < p.s.length && blank(p.s[i])) {
+    i += 1
+  }
+  return i < p.s.length && p.s[i] == ")"
+}
+
+function negated(mut p: P, stops: string[]): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, "!", 1))
+  skip(p, false)
+  let inner: bashParser.TsNode | null = null
+  if (at(p, "[[") || at(p, "[") || at(p, "((")) {
+    inner = bodyOf(p, stops)
+  } else if (at(p, "(")) {
+    inner = subshell(p)
+  } else {
+    inner = command(p)
+  }
+  if (inner == null) {
+    p.bad = true
+  } else {
+    put(p, kids, inner)
+  }
+  leave(p)
+  return branch(p, "negated_command", kids)
+}
+
+function subshell(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, "(", 1))
+  statements(p, kids, [")"])
+  if (at(p, ")")) {
+    put(p, kids, take(p, ")", 1))
+  } else {
+    p.bad = true
+  }
+  leave(p)
+  return branch(p, "subshell", kids)
+}
+
+function compound(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, "{", 1))
+  statements(p, kids, ["}"])
+  if (at(p, "}")) {
+    put(p, kids, take(p, "}", 1))
+  } else {
+    p.bad = true
+  }
+  leave(p)
+  return branch(p, "compound_statement", kids)
+}
+
+function keyword(mut p: P, mut kids: bashParser.TsNode[], word: string) {
+  skip(p, true)
+  if (keywordHere(p, word)) {
+    put(p, kids, take(p, word, word.length))
+  } else {
+    p.bad = true
+  }
+}
+
+function ifStatement(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, "if", 2))
+  statements(p, kids, ["then"])
+  keyword(p, kids, "then")
+  statements(p, kids, ["elif", "else", "fi"])
+  while (true) {
+    skip(p, true)
+    if (keywordHere(p, "elif")) {
+      let clause: bashParser.TsNode[] = []
+      enter(p)
+      put(p, clause, take(p, "elif", 4))
+      statements(p, clause, ["then"])
+      keyword(p, clause, "then")
+      statements(p, clause, ["elif", "else", "fi"])
+      leave(p)
+      put(p, kids, branch(p, "elif_clause", clause))
+    } else if (keywordHere(p, "else")) {
+      let clause: bashParser.TsNode[] = []
+      enter(p)
+      put(p, clause, take(p, "else", 4))
+      statements(p, clause, ["fi"])
+      leave(p)
+      put(p, kids, branch(p, "else_clause", clause))
+    } else {
+      break
+    }
+  }
+  keyword(p, kids, "fi")
+  leave(p)
+  return branch(p, "if_statement", kids)
+}
+
+function doGroup(mut p: P, mut kids: bashParser.TsNode[]) {
+  skip(p, true)
+  if (keywordHere(p, "do")) {
+    let group: bashParser.TsNode[] = []
+    enter(p)
+    put(p, group, take(p, "do", 2))
+    statements(p, group, ["done"])
+    keyword(p, group, "done")
+    leave(p)
+    put(p, kids, branch(p, "do_group", group))
+  } else if (at(p, "{")) {
+    put(p, kids, compound(p))
+  } else {
+    p.bad = true
+  }
+}
+
+function whileStatement(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  const word = nextWord(p)
+  put(p, kids, take(p, word, word.length))
+  statements(p, kids, ["do"])
+  doGroup(p, kids)
+  leave(p)
+  return branch(p, "while_statement", kids)
+}
+
+function forStatement(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  const word = nextWord(p)
+  put(p, kids, take(p, word, word.length))
+  skip(p, false)
+  if (at(p, "((")) {
+    put(p, kids, take(p, "((", 2))
+    arithmeticSections(p, kids)
+    skip(p, true)
+    if (at(p, ";")) {
+      put(p, kids, take(p, ";", 1))
+    }
+    doGroup(p, kids)
+    leave(p)
+    return branch(p, "c_style_for_statement", kids)
+  }
+  const name = identLength(p, p.at)
+  if (name == 0) {
+    p.bad = true
+    leave(p)
+    return branch(p, "for_statement", kids)
+  }
+  put(p, kids, take(p, "variable_name", name))
+  skip(p, false)
+  if (keywordHere(p, "in")) {
+    put(p, kids, take(p, "in", 2))
+    while (true) {
+      skip(p, false)
+      const value = literal(p)
+      if (value == null) {
+        break
+      }
+      put(p, kids, value)
+    }
+  }
+  skip(p, false)
+  if (at(p, ";") && !at(p, ";;")) {
+    put(p, kids, take(p, ";", 1))
+  } else if (at(p, "\n")) {
+    p.at += 1
+  }
+  doGroup(p, kids)
+  leave(p)
+  return branch(p, "for_statement", kids)
+}
+
+function arithmeticSections(mut p: P, mut kids: bashParser.TsNode[]) {
+  let sections = 0
+  while (sections < 3) {
+    skip(p, true)
+    if (at(p, "))")) {
+      break
+    }
+    if (at(p, ";")) {
+      put(p, kids, take(p, ";", 1))
+      sections += 1
+      continue
+    }
+    const expr = arithmetic(p, 0, "))")
+    if (expr == null) {
+      p.bad = true
+      return
+    }
+    put(p, kids, expr)
+    skip(p, true)
+    if (at(p, ",")) {
+      put(p, kids, take(p, ",", 1))
+    }
+  }
+  skip(p, true)
+  if (at(p, "))")) {
+    put(p, kids, take(p, "))", 2))
+  } else {
+    p.bad = true
+  }
+}
+
+function caseStatement(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, "case", 4))
+  skip(p, false)
+  const value = literal(p)
+  if (value == null) {
+    p.bad = true
+  } else {
+    put(p, kids, value)
+  }
+  skip(p, true)
+  if (at(p, ";")) {
+    put(p, kids, take(p, ";", 1))
+    skip(p, true)
+  }
+  keyword(p, kids, "in")
+  while (true) {
+    skip(p, true)
+    if (keywordHere(p, "esac") || p.at >= p.s.length) {
+      break
+    }
+    const item = caseItem(p)
+    if (item == null) {
+      p.bad = true
+      break
+    }
+    put(p, kids, item)
+  }
+  keyword(p, kids, "esac")
+  leave(p)
+  return branch(p, "case_statement", kids)
+}
+
+function caseItem(mut p: P): bashParser.TsNode | null {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  if (at(p, "(")) {
+    put(p, kids, take(p, "(", 1))
+  }
+  let first = true
+  while (true) {
+    skip(p, false)
+    const pattern = casePattern(p, first)
+    if (pattern == null) {
+      leave(p)
+      return null
+    }
+    put(p, kids, pattern)
+    first = false
+    skip(p, false)
+    if (at(p, "|")) {
+      put(p, kids, take(p, "|", 1))
+      continue
+    }
+    break
+  }
+  if (!at(p, ")")) {
+    leave(p)
+    return null
+  }
+  put(p, kids, take(p, ")", 1))
+  statements(p, kids, [";;", "esac"])
+  skip(p, true)
+  for (const end of [";;&", ";;", ";&"]) {
+    if (at(p, end)) {
+      put(p, kids, take(p, end, end.length))
+      break
+    }
+  }
+  leave(p)
+  return branch(p, "case_item", kids)
+}
+
+function casePattern(mut p: P, first: bool): bashParser.TsNode | null {
+  let i = p.at
+  while (i < p.s.length && !space(p.s[i]) && p.s[i] != ")" && p.s[i] != "|" && p.s[i] != ";" && p.s[i] != "\"" && p.s[i] != "'" && p.s[i] != "$" && p.s[i] != "`") {
+    i += 1
+  }
+  if (first && i > p.at && (i >= p.s.length || p.s[i] == ")" || p.s[i] == "|" || space(p.s[i]))) {
+    return take(p, "extglob_pattern", i - p.at)
+  }
+  return literal(p)
+}
+
+function functionDefinition(mut p: P, keyworded: bool): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  if (keyworded) {
+    put(p, kids, take(p, "function", 8))
+    skip(p, false)
+  }
+  const name = wordLength(p, p.at)
+  if (name == 0) {
+    p.bad = true
+    leave(p)
+    return branch(p, "function_definition", kids)
+  }
+  put(p, kids, take(p, "word", name))
+  skip(p, false)
+  if (at(p, "(")) {
+    put(p, kids, take(p, "(", 1))
+    skip(p, false)
+    if (at(p, ")")) {
+      put(p, kids, take(p, ")", 1))
+    } else {
+      p.bad = true
+    }
+  }
+  skip(p, true)
+  let body: bashParser.TsNode | null = null
+  if (at(p, "{")) {
+    body = compound(p)
+  } else if (at(p, "((")) {
+    body = testCommand(p, "((", "))")
+  } else if (at(p, "(")) {
+    body = subshell(p)
+  } else if (at(p, "[[")) {
+    body = testCommand(p, "[[", "]]")
+  } else if (at(p, "[")) {
+    body = testCommand(p, "[", "]")
+  } else {
+    const word = nextWord(p)
+    if (word == "if") {
+      body = ifStatement(p)
+    } else if (word == "while" || word == "until") {
+      body = whileStatement(p)
+    } else if (word == "for" || word == "select") {
+      body = forStatement(p)
+    } else if (word == "case") {
+      body = caseStatement(p)
+    }
+  }
+  if (body == null) {
+    p.bad = true
+  } else {
+    put(p, kids, body)
+    skip(p, false)
+    const r = redirect(p, false)
+    if (r != null) {
+      put(p, kids, r)
+    }
+  }
+  leave(p)
+  return branch(p, "function_definition", kids)
+}
+
+function identLength(p: P, from: int): int {
+  if (from >= p.s.length || !identStart(p.s[from])) {
+    return 0
+  }
+  let i = from + 1
+  while (i < p.s.length && identPart(p.s[i])) {
+    i += 1
+  }
+  return i - from
+}
+
+function assignmentAhead(p: P): bool {
+  const name = identLength(p, p.at)
+  if (name == 0) {
+    return false
+  }
+  let i = p.at + name
+  if (i < p.s.length && p.s[i] == "[") {
+    let depth = 0
+    while (i < p.s.length) {
+      if (p.s[i] == "[") {
+        depth += 1
+      } else if (p.s[i] == "]") {
+        depth -= 1
+        if (depth == 0) {
+          break
+        }
+      } else if (p.s[i] == "\n") {
+        return false
+      }
+      i += 1
+    }
+    i += 1
+  }
+  return p.s.startsWith("=", i) || p.s.startsWith("+=", i)
+}
+
+function assignment(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  const name = identLength(p, p.at)
+  if (ch(p, name) == "[") {
+    let sub: bashParser.TsNode[] = []
+    enter(p)
+    put(p, sub, take(p, "variable_name", name))
+    put(p, sub, take(p, "[", 1))
+    skip(p, false)
+    const index = subscriptIndex(p)
+    if (index != null) {
+      put(p, sub, index)
+    }
+    skip(p, false)
+    if (at(p, "]")) {
+      put(p, sub, take(p, "]", 1))
+    } else {
+      p.bad = true
+    }
+    leave(p)
+    put(p, kids, branch(p, "subscript", sub))
+  } else {
+    put(p, kids, take(p, "variable_name", name))
+  }
+  put(p, kids, take(p, at(p, "+=") ? "+=" : "=", at(p, "+=") ? 2 : 1))
+  if (at(p, "(")) {
+    put(p, kids, array(p))
+  } else if (!space(ch(p, 0)) && ch(p, 0) != "" && ch(p, 0) != ";" && ch(p, 0) != "|" && ch(p, 0) != "&" && ch(p, 0) != ")") {
+    if (ch(p, 0) == "#") {
+      const length = wordLength(p, p.at + 1) + 1
+      put(p, kids, take(p, "word", length))
+    } else {
+      const value = literal(p)
+      if (value != null) {
+        put(p, kids, value)
+      }
+    }
+  }
+  leave(p)
+  return branch(p, "variable_assignment", kids)
+}
+
+function subscriptIndex(mut p: P): bashParser.TsNode | null {
+  if (at(p, "@") || at(p, "*")) {
+    return take(p, "word", 1)
+  }
+  const saved = p.closers
+  p.closers = "]"
+  const index = literal(p)
+  p.closers = saved
+  return index
+}
+
+function array(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, "(", 1))
+  while (true) {
+    skip(p, true)
+    if (at(p, ")") || p.at >= p.s.length) {
+      break
+    }
+    const item = literal(p)
+    if (item == null) {
+      p.bad = true
+      break
+    }
+    put(p, kids, item)
+  }
+  if (at(p, ")")) {
+    put(p, kids, take(p, ")", 1))
+  } else {
+    p.bad = true
+  }
+  leave(p)
+  return branch(p, "array", kids)
+}
+
+function declaration(mut p: P, kind: string): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  const word = nextWord(p)
+  put(p, kids, take(p, word, word.length))
+  while (true) {
+    skip(p, false)
+    if (endsWords(p)) {
+      break
+    }
+    if (kind == "declaration_command" && assignmentAhead(p)) {
+      put(p, kids, assignment(p))
+      continue
+    }
+    const name = identLength(p, p.at)
+    if (name > 0 && wordLength(p, p.at) == name && !concatenates(p, p.at + name)) {
+      put(p, kids, take(p, "variable_name", name))
+      continue
+    }
+    const value = literal(p)
+    if (value == null) {
+      break
+    }
+    put(p, kids, value)
+  }
+  leave(p)
+  return branch(p, kind, kids)
+}
+
+function endsWords(p: P): bool {
+  if (p.at >= p.s.length) {
+    return true
+  }
+  const c = p.s[p.at]
+  return c == "\n" || c == ";" || c == "|" || c == "&" || c == ")" || c == "<" || c == ">" || c == "`" || (c == "}" && false)
+}
+
+function redirectAhead(p: P): bool {
+  let i = p.at
+  while (i < p.s.length && digit(p.s[i])) {
+    i += 1
+  }
+  if (i < p.s.length && (p.s[i] == "<" || p.s[i] == ">")) {
+    if (p.s.startsWith("<(", i) || p.s.startsWith(">(", i)) {
+      return false
+    }
+    return true
+  }
+  return p.s.startsWith("&>", p.at)
+}
+
+function command(mut p: P): bashParser.TsNode | null {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  let named = false
+  while (!named) {
+    skip(p, false)
+    if (p.at >= p.s.length) {
+      break
+    }
+    if (assignmentAhead(p)) {
+      put(p, kids, assignment(p))
+      continue
+    }
+    if (redirectAhead(p)) {
+      const r = redirect(p, false)
+      if (r == null) {
+        break
+      }
+      put(p, kids, r)
+      continue
+    }
+    if (endsWords(p) || at(p, "}") && kids.length > 0) {
+      break
+    }
+    const name = literal(p)
+    if (name == null) {
+      break
+    }
+    put(p, kids, node(p, "command_name", name.startIndex, name.endIndex, [name]))
+    named = true
+  }
+  if (!named) {
+    leave(p)
+    if (kids.length == 0) {
+      return null
+    }
+    if (kids.length == 1) {
+      return kids[0]
+    }
+    let assignments = true
+    for (const kid of kids) {
+      assignments = assignments && kid.type == "variable_assignment"
+    }
+    return branch(p, assignments ? "variable_assignments" : "redirected_statement", kids)
+  }
+  while (true) {
+    skip(p, false)
+    if (endsWords(p) && !at(p, "<<<") && !at(p, "<(") && !at(p, ">(")) {
+      break
+    }
+    if (at(p, "<<<") || hereStringAhead(p)) {
+      put(p, kids, hereString(p))
+      continue
+    }
+    if (redirectAhead(p)) {
+      break
+    }
+    if (dashBeforeHeredoc(p)) {
+      p.at += 1
+      continue
+    }
+    if (at(p, "=~") || (at(p, "==") && space(ch(p, 2)))) {
+      put(p, kids, take(p, p.s.slice(p.at, p.at + 2), 2))
+      skip(p, false)
+      const right = literal(p)
+      if (right != null) {
+        put(p, kids, right)
+      }
+      continue
+    }
+    const arg = literal(p)
+    if (arg == null) {
+      break
+    }
+    put(p, kids, arg)
+  }
+  leave(p)
+  return branch(p, "command", kids)
+}
+
+function dashBeforeHeredoc(p: P): bool {
+  if (!at(p, "-") || !blank(ch(p, 1))) {
+    return false
+  }
+  let i = p.at + 1
+  while (i < p.s.length && blank(p.s[i])) {
+    i += 1
+  }
+  return p.s.startsWith("<<", i) && !p.s.startsWith("<<<", i)
+}
+
+function hereStringAhead(p: P): bool {
+  let i = p.at
+  while (i < p.s.length && digit(p.s[i])) {
+    i += 1
+  }
+  return i > p.at && p.s.startsWith("<<<", i)
+}
+
+function hereString(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  let i = p.at
+  while (i < p.s.length && digit(p.s[i])) {
+    i += 1
+  }
+  if (i > p.at) {
+    put(p, kids, take(p, "file_descriptor", i - p.at))
+  }
+  put(p, kids, take(p, "<<<", 3))
+  skip(p, false)
+  const value = literal(p)
+  if (value == null) {
+    p.bad = true
+  } else {
+    put(p, kids, value)
+  }
+  leave(p)
+  return branch(p, "herestring_redirect", kids)
+}
+
+function redirect(mut p: P, herestrings: bool): bashParser.TsNode | null {
+  if (herestrings && (at(p, "<<<") || hereStringAhead(p))) {
+    return hereString(p)
+  }
+  if (!redirectAhead(p)) {
+    return null
+  }
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  let i = p.at
+  while (i < p.s.length && digit(p.s[i])) {
+    i += 1
+  }
+  if (i > p.at) {
+    put(p, kids, take(p, "file_descriptor", i - p.at))
+  }
+  if (at(p, "<<<")) {
+    put(p, kids, take(p, "<<<", 3))
+    skip(p, false)
+    const value = literal(p)
+    if (value != null) {
+      put(p, kids, value)
+    }
+    leave(p)
+    return branch(p, "herestring_redirect", kids)
+  }
+  if (at(p, "<<")) {
+    const made = heredoc(p, kids)
+    leave(p)
+    return made
+  }
+  let op = ""
+  for (const candidate of ["&>>", "&>", ">>", "<&-", ">&-", "<&", ">&", ">|", "<", ">"]) {
+    if (at(p, candidate)) {
+      op = candidate
+      break
+    }
+  }
+  put(p, kids, take(p, op, op.length))
+  if (op == "<&-" || op == ">&-") {
+    skip(p, false)
+    if (!endsWords(p) && !redirectAhead(p)) {
+      const value = literal(p)
+      if (value != null) {
+        put(p, kids, value)
+      }
+    }
+    leave(p)
+    return branch(p, "file_redirect", kids)
+  }
+  let any = false
+  while (true) {
+    skip(p, false)
+    if (endsWords(p) || redirectAhead(p)) {
+      break
+    }
+    const value = literal(p)
+    if (value == null) {
+      break
+    }
+    put(p, kids, value)
+    any = true
+  }
+  if (!any) {
+    p.bad = true
+  }
+  leave(p)
+  return branch(p, "file_redirect", kids)
+}
+
+function heredoc(mut p: P, mut kids: bashParser.TsNode[]): bashParser.TsNode {
+  const strip = at(p, "<<-")
+  put(p, kids, take(p, strip ? "<<-" : "<<", strip ? 3 : 2))
+  skip(p, false)
+  const start = p.at
+  let quoted = false
+  let delimiter = ""
+  while (p.at < p.s.length && !space(p.s[p.at]) && p.s[p.at] != ";" && p.s[p.at] != "|" && p.s[p.at] != "&" && p.s[p.at] != "<" && p.s[p.at] != ">" && p.s[p.at] != ")" && p.s[p.at] != "(") {
+    const c = p.s[p.at]
+    if (c == "'" || c == "\"") {
+      quoted = true
+      const close = p.s.indexOf(c, p.at + 1)
+      if (close < 0) {
+        p.bad = true
+        p.at = p.s.length
+        break
+      }
+      delimiter += p.s.slice(p.at + 1, close)
+      p.at = close + 1
+    } else if (c == "\\") {
+      quoted = true
+      delimiter += ch(p, 1)
+      p.at += 2
+    } else {
+      delimiter += c
+      p.at += 1
+    }
+  }
+  if (p.at == start) {
+    p.bad = true
+    return branch(p, "heredoc_redirect", kids)
+  }
+  put(p, kids, node(p, "heredoc_start", start, p.at, []))
+  skip(p, false)
+  if (at(p, "|") && !at(p, "||")) {
+    let pipe: bashParser.TsNode[] = []
+    enter(p)
+    put(p, pipe, take(p, at(p, "|&") ? "|&" : "|", at(p, "|&") ? 2 : 1))
+    skip(p, true)
+    const right = andOr(p, [])
+    if (right != null) {
+      put(p, pipe, right)
+    }
+    leave(p)
+    put(p, kids, branch(p, "pipeline", pipe))
+  } else if (at(p, "&&") || at(p, "||")) {
+    put(p, kids, take(p, p.s.slice(p.at, p.at + 2), 2))
+    skip(p, true)
+    const right = andOr(p, [])
+    if (right != null) {
+      put(p, kids, right)
+    }
+  } else {
+    while (true) {
+      skip(p, false)
+      const r = redirect(p, true)
+      if (r != null) {
+        put(p, kids, r)
+        continue
+      }
+      if (endsWords(p)) {
+        break
+      }
+      const arg = literal(p)
+      if (arg == null) {
+        break
+      }
+      put(p, kids, arg)
+    }
+  }
+  skip(p, false)
+  if (!at(p, "\n")) {
+    p.bad = true
+    return branch(p, "heredoc_redirect", kids)
+  }
+  p.at += 1
+  heredocBody(p, kids, { delimiter, quoted, strip })
+  return branch(p, "heredoc_redirect", kids)
+}
+
+function heredocLineEnd(p: P, from: int): int {
+  const end = p.s.indexOf("\n", from)
+  return end < 0 ? p.s.length : end
+}
+
+function closesHeredoc(p: P, from: int, doc: Heredoc): int {
+  let i = from
+  if (doc.strip) {
+    while (i < p.s.length && p.s[i] == "\t") {
+      i += 1
+    }
+  }
+  const end = heredocLineEnd(p, i)
+  return p.s.slice(i, end) == doc.delimiter ? i : -1
+}
+
+function heredocBody(mut p: P, mut kids: bashParser.TsNode[], doc: Heredoc) {
+  let bodyStart = p.at
+  let line = p.at
+  let endLine = -1
+  while (line <= p.s.length) {
+    const closes = closesHeredoc(p, line, doc)
+    if (closes >= 0) {
+      endLine = line
+      break
+    }
+    const end = heredocLineEnd(p, line)
+    if (end >= p.s.length) {
+      break
+    }
+    line = end + 1
+  }
+  if (endLine < 0) {
+    p.bad = true
+    p.at = p.s.length
+    return
+  }
+  const endStart = closesHeredoc(p, endLine, doc)
+  while (bodyStart < endLine && space(p.s[bodyStart])) {
+    bodyStart += 1
+  }
+  if (endLine >= p.at) {
+    let parts: bashParser.TsNode[] = []
+    if (!doc.quoted) {
+      expansionsIn(p, parts, bodyStart, endLine)
+    }
+    put(p, kids, node(p, "heredoc_body", bodyStart, endLine, parts))
+  }
+  put(p, kids, node(p, "heredoc_end", endStart, endStart + doc.delimiter.length, []))
+  p.at = endStart + doc.delimiter.length
+}
+
+function expansionsIn(mut p: P, mut parts: bashParser.TsNode[], from: int, to: int) {
+  const saved = p.at
+  p.at = from
+  let seen = false
+  let contentStart = from
+  while (p.at < to) {
+    const c = p.s[p.at]
+    if (c == "\\" && p.at + 1 < to) {
+      p.at += 2
+      continue
+    }
+    if (c == "$" || c == "`") {
+      const before = p.at
+      let made: bashParser.TsNode | null = null
+      if (c == "`") {
+        made = backtick(p)
+      } else {
+        made = dollar(p, true)
+      }
+      if (made != null && made.type != "$") {
+        if (seen && before > contentStart) {
+          parts.push(node(p, "heredoc_content", contentStart, before, []))
+        }
+        parts.push(made)
+        seen = true
+        contentStart = p.at
+        if (contentStart < to && p.s[contentStart] == "\n") {
+          contentStart += 1
+        }
+        continue
+      }
+      p.at = before + 1
+      continue
+    }
+    p.at += 1
+  }
+  if (seen) {
+    parts.push(node(p, "heredoc_content", contentStart, to, []))
+  }
+  p.at = saved
+}
+
+function concatenates(p: P, i: int): bool {
+  if (i >= p.s.length) {
+    return false
+  }
+  const c = p.s[i]
+  if (p.closers != "" && p.closers.includes(c)) {
+    return false
+  }
+  if (space(c) || c == ";" || c == "|" || c == "&" || c == ")" || c == "<" || c == ">" || c == "(") {
+    return false
+  }
+  if (c == "\\" && i + 1 < p.s.length && (p.s[i + 1] == "\n" || space(p.s[i + 1]))) {
+    return false
+  }
+  return true
+}
+
+function endingDollar(p: P): bool {
+  if (!at(p, "$")) {
+    return false
+  }
+  let name = identLength(p, p.at + 1)
+  if (name == 0) {
+    while (digit(ch(p, 1 + name))) {
+      name += 1
+    }
+  }
+  if (name == 0) {
+    return false
+  }
+  const next = ch(p, 1 + name)
+  if (next == "" || special(next)) {
+    return false
+  }
+  return !(next == "=" || next == ":" || next == "%" || next == "#" || next == "@" || next == "?")
+}
+
+function literal(mut p: P): bashParser.TsNode | null {
+  const first = primary(p)
+  if (first == null) {
+    return null
+  }
+  if (!concatenates(p, p.at) || first.type == "$" && false) {
+    return first
+  }
+  let kids: bashParser.TsNode[] = [first]
+  enter(p)
+  while (concatenates(p, p.at)) {
+    if (kids.length >= 2 && endingDollar(p)) {
+      put(p, kids, take(p, "$", 1))
+      break
+    }
+    const next = primary(p)
+    if (next == null) {
+      break
+    }
+    put(p, kids, next)
+  }
+  leave(p)
+  return kids.length == 1 ? first : branch(p, "concatenation", kids)
+}
+
+function primary(mut p: P): bashParser.TsNode | null {
+  if (p.at >= p.s.length) {
+    return null
+  }
+  const c = p.s[p.at]
+  if (p.closers != "" && p.closers.includes(c)) {
+    return null
+  }
+  if (c == "\"") {
+    return string(p)
+  }
+  if (c == "'") {
+    const close = p.s.indexOf("'", p.at + 1)
+    if (close < 0) {
+      p.bad = true
+      return take(p, "raw_string", p.s.length - p.at)
+    }
+    return take(p, "raw_string", close + 1 - p.at)
+  }
+  if (c == "$") {
+    return dollar(p, false)
+  }
+  if (c == "`") {
+    return backtick(p)
+  }
+  if ((c == "<" || c == ">") && ch(p, 1) == "(") {
+    return processSubstitution(p)
+  }
+  if (c == "{") {
+    const brace = braceExpression(p)
+    if (brace != null) {
+      return brace
+    }
+    return take(p, "word", 1)
+  }
+  if (c == "}" || c == "[" || c == "]") {
+    return take(p, "word", 1)
+  }
+  const word = wordLength(p, p.at)
+  const number = numberLength(p, p.at)
+  if (number > 0 && number >= word) {
+    return take(p, "number", number)
+  }
+  if (word == 0) {
+    return null
+  }
+  return take(p, "word", word)
+}
+
+function braceExpression(mut p: P): bashParser.TsNode | null {
+  let i = p.at + 1
+  const first = numberLength(p, i)
+  if (first == 0 || !p.s.startsWith("..", i + first)) {
+    return null
+  }
+  const second = numberLength(p, i + first + 2)
+  if (second == 0 || !p.s.startsWith("}", i + first + 2 + second)) {
+    return null
+  }
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, "{", 1))
+  put(p, kids, take(p, "number", first))
+  put(p, kids, take(p, "..", 2))
+  put(p, kids, take(p, "number", second))
+  put(p, kids, take(p, "}", 1))
+  leave(p)
+  return branch(p, "brace_expression", kids)
+}
+
+function processSubstitution(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, p.s.slice(p.at, p.at + 2), 2))
+  statements(p, kids, [")"])
+  if (at(p, ")")) {
+    put(p, kids, take(p, ")", 1))
+  } else {
+    p.bad = true
+  }
+  leave(p)
+  return branch(p, "process_substitution", kids)
+}
+
+function backtick(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, "`", 1))
+  statements(p, kids, ["`"])
+  if (at(p, "`")) {
+    put(p, kids, take(p, "`", 1))
+  } else {
+    p.bad = true
+  }
+  leave(p)
+  return branch(p, "command_substitution", kids)
+}
+
+function specialVariable(c: string): bool {
+  return c == "*" || c == "@" || c == "?" || c == "!" || c == "#" || c == "-" || c == "$" || c == "0" || c == "_"
+}
+
+function dollar(mut p: P, inString: bool): bashParser.TsNode | null {
+  if (at(p, "$((")) {
+    return arithmeticExpansion(p, "$((", "))")
+  }
+  if (at(p, "$[")) {
+    return arithmeticExpansion(p, "$[", "]")
+  }
+  if (at(p, "$(")) {
+    let kids: bashParser.TsNode[] = []
+    enter(p)
+    put(p, kids, take(p, "$(", 2))
+    statements(p, kids, [")"])
+    if (at(p, ")")) {
+      put(p, kids, take(p, ")", 1))
+    } else {
+      p.bad = true
+    }
+    leave(p)
+    return branch(p, "command_substitution", kids)
+  }
+  if (at(p, "${")) {
+    return expansion(p)
+  }
+  if (at(p, "$'") && !inString) {
+    let i = p.at + 2
+    while (i < p.s.length && p.s[i] != "'") {
+      i += p.s[i] == "\\" ? 2 : 1
+    }
+    if (i >= p.s.length) {
+      p.bad = true
+      return take(p, "ansi_c_string", p.s.length - p.at)
+    }
+    return take(p, "ansi_c_string", i + 1 - p.at)
+  }
+  const name = identLength(p, p.at + 1)
+  let digits = 0
+  while (digit(ch(p, 1 + digits))) {
+    digits += 1
+  }
+  const next = ch(p, 1)
+  if (name > 1 || (name == 1 && next != "_") || digits > 1 || (digits == 1 && next != "0")) {
+    let kids: bashParser.TsNode[] = []
+    enter(p)
+    put(p, kids, take(p, "$", 1))
+    put(p, kids, take(p, "variable_name", name > 0 ? name : digits))
+    leave(p)
+    return branch(p, "simple_expansion", kids)
+  }
+  if (next != "" && specialVariable(next)) {
+    let kids: bashParser.TsNode[] = []
+    enter(p)
+    put(p, kids, take(p, "$", 1))
+    put(p, kids, take(p, "special_variable_name", 1))
+    leave(p)
+    return branch(p, "simple_expansion", kids)
+  }
+  return take(p, "$", 1)
+}
+
+function expansion(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, "${", 2))
+  if (at(p, "#") && ch(p, 1) != "}") {
+    put(p, kids, take(p, "#", 1))
+  } else if (at(p, "!") && ch(p, 1) != "}") {
+    put(p, kids, take(p, "!", 1))
+  }
+  const name = identLength(p, p.at)
+  let digits = 0
+  while (digit(ch(p, digits))) {
+    digits += 1
+  }
+  if (name > 0 || digits > 0) {
+    const length = name > 0 ? name : digits
+    if (ch(p, length) == "[") {
+      let sub: bashParser.TsNode[] = []
+      enter(p)
+      put(p, sub, take(p, "variable_name", length))
+      put(p, sub, take(p, "[", 1))
+      const index = subscriptIndex(p)
+      if (index != null) {
+        put(p, sub, index)
+      }
+      if (at(p, "]")) {
+        put(p, sub, take(p, "]", 1))
+      } else {
+        p.bad = true
+      }
+      leave(p)
+      put(p, kids, branch(p, "subscript", sub))
+    } else {
+      put(p, kids, take(p, "variable_name", length))
+    }
+  } else if (p.at < p.s.length && specialVariable(p.s[p.at])) {
+    put(p, kids, take(p, "special_variable_name", 1))
+  }
+  expansionOperator(p, kids)
+  if (at(p, "}")) {
+    put(p, kids, take(p, "}", 1))
+  } else {
+    p.bad = true
+    while (p.at < p.s.length && p.s[p.at] != "}") {
+      p.at += 1
+    }
+    if (at(p, "}")) {
+      put(p, kids, take(p, "}", 1))
+    }
+  }
+  leave(p)
+  return branch(p, "expansion", kids)
+}
+
+function expansionOperator(mut p: P, mut kids: bashParser.TsNode[]) {
+  if (at(p, "}")) {
+    return
+  }
+  for (const op of ["##", "%%", "#", "%"]) {
+    if (at(p, op)) {
+      put(p, kids, take(p, op, op.length))
+      regexUntil(p, kids, "}")
+      return
+    }
+  }
+  for (const op of ["//", "/#", "/%", "/"]) {
+    if (at(p, op)) {
+      put(p, kids, take(p, op, op.length))
+      regexUntil(p, kids, "/}")
+      if (at(p, "/")) {
+        put(p, kids, take(p, "/", 1))
+        expansionWords(p, kids)
+      }
+      return
+    }
+  }
+  for (const op of [":-", ":=", ":?", ":+", "-", "=", "?", "+"]) {
+    if (at(p, op)) {
+      put(p, kids, take(p, op, op.length))
+      expansionWords(p, kids)
+      return
+    }
+  }
+  if (at(p, ":")) {
+    put(p, kids, take(p, ":", 1))
+    skip(p, false)
+    const offset = arithmetic(p, 0, ":}")
+    if (offset != null) {
+      put(p, kids, offset)
+    }
+    skip(p, false)
+    if (at(p, ":")) {
+      put(p, kids, take(p, ":", 1))
+      skip(p, false)
+      const length = arithmetic(p, 0, "}")
+      if (length != null) {
+        put(p, kids, length)
+      }
+    }
+    return
+  }
+  for (const op of ["^^", ",,", "^", ","]) {
+    if (at(p, op)) {
+      put(p, kids, take(p, op, op.length))
+      regexUntil(p, kids, "}")
+      return
+    }
+  }
+  if (at(p, "@")) {
+    put(p, kids, take(p, "@", 1))
+    const length = identLength(p, p.at)
+    if (length > 0) {
+      put(p, kids, take(p, "word", length))
+    }
+  }
+}
+
+function regexUntil(mut p: P, mut kids: bashParser.TsNode[], stops: string) {
+  const start = p.at
+  let depth = 0
+  while (p.at < p.s.length) {
+    const c = p.s[p.at]
+    if (c == "\\") {
+      p.at += 2
+      continue
+    }
+    if (c == "{") {
+      depth += 1
+    } else if (c == "}" && depth > 0) {
+      depth -= 1
+    } else if (stops.includes(c)) {
+      break
+    }
+    p.at += 1
+  }
+  if (p.at > start) {
+    put(p, kids, node(p, "regex", start, p.at, []))
+  }
+}
+
+function expansionWords(mut p: P, mut kids: bashParser.TsNode[]) {
+  const saved = p.closers
+  p.closers = "}"
+  expansionWordsIn(p, kids)
+  p.closers = saved
+}
+
+function expansionWordsIn(mut p: P, mut kids: bashParser.TsNode[]) {
+  while (true) {
+    skip(p, true)
+    if (at(p, "}") || p.at >= p.s.length) {
+      return
+    }
+    const value = literal(p)
+    if (value == null) {
+      const start = p.at
+      while (p.at < p.s.length && p.s[p.at] != "}" && !space(p.s[p.at])) {
+        p.at += 1
+      }
+      if (p.at == start) {
+        return
+      }
+      put(p, kids, node(p, "word", start, p.at, []))
+      continue
+    }
+    put(p, kids, value)
+  }
+}
+
+function opensExpansion(p: P, i: int): int {
+  if (p.s.startsWith("$((", i) || p.s.startsWith("$[", i)) {
+    return 2
+  }
+  if (p.s.startsWith("${", i) || p.s.startsWith("$(", i)) {
+    return 2
+  }
+  if (p.s.startsWith("`", i)) {
+    return 1
+  }
+  if (p.s.startsWith("$", i)) {
+    return 1
+  }
+  return 0
+}
+
+function contentLength(p: P, from: int): int {
+  let i = from
+  while (i < p.s.length) {
+    const c = p.s[i]
+    if (c == "\"" || c == "`" || c == "$" || c == "\n" || c == "\r") {
+      break
+    }
+    if (c == "\\") {
+      i += i + 1 < p.s.length ? 2 : 1
+      continue
+    }
+    i += 1
+  }
+  return i - from
+}
+
+function string(mut p: P): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, "\"", 1))
+  while (p.at < p.s.length && p.s[p.at] != "\"") {
+    while (p.at < p.s.length && (p.s[p.at] == "\n" || p.s[p.at] == "\r")) {
+      p.at += 1
+    }
+    if (p.at >= p.s.length || p.s[p.at] == "\"") {
+      break
+    }
+    let lead = p.at
+    while (lead < p.s.length && space(p.s[lead])) {
+      lead += 1
+    }
+    const content = contentLength(p, p.at)
+    if (opensExpansion(p, lead) > 0 && lead - p.at >= content) {
+      const start = p.at
+      p.at = lead
+      let made: bashParser.TsNode | null = null
+      if (p.s[lead] == "`") {
+        made = backtick(p)
+      } else {
+        made = dollar(p, true)
+      }
+      if (made != null) {
+        if (start < lead) {
+          let rest: bashParser.TsNode[] = []
+          if (made.children.length > 0) {
+            const opener = made.children[0]
+            rest.push(node(p, opener.type, start, opener.endIndex, opener.children))
+            for (let i = 1; i < made.children.length; i += 1) {
+              rest.push(made.children[i])
+            }
+          }
+          put(p, kids, node(p, made.type, start, made.endIndex, rest))
+        } else {
+          put(p, kids, made)
+        }
+      }
+      continue
+    }
+    if (content == 0) {
+      p.at += 1
+      continue
+    }
+    put(p, kids, take(p, "string_content", content))
+  }
+  if (at(p, "\"")) {
+    put(p, kids, take(p, "\"", 1))
+  } else {
+    p.bad = true
+  }
+  leave(p)
+  return branch(p, "string", kids)
+}
+
+function arithmeticExpansion(mut p: P, open: string, close: string): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, open, open.length))
+  while (true) {
+    skip(p, true)
+    if (at(p, close) || p.at >= p.s.length) {
+      break
+    }
+    const expr = arithmetic(p, 0, close)
+    if (expr == null) {
+      p.bad = true
+      break
+    }
+    put(p, kids, expr)
+    skip(p, true)
+    if (at(p, ",")) {
+      put(p, kids, take(p, ",", 1))
+      continue
+    }
+    break
+  }
+  skip(p, true)
+  if (at(p, close)) {
+    put(p, kids, take(p, close, close.length))
+  } else {
+    p.bad = true
+  }
+  leave(p)
+  return branch(p, "arithmetic_expansion", kids)
+}
+
+function binaryPrecedence(op: string): int {
+  if (op == "=" || op == "+=" || op == "-=" || op == "*=" || op == "/=" || op == "%=" || op == "**=" || op == "<<=" || op == ">>=" || op == "&=" || op == "^=" || op == "|=") {
+    return 1
+  }
+  if (op == "||") {
+    return 3
+  }
+  if (op == "&&") {
+    return 4
+  }
+  if (op == "|") {
+    return 5
+  }
+  if (op == "^") {
+    return 6
+  }
+  if (op == "&") {
+    return 7
+  }
+  if (op == "==" || op == "!=") {
+    return 8
+  }
+  if (op == "<" || op == ">" || op == "<=" || op == ">=") {
+    return 9
+  }
+  if (op == "<<" || op == ">>") {
+    return 12
+  }
+  if (op == "+" || op == "-") {
+    return 13
+  }
+  if (op == "*" || op == "/" || op == "%") {
+    return 14
+  }
+  if (op == "**") {
+    return 15
+  }
+  return -1
+}
+
+function binaryOperator(p: P): string {
+  for (const op of ["**=", "<<=", ">>=", "&&", "||", "==", "!=", "<=", ">=", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "^=", "|=", "**", "+", "-", "*", "/", "%", "<", ">", "&", "|", "^", "="]) {
+    if (at(p, op)) {
+      return op
+    }
+  }
+  return ""
+}
+
+function arithmetic(mut p: P, floor: int, closes: string): bashParser.TsNode | null {
+  skip(p, true)
+  const first = arithmeticPrimary(p, closes)
+  if (first == null) {
+    return null
+  }
+  let left: bashParser.TsNode = first
+  while (true) {
+    skip(p, true)
+    if (closes.includes(ch(p, 0)) && (closes != "))" || at(p, "))"))) {
+      return left
+    }
+    if (at(p, "?")) {
+      if (floor > 2) {
+        return left
+      }
+      let kids: bashParser.TsNode[] = [left]
+      enter(p)
+      put(p, kids, take(p, "?", 1))
+      const middle = arithmetic(p, 0, ":")
+      if (middle != null) {
+        put(p, kids, middle)
+      }
+      skip(p, true)
+      if (at(p, ":")) {
+        put(p, kids, take(p, ":", 1))
+      }
+      const right = arithmetic(p, 2, closes)
+      if (right != null) {
+        put(p, kids, right)
+      }
+      leave(p)
+      left = branch(p, "ternary_expression", kids)
+      continue
+    }
+    if (at(p, "++") || at(p, "--")) {
+      let kids: bashParser.TsNode[] = [left]
+      enter(p)
+      put(p, kids, take(p, p.s.slice(p.at, p.at + 2), 2))
+      leave(p)
+      left = branch(p, "postfix_expression", kids)
+      continue
+    }
+    const op = binaryOperator(p)
+    const precedence = binaryPrecedence(op)
+    if (op == "" || precedence < floor || (closes == "))" && op == ")")) {
+      return left
+    }
+    let kids: bashParser.TsNode[] = [left]
+    enter(p)
+    put(p, kids, take(p, op, op.length))
+    const right = arithmetic(p, op == "**" || precedence == 1 ? precedence : precedence + 1, closes)
+    if (right == null) {
+      p.bad = true
+    } else {
+      put(p, kids, right)
+    }
+    leave(p)
+    left = branch(p, "binary_expression", kids)
+  }
+  return left
+}
+
+function arithmeticPrimary(mut p: P, closes: string): bashParser.TsNode | null {
+  skip(p, true)
+  if (p.at >= p.s.length) {
+    return null
+  }
+  const c = p.s[p.at]
+  if (c == "(") {
+    let kids: bashParser.TsNode[] = []
+    enter(p)
+    put(p, kids, take(p, "(", 1))
+    const inner = arithmetic(p, 0, ")")
+    if (inner != null) {
+      put(p, kids, inner)
+    }
+    skip(p, true)
+    if (at(p, ")")) {
+      put(p, kids, take(p, ")", 1))
+    } else {
+      p.bad = true
+    }
+    leave(p)
+    return branch(p, "parenthesized_expression", kids)
+  }
+  if (at(p, "++") || at(p, "--")) {
+    let kids: bashParser.TsNode[] = []
+    enter(p)
+    put(p, kids, take(p, p.s.slice(p.at, p.at + 2), 2))
+    const inner = arithmeticPrimary(p, closes)
+    if (inner != null) {
+      put(p, kids, inner)
+    }
+    leave(p)
+    return branch(p, "unary_expression", kids)
+  }
+  if (c == "!" || c == "~" || (c == "-" && !digit(ch(p, 1))) || c == "+") {
+    let kids: bashParser.TsNode[] = []
+    enter(p)
+    put(p, kids, take(p, c, 1))
+    const inner = arithmeticPrimary(p, closes)
+    if (inner != null) {
+      put(p, kids, inner)
+    }
+    leave(p)
+    return branch(p, "unary_expression", kids)
+  }
+  if (c == "$") {
+    return dollar(p, false)
+  }
+  if (c == "\"") {
+    return string(p)
+  }
+  const number = numberLength(p, p.at)
+  if (number > 0) {
+    return take(p, "number", number)
+  }
+  const name = identLength(p, p.at)
+  if (name > 0) {
+    if (ch(p, name) == "[") {
+      let sub: bashParser.TsNode[] = []
+      enter(p)
+      put(p, sub, take(p, "variable_name", name))
+      put(p, sub, take(p, "[", 1))
+      const index = arithmetic(p, 0, "]")
+      if (index != null) {
+        put(p, sub, index)
+      }
+      if (at(p, "]")) {
+        put(p, sub, take(p, "]", 1))
+      }
+      leave(p)
+      return branch(p, "subscript", sub)
+    }
+    return take(p, "variable_name", name)
+  }
+  if (closes.includes(c)) {
+    return null
+  }
+  const word = wordLength(p, p.at)
+  return word == 0 ? null : take(p, "word", word)
+}
+
+function testCommand(mut p: P, open: string, close: string): bashParser.TsNode {
+  let kids: bashParser.TsNode[] = []
+  enter(p)
+  put(p, kids, take(p, open, open.length))
+  if (open == "((") {
+    while (true) {
+      skip(p, true)
+      if (at(p, "))") || p.at >= p.s.length) {
+        break
+      }
+      const expr = arithmetic(p, 0, "))")
+      if (expr == null) {
+        p.bad = true
+        break
+      }
+      put(p, kids, expr)
+    }
+  } else {
+    skip(p, true)
+    if (!closingTest(p, close)) {
+      const expr = testExpression(p, close, 0)
+      if (expr != null) {
+        put(p, kids, expr)
+      }
+    }
+  }
+  skip(p, true)
+  if (at(p, close)) {
+    put(p, kids, take(p, close, close.length))
+  } else {
+    p.bad = true
+  }
+  leave(p)
+  return branch(p, "test_command", kids)
+}
+
+function closingTest(p: P, close: string): bool {
+  return at(p, close) && (p.at + close.length >= p.s.length || special(p.s[p.at + close.length]) || p.s[p.at + close.length] == "#")
+}
+
+function testOperatorAhead(p: P): int {
+  if (!at(p, "-") || !identStart(ch(p, 1))) {
+    return 0
+  }
+  let i = 1
+  while (identStart(ch(p, i))) {
+    i += 1
+  }
+  return space(ch(p, i)) || ch(p, i) == "" ? i : 0
+}
+
+function testExpression(mut p: P, close: string, floor: int): bashParser.TsNode | null {
+  skip(p, true)
+  const first = testPrimary(p, close)
+  if (first == null) {
+    return null
+  }
+  let left: bashParser.TsNode = first
+  while (true) {
+    skip(p, true)
+    if (closingTest(p, close)) {
+      return left
+    }
+    let op = ""
+    let precedence = -1
+    if (at(p, "&&") || at(p, "||")) {
+      op = p.s.slice(p.at, p.at + 2)
+      precedence = op == "||" ? 3 : 4
+    } else if (at(p, "=~")) {
+      op = "=~"
+      precedence = 10
+    } else {
+      for (const candidate of ["==", "!=", "=", "<", ">"]) {
+        if (at(p, candidate)) {
+          op = candidate
+          precedence = 10
+          break
+        }
+      }
+      if (op == "") {
+        const length = testOperatorAhead(p)
+        if (length > 0) {
+          op = p.s.slice(p.at, p.at + length)
+          precedence = op == "-o" ? 3 : op == "-a" ? 4 : 10
+        }
+      }
+    }
+    if (op == "" || precedence < floor) {
+      return left
+    }
+    let kids: bashParser.TsNode[] = [left]
+    enter(p)
+    const operatorType = op.startsWith("-") ? "test_operator" : op
+    put(p, kids, take(p, operatorType, op.length))
+    skip(p, true)
+    if (op == "=~") {
+      const start = p.at
+      while (p.at < p.s.length && !space(p.s[p.at]) && !closingTest(p, close)) {
+        p.at += 1
+      }
+      put(p, kids, node(p, "regex", start, p.at, []))
+    } else if ((op == "==" || op == "!=" || op == "=") && close == "]]" && globbed(p)) {
+      const start = p.at
+      while (p.at < p.s.length && !space(p.s[p.at])) {
+        p.at += 1
+      }
+      put(p, kids, node(p, "extglob_pattern", start, p.at, []))
+    } else {
+      const right = testExpression(p, close, precedence + 1)
+      if (right == null) {
+        p.bad = true
+      } else {
+        put(p, kids, right)
+      }
+    }
+    leave(p)
+    left = branch(p, "binary_expression", kids)
+  }
+  return left
+}
+
+function globbed(p: P): bool {
+  let i = p.at
+  while (i < p.s.length && !space(p.s[i])) {
+    const c = p.s[i]
+    if (c == "*" || c == "?" || c == "[") {
+      return true
+    }
+    if (c == "$" || c == "\"" || c == "'") {
+      return false
+    }
+    i += 1
+  }
+  return false
+}
+
+function testPrimary(mut p: P, close: string): bashParser.TsNode | null {
+  skip(p, true)
+  if (closingTest(p, close)) {
+    return null
+  }
+  if (at(p, "!") && space(ch(p, 1))) {
+    let kids: bashParser.TsNode[] = []
+    enter(p)
+    put(p, kids, take(p, "!", 1))
+    const inner = testExpression(p, close, 11)
+    if (inner != null) {
+      put(p, kids, inner)
+    }
+    leave(p)
+    return branch(p, "unary_expression", kids)
+  }
+  if (at(p, "(")) {
+    let kids: bashParser.TsNode[] = []
+    enter(p)
+    put(p, kids, take(p, "(", 1))
+    const inner = testExpression(p, ")", 0)
+    if (inner != null) {
+      put(p, kids, inner)
+    }
+    skip(p, true)
+    if (at(p, ")")) {
+      put(p, kids, take(p, ")", 1))
+    } else {
+      p.bad = true
+    }
+    leave(p)
+    return branch(p, "parenthesized_expression", kids)
+  }
+  const unary = testOperatorAhead(p)
+  if (unary > 0) {
+    let kids: bashParser.TsNode[] = []
+    enter(p)
+    put(p, kids, take(p, "test_operator", unary))
+    skip(p, true)
+    const operand = literal(p)
+    if (operand != null) {
+      put(p, kids, operand)
+    }
+    leave(p)
+    return branch(p, "unary_expression", kids)
+  }
+  return literal(p)
+}
+
+function wordListFault(n: bashParser.TsNode): string | null {
+  if (n.text.length != n.endIndex - n.startIndex) {
+    return "unplaced"
+  }
+  let end = -1
+  for (const child of n.children) {
+    if (end >= 0) {
+      const gap = n.text.slice(end - n.startIndex, child.startIndex - n.startIndex)
+      if (gap.split("\\\r\n").join("").split("\\\n").join("").includes("\n")) {
+        return "line-break"
+      }
+    }
+    end = child.endIndex
+  }
+  return null
+}
+
+function misreadWordList(n: bashParser.TsNode): string | null {
+  const own = WORD_LISTS.includes(n.type) ? wordListFault(n) : null
+  if (own != null) {
+    return own
+  }
+  for (const child of n.children) {
+    const inner = misreadWordList(child)
+    if (inner != null) {
+      return inner
+    }
+  }
+  return null
+}

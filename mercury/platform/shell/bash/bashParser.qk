@@ -1,0 +1,3 @@
+type TsNode = { type: string, text: string, startIndex: int, endIndex: int, children: TsNode[] }
+
+const SHELL_KEYWORDS = ["if", "then", "elif", "else", "fi", "while", "until", "for", "in", "do", "done", "case", "esac", "function", "select"]
