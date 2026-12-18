@@ -81,6 +81,12 @@ function body(r: dialog.Request): string {
       }
     }
   }
+  if (chat != null && chat.turn != "") {
+    enter(out, open, gap, "user_input")
+    out.push("{\"type\":\"text\",\"text\":")
+    json.quote(chat.turn, out)
+    out.push("}")
+  }
   if (open != "") {
     out.push("]}")
   }

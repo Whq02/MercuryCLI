@@ -1,0 +1,9 @@
+const INTERACTIONS_PATH = regex.compile("/interactions(?::createPerUserQuota)?$", "")
+
+function geminiPrefixDiscipline(target: route.Target): bool {
+  if (target.family != "gemini" || target.port != 443 || !geminiImplicitCache.geminiImplicitCacheModel(target.model)) {
+    return false
+  }
+  const found = regex.find(INTERACTIONS_PATH, target.path, 0)
+  return found != null && geminiAiPlan.geminiAiPlanAddress("api", `https://${target.host}${target.path.slice(0, found.start)}`) != null
+}

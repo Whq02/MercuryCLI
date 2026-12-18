@@ -672,3 +672,4 @@ src/models/roads/registerCapabilities.ts -> not needed: the capability facts cal
 src/models/roads/gemini/geminiAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: Gemini's provider row, its account and no-account reason, as providerAdapter's 26 adapters are)
 src/models/roads/patience.ts -> mercury/models/roads/patience.qk
 src/models/roads/providerDiscovery.ts -> mercury/models/roads/providerDiscovery.qk (refreshProviderDiscovery; the probes are read fresh in modelRegistry's rows, so nothing is cached; resolveZaiDispatch is laneList's and zaiCatalogue's)
+src/models/roads/gemini/geminiPrefix.ts -> mercury/models/roads/gemini/geminiPrefix.qk (the discipline is a bool on the target: its turn system text goes to the latest turn and its schema keys are sorted on the interactions wire; today's wirePrompt has no caller)
