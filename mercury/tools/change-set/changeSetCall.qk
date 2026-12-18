@@ -145,7 +145,7 @@ function replacementLineCount(span: editHunks.HunkSpan): int {
   return (span.replace.endsWith("\n") ? span.replace.slice(0, span.replace.length - 1) : span.replace).split("\n").length
 }
 
-type OpResult = { op: ChangeSetTool.Op, result: string, failed: bool }
+type OpResult = { op: ChangeSetTool.Op, result: string, failed: bool, outcome?: dialog.ToolEffectOutcome, changedPaths?: string[] }
 
 type Road = { answer: OpResult | null, plan: changeSetContracts.ChangeSetPlan | null, bytes: Map<string, changeSetContracts.ChangeSetTargetBytes>, lowered?: anchorPatchLower.LoweredPatch, stalePaths?: string[] }
 
@@ -352,7 +352,7 @@ function uncommittedAnswer(owner: string, plan: changeSetContracts.ChangeSetPlan
     }
     case "indeterminate": {
       changeSetStore.setChangeSetPlanState(owner, plan.id, "indeterminate", outcome.reason, null, null)
-      return { op: "apply", result: `Apply INDETERMINATE — ${outcome.reason}.\nFinal state differs from both plan and original at: ${displayPaths(outcome.divergedPaths)}.\n${outcome.landedPaths.length > 0 ? `Landed as planned: ${displayPaths(outcome.landedPaths)}.\n` : ""}Re-read the named files before relying on their content; the recovery bundle is retained.`, failed: true }
+      return { op: "apply", result: `Apply INDETERMINATE — ${outcome.reason}.\nFinal state differs from both plan and original at: ${displayPaths(outcome.divergedPaths)}.\n${outcome.landedPaths.length > 0 ? `Landed as planned: ${displayPaths(outcome.landedPaths)}.\n` : ""}Re-read the named files before relying on their content; the recovery bundle is retained.`, failed: false, outcome: "indeterminate", changedPaths: outcome.landedPaths }
     }
     case "replayed":
       return { op: "apply", result: `Plan ${plan.id} was already committed — replayed the prior result without writing twice (files: ${displayPaths(outcome.changedPaths)}).`, failed: false }
@@ -538,9 +538,9 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
     for (const f of syncFailures) {
       rows.push(`  ${f}`)
     }
-    return { op: "apply", result: `Applied plan ${plan.id} — ${changedTargets.length} file(s) written and verified by reread, but editor/language-server sync did not complete:\n${rows.join("\n")}\nThe files ARE written; the servers' view is unconfirmed. Verify with a real check.${noChangeNote}${parseNote}`, failed: false }
+    return { op: "apply", result: `Applied plan ${plan.id} — ${changedTargets.length} file(s) written and verified by reread, but editor/language-server sync did not complete:\n${rows.join("\n")}\nThe files ARE written; the servers' view is unconfirmed. Verify with a real check.${noChangeNote}${parseNote}`, failed: false, outcome: "indeterminate", changedPaths: outcome.changedPaths }
   }
-  return { op: "apply", result: `Applied plan ${plan.id} — ${changedTargets.length} file(s), ${plan.totalHunks} hunk(s), verified by reread:\n${listed.join("\n")}${noteBlock}${noChangeNote}${parseNote}`, failed: false }
+  return { op: "apply", result: `Applied plan ${plan.id} — ${changedTargets.length} file(s), ${plan.totalHunks} hunk(s), verified by reread:\n${listed.join("\n")}${noteBlock}${noChangeNote}${parseNote}`, failed: false, outcome: "succeeded", changedPaths: outcome.changedPaths }
 }
 
 function runStatus(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, shell, clock {
@@ -680,6 +680,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (invalid != "") {
     fail tools.Refused { why: invalid }
   }
+  const startedAt = clock.now()
   let done: OpResult = { op: input.op, result: "", failed: false }
   switch (input.op) {
     case "preview":
@@ -691,5 +692,6 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     case "discard":
       done = runDiscard(input, use)
   }
-  return done.failed ? tool.failed(use, done.result) : tool.answer(use, done.result)
+  const outcome: dialog.ToolEffectOutcome = done.outcome ?? (done.failed ? "failed" : "no-change")
+  return { kind: "result", id: use.id, text: done.result, failed: outcome == "failed", effect: { outcome, operation: input.op == "apply" ? "file.changeSet" : `changeset.${input.op}`, changedPaths: done.changedPaths ?? [], evidence: done.result.split("\n")[0].slice(0, 200), startedAt, completedAt: clock.now() } }
 }
