@@ -22,6 +22,30 @@ function reason(data: int[]): string {
   return `TLS alert ${alert.name} (${code}): ${alert.meaning}`
 }
 
+function refused(data: int[]): string {
+  switch (data.length == 2 ? data[1] : 0) {
+    case 42:
+      return "ERR_SSL_SSLV3_ALERT_BAD_CERTIFICATE"
+    case 43:
+      return "ERR_SSL_SSLV3_ALERT_UNSUPPORTED_CERTIFICATE"
+    case 44:
+      return "ERR_SSL_SSLV3_ALERT_CERTIFICATE_REVOKED"
+    case 45:
+      return "ERR_SSL_SSLV3_ALERT_CERTIFICATE_EXPIRED"
+    case 46:
+      return "ERR_SSL_SSLV3_ALERT_CERTIFICATE_UNKNOWN"
+    case 48:
+      return "ERR_SSL_TLSV1_ALERT_UNKNOWN_CA"
+    case 49:
+      return "ERR_SSL_TLSV1_ALERT_ACCESS_DENIED"
+    case 51:
+      return "ERR_SSL_TLSV1_ALERT_DECRYPT_ERROR"
+    case 116:
+      return "ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED"
+  }
+  return ""
+}
+
 function encode(code: int): int[] {
   if (code == 0 || code == 90) {
     return [1, code]
@@ -80,7 +104,7 @@ function known(code: int): Alert | null {
     case 115:
       return { name: "unknown_psk_identity", meaning: "the server found no acceptable PSK identity for PSK key establishment" }
     case 116:
-      return { name: "certificate_required", meaning: "the server requires a client certificate, which this client does not send" }
+      return { name: "certificate_required", meaning: "the server requires a client certificate, which network.identity(certPem, keyPem) gives this client" }
     case 120:
       return { name: "no_application_protocol", meaning: "the server supports none of the application protocols this client offered via ALPN" }
   }

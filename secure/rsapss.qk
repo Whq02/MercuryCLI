@@ -50,3 +50,40 @@ function verify(bits: int, modulus: int[], exponent: int[], digest: int[], signa
   }
   return diff == 0
 }
+
+function sign(pkcs8: int[], digest: int[], salt: int[]): int[] | null {
+  const key = rsapkcs.parts(pkcs8)
+  if (key == null || digest.length != 32 || salt.length != 32) {
+    return null
+  }
+  const k = key.modulus.length
+  let top = 0
+  for (let rest = key.modulus[0]; rest > 0; rest = rest >> 1) {
+    top += 1
+  }
+  const emBits = (k - 1) * 8 + top - 1
+  const emLen = (emBits + 7) / 8
+  if (emLen < 66) {
+    return null
+  }
+  const h = shash256.digest([0, 0, 0, 0, 0, 0, 0, 0, ...digest, ...salt])
+  const dbLen = emLen - 33
+  let db: int[] = []
+  for (let i = 0; i < dbLen - 33; i += 1) {
+    db.push(0)
+  }
+  db.push(1)
+  for (const b of salt) {
+    db.push(b)
+  }
+  let mask: int[] = []
+  for (let counter = 0; mask.length < dbLen; counter += 1) {
+    mask = [...mask, ...shash256.digest([...h, 0, 0, counter >> 8, counter & 255])]
+  }
+  for (let i = 0; i < dbLen; i += 1) {
+    db[i] = db[i] ^ mask[i]
+  }
+  db[0] = db[0] & (255 >> (8 * emLen - emBits))
+  const em = emLen < k ? [0, ...db, ...h, 0xbc] : [...db, ...h, 0xbc]
+  return bigfield.powmod(em, key.exponent, key.modulus)
+}
