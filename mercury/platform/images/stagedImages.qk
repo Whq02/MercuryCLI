@@ -14,17 +14,22 @@ function folderOf(home: string, line: string): string uses files {
   return paths.join(filesPath.style(), imageStore.imageCacheDir(home), hash.sha256Hex(line))
 }
 
+function textField(value: json.Value, name: string): string | null {
+  const field = value[name]
+  return field != null && field.kind == "string" ? field.string : null
+}
+
 function stagedImageOf(block: json.Value): StagedImageBlock | null {
-  const source = block.source
-  if (block.type != "image" || source.type != STAGED_IMAGE_SOURCE) {
+  const source = block["source"]
+  if (textField(block, "type") != "image" || textField(source, "type") != STAGED_IMAGE_SOURCE) {
     return null
   }
-  const mediaType = source.media_type
-  const sha = source.sha256
-  if (mediaType == null || mediaType.kind != "string" || sha == null || sha.kind != "string" || !regex.test(STAGED_IMAGE_SHA256, sha.string)) {
+  const mediaType = textField(source, "media_type")
+  const sha = textField(source, "sha256")
+  if (mediaType == null || sha == null || !regex.test(STAGED_IMAGE_SHA256, sha)) {
     return null
   }
-  return { type: "image", source: { type: STAGED_IMAGE_SOURCE, media_type: mediaType.string, sha256: sha.string } }
+  return { type: "image", source: { type: STAGED_IMAGE_SOURCE, media_type: mediaType, sha256: sha } }
 }
 
 function isStagedImage(block: json.Value): bool {
