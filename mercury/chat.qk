@@ -113,9 +113,9 @@ door function followed(now: int): string {
   return url
 }
 
-door function toast(text: string, until: int) {
+door function toast(notice: notificationQueue.Notification, now: int) {
   if (app != null) {
-    app.state.composer.notice = { text, until }
+    app.state.composer.notifications = notificationQueue.enqueueNotification(app.state.composer.notifications, notice, now)
   }
 }
 
@@ -139,7 +139,7 @@ door function clipboardHintDue(now: int): bool {
 door function clipboardHinted(now: int) {
   if (app != null) {
     app.clipboardHint = { ...app.clipboardHint, lastShown: now }
-    app.state.composer.notice = { text: useClipboardImageHint.hintText(app.system), until: now + useClipboardImageHint.HINT_TIMEOUT_MS }
+    app.state.composer.notifications = notificationQueue.enqueueNotification(app.state.composer.notifications, { key: "clipboard-image-hint", text: useClipboardImageHint.hintText(app.system), priority: "immediate", timeoutMs: useClipboardImageHint.HINT_TIMEOUT_MS }, now)
   }
 }
 
@@ -288,9 +288,9 @@ door function held(): bool {
   return app != null && app.away
 }
 
-door function untoast(text: string) {
-  if (app != null && app.state.composer.notice.text == text) {
-    app.state.composer.notice = { text: "", until: 0 }
+door function untoast(key: string, now: int) {
+  if (app != null) {
+    app.state.composer.notifications = notificationQueue.removeNotification(app.state.composer.notifications, key, now)
   }
 }
 
@@ -375,7 +375,7 @@ door function handedBack(text: string, pastedContents: Map<int, configSchema.Pas
       app.state.composer.input = input.insert(input.clear(app.state.composer.input), text)
       app.state.composer.pastedContents = pastedContents
     }
-    app.state.composer.notice = { text: words, until: now + RECEIPT, color: "warning" }
+    app.state.composer.notifications = notificationQueue.enqueueNotification(app.state.composer.notifications, { key: "paste-ref-dangling", text: words, color: "warning", priority: "high", timeoutMs: RECEIPT }, now)
   }
 }
 

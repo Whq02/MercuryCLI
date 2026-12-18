@@ -1,4 +1,4 @@
-type FooterCluster = { columns: int, paletteChord: string, noticeText: string, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string, vimInsert: bool }
+type FooterCluster = { columns: int, paletteChord: string, noticeText: string, noticeDetail: string, noticeWayOut: string, noticeBlock: string[], blockRows: int, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string, vimInsert: bool }
 
 function dim(text: string): string {
   return ThemedText.dimColor(text)
@@ -8,7 +8,7 @@ function muted(text: string, tokens: mercuryTokens.Tokens): string {
   return color.paint(text, tokens.textMuted)
 }
 
-function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): string {
+function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): string[] {
   let row = cluster.searchField
   if (cluster.vimInsert && cluster.searchField == "") {
     row += `${color.bold("INSERT", tokens.warning)} `
@@ -24,7 +24,16 @@ function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): 
     row += click.bare(cluster.columns >= 50 ? dim("? for shortcuts ") + muted("\u{b7} ", tokens) + dim(`${cluster.paletteChord} commands + files`) : dim("? for shortcuts"), "run /help")
   }
   if (cluster.noticeStands && cluster.noticeText != "") {
-    row += (cluster.rowHasContent ? muted(" \u{b7} ", tokens) : "") + dim(Notifications.footerNoticeLine(cluster.noticeText))
+    row += Notifications.NoticeWords(cluster.rowHasContent, cluster.noticeText, cluster.noticeWayOut, cluster.noticeDetail, max(0, cluster.columns - wrap.width(row)), tokens.textMuted)
   }
-  return row == "" ? " " : row
+  let rows = [row]
+  if (cluster.noticeStands && cluster.noticeBlock.length > 0) {
+    const lead = row + (cluster.rowHasContent ? muted(" \u{b7} ", tokens) : "")
+    const indent = compositor.spaces(wrap.width(lead))
+    rows = cluster.noticeBlock.slice(0, cluster.blockRows).map(line => line)
+    for (let i = 0; i < rows.length; i += 1) {
+      rows[i] = (i == 0 ? lead : indent) + rows[i]
+    }
+  }
+  return rows.map(line => line == "" ? " " : wrap.clip(line, cluster.columns, "\u{2026}"))
 }

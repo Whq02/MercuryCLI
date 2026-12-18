@@ -305,7 +305,7 @@ function copy(text: string) uses files, shell, screen, clock {
   if (text.trim() != "") {
     const settled = path == "osc52" || receipt.settled.length > 0
     const said = osc.copyReceipt(settled ? path : "unsettled")
-    chat.toast(said.detail == "" ? said.text : `${said.text} \u{b7} ${said.detail}`, clock.now() + (path == "native" && settled ? 2000 : 4000))
+    chat.toast({ key: "selection-copy", text: said.text, detail: said.detail == "" ? null : said.detail, priority: "immediate", timeoutMs: path == "native" && settled ? 2000 : 4000 }, clock.now())
     chat.repaint(clock.now())
   }
 }
@@ -335,6 +335,7 @@ function fresh(chatting: chat.Chatting, allowCommands: bool): AppStateStore.AppS
   state.model = selector
   state.effort = truth.supportsEffort ? truth.label : ""
   state.system = files.system()
+  state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
   state.depth = compositor.depth()
   messagesMarkdown.detect()
   SystemAPIErrorMessage.detect()
@@ -403,7 +404,7 @@ door function hint(): int uses shell, screen, clock {
 function hinting(): int uses shell, screen, clock {
   const words = fullscreen.maybeGetTmuxMouseHint()
   if (words != null) {
-    chat.toast(words, clock.now() + chat.RECEIPT)
+    chat.toast({ key: "tmux-mouse-hint", text: words, priority: "low", timeoutMs: chat.RECEIPT }, clock.now())
     chat.repaint(clock.now())
   }
   return 0

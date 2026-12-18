@@ -9,6 +9,7 @@ function paint(mut s: chat.Screen, now: int) uses screen {
   s.state.now = now
   critterSleep.observe(s.state.busy, now)
   useBlink.observe(s.state.pointer.focused, now)
+  s.state.composer.notifications = notificationQueue.settled(s.state.composer.notifications, now)
   oasisBg.syncPainted(useMercuryTokens.themeName())
   if (columns != s.state.columns) {
     let resizing = s.state
@@ -18,7 +19,7 @@ function paint(mut s: chat.Screen, now: int) uses screen {
   s.state.columns = columns
   s.state.rows = rows
   if (s.noted != "") {
-    s.state.composer.notice = { text: s.noted, until: now + NOTICE }
+    s.state.composer.notifications = notificationQueue.enqueueNotification(s.state.composer.notifications, { key: "command", text: s.noted, priority: "immediate", timeoutMs: NOTICE }, now)
     s.noted = ""
   }
   s.state.chrome = useLayoutTier.latched(s.state.chrome, columns, rows)

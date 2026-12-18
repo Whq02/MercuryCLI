@@ -1,4 +1,5 @@
 const ESCAPE_CLEAR_NOTIFICATION = "Press escape again to clear the input"
+const ESCAPE_CLEAR_NOTIFICATION_KEY = "escape-again-to-clear"
 const CLEARED_NOTIFICATION = "draft cleared \u{2014} \u{2191} brings it back"
 const CLEARED_NOTIFICATION_MS = 1500
 const EDIT_HISTORY_NOTIFICATION_MS = 2000
@@ -11,8 +12,6 @@ type View = { rows: string[], row: int, column: int, overlay: string[], raised: 
 type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "stashed" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript"
 
 type Pressed = { composer: useComposerState.Composer, act: Act, text: string, pastedContents?: Map<int, configSchema.PastedContent> }
-
-type Notice = { text: string, until: int, color?: "warning" }
 
 function suggested(c: useComposerState.Composer, facts: useComposerState.Facts): useTypeahead.Shown {
   if (c.recall.historyIndex != 0 || c.search.searching) {
@@ -244,7 +243,7 @@ function rewound(c: useComposerState.Composer, back: bool, now: int): Pressed {
   if (entry == null) {
     return edited({ ...c, buffer: restored.buffer })
   }
-  return edited({ ...c, buffer: restored.buffer, pastedContents: entry.pastedContents, input: { ...c.input, text: entry.text, at: entry.cursorOffset, goal: -1 }, typeahead: useTypeahead.start(), notice: { text: back ? "undid the last edit" : "redid the last edit", until: now + EDIT_HISTORY_NOTIFICATION_MS } })
+  return edited({ ...c, buffer: restored.buffer, pastedContents: entry.pastedContents, input: { ...c.input, text: entry.text, at: entry.cursorOffset, goal: -1 }, typeahead: useTypeahead.start(), notifications: notificationQueue.enqueueNotification(c.notifications, { key: "edit-history", text: back ? "undid the last edit" : "redid the last edit", priority: "low", timeoutMs: EDIT_HISTORY_NOTIFICATION_MS, fold: true }, now) })
 }
 
 function noted(before: useComposerState.Composer, after: useComposerState.Composer, now: int): useComposerState.Composer {
@@ -480,17 +479,17 @@ function escape(c: useComposerState.Composer, facts: useComposerState.Facts): Pr
   }
   if (!useDoublePress.pending(c.escape, "Escape", facts.now)) {
     const window = useDoublePress.EXIT_CHORD_WINDOW_MS
-    const notice: Notice = c.input.text != "" ? { text: ESCAPE_CLEAR_NOTIFICATION, until: facts.now + window } : c.notice
-    return edited({ ...c, escape: useDoublePress.armed("Escape", facts.now, window), notice })
+    const notifications = c.input.text != "" ? notificationQueue.enqueueNotification(c.notifications, { key: ESCAPE_CLEAR_NOTIFICATION_KEY, text: ESCAPE_CLEAR_NOTIFICATION, priority: "immediate", timeoutMs: window }, facts.now) : c.notifications
+    return edited({ ...c, escape: useDoublePress.armed("Escape", facts.now, window), notifications })
   }
   const cleared: useComposerState.Composer = { ...c, mode: "prompt", escape: useDoublePress.idle() }
   if (c.input.text == "") {
-    return edited({ ...cleared, notice: { text: "", until: 0 } })
+    return edited({ ...cleared, notifications: notificationQueue.removeNotification(c.notifications, ESCAPE_CLEAR_NOTIFICATION_KEY, facts.now) })
   }
   if (c.input.text.trim() != "") {
     promptHistory.addToHistory({ display: c.input.text, pastedContents: new Map() }, facts.now)
   }
-  return edited({ ...cleared, input: input.clear(c.input), recall: useArrowKeyHistory.resetHistory(c.recall), notice: { text: CLEARED_NOTIFICATION, until: facts.now + CLEARED_NOTIFICATION_MS } })
+  return edited({ ...cleared, input: input.clear(c.input), recall: useArrowKeyHistory.resetHistory(c.recall), notifications: notificationQueue.enqueueNotification(c.notifications, { key: ESCAPE_CLEAR_NOTIFICATION_KEY, text: CLEARED_NOTIFICATION, priority: "immediate", timeoutMs: CLEARED_NOTIFICATION_MS }, facts.now) })
 }
 
 function taken(c: useComposerState.Composer, text: string, now: int): useComposerState.Composer {
@@ -512,7 +511,7 @@ function submitted(c: useComposerState.Composer, now: int): Pressed {
   }
   const dangling = promptHistory.danglingReferences(c.input.text, c.pastedContents)
   if (dangling.length > 0) {
-    return edited({ ...c, notice: { text: promptHistory.pasteUnavailableLine(dangling[0].match), until: now + DANGLING_NOTICE_MS, color: "warning" } })
+    return edited({ ...c, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "paste-ref-dangling", text: promptHistory.pasteUnavailableLine(dangling[0].match), color: "warning", priority: "high", timeoutMs: DANGLING_NOTICE_MS }, now) })
   }
   return { composer: taken(c, trimEnd(c.input.text), now), act: "submit", text: trimEnd(line(c)), pastedContents: c.pastedContents }
 }
@@ -546,6 +545,6 @@ function recalled(c: useComposerState.Composer, step: useArrowKeyHistory.Step, f
   if (entry == null) {
     return { ...c, recall: step.history }
   }
-  const notice: Notice = step.searchHint ? { text: KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("history:search", "Global", "ctrl+r", facts.system), "searches history", false), until: facts.now + Notifications.FOOTER_TEMPORARY_STATUS_TIMEOUT } : c.notice
-  return { ...c, recall: step.history, notice, mode: entry.mode, help: false, pastedContents: entry.pastedContents, input: { ...c.input, text: entry.value, at: entry.cursor, goal: -1 } }
+  const notifications = step.searchHint ? notificationQueue.enqueueNotification(c.notifications, { key: "history-search-hint", text: KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("history:search", "Global", "ctrl+r", facts.system), "searches history", false), priority: "immediate", timeoutMs: Notifications.FOOTER_TEMPORARY_STATUS_TIMEOUT }, facts.now) : c.notifications
+  return { ...c, recall: step.history, notifications, mode: entry.mode, help: false, pastedContents: entry.pastedContents, input: { ...c.input, text: entry.value, at: entry.cursor, goal: -1 } }
 }

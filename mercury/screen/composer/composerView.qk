@@ -37,5 +37,5 @@ function composerView(c: useComposerState.Composer, facts: useComposerState.Fact
   const edge = geometry.bordered ? 1 : 0
   const summary: string[] = facts.compact ? [CompactWorkSummary.CompactWorkSummary(c, facts, columns)] : []
   const stash = ComposerStashNotice.ComposerStashNotice(c.stash != null && !facts.compact)
-  return { rows: [...frame, ...summary, ...stash, ...ComposerFooter.ComposerFooter(c, facts, columns)], row: edge + body.row, column: edge + body.column }
+  return { rows: [...frame, ...summary, ...stash, ...Notifications.Notifications(facts, columns), ...ComposerFooter.ComposerFooter(c, facts, columns)], row: edge + body.row, column: edge + body.column }
 }

@@ -1,11 +1,86 @@
-failure NotYet { asked: string }
-
 const FOOTER_TEMPORARY_STATUS_TIMEOUT = 5000
+const NOTICE_BLOCK_MAX_ROWS = 3
+const LOGIN_COMMAND = "/logins"
 
 function footerNoticeLine(text: string): string {
   return text.split("\n").map(line => line.trim()).filter(line => line != "").join(" \u{b7} ")
 }
 
-function Notifications(columns: int): string[] fails NotYet {
-  fail NotYet { asked: `the notifications column at ${columns} columns` }
+function inked(words: string, shade: notificationQueue.Shade | null): string {
+  if (shade == null) {
+    return ThemedText.dimColor(words)
+  }
+  const theme = useMercuryTokens.theme()
+  switch (shade) {
+    case "error":
+      return color.paint(words, theme.error)
+    case "warning":
+      return color.paint(words, theme.warning)
+    case "success":
+      return color.paint(words, theme.success)
+    case "suggestion":
+      return color.paint(words, theme.suggestion)
+    case "subtle":
+      return color.paint(words, theme.subtle)
+  }
+}
+
+function noticeRowText(current: notificationQueue.Notification | null): string {
+  if (current == null || current.block != null) {
+    return ""
+  }
+  return inked(footerNoticeLine(current.text), current.color ?? null)
+}
+
+function noticeRowDetail(current: notificationQueue.Notification | null): string {
+  const detail = current == null || current.block != null ? null : current.detail
+  return current == null || detail == null ? "" : inked(detail, current.color ?? null)
+}
+
+function noticeRowWayOut(current: notificationQueue.Notification | null): string {
+  const wayOut = current == null || current.block != null ? null : current.wayOut
+  return current == null || wayOut == null || wayOut == "" ? "" : inked(wayOut, current.color ?? null)
+}
+
+function NoticeWords(seam: bool, words: string, wayOut: string, detail: string, room: int, muted: int): string {
+  const lead = seam ? color.paint(" \u{b7} ", muted) : ""
+  const exit = wayOut == "" ? "" : color.paint(" \u{b7} ", muted) + wayOut
+  const tail = detail == "" ? "" : color.paint(" \u{b7} ", muted) + detail
+  const fixed = wrap.width(lead) + wrap.width(exit)
+  if (fixed + wrap.width(words) + wrap.width(tail) <= room) {
+    return lead + words + exit + tail
+  }
+  return lead + wrap.clip(words, max(0, room - fixed), "\u{2026}") + exit
+}
+
+function noticeRowBlock(current: notificationQueue.Notification | null): string[] {
+  const rows = current == null ? null : current.block
+  if (rows == null) {
+    return []
+  }
+  return rows.length <= NOTICE_BLOCK_MAX_ROWS ? rows : [...rows.slice(0, NOTICE_BLOCK_MAX_ROWS - 1), rows[rows.length - 1]]
+}
+
+function noticeBlockRows(current: notificationQueue.Notification | null): int {
+  const block = noticeRowBlock(current)
+  return current == null || current.block == null ? 0 : min(NOTICE_BLOCK_MAX_ROWS, max(1, block.length))
+}
+
+function Notifications(facts: useComposerState.Facts, columns: int): string[] {
+  const tokens = useMercuryTokens.tokens()
+  const gate = facts.signIn
+  let rows: string[] = []
+  if (gate.state == "not-logged-in") {
+    rows.push(color.paint(`Not logged in \u{b7} Run ${LOGIN_COMMAND}`, tokens.failureText))
+  } else if (gate.state == "provider-missing") {
+    for (const segment of gate.steering.split(" \u{b7} ")) {
+      rows.push(color.paint(segment, tokens.warning))
+    }
+  }
+  const warning = facts.tokenWarning
+  if (warning != null) {
+    rows.push(warning.error ? color.paint(warning.text, useMercuryTokens.theme().error) : ThemedText.dimColor(warning.text))
+  }
+  const shown = rows.map(row => wrap.clip(row, columns, "\u{2026}"))
+  return facts.compact ? shown.slice(0, 1) : shown
 }

@@ -149,3 +149,4 @@ src/engine/attachments/contextCapsule.ts -> mercury/engine/attachments/contextCa
 src/engine/attachments/fileAttachments.ts -> mercury/engine/attachments/fileAttachments.qk
 src/engine/attachments/turnAttachments.ts -> mercury/engine/attachments/turnAttachments.qk (queued commands, held tools, the schema delta, diagnostics, dynamic skills, the mode pack, task reminders, the crew board, advisor notes, tasks, background hooks, the budget, the usage notice and the mission status are not gathered here yet)
 src/engine/attachments/toolAndServerDeltas.ts -> mercury/engine/attachments/turnAttachments.qk (folded)
+src/engine/notifications/notificationQueue.ts -> mercury/engine/notifications/notificationQueue.qk

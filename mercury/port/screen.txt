@@ -559,3 +559,7 @@ src/screen/tasks/BackgroundTask.tsx -> mercury/screen/tasks/BackgroundTask.qk
 src/screen/tasks/taskStatus.tsx -> mercury/screen/tasks/taskStatus.qk
 src/screen/tasks/ShellProgress.tsx -> mercury/screen/tasks/taskStatus.qk (folded)
 src/screen/concourse/route/useConcourseEntry.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: ↵↵ on a live row hops into it through daemon/switchboard/hopIntoSession.qk and opens its chat; the waiting room, queued-stack drain and entry warmth wait for screen/concourse/SessionWaitingRoom.tsx and screen/concourse-model/sessionWarmth.ts)
+src/screen/composer/Notifications.tsx -> mercury/screen/composer/Notifications.qk (the extra-usage, keyCommand wait, debug and token-count rows wait on the limits and helper state reaching the screen)
+src/screen/composer/footerLeftSideView.tsx -> mercury/screen/composer/footerLeftSideView.qk (the tasks pill waits on screen/tasks/BackgroundTaskStatus, the PR badge on usePrStatus)
+src/screen/composer/ComposerFooterLeftSide.tsx -> mercury/screen/composer/ComposerFooterLeftSide.qk (the voice and desktop-driving rows wait on their state reaching the composer)
+src/screen/composer/ComposerFooter.tsx -> mercury/screen/composer/ComposerFooter.qk (MercuryMissionIndicator not drawn yet)

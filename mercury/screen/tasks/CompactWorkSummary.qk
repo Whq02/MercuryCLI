@@ -1,12 +1,12 @@
 function CompactWorkSummary(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int): string {
   const tokens = useMercuryTokens.tokens()
-  const noticeText = facts.now < c.notice.until ? c.notice.text : ""
+  const noticeText = Notifications.noticeRowText(c.notifications.current)
   const rung = facts.viewedLive == null ? escRung.escRungOf(facts.busy, false, false) : facts.viewedLive ? "in-flight" : "idle"
   const hint = compactModeChip.compactSummaryHint(false, false, escRung.escRungHint(rung), "")
   const hintWidth = hint == "" ? 0 : glyphs.displayWidth(hint) + 1
   const noticeColumns = noticeText != "" && hint != "" ? max(0, columns - hintWidth - 1) : max(0, columns - hintWidth)
   const left = noticeText != ""
-    ? ThemedText.dimColor(glyphs.truncateToWidth(Notifications.footerNoticeLine(noticeText), noticeColumns))
+    ? wrap.clip(noticeText, noticeColumns, "\u{2026}")
     : color.paint(glyphs.truncateToWidth(useFocusedWork.compactWorkSummaryText(useFocusedWork.compactWorkCounts(facts.seats), noticeColumns), noticeColumns), tokens.textMuted)
   if (hint == "") {
     return left

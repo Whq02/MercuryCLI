@@ -1,7 +1,7 @@
 const CREW_NOTICE_MS = 5000
 
 function notifyCrew(mut state: AppStateStore.AppState, text: string, warning: bool) {
-  state.composer.notice = { text, until: state.now + CREW_NOTICE_MS, color: warning ? "warning" : null }
+  state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: "crewmate-send", text, priority: "medium", timeoutMs: CREW_NOTICE_MS, color: warning ? "warning" : null }, state.now)
 }
 
 function lanesKey(mut state: AppStateStore.AppState, key: keys.Key, now: int): bool {

@@ -1,0 +1,126 @@
+type Priority = "low" | "medium" | "high" | "immediate"
+
+type Notification = { key: string, priority: Priority, text: string, invalidates?: string[], timeoutMs?: int, fold?: bool, wayOut?: string, detail?: string, color?: Shade, block?: string[] }
+
+type Shade = "error" | "warning" | "success" | "suggestion" | "subtle"
+
+type Notifications = { current: Notification | null, queue: Notification[], expires: int }
+
+type WayOut = { text: string, wayOut?: string }
+
+const NOTICE_SEAM = " \u{b7} "
+const DEFAULT_TIMEOUT_MS = 8000
+const STANDS = -1
+
+function idle(): Notifications {
+  return { current: null, queue: [], expires: STANDS }
+}
+
+function rank(priority: Priority): int {
+  switch (priority) {
+    case "immediate":
+      return 0
+    case "high":
+      return 1
+    case "medium":
+      return 2
+    case "low":
+      return 3
+  }
+}
+
+function splitWayOut(line: string): WayOut {
+  const at = line.lastIndexOf(NOTICE_SEAM)
+  if (at <= 0 || at + NOTICE_SEAM.length >= line.length) {
+    return { text: line }
+  }
+  return { text: line.slice(0, at), wayOut: line.slice(at + NOTICE_SEAM.length) }
+}
+
+function standsUntilRemoved(entry: Notification): bool {
+  return entry.timeoutMs == STANDS
+}
+
+function armed(entry: Notification, now: int): int {
+  return standsUntilRemoved(entry) ? STANDS : now + (entry.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+}
+
+function promoteNotification(n: Notifications, now: int): Notifications {
+  if (n.current != null) {
+    return n
+  }
+  const transient = n.queue.filter(entry => !standsUntilRemoved(entry))
+  let next: Notification | null = null
+  for (const entry of transient.length > 0 ? transient : n.queue) {
+    if (next == null || rank(entry.priority) < rank(next.priority)) {
+      next = entry
+    }
+  }
+  if (next == null) {
+    return n
+  }
+  const key = next.key
+  return { current: next, queue: n.queue.filter(entry => entry.key != key), expires: armed(next, now) }
+}
+
+function settled(n: Notifications, now: int): Notifications {
+  if (n.current == null || n.expires == STANDS || now < n.expires) {
+    return n
+  }
+  return promoteNotification({ current: null, queue: n.queue, expires: STANDS }, now)
+}
+
+function waitsBehind(entry: Notification, incoming: Notification): bool {
+  if ((incoming.invalidates ?? []).includes(entry.key)) {
+    return false
+  }
+  if (entry.priority != "immediate") {
+    return true
+  }
+  return !standsUntilRemoved(entry) && (incoming.priority != "immediate" || standsUntilRemoved(incoming))
+}
+
+function folded(current: Notification, incoming: Notification): Notification {
+  return { ...incoming, invalidates: incoming.invalidates ?? current.invalidates, timeoutMs: incoming.timeoutMs ?? current.timeoutMs, wayOut: incoming.wayOut ?? current.wayOut, detail: incoming.detail ?? current.detail, color: incoming.color ?? current.color, block: incoming.block ?? current.block }
+}
+
+function enqueueNotification(n: Notifications, incoming: Notification, now: int): Notifications {
+  const current = n.current
+  if (incoming.priority == "immediate") {
+    const waiting = current == null ? n.queue : [current, ...n.queue]
+    return { current: incoming, queue: waiting.filter(entry => waitsBehind(entry, incoming)), expires: armed(incoming, now) }
+  }
+  if (incoming.fold ?? false) {
+    if (current != null && current.key == incoming.key) {
+      const merged = folded(current, incoming)
+      return { current: merged, queue: n.queue, expires: armed(merged, now) }
+    }
+    for (let at = 0; at < n.queue.length; at += 1) {
+      if (n.queue[at].key == incoming.key) {
+        let queue = n.queue
+        queue[at] = folded(queue[at], incoming)
+        return promoteNotification({ current, queue, expires: n.expires }, now)
+      }
+    }
+  }
+  if ((current != null && current.key == incoming.key) || n.queue.some(entry => entry.key == incoming.key)) {
+    return promoteNotification(n, now)
+  }
+  const invalidatesCurrent = current != null && (incoming.invalidates ?? []).includes(current.key)
+  const yields = current != null && !invalidatesCurrent && standsUntilRemoved(current) && !standsUntilRemoved(incoming)
+  let queue = n.queue.filter(entry => waitsBehind(entry, incoming))
+  queue.push(incoming)
+  if (yields && current != null) {
+    queue.push(current)
+  }
+  return promoteNotification({ current: invalidatesCurrent || yields ? null : current, queue, expires: invalidatesCurrent || yields ? STANDS : n.expires }, now)
+}
+
+function removeNotification(n: Notifications, key: string, now: int): Notifications {
+  const current = n.current
+  const inCurrent = current != null && current.key == key
+  if (!inCurrent && !n.queue.some(entry => entry.key == key)) {
+    return promoteNotification(n, now)
+  }
+  return promoteNotification({ current: inCurrent ? null : current, queue: n.queue.filter(entry => entry.key != key), expires: inCurrent ? STANDS : n.expires }, now)
+}
