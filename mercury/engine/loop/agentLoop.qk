@@ -34,8 +34,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           crew.spoken(session.crew, request.history)
           return 130
         }
-        const retry = fault.retryMs < 0 ? "" : ` Retry after ${fault.retryMs} ms.`
-        crew.failed(session.crew, `${fault.message}${retry}`)
+        crew.failed(session.crew, fault.message)
         return 1
       }
       const summaries = session.crew.name == crew.LEAD ? thinkingDisplay.takeThinkingSummaryNotice() : null

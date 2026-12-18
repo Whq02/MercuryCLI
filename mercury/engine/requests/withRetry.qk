@@ -61,6 +61,10 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (typed != null && fault == null && signin.store(joining, typed) != 0) {
     reply.fault = { kind: "auth", message: "Reply received, but sign-in was not saved.", retryMs: -1 }
   }
+  const limited = reply.fault
+  if (limited != null && limited.kind == "usage-limit" && target.family == "openai") {
+    reply.fault = { ...limited, message: usageLimitWords(limited, road, request.model) }
+  }
   if (reply.fault == null && reply.stop == "refusal") {
     reply.fault = { kind: "refusal", message: refusalWords(target, request.model), retryMs: -1 }
   }
@@ -264,4 +268,11 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     attempt += 1
   }
   return problem("bad_request", "")
+}
+
+function usageLimitWords(fault: dialog.Fault, road: anthropicClient.Road, model: string): string uses files, shell, clock, secrets {
+  const plan = road.kind == "chatgpt" ? openaiAccounts.readAuthFile().planType ?? "" : ""
+  const label = road.kind == "chatgpt" ? (plan == "" ? "ChatGPT subscription" : `ChatGPT ${plan} subscription`) : "OpenAI API key"
+  const carry = providerUsage.usageCarryProse(providerUsage.usageForProvider("openai", model).carry, clock.now())
+  return `API Error: the ${label} request was refused (${fault.code ?? "http-429"}) \u{2014} ${fault.message}${carry == null ? "" : ` \u{b7} ${carry}`}. ${prompts.USAGE_LIMIT_ADVICE}`
 }

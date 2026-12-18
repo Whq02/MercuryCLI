@@ -481,3 +481,58 @@ function finish(state: Stream): dialog.Reply {
   }
   return reply
 }
+
+function waitWords(ms: int): string {
+  const s = max(0, (ms + 999) / 1000)
+  if (s < 60) {
+    return `${s} s`
+  }
+  const minutes = (s + 30) / 60
+  if (minutes < 60) {
+    return `${minutes} min`
+  }
+  const hours = minutes / 60
+  if (hours < 24) {
+    return `${hours} h ${minutes % 60} min`
+  }
+  return `${hours / 24} d ${hours % 24} h`
+}
+
+function header(headers: Map<string, string>, name: string): string {
+  for (const key of headers.keys()) {
+    if (key.toLowerCase() == name) {
+      return headers.get(key) ?? ""
+    }
+  }
+  return ""
+}
+
+function usageLimit(body: string, headers: Map<string, string>): dialog.Fault | null {
+  const value = wirecore.parse(body)
+  const error = wirecore.at(value, "error")
+  const code = wirecore.text(error, "code")
+  const kind = wirecore.text(error, "type")
+  const wireMessage = wirecore.text(error, "message")
+  const planType = wirecore.text(error, "plan_type")
+  const seconds = wirecore.at(error, "resets_in_seconds")
+  const bodySeconds = seconds != null && seconds.kind == "int" && seconds.int >= 0 ? seconds.int : -1
+  const asked = parseInt(header(headers, "retry-after").trim()) ?? -1
+  let reached: string[] = []
+  for (const band of ["primary", "secondary"]) {
+    const used = float(header(headers, `x-codex-${band}-used-percent`))
+    if (used != null && used >= 100.0) {
+      reached.push(band)
+    }
+  }
+  const planNamed = code == "usage_limit_reached" || kind == "usage_limit_reached" || planType != "" || reached.length > 0
+  let waitMs = asked >= 0 ? asked * 1000 : bodySeconds >= 0 ? bodySeconds * 1000 : -1
+  if (waitMs < 0 && planNamed && reached.length == 1) {
+    const reset = parseInt(header(headers, `x-codex-${reached[0]}-reset-after-seconds`)) ?? -1
+    waitMs = reset >= 0 ? reset * 1000 : -1
+  }
+  const isWindow = asked < 0 && !(bodySeconds >= 0 && bodySeconds <= 3600) && planNamed
+  const label = planType != "" ? planType : "usage"
+  const words = isWindow ? `the ${label} window is reached${waitMs >= 0 ? ` \u{2014} resets in ${waitWords(waitMs)}` : " \u{2014} no reset stated"}` : waitMs == 0 ? "rate limited \u{2014} the provider says retry now" : `rate limited${waitMs >= 0 ? ` \u{2014} the provider asks for ${waitWords(waitMs)}` : ""}`
+  const named = code != "" ? code : kind
+  return { kind: isWindow ? "usage-limit" : "rate_limit", message: `${words} \u{2014} ${wireMessage}`, retryMs: waitMs, status: 429, code: named != "" ? `openai-${named}` : "http-429" }
+}

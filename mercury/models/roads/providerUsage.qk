@@ -596,6 +596,15 @@ function usageCarryWords(carry: UsageCarryView | null, now: int): string | null 
   return stale == null ? carry.compact : `${carry.compact} ${stale}`
 }
 
+function usageCarryProse(carry: UsageCarryView | null, now: int): string | null {
+  if (carry == null) {
+    return null
+  }
+  const facts: usageFreshness.UsageFreshnessFacts = { source: carry.source, observedAtMs: carry.observedAtMs, freshForMs: carry.freshForMs }
+  const age = usageFreshness.usageStaleTail(facts, now) != null ? usageFreshness.usageAgeWords(facts, now) : null
+  return age == null ? carry.display : `${carry.display} \u{b7} ${age}`
+}
+
 function usageWindowReached(view: ActiveSourceUsage, now: int): string | null {
   const limited = view.limited
   if (limited != null && limited.resetsAtMs > now) {
