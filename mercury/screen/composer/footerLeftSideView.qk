@@ -1,4 +1,4 @@
-type FooterCluster = { columns: int, paletteChord: string, noticeText: string, noticeDetail: string, noticeWayOut: string, noticeBlock: string[], blockRows: int, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string, vimInsert: bool, prBadge: string }
+type FooterCluster = { columns: int, paletteChord: string, noticeText: string, noticeDetail: string, noticeWayOut: string, noticeBlock: string[], blockRows: int, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string, vimInsert: bool, tasksPill: string, prBadge: string }
 
 function dim(text: string): string {
   return ThemedText.dimColor(text)
@@ -12,6 +12,9 @@ function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): 
   let row = cluster.searchField
   if (cluster.vimInsert && cluster.searchField == "") {
     row += `${color.bold("INSERT", tokens.warning)} `
+  }
+  if (cluster.tasksPill != "") {
+    row += `${cluster.tasksPill} `
   }
   if (cluster.prBadge != "") {
     row += `${cluster.prBadge} `
