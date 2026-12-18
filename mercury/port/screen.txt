@@ -871,3 +871,6 @@ src/screen/cockpit/modelPickerPopup.ts -> mercury/screen/composer/useComposerSta
 src/screen/cockpit/hoverOwner.ts -> mercury/screen/mouse/pointer.qk (folded: Pointer.hover, cleared while a button is down)
 src/screen/cockpit/inputSelectionBridge.ts -> mercury/screen/composer/composerSelection.qk (folded: the input's selection is Composer.selection)
 src/screen/cockpit/pointerShape.ts -> mercury/screen/mouse/pointer.qk (folded: pointerShapeSeq and POINTER_SHAPE_RESET; the renderer writes a changed shape only under MERCURY_POINTER_SHAPE)
+src/screen/cockpit/warmBackground.ts -> mercury/screen/cockpit/warmBackground.qk
+src/screen/cockpit/deviceHeadroom.ts -> mercury/screen/cockpit/deviceHeadroom.qk
+src/screen/cockpit/turnSignals.ts -> mercury/screen/cockpit-gauges/critterSleep.qk (folded: the turn's liveness reaches the critter as observe(active, now) from the chat's state each paint)
