@@ -1,0 +1,264 @@
+const SIGN_IN_LEDGER_FILE = ".sign-ins.json"
+const SIGN_IN_LEDGER_VERSION = 1
+const KINDS = ["oauth", "subscription", "api-key", "operator-switch"]
+
+type SignInRecord = { at: int, kind: string }
+
+let epoch = 0
+
+door function signInLedgerEpoch(): int {
+  return epoch
+}
+
+door function noteCredentialChange() {
+  epoch += 1
+}
+
+function slugOf(text: string, longest: int): bool {
+  if (text.length == 0 || text.length > longest) {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function normaliseFamily(family: string): string | null {
+  const trimmed = family.trim().toLowerCase()
+  return slugOf(trimmed, 32) && trimmed.charCodeAt(0) >= 97 && trimmed.charCodeAt(0) <= 122 ? trimmed : null
+}
+
+function ledgerPath(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", SIGN_IN_LEDGER_FILE)
+}
+
+function readFile(): Map<string, json.Value> | null uses files, shell {
+  const text = files.read(ledgerPath()) catch {
+    return null
+  }
+  const parsed = wirecore.parse(text)
+  return parsed != null && parsed.kind == "map" ? parsed.map : null
+}
+
+function tableOf(file: Map<string, json.Value> | null, key: string): Map<string, json.Value> {
+  if (file == null) {
+    return new Map()
+  }
+  const table = file.get(key)
+  return table != null && table.kind == "map" ? table.map : new Map()
+}
+
+function readSignInLedger(): Map<string, SignInRecord> uses files, shell {
+  let out: Map<string, SignInRecord> = new Map()
+  for (const [family, value] of tableOf(readFile(), "signIns")) {
+    const name = normaliseFamily(family)
+    const at = wirecore.at(value, "at")
+    const kind = wirecore.text(value, "kind")
+    if (name != null && at != null && at.kind == "int" && at.int > 0 && KINDS.includes(kind)) {
+      out.set(name, { at: at.int, kind })
+    }
+  }
+  return out
+}
+
+function readSignInRecord(family: string): SignInRecord | null uses files, shell {
+  const name = normaliseFamily(family)
+  return name == null ? null : readSignInLedger().get(name)
+}
+
+function publishSignInRecord(path: string, text: string) uses files, shell fails Denied | NotFound {
+  settings.made(paths.dirname(filesPath.style(), path))
+  const staged = `${path}.tmp`
+  files.write(staged, text)
+  if (files.system() != "windows") {
+    files.chmod(staged, 0o600)
+  }
+  files.rename(staged, path)
+}
+
+function publish(file: Map<string, json.Value>) uses files, shell fails Denied | NotFound {
+  publishSignInRecord(ledgerPath(), `${slowOperations.jsonStringify({ kind: "map", map: file }, 2)}\n`)
+}
+
+function withTable(existing: Map<string, json.Value> | null, key: string, table: Map<string, json.Value>): Map<string, json.Value> {
+  let next: Map<string, json.Value> = new Map()
+  for (const [k, v] of existing ?? new Map()) {
+    next.set(k, v)
+  }
+  next.set("version", SIGN_IN_LEDGER_VERSION)
+  next.set(key, { kind: "map", map: table })
+  return next
+}
+
+function signInRefusalPath(family: string, home: string): string | null uses files {
+  const named = slugOf(family, 32) && family.charCodeAt(0) >= 97 && family.charCodeAt(0) <= 122 || family.startsWith("compat-") && slugOf(family.slice(7), 32)
+  return named ? paths.join(filesPath.style(), paths.join(filesPath.style(), home, ".sign-in-refusals"), `${family}.json`) : null
+}
+
+function clearSignInRefusal(family: string) uses files, shell, clock, random, screen {
+  const path = signInRefusalPath(family, settings.home() ?? ".")
+  if (path == null) {
+    return
+  }
+  let generation: Map<string, json.Value> = new Map()
+  generation.set("version", 1)
+  generation.set("generation", boardSeam.uuid())
+  try {
+    publishSignInRecord(path, `${json.stringify({ kind: "map", map: generation })}\n`)
+  } catch (e: Denied | NotFound) {
+    debugLog.logForDebugging(`[accounts] the refusal record of ${family} could not be cleared after its sign-in, so it still reads refused until a later answer succeeds: ${e}`, "warn")
+  }
+}
+
+function signInRecordRestorer(family: string): (() => void uses files, shell, clock, random, screen fails shell.NotStarted) uses files, shell {
+  const name = normaliseFamily(family)
+  const previous = name == null ? null : tableOf(readFile(), "signIns").get(name)
+  return () => {
+    if (name == null) {
+      return
+    }
+    const existing = readFile()
+    if (existing == null) {
+      return
+    }
+    const held = existing.get("signIns")
+    if (held == null || held.kind != "map") {
+      return
+    }
+    let signIns: Map<string, json.Value> = new Map()
+    for (const [k, v] of held.map) {
+      if (k != name) {
+        signIns.set(k, v)
+      }
+    }
+    if (previous != null) {
+      signIns.set(name, previous)
+    }
+    try {
+      publish(withTable(existing, "signIns", signIns))
+      noteCredentialChange()
+    } catch (e: Denied | NotFound) {
+      debugLog.logForDebugging(`[accounts] the sign-in of ${name} that was refused could not be taken out of the sign-in ledger: ${e}`, "warn")
+    }
+  }
+}
+
+function stampIn(file: Map<string, json.Value> | null, name: string): int {
+  const at = tableOf(file, "signOuts").get(name)
+  return at != null && at.kind == "int" ? at.int : 0
+}
+
+function countIn(file: Map<string, json.Value> | null, key: string, name: string): int {
+  const count = tableOf(file, key).get(name)
+  return count != null && count.kind == "int" && count.int > 0 ? count.int : 0
+}
+
+function countsSignOuts(name: string): bool {
+  return credentialEnvSpellings.familyHasSharedVariable(name) || credentialEnvSpellings.endpointHasSharedVariable(name)
+}
+
+function switchedFamilyOf(name: string): string {
+  return credentialEnvSpellings.endpointHasSharedVariable(name) ? "openai-compat" : name
+}
+
+function recordSignOut(families: string[]): bool uses files, shell, clock, random, screen {
+  const existing = readFile()
+  const records = readSignInLedger()
+  let counted: string[] = []
+  for (const family of families) {
+    const name = normaliseFamily(family)
+    if (name != null && countsSignOuts(name)) {
+      counted.push(name)
+    }
+  }
+  let withdrawn: string[] = []
+  for (const name of counted) {
+    const switched = switchedFamilyOf(name)
+    const record = records.get(switched)
+    if (!withdrawn.includes(switched) && record != null && record.kind == "operator-switch" && record.at != stampIn(existing, switched)) {
+      withdrawn.push(switched)
+    }
+  }
+  if (counted.length == 0) {
+    return false
+  }
+  let signOuts = tableOf(existing, "signOuts")
+  for (const name of withdrawn) {
+    signOuts.set(name, records.get(name)?.at ?? 0)
+  }
+  let signOutCounts = tableOf(existing, "signOutCounts")
+  for (const name of counted) {
+    signOutCounts.set(name, countIn(existing, "signOutCounts", name) + 1)
+  }
+  try {
+    publish(withTable(withTable(existing, "signOuts", signOuts), "signOutCounts", signOutCounts))
+  } catch (e: Denied | NotFound) {
+    debugLog.logForDebugging(`[accounts] the sign-out of ${counted.join(", ")} could not be recorded in the sign-in ledger, so an earlier /defaultprovider switch and a model chosen before the sign-out still stand: ${e}`, "warn")
+    return false
+  }
+  return withdrawn.length > 0
+}
+
+function recordSignOutAndAnnounce(family: string) uses files, shell, clock, random, screen {
+  if (recordSignOut([family])) {
+    noteCredentialChange()
+  }
+}
+
+function withdrawnSwitchAt(family: string): int uses files, shell {
+  const name = normaliseFamily(family)
+  return name == null ? 0 : stampIn(readFile(), name)
+}
+
+function signOutCount(family: string): int uses files, shell {
+  const name = normaliseFamily(family)
+  return name == null ? 0 : countIn(readFile(), "signOutCounts", name)
+}
+
+function defaultPickCount(family: string): int uses files, shell {
+  const name = normaliseFamily(family)
+  return name == null ? 0 : countIn(readFile(), "defaultPicks", name)
+}
+
+function recordDefaultPick(family: string) uses files, shell, clock, random, screen {
+  const name = normaliseFamily(family)
+  if (name == null || !countsSignOuts(name)) {
+    return
+  }
+  const existing = readFile()
+  let defaultPicks = tableOf(existing, "defaultPicks")
+  defaultPicks.set(name, countIn(existing, "signOutCounts", name))
+  try {
+    publish(withTable(existing, "defaultPicks", defaultPicks))
+  } catch (e: Denied | NotFound) {
+    debugLog.logForDebugging(`[accounts] the default saved with /model for ${name} could not be recorded in the sign-in ledger, so it reads as one saved before the last sign-out: ${e}`, "warn")
+  }
+}
+
+function recordSignIn(family: string, kind: string): bool uses files, shell, clock, random, screen {
+  const name = normaliseFamily(family)
+  if (name == null || !KINDS.includes(kind)) {
+    return false
+  }
+  const existing = readFile()
+  let signIns = tableOf(existing, "signIns")
+  let record: Map<string, json.Value> = new Map()
+  record.set("at", clock.now())
+  record.set("kind", kind)
+  signIns.set(name, { kind: "map", map: record })
+  try {
+    publish(withTable(existing, "signIns", signIns))
+  } catch (e: Denied | NotFound) {
+    debugLog.logForDebugging(`[accounts] the sign-in of ${name} could not be recorded in the sign-in ledger, so the default provider and the refusal clearing do not see it: ${e}`, "warn")
+    return false
+  }
+  if (kind != "operator-switch") {
+    clearSignInRefusal(name)
+  }
+  noteCredentialChange()
+  return true
+}

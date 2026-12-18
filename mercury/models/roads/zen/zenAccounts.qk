@@ -32,10 +32,17 @@ function zenApiBase(): string uses shell {
   return zenServingBase(compatRoadAccounts.apiBase("zen"))
 }
 
-function zenGoApiBase(): string {
-  return zenServingBase(ZEN_GO_API_BASE_URL)
+function zenGoApiBase(): string uses shell {
+  let base = (shell.env("MERCURY_ZEN_GO_API_BASE") ?? "").trim()
+  if (base == "") {
+    base = ZEN_GO_API_BASE_URL
+  }
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return zenServingBase(base)
 }
 
-function zenGoUsageUrl(): string {
+function zenGoUsageUrl(): string uses shell {
   return `${zenGoApiBase()}/usage`
 }

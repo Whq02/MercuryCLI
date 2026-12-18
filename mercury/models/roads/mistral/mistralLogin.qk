@@ -1,0 +1,64 @@
+function safe(message: string, key: string): string {
+  return message.split(key).join("[redacted]")
+}
+
+function storeMistralApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty Mistral API key." }
+  }
+  const listed = compatRoadCatalogue.fetchLiveWith("mistral", key)
+  let note = ""
+  if ((listed.status == 401 || listed.status == 403) && listed.models.length == 0) {
+    return { ok: false, stored: false, receipt: `Mistral refused this key (HTTP ${listed.status}) \u{2014} nothing stored; create an API key at console.mistral.ai/api-keys and paste again.` }
+  } else if (listed.models.length == 0 && listed.error != "") {
+    note = `UNVERIFIED \u{2014} the model list could not confirm the key (${safe(listed.error, key)})`
+  } else {
+    note = `${listed.models.length} chat ${listed.models.length == 1 ? "model" : "models"} listed`
+    const who = mistralUsageState.fetchMistralIdentity(key)
+    if (who.state == "confirmed") {
+      const account = who.identity.email ?? who.identity.name ?? ""
+      let scope: string[] = []
+      for (const part of [who.identity.organization ?? "", who.identity.workspace ?? ""]) {
+        if (part != "") {
+          scope.push(part)
+        }
+      }
+      if (account != "") {
+        note += ` \u{b7} ${account}${scope.length > 0 ? ` (${scope.join(" / ")})` : ""}`
+      }
+    }
+  }
+  const trouble = signin.kept("mistral", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${safe(trouble, key)}` }
+  }
+  signInLedger.recordSignIn("mistral", "api-key")
+  const ambient = compatRoadAccounts.envKey("mistral")
+  const shadow = ambient != null ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
+  return { ok: true, stored: true, receipt: `Mistral API key stored (auth-scoped, mode 600) \u{b7} ${note}. Requests draw on the plan's included monthly usage, then pay-as-you-go when it is switched on.${shadow}` }
+}
+
+function storeMistralAdminKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty Mistral Admin API key." }
+  }
+  const probe = mistralUsageState.fetchMistralLimits(key)
+  if (probe.state == "failed" && probe.failure.kind == "refused") {
+    return { ok: false, stored: false, receipt: `${mistralUsageState.mistralUsageFailureWords(probe.failure)} \u{2014} nothing stored.` }
+  }
+  const trouble = signin.kept(mistralAccounts.MISTRAL_ADMIN_SECRET, key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the Admin API key: ${safe(trouble, key)}` }
+  }
+  if (probe.state == "failed") {
+    return { ok: true, stored: true, receipt: `Mistral Admin API key stored (auth-scoped, mode 600) \u{b7} UNVERIFIED \u{2014} ${safe(mistralUsageState.mistralUsageFailureWords(probe.failure), key)}.` }
+  }
+  const limits = probe.limits
+  const spent = limits.totalUsage ?? limits.usage
+  const spentWords = spent != null ? spendSpelling.fixed(spent, 2) : "?"
+  const meter = limits.noMonthlyLimit ? `${limits.currency} ${spentWords} used this month \u{b7} no monthly limit` : `${limits.currency} ${spentWords} of ${limits.usageLimit != null ? spendSpelling.fixed(limits.usageLimit, 2) : "?"} used this month${limits.monthlyLimitReached ? " \u{b7} LIMIT REACHED" : ""}`
+  const shadow = signin.shadowOf(["MISTRAL_ADMIN_API_KEY"]) != "" ? " (MISTRAL_ADMIN_API_KEY is set and overrides this stored key.)" : ""
+  return { ok: true, stored: true, receipt: `Mistral Admin API key stored (auth-scoped, mode 600) \u{b7} ${meter}.${shadow}` }
+}

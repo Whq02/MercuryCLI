@@ -1,0 +1,21 @@
+const MISTRAL_ADMIN_SECRET = "mistral-admin"
+
+door function resolveMistralAdminApiKey(): compatRoadAccounts.ResolvedKey | null uses secrets {
+  try {
+    const key = (secrets.env("MISTRAL_ADMIN_API_KEY") ?? "").trim()
+    if (key != "") {
+      return { key, source: "env" }
+    }
+    const stored = (secrets.get(MISTRAL_ADMIN_SECRET) ?? "").trim()
+    return stored == "" ? null : { key: stored, source: "stored" }
+  } catch {
+    return null
+  }
+}
+
+function mistralKeyHeaders(key: string): Map<string, string> {
+  let headers: Map<string, string> = new Map()
+  headers.set("authorization", `Bearer ${key}`)
+  headers.set("x-api-key", key)
+  return headers
+}

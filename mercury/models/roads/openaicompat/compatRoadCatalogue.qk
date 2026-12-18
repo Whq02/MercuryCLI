@@ -23,11 +23,19 @@ door function answered(lane: string, url: string): fetchDeadline.Answered uses f
   const key = signin.credential(lane) catch {
     return { status: 0, body: "", error: "no credential attached", headers: new Map() }
   }
+  return answeredWith(lane, url, key)
+}
+
+function answeredWith(lane: string, url: string, key: string): fetchDeadline.Answered uses shell, network {
   return fetchDeadline.fetchWithProviderDeadline(lane, ROAD_FETCH_TIMEOUT_MS, "GET", url, { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
 }
 
 function fetchRoadModelsBody(lane: string, name: string, url: string): Body uses files, shell, network, secrets {
-  const got = answered(lane, url)
+  return fetchRoadModelsBodyWith(lane, name, url, null)
+}
+
+function fetchRoadModelsBodyWith(lane: string, name: string, url: string, typed: string | null): Body uses files, shell, network, secrets {
+  const got = typed == null ? answered(lane, url) : answeredWith(lane, url, typed)
   if (got.status == 0) {
     return { parsed: null, status: 0, error: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error) }
   }
@@ -111,17 +119,21 @@ type Listed = { models: Live[], tally: int, error: string, status: int, unread?:
 let lives: Map<string, Live[]> = new Map()
 
 function fetchLive(lane: string): Listed uses files, shell, network, secrets {
+  return fetchLiveWith(lane, null)
+}
+
+function fetchLiveWith(lane: string, typed: string | null): Listed uses files, shell, network, secrets {
   const line = route.lane(lane)
   const road = compatChatCallModel.road(lane)
   if (line == null || road == null) {
     return { models: [], tally: 0, error: `${lane} has no live model list`, status: 0 }
   }
   const own = road.list
-  if (own != null) {
+  if (own != null && typed == null) {
     return own()
   }
   const label = line.listLabel ?? line.label ?? lane
-  const got = fetchRoadModelsBody(lane, label, `${compatRoadAccounts.apiBase(lane)}${line.modelsPath ?? "/models"}`)
+  const got = fetchRoadModelsBodyWith(lane, label, `${compatRoadAccounts.apiBase(lane)}${line.modelsPath ?? "/models"}`, typed)
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }
   }
