@@ -216,7 +216,7 @@ src/commands/usage/usage.tsx -> mercury/commands/usage/usageCommand.qk
 src/commands/zen/zen.tsx -> mercury/commands/zen/zenCommand.qk
 src/commands/model/model.tsx -> mercury/commands/model/modelCommand.qk
 src/commands/crewmates/crewmates.tsx -> mercury/commands/crewmates/crewmatesCommand.qk
-src/commands/context/context.tsx -> mercury/commands/context/contextCommand.qk
+src/commands/context/context.tsx -> mercury/commands/context/contextCommand.qk (the counting card is an input card while a kept job counts; the chart comes back as an order to the chat loop)
 src/commands/context/ContextVisualization.tsx -> mercury/commands/context/contextCommand.qk (folded)
 src/commands/export/export.tsx -> mercury/commands/export/exportCommand.qk
 src/commands/export/transcript.ts -> mercury/commands/export/exportCommand.qk (folded: transcriptExportText)
@@ -254,3 +254,4 @@ src/commands/catalogue/immediateCommand.ts -> mercury/commands/catalogue/command
 src/commands/catalogue/useMergedCommands.ts -> not needed: the MCP prompts reach the list through commands.qk
 src/commands/verbs/setupTokenAndHealth.tsx -> mercury/commands/verbs/setupTokenAndHealth.qk (healthHandler: `health` on a terminal opens the card, the /health card's rows, keys, r and d; auth mint's setupTokenHandler waits for SignInFlow's setup-token mode, o-signin's, and says so in auth.qk)
 src/commands/context/ContextSuggestions.tsx -> mercury/commands/context/ContextSuggestions.qk
+src/commands/context/contextHeadless.ts -> mercury/commands/context/contextHeadless.qk (the inspection plan applies the session's own result budget with an unbounded ceiling, as the next request would, so no "contentReplacementState absent" line: this lane holds that state)

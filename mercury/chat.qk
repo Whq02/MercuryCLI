@@ -603,6 +603,12 @@ door function regained() uses screen {
   }
 }
 
+door function orderDue(order: string) {
+  if (app != null) {
+    app.state.order = order
+  }
+}
+
 door function hopDue(order: string) {
   if (app != null) {
     app.state.order = order

@@ -37,9 +37,9 @@ function offered(chatting: chat.Chatting): dialog.Request uses shell, random, fi
   return briefed(chatting.selector, "")
 }
 
-function offeredParts(chatting: chat.Chatting): Offered uses shell, random, files, clock, network, screen, secrets {
+function offeredParts(selector: string): Offered uses shell, random, files, clock, network, screen, secrets {
   const entry = lineage.page()
-  const request = bare(chatting.selector)
+  const request = bare(selector)
   const parts = composition(request, entry == "" ? null : entry, "")
   return { request: { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(parts.effective, parts.context, request.model) }, effective: parts.effective, context: parts.context }
 }
