@@ -237,16 +237,8 @@ function getProcessStartToken(pid: int): string | null uses shell {
 }
 
 function processAlive(pid: int | null, startToken: string | null): bool uses shell {
-  if (pid == null || pid <= 0) {
+  if (pid == null || pid <= 0 || !shell.alive(pid)) {
     return false
-  }
-  try {
-    const probe = shell.run(`kill -0 ${pid}`, { timeout: 2000 })
-    if (probe.code != 0 && !probe.stderr.includes("not permitted")) {
-      return false
-    }
-  } catch (e: shell.TimedOut | shell.NotStarted) {
-    return true
   }
   if (startToken != null) {
     const current = getProcessStartToken(pid)
@@ -579,7 +571,6 @@ function frameOf(spec: serviceContracts.ServiceSpec, command: string, args: stri
     }
   }
   lines.push(`command -v ${shellQuote.quoteOne(command)} >/dev/null 2>&1 || exit 127`)
-  lines.push("echo $$")
   lines.push(`exec ${shellQuote.quote([command, ...args])} >>${shellQuote.quoteOne(logFile)} 2>&1`)
   return lines.join("\n")
 }
@@ -596,31 +587,12 @@ function watched(key: string, frame: string): int uses files, shell, clock {
     unstarted(key)
     return 0
   }
-  let said = ""
-  let code = -1
-  let pid = 0
-  while (pid == 0 && code == -1) {
-    try {
-      const seen = shell.read(handle, 1000)
-      said += seen.stdout
-      code = seen.code
-      const nl = said.indexOf("\n")
-      if (nl >= 0) {
-        pid = int(said.slice(0, nl).trim()) ?? 0
-        if (pid == 0) {
-          code = 1
-        }
-      }
-    } catch (e: shell.TimedOut) {
-    } catch (e: shell.Closed) {
-      code = 1
-    }
-  }
+  const pid = shell.pid(handle)
   if (pid == 0) {
     unstarted(key)
-    shell.stop(handle)
     return 0
   }
+  let code = -1
   spawned(key, pid)
   let open = true
   while (code == -1) {
@@ -676,9 +648,6 @@ function startService(spec: serviceContracts.ServiceSpec, sessionId: string, own
   if (existing != null && (existing.state == "starting" || existing.state == "ready" || existing.state == "running" || existing.state == "stopping")) {
     return { record: null, error: `service '${spec.name}' is already ${existing.state} (pid ${existing.pid == null ? "undefined" : `${existing.pid}`}) — stop or restart it instead` }
   }
-  if (spec.lifecycle == "project") {
-    return { record: null, error: `service '${spec.name}': lifecycle 'project' is not built here yet: a service that outlives this session waits on a child that outlives quicksilver` }
-  }
   const dir = servicesDir(project)
   tools.parents(dir)
   const logFile = logPath(project, spec.name)
@@ -703,18 +672,26 @@ function startService(spec: serviceContracts.ServiceSpec, sessionId: string, own
     args = hosted.args
   }
   const key = childKey(project, spec.name)
-  enrol(key, sessionId, owner ?? "", false)
-  launch(key, frameOf(spec, command, args, logFile))
   let pid = 0
-  while (pid == 0) {
-    const c = child(key)
-    if (c == null || c.failed) {
-      forget(key)
+  if (spec.lifecycle == "project") {
+    try {
+      pid = shell.detach(frameOf(spec, command, args, logFile))
+    } catch (e: shell.NotStarted) {
       return { record: null, error: "spawn produced no pid" }
     }
-    pid = c.pid
-    if (pid == 0) {
-      clock.sleep(2)
+  } else {
+    enrol(key, sessionId, owner ?? "", false)
+    launch(key, frameOf(spec, command, args, logFile))
+    while (pid == 0) {
+      const c = child(key)
+      if (c == null || c.failed) {
+        forget(key)
+        return { record: null, error: "spawn produced no pid" }
+      }
+      pid = c.pid
+      if (pid == 0) {
+        clock.sleep(2)
+      }
     }
   }
   const startedAt = clock.now()
@@ -739,8 +716,10 @@ function startService(spec: serviceContracts.ServiceSpec, sessionId: string, own
   if (owner != null && spec.lifecycle == "session") {
     own(key, { cwd: project, name: spec.name, owner })
   }
-  stamped(key, startedAt)
-  settleExit(project, spec, sessionId, owner, key, startedAt)
+  if (spec.lifecycle != "project") {
+    stamped(key, startedAt)
+    settleExit(project, spec, sessionId, owner, key, startedAt)
+  }
   return { record, error: "" }
 }
 
@@ -812,10 +791,7 @@ function decideServiceStrike(pid: int | null, startToken: string | null, current
 }
 
 function signalPid(pid: int, signal: string) uses shell {
-  try {
-    shell.run(`kill -${signal} ${pid}`, { timeout: 2000 })
-  } catch (e: shell.TimedOut | shell.NotStarted) {
-  }
+  shell.signal(pid, signal)
 }
 
 function endProcessTree(cwd: string, name: string, pid: int) uses shell {
