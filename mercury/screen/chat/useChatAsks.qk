@@ -84,11 +84,12 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
   const shell = ask.toolName == "Bash" || ask.toolName == "Monitor"
   const command = wirecore.text(projected.input, "command")
   const described = projected.description ?? wirecore.text(projected.input, "description")
+  const file = shell ? null : FilePermissionDialog.factsForName(ask.toolName, projected.input)
   return {
     id: ask.id,
     source: "session",
     toolName: ask.toolName,
-    kind: shell ? "shell" : "fallback",
+    kind: shell ? "shell" : file != null ? "file" : "fallback",
     title: ask.toolName == "Bash" ? "Bash command" : ask.toolName == "Monitor" ? "Monitor command" : "Tool use",
     text: shell ? command : `${ask.toolName}(${json.stringify(projected.input)})`,
     description: described,
@@ -97,6 +98,7 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
     reason: projected.decisionReason ?? "",
     alwaysName: shell ? "" : ask.toolName,
     input: projected.input,
-    shell: shell ? PermissionRequest.shellFacts(command, projected.suggestions ?? [], wirecore.text(projected.decisionReasonDetail, "type"), filesCwd.getOriginalCwd()) : null
+    shell: shell ? PermissionRequest.shellFacts(command, projected.suggestions ?? [], wirecore.text(projected.decisionReasonDetail, "type"), filesCwd.getOriginalCwd()) : null,
+    file
   }
 }

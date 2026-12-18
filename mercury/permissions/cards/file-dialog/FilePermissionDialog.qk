@@ -1,0 +1,116 @@
+type FileBody = { kind: "write" | "lines" | "edit" | "text" | "warning", path: string, hunks: diff.StructuredPatchHunk[], lines: string[], text: string }
+
+type FileFacts = { operation: string, title: string, subtitle: string, question: string, body: FileBody, session: permissionOptions.SessionOption | null, symlink: string }
+
+const FOOTER_KEYS = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} confirm \u{b7} esc cancel"
+const FRAME_COLUMNS = 2
+
+function basename(path: string): string {
+  const cut = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  return cut < 0 ? path : path.slice(cut + 1)
+}
+
+function question(words: string): string {
+  return style.paint(words, { ...style.plain(), bold: true })
+}
+
+function relativeSubtitle(path: string): string uses files, shell {
+  return paths.relative(filesPath.style(), filesCwd.getCwd(""), path) ?? path
+}
+
+function symlinkLine(path: string): string uses files, shell {
+  if (path == "" || target.isRemotePath(path)) {
+    return ""
+  }
+  const expanded = filesPath.expandPath(path, filesCwd.getCwd(""))
+  const stat = files.lstat(expanded) catch {
+    return ""
+  }
+  if (stat.kind != "link") {
+    return ""
+  }
+  const resolved = files.realpath(expanded) catch {
+    return ""
+  }
+  const rel = paths.relative(filesPath.style(), filesCwd.getCwd(""), resolved) ?? ".."
+  return rel.startsWith("..") ? `This operation will modify ${resolved} \u{2014} outside the working directory via a symlink` : `Symlink target: ${resolved}`
+}
+
+function facts(path: string, operation: string, title: string, subtitle: string, asked: string, body: FileBody): FileFacts uses files, shell {
+  return { operation, title, subtitle, question: asked, body, session: permissionOptions.buildSessionOption(path, operation), symlink: symlinkLine(path) }
+}
+
+function factsFor(t: tool.Tool, given: json.Value, seat: string): FileFacts | null uses files, shell, clock, random, screen {
+  if (t.name == "Write") {
+    return FileWritePermissionRequest.writeFacts(given)
+  }
+  if (t.name == "Edit") {
+    return FileEditPermissionRequest.editFacts(given)
+  }
+  if (t.name != "Read" && t.name != "Glob" && t.name != "Grep") {
+    return null
+  }
+  return FilesystemPermissionRequest.filesystemFacts(t, given, seat)
+}
+
+function factsForName(name: string, given: json.Value): FileFacts | null uses files, shell {
+  if (name == "Write") {
+    return FileWritePermissionRequest.writeFacts(given)
+  }
+  return name == "Edit" ? FileEditPermissionRequest.editFacts(given) : null
+}
+
+function options(file: FileFacts): PermissionPrompt.Option[] {
+  let list: PermissionPrompt.Option[] = [{ value: "yes", label: "Yes", feedback: "accept" }]
+  const session = file.session
+  if (session != null) {
+    list.push({ value: "yes-session", label: session.label, feedback: "" })
+  }
+  list.push({ value: "no", label: PermissionRequest.NO_LABEL, feedback: "reject" })
+  return list
+}
+
+function canCycle(s: PermissionPrompt.State): bool {
+  return !s.acceptInputMode && !s.rejectInputMode
+}
+
+function footer(s: PermissionPrompt.State, choices: PermissionPrompt.Option[]): string {
+  return PermissionPrompt.canAmend(s, choices) ? `${FOOTER_KEYS} \u{b7} tab amend` : FOOTER_KEYS
+}
+
+function bodyRows(file: FileFacts, columns: int, termRows: int, expanded: bool): string[] {
+  const theme = useMercuryTokens.theme()
+  const body = file.body
+  const budget: int | null = expanded ? null : consentBodyBudget.consentBodyBudget(termRows)
+  const width = consentBodyBudget.consentContentWidth(columns)
+  if (body.kind == "edit") {
+    return EditDiff.EditDiff(theme, body.path, { hunks: body.hunks, firstLine: null }, width, columns, budget)
+  }
+  if (body.kind == "write" || body.kind == "lines") {
+    return FileWritePermissionRequest.WriteDiff(theme, body, max(1, width - FRAME_COLUMNS), budget)
+  }
+  if (body.kind == "warning") {
+    return wrap.lines(body.text, max(1, PermissionDialog.contentWidth(columns))).map(row => color.paint(row, theme.warning))
+  }
+  return PermissionRequest.ConsentBodyText(body.text, "", PermissionDialog.contentWidth(columns), termRows)
+}
+
+function FilePermissionDialog(file: FileFacts, prompt: PermissionPrompt.State, crewmate: string, queue: [int, int] | null, mode: permissionMode.PermissionMode | null, expanded: bool, columns: int, termRows: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const t = useMercuryTokens.tokens()
+  const width = PermissionDialog.contentWidth(columns)
+  const choices = options(file)
+  let rows = bodyRows(file, columns, termRows, expanded)
+  if (file.symlink != "") {
+    for (const row of wrap.lines(file.symlink, width)) {
+      rows.push(color.paint(row, theme.warning))
+    }
+  }
+  for (const row of wrap.lines(file.question, width)) {
+    rows.push(row)
+  }
+  for (const row of PermissionPrompt.rows(prompt, choices, width, t)) {
+    rows.push(row)
+  }
+  return [...PermissionDialog.PermissionDialog(file.title, file.subtitle, crewmate, queue, mode, rows, columns), "", color.paint(footer(prompt, choices), theme.subtle)]
+}

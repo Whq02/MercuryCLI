@@ -2,7 +2,7 @@ type Ask = {
   id: string,
   source: "local" | "session",
   toolName: string,
-  kind: "shell" | "fallback",
+  kind: "shell" | "file" | "fallback",
   title: string,
   text: string,
   description: string,
@@ -11,7 +11,8 @@ type Ask = {
   reason: string,
   alwaysName: string,
   input?: json.Value,
-  shell?: ShellFacts
+  shell?: ShellFacts,
+  file?: FilePermissionDialog.FileFacts
 }
 
 type ShellFacts = { suggestions: permissions.PermissionUpdate[], suggestLabel: string, reasonType: string, warning: string }
@@ -22,12 +23,10 @@ type Seed = { prefix: string | null, hadWildcard: bool }
 
 type Answered = { id: string, source: "local" | "session", answer: Answer }
 
-type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null }
+type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool }
 
 type Pressed = { state: State, answer: Answer | null, edit?: string }
 
-const CONSENT_CHROME_ROWS = 21
-const CONSENT_BODY_MIN_ROWS = 6
 const NO_LABEL = "No, and tell Mercury what to do differently (esc)"
 
 const SHELL_TOOL_NAME = "Bash"
@@ -83,24 +82,24 @@ function editableCanRepresent(suggestions: permissions.PermissionUpdate[]): bool
 
 function start(ask: Ask): State {
   if (ask.toolName == QuestionPermissionRequest.ASK_USER_QUESTION) {
-    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start() }
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start(), expanded: false }
   }
   const facts = ask.shell
   if (facts == null || facts.suggestions.length == 0) {
-    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null }
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null, expanded: false }
   }
   const seed = seedEditablePrefix(ask.text, facts.suggestions, facts.reasonType)
   const prefix = seed.prefix
   const canEdit = prefix != null && editableCanRepresent(facts.suggestions) && (facts.reasonType != "subcommandResults" || suggestedBashRuleContents(facts.suggestions).length <= 1)
-  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null }
-}
-
-function consentBodyBudget(termRows: int): int {
-  return max(CONSENT_BODY_MIN_ROWS, termRows - CONSENT_CHROME_ROWS)
+  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null, expanded: false }
 }
 
 function options(s: State): PermissionPrompt.Option[] {
   const ask = s.ask
+  const file = ask.file
+  if (file != null) {
+    return FilePermissionDialog.options(file)
+  }
   const facts = ask.shell
   let list: PermissionPrompt.Option[] = [{ value: "yes", label: "Yes", feedback: "accept" }]
   if (facts != null && s.canEdit) {
@@ -129,12 +128,22 @@ function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
     const out = QuestionPermissionRequest.press(question, key, mode, columns)
     return { state: { ...s, question: out.state }, answer: out.answer, edit: out.edit }
   }
+  if (key.name == "text" && key.ctrl && key.text == "f" && !key.alt) {
+    return { state: { ...s, expanded: !s.expanded }, answer: null }
+  }
+  const file = s.ask.file
+  const session = file?.session
+  if (key.name == "tab" && key.shift && session != null && FilePermissionDialog.canCycle(s.prompt)) {
+    return { state: s, answer: { outcome: "allow", feedback: "", rules: session.rules } }
+  }
   const pressed = PermissionPrompt.press(s.prompt, options(s), key, "no", PermissionDialog.contentWidth(columns))
   const next: State = { ...s, prompt: pressed.state }
   const facts = s.ask.shell
   switch (pressed.chosen) {
     case "":
       return { state: next, answer: null }
+    case "yes-session":
+      return { state: next, answer: { outcome: "allow", feedback: "", rules: session == null ? [] : session.rules } }
     case "yes":
       return { state: next, answer: { outcome: "allow", feedback: pressed.feedback } }
     case "yes-apply-suggestions":
@@ -149,7 +158,7 @@ function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
 }
 
 function ConsentBodyText(text: string, tail: string, width: int, termRows: int): string[] {
-  let budget = consentBodyBudget(termRows)
+  let budget = consentBodyBudget.consentBodyBudget(termRows)
   const lines = text.split("\n")
   let out: string[] = []
   let hidden = 0
@@ -192,12 +201,16 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
   }
   const t = useMercuryTokens.tokens()
   const ask = s.ask
+  const file = ask.file
+  if (file != null) {
+    return FilePermissionDialog.FilePermissionDialog(file, s.prompt, ask.crewmate, queue, mode, s.expanded, columns, termRows)
+  }
   const width = PermissionDialog.contentWidth(columns)
   const choices = options(s)
   const reason: string[] = ask.reason == "" ? [] : wrap.lines(ask.reason, width)
   if (ask.kind == "shell") {
     const body = [
-      ...ConsentBodyText(ask.text, " (the whole command runs)", width, termRows),
+      ...ConsentBodyText(ask.text, " (the whole command runs)", width, s.expanded ? 100000 : termRows),
       ...dimmed(ask.description, width),
       ...dimmed(ask.folder == "" ? "" : `in ${ask.folder}`, width),
       ...(ask.shell == null || ask.shell.warning == "" ? [] : wrap.lines(ask.shell.warning, width).map(row => color.paint(row, useMercuryTokens.theme().warning))),
@@ -208,6 +221,6 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
     return [...PermissionDialog.PermissionDialog(ask.title, "", ask.crewmate, queue, mode, body, columns), "", color.paint(`esc cancel${PermissionPrompt.canAmend(s.prompt, choices) ? " \u{b7} tab amend" : ""}`, useMercuryTokens.theme().subtle)]
   }
   const described = ask.description.split("\n").slice(0, 3).join("\n")
-  const body = [...ConsentBodyText(ask.text, "", width, termRows), ...dimmed(described, width), ...reason, ...PermissionPrompt.PermissionPrompt(PermissionPrompt.QUESTION, s.prompt, choices, width, t)]
+  const body = [...ConsentBodyText(ask.text, "", width, s.expanded ? 100000 : termRows), ...dimmed(described, width), ...reason, ...PermissionPrompt.PermissionPrompt(PermissionPrompt.QUESTION, s.prompt, choices, width, t)]
   return PermissionDialog.PermissionDialog(ask.title, "", ask.crewmate, queue, mode, body, columns)
 }

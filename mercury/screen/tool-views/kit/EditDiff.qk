@@ -1,0 +1,67 @@
+const FRAME_COLUMNS = 4
+const CHUNK_SIZE = 8192
+const MAX_READ_BYTES = 10485760
+
+type LoadedDiff = { hunks: diff.StructuredPatchHunk[], firstLine: string | null }
+
+function basename(path: string): string {
+  const cut = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  return cut < 0 ? path : path.slice(cut + 1)
+}
+
+function diffToolInputs(filePath: string, edits: editMatching.FileEdit[]): LoadedDiff {
+  const base = edits.map(edit => edit.old_string).join("\n")
+  const patched = editMatching.getPatchForEdits(filePath, base, edits) catch {
+    return { hunks: [], firstLine: null }
+  }
+  return { hunks: patched.patch, firstLine: null }
+}
+
+function loadDiff(filePath: string, edits: editMatching.FileEdit[]): LoadedDiff uses files, shell {
+  if (edits.length == 0) {
+    return { hunks: [], firstLine: null }
+  }
+  if (edits.length == 1 && edits[0].old_string.length >= CHUNK_SIZE) {
+    return diffToolInputs(filePath, edits)
+  }
+  const content = files.read(filePath) catch {
+    return diffToolInputs(filePath, edits)
+  }
+  if (content.length > MAX_READ_BYTES) {
+    return diffToolInputs(filePath, edits)
+  }
+  const text = content.split("\r\n").join("\n")
+  const patched = editMatching.getPatchForEdits(filePath, text, edits) catch {
+    return diffToolInputs(filePath, edits)
+  }
+  return { hunks: patched.patch, firstLine: text.length > 0 ? text.split("\n")[0] : null }
+}
+
+function EditDiff(theme: themeTheme.Theme, filePath: string, loaded: LoadedDiff, availableWidth: int, columns: int, budget: int | null): string[] {
+  const framed = columns > 80
+  const outerWidth = max(1, availableWidth)
+  const innerWidth = max(1, framed ? outerWidth - FRAME_COLUMNS : outerWidth)
+  const name = basename(filePath)
+  if (loaded.hunks.length == 0) {
+    return [ThemedText.dimColor(`${name}: no visible change`)]
+  }
+  const bounded = consentBodyBudget.boundHunks(loaded.hunks, consentBodyBudget.diffPaintWidth(innerWidth, loaded.hunks), budget)
+  let body = StructuredDiffList.StructuredDiffList(theme, bounded.hunks, false, innerWidth)
+  if (bounded.hiddenLines > 0) {
+    body.push(ThemedText.dimColor(`\u{2026} +${bounded.hiddenLines} more line${bounded.hiddenLines == 1 ? "" : "s"} \u{b7} ctrl+f expands \u{b7} the whole edit applies`))
+  }
+  if (budget == null) {
+    body.push(ThemedText.dimColor("ctrl+f collapses the preview"))
+  }
+  if (!framed) {
+    const rule = ThemedText.dimColor(repeat("\u{254c}", outerWidth).join(""))
+    return [rule, ...body, rule]
+  }
+  const edge = ThemedText.dim()
+  let rows = [style.paint(`\u{256d}${repeat("\u{2500}", max(0, outerWidth - 2)).join("")}\u{256e}`, edge)]
+  for (const row of [style.paint(name, { ...style.plain(), bold: true }), ...body]) {
+    rows.push(`${style.paint("\u{2502}", edge)} ${compositor.fit(row, innerWidth)} ${style.paint("\u{2502}", edge)}`)
+  }
+  rows.push(style.paint(`\u{2570}${repeat("\u{2500}", max(0, outerWidth - 2)).join("")}\u{256f}`, edge))
+  return rows
+}

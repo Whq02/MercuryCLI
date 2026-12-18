@@ -104,3 +104,13 @@ src/permissions/cards/ask-user-question/SubmitQuestionsView.tsx -> mercury/permi
 src/permissions/cards/ask-user-question/PreviewQuestionView.tsx -> mercury/permissions/cards/ask-user-question/PreviewQuestionView.qk
 src/permissions/cards/ask-user-question/previewQuestionBody.tsx -> mercury/permissions/cards/ask-user-question/PreviewQuestionView.qk (folded)
 src/permissions/cards/ask-user-question/PreviewBox.tsx -> mercury/permissions/cards/ask-user-question/PreviewBox.qk
+src/permissions/cards/consentBodyBudget.ts -> mercury/permissions/cards/consentBodyBudget.qk
+src/permissions/cards/file-dialog/FilePermissionDialog.tsx -> mercury/permissions/cards/file-dialog/FilePermissionDialog.qk (the card's facts are read when the ask is made; pgup/pgdn do nothing here, as the card does not scroll)
+src/permissions/cards/file-dialog/permissionOptions.tsx -> mercury/permissions/cards/file-dialog/permissionOptions.qk
+src/permissions/cards/file-dialog/useFilePermissionDialog.ts -> mercury/permissions/cards/PermissionRequest.qk (folded: the options, shift+tab and the answers)
+src/permissions/cards/file-dialog/filePermissionHandlers.ts -> mercury/permissions/cards/PermissionRequest.qk (folded)
+src/permissions/cards/file-write/FileWritePermissionRequest.tsx -> mercury/permissions/cards/file-write/FileWritePermissionRequest.qk (a SQLite row's write and delete cards and a remote file's last read wait; new files show without syntax colours, which wait for screen/highlighted-code)
+src/permissions/cards/file-write/WriteDiff.tsx -> mercury/permissions/cards/file-write/FileWritePermissionRequest.qk (folded)
+src/permissions/cards/file-edit/FileEditPermissionRequest.tsx -> mercury/permissions/cards/file-edit/FileEditPermissionRequest.qk (a remote file's preview from its last read waits)
+src/permissions/cards/ConsentFileEditDiff.tsx -> mercury/permissions/cards/file-dialog/FilePermissionDialog.qk (folded)
+src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx -> mercury/permissions/cards/filesystem/FilesystemPermissionRequest.qk
