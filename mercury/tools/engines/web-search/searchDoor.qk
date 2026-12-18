@@ -97,8 +97,8 @@ function resolveSearchDoorPlan(reads: SearchDoorReads, query: string): SearchDoo
   return { doors, closed, override: parsed }
 }
 
-function liveSearchDoorReads(mainModel: string | null): SearchDoorReads uses files, shell, secrets {
-  return { braveKey: brave.resolveBraveSearchApiKey(), tavilyKey: tavily.resolveTavilyApiKey(), perplexity: null, backendOverride: flagRegistry.flagEnv("MERCURY_SEARCH_BACKEND"), keylessAllowed: searchSetting.duckduckgoScrapingEnabled(), metasearchInstances: searxngInstances.liveSearxngInstances().instances.length, mainModel }
+function liveSearchDoorReads(mainModel: string | null): SearchDoorReads uses files, shell, clock, secrets {
+  return { braveKey: brave.resolveBraveSearchApiKey(), tavilyKey: tavily.resolveTavilyApiKey(), perplexity: slotFeed.signInFeedStands("perplexity"), backendOverride: flagRegistry.flagEnv("MERCURY_SEARCH_BACKEND"), keylessAllowed: searchSetting.duckduckgoScrapingEnabled(), metasearchInstances: searxngInstances.liveSearxngInstances().instances.length, mainModel }
 }
 
 function searchDoorLabel(d: SearchDoor): string {
@@ -129,7 +129,7 @@ function describeSearchDoorPlan(plan: SearchDoorPlan): string {
   return `${walk}${pinned}${closed}`
 }
 
-function searchDoorFact(mainModel: string): string uses files, shell, secrets {
+function searchDoorFact(mainModel: string): string uses files, shell, clock, secrets {
   const configured = searxngInstances.liveSearxngInstances()
   const error = configured.error
   const metasearch = error != null ? ` · ${error}` : configured.instances.length > 0 ? ` · ${configured.instances.length} metasearch instance(s) configured` : ""
@@ -149,7 +149,7 @@ function openDoor(d: SearchDoor, request: searchContract.SearchRequest, target: 
       if (d.backend == "tavily") {
         return tavily.tavilySearch(request)
       }
-      return searchContract.searchFailure("no-backend", "perplexity", "not built yet — waits for models/sign-in/slot/feed (the Perplexity sign-in feed)")
+      return perplexity.perplexitySearch(request)
     case "official": {
       const source = d.official
       return source == null ? searchContract.searchFailure("no-backend", "none", "") : officialSearch.officialSearch(source, d.words, request)

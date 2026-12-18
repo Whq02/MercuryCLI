@@ -1,0 +1,332 @@
+const ASK_URL = "https://www.perplexity.ai/rest/sse/perplexity_ask"
+const SEARCH_URL = "https://api.perplexity.ai/search"
+const APP_VERSION = "2.18"
+const APP_USER_AGENT = "Perplexity/641 CFNetwork/1568 Darwin/25.2.0"
+const SEARCH_MAX_RESULTS = 20
+const SEARCH_DEADLINE_MS = 15000
+const ASK_DEADLINE_MS = 90000
+const PACING: searchPacing.SearchRatePolicy = { intervalMs: 20, why: "https://docs.perplexity.ai/docs/search/overview \u{2014} \"The rate limit is 50 query units per second at every usage tier\"; the signed-in ask publishes no rate, so it keeps the same pace." }
+
+function mapOf(value: json.Value): Map<string, json.Value> {
+  return value != null && value.kind == "map" ? value.map : new Map()
+}
+
+function listOf(value: json.Value): json.Value[] {
+  return value != null && value.kind == "list" ? value.list : []
+}
+
+function textOf(value: json.Value): string | null {
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function doorWords(): string {
+  return slotWords.signInDoor("perplexity")
+}
+
+function mergeBlocks(existing: json.Value[], incoming: json.Value[]): json.Value[] {
+  let byUse: Map<string, Map<string, json.Value>> = new Map()
+  for (const block of existing) {
+    const use = textOf(mapOf(block).get("intended_usage"))
+    if (use != null && use != "") {
+      byUse.set(use, mapOf(block))
+    }
+  }
+  for (const block of incoming) {
+    const given = mapOf(block)
+    const use = textOf(given.get("intended_usage"))
+    if (use == null || use == "") {
+      continue
+    }
+    let next = byUse.get(use) ?? new Map()
+    for (const [name, value] of given) {
+      next.set(name, value)
+    }
+    const markdown = given.get("markdown_block")
+    if (markdown != null) {
+      const before = mapOf(byUse.get(use)?.get("markdown_block"))
+      let joined = before
+      for (const [name, value] of mapOf(markdown)) {
+        joined.set(name, value)
+      }
+      const chunks = listOf(mapOf(markdown).get("chunks"))
+      if (chunks.length > 0) {
+        const at = mapOf(markdown).get("chunk_starting_offset")
+        const offset = at != null && at.kind == "int" ? at.int : 0
+        joined.set("chunks", { kind: "list", list: offset == 0 ? chunks : listOf(before.get("chunks")).slice(0, offset).concat(chunks) })
+      }
+      next.set("markdown_block", { kind: "map", map: joined })
+    }
+    byUse.set(use, next)
+  }
+  let out: json.Value[] = []
+  for (const block of byUse.values()) {
+    out.push({ kind: "map", map: block })
+  }
+  return out
+}
+
+function merged(existing: Map<string, json.Value>, incoming: Map<string, json.Value>): Map<string, json.Value> {
+  let next = existing
+  for (const [name, value] of incoming) {
+    next.set(name, value)
+  }
+  const blocks = listOf(incoming.get("blocks"))
+  next.set("blocks", { kind: "list", list: blocks.length > 0 ? mergeBlocks(listOf(existing.get("blocks")), blocks) : listOf(existing.get("blocks")) })
+  if (next.get("sources_list") == null && existing.get("sources_list") != null) {
+    next.set("sources_list", existing.get("sources_list"))
+  }
+  return next
+}
+
+function answerOf(snapshot: Map<string, json.Value>): string {
+  const blocks = listOf(snapshot.get("blocks"))
+  let markdown: Map<string, json.Value> | null = null
+  for (const block of blocks) {
+    const use = textOf(mapOf(block).get("intended_usage")) ?? ""
+    if (markdown == null && use.includes("markdown") && mapOf(block).get("markdown_block") != null) {
+      markdown = mapOf(mapOf(block).get("markdown_block"))
+    }
+  }
+  for (const block of blocks) {
+    if (markdown == null && textOf(mapOf(block).get("intended_usage")) == "ask_text" && mapOf(block).get("markdown_block") != null) {
+      markdown = mapOf(mapOf(block).get("markdown_block"))
+    }
+  }
+  if (markdown == null) {
+    return ""
+  }
+  const chunks = listOf(markdown.get("chunks"))
+  if (chunks.length > 0) {
+    return chunks.map(chunk => textOf(chunk) ?? "").join("")
+  }
+  return textOf(markdown.get("answer")) ?? ""
+}
+
+function hitsOf(snapshot: Map<string, json.Value>): searchContract.SearchHit[] {
+  let results: json.Value[] = []
+  for (const block of listOf(snapshot.get("blocks"))) {
+    if (results.length == 0 && textOf(mapOf(block).get("intended_usage")) == "web_results") {
+      results = listOf(mapOf(mapOf(block).get("web_result_block")).get("web_results"))
+    }
+  }
+  let hits: searchContract.SearchHit[] = []
+  for (const result of results) {
+    hits.push({ title: textOf(mapOf(result).get("name")) ?? "", url: textOf(mapOf(result).get("url")) ?? "", snippet: textOf(mapOf(result).get("snippet")) ?? "", source_type: "perplexity" })
+  }
+  if (results.length == 0) {
+    for (const source of listOf(snapshot.get("sources_list"))) {
+      hits.push({ title: textOf(mapOf(source).get("title")) ?? "", url: textOf(mapOf(source).get("url")) ?? "", snippet: textOf(mapOf(source).get("snippet")) ?? "", source_type: "perplexity" })
+    }
+  }
+  return hits.filter(hit => hit.url != "")
+}
+
+function events(text: string): Map<string, json.Value>[] {
+  let out: Map<string, json.Value>[] = []
+  for (const frame of text.split("\n\n").join("\r\n\r\n").split("\r\n\r\n")) {
+    let data: string[] = []
+    for (const line of frame.split("\n")) {
+      const bare = line.endsWith("\r") ? line.slice(0, line.length - 1) : line
+      if (bare.startsWith("data:")) {
+        data.push(bare.slice(5).startsWith(" ") ? bare.slice(6) : bare.slice(5))
+      }
+    }
+    const joined = data.join("\n")
+    if (joined == "" || joined == "[DONE]") {
+      continue
+    }
+    const value = json.parse(joined) catch {
+      continue
+    }
+    if (value != null && value.kind == "map") {
+      out.push(value.map)
+    }
+  }
+  return out
+}
+
+function domainFilter(request: searchContract.SearchRequest): string[] {
+  const allowed = searchContract.nonBlank(request.allowedDomains ?? [])
+  const blocked = searchContract.nonBlank(request.blockedDomains ?? [])
+  const filter = allowed.length > 0 ? allowed : blocked.map(domain => `-${domain}`)
+  return filter.slice(0, 200)
+}
+
+function listed(words: string[]): json.Value {
+  let items: json.Value[] = []
+  for (const word of words) {
+    items.push(word)
+  }
+  return { kind: "list", list: items }
+}
+
+function searchWithKey(request: searchContract.SearchRequest, feed: slotFeed.Feed): searchContract.SearchOutcome uses network, clock, random {
+  const filter = domainFilter(request)
+  let body: Map<string, json.Value> = { query: request.query.trim(), max_results: math.min(SEARCH_MAX_RESULTS, math.max(1, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS)) }
+  if (filter.length > 0) {
+    body.set("search_domain_filter", listed(filter))
+  }
+  const response = slotFeed.feedFetch(feed, "POST", SEARCH_URL, { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${feed.login.accessToken}` }, json.stringify({ kind: "map", map: body }), SEARCH_DEADLINE_MS)
+  if (response.status == 0) {
+    return searchContract.searchFailure("network", "perplexity", slotScrub.clean(response.error))
+  }
+  const wait = searchPacing.serverSearchWaitMs(response.headers, clock.now())
+  if (wait > 0 || response.status == 429) {
+    searchPacing.noteRateLimited("perplexity", wait)
+  }
+  if (response.status == 401 || response.status == 403) {
+    return searchContract.searchFailure("key-refused", "perplexity", `HTTP ${response.status} \u{2014} Perplexity refused PERPLEXITY_API_KEY; make a key in Perplexity's API Console and set it again`)
+  }
+  if (response.status == 429) {
+    return searchContract.searchFailure("rate-limited", "perplexity", "HTTP 429 \u{2014} Perplexity's Search API is past its rate")
+  }
+  if (response.status >= 500) {
+    return searchContract.searchFailure("network", "perplexity", `HTTP ${response.status}`)
+  }
+  const parsed = json.parse(response.body) catch (e: json.BadJson) {
+    return searchContract.searchFailure("parse-failed", "perplexity", `the body is not JSON (${e.at})`)
+  }
+  if (response.status != 200) {
+    const message = textOf(mapOf(mapOf(parsed).get("error")).get("message"))
+    return searchContract.searchFailure("provider-refused", "perplexity", slotScrub.clean(`HTTP ${response.status}${message != null ? ` \u{2014} ${message}` : ""}`))
+  }
+  const results = mapOf(parsed).get("results")
+  if (results == null || results.kind != "list") {
+    return searchContract.searchFailure("parse-failed", "perplexity", "no results array in the body")
+  }
+  let hits: searchContract.SearchHit[] = []
+  for (const row of results.list) {
+    const url = textOf(mapOf(row).get("url"))
+    const title = textOf(mapOf(row).get("title"))
+    if (url != null && title != null) {
+      hits.push({ title, url, snippet: textOf(mapOf(row).get("snippet")) ?? "", source_type: "perplexity" })
+    }
+  }
+  return searchContract.searchSuccess("perplexity", "keyed", searchContract.normaliseHits(searchContract.filterHitsByDomain(hits, request.allowedDomains ?? [], request.blockedDomains ?? []), request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)
+}
+
+function uuid(): string uses random {
+  const digits = "0123456789abcdef"
+  const bytes = random.bytes(16)
+  let out = ""
+  for (let i = 0; i < 16; i += 1) {
+    const b = i == 6 ? (bytes[i] & 15) | 64 : i == 8 ? (bytes[i] & 63) | 128 : bytes[i]
+    if (i == 4 || i == 6 || i == 8 || i == 10) {
+      out += "-"
+    }
+    out += digits[b >> 4]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function askBody(query: string, filter: string[], zone: string): string uses random {
+  let params: Map<string, json.Value> = {
+    query_str: query,
+    search_focus: "internet",
+    mode: "copilot",
+    model_preference: "experimental",
+    sources: listed(["web"]),
+    attachments: listed([]),
+    frontend_uuid: uuid(),
+    frontend_context_uuid: uuid(),
+    version: APP_VERSION,
+    language: "en-US",
+    timezone: zone == "" ? "UTC" : zone,
+    search_recency_filter: null,
+    is_incognito: true,
+    use_schematized_api: true,
+    skip_search_enabled: false,
+    always_search_override: true,
+    prompt_source: "user",
+    source: "default",
+    local_search_enabled: false,
+    should_ask_for_mcp_tool_confirmation: false,
+    supports_tool_approval_modal: false,
+    force_enable_browser_agent: false,
+    is_local_browser_available: false,
+    is_local_browser_allowed: false
+  }
+  if (filter.length > 0) {
+    params.set("search_domain_filter", listed(filter))
+  }
+  let body: Map<string, json.Value> = { query_str: query, params: { kind: "map", map: params } }
+  return json.stringify({ kind: "map", map: body })
+}
+
+function asked(feed: slotFeed.Feed, query: string, filter: string[], zone: string): fetchDeadline.Answered uses network, random {
+  const headers: Map<string, string> = {
+    "content-type": "application/json",
+    accept: "text/event-stream",
+    origin: "https://www.perplexity.ai",
+    referer: "https://www.perplexity.ai/",
+    "user-agent": APP_USER_AGENT,
+    "x-request-id": uuid(),
+    cookie: `__Secure-next-auth.session-token=${feed.login.accessToken}`,
+    "x-app-apiclient": "default",
+    "x-app-apiversion": APP_VERSION,
+    "x-perplexity-request-reason": "submit"
+  }
+  return slotFeed.feedFetch(feed, "POST", ASK_URL, headers, askBody(query, filter, zone), ASK_DEADLINE_MS)
+}
+
+function askSignedIn(request: searchContract.SearchRequest, feed: slotFeed.Feed): searchContract.SearchOutcome uses files, shell, network, clock, random {
+  const filter = domainFilter(request)
+  const query = request.query.trim()
+  const zone = stealth.resolveHostTimeZone()
+  let response = asked(feed, query, filter, zone)
+  if (response.status == 0) {
+    response = asked(feed, query, filter, zone)
+  }
+  if (response.status == 0) {
+    return searchContract.searchFailure("network", "perplexity", slotScrub.clean(response.error))
+  }
+  const wait = searchPacing.serverSearchWaitMs(response.headers, clock.now())
+  if (wait > 0 || response.status == 429) {
+    searchPacing.noteRateLimited("perplexity", wait)
+  }
+  if (response.status == 401 || response.status == 403) {
+    return searchContract.searchFailure("key-refused", "perplexity", `HTTP ${response.status} \u{2014} Perplexity refused the stored sign-in; ${doorWords()} signs in again`)
+  }
+  if (response.status == 429) {
+    return searchContract.searchFailure("rate-limited", "perplexity", "HTTP 429 \u{2014} Perplexity asked for a pause")
+  }
+  if (response.status >= 500) {
+    return searchContract.searchFailure("network", "perplexity", `HTTP ${response.status}`)
+  }
+  if (response.status != 200) {
+    return searchContract.searchFailure("provider-refused", "perplexity", `HTTP ${response.status}`)
+  }
+  let snapshot: Map<string, json.Value> = { blocks: listed([]) }
+  for (const event of events(response.body)) {
+    const code = event.get("error_code")
+    if (code != null) {
+      return searchContract.searchFailure("provider-refused", "perplexity", slotScrub.clean(`Perplexity answered ${textOf(event.get("error_message")) ?? textOf(code) ?? ""}`))
+    }
+    snapshot = merged(snapshot, event)
+    const final = snapshot.get("final")
+    if ((final != null && final.kind == "bool" && final.bool) || textOf(snapshot.get("status")) == "COMPLETED") {
+      break
+    }
+  }
+  const hits = hitsOf(snapshot)
+  if (hits.length == 0) {
+    return searchContract.searchFailure("key-refused", "perplexity", `Perplexity answered with no sources, as it does for a signed-out session; ${doorWords()} signs in again`)
+  }
+  const answer = answerOf(snapshot).trim()
+  const found = searchContract.searchSuccess("perplexity", "keyed", searchContract.normaliseHits(searchContract.filterHitsByDomain(hits, request.allowedDomains ?? [], request.blockedDomains ?? []), request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)
+  const success = found.success
+  return answer == "" || success == null ? found : { ...found, success: { ...success, commentary: [slotScrub.clean(answer)] } }
+}
+
+function perplexitySearch(request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, shell, network, clock, random, secrets {
+  const wait = searchPacing.searchTurn("perplexity", PACING)
+  if (wait > 0) {
+    return searchContract.searchFailure("rate-limited", "perplexity", `wait ${searchPacing.secondsLeftLabel(wait)}; no request made`)
+  }
+  const feed = slotFeed.signInFeed("perplexity")
+  if (feed == null) {
+    return searchContract.searchFailure("no-backend", "perplexity", `not signed in to Perplexity (${doorWords()}, or set PERPLEXITY_API_KEY)`)
+  }
+  return feed.source == "env" ? searchWithKey(request, feed) : askSignedIn(request, feed)
+}
