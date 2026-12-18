@@ -216,43 +216,86 @@ function keep() uses files fails NotFound | Denied {
 function stands(runtime: string, host: schema.Target): bool uses files, screen, clock fails NotFound | Denied {
   const list = ".mercury/models.list"
   const stamp = ".mercury/models.stamp"
-  let paths: string[] = []
-  let moved = false
-  for (const path of kept(list).split("\n")) {
-    if (path != "" && kept(path) != "") {
-      paths.push(path)
-    } else if (path != "") {
-      moved = true
-    }
-  }
-  if (paths.length == 0) {
-    paths.push("library/models.qk")
-    moved = true
-  }
-  if (!moved && marks(paths) == kept(stamp)) {
+  const root = "library/models.qk"
+  const listed = kept(list)
+  if (listed != "" && marks(listed.split("\n")) == kept(stamp)) {
     return true
   }
   let tree: Map<string, string> = new Map()
   for (const path of sources()) {
     tree.set(inputs.stem(path), path)
   }
+  let paths = reached(listed.split("\n"), root)
+  let fresh = paths.length == 1
   let settled = false
   while (!settled) {
     files.write(list, paths.join("\n"))
     const door = build.read([], new Map(), host, runtime, "models. ", false, true, false, times.start(false))
-    const named = door.error.lastIndexOf("is named ")
-    const more = named < 0 ? null : tree.get(door.error.slice(named + 9).split("\n")[0])
+    const more = lacking(door.error, tree, paths)
     if (door.error == "") {
       settled = true
-    } else if (more == null || paths.includes(more)) {
+    } else if (more.length > 0) {
+      paths = paths.concat(more)
+    } else if (!fresh) {
+      paths = [root]
+      fresh = true
+    } else {
+      files.write(list, "")
       screen.error(`library/models.qk and what it stands on: ${door.error}`)
       return false
-    } else {
-      paths.push(more)
     }
   }
   files.write(stamp, marks(paths))
   return true
+}
+
+function reached(listed: string[], root: string): string[] uses files {
+  let paths = [root]
+  let texts = [kept(root)]
+  let rest: string[] = []
+  for (const path of listed) {
+    if (path != "" && path != root && kept(path) != "") {
+      rest.push(path)
+    }
+  }
+  let grew = true
+  while (grew) {
+    grew = false
+    let left: string[] = []
+    for (const path of rest) {
+      const name = inputs.stem(path) + "."
+      let named = false
+      for (const text of texts) {
+        named = named || text.indexOf(name) >= 0
+      }
+      if (named) {
+        paths.push(path)
+        texts.push(kept(path))
+        grew = true
+      } else {
+        left.push(path)
+      }
+    }
+    rest = left
+  }
+  return paths
+}
+
+function lacking(error: string, tree: Map<string, string>, paths: string[]): string[] {
+  let found: string[] = []
+  const named = error.lastIndexOf("is named ")
+  let start = 0
+  for (let i = 0; i <= error.length; i += 1) {
+    const c = i < error.length ? error.charCodeAt(i) : 0
+    if (!(c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95)) {
+      const path = i > start && (c == 46 || start == named + 9 && named >= 0) ? tree.get(error.slice(start, i)) : null
+      if (path != null && !paths.includes(path) && !found.includes(path)) {
+        found.push(path)
+      }
+      start = i + 1
+    }
+  }
+  return found
 }
 
 function kept(path: string): string uses files {
