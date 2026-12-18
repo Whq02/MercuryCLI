@@ -1,0 +1,41 @@
+type LibraryPage = { name: string, raw: string, doc: mnemeTopicDocs.MnemeTopicDoc }
+
+function listPages(dir: string, prefix: string): LibraryPage[] uses files {
+  const entries = files.list(dir) catch {
+    return []
+  }
+  let names: string[] = []
+  for (const entry of entries) {
+    if (entry.kind == "file" && entry.name.startsWith(prefix) && entry.name.endsWith(".md")) {
+      names.push(entry.name)
+    }
+  }
+  names.sort()
+  let out: LibraryPage[] = []
+  for (const name of names) {
+    const raw = files.read(paths.join(gitRoot.style(), dir, name)) catch {
+      continue
+    }
+    const doc = mnemeTopicDocs.parseTopicDoc(raw)
+    if (doc != null) {
+      out.push({ name, raw, doc })
+    }
+  }
+  return out
+}
+
+function listTopicPages(dir: string): LibraryPage[] uses files {
+  return listPages(dir, "topic-")
+}
+
+function listArchivePages(dir: string): LibraryPage[] uses files {
+  return listPages(dir, mnemeTopicDocs.ARCHIVE_PREFIX)
+}
+
+function listTopicDocs(dir: string): mnemeTopicDocs.MnemeTopicDoc[] uses files {
+  return listTopicPages(dir).map(page => page.doc)
+}
+
+function listArchiveDocs(dir: string): mnemeTopicDocs.MnemeTopicDoc[] uses files {
+  return listArchivePages(dir).map(page => page.doc)
+}

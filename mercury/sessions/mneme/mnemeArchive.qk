@@ -1,0 +1,30 @@
+function baseSlug(slug: string): string {
+  const dash = slug.lastIndexOf("-")
+  if (dash <= 0 || dash == slug.length - 1) {
+    return slug
+  }
+  const tail = slug.slice(dash + 1)
+  return tail.split("").every(c => c >= "0" && c <= "9") ? slug.slice(0, dash) : slug
+}
+
+function indexTopics(topics: mnemeTopicDocs.MnemeTopicDoc[]): Map<string, mnemeTopicDocs.MnemeTopicDoc[]> {
+  const docs = topics.filter(d => mnemeTopicDocs.liveCount(d) > 0)
+  const slugs = docs.map(d => d.slug)
+  let groups: Map<string, mnemeTopicDocs.MnemeTopicDoc[]> = new Map()
+  for (const d of docs) {
+    const base = baseSlug(d.slug)
+    const key = base != d.slug && slugs.includes(base) ? base : d.slug
+    let list = groups.get(key) ?? []
+    list.push(d)
+    groups.set(key, list)
+  }
+  let keys = groups.keys()
+  keys.sort()
+  let out: Map<string, mnemeTopicDocs.MnemeTopicDoc[]> = new Map()
+  for (const key of keys) {
+    let list = groups.get(key) ?? []
+    list.sort((a, b) => a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0)
+    out.set(key, list)
+  }
+  return out
+}

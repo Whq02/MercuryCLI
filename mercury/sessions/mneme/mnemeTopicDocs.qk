@@ -1,0 +1,203 @@
+type MnemeEntry = { text: string, seq: int, time: string, source: string, supersedes?: string, supersededBy?: int }
+
+type MnemeSection = { heading: string, entries: MnemeEntry[] }
+
+type MnemeTopicDoc = { id: string, slug: string, summary: string, tokenCount: int, created: string, updated: string, updateLog: string[], sections: MnemeSection[], history: MnemeEntry[] }
+
+const MAX_DOC_TOKENS = 5000
+
+const MIN_DOC_TOKENS = 1000
+
+const HISTORY_HEADING = "history"
+
+const ARCHIVE_PREFIX = "archive-"
+
+const SIG_RE = regex.compile("\\s*<seq=(\\d+), time=([^,>]+), source=([^,>]*?)(?:, supersedes=([0-9,\\-]+))?>\\s*(?:\\[superseded-by (\\d+)\\])?\\s*$", "")
+
+function estimateTokens(text: string): int {
+  return (text.length + 3) / 4
+}
+
+function docFileName(slug: string): string {
+  return `topic-${slug}.md`
+}
+
+function archiveFileName(slug: string): string {
+  return `${ARCHIVE_PREFIX}${slug}.md`
+}
+
+function isArchiveDoc(doc: MnemeTopicDoc): bool {
+  return doc.id.startsWith(ARCHIVE_PREFIX)
+}
+
+function fileNameFor(doc: MnemeTopicDoc): string {
+  return isArchiveDoc(doc) ? archiveFileName(doc.slug) : docFileName(doc.slug)
+}
+
+function serializeSignature(e: MnemeEntry): string {
+  const supersedes = e.supersedes ?? ""
+  const by = e.supersededBy
+  return `<seq=${e.seq}, time=${e.time}, source=${e.source}${supersedes == "" ? "" : `, supersedes=${supersedes}`}>${by == null ? "" : ` [superseded-by ${by}]`}`
+}
+
+function parseEntryLine(line: string): MnemeEntry | null {
+  if (!line.startsWith("-")) {
+    return null
+  }
+  let at = 1
+  while (at < line.length && (line[at] == " " || line[at] == "\t")) {
+    at += 1
+  }
+  if (at == 1) {
+    return null
+  }
+  const body = line.slice(at)
+  const m = regex.find(SIG_RE, body, 0)
+  if (m == null) {
+    return null
+  }
+  const supersedes = regex.group(m, body, 4) ?? ""
+  const by = regex.group(m, body, 5)
+  let entry: MnemeEntry = { text: body.slice(0, m.start).trim(), seq: Number(regex.group(m, body, 1) ?? "0"), time: (regex.group(m, body, 2) ?? "").trim(), source: (regex.group(m, body, 3) ?? "").trim() }
+  if (supersedes != "") {
+    entry.supersedes = supersedes
+  }
+  if (by != null && by != "") {
+    entry.supersededBy = Number(by)
+  }
+  return entry
+}
+
+function heading(line: string): string | null {
+  if (!line.startsWith("##")) {
+    return null
+  }
+  let at = 2
+  while (at < line.length && (line[at] == " " || line[at] == "\t")) {
+    at += 1
+  }
+  if (at == 2 || at >= line.length) {
+    return null
+  }
+  return line.slice(at).trim()
+}
+
+function parseTopicDoc(given: string): MnemeTopicDoc | null {
+  const raw = transcriptDecode.stripBOM(given).split("\r\n").join("\n")
+  if (!raw.startsWith("---\n")) {
+    return null
+  }
+  const close = raw.indexOf("\n---", 3)
+  if (close < 0) {
+    return null
+  }
+  const front = raw.slice(4, close)
+  let after = close + 4
+  if (after < raw.length && raw[after] == "\n") {
+    after += 1
+  }
+  let meta: Map<string, string> = new Map()
+  let updateLog: string[] = []
+  let inLog = false
+  for (const line of front.split("\n")) {
+    if (line.startsWith("update_log:") && line.slice(11).trim() == "") {
+      inLog = true
+      continue
+    }
+    if (inLog && line.startsWith("- ")) {
+      updateLog.push(line.slice(2).trim())
+      continue
+    }
+    inLog = false
+    const colon = line.indexOf(":")
+    if (colon > 0 && line.slice(0, colon).split("").every(c => (c >= "a" && c <= "z") || c == "_")) {
+      meta.set(line.slice(0, colon), line.slice(colon + 1).trim())
+    }
+  }
+  const id = meta.get("id") ?? ""
+  const prefix = id.startsWith("topic-") ? "topic-" : id.startsWith(ARCHIVE_PREFIX) ? ARCHIVE_PREFIX : ""
+  if (prefix == "") {
+    return null
+  }
+  let sections: MnemeSection[] = []
+  let history: MnemeEntry[] = []
+  let inHistory = false
+  for (const line of raw.slice(after).split("\n")) {
+    const h = heading(line)
+    if (h != null) {
+      inHistory = h.toLowerCase() == HISTORY_HEADING
+      if (!inHistory) {
+        sections.push({ heading: h, entries: [] })
+      }
+      continue
+    }
+    const entry = parseEntryLine(line)
+    if (entry == null) {
+      continue
+    }
+    if (inHistory) {
+      history.push(entry)
+    } else if (sections.length > 0) {
+      sections[sections.length - 1].entries.push(entry)
+    } else {
+      sections.push({ heading: "notes", entries: [entry] })
+    }
+  }
+  const tokens = int(meta.get("token_count") ?? "0") ?? 0
+  return { id, slug: id.slice(prefix.length), summary: meta.get("summary") ?? "", tokenCount: tokens, created: meta.get("created") ?? "", updated: meta.get("updated") ?? "", updateLog, sections, history }
+}
+
+function computeDocTokens(doc: MnemeTopicDoc): int {
+  let chars = doc.summary.length
+  for (const s of doc.sections) {
+    chars += s.heading.length
+    for (const e of s.entries) {
+      chars += e.text.length + 40
+    }
+  }
+  for (const e of doc.history) {
+    chars += e.text.length + 40
+  }
+  return (chars + 3) / 4
+}
+
+function serializeTopicDoc(doc: MnemeTopicDoc): string {
+  let lines: string[] = ["---", `id: ${doc.id}`, `summary: ${doc.summary.split("\n").join(" ")}`, `token_count: ${computeDocTokens(doc)}`, `created: ${doc.created}`, `updated: ${doc.updated}`, "update_log:"]
+  for (const l of doc.updateLog) {
+    lines.push(`- ${l.split("\n").join(" ")}`)
+  }
+  lines.push("---", "")
+  for (const s of doc.sections) {
+    lines.push(`## ${s.heading}`, "")
+    for (const e of s.entries) {
+      lines.push(`- ${e.text} ${serializeSignature(e)}`)
+    }
+    lines.push("")
+  }
+  if (doc.history.length > 0) {
+    lines.push(`## ${HISTORY_HEADING}`, "")
+    for (const e of doc.history) {
+      lines.push(`- ${e.text} ${serializeSignature(e)}`)
+    }
+    lines.push("")
+  }
+  return lines.join("\n")
+}
+
+function liveSeqs(doc: MnemeTopicDoc): int[] {
+  let out: int[] = []
+  for (const s of doc.sections) {
+    for (const e of s.entries) {
+      out.push(e.seq)
+    }
+  }
+  return out
+}
+
+function liveCount(doc: MnemeTopicDoc): int {
+  let n = 0
+  for (const s of doc.sections) {
+    n += s.entries.length
+  }
+  return n
+}

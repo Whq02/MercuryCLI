@@ -118,6 +118,7 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
     { name: "frc", cacheClass: "product", text: null },
     { name: "summarize_tool_results", cacheClass: "product", text: stockLaw == mercuryContract.MERCURY_HEADLESS_CONSTITUTION ? null : prompts.SUMMARIZE_TOOL_RESULTS },
     { name: "harness_map", cacheClass: "product", text: harnessMap.getHarnessMapSection() },
+    { name: "memory", cacheClass: "project", text: mnemeFrontPage.loadMemoryPrompt("all", "main") },
     { name: "env_info_simple", cacheClass: "project", text: computeSimpleEnvInfo(model) },
     { name: "runtime_posture", cacheClass: "project", text: runtimePosture.getRuntimePostureSection() },
     { name: "entry_page", cacheClass: "session", text: entryPage },

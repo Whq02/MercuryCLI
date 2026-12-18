@@ -1,0 +1,186 @@
+type Loaded = { pin: mnemeUsage.PinRecord, entry: mnemeTopicDocs.MnemeEntry, slug: string }
+
+const INDEX_LINE_CAP = 160
+
+function liveEntryIndex(docs: mnemeTopicDocs.MnemeTopicDoc[]): Map<int, Loaded> {
+  let out: Map<int, Loaded> = new Map()
+  for (const d of docs) {
+    for (const s of d.sections) {
+      for (const e of s.entries) {
+        out.set(e.seq, { pin: { seq: e.seq, at: "" }, entry: e, slug: d.slug })
+      }
+    }
+  }
+  return out
+}
+
+function pinnedView(pins: mnemeUsage.PinRecord[], live: Map<int, Loaded>): Loaded[] {
+  let present = pins.filter(p => live.has(p.seq))
+  present.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.seq - b.seq)
+  let out: Loaded[] = []
+  for (const pin of present) {
+    const row = live.get(pin.seq)
+    if (row != null) {
+      out.push({ pin, entry: row.entry, slug: row.slug })
+    }
+  }
+  return out
+}
+
+function clipLine(text: string, cap: int): string {
+  const one = text.split("\n").map(part => part.trim()).filter(part => part != "").join(" ").trim()
+  return one.length > cap ? `${one.slice(0, cap - 1)}\u{2026}` : one
+}
+
+function pinnedLine(entry: mnemeTopicDocs.MnemeEntry, pin: mnemeUsage.PinRecord): string {
+  const asked = pin.asked ?? false
+  return `- ${memoryEvidence.pinGrade(asked)} ${entry.text} <seq=${entry.seq}${asked ? ", asked for by the user" : ""}>`
+}
+
+function indexLines(topics: mnemeTopicDocs.MnemeTopicDoc[]): string[] {
+  let out: string[] = []
+  for (const [key, docs] of mnemeArchive.indexTopics(topics)) {
+    let facts = 0
+    for (const d of docs) {
+      facts += mnemeTopicDocs.liveCount(d)
+    }
+    let summary = docs[0].summary.trim()
+    if (summary.endsWith(" (split)")) {
+      summary = summary.slice(0, summary.length - 8).trim()
+    }
+    const lowered = summary.toLowerCase()
+    const bare = summary == "" || lowered == key || slugged(lowered) == key
+    const pages = docs.length > 1 ? `, ${docs.length} pages: ${docs.map(d => d.slug).join(", ")}` : ""
+    out.push(clipLine(`- ${key}${bare ? "" : ` \u{2014} ${summary}`} (${facts} fact${facts == 1 ? "" : "s"}${pages})`, INDEX_LINE_CAP))
+  }
+  return out
+}
+
+function slugged(text: string): string {
+  let out = ""
+  let dash = false
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9")) {
+      out += c
+      dash = false
+    } else if (!dash) {
+      out += "-"
+      dash = true
+    }
+  }
+  return out
+}
+
+function renderFrontPage(dir: string, topics: mnemeTopicDocs.MnemeTopicDoc[], archives: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.PinRecord[], limit: int, role: string): string {
+  let lines: string[] = ["# Memory", prompts.memoryPageIntro(dir), "", prompts.memoryRecallModeLine(prompts.MEMORY_WORD_MATCH_ONLY_WORDS), prompts.MEMORY_EVIDENCE_CONTRACT, "", "## Index"]
+  const index = indexLines(topics)
+  let factCount = 0
+  for (const topic of topics) {
+    factCount += mnemeTopicDocs.liveCount(topic)
+  }
+  if (index.length == 0) {
+    lines.push(prompts.MEMORY_EMPTY_INDEX_LINE)
+  } else {
+    for (const row of index) {
+      lines.push(row)
+    }
+  }
+  let archivedFacts = 0
+  for (const doc of archives) {
+    archivedFacts += mnemeTopicDocs.liveCount(doc)
+  }
+  if (archivedFacts > 0) {
+    lines.push(prompts.memoryArchivedLine(archivedFacts))
+  }
+  lines.push("", "## Pinned")
+  const view = pinnedView(pins.filter(pin => {
+    const applies = pin.applicability
+    if (applies == null) {
+      return true
+    }
+    const scoped = applies.role
+    return scoped == null || scoped == role
+  }), liveEntryIndex(topics))
+  let used = 0
+  for (const row of view) {
+    used += pinnedLine(row.entry, row.pin).length + 1
+  }
+  if (view.length == 0) {
+    lines.push(prompts.MEMORY_NO_PINNED_LINE)
+  } else {
+    lines.push(prompts.MEMORY_PINNED_HEAD)
+    for (const row of view) {
+      lines.push(pinnedLine(row.entry, row.pin))
+    }
+  }
+  if (used > limit) {
+    lines.push(prompts.memoryPinnedOverLine(used, limit))
+  }
+  lines.push("")
+  if (factCount + archivedFacts + pins.length == 0) {
+    return prompts.emptyMemoryPage(dir)
+  }
+  return lines.join("\n")
+}
+
+function globalPinLines(dir: string): string[] uses files, shell {
+  const base = mnemePaths.getMemoryBaseDir()
+  let lines: string[] = []
+  if (base == null) {
+    return lines
+  }
+  const style = gitRoot.style()
+  const projects = paths.join(style, base, "projects")
+  const entries = files.list(projects) catch {
+    return lines
+  }
+  for (const project of entries) {
+    if (project.kind != "folder") {
+      continue
+    }
+    const library = paths.join(style, paths.join(style, paths.join(style, projects, project.name), "memory"), "library")
+    if (library == dir) {
+      continue
+    }
+    const pins = mnemeUsage.readPins(library).filter(pin => {
+      const applies = pin.applicability
+      return (pin.asked ?? false) && applies != null && applies.scope == "global" && applies.purpose != null
+    })
+    if (pins.length == 0) {
+      continue
+    }
+    const live = liveEntryIndex(mnemeLibrary.listTopicDocs(library).concat(mnemeLibrary.listArchiveDocs(library)))
+    for (const row of pinnedView(pins, live)) {
+      lines.push(`- ${memoryEvidence.pinGrade(row.pin.asked ?? false)} ${row.entry.text} [source library: ${library}; seq:${row.entry.seq}; scope:global]`)
+    }
+  }
+  return lines
+}
+
+function forReader(page: string, verbs: string): string {
+  if (verbs == "all") {
+    return page
+  }
+  return page.split(` ${prompts.MEMORY_WRITE_VERBS_SENTENCE}`).join("").split(prompts.MEMORY_EMPTY_INDEX_LINE).join(prompts.MEMORY_EMPTY_INDEX_LINE_READ_ONLY).split(prompts.MEMORY_EMPTY_PAGE_WRITE_WORDS).join("")
+}
+
+function loadMemoryPrompt(verbs: string, role: string): string | null uses files, shell {
+  if (!mnemePaths.isMnemeEnabled()) {
+    return null
+  }
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (dir == null) {
+    return null
+  }
+  const page = renderFrontPage(dir, mnemeLibrary.listTopicDocs(dir), mnemeLibrary.listArchiveDocs(dir), mnemeUsage.readPins(dir), mnemeUsage.pinnedTextLimit(), role)
+  const global = globalPinLines(dir)
+  if (global.length == 0) {
+    return forReader(page, verbs)
+  }
+  let parts = [page]
+  if (page == prompts.emptyMemoryPage(dir)) {
+    parts.push(prompts.MEMORY_EVIDENCE_CONTRACT)
+  }
+  return forReader(parts.concat(global).join("\n"), verbs)
+}
