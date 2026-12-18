@@ -16,6 +16,11 @@ function deriveDisplayedError(text: string): string {
 }
 
 function FallbackToolUseErrorMessage(result: string, verbose: bool, tok: mercuryTokens.Tokens, width: int): string[] {
+  const raw = wrap.plain(result)
+  if (raw.trim() != "" && rejectionText.isDenialResultText(raw)) {
+    const said = verbose ? rejectionText.unwrapToolUseError(raw).split(prompts.DENIAL_WORKAROUND_GUIDANCE).join("").trim() : rejectionText.denialLineOf(raw)
+    return MessageResponse.MessageResponse(color.bold(`${glyphs.GLYPH.failed} ${said}`, tok.failure), width, 0)
+  }
   const error = deriveDisplayedError(result)
   const lines = error.split("\n")
   const head = color.bold(`${glyphs.GLYPH.warn} ${lines[0]}`, tok.warning)
