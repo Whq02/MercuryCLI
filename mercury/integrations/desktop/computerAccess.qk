@@ -1,0 +1,27 @@
+function savedComputerAccess(): string | null uses shell {
+  return flagRegistry.flagEnv("MERCURY_COMPUTER_ACCESS")
+}
+
+function sovereignPostureNow(): bool uses shell {
+  return processState.getSessionSovereign() || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SKIP_PERMISSIONS"))
+}
+
+function computerAccessNow(): startupMenu.ComputerAccessResolution uses shell {
+  return startupMenu.resolveComputerAccess(savedComputerAccess(), sovereignPostureNow())
+}
+
+function computerAccessPinnedToAsk(): bool uses shell {
+  const access = startupMenu.resolveComputerAccess(savedComputerAccess(), false)
+  return access.source == "saved" && access.value != "full"
+}
+
+function computerAccessWords(): string uses shell {
+  const access = computerAccessNow()
+  if (access.source == "sovereign mode") {
+    return "access full (by sovereign mode)"
+  }
+  if (access.source == "saved" && access.value == "full") {
+    return "access full (saved)"
+  }
+  return `access ${access.value}`
+}
