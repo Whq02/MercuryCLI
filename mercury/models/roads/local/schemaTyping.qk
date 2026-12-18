@@ -1,0 +1,247 @@
+const REPAIR_DEPTH = 8
+
+type Declared = { kind: string | null, node: json.Value }
+
+function parseJson(text: string): json.Value | null {
+  return wirecore.parse(text)
+}
+
+function isRecord(value: json.Value): bool {
+  return value != null && value.kind == "map"
+}
+
+function declaredArms(property: json.Value): json.Value[] {
+  const anyOf = wirecore.at(property, "anyOf")
+  const oneOf = wirecore.at(property, "oneOf")
+  const arms = anyOf != null && anyOf.kind == "list" ? anyOf.list : oneOf != null && oneOf.kind == "list" ? oneOf.list : []
+  return arms.filter(isRecord)
+}
+
+function primaryDeclaration(property: json.Value): Declared {
+  const kind = wirecore.at(property, "type")
+  if (kind != null && kind.kind == "string") {
+    return { kind: kind.string, node: property }
+  }
+  if (kind != null && kind.kind == "list") {
+    for (const each of kind.list) {
+      if (each != null && each.kind == "string" && each.string != "null") {
+        return { kind: each.string, node: property }
+      }
+    }
+    return { kind: null, node: property }
+  }
+  for (const arm of declaredArms(property)) {
+    if (wirecore.text(arm, "type") != "null") {
+      const own = wirecore.at(arm, "type")
+      return { kind: own != null && own.kind == "string" ? own.string : null, node: arm }
+    }
+  }
+  return { kind: null, node: property }
+}
+
+function admittedTypes(schema: json.Value): string[] {
+  const kind = wirecore.at(schema, "type")
+  if (kind != null && kind.kind == "string") {
+    return [kind.string]
+  }
+  if (kind != null && kind.kind == "list") {
+    let out: string[] = []
+    for (const each of kind.list) {
+      if (each != null && each.kind == "string") {
+        out.push(each.string)
+      }
+    }
+    return out
+  }
+  let out: string[] = []
+  for (const arm of declaredArms(schema)) {
+    for (const each of admittedTypes(arm)) {
+      out.push(each)
+    }
+  }
+  return out
+}
+
+function jsonKinds(value: json.Value): string[] {
+  if (value == null) {
+    return ["null"]
+  }
+  switch (value.kind) {
+    case "string":
+      return ["string"]
+    case "int":
+      return ["integer", "number"]
+    case "decimal": {
+      const f = float(value.literal) ?? 0.5
+      return Math.floor(f) == f ? ["integer", "number"] : ["number"]
+    }
+    case "bool":
+      return ["boolean"]
+    case "list":
+      return ["array"]
+  }
+  return ["object"]
+}
+
+function admitsAsItem(value: json.Value, items: json.Value): bool {
+  if (items != null && items.kind == "list") {
+    return false
+  }
+  if (!isRecord(items)) {
+    return true
+  }
+  const admitted = admittedTypes(items).filter(kind => kind != "null")
+  if (admitted.length == 0) {
+    return true
+  }
+  const kinds = jsonKinds(value)
+  return admitted.some(kind => kinds.includes(kind))
+}
+
+function schemaPropertyType(schema: json.Value, key: string): string | null {
+  const property = wirecore.at(wirecore.at(schema, "properties"), key)
+  return isRecord(property) ? primaryDeclaration(property).kind : null
+}
+
+function numberText(text: string): bool {
+  let at = 0
+  if (at < text.length && (text[at] == "+" || text[at] == "-")) {
+    at += 1
+  }
+  let digits = 0
+  while (at < text.length && text[at] >= "0" && text[at] <= "9") {
+    at += 1
+    digits += 1
+  }
+  if (at < text.length && text[at] == ".") {
+    at += 1
+    while (at < text.length && text[at] >= "0" && text[at] <= "9") {
+      at += 1
+      digits += 1
+    }
+  }
+  if (digits == 0) {
+    return false
+  }
+  if (at < text.length && (text[at] == "e" || text[at] == "E")) {
+    at += 1
+    if (at < text.length && (text[at] == "+" || text[at] == "-")) {
+      at += 1
+    }
+    let exponent = 0
+    while (at < text.length && text[at] >= "0" && text[at] <= "9") {
+      at += 1
+      exponent += 1
+    }
+    if (exponent == 0) {
+      return false
+    }
+  }
+  return at == text.length
+}
+
+function looksJson(trimmed: string): bool {
+  if (trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed == "true" || trimmed == "false" || trimmed == "null") {
+    return true
+  }
+  const rest = trimmed.startsWith("-") ? trimmed.slice(1) : trimmed
+  return rest.length > 0 && rest[0] >= "0" && rest[0] <= "9"
+}
+
+function typeTextBySchema(text: string, kind: string | null): json.Value {
+  const trimmed = text.trim()
+  switch (kind ?? "") {
+    case "string":
+      return text
+    case "number", "integer": {
+      if (trimmed == "" || !numberText(trimmed)) {
+        return text
+      }
+      const parsed = parseJson(trimmed.startsWith("+") ? trimmed.slice(1) : trimmed)
+      return parsed != null && (parsed.kind == "int" || parsed.kind == "decimal") ? parsed : text
+    }
+    case "boolean":
+      return trimmed == "true" ? true : trimmed == "false" ? false : text
+    case "object": {
+      const parsed = parseJson(trimmed)
+      return isRecord(parsed) ? parsed : text
+    }
+    case "array": {
+      const parsed = parseJson(trimmed)
+      return parsed != null && parsed.kind == "list" ? parsed : text
+    }
+  }
+  if (looksJson(trimmed)) {
+    const parsed = parseJson(trimmed)
+    if (parsed != null || trimmed == "null") {
+      return parsed
+    }
+  }
+  return text
+}
+
+function repairValue(value: json.Value, property: json.Value, depth: int): json.Value {
+  const declared = primaryDeclaration(property)
+  const kind = declared.kind
+  if (kind == null || depth > REPAIR_DEPTH) {
+    return value
+  }
+  if (kind == "array") {
+    return repairArray(value, declared.node, depth)
+  }
+  let current = value
+  if (current != null && current.kind == "string" && kind != "string") {
+    current = typeTextBySchema(current.string, kind)
+  }
+  if (kind == "object" && isRecord(current)) {
+    return repairObject(current, declared.node, depth)
+  }
+  return current
+}
+
+function repairArray(value: json.Value, node: json.Value, depth: int): json.Value {
+  let current = value
+  const items = wirecore.at(node, "items")
+  if (current != null && current.kind == "string") {
+    const parsed = parseJson(current.string.trim())
+    if (parsed != null && parsed.kind == "list") {
+      current = parsed
+    } else if (parsed != null && admitsAsItem(parsed, items)) {
+      current = [parsed]
+    } else if (admitsAsItem(current, items)) {
+      current = [current]
+    }
+  } else if (current != null && current.kind != "list" && admitsAsItem(current, items)) {
+    current = [current]
+  }
+  if (current == null || current.kind != "list" || !isRecord(items)) {
+    return current
+  }
+  let mapped: json.Value[] = []
+  for (const item of current.list) {
+    mapped.push(repairValue(item, items, depth + 1))
+  }
+  return mapped
+}
+
+function repairObject(value: json.Value, node: json.Value, depth: int): json.Value {
+  const properties = wirecore.at(node, "properties")
+  if (value == null || value.kind != "map" || properties == null || properties.kind != "map") {
+    return value
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, held] of value.map) {
+    const property = properties.map.get(key) ?? null
+    out.set(key, key == "__proto__" || !isRecord(property) ? held : repairValue(held, property, depth + 1))
+  }
+  return out
+}
+
+function repairArgumentsBySchema(args: json.Value, schema: json.Value): json.Value {
+  return isRecord(schema) ? repairObject(args, schema, 0) : args
+}
+
+function declaredInputSchema(tool: dialog.Tool): json.Value {
+  const parsed = parseJson(tool.schema)
+  return parsed == null ? null : inlineSchemaRefs.inlineLocalSchemaRefs(parsed, tool.schema)
+}

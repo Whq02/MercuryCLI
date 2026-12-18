@@ -1,0 +1,738 @@
+const GEMMA_QUOTE = "<|\"|>"
+const NAME = regex.compile("^[A-Za-z0-9_.:-]+$", "")
+const QWEN_PARAMETER = regex.compile("<parameter=([^>\\s]+)>([\\s\\S]*?)</parameter>", "")
+const GLM_PAIR = regex.compile("<arg_key>([\\s\\S]*?)</arg_key>\\s*<arg_value>([\\s\\S]*?)</arg_value>", "")
+const GEMMA_WRAPPED = regex.compile("<\\|tool_call>\\s*call:([A-Za-z0-9_.:-]+)", "")
+const GEMMA_BARE = regex.compile("^\\s*call:([A-Za-z0-9_.:-]+)", "")
+const GEMMA_CLOSE = regex.compile("^\\s*<tool_call\\|>", "")
+const GEMMA_KEY = regex.compile("^[A-Za-z_$][A-Za-z0-9_$.-]*", "")
+const GEMMA_BARE_VALUE = regex.compile("^(true|false|null|-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)", "")
+const MISTRAL_MARKER = regex.compile("\\[TOOL_CALLS\\]\\s*([A-Za-z0-9_.:-]+)\\s*\\[ARGS\\]\\s*", "")
+const FENCE_BEFORE = regex.compile("(?:`{3,}|~{3,})[A-Za-z_-]*[ \\t]*\\r?\\n?[ \\t]*$", "")
+const FENCE_AFTER = regex.compile("^[ \\t]*\\r?\\n?[ \\t]*(?:`{3,}|~{3,})", "")
+const FENCE_LINE = regex.compile("^ {0,3}(`{3,}|~{3,})(.*)$", "")
+const BACKTICKS = regex.compile("`+", "")
+
+type MarkupToolCall = { name: string, argumentsRaw: string }
+
+type Extraction = { shape: string, calls: MarkupToolCall[], text: string }
+
+type MarkupToolFacts = { name: string, inputSchema: json.Value }
+
+type Span = { start: int, end: int, call: MarkupToolCall }
+
+type Read = { shape: string, spans: Span[] }
+
+type OneCall = { shape: string, call: MarkupToolCall }
+
+type Inner = { start: int, end: int }
+
+type Region = { start: int, end: int, inner?: Inner }
+
+type Gemma = { text: string, at: int }
+
+type GemmaValue = { value: json.Value }
+
+type Tools = { byName: Map<string, MarkupToolFacts>, anyName: bool }
+
+function toolOf(tools: Tools, name: string): MarkupToolFacts | null {
+  if (tools.anyName) {
+    return { name, inputSchema: null }
+  }
+  return tools.byName.get(name)
+}
+
+function coerceValue(text: string, tool: MarkupToolFacts | null, key: string): json.Value {
+  return schemaTyping.typeTextBySchema(text, tool == null ? null : schemaTyping.schemaPropertyType(tool.inputSchema, key))
+}
+
+function stripOneNewline(text: string): string {
+  let out = text
+  if (out.startsWith("\r\n")) {
+    out = out.slice(2)
+  } else if (out.startsWith("\n")) {
+    out = out.slice(1)
+  }
+  if (out.endsWith("\r\n")) {
+    out = out.slice(0, out.length - 2)
+  } else if (out.endsWith("\n")) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out
+}
+
+function isSpace(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\v"
+}
+
+function balancedJsonEnd(text: string, start: int): int {
+  const open = text[start] ?? ""
+  if (open != "{" && open != "[") {
+    return -1
+  }
+  let depth = 0
+  let inString = false
+  let i = start
+  while (i < text.length) {
+    const ch = text[i]
+    if (inString) {
+      if (ch == "\\") {
+        i += 1
+      } else if (ch == "\"") {
+        inString = false
+      }
+    } else if (ch == "\"") {
+      inString = true
+    } else if (ch == "{" || ch == "[") {
+      depth += 1
+    } else if (ch == "}" || ch == "]") {
+      depth -= 1
+      if (depth == 0) {
+        return i
+      }
+    }
+    i += 1
+  }
+  return -1
+}
+
+function argumentsRawOf(args: json.Value): string {
+  return json.stringify(args)
+}
+
+function recordOf(value: json.Value): json.Value {
+  return value != null && value.kind == "map" ? value : null
+}
+
+function argsOf(raw: json.Value): json.Value {
+  const own = recordOf(raw)
+  if (own != null) {
+    return own
+  }
+  return raw != null && raw.kind == "string" ? recordOf(schemaTyping.parseJson(raw.string)) : null
+}
+
+function removedFirst(text: string, piece: string): string {
+  const at = text.indexOf(piece)
+  return at < 0 ? text : text.slice(0, at) + text.slice(at + piece.length)
+}
+
+function readQwenXml(body: string, tools: Tools): OneCall | null {
+  let at = 0
+  while (at < body.length && isSpace(body[at])) {
+    at += 1
+  }
+  if (!body.startsWith("<function=", at)) {
+    return null
+  }
+  const nameStart = at + 10
+  let nameEnd = nameStart
+  while (nameEnd < body.length && body[nameEnd] != ">" && !isSpace(body[nameEnd])) {
+    nameEnd += 1
+  }
+  if (nameEnd == nameStart || body[nameEnd] != ">") {
+    return null
+  }
+  const close = body.lastIndexOf("</function>")
+  if (close < nameEnd + 1 || body.slice(close + 11).trim() != "") {
+    return null
+  }
+  const name = body.slice(nameStart, nameEnd)
+  const tool = toolOf(tools, name)
+  if (tool == null) {
+    return null
+  }
+  const inner = body.slice(nameEnd + 1, close)
+  let args: Map<string, json.Value> = new Map()
+  let rest = inner
+  for (const m of regex.all(QWEN_PARAMETER, inner)) {
+    const key = regex.group(m, inner, 1) ?? ""
+    args.set(key, coerceValue(stripOneNewline(regex.group(m, inner, 2) ?? ""), tool, key))
+    rest = removedFirst(rest, inner.slice(m.start, m.end))
+  }
+  if (rest.trim() != "") {
+    return null
+  }
+  return { shape: "qwen-xml", call: { name, argumentsRaw: argumentsRawOf(args) } }
+}
+
+function readJsonInXml(body: string, tools: Tools): OneCall | null {
+  const trimmed = body.trim()
+  if (!trimmed.startsWith("{")) {
+    return null
+  }
+  const parsed = recordOf(schemaTyping.parseJson(trimmed))
+  const named = wirecore.at(parsed, "name")
+  if (parsed == null || named == null || named.kind != "string" || toolOf(tools, named.string) == null) {
+    return null
+  }
+  const raw = wirecore.at(parsed, "arguments") ?? wirecore.at(parsed, "parameters")
+  let blank: Map<string, json.Value> = new Map()
+  const args: json.Value = raw == null ? blank : argsOf(raw)
+  if (args == null) {
+    return null
+  }
+  return { shape: "json-in-xml", call: { name: named.string, argumentsRaw: argumentsRawOf(args) } }
+}
+
+function readGlmXml(body: string, tools: Tools): OneCall | null {
+  let at = 0
+  while (at < body.length && isSpace(body[at])) {
+    at += 1
+  }
+  let end = at
+  while (end < body.length && body[end] != "<" && !isSpace(body[end])) {
+    end += 1
+  }
+  if (end == at) {
+    return null
+  }
+  const name = body.slice(at, end)
+  if (!regex.test(NAME, name)) {
+    return null
+  }
+  const tool = toolOf(tools, name)
+  if (tool == null) {
+    return null
+  }
+  const tail = body.slice(end)
+  let args: Map<string, json.Value> = new Map()
+  let rest = tail
+  for (const m of regex.all(GLM_PAIR, tail)) {
+    const value = regex.group(m, tail, 2) ?? ""
+    if (value.includes("<arg_key>")) {
+      return null
+    }
+    const key = (regex.group(m, tail, 1) ?? "").trim()
+    args.set(key, coerceValue(value, tool, key))
+    rest = removedFirst(rest, tail.slice(m.start, m.end))
+  }
+  if (rest.trim() != "") {
+    return null
+  }
+  return { shape: "glm-xml", call: { name, argumentsRaw: argumentsRawOf(args) } }
+}
+
+function readToolCallEnvelope(text: string, tools: Tools): Read | null {
+  let spans: Span[] = []
+  let shape = ""
+  let from = 0
+  while (true) {
+    const open = text.indexOf("<tool_call>", from)
+    if (open < 0) {
+      break
+    }
+    const bodyStart = open + 11
+    const close = text.indexOf("</tool_call>", bodyStart)
+    if (close < 0) {
+      return null
+    }
+    const body = text.slice(bodyStart, close)
+    const read = readQwenXml(body, tools) ?? readJsonInXml(body, tools) ?? readGlmXml(body, tools)
+    if (read == null || (shape != "" && shape != read.shape)) {
+      return null
+    }
+    shape = read.shape
+    spans.push({ start: open, end: close + 12, call: read.call })
+    from = close + 12
+  }
+  if (spans.length == 0 || shape == "") {
+    return null
+  }
+  if (text.indexOf("</tool_call>") >= 0 && text.split("</tool_call>").length - 1 != spans.length) {
+    return null
+  }
+  return { shape, spans }
+}
+
+function gemmaSkipSpace(mut g: Gemma) {
+  while (g.at < g.text.length && isSpace(g.text[g.at])) {
+    g.at += 1
+  }
+}
+
+function gemmaObject(mut g: Gemma): json.Value {
+  gemmaSkipSpace(g)
+  if ((g.text[g.at] ?? "") != "{") {
+    return null
+  }
+  g.at += 1
+  let out: Map<string, json.Value> = new Map()
+  gemmaSkipSpace(g)
+  if ((g.text[g.at] ?? "") == "}") {
+    g.at += 1
+    return out
+  }
+  while (true) {
+    gemmaSkipSpace(g)
+    const key = gemmaKey(g)
+    if (key == null) {
+      return null
+    }
+    gemmaSkipSpace(g)
+    if ((g.text[g.at] ?? "") != ":") {
+      return null
+    }
+    g.at += 1
+    const value = gemmaValue(g)
+    if (value == null) {
+      return null
+    }
+    out.set(key, value.value)
+    gemmaSkipSpace(g)
+    const next = g.text[g.at] ?? ""
+    if (next == ",") {
+      g.at += 1
+      continue
+    }
+    if (next == "}") {
+      g.at += 1
+      return out
+    }
+    return null
+  }
+  return null
+}
+
+function gemmaKey(mut g: Gemma): string | null {
+  if (g.text.startsWith(GEMMA_QUOTE, g.at)) {
+    const value = gemmaValue(g)
+    const held = value?.value
+    return held != null && held.kind == "string" ? held.string : null
+  }
+  const m = regex.find(GEMMA_KEY, g.text.slice(g.at), 0)
+  if (m == null) {
+    return null
+  }
+  const key = g.text.slice(g.at, g.at + m.end)
+  g.at += m.end
+  return key
+}
+
+function gemmaValue(mut g: Gemma): GemmaValue | null {
+  gemmaSkipSpace(g)
+  if (g.text.startsWith(GEMMA_QUOTE, g.at)) {
+    const start = g.at + GEMMA_QUOTE.length
+    const end = g.text.indexOf(GEMMA_QUOTE, start)
+    if (end < 0) {
+      return null
+    }
+    g.at = end + GEMMA_QUOTE.length
+    return { value: g.text.slice(start, end) }
+  }
+  const ch = g.text[g.at] ?? ""
+  if (ch == "{") {
+    const object = gemmaObject(g)
+    return object == null ? null : { value: object }
+  }
+  if (ch == "[") {
+    g.at += 1
+    let items: json.Value[] = []
+    gemmaSkipSpace(g)
+    if ((g.text[g.at] ?? "") == "]") {
+      g.at += 1
+      return { value: items }
+    }
+    while (true) {
+      const item = gemmaValue(g)
+      if (item == null) {
+        return null
+      }
+      items.push(item.value)
+      gemmaSkipSpace(g)
+      const next = g.text[g.at] ?? ""
+      if (next == ",") {
+        g.at += 1
+        continue
+      }
+      if (next == "]") {
+        g.at += 1
+        return { value: items }
+      }
+      return null
+    }
+  }
+  const m = regex.find(GEMMA_BARE_VALUE, g.text.slice(g.at), 0)
+  if (m == null) {
+    return null
+  }
+  const word = g.text.slice(g.at, g.at + m.end)
+  g.at += m.end
+  if (word == "true") {
+    return { value: true }
+  }
+  if (word == "false") {
+    return { value: false }
+  }
+  if (word == "null") {
+    return { value: null }
+  }
+  return { value: schemaTyping.parseJson(word) }
+}
+
+function readGemma(text: string, tools: Tools): Span[] | null {
+  let spans: Span[] = []
+  let from = 0
+  while (true) {
+    const m = regex.find(GEMMA_WRAPPED, text, from)
+    if (m == null) {
+      break
+    }
+    const name = regex.group(m, text, 1) ?? ""
+    if (toolOf(tools, name) == null) {
+      return null
+    }
+    let g: Gemma = { text: text.slice(m.end), at: 0 }
+    const args = gemmaObject(g)
+    if (args == null) {
+      return null
+    }
+    const after = m.end + g.at
+    const close = regex.find(GEMMA_CLOSE, text.slice(after), 0)
+    if (close == null) {
+      return null
+    }
+    spans.push({ start: m.start, end: after + close.end, call: { name, argumentsRaw: argumentsRawOf(args) } })
+    from = after + close.end
+  }
+  if (spans.length > 0) {
+    return text.split("<|tool_call>").length - 1 == spans.length ? spans : null
+  }
+  const bare = regex.find(GEMMA_BARE, text, 0)
+  if (bare == null) {
+    return null
+  }
+  const name = regex.group(bare, text, 1) ?? ""
+  if (toolOf(tools, name) == null) {
+    return null
+  }
+  let g: Gemma = { text: text.slice(bare.end), at: 0 }
+  const args = gemmaObject(g)
+  if (args == null) {
+    return null
+  }
+  const end = bare.end + g.at
+  if (text.slice(end).split("<tool_call|>").join("").trim() != "") {
+    return null
+  }
+  return [{ start: 0, end: text.length, call: { name, argumentsRaw: argumentsRawOf(args) } }]
+}
+
+function readMistral(text: string, tools: Tools): Span[] | null {
+  let spans: Span[] = []
+  let from = 0
+  while (true) {
+    const m = regex.find(MISTRAL_MARKER, text, from)
+    if (m == null) {
+      break
+    }
+    const name = regex.group(m, text, 1) ?? ""
+    if (toolOf(tools, name) == null) {
+      return null
+    }
+    const end = balancedJsonEnd(text, m.end)
+    if (end < 0) {
+      return null
+    }
+    const args = recordOf(schemaTyping.parseJson(text.slice(m.end, end + 1)))
+    if (args == null) {
+      return null
+    }
+    spans.push({ start: m.start, end: end + 1, call: { name, argumentsRaw: argumentsRawOf(args) } })
+    from = end + 1
+  }
+  if (spans.length == 0) {
+    return null
+  }
+  return text.split("[TOOL_CALLS]").length - 1 == spans.length ? spans : null
+}
+
+function firstString(values: json.Value[]): string | null {
+  for (const value of values) {
+    if (value != null && value.kind == "string") {
+      return value.string
+    }
+  }
+  return null
+}
+
+function jsonCallOf(value: json.Value, tools: Tools, mut undeclared: bool[]): MarkupToolCall | null {
+  const object = recordOf(value)
+  if (object == null) {
+    return null
+  }
+  const inner = recordOf(wirecore.at(object, "function"))
+  const callNamed = firstString([wirecore.at(object, "tool_name"), wirecore.at(object, "tool"), wirecore.at(object, "function"), wirecore.at(inner, "name")])
+  const name = callNamed ?? firstString([wirecore.at(object, "name")])
+  if (name == null || !regex.test(NAME, name)) {
+    return null
+  }
+  const argued = wirecore.at(object, "arguments") ?? wirecore.at(inner, "arguments")
+  const raw = argued ?? (tools.anyName && callNamed == null ? null : wirecore.at(object, "parameters") ?? wirecore.at(object, "input") ?? wirecore.at(inner, "parameters"))
+  if (raw == null) {
+    return null
+  }
+  const args = argsOf(raw)
+  if (args == null) {
+    return null
+  }
+  if (toolOf(tools, name) == null) {
+    undeclared.push(true)
+    return null
+  }
+  return { name, argumentsRaw: argumentsRawOf(args) }
+}
+
+function jsonCallsOf(value: json.Value, tools: Tools, mut undeclared: bool[]): MarkupToolCall[] | null {
+  const items: json.Value[] = value != null && value.kind == "list" ? value.list : [value]
+  if (items.length == 0) {
+    return null
+  }
+  let calls: MarkupToolCall[] = []
+  for (const item of items) {
+    const read = jsonCallOf(item, tools, undeclared)
+    if (read == null) {
+      return null
+    }
+    calls.push(read)
+  }
+  return calls
+}
+
+function regionAt(regions: Region[], index: int): Region | null {
+  return regions.find(region => index >= region.start && index < region.end)
+}
+
+function readJson(text: string, regions: Region[], tools: Tools): Span[] | null {
+  let spans: Span[] = []
+  let at = 0
+  while (at < text.length) {
+    const open = text[at]
+    if (open != "{" && open != "[") {
+      at += 1
+      continue
+    }
+    const close = balancedJsonEnd(text, at)
+    if (close < 0) {
+      at += 1
+      continue
+    }
+    const region = regionAt(regions, at)
+    const inner = region?.inner
+    if (region != null && (inner == null || text.slice(inner.start, inner.end).trim() != text.slice(at, close + 1))) {
+      at = close + 1
+      continue
+    }
+    let undeclared: bool[] = []
+    const read = jsonCallsOf(schemaTyping.parseJson(text.slice(at, close + 1)), tools, undeclared)
+    if (undeclared.length > 0) {
+      return null
+    }
+    if (read == null) {
+      at = close + 1
+      continue
+    }
+    let start = at
+    let end = close + 1
+    if (region != null) {
+      start = region.start
+      end = region.end
+    } else {
+      const head = text.slice(0, at)
+      const before = regex.find(FENCE_BEFORE, head, 0)
+      if (before != null && regionAt(regions, before.start) == null) {
+        start = before.start
+      }
+      const after = regex.find(FENCE_AFTER, text.slice(close + 1), 0)
+      if (after != null) {
+        end += after.end
+      }
+    }
+    for (const call of read) {
+      spans.push({ start, end, call })
+    }
+    at = end
+  }
+  return spans.length > 0 ? spans : null
+}
+
+function withoutSpans(text: string, spans: Span[]): string {
+  let out = ""
+  let cursor = 0
+  for (const span of spans.sorted((a, b) => a.start - b.start)) {
+    out += text.slice(cursor, span.start)
+    cursor = span.end
+  }
+  out += text.slice(cursor)
+  while (out.includes("\n\n\n")) {
+    out = out.split("\n\n\n").join("\n\n")
+  }
+  return out.trim()
+}
+
+function inlineCodeRegions(text: string, from: int, to: int, mut regions: Region[]) {
+  const slice = text.slice(from, to)
+  let next = 0
+  while (true) {
+    const m = regex.find(BACKTICKS, slice, next)
+    if (m == null) {
+      return
+    }
+    const ticks = slice.slice(m.start, m.end)
+    let searchFrom = m.end
+    let closed = -1
+    while (true) {
+      const close = slice.indexOf(ticks, searchFrom)
+      if (close < 0) {
+        break
+      }
+      let runEnd = close + ticks.length
+      if ((slice[runEnd] ?? "") == "`") {
+        while ((slice[runEnd] ?? "") == "`") {
+          runEnd += 1
+        }
+        searchFrom = runEnd
+        continue
+      }
+      regions.push({ start: from + m.start, end: from + runEnd })
+      closed = runEnd
+      break
+    }
+    next = closed < 0 ? m.end : closed
+  }
+}
+
+function codeRegions(text: string): Region[] {
+  let regions: Region[] = []
+  let fenceChar = ""
+  let fenceLength = 0
+  let fenceStart = 0
+  let fenceInner = 0
+  let proseFrom = 0
+  let lineStart = 0
+  while (true) {
+    const newline = text.indexOf("\n", lineStart)
+    const lineEnd = newline < 0 ? text.length : newline
+    const line = text.slice(lineStart, lineEnd)
+    const run = regex.find(FENCE_LINE, line, 0)
+    if (fenceChar == "") {
+      if (run != null) {
+        inlineCodeRegions(text, proseFrom, lineStart, regions)
+        const marks = regex.group(run, line, 1) ?? ""
+        fenceChar = marks[0]
+        fenceLength = marks.length
+        fenceStart = lineStart
+        fenceInner = newline < 0 ? text.length : newline + 1
+      }
+    } else if (run != null) {
+      const marks = regex.group(run, line, 1) ?? ""
+      if (marks[0] == fenceChar && marks.length >= fenceLength && (regex.group(run, line, 2) ?? "").trim() == "") {
+        regions.push({ start: fenceStart, end: lineEnd, inner: { start: fenceInner, end: lineStart } })
+        fenceChar = ""
+        proseFrom = lineEnd
+      }
+    }
+    if (newline < 0) {
+      break
+    }
+    lineStart = newline + 1
+  }
+  if (fenceChar != "") {
+    regions.push({ start: fenceStart, end: text.length, inner: { start: fenceInner, end: text.length } })
+  } else {
+    inlineCodeRegions(text, proseFrom, text.length, regions)
+  }
+  return regions
+}
+
+function maskRegions(text: string, regions: Region[]): string {
+  let out = text
+  for (const region of regions) {
+    out = out.slice(0, region.start) + " ".repeat(region.end - region.start) + out.slice(region.end)
+  }
+  return out
+}
+
+function readSpans(text: string, tools: Tools): Read | null {
+  if (text.includes("<tool_call>")) {
+    return readToolCallEnvelope(text, tools)
+  }
+  if (text.includes("call:")) {
+    const spans = readGemma(text, tools)
+    if (spans != null) {
+      return { shape: "gemma", spans }
+    }
+  }
+  if (text.includes("[TOOL_CALLS]")) {
+    const spans = readMistral(text, tools)
+    if (spans != null) {
+      return { shape: "mistral", spans }
+    }
+  }
+  return null
+}
+
+function extract(text: string, tools: Tools): Extraction | null {
+  const regions = codeRegions(text)
+  const visible = maskRegions(text, regions)
+  const read = readSpans(visible, tools)
+  if (read == null) {
+    if (text.includes("<tool_call>")) {
+      return null
+    }
+    const spans = readJson(text, regions, tools)
+    if (spans == null || text.slice(spans[spans.length - 1].end).trim() != "") {
+      return null
+    }
+    return { shape: "json", calls: spans.map(span => span.call), text: withoutSpans(text, spans) }
+  }
+  if (read.spans.length == 0) {
+    return null
+  }
+  const spans = read.spans.sorted((a, b) => a.start - b.start)
+  if (text.slice(spans[spans.length - 1].end).trim() != "") {
+    return null
+  }
+  let calls: MarkupToolCall[] = []
+  for (const span of spans) {
+    const original = text.slice(span.start, span.end)
+    if (original == visible.slice(span.start, span.end)) {
+      calls.push(span.call)
+      continue
+    }
+    const again = readSpans(original, tools)
+    if (again == null || again.spans.length != 1 || again.shape != read.shape || again.spans[0].start != 0 || again.spans[0].end != original.length) {
+      return null
+    }
+    calls.push(again.spans[0].call)
+  }
+  return { shape: read.shape, calls, text: withoutSpans(text, spans) }
+}
+
+function extractToolCallMarkup(text: string, tools: MarkupToolFacts[]): Extraction | null {
+  if (text.trim() == "" || tools.length == 0) {
+    return null
+  }
+  let byName: Map<string, MarkupToolFacts> = new Map()
+  for (const tool of tools) {
+    byName.set(tool.name, tool)
+  }
+  return extract(text, { byName, anyName: false })
+}
+
+function toolCallShapedAnswer(text: string): Read | null {
+  if (text.trim() == "") {
+    return null
+  }
+  const read = extract(text, { byName: new Map(), anyName: true })
+  if (read == null) {
+    return null
+  }
+  let names: string[] = []
+  for (const call of read.calls) {
+    if (!names.includes(call.name)) {
+      names.push(call.name)
+    }
+  }
+  return { shape: read.shape, spans: names.map(name => ({ start: 0, end: 0, call: { name, argumentsRaw: "" } })) }
+}

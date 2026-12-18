@@ -508,3 +508,5 @@ src/models/roads/qwen/qwenUsageState.ts -> mercury/models/roads/qwen/qwenUsageSt
 src/models/roads/local/localWindow.ts -> mercury/models/roads/local/localWindow.qk (the automatic window, held for the session, and Ollama's num_ctx and num_batch; a window setting from /config, the fit to the machine's memory (local-server/localWindowFit, localServerTruth) and the served-window probes before and after a turn wait, NotYet inside)
 src/models/roads/local/ollamaChatTransport.ts -> mercury/wires/ollamachat.qk (fromChat: the body from the chat messages as today's ollamaChatBody; the stream is the wire's)
 src/models/roads/provider-usage/local.ts -> mercury/models/roads/provider-usage/providerUsageLocal.qk (the key is named by its source; a key command is not run for the view)
+src/models/roads/local/toolCallMarkup.ts -> mercury/models/roads/local/toolCallMarkup.qk
+src/models/roads/local/schemaTyping.ts -> mercury/models/roads/local/schemaTyping.qk
