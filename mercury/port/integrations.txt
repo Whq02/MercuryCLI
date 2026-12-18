@@ -52,7 +52,7 @@ src/integrations/debugger/client/listener.ts -> mercury/integrations/debugger/da
 src/integrations/debugger/client/terminal.ts -> mercury/integrations/debugger/dapTerminal.qk (folded)
 src/integrations/debugger/dapTerminal.ts -> mercury/integrations/debugger/dapTerminal.qk
 src/integrations/debugger/client/adapters.ts -> mercury/integrations/debugger/dapAdapters.qk
-src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the bash and php rows wait for integrations/debugger/optionalAdapters)
+src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the php and bash adapters run under the node on PATH)
 src/integrations/debugger/client/probes.ts -> mercury/integrations/debugger/dapAdapters.qk (folded)
 src/integrations/debugger/debugpyResolver.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; no debugpy ships inside quicksilver, so only an installed one or MERCURY_DEBUGPY_VENDOR_DIR)
 src/integrations/debugger/jsDebugResolver.ts -> mercury/integrations/debugger/jsDebugResolver.qk
@@ -275,3 +275,5 @@ src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfile
 src/integrations/mcp/client/needsAuth.ts -> mercury/integrations/mcp/mcpAuth.qk (the needs-auth cache under the quicksilver home)
 src/integrations/mcp/serverConfigs.ts -> mercury/integrations/mcp/serverConfigs.qk (the claude.ai connectors join waits for integrations/mcp/anthropicConnectors; a server added is stored as written, less its scope)
 src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session)
+src/integrations/debugger/optionalAdapters.ts -> mercury/integrations/debugger/optionalAdapters.qk (the pins are today's dap-adapters lock; the pinned download, the zip unpack and the tree record it takes from a shared install script are written here)
+src/integrations/debugger/adapterInstallConsent.ts -> mercury/integrations/debugger/adapterInstallConsent.qk

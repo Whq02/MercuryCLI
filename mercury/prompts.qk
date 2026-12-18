@@ -4030,3 +4030,33 @@ function checkNoCargoRoot(label: string, error: string): string { return `  ${la
 function checkCoverage(ran: int, skipped: int, partial: int): string { return `Partial: ${ran} ran, ${skipped} not run${partial > 0 ? `, ${partial} incomplete report${partial == 1 ? "" : "s"}` : ""}. ` }
 function checkSummary(failed: bool, coverage: string, ran: string, skipped: string): string { return `${failed ? "Check failed. " : ""}${coverage}Ran: ${ran != "" ? ran : "none"}. Not run: ${skipped != "" ? skipped : "none"}.` }
 function checkCounts(errors: int, warnings: int, files: int): string { return `${errors} error(s), ${warnings} warning(s) in ${files} file(s) with reported locations.` }
+const ADAPTER_DIRECTORY_NOT_REAL = "Application data and runtime directories must be real directories, not links"
+function adapterUnsafePath(name: string): string { return `Unsafe archive path: ${name}` }
+function adapterUnreadableTree(path: string): string { return `ENOENT: no such file or directory, scandir '${path}'` }
+function adapterLinkEscapes(path: string): string { return `Symlink escapes installation: ${path}` }
+function adapterUnsupportedType(path: string): string { return `Unsupported file type: ${path}` }
+const ADAPTER_ZIP_DIRECTORY = "Invalid ZIP directory"
+const ADAPTER_ZIP_MULTI = "Unsupported multi-volume or ZIP64 archive"
+const ADAPTER_ZIP_ENTRY = "Invalid ZIP entry"
+function adapterZipUnsafe(path: string): string { return `Unsafe ZIP entry: ${path}` }
+const ADAPTER_ZIP_LOCAL = "Invalid ZIP local header"
+const ADAPTER_ZIP_IDENTITY = "ZIP member identity mismatch"
+function adapterZipSize(path: string): string { return `Invalid ZIP member size: ${path}` }
+const ADAPTER_FETCH_FAILED = "fetch failed"
+function adapterDownloadFailed(status: string): string { return `Download failed: ${status}` }
+const ADAPTER_DOWNLOAD_REDIRECTED = "Download redirected outside GitHub release storage"
+function adapterDownloadTooBig(archive: string): string { return `Download exceeds expected size: ${archive}` }
+function adapterDownloadMismatch(archive: string): string { return `Size or SHA-256 mismatch: ${archive}` }
+const ADAPTER_RELEASE_MISMATCH = "Installed release does not match the requested version"
+const ADAPTER_FILES_CHANGED = "Installed files have changed"
+function adapterLocked(path: string): string { return `EEXIST: file already exists, open '${path}'` }
+function adapterMissingEntry(file: string): string { return `Missing licence or adapter entry: ${file}` }
+function adapterInstallAsk(title: string, version: string, bytes: string, destination: string): string { return `Install ${title} ${version} (${bytes} bytes) to ${destination}?` }
+const DAP_PHP_HINT = "allow the pinned PHP Debug download at Debug launch; install PHP and check that php -m lists xdebug; install Xdebug with pie install xdebug/xdebug (xdebug.org/docs/install) and enable zend_extension=xdebug"
+const DAP_BASH_HINT = "provide bash-debug-adapter on PATH or unpack vscode-bash-debug under <configHome>/adapters/bash; bashdb and a compatible Bash are required (macOS /bin/bash 3.2 is unsupported); bashdb is maintained, but vscode-bash-debug last released in 2021 \u{2014} no automatic download"
+const DAP_CODELLDB_DOWNLOAD = ", or allow the pinned CodeLLDB download at Debug launch"
+const DAP_NO_PHP = "no php on PATH"
+const DAP_PHP_NEEDS_XDEBUG = "PHP with Xdebug is required \u{2014} check that php -m lists xdebug"
+const DAP_BASH_TOO_OLD = "Bash 4 or newer is required; macOS /bin/bash 3.2 is not supported by vscode-bash-debug"
+const DAP_NO_BASHDB_LIBRARY = "no bashdb library beside bashdb or under its prefix/share/bashdb; set pathBashdbLib in a custom adapter row"
+function debugOpFailed(op: string, message: string): string { return `${op} failed: ${message}` }
