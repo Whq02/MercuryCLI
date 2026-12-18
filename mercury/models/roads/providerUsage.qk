@@ -743,6 +743,8 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses files, sh
   return keyUsage(provider)
 }
 
+const OBSERVED_FAMILIES = ["anthropic", "openai", "xai", "moonshot", "nous", "huggingface", "meta", "orcarouter", "zai", "deepseek", "mistral", "zen", "minimax"]
+
 function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason): bool uses files, shell, network, secrets, clock {
   const family = routeLaw.declaredRouteOf(model)
   const paced: openaiUsageState.Reason = reason == "operator" ? "operator" : reason == "sign-in" ? "sign-in" : "open"
@@ -774,7 +776,23 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   if (reason != "open" || family == "minimax") {
     lanes = minimaxUsageState.refreshMinimaxPlanUsage(force).usage != null || lanes
   }
-  return anthropic || openai || grok || kimi || nous || hub || muse || orca || lanes
+  const refreshed = anthropic || openai || grok || kimi || nous || hub || muse || orca || lanes
+  if (refreshed) {
+    for (const provider of OBSERVED_FAMILIES) {
+      if (reason != "open" || family == provider) {
+        const view = usageForProvider(provider, model)
+        if (view.sourceKind != "none") {
+          usageHistory.recordUsageObservations(provider, usageObservationAccount(provider, view), [...view.windows, ...view.pools])
+        }
+      }
+    }
+  }
+  return refreshed
+}
+
+function usageObservationAccount(provider: string, view: ActiveSourceUsage): string uses files, shell {
+  const record = signInLedger.readSignInRecord(provider)
+  return `${view.sourceKind}:${view.identity != "" ? view.identity : "unidentified"}:${record == null ? "untimed" : `${record.at}`}`
 }
 
 function recordRateHeaders(road: string, headers: Map<string, string>, now: int): bool {
