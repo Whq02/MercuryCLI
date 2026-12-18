@@ -1,0 +1,32 @@
+let syntaxEngine: grammarFacility.LoadedEngine | null = null
+
+door function parsed(language: grammarRegistry.GrammarRegistryEntry, text: string): grammarFacility.PolyglotParse fails grammarFacility.Unavailable {
+  if (syntaxEngine == null) {
+    syntaxEngine = grammarFacility.loadGrammarEngine()
+  }
+  return grammarFacility.parsePolyglot(syntaxEngine, language, text, false)
+}
+
+function tree(language: grammarRegistry.GrammarRegistryEntry | null, text: string): treesitter.Tree | null {
+  if (language == null) {
+    return null
+  }
+  const made = parsed(language, text) catch {
+    return null
+  }
+  return made.tree
+}
+
+function nodeText(tree: treesitter.Tree, i: int): string {
+  return tree.text.slice(tree.nodes[i].start, tree.nodes[i].end)
+}
+
+function namedKids(tree: treesitter.Tree, i: int): int[] {
+  let out: int[] = []
+  for (const child of tree.nodes[i].children) {
+    if (tree.nodes[child].named) {
+      out.push(child)
+    }
+  }
+  return out
+}

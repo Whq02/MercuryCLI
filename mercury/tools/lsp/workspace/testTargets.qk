@@ -1,0 +1,238 @@
+const GO_SYSTEMS = ["aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios", "js", "linux", "nacl", "netbsd", "openbsd", "plan9", "solaris", "wasip1", "windows", "zos"]
+const GO_MACHINES = ["386", "amd64", "arm", "arm64", "loong64", "mips", "mips64", "mips64le", "mipsle", "ppc64", "ppc64le", "riscv64", "s390x", "wasm"]
+const GO_UNIXES = ["aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios", "linux", "netbsd", "openbsd", "solaris"]
+const GO_TEST_SUFFIX = regex.compile("_test$", "")
+const GO_BUILD_LINE = regex.compile("^//go:build[ \\t]+(.+)$", "m")
+const GO_PACKAGE = regex.compile("^package\\s", "m")
+const GO_TOKEN = regex.compile("&&|\\|\\||[()!]|[\\w.]+", "g")
+const GO_WORD = regex.compile("^[\\w.]+$", "")
+const GO_RELEASE = regex.compile("^go1\\.\\d+$", "")
+const MODULE_PATH = regex.compile("^#\\[path\\s*=\\s*\"([^\"]+)\"\\]$", "")
+const MODULE_HOME = regex.compile("^(?:mod|main|lib)\\.rs$", "")
+const OWN_TEST_TARGETS = regex.compile("^\\s*(?:\\[\\[test\\]\\]|autotests\\s*=\\s*false)", "m")
+
+type CargoTarget = { name: string, root: string }
+
+type Reading = { name: string, root: string, files: string[] }
+
+function goSystem(): string uses files {
+  const system = files.system()
+  return system == "macos" ? "darwin" : system
+}
+
+function goMachine(): string uses files {
+  return files.target().endsWith("x86-64") ? "amd64" : "arm64"
+}
+
+function goTags(file: string, text: string): string[] | null uses files {
+  const style = filesPath.style()
+  const system = goSystem()
+  const machine = goMachine()
+  let stem = paths.basename(style, file)
+  if (stem.endsWith(".go")) {
+    stem = stem.slice(0, stem.length - 3)
+  }
+  const parts = regex.replace(GO_TEST_SUFFIX, stem, "").split("_").slice(1)
+  const last = parts[parts.length - 1] ?? ""
+  const before = parts[parts.length - 2] ?? ""
+  const excluded = GO_MACHINES.includes(last) ? last != machine || GO_SYSTEMS.includes(before) && before != system : GO_SYSTEMS.includes(last) && last != system
+  if (excluded) {
+    return null
+  }
+  const head = regex.find(GO_PACKAGE, text, 0)
+  const preamble = text.slice(0, head != null ? head.start : 0)
+  const found = regex.find(GO_BUILD_LINE, preamble, 0)
+  const line = found != null ? regex.group(found, preamble, 1) : null
+  let tokens: string[] = []
+  if (line != null) {
+    for (const m of regex.all(GO_TOKEN, line)) {
+      tokens.push(line.slice(m.start, m.end))
+    }
+  }
+  if (tokens.length == 0) {
+    return []
+  }
+  function given(token: string): bool {
+    return token == system || token == machine || token == "unix" && GO_UNIXES.includes(system) || token == "cgo" || token == "gc" || regex.test(GO_RELEASE, token)
+  }
+  let custom: string[] = []
+  for (const token of tokens) {
+    if (regex.test(GO_WORD, token) && token != "ignore" && token != "gccgo" && token != "unix" && !GO_SYSTEMS.includes(token) && !GO_MACHINES.includes(token) && !given(token) && !custom.includes(token)) {
+      custom.push(token)
+    }
+  }
+  function holds(tags: string[]): bool {
+    let at = 0
+    function atom(): bool {
+      const token = tokens[at] ?? ""
+      at += 1
+      if (token == "!") {
+        return !atom()
+      }
+      if (token != "(") {
+        return given(token) || tags.includes(token)
+      }
+      const value = either()
+      at += 1
+      return value
+    }
+    function both(): bool {
+      let value = atom()
+      while ((tokens[at] ?? "") == "&&") {
+        at += 1
+        value = atom() && value
+      }
+      return value
+    }
+    function either(): bool {
+      let value = both()
+      while ((tokens[at] ?? "") == "||") {
+        at += 1
+        value = both() || value
+      }
+      return value
+    }
+    return either()
+  }
+  let candidates: string[][] = [[]]
+  for (const tag of custom) {
+    candidates.push([tag])
+  }
+  for (let k = 0; k < custom.length; k += 1) {
+    for (const other of custom.slice(k + 1)) {
+      candidates.push([custom[k], other])
+    }
+  }
+  candidates.push(custom)
+  for (const tags of candidates) {
+    if (holds(tags)) {
+      return tags
+    }
+  }
+  return null
+}
+
+function declaredModules(file: string, text: string, known: Set<string>, top: string): string[] uses files {
+  const style = filesPath.style()
+  const tree = workspaceSyntax.tree(grammarFacility.languageByName("rust"), text)
+  if (tree == null) {
+    return []
+  }
+  let found: string[] = []
+  const here = paths.dirname(style, file)
+  const base = paths.basename(style, file)
+  const below = regex.test(MODULE_HOME, base) || here == top ? here : paths.join(style, here, base.endsWith(".rs") ? base.slice(0, base.length - 3) : base)
+  let placed: string | null = null
+  for (const node of workspaceSyntax.namedKids(tree, 0)) {
+    const type = tree.nodes[node].type
+    let path: string | null = null
+    if (type == "attribute_item") {
+      const words = workspaceSyntax.nodeText(tree, node)
+      const m = regex.find(MODULE_PATH, words, 0)
+      path = m != null ? regex.group(m, words, 1) : null
+    }
+    let name: string | null = null
+    if (type == "mod_item") {
+      let body = false
+      for (const child of workspaceSyntax.namedKids(tree, node)) {
+        if (tree.nodes[child].type == "declaration_list") {
+          body = true
+        }
+      }
+      if (!body) {
+        for (const child of workspaceSyntax.namedKids(tree, node)) {
+          if (name == null && tree.nodes[child].type == "identifier") {
+            name = workspaceSyntax.nodeText(tree, child)
+          }
+        }
+      }
+    }
+    if (name != null) {
+      const candidates = placed != null ? [paths.join(style, here, placed)] : [paths.join(style, below, `${name}.rs`), paths.join(style, paths.join(style, below, name), "mod.rs")]
+      for (const candidate of candidates) {
+        if (known.has(candidate)) {
+          found.push(candidate)
+        }
+      }
+    }
+    placed = path
+  }
+  return found
+}
+
+function cargoTestTargets(graph: workspaceGraph.Graph, unit: int, changed: string[], mut scope: workspaceScope.ReadScope): CargoTarget[] | null uses files, shell, random {
+  const style = filesPath.style()
+  const top = paths.join(style, graph.units[unit].dir, "tests")
+  let mine: string[] = []
+  for (const file of changed) {
+    if (workspaceGraph.firstOwner(graph, file) == unit) {
+      mine.push(file)
+    }
+  }
+  if (mine.length == 0) {
+    return null
+  }
+  for (const file of mine) {
+    if (!workspaceFiles.inside(top, file) || !file.endsWith(".rs")) {
+      return null
+    }
+  }
+  const known = new Set(graph.files)
+  try {
+    if (regex.test(OWN_TEST_TARGETS, workspaceFiles.readWorkspaceText(paths.join(style, graph.units[unit].dir, "Cargo.toml"), scope))) {
+      return null
+    }
+    let targets: Reading[] = []
+    for (const root of graph.files) {
+      const dir = paths.dirname(style, root)
+      const base = paths.basename(style, root)
+      let name = ""
+      if (dir == top && root.endsWith(".rs")) {
+        name = base.slice(0, base.length - 3)
+      } else if (base == "main.rs" && paths.dirname(style, dir) == top) {
+        name = paths.basename(style, dir)
+      }
+      if (name == "") {
+        continue
+      }
+      let files: string[] = [root]
+      let at = 0
+      while (at < files.length) {
+        const file = files[at]
+        for (const module of declaredModules(file, workspaceFiles.readWorkspaceText(file, scope), known, top)) {
+          if (!files.includes(module)) {
+            files.push(module)
+          }
+        }
+        at += 1
+      }
+      targets.push({ name, root, files })
+    }
+    let chosen: CargoTarget[] = []
+    for (const file of mine) {
+      let held = false
+      for (const target of targets) {
+        if (target.files.includes(file)) {
+          held = true
+        }
+      }
+      if (!held) {
+        return null
+      }
+    }
+    for (const target of targets) {
+      let mineHere = false
+      for (const file of mine) {
+        if (target.files.includes(file)) {
+          mineHere = true
+        }
+      }
+      if (mineHere) {
+        chosen.push({ name: target.name, root: target.root })
+      }
+    }
+    return chosen
+  } catch (e: workspaceFiles.WorkspaceRead) {
+    return null
+  }
+}
