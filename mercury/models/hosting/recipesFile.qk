@@ -1,0 +1,752 @@
+const SHIPPED_HOST_RECIPES_PATH = "assets/host/recipes.json"
+const SHIPPED_HOST_RECIPES = carried("vendor/host/recipes.json")
+const HOST_RECIPES_FILE_VERSION = 3
+const HOST_RECIPES_PUBLISHED_AT = "2026-12-09"
+const HOST_RECIPES_FETCH_TTL_MS = 21600000
+const HOST_RECIPES_FETCH_TIMEOUT_MS = 5000
+const FETCHED_FACT_FIELDS = ["verified", "verification", "context", "contextPerSlot", "efforts"]
+const RECIPE_FIELDS = ["id", "label", "model", "gpu", "count", "nodes", "vramGb", "diskGb", "weightsGb", "image", "cuda", "flags", "source", "verification", "verified", "efforts", "pythonInstall", "context", "contextPerSlot", "kvBytesPerToken", "environment", "files", "engine", "imageSource", "install", "weightFile", "chatTemplateFile", "mmproj", "include", "weightManifest"]
+const VERIFICATION_KINDS = ["measured", "documented", "community", "unverified"]
+const EFFORT_WORDS = ["low", "medium", "high", "xhigh", "max"]
+
+type HostRecipesFile = { version: int, publishedAt: string, recipes: recipes.HostRecipe[] }
+
+type HostRecipesCache = { checkedAt: int, url: string, document?: json.Value }
+
+type PrivateHostRecipes = { path?: string, recipes: recipes.HostRecipe[], errors: string[] }
+
+type Checked = { recipe: recipes.HostRecipe | null, issues: string[] }
+
+type Envelope = { version: int, publishedAt: string, rows: json.Value[], issues: string[] }
+
+let session: recipes.HostRecipe[] = []
+let refreshing = false
+
+door function remembered(): recipes.HostRecipe[] {
+  return session
+}
+
+door function remember(row: recipes.HostRecipe) {
+  session = [...session.filter(each => each.id != row.id), row]
+}
+
+door function claimRefresh(): bool {
+  if (refreshing) {
+    return false
+  }
+  refreshing = true
+  return true
+}
+
+door function releaseRefresh() {
+  refreshing = false
+}
+
+function controlOrFormat(c: int): bool {
+  return c < 32 || (c >= 127 && c <= 159) || c == 173 || (c >= 1536 && c <= 1541) || c == 1564 || c == 1757 || c == 1807 || (c >= 8203 && c <= 8207) || (c >= 8234 && c <= 8238) || (c >= 8288 && c <= 8292) || (c >= 8294 && c <= 8303) || c == 65279 || (c >= 65529 && c <= 65531)
+}
+
+function printable(text: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (const ch of text) {
+    if (controlOrFormat(ch.codePointAt(0))) {
+      return false
+    }
+  }
+  return true
+}
+
+function httpsUrl(text: string): bool {
+  if (!text.startsWith("https://") || text.length == 8) {
+    return false
+  }
+  for (const ch of text) {
+    if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r" || controlOrFormat(ch.codePointAt(0))) {
+      return false
+    }
+  }
+  return true
+}
+
+function hexOf(text: string, length: int): bool {
+  if (text.length != length) {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (!((c >= "0" && c <= "9") || (c >= "a" && c <= "f"))) {
+      return false
+    }
+  }
+  return true
+}
+
+function dated(text: string): bool {
+  if (text.length != 10 || text[4] != "-" || text[7] != "-") {
+    return false
+  }
+  for (const at of [0, 1, 2, 3, 5, 6, 8, 9]) {
+    if (!(text[at] >= "0" && text[at] <= "9")) {
+      return false
+    }
+  }
+  return true
+}
+
+function charsIn(text: string, allowed: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (!((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || allowed.includes(c))) {
+      return false
+    }
+  }
+  return true
+}
+
+function recipeId(text: string): bool {
+  if (text == "" || !((text[0] >= "a" && text[0] <= "z") || (text[0] >= "0" && text[0] <= "9"))) {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "." || c == "_" || c == "-")) {
+      return false
+    }
+  }
+  return true
+}
+
+function weightPath(text: string): bool {
+  if (text == "" || text.includes("\\")) {
+    return false
+  }
+  for (const ch of text) {
+    if (ch.codePointAt(0) < 32 || (ch.codePointAt(0) >= 127 && ch.codePointAt(0) <= 159)) {
+      return false
+    }
+  }
+  return text.split("/").every(part => part != "" && part != "." && part != "..")
+}
+
+function received(value: json.Value): string {
+  return value == null ? "undefined" : value.kind == "decimal" || value.kind == "int" ? "number" : value.kind == "list" ? "array" : value.kind == "map" ? "object" : value.kind == "bool" ? "boolean" : "string"
+}
+
+function expected(mut issues: string[], path: string, kind: string, value: json.Value) {
+  issues.push(`${path}: Invalid input: expected ${kind}, received ${received(value)}`)
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value != null && value.kind == "int") {
+    return value.int * 1.0
+  }
+  if (value != null && value.kind == "decimal") {
+    return float(value.literal)
+  }
+  return null
+}
+
+function stringField(raw: json.Value, key: string, path: string, rule: string, optional: bool, mut issues: string[]): string | null {
+  const value = wirecore.at(raw, key)
+  if (value == null) {
+    if (!optional) {
+      expected(issues, path, "string", value)
+    }
+    return null
+  }
+  if (value.kind != "string") {
+    expected(issues, path, "string", value)
+    return null
+  }
+  const text = value.string
+  const fits = rule == "printable" ? printable(text) : rule == "https" ? httpsUrl(text) : rule == "id" ? recipeId(text) : rule == "date" ? dated(text) : rule == "hex40" ? hexOf(text, 40) : rule == "hex64" ? hexOf(text, 64) : rule == "weight" ? weightPath(text) : true
+  if (!fits) {
+    issues.push(`${path}: Invalid string: must match pattern`)
+    return null
+  }
+  return text
+}
+
+function intField(raw: json.Value, key: string, path: string, least: int, most: int, optional: bool, mut issues: string[]): int | null {
+  const value = wirecore.at(raw, key)
+  if (value == null) {
+    if (!optional) {
+      expected(issues, path, "number", value)
+    }
+    return null
+  }
+  if (value.kind != "int") {
+    issues.push(value.kind == "decimal" ? `${path}: Invalid input: expected int, received number` : `${path}: Invalid input: expected number, received ${received(value)}`)
+    return null
+  }
+  if (value.int < least) {
+    issues.push(`${path}: Too small: expected number to be >=${least}`)
+    return null
+  }
+  if (value.int > most) {
+    issues.push(`${path}: Too big: expected number to be <=${most}`)
+    return null
+  }
+  return value.int
+}
+
+function positiveField(raw: json.Value, key: string, path: string, optional: bool, orZero: bool, mut issues: string[]): float | null {
+  const value = wirecore.at(raw, key)
+  if (value == null) {
+    if (!optional) {
+      expected(issues, path, "number", value)
+    }
+    return null
+  }
+  const number = numberOf(value)
+  if (number == null) {
+    expected(issues, path, "number", value)
+    return null
+  }
+  if (orZero ? number < 0.0 : !(number > 0.0)) {
+    issues.push(`${path}: Too small: expected number to be ${orZero ? ">=0" : ">0"}`)
+    return null
+  }
+  return number
+}
+
+function verifiedOf(raw: json.Value, path: string, mut issues: string[]): recipes.HostRecipeVerified | null {
+  if (raw == null || raw.kind != "map") {
+    expected(issues, path, "object", raw)
+    return null
+  }
+  const before = issues.length
+  const byValue = wirecore.at(raw, "by")
+  let by = ""
+  if (byValue == null || byValue.kind != "string" || !VERIFICATION_KINDS.includes(byValue.string)) {
+    issues.push(`${path}.by: Invalid option: expected one of "measured"|"documented"|"community"|"unverified"`)
+  } else {
+    by = byValue.string
+  }
+  const on = stringField(raw, "on", `${path}.on`, "date", true, issues)
+  const note = stringField(raw, "note", `${path}.note`, "printable", true, issues)
+  const source = stringField(raw, "source", `${path}.source`, "https", false, issues)
+  if (issues.length > before) {
+    return null
+  }
+  if (by == "measured" && on == null) {
+    issues.push(`${path}: measured recipe requires verified.on`)
+    return null
+  }
+  const kind: recipes.HostRecipeVerificationKind = by == "measured" ? "measured" : by == "documented" ? "documented" : by == "community" ? "community" : "unverified"
+  return { by: kind, on, note, source: source ?? "" }
+}
+
+function wordsMap(raw: json.Value, key: string, path: string, keyFits: (name: string) => bool, mut issues: string[]): Map<string, string> | null {
+  const value = wirecore.at(raw, key)
+  if (value == null) {
+    return null
+  }
+  if (value.kind != "map") {
+    expected(issues, path, "record", value)
+    return null
+  }
+  let out: Map<string, string> = new Map()
+  for (const name in value.map) {
+    const item = value.map.get(name)
+    if (!keyFits(name)) {
+      issues.push(`${path}.${name}: Invalid key in record`)
+    } else if (item == null || item.kind != "string") {
+      expected(issues, `${path}.${name}`, "string", item)
+    } else {
+      out.set(name, item.string)
+    }
+  }
+  return out
+}
+
+function envName(name: string): bool {
+  return name != "" && !(name[0] >= "0" && name[0] <= "9") && charsIn(name, "_")
+}
+
+function fileName(name: string): bool {
+  return name != "." && name != ".." && charsIn(name, "._-")
+}
+
+function mmprojName(name: string): bool {
+  return name != "." && name != ".." && charsIn(name, "._/-")
+}
+
+function manifestOf(raw: json.Value, path: string, mut issues: string[]): recipes.HostWeightManifest | null {
+  if (raw == null || raw.kind != "map") {
+    expected(issues, path, "object", raw)
+    return null
+  }
+  const before = issues.length
+  const model = stringField(raw, "model", `${path}.model`, "printable", false, issues)
+  const include = stringField(raw, "include", `${path}.include`, "any", false, issues)
+  const revision = stringField(raw, "revision", `${path}.revision`, "hex40", false, issues)
+  const listed = wirecore.at(raw, "files")
+  let fileRows: recipes.HostWeightFile[] = []
+  if (listed == null || listed.kind != "list") {
+    expected(issues, `${path}.files`, "array", listed)
+  } else {
+    for (let i = 0; i < listed.list.length; i += 1) {
+      const row = listed.list[i]
+      const at = `${path}.files.${i}`
+      const filePath = stringField(row, "path", `${at}.path`, "weight", false, issues)
+      const size = intField(row, "size", `${at}.size`, 0, 9007199254740991, false, issues)
+      const sha256 = stringField(row, "sha256", `${at}.sha256`, "hex64", true, issues)
+      const git = stringField(row, "git", `${at}.git`, "hex40", true, issues)
+      if (sha256 == null && git == null) {
+        issues.push(`${at}: Invalid input`)
+      } else if (filePath != null && size != null) {
+        fileRows.push({ path: filePath, size, sha256, git })
+      }
+    }
+    if (listed.list.length == 0) {
+      issues.push(`${path}.files: Too small: expected array to have >=1 items`)
+    }
+  }
+  if (issues.length > before || model == null || include == null || revision == null) {
+    return null
+  }
+  let paths: string[] = []
+  for (const file of fileRows) {
+    if (paths.includes(file.path)) {
+      issues.push(`${path}: Invalid input`)
+      return null
+    }
+    paths.push(file.path)
+  }
+  return { model, include, revision, files: fileRows }
+}
+
+function validateRecipe(raw: json.Value): Checked {
+  let issues: string[] = []
+  if (raw == null || raw.kind != "map") {
+    expected(issues, "row", "object", raw)
+    return { recipe: null, issues }
+  }
+  const id = stringField(raw, "id", "id", "id", false, issues)
+  const label = stringField(raw, "label", "label", "printable", false, issues)
+  const model = stringField(raw, "model", "model", "printable", false, issues)
+  const gpu = stringField(raw, "gpu", "gpu", "printable", false, issues)
+  const count = intField(raw, "count", "count", 1, 9007199254740991, false, issues)
+  const nodes = intField(raw, "nodes", "nodes", 1, 250, true, issues)
+  const vramGb = positiveField(raw, "vramGb", "vramGb", false, false, issues)
+  const diskGb = positiveField(raw, "diskGb", "diskGb", false, false, issues)
+  const weightsGb = positiveField(raw, "weightsGb", "weightsGb", false, false, issues)
+  const image = stringField(raw, "image", "image", "printable", false, issues)
+  const cuda = stringField(raw, "cuda", "cuda", "printable", false, issues)
+  let flags: string[] = []
+  const flagList = wirecore.at(raw, "flags")
+  if (flagList == null || flagList.kind != "list") {
+    expected(issues, "flags", "array", flagList)
+  } else {
+    for (let i = 0; i < flagList.list.length; i += 1) {
+      const item = flagList.list[i]
+      if (item == null || item.kind != "string") {
+        expected(issues, `flags.${i}`, "string", item)
+      } else {
+        flags.push(item.string)
+      }
+    }
+  }
+  const source = stringField(raw, "source", "source", "https", false, issues)
+  const verification = stringField(raw, "verification", "verification", "printable", false, issues)
+  const verified = verifiedOf(wirecore.at(raw, "verified"), "verified", issues)
+  let efforts: recipes.HostRecipeEfforts | null = null
+  const effortsRaw = wirecore.at(raw, "efforts")
+  if (effortsRaw != null) {
+    const levels = wirecore.at(effortsRaw, "levels")
+    let kept: string[] = []
+    if (levels == null || levels.kind != "list") {
+      expected(issues, "efforts.levels", "array", levels)
+    } else {
+      for (let i = 0; i < levels.list.length; i += 1) {
+        const level = levels.list[i]
+        if (level == null || level.kind != "string" || !EFFORT_WORDS.includes(level.string)) {
+          issues.push(`efforts.levels.${i}: Invalid option: expected one of "low"|"medium"|"high"|"xhigh"|"max"`)
+        } else {
+          kept.push(level.string)
+        }
+      }
+    }
+    const stamp = verifiedOf(wirecore.at(effortsRaw, "verified"), "efforts.verified", issues)
+    if (stamp != null) {
+      efforts = { levels: kept, verified: stamp }
+    }
+  }
+  const pythonInstall = stringField(raw, "pythonInstall", "pythonInstall", "any", true, issues)
+  const context = intField(raw, "context", "context", 1, 9007199254740991, true, issues)
+  const contextPerSlot = intField(raw, "contextPerSlot", "contextPerSlot", 1, 9007199254740991, true, issues)
+  let kv: recipes.HostKvBytes | null = null
+  const kvRaw = wirecore.at(raw, "kvBytesPerToken")
+  if (kvRaw != null) {
+    const bytes = positiveField(kvRaw, "bytes", "kvBytesPerToken.bytes", false, false, issues)
+    const conversationBytes = positiveField(kvRaw, "conversationBytes", "kvBytesPerToken.conversationBytes", true, true, issues)
+    const maxContext = intField(kvRaw, "maxContext", "kvBytesPerToken.maxContext", 1, 9007199254740991, false, issues)
+    const cacheType = stringField(kvRaw, "cacheType", "kvBytesPerToken.cacheType", "printable", false, issues)
+    const stamp = verifiedOf(wirecore.at(kvRaw, "verified"), "kvBytesPerToken.verified", issues)
+    if (bytes != null && maxContext != null && cacheType != null && stamp != null) {
+      kv = { bytes: Math.round(bytes), conversationBytes: conversationBytes == null ? null : Math.round(conversationBytes), maxContext, cacheType, verified: stamp }
+    }
+  }
+  const environment = wordsMap(raw, "environment", "environment", envName, issues)
+  const filesMap = wordsMap(raw, "files", "files", fileName, issues)
+  const engineValue = wirecore.at(raw, "engine")
+  let engine: string | null = null
+  if (engineValue != null) {
+    if (engineValue.kind != "string" || (engineValue.string != "llamacpp" && engineValue.string != "vllm")) {
+      issues.push(`engine: Invalid option: expected one of "llamacpp"|"vllm"`)
+    } else {
+      engine = engineValue.string
+    }
+  }
+  const imageSource = stringField(raw, "imageSource", "imageSource", "https", true, issues)
+  const install = stringField(raw, "install", "install", "any", true, issues)
+  const weightFile = stringField(raw, "weightFile", "weightFile", "any", true, issues)
+  const chatTemplateFile = stringField(raw, "chatTemplateFile", "chatTemplateFile", "weight", true, issues)
+  if (chatTemplateFile != null && chatTemplateFile.length > 1 && chatTemplateFile[1] == ":") {
+    issues.push("chatTemplateFile: Invalid input")
+  }
+  const mmprojValue = wirecore.at(raw, "mmproj")
+  let mmproj: string | null = null
+  if (mmprojValue != null) {
+    if (mmprojValue.kind != "string") {
+      expected(issues, "mmproj", "string", mmprojValue)
+    } else if (!mmprojName(mmprojValue.string)) {
+      issues.push("mmproj: Invalid string: must match pattern")
+    } else {
+      mmproj = mmprojValue.string
+    }
+  }
+  const include = stringField(raw, "include", "include", "any", true, issues)
+  const manifestRaw = wirecore.at(raw, "weightManifest")
+  const weightManifest = manifestRaw == null ? null : manifestOf(manifestRaw, "weightManifest", issues)
+  if (issues.length > 0 || id == null || label == null || model == null || gpu == null || count == null || vramGb == null || diskGb == null || weightsGb == null || image == null || cuda == null || source == null || verification == null || verified == null) {
+    return { recipe: null, issues }
+  }
+  const engineKind: "llamacpp" | "vllm" | null = engine == "llamacpp" ? "llamacpp" : engine == "vllm" ? "vllm" : null
+  return { recipe: { id, label, model, gpu, count, nodes, vramGb: Math.round(vramGb), diskGb: Math.round(diskGb), weightsGb, image, cuda, flags, source, verification, verified, efforts, pythonInstall, context, contextPerSlot, kvBytesPerToken: kv, environment, files: filesMap, engine: engineKind, imageSource, install, weightFile, chatTemplateFile, mmproj, include, weightManifest }, issues: [] }
+}
+
+function sortUnverifiedLast(rows: recipes.HostRecipe[]): recipes.HostRecipe[] {
+  return [...rows.filter(row => row.verified.by != "unverified"), ...rows.filter(row => row.verified.by == "unverified")]
+}
+
+function envelopeOf(raw: json.Value): Envelope {
+  let issues: string[] = []
+  const version = wirecore.at(raw, "version")
+  const publishedAt = wirecore.at(raw, "publishedAt")
+  const rows = wirecore.at(raw, "recipes")
+  if (version == null || version.kind != "int" || version.int < 0) {
+    issues.push("version: Invalid input: expected int, received " + received(version))
+  }
+  if (publishedAt == null || publishedAt.kind != "string" || publishedAt.string.length < 10 || !dated(publishedAt.string.slice(0, 10))) {
+    issues.push("publishedAt: Invalid string: must match pattern")
+  }
+  if (rows == null || rows.kind != "list") {
+    issues.push("recipes: Invalid input: expected array, received " + received(rows))
+  }
+  return { version: version != null && version.kind == "int" ? version.int : 0, publishedAt: publishedAt != null && publishedAt.kind == "string" ? publishedAt.string : "", rows: rows != null && rows.kind == "list" ? rows.list : [], issues }
+}
+
+function canonical(value: json.Value): string {
+  if (value == null || value.kind != "map") {
+    if (value != null && value.kind == "list") {
+      return `[${value.list.map(item => canonical(item)).join(",")}]`
+    }
+    return json.stringify(value)
+  }
+  let names: string[] = []
+  for (const name in value.map) {
+    names.push(name)
+  }
+  return `{${names.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0).map(name => `${json.stringify(name)}:${canonical(value.map.get(name))}`).join(",")}}`
+}
+
+function asValue(recipe: recipes.HostRecipe): json.Value {
+  return wirecore.parse(json.stringify(recipe))
+}
+
+function fetchedRowRefusal(row: recipes.HostRecipe, shipped: recipes.HostRecipe[], seen: string[]): string | null {
+  if (seen.includes(row.id)) {
+    return `duplicate id ${row.id}`
+  }
+  const own = shipped.find(each => each.id == row.id)
+  if (own == null) {
+    return `id ${row.id} is not a shipped recipe; a fetched file only updates the facts of shipped recipes`
+  }
+  const mine = asValue(own)
+  const theirs = asValue(row)
+  const changed = RECIPE_FIELDS.filter(field => !FETCHED_FACT_FIELDS.includes(field) && canonical(wirecore.at(theirs, field)) != canonical(wirecore.at(mine, field)))
+  return changed.length > 0 ? `${changed.join(", ")} differ from the shipped recipe ${row.id}; commands, images and shapes change only with a Mercury release` : null
+}
+
+function note(message: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(message, "debug")
+}
+
+function parseHostRecipesDocument(raw: json.Value, origin: string, shipped: recipes.HostRecipe[] | null): HostRecipesFile | null uses files, shell, clock, random, screen {
+  const envelope = envelopeOf(raw)
+  if (envelope.issues.length > 0) {
+    note(`Host recipes (${origin}): invalid file envelope \u{2014} ${envelope.issues.join("; ")}`)
+    return null
+  }
+  let seen: string[] = []
+  let valid: recipes.HostRecipe[] = []
+  for (let index = 0; index < envelope.rows.length; index += 1) {
+    const checked = validateRecipe(envelope.rows[index])
+    const recipe = checked.recipe
+    const reason = recipe == null ? checked.issues.join("; ") : shipped != null ? fetchedRowRefusal(recipe, shipped, seen) : null
+    if (recipe != null) {
+      seen.push(recipe.id)
+    }
+    if (reason != null || recipe == null) {
+      note(`Host recipes (${origin}): dropped row ${index} \u{2014} ${reason ?? "invalid row"}`)
+      continue
+    }
+    valid.push(recipe)
+  }
+  if (valid.length == 0) {
+    note(`Host recipes (${origin}): no valid rows`)
+    return null
+  }
+  return { version: envelope.version, publishedAt: envelope.publishedAt, recipes: sortUnverifiedLast(valid) }
+}
+
+function hostRecipesCachePath(): string uses files, shell {
+  return paths.join(filesPath.style(), hostStore.hostDirectory(), "recipes.json")
+}
+
+function readHostRecipesCache(path: string): HostRecipesCache | null uses files, shell, clock, random, screen {
+  const text = files.read(path) catch {
+    return null
+  }
+  try {
+    const cache: HostRecipesCache = json.parse(text)
+    return cache
+  } catch {
+    note(`Host recipes cache (${path}) is not a cache record`)
+    return null
+  }
+}
+
+function rememberSessionHostRecipe(recipe: recipes.HostRecipe): recipes.HostRecipe fails hostStore.HostFailed {
+  const checked = validateRecipe(asValue(recipe))
+  const row = checked.recipe
+  if (row == null) {
+    fail hostStore.HostFailed { message: checked.issues.join("; ") }
+  }
+  remember(row)
+  return row
+}
+
+function currentHostRecipes(): recipes.HostRecipe[] uses files, shell, clock, random, screen {
+  const loaded = loadedHostRecipes()
+  const extra = remembered().filter(row => !loaded.some(own => own.id == row.id))
+  return extra.length > 0 ? [...loaded, ...extra] : loaded
+}
+
+function privateHostRecipesPath(): string uses files, shell {
+  return paths.join(filesPath.style(), hostStore.hostDirectory(), "private-recipes.json")
+}
+
+function privateRecipesChoicePath(): string uses files, shell {
+  return paths.join(filesPath.style(), hostStore.hostDirectory(), "recipes-file.json")
+}
+
+function chosenPrivateHostRecipesPath(): string | null uses files, shell {
+  const text = files.read(privateRecipesChoicePath()) catch {
+    return null
+  }
+  const chosen = wirecore.text(wirecore.parse(text), "path")
+  return chosen != "" && paths.isAbsolute(filesPath.style(), chosen) && printable(chosen) ? chosen : null
+}
+
+function absolute(path: string): string uses files, shell {
+  const style = filesPath.style()
+  return paths.normalize(style, paths.isAbsolute(style, path) ? path : paths.join(style, processState.getOriginalCwd(), path))
+}
+
+function exists(path: string): bool uses files {
+  const there = catch files.stat(path)
+  return there.ok
+}
+
+function privateHostRecipesCandidates(): string[] uses files, shell {
+  const env = (flagRegistry.flagEnv("MERCURY_HOST_RECIPES_FILE") ?? "").trim()
+  const chosen = chosenPrivateHostRecipesPath()
+  let out: string[] = [privateHostRecipesPath()]
+  for (const each of [env != "" ? absolute(env) : "", chosen ?? ""]) {
+    if (each != "" && !out.includes(each)) {
+      out.push(each)
+    }
+  }
+  return out
+}
+
+function idInEntry(entry: json.Value): string {
+  const named = wirecore.text(entry, "id")
+  let out = ""
+  for (const ch of named) {
+    if (!controlOrFormat(ch.codePointAt(0))) {
+      out += ch
+    }
+  }
+  return out
+}
+
+function inspectPrivateHostRecipes(path: string): PrivateHostRecipes uses files {
+  let result: PrivateHostRecipes = { path, recipes: [], errors: [] }
+  const text = files.read(path) catch {
+    NotFound => {
+      result.errors.push(`File not found: ${path}`)
+      return result
+    }
+    e => {
+      result.errors.push(`Cannot read file: ${path}`)
+      return result
+    }
+  }
+  const raw = wirecore.parse(text)
+  if (raw == null && text.trim() != "null") {
+    result.errors.push(`Invalid JSON: ${path}`)
+    return result
+  }
+  const envelope = envelopeOf(raw)
+  if (envelope.issues.length > 0) {
+    for (const issue of envelope.issues) {
+      result.errors.push(`File \u{b7} ${issue}`)
+    }
+    return result
+  }
+  let seen: string[] = []
+  for (let index = 0; index < envelope.rows.length; index += 1) {
+    const entry = envelope.rows[index]
+    const checked = validateRecipe(entry)
+    const recipe = checked.recipe
+    const id = idInEntry(entry)
+    const reason = recipe == null ? checked.issues.join("; ") : seen.includes(recipe.id) ? `id: duplicate ${recipe.id}` : ""
+    if (reason != "" || recipe == null) {
+      result.errors.push(`Row ${index + 1}${id != "" ? ` (${id})` : ""} \u{b7} ${reason}`)
+    } else {
+      seen.push(recipe.id)
+      result.recipes.push(recipe)
+    }
+  }
+  result.recipes = sortUnverifiedLast(result.recipes)
+  if (result.recipes.length == 0) {
+    result.errors = [`No valid recipes in ${path}`, ...result.errors]
+  }
+  return result
+}
+
+function currentPrivateHostRecipes(): PrivateHostRecipes uses files, shell {
+  const env = (flagRegistry.flagEnv("MERCURY_HOST_RECIPES_FILE") ?? "").trim()
+  const path = chosenPrivateHostRecipesPath() ?? (env != "" ? env : exists(privateHostRecipesPath()) ? privateHostRecipesPath() : "")
+  return path != "" ? inspectPrivateHostRecipes(absolute(path)) : { recipes: [], errors: [] }
+}
+
+function validatePrivateHostRecipesPath(value: string): PrivateHostRecipes uses files, shell fails hostStore.HostFailed {
+  const named = value.trim()
+  const home = shell.env("HOME") ?? ""
+  const path = named.startsWith("~/") || named.startsWith("~\\") ? paths.join(filesPath.style(), home, named.slice(2)) : named
+  if (!paths.isAbsolute(filesPath.style(), path) || !printable(path)) {
+    fail hostStore.HostFailed { message: "Give an absolute file path on this computer." }
+  }
+  const inspected = inspectPrivateHostRecipes(absolute(path))
+  if (inspected.errors.length > 0) {
+    fail hostStore.HostFailed { message: inspected.errors.join("\n") }
+  }
+  return { ...inspected, path: absolute(path) }
+}
+
+function rememberPrivateHostRecipesFile(path: string): PrivateHostRecipes uses files, shell, clock, random fails hostStore.HostFailed  {
+  const inspected = validatePrivateHostRecipesPath(path)
+  try {
+    fileStore.publishAtomicSync(privateRecipesChoicePath(), `${json.stringify({ path: inspected.path ?? "" })}\n`, { mode: 384 })
+  } catch {
+    fail hostStore.HostFailed { message: "The recipes file choice could not be saved." }
+  }
+  return inspected
+}
+
+function loadedHostRecipes(): recipes.HostRecipe[] uses files, shell, clock, random, screen {
+  const local = currentPrivateHostRecipes()
+  const privateIds = local.recipes.map(row => row.id)
+  return [...local.recipes, ...catalogueHostRecipes().filter(row => !privateIds.includes(row.id))]
+}
+
+function catalogueHostRecipes(): recipes.HostRecipe[] uses files, shell, clock, random, screen {
+  const compiled: HostRecipesFile = { version: HOST_RECIPES_FILE_VERSION, publishedAt: HOST_RECIPES_PUBLISHED_AT, recipes: sortUnverifiedLast(recipes.HOST_RECIPES) }
+  const shipped = parseHostRecipesDocument(wirecore.parse(SHIPPED_HOST_RECIPES), SHIPPED_HOST_RECIPES_PATH, null)
+  const base = shipped != null && shipped.version >= compiled.version ? shipped : compiled
+  const cachePath = hostRecipesCachePath()
+  const cache = readHostRecipesCache(cachePath)
+  const document = cache?.document
+  if (document == null) {
+    return base.recipes
+  }
+  const envelope = envelopeOf(document)
+  if (envelope.issues.length > 0) {
+    return base.recipes
+  }
+  if (envelope.version <= base.version) {
+    note(`Host recipes: ignoring fetched version ${envelope.version} \u{2264} shipped version ${base.version}`)
+    return base.recipes
+  }
+  return parseHostRecipesDocument(document, cachePath, base.recipes)?.recipes ?? base.recipes
+}
+
+function hostRecipesUrl(): string {
+  const slug = channelCore.repoSlugFromUrl(product.PACKAGE_URL) ?? "Whq02/MercuryCLI"
+  return `https://raw.githubusercontent.com/${slug}/main/${SHIPPED_HOST_RECIPES_PATH}`
+}
+
+function fetchHostRecipes(url: string, cachePath: string, previous: json.Value, now: int) uses files, shell, network, clock, random, screen {
+  let document = previous
+  const answer = fetchDeadline.fetchWithProviderDeadline("host recipes", HOST_RECIPES_FETCH_TIMEOUT_MS, "GET", url, { accept: "application/json" }, "")
+  const fetched = answer.status == 200 ? wirecore.parse(answer.body) : null
+  const parsed = fetched == null ? null : parseHostRecipesDocument(fetched, url, null)
+  const kept = previous == null ? null : envelopeOf(previous)
+  if (answer.status != 200) {
+    note(`Host recipes fetch (${url}) failed: ${answer.status == 0 ? answer.error : `HTTP ${answer.status}`}`)
+  } else if (parsed == null) {
+    note(`Host recipes fetch (${url}) failed: not a recipes file with a valid row`)
+  } else if (kept != null && kept.issues.length == 0 && kept.version > parsed.version) {
+    note(`Host recipes fetch (${url}) failed: version ${parsed.version} is older than the cached version ${kept.version}`)
+  } else {
+    document = fetched
+  }
+  const record: HostRecipesCache = { checkedAt: now, url, document }
+  try {
+    fileStore.publishAtomicSync(cachePath, `${json.stringify(record)}\n`, { mode: 384 })
+  } catch {
+    note(`Host recipes cache (${cachePath}) could not be written`)
+  }
+}
+
+function refreshHostRecipes(now: int) uses files, shell, network, clock, random, screen {
+  if (privacyLevel.isEssentialTrafficOnly()) {
+    return
+  }
+  const url = hostRecipesUrl()
+  const cachePath = hostRecipesCachePath()
+  const cache = readHostRecipesCache(cachePath)
+  if (cache != null && cache.url == url && now - cache.checkedAt >= 0 && now - cache.checkedAt < HOST_RECIPES_FETCH_TTL_MS) {
+    return
+  }
+  if (!claimRefresh()) {
+    return
+  }
+  fetchHostRecipes(url, cachePath, cache?.document, now)
+  releaseRefresh()
+}
+
+function hostRecipeOfRecord(recipe: string, recipeRow: recipes.HostRecipe | null): recipes.HostRecipe | null {
+  const checked = recipeRow == null ? null : validateRecipe(asValue(recipeRow)).recipe
+  return checked != null && checked.id == recipe ? checked : recipes.HOST_RECIPES.find(entry => entry.id == recipe)
+}

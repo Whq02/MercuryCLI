@@ -1,0 +1,272 @@
+const SUB_MODEL_CONTAINERS = ["advisor"]
+const SUB_MODEL_UNSET_HINT = "use /submodels to pin one of the available model catalogues"
+const SUB_MODEL_ENV_VAR: flagNames.Flag = "MERCURY_ADVISOR_MODEL"
+const CONTAINER_LABEL = "Advisor"
+const META_SIGN_IN_ROADS = "Muse Code sign-in or API key"
+const CATALOGUE_GATED = ["huggingface", "openrouter", "gemini", "openai"]
+
+type SubModelResolution = { origin: "env" | "saved" | "unset", model: string, route: string, envVar: string, hint: string }
+
+type SubModelConnect = { command?: string, note: string }
+
+type SubModelEntry = { kind: "model" | "connect", modelId: string, displayName: string, source: string, state: "selectable" | "signed-out" | "refused", reason?: string, connect?: SubModelConnect, description?: string }
+
+type SubModelFamily = { source: string, label: string, credentialed: bool, credentialLabel?: string }
+
+type SubModelRegistry = { entries: SubModelEntry[], families: SubModelFamily[] }
+
+type SubModelSetResult = { ok: bool, receipt: string, reason: string }
+
+type SubModelEffortStrip = { kind: "levels" | "none", levels: string[], current: string, receipt: string }
+
+type SubModelEffortDispatch = { effortValue: string | null, chosen: string | null, fallback?: string }
+
+function canonicalSubModelId(value: string): string {
+  return modelOptions.stripContext1m(engineModel.parseUserSpecifiedModel(modelOptions.stripContext1m(value.trim())))
+}
+
+function savedSubModels(): json.Value uses files, shell {
+  return globalConfig.getGlobalConfig().subModels
+}
+
+function resolveSubModel(container: string): SubModelResolution uses files, shell {
+  const envRaw = (flagRegistry.flagEnv(SUB_MODEL_ENV_VAR) ?? "").trim()
+  if (envRaw != "") {
+    const model = canonicalSubModelId(envRaw)
+    return { origin: "env", model, route: routeLaw.declaredRouteOf(model) ?? "unrecognised", envVar: SUB_MODEL_ENV_VAR, hint: "" }
+  }
+  const saved = wirecore.text(savedSubModels(), container).trim()
+  if (saved != "") {
+    const model = canonicalSubModelId(saved)
+    return { origin: "saved", model, route: routeLaw.declaredRouteOf(model) ?? "unrecognised", envVar: "", hint: "" }
+  }
+  return { origin: "unset", model: "", route: "unrecognised", envVar: "", hint: SUB_MODEL_UNSET_HINT }
+}
+
+function keyed(route: string): SubModelConnect {
+  return { command: `/logins ${route}`, note: "connect \u{2014} /logins (API key)" }
+}
+
+function signIn(route: string): SubModelConnect {
+  return { command: `/logins ${route}`, note: "sign in \u{2014} /logins" }
+}
+
+function subModelConnectHome(route: string): SubModelConnect {
+  if (route == "anthropic" || route == "openai" || route == "moonshot" || route == "devin" || route == "huggingface") {
+    return signIn(route)
+  }
+  if (route == "openrouter" || route == "gemini") {
+    return { command: `/logins ${route}`, note: "connect \u{2014} /logins" }
+  }
+  if (["zai", "deepseek", "xai", "mistral", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "bedrock", "nous"].includes(route)) {
+    return keyed(route)
+  }
+  if (route == "meta") {
+    return { command: "/logins meta", note: `connect \u{2014} /logins meta (${META_SIGN_IN_ROADS})` }
+  }
+  if (route == "openai-compat") {
+    return { note: "MERCURY_COMPAT_BASE_URL configures the endpoint (key optional \u{2014} MERCURY_COMPAT_API_KEY)" }
+  }
+  if (route == "local") {
+    return { note: "no sign-in \u{2014} start a local server (Ollama \u{b7} LM Studio \u{b7} vLLM \u{b7} llama.cpp) or set MERCURY_LOCAL_BASE_URL" }
+  }
+  return { command: "/logins", note: "sign in \u{2014} /logins" }
+}
+
+function composeSubModelRegistry(): SubModelRegistry uses files, shell, secrets {
+  const providers = modelRegistry.buildProviderSnapshot().map(row => row.id)
+  const presences = providerUsage.providerFamilyPresences(providers, "")
+  const credentialed = (route: string): bool => presences.some(presence => presence.id == route && presence.usage.sourceKind != "none")
+  let entries: SubModelEntry[] = []
+  let seen: string[] = []
+  for (const option of modelOptions.getModelOptions()) {
+    const value = option.value
+    if (value == "" || value.startsWith("__") || modelOptions.isProviderActionRow(value)) {
+      continue
+    }
+    const modelId = canonicalSubModelId(value)
+    if (seen.includes(modelId)) {
+      continue
+    }
+    seen.push(modelId)
+    const route = routeLaw.declaredRouteOf(modelId) ?? "unrecognised"
+    const description = option.description != "" ? option.description : null
+    const refused = option.unavailable
+    if (!credentialed(route)) {
+      entries.push({ kind: "model", modelId, displayName: option.label, source: route, state: "signed-out", reason: refused ?? "not signed in", connect: subModelConnectHome(route), description })
+    } else if (refused != null) {
+      entries.push({ kind: "model", modelId, displayName: option.label, source: route, state: "refused", reason: refused, description })
+    } else {
+      entries.push({ kind: "model", modelId, displayName: option.label, source: route, state: "selectable", description })
+    }
+  }
+  for (const presence of presences) {
+    const route = presence.id
+    if (entries.some(entry => entry.source == route)) {
+      continue
+    }
+    const home = subModelConnectHome(route)
+    const signedIn = presence.usage.sourceKind != "none"
+    const name = routeLaw.providerDisplayName(route)
+    entries.push({
+      kind: "connect",
+      modelId: `connect:${route}`,
+      displayName: signedIn ? `${name} \u{2014} no models listed` : `${name} \u{2014} ${home.command != null ? "sign in" : "configure"}`,
+      source: route,
+      state: signedIn ? "refused" : "signed-out",
+      reason: signedIn ? presence.usage.whyNot ?? "no models in the live catalogue" : CATALOGUE_GATED.includes(route) ? catalogueGate.connectToBrowseReason(route) : "not signed in",
+      connect: signedIn ? null : home,
+      description: home.note
+    })
+  }
+  let families: SubModelFamily[] = []
+  for (const entry of entries) {
+    if (families.some(family => family.source == entry.source)) {
+      continue
+    }
+    const presence = presences.find(each => each.id == entry.source)
+    families.push({ source: entry.source, label: routeLaw.providerDisplayName(entry.source), credentialed: presence != null && presence.usage.sourceKind != "none", credentialLabel: presence?.keyLabel })
+  }
+  return { entries, families }
+}
+
+function setSubModel(container: string, modelId: string | null): SubModelSetResult uses files, shell, clock, secrets {
+  if ((flagRegistry.flagEnv(SUB_MODEL_ENV_VAR) ?? "").trim() != "") {
+    return { ok: false, receipt: "", reason: `${container} is pinned by ${SUB_MODEL_ENV_VAR} this session \u{2014} unset it to pick here` }
+  }
+  let saved: Map<string, json.Value> = new Map()
+  const held = savedSubModels()
+  if (held != null && held.kind == "map") {
+    saved = held.map
+  }
+  if (modelId == null) {
+    if (saved.has(container)) {
+      saved.delete(container)
+      globalConfig.saveGlobalConfig("subModels", saved.size > 0 ? saved : null)
+    }
+    return { ok: true, receipt: `${CONTAINER_LABEL} model unset \u{2014} ${SUB_MODEL_UNSET_HINT}`, reason: "" }
+  }
+  const wanted = canonicalSubModelId(modelId)
+  const registry = composeSubModelRegistry()
+  let entry = registry.entries.find(candidate => candidate.kind == "model" && candidate.modelId == wanted)
+  if (entry == null) {
+    const route = routeLaw.declaredRouteOf(wanted)
+    const family = route == null ? null : registry.families.find(candidate => candidate.source == route)
+    if (route == null || family == null) {
+      return { ok: false, receipt: "", reason: `${wanted} is not in the live catalogue` }
+    }
+    entry = family.credentialed ? { kind: "model", modelId: wanted, displayName: wanted, source: route, state: "selectable" } : { kind: "model", modelId: wanted, displayName: wanted, source: route, state: "signed-out", reason: "not signed in", connect: subModelConnectHome(route) }
+  }
+  if (entry.state != "selectable") {
+    const home = entry.connect
+    return { ok: false, receipt: "", reason: `${entry.displayName}: ${entry.reason ?? "not selectable"}${home != null ? ` \u{b7} ${home.note}` : ""}` }
+  }
+  saved.set(container, wanted)
+  globalConfig.saveGlobalConfig("subModels", saved)
+  return { ok: true, receipt: `${CONTAINER_LABEL} model set to ${entry.displayName} (${routeLaw.providerDisplayName(entry.source)}), ${subModelEffortClause(container, wanted)} (live on the next note)`, reason: "" }
+}
+
+function resolveSubModelEffort(container: string): string | null uses files, shell {
+  const stored = wirecore.text(wirecore.at(savedSubModels(), "effort"), container)
+  return stored == "" ? null : effortLadder.normalizeEffortLevelString(stored)
+}
+
+function truthOf(model: string, requested: string): modelEffort.EffortResolution | null uses files, shell {
+  const target = route.pick(model)
+  return target == null ? null : modelEffort.resolveEffortTruthIn(target, requested, { thinkingEnabled: false })
+}
+
+function subModelEffortStrip(container: string, model: string): SubModelEffortStrip uses files, shell {
+  const truth = truthOf(model, "")
+  if (truth == null || !truth.supportsEffort) {
+    return { kind: "none", levels: [], current: "", receipt: `${model} has ${modelEffort.NO_EFFORT_CONTROL_LABEL}` }
+  }
+  if (truth.suppressedBy == "thinking-off") {
+    return { kind: "none", levels: [], current: "", receipt: `${model}: its effort dial is its reasoning dial, and ${CONTAINER_LABEL} calls with thinking off \u{2014} no level applies` }
+  }
+  if (truth.flooredBy == "thinking-off") {
+    return { kind: "none", levels: [], current: "", receipt: `${model}: its effort dial is its reasoning dial, and ${CONTAINER_LABEL} calls with thinking off \u{2014} it sends ${truth.wire}, the lowest it serves` }
+  }
+  const levels = truth.selectable
+  const chosen = resolveSubModelEffort(container)
+  const applied = truth.wire != "" ? truth.wire : truth.label
+  const current = chosen != null && levels.includes(chosen) ? chosen : levels.includes(applied) ? applied : levels.includes("high") ? "high" : levels.at(0) ?? ""
+  return { kind: "levels", levels, current, receipt: "" }
+}
+
+function subModelDispatchEffort(container: string, model: string): SubModelEffortDispatch uses files, shell {
+  const chosen = resolveSubModelEffort(container)
+  if (chosen == null) {
+    return { effortValue: null, chosen }
+  }
+  const truth = truthOf(model, chosen)
+  if (truth == null || !truth.supportsEffort) {
+    return { effortValue: null, chosen, fallback: `${model} has ${modelEffort.NO_EFFORT_CONTROL_LABEL} \u{2014} ${chosen} stays saved and applies when ${CONTAINER_LABEL} runs an effort-capable model` }
+  }
+  if (truth.suppressedBy == "thinking-off") {
+    return { effortValue: null, chosen, fallback: `${model} sends no effort dial on ${CONTAINER_LABEL}'s thinking-off calls and runs its provider default \u{2014} ${chosen} stays saved, not sent` }
+  }
+  if (truth.flooredBy == "thinking-off") {
+    return { effortValue: null, chosen, fallback: `${model} sends ${truth.wire} on ${CONTAINER_LABEL}'s thinking-off calls (the lowest it serves) \u{2014} ${chosen} stays saved, not sent` }
+  }
+  if (!truth.selectable.includes(chosen)) {
+    const runs = truthOf(model, "")?.label ?? ""
+    return { effortValue: null, chosen, fallback: `${model} does not offer ${chosen} \u{2014} runs @${runs} (the model default); ${chosen} stays saved` }
+  }
+  return { effortValue: chosen, chosen }
+}
+
+function subModelEffortClause(container: string, model: string): string uses files, shell {
+  const dispatch = subModelDispatchEffort(container, model)
+  const fallback = dispatch.fallback
+  if (fallback != null) {
+    return fallback
+  }
+  const truth = truthOf(model, dispatch.effortValue ?? "")
+  if (truth == null || !truth.supportsEffort) {
+    return modelEffort.NO_EFFORT_CONTROL_LABEL
+  }
+  if (truth.requestedSource == "env") {
+    return `runs @${truth.label} (pinned by MERCURY_EFFORT_LEVEL)`
+  }
+  const chosen = dispatch.chosen
+  if (chosen == null) {
+    return `runs @${truth.label} (the model default)`
+  }
+  return truth.label == chosen ? `runs @${truth.label} (chosen)` : `runs @${truth.label} (${chosen} chosen \u{2014} resolved live at dispatch)`
+}
+
+function setSubModelEffort(container: string, effortWord: string | null): SubModelSetResult uses files, shell, clock {
+  let saved: Map<string, json.Value> = new Map()
+  const held = savedSubModels()
+  if (held != null && held.kind == "map") {
+    saved = held.map
+  }
+  let effort: Map<string, json.Value> = new Map()
+  const heldEffort = saved.get("effort")
+  if (heldEffort != null && heldEffort.kind == "map") {
+    effort = heldEffort.map
+  }
+  if (effortWord == null) {
+    if (effort.has(container)) {
+      effort.delete(container)
+      if (effort.size > 0) {
+        saved.set("effort", effort)
+      } else {
+        saved.delete("effort")
+      }
+      globalConfig.saveGlobalConfig("subModels", saved.size > 0 ? saved : null)
+    }
+    return { ok: true, receipt: `${CONTAINER_LABEL} effort cleared \u{2014} the model default applies`, reason: "" }
+  }
+  const level = effortLadder.normalizeEffortLevelString(effortWord)
+  if (level == null) {
+    return { ok: false, receipt: "", reason: `'${effortWord}' is not on the effort ladder \u{2014} the levels are ${effortLadder.EFFORT_LEVELS.join(" | ")}` }
+  }
+  effort.set(container, level)
+  saved.set("effort", effort)
+  globalConfig.saveGlobalConfig("subModels", saved)
+  const pin = resolveSubModel(container)
+  const clause = pin.origin == "unset" ? "applies when a model is pinned" : `${pin.model} ${subModelEffortClause(container, pin.model)}`
+  return { ok: true, receipt: `${CONTAINER_LABEL} effort set to ${level} \u{2014} ${clause}`, reason: "" }
+}
