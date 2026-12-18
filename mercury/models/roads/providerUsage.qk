@@ -572,7 +572,7 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
     return providerUsageOpenrouter.openrouterUsageView()
   }
   if (provider == "gemini") {
-    return providerUsageGemini.geminiUsageView()
+    return providerUsageGemini.geminiUsageView(clock.now())
   }
   if (provider == "bedrock") {
     return bedrockUsageState.bedrockUsageView()
