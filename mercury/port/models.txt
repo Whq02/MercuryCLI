@@ -706,3 +706,5 @@ src/models/local-setup/ggufModels.ts -> mercury/models/local-setup/ggufModels.qk
 src/models/local-setup/ggufServers.ts -> mercury/models/local-setup/ggufServers.qk
 src/models/local-setup/ggufServer.ts -> mercury/models/local-setup/ggufServer.qk (a start in flight is stopped through a stopAsked check where today's reads its abort signal)
 src/models/local-setup/ggufSizing.ts -> mercury/models/local-setup/ggufSizing.qk (missing: stubGgufModel, the sparse stand-in files that size a hub model before its pull, waits for files.truncate and the blocks of files.Stat, asked of m-library)
+src/models/catalogue/providerFrontier.ts -> mercury/models/catalogue/providerFrontier.qk (the Anthropic bearer door's label candidates wait for anthropicCatalogue's bearer door)
+src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk

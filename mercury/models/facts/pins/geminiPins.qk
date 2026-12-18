@@ -114,3 +114,5 @@ function geminiRequestPin(model: string): GeminiRequestPin | null {
   }
   return null
 }
+
+const GEMINI_TIER_ROW = regex.compile("-(low|medium|high|xhigh)$", "")
