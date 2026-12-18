@@ -1,0 +1,321 @@
+const DOC_DEREF = regex.compile("^Recall read:\"doc:(.+)\"$", "")
+const SPLIT_TAIL = regex.compile(" \\(split\\)$", "")
+const NOT_SLUG = regex.compile("[^a-z0-9]+", "")
+
+function slugOf(ref: memoryRefs.MemoryRef): string | null {
+  if (ref.kind == "mneme-topic") {
+    return ref.refId.slice("mneme-topic:".length)
+  }
+  if (ref.kind == "mneme-fact") {
+    const m = regex.find(DOC_DEREF, ref.deref, 0)
+    return m == null ? null : regex.group(m, ref.deref, 1)
+  }
+  return null
+}
+
+function missingPinRef(seq: int): memoryRefs.MemoryRef {
+  return { refId: `mneme:${seq}`, kind: "mneme-fact", store: "mneme", scope: "project", status: "current", summary: `seq ${seq}`, why: "pinned, but no page holds it any more", deref: "Recall", tier: 1 }
+}
+
+function topicTitle(doc: mnemeTopicDocs.MnemeTopicDoc): string {
+  const summary = regex.replace(SPLIT_TAIL, doc.summary, "").trim()
+  const lowered = summary.toLowerCase()
+  const bare = summary == "" || lowered == doc.slug || regex.replace(NOT_SLUG, lowered, "-") == doc.slug
+  return bare ? doc.slug : `${doc.slug} \u{2014} ${summary}`
+}
+
+function entryWords(e: mnemeTopicDocs.MnemeEntry, zone: localtime.Zone): string {
+  const by = e.supersededBy != null ? ` \u{b7} superseded by ${e.supersededBy}` : ""
+  return `${e.text} ${`(seq ${e.seq} \u{b7} ${memoryCentreLayout.humanStamp(zone, e.time)} \u{b7} ${centreRefs.sourceWords(e.source, e.text)}${by})`.split(" ").join("\u{a0}")}`
+}
+
+function topicPageLines(doc: mnemeTopicDocs.MnemeTopicDoc, width: int, zone: localtime.Zone): memoryCentreLayout.PageLine[] {
+  let out: memoryCentreLayout.PageLine[] = []
+  for (const section of doc.sections) {
+    out.push({ kind: "heading", text: section.heading })
+    out.push({ kind: "blank", text: "" })
+    for (const e of section.entries) {
+      out = out.concat(memoryCentreLayout.itemLines(entryWords(e, zone), width, e.seq, 0))
+    }
+    out.push({ kind: "blank", text: "" })
+  }
+  if (doc.history.length > 0) {
+    out.push({ kind: "heading", text: "history" })
+    out.push({ kind: "blank", text: "" })
+    for (const e of doc.history) {
+      out = out.concat(memoryCentreLayout.itemLines(entryWords(e, zone), width, e.seq, 0))
+    }
+  }
+  while (out.length > 0 && out[out.length - 1].kind == "blank") {
+    out.pop()
+  }
+  return out
+}
+
+function topicPage(slug: string, width: int, lib: centreRows.Libraries, zone: localtime.Zone): centreRefs.Page {
+  let doc: mnemeTopicDocs.MnemeTopicDoc | null = lib.docs.find(d => d.slug == slug)
+  if (doc == null) {
+    const archived = lib.archives.find(d => d.id == slug)
+    if (archived != null) {
+      doc = { ...archived, slug: archived.id }
+    }
+  }
+  if (doc == null) {
+    return { kind: "topic", crumb: `topics \u{203a} ${slug}`, title: slug, meta: "topic page unavailable", lines: [] }
+  }
+  let facts = 0
+  for (const s of doc.sections) {
+    facts += s.entries.length
+  }
+  const recent = min(5, lib.pending.length)
+  let lines = topicPageLines(doc, width, zone)
+  if (recent > 0) {
+    lines.push({ kind: "blank", text: "" })
+    lines.push({ kind: "meta", text: `+${recent} recent, unconsolidated \u{2014} consolidated at the next maintenance pass` })
+  }
+  return {
+    kind: "topic",
+    crumb: `topics \u{203a} ${slug}`,
+    title: topicTitle(doc),
+    meta: `${memoryCentreLayout.plurals(facts, "fact")} \u{b7} ${doc.history.length} in history \u{b7} updated ${memoryCentreLayout.humanStamp(zone, doc.updated)}`,
+    lines
+  }
+}
+
+function notePage(row: memoryCentreLayout.LineageTableRow, width: int, zone: localtime.Zone): centreRefs.Page {
+  const entry = row.entry
+  const engines = memoryCentreLayout.enginesOf(entry).join(", ")
+  const note = entry.handoff
+  const ended = entry.endedAt
+  return {
+    kind: "note",
+    crumb: `lineage \u{203a} session ${entry.ordinal}`,
+    title: `session ${entry.ordinal}${row.current ? " (this session)" : ""} \u{2014} the note it left`,
+    meta: `${memoryCentreLayout.humanStampMs(zone, entry.startedAt)} \u{2192} ${ended == null ? "open" : memoryCentreLayout.humanStampMs(zone, ended)} \u{b7} ${engines == "" ? "no engine recorded" : engines}${note != null ? ` \u{b7} note left ${memoryCentreLayout.humanStampMs(zone, note.at)}` : ""}`,
+    lines: note != null ? memoryCentreLayout.pageLines(note.text, width) : [{ kind: "meta", text: "this session left no note" }]
+  }
+}
+
+function journalStamp(at: string): string {
+  return at.slice(0, 16).split("T").join(" ")
+}
+
+function journalPage(entry: journal.JournalEntry, width: int, zone: localtime.Zone): centreRefs.Page uses files, shell {
+  const key = mnemePaths.mnemeProjectKey()
+  const path = key == null ? null : journal.journalPath(key)
+  return {
+    kind: "journal",
+    crumb: `journal \u{203a} ${memoryCentreLayout.humanStamp(zone, entry.at)}`,
+    title: `journal \u{b7} ${memoryCentreLayout.humanStamp(zone, entry.at)}`,
+    meta: `written ${journalStamp(entry.at)} UTC \u{b7} the model's own words \u{b7} ${path == null ? "" : centreRefs.fileWords(path)}`,
+    lines: memoryCentreLayout.pageLines(entry.text, width)
+  }
+}
+
+function filePage(hit: memoryCentreLayout.ConventionHit, text: string, width: int): centreRefs.Page uses files, shell {
+  const lines = memoryCentreLayout.filePageLines(text, width, hit.line)
+  let focus = 0
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (lines[i].marked ?? false) {
+      focus = i
+    }
+  }
+  return { kind: "file", crumb: `instruction files \u{203a} ${hit.file}`, title: hit.file, meta: `line ${hit.line} \u{b7} loads every session \u{b7} ${centreRefs.fileWords(hit.path)}`, lines, path: hit.path, focus }
+}
+
+function factPageLines(ref: memoryRefs.MemoryRef, missing: bool, width: int, lib: centreRows.Libraries, zone: localtime.Zone): memoryCentreLayout.PageLine[] {
+  if (missing) {
+    return [{ kind: "meta", text: "pinned, but no topic page holds this fact any more \u{b7} u unpins it" }]
+  }
+  const slug = slugOf(ref)
+  if (slug == null) {
+    const at = ref.capturedAt ?? ""
+    const row = ref.kind == "mneme-pending" && at != "" ? lib.pending.find(r => r.ts == at) : null
+    let out: memoryCentreLayout.PageLine[] = []
+    for (const text of memoryCentreLayout.wrapText(row?.text ?? ref.summary, max(8, width - 4))) {
+      out.push({ kind: "text", text })
+    }
+    out.push({ kind: "meta", text: `(unconsolidated \u{2014} consolidates at the next maintenance pass${row?.pin ?? false ? " \u{b7} pinned from then on" : ""})` })
+    return out
+  }
+  const page = topicPage(slug, width, lib, zone)
+  if (page.lines.length == 0) {
+    return [{ kind: "meta", text: "(topic page unavailable)" }]
+  }
+  const seq = centreRefs.seqOf(ref)
+  let out: memoryCentreLayout.PageLine[] = [{ kind: "heading", text: page.title }, { kind: "meta", text: page.meta }, { kind: "blank", text: "" }]
+  for (const line of page.lines) {
+    out.push(seq != null && line.seq == seq ? { ...line, marked: true } : line)
+  }
+  return out
+}
+
+function openPageOf(mut c: MemoryCentreView.Centre, next: centreRefs.Page) {
+  const focus = next.focus
+  c.pageOffset = focus == null ? 0 : max(0, focus - 2)
+  c.page = next
+}
+
+function openDetail(mut c: MemoryCentreView.Centre, ref: memoryRefs.MemoryRef, missing: bool) {
+  c.pageOffset = 0
+  c.detail = { ref, missing, lines: [], pinned: false, asked: false, live: false, pendingTs: null, pendingPinned: false, acts: false, correctText: "" }
+}
+
+function opened(mut c: MemoryCentreView.Centre, rowId: string, lib: centreRows.Libraries) uses files, shell, clock {
+  const row = (c.rows ?? []).find(r => r.id == rowId)
+  if (row == null) {
+    return
+  }
+  const width = MemoryCentreView.textWidthOf(c)
+  const ref = row.ref
+  if ((row.kind == "ref" || row.kind == "pin") && ref != null) {
+    const seq = centreRefs.seqOf(ref)
+    const live = seq == null ? null : mnemeFrontPage.liveEntryIndex(lib.docs.concat(lib.archives)).get(seq)
+    if (live == null) {
+      openDetail(c, ref, false)
+      return
+    }
+    const state = memoryRefs.factMemoryState(live.entry, lib.pins, lib.usage, clock.now(), null)
+    openDetail(c, { ...ref, status: state.status, confidence: state.confidence, confirmedAt: state.confirmedAt, missingPaths: state.missingPaths }, false)
+    return
+  }
+  if (row.kind == "missing-pin") {
+    const seq = Number(rowId.slice("pin-".length))
+    openDetail(c, missingPinRef(seq), true)
+    return
+  }
+  const hit = row.convention
+  if (row.kind == "convention" && hit != null) {
+    const file = MemoryCentreView.instructionTexts().find(f => f.path == hit.path)
+    openPageOf(c, filePage(hit, file?.text ?? hit.text, width))
+    return
+  }
+  if (row.kind == "topic" && ref != null) {
+    const slug = slugOf(ref)
+    if (slug != null) {
+      openPageOf(c, topicPage(slug, width, lib, c.zone))
+    }
+    return
+  }
+  const session = row.session
+  if (row.kind == "session" && session != null) {
+    if (session.entry.handoff != null) {
+      openPageOf(c, notePage(session, width, c.zone))
+    }
+    return
+  }
+  const entry = row.entry
+  if (row.kind == "journal" && entry != null) {
+    openPageOf(c, journalPage(entry, width, c.zone))
+  }
+}
+
+function notBuilt(what: string, asked: string): centreRefs.Note {
+  return { text: `${glyphs.GLYPH.failed} ${what} is not built yet \u{2014} waits for ${asked}`, kind: "fail" }
+}
+
+function runMaintenanceOf(mut c: MemoryCentreView.Centre) uses files, shell, clock {
+  const out = mnemeMaintenance.runDueMaintenance("operator", true) catch (e: mnemeMaintenance.NotYet) {
+    c.note = notBuilt("maintenance", e.asked)
+    return
+  }
+  c.note = out.ran ? { text: `${glyphs.GLYPH.check} maintenance: ${out.reason}${out.entries > 0 ? ` \u{2014} ${out.entries} entr${out.entries == 1 ? "y" : "ies"} consolidated` : ""}`, kind: "ok" } : { text: `maintenance skipped: ${out.reason}`, kind: "warn" }
+}
+
+function act(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want) uses files, shell, clock {
+  switch (w.kind) {
+    case "open": {
+      opened(c, w.rowId, centreRows.libraries())
+      return
+    }
+    case "maintenance": {
+      runMaintenanceOf(c)
+      return
+    }
+    case "intake": {
+      c.note = notBuilt("taking the notes in", "sessions/mneme/mnemeConsolidate")
+      return
+    }
+    case "pin", "unpin", "pin-pending": {
+      c.note = notBuilt("pinning", "sessions/mneme/mnemeUsage's writes")
+      return
+    }
+    case "correct", "retire", "retire-pending": {
+      c.note = notBuilt(w.kind == "correct" ? "correcting" : "retiring", "sessions/mneme/mnemeCorrect")
+      return
+    }
+  }
+}
+
+function commitCorrectionOf(mut c: MemoryCentreView.Centre): MemoryCentreView.Done {
+  const correcting = c.correcting
+  if (correcting == null || c.detail == null) {
+    return { close: false, load: false }
+  }
+  const text = correcting.buffer.trim()
+  if (text == "") {
+    c.note = { text: "correction text is empty \u{2014} nothing changed", kind: "warn" }
+    c.correcting = null
+    return { close: false, load: false }
+  }
+  c.correcting = null
+  c.wants.push({ kind: "correct", rowId: "", seq: correcting.seq ?? 0, ts: correcting.ts ?? "", text })
+  return { close: false, load: true }
+}
+
+function refresh(mut c: MemoryCentreView.Centre) uses files, shell, clock {
+  const lib = centreRows.libraries()
+  c.pins = lib.pins
+  c.enabled = mnemePaths.isMnemeEnabled()
+  const own = mnemePaths.mnemeLibraryDir()
+  const key = mnemePaths.mnemeProjectKey()
+  const base = mnemePaths.getMemoryBaseDir()
+  const records = key == null ? null : mnemePaths.projectRecordsDir(key)
+  let roots: string[] = []
+  if (own != null) {
+    roots.push(own)
+  }
+  if (records != null) {
+    roots.push(records)
+  }
+  c.unread = mnemeUnread.mnemeUnreadSentence(roots, base == null ? [] : [paths.join(gitRoot.style(), base, "projects")])
+  if (c.view == "pinned") {
+    c.heading = memoryCentreLayout.pinnedHeading(centreRows.pinnedStatusHere(), mnemeUsage.pinnedTextLimit())
+  } else if (c.view == "lineage") {
+    c.heading = memoryCentreLayout.lineageHeading(centreRows.ledgerHere(), c.sessionId)
+  } else {
+    c.heading = ""
+  }
+  const detail = c.detail
+  if (detail == null) {
+    return
+  }
+  const seq = centreRefs.seqOf(detail.ref)
+  const pin = seq == null ? null : lib.pins.find(p => p.seq == seq)
+  const liveIndex = mnemeFrontPage.liveEntryIndex(lib.docs)
+  const live = seq != null && liveIndex.has(seq)
+  const at = detail.ref.capturedAt ?? ""
+  const pendingRow = detail.ref.kind == "mneme-pending" && at != "" ? lib.pending.find(r => r.ts == at) : null
+  const pendingTs = pendingRow == null ? null : pendingRow.ts
+  const pendingPinned = pendingRow != null && (pendingRow.pin ?? false)
+  const pinned = pin != null
+  const correcting = c.correcting
+  let correctText = ""
+  if (correcting != null) {
+    const cs = correcting.seq
+    const target = cs == null ? null : liveIndex.get(cs)
+    const pending = correcting.ts == null ? null : lib.pending.find(r => r.ts == correcting.ts)
+    correctText = target?.entry?.text ?? pending?.text ?? detail.ref.summary
+  }
+  c.detail = {
+    ...detail,
+    lines: factPageLines(detail.ref, detail.missing, MemoryCentreView.textWidthOf(c), lib, c.zone),
+    pinned,
+    asked: pin?.asked ?? false,
+    live,
+    pendingTs,
+    pendingPinned,
+    acts: c.enabled && ((seq != null && (live || pinned)) || pendingTs != null),
+    correctText
+  }
+}
