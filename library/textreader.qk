@@ -1,0 +1,52 @@
+type Failed = { reason: string }
+
+const HELPER = carried("vendor/ocr/{target}/ocr", "macos-arm64")
+
+function name(): string {
+  return HELPER == null ? "" : "macOS Vision"
+}
+
+function helper(): string uses files, shell fails Failed {
+  const bytes = HELPER
+  if (bytes == null) {
+    fail Failed { reason: "this system has no text reader of its own" }
+  }
+  const folder = shell.env("TMPDIR") ?? `${shell.env("HOME") ?? ""}/Library/Caches`
+  const path = `${folder.endsWith("/") ? folder.slice(0, folder.length - 1) : folder}/quicksilver-ocr-${zlib.crc32(bytes)}`
+  try {
+    files.stat(path)
+    return path
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  try {
+    files.write(path, bytes)
+    files.chmod(path, 0o755)
+  } catch (e: files.NotFound | files.Denied) {
+    fail Failed { reason: `the text reader could not be written to ${path}` }
+  }
+  return path
+}
+
+function languages(): string[] uses files, shell fails Failed {
+  const out = shell.run(`'${helper()}' languages`, { timeout: 60000 }) catch {
+    fail Failed { reason: "Vision recognition languages are unavailable" }
+  }
+  if (out.code != 0 || out.stdout.trim() == "") {
+    fail Failed { reason: "Vision recognition languages are unavailable" }
+  }
+  return out.stdout.trim().split("\n")
+}
+
+function recognise(bytes: string, page: int): string uses files, shell fails Failed {
+  const child = shell.start(`'${helper()}'${page > 0 ? ` page ${page}` : ""}`) catch {
+    fail Failed { reason: "Vision text recognition failed" }
+  }
+  shell.write(child, bytes)
+  const done = shell.wait(child) catch {
+    fail Failed { reason: "Vision text recognition failed" }
+  }
+  if (done.code != 0) {
+    fail Failed { reason: done.stderr.trim() != "" ? done.stderr.trim() : "Vision text recognition failed" }
+  }
+  return done.stdout
+}

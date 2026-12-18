@@ -2,7 +2,7 @@ const PROBE_MS = 5000
 
 type OcrResult = { ok: bool, engine: string, languages: string[], text: string, message: string }
 
-type OcrEngine = { kind: "tesseract" | "unavailable", name: string, languages: string[], message: string }
+type OcrEngine = { kind: "native" | "tesseract" | "unavailable", name: string, languages: string[], message: string }
 
 function ocrInstallHint(platform: string): string {
   if (platform == "darwin") {
@@ -28,8 +28,28 @@ function languageName(line: string): bool {
   return true
 }
 
+function nativeLanguages(): string[] uses files, shell {
+  try {
+    return textreader.languages()
+  } catch (e: textreader.Failed) {
+    return []
+  }
+}
+
+function native(bytes: string, page: int): string uses files, shell fails OcrFailed {
+  try {
+    return textreader.recognise(bytes, page)
+  } catch (e: textreader.Failed) {
+    fail OcrFailed { message: e.reason }
+  }
+}
+
 function resolveOcrEngine(): OcrEngine uses files, shell {
   const platform = defaultSystemPrompt.platformName()
+  const known = nativeLanguages()
+  if (known.length > 0) {
+    return { kind: "native", name: textreader.name(), languages: known, message: "" }
+  }
   const version = shell.run("tesseract --version", { timeout: PROBE_MS }) catch {
     return { kind: "unavailable", name: "", languages: [], message: ocrInstallHint(platform) }
   }
@@ -90,7 +110,7 @@ function cachedOcr(bytes: string, engine: OcrEngine, page: int, path: string): O
   }
   let text = ""
   try {
-    text = page > 0 ? pageText(path, page, engine.languages) : tesseract(bytes, engine.languages)
+    text = engine.kind == "native" ? native(bytes, page) : page > 0 ? pageText(path, page, engine.languages) : tesseract(bytes, engine.languages)
   } catch (e: OcrFailed) {
     return failed(prompts.ocrFailed(engine.name, e.message))
   }
