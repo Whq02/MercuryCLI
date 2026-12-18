@@ -1,5 +1,7 @@
 .gitattributes merge=union
-platform/substrate/flagRegistry.qk merge=union
+platform/substrate/flagList.qk merge=union
+platform/substrate/flagNames.qk merge=union
+platform/substrate/flagSwitches.qk merge=union
 port/*.txt merge=union
 routetable.qk merge=union
 commands/catalogue/commandList.qk merge=union
