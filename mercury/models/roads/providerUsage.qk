@@ -529,6 +529,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "openai" && openaiAccounts.subscribed()) {
     return openaiSubscriptionUsage()
   }
+  if (provider == "xai" && xaiOauth.subscribed()) {
+    return providerUsageXai.grokSubscriptionUsage()
+  }
   for (const row of route.accounts()) {
     if (row[1] == provider && keyed(row[0])) {
       return keyUsage(provider)
@@ -549,6 +552,8 @@ door function providerFamilyPresences(families: string[], model: string): Provid
       subscription = "Claude subscription"
     } else if (id == "openai" && openaiAccounts.subscriptionConnected()) {
       subscription = openaiAccounts.label(openaiAccounts.readAuthFile().planType ?? "")
+    } else if (id == "xai" && xaiOauth.subscriptionConnected()) {
+      subscription = xaiAccounts.GROK_SUBSCRIPTION_LABEL
     }
     const key: string | null = stored ? `${routeLaw.providerDisplayName(id)} API key` : null
     presences.push({ id, usage: usageForProvider(id, model), subscriptionLabel: subscription, keyLabel: key })
@@ -568,6 +573,9 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses files, sh
   if (provider == "openai" && openaiAccounts.subscribed()) {
     return openaiSubscriptionUsage()
   }
+  if (provider == "xai" && xaiOauth.subscribed()) {
+    return providerUsageXai.grokSubscriptionUsage()
+  }
   const account = route.account(target)
   if (account == null || !keyed(account)) {
     return absent(provider)
@@ -579,7 +587,8 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   const family = routeLaw.declaredRouteOf(model)
   const anthropic = (reason != "open" || family == "anthropic") && anthropicUsageState.refreshAnthropicUsage(reason)
   const openai = (reason != "open" || family == "openai") && openaiUsageState.refreshOpenaiUsage(reason)
-  return anthropic || openai
+  const grok = (reason != "open" || family == "xai") && xaiUsageState.refreshXaiSubscriptionCredits(reason)
+  return anthropic || openai || grok
 }
 
 function recordRateHeaders(road: string, headers: Map<string, string>, now: int): bool {
