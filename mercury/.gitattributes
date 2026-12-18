@@ -11,3 +11,4 @@ boot/main/cliList.qk merge=union
 models/roads/roadList.qk merge=union
 platform/settings/settingsSchema.qk merge=union
 platform/config/configSchema.qk merge=union
+prompts.qk merge=union
