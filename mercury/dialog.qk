@@ -87,6 +87,7 @@ type Request = {
   cacheKey?: string,
   querySource?: string,
   maxRetries?: int,
+  wireDump?: bool,
   oneShot?: bool,
   systemText?: SystemText,
   chatSystem?: ChatSystem,
