@@ -186,7 +186,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
 
 function session(request: main.Launch, prompt: string | null, named: bool, resumed: string, opts: Map<string, string[]>, interactive: bool): int uses files, shell, screen, network, clock, random, secrets, memory {
   if (request.message == null) {
-    const setup = setupScreens.showSetupScreens()
+    const setup = setupScreens.showSetupScreens(commandLine.on(opts, "allowSovereign"))
     if (setup != "done") {
       return setup == "exit" ? 0 : 1
     }
