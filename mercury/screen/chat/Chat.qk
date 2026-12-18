@@ -25,7 +25,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
   }
   const opening = first != "" ? first : sessionStart.takeFirstPrompt() ?? ""
-  if (chat.begin(mouseCapture.isMouseCaptureEnabled(), files.system(), shell.env("TERM_PROGRAM") == "vscode")) {
+  if (chat.begin(mouseCapture.isMouseCaptureEnabled(), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())) {
     processState.setIsInteractive(true)
     concurrentSessions.registerSession("interactive")
     windowLeaves.armWindowLeaves()
@@ -250,8 +250,8 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     }
     wait = chat.pass(screen.keys(wait), clock.now())
     toolExecution.followShownMode()
-    if (chat.stashUsed()) {
-      globalConfig.saveGlobalConfig("hasUsedStash", true)
+    for (const flag of chat.flagsUsed()) {
+      globalConfig.saveGlobalConfig(flag, true)
     }
     if (chat.sendNowAsked()) {
       const receipt = focusedConnector.sendNow()
@@ -419,6 +419,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.effort = truth.supportsEffort ? truth.label : ""
   state.system = files.system()
   state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
+  state.shiftEnter = composerConfig.supportsShiftEnter()
   state.depth = compositor.depth()
   messagesMarkdown.detect()
   SystemAPIErrorMessage.detect()
@@ -441,6 +442,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.sent = transcriptReader.sent(record).filter(line => !crew.posted(line))
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
   state.composer.hasUsedStash = globalConfig.hasUsedStash()
+  state.composer.hasUsedBackslashReturn = globalConfig.getGlobalConfig().hasUsedBackslashReturn == true
   state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()), earlyInput.consumeEarlyInput())
   state.composer.vim = useVimInput.start(globalConfig.getGlobalConfig().editorMode == "vim")
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct

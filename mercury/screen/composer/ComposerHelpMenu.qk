@@ -30,7 +30,7 @@ function chipRows(chips: string[], width: int): string[] {
   return rows
 }
 
-function ComposerHelpMenu(availableColumns: int, width: int, availableRows: int, system: string, dimColor: bool, fixedWidth: bool, viewedLive: bool | null, cockpitActive: bool, strip: string, deck: bool): string[] {
+function ComposerHelpMenu(availableColumns: int, width: int, availableRows: int, system: string, dimColor: bool, fixedWidth: bool, viewedLive: bool | null, cockpitActive: bool, strip: string, deck: bool, newline: string): string[] {
   const gap = 2
   const transcriptShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", system))
   const tasksShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:toggleTasks", "Global", "ctrl+t", system))
@@ -46,7 +46,7 @@ function ComposerHelpMenu(availableColumns: int, width: int, availableRows: int,
   const contentSearchShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:contentSearch", "Global", "ctrl+x g", system))
   const sessionsShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("command:sessions", "Global", "ctrl+x s", system))
   const groupPrefixes = ["! for shell mode", "/ for commands", "@ for file paths"]
-  const groupChat = [viewedLive == null ? "double tap esc to clear input" : viewedLive ? "esc interrupts this crewmate" : "esc closes this view", `${cycleModeShortcut} to cycle the mode`, `${transcriptShortcut} for the transcript`, `${tasksShortcut} to toggle tasks`, composerConfig.getNewlineInstructions()]
+  const groupChat = [viewedLive == null ? "double tap esc to clear input" : viewedLive ? "esc interrupts this crewmate" : "esc closes this view", `${cycleModeShortcut} to cycle the mode`, `${transcriptShortcut} for the transcript`, `${tasksShortcut} to toggle tasks`, newline]
   let groupGlobal: string[] = strip != "" ? [strip] : []
   for (const row of [`${paletteShortcut} for command palette`, `${fileOpenShortcut} to open a file`, `${contentSearchShortcut} to search contents`, `${sessionsShortcut} to switch session`, `${undoShortcut} to undo`, `${redoShortcut} to redo`]) {
     groupGlobal.push(row)

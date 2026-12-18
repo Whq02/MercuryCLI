@@ -36,10 +36,6 @@ function reservedFor(chord: string, reserved: reservedShortcuts.ReservedShortcut
   return reserved.find(r => reservedShortcuts.normalizeKeyForComparison(r.key) == norm)
 }
 
-function extendedKeysSupportedNow(): bool {
-  return false
-}
-
 function nameOf(action: string | null): string {
   return action == null ? "null" : action
 }
@@ -58,10 +54,9 @@ function order(a: AtlasRow, b: AtlasRow): int {
   return 0
 }
 
-function buildAtlas(bindings: keysTypes.ParsedBinding[], defaultCount: int, system: string): AtlasRow[] {
+function buildAtlas(bindings: keysTypes.ParsedBinding[], defaultCount: int, system: string, extendedKeys: bool): AtlasRow[] {
   const reserved = reservedShortcuts.getReservedShortcuts(system)
   const platform = shortcutFormat.platformOf(system)
-  const extendedKeys = extendedKeysSupportedNow()
   let groups: Map<string, Entry[]> = new Map()
   for (let index = 0; index < bindings.length; index += 1) {
     const binding = bindings[index]

@@ -47,7 +47,7 @@ function handleStash(c: useComposerState.Composer, facts: useComposerState.Facts
     if (c.hasUsedStash) {
       return composer.edited(stashed)
     }
-    return { composer: { ...stashed, hasUsedStash: true }, act: "stashed", text: "" }
+    return { composer: { ...stashed, hasUsedStash: true }, act: "used", text: "hasUsedStash" }
   }
   return composer.edited(popStash(c))
 }
