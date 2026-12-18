@@ -28,8 +28,6 @@ const SAMPLE_LINE_TONES = ["default", "dim", "add", "del", "warn", "accent"]
 
 const SAMPLE_CHECK_STATES = ["done", "pending", "failed", "skipped"]
 
-type SampleVerdictPartV1 = { kind: "verdict", status: string, label: string, summary: string, detail?: string }
-
 type SampleCardV1 = { label?: string, value?: string, title?: string, body?: string, tone: string }
 
 type SampleCellV1 = { text: string, tone: string }
@@ -45,7 +43,7 @@ type SampleCheckV1 = { text: string, state: string, detail?: string }
 type SampleOptionV1 = { label: string, description?: string, recommended: bool }
 
 type SamplePartV1 =
-  | SampleVerdictPartV1
+  | { kind: "verdict", status: string, label: string, summary: string, detail?: string }
   | { kind: "section", id?: string, heading?: string, prose: string[], items: string[], note?: string }
   | { kind: "cards", id?: string, heading?: string, columns: int, items: SampleCardV1[] }
   | { kind: "table", id?: string, heading?: string, caption?: string, columns: string[], rows: SampleCellV1[][] }
