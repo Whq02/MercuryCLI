@@ -34,7 +34,7 @@ function messageContextFillFor(turns: dialog.Turn[], model: string): ContextFill
         break
       }
       const tail = roughTokenEstimation.roughTokenCountEstimationForMessages(turns.slice(index + 1))
-      return { tokens: usage.input + max(0, usage.output) + tail, source: "usage" }
+      return { tokens: tokenUsage.getTokenCountFromUsage(usage) + tail, source: "usage" }
     }
   }
   return { tokens: roughTokenEstimation.roughTokenCountEstimationForMessages(boundary < 0 ? turns : turns.slice(boundary)), source: "estimate" }
