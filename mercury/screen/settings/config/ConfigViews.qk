@@ -26,6 +26,9 @@ function configSubMenuView(s: Config.ConfigState, themeSetting: string, geometry
   if (s.subMenu == "theme") {
     return themeRows(s, themeSetting, geometry, tokens)
   }
+  if (s.subMenu == "media-image" || s.subMenu == "media-video") {
+    return Media.modelRows(s.media, s.subMenu, geometry)
+  }
   return null
 }
 

@@ -147,7 +147,7 @@ src/screen/settings/Advisor.tsx -> mercury/screen/settings/Advisor.qk
 src/screen/settings/Config.tsx -> mercury/screen/settings/Config.qk
 src/screen/settings/Jev.tsx -> mercury/screen/settings/Jev.qk (NotYet inside)
 src/screen/settings/LocalServer.tsx -> mercury/screen/settings/LocalServer.qk (NotYet inside)
-src/screen/settings/Media.tsx -> mercury/screen/settings/Media.qk (NotYet inside)
+src/screen/settings/Media.tsx -> mercury/screen/settings/Media.qk (the draft lives in the /config state; a new folder and the save go through the config order, which reads the catalogue and saves, and a save that changes the switch or the folder reloads the extensions)
 src/screen/settings/Settings.tsx -> mercury/screen/settings/Settings.qk
 src/screen/settings/Usage.tsx -> mercury/screen/settings/Usage.qk
 src/screen/settings/config/ConfigViews.tsx -> mercury/screen/settings/config/ConfigViews.qk

@@ -10,7 +10,15 @@ function composeSummary(s: Config.ConfigState, theme: string): string {
 }
 
 function saveAndClose(mut s: Config.ConfigState, theme: string) {
+  if (s.media.saving) {
+    return
+  }
   usePendingWindow.apply(s)
+  if (Media.dirty(s.media)) {
+    s.media.asked = { kind: "save" }
+    s.media.saving = true
+    return
+  }
   s.receipt = composeSummary(s, theme)
   s.closing = true
 }
@@ -26,6 +34,7 @@ function signInFromDoor(mut s: Config.ConfigState, theme: string) {
 
 function revert(mut s: Config.ConfigState) {
   usePendingWindow.drop(s)
+  Media.reverted(s)
   while (s.undo.length > 0) {
     const undo = s.undo[s.undo.length - 1]
     if (undo.source == "app") {
@@ -44,8 +53,12 @@ function revert(mut s: Config.ConfigState) {
 }
 
 function escape(mut s: Config.ConfigState, outside: bool) {
+  if (s.media.saving) {
+    return
+  }
+  const dirty = s.dirty || s.windowHeld || Media.dirty(s.media)
   if (outside) {
-    if (s.dirty || s.windowHeld) {
+    if (dirty) {
       revert(s)
     }
     s.closing = true
@@ -58,7 +71,7 @@ function escape(mut s: Config.ConfigState, outside: bool) {
   if (s.searchMode) {
     s.searchMode = false
   }
-  if (s.dirty || s.windowHeld) {
+  if (dirty) {
     revert(s)
     return
   }
@@ -78,6 +91,9 @@ function activate(mut s: Config.ConfigState, shown: configItems.SettingsItem[], 
     }
     if (item.open == "language") {
       s.field = LanguagePicker.opened(settings.valueAt(s.config, ["voice", "language"]))
+    }
+    if (item.open == "media-root" || item.open == "media-image" || item.open == "media-video") {
+      Media.opened(s, item.open)
     }
   } else if (item.changes) {
     Config.change(s, item.id, 1, kit, now)
