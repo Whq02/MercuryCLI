@@ -1,0 +1,221 @@
+type SqlError = { message: string }
+
+type Token = { kind: string, text: string, at: int, end: int }
+
+const RESERVED = ["ADD", "ALL", "ALTER", "AND", "AS", "AUTOINCREMENT", "BETWEEN", "CASE", "CHECK", "COLLATE", "COMMIT", "CONSTRAINT", "CREATE", "DEFAULT", "DEFERRABLE", "DELETE", "DISTINCT", "DROP", "ELSE", "ESCAPE", "EXCEPT", "EXISTS", "FOREIGN", "FROM", "GROUP", "HAVING", "IN", "INDEX", "INDEXED", "INSERT", "INTERSECT", "INTO", "IS", "ISNULL", "JOIN", "LIMIT", "NOT", "NOTHING", "NOTNULL", "NULL", "ON", "OR", "ORDER", "PRIMARY", "REFERENCES", "RETURNING", "SELECT", "SET", "TABLE", "THEN", "TO", "TRANSACTION", "UNION", "UNIQUE", "UPDATE", "USING", "VALUES", "WHEN", "WHERE"]
+
+const JOIN_WORDS = ["CROSS", "FULL", "INNER", "LEFT", "NATURAL", "OUTER", "RIGHT"]
+
+function idChar(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 36 || c >= 128
+}
+
+function digit(c: int): bool {
+  return c >= 48 && c <= 57
+}
+
+function hexDigit(c: int): bool {
+  return digit(c) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
+}
+
+function space(c: int): bool {
+  return c == 32 || c == 9 || c == 10 || c == 12 || c == 13
+}
+
+function code(s: string, at: int): int {
+  return at < s.length ? s.charCodeAt(at) : 0
+}
+
+function illegal(sql: string, from: int, to: int): SqlError {
+  return { message: `unrecognized token: "${sql.slice(from, to)}"` }
+}
+
+function digits(sql: string, from: int): int {
+  let i = from
+  while (digit(code(sql, i)) || (code(sql, i) == 95 && digit(code(sql, i + 1)) && i > from)) {
+    i += 1
+  }
+  return i
+}
+
+function number(sql: string, from: int): Token fails SqlError {
+  let i = from
+  let kind = "int"
+  if (code(sql, i) == 48 && (code(sql, i + 1) == 120 || code(sql, i + 1) == 88) && hexDigit(code(sql, i + 2))) {
+    i += 2
+    while (hexDigit(code(sql, i)) || (code(sql, i) == 95 && hexDigit(code(sql, i + 1)))) {
+      i += 1
+    }
+    kind = "hex"
+  } else {
+    i = digits(sql, i)
+    if (code(sql, i) == 46) {
+      kind = "float"
+      i = digits(sql, i + 1)
+    }
+    const e = code(sql, i)
+    if ((e == 101 || e == 69) && (digit(code(sql, i + 1)) || ((code(sql, i + 1) == 43 || code(sql, i + 1) == 45) && digit(code(sql, i + 2))))) {
+      kind = "float"
+      i = digits(sql, i + 2)
+    }
+  }
+  if (idChar(code(sql, i))) {
+    let end = i
+    while (idChar(code(sql, end))) {
+      end += 1
+    }
+    fail illegal(sql, from, end)
+  }
+  return { kind, text: sql.slice(from, i).split("_").join(""), at: from, end: i }
+}
+
+function quoted(sql: string, from: int, close: int): Token fails SqlError {
+  let i = from + 1
+  let text = ""
+  while (true) {
+    if (i >= sql.length) {
+      fail illegal(sql, from, i)
+    }
+    const c = sql.charCodeAt(i)
+    if (c == close) {
+      if (close != 93 && code(sql, i + 1) == close) {
+        text += sql[i]
+        i += 2
+        continue
+      }
+      break
+    }
+    text += sql[i]
+    i += 1
+  }
+  return { kind: close == 39 ? "str" : "qid", text, at: from, end: i + 1 }
+}
+
+function tokens(sql: string): Token[] fails SqlError {
+  let out: Token[] = []
+  let i = 0
+  while (i < sql.length) {
+    const c = sql.charCodeAt(i)
+    if (space(c)) {
+      i += 1
+      continue
+    }
+    if (c == 45 && code(sql, i + 1) == 45) {
+      while (i < sql.length && sql.charCodeAt(i) != 10) {
+        i += 1
+      }
+      continue
+    }
+    if (c == 47 && code(sql, i + 1) == 42) {
+      const close = sql.indexOf("*/", i + 2)
+      i = close < 0 ? sql.length : close + 2
+      continue
+    }
+    if (c == 0xef && code(sql, i + 1) == 0xbb && code(sql, i + 2) == 0xbf) {
+      i += 3
+      continue
+    }
+    if (c == 39 || c == 34 || c == 96) {
+      const t = quoted(sql, i, c)
+      out.push(t)
+      i = t.end
+      continue
+    }
+    if (c == 91) {
+      const close = sql.indexOf("]", i + 1)
+      if (close < 0) {
+        fail illegal(sql, i, sql.length)
+      }
+      out.push({ kind: "qid", text: sql.slice(i + 1, close), at: i, end: close + 1 })
+      i = close + 1
+      continue
+    }
+    if ((c == 120 || c == 88) && code(sql, i + 1) == 39) {
+      let j = i + 2
+      while (hexDigit(code(sql, j))) {
+        j += 1
+      }
+      if (code(sql, j) != 39 || (j - i) % 2 == 1) {
+        while (j < sql.length && sql.charCodeAt(j) != 39) {
+          j += 1
+        }
+        fail illegal(sql, i, min(j + 1, sql.length))
+      }
+      out.push({ kind: "blob", text: sql.slice(i + 2, j), at: i, end: j + 1 })
+      i = j + 1
+      continue
+    }
+    if (digit(c) || (c == 46 && digit(code(sql, i + 1)))) {
+      const t = number(sql, i)
+      out.push(t)
+      i = t.end
+      continue
+    }
+    if (idChar(c) && c != 36) {
+      let j = i
+      while (idChar(code(sql, j))) {
+        j += 1
+      }
+      out.push({ kind: "id", text: sql.slice(i, j), at: i, end: j })
+      i = j
+      continue
+    }
+    if (c == 63) {
+      let j = i + 1
+      while (digit(code(sql, j))) {
+        j += 1
+      }
+      out.push({ kind: "param", text: sql.slice(i, j), at: i, end: j })
+      i = j
+      continue
+    }
+    if (c == 58 || c == 64 || c == 36 || c == 35) {
+      let j = i + 1
+      while (idChar(code(sql, j))) {
+        j += 1
+      }
+      if (j == i + 1) {
+        fail illegal(sql, i, j)
+      }
+      out.push({ kind: "param", text: sql.slice(i, j), at: i, end: j })
+      i = j
+      continue
+    }
+    const two = sql.slice(i, i + 2)
+    const three = sql.slice(i, i + 3)
+    if (three == "->>") {
+      out.push({ kind: "op", text: three, at: i, end: i + 3 })
+      i += 3
+      continue
+    }
+    if (two == "||" || two == "<=" || two == ">=" || two == "==" || two == "!=" || two == "<>" || two == "<<" || two == ">>" || two == "->") {
+      out.push({ kind: "op", text: two == "==" ? "=" : two == "<>" ? "!=" : two, at: i, end: i + 2 })
+      i += 2
+      continue
+    }
+    if ("(),;.*/%+-<>=&|~".includes(sql[i])) {
+      out.push({ kind: "op", text: sql[i], at: i, end: i + 1 })
+      i += 1
+      continue
+    }
+    let j = i + 1
+    while (j < sql.length && (sql.charCodeAt(j) & 0xc0) == 0x80) {
+      j += 1
+    }
+    fail illegal(sql, i, j)
+  }
+  out.push({ kind: "end", text: "", at: sql.length, end: sql.length })
+  return out
+}
+
+function upper(t: Token): string {
+  return t.kind == "id" ? t.text.toUpperCase() : ""
+}
+
+function reserved(t: Token): bool {
+  return t.kind == "id" && RESERVED.includes(t.text.toUpperCase())
+}
+
+function joinWord(t: Token): bool {
+  return t.kind == "id" && JOIN_WORDS.includes(t.text.toUpperCase())
+}
