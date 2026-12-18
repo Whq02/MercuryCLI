@@ -132,9 +132,10 @@ function dispatch(name: string, url: string, event: string, data: string) uses f
     mcpActor.notice({ server: name, kind: method, params: wirecore.at(message, "params") })
     return
   }
+  const reply = elicitationHandler.answered(name, method, json.stringify(id), wirecore.at(message, "params"))
   const conn = mcpClient.connection(name)
-  if (conn != null) {
-    exchange(conn, protocolClient.answerServerRequest(method, json.stringify(id)), "", 30000, "")
+  if (conn != null && reply != null) {
+    exchange(conn, reply, "", 30000, "")
   }
 }
 
@@ -363,9 +364,10 @@ function served(name: string, data: string) uses files, shell, network, clock, r
     mcpActor.notice({ server: name, kind: method, params: wirecore.at(message, "params") })
     return
   }
+  const reply = elicitationHandler.answered(name, method, json.stringify(id), wirecore.at(message, "params"))
   const conn = mcpClient.connection(name)
-  if (conn != null) {
-    mcpHttp.exchange(conn, protocolClient.answerServerRequest(method, json.stringify(id)), "", 30000, "")
+  if (conn != null && reply != null) {
+    mcpHttp.exchange(conn, reply, "", 30000, "")
   }
 }
 

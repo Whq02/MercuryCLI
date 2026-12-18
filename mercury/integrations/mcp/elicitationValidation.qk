@@ -1,0 +1,254 @@
+const EMAIL_PATTERN = regex.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", "")
+const DATE_PATTERN = regex.compile("^\\d{4}-\\d{2}-\\d{2}$", "")
+const DATE_TIME_PATTERN = regex.compile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:\\d{2})$", "")
+const URI_SCHEME_PATTERN = regex.compile("^[a-zA-Z][a-zA-Z0-9+.-]*:", "")
+const SPECIAL_SCHEME_PATTERN = regex.compile("^(?:https?|wss?|ftp):", "i")
+const SPECIAL_HOST_PATTERN = regex.compile("^[a-zA-Z][a-zA-Z0-9+.-]*:[/\\\\]*[^/\\\\?#@:]+", "")
+const DECIMAL_PATTERN = regex.compile("^[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?$", "")
+const HEX_PATTERN = regex.compile("^0[xX][0-9a-fA-F]+$", "")
+const OCTAL_PATTERN = regex.compile("^0[oO][0-7]+$", "")
+const BINARY_PATTERN = regex.compile("^0[bB][01]+$", "")
+
+type ValidationResult = { isValid: bool, value: json.Value, error: string }
+
+failure Unsupported { message: string }
+
+function typeOf(schema: json.Value): string {
+  return wirecore.text(schema, "type")
+}
+
+function isEnumSchema(schema: json.Value): bool {
+  return typeOf(schema) == "string" && (wirecore.at(schema, "enum") != null || wirecore.at(schema, "oneOf") != null)
+}
+
+function isMultiSelectEnumSchema(schema: json.Value): bool {
+  const items = wirecore.at(schema, "items")
+  return typeOf(schema) == "array" && items != null && items.kind == "map" && (wirecore.at(items, "enum") != null || wirecore.at(items, "anyOf") != null)
+}
+
+function isDateTimeSchema(schema: json.Value): bool {
+  const format = wirecore.text(schema, "format")
+  return typeOf(schema) == "string" && (format == "date" || format == "date-time")
+}
+
+function shown(value: json.Value): string {
+  if (value == null) {
+    return ""
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  if (value.kind == "list") {
+    return value.list.map(shown).join(",")
+  }
+  return value.kind == "map" ? "[object Object]" : json.stringify(value)
+}
+
+function membersOf(members: json.Value): string[] | null {
+  if (members == null || members.kind != "list") {
+    return null
+  }
+  return members.list.map(member => shown(wirecore.at(member, "const")))
+}
+
+function listed(values: json.Value): string[] {
+  return values != null && values.kind == "list" ? values.list.map(shown) : []
+}
+
+function titled(members: json.Value): string[] {
+  return members.list.map(member => {
+    const title = wirecore.at(member, "title")
+    return title != null ? shown(title) : shown(wirecore.at(member, "const"))
+  })
+}
+
+function getEnumValues(schema: json.Value): string[] {
+  return membersOf(wirecore.at(schema, "oneOf")) ?? listed(wirecore.at(schema, "enum"))
+}
+
+function getEnumLabels(schema: json.Value): string[] {
+  const oneOf = wirecore.at(schema, "oneOf")
+  if (oneOf != null && oneOf.kind == "list") {
+    return titled(oneOf)
+  }
+  const names = wirecore.at(schema, "enumNames")
+  if (names != null && names.kind == "list") {
+    return listed(names)
+  }
+  return getEnumValues(schema)
+}
+
+function getMultiSelectValues(schema: json.Value): string[] {
+  const items = wirecore.at(schema, "items")
+  if (items == null) {
+    return []
+  }
+  return membersOf(wirecore.at(items, "anyOf")) ?? listed(wirecore.at(items, "enum"))
+}
+
+function getMultiSelectLabels(schema: json.Value): string[] {
+  const items = wirecore.at(schema, "items")
+  if (items == null) {
+    return []
+  }
+  const anyOf = wirecore.at(items, "anyOf")
+  if (anyOf != null && anyOf.kind == "list") {
+    return titled(anyOf)
+  }
+  return getMultiSelectValues(schema)
+}
+
+function labelForValue(values: string[], labels: string[], value: string): string {
+  const index = values.indexOf(value)
+  if (index == -1) {
+    return value
+  }
+  return labels[index] ?? value
+}
+
+function getEnumLabel(schema: json.Value, value: string): string {
+  return labelForValue(getEnumValues(schema), getEnumLabels(schema), value)
+}
+
+function getMultiSelectLabel(schema: json.Value, value: string): string {
+  return labelForValue(getMultiSelectValues(schema), getMultiSelectLabels(schema), value)
+}
+
+function isValidUri(value: string): bool {
+  if (!regex.test(URI_SCHEME_PATTERN, value)) {
+    return false
+  }
+  return !regex.test(SPECIAL_SCHEME_PATTERN, value) || regex.test(SPECIAL_HOST_PATTERN, value)
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return 0.0 + value.int
+  }
+  return value.kind == "decimal" ? parseFloat(value.literal) : null
+}
+
+function integral(n: float): bool {
+  return Number.isInteger(n)
+}
+
+function formatBound(value: float, type: string): string {
+  const written = `${value}`
+  if (type != "integer" && integral(value)) {
+    return `${written}.0`
+  }
+  return written
+}
+
+function numberRangeMessage(schema: json.Value): string {
+  const type = typeOf(schema)
+  const typeWord = type == "integer" ? "an integer" : "a number"
+  const minimum = numberOf(wirecore.at(schema, "minimum"))
+  const maximum = numberOf(wirecore.at(schema, "maximum"))
+  if (minimum != null && maximum != null) {
+    return `Must be ${typeWord} between ${formatBound(minimum, type)} and ${formatBound(maximum, type)}`
+  }
+  if (minimum != null) {
+    return `Must be ${typeWord} of at least ${formatBound(minimum, type)}`
+  }
+  if (maximum != null) {
+    return `Must be ${typeWord} of at most ${formatBound(maximum, type)}`
+  }
+  return `Must be ${typeWord}`
+}
+
+function parsedNumber(text: string): float | null {
+  const trimmed = text.trim()
+  if (regex.test(DECIMAL_PATTERN, trimmed)) {
+    return float(trimmed)
+  }
+  const radix = regex.test(HEX_PATTERN, trimmed) ? 16 : regex.test(OCTAL_PATTERN, trimmed) ? 8 : regex.test(BINARY_PATTERN, trimmed) ? 2 : 0
+  if (radix == 0) {
+    return null
+  }
+  const read = int(trimmed.slice(2), radix)
+  return read == null ? null : 0.0 + read
+}
+
+function characters(n: float): string {
+  return `${n} character${n == 1.0 ? "" : "s"}`
+}
+
+function valid(value: json.Value): ValidationResult {
+  return { isValid: true, value, error: "" }
+}
+
+function invalid(error: string): ValidationResult {
+  return { isValid: false, value: null, error }
+}
+
+function validateElicitationInput(stringValue: string, schema: json.Value): ValidationResult fails Unsupported {
+  let issues: string[] = []
+  if (isEnumSchema(schema)) {
+    const values = getEnumValues(schema)
+    if (!values.includes(stringValue)) {
+      issues.push(values.length > 0 ? `Must be one of: ${values.join(", ")}` : "No values are accepted")
+    }
+    return issues.length == 0 ? valid(stringValue) : invalid(issues.join("; "))
+  }
+  const type = typeOf(schema)
+  if (type == "string") {
+    const minLength = numberOf(wirecore.at(schema, "minLength"))
+    const maxLength = numberOf(wirecore.at(schema, "maxLength"))
+    if (minLength != null && stringValue.length < minLength) {
+      issues.push(`Must be at least ${characters(minLength)}`)
+    }
+    if (maxLength != null && stringValue.length > maxLength) {
+      issues.push(`Must be at most ${characters(maxLength)}`)
+    }
+    const format = wirecore.text(schema, "format")
+    if (format == "email" && !regex.test(EMAIL_PATTERN, stringValue)) {
+      issues.push("Must be a valid email address (e.g. user@example.com)")
+    } else if (format == "uri" && !isValidUri(stringValue)) {
+      issues.push("Must be a valid URI (e.g. https://example.com)")
+    } else if (format == "date" && !regex.test(DATE_PATTERN, stringValue)) {
+      issues.push("Must be a valid date (e.g. 2024-03-15; natural language like \"today\" or \"next Monday\" is accepted)")
+    } else if (format == "date-time" && !regex.test(DATE_TIME_PATTERN, stringValue)) {
+      issues.push("Must be a valid date-time (e.g. 2024-03-15T14:30:00Z; natural language like \"tomorrow at 3pm\" is accepted)")
+    }
+    return issues.length == 0 ? valid(stringValue) : invalid(issues.join("; "))
+  }
+  if (type == "number" || type == "integer") {
+    const rangeMessage = numberRangeMessage(schema)
+    const parsed = parsedNumber(stringValue)
+    if (stringValue.trim() == "" || parsed == null) {
+      return invalid(rangeMessage)
+    }
+    const n = parsed
+    if (type == "integer" && !integral(n)) {
+      return invalid(rangeMessage)
+    }
+    const minimum = numberOf(wirecore.at(schema, "minimum"))
+    const maximum = numberOf(wirecore.at(schema, "maximum"))
+    if (minimum != null && n < minimum || maximum != null && n > maximum) {
+      return invalid(rangeMessage)
+    }
+    return valid(integral(n) && Math.abs(n) < 9007199254740992.0 ? { kind: "int", int: Math.trunc(n) } : { kind: "decimal", literal: `${n}` })
+  }
+  if (type == "boolean") {
+    return valid(stringValue != "")
+  }
+  fail Unsupported { message: `Unsupported elicitation schema: ${json.stringify(schema)}` }
+}
+
+function validateElicitationInputAsync(stringValue: string, schema: json.Value, target: route.Target): ValidationResult uses files, shell, screen, network, clock, random, secrets fails Unsupported {
+  const syncResult = validateElicitationInput(stringValue, schema)
+  if (syncResult.isValid || !isDateTimeSchema(schema) || dateTimeParser.looksLikeISO8601(stringValue)) {
+    return syncResult
+  }
+  const format = wirecore.text(schema, "format") == "date-time" ? "date-time" : "date"
+  const parsed = dateTimeParser.parseNaturalLanguageDateTime(stringValue, format, target)
+  if (!parsed.success) {
+    return syncResult
+  }
+  const revalidated = validateElicitationInput(parsed.value, schema)
+  return revalidated.isValid ? revalidated : syncResult
+}

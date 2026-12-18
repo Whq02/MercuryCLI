@@ -718,6 +718,13 @@ function listWatch(): int uses files, network, shell, clock, random, secrets {
         asked.push(`${n.server}\t${kind}`)
       } else if (n.kind == "notifications/progress") {
         mcpProgress.noted(n.params)
+      } else if (n.kind == "notifications/elicitation/complete") {
+        elicitationHandler.noteCompleted(n.server, wirecore.text(n.params, "elicitationId"))
+      } else if (n.kind == "notifications/cancelled") {
+        const requestId = wirecore.at(n.params, "requestId")
+        if (requestId != null) {
+          elicitationHandler.withdrawn(n.server, json.stringify(requestId))
+        }
       }
     }
     for (const each of asked) {
@@ -740,7 +747,7 @@ function configOf(name: string): mcpServerRecords.ServerConfig | null {
   return found == null ? null : found.config
 }
 
-function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets fails Failed | McpSessionExpired {
+function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets fails Failed | McpSessionExpired | UrlElicitationRequired {
   const timeoutMs = mcpLimits.toolTimeoutMs()
   let params: Map<string, json.Value> = new Map()
   params.set("name", text(tool))
@@ -772,6 +779,10 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
   }
   const error = rpcError(answer.frame)
   if (error != null) {
+    const code = wirecore.at(error, "code")
+    if (code != null && code.kind == "int" && code.int == protocolClient.URL_ELICITATION_REQUIRED) {
+      fail UrlElicitationRequired { message: wirecore.text(error, "message"), error }
+    }
     fail Failed { message: wirecore.text(error, "message") }
   }
   const result = wirecore.at(answer.frame, "result")
@@ -799,6 +810,8 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
 
 failure McpSessionExpired { serverName: string }
 
+failure UrlElicitationRequired { message: string, error: json.Value }
+
 function callTool(server: string, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed {
   const config = configOf(server)
   if (config == null) {
@@ -808,6 +821,7 @@ function callTool(server: string, tool: string, args: json.Value, toolUseId: str
     return callServed(tool, args, inputSchema, seat)
   }
   let retried = false
+  let asked = 0
   while (true) {
     const conn = ensureConnectedClient(server, config)
     try {
@@ -819,6 +833,17 @@ function callTool(server: string, tool: string, args: json.Value, toolUseId: str
         fail Failed { message: prompts.mcpSessionExpired(server) }
       }
       retried = true
+    } catch (e: UrlElicitationRequired) {
+      const elicitations = elicitationHandler.urlElicitations(e.error)
+      if (asked >= mcpLimits.URL_ELICITATION_RETRIES || elicitations.length == 0) {
+        fail Failed { message: e.message }
+      }
+      for (const each of elicitations) {
+        if (elicitationHandler.askUrl(server, each, seat) != "accept") {
+          return { text: prompts.mcpUrlElicitationDeclined(tool), blocks: [] }
+        }
+      }
+      asked += 1
     }
   }
   fail Failed { message: prompts.mcpNotConnected(server) }

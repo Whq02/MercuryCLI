@@ -1,0 +1,41 @@
+const ISO_PREFIX_PATTERN = regex.compile("^\\d{4}-\\d{2}-\\d{2}(?:T|$)", "")
+const LEADING_YEAR_PATTERN = regex.compile("^\\d{4}", "")
+const PARSE_FAILURE_MESSAGE = "Could not parse a date/time from that input"
+const PARSE_ERROR_MESSAGE = "Date parsing failed \u{2014} enter the value in ISO 8601 format"
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const SYSTEM = "You are a date/time parser. Convert natural-language date/time input into ISO 8601. Respond with ONLY the formatted string \u{2014} no explanation. When the input is ambiguous, prefer future dates over past dates. A time without a date uses today's date. A date without a time omits the time component. If the input is unparseable or incomplete, respond with exactly the token INVALID.\n\nInvalid examples: \"March\" (partial date), \"42\" (a lone number), \"asdfgh\" (gibberish).\n\nValid examples: \"tomorrow at 3pm\", \"next Monday\", \"in two weeks\", \"June 5th\"."
+
+type DateTimeParseResult = { success: bool, value: string, error: string }
+
+function looksLikeISO8601(input: string): bool {
+  return regex.test(ISO_PREFIX_PATTERN, input.trim())
+}
+
+function twoDigits(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function formatTimezoneOffset(offsetSeconds: int): string {
+  const minutes = offsetSeconds / 60
+  const sign = minutes >= 0 ? "+" : "-"
+  const abs = minutes < 0 ? 0 - minutes : minutes
+  return `${sign}${twoDigits(abs / 60)}:${twoDigits(abs % 60)}`
+}
+
+function parseNaturalLanguageDateTime(input: string, format: string, target: route.Target): DateTimeParseResult uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.now()
+  const zone = localtime.load()
+  const offset = formatTimezoneOffset(localtime.offset(zone, now))
+  const weekday = WEEKDAYS[dates.weekday(localtime.local(zone, now))]
+  const expected = format == "date" ? "a day-precision date in YYYY-MM-DD form" : `a full date-time with the timezone offset ${offset}`
+  const prompt = `Current date/time (UTC): ${dates.format(now) ?? ""}\nLocal timezone offset: ${offset}\nCurrent weekday: ${weekday}\nInput: "${input}"\nExpected output: ${expected}.\nReturn only the formatted string, or INVALID.`
+  try {
+    const candidate = oneShotCompletion.oneShotCompletion(target, prompt, SYSTEM).trim()
+    if (candidate == "" || candidate == "INVALID" || !regex.test(LEADING_YEAR_PATTERN, candidate)) {
+      return { success: false, value: "", error: PARSE_FAILURE_MESSAGE }
+    }
+    return { success: true, value: candidate, error: "" }
+  } catch (e: oneShotCompletion.CompletionFailed) {
+    return { success: false, value: "", error: PARSE_ERROR_MESSAGE }
+  }
+}

@@ -8,6 +8,7 @@ const CLIENT_INFO = "{\"name\":\"mercury\",\"title\":\"Mercury\",\"version\":\"1
 const CLIENT_CAPABILITIES = "{\"roots\":{},\"elicitation\":{\"form\":{},\"url\":{}}}"
 const UNSUPPORTED_PROTOCOL_VERSION = -32004
 const METHOD_NOT_FOUND = -32601
+const URL_ELICITATION_REQUIRED = -32042
 
 function envelope(version: string): string {
   return `"${PROTOCOL_VERSION_META_KEY}":${wirecore.quote(version)},"${CLIENT_INFO_META_KEY}":${CLIENT_INFO},"${CLIENT_CAPABILITIES_META_KEY}":${CLIENT_CAPABILITIES}`
@@ -79,8 +80,6 @@ function answerServerRequest(method: string, id: string): string uses files, she
       return result(id, "{}")
     case "roots/list":
       return result(id, rootsList())
-    case "elicitation/create":
-      return result(id, "{\"action\":\"cancel\"}")
   }
   return refusal(id, METHOD_NOT_FOUND, "Method not found")
 }
