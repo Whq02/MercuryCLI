@@ -421,6 +421,11 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
       emitexpr.value(t, b, p, apart)
       ilist.call(p, "rt_heldprocess.apart", 2)
     }
+    const ours = row.env && args.length > 1 ? methods.entry(t, args[1], " inherit ") : -1
+    if (ours >= 0) {
+      emitexpr.value(t, b, p, ours)
+      ilist.call(p, "rt_heldprocess.ours", 2)
+    }
     const wired = row.env && args.length > 1 ? methods.entry(t, args[1], " pty ") : -1
     if (wired >= 0) {
       emitexpr.value(t, b, p, methods.entry(t, wired, " cols "))

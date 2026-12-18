@@ -834,12 +834,15 @@ function start(h: int, command: int, env: int, boxed: int): int {
   store(process + 32, syscall(CREATE_JOB, 0, 0, 0, 0, 0, 0))
   let ok = load(process + 32) != 0 && (syscall(LIMIT_JOB, load(process + 32), 9, cell + 160, 144, 0, 0) & 0xffffffff) != 0 && pipe(process, process + 48, cell, process) && pipe(process + 8, process + 56, cell, process + 8) && pipe(process + 64, process + 40, cell, process + 40)
   if (ok) {
+    const ours = (boxed & 8) != 0
     store(cell + 24, 104)
-    store(cell + 80, 0x100 << 32)
-    store(cell + 104, load(process + 64))
-    store(cell + 112, load(process + 48))
-    store(cell + 120, load(process + 56))
-    const flags = vars == 0 ? 0x8000004 : 0x8000404
+    if (!ours) {
+      store(cell + 80, 0x100 << 32)
+      store(cell + 104, load(process + 64))
+      store(cell + 112, load(process + 48))
+      store(cell + 120, load(process + 56))
+    }
+    const flags = (ours ? 4 : 0x8000004) | (vars == 0 ? 0 : 0x400)
     const made = token == 0 ? syscall(CREATE_PROCESS, app, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128) : syscall(CREATE_PROCESS_AS, token, app, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128)
     ok = (made & 0xffffffff) != 0
   }

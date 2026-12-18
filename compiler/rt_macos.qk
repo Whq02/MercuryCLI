@@ -645,13 +645,15 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
       syscall(147, 0, 0, 0, 0, 0, 0)
       syscall(54, feed >> 32, 0x20007461, 0, 0, 0, 0)
     }
-    syscall(90, feed >> 32, 0, 0, 0, 0, 0)
-    syscall(90, out >> 32, 1, 0, 0, 0, 0)
-    syscall(90, (tty ? out : err) >> 32, 2, 0, 0, 0, 0)
+    if ((confined & 8) == 0) {
+      syscall(90, feed >> 32, 0, 0, 0, 0, 0)
+      syscall(90, out >> 32, 1, 0, 0, 0, 0)
+      syscall(90, (tty ? out : err) >> 32, 2, 0, 0, 0, 0)
+    }
     if (profile != 0) {
       syscall(92, keep >> 32, 2, 0, 0, 0, 0)
     }
-    if (!tty) {
+    if (!tty && (confined & 8) == 0) {
       syscall((confined & 2) == 0 ? 82 : 147, 0, 0, 0, 0, 0, 0)
     }
     unheed(h)
@@ -671,7 +673,7 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
   }
   const got = read(report & 0xffffffff, cell + 160, 8)
   close(report & 0xffffffff)
-  const quiet = tty ? 0 : syscall(105, feed & 0xffffffff, 0xffff, 0x1022, cell, 4, 0)
+  const quiet = tty || (confined & 8) != 0 ? 0 : syscall(105, feed & 0xffffffff, 0xffff, 0x1022, cell, 4, 0)
   const failed = pid < 0 ? pid : got > 0 ? load(cell + 160) : quiet
   if (failed != 0) {
     if (profile != 0) {
