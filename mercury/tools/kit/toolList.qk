@@ -6,6 +6,7 @@ const TOOLS: tool.Tool[] = [
   ContextLeftTool.TOOL,
   CrewBoardTool.TOOL,
   CrewmateTool.TOOL,
+  GitTool.TOOL,
   GlobTool.TOOL,
   GrepTool.TOOL,
   InspectTool.TOOL,

@@ -1,0 +1,285 @@
+type OpAnswer = { result: string, outcome: string }
+
+function text(args: Map<string, json.Value>, key: string): string {
+  const value = args.get(key)
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function folderOf(args: Map<string, json.Value>, seat: string): string uses files, shell {
+  const cwd = text(args, "cwd")
+  const base = filesCwd.getCwd(seat)
+  return cwd.trim() != "" ? filesPath.expandPath(cwd, base) : base
+}
+
+function needsRepository(op: string, args: Map<string, json.Value>): bool {
+  if (op == "apply") {
+    return false
+  }
+  const cancel = args.get("cancel")
+  return !(op == "runWatch" && cancel != null && cancel.kind == "bool" && cancel.bool)
+}
+
+function failedOp(result: string): OpAnswer {
+  return { result, outcome: "failed" }
+}
+
+function quiet(result: string): OpAnswer {
+  return { result, outcome: "no-change" }
+}
+
+function statusOp(root: string): OpAnswer uses files, shell {
+  const read = observe.gitStatus(root)
+  const s = read.status
+  if (s == null) {
+    return failedOp(read.unavailable?.note ?? "")
+  }
+  let lines = [prompts.gitStatusHead(s.branch, s.head.slice(0, 8), s.upstream == null ? "" : ` (${s.upstream} +${s.ahead} -${s.behind})`, s.digest), s.clean ? "clean" : prompts.gitChangedFiles(s.files.length)]
+  for (const f of s.files.slice(0, 40)) {
+    const origin = f.origPath ?? ""
+    lines.push(`  ${f.staged == "" ? "." : f.staged}${f.unstaged == "" ? "." : f.unstaged} ${f.kind == "untracked" ? "?" : f.kind == "unmerged" ? "U" : " "} ${f.path}${origin != "" ? ` (from ${origin})` : ""}`)
+  }
+  if (s.files.length > 40) {
+    lines.push(prompts.gitMoreStatus(s.files.length - 40))
+  }
+  lines.push(prompts.GIT_STATUS_RECORD)
+  return quiet(lines.join("\n"))
+}
+
+function diffOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
+  const scopeText = text(args, "scope")
+  let opts: observe.DiffOptions = { scope: "worktree" }
+  if (scopeText == "staged") {
+    opts.scope = "staged"
+  } else if (scopeText == "commit") {
+    opts.scope = "commit"
+  } else if (scopeText == "range") {
+    opts.scope = "range"
+  }
+  if (args.has("ref")) {
+    opts.ref = text(args, "ref")
+  }
+  const listed = tasks.stringsOf(args.get("paths"))
+  if (listed != null) {
+    opts.paths = listed
+  }
+  const read = observe.gitDiff(root, opts)
+  const d = read.diff
+  if (d == null) {
+    return failedOp(read.unavailable?.note ?? "")
+  }
+  let lines = [prompts.gitDiffHead(d.scope, d.ref ?? "", d.files.length, d.hunks.length, d.truncated)]
+  for (const f of d.files.slice(0, 30)) {
+    lines.push(`  ${f.path} +${f.additions} -${f.deletions}${f.binary ? " (binary)" : ""}`)
+  }
+  lines.push(prompts.GIT_HUNKS_HEAD)
+  for (const h of d.hunks.slice(0, 20)) {
+    lines.push(`  ${h.id} ${h.file} ${h.header} (+${h.additions} -${h.deletions})`)
+  }
+  if (d.hunks.length > 20) {
+    lines.push(prompts.gitMoreHunks(d.hunks.length - 20))
+  }
+  return quiet(lines.join("\n"))
+}
+
+function showOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
+  const sha = text(args, "sha")
+  if (sha == "") {
+    return failedOp(prompts.GIT_SHOW_NEEDS_SHA)
+  }
+  const read = observe.gitCommitMeta(root, sha)
+  const c = read.meta
+  if (c == null) {
+    return failedOp(read.unavailable?.note ?? "")
+  }
+  const parents = c.parents.map(p => p.slice(0, 8)).join(", ")
+  let lines = [`${c.sha.slice(0, 12)} ${c.subject}`, `${c.author} <${c.authorEmail}> \u{b7} ${c.date} \u{b7} parents: ${parents == "" ? "(root)" : parents}`]
+  for (const f of c.files.slice(0, 30)) {
+    lines.push(`  ${f.status} ${f.path}`)
+  }
+  lines.push(prompts.gitCommitRecord(c.sha))
+  return quiet(lines.join("\n"))
+}
+
+function worktreeOp(root: string): OpAnswer uses files, shell {
+  const read = observe.gitWorktrees(root)
+  const listed = read.worktrees
+  if (listed == null) {
+    return failedOp(read.unavailable?.note ?? "")
+  }
+  return quiet(listed.map(t => `  ${t.isMain ? "main" : "    "} ${t.path} @ ${t.head.slice(0, 8)}${t.branch != null ? ` (${t.branch})` : ""}`).join("\n"))
+}
+
+function conflictsOp(root: string, owner: string): OpAnswer uses files, shell, random {
+  const read = observe.gitConflicts(root, owner)
+  const all = read.conflicts
+  if (all == null) {
+    return failedOp(read.unavailable?.note ?? "")
+  }
+  if (all.length == 0) {
+    return quiet(prompts.GIT_NO_CONFLICTS)
+  }
+  let lines: string[] = []
+  for (const c of all) {
+    lines.push(`  ${c.id} ${c.path} (base ${c.base.length}L \u{b7} ours ${c.ours.length}L \u{b7} theirs ${c.theirs.length}L) \u{2014} mercury://git/conflict/${c.id}`)
+    const regions = c.regions ?? []
+    for (const r of regions.slice(0, 50)) {
+      lines.push(`    ${r.id} lines ${r.startLine}-${r.endLine} \u{2014} mercury://git/conflict/${c.id}/${r.id}`)
+    }
+    if (regions.length > 50) {
+      lines.push(`    \u{2026} ${regions.length - 50} more regions \u{2014} mercury://git/conflict/${c.id}`)
+    }
+  }
+  return quiet(lines.join("\n"))
+}
+
+function mergebaseOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
+  const a = text(args, "refA")
+  const b = text(args, "refB")
+  if (a == "" || b == "") {
+    return failedOp(prompts.GIT_MERGEBASE_NEEDS_REFS)
+  }
+  const read = observe.gitMergeBase(root, a, b)
+  const base = read.base
+  if (base == null) {
+    return failedOp(read.unavailable?.note ?? "")
+  }
+  return quiet(prompts.gitMergeBaseLine(a, b, base))
+}
+
+function fileAtRefOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
+  const ref = text(args, "ref")
+  const path = text(args, "path")
+  if (ref == "" || path == "") {
+    return failedOp(prompts.GIT_FILE_AT_REF_NEEDS)
+  }
+  const read = observe.gitFileAtRef(root, ref, path)
+  const f = read.file
+  if (f == null) {
+    return failedOp(read.unavailable?.note ?? "")
+  }
+  if (f.binary) {
+    return quiet(prompts.gitBinaryAtRef(f.path, f.ref, f.bytes))
+  }
+  let body = f.text
+  if (body.endsWith("\n")) {
+    body = body.slice(0, body.length - 1)
+  }
+  let lines: string[] = []
+  if (f.text != "") {
+    lines = body.split("\n")
+  }
+  const shown = lines.slice(0, 60)
+  let out = [prompts.gitFileAtRefHead(f.path, f.ref, f.bytes, lines.length, f.truncated), ...shown]
+  out.push(lines.length > shown.length ? prompts.gitMoreAtRef(lines.length - shown.length, f.ref, f.path) : prompts.gitFullAtRef(f.ref, f.path))
+  return quiet(out.join("\n"))
+}
+
+function treeOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
+  const ref = text(args, "ref")
+  if (ref == "") {
+    return failedOp(prompts.GIT_TREE_NEEDS_REF)
+  }
+  const sub = text(args, "path")
+  const read = observe.gitTreeAtRef(root, ref, sub)
+  const t = read.tree
+  if (t == null) {
+    return failedOp(read.unavailable?.note ?? "")
+  }
+  let lines = [prompts.gitTreeHead(`${ref}${t.path != "" ? `:${t.path}` : ""}`, t.entries.length, t.truncated)]
+  for (const e of t.entries) {
+    const size = e.size
+    lines.push(`  ${e.type == "tree" ? "d" : e.type == "blob" ? "-" : e.type.slice(0, 1)} ${e.name}${size != null ? ` (${size}B)` : ""}`)
+  }
+  return quiet(lines.join("\n"))
+}
+
+function compareOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
+  const a = text(args, "refA")
+  const b = text(args, "refB")
+  if (a == "" || b == "") {
+    return failedOp(prompts.GIT_COMPARE_NEEDS_REFS)
+  }
+  const read = observe.gitCompare(root, a, b)
+  const c = read.compare
+  if (c == null) {
+    return failedOp(read.unavailable?.note ?? "")
+  }
+  let lines = [prompts.gitCompareHead(c.base, c.head, c.ahead, c.behind, c.mergeBase.slice(0, 12))]
+  if (c.commitsAhead.length > 0) {
+    lines.push("ahead:")
+    for (const x of c.commitsAhead) {
+      lines.push(`  ${x.sha.slice(0, 8)} ${x.subject}`)
+    }
+  }
+  if (c.commitsBehind.length > 0) {
+    lines.push("behind:")
+    for (const x of c.commitsBehind) {
+      lines.push(`  ${x.sha.slice(0, 8)} ${x.subject}`)
+    }
+  }
+  lines.push(prompts.gitCompareFiles(c.files.length, c.filesTruncated))
+  for (const f of c.files.slice(0, 30)) {
+    lines.push(`  ${f.path} +${f.additions} -${f.deletions}`)
+  }
+  return quiet(lines.join("\n"))
+}
+
+function waiting(op: string, wait: string): OpAnswer {
+  return failedOp(prompts.gitOpFailed(op, `not built yet \u{2014} waits for ${wait}`))
+}
+
+function runOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, shell, random {
+  switch (op) {
+    case "status":
+      return statusOp(root)
+    case "diff":
+      return diffOp(args, root)
+    case "show":
+      return showOp(args, root)
+    case "worktree":
+      return worktreeOp(root)
+    case "conflicts":
+      return conflictsOp(root, owner)
+    case "mergebase":
+      return mergebaseOp(args, root)
+    case "fileAtRef":
+      return fileAtRefOp(args, root)
+    case "tree":
+      return treeOp(args, root)
+    case "compare":
+      return compareOp(args, root)
+    case "plan", "apply", "stage", "restore", "verify":
+      return waiting(op, "platform/git-graph/plan")
+    case "resolve":
+      return waiting(op, "platform/git-graph/conflictRegions")
+  }
+  return waiting(op, "platform/repo-host")
+}
+
+function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, random fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const args = given.map
+  const op = text(args, "op")
+  const folder = folderOf(args, use.seat)
+  let answer: OpAnswer = { result: "", outcome: "failed" }
+  if (needsRepository(op, args)) {
+    const placed = repoFolder.resolveRepoFolder(folder)
+    if (placed.state == "refused") {
+      answer = failedOp(placed.note)
+    } else {
+      answer = runOp(op, args, placed.root, use.seat == "" ? "main" : use.seat)
+      if (placed.via == "below") {
+        answer = { ...answer, result: `${answer.result}\n${prompts.gitRepositoryBelow(placed.root, folder)}` }
+      }
+    }
+  } else {
+    answer = runOp(op, args, folder, use.seat == "" ? "main" : use.seat)
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("op", tasks.words(op))
+  out.set("result", tasks.words(answer.result))
+  out.set("outcome", tasks.words(answer.outcome))
+  return { kind: "result", id: use.id, text: answer.result, failed: false, toolUseResult: { kind: "map", map: out } }
+}

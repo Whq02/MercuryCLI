@@ -3255,3 +3255,59 @@ const HARNESS_VULCAN_LINE = "- Godot control (VULCAN) is armed: the Godot tool d
 const HARNESS_UNITY_LINE = "- Unity lanes are armed: in a Unity project (Assets/ + ProjectSettings/ at the root), .cs gets the C# LSP lane (PATH server) and the Debug tool's `unity` adapter attaches to the running editor; the `Unity` tool drives that editor over the loopback bridge (play mode, scenes, hierarchy, console, Test Runner) once the bridge package is installed (op:\"unity_bridge_install\"); headless test/build launch profiles are operator-run (the tool prints the exact command). Nothing is installed or launched for you."
 const HARNESS_ASEPRITE_LINE = "- Aseprite lanes are armed: the `Aseprite` tool drives the local Aseprite in batch mode per operation (sprite census via op:\"info\", PNG/GIF/sprite-sheet exports, new sprites, Lua run-script — exports and creates ask naming their files, run-script always asks; a GUI is never launched). The tool joins the catalog beside sprite files or wherever the app is located; no Aseprite on the box ⇒ ops teach the install roads. Nothing is installed or launched for you."
 function stopEnded(ended: int, survivors: int): string { return ` The stop ended ${ended} ${ended == 1 ? "process" : "processes"}${survivors > 0 ? `; ${survivors} did not confirm ending within the reap bound` : ""}.` }
+
+const GIT_DESCRIPTION = "Inspect local repositories and hosted reviews/checks; stage exact changes; preview/apply commit groups. Bounded records, stable hunk/plan ids. No fetch, push, history rewrite or worktree-content discard."
+
+const GIT_DESCRIPTION_LOCAL = "Inspect local repositories; stage exact changes; preview/apply commit groups. Bounded records, stable hunk/plan ids. No fetch, push, history rewrite or worktree-content discard."
+
+const GIT_SCHEMA = "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"status\",\"diff\",\"show\",\"worktree\",\"conflicts\",\"mergebase\",\"plan\",\"apply\",\"stage\",\"restore\",\"resolve\",\"verify\",\"reviewContext\",\"reviewRecord\",\"fileAtRef\",\"tree\",\"compare\",\"hostSearch\",\"prDiff\",\"runs\",\"runWatch\"]},\"cwd\":{\"description\":\"Folder (default session); containing or sole child repo\",\"type\":\"string\"},\"scope\":{\"description\":\"diff: default worktree\",\"type\":\"string\",\"enum\":[\"worktree\",\"staged\",\"commit\",\"range\"]},\"ref\":{\"description\":\"diff: SHA or A..B; fileAtRef/tree: ref\",\"type\":\"string\"},\"paths\":{\"description\":\"diff: paths\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"sha\":{\"description\":\"show: SHA\",\"type\":\"string\"},\"refA\":{\"description\":\"mergebase: first; compare: base\",\"type\":\"string\"},\"refB\":{\"description\":\"mergebase: second; compare: head\",\"type\":\"string\"},\"groups\":{\"description\":\"plan: dependsOn orders groups without committing\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"files\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Repo-relative files\"},\"hunks\":{\"description\":\"Per-file gh-… subsets from diff\",\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"message\":{\"type\":\"string\",\"description\":\"Commit message\"},\"checks\":{\"description\":\"Recorded, not run\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"dependsOn\":{\"description\":\"Prerequisites (0-based)\",\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991}}},\"required\":[\"files\",\"message\"],\"additionalProperties\":false}},\"planId\":{\"description\":\"apply/verify: gp-…; tree digest checked; earlier groups stay committed if a later group fails\",\"type\":\"string\"},\"files\":{\"description\":\"stage/restore: repo-relative files; restore only unstages\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"hunks\":{\"description\":\"stage: per-file gh-… ids\",\"type\":\"object\",\"propertyNames\":{\"type\":\"string\"},\"additionalProperties\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"path\":{\"description\":\"resolve: conflict; fileAtRef: file; tree: optional directory\",\"type\":\"string\"},\"take\":{\"description\":\"resolve: side\",\"type\":\"string\",\"enum\":[\"ours\",\"theirs\",\"base\",\"both\"]},\"resolutions\":{\"description\":\"resolve: region take/content\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"region\":{\"type\":\"string\"},\"take\":{\"type\":\"string\",\"enum\":[\"ours\",\"theirs\",\"base\",\"both\"]},\"content\":{\"type\":\"string\"}},\"required\":[\"region\"],\"additionalProperties\":false}},\"content\":{\"description\":\"resolve: text, not take\",\"type\":\"string\"},\"pr\":{\"description\":\"reviewContext/prDiff: PR; default current branch (gh)\",\"type\":\"integer\",\"exclusiveMinimum\":0,\"maximum\":9007199254740991},\"findings\":{\"description\":\"reviewRecord: [] clean; needs inspected\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"class\":{\"type\":\"string\",\"enum\":[\"defect\",\"question\",\"polish\"]},\"severity\":{\"type\":\"string\",\"enum\":[\"blocker\",\"major\",\"minor\"]},\"path\":{\"type\":\"string\",\"description\":\"Reviewed repo-relative path\"},\"range\":{\"type\":\"string\",\"description\":\"L1 or L1-L5 (1-based)\"},\"claim\":{\"type\":\"string\",\"description\":\"One-sentence claim\"},\"evidence\":{\"type\":\"string\"},\"nextAction\":{\"type\":\"string\"}},\"required\":[\"class\",\"severity\",\"path\",\"range\",\"claim\",\"evidence\",\"nextAction\"],\"additionalProperties\":false}},\"inspected\":{\"description\":\"reviewRecord: required with findings:[]\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"reviewNote\":{\"description\":\"reviewRecord: note\",\"type\":\"string\"},\"searchKind\":{\"description\":\"hostSearch: kind\",\"type\":\"string\",\"enum\":[\"code\",\"commits\",\"prs\",\"issues\"]},\"query\":{\"description\":\"hostSearch: GitHub query\",\"type\":\"string\"},\"limit\":{\"description\":\"hostSearch ≤50; runs ≤20; default 10\",\"type\":\"integer\",\"exclusiveMinimum\":0,\"maximum\":9007199254740991},\"file\":{\"description\":\"prDiff: file (omit for list)\",\"type\":\"string\"},\"page\":{\"description\":\"prDiff: 0-based, 80 lines/page\",\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991},\"run\":{\"description\":\"runs/runWatch: workflow run id; watch returns now, settles on conclusion\",\"type\":\"string\"},\"cancel\":{\"description\":\"runWatch: cancel watch for run\",\"type\":\"boolean\"}},\"required\":[\"op\"],\"additionalProperties\":false}"
+
+const GIT_SEARCH_HINT = "inspect repositories and hosted reviews; stage changes and preview commit groups"
+
+function gitStatusHead(branch: string, head: string, upstream: string, digest: string): string { return `${branch} @ ${head}${upstream} \u{b7} digest ${digest}` }
+
+function gitChangedFiles(count: int): string { return `${count} changed file(s):` }
+
+function gitMoreStatus(count: int): string { return `  \u{2026} +${count} more (mercury://git/status)` }
+
+const GIT_STATUS_RECORD = "record: mercury://git/status"
+
+function gitDiffHead(scope: string, ref: string, files: int, hunks: int, truncated: bool): string { return `${scope}${ref == "" ? "" : ` ${ref}`}: ${files} file(s), ${hunks} hunk(s)${truncated ? " \u{b7} TRUNCATED" : ""}` }
+
+const GIT_HUNKS_HEAD = "hunks (stable ids for plan/stage):"
+
+function gitMoreHunks(count: int): string { return `  \u{2026} +${count} more (mercury://git/diff)` }
+
+const GIT_SHOW_NEEDS_SHA = "show needs sha"
+
+function gitCommitRecord(sha: string): string { return `record: mercury://git/commit/${sha}` }
+
+const GIT_NO_CONFLICTS = "no unmerged conflicts"
+
+const GIT_MERGEBASE_NEEDS_REFS = "mergebase needs refA + refB"
+
+function gitMergeBaseLine(a: string, b: string, base: string): string { return `merge-base(${a}, ${b}) = ${base}` }
+
+const GIT_FILE_AT_REF_NEEDS = "fileAtRef needs ref + path"
+
+function gitBinaryAtRef(path: string, ref: string, bytes: int): string { return `${path} @ ${ref} \u{2014} BINARY blob, ${bytes} byte(s); content not rendered (checkout locally to inspect)` }
+
+function gitFileAtRefHead(path: string, ref: string, bytes: int, lines: int, truncated: bool): string { return `${path} @ ${ref} \u{2014} ${bytes} byte(s), ${lines} line(s)${truncated ? " \u{b7} TRUNCATED at 400KB" : ""}` }
+
+function gitMoreAtRef(count: int, ref: string, path: string): string { return `\u{2026} +${count} more line(s) \u{2014} full content: mercury://git/at/${ref}/${path}` }
+
+function gitFullAtRef(ref: string, path: string): string { return `full content: mercury://git/at/${ref}/${path}` }
+
+const GIT_TREE_NEEDS_REF = "tree needs ref (and optionally path)"
+
+function gitTreeHead(spec: string, count: int, truncated: bool): string { return `${spec} \u{2014} ${count} entr${count == 1 ? "y" : "ies"}${truncated ? " (TRUNCATED at 500)" : ""}` }
+
+const GIT_COMPARE_NEEDS_REFS = "compare needs refA (base) + refB (head)"
+
+function gitCompareHead(base: string, head: string, ahead: int, behind: int, mergeBase: string): string { return `${base}...${head}: head is ${ahead} ahead, ${behind} behind \u{b7} merge-base ${mergeBase}` }
+
+function gitCompareFiles(count: int, truncated: bool): string { return `files (three-dot): ${count}${truncated ? "+ (truncated)" : ""}` }
+
+function gitOpFailed(op: string, message: string): string { return `${op} failed: ${message}` }
+
+function gitRepositoryBelow(root: string, folder: string): string { return `repository: ${root} \u{2014} the one git repository directly below ${folder}` }

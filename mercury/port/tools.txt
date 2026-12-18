@@ -330,3 +330,6 @@ src/tools/engines/interview/store.ts -> mercury/tools/engines/interview/intervie
 src/tools/engines/interview/decisionRecord.ts -> mercury/tools/engines/interview/decisionRecord.qk
 src/tools/engines/interview/controller.ts -> mercury/tools/engines/interview/interviewController.qk
 src/tools/engines/project-services/executionProjection.ts -> mercury/tools/engines/project-services/executionProjection.qk
+src/tools/git/GitTool.ts -> mercury/tools/git/GitTool.qk
+src/tools/git/call.ts -> mercury/tools/git/gitCall.qk (plan, apply, stage, restore, verify wait on platform/git-graph/plan; resolve on conflictRegions; the hosted ops on platform/repo-host)
+src/tools/kit/names/git.ts -> mercury/tools/kit/names/namesGit.qk
