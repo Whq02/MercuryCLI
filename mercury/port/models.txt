@@ -481,3 +481,4 @@ src/models/sign-in/flow-cards/AnthropicKeyLeg.tsx -> mercury/models/sign-in/flow
 src/models/sign-in/credentials/auth.ts -> mercury/models/sign-in/credentials/credentialsAuth.qk (the key's workspace: getAnthropicApiKeyWorkspaceId, anthropicApiKeyHeaders, its save; the rest of auth.ts is where signin.qk, modelaccess and oauthLifecycle hold it)
 src/models/catalogue/subModelSlots.ts -> mercury/models/catalogue/subModelSlots.qk
 src/models/hosting/recipesFile.ts -> mercury/models/hosting/recipesFile.qk (today's assets/host/recipes.json is carried from vendor/host/recipes.json)
+src/models/hosting/notices.ts -> mercury/models/hosting/hostNotices.qk (a notice counts as delivered once it leaves the command queue)

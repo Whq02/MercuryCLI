@@ -1,0 +1,136 @@
+const LOOK_EVERY_MS = 10000
+
+type NoticeRow = { id: string, sessionId: string, words: string }
+
+type Queued = { path: string, words: string }
+
+let queued: Queued[] = []
+let damaged: string[] = []
+let watching: string[] = []
+
+door function queuedNotices(): Queued[] {
+  return queued
+}
+
+door function keepQueued(rows: Queued[]) {
+  queued = rows
+}
+
+door function noteDamaged(path: string): bool {
+  if (damaged.includes(path)) {
+    return false
+  }
+  damaged.push(path)
+  return true
+}
+
+door function startWatching(sessionKey: string): bool {
+  if (watching.includes(sessionKey)) {
+    return false
+  }
+  watching.push(sessionKey)
+  return true
+}
+
+door function stopHostNotices(sessionKey: string) {
+  watching = watching.filter(each => each != sessionKey)
+}
+
+door function stillWatching(sessionKey: string): bool {
+  return watching.includes(sessionKey)
+}
+
+function noticesDirectory(): string uses files, shell {
+  return paths.join(filesPath.style(), hostStore.hostDirectory(), "notices")
+}
+
+function hostNotice(record: hostStore.HostRecord, kind: string, words: string) uses files, shell, clock, random {
+  const sessionId = record.sessionId ?? ""
+  if (sessionId == "") {
+    return
+  }
+  const dir = noticesDirectory()
+  try {
+    files.mkdir(dir)
+  } catch {
+  }
+  const id = hash.sha256Hex([record.id, record.generation ?? "", kind].join(":"))
+  const path = paths.join(filesPath.style(), dir, `${id}.json`)
+  const status = kind == "failed" ? "failed" : kind == "ended" || kind == "expired" || kind == "paused" || kind == "idle" ? "stopped" : "completed"
+  const notice = `<task-notification>\n<task-id>host-${id}</task-id>\n<status>${status}</status>\n<summary>${xml.escapeXml(words.split("\n")[0])}</summary>\n<result>${xml.escapeXml(words)}</result>\n</task-notification>`
+  const there = catch files.stat(path)
+  if (!there.ok) {
+    const row: NoticeRow = { id, sessionId, words: notice }
+    try {
+      fileStore.publishAtomicSync(path, json.stringify(row), { mode: 384 })
+    } catch {
+    }
+  }
+}
+
+function readNotice(path: string): NoticeRow | null uses files, shell, clock, random, screen {
+  const text = files.read(path) catch {
+    return null
+  }
+  const parsed = wirecore.parse(text)
+  const sessionId = wirecore.at(parsed, "sessionId")
+  const words = wirecore.at(parsed, "words")
+  if (sessionId != null && sessionId.kind == "string" && words != null && words.kind == "string") {
+    return { id: wirecore.text(parsed, "id"), sessionId: sessionId.string, words: words.string }
+  }
+  if (noteDamaged(path)) {
+    debugLog.logForDebugging(`Host notice ${path} skipped: not a notice record`, "debug")
+  }
+  return null
+}
+
+function delivered(path: string): bool uses files {
+  const there = catch files.stat(`${path}.delivered`)
+  return there.ok
+}
+
+function deliverHostNotices(sessionId: string, now: int) uses files, shell, clock, random, screen {
+  const waiting = commandQueue.getCommandQueueSnapshot().map(command => command.value)
+  let still: Queued[] = []
+  for (const row of queuedNotices()) {
+    if (waiting.includes(row.words)) {
+      still.push(row)
+      continue
+    }
+    try {
+      fileStore.publishAtomicSync(`${row.path}.delivered`, dates.format(now) ?? `${now}`, { mode: 384 })
+    } catch {
+    }
+  }
+  const dir = noticesDirectory()
+  const names = files.list(dir) catch {
+    keepQueued(still)
+    return
+  }
+  for (const entry of names) {
+    if (!entry.name.endsWith(".json")) {
+      continue
+    }
+    const path = paths.join(filesPath.style(), dir, entry.name)
+    if (still.some(row => row.path == path) || delivered(path)) {
+      continue
+    }
+    const row = readNotice(path)
+    if (row == null || row.sessionId != sessionId) {
+      continue
+    }
+    still.push({ path, words: row.words })
+    commandQueue.enqueuePendingNotification({ value: row.words, mode: "task-notification", priority: "next" }, now)
+  }
+  keepQueued(still)
+}
+
+function watchHostNotices(sessionId: string) uses files, shell, clock, random, screen {
+  if (!startWatching(sessionId)) {
+    return
+  }
+  while (stillWatching(sessionId)) {
+    deliverHostNotices(sessionId, clock.now())
+    clock.sleep(LOOK_EVERY_MS)
+  }
+}
