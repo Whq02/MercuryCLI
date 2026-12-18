@@ -113,7 +113,7 @@ function lend(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, par
     }
   }
   let kept = 0
-  for (let i = 1; i < kids.length; i += 1) {
+  for (let i = 1; i < kids.length && !t.spawning; i += 1) {
     if (owners[i] >= 0) {
       ilist.load(p, owners[i])
       holds.held(p)

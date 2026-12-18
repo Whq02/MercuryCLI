@@ -42,8 +42,7 @@ const OWNER = 112
 const PARK = 120
 const KEPT = 128
 const GIVES = 136
-const ARGS = 144
-const TASK = 152
+const TASK = 144
 
 const KIND = 0
 const HANDLE = 8
@@ -148,7 +147,7 @@ function create(h: int, f: int, g: int, inner: int, gives: int): int {
   store(task + PROMPT, 0)
   store(task + PARK, 0)
   store(task + KEPT, 0)
-  store(task + OWNER, rt_share.gain(load(state + CURRENT)))
+  store(task + OWNER, load(state + CURRENT))
   if (inner == 0) {
     const serial = load(g + SERIAL) + 1
     store(g + SERIAL, serial)
@@ -161,7 +160,6 @@ function create(h: int, f: int, g: int, inner: int, gives: int): int {
   store(state + LIVE, load(state + LIVE) + 1)
   store(state + ASIDE, load(state + ASIDE) + load(g + APART))
   store(task + FRAME, f)
-  rt_share.gain(task)
   queue(state, task)
   return task
 }
@@ -233,42 +231,15 @@ function call(h: int, f: int, word: int, count: int, pc: int): int {
   return enter(h, f, packed & 0xffffff, count, packed >> 24, pc)
 }
 
-function launch(h: int, f: int, code: int, count: int, words: int, gives: int, heaps: int, pc: int): int {
+function launch(h: int, f: int, code: int, count: int, words: int, gives: int, pc: int): int {
   const parent = load(load(h + STATE) + CURRENT)
   const child = frame(h, code, words, 0)
   arguments(f, child, count)
-  const task = create(h, child, load(parent + GROUP), load(parent + ATOMIC), gives)
-  own(h, task, child, count, heaps)
-  push(f, task)
+  push(f, create(h, child, load(parent + GROUP), load(parent + ATOMIC), gives))
   return again(h, f, pc)
 }
 
-function own(h: int, task: int, child: int, count: int, heaps: int): int {
-  if (heaps != 0) {
-    const kept = rt_heap.alloc(h, 16 + count * 8)
-    store(kept, count)
-    store(kept + 8, heaps)
-    rt_bytes.copy(kept + 16, child + LOCALS, count * 8)
-    store(task + ARGS, kept)
-  }
-  return 0
-}
-
-function disown(h: int, task: int): int {
-  const kept = load(task + ARGS)
-  if (kept != 0) {
-    store(task + ARGS, 0)
-    for (let i = 0; i < load(kept); i += 1) {
-      if ((load(kept + 8) >> i & 1) != 0) {
-        rt_share.lose(h, load(kept + 16 + i * 8))
-      }
-    }
-    rt_heap.free(h, kept)
-  }
-  return 0
-}
-
-function named(h: int, f: int, code: int, count: int, words: int, gives: int, heaps: int, pc: int): int {
+function named(h: int, f: int, code: int, count: int, words: int, gives: int, pc: int): int {
   const key = pop(f)
   const path = pop(f)
   const argv = rt_list.make(h, 1, 3)
@@ -278,25 +249,20 @@ function named(h: int, f: int, code: int, count: int, words: int, gives: int, he
   rt_list.push(h, argv, path)
   rt_list.push(h, argv, key)
   const parent = load(h + JOURNAL)
-  rt_share.lose(h, rt_journal.begin(h, argv, load(load(h + STATE) + PROGRAM)))
+  rt_journal.begin(h, argv, load(load(h + STATE) + PROGRAM))
   const caller = load(load(h + STATE) + CURRENT)
   store(load(h + JOURNAL) + rt_journal.PLAN, load(caller + PROMPT))
   store(caller + PROMPT, 0)
   const child = frame(h, code, words, 0)
   arguments(f, child, count)
-  const task = create(h, child, group(h), load(load(load(h + STATE) + CURRENT) + ATOMIC), gives)
-  own(h, task, child, count, heaps)
-  push(f, task)
+  push(f, create(h, child, group(h), load(load(load(h + STATE) + CURRENT) + ATOMIC), gives))
   store(h + JOURNAL, parent)
-  rt_heap.free(h, flag)
-  rt_heap.free(h, argv)
-  rt_heap.free(h, key)
   return again(h, f, pc)
 }
 
 function deliver(state: int, task: int, source: int): int {
   const f = load(task + FRAME)
-  push(f, rt_share.gain(load(source + FAULT)))
+  push(f, load(source + FAULT))
   push(f, load(source + VALUE))
   return queue(state, task)
 }
@@ -331,12 +297,9 @@ function settle(h: int, state: int, task: int, value: int): int {
     waiter = rest
   }
   store(task + WAITING, 0)
-  disown(h, task)
   if (load(task + FAULT) != 0 && load(task + SEEN) == 0 && task != load(state + ROOT)) {
     store(task + LOST, load(state + FAILED))
     store(state + FAILED, task)
-  } else if (task != load(state + ROOT)) {
-    rt_share.lose(h, task)
   }
   return 0
 }
@@ -365,6 +328,7 @@ function leave(h: int, f: int, failure: int, value: int): int {
 }
 
 function next(h: int): int {
+  rt_lifetime.quiet(h)
   const state = load(h + STATE)
   if (load(state + PARKED) != 0 && load(state + HOLD) == 0) {
     const turns = load(state + TURNS) + 1
@@ -830,7 +794,6 @@ function inspect(h: int, request: int, name: string): int fails Interrupted {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
   const answer = rt_journal.inspect(h, load(task + ID), rt_journal.FUNCTION, request)
-  rt_heap.free(h, request)
   if (load(state + PENDING) != 0) {
     store(state + PENDING, 0)
     fail Interrupted { door: "function", call: name }
@@ -852,9 +815,7 @@ function seal(h: int, value: int, heap: int, failed: int): int {
   }
   const data = rt_codec.start(h, failed)
   rt_codec.put(h, data, value, heap)
-  const packet = rt_codec.bytes(h, data)
-  rt_journal.conclude(h, packet)
-  rt_heap.free(h, packet)
+  rt_journal.conclude(h, rt_codec.bytes(h, data))
   rt_handles.closeFrom(h, load(task + OPENED))
   store(task + ATOMIC, 0)
   store(state + OPEN, 0)

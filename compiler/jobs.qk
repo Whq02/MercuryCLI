@@ -77,25 +77,14 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       sizes.set(piece.name, piece.slots + depths(piece)[piece.ops.length] + 2)
     }
   }
-  let heaps: Map<string, int> = new Map()
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN && typekey.heap(t.nodes[root].ty)) {
       gives.set(t.nodes[root].target, 1)
     }
-    if (t.nodes[root].tag == tag.FN) {
-      const params = t.nodes[t.nodes[root].kids[0]].kids
-      let mask = 0
-      for (let i = 0; i < params.length; i += 1) {
-        if (typekey.heap(t.nodes[params[i]].ty)) {
-          mask = mask | 1 << i
-        }
-      }
-      heaps.set(t.nodes[root].target, mask)
-    }
   }
   for (let i = 0; i < functions.length; i += 1) {
     if (codes.has(functions[i].name)) {
-      functions[i] = step(functions[i], codes, sizes, gives, heaps, asks[i], waiting)
+      functions[i] = step(functions[i], codes, sizes, gives, asks[i], waiting)
     }
   }
   functions.push(holds.bare(driver(t, b, codes, at(sizes, "main.main"), named)))
@@ -246,7 +235,13 @@ function paused(shapes: string[], waiting: Map<string, bool>): bool {
 }
 
 function target(code: int, text: string): string {
-  return code == opcode.CALL && text == "rt_door.call" ? "rt_job.door" : text
+  if (code == opcode.CALL && text == "rt_door.call") {
+    return "rt_job.door"
+  }
+  if (code == opcode.CALL && (text == "rt_heap.alloc" || text == "rt_heap.spare")) {
+    return "rt_lifetime.alloc"
+  }
+  return code == opcode.CALL && (text == "rt_heap.resize" || text == "rt_heap.regrow" || text == "rt_heap.trim") ? "rt_lifetime" + text.slice(7, text.length) : text
 }
 
 function waits(p: schema.Piece, codes: Map<string, int>, index: Map<string, int>): int[] {
@@ -320,7 +315,6 @@ function depths(p: schema.Piece): int[] {
   let known: Map<int, int> = new Map()
   let depth = 0
   let peak = 0
-  let live = true
   for (const word of p.ops) {
     const code = word & 127
     const n = word >> 32
@@ -329,20 +323,16 @@ function depths(p: schema.Piece): int[] {
       if (joined != null) {
         depth = joined
       }
-      live = true
     }
     before.push(depth)
     depth += shift(word)
     const high = code == opcode.READ && n != 0 ? depth + 1 : depth
     peak = high > peak ? high : peak
-    if (live && (code == opcode.JUMP || code == opcode.ZERO)) {
+    if (code == opcode.JUMP || code == opcode.ZERO) {
       known.set(n, depth)
     }
-    if (live && code == opcode.CHECK && n >= 0) {
+    if (code == opcode.CHECK && n >= 0) {
       known.set(n, 1)
-    }
-    if (code == opcode.JUMP || code == opcode.RETURN || code == opcode.RAISE) {
-      live = false
     }
   }
   before.push(peak)
@@ -453,7 +443,7 @@ function route(mut q: schema.Piece, stops: int[], low: int, high: int) {
   route(q, stops, middle, high)
 }
 
-function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>, gives: Map<string, int>, heaps: Map<string, int>, shapes: string[], waiting: Map<string, bool>): schema.Piece {
+function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>, gives: Map<string, int>, shapes: string[], waiting: Map<string, bool>): schema.Piece {
   const levels = depths(p)
   const words = at(sizes, p.name)
   let asks = 0
@@ -522,8 +512,7 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>,
         settle(q, words, depth - n, handler)
       } else {
         ilist.number(q, at(gives, text))
-        ilist.number(q, at(heaps, text))
-        pause(q, stops, to, 8)
+        pause(q, stops, to, 7)
         unpark(q, words, depth - n + (code == opcode.SPAWN ? 1 : -1))
       }
     } else if (code == opcode.AWAIT) {
