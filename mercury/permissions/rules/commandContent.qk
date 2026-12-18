@@ -1,0 +1,52 @@
+const CURL_CLUSTER = regex.compile("^-[0-9aBfgGIijJklLMnNOpqRsSvVZ#]*(?=[dFT])", "")
+const CURL_LONG = regex.compile("^(--(?:data|data-raw|data-binary|data-urlencode|form|form-string|upload-file|json))(?:=(.*))?\$", "")
+const CURL_SHORT = regex.compile("^(-[dFT])(.*)\$", "")
+const WGET_LONG = regex.compile("^(--(?:post-data|post-file))(?:=(.*))?\$", "")
+const SECRET_VARIABLE = regex.compile("\\\$(?:env:)?\\{?(?:[a-z0-9_]*_)?(?:api_key|token|secret)\\b", "i")
+const CREDENTIAL_FILE = regex.compile("(?:^|[\\\\/])(?:\\.env(?:[.;]|\$)|\\.netrc(?:;|\$)|\\.npmrc(?:;|\$)|\\.pypirc(?:;|\$)|\\.ssh[\\\\/]id_[^;\\s]+(?<!\\.pub)(?:;|\$)|\\.aws[\\\\/]credentials(?:;|\$))", "i")
+
+function programName(word: string): string {
+  const slash = word.lastIndexOf("/")
+  const back = word.lastIndexOf("\\")
+  const name = word.slice((slash > back ? slash : back) + 1).toLowerCase()
+  return name.endsWith(".exe") ? name.slice(0, name.length - 4) : name
+}
+
+function groupText(text: string, m: regex.Match, n: int): string {
+  return m.groups[2 * n] < 0 ? "" : text.slice(m.groups[2 * n], m.groups[2 * n + 1])
+}
+
+function credentialUploadReason(command: string): string | null {
+  for (const segment of destructiveCommandWarning.shellCommandSegments(command)) {
+    const words = segment.words
+    const name = words.length > 0 ? programName(words[0]) : ""
+    if (name != "curl" && name != "wget") {
+      continue
+    }
+    let index = 1
+    while (index < words.length) {
+      const word = name == "curl" ? regex.replace(CURL_CLUSTER, words[index], "-") : words[index]
+      const option = name == "curl" ? (regex.find(CURL_LONG, word, 0) ?? regex.find(CURL_SHORT, word, 0)) : regex.find(WGET_LONG, word, 0)
+      if (option == null) {
+        index += 1
+        continue
+      }
+      let payload = groupText(word, option, 2)
+      if (payload == "") {
+        index += 1
+        payload = index < words.length ? words[index] : ""
+      }
+      if (regex.test(SECRET_VARIABLE, payload)) {
+        return "This credential upload names a secret-shaped variable in the request body; approve sending it before the command runs."
+      }
+      const flag = groupText(word, option, 1)
+      const fileOption = flag == "-T" || flag == "--upload-file" || flag == "--post-file"
+      const pathList = fileOption ? [payload] : (payload.includes("@") ? payload.split("@").slice(1) : [])
+      if (pathList.some(path => regex.test(CREDENTIAL_FILE, path))) {
+        return "This credential upload sends a credential file in the request body; approve sending it before the command runs."
+      }
+      index += 1
+    }
+  }
+  return null
+}

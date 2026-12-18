@@ -1,0 +1,166 @@
+const PREFIXES = ["git", "npm", "pnpm", "yarn", "bun", "docker", "gh", "cargo", "go", "dotnet", "pip", "pip3", "kubectl", "terraform", "python", "python3", "node", "ruby", "perl", "php", "tsx", "ts-node", "npm run", "pnpm run", "yarn run", "bun run", "docker compose", "docker container", "docker image", "gh pr", "gh issue", "gh repo", "gh release", "gh run", "aws", "az", "gcloud", "gcloud compute instances", "vssadmin", "wbadmin", "reg", "sc", "bcdedit", "npm exec", "npm x", "npm explore", "npm init", "npm create", "pnpm dlx", "pnpm exec", "pnpm create", "yarn dlx", "yarn exec", "yarn create", "yarn node", "bun x", "bun exec", "bun create", "docker run", "docker exec", "docker container run", "docker container exec", "docker compose run", "docker compose exec", "kubectl exec", "kubectl run", "kubectl debug", "go run", "go tool", "dotnet run", "dotnet exec", "dotnet tool", "dotnet dnx", "gh api", "gh extension", "gh alias", "gh codespace", "gcloud compute ssh", "az vm run-command", "az ssh", "aws ssm send-command", "sc create", "sc config"]
+const ARITIES = [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+const PREFIX_BREAKERS = regex.compile("[;&|<>\\\\\\n\\r\$`*()]", "")
+const PREFIX_WORD = regex.compile("^(?:\\.[\\\\/])?[a-zA-Z0-9][a-zA-Z0-9:._/-]*\$", "")
+const DOUBLE_SLASH = regex.compile("[\\\\/]{2}", "")
+const SPACE_RUNS = regex.compile("\\s+", "")
+const ESCAPED = regex.compile("[.*+?^\${}()|[\\]\\\\]", "")
+const LITERAL_STAR = "\u{0}MERCURY_STAR\u{0}"
+const LITERAL_BACKSLASH = "\u{0}MERCURY_BS\u{0}"
+const WILDCARD_MARK = "\u{0}MERCURY_WILD\u{0}"
+
+type ShellPermissionRule = { type: "exact", command: string } | { type: "wildcard", pattern: string }
+
+let compiledCache: Map<string, regex.Regex> = new Map()
+
+door function cachedPattern(key: string): regex.Regex | null {
+  return compiledCache.get(key)
+}
+
+door function keepPattern(key: string, re: regex.Regex) {
+  compiledCache.set(key, re)
+}
+
+function knownShellCommandPrefix(command: string): string | null {
+  if (regex.test(PREFIX_BREAKERS, command) || destructiveCommandWarning.isDestructiveCommandVerb(command)) {
+    return null
+  }
+  const words = regex.split(SPACE_RUNS, command.trim())
+  let arity = 0
+  let longest = 0
+  for (let at = 0; at < PREFIXES.length; at += 1) {
+    const parts = PREFIXES[at].split(" ")
+    let fits = parts.length > longest
+    for (let index = 0; fits && index < parts.length; index += 1) {
+      fits = index < words.length && words[index] == parts[index]
+    }
+    if (fits) {
+      longest = parts.length
+      arity = ARITIES[at]
+    }
+  }
+  if (arity == 0 || words.length < arity) {
+    return null
+  }
+  for (const word of words.slice(1, arity)) {
+    if (!regex.test(PREFIX_WORD, word) || regex.test(DOUBLE_SLASH, word) || word.split("\\").join("/").split("/").includes("..")) {
+      return null
+    }
+  }
+  return words.slice(0, arity).join(" ")
+}
+
+function programComparedName(name: string): string {
+  return unicodeNormalize.normalize(name, "NFC").toLowerCase()
+}
+
+function withProgramComparedName(command: string): string {
+  let end = 0
+  while (end < command.length && !" \t\n\r\u{b}\u{c}".includes(command[end])) {
+    end += 1
+  }
+  if (end == 0) {
+    return command
+  }
+  return programComparedName(command.slice(0, end)) + command.slice(end)
+}
+
+function hasWildcards(pattern: string): bool {
+  for (let i = 0; i < pattern.length; i += 1) {
+    if (pattern[i] == "*" && strings.precedingBackslashCount(pattern, i) % 2 == 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function countUnescapedWildcards(pattern: string): int {
+  let count = 0
+  for (let i = 0; i < pattern.length; i += 1) {
+    if (pattern[i] == "*" && strings.precedingBackslashCount(pattern, i) % 2 == 0) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function parsePermissionRule(rule: string): ShellPermissionRule {
+  return hasWildcards(rule) ? { type: "wildcard", pattern: rule } : { type: "exact", command: rule }
+}
+
+function permissionRuleExtractPrefix(rule: string): string | null {
+  if (!rule.endsWith(" *") || countUnescapedWildcards(rule) != 1) {
+    return null
+  }
+  const prefix = rule.slice(0, rule.length - 2)
+  if (prefix.trim() == "" || prefix.includes("\n")) {
+    return null
+  }
+  return prefix
+}
+
+function compileWildcardPattern(trimmed: string, caseInsensitive: bool): regex.Regex | null {
+  const key = `${caseInsensitive ? "i" : "s"}:${trimmed}`
+  const cached = cachedPattern(key)
+  if (cached != null) {
+    return cached
+  }
+  let marked = ""
+  let i = 0
+  while (i < trimmed.length) {
+    const ch = trimmed[i]
+    if (ch == "\\") {
+      const next = i + 1 < trimmed.length ? trimmed[i + 1] : ""
+      if (next == "\\") {
+        marked += LITERAL_BACKSLASH
+        i += 2
+        continue
+      }
+      if (next == "*") {
+        marked += LITERAL_STAR
+        i += 2
+        continue
+      }
+      marked += "\\"
+    } else if (ch == "*") {
+      marked += WILDCARD_MARK
+    } else {
+      marked += ch
+    }
+    i += 1
+  }
+  const trailingOptional = ` ${WILDCARD_MARK}`
+  const hasTrailingOptionalSpace = marked.endsWith(trailingOptional)
+  let body = hasTrailingOptionalSpace ? marked.slice(0, marked.length - trailingOptional.length) : marked
+  const doubleWild = `${WILDCARD_MARK}${WILDCARD_MARK}`
+  while (body.includes(doubleWild)) {
+    body = body.split(doubleWild).join(WILDCARD_MARK)
+  }
+  let source = regex.replace(ESCAPED, body, "\\\$&").split(WILDCARD_MARK).join(".*").split(LITERAL_STAR).join("\\*").split(LITERAL_BACKSLASH).join("\\\\")
+  if (hasTrailingOptionalSpace) {
+    source += "(?: .*)?"
+  }
+  const made = regex.built(`^${source}\$`, caseInsensitive ? "si" : "s")
+  if (made.kind != "made") {
+    return null
+  }
+  keepPattern(key, made.regex)
+  return made.regex
+}
+
+function matchWildcardPattern(pattern: string, command: string, caseInsensitive: bool): bool {
+  const compiled = compileWildcardPattern(pattern.trim(), caseInsensitive)
+  return compiled != null && regex.test(compiled, command)
+}
+
+function localAllowUpdate(toolName: string, content: string): permissions.PermissionUpdate {
+  return { type: "addRules", rules: [{ toolName, ruleContent: content }], behavior: "allow", destination: "localSettings" }
+}
+
+function suggestionForExactCommand(toolName: string, command: string): permissions.PermissionUpdate[] {
+  return hasWildcards(command) ? [] : [localAllowUpdate(toolName, command)]
+}
+
+function suggestionForPrefix(toolName: string, prefix: string): permissions.PermissionUpdate[] {
+  return [localAllowUpdate(toolName, `${prefix} *`)]
+}
