@@ -1,4 +1,4 @@
-type Queued = { id: string, kind: "prompt" | "shell" | "notification", text: string, parts: dialog.Part[], priority: string }
+type Queued = { id: string, kind: "prompt" | "shell" | "notification", text: string, parts: dialog.Part[], priority: string, at: int }
 
 type Live = {
   peer: int,
@@ -109,6 +109,17 @@ door function endWith(code: int) {
 
 door function capable(capabilities: wireMethods.Capabilities) {
   live.capabilities = capabilities
+}
+
+door function fresh(id: string): bool {
+  if (id == "") {
+    return true
+  }
+  if (live.received.includes(id)) {
+    return false
+  }
+  live.received.push(id)
+  return true
 }
 
 door function enqueue(item: Queued): bool {

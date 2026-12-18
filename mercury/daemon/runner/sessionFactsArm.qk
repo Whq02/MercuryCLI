@@ -148,6 +148,17 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
     }
     queue.push({ kind: "map", map: row })
   }
+  for (const cmd of commandQueue.queuedOperatorLines()) {
+    let row: Map<string, json.Value> = new Map()
+    const uuid = cmd.uuid
+    if (uuid != null) {
+      row.set("uuid", str(uuid))
+    }
+    row.set("value", str(cmd.value))
+    row.set("mode", str(cmd.mode))
+    row.set("priority", str(cmd.priority ?? "next"))
+    queue.push({ kind: "map", map: row })
+  }
   const history: dialog.Turn[] = live.record == "" ? [] : transcriptReader.history(live.record)
   const override = processState.getEngineModelOverride()
   let out: Map<string, json.Value> = new Map()

@@ -206,8 +206,14 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       interruptKeys.interrupt(state)
       s.state = state
     }
-    if (!covered && !viewing && s.state.busy && interruptKeys.shellRunning(s.state) && composer.emptyPlainPrompt(s.state.composer) && interruptKeys.backgroundShellKey(key, s.system) && backgroundRequest.requestShellBackground() > 0) {
-      continue
+    if (!covered && !viewing && s.state.busy && interruptKeys.shellRunning(s.state) && composer.emptyPlainPrompt(s.state.composer) && interruptKeys.backgroundShellKey(key, s.system)) {
+      if (focusedConnector.hasFocusedSession()) {
+        s.backgrounding = true
+        continue
+      }
+      if (backgroundRequest.requestShellBackground() > 0) {
+        continue
+      }
     }
     if (!covered && key.name == "up" && !key.shift && !key.ctrl && !key.alt && (s.lines.length > 0 || s.state.queued.length > 0) && s.state.composer.input.text == "" && s.state.composer.recall.historyIndex == 0 && !s.state.composer.search.searching) {
       let taken: commandQueue.QueuedCommand | null = null
@@ -253,7 +259,11 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       case "stashed":
         s.stashed = true
       case "sendNow":
-        sendNow.sendQueuedWordsNow()
+        if (focusedConnector.hasFocusedSession()) {
+          s.sendingNow = true
+        } else {
+          sendNow.sendQueuedWordsNow()
+        }
       case "clipboardImage":
         s.imaging = { kind: "chord", text: "" }
       case "clipboardPaste":

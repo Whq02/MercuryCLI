@@ -34,7 +34,7 @@ function wakeOf(agentId: string, notices: unreadLedger.NoticeRecord[]): bool use
     first = min(first, notice.deliveredAtMs)
   }
   const words = idleNudge.nudgeWords(notices, clock.now() - first, null)
-  runnerPorts.enqueue({ id: "", kind: "notification", text: words, parts: [dialog.text(words)], priority: "later" })
+  runnerPorts.enqueue({ id: "", kind: "notification", text: words, parts: [dialog.text(words)], priority: "later", at: clock.now() })
   return true
 }
 

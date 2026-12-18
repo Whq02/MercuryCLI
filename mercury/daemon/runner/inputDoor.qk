@@ -25,6 +25,27 @@ function contentText(parts: dialog.Part[]): string {
   return texts.join("\n")
 }
 
+function pastedImages(parts: dialog.Part[]): Map<int, configSchema.PastedContent> {
+  let pastes: Map<int, configSchema.PastedContent> = new Map()
+  for (const part of parts) {
+    if (part.kind == "image") {
+      const id = pastes.size + 1
+      pastes.set(id, { id, type: "image", content: part.data, mediaType: part.media })
+    }
+  }
+  return pastes
+}
+
+function queuedWords(cmd: commandQueue.QueuedCommand): runnerPorts.Queued {
+  let parts: dialog.Part[] = [dialog.text(cmd.value)]
+  for (const paste of (cmd.pastedContents ?? new Map()).values()) {
+    if (paste.type == "image" && paste.content != "") {
+      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content })
+    }
+  }
+  return { id: cmd.uuid ?? "", kind: "prompt", text: cmd.value, parts, priority: cmd.priority ?? "next", at: cmd.sentAt ?? 0 }
+}
+
 function accepted(ok: bool): json.Value {
   if (ok) {
     runnerQuiescence.invalidate()
@@ -37,22 +58,34 @@ function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, 
   const kind = wirecore.text(row, "type")
   const id = wirecore.text(row, "id")
   const priority = wirecore.text(row, "priority")
+  const now = clock.now()
   if (kind == "prompt") {
     const parts = contentParts(wirecore.at(row, "content"))
-    return accepted(runnerPorts.enqueue({ id, kind: "prompt", text: contentText(parts), parts, priority }))
+    const text = contentText(parts)
+    if (runnerPorts.state().inFlight && !text.trim().startsWith("/")) {
+      if (!runnerPorts.fresh(id)) {
+        return accepted(false)
+      }
+      commandQueue.enqueue({ value: text, mode: "prompt", priority: priority == "now" || priority == "later" ? priority : "next", uuid: id == "" ? null : id, sentAt: now, pastedContents: pastedImages(parts) }, now)
+      if (priority != "later" && !commandQueue.queuedWordsWaitForTurnEnd()) {
+        crew.handOverForegroundCrewmatesToQueuedMessage()
+      }
+      return accepted(true)
+    }
+    return accepted(runnerPorts.enqueue({ id, kind: "prompt", text, parts, priority, at: now }))
   }
   if (kind == "shell") {
     const command = wirecore.text(row, "command")
-    return accepted(runnerPorts.enqueue({ id, kind: "shell", text: `!${command}`, parts: [], priority }))
+    return accepted(runnerPorts.enqueue({ id, kind: "shell", text: `!${command}`, parts: [], priority, at: now }))
   }
   if (kind == "outside-report") {
     const sentBy = wirecore.at(row, "sentBy")
     const text = outsideReport.outsideReportText(wirecore.text(row, "content"), { sender: wirecore.text(row, "sender"), sentBy: sentBy != null && sentBy.kind == "string" ? sentBy.string : null })
-    return accepted(runnerPorts.enqueue({ id, kind: "prompt", text, parts: [dialog.text(text)], priority: "next" }))
+    return accepted(runnerPorts.enqueue({ id, kind: "prompt", text, parts: [dialog.text(text)], priority: "next", at: now }))
   }
   if (kind == "note") {
     const text = wirecore.text(row, "content")
-    return accepted(runnerPorts.enqueue({ id, kind: "prompt", text, parts: [dialog.text(text)], priority: "next" }))
+    return accepted(runnerPorts.enqueue({ id, kind: "prompt", text, parts: [dialog.text(text)], priority: "next", at: now }))
   }
   const refusal = wireErrors.invalidParams("queue/add", { kind: "list", list: [] })
   fail refusal

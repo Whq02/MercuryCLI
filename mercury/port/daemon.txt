@@ -63,7 +63,7 @@ src/daemon/runner/runLaunch.ts -> mercury/daemon/runner/runLaunch.qk (missing: m
 src/daemon/runner/runHeadless.ts -> mercury/daemon/runner/runLaunch.qk (folded; missing: boot doors, orphan adoption)
 src/daemon/runner/runnerPorts.ts -> mercury/daemon/runner/runnerPorts.qk
 src/daemon/runner/runnerMethods.ts -> mercury/daemon/runner/runnerMethods.qk
-src/daemon/runner/runnerArms.ts -> mercury/daemon/runner/runnerArms.qk (missing: project/query, mcp, kit, pause gate, screen companion, board post, agent stop and resume, shell background, send now, spawn switch, credentials and extensions changed)
+src/daemon/runner/runnerArms.ts -> mercury/daemon/runner/runnerArms.qk (missing: project/query, mcp, kit, pause gate, screen companion, board post, agent stop and resume, spawn switch, credentials and extensions changed)
 src/daemon/runner/claimSession.ts -> mercury/daemon/runner/claimSession.qk (missing: the session writer lock, restored listing state and briefs, the openai catalogue prime)
 src/daemon/runner/controlHandlers.ts -> mercury/daemon/runner/controlHandlers.qk
 src/daemon/runner/sessionFactsArm.ts -> mercury/daemon/runner/sessionFactsArm.qk (missing: the Anthropic window and observed usage, the OpenAI catalogue, jev, samples, the mission card, advisor, swarm and lsp facts, an MCP server's addedAt and sign-in)
