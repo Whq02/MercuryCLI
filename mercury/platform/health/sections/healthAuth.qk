@@ -3,10 +3,15 @@ function authChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("auth-sign-in", "Sign-in", "models/sign-in/signInState.ts"),
     healthReport.waitsFor("local-engine", "Mercury's engine", "models/roads/local/helperModel.ts"),
     healthReport.waitsFor("provider-slots", "Provider slots", "models/roads/account-slots/providerSlots.ts"),
-    healthReport.waitsFor("model-lists", "Model lists", "models/catalogue/liveModelLists.ts"),
+    { id: "model-lists", label: "Model lists", run: () => modelLists() },
     healthReport.waitsFor("web-search-door", "Web search", "tools/engines/web-search/searchDoor.ts"),
     { id: "extra-ca-certs", label: "Extra CA bundle", run: () => extraCaCerts() },
   ]
+}
+
+function modelLists(): healthReport.CheckResult uses files, shell, clock, secrets {
+  const row = typedModelIds.composeModelListsRow(typedModelIds.readModelListFacts(), clock.now())
+  return { status: row.status, evidence: row.evidence, detail: row.detail, fix: row.fix }
 }
 
 function extraCaCerts(): healthReport.CheckResult uses files, shell {

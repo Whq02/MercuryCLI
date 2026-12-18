@@ -129,6 +129,14 @@ function declaredIds(): string[] {
   return [...DISPLAY_NAMES.keys()]
 }
 
+function getDefaultHaikuModel(): string uses shell {
+  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_HAIKU_MODEL")
+  if (pin != null && pin != "") {
+    return pin
+  }
+  return ALIASES.get("haiku") ?? ""
+}
+
 function getDefaultSonnetModel(): string uses shell {
   const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_SONNET_MODEL")
   if (pin != null && pin != "") {

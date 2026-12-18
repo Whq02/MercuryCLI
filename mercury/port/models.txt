@@ -460,3 +460,4 @@ src/models/roads/openaicompat/hostRequest.ts -> mercury/models/roads/openaicompa
 src/models/roads/openaicompat/kimiReplay.ts -> mercury/models/roads/openaicompat/kimiReplay.qk (isKimiK3WireModel; the Kimi K3 provider-turn replay waits for the message record to carry it)
 src/models/roads/openaicompat/compatRefusals.ts -> mercury/models/roads/openaicompat/compatRefusals.qk
 src/models/roads/openaicompat/compatToolSchemas.ts -> mercury/models/roads/openaicompat/compatToolSchemas.qk
+src/models/roads/typedModelIds.ts -> mercury/models/roads/typedModelIds.qk (each family's typed ids judged against its live list; a family's account label is its provider row's)
