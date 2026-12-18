@@ -3349,3 +3349,16 @@ function pdfTooManyPages(count: int, max: int): string { return `This PDF has ${
 function pdfWholeUnsupported(images: bool, max: int): string { return `Reading a whole PDF inline is not supported for the current model — switch to a model that takes PDF input${images ? `, or use the \`pages\` parameter to read up to ${max} pages at a time as images` : " (image-based page reading is also unavailable on this model — extract the text with a shell tool such as `pdftotext` instead)"}. Page extraction requires the poppler tools (macOS: \`brew install poppler\`; Debian/Ubuntu: \`sudo apt-get install poppler-utils\`).` }
 function pdfInlineAnswer(path: string, size: string): string { return `PDF file: ${path} (${size}). The document content was provided alongside this result.` }
 function pdfPagesAnswer(count: int, path: string, size: string): string { return `Extracted ${count} page(s) from ${path} (${size}) as images.` }
+const DOCUMENT_INPUT_INVALID = "Document input does not match its schema"
+const CSV_MALFORMED_QUOTE = "Malformed CSV quotation"
+const CSV_UNCLOSED_QUOTE = "Unclosed CSV quotation"
+const DOCUMENT_LOCAL_PATHS = "Document paths must be local files"
+const DOCUMENT_DISTINCT_OUTPUTS = "Document outputs must have distinct paths"
+const DOCUMENT_SAME_FILE = "Document outputs resolve to the same file"
+const DOCUMENT_PATHS_CHANGED = "Document output paths changed during rendering"
+function documentNotRegularOutput(path: string): string { return `Not a regular output file: ${path}` }
+function documentNeedsSha(path: string): string { return `Existing output needs its current expectedSha256 from inspect: ${path}` }
+function documentPathChanged(path: string): string { return `Output path changed during rendering: ${path}` }
+function documentOutputChanged(path: string): string { return `Output changed during rendering: ${path}` }
+function documentReadBackDiffers(path: string): string { return `Document read-back differs: ${path}` }
+function documentRollbackIncomplete(paths: string, why: string): string { return `Document rollback incomplete for ${paths}: Error: ${why}` }
