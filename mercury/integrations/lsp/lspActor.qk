@@ -1,5 +1,14 @@
 const ACTOR = "lsp"
 const REAP = "reap"
+const COVERS = "covers "
+const WROTE = "wrote "
+const LANDED = "landed "
+
+type Landed = { writes: afterWrite.Write[], closes: string[], seat: string }
+
+type Settled = { syncs: afterWrite.Sync[], covered: bool[] }
+
+type Wrote = { path: string, before: string | null, after: string, seat: string }
 const IDLE_STEP_MS = 40
 
 door function summon(): int uses files, shell, network, clock, random {
@@ -37,6 +46,12 @@ function run(): int uses files, shell, network, clock, random {
     if (letter != null && letter.body == REAP) {
       lspServerManager.shutdown(w)
       rpcMail.answer(letter.serial, "")
+    } else if (letter != null && letter.body.startsWith(COVERS)) {
+      rpcMail.answer(letter.serial, parseCheck.coveredByLsp(w, letter.body.slice(COVERS.length)) ? "true" : "false")
+    } else if (letter != null && letter.body.startsWith(LANDED)) {
+      rpcMail.answer(letter.serial, json.stringify(settled(w, letter.owner, letter.body.slice(LANDED.length))))
+    } else if (letter != null && letter.body.startsWith(WROTE)) {
+      rpcMail.answer(letter.serial, synced(w, letter.owner, letter.body.slice(WROTE.length)) ? "true" : "false")
     } else if (letter != null) {
       rpcMail.unhalt(ACTOR, letter.owner)
       rpcMail.answer(letter.serial, lspCall.serve(w, letter.owner, letter.body))
@@ -53,6 +68,81 @@ function ask(owner: string, body: string, seat: string): string uses files, shel
     summon()
   }
   return rpcMail.wait(ACTOR, owner, serial, seat)
+}
+
+function synced(mut w: lspServerManager.World, owner: string, body: string): bool uses files, shell, network, clock {
+  const wrote = json.parse<Wrote>(body) catch {
+    return false
+  }
+  w.owner = owner
+  w.seat = wrote.seat
+  if (w.initState == "not-started") {
+    lspServerManager.initialize(w)
+    w.initState = "success"
+  }
+  lspDiagnosticRegistry.snapshotDiagnosticsBeforeWrite(w, wrote.path, wrote.before, wrote.after, lspServerManager.getDocumentVersion(w, wrote.path), wrote.seat)
+  lspDiagnosticRegistry.clearDeliveredDiagnosticsForFile(w, wrote.path)
+  try {
+    lspServerManager.changeAndSaveFile(w, wrote.path, wrote.after)
+  } catch (e: lspServerManager.LspError) {
+  }
+  return parseCheck.coveredByLsp(w, wrote.path)
+}
+
+function settled(mut w: lspServerManager.World, owner: string, body: string): Settled uses files, shell, network, clock {
+  let out: Settled = { syncs: [], covered: [] }
+  const landed = json.parse<Landed>(body) catch {
+    return out
+  }
+  w.owner = owner
+  w.seat = landed.seat
+  if (w.initState == "not-started") {
+    lspServerManager.initialize(w)
+    w.initState = "success"
+  }
+  for (const path of landed.closes) {
+    try {
+      lspServerManager.closeFile(w, path)
+    } catch (e: lspServerManager.LspError) {
+    }
+  }
+  for (const write of landed.writes) {
+    out.syncs = out.syncs.concat(afterWrite.syncServersAfterWrites(w, [write], landed.seat))
+    out.covered.push(parseCheck.coveredByLsp(w, write.absolutePath))
+  }
+  return out
+}
+
+function landed(writes: afterWrite.Write[], closes: string[], seat: string): Settled uses files, shell, network, clock, random {
+  let unsynced: Settled = { syncs: [], covered: [] }
+  for (let i = 0; i < writes.length; i += 1) {
+    unsynced.syncs.push({ ok: true, reason: "" })
+    unsynced.covered.push(false)
+  }
+  if (!lspFacts.isLspToolMounted()) {
+    return unsynced
+  }
+  const letter: Landed = { writes, closes, seat }
+  const reply = ask(seat == "" ? "main" : seat, `${LANDED}${json.stringify(letter)}`, seat)
+  return json.parse<Settled>(reply) catch {
+    return unsynced
+  }
+}
+
+function wrote(path: string, before: string | null, after: string, seat: string): bool uses files, shell, network, clock, random {
+  if (!lspFacts.isLspToolMounted()) {
+    return false
+  }
+  const owner = seat == "" ? "main" : seat
+  const letter: Wrote = { path, before, after, seat }
+  return ask(owner, `${WROTE}${json.stringify(letter)}`, seat) == "true"
+}
+
+function covers(path: string, seat: string): bool uses files, shell, network, clock, random {
+  if (!rpcMail.alive(ACTOR)) {
+    return false
+  }
+  return rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", `${COVERS}${path}`), seat) == "true"
 }
 
 function reap() uses files, shell, network, clock, random {
