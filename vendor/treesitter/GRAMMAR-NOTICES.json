@@ -1,0 +1,431 @@
+{
+  "pack": {
+    "package": "tree-sitter-wasms",
+    "version": "0.1.13",
+    "license": "Unlicense (pack scripts only)"
+  },
+  "grammars": [
+    {
+      "wasm": "tree-sitter-c.wasm",
+      "package": "tree-sitter-c",
+      "builtFromRange": "^0.20.7",
+      "resolvedVersion": "0.20.8",
+      "commit": "25ca2718aacaf0feda8b0709471332f303a0cef5",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter/tree-sitter-c",
+      "copyright": "2014 Max Brunsfeld",
+      "licenceFile": "grammar-licences/c.txt"
+    },
+    {
+      "wasm": "tree-sitter-html.wasm",
+      "package": "tree-sitter-html",
+      "builtFromRange": "^0.20.0",
+      "resolvedVersion": "0.20.4",
+      "commit": "3713d4004c2259f7658eaad367dbad1a3989429d",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter/tree-sitter-html",
+      "copyright": "2014 Max Brunsfeld",
+      "licenceFile": "grammar-licences/html.txt"
+    },
+    {
+      "wasm": "tree-sitter-json.wasm",
+      "package": "tree-sitter-json",
+      "builtFromRange": "^0.20.2",
+      "resolvedVersion": "0.20.2",
+      "commit": "c5a9a9af069de3fe0ef5fa2fa001b6a2e44d75b2",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter/tree-sitter-json",
+      "copyright": "2014 Max Brunsfeld",
+      "licenceFile": "grammar-licences/json.txt"
+    },
+    {
+      "wasm": "tree-sitter-toml.wasm",
+      "package": "tree-sitter-toml",
+      "builtFromRange": "^0.5.1",
+      "resolvedVersion": "0.5.1",
+      "commit": "474fbbec27e27d76b45aeaf9191e8acb13a699e2",
+      "license": "MIT",
+      "repository": "https://github.com/ikatyang/tree-sitter-toml",
+      "copyright": "Ika <ikatyang@gmail.com>",
+      "licenceFile": "grammar-licences/toml.txt"
+    },
+    {
+      "wasm": "tree-sitter-kotlin.wasm",
+      "package": "tree-sitter-kotlin",
+      "builtFromRange": "^0.3.1",
+      "resolvedVersion": "0.3.8",
+      "commit": "e1a2d5ad1f61f5740677183cd4125bb071cd2f30",
+      "license": "MIT",
+      "repository": "https://github.com/fwcd/tree-sitter-kotlin",
+      "copyright": "2019 fwcd",
+      "licenceFile": "grammar-licences/kotlin.txt"
+    },
+    {
+      "wasm": "tree-sitter-swift.wasm",
+      "package": "tree-sitter-swift",
+      "builtFromRange": "0.7.3",
+      "commit": "b8b22bffbb3441780e6471665bacfb263741c86a",
+      "license": "MIT",
+      "repository": "https://github.com/alex-pinkus/tree-sitter-swift",
+      "copyright": "2021 alex-pinkus",
+      "licenceFile": "grammar-licences/swift.txt"
+    },
+    {
+      "wasm": "tree-sitter-vue.wasm",
+      "package": "tree-sitter-vue",
+      "builtFromRange": "github:tree-sitter-grammars/tree-sitter-vue#7e48557b903a9db9c38cea3b7839ef7e1f36c693",
+      "commit": "7e48557b903a9db9c38cea3b7839ef7e1f36c693",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-vue",
+      "copyright": "Ika <ikatyang@gmail.com>",
+      "licenceFile": "grammar-licences/vue.txt"
+    },
+    {
+      "wasm": "tree-sitter-yaml.wasm",
+      "package": "tree-sitter-yaml",
+      "builtFromRange": "0.7.2",
+      "commit": "7708026449bed86239b1cd5bce6e3c34dbca6415",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-yaml",
+      "copyright": "2024 tree-sitter-grammars contributors; 2019-2021 Ika",
+      "licenceFile": "grammar-licences/yaml.txt"
+    },
+    {
+      "wasm": "tree-sitter-markdown.wasm",
+      "package": "tree-sitter-markdown",
+      "builtFromRange": "0.5.4",
+      "commit": "41ff24a6c775492c543b09228aeb98d1cd2b3a0f",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-markdown",
+      "copyright": "2021 Matthias Deiml",
+      "licenceFile": "grammar-licences/markdown.txt"
+    },
+    {
+      "wasm": "tree-sitter-sql.wasm",
+      "package": "tree-sitter-sql",
+      "builtFromRange": "0.3.13",
+      "commit": "4cd7224bfcf1fee23227c4d626760341c9b26772",
+      "license": "MIT",
+      "repository": "https://github.com/DerekStride/tree-sitter-sql",
+      "copyright": "2021 Derek Stride",
+      "builder": "@lumis-sh/wasm-sql@0.26.8",
+      "licenceFile": "grammar-licences/sql.txt"
+    },
+    {
+      "wasm": "tree-sitter-lua.wasm",
+      "package": "tree-sitter-lua",
+      "builtFromRange": "0.5.0",
+      "commit": "10fe0054734eec83049514ea2e718b2a56acd0c9",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-lua",
+      "copyright": "2021 Munif Tanjim",
+      "licenceFile": "grammar-licences/lua.txt"
+    },
+    {
+      "wasm": "tree-sitter-containerfile.wasm",
+      "package": "tree-sitter-containerfile",
+      "builtFromRange": "0.9.2",
+      "commit": "1df9124b22a72dde8683aab6f762ff4857acfeab",
+      "license": "MIT",
+      "repository": "https://github.com/wharflab/tree-sitter-containerfile",
+      "copyright": "2026 WharfLab",
+      "licenceFile": "grammar-licences/dockerfile.txt"
+    },
+    {
+      "wasm": "tree-sitter-make.wasm",
+      "package": "tree-sitter-make",
+      "builtFromRange": "1.1.1",
+      "commit": "5e9e8f8ff3387b0edcaa90f46ddf3629f4cfeb1d",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-make",
+      "copyright": "2021 Alexandre A. Muller",
+      "licenceFile": "grammar-licences/make.txt"
+    },
+    {
+      "wasm": "tree-sitter-cmake.wasm",
+      "package": "tree-sitter-cmake",
+      "builtFromRange": "0.7.6",
+      "commit": "a3ec2b2144daf7132e7ee824d8cab9610523d10f",
+      "license": "MIT",
+      "repository": "https://github.com/uyha/tree-sitter-cmake",
+      "copyright": "2025 Uy Ha",
+      "builder": "@lumis-sh/wasm-cmake@0.26.8",
+      "licenceFile": "grammar-licences/cmake.txt"
+    },
+    {
+      "wasm": "tree-sitter-xml.wasm",
+      "package": "tree-sitter-xml",
+      "builtFromRange": "0.7.0",
+      "commit": "4b64dd3a03ec002258d6268d712fd93716d6ab57",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-xml",
+      "copyright": "2023 ObserverOfTime",
+      "licenceFile": "grammar-licences/xml.txt"
+    },
+    {
+      "wasm": "tree-sitter-hcl.wasm",
+      "package": "tree-sitter-hcl",
+      "builtFromRange": "1.2.0",
+      "commit": "fad991865fee927dd1de5e172fb3f08ac674d914",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-hcl",
+      "licenceFile": "grammar-licences/hcl.txt"
+    },
+    {
+      "wasm": "tree-sitter-graphql.wasm",
+      "package": "tree-sitter-graphql",
+      "builtFromRange": "0.3.0",
+      "commit": "5e66e961eee421786bdda8495ed1db045e06b5fe",
+      "license": "MIT",
+      "repository": "https://github.com/bkegley/tree-sitter-graphql",
+      "copyright": "2021 bkegley",
+      "builder": "@lumis-sh/wasm-graphql@0.26.5",
+      "licenceFile": "grammar-licences/graphql.txt"
+    },
+    {
+      "wasm": "tree-sitter-protobuf.wasm",
+      "package": "tree-sitter-proto",
+      "builtFromRange": "0.6.0",
+      "commit": "6c878d18628ebbff3474479d2fdd6d8ba1954c3e",
+      "license": "MIT",
+      "repository": "https://github.com/coder3101/tree-sitter-proto",
+      "copyright": "2024-2025 Mohammad Ashar Khan",
+      "builder": "@lumis-sh/wasm-protobuf@0.26.7",
+      "licenceFile": "grammar-licences/protobuf.txt"
+    },
+    {
+      "wasm": "tree-sitter-dart.wasm",
+      "package": "tree-sitter-dart",
+      "builtFromRange": "1.0.0",
+      "commit": "0038280b774b65c1b89ba7fec50624d8baed9fe1",
+      "license": "MIT",
+      "repository": "https://github.com/UserNobody14/tree-sitter-dart",
+      "copyright": "2020-2023 UserNobody14 and others",
+      "builder": "@lumis-sh/wasm-dart@0.26.8",
+      "licenceFile": "grammar-licences/dart.txt"
+    },
+    {
+      "wasm": "tree-sitter-scala.wasm",
+      "package": "tree-sitter-scala",
+      "builtFromRange": "0.26.13",
+      "commit": "e8728b1c62ea096c753a9a70325f77ebbf2192de",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter/tree-sitter-scala",
+      "copyright": "2018 Max Brunsfeld and GitHub",
+      "licenceFile": "grammar-licences/scala.txt"
+    },
+    {
+      "wasm": "tree-sitter-elixir.wasm",
+      "package": "tree-sitter-elixir",
+      "builtFromRange": "0.3.5",
+      "commit": "e2d9e6e0e76b0c436fa48a0b8c32a031d0cbdf49",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/elixir-lang/tree-sitter-elixir",
+      "licenceFile": "grammar-licences/elixir.txt",
+      "noticeFile": "grammar-licences/elixir.NOTICE.txt"
+    },
+    {
+      "wasm": "tree-sitter-zig.wasm",
+      "package": "tree-sitter-zig",
+      "builtFromRange": "1.1.2",
+      "commit": "b670c8df85a1568f498aa5c8cae42f51a90473c0",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-zig",
+      "copyright": "2024 Amaan Qureshi",
+      "licenceFile": "grammar-licences/zig.txt"
+    },
+    {
+      "wasm": "tree-sitter-haskell.wasm",
+      "package": "tree-sitter-haskell",
+      "builtFromRange": "0.24.1",
+      "commit": "97288e585b0bd44199720280d067fa35bacd81ff",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter/tree-sitter-haskell",
+      "copyright": "2014 Max Brunsfeld",
+      "licenceFile": "grammar-licences/haskell.txt"
+    },
+    {
+      "wasm": "tree-sitter-ocaml.wasm",
+      "package": "tree-sitter-ocaml",
+      "builtFromRange": "0.26.0",
+      "commit": "e3c9cf368f68bffd2f81188229aefa7b434eda65",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter/tree-sitter-ocaml",
+      "copyright": "2020 Max Brunsfeld and Pieter Goetschalckx",
+      "licenceFile": "grammar-licences/ocaml.txt"
+    },
+    {
+      "wasm": "tree-sitter-svelte.wasm",
+      "package": "@tree-sitter-grammars/tree-sitter-svelte",
+      "builtFromRange": "1.0.2",
+      "commit": "774a65aea563accc35f5d45fafa4d96ec5761f57",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-svelte",
+      "copyright": "2024 Amaan Qureshi",
+      "licenceFile": "grammar-licences/svelte.txt"
+    },
+    {
+      "wasm": "tree-sitter-astro.wasm",
+      "package": "tree-sitter-astro",
+      "builtFromRange": "0.0.1",
+      "commit": "213f6e6973d9b456c6e50e86f19f66877e7ef0ee",
+      "license": "MIT",
+      "repository": "https://github.com/virchau13/tree-sitter-astro",
+      "copyright": "2022 Vir Chaudhury",
+      "builder": "@lumis-sh/wasm-astro@0.26.5",
+      "licenceFile": "grammar-licences/astro.txt"
+    },
+    {
+      "wasm": "tree-sitter-nix.wasm",
+      "package": "tree-sitter-nix",
+      "builtFromRange": "0.3.0",
+      "commit": "ea1d87f7996be1329ef6555dcacfa63a69bd55c6",
+      "license": "MIT",
+      "repository": "https://github.com/nix-community/tree-sitter-nix",
+      "copyright": "2019 Charles Strahan",
+      "builder": "@lumis-sh/wasm-nix@0.26.4",
+      "licenceFile": "grammar-licences/nix.txt"
+    },
+    {
+      "wasm": "tree-sitter-r.wasm",
+      "package": "tree-sitter-r",
+      "builtFromRange": "1.3.0",
+      "commit": "346d3707b8c9301f1051e8f6e32666e67529f7d2",
+      "license": "MIT",
+      "repository": "https://github.com/r-lib/tree-sitter-r",
+      "copyright": "2025 tree-sitter-r authors",
+      "licenceFile": "grammar-licences/r.txt"
+    },
+    {
+      "wasm": "tree-sitter-julia.wasm",
+      "package": "tree-sitter-julia",
+      "builtFromRange": "0.25.0",
+      "commit": "e0f9dcd180fdcfcfa8d79a3531e11d99e79321d3",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter/tree-sitter-julia",
+      "copyright": "2018 Max Brunsfeld, GitHub",
+      "licenceFile": "grammar-licences/julia.txt"
+    },
+    {
+      "wasm": "tree-sitter-starlark.wasm",
+      "package": "tree-sitter-starlark",
+      "builtFromRange": "1.3.0",
+      "commit": "a453dbf3ba433db0e5ec621a38a7e59d72e4dc69",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-starlark",
+      "copyright": "2023 Amaan Qureshi",
+      "licenceFile": "grammar-licences/starlark.txt"
+    },
+    {
+      "wasm": "tree-sitter-clojure.wasm",
+      "package": "tree-sitter-clojure",
+      "builtFromRange": "0.2.9",
+      "commit": "3a1ace906c151dd631cf6f149b5083f2b60e6a9e",
+      "license": "CC0-1.0",
+      "repository": "https://github.com/sogaiu/tree-sitter-clojure",
+      "builder": "@lumis-sh/wasm-clojure@0.26.5",
+      "licenceFile": "grammar-licences/clojure.txt"
+    },
+    {
+      "wasm": "tree-sitter-erlang.wasm",
+      "package": "tree-sitter-erlang",
+      "builtFromRange": "0.21.0",
+      "commit": "0386a11c835950f5e1ebfbcbf49863d8495de4e0",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/WhatsApp/tree-sitter-erlang",
+      "builder": "@lumis-sh/wasm-erlang@0.26.8",
+      "licenceFile": "grammar-licences/erlang.txt"
+    },
+    {
+      "wasm": "tree-sitter-objc.wasm",
+      "package": "tree-sitter-objc",
+      "builtFromRange": "3.0.2",
+      "commit": "18802acf31d0b5c1c1d50bdbc9eb0e1636cab9ed",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-objc",
+      "copyright": "2023 Amaan Qureshi",
+      "licenceFile": "grammar-licences/objc.txt"
+    },
+    {
+      "wasm": "tree-sitter-fortran.wasm",
+      "package": "tree-sitter-fortran",
+      "builtFromRange": "0.6.0",
+      "commit": "48593829df8a929bfe58528eedcf405171921005",
+      "license": "MIT",
+      "repository": "https://github.com/stadelmanma/tree-sitter-fortran",
+      "builder": "@lumis-sh/wasm-fortran@0.26.5",
+      "licenceFile": "grammar-licences/fortran.txt"
+    },
+    {
+      "wasm": "tree-sitter-solidity.wasm",
+      "package": "tree-sitter-solidity",
+      "builtFromRange": "1.2.13",
+      "commit": "4e938a46c7030dd001bc99e1ac0f0c750ac98254",
+      "license": "MIT",
+      "repository": "https://github.com/JoranHonig/tree-sitter-solidity",
+      "copyright": "2020 Joran Honig",
+      "licenceFile": "grammar-licences/solidity.txt"
+    },
+    {
+      "wasm": "tree-sitter-systemverilog.wasm",
+      "package": "tree-sitter-systemverilog",
+      "builtFromRange": "0.4.1",
+      "commit": "3390da8c76a976b6f47d19667accc43e81a1483b",
+      "license": "MIT",
+      "repository": "https://github.com/gmlarumbe/tree-sitter-systemverilog",
+      "copyright": "2024-2025 Gonzalo M. Larumbe",
+      "licenceFile": "grammar-licences/verilog.txt"
+    },
+    {
+      "wasm": "tree-sitter-elisp.wasm",
+      "package": "tree-sitter-elisp",
+      "builtFromRange": "^1.3.0",
+      "resolvedVersion": "1.5.0",
+      "commit": "6c90728516072d3f2172ffd390317d34bf0e4b47",
+      "license": "MIT",
+      "repository": "https://github.com/Wilfred/tree-sitter-elisp",
+      "copyright": "2021 Wilfred Hughes",
+      "licenceFile": "grammar-licences/emacs-lisp.txt"
+    },
+    {
+      "wasm": "tree-sitter-just.wasm",
+      "package": "tree-sitter-just",
+      "builtFromRange": "0.2.0",
+      "commit": "5685543a6e64f66335e25518c9ae8ffa1dae3d01",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/casey/tree-sitter-just",
+      "builder": "@lumis-sh/wasm-just@0.26.5",
+      "licenceFile": "grammar-licences/just.txt"
+    },
+    {
+      "wasm": "tree-sitter-odin.wasm",
+      "package": "tree-sitter-odin",
+      "builtFromRange": "1.3.0",
+      "commit": "e8adc739b78409a99f8c31313f0bb54cc538cf73",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-odin",
+      "copyright": "2023 Amaan Qureshi",
+      "licenceFile": "grammar-licences/odin.txt"
+    },
+    {
+      "wasm": "tree-sitter-tlaplus.wasm",
+      "package": "tree-sitter-tlaplus",
+      "builtFromRange": "1.5.0",
+      "commit": "8a8413f1d08e7ee40b347206d26eac4324db9fd9",
+      "license": "MIT",
+      "repository": "https://github.com/tlaplus-community/tree-sitter-tlaplus",
+      "copyright": "2020 Andrew Helwer",
+      "licenceFile": "grammar-licences/tlaplus.txt"
+    },
+    {
+      "wasm": "tree-sitter-diff.wasm",
+      "package": "tree-sitter-diff",
+      "builtFromRange": "0.2.0",
+      "commit": "ada384ac7bfc1307f32de474620120add29998fb",
+      "license": "MIT",
+      "repository": "https://github.com/tree-sitter-grammars/tree-sitter-diff",
+      "copyright": "2021 Michael Davis",
+      "licenceFile": "grammar-licences/diff.txt"
+    }
+  ]
+}

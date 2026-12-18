@@ -1,0 +1,1264 @@
+type Trap = { reason: string }
+
+type BadModule = { at: int, reason: string }
+
+type Import = { from: string, name: string, kind: int, sig: int }
+
+type Export = { name: string, kind: int, index: int }
+
+type Module = { data: string, params: int[], results: int[], keys: string[], imports: Import[], functions: int[], globals: int[], exports: Export[], start: int, elements: int, bodies: int, segments: int, memorySize: int, memoryAlign: int, tableSize: int, tableAlign: int }
+
+type Machine = { code: int[], starts: int[], params: int[], results: int[], locals: int[], sigs: int[], room: int[], table: int[], mem: int[], pages: int, most: int, globals: int[], stack: int[], calls: int[], sp: int, pc: int, fp: int, base: int, depth: int, kinds: Map<string, int> }
+
+type Instance = { functions: Map<string, int>, globals: Map<string, int>, start: int }
+
+type Cursor = { data: string, at: int }
+
+type Shape = { heights: int[], arities: int[], results: int[], targets: int[], chains: int[], forks: int[] }
+
+const GET = 0
+const CONST = 1
+const LOAD = 2
+const JNZ = 3
+const JMP = 4
+const ADD = 5
+const AND = 6
+const EQ = 7
+const SET = 8
+const TEE = 9
+const JZ = 10
+const STORE = 11
+const EQZ = 12
+const LOAD8 = 13
+const STORE8 = 14
+const STORE16 = 15
+const LOAD16 = 16
+const GLOBAL = 17
+const NE = 18
+const LT_S = 19
+const LT_U = 20
+const GT_S = 21
+const GT_U = 22
+const LE_S = 23
+const LE_U = 24
+const GE_S = 25
+const GE_U = 26
+const SUB = 27
+const SHL = 28
+const SHR = 29
+const OR = 30
+const XOR = 31
+const MUL = 32
+const CALL = 33
+const INDIRECT = 34
+const RETURN = 35
+const SELECT = 36
+const DROP = 37
+const JMP_TO = 38
+const JNZ_TO = 39
+const TABLE = 40
+const PUT = 41
+const TRAP = 42
+const SIZE = 43
+const GROW = 44
+const COPY = 45
+const FILL = 46
+const LOADS = 47
+const STORES = 48
+const BINARY = 0x100
+const UNARY = 0x200
+const WORD = 0xffffffff
+const SIGN = 0x80000000
+const LOW = 0x8000000000000000
+const PAGE = 8192
+const DEEP = 30000
+
+function machine(pages: int, most: int, slots: int): Machine {
+  return { code: [TRAP], starts: [], params: [], results: [], locals: [], sigs: [], room: [], table: [], mem: repeat(0, pages * PAGE), pages, most, globals: [], stack: repeat(0, slots), calls: repeat(0, DEEP), sp: 0, pc: 0, fp: 0, base: 0, depth: 0, kinds: new Map() }
+}
+
+function unsigned(mut c: Cursor): int {
+  let value = 0
+  let shift = 0
+  let more = true
+  while (more) {
+    const byte = c.data.charCodeAt(c.at)
+    c.at += 1
+    value = value | (byte & 127) << shift
+    shift += 7
+    more = byte >= 128
+  }
+  return value
+}
+
+function signed(mut c: Cursor): int {
+  let value = 0
+  let shift = 0
+  let byte = 128
+  while (byte >= 128) {
+    byte = c.data.charCodeAt(c.at)
+    c.at += 1
+    value = value | (byte & 127) << shift
+    shift += 7
+  }
+  return shift < 64 && (byte & 64) != 0 ? value | -1 << shift : value
+}
+
+function name(mut c: Cursor): string {
+  const size = unsigned(c)
+  c.at += size
+  return c.data.slice(c.at - size, c.at)
+}
+
+function limits(mut c: Cursor) {
+  const flag = unsigned(c)
+  unsigned(c)
+  if ((flag & 1) != 0) {
+    unsigned(c)
+  }
+}
+
+function parse(data: string): Module fails BadModule {
+  if (data.length < 8 || data.slice(0, 4) != "\0asm") {
+    fail BadModule { at: 0, reason: "not a WebAssembly module" }
+  }
+  let m: Module = { data, params: [], results: [], keys: [], imports: [], functions: [], globals: [], exports: [], start: -1, elements: -1, bodies: -1, segments: -1, memorySize: 0, memoryAlign: 0, tableSize: 0, tableAlign: 0 }
+  let c: Cursor = { data, at: 8 }
+  while (c.at < data.length) {
+    const id = data.charCodeAt(c.at)
+    c.at += 1
+    const size = unsigned(c)
+    const end = c.at + size
+    if (end > data.length) {
+      fail BadModule { at: c.at, reason: "a section runs past the end" }
+    }
+    if (id == 0) {
+      const called = name(c)
+      if (called == "dylink") {
+        m.memorySize = unsigned(c)
+        m.memoryAlign = unsigned(c)
+        m.tableSize = unsigned(c)
+        m.tableAlign = unsigned(c)
+      } else if (called == "dylink.0") {
+        while (c.at < end) {
+          const part = data.charCodeAt(c.at)
+          c.at += 1
+          const stop = unsigned(c) + c.at
+          if (part == 1) {
+            m.memorySize = unsigned(c)
+            m.memoryAlign = unsigned(c)
+            m.tableSize = unsigned(c)
+            m.tableAlign = unsigned(c)
+          }
+          c.at = stop
+        }
+      }
+    } else if (id == 1) {
+      const count = unsigned(c)
+      for (let k = 0; k < count; k += 1) {
+        const from = c.at + 1
+        c.at = from
+        const params = unsigned(c)
+        c.at += params
+        const results = unsigned(c)
+        c.at += results
+        m.params.push(params)
+        m.results.push(results)
+        m.keys.push(data.slice(from, c.at))
+      }
+    } else if (id == 2) {
+      const count = unsigned(c)
+      for (let k = 0; k < count; k += 1) {
+        const from = name(c)
+        const called = name(c)
+        const kind = data.charCodeAt(c.at)
+        c.at += 1
+        let sig = 0
+        if (kind == 0) {
+          sig = unsigned(c)
+        } else if (kind == 3) {
+          c.at += 2
+        } else {
+          c.at += kind == 1 ? 1 : 0
+          limits(c)
+        }
+        m.imports.push({ from, name: called, kind, sig })
+      }
+    } else if (id == 3) {
+      const count = unsigned(c)
+      for (let k = 0; k < count; k += 1) {
+        m.functions.push(unsigned(c))
+      }
+    } else if (id == 6) {
+      const count = unsigned(c)
+      for (let k = 0; k < count; k += 1) {
+        m.globals.push(c.at + 2)
+        c.at += 2
+        constant(c, [])
+      }
+    } else if (id == 7) {
+      const count = unsigned(c)
+      for (let k = 0; k < count; k += 1) {
+        const called = name(c)
+        const kind = data.charCodeAt(c.at)
+        c.at += 1
+        m.exports.push({ name: called, kind, index: unsigned(c) })
+      }
+    } else if (id == 8) {
+      m.start = unsigned(c)
+    } else if (id == 9) {
+      m.elements = c.at
+    } else if (id == 10) {
+      m.bodies = c.at
+    } else if (id == 11) {
+      m.segments = c.at
+    }
+    c.at = end
+  }
+  return m
+}
+
+function constant(mut c: Cursor, globals: int[]): int fails BadModule {
+  let stack = [0]
+  while (true) {
+    const op = c.data.charCodeAt(c.at)
+    c.at += 1
+    if (op == 0x0b) {
+      return stack[stack.length - 1]
+    }
+    if (op == 0x41) {
+      stack.push(signed(c) & WORD)
+    } else if (op == 0x42) {
+      stack.push(signed(c))
+    } else if (op == 0x23) {
+      const index = unsigned(c)
+      stack.push(index < globals.length ? globals[index] : 0)
+    } else if (op == 0x44) {
+      c.at += 8
+      stack.push(float8(c.data, c.at - 8))
+    } else if (op == 0xd2) {
+      stack.push(unsigned(c))
+    } else if (op == 0xd0) {
+      c.at += 1
+      stack.push(-1)
+    } else if (op == 0x6a || op == 0x6b || op == 0x6c) {
+      const b = stack[stack.length - 1]
+      stack.pop()
+      const a = stack[stack.length - 1]
+      stack[stack.length - 1] = (op == 0x6a ? a + b : op == 0x6b ? a - b : a * b) & WORD
+    } else {
+      fail BadModule { at: c.at - 1, reason: "a constant this reader does not know" }
+    }
+  }
+  return 0
+}
+
+function float8(data: string, at: int): int {
+  let value = 0
+  for (let k = 7; k >= 0; k -= 1) {
+    value = value << 8 | data.charCodeAt(at + k)
+  }
+  return value
+}
+
+function kind(mut m: Machine, key: string): int {
+  const known = m.kinds.get(key)
+  if (known != null) {
+    return known
+  }
+  m.kinds.set(key, m.kinds.size)
+  return m.kinds.size - 1
+}
+
+function host(mut m: Machine, id: int, params: int, results: int, key: string): int {
+  m.starts.push(-1 - id)
+  m.params.push(params)
+  m.results.push(results)
+  m.locals.push(0)
+  m.room.push(0)
+  m.sigs.push(kind(m, key))
+  return m.starts.length - 1
+}
+
+function slot(mut m: Machine, value: int): int {
+  m.globals.push(value)
+  return m.globals.length - 1
+}
+
+function link(mut m: Machine, mod: Module, binds: int[]): Instance fails BadModule {
+  let functions: int[] = []
+  let globals: int[] = []
+  let values: int[] = []
+  for (let k = 0; k < mod.imports.length; k += 1) {
+    if (mod.imports[k].kind == 0) {
+      functions.push(binds[k])
+    } else if (mod.imports[k].kind == 3) {
+      globals.push(binds[k])
+      values.push(m.globals[binds[k]])
+    }
+  }
+  let sigs: int[] = []
+  for (const key of mod.keys) {
+    sigs.push(kind(m, key))
+  }
+  const first = m.starts.length
+  for (const sig of mod.functions) {
+    functions.push(m.starts.length)
+    m.starts.push(0)
+    m.params.push(mod.params[sig])
+    m.results.push(mod.results[sig])
+    m.locals.push(0)
+    m.room.push(0)
+    m.sigs.push(sigs[sig])
+  }
+  let c: Cursor = { data: mod.data, at: 0 }
+  for (const at of mod.globals) {
+    c.at = at
+    const value = constant(c, values)
+    globals.push(slot(m, value))
+    values.push(value)
+  }
+  if (mod.bodies >= 0) {
+    c.at = mod.bodies
+    const count = unsigned(c)
+    for (let k = 0; k < count; k += 1) {
+      const end = unsigned(c) + c.at
+      body(m, mod, c, end, first + k, functions, globals, sigs)
+      c.at = end
+    }
+  }
+  if (mod.elements >= 0) {
+    c.at = mod.elements
+    const count = unsigned(c)
+    for (let k = 0; k < count; k += 1) {
+      const flag = unsigned(c)
+      if ((flag & 3) == 2) {
+        unsigned(c)
+      }
+      const to = (flag & 1) == 0 ? constant(c, values) : -1
+      c.at += (flag & 3) != 0 ? 1 : 0
+      const size = unsigned(c)
+      for (let i = 0; i < size; i += 1) {
+        const index = (flag & 4) == 0 ? unsigned(c) : constant(c, values)
+        if (to >= 0) {
+          while (m.table.length <= to + i) {
+            m.table.push(-1)
+          }
+          m.table[to + i] = index < 0 ? -1 : functions[index]
+        }
+      }
+    }
+  }
+  if (mod.segments >= 0) {
+    c.at = mod.segments
+    const count = unsigned(c)
+    for (let k = 0; k < count; k += 1) {
+      const flag = unsigned(c)
+      if (flag == 2) {
+        unsigned(c)
+      }
+      const to = flag == 1 ? -1 : constant(c, values)
+      const size = unsigned(c)
+      if (to >= 0) {
+        if (to + size > m.pages * 65536) {
+          fail BadModule { at: c.at, reason: "data past the end of memory" }
+        }
+        put(m, to, mod.data.slice(c.at, c.at + size))
+      }
+      c.at += size
+    }
+  }
+  let made: Instance = { functions: new Map(), globals: new Map(), start: mod.start < 0 ? -1 : functions[mod.start] }
+  for (const each of mod.exports) {
+    if (each.kind == 0) {
+      made.functions.set(each.name, functions[each.index])
+    } else if (each.kind == 3) {
+      made.globals.set(each.name, globals[each.index])
+    }
+  }
+  return made
+}
+
+function body(mut m: Machine, mod: Module, mut c: Cursor, end: int, index: int, functions: int[], globals: int[], sigs: int[]) fails BadModule {
+  let extra = 0
+  const groups = unsigned(c)
+  for (let k = 0; k < groups; k += 1) {
+    extra += unsigned(c)
+    c.at += 1
+  }
+  m.starts[index] = m.code.length
+  m.locals[index] = extra
+  const gives = m.results[index]
+  let s: Shape = { heights: [0], arities: [gives], results: [gives], targets: [-1], chains: [-1], forks: [-1] }
+  let height = 0
+  let room = 0
+  let dead = false
+  let skipped = 0
+  while (c.at < end) {
+    const op = c.data.charCodeAt(c.at)
+    c.at += 1
+    const top = s.heights.length - 1
+    if (op == 0x02 || op == 0x03 || op == 0x04) {
+      const shape = signed(c)
+      if (dead) {
+        skipped += 1
+      } else {
+        if (shape >= 0 && mod.params[shape] > 0) {
+          fail BadModule { at: c.at, reason: "a block that takes values" }
+        }
+        const leaves = shape >= 0 ? mod.results[shape] : shape == -64 ? 0 : 1
+        height -= op == 0x04 ? 1 : 0
+        s.heights.push(height)
+        s.arities.push(op == 0x03 ? 0 : leaves)
+        s.results.push(leaves)
+        s.targets.push(op == 0x03 ? m.code.length : -1)
+        s.chains.push(-1)
+        s.forks.push(-1)
+        if (op == 0x04) {
+          m.code.push(JZ)
+          s.forks[top + 1] = m.code.length
+          m.code.push(-1)
+        }
+      }
+    } else if (op == 0x05) {
+      if (skipped == 0) {
+        if (!dead) {
+          m.code.push(JMP)
+          m.code.push(s.chains[top])
+          s.chains[top] = m.code.length - 1
+        }
+        m.code[s.forks[top]] = m.code.length
+        s.forks[top] = -1
+        height = s.heights[top]
+        dead = false
+      }
+    } else if (op == 0x0b) {
+      if (skipped > 0) {
+        skipped -= 1
+      } else {
+        if (s.forks[top] >= 0) {
+          m.code[s.forks[top]] = m.code.length
+        }
+        let chain = s.chains[top]
+        while (chain >= 0) {
+          const next = m.code[chain]
+          m.code[chain] = m.code.length
+          chain = next
+        }
+        height = s.heights[top] + s.results[top]
+        dead = false
+        s.heights.pop()
+        s.arities.pop()
+        s.results.pop()
+        s.targets.pop()
+        s.chains.pop()
+        s.forks.pop()
+        if (top == 0) {
+          m.code.push(RETURN)
+          m.code.push(gives)
+        }
+      }
+    } else if (op == 0x0c || op == 0x0d) {
+      const to = top - unsigned(c)
+      if (!dead) {
+        height -= op == 0x0d ? 1 : 0
+        const level = height == s.heights[to] + s.arities[to]
+        m.code.push(op == 0x0c ? (level ? JMP : JMP_TO) : level ? JNZ : JNZ_TO)
+        aim(m, s, to)
+        if (!level) {
+          m.code.push(s.heights[to])
+          m.code.push(s.arities[to])
+        }
+        dead = op == 0x0c
+      }
+    } else if (op == 0x0e) {
+      const count = unsigned(c)
+      if (!dead) {
+        height -= 1
+        m.code.push(TABLE)
+        m.code.push(count)
+      }
+      for (let k = 0; k <= count; k += 1) {
+        const to = top - unsigned(c)
+        if (!dead) {
+          aim(m, s, to)
+          m.code.push(s.heights[to])
+          m.code.push(s.arities[to])
+        }
+      }
+      dead = true
+    } else if (op == 0x0f || op == 0x00) {
+      if (!dead) {
+        m.code.push(op == 0x0f ? RETURN : TRAP)
+        m.code.push(gives)
+        dead = true
+      }
+    } else if (op == 0x10) {
+      const callee = functions[unsigned(c)]
+      if (!dead) {
+        m.code.push(CALL)
+        m.code.push(callee)
+        height += m.results[callee] - m.params[callee]
+      }
+    } else if (op == 0x11) {
+      const sig = unsigned(c)
+      unsigned(c)
+      if (!dead) {
+        m.code.push(INDIRECT)
+        m.code.push(sigs[sig])
+        height += mod.results[sig] - mod.params[sig] - 1
+      }
+    } else {
+      const delta = plain(m, c, op, dead, globals)
+      if (delta == 99) {
+        fail BadModule { at: c.at - 1, reason: `an instruction this reader does not know: ${op}` }
+      }
+      height += dead ? 0 : delta
+    }
+    room = height > room ? height : room
+  }
+  m.room[index] = room + 4
+}
+
+function aim(mut m: Machine, mut s: Shape, to: int) {
+  if (s.targets[to] >= 0) {
+    m.code.push(s.targets[to])
+  } else {
+    m.code.push(s.chains[to])
+    s.chains[to] = m.code.length - 1
+  }
+}
+
+function plain(mut m: Machine, mut c: Cursor, op: int, dead: bool, globals: int[]): int {
+  if (op == 0x20 || op == 0x21 || op == 0x22 || op == 0x23 || op == 0x24) {
+    const index = unsigned(c)
+    if (!dead) {
+      m.code.push(op == 0x20 ? GET : op == 0x21 ? SET : op == 0x22 ? TEE : op == 0x23 ? GLOBAL : PUT)
+      m.code.push(op >= 0x23 ? globals[index] : index)
+    }
+    return op == 0x20 || op == 0x23 ? 1 : op == 0x22 ? 0 : -1
+  }
+  if (op == 0x41 || op == 0x42) {
+    const value = signed(c)
+    if (!dead) {
+      m.code.push(CONST)
+      m.code.push(op == 0x41 ? value & WORD : value)
+    }
+    return 1
+  }
+  if (op == 0x44) {
+    c.at += 8
+    if (!dead) {
+      m.code.push(CONST)
+      m.code.push(float8(c.data, c.at - 8))
+    }
+    return 1
+  }
+  if (op >= 0x28 && op <= 0x3e) {
+    unsigned(c)
+    const offset = unsigned(c)
+    if (!dead) {
+      const quick = op == 0x28 ? LOAD : op == 0x2d ? LOAD8 : op == 0x2f ? LOAD16 : op == 0x36 ? STORE : op == 0x3a ? STORE8 : op == 0x3b ? STORE16 : op < 0x36 ? LOADS : STORES
+      m.code.push(quick)
+      if (quick == LOADS || quick == STORES) {
+        m.code.push(op)
+      }
+      m.code.push(offset)
+    }
+    return op < 0x36 ? 0 : -2
+  }
+  if (op == 0x3f || op == 0x40) {
+    unsigned(c)
+    if (!dead) {
+      m.code.push(op == 0x3f ? SIZE : GROW)
+    }
+    return op == 0x3f ? 1 : 0
+  }
+  if (op == 0xfc) {
+    const sub = unsigned(c)
+    if (sub != 10 && sub != 11 && sub > 7) {
+      return 99
+    }
+    for (let k = sub == 10 ? 2 : sub == 11 ? 1 : 0; k > 0; k -= 1) {
+      unsigned(c)
+    }
+    if (!dead) {
+      m.code.push(sub == 10 ? COPY : sub == 11 ? FILL : UNARY + 0xd0 + sub)
+    }
+    return sub >= 10 ? -3 : 0
+  }
+  if (op == 0x1c) {
+    c.at += unsigned(c)
+  }
+  if (op == 0x01) {
+    return 0
+  }
+  let made = -1
+  let delta = -1
+  switch (op) {
+    case 0x1a:
+      made = DROP
+    case 0x1b, 0x1c:
+      made = SELECT
+      delta = -2
+    case 0x45:
+      made = EQZ
+      delta = 0
+    case 0x46:
+      made = EQ
+    case 0x47:
+      made = NE
+    case 0x48:
+      made = LT_S
+    case 0x49:
+      made = LT_U
+    case 0x4a:
+      made = GT_S
+    case 0x4b:
+      made = GT_U
+    case 0x4c:
+      made = LE_S
+    case 0x4d:
+      made = LE_U
+    case 0x4e:
+      made = GE_S
+    case 0x4f:
+      made = GE_U
+    case 0x6a:
+      made = ADD
+    case 0x6b:
+      made = SUB
+    case 0x6c:
+      made = MUL
+    case 0x71:
+      made = AND
+    case 0x72:
+      made = OR
+    case 0x73:
+      made = XOR
+    case 0x74:
+      made = SHL
+    case 0x76:
+      made = SHR
+  }
+  if (made < 0) {
+    if (op < 0x50 || op > 0xc4 || op >= 0x5b && op <= 0x60 || op >= 0x8b && op <= 0x98 || op >= 0xa8 && op <= 0xa9 || op >= 0xae && op <= 0xaf || op >= 0xb2 && op <= 0xb6 || op == 0xbb || op == 0xbc || op == 0xbe) {
+      return 99
+    }
+    const one = op == 0x50 || op >= 0x67 && op <= 0x69 || op >= 0x79 && op <= 0x7b || op >= 0x99 && op <= 0x9f || op >= 0xa7
+    made = (one ? UNARY : BINARY) + op
+    delta = one ? 0 : -1
+  }
+  if (!dead) {
+    m.code.push(made)
+  }
+  return delta
+}
+
+function read(mem: int[], a: int, bytes: int): int {
+  const shift = (a & 7) << 3
+  const bits = bytes << 3
+  const word = mem[a >> 3]
+  if (shift + bits <= 64) {
+    return bits == 64 ? word : word >> shift & ((1 << bits) - 1)
+  }
+  const whole = (word >> shift & ((1 << (64 - shift)) - 1)) | mem[(a >> 3) + 1] << (64 - shift)
+  return bits == 64 ? whole : whole & ((1 << bits) - 1)
+}
+
+function write(mut m: Machine, a: int, bytes: int, value: int) {
+  const shift = (a & 7) << 3
+  const bits = bytes << 3
+  const at = a >> 3
+  if (bits == 64 && shift == 0) {
+    m.mem[at] = value
+    return
+  }
+  const mask = bits == 64 ? -1 : (1 << bits) - 1
+  m.mem[at] = m.mem[at] & (mask << shift ^ -1) | (value & mask) << shift
+  if (shift + bits > 64) {
+    const done = 64 - shift
+    const rest = (1 << (bits - done)) - 1
+    m.mem[at + 1] = m.mem[at + 1] & (rest ^ -1) | value >> done & rest
+  }
+}
+
+function put(mut m: Machine, to: int, bytes: string) {
+  let i = 0
+  while (i < bytes.length && ((to + i) & 7) != 0) {
+    write(m, to + i, 1, bytes.charCodeAt(i))
+    i += 1
+  }
+  while (i + 8 <= bytes.length) {
+    m.mem[(to + i) >> 3] = float8(bytes, i)
+    i += 8
+  }
+  while (i < bytes.length) {
+    write(m, to + i, 1, bytes.charCodeAt(i))
+    i += 1
+  }
+}
+
+function text(m: Machine, from: int, size: int): string {
+  let parts: string[] = []
+  let chunk: int[] = []
+  for (let i = 0; i < size; i += 1) {
+    chunk.push(read(m.mem, from + i, 1))
+    if (chunk.length == 65536) {
+      parts.push(String.fromCharCode(...chunk))
+      chunk = []
+    }
+  }
+  parts.push(String.fromCharCode(...chunk))
+  return parts.join("")
+}
+
+function line(m: Machine, from: int): string {
+  let size = 0
+  while (read(m.mem, from + size, 1) != 0) {
+    size += 1
+  }
+  return text(m, from, size)
+}
+
+function copy(mut m: Machine, to: int, from: int, count: int) {
+  if (((to | from | count) & 7) == 0 && (to <= from || to >= from + count)) {
+    for (let i = 0; i < count; i += 8) {
+      m.mem[(to + i) >> 3] = m.mem[(from + i) >> 3]
+    }
+  } else if (to <= from) {
+    for (let i = 0; i < count; i += 1) {
+      write(m, to + i, 1, read(m.mem, from + i, 1))
+    }
+  } else {
+    for (let i = count - 1; i >= 0; i -= 1) {
+      write(m, to + i, 1, read(m.mem, from + i, 1))
+    }
+  }
+}
+
+function fill(mut m: Machine, to: int, value: int, count: int) {
+  let i = 0
+  while (i < count && ((to + i) & 7) != 0) {
+    write(m, to + i, 1, value)
+    i += 1
+  }
+  const byte = value & 255
+  const half = byte | byte << 8 | byte << 16 | byte << 24
+  while (i + 8 <= count) {
+    m.mem[(to + i) >> 3] = half | half << 32
+    i += 8
+  }
+  while (i < count) {
+    write(m, to + i, 1, value)
+    i += 1
+  }
+}
+
+function grow(mut m: Machine, pages: int): int {
+  if (m.pages + pages > m.most) {
+    return WORD
+  }
+  for (let i = 0; i < pages * PAGE; i += 1) {
+    m.mem.push(0)
+  }
+  m.pages += pages
+  return m.pages - pages
+}
+
+function enter(mut m: Machine, callee: int, given: int[]) fails Trap {
+  for (const value of given) {
+    m.stack[m.sp] = value
+    m.sp += 1
+  }
+  if (m.starts[callee] < 0 || m.depth + 3 >= DEEP || m.sp + m.locals[callee] + m.room[callee] >= m.stack.length) {
+    fail Trap { reason: "a call that cannot begin" }
+  }
+  m.calls[m.depth] = -1 - m.pc
+  m.calls[m.depth + 1] = m.fp
+  m.calls[m.depth + 2] = m.base
+  m.depth += 3
+  m.fp = m.sp - m.params[callee]
+  for (let k = 0; k < m.locals[callee]; k += 1) {
+    m.stack[m.sp] = 0
+    m.sp += 1
+  }
+  m.base = m.sp
+  m.pc = m.starts[callee]
+}
+
+function answer(mut m: Machine, taken: int, given: int[]) {
+  m.sp -= taken
+  for (const value of given) {
+    m.stack[m.sp] = value
+    m.sp += 1
+  }
+}
+
+function given(m: Machine, back: int): int {
+  return m.stack[m.sp - back]
+}
+
+function taken(mut m: Machine): int {
+  m.sp -= 1
+  return m.stack[m.sp]
+}
+
+function run(mut m: Machine): int fails Trap {
+  const code = m.code
+  let pc = m.pc
+  let sp = m.sp
+  let fp = m.fp
+  let base = m.base
+  let depth = m.depth
+  while (true) {
+    const op = code[pc]
+    if (op < 8) {
+      if (op < 4) {
+        if (op == GET) {
+          m.stack[sp] = m.stack[fp + code[pc + 1]]
+          sp += 1
+          pc += 2
+        } else if (op == CONST) {
+          m.stack[sp] = code[pc + 1]
+          sp += 1
+          pc += 2
+        } else if (op == LOAD) {
+          const a = m.stack[sp - 1] + code[pc + 1]
+          const shift = (a & 7) << 3
+          m.stack[sp - 1] = shift <= 32 ? m.mem[a >> 3] >> shift & WORD : read(m.mem, a, 4)
+          pc += 2
+        } else {
+          sp -= 1
+          pc = m.stack[sp] != 0 ? code[pc + 1] : pc + 2
+        }
+      } else if (op == JMP) {
+        pc = code[pc + 1]
+      } else if (op == ADD) {
+        sp -= 1
+        m.stack[sp - 1] = (m.stack[sp - 1] + m.stack[sp]) & WORD
+        pc += 1
+      } else if (op == AND) {
+        sp -= 1
+        m.stack[sp - 1] = m.stack[sp - 1] & m.stack[sp]
+        pc += 1
+      } else {
+        sp -= 1
+        m.stack[sp - 1] = m.stack[sp - 1] == m.stack[sp] ? 1 : 0
+        pc += 1
+      }
+    } else if (op < 16) {
+      if (op < 12) {
+        if (op == SET) {
+          sp -= 1
+          m.stack[fp + code[pc + 1]] = m.stack[sp]
+          pc += 2
+        } else if (op == TEE) {
+          m.stack[fp + code[pc + 1]] = m.stack[sp - 1]
+          pc += 2
+        } else if (op == JZ) {
+          sp -= 1
+          pc = m.stack[sp] == 0 ? code[pc + 1] : pc + 2
+        } else {
+          sp -= 2
+          const a = m.stack[sp] + code[pc + 1]
+          const shift = (a & 7) << 3
+          if (shift <= 32) {
+            m.mem[a >> 3] = m.mem[a >> 3] & (WORD << shift ^ -1) | m.stack[sp + 1] << shift
+          } else {
+            write(m, a, 4, m.stack[sp + 1])
+          }
+          pc += 2
+        }
+      } else if (op == EQZ) {
+        m.stack[sp - 1] = m.stack[sp - 1] == 0 ? 1 : 0
+        pc += 1
+      } else if (op == LOAD8) {
+        const a = m.stack[sp - 1] + code[pc + 1]
+        m.stack[sp - 1] = m.mem[a >> 3] >> ((a & 7) << 3) & 255
+        pc += 2
+      } else if (op == STORE8) {
+        sp -= 2
+        const a = m.stack[sp] + code[pc + 1]
+        const shift = (a & 7) << 3
+        m.mem[a >> 3] = m.mem[a >> 3] & (255 << shift ^ -1) | (m.stack[sp + 1] & 255) << shift
+        pc += 2
+      } else {
+        sp -= 2
+        const a = m.stack[sp] + code[pc + 1]
+        const shift = (a & 7) << 3
+        if (shift <= 48) {
+          m.mem[a >> 3] = m.mem[a >> 3] & (0xffff << shift ^ -1) | (m.stack[sp + 1] & 0xffff) << shift
+        } else {
+          write(m, a, 2, m.stack[sp + 1])
+        }
+        pc += 2
+      }
+    } else if (op < 33) {
+      if (op == LOAD16) {
+        const a = m.stack[sp - 1] + code[pc + 1]
+        const shift = (a & 7) << 3
+        m.stack[sp - 1] = shift <= 48 ? m.mem[a >> 3] >> shift & 0xffff : read(m.mem, a, 2)
+        pc += 2
+      } else if (op == GLOBAL) {
+        m.stack[sp] = m.globals[code[pc + 1]]
+        sp += 1
+        pc += 2
+      } else {
+        sp -= 1
+        const a = m.stack[sp - 1]
+        const b = m.stack[sp]
+        let value = 0
+        switch (op) {
+          case NE:
+            value = a != b ? 1 : 0
+          case LT_S:
+            value = (a ^ SIGN) < (b ^ SIGN) ? 1 : 0
+          case LT_U:
+            value = a < b ? 1 : 0
+          case GT_S:
+            value = (a ^ SIGN) > (b ^ SIGN) ? 1 : 0
+          case GT_U:
+            value = a > b ? 1 : 0
+          case LE_S:
+            value = (a ^ SIGN) <= (b ^ SIGN) ? 1 : 0
+          case LE_U:
+            value = a <= b ? 1 : 0
+          case GE_S:
+            value = (a ^ SIGN) >= (b ^ SIGN) ? 1 : 0
+          case GE_U:
+            value = a >= b ? 1 : 0
+          case SUB:
+            value = (a - b) & WORD
+          case SHL:
+            value = a << (b & 31) & WORD
+          case SHR:
+            value = a >> (b & 31)
+          case OR:
+            value = a | b
+          case XOR:
+            value = a ^ b
+          case MUL:
+            value = a * b & WORD
+        }
+        m.stack[sp - 1] = value
+        pc += 1
+      }
+    } else if (op == CALL || op == INDIRECT) {
+      let callee = code[pc + 1]
+      if (op == INDIRECT) {
+        sp -= 1
+        const index = m.stack[sp]
+        const found = index < m.table.length ? m.table[index] : -1
+        if (found < 0 || m.sigs[found] != callee) {
+          fail Trap { reason: found < 0 ? "a call through an empty table slot" : "a call through the table with the wrong type" }
+        }
+        callee = found
+      }
+      const start = m.starts[callee]
+      if (start < 0) {
+        m.pc = pc + 2
+        m.sp = sp
+        m.fp = fp
+        m.base = base
+        m.depth = depth
+        return 0 - start
+      }
+      const extra = m.locals[callee]
+      if (depth + 3 >= DEEP || sp + extra + m.room[callee] >= m.stack.length) {
+        fail Trap { reason: "the call stack is full" }
+      }
+      m.calls[depth] = pc + 2
+      m.calls[depth + 1] = fp
+      m.calls[depth + 2] = base
+      depth += 3
+      fp = sp - m.params[callee]
+      for (let k = 0; k < extra; k += 1) {
+        m.stack[sp] = 0
+        sp += 1
+      }
+      base = sp
+      pc = start
+    } else if (op == RETURN) {
+      const gives = code[pc + 1]
+      for (let k = 0; k < gives; k += 1) {
+        m.stack[fp + k] = m.stack[sp - gives + k]
+      }
+      sp = fp + gives
+      depth -= 3
+      pc = m.calls[depth]
+      fp = m.calls[depth + 1]
+      base = m.calls[depth + 2]
+      if (pc < 0) {
+        m.pc = -1 - pc
+        m.sp = sp
+        m.fp = fp
+        m.base = base
+        m.depth = depth
+        return 0
+      }
+    } else if (op == SELECT) {
+      sp -= 2
+      if (m.stack[sp + 1] == 0) {
+        m.stack[sp - 1] = m.stack[sp]
+      }
+      pc += 1
+    } else if (op == DROP) {
+      sp -= 1
+      pc += 1
+    } else if (op == JMP_TO || op == JNZ_TO || op == TABLE) {
+      let at = pc + 1
+      let go = true
+      if (op == JNZ_TO) {
+        sp -= 1
+        go = m.stack[sp] != 0
+      } else if (op == TABLE) {
+        sp -= 1
+        const count = code[pc + 1]
+        at = pc + 2 + 3 * (m.stack[sp] < count ? m.stack[sp] : count)
+      }
+      if (go) {
+        const arity = code[at + 2]
+        const to = base + code[at + 1]
+        for (let k = 0; k < arity; k += 1) {
+          m.stack[to + k] = m.stack[sp - arity + k]
+        }
+        sp = to + arity
+        pc = code[at]
+      } else {
+        pc += 4
+      }
+    } else if (op == PUT) {
+      sp -= 1
+      m.globals[code[pc + 1]] = m.stack[sp]
+      pc += 2
+    } else if (op == LOADS) {
+      const kind = code[pc + 1]
+      const a = m.stack[sp - 1] + code[pc + 2]
+      const bytes = kind == 0x29 || kind == 0x2b ? 8 : kind == 0x2c || kind == 0x30 || kind == 0x31 ? 1 : kind == 0x34 || kind == 0x35 ? 4 : 2
+      const raw = read(m.mem, a, bytes)
+      const turn = 64 - bytes * 8
+      const wide = kind == 0x2c || kind == 0x2e || kind == 0x30 || kind == 0x32 || kind == 0x34 ? raw << turn >> turn : raw
+      m.stack[sp - 1] = kind == 0x2c || kind == 0x2e ? wide & WORD : wide
+      pc += 3
+    } else if (op == STORES) {
+      const kind = code[pc + 1]
+      sp -= 2
+      write(m, m.stack[sp] + code[pc + 2], kind == 0x37 || kind == 0x39 ? 8 : kind == 0x3c ? 1 : kind == 0x3d ? 2 : 4, m.stack[sp + 1])
+      pc += 3
+    } else if (op >= UNARY) {
+      m.stack[sp - 1] = unary(op - UNARY, m.stack[sp - 1])
+      pc += 1
+    } else if (op >= BINARY) {
+      sp -= 1
+      m.stack[sp - 1] = binary(op - BINARY, m.stack[sp - 1], m.stack[sp])
+      pc += 1
+    } else if (op == SIZE) {
+      m.stack[sp] = m.pages
+      sp += 1
+      pc += 1
+    } else if (op == GROW) {
+      m.stack[sp - 1] = grow(m, m.stack[sp - 1])
+      pc += 1
+    } else if (op == COPY || op == FILL) {
+      sp -= 3
+      if (m.stack[sp] + m.stack[sp + 2] > m.pages * 65536) {
+        fail Trap { reason: "a write past the end of memory" }
+      }
+      if (op == COPY) {
+        copy(m, m.stack[sp], m.stack[sp + 1], m.stack[sp + 2])
+      } else {
+        fill(m, m.stack[sp], m.stack[sp + 1], m.stack[sp + 2])
+      }
+      pc += 1
+    } else {
+      fail Trap { reason: "unreachable" }
+    }
+  }
+  return 0
+}
+
+function wide(a: int): int {
+  return a << 32 >> 32
+}
+
+function below(a: int, b: int): bool {
+  return (a ^ LOW) < (b ^ LOW)
+}
+
+function divided(a: int, b: int, rest: bool): int fails Trap {
+  if (b == 0) {
+    fail Trap { reason: "a division by zero" }
+  }
+  if (a >= 0 && b > 0) {
+    return rest ? a % b : a / b
+  }
+  if (b < 0) {
+    const fits = !below(a, b)
+    return rest ? (fits ? a - b : a) : fits ? 1 : 0
+  }
+  const half = (a >> 1 & 0x7fffffffffffffff) / b << 1
+  const left = a - half * b
+  const more = !below(left, b)
+  return rest ? (more ? left - b : left) : more ? half + 1 : half
+}
+
+function count(a: int, bits: int, kind: int): int {
+  let n = 0
+  if (kind == 2) {
+    for (let k = 0; k < bits; k += 1) {
+      n += a >> k & 1
+    }
+    return n
+  }
+  while (n < bits && (a >> (kind == 0 ? bits - 1 - n : n) & 1) == 0) {
+    n += 1
+  }
+  return n
+}
+
+function unary(op: int, a: int): int fails Trap {
+  switch (op) {
+    case 0x50:
+      return a == 0 ? 1 : 0
+    case 0x67, 0x68, 0x69:
+      return count(a, 32, op - 0x67)
+    case 0x79, 0x7a, 0x7b:
+      return count(a, 64, op - 0x79)
+    case 0x99:
+      return a & 0x7fffffffffffffff
+    case 0x9a:
+      return a ^ LOW
+    case 0x9b:
+      return float.bits(0.0 + Math.ceil(float.of(a)))
+    case 0x9c:
+      return float.bits(0.0 + Math.floor(float.of(a)))
+    case 0x9d:
+      return float.bits(0.0 + Math.trunc(float.of(a)))
+    case 0x9e:
+      return float.bits(0.0 + Math.round(float.of(a)))
+    case 0x9f:
+      return float.bits(Math.sqrt(float.of(a)))
+    case 0xa7, 0xad:
+      return a & WORD
+    case 0xaa, 0xab, 0xd2, 0xd3:
+      return Math.trunc(float.of(a)) & WORD
+    case 0xac, 0xc4:
+      return wide(a)
+    case 0xb0, 0xb1, 0xd6, 0xd7:
+      return Math.trunc(float.of(a))
+    case 0xb7:
+      return float.bits(0.0 + wide(a))
+    case 0xb8, 0xb9, 0xba:
+      return float.bits(0.0 + a)
+    case 0xbd, 0xbf:
+      return a
+    case 0xc0:
+      return a << 56 >> 56 & WORD
+    case 0xc1:
+      return a << 48 >> 48 & WORD
+    case 0xc2:
+      return a << 56 >> 56
+    case 0xc3:
+      return a << 48 >> 48
+  }
+  fail Trap { reason: `an instruction this machine does not run: ${op}` }
+}
+
+function binary(op: int, a: int, b: int): int fails Trap {
+  switch (op) {
+    case 0x51:
+      return a == b ? 1 : 0
+    case 0x52:
+      return a != b ? 1 : 0
+    case 0x53:
+      return a < b ? 1 : 0
+    case 0x54:
+      return below(a, b) ? 1 : 0
+    case 0x55:
+      return a > b ? 1 : 0
+    case 0x56:
+      return below(b, a) ? 1 : 0
+    case 0x57:
+      return a <= b ? 1 : 0
+    case 0x58:
+      return below(b, a) ? 0 : 1
+    case 0x59:
+      return a >= b ? 1 : 0
+    case 0x5a:
+      return below(a, b) ? 0 : 1
+    case 0x61:
+      return float.of(a) == float.of(b) ? 1 : 0
+    case 0x62:
+      return float.of(a) != float.of(b) ? 1 : 0
+    case 0x63:
+      return float.of(a) < float.of(b) ? 1 : 0
+    case 0x64:
+      return float.of(a) > float.of(b) ? 1 : 0
+    case 0x65:
+      return float.of(a) <= float.of(b) ? 1 : 0
+    case 0x66:
+      return float.of(a) >= float.of(b) ? 1 : 0
+    case 0x6d, 0x6f:
+      if (b == 0) {
+        fail Trap { reason: "a division by zero" }
+      }
+      return (op == 0x6d ? wide(a) / wide(b) : wide(a) % wide(b)) & WORD
+    case 0x6e:
+      return divided(a, b, false)
+    case 0x70:
+      return divided(a, b, true)
+    case 0x75:
+      return wide(a) >> (b & 31) & WORD
+    case 0x77:
+      return (a << (b & 31) | a >> (32 - (b & 31))) & WORD
+    case 0x78:
+      return (a >> (b & 31) | a << (32 - (b & 31))) & WORD
+    case 0x7c:
+      return a + b
+    case 0x7d:
+      return a - b
+    case 0x7e:
+      return a * b
+    case 0x7f, 0x81:
+      if (b == 0) {
+        fail Trap { reason: "a division by zero" }
+      }
+      return op == 0x7f ? a / b : a % b
+    case 0x80:
+      return divided(a, b, false)
+    case 0x82:
+      return divided(a, b, true)
+    case 0x83:
+      return a & b
+    case 0x84:
+      return a | b
+    case 0x85:
+      return a ^ b
+    case 0x86:
+      return a << (b & 63)
+    case 0x87:
+      return a >> (b & 63)
+    case 0x88:
+      return (b & 63) == 0 ? a : a >> (b & 63) & ((1 << (64 - (b & 63))) - 1)
+    case 0x89:
+      return (b & 63) == 0 ? a : a << (b & 63) | a >> (64 - (b & 63)) & ((1 << (b & 63)) - 1)
+    case 0x8a:
+      return (b & 63) == 0 ? a : a >> (b & 63) & ((1 << (64 - (b & 63))) - 1) | a << (64 - (b & 63))
+    case 0xa0:
+      return float.bits(float.of(a) + float.of(b))
+    case 0xa1:
+      return float.bits(float.of(a) - float.of(b))
+    case 0xa2:
+      return float.bits(float.of(a) * float.of(b))
+    case 0xa3:
+      return float.bits(float.of(a) / float.of(b))
+    case 0xa4:
+      return float.of(a) < float.of(b) ? a : b
+    case 0xa5:
+      return float.of(a) > float.of(b) ? a : b
+    case 0xa6:
+      return a & 0x7fffffffffffffff | b & LOW
+  }
+  fail Trap { reason: `an instruction this machine does not run: ${op}` }
+}
