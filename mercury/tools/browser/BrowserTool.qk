@@ -17,6 +17,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
   if (refusal != "") {
     return dialog.result(use.id, prompts.toolUseError(refusal), true)
   }
+  const startedAt = clock.now()
   const who = owner(use.seat)
   const checked = browserActor.ask(who, who, json.stringify({ kind: "check", input: asked }), use.seat)
   const decision = json.parse<opsPermissions.Decision>(checked) catch {
@@ -35,7 +36,8 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
   const out = json.parse<opsSchema.Output>(reply) catch {
     return dialog.result(use.id, prompts.browserNoOp(asked.op), true)
   }
-  return { ...imageResultBlock(out, use.id), toolUseResult: outputOf(out) }
+  const imagePath = out.imagePath
+  return { ...imageResultBlock(out, use.id), toolUseResult: outputOf(out), effect: tool.effect(out.outcome == "failed" ? "failed" : out.outcome == "no-change" ? "no-change" : out.outcome == "indeterminate" ? "indeterminate" : "succeeded", `browser.${asked.op}`, imagePath == null ? [] : [imagePath], out.result, startedAt) }
 }
 
 function outputOf(out: opsSchema.Output): json.Value {

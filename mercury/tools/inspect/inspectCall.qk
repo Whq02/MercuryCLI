@@ -3,6 +3,7 @@ function inspectCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     fail tools.Refused { why: prompts.FIELDS }
   }
   const raw = tools.field(given.map, "ref")
+  const startedAt = clock.now()
   if (!raw.startsWith(resourceContracts.MERCURY_REF_SCHEME)) {
     fail tools.Refused { why: prompts.inspectNotARef(raw.slice(0, 40)) }
   }
@@ -15,7 +16,7 @@ function inspectCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     out.set("ref", tasks.words(raw))
     out.set("state", tasks.words(result.state))
     out.set("result", tasks.words(text))
-    return { kind: "result", id: use.id, text, failed: false, toolUseResult: { kind: "map", map: out } }
+    return { kind: "result", id: use.id, text, failed: false, toolUseResult: { kind: "map", map: out }, effect: { outcome: "no-change", operation: "inspect.read", changedPaths: [], evidence: `${result.state}: ${raw}`, startedAt, completedAt: clock.now() } }
   }
   const v = r.version ?? ""
   let lines = [`${r.title} [${r.kind}${v != "" ? ` \u{b7} v ${v}` : ""}]`, r.summary]
@@ -47,5 +48,5 @@ function inspectCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   if (v != "") {
     out.set("version", tasks.words(v))
   }
-  return { kind: "result", id: use.id, text: answer, failed: false, toolUseResult: { kind: "map", map: out } }
+  return { kind: "result", id: use.id, text: answer, failed: false, toolUseResult: { kind: "map", map: out }, effect: { outcome: "succeeded", operation: "inspect.read", changedPaths: [], evidence: `resolved ${raw}`, startedAt, completedAt: clock.now() } }
 }

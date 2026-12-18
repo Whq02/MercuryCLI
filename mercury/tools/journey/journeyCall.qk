@@ -52,6 +52,8 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     return tool.failed(use, prompts.toolUseError(invalid))
   }
   const owner = use.seat
+  const startedAt = clock.now()
+  let check: json.Value = null
   let output: JourneyTool.Output = { op: input.op, result: "", outcome: "no-change" }
   switch (input.op) {
     case "run": {
@@ -60,7 +62,14 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
       if (cleanup != null) {
         spec = { ...spec, cleanup }
       }
-      const record = journeyRunner.runJourney(spec, owner, filesCwd.getCwd(use.seat), null)
+      const root = filesCwd.getCwd(use.seat)
+      const record = journeyRunner.runJourney(spec, owner, root, null)
+      if (record.state != "cancelled") {
+        let verdict: Map<string, json.Value> = new Map()
+        verdict.set("verdict", record.state == "succeeded" ? "passed" : "failed")
+        verdict.set("dir", root)
+        check = { kind: "map", map: verdict }
+      }
       output = { op: "run", result: describeRecord(record), outcome: record.state == "succeeded" ? "succeeded" : record.state == "cancelled" ? "no-change" : "failed", journeyState: record.state }
     }
     case "status": {
@@ -80,5 +89,17 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
       output = { op: "list", result: rows.length > 0 ? rows.join("\n") : "no recorded journeys", outcome: "no-change" }
     }
   }
-  return tool.answer(use, output.result)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", output.op)
+  fields.set("result", output.result)
+  fields.set("outcome", output.outcome)
+  const journeyState = output.journeyState
+  if (journeyState != null) {
+    fields.set("journeyState", journeyState)
+  }
+  let effect = tool.effect(output.outcome == "succeeded" ? "succeeded" : output.outcome == "failed" ? "failed" : "no-change", `journey.${input.op}`, [], output.result, startedAt)
+  if (check != null) {
+    effect = { ...effect, check }
+  }
+  return { ...tool.answer(use, output.result), toolUseResult: { kind: "map", map: fields }, effect }
 }

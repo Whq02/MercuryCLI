@@ -33,6 +33,10 @@ function wanted(value: string | null, field: string): string fails Needs {
   return value
 }
 
+const MUTATING_OPS = ["start", "stop", "restart", "input"]
+const OP_FAILED = regex.compile("\\A(start|wait|stop|restart|input) (failed|needs)", "")
+const RESULT_FAILED = regex.compile("did NOT become ready|already .* — stop or restart|no service '", "")
+
 function out(op: ServiceTool.Op, result: string, state: string, name: string): ServiceTool.Output {
   return { op, result, state, name }
 }
@@ -178,9 +182,31 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   const input = json.parse<ServiceTool.Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
   }
+  const startedAt = clock.now()
+  let output: ServiceTool.Output = { op: input.op, result: "", state: "", name: "" }
   try {
-    return tool.answer(use, runOp(input, processState.getSessionId(), use.seat).result)
+    output = runOp(input, processState.getSessionId(), use.seat)
   } catch (e: Needs) {
-    return tool.answer(use, `${input.op} failed: ${input.op} needs ${e.field}`)
+    output = { op: input.op, result: `${input.op} failed: ${input.op} needs ${e.field}`, state: "", name: "" }
   }
+  const failed = regex.test(OP_FAILED, output.result) || output.state == "failed" || output.state == "absent" || regex.test(RESULT_FAILED, output.result)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", output.op)
+  fields.set("result", output.result)
+  if (output.state != "") {
+    fields.set("state", output.state)
+  }
+  if (output.name != "") {
+    fields.set("name", output.name)
+  }
+  let effect = tool.effect(MUTATING_OPS.includes(input.op) ? (failed ? "failed" : "succeeded") : failed ? "no-change" : "succeeded", `service.${input.op}`, [], output.result, startedAt)
+  if (output.name != "") {
+    let details: Map<string, json.Value> = new Map()
+    details.set("name", output.name)
+    if (output.state != "") {
+      details.set("state", output.state)
+    }
+    effect = { ...effect, details: { kind: "map", map: details } }
+  }
+  return { ...tool.answer(use, output.result), toolUseResult: { kind: "map", map: fields }, effect }
 }
