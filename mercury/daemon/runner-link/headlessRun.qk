@@ -1,8 +1,8 @@
 const RUN_TIMEOUT_MS = 1800000
 
-const HEADLESS_PERMISSION_MODE_DEFAULT = "default"
+const HEADLESS_PERMISSION_MODE_DEFAULT = "flow"
 
-const HEADLESS_PERMISSION_MODES = ["default", "implement", "flow", "dontAsk", "sovereign"]
+const HEADLESS_PERMISSION_MODES = ["default", "flow", "dontAsk", "sovereign"]
 
 const LIVE_ROLE_ENV_VARS = ["MERCURY_CONCOURSE_WORKER"]
 
@@ -75,7 +75,7 @@ function headlessPermissionArgv(mode: string, allowBypass: bool, typed: bool): s
   if (mode == "sovereign") {
     return ["--sovereign"]
   }
-  const words: string[] = mode == "default" && !typed ? [] : ["--mode", mode]
+  const words: string[] = mode == HEADLESS_PERMISSION_MODE_DEFAULT && !typed ? [] : ["--mode", mode]
   return allowBypass ? words.concat(["--allow-sovereign"]) : words
 }
 

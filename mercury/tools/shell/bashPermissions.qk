@@ -177,7 +177,7 @@ function bashToolCheckPermission(input: BashInput, context: permissions.ToolPerm
   if (prefixAllow != null) {
     return allowed(input, bashRuleVerdict.ruleReason(context, prefixAllow, "allow"))
   }
-  const sedResult = sedValidation.checkSedConstraints(input.command, context)
+  const sedResult = sedValidation.checkSedConstraints(input.command)
   if (sedResult.behavior != "passthrough") {
     return sedResult
   }

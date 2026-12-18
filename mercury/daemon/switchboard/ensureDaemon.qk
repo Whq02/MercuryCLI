@@ -280,7 +280,14 @@ function startedUnderLock(sPath: string, ownerName: string, allowRetry: bool, li
     const waited = awaitUsableOrGone(limitMs)
     return waited.outcome == "usable" ? usableNow(waited.pid) : otherStartTimedOut(waited, existingDaemonLock ?? existingRecord?.pid, limitMs)
   }
-  const spawned = ownedDaemon.spawnOwnedDaemonHandle(filesCwd.getCwd(""), "switchboard", allowRetry, new Map(), [], "")
+  const birth = bootBirthFacts.bootBirthFacts()
+  let daemonExtraEnv: Map<string, string> = new Map()
+  if (birth.runnerArgv.length > 0) {
+    flagRegistry.stampFlagOnEnv(daemonExtraEnv, "MERCURY_DAEMON_NO_SELF_WARM", "1")
+  } else if (birth.bypassConsent) {
+    flagRegistry.stampFlagOnEnv(daemonExtraEnv, "MERCURY_DAEMON_SELF_WARM_CONSENT", "1")
+  }
+  const spawned = ownedDaemon.spawnOwnedDaemonHandle(filesCwd.getCwd(""), "switchboard", allowRetry, daemonExtraEnv, [], "")
   if (!spawned.ok) {
     return failOutcome({ kind: "spawn-refused", pid: null, elapsedMs: 0, limitMs, logPath: spawned.logPath, logTail: "", detail: spawned.detail })
   }

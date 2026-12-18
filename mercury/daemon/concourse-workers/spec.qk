@@ -38,22 +38,19 @@ function asHeadless(mode: string | null): string | null {
 }
 
 function seatInitialPermissionMode(override: string | null): string uses files, shell, clock, random, screen {
-  if (override == "apollo") {
-    return "apollo"
-  }
-  const carried = asHeadless(override)
+  const carried = asHeadless(override == null ? null : permissionMode.isRemovedMode(override) ? "flow" : override)
   if (carried != null) {
     return carried
   }
   const saved = permissionSetup.resolveSavedPermissionMode()
   if (saved == null) {
-    return "default"
+    return "flow"
   }
   const notification = saved.notification
   if (notification != null) {
     debugLog.logForDebugging(`[daemon] ${notification}`, "debug")
   }
-  return saved.mode == "apollo" ? "apollo" : asHeadless(saved.mode) ?? "default"
+  return asHeadless(saved.mode) ?? "flow"
 }
 
 function buildConcourseWorkerSpec(args: SpecArgs): headlessRun.RunnerChildSpec uses files, shell, clock, random, screen, secrets {

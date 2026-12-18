@@ -69,7 +69,7 @@ function buildSessionOption(filePath: string, operation: string): SessionOption 
       return ownSettings(editGrant(`/${configHome}/**`))
     }
   }
-  const rules = filesystem.generateSuggestions(filePath, operation, permissionDoor.toolPermissionContext(), null)
+  const rules = filesystem.generateSuggestions(filePath, operation, null)
   if (rules.length == 0) {
     return null
   }

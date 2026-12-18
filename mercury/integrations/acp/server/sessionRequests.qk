@@ -190,7 +190,7 @@ function sessionLoad(params: json.Value): json.Value uses files, shell, screen, 
     }
   }
   let chosen = modeId ?? "default"
-  if (!modes.permissionModesOffered().some(mode => mode.id == chosen) || chosen == "flow" && !permissionSetup.isFlowGateEnabled() || chosen == "sovereign") {
+  if (!modes.permissionModesOffered().some(mode => mode.id == chosen) || chosen == "sovereign") {
     screen.error(`[acp] saved permission mode '${chosen}' is not resumed here — resuming in the default mode`)
     chosen = "default"
   }

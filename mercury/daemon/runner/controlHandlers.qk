@@ -120,7 +120,7 @@ function handleFileRestoreSession(params: json.Value): json.Value uses files, sh
   return { kind: "map", map: out }
 }
 
-function resolvePermissionModeTransition(mode: string, from: string, bypassAvailable: bool): string uses files, shell {
+function resolvePermissionModeTransition(mode: string, bypassAvailable: bool): string uses files, shell {
   if (!permissions.PERMISSION_MODES.some(each => each == mode)) {
     return `'${mode}' is not a permission mode; the modes are ${permissions.PERMISSION_MODES.join(", ")}`
   }
@@ -137,9 +137,6 @@ function resolvePermissionModeTransition(mode: string, from: string, bypassAvail
     if (!bypassAvailable) {
       return "Cannot set permission mode to sovereign because the session was not launched with --sovereign"
     }
-  }
-  if (mode == "flow" && from != "flow" && !permissionSetup.isFlowGateEnabled()) {
-    return "Flow is not available."
   }
   return ""
 }

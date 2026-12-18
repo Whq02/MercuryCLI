@@ -22,7 +22,7 @@ function permissionModesOffered(): ModeOffer[] uses files, shell {
   let out: ModeOffer[] = []
   for (const mode of permissions.PERMISSION_MODES) {
     if (mode != "sovereign" || !permissionSetup.isSovereignDisabled()) {
-      out.push({ id: mode, name: permissionMode.permissionModeTitle(mode), description: gloss(mode) })
+      out.push({ id: mode, name: permissionMode.permissionModeName(mode), description: gloss(mode) })
     }
   }
   return out

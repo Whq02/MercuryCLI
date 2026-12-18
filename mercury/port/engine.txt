@@ -204,7 +204,7 @@ src/engine/connector/workRoster.ts -> mercury/engine/connector/workRoster.qk (cr
 src/engine/tool-dispatch/toolPool.ts -> mercury/tools.qk (folded: tools.all orders the pool)
 src/engine/tool-dispatch/withheldTools.ts -> mercury/platform/health/sections/healthToolCapabilityFast.qk (folded there; the tools a deny rule withholds are tools.toolsWithheldByDeny)
 src/daemon/runner/boot/watchMode.ts -> mercury/engine/posture/runtimePosture.qk (folded: noteOperatorMode, takeModeNotice; the mode row is runnerRows')
-src/engine/system-prompt/apolloMode.ts -> mercury/prompts.qk (folded: apolloAppendix)
+src/engine/system-prompt/apolloMode.ts -> not in this port: the mode was removed by the user (a resumed record that was in it is told it ended: prompts.exitedApollo)
 src/engine/attachment-shapes/dateAndModeNotices.ts -> mercury/engine/attachments/turnAttachments.qk (folded: dateChange, modePack)
 src/engine/compaction/summariserPrompt.ts -> mercury/prompts.qk (folded: foldPrompt, the recap's words; mercury/engine/compaction/foldEntries.qk lays the summary message out; the folded-work lines, the memory note and the ledger are not in it yet)
 src/engine/tasks/local-agent/crewmateTask.ts -> mercury/engine/tasks/local-agent/crewmateTask.qk (the notice a lead gets: completed, failed, stopped, interrupted, with landed writes and last calls; the task state itself lives in crew.qk; pause, overload and operator messages not ported)
