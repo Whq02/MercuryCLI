@@ -1,0 +1,20 @@
+const NOTICE_TICK_MS = 1000
+
+door function watchNotices(): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn noticing())
+}
+
+function noticing(): int uses files, shell, screen, network, clock, random, secrets {
+  while (chat.alive()) {
+    const now = clock.now()
+    const settingsTold = useSettingsErrors.useSettingsErrors(now)
+    const deprecationTold = useModelDeprecationNotice.useModelDeprecationNotice(chat.readAppState(state => state.model) ?? "", now)
+    const lspTold = useLspFailureNotice.useLspFailureNotice(now)
+    const mcpTold = useMcpConnectionNotices.useMcpConnectionNotices(now)
+    if (settingsTold || deprecationTold || lspTold || mcpTold) {
+      chat.repaint(now)
+    }
+    clock.sleep(NOTICE_TICK_MS)
+  }
+  return 0
+}

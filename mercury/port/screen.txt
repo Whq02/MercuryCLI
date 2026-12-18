@@ -994,6 +994,7 @@ src/screen/status-notices/agentDescriptionTokens.ts -> mercury/screen/status-not
 src/screen/model-picker/useProviderUsageOnShow.ts -> mercury/screen/chat/Chat.qk (folded: the metering job refreshes the session model's family on open, on a model switch and on sign-in, through anthropicUsageState.want)
 src/screen/scroll-keys/scrollKeyHandlers.ts -> mercury/screen/scroll-keys/scrollKeyHandlers.qk (a key the composer leaves goes through the Scroll context's bindings to it)
 src/screen/tips/tipRegistry.ts -> mercury/screen/tips/tipRegistry.qk (the cycle-mode tip names flow, Yolo mode - No permissions and default, the apollo tip is gone with the mode, the skills tip names .quicksilver; the context overrides nothing sets are not carried)
+src/screen/tips/tipRegistry.ts -> mercury/screen/tips/tipRegistry.qk (the cycle-mode tip names flow, yolo mode - no permissions and default, the apollo tip is gone with the mode, the skills tip names .quicksilver; the context overrides nothing sets are not carried)
 src/screen/tips/tipScheduler.ts -> mercury/screen/tips/tipScheduler.qk (the tip is chosen as the turn starts and held on the turn's live state, so it goes when the turn ends)
 src/screen/tips/types.ts -> mercury/screen/tips/tipRegistry.qk (folded)
 src/screen/chat/submit/sessionSend.ts -> mercury/screen/chat/submit/sessionSend.qk (a line sent to the hosted session; the landing hold is the concourse's, where a session lands)
@@ -1023,3 +1024,8 @@ src/screen/effects/useMinDisplayTime.ts -> mercury/screen/effects/useMinDisplayT
 src/screen/effects/useTypingPause.ts -> mercury/boot/process-state/typingActivity.qk (folded: isTypingActive is read into LiveGlyphs' typing at paint)
 
 src/screen/chat/chatStore.ts -> mercury/screen/chat/chatStore.qk (the store is door memory, one a process, as today's is one a chat; useChatAsks records the answered head and numbers the card from it)
+src/screen/notifications/notifications.tsx -> mercury/screen/notifications/notifications.qk (the chat's notices are checked here once a second; adding and removing one are chat.toast and chat.untoast)
+src/screen/notifications/useModelDeprecationNotice.tsx -> mercury/screen/notifications/useModelDeprecationNotice.qk
+src/screen/notifications/useSettingsErrors.tsx -> mercury/screen/notifications/useSettingsErrors.qk (checked when the settings' generation moves)
+src/screen/notifications/useLspFailureNotice.tsx -> mercury/screen/notifications/useLspFailureNotice.qk (a server's start failure as today's; ours' language-server manager has no failed state or start error of its own to tell)
+src/screen/notifications/useMcpConnectionNotices.tsx -> mercury/screen/notifications/useMcpConnectionNotices.qk (checked when the MCP clients' generation moves)

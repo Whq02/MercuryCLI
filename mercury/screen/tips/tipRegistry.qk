@@ -84,7 +84,7 @@ function tipContent(tip: Tip): string uses files, shell, screen {
   }
   switch (tip.id) {
     case "cycle-mode":
-      return `Press ${boundChatChord("chat:cycleMode") ?? "shift+tab"} to cycle flow, Yolo mode - No permissions, and default in this session.`
+      return `Press ${boundChatChord("chat:cycleMode") ?? "shift+tab"} to cycle flow, yolo mode - no permissions, and default in this session.`
     case "help-browse":
       return "/help lists every active command and the keybindings bound in this terminal."
     case "critter-on":
