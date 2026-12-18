@@ -1,0 +1,64 @@
+const AUTH_TIMEOUT_MS = 15000
+
+const VIEW_TIMEOUT_MS = 15000
+
+const CREATE_TIMEOUT_MS = 60000
+
+const PUBLIC_HOME_SLUG = "Whq02/MercuryCLI"
+
+const SLUG_SHAPE = regex.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "")
+
+const ISSUE_URL = regex.compile("https?://\\S+/issues/\\d+", "")
+
+type IssueAccess = { state: "ok" | "gh-missing" | "not-signed-in" | "no-repo-access", note: string, remedy: string }
+
+type IssueToFile = { slug: string, title: string, bodyFile: string }
+
+type FileIssueResult = { state: "filed", url: string } | { state: "failed", note: string, remedy: string }
+
+function issueRepoSlug(): string uses shell {
+  const configured = (flagRegistry.flagEnv("MERCURY_ISSUES_REPO_URL") ?? "").trim()
+  if (configured != "") {
+    if (regex.test(SLUG_SHAPE, configured)) {
+      return configured
+    }
+    const fromUrl = channelCore.repoSlugFromUrl(configured)
+    if (fromUrl != null) {
+      return fromUrl
+    }
+  }
+  return channelCore.repoSlugFromUrl(product.PACKAGE_URL) ?? PUBLIC_HOME_SLUG
+}
+
+function issuesPageUrl(slug: string): string {
+  return `https://github.com/${slug}/issues`
+}
+
+function checkIssueAccess(slug: string): IssueAccess uses files, shell {
+  const auth = ghRelease.gh(["auth", "status"], { timeoutMs: AUTH_TIMEOUT_MS })
+  if (auth.state == "error") {
+    if (auth.enoent) {
+      return { state: "gh-missing", note: "the GitHub CLI (gh) is not installed or not on PATH", remedy: "install it from https://cli.github.com and run `gh auth login`" }
+    }
+    return { state: "not-signed-in", note: "gh is installed but not signed in", remedy: "run `gh auth login`" }
+  }
+  const repo = ghRelease.gh(["repo", "view", slug, "--json", "name"], { timeoutMs: VIEW_TIMEOUT_MS })
+  if (repo.state == "error") {
+    return { state: "no-repo-access", note: `your GitHub account cannot see ${slug}`, remedy: "check the repository name (MERCURY_ISSUES_REPO_URL when set) and your network, then retry" }
+  }
+  return { state: "ok", note: "", remedy: "" }
+}
+
+function fileIssue(i: IssueToFile): FileIssueResult uses files, shell {
+  const res = ghRelease.gh(["issue", "create", "--repo", i.slug, "--title", i.title, "--body-file", i.bodyFile], { timeoutMs: CREATE_TIMEOUT_MS })
+  if (res.state == "error") {
+    const said = res.stderr.slice(0, 300)
+    return { state: "failed", note: res.enoent ? "the GitHub CLI (gh) is not installed or not on PATH" : `gh issue create failed: ${said != "" ? said : "no output"}`, remedy: `check \`gh auth status\`, then retry \u{2014} or paste the body by hand at ${issuesPageUrl(i.slug)}` }
+  }
+  const m = regex.find(ISSUE_URL, res.stdout, 0)
+  if (m == null) {
+    const printed = res.stdout.trim().slice(0, 200)
+    return { state: "failed", note: `gh printed no issue URL: ${printed != "" ? printed : "no output"}`, remedy: `check \`gh issue list --repo ${i.slug}\` \u{2014} the issue may exist; otherwise paste the body by hand at ${issuesPageUrl(i.slug)}` }
+  }
+  return { state: "filed", url: res.stdout.slice(m.start, m.end) }
+}

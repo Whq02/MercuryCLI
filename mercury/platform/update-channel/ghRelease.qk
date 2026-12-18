@@ -1,0 +1,85 @@
+const GH_TIMEOUT_MS = 120000
+
+const DOWNLOAD_TIMEOUT_MS = 900000
+
+const MAX_GH_BYTES = 20971520
+
+type GhResult = { state: "ok", stdout: string } | { state: "error", enoent: bool, stderr: string }
+
+type GhSpawnOptions = { timeoutMs?: int, cwd?: string, maxBuffer?: int }
+
+type GhSignIn = { state: "ok" | "gh-missing" | "not-signed-in", note: string, remedy: string }
+
+type GhRepoAccess = { state: "ok" | "no-repo-access", note: string, remedy: string }
+
+function windowsArg(arg: string): string {
+  if (arg != "" && !arg.includes(" ") && !arg.includes("\t") && !arg.includes("\"") && !arg.includes("&") && !arg.includes("|") && !arg.includes("<") && !arg.includes(">") && !arg.includes("^")) {
+    return arg
+  }
+  let out = "\""
+  let slashes = 0
+  for (let i = 0; i < arg.length; i += 1) {
+    const c = arg[i]
+    if (c == "\\") {
+      slashes += 1
+      continue
+    }
+    if (c == "\"") {
+      out += "\\".repeat(slashes * 2 + 1)
+    } else {
+      out += "\\".repeat(slashes)
+    }
+    slashes = 0
+    out += c
+  }
+  return `${out}${"\\".repeat(slashes * 2)}"`
+}
+
+function ghCommandLine(args: string[], cwd: string | null): string uses files {
+  if (files.system() == "windows") {
+    const call = ["gh"].concat(args).map(windowsArg).join(" ")
+    return cwd == null ? `${call} <NUL` : `cd /d ${windowsArg(cwd)} && ${call} <NUL`
+  }
+  const call = shellQuote.quote(["gh"].concat(args))
+  return cwd == null ? `${call} </dev/null` : `cd ${shellQuote.quoteOne(cwd)} && ${call} </dev/null`
+}
+
+function gh(args: string[], opts: GhSpawnOptions): GhResult uses files, shell {
+  const deadlineMs = opts.timeoutMs ?? GH_TIMEOUT_MS
+  const maxBuffer = opts.maxBuffer ?? MAX_GH_BYTES
+  try {
+    const out = shell.run({ command: ghCommandLine(args, opts.cwd), timeout: deadlineMs, env: subprocessEnv.subprocessEnv(false) })
+    const words = out.stderr.trim()
+    if (out.stdout.length > maxBuffer || out.stderr.length > maxBuffer) {
+      return { state: "error", enoent: false, stderr: words != "" ? words : "stdout maxBuffer length exceeded" }
+    }
+    if (out.code == 0) {
+      return { state: "ok", stdout: out.stdout }
+    }
+    const missing = (out.code == 127 && words.includes("not found")) || out.code == 9009 || words.includes("is not recognized as an internal or external command")
+    return { state: "error", enoent: missing, stderr: words != "" ? words : `Command failed: gh ${args.join(" ")}` }
+  } catch (e: shell.TimedOut) {
+    return { state: "error", enoent: false, stderr: `gh did not answer within ${textFormat.formatTimeLimit(deadlineMs)} and was ended` }
+  } catch (e: shell.NotStarted) {
+    return { state: "error", enoent: true, stderr: "ENOENT" }
+  }
+}
+
+function ghSignIn(): GhSignIn uses files, shell {
+  const auth = gh(["auth", "status"], {})
+  if (auth.state == "ok") {
+    return { state: "ok", note: "", remedy: "" }
+  }
+  if (auth.enoent) {
+    return { state: "gh-missing", note: "the GitHub CLI (gh) is not installed or not on PATH", remedy: "install it from https://cli.github.com and run `gh auth login`" }
+  }
+  return { state: "not-signed-in", note: "gh is installed but not signed in", remedy: "run `gh auth login`" }
+}
+
+function ghRepoAccess(slug: string): GhRepoAccess uses files, shell {
+  const repo = gh(["api", `repos/${slug}`, "--jq", ".private"], {})
+  if (repo.state == "error") {
+    return { state: "no-repo-access", note: `your GitHub account cannot see ${slug}`, remedy: "a private channel needs a collaborator invitation \u{2014} ask the repository owner, accept it, then retry; a public one should answer, so check `gh auth status` and your network" }
+  }
+  return { state: "ok", note: "", remedy: "" }
+}

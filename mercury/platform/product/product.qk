@@ -3,3 +3,5 @@ const MERCURY_VERSION = "1.1.9"
 function binaryName(): string {
   return "quicksilver"
 }
+
+const PACKAGE_URL = "https://github.com/Whq02/MercuryCLI"

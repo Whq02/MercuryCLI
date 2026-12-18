@@ -9,14 +9,18 @@ function djb2Hash(str: string): int {
   return value
 }
 
-function sha256Hex(data: string): string {
+function hexOf(bytes: int[]): string {
   const digits = "0123456789abcdef"
   let hex = ""
-  for (const b of shash256.digest(data.bytes())) {
-    hex += digits[b >> 4]
+  for (const b of bytes) {
+    hex += digits[(b >> 4) & 15]
     hex += digits[b & 15]
   }
   return hex
+}
+
+function sha256Hex(data: string): string {
+  return hexOf(shash256.digest(data.bytes()))
 }
 
 function rotl32(x: int, n: int): int {

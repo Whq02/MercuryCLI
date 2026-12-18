@@ -241,3 +241,6 @@ src/platform/processes/processGroup.ts -> mercury/platform/processes/processGrou
 src/platform/storage/boxLock.ts -> mercury/platform/storage/boxLock.qk
 src/platform/processes/pidAlive.ts -> mercury/platform/processes/pidAlive.qk
 src/platform/storage/lockfile.ts -> not needed: files.lock is the door's own lock, held until unlock or the process ends
+src/platform/repo-host/repoHost.ts -> mercury/platform/repo-host/repoHost.qk (the review context says no live diagnostics provider: the pending LSP count is kept in the language-server actor's world, which nothing outside it reads yet)
+src/platform/repo-host/ghIssue.ts -> mercury/platform/repo-host/ghIssue.qk
+src/platform/repo-host/runWatch.ts -> mercury/platform/repo-host/runWatch.qk
