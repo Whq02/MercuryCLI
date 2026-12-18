@@ -265,6 +265,6 @@ function openFileInExternalEditor(filePath: string, line: int | null): bool uses
   }
   const lineArgs = line != null && plusLineEditor(editorBaseName(resolution.executable)) ? [`+${line}`] : []
   const spec = hostSpawn.terminalEditorSpawnSpec(resolution.editor, resolution.executable, resolution.args, lineArgs, filePath)
-  const ran = promptEditor.inTerminal(commandOf(spec), false)
+  const ran = promptEditor.inTerminal(spec.shell ? { line: spec.command, program: [], extraEnv: new Map() } : { line: "", program: [spec.file, ...spec.args], extraEnv: new Map() }, false)
   return ran.started
 }
