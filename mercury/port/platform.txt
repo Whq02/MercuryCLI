@@ -312,7 +312,7 @@ src/platform/settings-faults/faultNotices.ts -> mercury/platform/settings-faults
 src/platform/shell/brushPack.ts -> mercury/platform/shell/brushPack.qk (the engine is carried in the binary for macos-arm64, linux-arm64 and linux-x86-64, upstream's release archives, and laid out under the home's vendor/brush on first use; upstream publishes no Windows build, so a Windows binary carries none)
 src/platform/shell/engineSession.ts -> mercury/platform/shell/engineSession.qk (the engine's resolution, its ceilings and its flags; the persistent session per conversation and per crewmate is not built yet, so an engine command runs in an engine process of its own)
 src/platform/files/windowsPaths.ts -> mercury/platform/files/windowsPaths.qk (a MERCURY_GIT_BASH_PATH that names nothing stops the launch from main, with today's words)
-src/platform/substrate/stateLifecycle.ts -> mercury/platform/substrate/stateLifecycle.qk (no compile-cache class: there is no node to cache for; the session-scratchpads class joins when daemon/control/scratchpadRetention's census and files/scratchpad's isSessionScratchpad and forgetSweptScratchpad are in)
+src/platform/substrate/stateLifecycle.ts -> mercury/platform/substrate/stateLifecycle.qk (no compile-cache class: there is no node to cache for)
 src/platform/declarations/asset-modules.d.ts -> not needed: a TypeScript module declaration
 src/platform/declarations/build-globals.d.ts -> not needed: a TypeScript module declaration
 src/platform/declarations/missing-modules.d.ts -> not needed: a TypeScript module declaration

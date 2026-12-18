@@ -98,7 +98,7 @@ function forgetStaleOwnerRecords(records: string[]) uses files, shell {
   files.remove(scratchpad.scratchpadOwnersDir()) catch { }
 }
 
-function scratchpadFootprint(dir: string, entryBudget: int, stopAt: (seen: ScratchpadFootprint) => bool): ScratchpadFootprint uses files {
+function scratchpadFootprint(dir: string, entryBudget: int, stopAt: (seen: ScratchpadFootprint) => bool uses clock): ScratchpadFootprint uses files, clock {
   let seen: ScratchpadFootprint = { bytes: 0, entries: 0, newestMs: 0, whole: false }
   const top = files.lstat(dir) catch {
     return seen

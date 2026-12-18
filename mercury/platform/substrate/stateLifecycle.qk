@@ -46,6 +46,7 @@ const LIFECYCLE_MANIFEST: LifecycleClassDecl[] = [
   { id: "bundled-extension-folders", root: "<config>/extensions/bundled/<name>/<version>-<digest>/" },
   { id: "task-lists", root: "<config>/tasks/<listId>/" },
   { id: "crew-skeletons", root: "<config>/crew/**/ (empty dirs only)" },
+  { id: "session-scratchpads", root: "<temp root>/<project>/<session>/scratchpad/ \u{b7} <temp root>/scratchpad-owners/<digest>.json" },
   { id: "private-copies", root: "<temp root>/json-queries/read-<pid>-<id>/ \u{b7} <temp root>/remote-files/copy-<pid>-<id>/" },
 ]
 
@@ -335,6 +336,37 @@ function collectBundledExtensionFolders(mut budget: LifecycleBudget): LifecycleC
   return receipt
 }
 
+function collectIdleScratchpads(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
+  let receipt = emptyReceipt("session-scratchpads")
+  const cutoff = retentionSweep.retentionCutoffMs()
+  if (cutoff == null) {
+    receipt.done = true
+    return receipt
+  }
+  const census = scratchpadRetention.readScratchpadCensus(true)
+  scratchpadRetention.forgetStaleOwnerRecords(census.staleOwnerRecords)
+  for (const dir of census.idle) {
+    if (overBudget(budget)) {
+      receipt.done = receipt.removed == 0
+      return receipt
+    }
+    receipt.visited += 1
+    const deadline = budget.deadlineMs
+    const seen = scratchpadRetention.scratchpadFootprint(dir, scratchpadRetention.SCRATCHPAD_WALK_ENTRIES, read => read.newestMs > cutoff || clock.now() >= deadline)
+    if (!seen.whole || seen.newestMs > cutoff || !scratchpad.isSessionScratchpad(dir)) {
+      receipt.retained += 1
+      continue
+    }
+    const removedBefore = receipt.removed
+    removePath(mercuryTempDir.getMercuryTempDir(), dir, true, receipt, budget)
+    if (receipt.removed > removedBefore) {
+      scratchpad.forgetSweptScratchpad(dir)
+    }
+  }
+  receipt.done = true
+  return receipt
+}
+
 function collectPrivateCopies(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
   let receipt = emptyReceipt("private-copies")
   const folders: [string, regex.Regex][] = [["json-queries", JSON_QUERY_COPY], ["remote-files", REMOTE_FILE_COPY]]
@@ -373,6 +405,8 @@ function collect(id: string, mut budget: LifecycleBudget): LifecycleClassReceipt
       return collectTaskLists(budget)
     case "crew-skeletons":
       return collectCrewSkeletons(budget)
+    case "session-scratchpads":
+      return collectIdleScratchpads(budget)
     default:
       return collectPrivateCopies(budget)
   }
