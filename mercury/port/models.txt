@@ -531,3 +531,5 @@ src/models/roads/local/ollamaChatTransport.ts -> mercury/wires/ollamachat.qk (fr
 src/models/roads/toolSchemaCache.ts -> mercury/models/roads/toolSchemaCache.qk (the conversation's definitions as first sent; the per-route schema cache is not needed: tools.catalogue builds each definition)
 src/models/roads/provider-usage/local.ts -> mercury/models/roads/provider-usage/providerUsageLocal.qk (the key is named by its source; a key command is not run for the view)
 src/models/roads/openrouter/openrouterReasoningDetails.ts -> mercury/wires/completions.qk (join, keep, detailJson: the details joined as today's and replayed on the assistant message; bound to the model, the endpoint and the key's fingerprint through the driver's binding, where today's also signs the content with an HMAC; not yet seen on a stand-in: the OpenRouter models tried take the responses road on both sides)
+src/models/roads/local/toolCallMarkup.ts -> mercury/models/roads/local/toolCallMarkup.qk
+src/models/roads/local/schemaTyping.ts -> mercury/models/roads/local/schemaTyping.qk
