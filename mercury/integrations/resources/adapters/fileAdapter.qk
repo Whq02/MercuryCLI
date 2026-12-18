@@ -12,6 +12,12 @@ function resolveFile(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Re
     return resourceContracts.missing("absent", prompts.RESOURCE_FILE_NEEDS_PATH)
   }
   const candidates = referencePaths.fileReferenceCandidates(ref.id, ctx.cwd)
+  for (const candidate of candidates) {
+    const secret = protectedPaths.mercurySecretPath(candidate, ctx.cwd)
+    if (secret != null) {
+      return resourceContracts.missing("unavailable", prompts.resourceSecretPath(candidate, secret))
+    }
+  }
   let abs = candidates[0]
   let info: files.Stat | null = null
   let firstDenied = ""
@@ -41,7 +47,7 @@ function resolveFile(ref: resourceContracts.ParsedRef, ctx: resourceContracts.Re
     const entries = files.list(abs) catch (e: NotFound | Denied) {
       return resourceContracts.missing("busy", prompts.resourceCannotList(abs, `EACCES: permission denied, scandir '${e.path}'`))
     }
-    const sorted = entries.sorted((a, b) => tools.localeOrder(a.name, b.name))
+    const sorted = entries.filter(entry => protectedPaths.mercurySecretPath(paths.join(style, abs, entry.name), ctx.cwd) == null).sorted((a, b) => tools.localeOrder(a.name, b.name))
     const shown = sorted.slice(0, DIR_ENTRY_CAP)
     let children: resourceContracts.ResourceChild[] = []
     for (const entry of shown) {
