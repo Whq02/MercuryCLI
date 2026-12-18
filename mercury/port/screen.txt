@@ -706,3 +706,4 @@ src/screen/composer/useComposerWiring.ts -> not needed: React hook wiring; compo
 src/screen/composer/useComposerCrewmateRefs.ts -> not needed: React refs to the viewed crewmate; useComposerState.Facts carries its name
 src/screen/messages/inVirtualListContext.ts -> not needed: the screen library draws this (CtrlOToExpand takes inVirtualList as an argument)
 src/screen/messages/ctrlOToExpandHint.ts -> mercury/screen/messages/CtrlOToExpand.qk (folded)
+src/screen/widgets/signInPageLook.ts -> mercury/screen/widgets/signInPageLook.qk
