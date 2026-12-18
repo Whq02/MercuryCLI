@@ -30,7 +30,7 @@ src/permissions/capability/manifest.ts -> mercury/permissions/capability/manifes
 src/permissions/rules/filesystem.ts -> mercury/permissions/rules/filesystem.qk (credentialStoreWriteRefusal and the program lease checks come with Bash's shell paths)
 src/permissions/rules/protectedPaths.ts -> mercury/permissions/rules/protectedPaths.qk
 src/permissions/rules/windowsPath.ts -> mercury/permissions/rules/windowsPath.qk
-src/permissions/rules/uncPath.ts -> mercury/permissions/rules/uncPath.qk (Windows' UNC reading is not ported yet: on Windows every path asks, saying so)
+src/permissions/rules/uncPath.ts -> mercury/permissions/rules/uncPath.qk (its options are a value: uncPath.PLAIN where today's passes none)
 src/permissions/rules/runtimeProtection.ts -> mercury/permissions/rules/runtimeProtection.qk (the paths; the own-process checks come with Bash)
 src/permissions/rules/ownGround.ts -> mercury/permissions/rules/ownGround.qk (the shell command half comes with Bash)
 src/permissions/rules/thisMachine.ts -> mercury/permissions/rules/thisMachine.qk (this machine's own addresses and host name wait for the language)
@@ -68,3 +68,6 @@ src/permissions/rules/commandContent.ts -> mercury/permissions/rules/commandCont
 src/permissions/rules/safeWrappers.ts -> mercury/permissions/rules/safeWrappers.qk
 src/permissions/rules/webFetchRuleMatches.ts -> mercury/permissions/rules/webFetchRuleMatches.qk (a host is put in the WHATWG form for lower case, IPv4 numbers and IPv6 compression; an international name is not yet turned to punycode, so a rule written in Unicode and a request written in punycode do not meet)
 src/permissions/rules/bashRuleVerdict.ts -> mercury/permissions/rules/bashRuleVerdict.qk (denyByRule takes the matched rule list rather than a function that finds it)
+src/permissions/rules/pathValidation.ts -> mercury/permissions/rules/pathValidation.qk
+src/permissions/rules/shell-commands/sedValidation.ts -> mercury/permissions/rules/shell-commands/sedValidation.qk
+src/permissions/rules/shell-commands/readOnlyCommandValidation.ts -> mercury/permissions/rules/shell-commands/readOnlyCommandValidation.qk (a rule's form and operand check are named, not functions: fitsForm and operandsRead)

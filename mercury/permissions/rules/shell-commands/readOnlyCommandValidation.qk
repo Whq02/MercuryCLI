@@ -1,0 +1,616 @@
+const TAG_VALUE_FLAGS = ["--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--sort", "--format", "-n"]
+const BRANCH_VALUE_FLAGS = ["--contains", "--no-contains", "--points-at", "--sort"]
+const BRANCH_FILTER_FLAGS = ["--merged", "--no-merged"]
+const DATE_VALUE_FLAGS = ["-d", "--date", "-r", "--reference", "--iso-8601", "--rfc-3339"]
+const TPUT_WRITING_CAPABILITIES = ["init", "reset", "rs1", "rs2", "rs3", "is1", "is2", "is3", "iprog", "if", "rf", "clear", "flash", "mc0", "mc4", "mc5", "mc5i", "mc5p", "pfkey", "pfloc", "pfx", "pfxl", "smcup", "rmcup"]
+const XARGS_VALUE_FLAGS = ["-a", "--arg-file", "-d", "--delimiter", "-E", "--eof", "-I", "--replace", "-J", "-L", "--max-lines", "-n", "--max-args", "-P", "--max-procs", "-s", "--max-chars"]
+const XARGS_READING_TARGETS = ["cat", "head", "tail", "wc", "grep", "rg", "less", "more", "sort", "uniq", "cut", "paste", "column", "file", "stat", "md5sum", "sha1sum", "sha256sum", "shasum", "strings", "hexdump", "od", "xxd", "base64", "nl", "diff", "cmp", "comm", "tac", "rev", "fold", "fmt", "pr", "expand", "unexpand", "tsort", "awk", "sed", "jq", "du", "ls", "find", "tree", "fd", "fdfind", "realpath", "readlink", "info", "man", "pyright", "test"]
+const PLAIN_WORDS = ["cal", "uptime", "cat", "head", "tail", "wc", "stat", "strings", "hexdump", "od", "nl", "id", "uname", "free", "df", "du", "locale", "groups", "nproc", "basename", "dirname", "realpath", "cut", "paste", "tr", "column", "tac", "rev", "fold", "expand", "unexpand", "fmt", "comm", "cmp", "numfmt", "readlink", "diff", "true", "false", "sleep", "which", "type", "expr", "test", "getconf", "seq", "tsort", "pr"]
+const REMOTE_NAME = regex.compile("^[A-Za-z0-9_-]+\$", "")
+const LETTERS_ONLY = regex.compile("^[a-z]+\$", "i")
+const TPUT_SCREEN_FLAG = regex.compile("^-[A-Za-z]*S", "")
+const PLAIN_OPERANDS = regex.compile("[<>()\$`|{}&;\\r\\n]", "")
+const SPACE_RUNS = regex.compile("\\s+", "")
+const ECHO_TRAILER = regex.compile("\\s+2>&1\$", "")
+const ECHO_ARGUMENT = regex.compile("^(?:'[^']*'|\"[^\"\$<>\\r\\n]*\"|[^|;&`\$(){}><#\\\\!\"'\\s]+)(?:\\s+|\$)", "")
+const JQ_FILE_FLAG = regex.compile("(?:^|\\s)(?:-f|--from-file|--rawfile|--slurpfile|--run-tests|-L|--library-path)\\b", "")
+const JQ_ENV = regex.compile("\\benv\\b", "")
+const FIND_ACTION = regex.compile("(?:^|\\s)-(?:delete|exec|execdir|ok|okdir|fprint|fprint0|fls|fprintf)\\b", "")
+const ESCAPED_PAREN = regex.compile("\\\\[()]", "g")
+const PRINTENV_FORM = regex.compile("^printenv(?:\\s+[A-Za-z_][A-Za-z0-9_]*)?\$", "")
+const ARCH_FORM = regex.compile("^arch(?:\\s+(?:-h|--help))?\$", "")
+const IFCONFIG_FORM = regex.compile("^ifconfig(?:\\s+[A-Za-z][A-Za-z0-9_-]*)?\$", "")
+const HISTORY_FORM = regex.compile("^history(?:\\s+\\d+)?\$", "")
+const UNIQ_FORM = regex.compile("^uniq(?:\\s+(?:-[A-Za-z]+|--[a-z-]+(?:=\\S+)?|-[fsw]\\d+))*\\s*(?:2>&1)?\$", "")
+const CD_FORM = regex.compile("^cd(?:\\s+(?:'[^']*'|\"[^\"]*\"|[^\\s;|&`\$(){}><#\\\\]+))?\$", "")
+const HOSTNAME_WHOLE = regex.compile("^hostname(?:\\s+-[A-Za-z])*\\s*\$", "")
+const FLAG_HEAD = regex.compile("^-[\\w-]", "")
+const DIGITS = regex.compile("^\\d+\$", "")
+const DASH_DIGITS = regex.compile("^-\\d+\$", "")
+const DESCENDING_KEY = regex.compile("^-[A-Za-z]", "")
+
+type ReadOnlyRule = {
+  words: string[],
+  attachedNumbers: bool,
+  countShorthand: bool,
+  dashDashIsAnOperand: bool,
+  descendingSort: bool,
+  flags: Map<string, string> | null,
+  form: string,
+  forms: string[],
+  pattern: regex.Regex | null,
+  noNewline: bool,
+  readsOnly: string,
+  targets: string[] | null,
+  unixOnly: bool,
+  unlisted: bool,
+  whole: regex.Regex | null
+}
+
+type ExternalCommandConfig = { safeFlags: Map<string, string>, regex: regex.Regex | null, respectsDoubleDash: bool, readsOnly: string }
+
+function bundlesListLetter(token: string): bool {
+  return token.startsWith("-") && !token.startsWith("--") && token.length > 2 && !token.includes("=") && token.slice(1).includes("l")
+}
+
+function asksForTheList(token: string): bool {
+  return token == "-l" || token == "--list" || bundlesListLetter(token)
+}
+
+function tagOperandsRead(operands: string[]): bool {
+  let listing = false
+  let operandsOnly = false
+  let i = 0
+  while (i < operands.length) {
+    const token = operands[i]
+    i += 1
+    if (token == "") {
+      continue
+    }
+    if (!operandsOnly && token == "--") {
+      operandsOnly = true
+      continue
+    }
+    if (!operandsOnly && token.startsWith("-")) {
+      if (asksForTheList(token)) {
+        listing = true
+      }
+      if (!token.includes("=") && TAG_VALUE_FLAGS.includes(token)) {
+        i += 1
+      }
+      continue
+    }
+    if (!listing) {
+      return false
+    }
+  }
+  return true
+}
+
+function branchOperandsRead(operands: string[]): bool {
+  let listing = false
+  let operandsOnly = false
+  let lastFlag = ""
+  let i = 0
+  while (i < operands.length) {
+    const token = operands[i]
+    i += 1
+    if (token == "") {
+      continue
+    }
+    if (!operandsOnly && token == "--") {
+      operandsOnly = true
+      lastFlag = ""
+      continue
+    }
+    if (!operandsOnly && token.startsWith("-")) {
+      if (asksForTheList(token)) {
+        listing = true
+      }
+      const name = token.split("=")[0]
+      lastFlag = name
+      if (!token.includes("=") && BRANCH_VALUE_FLAGS.includes(name)) {
+        i += 1
+      }
+      continue
+    }
+    if (!listing && !BRANCH_FILTER_FLAGS.includes(lastFlag)) {
+      return false
+    }
+  }
+  return true
+}
+
+function reflogOperandsRead(operands: string[]): bool {
+  for (const token of operands) {
+    if (token == "" || token.startsWith("-")) {
+      continue
+    }
+    return token != "expire" && token != "delete" && token != "exists"
+  }
+  return true
+}
+
+function remoteShowOperandsRead(operands: string[]): bool {
+  const names = operands.filter(token => token != "" && token != "-n")
+  return names.length == 1 && regex.test(REMOTE_NAME, names[0])
+}
+
+function remoteOperandsRead(operands: string[]): bool {
+  return operands.every(token => token == "" || token == "-v" || token == "--verbose")
+}
+
+function lsRemoteOperandsRead(operands: string[]): bool {
+  return operands.every(token => token.startsWith("-") || !(token.includes("://") || token.includes("@") || token.includes(":") || token.includes("\$")))
+}
+
+function psOperandsRead(operands: string[]): bool {
+  return !operands.some(token => !token.startsWith("-") && regex.test(LETTERS_ONLY, token) && token.includes("e"))
+}
+
+function dateOperandsRead(operands: string[]): bool {
+  let i = 0
+  while (i < operands.length) {
+    const token = operands[i]
+    i += 1
+    if (token.startsWith("--") && token.includes("=")) {
+      continue
+    }
+    if (DATE_VALUE_FLAGS.includes(token)) {
+      i += 1
+      continue
+    }
+    if (token.startsWith("-")) {
+      continue
+    }
+    if (!token.startsWith("+")) {
+      return false
+    }
+  }
+  return true
+}
+
+function lsofOperandsRead(operands: string[]): bool {
+  return !operands.some(token => token.startsWith("+m"))
+}
+
+function tputOperandsRead(operands: string[]): bool {
+  let optionsEnded = false
+  let i = 0
+  while (i < operands.length) {
+    const token = operands[i]
+    i += 1
+    if (!optionsEnded && token == "--") {
+      optionsEnded = true
+      continue
+    }
+    if (!optionsEnded && token == "-T") {
+      i += 1
+      continue
+    }
+    if (!optionsEnded && regex.test(TPUT_SCREEN_FLAG, token)) {
+      return false
+    }
+    if ((optionsEnded || !token.startsWith("-")) && TPUT_WRITING_CAPABILITIES.includes(token)) {
+      return false
+    }
+  }
+  return true
+}
+
+function pyrightOperandsRead(operands: string[]): bool {
+  return !operands.some(token => token == "--watch" || token == "-w")
+}
+
+function xargsOperandsRead(operands: string[]): bool {
+  let argFile = false
+  let i = 0
+  while (i < operands.length) {
+    const token = operands[i]
+    if (token == "") {
+      i += 1
+      continue
+    }
+    if (token == "--") {
+      i += 1
+      break
+    }
+    if (!token.startsWith("-")) {
+      break
+    }
+    const name = token.includes("=") ? token.slice(0, token.indexOf("=")) : token
+    if (name == "-a" || name == "--arg-file") {
+      argFile = true
+    }
+    i += XARGS_VALUE_FLAGS.includes(name) && !token.includes("=") ? 2 : 1
+  }
+  return i >= operands.length || argFile || !XARGS_READING_TARGETS.includes(operands[i])
+}
+
+function operandsRead(kind: string, operands: string[], text: string): bool uses random {
+  switch (kind) {
+    case "tag":
+      return tagOperandsRead(operands)
+    case "branch":
+      return branchOperandsRead(operands)
+    case "reflog":
+      return reflogOperandsRead(operands)
+    case "remoteShow":
+      return remoteShowOperandsRead(operands)
+    case "remote":
+      return remoteOperandsRead(operands)
+    case "lsRemote":
+      return lsRemoteOperandsRead(operands)
+    case "ps":
+      return psOperandsRead(operands)
+    case "date":
+      return dateOperandsRead(operands)
+    case "lsof":
+      return lsofOperandsRead(operands)
+    case "tput":
+      return tputOperandsRead(operands)
+    case "pyright":
+      return pyrightOperandsRead(operands)
+    case "xargs":
+      return xargsOperandsRead(operands)
+    case "sed":
+      return sedValidation.sedCommandIsAllowedByAllowlist(text, false)
+  }
+  return true
+}
+
+function plainOperands(text: string): bool {
+  const word = regex.split(SPACE_RUNS, text)[0]
+  return !regex.test(PLAIN_OPERANDS, text.slice(word.length))
+}
+
+function startsWithWord(text: string, word: string): bool {
+  return text == word || text.startsWith(`${word} `)
+}
+
+function echoForm(text: string): bool {
+  if (!startsWithWord(text, "echo")) {
+    return false
+  }
+  let rest = regex.replace(ECHO_TRAILER, text.slice(4).trim(), "")
+  while (rest.length > 0) {
+    const found = regex.find(ECHO_ARGUMENT, rest, 0)
+    if (found == null) {
+      return false
+    }
+    rest = rest.slice(found.end)
+  }
+  return true
+}
+
+function jqForm(text: string): bool {
+  if (!startsWithWord(text, "jq") || regex.test(JQ_FILE_FLAG, text)) {
+    return false
+  }
+  if (regex.test(JQ_ENV, text) || text.includes("\$ENV")) {
+    return false
+  }
+  return !text.includes("`")
+}
+
+function lsForm(text: string): bool {
+  return startsWithWord(text, "ls") && !regex.test(PLAIN_OPERANDS, text.slice(2))
+}
+
+function findForm(text: string): bool {
+  if (!startsWithWord(text, "find") || regex.test(FIND_ACTION, text)) {
+    return false
+  }
+  return !regex.test(PLAIN_OPERANDS, regex.replace(ESCAPED_PAREN, text, ""))
+}
+
+function fitsForm(rule: ReadOnlyRule, text: string): bool {
+  switch (rule.form) {
+    case "plain":
+      return plainOperands(text)
+    case "exactly":
+      return rule.forms.includes(text)
+    case "matching":
+      return rule.pattern != null && regex.test(rule.pattern, text)
+    case "echo":
+      return echoForm(text)
+    case "jq":
+      return jqForm(text)
+    case "ls":
+      return lsForm(text)
+    case "find":
+      return findForm(text)
+  }
+  return false
+}
+
+function flagTable(spec: string): Map<string, string> {
+  let table: Map<string, string> = new Map()
+  for (const entry of spec.split(" ")) {
+    if (entry == "") {
+      continue
+    }
+    const colon = entry.indexOf(":", 1)
+    if (colon == -1) {
+      table.set(entry, "none")
+    } else {
+      table.set(entry.slice(0, colon), entry.slice(colon + 1))
+    }
+  }
+  return table
+}
+
+function rule(words: string[]): ReadOnlyRule {
+  return { words, attachedNumbers: false, countShorthand: false, dashDashIsAnOperand: false, descendingSort: false, flags: null, form: "", forms: [], pattern: null, noNewline: false, readsOnly: "", targets: null, unixOnly: false, unlisted: false, whole: null }
+}
+
+function walked(words: string, spec: string): ReadOnlyRule {
+  return { ...rule(words.split(" ")), flags: flagTable(spec) }
+}
+
+function git(words: string, spec: string): ReadOnlyRule {
+  return { ...walked(`git ${words}`, spec), countShorthand: true, descendingSort: true }
+}
+
+function formed(word: string, form: string): ReadOnlyRule {
+  return { ...rule([word]), form }
+}
+
+function exactly(word: string, forms: string[]): ReadOnlyRule {
+  return { ...rule([word]), form: "exactly", forms }
+}
+
+function matching(word: string, pattern: regex.Regex): ReadOnlyRule {
+  return { ...rule([word]), form: "matching", pattern }
+}
+
+function readOnlyRules(): ReadOnlyRule[] {
+  const stat = "--stat --numstat --shortstat --name-only --name-status"
+  const colour = "--color --no-color"
+  const patch = "--patch -p --no-patch --no-ext-diff --no-textconv -s"
+  const logDisplay = "--oneline --graph --decorate --no-decorate --date:string --relative-date"
+  const refSelection = "--all --branches --tags --remotes"
+  const dateFilter = "--since:string --after:string --until:string --before:string"
+  const count = "--max-count:number -n:number"
+  const authorFilter = "--author:string --committer:string --grep:string"
+  const fd = "-H --hidden -I --no-ignore -t:string --type:string -e:string --extension:string -d:number --max-depth:number -p --full-path -g --glob -a --absolute-path -c:string --color:string -s --case-sensitive -i --ignore-case -0 --print0"
+  const checksum = "-b -c -t --tag"
+  const binary = product.binaryName()
+  let rules: ReadOnlyRule[] = [
+    { ...walked("xargs", "-I:char -E:EOF -n:number -P:number -0 --null -a:string --arg-file:string -d:string --delimiter:string -L:number -p --interactive -r --no-run-if-empty -t --verbose"), targets: ["echo", "printf", "wc", "grep", "head", "tail"], readsOnly: "xargs", unixOnly: true },
+    git("diff", `${stat} ${colour} --dirstat --summary --patch-with-stat --word-diff --word-diff-regex:string --color-words --no-renames --no-ext-diff --no-textconv --check --ws-error-highlight:string --full-index --binary --abbrev:number --break-rewrites --find-renames --find-copies --find-copies-harder --irreversible-delete --diff-algorithm:string --histogram --patience --minimal --ignore-space-at-eol --ignore-space-change --ignore-all-space --ignore-blank-lines --inter-hunk-context:number --function-context --exit-code --quiet --cached --staged --pickaxe-regex --pickaxe-all --no-index --relative:string --diff-filter:string -p -u -s -M -C -B -D -l -R -S:string -G:string -O:string`),
+    git("log", `${logDisplay} ${refSelection} ${dateFilter} ${count} ${stat} ${colour} ${patch} ${authorFilter} --abbrev-commit --full-history --dense --sparse --simplify-merges --ancestry-path --source --first-parent --merges --no-merges --reverse --walk-reflogs --skip:number --max-age:number --min-age:number --no-min-parents --no-max-parents --follow --no-walk --left-right --cherry-mark --cherry-pick --boundary --topo-order --date-order --author-date-order --pretty:string --format:string --diff-filter:string -S:string -G:string --pickaxe-regex --pickaxe-all`),
+    git("show", `${logDisplay} ${stat} ${colour} ${patch} --abbrev-commit --word-diff --word-diff-regex:string --color-words --pretty:string --format:string --first-parent --raw --diff-filter:string -m --quiet`),
+    git("shortlog", `${refSelection} ${dateFilter} -s --summary -n --numbered -e --email -c --committer --group:string --format:string --no-merges --author:string`),
+    { ...git("reflog", `${logDisplay} ${refSelection} ${dateFilter} ${count} ${authorFilter}`), readsOnly: "reflog" },
+    git("stash list", `${logDisplay} ${refSelection} ${count}`),
+    { ...git("ls-remote", "--branches -b --tags -t --heads -h --refs --quiet -q --exit-code --get-url --symref --sort:string"), readsOnly: "lsRemote" },
+    git("status", "--short -s --branch -b --porcelain --long --verbose -v --untracked-files:string -u:string --ignored --ignore-submodules:string --column --no-column --ahead-behind --no-ahead-behind --renames --no-renames --find-renames:string -M:string"),
+    git("blame", `${colour} -L:string --porcelain -p --line-porcelain --incremental --root --show-stats --show-name --show-number -n --show-email -e -f --date:string -w --ignore-rev:string --ignore-revs-file:string -M -C --score-debug --abbrev:number -s -l -t`),
+    git("ls-files", "--cached -c --deleted -d --modified -m --others -o --ignored -i --stage -s --killed -k --unmerged -u --directory --no-empty-directory --eol --full-name --abbrev:number --debug -z -t -v -f --exclude:string -x:string --exclude-from:string -X:string --exclude-per-directory:string --exclude-standard --error-unmatch --recurse-submodules"),
+    git("config --get", "--local --global --system --worktree --default:string --type:string --bool --int --bool-or-int --path --expiry-date -z --null --name-only --show-origin --show-scope"),
+    { ...git("remote show", "-n"), readsOnly: "remoteShow" },
+    { ...git("remote", "-v --verbose"), readsOnly: "remote" },
+    git("merge-base", "--is-ancestor --fork-point --octopus --independent --all"),
+    git("rev-parse", "--verify --short:string --abbrev-ref --symbolic --symbolic-full-name --show-toplevel --show-cdup --show-prefix --git-dir --git-common-dir --absolute-git-dir --show-superproject-working-tree --is-inside-work-tree --is-inside-git-dir --is-bare-repository --is-shallow-repository --is-shallow-update --path-prefix"),
+    git("rev-list", `${refSelection} ${dateFilter} ${count} ${authorFilter} --count --reverse --first-parent --ancestry-path --merges --no-merges --min-parents:number --max-parents:number --no-min-parents --no-max-parents --skip:number --max-age:number --min-age:number --walk-reflogs --oneline --abbrev-commit --pretty:string --format:string --abbrev:number --full-history --dense --sparse --source --graph`),
+    git("describe", "--tags --match:string --exclude:string --long --abbrev:number --always --contains --first-match --exact-match --candidates:number --dirty --broken"),
+    git("cat-file", "-t -s -p -e --batch-check --allow-undetermined-type"),
+    git("for-each-ref", "--format:string --sort:string --count:number --contains:string --no-contains:string --merged:string --no-merged:string --points-at:string"),
+    git("grep", "-e:string -E --extended-regexp -G --basic-regexp -F --fixed-strings -P --perl-regexp -i --ignore-case -v --invert-match -w --word-regexp -n --line-number -c --count -l --files-with-matches -L --files-without-match -h -H --heading --break --full-name --color --no-color -o --only-matching -A:number --after-context:number -B:number --before-context:number -C:number --context:number --and --or --not --max-depth:number --untracked --no-index --recurse-submodules --cached --threads:number -q --quiet"),
+    git("stash show", `${stat} ${colour} ${patch} --word-diff --word-diff-regex:string --diff-filter:string --abbrev:number`),
+    git("worktree list", "--porcelain -v --verbose --expire:string"),
+    { ...git("tag", "-l --list -n:number --contains:string --no-contains:string --merged:string --no-merged:string --sort:string --format:string --points-at:string --column --no-column -i --ignore-case"), readsOnly: "tag" },
+    { ...git("branch", "-l --list -a --all -r --remotes -v -vv --verbose --color --no-color --column --no-column --abbrev:number --no-abbrev --contains:string --no-contains:string --merged --no-merged --points-at:string --sort:string --show-current -i --ignore-case"), readsOnly: "branch" },
+    walked("file", "-b --brief -i --mime --mime-type --mime-encoding -L --dereference -z --uncompress -s --special-files"),
+    { ...walked("sed", "-e:string --expression:string -n --quiet --silent -r -E --regexp-extended --posix -l:number --line-length:number -z --zero-terminated -s --separate -u --unbuffered --debug --help --version"), readsOnly: "sed" },
+    walked("sort", "-b -d -f -g -i -M -h -n -r -R -u -c -C -k:string --key:string -t:string --field-separator:string -z"),
+    walked("man", "-a --all -f --whatis -k --apropos -w --where"),
+    walked("help", "-d -m -s"),
+    walked("netstat", "-a -n -r -l -t -u -p -i -s"),
+    { ...walked("ps", "-e -f -l -u:string -p:string -o:string -a -x -A --sort:string -C:string"), readsOnly: "ps" },
+    { ...walked("base64", "-d --decode -w:number --wrap:number -i --ignore-garbage"), dashDashIsAnOperand: true },
+    { ...walked("grep", "-i -v -n -c -l -L -o -r -R -E -F -w -x -A:number -B:number -C:number -e:string -f:string --include:string --exclude:string --exclude-dir:string --include-dir:string --color:string -H -h --line-buffered"), attachedNumbers: true, noNewline: true },
+    walked("sha256sum", checksum),
+    walked("sha1sum", checksum),
+    walked("md5sum", checksum),
+    walked("tree", "-a -d -f -i -l -L:number -P:string -I:string -C -n -p -s -h -D -t -r --dirsfirst -J"),
+    { ...walked("date", "-u --utc -R --rfc-email -I:string --iso-8601:string -d:string --date:string -r:string --reference:string --rfc-3339:string"), readsOnly: "date" },
+    { ...walked("hostname", "-s --short -d --domain -f --fqdn -i -I -A"), whole: HOSTNAME_WHOLE },
+    walked("info", "-f:string --file:string -n:string --node:string -w --where --subnodes -a"),
+    { ...walked("lsof", "-i:string -n -P -p:string -u:string -c:string -t -a -l -R -F:string"), readsOnly: "lsof" },
+    walked("pgrep", "-l -a -f -n -o -u:string -x -c -d:string"),
+    { ...walked("tput", "-T:string"), readsOnly: "tput" },
+    walked("ss", "-a -l -n -p -t -u -x -s -r -i -e -m -o"),
+    walked("fd", fd),
+    walked("fdfind", fd),
+    { ...walked("pyright", "--outputjson --project:string -p:string --pythonversion:string --pythonplatform:string --typeshedpath:string --venvpath:string --level:string --stats --verbose --version --dependencies --warnings"), dashDashIsAnOperand: true, readsOnly: "pyright" },
+    walked("docker ps", "-a --all -q --quiet -s --size -l --latest -n:number --last:number --no-trunc --format:string -f:string --filter:string"),
+    walked("docker images", "-a --all -q --quiet --digests --no-trunc --format:string -f:string --filter:string --tree"),
+    walked("docker logs", "--follow -f --tail:string -n:string --timestamps -t --since:string --until:string --details"),
+    walked("docker inspect", "--format:string -f:string --type:string --size -s"),
+  ]
+  for (const word of PLAIN_WORDS) {
+    rules.push(formed(word, "plain"))
+  }
+  rules = rules.concat([
+    exactly(binary, [`${binary} -h`, `${binary} --help`]),
+    { ...exactly("node", ["node -v", "node --version"]), unlisted: true },
+    { ...exactly("python", ["python --version"]), unlisted: true },
+    { ...exactly("python3", ["python3 --version"]), unlisted: true },
+    exactly("env", ["env", "env -0"]),
+    matching("printenv", PRINTENV_FORM),
+    exactly("pwd", ["pwd"]),
+    exactly("whoami", ["whoami"]),
+    exactly("alias", ["alias"]),
+    matching("arch", ARCH_FORM),
+    exactly("ip", ["ip addr"]),
+    matching("ifconfig", IFCONFIG_FORM),
+    matching("history", HISTORY_FORM),
+    matching("uniq", UNIQ_FORM),
+    formed("echo", "echo"),
+    formed("jq", "jq"),
+    matching("cd", CD_FORM),
+    formed("ls", "ls"),
+    formed("find", "find"),
+  ])
+  return rules
+}
+
+const READ_ONLY_RULES = readOnlyRules()
+
+function longestRule(): int {
+  let longest = 0
+  for (const one of READ_ONLY_RULES) {
+    if (one.words.length > longest) {
+      longest = one.words.length
+    }
+  }
+  return longest
+}
+
+const LONGEST_RULE = longestRule()
+
+function listedWords(): string[] {
+  let words: string[] = []
+  for (const one of READ_ONLY_RULES) {
+    if (!one.unlisted && !words.includes(one.words[0])) {
+      words.push(one.words[0])
+    }
+  }
+  return words
+}
+
+const LISTED_WORDS = listedWords()
+
+function walkedRuleFor(tokens: string[]): ReadOnlyRule | null {
+  let size = tokens.length < LONGEST_RULE ? tokens.length : LONGEST_RULE
+  while (size > 0) {
+    const key = tokens.slice(0, size).join(" ")
+    for (const one of READ_ONLY_RULES) {
+      if (one.flags != null && one.words.join(" ") == key) {
+        return one
+      }
+    }
+    size -= 1
+  }
+  return null
+}
+
+function formRuleFor(word: string): ReadOnlyRule | null {
+  let found: ReadOnlyRule | null = null
+  for (const one of READ_ONLY_RULES) {
+    if (one.form != "" && one.words[0] == word) {
+      found = one
+    }
+  }
+  return found
+}
+
+function isFlag(token: string): bool {
+  return regex.test(FLAG_HEAD, token)
+}
+
+function fitsValue(kind: string, value: string): bool {
+  switch (kind) {
+    case "number":
+      return regex.test(DIGITS, value)
+    case "string":
+      return true
+    case "char":
+      return value.length == 1
+    case "{}":
+      return value == "{}"
+    case "EOF":
+      return value == "EOF"
+  }
+  return false
+}
+
+function walkFlags(tokens: string[], startIndex: int, walkedRule: ReadOnlyRule): bool {
+  const table: Map<string, string> = walkedRule.flags ?? new Map()
+  let i = startIndex
+  while (i < tokens.length) {
+    const token = tokens[i]
+    i += 1
+    if (token == "") {
+      continue
+    }
+    const flag = isFlag(token)
+    const targets = walkedRule.targets
+    if (targets != null && (!flag || token == "--")) {
+      return targets.includes(token == "--" && i < tokens.length ? tokens[i] : token)
+    }
+    if (token == "--") {
+      if (walkedRule.dashDashIsAnOperand) {
+        continue
+      }
+      return true
+    }
+    if (!flag) {
+      continue
+    }
+    const equal = token.indexOf("=")
+    const name = equal < 0 ? token : token.slice(0, equal)
+    const kind = table.get(name)
+    if (kind == null) {
+      if (walkedRule.countShorthand && regex.test(DASH_DIGITS, token)) {
+        continue
+      }
+      if (token.length <= 2 || token.startsWith("--")) {
+        return false
+      }
+      const first = table.get(token.slice(0, 2))
+      if (walkedRule.attachedNumbers && (first == "number" || first == "string") && regex.test(DIGITS, token.slice(2))) {
+        continue
+      }
+      if (name.slice(1).split("").every(c => table.get(`-${c}`) == "none")) {
+        continue
+      }
+      return false
+    }
+    if (kind == "none") {
+      if (equal >= 0) {
+        return false
+      }
+      continue
+    }
+    let value = ""
+    if (equal < 0) {
+      if (i >= tokens.length) {
+        return false
+      }
+      value = tokens[i]
+      i += 1
+    } else {
+      value = token.slice(equal + 1)
+    }
+    const descending = walkedRule.descendingSort && name == "--sort" && regex.test(DESCENDING_KEY, value)
+    if (!descending && ((equal < 0 && isFlag(value)) || (kind == "string" && value.startsWith("-")))) {
+      return false
+    }
+    if (!fitsValue(kind, value)) {
+      return false
+    }
+  }
+  return true
+}
+
+function externalCommands(command: string): Map<string, ExternalCommandConfig> {
+  let configs: Map<string, ExternalCommandConfig> = new Map()
+  for (const one of READ_ONLY_RULES) {
+    const table = one.flags
+    if (table == null || one.words[0] != command) {
+      continue
+    }
+    configs.set(one.words.join(" "), { safeFlags: table, regex: one.whole, respectsDoubleDash: !one.dashDashIsAnOperand, readsOnly: one.readsOnly })
+  }
+  return configs
+}
+
+const GIT_READ_ONLY_COMMANDS = externalCommands("git")
+const DOCKER_READ_ONLY_COMMANDS = externalCommands("docker")
+
+function validateFlags(tokens: string[], startIndex: int, config: ExternalCommandConfig, commandName: string): bool {
+  return walkFlags(tokens, startIndex, { ...rule([]), flags: config.safeFlags, dashDashIsAnOperand: !config.respectsDoubleDash, countShorthand: commandName == "git", descendingSort: commandName == "git", attachedNumbers: commandName == "grep" })
+}

@@ -349,3 +349,6 @@ src/tools/kit/toolLimits.ts -> mercury/tools/kit/toolLimits.qk
 src/tools/lsp/mercury-ops/moveSymbol.ts -> mercury/tools/lsp/mercury-ops/moveSymbol.qk (NotYet inside: a Rust move waits for tools/lsp/mercury-ops/rustModule)
 src/tools/lsp/mercury-ops/pathRename.ts -> mercury/tools/lsp/mercury-ops/pathRename.qk
 src/tools/lsp/mercury-ops/pathRenameFanOut.ts -> mercury/tools/lsp/mercury-ops/pathRenameFanOut.qk
+src/tools/shell/quotedScripts.ts -> mercury/platform/shell/bash/quotedScripts.qk (a re-export)
+src/tools/shell/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidation.qk (a re-export)
+src/tools/shell/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (a re-export)

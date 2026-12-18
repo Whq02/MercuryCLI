@@ -1,0 +1,286 @@
+const PRINT_MODE_LONG_FLAGS = ["-n", "--quiet", "--silent", "-E", "--regexp-extended", "-r", "-z", "--zero-terminated", "--posix"]
+const PRINT_MODE_SHORT_CHARS = "nErz"
+const SUB_MODE_BASE_LONG_FLAGS = ["-E", "--regexp-extended", "-r", "--posix"]
+const SUB_MODE_WRITE_LONG_FLAGS = ["-E", "--regexp-extended", "-r", "--posix", "-i", "--in-place"]
+const SED_HEAD = regex.compile("^sed\\s", "")
+const EXPRESSION_ASSIGNED = regex.compile("^(?:--expression=|-e=)", "")
+const PRINT_COMMAND = regex.compile("^\\s*(?:\\d+(?:,\\d+)?)?p\\s*\$", "")
+const LETTER_FLAG = regex.compile("^-[a-zA-Z]+\$", "")
+const SUBSTITUTION_FLAGS = regex.compile("^[gpiImM1-9]*\$", "")
+const COUNT_DIGIT = regex.compile("[1-9]", "g")
+const NOT_ASCII = regex.compile("[^\\x01-\\x7f]", "")
+const BRACE_OR_NEWLINE = regex.compile("[{}\\n]", "")
+const COMMENT_MARK = regex.compile("(?:^|[^s])#", "")
+const NEGATION_HEAD = regex.compile("^[!,]", "")
+const ADDRESS_NEGATION = regex.compile("[\\/\\d\$]!", "")
+const STEP_ADDRESS = regex.compile("[\\d,\$]\\s*~\\s*\\d", "")
+const RELATIVE_ADDRESS = regex.compile(",\\s*[+-]", "")
+const ESCAPED_DELIMITER_HEAD = regex.compile("^s\\\\", "")
+const ESCAPED_ODD_DELIMITER = regex.compile("\\\\[|#%@]", "")
+const ESCAPED_SLASH_WRITE = regex.compile("\\\\\\/\\s*[wW]", "")
+const SPACED_WRITE_FLAG = regex.compile("\\/[^/\\n]*\\/\\s+[wWeE]", "")
+const TRAILING_WRITE = regex.compile("[wWeE]\$", "")
+const TRANSLITERATE = regex.compile("^y", "")
+const WRITE_LETTER = regex.compile("[wWeE]", "")
+const DANGEROUS_COMBINED_FLAGS = regex.compile("\\s-[a-zA-Z]*(?:e[wWe]|w[eE])", "")
+const WRITE_COMMAND_RE = regex.compile("(?:^|(?:\\d+|\\\$|\\/[^/\\n]*\\/[IMim]*|\\d+,\\d+|\\d+,\\\$|\\/[^/\\n]*\\/,\\/[^/\\n]*\\/))\\s*[wW]\\s+\\S", "")
+const EXECUTE_COMMAND_RE = regex.compile("^e|(?:\\d+|\\\$|\\/[^/\\n]*\\/[IMim]*|\\d+,\\d+|\\d+,\\\$|\\/[^/\\n]*\\/,\\/[^/\\n]*\\/)\\s*e(?![a-zA-Z])", "")
+const SUBSTITUTION_WRITE_FLAG_RE = regex.compile("s([^\\\\\\n])(?:\\\\.|(?!\\1)[^\\\\\\n])*\\1(?:\\\\.|(?!\\1)[^\\\\\\n])*\\1[gpiImM0-9]*[wWeE]", "")
+const SPACE_RUNS = regex.compile("\\s+", "")
+
+type SedWords = { success: bool, tokens: string[] }
+
+function sedWords(command: string): SedWords uses random {
+  const parsed = bashAst.preparedSecurityParse(command)
+  if (parsed.kind != "simple" || parsed.commands.length != 1) {
+    return { success: false, tokens: [] }
+  }
+  const simple = parsed.commands[0]
+  if (simple.argv.length == 0 || simple.argv[0] != "sed" || simple.envVars.length > 0) {
+    return { success: false, tokens: [] }
+  }
+  return { success: true, tokens: simple.argv.slice(1) }
+}
+
+function hasFileArgs(command: string): bool uses random {
+  if (!regex.test(SED_HEAD, command)) {
+    return false
+  }
+  const parse = sedWords(command)
+  if (!parse.success) {
+    return true
+  }
+  const tokens = parse.tokens
+  let expressionFlagSeen = false
+  let nonFlagCount = 0
+  let i = 0
+  while (i < tokens.length) {
+    const token = tokens[i]
+    if (token == "-e" || token == "--expression") {
+      if (i + 1 < tokens.length) {
+        i += 1
+        expressionFlagSeen = true
+      }
+      i += 1
+      continue
+    }
+    if (regex.test(EXPRESSION_ASSIGNED, token)) {
+      expressionFlagSeen = true
+      i += 1
+      continue
+    }
+    if (token.startsWith("-")) {
+      i += 1
+      continue
+    }
+    if (expressionFlagSeen) {
+      return true
+    }
+    nonFlagCount += 1
+    if (nonFlagCount >= 2) {
+      return true
+    }
+    i += 1
+  }
+  return false
+}
+
+function isPrintCommand(cmd: string): bool {
+  return regex.test(PRINT_COMMAND, cmd)
+}
+
+function isAllowedFlag(flag: string, allowedLong: string[], allowedShortChars: string): bool {
+  if (allowedLong.includes(flag)) {
+    return true
+  }
+  if (regex.test(LETTER_FLAG, flag)) {
+    for (let i = 1; i < flag.length; i += 1) {
+      if (!allowedShortChars.includes(flag[i])) {
+        return false
+      }
+    }
+    return true
+  }
+  return false
+}
+
+function isStrictSlashSubstitution(expression: string): bool {
+  const trimmed = expression.trim()
+  if (!trimmed.startsWith("s/") || trimmed.includes(";")) {
+    return false
+  }
+  let slashCount = 0
+  let flagsStart = -1
+  let i = 2
+  while (i < trimmed.length) {
+    if (trimmed[i] == "\\") {
+      i += 2
+      continue
+    }
+    if (trimmed[i] == "/") {
+      slashCount += 1
+      if (slashCount == 2) {
+        flagsStart = i + 1
+        break
+      }
+    }
+    i += 1
+  }
+  if (slashCount != 2 || flagsStart == -1) {
+    return false
+  }
+  const flags = trimmed.slice(flagsStart)
+  if (!regex.test(SUBSTITUTION_FLAGS, flags)) {
+    return false
+  }
+  return regex.all(COUNT_DIGIT, flags).length <= 1
+}
+
+function isWellFormedSubstitutionWithoutWriteFlags(expression: string): bool {
+  if (expression.length < 4 || expression[0] != "s") {
+    return false
+  }
+  const delimiter = expression[1]
+  if (delimiter == "\\" || delimiter == "\n") {
+    return false
+  }
+  let count = 0
+  let flagsStart = -1
+  let i = 1
+  while (i < expression.length) {
+    if (expression[i] == "\\") {
+      i += 2
+      continue
+    }
+    if (expression[i] == delimiter) {
+      count += 1
+      if (count == 3) {
+        flagsStart = i + 1
+        break
+      }
+    }
+    i += 1
+  }
+  if (flagsStart == -1) {
+    return false
+  }
+  return !regex.test(WRITE_LETTER, expression.slice(flagsStart))
+}
+
+function hasDangerousSedExpression(expression: string): bool {
+  if (regex.test(NOT_ASCII, expression) || regex.test(BRACE_OR_NEWLINE, expression) || regex.test(COMMENT_MARK, expression)) {
+    return true
+  }
+  const trimmed = expression.trim()
+  if (regex.test(NEGATION_HEAD, trimmed) || regex.test(ADDRESS_NEGATION, trimmed) || regex.test(STEP_ADDRESS, trimmed) || regex.test(RELATIVE_ADDRESS, trimmed)) {
+    return true
+  }
+  if (regex.test(ESCAPED_DELIMITER_HEAD, trimmed) || regex.test(ESCAPED_ODD_DELIMITER, trimmed) || regex.test(ESCAPED_SLASH_WRITE, trimmed)) {
+    return true
+  }
+  const wellFormedSub = isWellFormedSubstitutionWithoutWriteFlags(trimmed)
+  if (!wellFormedSub && regex.test(SPACED_WRITE_FLAG, trimmed)) {
+    return true
+  }
+  if (trimmed.startsWith("s/") && !isStrictSlashSubstitution(trimmed)) {
+    return true
+  }
+  if (regex.test(TRAILING_WRITE, trimmed) && !wellFormedSub) {
+    return true
+  }
+  if (regex.test(WRITE_COMMAND_RE, trimmed) || regex.test(EXECUTE_COMMAND_RE, trimmed) || regex.test(SUBSTITUTION_WRITE_FLAG_RE, trimmed)) {
+    return true
+  }
+  return regex.test(TRANSLITERATE, trimmed) && regex.test(WRITE_LETTER, trimmed)
+}
+
+function sedCommandIsAllowedByAllowlist(command: string, allowFileWrites: bool): bool uses random {
+  if (!regex.test(SED_HEAD, command)) {
+    return false
+  }
+  if (regex.test(DANGEROUS_COMBINED_FLAGS, command)) {
+    return false
+  }
+  const parsed = sedWords(command)
+  if (!parsed.success) {
+    return false
+  }
+  const tokens = parsed.tokens
+  let flags: string[] = []
+  let expressions: string[] = []
+  let hasExpressionFlag = false
+  let i = 0
+  while (i < tokens.length) {
+    const token = tokens[i]
+    if (token == "-e" || token == "--expression") {
+      if (i + 1 >= tokens.length) {
+        return false
+      }
+      flags.push(token)
+      expressions.push(tokens[i + 1])
+      hasExpressionFlag = true
+      i += 2
+      continue
+    }
+    if (token.startsWith("--expression=")) {
+      flags.push(token)
+      expressions.push(token.slice(13))
+      hasExpressionFlag = true
+      i += 1
+      continue
+    }
+    if (token.startsWith("-e=")) {
+      flags.push(token)
+      expressions.push(token.slice(3))
+      hasExpressionFlag = true
+      i += 1
+      continue
+    }
+    if (token == "--") {
+      if (!hasExpressionFlag && expressions.length == 0 && i + 1 < tokens.length) {
+        expressions.push(tokens[i + 1])
+      }
+      break
+    }
+    if (token.startsWith("-")) {
+      flags.push(token)
+    } else if (!hasExpressionFlag && expressions.length == 0) {
+      expressions.push(token)
+    }
+    i += 1
+  }
+  if (expressions.length == 0 || expressions.some(hasDangerousSedExpression)) {
+    return false
+  }
+  const hasQuietFlag = flags.some(flag => flag == "-n" || flag == "--quiet" || flag == "--silent" || (regex.test(LETTER_FLAG, flag) && flag.includes("n")))
+  if (hasQuietFlag && flags.every(flag => isAllowedFlag(flag, PRINT_MODE_LONG_FLAGS, PRINT_MODE_SHORT_CHARS))) {
+    let pieces: string[] = []
+    for (const expr of expressions) {
+      pieces = pieces.concat(expr.split(";"))
+    }
+    if (pieces.length > 0 && pieces.every(isPrintCommand)) {
+      return true
+    }
+  }
+  if (!allowFileWrites && hasFileArgs(command)) {
+    return false
+  }
+  const allowedSubLong = allowFileWrites ? SUB_MODE_WRITE_LONG_FLAGS : SUB_MODE_BASE_LONG_FLAGS
+  const allowedSubShort = allowFileWrites ? "Eri" : "Er"
+  return expressions.length == 1 && flags.every(flag => isAllowedFlag(flag, allowedSubLong, allowedSubShort)) && isStrictSlashSubstitution(expressions[0])
+}
+
+function checkSedConstraints(command: string, context: permissions.ToolPermissionContext): permissions.PermissionResult uses random {
+  const allowFileWrites = context.mode == "implement"
+  for (const subcommand of bashCommands.splitCommand(command)) {
+    const trimmed = subcommand.trim()
+    const firstToken = regex.split(SPACE_RUNS, trimmed)[0]
+    if (firstToken != "sed") {
+      continue
+    }
+    if (!sedCommandIsAllowedByAllowlist(trimmed, allowFileWrites)) {
+      return { behavior: "ask", message: "This sed command needs approval because it contains potentially dangerous operations.", decisionReason: { type: "other", reason: "The command contains sed operations that require explicit approval, such as write or execute commands." } }
+    }
+  }
+  return { behavior: "passthrough", message: "No sed constraint applies." }
+}

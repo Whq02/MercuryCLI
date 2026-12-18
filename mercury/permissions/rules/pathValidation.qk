@@ -1,0 +1,157 @@
+const GLOB_META_RE = regex.compile("[*?[\\]{}]", "")
+const SLASH_RUNS = regex.compile("\\/+", "g")
+const DOT_HEAD = regex.compile("^\\/[.?]\\/", "")
+const BARE_DRIVE = regex.compile("^[A-Za-z]:\$", "")
+const ROOT_CHILD = regex.compile("^\\/[^/]+\$", "")
+const DRIVE_CHILD = regex.compile("^[A-Za-z]:\\/[^/]+\$", "")
+const DRIVE_PREFIX = regex.compile("^[A-Za-z]:", "")
+
+type FileOperationType = "read" | "write" | "create"
+
+type PathCheckResult = { allowed: bool, decisionReason: permissions.PermissionDecisionReason | null }
+
+type ResolvedPathCheckResult = { allowed: bool, resolvedPath: string, decisionReason: permissions.PermissionDecisionReason | null }
+
+function normalizeRemovalPath(path: string): string {
+  const collapsed = regex.replace(DOT_HEAD, regex.replace(SLASH_RUNS, path.split("\\").join("/"), "/"), "")
+  if (collapsed.length > 1 && collapsed.endsWith("/")) {
+    return collapsed.slice(0, collapsed.length - 1)
+  }
+  return collapsed
+}
+
+function formatDirectoryList(directories: string[]): string {
+  const quoted = directories.map(dir => `'${dir}'`)
+  if (quoted.length <= 5) {
+    return quoted.join(", ")
+  }
+  return `${quoted.slice(0, 5).join(", ")} and ${quoted.length - 5} more`
+}
+
+function expandTilde(path: string): string uses files, shell {
+  const env = hostEnv.hostEnv()
+  const home = env.get("HOME") ?? ""
+  const found = home != "" ? home : (env.get("USERPROFILE") ?? "")
+  if (found == "") {
+    return path
+  }
+  return hostPaths.expandTildeWithHome(path, found)
+}
+
+function isPathAllowed(resolvedPath: string, context: permissions.ToolPermissionContext, operationType: FileOperationType, precomputed: string[] | null): PathCheckResult uses files, shell, random {
+  const pathsToCheck = precomputed ?? filesystem.getResolvedWorkingDirPaths(resolvedPath)
+  const toolType = operationType == "read" ? "read" : "edit"
+  for (const candidate of pathsToCheck) {
+    const denyRule = filesystem.matchingRuleForInput(candidate, context, toolType, "deny")
+    if (denyRule != null) {
+      return { allowed: false, decisionReason: { type: "rule", rule: denyRule } }
+    }
+  }
+  const steering = operationType != "read" && (context.mode == "default" || context.mode == "implement" || context.mode == "flow") && filesystem.isInstructionEstatePath(resolvedPath, context.mode == "flow")
+  if (operationType != "read") {
+    if (!steering && filesystem.checkEditableInternalPath(resolvedPath, null).behavior == "allow") {
+      return { allowed: true, decisionReason: null }
+    }
+    const safety = filesystem.checkPathSafetyForAutoEdit(resolvedPath, pathsToCheck, context)
+    if (!safety.safe) {
+      return { allowed: false, decisionReason: { type: "safetyCheck", reason: safety.message, operatorOnly: safety.operatorOnly } }
+    }
+  }
+  if (filesystem.pathInAllowedWorkingPath(resolvedPath, pathsToCheck)) {
+    if (operationType == "read") {
+      return { allowed: true, decisionReason: null }
+    }
+    if (context.mode == "implement" && !steering) {
+      return { allowed: true, decisionReason: null }
+    }
+  }
+  if (operationType == "read" && filesystem.checkReadableInternalPath(resolvedPath, null).behavior == "allow") {
+    return { allowed: true, decisionReason: null }
+  }
+  if (steering) {
+    const grant = filesystem.instructionEstateGrant(pathsToCheck, context)
+    if (grant != null) {
+      return { allowed: true, decisionReason: { type: "rule", rule: grant } }
+    }
+    if (context.mode == "flow") {
+      return { allowed: false, decisionReason: { type: "safetyCheck", reason: `Permission to write ${resolvedPath} is required: this file steers every later session.`, operatorOnly: true } }
+    }
+    return { allowed: false, decisionReason: null }
+  }
+  for (const candidate of pathsToCheck) {
+    const allowRule = filesystem.matchingRuleForInput(candidate, context, toolType, "allow")
+    if (allowRule != null) {
+      return { allowed: true, decisionReason: { type: "rule", rule: allowRule } }
+    }
+  }
+  return { allowed: false, decisionReason: null }
+}
+
+function isDangerousRemovalPath(resolvedPath: string): bool uses files, shell {
+  const normalized = normalizeRemovalPath(resolvedPath)
+  if (normalized == "*" || normalized.endsWith("/*") || normalized == "/" || regex.test(BARE_DRIVE, normalized) || regex.test(ROOT_CHILD, normalized) || regex.test(DRIVE_CHILD, normalized)) {
+    return true
+  }
+  const home = hostPaths.preferredHomeEnv(hostEnv.hostEnv())
+  return home != "" && hostPaths.samePathCase(normalized, normalizeRemovalPath(home))
+}
+
+function globBaseDirectory(path: string): string uses files {
+  const glob = regex.find(GLOB_META_RE, path, 0)
+  const prefix = path.slice(0, glob == null ? path.length : glob.start)
+  let lastSep = -1
+  for (const sep of regex.all(hostPaths.pathSeparatorRegex(), prefix)) {
+    lastSep = sep.start
+  }
+  if (lastSep == -1) {
+    return "."
+  }
+  if (lastSep == 0) {
+    return "/"
+  }
+  if (lastSep == 2 && regex.test(DRIVE_PREFIX, prefix)) {
+    return prefix.slice(0, 3)
+  }
+  return prefix.slice(0, lastSep)
+}
+
+function checked(resolvedPath: string, check: PathCheckResult): ResolvedPathCheckResult {
+  return { allowed: check.allowed, resolvedPath, decisionReason: check.decisionReason }
+}
+
+function validatePath(path: string, cwd: string, context: permissions.ToolPermissionContext, operationType: FileOperationType): ResolvedPathCheckResult uses files, shell, random {
+  let stripped = path
+  if (stripped.length >= 2 && ((stripped.startsWith("'") && stripped.endsWith("'")) || (stripped.startsWith("\"") && stripped.endsWith("\"")))) {
+    stripped = stripped.slice(1, stripped.length - 1)
+  }
+  const expanded = expandTilde(stripped)
+  const unc = filesystem.checkUncPathPermission(expanded, context, operationType == "read" ? "read" : "edit")
+  if (unc != null) {
+    if (unc.behavior == "allow") {
+      return { allowed: true, resolvedPath: expanded, decisionReason: unc.decisionReason ?? null }
+    }
+    if (unc.behavior == "deny") {
+      return { allowed: false, resolvedPath: expanded, decisionReason: unc.decisionReason ?? null }
+    }
+    const said = unc.decisionReason
+    const reason: permissions.PermissionDecisionReason = said != null && said.type == "safetyCheck" ? said : { type: "safetyCheck", reason: unc.message, operatorOnly: true }
+    return { allowed: false, resolvedPath: expanded, decisionReason: reason }
+  }
+  if (expanded.startsWith("~")) {
+    return { allowed: false, resolvedPath: expanded, decisionReason: { type: "other", reason: "tilde expansion variants require manual approval" } }
+  }
+  if (expanded.includes("\$") || expanded.includes("%") || expanded.startsWith("=")) {
+    return { allowed: false, resolvedPath: expanded, decisionReason: { type: "other", reason: "shell expansion syntax in paths requires manual approval" } }
+  }
+  const style = fsOperations.style()
+  if (regex.test(GLOB_META_RE, expanded)) {
+    if (operationType != "read") {
+      return { allowed: false, resolvedPath: expanded, decisionReason: { type: "other", reason: "glob patterns are not allowed in write operations; specify an exact file path" } }
+    }
+    const target = expanded.includes("..") ? expanded : globBaseDirectory(expanded)
+    const resolvedPath = fsOperations.safeResolvePath(paths.join(style, cwd, target)).resolvedPath
+    return checked(resolvedPath, isPathAllowed(resolvedPath, context, operationType, null))
+  }
+  const resolvedPath = fsOperations.safeResolvePath(paths.join(style, cwd, expanded)).resolvedPath
+  return checked(resolvedPath, isPathAllowed(resolvedPath, context, operationType, null))
+}
