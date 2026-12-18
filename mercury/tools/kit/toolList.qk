@@ -52,4 +52,6 @@ const TOOLS: tool.Tool[] = [
   WebSearchTool.TOOL,
   ProviderSearchTool.TOOL,
   video.TOOL,
+  EnterWorktreeTool.TOOL,
+  ExitWorktreeTool.TOOL,
 ]

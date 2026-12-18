@@ -1,0 +1,112 @@
+const EXIT_WORKTREE_TOOL_NAME = "ExitWorktree"
+
+type Input = { action: "keep" | "remove" | "merge", discard_changes?: bool }
+
+type WorktreeChangeCounts = { uncommittedFiles: int, unmergedCommits: int }
+
+const TOOL: tool.Tool = { name: EXIT_WORKTREE_TOOL_NAME, description: prompts.EXIT_WORKTREE_DESCRIPTION, schema: prompts.EXIT_WORKTREE_SCHEMA, call, deferred: true, searchHint: prompts.EXIT_WORKTREE_SEARCH_HINT, isReadOnly: _ => false }
+
+function countWorktreeChanges(held: session.WorktreeSession): WorktreeChangeCounts | null uses files, shell {
+  const status = worktreeGit.git(["-C", held.worktreePath, "status", "--porcelain"], held.worktreePath)
+  const original = held.originalHeadCommit
+  if (status.code != 0 || original == null || original == "") {
+    return null
+  }
+  const commits = worktreeGit.git(["-C", held.worktreePath, "rev-list", "--count", `${original}..HEAD`], held.worktreePath)
+  if (commits.code != 0) {
+    return null
+  }
+  let uncommittedFiles = 0
+  for (const line of status.stdout.split("\n")) {
+    if (line.trim() != "") {
+      uncommittedFiles += 1
+    }
+  }
+  return { uncommittedFiles, unmergedCommits: parseInt(commits.stdout.trim()) ?? 0 }
+}
+
+function validateInput(input: Input, held: session.WorktreeSession): string uses files, shell {
+  if (input.action == "keep" || input.action == "merge" || input.discard_changes == true) {
+    return ""
+  }
+  const counts = countWorktreeChanges(held)
+  if (counts == null) {
+    return prompts.worktreeUnverified(held.worktreePath)
+  }
+  let parts: string[] = []
+  if (counts.uncommittedFiles > 0) {
+    parts.push(`${counts.uncommittedFiles} uncommitted ${prompts.plural(counts.uncommittedFiles, "file", "files")}`)
+  }
+  if (counts.unmergedCommits > 0) {
+    const branch = held.worktreeBranch
+    parts.push(`${counts.unmergedCommits} unmerged ${prompts.plural(counts.unmergedCommits, "commit", "commits")} ${branch != null && branch != "" ? `on branch ${branch}` : "on the worktree branch"}`)
+  }
+  return parts.length == 0 ? "" : prompts.worktreeHasWork(parts)
+}
+
+function restoreOriginalDirectory(originalCwd: string) uses files, shell {
+  filesCwd.keep(originalCwd)
+  filesCwd.settle("")
+  hooksConfigSnapshot.refreshHooksSnapshot()
+  instructionFiles.clearInstructionFileCaches()
+}
+
+function endTmux(held: session.WorktreeSession) uses files, shell {
+  const name = held.tmuxSessionName
+  if (name != null && name != "") {
+    worktree.runTmuxSync(["kill-session", "-t", name], held.originalCwd, false)
+  }
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const held = session.getCurrentWorktreeSession()
+  if (held == null) {
+    fail tools.Refused { why: prompts.WORKTREE_NO_SESSION }
+  }
+  const invalid = validateInput(input, held)
+  if (invalid != "") {
+    fail tools.Refused { why: invalid }
+  }
+  let out: Map<string, json.Value> = { action: input.action, originalCwd: held.originalCwd, worktreePath: held.worktreePath }
+  const branch = held.worktreeBranch
+  if (branch != null) {
+    out.set("worktreeBranch", branch)
+  }
+  if (input.action == "merge") {
+    fail tools.Refused { why: prompts.browserNotYet("ExitWorktree's merge (crew/fold)") }
+  }
+  let message = ""
+  if (input.action == "keep") {
+    worktree.keepWorktree() catch (e: worktree.WorktreeError) {
+      fail tools.Refused { why: e.message }
+    }
+    restoreOriginalDirectory(held.originalCwd)
+    const tmux = held.tmuxSessionName
+    if (tmux != null) {
+      out.set("tmuxSessionName", tmux)
+    }
+    message = prompts.worktreeKept(held.worktreePath, branch ?? "", held.originalCwd, tmux ?? "")
+  } else {
+    const counts = countWorktreeChanges(held) ?? { uncommittedFiles: 0, unmergedCommits: 0 }
+    endTmux(held)
+    worktree.cleanupWorktree() catch (e: worktree.WorktreeError) {
+      fail tools.Refused { why: e.message }
+    }
+    restoreOriginalDirectory(held.originalCwd)
+    let discarded: string[] = []
+    if (counts.unmergedCommits > 0) {
+      discarded.push(`${counts.unmergedCommits} ${prompts.plural(counts.unmergedCommits, "commit", "commits")}`)
+    }
+    if (counts.uncommittedFiles > 0) {
+      discarded.push(`${counts.uncommittedFiles} uncommitted ${prompts.plural(counts.uncommittedFiles, "file", "files")}`)
+    }
+    out.set("discardedFiles", counts.uncommittedFiles)
+    out.set("discardedCommits", counts.unmergedCommits)
+    message = prompts.worktreeRemoved(held.worktreePath, branch ?? "", discarded, held.originalCwd)
+  }
+  out.set("message", message)
+  return { ...tool.answer(use, message), toolUseResult: out }
+}

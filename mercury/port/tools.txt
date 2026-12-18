@@ -365,3 +365,13 @@ src/tools/document/pdfAdapter.ts -> mercury/tools/kit/pdfText.qk
 src/tools/document/cite.ts -> mercury/tools/document/documentCite.qk
 src/tools/kit/names/document.ts -> mercury/tools/kit/names/namesDocument.qk
 src/tools/kit/meta/document.ts -> mercury/tools/document/DocumentTool.qk (readOnly)
+src/tools/enter-worktree/EnterWorktreeTool.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (the transcript's worktree-state entry waits for sessions/transcripts/sessionStorage.saveWorktreeState)
+src/tools/enter-worktree/call.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
+src/tools/enter-worktree/constants.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
+src/tools/enter-worktree/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/exit-worktree/ExitWorktreeTool.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (NotYet inside: merge waits for crew/fold)
+src/tools/exit-worktree/call.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)
+src/tools/exit-worktree/constants.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)
+src/tools/exit-worktree/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/meta/enterWorktree.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
+src/tools/kit/meta/exitWorktree.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)

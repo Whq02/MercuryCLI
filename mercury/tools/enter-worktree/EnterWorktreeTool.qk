@@ -1,0 +1,43 @@
+const ENTER_WORKTREE_TOOL_NAME = "EnterWorktree"
+
+type Input = { name?: string }
+
+const TOOL: tool.Tool = { name: ENTER_WORKTREE_TOOL_NAME, description: prompts.ENTER_WORKTREE_DESCRIPTION, schema: prompts.ENTER_WORKTREE_SCHEMA, call, deferred: true, searchHint: prompts.ENTER_WORKTREE_SEARCH_HINT, isReadOnly: _ => false }
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const named = input.name
+  if (named != null) {
+    try {
+      worktreeSlug.validateWorktreeSlug(named)
+    } catch (e: worktreeSlug.InvalidSlug) {
+      fail tools.Refused { why: toolErrors.issues(ENTER_WORKTREE_TOOL_NAME, [prompts.toolErrorInvalid("name", e.message)]) }
+    }
+  }
+  const existing = session.getCurrentWorktreeSession()
+  if (existing != null) {
+    fail tools.Refused { why: prompts.worktreeAlreadyEntered(existing.worktreePath) }
+  }
+  const root = git.findCanonicalGitRoot(filesCwd.getCwd(""))
+  let options: worktree.SessionWorktreeOptions = { permission: permissionDoor.toolPermissionContext() }
+  if (root != null) {
+    options.gitRoot = root
+  }
+  const made = worktree.createWorktreeForSession(processState.getSessionId(), named ?? plans.getPlanSlug(), null, options) catch (e: worktree.WorktreeError) {
+    fail tools.Refused { why: e.message }
+  }
+  files.chdir(made.worktreePath)
+  filesCwd.keep(made.worktreePath)
+  filesCwd.settle("")
+  instructionFiles.clearInstructionFileCaches()
+  const message = prompts.worktreeEntered(made.worktreePath, made.worktreeBranch ?? "", made.prepareFailure ?? "")
+  let out: Map<string, json.Value> = { worktreePath: made.worktreePath }
+  const branch = made.worktreeBranch
+  if (branch != null) {
+    out.set("worktreeBranch", branch)
+  }
+  out.set("message", message)
+  return { ...tool.answer(use, message), toolUseResult: out }
+}
