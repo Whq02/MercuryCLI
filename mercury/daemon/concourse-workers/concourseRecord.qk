@@ -56,7 +56,7 @@ type ConcourseWorkerRecordV1 = {
   bornBlankAt?: int,
   resumedAtRestAt?: int,
   birthKey?: string,
-  settingsSnapshot?: json.Value,
+  settingsSnapshot?: startupMenu.SessionEffectiveSettingsSnapshotV1,
   branchName?: string,
   worktreePath?: string,
   workspaceKind?: "git" | "plain-folder",

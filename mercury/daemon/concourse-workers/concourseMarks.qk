@@ -78,3 +78,19 @@ function markConcourseWorkerRespawn(runnerId: string, pid: int, startInstant: st
     screen.error(`[daemon] ${runnerId}: the respawned runner's pid ${pid} was not stamped on its session record, which still names the dead pid: ${e.words}`)
   }
 }
+
+function claimedPidFields(pid: int | null, startInstant: string | null): PidFields uses shell {
+  if (pid == null) {
+    return {}
+  }
+  return pidFieldsOf(pid, startInstant != null && startInstant != "" ? startInstant : ownerWatch.getProcessStartInstant(pid))
+}
+
+function buildTreeFields(): Map<string, string> uses files, shell {
+  let fields: Map<string, string> = new Map()
+  const tree = artifactIdentity.runningBuildTree()
+  if (tree != null) {
+    fields.set("buildTree", tree)
+  }
+  return fields
+}

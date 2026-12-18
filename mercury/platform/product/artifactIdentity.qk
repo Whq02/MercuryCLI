@@ -1,0 +1,89 @@
+type ArtifactIdentity = { version: string, distribution: "packaged-install" | "source-build" | "source-run", buildTree: string | null, buildTime: string | null, target: string | null, entry: string | null }
+
+type Manifest = { buildTree?: string, buildTime?: string, target?: string }
+
+let runningTree: string | null = null
+let treeRead = false
+
+function realEntryPath(entry: string): string uses files {
+  if (entry == "") {
+    return entry
+  }
+  try {
+    return files.realpath(entry)
+  } catch (e: NotFound | Denied) {
+    return entry
+  }
+}
+
+door function heldTree(): string | null {
+  return runningTree
+}
+
+door function treeWasRead(): bool {
+  return treeRead
+}
+
+door function keepTree(tree: string | null) {
+  runningTree = tree
+  treeRead = true
+}
+
+function runningBuildTree(): string | null uses files, shell {
+  if (treeWasRead()) {
+    return heldTree()
+  }
+  const tree = describeArtifactIdentity("", shell.program()).buildTree
+  keepTree(tree)
+  return tree
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function describeArtifactIdentity(version: string, entryPath: string): ArtifactIdentity uses files {
+  const entry = realEntryPath(entryPath)
+  const base: ArtifactIdentity = { version, distribution: "source-run", buildTree: null, buildTime: null, target: null, entry }
+  if (entry == "" || !entry.endsWith(".mjs")) {
+    return base
+  }
+  const folder = paths.dirname("posix", entry)
+  const manifestPath = `${folder}/manifest.json`
+  if (!exists(manifestPath)) {
+    return base
+  }
+  let distribution: "packaged-install" | "source-build" | "source-run" = "packaged-install"
+  if (exists(`${folder}/../build.ts`)) {
+    distribution = "source-build"
+  }
+  try {
+    const m = json.parse<Manifest>(files.read(manifestPath))
+    const tree = m.buildTree
+    return { ...base, distribution, buildTree: tree == null ? null : tree.slice(0, 12), buildTime: m.buildTime, target: m.target }
+  } catch (e: NotFound | Denied | json.BadJson | json.Mismatch) {
+    return { ...base, distribution }
+  }
+}
+
+function artifactIdentityLine(id: ArtifactIdentity): string {
+  let parts: string[] = [`v${id.version}`, id.distribution]
+  const tree = id.buildTree
+  if (tree != null && tree != "") {
+    parts.push(`tree ${tree}`)
+  }
+  const time = id.buildTime
+  if (time != null && time != "") {
+    parts.push(`built ${time}`)
+  }
+  const target = id.target
+  if (target != null && target != "") {
+    parts.push(`target ${target}`)
+  }
+  return parts.join(" \u{b7} ")
+}
