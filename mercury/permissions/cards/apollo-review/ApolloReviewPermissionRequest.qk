@@ -1,0 +1,34 @@
+type ApolloFacts = { summary: string, blockers: string[], specFiles: string[], runNote: string }
+
+const REVIEW_CHROME_ROWS = 6
+const REVIEW_INDENT_COLUMNS = 4
+
+function texts(given: json.Value, key: string): string[] {
+  return wirecore.list(given, key).map(item => item != null && item.kind == "string" ? item.string : "")
+}
+
+function apolloCard(given: json.Value): PermissionRequest.CardFacts {
+  const facts: ApolloFacts = { summary: wirecore.text(given, "summary"), blockers: texts(given, "blockers"), specFiles: texts(given, "specFiles"), runNote: wirecore.text(given, "runNote") }
+  const choices: PermissionRequest.CardChoice[] = [
+    { value: "build", label: "Yes \u{2014} begin the build", outcome: "allow", rules: [], feedback: "accept", input: PermissionRequest.withField(given, "decision", { kind: "string", string: "build" }) },
+    { value: "build-ask-first", label: "Yes \u{2014} but ask me before each edit", outcome: "allow", rules: [], feedback: "", input: PermissionRequest.withField(given, "decision", { kind: "string", string: "build-ask-first" }) },
+    { value: "more-questions", label: "No \u{2014} ask me more questions", outcome: "allow", rules: [], feedback: "reject", placeholder: "what should Mercury still ask about?", input: PermissionRequest.withField(given, "decision", { kind: "string", string: "more-questions" }), noteKey: "refineNote" }
+  ]
+  return { title: "Apollo pre-flight review", body: "", after: "", started: "", lines: [], lead: "", description: "", question: "Begin the prototype build?", prompt: true, choices, apollo: facts }
+}
+
+function body(facts: ApolloFacts, columns: int, termRows: int, expanded: bool): string[] {
+  const parts = [facts.summary, ...facts.specFiles, ...(facts.runNote == "" ? [] : [facts.runNote])]
+  const bounded = consentBodyBudget.boundLines(parts, max(1, consentBodyBudget.consentContentWidth(columns) - REVIEW_INDENT_COLUMNS), expanded ? null : max(1, consentBodyBudget.consentBodyBudget(termRows) - REVIEW_CHROME_ROWS))
+  const shownSpec = bounded.lines.slice(1, 1 + facts.specFiles.length)
+  const shownNote = facts.runNote != "" && bounded.lines.length > 1 + facts.specFiles.length ? bounded.lines[1 + facts.specFiles.length] : ""
+  let rows = toolViewsApolloReview.ApolloReviewCard(useMercuryTokens.tokens(), bounded.lines.length > 0 ? bounded.lines[0] : "", facts.blockers, shownSpec, shownNote, PermissionDialog.contentWidth(columns))
+  if (bounded.hiddenLines > 0) {
+    rows.push(ThemedText.dimColor(`\u{2026} +${bounded.hiddenLines} more line${bounded.hiddenLines == 1 ? "" : "s"} \u{b7} ctrl+f expands`))
+  }
+  if (expanded) {
+    rows.push(ThemedText.dimColor("ctrl+f collapses the preview"))
+  }
+  rows.push("")
+  return rows
+}

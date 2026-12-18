@@ -1,0 +1,60 @@
+function texts(output: json.Value, key: string): string[] {
+  return wirecore.list(output, key).map(item => item != null && item.kind == "string" ? item.string : "")
+}
+
+function wrapped(text: string, width: int): string[] {
+  return wrap.lines(text, max(1, width))
+}
+
+function ApolloReviewCard(tok: mercuryTokens.Tokens, summary: string, blockers: string[], specFiles: string[], runNote: string, width: int): string[] {
+  const room = max(1, width - 2)
+  let inner: string[] = wrapped(color.paint(summary, tok.textSecondary), room)
+  inner.push("")
+  if (blockers.length == 0) {
+    inner = inner.concat(wrapped(color.paint("No blockers \u{2014} the spec is ready to build.", tok.success), room))
+  } else {
+    inner = inner.concat(wrapped(color.paint(blockers.length == 1 ? "1 blocker remains:" : `${blockers.length} blockers remain:`, tok.warning), room))
+    for (const blocker of blockers) {
+      inner = inner.concat(wrapped(color.paint("\u{b7} ", tok.warning) + color.paint(blocker, tok.textSecondary), room))
+    }
+  }
+  if (specFiles.length > 0) {
+    inner.push("")
+    inner = inner.concat(wrapped(color.paint("The spec, in plain language:", tok.textInstruction), room))
+    for (const file of specFiles) {
+      inner = inner.concat(wrapped(color.paint(`  ${FilePathLink.FilePathLink(file, FilePathLink.getDisplayPath(file))}`, tok.textMuted), room))
+    }
+  }
+  if (runNote != "") {
+    inner.push("")
+    inner = inner.concat(wrapped(color.paint("Run it: ", tok.textInstruction) + color.paint(runNote, tok.textSecondary), room))
+  }
+  const head = `${color.paint(glyphs.GLYPH.modeApollo, tok.accent)} ${style.paint(color.paint("Apollo pre-flight review", tok.textPrimary), { ...style.plain(), bold: true })}`
+  return [head, ...inner.map(row => row == "" ? "" : `  ${row}`)]
+}
+
+function SettledLine(tok: mercuryTokens.Tokens, output: json.Value): string {
+  if (texts(output, "blockers").length > 0) {
+    return color.paint("The build waits until the blockers are settled.", tok.textMuted)
+  }
+  const continues = wirecore.at(output, "interviewContinues")
+  if (continues != null && continues.kind == "bool" && continues.bool) {
+    return color.paint("Not yet \u{2014} the interview continues with more questions.", tok.textInstruction)
+  }
+  const title = wirecore.text(output, "buildModeTitle")
+  return color.paint(`Build approved \u{2014} continuing under ${title == "" ? "the build posture" : title}.`, tok.success)
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, width: int): string[] {
+  if (output == null) {
+    return []
+  }
+  const room = max(1, width - 4)
+  const card = ApolloReviewCard(tok, wirecore.text(output, "summary"), texts(output, "blockers"), texts(output, "specFiles"), wirecore.text(output, "runNote"), room)
+  const settled = wrapped(SettledLine(tok, output), room - 2).map(row => `  ${row}`)
+  return MessageResponse.MessageResponse([...card, "", ...settled].join("\n"), width, 0)
+}
+
+function renderToolUseRejectedMessage(): string[] {
+  return [ThemedText.dimColor("Build not started \u{2014} the user held the review.")]
+}

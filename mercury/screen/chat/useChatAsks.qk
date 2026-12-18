@@ -79,14 +79,14 @@ function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses clock {
   return { outcome: "deny", feedback: "" }
 }
 
-function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses files, shell, random, clock {
+function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses files, shell, random, clock, screen {
   const projected = ask.ask
   const shell = PermissionRequest.shellCard(ask.toolName)
   const command = wirecore.text(projected.input, "command")
   const file = shell ? null : FilePermissionDialog.factsForName(ask.toolName, projected.input)
   const known = tools.records([ask.toolName])
   const shellOf = known.length > 0 ? known[0].shellCommandOf : null
-  const card = shell || file != null ? null : PermissionRequest.cardFor(ask.toolName, projected.input, projected.description ?? PermissionRequest.describedFor(ask.toolName, projected.input, known.length > 0 ? known[0].description : ask.toolName), shellOf == null ? null : shellOf(projected.input))
+  const card = shell || file != null ? null : PermissionRequest.cardFor(ask.toolName, projected.input, projected.description ?? PermissionRequest.describedFor(ask.toolName, projected.input, known.length > 0 ? known[0].description : ask.toolName), shellOf == null ? null : shellOf(projected.input), "")
   return {
     id: ask.id,
     source: "session",

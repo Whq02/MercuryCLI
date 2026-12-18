@@ -17,7 +17,7 @@ function seeded(edited: string): State {
 }
 
 function edits(option: Option): bool {
-  return option.placeholder != null
+  return option.placeholder != null && option.feedback == ""
 }
 
 function inInput(s: State, option: Option): bool {
@@ -118,6 +118,10 @@ function press(s: State, options: Option[], key: keys.Key, cancelValue: string, 
 }
 
 function rows(s: State, options: Option[], width: int, t: mercuryTokens.Tokens): string[] {
+  return drawn(s, options, width, t, false)
+}
+
+function drawn(s: State, options: Option[], width: int, t: mercuryTokens.Tokens, labelled: bool): string[] {
   let out: string[] = []
   for (let i = 0; i < options.length; i += 1) {
     const option = options[i]
@@ -135,8 +139,10 @@ function rows(s: State, options: Option[], width: int, t: mercuryTokens.Tokens):
       out.push(focused ? color.ground(glyphs.padTo(drawn, width), t.selectionBand) : drawn)
     } else if (focused && inInput(s, option)) {
       const field = option.feedback == "accept" ? s.accept : s.reject
-      const drawn = BaseTextInput.BaseTextInput(field.text, field.at, max(1, width - mark.length - ordinal.length), 1, option.feedback == "accept" ? ACCEPT_PLACEHOLDER : REJECT_PLACEHOLDER, "", BaseTextInput.OWN_INK, true, null, [], null)
-      out.push(color.ground(glyphs.padTo(color.paint(mark, t.accent) + color.paint(ordinal, t.textMuted) + (drawn.rows.length > 0 ? drawn.rows[0] : ""), width), t.selectionBand))
+      const head = labelled ? color.paint(`${label},`, t.accent) + " " : ""
+      const room = max(1, width - mark.length - ordinal.length - wrap.width(head))
+      const typed = BaseTextInput.BaseTextInput(field.text, field.at, room, 1, labelled ? "" : option.placeholder ?? (option.feedback == "accept" ? ACCEPT_PLACEHOLDER : REJECT_PLACEHOLDER), "", BaseTextInput.OWN_INK, true, null, [], null)
+      out.push(color.ground(glyphs.padTo(color.paint(mark, t.accent) + color.paint(ordinal, t.textMuted) + head + (typed.rows.length > 0 ? typed.rows[0] : ""), width), t.selectionBand))
     } else if (focused) {
       out.push(color.ground(glyphs.padTo(color.paint(mark + ordinal + label, t.accent), width), t.selectionBand))
     } else {
@@ -147,5 +153,5 @@ function rows(s: State, options: Option[], width: int, t: mercuryTokens.Tokens):
 }
 
 function PermissionPrompt(question: string, s: State, options: Option[], width: int, t: mercuryTokens.Tokens): string[] {
-  return [style.paint(question, { ...style.plain(), bold: true }), ...rows(s, options, width, t), "", color.paint(hint(s, options), useMercuryTokens.theme().subtle)]
+  return [style.paint(question, { ...style.plain(), bold: true }), ...drawn(s, options, width, t, true), "", color.paint(hint(s, options), useMercuryTokens.theme().subtle)]
 }
