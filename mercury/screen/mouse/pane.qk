@@ -58,11 +58,16 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
     const quiet: Pane = { top: 0, left: 0, width, height, lead: band.length, items: [], lines: [], rows: home, scroll: 0, hold: null }
     return { rows: [...band, ...home], pane: quiet }
   }
+  const notices = StatusNotices.StatusNotices(state.statusNotices, width, useMercuryTokens.tokens())
   if (state.chrome.cockpit && !realConversation.hasRealConversation(state.history)) {
-    const home = MercuryHome.MercuryHome(state, width, state.columns, state.rows)
+    const home = [...MercuryHome.MercuryHome(state, width, state.columns, state.rows), ...notices]
     rows = [...home, "", ...rows]
     items = [...repeat(-1, home.length + 1), ...items]
     lines = [...repeat(0, home.length + 1), ...lines]
+  } else if (notices.length > 0) {
+    rows = [...notices, ...rows]
+    items = [...repeat(-1, notices.length), ...items]
+    lines = [...repeat(0, notices.length), ...lines]
   }
   const bottom = max(min(room, rows.length), rows.length - scroll)
   const from = max(0, bottom - room)

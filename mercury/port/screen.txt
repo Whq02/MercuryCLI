@@ -1011,3 +1011,5 @@ src/screen/chat/useChatDialogs.tsx -> mercury/screen/chat/useChatDialogs.qk (the
 src/screen/tasks/BackgroundTaskStatus.tsx -> mercury/screen/tasks/BackgroundTaskStatus.qk (the pill counts running background commands, monitors and running crewmates; a finished crewmate leaves it at once, where today's keeps it until its evictAfter; a click opens /runs, and the footer has no keyboard focus to reach it)
 src/screen/tasks/BackgroundTaskStatus.tsx -> mercury/screen/tasks/BackgroundTaskStatus.qk (the pill counts running background commands, monitors and running crewmates; a finished crewmate leaves it at once, where today's keeps it until its evictAfter; a click opens /runs, and the footer has no keyboard focus to reach it)
 src/screen/help/Commands.tsx -> mercury/screen/help/helpCommands.qk (named so beside commands.qk)
+src/screen/status-notices/statusNoticeDefinitions.tsx -> mercury/screen/status-notices/statusNoticeDefinitions.qk (a notice's rows are read once when the window opens, as today's reads its memory files once)
+src/screen/messages/StatusNotices.tsx -> mercury/screen/messages/StatusNotices.qk (drawn above the conversation by screen/mouse/pane.qk)
