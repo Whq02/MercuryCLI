@@ -4,7 +4,7 @@ const COPY_PIECE_BYTES = 1048576
 type Plan = {
   id: string, command: string, output: string, folder: string, effective: int, clamp: string, auto: bool, lifetime: string,
   stopOffered: bool, serviceOffered: bool, sleepOffered: bool, launched: int, seat: string, windows: bool,
-  prepared: shellExec.Prepared | null, budget: outputLimits.OutputBudget, scrubbed: string[]
+  prepared: shellExec.Prepared | null, budget: outputLimits.OutputBudget, scrubbed: string[], web: string
 }
 
 type Seen = { stdout: string, isTail: bool }
@@ -60,7 +60,8 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
     auto: firstCommandWord(input.command, windows) != "sleep", lifetime: seat != "" ? "crewmate" : shellTaskState.lives(),
     stopOffered: offered.includes("TaskStop"), serviceOffered: offered.includes("Service"), sleepOffered: offered.includes("Sleep"),
     launched: clock.now(), seat, windows, prepared,
-    budget: outputLimits.resolveOutputBudget(input.max_output_chars.given ? input.max_output_chars.whole : null), scrubbed
+    budget: outputLimits.resolveOutputBudget(input.max_output_chars.given ? input.max_output_chars.whole : null), scrubbed,
+    web: webContent.shellWebContentNotice(input.command)
   }
   shellTaskState.enrol({
     id, command: input.command, description: input.description == "" ? input.command : input.description, seat, toolUseId,
@@ -90,7 +91,7 @@ function answered(toolUseId: string, out: BashTool.Out, p: Plan): dialog.Part {
 
 function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int): BashTool.Out {
   let out = BashTool.blank()
-  out.stdout = stdout
+  out.stdout = p.web + stdout
   out.backgroundTaskId = p.id
   out.backgroundOutputPath = p.output
   out.backgroundPid = shellTaskState.look(p.id)?.pid ?? 0
@@ -165,12 +166,12 @@ function failure(code: int, text: string, windowed: bool, notice: string, interr
 
 type Kept = { path: string, why: string }
 
-function scratchCopy(source: string, size: int, id: string, redactor: redactSecrets.Redactor): Kept uses files, shell, random {
+function scratchCopy(source: string, size: int, id: string, redactor: redactSecrets.Redactor, prefix: string): Kept uses files, shell, random {
   const destination = paths.join(gitRoot.style(), scratchpad.ensureScratchpadDir(null), `${id}.output`)
   dropped(destination)
   const keep = size > MAX_OUTPUT_BYTES ? MAX_OUTPUT_BYTES : size
   try {
-    files.write(destination, "")
+    files.write(destination, prefix)
     let at = 0
     let carry = ""
     while (at < keep) {
@@ -280,14 +281,14 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   let persistedSize = 0
   let copyNotice = ""
   if (spilled) {
-    const kept = scratchCopy(p.output, size, p.id, redactor)
+    const kept = scratchCopy(p.output, size, p.id, redactor, p.web)
     persistedPath = kept.path
-    persistedSize = size > MAX_OUTPUT_BYTES ? MAX_OUTPUT_BYTES : size
+    persistedSize = (size > MAX_OUTPUT_BYTES ? MAX_OUTPUT_BYTES : size) + p.web.length
     copyNotice = kept.why == "" ? "" : prompts.outputNotKept(kept.why)
-  } else if (read.isError && out.length > cutOutput.ERROR_SPILL_THRESHOLD_CHARS) {
-    const kept = scratchWrite(out, p.id)
+  } else if (read.isError && !interrupted && p.web.length + out.length > cutOutput.ERROR_SPILL_THRESHOLD_CHARS) {
+    const kept = scratchWrite(p.web + out, p.id)
     persistedPath = kept.path
-    persistedSize = out.length
+    persistedSize = p.web.length + out.length
     copyNotice = kept.why == "" ? "" : prompts.errorOutputNotKept(kept.why)
   }
   dropped(p.output)
@@ -304,11 +305,11 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
       o.path = persistedPath
       thrown = prompts.fullOutputSaved(persistedPath, cutOutput.readFileCall(persistedPath, { bytes: persistedSize }), cutOutput.cut(out, o).text)
     }
-    const text = [thrown, clause, copyNotice].filter(part => part != "").join("\n")
+    const text = [p.web + thrown, clause, copyNotice].filter(part => part != "").join("\n")
     return { ...dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice, interrupted), true), toolUseResult: BashTool.failedValue(code, text, interrupted) }
   }
   let result = BashTool.blank()
-  result.stdout = shellOutput.formatOutput(shellOutput.stripEmptyLines(out), spilled, p.budget.effective)
+  result.stdout = p.web + shellOutput.formatOutput(shellOutput.stripEmptyLines(out), spilled, p.budget.effective)
   result.code = code
   result.interrupted = interrupted
   result.returnCodeInterpretation = read.message

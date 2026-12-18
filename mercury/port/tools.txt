@@ -613,3 +613,4 @@ src/tools/lsp/workspace/affected.ts -> mercury/tools/lsp/workspace/affected.qk
 src/tools/lsp/workspace/evidence.ts -> mercury/tools/lsp/workspace/impactEvidence.qk (what is kept lives in the language-server actor's world)
 src/tools/lsp/workspace/semantic.ts -> mercury/tools/lsp/workspace/semanticReach.qk (the dependent-program reads through mercury/projectUses wait on the built-in TypeScript server, held)
 src/tools/lsp/workspace/impact.ts -> mercury/tools/lsp/workspace/workspaceImpact.qk
+src/tools/shell/webContent.ts -> mercury/tools/shell/webContent.qk
