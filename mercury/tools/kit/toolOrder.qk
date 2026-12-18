@@ -70,10 +70,10 @@ const ORDER = [
   "Correct",
   "Journal",
   "PowerShell",
-  "ListMcpResources",
-  "ReadMcpResource",
   "ToolSearch",
   "Document",
+  "ListMcpResources",
+  "ReadMcpResource",
 ]
 
 function rank(name: string): int {
