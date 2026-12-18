@@ -211,9 +211,11 @@ function waited(callId: string, done: crew.Launch): dialog.Part uses files, shel
       const kept = agent == null ? "" : crewWorktreeReminder.crewWorktreeResultLine(agent.worktreePath, agent.worktreeBranch, clock.now())
       return crewmateResultBlock.finishedPart(callId, { kept, status: outcome.status == "completed" ? "completed" : "failed", oneShot: agent != null && crewmate.ONE_SHOT_BUILTIN_AGENT_TYPES.includes(agent.agentType), agentId: done.agentId, prompt: done.prompt, content: outcome.report, error: outcome.status == "stopped" ? (outcome.stopReason == "" ? prompts.STOPPED_WORD : outcome.stopReason) : outcome.error, totalTokens: outcome.tokens, contextTokens: outcome.context, toolUses: outcome.toolUses, durationMs: outcome.durationMs, envelope: outcome.envelope, envelopeWhole: outcome.envelopeWhole, structuredBlock: outcome.structuredBlock, lastCalls: outcome.lastCalls })
     }
-    if (chat.stopped() && crew.background(done.agentId)) {
-      const name = crew.seatOf(done.agentId)
-      const launched: crewmateResultBlock.Launched = { agentId: done.agentId, agentName: name, modelNote: done.text, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "turn-interrupted" }
+    const name = crew.seatOf(done.agentId)
+    const waiting = crew.agentNamed(name)
+    const handed = waiting != null && !waiting.foreground
+    if (handed || chat.stopped() && crew.background(done.agentId)) {
+      const launched: crewmateResultBlock.Launched = { agentId: done.agentId, agentName: name, modelNote: done.text, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: handed ? waiting?.handoverReason ?? "backgrounded" : "turn-interrupted" }
       const agent = crew.agentNamed(name)
       return { kind: "result", id: callId, text: crewmateResultBlock.launchedBlock(launched), failed: false, toolUseResult: crewmateResultBlock.launchedOutput(launched, agent == null ? "" : agent.description, done.prompt) }
     }

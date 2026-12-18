@@ -217,3 +217,4 @@ src/daemon/runner/projectQuery.ts -> mercury/daemon/runner/projectQuery.qk (NotY
 src/daemon/runner-link/warmRunner.ts -> mercury/daemon/runner-link/warmRunner.qk (a second ensure for a folder waits for the first to end, then runs, where today's queues one trailing ensure)
 src/daemon/concourse-workers/admitWarm.ts -> mercury/daemon/concourse-workers/admitWarm.qk (warmSeatAnswer folded into admit.qk; the re-warm runs three seconds after the claim, without the first-line ear)
 src/daemon/runner/boot/armWarm.ts -> mercury/daemon/runner/claimSession.qk (folded: a warm runner waits for its claim)
+src/daemon/runner/sendNow.ts -> mercury/daemon/runner/sendNow.qk

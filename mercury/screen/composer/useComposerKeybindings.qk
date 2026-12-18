@@ -38,7 +38,10 @@ function popStash(c: useComposerState.Composer): useComposerState.Composer {
   return { ...c, stash: null, input: { ...c.input, text: pocket.text, at: min(pocket.cursorOffset, pocket.text.length), goal: -1 }, pastedContents: pocket.pastedContents, mode: pocket.mode }
 }
 
-function handleStash(c: useComposerState.Composer): composer.Pressed {
+function handleStash(c: useComposerState.Composer, facts: useComposerState.Facts): composer.Pressed {
+  if (sendNowChord.pressSendNow(facts.sendNow, facts.now)) {
+    return { composer: c, act: "sendNow", text: "" }
+  }
   if (c.input.text.trim() != "") {
     const stashed = stashDraft(c)
     if (c.hasUsedStash) {

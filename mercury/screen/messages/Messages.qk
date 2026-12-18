@@ -7,7 +7,7 @@ type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", tex
 
 type Row =
   | { kind: "prompt", at: int | null, text: string, drained?: bool }
-  | { kind: "queued", text: string }
+  | { kind: "queued", text: string, hint: bool }
   | { kind: "cut", why: string }
   | { kind: "fold", text: string, landing: int }
   | { kind: "thinking", texts: string[], signed: bool, redacted: bool, live: bool, seq: int }
@@ -182,8 +182,8 @@ function rows(state: AppStateStore.AppState): Row[] {
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
   }
-  for (const text of state.queued) {
-    list.push({ kind: "queued", text })
+  for (let i = 0; i < state.queued.length; i += 1) {
+    list.push({ kind: "queued", text: state.queued[i], hint: i + 1 == state.queued.length })
   }
   return list
 }
@@ -819,6 +819,9 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false }, user, state.crewmatePlate), row.text, width)
     case "queued":
       body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: null, agent: false, queued: true }, user, state.crewmatePlate), row.text, width)
+      if (row.hint) {
+        under = [color.paint(KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("chat:sendQueuedNow", "Chat", "ctrl+x ctrl+s", state.system), "sends now", false), theme.inactive)]
+      }
     case "cut":
       body = MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(row.why), width, 1)
     case "fold":

@@ -26,6 +26,7 @@ const ACTION_GRAPH: ActionMeta[] = [
   { action: "chat:newline", description: "Insert a newline in the composer", contexts: ["Chat"], rebindOnly: "the editor already inserts newlines via shift+enter/backslash-enter; bind a chord if your terminal delivers neither" },
   { action: "chat:undo", description: "Undo the last composer edit", contexts: ["Chat"], rebindOnly: "" },
   { action: "chat:redo", description: "Redo the undone composer edit", contexts: ["Chat"], rebindOnly: "" },
+  { action: "chat:sendQueuedNow", description: "Send the queued messages now", contexts: ["Chat"], rebindOnly: "" },
   { action: "chat:externalEditor", description: "Edit the draft in your external editor", contexts: ["Chat", "Confirmation"], rebindOnly: "" },
   { action: "chat:stash", description: "Stash the current draft", contexts: ["Chat"], rebindOnly: "" },
   { action: "chat:imagePaste", description: "Paste an image from the clipboard", contexts: ["Chat"], rebindOnly: "" },

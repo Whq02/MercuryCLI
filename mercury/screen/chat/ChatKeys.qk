@@ -23,6 +23,9 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
     if (s.state.busy && !forward.startsWith("/") && !useComposerSubmit.sessionLine(forward)) {
       commandQueue.enqueue({ value: forward, mode: "prompt", pastedContents }, s.state.now)
       s.state.queued.push(forward)
+      if (!commandQueue.queuedWordsWaitForTurnEnd()) {
+        crew.handOverForegroundCrewmatesToQueuedMessage()
+      }
     } else {
       s.lines.push({ text: forward, pastedContents })
     }
@@ -249,6 +252,8 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
         s.editing = pressed.text
       case "stashed":
         s.stashed = true
+      case "sendNow":
+        sendNow.sendQueuedWordsNow()
       case "clipboardImage":
         s.imaging = { kind: "chord", text: "" }
       case "clipboardPaste":
