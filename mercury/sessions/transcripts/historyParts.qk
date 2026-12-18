@@ -9,10 +9,13 @@ type HistoryIndexRow = { id: string, uuid: string | null, offset: int, length: i
 
 failure InvalidHistory { path: string }
 
+function sessionFolderName(name: string): string {
+  return name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : `${name}.session`
+}
+
 function historyPartDir(file: string): string uses files {
   const style = filesPath.style()
-  const name = paths.basename(style, file)
-  return paths.join(style, paths.join(style, paths.dirname(style, file), name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name), "history")
+  return paths.join(style, paths.join(style, paths.dirname(style, file), sessionFolderName(paths.basename(style, file))), "history")
 }
 
 function sealedFile(file: string, end: int): string uses files {
@@ -197,8 +200,7 @@ function ownedHistoryParts(file: string): OwnedHistory | null uses files fails H
     files.NotFound => return null
     e => fail e
   }
-  const name = paths.basename(style, file)
-  const expected = paths.join(style, paths.join(style, files.realpath(paths.dirname(style, file)), name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name), "history")
+  const expected = paths.join(style, paths.join(style, files.realpath(paths.dirname(style, file)), sessionFolderName(paths.basename(style, file))), "history")
   if (files.realpath(dir) != expected) {
     fail HistoryChanged { path: dir }
   }
