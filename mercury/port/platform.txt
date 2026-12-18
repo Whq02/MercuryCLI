@@ -373,3 +373,5 @@ src/platform/substrate/splashBeside.ts -> not needed: no splash process plays be
 src/platform/substrate/launcherFrame.ts -> not needed: no launcher paints a saved frame before the binary starts; the binary is the command
 src/platform/substrate/groupCommit.ts -> not needed: it batches the writes made in one turn of node's event loop; here each write takes its lock, reads, applies and publishes in the call that makes it
 src/platform/substrate/serialGeneration.ts -> not needed: it coalesces async commits on node's event loop; here a commit runs whole in the call that makes it
+src/platform/update-channel/quietUpdateNotice.ts -> mercury/platform/update-channel/quietUpdateNotice.qk (the chat's notice leaving when another process installs the release waits for a files watch; the silent check is held by the channel's own request limits, not a 20 s ceiling of its own; a profile's shared versions folder waits on profiles)
+src/platform/update-channel/nixInstallRoot.ts -> not needed: it recognises today's node bundle in a nix store, and ours ships no nix package

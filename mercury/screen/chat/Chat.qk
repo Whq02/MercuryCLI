@@ -81,6 +81,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   follow()
   index()
   hint()
+  quietUpdateNotice.scheduleQuietUpdateNotice()
   recents(focusedConnector.conversationIdHere())
   KeybindingProviderSetup.KeybindingSetup()
   chat.boarded(crew.boardLines())

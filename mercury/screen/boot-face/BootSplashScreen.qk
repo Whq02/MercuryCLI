@@ -38,6 +38,8 @@ type Face = {
   loginsBack: bool,
   picker: DefaultPicker.DefaultPick | null,
   pickerZones: click.Zone[],
+  updateLine: string | null,
+  updateAt: int,
   overChat: bool,
   chatBoot: bool,
   plainWhy: string,
@@ -63,7 +65,7 @@ function compactOf(columns: int, rows: int): bool {
 }
 
 function composed(f: Face, core: splashCore.Core, columns: int, rows: int, selected: int, glow: splashCore.Phase | null, cardRows: rowActions.BootRow[]): face.Composition {
-  return face.bootSplashCompositionOf({ isCompact: compactOf(columns, rows), composedRows: cardRows, selectedIndex: selected, core, columns, rows, modelDefaultDoor: f.modelDefaultDoor, stripHint: f.stripHint, wordGlow: glow, updateLine: null, chips: f.chips, plainWhy: "", keyMapHint: f.keyMapHint })
+  return face.bootSplashCompositionOf({ isCompact: compactOf(columns, rows), composedRows: cardRows, selectedIndex: selected, core, columns, rows, modelDefaultDoor: f.modelDefaultDoor, stripHint: f.stripHint, wordGlow: glow, updateLine: f.updateLine, chips: f.chips, plainWhy: "", keyMapHint: f.keyMapHint })
 }
 
 function artAlone(line: string): bool {
@@ -413,7 +415,7 @@ function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, 
   }
 }
 
-function start(now: int, overChat: bool): Face uses files, shell, random, secrets {
+function start(now: int, overChat: bool): Face uses files, shell, clock, random, screen, secrets {
   useMercuryTokens.loadTheme()
   const tokens = useMercuryTokens.tokens()
   const depth = compositor.depth()
@@ -454,6 +456,8 @@ function start(now: int, overChat: bool): Face uses files, shell, random, secret
     loginsFamily: "",
     loginsBack: false,
     picker: null,
+    updateLine: quietUpdateNotice.takeFaceUpdateNotice(),
+    updateAt: now,
     pickerZones: [],
     overChat,
     chatBoot: surfaceRoute.chatBootMarked(),
@@ -493,6 +497,10 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
   paint(f, clock.now())
   while (f.landing == null) {
     const now = clock.now()
+    if (f.updateLine != null && now - f.updateAt >= quietUpdateNotice.UPDATE_NOTICE_STAY_MS) {
+      f.updateLine = null
+      paint(f, now)
+    }
     const shimmering = f.motion && !splashCore.glowSettled(now - f.began)
     const wait = f.reader.pending != "" ? HELD : shimmering ? TICK : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
     const bytes = screen.keys(wait)
