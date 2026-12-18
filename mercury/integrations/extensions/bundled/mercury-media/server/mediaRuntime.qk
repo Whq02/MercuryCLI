@@ -405,7 +405,7 @@ function admitted(root: string, kind: string) uses files, shell, network, clock,
   const jobId = text(record, "jobId")
   const busy = intAt(record, "busyPid")
   if (jobId != null && jobId != "") {
-    const native = nativeStatus(intAt(record, "port") ?? 0, `jobs/${searchContract.encodeComponent(jobId)}`)
+    const native = nativeStatus(intAt(record, "port") ?? 0, `jobs/${webUrl.encodeURIComponent(jobId)}`)
     if (!FINISHED.includes(text(native, "status") ?? "")) {
       fail failed(prompts.mediaRenderUnfinished(kind))
     }
@@ -867,7 +867,7 @@ function generate(root: string, kind: string, mode: string, body: json.Value, d:
   }
   jobId = stateOf(kind).jobId
   if (jobId != "") {
-    request(kind, `jobs/${searchContract.encodeComponent(jobId)}/cancel`, { kind: "map", map: new Map() }, 30000) catch {}
+    request(kind, `jobs/${webUrl.encodeURIComponent(jobId)}/cancel`, { kind: "map", map: new Map() }, 30000) catch {}
     if (metadata != null) {
       const progress = stateOf(kind).progress
       let fields: Map<string, json.Value> = new Map()
@@ -914,7 +914,7 @@ function polled(root: string, kind: string, mode: string, body: json.Value, d: D
   }
   while (true) {
     checkAborted(d)
-    const job = request(kind, `jobs/${searchContract.encodeComponent(jobId)}`, null, 30000)
+    const job = request(kind, `jobs/${webUrl.encodeURIComponent(jobId)}`, null, 30000)
     const progress = readProgress(kind)
     const status = text(job, "status") ?? ""
     if (FINISHED.includes(status)) {

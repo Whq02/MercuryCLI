@@ -2527,6 +2527,70 @@ const MEDIA_UNKNOWN_JOB = "Unknown media job ID. Use media_jobs."
 const MEDIA_SUBMITTER_ENDED = "The submitting media process ended before this job finished."
 const MEDIA_QUEUE_FULL = "The media queue is full. Wait for a job to finish, or raise jobCap in the media config."
 function mediaJobUnwritten(detail: string): string { return `The job record could not be written: ${detail}. The run did not start.` }
+const MEDIA_SAFETENSORS_HEADER = "Invalid safetensors header."
+const MEDIA_SAFETENSORS_LENGTH = "Invalid safetensors header length."
+const MEDIA_WEIGHT_FORMAT = "Use a .safetensors or .gguf file."
+const MEDIA_GGUF_LENGTH = "Invalid GGUF header length."
+const MEDIA_GGUF_TRUNCATED = "Truncated GGUF header."
+const MEDIA_GGUF_INTEGER = "Invalid GGUF integer."
+const MEDIA_GGUF_VERSION = "Use a GGUF v2 or v3 file."
+const MEDIA_GGUF_NESTED = "Invalid nested GGUF array."
+const MEDIA_GGUF_ARRAY = "Invalid GGUF array length."
+const MEDIA_GGUF_METADATA = "Unknown GGUF metadata type."
+const MEDIA_GGUF_TABLE = "Invalid GGUF table size."
+const MEDIA_GGUF_ALIGNMENT = "Invalid GGUF alignment."
+const MEDIA_GGUF_TENSOR = "Invalid GGUF tensor."
+const MEDIA_GGUF_SHAPE = "Invalid GGUF tensor shape."
+function mediaGgufType(type: int): string { return `Unsupported GGUF tensor type ${type}.` }
+const MEDIA_GGUF_BLOCK = "GGUF tensor shape does not fit its quantisation block."
+const MEDIA_GGUF_OFFSETS = "GGUF tensor offsets overlap or exceed the file."
+const MEDIA_WEIGHT_DIRECTORY = "Use a model file, not a directory."
+const MEDIA_SD3_COMPONENTS = "SD 3 needs its VAE, CLIP-L, CLIP-G and T5 encoders in the checkpoint; this is a component file."
+const MEDIA_COMPONENT_FILE = "This is a component file; use a complete checkpoint with its text encoders and VAE, or a component catalogue entry."
+const MEDIA_CHECKPOINT_FAMILY = "The installed engine does not recognise this single-file checkpoint family."
+const MEDIA_SD2_EIGHT = "The installed engine has no SD 2 eight-channel checkpoint recipe."
+function mediaInputChannels(channels: string): string { return `Unsupported checkpoint input channels: ${channels}.` }
+const MEDIA_LORA_PAIRS = "This file does not contain paired LoRA tensors."
+const MEDIA_LORA_FAMILY = "Cannot identify one compatible model family from this LoRA file."
+const MEDIA_SOURCE_LINK = "Use a public Hugging Face resolve link or a Civitai model download link without credentials."
+function mediaHeaderStatus(status: int): string { return `Model header request failed (HTTP ${status}).` }
+const MEDIA_SOURCE_RANGE = "The model source did not provide a consistent file size and range."
+const MEDIA_SOURCE_TRUNCATED = "The model source returned a truncated header."
+function mediaExistingSha(path: string): string { return `Existing file failed SHA-256 verification: ${path}.` }
+const MEDIA_SOURCE_SIZE_CHANGED = "The source file size changed since its first import."
+const MEDIA_DISK_SPACE = "Not enough disk space for this model. Free space or select another storage directory."
+const MEDIA_LOCAL_SHA = "The local file failed its recorded SHA-256 verification."
+function mediaExistingNoSha(path: string): string { return `Existing file has no recorded SHA-256: ${path}.` }
+const MEDIA_LOCAL_CHANGED = "The local file changed during import."
+const MEDIA_IMPORTED_SHA = "Imported file failed SHA-256 verification."
+const MEDIA_HEADER_CHANGED = "The checkpoint header changed during download."
+const MEDIA_LORA_WEIGHT = "LoRA weight must be finite."
+const MEDIA_CACHED_LORA = "The cached LoRA failed SHA-256 verification."
+function mediaLoraMismatch(lora: string, family: string): string { return `This LoRA is for ${lora}, not ${family}. Choose a LoRA for the selected model.` }
+const MEDIA_LORA_CHANGED = "The LoRA family changed during download."
+const MEDIA_EMBEDDING_VECTORS = "This file does not contain textual-inversion vectors for SD 1.x, SD 2.x or SDXL."
+const MEDIA_EMBEDDING_WIDTHS = "The embedding contains incompatible text-encoder widths."
+const MEDIA_EMBEDDING_METADATA = "The embedding metadata conflicts with its tensor widths."
+const MEDIA_EMBEDDING_RUNTIME = "The runtime supports textual inversion with SD 1.x, SD 2.x and SDXL."
+const MEDIA_EMBEDDING_LINK = "Use a local embedding file or a public Hugging Face resolve link."
+const MEDIA_CACHED_EMBEDDING = "The cached embedding failed SHA-256 verification."
+function mediaEmbeddingMismatch(actual: string, family: string): string { return `This embedding is for ${actual}, not ${family}. Choose an embedding for the selected model.` }
+const MEDIA_EMBEDDING_TOKEN = "Set an embedding token using letters, numbers, dots, underscores or hyphens."
+const MEDIA_EMBEDDING_UNIQUE = "Embedding tokens must be unique, ignoring case."
+const MEDIA_EMBEDDING_CHANGED = "The embedding family changed during download."
+const MEDIA_EMBEDDING_SHA = "The selected embedding failed SHA-256 verification."
+const MEDIA_DOWNLOAD_FACTS = "Downloads need a byte size and SHA-256 in the catalogue."
+function mediaExistingFailed(path: string): string { return `Existing file failed verification: ${path}; move it aside before retrying.` }
+function mediaIncompleteFailed(path: string): string { return `Incomplete download failed verification: ${path}; move it aside before retrying.` }
+function mediaMismatch(path: string): string { return `Size or SHA-256 mismatch: ${path}; move it aside before retrying.` }
+function mediaCurlExited(code: int, last: string): string { return `curl exited ${code}${last}` }
+function mediaSafetensorsNot(path: string): string { return `${path} is not a safetensors file.` }
+function mediaSafetensorsLength(path: string): string { return `${path} has an invalid safetensors header length.` }
+function mediaSafetensorsTruncated(path: string): string { return `${path} is truncated.` }
+function mediaSafetensorsInvalid(path: string): string { return `${path} has an invalid safetensors header.` }
+function mediaTensorEntry(path: string, name: string): string { return `${path} has an invalid tensor entry: ${name}.` }
+function mediaTensorOffsets(path: string, name: string): string { return `${path} has a tensor whose offsets do not fit its shape: ${name}.` }
+function mediaDtype(dtype: string): string { return `Unsupported safetensors dtype ${dtype}.` }
 function mercuryToolFailed(tool: string, why: string): string { return `${tool} failed: ${why}` }
 function mercuryInvalidArguments(tool: string, issues: string): string { return `Input validation error: Invalid arguments for tool ${tool}: ${issues}` }
 const LEASE_TRANSFER_DIRECTOR_ONLY = "only the session director can hand over another agent\u{2019}s leases"

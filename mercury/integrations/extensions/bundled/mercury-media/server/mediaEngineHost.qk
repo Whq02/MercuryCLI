@@ -98,7 +98,7 @@ function stillIdle(root: string, config: HostConfig, pid: int): bool uses files,
   }
   const jobId = text(fresh, "jobId")
   if (jobId != null && jobId != "") {
-    const native = mediaRuntime.nativeStatus(config.port, `jobs/${searchContract.encodeComponent(jobId)}`)
+    const native = mediaRuntime.nativeStatus(config.port, `jobs/${webUrl.encodeURIComponent(jobId)}`)
     const status = text(native, "status") ?? ""
     return status == "completed" || status == "failed" || status == "cancelled"
   }
