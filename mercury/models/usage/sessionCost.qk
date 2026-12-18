@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 const VALUE_COLUMN = 23
 const MODEL_NAME_COLUMN = 21
 
