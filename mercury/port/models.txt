@@ -372,3 +372,5 @@ src/models/roads/mistral/mistralCallModel.ts -> mercury/models/roads/mistral/mis
 src/models/roads/zai/zaiUsageState.ts -> mercury/models/roads/zai/zaiUsageState.qk
 src/models/roads/provider-usage/zai.ts -> mercury/models/roads/provider-usage/providerUsageZai.qk (zaiAccountFacts is zaiCatalogue.zaiPlan)
 src/models/roads/zen/zenResponsesTransport.ts -> mercury/models/roads/zen/zenResponsesTransport.qk (the system text: a developer message and the session reminder before the input on an after-input model, else instructions; the body and the replayed items are wires/responses.qk's proxy family)
+src/models/roads/toolRules.ts -> mercury/models/roads/toolRules.qk (settlesOnCall on a Gemini plan sign-in fails NotYet until the Gemini road's accounts are in; the named-choice verdict rides SettledChoice.why instead of a report callback)
+src/models/roads/anthropic/strictTools.ts -> mercury/models/roads/anthropic/strictTools.qk (an ask's held flag, sent counts and resend live in door memory keyed by seat and tool; strictReport reads them for the crewmate's result file)

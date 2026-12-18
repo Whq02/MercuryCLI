@@ -98,7 +98,8 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
     if (!object(r.tools[i].schema)) return null
     out.push(r.tools[i].schema)
     out.push(r.tools[i].eager == true ? ",\"eager_input_streaming\":true" : "")
-    out.push(r.deferral == "block" && r.tools[i].deferred == true ? ",\"defer_loading\":true}" : "}")
+    out.push(r.deferral == "block" && r.tools[i].deferred == true ? ",\"defer_loading\":true" : "")
+    out.push(r.tools[i].strict == true ? ",\"strict\":true}" : "}")
   }
   out.push("]")
   const metadata = r.metadata ?? ""

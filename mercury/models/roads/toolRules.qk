@@ -1,0 +1,284 @@
+type ToolChoiceAsk = { type: "auto" | "none" | "tool", name?: string }
+
+type NamedToolFacts = { model: string, thinking: bool, engine?: string }
+
+type NamedToolRule = { can: bool, allowedTools?: bool, why?: string }
+
+type ToolChoiceVerdict = { forced: bool, route: string, model?: string, why?: string }
+
+type StrictFacts = { model: string, schema: string }
+
+type StrictRule = { can: bool, why?: string }
+
+type StrictHeld = { model: string, strict: bool, why?: string }
+
+type StrictResend = { outcome: "accepted" | "refused" | "unrelated", words: string }
+
+type StrictToolAsk = { name: string, schema: string }
+
+type SettledChoice = { kind: "auto" | "none" | "named", name: string, allowedTools: bool, why?: string }
+
+type NotYet = { what: string }
+
+const UNPROBED_WHY = "strict tool arguments are not sent on this road until its live probe passes; the call is checked here"
+const STRICT_NODE_KEYS = ["type", "properties", "required", "additionalProperties", "items", "enum", "description", "title"]
+const STRICT_LEAF_TYPES = ["string", "number", "integer", "boolean"]
+const STRICT_DEPTH = 5
+const ENGINES_THAT_FORCE = ["vllm", "sglang", "llamacpp"]
+
+let strictRefusals: Map<string, string> = new Map()
+let namedRefusals: Map<string, string> = new Map()
+
+function refusalKey(model: string, schema: string | null): string {
+  return schema == null ? model : model + "\n" + schema
+}
+
+door function noteStrictRefusal(model: string, words: string, schema: string | null) {
+  strictRefusals.set(refusalKey(model, schema), words)
+}
+
+door function strictRefusal(model: string, schema: string | null): string | null {
+  return strictRefusals.get(refusalKey(model, schema))
+}
+
+door function noteNamedRefusal(route: string, model: string, words: string) {
+  namedRefusals.set(route + "\n" + model, words)
+}
+
+door function namedRefusal(route: string, model: string): string | null {
+  return namedRefusals.get(route + "\n" + model)
+}
+
+function strictSubsetProblem(node: json.Value, at: string, depth: int): string | null {
+  if (node == null || node.kind != "map") {
+    return `${at} is not a schema object`
+  }
+  if (depth > STRICT_DEPTH) {
+    return `${at} nests deeper than ${STRICT_DEPTH} levels`
+  }
+  for (const key of node.map.keys()) {
+    if (!STRICT_NODE_KEYS.includes(key)) {
+      return `${at} uses ${key}`
+    }
+  }
+  const type = node.map.get("type")
+  const typeWord = type != null && type.kind == "string" ? type.string : ""
+  if (node.map.has("enum")) {
+    const values = node.map.get("enum")
+    if (typeWord == "string" && values != null && values.kind == "list" && values.list.length > 0 && values.list.every(value => value != null && value.kind == "string")) {
+      return null
+    }
+    return `${at} has an enum that is not a list of one or more strings`
+  }
+  if (STRICT_LEAF_TYPES.includes(typeWord)) {
+    return null
+  }
+  if (typeWord == "array") {
+    return strictSubsetProblem(node.map.get("items"), `${at}/items`, depth + 1)
+  }
+  if (typeWord != "object") {
+    return `${at} has a type outside object, array, string, number, integer and boolean`
+  }
+  const properties = node.map.get("properties")
+  if (properties == null || properties.kind != "map") {
+    return `${at} is an object with no properties`
+  }
+  const additional = node.map.get("additionalProperties")
+  if (additional == null || additional.kind != "bool" || additional.bool) {
+    return `${at} is an open object`
+  }
+  let required: string[] = []
+  const listed = node.map.get("required")
+  if (listed != null && listed.kind == "list") {
+    for (const key of listed.list) {
+      if (key == null || key.kind != "string" || !properties.map.has(key.string)) {
+        return `${at} requires ${key == null ? "null" : key.kind == "string" ? key.string : json.stringify(key)}, which is missing from its properties`
+      }
+      required.push(key.string)
+    }
+  }
+  for (const key of properties.map.keys()) {
+    if (!required.includes(key)) {
+      return `${at}/${key} is optional`
+    }
+  }
+  for (const key of properties.map.keys()) {
+    const problem = strictSubsetProblem(properties.map.get(key), `${at}/${key}`, depth + 1)
+    if (problem != null) {
+      return problem
+    }
+  }
+  return null
+}
+
+function anthropicStrict(facts: StrictFacts): StrictRule {
+  const forModel = strictRefusal(facts.model, null)
+  if (forModel != null) {
+    return { can: false, why: `the provider refused the strict flag for ${facts.model} in this run of Mercury (${forModel})` }
+  }
+  const forSchema = strictRefusal(facts.model, facts.schema)
+  if (forSchema != null) {
+    return { can: false, why: `the provider refused this schema with the strict flag for ${facts.model} in this run of Mercury (${forSchema})` }
+  }
+  if (!factsCapabilities.modelSupportsStructuredOutputs(facts.model)) {
+    return { can: false, why: "the model does not support structured outputs" }
+  }
+  const problem = strictSubsetProblem(wirecore.parse(facts.schema), "the schema", 0)
+  return problem == null ? { can: true } : { can: false, why: `${problem}, which is outside the strict subset Mercury sends` }
+}
+
+function openaiStrict(facts: StrictFacts): StrictRule {
+  const form = toolSchemaDialect.toOpenaiStrictToolSchema(wirecore.parse(facts.schema))
+  return form.strict ? { can: true } : { can: false, why: `the schema cannot be made strict (${form.reason})` }
+}
+
+function strict(route: string, facts: StrictFacts): StrictRule {
+  return match (route) {
+    "anthropic" => anthropicStrict(facts),
+    "openai" => openaiStrict(facts),
+    _ => { can: false, why: UNPROBED_WHY }
+  }
+}
+
+function strictArgumentsOf(route: string, facts: StrictFacts): StrictRule {
+  return strict(route, facts)
+}
+
+function cannot(why: string): NamedToolRule {
+  return { can: false, why }
+}
+
+function unlessThinking(who: string, facts: NamedToolFacts): NamedToolRule {
+  return facts.thinking ? cannot(`${who} rejects a named tool choice while the model is thinking`) : { can: true }
+}
+
+function selfHosted(facts: NamedToolFacts, hosted: NamedToolRule): NamedToolRule {
+  const engine = facts.engine
+  if (engine == null) {
+    return hosted
+  }
+  return ENGINES_THAT_FORCE.includes(engine) ? { can: true } : cannot(`${engine} documents no named tool choice`)
+}
+
+function anthropicNamed(facts: NamedToolFacts): NamedToolRule {
+  if (!factsCapabilities.modelSupportsForcedToolChoice(facts.model)) {
+    return cannot("the model rejects a forced tool choice")
+  }
+  const manual = facts.thinking && factsCapabilities.modelSupportsThinking(facts.model) && !factsCapabilities.modelSupportsAdaptiveThinking(facts.model)
+  return manual ? cannot("a forced tool choice is rejected while manual thinking is on") : { can: true }
+}
+
+function moonshotNamed(facts: NamedToolFacts): NamedToolRule {
+  const thinks = facts.thinking || kimiPins.kimiDisplayPin(facts.model)?.thinking == "always-on"
+  return thinks ? cannot("Kimi rejects a named tool choice while the model is thinking") : { can: true }
+}
+
+function openrouterNamed(facts: NamedToolFacts): NamedToolRule {
+  let leaf = facts.model.slice(facts.model.lastIndexOf("/") + 1)
+  const colon = leaf.indexOf(":")
+  if (colon >= 0) {
+    leaf = leaf.slice(0, colon)
+  }
+  leaf = leaf.split(".").join("-").toLowerCase()
+  if (leaf.startsWith("claude-")) {
+    return anthropicNamed({ ...facts, model: leaf })
+  }
+  return facts.thinking ? cannot("an OpenRouter upstream may reject a named tool choice while the model is thinking") : { can: true }
+}
+
+function orcarouterNamed(facts: NamedToolFacts): NamedToolRule {
+  if (facts.model.startsWith("anthropic/")) {
+    return cannot("OrcaRouter sends the reasoning effort to Claude as manual thinking, which rejects a named tool choice")
+  }
+  if (facts.model.startsWith("orcarouter/")) {
+    return cannot("an OrcaRouter router may answer with Claude, which rejects a named tool choice under the manual thinking OrcaRouter gives it")
+  }
+  return facts.thinking ? cannot("an OrcaRouter upstream may reject a named tool choice while the model is thinking") : { can: true }
+}
+
+function named(route: string, facts: NamedToolFacts): NamedToolRule {
+  return match (route) {
+    "anthropic" => anthropicNamed(facts),
+    "openai" | "xai" | "gemini" | "mistral" | "together" | "groq" | "cerebras" => { can: true },
+    "zai" => cannot("Z.AI accepts only tool_choice auto"),
+    "moonshot" => moonshotNamed(facts),
+    "deepseek" => unlessThinking("DeepSeek", facts),
+    "meta" => cannot("the Meta Model API accepts only tool_choice auto"),
+    "openai-compat" => selfHosted(facts, { can: true }),
+    "openrouter" => openrouterNamed(facts),
+    "huggingface" => cannot("Hugging Face providers differ on the named tool choice shape"),
+    "local" => selfHosted(facts, cannot("the local server documents no named tool choice")),
+    "nous" => cannot("Nous publishes no tool_choice contract"),
+    "zen" => cannot("OpenCode Zen publishes no tool_choice contract"),
+    "minimax" => cannot("MiniMax has no tool_choice field"),
+    "cohere" => cannot("the Cohere compatibility API has no tool_choice field"),
+    "melious" => cannot("Melious publishes no tool_choice contract"),
+    "orcarouter" => orcarouterNamed(facts),
+    "fireworks" => { can: true, allowedTools: true },
+    "qwen" => unlessThinking("Qwen", facts),
+    "devin" => cannot("the Devin road carries no tool choice"),
+    "bedrock" => cannot("Amazon documents no tool_choice for this model"),
+    _ => { can: true }
+  }
+}
+
+function takesNone(route: string): bool {
+  return route != "zai" && route != "meta" && route != "devin" && route != "bedrock"
+}
+
+function ownWords(route: string, phase: string): bool {
+  return route != "openai" || phase != "commentary"
+}
+
+function settlesOnCall(route: string): bool fails NotYet {
+  if (route == "gemini") {
+    fail NotYet { what: "a Gemini plan sign-in settles on its own words; that waits for the Gemini road's accounts (models/roads/gemini/geminiAccounts.ts)" }
+  }
+  return true
+}
+
+function routeOfModel(model: string): string {
+  return routeLaw.declaredRouteOf(model) ?? "anthropic"
+}
+
+function answeringRoute(answered: string, launched: string | null): string {
+  const declared = answered != "" ? routeLaw.declaredRouteOf(answered) : null
+  return declared ?? (launched == null ? "anthropic" : routeOfModel(launched))
+}
+
+function settleToolChoice(route: string, ask: ToolChoiceAsk | null, facts: NamedToolFacts, cannotCarry: string | null): SettledChoice {
+  const auto: SettledChoice = { kind: "auto", name: "", allowedTools: false }
+  if (ask == null || ask.type == "auto") {
+    return auto
+  }
+  if (ask.type == "none") {
+    return takesNone(route) ? { kind: "none", name: "", allowedTools: false } : auto
+  }
+  const name = ask.name ?? ""
+  if (name == "") {
+    return auto
+  }
+  const refused = namedRefusal(route, facts.model)
+  let rule: NamedToolRule = { can: true }
+  if (cannotCarry != null) {
+    rule = cannot(cannotCarry)
+  } else if (refused != null) {
+    rule = cannot(`the provider refused a named tool choice for ${facts.model} in this run of Mercury (${refused})`)
+  } else {
+    rule = named(route, facts)
+  }
+  if (!rule.can) {
+    return { ...auto, why: rule.why }
+  }
+  return { kind: "named", name, allowedTools: rule.allowedTools ?? false }
+}
+
+function chatNamedToolChoice(name: string, allowedTools: bool): string {
+  const tool = `{"type":"function","function":{"name":${json.stringify(name)}}}`
+  return allowedTools ? `{"type":"allowed_tools","allowed_tools":{"mode":"required","tools":[${tool}]}}` : tool
+}
+
+function responsesNamedToolChoice(name: string, allowedTools: bool): string {
+  const tool = `{"type":"function","name":${json.stringify(name)}}`
+  return allowedTools ? `{"type":"allowed_tools","mode":"required","tools":[${tool}]}` : tool
+}

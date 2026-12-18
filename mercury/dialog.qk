@@ -4,7 +4,10 @@ type Tool = {
   schema: string,
   eager?: bool,
   deferred?: bool,
+  strict?: bool,
 }
+
+type StrictAsk = { name: string, schema: string }
 
 type Picture = { media: string, data: string }
 
@@ -79,6 +82,7 @@ type Request = {
   oneShot?: bool,
   systemText?: SystemText,
   chatSystem?: ChatSystem,
+  strictTool?: StrictAsk,
   enablePromptCaching?: bool,
   skipCacheWrite?: bool,
   prefix?: WirePrefix,

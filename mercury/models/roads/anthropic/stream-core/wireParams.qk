@@ -45,7 +45,7 @@ function outsideMarkedPrefix(messages: dialog.Turn[]): int {
   return tail.kind == "text" && tail.text.startsWith(prompts.RULES_HEADING) ? 1 : 0
 }
 
-function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool): Wire uses files, clock, shell, screen, random, secrets {
+function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool, plain: bool): Wire uses files, clock, shell, screen, random, secrets {
   if (target.wire != "anthropic") {
     return { request: given, display: null, cacheRequest: null, turnOwning: false, prefixKey: "" }
   }
@@ -80,9 +80,10 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const sent = thinkingParam(target.model, request.effort, config, display, maxTokens)
   const bound = config.type == "disabled" ? sent : thinkingPolicy.applyThinkingBinding(sent, requested)
   const eager = providers.isFirstPartyAnthropicBaseUrl() && flagRegistry.flagEnabled("MERCURY_FGTS")
+  const tools = strictTools.withStrictTool(eager ? plan.tools.map(tool => ({ ...tool, eager: true })) : plan.tools, requested, target.model, request.strictTool, request.seat ?? "", plain)
   const temperature: int | null = config.type != "disabled" || !betas.modelSupportsTemperature(target.model) ? null : 1
   return {
-    request: { ...request, tools: eager ? plan.tools.map(tool => ({ ...tool, eager: true })) : plan.tools, deferral: plan.form, maxOutput: maxTokens, thinking: bound, betas: requested.join(","), prefix, metadata: requestParams.getAPIMetadata(road), diagnostics: cacheDiagnostics.cacheDiagnosticsParam(planned.messagesForAPI, request.querySource ?? null), temperature },
+    request: { ...request, tools, deferral: plan.form, maxOutput: maxTokens, thinking: bound, betas: requested.join(","), prefix, metadata: requestParams.getAPIMetadata(road), diagnostics: cacheDiagnostics.cacheDiagnosticsParam(planned.messagesForAPI, request.querySource ?? null), temperature },
     display,
     cacheRequest,
     turnOwning: planned.turnOwning,

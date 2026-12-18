@@ -1,0 +1,139 @@
+type AskState = { held?: toolRules.StrictHeld, accepted: bool, flagged: int, plain: int, resend?: toolRules.StrictResend, resendKind?: string }
+
+const MOVING_WORDS = regex.compile("(?<![0-9a-z])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-z])|(?<![0-9a-z])req_[0-9a-z]+|(?<![0-9a-z])(?=[0-9a-z]*[a-z])(?=[0-9a-z]*[0-9])[0-9a-z]{8,}(?![0-9a-z])|(?<![0-9a-z])[0-9a-f]{12,}(?![0-9a-z])|[0-9]+", "i")
+
+let asks: Map<string, AskState> = new Map()
+let gatewayTookTheFlag = false
+
+function askKey(ask: dialog.StrictAsk, seat: string): string {
+  return seat + "\n" + ask.name
+}
+
+door function stateOf(key: string): AskState {
+  return asks.get(key) ?? { accepted: false, flagged: 0, plain: 0 }
+}
+
+door function keep(key: string, state: AskState) {
+  asks.set(key, state)
+}
+
+door function gatewayTook(): bool {
+  return gatewayTookTheFlag
+}
+
+door function gatewayTakes() {
+  gatewayTookTheFlag = true
+}
+
+function heldOf(ask: dialog.StrictAsk, seat: string, model: string): toolRules.StrictHeld {
+  const key = askKey(ask, seat)
+  let state = stateOf(key)
+  const held = state.held
+  if (held != null && held.model == model) {
+    return held
+  }
+  const rule = toolRules.strict("anthropic", { model, schema: ask.schema })
+  const fresh: toolRules.StrictHeld = rule.can ? { model, strict: true } : { model, strict: false, why: rule.why }
+  keep(key, { ...state, held: fresh, accepted: false })
+  return fresh
+}
+
+function withStrictTool(tools: dialog.Tool[], mut betas: string[], model: string, ask: dialog.StrictAsk | null, seat: string, plain: bool): dialog.Tool[] {
+  if (ask == null) {
+    return tools
+  }
+  const flagged = heldOf(ask, seat, model).strict && !plain && tools.some(tool => tool.name == ask.name)
+  const key = askKey(ask, seat)
+  const state = stateOf(key)
+  keep(key, { ...state, flagged: state.flagged + (flagged ? 1 : 0), plain: state.plain + (flagged ? 0 : 1) })
+  if (!flagged) {
+    return tools
+  }
+  if (!betas.includes(betaHeaders.STRUCTURED_OUTPUTS_BETA_HEADER)) {
+    betas.push(betaHeaders.STRUCTURED_OUTPUTS_BETA_HEADER)
+  }
+  return tools.map(tool => tool.name == ask.name ? { ...tool, strict: true } : tool)
+}
+
+function carriesStrictTool(tools: dialog.Tool[]): bool {
+  return tools.some(tool => tool.strict == true)
+}
+
+function refusalWordsOf(fault: dialog.Fault): string {
+  const wire = fault.wire ?? ""
+  const status = fault.status
+  const head = status == null ? "" : `${status} `
+  if (wire != "" && head != "" && wire.startsWith(head)) {
+    return wire.slice(head.length)
+  }
+  return fault.message
+}
+
+function answerKindOf(fault: dialog.Fault): string {
+  return `${fault.status ?? 0} ${fault.code ?? ""} ${regex.replace(MOVING_WORDS, refusalWordsOf(fault), "#")}`
+}
+
+function namesTheFlag(words: string): bool {
+  const lowered = words.toLowerCase()
+  let at = lowered.indexOf("strict")
+  while (at >= 0) {
+    const end = at + 6
+    if ((at == 0 || !wordByte(lowered.charCodeAt(at - 1))) && (end == lowered.length || !wordByte(lowered.charCodeAt(end)))) {
+      return true
+    }
+    at = lowered.indexOf("strict", at + 1)
+  }
+  return words.includes(betaHeaders.STRUCTURED_OUTPUTS_BETA_HEADER)
+}
+
+function wordByte(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+function strictResendOwed(ask: dialog.StrictAsk | null, seat: string, flagged: bool, fault: dialog.Fault, firstParty: bool): bool {
+  if (ask == null || !flagged) {
+    return false
+  }
+  const status = fault.status ?? 0
+  if (status < 400 || status == 401 || status == 429) {
+    return false
+  }
+  const state = stateOf(askKey(ask, seat))
+  const resend = state.resend
+  if (resend != null && resend.outcome == "unrelated" && state.resendKind == answerKindOf(fault)) {
+    return false
+  }
+  if (status >= 500) {
+    return !firstParty && !gatewayTook() && !state.accepted
+  }
+  return !state.accepted || namesTheFlag(refusalWordsOf(fault))
+}
+
+function noteStrictAccepted(ask: dialog.StrictAsk | null, seat: string, flagged: bool, firstParty: bool) {
+  if (ask == null || !flagged) {
+    return
+  }
+  const key = askKey(ask, seat)
+  keep(key, { ...stateOf(key), accepted: true })
+  if (!firstParty) {
+    gatewayTakes()
+  }
+}
+
+function noteStrictResend(ask: dialog.StrictAsk, seat: string, model: string, refusal: dialog.Fault, second: dialog.Fault | null) {
+  const key = askKey(ask, seat)
+  const state = stateOf(key)
+  const words = refusalWordsOf(refusal)
+  if (second != null && (second.status ?? 0) > 0) {
+    const kind = answerKindOf(refusal)
+    keep(key, { ...state, resendKind: kind, resend: { outcome: answerKindOf(second) == kind ? "unrelated" : "refused", words } })
+    return
+  }
+  toolRules.noteStrictRefusal(model, words, namesTheFlag(words) ? null : ask.schema)
+  const rule = toolRules.strict("anthropic", { model, schema: ask.schema })
+  keep(key, { ...state, resend: { outcome: "accepted", words }, held: { model, strict: false, why: rule.can ? words : rule.why } })
+}
+
+function strictReport(ask: dialog.StrictAsk, seat: string): AskState {
+  return stateOf(askKey(ask, seat))
+}
