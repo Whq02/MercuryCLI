@@ -1,0 +1,241 @@
+const OPENCODE_APP = "Ov23li8tweQw6odWQebz"
+const COPILOT_CLI_APP = "Ov23ctDVkRmgkPke0Mmm"
+const OAUTH_AGENT = "copilot-developer-action/0.0.1"
+const CLI = "copilot/1.0.82"
+const CHAT_SURFACE = "copilot-chat"
+const CLI_SURFACE = "copilot-developer-cli"
+const SURFACE = "copilot-integration-id"
+const PERSONAL_API = "https://api.githubcopilot.com"
+const PUBLIC_HOSTS = ["", "github.com", "www.github.com", "api.github.com"]
+const CONSENT_BATCH = 5
+const RESPONSES = ["grok-4.", "gpt-5", "gpt-6", "oswe", "mai-"]
+const MESSAGES = ["claude-haiku-", "claude-sonnet-", "claude-opus-", "claude-fable-", "claude-mythos-"]
+
+function identity(): Map<string, string> {
+  return { "user-agent": CLI, "editor-version": CLI, "copilot-harness-id": "copilot-sdk", "openai-intent": "conversation-agent", "x-github-api-version": "2026-08-01" }
+}
+
+function hostOf(typed: string | null): string {
+  const text = (typed ?? "").trim().toLowerCase()
+  const url = webUrl.parse(text.includes("://") ? text : `https://${text}`)
+  return text != "" && url != null ? url.hostname : text
+}
+
+function tenantLabel(label: string): bool {
+  if (label == "" || label.startsWith("-") || label.endsWith("-")) {
+    return false
+  }
+  for (let i = 0; i < label.length; i += 1) {
+    const c = label[i]
+    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "-")) {
+      return false
+    }
+  }
+  return true
+}
+
+function tenantOf(typed: string | null): string | null {
+  const host = hostOf(typed)
+  return host.endsWith(".ghe.com") && tenantLabel(host.slice(0, host.length - 8)) ? host : null
+}
+
+function apiOf(login: slotSignIn.Login): string {
+  const named = login.fields?.get("api")
+  if (named != null) {
+    return named
+  }
+  const tenant = tenantOf(login.fields?.get("domain"))
+  return tenant != null ? `https://copilot-api.${tenant}` : PERSONAL_API
+}
+
+function planApi(account: json.Value, tenant: string | null): string {
+  const named = wirecore.text(wirecore.at(account, "endpoints"), "api")
+  const url = named == "" ? null : webUrl.parse(named)
+  if (url != null && url.protocol == "https:" && url.username == "" && url.port == "" && url.search == "" && (url.hostname.endsWith(".githubcopilot.com") || (tenant != null && url.hostname == `copilot-api.${tenant}`))) {
+    let path = url.pathname
+    while (path.endsWith("/")) {
+      path = path.slice(0, path.length - 1)
+    }
+    return `https://${url.hostname}${path}`
+  }
+  return tenant != null ? `https://copilot-api.${tenant}` : PERSONAL_API
+}
+
+function hosts(fields: Map<string, string>): string[] {
+  const tenant = tenantOf(fields.get("domain"))
+  return tenant != null ? ["github.com", "api.github.com", "*.githubcopilot.com", tenant, `api.${tenant}`, `copilot-api.${tenant}`] : ["github.com", "api.github.com", "*.githubcopilot.com"]
+}
+
+function readRow(run: slotSignIn.Run, url: string, headers: Map<string, string>): json.Value uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  let sent: Map<string, string> = { accept: "application/json" }
+  for (const name in headers) {
+    sent.set(name, headers.get(name) ?? "")
+  }
+  const answer = slotIo.fetch(run, "GET", url, sent, "")
+  if (answer.status < 200 || answer.status > 299) {
+    return null
+  }
+  const parsed = wirecore.parse(answer.text)
+  return parsed != null && parsed.kind == "map" ? parsed : null
+}
+
+type Rows = { ok: bool, status: int, rows: json.Value[] }
+
+function modelRows(run: slotSignIn.Run, api: string, token: string): Rows uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  let headers: Map<string, string> = { accept: "application/json", authorization: `Bearer ${token}` }
+  const named = identity()
+  for (const name in named) {
+    headers.set(name, named.get(name) ?? "")
+  }
+  headers.set(SURFACE, CLI_SURFACE)
+  headers.set("x-initiator", "user")
+  const answer = slotIo.fetch(run, "GET", `${api}/models`, headers, "")
+  if (answer.status < 200 || answer.status > 299) {
+    return { ok: false, status: answer.status, rows: [] }
+  }
+  return { ok: true, status: answer.status, rows: wirecore.list(wirecore.parse(answer.text), "data").filter(row => row != null && row.kind == "map" && wirecore.text(row, "id") != "") }
+}
+
+function consent(run: slotSignIn.Run, api: string, token: string, surface: string, rows: json.Value[]) uses network, clock fails slotSignIn.Stopped {
+  let asking: string[] = []
+  for (const row of rows) {
+    const state = wirecore.at(wirecore.at(row, "policy"), "state")
+    if (state != null && state.kind == "string" && state.string != "enabled" && state.string != "disabled") {
+      asking.push(wirecore.text(row, "id"))
+    }
+  }
+  let headers: Map<string, string> = { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${token}` }
+  const named = identity()
+  for (const name in named) {
+    headers.set(name, named.get(name) ?? "")
+  }
+  headers.set(SURFACE, surface)
+  headers.set("openai-intent", "chat-policy")
+  headers.set("x-initiator", "user")
+  headers.set("x-interaction-type", "chat-policy")
+  for (let at = 0; at < asking.length; at += CONSENT_BATCH) {
+    for (const id of asking.slice(at, at + CONSENT_BATCH)) {
+      try {
+        slotIo.fetch(run, "POST", `${api}/models/${webUrl.encodeURIComponent(id)}/policy`, headers, "{\"state\":\"enabled\"}")
+      } catch (e: slotSignIn.Failed) {
+      }
+    }
+    slotIo.sleep(run, 0)
+  }
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const typed = slotRun.ask(run, { name: "domain", label: "GitHub Enterprise Cloud host, or blank for github.com", hint: "acme.ghe.com", optional: true })
+  const tenant = tenantOf(typed)
+  if (tenant == null && !PUBLIC_HOSTS.includes(hostOf(typed))) {
+    fail slotSignIn.Failed { message: "Nothing was sent: GitHub Copilot signs in on github.com or on an enterprise's own name.ghe.com. Leave the field blank for github.com, or type that ghe.com host." }
+  }
+  const site = tenant ?? "github.com"
+  const granted = slotFlows.device(run, { deviceUrl: `https://${site}/login/device/code`, tokenUrl: `https://${site}/login/oauth/access_token`, clientId: tenant != null ? COPILOT_CLI_APP : OPENCODE_APP, scope: "read:user", headers: { "user-agent": OAUTH_AGENT } })
+  const token = granted.login.accessToken
+  const rest = `https://api.${site}`
+  const account = readRow(run, `${rest}/copilot_internal/user`, { authorization: `token ${token}`, "user-agent": CLI })
+  const user = readRow(run, `${rest}/user`, { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28" })
+  const api = planApi(account, tenant)
+  slotRun.say("Turning on, in your GitHub account, the Copilot models that ask for consent\u{2026}")
+  const listed = modelRows(run, api, token)
+  consent(run, api, token, tenant != null ? CLI_SURFACE : CHAT_SURFACE, listed.rows)
+  const who = wirecore.text(user, "login")
+  let fields: Map<string, string> = new Map()
+  if (tenant != null) {
+    fields.set("domain", tenant)
+  }
+  fields.set("api", api)
+  return { accessToken: token, who: who != "" ? who : null, fields }
+}
+
+function responses(model: string): bool {
+  return RESPONSES.some(prefix => model.startsWith(prefix))
+}
+
+function count(value: json.Value): int {
+  return value != null && value.kind == "int" && value.int > 0 ? value.int : 0
+}
+
+function tierMax(tier: json.Value): int {
+  const prompt = count(wirecore.at(tier, "max_prompt_tokens"))
+  return prompt > 0 ? prompt : count(wirecore.at(tier, "context_max"))
+}
+
+function firstOf(values: int[]): int {
+  for (const value of values) {
+    if (value > 0) {
+      return value
+    }
+  }
+  return 0
+}
+
+function modelOf(row: json.Value): slotSignIn.SignInModel | null {
+  const id = wirecore.text(row, "id")
+  const capabilities = wirecore.at(row, "capabilities")
+  const kind = wirecore.at(capabilities, "type")
+  if (wirecore.text(wirecore.at(row, "policy"), "state") == "disabled" || (kind != null && kind.kind == "string" && kind.string != "chat") || MESSAGES.some(prefix => id.startsWith(prefix))) {
+    return null
+  }
+  const limits = wirecore.at(capabilities, "limits")
+  const supports = wirecore.at(capabilities, "supports")
+  const prices = wirecore.at(wirecore.at(row, "billing"), "token_prices")
+  const defaultTier = tierMax(wirecore.at(prices, "long_context")) > 0 ? tierMax(wirecore.at(prices, "default")) : 0
+  const ceilings = [firstOf([count(wirecore.at(limits, "max_context_window_tokens")), count(wirecore.at(row, "context_length"))]), count(wirecore.at(limits, "max_prompt_tokens")), defaultTier].filter(value => value > 0)
+  let contextWindow = 0
+  for (const ceiling of ceilings) {
+    contextWindow = contextWindow == 0 ? ceiling : min(contextWindow, ceiling)
+  }
+  const reply = firstOf([count(wirecore.at(limits, "max_output_tokens")), count(wirecore.at(row, "max_completion_tokens")), count(wirecore.at(limits, "max_non_streaming_output_tokens"))])
+  const vision = wirecore.at(supports, "vision")
+  let efforts: string[] = []
+  if (responses(id)) {
+    for (const word of wirecore.list(supports, "reasoning_effort")) {
+      if (word != null && word.kind == "string") {
+        efforts.push(word.string)
+      }
+    }
+  }
+  return {
+    id,
+    contextWindow: contextWindow > 0 ? contextWindow : null,
+    maxOutputTokens: reply > 0 ? (contextWindow > 0 ? min(reply, contextWindow) : reply) : null,
+    images: vision != null && vision.kind == "bool" ? vision.bool : null,
+    efforts: efforts.length > 0 ? efforts : null
+  }
+}
+
+function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInModel[] uses network, clock fails slotSignIn.Failed | slotSignIn.Stopped {
+  const listed = modelRows(run, apiOf(login), login.accessToken)
+  if (!listed.ok) {
+    fail slotSignIn.Failed { message: `GitHub Copilot did not list its models (HTTP ${listed.status}).` }
+  }
+  let models: slotSignIn.SignInModel[] = []
+  for (const row of listed.rows) {
+    const model = modelOf(row)
+    if (model != null) {
+      models.push(model)
+    }
+  }
+  return models
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  let headers = identity()
+  headers.set(SURFACE, tenantOf(login.fields?.get("domain")) != null ? CLI_SURFACE : CHAT_SURFACE)
+  return {
+    baseUrl: apiOf(login),
+    dialect: "chat-completions",
+    headers,
+    models: [
+      { id: "gpt-6.1-sol", contextWindow: 272000, maxOutputTokens: 128000, images: true },
+      { id: "gpt-6.2-sol", contextWindow: 272000, maxOutputTokens: 128000, images: true },
+      { id: "gpt-6-luna", contextWindow: 272000, maxOutputTokens: 128000, images: true },
+      { id: "gpt-6.1-terra", contextWindow: 272000, maxOutputTokens: 128000, images: true },
+      { id: "grok-4.7", contextWindow: 200000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh"] }
+    ],
+    liveList: true,
+    skip: ["^gemini-"]
+  }
+}

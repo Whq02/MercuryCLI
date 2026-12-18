@@ -402,3 +402,8 @@ src/models/roads/provider-usage/openrouter.ts -> mercury/models/roads/provider-u
 src/models/roads/openai/call-model/faultRefusal.ts -> mercury/engine/requests/withRetry.qk (folded: usageLimitWords records the wall, reads the usage and the other families' lists, and adds the slot switch and the lane remedy as today's)
 src/models/roads/openai/call-model/turnSettled.ts -> mercury/engine/requests/withRetry.qk (folded: settledLane clears the source's wall, settles the lane's billing state and answers the sign-in ledger; the accepted effort is noted in retried)
 src/models/roads/openai/call-model/images.ts -> mercury/models/roads/openai/call-model/images.qk (a model whose live row states no image input gets the noimage road; the Computer tool's own check is the tools lane's)
+src/models/sign-in/slot/github-copilot/signIn.ts -> mercury/models/sign-in/slot/github-copilot/githubCopilotSignIn.qk (the sign-in, the consent, the wire and the live list; the turn's headers, the responses route and the surface retry wait for slot/road.ts)
+src/models/sign-in/slot/factory-droid/signIn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidSignIn.qk (the sign-in, renewal and wire; the turn's body and routing headers wait for slot/road.ts with factory-droid/turn.ts and gemini.ts)
+src/models/sign-in/slot/xiaomi/signIn.ts -> mercury/models/sign-in/slot/xiaomi/xiaomiSignIn.qk
+src/models/sign-in/slot/otari/signIn.ts -> mercury/models/sign-in/slot/otari/otariSignIn.qk
+src/models/sign-in/slot/azure/signIn.ts -> mercury/models/sign-in/slot/azure/azureSignIn.qk

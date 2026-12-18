@@ -1,0 +1,180 @@
+const SUFFIXES = [".openai.azure.com", ".services.ai.azure.com"]
+const MOST_DEPLOYMENTS = 6
+const ENDPOINT_WORDS = "Type the endpoint the Azure portal shows for the resource, https://<resource>.openai.azure.com or https://<resource>.services.ai.azure.com, or the resource name alone; a proxy in front of Azure is a custom endpoint, compatProvider.<name> in settings."
+
+type Found = { found: string, refused: string }
+
+type FoundNames = { found: string[], refused: string }
+
+function lowerAlnum(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
+}
+
+function resourceShaped(name: string): bool {
+  if (name.length < 1 || name.length > 63 || !lowerAlnum(name[0]) || !lowerAlnum(name[name.length - 1])) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    if (!lowerAlnum(name[i]) && name[i] != "-") {
+      return false
+    }
+  }
+  return true
+}
+
+function deploymentShaped(name: string): bool {
+  if (name.length < 1 || name.length > 64) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name[i]
+    const plain = (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9")
+    if (!plain && (i == 0 || (c != "." && c != "_" && c != "-"))) {
+      return false
+    }
+  }
+  return true
+}
+
+function schemeOf(value: string): string | null {
+  const at = value.indexOf("://")
+  if (at <= 0) {
+    return null
+  }
+  const scheme = value.slice(0, at)
+  if (!(scheme[0] >= "a" && scheme[0] <= "z")) {
+    return null
+  }
+  for (let i = 0; i < scheme.length; i += 1) {
+    const c = scheme[i]
+    if (!lowerAlnum(c) && c != "+" && c != "." && c != "-") {
+      return null
+    }
+  }
+  return scheme
+}
+
+function azureEndpoint(typed: string): Found {
+  const value = typed.trim().toLowerCase()
+  const scheme = schemeOf(value)
+  if (scheme != null && scheme != "https") {
+    return { found: "", refused: `An Azure endpoint begins https://. ${ENDPOINT_WORDS}` }
+  }
+  let host = scheme == null ? value : value.slice(8)
+  for (const stop of ["/", "?", "#"]) {
+    const at = host.indexOf(stop)
+    if (at >= 0) {
+      host = host.slice(0, at)
+    }
+  }
+  if (host.endsWith(":443")) {
+    host = host.slice(0, host.length - 4)
+  }
+  let suffix: string | null = null
+  for (const each of SUFFIXES) {
+    if (suffix == null && host.endsWith(each)) {
+      suffix = each
+    }
+  }
+  const resource = suffix == null ? host : host.slice(0, host.length - (suffix ?? "").length)
+  if (!resourceShaped(resource) || (suffix == null && (scheme != null || value.includes("/")))) {
+    return { found: "", refused: ENDPOINT_WORDS }
+  }
+  return { found: `${resource}${suffix ?? SUFFIXES[0]}`, refused: "" }
+}
+
+function azureDeployments(typed: string): FoundNames {
+  let names: string[] = []
+  for (const part of typed.split(",")) {
+    const name = part.trim()
+    if (name != "" && !names.includes(name)) {
+      names.push(name)
+    }
+  }
+  for (const name of names) {
+    if (!deploymentShaped(name)) {
+      return { found: [], refused: `${name} is not a deployment name: type the names from the Deployments page, separated by commas.` }
+    }
+  }
+  if (names.length == 0 || names.length > MOST_DEPLOYMENTS) {
+    return { found: [], refused: `Type one to ${MOST_DEPLOYMENTS} deployment names, separated by commas.` }
+  }
+  return { found: names, refused: "" }
+}
+
+function hosts(fields: Map<string, string>): string[] {
+  const endpoint = azureEndpoint(fields.get("endpoint") ?? "")
+  return endpoint.refused == "" ? [endpoint.found] : []
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const endpoint = azureEndpoint(slotRun.ask(run, { name: "endpoint", label: "Azure OpenAI endpoint", hint: "https://<resource>.openai.azure.com, from the resource in the Azure portal" }))
+  if (endpoint.refused != "") {
+    fail slotSignIn.Failed { message: endpoint.refused }
+  }
+  const accessToken = slotRun.ask(run, { name: "key", label: "API key of that resource", secret: "masked" })
+  const deployments = azureDeployments(slotRun.ask(run, { name: "deployments", label: "Deployment names, separated by commas", hint: "as the Deployments page names them" }))
+  if (deployments.refused != "") {
+    fail slotSignIn.Failed { message: deployments.refused }
+  }
+  const checked = slotIo.fetch(run, "GET", `https://${endpoint.found}/openai/v1/models`, { authorization: `Bearer ${accessToken}` }, "")
+  if (checked.status == 401 || checked.status == 403) {
+    fail slotSignIn.Failed { message: `${endpoint.found} refused this key (HTTP ${checked.status}): copy a key of that resource from the Azure portal and sign in again.` }
+  }
+  if (checked.status < 200 || checked.status > 299) {
+    fail slotSignIn.Failed { message: `${endpoint.found} answered HTTP ${checked.status} at /openai/v1/models: check that the endpoint is the resource's own and sign in again.` }
+  }
+  return { accessToken, fields: { endpoint: endpoint.found, deployments: deployments.found.join(",") } }
+}
+
+function ambientDeployments(env: Map<string, string>): string {
+  const named = (env.get("AZURE_OPENAI_DEPLOYMENT") ?? "").trim()
+  if (named != "") {
+    return named
+  }
+  let names: string[] = []
+  for (const pair of (env.get("AZURE_OPENAI_DEPLOYMENT_NAME_MAP") ?? "").split(",")) {
+    const parts = pair.split("=")
+    const name = parts.length > 1 ? parts[1].trim() : ""
+    if (name != "") {
+      names.push(name)
+    }
+  }
+  return names.join(",")
+}
+
+function firstSet(env: Map<string, string>, names: string[]): string {
+  for (const name of names) {
+    const value = env.get(name) ?? ""
+    if (value != "") {
+      return value
+    }
+  }
+  return ""
+}
+
+function ambient(env: Map<string, string>): slotStore.Ambient | null {
+  const accessToken = (env.get("AZURE_OPENAI_API_KEY") ?? "").trim()
+  if (accessToken == "") {
+    return null
+  }
+  const endpoint = azureEndpoint(firstSet(env, ["AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_BASE_URL", "AZURE_OPENAI_RESOURCE_NAME"]))
+  const deployments = azureDeployments(ambientDeployments(env))
+  if (endpoint.refused != "") {
+    return { login: null, envName: "AZURE_OPENAI_API_KEY", lacks: "AZURE_OPENAI_ENDPOINT with the resource's endpoint" }
+  }
+  if (deployments.refused != "") {
+    return { login: null, envName: "AZURE_OPENAI_API_KEY", lacks: "AZURE_OPENAI_DEPLOYMENT with a deployment name" }
+  }
+  return { login: { accessToken, fields: { endpoint: endpoint.found, deployments: deployments.found.join(",") } }, envName: "AZURE_OPENAI_API_KEY", lacks: "" }
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  const deployments = azureDeployments(login.fields?.get("deployments") ?? "")
+  return {
+    baseUrl: `https://${login.fields?.get("endpoint") ?? ""}/openai/v1`,
+    dialect: "responses",
+    models: deployments.found.map(id => ({ id })),
+    liveList: false
+  }
+}
