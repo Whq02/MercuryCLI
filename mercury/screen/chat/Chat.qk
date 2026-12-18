@@ -98,6 +98,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   const switchedOff = processState.getIsRemoteMode() ? null : sovereignKillswitch.checkAndDisableSovereignIfNeeded()
   chat.dressed(fresh(chatting), clock.now())
+  tipScheduler.tipPacing(clock.now())
   if (switchedOff != null) {
     chat.toast(switchedOff, clock.now())
   }
@@ -168,7 +169,12 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
     }
     if (!(focusedConnector.hasFocusedSession() && focusedConnector.turnActive())) {
       useAgentNeedsYou.turnBegan()
+      const wasBusy = chat.readAppState(state => state.busy)
       chat.began(words, act.kind == "submit", act.kind == "board", clock.now())
+      if (!wasBusy) {
+        const tip = tipScheduler.turnTip(clock.now())
+        chat.setAppState(state => ({ ...state, live: { ...state.live, tip } }))
+      }
     }
     if (focusedConnector.hasFocusedSession()) {
       useChatFocusedSeat.send(act.text, pastes ?? new Map())

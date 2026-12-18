@@ -1209,7 +1209,7 @@ door function began(line: string, typed: bool, woke: bool, now: int) {
       app.state.sent.push(line)
     }
     const held = app.state.live
-    app.state.live = woke && app.state.busy ? { ...streamToScreen.start(held.began), received: held.received, outputTokens: held.outputTokens, spentTokens: held.outputTokens } : streamToScreen.start(now)
+    app.state.live = woke && app.state.busy ? { ...streamToScreen.start(held.began), received: held.received, outputTokens: held.outputTokens, spentTokens: held.outputTokens, tip: held.tip } : streamToScreen.start(now)
     app.state.status = ""
     app.state.busy = true
     app.stopping = false
