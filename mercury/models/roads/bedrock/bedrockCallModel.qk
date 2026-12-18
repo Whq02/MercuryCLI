@@ -1,0 +1,165 @@
+const USAGE_OPTION = "stream_options"
+
+const ACCESS_DENIED = regex.compile("AccessDeniedException", "i")
+
+const THROTTLED = regex.compile("ThrottlingException", "i")
+
+const INVALID_IDENTIFIER = regex.compile("model identifier is invalid", "i")
+
+const BASE_ID = regex.compile("Invocation of model ID", "i")
+
+const ENDS_A_SENTENCE = regex.compile("[.!?]$", "")
+
+type BedrockRefusal = "key" | "access" | "region" | "base-id" | "quota" | "none"
+
+function bedrockRowIds(): string {
+  return bedrockPins.BEDROCK_DISPLAY_PINS.map(pin => bedrockPins.bedrockQualifiedId(pin.id)).join(" and ")
+}
+
+function missingKeyWords(): string uses files, shell {
+  const failure = providerKeyCommand.providerKeyCommandFailure("bedrock")
+  return `Amazon Bedrock has no API key${failure != null ? ` because the configured ${failure.message}` : ""}: enter one in Logins/Keys (/logins bedrock) or set AWS_BEARER_TOKEN_BEDROCK.`
+}
+
+function keyed(): bool uses files, shell, clock, random, screen, secrets {
+  if (bedrockAccounts.bedrockEnvKey() != null || providerKeyCommand.configuredProviderKeyCommand("bedrock") != null && providerKeyCommand.resolveProviderKeyCommand("bedrock") != null) {
+    return true
+  }
+  modelaccess.credential("bedrock", false) catch {
+    return false
+  }
+  return true
+}
+
+function admit(target: route.Target, request: dialog.Request): compatChatCallModel.Admitted uses files, shell, clock, random, screen, secrets {
+  const verdict = routeLaw.canonicalWireModelId(request.model)
+  if (!verdict.ok) {
+    return { refusal: verdict.reason, kind: "bad_request", target }
+  }
+  const pin = bedrockPins.isBedrockModelId(request.model) ? bedrockPins.bedrockDisplayPin(verdict.wireId) : null
+  if (pin == null) {
+    return { refusal: `Amazon Bedrock model '${verdict.wireId}' is not on Mercury's list, which holds ${bedrockRowIds()}: /model picks one.`, kind: "bad_request", target }
+  }
+  const where = bedrockAccounts.bedrockRegion()
+  const outside = where.refusal
+  if (outside != null) {
+    return { refusal: outside, kind: "bad_request", target }
+  }
+  if (!keyed()) {
+    return { refusal: missingKeyWords(), kind: "bad_request", target }
+  }
+  if (bedrockAccounts.bedrockEnvKey() != null) {
+    const family = providerUsage.withdrawnRequestFamily(request.model, null)
+    if (family != null) {
+      return { refusal: `${providerUsage.withdrawnChoiceWords(request.model, request.model)}: /model or /defaultprovider ${defaultProviderRung.defaultProviderWord(family)} picks it again (--model on a headless run).`, kind: "bad_request", target }
+    }
+  }
+  return { refusal: "", kind: "", target: { ...target, model: pin.id, host: `bedrock-runtime.${where.region}.amazonaws.com` } }
+}
+
+function usageKey(target: route.Target): string uses random {
+  return cacheFieldRetry.fieldKey(processState.getSessionId(), `https://${target.host}${target.path}`, USAGE_OPTION)
+}
+
+function outputLimit(pin: bedrockPins.BedrockDisplayPin, asked: int): int {
+  return min(pin.outputMax, max(pin.outputFloor, asked > 0 ? asked : pin.outputDefault))
+}
+
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, random {
+  const pin = bedrockPins.bedrockDisplayPin(target.model)
+  if (pin == null) {
+    return request
+  }
+  const thinkingEnabled = request.thinking != "" && thinking.sessionThinkingEnabled()
+  const asked = request.effort == "" || request.effort == "none" ? null : request.effort
+  const effort = !thinkingEnabled ? compatWire.thinkingOffWireEffort(pin.efforts) : asked != null ? gptPins.nearestSupportedWireEffort(asked, pin.efforts) : null
+  let extras: Map<string, json.Value> = new Map()
+  if (!cacheFieldRetry.fieldWasRefused(usageKey(target))) {
+    extras.set(USAGE_OPTION, compatWire.includeUsage())
+  }
+  extras.set("reasoning_effort", effort ?? pin.defaultEffort)
+  extras.set("max_completion_tokens", outputLimit(pin, request.maxOutput))
+  return { ...request, extra: json.stringify(extras) }
+}
+
+function usageOptionRefused(target: route.Target, sent: dialog.Request, reply: dialog.Reply): bool uses random {
+  const fault = reply.fault
+  if (target.family != "bedrock" || fault == null || reply.parts.length > 0 || !(sent.extra ?? "").includes(`"${USAGE_OPTION}"`) || !cacheFieldRetry.fieldRefused(fault, USAGE_OPTION)) {
+    return false
+  }
+  cacheFieldRetry.noteRefusedField(usageKey(target))
+  return true
+}
+
+function refusalOf(fault: dialog.Fault): BedrockRefusal {
+  const headers = fault.headers ?? new Map()
+  const said = [headers.get("x-amzn-errortype") ?? "", fault.code ?? "", fault.said ?? fault.message].join(" ")
+  if (regex.test(ACCESS_DENIED, said)) {
+    return "access"
+  }
+  if (fault.status == 429 || regex.test(THROTTLED, said)) {
+    return "quota"
+  }
+  if (regex.test(INVALID_IDENTIFIER, said)) {
+    return "region"
+  }
+  if (regex.test(BASE_ID, said)) {
+    return "base-id"
+  }
+  return fault.status == 401 || fault.status == 403 ? "key" : "none"
+}
+
+function freshKeyWords(env: bool): string uses files, shell {
+  if (env) {
+    return "Put a current key in AWS_BEARER_TOKEN_BEDROCK, which wins over a key stored with /logins bedrock"
+  }
+  if (providerKeyCommand.configuredProviderKeyCommand("bedrock") != null) {
+    return "Make credentials.keyCommands.bedrock print a current key, which wins over a key stored with /logins bedrock"
+  }
+  return "Store a current key with /logins bedrock or set AWS_BEARER_TOKEN_BEDROCK"
+}
+
+function authRemedy(refusal: BedrockRefusal, region: string, env: bool): string uses files, shell {
+  if (refusal == "access") {
+    return "the key is recognised but its IAM identity may not call this model: add bedrock:InvokeModel and bedrock:InvokeModelWithResponseStream on the two Amazon Ergo inference profiles and the foundation model amazon.ergo-1.0 to that identity in the AWS console, then retry."
+  }
+  return `the key is not accepted in Region ${region}: it is mistyped, expired (a short-term key lasts at most 12 hours) or was issued in another Region. ${freshKeyWords(env)}, or set MERCURY_BEDROCK_REGION to the Region that issued it.`
+}
+
+function thousands(n: int): string {
+  const digits = String(n)
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
+
+function policyFaultNote(refusal: BedrockRefusal, fault: dialog.Fault, pin: bedrockPins.BedrockDisplayPin, region: string, asked: int): string {
+  const after = regex.test(ENDS_A_SENTENCE, fault.message.trim()) ? " " : ". "
+  switch (refusal) {
+    case "region":
+      return `${after}The request went to Region ${region}, which does not serve ${pin.id} to this account: set MERCURY_BEDROCK_REGION to a Region where the key has access to it (us.amazon.ergo-1.0 runs only from US Regions), or request access to the model in the Amazon Bedrock console.`
+    case "base-id":
+      return `${after}Amazon serves this model only as ${bedrockRowIds()}: /model picks one.`
+    case "quota":
+      return ` Amazon counts each request\u{2019}s whole output limit (${thousands(outputLimit(pin, asked))} tokens here) against the account\u{2019}s quota: to reserve less, set models["${bedrockPins.bedrockQualifiedId(pin.id)}"].maxOutputTokens in settings below ${thousands(pin.outputDefault)} (${thousands(pin.outputFloor)} at least); when this keeps happening, request a quota increase for the model from AWS.`
+  }
+  return ""
+}
+
+function worded(target: route.Target, fault: dialog.Fault, asked: int, key: string | null): dialog.Fault uses files, shell, secrets {
+  const pin = bedrockPins.bedrockDisplayPin(target.model)
+  if (pin == null) {
+    return fault
+  }
+  const redact = (text: string): string => key == null || key == "" ? text : bedrockAccounts.withoutKey(text, key)
+  const cleaned: dialog.Fault = { ...fault, message: redact(fault.message), said: fault.said == null ? null : redact(fault.said ?? "") }
+  const refusal = refusalOf(cleaned)
+  const region = target.host.startsWith("bedrock-runtime.") ? target.host.slice("bedrock-runtime.".length, target.host.length - ".amazonaws.com".length) : target.host
+  const spoken = compatChatCallModel.compatWorded(target, cleaned, { auth: authRemedy(refusal, region, bedrockAccounts.bedrockEnvKey() != null) }, "Amazon Bedrock", null)
+  return { ...spoken, message: `${spoken.message}${policyFaultNote(refusal, spoken, pin, region, asked)}` }
+}

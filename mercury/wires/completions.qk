@@ -210,11 +210,10 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
     out.push(r.tools[i].schema)
     out.push(i + 1 == r.tools.length ? "}}]" : "}}")
   }
-  const bedrock = family == "bedrock"
   const forced = r.toolChoiceWire ?? ""
   if (r.tools.length > 0 && forced != "") {
     out.push(`,"tool_choice":${forced}`)
-  } else if (r.tools.length > 0 && extra != null) {
+  } else if (r.tools.length > 0 && extra != null && family != "bedrock") {
     out.push(',"tool_choice":"auto"')
   }
   if (extra != null) {
@@ -228,9 +227,6 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
     ceiling(r.maxOutput, true, out)
     level(r.effort, out)
     thinking(enabled, out)
-  } else if (bedrock) {
-    level(r.effort == "" ? "medium" : r.effort, out)
-    ceiling(r.maxOutput > 0 ? Math.max(8192, Math.min(131072, r.maxOutput)) : 32000, false, out)
   } else {
     level(r.effort, out)
     ceiling(r.maxOutput, has(variant, "local"), out)
