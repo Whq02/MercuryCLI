@@ -863,15 +863,6 @@ function callTool(server: string, tool: string, args: json.Value, toolUseId: str
   fail Failed { message: prompts.mcpNotConnected(server) }
 }
 
-function anyResources(): bool {
-  for (const conn of connections()) {
-    if (conn.type == "connected" && capable(conn, "resources")) {
-      return true
-    }
-  }
-  return false
-}
-
 function fetchResourcesForClient(name: string): json.Value[] uses files, network, shell, clock, random, secrets {
   const found = connection(name)
   if (found == null || found.type != "connected" || !capable(found, "resources")) {
