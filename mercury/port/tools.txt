@@ -347,7 +347,7 @@ src/tools/kit/pdf.ts -> mercury/tools/kit/pdf.qk
 src/tools/kit/pdfSupport.ts -> mercury/tools/read/call/readValidate.qk (parsePDFPageRange), mercury/models/facts/factsCapabilities.qk (media.pdf)
 src/tools/read/call/pdfLane.ts -> mercury/tools/read/call/pdfLane.qk
 src/tools/kit/toolLimits.ts -> mercury/tools/kit/toolLimits.qk
-src/tools/lsp/mercury-ops/moveSymbol.ts -> mercury/tools/lsp/mercury-ops/moveSymbol.qk (NotYet inside: a Rust move waits for tools/lsp/mercury-ops/rustModule)
+src/tools/lsp/mercury-ops/moveSymbol.ts -> mercury/tools/lsp/mercury-ops/moveSymbol.qk
 src/tools/lsp/mercury-ops/pathRename.ts -> mercury/tools/lsp/mercury-ops/pathRename.qk
 src/tools/lsp/mercury-ops/pathRenameFanOut.ts -> mercury/tools/lsp/mercury-ops/pathRenameFanOut.qk
 src/tools/document/DocumentTool.ts -> mercury/tools/document/DocumentTool.qk
@@ -635,3 +635,4 @@ src/tools/computer/roads/tree.ts -> mercury/tools/computer/call/computerCall.qk 
 src/tools/computer/roads/act.ts -> mercury/tools/computer/call/computerCall.qk (folded)
 src/tools/computer/roads/sequence.ts -> mercury/tools/computer/call/computerCall.qk (folded)
 src/tools/kit/meta/computer.ts -> mercury/tools/kit/meta/metaComputer.qk
+src/tools/lsp/mercury-ops/rustModule.ts -> mercury/tools/lsp/mercury-ops/rustModule.qk
