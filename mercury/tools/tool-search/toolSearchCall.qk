@@ -212,6 +212,9 @@ function searchToolsWithKeywords(query: string, deferred: tool.Tool[], all: tool
     }
     score += intentBoost(t, queryTokens)
     if (score > 0.0) {
+      score += cooccurPrior.cooccurBoostFor(t.name)
+    }
+    if (score > 0.0) {
       scored.push({ name: t.name, score, enabled: probeEnabled(t, model), index })
     }
   }
@@ -237,6 +240,10 @@ function matchLinesFor(names: string[], all: tool.Tool[]): string[] {
     lines.push(hint == "" ? name : prompts.deferredToolLine(name, hint))
   }
   return lines
+}
+
+function pendingMcpServerNames(): string[] {
+  return mcpClient.connections().filter(conn => conn.type == "pending").map(conn => conn.name)
 }
 
 function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses files, clock, shell, screen, random, secrets {
@@ -279,12 +286,20 @@ function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses
           suggestions.push(near.name)
         }
       }
-      return { matches: [], query, total_deferred_tools: total, match_lines: [], unresolved, resolved, suggestions: suggestions.length == unresolved.length ? suggestions : [] }
+      return { matches: [], query, total_deferred_tools: total, match_lines: [], unresolved, resolved, suggestions: suggestions.length == unresolved.length ? suggestions : [], pending_mcp_servers: pendingMcpServerNames() }
     }
-    return { matches: resolved, query, total_deferred_tools: total, match_lines: [], unresolved: [], resolved: [], suggestions: [] }
+    if (resolved.length == 0) {
+      return { matches: [], query, total_deferred_tools: total, match_lines: [], unresolved: [], resolved: [], suggestions: [], pending_mcp_servers: pendingMcpServerNames() }
+    }
+    cooccurPrior.recordToolDiscovery(resolved)
+    return { matches: resolved, query, total_deferred_tools: total, match_lines: [], unresolved: [], resolved: [], suggestions: [], pending_mcp_servers: [] }
   }
   const most = args.get("max_results")
   const maxResults = most != null && most.kind == "int" ? most.int : 5
   const matches = searchToolsWithKeywords(query, deferred, pool, maxResults, use.model)
-  return { matches, query, total_deferred_tools: total, match_lines: matches.length == 0 ? [] : matchLinesFor(matches, pool), unresolved: [], resolved: [], suggestions: [] }
+  cooccurPrior.recordToolDiscovery(matches)
+  if (matches.length == 0) {
+    return { matches, query, total_deferred_tools: total, match_lines: [], unresolved: [], resolved: [], suggestions: [], pending_mcp_servers: pendingMcpServerNames() }
+  }
+  return { matches, query, total_deferred_tools: total, match_lines: matchLinesFor(matches, pool), unresolved: [], resolved: [], suggestions: [], pending_mcp_servers: [] }
 }
