@@ -41,7 +41,7 @@ function close(mut t: schema.Tree, mut b: schema.Table) {
         i += 1
       } else if (kind == tag.CALL || kind == tag.FOR_OF || kind == tag.UNARY) {
         depend(head, link, from, source(t, id), k)
-        for (const passed of b.forwards.get(id) ?? []) {
+        for (const passed of forwarded(b, id)) {
           depend(head, link, from, t.nodes[passed].tok, k)
         }
       }
@@ -77,6 +77,11 @@ function close(mut t: schema.Tree, mut b: schema.Table) {
   b.closing = false
   b.error = error
   b.lacks = lacks
+}
+
+function forwarded(b: schema.Table, id: int): int[] {
+  const found = b.forwards.get(id)
+  return found == null ? [] : found
 }
 
 function depend(mut head: Map<int, int>, mut link: int[], mut from: int[], site: int, k: int) {
@@ -452,7 +457,7 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   if (!raises) { return }
   if (callee >= 0 && direct) {
     raised = thrown(t, b, callee)
-    for (const passed of b.forwards.get(id) ?? []) {
+    for (const passed of forwarded(b, id)) {
       raised = learned(b, raised, t.nodes[passed].tok)
     }
   } else if (direct) {

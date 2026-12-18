@@ -71,7 +71,7 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     const passed = t.nodes[actual[i]].tag == tag.NAME ? t.nodes[actual[i]].ref : -1
     const ty = flat(t, t.nodes[t.nodes[formal[i]].kids[0]].text)
     if (passed >= 0 && t.nodes[passed].tag == tag.PARAM && syntax.form(ty) == syntax.FUNCTION && raised(t, fn, syntax.signature(ty).failures, names)) {
-      let held = b.forwards.get(id) ?? []
+      let held = needs.forwarded(b, id)
       held.push(passed)
       b.forwards.set(id, held)
     }

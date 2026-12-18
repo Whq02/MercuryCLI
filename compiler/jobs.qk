@@ -171,7 +171,7 @@ function reaches(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piec
     if (!known.has(queue[k])) {
       known.set(queue[k], reached(functions[queue[k]], index, asks[queue[k]], held))
     }
-    for (const to of known.get(queue[k]) ?? []) {
+    for (const to of pieces(known, queue[k])) {
       if (to < 0) {
         diag.reject(t, b, root, `call the function outside door function ${name}: ${name} names ${kept} and runs alone, and a function value it calls awaits`)
         return
@@ -193,6 +193,11 @@ function reaches(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piec
   }
 }
 
+function pieces(known: Map<int, int[]>, piece: int): int[] {
+  const found = known.get(piece)
+  return found == null ? [] : found
+}
+
 function reached(p: schema.Piece, index: Map<string, int>, shapes: string[], held: Map<string, int[]>): int[] {
   let found: int[] = []
   let count = 0
@@ -206,8 +211,11 @@ function reached(p: schema.Piece, index: Map<string, int>, shapes: string[], hel
         found.push(to)
       }
     } else if (code == opcode.INTR && count < shapes.length && ilist.text(p, word) == closures.INVOKE) {
-      for (const to of held.get(shapes[count]) ?? []) {
-        found.push(to)
+      const taken = held.get(shapes[count])
+      if (taken != null) {
+        for (const to of taken) {
+          found.push(to)
+        }
       }
       count += 1
     }

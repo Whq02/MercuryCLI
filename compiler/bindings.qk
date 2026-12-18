@@ -7,7 +7,8 @@ function empty(): schema.Table {
 function root(mut t: schema.Tree, mut b: schema.Table, root: int, file: int) {
   t.roots.push(root)
   if (t.nodes[root].tag == tag.MEMORY) {
-    let held = t.memories.get(t.files[file].name) ?? []
+    const had = t.memories.get(t.files[file].name)
+    let held: int[] = had == null ? [] : had
     held.push(root)
     t.memories.set(t.files[file].name, held)
   }

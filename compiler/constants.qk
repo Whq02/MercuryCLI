@@ -167,7 +167,7 @@ function circular(t: schema.Tree, starts: int[]): Map<int, bool> {
     enter(t, start, order, low, open, edges, stack, path, next)
     while (path.length > 0) {
       const decl = path[path.length - 1]
-      const out = edges.get(decl) ?? []
+      const out = listed(edges, decl)
       const k = next[next.length - 1]
       if (k < out.length) {
         next[next.length - 1] = k + 1
@@ -177,17 +177,17 @@ function circular(t: schema.Tree, starts: int[]): Map<int, bool> {
         } else if (!order.has(to)) {
           enter(t, to, order, low, open, edges, stack, path, next)
         } else if (open.has(to)) {
-          low.set(decl, least(low, decl, order.get(to) ?? 0))
+          low.set(decl, least(low, decl, placed(order, to)))
         }
       } else {
         path.pop()
         next.pop()
-        const mine = low.get(decl) ?? 0
+        const mine = placed(low, decl)
         if (path.length > 0) {
           const parent = path[path.length - 1]
           low.set(parent, least(low, parent, mine))
         }
-        if (mine == (order.get(decl) ?? 0)) {
+        if (mine == placed(order, decl)) {
           let members: int[] = []
           while (members.length == 0 || members[members.length - 1] != decl) {
             members.push(stack[stack.length - 1])
@@ -217,8 +217,18 @@ function enter(t: schema.Tree, decl: int, mut order: Map<int, int>, mut low: Map
 }
 
 function least(low: Map<int, int>, decl: int, other: int): int {
-  const mine = low.get(decl) ?? 0
+  const mine = placed(low, decl)
   return other < mine ? other : mine
+}
+
+function placed(table: Map<int, int>, decl: int): int {
+  const found = table.get(decl)
+  return found == null ? 0 : found
+}
+
+function listed(table: Map<int, int[]>, decl: int): int[] {
+  const found = table.get(decl)
+  return found == null ? [] : found
 }
 
 function reads(t: schema.Tree, decl: int): int[] {
