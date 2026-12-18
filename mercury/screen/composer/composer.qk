@@ -61,18 +61,8 @@ function view(c: useComposerState.Composer, facts: useComposerState.Facts, width
   }
   const shown = suggested(c, facts)
   const body = composerView.composerView(c, facts, width, height, shown.argumentHint, shown.ghost)
-  const overlay = shown.files.length > 0 ? ComposerFooterSuggestions.UnifiedSuggestions(shown.files, useTypeahead.selectedOf(c.typeahead, shown.files.length), width) : ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions.map(item => ({ ...item, value: facts.commandValues.get(item.command.name) ?? "" })), useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width, commandColumnOf(facts.commands))
+  const overlay = shown.files.length > 0 ? ComposerFooterSuggestions.UnifiedSuggestions(shown.files, useTypeahead.selectedOf(c.typeahead, shown.files.length), width) : ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions.map(item => ({ ...item, value: facts.commandValues.get(item.command.name) ?? "" })), useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
   return { rows: [...lead, ...body.rows], row: covered(c) || c.search.searching ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
-}
-
-function commandColumnOf(list: commands.Command[]): int {
-  let longest = 0
-  for (const command of list) {
-    if (!command.isHidden) {
-      longest = max(longest, commands.getCommandName(command).length)
-    }
-  }
-  return longest + 6
 }
 
 function opened(c: useComposerState.Composer, p: picker.Picker): useComposerState.Composer {
