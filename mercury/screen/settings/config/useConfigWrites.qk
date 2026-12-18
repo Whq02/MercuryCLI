@@ -1,4 +1,4 @@
-type Write = { path: string[], value: json.Value, prune: bool }
+type Write = { path: string[], value: json.Value, prune: bool, source: configUndo.ConfigUndoSource }
 
 function writeSource(mut s: Config.ConfigState, source: configUndo.ConfigUndoSource, path: string[], value: json.Value) {
   const before = settings.valueAt(s.config, path)
@@ -8,7 +8,7 @@ function writeSource(mut s: Config.ConfigState, source: configUndo.ConfigUndoSou
   let config = s.config
   settings.setAt(config, path, value, false)
   s.config = config
-  s.writes.push({ path, value, prune: false })
+  s.writes.push({ path, value, prune: false, source })
   s.dirty = true
 }
 
@@ -58,7 +58,7 @@ function effect(write: Write) uses files, shell, screen, memory {
 function applied(writes: Write[]): string uses files, shell, screen, memory, clock {
   for (const write of writes) {
     const global = write.path.length == 1 && globalConfig.isGlobalConfigKey(write.path[0])
-    const error = global ? globalConfig.saveGlobalConfig(write.path[0], write.value) : settings.updateSettingsAt(write.path, write.value)
+    const error = global ? globalConfig.saveGlobalConfig(write.path[0], write.value) : write.source == "localSettings" ? settings.updateSettingsForSource("localSettings", settings.patchAt(write.path, write.value)) : settings.updateSettingsAt(write.path, write.value)
     if (error != "") {
       return writeFailed(error)
     }

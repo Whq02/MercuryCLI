@@ -25,7 +25,7 @@ function revert(mut s: Config.ConfigState) {
       let config = s.config
       settings.setAt(config, undo.path, undo.previous, true)
       s.config = config
-      s.writes.push({ path: undo.path, value: undo.previous, prune: true })
+      s.writes.push({ path: undo.path, value: undo.previous, prune: true, source: undo.source })
     }
     s.undo.pop()
   }
