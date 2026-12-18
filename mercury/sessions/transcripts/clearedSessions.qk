@@ -1,0 +1,79 @@
+type ClearedMarkResult = { ok: bool, kind: "" | "held" | "broken-map" | "unreadable" | "write-failed", error: string }
+
+const CACHE_MAX = 500
+
+function cachePath(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join(gitRoot.style(), home, "cleared-sessions.json")
+}
+
+function readMapStrict(path: string): Map<string, int> | null uses files {
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: files.NotFound) {
+    return new Map()
+  } catch (e: files.Denied) {
+    return null
+  }
+  const parsed = json.parse(raw) catch {
+    return null
+  }
+  const rows = entryCodec.object(parsed)
+  if (rows == null) {
+    return null
+  }
+  let out: Map<string, int> = new Map()
+  for (const [k, v] of rows) {
+    if (v != null && v.kind == "int") {
+      out.set(k, v)
+    }
+  }
+  return out
+}
+
+function readMap(): Map<string, int> uses files, shell {
+  const path = cachePath()
+  if (path == null) {
+    return new Map()
+  }
+  return readMapStrict(path) ?? new Map()
+}
+
+function markSessionClearedRidingOut(sessionId: string, now: int): ClearedMarkResult uses files, shell, clock, random {
+  if (sessionId == "") {
+    return { ok: true, kind: "", error: "" }
+  }
+  const path = cachePath()
+  if (path == null) {
+    return { ok: false, kind: "unreadable", error: "no home folder" }
+  }
+  const map = readMapStrict(path)
+  if (map == null) {
+    return { ok: false, kind: "broken-map", error: `the cleared sessions map ${path} is not a JSON object` }
+  }
+  let entries: string[] = map.keys().filter(k => k != sessionId)
+  let marked: Map<string, int> = new Map()
+  marked.set(sessionId, now)
+  for (const k of entries) {
+    marked.set(k, map.get(k) ?? 0)
+  }
+  let keys = marked.keys()
+  keys.sort((a, b) => (marked.get(b) ?? 0) - (marked.get(a) ?? 0))
+  let kept: Map<string, json.Value> = new Map()
+  for (const k of keys.slice(0, CACHE_MAX)) {
+    kept.set(k, marked.get(k) ?? 0)
+  }
+  durablePublish.durableAtomicPublishSync(path, `${json.stringify(entryCodec.value(kept), null, 2)}\n`, {}) catch (e) {
+    return { ok: false, kind: "write-failed", error: e.message }
+  }
+  return { ok: true, kind: "", error: "" }
+}
+
+function isSessionCleared(sessionId: string): bool uses files, shell {
+  return sessionId != "" && readMap().has(sessionId)
+}
+
+function clearedSessionAt(sessionId: string): int | null uses files, shell {
+  return sessionId == "" ? null : readMap().get(sessionId)
+}

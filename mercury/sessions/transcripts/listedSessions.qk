@@ -1,0 +1,91 @@
+const SUBSTANTIVE_FILE_SIZE = 4096
+const PLACEHOLDER_PROMPTS = ["(session)", "No prompt"]
+
+function isCommandOnlyPrompt(fp: string): bool {
+  const s = fp.trim()
+  if (s == "") {
+    return false
+  }
+  if (s.startsWith("<command-name>") || s.startsWith("<command-message>") || s.startsWith("<local-command-caveat>") || s.startsWith("<local-command-stdout>")) {
+    return true
+  }
+  return s.startsWith("/")
+}
+
+function isSubstantiveSession(log: transcriptEntries.SessionListing): bool {
+  const title = log.customTitle
+  if (title != null && title.trim() != "") {
+    return true
+  }
+  const fp = log.firstPrompt.trim()
+  if (fp != "" && !PLACEHOLDER_PROMPTS.includes(fp) && !isCommandOnlyPrompt(fp)) {
+    return true
+  }
+  return (log.fileSize ?? 0) >= SUBSTANTIVE_FILE_SIZE
+}
+
+function filterResumableSessions(logs: transcriptEntries.SessionListing[], currentSessionId: string): transcriptEntries.SessionListing[] {
+  return logs.filter(log => !log.isSidechain && sessionListings.sessionIdOfListing(log) != currentSessionId)
+}
+
+function listedSessionsOf(logs: transcriptEntries.SessionListing[], currentSessionId: string): transcriptEntries.SessionListing[] {
+  return filterResumableSessions(logs, currentSessionId).filter(isSubstantiveSession)
+}
+
+function listedSessionName(log: transcriptEntries.SessionListing, renamed: string): string | null {
+  const title = renamed.trim() != "" ? renamed.trim() : (log.customTitle ?? "").trim()
+  if (title.length > 0) {
+    return title
+  }
+  const prompt = errorLog.getListingDisplayTitle({ ...log, agentName: null, customTitle: null, summary: null }, "")
+  if (prompt.length > 0 && prompt != (log.sessionId ?? "").slice(0, 8)) {
+    return prompt
+  }
+  const fallback = errorLog.getListingDisplayTitle({ ...log, agentName: null, customTitle: null }, "")
+  return fallback.length > 0 ? fallback : null
+}
+
+function compareStampDesc(a: string, b: string): int {
+  const ta = dates.parse(a) catch {
+    return b < a ? -1 : b > a ? 1 : 0
+  }
+  const tb = dates.parse(b) catch {
+    return b < a ? -1 : b > a ? 1 : 0
+  }
+  if (tb != ta) {
+    return tb - ta
+  }
+  return b < a ? -1 : b > a ? 1 : 0
+}
+
+function compareListedSessions(a: transcriptEntries.SessionListing, b: transcriptEntries.SessionListing): int {
+  const first = transcriptEntries.compareSessionListings(a, b)
+  return first != 0 ? first : compareStampDesc(a.date, b.date)
+}
+
+function readListedSessions(lite: transcriptEntries.SessionListing[], count: int, nowMs: int): transcriptEntries.SessionListing[] uses files {
+  if (count <= 0) {
+    return []
+  }
+  let listed: transcriptEntries.SessionListing[] = []
+  let next = 0
+  while (listed.length < count && next < lite.length) {
+    const batch = sessionListings.enrichSessionListings(lite, next, count - listed.length, nowMs)
+    next = batch.nextIndex
+    listed = listed.concat(listedSessionsOf(batch.logs, ""))
+  }
+  while (listed.length >= count && next < lite.length) {
+    listed.sort(compareListedSessions)
+    const boundary = listed[count - 1]
+    const threshold = boundary.isAuthFailureHusk ? null : boundary.lastUsedAt
+    const candidateMtime = lite[next].modified
+    if (threshold != null && candidateMtime + sessionIndex.RECENCY_CLOCK_SLACK_MS < threshold && candidateMtime != boundary.modified) {
+      break
+    }
+    const batch = sessionListings.enrichSessionListings(lite, next, 1, nowMs)
+    next = batch.nextIndex
+    listed = listed.concat(listedSessionsOf(batch.logs, ""))
+  }
+  listed.sort(compareListedSessions)
+  return listed.slice(0, count)
+}
