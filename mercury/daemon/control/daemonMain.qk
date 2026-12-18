@@ -237,6 +237,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   sweep.bootReconcile()
   daemonRunState.markDaemonReady()
   daemonLogStamp.say("[daemon] control socket up \u{2014} RPC: list/has/status/dispatch/reply/kill/shutdown")
+  phoneDoor.follow()
   shell.asked()
   let watch: ownerWatch.OwnerWatch | null = null
   clientPresence.tableOpened(startedAt)
@@ -270,6 +271,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       sessionStateHooks.observeSessionStates(concourseStore.readSessionWorkers())
     }
     armSaturn.armSaturn(now)
+    phoneDoor.beat(now)
     if (now >= nextReconcile) {
       sweep.reconcileTick()
       nextReconcile = now + sweep.RECONCILE_TICK_MS

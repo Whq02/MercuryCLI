@@ -20,6 +20,7 @@ function shutdownDaemon(listener: int, lock: int | null, signal: string, workspa
   if (!daemonRunState.beginShutdown()) {
     return
   }
+  phoneDoor.end()
   controlSocket.markDaemonStoppingSync(clock.now())
   debugLog.logForDebugging(`[daemon] received ${signal}, shutting down`, "debug")
   daemonLogStamp.say(`[daemon] ${signal} \u{2014} shutting down`)

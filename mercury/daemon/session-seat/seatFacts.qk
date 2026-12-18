@@ -133,6 +133,7 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   facts.set("atMs", num(atMs))
   seatState.publishActivity(short, null)
   seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(rec.sessionId, null), json.stringify({ kind: "map", map: facts }))
+  phoneDoor.factsPublished(rec.sessionId)
   if (seatState.seatOf(short).lastFactsAtMs != atMs) {
     publishSeatFacts(short)
   }
