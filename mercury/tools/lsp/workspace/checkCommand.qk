@@ -1,0 +1,50 @@
+const SAVED_OUTPUT = regex.compile("^Full output saved to: [^\\r\\n]+", "m")
+const MOST_PERSISTED_BYTES = 8388608
+
+type CheckResult = { code: int | null, output: string, incomplete?: string }
+
+function truthy(v: json.Value): bool {
+  return v != null && !(v.kind == "bool" && !v.bool) && !(v.kind == "string" && v.string == "") && !(v.kind == "int" && v.int == 0)
+}
+
+function sameCheck(given: json.Value, command: string, cwd: string): bool {
+  return wirecore.text(given, "command") == command && wirecore.text(given, "cwd") == cwd && wirecore.at(given, "_simulatedSedEdit") == null && !truthy(wirecore.at(given, "run_in_background")) && !truthy(wirecore.at(given, "inherit_session_env"))
+}
+
+function checkCommand(command: string, cwd: string, use: tool.Use): CheckResult uses files, shell, screen, network, clock, random, secrets {
+  let input: Map<string, json.Value> = new Map()
+  input.set("command", command)
+  input.set("cwd", cwd)
+  const id = `project-check-${oauthLifecycle.uuid(random.bytes(16))}`
+  const part = tools.invokeWith(dialog.call(id, "Bash", json.stringify(input)), use.seat, use.allowed, use.target, use.model, use.offered, use.history, given => sameCheck(given, command, cwd), prompts.CHECK_COMMAND_CHANGED)
+  let refusal = prompts.CHECK_NO_RESULT
+  if (part.kind != "result") {
+    return { code: null, output: "", incomplete: refusal }
+  }
+  refusal = rejectionText.unwrapToolUseError(part.text)
+  const data = part.toolUseResult
+  const code = wirecore.at(data, "code")
+  if (code == null || code.kind != "int") {
+    return { code: null, output: "", incomplete: refusal }
+  }
+  const stdout = wirecore.at(data, "stdout")
+  const stderr = wirecore.text(data, "stderr")
+  let output = stdout != null && stdout.kind == "string" ? stdout.string : refusal
+  if (code.int != 0 && output == "" && stderr != "") {
+    output = stderr
+  }
+  const persisted = wirecore.text(data, "persistedOutputPath")
+  if (persisted != "") {
+    const seen = files.stat(persisted) catch {
+      return { code: code.int, output, incomplete: prompts.checkFullOutput(persisted) }
+    }
+    if (seen.size > MOST_PERSISTED_BYTES) {
+      return { code: code.int, output, incomplete: prompts.checkFullOutput(persisted) }
+    }
+    output = files.read(persisted) catch {
+      return { code: code.int, output, incomplete: prompts.checkFullOutput(persisted) }
+    }
+  }
+  const saved = regex.find(SAVED_OUTPUT, output, 0)
+  return { code: code.int, output, incomplete: saved != null ? output.slice(saved.start, saved.end) : null }
+}

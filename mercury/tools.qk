@@ -133,6 +133,10 @@ function records(names: string[]): tool.Tool[] {
 }
 
 function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  return invokeWith(part, seat, allowed, target, model, offered, history, null, "")
+}
+
+function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   for (const t of all()) {
     if (t.name == part.name) {
       try {
@@ -151,7 +155,7 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
             return dialog.result(part.id, cut(prompts.toolUseError(invalid)), true)
           }
         }
-        return toolHooks.around(part, checked.value, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, checked.value, given, { id: part.id, seat, allowed, target, model, offered, history }))
+        return toolHooks.around(part, checked.value, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, checked.value, given, { id: part.id, seat, allowed, target, model, offered, history }, keeps, changed))
       } catch (e: json.BadJson) {
         return dialog.result(part.id, prompts.unreadable(e.at), true)
       }
@@ -173,7 +177,7 @@ function observable(name: string, input: json.Value, seat: string): json.Value u
   return { kind: "map", map: filled }
 }
 
-function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, given: json.Value, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const reading = offeredInput.readOfferedInput(t, asked, given)
   if (reading.behavior == "deny") {
     return dialog.result(part.id, prompts.toolUseError(reading.message), true)
@@ -184,7 +188,7 @@ function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, given: 
       return refused
     }
   }
-  return called(t, reading.input, use)
+  return called(t, reading.input, use, keeps, changed)
 }
 
 function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offered: string[], history: dialog.Turn[]): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
@@ -198,7 +202,7 @@ function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offere
   return judgement.refused ? dialog.result(part.id, cut(prompts.toolUseError(judgement.reason)), true) : null
 }
 
-function called(t: tool.Tool, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function called(t: tool.Tool, given: json.Value, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const refusal = crew.isScout(use.seat) ? scoutPolicy.scoutRefusal(t, given, use.seat) : ""
   if (refusal != "") {
     return dialog.result(use.id, cut(prompts.toolUseError(refusal)), true)
@@ -211,8 +215,12 @@ function called(t: tool.Tool, given: json.Value, use: tool.Use): dialog.Part use
   if (decision.behavior != "allow") {
     return dialog.result(use.id, cut(prompts.toolUseError(toolExecution.refusalWords(t, decision))), true)
   }
+  const final = decision.updatedInput ?? given
+  if (keeps != null && !keeps(final)) {
+    return dialog.result(use.id, cut(prompts.toolUseError(changed)), true)
+  }
   try {
-    return t.call(decision.updatedInput ?? given, use)
+    return t.call(final, use)
   } catch (e: Refused) {
     return dialog.result(use.id, cut(prompts.toolUseError(e.why)), true)
   }

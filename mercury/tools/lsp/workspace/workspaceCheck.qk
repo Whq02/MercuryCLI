@@ -1,0 +1,114 @@
+const CRLF_RUN = regex.compile("[\\r\\n]+", "g")
+
+type CheckOutcome = { result: string, outcome: string, resultCount: int, fileCount: int }
+
+function checkerFailure(label: string, code: int, output: string): string {
+  const text = sliceAnsi.stripAnsi(output).trim()
+  const last = text.lastIndexOf("\n") + 1
+  const words = text.slice(last) == commandSemantics.exitLine(code, false, false) ? text.slice(0, last).trimEnd() : text
+  return words != "" ? prompts.checkLastOutput(label, textSegments.sliceTailAtGrapheme(words, 2400)) : prompts.checkFailedSilently(label)
+}
+
+function keyOrDot(root: string, path: string): string uses files {
+  const key = workspaceFiles.relativeKey(root, path)
+  return key != "" ? key : "."
+}
+
+function resolvedFrom(origin: string, file: string): string uses files {
+  const style = filesPath.style()
+  return paths.isAbsolute(style, file) ? paths.normalize(style, file) : paths.join(style, origin, file)
+}
+
+function projectCheck(given: string[], root: string, use: tool.Use): CheckOutcome uses files, shell, screen, network, clock, random, secrets {
+  let plans: Map<string, checkPlans.ProjectCheck> = new Map()
+  let skipped: string[] = []
+  let ran: string[] = []
+  let lines: string[] = []
+  let failures: string[] = []
+  let shown: string[] = []
+  let errors = 0
+  let warnings = 0
+  let partial = 0
+  let failed = false
+  let scope = workspaceScope.scopeFor(use.seat, given)
+  for (const path of given.length > 0 ? given : [root]) {
+    try {
+      const before = skipped.length
+      const real = files.realpath(path) catch {
+        fail checkPlans.PlanFault { message: `ENOENT: no such file or directory, realpath '${path}'` }
+      }
+      const checks = checkPlans.checksFor(real, scope, skipped)
+      if (checks.length == 0 && skipped.length == before) {
+        skipped.push(prompts.checkNoChecker(keyOrDot(root, path)))
+      }
+      for (const check of checks) {
+        plans.set(`${check.cwd}\x00${shellQuote.quote(check.argv)}`, check)
+      }
+    } catch (e: checkPlans.PlanFault) {
+      skipped.push(`${path}: ${e.message}`)
+    } catch (e: workspaceFiles.WorkspaceRead) {
+      skipped.push(`${path}: ${e.message}`)
+    }
+  }
+  for (const plan of plans.values()) {
+    const command = shellQuote.quote(plan.argv)
+    const label = `${keyOrDot(root, plan.cwd)}: ${command}`
+    const missingTool = plan.missing
+    if (missingTool != null) {
+      skipped.push(`${label} \u{2014} ${missingTool}`)
+      continue
+    }
+    const result = checkCommand.checkCommand(command, plan.cwd, use)
+    const code = result.code
+    if (code == null) {
+      skipped.push(`${label} \u{2014} ${result.incomplete ?? prompts.CHECK_NO_EXIT_STATUS}`)
+      continue
+    }
+    ran.push(`${label} (exit ${code})`)
+    if (code != 0) {
+      failed = true
+    }
+    const found = compilerOutput.compilerFindings(plan.source, result.output)
+    let origin = plan.cwd
+    if (plan.source == "cargo" && found.rows.length > 0) {
+      try {
+        origin = checkPlans.cargoDiagnosticRoot(plan.cwd, scope)
+      } catch (e: workspaceFiles.WorkspaceRead) {
+        partial += 1
+        lines.push(prompts.checkNoCargoRoot(label, e.message))
+      } catch (e: tomlRead.TomlUnavailable) {
+        partial += 1
+        lines.push(prompts.checkNoCargoRoot(label, e.message))
+      }
+    }
+    let anyError = false
+    for (const row of found.rows) {
+      const display = opsShared.displayPathFor(root, resolvedFrom(origin, row.file))
+      if (!shown.includes(display)) {
+        shown.push(display)
+      }
+      const severity = wirecore.number(row.item, "severity")
+      if (severity == 2) {
+        warnings += 1
+      }
+      if (severity == 1) {
+        errors += 1
+        anyError = true
+      }
+      lines.push(`  ${opsShared.formatDiagnosticLine(display, row.item)}`)
+    }
+    const missing = result.incomplete ?? found.incomplete
+    if (missing != null) {
+      partial += 1
+      lines.push(`  ${label} \u{2014} ${missing}`)
+    }
+    if (code != 0 && !anyError) {
+      failures.push(checkerFailure(label, code, result.output))
+    }
+  }
+  const outcome = failed || errors > 0 ? "failed" : skipped.length > 0 || partial > 0 ? "indeterminate" : "succeeded"
+  const coverage = skipped.length > 0 || partial > 0 ? prompts.checkCoverage(ran.length, skipped.length, partial) : ""
+  const summary = regex.replace(CRLF_RUN, prompts.checkSummary(outcome == "failed", coverage, ran.join("; "), skipped.join("; ")), " ")
+  const counts: string[] = failed && errors == 0 ? [] : [prompts.checkCounts(errors, warnings, shown.length)]
+  return { result: [summary, ...failures, ...counts, ...lines].join("\n"), outcome, resultCount: errors + warnings, fileCount: shown.length }
+}

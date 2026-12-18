@@ -248,7 +248,7 @@ src/tools/kit/names/taskList.ts -> mercury/tools/kit/names/namesTaskList.qk
 src/tools/kit/names/taskUpdate.ts -> mercury/tools/kit/names/namesTaskUpdate.qk
 src/tools/lsp/lspTools.ts -> mercury/tools/lsp/lspTools.qk
 src/tools/lsp/schemas.ts -> mercury/tools/lsp/lspSchemas.qk
-src/tools/lsp/call.ts -> mercury/tools/lsp/lspCall.qk (NotYet inside: LspRead check and impact wait for tools/lsp/workspace)
+src/tools/lsp/call.ts -> mercury/tools/lsp/lspCall.qk (NotYet inside: LspRead impact waits for tools/lsp/workspace/impact)
 src/tools/lsp/formatters.ts -> mercury/tools/lsp/lspFormatters.qk
 src/tools/lsp/symbolAtPosition.ts -> mercury/tools/lsp/symbolAtPosition.qk
 src/tools/lsp/mercuryOps.ts -> mercury/tools/lsp/mercuryOps.qk
@@ -479,3 +479,11 @@ src/tools/launch/call.ts -> mercury/tools/launch/launchCall.qk (no progress line
 src/tools/kit/names/launch.ts -> mercury/tools/kit/names/namesLaunch.qk
 src/tools/kit/meta/launch.ts -> mercury/tools/kit/meta/metaLaunch.qk
 src/tools/task-stop/call.ts -> mercury/tools/task-stop/TaskStopTool.qk (folded: a background command and a crewmate by id or name; a paused crewmate and a finished one known only from disk not ported)
+src/tools/lsp/workspace/check.ts -> mercury/tools/lsp/workspace/workspaceCheck.qk
+src/tools/lsp/workspace/checkCommand.ts -> mercury/tools/lsp/workspace/checkCommand.qk (the checker runs through the Bash tool, hooks and the ask included; a command changed on the way is refused before it starts)
+src/tools/lsp/workspace/checkPlans.ts -> mercury/tools/lsp/workspace/checkPlans.qk (a project's own pyright runs under the node on PATH)
+src/tools/lsp/workspace/compilerOutput.ts -> mercury/tools/lsp/workspace/compilerOutput.qk
+src/tools/lsp/workspace/scope.ts -> mercury/tools/lsp/workspace/workspaceScope.qk
+src/tools/lsp/workspace/files.ts -> mercury/tools/lsp/workspace/workspaceFiles.qk
+src/tools/lsp/workspace/go.ts -> mercury/tools/lsp/workspace/goEntries.qk
+src/tools/lsp/workspace/toml.ts -> mercury/tools/lsp/workspace/tomlRead.qk

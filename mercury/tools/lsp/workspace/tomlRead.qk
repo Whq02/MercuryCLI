@@ -1,0 +1,119 @@
+type TomlPair = { key: string[], values: string[] }
+
+type TomlRead = { tables: string[][], pairs: TomlPair[] }
+
+failure TomlUnavailable { message: string }
+
+let tomlEngine: grammarFacility.LoadedEngine | null = null
+
+door function tomlTree(text: string): treesitter.Tree uses files, shell fails TomlUnavailable {
+  const language = grammarFacility.languageByName("toml")
+  if (language == null) {
+    fail TomlUnavailable { message: prompts.TOML_UNAVAILABLE }
+  }
+  try {
+    if (tomlEngine == null) {
+      tomlEngine = grammarFacility.loadGrammarEngine()
+    }
+    const engine = tomlEngine
+    if (engine == null) {
+      fail TomlUnavailable { message: prompts.TOML_UNAVAILABLE }
+    }
+    let held = engine
+    const parsed = grammarFacility.parsePolyglot(held, language, text, false)
+    tomlEngine = held
+    if (parsed.parseErrors.length > 0) {
+      fail TomlUnavailable { message: prompts.tomlParse(parsed.parseErrors[0]) }
+    }
+    return parsed.tree
+  } catch (e: grammarFacility.Unavailable) {
+    fail TomlUnavailable { message: e.note }
+  }
+}
+
+function nodeText(tree: treesitter.Tree, i: int): string {
+  return tree.text.slice(tree.nodes[i].start, tree.nodes[i].end)
+}
+
+function namedKids(tree: treesitter.Tree, i: int): int[] {
+  let out: int[] = []
+  for (const child of tree.nodes[i].children) {
+    if (tree.nodes[child].named) {
+      out.push(child)
+    }
+  }
+  return out
+}
+
+function unquote(value: string): string {
+  if (value.startsWith("\"\"\"") || value.startsWith("'''")) {
+    return value.slice(3, value.length - 3)
+  }
+  if (value.startsWith("\"")) {
+    return json.parse<string>(value) catch {
+      return value.slice(1, value.length - 1)
+    }
+  }
+  return value.startsWith("'") ? value.slice(1, value.length - 1) : value
+}
+
+function keysOf(tree: treesitter.Tree, i: int): string[] {
+  if (tree.nodes[i].type != "dotted_key") {
+    return [unquote(nodeText(tree, i))]
+  }
+  let out: string[] = []
+  for (const child of namedKids(tree, i)) {
+    out = out.concat(keysOf(tree, child))
+  }
+  return out
+}
+
+function tomlPairs(tree: treesitter.Tree, i: int, prefix: string[], mut pairs: TomlPair[]) {
+  let children: int[] = []
+  for (const child of namedKids(tree, i)) {
+    if (tree.nodes[child].type != "comment") {
+      children.push(child)
+    }
+  }
+  const type = tree.nodes[i].type
+  if (type == "pair" && children.length == 2) {
+    const key = prefix.concat(keysOf(tree, children[0]))
+    const value = children[1]
+    const kind = tree.nodes[value].type
+    if (kind == "inline_table") {
+      tomlPairs(tree, value, key, pairs)
+    } else if (kind == "array") {
+      let values: string[] = []
+      for (const v of namedKids(tree, value)) {
+        if (tree.nodes[v].type == "string") {
+          values.push(unquote(nodeText(tree, v)))
+        }
+      }
+      pairs.push({ key, values })
+    } else if (kind == "string" || kind == "boolean") {
+      pairs.push({ key, values: [unquote(nodeText(tree, value))] })
+    }
+    return
+  }
+  const group = type == "table" && children.length > 0 ? keysOf(tree, children[0]) : prefix
+  for (const child of children) {
+    const kind = tree.nodes[child].type
+    if (kind == "pair" || kind == "table") {
+      tomlPairs(tree, child, group, pairs)
+    }
+  }
+}
+
+function readToml(text: string): TomlRead uses files, shell fails TomlUnavailable {
+  const tree = tomlTree(text)
+  let tables: string[][] = []
+  for (const node of namedKids(tree, 0)) {
+    const kids = namedKids(tree, node)
+    if (tree.nodes[node].type == "table" && kids.length > 0) {
+      tables.push(keysOf(tree, kids[0]))
+    }
+  }
+  let pairs: TomlPair[] = []
+  tomlPairs(tree, 0, [], pairs)
+  return { tables, pairs }
+}
