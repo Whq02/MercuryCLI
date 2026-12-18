@@ -1,0 +1,36 @@
+type ChatScreenState = { resolvedConsentCount: int, consentBatchIds: string[] }
+
+const INITIAL_CHAT_SCREEN_STATE: ChatScreenState = { resolvedConsentCount: 0, consentBatchIds: [] }
+
+let chatScreenState: ChatScreenState = INITIAL_CHAT_SCREEN_STATE
+
+door function chatScreenStore(): ChatScreenState {
+  return chatScreenState
+}
+
+door function setChatScreenStore(next: ChatScreenState) {
+  chatScreenState = next
+}
+
+function selectResolvedConsentCount(state: ChatScreenState, currentToolUseIds: string[]): int {
+  if (state.resolvedConsentCount == 0 || currentToolUseIds.length == 0) {
+    return 0
+  }
+  for (const id of currentToolUseIds) {
+    if (state.consentBatchIds.includes(id)) {
+      return state.resolvedConsentCount
+    }
+  }
+  return 0
+}
+
+function recordChatConsentResolved(currentToolUseIds: string[]) {
+  const prev = chatScreenStore()
+  const remainingIds = currentToolUseIds.slice(1)
+  if (remainingIds.length == 0) {
+    setChatScreenStore(INITIAL_CHAT_SCREEN_STATE)
+    return
+  }
+  const sameBatch = prev.resolvedConsentCount > 0 && currentToolUseIds.some(id => prev.consentBatchIds.includes(id))
+  setChatScreenStore({ resolvedConsentCount: (sameBatch ? prev.resolvedConsentCount : 0) + 1, consentBatchIds: remainingIds })
+}

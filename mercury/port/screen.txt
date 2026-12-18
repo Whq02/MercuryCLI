@@ -1021,3 +1021,5 @@ src/screen/effects/useElapsedTime.ts -> mercury/screen/tasks/ShellDetailDialog.q
 src/screen/effects/useIdleMotion.ts -> mercury/screen/cockpit/motionGovernor.qk (folded: idleMotionLevel and governedMotionLevel are read at paint)
 src/screen/effects/useMinDisplayTime.ts -> mercury/screen/effects/useMinDisplayTime.qk (held by key; the frame after the minimum shows the new value, where today's set a timer)
 src/screen/effects/useTypingPause.ts -> mercury/boot/process-state/typingActivity.qk (folded: isTypingActive is read into LiveGlyphs' typing at paint)
+
+src/screen/chat/chatStore.ts -> mercury/screen/chat/chatStore.qk (the store is door memory, one a process, as today's is one a chat; useChatAsks records the answered head and numbers the card from it)
