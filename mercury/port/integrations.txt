@@ -84,6 +84,12 @@ src/integrations/mcp/stdioCommandSafety.ts -> mercury/integrations/mcp/stdioComm
 src/integrations/event-hooks/background.ts -> mercury/integrations/event-hooks/background.qk
 src/integrations/event-hooks/contextBound.ts -> mercury/integrations/event-hooks/contextBound.qk
 src/integrations/event-hooks/fileChangedWatcher.ts -> mercury/integrations/event-hooks/fileChangedWatcher.qk (armed where a session's start hooks run, daemon/runner/sessionStart; one watch a folder, a watched file's own folder filtered to its name)
+src/integrations/event-hooks/hookEvents.ts -> mercury/integrations/event-hooks/hookEvents.qk (today's run context is never entered, so ours keeps none)
+src/integrations/event-hooks/hookProgress.ts -> mercury/integrations/event-hooks/hookProgress.qk
+src/integrations/event-hooks/wait.ts -> mercury/integrations/event-hooks/hookWait.qk (the progress frames are the hook_progress data)
+src/integrations/event-hooks/rows.ts -> mercury/integrations/event-hooks/hookRows.qk (a hook row carries no call id: ours hangs it on its tool result; hookProgressMessage gives the hook_progress data)
+src/integrations/event-hooks/hooksSettings.ts -> mercury/integrations/event-hooks/hooksSettings.qk
+src/integrations/event-hooks/hooksConfigManager.ts -> mercury/integrations/event-hooks/hooksConfigManager.qk
 src/integrations/skills/bundledSkills.ts -> mercury/integrations/skills/bundledSkills.qk
 src/integrations/skills/bundled/index.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
 src/integrations/skills/bundled/code-review.ts -> mercury/integrations/skills/bundledSkills.qk (folded)

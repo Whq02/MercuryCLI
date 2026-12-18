@@ -100,42 +100,7 @@ function hookContexts(result: hookFire.HookFireResult): dialog.Part[] uses files
 }
 
 function hookRowsOf(result: hookFire.HookFireResult): dialog.HookRow[] uses files, shell, random {
-  let rows: dialog.HookRow[] = []
-  for (const outcome of result.outcomes) {
-    const state = outcome.state
-    if (state.kind == "background") {
-      continue
-    }
-    if (state.kind == "failed") {
-      rows.push({ outcome: "failed", event: outcome.event, name: outcome.name, words: state.text })
-      continue
-    }
-    if (state.kind == "text") {
-      rows.push(noticed(hookAnswer.plainTextIsContext(outcome.event) ? "context" : "text", outcome.event, outcome.name, state.text))
-      continue
-    }
-    const answer = state.answer
-    const context = answer.context
-    if (context != null) {
-      rows.push(noticed("context", outcome.event, outcome.name, context))
-    }
-    const block = answer.block
-    if (block != null) {
-      rows.push(noticed("block", outcome.event, outcome.name, block))
-    }
-    const stop = answer.stop
-    if (stop != null) {
-      rows.push({ outcome: "stop", event: outcome.event, name: outcome.name, words: stop })
-    }
-    const notice = answer.notice
-    if (notice != null) {
-      rows.push({ outcome: "notice", event: outcome.event, name: outcome.name, words: notice })
-    }
-  }
-  for (const conflict of result.answer.conflicts) {
-    rows.push({ outcome: "notice", event: result.event, name: conflict.winner, words: conflict.words })
-  }
-  return rows
+  return hookRows.hookRowsOfResult(result).map(row => noticed(row.outcome, row.event, row.name, row.words))
 }
 
 function withHooks(part: dialog.Part, rows: dialog.HookRow[]): dialog.Part {
