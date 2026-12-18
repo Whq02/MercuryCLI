@@ -48,12 +48,12 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool) uses 
   }
 }
 
-function notYet(input: Input): string {
+function notYet(input: Input): string uses files, shell {
   if (input.payloads != null && input.payloads.length > 0) {
     return "payloads"
   }
-  if (input.isolation != null || input.worktree_at != null || input.merge_back != null) {
-    return "isolation"
+  if (input.merge_back == true || (input.isolation == "worktree" && input.merge_back == null && foldAuto())) {
+    return "merge_back"
   }
   if (input.leases != null || input.strict_leases != null) {
     return "leases"
@@ -62,6 +62,11 @@ function notYet(input: Input): string {
     return "review_receipt"
   }
   return ""
+}
+
+function foldAuto(): bool uses files, shell {
+  const auto = wirecore.at(wirecore.at(settings.getInitialSettings(), "fold"), "auto")
+  return auto != null && auto.kind == "bool" && auto.bool
 }
 
 function launch(callId: string, given: json.Value, target: route.Target, allowed: bool): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
@@ -90,22 +95,60 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   if (input.captain == true && (named.trim() == "" || (input.team ?? "") == "")) {
     fail tools.Refused { why: prompts.BOARD_CAPTAIN_NEEDS }
   }
+  if (input.merge_back == true && (input.isolation != "worktree" || input.worktree_at != null)) {
+    fail tools.Refused { why: prompts.CREWMATE_MERGE_BACK_NEEDS }
+  }
+  if (input.worktree_at != null && input.isolation != "worktree") {
+    fail tools.Refused { why: prompts.CREWMATE_WORKTREE_AT_NEEDS }
+  }
   const folder = input.cwd == null ? "" : crewmateDirectory(input.cwd)
+  if (input.isolation == "worktree") {
+    const capability = worktree.preflightWorktreeCapability(folder == "" ? filesCwd.getCwd("") : folder)
+    if (!capability.available) {
+      fail tools.Refused { why: prompts.worktreePreflightRefusal(capability.detail) }
+    }
+  }
   const leadModel = crew.leadSelector()
   const asked = input.model ?? ""
   const on = callModelRouter.open(asked != "" ? asked : target.family == "local" ? localfamily.name(target) : leadModel, input.effort ?? "") catch (e: callModelRouter.Refused) {
     fail tools.Refused { why: callModelRouter.words(e) }
   }
   const agentId = taskBase.generateTaskId("a")
+  let lane: worktree.CrewmateWorktree | null = null
+  let notices: string[] = []
+  if (input.isolation == "worktree") {
+    let options: worktree.CrewmateWorktreeOptions = {}
+    if (input.worktree_at != null) {
+      options.at = input.worktree_at
+    }
+    if (folder != "") {
+      options.from = folder
+    }
+    const made = worktree.createCrewmateWorktree(`agent-${agentId.slice(0, 8)}`, options) catch (e: worktree.WorktreeError) {
+      fail tools.Refused { why: e.message }
+    }
+    const head = made.headCommit ?? ""
+    if (input.worktree_at != null && head != "") {
+      notices.push(prompts.frozenWorktreeNotice(made.worktreePath, head))
+    }
+    const failure = made.prepareFailure ?? ""
+    if (failure != "") {
+      notices.push(prompts.worktreePrepareNotice(failure))
+    }
+    lane = made
+  }
+  const seatFolder = lane == null ? folder : lane.worktreePath
   const name = named != "" ? named : crew.brief(input.description)
   boardSeam.opened()
   const first = boardStore.seats().length <= 1
   boardStore.reserve(agentId, name, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
   const foreground = input.run_in_background != true
-  crew.admit({ id: agentId, name, description: crew.brief(input.description), agentType: kind, outputSchema, schemaMode: input.schema_mode ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" })
+  crew.admit({ id: agentId, name, description: crew.brief(input.description), agentType: kind, outputSchema, schemaMode: input.schema_mode ?? "", worktreePath: lane == null ? "" : lane.worktreePath, worktreeBranch: lane == null ? "" : lane.worktreeBranch ?? "", gitRoot: lane == null ? "" : lane.gitRoot ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" })
   const shown = crew.brief(engineModel.renderModelName(on.selector))
   crew.keep(name, on, input.effort ?? "", allowed, [])
-  filesCwd.seatIn(name, folder)
+  filesCwd.seatIn(name, seatFolder)
+  filesCwd.seatIn(agentId, seatFolder)
+  crew.openWith(name, notices)
   crew.blank(name)
   chat.talked(name, [])
   chat.crewed(crew.enrol(name, shown, on.label, on.selector, crew.brief(input.description), crew.brief(input.prompt), clock.now()))
@@ -127,7 +170,8 @@ function waited(callId: string, done: crew.Launch): dialog.Part uses files, shel
     const outcome = crew.outcomeOf(done.agentId)
     if (outcome != null) {
       const agent = crew.agentNamed(crew.seatOf(done.agentId))
-      return crewmateResultBlock.finishedPart(callId, { status: outcome.status == "completed" ? "completed" : "failed", oneShot: agent != null && crewmate.ONE_SHOT_BUILTIN_AGENT_TYPES.includes(agent.agentType), agentId: done.agentId, prompt: done.prompt, content: outcome.report, error: outcome.status == "stopped" ? (outcome.stopReason == "" ? prompts.STOPPED_WORD : outcome.stopReason) : outcome.error, totalTokens: outcome.tokens, toolUses: outcome.toolUses, durationMs: outcome.durationMs, envelope: outcome.envelope, envelopeWhole: outcome.envelopeWhole, structuredBlock: outcome.structuredBlock, lastCalls: outcome.lastCalls })
+      const kept = agent == null ? "" : crewWorktreeReminder.crewWorktreeResultLine(agent.worktreePath, agent.worktreeBranch, clock.now())
+      return crewmateResultBlock.finishedPart(callId, { kept, status: outcome.status == "completed" ? "completed" : "failed", oneShot: agent != null && crewmate.ONE_SHOT_BUILTIN_AGENT_TYPES.includes(agent.agentType), agentId: done.agentId, prompt: done.prompt, content: outcome.report, error: outcome.status == "stopped" ? (outcome.stopReason == "" ? prompts.STOPPED_WORD : outcome.stopReason) : outcome.error, totalTokens: outcome.tokens, toolUses: outcome.toolUses, durationMs: outcome.durationMs, envelope: outcome.envelope, envelopeWhole: outcome.envelopeWhole, structuredBlock: outcome.structuredBlock, lastCalls: outcome.lastCalls })
     }
     if (chat.stopped() && crew.background(done.agentId)) {
       const name = crew.seatOf(done.agentId)

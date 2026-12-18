@@ -27,7 +27,7 @@ function oneTurn(name: string, text: string): int uses files, shell, screen, net
   let request = crew.asked(first.on.selector, name, first.on.effort)
   request.history = first.history
   let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
-  request.history.push({ role: "user", parts: [dialog.text(text)], at: clock.now() })
+  request.history.push({ role: "user", parts: [dialog.text(text)].concat(crew.openingNotices(name).map(notice => dialog.text(notice))), at: clock.now() })
   makeRequest.opened(session, request.history)
   crew.spoken(session.crew, request.history)
   chat.crewed(crew.change(name, { state: "running", doing: crew.THINKING, since: began, ended: 0, reason: "", phase: "requesting", streamed: 0, model: crew.brief(engineModel.renderModelName(first.on.selector)), effort: first.on.label, selector: first.on.selector, next: "" }))
@@ -78,6 +78,12 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   const wasCut = crew.uncut(name)
   const stopped = crew.halts_(name)
   const now = clock.now()
+  if (agent.worktreePath != "") {
+    if (agent.gitRoot != "") {
+      worktree.unlockCrewmateWorktree(agent.worktreePath, agent.gitRoot)
+    }
+    crewWorktreeReminder.noteCrewWorktreeLeftover(crewWorktreeReminder.crewWorktreeLeftoverOf(agent.name, agent.worktreePath, agent.worktreeBranch == "" ? null : agent.worktreeBranch, agent.gitRoot == "" ? null : agent.gitRoot, now))
+  }
   const contract = crew.contractOf(name)
   const facts = structuredResult.factsOf(structuredResult.settle(history), contract)
   const schemaFailed = status == 0 && facts.error != "" && facts.mode == "strict"
@@ -100,5 +106,5 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
     crew.settled(agent.id, settledOutcome)
     return
   }
-  crew.notify(crewmateTask.crewmateNotification({ taskId: agent.id, description: agent.description, status: settledOutcome.status, error: settledOutcome.error, finalMessage: report, usage: { totalTokens: tokens, toolUses, durationMs: now - began }, toolUseId: agent.toolUseId, outputFile: crew.outputFile(name), envelopeBlock: completed && report.trim() != "" && report.length <= cutOutput.CREWMATE_RESULT_CAP_CHARS ? settledOutcome.envelopeWhole : settledOutcome.envelope, structuredBlock, stopReason: settledOutcome.stopReason, statusWord: settledOutcome.statusWord, lastCalls: settledOutcome.lastCalls }))
+  crew.notify(crewmateTask.crewmateNotification({ taskId: agent.id, description: agent.description, status: settledOutcome.status, error: settledOutcome.error, finalMessage: report, usage: { totalTokens: tokens, toolUses, durationMs: now - began }, toolUseId: agent.toolUseId, outputFile: crew.outputFile(name), worktreePath: agent.worktreePath, worktreeBranch: agent.worktreeBranch, envelopeBlock: completed && report.trim() != "" && report.length <= cutOutput.CREWMATE_RESULT_CAP_CHARS ? settledOutcome.envelopeWhole : settledOutcome.envelope, structuredBlock, stopReason: settledOutcome.stopReason, statusWord: settledOutcome.statusWord, lastCalls: settledOutcome.lastCalls }))
 }

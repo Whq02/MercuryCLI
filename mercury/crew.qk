@@ -13,7 +13,7 @@ type Crew = { name: string, target: route.Target, selector: string, allowed: boo
 type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, phase?: string, streamed?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
-type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string }
+type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string }
 type Outcome = { status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 
@@ -34,6 +34,7 @@ let notes: string[] = []
 let ticks = 0
 let launches: Map<string, Launch> = new Map()
 let leading = ""
+let opening: Map<string, string[]> = new Map()
 
 function kit(selector: string, name: string): dialog.Tool[] uses files, shell, clock {
   let offered = tools.catalogue(selector, name)
@@ -44,6 +45,16 @@ function kit(selector: string, name: string): dialog.Tool[] uses files, shell, c
 door function contractOf(seat: string): structuredOutputContract.StructuredContract {
   const agent = agents.get(seat)
   return agent == null ? structuredOutputContract.resolveStructuredContract("", "") : structuredOutputContract.resolveStructuredContract(agent.outputSchema, agent.schemaMode)
+}
+
+door function openWith(name: string, notices: string[]) {
+  opening.set(name, notices)
+}
+
+door function openingNotices(name: string): string[] {
+  const had = opening.get(name) ?? []
+  opening.delete(name)
+  return had
 }
 
 door function isScout(seat: string): bool {

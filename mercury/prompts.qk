@@ -2283,7 +2283,7 @@ function crewmateNoType(kind: string, offered: string): string { return `No crew
 
 const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the crew board and by ResumeCrewmate: it cannot contain \"@\" or be \"*\"."
 
-function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "payloads" ? "crew/payloads" : param == "isolation" ? "crew/fold and platform/git/worktree" : param == "leases" ? "crew/leases" : param == "cwd" ? "tools/crewmate/call/cwd" : param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
+function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "payloads" ? "crew/payloads" : param == "merge_back" ? "crew/fold" : param == "leases" ? "crew/leases" : param == "cwd" ? "tools/crewmate/call/cwd" : param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
 
 const CREW_PAYLOADS_NOT_YET = "payloads are not built yet \u{2014} waits for crew/payloads"
 
@@ -2889,3 +2889,13 @@ function backgroundDelegationOff(label: string): string { return `Delegation (cr
 const HARNESS_MAP_ADDED_HEAD = "Mercury harness update — the following surfaces just became AVAILABLE in this session:"
 const HARNESS_MAP_REMOVED_HEAD = "Mercury harness update — the following surfaces are no longer available (their harness-map lines no longer apply):"
 function dateChange(newDate: string): string { return `The local date is now ${newDate}; the session context above still names the earlier one.` }
+
+const CREWMATE_MERGE_BACK_NEEDS = "merge_back needs isolation: 'worktree' without worktree_at: it folds a lane's own work, and a frozen worktree has none."
+
+const CREWMATE_WORKTREE_AT_NEEDS = "worktree_at needs isolation: 'worktree' \u{2014} the pin names the commit a temporary worktree stands at."
+
+function worktreePreflightRefusal(detail: string): string { return `Worktree preflight (crewmate dispatch): ${detail}` }
+
+function frozenWorktreeNotice(worktreeCwd: string, commit: string): string { return `Your working directory is ${worktreeCwd}: a worktree of the repository detached at commit ${commit}. It is frozen \u{2014} no later commit or edit elsewhere moves it \u{2014} so every file you read there stands on exactly that commit. Nothing you write there reaches any branch.` }
+
+function worktreePrepareNotice(failure: string): string { return `${failure}; the worktree is used anyway, so what that command would have set up may be missing.` }
