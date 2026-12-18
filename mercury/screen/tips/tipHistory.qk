@@ -1,0 +1,28 @@
+function recordTipShown(tipId: string) uses files, shell, clock {
+  globalConfig.updateGlobalConfig(current => {
+    const started = current.get("numStartups")
+    const count = started != null && started.kind == "int" ? started : 0
+    let history: Map<string, json.Value> = new Map()
+    const had = current.get("tipsHistory")
+    if (had != null && had.kind == "map") {
+      history = had.map
+    }
+    const shownAt = history.get(tipId)
+    if (shownAt != null && shownAt.kind == "int" && shownAt == count) {
+      return current
+    }
+    history.set(tipId, count)
+    let next = current
+    next.set("tipsHistory", { kind: "map", map: history })
+    return next
+  })
+}
+
+function getSessionsSinceLastShown(tipId: string): int | null uses files, shell {
+  const config = globalConfig.getGlobalConfig()
+  const lastShown = config.tipsHistory.get(tipId)
+  if (lastShown == null || lastShown.kind != "int" || lastShown == 0) {
+    return null
+  }
+  return config.numStartups - lastShown
+}
