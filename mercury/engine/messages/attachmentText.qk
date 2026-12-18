@@ -113,6 +113,13 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       return capsule(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), workingSetOf(fields), sectionsOf(fields))
     case "critical_system_reminder":
       return reminder(wirecore.text(fields, "content"))
+    case "hook":
+      const outcome = wirecore.text(fields, "outcome")
+      const event = wirecore.text(fields, "event")
+      if (outcome == "context") {
+        return prompts.hookContextNotice(wirecore.text(fields, "name"), event, wirecore.text(fields, "words"))
+      }
+      return outcome == "block" && event == "tool.after" ? prompts.hookObjected(wirecore.text(fields, "name"), event, wirecore.text(fields, "words")) : null
     case "harness_map_delta":
       return harnessMapDelta(strings(wirecore.at(fields, "added")), strings(wirecore.at(fields, "removed")))
     case "mcp_servers_failed":
