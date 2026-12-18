@@ -111,6 +111,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   index()
   pullRequests()
   modelDoors()
+  useChatCloudSeatAsk.started()
   suggest()
   hint()
   notifications.watchNotices()

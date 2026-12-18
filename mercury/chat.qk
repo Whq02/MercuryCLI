@@ -254,6 +254,27 @@ door function modelDoorOffered(open: composerSurface.Open) {
   }
 }
 
+door function surfaceCloudSeat(open: composerSurface.Open): bool {
+  if (app == null) {
+    return false
+  }
+  const shown = app.state.composer.surface
+  if (shown != null && shown.kind != "cloudSeatAsk") {
+    return false
+  }
+  app.state.composer.surface = open
+  return true
+}
+
+door function clearCloudSeat() {
+  if (app != null) {
+    const shown = app.state.composer.surface
+    if (shown != null && shown.kind == "cloudSeatAsk") {
+      app.state.composer.surface = null
+    }
+  }
+}
+
 door function modelDoorOrdered(order: string) {
   if (app != null) {
     app.state.order = order

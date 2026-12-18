@@ -1048,3 +1048,4 @@ src/screen/structured-diff/colorDiff.ts -> mercury/screen/structured-diff/Struct
 src/screen/diff/reviewLayer.ts -> mercury/screen/diff/reviewLayer.qk (the /diff dialog's review keys, comment, resolve and send, are not drawn by screen/diff/DiffDialog.qk yet)
 src/screen/copyedit/copyeditFacts.ts -> mercury/screen/copyedit/copyeditFacts.qk
 src/screen/copyedit/copyeditRows.ts -> mercury/screen/copyedit/copyeditRows.qk
+src/screen/chat/useChatCloudSeatAsk.tsx -> mercury/screen/chat/useChatCloudSeatAsk.qk (a kept job beside the chat reads ask mode, this process's asks and the daemon's projected asks every 250 ms and shows the head as a card)
