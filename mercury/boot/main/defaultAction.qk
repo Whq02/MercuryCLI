@@ -14,7 +14,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     screen.error(`unknown command: ${argv[0]} \u{2014} ${product.binaryName()} --help lists every command; to send it as a prompt: ${product.binaryName()} run -- "${argv[0]}"`)
     return 2
   }
-  for (const refusal of [commandLine.on(opts, "multiplex") && !opts.has("worktree") ? "--multiplex requires --worktree" : "", bootFlags.refuseResumeClashes(opts, runMode), bootFlags.refuseModeAndBriefClashes(opts, runMode), bootFlags.readRunFormats(opts, runMode)]) {
+  for (const refusal of [commandLine.on(opts, "multiplex") && !opts.has("worktree") ? "--multiplex requires --worktree" : "", bootFlags.refuseResumeClashes(opts, runMode), bootFlags.refuseModeAndBriefClashes(opts, runMode), bootFlags.readRunFormats(opts, runMode), turnPrompt.readBriefFlags(opts)]) {
     if (refusal != "") {
       screen.error(refusal)
       return 2
@@ -95,6 +95,11 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (refused != "") {
     screen.error(refused)
     return 1
+  }
+  const bootMode = permissionDoor.toolPermissionContext().mode
+  if (!runMode && commandLine.on(opts, "codeMode") && !codeMode.codeModeRunsIn(bootMode)) {
+    screen.error(prompts.codeModeFlagRefused(permissionMode.permissionModeTitle(bootMode)))
+    return 2
   }
   const request = main.launch(opts)
   if (!headless) {

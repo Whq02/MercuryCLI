@@ -7,7 +7,7 @@ function isMcpToolLike(t: tool.Tool): bool {
   return t.name.startsWith("mcp__")
 }
 
-function isDeferredTool(t: tool.Tool): bool {
+function isDeferredTool(t: tool.Tool): bool uses shell {
   if (t.alwaysLoad == true) {
     return false
   }
@@ -15,6 +15,9 @@ function isDeferredTool(t: tool.Tool): bool {
     return true
   }
   if (t.name == namesToolSearch.TOOL_SEARCH_TOOL_NAME) {
+    return false
+  }
+  if (t.name == saturnExempt.SATURN_EXEMPT_TOOL && saturnExempt.isSaturnExemptEnabled()) {
     return false
   }
   return t.deferred == true
@@ -37,6 +40,9 @@ function defersOnCloudFor(t: tool.Tool, model: string): bool {
 
 function defersOnLocalFor(t: tool.Tool, model: string): bool uses shell {
   if (LOCAL_CORE.includes(t.name) || t.alwaysLoad == true) {
+    return false
+  }
+  if (t.name == saturnExempt.SATURN_EXEMPT_TOOL && saturnExempt.isSaturnExemptEnabled()) {
     return false
   }
   return localPromptProfile.localPromptProfileApplies(model)

@@ -11,6 +11,8 @@ type Note =
   | { kind: "rewound", turn: string, turns: dialog.Turn[] }
   | { kind: "title", at: int, title: string }
   | { kind: "agentName", at: int, name: string }
+  | { kind: "brief", field: "brief" | "briefAdd", text: string | null }
+  | { kind: "switch", name: string, on: bool }
   | { kind: "rules", at: int, rules: operatorRules.Rule[] }
   | { kind: "restamp", at: int, lastPrompt: string, title: string, agentName: string }
   | { kind: "fileHistory", at: int, messageId: string, snapshot: json.Value, update: bool }

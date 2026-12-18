@@ -3,3 +3,39 @@ const CODE_MODE_WORDS = "# Code mode\n\nThis session is in code mode. The aim is
 function codeModeInPrompt(prompt: string[]): bool {
   return prompt.some(section => section == CODE_MODE_WORDS || section.startsWith(`${CODE_MODE_WORDS}\n\n`))
 }
+
+let sessionCodeMode: bool | null = null
+
+door function codeModeOfSession(): bool {
+  return sessionCodeMode == true
+}
+
+door function codeModeIsChosen(): bool {
+  return sessionCodeMode != null
+}
+
+door function loaded(on: bool | null) {
+  sessionCodeMode = on
+}
+
+function saveCodeModeSwitch(record: string, on: bool) uses files, shell, clock, random {
+  loaded(on)
+  if (record != "") {
+    transcriptsWriter.saveSwitch(record, "code-mode", on)
+  }
+}
+
+function withCodeModeWords(briefAdd: string | null): string | null {
+  if (!codeModeOfSession()) {
+    return briefAdd
+  }
+  return briefAdd == null || briefAdd == "" ? CODE_MODE_WORDS : `${CODE_MODE_WORDS}\n\n${briefAdd}`
+}
+
+function codeModeRunsIn(mode: string): bool {
+  return mode == "flow" || mode == "sovereign"
+}
+
+function sessionHasAskedItsModel(history: dialog.Turn[], folded: bool): bool {
+  return folded || history.some(turn => turn.role == "assistant" && turn.apiError != true)
+}

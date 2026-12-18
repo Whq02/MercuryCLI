@@ -18,21 +18,28 @@ function composed(request: dialog.Request, entry: string | null, task: string): 
   for (const tool of request.tools) {
     names.push(tool.name)
   }
-  return { ...request, systemPrompt: apiSystemAndToolSchema.appendSystemContext(defaultSystemPrompt.getSystemPrompt(names, request.model, entry, task), requestContext.getSystemContext()) }
+  if (turnPrompt.briefs().custom != null) {
+    return { ...request, systemPrompt: turnPrompt.sections(request.model, []) }
+  }
+  return { ...request, systemPrompt: apiSystemAndToolSchema.appendSystemContext(turnPrompt.sections(request.model, defaultSystemPrompt.getSystemPrompt(names, request.model, entry, task)), requestContext.getSystemContext()) }
 }
 
 function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock, network, screen, secrets {
   return briefed(chatting.selector, "")
 }
 
-function joined(record: string, selector: string) uses files, shell, clock, random, secrets {
+function joined(record: string, selector: string): string uses files, shell, clock, random, secrets {
   const past = transcriptReader.past(record)
+  const warning = turnPrompt.settleSessionBriefs(record, past.history, past.fold != null)
   processState.switchSession(transcriptsPaths.sessionIdOf(record) ?? processState.sessionIdFor(`${record}#${past.began}`))
   sessionRestore.restoreSessionStateFromListing(record, past, selector)
   useCostSummary.useCostSummary()
   const lines = past.history.length > 0 ? transcriptReader.sent(record) : []
-  lineage.join(record, past.began, selector, past.history.length > 0, lines.length > 0 ? lines[lines.length - 1] : "", clock.now())
+  if (!focusedConnector.hasFocusedSession()) {
+    lineage.join(record, past.began, selector, past.history.length > 0, lines.length > 0 ? lines[lines.length - 1] : "", clock.now())
+  }
   mnemeMaintenance.scheduleMnemeMaintenance("boot")
+  return warning
 }
 
 function left(record: string, status: int) uses files, shell, clock, random {
@@ -67,7 +74,11 @@ function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | nul
 
 function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
   shellTaskState.live("turn")
-  runtimePosture.markSessionNonInteractive("run", "")
+  runtimePosture.markSessionPosture("run")
+  const warning = turnPrompt.settleSessionBriefs("", [], false)
+  if (warning != "") {
+    screen.error(`${glyphs.GLYPH.warn} ${warning}`)
+  }
   let request = composed(bare(selector), null, text)
   let session: chat.Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands), rules: "", fold: makeRequest.unrecorded() }
   sessionStart.runSessionStartHooks("new", processState.getSessionId(), selector)
@@ -130,7 +141,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
 }
 
 function single(target: route.Target, selector: string, allowCommands: bool, text: string, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets, memory {
-  runtimePosture.markSessionNonInteractive("run", "")
+  runtimePosture.markSessionPosture("run")
   const opened = conversationRecovery.open(target, selector, allowCommands, record, setting)
   if (opened == null) {
     return 70

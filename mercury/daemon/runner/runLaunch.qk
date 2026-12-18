@@ -17,6 +17,17 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   if (!main.enroll()) {
     return 1
   }
+  const refused = sessionChoices.resolvePermissions(given, true)
+  if (refused != "") {
+    screen.error(refused)
+    return 1
+  }
+  const briefRefusal = turnPrompt.readBriefFlags(given)
+  if (briefRefusal != "") {
+    screen.error(briefRefusal)
+    return 2
+  }
+  runtimePosture.markSessionPosture(sessionKind.parseSessionKind(flagRegistry.flagEnv("MERCURY_SESSION_KIND")) == "oculus" ? "oculus" : "host")
   concurrentSessions.registerSession("headless")
   runnerPorts.chose(target, selector, effortWord, mode, allowed)
   runnerPorts.booted(commandLine.text(given, "model") != null, sovereign)
