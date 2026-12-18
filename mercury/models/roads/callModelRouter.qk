@@ -62,6 +62,9 @@ door function signedIn(target: route.Target): string uses secrets {
 
 door function open(model: string, effort: string): Opened uses shell, secrets fails Refused {
   const opened = resolve(model, effort)
+  if (relayArm.armedRelay() != null) {
+    return opened
+  }
   const login = signedIn(opened.target)
   if (login != "") {
     fail Refused { kind: "signin", model: opened.selector, effort: opened.effort, login }
@@ -110,6 +113,10 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road): string u
 }
 
 door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): driver.Stream uses files, shell, screen, network, clock, random, secrets fails modelaccess.Unsigned {
+  const relay = relayArm.armedRelay()
+  if (relay != null) {
+    return driver.relayed(request, target, relay, artifactIdentity.runningBuildTree(), streamWindows(target, request))
+  }
   if (target.family == "local" && target.plain == null) {
     const forced = forcedTool(request, target.wire == "anthropic" ? { ...target, family: "anthropic" } : target)
     return driver.localWith({ ...request, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }, target, streamWindows(target, request))

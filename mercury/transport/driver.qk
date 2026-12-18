@@ -2,6 +2,7 @@ const VERSION = "2023-06-01"
 const SSE = "text/event-stream"
 const FINITE = 16777216
 const REFUSAL = 65536
+const RELAY_GLANCE_MS = 100
 
 type Stream = {
   done: bool,
@@ -34,7 +35,8 @@ type Stream = {
   via: int,
   tally: streamCutForensics.Tally,
   follow: Follow | null,
-  riding: openaiSocketTransport.Riding | null
+  riding: openaiSocketTransport.Riding | null,
+  relay: relayStream.Reading | null
 }
 
 type Follow = { url: string, method: string, headers: Map<string, string>, payload: string, limitMs: int, hops: int, secrets: string[] }
@@ -61,14 +63,8 @@ function local(r: dialog.Request, target: route.Target, limitMs: int): Stream us
   return localWith(r, target, { firstByteMs: limitMs, quietMs: 0, idleMs: limitMs })
 }
 
-function localWith(r: dialog.Request, target: route.Target, wait: Windows): Stream uses files, clock, network, random, secrets {
-  const sender = target.wire == "connectwire" ? connectwire.client(files.target(), "", random.bytes(16)) : connectwire.empty()
-  return begin(r, target, new Map(), wait, sender, anthropicClient.keyRoad(), new Map(), null)
-}
-
-function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>, shaping: Shaping | null): Stream uses clock, network, random, secrets {
-  const limitMs = wait.firstByteMs
-  let s: Stream = {
+function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream uses clock {
+  return {
     done: false,
     target: target,
     tls: null,
@@ -99,8 +95,25 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     via: 0,
     tally: streamCutForensics.opened(clock.now(), 0),
     follow: null,
-    riding: null
+    riding: null,
+    relay: null
   }
+}
+
+function relayed(r: dialog.Request, target: route.Target, link: relayArm.RelayLink, build: string | null, wait: Windows): Stream uses clock, network {
+  let s = blank(r, target, wait)
+  s.relay = relayStream.open(link, { build, target, request: r })
+  return s
+}
+
+function localWith(r: dialog.Request, target: route.Target, wait: Windows): Stream uses files, clock, network, random, secrets {
+  const sender = target.wire == "connectwire" ? connectwire.client(files.target(), "", random.bytes(16)) : connectwire.empty()
+  return begin(r, target, new Map(), wait, sender, anthropicClient.keyRoad(), new Map(), null)
+}
+
+function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>, shaping: Shaping | null): Stream uses clock, network, random, secrets {
+  const limitMs = wait.firstByteMs
+  let s = blank(r, target, wait)
   let request = r
   request.model = target.model
   request.history = target.wire == "anthropic" ? r.history : apiPlan.projectForFamily(kept(r.history, target))
@@ -358,6 +371,24 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   const socket = s.socket
   if (socket != null) {
     return s.riding != null ? ridden(s, socket) : listen(s, socket)
+  }
+  const relay = s.relay
+  if (relay != null) {
+    let reading = relay
+    const step = relayStream.next(reading, RELAY_GLANCE_MS)
+    s.relay = reading
+    s.head = s.head || reading.head
+    s.heard = s.heard || step.events.length > 0
+    s.events += step.events.length
+    if (step.done) {
+      s.done = true
+      const fault = step.fault
+      if (fault != null) {
+        s.fault = fault
+        return [...step.events, failure(fault)]
+      }
+    }
+    return step.events
   }
   const p = pull(s, cap)
   if (!s.head && p.status != "") {
@@ -719,6 +750,18 @@ function failure(fault: dialog.Fault): dialog.Event {
 }
 
 function finish(mut s: Stream): dialog.Reply uses clock, network, random {
+  const relay = s.relay
+  if (relay != null) {
+    let reading = relay
+    relayStream.close(reading)
+    s.relay = reading
+    s.done = true
+    const relayed = reading.reply
+    if (relayed != null && s.fault == null) {
+      return relayed
+    }
+    return { parts: [], stop: "", usage: { input: 0, output: 0, cached: 0, reasoning: 0, total: 0, written: 0 }, fault: s.fault ?? wirefault.transport("cut_off") }
+  }
   if (!s.done) {
     shut(s)
     s.done = true
@@ -797,6 +840,12 @@ function close(mut s: Stream) uses clock, network, random {
 }
 
 function shut(mut s: Stream) uses clock, network, random {
+  const relay = s.relay
+  if (relay != null) {
+    let reading = relay
+    relayStream.close(reading)
+    s.relay = reading
+  }
   const tls = s.tls
   if (tls != null) {
     let c = tls

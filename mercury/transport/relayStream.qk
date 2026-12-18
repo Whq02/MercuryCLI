@@ -1,0 +1,165 @@
+type Reading = { serial: int, fd: int, held: int[], head: bool, status: int, ended: bool, delivered: bool, reply: dialog.Reply | null, fault: dialog.Fault | null }
+
+type Step = { events: dialog.Event[], done: bool, fault: dialog.Fault | null }
+
+const RECEIVE_BYTES = 65536
+
+const OPEN_LIMIT_MS = 30000
+
+const TUNNEL_DOWN = "the model relay tunnel is down"
+
+let spends: Map<int, relayWire.RelaySpend[]> = new Map()
+
+let lastRelayed = 0
+
+door function nextRelayed(): int {
+  lastRelayed += 1
+  return lastRelayed
+}
+
+door function keepSpend(serial: int, rows: relayWire.RelaySpend[]) {
+  spends.set(serial, rows)
+}
+
+door function takeSpend(serial: int): relayWire.RelaySpend[] {
+  const rows = spends.get(serial) ?? []
+  spends.delete(serial)
+  return rows
+}
+
+function tunnelFault(code: string): dialog.Fault {
+  return { kind: "connection", message: TUNNEL_DOWN, retryMs: -1, code }
+}
+
+function refusalFault(words: string): dialog.Fault {
+  return { kind: "invalid_request", message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${words}`, retryMs: -1 }
+}
+
+function open(link: relayArm.RelayLink, call: relayWire.RelayCall): Reading uses network, clock {
+  const serial = call.request.relayCall ?? 0
+  const body = json.stringify(call)
+  const bytes = body.bytes()
+  let fd = -1
+  try {
+    fd = network.connect(link.socketPath, OPEN_LIMIT_MS)
+  } catch (e: network.Unreachable) {
+    return { serial, fd: -1, held: [], head: false, status: 0, ended: true, delivered: false, reply: null, fault: tunnelFault(e.code) }
+  } catch (e: network.TimedOut | network.Closed | files.NotFound | files.Denied) {
+    return { serial, fd: -1, held: [], head: false, status: 0, ended: true, delivered: false, reply: null, fault: tunnelFault("ECONNREFUSED") }
+  }
+  const head = `POST ${relayWire.RELAY_CALL_PATH} HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer ${link.capability}\r\nContent-Type: application/json\r\nContent-Length: ${bytes.length}\r\nConnection: close\r\n\r\n`
+  try {
+    network.send(fd, head.bytes().concat(bytes), OPEN_LIMIT_MS)
+  } catch (e: network.Closed | network.TimedOut) {
+    network.close(fd)
+    return { serial, fd: -1, held: [], head: false, status: 0, ended: true, delivered: false, reply: null, fault: tunnelFault("EPIPE") }
+  }
+  return { serial, fd, held: [], head: false, status: 0, ended: false, delivered: false, reply: null, fault: null }
+}
+
+function headEnd(held: int[]): int {
+  for (let i = 3; i < held.length; i += 1) {
+    if (held[i - 3] == 13 && held[i - 2] == 10 && held[i - 1] == 13 && held[i] == 10) {
+      return i + 1
+    }
+  }
+  return -1
+}
+
+function refusalWords(status: int, body: string): string {
+  const parsed = wirecore.parse(body)
+  const refused = wirecore.at(parsed, "refused")
+  if (refused != null && refused.kind == "string") {
+    return refused.string
+  }
+  return `the model relay answered ${status > 0 ? `${status}` : "with no status"} without its words: ${body.slice(0, 200)}`
+}
+
+function frames(mut r: Reading): relayWire.RelayFrame[] {
+  let out: relayWire.RelayFrame[] = []
+  let start = 0
+  for (let i = 0; i < r.held.length; i += 1) {
+    if (r.held[i] != 10) {
+      continue
+    }
+    const line = String.fromCharCode(...r.held.slice(start, i)).trim()
+    start = i + 1
+    if (line == "") {
+      continue
+    }
+    const frame = json.parse<relayWire.RelayFrame>(line) catch {
+      out.push({ kind: "failed", failed: "the model relay sent a line it does not speak" })
+      continue
+    }
+    out.push(frame)
+  }
+  r.held = r.held.slice(start)
+  return out
+}
+
+function next(mut r: Reading, limitMs: int): Step uses network, clock {
+  if (r.ended) {
+    return { events: [], done: true, fault: r.fault }
+  }
+  let heard: int[] = []
+  try {
+    heard = network.receive(r.fd, RECEIVE_BYTES, limitMs)
+  } catch (e: network.TimedOut) {
+    return { events: [], done: false, fault: null }
+  } catch (e: network.Closed) {
+    heard = []
+  }
+  for (const b of heard) {
+    r.held.push(b)
+  }
+  if (!r.head) {
+    const end = headEnd(r.held)
+    if (end < 0 && heard.length > 0) {
+      return { events: [], done: false, fault: null }
+    }
+    if (end >= 0) {
+      const line = String.fromCharCode(...r.held.slice(0, end))
+      const parts = line.split(" ")
+      r.status = parts.length > 1 ? int(parts[1]) ?? 0 : 0
+      r.held = r.held.slice(end)
+      r.head = true
+    }
+  }
+  if (r.head && r.status != 200) {
+    if (heard.length > 0) {
+      return { events: [], done: false, fault: null }
+    }
+    r.ended = true
+    r.fault = refusalFault(refusalWords(r.status, String.fromCharCode(...r.held)))
+    return { events: [], done: true, fault: r.fault }
+  }
+  let events: dialog.Event[] = []
+  for (const frame of frames(r)) {
+    if (frame.kind == "event") {
+      r.delivered = true
+      events.push(frame.event)
+    } else if (frame.kind == "end") {
+      r.reply = frame.reply
+      r.ended = true
+      keepSpend(r.serial, frame.spend)
+    } else {
+      r.ended = true
+      r.fault = { kind: "api_error", message: frame.failed, retryMs: -1 }
+    }
+  }
+  if (!r.ended && heard.length == 0) {
+    r.ended = true
+    r.fault = r.delivered ? { kind: "unknown", message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: the model relay tunnel dropped before the reply ended; the reply so far is kept, and the next request reconnects.`, retryMs: -1 } : tunnelFault("ECONNRESET")
+  }
+  if (r.ended) {
+    network.close(r.fd)
+  }
+  return { events, done: r.ended, fault: r.fault }
+}
+
+function close(mut r: Reading) uses network {
+  if (!r.ended && r.fd >= 0) {
+    network.close(r.fd)
+  }
+  r.ended = true
+}
