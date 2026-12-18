@@ -1,0 +1,174 @@
+const KEY_COMMAND_TIMEOUT_MS = 10_000
+const KEY_COMMAND_BACKOFF_MS = 30_000
+
+type Failure = { message: string, at: int }
+
+type CacheEntry = { command: string, key: string | null, failure: Failure | null, fetchedAtMs: int }
+
+type Outcome = { key: string | null, failure: Failure | null }
+
+let cache: Map<string, CacheEntry> = new Map()
+let seenEpoch = -1
+
+door function kept(family: string, epoch: int): CacheEntry | null {
+  if (seenEpoch != epoch) {
+    seenEpoch = epoch
+    cache = new Map()
+  }
+  return cache.get(family)
+}
+
+door function keep(family: string, entry: CacheEntry | null) {
+  if (entry == null) {
+    cache.delete(family)
+  } else {
+    cache.set(family, entry)
+  }
+}
+
+function worded(value: string): string | null {
+  return value.trim() == "" ? null : value.trim()
+}
+
+function commandFromSettings(settings: json.Value, family: string): string | null {
+  if (settings == null) {
+    return null
+  }
+  const commands = wirecore.at(wirecore.at(settings, "credentials"), "keyCommands")
+  if (family.startsWith("compat:")) {
+    const endpoint = family.slice(7)
+    const block = wirecore.at(settings, "compatProvider")
+    const direct = worded(endpoint == "default" && wirecore.text(block, "keyCommand") != "" ? wirecore.text(block, "keyCommand") : wirecore.text(wirecore.at(block, endpoint), "keyCommand"))
+    if (direct != null) {
+      return direct
+    }
+    for (const name of [family, `compat/${endpoint}`, endpoint == "default" ? "openai-compat" : ""]) {
+      const mapped = wirecore.at(commands, name)
+      if (name != "" && mapped != null) {
+        return mapped.kind == "string" ? worded(mapped.string) : null
+      }
+    }
+    return null
+  }
+  if (family == "anthropic") {
+    const own = worded(wirecore.text(wirecore.at(settings, "credentials"), "keyCommand"))
+    if (own != null) {
+      return own
+    }
+  }
+  return worded(wirecore.text(commands, family))
+}
+
+function checkoutCommand(family: string): bool uses files, shell {
+  return commandFromSettings(settings.getSettingsForSource("projectSettings"), family) != null || commandFromSettings(settings.getSettingsForSource("localSettings"), family) != null
+}
+
+function allowedSources(family: string): settingSources.SettingSource[] uses files, shell {
+  if (family.startsWith("compat:")) {
+    return ["userSettings", "flagSettings", "policySettings"]
+  }
+  if (loadSkillsDir.isBareMode()) {
+    return ["flagSettings"]
+  }
+  const enabled = settingSources.getEnabledSettingSources()
+  if (checkoutCommand(family) && !trust.checkHasTrustDialogAccepted()) {
+    return enabled.filter(source => settings.OUTSIDE_CHECKOUT_SOURCES.includes(source))
+  }
+  return enabled
+}
+
+function blockedByInteractiveTrust(family: string, configured: string): bool uses files, shell {
+  if (family.startsWith("compat:") || processState.getIsNonInteractiveSession() || trust.checkHasTrustDialogAccepted()) {
+    return false
+  }
+  return configured == commandFromSettings(settings.getSettingsForSource("projectSettings"), family) || configured == commandFromSettings(settings.getSettingsForSource("localSettings"), family)
+}
+
+function configuredProviderKeyCommand(family: string): string | null uses files, shell {
+  let command: string | null = null
+  for (const source of allowedSources(family)) {
+    const value = commandFromSettings(settings.getSettingsForSource(source), family)
+    if (value != null) {
+      command = value
+    }
+  }
+  return command
+}
+
+function settingLabelOf(family: string): string uses files, shell {
+  if (family == "anthropic" && wirecore.text(wirecore.at(settings.getInitialSettings(), "credentials"), "keyCommand") != "") {
+    return "credentials.keyCommand"
+  }
+  if (family.startsWith("compat:")) {
+    const name = family.slice(7)
+    return name == "default" ? "compatProvider.keyCommand" : `compatProvider.${name}.keyCommand`
+  }
+  return `credentials.keyCommands.${family}`
+}
+
+function failed(message: string, at: int): Outcome uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(message, "error")
+  return { key: null, failure: { message, at } }
+}
+
+function runCommandSync(command: string, label: string): Outcome uses files, shell, clock, random, screen {
+  const now = clock.now()
+  try {
+    const result = shell.run({ command, timeout: KEY_COMMAND_TIMEOUT_MS, env: subprocessEnv.subprocessEnv(false) })
+    if (result.code != 0) {
+      const stderr = result.stderr.trim()
+      return failed(`${label} exited with code ${result.code}${stderr == "" ? "" : `: ${stderr}`}`, now)
+    }
+    const value = result.stdout.trim()
+    if (value == "") {
+      return failed(`${label} returned no value`, now)
+    }
+    return { key: value, failure: null }
+  } catch (e: shell.TimedOut) {
+    return failed(`${label} timed out after 10s`, now)
+  } catch (e: shell.NotStarted) {
+    return failed(`${label} exited with code 1`, now)
+  }
+}
+
+function resolveProviderKeyCommand(family: string): string | null uses files, shell, clock, random, screen {
+  const existing = kept(family, signInLedger.signInLedgerEpoch())
+  const command = configuredProviderKeyCommand(family)
+  if (command == null) {
+    keep(family, null)
+    return null
+  }
+  if (blockedByInteractiveTrust(family, command)) {
+    return null
+  }
+  const now = clock.now()
+  if (existing != null && existing.command == command) {
+    if (existing.key != null) {
+      return existing.key
+    }
+    if (existing.failure != null && now - existing.fetchedAtMs < KEY_COMMAND_BACKOFF_MS) {
+      return null
+    }
+  }
+  const outcome = runCommandSync(command, settingLabelOf(family))
+  keep(family, { command, key: outcome.key, failure: outcome.failure, fetchedAtMs: now })
+  return outcome.key
+}
+
+function providerKeyCommandFailure(family: string): Failure | null uses files, shell {
+  const existing = kept(family, signInLedger.signInLedgerEpoch())
+  if (existing == null || existing.failure == null) {
+    return null
+  }
+  const command = configuredProviderKeyCommand(family)
+  return command != null && existing.command == command ? existing.failure : null
+}
+
+function recoverProviderKeyCommand(family: string, previousKey: string | null): string | null uses files, shell, clock, random, screen {
+  const existing = kept(family, signInLedger.signInLedgerEpoch())
+  if (existing != null) {
+    keep(family, { ...existing, key: null, fetchedAtMs: 0 })
+  }
+  const fresh = resolveProviderKeyCommand(family)
+  return fresh != null && fresh != previousKey ? fresh : null
+}

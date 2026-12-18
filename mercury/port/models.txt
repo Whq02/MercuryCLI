@@ -261,3 +261,5 @@ src/models/roads/moonshot/moonshotLogin.ts -> mercury/models/roads/moonshot/moon
 src/models/roads/moonshot/moonshotUsageState.ts -> mercury/models/roads/moonshot/moonshotUsageState.qk (the balance; the Kimi plan usages wait on the Kimi sign-in)
 src/models/roads/openrouter/openrouterLogin.ts -> mercury/models/roads/openrouter/openrouterLogin.qk (the API key; the browser and headless sign-ins wait)
 src/models/roads/openrouter/openrouterUsageState.ts -> mercury/models/roads/openrouter/openrouterUsageState.qk (the key probe and payload; the observed read waits on openrouter's request auth)
+src/models/roads/providerKeyCommand.ts -> mercury/models/roads/providerKeyCommand.qk
+src/models/sign-in/account-ledger/providerSecrets.ts -> mercury/models/sign-in/account-ledger/providerSecrets.qk (familyHoldsStoredKey; stored keys live behind the secrets door)
