@@ -593,13 +593,14 @@ function watched(key: string, frame: string): int uses files, shell, clock {
     return 0
   }
   let code = -1
+  let ended = false
   spawned(key, pid)
   let open = true
-  while (code == -1) {
+  while (!ended) {
     const now = orders(key)
     if (now == null || now.stop) {
       shell.stop(handle)
-      code = 143
+      code = -1
       break
     }
     for (const input of now.inputs) {
@@ -609,6 +610,7 @@ function watched(key: string, frame: string): int uses files, shell, clock {
             const done = shell.wait(handle, GLANCE)
             if (done != null) {
               code = done.code
+              ended = true
             }
             open = false
           }
@@ -619,16 +621,21 @@ function watched(key: string, frame: string): int uses files, shell, clock {
         open = false
       }
     }
-    if (code != -1) {
+    if (ended) {
       break
     }
     try {
       code = shell.read(handle, GLANCE).code
+      ended = code != -1
     } catch (e: shell.TimedOut) {
       clock.sleep(OUTPUT_POLL_MS)
     } catch (e: shell.Closed) {
       code = 1
+      ended = true
     }
+  }
+  if (ended && shell.signal(handle) != null) {
+    code = -1
   }
   exitedWith(key, code)
   return 0
@@ -729,13 +736,15 @@ door function settleExit(project: string, spec: serviceContracts.ServiceSpec, se
 
 function exitWatch(project: string, spec: serviceContracts.ServiceSpec, sessionId: string, owner: string | null, key: string, startedAt: int): int uses files, shell, clock {
   let code = -1
-  while (code == -1) {
+  let exited = false
+  while (!exited) {
     const c = child(key)
     if (c == null || c.startedAt != startedAt) {
       return 0
     }
     if (c.exited) {
       code = c.code
+      exited = true
     } else {
       clock.sleep(OUTPUT_POLL_MS)
     }
