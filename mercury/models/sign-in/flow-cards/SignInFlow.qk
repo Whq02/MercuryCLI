@@ -23,10 +23,12 @@ const CONFIRM_MS = 8000
 type Flow = {
   level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string, next: string,
   lines: string[], offered: string, receipt: string, field: string, line: string, pending: string, note: string,
-  cancel: bool, running: bool, status: int, changed: string, page: string, opened: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, armed: string, armedAt: int, regionLine: string
+  cancel: bool, running: bool, status: int, changed: string, page: string, opened: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, armed: string, armedAt: int, regionLine: string, wait: RunWait
 }
 
 type Asked = { cancel: bool, line: string }
+
+type RunWait = { phase: string, code: string, url: string, expiresAt: int, note: string }
 
 type Wanted = { way: string, id: string, name: string, key: string, plan: string }
 
@@ -38,7 +40,11 @@ type Shot = {
 let flow: Flow = {
   level: "idle", name: "", id: "", filter: "", searching: false, cursor: 0, offset: 0, leg: 0, way: "", next: "",
   lines: [], offered: "", receipt: "", field: "", line: "", pending: "", note: "",
-  cancel: false, running: false, status: -1, changed: "", page: "", opened: "", states: new Map(), slots: new Map(), armed: "", armedAt: 0, regionLine: ""
+  cancel: false, running: false, status: -1, changed: "", page: "", opened: "", states: new Map(), slots: new Map(), armed: "", armedAt: 0, regionLine: "", wait: { phase: "starting", code: "", url: "", expiresAt: 0, note: "" }
+}
+
+function noWait(): RunWait {
+  return { phase: "starting", code: "", url: "", expiresAt: 0, note: "" }
 }
 
 function shownRows(filter: string): loginFamilyRows.LoginFamilyRow[] {
@@ -139,7 +145,23 @@ door function opened(focus: string, states: Map<string, string>, slots: Map<stri
 }
 
 door function hostRun(id: string, name: string, way: string) {
-  flow = { ...flow, id, name, way, running: true, cancel: false, lines: [], offered: "", receipt: "", status: -1, line: "", next: "", changed: "" }
+  flow = { ...flow, id, name, way, running: true, cancel: false, lines: [], offered: "", receipt: "", status: -1, line: "", next: "", changed: "", wait: noWait() }
+}
+
+door function waited(phase: string, code: string, url: string, expiresAt: int, note: string) {
+  if (flow.running && !flow.cancel) {
+    flow.wait = { phase, code, url, expiresAt, note }
+  }
+}
+
+door function runWait(): RunWait {
+  return flow.wait
+}
+
+door function deviceRun() {
+  if (flow.running) {
+    flow = { ...flow, cancel: true, next: "device" }
+  }
 }
 
 door function cancelRun() {
@@ -279,7 +301,7 @@ door function ended(status: int, states: Map<string, string>, slots: Map<string,
   const last = flow.receipt != "" ? flow.receipt : flow.lines.length > 0 ? flow.lines[flow.lines.length - 1] : ""
   flow = { ...flow, running: next != "", cancel: false, status: next != "" ? -1 : status, states, slots, next: "", changed: status == 0 && !flow.cancel ? last : flow.changed }
   if (next != "") {
-    flow = { ...flow, lines: [], offered: "", receipt: "", way: next, line: "" }
+    flow = { ...flow, lines: [], offered: "", receipt: "", way: next, line: "", wait: noWait() }
   }
   return next
 }

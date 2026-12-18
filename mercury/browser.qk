@@ -28,6 +28,7 @@ door function signIn(name: string, device: bool): int uses files, screen, shell,
   }
   const page = `https://openrouter.ai/auth?callback_url=http%3A%2F%2F127.0.0.1%3A${listener.port}%2Fcallback&code_challenge=${crypto.generateCodeChallenge(verifier)}&code_challenge_method=S256&state=${state}&key_label=Quicksilver`
   SignInFlow.offer(page)
+  SignInFlow.waited("waiting", "", page, 0, "")
   SignInFlow.say("Open this page on this computer to sign in to OpenRouter. Quicksilver waits 5 minutes for the reply.")
   SignInFlow.say(page)
   const got = authCodeListener.waitForAuthorization(listener.fd, state, "/callback", 300000, "OpenRouter", false)

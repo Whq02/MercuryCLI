@@ -15,6 +15,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   SignInFlow.say("Opening the Claude sign-in page in your browser…")
   if (SignInFlow.inScreen()) {
     SignInFlow.offer(manualUrl)
+    SignInFlow.waited("waiting", "", manualUrl, 0, "")
     SignInFlow.say("Browser did not open? Use this URL:")
     SignInFlow.say(manualUrl)
   } else {

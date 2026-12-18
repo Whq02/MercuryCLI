@@ -1,7 +1,7 @@
-type OpenFlow = { kind: "pick" | "key" | "receipt" | "run", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, family: string }
+type OpenFlow = { kind: "pick" | "key" | "receipt" | "run", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, family: string, way: string }
 
 function blank(kind: "pick" | "key" | "receipt" | "run"): OpenFlow {
-  return { kind, pick: "", leg: "", note: null, storing: false, page: "", receipt: "", ok: false, whole: false, family: "" }
+  return { kind, pick: "", leg: "", note: null, storing: false, page: "", receipt: "", ok: false, whole: false, family: "", way: "" }
 }
 
 function pickFlow(pick: string): OpenFlow {
@@ -16,31 +16,110 @@ function receiptFlow(receipt: string, ok: bool, whole: bool): OpenFlow {
   return { ...blank("receipt"), receipt, ok, whole }
 }
 
-function runFlow(family: string): OpenFlow {
-  return { ...blank("run"), family }
+function runFlow(family: string, way: string): OpenFlow {
+  return { ...blank("run"), family, way }
 }
 
-function runPaneLines(shot: SignInFlow.Shot, draftLen: int, copied: bool): string[] {
-  let lines: string[] = []
-  for (const line of shot.lines) {
-    lines = [...lines, ...(line.startsWith("https://") || line.startsWith("http://") ? loginsAnthropicLines.wrapHard(line, loginsFacts.DETAIL_W) : BootHealthScreen.wrapPlain(line, loginsFacts.DETAIL_W))]
+function runKind(flow: OpenFlow): string {
+  if (flow.family == "anthropic") {
+    return "anthropic"
   }
-  if (draftLen > 0) {
-    lines.push(loginsAnthropicLines.maskedDraftLine(draftLen))
+  if (flow.way == "device" && flow.family != "openai") {
+    return "device"
   }
-  lines.push(copied ? "copied to clipboard" : runCopy() ? "c copies the URL \u{b7} esc cancels" : "esc cancels the wait")
+  return "handles"
+}
+
+function deviceFamilyWords(family: string): string {
+  return match (family) {
+    "xai" => "Grok (device code)",
+    "nous" => "Nous Portal (browser approval)",
+    "orcarouter" => "OrcaRouter (device code)",
+    "meta" => "Meta (device code)",
+    "moonshot" => "Kimi (device code)",
+    _ => "Hugging Face (device code)"
+  }
+}
+
+function expiryWords(expiresAt: int, now: int): string {
+  if (expiresAt <= 0) {
+    return ""
+  }
+  const minutes = max(0, (expiresAt - now + 30000) / 60000)
+  return minutes <= 0 ? " \u{b7} expiring now" : ` \u{b7} expires in ${minutes}m`
+}
+
+function clippedNote(note: string, width: int): string[] {
+  const wrapped = BootHealthScreen.wrapPlain(note, width)
+  return wrapped.length > 2 ? [wrapped[0], splashCore.graphemesOf(wrapped[1]).slice(0, width - 1).join("") + "\u{2026}"] : wrapped
+}
+
+function copyWay(copied: bool, words: string): string {
+  return copied ? "copied to clipboard" : words
+}
+
+function anthropicRunLines(wait: SignInFlow.RunWait, draftLen: int, copied: bool): string[] {
+  if (wait.url == "") {
+    return ["Opening your browser\u{2026}", "", "esc cancels \u{2014} nothing is stored"]
+  }
+  return ["A browser window has been opened \u{2014}", "finish signing in there.", "Browser did not open? Use this URL:", ...loginsAnthropicLines.wrapHard(wait.url, loginsFacts.DETAIL_W), copyWay(copied, "c copies the URL"), "Paste code here if prompted:", loginsAnthropicLines.maskedDraftLine(draftLen), "esc cancels the wait"]
+}
+
+function deviceRunLines(family: string, wait: SignInFlow.RunWait, copied: bool, now: int): string[] {
+  if (wait.phase == "starting" || wait.url == "") {
+    return [`Connect ${deviceFamilyWords(family)}`, "", "Opening sign-in\u{2026}", "", "esc cancels \u{2014} nothing is stored"]
+  }
+  if (wait.phase == "finishing" || wait.phase == "exchanging") {
+    return [`Connect ${deviceFamilyWords(family)}`, "", "Finishing sign-in\u{2026}"]
+  }
+  let lines = ["On the sign-in page, enter this code:", `    ${wait.code}`, "If nothing opened, visit:", ...loginsAnthropicLines.wrapHard(wait.url, loginsFacts.DETAIL_W), `waiting${expiryWords(wait.expiresAt, now)}`]
+  if (wait.note != "") {
+    lines = [...lines, ...clippedNote(wait.note, loginsFacts.DETAIL_W)]
+  }
+  lines.push(copyWay(copied, "c copies the URL \u{b7} esc cancels"))
   return lines
 }
 
-function runCopy(): bool {
-  return SignInFlow.offered() != ""
+function handlesWayOut(flow: OpenFlow, wait: SignInFlow.RunWait, draftLen: int, copied: bool): string {
+  if (copied) {
+    return "copied to clipboard"
+  }
+  const copy = draftLen == 0 && wait.url != ""
+  const device = draftLen == 0 && flow.family == "openai"
+  return copy && device ? "c copy \u{b7} d device \u{b7} esc cancel" : copy ? "c copy url \u{b7} esc cancel" : device ? "d device \u{b7} esc cancel" : "esc cancel"
 }
 
-function loginsFlowPaneLines(flow: OpenFlow, draftLen: int, shot: SignInFlow.Shot, copied: bool): string[] uses shell {
+function handlesRunLines(flow: OpenFlow, wait: SignInFlow.RunWait, draftLen: int, copied: bool): string[] {
+  if (wait.phase == "exchanging") {
+    return [...BootHealthScreen.wrapPlain("Finishing sign-in\u{2026}", loginsFacts.DETAIL_W), "", "esc cancels"]
+  }
+  const headless = flow.way == "headless"
+  const opening = headless && flow.family == "openrouter" ? "Open this URL on any signed-in browser; OpenRouter displays a code \u{2014} paste it below." : headless && flow.family == "devin" ? "Open this URL on any signed-in browser; Devin displays a code \u{2014} paste it below." : "Finish signing in in the browser."
+  let lines = BootHealthScreen.wrapPlain(opening, loginsFacts.DETAIL_W)
+  if (wait.note != "") {
+    lines = [...lines, ...clippedNote(wait.note, loginsFacts.DETAIL_W)]
+  }
+  lines.push(headless ? "URL:" : "If nothing opened, visit:")
+  lines = [...lines, ...loginsAnthropicLines.wrapHard(wait.url, loginsFacts.DETAIL_W)]
+  lines.push(loginsAnthropicLines.maskedDraftLine(draftLen).split("code:").join(headless ? "code:" : "paste:"))
+  lines.push(handlesWayOut(flow, wait, draftLen, copied))
+  return lines
+}
+
+function runPaneLines(flow: OpenFlow, draftLen: int, copied: bool, now: int): string[] {
+  const wait = SignInFlow.runWait()
+  return match (runKind(flow)) {
+    "anthropic" => anthropicRunLines(wait, draftLen, copied),
+    "device" => deviceRunLines(flow.family, wait, copied, now),
+    _ => handlesRunLines(flow, wait, draftLen, copied)
+  }
+}
+
+function loginsFlowPaneLines(flow: OpenFlow, draftLen: int, copied: bool, now: int): string[] uses shell {
   return match (flow.kind) {
     "pick" => loginsPickLines.loginsPickPaneLines(flow.pick),
     "key" => loginsPickLines.keyPromptPaneLines(flow.leg, flow.note, draftLen, flow.storing, flow.page),
-    "run" => runPaneLines(shot, draftLen, copied),
+    "run" => runPaneLines(flow, draftLen, copied, now),
     _ => loginsAnthropicLines.receiptPaneLines(flow.receipt, flow.ok, false, flow.whole)
   }
 }
@@ -49,9 +128,38 @@ function loginsFlowLegendOf(flow: OpenFlow, draftLen: int): string {
   return match (flow.kind) {
     "pick" => "\u{2191}\u{2193} move \u{b7} \u{21b5} pick \u{b7} esc back",
     "key" => flow.storing ? "checking\u{2026}" : flow.leg == "xai-management" || flow.leg == "mistral-admin" ? "\u{21b5} store key \u{b7} empty/esc skip" : "\u{21b5} store key \u{b7} esc back",
-    "run" => draftLen > 0 ? "\u{21b5} submit code \u{b7} esc cancel" : runCopy() ? "\u{21b5} submit code \u{b7} c copy url \u{b7} esc cancel" : "esc cancel",
+    "run" => runLegend(flow, draftLen),
     _ => "\u{21b5} done"
   }
+}
+
+function runLegend(flow: OpenFlow, draftLen: int): string {
+  const wait = SignInFlow.runWait()
+  const kind = runKind(flow)
+  if (kind == "anthropic") {
+    return wait.url == "" ? "esc cancel" : draftLen > 0 ? "\u{21b5} submit code \u{b7} esc cancel" : "\u{21b5} submit code \u{b7} c copy url \u{b7} esc cancel"
+  }
+  if (kind == "device") {
+    return wait.phase == "waiting" ? "c copy url \u{b7} esc cancel" : "esc cancel"
+  }
+  if (wait.phase != "waiting") {
+    return "esc cancel"
+  }
+  const copy = draftLen == 0 && wait.url != ""
+  const device = draftLen == 0 && flow.family == "openai"
+  return `\u{21b5} submit paste${copy ? " \u{b7} c copy" : ""}${device ? " \u{b7} d device" : ""} \u{b7} esc cancel`
+}
+
+function runStatus(flow: OpenFlow): string {
+  const wait = SignInFlow.runWait()
+  const kind = runKind(flow)
+  if (kind == "anthropic") {
+    return wait.url == "" ? "starting the sign-in" : "waiting on the browser sign-in"
+  }
+  if (kind == "device") {
+    return wait.phase == "finishing" ? "Finishing sign-in\u{2026}" : `waiting on the ${match (flow.family) { "moonshot" => "Kimi", "xai" => "Grok", "nous" => "Nous Portal", "meta" => "Meta", _ => "Hub" }} device code`
+  }
+  return wait.phase == "exchanging" ? "Finishing sign-in\u{2026}" : flow.family == "openai" ? "waiting on the OpenAI sign-in" : flow.family == "devin" ? "waiting on the Devin sign-in" : "waiting on the OpenRouter sign-in"
 }
 
 function pickStatus(pick: string): string {
@@ -76,19 +184,19 @@ function loginsFlowStatusOf(flow: OpenFlow): string {
   return match (flow.kind) {
     "pick" => pickStatus(flow.pick),
     "key" => flow.storing ? "checking the key" : `paste ${loginsPickLines.keyLegTitle(flow.leg)}`,
-    "run" => `waiting on the ${slotSwitch.familyDisplayName(flow.family)} sign-in`,
+    "run" => runStatus(flow),
     _ => flow.ok ? `connected \u{2014} ${loginsAnthropicLines.signedInStatusWayOut(false)}` : "not connected \u{2014} \u{21b5} returns to the roster"
   }
 }
 
-function loginsFlowNoticeOf(flow: OpenFlow, draftLen: int, shot: SignInFlow.Shot, copied: bool): string | null uses shell {
+function loginsFlowNoticeOf(flow: OpenFlow, draftLen: int, copied: bool, now: int): string | null uses shell {
   if (flow.kind == "receipt" && flow.whole) {
     return flow.receipt
   }
   if (flow.kind == "pick") {
     return null
   }
-  return loginsFlowPaneLines(flow, draftLen, shot, copied).filter(line => line != "").join(" ")
+  return loginsFlowPaneLines(flow, draftLen, copied, now).filter(line => line != "").join(" ")
 }
 
 function pickGroupTitle(pick: string): string {

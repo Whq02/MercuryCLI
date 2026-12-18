@@ -91,7 +91,7 @@ function startRun(mut l: Logins, family: string, way: string) uses files, shell,
   const id = route.login(family) ?? family
   SignInFlow.hostRun(id, family, way)
   loginCommand.begin(id, family, way, "", "")
-  l.flow = loginsFlowLines.runFlow(family)
+  l.flow = loginsFlowLines.runFlow(family, way)
   l.draft = ""
   l.copied = false
 }
@@ -254,6 +254,8 @@ function pressFlow(mut l: Logins, flow: loginsFlowLines.OpenFlow, key: keys.Key,
         }
       } else if (key.name == "backspace" || key.name == "delete") {
         l.draft = l.draft.slice(0, grapheme.previous(l.draft, l.draft.length))
+      } else if (typed == "d" && l.draft == "" && flow.family == "openai" && flow.way == "subscription") {
+        SignInFlow.deviceRun()
       } else if (typed == "c" && l.draft == "" && SignInFlow.offered() != "") {
         screen.write(osc.setClipboardWithReceipt(SignInFlow.offered(), files.system()).sequence)
         l.copied = true
@@ -344,7 +346,7 @@ function paint(mut l: Logins, now: int) uses files, shell, screen {
   }
   const glow = l.motion ? splashCore.glowPhaseAt(now - l.began, splashCore.WORD_W) : null
   const environment = bootEnvironment.bootEnvironment(l.mainModel, processState.getOriginalCwd(), l.dirTail)
-  const data = loginsMenuModel.loginsMenuModelOf(l.facts, l.sel, environment, glow, l.notice, l.flow, l.pickSel, splashCore.jsLength(l.draft), SignInFlow.shot(), l.copied, l.search, columns - 4)
+  const data = loginsMenuModel.loginsMenuModelOf(l.facts, l.sel, environment, glow, l.notice, l.flow, l.pickSel, splashCore.jsLength(l.draft), l.copied, now, l.search, columns - 4)
   const menu = splashCore.composeBootMenu(l.core, columns, rows, data)
   const placed = splashCore.placeBlock(menu.lines, rows)
   let entryAt: Map<int, int> = new Map()

@@ -1,4 +1,4 @@
-function loginsMenuModelOf(facts: loginsFacts.LoginsScreenFacts, selIdx: int, environment: splashCore.BootMenuEnvironment, glow: splashCore.Phase | null, notice: string | null, flow: loginsFlowLines.OpenFlow | null, pickSel: int, draftLen: int, shot: SignInFlow.Shot, copied: bool, search: loginsSearch.LoginsSearch, width: int | null): splashCore.BootMenuData uses shell {
+function loginsMenuModelOf(facts: loginsFacts.LoginsScreenFacts, selIdx: int, environment: splashCore.BootMenuEnvironment, glow: splashCore.Phase | null, notice: string | null, flow: loginsFlowLines.OpenFlow | null, pickSel: int, draftLen: int, copied: bool, now: int, search: loginsSearch.LoginsSearch, width: int | null): splashCore.BootMenuData uses shell {
   const sorted = loginsFacts.loginsSortedArms(facts)
   const arms = sorted.filter(arm => loginFamilyRows.loginRowMatches(arm.row, search.filter))
   const count = loginsSearch.loginsSearchCount(search, arms.length, sorted.length)
@@ -37,8 +37,8 @@ function loginsMenuModelOf(facts: loginsFacts.LoginsScreenFacts, selIdx: int, en
     steadyLeft: true
   }
   if (flow != null) {
-    const whole = loginsFlowLines.loginsFlowNoticeOf(flow, draftLen, shot, copied)
-    data.detailOverride = loginsFlowLines.loginsFlowPaneLines(flow, draftLen, shot, copied)
+    const whole = loginsFlowLines.loginsFlowNoticeOf(flow, draftLen, copied, now)
+    data.detailOverride = loginsFlowLines.loginsFlowPaneLines(flow, draftLen, copied, now)
     data.detailOverrideConfirms = (flow.kind == "key" && (flow.leg == "xai" || flow.leg == "xai-management" || flow.leg == "mistral" || flow.leg == "mistral-admin")) || whole != null
     data.detailOverrideWhole = whole
     data.legend = loginsFlowLines.loginsFlowLegendOf(flow, draftLen)

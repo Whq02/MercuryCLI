@@ -37,6 +37,7 @@ door function runXaiDeviceLogin(): int uses files, screen, shell, network, clock
   SignInFlow.say(`Enter this code on the xAI sign-in page: ${start.userCode}`)
   SignInFlow.say(address)
   SignInFlow.offer(address)
+  SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
   authCodeListener.openBrowser(address)
   SignInFlow.say(`Waiting for approval \u{b7} expires ${slotSwitch.timeWords(start.expiresAtMs)}`)
   let interval = start.intervalSec

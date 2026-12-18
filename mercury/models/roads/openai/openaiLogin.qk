@@ -48,6 +48,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
     SignInFlow.say(`loopback listener unavailable (port ${openaiAccounts.OPENAI_OAUTH_REDIRECT_PORT} is taken) \u{2014} finish by pasting the redirected URL`)
   }
   SignInFlow.offer(authorizeUrl)
+  SignInFlow.waited("waiting", "", authorizeUrl, 0, listener.fd < 0 ? `loopback listener unavailable (port ${openaiAccounts.OPENAI_OAUTH_REDIRECT_PORT} is taken) \u{2014} finish by pasting the redirected URL` : "")
   SignInFlow.say("If nothing opened, visit:")
   SignInFlow.say(authorizeUrl)
   if (!SignInFlow.inScreen()) {
@@ -62,6 +63,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
     return 1
   }
   SignInFlow.say("Exchanging the authorization code\u{2026}")
+  SignInFlow.waited("exchanging", "", authorizeUrl, 0, "")
   return settle(got.fd, openaiAccounts.exchangeAuthorizationCode(got.code, verifier, openaiAccounts.OPENAI_OAUTH_REDIRECT_URI), false)
 }
 
