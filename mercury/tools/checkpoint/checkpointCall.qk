@@ -3,12 +3,13 @@ function checkpointCall(given: json.Value, use: tool.Use): dialog.Part uses cloc
     fail tools.Refused { why: prompts.FIELDS }
   }
   const goal = tools.field(given.map, "goal")
-  const active = checkpointRewind.findActiveCheckpoint(use.history)
+  const history = contextOnlyTool.priorHistory(use)
+  const active = checkpointRewind.findActiveCheckpoint(history)
   if (active != null) {
     fail tools.Refused { why: prompts.contextOnlyRefusal(prompts.checkpointNested(active.goal)) }
   }
   let out: Map<string, json.Value> = new Map()
-  const count = contextOnlyTool.messageUnits(use.history)
+  const count = contextOnlyTool.messageUnits(history)
   out.set("message", contextOnlyTool.words(prompts.checkpointTaken(count)))
   out.set("goal", contextOnlyTool.words(goal))
   out.set("messageCount", contextOnlyTool.whole(count))

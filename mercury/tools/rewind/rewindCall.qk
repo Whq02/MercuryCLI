@@ -5,11 +5,12 @@ function rewindCall(given: json.Value, use: tool.Use): dialog.Part fails tools.R
   if (tools.field(given.map, "report").trim() == "") {
     fail tools.Refused { why: prompts.contextOnlyRefusal(prompts.REWIND_EMPTY_REPORT) }
   }
-  const active = checkpointRewind.findActiveCheckpoint(use.history)
+  const history = contextOnlyTool.priorHistory(use)
+  const active = checkpointRewind.findActiveCheckpoint(history)
   if (active == null) {
     fail tools.Refused { why: prompts.contextOnlyRefusal(prompts.REWIND_NO_CHECKPOINT) }
   }
-  const abandoned = max(0, contextOnlyTool.messageUnits(use.history) - contextOnlyTool.unitsThrough(use.history, active.boundaryIndex, active.id))
+  const abandoned = max(0, contextOnlyTool.messageUnits(history) - contextOnlyTool.unitsThrough(history, active.boundaryIndex, active.id))
   let out: Map<string, json.Value> = new Map()
   out.set("message", contextOnlyTool.words(prompts.rewindAccepted(abandoned)))
   out.set("goal", contextOnlyTool.words(active.goal))
