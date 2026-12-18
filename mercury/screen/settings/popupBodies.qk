@@ -2,6 +2,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
   switch (request.view) {
     case "logins": return SignInFlow.body(geometry)
     case "llmhost": return LlmHostDialog.body(geometry, state.now)
+    case "localsetup": return LocalSetupDialog.body(geometry)
     case "usage": return Usage.body(request, state, geometry)
     case "diff": return DiffDialog.centerView(state, geometry)
     case "runs": return BackgroundTasksDialog.centerView(state, geometry)
@@ -21,6 +22,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   switch (request.view) {
     case "logins": return SignInFlow.press(geometry, key, state.now)
     case "llmhost": return LlmHostDialog.press(geometry, key, state.now)
+    case "localsetup": return LocalSetupDialog.press(geometry, key, outside)
     case "usage": return Usage.press(request, state, geometry, key)
     case "diff": return DiffDialog.pressed(request, state, geometry, key)
     case "runs": return BackgroundTasksDialog.pressed(request, state, key)

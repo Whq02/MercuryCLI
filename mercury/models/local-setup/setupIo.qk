@@ -1,0 +1,116 @@
+function currentSessionModel(): string | null uses files, shell, secrets {
+  const facts = focusedConnector.focusedSessionModelFacts()
+  return facts != null ? facts.effective : engineModel.getEngineModel()
+}
+
+function lastLineOf(text: string): string {
+  const lines = text.split("\n").map(line => line.trim()).filter(line => line != "")
+  return lines.at(-1) ?? ""
+}
+
+function hostEnvMap(): Map<string, string> uses shell {
+  let env: Map<string, string> = new Map()
+  for (const name of ["PATH", "Path", "PATHEXT"]) {
+    const value = shell.env(name)
+    if (value != null) {
+      env.set(name, value)
+    }
+  }
+  return env
+}
+
+function whichOnPath(name: string): string | null uses files, shell {
+  const platform = localEngineIdentity.nodePlatform()
+  const dirs = programs.envPathDirs(platform == "win32" ? "windows" : platform)
+  const exts = platform == "win32" ? windowsPaths.pathLookupExtensions(hostEnvMap()) : [""]
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = paths.join(filesPath.style(), dir, `${name}${ext}`)
+      if (localEngineIdentity.executable(candidate)) {
+        return candidate
+      }
+    }
+  }
+  return null
+}
+
+function realpathOf(path: string): string | null uses files {
+  return files.realpath(path) catch {
+    return null
+  }
+}
+
+function detachedArgv(file: string, args: string[], logPath: string): string[] uses files {
+  if (localEngineIdentity.nodePlatform() == "win32") {
+    const line = [file, ...args].map(part => hostSpawn.quoteForWindowsShell(part)).join(" ")
+    return ["cmd.exe", "/d", "/s", "/c", `"${line} >> ${hostSpawn.quoteForWindowsShell(logPath)} 2>&1"`]
+  }
+  return ["/bin/sh", "-c", "exec \"$@\" >>\"$0\" 2>&1", logPath, file, ...args]
+}
+
+function runSetupCommand(file: string, args: string[], opts: setupTypes.ExecOptions): setupTypes.ExecResult uses files, shell {
+  if (opts.detached == true) {
+    const log = opts.logPath
+    let argv = [file, ...args]
+    if (log != null && log != "") {
+      folders.make(paths.dirname(filesPath.style(), log)) catch {
+      }
+      argv = detachedArgv(file, args, log)
+    }
+    try {
+      const pid = shell.detach(argv)
+      return { rc: 0, stdout: "", stderr: "", lastLine: `pid ${pid}${log != null && log != "" ? ` \u{b7} log ${log}` : ""}`, pid, detached: true }
+    } catch (e: shell.NotStarted) {
+      const said = `${e}`
+      return { rc: 1, stdout: "", stderr: said, lastLine: said, detached: true }
+    }
+  }
+  try {
+    const ran = shell.run([file, ...args], { timeout: opts.timeoutMs ?? setupTypes.SETUP_EXEC_TIMEOUT_MS })
+    const out = ran.stdout
+    const err = ran.stderr
+    const rc = ran.code
+    const chosen = lastLineOf(err != "" && rc != 0 ? err : out)
+    return { rc, stdout: out, stderr: err, lastLine: chosen != "" ? chosen : lastLineOf(err) }
+  } catch (e: shell.TimedOut) {
+    const said = `${file} timed out after ${seconds(e.ms)}`
+    return { rc: 1, stdout: "", stderr: said, lastLine: said }
+  } catch (e: shell.NotStarted) {
+    const said = `${e}`
+    return { rc: 1, stdout: "", stderr: said, lastLine: said }
+  }
+}
+
+function parallelSlotsSetting(): int | null uses files, shell {
+  return localServerKnobs.readLocalServerSettings().parallelSlots
+}
+
+function readJson(url: string, body: json.Value | null): json.Value uses network {
+  const asked = localDiscovery.askJsonWithin(url, body == null ? "GET" : "POST", body == null ? "" : json.stringify(body), setupTypes.SETUP_READ_TIMEOUT_MS)
+  return asked != null && asked.ok ? asked.body : null
+}
+
+function rec(v: json.Value): json.Value {
+  return v != null && v.kind == "map" ? v : null
+}
+
+function str(v: json.Value): string | null {
+  return v != null && v.kind == "string" && v.string.trim() != "" ? v.string : null
+}
+
+function num(v: json.Value): int | null {
+  if (v != null && v.kind == "int" && v.int > 0) {
+    return v.int
+  }
+  if (v != null && v.kind == "decimal") {
+    const n = parseFloat(v.literal) ?? 0.0
+    return n > 0.0 && Number.isFinite(n) ? Math.round(n) : null
+  }
+  return null
+}
+
+function seconds(ms: int): string {
+  const whole = ms >= 10000
+  const thousand: float = 1000
+  return textFormat.formatSecondsShort(whole ? Math.round(ms / thousand) * 1000 : ms, true, whole)
+}

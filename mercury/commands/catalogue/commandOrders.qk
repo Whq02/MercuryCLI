@@ -22,6 +22,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order == MemoryCentreView.ORDER) return MemoryCentreView.obey()
   if (order.startsWith(caching.ORDER)) return caching.obey(order.slice(caching.ORDER.length))
   if (order.startsWith(RulesView.ORDER)) return rulesCommand.obey(order.slice(RulesView.ORDER.length), chatting)
+  if (order.startsWith(LocalSetupDialog.ORDER)) return localsetupCommand.obey(order.slice(LocalSetupDialog.ORDER.length), chatting)
   if (order.startsWith(saturnCommand.ORDER)) return saturnCommand.obey(order.slice(saturnCommand.ORDER.length))
   return "done"
 }

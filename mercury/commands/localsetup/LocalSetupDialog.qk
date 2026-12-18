@@ -1,0 +1,688 @@
+const LOCAL_SETUP_POPUP_WIDTH = 120
+const LOCAL_SETUP_POPUP_ROWS = 33
+const LOCAL_SETUP_SKIP_VERB = "s skip"
+const LOCAL_SETUP_CLOSE_HINT = "click outside closes"
+const LOCAL_SETUP_POPUP_HINT = "\u{21b5} run \u{b7} s skip \u{b7} esc stop \u{b7} \u{2190}\u{2192} line tail \u{b7} \u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} click outside closes"
+const LOCAL_SETUP_OPENING_LINE = "local models \u{b7} Hugging Face \u{b7} Bank \u{b7} Ollama \u{b7} running server"
+const LOCAL_SETUP_KEYS = "\u{21b5} run \u{b7} s skip \u{b7} esc stop"
+const LOCAL_SETUP_WILL_RUN = "will run"
+const LOCAL_SETUP_RUNNING = "running\u{2026}"
+const LOCAL_SETUP_STOPPED_HERE = "not run \u{b7} stopped here"
+const LOCAL_SETUP_STEP_COUNT = 6
+const STEP_ORDER = ["1", "2", "2b", "3", "4", "4b", "5", "6"]
+const LETTERED = ["2b", "4b"]
+const CELL_INDENT = "  "
+const ROW_INDENT = "    "
+const TAG_COLUMN_MAX = 28
+const ASK_STEP_MS = 50
+const ORDER = "localsetup:"
+const ESC_CLOSES = regex.compile(" \u{b7} esc closes$", "")
+
+type ChoiceRow = { tag: string, words: string, on?: string, current?: bool }
+
+type Ask = { step: string, found: string, willRun: string, title?: string, needsSudo: bool, keys?: string, rows?: ChoiceRow[], input?: string }
+
+type Ready = { model: string, window: string, words?: string }
+
+type Summary = { stopped: bool, done: string[], skipped: string[], notDone: string[], ready?: Ready, kept?: string, words?: string }
+
+type StepState = { step: string, title: string, found: string, willRun: string, needsSudo: bool, keys: string, phase: "asking" | "running" | "ran" | "skipped" | "failed" | "stopped", rows?: ChoiceRow[], input?: string, cursor?: int, progress?: string, result?: string }
+
+type Row = { text: string, tone: "primary" | "secondary" | "muted" | "success" | "warning" | "info", bold: bool, choice: int }
+
+type Window = { start: int, end: int, above: int, below: int }
+
+type DialogState = {
+  steps: StepState[],
+  stopRequested: bool,
+  ended: bool,
+  summary: Summary | null,
+  error: string | null,
+  tail: bool,
+  scroll: int | null,
+  answer: setupTypes.SetupConsent | null,
+  waiting: bool,
+  switched: setupTypes.SessionSwitch | null
+}
+
+let dialog: DialogState = fresh()
+
+function fresh(): DialogState {
+  return { steps: [], stopRequested: false, ended: false, summary: null, error: null, tail: false, scroll: null, answer: null, waiting: false, switched: null }
+}
+
+function stepTitle(step: string, title: string | null): string {
+  if (title != null) {
+    return title
+  }
+  return match (step) {
+    "1" => "find a server",
+    "2" => "find Ollama on this machine",
+    "2b" => "install Ollama",
+    "3" => "start the server",
+    "4" => localsetupWords.LOCAL_SETUP_CHOOSE_TITLE,
+    "4b" => localsetupWords.LOCAL_SETUP_PULL_TITLE,
+    "5" => "set the window from this machine's memory",
+    "6" => "pick model",
+    _ => `step ${step}`
+  }
+}
+
+function stepLabel(step: string, title: string): string {
+  return `${step} \u{b7} ${stepTitle(step, title)}`
+}
+
+function readyRow(ready: Ready): string {
+  const words = (ready.words ?? "").trim()
+  return `${words != "" ? words : `ready \u{b7} ${ready.model} \u{b7} ${ready.window} window`} \u{b7} esc closes`
+}
+
+function keptRow(kept: string): string {
+  return `the model stays ${kept}`
+}
+
+function titleIn(steps: StepState[], step: string): string {
+  return stepTitle(step, steps.find(s => s.step == step)?.title)
+}
+
+function stepWords(listed: string[], steps: StepState[]): string {
+  return listed.length == 0 ? "nothing" : listed.map(step => `${step} ${titleIn(steps, step)}`).join(", ")
+}
+
+function summaryRows(summary: Summary, steps: StepState[]): string[] {
+  let rows = [summary.stopped ? "stopped \u{b7} nothing more runs \u{b7} esc closes" : "ended \u{b7} esc closes"]
+  const kept = summary.kept
+  if (kept != null && kept != "") {
+    rows.push(keptRow(kept))
+  }
+  const words = summary.words
+  if (words != null && words != "") {
+    rows.push(words)
+  }
+  rows.push(`done: ${stepWords(summary.done, steps)}`)
+  if (summary.skipped.length > 0) {
+    rows.push(`skipped: ${stepWords(summary.skipped, steps)}`)
+  }
+  rows.push(`not done: ${stepWords(summary.notDone, steps)}`)
+  return rows
+}
+
+function summaryWords(summary: Summary, steps: StepState[]): string {
+  const ready = summary.ready
+  if (ready != null) {
+    return regex.replace(ESC_CLOSES, readyRow(ready), "")
+  }
+  return summaryRows(summary, steps).map(row => regex.replace(ESC_CLOSES, row, "")).join(" \u{b7} ")
+}
+
+function choiceRows(rows: ChoiceRow[], cursor: int | null, width: int): Row[] {
+  let column = 0
+  for (const row of rows) {
+    column = max(column, wrap.width(row.tag))
+  }
+  column = min(TAG_COLUMN_MAX, column)
+  let out: Row[] = []
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]
+    const under = cursor == index
+    const mark = under ? localsetupWords.LOCAL_SETUP_CURSOR : " "
+    const tag = truncate.truncateStartToWidth(row.tag, column)
+    const text = `${ROW_INDENT}${mark} ${tag}${" ".repeat(max(0, column - wrap.width(tag)))}  ${row.words}`
+    out.push({ text: truncate.truncateToWidth(text, width), tone: under ? "primary" : "secondary", bold: under, choice: index })
+  }
+  return out
+}
+
+function isDone(step: StepState): bool {
+  return step.phase == "ran" || step.phase == "skipped"
+}
+
+function inferredSummary(state: DialogState, stopped: bool): Summary {
+  const seen = state.steps.map(step => step.step)
+  return {
+    stopped,
+    done: state.steps.filter(step => step.phase == "ran").map(step => step.step),
+    skipped: state.steps.filter(step => step.phase == "skipped").map(step => step.step),
+    notDone: [...state.steps.filter(step => !isDone(step)).map(step => step.step), ...STEP_ORDER.filter(step => !seen.includes(step) && !LETTERED.includes(step))]
+  }
+}
+
+function isChoice(step: StepState | null): bool {
+  return step != null && step.rows != null && (step.rows ?? []).length > 0
+}
+
+function moveCursor(rows: ChoiceRow[], cursor: int | null, delta: int): int | null {
+  if (rows.length == 0) {
+    return null
+  }
+  if (cursor == null) {
+    return delta > 0 ? 0 : rows.length - 1
+  }
+  return max(0, min(rows.length - 1, cursor + delta))
+}
+
+function askOf(plan: setupTypes.SetupStepPlan): Ask {
+  let ask: Ask = { step: plan.label, found: plan.found, willRun: plan.willRun, title: plan.title, needsSudo: plan.needsSudo, keys: plan.keys }
+  const rows = plan.rows
+  if (rows != null) {
+    ask.rows = rows.map(row => {
+      let shown: ChoiceRow = { tag: row.tag, words: row.words, on: row.on }
+      if (row.current == true) {
+        shown.current = true
+      }
+      return shown
+    })
+  }
+  const input = plan.input
+  if (input != null) {
+    ask.input = input
+  }
+  return ask
+}
+
+function asking(state: DialogState): StepState | null {
+  return state.steps.find(step => step.phase == "asking")
+}
+
+function askingAt(state: DialogState): int {
+  return state.steps.findIndex(step => step.phase == "asking")
+}
+
+door function asked(ask: Ask) {
+  dialog.scroll = null
+  if (dialog.steps.some(step => step.step == ask.step && step.phase == "asking")) {
+    return
+  }
+  let next: StepState = { step: ask.step, title: stepTitle(ask.step, ask.title), found: ask.found, willRun: ask.willRun, needsSudo: ask.needsSudo, keys: ask.keys ?? LOCAL_SETUP_KEYS, phase: "asking" }
+  const rows = ask.rows
+  if (rows != null && rows.length > 0) {
+    next.rows = rows
+  }
+  const input = ask.input
+  if (input != null) {
+    next.input = input
+  }
+  dialog.steps.push(next)
+}
+
+door function cursorMoved(delta: int, focus: int | null) {
+  const index = askingAt(dialog)
+  if (index < 0) {
+    return
+  }
+  const current = dialog.steps[index]
+  const rows = current.rows ?? []
+  if (rows.length == 0) {
+    return
+  }
+  const cursor = focus != null ? max(0, min(rows.length - 1, focus)) : moveCursor(rows, current.cursor, delta)
+  if (cursor != null) {
+    dialog.steps[index].cursor = cursor
+  }
+}
+
+door function consented(answer: setupTypes.SetupConsent): bool {
+  dialog.scroll = null
+  dialog.stopRequested = dialog.stopRequested || answer.kind == "stop"
+  const index = askingAt(dialog)
+  if (index >= 0) {
+    const current = dialog.steps[index]
+    dialog.steps[index] = answer.kind == "run" || answer.kind == "pick" ? { ...current, phase: "running" } : answer.kind == "skip" ? { ...current, phase: "skipped" } : { ...current, phase: "stopped", result: LOCAL_SETUP_STOPPED_HERE }
+  }
+  if (!dialog.waiting) {
+    return false
+  }
+  dialog.waiting = false
+  dialog.tail = false
+  dialog.answer = answer
+  return true
+}
+
+door function progressed(step: string, words: string) {
+  dialog.scroll = null
+  dialog.steps = dialog.steps.map(s => s.step == step && s.phase == "running" ? { ...s, progress: words } : s)
+}
+
+door function resulted(step: string, outcome: "ran" | "skipped" | "failed", words: string) {
+  dialog.scroll = null
+  let index = -1
+  for (let i = dialog.steps.length - 1; i >= 0; i -= 1) {
+    const s = dialog.steps[i]
+    if (s.step == step && (s.phase == "asking" || s.phase == "running" || (s.phase == "skipped" && s.result == null))) {
+      index = i
+      break
+    }
+  }
+  if (index < 0) {
+    dialog.steps.push({ step, title: stepTitle(step, null), found: "", willRun: "", needsSudo: false, keys: LOCAL_SETUP_KEYS, phase: outcome, result: words })
+  } else {
+    dialog.steps[index] = { ...dialog.steps[index], phase: outcome, result: words }
+  }
+}
+
+door function finished(summary: Summary) {
+  dialog.scroll = null
+  dialog.ended = true
+  dialog.summary = summary
+}
+
+door function endedNow() {
+  if (!dialog.ended) {
+    dialog.ended = true
+    dialog.summary = inferredSummary(dialog, dialog.stopRequested)
+  }
+}
+
+door function failedWith(words: string) {
+  dialog.ended = true
+  dialog.error = words
+  dialog.summary = dialog.summary ?? inferredSummary(dialog, false)
+}
+
+door function waitFor() {
+  dialog.waiting = true
+  dialog.answer = null
+}
+
+door function taken(): setupTypes.SetupConsent | null {
+  const answer = dialog.answer
+  if (answer != null) {
+    dialog.answer = null
+  }
+  return answer
+}
+
+door function stopRequested(): bool {
+  return dialog.stopRequested
+}
+
+door function current(): DialogState {
+  return dialog
+}
+
+door function tailed(on: bool) {
+  dialog.tail = on
+}
+
+door function scrolled(to: int | null) {
+  dialog.scroll = to
+}
+
+door function begin() {
+  dialog = fresh()
+}
+
+door function switchAsked(model: string) {
+  dialog.switched = null
+  chat.hopDue(`${ORDER}${model}`)
+}
+
+door function switchedTo(outcome: setupTypes.SessionSwitch) {
+  dialog.switched = outcome
+}
+
+door function switchTaken(): setupTypes.SessionSwitch | null {
+  const outcome = dialog.switched
+  if (outcome != null) {
+    dialog.switched = null
+  }
+  return outcome
+}
+
+function ask(plan: setupTypes.SetupStepPlan): setupTypes.SetupConsent uses clock, screen {
+  if (stopRequested()) {
+    return { kind: "stop", pick: "" }
+  }
+  asked(askOf(plan))
+  waitFor()
+  chat.repaint(clock.now())
+  while (true) {
+    const got = taken()
+    if (got != null) {
+      chat.repaint(clock.now())
+      return got
+    }
+    if (stopRequested()) {
+      return { kind: "stop", pick: "" }
+    }
+    clock.sleep(ASK_STEP_MS)
+  }
+  return { kind: "stop", pick: "" }
+}
+
+function windowWords(window: int | null): string {
+  if (window == null) {
+    return "auto"
+  }
+  const kib: float = 1024
+  return window >= 1024 ? `${Math.round(window / kib)}k` : `${window}`
+}
+
+function settledWords(settled: string): string {
+  return match (settled) {
+    "applied" => "session model switched",
+    "queued" => "model switch queued for the turn's end",
+    "no-op" => "already the session's model",
+    "cancelled-pending" => "queued switch cancelled",
+    "unavailable" => "session model not switched \u{b7} no session door",
+    "refused" => "model switch refused",
+    _ => `session switch: ${settled}`
+  }
+}
+
+function resultWords(result: setupTypes.SetupStepResult): string {
+  const line = result.lastLine.trim()
+  const selection = result.selection
+  const tail = selection == null ? "" : ` \u{b7} ${settledWords(selection.settled)}`
+  const rc = result.rc
+  if (rc == null) {
+    return `${line}${tail}`
+  }
+  return `${line == "" ? `rc ${rc}` : `rc ${rc} \u{b7} ${line}`}${tail}`
+}
+
+function inLabelOrder(labels: string[]): string[] {
+  let unique: string[] = []
+  for (const label of labels) {
+    if (!unique.includes(label)) {
+      unique.push(label)
+    }
+  }
+  unique.sort((a, b) => STEP_ORDER.indexOf(a) - STEP_ORDER.indexOf(b))
+  return unique
+}
+
+function summaryOf(summary: setupTypes.SetupSummary): Summary {
+  const ready = summary.ready
+  const shown = ready != null && ready.ok ? ready : null
+  const words = summary.reason == "stopped" ? "" : summary.words.trim()
+  const kept = (summary.kept ?? "").trim()
+  let out: Summary = { stopped: summary.reason == "stopped", done: inLabelOrder(summary.ran), skipped: inLabelOrder(summary.skipped), notDone: inLabelOrder([...summary.failed, ...summary.notDone]) }
+  if (shown != null) {
+    const readyWords = shown.words.trim()
+    let r: Ready = { model: shown.model, window: windowWords(shown.window) }
+    if (readyWords != "") {
+      r.words = readyWords
+    }
+    out.ready = r
+  }
+  if (kept != "") {
+    out.kept = kept
+  }
+  if (words != "") {
+    out.words = words
+  }
+  return out
+}
+
+function emit(event: setupTypes.SetupEvent) uses clock, screen {
+  const plan = event.plan
+  const result = event.result
+  const summary = event.summary
+  if (event.type == "step" && plan != null) {
+    asked(askOf(plan))
+  } else if (event.type == "progress" && event.label != null) {
+    const label: string = event.label ?? "1"
+    progressed(label, event.line ?? "")
+  } else if (event.type == "result" && result != null) {
+    resulted(result.label, result.outcome, resultWords(result))
+  } else if (event.type == "done" && summary != null) {
+    finished(summaryOf(summary))
+  }
+  chat.repaint(clock.now())
+}
+
+function switchModel(model: string): setupTypes.SessionSwitch uses clock, screen {
+  switchAsked(model)
+  chat.repaint(clock.now())
+  while (true) {
+    const outcome = switchTaken()
+    if (outcome != null) {
+      return outcome
+    }
+    clock.sleep(ASK_STEP_MS)
+  }
+  return { settled: "unavailable", settledBy: "none", saved: "" }
+}
+
+function quitting(): bool {
+  return stopRequested()
+}
+
+function running() uses files, shell, network, clock, random, screen, secrets {
+  setupRoad.runSetupRoad({ ask, emit, stopped: quitting, switchModel })
+  endedNow()
+  chat.repaint(clock.now())
+}
+
+function outcomeRow(step: StepState): Row {
+  return match (step.phase) {
+    "ran" => { text: `\u{2713} ${step.result ?? "done"}`, tone: "success", bold: false, choice: -1 },
+    "skipped" => { text: `\u{2013} skipped${step.result != null ? ` \u{b7} ${step.result ?? ""}` : ""}`, tone: "muted", bold: false, choice: -1 },
+    "failed" => { text: `\u{2717} failed \u{b7} ${step.result ?? ""}`, tone: "warning", bold: false, choice: -1 },
+    "stopped" => { text: `\u{2013} ${step.result ?? LOCAL_SETUP_STOPPED_HERE}`, tone: "warning", bold: false, choice: -1 },
+    "running" => { text: step.progress ?? LOCAL_SETUP_RUNNING, tone: "info", bold: false, choice: -1 },
+    "asking" => { text: step.keys, tone: "warning", bold: false, choice: -1 }
+  }
+}
+
+function plainRow(text: string, tone: "primary" | "secondary" | "muted" | "success" | "warning" | "info", bold: bool): Row {
+  return { text, tone, bold, choice: -1 }
+}
+
+function rowsOf(state: DialogState, width: int): Row[] {
+  let rows: Row[] = []
+  const cell = max(1, width - CELL_INDENT.length - LOCAL_SETUP_WILL_RUN.length - 2)
+  for (const step of state.steps) {
+    const isAsking = step.phase == "asking"
+    const sudo = step.needsSudo ? " \u{b7} asks for your password (sudo)" : ""
+    rows.push(plainRow(truncate.truncateToWidth(`${stepLabel(step.step, step.title)} \u{b7} ${step.found}${sudo}`, width), isAsking ? "primary" : "secondary", isAsking))
+    if (step.willRun != "") {
+      const command = state.tail && isAsking ? truncate.truncateStartToWidth(step.willRun, cell) : truncate.truncateToWidth(step.willRun, cell)
+      rows.push(plainRow(`${CELL_INDENT}${LOCAL_SETUP_WILL_RUN}  ${command}`, isAsking ? "info" : "muted", false))
+    }
+    if (isAsking && isChoice(step)) {
+      rows.push(...choiceRows(step.rows ?? [], step.cursor, width))
+    }
+    const outcome = outcomeRow(step)
+    rows.push(plainRow(truncate.truncateToWidth(`${CELL_INDENT}${outcome.text}`, width), outcome.tone, isAsking))
+  }
+  if (state.stopRequested && !state.ended && asking(state) == null) {
+    rows.push(plainRow(truncate.truncateToWidth("stopping after this step \u{b7} nothing more runs", width), "warning", false))
+  }
+  const error = state.error
+  if (error != null) {
+    rows.push(plainRow(truncate.truncateToWidth(`failed \u{b7} ${error}`, width), "warning", true))
+  }
+  const summary = state.summary
+  if (summary != null) {
+    const ready = summary.ready
+    if (ready != null) {
+      rows.push(plainRow(truncate.truncateToWidth(readyRow(ready), width), "success", true))
+    } else {
+      const lines = summaryRows(summary, state.steps)
+      for (let index = 0; index < lines.length; index += 1) {
+        rows.push(plainRow(truncate.truncateToWidth(lines[index], width), summary.stopped ? "warning" : "secondary", index == 0))
+      }
+    }
+  }
+  return rows
+}
+
+function windowOf(total: int, budget: int, scroll: int | null): Window {
+  if (budget <= 0 || total <= budget) {
+    return { start: 0, end: total, above: 0, below: 0 }
+  }
+  if (budget < 3) {
+    return { start: total - budget, end: total, above: 0, below: 0 }
+  }
+  const tailStart = total - (budget - 1)
+  if (scroll == null || scroll >= tailStart) {
+    return { start: tailStart, end: total, above: tailStart, below: 0 }
+  }
+  const start = max(0, scroll)
+  if (start == 0) {
+    return { start: 0, end: budget - 1, above: 0, below: total - (budget - 1) }
+  }
+  const end = start + budget - 2
+  return { start, end, above: start, below: total - end }
+}
+
+function scrollFor(total: int, budget: int, row: int): int | null {
+  if (budget <= 0 || total <= budget || budget < 3) {
+    return null
+  }
+  const tailStart = total - (budget - 1)
+  if (row >= tailStart) {
+    return null
+  }
+  return max(0, row - (budget - 3))
+}
+
+function skippable(step: StepState | null): bool {
+  return step != null && step.input == null && step.keys.includes(LOCAL_SETUP_SKIP_VERB)
+}
+
+function hintOf(state: DialogState): string {
+  const open = asking(state)
+  if (open != null && open.input != null) {
+    return `${open.keys} \u{b7} ${LOCAL_SETUP_CLOSE_HINT}`
+  }
+  if (open != null && isChoice(open)) {
+    return `${open.keys} \u{b7} ${popupList.POPUP_PAGE_HINT} \u{b7} ${LOCAL_SETUP_CLOSE_HINT}`
+  }
+  if (open != null) {
+    return `${open.keys} \u{b7} \u{2190}\u{2192} line tail \u{b7} \u{2191}\u{2193} scroll \u{b7} ${popupList.POPUP_PAGE_HINT} \u{b7} ${LOCAL_SETUP_CLOSE_HINT}`
+  }
+  return `${state.ended ? "esc closes" : "esc stop"} \u{b7} \u{2191}\u{2193} scroll \u{b7} ${popupList.POPUP_PAGE_HINT} \u{b7} ${LOCAL_SETUP_CLOSE_HINT}`
+}
+
+function lineOf(state: DialogState): string {
+  const error = state.error
+  if (error != null) {
+    return `failed \u{b7} ${error}`
+  }
+  const summary = state.summary
+  if (summary != null) {
+    const ready = summary.ready
+    if (ready != null) {
+      return `done \u{b7} ${ready.model} ready \u{b7} ${ready.window} window`
+    }
+    const kept = summary.kept
+    if (kept != null && kept != "") {
+      return `stopped \u{b7} ${keptRow(kept)}`
+    }
+    return `${summary.stopped ? "stopped" : "ended"} \u{b7} ${summary.done.length} step${summary.done.length == 1 ? "" : "s"} done \u{b7} ${summary.notDone.length} not`
+  }
+  const open = asking(state)
+  if (open != null) {
+    return `step ${open.step} of ${LOCAL_SETUP_STEP_COUNT} \u{b7} ${open.title} \u{b7} ${isChoice(open) ? localsetupWords.LOCAL_SETUP_CHOOSE_LINE : "nothing runs before \u{21b5}"}`
+  }
+  const running = state.steps.find(step => step.phase == "running")
+  if (running != null) {
+    return `step ${running.step} of ${LOCAL_SETUP_STEP_COUNT} \u{b7} ${running.title} \u{b7} ${running.progress ?? "running"}`
+  }
+  return state.steps.length == 0 ? LOCAL_SETUP_OPENING_LINE : "local model set-up"
+}
+
+function paintRow(row: Row, tok: mercuryTokens.Tokens): string {
+  const tone = match (row.tone) {
+    "primary" => tok.textPrimary,
+    "secondary" => tok.textSecondary,
+    "muted" => tok.textMuted,
+    "success" => tok.success,
+    "warning" => tok.warning,
+    "info" => tok.info
+  }
+  const painted = color.paint(row.text, tone)
+  return row.bold ? style.paint(painted, { ...style.plain(), bold: true }) : painted
+}
+
+function layout(state: DialogState, geometry: settingsPopup.SettingsPopupGeometry): Row[] {
+  return rowsOf(state, max(1, geometry.inner))
+}
+
+function shownWindow(state: DialogState, rows: Row[], geometry: settingsPopup.SettingsPopupGeometry): Window {
+  const budget = max(1, geometry.rowBudget)
+  const open = asking(state)
+  const cursor = open != null && isChoice(open) ? open.cursor : null
+  const cursorRow = cursor != null ? rows.findIndex(row => row.choice == cursor) : -1
+  return windowOf(rows.length, budget, cursorRow >= 0 ? scrollFor(rows.length, budget, cursorRow) : state.scroll)
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const tok = useMercuryTokens.tokens()
+  const state = current()
+  const rows = layout(state, geometry)
+  const window = shownWindow(state, rows, geometry)
+  let out: string[] = []
+  if (window.above > 0) {
+    out.push(color.paint(`\u{2191} ${window.above} more`, tok.textMuted))
+  }
+  for (const row of rows.slice(window.start, window.end)) {
+    out.push(paintRow(row, tok))
+  }
+  if (window.below > 0) {
+    out.push(color.paint(`\u{2193} ${window.below} more`, tok.textMuted))
+  }
+  return { rows: out, line: lineOf(state), hint: hintOf(state) }
+}
+
+function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed {
+  const state = current()
+  const open = asking(state)
+  if (key.name == "escape") {
+    if (outside || state.ended) {
+      consented({ kind: "stop", pick: "" })
+      const summary = state.summary
+      if (summary != null) {
+        return { position: 0, close: true, note: summaryWords(summary, state.steps) }
+      }
+      return { position: 0, close: true }
+    }
+    consented({ kind: "stop", pick: "" })
+    return { position: 0 }
+  }
+  const budget = max(1, geometry.rowBudget)
+  if (open != null && isChoice(open)) {
+    const rows = open.rows ?? []
+    const moved = popupList.usePopupListNavigation(key, open.cursor ?? -1, rows.length, max(1, budget - 2), false)
+    if (moved != null) {
+      cursorMoved(0, moved)
+      return { position: 0 }
+    }
+  } else if (open == null || open.input == null) {
+    const rows = layout(state, geometry)
+    const window = shownWindow(state, rows, geometry)
+    const moved = popupList.usePopupListNavigation(key, window.start, max(1, rows.length - budget + 2), max(1, budget - 1), false)
+    if (moved != null) {
+      scrolled(moved)
+      return { position: 0 }
+    }
+  }
+  if (open != null && open.input != null) {
+    return { position: 0 }
+  }
+  if (key.name == "left" || key.name == "right") {
+    tailed(key.name == "right")
+    return { position: 0 }
+  }
+  if (key.name == "enter") {
+    if (open != null && isChoice(open)) {
+      const cursor = open.cursor
+      const picked = cursor != null ? (open.rows ?? []).at(cursor) : null
+      if (picked != null) {
+        consented({ kind: "pick", pick: picked.tag })
+      }
+      return { position: 0 }
+    }
+    consented({ kind: "run", pick: "" })
+    return { position: 0 }
+  }
+  if (key.name == "text" && key.text == "s" && !key.ctrl && !key.alt) {
+    if (skippable(open)) {
+      consented({ kind: "skip", pick: "" })
+    }
+  }
+  return { position: 0 }
+}
