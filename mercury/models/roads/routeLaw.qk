@@ -71,3 +71,61 @@ function names(text: string, words: string[]): bool {
   const lowered = text.toLowerCase()
   return words.some(word => lowered.includes(word))
 }
+
+type WireIdVerdict = { ok: bool, wireId: string, healed: bool, reason: string }
+
+function refusedId(reason: string): WireIdVerdict {
+  return { ok: false, wireId: "", healed: false, reason }
+}
+
+function canonicalWireModelId(model: string): WireIdVerdict {
+  const trimmed = model.trim()
+  const space = idSpaces.qualifiedIdSpaceOf(trimmed)
+  const prefix = space?.qualifiedPrefix
+  if (space == null || prefix == null) {
+    const wireId = engineModel.normalizeModelStringForAPI(trimmed)
+    if (wireId.includes("/")) {
+      return refusedId(`'${trimmed}' is not a dispatchable model id on this lane \u{2014} bare-family ids carry no '/'. Carrier catalogue rows persist provider-qualified (openrouter/<vendor>/<model> \u{b7} huggingface/<org>/<model> \u{b7} compat/<id> \u{b7} local/<name>); the /model picker lists the live catalogues.`)
+    }
+    return { ok: true, wireId, healed: wireId != trimmed, reason: "" }
+  }
+  const inner = trimmed.slice(prefix.length)
+  const stripped = builtInModelTable.stripContextAnnotations(inner)
+  const healed = stripped != inner
+  if (stripped == "") {
+    return refusedId(`'${trimmed}' names no model inside the ${space.route} namespace \u{2014} the /model picker lists the live catalogue.`)
+  }
+  const grammar = space.innerGrammar ?? "named"
+  if (grammar == "segments-2" || grammar == "segments-1-or-2") {
+    const open = stripped.indexOf("[")
+    const shut = stripped.indexOf("]")
+    if (open >= 0 || shut >= 0) {
+      const from = open >= 0 ? open : shut
+      const end = stripped.indexOf("]", from)
+      return refusedId(`'${trimmed}' carries display dressing ('${open >= 0 ? stripped.slice(from, end < 0 ? stripped.length : end + 1) : "["}\u{2026}') that is not part of any catalogue id \u{2014} pick the row again from /model (ids persist as ${prefix}<vendor>/<model>).`)
+    }
+    const segments = stripped.split("/")
+    if ((segments.length != 2 && !(grammar == "segments-1-or-2" && segments.length == 1)) || segments.some(part => part == "")) {
+      return refusedId(`'${trimmed}' is not a dispatchable ${space.route} id \u{2014} the catalogue's ids are ${grammar == "segments-1-or-2" ? "<vendor>/<model> or a bare alias" : "exactly <vendor>/<model>"} under the ${prefix} namespace${segments.length > 2 ? ` and '${stripped}' composes a second vendor prefix onto an already carrier-shaped id` : ""}. The /model picker lists the live catalogue.`)
+    }
+    return { ok: true, wireId: stripped, healed, reason: "" }
+  }
+  if (stripped.toLowerCase().startsWith(prefix)) {
+    return refusedId(`'${trimmed}' nests the ${prefix} namespace inside itself \u{2014} a composed id was re-prefixed. Name the model once (${prefix}<id>).`)
+  }
+  return { ok: true, wireId: stripped, healed, reason: "" }
+}
+
+function healListedCatalogueRowId(rowId: string, listed: string[]): string | null {
+  const raw = rowId.trim()
+  const stripped = builtInModelTable.stripContextAnnotations(raw)
+  if (stripped != raw && listed.includes(stripped)) {
+    return stripped
+  }
+  const slash = stripped.indexOf("/")
+  const peeled = slash >= 0 ? stripped.slice(slash + 1) : null
+  if (peeled != null && peeled != raw && listed.includes(peeled)) {
+    return peeled
+  }
+  return null
+}

@@ -1,21 +1,234 @@
+const NOUS_MODEL_PREFIX = "nous/"
 const NOUS_MODEL_GROUP = "Mercury \u{2014} Nous Portal models"
 const NOUS_CONNECT_OPTION_VALUE = "__mercury_nous_connect__"
+const NOUS_EXPAND_OPTION_VALUE = "__mercury_nous_expand__"
+const NOUS_PICKER_ROW_BOUND = 24
+const NOUS_PORTAL_RECOMMENDED = ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-astra", "openai/gpt-6.2-sol", "google/gemini-4-argon", "deepseek/deepseek-v4.1-flash-1017"]
 
-failure NotYet { asked: string }
+type Availability = { ready: bool, why: string, reason: string, modelCount: int, source: string }
 
 function signedOutReason(): string {
   return `${catalogueGate.connectToBrowseReason("nous")} \u{2014} /logins nous connects`
 }
 
-function getNousModelOptions(credentialed: bool): modelOptions.ModelOption[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected Nous Portal account" }
+function strings(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
   }
-  return [{
-    value: NOUS_CONNECT_OPTION_VALUE,
-    label: "Nous Portal \u{2014} add a key",
-    description: `${catalogueGate.connectToBrowseReason("nous")} \u{2014} \u{21b5} runs /logins nous`,
-    descriptionForModel: "The Nous Portal group is not connected \u{2014} no catalogue is fetched without a key; the operator stores one with /logins nous and the model list then derives live from the Portal catalogue.",
-    group: NOUS_MODEL_GROUP
-  }]
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item == null || item.kind != "string") {
+      return null
+    }
+    out.push(item.string)
+  }
+  return out
+}
+
+function perMtok(value: json.Value): float | null {
+  const text = catalogueBody.str(value)
+  const read = text == null ? null : parseNumber(text)
+  return read == null || isNaN(read) || read < 0 ? null : read * 1000000.0
+}
+
+function pricingOf(raw: json.Value): compatRoadCatalogue.Pricing | null {
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const input = perMtok(wirecore.at(raw, "prompt"))
+  const output = perMtok(wirecore.at(raw, "completion"))
+  let tiers: compatRoadCatalogue.PriceTier[] = []
+  for (const tier of wirecore.list(raw, "overrides")) {
+    const least = catalogueBody.whole(wirecore.at(tier, "min_prompt_tokens"))
+    if (least == null || wirecore.at(tier, "utc_start") != null || wirecore.at(tier, "utc_end") != null) {
+      continue
+    }
+    tiers.push({ minPromptTokens: least, input: perMtok(wirecore.at(tier, "prompt")), output: perMtok(wirecore.at(tier, "completion")), cacheRead: perMtok(wirecore.at(tier, "input_cache_read")), cacheWrite: perMtok(wirecore.at(tier, "input_cache_write")) })
+  }
+  return { input: input ?? -1.0, output: output ?? -1.0, cacheRead: perMtok(wirecore.at(raw, "input_cache_read")), cacheWrite: perMtok(wirecore.at(raw, "input_cache_write")), currency: "USD", tiers }
+}
+
+function decodeNousModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const id = catalogueBody.str(wirecore.at(raw, "id"))
+  if (raw == null || raw.kind != "map" || id == null) {
+    return null
+  }
+  const reasoning = wirecore.at(raw, "reasoning")
+  return {
+    id: id.trim(),
+    created: catalogueBody.since(raw, "created"),
+    displayName: catalogueBody.str(wirecore.at(raw, "name")),
+    contextWindow: catalogueBody.positive(raw, "context_length"),
+    outputMax: catalogueBody.positive(wirecore.at(raw, "top_provider"), "max_completion_tokens"),
+    pricing: pricingOf(wirecore.at(raw, "pricing")),
+    supportedParameters: strings(wirecore.at(raw, "supported_parameters")),
+    inputModalities: strings(wirecore.at(wirecore.at(raw, "architecture"), "input_modalities")),
+    efforts: strings(wirecore.at(reasoning, "supported_efforts")),
+    defaultEffort: catalogueBody.str(wirecore.at(reasoning, "default_effort"))
+  }
+}
+
+function nousList(): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+  const got = compatRoadCatalogue.fetchRoadModelsBody("nous", "Nous Portal", `${compatRoadAccounts.apiBase("nous")}/models`)
+  if (got.error != "") {
+    return { models: [], tally: 0, error: got.error, status: got.status }
+  }
+  const data = wirecore.at(got.parsed, "data")
+  if (data == null || data.kind != "list") {
+    return { models: [], tally: 0, error: "Nous Portal models endpoint returned a malformed catalogue", status: got.status }
+  }
+  let models: compatRoadCatalogue.Live[] = []
+  for (const raw of data.list) {
+    const model = decodeNousModel(raw)
+    if (model != null) {
+      models.push(model)
+    }
+  }
+  if (data.list.length > 0 && models.length == 0) {
+    return { models: [], tally: 0, error: "the models endpoint answered a non-catalogue view (no listed row carries a model id)", status: got.status }
+  }
+  if (models.length > 0 && !models.some(model => routeLaw.canonicalWireModelId(`${NOUS_MODEL_PREFIX}${model.id}`).ok)) {
+    return { models: [], tally: 0, error: `the models endpoint answered a non-catalogue view (0/${models.length} listed ids are dispatchable) \u{2014} a compatibility surface, not the live catalogue`, status: got.status }
+  }
+  return { models, tally: 0, error: "", status: got.status }
+}
+
+function nousRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  return { id: `${NOUS_MODEL_PREFIX}${model.id}`, displayName: model.displayName ?? model.id, observedAt: compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow, listedLive: true }
+}
+
+function nousListedModel(model: string): compatRoadCatalogue.Live | null {
+  const snapshot = compatRoadCatalogue.held("nous")
+  if (routeLaw.declaredRouteOf(model) != "nous" || snapshot == null || snapshot.models.length == 0) {
+    return null
+  }
+  const verdict = routeLaw.canonicalWireModelId(model)
+  const slug = (verdict.ok ? verdict.wireId : routeLaw.qualifiedWireId(model)).toLowerCase()
+  return snapshot.models.find(row => row.id.toLowerCase() == slug)
+}
+
+function nousEfforts(id: string): string[] {
+  const listed = nousListedModel(`${NOUS_MODEL_PREFIX}${id}`)
+  if (listed == null) {
+    return []
+  }
+  const stated = listed.efforts
+  if (stated != null) {
+    return stated.filter(level => compatWire.OPENROUTER_REASONING_EFFORTS.includes(level))
+  }
+  return (listed.supportedParameters ?? []).includes("reasoning") ? compatWire.OPENROUTER_REASONING_EFFORTS : []
+}
+
+function nousImages(id: string): bool {
+  const modalities = nousListedModel(`${NOUS_MODEL_PREFIX}${id}`)?.inputModalities
+  return modalities == null || modalities.includes("image")
+}
+
+function nousWireId(modelId: string): string {
+  const slug = routeLaw.qualifiedWireId(modelId)
+  const snapshot = compatRoadCatalogue.held("nous")
+  if (snapshot == null || snapshot.models.length == 0) {
+    return slug
+  }
+  const direct = snapshot.models.find(row => row.id.toLowerCase() == slug.trim().toLowerCase())
+  if (direct != null) {
+    return direct.id
+  }
+  const untagged = builtInModelTable.stripContextAnnotations(slug)
+  const found = untagged != slug ? snapshot.models.find(row => row.id.toLowerCase() == untagged.trim().toLowerCase()) : null
+  return found?.id ?? slug
+}
+
+function availability(credentialed: bool): Availability {
+  if (!credentialed) {
+    return { ready: false, why: "no-account", reason: signedOutReason(), modelCount: 0, source: "" }
+  }
+  const snapshot = compatRoadCatalogue.getCached("nous")
+  if (snapshot == null) {
+    return { ready: false, why: "catalogue-pending", reason: "live catalogue not fetched yet \u{2014} retry shortly", modelCount: 0, source: "" }
+  }
+  const failed = snapshot.lastError ?? ""
+  if (snapshot.models.length == 0 && failed != "") {
+    if (failed.includes("refused the credential")) {
+      return { ready: false, why: "auth-invalid", reason: "the Nous Portal key was refused \u{2014} /logins nous stores another", modelCount: 0, source: "" }
+    }
+    return { ready: false, why: "catalogue-error", reason: `live catalogue unreachable (${failed})`, modelCount: 0, source: "" }
+  }
+  if (snapshot.models.length == 0) {
+    return { ready: false, why: "no-models", reason: "the live catalogue listed no models for this key", modelCount: 0, source: "" }
+  }
+  const slot = accountSlots.activeSlot("nous")
+  return { ready: true, why: "", reason: "", modelCount: snapshot.models.length, source: slot != null && slot.envPinned ? slot.identity : route.lane("nous")?.storedLabel ?? "" }
+}
+
+function headFirst(models: compatRoadCatalogue.Live[]): compatRoadCatalogue.Live[] {
+  let head: compatRoadCatalogue.Live[] = []
+  for (const id of NOUS_PORTAL_RECOMMENDED) {
+    const found = models.find(model => model.id.toLowerCase() == id)
+    if (found != null) {
+      head.push(found)
+    }
+  }
+  const rest = models.filter(model => !head.some(row => row.id == model.id))
+  return [...head, ...rest.filter(model => !model.id.includes(":")), ...rest.filter(model => model.id.includes(":"))]
+}
+
+function catalogueRows(models: compatRoadCatalogue.Live[], source: string, bound: int): modelOptions.ModelOption[] {
+  let rows: modelOptions.ModelOption[] = []
+  const listed = models.map(model => model.id)
+  let emitted: string[] = []
+  for (const model of models.slice(0, bound)) {
+    const verdict = routeLaw.canonicalWireModelId(`${NOUS_MODEL_PREFIX}${model.id}`)
+    const healed = verdict.ok && !verdict.healed ? model.id : routeLaw.healListedCatalogueRowId(model.id, listed)
+    if (healed == null) {
+      rows.push({ value: `${NOUS_MODEL_PREFIX}${model.id}`, label: model.displayName ?? model.id, description: "", descriptionForModel: `${model.displayName ?? model.id} (${model.id}) \u{2014} listed by the ${source} but not dispatchable as spelled.`, group: NOUS_MODEL_GROUP, unavailable: "not a dispatchable id \u{2014} the row carries display words, not a catalogue id" })
+      continue
+    }
+    if (emitted.includes(healed)) {
+      continue
+    }
+    emitted.push(healed)
+    const row = models.find(each => each.id == healed) ?? model
+    const name = row.displayName ?? healed
+    rows.push({ value: `${NOUS_MODEL_PREFIX}${healed}`, label: name, description: "", descriptionForModel: `${name} (${healed}) \u{2014} served through the ${source}, live-listed by the Nous Portal catalogue; persisted as ${NOUS_MODEL_PREFIX}${healed}.`, group: NOUS_MODEL_GROUP, statedContextWindow: row.contextWindow })
+  }
+  return rows
+}
+
+function getNousModelOptions(credentialed: bool): modelOptions.ModelOption[] {
+  const ready = availability(credentialed)
+  if (!ready.ready) {
+    const signIn = ready.why == "no-account" || ready.why == "auth-invalid"
+    return [{
+      value: NOUS_CONNECT_OPTION_VALUE,
+      label: signIn ? "Nous Portal \u{2014} add a key" : ready.why == "catalogue-error" ? "Nous Portal \u{2014} catalogue unreachable" : ready.why == "no-models" ? "Nous Portal \u{2014} no models listed" : "Nous Portal \u{2014} connecting\u{2026}",
+      description: signIn ? `${catalogueGate.connectToBrowseReason("nous")} \u{2014} \u{21b5} runs /logins nous` : `rows appear when the live catalogue lands (${ready.reason}) \u{2014} \u{21b5} retries now`,
+      descriptionForModel: "The Nous Portal group is not connected \u{2014} no catalogue is fetched without a key; the operator stores one with /logins nous and the model list then derives live from the Portal catalogue.",
+      group: NOUS_MODEL_GROUP
+    }]
+  }
+  let rows: modelOptions.ModelOption[] = []
+  const snapshot = compatRoadCatalogue.getCached("nous")
+  const models = snapshot?.models ?? []
+  const failed = snapshot?.lastError ?? ""
+  if (snapshot != null && failed != "" && snapshot.fetchedAtMs > 0) {
+    const ageMin = Math.max(1, ((snapshot.lastAttemptAtMs ?? snapshot.fetchedAtMs) - snapshot.fetchedAtMs + 30000) / 60000)
+    rows.push({ value: NOUS_CONNECT_OPTION_VALUE, label: `Nous Portal \u{2014} catalogue stale (${ageMin}m)`, description: `last refresh failed: ${failed} \u{2014} \u{21b5} retries now`, descriptionForModel: `The Nous Portal rows derive from a snapshot ${ageMin} minute(s) old; the last live refresh failed (${failed}).`, group: NOUS_MODEL_GROUP })
+  }
+  for (const row of catalogueRows(headFirst(models), ready.source, NOUS_PICKER_ROW_BOUND)) {
+    rows.push(row)
+  }
+  if (ready.modelCount > NOUS_PICKER_ROW_BOUND) {
+    rows.push({ value: NOUS_EXPAND_OPTION_VALUE, label: `Nous Portal \u{2014} ${ready.modelCount} models live`, description: `\u{21b5} expand \u{b7} ${ready.modelCount} live \u{b7} type to filter`, descriptionForModel: `The Nous Portal key serves ${ready.modelCount} live models; the picker renders the Portal's recommended agentic rows first, then the catalogue's own order, up to ${NOUS_PICKER_ROW_BOUND} rows; this row expands the group to the full list behind a filter \u{2014} any listed id also dispatches when typed as nous/<vendor>/<model>.`, group: NOUS_MODEL_GROUP, catalogueDoor: { family: "Nous Portal", total: ready.modelCount } })
+  }
+  return rows
+}
+
+function getNousFullModelOptions(credentialed: bool): modelOptions.ModelOption[] {
+  const ready = availability(credentialed)
+  if (!ready.ready) {
+    return []
+  }
+  const models = compatRoadCatalogue.getCached("nous")?.models ?? []
+  return catalogueRows(headFirst(models), ready.source, models.length)
 }
