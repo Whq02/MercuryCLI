@@ -261,6 +261,7 @@ function converse(target: route.Target, selector: string, record: string, settin
   const message = request.message
   if (message == null) {
     mcpClient.startConnecting()
+    deferredPrefetches.startDeferredPrefetches()
   }
   if (message != null) {
     requestHeaders.setEntrypoint("headless")

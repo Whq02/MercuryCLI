@@ -1,0 +1,16 @@
+function prefetched(): int uses files, shell, clock {
+  requestContext.getUserContext()
+  if (processState.getIsNonInteractiveSession() || trust.checkHasTrustDialogAccepted()) {
+    requestContext.getSystemContext()
+  }
+  if (flagRegistry.flagEnabled("MERCURY_DAP")) {
+    dapAdapters.reachableDapAdapterKeys(filesCwd.getOriginalCwd())
+  }
+  return 0
+}
+
+door function startDeferredPrefetches() uses files, shell, clock {
+  if (!loadSkillsDir.isBareMode()) {
+    jobs.kept(spawn prefetched())
+  }
+}

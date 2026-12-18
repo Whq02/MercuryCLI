@@ -15,3 +15,4 @@ src/boot/releaseNotes.ts -> mercury/boot/releaseNotes.qk (NotYet inside: the not
 src/boot/words.ts -> mercury/boot/slugWords.qk
 src/boot/plans.ts -> mercury/boot/plans.qk
 src/boot/launchGraph.ts -> mercury/boot/launchGraph.qk
+src/boot/main/deferredPrefetches.ts -> mercury/boot/main/deferredPrefetches.qk (the user and system context and the debug adapters are read in a kept job when a chat opens; the client contract peeks, the file count, the settings and skill watchers and the stall detector are not started here)
