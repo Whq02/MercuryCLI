@@ -16,6 +16,9 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const ty = typekey.base(t, expected)
   const entries = t.nodes[id].kids
   if (entries.length > 0 && (t.nodes[entries[0]].tok & 7) == tokenkind.PUNCT) {
+    if (ty != 0 && poured(t, b, s, id, ty)) {
+      return literal(t, b, s, id, expected)
+    }
     return update(t, b, s, entries, ty)
   }
   if (t.forms[ty] == typekey.MAP) {
@@ -184,6 +187,44 @@ function fielded(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   }
   t.nodes[id].ref = armsOf(t, b, id, made)[0]
   return made
+}
+
+function poured(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, ty: int): bool {
+  const entries = t.nodes[id].kids
+  const source = t.nodes[entries[0]].kids[0]
+  const decl = b.error == "" && t.nodes[source].tag == tag.NAME ? scopes.local(t, s, ast.key(t, source)) : -1
+  if (decl < 0) {
+    return false
+  }
+  const narrowed = s.narrow.get(decl)
+  const from = narrowed == null ? t.nodes[decl].ty : narrowed
+  const arm = only(t, b, ty)
+  const had = from <= 0 || from == ty || t.forms[from] != typekey.NAMED ? -1 : only(t, b, from)
+  if (arm < 0 || had < 0) {
+    return false
+  }
+  const tok = (t.nodes[source].tok >> 3 << 3) | tokenkind.ID
+  let made: int[] = []
+  for (const field of t.nodes[arm].kids) {
+    const name = t.nodes[field].text
+    const given = find(t, entries.slice(1, entries.length), name)
+    if (given >= 0) {
+      made.push(given)
+    } else if (find(t, t.nodes[had].kids, name) >= 0) {
+      made.push(ast.add(t, tag.ENTRY, name, tok, [ast.add(t, tag.MEMBER, name, t.nodes[source].tok, [ast.copy(t, source)])]))
+    }
+  }
+  for (const entry of entries.slice(1, entries.length)) {
+    if (made.indexOf(entry) < 0) {
+      made.push(entry)
+    }
+  }
+  if (made.length > 0 && (t.nodes[made[0]].tok & 7) == tokenkind.PUNCT) {
+    return false
+  }
+  t.nodes[id].kids = made
+  bindings.note(t, b)
+  return true
 }
 
 function wrapped(t: schema.Tree, b: schema.Table, id: int, ty: int): int {

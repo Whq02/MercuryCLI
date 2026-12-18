@@ -299,6 +299,21 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
     ast.convert(t, id, builtin.COPY)
     return true
   }
+  const through = t.forms[actual] == typekey.OPTIONAL && t.forms[expected] == typekey.OPTIONAL && (t.nodes[id].m & 15) == 0 ? records.copied(t, b, expected, typekey.base(t, actual), []) : -1
+  if (through >= 0) {
+    const inner = ast.twin(t, id, t.nodes[id].kids)
+    const hole = ast.add(t, tag.HOLE, "", t.nodes[id].tok, t.emptyKids)
+    t.nodes[hole].ty = typekey.base(t, actual)
+    ast.locate(t, hole, through)
+    ast.convert(t, hole, builtin.COPY)
+    t.nodes[id].tag = tag.LIFT
+    t.nodes[id].text = ""
+    t.nodes[id].target = ""
+    t.nodes[id].ref = -1
+    t.nodes[id].kids = [inner, hole]
+    t.nodes[id].ty = t.plains[expected]
+    return true
+  }
   const each = t.forms[want] == typekey.LIST && t.forms[actual] == typekey.LIST ? records.copied(t, b, typekey.element(t, want), typekey.element(t, actual), []) : -1
   if (each >= 0) {
     ast.locate(t, id, each)
