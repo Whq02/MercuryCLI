@@ -1,0 +1,26 @@
+function regionGoesTo(region: string): string {
+  return `Requests go to Region ${region}; MERCURY_BEDROCK_REGION changes it.`
+}
+
+function bedrockKeyStoreLine(): string uses shell {
+  const where = bedrockAccounts.bedrockRegion()
+  return `Stored auth-scoped (mode 600), unchecked until the first turn; AWS_BEARER_TOKEN_BEDROCK wins. ${where.refusal ?? regionGoesTo(where.region)} Short-term keys work only in the Region that issued them.`
+}
+
+function storeBedrockApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty Amazon Bedrock API key." }
+  }
+  const trouble = signin.kept("bedrock", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${bedrockAccounts.withoutKey(trouble, key)}` }
+  }
+  signInLedger.recordSignIn("bedrock", "api-key")
+  const ambient = bedrockAccounts.bedrockEnvKey()
+  const shadow = ambient != null ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
+  const where = bedrockAccounts.bedrockRegion()
+  const refusal = where.refusal
+  const stored = refusal != null ? `Amazon Bedrock API key stored, not checked. ${refusal}` : `Amazon Bedrock API key stored (auth-scoped, mode 600) \u{b7} not checked: bedrock-runtime has no call that tests a key without running a model, so the first turn tests it. ${regionGoesTo(where.region)}`
+  return { ok: true, stored: true, receipt: `${stored}${shadow}` }
+}

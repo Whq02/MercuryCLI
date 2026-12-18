@@ -6,7 +6,7 @@ type ZaiApiPlan = "general" | "coding"
 
 type Plan = { plan: ZaiApiPlan, source: "env" | "learned" | "assumed", unknown: string }
 
-type Read = { listed: compatRoadCatalogue.Listed, said?: string }
+type Read = { listed: compatRoadCatalogue.Listed, said?: string, http?: int }
 
 let learned: ZaiApiPlan | null = null
 
@@ -58,8 +58,8 @@ function refusalWords(status: int, refused: bool, where: string, said: string | 
   return `${refused ? `Z.AI models endpoint refused the credential (HTTP ${status})` : `Z.AI models endpoint returned HTTP ${status}`}${where}${said != null ? ` \u{2014} ${said}` : ""}`
 }
 
-function fetchZaiLiveModels(baseUrl: string): Read uses files, shell, network, secrets {
-  const got = compatRoadCatalogue.answered("zai", `${baseUrl}/models`)
+function fetchZaiLiveModels(baseUrl: string, typed: string | null): Read uses files, shell, network, secrets {
+  const got = typed == null ? compatRoadCatalogue.answered("zai", `${baseUrl}/models`) : compatRoadCatalogue.answeredWith("zai", `${baseUrl}/models`, typed)
   if (got.status == 0) {
     return { listed: { models: [], tally: 0, error: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error), status: 0 } }
   }
@@ -67,7 +67,7 @@ function fetchZaiLiveModels(baseUrl: string): Read uses files, shell, network, s
     const words = catalogueBody.serviceWordsOf(wirecore.parse(got.body))
     const refused = got.status == 401 || got.status == 403 || (got.status == 400 && catalogueBody.wordsNameTheKey(words))
     const said = words.message ?? words.code
-    return { listed: { models: [], tally: 0, error: refusalWords(got.status, refused, "", said), status: refused ? 401 : got.status }, said }
+    return { listed: { models: [], tally: 0, error: refusalWords(got.status, refused, "", said), status: refused ? 401 : got.status }, said, http: got.status }
   }
   const parsed = wirecore.parse(got.body)
   if (parsed == null) {
@@ -100,13 +100,13 @@ function listedOn(plan: ZaiApiPlan, read: Read): compatRoadCatalogue.Listed {
 function zaiList(): compatRoadCatalogue.Listed uses files, shell, network, secrets {
   const dispatch = zaiPlan()
   if (dispatch.source != "assumed") {
-    return listedOn(dispatch.plan, fetchZaiLiveModels(zaiApiBase(dispatch.plan)))
+    return listedOn(dispatch.plan, fetchZaiLiveModels(zaiApiBase(dispatch.plan), null))
   }
-  const first = fetchZaiLiveModels(zaiApiBase("general"))
+  const first = fetchZaiLiveModels(zaiApiBase("general"), null)
   if (first.listed.error == "" || first.listed.status != 401) {
     return listedOn("general", first)
   }
-  const second = fetchZaiLiveModels(zaiApiBase("coding"))
+  const second = fetchZaiLiveModels(zaiApiBase("coding"), null)
   if (second.listed.error == "" || second.listed.status != 401) {
     return listedOn("coding", second)
   }
@@ -141,4 +141,17 @@ function zaiWireId(id: string): string {
 
 function zaiEfforts(id: string): string[] {
   return glmPins.glmEffortsFor(id) ?? []
+}
+
+type ZaiKeyProbe = { state: "accepted", models: int } | { state: "refused", status: int, said?: string } | { state: "unreachable", message: string }
+
+function probeZaiKey(key: string, plan: ZaiApiPlan): ZaiKeyProbe uses files, shell, network, secrets {
+  const read = fetchZaiLiveModels(zaiApiBase(plan), key)
+  if (read.listed.error == "") {
+    return { state: "accepted", models: read.listed.models.length }
+  }
+  if (read.listed.status == 401) {
+    return { state: "refused", status: read.http ?? 401, said: read.said }
+  }
+  return { state: "unreachable", message: read.listed.error.split(key).join("[redacted]") }
 }

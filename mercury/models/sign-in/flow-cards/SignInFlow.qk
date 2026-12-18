@@ -23,22 +23,22 @@ const CONFIRM_MS = 8000
 type Flow = {
   level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string, next: string,
   lines: string[], offered: string, receipt: string, field: string, line: string, pending: string, note: string,
-  cancel: bool, running: bool, status: int, changed: string, page: string, opened: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, armed: string, armedAt: int
+  cancel: bool, running: bool, status: int, changed: string, page: string, opened: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, armed: string, armedAt: int, regionLine: string
 }
 
 type Asked = { cancel: bool, line: string }
 
-type Wanted = { way: string, id: string, name: string, key: string }
+type Wanted = { way: string, id: string, name: string, key: string, plan: string }
 
 type Shot = {
   opened: string, receipt: string, level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string,
-  lines: string[], typed: string, note: string, running: bool, status: int, states: Map<string, string>, slots: signin.Slot[]
+  lines: string[], typed: string, note: string, running: bool, status: int, states: Map<string, string>, slots: signin.Slot[], regionLine: string
 }
 
 let flow: Flow = {
   level: "idle", name: "", id: "", filter: "", searching: false, cursor: 0, offset: 0, leg: 0, way: "", next: "",
   lines: [], offered: "", receipt: "", field: "", line: "", pending: "", note: "",
-  cancel: false, running: false, status: -1, changed: "", page: "", opened: "", states: new Map(), slots: new Map(), armed: "", armedAt: 0
+  cancel: false, running: false, status: -1, changed: "", page: "", opened: "", states: new Map(), slots: new Map(), armed: "", armedAt: 0, regionLine: ""
 }
 
 function shownRows(filter: string): loginFamilyRows.LoginFamilyRow[] {
@@ -130,7 +130,7 @@ function choices(slots: signin.Slot[]): string[] {
   return rows
 }
 
-door function opened(focus: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>) {
+door function opened(focus: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, regionLine: string) {
   const rows = loginFamilyRows.loginFamilyRows()
   let cursor = 0
   for (let i = 0; i < rows.length; i += 1) {
@@ -138,7 +138,7 @@ door function opened(focus: string, states: Map<string, string>, slots: Map<stri
       cursor = i
     }
   }
-  flow = { ...flow, level: "idle", name: "", id: "", filter: "", cursor, offset: 0, leg: 0, field: "", line: "", pending: "", note: "", changed: "", states, slots, armed: "" }
+  flow = { ...flow, level: "idle", name: "", id: "", filter: "", cursor, offset: 0, leg: 0, field: "", line: "", pending: "", note: "", changed: "", states, slots, armed: "", regionLine }
 }
 
 door function inScreen(): bool {
@@ -178,7 +178,7 @@ door function asked(): Asked {
 }
 
 door function wanted(): Wanted {
-  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: flow.pending == "key" || flow.pending == "stored" ? flow.field : "" }
+  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: flow.pending == "key" || flow.pending == "stored" ? flow.field : "", plan: flow.way }
   if (want.way == "stored") {
     flow = { ...flow, pending: "", running: true }
     return want
@@ -279,7 +279,7 @@ door function shot(): Shot {
   const masked = flow.level == "key" || (flow.level == "card" && flow.id == "anthropic")
   return {
     opened: flow.opened, receipt: flow.receipt, level: flow.level, name: flow.name, id: flow.id, filter: flow.filter, searching: flow.searching, cursor: flow.cursor, offset: flow.offset, leg: flow.leg, way: flow.way,
-    lines: [...flow.lines], typed: masked ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? []
+    lines: [...flow.lines], typed: masked ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? [], regionLine: flow.regionLine
   }
 }
 
@@ -414,7 +414,7 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
         return { position: 0 }
       }
       const card = loginFamilyRows.cardOf(flow.name)
-      flow = card?.store != null ? { ...flow, pending: "stored", note: "" } : { ...flow, level: "card", pending: "key", lines: [], status: -1, note: "" }
+      flow = card?.store != null || card?.storePlan != null ? { ...flow, pending: "stored", note: "" } : { ...flow, level: "card", pending: "key", lines: [], status: -1, note: "" }
       return { position: 0, run: START_LINE }
     }
     if (erase || typed != "") {
@@ -553,6 +553,9 @@ function keyLines(view: Shot): string[] {
   let lines = [card.title ?? `Connect ${loginFamilyRows.loginFamilyNameOf({ label: card.row, value: card.family, id: "" })} \u{2014} API key`, view.opened != "" ? `${card.keyPage ?? ""} is open in your browser: sign in, ${loginFamilyRows.keyPageMenuWord(view.name)}, create, paste it here.` : loginFamilyRows.keyPageLine(view.name)]
   for (const line of card.lines ?? []) {
     lines.push(line)
+  }
+  if (view.name == "bedrock") {
+    lines.push(view.regionLine)
   }
   return lines
 }

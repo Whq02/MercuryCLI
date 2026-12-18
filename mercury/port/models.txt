@@ -238,3 +238,7 @@ src/models/catalogue/retainedModel.ts -> mercury/models/catalogue/retainedModel.
 src/models/roads/moonshot/moonshotCatalogue.ts -> mercury/models/roads/moonshot/moonshotCatalogue.qk
 src/models/roads/moonshot/moonshotCallModel.ts -> mercury/models/roads/moonshot/moonshotCallModel.qk
 src/models/roads/moonshot/moonshotAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/zai/zaiLogin.ts -> mercury/models/roads/zai/zaiLogin.qk
+src/models/roads/bedrock/bedrockLogin.ts -> mercury/models/roads/bedrock/bedrockLogin.qk
+src/models/roads/bedrock/bedrockAccounts.ts -> mercury/models/roads/bedrock/bedrockAccounts.qk
+src/models/roads/bedrock/BedrockConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (its region line under the key card)
