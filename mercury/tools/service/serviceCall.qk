@@ -37,7 +37,7 @@ function out(op: ServiceTool.Op, result: string, state: string, name: string): S
   return { op, result, state, name }
 }
 
-function runOp(input: ServiceTool.Input, sessionId: string, owner: string): ServiceTool.Output uses files, shell, network, clock fails Needs {
+function runOp(input: ServiceTool.Input, sessionId: string, owner: string): ServiceTool.Output uses files, shell, network, clock, random fails Needs {
   const cwd = filesCwd.getCwd(owner)
   const project = filesCwd.getOriginalCwd()
   switch (input.op) {

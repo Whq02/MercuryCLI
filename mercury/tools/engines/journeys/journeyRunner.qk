@@ -324,7 +324,7 @@ function stepValue(step: journeyContracts.JourneyStep, ctx: StepContext): StepOu
   return { ok: true, detail: `json ${path} = '${equals}'` }
 }
 
-function runStep(step: journeyContracts.JourneyStep, mut ctx: StepContext): StepOut uses files, shell, network, clock {
+function runStep(step: journeyContracts.JourneyStep, mut ctx: StepContext): StepOut uses files, shell, network, clock, random {
   switch (step.kind) {
     case "service.start": {
       const name = step.name ?? ""

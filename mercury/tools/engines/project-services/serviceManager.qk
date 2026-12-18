@@ -167,12 +167,13 @@ function childKey(cwd: string, name: string): string {
   return `${paths.normalize("posix", cwd)}::${name}`
 }
 
-function writeRecord(cwd: string, record: serviceContracts.ServiceRecord) uses files, shell {
+function writeRecord(cwd: string, record: serviceContracts.ServiceRecord) uses files, shell, clock, random {
   try {
     tools.parents(servicesDir(cwd))
     files.write(recordPath(cwd, record.spec.name), json.stringify(record))
   } catch (e: files.NotFound | files.Denied) {
   }
+  executionProjection.projectServiceExecution(cwd, record)
 }
 
 function readRecordStrict(cwd: string, name: string): Strict uses files, shell {
@@ -254,7 +255,7 @@ function ownedLiveChild(cwd: string, name: string, pid: int): bool {
   return c != null && c.pid == pid && !c.exited
 }
 
-function reconcileLoadedRecord(cwd: string, record: serviceContracts.ServiceRecord): serviceContracts.ServiceRecord uses files, shell, clock {
+function reconcileLoadedRecord(cwd: string, record: serviceContracts.ServiceRecord): serviceContracts.ServiceRecord uses files, shell, clock, random {
   const live = record.state == "starting" || record.state == "ready" || record.state == "running" || record.state == "stopping"
   if (live && !processAlive(record.pid, record.startToken)) {
     const reconciled: serviceContracts.ServiceRecord = { ...record, state: record.explicitStop ? "stopped" : "failed", pid: null, startToken: null, stoppedAt: record.stoppedAt ?? clock.now(), updatedAt: clock.now() }
@@ -264,7 +265,7 @@ function reconcileLoadedRecord(cwd: string, record: serviceContracts.ServiceReco
   return record
 }
 
-function reconcileRecordStrict(cwd: string, name: string): Strict uses files, shell, clock {
+function reconcileRecordStrict(cwd: string, name: string): Strict uses files, shell, clock, random {
   const loaded = readRecordStrict(cwd, name)
   const record = loaded.record
   if (!loaded.ok || record == null) {
@@ -273,7 +274,7 @@ function reconcileRecordStrict(cwd: string, name: string): Strict uses files, sh
   return { ok: true, record: reconcileLoadedRecord(cwd, record), error: "" }
 }
 
-function reconcileAllStrict(cwd: string): All uses files, shell, clock {
+function reconcileAllStrict(cwd: string): All uses files, shell, clock, random {
   let names: string[] = []
   try {
     names = recordNames(cwd)
@@ -296,7 +297,7 @@ function reconcileAllStrict(cwd: string): All uses files, shell, clock {
   return { ok: true, records: records.sorted((a, b) => a.spec.name < b.spec.name ? -1 : a.spec.name > b.spec.name ? 1 : 0), unreadable: unreadable.sorted((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0), error: "" }
 }
 
-function reconcileRecord(cwd: string, name: string): serviceContracts.ServiceRecord | null uses files, shell, clock {
+function reconcileRecord(cwd: string, name: string): serviceContracts.ServiceRecord | null uses files, shell, clock, random {
   const record = readRecord(cwd, name)
   if (record == null) {
     return null
@@ -304,7 +305,7 @@ function reconcileRecord(cwd: string, name: string): serviceContracts.ServiceRec
   return reconcileLoadedRecord(cwd, record)
 }
 
-function reconcileAll(cwd: string): serviceContracts.ServiceRecord[] uses files, shell, clock {
+function reconcileAll(cwd: string): serviceContracts.ServiceRecord[] uses files, shell, clock, random {
   let records: serviceContracts.ServiceRecord[] = []
   for (const r of listRecords(cwd)) {
     const record = reconcileRecord(cwd, r.spec.name)
@@ -497,7 +498,7 @@ function evaluateReadiness(cwd: string, record: serviceContracts.ServiceRecord):
   return { ready: record.spec.readinessMode == "any" ? any : every, statuses }
 }
 
-function waitForReady(cwd: string, name: string, timeoutMs: int): Ready uses files, shell, network, clock {
+function waitForReady(cwd: string, name: string, timeoutMs: int): Ready uses files, shell, network, clock, random {
   const deadline = clock.now() + timeoutMs
   const grace = min(timeoutMs, WAIT_REGISTRATION_GRACE_MS)
   const graceEnds = clock.now() + grace
@@ -641,7 +642,7 @@ function watched(key: string, frame: string): int uses files, shell, clock {
   return 0
 }
 
-function startService(spec: serviceContracts.ServiceSpec, sessionId: string, owner: string | null): Started uses files, shell, clock {
+function startService(spec: serviceContracts.ServiceSpec, sessionId: string, owner: string | null): Started uses files, shell, clock, random {
   const invalid = validateSpec(spec)
   if (invalid != "") {
     return { record: null, error: invalid }
@@ -730,11 +731,11 @@ function startService(spec: serviceContracts.ServiceSpec, sessionId: string, own
   return { record, error: "" }
 }
 
-door function settleExit(project: string, spec: serviceContracts.ServiceSpec, sessionId: string, owner: string | null, key: string, startedAt: int): int uses files, shell, clock {
+door function settleExit(project: string, spec: serviceContracts.ServiceSpec, sessionId: string, owner: string | null, key: string, startedAt: int): int uses files, shell, clock, random {
   return jobs.kept(spawn exitWatch(project, spec, sessionId, owner, key, startedAt))
 }
 
-function exitWatch(project: string, spec: serviceContracts.ServiceSpec, sessionId: string, owner: string | null, key: string, startedAt: int): int uses files, shell, clock {
+function exitWatch(project: string, spec: serviceContracts.ServiceSpec, sessionId: string, owner: string | null, key: string, startedAt: int): int uses files, shell, clock, random {
   let code = -1
   let exited = false
   while (!exited) {
@@ -812,7 +813,7 @@ function endProcessTree(cwd: string, name: string, pid: int) uses shell {
   signalPid(pid, "KILL")
 }
 
-function cleared(cwd: string, marked: serviceContracts.ServiceRecord, note: string): Stopped uses files, shell, clock {
+function cleared(cwd: string, marked: serviceContracts.ServiceRecord, note: string): Stopped uses files, shell, clock, random {
   const stopped: serviceContracts.ServiceRecord = { ...marked, state: "stopped", pid: null, startToken: null, stoppedAt: marked.stoppedAt ?? clock.now(), updatedAt: clock.now(), stopNote: note == "" ? marked.stopNote : note }
   writeRecord(cwd, stopped)
   return { record: stopped, note, error: "" }
@@ -825,7 +826,7 @@ function pollDead(pid: int, startToken: string | null, limitMs: int) uses shell,
   }
 }
 
-function stopService(cwd: string, name: string): Stopped uses files, shell, clock {
+function stopService(cwd: string, name: string): Stopped uses files, shell, clock, random {
   const loaded = reconcileRecordStrict(cwd, name)
   if (!loaded.ok) {
     return { record: null, note: "", error: loaded.error }
@@ -882,7 +883,7 @@ function stopService(cwd: string, name: string): Stopped uses files, shell, cloc
   return { record: final, note: "", error: "" }
 }
 
-function restartService(cwd: string, name: string, sessionId: string, owner: string | null): Started uses files, shell, clock {
+function restartService(cwd: string, name: string, sessionId: string, owner: string | null): Started uses files, shell, clock, random {
   const loaded = readRecordStrict(cwd, name)
   if (!loaded.ok) {
     return { record: null, error: loaded.error }
@@ -913,14 +914,14 @@ function restartService(cwd: string, name: string, sessionId: string, owner: str
   return { record: bumped, error: "" }
 }
 
-function stopServicesOf(owner: string) uses files, shell, clock {
+function stopServicesOf(owner: string) uses files, shell, clock, random {
   for (const row of ownedBy(owner)) {
     stopService(row.cwd, row.name)
     disown(childKey(row.cwd, row.name))
   }
 }
 
-function sendInput(cwd: string, name: string, text: string, sessionId: string, mode: serviceContracts.ServiceInputMode): Sent uses files, shell, clock {
+function sendInput(cwd: string, name: string, text: string, sessionId: string, mode: serviceContracts.ServiceInputMode): Sent uses files, shell, clock, random {
   const loaded = reconcileRecordStrict(cwd, name)
   if (!loaded.ok) {
     return { ok: false, pty: false, error: loaded.error }
@@ -953,7 +954,7 @@ function logEnd(cwd: string, name: string): int uses files, shell {
   }
 }
 
-function awaitOutput(cwd: string, name: string, cursor: int, timeoutMs: int): Output uses files, shell, clock {
+function awaitOutput(cwd: string, name: string, cursor: int, timeoutMs: int): Output uses files, shell, clock, random {
   const deadline = clock.now() + timeoutMs
   let lastGrowth = -1
   let seen = cursor

@@ -166,7 +166,7 @@ function transitionExecution(owner: string, id: string, to: execution.ExecutionS
   return next
 }
 
-function requestStopExecution(owner: string, id: string): execution.ExecutionRecord | null uses clock, random fails execution.ExecutionTransitionError | ExecutionGenerationError {
+function requestStopExecution(owner: string, id: string): execution.ExecutionRecord | null uses files, shell, clock, random fails execution.ExecutionTransitionError | ExecutionGenerationError {
   const owned = peek(owner)
   const record = owned == null ? null : owned.records.get(id)
   if (record == null) {
@@ -179,8 +179,14 @@ function requestStopExecution(owner: string, id: string): execution.ExecutionRec
     return transitionExecution(owner, id, "cancelled", { outcome: { reason: "stop requested before start" } })
   }
   const next = transitionExecution(owner, id, "stopping", {})
-  if (next != null) {
-    markStop(record.spec.kind, id)
+  if (next == null) {
+    return next
+  }
+  switch (next.spec.kind) {
+    case "service":
+      executionProjection.stopFromPlane(next)
+    case "process", "agent", "debug-adapter", "language-server", "background-job", "model-turn", "journey", "host-run-watch":
+      markStop(next.spec.kind, id)
   }
   return next
 }

@@ -1,0 +1,89 @@
+function serviceExecutionId(name: string): string {
+  return `service:${name}`
+}
+
+function serviceExecutionOwner(cwd: string): string uses files {
+  return executionOwner.projectOwner(paths.normalize(filesPath.style(), cwd))
+}
+
+function registerable(state: execution.ExecutionState): bool {
+  return state == "queued" || state == "starting" || state == "running" || state == "ready"
+}
+
+function projectServiceExecution(cwd: string, record: serviceContracts.ServiceRecord) uses files, clock, random {
+  try {
+    projectOnce(cwd, record)
+  } catch (e: execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError | executionPlane.ExecutionRegistrationError) {
+    return
+  }
+}
+
+function projectOnce(cwd: string, record: serviceContracts.ServiceRecord) uses files, clock, random fails execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError | executionPlane.ExecutionRegistrationError {
+  const owner = serviceExecutionOwner(cwd)
+  const id = serviceExecutionId(record.spec.name)
+  const target: execution.ExecutionState = record.state
+  const current = executionPlane.getExecution(owner, id)
+  let identity: execution.ExecutionExternalIdentity = {}
+  const pid = record.pid
+  if (pid != null) {
+    identity = { ...identity, pid }
+  }
+  const token = record.startToken
+  if (token != null) {
+    identity = { ...identity, startToken: token }
+  }
+  let outcome: execution.ExecutionOutcome = { reason: record.explicitStop ? "explicit stop" : `service ${record.state}` }
+  const code = record.lastExitCode
+  if (code != null) {
+    outcome = { ...outcome, code }
+  }
+  if (current == null || execution.isTerminalExecutionState(current.state)) {
+    if (execution.isTerminalExecutionState(target)) {
+      return
+    }
+    let metadata: Map<string, json.Value> = new Map()
+    metadata.set("name", { kind: "string", string: record.spec.name })
+    metadata.set("command", { kind: "string", string: record.spec.command })
+    let input: executionPlane.RegisterExecutionInput = { owner, id, kind: "service", label: record.spec.name, lifecycle: record.spec.lifecycle == "project" ? "project" : "session", cwd, metadata: { kind: "map", map: metadata }, externalIdentity: identity, initialState: registerable(target) ? target : "running" }
+    const by = record.ownerSessionId
+    if (by != null) {
+      input = { ...input, startedBy: by }
+    }
+    const registered = executionPlane.registerExecution(input)
+    if (target != registered.state) {
+      executionPlane.transitionExecution(owner, id, target, {})
+    }
+    return
+  }
+  if (current.state == target) {
+    return
+  }
+  if (execution.isTerminalExecutionState(target)) {
+    executionPlane.settleExecution(owner, id, target, { outcome, externalIdentity: identity })
+    return
+  }
+  executionPlane.transitionExecution(owner, id, target, { externalIdentity: identity })
+  if (target == "ready") {
+    evidencePlane.recordCanonicalEvidence({ owner, kind: "check", origin: "observed", claim: `service ${record.spec.name} readiness met (${record.spec.readinessMode} of ${record.spec.readiness.length} condition(s))`, refs: [`mercury://execution/${id}`, `mercury://service/${record.spec.name}`], dedupeKey: `service-ready:${record.spec.name}` })
+  }
+}
+
+function stopFromPlane(planeRecord: execution.ExecutionRecord) uses files, shell, clock, random {
+  const cwd = planeRecord.spec.cwd ?? ""
+  const name = wirecore.text(planeRecord.spec.metadata ?? null, "name")
+  if (cwd == "" || name == "") {
+    return
+  }
+  const out = serviceManager.stopService(cwd, name)
+  if (out.error == "") {
+    return
+  }
+  const latest = executionPlane.getExecution(planeRecord.spec.owner, planeRecord.spec.id)
+  if (latest != null && !execution.isTerminalExecutionState(latest.state)) {
+    try {
+      executionPlane.settleExecution(planeRecord.spec.owner, planeRecord.spec.id, "indeterminate", { outcome: { reason: out.error } })
+    } catch (e: execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError) {
+      return
+    }
+  }
+}
