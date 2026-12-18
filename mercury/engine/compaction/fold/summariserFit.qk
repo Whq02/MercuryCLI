@@ -12,9 +12,7 @@ function estimateFixedRequestTokens(request: dialog.Request): int {
 }
 
 function fixedRequestTokens(history: dialog.Turn[], request: dialog.Request): int {
-  const gauge = requestGauge.readRequestGauge(history, request.model) catch (e: requestGauge.NotYet) {
-    return estimateFixedRequestTokens(request)
-  }
+  const gauge = requestGauge.readRequestGauge(history, request.model)
   return gauge == null ? estimateFixedRequestTokens(request) : gauge.fixed.tokens
 }
 

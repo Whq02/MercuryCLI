@@ -1,11 +1,218 @@
-failure NotYet { asked: string }
-
 type RequestGaugeFixed = { digest: string, tokens: int }
 
 type RequestGaugeDensity = { ratio: float, samples: int, residuals: int[] }
 
-type RequestGaugeView = { fixed: RequestGaugeFixed, density: RequestGaugeDensity, tokens: int, source: contextUsageLive.ContextFillSource }
+type RequestGaugeSample = { eligible: bool, denominator: int, measured: int, reason: string }
 
-function readRequestGauge(history: dialog.Turn[], model: string): RequestGaugeView | null fails NotYet {
-  fail NotYet { asked: `the request gauge of ${model} over ${history.length} turns: the fixed part's size and the measured ratio of the provider's count to Mercury's` }
+type RequestGaugeAnchor = { version: int, key: string, epoch: int, digest: string, sourceDigest: string, rawTokens: int, fixed: RequestGaugeFixed, density: RequestGaugeDensity, sample: RequestGaugeSample }
+
+type RequestGaugeView = {
+  key: string,
+  epoch: int,
+  digest: string,
+  sourceDigest: string,
+  rebase: bool,
+  rawTokens: int,
+  fixed: RequestGaugeFixed,
+  density: RequestGaugeDensity,
+  tokens: int,
+  source: contextUsageLive.ContextFillSource,
+  transition: "cold" | "continued" | "rebased",
+  tailTokens: int,
+  tailCalibratable: bool,
+  anchorTokens: int
+}
+
+type Binding = { key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool }
+
+type Anchored = { index: int, anchor: RequestGaugeAnchor }
+
+let bindings: Map<string, Binding> = new Map()
+
+function freshDensity(): RequestGaugeDensity {
+  return { ratio: 1.0, samples: 0, residuals: [] }
+}
+
+function sha(textIn: string): string {
+  const digest = shash256.digest(textIn.bytes())
+  const hex = "0123456789abcdef"
+  let out = ""
+  for (const byte of digest) {
+    out += hex[byte >> 4]
+    out += hex[byte & 15]
+  }
+  return out
+}
+
+function mediaTokens(turns: dialog.Turn[]): int {
+  let tokens = 0
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      if (part.kind == "image") {
+        tokens += roughTokenEstimation.MEDIA_BLOCK_TOKENS
+      }
+    }
+  }
+  return tokens
+}
+
+function weightedEstimate(turns: dialog.Turn[], ratio: float): int {
+  const raw = roughTokenEstimation.roughTokenCountEstimationForMessages(turns)
+  const media = mediaTokens(turns)
+  const rest: float = raw - media
+  return Math.round(rest * ratio) + media
+}
+
+function estimateRequestGauge(turns: dialog.Turn[], fixed: RequestGaugeFixed, density: RequestGaugeDensity): int {
+  return fixed.tokens + weightedEstimate(turns, density.ratio)
+}
+
+function requestGaugeFixed(material: string): RequestGaugeFixed {
+  return { digest: sha(material), tokens: roughTokenEstimation.estimateContentTokens(material) }
+}
+
+function partJson(part: dialog.Part): string {
+  switch (part.kind) {
+    case "text":
+      return `{"type":"text","text":${json.stringify(part.text)}}`
+    case "thinking":
+      return `{"type":"thinking","thinking":${json.stringify(part.text)}}`
+    case "call":
+      return `{"type":"tool_use","id":${json.stringify(part.id)},"name":${json.stringify(part.name)},"input":${part.text == "" ? "{}" : part.text}}`
+    case "result":
+      return `{"type":"tool_result","tool_use_id":${json.stringify(part.id)},"content":${json.stringify(part.text)},"is_error":${part.failed}}`
+    case "image":
+      return `{"type":"image","media":${json.stringify(part.media)},"bytes":${part.data.length}}`
+  }
+}
+
+function requestGaugeDigest(turns: dialog.Turn[]): string {
+  let feed = ""
+  for (const turn of turns) {
+    let parts: string[] = []
+    for (const part of turn.parts) {
+      parts.push(partJson(part))
+    }
+    feed += `${turn.role == "assistant" ? "assistant" : "user"}\u{0}[${parts.join(",")}]\u{1}`
+  }
+  return sha(feed)
+}
+
+function anchorOf(value: json.Value): RequestGaugeAnchor | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const anchor: RequestGaugeAnchor = json.parse(json.stringify(value)) catch (e: json.BadJson | json.Mismatch) {
+    return null
+  }
+  return anchor
+}
+
+function lastAnchor(turns: dialog.Turn[], key: string): Anchored | null {
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const turn = turns[index]
+    if (turn.role != "assistant" || (turn.stop ?? "") == "" || turn.contextGauge == null) {
+      continue
+    }
+    const anchor = anchorOf(turn.contextGauge)
+    if (anchor == null || anchor.version != 1 || key != "" && anchor.key != key || anchor.density.ratio <= 0.0) {
+      return null
+    }
+    return { index, anchor }
+  }
+  return null
+}
+
+function modelOfKey(key: string): string {
+  const colon = key.indexOf(":")
+  const tail = key.lastIndexOf(":c")
+  return colon < 0 || tail <= colon ? "" : key.slice(colon + 1, tail)
+}
+
+door function bindRequestGauge(turns: dialog.Turn[], key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool): RequestGaugeView {
+  bindings.set(requestGaugeDigest(turns), { key, epoch, fixed, rebase })
+  return requestGaugeView(turns, key, epoch, fixed, rebase)
+}
+
+function requestGaugeView(given: dialog.Turn[], key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool): RequestGaugeView {
+  const turns = systemMessages.getMessagesAfterFoldBoundary(given)
+  const previous = lastAnchor(turns, key)
+  const density = previous == null ? freshDensity() : previous.anchor.density
+  const rawTokens = roughTokenEstimation.roughTokenCountEstimationForMessages(turns)
+  const digest = requestGaugeDigest(turns)
+  const base: RequestGaugeView = { key, epoch, digest, sourceDigest: "", rebase, rawTokens, fixed, density, tokens: fixed.tokens + weightedEstimate(turns, density.ratio), source: "estimate", transition: previous == null ? "cold" : "rebased", tailTokens: 0, tailCalibratable: false, anchorTokens: 0 }
+  if (rebase) {
+    return { ...base, transition: "rebased" }
+  }
+  if (previous == null) {
+    const unstamped = messageContextFill.messageContextFillFor(turns, modelOfKey(key))
+    return unstamped.source == "usage" ? { ...base, tokens: unstamped.tokens, source: "usage" } : base
+  }
+  const prefixDigest = requestGaugeDigest(turns.slice(0, previous.index))
+  if (previous.anchor.epoch != epoch || prefixDigest != previous.anchor.digest && prefixDigest != previous.anchor.sourceDigest) {
+    return base
+  }
+  const tail = turns.slice(previous.index + 1)
+  const tailTokens = roughTokenEstimation.roughTokenCountEstimationForMessages(tail)
+  const usage = turns[previous.index].usage
+  const anchorTokens = usage == null ? 0 : usage.input + max(0, usage.output)
+  const tailCalibratable = previous.anchor.fixed.digest == fixed.digest && tailTokens >= 1000 && mediaTokens(tail) == 0
+  const fixedDelta = fixed.tokens - previous.anchor.fixed.tokens
+  return { ...base, tokens: max(0, anchorTokens + fixedDelta + weightedEstimate(tail, density.ratio)), source: "usage", transition: "continued", tailTokens, tailCalibratable, anchorTokens }
+}
+
+door function boundTo(digest: string): Binding | null {
+  return bindings.get(digest)
+}
+
+function readRequestGauge(given: dialog.Turn[], model: string): RequestGaugeView | null {
+  const bound = boundTo(requestGaugeDigest(given))
+  const turns = systemMessages.getMessagesAfterFoldBoundary(given)
+  const previous = lastAnchor(turns, "")
+  let key = ""
+  let epoch = 0
+  let fixed: RequestGaugeFixed = { digest: "", tokens: 0 }
+  let rebase = false
+  if (bound != null) {
+    key = bound.key
+    epoch = bound.epoch
+    fixed = bound.fixed
+    rebase = bound.rebase
+  } else if (previous != null) {
+    key = previous.anchor.key
+    epoch = previous.anchor.epoch
+    fixed = previous.anchor.fixed
+  }
+  if (key == "" || model != "" && modelOfKey(key) != model) {
+    return null
+  }
+  return requestGaugeView(turns, key, epoch, fixed, rebase)
+}
+
+function learnRequestGauge(density: RequestGaugeDensity, denominator: int, measured: int): RequestGaugeDensity {
+  if (denominator < 1000 || measured <= 0) {
+    return density
+  }
+  const measuredF: float = measured
+  const denominatorF: float = denominator
+  const ratio = density.ratio * 0.8 + measuredF / denominatorF * 0.2
+  const residual = measured - Math.round(denominatorF * density.ratio)
+  const kept = density.residuals.length > 31 ? density.residuals.slice(density.residuals.length - 31) : density.residuals
+  return { ratio, samples: density.samples + 1, residuals: [...kept, residual] }
+}
+
+function settleRequestGauge(view: RequestGaugeView, reply: dialog.Reply): json.Value {
+  if (reply.stop == "" || reply.fault != null) {
+    return null
+  }
+  const measured = reply.usage.input
+  if (measured <= 0) {
+    return null
+  }
+  const residual = measured - view.anchorTokens
+  const eligible = view.transition == "continued" && view.tailCalibratable && residual > 0
+  const density = eligible ? learnRequestGauge(view.density, view.tailTokens, residual) : view.density
+  const reason = eligible ? "matched-request-tail" : view.transition != "continued" ? view.transition : "insufficient-tail-evidence"
+  const anchor: RequestGaugeAnchor = { version: 1, key: view.key, epoch: view.epoch, digest: view.digest, sourceDigest: view.sourceDigest, rawTokens: view.rawTokens, fixed: view.fixed, density, sample: { eligible, denominator: view.tailTokens, measured: residual, reason } }
+  return wirecore.parse(json.stringify(anchor))
 }

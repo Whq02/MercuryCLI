@@ -16,10 +16,7 @@ function fitOutputTokens(asked: int, room: PromptRoom, least: int): OutputFit {
 
 function promptRoomOf(history: dialog.Turn[], model: string, fixedTokens: int): PromptRoom {
   const window = factsCapabilities.getContextWindowForModel(model)
-  const gauge = requestGauge.readRequestGauge(history, model) catch (e: requestGauge.NotYet) {
-    const fill = messageContextFill.messageContextFillFor(history, model)
-    return { window, promptTokens: fill.source == "usage" ? fill.tokens : fill.tokens + fixedTokens }
-  }
+  const gauge = requestGauge.readRequestGauge(history, model)
   if (gauge != null) {
     return { window, promptTokens: gauge.tokens }
   }
