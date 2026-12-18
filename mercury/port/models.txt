@@ -558,3 +558,4 @@ src/models/hosting/privateRecipes.ts -> mercury/models/hosting/privateRecipes.qk
 src/models/hosting/fastLoad.ts -> mercury/models/hosting/fastLoad.qk (NotYet inside: the Bank's list and keys are here; the Bank door and its actions wait)
 src/models/hosting/jobs.ts -> mercury/models/hosting/hostJobs.qk (NotYet inside: the watch and bank lists are here; queueing and running jobs wait for worker.ts)
 src/models/hosting/reliability.ts -> mercury/models/hosting/hostReliability.qk (a record that does not read is passed over without the debug log line)
+src/models/roads/anthropic/boundPrefixRecord.ts -> mercury/models/roads/anthropic/boundPrefixRecord.qk
