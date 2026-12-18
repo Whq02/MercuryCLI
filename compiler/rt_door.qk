@@ -213,6 +213,8 @@ function done(h: int, operation: int, a: int, b: int): int {
       return rt_os.adopt(h)
     case 99:
       return rt_os.reap(h, a)
+    case 100:
+      return rt_fileops.truncate(h, a, load(b))
     case 89:
       return rt_fileops.fresh(h, a, rt_list.get(b, 0), rt_heap.unbox(rt_list.get(b, 1)))
   }

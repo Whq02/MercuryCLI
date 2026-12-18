@@ -2,7 +2,7 @@ type Entry = { name: string, kind: string }
 type Change = { event: string, name: string }
 
 const WATCHER = 0x2000000000000000
-type Stat = { kind: string, size: int, modified: int, mode: int, accessed: int, changed: int, created: int, device: int, inode: int, links: int, owner: int }
+type Stat = { kind: string, size: int, modified: int, mode: int, accessed: int, changed: int, created: int, device: int, inode: int, links: int, owner: int, blocks: int }
 
 const STATE = 8192
 
@@ -103,11 +103,11 @@ function stat(h: int, path: int): int {
 }
 
 function known(h: int, kind: int, size: int, modified: int): int {
-  const packed = rt_text.make(h, 81)
+  const packed = rt_text.make(h, 89)
   store8(packed + layout.TEXT, kind)
   store(packed + layout.TEXT + 1, size)
   store(packed + layout.TEXT + 9, modified)
-  for (let at = 17; at < 81; at += 8) {
+  for (let at = 17; at < 89; at += 8) {
     store(packed + layout.TEXT + at, 0)
   }
   return packed
@@ -123,7 +123,7 @@ function kind(code: int): string {
 }
 
 function facts(packed: string): Stat {
-  return { kind: kind(packed.charCodeAt(0)), size: word(packed, 1), modified: word(packed, 9), mode: word(packed, 17), accessed: word(packed, 25), changed: word(packed, 33), created: word(packed, 41), device: word(packed, 49), inode: word(packed, 57), links: word(packed, 65), owner: word(packed, 73) }
+  return { kind: kind(packed.charCodeAt(0)), size: word(packed, 1), modified: word(packed, 9), mode: word(packed, 17), accessed: word(packed, 25), changed: word(packed, 33), created: word(packed, 41), device: word(packed, 49), inode: word(packed, 57), links: word(packed, 65), owner: word(packed, 73), blocks: word(packed, 81) }
 }
 
 function word(packed: string, at: int): int {
@@ -212,6 +212,10 @@ function lstat(h: int, path: int): int {
 
 function chmod(h: int, path: int, bits: int): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.chmod(h, path + layout.TEXT, bits)
+}
+
+function truncate(h: int, path: int, size: int): int {
+  return !plain(path) ? -2 : size < 0 || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.truncate(h, path + layout.TEXT, size)
 }
 
 function sync(h: int, path: int): int {
