@@ -101,8 +101,10 @@ function body(r: dialog.Request): string | null {
   for (let i = 0; i < r.tools.length; i += 1) {
     out.push(i == 0 ? ",\"tools\":[{\"functionDeclarations\":[{\"name\":" : ",{\"name\":")
     json.quote(r.tools[i].name, out)
-    out.push(",\"description\":")
-    json.quote(r.tools[i].description, out)
+    if (r.tools[i].description != "") {
+      out.push(",\"description\":")
+      json.quote(r.tools[i].description, out)
+    }
     if (r.tools[i].schema != "") {
       out.push(",\"parametersJsonSchema\":")
       out.push(r.tools[i].schema)
@@ -115,7 +117,9 @@ function body(r: dialog.Request): string | null {
   } else if (r.tools.length > 0) {
     out.push(',"toolConfig":{"functionCallingConfig":{"mode":"AUTO"}}')
   }
-  if (r.maxOutput > 0 || r.effort != "") {
+  const extra = wirecore.parse(r.extra ?? "")
+  const generation = wirecore.at(extra, "generationConfig")
+  if (extra == null && (r.maxOutput > 0 || r.effort != "")) {
     out.push(',"generationConfig":{')
     if (r.maxOutput > 0) out.push(`"maxOutputTokens":${r.maxOutput}`)
     if (r.effort != "") {
@@ -131,9 +135,12 @@ function body(r: dialog.Request): string | null {
       out.push("}")
     }
     out.push("}")
+  } else if (generation != null) {
+    out.push(`,"generationConfig":${json.stringify(generation)}`)
   }
   out.push("}")
-  return out.join("")
+  const envelope = wirecore.at(extra, "plan")
+  return envelope == null ? out.join("") : geminiCodec.buildGeminiPlanRequest(wirecore.parse(out.join("")), r.model, envelope)
 }
 
 function start(): Stream {
@@ -144,7 +151,9 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   if (state.done || state.fault != null || e.event != "message") {
     return []
   }
-  const data = wirecore.parse(e.data)
+  const sent = wirecore.parse(e.data)
+  const wrapped = wirecore.at(sent, "response")
+  const data = wrapped != null && wirecore.at(sent, "error") == null ? wrapped : sent
   if (data == null || data.kind != "map") {
     return [failed(state, wirecore.fault("protocol", "the provider sent an event that could not be read"))]
   }

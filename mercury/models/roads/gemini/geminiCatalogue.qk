@@ -6,10 +6,16 @@ const GEMINI_PAGE_SIZE = 1000
 const GEMINI_MAX_PAGES = 5
 const CATALOGUE_ERROR_BODY_LIMIT = 600
 const GEMINI_CATALOGUE_TTL_MS = 300000
+const GEMINI_PLAN_DISABLED_SUFFIX = "-disabled"
+const ANTIGRAVITY_PLAN_TABLE = "antigravity.google/docs/models"
+const GEMINI_PLAN_ROSTER_PREFIX = "google/"
+const GEMINI_TIER_SUFFIXES = ["low", "medium", "high", "xhigh"]
 const KEY_REFUSALS = ["API_KEY_INVALID", "API key not valid", "API key expired", "API_KEY_SERVICE_BLOCKED", "REFERRER_BLOCKED"]
 const NO_CHAT_WORDS = ["image", "imagen", "veo", "tts", "transcribe", "decision"]
 
-type GeminiLiveModel = { id: string, displayName?: string, description?: string, version?: string, inputTokenLimit?: int, outputTokenLimit?: int, supportedGenerationMethods?: string[], thinking?: bool }
+type GeminiLiveModel = { id: string, displayName?: string, description?: string, version?: string, inputTokenLimit?: int, outputTokenLimit?: int, supportedGenerationMethods?: string[], thinking?: bool, images?: bool, disabled?: bool, quota?: geminiPlanAccess.GeminiPlanRosterQuota }
+
+type GeminiPlanRosterKin = { disabled: GeminiLiveModel[], siblings: GeminiLiveModel[] }
 
 type GeminiCatalogueSnapshot = { models: GeminiLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, lastStatus?: int, lastSaid?: string }
 
@@ -192,7 +198,7 @@ function geminiGenerateModels(snapshot: GeminiCatalogueSnapshot | null): GeminiL
   if (snapshot == null) {
     return []
   }
-  return snapshot.models.filter(model => (model.supportedGenerationMethods ?? []).includes("generateContent") && !model.id.toLowerCase().startsWith("antigravity") && !model.id.toLowerCase().startsWith("deep-research") && !makesNoChat(model))
+  return snapshot.models.filter(model => (model.supportedGenerationMethods ?? []).includes("generateContent") && model.disabled != true && !leadingWord(model.id.toLowerCase(), "antigravity") && !leadingWord(model.id.toLowerCase(), "deep-research") && !makesNoChat(model))
 }
 
 function refusedReason(keySource: string, status: int | null, said: string | null): string {
@@ -297,4 +303,167 @@ function newestGeminiGenerationFirst(rows: modelOptions.ModelOption[]): modelOpt
     const right = geminiGeneration(engineModel.normalizeModelStringForAPI(b.value))
     return right[0] != left[0] ? right[0] - left[0] : right[1] - left[1]
   })
+}
+
+function leadingWord(id: string, word: string): bool {
+  return id == word || id.startsWith(`${word}-`)
+}
+
+function geminiPlanRosterId(rosterId: string): string {
+  return callModelRouter.declaredRouteOf(rosterId)?.family == "gemini" ? rosterId : `${GEMINI_PLAN_ROSTER_PREFIX}${rosterId}`
+}
+
+function geminiPlanRosterModels(roster: geminiPlanAccess.GeminiPlanRoster): GeminiLiveModel[] {
+  let rows: GeminiLiveModel[] = []
+  for (const model of roster.models) {
+    const image = roster.imageModelIds.includes(model.id)
+    rows.push({ id: image ? model.id : geminiPlanRosterId(model.id), displayName: model.displayName, inputTokenLimit: model.maxTokens, outputTokenLimit: model.maxOutputTokens, supportedGenerationMethods: image ? ["generateImages"] : ["generateContent"], thinking: model.supportsThinking, images: model.supportsImages == true, disabled: model.id.endsWith(GEMINI_PLAN_DISABLED_SUFFIX) ? true : null, quota: model.quota })
+  }
+  return rows
+}
+
+function planIdentity(): string uses files, shell, secrets {
+  return `plan:${geminiAccounts.geminiSourceIdentity("plan")}`
+}
+
+function getCachedGeminiPlanCatalogue(): GeminiCatalogueSnapshot | null uses files, shell, secrets {
+  return cached(planIdentity())
+}
+
+function refreshGeminiPlanCatalogue(force: bool, now: int): GeminiCatalogueSnapshot | null uses files, shell, network, clock, secrets {
+  const identity = planIdentity()
+  const before = cached(identity)
+  if (!catalogueGate.catalogueTrafficVerdict("gemini").allowed) {
+    return before
+  }
+  const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0
+  if (!force && before != null && now - anchor < GEMINI_CATALOGUE_TTL_MS) {
+    return before
+  }
+  const auth = geminiAccounts.resolveGeminiRequestAuth("plan", false)
+  let after: GeminiCatalogueSnapshot = { models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: "account-source-unavailable" }
+  if (auth != null) {
+    const token = (auth.headers.get("authorization") ?? "").slice("Bearer ".length)
+    try {
+      const roster = geminiPlanAccess.fetchGeminiPlanRoster(token, auth.headers.get("user-agent") ?? "", now)
+      after = { models: geminiPlanRosterModels(roster), fetchedAtMs: roster.fetchedAtMs }
+    } catch (e: geminiPlanAccess.GeminiPlanHttpError) {
+      after = { ...after, lastError: e.status == 401 || e.status == 403 ? `Google's Code Assist roster refused the credential (HTTP ${e.status})` : `Google's Code Assist roster returned HTTP ${e.status}`, lastStatus: e.status }
+    } catch (e: geminiPlanAccess.GeminiPlanStopped) {
+      after = { ...after, lastError: e.message }
+    }
+  }
+  store(identity, after)
+  if (after.lastError != before?.lastError || after.models != (before?.models ?? [])) {
+    catalogueEpoch.bumpCatalogueEpoch()
+  }
+  return after
+}
+
+function disabledRosterModels(snapshot: GeminiCatalogueSnapshot | null): GeminiLiveModel[] {
+  if (snapshot == null) {
+    return []
+  }
+  return snapshot.models.filter(model => model.disabled == true && (model.supportedGenerationMethods ?? []).includes("generateContent"))
+}
+
+function bareId(model: string): string {
+  return promptTier.stripBrackets(model.trim()).toLowerCase()
+}
+
+function geminiPlanRosterKin(model: string): GeminiPlanRosterKin uses files, shell, secrets {
+  const snapshot = getCachedGeminiPlanCatalogue()
+  const wanted = bareId(model)
+  const bare = wanted.startsWith(GEMINI_PLAN_ROSTER_PREFIX) ? wanted.slice(GEMINI_PLAN_ROSTER_PREFIX.length) : wanted
+  return {
+    disabled: disabledRosterModels(snapshot).filter(row => row.id.toLowerCase() == `${bare}${GEMINI_PLAN_DISABLED_SUFFIX}` || row.id.toLowerCase() == wanted),
+    siblings: geminiGenerateModels(snapshot).filter(row => row.id.toLowerCase().startsWith(`${bare}-`) || row.id.toLowerCase().startsWith(`${GEMINI_PLAN_ROSTER_PREFIX}${bare}-`))
+  }
+}
+
+function geminiPlanTierInView(): string uses files, shell, secrets {
+  const words = geminiPlanAccess.geminiPlanTierWords(geminiAccounts.geminiPlanFacts()?.tier)
+  return words == "free" ? "the free plan" : words
+}
+
+function geminiPlanRosterKinWords(kin: GeminiPlanRosterKin): string uses files, shell, secrets {
+  const tier = geminiPlanTierInView()
+  let parts: string[] = []
+  for (const row of kin.disabled) {
+    const name = row.displayName
+    parts.push(`the roster names ${row.id}${name != null && name != "" ? ` (${name})` : ""}: withheld from ${tier} today, ${ANTIGRAVITY_PLAN_TABLE} says which plans include it`)
+  }
+  if (kin.siblings.length > 0) {
+    parts.push(`the roster names ${kin.siblings.map(row => row.id).join(", ")} \u{2014} /model picks one`)
+  }
+  return parts.length == 0 ? "" : ` \u{b7} ${parts.join(" \u{b7} ")}`
+}
+
+function geminiPlanEffortSuffix(effort: string | null): string {
+  return match ((effort ?? "").trim().toLowerCase()) {
+    "minimal" | "low" => "low",
+    "medium" => "medium",
+    "xhigh" | "max" => "xhigh",
+    _ => "high"
+  }
+}
+
+function geminiPlanEffortOrder(want: string): string[] {
+  return want == "low" ? ["low", "medium", "high"] : want == "medium" ? ["medium", "high", "low"] : want == "xhigh" ? ["xhigh", "high", "medium", "low"] : ["high", "medium", "low"]
+}
+
+function geminiPlanEffortRow(model: string, effort: string | null): GeminiLiveModel | null uses files, shell, secrets {
+  const bare = bareId(model)
+  if (bare == "" || callModelRouter.declaredRouteOf(bare)?.family != "gemini" || GEMINI_TIER_SUFFIXES.some(tier => bare.endsWith(`-${tier}`))) {
+    return null
+  }
+  const rows = geminiGenerateModels(getCachedGeminiPlanCatalogue())
+  if (rows.length == 0 || rows.some(row => row.id.toLowerCase() == bare)) {
+    return null
+  }
+  for (const suffix of geminiPlanEffortOrder(geminiPlanEffortSuffix(effort))) {
+    const row = rows.find(candidate => candidate.id.toLowerCase() == `${bare}-${suffix}`)
+    if (row != null) {
+      return row
+    }
+  }
+  return null
+}
+
+function geminiPlanWireModel(model: string, effort: string | null): string uses files, shell, secrets {
+  return geminiPlanEffortRow(model, effort)?.id ?? model
+}
+
+function geminiPlanListedModel(model: string): GeminiLiveModel | null uses files, shell, secrets {
+  const snapshot = getCachedGeminiPlanCatalogue()
+  if (snapshot == null || snapshot.models.length == 0) {
+    return null
+  }
+  const id = bareId(model)
+  const found = snapshot.models.find(row => row.id.toLowerCase() == id && !makesNoChat(row))
+  if (found != null) {
+    return found
+  }
+  return geminiGeneration(id)[0] >= 4 ? geminiPlanEffortRow(id, null) : null
+}
+
+function geminiPlanOutputTokenLimitFor(model: string): int | null uses files, shell, secrets {
+  const listed = geminiPlanListedModel(model)
+  if (listed == null) {
+    return null
+  }
+  const limit = listed.outputTokenLimit
+  const stated = limit != null && limit > 0 ? limit : null
+  const segment = geminiPins.geminiRequestPin(listed.id)?.segmentOutputTokens
+  return stated == null ? segment : segment == null ? stated : min(stated, segment)
+}
+
+function geminiPlanEffortVocabularyFor(model: string): string[] uses files, shell, secrets {
+  const listed = geminiPlanListedModel(model)
+  if (listed == null || listed.thinking != true) {
+    return []
+  }
+  const id = bareId(model)
+  const reaches = listed.id.toLowerCase() == id ? id.endsWith("-xhigh") : geminiPlanEffortRow(id, "xhigh")?.id.toLowerCase() == `${id}-xhigh`
+  return reaches ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"]
 }
