@@ -768,3 +768,7 @@ src/screen/renderer/termio/displayParser.ts -> library/style.qk (folded: SGR run
 src/screen/renderer/tabstops.ts -> library/wrap.qk (folded: tabs stop every 8 columns)
 src/screen/widgets/useCursorFollow.ts -> mercury/screen/widgets/paneWindow.qk (folded: a pane keeps its cursor row inside the window it draws)
 src/screen/widgets/useFlatList.ts -> mercury/screen/agents/studio/AgentStudio.qk (folded: the studio keeps its own list; the memory centre waits on the user)
+src/screen/attention/needsYouCount.ts -> mercury/screen/attention/needsYouCount.qk
+src/screen/attention/agentStateHeuristic.ts -> mercury/screen/attention/agentStateHeuristic.qk
+src/screen/attention/agentNeedsYou.ts -> mercury/screen/attention/agentNeedsYou.qk (NotYet inside: MERCURY_AGENT_NEEDS_YOU_LLM's model refinement waits for models/catalogue/utilityModel)
+src/screen/attention/useAgentNeedsYou.ts -> mercury/screen/attention/useAgentNeedsYou.qk
