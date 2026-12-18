@@ -42,14 +42,17 @@ function getToolResultsDir(): string fails NotYet {
   fail NotYet { asked: "engine/tool-dispatch/toolResultStorage.getToolResultsDir" }
 }
 
-function persistBinaryContent(bytes: int[], mimeType: string, persistId: string): Persisted uses files {
+function persistBinaryContent(bytes: int[], mimeType: string, persistId: string): Persisted uses files, shell, random {
+  toolResultStorage.ensureToolResultsDir()
   const ext = extensionForMime(mimeType)
+  const dir = toolResultStorage.getToolResultsDir()
+  if (dir == null) {
+    return { filepath: "", size: 0, ext, error: "no project folder holds this session's tool results" }
+  }
+  const filepath = paths.join(gitRoot.style(), dir, `${persistId}.${ext}`)
   try {
-    const filepath = `${getToolResultsDir()}/${persistId}.${ext}`
-    files.writeProgram(filepath, bytes)
+    files.write(filepath, String.fromCharCode(...bytes))
     return { filepath, size: bytes.length, ext, error: "" }
-  } catch (e: NotYet) {
-    return { filepath: "", size: 0, ext, error: `not built yet: ${e.asked}` }
   } catch (e: files.NotFound | files.Denied) {
     return { filepath: "", size: 0, ext, error: `could not write ${e.path}` }
   }

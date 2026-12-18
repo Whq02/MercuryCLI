@@ -87,3 +87,4 @@ src/engine/message-shapes/resultPairing.ts -> mercury/engine/message-shapes/resu
 src/engine/context-window/contextFill.ts -> mercury/engine/context-window/contextWindowContextFill.qk
 src/engine/context-window/contextTokenCount.ts -> mercury/engine/context-window/contextTokenCount.qk (contextFill; the fold boundary's postTokens correction waits on the boundary carrying them)
 src/engine/turn-entry/stopHooks.ts -> mercury/engine/turn-entry/stopHooks.qk (the failure reminder waits for integrations/ide/txAutoCapture, the turn-end diagnostics for engine/attachments/diagnostics, the turn.answer hook rows for the hook attachment row)
+src/engine/tool-dispatch/toolResultStorage.ts -> mercury/engine/tool-dispatch/toolResultStorage.qk (getToolResultsDir, ensureToolResultsDir; the rest not ported yet)

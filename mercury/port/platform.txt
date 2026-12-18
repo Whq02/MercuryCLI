@@ -36,7 +36,7 @@ src/platform/substrate/flagRegistry.ts -> mercury/platform/substrate/flagRegistr
 src/platform/substrate/startupMenu.ts -> mercury/platform/substrate/startupMenu.qk (NotYet inside)
 src/platform/text/cutOutput.ts -> mercury/platform/text/cutOutput.qk
 src/platform/text/fuzzyMatch.ts -> mercury/platform/text/fuzzyMatch.qk
-src/platform/text/normaliseForMatch.ts -> mercury/platform/text/normaliseForMatch.qk (NotYet inside)
+src/platform/text/normaliseForMatch.ts -> mercury/platform/text/normaliseForMatch.qk (NFKC from library/unicodeNormalize.qk, Unicode 17 tables)
 src/platform/text/truncate.ts -> mercury/platform/text/truncate.qk
 src/platform/text/snapshotAnchor.ts -> mercury/platform/text/snapshotAnchor.qk
 src/platform/text/lineAnchors.ts -> mercury/platform/text/lineAnchors.qk

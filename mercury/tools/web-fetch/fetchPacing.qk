@@ -1,0 +1,54 @@
+type Pace = { next: int, until: int, refusals: int, lastRefusal: int }
+
+let paces: Map<string, Pace> = new Map()
+
+door function held(key: string): Pace {
+  return paces.get(key) ?? { next: 0, until: 0, refusals: 0, lastRefusal: 0 }
+}
+
+door function put(key: string, pace: Pace) {
+  paces.set(key, pace)
+}
+
+function remaining(key: string, now: int): int {
+  const pace = held(key)
+  return pace.until > now ? pace.until - now : 0
+}
+
+function refuse(key: string, retryAfter: string, now: int): int uses random {
+  let pace = held(key)
+  pace.refusals = now - pace.lastRefusal > 1200000 ? 1 : pace.refusals + 1
+  pace.lastRefusal = now
+  const asked = webdate.retryAfter(retryAfter == "" ? null : retryAfter, now) ?? 0
+  const cool = searchPacing.coolDownWindowMs(pace.refusals)
+  const wait = asked > cool ? asked : cool
+  pace.until = pace.until > now + wait ? pace.until : now + wait
+  put(key, pace)
+  return remaining(key, now)
+}
+
+function answered(key: string) {
+  let pace = held(key)
+  pace.refusals = 0
+  pace.until = 0
+  put(key, pace)
+}
+
+function turn(key: string, intervalMs: int): int uses clock {
+  const now = clock.now()
+  let pace = held(key)
+  if (pace.until > now) {
+    return pace.until - now
+  }
+  if (pace.next > now) {
+    clock.sleep(pace.next - now)
+  }
+  const after = clock.now()
+  pace = held(key)
+  if (pace.until > after) {
+    return pace.until - after
+  }
+  pace.next = after + intervalMs
+  put(key, pace)
+  return 0
+}

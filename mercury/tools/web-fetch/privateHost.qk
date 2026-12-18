@@ -1,0 +1,48 @@
+const PRIVATE_NAME_SUFFIXES = ["localhost", "local", "internal", "intranet", "private", "corp", "home", "lan", "test", "example", "invalid", "onion", "arpa", "localdomain"]
+
+function bare(hostname: string): string {
+  let host = hostname.toLowerCase()
+  if (host.startsWith("[")) {
+    host = host.slice(1)
+  }
+  if (host.endsWith("]")) {
+    host = host.slice(0, host.length - 1)
+  }
+  return host.endsWith(".") ? host.slice(0, host.length - 1) : host
+}
+
+function isIP(host: string): bool {
+  return metadataProxy.ipv4(host) != null || metadataProxy.ipv6(host) != null
+}
+
+function isPrivateReaderHost(hostname: string): bool {
+  const host = bare(hostname)
+  if (host == "" || !host.includes(".") || isIP(host)) {
+    return true
+  }
+  for (const suffix of PRIVATE_NAME_SUFFIXES) {
+    if (host == suffix || host.endsWith(`.${suffix}`)) {
+      return true
+    }
+  }
+  return false
+}
+
+function metadataHost(hostname: string): bool {
+  return metadataProxy.metadataHost(bare(hostname))
+}
+
+function metadataSafeAddresses(url: webUrl.Url) fails fetchErrors.FetchRefused {
+  const host = bare(url.hostname)
+  if (metadataHost(host)) {
+    fail fetchErrors.FetchRefused { code: 403, message: prompts.webFetchMetadataRefused(host) }
+  }
+}
+
+function metadataRefusal(raw: string): string {
+  const url = webUrl.parse(raw)
+  if (url == null) {
+    return ""
+  }
+  return metadataHost(url.hostname) ? prompts.webFetchMetadataRefused(bare(url.hostname)) : ""
+}

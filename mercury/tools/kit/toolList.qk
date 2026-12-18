@@ -28,5 +28,6 @@ const TOOLS: tool.Tool[] = [
   EditTool.TOOL,
   WriteTool.TOOL,
   NotebookEditTool.TOOL,
+  WebFetchTool.TOOL,
   video.TOOL,
 ]

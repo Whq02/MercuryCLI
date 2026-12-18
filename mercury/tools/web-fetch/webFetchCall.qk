@@ -1,0 +1,161 @@
+const BATCH_PAGE_BYTES = 38000
+const BATCH_ROW_LIMIT_BYTES = 43900
+const BATCH_ROW_SLICE_BYTES = 43700
+
+type FetchResult = { bytes: int, code: int, codeText: string, result: string, durationMs: int, url: string }
+
+type Single = { url: string, from: int, prompt: string }
+
+function redirectPhrase(status: int): string {
+  switch (status) {
+    case 301:
+      return "Moved Permanently"
+    case 308:
+      return "Permanent Redirect"
+    case 307:
+      return "Temporary Redirect"
+  }
+  return "Found"
+}
+
+function fetchSingle(input: Single, maxPageBytes: int, target: route.Target): FetchResult uses files, shell, screen, network, clock, random, secrets fails fetchErrors.FetchRefused | fetchTransport.Egress | pageBudget.PageRange {
+  const startTime = clock.now()
+  const got = fetchContent.getURLMarkdownContent(input.url)
+  const moved = got.redirect
+  if (moved != null) {
+    const phrase = redirectPhrase(moved.status)
+    const clause = prompts.webFetchRedirectClause(input.prompt == "" ? "" : json.stringify({ kind: "string", string: input.prompt }))
+    const result = prompts.webFetchRedirect(moved.originalUrl, moved.redirectUrl, moved.status, phrase, clause)
+    return { bytes: result.length, code: moved.status, codeText: phrase, result, durationMs: clock.now() - startTime, url: input.url }
+  }
+  const page = got.page
+  if (page.persistedPath != "") {
+    const kind = page.contentType.includes("application/pdf") ? "PDF" : prompts.webFetchBinaryKind(page.contentType)
+    let lines = [prompts.webFetchSource(input.url), prompts.webFetchSaved(kind, textFormat.formatFileSize(page.persistedSize), page.persistedPath)]
+    if (page.content != "") {
+      lines.push(prompts.WEB_CONTENT_NOTICE)
+      lines.push(normaliseForMatch.normaliseForMatch(page.content))
+    } else {
+      lines.push(page.notice == "" ? prompts.WEB_FETCH_TEXT_NOT_EXTRACTED : page.notice)
+    }
+    return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: lines.join("\n"), durationMs: clock.now() - startTime, url: input.url }
+  }
+  const normalized = normaliseForMatch.normaliseForMatch(page.content)
+  const slice = pageBudget.pageSlice(normalized, input.from, maxPageBytes)
+  const body = input.prompt == "" ? slice.text : fetchContent.applyPromptToMarkdown(input.prompt, slice.text, fetchContent.isPreapprovedUrl(input.url), target)
+  let head = [prompts.webFetchSource(input.url), prompts.WEB_CONTENT_NOTICE]
+  if (page.notice != "") {
+    head.push(`[${page.notice}]`)
+  }
+  head.push(slice.notice)
+  return { bytes: page.bytes, code: page.code, codeText: page.codeText, result: `${head.join("\n")}\n\n${body}`, durationMs: clock.now() - startTime, url: input.url }
+}
+
+function text(value: json.Value): string {
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function whole(value: json.Value): int {
+  return value != null && value.kind == "int" ? value.int : 0
+}
+
+function refusedRow(url: string, code: int, message: string, durationMs: int): FetchResult {
+  return { bytes: 0, code, codeText: prompts.WEB_FETCH_NOT_FETCHED, result: `${prompts.webFetchSource(url)}\n${message}`, durationMs, url }
+}
+
+function shaped(r: FetchResult): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("bytes", { kind: "int", int: r.bytes })
+  out.set("code", { kind: "int", int: r.code })
+  out.set("codeText", { kind: "string", string: r.codeText })
+  out.set("result", { kind: "string", string: r.result })
+  out.set("durationMs", { kind: "int", int: r.durationMs })
+  out.set("url", { kind: "string", string: r.url })
+  return { kind: "map", map: out }
+}
+
+function answered(use: tool.Use, r: FetchResult, rows: FetchResult[]): dialog.Part {
+  let output = shaped(r)
+  if (rows.length > 0 && output != null && output.kind == "map") {
+    let list: json.Value[] = []
+    for (const row of rows) {
+      list.push(shaped(row))
+    }
+    output.map.set("results", { kind: "list", list })
+  }
+  return { ...dialog.result(use.id, r.result, false), toolUseResult: output }
+}
+
+function webFetchCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const args = given != null && given.kind == "map" ? given.map : new Map()
+  const single = args.get("url")
+  const many = args.get("urls")
+  if ((single == null) == (many == null)) {
+    fail tools.Refused { why: prompts.toolErrorIssues(WebFetchTool.WEB_FETCH_TOOL_NAME, [prompts.WEB_FETCH_URL_OR_URLS]) }
+  }
+  const from = whole(args.get("from"))
+  const prompt = text(args.get("prompt"))
+  const callStart = clock.now()
+  try {
+    if (single != null) {
+      const url = text(single)
+      const refusal = privateHost.metadataRefusal(url)
+      if (refusal != "") {
+        fail tools.Refused { why: refusal }
+      }
+      try {
+        return answered(use, fetchSingle({ url, from, prompt }, 0, use.target), [])
+      } catch (e: fetchErrors.FetchRefused) {
+        return answered(use, refusedRow(url, e.code, e.message, clock.now() - callStart), [])
+      }
+    }
+    let rows: FetchResult[] = []
+    let items: json.Value[] = []
+    if (many != null && many.kind == "list") {
+      items = many.list
+    }
+    for (const item of items) {
+      const url = text(item)
+      const refusal = privateHost.metadataRefusal(url)
+      if (refusal != "") {
+        rows.push(refusedRow(url, 0, refusal, 0))
+        continue
+      }
+      let row = refusedRow(url, 0, "", 0)
+      try {
+        row = fetchSingle({ url, from, prompt }, BATCH_PAGE_BYTES, use.target)
+      } catch (e: fetchErrors.FetchRefused) {
+        row = refusedRow(url, e.code, e.message, clock.now() - callStart)
+      } catch (e: fetchTransport.Egress) {
+        row = refusedRow(url, 0, e.message, clock.now() - callStart)
+      } catch (e: pageBudget.PageRange) {
+        row = refusedRow(url, 0, e.message, clock.now() - callStart)
+      }
+      if (row.result.length > BATCH_ROW_LIMIT_BYTES) {
+        try {
+          row = { ...row, result: `${pageBudget.pageSlice(row.result, 0, BATCH_ROW_SLICE_BYTES).text}\n${prompts.WEB_FETCH_BATCH_TRUNCATION_LINE}` }
+        } catch (e: pageBudget.PageRange) {
+        }
+      }
+      rows.push(row)
+    }
+    let summary = rows[0]
+    for (const row of rows) {
+      if (row.code < 200 || row.code >= 300) {
+        summary = row
+        break
+      }
+    }
+    let bytes = 0
+    let results: string[] = []
+    for (const row of rows) {
+      bytes += row.bytes
+      results.push(row.result)
+    }
+    return answered(use, { bytes, code: summary.code, codeText: summary.codeText, result: results.join("\n\n"), durationMs: clock.now() - callStart, url: summary.url }, rows)
+  } catch (e: fetchTransport.Egress) {
+    fail tools.Refused { why: e.message }
+  } catch (e: pageBudget.PageRange) {
+    fail tools.Refused { why: e.message }
+  }
+}

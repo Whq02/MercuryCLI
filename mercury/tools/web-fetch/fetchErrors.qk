@@ -1,0 +1,21 @@
+failure FetchRefused { code: int, message: string }
+
+function networkFailureClass(fault: string): string {
+  switch (fault) {
+    case "timeout":
+      return "timeout (ETIMEDOUT)"
+    case "closed":
+      return "connection reset (ECONNRESET)"
+    case "untrusted":
+      return "TLS failure (ERR_TLS_CERT_ALTNAME_INVALID)"
+  }
+  return "network failure (unknown)"
+}
+
+function egress(domain: string): string {
+  let out: Map<string, json.Value> = new Map()
+  out.set("error_type", { kind: "string", string: "EGRESS_BLOCKED" })
+  out.set("domain", { kind: "string", string: domain })
+  out.set("message", { kind: "string", string: prompts.webFetchEgressBlocked(domain) })
+  return json.stringify({ kind: "map", map: out })
+}
