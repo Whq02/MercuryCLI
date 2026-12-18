@@ -267,7 +267,7 @@ function lineageRow(entries: ledger.Entry[], sessionId: string, zone: localtime.
     id: "lineage",
     section: "lineage",
     count: `session ${ordinal} \u{b7} ${previous.length} before`,
-    newest: humanStampMs(zone, last.endedAt ?? last.startedAt),
+    newest: humanStamp(zone, last.endedAt ?? last.startedAt),
     state: last.handoff != null ? "noted" : "no note",
     detail: `${plurals(previous.length, "session")} before this one \u{b7} ${lastNoted != null ? `last note from session ${lastNoted.ordinal}` : "no note left yet"}`,
     action: "open the sessions"
@@ -393,8 +393,8 @@ function lineageRows(entries: ledger.Entry[], sessionId: string, zone: localtime
       cells: [
         current ? `${entry.ordinal} (this)` : String(entry.ordinal),
         engines.length > 0 ? engines.join(", ") : NO_DATE,
-        humanStampMs(zone, entry.startedAt),
-        ended == null ? (current ? "open" : "unclosed") : humanStampMs(zone, ended),
+        humanStamp(zone, entry.startedAt),
+        ended == null ? (current ? "open" : "unclosed") : humanStamp(zone, ended),
         entry.handoff == null ? "no" : "yes"
       ]
     }

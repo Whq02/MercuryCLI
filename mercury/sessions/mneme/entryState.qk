@@ -1,4 +1,4 @@
-type Note = { text: string, session: int, at: int }
+type Note = { text: string, session: int, at: string }
 
 type ProjectState = { branch: string | null, files: string[], note: Note | null, at: int }
 

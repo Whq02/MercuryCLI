@@ -48,8 +48,8 @@ function noteCandidate(entry: ledger.Entry, zone: localtime.Zone): StartCandidat
   if (handoff == null) {
     return null
   }
-  const block = `${EARLIER_NOTE_HEADING} (session ${entry.ordinal}, ${entryPage.stampLocal(zone, handoff.at)})\n${memoryEvidence.gradeLines(handoff.text, prompts.memoryHandoffGrade())}`
-  return { lookup: { id: `note:${entry.ordinal}`, text: handoff.text, signature: "", slug: "lineage", dir: "", seq: -1, pending: false, time: mnemeFootnotes.iso(handoff.at), pinned: false, kind: "handoff", useCount: 0 }, block, chars: block.length + 1 }
+  const block = `${EARLIER_NOTE_HEADING} (session ${entry.ordinal}, ${entryPage.stampLocalIso(zone, handoff.at)})\n${memoryEvidence.gradeLines(handoff.text, prompts.memoryHandoffGrade())}`
+  return { lookup: { id: `note:${entry.ordinal}`, text: handoff.text, signature: "", slug: "lineage", dir: "", seq: -1, pending: false, time: handoff.at, pinned: false, kind: "handoff", useCount: 0 }, block, chars: block.length + 1 }
 }
 
 function pinnedNow(dirs: string[]): PinnedNow uses files {

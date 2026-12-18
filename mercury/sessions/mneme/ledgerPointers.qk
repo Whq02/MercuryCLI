@@ -49,15 +49,15 @@ function patternHits(query: string, text: string): bool {
 }
 
 function sessionText(s: ledger.Entry): string {
-  return [`session ${s.ordinal}`, s.sessionId].concat(s.engines.map(e => e.model), [s.outcome ?? ""]).join(" ")
+  return [`session ${s.ordinal}`, s.sessionId].concat(s.engines.map(e => e.model), [s.outcome ?? ""], s.files, s.rulings, s.retained, s.corrected).join(" ")
 }
 
 function ledgerPointer(s: ledger.Entry, count: int, kind: string, words: string[]): MemoryPointer {
   const handoff = s.handoff
   const ended = s.endedAt == null ? "still open" : handoff == null ? "no note left" : "note left"
   const handoffAt = handoff == null ? s.startedAt : handoff.at
-  const title = kind == "handoff" && handoff != null ? `handoff of session ${s.ordinal} of ${count} \u{b7} ${day(mnemeFootnotes.iso(handoff.at))} \u{b7} ${wordCount(handoff.text)} words \u{b7} ${matchesLine(words)}` : `session ${s.ordinal} of ${count} \u{b7} ${day(mnemeFootnotes.iso(s.startedAt))} \u{b7} ${ended} \u{b7} ${matchesLine(words)}`
-  return { id: `ledger:${s.ordinal}`, title, kind, footnotes: { session: s.ordinal }, source: { kind: "ledger", source: s.sessionId, time: mnemeFootnotes.iso(kind == "handoff" ? handoffAt : s.startedAt), page: "", heading: "", grade: "", library: "" }, status: "current" }
+  const title = kind == "handoff" && handoff != null ? `handoff of session ${s.ordinal} of ${count} \u{b7} ${day(handoff.at)} \u{b7} ${wordCount(handoff.text)} words \u{b7} ${matchesLine(words)}` : `session ${s.ordinal} of ${count} \u{b7} ${day(s.startedAt)} \u{b7} ${ended} \u{b7} ${matchesLine(words)}`
+  return { id: `ledger:${s.ordinal}`, title, kind, footnotes: { session: s.ordinal }, source: { kind: "ledger", source: s.sessionId, time: kind == "handoff" ? handoffAt : s.startedAt, page: "", heading: "", grade: "", library: "" }, status: "current" }
 }
 
 function ledgerPointers(query: string, sessions: ledger.Entry[], limit: int): MemoryPointer[] {

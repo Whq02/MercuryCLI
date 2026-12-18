@@ -1,22 +1,97 @@
-const REQUEST_KEPT_BYTES = 800
-const STALE_LINES_KEPT = 32
+type Engine = { model: string, at: string }
 
-type Engine = { model: string, at: int }
-
-type Handoff = { text: string, at: int, workedAfter: bool }
+type Handoff = { text: string, at: string, workedAfter?: bool }
 
 type Entry = {
   ordinal: int,
   sessionId: string,
-  startedAt: int,
-  endedAt: int | null,
-  askedAt: int | null,
+  startedAt: string,
+  endedAt: string | null,
+  askedAt?: string | null,
   engines: Engine[],
+  rulings: string[],
+  retained: string[],
+  corrected: string[],
+  files: string[],
   outcome: string | null,
-  ending: string | null,
-  title: string | null,
-  request: string | null,
-  handoff: Handoff | null
+  handoff: Handoff | null,
+  pid?: int,
+  pidAt?: string
+}
+
+const LEDGER_FILES_CAP = 300
+const HANDOFF_TEXT_CAP = 8000
+const INTERRUPTED_OUTCOME = "interrupted"
+
+function ledgerClock(now: int): string {
+  return dates.format(now) ?? "1970-01-01T00:00:00.000Z"
+}
+
+function strings(v: json.Value): string[] {
+  let out: string[] = []
+  if (v == null || v.kind != "list") {
+    return out
+  }
+  for (const item of v.list) {
+    if (item == null || item.kind != "string") {
+      return []
+    }
+    out.push(item)
+  }
+  return out
+}
+
+function asEntry(raw: json.Value): Entry | null {
+  const row = entryCodec.object(raw)
+  if (row == null) {
+    return null
+  }
+  const ordinal = row.get("ordinal")
+  const sessionId = entryCodec.str(row.get("sessionId"))
+  const startedAt = row.get("startedAt")
+  const engineRows = row.get("engines")
+  if (ordinal == null || ordinal.kind != "int" || ordinal < 1 || sessionId == "" || startedAt == null || startedAt.kind != "string" || engineRows == null || engineRows.kind != "list") {
+    return null
+  }
+  let engines: Engine[] = []
+  for (const each of engineRows.list) {
+    const model = wirecore.at(each, "model")
+    const at = wirecore.at(each, "at")
+    if (model == null || model.kind != "string" || at == null || at.kind != "string") {
+      return null
+    }
+    engines.push({ model, at })
+  }
+  let handoff: Handoff | null = null
+  const given = row.get("handoff")
+  if (given != null) {
+    const text = wirecore.at(given, "text")
+    const at = wirecore.at(given, "at")
+    if (text == null || text.kind != "string" || at == null || at.kind != "string") {
+      return null
+    }
+    handoff = entryCodec.yes(wirecore.at(given, "workedAfter")) ? { text, at, workedAfter: true } : { text, at }
+  }
+  const ended = row.get("endedAt")
+  const outcome = row.get("outcome")
+  let entry: Entry = { ordinal, sessionId, startedAt, endedAt: ended != null && ended.kind == "string" ? ended : null, engines, rulings: strings(row.get("rulings")), retained: strings(row.get("retained")), corrected: strings(row.get("corrected")), files: strings(row.get("files")), outcome: outcome != null && outcome.kind == "string" ? outcome : null, handoff }
+  if (row.has("askedAt")) {
+    const asked = row.get("askedAt")
+    if (asked == null) {
+      entry.askedAt = null
+    } else if (asked.kind == "string") {
+      entry.askedAt = asked
+    }
+  }
+  const pid = row.get("pid")
+  if (pid != null && pid.kind == "int" && pid > 0) {
+    entry.pid = pid
+  }
+  const pidAt = row.get("pidAt")
+  if (pidAt != null && pidAt.kind == "string") {
+    entry.pidAt = pidAt
+  }
+  return entry
 }
 
 function readLedger(path: string): Entry[] uses files {
@@ -25,21 +100,21 @@ function readLedger(path: string): Entry[] uses files {
   }
   let order: string[] = []
   let found: Map<string, Entry> = new Map()
-  let read = 0
   for (const line of text.split("\n")) {
     if (line.trim() == "") {
       continue
     }
-    read += 1
-    const entry: Entry = json.parse(line) catch {
+    const parsed = json.parse(line) catch {
       continue
     }
-    if (entry.ordinal < 1 || entry.sessionId == "") {
+    const entry = asEntry(parsed)
+    if (entry == null) {
       continue
     }
-    if (!found.has(entry.sessionId)) {
-      order.push(entry.sessionId)
+    if (found.has(entry.sessionId)) {
+      order = order.filter(id => id != entry.sessionId)
     }
+    order.push(entry.sessionId)
     found.set(entry.sessionId, entry)
   }
   let entries: Entry[] = []
@@ -49,13 +124,7 @@ function readLedger(path: string): Entry[] uses files {
       entries.push(entry)
     }
   }
-  if (read > entries.length * 2 + STALE_LINES_KEPT) {
-    try {
-      files.write(path, entries.map(entry => `${json.stringify(entry)}\n`).join(""))
-    } catch (e: NotFound | Denied) {
-      return entries
-    }
-  }
+  entries.sort((a, b) => a.ordinal - b.ordinal)
   return entries
 }
 
@@ -83,65 +152,119 @@ function ensured(folder: string) uses files {
 
 function appendLine(path: string, entry: Entry): bool uses files {
   ensured(paths.dirname(gitRoot.style(), path))
+  const size = files.stat(path) catch {
+    return writeLine(path, "", entry)
+  }
+  if (size.size == 0) {
+    return writeLine(path, "", entry)
+  }
+  const last = files.part(path, size.size - 1, 1) catch {
+    return writeLine(path, "", entry)
+  }
+  return writeLine(path, last != "" && last != "\n" ? "\n" : "", entry)
+}
+
+function writeLine(path: string, separator: string, entry: Entry): bool uses files {
   try {
-    files.append(path, `${json.stringify(entry)}\n`)
+    files.append(path, `${separator}${json.stringify(entry)}\n`)
     return true
   } catch (e: NotFound | Denied) {
     return false
   }
 }
 
-function openEntry(path: string, sessionId: string, model: string, asked: bool, now: int): bool uses files {
+function openEntry(path: string, sessionId: string, model: string, now: string): Entry | null uses files {
   const entries = readLedger(path)
   const existing = ledgerEntryOf(entries, sessionId)
-  if (existing == null) {
-    return appendLine(path, { ordinal: entries.length + 1, sessionId, startedAt: now, endedAt: null, askedAt: asked ? now : null, engines: [{ model, at: now }], outcome: null, ending: null, title: null, request: null, handoff: null })
+  let entry: Entry = { ordinal: entries.length + 1, sessionId, startedAt: now, endedAt: null, askedAt: null, engines: [{ model, at: now }], rulings: [], retained: [], corrected: [], files: [], outcome: null, handoff: null }
+  if (existing != null) {
+    const same = existing.engines.length > 0 && existing.engines[existing.engines.length - 1].model == model
+    entry = { ...existing, endedAt: null, outcome: null, engines: same ? existing.engines : existing.engines.concat([{ model, at: now }]) }
   }
-  const same = existing.engines.length > 0 && existing.engines[existing.engines.length - 1].model == model
-  return appendLine(path, { ...existing, endedAt: null, outcome: null, askedAt: existing.askedAt == null && asked ? now : existing.askedAt, engines: same ? existing.engines : [...existing.engines, { model, at: now }] })
+  return appendLine(path, entry) ? entry : null
 }
 
-function recordAsked(path: string, sessionId: string, now: int): bool uses files {
+function updated(path: string, sessionId: string, next: Entry | null): Entry | null uses files {
+  if (next == null) {
+    return ledgerEntryOf(readLedger(path), sessionId)
+  }
+  return appendLine(path, next) ? next : ledgerEntryOf(readLedger(path), sessionId)
+}
+
+function recordEngine(path: string, sessionId: string, model: string, now: string): Entry | null uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  if (entry == null || (entry.engines.length > 0 && entry.engines[entry.engines.length - 1].model == model)) {
+    return entry
+  }
+  return updated(path, sessionId, { ...entry, engines: entry.engines.concat([{ model, at: now }]) })
+}
+
+function recordRuling(path: string, sessionId: string, rulingId: string): Entry | null uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  if (entry == null || entry.rulings.includes(rulingId)) {
+    return entry
+  }
+  return updated(path, sessionId, { ...entry, rulings: entry.rulings.concat([rulingId]) })
+}
+
+function recordFact(path: string, sessionId: string, factId: string, kind: "retained" | "corrected"): Entry | null uses files {
   const entry = ledgerEntryOf(readLedger(path), sessionId)
   if (entry == null) {
-    return false
+    return null
   }
+  if (kind == "retained") {
+    return entry.retained.includes(factId) ? entry : updated(path, sessionId, { ...entry, retained: entry.retained.concat([factId]) })
+  }
+  return entry.corrected.includes(factId) ? entry : updated(path, sessionId, { ...entry, corrected: entry.corrected.concat([factId]) })
+}
+
+function recordFile(path: string, sessionId: string, file: string): Entry | null uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  if (entry == null || entry.files.includes(file) || entry.files.length >= LEDGER_FILES_CAP) {
+    return entry
+  }
+  return updated(path, sessionId, { ...entry, files: entry.files.concat([file]) })
+}
+
+function recordAsked(path: string, sessionId: string, now: string): Entry | null uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
+  if (entry == null) {
+    return null
+  }
+  const first = entry.askedAt == null
   const handoff = entry.handoff
-  let next = entry
-  if (handoff != null && !handoff.workedAfter) {
-    next = { ...next, handoff: { text: handoff.text, at: handoff.at, workedAfter: true } }
-  } else if (entry.askedAt != null) {
-    return true
+  const afterItsNote = handoff != null && !(handoff.workedAfter ?? false)
+  if (!first && !afterItsNote) {
+    return entry
   }
-  if (entry.askedAt == null) {
+  let next = entry
+  if (first) {
     next = { ...next, askedAt: now }
   }
-  return appendLine(path, next)
+  if (handoff != null && afterItsNote) {
+    next = { ...next, handoff: { text: handoff.text, at: handoff.at, workedAfter: true } }
+  }
+  return updated(path, sessionId, next)
 }
 
-function recordHandoff(path: string, sessionId: string, text: string, now: int): bool uses files {
+function clipHandoff(text: string): string {
+  return text.length > HANDOFF_TEXT_CAP ? text.slice(0, utf8.start(text, HANDOFF_TEXT_CAP)) : text
+}
+
+function recordHandoff(path: string, sessionId: string, text: string, now: string): Entry | null uses files {
   const entry = ledgerEntryOf(readLedger(path), sessionId)
   if (entry == null || text.trim() == "") {
-    return false
+    return entry
   }
-  if (!appendLine(path, { ...entry, handoff: { text, at: now, workedAfter: false } })) {
-    return false
-  }
-  const kept = ledgerEntryOf(readLedger(path), sessionId)
-  if (kept == null) {
-    return false
-  }
-  const handoff = kept.handoff
-  return handoff != null && handoff.text == text
+  return updated(path, sessionId, { ...entry, handoff: { text: clipHandoff(text), at: now } })
 }
 
-function closeEntry(path: string, sessionId: string, outcome: string, ending: string | null, title: string, request: string | null, now: int): bool uses files {
+function closeEntry(path: string, sessionId: string, outcome: string, handoff: string, now: string): Entry | null uses files {
   const entry = ledgerEntryOf(readLedger(path), sessionId)
   if (entry == null) {
-    return false
+    return null
   }
-  const asked = request == null ? entry.request : request.length > REQUEST_KEPT_BYTES ? request.slice(0, utf8.start(request, REQUEST_KEPT_BYTES)) : request
-  return appendLine(path, { ...entry, endedAt: now, outcome, ending: ending ?? entry.ending, title: title == "" ? entry.title : title, request: asked })
+  return updated(path, sessionId, { ...entry, endedAt: now, outcome, handoff: handoff.trim() != "" ? { text: clipHandoff(handoff), at: now } : entry.handoff })
 }
 
 function lastThatAsked(entries: Entry[], sessionId: string): Entry | null {
@@ -160,7 +283,7 @@ function noteGivenBy(last: Entry | null): Handoff | null {
     return null
   }
   const handoff = last.handoff
-  return handoff != null && !handoff.workedAfter ? handoff : null
+  return handoff != null && !(handoff.workedAfter ?? false) ? handoff : null
 }
 
 function previousNote(entries: Entry[], sessionId: string): string | null {
