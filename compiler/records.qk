@@ -139,8 +139,12 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   let whole = file ? typekey.id(t, b, t.nodes[receiver].text) : expressions.receiver(t, b, s, receiver, optional)
   const said = nulls.declared(t, receiver)
   if (optional && t.nulls[whole] != whole && t.nulls[said] != said) {
-    diag.reject(t, b, id, `write .${name} here: ${t.types[whole]} is never null`)
-    return 0
+    if (expressions.reach(t, receiver, whole)) {
+      whole = t.nulls[whole]
+    } else {
+      t.nodes[id].tag = tag.MEMBER
+      optional = false
+    }
   }
   if (name == "chunks" && t.types[typekey.base(t, whole)] == "network.Stream") {
     name = "body"

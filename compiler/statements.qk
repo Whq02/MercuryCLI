@@ -296,8 +296,14 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     const takes = op == "+=" ? "an int, a float or a string" : arithmetic ? "an int or a float" : "an int"
     diag.reject(t, b, id, `use ${op} on ${takes}, not ${t.types[operand]}${fix}`)
   }
-  const value = t.nodes[id].kids[1]
-  expressions.infer(t, b, s, value, operand)
+  let value = t.nodes[id].kids[1]
+  const given = expressions.infer(t, b, s, value, op == "+=" && operand == typekey.STRING ? 0 : operand)
+  if (op == "+=" && operand == typekey.STRING && typekey.scalar(given)) {
+    value = expressions.text(t, value)
+    t.nodes[id].kids = [destination, value]
+  } else if (op == "+=" && operand == typekey.STRING) {
+    expressions.fit(t, b, value, given, operand)
+  }
   if (op == "/=" && !real) {
     expressions.dividing(t, b, value)
   }

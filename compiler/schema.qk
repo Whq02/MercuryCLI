@@ -130,7 +130,8 @@ type Scope = {
   top: int,
   narrow: Map<int, int>,
   loops: int,
-  switches: int
+  switches: int,
+  lifts: int[]
 }
 
 type Shape = { id: int, keys: int[], heap: bool[] }
@@ -151,6 +152,7 @@ type Piece = {
   handler: int,
   exits: Exit[],
   given: int[],
+  lifts: int[],
   lends: int[],
   locals: dwarfvalues.Local[]
 }

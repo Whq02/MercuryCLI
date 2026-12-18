@@ -130,6 +130,10 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       actual = expected
     case tag.OPTIONAL_MEMBER:
       actual = records.member(t, b, s, id, true)
+    case tag.LIFT:
+      actual = lifted(t, b, s, id)
+    case tag.HOLE:
+      actual = s.lifts.length == 0 ? 0 : s.lifts[s.lifts.length - 1]
     case tag.ARROW:
       const start = needs.begin(b, id)
       actual = closures.infer(t, b, s, id, expected)
@@ -144,6 +148,54 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     fit(t, b, id, actual, expected)
   }
   return actual
+}
+
+function lifted(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  const given = infer(t, b, s, t.nodes[id].kids[0], 0)
+  const whole = reach(t, t.nodes[id].kids[0], given) ? t.nulls[given] : given
+  s.lifts.push(typekey.base(t, whole))
+  const ty = infer(t, b, s, t.nodes[id].kids[1], 0)
+  s.lifts.pop()
+  if (t.forms[whole] != typekey.OPTIONAL) {
+    t.nodes[id].target = builtin.SURE
+    return ty
+  }
+  return ty == 0 || ty == typekey.VOID || ty == typekey.NONE ? ty : t.nulls[ty]
+}
+
+function reach(mut t: schema.Tree, id: int, ty: int): bool {
+  const held = t.nodes[id].tag == tag.INDEX && t.nodes[id].ref < 0 && t.nodes[id].target == "" ? t.nodes[t.nodes[id].kids[0]].ty : 0
+  if (held != typekey.STRING && t.forms[held] != typekey.LIST || t.forms[ty] == typekey.OPTIONAL) {
+    return false
+  }
+  t.nodes[id].target = builtin.AT
+  t.nodes[id].ty = t.plains[t.nulls[ty]]
+  return true
+}
+
+function text(mut t: schema.Tree, id: int): int {
+  const tok = t.nodes[id].tok
+  const call = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.NAME, "String", tok, t.emptyKids), id])
+  t.nodes[call].target = builtin.STRING
+  t.nodes[call].ty = typekey.STRING
+  return call
+}
+
+function alike(t: schema.Tree, b: schema.Table, actual: int, want: int): bool {
+  if (actual == want || want == typekey.STRING && t.plains[actual] == typekey.STRING) {
+    return true
+  }
+  const kind = t.forms[actual]
+  if (kind != t.forms[want]) {
+    return false
+  }
+  if (kind == typekey.OPTIONAL || kind == typekey.LIST) {
+    return alike(t, b, t.inner[actual], t.inner[want])
+  }
+  if (kind == typekey.MAP) {
+    return typekey.key(t, actual) == typekey.key(t, want) && alike(t, b, typekey.value(t, actual), typekey.value(t, want))
+  }
+  return typekey.labels(t, b, actual).length > 0 && typekey.within(t, b, actual, want)
 }
 
 function nullable(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expected: int): bool {
@@ -237,6 +289,9 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
     if (covered) {
       return true
     }
+  }
+  if (alike(t, b, actual, expected) || t.forms[actual] != typekey.OPTIONAL && alike(t, b, actual, want)) {
+    return true
   }
   if (b.error == "") {
     b.misfit = id
@@ -488,8 +543,14 @@ function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     t.nodes[left].ty = whole
     ast.convert(t, left, 0)
   }
+  if (t.forms[whole] != typekey.OPTIONAL && whole != 0 && whole != typekey.NONE && whole != typekey.VOID) {
+    if (!reach(t, left, whole)) {
+      fit(t, b, left, whole, t.nulls[whole])
+    }
+    whole = t.nulls[whole]
+  }
   if (t.forms[whole] != typekey.OPTIONAL) {
-    diag.reject(t, b, id, `put a value that may be null before ??, not ${t.types[whole]}${t.nodes[left].tag == tag.INDEX && t.forms[t.nodes[t.nodes[left].kids[0]].ty] == typekey.LIST ? ": an index out of range stops the program, so write xs.at(i) ?? fallback" : ""}`)
+    diag.reject(t, b, id, `put a value that may be null before ??, not ${t.types[whole]}`)
     return 0
   }
   const ty = expected == whole ? whole : typekey.base(t, whole)
@@ -514,13 +575,22 @@ function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const right = t.nodes[id].kids[1]
   const op = t.nodes[id].text
   if (joins && t.plains[actual] == typekey.STRING) {
-    infer(t, b, s, right, typekey.STRING)
+    const joined = infer(t, b, s, right, 0)
+    if (op == "+" && typekey.scalar(joined)) {
+      t.nodes[id].kids = [left, text(t, right)]
+    } else {
+      fit(t, b, right, joined, typekey.STRING)
+    }
     if (op != "+" && before == b.wrote) {
       operands(t, id)
     }
     return typekey.STRING
   }
   const other = infer(t, b, s, right, 0)
+  if (op == "+" && typekey.scalar(actual) && t.plains[other] == typekey.STRING) {
+    t.nodes[id].kids = [text(t, left), right]
+    return typekey.STRING
+  }
   const real = (actual == typekey.FLOAT || other == typekey.FLOAT) && (joins || op == "-" || op == "*" || op == "/")
   const ty = real ? typekey.FLOAT : typekey.INT
   if (op == "/" && ty == typekey.INT) {

@@ -31,7 +31,7 @@ function made(t: schema.Tree, id: int): bool {
     case tag.OPTIONAL_MEMBER:
       return t.nodes[id].target != "" || ref >= 0 && typekey.scalar(t.nodes[ref].ty)
     case tag.INDEX:
-      return t.nodes[id].ref < 0 && (t.nodes[t.nodes[id].kids[0]].ty == typekey.STRING || t.nodes[id].target == builtin.GET && typekey.scalar(typekey.value(t, t.nodes[t.nodes[id].kids[0]].ty)))
+      return t.nodes[id].ref < 0 && (t.nodes[t.nodes[id].kids[0]].ty == typekey.STRING || t.nodes[id].target == builtin.GET && typekey.scalar(typekey.value(t, t.nodes[t.nodes[id].kids[0]].ty)) || t.nodes[id].target == builtin.AT && typekey.scalar(typekey.element(t, t.nodes[t.nodes[id].kids[0]].ty)))
     case tag.CALL:
       return called(t, id)
     case tag.BINARY:
@@ -41,6 +41,10 @@ function made(t: schema.Tree, id: int): bool {
       return true
     case tag.TERNARY:
       return owned(t, t.nodes[id].kids[1]) || owned(t, t.nodes[id].kids[2])
+    case tag.LIFT:
+      return t.nodes[id].target != builtin.SURE && typekey.scalar(t.nodes[t.nodes[id].kids[1]].ty) || owned(t, t.nodes[id].kids[1])
+    case tag.HOLE:
+      return false
     case tag.MATCH:
       for (const arm of arms(t, id)) {
         if (owned(t, arm)) {

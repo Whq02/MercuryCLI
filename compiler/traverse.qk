@@ -151,6 +151,44 @@ function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.here(p, done)
 }
 
+function within(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const receiver = t.nodes[id].kids[0]
+  const offset = t.nodes[id].kids[1]
+  const list = ilist.temp(p)
+  const index = ilist.temp(p)
+  const outside = ilist.label(p)
+  const done = ilist.label(p)
+  emitexpr.value(t, b, p, receiver)
+  if (emitcall.root(t, b, receiver) < 0 && emitcall.writes(t, b, offset, -1)) {
+    emitexpr.hold(t, p, receiver)
+  }
+  ilist.save(p, list)
+  emitexpr.value(t, b, p, offset)
+  copies.keep(p, index)
+  copies.apply(p, ">=", 0)
+  ilist.zero(p, outside)
+  ilist.load(p, index)
+  length(p, list)
+  ilist.binary(p, "<")
+  ilist.zero(p, outside)
+  if (t.nodes[receiver].ty == typekey.STRING) {
+    ilist.heap(p)
+    ilist.load(p, list)
+    ilist.load(p, index)
+    ilist.call(p, "rt_search.at", 3)
+  } else {
+    item(p, list, index)
+    ilist.read(p)
+    if (typekey.scalar(typekey.element(t, t.nodes[receiver].ty))) {
+      emitexpr.box(p)
+    }
+  }
+  ilist.jump(p, done)
+  ilist.here(p, outside)
+  ilist.number(p, 0)
+  ilist.here(p, done)
+}
+
 function reverse(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const receiver = emitbuiltin.receiver(t, id)
   const list = ilist.temp(p)

@@ -1,5 +1,5 @@
 function empty(t: schema.Tree, id: int, file: int): schema.Scope {
-  return { module: t.files[file].name, unit: file, root: id, fn: id, top: 0, narrow: new Map(), loops: 0, switches: 0 }
+  return { module: t.files[file].name, unit: file, root: id, fn: id, top: 0, narrow: new Map(), loops: 0, switches: 0, lifts: [] }
 }
 
 function begin(mut t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
