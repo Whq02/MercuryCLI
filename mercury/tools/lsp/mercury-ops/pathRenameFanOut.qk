@@ -1,0 +1,313 @@
+const FILE_SCAN_CAP = 2000
+
+type FanOut = { ok: bool, files: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, notes: string[], reason: string }
+
+type Issue = { path: string, message: string }
+
+type Scan = { scanned: int, extensions: string[] }
+
+function lspRangesIntersect(a: workspaceEditApply.Range, b: workspaceEditApply.Range): bool {
+  const startBeforeEnd = a.start.line - b.end.line != 0 ? a.start.line - b.end.line : a.start.character - b.end.character
+  const otherBeforeEnd = b.start.line - a.end.line != 0 ? b.start.line - a.end.line : b.start.character - a.end.character
+  return startBeforeEnd < 0 && otherBeforeEnd < 0
+}
+
+function addAll(w: lspServerManager.World, mut out: string[], servers: int[]) {
+  for (const i of servers) {
+    if (!out.includes(w.servers[i].name)) {
+      out.push(w.servers[i].name)
+    }
+  }
+}
+
+function scanExtensions(mut scan: Scan, dir: string) uses files {
+  if (scan.scanned >= FILE_SCAN_CAP) {
+    return
+  }
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(dir)
+  } catch (e: FileError) {
+    return
+  }
+  const system = filesPath.style()
+  for (const entry of entries) {
+    if (scan.scanned >= FILE_SCAN_CAP) {
+      return
+    }
+    if (entry.kind == "folder") {
+      if (workspaceDiagnostics.IGNORED_WALK_DIRS.includes(entry.name)) {
+        continue
+      }
+      scanExtensions(scan, paths.join(system, dir, entry.name))
+    } else {
+      scan.scanned += 1
+      const ext = paths.extname(system, entry.name).toLowerCase()
+      if (ext != "" && !scan.extensions.includes(ext)) {
+        scan.extensions.push(ext)
+      }
+    }
+  }
+}
+
+function pathRenameClaimants(w: lspServerManager.World, oldPath: string, newPath: string, isDirectory: bool): string[] uses files {
+  let out: string[] = []
+  if (!isDirectory) {
+    addAll(w, out, lspServerManager.getServersForFile(w, oldPath))
+    addAll(w, out, lspServerManager.getServersForFile(w, newPath))
+    return out
+  }
+  let scan: Scan = { scanned: 0, extensions: [] }
+  scanExtensions(scan, oldPath)
+  for (const ext of scan.extensions) {
+    addAll(w, out, lspServerManager.getServersForFile(w, `${oldPath}/probe${ext}`))
+  }
+  return out
+}
+
+function coalesceWorkspaceEdits(names: string[], perServer: workspaceEditApply.FileEdits[][]): FanOut uses files {
+  let order: string[] = []
+  let byUri: Map<string, workspaceEditApply.TextEdit[]> = new Map()
+  let owners: Map<string, string[]> = new Map()
+  let overlapNotes: string[] = []
+  for (let k = 0; k < perServer.length; k += 1) {
+    const server = names[k]
+    for (const file of perServer[k]) {
+      if (!byUri.has(file.uri)) {
+        order.push(file.uri)
+      }
+      let edits = byUri.get(file.uri) ?? []
+      let owned = owners.get(file.uri) ?? []
+      let dropped = 0
+      for (const edit of file.edits) {
+        let overlaps = false
+        for (const existing of edits) {
+          overlaps = overlaps || lspRangesIntersect(existing.range, edit.range)
+        }
+        if (overlaps) {
+          dropped += 1
+          continue
+        }
+        edits.push(edit)
+      }
+      if (dropped > 0) {
+        const slash = file.uri.lastIndexOf("/")
+        const tail = file.uri.slice(slash + 1)
+        overlapNotes.push(prompts.lspOverlapYielded(server, dropped, tail != "" ? tail : file.uri, owned.length > 0 ? owned.join("+") : prompts.LSP_PRIOR_CLAIMANT))
+      }
+      if (file.edits.length > dropped) {
+        owned.push(server)
+      }
+      byUri.set(file.uri, edits)
+      owners.set(file.uri, owned)
+    }
+  }
+  let merged: workspaceEditApply.FileEdits[] = []
+  for (const uri of order) {
+    const edits = byUri.get(uri) ?? []
+    if (edits.length > 0) {
+      merged.push({ uri, edits, create: false })
+    }
+  }
+  return { ok: true, files: merged, snapshots: new Map(), notes: overlapNotes, reason: "" }
+}
+
+function received(v: json.Value): string {
+  if (v == null) {
+    return "null"
+  }
+  if (v.kind == "list") {
+    return "array"
+  }
+  if (v.kind == "map") {
+    return "object"
+  }
+  if (v.kind == "int" || v.kind == "decimal") {
+    return "number"
+  }
+  return v.kind == "bool" ? "boolean" : "string"
+}
+
+function expected(path: string, want: string, v: json.Value): Issue {
+  return { path, message: prompts.lspZodExpected(want, received(v)) }
+}
+
+function at(path: string, key: string): string {
+  return path == "" ? key : `${path}.${key}`
+}
+
+function positionIssue(path: string, v: json.Value): Issue | null {
+  if (v == null || v.kind != "map") {
+    return expected(path, "object", v)
+  }
+  for (const key of ["line", "character"]) {
+    const n = v.get(key) ?? null
+    if (n == null || n.kind != "int") {
+      return expected(at(path, key), n != null && n.kind == "decimal" ? "int" : "number", n)
+    }
+    if (n < 0) {
+      return { path: at(path, key), message: prompts.LSP_ZOD_NONNEGATIVE }
+    }
+  }
+  return null
+}
+
+function textEditIssue(path: string, v: json.Value): Issue | null {
+  if (v == null || v.kind != "map") {
+    return expected(path, "object", v)
+  }
+  const range = v.get("range") ?? null
+  if (range == null || range.kind != "map") {
+    return expected(at(path, "range"), "object", range)
+  }
+  const start = range.get("start") ?? null
+  const end = range.get("end") ?? null
+  const startIssue = positionIssue(at(at(path, "range"), "start"), start)
+  if (startIssue != null) {
+    return startIssue
+  }
+  const endIssue = positionIssue(at(at(path, "range"), "end"), end)
+  if (endIssue != null) {
+    return endIssue
+  }
+  const s = workspaceEditApply.position(start)
+  const e = workspaceEditApply.position(end)
+  if (!(e.line > s.line || e.line == s.line && e.character >= s.character)) {
+    return { path: at(path, "range"), message: prompts.LSP_ZOD_END_BEFORE_START }
+  }
+  const newText = v.get("newText") ?? null
+  if (newText == null || newText.kind != "string") {
+    return expected(at(path, "newText"), "string", newText)
+  }
+  return null
+}
+
+function uriValid(uri: string): bool uses files {
+  const path = opsShared.uriToFilePath(uri)
+  return path.startsWith("/") || files.system() == "windows" && path.length > 2 && path[1] == ":"
+}
+
+function editsIssue(path: string, v: json.Value): Issue | null {
+  if (v == null || v.kind != "list") {
+    return expected(path, "array", v)
+  }
+  for (let i = 0; i < v.length; i += 1) {
+    const issue = textEditIssue(at(path, String(i)), v[i])
+    if (issue != null) {
+      return issue
+    }
+  }
+  return null
+}
+
+function renameEditIssue(edit: json.Value): Issue | null uses files {
+  if (edit == null) {
+    return null
+  }
+  if (edit.kind != "map") {
+    return expected("", "object", edit)
+  }
+  if (edit.has("changes")) {
+    const changes = edit.get("changes") ?? null
+    if (changes == null || changes.kind != "map") {
+      return expected("changes", "record", changes)
+    }
+    for (const [uri, edits] of changes) {
+      if (!uriValid(uri)) {
+        return { path: at("changes", uri), message: prompts.LSP_ZOD_INVALID_URI }
+      }
+      const issue = editsIssue(at("changes", uri), edits)
+      if (issue != null) {
+        return issue
+      }
+    }
+  }
+  if (edit.has("documentChanges")) {
+    const documentChanges = edit.get("documentChanges") ?? null
+    if (documentChanges == null || documentChanges.kind != "list") {
+      return expected("documentChanges", "array", documentChanges)
+    }
+    for (let i = 0; i < documentChanges.length; i += 1) {
+      const entry = documentChanges[i]
+      const path = at("documentChanges", String(i))
+      const kind = wirecore.at(entry, "kind")
+      if (entry != null && entry.kind == "map" && kind != null && kind.kind == "string") {
+        continue
+      }
+      const doc = wirecore.at(entry, "textDocument")
+      const uri = wirecore.at(doc, "uri")
+      if (entry == null || entry.kind != "map" || doc == null || doc.kind != "map" || uri == null || uri.kind != "string") {
+        return { path, message: prompts.LSP_ZOD_INVALID_INPUT }
+      }
+      if (!uriValid(uri)) {
+        return { path: at(at(path, "textDocument"), "uri"), message: prompts.LSP_ZOD_INVALID_URI }
+      }
+      const issue = editsIssue(at(path, "edits"), wirecore.at(entry, "edits"))
+      if (issue != null) {
+        return issue
+      }
+    }
+  }
+  return null
+}
+
+function prepareApplyFanOut(mut w: lspServerManager.World, env: opsTypes.OpEnv, askable: string[], params: string): FanOut uses files, shell, network, clock fails lspServerManager.LspError {
+  let snapshots: Map<string, string> = new Map()
+  let notes: string[] = []
+  for (let round = 0; round < opsShared.PREPARE_ROUNDS; round += 1) {
+    let names: string[] = []
+    let perServer: workspaceEditApply.FileEdits[][] = []
+    for (const name of askable) {
+      let edit: json.Value = null
+      try {
+        edit = lspServerInstance.sendRequest(w, lspServerManager.find(w, name), "workspace/willRenameFiles", params)
+      } catch (e: lspServerManager.LspError) {
+        if (e.aborted) {
+          fail e
+        }
+        return { ok: false, files: [], snapshots, notes, reason: prompts.lspWillRenameFailed(name, e.message) }
+      }
+      const issue = renameEditIssue(edit)
+      if (issue != null) {
+        return { ok: false, files: [], snapshots, notes, reason: prompts.lspWillRenameMalformed(name, issue.path != "" ? issue.path : "result", issue.message) }
+      }
+      const normalized = workspaceEditApply.normalizeWorkspaceEdit(edit, false)
+      if (!normalized.ok) {
+        if (!normalized.reason.includes("edit set is empty") && !normalized.reason.includes("server returned no edit")) {
+          return { ok: false, files: [], snapshots, notes, reason: prompts.lspWillRenameInvalid(name, normalized.reason) }
+        }
+        continue
+      }
+      names.push(name)
+      perServer.push(normalized.files)
+    }
+    const merged = coalesceWorkspaceEdits(names, perServer)
+    notes = notes.concat(merged.notes)
+    let unsynced: workspaceEditApply.FileEdits[] = []
+    for (const file of merged.files) {
+      if (!snapshots.has(opsShared.uriToFilePath(file.uri))) {
+        unsynced.push(file)
+      }
+    }
+    if (unsynced.length == 0) {
+      return { ok: true, files: merged.files, snapshots, notes, reason: "" }
+    }
+    for (const file of unsynced) {
+      const abs = opsShared.uriToFilePath(file.uri)
+      try {
+        snapshots.set(abs, opsShared.syncFileFromDisk(w, abs, env.seat))
+      } catch (e: lspServerManager.LspError) {
+        if (e.aborted) {
+          fail e
+        }
+        return { ok: false, files: [], snapshots, notes, reason: prompts.lspCouldNotSync(opsShared.displayPathFor(env.cwd, abs), e.message) }
+      }
+    }
+  }
+  return { ok: false, files: [], snapshots, notes, reason: prompts.lspFanOutDidNotStabilize(opsShared.PREPARE_ROUNDS) }
+}
+
+function advertisesFileOperation(w: lspServerManager.World, name: string, op: string): bool {
+  const i = lspServerManager.find(w, name)
+  return i >= 0 && serverStatus.truthy(wirecore.at(wirecore.at(wirecore.at(w.servers[i].capabilities, "workspace"), "fileOperations"), op))
+}

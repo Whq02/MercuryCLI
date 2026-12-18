@@ -33,6 +33,8 @@ const TOOLS: tool.Tool[] = [
   DebugTool.TOOL,
   lspTools.LSP_READ,
   lspTools.LSP_RENAME,
+  lspTools.LSP_MOVE_SYMBOL,
+  lspTools.LSP_MOVE_FILE,
   lspTools.LSP_CODE_ACTION,
   lspTools.LSP_FORMAT,
   lspTools.LSP_REQUEST,

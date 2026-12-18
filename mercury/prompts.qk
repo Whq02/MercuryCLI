@@ -1644,6 +1644,52 @@ function lspCannotAccess(filePath: string, why: string): string { return `Cannot
 function lspCauseAndRemedy(cause: string, remedy: string): string { return `${cause}. What helps: ${remedy}.` }
 function lspClean(display: string, provenance: string): string { return `No diagnostics — ${display} is clean. ${provenance}` }
 function lspCouldNotSync(display: string, why: string): string { return `could not sync ${display}: ${why}` }
+const LSP_MOVE_NEEDS_TARGET = "moveSymbol needs targetPath — the file the declaration moves to (created when it does not exist, appended to when it does)."
+function lspMoveIntoItself(display: string): string { return `LspMoveSymbol failed: targetPath must differ from filePath (${display} cannot move into itself).` }
+function lspMoveUnclaimed(display: string, extension: string, remedy: string): string { return `No language server claims ${display} (extension '${extension}') — nothing can move it. ${remedy}` }
+function lspNoSymbolMove(server: string): string { return `The ${server} server does not offer a symbol move — move the declaration and its references together with ChangeSet.` }
+function lspMoveFailed(reason: string): string { return `Move failed: ${reason}` }
+function lspMovePurpose(target: string): string { return `to move the declaration to ${target}` }
+const LSP_PRIOR_CLAIMANT = "the prior claimant"
+function lspOverlapYielded(server: string, dropped: int, file: string, owners: string): string { return `${server}: ${dropped} overlapping edit(s) in ${file} yielded to ${owners}` }
+function lspZodExpected(want: string, received: string): string { return `Invalid input: expected ${want}, received ${received}` }
+const LSP_ZOD_NONNEGATIVE = "Too small: expected number to be >=0"
+const LSP_ZOD_END_BEFORE_START = "edit has end before start"
+const LSP_ZOD_INVALID_URI = "invalid file URI"
+const LSP_ZOD_INVALID_INPUT = "Invalid input"
+function lspWillRenameFailed(server: string, why: string): string { return `${server}: willRenameFiles failed (${why})` }
+function lspWillRenameMalformed(server: string, path: string, message: string): string { return `${server}: willRenameFiles returned a malformed edit (${path}: ${message})` }
+function lspWillRenameInvalid(server: string, reason: string): string { return `${server}: willRenameFiles returned an invalid edit (${reason})` }
+function lspFanOutDidNotStabilize(rounds: int): string { return `the edit did not stabilize after ${rounds} rounds — the servers kept widening the touched-file set; nothing was written` }
+const LSP_MOVE_FILE_NEEDS_NEW_PATH = "LspMoveFile failed: newPath is required and must differ from filePath."
+function lspMoveFilePlanFailed(reason: string): string { return `LspMoveFile failed while planning the import edits: ${reason}. Nothing was moved.` }
+function lspMoveFileRerunPlan(token: string): string { return `plan: ${token} — re-run with apply: true, plan: "${token}" to move (refused if any of these files changes first).` }
+const LSP_MOVE_FILE_RERUN = "Re-run with apply: true to move."
+function lspMoveFilePreview(display: string, newDisplay: string, supportNote: string, notesBlock: string, editPreview: string, rerun: string): string { return `Move: ${display} → ${newDisplay}\n${supportNote}${notesBlock}${editPreview}\nPreview only — nothing moved, nothing written. ${rerun}` }
+function lspMoveFileSourceMissing(display: string): string { return `LspMoveFile failed: ${display} does not exist.` }
+function lspMoveFileSourceUnchecked(display: string, why: string): string { return `LspMoveFile refused: ${display} could not be checked (${why}) — nothing moved.` }
+function lspMoveFileTargetExists(newDisplay: string): string { return `LspMoveFile refused: Target already exists at ${newDisplay} — nothing moved.` }
+function lspMoveFileTargetUnchecked(newDisplay: string, why: string): string { return `LspMoveFile refused: the target ${newDisplay} could not be checked (${why}) — nothing moved.` }
+function lspMoveFileCouldNotStart(server: string, why: string): string { return `${server} could not start (${why}), so the move goes on without its import updates` }
+function lspMoveFileNotReread(display: string, why: string): string { return `${display} could not be re-read for the language server (${why}), so its import updates come from the copy it already had` }
+function lspMoveFilePrepareFailed(reason: string): string { return `LspMoveFile failed while preparing import edits: ${reason}. Nothing was written or moved; all files are unchanged.` }
+function lspMoveFileCap(files: int, cap: int): string { return `LspMoveFile refused: the move would touch ${files} files (cap ${cap}). Split the move into smaller steps, or move the file with Bash and fix imports incrementally.` }
+function lspMoveFileNoEdits(servers: string): string { return `${servers} reported no import edits for this move.` }
+function lspMoveFileEdits(count: int, servers: string): string { return `${count} import-updating edit(s) computed by ${servers}.` }
+function lspMoveFileNoIntelligence(servers: string, one: bool, directory: bool): string { return `${servers} claim${one ? "s" : ""} the file type but none advertises path-rename intelligence (workspace.fileOperations.willRename) — the ${directory ? "directory" : "file"} moves without import updates.` }
+function lspMoveFileNoServer(directory: bool): string { return `No language server claims this ${directory ? "directory's contents" : "file"} — the ${directory ? "directory" : "file"} moves without import updates.` }
+function lspMoveFileDenied(display: string): string { return `LspMoveFile refused: ${display} is denied by a rule. Nothing moved.` }
+const LSP_MOVE_FILE_NOT_MOVED = "The file was NOT moved."
+const LSP_MOVE_FILE_NOT_MOVED_DIVERGED = "The file was NOT moved — resolve the divergence first."
+const LSP_MOVE_FILE_NOT_MOVED_SETTLE = "The file was NOT moved — re-run LspMoveFile once the servers settle."
+const LSP_MOVE_FILE_CROSS_DEVICE = "cross-device directory move is not supported — move the tree with Bash (cp -R + rm) and re-run imports per file"
+function lspMoveFileIndeterminate(why: string, display: string): string { return `LspMoveFile INDETERMINATE: the import edits landed but the move itself failed (${why}). ${display} still exists with updated imports pointing at the NEW path — move it manually or re-run.` }
+const LSP_MOVE_FILE_DIRECTORY_MOVED = "Directory moved — run diagnostics on the touched files to verify."
+function lspMoveFileDiagnostics(errors: int, warnings: int): string { return `Post-move diagnostics: ${errors} error(s), ${warnings} warning(s).` }
+function lspMoveFileDiagnosticsState(state: string): string { return `post-move diagnostics ${state} — verify the move with a real check.` }
+function lspMoveFileMoved(display: string, newDisplay: string, supportNote: string, notesBlock: string, editedList: string, postMoveNote: string): string { return `Moved ${display} → ${newDisplay}\n${supportNote}${notesBlock}${editedList}\n${postMoveNote}` }
+function lspRenameDenied(from: string, to: string): string { return `EACCES: permission denied, rename '${from}' -> '${to}'` }
+function lspRenameMissing(from: string, to: string): string { return `ENOENT: no such file or directory, rename '${from}' -> '${to}'` }
 function lspCreatedFile(display: string, lines: int): string { return `${display} (new file, ${lines} line(s))` }
 function lspCreates(list: string): string { return `Creates ${list}.` }
 function lspDefinedIn(location: string): string { return `Defined in ${location}` }

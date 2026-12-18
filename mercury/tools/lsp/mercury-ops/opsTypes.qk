@@ -9,9 +9,10 @@ type OpOutput = {
   changeView: json.Value,
   edits: json.Value,
   omittedEdits: int,
-  plan: string
+  plan: string,
+  written: string[]
 }
 
 function out(result: string, resultCount: int, fileCount: int, outcome: string): OpOutput {
-  return { result, resultCount, fileCount, applied: -1, outcome, changeView: null, edits: null, omittedEdits: 0, plan: "" }
+  return { result, resultCount, fileCount, applied: -1, outcome, changeView: null, edits: null, omittedEdits: 0, plan: "", written: [] }
 }
