@@ -61,27 +61,6 @@ function start(): State {
   return { scroll: 0, expanded: false, cursor: "" }
 }
 
-function press(mut s: State, key: keys.Key, height: int): bool {
-  const page = max(1, height - PAGE_OVERLAP_ROWS)
-  if (key.name == "pageup") {
-    s.scroll = min(TOP, s.scroll + page)
-    return true
-  }
-  if (key.name == "pagedown") {
-    s.scroll = max(0, s.scroll - page)
-    return true
-  }
-  if (key.name == "home" && key.ctrl) {
-    s.scroll = TOP
-    return true
-  }
-  if ((key.name == "end" && key.ctrl) || (key.name == "down" && key.alt)) {
-    s.scroll = 0
-    return true
-  }
-  return false
-}
-
 function notch(key: keys.Key): int {
   const action = key.mouse?.action
   return action == "wheelup" ? 1 : action == "wheeldown" ? -1 : 0

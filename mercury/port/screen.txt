@@ -992,3 +992,4 @@ src/screen/mcp/elicitation-dialog/form.tsx -> mercury/screen/mcp/elicitation-dia
 src/screen/mcp/ElicitationDialog.tsx -> mercury/screen/mcp/ElicitationDialog.qk (the elicitation modal opens on the window's tick when nothing covers the input; a URL that fails to open says so without the system's reason)
 src/screen/status-notices/agentDescriptionTokens.ts -> mercury/screen/status-notices/agentDescriptionTokens.qk
 src/screen/model-picker/useProviderUsageOnShow.ts -> mercury/screen/chat/Chat.qk (folded: the metering job refreshes the session model's family on open, on a model switch and on sign-in, through anthropicUsageState.want)
+src/screen/scroll-keys/scrollKeyHandlers.ts -> mercury/screen/scroll-keys/scrollKeyHandlers.qk (a key the composer leaves goes through the Scroll context's bindings to it)
