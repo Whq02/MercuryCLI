@@ -122,7 +122,11 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
           put(out, `${held > 0 ? "]}," : gap}{"type":"function_call_output","call_id":`, part.id)
           const blocks = part.blocks ?? []
           const images = part.images ?? []
-          if (blocks.length > 0) {
+          const references = part.references ?? []
+          if (references.length > 0) {
+            const deferral = r.deferral ?? ""
+            put(out, ",\"output\":", deferral == "" ? prompts.STRIPPED_ADMISSION_RECORD_TEXT : prompts.admissionRecordText(references, deferral == "text-append"))
+          } else if (blocks.length > 0) {
             out.push(",\"output\":[")
             for (let i = 0; i < blocks.length; i += 1) {
               out.push(i == 0 ? "" : ",")

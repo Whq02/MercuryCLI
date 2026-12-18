@@ -61,7 +61,16 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (typed != null && fault == null && signin.store(joining, typed) != 0) {
     reply.fault = { kind: "auth", message: "Reply received, but sign-in was not saved.", retryMs: -1 }
   }
+  if (reply.fault == null && reply.stop == "refusal") {
+    reply.fault = { kind: "refusal", message: refusalWords(target, request.model), retryMs: -1 }
+  }
   return reply
+}
+
+function refusalWords(target: route.Target, model: string): string uses shell, random {
+  const light = target.family == "anthropic" ? engineModel.getDefaultSonnetModel() : model
+  const words = processState.getIsNonInteractiveSession() ? prompts.REFUSAL_HEADLESS : prompts.REFUSAL_INTERACTIVE
+  return light != model ? `${words} ${prompts.refusalLighter(light)}` : words
 }
 
 function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {

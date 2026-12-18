@@ -108,5 +108,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
       headers.set(target.auth, key)
     }
   }
-  return driver.open(target.family == "openai" ? { ...request, cacheKey: cacheKey(request, road) } : request, target, headers, DEADLINE, sender, road, route.bases())
+  const plan: toolEconomy.ToolPlan = target.wire == "anthropic" ? { tools: request.tools, form: request.deferral ?? "" } : toolEconomy.planToolPayload(request, request.model)
+  const planned = { ...request, tools: plan.tools, deferral: plan.form }
+  return driver.open(target.family == "openai" ? { ...planned, cacheKey: cacheKey(planned, road) } : planned, target, headers, DEADLINE, sender, road, route.bases())
 }

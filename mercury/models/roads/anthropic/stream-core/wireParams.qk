@@ -52,6 +52,10 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
     marker: cacheAndUsage.addCacheBreakpoints(planned.messagesForAPI, enablePromptCaching, request.skipCacheWrite ?? false, cacheControl, outsideMarkedPrefix(planned.messagesForAPI))
   }
   let requested = betas.getMergedBetas(request.model, road.kind == "claude", betas.isAgenticQuery(request.querySource ?? ""))
+  const plan = toolEconomy.planToolPayload(request, model)
+  if (plan.form == "block") {
+    betas.added(requested, betaHeaders.TOOL_SEARCH_BETA_HEADER_1P)
+  }
   if (display == "updates") {
     betas.added(requested, betaHeaders.THINKING_DISPLAY_UPDATES_BETA_HEADER)
   }
@@ -60,7 +64,7 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   const eager = providers.isFirstPartyAnthropicBaseUrl() && flagRegistry.flagEnabled("MERCURY_FGTS")
   const temperature: int | null = config.type != "disabled" || !betas.modelSupportsTemperature(target.model) ? null : 1
   return {
-    request: { ...request, tools: eager ? request.tools.map(tool => ({ ...tool, eager: true })) : request.tools, maxOutput: maxTokens, thinking: bound, betas: requested.join(","), prefix, metadata: requestParams.getAPIMetadata(road), diagnostics: cacheDiagnostics.cacheDiagnosticsParam(planned.messagesForAPI, request.querySource ?? null), temperature },
+    request: { ...request, tools: eager ? plan.tools.map(tool => ({ ...tool, eager: true })) : plan.tools, deferral: plan.form, maxOutput: maxTokens, thinking: bound, betas: requested.join(","), prefix, metadata: requestParams.getAPIMetadata(road), diagnostics: cacheDiagnostics.cacheDiagnosticsParam(planned.messagesForAPI, request.querySource ?? null), temperature },
     display,
     cacheRequest,
     turnOwning: planned.turnOwning,

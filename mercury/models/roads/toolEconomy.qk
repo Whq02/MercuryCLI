@@ -30,3 +30,49 @@ function conversationRosterKey(latchKey: string, messages: dialog.Turn[], model:
 function conversationKeyModel(key: string): string {
   return key.slice(key.lastIndexOf("|") + 1)
 }
+
+type ToolPlan = { tools: dialog.Tool[], form: string }
+
+function admittedNames(history: dialog.Turn[]): string[] {
+  let names: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "result") {
+        for (const name of part.references ?? []) {
+          if (!names.includes(name)) {
+            names.push(name)
+          }
+        }
+      } else if (part.kind == "call" && !names.includes(part.name)) {
+        names.push(part.name)
+      }
+    }
+  }
+  return names
+}
+
+function planToolPayload(request: dialog.Request, model: string): ToolPlan uses files, shell, clock {
+  let deferring = false
+  for (const tool of request.tools) {
+    deferring = deferring || tool.deferred == true
+  }
+  if (!deferring || !flagRegistry.flagEnabled("MERCURY_TOOL_DEFER")) {
+    return { tools: request.tools.map(tool => ({ ...tool, deferred: false })), form: "" }
+  }
+  const form = deferralWire.deferralWireFormFor(model).form
+  if (form == "block") {
+    return { tools: request.tools, form }
+  }
+  if (deferralWire.deferralSearchIsServerSide(form)) {
+    return { tools: request.tools.filter(tool => tool.name != "ToolSearch"), form }
+  }
+  let tools = request.tools.filter(tool => tool.deferred != true)
+  for (const name of admittedNames(request.history)) {
+    for (const tool of request.tools) {
+      if (tool.name == name && tool.deferred == true) {
+        tools.push({ ...tool, deferred: false })
+      }
+    }
+  }
+  return { tools, form }
+}

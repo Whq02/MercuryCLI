@@ -19,7 +19,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
       for (let i = 0; i < turn.parts.length; i += 1) {
         out.push(i == 0 ? "" : ",")
         const mark = marker != null && marker.turn == sent && marker.part == i ? control(marker.cacheControl) : ""
-        if (!wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", mark, out)) {
+        if (!wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", mark, r.deferral ?? "", out)) {
           return null
         }
       }
@@ -57,7 +57,8 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
     out.push(",\"input_schema\":")
     if (!object(r.tools[i].schema)) return null
     out.push(r.tools[i].schema)
-    out.push(r.tools[i].eager == true ? ",\"eager_input_streaming\":true}" : "}")
+    out.push(r.tools[i].eager == true ? ",\"eager_input_streaming\":true" : "")
+    out.push(r.deferral == "block" && r.tools[i].deferred == true ? ",\"defer_loading\":true}" : "}")
   }
   out.push("]")
   const metadata = r.metadata ?? ""
@@ -105,7 +106,7 @@ function object(raw: string): bool {
   return value != null && value.kind == "map"
 }
 
-function wire(part: dialog.Part, role: string, leading: bool, mark: string, mut out: string[]): bool {
+function wire(part: dialog.Part, role: string, leading: bool, mark: string, deferral: string, mut out: string[]): bool {
   switch (part.kind) {
     case "text":
       out.push("{\"type\":\"text\",\"text\":")
@@ -141,7 +142,19 @@ function wire(part: dialog.Part, role: string, leading: bool, mark: string, mut 
       json.quote(part.id, out)
       const blocks = part.blocks ?? []
       const images = part.images ?? []
-      if (blocks.length > 0) {
+      const references = part.references ?? []
+      if (references.length > 0 && deferral == "block") {
+        out.push(",\"content\":[")
+        for (let i = 0; i < references.length; i += 1) {
+          out.push(i == 0 ? "{\"type\":\"tool_reference\",\"tool_name\":" : ",{\"type\":\"tool_reference\",\"tool_name\":")
+          json.quote(references[i], out)
+          out.push("}")
+        }
+        out.push("]")
+      } else if (references.length > 0) {
+        out.push(",\"content\":")
+        json.quote(deferral == "" ? prompts.STRIPPED_ADMISSION_RECORD_TEXT : prompts.admissionRecordText(references, deferral == "text-append"), out)
+      } else if (blocks.length > 0) {
         out.push(",\"content\":[")
         for (let i = 0; i < blocks.length; i += 1) {
           out.push(i == 0 ? "" : ",")

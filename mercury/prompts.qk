@@ -2106,3 +2106,6 @@ const APPENDED_AT_END = "appended at the end"
 function appendedInside(heading: string): string { return `appended inside section "${heading}"` }
 function sectionReplaced(heading: string): string { return `section "${heading}" replaced` }
 function lineEndingsChanged(count: int): string { return `line endings changed at ${count} ${count == 1 ? "place" : "places"} (the bytes differ only in carriage returns)` }
+const REFUSAL_HEADLESS = "The model ended the response early (stop_reason: refusal). Try rephrasing the request or a different approach."
+const REFUSAL_INTERACTIVE = "The model ended the response early (stop_reason: refusal). Use /rewind (or shift+up) to edit your last message, or start a new session."
+function refusalLighter(model: string): string { return `If refusals repeat, try /model ${model}.` }
