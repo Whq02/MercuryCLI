@@ -1,0 +1,11 @@
+const MCP_PROTOCOL_REVISION = "2026-07-28"
+const MCP_PUBLISHED_REVISION = "2026-07-28"
+
+type McpProtocolCurrency = { line: string, behind: bool, fix: string }
+
+function describeMcpProtocolCurrency(): McpProtocolCurrency {
+  if (MCP_PROTOCOL_REVISION < MCP_PUBLISHED_REVISION) {
+    return { line: `proto ${MCP_PROTOCOL_REVISION} \u{b7} rev ${MCP_PUBLISHED_REVISION} is published \u{2014} SDK behind`, behind: true, fix: `The bundled SDK speaks MCP ${MCP_PROTOCOL_REVISION}; ${MCP_PUBLISHED_REVISION} is out. Newer servers may refuse \u{2014} update Mercury when a build ships the migration.` }
+  }
+  return { line: `proto ${MCP_PROTOCOL_REVISION} current \u{b7} older servers via ${protocolClient.LATEST_PROTOCOL_VERSION}`, behind: false, fix: "" }
+}
