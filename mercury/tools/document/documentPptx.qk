@@ -1,0 +1,212 @@
+type Slide = { shapes: string[], images: string[][] }
+
+type Deck = { slides: Slide[], y: float, media: int, shapeId: int }
+
+const EMU: float = 914400.0
+const CHUNK = regex.compile(".{1,85}(?:\\s|$)|.{1,85}", "")
+const P_NS = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\""
+
+function emu(inches: float): int {
+  return Math.trunc(Math.round(inches * EMU))
+}
+
+function next(mut deck: Deck) {
+  deck.slides.push({ shapes: [], images: [] })
+  deck.y = 0.5
+}
+
+function textShape(mut deck: Deck, text: string, x: float, y: float, w: float, h: float, size: int, bold: bool, field: string): string {
+  deck.shapeId += 1
+  const run = field == "" ? `<a:r><a:rPr lang="en-US" sz="${size * 100}"${bold ? " b=\"1\"" : ""} dirty="0"/><a:t>${documentContent.escapeXml(text)}</a:t></a:r>` : `<a:fld id="{F7021451-1387-4CA6-816F-3879F97B5CBC}" type="${field}"><a:rPr lang="en-US" sz="${size * 100}"/><a:t>&lt;#&gt;</a:t></a:fld>`
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${deck.shapeId}" name="Text ${deck.shapeId}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(w)}" cy="${emu(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p>${run}</a:p></p:txBody></p:sp>`
+}
+
+function addText(mut deck: Deck, value: string, size: int, bold: bool) {
+  let parts: string[] = []
+  for (const line of value.split("\n")) {
+    let chunks: string[] = []
+    for (const m of regex.all(CHUNK, line)) {
+      chunks.push(line.slice(m.groups[0], m.groups[1]))
+    }
+    if (chunks.length == 0) {
+      chunks.push("")
+    }
+    parts = parts.concat(chunks)
+  }
+  const sizeF: float = size
+  for (const part of parts) {
+    const h = sizeF / 72.0 * 1.6
+    if (deck.y + h > 6.8) {
+      next(deck)
+    }
+    const shape = textShape(deck, documentContent.plainInline(part), 0.6, deck.y, 12.0, h, size, bold, "")
+    deck.slides[deck.slides.length - 1].shapes.push(shape)
+    deck.y += h
+  }
+  deck.y += 0.15
+}
+
+function tableFrame(mut deck: Deck, rows: string[][], y: float, columns: int): string {
+  deck.shapeId += 1
+  const colWidth = emu(12.0) / math.max(1, columns)
+  let grid = ""
+  for (let c = 0; c < columns; c += 1) {
+    grid += `<a:gridCol w="${colWidth}"/>`
+  }
+  let body = ""
+  for (const row of rows) {
+    body += `<a:tr h="${emu(0.4)}">`
+    for (let c = 0; c < columns; c += 1) {
+      const text = c < row.length ? row[c] : ""
+      body += `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1600" dirty="0"/><a:t>${documentContent.escapeXml(text)}</a:t></a:r></a:p></a:txBody><a:tcPr marL="91440" marR="91440" marT="45720" marB="45720"><a:lnL w="12700"><a:solidFill><a:srgbClr val="666666"/></a:solidFill></a:lnL><a:lnR w="12700"><a:solidFill><a:srgbClr val="666666"/></a:solidFill></a:lnR><a:lnT w="12700"><a:solidFill><a:srgbClr val="666666"/></a:solidFill></a:lnT><a:lnB w="12700"><a:solidFill><a:srgbClr val="666666"/></a:solidFill></a:lnB></a:tcPr></a:tc>`
+    }
+    body += "</a:tr>"
+  }
+  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${deck.shapeId}" name="Table ${deck.shapeId}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${emu(0.6)}" y="${emu(y)}"/><a:ext cx="${emu(12.0)}" cy="${emu(0.4) * rows.length}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid>${grid}</a:tblGrid>${body}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`
+}
+
+function addTable(mut deck: Deck, rows: string[][]) {
+  let columns = 0
+  for (const row of rows) {
+    columns = math.max(columns, row.length)
+  }
+  const y = deck.y
+  const perSlide = math.max(2, Math.trunc((7.5 - y - 0.5) / 0.4))
+  let at = 0
+  let first = true
+  while (at < rows.length || first) {
+    let page: string[][] = []
+    if (!first && rows.length > 0) {
+      page.push(rows[0])
+    }
+    while (at < rows.length && page.length < perSlide) {
+      page.push(rows[at])
+      at += 1
+    }
+    if (!first) {
+      next(deck)
+    }
+    deck.slides[deck.slides.length - 1].shapes.push(tableFrame(deck, page, y, columns))
+    first = false
+  }
+  deck.y = 7.0
+}
+
+function addImage(mut deck: Deck, image: documentImages.Loaded) {
+  deck.media += 1
+  deck.shapeId += 1
+  const ext = image.format == "jpg" ? "jpeg" : "png"
+  let slide = deck.slides[deck.slides.length - 1]
+  const rel = `rId${slide.images.length + 2}`
+  slide.images.push([rel, `image${deck.media}.${ext}`, image.bytes])
+  slide.shapes.push(`<p:pic><p:nvPicPr><p:cNvPr id="${deck.shapeId}" name="Image ${deck.shapeId}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rel}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="${emu(0.6)}" y="${emu(deck.y)}"/><a:ext cx="${emu(8.0)}" cy="${emu(4.0)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`)
+  deck.slides[deck.slides.length - 1] = slide
+  deck.y += 4.2
+}
+
+function rel(id: string, kind: string, target: string): string {
+  return `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${kind}" Target="${target}"/>`
+}
+
+function createPptx(input: documentSchema.Input, blocks: documentSchema.Block[], images: Map<string, documentImages.Loaded>, now: int): string {
+  let deck: Deck = { slides: [], y: 0.5, media: 0, shapeId: 1 }
+  next(deck)
+  for (const b of blocks) {
+    switch (b.kind) {
+      case "pageBreak":
+        next(deck)
+      case "heading": {
+        if (deck.y > 0.5 && (b.level ?? 1) == 1) {
+          next(deck)
+        }
+        addText(deck, b.text, 28, true)
+      }
+      case "paragraph":
+        addText(deck, b.text, 18, false)
+      case "footnote":
+        addText(deck, `[${b.id}] ${b.text}`, 12, false)
+      case "list":
+        for (let i = 0; i < b.items.length; i += 1) {
+          addText(deck, `${b.ordered ?? false ? `${i + 1}.` : "\u{2022}"} ${b.items[i]}`, 18, false)
+        }
+      case "table": {
+        if (deck.y > 5.0) {
+          next(deck)
+        }
+        addTable(deck, documentContent.cellRows(b.rows))
+      }
+      case "image": {
+        if (deck.y > 2.0) {
+          next(deck)
+        }
+        const image = images.get(b.path)
+        if (image != null) {
+          addImage(deck, image)
+        }
+      }
+    }
+  }
+  let master: string[] = []
+  let masterDeck: Deck = { slides: [], y: 0.0, media: 0, shapeId: 1 }
+  const header = input.header
+  if (header != null) {
+    master.push(textShape(masterDeck, header, 0.6, 0.1, 12.0, 0.25, 10, false, ""))
+  }
+  const footer = input.footer
+  if (footer != null) {
+    master.push(textShape(masterDeck, footer, 0.6, 7.1, 11.0, 0.25, 10, false, ""))
+  }
+  if (input.pageNumbers ?? false) {
+    master.push(textShape(masterDeck, "", 12.0, 7.1, 0.5, 0.25, 10, false, "slidenum"))
+  }
+  let names: string[] = []
+  let entries: Map<string, string> = new Map()
+  const put = (name: string, data: string) => {
+    names.push(name)
+    entries.set(name, data)
+  }
+  let overrides = ""
+  let slideIds = ""
+  let presRels = rel("rId1", "slideMaster", "slideMasters/slideMaster1.xml")
+  for (let i = 0; i < deck.slides.length; i += 1) {
+    overrides += `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`
+    slideIds += `<p:sldId id="${256 + i}" r:id="rId${i + 2}"/>`
+    presRels += rel(`rId${i + 2}`, "slide", `slides/slide${i + 1}.xml`)
+  }
+  const extra = deck.slides.length + 2
+  presRels += rel(`rId${extra}`, "presProps", "presProps.xml") + rel(`rId${extra + 1}`, "viewProps", "viewProps.xml") + rel(`rId${extra + 2}`, "theme", "theme/theme1.xml") + rel(`rId${extra + 3}`, "tableStyles", "tableStyles.xml")
+  const m = input.metadata
+  const titlePage = input.titlePage
+  const metaTitle = m == null ? null : m.title
+  const title = metaTitle != null ? metaTitle : titlePage != null ? titlePage.title : ""
+  const author = m == null ? "" : m.author ?? ""
+  put("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>${overrides}<Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/><Override PartName="/ppt/viewProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`)
+  put("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel("rId1", "officeDocument", "ppt/presentation.xml")}<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>${rel("rId3", "extended-properties", "docProps/app.xml")}</Relationships>`)
+  const stamp = (dates.format(now) ?? "1970-01-01T00:00:00.000Z").slice(0, 19)
+  put("docProps/core.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${documentContent.escapeXml(title)}</dc:title><dc:creator>${documentContent.escapeXml(author)}</dc:creator><cp:lastModifiedBy>${documentContent.escapeXml(author)}</cp:lastModifiedBy><cp:revision>1</cp:revision><dcterms:created xsi:type="dcterms:W3CDTF">${stamp}Z</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${stamp}Z</dcterms:modified></cp:coreProperties>`)
+  put("docProps/app.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><TotalTime>0</TotalTime><Words>0</Words><Application>Microsoft Office PowerPoint</Application><PresentationFormat>Custom</PresentationFormat><Paragraphs>0</Paragraphs><Slides>${deck.slides.length}</Slides><Notes>0</Notes><HiddenSlides>0</HiddenSlides><MMClips>0</MMClips><ScaleCrop>false</ScaleCrop><LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinksChanged>false</HyperlinksChanged><AppVersion>16.0000</AppVersion></Properties>`)
+  put("ppt/presentation.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:presentation ${P_NS} saveSubsetFonts="1" autoCompressPictures="0"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${slideIds}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr></p:defaultTextStyle></p:presentation>`)
+  put("ppt/_rels/presentation.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${presRels}</Relationships>`)
+  put("ppt/presProps.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:presentationPr ${P_NS}/>`)
+  put("ppt/viewProps.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:viewPr ${P_NS}><p:normalViewPr horzBarState="maximized"><p:restoredLeft sz="15611"/><p:restoredTop sz="94610"/></p:normalViewPr><p:gridSpacing cx="76200" cy="76200"/></p:viewPr>`)
+  put("ppt/tableStyles.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<a:tblStyleLst xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" def=\"{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}\"/>")
+  put("ppt/theme/theme1.xml", documentTheme.THEME)
+  const tree = "<p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"0\" cy=\"0\"/></a:xfrm></p:grpSpPr>"
+  put("ppt/slideMasters/slideMaster1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:sldMaster ${P_NS}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree>${tree}${master.join("")}</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr sz="4400"/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:defRPr sz="2800"/></a:lvl1pPr></p:bodyStyle><p:otherStyle><a:lvl1pPr><a:defRPr sz="1800"/></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>`)
+  put("ppt/slideMasters/_rels/slideMaster1.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml")}${rel("rId2", "theme", "../theme/theme1.xml")}</Relationships>`)
+  put("ppt/slideLayouts/slideLayout1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:sldLayout ${P_NS} preserve="1"><p:cSld name="Document"><p:spTree>${tree}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`)
+  put("ppt/slideLayouts/_rels/slideLayout1.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel("rId1", "slideMaster", "../slideMasters/slideMaster1.xml")}</Relationships>`)
+  for (let i = 0; i < deck.slides.length; i += 1) {
+    const slide = deck.slides[i]
+    put(`ppt/slides/slide${i + 1}.xml`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:sld ${P_NS}><p:cSld name="Slide ${i + 1}"><p:spTree>${tree}${slide.shapes.join("")}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`)
+    let rels = rel("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml")
+    for (const image of slide.images) {
+      rels += rel(image[0], "image", `../media/${image[1]}`)
+    }
+    put(`ppt/slides/_rels/slide${i + 1}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`)
+    for (const image of slide.images) {
+      put(`ppt/media/${image[1]}`, image[2])
+    }
+  }
+  return documentArchive.zip(names, entries)
+}
