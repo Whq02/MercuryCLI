@@ -122,6 +122,9 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
     case "dropped_image_file":
       const unread = wirecore.text(fields, "unread")
       return reminder(unread == "" ? prompts.droppedImageMention(wirecore.text(fields, "filename"), wirecore.text(fields, "reason")) : prompts.droppedUnreadMention(wirecore.text(fields, "filename"), wirecore.text(fields, "reason"), unread == "retry", namesRead.READ_TOOL_NAME))
+    case "samples_road":
+      const on = wirecore.at(fields, "on")
+      return reminder(on != null && on.kind == "bool" && on.bool ? prompts.SAMPLES_ROAD_ON : prompts.SAMPLES_ROAD_OFF)
     case "edited_text_file":
       return reminder(prompts.editedTextFile(wirecore.text(fields, "filename"), wirecore.text(fields, "snippet")))
     case "nested_memory":
