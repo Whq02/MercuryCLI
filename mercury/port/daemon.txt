@@ -152,3 +152,6 @@ src/daemon/phone-door/wire/SOURCE.md -> not needed: the wire files are ported, n
 src/daemon/phone-door/record.ts -> mercury/daemon/phone-door/record.qk (one home: the family of profiles waits for an answer on profiles)
 src/daemon/phone-door/place.ts -> mercury/daemon/phone-door/doorPlace.qk (one home: phone.app is read from this home's settings only)
 src/daemon/tcp-bridge/entry.ts -> not needed: nothing in this port reaches an editor's loopback listener through a bridge
+src/daemon/runner/sdkEventQueue.ts -> mercury/daemon/runner/runnerRows.qk (folded: the task rows of a crewmate: started, progress, ended)
+src/daemon/runner/boot/watchCrew.ts -> mercury/daemon/runner/turnDriver.qk (folded: the lead woken by the board and by crewmate notices; the party feed and the board's own resumes wait for crew/board)
+src/daemon/runner/runLaunchDoor.ts -> mercury/daemon/runner/runLaunch.qk (folded: the rows door of `run --format rows`; `--format json` not built)

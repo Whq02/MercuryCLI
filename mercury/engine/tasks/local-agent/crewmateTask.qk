@@ -22,10 +22,15 @@ type Notification = {
   landedWrites?: string[]
 }
 
-function crewmateNotification(n: Notification): string {
+function summaryOf(n: Notification): string {
   const written = n.landedWrites
   const landed = written == null ? "" : ` \u{2014} ${prompts.landedWritesWords(written)}`
   const summary = n.status == "completed" ? prompts.crewmateCompleted(n.description) : n.status == "failed" ? prompts.crewmateFailed(n.description, n.error == "" ? prompts.UNKNOWN_ERROR : n.error, landed) : n.statusWord == "interrupted" ? prompts.crewmateInterrupted(n.description, n.stopReason, landed) : prompts.crewmateStopped(n.description, n.stopReason == "" ? prompts.STOPPED_WORD : n.stopReason, landed)
+  return summary
+}
+
+function crewmateNotification(n: Notification): string {
+  const summary = summaryOf(n)
   const tool = n.toolUseId == "" ? "" : `\n${crewFrames.crewElement("tool-use-id", n.toolUseId)}`
   const result = n.finalMessage == "" ? "" : `\n${crewFrames.crewElement("result", crewFrames.proseForCaller(cutOutput.cutForModel(n.finalMessage, CREWMATE_RESULT_CAP_CHARS, CREWMATE_RESULT_HEAD_SHARE, "")))}`
   const usage = `\n${crewFrames.crewElement("usage", `${crewFrames.crewElement("total_tokens", `${n.usage.totalTokens}`)}${crewFrames.crewElement("tool_uses", `${n.usage.toolUses}`)}${crewFrames.crewElement("duration_ms", `${n.usage.durationMs}`)}`)}`

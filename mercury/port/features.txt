@@ -41,7 +41,10 @@ Use the user's own words for the name where there are some. Add a line when a pi
 
 - a chat born in the daemon that outlives its window · New Session · daemon · on main; seen by the daemon lane
 - /rewind · /rewind · screen/rewind-picker · on main end to end (lane note)
-- a crewmate launched by the lead, its row, its notice · the Crewmate tool · tools/crewmate, crew · basic; q-crew is running the whole scenario beside today's
+- a crewmate launched by the lead, its row, its notice · the Crewmate tool · tools/crewmate, crew · differs: the notice's "changed (observed)" is the path as written, today's is absolute with a "records Mercury observed" block (7048f6e5)
+- a wave run from a monitor: a lead on rows launching, answering, stopping and resuming crewmates · `quicksilver run --input rows --format rows` · daemon/runner/runLaunch.qk, crew.qk · equal on the scripted wave beside today's but for the observed records (7048f6e5)
+- stopping a crewmate · TaskStop with its id or name · tools/task-stop · equal (c0dc5665)
+- a session reopened after its process was lost, with crewmates cut off · `-c` · engine/tasks/local-agent/launchReceipts.qk · equal (ee4383e3)
 - file leases: a crewmate's `leases`, lease_take, lease_list, lease_release, lease_transfer · Crewmate `leases` / the `mercury` MCP tools · crew/leases, integrations/mcp/mercuryServer.qk · equal (01986060, f6de196e): launch refusal, write refusal, the four tools' answers and the receiver's board post beside today's
 - a shell command that writes a leased path is refused · Bash while another agent holds the path · tools/shell/leaseTargets.qk · equal (444e0ab4): 17 of 17 results beside today's
 - schedules that outlive the daemon · CronCreate / ScheduleWakeup in a chat the daemon hosts, close the window, open again · daemon/run/armSaturn.qk · differs: seen in ours only (bc61022c), a held fire replayed into its parked chat; not yet beside today's

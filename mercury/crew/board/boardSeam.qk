@@ -175,6 +175,7 @@ function leadWakeFree(): string[] {
     return []
   }
   boardStore.presented(LEAD, packet.eventIds)
+  crew.messagedBy(packet.from)
   return [wrap(packet.text), wrap(prompts.BOARD_WAKE_ADVICE)]
 }
 

@@ -15,10 +15,13 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
         lines = noticed()
       }
       if (lines.length > 0) {
+        runnerRows.agentsWaiting(0, crew.working() == 0, clock.now())
         runTurn({ id: "", kind: "notification", text: lines.join("\n"), parts: seamed(lines), priority: "" })
         structuredIO.flush(p)
         continue
       }
+      const agents = crew.working()
+      runnerRows.agentsWaiting(agents, agents == 0, clock.now())
       if (live.inputClosed && live.queue.length == 0 && crew.names().length == 0) {
         structuredIO.flush(p)
         return 0
@@ -26,6 +29,7 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
       clock.sleep(IDLE_NAP)
       continue
     }
+    runnerRows.agentsWaiting(0, false, clock.now())
     runTurn(next)
     structuredIO.flush(p)
   }
@@ -59,14 +63,20 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     sessionRow(live)
   }
   runnerRows.began(turnId, live.selector, [item.kind == "prompt" && item.id != "" ? item.id : `${turnId}.m1`], clock.now())
+  for (const poster of crew.messagers()) {
+    const agent = crew.agentNamed(crew.addressed(poster))
+    if (agent != null) {
+      runnerRows.taskNote(agent.id, agent.toolUseId, prompts.crewmateSentMessage(agent.description), clock.now())
+    }
+  }
   if (live.awaitingClaim || target == null) {
-    runnerRows.settled("failed", project.outcomeError(live.awaitingClaim ? "no session is claimed on this runner" : "no model is set on this runner", "load"), clock.now())
+    runnerRows.settled("failed", project.outcomeError(live.awaitingClaim ? "no session is claimed on this runner" : "no model is set on this runner", "load"), clock.now(), crew.working())
     runnerPorts.landed()
     return
   }
   let opened = conversationRecovery.open(target, live.selector, live.allowed, live.record, modelCommand.setting(target, live.selector, live.allowed))
   if (opened == null) {
-    runnerRows.settled("failed", project.outcomeError("the session's record could not be opened", "load"), clock.now())
+    runnerRows.settled("failed", project.outcomeError("the session's record could not be opened", "load"), clock.now(), crew.working())
     runnerPorts.landed()
     return
   }
@@ -95,7 +105,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     const said = wrap.plain(chat.listened().join("\n")).trim()
     if (answer != "raw") {
       runnerRows.commanded(item.text.split(" ")[0], said, clock.now())
-      runnerRows.settled(chatting.status == 0 ? "completed" : "failed", chatting.status == 0 ? null : project.outcomeError(said, "command"), clock.now())
+      runnerRows.settled(chatting.status == 0 ? "completed" : "failed", chatting.status == 0 ? null : project.outcomeError(said, "command"), clock.now(), crew.working())
       runnerPorts.landed()
       runnerModel.applyHeld()
       return
@@ -109,13 +119,13 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   const status = ran == null ? 70 : ran.status
   const limit = budgetGuard.reachedLimit()
   if (limit != null) {
-    runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status), clock.now())
+    runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status), clock.now(), crew.working())
   } else if (status == 0) {
-    runnerRows.settled("completed", null, clock.now())
+    runnerRows.settled("completed", null, clock.now(), crew.working())
   } else if (status == 130 || runnerPorts.interrupted()) {
-    runnerRows.settled("interrupted", null, clock.now())
+    runnerRows.settled("interrupted", null, clock.now(), crew.working())
   } else {
-    runnerRows.settled("failed", project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now())
+    runnerRows.settled("failed", project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now(), crew.working())
   }
   runnerPorts.landed()
   runnerModel.applyHeld()

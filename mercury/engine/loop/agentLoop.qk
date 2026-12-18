@@ -85,7 +85,7 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
         chat.warned(summaries, request.history.length)
       }
       request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply) })
-      runnerRows.replied(reply.parts, reply.usage, reply.stop, clock.now())
+      runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, reply.parts, reply.usage, reply.stop, clock.now())
       crew.replied(session.crew, reply.usage)
       crew.spoken(session.crew, request.history)
       const halted = crew.halted(request.seat ?? "")
@@ -136,13 +136,14 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
           session.model += 1
           crew.parked(session.crew, part.name)
           crew.running(session.crew, part)
+          crew.rowed(seat, part, clock.now())
           const early = earlyStarts.wasStarted(seat, part.id) ? earlyStarts.take(seat, part.id) : null
           if (early == null) {
-            runnerRows.running(part, clock.now())
+            runnerRows.running(crew.parentCall(seat), part, clock.now())
           }
           const result = early ?? toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
           crew.finished(session.crew, result)
-          runnerRows.finished(result, clock.now())
+          runnerRows.finished(crew.parentCall(seat), result, clock.now())
           landed.push(result)
         } else {
           let jobs: Job<dialog.Part fails Closed | files.Denied | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
@@ -150,9 +151,10 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
             session.model += 1
             crew.parked(session.crew, call.part.name)
             crew.running(session.crew, call.part)
+            crew.rowed(seat, call.part, clock.now())
             const early = earlyStarts.wasStarted(seat, call.part.id)
             if (!early) {
-              runnerRows.running(call.part, clock.now())
+              runnerRows.running(crew.parentCall(seat), call.part, clock.now())
             }
             jobs.push(spawn settled(call.part, request.tools, allowed, target, request.model, seat, request.history, session.crew, early))
           }
@@ -163,7 +165,7 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
               result = await jobs[i]
             } catch {
               crew.finished(session.crew, result)
-              runnerRows.finished(result, clock.now())
+              runnerRows.finished(crew.parentCall(seat), result, clock.now())
             }
             landed.push(result)
           }
@@ -282,7 +284,7 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
 function settled(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], who: crew.Crew, early: bool): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const result = (early ? earlyStarts.take(seat, part.id) : null) ?? toolExecution.invoke(part, offered, allowed, target, model, seat, history)
   crew.finished(who, result)
-  runnerRows.finished(result, clock.now())
+  runnerRows.finished(crew.parentCall(seat), result, clock.now())
   toolOrchestration.end(seat, part.id)
   return result
 }

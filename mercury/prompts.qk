@@ -1593,6 +1593,8 @@ const BACKGROUND_COMMAND_NOTICE_HEAD = "A background command finished; its statu
 const MISSION_COMPLETED_NOTICE_HEAD = "A mission completed:"
 function crewmateNoticeHead(status: string): string { return match (status) { "completed" => "A background crewmate completed a task:", "failed" => "A background crewmate failed:", "killed" => "A background crewmate was stopped:", "interrupted" => "A background crewmate was interrupted:", "paused" => "A background crewmate paused:", "resumed" => "A background crewmate resumed:", _ => RUNTIME_NOTICE_HEAD } }
 const MAIN_AGENT_MESSAGE_SUMMARY = "The main agent sent a message"
+
+function crewmateSentMessage(description: string): string { return `Crewmate "${description}" sent a message` }
 const CREWMATE_MESSAGE_HEAD = "A background crewmate sent a message:"
 const WRITE_DESCRIPTION = "Writes the whole content to a file, creating it or replacing what was there. Replacing an existing file needs current read coverage of it. A new syntax error in a supported source file is named in the result."
 const WRITE_SCHEMA = '{"type":"object","properties":{"file_path":{"type":"string","description":"Absolute path of the file to write"},"content":{"type":"string","description":"The content to write to the file"}},"required":["file_path","content"],"additionalProperties":false}'

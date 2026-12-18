@@ -35,7 +35,7 @@ door function offer(seat: string, part: dialog.Part, claim: toolBatching.BatchCl
   const starts = admitted(round, part, claim)
   round.claims.push(claim)
   if (starts) {
-    runnerRows.running(part, clock.now())
+    runnerRows.running(crew.parentCall(seat), part, clock.now())
     const job = spawn toolExecution.invoke(part, round.offered, round.allowed, round.target, round.model, seat, round.history)
     round.started.set(part.id, jobs.kept(job))
   }

@@ -478,3 +478,4 @@ src/tools/launch/LaunchTool.ts -> mercury/tools/launch/LaunchTool.qk (its descri
 src/tools/launch/call.ts -> mercury/tools/launch/launchCall.qk (no progress line while a routed test runs)
 src/tools/kit/names/launch.ts -> mercury/tools/kit/names/namesLaunch.qk
 src/tools/kit/meta/launch.ts -> mercury/tools/kit/meta/metaLaunch.qk
+src/tools/task-stop/call.ts -> mercury/tools/task-stop/TaskStopTool.qk (folded: a background command and a crewmate by id or name; a paused crewmate and a finished one known only from disk not ported)
