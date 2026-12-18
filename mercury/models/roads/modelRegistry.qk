@@ -1,6 +1,6 @@
 const PROVIDER_ORDER = ["anthropic", "openai", "zai", "openrouter", "gemini", "moonshot", "deepseek", "xai", "meta", "openai-compat", "huggingface", "local", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
 
-type ProviderAccount = { kind: "none" | "oauth" | "subscription" | "api-key", label: string }
+type ProviderAccount = { kind: "none" | "oauth" | "subscription" | "api-key" | "keyless", label: string }
 
 type ProviderRow = { id: string, available: bool, reason?: string, account: ProviderAccount, identity?: string }
 
@@ -27,10 +27,33 @@ function unavailableReason(id: string): string {
   }
 }
 
+const LOCAL_PORTS = "Ollama :11434 \u{b7} LM Studio :1234 \u{b7} vLLM :8000 \u{b7} llama.cpp :8080"
+
+function localRow(disabled: bool): ProviderRow uses files, shell, secrets {
+  const probed = localDiscovery.getCachedLocalDiscovery() != null
+  const account = localAccounts.resolveLocalAccount()
+  const keyed = localApiKey.localKeySource() != null
+  const label = account?.label
+  const described: ProviderAccount = account != null
+    ? keyed ? { kind: "api-key", label: label ?? "local server \u{b7} key" } : { kind: "keyless", label: label ?? "local server (keyless)" }
+    : !probed ? { kind: "none", label: `local servers not probed yet (${LOCAL_PORTS})` } : { kind: "none", label: `no local server discovered (${LOCAL_PORTS})` }
+  if (disabled) {
+    return { id: "local", available: false, reason: "disabled:local", account: described }
+  }
+  if (account != null) {
+    return { id: "local", available: true, account: described }
+  }
+  return { id: "local", available: false, reason: probed ? "no-server:local" : "discovery-pending:local", account: described }
+}
+
 function buildProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
   accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
   let providers: ProviderRow[] = []
   for (const id of PROVIDER_ORDER) {
+    if (id == "local") {
+      providers.push(localRow(modelOptions.isProviderDisabled(id)))
+      continue
+    }
     const group = accountSlots.familySlotGroup(id)
     const slot = accountSlots.activeSlot(id)
     const disabled = modelOptions.isProviderDisabled(id)
