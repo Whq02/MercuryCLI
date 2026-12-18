@@ -1,5 +1,3 @@
-const TOOL_USE_LINE_MAX_CHARS = 160
-
 function parsed(text: string): json.Value {
   const given = json.parse(text) catch {
     return null
@@ -13,65 +11,11 @@ function field(input: json.Value, key: string): string {
 }
 
 function userFacingName(name: string, input: json.Value): string {
-  switch (name) {
-    case "TaskStop", "KillShell":
-      return "Stop Task"
-    case "ToolSearch":
-      return ""
-    case "Read":
-      return "Read"
-    case "Write":
-      return "Write"
-    case "Edit":
-      return field(input, "old_string") == "" ? "Create" : "Update"
-    case "Grep", "Glob":
-      return "Search"
-    case "Crewmate":
-      return metaCrewmate.GENERIC_CREWMATE_LABEL
-    case "WebFetch":
-      return "Fetch"
-    case "WebSearch":
-      return metaWebSearch.webSearchUserFacingName()
-    case "ProviderSearch":
-      return metaWebSearch.providerSearchUserFacingName()
-    case "NotebookEdit":
-      return "Edit Notebook"
-    case "EnterWorktree":
-      return "Creating worktree"
-    case "ExitWorktree":
-      return "exiting worktree"
-    case "AstSearch":
-      return "Structural search"
-    case "AstEdit":
-      return "Structural edit"
-    case "ApolloReview", "AskUserQuestion":
-      return ""
-    case "ReadMcpResource":
-      return "readMcpResource"
-    case "ListMcpResources":
-      return "listMcpResources"
-  }
-  const mcp = toolViewsMcp.mcpNameOf(name)
-  return mcp == null ? name : toolViewsMcp.userFacingName(mcp)
+  return toolMeta.userFacingName(name, input)
 }
 
 function renderToolUseTag(name: string, input: json.Value, sessionModel: string): string {
   return name == "Crewmate" ? toolViewsCrewmate.renderToolUseTag(input, sessionModel) : ""
-}
-
-function oneLineCommandDisplay(command: string): string {
-  let kept: string[] = []
-  for (const line of command.split("\n")) {
-    const trimmed = line.trim()
-    if (trimmed != "") {
-      kept.push(trimmed)
-    }
-  }
-  const folded = kept.join(" \u{21b5} ")
-  if (folded.length > TOOL_USE_LINE_MAX_CHARS) {
-    return `${folded.slice(0, utf8.start(folded, TOOL_USE_LINE_MAX_CHARS)).trimEnd()}\u{2026}`
-  }
-  return folded
 }
 
 function renderToolUseMessage(name: string, input: json.Value, verbose: bool): string | null {
@@ -84,7 +28,7 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return null
     case "Bash": {
       const command = wrap.plain(field(input, "command"))
-      return verbose ? command : oneLineCommandDisplay(command)
+      return verbose ? command : commandDisplay.oneLineCommandDisplay(command)
     }
     case "TaskStop":
       return ""
@@ -325,18 +269,6 @@ function isResultTruncated(name: string, output: json.Value, text: string): bool
       return toolViewsEval.isResultTruncated(output)
   }
   return false
-}
-
-function activityDescription(name: string, input: json.Value): string {
-  if (name == "Bash") {
-    const command = field(input, "command")
-    if (command == "") {
-      return "Running a shell command"
-    }
-    const description = wirecore.at(input, "description")
-    return `Running ${description != null && description.kind == "string" ? description.string : command.length > 100 ? command.slice(0, utf8.start(command, 100)) : command}`
-  }
-  return toolVerbFor(name, input)
 }
 
 function toolVerbFor(name: string, input: json.Value): string {

@@ -1,0 +1,196 @@
+function search(): tool.SearchOrReadClassification {
+  return { isSearch: true, isRead: false, isList: false }
+}
+
+function lspOperation(name: string, input: json.Value): string {
+  const paths = wirecore.at(input, "paths")
+  const line = wirecore.at(input, "line")
+  const organize = wirecore.at(input, "organizeImports")
+  return metaLsp.lspEngineOperation(name, wirecore.text(input, "operation"), paths != null && paths.kind == "list" ? wirecore.list(input, "paths").map(p => json.stringify(p)) : null, line != null && line.kind == "int" ? line.int : null, organize != null && organize.kind == "bool" ? organize.bool : null)
+}
+
+function userFacingName(name: string, input: json.Value): string {
+  switch (name) {
+    case "Edit":
+      return metaEdit.userFacingName(input)
+    case "Crewmate":
+      return metaCrewmate.userFacingName(input)
+    case "TaskStop", "KillShell":
+      return "Stop Task"
+    case "Grep", "Glob":
+      return "Search"
+    case "WebFetch":
+      return "Fetch"
+    case "WebSearch":
+      return metaWebSearch.webSearchUserFacingName()
+    case "ProviderSearch":
+      return metaWebSearch.providerSearchUserFacingName()
+    case "NotebookEdit":
+      return "Edit Notebook"
+    case "EnterWorktree":
+      return "Creating worktree"
+    case "ExitWorktree":
+      return "exiting worktree"
+    case "AstSearch":
+      return "Structural search"
+    case "AstEdit":
+      return "Structural edit"
+    case "ApolloReview", "AskUserQuestion", "ToolSearch":
+      return ""
+    case "ReadMcpResource":
+      return "readMcpResource"
+    case "ListMcpResources":
+      return "listMcpResources"
+  }
+  const mcp = toolViewsMcp.mcpNameOf(name)
+  return mcp == null ? name : toolViewsMcp.userFacingName(mcp)
+}
+
+function getToolUseSummary(name: string, input: json.Value): string | null uses files, random {
+  switch (name) {
+    case "Bash":
+      return metaBash.getToolUseSummary(input)
+    case "Read":
+      return metaRead.getToolUseSummary(input)
+    case "Edit", "Write":
+      return metaEdit.getToolUseSummary(input)
+    case "AstEdit":
+      return metaAstEdit.getToolUseSummary(input)
+    case "ChangeSet":
+      return metaChangeSet.getToolUseSummary(input)
+    case "Glob", "Grep", "AstSearch": {
+      const pattern = wirecore.text(input, "pattern")
+      return pattern == "" ? null : truncate.truncate(pattern, toolLimits.TOOL_SUMMARY_MAX_LENGTH, false)
+    }
+    case "WebFetch": {
+      const url = wirecore.text(input, "url")
+      return url == "" ? null : truncate.truncate(url, toolLimits.TOOL_SUMMARY_MAX_LENGTH, false)
+    }
+    case "WebSearch", "ProviderSearch":
+      return metaWebSearch.getToolUseSummary(wirecore.text(input, "query"))
+    case "Inspect": {
+      const ref = wirecore.at(input, "ref")
+      return ref != null && ref.kind == "string" ? ref.string : null
+    }
+    case "ListMcpResources": {
+      const server = wirecore.at(input, "server")
+      return server != null && server.kind == "string" ? server.string : "all servers"
+    }
+    case "Service":
+      return metaService.getToolUseSummary(wirecore.text(input, "op"), wirecore.text(input, "name"))
+    case "NotebookEdit": {
+      const path = wirecore.text(input, "notebook_path")
+      return path == "" ? null : FilePathLink.getDisplayPath(path)
+    }
+    case "ExitWorktree": {
+      const action = wirecore.at(input, "action")
+      return action != null && action.kind == "string" ? action.string : null
+    }
+    case "LspRead": {
+      const operation = wirecore.at(input, "operation")
+      return operation != null && operation.kind == "string" ? operation.string : null
+    }
+    case "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest":
+      return lspOperation(name, input)
+  }
+  return null
+}
+
+function getActivityDescription(name: string, input: json.Value): string | null uses files, random {
+  switch (name) {
+    case "Bash":
+      return metaBash.getActivityDescription(input)
+    case "Read":
+      return metaRead.getActivityDescription(input)
+    case "Edit":
+      return metaEdit.getActivityDescription(input)
+    case "Write": {
+      const path = wirecore.text(input, "file_path")
+      return path != "" ? `Writing ${path}` : "Writing a file"
+    }
+    case "AstEdit":
+      return metaAstEdit.getActivityDescription(input)
+    case "AstSearch": {
+      const pattern = wirecore.text(input, "pattern")
+      return pattern != "" ? `Searching for the shape ${pattern}` : "Searching structurally"
+    }
+    case "Grep": {
+      const pattern = wirecore.text(input, "pattern")
+      return pattern != "" ? `Searching for ${pattern}` : "Searching"
+    }
+    case "ChangeSet":
+      return metaChangeSet.getActivityDescription(input)
+    case "Checkpoint": {
+      const goal = wirecore.text(input, "goal")
+      return goal != "" ? `Checkpointing: ${goal}` : "Checkpointing"
+    }
+    case "Rewind":
+      return "Rewinding to the checkpoint"
+    case "ContextLeft":
+      return "Measuring the context window"
+    case "Crewmate":
+      return metaCrewmate.getActivityDescription(input)
+    case "quick":
+      return "Running a quicksilver cell"
+    case "ListMcpResources": {
+      const server = wirecore.text(input, "server")
+      return server != "" ? `Listing resources from ${server}` : "Listing MCP resources"
+    }
+    case "Monitor": {
+      const description = wirecore.text(input, "description")
+      return description != "" ? `Monitoring: ${description}` : "Monitoring"
+    }
+    case "RecordConvention":
+      return wirecore.text(input, "rule") != "" ? "Recording a project convention" : "Recording"
+    case "WebFetch": {
+      const summary = getToolUseSummary(name, input)
+      return summary != null && summary != "" ? `Fetching ${summary}` : "Fetching a web page"
+    }
+    case "WebSearch":
+      return metaWebSearch.webSearchActivityDescription(wirecore.text(input, "query"))
+    case "ProviderSearch":
+      return metaWebSearch.providerSearchActivityDescription(wirecore.text(input, "query"))
+    case "Sleep": {
+      const wait = toolViewsSleep.paintedSleepWait(input)
+      return wait == null ? "Sleeping" : `Sleeping for ${wait}`
+    }
+    case "NotebookEdit": {
+      const path = wirecore.text(input, "notebook_path")
+      return path != "" ? `editing notebook ${FilePathLink.getDisplayPath(path)}` : "editing notebook"
+    }
+    case "ExitWorktree":
+      return "Exiting worktree"
+    case "JevEval":
+      return metaJevEval.getActivityDescription(wirecore.text(input, "goal"))
+    case "AskAdvisor":
+      return metaAskAdvisor.getActivityDescription(wirecore.text(input, "question"))
+    case "LspRead": {
+      const operation = wirecore.at(input, "operation")
+      return `Running ${operation != null && operation.kind == "string" ? operation.string : "a language-server question"}`
+    }
+    case "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest":
+      return `Running ${name}`
+  }
+  return null
+}
+
+function isSearchOrReadCommand(name: string, input: json.Value): tool.SearchOrReadClassification | null {
+  switch (name) {
+    case "Grep", "Glob", "AstSearch":
+      return search()
+    case "Read":
+      return { isSearch: false, isRead: true, isList: false }
+    case "Bash":
+      return metaBash.classifyBashCommand(wirecore.text(input, "command"))
+    case "PowerShell": {
+      const command = wirecore.text(input, "command")
+      if (command == "") {
+        return { isSearch: false, isRead: false, isList: false }
+      }
+      const found = metaPowerShell.isPowerShellSearchOrRead(command)
+      return { isSearch: found.isSearch, isRead: found.isRead, isList: false }
+    }
+  }
+  const mcp = toolViewsMcp.mcpNameOf(name)
+  return mcp == null ? null : classifyForCollapse.classifyMcpToolForCollapse(mcp.server, mcp.tool)
+}

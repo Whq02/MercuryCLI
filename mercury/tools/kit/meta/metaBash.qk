@@ -5,10 +5,8 @@ const NEUTRAL_COMMANDS = ["echo", "printf", "true", "false", ":"]
 const REDIRECT_OPERATORS = [">", ">>", ">&"]
 const CONTROL_OPERATORS = ["||", "&&", "|", ";"]
 
-type SearchOrReadClassification = { isSearch: bool, isRead: bool, isList: bool }
-
-function classifyBashCommand(command: string): SearchOrReadClassification {
-  const neither: SearchOrReadClassification = { isSearch: false, isRead: false, isList: false }
+function classifyBashCommand(command: string): tool.SearchOrReadClassification {
+  const neither: tool.SearchOrReadClassification = { isSearch: false, isRead: false, isList: false }
   const tokens = shellQuote.tryParseShellCommand(command).tokens
   let isSearch = false
   let isRead = false
@@ -50,4 +48,18 @@ function classifyBashCommand(command: string): SearchOrReadClassification {
     isList = isList || matchesList
   }
   return sawRecognized ? { isSearch, isRead, isList } : neither
+}
+
+function getToolUseSummary(input: json.Value): string | null {
+  const command = wirecore.text(input, "command")
+  if (command == "") {
+    return null
+  }
+  const description = wirecore.at(input, "description")
+  return description != null && description.kind == "string" ? description.string : commandDisplay.truncateForSummary(command)
+}
+
+function getActivityDescription(input: json.Value): string {
+  const summary = getToolUseSummary(input)
+  return summary == null ? "Running a shell command" : `Running ${summary}`
 }

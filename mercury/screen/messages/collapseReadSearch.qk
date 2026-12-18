@@ -30,19 +30,15 @@ function notCollapsible(): SearchOrReadResult {
 }
 
 function getToolSearchOrReadInfo(toolName: string, toolInput: json.Value): SearchOrReadResult {
-  switch (toolName) {
-    case "ToolSearch":
-      return { ...notCollapsible(), isCollapsible: true, absorbSilently: true }
-    case "Read":
-      return { ...notCollapsible(), isCollapsible: true, isRead: true }
-    case "Grep", "Glob":
-      return { ...notCollapsible(), isCollapsible: true, isSearch: true }
-    case "Bash": {
-      const flags = metaBash.classifyBashCommand(toolViewsRegistry.field(toolInput, "command"))
-      return { ...notCollapsible(), isCollapsible: true, isSearch: flags.isSearch, isRead: flags.isRead, isList: flags.isList, isBashCommand: !(flags.isSearch || flags.isRead) }
-    }
+  if (toolName == "ToolSearch") {
+    return { ...notCollapsible(), isCollapsible: true, absorbSilently: true }
   }
-  return notCollapsible()
+  const flags = toolMeta.isSearchOrReadCommand(toolName, toolInput)
+  if (flags == null) {
+    return notCollapsible()
+  }
+  const isBash = toolName == "Bash"
+  return { isCollapsible: flags.isSearch || flags.isRead || flags.isList || isBash, isSearch: flags.isSearch, isRead: flags.isRead, isList: flags.isList, isMemoryWrite: false, absorbSilently: false, isBashCommand: isBash && !(flags.isSearch || flags.isRead) }
 }
 
 function formatCommandHint(command: string): string {

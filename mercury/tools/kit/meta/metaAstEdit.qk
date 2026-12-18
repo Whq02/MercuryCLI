@@ -1,0 +1,37 @@
+function applies(input: json.Value): bool {
+  const apply = wirecore.at(input, "apply")
+  return apply != null && apply.kind == "bool" && apply.bool
+}
+
+function isReadOnly(input: json.Value): bool {
+  return !applies(input)
+}
+
+function getToolUseSummary(input: json.Value): string | null {
+  const rules = wirecore.list(input, "rules")
+  const mode = applies(input) ? "apply " : "dry run "
+  if (rules.length > 0) {
+    const first = rules[0]
+    const pattern = wirecore.text(first, "pattern")
+    const head = rules.length == 1 && pattern != "" ? `${pattern} \u{2192} ${wirecore.text(first, "rewrite")}` : `${rules.length} rules (${pattern}\u{2026})`
+    return truncate.truncate(`${mode}${head}`, toolLimits.TOOL_SUMMARY_MAX_LENGTH, false)
+  }
+  const pattern = wirecore.text(input, "pattern")
+  if (pattern == "") {
+    return null
+  }
+  return truncate.truncate(`${mode}${pattern} \u{2192} ${wirecore.text(input, "rewrite")}`, toolLimits.TOOL_SUMMARY_MAX_LENGTH, false)
+}
+
+function getActivityDescription(input: json.Value): string {
+  const rules = wirecore.list(input, "rules")
+  if (rules.length > 0) {
+    const count = `${rules.length} ${strings.plural(rules.length, "rule", null)}`
+    return applies(input) ? `Rewriting ${count}` : `Planning ${count}`
+  }
+  const pattern = wirecore.text(input, "pattern")
+  if (pattern == "") {
+    return "Structural edit"
+  }
+  return applies(input) ? `Rewriting ${pattern}` : `Planning a rewrite of ${pattern}`
+}

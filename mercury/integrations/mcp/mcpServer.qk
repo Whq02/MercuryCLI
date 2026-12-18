@@ -1,4 +1,3 @@
-const COMPUTER_TOOL_NAME = "Computer"
 const READ_NAP_MOST = 20
 const SERVER_INFO_META_KEY = "io.modelcontextprotocol/serverInfo"
 
@@ -31,7 +30,7 @@ function servedPool(): tool.Tool[] uses files, shell, clock, random, screen, sec
   permissionDoor.setToolPermissionContext(context)
   let pool: tool.Tool[] = []
   for (const t of tools.all()) {
-    if (t.mcpInfo != null || t.name == COMPUTER_TOOL_NAME || !tools.settled(t, context, false)) {
+    if (t.mcpInfo != null || t.name == namesComputer.COMPUTER_TOOL_NAME || !tools.settled(t, context, false)) {
       continue
     }
     const enabled = tool.on(t, "") catch {

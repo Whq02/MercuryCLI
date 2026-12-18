@@ -3,7 +3,7 @@ function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
   if (command == "") {
     return null
   }
-  return verbose ? command : toolViewsRegistry.oneLineCommandDisplay(command)
+  return verbose ? command : commandDisplay.oneLineCommandDisplay(command)
 }
 
 function renderToolResultMessage(theme: themeTheme.Theme, output: json.Value, verbose: bool, width: int): string[] {

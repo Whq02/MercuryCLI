@@ -134,7 +134,7 @@ door function takeLaunch(callId: string): Launch | null {
   return done
 }
 
-function running(crew: Crew, call: dialog.Part) uses clock {
+function running(crew: Crew, call: dialog.Part) uses files, clock, random {
   if (crew.name == LEAD) {
     chat.running(call)
   } else {
@@ -389,7 +389,7 @@ door function blamed(name: string): string {
   return why
 }
 
-function rowed(name: string, call: dialog.Part, now: int) {
+function rowed(name: string, call: dialog.Part, now: int) uses files, random {
   const agent = agentNamed(name)
   const facts = seatFacts(name)
   if (agent == null || facts == null || call.kind != "call") {
@@ -398,11 +398,11 @@ function rowed(name: string, call: dialog.Part, now: int) {
   const given = json.parse(call.text) catch {
     return
   }
-  const verb = given != null && given.kind == "map" ? toolViewsRegistry.activityDescription(call.name, given) : ""
+  const verb = given != null && given.kind == "map" ? toolMeta.getActivityDescription(call.name, given) ?? "" : ""
   runnerRows.taskProgress(agent.id, parentCall(name), verb != "" ? verb : agent.description, facts.spent, facts.tools, now - agent.began, call.name, now)
 }
 
-function activity(call: dialog.Part): string {
+function activity(call: dialog.Part): string uses files, random {
   if (call.kind != "call") {
     return THINKING
   }
@@ -412,7 +412,7 @@ function activity(call: dialog.Part): string {
   if (given == null || given.kind != "map") {
     return call.name
   }
-  const verb = toolViewsRegistry.activityDescription(call.name, given)
+  const verb = toolMeta.getActivityDescription(call.name, given) ?? ""
   if (verb != "") {
     return verb
   }

@@ -66,18 +66,17 @@ function unwrapToolUseError(text: string): string {
   return text
 }
 
-function callTargetOf(input: json.Value): string {
-  let target = ""
-  if (input != null && input.kind == "map") {
-    for (const key of ["file_path", "path", "notebook_path", "command", "pattern", "url", "query", "name"]) {
-      const v = input.map.get(key)
-      if (v != null && v.kind == "string" && v.string != "") {
-        target = v.string
-        break
-      }
-    }
+function callTargetOf(name: string, input: json.Value, seat: string): string uses files, shell, clock, random, screen {
+  const t = tool.findToolByName(tools.all(), name)
+  let target: string | null = null
+  const getPath = t?.getPath
+  if (t != null && getPath != null && !tool.readsOnly(t, input, seat)) {
+    target = getPath(input)
   }
-  if (target == "") {
+  if (target == null || target == "") {
+    target = toolMeta.getToolUseSummary(name, input)
+  }
+  if (target == null || target == "") {
     target = json.stringify(input)
   }
   let out = ""
@@ -139,7 +138,7 @@ function callId(): string uses random {
 }
 
 function reentered(use: tool.Use, name: string, input: json.Value): Reentry uses files, shell, screen, network, clock, random, secrets {
-  const target = callTargetOf(input)
+  const target = callTargetOf(name, input, use.seat)
   if (name == "quick") {
     return { answer: { ...refused("quick cannot re-enter itself — run the code in this program instead", "error"), target }, call: { tool: name, target, outcome: "error", ms: 0 } }
   }
@@ -227,7 +226,7 @@ function readFile(mut b: Bridge, p: Map<string, json.Value>): Answer uses files,
   const use: tool.Use = { ...b.use, id: callId() }
   const began = clock.now()
   const result = toolHooks.around(dialog.call(use.id, t.name, json.stringify(input)), input, use.seat, permissionDoor.toolPermissionContext().mode, given => rawRead(t, given, use, path, bytesWanted(p)))
-  const target = callTargetOf(input)
+  const target = callTargetOf(t.name, input, use.seat)
   const ok = result.kind == "result" && !result.failed
   b.made.push({ tool: t.name, target, outcome: ok ? "ok" : "error", ms: clock.now() - began })
   if (result.kind != "result") {
@@ -297,7 +296,7 @@ function together(mut b: Bridge, p: Map<string, json.Value>): Answer uses files,
       jobs.push(spawn reentered(b.use, names[i], inputs[i]))
     }
     for (let i = at; i < end; i += 1) {
-      let answer = { ...refused("cancelled", "cancelled"), target: callTargetOf(inputs[i]) }
+      let answer = { ...refused("cancelled", "cancelled"), target: callTargetOf(names[i], inputs[i], b.use.seat) }
       try {
         const r = await jobs[i - at]
         b.made.push(r.call)

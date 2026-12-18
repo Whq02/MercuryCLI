@@ -549,3 +549,57 @@ src/tools/lsp/workspace/graph.ts -> mercury/tools/lsp/workspace/workspaceGraph.q
 src/tools/lsp/workspace/targets.ts -> mercury/tools/lsp/workspace/testTargets.qk
 src/tools/lsp/workspace/testMap.ts -> mercury/tools/lsp/workspace/testMap.qk (the map is .quicksilver/test-map.json)
 src/tools/shell/backgroundRequest.ts -> mercury/tools/shell/backgroundRequest.qk
+src/tools/kit/meta/astEdit.ts -> mercury/tools/kit/meta/metaAstEdit.qk
+src/tools/kit/meta/astSearch.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/bash.ts -> mercury/tools/kit/meta/metaBash.qk, mercury/tools/kit/toolMeta.qk (userFacingName's Create for a sed -i edit is missing: the sed parse takes random and the screen draws without doors)
+src/tools/kit/meta/browser.ts -> mercury/tools/kit/meta/metaBrowser.qk
+src/tools/kit/meta/changeSet.ts -> mercury/tools/kit/meta/metaChangeSet.qk
+src/tools/kit/meta/checkpoint.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/checkpoint/CheckpointTool.qk (folded)
+src/tools/kit/meta/contextLeft.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/context-left/ContextLeftTool.qk (folded)
+src/tools/kit/meta/copyedit.ts -> mercury/tools/kit/meta/metaCopyedit.qk
+src/tools/kit/meta/crewmate.ts -> mercury/tools/kit/meta/metaCrewmate.qk
+src/tools/kit/meta/edit.ts -> mercury/tools/kit/meta/metaEdit.qk
+src/tools/kit/meta/eval.ts -> mercury/tools/kit/toolMeta.qk (folded: quick's cells are quicksilver)
+src/tools/kit/meta/git.ts -> mercury/tools/git/GitTool.qk (folded)
+src/tools/kit/meta/glob.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/grep.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/inspect.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/inspect/InspectTool.qk (folded)
+src/tools/kit/meta/listMcpResources.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/list-mcp-resources/ListMcpResourcesTool.qk (folded)
+src/tools/kit/meta/memory.ts -> mercury/tools/memory/MemoryTools.qk (folded)
+src/tools/kit/meta/monitor.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/read.ts -> mercury/tools/kit/meta/metaRead.qk, mercury/tools/kit/toolMeta.qk (userFacingName's Read crewmate output is missing: the check reads the session and the system, and the screen draws without doors)
+src/tools/kit/meta/readMcpResource.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/read-mcp-resource/ReadMcpResourceTool.qk (folded)
+src/tools/kit/meta/recordConvention.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/resumeCrewmate.ts -> mercury/tools/resume-crewmate/ResumeCrewmateTool.qk (folded)
+src/tools/kit/meta/rewind.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/rewind/RewindTool.qk (folded)
+src/tools/kit/meta/scheduleWakeup.ts -> mercury/tools/schedule-wakeup/ScheduleWakeupTool.qk (folded)
+src/tools/kit/meta/skill.ts -> mercury/tools/skill/SkillTool.qk (folded)
+src/tools/kit/meta/structuredOutput.ts -> mercury/tools/structured-output/StructuredOutputTool.qk (folded)
+src/tools/kit/meta/taskCreate.ts -> mercury/tools/task-create/TaskCreateTool.qk (folded)
+src/tools/kit/meta/taskGet.ts -> mercury/tools/task-get/TaskGetTool.qk (folded)
+src/tools/kit/meta/taskList.ts -> mercury/tools/task-list/TaskListTool.qk (folded)
+src/tools/kit/meta/taskStop.ts -> mercury/tools/task-stop/TaskStopTool.qk, mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/taskUpdate.ts -> mercury/tools/task-update/TaskUpdateTool.qk (folded)
+src/tools/kit/meta/toolSearch.ts -> mercury/tools/tool-search/ToolSearchTool.qk, mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/meta/webFetch.ts -> mercury/tools/kit/toolMeta.qk, mercury/tools/web-fetch/WebFetchTool.qk (folded)
+src/tools/kit/meta/write.ts -> mercury/tools/kit/toolMeta.qk (folded)
+src/tools/kit/toolMeta.ts -> mercury/tools/kit/toolMeta.qk
+src/tools/kit/tool.ts -> mercury/tools/kit/tool.qk, mercury/tools/kit/toolMeta.qk, mercury/permissions/rules/permissions.qk, mercury/wires/wirecore.qk (folded; readToolCallChain and advanceToolCallChain come with their callers, tools/crewmate/run/crewmateEnd and crew/agents/forkedAgent)
+src/tools/kit/toolProgress.ts -> not needed: TypeScript progress shapes; each progress is kept in the record that draws it
+src/tools/kit/toolCalls.ts -> not needed: lazy-import scaffolding; each tool's record holds its call
+src/tools/kit/toolChecks.ts -> not needed: lazy-import scaffolding; each tool's record holds its checks
+src/tools/kit/listedTool.ts -> not needed: lazy-import scaffolding; each tool's record holds its call and checks
+src/tools/kit/toolTable.ts -> mercury/tools.qk (folded: all and records)
+src/tools/kit/toolUseIds.ts -> not needed: nothing calls it
+src/tools/kit/commandDisplay.ts -> mercury/tools/kit/commandDisplay.qk
+src/tools/kit/pathPrefix.ts -> mercury/tools/kit/pathPrefix.qk
+src/tools/read/pathPrefix.ts -> mercury/tools/kit/pathPrefix.qk (folded)
+src/tools/kit/readResolvedNames.ts -> mercury/tools/read/call/readSchema.qk (folded: Shown.resolvedName)
+src/tools/kit/bridgeText.ts -> not needed: no tool of this port reads it
+src/tools/kit/inlineChangeViewData.ts -> not needed: a TypeScript type; mercury/screen/tool-views/kit/InlineChangeView.qk reads those fields from the result's JSON
+src/tools/kit/notebookShapes.ts -> mercury/tools/read/call/readSchema.qk, mercury/tools/kit/notebook.qk (folded)
+src/tools/kit/names/copyedit.ts -> mercury/tools/kit/names/namesCopyedit.qk
+src/tools/kit/names/computer.ts -> mercury/tools/kit/names/namesComputer.qk
+src/tools/kit/names/mcp.ts -> not needed: mercury/tools/mcp/MCPTool.qk builds each server tool's record whole, so there is no template record for the name mcp
+src/tools/mcp/classifyForCollapse.ts -> mercury/tools/mcp/classifyForCollapse.qk
+src/tools/mcp/absentToolShim.ts -> not needed: the screen draws a call by its name (mercury/screen/tool-views/toolViewsRegistry.qk), so a tool gone from the session draws as any other

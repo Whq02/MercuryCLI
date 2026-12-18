@@ -1,1 +1,15 @@
 const GENERIC_CREWMATE_LABEL = "crewmate"
+
+function userFacingName(input: json.Value): string {
+  const kind = wirecore.text(input, "crewmate_type")
+  return kind == "" || kind == "mercury-crew" || kind == "worker" ? GENERIC_CREWMATE_LABEL : kind
+}
+
+function getActivityDescription(input: json.Value): string {
+  const description = wirecore.at(input, "description")
+  return description != null && description.kind == "string" ? description.string : "Running task"
+}
+
+function isReadOnly(): bool {
+  return true
+}

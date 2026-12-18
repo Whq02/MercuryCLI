@@ -1,7 +1,10 @@
+type SearchOrReadClassification = { isSearch: bool, isRead: bool, isList: bool }
+
 type Use = { id: string, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[] }
 
 type Tool = {
   name: string,
+  aliases?: string[],
   description: string,
   schema: string,
   call: ((given: json.Value, use: Use) => dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError),
@@ -83,17 +86,25 @@ function on(t: Tool, model: string): bool uses files, shell, clock, secrets fail
 const TOOL_NAME_SUGGESTION_MAX_DISTANCE = 2
 const TOOL_NAME_HEAD_MIN_LENGTH = 4
 
+function toolMatchesName(t: Tool, name: string): bool {
+  return t.name == name || (t.aliases ?? []).includes(name)
+}
+
+function toolMatchesFoldedName(t: Tool, folded: string): bool {
+  return t.name.toLowerCase() == folded || (t.aliases ?? []).some(alias => alias.toLowerCase() == folded)
+}
+
 function findToolByName(tools: Tool[], name: string): Tool | null {
   for (const t of tools) {
-    if (t.name == name) {
+    if (toolMatchesName(t, name)) {
       return t
     }
   }
   const folded = name.toLowerCase()
   let hit: Tool | null = null
   for (const t of tools) {
-    if (t.name.toLowerCase() == folded) {
-      if (hit != null) {
+    if (toolMatchesFoldedName(t, folded)) {
+      if (hit != null && hit.name != t.name) {
         return null
       }
       hit = t
@@ -211,7 +222,7 @@ function offeredToolNamesClause(offered: string[]): string {
 
 function permissionView(t: Tool, model: string, seat: string): permissions.PermissionTool uses files, clock, shell, screen, random, secrets {
   const check = t.checkPermissions
-  let made: permissions.PermissionTool = { name: t.name, aliases: [], capability: toolSearchCall.capabilityToolOf(t, model), checkPermissions: (given, context) => check(given, context, seat) }
+  let made: permissions.PermissionTool = { name: t.name, aliases: t.aliases ?? [], capability: toolSearchCall.capabilityToolOf(t, model), checkPermissions: (given, context) => check(given, context, seat) }
   const info = t.mcpInfo
   if (info != null) {
     made.mcpInfo = info

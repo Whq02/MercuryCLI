@@ -1,0 +1,38 @@
+function taskIdShaped(text: string): bool {
+  if (text.length < 1 || text.length > 20) {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function crewmateOutputTaskId(filePath: string): string | null uses files, random {
+  if (filePath == "") {
+    return null
+  }
+  const outputDir = diskOutput.known(processState.getSessionId())
+  if (outputDir == "" || !pathPrefix.isPathInside(filePath, outputDir)) {
+    return null
+  }
+  const base = filePath.slice(max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\")) + 1)
+  const withoutSuffix = base.endsWith(".output") ? base.slice(0, base.length - ".output".length) : base
+  return taskIdShaped(withoutSuffix) ? withoutSuffix : null
+}
+
+function getToolUseSummary(input: json.Value): string | null uses files, random {
+  const path = wirecore.text(input, "file_path")
+  if (path == "") {
+    return null
+  }
+  return crewmateOutputTaskId(path) ?? truncate.truncatePathMiddle(FilePathLink.getDisplayPath(path), toolLimits.TOOL_SUMMARY_MAX_LENGTH)
+}
+
+function getActivityDescription(input: json.Value): string uses files, random {
+  const summary = getToolUseSummary(input)
+  return summary != null && summary != "" ? `Reading ${summary}` : "Reading a file"
+}
