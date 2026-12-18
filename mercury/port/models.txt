@@ -670,3 +670,5 @@ src/models/sign-in/credentials/authPortable.ts -> mercury/models/sign-in/credent
 src/models/local-engine/remembered.ts -> mercury/models/local-engine/localEngineRemembered.qk
 src/models/local-engine/refusal.ts -> mercury/models/local-engine/localEngineRefusal.qk
 src/models/local-engine/server/pull.ts -> mercury/models/local-engine/server/localEnginePull.qk
+src/models/local-engine/server/serve.ts -> mercury/models/local-engine/server/localEngineServe.qk
+src/models/local-engine/server/main.ts -> mercury/models/local-engine/server/localEngineMain.qk

@@ -149,15 +149,22 @@ function hexOf(bytes: int[]): string {
   return out
 }
 
+function projectionStat(path: string): json.Value uses files {
+  try {
+    const seen = files.stat(path)
+    return [path, seen.size, seen.modified / 1000000]
+  } catch (e: files.NotFound) {
+    return null
+  }
+}
+
 function llamaProjectionKey(server: ProjectionServer, deviceBytes: int, paths: string[], args: string[]): string | null uses files {
-  let stats: json.Value[] = []
-  for (const path of paths) {
-    try {
-      const seen = files.stat(path)
-      stats.push([path, seen.size, seen.modified / 1000000])
-    } catch (e: files.NotFound) {
-      return null
-    }
+  return llamaProjectionKeyOf(server, deviceBytes, paths.map(path => projectionStat(path)), args)
+}
+
+function llamaProjectionKeyOf(server: ProjectionServer, deviceBytes: int, stats: json.Value[], args: string[]): string | null {
+  if (stats.some(row => row == null)) {
+    return null
   }
   const key = `[${json.stringify(PROJECTION_READING)},${json.stringify(server.path)},${json.stringify(server.build ?? "")},${json.stringify(server.commit ?? "")},${deviceBytes},[${stats.map(row => json.stringify(row)).join(",")}],[${args.map(arg => json.stringify(arg)).join(",")}]]`
   return hexOf(shash256.digest(key.bytes()))

@@ -224,24 +224,29 @@ function readLlamaGpu(binary: string): localEngineModels.EngineGpu | null uses s
   return llamaGpuOf(runLlamaServer(binary, ["--list-devices"], 60000).said)
 }
 
-function resolveLlamaServer(needs: LlamaNeed[], backend: string, onAsk: (asked: string) => void uses clock, screen): LlamaResolution uses files, shell, clock, screen {
+function resolveLlamaServer(needs: LlamaNeed[], backend: string, onAsk: ((asked: string) => void uses clock, screen) | null): LlamaResolution uses files, shell, clock, screen {
+  const ask = (asked: string) => {
+    if (onAsk != null) {
+      onAsk(asked)
+    }
+  }
   const platform = localEngineIdentity.nodePlatform()
   const runtimes = llamaRuntimeBins()
   let refusals: LlamaRefusal[] = []
   for (const binary of llamaServerCandidates().filter(localEngineIdentity.executable)) {
-    onAsk(`${binary} --version`)
+    ask(`${binary} --version`)
     const version = readLlamaServerVersion(binary)
     const standing = localEngineIdentity.llamaStanding(version.build, version.commit)
     let help: LlamaRan | null = null
     if (standing == "not-stated") {
-      onAsk(`${binary} --help`)
+      ask(`${binary} --help`)
       help = runLlamaServer(binary, ["--help"], 15000)
     }
     const unasked: string[] = []
     const lacks = help == null ? unasked : llamaLacks(help.said, needs)
     if (standing != "old" && lacks.length == 0) {
       if (backend != "cpu") {
-        onAsk(`${binary} --list-devices`)
+        ask(`${binary} --list-devices`)
       }
       const gpu = backend == "cpu" ? null : readLlamaGpu(binary)
       let found: LlamaResolution = { found: true, binary, pinned: runtimes.some(runtime => binary.startsWith(runtime)) && standing == "pin" }
