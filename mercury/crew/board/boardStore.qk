@@ -1215,6 +1215,15 @@ door function events(): Event[] {
   return board.events
 }
 
+door function launchedAt(): int {
+  for (const event of board.events) {
+    if (event.post.lifecycle.kind == "launched") {
+      return event.at
+    }
+  }
+  return 0
+}
+
 door function chat(): Chat {
   return board.chat
 }
