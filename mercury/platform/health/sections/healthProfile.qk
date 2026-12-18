@@ -1,7 +1,13 @@
 function profileChecks(): healthReport.CheckSpec[] {
   return [
-    healthReport.waitsFor("appearance", "Resolved appearance", "screen/theme/appearanceFacts.ts"),
+    { id: "appearance", label: "Resolved appearance", run: () => resolvedAppearance() },
     healthReport.waitsFor("roster-normalization", "Agent roster", "crew/agents/roster.ts"),
     healthReport.waitsFor("crew-launch", "Crewmate launch", "tools/crewmate/launchMode.ts"),
   ]
+}
+
+function resolvedAppearance(): healthReport.CheckResult uses files, shell, screen {
+  const a = appearanceSnapshot.getMercuryAppearanceSnapshot()
+  const ground = oasisBg.oasisBgEnabled(a.concreteTheme) ? "oasis ground painted" : mercuryTokens.isDarkThemeFamily(a.concreteTheme) ? "ground off (env/TTY gate)" : "profile ground"
+  return { status: "info", evidence: `theme ${a.requestedTheme}${a.requestedTheme == "auto" ? `\u{2192}${a.concreteTheme}` : ""} \u{b7} ${a.colorMode} \u{b7} accent ${a.accent} \u{b7} motion ${a.motion} \u{b7} ${ground}`, link: "/appearance" }
 }

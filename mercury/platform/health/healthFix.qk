@@ -8,7 +8,7 @@ function healthFixEnabled(): bool uses shell {
   return flagRegistry.flagEnabled("MERCURY_HEALTH_FIX")
 }
 
-function applyRemedy(check: healthCertCore.HealthCheck): AppliedFix uses files, shell, clock, network, random {
+function applyRemedy(check: healthCertCore.HealthCheck): AppliedFix uses files, shell, clock, network, random, secrets {
   const remedy = check.remedy
   if (remedy == null) {
     return { id: check.id, label: check.label, plan: "(no remedy attached)", remedyClass: "safe", applied: { ok: false, note: "check carries no executable remedy" }, verified: null }
@@ -26,7 +26,7 @@ function applyRemedy(check: healthCertCore.HealthCheck): AppliedFix uses files, 
   return { id: check.id, label: check.label, plan: remedy.plan, remedyClass: remedy.class, applied, verified }
 }
 
-function runHeadlessFix(cert: healthCertCore.HealthCertificate, only: string | null, yes: bool): HeadlessFixResult uses files, shell, clock, network, random {
+function runHeadlessFix(cert: healthCertCore.HealthCertificate, only: string | null, yes: bool): HeadlessFixResult uses files, shell, clock, network, random, secrets {
   let result: HeadlessFixResult = { fixes: [], skipped: [] }
   if (!healthFixEnabled()) {
     result.skipped.push({ id: "*", reason: "MERCURY_HEALTH_FIX=0 \u{2014} diagnose-only" })
