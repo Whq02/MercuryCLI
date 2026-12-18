@@ -4112,3 +4112,15 @@ const SYNTAX_SPANS_EXISTING = "the generated name spans existing code; omit newN
 function syntaxInvalidIdentifier(language: string, name: string): string { return `choose a valid ${language} identifier instead of ${name}` }
 const LSP_EXTRACTION_ONLY_SOURCE = "the extraction must affect only the source file"
 const ROPE_PACK_FAILED = "Rope did not load from the optional Rope pack; rebuild it or use an installed Rope"
+function goWorkElsewhere(gowork: string): string { return `GOWORK names ${gowork}, which does not hold the source file` }
+const GO_NOT_IN_MODULE = "the source file is not inside a Go module (no go.mod above it)"
+function goLinkInWorkspace(path: string, real: string): string { return `${path} is a link; a Go move is planned on a link-free copy of the workspace at ${real}` }
+function goFileTooLarge(path: string, bytes: int): string { return `${path} is larger than ${bytes} bytes` }
+function goTooManyFiles(real: string, count: int): string { return `the Go workspace at ${real} has more than ${count} Go and module files, the most a move copies; move inside a smaller module` }
+function goTooManyBytes(real: string, megabytes: int): string { return `the Go and module files of the workspace at ${real} pass ${megabytes} MB, the most a move copies; move inside a smaller module` }
+function goIgnoresSource(path: string): string { return `the go command ignores ${path}` }
+function goNeedsRead(real: string, denied: string): string { return `copying the Go workspace at ${real} needs permission to read ${denied}` }
+function goWindowsPath(rel: string, length: int, most: int): string { return `the private copy of ${rel} would need a ${length}-character path; Windows paths stop at ${most} characters` }
+function goNotUtf8(path: string): string { return `${path} is not UTF-8 text` }
+function goPointsOutside(path: string, local: string, real: string): string { return `${path} points to ${local}, outside the workspace at ${real} that a move copies` }
+function goCopyNotRemoved(folder: string, error: string): string { return `the private copy at ${folder} was not removed: ${error}` }

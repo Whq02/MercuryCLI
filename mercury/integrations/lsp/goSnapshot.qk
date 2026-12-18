@@ -1,0 +1,291 @@
+const MOST_FILES = 10000
+const MOST_BYTES = 209715200
+const MOST_FILE_BYTES = 10000000
+const WINDOWS_MAX_PATH = 260
+const MODULE_FILES = ["go.mod", "go.sum", "go.work", "go.work.sum"]
+const GO_MOD_TOKEN = regex.compile("//.*|\"(?:[^\"\\\\]|\\\\.)*\"|=>|[^\\s\"]+?(?==>|\\s|$)", "g")
+const LOCAL_PATH = regex.compile("^\\.\\.?([\\\\/]|$)", "")
+const MODULE_LINE = regex.compile("^\\s*module\\s+(?:\"([^\"]+)\"|(\\S+))", "m")
+const SKIPPED_NAME = regex.compile("^[._]", "")
+
+type CopiedFile = { real: string, copy: string, text: string, sha: string, written: string }
+
+type GoSnapshot = { real: string, root: string, scratch: string, env: Map<string, string>, folder: string, copied: Map<string, CopiedFile> }
+
+type Workspace = { real: string, work: string }
+
+type LocalPath = { start: int, end: int, path: string }
+
+type Token = { start: int, end: int, text: string }
+
+failure SnapshotFailed { message: string }
+
+function style(): paths.Style uses files {
+  return filesPath.style()
+}
+
+function standsInside(outer: string, inner: string): bool uses files {
+  return outer != inner && paths.within(style(), outer, inner)
+}
+
+function goWorkspace(source: string, gowork: string): Workspace uses files fails SnapshotFailed {
+  if (gowork != "" && gowork != "off") {
+    if (!paths.isAbsolute(style(), gowork) || !standsInside(paths.dirname(style(), gowork), source)) {
+      fail SnapshotFailed { message: prompts.goWorkElsewhere(gowork) }
+    }
+    return { real: paths.dirname(style(), gowork), work: gowork }
+  }
+  let module = ""
+  let dir = paths.dirname(style(), source)
+  while (true) {
+    if (module == "" && filesFile.pathExists(paths.join(style(), dir, "go.mod"))) {
+      module = dir
+    }
+    if (gowork != "off" && filesFile.pathExists(paths.join(style(), dir, "go.work"))) {
+      return { real: dir, work: paths.join(style(), dir, "go.work") }
+    }
+    const parent = paths.dirname(style(), dir)
+    if (parent == dir) {
+      break
+    }
+    dir = parent
+  }
+  if (module == "") {
+    fail SnapshotFailed { message: prompts.GO_NOT_IN_MODULE }
+  }
+  return { real: module, work: "" }
+}
+
+function unquoted(raw: string): string {
+  return json.parse<string>(raw) catch {
+    return raw
+  }
+}
+
+function localPaths(text: string): LocalPath[] uses files {
+  let found: LocalPath[] = []
+  let block: string | null = null
+  let offset = 0
+  for (const line of text.split("\n")) {
+    let tokens: Token[] = []
+    for (const m of regex.all(GO_MOD_TOKEN, line)) {
+      const raw = line.slice(m.start, m.end)
+      if (raw.startsWith("//")) {
+        continue
+      }
+      const value = raw.startsWith("\"") ? unquoted(raw) : raw
+      tokens.push({ start: offset + m.start, end: offset + m.end, text: value })
+    }
+    offset += line.length + 1
+    let verb = block
+    let entry = tokens
+    if (block == null) {
+      verb = tokens.length > 0 ? tokens[0].text : null
+      entry = tokens.slice(1)
+      if (entry.length == 1 && entry[0].text == "(") {
+        block = verb
+        continue
+      }
+    } else if (tokens.length > 0 && tokens[0].text == ")") {
+      block = null
+      continue
+    }
+    let arrow = -1
+    for (let i = 0; i < entry.length; i += 1) {
+      if (arrow < 0 && entry[i].text == "=>") {
+        arrow = i
+      }
+    }
+    let path: Token | null = null
+    if (verb == "use" && entry.length == 1) {
+      path = entry[0]
+    } else if (verb == "replace" && arrow > 0 && entry.length == arrow + 2) {
+      path = entry[arrow + 1]
+    }
+    if (path != null && (verb == "use" || regex.test(LOCAL_PATH, path.text) || paths.isAbsolute(style(), path.text))) {
+      found.push({ start: path.start, end: path.end, path: path.text })
+    }
+  }
+  return found
+}
+
+function copyOf(s: GoSnapshot, path: string): string uses files {
+  return paths.join(style(), s.root, paths.relative(style(), s.real, path) ?? "")
+}
+
+function fileOf(s: GoSnapshot, copy: string): CopiedFile | null uses files {
+  return s.copied.get(hostPaths.foldCaseInsensitivePath(copy))
+}
+
+function importPath(s: GoSnapshot, dir: string): string | null uses files {
+  let at = dir
+  while (at == s.root || standsInside(s.root, at)) {
+    const module = fileOf(s, paths.join(style(), at, "go.mod"))
+    if (module != null) {
+      const m = regex.find(MODULE_LINE, module.text, 0)
+      if (m != null) {
+        const name = regex.group(m, module.text, 1) ?? regex.group(m, module.text, 2) ?? ""
+        let parts = [name]
+        for (const part of (paths.relative(style(), at, dir) ?? "").split("\\").join("/").split("/")) {
+          if (part != "") {
+            parts.push(part)
+          }
+        }
+        return parts.join("/")
+      }
+    }
+    const parent = paths.dirname(style(), at)
+    if (parent == at) {
+      break
+    }
+    at = parent
+  }
+  return null
+}
+
+function changed(s: GoSnapshot): string | null uses files {
+  for (const file of s.copied.values()) {
+    const text = files.read(file.copy) catch {
+      return file.real
+    }
+    if (hash.sha256Hex(text) != file.written) {
+      return file.real
+    }
+  }
+  return null
+}
+
+function dispose(s: GoSnapshot): string | null uses files {
+  scratchpad.removeTree(s.folder)
+  return filesFile.pathExists(s.folder) ? prompts.goCopyNotRemoved(s.folder, "EBUSY: resource busy or locked") : null
+}
+
+function wantedName(name: string, dir: string): bool uses files {
+  return name.endsWith(".go") || MODULE_FILES.includes(name) || (name == "modules.txt" && paths.basename(style(), dir) == "vendor")
+}
+
+function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths: string[]) => string uses files, shell, random, gowork: string): GoSnapshot uses files, shell, random fails SnapshotFailed {
+  const workspace = goWorkspace(sourcePath, gowork)
+  const real = workspace.real
+  let planned: string[] = []
+  let bytes = 0
+  let pending = [real]
+  while (pending.length > 0) {
+    const dir = pending[pending.length - 1]
+    pending.pop()
+    const entries = files.list(dir) catch {
+      fail SnapshotFailed { message: `ENOENT: no such file or directory, scandir '${dir}'` }
+    }
+    for (const entry of entries) {
+      const path = paths.join(style(), dir, entry.name)
+      if (regex.test(SKIPPED_NAME, entry.name) || entry.name == "testdata" || entry.name == "node_modules") {
+        continue
+      }
+      const wanted = wantedName(entry.name, dir)
+      if (entry.kind == "link") {
+        const target = files.stat(path) catch {
+          continue
+        }
+        if (wanted || target.kind == "folder") {
+          fail SnapshotFailed { message: prompts.goLinkInWorkspace(path, real) }
+        }
+        continue
+      }
+      if (entry.kind == "folder") {
+        pending.push(path)
+        continue
+      }
+      if (entry.kind != "file" || !wanted) {
+        continue
+      }
+      const seen = files.lstat(path) catch {
+        continue
+      }
+      if (seen.size > MOST_FILE_BYTES) {
+        fail SnapshotFailed { message: prompts.goFileTooLarge(path, MOST_FILE_BYTES) }
+      }
+      bytes += seen.size
+      planned.push(path)
+      if (planned.length > MOST_FILES) {
+        fail SnapshotFailed { message: prompts.goTooManyFiles(real, MOST_FILES) }
+      }
+      if (bytes > MOST_BYTES) {
+        fail SnapshotFailed { message: prompts.goTooManyBytes(real, MOST_BYTES / 1024 / 1024) }
+      }
+    }
+  }
+  const sourceKey = hostPaths.foldCaseInsensitivePath(sourcePath)
+  if (!planned.some(path => hostPaths.foldCaseInsensitivePath(path) == sourceKey)) {
+    fail SnapshotFailed { message: prompts.goIgnoresSource(sourcePath) }
+  }
+  const denied = unreadable(planned)
+  if (denied != "") {
+    fail SnapshotFailed { message: prompts.goNeedsRead(real, denied) }
+  }
+  let base = paths.join(style(), filesPath.tmpdir(), `go-move-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 6)}`)
+  try {
+    files.mkdir(base)
+    base = files.realpath(base)
+  } catch {
+    fail SnapshotFailed { message: `ENOENT: no such file or directory, mkdtemp '${base}'` }
+  }
+  const folder = base
+  const root = paths.join(style(), folder, "workspace")
+  const scratch = paths.join(style(), folder, "worker")
+  try {
+    files.mkdir(scratch)
+    let copied: Map<string, CopiedFile> = new Map()
+    let writes: CopiedFile[] = []
+    let contents: string[] = []
+    for (const path of planned) {
+      const copy = paths.join(style(), root, paths.relative(style(), real, path) ?? "")
+      if (files.system() == "windows" && copy.length >= WINDOWS_MAX_PATH) {
+        fail SnapshotFailed { message: prompts.goWindowsPath((paths.relative(style(), real, path) ?? "").split("\\").join("/"), copy.length, WINDOWS_MAX_PATH - 1) }
+      }
+      let raw = sourceText
+      if (hostPaths.foldCaseInsensitivePath(path) != sourceKey) {
+        raw = files.read(path) catch {
+          fail SnapshotFailed { message: `EACCES: permission denied, open '${path}'` }
+        }
+      }
+      if (!utf8.valid(raw)) {
+        fail SnapshotFailed { message: prompts.goNotUtf8(path) }
+      }
+      let content = raw
+      const name = paths.basename(style(), path)
+      if (name == "go.mod" || name == "go.work") {
+        const locals = localPaths(raw)
+        for (let i = locals.length - 1; i >= 0; i -= 1) {
+          const local = locals[i]
+          const target = paths.isAbsolute(style(), local.path) ? local.path : paths.join(style(), paths.dirname(style(), path), local.path)
+          if (hostPaths.foldCaseInsensitivePath(target) != hostPaths.foldCaseInsensitivePath(real) && !standsInside(real, target)) {
+            fail SnapshotFailed { message: prompts.goPointsOutside(path, local.path, real) }
+          }
+          if (paths.isAbsolute(style(), local.path)) {
+            content = `${content.slice(0, local.start)}${json.stringify(paths.join(style(), root, paths.relative(style(), real, target) ?? ""))}${content.slice(local.end)}`
+          }
+        }
+      }
+      writes.push({ real: path, copy, text: raw, sha: hash.sha256Hex(raw), written: hash.sha256Hex(content) })
+      contents.push(content)
+    }
+    for (let i = 0; i < writes.length; i += 1) {
+      durablePublish.makeFolders(paths.dirname(style(), writes[i].copy))
+      if (filesFile.pathExists(writes[i].copy)) {
+        fail SnapshotFailed { message: `EEXIST: file already exists, open '${writes[i].copy}'` }
+      }
+      files.write(writes[i].copy, contents[i])
+      copied.set(hostPaths.foldCaseInsensitivePath(writes[i].copy), writes[i])
+    }
+    let env: Map<string, string> = new Map()
+    env.set("GOPROXY", "off")
+    env.set("GOWORK", workspace.work != "" ? paths.join(style(), root, paths.relative(style(), real, workspace.work) ?? "") : "off")
+    return { real, root, scratch, env, folder, copied }
+  } catch (e: SnapshotFailed) {
+    scratchpad.removeTree(folder)
+    fail SnapshotFailed { message: filesFile.pathExists(folder) ? `${e.message}; ${prompts.goCopyNotRemoved(folder, "EBUSY: resource busy or locked")}` : e.message }
+  } catch (e: files.NotFound | files.Denied) {
+    scratchpad.removeTree(folder)
+    fail SnapshotFailed { message: `ENOENT: no such file or directory, open '${folder}'` }
+  }
+}
