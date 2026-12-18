@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 type StoreDirectoryIdentity = { canonical: string, key: string, exists: bool }
 
 function resolveDirectoryIdentity(dir: string): StoreDirectoryIdentity uses files {
@@ -18,17 +16,166 @@ function projectDirectoryIdentity(dir: string, fold: (dir: string) => string use
   return canonical == first.canonical ? first : resolveDirectoryIdentity(canonical)
 }
 
-function olderSpellingStore(projects: string, candidate: string): string | null fails NotYet {
-  fail NotYet { asked: `a store in ${projects} kept for this folder under an older spelling than ${candidate}` }
+type StoreSpellingRules = {
+  fold: ((dir: string) => string uses files),
+  slugMatches: ((name: string, spelling: string) => bool),
+  ownBody: bool,
 }
 
-function resolveProjectStore(projects: string, identity: StoreDirectoryIdentity, candidate: string): string uses files {
+const TRANSCRIPT_NAME = regex.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jsonl$", "i")
+const CWD_FIELD = regex.compile("\"cwd\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", "")
+const SLUG_TAIL = regex.compile("-[0-9a-f]{8}$", "")
+const CWD_HEAD_FAST_BYTES = 4096
+const CWD_HEAD_BYTES = 65536
+const CARD_FILE = "project.json"
+
+function cardDir(store: string): string | null uses files {
+  const text = files.read(paths.join(gitRoot.style(), store, CARD_FILE)) catch {
+    return null
+  }
+  const card = json.parse(text) catch {
+    return null
+  }
+  const dir = wirecore.text(card, "dir")
+  return dir == "" ? null : dir
+}
+
+function newestTranscriptCwd(store: string): string | null uses files {
+  const names = files.list(store) catch {
+    return null
+  }
+  let newest = ""
+  let newestAt = 0
+  for (const entry of names) {
+    if (!regex.test(TRANSCRIPT_NAME, entry.name)) {
+      continue
+    }
+    const file = paths.join(gitRoot.style(), store, entry.name)
+    const facts = files.stat(file) catch {
+      continue
+    }
+    if (facts.size > 0 && (newest == "" || facts.modified > newestAt)) {
+      newest = file
+      newestAt = facts.modified
+    }
+  }
+  if (newest == "") {
+    return null
+  }
+  const fast = files.part(newest, 0, CWD_HEAD_FAST_BYTES) catch {
+    return null
+  }
+  let head = fast
+  if (regex.find(CWD_FIELD, head, 0) == null && fast.length >= CWD_HEAD_FAST_BYTES) {
+    const full = files.part(newest, 0, CWD_HEAD_BYTES) catch {
+      return null
+    }
+    head = full
+  }
+  const m = regex.find(CWD_FIELD, head, 0)
+  if (m == null) {
+    return null
+  }
+  const quoted = json.parse(`"${regex.group(m, head, 1) ?? ""}"`) catch {
+    return null
+  }
+  return quoted.kind == "string" ? quoted : null
+}
+
+function spellingBody(name: string, rules: StoreSpellingRules): string | null {
+  if (rules.ownBody) {
+    return name
+  }
+  return regex.test(SLUG_TAIL, name) ? name.slice(0, name.length - 9) : null
+}
+
+function letter(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+}
+
+function caseVariantSpelling(name: string, canonical: string, rules: StoreSpellingRules): string | null {
+  const body = spellingBody(name, rules)
+  if (body == null || body.length != canonical.length) {
+    return null
+  }
+  let spelling = ""
+  for (let i = 0; i < canonical.length; i += 1) {
+    const own = canonical[i]
+    const theirs = body[i]
+    if (letter(own)) {
+      if (theirs.toLowerCase() != own.toLowerCase()) {
+        return null
+      }
+      spelling += theirs
+    } else {
+      spelling += own
+    }
+  }
+  return spelling == canonical ? null : spelling
+}
+
+function keyedBySpelling(name: string, spelling: string, rules: StoreSpellingRules): bool uses files {
+  const folded = rules.fold(spelling)
+  if (rules.slugMatches(name, folded)) {
+    return true
+  }
+  const real = files.realpath(folded) catch {
+    return false
+  }
+  const resolved = rules.fold(real)
+  return resolved != folded && rules.slugMatches(name, resolved)
+}
+
+function sameIdentity(spelling: string, identity: StoreDirectoryIdentity, rules: StoreSpellingRules): bool uses files {
+  if (spelling == identity.canonical) {
+    return true
+  }
+  return projectDirectoryIdentity(spelling, rules.fold).key == identity.key
+}
+
+function storeOwnsIdentity(store: string, name: string, identity: StoreDirectoryIdentity, rules: StoreSpellingRules): bool uses files {
+  const recorded = cardDir(store)
+  if (recorded != null) {
+    return sameIdentity(recorded, identity, rules)
+  }
+  const variant = caseVariantSpelling(name, identity.canonical, rules)
+  if (variant != null && keyedBySpelling(name, variant, rules) && sameIdentity(variant, identity, rules)) {
+    return true
+  }
+  const cwd = newestTranscriptCwd(store)
+  return cwd != null && keyedBySpelling(name, cwd, rules) && sameIdentity(cwd, identity, rules)
+}
+
+function olderSpellingStore(projects: string, identity: StoreDirectoryIdentity, candidate: string, rules: StoreSpellingRules): string | null uses files {
+  const entries = files.list(projects) catch {
+    return null
+  }
+  let chosen = ""
+  let chosenAt = 0
+  for (const entry of entries) {
+    const name = entry.name
+    if (name == candidate || spellingBody(name, rules) == null) {
+      continue
+    }
+    const store = paths.join(gitRoot.style(), projects, name)
+    const facts = files.stat(store) catch {
+      continue
+    }
+    if (facts.kind != "folder" || !storeOwnsIdentity(store, name, identity, rules)) {
+      continue
+    }
+    if (chosen == "" || facts.modified > chosenAt || (facts.modified == chosenAt && name < chosen)) {
+      chosen = name
+      chosenAt = facts.modified
+    }
+  }
+  return chosen == "" ? null : paths.join(gitRoot.style(), projects, chosen)
+}
+
+function resolveProjectStore(projects: string, identity: StoreDirectoryIdentity, candidate: string, rules: StoreSpellingRules): string uses files {
   const own = paths.join(gitRoot.style(), projects, candidate)
   if (!identity.exists || gitRoot.kindOf(projects, candidate) == "folder") {
     return own
   }
-  const older = olderSpellingStore(projects, candidate) catch (e: NotYet) {
-    return own
-  }
-  return older ?? own
+  return olderSpellingStore(projects, identity, candidate, rules) ?? own
 }

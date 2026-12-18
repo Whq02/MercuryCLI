@@ -29,7 +29,7 @@ src/platform/shell/outputLimits.ts -> mercury/platform/shell/outputLimits.qk
 src/platform/shell/ripgrep.ts -> mercury/platform/shell/ripgrep.qk
 src/platform/shell/shellOutput.ts -> mercury/platform/shell/shellOutput.qk
 src/platform/shell/shellProcess.ts -> mercury/platform/shell/shellProcess.qk
-src/platform/storage/projectStoreIdentity.ts -> mercury/platform/storage/projectStoreIdentity.qk (NotYet inside)
+src/platform/storage/projectStoreIdentity.ts -> mercury/platform/storage/projectStoreIdentity.qk (a directory identity is its path: no device and inode here yet)
 src/platform/substrate/bootNotes.ts -> mercury/platform/substrate/bootNotes.qk (NotYet inside)
 src/platform/substrate/flagOff.ts -> mercury/platform/substrate/flagOff.qk
 src/platform/substrate/flagRegistry.ts -> mercury/platform/substrate/flagRegistry.qk

@@ -49,6 +49,23 @@ function projectSlug(canonical: string): string {
   return `${sanitizePath(canonical)}-${shortProjectHash(canonical)}`
 }
 
+function projectSlugMatches(name: string, spelling: string): bool {
+  let sanitized = ""
+  for (let i = 0; i < spelling.length; i += 1) {
+    const c = spelling.charCodeAt(i)
+    sanitized += (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ? spelling[i] : "-"
+  }
+  const tail = `-${shortProjectHash(spelling)}`
+  if (sanitized.length <= MAX_SANITIZED_LENGTH) {
+    return name == `${sanitized}${tail}`
+  }
+  if (!name.startsWith(`${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-`) || !name.endsWith(tail)) {
+    return false
+  }
+  const middle = name.slice(MAX_SANITIZED_LENGTH + 1, name.length - tail.length)
+  return middle.length > 0 && middle.split("").every(c => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9"))
+}
+
 function foldProjectConfigHomeTail(dir: string): string uses files {
   const style = gitRoot.style()
   const base = paths.basename(style, dir)
@@ -67,7 +84,7 @@ function getProjectDir(projectDir: string): string | null uses files, shell {
   }
   const projects = getProjectsDir(home)
   const identity = projectStoreIdentity.projectDirectoryIdentity(projectDir, foldProjectConfigHomeTail)
-  return projectStoreIdentity.resolveProjectStore(projects, identity, projectSlug(identity.canonical))
+  return projectStoreIdentity.resolveProjectStore(projects, identity, projectSlug(identity.canonical), { fold: foldProjectConfigHomeTail, slugMatches: projectSlugMatches, ownBody: false })
 }
 
 const LITE_READ_BUF_SIZE = 65536

@@ -6,22 +6,28 @@ function foldMemoryRoot(dir: string): string uses files {
   return git.findCanonicalGitRoot(dir) ?? dir
 }
 
+function memorySlugMatches(name: string, spelling: string): bool {
+  const plain = tasks.sanitizePathComponent(spelling)
+  return name == plain || name == sessionStoragePortable.capSanitizedName(plain, spelling)
+}
+
 function mnemeProjectKeyFor(root: string): string | null uses files, shell {
   const base = getMemoryBaseDir()
-  if (base == null) {
-    return null
-  }
+  return base == null ? null : projectKeyIn(base, root)
+}
+
+function projectKeyIn(base: string, root: string): string uses files, shell {
   const style = gitRoot.style()
   const projects = paths.join(style, base, "projects")
   const identity = projectStoreIdentity.projectDirectoryIdentity(root, foldMemoryRoot)
   const uncapped = tasks.sanitizePathComponent(identity.canonical)
   const capped = sessionStoragePortable.capSanitizedName(uncapped, identity.canonical)
   const candidate = capped != uncapped && gitRoot.kindOf(projects, capped) == "" && gitRoot.kindOf(projects, uncapped) != "" ? uncapped : capped
-  return paths.basename(style, projectStoreIdentity.resolveProjectStore(projects, identity, candidate))
+  return paths.basename(style, projectStoreIdentity.resolveProjectStore(projects, identity, candidate, { fold: foldMemoryRoot, slugMatches: memorySlugMatches, ownBody: true }))
 }
 
 function mnemeProjectKey(): string | null uses files, shell {
-  return mnemeProjectKeyFor(shell.env("PWD") ?? ".")
+  return mnemeProjectKeyFor(filesCwd.getOriginalCwd())
 }
 
 function projectRecordsDir(projectKey: string): string | null uses files, shell {
@@ -101,4 +107,34 @@ function getMnemeHome(): string | null uses files, shell {
 function mnemeLibraryDir(): string | null uses files, shell {
   const home = getMnemeHome()
   return home == null ? null : paths.join(gitRoot.style(), home, "library")
+}
+
+function todaysLibraryDir(): string | null uses files, shell {
+  const base = envUtils.getMercuryHome()
+  if (base == null) {
+    return null
+  }
+  const style = gitRoot.style()
+  const key = projectKeyIn(base, filesCwd.getOriginalCwd())
+  return paths.join(style, paths.join(style, paths.join(style, paths.join(style, base, "projects"), key), "memory"), "library")
+}
+
+function libraryDirs(): string[] uses files, shell {
+  let out: string[] = []
+  const own = mnemeLibraryDir()
+  if (own != null) {
+    out.push(own)
+  }
+  const today = todaysLibraryDir()
+  if (today != null && !out.includes(today) && isFolder(today)) {
+    out.push(today)
+  }
+  return out
+}
+
+function isFolder(dir: string): bool uses files {
+  const listed = files.list(dir) catch {
+    return false
+  }
+  return listed.length >= 0
 }
