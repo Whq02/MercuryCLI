@@ -473,3 +473,4 @@ src/screen/app-state/appStoreContext.ts -> not needed: no React context; the cha
 src/screen/app-state/mailbox.tsx -> not needed: no React context
 src/screen/renderer/termio/notifyPing.ts -> mercury/screen/renderer/termio/notifyPing.qk
 src/screen/chat/useTurnEndPing.ts -> mercury/screen/chat/useTurnEndPing.qk
+src/screen/chat/useChatFocusedSeat.ts -> mercury/screen/chat/useChatFocusedSeat.qk
