@@ -683,7 +683,7 @@ door function metered(usage: providerUsage.ActiveSourceUsage | null, families: p
   return app.state.model
 }
 
-door function pass(bytes: string | null, now: int): int uses screen, clock {
+door function pass(bytes: string | null, now: int): int uses files, shell, screen, clock {
   if (app == null) {
     return -1
   }
