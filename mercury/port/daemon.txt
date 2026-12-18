@@ -106,3 +106,4 @@ src/daemon/control/haltDecide.ts -> mercury/daemon/control/haltDecide.qk
 src/daemon/control/haltAll.ts -> mercury/daemon/control/haltAll.qk (the daemon's half; stopping in-process tasks is its caller's)
 src/daemon/control/reconcileRecords.ts -> mercury/daemon/control/reconcileRecords.qk
 src/daemon/control/idleRetirement.ts -> mercury/daemon/control/idleRetirement.qk (missing: a session's pending dispatches, waits for concourseDispatch)
+src/daemon/run/roster.ts -> mercury/daemon/run/daemonRoster.qk (missing: the session-seat hooks: rows, applied, asks, schedule edits, ready, crashed, relaunched)

@@ -204,6 +204,8 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     daemonLogStamp.say(`[daemon] ${stamp}: ${decision.road == "wait-lock" ? `after ${SUCCESSOR_LOCK_WAIT_MS / 1000}s: ${waitingFor}` : decision.why} (${home}) \u{2014} refusing to start so the live one is not clobbered \u{b7} ${freeThePlaneWords()}`)
     return 1
   }
+  daemonRunState.atBootStep("the roster")
+  daemonRoster.makeDaemonRoster(dir, MAX_INFLIGHT)
   daemonRunState.atBootStep("the control key")
   daemonRunState.keyed(controlSocket.mintControlKey())
   daemonRunState.atBootStep("the control server")
