@@ -53,6 +53,8 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /health · /health · commands/health · differs: 81 checks unknown (probes not ported), the header rows and the scroll column
 - /usage · /usage · screen/settings/Usage · differs: the subscription count, the key's (ANTHROPIC_API_KEY) line, the local models card
 - /critter · /critter · commands/critter · differs: the jellyfish frame under reduced motion
+- /schedule (Saturn: the schedules board, a schedule birth form, x delete, n run-now, p pause) · /schedule · commands/saturn, screen/boot-face/BootSaturnScreen · equal for the board and the form but the live-session count (today's counts its own --chat chat)
+- /update-notes · /update-notes · commands/update-notes · differs: today's bullets show their first line only
 
 ## Sessions, daemon, crew
 

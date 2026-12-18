@@ -674,3 +674,8 @@ src/screen/boot-face/agents/context.ts -> not needed: the screen's state is one 
 src/screen/boot-face/agents/useAgentDefinitions.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
 src/screen/boot-face/agents/useAgentFormState.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded)
 src/screen/boot-face/useBootComposition.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded: composeBootMenu and placeBlock in paint)
+src/screen/boot-face/BootSaturnScreen.tsx -> mercury/screen/boot-face/BootSaturnScreen.qk (the board's facts, entries, words and form; the face door itself is not needed: no row or key of today's opens it)
+src/screen/boot-face/saturn/actions.ts -> mercury/commands/saturn/saturnCommand.qk (folded: the verbs run as the popup's orders)
+src/screen/boot-face/saturn/menu.tsx -> mercury/commands/saturn/saturnCommand.qk (folded: the popup's menu; the face's rows view is not needed)
+src/screen/boot-face/BootResumeScreen.tsx -> not needed: no row or key of today's opens the face's resume door (only a splash receipt nothing writes); quicksilver --resume is the session chooser
+src/screen/boot-face/resume/resumeView.tsx -> not needed: drawn only by BootResumeScreen

@@ -1,0 +1,393 @@
+const DETAIL_W = 38
+const SATURN_WORKSPACE_CUSTOM_ROW = "custom path\u{2026}"
+const SATURN_OPENING_NONE_ROW = "born-waiting \u{2014} no mission"
+const SATURN_OPENING_AUDIT_ROW = "audit"
+const SATURN_OPENING_REVIEW_ROW = "review"
+const SATURN_OPENING_CUSTOM_ROW = "custom\u{2026}"
+const SATURN_AUDIT_MISSION = "Audit this workspace: sweep the recent changes and the checks that guard them, verify what they claim against the tree, and write your findings \u{2014} with file references \u{2014} into the transcript."
+const SATURN_REVIEW_MISSION = "Review the recent work in this workspace: read the latest commits, flag defects and risks with file references, and write the review into the transcript."
+const SATURN_FORM_ROWS = ["when", "model", "workspace", "presence", "kit", "opening", "title", "note"]
+
+type SaturnScreenRowV1 = { sessionTitle: string, sessionId: string, workspaceId: string, parked: bool, box: bool, facts: saturn.SaturnFactsRowV1, schedule: saturn.SaturnScheduleV1, held: saturn.HeldFireV1[] }
+
+type SaturnScreenFactsV1 = { rows: SaturnScreenRowV1[], heldTotal: int, sessions: int, daemonReadable: bool }
+
+type SaturnFormStateV1 = { when: string, modelKey: string, workspaceDir: string, presence: "headless" | "screen-present", kitPreset: string | null, opening: string | null, title: string | null, note: string | null }
+
+type SaturnFormPreflightV1 = { ok: bool, account: saturn.ScheduleAccountV1 | null, reason: string, verdict: saturn.ScheduleAccountVerdictV1 | null }
+
+type SaturnCompiled = { ok: bool, when: saturn.SaturnWhenV1 | null, reason: string }
+
+function groupKey(row: SaturnScreenRowV1): string {
+  return row.box ? "box" : row.sessionId
+}
+
+function fireOf(row: SaturnScreenRowV1): int {
+  return row.facts.nextFireMs ?? 9007199254740991
+}
+
+function sortForBoard(rows: SaturnScreenRowV1[]): SaturnScreenRowV1[] {
+  let soonest: Map<string, int> = new Map()
+  for (const r of rows) {
+    const k = groupKey(r)
+    soonest.set(k, min(soonest.get(k) ?? 9007199254740991, fireOf(r)))
+  }
+  return rows.sorted((a, b) => {
+    const ka = groupKey(a)
+    const kb = groupKey(b)
+    if (ka != kb) {
+      const ga = soonest.get(ka) ?? 0
+      const gb = soonest.get(kb) ?? 0
+      if (ga != gb) {
+        return ga < gb ? -1 : 1
+      }
+      return ka < kb ? -1 : 1
+    }
+    const fa = fireOf(a)
+    const fb = fireOf(b)
+    return fa < fb ? -1 : fa > fb ? 1 : 0
+  })
+}
+
+function boxFactsRow(s: saturn.SaturnScheduleV1, held: saturn.HeldFireV1[]): saturn.SaturnFactsRowV1 uses files, shell {
+  const title = s.title
+  return { id: s.id, when: saturn.describeWhen(s.when), nextFireMs: saturn.saturnStandingOf(s, held).nextFireMs, kind: s.action.kind, paused: s.paused == true ? true : null, title: title != null && title != "" ? title : null }
+}
+
+function collectSaturnScreenFacts(): SaturnScreenFactsV1 uses files, shell, screen {
+  const unreadable: SaturnScreenFactsV1 = { rows: [], heldTotal: 0, sessions: 0, daemonReadable: false }
+  const snap = concourseStore.readSessionWorkersSnapshot()
+  if (snap.state != "known") {
+    return unreadable
+  }
+  let rows: SaturnScreenRowV1[] = []
+  let heldTotal = 0
+  let sessions = 0
+  for (const [_, rec] of snap.workers) {
+    if (rec.endedAt != null) {
+      continue
+    }
+    sessions += 1
+    const facts = saturn.saturnFactsOf(rec)
+    heldTotal += facts.heldFireCount ?? 0
+    const standing = rec.schedules ?? []
+    for (const f of facts.schedules ?? []) {
+      const schedule = standing.find(s => s.id == f.id)
+      if (schedule == null) {
+        continue
+      }
+      rows.push({ sessionTitle: rec.title ?? rec.runnerId, sessionId: rec.sessionId, workspaceId: rec.workspaceId, parked: rec.parkedAt != null || rec.stoppedAt != null, box: false, facts: f, schedule, held: (rec.heldFires ?? []).filter(h => h.scheduleId == f.id) })
+    }
+  }
+  const box = saturnBoxSchedules.readBoxSchedules(false)
+  heldTotal += box.heldFires.length
+  for (const schedule of box.schedules) {
+    const f = boxFactsRow(schedule, box.heldFires)
+    const action = schedule.action
+    rows.push({ sessionTitle: "box", sessionId: `box:${f.id}`, workspaceId: action.kind == "birth" ? action.birth.workspaceDir : "", parked: false, box: true, facts: f, schedule, held: box.heldFires.filter(h => h.scheduleId == f.id) })
+  }
+  return { rows: sortForBoard(rows), heldTotal, sessions, daemonReadable: true }
+}
+
+function clampText(s: string, w: int): string {
+  return splashCore.jsLength(s) > w ? wrap.clip(s, w, "\u{2026}") : s
+}
+
+function saturnRowFireWords(row: SaturnScreenRowV1, nowMs: int): string uses files, shell {
+  return saturn.saturnStandingFireWords(saturn.saturnStandingOf(row.schedule, row.held), nowMs)
+}
+
+function saturnEntryOf(row: SaturnScreenRowV1, nowMs: int): splashCore.BootMenuEntry uses files, shell {
+  const standing = saturn.saturnStandingOf(row.schedule, row.held)
+  const words = saturn.saturnStandingWords(standing, nowMs)
+  const group = row.box ? "box" : row.sessionId
+  const title = row.box ? "box (machine)" : `${row.sessionTitle}${row.parked ? " \u{b7} parked" : ""}`
+  return agentsFace.entryIn(`${row.facts.id}  ${clampText(row.facts.when, 34)}`, group, title, `${row.facts.kind} \u{b7} ${words}`, words, standing.held == 0 && !standing.paused && standing.nextFireMs != null, false)
+}
+
+function wrapped(mut lines: string[], text: string) {
+  for (const line of BootHealthScreen.wrapPlain(text, DETAIL_W)) {
+    lines.push(line)
+  }
+}
+
+function ago(ms: int, nowMs: int): string {
+  return textFormat.formatRelativeTimeAgo(ms, nowMs, "short")
+}
+
+function saturnDetailLines(row: SaturnScreenRowV1, nowMs: int, receipts: sessionReceipts.SessionReceiptEntry[], shown: bool): string[] uses files, shell {
+  const s = row.schedule
+  let lines = [`${row.facts.id} \u{b7} ${row.facts.kind}${row.box ? " \u{b7} box tier" : ""}`, ""]
+  wrapped(lines, `when: ${row.facts.when}`)
+  lines.push(`next: ${saturnRowFireWords(row, nowMs)}`)
+  const last = s.lastFiredAt
+  lines.push(`last: ${last != null ? ago(last, nowMs) : "never"}`)
+  lines.push(`model: ${s.modelKey}${s.effort != null ? ` \u{b7} ${s.effort}` : ""}`)
+  const identity = s.account.identity
+  wrapped(lines, `account: ${s.account.family}/${s.account.source}${identity != null && shown ? ` \u{b7} ${identity}` : ""}`)
+  const preflight = s.preflightAtWrite
+  lines.push(`preflight at write: ${preflight != null ? preflight.state : "not computed"}`)
+  const action = s.action
+  if (action.kind == "birth") {
+    const b = action.birth
+    lines.push("")
+    wrapped(lines, `birth: ${b.presence} in ${b.workspaceDir}`)
+    const preset = b.kitPreset
+    if (preset != null) {
+      wrapped(lines, `wearing: preset '${preset}'`)
+    }
+    lines.push(b.opening != null ? "born-working (opening mission set)" : "born-waiting")
+  }
+  if (row.held.length > 0) {
+    lines.push("")
+    lines.push(`held fires: ${row.held.length}`)
+    for (const h of row.held.slice(0, 3)) {
+      wrapped(lines, `\u{b7} ${h.reason} \u{2014} due ${ago(h.dueAt, nowMs)}`)
+      const detail = h.detail ?? ""
+      if (detail != "") {
+        wrapped(lines, detail)
+      }
+    }
+  }
+  const note = s.note
+  if (note != null) {
+    lines.push("")
+    wrapped(lines, `note: ${note}`)
+  }
+  if (receipts.length > 0) {
+    lines.push("")
+    lines.push("recent fire decisions:")
+    for (const r of receipts) {
+      wrapped(lines, `\u{b7} ${r.summary}`)
+    }
+  }
+  return lines
+}
+
+function saturnSummaryRows(f: SaturnScreenFactsV1, nowMs: int): splashCore.BootMenuSummaryRow[] uses files, shell {
+  let soonest: int | null = null
+  for (const r of f.rows) {
+    const next = saturn.saturnStandingOf(r.schedule, r.held).nextFireMs
+    if (next != null && (soonest == null || next < soonest)) {
+      soonest = next
+    }
+  }
+  return [
+    { key: "Schedules", value: `${f.rows.length}`, tone: "" },
+    { key: "Next fire", value: soonest != null ? saturn.fireDeltaWords(soonest, nowMs) : "\u{2014}", tone: "" },
+    { key: "Held", value: f.heldTotal > 0 ? `${f.heldTotal} \u{2014} /logins releases sign-in holds` : "0", tone: f.heldTotal > 0 ? "amber" : "" },
+    { key: "Sessions", value: `${f.sessions} live`, tone: "faint" }
+  ]
+}
+
+function saturnLegendOf(busy: bool): string {
+  if (busy) {
+    return "working\u{2026} (the screen settles before the next key)"
+  }
+  return "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} a schedule birth\u{2026} \u{b7} x delete \u{b7} n run-now \u{b7} p pause/resume \u{b7} r refresh \u{b7} esc back"
+}
+
+function saturnStatusLine(f: SaturnScreenFactsV1): string {
+  if (!f.daemonReadable) {
+    return "the daemon's records are not readable here \u{2014} start Mercury's daemon and press r"
+  }
+  if (f.rows.length == 0) {
+    return f.sessions == 0 ? "no live sessions hold schedules" : `no schedules on ${f.sessions} live session${f.sessions == 1 ? "" : "s"}`
+  }
+  return `${f.rows.length} schedule${f.rows.length == 1 ? "" : "s"} \u{b7} ${f.heldTotal} held \u{b7} read-only until a verb`
+}
+
+function saturnEmptyDetailLines(f: SaturnScreenFactsV1, system: string): string[] {
+  if (!f.daemonReadable) {
+    return ["the daemon's records are not readable here \u{2014}", "start the daemon and press r."]
+  }
+  let lines = ["no schedules stand.", ""]
+  wrapped(lines, `press ${keyHintLabel.keyHintLabel("a", system)} to schedule a session birth \u{2014} a fresh session born on the clock.`)
+  lines.push("")
+  wrapped(lines, "a session schedules itself too (its own tools, the set-schedule door); every schedule and its fire decisions land here.")
+  return lines
+}
+
+function freshSaturnForm(modelKey: string, workspaceDir: string): SaturnFormStateV1 {
+  return { when: "", modelKey, workspaceDir, presence: "headless", kitPreset: null, opening: null, title: null, note: null }
+}
+
+function saturnWorkspacePickOptions(projectDirs: string[]): string[] {
+  let out: string[] = []
+  for (const dir of projectDirs) {
+    if (!out.includes(dir)) {
+      out.push(dir)
+    }
+  }
+  out.push(SATURN_WORKSPACE_CUSTOM_ROW)
+  return out
+}
+
+function saturnOpeningPickOptions(): string[] {
+  return [SATURN_OPENING_NONE_ROW, SATURN_OPENING_AUDIT_ROW, SATURN_OPENING_REVIEW_ROW, SATURN_OPENING_CUSTOM_ROW]
+}
+
+function saturnOpeningRowIsCurrent(row: string, opening: string | null): bool {
+  if (row == SATURN_OPENING_NONE_ROW) {
+    return opening == null
+  }
+  if (row == SATURN_OPENING_AUDIT_ROW) {
+    return opening == SATURN_AUDIT_MISSION
+  }
+  if (row == SATURN_OPENING_REVIEW_ROW) {
+    return opening == SATURN_REVIEW_MISSION
+  }
+  return opening != null && opening != SATURN_AUDIT_MISSION && opening != SATURN_REVIEW_MISSION
+}
+
+function saturnFormEntries(form: SaturnFormStateV1): splashCore.BootMenuEntry[] {
+  return [
+    agentsFace.entry("When", "the birth", `e.g. ${saturnWhenExamples(4)}`, form.when == "" ? "\u{2014} say when (\u{21b5})" : clampText(form.when, 28), form.when != "", false),
+    agentsFace.entry("Model", "the birth", "the model the session is born on (\u{21b5} picks)", clampText(form.modelKey, 28), true, false),
+    agentsFace.entry("Workspace", "the birth", "the project it is born in (\u{21b5} picks; custom path too)", clampText(form.workspaceDir, 28), true, false),
+    agentsFace.entry("Presence", "the birth", "\u{21b5} flips the arm", form.presence == "headless" ? "headless \u{2014} unattended" : "screen-present \u{2014} Mercury open", true, false),
+    agentsFace.entry("Kit preset", "born wearing", "the extensions it is born wearing (\u{21b5} picks)", form.kitPreset ?? "none", true, false),
+    agentsFace.entry("Opening mission", "born wearing", "\u{21b5} picks: audit \u{b7} review \u{b7} custom \u{2014} born-waiting when none", form.opening != null ? clampText(form.opening ?? "", 28) : "born-waiting", true, false),
+    agentsFace.entry("Title", "words", "the born session\u{2019}s name (\u{21b5} edits)", form.title ?? "(the door names it)", true, false),
+    agentsFace.entry("Note", "words", "a word for the board (\u{21b5} edits)", form.note ?? "\u{2014}", true, false)
+  ]
+}
+
+function saturnWhenExamples(count: int): string {
+  return whenSpelling.WHEN_SPELLING_EXAMPLES.slice(0, count).join(" \u{b7} ")
+}
+
+function livePreflightOf(modelKey: string, nextFireMs: int | null): SaturnFormPreflightV1 uses files, shell, secrets {
+  const derivation = saturnAccount.deriveScheduleAccountForModel(modelKey)
+  if (derivation.kind != "ok") {
+    return { ok: false, account: null, reason: derivation.reason, verdict: null }
+  }
+  const live = saturnAccount.readLiveAccountFacts(derivation.account)
+  return { ok: true, account: derivation.account, reason: "", verdict: saturnAccount.scheduleAccountVerdict(derivation.account, nextFireMs, live) }
+}
+
+function isoOf(ms: int): string {
+  return dates.format(ms) ?? `${ms}`
+}
+
+function saturnVerdictSentence(v: saturn.ScheduleAccountVerdictV1): string {
+  switch (v.state) {
+    case "ready":
+      return "preflight: ready"
+    case "expiring":
+      return `preflight: warned at schedule time \u{2014} the sign-in's known expiry (${isoOf(v.expiresAt)}) lands before this fire; re-login by then or it fires held`
+    case "expired":
+      return "preflight: sign-in expired \u{2014} re-login now (/logins) or it's born held"
+    case "signed-out":
+      return "preflight: signed out \u{2014} /logins connects an account, or it's born held"
+    case "unreachable":
+      return `preflight: no local server answering \u{2014} start it (or set MERCURY_LOCAL_BASE_URL), then ${configRowFacts.LOCAL_PULL_RECOMMENDATION}, ${localsetupWords.LOCAL_SETUP_OFFER}, or the fire is born held`
+    case "rate-limited":
+      const retry = v.retryAt
+      return `preflight: rate-limited \u{2014} a due fire holds until the window ends${retry != null ? ` (~${isoOf(retry)})` : ""}`
+  }
+}
+
+function saturnFormDetailLines(form: SaturnFormStateV1, compiled: SaturnCompiled | null, preflight: SaturnFormPreflightV1 | null, nowMs: int, shown: bool): string[] uses files, shell {
+  let lines = ["schedule a birth", ""]
+  const when = compiled?.when
+  if (compiled == null) {
+    wrapped(lines, `when: say when \u{2014} e.g. ${saturnWhenExamples(3)}`)
+  } else if (!compiled.ok || when == null) {
+    wrapped(lines, `when: ${compiled.reason}`)
+  } else {
+    wrapped(lines, `fires ${saturn.fireDeltaWords(saturn.saturnNextFireMs(when, nowMs), nowMs)} (${form.when})`)
+  }
+  lines.push("")
+  const account = preflight?.account
+  if (preflight == null) {
+    lines.push("account: \u{2014}")
+  } else if (!preflight.ok || account == null) {
+    wrapped(lines, preflight.reason)
+  } else {
+    const identity = account.identity
+    wrapped(lines, `account: ${account.family}/${account.source}${identity != null && shown ? ` \u{b7} ${identity}` : ""}`)
+    const verdict = preflight.verdict
+    if (verdict != null) {
+      wrapped(lines, saturnVerdictSentence(verdict))
+    }
+  }
+  lines.push("")
+  wrapped(lines, form.presence == "headless" ? "headless: fires whenever the daemon lives; receipts and the transcript are the record" : "screen-present: fires only while Mercury is open on this box")
+  lines.push(form.opening != null ? "born-working: the opening mission is its first turn" : "born-waiting: it appears and waits")
+  lines.push("")
+  wrapped(lines, "at fire time the session appears in the Session Manager, receipted \"born by schedule\"")
+  return lines
+}
+
+function saturnFormLegendOf(prompt: bool, pick: bool): string {
+  if (prompt) {
+    return "type \u{b7} \u{21b5} set \u{b7} esc cancel"
+  }
+  if (pick) {
+    return "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} pick \u{b7} esc back"
+  }
+  return "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} edit \u{b7} \u{232b} clear \u{b7} s schedule it \u{b7} esc back"
+}
+
+function liveReceiptsOf(row: SaturnScreenRowV1): sessionReceipts.SessionReceiptEntry[] uses files, shell {
+  if (row.box) {
+    return []
+  }
+  const home = sessionStoragePortable.getProjectDir(row.workspaceId)
+  if (home == null) {
+    return []
+  }
+  let picked: sessionReceipts.SessionReceiptEntry[] = []
+  const read = sessionReceipts.readSessionReceipts(home, row.sessionId) catch (e: Denied) {
+    return [{ at: "", by: "saturn-screen", kind: "schedule-held", summary: "fire history could not be read (permission denied) \u{2014} press r to retry" }]
+  }
+  for (const e of read) {
+    if ((e.kind == "schedule-fire" || e.kind == "schedule-held") && scheduleIdOf(e.details) == row.facts.id) {
+      picked.push(e)
+    }
+  }
+  return picked.slice(max(0, picked.length - 4))
+}
+
+function scheduleIdOf(details: json.Value | null): string {
+  if (details == null || details.kind != "map") {
+    return ""
+  }
+  const id = details.map.get("scheduleId")
+  return id != null && id.kind == "string" ? id.string : ""
+}
+
+function liveModelOptions(): string[] uses files, shell, secrets {
+  let out: string[] = []
+  for (const option of modelOptions.getModelOptions()) {
+    const value = option.value
+    if (value.length > 0 && !value.startsWith(modelOptions.KEY_CONNECT_PREFIX) && !out.includes(value)) {
+      out.push(value)
+    }
+  }
+  return out
+}
+
+function liveProjectDirs(sessionId: string, nowMs: int): string[] uses files, shell {
+  return bootCardFacts.workedInProjects(sessionId, nowMs).map(p => p.dir)
+}
+
+function formPromptCap(field: string): int {
+  return match (field) {
+    "workspace" => 4096,
+    "opening" => 20000,
+    "note" => 500,
+    _ => 200
+  }
+}
+
+function runBoxRemoveNote(scheduleId: string): string uses files, shell, clock, screen {
+  const outcome = saturnBoxSchedules.removeBoxSchedule(scheduleId)
+  return outcome == "removed" ? `removed '${scheduleId}' \u{2014} a box row; the next tick sees it` : `remove refused \u{2014} no box schedule '${scheduleId}'`
+}
+
+function runBoxPauseResumeNote(scheduleId: string, paused: bool): string uses files, shell, clock, screen {
+  const outcome = saturnBoxSchedules.setBoxSchedulePaused(scheduleId, paused)
+  return outcome == "applied" ? `${paused ? "paused" : "resumed"} '${scheduleId}' \u{2014} a box row; the next tick sees it` : outcome == "noop" ? `already ${paused ? "paused" : "running"}` : `no box schedule '${scheduleId}'`
+}
