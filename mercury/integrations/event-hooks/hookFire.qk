@@ -130,11 +130,14 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
       done = outcomeOf(match, name, event, 0, hookAnswer.failedState(failedLine("spawn", 1, `${event} runs ${contract.hookKindsOf(event).join(" and ")} hooks only`, name, event, blocks)), blocks)
     } else if (kind != "run") {
       done = outcomeOf(match, name, event, 0, hookAnswer.failedState(failedLine("spawn", 1, `${kind} hooks are not built yet \u{2014} waits for integrations/event-hook-runners/${kind}Runner`, name, event, blocks)), blocks)
-    } else if (match.entry.background || match.entry.wake) {
-      done = outcomeOf(match, name, event, 0, hookAnswer.failedState(failedLine("spawn", 1, "background hooks are not built yet \u{2014} waits for integrations/event-hooks/background", name, event, blocks)), blocks)
     } else {
       const run: commandRunner.CommandHookRun = { command: match.entry.run ?? "", shell: match.entry.shell ?? "bash", name, event, index, payloadJson: prepared.payloadJson, timeoutMs: clockOf(match.entry, prepared.options.budgetMs), source: match.source, cwd: prepared.options.scope.cwd }
-      started = commandRunner.startCommandHook(run, prepared.options.scope.sessionId, startedAt)
+      if (match.entry.background || match.entry.wake) {
+        background.startBackgroundHook({ id: match.id, name, event, source: match.source, wake: match.entry.wake, run, sessionId: prepared.options.scope.sessionId, startedAt })
+        done = { id: match.id, name, event, source: match.source, durationMs: 0, state: hookAnswer.backgroundState() }
+      } else {
+        started = commandRunner.startCommandHook(run, prepared.options.scope.sessionId, startedAt)
+      }
     }
     running.push({ match, name, started, startedAt, blocks, live, done })
     index += 1

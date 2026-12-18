@@ -1,0 +1,48 @@
+const SESSION_END_HOOK_BUDGET_MS = 1500
+
+let firstPrompt: string | null = null
+let startParts: dialog.Part[] = []
+
+door function keepStart(prompt: string | null, parts: dialog.Part[]) {
+  if (prompt != null) {
+    firstPrompt = prompt
+  }
+  startParts = startParts.concat(parts)
+}
+
+door function takeFirstPrompt(): string | null {
+  const taken = firstPrompt
+  firstPrompt = null
+  return taken
+}
+
+door function takeSessionStartParts(): dialog.Part[] {
+  const taken = startParts
+  startParts = []
+  return taken
+}
+
+function runSessionStartHooks(reason: "new" | "resumed", sessionId: string, model: string) uses files, shell, clock, random, screen {
+  if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) {
+    return
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("reason", reason)
+  fields.set("model", model)
+  const result = hookFire.fireHooks("session.start", fields, { scope: { sessionId, crewmateId: "", cwd: "" }, budgetMs: 0, permissionMode: "", crewmateType: "" })
+  toolHooks.shown("", { ...result, outcomes: result.outcomes.filter(outcome => outcome.state.kind != "text") })
+  const parts = toolHooks.hookContexts(result).map(part => part.kind == "text" ? { ...part, meta: true, attachment: "hook" } : part)
+  keepStart(reason == "new" ? result.answer.prompt : null, parts)
+}
+
+function runSessionEndHooks(reason: string, sessionId: string) uses files, shell, clock, random, screen {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("reason", contract.SESSION_END_REASONS.includes(reason) ? reason : "quit")
+  const fired = hookFire.fireHooks("session.end", fields, { scope: { sessionId, crewmateId: "", cwd: "" }, budgetMs: SESSION_END_HOOK_BUDGET_MS, permissionMode: "", crewmateType: "" })
+  for (const outcome of fired.outcomes) {
+    if (outcome.state.kind == "failed") {
+      screen.error(outcome.state.text)
+    }
+  }
+  background.endBackgroundHooks()
+}

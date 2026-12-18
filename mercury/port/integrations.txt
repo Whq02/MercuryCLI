@@ -81,3 +81,5 @@ src/integrations/mcp/mcpInstructionsDelta.ts -> mercury/integrations/mcp/mcpInst
 src/integrations/mcp/mcpOutputStorage.ts -> mercury/integrations/mcp/mcpOutputStorage.qk (NotYet inside)
 src/integrations/mcp/mcpOutputTruncation.ts -> mercury/integrations/mcp/mcpOutputTruncation.qk (NotYet inside)
 src/integrations/mcp/stdioCommandSafety.ts -> mercury/integrations/mcp/stdioCommandSafety.qk
+src/integrations/event-hooks/background.ts -> mercury/integrations/event-hooks/background.qk
+src/integrations/event-hooks/contextBound.ts -> mercury/integrations/event-hooks/contextBound.qk

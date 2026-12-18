@@ -1,4 +1,4 @@
-type TurnStart = { blocked: string, stopped: bool, contexts: dialog.Part[], shown: string[] }
+type TurnStart = { blocked: string, block: string, stopped: bool, contexts: dialog.Part[], shown: string[] }
 
 function turnStartHooks(prompt: string, turnId: string, seat: string): TurnStart uses files, shell, clock, random {
   let fields: Map<string, json.Value> = new Map()
@@ -8,7 +8,7 @@ function turnStartHooks(prompt: string, turnId: string, seat: string): TurnStart
   const shown = toolHooks.hookLines(result)
   const block = result.answer.block
   if (block != null) {
-    return { blocked: `${block}\n\nThe prompt was: ${prompt}`, stopped: false, contexts: [], shown }
+    return { blocked: `${block}\n\nThe prompt was: ${prompt}`, block, stopped: false, contexts: [], shown }
   }
-  return { blocked: "", stopped: result.answer.stop != null, contexts: toolHooks.hookContexts(result), shown }
+  return { blocked: "", block: "", stopped: result.answer.stop != null, contexts: toolHooks.hookContexts(result), shown }
 }

@@ -1,0 +1,130 @@
+const GLANCE = 50
+
+type BackgroundHook = { id: string, name: string, event: string, source: hookAnswer.HookSource, wake: bool, run: commandRunner.CommandHookRun, sessionId: string, startedAt: int }
+
+let running: string[] = []
+let ending: bool = false
+let settled: hookAnswer.HookOutcome[] = []
+
+door function noteRunning(id: string) {
+  running.push(id)
+}
+
+door function settle(hook: BackgroundHook, state: hookAnswer.HookState, durationMs: int) {
+  running = running.filter(id => id != hook.id)
+  settled.push({ id: hook.id, name: hook.name, event: hook.event, source: hook.source, durationMs, state })
+}
+
+door function asked(): bool {
+  return ending
+}
+
+function failedLine(klass: string, exitCode: int, detail: string, hook: BackgroundHook): string {
+  return prompts.hookEndingSentence(klass, exitCode, detail, hook.name, hook.event, false)
+}
+
+function readBackgroundAnswer(hook: BackgroundHook, stdout: string, stderr: string, code: int): hookAnswer.HookState uses files, shell, random, clock {
+  if (code == 2) {
+    const trimmed = stderr.trim()
+    const words = trimmed != "" ? trimmed : prompts.hookBlockedWithoutWord(hook.name, hook.event)
+    if (!hook.wake) {
+      return hookAnswer.failedState(failedLine("answer", 2, prompts.BACKGROUND_HOOK_CANNOT_BLOCK, hook))
+    }
+    commandQueue.enqueuePendingNotification({ value: prompts.systemReminder(prompts.hookWokeBlocked(hook.name, hook.event, contextBound.boundHookContext(words, `${hook.name}-wake`).text)), mode: "task-notification" })
+    let answer = hookAnswer.empty()
+    answer.notice = prompts.hookBlockedNotice(hook.name, hook.event, words)
+    return hookAnswer.answered(answer)
+  }
+  if (code != 0) {
+    return hookAnswer.failedState(failedLine("exit", code, stderr.trim(), hook))
+  }
+  const read = hookAnswer.readStdoutAnswer(hook.event, stdout)
+  if (read.kind == "fault") {
+    return hookAnswer.failedState(failedLine("answer", 0, read.text, hook))
+  }
+  if (read.kind == "text") {
+    return hookAnswer.texted(read.text)
+  }
+  const answer = read.answer
+  const strangers = hookAnswer.fieldsSet(answer).filter(field => !contract.HOOK_BACKGROUND_ANSWER_FIELDS.includes(field))
+  if (strangers.length > 0) {
+    return hookAnswer.failedState(failedLine("answer", 0, prompts.backgroundHookAnsweredStranger(contract.HOOK_BACKGROUND_ANSWER_FIELDS.join(" and "), strangers[0]), hook))
+  }
+  return hookAnswer.answered(answer)
+}
+
+function watched(hook: BackgroundHook): int uses files, shell, clock, random {
+  const started = commandRunner.startCommandHook(hook.run, hook.sessionId, hook.startedAt)
+  let end = started.end
+  while (end == null) {
+    const now = clock.now()
+    if (asked()) {
+      if (started.child >= 0) {
+        shell.stop(started.child)
+      }
+      end = { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: now - hook.startedAt, ending: { status: "failed", class: "cancelled", exit_code: 143, detail: null } }
+    } else if (now >= started.deadline) {
+      end = commandRunner.finishCommandHook(started, now)
+    } else {
+      try {
+        const out = shell.wait(started.child, GLANCE)
+        end = { kind: "exited", code: out.code, stdout: commandRunner.bounded(out.stdout), stderr: commandRunner.bounded(out.stderr), durationMs: clock.now() - hook.startedAt, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
+      } catch (e: shell.TimedOut) {
+      } catch (e: shell.Closed) {
+        end = commandRunner.finishCommandHook(started, clock.now())
+      }
+    }
+  }
+  if (end.kind == "ended") {
+    settle(hook, hookAnswer.failedState(failedLine(end.ending.class, end.ending.exit_code, end.ending.detail ?? "", hook)), end.durationMs)
+  } else {
+    settle(hook, readBackgroundAnswer(hook, end.stdout, end.stderr, end.code), end.durationMs)
+  }
+  return 0
+}
+
+door function keep(hook: BackgroundHook): int uses files, shell, clock, random {
+  return jobs.kept(spawn watched(hook))
+}
+
+function startBackgroundHook(hook: BackgroundHook) uses files, shell, clock, random {
+  noteRunning(hook.id)
+  keep(hook)
+}
+
+door function bankHookOutcomes(outcomes: hookAnswer.HookOutcome[]) {
+  settled = settled.concat(outcomes)
+}
+
+door function takeBackgroundHookOutcomes(): hookAnswer.HookOutcome[] {
+  const taken = settled
+  settled = []
+  return taken
+}
+
+function getBackgroundHookAttachments(): dialog.Part[] uses screen {
+  const outcomes = takeBackgroundHookOutcomes()
+  if (outcomes.length == 0) {
+    return []
+  }
+  const result: hookFire.HookFireResult = { event: "", answer: hookAnswer.nothing(), outcomes }
+  toolHooks.shown("", result)
+  return toolHooks.hookContexts(result).map(part => part.kind == "text" ? { ...part, meta: true, attachment: "hook" } : part)
+}
+
+door function endAsked(): int {
+  ending = true
+  return running.length
+}
+
+function endBackgroundHooks() uses clock {
+  let open = endAsked()
+  while (open > 0) {
+    clock.sleep(GLANCE)
+    open = stillRunning()
+  }
+}
+
+door function stillRunning(): int {
+  return running.length
+}

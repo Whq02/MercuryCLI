@@ -1,0 +1,73 @@
+const HOOK_CONTEXT_CAP_CHARS = 24000
+const HEAD_SHARE = 70
+
+type BoundedHookContext = { text: string, truncated: bool, omittedChars: int, spilledTo: string }
+
+type Spill = { path: string, error: string }
+
+function shapeBoundedContext(text: string, cap: int, spill: Spill): BoundedHookContext {
+  if (text.length <= cap) {
+    return { text, truncated: false, omittedChars: 0, spilledTo: "" }
+  }
+  let o = cutOutput.options(cap, HEAD_SHARE)
+  o.noun = "hook output"
+  if (spill.path != "") {
+    o.road = cutOutput.readFileCall(spill.path, { bytes: text.length, offset: 1 })
+    o.road = cutOutput.readFileCall(spill.path, { bytes: text.length, offset: cutOutput.lineCountOf(cutOutput.cut(text, o).head) + 1 })
+  } else if (spill.error != "") {
+    o.note = `could not be saved: ${spill.error}`
+  }
+  const shaped = cutOutput.cut(text, o)
+  return { text: shaped.text, truncated: shaped.cut, omittedChars: shaped.omittedChars, spilledTo: spill.path }
+}
+
+function getToolResultsDir(): string | null uses files, shell, random {
+  const project = transcriptsPaths.activeProjectDir()
+  return project == null ? null : paths.join(gitRoot.style(), paths.join(gitRoot.style(), project, processState.getSessionId()), "tool-results")
+}
+
+function safeLabelOf(label: string): string {
+  let out = ""
+  let gap = false
+  for (const c of label) {
+    const kept = (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_" || c == "-"
+    if (kept) {
+      out += c
+      gap = false
+    } else if (!gap) {
+      out += "-"
+      gap = true
+    }
+  }
+  const cut = out.slice(0, 40)
+  return cut != "" ? cut : "seam"
+}
+
+function spillSeamContext(text: string, fileLabel: string): Spill uses files, shell, random {
+  const dir = getToolResultsDir()
+  if (dir == null) {
+    return { path: "", error: "no project folder for this session" }
+  }
+  try {
+    ledger.ensured(dir)
+    const digest = loadSkillsDir.hex(shash256.digest(text.bytes())).slice(0, 12)
+    const path = paths.join(gitRoot.style(), dir, `${safeLabelOf(fileLabel)}-${digest}.txt`)
+    files.write(path, text)
+    return { path, error: "" }
+  } catch (e: files.NotFound) {
+    return { path: "", error: `ENOENT: ${e.path}` }
+  } catch (e: files.Denied) {
+    return { path: "", error: `EACCES: ${e.path}` }
+  }
+}
+
+function boundSeamContext(text: string, fileLabel: string, cap: int): BoundedHookContext uses files, shell, random {
+  if (text.length <= cap) {
+    return { text, truncated: false, omittedChars: 0, spilledTo: "" }
+  }
+  return shapeBoundedContext(text, cap, spillSeamContext(text, fileLabel))
+}
+
+function boundHookContext(text: string, label: string): BoundedHookContext uses files, shell, random {
+  return boundSeamContext(text, `hook-${label}`, HOOK_CONTEXT_CAP_CHARS)
+}

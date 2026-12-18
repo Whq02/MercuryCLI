@@ -173,6 +173,16 @@ function readStdoutAnswer(event: string, stdout: string): ReadAnswer {
   return readAnswerObject(event, value)
 }
 
+function fieldsSet(answer: HookAnswer): string[] {
+  let out: string[] = []
+  for (const [field, set] of [["block", answer.block != null], ["stop", answer.stop != null], ["context", answer.context != null], ["notice", answer.notice != null], ["permission", answer.permission != null], ["input", answer.input != null], ["output", answer.outputSet], ["rules", answer.rules != null], ["instructions", answer.instructions != null], ["prompt", answer.prompt != null], ["watch", answer.watch != null]]) {
+    if (set) {
+      out.push(field)
+    }
+  }
+  return out
+}
+
 function plainTextIsContext(event: string): bool {
   return contract.eventRow(event).stdoutIsContext
 }

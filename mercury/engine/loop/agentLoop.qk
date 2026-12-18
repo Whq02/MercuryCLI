@@ -73,6 +73,9 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         results.push(dialog.text(notice))
       }
       results = results.concat(toolHooks.taken(request.seat ?? ""))
+      if ((request.seat ?? "") == "") {
+        results = results.concat(background.getBackgroundHookAttachments())
+      }
       const cut = halted || crew.halted(request.seat ?? "")
       if (!cut) {
         results = results.concat(attachmentDrain.drainQueuedCommands(request.seat ?? "", reply.parts.some(part => part.kind == "call" && part.name == "Sleep")))

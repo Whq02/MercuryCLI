@@ -47,7 +47,7 @@ function skillListingAttachment(request: dialog.Request, seat: string): contextC
   return listing.text == "" ? [] : [{ type: "skill_listing", text: attachmentText.reminder(listing.text) }]
 }
 
-function getAttachmentParts(request: dialog.Request, seat: string): dialog.Part[] uses files, shell, clock {
+function getAttachmentParts(request: dialog.Request, seat: string): dialog.Part[] uses files, shell, clock, screen {
   let collected: contextCapsule.Raw[] = [...deferredToolsDelta(request), ...skillListingAttachment(request, seat)]
   if (seat == "") {
     for (const part of userContext.getUserContextAttachment(request.history, requestContext.getUserContext(), opening(request.history))) {
@@ -56,9 +56,12 @@ function getAttachmentParts(request: dialog.Request, seat: string): dialog.Part[
       }
     }
   }
-  let parts: dialog.Part[] = []
+  let parts: dialog.Part[] = seat == "" ? sessionStart.takeSessionStartParts() : []
   for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history)) {
     parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type })
+  }
+  if (seat == "") {
+    parts = parts.concat(background.getBackgroundHookAttachments())
   }
   return parts
 }
