@@ -92,7 +92,7 @@ function isAuthFailureHusk(file: string, size: int): bool uses files {
 }
 
 function readProjectCard(store: string): ProjectCard | null uses files {
-  const text = files.read(paths.join("posix", store, PROJECT_CARD_FILE)) catch {
+  const text = files.read(paths.join(filesPath.style(), store, PROJECT_CARD_FILE)) catch {
     return null
   }
   const raw = wirecore.parse(text)
@@ -165,10 +165,10 @@ function readStoreDirFacts(store: string, skip: string, rankByUse: bool, minLast
     if (!isSessionFileName(name) || name == skip) {
       continue
     }
-    const st = files.stat(paths.join("posix", store, name)) catch {
+    const st = files.stat(paths.join(filesPath.style(), store, name)) catch {
       continue
     }
-    candidates.push({ file: paths.join("posix", store, name), mtime: st.modified / 1000000, size: st.size })
+    candidates.push({ file: paths.join(filesPath.style(), store, name), mtime: st.modified / 1000000, size: st.size })
   }
   candidates.sort((a, b) => b.mtime - a.mtime)
   if (minLastUsedMs != null && (candidates.length == 0 || candidates[0].mtime + sessionIndex.RECENCY_CLOCK_SLACK_MS < minLastUsedMs)) {
@@ -228,7 +228,7 @@ function capDirsByRecency(root: string, names: string[]): string[] uses files {
   }
   let dated: Candidate[] = []
   for (const name of names) {
-    const st = files.stat(paths.join("posix", root, name)) catch {
+    const st = files.stat(paths.join(filesPath.style(), root, name)) catch {
       dated.push({ file: name, mtime: 0, size: 0 })
       continue
     }
@@ -274,7 +274,7 @@ function scanBootFaceFacts(cwd: string, excludeSessionId: string, nowMs: int): B
   let bestMtime = 0
   let bestLastUsedMs: int | null = null
   for (const d of capDirsByRecency(root, dirNames)) {
-    const facts = readStoreDirFacts(paths.join("posix", root, d), skip, true, best == null ? null : bestLastUsedMs, !homeIsTmp, held, nowMs)
+    const facts = readStoreDirFacts(paths.join(filesPath.style(), root, d), skip, true, best == null ? null : bestLastUsedMs, !homeIsTmp, held, nowMs)
     if (facts == null) {
       continue
     }
@@ -321,7 +321,7 @@ function workedInProjects(excludeSessionId: string, nowMs: int): BootProjectFact
   const held = queries.sessionsHeldByWindows()
   let perDir: StoreDirFacts[] = []
   for (const d of capDirsByRecency(root, names)) {
-    const facts = readStoreDirFacts(paths.join("posix", root, d), skip, true, null, false, held, nowMs)
+    const facts = readStoreDirFacts(paths.join(filesPath.style(), root, d), skip, true, null, false, held, nowMs)
     if (facts != null) {
       perDir.push(facts)
     }
@@ -375,7 +375,7 @@ function parkedSessionsOf(projectDir: string, excludeSessionId: string, cap: int
     if (!isSessionFileName(entry.name) || entry.name == skip) {
       continue
     }
-    const path = paths.join("posix", home, entry.name)
+    const path = paths.join(filesPath.style(), home, entry.name)
     const st = files.stat(path) catch {
       continue
     }
@@ -465,13 +465,15 @@ function present(path: string): bool uses files {
   return true
 }
 
-function catalogFirstChat(dir: string, sessionId: string, nowMs: int) uses files, shell {
+function catalogFirstChat(dir: string, sessionId: string, nowMs: int) uses files, shell, clock, random, screen {
+  projectLocalPaths.initializeProjectLocalEstate(dir)
   const store = sessionStoragePortable.getProjectDir(dir)
-  if (store != null && !present(paths.join("posix", store, PROJECT_CARD_FILE))) {
+  if (store != null && !present(paths.join(filesPath.style(), store, PROJECT_CARD_FILE))) {
     ledger.ensured(store)
     try {
-      files.write(paths.join("posix", store, PROJECT_CARD_FILE), json.stringify({ schema: 1, dir, firstChatAt: nowMs, firstSessionId: sessionId }) + "\n")
-    } catch {
+      files.write(paths.join(filesPath.style(), store, PROJECT_CARD_FILE), json.stringify({ schema: 1, dir, firstChatAt: nowMs, firstSessionId: sessionId }) + "\n")
+    } catch (e) {
+      errorLog.logError(`the project card of ${dir} could not be written, so a later chat records itself as the project's first: ${e.kind}`)
     }
   }
   forgetProject()

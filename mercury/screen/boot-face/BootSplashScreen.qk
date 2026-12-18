@@ -412,7 +412,7 @@ function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, 
       }
       f.landing = { kind: "open", record: landing.record, dir: "" }
     },
-    _ => {}
+    _ => f.menu = settingsLayerDeepLink.consumeBootSettingsLayerDeepLink()
   }
 }
 
