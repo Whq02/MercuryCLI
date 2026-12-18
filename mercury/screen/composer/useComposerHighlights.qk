@@ -21,6 +21,9 @@ function useComposerHighlights(c: useComposerState.Composer): textHighlighting.T
       spans.push({ start: pos.start, end: pos.end, color: theme.suggestion, priority: 5 })
     }
   }
+  for (const pos of tokenBudgetMentions.findTokenBudgetPositions(display)) {
+    spans.push({ start: pos.start, end: pos.end, color: theme.suggestion, priority: 5 })
+  }
   return spans
 }
 
