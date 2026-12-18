@@ -583,3 +583,4 @@ src/screen/tool-views/transaction.tsx -> mercury/screen/tool-views/toolViewsOps.
 src/screen/tool-views/structure.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
 src/screen/tool-views/astSearch.tsx -> mercury/screen/tool-views/toolViewsAst.qk
 src/screen/tool-views/astEdit.tsx -> mercury/screen/tool-views/toolViewsAst.qk
+src/screen/tool-views/eval.tsx -> mercury/screen/tool-views/toolViewsEval.qk

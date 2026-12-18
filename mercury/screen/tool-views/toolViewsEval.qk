@@ -1,0 +1,90 @@
+const PREVIEW_LINES = 10
+
+function renderToolUseMessage(input: json.Value, verbose: bool): string {
+  let parts: string[] = []
+  const language = wirecore.text(input, "language")
+  if (language != "") {
+    parts.push(language)
+  }
+  const title = wirecore.text(input, "title")
+  const code = wirecore.at(input, "code")
+  if (title != "") {
+    parts.push(title)
+  } else if (code != null && code.kind == "string") {
+    let first = ""
+    for (const line of code.string.split("\n")) {
+      if (first == "" && line.trim() != "") {
+        first = line.trim()
+      }
+    }
+    parts.push(first.slice(0, utf8.start(first, 60)))
+  }
+  const reset = wirecore.at(input, "reset")
+  if (reset != null && reset.kind == "bool" && reset.bool) {
+    parts.push("(reset)")
+  }
+  const heading = wrap.plain(parts.join(" \u{b7} "))
+  return verbose && code != null && code.kind == "string" && code.string != "" ? `${heading}\n${wrap.plain(code.string)}` : heading
+}
+
+function truthy(value: json.Value, key: string): bool {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "bool" && found.bool
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, verbose: bool, width: int): string[] {
+  const status = wirecore.text(output, "status")
+  const stdout = wirecore.at(output, "stdout")
+  const stderr = wirecore.at(output, "stderr")
+  let chips: string[] = []
+  if (status == "cancelled" || status == "error") {
+    chips.push(status)
+  }
+  if (truthy(stdout, "truncated") || truthy(stderr, "truncated")) {
+    chips.push("truncated")
+  }
+  if (wirecore.text(output, "spillPath") != "") {
+    chips.push("spilled")
+  }
+  let body: string[] = []
+  for (const text of [wirecore.text(stdout, "text"), wirecore.text(stderr, "text")]) {
+    if (text.trim() != "") {
+      body.push(text)
+    }
+  }
+  const repr = wirecore.text(output, "resultRepr")
+  if (repr != "") {
+    body.push(`\u{21d2} ${repr}`)
+  }
+  const error = wirecore.at(output, "error")
+  if (error != null && error.kind == "map") {
+    body.push(`${wirecore.text(error, "name")}: ${wirecore.text(error, "value")}`)
+  }
+  const lines = wrap.plain(body.join("\n")).split("\n").filter(line => line != "")
+  const shown = verbose ? lines : lines.slice(0, PREVIEW_LINES)
+  const displays = wirecore.list(output, "displays").length
+  const tone = status == "ok" ? tok.success : status == "cancelled" ? tok.warning : tok.failure
+  let rows = [color.paint(status == "ok" ? "ran" : status, tone) + ThemedText.dimColor(` \u{b7} ${wirecore.text(output, "language")} \u{b7} cell ${wirecore.number(output, "executionCount")}${chips.length > 0 ? ` \u{b7} ${chips.join(" \u{b7} ")}` : ""}${displays > 0 ? ` \u{b7} ${displays} display(s)` : ""}`)]
+  for (const line of shown) {
+    rows.push(ThemedText.dimColor(glyphs.truncateToWidth(line, max(1, width - 4))))
+  }
+  if (lines.length > shown.length) {
+    rows.push(ThemedText.dimColor(`\u{2026} +${lines.length - shown.length} more line(s) `) + CtrlOToExpand.CtrlOToExpand(false, false))
+  }
+  if (verbose) {
+    for (const note of wirecore.list(output, "annotations")) {
+      rows.push(style.paint(wrap.plain(note != null && note.kind == "string" ? note.string : ""), { ...style.plain(), dim: true, italic: true }))
+    }
+    for (const call of wirecore.list(wirecore.at(output, "bridgeTools"), "made")) {
+      const target = wirecore.text(call, "target")
+      const ms = wirecore.number(call, "ms")
+      const outcome = wirecore.text(call, "outcome")
+      rows.push(ThemedText.dimColor(glyphs.truncateToWidth(`${wirecore.text(call, "tool")} ${target.startsWith("/") ? FilePathLink.getDisplayPath(target) : target} \u{b7} ${outcome == "ok" ? (ms < 1000 ? `${ms}ms` : textFormat.formatDuration(ms, false)) : outcome}`, max(1, width - 4))))
+    }
+  }
+  return MessageResponse.MessageResponse(rows.join("\n"), width, 0)
+}
+
+function isResultTruncated(output: json.Value): bool {
+  return truthy(wirecore.at(output, "stdout"), "truncated") || truthy(wirecore.at(output, "stderr"), "truncated")
+}
