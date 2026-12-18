@@ -24,7 +24,7 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       if (step == "end") {
         return 1
       }
-      const tailed = operatorRules.tailed(request, session.rules)
+      const tailed = operatorRules.tailed({ ...request, history: checkpointRewind.projectRewoundWindows(request.history) }, session.rules)
       const override = state.maxOutputTokensOverride
       const asking = turnAttachments.withFirstTurnContext(override == null ? tailed : { ...tailed, maxOutput: override })
       const gauge = boundGauge(target, request)
@@ -123,6 +123,10 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
         request.history.push({ role: "user", parts: results, at: clock.now() })
         crew.spoken(session.crew, request.history)
         return 0
+      }
+      const rewound = checkpointRewind.buildRewindRecordIfSettled([...request.history, { role: "user", parts: results }], reply.parts, results, null)
+      if (rewound != null) {
+        results.push(rewound)
       }
       for (const notice of shellTask.taken(request.seat ?? "")) {
         results.push(dialog.text(notice))
