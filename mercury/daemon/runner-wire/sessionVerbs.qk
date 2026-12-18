@@ -1,0 +1,149 @@
+const RUNNER_PROTOCOL = 1
+
+type MethodScope = "none" | "queue" | "session" | "mcp"
+
+type Capability = "holds_asks" | "elicitation" | "partial_rows" | "fs_read_text_file" | "fs_write_text_file" | "terminal"
+
+type Sender = "host" | "runner" | "both"
+
+type MethodKind = "request" | "notification"
+
+type DaemonCaller = "anyone" | "keyholder" | "operator" | "operator-or-own-runner" | "operator-or-own-session-report"
+
+type DaemonFaceSpec = { op: string, action?: string, legacyOp?: string, bornAt?: int, bornOrder?: int, caller: DaemonCaller }
+
+type RunnerFaceSpec = { name: string, from: Sender, kind: MethodKind, scope: MethodScope, deadlineMs?: int, capability?: Capability }
+
+type SessionVerbRow = { key: string, connector?: string, daemon?: DaemonFaceSpec, runner?: RunnerFaceSpec, codec?: string, detailJson?: bool, carrier?: string }
+
+const METHOD_SCOPES: MethodScope[] = ["none", "queue", "session", "mcp"]
+
+const CAPABILITIES: Capability[] = ["holds_asks", "elicitation", "partial_rows", "fs_read_text_file", "fs_write_text_file", "terminal"]
+
+const ASK_LEFT_BY_TIMEOUT = "timeout"
+const ASK_LEFT_BY_NOBODY = "nobody"
+
+const SESSION_VERBS: SessionVerbRow[] = [
+  { key: "initialize", runner: { name: "initialize", from: "host", kind: "request", scope: "none", deadlineMs: 90000 } },
+  { key: "claim", runner: { name: "session/claim", from: "host", kind: "request", scope: "session", deadlineMs: 45000 }, codec: "openaiCatalogue" },
+  { key: "projectQuery", runner: { name: "project/query", from: "host", kind: "request", scope: "none", deadlineMs: 30000 } },
+  { key: "sessionFacts", daemon: { op: "sessionControl", action: "session-facts", caller: "keyholder" }, runner: { name: "session/facts", from: "host", kind: "request", scope: "none", deadlineMs: 30000 }, codec: "sessionFacts" },
+  { key: "setModel", connector: "setModel", daemon: { op: "sessionControl", action: "set-model", caller: "operator-or-own-runner" }, runner: { name: "session/set_model", from: "host", kind: "request", scope: "session", deadlineMs: 5000 } },
+  { key: "setEffort", connector: "setEffort", daemon: { op: "sessionControl", action: "set-effort", bornAt: 3, bornOrder: 6, caller: "operator" }, runner: { name: "session/set_effort", from: "host", kind: "request", scope: "session", deadlineMs: 5000 } },
+  { key: "setPermissionMode", connector: "setPermissionMode", daemon: { op: "sessionControl", action: "set-permission-mode", caller: "operator" }, runner: { name: "session/set_mode", from: "host", kind: "request", scope: "session", deadlineMs: 5000 } },
+  { key: "setSpawnSwitch", connector: "setSpawnSwitch", daemon: { op: "sessionControl", action: "set-spawn-switch", bornAt: 6, caller: "operator" }, runner: { name: "session/set_spawn_switch", from: "host", kind: "request", scope: "session", deadlineMs: 5000 } },
+  { key: "mcpAction", connector: "mcpAction", daemon: { op: "sessionControl", action: "mcp-action", bornAt: 15, caller: "operator" }, runner: { name: "mcp/action", from: "host", kind: "request", scope: "none", deadlineMs: 300000 } },
+  { key: "mcpTools", connector: "mcpTools", daemon: { op: "sessionControl", action: "mcp-tools", bornAt: 16, caller: "keyholder" }, runner: { name: "mcp/tools", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, codec: "mcpTools" },
+  { key: "setKit", connector: "setKit", daemon: { op: "sessionControl", action: "set-kit", caller: "operator-or-own-runner" }, runner: { name: "session/set_kit", from: "host", kind: "request", scope: "mcp", deadlineMs: 30000 }, codec: "sessionKit" },
+  { key: "rewind", connector: "rewind", daemon: { op: "sessionRewind", bornAt: 5, caller: "operator" }, runner: { name: "session/rewind", from: "host", kind: "request", scope: "session", deadlineMs: 30000 }, codec: "rewindOutcome" },
+  { key: "fileRestore", connector: "rewind", daemon: { op: "sessionFileRestore", bornAt: 17, caller: "operator" }, runner: { name: "session/file_restore", from: "host", kind: "request", scope: "session", deadlineMs: 30000 }, codec: "rewindOutcome" },
+  { key: "pauseGate", connector: "pauseGate", daemon: { op: "sessionControl", action: "pause-gate", bornAt: 12, caller: "operator" }, runner: { name: "session/pause_gate", from: "host", kind: "request", scope: "session", deadlineMs: 10000 }, detailJson: true },
+  { key: "screenCompanion", connector: "screenCompanion", daemon: { op: "sessionControl", action: "screen-companion", caller: "operator" }, runner: { name: "session/screen_companion", from: "host", kind: "request", scope: "none", deadlineMs: 5000 } },
+  { key: "postBoard", connector: "postBoard", daemon: { op: "sessionControl", action: "board-post", bornAt: 19, caller: "operator" }, runner: { name: "session/board_post", from: "host", kind: "request", scope: "session", deadlineMs: 10000 }, detailJson: true },
+  { key: "quiesce", runner: { name: "session/quiesce", from: "host", kind: "request", scope: "session", deadlineMs: 10000 } },
+  { key: "leave", runner: { name: "session/leave", from: "host", kind: "request", scope: "none" } },
+  { key: "sendWords", connector: "sendWords", daemon: { op: "sessionDispatch", legacyOp: "concourseDispatch", bornAt: 3, bornOrder: 2, caller: "operator-or-own-session-report" }, runner: { name: "queue/add", from: "host", kind: "request", scope: "queue", deadlineMs: 5000 } },
+  { key: "withdrawSend", connector: "withdrawSend", daemon: { op: "sessionControl", action: "withdraw-send", bornAt: 9, caller: "operator" }, runner: { name: "queue/withdraw", from: "host", kind: "request", scope: "queue", deadlineMs: 5000 } },
+  { key: "interrupt", connector: "interrupt", daemon: { op: "sessionControl", action: "interrupt", caller: "operator" }, runner: { name: "turn/interrupt", from: "host", kind: "request", scope: "none", deadlineMs: 5000 } },
+  { key: "stopAgent", connector: "stopAgent", daemon: { op: "sessionControl", action: "stop-agent", bornAt: 8, caller: "operator" }, runner: { name: "agent/stop", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true },
+  { key: "resumeAgent", connector: "resumeAgent", daemon: { op: "sessionControl", action: "resume-agent", bornAt: 8, caller: "operator" }, runner: { name: "agent/resume", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true },
+  { key: "backgroundShell", connector: "backgroundShell", daemon: { op: "sessionControl", action: "background-shell", bornAt: 11, caller: "operator" }, runner: { name: "shell/background", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true, carrier: "empty-detail" },
+  { key: "sendNow", connector: "sendNow", daemon: { op: "sessionControl", action: "send-now", bornAt: 18, caller: "operator" }, runner: { name: "session/send_now", from: "host", kind: "request", scope: "none", deadlineMs: 10000 }, detailJson: true, carrier: "empty-detail" },
+  { key: "scheduleEdit", runner: { name: "schedule/edit", from: "runner", kind: "request", scope: "none", deadlineMs: 10000 }, codec: "scheduleEdit" },
+  { key: "scheduleRoster", runner: { name: "schedule/roster", from: "host", kind: "request", scope: "session" }, codec: "scheduleRoster" },
+  { key: "credentialsChanged", runner: { name: "credentials/changed", from: "host", kind: "notification", scope: "none" } },
+  { key: "extensionsChanged", daemon: { op: "extensionsChanged", bornAt: 20, caller: "keyholder" }, runner: { name: "extensions/changed", from: "host", kind: "notification", scope: "none" } },
+  { key: "cancelRequest", runner: { name: "$/cancel_request", from: "both", kind: "notification", scope: "none" } },
+  { key: "answerAsk", connector: "answerAsk", daemon: { op: "sessionControl", action: "answer-permission", caller: "operator" }, runner: { name: "permission/request", from: "runner", kind: "request", scope: "none" } },
+  { key: "elicitationRequest", runner: { name: "elicitation/request", from: "runner", kind: "request", scope: "none", capability: "elicitation" } },
+  { key: "answerCloudSeatAsk", daemon: { op: "sessionControl", action: "answer-cloud-seat", bornAt: 21, caller: "operator" }, runner: { name: "cloud_seat/ask", from: "runner", kind: "request", scope: "none" } },
+  { key: "fsReadTextFile", runner: { name: "fs/read_text_file", from: "runner", kind: "request", scope: "none", deadlineMs: 30000, capability: "fs_read_text_file" } },
+  { key: "fsWriteTextFile", runner: { name: "fs/write_text_file", from: "runner", kind: "request", scope: "none", deadlineMs: 30000, capability: "fs_write_text_file" } },
+  { key: "terminalCreate", runner: { name: "terminal/create", from: "runner", kind: "request", scope: "none", deadlineMs: 30000, capability: "terminal" } },
+  { key: "terminalOutput", runner: { name: "terminal/output", from: "runner", kind: "request", scope: "none", deadlineMs: 30000, capability: "terminal" } },
+  { key: "terminalWaitForExit", runner: { name: "terminal/wait_for_exit", from: "runner", kind: "request", scope: "none", capability: "terminal" } },
+  { key: "terminalKill", runner: { name: "terminal/kill", from: "runner", kind: "request", scope: "none", deadlineMs: 15000, capability: "terminal" } },
+  { key: "terminalRelease", runner: { name: "terminal/release", from: "runner", kind: "request", scope: "none", deadlineMs: 15000, capability: "terminal" } },
+  { key: "row", runner: { name: "row", from: "runner", kind: "notification", scope: "none" } },
+  { key: "sessionApplied", runner: { name: "session/applied", from: "runner", kind: "notification", scope: "none" } },
+  { key: "elicitationComplete", runner: { name: "elicitation/complete", from: "runner", kind: "notification", scope: "none", capability: "elicitation" } },
+  { key: "sessionAdmit", daemon: { op: "sessionAdmit", legacyOp: "concourseAdmit", bornAt: 3, bornOrder: 1, caller: "operator" } },
+  { key: "sessionList", daemon: { op: "sessionList", legacyOp: "concourseList", bornAt: 3, bornOrder: 3, caller: "keyholder" } },
+  { key: "sessionRelease", daemon: { op: "sessionRelease", legacyOp: "concourseRelease", bornAt: 3, bornOrder: 4, caller: "operator" } },
+  { key: "sessionControl", daemon: { op: "sessionControl", legacyOp: "concourseControl", bornAt: 3, bornOrder: 5, caller: "keyholder" } },
+  { key: "concourseWithdraw", daemon: { op: "concourseWithdraw", caller: "operator" } },
+  { key: "concourseWarm", daemon: { op: "concourseWarm", caller: "operator" } },
+  { key: "pause", daemon: { op: "sessionControl", action: "pause", caller: "operator" } },
+  { key: "resume", daemon: { op: "sessionControl", action: "resume", caller: "operator" } },
+  { key: "attach", daemon: { op: "sessionControl", action: "attach", caller: "operator" } },
+  { key: "detach", daemon: { op: "sessionControl", action: "detach", caller: "operator" } },
+  { key: "grantWorkflows", daemon: { op: "sessionControl", action: "grant-workflows", caller: "operator" } },
+  { key: "revokeWorkflows", daemon: { op: "sessionControl", action: "revoke-workflows", caller: "operator" } },
+  { key: "stop", daemon: { op: "sessionControl", action: "stop", caller: "operator" } },
+  { key: "setTitle", daemon: { op: "sessionControl", action: "set-title", caller: "operator-or-own-runner" } },
+  { key: "focus", daemon: { op: "sessionControl", action: "focus", caller: "operator" } },
+  { key: "blur", daemon: { op: "sessionControl", action: "blur", caller: "operator" } },
+  { key: "archiveIdle", daemon: { op: "sessionControl", action: "archive-idle", caller: "operator" } },
+  { key: "park", daemon: { op: "sessionControl", action: "park", caller: "operator" } },
+  { key: "parkAll", daemon: { op: "sessionControl", action: "park-all", caller: "operator" } },
+  { key: "windowLeaves", daemon: { op: "sessionControl", action: "window-leaves", caller: "operator" } },
+  { key: "setSchedule", daemon: { op: "sessionControl", action: "set-schedule", caller: "operator" } },
+  { key: "hello", daemon: { op: "hello", bornAt: 2, caller: "anyone" } },
+  { key: "restartWhenIdle", daemon: { op: "restart-when-idle", bornAt: 2, caller: "operator" } },
+  { key: "signIns", daemon: { op: "signIns", bornAt: 7, caller: "keyholder" } },
+  { key: "processSweep", daemon: { op: "processSweep", bornAt: 10, caller: "operator" } },
+  { key: "processSweepFacts", daemon: { op: "processSweep", action: "facts", bornAt: 10, caller: "keyholder" } },
+  { key: "processSweepEnd", daemon: { op: "processSweep", action: "end", bornAt: 10, caller: "operator" } },
+  { key: "ping", daemon: { op: "ping", caller: "anyone" } },
+  { key: "nudge", daemon: { op: "nudge", caller: "anyone" } },
+  { key: "leases", daemon: { op: "leases", caller: "anyone" } },
+  { key: "shutdown", daemon: { op: "shutdown", caller: "operator" } },
+  { key: "processSession", daemon: { op: "process-session", bornAt: 21, caller: "keyholder" } },
+  { key: "screenPresence", daemon: { op: "screen-presence", bornAt: 21, caller: "operator" } },
+  { key: "phoneDoor", daemon: { op: "phone-door", bornAt: 22, caller: "operator" } },
+  { key: "phoneDoorStandby", daemon: { op: "phone-door-standby", bornAt: 23, caller: "keyholder" } },
+  { key: "rosterList", daemon: { op: "list", caller: "keyholder" } },
+  { key: "rosterHas", daemon: { op: "has", caller: "keyholder" } },
+  { key: "status", daemon: { op: "status", caller: "keyholder" } },
+  { key: "rosterDispatch", daemon: { op: "dispatch", caller: "operator" } },
+  { key: "rosterReply", daemon: { op: "reply", caller: "operator" } },
+  { key: "rosterKill", daemon: { op: "kill", caller: "operator" } },
+  { key: "rosterReconfigure", daemon: { op: "reconfigure", caller: "operator" } },
+]
+
+function verb(key: string): SessionVerbRow {
+  for (const row of SESSION_VERBS) {
+    if (row.key == key) {
+      return row
+    }
+  }
+  return { key }
+}
+
+function runnerName(key: string): string {
+  return verb(key).runner?.name ?? ""
+}
+
+function daemonOp(key: string): string {
+  return verb(key).daemon?.op ?? ""
+}
+
+function daemonAction(key: string): string {
+  return verb(key).daemon?.action ?? ""
+}
+
+function daemonVerbBornAt(): Map<string, int> {
+  let born: SessionVerbRow[] = SESSION_VERBS.filter(row => row.daemon?.bornAt != null)
+  born.sort((a, b) => (a.daemon?.bornAt ?? 0) - (b.daemon?.bornAt ?? 0) != 0 ? (a.daemon?.bornAt ?? 0) - (b.daemon?.bornAt ?? 0) : (a.daemon?.bornOrder ?? 0) - (b.daemon?.bornOrder ?? 0))
+  let out: Map<string, int> = new Map()
+  for (const row of born) {
+    const face = row.daemon
+    if (face != null) {
+      const action = face.action
+      out.set(action != null ? `${face.op}/${action}` : face.op, face.bornAt ?? 0)
+    }
+  }
+  return out
+}
+
+const DAEMON_VERB_BORN_AT = daemonVerbBornAt()
