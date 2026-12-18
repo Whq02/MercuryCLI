@@ -1,9 +1,8 @@
 failure Missing { command: string }
 
-function runFfmpeg(args: string[], limitMs: int): shell.Output uses shell fails Missing | shell.TimedOut {
-  const done = shell.run(`command -v ffmpeg >/dev/null 2>&1 || exit 127\nexec ffmpeg ${shellQuote.quote(args)} </dev/null`, { timeout: limitMs })
-  if (done.code == 127) {
-    fail Missing { command: "ffmpeg" }
+function runFfmpeg(args: string[], limitMs: int): shell.Output uses files, shell fails Missing | shell.TimedOut {
+  const done = shell.run(["ffmpeg", ...args], { timeout: limitMs, env: subprocessEnv.subprocessEnv(false) }) catch {
+    shell.NotStarted => fail Missing { command: "ffmpeg" }
   }
   return done
 }
