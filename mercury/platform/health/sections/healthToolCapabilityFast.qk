@@ -1,7 +1,18 @@
 function toolCapabilityFastChecks(): healthReport.CheckSpec[] {
   return [
-    healthReport.waitsFor("skills-refused", "Skill files", "integrations/skills/loadSkillsDir.ts"),
+    { id: "skills-refused", label: "Skill files", run: () => skillsRefused() },
     healthReport.waitsFor("tools-withheld", "Tools withheld", "tools/kit/toolList.ts"),
     healthReport.waitsFor("capability-search", "Capability search", "tools/tool-search/capabilityIndex.ts"),
   ]
+}
+
+function skillsRefused(): healthReport.CheckResult uses files, shell {
+  const cwd = filesCwd.getCwd("")
+  loadSkillsDir.getSkillDirCommands(cwd)
+  const refusals = loadSkillsDir.getSkillLoadRefusals()
+  if (refusals.length == 0) {
+    return { status: "ok", evidence: "every skill file on disk loaded" }
+  }
+  const rows = refusals.map(r => `${healthSettings.relativeToCwd(cwd, r.path)} (${r.source}): ${r.error}`)
+  return { status: "warn", evidence: `${refusals.length} skill file${refusals.length == 1 ? "" : "s"} refused \u{2014} ${rows.join(" \u{b7} ")}`, fix: "Fix the named frontmatter (YAML between the --- fences) and save; the catalogue reloads on the change." }
 }
