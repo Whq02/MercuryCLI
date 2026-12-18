@@ -84,6 +84,11 @@ function changes(h: int, id: int, limit: int): int {
   return native < WATCHER || native >= rt_network.LISTENER ? -9 : rt_os.watchRead(h, native - WATCHER, limit < 0 ? 0 : limit < rt_network.LONGEST ? limit : rt_network.LONGEST)
 }
 
+function watching(h: int, id: int): int {
+  const native = rt_handles.held(h, id)
+  return native < WATCHER || native >= rt_network.LISTENER ? -1 : rt_os.watchWait(native - WATCHER)
+}
+
 function unwatch(h: int, id: int): int {
   const native = rt_handles.held(h, id)
   if (native < WATCHER || native >= rt_network.LISTENER) {

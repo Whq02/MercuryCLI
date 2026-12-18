@@ -1931,6 +1931,10 @@ function watchMoved(h: int, state: int, lead: int, name: int, part: int) {
   }
 }
 
+function watchWait(state: int): int {
+  return load(state + 48) != 0 ? -1 : load(state)
+}
+
 function watchClose(h: int, state: int): int {
   const table = load(state + 16)
   for (let watch = 0; watch < load(state + 24); watch += 1) {

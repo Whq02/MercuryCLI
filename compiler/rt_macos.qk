@@ -2085,6 +2085,10 @@ function watchRead(h: int, state: int, limit: int): int {
   return packed
 }
 
+function watchWait(state: int): int {
+  return load(state + 48) != 0 ? -1 : load(state)
+}
+
 function watchClose(h: int, state: int): int {
   const table = load(state + 16)
   for (let fd = 0; fd < load(state + 24); fd += 1) {
