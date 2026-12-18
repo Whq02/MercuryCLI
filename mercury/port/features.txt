@@ -189,3 +189,4 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - a crewmate type's name and colour on its Crewmate row (`painter` on its blue ground) · a Crewmate call with crewmate_type of an agent file with `color:` · screen/tool-views/toolViewsCrewmate.qk, tools/kit/meta/metaCrewmate.qk · equal
 - crewmates launched together, one row for the group (`2 background crewmates launched`, `N crewmates finished`) · the model launches two crewmates in one reply (driver: twocrew) · screen/messages/GroupedToolUseContent.qk, screen/tool-views/toolViewsCrewmate.qk · equal
 - health "Boots complete" row · quicksilver health · platform/substrate/bootBeacon.qk, health/sections/healthCrew.qk · differs: the fix names no MERCURY_SPLASH=off (no splash before the binary)
+- run a model on a rented machine: the model door · /llmhost · models/hosting/hostDoor · equal on its first screen, no keys (010a4b78); the model screen, keys, reads and renting not seen
