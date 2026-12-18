@@ -114,3 +114,8 @@ src/engine/connector/daemon/tail.ts -> mercury/engine/connector/daemon/daemonTai
 src/engine/connector/daemon/transcript.ts -> mercury/engine/connector/daemon/daemonTranscript.qk
 src/engine/connector/daemon/work.ts -> mercury/engine/connector/daemon/work.qk
 src/engine/messages/editForm.ts -> mercury/engine/messages/editForm.qk
+src/engine/requests/apiErrorRows.ts -> mercury/engine/requests/apiErrorRows.qk
+src/engine/requests/apiErrorPrefix.ts -> mercury/engine/requests/apiErrorPrefix.qk
+src/engine/requests/retryAfter.ts -> mercury/engine/requests/retryAfter.qk
+src/engine/requests/recoveryBudget.ts -> mercury/engine/requests/recoveryBudget.qk
+src/engine/requests/retryJitter.ts -> mercury/engine/requests/withRetry.qk (folded: spread)

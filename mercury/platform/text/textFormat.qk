@@ -89,3 +89,24 @@ function formatTimeLimit(ms: int): string {
   }
   return `${whole}.${fraction}s`
 }
+
+function formatResetTime(timestampSeconds: int, nowMs: int): string | null uses files, shell {
+  if (timestampSeconds == 0) {
+    return null
+  }
+  const zone = localtime.load()
+  const atMs = timestampSeconds * 1000
+  const at = dates.civil(localtime.local(zone, atMs))
+  const now = dates.civil(localtime.local(zone, nowMs))
+  if (at == null || now == null) {
+    return null
+  }
+  const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
+  const clock = `${hour}${at.minute != 0 ? `:${at.minute < 10 ? "0" : ""}${at.minute}` : ""}${at.hour < 12 ? "am" : "pm"}`
+  if (atMs - nowMs <= 86400000) {
+    return clock
+  }
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+  const day = `${months[at.month - 1]} ${at.day}`
+  return now.year != at.year ? `${day}, ${at.year}, ${clock}` : `${day}, ${clock}`
+}

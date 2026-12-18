@@ -285,6 +285,10 @@ door function foldUtilizationFromHeaders(headers: Map<string, string>, observedA
   }
   if (merged.moved || VERDICT_HEADERS.some(name => unified(headers, name) != null)) {
     verdict = computeNewLimitsFromHeaders(headers, observedAtMs)
+    if (verdictObservedAtMs < 0 || observedAtMs >= verdictObservedAtMs) {
+      currentLimits = limitsFromHeaders(headers, observedAtMs)
+      verdictObservedAtMs = observedAtMs
+    }
   }
   return merged.moved
 }
@@ -339,6 +343,8 @@ door function resetLimitsForCredentialSwitch() {
   windowsAtMs = -1
   endpointExtraUsage = null
   verdict = null
+  currentLimits = DEFAULT_LIMITS
+  verdictObservedAtMs = -1
 }
 
 door function getRawUtilization(): Map<string, RawWindow> {
@@ -351,4 +357,168 @@ door function getEndpointExtraUsage(): AnthropicExtraUsageRecord | null {
 
 door function anthropicWindowsRead(): bool {
   return windowsAtMs >= 0 || rawUtilization.size > 0
+}
+
+type AnthropicLimits = {
+  status: string,
+  unifiedRateLimitFallbackAvailable: bool,
+  isUsingOverage: bool,
+  resetsAt?: int,
+  utilization?: float,
+  rateLimitType?: string,
+  overageStatus?: string,
+  overageResetsAt?: int,
+  overageDisabledReason?: string,
+  surpassedThreshold?: float
+}
+
+type AnthropicLimitVerdict = { status: string, observedAtMs?: int, resetsAtMs?: int, lapsesAtMs?: int, claim?: string }
+
+const DEFAULT_LIMITS: AnthropicLimits = { status: "allowed", unifiedRateLimitFallbackAvailable: false, isUsingOverage: false }
+
+let currentLimits: AnthropicLimits = { status: "allowed", unifiedRateLimitFallbackAvailable: false, isUsingOverage: false }
+let verdictObservedAtMs = -1
+
+function rateLimitTypeOfClaim(claim: string): string {
+  return claim == "seven_day_overage_included" ? "seven_day_fable" : claim
+}
+
+function statedSeconds(text: string | null): int | null {
+  if (text == null || text.trim() == "") {
+    return null
+  }
+  const value = parseFloat(text.trim())
+  return within(value, MOST_SECONDS) ? Math.round(value) : null
+}
+
+function detectEarlyWarning(headers: Map<string, string>, fallbackAvailable: bool, nowMs: int): AnthropicLimits | null {
+  let warning: AnthropicLimits | null = null
+  for (const pair of [["5h", "five_hour"], ["7d", "seven_day"], ["overage", "overage"]]) {
+    const abbrev = pair[0]
+    const claim = pair[1]
+    const threshold = headers.get(`anthropic-ratelimit-unified-${abbrev}-surpassed-threshold`)
+    const raw = headers.get(`anthropic-ratelimit-unified-${abbrev}-utilization`)
+    const value = raw != null && raw.trim() != "" ? raw : claim == "overage" ? null : threshold
+    const utilization: float | null = value != null && value.trim() != "" ? parseFloat(value.trim()) : null
+    if (claim == "overage") {
+      if (threshold == null || warning != null) {
+        continue
+      }
+    } else if (utilization == null || !finite(utilization) || utilization * 100.0 < 80.0) {
+      continue
+    }
+    const resetsAt = statedSeconds(headers.get(`anthropic-ratelimit-unified-${abbrev}-reset`))
+    if (resetsAt != null && resetsAt * 1000 <= nowMs) {
+      continue
+    }
+    let next: AnthropicLimits = { status: "allowed_warning", unifiedRateLimitFallbackAvailable: fallbackAvailable, isUsingOverage: false, resetsAt, rateLimitType: claim, utilization }
+    if (threshold != null) {
+      next.surpassedThreshold = threshold == "" ? 0.0 : parseFloat(threshold)
+    }
+    const held = warning
+    if (held == null || (next.utilization ?? 0.0) > (held.utilization ?? 0.0)) {
+      warning = next
+    }
+  }
+  return warning
+}
+
+function limitsFromHeaders(headers: Map<string, string>, nowMs: int): AnthropicLimits {
+  const status = unified(headers, "status") ?? "allowed"
+  const fallback = headers.get("anthropic-ratelimit-unified-fallback") == "available"
+  const claim = unified(headers, "representative-claim")
+  const overageStatus = unified(headers, "overage-status")
+  const overageReset = statedSeconds(unified(headers, "overage-reset"))
+  const overageDisabledReason = unified(headers, "overage-disabled-reason")
+  if (status == "allowed" || status == "allowed_warning") {
+    const warning = detectEarlyWarning(headers, fallback, nowMs)
+    if (warning != null) {
+      return warning
+    }
+  }
+  let limits: AnthropicLimits = { status: status == "allowed_warning" ? "allowed" : status, unifiedRateLimitFallbackAvailable: fallback, isUsingOverage: status == "rejected" && (overageStatus == "allowed" || overageStatus == "allowed_warning"), resetsAt: statedSeconds(unified(headers, "reset")) }
+  if (claim != null) {
+    limits.rateLimitType = rateLimitTypeOfClaim(claim)
+  }
+  if (overageStatus != null) {
+    limits.overageStatus = overageStatus
+  }
+  if (overageDisabledReason != null) {
+    limits.overageDisabledReason = overageDisabledReason
+  }
+  if (overageReset != null && overageReset != 0) {
+    limits.overageResetsAt = overageReset
+  }
+  return limits
+}
+
+function anthropicWindowClosed(limits: AnthropicLimits, nowMs: int): bool {
+  if (limits.status != "rejected" || limits.isUsingOverage) {
+    return false
+  }
+  const resets = limits.resetsAt
+  return resets == null || resets <= 0 || resets * 1000 > nowMs
+}
+
+function laneQuotaStatus(limits: AnthropicLimits, nowMs: int): string {
+  return limits.status == "rejected" && !anthropicWindowClosed(limits, nowMs) ? "allowed" : limits.status
+}
+
+door function getCurrentLimits(): AnthropicLimits {
+  return currentLimits
+}
+
+door function noteLimits(limits: AnthropicLimits, observedAtMs: int) {
+  if (verdictObservedAtMs >= 0 && observedAtMs < verdictObservedAtMs) {
+    return
+  }
+  currentLimits = limits
+  verdictObservedAtMs = observedAtMs
+}
+
+door function anthropicWindowObserved(): bool {
+  return verdictObservedAtMs >= 0
+}
+
+door function anthropicLimitVerdict(nowMs: int): AnthropicLimitVerdict {
+  if (verdictObservedAtMs < 0) {
+    return { status: laneQuotaStatus(currentLimits, nowMs) }
+  }
+  const resets = currentLimits.resetsAt
+  const resetsAtMs: int | null = resets != null && resets > 0 ? resets * 1000 : null
+  const lapsesAtMs = resetsAtMs ?? verdictObservedAtMs + DEFAULT_WINDOW_TTL_SECONDS * 1000
+  if (lapsesAtMs <= nowMs) {
+    return { status: "unknown" }
+  }
+  return { status: laneQuotaStatus(currentLimits, nowMs), observedAtMs: verdictObservedAtMs, lapsesAtMs, resetsAtMs, claim: currentLimits.rateLimitType }
+}
+
+door function clearLimits() {
+  currentLimits = DEFAULT_LIMITS
+  verdictObservedAtMs = -1
+}
+
+function refusedVerdictOf(headers: Map<string, string> | null, nowMs: int): AnthropicLimits {
+  if (headers == null) {
+    return DEFAULT_LIMITS
+  }
+  const stated = VERDICT_HEADERS.some(name => unified(headers, name) != null)
+  return stated ? limitsFromHeaders(headers, nowMs) : DEFAULT_LIMITS
+}
+
+function extractQuotaStatusFromError(fault: dialog.Fault, nowMs: int) uses files, shell, secrets {
+  if (!oauthLifecycle.subscribed()) {
+    return
+  }
+  const kind = anthropicRefusal.classifyAnthropicRefusal(anthropicRefusal.anthropicRefusalFactsOf(fault, null), nowMs)
+  const askedWaitMs = recoveryBudget.providerAskedWaitMs(fault, nowMs)
+  if (kind != "window" && !(kind == "rate-limit" && recoveryBudget.providerWaitIsWindow(askedWaitMs, recoveryBudget.recoveryBudgetMs()))) {
+    return
+  }
+  let verdict = refusedVerdictOf(fault.headers, nowMs)
+  verdict.status = "rejected"
+  if (verdict.resetsAt == null && askedWaitMs != null) {
+    verdict.resetsAt = (nowMs + askedWaitMs + 999) / 1000
+  }
+  noteLimits(verdict, nowMs)
 }

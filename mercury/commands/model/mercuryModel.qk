@@ -2,7 +2,7 @@ const ORDER = "model"
 
 type Ask = { notice: string, filter: string }
 
-type Confirm = { value: string, id: string, plan: modelTransition.TransitionPlan, refreshed: bool, door?: string }
+type Confirm = { value: string, id: string, plan: modelTransition.TransitionPlan, refreshed: bool, door?: string, usability?: providerUsability.ProviderUsability }
 
 type Facts = { served: string, seated: bool, no1m: bool, identityShown: bool, ledger: Map<string, modelUseLedger.ModelUseRecord> }
 
@@ -72,12 +72,7 @@ door function drawn(slot: MercuryModelPicker.Slot, tokens: mercuryTokens.Tokens)
   const confirm = held.confirm
   if (confirm != null) {
     const width = slot.width ?? slot.columns
-    let usability: providerUsability.ProviderUsability | null = null
-    try {
-      usability = providerUsability.usabilityForRoute(confirm.plan.targetRoute)
-    } catch (e: providerUsability.NotYet) {
-    }
-    return { rows: TransitionPreviewCard.TransitionPreviewCard(confirm.plan, engineModel.renderModelName(held.served), engineModel.renderModelName(confirm.value), confirm.refreshed, usability, width, tokens), width }
+    return { rows: TransitionPreviewCard.TransitionPreviewCard(confirm.plan, engineModel.renderModelName(held.served), engineModel.renderModelName(confirm.value), confirm.refreshed, confirm.usability, width, tokens), width }
   }
   try {
     return MercuryModelPicker.draw(held.props, held.state, slot, tokens)
@@ -338,7 +333,7 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
   if (probe.kind == "applied") {
     const plan = transitionPreview.previewForSelection(transcriptReader.history(chatting.kept.record), from.engineModel, id, clock.now())
     if (plan.needsChoice) {
-      confirming({ value: id, id, plan, refreshed: false, door })
+      confirming({ value: id, id, plan, refreshed: false, door, usability: providerUsability.usabilityForRoute(plan.targetRoute) })
       return "done"
     }
   }
@@ -361,7 +356,7 @@ function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): pr
   const verdict = transitionPreview.reconfirmTransitionPlan(confirm.plan, transcriptReader.history(chatting.kept.record), clock.now())
   const fresh = verdict.freshPlan
   if (!verdict.ok && fresh != null) {
-    confirming({ ...confirm, plan: fresh, refreshed: true })
+    confirming({ ...confirm, plan: fresh, refreshed: true, usability: providerUsability.usabilityForRoute(fresh.targetRoute) })
     return "done"
   }
   confirming(null)

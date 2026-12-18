@@ -55,6 +55,23 @@ function said(body: string): string {
   return text == "" ? "" : text.endsWith(".") ? text : `${text}.`
 }
 
+function sdkMessage(status: int, body: string): string {
+  const parsed = json.parse(body) catch {
+    return body == "" ? `${status} status code (no body)` : `${status} ${body}`
+  }
+  if (parsed == null) {
+    return body == "" ? `${status} status code (no body)` : `${status} ${body}`
+  }
+  const own = wirecore.at(parsed, "message")
+  if (own != null && own.kind == "string" && own.string != "") {
+    return `${status} ${own.string}`
+  }
+  if (own != null && own.kind != "string" && !(own.kind == "bool" && !own.bool) && !(own.kind == "int" && own.int == 0)) {
+    return `${status} ${json.stringify(own)}`
+  }
+  return `${status} ${json.stringify(parsed)}`
+}
+
 function transport(reason: string): dialog.Fault {
   if (reason == "cut_off") {
     return { kind: "cut_off", message: prompts.CUT_OFF, retryMs: -1 }
@@ -192,7 +209,7 @@ function compat(fault: dialog.Fault, body: string, numbered: string): dialog.Fau
   const stated = wirecore.at(error, "code") ?? wirecore.at(envelope, "code")
   const number = stated == null ? null : stated.kind == "int" ? stated.int : stated.kind == "string" ? parseInt(stated.string.trim()) : null
   const code = numbered != "" ? (number != null && number > 0 ? `${numbered}-${number}` : `http-${status}`) : word != "" ? `api-${word}` : `http-${status}`
-  return { kind: billing ? "billing" : fault.kind, message: fault.message, retryMs: billing ? -1 : fault.retryMs, status: fault.status, code, said: message }
+  return { kind: billing ? "billing" : fault.kind, message: fault.message, retryMs: billing ? -1 : fault.retryMs, status: fault.status, code, said: message, wire: fault.wire, headers: fault.headers }
 }
 
 const BILLING = ["insufficient_quota", "exceeded_current_quota_error", "billing_hard_limit_reached", "billing_error", "payment_required", "insufficient_credit", "insufficient_credits", "insufficient_balance", "insufficient_funds"]

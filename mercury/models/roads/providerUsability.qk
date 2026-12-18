@@ -1,9 +1,20 @@
-failure NotYet { asked: string }
+const PROVIDER_IDS = ["anthropic", "openai", "zai", "moonshot", "deepseek", "xai", "meta", "openai-compat", "openrouter", "gemini", "huggingface", "local", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+const LOCAL_NO_SERVER_BLOCKER = "no local server discovered \u{2014} /localsetup sets one up (Ollama, LM Studio, vLLM, llama.cpp), or start one and set MERCURY_LOCAL_BASE_URL"
+const LOCAL_NO_MODEL_REMEDY = "no model pulled yet \u{2014} /localsetup pulls one"
+const WINDOW_LANES = ["openai", "openrouter", "gemini", "huggingface"]
 
-type ProviderUsability = { provider: string, usable: bool, blockers: string[], delegationCapped: bool }
+type Credential = "oauth" | "api-key" | "keyless" | "none"
 
-function usabilityForRoute(route: string): ProviderUsability fails NotYet {
-  fail NotYet { asked: `whether the ${routeLaw.providerDisplayName(route)} lane is usable right now` }
+type ProviderUsability = {
+  provider: string,
+  credential: Credential,
+  limit: "allowed" | "allowed_warning" | "rejected" | "unknown",
+  usable: bool,
+  blockers: string[],
+  limitBlocker?: string,
+  delegationCapped: bool,
+  limitClaim?: string,
+  signInExpired?: bool
 }
 
 const KEY_LANE_BLOCKERS: Map<string, string> = {
@@ -25,9 +36,165 @@ const KEY_LANE_BLOCKERS: Map<string, string> = {
   fireworks: "no Fireworks API key \u{2014} /logins fireworks (or FIREWORKS_API_KEY)",
   qwen: "no QwenCloud or Model Studio API key \u{2014} /logins qwen (or DASHSCOPE_API_KEY)",
   devin: "no Devin sign-in or API key \u{2014} /logins devin (or WINDSURF_API_KEY)",
-  bedrock: "no Amazon Bedrock API key \u{2014} /logins bedrock (or AWS_BEARER_TOKEN_BEDROCK)"
+  bedrock: "no Amazon Bedrock API key \u{2014} /logins bedrock (or AWS_BEARER_TOKEN_BEDROCK)",
+  "openai-compat": "no endpoint configured \u{2014} MERCURY_COMPAT_BASE_URL",
+  huggingface: "no Hugging Face credential \u{2014} /logins (or HF_TOKEN)",
+  openrouter: "no OpenRouter credential \u{2014} /logins (or OPENROUTER_API_KEY)",
+  gemini: "no Gemini credential \u{2014} /logins (or GOOGLE_API_KEY / GEMINI_API_KEY)"
 }
 
 function keyLaneBlocker(family: string): string {
   return KEY_LANE_BLOCKERS.get(family) ?? "not connected"
+}
+
+function keyLane(provider: string, present: bool, blocker: string, credential: Credential): ProviderUsability {
+  return { provider, credential: present ? credential : "none", limit: "unknown", usable: present, blockers: present ? [] : [blocker], delegationCapped: false }
+}
+
+function slotCredential(family: string): Credential {
+  const slot = accountSlots.activeSlot(family)
+  if (slot == null) {
+    return "api-key"
+  }
+  return slot.kind == "api-key" ? "api-key" : "oauth"
+}
+
+door function anthropicKeyPresent(): bool uses secrets {
+  try {
+    return secrets.env("ANTHROPIC_API_KEY") != null || secrets.get("anthropic") != null
+  } catch {
+    return false
+  }
+}
+
+function anthropicUsability(nowMs: int): ProviderUsability uses files, shell, clock, secrets {
+  const credential: Credential = oauthLifecycle.subscribed() ? "oauth" : anthropicKeyPresent() ? "api-key" : "none"
+  const verdict = anthropicLimits.anthropicLimitVerdict(nowMs)
+  const word = credential == "none" ? "unknown" : verdict.status
+  const limit: "allowed" | "allowed_warning" | "rejected" | "unknown" = word == "allowed" ? "allowed" : word == "allowed_warning" ? "allowed_warning" : word == "rejected" ? "rejected" : "unknown"
+  let lane: ProviderUsability = { provider: "anthropic", credential, limit, usable: credential != "none", blockers: credential == "none" ? ["no Anthropic credential \u{2014} /logins (or ANTHROPIC_API_KEY)"] : [], delegationCapped: false }
+  if (limit == "rejected") {
+    const observedAtMs = verdict.observedAtMs
+    let seen: anthropicRefusal.AnthropicWindowObservation | null = null
+    if (observedAtMs != null) {
+      seen = { account: anthropicUsageState.anthropicAccountEmail(), observedAtMs, resetsAtMs: verdict.resetsAtMs, lapsesAtMs: verdict.lapsesAtMs, claim: verdict.claim }
+      lane.limitClaim = verdict.claim
+    }
+    lane.limitBlocker = anthropicRefusal.anthropicWindowWords(seen, carryWords("anthropic", nowMs))
+  }
+  if (credential != "none" && credentialWall.observedCredentialWall("anthropic") == "sign-in") {
+    lane.signInExpired = true
+  }
+  return lane
+}
+
+function openaiUsability(): ProviderUsability uses files, shell, secrets {
+  const seat = openaiCatalogue.getGptSeatAvailability()
+  const why = seat.why
+  const absent = seat.state != "ready" && (why == "no-account" || why == "auth-expired" || (why == null && seat.reason.includes("no OpenAI account")))
+  return { provider: "openai", credential: absent ? "none" : "oauth", limit: "unknown", usable: seat.state == "ready", blockers: seat.state != "ready" ? [seat.reason == "" ? "OpenAI unavailable" : seat.reason] : [], delegationCapped: false }
+}
+
+function localUsability(): ProviderUsability {
+  const snapshot = localDiscovery.getCachedLocalDiscovery()
+  if (snapshot == null || snapshot.servers.length == 0) {
+    return keyLane("local", false, LOCAL_NO_SERVER_BLOCKER, "keyless")
+  }
+  let models = 0
+  let listed: string[] = []
+  for (const server of snapshot.servers) {
+    models += server.models.length
+    listed.push(`${server.label} (${server.models.length})`)
+  }
+  return keyLane("local", models > 0, models == 0 ? `${listed.join(" \u{b7} ")} \u{b7} ${LOCAL_NO_MODEL_REMEDY}` : LOCAL_NO_SERVER_BLOCKER, "keyless")
+}
+
+function carryWords(lane: string, nowMs: int): string | null uses files, shell, secrets {
+  return providerUsage.usageCarryProse(providerUsage.usageForProvider(lane, "").carry, nowMs)
+}
+
+function laneWindowLimited(lane: string, nowMs: int): bool uses files, shell, secrets {
+  const limited = providerUsage.usageForProvider(lane, "").limited
+  return limited != null && limited.resetsAtMs > nowMs
+}
+
+function applyObservedLimit(lane: ProviderUsability, nowMs: int): ProviderUsability uses files, shell, secrets {
+  if (!WINDOW_LANES.includes(lane.provider) || lane.credential == "none" || !laneWindowLimited(lane.provider, nowMs)) {
+    return lane
+  }
+  const carry = carryWords(lane.provider, nowMs)
+  return { ...lane, limit: "rejected", limitBlocker: `the ${lane.provider} usage window is reached \u{2014} resets per /usage${carry != null && carry != "" ? ` \u{b7} ${carry}` : ""}` }
+}
+
+function applyLaneBilling(lane: ProviderUsability): ProviderUsability {
+  const billing = laneBillingState.laneBillingState(lane.provider)
+  if (billing.state != "credit-exhausted" || lane.credential == "none") {
+    return lane
+  }
+  if (lane.provider == "huggingface") {
+    return { ...lane, usable: false, blockers: [...lane.blockers, "Inference Providers credits exhausted (the wire refused with 402) \u{2014} top up at huggingface.co/settings/billing; a successful turn clears this"] }
+  }
+  return { ...lane, usable: false, blockers: [...lane.blockers, `the ${lane.provider} wire refused the last turn for billing (${billing.detail}) \u{2014} ${billing.remedy} A successful turn clears this.`] }
+}
+
+function laneOf(provider: string, nowMs: int): ProviderUsability uses files, shell, clock, secrets {
+  switch (provider) {
+    case "anthropic":
+      return anthropicUsability(nowMs)
+    case "openai":
+      return applyLaneBilling(applyObservedLimit(openaiUsability(), nowMs))
+    case "local":
+      return applyLaneBilling(localUsability())
+  }
+  const credential: Credential = provider == "openai-compat" ? "api-key" : slotCredential(provider)
+  return applyLaneBilling(applyObservedLimit(keyLane(provider, accountSlots.credentialed(provider), keyLaneBlocker(provider), credential), nowMs))
+}
+
+function resolveProviderUsability(nowMs: int): Map<string, ProviderUsability> uses files, shell, clock, secrets {
+  let lanes: Map<string, ProviderUsability> = new Map()
+  for (const provider of PROVIDER_IDS) {
+    lanes.set(provider, laneOf(provider, nowMs))
+  }
+  return lanes
+}
+
+function nonAnthropicBootNotice(nowMs: int): string | null uses files, shell, clock, secrets {
+  const map = resolveProviderUsability(nowMs)
+  const anthropic = map.get("anthropic")
+  if (anthropic != null && anthropic.credential != "none") {
+    return null
+  }
+  let usable: string[] = []
+  for (const lane of map.values()) {
+    if (lane.provider != "anthropic" && lane.usable) {
+      usable.push(routeLaw.providerDisplayName(lane.provider))
+    }
+  }
+  if (usable.length == 0) {
+    return null
+  }
+  return `${usable.join(", ")} ${usable.length == 1 ? "is" : "are"} ready: tools and crewmates run on the session's own family. No Anthropic credential \u{2014} the Claude-account surfaces (the Anthropic usage windows) stay dormant; /logins adds one any time.`
+}
+
+function usabilityForRoute(route: string): ProviderUsability uses files, shell, clock, secrets {
+  if (!PROVIDER_IDS.includes(route)) {
+    return { provider: "unrecognised", credential: "none", limit: "unknown", usable: false, blockers: ["no provider family declares the target id \u{2014} /model picks a listed row"], delegationCapped: false }
+  }
+  return laneOf(route, clock.now())
+}
+
+function delegationDispatchBlocker(route: string): string | null uses files, shell, clock, secrets {
+  const map = resolveProviderUsability(clock.now())
+  const lane = map.get(route)
+  if (route != "anthropic" || lane == null || lane.signInExpired != true) {
+    return null
+  }
+  let alternatives: string[] = []
+  for (const other of map.values()) {
+    if (other.provider != route && other.usable) {
+      alternatives.push(other.provider)
+    }
+  }
+  const tail = alternatives.length > 0 ? ` Providers with usage right now: ${alternatives.join(", ")} \u{2014} dispatch there by naming a model explicitly (the Crewmate model parameter).` : " No other provider is usable right now \u{2014} sign in again first."
+  return `${route} cannot take delegated work right now (${anthropicRefusal.anthropicSignInWords(false)}). Delegated crewmates are never silently rerouted across providers.${tail}`
 }

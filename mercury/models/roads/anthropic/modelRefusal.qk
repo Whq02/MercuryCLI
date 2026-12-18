@@ -1,0 +1,243 @@
+const MAX_MODEL_REFUSALS = 12
+const MAX_MODEL_REFUSAL_BYTES = 16384
+const MODEL_REFUSAL_NOTICE_MS = 3600000
+const CREDENTIAL_FAILURE = regex.compile("\\b(?:token|credentials?|key)\\b[^.{}\"]{0,40}?\\b(?:expired|invalid|missing|disabled)\\b|\\b(?:expired|invalid|missing|disabled)\\b[^.{}\"]{0,40}?\\b(?:token|credentials?|key)\\b", "i")
+const FLOOR = regex.compile("version (\\d+(?:\\.\\d+)+) or newer is required", "")
+const READ = regex.compile("(\\d+(?:\\.\\d+)+) does not support this model", "")
+const SPELLED = regex.compile("[a-z0-9_/-]+(?:\\.[a-z0-9_/-]+)*", "")
+const OPUS = regex.compile("^(?:claude-opus(?:-|$)|opus$)", "")
+const STORED_NAME = regex.compile("^[a-f0-9]{64}\\.json$", "")
+const PRESENTED_SHAPE = regex.compile("^\\d+\\.\\d+\\.\\d+$", "")
+const FLOOR_SHAPE = regex.compile("^\\d+(?:\\.\\d+)+$", "")
+
+type ModelRefusalKind = "contract-floor" | "tier" | "not-served"
+
+type ModelRefusal = { id: string, door: string, kind: ModelRefusalKind, words: string, seenAtMs: int, status?: int, floor?: string, read?: string, presented: string }
+
+type ModelRefusalRequest = { id: string, door: string, subscriber: bool, presented: string }
+
+type StoredFile = { path: string, row: ModelRefusal }
+
+function modelRefusalId(id: string): string {
+  return engineModel.normalizeModelStringForAPI(id).trim().toLowerCase()
+}
+
+function modelRefusalErrorType(fault: dialog.Fault): string | null {
+  const wire = fault.wire ?? ""
+  const space = wire.indexOf(" ")
+  const body = wirecore.parse(space < 0 ? wire : wire.slice(space + 1))
+  const nested = wirecore.text(wirecore.at(body, "error"), "type")
+  if (nested != "") {
+    return nested
+  }
+  const own = wirecore.text(body, "type")
+  return own == "" ? null : own
+}
+
+function activeModelRefusalDoor(): string | null uses secrets {
+  if (oauthLifecycle.subscribed()) {
+    const plan = oauthLifecycle.subscriptionType()
+    return `Claude subscription${plan != null && plan != "" ? ` (${plan})` : ""}`
+  }
+  return providerUsability.anthropicKeyPresent() ? "Anthropic API key" : null
+}
+
+function modelRefusalFix(kind: ModelRefusalKind, floor: string | null): string {
+  if (kind == "contract-floor") {
+    return `set MERCURY_ANTHROPIC_CLIENT_CONTRACT=${floor ?? "<version>"} and restart Mercury, or pick another model with /model`
+  }
+  if (kind == "tier") {
+    return "pick another model with /model, or run /logout then /logins after a plan change"
+  }
+  return "pick a listed model with /model"
+}
+
+function modelRefusalSentence(refusal: ModelRefusal): string {
+  const name = engineModel.renderModelName(refusal.id)
+  if (refusal.kind == "contract-floor") {
+    const floor = refusal.floor
+    return `${name} is refused on ${refusal.door}: it needs ${floor != null && floor != "" ? `client version ${floor}` : "a newer client version"} and Mercury presents ${refusal.presented} (constant) \u{2014} ${modelRefusalFix(refusal.kind, floor)}.`
+  }
+  if (refusal.kind == "tier") {
+    return `${name} is not available on the tier for ${refusal.door} \u{2014} ${modelRefusalFix(refusal.kind, null)}.`
+  }
+  return `${name} is not served on ${refusal.door} (the endpoint answered ${refusal.status ?? 0}) \u{2014} ${modelRefusalFix(refusal.kind, null)}.`
+}
+
+function captureModelRefusalRequest(model: string): ModelRefusalRequest uses secrets {
+  return { id: modelRefusalId(model), door: activeModelRefusalDoor() ?? "an unknown door", subscriber: oauthLifecycle.subscribed(), presented: oauth.getAnthropicClientContractVersion() }
+}
+
+function clientContractGateText(text: string): bool {
+  return (text.includes("does not support this model") && text.includes("or newer is required")) || text.includes("claude_code_version_too_old")
+}
+
+function modelRefusalFromError(fault: dialog.Fault, request: ModelRefusalRequest, nowMs: int): ModelRefusal | null {
+  const status = fault.status
+  const wireText = fault.wire ?? fault.message
+  if (status != 400 && status != 403 && status != 404) {
+    return null
+  }
+  if (anthropicRefusal.classifyAnthropicRefusal({ status, wireText, oauthErrorType: null, signInExpired: null, headers: null }, nowMs) != "other") {
+    return null
+  }
+  if (credentialWall.classifyCredentialWall(status, wireText, null) != null) {
+    return null
+  }
+  const errorType = modelRefusalErrorType(fault)
+  if (status == 403 && (errorType == "authentication_error" || regex.test(CREDENTIAL_FAILURE, wireText))) {
+    return null
+  }
+  const id = request.id
+  if (id == "" || request.door.trim() == "") {
+    return null
+  }
+  let refusal: ModelRefusal = { id, door: request.door, kind: "not-served", words: "", seenAtMs: nowMs, status, presented: request.presented }
+  if (status == 400 && clientContractGateText(wireText)) {
+    const floor = regex.find(FLOOR, wireText, 0)
+    const read = regex.find(READ, wireText, 0)
+    refusal.kind = "contract-floor"
+    refusal.floor = floor == null ? null : regex.group(floor, wireText, 1)
+    refusal.read = read == null ? null : regex.group(read, wireText, 1)
+    refusal.words = modelRefusalSentence(refusal)
+    return refusal
+  }
+  if (status == 400 && request.subscriber && wireText.toLowerCase().includes("invalid model name") && regex.test(OPUS, id)) {
+    refusal.kind = "tier"
+    refusal.words = modelRefusalSentence(refusal)
+    return refusal
+  }
+  const lower = wireText.toLowerCase()
+  let named = false
+  for (const found of regex.all(SPELLED, lower)) {
+    if (lower.slice(found.start, found.end) == id) {
+      named = true
+    }
+  }
+  if (named && (status == 403 || (status == 404 && errorType == "not_found_error"))) {
+    refusal.words = modelRefusalSentence(refusal)
+    return refusal
+  }
+  return null
+}
+
+function modelRefusalsDirectory(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : `${home}/model-refusals`
+}
+
+function modelRefusalKey(id: string, door: string, presented: string): string {
+  return hash.sha256Hex(json.stringify([modelRefusalId(id), door, presented]))
+}
+
+function storedModelRefusal(row: ModelRefusal): bool {
+  const floor = row.floor
+  return row.id.length > 0 && row.id.length <= 256 && row.door.length > 0 && row.door.length <= 256 && row.words.length > 0 && row.words.length <= 4096 && regex.test(PRESENTED_SHAPE, row.presented) && (floor == null || regex.test(FLOOR_SHAPE, floor))
+}
+
+function readModelRefusals(): StoredFile[] uses files, shell {
+  const directory = modelRefusalsDirectory()
+  if (directory == null) {
+    return []
+  }
+  const names = files.list(directory) catch {
+    return []
+  }
+  let rows: StoredFile[] = []
+  for (const entry of names) {
+    if (entry.kind != "file" || !regex.test(STORED_NAME, entry.name)) {
+      continue
+    }
+    const path = `${directory}/${entry.name}`
+    const text = files.read(path) catch {
+      continue
+    }
+    if (text.length > MAX_MODEL_REFUSAL_BYTES) {
+      continue
+    }
+    const file = json.parse<{ version: int, refusal: ModelRefusal }>(text) catch {
+      continue
+    }
+    if (file.version == 1 && storedModelRefusal(file.refusal) && `${modelRefusalKey(file.refusal.id, file.refusal.door, file.refusal.presented)}.json` == entry.name) {
+      rows.push({ path, row: file.refusal })
+    }
+  }
+  return rows.sort((a, b) => a.row.seenAtMs != b.row.seenAtMs ? b.row.seenAtMs - a.row.seenAtMs : a.path < b.path ? -1 : 1)
+}
+
+function noteModelRefusal(refusal: ModelRefusal) uses files, shell {
+  const row: ModelRefusal = { ...refusal, id: modelRefusalId(refusal.id) }
+  const directory = modelRefusalsDirectory()
+  if (directory == null || !storedModelRefusal(row)) {
+    return
+  }
+  const path = `${directory}/${modelRefusalKey(row.id, row.door, row.presented)}.json`
+  const held = readModelRefusals()
+  if (held.some(file => file.path == path && file.row.seenAtMs > row.seenAtMs)) {
+    return
+  }
+  try {
+    files.mkdir(directory)
+  } catch {
+  }
+  files.write(path, `${json.stringify({ version: 1, refusal: row })}\n`) catch {
+    return
+  }
+  for (const older of readModelRefusals().slice(MAX_MODEL_REFUSALS)) {
+    files.remove(older.path) catch {
+      continue
+    }
+  }
+}
+
+function clearModelRefusal(id: string, door: string) uses files, shell {
+  const directory = modelRefusalsDirectory()
+  if (directory != null) {
+    files.remove(`${directory}/${modelRefusalKey(id, door, oauth.getAnthropicClientContractVersion())}.json`) catch {
+      return
+    }
+  }
+}
+
+function standingModelRefusals(): ModelRefusal[] uses files, shell {
+  const presented = oauth.getAnthropicClientContractVersion()
+  let rows: ModelRefusal[] = []
+  for (const file of readModelRefusals()) {
+    if (file.row.presented == presented && rows.length < MAX_MODEL_REFUSALS) {
+      rows.push(file.row)
+    }
+  }
+  return rows
+}
+
+function modelRefusalHealthStatus(refusal: ModelRefusal, nowMs: int): "warn" | "info" {
+  if (refusal.kind != "not-served") {
+    return "warn"
+  }
+  return nowMs - refusal.seenAtMs <= MODEL_REFUSAL_NOTICE_MS ? "warn" : "info"
+}
+
+function forgetModelRefusals(): int uses files, shell {
+  let removed = 0
+  for (const file of readModelRefusals()) {
+    files.remove(file.path) catch {
+      continue
+    }
+    removed += 1
+  }
+  return removed
+}
+
+function modelRefusalWords(id: string): string | null uses files, shell, secrets {
+  const door = activeModelRefusalDoor()
+  if (door == null) {
+    return null
+  }
+  const wanted = modelRefusalId(id)
+  for (const row of standingModelRefusals()) {
+    if (row.door == door && row.id == wanted) {
+      return row.words
+    }
+  }
+  return null
+}

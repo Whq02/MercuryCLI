@@ -1,0 +1,378 @@
+const FAILOVER_LINE_DEFAULT_MS = 120000
+const FAILOVER_LINE_FLOOR_MS = 1000
+const CAP_LANE_LINE_TAIL = " \u{b7} /model to return"
+const FABLE_ID = regex.compile("^claude-fable-(\\d+)(?:-(\\d+))?$", "")
+
+type CapPosture = "off" | "offer" | "auto"
+
+type CapAction = { kind: "none" } | { kind: "offer", trigger: "rejected" | "reset" } | { kind: "auto-handoff", trigger: "rejected" | "reset" }
+
+type CapHandoffNote = { homeModel: string | null, homeFamily: string }
+
+type FamilyWindowFact = { family: string, state: "allowed" | "warning" | "rejected" | "unknown", basis: "observed" | "stated-reset-elapsed" | "none", resetsAtMs?: int, windowName?: string, usedPct?: float, warningTier?: int, staleWords?: string }
+
+type CapLaneLineFacts = { lane: string, modelName: string, homeName: string, homeWindow: FamilyWindowFact | null, resetText: string | null }
+
+type CapLaneLineCut = { body: string, bodyColumns: int, tail: string }
+
+type CapFailoverCandidate = { route: string, model: string }
+
+type CapFailoverExclusion = { route: string, why: string }
+
+type CapFailoverListedFamily = { route: string, model: string, window: FamilyWindowFact | null, atCap: bool, usable: bool, credential?: string, blockers: string[] }
+
+type CapFailoverCandidateSet = { home: string | null, candidates: CapFailoverCandidate[], excluded: CapFailoverExclusion[], listed: CapFailoverListedFamily[] }
+
+type LaneLine = { key: string, armedAtMs: int }
+
+type LaneSpend = { kind: "subscription" | "metered" | "local" | "endpoint" | "none", words: string }
+
+let capHandoff: CapHandoffNote | null = null
+let capHandoffVersion = 0
+let laneLine: LaneLine | null = null
+let offerDismissals: string[] = []
+let offerAutoActions: string[] = []
+let answeredCapOffers: string[] = []
+
+function resolveCapPosture(): CapPosture uses files, shell {
+  const raw = flagRegistry.flagEnv("MERCURY_CAP_FAILOVER")
+  return raw == "off" ? "off" : raw == "auto" ? "auto" : "offer"
+}
+
+function windowStateOf(state: string): string {
+  return state == "allowed_warning" ? "warning" : state
+}
+
+function decideCapAction(posture: CapPosture, state: string): CapAction {
+  if (posture == "off" || windowStateOf(state) != "rejected") {
+    return { kind: "none" }
+  }
+  return posture == "auto" ? { kind: "auto-handoff", trigger: "rejected" } : { kind: "offer", trigger: "rejected" }
+}
+
+door function noteCapHandoff(homeModel: string | null, homeFamily: string) {
+  capHandoff = { homeModel, homeFamily }
+  capHandoffVersion += 1
+}
+
+door function noteCapReturn() {
+  if (capHandoff != null) {
+    capHandoff = null
+    capHandoffVersion += 1
+  }
+}
+
+door function capHandoffState(): CapHandoffNote | null {
+  return capHandoff
+}
+
+door function clearCapHandoffForFamily(family: string) {
+  const held = capHandoff
+  if (held != null && held.homeFamily == family) {
+    capHandoff = null
+    capHandoffVersion += 1
+  }
+}
+
+door function getCapHandoffVersion(): int {
+  return capHandoffVersion
+}
+
+door function capFailoverLaneOf(liveRoute: string | null): string | null {
+  const held = capHandoff
+  return held != null && liveRoute != null && liveRoute != held.homeFamily ? liveRoute : null
+}
+
+function failoverLineMs(): int uses files, shell {
+  const raw = (flagRegistry.flagEnv("MERCURY_FAILOVER_LINE_MS") ?? "").trim()
+  const parsed = raw == "" ? null : parseInt(raw)
+  if (parsed == null || raw.startsWith("-") || raw.startsWith("+")) {
+    return FAILOVER_LINE_DEFAULT_MS
+  }
+  return parsed >= FAILOVER_LINE_FLOOR_MS ? parsed : FAILOVER_LINE_DEFAULT_MS
+}
+
+function capLaneLineBody(facts: CapLaneLineFacts): string {
+  const home = facts.homeWindow
+  const reset = home != null && (home.state == "rejected" || home.state == "warning") && facts.resetText != null ? ` \u{b7} ${facts.homeName} window resets ${facts.resetText}` : ""
+  return `on the ${facts.lane} failover lane \u{b7} ${facts.modelName}${reset}`
+}
+
+function capLaneLineWords(facts: CapLaneLineFacts): string {
+  return `${capLaneLineBody(facts)}${CAP_LANE_LINE_TAIL}`
+}
+
+function capLaneLineCut(words: string, columns: int): CapLaneLineCut | null {
+  if (!words.endsWith(CAP_LANE_LINE_TAIL) || cells.width(words) <= columns) {
+    return null
+  }
+  return { body: words.slice(0, words.length - CAP_LANE_LINE_TAIL.length), bodyColumns: max(1, columns - cells.width(CAP_LANE_LINE_TAIL)), tail: CAP_LANE_LINE_TAIL }
+}
+
+function capLaneLineKey(facts: CapLaneLineFacts): string {
+  const home = facts.homeWindow
+  return `${capLaneLineWords(facts)}|${home == null ? "unknown" : home.state}`
+}
+
+door function capLaneLineUntil(key: string | null, nowMs: int, lineMs: int): int | null {
+  if (key == null) {
+    laneLine = null
+    return null
+  }
+  const held = laneLine
+  if (held == null || held.key != key) {
+    laneLine = { key, armedAtMs: nowMs }
+    return nowMs + lineMs
+  }
+  return held.armedAtMs + lineMs
+}
+
+door function offerDismissed(key: string): bool {
+  return offerDismissals.includes(key)
+}
+
+door function noteOfferDismissal(key: string) {
+  if (!offerDismissals.includes(key)) {
+    offerDismissals.push(key)
+  }
+}
+
+door function offerAutoDone(key: string): bool {
+  return offerAutoActions.includes(key)
+}
+
+door function noteOfferAutoDone(key: string) {
+  if (!offerAutoActions.includes(key)) {
+    offerAutoActions.push(key)
+  }
+}
+
+function slotWallKey(family: string, active: string): string {
+  return `slot|${family}|${active}`
+}
+
+door function noteSlotWallObserved(family: string, active: string, walled: bool) {
+  if (walled) {
+    return
+  }
+  const key = `slot|${family}|${active}`
+  offerDismissals = offerDismissals.filter(k => k != key)
+  offerAutoActions = offerAutoActions.filter(k => k != key)
+}
+
+door function capOfferAnswered(direction: "handoff" | "return", family: string): bool {
+  return answeredCapOffers.includes(`${direction}|${family}`)
+}
+
+door function noteCapOfferAnswered(direction: "handoff" | "return", family: string) {
+  const key = `${direction}|${family}`
+  if (!answeredCapOffers.includes(key)) {
+    answeredCapOffers.push(key)
+  }
+}
+
+door function noteCapWindowObserved(family: string, state: string) {
+  if (state == "allowed") {
+    answeredCapOffers = answeredCapOffers.filter(k => k != `handoff|${family}`)
+  } else if (state == "warning" || state == "rejected") {
+    answeredCapOffers = answeredCapOffers.filter(k => k != `return|${family}`)
+  }
+}
+
+function decideCapReturn(posture: CapPosture, window: string, credentialUsable: bool, onFailoverLane: bool): CapAction {
+  if (!onFailoverLane || posture == "off" || !credentialUsable || windowStateOf(window) != "allowed") {
+    return { kind: "none" }
+  }
+  return posture == "auto" ? { kind: "auto-handoff", trigger: "reset" } : { kind: "offer", trigger: "reset" }
+}
+
+function decideSlotWallAction(posture: CapPosture, activeWalled: bool, otherSignedIn: bool, otherWalled: bool): "none" | "offer" | "auto-switch" {
+  if (!activeWalled || !otherSignedIn || otherWalled) {
+    return "none"
+  }
+  return posture == "auto" ? "auto-switch" : "offer"
+}
+
+function wallFact(family: string, resetsAtMs: int, nowMs: int, windowName: string): FamilyWindowFact {
+  return resetsAtMs > nowMs ? { family, state: "rejected", basis: "observed", resetsAtMs, windowName } : { family, state: "allowed", basis: "stated-reset-elapsed", resetsAtMs }
+}
+
+function percentFact(family: string, pct: float | null, resetsAtMs: int | null, windowName: string | null, basis: "observed" | "stated-reset-elapsed"): FamilyWindowFact {
+  const state = usageTiers.usageWindowState(pct)
+  return { family, state, basis, resetsAtMs, windowName, usedPct: pct, warningTier: usageTiers.usageWarningTier(pct) }
+}
+
+function observedFamilyWindow(family: string, model: string | null, nowMs: int): FamilyWindowFact uses files, shell, secrets {
+  const unknown: FamilyWindowFact = { family, state: "unknown", basis: "none" }
+  if (family == "anthropic") {
+    const verdict = anthropicLimits.anthropicLimitVerdict(nowMs)
+    const limits = anthropicLimits.getCurrentLimits()
+    const observed = anthropicLimits.anthropicWindowObserved()
+    const usage = providerUsage.usageForProvider("anthropic", model ?? "")
+    const binding = model == null || model.trim() == "" ? null : providerUsage.bindingWindowOf(usage, model)
+    const bindingPct = binding?.window?.usedPct
+    const bindingResets = binding?.window?.resetsAtMs
+    const bindingLive = binding != null && bindingPct != null && (bindingResets == null || bindingResets > nowMs)
+    if (!observed && !bindingLive) {
+      return unknown
+    }
+    const resetsSeconds = limits.resetsAt
+    const resetsAtMs: int | null = resetsSeconds == null ? null : resetsSeconds * 1000
+    const elapsed = resetsAtMs != null && resetsAtMs <= nowMs
+    const claim = limits.rateLimitType
+    const windowName: string | null = claim == null ? null : anthropicLimits.getRateLimitDisplayName(claim)
+    if (observed && verdict.status == "rejected" && !elapsed) {
+      return { family, state: "rejected", basis: "observed", windowName: windowName ?? "usage window", resetsAtMs }
+    }
+    const utilization = limits.utilization
+    const headerPct: float | null = observed && !elapsed && claim != "overage" && utilization != null ? utilization * 100.0 : null
+    const useBinding = bindingLive && bindingPct != null && (headerPct == null || bindingPct >= headerPct)
+    const pct = useBinding ? bindingPct : headerPct
+    return percentFact(family, pct, useBinding ? bindingResets : resetsAtMs, useBinding ? binding?.windowName ?? null : windowName, elapsed && pct == null ? "stated-reset-elapsed" : "observed")
+  }
+  const usage = providerUsage.usageForProvider(family, model ?? "")
+  const limited = usage.limited
+  if (limited != null) {
+    return wallFact(family, limited.resetsAtMs, nowMs, limited.windowName ?? "usage window")
+  }
+  const billing = laneBillingState.laneBillingState(family)
+  if (billing.state == "credit-exhausted") {
+    return { family, state: "rejected", basis: "observed", windowName: "credits" }
+  }
+  if (family == "openai" || family == "moonshot" || family == "openrouter") {
+    let live: providerUsage.UsageWindowView[] = []
+    for (const window of usage.windows) {
+      const resets = window.resetsAtMs
+      if (resets == null || resets > nowMs) {
+        live.push(window)
+      }
+    }
+    const worst = providerUsage.worstLiveWindow(live)
+    if (worst != null) {
+      return percentFact(family, worst.usedPct, worst.resetsAtMs, providerUsage.usageWindowWord(worst), "observed")
+    }
+  }
+  return unknown
+}
+
+function capUsageWords(window: FamilyWindowFact | null, resetText: string | null): string {
+  if (window != null) {
+    const stale = window.staleWords
+    if (stale != null) {
+      return stale
+    }
+  }
+  if (window == null || window.state == "unknown") {
+    return "no usage read"
+  }
+  const name = window.windowName ?? "usage window"
+  if (window.state == "rejected") {
+    return `at its cap \u{2014} ${name}${resetText != null && resetText != "" ? ` resets ${resetText}` : ""}`
+  }
+  const pct = window.usedPct
+  if (pct != null) {
+    return `${Math.round(pct)}% of the ${name}`
+  }
+  return window.state == "warning" ? `approaching the ${name}` : `${name} clear`
+}
+
+function newestFirstPartyFrontierMember(fallback: string): string {
+  let best = fallback
+  let bestRank = -1
+  for (const id of builtInModelTable.canonicalModelIds()) {
+    const found = regex.find(FABLE_ID, id, 0)
+    if (found == null) {
+      continue
+    }
+    const major = parseInt(regex.group(found, id, 1) ?? "") ?? 0
+    const minor = parseInt(regex.group(found, id, 2) ?? "0") ?? 0
+    const rank = major * 1000 + minor
+    if (rank > bestRank) {
+      best = id
+      bestRank = rank
+    }
+  }
+  return best
+}
+
+function targetModelOf(route: string): string | null uses files, shell, secrets {
+  if (route == "openai") {
+    const seat = openaiCatalogue.getGptSeatAvailability()
+    return seat.state == "ready" && seat.ids.length > 0 ? seat.ids[0] : null
+  }
+  const fact = providerFrontier.providerFrontierFact(route)
+  if (fact == null) {
+    return null
+  }
+  return route == "anthropic" ? newestFirstPartyFrontierMember(fact.modelId) : fact.modelId
+}
+
+function liveCapFailoverCandidates(home: string | null): CapFailoverCandidateSet uses files, shell, clock, secrets {
+  const nowMs = clock.now()
+  const usability = providerUsability.resolveProviderUsability(nowMs)
+  let candidates: CapFailoverCandidate[] = []
+  let excluded: CapFailoverExclusion[] = []
+  let listed: CapFailoverListedFamily[] = []
+  let capped: CapFailoverListedFamily[] = []
+  for (const lane of usability.values()) {
+    const route = lane.provider
+    if (route == home) {
+      continue
+    }
+    const model = targetModelOf(route)
+    const hasModel = model != null && model.trim() != ""
+    const window: FamilyWindowFact | null = hasModel ? observedFamilyWindow(route, model, nowMs) : null
+    const atCap = window != null && window.state == "rejected"
+    if (atCap && hasModel && lane.credential != "none") {
+      capped.push({ route, model: model ?? "", window, atCap: true, usable: false, credential: lane.credential, blockers: lane.blockers })
+      if (!lane.usable) {
+        excluded.push({ route, why: lane.blockers.length > 0 ? lane.blockers.join(" \u{b7} ") : "lane at its own usage cap" })
+      } else {
+        excluded.push({ route, why: `the ${route} lane is at its own usage cap` })
+      }
+      continue
+    }
+    if (!lane.usable) {
+      excluded.push({ route, why: lane.blockers.length > 0 ? lane.blockers.join(" \u{b7} ") : "lane not usable" })
+      continue
+    }
+    if (!hasModel) {
+      excluded.push({ route, why: "no recorded target model fact \u{2014} never a guessed id" })
+      continue
+    }
+    candidates.push({ route, model: model ?? "" })
+    listed.push({ route, model: model ?? "", window, atCap: false, usable: true, credential: lane.credential, blockers: [] })
+  }
+  return { home, candidates, excluded, listed: [...listed, ...capped] }
+}
+
+function liveCapFailoverTarget(home: string | null): CapFailoverCandidate | null uses files, shell, clock, secrets {
+  const set = liveCapFailoverCandidates(home)
+  return set.candidates.length == 0 ? null : set.candidates[0]
+}
+
+function laneSpendPosture(route: string, credential: string, displayName: string): LaneSpend {
+  if (route == "local") {
+    return { kind: "local", words: `the ${displayName} lane runs on your own server \u{2014} no API billing` }
+  }
+  if (route == "openai-compat") {
+    return { kind: "endpoint", words: `the ${displayName} lane bills per its endpoint's own terms` }
+  }
+  if (credential == "none") {
+    return { kind: "none", words: `the ${displayName} lane has no credential` }
+  }
+  if (credential == "oauth" && (route == "anthropic" || route == "openai" || route == "moonshot")) {
+    return { kind: "subscription", words: `the ${displayName} lane runs on your ${displayName} subscription` }
+  }
+  return { kind: "metered", words: `the ${displayName} lane bills per token under your ${displayName} account` }
+}
+
+function providerStatedWindowSpent(model: string | null, untilMs: int, nowMs: int): bool uses files, shell, secrets {
+  const family = modelTransition.providerFamilyOfSetting(model)
+  if (family != "anthropic" && family != "openai") {
+    return false
+  }
+  const fact = observedFamilyWindow(family, model, nowMs)
+  const resets = fact.resetsAtMs
+  return fact.state == "rejected" && resets != null && resets > nowMs && untilMs + 5000 >= resets
+}

@@ -211,3 +211,41 @@ door function forgetOpenaiSubscription() {
 function openaiWindowsRead(usage: OpenaiObservedUsage): bool {
   return usage.windowsAtMs != null || usage.primary != null || usage.secondary != null
 }
+
+type OpenaiLimitWindow = { state: "limited", resetsAtMs: int, observedAtMs: int } | { state: "clear" }
+
+type ObservedWall = { resetsAtMs: int, observedAtMs: int, stated: bool }
+
+let wallBySource: Map<string, ObservedWall> = new Map()
+let identityBySource: Map<string, string> = new Map()
+
+door function recordOpenaiUsageLimit(resetsAtMs: int | null, source: string, nowMs: int, stated: bool) {
+  if (resetsAtMs != null) {
+    wallBySource.set(source, { resetsAtMs, observedAtMs: nowMs, stated })
+  }
+}
+
+door function openaiLimitWindow(source: string, nowMs: int): OpenaiLimitWindow {
+  const observed = wallBySource.get(source)
+  if (observed == null || observed.resetsAtMs <= nowMs) {
+    return { state: "clear" }
+  }
+  return { state: "limited", resetsAtMs: observed.resetsAtMs, observedAtMs: observed.observedAtMs }
+}
+
+door function openaiObservedWall(source: string): ObservedWall | null {
+  return wallBySource.get(source)
+}
+
+door function noteOpenaiSourceIdentity(source: string, identity: string): bool {
+  const held = identityBySource.get(source)
+  identityBySource.set(source, identity)
+  if (held == null || held == identity) {
+    return false
+  }
+  wallBySource.delete(source)
+  if (source == "chatgpt-subscription") {
+    observedUsage = {}
+  }
+  return true
+}

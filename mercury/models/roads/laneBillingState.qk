@@ -1,0 +1,21 @@
+type LaneBillingState = { state: "credit-exhausted", observedAtMs: int, detail: string, remedy: string } | { state: "clear" }
+
+type Observed = { observedAtMs: int, detail: string, remedy: string }
+
+let observed: Map<string, Observed> = new Map()
+
+door function recordLaneBillingRefusal(lane: string, detail: string, remedy: string, nowMs: int) {
+  observed.set(lane, { observedAtMs: nowMs, detail, remedy })
+}
+
+door function recordLaneTurnSettled(lane: string) {
+  observed.delete(lane)
+}
+
+door function laneBillingState(lane: string): LaneBillingState {
+  const record = observed.get(lane)
+  if (record == null) {
+    return { state: "clear" }
+  }
+  return { state: "credit-exhausted", observedAtMs: record.observedAtMs, detail: record.detail, remedy: record.remedy }
+}

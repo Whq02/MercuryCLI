@@ -91,7 +91,7 @@ src/models/roads/openaicompat/compatRoadCatalogue.ts -> mercury/models/roads/ope
 src/models/roads/openaicompat/compatWire.ts -> mercury/models/roads/openaicompat/compatWire.qk
 src/models/roads/openrouter/openrouterCatalogue.ts -> mercury/models/roads/openrouter/openrouterCatalogue.qk (NotYet inside)
 src/models/roads/orcarouter/orcarouterCatalogue.ts -> mercury/models/roads/orcarouter/orcarouterCatalogue.qk (NotYet inside)
-src/models/roads/providerUsability.ts -> mercury/models/roads/providerUsability.qk (NotYet inside)
+src/models/roads/providerUsability.ts -> mercury/models/roads/providerUsability.qk
 src/models/roads/providerUsage.ts -> mercury/models/roads/providerUsage.qk
 src/models/roads/qwen/qwenCatalogue.ts -> mercury/models/roads/qwen/qwenCatalogue.qk (NotYet inside)
 src/models/roads/requestHeaders.ts -> mercury/models/roads/requestHeaders.qk
@@ -235,3 +235,12 @@ src/models/roads/zen/zenUsageState.ts -> mercury/models/roads/zen/zenUsageState.
 src/models/roads/minimax/minimaxLogin.ts -> mercury/models/roads/minimax/minimaxLogin.qk
 src/models/roads/minimax/minimaxUsageState.ts -> mercury/models/roads/minimax/minimaxUsageState.qk (the plan url too)
 src/models/catalogue/retainedModel.ts -> mercury/models/catalogue/retainedModel.qk
+src/models/roads/credentialWall.ts -> mercury/models/roads/credentialWall.qk
+src/models/roads/anthropicRefusal.ts -> mercury/models/roads/anthropicRefusal.qk
+src/models/roads/usageTiers.ts -> mercury/models/roads/usageTiers.qk
+src/models/roads/laneBillingState.ts -> mercury/models/roads/laneBillingState.qk
+src/models/roads/capFailover.ts -> mercury/models/roads/capFailover.qk
+src/models/roads/slotSwitch.ts -> mercury/models/roads/slotSwitch.qk
+src/models/roads/anthropic/rateLimitMessages.ts -> mercury/models/roads/anthropic/rateLimitMessages.qk
+src/models/roads/anthropic/modelRefusal.ts -> mercury/models/roads/anthropic/modelRefusal.qk
+src/models/roads/anthropic/anthropicWorkspace.ts -> mercury/engine/requests/apiErrorRows.qk (folded: the fix words and their test)

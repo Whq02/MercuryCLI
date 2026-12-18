@@ -1,12 +1,14 @@
 const ACCESS = "claude-subscription"
 const REFRESH = "claude-subscription-refresh"
 const PREFERS_KEY = "anthropic-prefers-key"
+const PLAN = "claude-subscription-plan"
 const PREFERRED = "api-key-preferred"
 const REFRESH_SETTLE_MS = 30000
 
 let expiresAt = 0
 let refreshedAt = 0
 let account = ""
+let refreshDead = false
 
 door function heldAccount(): string {
   return account
@@ -76,6 +78,29 @@ door function subscribed(): bool uses secrets {
   }
 }
 
+door function signInExpired(now: int): bool uses secrets {
+  try {
+    if (!subscribed()) {
+      return false
+    }
+    const refresh = secrets.get(REFRESH)
+    if (refresh == "" || (refresh != null && refreshDead)) {
+      return true
+    }
+    return oauthShapesScopes.isOAuthTokenExpired(expiresAt, now) && refresh == null
+  } catch {
+    return false
+  }
+}
+
+door function subscriptionType(): string | null uses secrets {
+  try {
+    return subscribed() ? secrets.get(PLAN) : null
+  } catch {
+    return null
+  }
+}
+
 door function preferKey(on: bool) uses secrets fails secrets.Exposed | secrets.Denied {
   if (on) {
     secrets.set(PREFERS_KEY, PREFERRED)
@@ -90,6 +115,11 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
   }
   secrets.set(ACCESS, tokens.accessToken)
   secrets.set(REFRESH, tokens.refreshToken)
+  if (tokens.subscriptionType != "") {
+    secrets.set(PLAN, tokens.subscriptionType)
+  } else if (secrets.get(PLAN) != null) {
+    secrets.remove(PLAN)
+  }
   expiresAt = tokens.expiresAt
   refreshedAt = 0
   account = tokens.accountUuid
@@ -97,7 +127,7 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
 }
 
 door function forget() uses secrets fails secrets.Exposed | secrets.Denied {
-  for (const name of [ACCESS, REFRESH, PREFERS_KEY]) {
+  for (const name of [ACCESS, REFRESH, PREFERS_KEY, PLAN]) {
     if (secrets.get(name) != null) {
       secrets.remove(name)
     }
@@ -143,6 +173,9 @@ door function refresh(now: int): string uses network, secrets {
     const refreshed = oauthRefresh.refreshOAuthToken(token)
     const data = refreshed.exchanged
     if (data == null) {
+      if (refreshed.error.includes("invalid_grant")) {
+        refreshDead = true
+      }
       return refreshed.error
     }
     secrets.set(ACCESS, data.access_token)

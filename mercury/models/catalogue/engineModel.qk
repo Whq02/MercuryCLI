@@ -84,6 +84,15 @@ function getPublicModelDisplayName(model: string): string | null {
   return gptDisplayName(bare)
 }
 
+function getMarketingNameForModel(id: string): string | null {
+  const bare = normalizeModelStringForAPI(id)
+  const base = DISPLAY_NAMES.get(bare)
+  if (base != null) {
+    return hasContext1mSuffix(id) ? `${base} (with 1M context)` : base
+  }
+  return gptDisplayName(bare)
+}
+
 function renderModelName(model: string): string {
   return getPublicModelDisplayName(model) ?? model
 }
