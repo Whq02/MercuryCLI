@@ -463,7 +463,7 @@ src/models/roads/typedModelIds.ts -> mercury/models/roads/typedModelIds.qk (each
 src/models/roads/devin/devinAccounts.ts -> mercury/models/roads/devin/devinAccounts.qk (the sign-in token in the secrets store, its facts in .devin-auth.json;)
 src/models/roads/devin/devinLogin.ts -> mercury/models/roads/devin/devinLogin.qk
 src/models/roads/devin/DevinConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the browser and headless cards)
-src/models/hosting/store.ts -> mercury/models/hosting/hostStore.qk (the records, their folder and known-hosts files; watching the folder waits for the /llmhost dialog, which polls hostRecordsSnapshot)
+src/models/hosting/store.ts -> mercury/models/hosting/hostStore.qk (the records, their folder and known-hosts files; watching the folder waits for the /llmhost dialog, which polls hostRecordsSnapshot; the host folder is under ~/.quicksilver, as the rest of ours)
 src/models/hosting/costs.ts -> mercury/models/hosting/hostCosts.qk
 src/models/hosting/jobCredentials.ts -> mercury/models/hosting/jobCredentials.qk (the dispatch credential's refresh waits for the worker)
 src/models/hosting/vendors/vendor.ts -> mercury/models/hosting/vendors/hostVendor.qk (the vendor info and Modal's token join; the HostVendor driver is hostVendors.HostVendor)
@@ -537,3 +537,6 @@ src/models/hosting/retry.ts -> mercury/models/hosting/hostRetry.qk (a read is no
 src/models/hosting/vendors/runpodOnly.ts -> mercury/models/hosting/vendors/runpodOnly.qk
 src/models/hosting/cluster.ts -> mercury/models/hosting/hostCluster.qk (NotYet inside: starting a cluster's engines waits for ssh.ts; a cluster read that fails comes back as words beside the pods, as today's onIncomplete)
 src/models/hosting/volumes.ts -> mercury/models/hosting/hostVolumes.qk (a kept record that does not read stops with today's words, naming the record only; the creation lock is files.lock)
+src/models/hosting/bankManifest.ts -> mercury/models/hosting/bankManifest.qk
+src/models/hosting/bank.ts -> mercury/models/hosting/hostBank.qk (NotYet inside: the free space waits for a free-space read in the files door; verifying, sealing and the download script wait for the Bank's actions in fastLoad.ts)
+src/models/hosting/boxBank.ts -> mercury/models/hosting/boxBank.qk (NotYet inside: checking and sealing a bank on a box wait for boxExecution.ts)

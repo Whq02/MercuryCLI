@@ -1,0 +1,262 @@
+const BOOKKEEPING = ["SHA256SUMS", "SHA256SUMS.expected", "SHA256SUMS.verified", "SIZES.json", "SAMPLES.json"]
+const UNSEALED_HASH_CAP = 268435456
+
+type BankManifest = { manifest?: recipes.HostWeightManifest, reason?: string }
+
+type FolderFile = { path: string, size: int, mtimeNs: string }
+
+type Remembered = { fingerprint: string, result: BankManifest }
+
+let memo: Map<string, Remembered> = new Map()
+
+door function recalled(key: string, fingerprint: string): BankManifest | null {
+  const held = memo.get(key)
+  return held != null && held.fingerprint == fingerprint ? held.result : null
+}
+
+door function remember(key: string, fingerprint: string, result: BankManifest) {
+  memo.set(key, { fingerprint, result })
+}
+
+function gb(bytes: int): string {
+  const held: float = bytes
+  return bytes >= 1000000000 ? `${spendSpelling.fixed(held / 1000000000.0, 2)} GB` : bytes >= 1000000 ? `${spendSpelling.fixed(held / 1000000.0, 1)} MB` : `${Math.ceil(held / 1000.0)} KB`
+}
+
+function manifestBytes(manifest: recipes.HostWeightManifest): int {
+  let sum = 0
+  for (const file of manifest.files) {
+    sum += file.size
+  }
+  return sum
+}
+
+function bytesMatchRecipe(bytes: int, weightsGb: float): bool {
+  const text = `${weightsGb}`
+  const held: float = bytes
+  if (!Number.isFinite(weightsGb) || text.includes("e") || text.includes("E")) {
+    return bytes == Math.round(weightsGb * 1000000000.0)
+  }
+  const decimals = text.includes(".") ? text.length - text.indexOf(".") - 1 : 0
+  return Math.abs(held - weightsGb * 1000000000.0) <= 0.5 * Math.pow(10.0, 9 - decimals)
+}
+
+function join(base: string, part: string): string uses files {
+  return paths.join(filesPath.style(), base, part)
+}
+
+function folderFiles(root: string): FolderFile[] uses files fails files.NotFound | files.Denied {
+  let rows: FolderFile[] = []
+  walk(root, "", rows)
+  return rows
+}
+
+function walk(dir: string, prefix: string, mut rows: FolderFile[]) uses files fails files.NotFound | files.Denied {
+  for (const entry of files.list(dir)) {
+    const name = entry.name
+    if (name == ".DS_Store" || (prefix == "" && (name == ".cache" || BOOKKEEPING.includes(name)))) {
+      continue
+    }
+    const stat = files.lstat(join(dir, name)) catch {
+      files.NotFound => {
+        continue
+      }
+      e => fail e
+    }
+    if (stat.kind == "folder") {
+      walk(join(dir, name), `${prefix}${name}/`, rows)
+    } else if (stat.kind == "file") {
+      rows.push({ path: `${prefix}${name}`, size: stat.size, mtimeNs: `${stat.modified}` })
+    }
+  }
+}
+
+function hex40(text: string): bool {
+  if (text.length != 40) {
+    return false
+  }
+  for (let i = 0; i < 40; i += 1) {
+    const c = text[i]
+    if (!((c >= "0" && c <= "9") || (c >= "a" && c <= "f"))) {
+      return false
+    }
+  }
+  return true
+}
+
+function receiptRevisions(root: string, rows: string[]): string[] uses files {
+  let seen: string[] = []
+  for (const path of rows) {
+    const text = files.read(join(root, `.cache/huggingface/download/${path}.metadata`)) catch {
+      continue
+    }
+    const first = (text.split("\n").at(0) ?? "").trim()
+    if (hex40(first) && !seen.includes(first)) {
+      seen.push(first)
+    }
+  }
+  if (seen.length == 0) {
+    const trees = files.list(join(root, ".cache/huggingface/trees")) catch {
+      return []
+    }
+    for (const entry of trees) {
+      if (entry.name.length == 45 && entry.name.endsWith(".json") && hex40(entry.name.slice(0, 40)) && !seen.includes(entry.name.slice(0, 40))) {
+        seen.push(entry.name.slice(0, 40))
+      }
+    }
+  }
+  return seen.sort()
+}
+
+function sourceRevision(recipe: recipes.HostRecipe): string | null {
+  for (const word of ["/tree/", "/commit/", "/resolve/", "/blob/"]) {
+    const at = recipe.source.indexOf(word)
+    if (at < 0) {
+      continue
+    }
+    const rest = recipe.source.slice(at + word.length)
+    const hash = rest.slice(0, 40)
+    const after = rest.slice(40, 41)
+    if (hex40(hash) && (after == "" || after == "/" || after == "?" || after == "#")) {
+      return hash
+    }
+  }
+  return null
+}
+
+function recordedSizes(text: string): Map<string, int> {
+  let sizes: Map<string, int> = new Map()
+  if (text == "") {
+    return sizes
+  }
+  const parsed = wirecore.parse(text)
+  if (parsed == null) {
+    return sizes
+  }
+  if (parsed.kind == "list") {
+    for (const row of parsed.list) {
+      if (row != null && row.kind == "list" && row.list.length >= 2) {
+        const name = row.list[0]
+        const size = row.list[1]
+        if (name != null && name.kind == "string" && size != null && size.kind == "int" && size.int >= 0) {
+          sizes.set(name.string, size.int)
+        }
+      }
+    }
+  } else if (parsed.kind == "map") {
+    for (const name of parsed.map.keys()) {
+      const size = parsed.map.get(name)
+      if (size != null && size.kind == "int" && size.int >= 0) {
+        sizes.set(name, size.int)
+      }
+    }
+  }
+  return sizes
+}
+
+function gitBlob(file: string, size: int): string | null uses files {
+  const data = files.read(file) catch {
+    return null
+  }
+  if (data.length != size) {
+    return null
+  }
+  return hash.sha1Hex(`blob ${size}\u{0}${data}`)
+}
+
+function build(recipe: recipes.HostRecipe, path: string, sumsText: string, rows: FolderFile[], sizesText: string): BankManifest uses files {
+  const sums = boxBank.parseBankSums(sumsText) catch (e: boxBank.BadSums) {
+    return { reason: `SHA256SUMS in ${path} cannot be read: ${e.message}` }
+  }
+  if (sums.size == 0) {
+    return { reason: `SHA256SUMS in ${path} names no files \u{b7} b banks the weights and seals one` }
+  }
+  let present: Map<string, int> = new Map()
+  for (const file of rows) {
+    present.set(file.path, file.size)
+  }
+  const recorded = recordedSizes(sizesText)
+  let out: recipes.HostWeightFile[] = []
+  let total = 0
+  for (const [file, sha256] of sums) {
+    const size = present.get(file) ?? recorded.get(file)
+    if (size == null) {
+      return { reason: `${file} is named in SHA256SUMS but is missing from the bank \u{b7} b resumes the download` }
+    }
+    out.push({ path: file, size, sha256 })
+    total += size
+  }
+  const unsealed = rows.filter(file => !sums.has(file.path))
+  for (const file of unsealed) {
+    total += file.size
+  }
+  if (!bytesMatchRecipe(total, recipe.weightsGb)) {
+    return { reason: `the bank holds ${gb(total)} of files but the recipe says ${recipe.weightsGb} GB` }
+  }
+  for (const file of unsealed) {
+    if (file.size > UNSEALED_HASH_CAP) {
+      return { reason: `SHA256SUMS does not name ${file.path} (${gb(file.size)}) \u{b7} b bank again seals it` }
+    }
+    const git = gitBlob(join(path, file.path), file.size)
+    if (git == null) {
+      return { reason: `${file.path} changed while it was being read \u{b7} refresh the Bank` }
+    }
+    out.push({ path: file.path, size: file.size, git })
+  }
+  out.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+  const receipts = receiptRevisions(path, out.map(file => file.path))
+  if (receipts.length > 1) {
+    return { reason: `the bank\u{2019}s files came from more than one Hugging Face revision (${receipts.map(each => each.slice(0, 7)).join(", ")}) \u{b7} b bank again downloads one revision` }
+  }
+  const revision = receipts.at(0) ?? sourceRevision(recipe)
+  if (revision == null) {
+    return { reason: "no Hugging Face revision is recorded for the bank \u{b7} b bank again records one" }
+  }
+  const candidate: recipes.HostWeightManifest = { model: recipe.model, include: recipe.include ?? "", revision, files: out }
+  let issues: string[] = []
+  const checked = recipesFile.manifestOf(wirecore.parse(json.stringify(candidate)), "manifest", issues)
+  if (checked == null) {
+    const first = issues.at(0) ?? "unknown"
+    const index = first.startsWith("manifest.files.") ? int(first.slice(15).split(".")[0]) : null
+    return { reason: `the bank has a file name that cannot be mirrored: ${index != null ? out.at(index)?.path ?? first : first}` }
+  }
+  return { manifest: checked }
+}
+
+function textOr(path: string): string uses files {
+  return files.read(path) catch {
+    return ""
+  }
+}
+
+function bankManifest(recipe: recipes.HostRecipe, path: string): BankManifest uses files {
+  const stat = files.lstat(path) catch {
+    files.NotFound => {
+      return { reason: "not banked \u{b7} b banks the weights" }
+    }
+    e => return { reason: `the bank cannot be read: ${e}` }
+  }
+  if (stat.kind != "folder") {
+    return { reason: "not banked \u{b7} b banks the weights" }
+  }
+  const sumsText = files.read(join(path, "SHA256SUMS")) catch {
+    files.NotFound => {
+      return { reason: `no SHA256SUMS in ${path} \u{b7} b banks the weights and seals one` }
+    }
+    e => return { reason: `SHA256SUMS in ${path} cannot be read: ${e}` }
+  }
+  const sizesText = textOr(join(path, "SIZES.json"))
+  const rows = folderFiles(path) catch (e) {
+    return { reason: `the bank cannot be read: ${e}` }
+  }
+  const receipts = receiptRevisions(path, rows.map(file => file.path))
+  const key = `${path}\n${recipe.model}\n${recipe.include ?? ""}`
+  const fingerprint = hash.sha256Hex(json.stringify([sumsText, sizesText, json.stringify(receipts), json.stringify(rows), `${recipe.weightsGb}`, recipe.source]))
+  const cached = recalled(key, fingerprint)
+  if (cached != null) {
+    return cached
+  }
+  const result = build(recipe, path, sumsText, rows, sizesText)
+  remember(key, fingerprint, result)
+  return result
+}
