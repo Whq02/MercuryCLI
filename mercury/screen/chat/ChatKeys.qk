@@ -7,6 +7,7 @@ const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z
 
 function advance(mut s: chat.Screen, bytes: string, now: int): int uses files, shell, screen, clock {
   press(s, bytes, now)
+  terminalQuerier.settleTerminalProbe(s, now)
   useTurnEndPing.fire(s, now)
   renderer.paint(s, now)
   const pasteWait = usePasteHandler.pendingFor(s.state.composer, now)
@@ -73,6 +74,10 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell {
   let rolled = 0
   let scrolled = false
   for (const heard of found) {
+    if (heard.name == "reply") {
+      terminalQuerier.terminalReply(heard.text, now)
+      continue
+    }
     if (heard.name == "mouse") {
       s.moused = now
     }

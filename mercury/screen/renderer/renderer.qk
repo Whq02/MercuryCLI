@@ -47,7 +47,8 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock {
       patches += 1
     }
   }
-  const changed = compositor.draw(s.previous, shown.frame)
+  const measured = widthProbe.readTerminalWidthMeasurements()
+  const changed = capabilities.syncDeliveryNow() ? compositor.draw(s.previous, shown.frame, measured) : compositor.compose(s.previous, shown.frame, measured)
   const diffed = clock.ticks()
   if (changed != "") {
     screen.write(changed)

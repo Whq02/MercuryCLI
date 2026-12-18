@@ -891,3 +891,6 @@ src/screen/composer/SlotOfferCard.tsx -> mercury/screen/composer/SlotOfferCard.q
 src/screen/cockpit/traceSnapshot.ts -> mercury/screen/cockpit/traceSnapshot.qk
 src/screen/cockpit/awaySummary.ts -> mercury/screen/cockpit/awaySummary.qk (collectAwayWork is engine/compaction/foldEntries.qk foldedWorkOf; the fold's prior work is handed in)
 src/screen/composer/useComposerVoice.ts -> mercury/screen/composer/useComposerVoice.qk (the hold-to-talk filter runs on the keys ChatKeys.press reads; holdToTalk's edits are taken there; tick and the receipt run in the window's loop)
+src/screen/renderer/terminal-session/terminalQuerier.ts -> mercury/screen/renderer/terminal-session/terminalQuerier.qk (with the probe App.tsx sends when the chat opens: XTVERSION, DECRQM 2026, the kitty flags, OSC 11 under MERCURY_WARM_BG and the width probe in one batch ended by DA1; the answers arrive as keys.feed's reply keys)
+src/screen/renderer/terminal-session/widthProbe.ts -> mercury/screen/renderer/terminal-session/widthProbe.qk
+src/screen/renderer/width-probe-table.ts -> library/compositor.qk (folded: widthMayDisagree is read where a row is written; an East Asian ambiguous character is never two columns here, so that class never decides)
