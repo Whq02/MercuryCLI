@@ -81,3 +81,11 @@ function readPeerProcess(conn: int): PeerRead uses files, shell, network {
   }
   return { kind: "process", process: started.processes[0] }
 }
+
+function peerReadingFault(): { status: "ok" | "fail", words: string } uses files {
+  const system = files.system()
+  if (system != "macos" && system != "linux") {
+    return { status: "fail", words: `Mercury reads the process on the other end of a connection only on macOS and Linux, and this is ${system}, so the daemon takes no verb that acts for the operator from any process` }
+  }
+  return { status: "ok", words: "the daemon reads the process on the other end of each control connection from the system and refuses a verb that acts for the operator to a process inside a Mercury session" }
+}
