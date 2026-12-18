@@ -3442,3 +3442,5 @@ const DOCUMENT_PDF_NO_HEADER = "Failed to parse PDF document (line:0 col:0 offse
 function documentBadPageRange(part: string): string { return `Invalid page range: ${part}` }
 function documentPageRangeOutside(part: string, count: int): string { return `Page range ${part} is outside 1-${count}` }
 function documentImageKind(path: string): string { return `Document image must be PNG or JPEG: ${path}` }
+const DOCUMENT_NO_BODY = "DOCX has no document body"
+function documentDuplicateFootnote(id: string): string { return `Duplicate footnote: ${id}` }

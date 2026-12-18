@@ -1,0 +1,387 @@
+type Style = { bold: bool, italics: bool, strike: bool, code: bool }
+
+type Body = { xml: string, notes: string[], noteIds: Map<string, int>, media: string[][], bullets: bool, nextImage: int }
+
+const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+const R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+const NOTE_SPLIT = regex.compile("\\[\\^[^\\]]+\\]", "")
+const PARAGRAPH = regex.compile("<w:p[ >][\\s\\S]*?<\\/w:p>", "")
+const TEXT_RUN = regex.compile("(<w:t(?: [^>]*)?>)([\\s\\S]*?)(<\\/w:t>)", "")
+
+function plainStyle(): Style {
+  return { bold: false, italics: false, strike: false, code: false }
+}
+
+function textRun(text: string, style: Style): string {
+  let props = ""
+  if (style.code) {
+    props += "<w:rFonts w:ascii=\"Courier New\" w:cs=\"Courier New\" w:eastAsia=\"Courier New\" w:hAnsi=\"Courier New\"/>"
+  }
+  if (style.bold) {
+    props += "<w:b/><w:bCs/>"
+  }
+  if (style.italics) {
+    props += "<w:i/><w:iCs/>"
+  }
+  if (style.strike) {
+    props += "<w:strike/>"
+  }
+  return `<w:r>${props == "" ? "" : `<w:rPr>${props}</w:rPr>`}<w:t xml:space="preserve">${documentContent.escapeXml(text)}</w:t></w:r>`
+}
+
+function runs(mut body: Body, text: string, style: Style): string {
+  let out = ""
+  for (const t of marked.lexInline(text)) {
+    if (t.kind == "strong") {
+      out += runs(body, t.inner, { ...style, bold: true })
+    } else if (t.kind == "em") {
+      out += runs(body, t.inner, { ...style, italics: true })
+    } else if (t.kind == "del") {
+      out += runs(body, t.inner, { ...style, strike: true })
+    } else if (t.kind == "link") {
+      out += runs(body, t.inner, style)
+    } else {
+      const value = t.kind == "br" ? "\n" : marked.hasText(t) ? t.text : t.raw
+      const own = { ...style, code: t.kind == "codespan" }
+      let at = 0
+      for (const m of regex.all(NOTE_SPLIT, value)) {
+        out += textRun(value.slice(at, m.groups[0]), own)
+        const id = body.noteIds.get(value.slice(m.groups[0] + 2, m.groups[1] - 1))
+        out += id != null ? `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="${id}"/></w:r>` : textRun(value.slice(m.groups[0], m.groups[1]), own)
+        at = m.groups[1]
+      }
+      out += textRun(value.slice(at), own)
+    }
+  }
+  return out
+}
+
+function paragraph(props: string, content: string): string {
+  return `<w:p>${props == "" ? "" : `<w:pPr>${props}</w:pPr>`}${content}</w:p>`
+}
+
+function imageRun(mut body: Body, path: string, image: documentImages.Loaded, widthPx: float, heightPx: float, alt: string): string {
+  body.nextImage += 1
+  const n = body.nextImage
+  const rel = `rIdImg${n}`
+  const name = `media/image${n}.${image.format == "jpg" ? "jpeg" : "png"}`
+  body.media.push([rel, name, image.bytes])
+  const cx = Math.trunc(widthPx * 9525.0)
+  const cy = Math.trunc(heightPx * 9525.0)
+  const a = documentContent.escapeXml(alt)
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent b="0" l="0" r="0" t="0"/><wp:docPr id="${n}" name="${a}" descr="${a}" title="${a}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${documentContent.escapeXml(paths.basename("posix", path))}" descr="${a}"/><pic:cNvPicPr><a:picLocks noChangeAspect="1" noChangeArrowheads="1"/></pic:cNvPicPr></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rel}" cstate="none"/><a:srcRect/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr bwMode="auto"><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`
+}
+
+function buildDocxBody(blocks: documentSchema.Block[], images: Map<string, documentImages.Loaded>, firstImage: int): Body fails documentSchema.DocumentError {
+  let body: Body = { xml: "", notes: [], noteIds: new Map(), media: [], bullets: false, nextImage: firstImage }
+  for (const b of blocks) {
+    if (b.kind == "footnote") {
+      if (body.noteIds.has(b.id)) {
+        fail documentSchema.DocumentError { message: prompts.documentDuplicateFootnote(b.id) }
+      }
+      const id = body.noteIds.size + 1
+      body.noteIds.set(b.id, id)
+      body.notes.push(`<w:footnote w:id="${id}"><w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr>${textRun(b.text, plainStyle())}</w:p></w:footnote>`)
+    }
+  }
+  let parts: string[] = []
+  for (const b of blocks) {
+    switch (b.kind) {
+      case "heading":
+        parts.push(paragraph(`<w:pStyle w:val="Heading${b.level ?? 1}"/>`, runs(body, b.text, plainStyle())))
+      case "paragraph":
+        parts.push(paragraph("", runs(body, b.text, plainStyle())))
+      case "list": {
+        for (let i = 0; i < b.items.length; i += 1) {
+          if (b.ordered ?? false) {
+            parts.push(paragraph("", runs(body, `${i + 1}. ${b.items[i]}`, plainStyle())))
+          } else {
+            body.bullets = true
+            parts.push(paragraph("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>", runs(body, b.items[i], plainStyle())))
+          }
+        }
+      }
+      case "table": {
+        const rows = documentContent.cellRows(b.rows)
+        let width = 0
+        for (const row of rows) {
+          width = math.max(width, row.length)
+        }
+        let grid = ""
+        for (let i = 0; i < width; i += 1) {
+          grid += "<w:gridCol w:w=\"100\"/>"
+        }
+        let xml = `<w:tbl><w:tblPr><w:tblW w:type="auto" w:w="0"/><w:tblBorders><w:top w:val="single" w:color="auto" w:sz="4"/><w:left w:val="single" w:color="auto" w:sz="4"/><w:bottom w:val="single" w:color="auto" w:sz="4"/><w:right w:val="single" w:color="auto" w:sz="4"/><w:insideH w:val="single" w:color="auto" w:sz="4"/><w:insideV w:val="single" w:color="auto" w:sz="4"/></w:tblBorders></w:tblPr><w:tblGrid>${grid}</w:tblGrid>`
+        for (const row of rows) {
+          xml += "<w:tr>"
+          for (const cell of row) {
+            xml += `<w:tc><w:tcPr><w:tcW w:type="auto" w:w="0"/></w:tcPr>${paragraph("", runs(body, cell, plainStyle()))}</w:tc>`
+          }
+          xml += "</w:tr>"
+        }
+        parts.push(`${xml}</w:tbl>`)
+      }
+      case "image": {
+        const image = images.get(b.path)
+        if (image != null) {
+          parts.push(paragraph("", imageRun(body, b.path, image, b.width ?? 480.0, b.height ?? 320.0, b.alt ?? "")))
+        }
+      }
+      case "pageBreak":
+        parts.push("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>")
+    }
+  }
+  body.xml = parts.join("")
+  return body
+}
+
+function coreXml(title: string, creator: string, subject: string, keywords: string, now: int): string {
+  const stamp = (dates.format(now) ?? "1970-01-01T00:00:00.000Z").slice(0, 19)
+  let fields = ""
+  if (title != "") {
+    fields += `<dc:title>${documentContent.escapeXml(title)}</dc:title>`
+  }
+  if (subject != "") {
+    fields += `<dc:subject>${documentContent.escapeXml(subject)}</dc:subject>`
+  }
+  fields += `<dc:creator>${documentContent.escapeXml(creator == "" ? "Un-named" : creator)}</dc:creator>`
+  if (keywords != "") {
+    fields += `<cp:keywords>${documentContent.escapeXml(keywords)}</cp:keywords>`
+  }
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${fields}<cp:lastModifiedBy>${documentContent.escapeXml(creator == "" ? "Un-named" : creator)}</cp:lastModifiedBy><cp:revision>1</cp:revision><dcterms:created xsi:type="dcterms:W3CDTF">${stamp}Z</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${stamp}Z</dcterms:modified></cp:coreProperties>`
+}
+
+function stylesXml(): string {
+  let headings = ""
+  const sizes = [32, 26, 24, 22, 22, 22]
+  for (let level = 1; level <= 6; level += 1) {
+    headings += `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="240" w:after="60"/><w:outlineLvl w:val="${level - 1}"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="${sizes[level - 1]}"/><w:szCs w:val="${sizes[level - 1]}"/></w:rPr></w:style>`
+  }
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles xmlns:w="${W_NS}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headings}<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:left="720"/><w:contextualSpacing/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:link w:val="FootnoteTextChar"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style><w:style w:type="character" w:styleId="FootnoteTextChar"><w:name w:val="Footnote Text Char"/><w:basedOn w:val="DefaultParagraphFont"/><w:link w:val="FootnoteText"/><w:uiPriority w:val="99"/><w:semiHidden/><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style><w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style><w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/><w:unhideWhenUsed/></w:style><w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>`
+}
+
+function numberingXml(abstractId: int, numId: int): string {
+  return `<w:abstractNum w:abstractNumId="${abstractId}"><w:multiLevelType w:val="hybridMultilevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="\u{25cf}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="${numId}"><w:abstractNumId w:val="${abstractId}"/></w:num>`
+}
+
+function footnotesXml(notes: string[]): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:footnotes xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:footnote w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>${notes.join("")}</w:footnotes>`
+}
+
+const DOCUMENT_NAMESPACES = "xmlns:wpc=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:wne=\"http://schemas.microsoft.com/office/word/2006/wordml\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\""
+
+function relationship(id: string, kind: string, target: string): string {
+  return `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${kind}" Target="${target}"/>`
+}
+
+function createDocx(input: documentSchema.Input, blocks: documentSchema.Block[], images: Map<string, documentImages.Loaded>, now: int): string fails documentSchema.DocumentError {
+  let body = buildDocxBody(blocks, images, 0)
+  const margin = Math.trunc((input.margin ?? 54.0) * 20.0)
+  const letter = input.paper == "Letter"
+  const width = letter ? 12240 : 11906
+  const height = letter ? 15840 : 16838
+  let names: string[] = []
+  let entries: Map<string, string> = new Map()
+  const put = (name: string, data: string) => {
+    names.push(name)
+    entries.set(name, data)
+  }
+  let overrides = "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/><Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/><Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/><Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/><Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>"
+  let rels = relationship("rId1", "styles", "styles.xml") + relationship("rId2", "numbering", "numbering.xml") + relationship("rId3", "footnotes", "footnotes.xml") + relationship("rId4", "settings", "settings.xml")
+  let sectionRefs = ""
+  const header = input.header
+  if (header != null) {
+    overrides += "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>"
+    rels += relationship("rIdHeader1", "header", "header1.xml")
+    sectionRefs += "<w:headerReference w:type=\"default\" r:id=\"rIdHeader1\"/>"
+  }
+  const footerText = input.footer ?? ""
+  const pageNumbers = input.pageNumbers ?? false
+  if (footerText != "" || pageNumbers) {
+    overrides += "<Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>"
+    rels += relationship("rIdFooter1", "footer", "footer1.xml")
+    sectionRefs += "<w:footerReference w:type=\"default\" r:id=\"rIdFooter1\"/>"
+  }
+  for (const media of body.media) {
+    rels += relationship(media[0], "image", media[1])
+  }
+  put("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${overrides}</Types>`)
+  put("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relationship("rId1", "officeDocument", "word/document.xml")}<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>${relationship("rId3", "extended-properties", "docProps/app.xml")}</Relationships>`)
+  const m = input.metadata
+  put("docProps/core.xml", coreXml(m == null ? "" : m.title ?? "", m == null ? "" : m.author ?? "", m == null ? "" : m.subject ?? "", m == null ? "" : (m.keywords ?? []).join(", "), now))
+  put("docProps/app.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Microsoft Office Word</Application></Properties>")
+  const content = body.xml == "" ? "<w:p/>" : body.xml
+  put("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document ${DOCUMENT_NAMESPACES}><w:body>${content}<w:sectPr>${sectionRefs}<w:pgSz w:w="${width}" w:h="${height}" w:orient="portrait"/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}" w:header="708" w:footer="708" w:gutter="0"/><w:pgNumType/><w:docGrid w:linePitch="360"/></w:sectPr></w:body></w:document>`)
+  put("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`)
+  put("word/styles.xml", stylesXml())
+  put("word/numbering.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:numbering xmlns:w="${W_NS}">${numberingXml(0, 1)}</w:numbering>`)
+  put("word/footnotes.xml", footnotesXml(body.notes))
+  put("word/settings.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${W_NS}"><w:displayBackgroundShape/><w:evenAndOddHeaders w:val="false"/><w:compat><w:compatSetting w:val="15" w:uri="http://schemas.microsoft.com/office/word" w:name="compatibilityMode"/></w:compat></w:settings>`)
+  if (header != null) {
+    put("word/header1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:hdr ${DOCUMENT_NAMESPACES}>${paragraph("", textRun(header, plainStyle()))}</w:hdr>`)
+  }
+  if (footerText != "" || pageNumbers) {
+    let footer = textRun(footerText, plainStyle())
+    if (pageNumbers) {
+      footer += "<w:r><w:t xml:space=\"preserve\"> </w:t><w:fldChar w:fldCharType=\"begin\"/><w:instrText xml:space=\"preserve\">PAGE</w:instrText><w:fldChar w:fldCharType=\"separate\"/><w:fldChar w:fldCharType=\"end\"/></w:r>"
+    }
+    put("word/footer1.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:ftr ${DOCUMENT_NAMESPACES}>${paragraph("", footer)}</w:ftr>`)
+  }
+  for (const media of body.media) {
+    put(`word/${media[1]}`, media[2])
+  }
+  return documentArchive.zip(names, entries)
+}
+
+function patchParagraph(xml: string, replacements: Map<string, string>): string {
+  let texts: string[] = []
+  for (const m of regex.all(TEXT_RUN, xml)) {
+    texts.push(xml.slice(m.groups[4], m.groups[5]))
+  }
+  const joined = texts.join("")
+  let changed = false
+  let result = joined
+  for (const [key, value] of replacements) {
+    const mark = `{{${key}}}`
+    if (result.includes(mark)) {
+      result = result.split(mark).join(documentContent.escapeXml(value))
+      changed = true
+    }
+  }
+  if (!changed) {
+    return xml
+  }
+  let out = ""
+  let at = 0
+  let first = true
+  for (const m of regex.all(TEXT_RUN, xml)) {
+    out += xml.slice(at, m.groups[0])
+    out += first ? `<w:t xml:space="preserve">${result}</w:t>` : `${xml.slice(m.groups[2], m.groups[3])}</w:t>`
+    first = false
+    at = m.groups[1]
+  }
+  return out + xml.slice(at)
+}
+
+function patchXml(xml: string, replacements: Map<string, string>): string {
+  let out = ""
+  let at = 0
+  for (const m of regex.all(PARAGRAPH, xml)) {
+    out += xml.slice(at, m.groups[0]) + patchParagraph(xml.slice(m.groups[0], m.groups[1]), replacements)
+    at = m.groups[1]
+  }
+  return out + xml.slice(at)
+}
+
+function patchTemplate(template: string, replacements: Map<string, string>, filePath: string): string fails documentSchema.DocumentError {
+  let archive = documentArchive.openDocumentArchive(template, filePath)
+  for (const name of archive.names) {
+    if (name.startsWith("word/") && name.endsWith(".xml")) {
+      archive.entries.set(name, patchXml(archive.entries.get(name) ?? "", replacements))
+    }
+  }
+  return documentArchive.pack(archive)
+}
+
+function maxNumber(xml: string, attribute: string): int {
+  let best = 0
+  const mark = `${attribute}="`
+  let at = xml.indexOf(mark)
+  while (at >= 0) {
+    const start = at + mark.length
+    const end = xml.indexOf("\"", start)
+    best = math.max(best, int(xml.slice(start, end < 0 ? start : end)) ?? 0)
+    at = xml.indexOf(mark, start)
+  }
+  return best
+}
+
+function insertBefore(xml: string, closing: string, addition: string): string {
+  const at = xml.lastIndexOf(closing)
+  return at < 0 ? xml : xml.slice(0, at) + addition + xml.slice(at)
+}
+
+function appendDocx(source: string, blocks: documentSchema.Block[], images: Map<string, documentImages.Loaded>, metadata: documentSchema.Metadata | null, filePath: string, now: int): string fails documentSchema.DocumentError {
+  let archive = documentArchive.openDocumentArchive(source, filePath)
+  let doc = documentArchive.partText(archive, "word/document.xml")
+  const bodyEnd = doc.lastIndexOf("</w:body>")
+  if (bodyEnd < 0) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_NO_BODY }
+  }
+  let rels = archive.entries.get("word/_rels/document.xml.rels") ?? "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"></Relationships>"
+  let types = documentArchive.partText(archive, "[Content_Types].xml")
+  let body = buildDocxBody(blocks, images, maxNumber(doc, " id"))
+  let xml = body.xml
+  if (body.notes.length > 0) {
+    const existing = archive.entries.get("word/footnotes.xml")
+    if (existing != null) {
+      const shift = maxNumber(existing, "w:id")
+      let notes = body.notes.join("")
+      let refs = xml
+      for (let id = body.notes.length; id >= 1; id -= 1) {
+        notes = notes.split(`<w:footnote w:id="${id}">`).join(`<w:footnote w:id="${id + shift}">`)
+        refs = refs.split(`<w:footnoteReference w:id="${id}"/>`).join(`<w:footnoteReference w:id="${id + shift}"/>`)
+      }
+      xml = refs
+      archive.entries.set("word/footnotes.xml", insertBefore(existing, "</w:footnotes>", notes))
+    } else {
+      archive.names.push("word/footnotes.xml")
+      archive.entries.set("word/footnotes.xml", footnotesXml(body.notes))
+      rels = insertBefore(rels, "</Relationships>", relationship("rIdAppendNotes", "footnotes", "footnotes.xml"))
+      types = insertBefore(types, "</Types>", "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>")
+    }
+  }
+  if (body.bullets) {
+    const existing = archive.entries.get("word/numbering.xml")
+    if (existing != null) {
+      const abstractId = maxNumber(existing, "w:abstractNumId") + 1
+      const numId = maxNumber(existing, "w:numId") + 1
+      xml = xml.split("<w:numId w:val=\"1\"/>").join(`<w:numId w:val="${numId}"/>`)
+      const firstNum = existing.indexOf("<w:num ")
+      const withAbstract = firstNum < 0 ? insertBefore(existing, "</w:numbering>", numberingXml(abstractId, numId)) : existing.slice(0, firstNum) + numberingXml(abstractId, numId).split("<w:num ")[0] + existing.slice(firstNum)
+      archive.entries.set("word/numbering.xml", firstNum < 0 ? withAbstract : insertBefore(withAbstract, "</w:numbering>", `<w:num w:numId="${numId}"><w:abstractNumId w:val="${abstractId}"/></w:num>`))
+    } else {
+      archive.names.push("word/numbering.xml")
+      archive.entries.set("word/numbering.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:numbering xmlns:w="${W_NS}">${numberingXml(0, 1)}</w:numbering>`)
+      rels = insertBefore(rels, "</Relationships>", relationship("rIdAppendNumbering", "numbering", "numbering.xml"))
+      types = insertBefore(types, "</Types>", "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>")
+    }
+  }
+  for (const media of body.media) {
+    const name = `word/${media[1]}`
+    if (!archive.entries.has(name)) {
+      archive.names.push(name)
+    }
+    archive.entries.set(name, media[2])
+    rels = insertBefore(rels, "</Relationships>", relationship(media[0], "image", media[1]))
+    const ext = media[1].endsWith(".png") ? "png" : "jpeg"
+    if (!types.includes(`Extension="${ext}"`)) {
+      types = insertBefore(types, "</Types>", `<Default Extension="${ext}" ContentType="image/${ext}"/>`)
+    }
+  }
+  const section = doc.lastIndexOf("<w:sectPr", bodyEnd)
+  const at = section >= 0 ? section : bodyEnd
+  doc = doc.slice(0, at) + xml + doc.slice(at)
+  archive.entries.set("word/document.xml", doc)
+  if (!archive.entries.has("word/_rels/document.xml.rels")) {
+    archive.names.push("word/_rels/document.xml.rels")
+  }
+  archive.entries.set("word/_rels/document.xml.rels", rels)
+  archive.entries.set("[Content_Types].xml", types)
+  if (metadata != null && (metadata.title != null || metadata.author != null)) {
+    const core = archive.entries.get("docProps/core.xml") ?? ""
+    let title = metadata.title ?? ""
+    let author = metadata.author ?? ""
+    if (core != "") {
+      const parsed = officeText.parse(core)
+      const t = officeText.first(parsed, 0, "title")
+      const c = officeText.first(parsed, 0, "creator")
+      title = metadata.title ?? (t < 0 ? "" : officeText.text(parsed, t))
+      author = metadata.author ?? (c < 0 ? "" : officeText.text(parsed, c))
+    } else {
+      archive.names.push("docProps/core.xml")
+    }
+    archive.entries.set("docProps/core.xml", coreXml(title, author, "", "", now))
+  }
+  return documentArchive.pack(archive)
+}
