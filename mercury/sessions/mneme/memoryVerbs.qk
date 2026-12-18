@@ -4,7 +4,7 @@ type Replaced = { seq: int, via: string }
 
 type RetainItemOutcome = { index: int, status: "stored" | "already-staged" | "refused", id: string, reason: string, replaced?: Replaced }
 
-type Provenance = { session: string, crewmate: string, pinIntent: memoryApplicability.PinIntent | null, authority: string }
+type Provenance = { session: string, crewmate: string, pinIntent: memoryApplicability.PinIntent | null, authority: string, source?: string }
 
 type Replacement = { seq: int, slug: string, asked: bool, reason: string }
 
@@ -105,7 +105,7 @@ function refused(index: int, reason: string): RetainItemOutcome {
 function retainItems(items: RetainItemInput[], provenance: Provenance, dir: string): RetainItemOutcome[] uses files, shell, clock, random {
   let outcomes: RetainItemOutcome[] = []
   const crewmate = provenance.crewmate
-  const sourceBase = `tool:Retain s:${provenance.session.slice(0, 8)}${crewmate == "" ? "" : ` a:${crewmate.slice(0, 12)}`}`
+  const sourceBase = provenance.source ?? `tool:Retain s:${provenance.session.slice(0, 8)}${crewmate == "" ? "" : ` a:${crewmate.slice(0, 12)}`}`
   const usersOwnChat = crewmate == ""
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index]

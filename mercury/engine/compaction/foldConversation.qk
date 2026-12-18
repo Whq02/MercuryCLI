@@ -45,11 +45,32 @@ function attachedTurns(attached: dialog.Part[], at: int): dialog.Turn[] {
   return attached.length == 0 ? [] : [{ role: "user", parts: attached, at }]
 }
 
+function previousRetired(entries: foldEntries.Entry[]): foldRetirement.FoldMemoryEnvelope | null {
+  return entries.length == 0 ? null : entries[entries.length - 1].retired ?? null
+}
+
 function firstWorking(history: dialog.Turn[]): int {
   return history.length > 0 && ladder.isFoldCapsule(history[0]) ? 1 : 0
 }
 
+type Wrote = { id: string }
+
 function foldConversation(input: FoldInput): foldResult.FoldResult uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
+  let wrote: Wrote = { id: "" }
+  const result = catch foldWith(input, wrote)
+  if (!result.ok) {
+    if (wrote.id != "") {
+      const stays = foldRetirement.withdrawFoldMemory(wrote.id)
+      if (stays != null) {
+        debugLog.logForDebugging(`compact: the memory row ${wrote.id} of a fold that did not land stays \u{2014} ${stays}`, "warn")
+      }
+    }
+    fail result.failure
+  }
+  return result.value
+}
+
+function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
   let history = input.history
   if (history.length == 0) {
     fail foldLimits.Failed { message: foldLimits.ERROR_MESSAGE_NOT_ENOUGH_MESSAGES, cause: "error" }
@@ -125,7 +146,10 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const now = parts.now == "" ? input.now : parts.now
   const closes = foldEntries.closing(true, newestMessageFollows, input.auto || overflow != null, input.seat)
   const sample = entryPage.stampLocal(input.zone, clock.now())
-  const base = foldMeasure.count(meter, [recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry, capsule }], now, closes, [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
+  const retired = foldRetirement.retireFoldToMemory({ history, rows: handedIn, previous: previousRetired(input.entries), owner, epoch: ledger.epoch, records: ledger.totals.records, aborted: crew.halted(input.seat), crewmate: input.seat })
+  wrote.id = retired.wrote
+  const memory = foldRetirement.renderFoldMemory(retired.envelope)
+  const base = foldMeasure.count(meter, [recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry, capsule, memory }], now, closes, [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
   const wants: foldTail.Needs = { keepTail, tokenBudget, density, ask, selectTail, fitsUnder, base, landing, ceiling, wall }
   const choice = foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
     fail foldLimits.Failed { message: `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${e.message}`, cause: "error" }
@@ -163,7 +187,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const from = stamps.length > 0 ? stamps[0] : ""
   const to = stamps.length > 0 ? stamps[stamps.length - 1] : ""
   const prior = input.entries.length > 0 ? input.entries[input.entries.length - 1].work ?? null : null
-  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior), capsule }]
+  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior), capsule, memory, retired: retired.envelope }]
   const carriedAsk = turnAsk.turnAskRows(ask, cut).map(part => transcriptMessages.rekeyedPart(part, boundary))
   const closed = foldEntries.closing(landed.keep > 0, newestMessageFollows, input.auto || overflow != null, input.seat)
   let replaced: Map<string, string> = new Map()
