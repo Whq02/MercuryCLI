@@ -704,6 +704,13 @@ function connectConfigured() uses files, network, shell, clock, random, secrets 
   }
   settleLaunch()
   watchLists()
+  let initial: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  for (const row of connections()) {
+    if (["user", "local", "project", "enterprise"].includes(row.config.scope) || row.config.extensionSource != null) {
+      initial.set(row.name, row.config)
+    }
+  }
+  liveConfig.watchLiveMcpConfig(initial)
 }
 
 function served(name: string): bool uses shell {
