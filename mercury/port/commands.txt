@@ -175,3 +175,6 @@ src/commands/verbs/editorBridge.ts -> mercury/commands/verbs/editorBridge.qk (no
 src/commands/verbs/editorExtensionPackage.ts -> mercury/commands/verbs/editorExtensionPackage.qk
 src/commands/verbs/usage.ts -> mercury/commands/verbs/usage.qk (the line is the /usage screen's own, Usage.line)
 src/commands/verbs/usageHistory.ts -> mercury/commands/verbs/usage.qk (folded: models/usage/usageHistory.qk holds the name)
+src/commands/verbs/auth.ts -> mercury/commands/verbs/auth.qk (login runs ours' sign-in flows; mint waits for the setup-token mode of SignInFlow)
+src/commands/verbs/providerAuth.ts -> mercury/commands/verbs/auth.qk (folded)
+src/commands/verbs/status.tsx -> mercury/commands/verbs/auth.qk (folded: the account and API-provider lines of auth status)

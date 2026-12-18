@@ -1,6 +1,6 @@
 const COMMANDS: commandLine.Term[] = [
   { term: "acp", words: "Serve an editor over the Agent Client Protocol on stdio" },
-  { term: "auth", words: "Manage authentication", waits: "commands/verbs (auth)" },
+  { term: "auth", words: "Manage authentication", page: authPage },
   { term: "bridge <action>", words: "Install, check or remove the VS Code extension: install | status | uninstall", page: bridgePage },
   { term: "cloud [subcommand]", words: "Run a command or an agent on a Linux computer you rent or own: mode | ci | agent | ls | logs | attach | down", waits: "commands/cloud" },
   { term: "daemon [subcommand]", words: "The background process that hosts your sessions and runs scheduled jobs (the daemon): run | status | stop | restart" },
@@ -55,4 +55,8 @@ function bridgePage(): commandLine.Page {
 
 function usagePage(): commandLine.Page {
   return subcommands.alonePage(usage.USAGE)
+}
+
+function authPage(): commandLine.Page {
+  return subcommands.groupPage(auth.GROUP)
 }

@@ -168,4 +168,4 @@ function helpOf(words: string[]): int uses screen {
   return helpWords(group, words.slice(1))
 }
 
-const GROUPS: Group[] = [mcp.GROUP, sessionsVerb.GROUP, lspVerb.GROUP]
+const GROUPS: Group[] = [mcp.GROUP, sessionsVerb.GROUP, lspVerb.GROUP, auth.GROUP]
