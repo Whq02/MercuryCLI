@@ -35,9 +35,23 @@ let ticks = 0
 let launches: Map<string, Launch> = new Map()
 let leading = ""
 let opening: Map<string, string[]> = new Map()
+let definitions: Map<string, agentDefinition.AgentDefinition> = new Map()
+
+door function defined(name: string, definition: agentDefinition.AgentDefinition) {
+  definitions.set(name, definition)
+}
+
+door function definitionOf(name: string): agentDefinition.AgentDefinition | null {
+  return definitions.get(name)
+}
 
 function kit(selector: string, name: string): dialog.Tool[] uses files, shell, clock {
-  const pool = tools.catalogue(selector, name)
+  let pool = tools.catalogue(selector, name)
+  const definition = definitionOf(name)
+  if (definition != null) {
+    const resolved = crewmateLifecycle.resolveAgentTools(definition, pool.map(each => each.name), false).resolvedTools
+    pool = pool.filter(each => resolved.includes(each.name))
+  }
   let offered = pool.filter(each => !each.name.startsWith("mcp__")).sorted((a, b) => tools.localeOrder(a.name, b.name)).concat(pool.filter(each => each.name.startsWith("mcp__")))
   offered.push({ name: StructuredOutputTool.TOOL.name, description: StructuredOutputTool.TOOL.description, schema: contractOf(name).schema })
   return isScout(name) ? scoutPolicy.restrictScoutTools(offered) : offered
@@ -45,7 +59,9 @@ function kit(selector: string, name: string): dialog.Tool[] uses files, shell, c
 
 door function contractOf(seat: string): structuredOutputContract.StructuredContract {
   const agent = agents.get(seat)
-  return agent == null ? structuredOutputContract.resolveStructuredContract("", "") : structuredOutputContract.resolveStructuredContract(agent.outputSchema, agent.schemaMode)
+  const definition = definitions.get(seat)
+  const schema = definition?.outputSchema
+  return agent == null ? structuredOutputContract.resolveStructuredContract("", "", "", "") : structuredOutputContract.resolveStructuredContract(agent.outputSchema, agent.schemaMode, schema == null ? "" : json.stringify(schema), definition?.schemaMode ?? "")
 }
 
 door function openWith(name: string, notices: string[]) {

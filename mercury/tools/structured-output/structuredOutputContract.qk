@@ -1,8 +1,12 @@
 type StructuredContract = { schema: string, mode: string, source: string }
 
-function resolveStructuredContract(outputSchema: string, schemaMode: string): StructuredContract {
+function resolveStructuredContract(outputSchema: string, schemaMode: string, definitionSchema: string, definitionMode: string): StructuredContract {
   if (outputSchema != "") {
     return { schema: outputSchema, mode: schemaMode == "" ? "strict" : schemaMode, source: "dispatch" }
   }
-  return { schema: prompts.STRUCTURED_OUTPUT_SCHEMA, mode: schemaMode == "" ? "permissive" : schemaMode, source: "built-in" }
+  const asked = schemaMode != "" ? schemaMode : definitionMode
+  if (definitionSchema != "") {
+    return { schema: definitionSchema, mode: asked == "" ? "strict" : asked, source: "agent-definition" }
+  }
+  return { schema: prompts.STRUCTURED_OUTPUT_SCHEMA, mode: asked == "" ? "permissive" : asked, source: "built-in" }
 }

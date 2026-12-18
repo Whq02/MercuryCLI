@@ -64,6 +64,22 @@ function notYet(input: Input): string uses files, shell {
   return ""
 }
 
+function definitionWaits(definition: agentDefinition.AgentDefinition): string {
+  if (definition.hooks != null) {
+    return "hooks"
+  }
+  if ((definition.mcpServers ?? []).length > 0 || (definition.requiredMcpServers ?? []).length > 0) {
+    return "mcpServers"
+  }
+  if ((definition.skills ?? []).length > 0) {
+    return "skills"
+  }
+  if ((definition.standingRule ?? "") != "") {
+    return "standingRule"
+  }
+  return ""
+}
+
 function foldAuto(): bool uses files, shell {
   const auto = wirecore.at(wirecore.at(settings.getInitialSettings(), "fold"), "auto")
   return auto != null && auto.kind == "bool" && auto.bool
@@ -77,15 +93,28 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   if (missing != "") {
     fail tools.Refused { why: prompts.crewmateParamNotYet(missing) }
   }
-  const kind = input.crewmate_type ?? crewmate.MERCURY_CREW_AGENT_TYPE
-  if (kind != crewmate.MERCURY_CREW_AGENT_TYPE && kind != crewmate.MERCURY_SCOUT_AGENT_TYPE) {
-    fail tools.Refused { why: prompts.crewmateNoType(kind, `${crewmate.MERCURY_CREW_AGENT_TYPE}, ${crewmate.MERCURY_SCOUT_AGENT_TYPE}`) }
+  const asking = input.crewmate_type ?? ""
+  const kind = asking == "" ? crewmate.MERCURY_CREW_AGENT_TYPE : asking
+  const standing = permissionDoor.toolPermissionContext()
+  const offered = CrewmateTool.offered().filter(agent => rules.getDenyRuleForAgent(standing, crewmate.CREWMATE_TOOL_NAME, agent.agentType) == null)
+  const definition = offered.find(agent => agent.agentType == kind)
+  if (definition == null) {
+    const denied = rules.getDenyRuleForAgent(standing, crewmate.CREWMATE_TOOL_NAME, kind)
+    if (denied != null) {
+      fail tools.Refused { why: ruleReason.refusalWithReason(ruleReason.ruleSentence(`The ${kind} crewmate`, "deny", denied), ruleReason.reasonForRule(standing, denied)) }
+    }
+    fail tools.Refused { why: prompts.crewmateNoType(kind, offered.map(agent => agent.agentType).join(", ")) }
+  }
+  const waits = definitionWaits(definition)
+  if (waits != "") {
+    fail tools.Refused { why: prompts.crewmateTypeNotYet(kind, waits) }
   }
   const outputSchema = input.output_schema == null ? "" : json.stringify(input.output_schema)
-  if (outputSchema != "") {
-    const compiled = jsonSchemaEngine.compileJsonSchema(input.output_schema)
+  const declared = definition.outputSchema
+  if (outputSchema != "" || declared != null) {
+    const compiled = jsonSchemaEngine.compileJsonSchema(outputSchema != "" ? input.output_schema : declared)
     if (!compiled.ok) {
-      fail tools.Refused { why: prompts.outputSchemaInvalid(compiled.error) }
+      fail tools.Refused { why: outputSchema != "" ? prompts.outputSchemaInvalid(compiled.error) : `outputSchema of crewmate type '${kind}' is not a valid JSON Schema: ${compiled.error}` }
     }
   }
   const named = input.name ?? ""
@@ -102,7 +131,8 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     fail tools.Refused { why: prompts.CREWMATE_WORKTREE_AT_NEEDS }
   }
   const folder = input.cwd == null ? "" : crewmateDirectory(input.cwd)
-  if (input.isolation == "worktree") {
+  const isolation = input.isolation ?? definition.isolation
+  if (isolation == "worktree") {
     const capability = worktree.preflightWorktreeCapability(folder == "" ? filesCwd.getCwd("") : folder)
     if (!capability.available) {
       fail tools.Refused { why: prompts.worktreePreflightRefusal(capability.detail) }
@@ -110,13 +140,15 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   const leadModel = crew.leadSelector()
   const asked = input.model ?? ""
-  const on = callModelRouter.open(asked != "" ? asked : target.family == "local" ? localfamily.name(target) : leadModel, input.effort ?? "") catch (e: callModelRouter.Refused) {
+  const own = definition.model ?? crewmateModel.INHERIT
+  const wanted = input.effort ?? definition.effort ?? ""
+  const on = callModelRouter.open(asked != "" ? asked : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : target.family == "local" ? localfamily.name(target) : leadModel, wanted) catch (e: callModelRouter.Refused) {
     fail tools.Refused { why: callModelRouter.words(e) }
   }
   const agentId = taskBase.generateTaskId("a")
   let lane: worktree.CrewmateWorktree | null = null
   let notices: string[] = []
-  if (input.isolation == "worktree") {
+  if (isolation == "worktree") {
     let options: worktree.CrewmateWorktreeOptions = {}
     if (input.worktree_at != null) {
       options.at = input.worktree_at
@@ -142,10 +174,11 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   boardSeam.opened()
   const first = boardStore.seats().length <= 1
   boardStore.reserve(agentId, name, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
-  const foreground = input.run_in_background != true
+  const foreground = input.run_in_background != true && definition.background != true
+  crew.defined(name, definition)
   crew.admit({ id: agentId, name, description: crew.brief(input.description), agentType: kind, outputSchema, schemaMode: input.schema_mode ?? "", worktreePath: lane == null ? "" : lane.worktreePath, worktreeBranch: lane == null ? "" : lane.worktreeBranch ?? "", gitRoot: lane == null ? "" : lane.gitRoot ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" })
   const shown = crew.brief(engineModel.renderModelName(on.selector))
-  crew.keep(name, on, input.effort ?? "", allowed, [])
+  crew.keep(name, on, wanted, allowed, [])
   filesCwd.seatIn(name, seatFolder)
   filesCwd.seatIn(agentId, seatFolder)
   crew.openWith(name, notices)

@@ -75,7 +75,12 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
       }
     }
   }
-  const kind = wirecore.text(input, "agent_type")
+  const asked = wirecore.text(input, "crewmate_type")
+  const kind = asked == "" ? crewmate.MERCURY_CREW_AGENT_TYPE : asked
+  const definition = CrewmateTool.offered().find(each => each.agentType == kind)
+  if (definition != null) {
+    crew.defined(name, definition)
+  }
   crew.admit({
     id: agentId, name, description: crew.brief(wirecore.text(input, "description")), agentType: kind, outputSchema: "", schemaMode: wirecore.text(input, "schema_mode"), worktreePath: "", worktreeBranch: "", gitRoot: "",
     background: true, toolUseId: "", began: clock.now(), turnBegan: 0, team: wirecore.text(input, "team"), captain: false, foreground: false, status: "completed", stopReason: ""

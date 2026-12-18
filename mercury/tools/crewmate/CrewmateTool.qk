@@ -1,5 +1,11 @@
 const TOOL: tool.Tool = { name: "Crewmate", isConcurrencySafe: _ => true, maxResultSizeChars: 100000, description: prompts.CREWMATE_WIRE_DESCRIPTION, schema: prompts.CREWMATE_SCHEMA, call: crewmateCall.call, enabled: crewmateCall.enabled, manual, searchHint: prompts.CREWMATE_SEARCH_HINT, searchKeywords: ["swarm", "agents", "seats", "team", "launch", "wave", "delegate", "crew", "subagent"] }
 
+function offered(): agentDefinition.AgentDefinition[] uses files, shell, clock {
+  const found = loadAgentsDir.getAgentDefinitionsWithOverrides(filesCwd.getOriginalCwd(), processState.getIsNonInteractiveSession())
+  const allowed = found.allowedAgentTypes
+  return allowed == null ? found.activeAgents : found.activeAgents.filter(agent => allowed.includes(agent.agentType))
+}
+
 function manual(): string {
   return prompts.CREWMATE_MANUAL
 }
