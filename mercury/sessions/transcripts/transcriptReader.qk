@@ -1,4 +1,38 @@
-function read(record: string): transcriptEntries.Read | null uses files, screen {
+type Asked = { turn: int, at: int, line: string }
+
+type Read = { text: string, turn: int, status: int, last: string, begun: string, start: int }
+
+type Past = {
+  history: dialog.Turn[],
+  user: int,
+  model: int,
+  title: string,
+  began: int,
+  fold: foldResult.Fold | null,
+  rules: operatorRules.Rule[],
+  entries: foldEntries.Entry[],
+  now: string,
+  closes: string,
+  asked: Asked[],
+}
+
+function empty(): Past {
+  return {
+    history: [],
+    user: 0,
+    model: 0,
+    title: "",
+    began: 0,
+    fold: null,
+    rules: [],
+    entries: [],
+    now: "",
+    closes: "",
+    asked: [],
+  }
+}
+
+function read(record: string): Read | null uses files, screen {
   let found: string | null = ""
   try {
     found = files.notes(record)
@@ -25,7 +59,7 @@ function read(record: string): transcriptEntries.Read | null uses files, screen 
       return null
     }
   }
-  let read: transcriptEntries.Read = { text: text, turn: 0, status: 0, last: "", begun: "", start: 0 }
+  let read: Read = { text: text, turn: 0, status: 0, last: "", begun: "", start: 0 }
   let line = ""
   let at = 0
   for (const each of text.split("\n")) {
@@ -87,7 +121,7 @@ function sent(record: string): string[] uses files {
   return lines
 }
 
-function took(mut past: transcriptEntries.Past, turn: int, turns: dialog.Turn[], user: int, model: int) {
+function took(mut past: Past, turn: int, turns: dialog.Turn[], user: int, model: int) {
   const opened = past.asked.length > 0 && past.asked[past.asked.length - 1].turn == turn
   if (!opened && turns.length > 0 && turns[0].role == "user") {
     const said = turns[0].parts.find(part => part.kind == "text")
@@ -100,8 +134,8 @@ function took(mut past: transcriptEntries.Past, turn: int, turns: dialog.Turn[],
   past.model = model
 }
 
-function past(record: string): transcriptEntries.Past uses files {
-  const empty = transcriptEntries.empty()
+function past(record: string): Past uses files {
+  const empty = empty()
   const text = files.notes(record) catch (e) {
     return empty
   }

@@ -37,7 +37,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
 function turn(target: route.Target, selector: string, allowed: bool, before: string, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
   let request = briefed(selector)
   const past = transcriptsFold.recall(before)
-  const note: transcriptEntries.Begin = json.parse(begun)
+  const note: startTurn.Begin = json.parse(begun)
   let session: chat.Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn) }
   request.history = past.history
   request.effort = note.effort ?? ""

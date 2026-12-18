@@ -57,7 +57,7 @@ type Asking = {
   entries: foldEntries.Entry[],
   now: string,
   rules: operatorRules.Rule[],
-  asked: transcriptEntries.Asked[],
+  asked: transcriptReader.Asked[],
   openerAt: int,
   zone: localtime.Zone,
   nonInteractive: bool,

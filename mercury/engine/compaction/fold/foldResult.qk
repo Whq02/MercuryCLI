@@ -47,7 +47,7 @@ function foldNote(at: int, result: FoldResult): string {
   return out.join("")
 }
 
-function folded(kept: transcriptEntries.Kept, at: int, result: FoldResult): bool uses files, screen {
+function folded(kept: transcriptsWriter.Kept, at: int, result: FoldResult): bool uses files, screen {
   return transcriptsWriter.keep(kept.record, foldNote(at, result))
 }
 
@@ -55,11 +55,11 @@ function mergeNote(at: int, entry: string): string {
   return json.stringify({ kind: "merge", at, text: entry })
 }
 
-function merged(kept: transcriptEntries.Kept, at: int, entry: string): bool uses files, screen {
+function merged(kept: transcriptsWriter.Kept, at: int, entry: string): bool uses files, screen {
   return transcriptsWriter.keep(kept.record, mergeNote(at, entry))
 }
 
-function recalled(mut past: transcriptEntries.Past, note: transcriptEntries.Note) {
+function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note) {
   if (note.kind != "fold") {
     return
   }
@@ -78,7 +78,7 @@ function recalled(mut past: transcriptEntries.Past, note: transcriptEntries.Note
   past.fold = { rounds: note.rounds ?? 0, tail: note.tail ?? 0, budget: note.budget ?? 0, reason: note.reason ?? "", before: note.before ?? 0, after: note.after ?? -1, trigger: note.trigger ?? "manual", folded: (note.results ?? []).length, turnAsk: (note.ask ?? []).length > 0, who: note.who ?? "" }
 }
 
-function rejoined(mut past: transcriptEntries.Past, text: string) {
+function rejoined(mut past: transcriptReader.Past, text: string) {
   if (past.entries.length >= 2 && past.history.length > 0) {
     past.entries = [{ from: past.entries[0].from, to: past.entries[1].to, text }, ...past.entries.slice(2)]
     past.history = [{ ...past.history[0], parts: [dialog.text(foldEntries.recap(past.entries, past.now, past.closes)), ...past.history[0].parts.slice(1)] }, ...past.history.slice(1)]

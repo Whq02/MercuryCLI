@@ -68,7 +68,7 @@ function rulesNote(at: int, rules: Rule[]): string {
   return json.stringify({ kind: "rules", at, rules })
 }
 
-function ruled(kept: transcriptEntries.Kept, at: int, rules: Rule[]): bool uses files, screen {
+function ruled(kept: transcriptsWriter.Kept, at: int, rules: Rule[]): bool uses files, screen {
   return transcriptsWriter.keep(kept.record, rulesNote(at, rules))
 }
 

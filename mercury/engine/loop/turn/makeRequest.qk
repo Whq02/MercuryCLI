@@ -8,7 +8,7 @@ type Turning = {
   entries: foldEntries.Entry[],
   now: string,
   rules: operatorRules.Rule[],
-  asked: transcriptEntries.Asked[],
+  asked: transcriptReader.Asked[],
   openerAt: int,
   recorded: int,
   turn: int,
@@ -21,7 +21,7 @@ function unrecorded(): Turning {
   return { tracking: null, episode: overflowRecovery.freshOverflowEpisode(), pending: null, advance: { lastFiredTurn: null, rearmed: true }, entries: [], now: "", rules: [], asked: [], openerAt: -1, recorded: 0, turn: 0, notes: [] }
 }
 
-function recalled(past: transcriptEntries.Past, turn: int): Turning {
+function recalled(past: transcriptReader.Past, turn: int): Turning {
   return { ...unrecorded(), entries: past.entries, now: past.now, rules: past.rules, asked: past.asked, recorded: past.history.length, turn }
 }
 
