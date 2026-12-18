@@ -1,0 +1,28 @@
+type HaltDaemon = { ok: bool, reaped: int | null, workers: rosterTypes.LiveWorkerFact[], reason: string, stayed: string[] }
+
+type HaltResult = { tasksStopped: string[], tasksFailed: string[], daemon: HaltDaemon }
+
+const HALT_NAMED_WORKER_CAP = 6
+
+function summarizeHalt(r: HaltResult): string {
+  let parts = [r.tasksStopped.length > 0 ? `stopped ${r.tasksStopped.length} in-process crewmate(s)` : "no in-process crewmates running"]
+  if (r.tasksFailed.length > 0) {
+    parts.push(`${r.tasksFailed.length} would not stop`)
+  }
+  const reaped = r.daemon.reaped
+  if (r.daemon.ok) {
+    const workers = r.daemon.workers
+    if (workers.length > 0) {
+      const named = workers.slice(0, HALT_NAMED_WORKER_CAP).map(w => `${w.short} \u{2014} ${w.purpose}`).join(", ")
+      const more = workers.length - HALT_NAMED_WORKER_CAP
+      parts.push(`daemon halted (reaped ${workers.length}: ${named}${more > 0 ? `, +${more} more` : ""})`)
+    } else if (reaped != null && reaped > 0) {
+      parts.push(`daemon halted (reaped ${reaped} worker${reaped == 1 ? "" : "s"})`)
+    } else {
+      parts.push("daemon halted (no live workers to reap)")
+    }
+  } else {
+    parts.push(`daemon: ${r.daemon.reason == "" ? "not running" : r.daemon.reason}`)
+  }
+  return parts.concat(r.daemon.stayed).join(" \u{b7} ")
+}

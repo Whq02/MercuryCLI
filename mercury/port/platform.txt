@@ -192,3 +192,4 @@ src/platform/substrate/durablePublish.ts -> mercury/platform/substrate/durablePu
 src/platform/substrate/fileStore.ts -> mercury/platform/substrate/fileStore.qk (publishAtomic and publishAtomicSync; defineStore comes next)
 src/platform/processes/operatorCaller.ts -> mercury/platform/processes/operatorCaller.qk (NotYet inside)
 src/platform/remote-files/bridge.ts -> mercury/platform/remote-files/bridge.qk (a mirror's matching, pull and rename are functions over the mirror record; remoteLeadLooks and remoteCopy hand back the private file with a Done call to remove it)
+src/platform/async/deadline.ts -> mercury/platform/async/deadline.qk (minutesKnobToMs, formatLimit added)

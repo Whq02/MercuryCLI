@@ -309,6 +309,9 @@ function ensureOwnedDaemonInner(allowRetry: bool, limitMs: int, reentered: bool)
   if (usable(first)) {
     return usableNow(first.daemon?.pid)
   }
+  if (daemonStanddown.daemonHaltStanddownActive()) {
+    return failOutcome({ kind: "standdown", pid: null, elapsedMs: 0, limitMs, logPath: "", logTail: "", detail: "the daemon is standing down after a halt" })
+  }
   return healed(allowRetry, limitMs, reentered)
 }
 

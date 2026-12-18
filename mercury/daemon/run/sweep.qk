@@ -42,7 +42,7 @@ function recordsPath(): string uses files, shell {
   return concourseStore.concourseWorkersPath(controlSocket.daemonDir())
 }
 
-function reconcile(force: bool) uses files, shell, screen, clock, random {
+function reconcile(force: bool) uses files, shell, screen, network, clock, random, secrets {
   if (!daemonHome.daemonHomeStands("the reconcile tick")) {
     return
   }
@@ -53,6 +53,7 @@ function reconcile(force: bool) uses files, shell, screen, clock, random {
   }
   try {
     const receipt = settle.reconcileConcourseWorkers(live)
+    idleRetirement.sweepIdleEmptyConcourseSessions()
     reconciled(rosterSig, fileMoveStamp(recordsPath()), receipt.live.length > 0)
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     if (firstFailure(e.words)) {
@@ -61,11 +62,11 @@ function reconcile(force: bool) uses files, shell, screen, clock, random {
   }
 }
 
-function bootReconcile() uses files, shell, screen, clock, random {
+function bootReconcile() uses files, shell, screen, network, clock, random, secrets {
   daemonRunState.atBootStep("the boot reconcile")
   reconcile(true)
 }
 
-function reconcileTick() uses files, shell, screen, clock, random {
+function reconcileTick() uses files, shell, screen, network, clock, random, secrets {
   reconcile(false)
 }

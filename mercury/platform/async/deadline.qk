@@ -47,3 +47,32 @@ function timeSpanMsOf(raw: string): number | null {
   }
   return null
 }
+
+function minutesKnobToMs(raw: string | null, defaultMinutes: int): int {
+  if (raw == null || raw.trim() == "") {
+    return defaultMinutes * 60000
+  }
+  const parsed = float(raw.trim())
+  if (parsed == null || parsed < 0.0) {
+    return defaultMinutes * 60000
+  }
+  return Math.round(parsed * 60000.0)
+}
+
+function formatLimit(ms: int): string {
+  if (ms < 0) {
+    return "unbounded"
+  }
+  if (ms < 1000) {
+    return `${ms}ms`
+  }
+  const wholeSeconds = (ms + 500) / 1000
+  if (wholeSeconds < 60) {
+    return `${wholeSeconds}s`
+  }
+  if (wholeSeconds < 3600) {
+    return wholeSeconds % 60 > 0 ? `${wholeSeconds / 60}m${wholeSeconds % 60}s` : `${wholeSeconds / 60}m`
+  }
+  const wholeMinutes = (ms + 30000) / 60000
+  return wholeMinutes % 60 > 0 ? `${wholeMinutes / 60}h${wholeMinutes % 60}m` : `${wholeMinutes / 60}h`
+}

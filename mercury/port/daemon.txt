@@ -54,7 +54,7 @@ src/daemon/roster/longLivedRespawn.ts -> mercury/daemon/roster/longLivedRespawn.
 src/daemon/roster/spawnedBy.ts -> mercury/daemon/roster/spawnedBy.qk
 src/daemon/concourse-workers/marks.ts -> mercury/daemon/concourse-workers/concourseMarks.qk (NotYet inside: markConcourseWorkerActivity waits on the store's working-time memo)
 src/daemon/concourse-workers/stop.ts -> mercury/daemon/concourse-workers/stop.qk
-src/daemon/switchboard/ensureDaemon.ts -> mercury/daemon/switchboard/ensureDaemon.qk (missing: warmSessionRunner and the self-warm stamps, heal of another build, the halt stand-down)
+src/daemon/switchboard/ensureDaemon.ts -> mercury/daemon/switchboard/ensureDaemon.qk (missing: warmSessionRunner and the self-warm stamps, heal of another build)
 src/daemon/switchboard/screenPresence.ts -> mercury/daemon/switchboard/screenPresence.qk
 src/daemon/switchboard/windowLeaves.ts -> mercury/daemon/switchboard/windowLeaves.qk
 src/daemon/switchboard-capacity/capacityCheck.ts -> mercury/daemon/switchboard-capacity/capacityCheck.qk
@@ -91,7 +91,7 @@ src/daemon/concourse-workers/park.ts -> mercury/daemon/concourse-workers/park.qk
 src/daemon/concourse-workers/collisions.ts -> mercury/daemon/concourse-workers/collisions.qk
 src/daemon/concourse-workers/workerRecon.ts -> mercury/daemon/concourse-workers/workerRecon.qk
 src/daemon/concourse-workers/concourseWorkers.ts -> not needed: a file of re-exports
-src/daemon/run/sweep.ts -> mercury/daemon/run/sweep.qk (missing: asks withdrawn after a runner exits, the process census at boot, the process sweep's daemon road, the warm runner sweep, idle retirement)
+src/daemon/run/sweep.ts -> mercury/daemon/run/sweep.qk (missing: asks withdrawn after a runner exits, the process census at boot, the process sweep's daemon road, the warm runner sweep)
 src/daemon/session-seat/sessionKit.ts -> mercury/daemon/session-seat/sessionKit.qk
 src/daemon/session-seat/sessionSeat.ts -> not needed: it only re-exports; callers name the file that defines each
 src/daemon/switchboard/runnerArgv.ts -> mercury/daemon/switchboard/runnerArgv.qk
@@ -101,3 +101,8 @@ src/daemon/run/concourseControl.ts -> mercury/daemon/run/concourseControl.qk (No
 src/daemon/control/directoryIdentity.ts -> mercury/daemon/control/directoryIdentity.qk
 src/daemon/session-seat/state.ts -> mercury/daemon/session-seat/seatState.qk
 src/daemon/session-seat/door.ts -> mercury/daemon/session-seat/seatDoor.qk
+src/daemon/control/daemonStanddown.ts -> mercury/daemon/control/daemonStanddown.qk
+src/daemon/control/haltDecide.ts -> mercury/daemon/control/haltDecide.qk
+src/daemon/control/haltAll.ts -> mercury/daemon/control/haltAll.qk (the daemon's half; stopping in-process tasks is its caller's)
+src/daemon/control/reconcileRecords.ts -> mercury/daemon/control/reconcileRecords.qk
+src/daemon/control/idleRetirement.ts -> mercury/daemon/control/idleRetirement.qk (missing: a session's pending dispatches, waits for concourseDispatch)

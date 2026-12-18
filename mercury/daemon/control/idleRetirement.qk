@@ -1,0 +1,142 @@
+const DEFAULT_CONCOURSE_IDLE_RETIRE_MINUTES = 10
+const DEFAULT_SESSION_PARK_DRAIN_MINUTES = 10
+const CONVERSATION_PROBE_BYTES = 262144
+
+type IdleRetirementFacts = { rec: concourseRecord.ConcourseWorkerRecordV1, alive: bool, hasConversation: bool, hasPendingWork: bool, nowMs: int, thresholdMs: int, newbornGraceMs: int }
+
+type IdleRetirementDecision = { retire: bool, idleMs: int, reason: "" | "disabled" | "ended" | "parked" | "stopped" | "not-live" | "paused" | "attached" | "turn-in-flight" | "newborn" | "has-conversation" | "pending-work" | "not-idle-long-enough" }
+
+type RetiredSession = { sessionId: string, runnerId: string, idleMs: int }
+
+function concourseIdleRetireMs(): int uses shell {
+  return deadline.minutesKnobToMs(flagRegistry.flagEnv("MERCURY_SESSION_IDLE_RETIRE_MINUTES"), DEFAULT_CONCOURSE_IDLE_RETIRE_MINUTES)
+}
+
+function concourseNewbornGraceMs(): int uses shell {
+  return deadline.minutesKnobToMs(flagRegistry.flagEnv("MERCURY_SESSION_NEWBORN_GRACE_MINUTES"), 0)
+}
+
+function sessionParkDrainMs(): int uses shell {
+  return deadline.minutesKnobToMs(flagRegistry.flagEnv("MERCURY_SESSION_PARK_DRAIN_MINUTES"), DEFAULT_SESSION_PARK_DRAIN_MINUTES)
+}
+
+function kept(reason: "disabled" | "ended" | "parked" | "stopped" | "not-live" | "paused" | "attached" | "turn-in-flight" | "newborn" | "has-conversation" | "pending-work" | "not-idle-long-enough"): IdleRetirementDecision {
+  return { retire: false, idleMs: 0, reason }
+}
+
+function decideIdleRetirement(f: IdleRetirementFacts): IdleRetirementDecision {
+  const rec = f.rec
+  if (f.thresholdMs <= 0) {
+    return kept("disabled")
+  }
+  if (rec.endedAt != null) {
+    return kept("ended")
+  }
+  if (rec.parkedAt != null) {
+    return kept("parked")
+  }
+  if (rec.stoppedAt != null) {
+    return kept("stopped")
+  }
+  if (!f.alive) {
+    return kept("not-live")
+  }
+  if (rec.pausedAt != null) {
+    return kept("paused")
+  }
+  if (rec.attachedAt != null || rec.attachRequestedAt != null) {
+    return kept("attached")
+  }
+  const delivered = rec.lastDeliveryAt ?? 0
+  const settled = rec.lastTurnSettledAt ?? 0
+  if (delivered > 0 && delivered > settled) {
+    return kept("turn-in-flight")
+  }
+  const bornBlankAt = rec.bornBlankAt
+  if (bornBlankAt != null && rec.lastDeliveryAt == null && (f.newbornGraceMs <= 0 || f.nowMs - bornBlankAt < f.newbornGraceMs)) {
+    return kept("newborn")
+  }
+  if (f.hasConversation) {
+    return kept("has-conversation")
+  }
+  if (f.hasPendingWork) {
+    return kept("pending-work")
+  }
+  const idleMs = f.nowMs - Math.max(Math.max(rec.spawnedAt, delivered), Math.max(settled, rec.lastAttachGrantAt ?? 0))
+  if (idleMs < f.thresholdMs) {
+    return kept("not-idle-long-enough")
+  }
+  return { retire: true, idleMs, reason: "" }
+}
+
+function lineIsConversation(raw: string): bool {
+  if (raw.length < 8) {
+    return false
+  }
+  const entry = json.parse(raw) catch {
+    return false
+  }
+  if (entry.kind != "map") {
+    return false
+  }
+  const payload = entry.map.get("payload")
+  if (protocol.number(entry.map, "schemaVersion") == null || payload == null || payload.kind != "map") {
+    return true
+  }
+  const kind = protocol.text(entryCodec.recordToEntry(entry.map), "type")
+  return kind == "user" || kind == "assistant"
+}
+
+function transcriptHasConversation(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+  const path = workerTranscript.workerTranscriptPath(rec.sessionId, rec.workspaceId)
+  try {
+    files.stat(path)
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+  const extent = historyParts.historyHead(path)
+  if (extent.before > 0) {
+    return true
+  }
+  if (extent.end == 0) {
+    return false
+  }
+  if (extent.end > CONVERSATION_PROBE_BYTES) {
+    return true
+  }
+  return historyParts.historyRange(extent, 0, extent.end).split("\n").some(lineIsConversation)
+}
+
+function sweepIdleEmptyConcourseSessions(): RetiredSession[] uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const thresholdMs = concourseIdleRetireMs()
+  let retired: RetiredSession[] = []
+  if (thresholdMs <= 0) {
+    return retired
+  }
+  const nowMs = clock.now()
+  const newbornGraceMs = concourseNewbornGraceMs()
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt != null || rec.stoppedAt != null || rec.parkedAt != null) {
+      continue
+    }
+    const alive = workerIdentity.workerPidAlive(rec)
+    const decision = decideIdleRetirement({ rec, alive, hasConversation: alive && transcriptHasConversation(rec), hasPendingWork: false, nowMs, thresholdMs, newbornGraceMs })
+    if (!decision.retire) {
+      if (decision.reason == "not-idle-long-enough") {
+        debugLog.logForDebugging(`[daemon] idle retirement: ${rec.runnerId} empty but idle only ${deadline.formatLimit(nowMs - rec.spawnedAt)}`, "debug")
+      }
+      continue
+    }
+    const outcome = stop.stopConcourseSession(rec.sessionId, `daemon: retired \u{2014} empty and idle for ${deadline.formatLimit(decision.idleMs)}`, { reason: "idle-empty", idleMs: decision.idleMs, thresholdMs, at: nowMs })
+    if (outcome.outcome != "applied") {
+      continue
+    }
+    daemonLogStamp.say(`[daemon] retired ${rec.runnerId} (${rec.title ?? rec.sessionId}): empty and idle for ${deadline.formatLimit(decision.idleMs)} (threshold ${deadline.formatLimit(thresholdMs)}, MERCURY_SESSION_IDLE_RETIRE_MINUTES) \u{2014} the row stays on the board as stopped until released`)
+    retired.push({ sessionId: rec.sessionId, runnerId: rec.runnerId, idleMs: decision.idleMs })
+  }
+  return retired
+}
+
+function retiredNowLabel(retired: concourseRecord.Retired): string {
+  return `retired \u{2014} empty and idle for ${deadline.formatLimit(retired.idleMs)}`
+}
