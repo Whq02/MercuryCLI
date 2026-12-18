@@ -1366,3 +1366,11 @@ function sync(h: int, path: int): int {
   close(fd)
   return done
 }
+
+function unwatch(h: int) {
+  unheed(h)
+  if (load(h + layout.ASKED) != 0) {
+    close(load(h + layout.ASKED) - 1)
+    store(h + layout.ASKED, 0)
+  }
+}

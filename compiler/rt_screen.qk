@@ -173,6 +173,10 @@ function raw(h: int, leave: int): int {
   const kept = rt_text.from(h, leave + layout.TEXT, load(leave + layout.LENGTH))
   store(state + 48, kept)
   store(state + 56, rt_os.guard(h, load(state + 40), kept))
+  if (load(h + layout.ASKED) == 0) {
+    rt_os.signalled(h)
+    store(state + 64, 1)
+  }
   return 1
 }
 
@@ -186,8 +190,20 @@ function cooked(h: int): int {
     rt_os.screen(0, saved, 2)
     rt_os.unguard(h, load(state + 56))
     rt_heap.free(h, leave)
+    if (load(state + 64) != 0) {
+      store(state + 64, 0)
+      rt_os.unwatch(h)
+    }
   }
   return 0
+}
+
+function stopped(h: int, state: int) {
+  const number = load(state + 64) == 0 ? 0 : rt_os.signalled(h)
+  if (number != 0) {
+    cooked(h)
+    rt_os.leave(128 + number)
+  }
 }
 
 function keys(h: int, limit: int): int {
@@ -207,11 +223,12 @@ function keys(h: int, limit: int): int {
   const until = rt_os.steady(h) / 1000000 + limit
   let waiting = rt_os.awaited(h, 0)
   while (waiting == 0) {
+    stopped(h, state)
     const left = until - rt_os.steady(h) / 1000000
     if (left <= 0) {
       return rt_text.from(h, data, 0)
     }
-    waiting = rt_os.awaited(h, rt_job.slice(h, left))
+    waiting = rt_os.awaited(h, rt_job.slice(h, load(state + 64) != 0 && left > 100 ? 100 : left))
   }
   const got = rt_os.read(0, data, CHUNK)
   return got <= 0 ? 0 : rt_text.from(h, data, got)
