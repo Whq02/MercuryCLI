@@ -127,6 +127,10 @@ function generationOf(stats: files.Stat): string {
 }
 
 function fileGeneration(path: string): string | null uses files {
+  const ide = ideToolBridge.ideFileGeneration(path)
+  if (ide != null) {
+    return ide
+  }
   const stats = regularStat(path)
   if (stats == null) {
     return null
@@ -145,7 +149,7 @@ function readCurrent(path: string): Current | null uses files {
   }
   try {
     const content = files.read(path)
-    return { generation: `${generationOf(stats)}:${hash.sha256Hex(content).slice(0, 12)}`, content }
+    return { generation: ideToolBridge.ideFileGeneration(path) ?? `${generationOf(stats)}:${hash.sha256Hex(content).slice(0, 12)}`, content }
   } catch (e: files.NotFound | files.Denied) {
     return null
   }

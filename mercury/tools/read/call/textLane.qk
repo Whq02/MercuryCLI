@@ -16,7 +16,23 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   }
   let range: readFileInRange.ReadFileRangeResult = { content: "", lineCount: 0, totalLines: 0, totalBytes: 0, readBytes: 0, mtimeMs: 0, endsWithNewline: false }
   try {
-    if (rawOffset != null && rawOffset < 0) {
+    if (ideToolBridge.ideReadTextAvailable()) {
+      try {
+        if (rawOffset != null && rawOffset < 0) {
+          const tailCount = 0 - rawOffset
+          const counted = ideToolBridge.readRangeViaIde(resolvedPath, 0, 0, -1)
+          if (counted != null) {
+            lineOffset = math.max(0, readSource.realLineTotal(counted) - tailCount)
+            maxLines = input.limit != null ? math.min(input.limit ?? 0, tailCount) : tailCount
+          }
+          range = ideToolBridge.readRangeViaIde(resolvedPath, lineOffset, maxLines, -1) ?? range
+        } else {
+          range = ideToolBridge.readRangeViaIde(resolvedPath, lineOffset, maxLines, maxBytes) ?? range
+        }
+      } catch (e: ideToolBridge.IdeFailed) {
+        fail Failed { message: e.message }
+      }
+    } else if (rawOffset != null && rawOffset < 0) {
       const tailCount = 0 - rawOffset
       const stats = files.stat(resolvedPath)
       const head = files.part(resolvedPath, 0, 2)
