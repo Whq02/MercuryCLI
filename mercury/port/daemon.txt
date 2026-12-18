@@ -119,3 +119,4 @@ src/daemon/concourse-workers/admitCold.ts -> mercury/daemon/concourse-workers/ad
 src/daemon/concourse-workers/admitModel.ts -> mercury/daemon/concourse-workers/admit.qk (folded: dashJoined, modelRefusalWords; missing: resumeModelChoiceOf, codeModeChoiceOf, localModelNotServedNote, the sign-in read in a refusal)
 src/daemon/session-seat/permissionAsks.ts -> mercury/daemon/session-seat/permissionAsks.qk
 src/daemon/session-seat/sessionStateHooks.ts -> mercury/daemon/session-seat/sessionStateHooks.qk (missing: the store calling observeSessionStates on every write)
+src/daemon/session-seat/verbs.ts -> mercury/daemon/session-seat/seatVerbs.qk (quiesceSessionRunner is runner-link/runnerQuiescence.qk)

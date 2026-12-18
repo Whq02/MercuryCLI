@@ -34,6 +34,10 @@ function askSeat(short: string, method: string, params: json.Value, verb: string
   if (id == 0) {
     return { ok: false, result: null, failure: { kind: "left", words: NO_DOOR_DETAIL }, id: 0 }
   }
+  return awaitSeat(short, id, method, verb, deadlineMs)
+}
+
+function awaitSeat(short: string, id: int, method: string, verb: string, deadlineMs: int): Asked uses clock {
   try {
     return { ok: true, result: runnerConnection.answerOf(short, id, method, deadlineMs), failure: { kind: "refused", words: "" }, id }
   } catch (e: peer.PeerClosed) {
