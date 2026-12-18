@@ -1,13 +1,13 @@
 failure FetchRefused { code: int, message: string }
 
-function networkFailureClass(fault: string): string {
+function networkFailureClass(fault: string, reason: string): string {
   switch (fault) {
     case "timeout":
       return "timeout (ETIMEDOUT)"
     case "closed":
       return "connection reset (ECONNRESET)"
     case "untrusted":
-      return "TLS failure (ERR_TLS_CERT_ALTNAME_INVALID)"
+      return reason.startsWith("EPROTO:") ? "network failure (EPROTO)" : "TLS failure (ERR_TLS_CERT_ALTNAME_INVALID)"
   }
   return "network failure (unknown)"
 }
