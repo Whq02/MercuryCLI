@@ -1,0 +1,124 @@
+const IDLE_MS = 300000
+
+type HostConfig = { kind: string, port: int, args: string[], nice: int, logPath: string, busyPid: int }
+
+function text(row: json.Value, key: string): string | null {
+  const value = wirecore.at(row, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function intAt(row: json.Value, key: string): int | null {
+  const value = wirecore.at(row, key)
+  return value != null && value.kind == "int" ? value : null
+}
+
+function logged(path: string, words: string) uses files {
+  if (words != "") {
+    files.append(path, words) catch {}
+  }
+}
+
+function engineHostMain(rest: string[]): int uses files, shell, network, clock, random {
+  if (rest.length != 3) {
+    return 2
+  }
+  const root = rest[0]
+  const binary = rest[1]
+  const config = json.parse<HostConfig>(rest[2]) catch {
+    return 2
+  }
+  shell.asked()
+  files.writeNew(config.logPath, "", 384) catch {}
+  const child = shell.start(mediaRuntime.hostCommand(binary, config.args, config.nice)) catch (e) {
+    logged(config.logPath, `Error: spawn ${binary} ${e}\n`)
+    return 1
+  }
+  const pid = shell.pid(child)
+  let record: Map<string, json.Value> = new Map()
+  record.set("pid", pid)
+  record.set("ownerPid", shell.self())
+  record.set("port", config.port)
+  record.set("model", null)
+  record.set("loading", null)
+  record.set("args", { kind: "list", list: config.args.map(arg => arg) })
+  record.set("busyPid", config.busyPid)
+  record.set("logPath", config.logPath)
+  record.set("lastUsed", clock.now())
+  mediaConfig.setEngine(root, config.kind, { kind: "map", map: record }, null) catch {}
+  let checked = clock.now()
+  while (shell.asked() == null) {
+    const ended = catch drained(config.logPath, child)
+    if (!ended.ok || ended.value) {
+      break
+    }
+    if (clock.now() - checked < 1000) {
+      continue
+    }
+    checked = clock.now()
+    if (!idleCheck(root, config, pid)) {
+      break
+    }
+  }
+  stop(root, config, child, pid)
+  return 0
+}
+
+function drained(logPath: string, child: int): bool uses files, shell fails shell.Closed {
+  try {
+    const piece = shell.read(child, 250)
+    logged(logPath, piece.stdout)
+    logged(logPath, piece.stderr)
+    return piece.code >= 0 && piece.stdout == "" && piece.stderr == ""
+  } catch (e: shell.TimedOut) {
+    return false
+  }
+}
+
+function idleCheck(root: string, config: HostConfig, pid: int): bool uses files, shell, network, clock, random {
+  const record = catch mediaConfig.engineRecord(root, config.kind)
+  if (!record.ok || record.value == null || intAt(record.value, "pid") != pid) {
+    return false
+  }
+  if (clock.now() - (intAt(record.value, "lastUsed") ?? 0) < IDLE_MS) {
+    return true
+  }
+  const lease = catch mediaConfig.takeLease(root, `generation-${config.kind}`, false)
+  if (!lease.ok || lease.value == null) {
+    return true
+  }
+  const idle = catch stillIdle(root, config, pid)
+  mediaConfig.releaseLease(lease.value)
+  return !(idle.ok && idle.value)
+}
+
+function stillIdle(root: string, config: HostConfig, pid: int): bool uses files, shell, network, clock fails mediaSettings.MediaFailed {
+  const fresh = mediaConfig.engineRecord(root, config.kind)
+  if (fresh == null || intAt(fresh, "pid") != pid || clock.now() - (intAt(fresh, "lastUsed") ?? 0) < IDLE_MS) {
+    return false
+  }
+  const jobId = text(fresh, "jobId")
+  if (jobId != null && jobId != "") {
+    const native = mediaRuntime.nativeStatus(config.port, `jobs/${searchContract.encodeComponent(jobId)}`)
+    const status = text(native, "status") ?? ""
+    return status == "completed" || status == "failed" || status == "cancelled"
+  }
+  if (intAt(fresh, "busyPid") != null || text(fresh, "loading") != null) {
+    const native = mediaRuntime.nativeStatus(config.port, "models/status")
+    return native != null && text(native, "state") != "loading"
+  }
+  return true
+}
+
+function stop(root: string, config: HostConfig, child: int, pid: int) uses files, shell, clock, random {
+  if (shell.alive(pid)) {
+    shell.signal(pid, "TERM")
+    const deadline = clock.now() + 5000
+    while (shell.alive(pid) && clock.now() < deadline) {
+      drained(config.logPath, child) catch {}
+    }
+    if (shell.alive(pid)) {
+      shell.stop(child)
+    }
+  }
+  mediaConfig.setEngine(root, config.kind, null, pid) catch {}
+}
