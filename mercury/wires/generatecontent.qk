@@ -109,7 +109,10 @@ function body(r: dialog.Request): string | null {
     }
     out.push(i + 1 == r.tools.length ? "}]}]" : "}")
   }
-  if (r.tools.length > 0) {
+  const forced = r.toolChoiceWire ?? ""
+  if (r.tools.length > 0 && forced != "") {
+    out.push(`,"toolConfig":{"functionCallingConfig":${forced}}`)
+  } else if (r.tools.length > 0) {
     out.push(',"toolConfig":{"functionCallingConfig":{"mode":"AUTO"}}')
   }
   if (r.maxOutput > 0 || r.effort != "") {

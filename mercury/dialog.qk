@@ -83,6 +83,8 @@ type Request = {
   systemText?: SystemText,
   chatSystem?: ChatSystem,
   strictTool?: StrictAsk,
+  toolChoice?: string,
+  toolChoiceWire?: string,
   enablePromptCaching?: bool,
   skipCacheWrite?: bool,
   prefix?: WirePrefix,

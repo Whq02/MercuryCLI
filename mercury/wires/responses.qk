@@ -234,7 +234,9 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
     }
     out.push("]")
     if (first) {
-      out.push(',"tool_choice":"auto","parallel_tool_calls":true')
+      const forced = r.toolChoiceWire ?? ""
+      out.push(forced == "" ? ',"tool_choice":"auto"' : `,"tool_choice":${forced}`)
+      out.push(',"parallel_tool_calls":true')
     }
   }
   if (grok) {
