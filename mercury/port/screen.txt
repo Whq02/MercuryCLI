@@ -974,3 +974,4 @@ src/screen/concourse-model/sessionTitleMint.ts -> mercury/screen/concourse-model
 src/screen/concourse-model/sessionWarmth.ts -> not needed: entering a session from the board reads its record before the chat paints, so there is no loading gap for the mirror's warm rows to fill
 src/screen/shell-output/ExpandShellOutputContext.tsx -> mercury/screen/messages/Messages.qk (folded: latestShellOutput, the latest shell output drawn whole)
 src/screen/model-picker/useEngineModel.ts -> mercury/screen/model-picker/useEngineModel.qk
+src/screen/tips/tipHistory.ts -> mercury/screen/tips/tipHistory.qk
