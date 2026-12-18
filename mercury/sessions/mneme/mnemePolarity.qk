@@ -1,0 +1,36 @@
+type PolarityPair = { name: string, left: string[], right: string[] }
+
+type Side = { name: string, left: bool, right: bool }
+
+const POLARITY_PAIRS: PolarityPair[] = [
+  { name: "always/never", left: ["always"], right: ["never"] },
+  { name: "on/off", left: ["on"], right: ["off"] },
+  { name: "enabled/disabled", left: ["enable", "enables", "enabled", "enabling"], right: ["disable", "disables", "disabled", "disabling"] },
+  { name: "allowed/forbidden", left: ["allow", "allows", "allowed", "allowing"], right: ["forbid", "forbids", "forbade", "forbidden", "forbidding", "deny", "denies", "denied", "denying"] },
+  { name: "included/excluded", left: ["include", "includes", "included", "including"], right: ["exclude", "excludes", "excluded", "excluding"] },
+  { name: "before/after", left: ["before"], right: ["after"] },
+  { name: "true/false", left: ["true"], right: ["false"] }
+]
+
+function polarityWords(): string[] {
+  let out: string[] = []
+  for (const pair of POLARITY_PAIRS) {
+    out = out.concat(pair.left, pair.right)
+  }
+  return out
+}
+
+function polaritySides(words: string[]): Side[] {
+  return POLARITY_PAIRS.map(pair => ({ name: pair.name, left: words.some(word => pair.left.includes(word)), right: words.some(word => pair.right.includes(word)) }))
+}
+
+function flippedPolarity(a: Side[], b: Side[]): string | null {
+  for (let i = 0; i < POLARITY_PAIRS.length; i += 1) {
+    const left = a[i]
+    const right = b[i]
+    if ((left.left && !left.right && right.right && !right.left) || (left.right && !left.left && right.left && !right.right)) {
+      return POLARITY_PAIRS[i].name
+    }
+  }
+  return null
+}

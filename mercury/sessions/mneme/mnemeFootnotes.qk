@@ -1,0 +1,107 @@
+type Footnotes = { session?: int, ruling?: string, supersededBy?: string, supersedes?: string }
+
+const SESSION_SOURCE = regex.compile("(?:^|\\s)s:([A-Za-z0-9_-]+)", "")
+
+function currentLedger(): ledger.Entry[] uses files, shell {
+  const key = mnemePaths.mnemeProjectKey()
+  if (key == null) {
+    return []
+  }
+  const path = mnemePaths.lineagePath(key)
+  return path == null ? [] : ledger.readLedger(path)
+}
+
+function sessionOfSource(source: string): string | null {
+  const m = regex.find(SESSION_SOURCE, source, 0)
+  return m == null ? null : regex.group(m, source, 1)
+}
+
+function sessionOrdinal(session: string | null, sessions: ledger.Entry[]): int | null {
+  if (session == null) {
+    return null
+  }
+  for (const s of sessions) {
+    if (s.sessionId == session || s.sessionId.startsWith(session)) {
+      return s.ordinal
+    }
+  }
+  return null
+}
+
+function expandSeqRange(spec: string): int[] {
+  let out: int[] = []
+  for (const chunk of spec.split(",")) {
+    const bounds = chunk.trim().split("-")
+    const lo = int(bounds[0])
+    const hi = bounds.length > 1 ? int(bounds[1]) : lo
+    if (lo == null || hi == null || bounds.length > 2) {
+      continue
+    }
+    for (let s = lo; s <= hi && s - lo < 10000; s += 1) {
+      out.push(s)
+    }
+  }
+  return out
+}
+
+function footnotesOf(entry: mnemeTopicDocs.MnemeEntry, sessions: ledger.Entry[]): Footnotes {
+  let out: Footnotes = {}
+  const ordinal = sessionOrdinal(sessionOfSource(entry.source), sessions)
+  if (ordinal != null) {
+    out.session = ordinal
+  }
+  const supersedes = entry.supersedes ?? ""
+  if (supersedes != "") {
+    out.supersedes = expandSeqRange(supersedes).map(s => `seq:${s}`).join(", ")
+  }
+  const by = entry.supersededBy
+  if (by != null) {
+    out.supersededBy = `seq:${by}`
+  }
+  return out
+}
+
+function renderFootnotes(f: Footnotes): string {
+  let parts: string[] = []
+  const session = f.session
+  if (session != null) {
+    parts.push(`session ${session} (ledger:${session})`)
+  }
+  const ruling = f.ruling ?? ""
+  if (ruling != "") {
+    parts.push(`ruling ${ruling}`)
+  }
+  const supersedes = f.supersedes ?? ""
+  if (supersedes != "") {
+    parts.push(`supersedes ${supersedes}`)
+  }
+  const by = f.supersededBy ?? ""
+  if (by != "") {
+    parts.push(`superseded by ${by}`)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function iso(ms: int): string {
+  return dates.format(ms) ?? "1970-01-01T00:00:00.000Z"
+}
+
+function renderLedgerEntry(s: ledger.Entry, count: int): string {
+  let lines: string[] = [`session ${s.ordinal} of ${count} \u{b7} ${s.sessionId}`]
+  const ended = s.endedAt
+  if (ended == null) {
+    lines.push(`started ${iso(s.startedAt)} \u{b7} still open`)
+  } else {
+    const outcome = s.outcome ?? ""
+    lines.push(`started ${iso(s.startedAt)} \u{b7} ended ${iso(ended)}${outcome == "" ? "" : ` (${outcome})`}`)
+    lines.push(s.engines.length == 0 ? "engines: none recorded" : `engines: ${s.engines.map(e => `${e.model} from ${iso(e.at)}`).join("; ")}`)
+  }
+  lines.push("rulings: none", "retained: none", "corrected: none", "files: none")
+  const handoff = s.handoff
+  if (handoff == null) {
+    lines.push("handoff: no note left")
+  } else {
+    lines.push(`handoff (${iso(handoff.at)}):`, memoryEvidence.gradeLines(handoff.text, prompts.memoryHandoffGrade()))
+  }
+  return lines.join("\n")
+}

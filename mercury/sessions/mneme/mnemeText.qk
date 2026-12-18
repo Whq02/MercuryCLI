@@ -1,3 +1,4 @@
+const ZERO: float = 0
 const GLUE = [
   "a", "an", "the", "and", "or", "of", "to", "in", "into", "at", "by", "for", "from", "with", "as", "is", "are", "was", "were",
   "be", "been", "being", "am", "it", "its", "this", "that", "these", "those", "there", "here", "their", "they", "them", "we",
@@ -281,4 +282,93 @@ function shared(part: Map<string, bool>, whole: Map<string, bool>): int {
     }
   }
   return count
+}
+
+const CLAUSE_JOINERS = ["and", "but", "or"]
+
+function clausesOf(text: string): string[][] {
+  let out: string[][] = []
+  let pieces: string[] = []
+  let piece = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (c == "," || c == ";" || c == "." || c == "!" || c == "?" || c == "\r" || c == "\n") {
+      pieces.push(piece)
+      piece = ""
+    } else {
+      piece += c
+    }
+  }
+  pieces.push(piece)
+  for (const each of pieces) {
+    let clause: string[] = []
+    for (const word of wordsOf(each)) {
+      if (CLAUSE_JOINERS.includes(word)) {
+        if (clause.length > 0) {
+          out.push(clause)
+        }
+        clause = []
+        continue
+      }
+      clause.push(word)
+    }
+    if (clause.length > 0) {
+      out.push(clause)
+    }
+  }
+  return out
+}
+
+function normalisedText(text: string): string {
+  return wordsOf(text).join(" ")
+}
+
+function contentStemsSkipping(words: string[], skip: string[]): string[] {
+  return contentStems(words.filter(word => !skip.includes(word)))
+}
+
+function distinct(items: string[]): string[] {
+  let out: string[] = []
+  for (const item of items) {
+    if (!out.includes(item)) {
+      out.push(item)
+    }
+  }
+  return out
+}
+
+function jaccard(a: string[], b: string[]): float {
+  if (a.length == 0 || b.length == 0) {
+    return ZERO
+  }
+  let shared = 0
+  for (const item of a) {
+    if (b.includes(item)) {
+      shared += 1
+    }
+  }
+  const union: float = a.length + b.length - shared
+  return shared / union
+}
+
+function containment(part: string[], whole: string[]): float {
+  if (part.length == 0) {
+    return ZERO
+  }
+  let shared = 0
+  for (const item of part) {
+    if (whole.includes(item)) {
+      shared += 1
+    }
+  }
+  const size: float = part.length
+  return shared / size
+}
+
+function firstWords(text: string, limit: int): string {
+  const words = text.trim().split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "")
+  if (words.length <= limit) {
+    return text.trim()
+  }
+  return `${words.slice(0, limit).join(" ")}\u{2026}`
 }

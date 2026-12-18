@@ -1,0 +1,86 @@
+type Source = { kind: string, source: string, time: string, page: string, heading: string, grade: string, library: string }
+
+type MemoryPointer = { id: string, title: string, kind: string, footnotes: mnemeFootnotes.Footnotes, source: Source, status: string }
+
+type Matcher = { token: string, re: regex.Regex }
+
+type Scored = { pointer: MemoryPointer, score: int, ordinal: int }
+
+const LEDGER_POINTERS_MAX = 5
+const MATCHED_WORDS_SHOWN = 4
+
+function day(iso: string): string {
+  return iso.length >= 10 ? iso.slice(0, 10) : iso
+}
+
+function matchers(query: string): Matcher[] {
+  let out: Matcher[] = []
+  for (const token of mnemeLookup.lookupTokens(query)) {
+    const re = regex.compile(`(^|[^a-z0-9])${regex.escape(token)}`, "") catch {
+      continue
+    }
+    out.push({ token, re })
+  }
+  return out
+}
+
+function matchedWords(text: string, ms: Matcher[]): string[] {
+  const lowered = text.toLowerCase()
+  return ms.filter(m => regex.test(m.re, lowered)).map(m => m.token)
+}
+
+function matchesLine(words: string[]): string {
+  if (words.length == 0) {
+    return "matches the pattern"
+  }
+  const shown = words.slice(0, MATCHED_WORDS_SHOWN).join(", ")
+  return `matches ${shown}${words.length > MATCHED_WORDS_SHOWN ? ` +${words.length - MATCHED_WORDS_SHOWN}` : ""}`
+}
+
+function wordCount(text: string): int {
+  return text.split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "").length
+}
+
+function patternHits(query: string, text: string): bool {
+  const re = regex.compile(query, "i") catch {
+    return text.toLowerCase().includes(query.toLowerCase())
+  }
+  return regex.test(re, text)
+}
+
+function sessionText(s: ledger.Entry): string {
+  return [`session ${s.ordinal}`, s.sessionId].concat(s.engines.map(e => e.model), [s.outcome ?? ""]).join(" ")
+}
+
+function ledgerPointer(s: ledger.Entry, count: int, kind: string, words: string[]): MemoryPointer {
+  const handoff = s.handoff
+  const ended = s.endedAt == null ? "still open" : handoff == null ? "no note left" : "note left"
+  const handoffAt = handoff == null ? s.startedAt : handoff.at
+  const title = kind == "handoff" && handoff != null ? `handoff of session ${s.ordinal} of ${count} \u{b7} ${day(mnemeFootnotes.iso(handoff.at))} \u{b7} ${wordCount(handoff.text)} words \u{b7} ${matchesLine(words)}` : `session ${s.ordinal} of ${count} \u{b7} ${day(mnemeFootnotes.iso(s.startedAt))} \u{b7} ${ended} \u{b7} ${matchesLine(words)}`
+  return { id: `ledger:${s.ordinal}`, title, kind, footnotes: { session: s.ordinal }, source: { kind: "ledger", source: s.sessionId, time: mnemeFootnotes.iso(kind == "handoff" ? handoffAt : s.startedAt), page: "", heading: "", grade: "", library: "" }, status: "current" }
+}
+
+function ledgerPointers(query: string, sessions: ledger.Entry[], limit: int): MemoryPointer[] {
+  const ms = matchers(query)
+  const count = sessions.length
+  let scored: Scored[] = []
+  for (const s of sessions) {
+    const handoff = s.handoff
+    if (s.endedAt == null || handoff == null || handoff.text.trim() == "") {
+      continue
+    }
+    const handoffWords = matchedWords(handoff.text, ms)
+    if (patternHits(query, handoff.text) || handoffWords.length > 0) {
+      scored.push({ pointer: ledgerPointer(s, count, "handoff", handoffWords), score: handoffWords.length + 1, ordinal: s.ordinal })
+      continue
+    }
+    const text = sessionText(s)
+    const words = matchedWords(text, ms)
+    if (!(patternHits(query, text) || words.length > 0)) {
+      continue
+    }
+    scored.push({ pointer: ledgerPointer(s, count, "session", words), score: words.length, ordinal: s.ordinal })
+  }
+  scored.sort((a, b) => a.score != b.score ? b.score - a.score : b.ordinal - a.ordinal)
+  return scored.slice(0, limit < 0 ? 0 : limit).map(x => x.pointer)
+}

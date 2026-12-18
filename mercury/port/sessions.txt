@@ -25,3 +25,17 @@ src/sessions/mneme/mnemeUsage.ts -> mercury/sessions/mneme/mnemeUsage.qk (readin
 src/sessions/mneme/memoryEvidence.ts -> mercury/sessions/mneme/memoryEvidence.qk
 src/sessions/mneme/mnemeArchive.ts -> mercury/sessions/mneme/mnemeArchive.qk (indexTopics; archiving comes with consolidation)
 src/sessions/mneme/mnemeFrontPage.ts -> mercury/sessions/mneme/mnemeFrontPage.qk (the # Memory section; front-page.md and pinned-status.json publishing come with consolidation)
+src/sessions/mneme/mnemeBuffer.ts -> mercury/sessions/mneme/mnemeBuffer.qk
+src/sessions/mneme/mnemeSecretGuard.ts -> mercury/sessions/mneme/mnemeSecretGuard.qk
+src/sessions/mneme/memoryPinIntent.ts -> mercury/sessions/mneme/memoryPinIntent.qk
+src/sessions/mneme/mnemeRetrieval.ts -> mercury/sessions/mneme/mnemeRetrieval.qk (the grep over pages and pending rows; the catalogue and recent rows come with consolidation)
+src/sessions/mneme/mnemeLookup.ts -> mercury/sessions/mneme/mnemeLookup.qk (word ranking: BM25 with recency, fused with the pattern hits; the semantic index and the learned signal ranking wait for the embedding pack)
+src/sessions/mneme/mnemeFootnotes.ts -> mercury/sessions/mneme/mnemeFootnotes.qk (session footnotes and ledger rendering; rulings come with the ledger's rulings)
+src/sessions/mneme/ledgerPointers.ts -> mercury/sessions/mneme/ledgerPointers.qk
+src/sessions/mneme/memoryVerbs.ts -> mercury/sessions/mneme/memoryVerbs.qk (retain, recall, read; correct and the judge come with Correct)
+src/sessions/mneme/mnemePointers.ts -> mercury/sessions/mneme/mnemePointers.qk (offered/opened signals come with mnemeSignal)
+src/sessions/mneme/mnemeContradiction.ts -> mercury/sessions/mneme/mnemeContradiction.qk (the word guard; the jev judge waits for models/jev)
+src/sessions/mneme/mnemePolarity.ts -> mercury/sessions/mneme/mnemePolarity.qk
+src/tools/memory/MemoryTools.ts -> mercury/tools/memory/MemoryTools.qk (Retain and Recall; Correct, Reflect and the rule card next)
+src/tools/memory/calls.ts -> mercury/tools/memory/MemoryTools.qk (folded)
+src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk
