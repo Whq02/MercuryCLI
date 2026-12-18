@@ -35,6 +35,7 @@ function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, scr
     apiKeyTail: apiKeyTail(),
     helperChoices: helperModel.helperModelChoicesFor(route == "local" ? localCatalogue.localRecordFor(model) : null),
     helperServed: helperModel.readHelperModelState().port != null,
+    mneme: configRowsMemory.memoryFacts(),
     models: { served: model, seated: false, no1m: factsCapabilities.is1mContextDisabled(), identityShown: mercuryModel.identityShown(), ledger: modelUseLedger.readModelUseLedger() }
   }
 }

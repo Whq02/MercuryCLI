@@ -285,7 +285,7 @@ function clicked(mut state: AppStateStore.AppState, rest: string) {
   }
 }
 
-function settled(found: Drained) uses files, shell, screen, memory, clock {
+function settled(found: Drained) uses files, shell, screen, memory, clock, random {
   const failure = useConfigWrites.applied(found.writes)
   if (failure != "") {
     chat.note(failure)
@@ -301,16 +301,16 @@ function settled(found: Drained) uses files, shell, screen, memory, clock {
   }
 }
 
-function obey(): processSlashCommand.Answer uses files, shell, screen, memory, clock {
+function obey(): processSlashCommand.Answer uses files, shell, screen, memory, clock, random {
   settled(drained())
   return "done"
 }
 
-door function watch(): int uses files, shell, screen, clock, memory {
+door function watch(): int uses files, shell, screen, clock, memory, random {
   return jobs.kept(spawn watching())
 }
 
-function watching(): int uses files, shell, screen, clock, memory {
+function watching(): int uses files, shell, screen, clock, memory, random {
   while (isOpen() && chat.alive()) {
     clock.sleep(WATCH_MS)
     if (!chat.popupOpen(VIEW)) {

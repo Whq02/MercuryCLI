@@ -35,9 +35,12 @@ function writeFailed(error: string): string {
   return `that change did not save \u{2014} user settings write failed: ${error}`
 }
 
-function effect(write: Write) uses files, shell, screen, memory {
+function effect(write: Write) uses files, shell, screen, memory, clock, random {
   const path = write.path
   const value = write.value
+  if (path.length == 2 && path[0] == "memory" && path[1] == "pinnedLimit") {
+    mnemeMaintenance.runDueMaintenance("operator", true)
+  }
   if (path.length == 2 && path[0] == "view" && path[1] == "zen") {
     chat.zen(value != null && value.kind == "bool" && value.bool)
   }
@@ -66,7 +69,7 @@ function effect(write: Write) uses files, shell, screen, memory {
   }
 }
 
-function applied(writes: Write[]): string uses files, shell, screen, memory, clock {
+function applied(writes: Write[]): string uses files, shell, screen, memory, clock, random {
   for (const write of writes) {
     const error = write.source == "global" ? globalConfig.updateGlobalConfig(config => {
       let next = config
