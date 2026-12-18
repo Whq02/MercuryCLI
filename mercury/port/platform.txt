@@ -377,3 +377,4 @@ src/platform/update-channel/quietUpdateNotice.ts -> mercury/platform/update-chan
 src/platform/update-channel/nixInstallRoot.ts -> not needed: it recognises today's node bundle in a nix store, and ours ships no nix package
 src/platform/health/sections/settings/prompt.ts -> mercury/platform/health/sections/healthSettings.qk (folded) (NotYet inside: instruction-profile, request-context and memory-lifecycle wait)
 src/platform/health/sections/crew/crewmates.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: permission-posture, agent-definitions, seats, swarm and spawn-switches wait)
+src/platform/health/sections/crew/daemon.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: daemon-sign-ins, daemon-control-door and daemon wait)
