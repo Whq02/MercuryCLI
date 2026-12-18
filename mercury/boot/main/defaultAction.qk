@@ -172,6 +172,7 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   if (request.confining) {
     toolExecution.confine()
   }
+  budgetGuard.armedBy(opts, clock.now())
   return main.converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, processState.getSessionSovereign()), { ...request, message: prompt ?? request.message })
 }
 

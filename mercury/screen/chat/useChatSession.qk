@@ -155,7 +155,11 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   lineage.asked(text, clock.now())
   const asked = chatting.prompted.length > 0 ? processSlashCommand.promptParts(chatting.prompted, []) : [dialog.text(text)]
   let kept = startTurn.run(target, selector, allowCommands, chatting.kept, text, [...(hooked == null ? [] : [dialog.text(hooked)]), ...asked], "")
-  while (kept != null) {
+  const limit = budgetGuard.reachedLimit()
+  if (limit != null) {
+    screen.error(limit.sentence)
+  }
+  while (kept != null && limit == null) {
     const lines = crew.awaited()
     if (lines.length == 0) {
       break

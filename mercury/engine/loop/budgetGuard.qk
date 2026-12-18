@@ -1,0 +1,100 @@
+type RunLimits = { maxTurns: int | null, maxBudgetUsd: string | null, maxTimeMs: int | null, deadline: int | null }
+
+type LimitStatus = "turn_limit" | "budget_limit" | "time_limit"
+
+type Reached = { status: LimitStatus, sentence: string }
+
+type Closing = { status: LimitStatus, sentence: string, cut: string }
+
+const MAX_TURNS_CUT = "the turn budget was spent"
+const MAX_TURNS_CLOSING_TEXT = "The turn budget is spent: no further tool call will run. Answer in text only \u{2014} what was done, what was found, and what remains."
+
+let limits: RunLimits = { maxTurns: null, maxBudgetUsd: null, maxTimeMs: null, deadline: null }
+let reached: Reached | null = null
+
+door function arm(maxTurns: int | null, maxBudgetUsd: string | null, maxTimeMs: int | null, now: int) {
+  limits = { maxTurns, maxBudgetUsd, maxTimeMs, deadline: maxTimeMs == null ? null : now + maxTimeMs }
+}
+
+door function runLimits(): RunLimits {
+  return limits
+}
+
+door function reach(status: LimitStatus, sentence: string) {
+  reached = { status, sentence }
+}
+
+door function begin() {
+  reached = null
+}
+
+door function reachedLimit(): Reached | null {
+  return reached
+}
+
+function armedBy(given: Map<string, string[]>, now: int) {
+  const turns = commandLine.text(given, "maxTurns")
+  const budget = commandLine.text(given, "budget")
+  const time = commandLine.text(given, "maxTime")
+  if (turns == null && budget == null && time == null) {
+    return
+  }
+  const span = time == null ? null : deadline.timeSpanMsOf(time)
+  arm(turns == null ? null : parseInt(turns.trim()), budget == null ? null : budget.trim(), span == null ? null : Math.round(span), now)
+}
+
+function maxTurnsExceeded(turnCount: int, maxTurns: int | null): bool {
+  return maxTurns != null && maxTurns > 0 && turnCount > maxTurns
+}
+
+function turnLimitSentence(maxTurns: int): string {
+  return `Reached the maximum number of turns (${maxTurns})`
+}
+
+function budgetLimitSentence(maxBudgetUsd: string): string {
+  return `Reached the maximum budget of \$${parseNumber(maxBudgetUsd) ?? 0.0}`
+}
+
+function timeLimitSentence(maxTimeMs: int): string {
+  return `Reached the maximum run time (${deadline.formatLimit(maxTimeMs)})`
+}
+
+function overdue(now: int): Reached | null {
+  const run = runLimits()
+  const due = run.deadline
+  const span = run.maxTimeMs
+  return due != null && span != null && now >= due ? { status: "time_limit", sentence: timeLimitSentence(span) } : null
+}
+
+function closing(lead: bool, seatMaxTurns: int | null, turnCount: int, now: int, spentUsd: float): Closing | null {
+  const run = runLimits()
+  const budget = run.maxBudgetUsd
+  if (lead && budget != null && spentUsd >= (parseNumber(budget) ?? 0.0)) {
+    const sentence = budgetLimitSentence(budget)
+    return { status: "budget_limit", sentence, cut: sentence }
+  }
+  const due = run.deadline
+  const span = run.maxTimeMs
+  if (lead && due != null && span != null && now >= due) {
+    const sentence = timeLimitSentence(span)
+    return { status: "time_limit", sentence, cut: sentence }
+  }
+  const maxTurns = lead ? run.maxTurns : seatMaxTurns
+  if (maxTurns != null && maxTurnsExceeded(turnCount, maxTurns)) {
+    return { status: "turn_limit", sentence: turnLimitSentence(maxTurns), cut: MAX_TURNS_CUT }
+  }
+  return null
+}
+
+function getMaxBudgetUsdAttachment(spentUsd: float): contextCapsule.Raw[] {
+  const budget = runLimits().maxBudgetUsd
+  const total = budget == null ? null : parseNumber(budget)
+  if (total == null) {
+    return []
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("used", wirecore.parse(`${spentUsd}`))
+  fields.set("total", wirecore.parse(`${total}`))
+  fields.set("remaining", wirecore.parse(`${total - spentUsd}`))
+  return [{ type: "budget_usd", text: attachmentText.reminder(`Budget \u{2014} spent \$${spentUsd} of \$${total} \u{b7} \$${total - spentUsd} left`), fields: { kind: "map", map: fields } }]
+}

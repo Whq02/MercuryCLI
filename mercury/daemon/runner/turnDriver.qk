@@ -74,7 +74,10 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   }
   const ran = startTurn.run(target, live.selector, live.allowed, kept, item.text, item.parts, item.kind == "prompt" ? item.id : "")
   const status = ran == null ? 70 : ran.status
-  if (status == 0) {
+  const limit = budgetGuard.reachedLimit()
+  if (limit != null) {
+    runnerRows.settled(limit.status, project.outcomeError(limit.sentence, limit.status), clock.now())
+  } else if (status == 0) {
     runnerRows.settled("completed", null, clock.now())
   } else if (status == 130 || runnerPorts.interrupted()) {
     runnerRows.settled("interrupted", null, clock.now())

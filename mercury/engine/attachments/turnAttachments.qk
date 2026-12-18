@@ -271,6 +271,7 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
   }
   collected = collected.concat(toolManuals.getToolManualAttachments(request.history, null))
   if (seat == "") {
+    collected = collected.concat(budgetGuard.getMaxBudgetUsdAttachment(processState.getTotalCostUSD()))
     collected = collected.concat(missionStatus(request.history, input != null))
   }
   let parts: dialog.Part[] = []

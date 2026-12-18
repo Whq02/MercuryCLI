@@ -16,6 +16,10 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
   const turnId = oauthLifecycle.uuid(random.bytes(16))
   let state = turnState.fresh()
   let rounds = 0
+  let turnCount = 1
+  if (session.crew.name == crew.LEAD) {
+    budgetGuard.begin()
+  }
   while (true) {
     try {
       crew.parked(session.crew, "")
@@ -85,6 +89,26 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       crew.replied(session.crew, reply.usage)
       crew.spoken(session.crew, request.history)
       const halted = crew.halted(request.seat ?? "")
+      const over = halted ? null : budgetGuard.closing(session.crew.name == crew.LEAD, crew.definitionOf(request.seat ?? "")?.maxTurns, turnCount, clock.now(), processState.getTotalCostUSD())
+      if (over != null) {
+        let cutOff: dialog.Part[] = []
+        for (const part of reply.parts) {
+          if (part.kind == "call") {
+            session.model += 1
+            cutOff.push(dialog.result(part.id, turnCut.turnCutResultText({ kind: "cut", detail: over.cut }, ""), true))
+          }
+        }
+        if (cutOff.length > 0) {
+          request.history.push({ role: "user", parts: cutOff, at: clock.now() })
+          crew.spoken(session.crew, request.history)
+        }
+        ended.reason = over.status == "turn_limit" ? "max_turns" : over.status
+        if (session.crew.name != crew.LEAD) {
+          return 0
+        }
+        budgetGuard.reach(over.status, over.sentence)
+        return 1
+      }
       let results: dialog.Part[] = []
       if (!halted) {
         crew.launching(reply.parts, session.crew)
@@ -224,6 +248,9 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       if (guarded.row != "" && session.crew.name == crew.LEAD) {
         chat.noticed(guarded.rowLevel, guarded.row)
       }
+      if (!cut && !guarded.endTurn && budgetGuard.maxTurnsExceeded(turnCount + 1, session.crew.name == crew.LEAD ? budgetGuard.runLimits().maxTurns : crew.definitionOf(seat)?.maxTurns)) {
+        results.push({ kind: "text", id: "", text: budgetGuard.MAX_TURNS_CLOSING_TEXT, meta: true })
+      }
       request.history.push({ role: "user", parts: results, at: clock.now() })
       crew.spoken(session.crew, request.history)
       if (guarded.endTurn) {
@@ -233,7 +260,14 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
         request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)], at: clock.now() })
         return 130
       }
+      const late = session.crew.name == crew.LEAD ? budgetGuard.overdue(clock.now()) : null
+      if (late != null) {
+        ended.reason = late.status
+        budgetGuard.reach(late.status, late.sentence)
+        return 1
+      }
       state = turnState.afterTools(state)
+      turnCount += 1
       makeRequest.afterTools(session)
     } catch (e: Interrupted) {
       chat.note(`${e.door}.${e.call} was interrupted. Its outcome is unknown; the request was not repeated.`)

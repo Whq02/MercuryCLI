@@ -1,5 +1,6 @@
 function runLaunch(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
   const sovereign = commandLine.on(given, "sovereign")
+  budgetGuard.armedBy(given, clock.now())
   const mode = sovereign ? "sovereign" : commandLine.text(given, "mode") ?? "default"
   const allowed = sovereign || mode == "dontAsk"
   const asked = commandLine.text(given, "model") ?? engineModel.getEngineModel()
