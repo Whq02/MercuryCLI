@@ -18,7 +18,7 @@ type Ask = {
 
 type CardChoice = { value: string, label: string, outcome: "allow" | "deny", rules: permissions.PermissionUpdate[], feedback: "" | "accept" | "reject", placeholder?: string, input?: json.Value, noteKey?: string, effect?: string, refusal?: string }
 
-type CardFacts = { title: string, body: string, after: string, started: string, lines: string[], lead: string, description: string, question: string, prompt: bool, choices: CardChoice[], apollo?: ApolloReviewPermissionRequest.ApolloFacts, changeSet?: ChangeSetPermissionRequest.ChangeSetFacts, unexplained?: bool, cancel?: string }
+type CardFacts = { title: string, body: string, after: string, started: string, lines: string[], lead: string, description: string, question: string, prompt: bool, choices: CardChoice[], changeSet?: ChangeSetPermissionRequest.ChangeSetFacts, unexplained?: bool, cancel?: string }
 
 type CardAsk = { toolName: string, given: json.Value, description: string, command: string | null, seat: string, suggestions: permissions.PermissionUpdate[], reasonType: string, reasonText: string, message: string }
 
@@ -172,10 +172,10 @@ function declineRow(s: State): int | null {
   return null
 }
 
-function press(s: State, key: keys.Key, columns: int, mode: string, now: int, words: string): Pressed {
+function press(s: State, key: keys.Key, columns: int, now: int, words: string): Pressed {
   const question = s.question
   if (question != null) {
-    const out = QuestionPermissionRequest.press(question, key, mode, columns)
+    const out = QuestionPermissionRequest.press(question, key, columns)
     return { state: { ...s, question: out.state }, answer: out.answer, edit: out.edit }
   }
   if (cardArrival.heldPastArrival(s.arrived, now, key)) {
@@ -322,7 +322,7 @@ function edited(s: State, content: string): State {
 function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null, queue: [int, int] | null, editor: string, columns: int, termRows: int, now: int): string[] {
   const question = s.question
   if (question != null) {
-    return QuestionPermissionRequest.QuestionPermissionRequest(question, mode == "apollo" ? "apollo" : "default", editor, columns, termRows)
+    return QuestionPermissionRequest.QuestionPermissionRequest(question, editor, columns, termRows)
   }
   const t = useMercuryTokens.tokens()
   const ask = s.ask
@@ -362,10 +362,8 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
     return []
   }
   const nothing: string[] = []
-  const apollo = card.apollo
   const changeSet = card.changeSet
   const body = [
-    ...(apollo == null ? nothing : ApolloReviewPermissionRequest.body(apollo, columns, termRows, s.expanded)),
     ...(changeSet == null ? nothing : ChangeSetPermissionRequest.body(changeSet, columns, termRows, s.expanded)),
     ...(card.body == "" ? nothing : ConsentBodyText(card.body, "", card.after, width, termRows, s.expanded)),
     ...(card.started == "" ? nothing : ConsentBodyText(card.started, "", "", width, termRows, s.expanded)),
@@ -393,8 +391,6 @@ function runsCode(toolName: string, command: string | null): bool {
 
 function cardFor(ask: CardAsk): CardFacts uses files, shell, clock, screen, random {
   switch (ask.toolName) {
-    case "ApolloReview":
-      return ApolloReviewPermissionRequest.apolloCard(ask.given)
     case "ChangeSet":
       return ChangeSetPermissionRequest.changeSetCard(ask.given, ask.seat)
     case "WebFetch":
