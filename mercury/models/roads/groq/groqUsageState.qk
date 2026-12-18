@@ -54,7 +54,7 @@ function durationMs(value: string | null): float | null {
   return Number.isNaN(total) || total - total != 0.0 ? null : total
 }
 
-door function groqRecordHeaders(headers: Map<string, string>, _status: int, key: string, url: string, now: int) {
+door function groqRecordHeaders(headers: Map<string, string>, _status: int, _stated: string, key: string, url: string, now: int) {
   let windows: GroqRateWindow[] = []
   for (const name of ["requests", "tokens"]) {
     const limit = providerUsageShared.stateNumber(headers, `x-ratelimit-limit-${name}`)

@@ -4,7 +4,7 @@ const LIMITS = [["x-ratelimit-limit-tokens-prompt", "Total prompt TPM limit"], [
 
 let readings: Map<string, FireworksReading> = new Map()
 
-door function fireworksRecordHeaders(headers: Map<string, string>, status: int, key: string, url: string, now: int) {
+door function fireworksRecordHeaders(headers: Map<string, string>, status: int, _stated: string, key: string, url: string, now: int) {
   let figures: providerUsage.UsageFigureView[] = []
   for (const [name, label] of LIMITS) {
     const value = providerUsageShared.stateNumber(headers, name)

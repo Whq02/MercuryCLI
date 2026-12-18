@@ -1,0 +1,57 @@
+function minimaxPlanWindowViews(observation: minimaxUsageState.MinimaxPlanObservation): providerUsage.UsageWindowView[] {
+  const usage = observation.usage
+  if (usage == null) {
+    return []
+  }
+  let models: string[] = []
+  for (const window of usage.windows) {
+    if (!models.includes(window.model)) {
+      models.push(window.model)
+    }
+  }
+  let views: providerUsage.UsageWindowView[] = []
+  for (const window of usage.windows) {
+    const several = models.length > 1
+    views.push({
+      key: (window.name == "5 hour" ? "5h" : "wk") + (several ? ":" + window.model.toLowerCase() : ""),
+      label: "M Plan " + window.name + (several ? " \u{b7} " + window.model : ""),
+      state: "live",
+      usedPct: Math.min(100.0, Math.max(0.0, window.usedPercent)),
+      resetsAtMs: window.resetsAtMs,
+      observedAtMs: usage.observedAtMs,
+      source: "endpoint",
+      freshForMs: usageFreshness.usageStaleAfterMs()
+    })
+  }
+  return views
+}
+
+function minimaxUsageView(): providerUsage.ActiveSourceUsage uses secrets {
+  if (!compatRoadAccounts.keyed("minimax")) {
+    return providerUsageShared.unconnected("minimax", "MiniMax usage")
+  }
+  const observation = minimaxUsageState.minimaxObservedPlanUsage()
+  const failure = observation.failure
+  const note = failure == null ? null : minimaxUsageState.minimaxPlanFailureWords(failure)
+  return {
+    provider: "minimax",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "MiniMax API key",
+    shape: "api-spend",
+    windows: minimaxPlanWindowViews(observation),
+    pools: [],
+    spend: providerUsage.noSpend(),
+    tier: providerUsageShared.API_BILLING_TIER,
+    credits: { state: "unreported", reason: "the API states no balance to clients \u{2014} platform.minimax.io shows it", compact: "console only" },
+    absence: observation.plan == "none" ? minimaxUsageState.MINIMAX_PLAN_ABSENT_NOTE + "; " + minimaxUsageState.MINIMAX_BALANCE_NOTE : minimaxUsageState.MINIMAX_BALANCE_NOTE,
+    readerNote: note,
+    readerNoteCompact: note
+  }
+}
+
+door function minimaxSeen(_headers: Map<string, string>, status: int, _stated: string, _key: string, _url: string, _now: int) uses shell, network, clock, secrets {
+  if (status >= 200 && status < 300) {
+    minimaxUsageState.refreshMinimaxPlanUsage(false)
+  }
+}

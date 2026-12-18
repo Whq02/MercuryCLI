@@ -377,6 +377,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
   }
   if (state.stop != "") {
     tallyFor(state, out, wirecore.at(chunk, "usage"), family)
+    charged(state, chunk, family)
     return out
   }
   let kind = ""
@@ -420,6 +421,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
     }
   }
   tallyFor(state, out, wirecore.at(chunk, "usage"), family)
+  charged(state, chunk, family)
   if (kind != "") {
     failed(state, out, kind)
     if (!strict && state.stop != "" && state.stop != "error") {
@@ -525,6 +527,21 @@ function tallyFor(mut state: Stream, mut out: dialog.Event[], usage: json.Value,
     written: -1
   }
   out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage })
+}
+
+function charged(mut state: Stream, chunk: json.Value, family: string) {
+  const usage = wirecore.at(chunk, "usage")
+  if (family != "melious" || usage == null || usage.kind != "map") {
+    return
+  }
+  let stated: Map<string, json.Value> = new Map()
+  for (const name of ["billing_cost", "environment_impact"]) {
+    const value = wirecore.at(chunk, name)
+    if (value != null) {
+      stated.set(name, value)
+    }
+  }
+  state.usage = { ...state.usage, stated: json.stringify(stated) }
 }
 
 function later(seen: int, was: int): int {

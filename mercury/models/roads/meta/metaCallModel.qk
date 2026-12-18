@@ -32,7 +32,7 @@ function metaAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null)
   const refused = lastError.includes("refused the credential")
   const kind = refused ? "auth" : "bad_request"
   if (refused) {
-    return { refusal: `${lastError} \u{2014} /logins meta replaces the key.`, kind, model: asked }
+    return { refusal: metaAccounts.wins() ? `${lastError}; run /logins to sign in with Meta again.` : `${lastError} \u{2014} /logins meta replaces the key.`, kind, model: asked }
   }
   if (model == null) {
     return { refusal: "Meta cannot resolve 'muse' until the account's live list serves a Standard Muse Spark model; Contributor models permit training on your data and must be selected explicitly. /model refreshes the list.", kind, model: asked }
