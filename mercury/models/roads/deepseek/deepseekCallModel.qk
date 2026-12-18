@@ -1,0 +1,24 @@
+function buildDeepseekExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const asked = args.effortValue
+  const effort = asked != null ? modelEffort.nearestSupportedWireEffort(asked, deepseekCatalogue.deepseekEfforts(args.wireModel)) : null
+  let thinking: Map<string, json.Value> = new Map()
+  thinking.set("type", args.thinkingEnabled ? "enabled" : "disabled")
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("thinking", thinking)
+  if (args.thinkingEnabled && effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
+  extras.set("stream_options", compatWire.includeUsage())
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_tokens", output)
+  }
+  return extras
+}
+
+function deepseekAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict {
+  if (compatChatCallModel.empty(snapshot)) {
+    return { refusal: catalogueBody.EMPTY_CATALOGUE, kind: "bad_request", model: asked }
+  }
+  return { refusal: "", kind: "", model: asked }
+}

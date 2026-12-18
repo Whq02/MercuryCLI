@@ -116,7 +116,7 @@ function fetchLive(lane: string): Listed uses files, shell, network, secrets {
   if (line == null || road == null) {
     return { models: [], tally: 0, error: `${lane} has no live model list`, status: 0 }
   }
-  const label = line.label ?? lane
+  const label = line.listLabel ?? line.label ?? lane
   const got = fetchRoadModelsBody(lane, label, `${compatRoadAccounts.apiBase(lane)}${line.modelsPath ?? "/models"}`)
   if (got.error != "") {
     return { models: [], tally: 0, error: got.error, status: got.status }
@@ -222,19 +222,19 @@ function pinOf(lane: string, id: string): Pin | null {
 }
 
 function rows(lane: string): Rows {
-  const snapshot = getCached(lane)
-  if (snapshot == null) {
-    return { rows: [], source: unread() }
-  }
-  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
-  if (state == "unread") {
-    return { rows: [], source: unread() }
-  }
   const road = compatChatCallModel.road(lane)
   if (road == null) {
     return { rows: [], source: unread() }
   }
   const pinned = road.pinRows
+  const snapshot = getCached(lane)
+  const state = snapshot == null ? "unread" : catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
+  if (pinned != null && (route.lane(lane)?.pinsUnread ?? false) && (state == "unread" || state == "pins")) {
+    return { rows: pinned(), source: pins() }
+  }
+  if (snapshot == null || state == "unread") {
+    return { rows: [], source: unread() }
+  }
   if (state == "pins") {
     return pinned == null ? { rows: [], source: unread() } : { rows: pinned(), source: pins() }
   }

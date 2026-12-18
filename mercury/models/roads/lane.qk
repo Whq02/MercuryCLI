@@ -18,4 +18,6 @@ type Lane = {
   word?: string,
   outputFromTotal?: bool,
   stable?: bool,
+  listLabel?: string,
+  pinsUnread?: bool,
 }

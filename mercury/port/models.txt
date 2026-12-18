@@ -54,7 +54,7 @@ src/models/roads/cerebras/cerebrasAccounts.ts -> mercury/models/roads/laneList.q
 src/models/roads/cerebras/cerebrasCatalogue.ts -> mercury/models/roads/cerebras/cerebrasCatalogue.qk
 src/models/roads/cohere/cohereAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
 src/models/roads/cohere/cohereCatalogue.ts -> mercury/models/roads/cohere/cohereCatalogue.qk
-src/models/roads/deepseek/deepseekAccounts.ts -> mercury/models/roads/deepseek/deepseekAccounts.qk
+src/models/roads/deepseek/deepseekAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
 src/models/roads/deepseek/deepseekCatalogue.ts -> mercury/models/roads/deepseek/deepseekCatalogue.qk
 src/models/roads/devin/devinCatalogue.ts -> mercury/models/roads/devin/devinCatalogue.qk (NotYet inside)
 src/models/roads/fetchDeadline.ts -> mercury/models/roads/fetchDeadline.qk
@@ -212,3 +212,5 @@ src/models/roads/melious/meliousCallModel.ts -> mercury/models/roads/melious/mel
 src/models/roads/melious/meliousAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/xai/xaiCallModel.ts -> mercury/models/roads/xai/xaiCallModel.qk
 src/models/roads/xai/xaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/deepseek/deepseekCallModel.ts -> mercury/models/roads/deepseek/deepseekCallModel.qk
+src/models/roads/deepseek/deepseekAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
