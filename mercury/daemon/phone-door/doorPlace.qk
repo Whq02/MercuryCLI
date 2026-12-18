@@ -1,0 +1,39 @@
+const DOOR_HOST = "127.0.0.1"
+const PHONE_DOOR_PORT = 4126
+const HELD_UNANSWERED_MS = 1000
+
+type PhoneSettings = { app: string | null, port: int | null }
+
+function phoneSettings(): PhoneSettings uses files, shell {
+  const path = settings.getSettingsFilePathForSource("userSettings")
+  const read = path == null ? null : settings.readSettingsFileUncached(path).settings
+  const phone = wirecore.at(read, "phone")
+  const app = wirecore.at(phone, "app")
+  const port = wirecore.at(phone, "port")
+  return { app: app != null && app.kind == "string" ? app.string : null, port: port != null && port.kind == "int" ? port.int : null }
+}
+
+function selectedPhoneApp(requested: string | null, current: string | null): string | null {
+  if (requested != null) {
+    const trimmed = requested.trim()
+    return trimmed == "" ? null : trimmed
+  }
+  const local = current?.trim() ?? ""
+  return local == "" ? null : local
+}
+
+function doorPortOf(record: record.DoorRecord | null): int {
+  return record?.port ?? PHONE_DOOR_PORT
+}
+
+function listensAt(port: int): bool uses network {
+  try {
+    const probe = network.open(DOOR_HOST, port, HELD_UNANSWERED_MS)
+    network.close(probe)
+    return true
+  } catch (e: network.TimedOut) {
+    return true
+  } catch (e: network.Unreachable) {
+    return false
+  }
+}
