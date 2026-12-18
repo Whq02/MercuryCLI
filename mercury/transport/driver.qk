@@ -111,6 +111,10 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   if (target.wire == "completions" || target.wire == "responses" || target.wire == "anthropic" || target.wire == "ollamachat" || target.wire == "connectwire" || target.wire == "generatecontent" || target.wire == "interactions") {
     wired.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
   }
+  if (target.wire == "completions" || target.wire == "responses" || target.wire == "anthropic" || target.wire == "generatecontent" || target.wire == "interactions") {
+    wired.set("accept-language", "*")
+    wired.set("sec-fetch-mode", "cors")
+  }
   const extraHeaders = request.extraHeaders
   if (extraHeaders != null) {
     for (const name of extraHeaders.keys()) {
@@ -128,12 +132,8 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     case "anthropic":
       wired.set("anthropic-version", VERSION)
       wired.set("anthropic-dangerous-direct-browser-access", "true")
-      wired.set("accept-language", "*")
-      wired.set("sec-fetch-mode", "cors")
       body = permits(target, request.effort) ? anthropic.body(request, road) : null
     case "responses":
-      wired.set("accept-language", "*")
-      wired.set("sec-fetch-mode", "cors")
       openaiClient.headers(road, wired)
       body = responses.encode(request, target.variant, target.family)
     case "completions":
