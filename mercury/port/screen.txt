@@ -763,3 +763,23 @@ src/screen/keys/pendingChordMirror.ts -> mercury/screen/keys/KeybindingProviderS
 src/screen/keys/RouteSurfaceScope.ts -> not needed: React context for the route surface
 src/screen/keys/useEscapeOwned.ts -> mercury/screen/composer/useComposerState.qk (folded: Facts.escapeOwned is an open overlay, the help, history search or the message cursor)
 src/screen/keys/useExitChord.ts -> mercury/screen/composer/composer.qk (folded: interrupt and exit arm useDoublePress for ctrl+c and ctrl+d)
+src/screen/renderer/terminal-session/terminalExperience.ts -> mercury/screen/renderer/terminal-session/terminalExperience.qk
+src/screen/renderer/terminalWrite.ts -> mercury/screen/renderer/terminalWrite.qk
+src/screen/renderer/terminal-session/capabilities.ts -> mercury/screen/renderer/terminal-session/capabilities.qk (hyperlinks and progress reporting; synchronized output is always on, where today's turns it off for terminals it knows don't take it)
+src/screen/renderer/instance/exit.ts -> not needed: a screen's loop ends by returning, and screen.cooked gives the terminal back
+src/screen/renderer/instance/stdin.ts -> not needed: the runtime owns standard input (screen.keys, screen.raw, screen.cooked)
+src/screen/renderer/root/console-read.ts -> not needed: the runtime reads the Windows console itself (screen.keys)
+src/screen/renderer/root/console-size.ts -> not needed: the runtime reports the console's size on all three systems
+src/screen/renderer/root/runTeardown.ts -> mercury/screen/renderer/terminal-session/shutdownRestoration.qk (folded)
+src/screen/renderer/root/terminalModeLedger.ts -> mercury/screen/renderer/terminal-session/shutdownRestoration.qk (folded: every leave gives back every mode ours turns on)
+src/screen/renderer/launcherAltHold.ts -> not needed: ours starts as one program, with no launcher handing it the screen
+src/screen/renderer/recessLayer.ts -> mercury/screen/cockpit/recessBackdrop.qk (folded: the recess pass over what an elevated surface covers)
+src/screen/renderer/root/screen-session.ts -> mercury/chat.qk (folded: suspend and resume around the editor give the screen back and take it again with its modes)
+src/screen/renderer/terminal-session/frameDelivery.ts -> library/compositor.qk (folded: compositor.draw writes the frame)
+src/screen/renderer/terminalOut.ts -> library/compositor.qk (folded)
+src/screen/renderer/terminal-session/terminalFocusStore.ts -> mercury/screen/mouse/pointer.qk (folded: pointer.focused)
+src/screen/renderer/termio/display-types.ts -> library/style.qk (folded: SGR runs are read where text is drawn)
+src/screen/renderer/termio/displayParser.ts -> library/style.qk (folded: SGR runs are read where text is drawn)
+src/screen/renderer/tabstops.ts -> library/wrap.qk (folded: tabs stop every 8 columns)
+src/screen/widgets/useCursorFollow.ts -> mercury/screen/widgets/paneWindow.qk (folded: a pane keeps its cursor row inside the window it draws)
+src/screen/widgets/useFlatList.ts -> mercury/screen/agents/studio/AgentStudio.qk (folded: the studio keeps its own list; the memory centre waits on the user)

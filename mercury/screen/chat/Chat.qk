@@ -25,6 +25,8 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
   }
   const opening = first != "" ? first : sessionStart.takeFirstPrompt() ?? ""
+  terminalExperience.armTitles(terminalExperience.resolveTerminalExperience().terminalTitle.effective)
+  terminalWrite.armTabRing(globalConfig.getGlobalConfig().terminalProgressBarEnabled && capabilities.isProgressReportingAvailable(), terminalWrite.multiplexer())
   if (chat.begin(mouseCapture.isMouseCaptureEnabled(), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())) {
     processState.setIsInteractive(true)
     concurrentSessions.registerSession("interactive")
