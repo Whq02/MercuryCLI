@@ -1068,3 +1068,5 @@ src/screen/select/index.ts -> mercury/screen/select/Select.qk (folded: re-export
 src/screen/chat/computerPilot.ts -> mercury/screen/chat/computerPilot.qk (the pilot's state is door memory driven by the window's tick in place of a class with subscriptions)
 src/screen/chat/useComputerPilot.ts -> mercury/screen/chat/useComputerPilot.qk (a settings change is seen on the tick, where today's subscribes to the change detector)
 src/screen/app-state/vitalsBus.ts -> mercury/screen/app-state/vitalsBus.qk (refreshed by one job: every 15 s, or half a second after a poke; the compact work count reads its sessions glance)
+src/screen/copyedit/CopyeditPanel.tsx -> mercury/screen/copyedit/CopyeditPanel.qk (a settings popup with its own frame; its download runs in a job of its own, esc stops it; /copyedit opens it with CopyeditPanel.open)
+src/screen/model-picker/ModelPicker.tsx -> mercury/screen/model-picker/ModelPicker.qk (meta+p's picker, a modal over the composer; the choice goes through /model's select with its transition card)
