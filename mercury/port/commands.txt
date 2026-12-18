@@ -171,3 +171,5 @@ src/commands/mcp/addAction.ts -> mercury/commands/mcp/addCommand.qk (folded)
 src/commands/mcp/redactHeaders.ts -> mercury/commands/mcp/redactHeaders.qk
 src/commands/verbs/agents.ts -> mercury/commands/verbs/agents.qk
 src/commands/verbs/lspVerb.ts -> mercury/commands/verbs/lspVerb.qk (the install command's output is shown as it runs; it reads no keys from the terminal)
+src/commands/verbs/editorBridge.ts -> mercury/commands/verbs/editorBridge.qk (no mercury-vscode.vsix is carried yet, so install says it is not found)
+src/commands/verbs/editorExtensionPackage.ts -> mercury/commands/verbs/editorExtensionPackage.qk

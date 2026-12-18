@@ -1,0 +1,92 @@
+const BRIDGE: subcommands.Sub = { name: "bridge", args: "<action>", words: "Install, check or remove the VS Code extension: install | status | uninstall", options: [], run: bridgeAction }
+
+function bridgeAction(operands: string[], _given: Map<string, string[]>): int uses files, shell, screen {
+  return editorBridgeMain(operands[0])
+}
+
+function run(words: string[], limitMs: int): shell.TimedOutput | null uses files, shell {
+  const ran = shell.run(spawnPlan.commandLineOf(words), { timeout: limitMs }) catch {
+    return null
+  }
+  return { code: ran.code, stdout: ran.stdout, stderr: ran.stderr, timedOut: ran.timedOut }
+}
+
+function findEditorCli(): string | null uses files, shell {
+  for (const candidate of vendors.editorCliCandidates().candidates) {
+    const ran = run([candidate, "--version"], 10000)
+    if (ran != null && !ran.timedOut && ran.code == 0) {
+      return candidate
+    }
+  }
+  return null
+}
+
+function failure(ran: shell.TimedOutput | null, cli: string): string {
+  if (ran == null) {
+    return `spawn ${cli} ENOENT`
+  }
+  if (ran.timedOut) {
+    return `spawnSync ${cli} ETIMEDOUT`
+  }
+  const tail = ran.stderr.trim()
+  return `Command failed: ${cli}${tail == "" ? "" : `\n${tail}`}`
+}
+
+function editorBridgeMain(action: string): int uses files, shell, screen {
+  if (!["install", "status", "uninstall"].includes(action)) {
+    screen.error(`editor: unknown action '${action}' \u{2014} install | status | uninstall`)
+    return 2
+  }
+  const roster = vendors.EDITOR_CLIS.join(" \u{b7} ")
+  const cli = findEditorCli()
+  const vsix = editorExtensionPackage.locateBridgeVsix()
+  const id = editorExtensionPackage.MERCURY_IDE_EXTENSION_ID
+  if (action == "status") {
+    screen.print(`vsix: ${vsix ?? "NOT FOUND"}`)
+    if (cli == null) {
+      screen.print(`editor CLI: not found \u{2014} no VS Code-family CLI on PATH (${roster})`)
+      screen.print("manual install: VS Code \u{2192} Extensions \u{2192} \"...\" menu \u{2192} Install from VSIX \u{2192} pick the VSIX")
+      return 0
+    }
+    const ran = run([cli, "--list-extensions", "--show-versions"], 20000)
+    if (ran == null || ran.timedOut || ran.code != 0) {
+      screen.error(`editor: ${cli} failed: ${failure(ran, cli)}`)
+      return 1
+    }
+    const line = ran.stdout.split("\n").find(each => each.toLowerCase().startsWith(id))
+    screen.print(`editor CLI: ${cli}`)
+    screen.print(line != null ? `installed: ${line.trim()}` : "installed: no")
+    return 0
+  }
+  if (action == "install") {
+    if (vsix == null) {
+      screen.error("editor: mercury-vscode.vsix not found")
+      return 1
+    }
+    if (cli == null) {
+      screen.error(`editor: nothing installed \u{2014} no VS Code-family CLI is available (${roster}). Manual install:`)
+      screen.error("  1. Open VS Code \u{2192} Extensions panel")
+      screen.error("  2. \u{201c}\u{2026}\u{201d} menu \u{2192} Install from VSIX\u{2026}")
+      screen.error(`  3. Pick: ${vsix}`)
+      return 1
+    }
+    const code = spawnPlan.runShown({ line: spawnPlan.commandLineOf([cli, "--install-extension", vsix, "--force"]), refused: "", missing: "" })
+    if (code != 0) {
+      screen.error(`editor: install failed: Command failed: ${cli} --install-extension ${vsix} --force`)
+      return 1
+    }
+    screen.print(`installed ${id} from ${vsix} via ${cli} \u{2014} reload the editor window to activate it`)
+    return 0
+  }
+  if (cli == null) {
+    screen.error(`editor: nothing uninstalled \u{2014} no VS Code-family CLI is available (${roster}). Manual uninstall: VS Code \u{2192} Extensions \u{2192} Mercury \u{2192} Uninstall.`)
+    return 1
+  }
+  const code = spawnPlan.runShown({ line: spawnPlan.commandLineOf([cli, "--uninstall-extension", id]), refused: "", missing: "" })
+  if (code != 0) {
+    screen.error(`editor: uninstall failed (was it installed?): Command failed: ${cli} --uninstall-extension ${id}`)
+    return 1
+  }
+  screen.print(`uninstalled ${id} via ${cli}`)
+  return 0
+}

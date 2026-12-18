@@ -14,7 +14,7 @@ function spawnPlanOf(argv: string[]): SpawnPlan uses files, shell {
   }
   const words = [resolved].concat(argv.slice(1))
   if (world.platform != "windows") {
-    return { line: shellQuote.quote(words), refused: "", missing: "" }
+    return { line: commandLineOf(words), refused: "", missing: "" }
   }
   let unsafe: string | null = null
   for (const word of words) {
@@ -27,6 +27,10 @@ function spawnPlanOf(argv: string[]): SpawnPlan uses files, shell {
     return { line: "", refused: `${resolved} is a batch file and the word ${json.stringify(unsafe ?? resolved)} carries a character cmd.exe would rewrite (a quote, a line break, or a percent pattern it could expand) \u{2014} run the command by hand`, missing: "" }
   }
   return { line, refused: "", missing: "" }
+}
+
+function commandLineOf(words: string[]): string uses files {
+  return files.system() == "windows" ? windowsBatchLine.windowsBatchTail(words) ?? words.join(" ") : shellQuote.quote(words)
 }
 
 function runShown(plan: SpawnPlan): int | null uses screen, shell {

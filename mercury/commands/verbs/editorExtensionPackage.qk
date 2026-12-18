@@ -1,0 +1,51 @@
+const MERCURY_IDE_EXTENSION_ID = "mercury.mercury-vscode"
+
+const BRIDGE_VSIX_NAME = "mercury-vscode.vsix"
+
+const EDITOR_EXTENSION_HOMES: string[][] = [["VS Code", ".vscode"], ["VS Code Insiders", ".vscode-insiders"], ["Cursor", ".cursor"], ["VSCodium", ".vscode-oss"], ["Windsurf", ".windsurf"]]
+
+type InstalledEditorExtension = { editor: string, version: string, dir: string }
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function locateBridgeVsix(): string | null uses files, shell {
+  const style = filesPath.style()
+  const candidates = [paths.join(style, paths.dirname(style, shell.program()), BRIDGE_VSIX_NAME), paths.join(style, paths.join(style, filesCwd.getOriginalCwd(), "dist"), BRIDGE_VSIX_NAME)]
+  for (const candidate of candidates) {
+    if (exists(candidate)) {
+      return candidate
+    }
+  }
+  return null
+}
+
+function installedEditorExtensions(): InstalledEditorExtension[] uses files, shell {
+  const style = filesPath.style()
+  const home = filesPath.homedir()
+  const prefix = `${MERCURY_IDE_EXTENSION_ID}-`
+  let out: InstalledEditorExtension[] = []
+  for (const row of EDITOR_EXTENSION_HOMES) {
+    const extensionsDir = paths.join(style, paths.join(style, home, row[1]), "extensions")
+    let names: string[] = []
+    try {
+      for (const entry of files.list(extensionsDir)) {
+        names.push(entry.name)
+      }
+    } catch {
+      continue
+    }
+    const matches = names.filter(name => name.toLowerCase().startsWith(prefix)).sorted((a, b) => readRichFormats.numericCompare(a, b))
+    const newest = matches.at(-1)
+    if (newest != null) {
+      out.push({ editor: row[0], version: newest.slice(prefix.length), dir: paths.join(style, extensionsDir, newest) })
+    }
+  }
+  return out
+}

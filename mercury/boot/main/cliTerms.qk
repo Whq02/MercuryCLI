@@ -1,7 +1,7 @@
 const COMMANDS: commandLine.Term[] = [
   { term: "acp", words: "Serve an editor over the Agent Client Protocol on stdio" },
   { term: "auth", words: "Manage authentication", waits: "commands/verbs (auth)" },
-  { term: "bridge <action>", words: "Install, check or remove the VS Code extension: install | status | uninstall", waits: "commands/verbs (bridge)" },
+  { term: "bridge <action>", words: "Install, check or remove the VS Code extension: install | status | uninstall", page: bridgePage },
   { term: "cloud [subcommand]", words: "Run a command or an agent on a Linux computer you rent or own: mode | ci | agent | ls | logs | attach | down", waits: "commands/cloud" },
   { term: "daemon [subcommand]", words: "The background process that hosts your sessions and runs scheduled jobs (the daemon): run | status | stop | restart" },
   { term: "extension-api [options]", words: "JSON operations for external programs", waits: "integrations/extensions" },
@@ -47,4 +47,8 @@ function rosterPage(): commandLine.Page {
 
 function lspPage(): commandLine.Page {
   return subcommands.groupPage(lspVerb.GROUP)
+}
+
+function bridgePage(): commandLine.Page {
+  return subcommands.alonePage(editorBridge.BRIDGE)
 }
