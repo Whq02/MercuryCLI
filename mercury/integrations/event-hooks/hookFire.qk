@@ -155,8 +155,11 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
       const run: runnerRegistry.ModelHookRun = { text: match.entry.question ?? "", name, event, payloadJson: prepared.payloadJson, answerSchema: contract.hookAnswerJsonSchema(event), model: match.entry.model, timeoutMs, seat: prepared.options.scope.crewmateId }
       const end = questionRunner.runQuestionHook(run)
       done = outcomeOf(match, hookId, name, event, end.durationMs, modelEndToState(event, name, end, timeoutMs, blocks), blocks)
-    } else if (kind != "run") {
-      done = outcomeOf(match, hookId, name, event, 0, hookAnswer.failedState(failedLine("spawn", 1, `${kind} hooks are not built yet \u{2014} waits for integrations/event-hook-runners/${kind}Runner`, name, event, blocks)), blocks)
+    } else if (kind == "crewmate") {
+      const timeoutMs = clockOf(match.entry, prepared.options.budgetMs)
+      const run: runnerRegistry.ModelHookRun = { text: match.entry.crewmate ?? "", name, event, payloadJson: prepared.payloadJson, answerSchema: contract.hookAnswerJsonSchema(event), model: match.entry.model, timeoutMs, seat: prepared.options.scope.crewmateId }
+      const end = crewmateRunner.runCrewmateHook(run)
+      done = outcomeOf(match, hookId, name, event, end.durationMs, modelEndToState(event, name, end, timeoutMs, blocks), blocks)
     } else {
       const run: commandRunner.CommandHookRun = { command: match.entry.run ?? "", shell: match.entry.shell ?? "bash", name, event, index, payloadJson: prepared.payloadJson, timeoutMs: clockOf(match.entry, prepared.options.budgetMs), source: match.source, cwd: prepared.options.scope.cwd }
       if (match.entry.background || match.entry.wake) {
