@@ -1,0 +1,203 @@
+type WindowsRawRow = { pid: int, ppid: int, exe: string | null, args: string[] | null, startedAtMs: int | null, startToken: string | null, user: string | null, sessionId: int | null, consoleAttached: bool | null, sessionConnected: bool | null }
+
+type WindowsRows = { rows: WindowsRawRow[] }
+
+type WindowsFault = { error: string | null }
+
+type WindowsFirst = { row: WindowsRawRow | null, user: string | null }
+
+type WindowsReceipt = { sent: bool, reason: string }
+
+type WindowsHost = { child: int, pending: string }
+
+type WindowsSignal = { sent: bool, reason: string | null }
+
+failure HostFailed { why: string }
+
+function windowsObservation(raw: WindowsRawRow): processSweep.ProcessSweepObservation {
+  const console = raw.consoleAttached == true ? "attached" : raw.consoleAttached == false ? "absent" : "unknown"
+  const terminalAlive: processSweep.ProcessSweepRead = raw.consoleAttached == true ? true : raw.consoleAttached == false ? (raw.sessionId == null ? null : false) : raw.sessionConnected == true ? true : null
+  return {
+    process: { pid: raw.pid, ppid: raw.ppid, exe: raw.exe ?? "", args: raw.args ?? [], startedAtMs: raw.startedAtMs ?? 0, user: raw.user ?? "", terminal: raw.sessionId == null ? null : `session ${raw.sessionId} \u{b7} console ${console}` },
+    startToken: raw.startToken,
+    state: "running",
+    terminalAlive,
+  }
+}
+
+function windowsIdentityMatches(expected: processSweep.ProcessSweepEntry, fresh: processSweep.ProcessSweepObservation): bool {
+  return expected.process.pid == fresh.process.pid &&
+    expected.startToken != null && expected.startToken == fresh.startToken &&
+    expected.process.startedAtMs > 0 && expected.process.startedAtMs == fresh.process.startedAtMs &&
+    expected.process.exe != "" && expected.process.exe.toLowerCase() == fresh.process.exe.toLowerCase() &&
+    expected.process.user != "" && expected.process.user == fresh.process.user
+}
+
+function windowsSignalRefusal(expected: processSweep.ProcessSweepEntry, fresh: processSweep.ProcessSweepObservation, currentUser: string): string | null {
+  if (currentUser == "" || fresh.process.user != currentUser) {
+    return "The process belongs to another user or its owner could not be read (not-ours)"
+  }
+  if (!windowsIdentityMatches(expected, fresh)) {
+    return "The process identity (pid, birth, executable, user) is incomplete or no longer matches"
+  }
+  if (fresh.terminalAlive == true) {
+    return `A console or connected interactive session is live (${fresh.process.terminal ?? "session unknown"})`
+  }
+  if (fresh.terminalAlive == null) {
+    return `Terminal liveness is unknown (${fresh.process.terminal ?? "session unknown"})`
+  }
+  return null
+}
+
+function openHost(): WindowsHost uses files, shell fails HostFailed {
+  if (files.system() != "windows") {
+    fail HostFailed { why: "The Windows process reader requires Windows" }
+  }
+  const dir = processSweepRun.processRecordsDir(settings.home() ?? "")
+  const script = `${dir}/sweep-host.ps1`
+  try {
+    files.mkdir(dir)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  files.write(script, processSweepWindowsHost.processSweepWindowsHost()) catch {
+    e => fail HostFailed { why: `The Windows process reader could not be written (${e.path})` }
+  }
+  const child = shell.start(`"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${script}"`) catch {
+    _ => fail HostFailed { why: "The Windows process reader could not be started" }
+  }
+  return { child, pending: "" }
+}
+
+function ask(mut host: WindowsHost, request: json.Value, timeoutMs: int): string uses shell, clock fails HostFailed {
+  shell.write(host.child, `${wirebase64.encode(json.stringify(request).bytes())}\n`) catch {
+    _ => fail HostFailed { why: "The Windows process reader closed without a response" }
+  }
+  const until = clock.now() + timeoutMs
+  let stderr = ""
+  while (!host.pending.includes("\n")) {
+    const left = until - clock.now()
+    if (left <= 0) {
+      shell.stop(host.child)
+      fail HostFailed { why: "The Windows process reader did not answer within its budget and was ended" }
+    }
+    const seen = shell.read(host.child, left) catch {
+      shell.TimedOut => continue
+      _ => fail HostFailed { why: stderr != "" ? stderr : "The Windows process reader closed without a response" }
+    }
+    if (seen.stdout == "" && seen.stderr == "" && seen.code >= 0) {
+      fail HostFailed { why: stderr != "" ? stderr : "The Windows process reader closed without a response" }
+    }
+    host.pending += seen.stdout
+    stderr = `${stderr}${seen.stderr}`.slice(-8192)
+  }
+  const at = host.pending.indexOf("\n")
+  const line = host.pending.slice(0, at).trim()
+  host.pending = host.pending.slice(at + 1)
+  const fault = json.parse<WindowsFault>(line) catch {
+    fail HostFailed { why: "Malformed Windows process response" }
+  }
+  if (fault.error != null) {
+    fail HostFailed { why: fault.error }
+  }
+  return line
+}
+
+function close(host: WindowsHost) uses shell {
+  const done = shell.wait(host.child, 3000)
+  if (done == null) {
+    shell.stop(host.child)
+  }
+}
+
+function resolvedObservation(raw: WindowsRawRow): processSweep.ProcessSweepObservation uses files {
+  const exe = raw.exe
+  if (exe == null) {
+    return windowsObservation(raw)
+  }
+  return windowsObservation({ ...raw, exe: processSweep.resolvePath(exe) ?? exe })
+}
+
+function request(fields: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: fields }
+}
+
+function collectWindowsProcesses(recordedPids: int[]): processSweep.ProcessSweepTable uses files, shell, clock {
+  let pids: json.Value[] = [{ kind: "int", int: shell.self() }]
+  for (const pid of recordedPids) {
+    if (pid > 0 && pid != shell.self()) {
+      pids.push({ kind: "int", int: pid })
+    }
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", { kind: "string", string: "table" })
+  fields.set("pids", { kind: "list", list: pids })
+  try {
+    let host = openHost()
+    const line = ask(host, request(fields), 60000) catch {
+      e => {
+        close(host)
+        fail e
+      }
+    }
+    close(host)
+    const rows = json.parse<WindowsRows>(line) catch {
+      return { observations: [], complete: false, error: "Malformed Windows process response" }
+    }
+    return { observations: rows.rows.map(raw => resolvedObservation(raw)), complete: true }
+  } catch (e: HostFailed) {
+    return { observations: [], complete: false, error: e.why }
+  }
+}
+
+function signalAsked(mut host: WindowsHost, expected: processSweep.ProcessSweepEntry, force: bool): WindowsSignal uses files, shell, clock fails HostFailed {
+  let first: Map<string, json.Value> = new Map()
+  first.set("op", { kind: "string", string: "signal" })
+  first.set("pid", { kind: "int", int: expected.process.pid })
+  first.set("force", { kind: "bool", bool: force })
+  const answer = json.parse<WindowsFirst>(ask(host, request(first), 30000)) catch {
+    fail HostFailed { why: "Malformed Windows process response" }
+  }
+  const row = answer.row
+  if (row == null) {
+    return { sent: false, reason: "The process has already exited" }
+  }
+  const refusal = windowsSignalRefusal(expected, resolvedObservation(row), answer.user ?? "")
+  let decision: Map<string, json.Value> = new Map()
+  if (refusal != null) {
+    decision.set("go", { kind: "bool", bool: false })
+    shell.write(host.child, `${wirebase64.encode(json.stringify(request(decision)).bytes())}\n`) catch { }
+    return { sent: false, reason: refusal }
+  }
+  decision.set("go", { kind: "bool", bool: true })
+  const line = ask(host, request(decision), 20000) catch {
+    e => return { sent: false, reason: `The stop gave no receipt (${e.why}); its outcome is unknown, so re-read the process before deciding` }
+  }
+  const receipt = json.parse<WindowsReceipt>(line) catch {
+    fail HostFailed { why: "Malformed Windows process response" }
+  }
+  return { sent: receipt.sent, reason: receipt.reason == "" ? null : receipt.reason }
+}
+
+function signalWindowsProcess(expected: processSweep.ProcessSweepEntry, force: bool): WindowsSignal uses files, shell, clock {
+  const target = expected.process
+  if (target.pid <= 0 || target.pid == shell.self()) {
+    return { sent: false, reason: "Invalid target or the current process" }
+  }
+  const ownerPid = parseInt(shell.env("MERCURY_DAEMON_OWNER_PID") ?? "")
+  if (ownerPid != null && ownerPid > 0 && target.pid == ownerPid) {
+    return { sent: false, reason: "The target is the owner of the process asking for the stop" }
+  }
+  try {
+    let host = openHost()
+    const outcome = signalAsked(host, expected, force) catch {
+      e => {
+        close(host)
+        fail e
+      }
+    }
+    close(host)
+    return outcome
+  } catch (e: HostFailed) {
+    return { sent: false, reason: e.why }
+  }
+}

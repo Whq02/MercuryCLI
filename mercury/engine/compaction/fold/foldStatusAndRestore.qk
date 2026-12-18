@@ -1,19 +1,26 @@
-function progress(seat: string, event: foldStatus.FoldProgressEvent) {
+function progress(seat: string, event: foldStatus.FoldProgressEvent) uses clock {
+  progressAt(seat, event, clock.now())
+}
+
+function progressAt(seat: string, event: foldStatus.FoldProgressEvent, now: int) {
   if (seat == "") {
     chat.foldEvent(event)
+    runnerRows.foldProgressed(event, now)
   }
 }
 
 function began(seat: string, trigger: foldStatus.FoldTrigger, now: int) {
   if (seat == "") {
     chat.foldBegan(trigger, now)
+    runnerRows.foldBegan(trigger, now)
   }
 }
 
-function ended(seat: string, exit: foldStatus.FoldExit, now: int, reason: string) {
+function ended(seat: string, exit: foldStatus.FoldExit, now: int, reason: string, tokensBefore: int | null) {
   foldBound.dispose(seat)
   if (seat == "") {
     chat.foldEnded(exit, now, reason)
+    runnerRows.foldEnded(exit, now, reason, tokensBefore)
   }
 }
 
@@ -25,5 +32,5 @@ function notifyFoldError(message: string) uses screen {
 
 function heard(seat: string, now: int, batch: dialog.Event[]) {
   foldBound.content(seat, now, foldBound.heard(batch))
-  progress(seat, { kind: "summary_progress", chars: foldBound.chars(seat) })
+  progressAt(seat, { kind: "summary_progress", chars: foldBound.chars(seat) }, now)
 }

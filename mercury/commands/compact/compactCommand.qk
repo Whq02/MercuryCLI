@@ -79,18 +79,18 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     zone: localtime.load()
   }) catch (e: foldLimits.Failed) {
     const line = failureLine(e)
-    foldStatusAndRestore.ended("", e.cause == "abort" ? "cancelled" : "failed", clock.now(), line)
+    foldStatusAndRestore.ended("", e.cause == "abort" ? "cancelled" : "failed", clock.now(), line, null)
     chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
     return refused(chatting, line)
   }
   const now = clock.now()
   if (!foldResult.folded(chatting.kept, now, result)) {
-    foldStatusAndRestore.ended("", "failed", now, "the record could not be written")
+    foldStatusAndRestore.ended("", "failed", now, "the record could not be written", null)
     chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), now)
     return refused(chatting, "Error during compaction: the record could not be written")
   }
   foldWarningSuppression.suppressFoldWarning()
-  foldStatusAndRestore.ended("", "landed", clock.now(), "")
+  foldStatusAndRestore.ended("", "landed", clock.now(), "", result.preFoldTokenCount)
   chat.renewed(transcriptReader.past(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
   return processSlashCommand.closed("compact", args, manualFoldDisplayText(max(0, result.handedIn - result.ledger.keptRecordIds.length), result.preFoldTokenCount, result.facts.after, result.ledger.keptRecordIds.length), "user", false, chatting)
 }

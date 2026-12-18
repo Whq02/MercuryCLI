@@ -1,0 +1,43 @@
+let failedTold: string[] = []
+let skippedTold: string[] = []
+
+door function freshFailed(name: string): bool {
+  if (failedTold.includes(name)) {
+    return false
+  }
+  failedTold.push(name)
+  return true
+}
+
+door function freshSkipped(name: string): bool {
+  if (skippedTold.includes(name)) {
+    return false
+  }
+  skippedTold.push(name)
+  return true
+}
+
+function tellFailedMcpServers(wire: bool) uses files, shell, screen, clock {
+  for (const server of mcpUtils.mcpServersFailed(mcpClient.connections())) {
+    if (!freshFailed(server.name)) {
+      continue
+    }
+    const words = mcpUtils.mcpServerFailedWords(server.name, server.reason)
+    runnerRows.noticed("warning", words, vocabulary.MCP_SERVER_FAILED_CODE, clock.now())
+    if (!wire) {
+      warnAtBoot.warn(words)
+    }
+  }
+}
+
+function tellSkippedProjectMcpServers(wire: bool) uses files, shell, screen, clock {
+  for (const skipped of serverConfigs.mcpServersSkippedForApprovalLines()) {
+    if (!freshSkipped(skipped.name)) {
+      continue
+    }
+    runnerRows.noticed("warning", skipped.line, vocabulary.MCP_SERVER_SKIPPED_CODE, clock.now())
+    if (!wire) {
+      warnAtBoot.warn(skipped.line)
+    }
+  }
+}

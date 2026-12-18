@@ -1,7 +1,252 @@
+type ProcessSweepClass = "running" | "stale" | "cannot-end" | "not-ours"
+
+type ProcessSweepRead = bool | null
+
+type ProcessSweepKind = "window" | "daemon" | "runner" | "command" | "unknown"
+
+type ProcessSweepRow = { pid: int, ppid: int, exe: string, args: string[], startedAtMs: int, user: string, terminal: string | null }
+
+type ProcessSweepObservation = { process: ProcessSweepRow, startToken: string | null, state: string, terminalAlive: ProcessSweepRead }
+
+type ProcessSweepTable = { observations: ProcessSweepObservation[], complete: bool, error?: string }
+
+type ProcessSweepLiveness = { terminal: ProcessSweepRead, registration: ProcessSweepRead, owner: ProcessSweepRead, session: ProcessSweepRead, work: ProcessSweepRead, schedules: ProcessSweepRead, persistence: ProcessSweepRead }
+
+type ProcessSweepClosure = "terminal-gone" | "session-ended" | "owner-gone"
+
+type ProcessSweepFacts = {
+  process: ProcessSweepRow,
+  platform: string,
+  kind: ProcessSweepKind,
+  startToken: string | null,
+  registrationId: string | null,
+  ownership: ProcessSweepRead,
+  sameUser: ProcessSweepRead,
+  sameHome: ProcessSweepRead,
+  sameBuild: ProcessSweepRead,
+  bundleDir: string | null,
+  self: ProcessSweepRead,
+  state: string,
+  liveness: ProcessSweepLiveness,
+  closed: ProcessSweepClosure | null,
+  graceElapsed: ProcessSweepRead
+}
+
+type ProcessSweepEntry = { process: ProcessSweepRow, platform: string, kind: ProcessSweepKind, startToken: string | null, registrationId: string | null, classification: ProcessSweepClass, reason: string, state: string }
+
+type ProcessSweepCounts = { running: int, stale: int, cannotEnd: int, notOurs: int }
+
+type ProcessSweepDaemonRecord = { pid: int, startToken: string | null, startInstant: string | null, ownerPid: int | null, ownerKnown: bool, persist: bool | null, startedAt: int }
+
+type ProcessSweepSeatHolder = { stamp: string, terminalPid: int | null }
+
+type ProcessSweepRunnerRecord = { pid: int | null, procStart: string | null, endedAt: int | null, stoppedAt: int | null, parkedAt: int | null, seatHolders: ProcessSweepSeatHolder[], schedules: int, activity: string | null, warm: bool }
+
+type ProcessSweepDaemonAnswer = { pid: int, ownerPid: int | null, live: int, liveSessions: int, persist: bool | null, runners: ProcessSweepRunnerRecord[] | null }
+
+type ProcessSweepRegistration = { id: string, pid: int, startToken: string | null, configHome: string, daemonDir: string, terminal: string | null, bornAt: int, heartbeatAt: int, bundle: string | null }
+
+type ProcessSweepPlane = { daemonDir: string, daemon: ProcessSweepDaemonRecord | null, daemonReadable: bool, answer: ProcessSweepDaemonAnswer | null, runners: ProcessSweepRunnerRecord[] | null }
+
+type ProcessSweepRecords = {
+  nowMs: int,
+  platform: string,
+  selfPid: int,
+  user: string,
+  configHome: string,
+  drainMs: int,
+  heartbeatAllowanceMs: int,
+  planes: ProcessSweepPlane[],
+  registrations: ProcessSweepRegistration[] | null,
+  memory: Map<string, int> | null,
+  bundle: string | null
+}
+
+type ProcessSweepEnding = { entry: ProcessSweepEntry, outcome: "ended" | "survived" | "refused", road: "daemon" | "signal" | "none", reason: string, at: int }
+
+type ProcessSweepCensus = { readAt: int, platform: string, complete: bool, error?: string, entries: ProcessSweepEntry[], memory: Map<string, int>, endings: ProcessSweepEnding[] }
+
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 const YEAR = regex.compile("^\\d{4}$", "")
 const CLOCK_TIME = regex.compile("^\\d{1,2}:\\d{2}:\\d{2}$", "")
 const DAY = regex.compile("^\\d{1,2}$", "")
+const KERNEL_WAIT = regex.compile("^[UD]", "")
+const LIVENESS_NAMES = ["terminal", "registration", "owner", "session", "work", "schedules", "persistence"]
+
+const PROCESS_SWEEP_ROW = "Mercury processes"
+const PROCESS_SWEEP_ACTION = "Review stale processes"
+const PROCESS_SWEEP_UNKILLABLE = "cannot end \u{2014} needs a reboot"
+
+function sweepPlatform(): string uses files {
+  const system = files.system()
+  return system == "macos" ? "darwin" : system == "windows" ? "win32" : system
+}
+
+function countsWords(counts: ProcessSweepCounts): string {
+  return `${counts.running} running \u{b7} ${counts.stale} stale \u{b7} ${counts.cannotEnd} cannot end \u{b7} ${counts.notOurs} not ours`
+}
+
+function confirmWords(stale: int): string {
+  return `End these ${stale} stale processes?`
+}
+
+function resultWords(ended: int, survived: int, running: int): string {
+  return `Ended ${ended} stale processes; ${survived} could not be ended; ${running} left running`
+}
+
+function hasSweepBirthIdentity(process: ProcessSweepRow, startToken: string | null): bool {
+  return startToken != null && startToken.trim() != "" && process.pid > 1 && process.startedAtMs > 0 && process.exe.trim() != "" && process.user.trim() != ""
+}
+
+function livenessRead(liveness: ProcessSweepLiveness, name: string): ProcessSweepRead {
+  return name == "terminal" ? liveness.terminal : name == "registration" ? liveness.registration : name == "owner" ? liveness.owner : name == "session" ? liveness.session : name == "work" ? liveness.work : name == "schedules" ? liveness.schedules : liveness.persistence
+}
+
+function classifyMercuryProcess(facts: ProcessSweepFacts): ProcessSweepEntry {
+  const kernelWait = regex.test(KERNEL_WAIT, facts.state)
+  const entry = (classification: ProcessSweepClass, reason: string): ProcessSweepEntry => ({
+    process: facts.process,
+    platform: facts.platform,
+    kind: facts.kind,
+    startToken: facts.startToken,
+    registrationId: facts.registrationId,
+    classification,
+    reason: classification == "cannot-end" && kernelWait ? `${reason} \u{b7} in an uninterruptible kernel wait now (state ${facts.state[0]})` : reason,
+    state: facts.state,
+  })
+  if (facts.sameUser == false) {
+    return entry("not-ours", "another user owns this process")
+  }
+  if (facts.ownership == false) {
+    return entry("not-ours", "not a Mercury executable and bundle")
+  }
+  if (facts.self == true) {
+    return entry("running", "this Mercury is reading the processes")
+  }
+  if (facts.sameBuild == false) {
+    return entry("not-ours", `another Mercury build${facts.bundleDir != null && facts.bundleDir != "" ? ` at ${facts.bundleDir}` : ""}; left alone`)
+  }
+  const live = LIVENESS_NAMES.filter(name => livenessRead(facts.liveness, name) == true)
+  if (live.length > 0) {
+    return entry("running", `in use: ${live.join(", ")}`)
+  }
+  if (facts.ownership == true && facts.sameHome == false) {
+    return entry("running", "another config home; left alone")
+  }
+  if (facts.self != false) {
+    return entry("cannot-end", "cannot establish whether this is the reading process")
+  }
+  if (facts.sameUser != true) {
+    return entry("cannot-end", "cannot establish which user owns this process")
+  }
+  if (facts.ownership != true) {
+    return entry("cannot-end", "cannot establish Mercury executable and bundle identity")
+  }
+  if (facts.sameHome != true) {
+    return entry("cannot-end", "cannot establish this process's config home")
+  }
+  if (!hasSweepBirthIdentity(facts.process, facts.startToken)) {
+    return entry("cannot-end", "cannot establish this process's birth identity")
+  }
+  const unknown = LIVENESS_NAMES.filter(name => livenessRead(facts.liveness, name) != false)
+  if (unknown.length > 0) {
+    return entry("cannot-end", `liveness could not be read: ${unknown.join(", ")}`)
+  }
+  if (facts.kind == "window" && (facts.registrationId == null || facts.registrationId.trim() == "")) {
+    return entry("cannot-end", "no cockpit registration proves this window is unused")
+  }
+  const expected = facts.kind == "window" ? "terminal-gone" : facts.kind == "runner" ? "session-ended" : facts.kind == "daemon" ? "owner-gone" : ""
+  if (expected == "" || facts.closed != expected) {
+    return entry("cannot-end", "no Mercury closure record proves this process is unused")
+  }
+  if (facts.graceElapsed == false) {
+    return entry("running", "waiting for the recorded closure allowance")
+  }
+  if (facts.graceElapsed != true) {
+    return entry("cannot-end", "the closure allowance could not be read")
+  }
+  const reason = facts.closed == "terminal-gone"
+    ? "the registered window's heartbeat expired past the allowance and its terminal is gone"
+    : facts.closed == "session-ended"
+      ? "the recorded session ended and no live seat or work holds its runner"
+      : "the recorded owner is gone, the drain allowance elapsed and nobody uses the daemon"
+  return entry("stale", reason)
+}
+
+function sameSweepIdentity(left: ProcessSweepEntry, right: ProcessSweepEntry): bool {
+  return hasSweepBirthIdentity(left.process, left.startToken) && hasSweepBirthIdentity(right.process, right.startToken) &&
+    left.startToken == right.startToken &&
+    left.registrationId == right.registrationId &&
+    (left.kind != "window" || (left.registrationId != null && left.registrationId.trim() != "")) &&
+    left.kind == right.kind && left.platform == right.platform &&
+    left.process.pid > 1 && left.process.pid == right.process.pid &&
+    left.process.exe != "" && left.process.exe == right.process.exe &&
+    left.process.startedAtMs > 0 && left.process.startedAtMs == right.process.startedAtMs &&
+    left.process.user != "" && left.process.user == right.process.user
+}
+
+function processSweepCounts(entries: ProcessSweepEntry[]): ProcessSweepCounts {
+  let counts: ProcessSweepCounts = { running: 0, stale: 0, cannotEnd: 0, notOurs: 0 }
+  for (const entry of entries) {
+    if (entry.classification == "running") {
+      counts.running += 1
+    } else if (entry.classification == "stale") {
+      counts.stale += 1
+    } else if (entry.classification == "cannot-end") {
+      counts.cannotEnd += 1
+    } else {
+      counts.notOurs += 1
+    }
+  }
+  return counts
+}
+
+function processSweepLine(entry: ProcessSweepEntry, nowMs: int): string {
+  const seconds = max(0, (nowMs - entry.process.startedAtMs) / 1000)
+  const age = entry.process.startedAtMs <= 0 ? "age unknown" : seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${seconds / 60}m` : seconds < 86400 ? `${seconds / 3600}h` : `${seconds / 86400}d`
+  return `pid ${entry.process.pid} \u{b7} ${entry.process.terminal ?? "no terminal"} \u{b7} ${age} \u{b7} ${entry.reason}`
+}
+
+function baseName(path: string): string {
+  const trimmed = path.trim()
+  return trimmed.slice(max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1)
+}
+
+function mercuryExecutables(): string[] {
+  const name = product.binaryName()
+  return [name, `${name}.exe`]
+}
+
+function isMercuryExecutableName(exe: string): bool {
+  return mercuryExecutables().includes(baseName(exe).toLowerCase())
+}
+
+function processNamesMercury(args: string[]): bool {
+  const name = product.binaryName()
+  return args.some(arg => [name, `${name}.exe`, `${name}.cmd`].includes(baseName(arg).toLowerCase()))
+}
+
+function bundleArgOf(args: string[]): string | null {
+  const found = args.find(arg => isMercuryExecutableName(arg))
+  return found == null ? null : found.trim()
+}
+
+function sameBundlePath(left: string, right: string, platform: string): bool {
+  const fold = (path: string): string => {
+    const unified = path.replaceAll("\\", "/")
+    return platform == "win32" ? unified.toLowerCase() : unified
+  }
+  return fold(left) == fold(right)
+}
+
+function bundleDirOf(bundle: string): string {
+  const cut = max(bundle.lastIndexOf("/"), bundle.lastIndexOf("\\"))
+  return cut > 0 ? bundle.slice(0, cut) : bundle
+}
+
+function processSweepIdentityKey(kind: ProcessSweepKind, pid: int, startToken: string | null): string {
+  return `${kind}:${pid}:${startToken ?? ""}`
+}
 
 function parseProcessStartToken(token: string): int | null uses files, shell {
   if (ownerWatch.isProcessStartInstant(token)) {
@@ -48,4 +293,219 @@ function tokenBinding(recorded: string | null, observed: string | null): "bound"
     return "uncertain"
   }
   return left == right ? "bound" : "stranger"
+}
+
+function pidAlive(pid: int | null, table: ProcessSweepObservation[]): ProcessSweepRead {
+  if (pid == null || pid <= 0) {
+    return null
+  }
+  const row = table.find(observation => observation.process.pid == pid)
+  if (row == null) {
+    return false
+  }
+  return !row.state.startsWith("Z")
+}
+
+function seatHolderAlive(record: ProcessSweepRunnerRecord, table: ProcessSweepObservation[]): ProcessSweepRead {
+  const holders = record.seatHolders.filter(holder => holder.stamp.trim() != "")
+  if (holders.length == 0) {
+    return false
+  }
+  let verdict: ProcessSweepRead = false
+  for (const holder of holders) {
+    if (holder.terminalPid == null) {
+      return true
+    }
+    const alive = pidAlive(holder.terminalPid, table)
+    if (alive == true) {
+      return true
+    }
+    if (alive == null) {
+      verdict = null
+    }
+  }
+  return verdict
+}
+
+function kindFromArgs(args: string[]): ProcessSweepKind uses files, shell {
+  const bundleAt = args.findIndex(arg => isMercuryExecutableName(arg))
+  if (bundleAt < 0) {
+    return "unknown"
+  }
+  let rest = args.slice(bundleAt + 1)
+  if (rest.length >= 2 && rest[0] == "--secrets") {
+    rest = rest.slice(2)
+  }
+  const word = operatorCaller.commandOf(rest)
+  if (word == "run" || word == "runner") {
+    return "runner"
+  }
+  if (word == "daemon") {
+    return "daemon"
+  }
+  return word != null ? "command" : "window"
+}
+
+function recordedPidsOf(records: ProcessSweepRecords): int[] {
+  let pids: int[] = []
+  for (const plane of records.planes) {
+    if (plane.daemon != null) {
+      pids.push(plane.daemon.pid)
+    }
+    for (const runner of planeRunners(plane)) {
+      if (runner.pid != null) {
+        pids.push(runner.pid)
+      }
+    }
+  }
+  for (const registration of records.registrations ?? []) {
+    pids.push(registration.pid)
+  }
+  return pids
+}
+
+function planeRunners(plane: ProcessSweepPlane): ProcessSweepRunnerRecord[] {
+  const answered = plane.answer == null ? null : plane.answer.runners
+  return answered ?? plane.runners ?? []
+}
+
+function noLiveness(): ProcessSweepLiveness {
+  return { terminal: null, registration: null, owner: null, session: null, work: null, schedules: null, persistence: null }
+}
+
+function composeProcessSweepFacts(table: ProcessSweepTable, records: ProcessSweepRecords): ProcessSweepFacts[] uses files, shell {
+  const observations = table.observations
+  let facts: ProcessSweepFacts[] = []
+  const recordedPids = recordedPidsOf(records)
+  const drainElapsed = (sinceMs: int | null): ProcessSweepRead => sinceMs == null ? null : records.nowMs - sinceMs >= records.drainMs
+  for (const observation of observations) {
+    const row = observation.process
+    if (observations.some(parent => parent.process.pid == row.ppid && parent.process.exe == row.exe && parent.process.args.join(" ") == row.args.join(" "))) {
+      continue
+    }
+    const exeName = baseName(row.exe).toLowerCase()
+    const mercuryNamed = processNamesMercury(row.args)
+    if (!recordedPids.includes(row.pid) && !(mercuryNamed && (exeName == "" || mercuryExecutables().includes(exeName)))) {
+      continue
+    }
+    const sameUser: ProcessSweepRead = row.user.trim() == "" || records.user.trim() == "" ? null : row.user == records.user
+    const self: ProcessSweepRead = row.pid == records.selfPid
+    const terminalRead: ProcessSweepRead = row.terminal == null ? false : observation.terminalAlive
+    const strangerExe = exeName != "" && !mercuryExecutables().includes(exeName)
+    const base = (kind: ProcessSweepKind, registrationId: string | null, ownership: ProcessSweepRead, sameHome: ProcessSweepRead, liveness: ProcessSweepLiveness, closed: ProcessSweepClosure | null, graceElapsed: ProcessSweepRead): ProcessSweepFacts => ({
+      process: row, platform: records.platform, kind, startToken: observation.startToken, registrationId, ownership, sameUser, sameHome, sameBuild: null, bundleDir: null, self, state: observation.state, liveness, closed, graceElapsed,
+    })
+    let bound = false
+    for (const plane of records.planes) {
+      const daemon = plane.daemon
+      if (daemon != null && daemon.pid == row.pid) {
+        const binding = tokenBinding(daemon.startInstant ?? daemon.startToken, observation.startToken)
+        if (binding == "stranger") {
+          continue
+        }
+        bound = true
+        const answer = plane.answer != null && plane.answer.pid == row.pid ? plane.answer : null
+        const runners = answer != null && answer.runners != null ? answer.runners : plane.runners
+        const explicit = answer != null ? answer.ownerPid == null : daemon.ownerKnown && daemon.ownerPid == null
+        const ownerPid = answer != null ? answer.ownerPid : daemon.ownerPid
+        const owner: ProcessSweepRead = explicit || ownerPid == null ? null : pidAlive(ownerPid, observations)
+        const open = runners == null ? null : runners.filter(runner => !runner.warm && runner.endedAt == null && runner.stoppedAt == null && runner.parkedAt == null)
+        const session: ProcessSweepRead = answer != null && answer.liveSessions > 0 ? true : open == null ? null : open.length > 0
+        const work: ProcessSweepRead = answer == null ? null : answer.live > 0
+        const schedules: ProcessSweepRead = open == null ? null : open.some(runner => runner.schedules > 0)
+        const persist = answer != null && answer.persist != null ? answer.persist : daemon.persist
+        const persistence: ProcessSweepRead = explicit ? true : persist
+        let registration: ProcessSweepRead = records.registrations == null ? null : false
+        for (const entry of records.registrations ?? []) {
+          if (entry.daemonDir != plane.daemonDir || entry.pid == row.pid) {
+            continue
+          }
+          const alive = observations.find(candidate => candidate.process.pid == entry.pid && !candidate.state.startsWith("Z"))
+          if (alive == null || !(records.nowMs - entry.heartbeatAt <= records.heartbeatAllowanceMs)) {
+            continue
+          }
+          const held = tokenBinding(entry.startToken, alive.startToken)
+          if (held == "bound") {
+            registration = true
+            break
+          }
+          if (held == "uncertain") {
+            registration = null
+          }
+        }
+        const closed: ProcessSweepClosure | null = owner == false ? "owner-gone" : null
+        const key = processSweepIdentityKey("daemon", row.pid, observation.startToken)
+        const firstSeen = records.memory == null ? null : records.memory.get(key)
+        const grace: ProcessSweepRead = closed == null ? null : firstSeen == null ? false : drainElapsed(firstSeen)
+        facts.push(base("daemon", null, binding == "bound" ? !strangerExe : null, binding == "bound" ? true : null, { terminal: terminalRead, registration, owner, session, work, schedules, persistence }, closed, grace))
+        break
+      }
+      const runner = planeRunners(plane).find(candidate => candidate.pid == row.pid)
+      if (runner != null) {
+        const binding = tokenBinding(runner.procStart, observation.startToken)
+        if (binding == "stranger") {
+          continue
+        }
+        bound = true
+        const ended = runner.endedAt ?? runner.stoppedAt
+        const work: ProcessSweepRead = ended != null || runner.warm ? false : runner.activity == null ? null : runner.activity == "working"
+        const liveness: ProcessSweepLiveness = {
+          terminal: records.platform != "win32" ? terminalRead : false,
+          registration: runner.warm ? true : ended == null,
+          owner: runner.warm ? false : seatHolderAlive(runner, observations),
+          session: runner.warm ? false : ended == null,
+          work,
+          schedules: runner.schedules > 0,
+          persistence: runner.warm,
+        }
+        facts.push(base("runner", null, binding == "bound" ? !strangerExe : null, binding == "bound" ? true : null, liveness, ended == null ? null : "session-ended", ended == null ? null : drainElapsed(ended)))
+        break
+      }
+    }
+    if (bound) {
+      continue
+    }
+    const registration = (records.registrations ?? []).find(candidate => candidate.pid == row.pid && tokenBinding(candidate.startToken, observation.startToken) != "stranger")
+    if (registration != null) {
+      const binding = tokenBinding(registration.startToken, observation.startToken)
+      const heartbeatAge = records.nowMs - registration.heartbeatAt
+      const heartbeat: ProcessSweepRead = heartbeatAge <= records.heartbeatAllowanceMs
+      const closed: ProcessSweepClosure | null = terminalRead == false && heartbeat == false ? "terminal-gone" : null
+      const liveness: ProcessSweepLiveness = { terminal: terminalRead, registration: heartbeat, owner: false, session: false, work: false, schedules: false, persistence: false }
+      facts.push(base("window", registration.id, binding == "bound" ? !strangerExe : null, binding == "bound" ? registration.configHome == records.configHome : null, liveness, closed, closed == null ? null : heartbeatAge >= records.heartbeatAllowanceMs + records.drainMs))
+      continue
+    }
+    const bundleArg = bundleArgOf(row.args)
+    const ownBundle = records.bundle != null && records.bundle.trim() != "" ? records.bundle : null
+    const observedBundle = bundleArg == null ? null : resolvePath(bundleArg) ?? bundleArg
+    let fact = base(kindFromArgs(row.args), null, strangerExe ? false : bundleArg != null ? true : null, null, { ...noLiveness(), terminal: terminalRead }, null, null)
+    fact.sameBuild = ownBundle == null || observedBundle == null ? null : sameBundlePath(ownBundle, observedBundle, records.platform)
+    fact.bundleDir = observedBundle == null ? null : bundleDirOf(observedBundle)
+    facts.push(fact)
+  }
+  return facts
+}
+
+function resolvePath(path: string): string | null uses files {
+  return files.realpath(path) catch {
+    return null
+  }
+}
+
+function readProcessSweepCensus(table: ProcessSweepTable, records: ProcessSweepRecords): ProcessSweepCensus uses files, shell {
+  let memory: Map<string, int> = new Map()
+  let entries: ProcessSweepEntry[] = []
+  for (const facts of composeProcessSweepFacts(table, records)) {
+    const entry = classifyMercuryProcess(facts)
+    entries.push(entry)
+    if (entry.kind == "daemon" && facts.closed == "owner-gone") {
+      const key = processSweepIdentityKey(entry.kind, entry.process.pid, entry.startToken)
+      memory.set(key, (records.memory == null ? null : records.memory.get(key)) ?? records.nowMs)
+    }
+  }
+  const error = table.error
+  if (error != null) {
+    return { readAt: records.nowMs, platform: records.platform, complete: table.complete, error, entries, memory, endings: [] }
+  }
+  return { readAt: records.nowMs, platform: records.platform, complete: table.complete, entries, memory, endings: [] }
 }

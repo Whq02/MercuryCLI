@@ -49,6 +49,10 @@ function readSessionWorkersSnapshot(): SessionWorkersSnapshot uses files, shell 
   if (dir == null) {
     return { state: "unavailable" }
   }
+  return readSessionWorkersSnapshotIn(dir)
+}
+
+function readSessionWorkersSnapshotIn(dir: string): SessionWorkersSnapshot uses files {
   const read = readFromDisk(concourseWorkersPath(dir))
   if (read.kind == "known") {
     return { state: "known", workers: read.workers }
