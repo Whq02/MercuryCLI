@@ -1,0 +1,165 @@
+type Critter = { key: string, name: string, accent: int, accentDeep: int }
+
+const ALL_CRITTERS: Critter[] = [
+  { key: "crab", name: "crab", accent: 0xDD4444, accentDeep: 0x7B3232 },
+  { key: "octopus", name: "octopus", accent: 0xB07BE0, accentDeep: 0x6E4BA0 },
+  { key: "jellyfish", name: "jellyfish", accent: 0x6FC7E8, accentDeep: 0x3F7E96 },
+  { key: "clam", name: "clam", accent: 0x16D8B0, accentDeep: 0x0E9377 }
+]
+
+let activeKey = ""
+let shownRead = false
+let shown = false
+let override: Critter | null = null
+
+function critterOf(key: string): Critter | null {
+  for (const c of ALL_CRITTERS) {
+    if (c.key == key) {
+      return c
+    }
+  }
+  return null
+}
+
+function poolKeyOr(key: string): string {
+  for (const c of ALL_CRITTERS) {
+    if (c.key == key || c.name == key) {
+      return c.key
+    }
+  }
+  return critterData.DEFAULT_CRITTER_KEY
+}
+
+function defaultCritterKey(): string uses files, shell {
+  return ALL_CRITTERS[(profiles.currentProfileId() - 1) % ALL_CRITTERS.length].key
+}
+
+function loadSessionCritter() uses files, shell {
+  const env = flagRegistry.flagEnv("MERCURY_CRITTER")
+  const config = globalConfig.getGlobalConfig()
+  const saved = config.defaultCritter
+  if (env != null && env.trim() != "") {
+    chooseKey(poolKeyOr(env.trim().toLowerCase()))
+  } else if (saved != null && saved.trim() != "") {
+    chooseKey(poolKeyOr(saved.trim().toLowerCase()))
+  } else {
+    chooseKey(defaultCritterKey())
+  }
+  noteShown(config.showCritter == true)
+  critterIdle.loadCritterIdle()
+  critterSleep.loadCritterSleep()
+}
+
+door function currentKey(): string {
+  return activeKey == "" ? critterData.DEFAULT_CRITTER_KEY : activeKey
+}
+
+function deepOf(rgb: int): int {
+  const down = (v: int): int => {
+    const f: float = v
+    return Math.round(f * 0.56)
+  }
+  return (down((rgb >> 16) & 255) << 16) | (down((rgb >> 8) & 255) << 8) | down(rgb & 255)
+}
+
+function hexDigits(text: string): int | null {
+  let t = text.trim()
+  if (t.startsWith("#")) {
+    t = t.slice(1)
+  }
+  if (t.length == 3) {
+    t = t[0] + t[0] + t[1] + t[1] + t[2] + t[2]
+  }
+  if (t.length != 6) {
+    return null
+  }
+  for (let i = 0; i < 6; i += 1) {
+    if (!"0123456789abcdefABCDEF".includes(t[i])) {
+      return null
+    }
+  }
+  return parseInt(t, 16)
+}
+
+door function setSessionAccentOverride(hex: string | null): bool {
+  if (hex == null) {
+    if (override == null) {
+      return false
+    }
+    override = null
+    return true
+  }
+  const rgb = hexDigits(hex)
+  if (rgb == null) {
+    return false
+  }
+  override = { key: "custom", name: "custom accent", accent: rgb, accentDeep: deepOf(rgb) }
+  return true
+}
+
+door function getSessionAccentOverride(): Critter | null {
+  return override
+}
+
+function getSessionAccent(): Critter {
+  const base = critterOf(currentKey()) ?? ALL_CRITTERS[0]
+  const tint = getSessionAccentOverride()
+  if (tint != null) {
+    return { ...base, accent: tint.accent, accentDeep: tint.accentDeep }
+  }
+  return base
+}
+
+function getSessionCritterKey(): string {
+  return currentKey()
+}
+
+door function chooseKey(key: string) {
+  activeKey = key
+}
+
+function setSessionCritter(key: string) uses shell {
+  const k = key.trim().toLowerCase()
+  if (critterOf(k) == null || k == currentKey()) {
+    return
+  }
+  chooseKey(k)
+  shell.setenv("MERCURY_CRITTER", k)
+}
+
+function cycleSessionCritter() uses files, shell, clock {
+  const key = currentKey()
+  let i = 0
+  for (let j = 0; j < ALL_CRITTERS.length; j += 1) {
+    if (ALL_CRITTERS[j].key == key) {
+      i = j
+    }
+  }
+  const next = ALL_CRITTERS[(i + 1) % ALL_CRITTERS.length]
+  setSessionCritter(next.key)
+  persistSessionCritter(next.key)
+}
+
+function persistSessionCritter(key: string) uses files, shell, clock {
+  const k = key.trim().toLowerCase()
+  if (critterOf(k) == null) {
+    return
+  }
+  globalConfig.saveGlobalConfig("defaultCritter", { kind: "string", string: k })
+}
+
+door function noteShown(value: bool): bool {
+  const before = shownRead && shown
+  shownRead = true
+  shown = value
+  return before
+}
+
+door function isCritterShown(): bool {
+  return shownRead && shown
+}
+
+function setCritterShown(value: bool) uses files, shell, clock {
+  noteShown(value)
+  globalConfig.saveGlobalConfig("showCritter", { kind: "bool", bool: value })
+}

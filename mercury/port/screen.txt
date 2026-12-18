@@ -231,3 +231,28 @@ src/screen/boot-face/BootSplashScreen.tsx -> mercury/screen/boot-face/BootSplash
 src/screen/boot-face/splash/face.tsx -> mercury/screen/boot-face/splash/face.qk
 src/screen/boot-face/splash/rowActions.ts -> mercury/screen/boot-face/splash/rowActions.qk
 src/screen/concourse-model/concourseEnabled.ts -> mercury/screen/concourse-model/concourseEnabled.qk
+src/screen/cockpit/critterData.ts -> mercury/screen/cockpit/critterData.qk
+src/screen/cockpit/critterGaze.ts -> mercury/screen/cockpit/critterGaze.qk (NotYet inside)
+src/screen/cockpit/critterIdle.ts -> mercury/screen/cockpit/critterIdle.qk
+src/screen/cockpit/critterVariant.ts -> mercury/screen/cockpit/critterVariant.qk
+src/screen/cockpit-gauges/critterSleep.ts -> mercury/screen/cockpit-gauges/critterSleep.qk
+src/screen/widgets/CritterArt.tsx -> mercury/screen/widgets/CritterArt.qk
+src/screen/widgets/AnimatedCritterArt.tsx -> mercury/screen/widgets/AnimatedCritterArt.qk
+src/screen/widgets/MiniCritter.tsx -> mercury/screen/widgets/MiniCritter.qk
+src/screen/widgets/sessionAccentState.ts -> mercury/screen/widgets/sessionAccentState.qk
+src/screen/widgets/sessionAccent.ts -> mercury/screen/widgets/sessionAccentState.qk (folded)
+src/screen/cockpit/filesMenu.ts -> mercury/screen/cockpit/filesMenu.qk
+src/screen/fullscreen-layout/MercuryFilesMenu.tsx -> mercury/screen/fullscreen-layout/MercuryFilesMenu.qk
+src/screen/fullscreen-layout/FilesMenuSlot.tsx -> mercury/screen/fullscreen-layout/FilesMenuSlot.qk
+src/screen/model-picker/choice.ts -> mercury/screen/model-picker/modelPickerChoice.qk
+src/screen/model-picker/focus.ts -> mercury/screen/model-picker/modelPickerFocus.qk
+src/screen/model-picker/frame.tsx -> mercury/screen/model-picker/modelPickerFrame.qk
+src/screen/model-picker/geometry.ts -> mercury/screen/model-picker/modelPickerGeometry.qk (NotYet inside)
+src/screen/model-picker/keys.ts -> mercury/screen/model-picker/modelPickerKeys.qk (NotYet inside)
+src/screen/model-picker/moves.ts -> mercury/screen/model-picker/modelPickerMoves.qk
+src/screen/model-picker/renderLine.tsx -> mercury/screen/model-picker/modelPickerRenderLine.qk
+src/screen/settings/usage/compact.tsx -> mercury/screen/settings/usage/usageCompact.qk
+src/screen/settings/usage/lines.tsx -> mercury/screen/settings/usage/usageLines.qk
+src/screen/settings/usage/plan.ts -> mercury/screen/settings/usage/usagePlan.qk
+src/screen/settings/usage/sections.tsx -> mercury/screen/settings/usage/usageSections.qk
+src/screen/widgets/theme.ts -> mercury/screen/widgets/widgetsTheme.qk

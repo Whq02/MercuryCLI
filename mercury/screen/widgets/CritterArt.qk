@@ -1,0 +1,169 @@
+type Frame = { art: string[], sleepSlots: int[] }
+
+type Options = {
+  pupil: string,
+  gazeKey: string,
+  swayPhase: int,
+  sleepPhase: int | null,
+  square: bool,
+  chunky: bool,
+  legend: Map<string, int>,
+  glowToward: int | null,
+  lineBg: int[],
+  ground: int | null
+}
+
+const GLOW_MAX = 0.6
+
+function still(): Options {
+  return { pupil: critterIdle.EYE_OPEN, gazeKey: "", swayPhase: 0, sleepPhase: null, square: false, chunky: false, legend: new Map(), glowToward: null, lineBg: [], ground: null }
+}
+
+function cellAt(art: string[], r: int, c: int): string {
+  if (r < 0 || r >= art.length || c >= art[r].length) {
+    return "."
+  }
+  return art[r][c]
+}
+
+function composeCritterFrame(def: critterData.CritterDef, o: Options): Frame {
+  const usingSquare = o.square && def.squareDock.length > 0
+  const form: critterData.ArtForm = usingSquare ? "square" : "mini"
+  const pose = o.sleepPhase != null ? critterData.sleepPoseFor(def, form) : null
+  const flowDepth = pose != null ? pose.flow : critterData.flowDepthFor(def, form)
+  const settleDepth = pose != null ? 0 : critterData.settleDepthFor(def, form)
+  let base = usingSquare ? def.squareDock : def.mini
+  if (pose != null) {
+    base = pose.art
+  }
+  const gazed = critterGaze.applyGazeKey(base, o.gazeKey)
+  const blinked = o.pupil != critterIdle.EYE_OPEN ? critterData.heroBlinkRows(gazed) : gazed
+  const breathed = pose != null ? critterData.sleepBreathArt(blinked, o.swayPhase) : blinked
+  const settled = critterData.settleRows(breathed, settleDepth, o.swayPhase)
+  const swayed = critterData.swayRows(settled, flowDepth, o.swayPhase)
+  const count = critterData.sleepSlotCountFor(def)
+  const sleepPhase = o.sleepPhase
+  if (sleepPhase == null) {
+    return { art: swayed, sleepSlots: [] }
+  }
+  return { art: critterData.sleepZzzArt(swayed, sleepPhase, count), sleepSlots: critterData.sleepZzzSlots(swayed, count) }
+}
+
+function glowMix(base: int, toward: int, t: float): int {
+  return critterData.hexMix(base, toward, t)
+}
+
+function painted(def: critterData.CritterDef, o: Options, ch: string, c: int, gridCols: int): int | null {
+  let base = o.legend.get(ch)
+  if (base == null) {
+    base = critterData.cellColor(def, ch)
+  }
+  const toward = o.glowToward
+  if (base == null || toward == null) {
+    return base
+  }
+  const at: float = c
+  const cols: float = gridCols
+  return glowMix(base, toward, (at + 0.5) / cols * GLOW_MAX)
+}
+
+function cell(text: string, fg: int | null, bg: int | null, underline: bool): string {
+  let s = style.plain()
+  if (fg != null) {
+    s = { ...s, fg: { kind: "rgb", value: fg } }
+  }
+  if (bg != null) {
+    s = { ...s, bg: { kind: "rgb", value: bg } }
+  }
+  return style.paint(text, { ...s, underline })
+}
+
+function lineGround(o: Options, line: int): int | null {
+  return line < o.lineBg.length && o.lineBg[line] >= 0 ? o.lineBg[line] : null
+}
+
+function grounded(text: string, bg: int | null): string {
+  return bg == null ? text : style.paint(text, { ...style.plain(), bg: { kind: "rgb", value: bg } })
+}
+
+function CritterArt(def: critterData.CritterDef, o: Options): string[] {
+  const frame = composeCritterFrame(def, o)
+  const art = frame.art
+  let gridCols = critterData.CR_COLS
+  for (const row of art) {
+    gridCols = max(gridCols, row.length)
+  }
+  let lines: string[] = []
+  if (o.chunky) {
+    for (let r = 0; r < art.length; r += 1) {
+      let text = ""
+      for (let c = 0; c < gridCols; c += 1) {
+        const ch = cellAt(art, r, c)
+        if (ch == critterData.SLEEP_CELL) {
+          text += cell(`${critterData.sleepGlyphAt(def, frame.sleepSlots, c)} `, painted(def, o, ch, c, gridCols), null, false)
+        } else if (ch == "P") {
+          text += cell("\u{2590}", critterData.PUPIL, critterData.EYE_BG, false) + cell("\u{258c}", critterData.PUPIL, critterData.EYE_BG, false)
+        } else {
+          const col = painted(def, o, ch, c, gridCols)
+          text += col == null ? "  " : cell("\u{2588}\u{2588}", col, null, false)
+        }
+      }
+      lines.push(grounded(text, lineGround(o, r)))
+    }
+    return lines
+  }
+  for (let r = 0; r < art.length; r += 2) {
+    const bg = lineGround(o, r / 2)
+    let ground = o.ground
+    if (bg != null) {
+      ground = bg
+    }
+    let text = ""
+    for (let c = 0; c < gridCols; c += 1) {
+      const top = cellAt(art, r, c)
+      const bot = cellAt(art, r + 1, c)
+      const topInk = inkedAt(def, o, art, r, c, gridCols)
+      const botInk = inkedAt(def, o, art, r + 1, c, gridCols)
+      const below = inkedAt(def, o, art, r + 2, c, gridCols)
+      const underEye = o.square && "EKP".includes(cellAt(def.squareDock, r - 1, c))
+      let mask = "-"
+      if (topInk && underEye) {
+        mask = "u"
+      } else if (topInk && botInk) {
+        mask = below ? "p" : "e"
+      } else if (topInk) {
+        mask = below && r > 0 && inkedAt(def, o, art, r - 1, c, gridCols) ? "a" : "t"
+      }
+      if (top == "P" && bot == "P") {
+        text += cell(o.pupil, critterData.PUPIL, critterData.EYE_BG, false)
+        continue
+      }
+      if (top == critterData.SLEEP_CELL && bot == critterData.SLEEP_CELL) {
+        text += cell(critterData.sleepGlyphAt(def, frame.sleepSlots, c), painted(def, o, critterData.SLEEP_CELL, c, gridCols), null, false)
+        continue
+      }
+      const tc = painted(def, o, top, c, gridCols)
+      const bc = painted(def, o, bot, c, gridCols)
+      if (tc == null && bc == null) {
+        text += " "
+      } else if (tc != null && bc != null) {
+        text += mask == "e" ? cell("\u{2580}", tc, bc, false) : cell("\u{2584}", bc, tc, mask == "u")
+      } else if (tc != null) {
+        if (ground != null && (mask == "a" || mask == "u")) {
+          text += cell("\u{2584}", ground, tc, mask == "u")
+        } else {
+          text += cell("\u{2580}", tc, ground, false)
+        }
+      } else {
+        text += cell("\u{2584}", bc, ground, false)
+      }
+    }
+    lines.push(grounded(text, bg))
+  }
+  return lines
+}
+
+function inkedAt(def: critterData.CritterDef, o: Options, art: string[], r: int, c: int, gridCols: int): bool {
+  const ch = cellAt(art, r, c)
+  return ch != critterData.SLEEP_CELL && painted(def, o, ch, c, gridCols) != null
+}

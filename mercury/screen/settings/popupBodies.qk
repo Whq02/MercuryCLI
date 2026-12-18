@@ -18,6 +18,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     case "rules": return RulesView.press(request, state, key)
     case "caching": return caching.press(request, state, geometry, key)
     case "config": return Config.press(request, state, geometry, key, outside)
+    case "files": return MercuryFilesMenu.press(request, state, key, outside)
   }
   return { position: request.position }
 }

@@ -1,0 +1,58 @@
+type SwayAnchor = { phase: int, at: int }
+
+type FrameKey = { pupil: string, swayPhase: int, sleepPhase: int | null }
+
+const EYE_OPEN = "\u{25cf}"
+const EYE_SHUT = "\u{2014}"
+
+const BLINK_CYCLE = 5200
+const LID_MS = 150
+const SECOND_LID_AT = 280
+const IDLE_TICK_MS = 80
+const SWAY_TICK_MS = 700
+const SLEEP_SWAY_TICK_MS = 2100
+const SLEEP_TICK_MS = 900
+
+const ZERO_SWAY_ANCHOR: SwayAnchor = { phase: 0, at: 0 }
+
+let idleOn = true
+
+door function noteIdle(on: bool) {
+  idleOn = on
+}
+
+door function critterIdleEnabled(): bool {
+  return idleOn
+}
+
+function loadCritterIdle() uses shell {
+  noteIdle(flagRegistry.flagEnabled("MERCURY_CRITTER_IDLE"))
+}
+
+function critterIdleTickMs(level: string, asleep: bool): int | null {
+  if (level != "full") {
+    return null
+  }
+  return asleep ? SLEEP_TICK_MS : IDLE_TICK_MS
+}
+
+function pupilForTime(time: int): string {
+  const phase = time % BLINK_CYCLE
+  const doubleBlink = (time / BLINK_CYCLE) % 4 == 3
+  const shut = phase < LID_MS || (doubleBlink && phase >= SECOND_LID_AT && phase < SECOND_LID_AT + LID_MS)
+  return shut ? EYE_SHUT : EYE_OPEN
+}
+
+function swayPhaseAt(time: int, asleep: bool, anchor: SwayAnchor): int {
+  const tick = asleep ? SLEEP_SWAY_TICK_MS : SWAY_TICK_MS
+  const steps = max(0, time - anchor.at) / tick
+  return critterData.wrapPhase(anchor.phase + steps, critterData.SWAY_PHASES)
+}
+
+function critterFrameKey(time: int, asleep: bool, anchor: SwayAnchor, sleepSince: int): FrameKey {
+  const sway = swayPhaseAt(time, asleep, anchor)
+  if (asleep) {
+    return { pupil: EYE_SHUT, swayPhase: sway, sleepPhase: (max(0, time - sleepSince) / SLEEP_TICK_MS) % critterData.SLEEP_PHASES }
+  }
+  return { pupil: pupilForTime(time), swayPhase: sway, sleepPhase: null }
+}

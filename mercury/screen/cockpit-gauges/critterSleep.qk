@@ -1,0 +1,55 @@
+const SLEEP_AFTER_MS = 45000
+const SLEEP_CHECK_MS = 30000
+
+let baselineTs = 0
+let lastActiveTs = 0
+let wasActive = false
+let lastCheckTs = 0
+let sleepSince = 0
+let swayAnchor: critterIdle.SwayAnchor = { phase: 0, at: 0 }
+let mode = "live"
+
+function critterSleepMode(): string uses shell {
+  return flagRegistry.flagEnv("MERCURY_CRITTER_SLEEP") == "0" ? "off" : "live"
+}
+
+door function noteMode(value: string) {
+  mode = value
+}
+
+function loadCritterSleep() uses shell {
+  noteMode(critterSleepMode())
+}
+
+door function observe(active: bool, now: int) {
+  const live = mode == "live"
+  if (baselineTs == 0) {
+    baselineTs = now
+    lastCheckTs = now
+  }
+  if (active) {
+    lastActiveTs = now
+  }
+  const changed = active != wasActive
+  wasActive = active
+  if (!changed && now - lastCheckTs < SLEEP_CHECK_MS) {
+    return
+  }
+  lastCheckTs = now
+  let next = 0
+  if (live && !active && now - max(baselineTs, lastActiveTs) >= SLEEP_AFTER_MS) {
+    next = sleepSince != 0 ? sleepSince : now
+  }
+  if (next != sleepSince) {
+    swayAnchor = { phase: critterIdle.swayPhaseAt(now, sleepSince != 0, swayAnchor), at: now }
+    sleepSince = next
+  }
+}
+
+door function critterSleepSince(): int {
+  return sleepSince
+}
+
+door function critterLiveFrameKey(now: int): critterIdle.FrameKey {
+  return critterIdle.critterFrameKey(now, sleepSince != 0, swayAnchor, sleepSince)
+}

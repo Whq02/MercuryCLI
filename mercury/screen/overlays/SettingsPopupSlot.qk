@@ -20,6 +20,9 @@ function settingsPopupGeometry(request: settingsPopup.SettingsPopupRequest, host
 }
 
 function SettingsPopupSlot(under: string[], request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, host: PopupGutter.PopupBounds, terminalRows: int, plain: bool): Raised {
+  if (request.view == MercuryFilesMenu.VIEW) {
+    return FilesMenuSlot.FilesMenuSlot(under, host, plain)
+  }
   const popup = settingsPopupGeometry(request, host, terminalRows)
   return { rows: PopupGutter.PopupGutter(under, Settings.Settings(request, sized(popup), state, plain), popup), popup }
 }

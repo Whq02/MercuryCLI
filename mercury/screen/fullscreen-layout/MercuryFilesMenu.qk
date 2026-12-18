@@ -1,0 +1,488 @@
+type Menu = {
+  root: string,
+  children: Map<string, fileTree.TreeEntry[]>,
+  open: string[],
+  wanted: string[],
+  cursor: int,
+  filter: string,
+  filterFocus: bool,
+  git: fileTreeGit.FileTreeGit | null,
+  gitWanted: bool,
+  reader: filesMenu.FileReaderDocument | null,
+  readWanted: string,
+  readerTop: int,
+  readerTotal: int,
+  readHint: bool,
+  budget: int
+}
+
+type Done = { close: bool, pick: string, load: bool }
+
+const VIEW = "files"
+const ORDER = "files-menu"
+const FILES_MENU_WIDTH = 70
+const FILES_MENU_CHROME_ROWS = 9
+const FILES_MENU_TITLE_VIEW = "files"
+const FILES_MENU_FILTER_PLACEHOLDER = "filter by name"
+const UNREADABLE_ROW_SENTINEL = "\0unreadable"
+const HIERARCHY: navSemantics.NavDecodeOptions = { orientation: "vertical", hierarchy: true, leftCloses: false, spaceToggles: false, pageKeys: false, tabFocus: false }
+
+let menu: Menu = { root: "", children: new Map(), open: [], wanted: [], cursor: 0, filter: "", filterFocus: false, git: null, gitWanted: false, reader: null, readWanted: "", readerTop: 0, readerTotal: 0, readHint: false, budget: 1 }
+
+function isUnreadableRow(path: string): bool {
+  return path.endsWith(UNREADABLE_ROW_SENTINEL)
+}
+
+function readFolder(root: string, dir: string): fileTree.TreeEntry[] uses files {
+  const folder = dir == "" ? root : paths.join("posix", root, dir)
+  let listed: files.Entry[] = []
+  try {
+    listed = files.list(folder)
+  } catch (e: files.NotFound) {
+    return []
+  } catch (e: files.Denied) {
+    return [{ name: `folder could not be read \u{2014} check permissions (EACCES: permission denied, scandir '${folder}')`, path: fileTree.childPath(dir, UNREADABLE_ROW_SENTINEL), dir: false }]
+  }
+  let entries: fileTree.TreeEntry[] = []
+  for (const entry of listed) {
+    if (entry.name == ".git") {
+      continue
+    }
+    entries.push({ name: entry.name, path: fileTree.childPath(dir, entry.name), dir: entry.kind == "folder" })
+  }
+  return fileTree.sortEntries(entries)
+}
+
+function folderLineFor(root: string, git: fileTreeGit.FileTreeGit | null): string {
+  const name = paths.basename("posix", root).toUpperCase()
+  if (git == null) {
+    return name
+  }
+  const chip = git.branch != "" ? ` \u{b7} ${glyphs.branchChip(git.branch)}` : ""
+  return `${name}${chip} \u{b7} ${git.marks.size} changed`
+}
+
+door function opening(root: string) {
+  menu = { root, children: new Map(), open: [], wanted: [""], cursor: 0, filter: "", filterFocus: false, git: null, gitWanted: true, reader: null, readWanted: "", readerTop: 0, readerTotal: 0, readHint: false, budget: 1 }
+}
+
+door function load() uses files, shell {
+  if (menu.root == "") {
+    menu.root = filesCwd.getCwd("")
+  }
+  for (const dir of menu.wanted) {
+    if (!menu.children.has(dir)) {
+      menu.children.set(dir, readFolder(menu.root, dir))
+    }
+  }
+  menu.wanted = []
+  if (menu.gitWanted) {
+    menu.git = fileTreeGit.readFileTreeGit(menu.root)
+    menu.gitWanted = false
+  }
+  if (menu.readWanted != "") {
+    menu.reader = filesMenu.readFilesMenuMarkdown(menu.root, menu.readWanted)
+    menu.readerTop = 0
+    menu.readWanted = ""
+  }
+}
+
+door function snapshot(): Menu {
+  return menu
+}
+
+function obey(): processSlashCommand.Answer uses files, shell {
+  load()
+  return "done"
+}
+
+function rowsOf(m: Menu): fileTree.TreeRow[] {
+  return fileTree.filterRows(fileTree.flattenTree(m.children, m.open), m.filter)
+}
+
+function unfold(mut m: Menu, row: fileTree.TreeRow) {
+  if (!m.children.has(row.path)) {
+    m.wanted.push(row.path)
+  }
+  if (!m.open.includes(row.path)) {
+    m.open.push(row.path)
+  }
+}
+
+function fold(mut m: Menu, row: fileTree.TreeRow) {
+  let kept: string[] = []
+  for (const path of m.open) {
+    if (path != row.path) {
+      kept.push(path)
+    }
+  }
+  m.open = kept
+}
+
+function activate(mut m: Menu, rows: fileTree.TreeRow[], index: int): string {
+  if (index < 0 || index >= rows.length || isUnreadableRow(rows[index].path)) {
+    return ""
+  }
+  const row = rows[index]
+  if (row.dir) {
+    if (row.open) {
+      fold(m, row)
+    } else {
+      unfold(m, row)
+    }
+    return ""
+  }
+  return row.path
+}
+
+function markdownRow(row: fileTree.TreeRow | null): bool {
+  return row != null && !row.dir && row.path.toLowerCase().endsWith(".md")
+}
+
+door function pressed(key: keys.Key): Done {
+  let m = menu
+  const done = pressMenu(m, key)
+  menu = m
+  return done
+}
+
+function pressMenu(mut m: Menu, key: keys.Key): Done {
+  const reader = m.reader
+  if (reader != null) {
+    return pressReader(m, reader, key)
+  }
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (key.name == "escape") {
+    if (m.filterFocus || m.filter != "") {
+      m.filter = ""
+      m.filterFocus = false
+      return { close: false, pick: "", load: false }
+    }
+    return { close: true, pick: "", load: false }
+  }
+  const rows = rowsOf(m)
+  const cursorIndex = min(m.cursor, max(0, rows.length - 1))
+  const action = navSemantics.decodeNavKey(key, HIERARCHY)
+  const target = popupList.popupListMotion(key, cursorIndex, rows.length, max(1, m.budget))
+  if (target != null) {
+    m.cursor = target
+    m.filterFocus = false
+    m.readHint = false
+    return { close: false, pick: "", load: false }
+  }
+  let row: fileTree.TreeRow | null = null
+  if (cursorIndex < rows.length) {
+    row = rows[cursorIndex]
+  }
+  if (typed == "r" && !m.filterFocus) {
+    if (row != null && markdownRow(row)) {
+      m.readWanted = row.path
+      m.readHint = false
+      return { close: false, pick: "", load: true }
+    }
+    m.readHint = true
+    return { close: false, pick: "", load: false }
+  }
+  if (action == "enterChild") {
+    if (row == null || !row.dir) {
+      return { close: false, pick: "", load: false }
+    }
+    if (!row.open) {
+      unfold(m, row)
+      return { close: false, pick: "", load: m.wanted.length > 0 }
+    }
+    if (cursorIndex + 1 < rows.length && rows[cursorIndex + 1].depth > row.depth) {
+      m.cursor = cursorIndex + 1
+    }
+    return { close: false, pick: "", load: false }
+  }
+  if (action == "leaveChild") {
+    if (row == null) {
+      return { close: false, pick: "", load: false }
+    }
+    if (row.dir && row.open) {
+      fold(m, row)
+      return { close: false, pick: "", load: false }
+    }
+    const parent = fileTree.parentPath(row.path)
+    for (let i = 0; i < rows.length; i += 1) {
+      if (parent != "" && rows[i].path == parent) {
+        m.cursor = i
+      }
+    }
+    return { close: false, pick: "", load: false }
+  }
+  if (action == "activate") {
+    const picked = activate(m, rows, cursorIndex)
+    return { close: picked != "", pick: picked, load: m.wanted.length > 0 }
+  }
+  if (m.filterFocus) {
+    if (key.name == "backspace" || key.name == "delete") {
+      m.filter = m.filter.slice(0, utf8.previous(m.filter, m.filter.length))
+      return { close: false, pick: "", load: false }
+    }
+    if (typed != "") {
+      m.filter = m.filter + typed
+      m.cursor = 0
+    }
+    return { close: false, pick: "", load: false }
+  }
+  if (typed == "/") {
+    m.filterFocus = true
+  }
+  return { close: false, pick: "", load: false }
+}
+
+function pressReader(mut m: Menu, reader: filesMenu.FileReaderDocument, key: keys.Key): Done {
+  if (key.name == "escape" || key.name == "left") {
+    m.reader = null
+    return { close: false, pick: "", load: false }
+  }
+  if (key.name == "enter") {
+    return { close: true, pick: reader.path, load: false }
+  }
+  const height = max(1, m.budget)
+  const maximum = max(0, m.readerTotal - height)
+  const next = popupList.popupListMotion(key, m.readerTop, maximum + 1, height)
+  if (next != null) {
+    m.readerTop = next
+  }
+  return { close: false, pick: "", load: false }
+}
+
+door function clickedRow(index: int): Done {
+  let m = menu
+  const rows = rowsOf(m)
+  if (index < 0 || index >= rows.length) {
+    return { close: false, pick: "", load: false }
+  }
+  if (index != min(m.cursor, max(0, rows.length - 1))) {
+    m.cursor = index
+    menu = m
+    return { close: false, pick: "", load: false }
+  }
+  const picked = activate(m, rows, index)
+  menu = m
+  return { close: picked != "", pick: picked, load: m.wanted.length > 0 }
+}
+
+door function clickedFilter() {
+  menu.filterFocus = true
+}
+
+door function measured(budget: int, total: int) {
+  menu.budget = budget
+  menu.readerTotal = total
+}
+
+function took(mut state: AppStateStore.AppState, done: Done) {
+  if (done.load) {
+    state.order = ORDER
+  }
+  if (done.pick != "") {
+    state.composer.input = input.insert(state.composer.input, `@${done.pick} `)
+  }
+  if (done.close) {
+    state.composer.popup = null
+  }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key, outside: bool): settingsPopup.Pressed {
+  if (outside) {
+    return { position: request.position, close: true }
+  }
+  const done = pressed(key)
+  took(state, { ...done, close: false })
+  return { position: request.position, close: done.close }
+}
+
+function clicked(mut state: AppStateStore.AppState, rest: string) {
+  if (rest == "filter") {
+    clickedFilter()
+    return
+  }
+  took(state, clickedRow(parseInt(rest) ?? -1))
+}
+
+function box(lines: string[], width: int, tok: mercuryTokens.Tokens): string[] {
+  const inner = max(0, width - 4)
+  const edge = color.ink(tok.borderStrong)
+  const line = repeat("\u{2500}", max(0, width - 2)).join("")
+  const side = style.paint("\u{2502}", edge)
+  let out = [style.paint(`\u{256d}${line}\u{256e}`, edge)]
+  for (const row of lines) {
+    const wide = wrap.width(row) > inner
+    out.push(side + " " + compositor.fit(row, wide ? inner + 1 : inner) + (wide ? "" : " ") + side)
+  }
+  out.push(style.paint(`\u{2570}${line}\u{256f}`, edge))
+  return out
+}
+
+function MercuryFilesMenu(width: int, rowBudget: int, plain: bool): string[] {
+  const m = snapshot()
+  const tok = useMercuryTokens.tokens()
+  const accent = sessionAccentState.getSessionAccent().accent
+  const reader = m.reader
+  if (reader != null) {
+    return FilesReader(reader, m, width, rowBudget, plain, tok)
+  }
+  const rows = rowsOf(m)
+  const cursorIndex = min(m.cursor, max(0, rows.length - 1))
+  const win = popupList.popupListWindow(rows.length, cursorIndex, max(1, rowBudget))
+  measured(rowBudget, 0)
+  const inner = max(8, width - 4)
+  const markWidth = 2
+  const listWidth = inner - (win.above > 0 || win.below > 0 ? 1 : 0)
+  const nameWidth = listWidth - markWidth
+  let list: string[] = []
+  for (let index = win.start; index < win.end; index += 1) {
+    const row = rows[index]
+    const selected = index == cursorIndex
+    const unreadable = isUnreadableRow(row.path)
+    const indent = repeat("  ", row.depth).join("")
+    const lead = unreadable ? "  " : menuFold.foldLead(selected, row.dir, row.open)
+    const budget = max(1, nameWidth - wrap.width(indent) - 2)
+    const name = glyphs.truncateToWidth(row.name, budget)
+    const pad = repeat(" ", max(0, budget - wrap.width(name))).join("")
+    let mark = " "
+    const git = m.git
+    if (!row.dir && !unreadable && git != null) {
+      const found = git.marks.get(row.path)
+      if (found != null) {
+        mark = found
+      }
+    }
+    const nameInk = unreadable ? tok.warning : selected || row.dir ? tok.textPrimary : tok.textSecondary
+    const text = indent + color.paint(lead, selected ? accent : tok.textMuted) + color.paint(name, nameInk) + pad + color.paint(mark, tok.warning) + " "
+    for (const drawn of InteractiveRow.InteractiveRow([text], listWidth, InteractiveRow.row(selected, false), `files ${index}`, tok)) {
+      list.push(drawn)
+    }
+  }
+  const readable = !m.filterFocus && cursorIndex < rows.length && markdownRow(rows[cursorIndex])
+  const readWords = readable ? "r read \u{b7} " : m.readHint ? ".md files only \u{b7} " : ""
+  let lines = [widgetsComponents.ProductLockup(FILES_MENU_TITLE_VIEW, "", " \u{b7} ", plain, tok)]
+  lines.push(color.paint(wrap.clip(folderLineFor(m.root, m.git), inner, "\u{2026}"), tok.textMuted))
+  lines.push("")
+  for (const row of popupList.PopupListViewport(list.length > 0 ? list : [""], inner, win.above, win.below)) {
+    lines.push(row)
+  }
+  lines.push("")
+  lines.push(menuFold.MenuFilterLine(m.filterFocus, m.filter, FILES_MENU_FILTER_PLACEHOLDER, accent, tok.textMuted, tok.textPrimary, inner, "files filter"))
+  lines.push(color.paint(menuFold.cutToWidth("\u{2191}\u{2193} move \u{b7} \u{21b5} open \u{b7} \u{2192} \u{2190} unfold \u{b7} / filter", inner + 1), tok.textMuted))
+  lines.push(color.paint(wrap.clip(`${readWords}${popupList.POPUP_PAGE_HINT} \u{b7} esc or click outside closes`, inner, "\u{2026}"), tok.textMuted))
+  return box(lines, width, tok)
+}
+
+type Block = { image: bool, text: string }
+
+function fenced(line: string): bool {
+  const t = line.trimStart()
+  return t.startsWith("```") || t.startsWith("~~~")
+}
+
+function readerBlocks(text: string): Block[] {
+  let paragraphs: string[] = []
+  let current = ""
+  let inFence = false
+  for (const line of text.split("\n")) {
+    if (fenced(line)) {
+      inFence = !inFence
+    }
+    if (!inFence && line.trim() == "" && current != "") {
+      paragraphs.push(current)
+      current = ""
+      continue
+    }
+    current = current == "" ? line : current + "\n" + line
+  }
+  if (current != "") {
+    paragraphs.push(current)
+  }
+  let blocks: Block[] = []
+  let pending = ""
+  for (const paragraph of paragraphs) {
+    const open = paragraph.indexOf("![")
+    if (open < 0 || fenced(paragraph)) {
+      pending += paragraph + "\n\n"
+      continue
+    }
+    let at = 0
+    while (at < paragraph.length) {
+      const start = paragraph.indexOf("![", at)
+      const close = start < 0 ? -1 : paragraph.indexOf("](", start)
+      const end = close < 0 ? -1 : paragraph.indexOf(")", close)
+      if (start < 0 || close < 0 || end < 0) {
+        pending += paragraph.slice(at)
+        break
+      }
+      pending += paragraph.slice(at, start)
+      if (pending.trim() != "") {
+        blocks.push({ image: false, text: pending })
+      }
+      pending = ""
+      let shown: string[] = []
+      const alt = paragraph.slice(start + 2, close)
+      const href = paragraph.slice(close + 2, end)
+      if (alt != "") {
+        shown.push(alt)
+      }
+      if (href != "") {
+        shown.push(href)
+      }
+      blocks.push({ image: true, text: shown.join(" / ").split("\n").join(" ") })
+      at = end + 1
+    }
+    pending += "\n\n"
+  }
+  if (pending.trim() != "") {
+    blocks.push({ image: false, text: pending })
+  }
+  return blocks
+}
+
+function readerRows(text: string, width: int, tok: mercuryTokens.Tokens): string[] {
+  const theme = useMercuryTokens.theme()
+  let rows: string[] = []
+  for (const block of readerBlocks(text)) {
+    if (block.image) {
+      rows.push(wrap.clip(block.text, width, "\u{2026}"))
+      continue
+    }
+    for (const row of messagesMarkdown.Markdown(theme, block.text, "", tok.textPrimary, width)) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function FilesReader(document: filesMenu.FileReaderDocument, m: Menu, width: int, rowBudget: int, plain: bool, tok: mercuryTokens.Tokens): string[] {
+  const height = max(1, rowBudget)
+  const wide = max(1, width - 4)
+  let content: string[] = []
+  if (document.error != "") {
+    content = [color.paint(document.error, tok.warning)]
+  } else if (document.text.trim() == "") {
+    content = [style.paint("Empty file", ThemedText.dim())]
+  } else {
+    content = readerRows(document.text, wide, tok)
+    if (content.length > height) {
+      content = readerRows(document.text, wide - 1, tok)
+    }
+  }
+  const total = content.length
+  measured(rowBudget, total)
+  const top = max(0, min(m.readerTop, total - height))
+  const below = max(0, total - top - height)
+  const chunk = document.truncated ? ` \u{b7} first ${filesMenu.FILE_READER_CHUNK_BYTES / 1024} KiB` : ""
+  const position = total == 0 ? "0 of 0" : `${top + 1}\u{2013}${min(total, top + height)} of ${total}`
+  let lines = [widgetsComponents.ProductLockup(FILES_MENU_TITLE_VIEW, "", " \u{b7} ", plain, tok)]
+  lines.push(color.paint(glyphs.truncateToWidth(document.path, max(1, width - 4 - wrap.width(chunk))) + chunk, tok.textMuted))
+  lines.push("")
+  for (const row of popupList.PopupListViewport(compositor.block(content.slice(top, top + height), wide - (top > 0 || below > 0 ? 1 : 0), height), wide, top, below)) {
+    lines.push(row)
+  }
+  lines.push("")
+  lines.push(color.paint(wrap.clip(`\u{2191}\u{2193} scroll \u{b7} ${popupList.POPUP_PAGE_HINT} \u{b7} ${position}`, wide, "\u{2026}"), tok.textMuted))
+  lines.push(color.paint(wrap.clip("r read \u{b7} \u{21b5} attach \u{b7} \u{2190} back", wide, "\u{2026}"), tok.textMuted))
+  return box(lines, width, tok)
+}

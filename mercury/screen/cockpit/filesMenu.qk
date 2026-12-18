@@ -1,0 +1,34 @@
+type FileReaderDocument = { path: string, text: string, truncated: bool, error: string }
+
+const FILE_READER_CHUNK_BYTES = 262144
+
+function readFilesMenuMarkdown(root: string, path: string): FileReaderDocument uses files {
+  const full = paths.join("posix", root, path)
+  const stat = files.stat(full) catch {
+    return { path, text: "", truncated: false, error: `ENOENT: no such file or directory, open '${full}'` }
+  }
+  if (stat.kind != "file") {
+    return { path, text: "", truncated: false, error: "Not a regular file" }
+  }
+  const head = files.part(full, 0, FILE_READER_CHUNK_BYTES + 1) catch {
+    return { path, text: "", truncated: false, error: `EACCES: permission denied, open '${full}'` }
+  }
+  const truncated = head.length > FILE_READER_CHUNK_BYTES
+  const kept = truncated ? head.slice(0, FILE_READER_CHUNK_BYTES) : head
+  return { path, text: utf8.repair(truncated ? kept.slice(0, kept.length - utf8.pending(kept)) : kept), truncated, error: "" }
+}
+
+function openFilesMenu(root: string): settingsPopup.SettingsPopupRequest {
+  MercuryFilesMenu.opening(root)
+  return { ...settingsPopup.request(MercuryFilesMenu.VIEW, "", "", MercuryFilesMenu.FILES_MENU_WIDTH, 0), bodyOwnsEscape: true, bodyOwnsFrame: true }
+}
+
+function isFilesMenuOpen(state: AppStateStore.AppState): bool {
+  return state.composer.popup?.view == MercuryFilesMenu.VIEW
+}
+
+function closeFilesMenu(mut state: AppStateStore.AppState) {
+  if (isFilesMenuOpen(state)) {
+    state.composer.popup = null
+  }
+}

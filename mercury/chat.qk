@@ -327,6 +327,12 @@ door function pass(bytes: string | null, now: int): int uses screen {
   return ChatKeys.advance(app, bytes, now)
 }
 
+door function queue(line: string) {
+  if (app != null && line != "") {
+    ChatKeys.queued(app, line, false)
+  }
+}
+
 door function taken(): Act {
   if (app == null || app.closing) {
     return { kind: "close", text: "" }

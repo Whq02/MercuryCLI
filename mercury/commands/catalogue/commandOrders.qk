@@ -4,6 +4,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order.startsWith(ExportDialog.ORDER)) return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
   if (order.startsWith(keysCommand.ORDER)) return keysCommand.obey(order.slice(keysCommand.ORDER.length))
   if (order == Config.ORDER) return Config.obey()
+  if (order == MercuryFilesMenu.ORDER) return MercuryFilesMenu.obey()
   if (order.startsWith(caching.ORDER)) return caching.obey(order.slice(caching.ORDER.length))
   if (order.startsWith(RulesView.ORDER)) return rulesCommand.obey(order.slice(RulesView.ORDER.length), chatting)
   return "done"

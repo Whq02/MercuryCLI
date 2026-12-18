@@ -234,6 +234,8 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       CrewView.clicked(state, parseInt(rest) ?? -1)
     case "config":
       Config.clicked(state, rest)
+    case "files":
+      MercuryFilesMenu.clicked(state, rest)
     case "toggle":
       const held = state.pointer.opened.indexOf(rest)
       if (held < 0) {

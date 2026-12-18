@@ -7,6 +7,7 @@ function paint(mut s: chat.Screen, now: int) uses screen {
     return
   }
   s.state.now = now
+  critterSleep.observe(s.state.busy, now)
   s.state.columns = columns
   s.state.rows = rows
   if (s.noted != "") {

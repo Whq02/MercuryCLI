@@ -1,0 +1,63 @@
+failure NotYet { asked: string }
+
+type Cell = { r: int, c: int }
+
+type Move = { from: Cell, to: Cell }
+
+function critterGazeEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_CRITTER_GAZE")
+}
+
+function gazeKeyForPointer(art: string[], px: float, py: float, prevKey: string): string fails NotYet {
+  fail NotYet { asked: `Math.hypot, to aim the critter's eyes at ${px},${py} from ${art.length} rows (${prevKey})` }
+}
+
+function parseMove(part: string): Move | null {
+  const arrow = part.split(">")
+  if (arrow.length != 2) {
+    return null
+  }
+  const from = arrow[0].split(",")
+  const to = arrow[1].split(",")
+  if (from.length != 2 || to.length != 2) {
+    return null
+  }
+  const fr = parseInt(from[0])
+  const fc = parseInt(from[1])
+  const tr = parseInt(to[0])
+  const tc = parseInt(to[1])
+  if (fr == null || fc == null || tr == null || tc == null || fr < 0 || fc < 0 || tr < 0 || tc < 0) {
+    return null
+  }
+  return { from: { r: fr, c: fc }, to: { r: tr, c: tc } }
+}
+
+function charAt(art: string[], r: int, c: int): string {
+  return r < art.length && c < art[r].length ? art[r][c] : ""
+}
+
+function applyGazeKey(art: string[], key: string): string[] {
+  if (key == "") {
+    return art
+  }
+  let moves: Move[] = []
+  for (const part of key.split("|")) {
+    const move = parseMove(part)
+    if (move == null) {
+      return art
+    }
+    if (charAt(art, move.from.r, move.from.c) != "K" || charAt(art, move.to.r, move.to.c) != "E") {
+      return art
+    }
+    if (move.from.r / 2 != move.to.r / 2) {
+      return art
+    }
+    moves.push(move)
+  }
+  let rows = art.slice()
+  for (const move of moves) {
+    rows[move.from.r] = rows[move.from.r].slice(0, move.from.c) + "E" + rows[move.from.r].slice(move.from.c + 1)
+    rows[move.to.r] = rows[move.to.r].slice(0, move.to.c) + "K" + rows[move.to.r].slice(move.to.c + 1)
+  }
+  return rows
+}

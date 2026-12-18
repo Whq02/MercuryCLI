@@ -1,0 +1,32 @@
+type Look = { chunky: bool, square: bool, specimen: bool, lineBg: int[], ground: int | null }
+
+function plain(): Look {
+  return { chunky: false, square: false, specimen: false, lineBg: [], ground: null }
+}
+
+function AnimatedCritterArt(def: critterData.CritterDef, look: Look, motion: motionGovernor.Motion, now: int): string[] {
+  const usingSquare = look.square && def.squareDock.length > 0
+  const form: critterData.ArtForm = usingSquare ? "square" : "mini"
+  const asleep = !look.specimen && critterSleep.critterSleepSince() != 0
+  const level = critterIdle.critterIdleEnabled() ? motionGovernor.idleMotionLevel(motion, "critter", true) : "off"
+  const animate = critterIdle.critterIdleTickMs(level, asleep) != null && !motion.reducedMotion
+  const base = { ...CritterArt.still(), chunky: look.chunky, square: look.square, lineBg: look.lineBg, ground: look.ground }
+  if (!animate) {
+    if (asleep) {
+      return CritterArt.CritterArt(def, { ...base, pupil: critterIdle.EYE_SHUT, sleepPhase: 2 })
+    }
+    return CritterArt.CritterArt(def, base)
+  }
+  const key = critterSleep.critterLiveFrameKey(now)
+  let sleepPhase: int | null = null
+  if (asleep) {
+    sleepPhase = key.sleepPhase ?? 0
+  }
+  let pupil = key.pupil
+  if (asleep) {
+    pupil = critterIdle.EYE_SHUT
+  } else if (key.sleepPhase != null) {
+    pupil = critterIdle.EYE_OPEN
+  }
+  return CritterArt.CritterArt(def, { ...base, pupil, swayPhase: critterData.effectiveSwayPhase(def, form, asleep, key.swayPhase), sleepPhase })
+}

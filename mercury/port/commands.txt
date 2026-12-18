@@ -20,7 +20,7 @@ src/commands/appearance/index.ts -> mercury/commands/catalogue/commandList.qk (f
 src/commands/audit/index.ts -> mercury/commands/audit/auditCommand.qk (NotYet inside)
 src/commands/bootmenu/bootmenu.ts -> mercury/commands/bootmenu/bootmenuCommand.qk (NotYet inside)
 src/commands/bootmenu/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/browse/browse.tsx -> mercury/commands/browse/browseCommand.qk (NotYet inside)
+src/commands/browse/browse.tsx -> mercury/commands/browse/browseCommand.qk
 src/commands/browse/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/browser/browserCommand.ts -> mercury/commands/browser/browserCommand.qk
 src/commands/browser/index.ts -> mercury/commands/catalogue/commandList.qk (folded)

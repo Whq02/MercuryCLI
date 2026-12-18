@@ -1,3 +1,5 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "screen/cockpit/filesMenu" }
+function call(): processSlashCommand.Answer uses files, shell {
+  chat.popup(filesMenu.openFilesMenu(""))
+  MercuryFilesMenu.load()
+  return "done"
 }

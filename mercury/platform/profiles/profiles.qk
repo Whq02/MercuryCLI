@@ -1,0 +1,141 @@
+type Claim = { first: string, id: int }
+
+type Standing = { kind: "profile", first: string, id: int, marked: bool } | { kind: "estranged", reason: string }
+
+const RECORD = "profiles.json"
+const HOME_MARKER = "profile.json"
+
+function homeOf(first: string, id: int): string {
+  return id == 1 ? first : `${first}${id}`
+}
+
+function join(dir: string, name: string): string {
+  return dir.endsWith("/") ? dir + name : `${dir}/${name}`
+}
+
+function storedJson(path: string): json.Value uses files {
+  const text = files.read(path) catch {
+    return null
+  }
+  const value = json.parse(text) catch {
+    return null
+  }
+  return value
+}
+
+function markerOf(home: string): Claim | null uses files {
+  const marker = storedJson(join(home, HOME_MARKER))
+  const first = wirecore.at(marker, "first")
+  const id = wirecore.at(marker, "id")
+  if (first == null || first.kind != "string" || first.string == "" || id == null || id.kind != "int" || id.int < 2) {
+    return null
+  }
+  return { first: first.string, id: id.int }
+}
+
+function listedIds(first: string): int[] | null uses files {
+  const rows = wirecore.at(storedJson(join(first, RECORD)), "profiles")
+  if (rows == null || rows.kind != "list") {
+    return null
+  }
+  let ids: int[] = []
+  for (const row of rows.list) {
+    const id = wirecore.at(row, "id")
+    if (id == null || id.kind != "int" || id.int < 1) {
+      return null
+    }
+    ids.push(id.int)
+  }
+  return ids
+}
+
+function spelledBeside(home: string): Claim[] {
+  let start = home.length
+  while (start > 0 && home[start - 1] >= "0" && home[start - 1] <= "9") {
+    start -= 1
+  }
+  const digits = home.slice(start)
+  let claims: Claim[] = []
+  for (let kept = digits.length - 1; kept >= 0; kept -= 1) {
+    const first = home.slice(0, home.length - digits.length + kept)
+    const id = parseInt(digits.slice(kept))
+    if (id == null || digits[kept] == "0" || id < 2 || first == "" || first.endsWith("/")) {
+      continue
+    }
+    claims.push({ first, id })
+  }
+  return claims
+}
+
+function trimmed(dir: string): string {
+  let end = dir.length
+  while (end > 1 && dir[end - 1] == "/") {
+    end -= 1
+  }
+  return dir.slice(0, end)
+}
+
+function sameDirectory(left: string, right: string): bool {
+  return trimmed(left) == trimmed(right)
+}
+
+function exists(path: string): bool uses files {
+  files.stat(path) catch {
+    return false
+  }
+  return true
+}
+
+function standingOf(home: string): Standing uses files {
+  const marker = markerOf(home)
+  const settled = marker != null && (homeOf(marker.first, marker.id) == home || sameDirectory(homeOf(marker.first, marker.id), home))
+  if (marker != null && settled && exists(marker.first)) {
+    return { kind: "profile", first: marker.first, id: marker.id, marked: true }
+  }
+  let listed: Claim | null = null
+  let any: Claim | null = null
+  for (const claim of spelledBeside(home)) {
+    const ids = listedIds(claim.first)
+    if (ids == null) {
+      continue
+    }
+    if (any == null) {
+      any = claim
+    }
+    if (listed == null && ids.includes(claim.id)) {
+      listed = claim
+    }
+  }
+  let spelled = listed
+  if (spelled == null && marker == null) {
+    spelled = any
+  }
+  if (spelled != null) {
+    return { kind: "profile", first: spelled.first, id: spelled.id, marked: false }
+  }
+  if (marker == null) {
+    return { kind: "profile", first: home, id: 1, marked: false }
+  }
+  const markerPath = join(home, HOME_MARKER)
+  if (settled) {
+    return { kind: "estranged", reason: `${home} is profile ${marker.id} of the family whose first home is ${marker.first}, and that folder is not there. If the first home was moved, put this folder beside it under the first home's name with ${marker.id} on the end; to keep this folder as a home of its own, remove ${markerPath}.` }
+  }
+  return { kind: "estranged", reason: `${markerPath} says this folder is profile ${marker.id} of the family at ${marker.first}, whose folder is ${homeOf(marker.first, marker.id)}, and this folder is ${home}: it was copied or moved. Start that profile with its own command, or remove ${markerPath} to keep this folder as a home of its own.` }
+}
+
+function standsAs(): Claim uses files, shell {
+  const home = settings.home() ?? ""
+  const stands = standingOf(home)
+  if (stands.kind == "profile") {
+    return { first: stands.first, id: stands.id }
+  }
+  return { first: home, id: 1 }
+}
+
+function firstProfileHome(): string uses files, shell {
+  return standsAs().first
+}
+
+function currentProfileId(): int uses files, shell {
+  return standsAs().id
+}

@@ -3,7 +3,7 @@ const LISTEN = 500
 const METER = 250
 const INDEX = 100
 
-function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   const opened = conversationRecovery.open(target, selector, allowCommands, record, setting)
   if (opened == null) {
     return 70
@@ -14,7 +14,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   useChatSession.joined(record, selector)
   if (chat.begin(mouseCapture.isMouseCaptureEnabled(), files.system(), shell.env("TERM_PROGRAM") == "vscode")) {
     processState.setIsInteractive(true)
-    const status = shown(allowCommands, chatting)
+    const status = shown(allowCommands, chatting, first)
     useChatSession.left(record, chatting.kept.status)
     crew.leave()
     return status
@@ -44,12 +44,14 @@ function lined(allowCommands: bool, mut chatting: chat.Chatting): int uses files
   }
 }
 
-function shown(allowCommands: bool, mut chatting: chat.Chatting): int uses files, shell, screen, network, clock, random, secrets, memory {
+function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   useMercuryTokens.loadTheme()
+  sessionAccentState.loadSessionCritter()
   derived.loadCopyOnSelect()
   promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   chat.dressed(fresh(chatting, allowCommands), clock.now())
+  chat.queue(first)
   chat.entitled(transcriptReader.past(chatting.kept.record).title)
   watch()
   follow()
