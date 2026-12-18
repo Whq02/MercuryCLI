@@ -1,0 +1,112 @@
+const MEMORY_SCOPES = ["user", "project", "local"]
+
+type Built = { agent: agentDefinition.AgentDefinition | null, error: string }
+
+let memo: agentDefinition.AgentDefinition[] | null = null
+
+door function remembered(): agentDefinition.AgentDefinition[] | null {
+  return memo
+}
+
+door function remember(agents: agentDefinition.AgentDefinition[] | null) {
+  memo = agents
+}
+
+function fileNameOf(file: string): string {
+  const parts = file.split("/")
+  const base = parts[parts.length - 1] ?? ""
+  return base.endsWith(".md") ? base.slice(0, base.length - 3) : base
+}
+
+function buildAgent(ext: activeExtensions.ActiveExtension, resolved: extensionContributions.ResolvedAgent): Built uses files, shell {
+  const frontmatter = resolved.frontmatter
+  const owner = wirecore.text(ext.manifest, "name")
+  const agentType = resolved.agentType
+  const whenToUse = frontmatterParser.coerceDescriptionToString(frontmatter.get("description") ?? null) ?? frontmatterParser.coerceDescriptionToString(frontmatter.get("when-to-use") ?? null) ?? `An agent provided by the ${owner} extension`
+  const tools = markdownConfigLoader.parseAgentToolsFromFrontmatter(frontmatter.get("tools") ?? null, frontmatter.has("tools"))
+  const rawSkills = frontmatter.get("skills") ?? null
+  const rawDisallowed = frontmatter.get("disallowedTools") ?? null
+  let model: string | null = null
+  const rawModel = frontmatter.get("model") ?? null
+  if (rawModel != null && rawModel.kind == "string" && rawModel.string.trim() != "") {
+    const trimmed = rawModel.string.trim()
+    model = trimmed.toLowerCase() == "inherit" ? "inherit" : trimmed
+  }
+  const rawBackground = frontmatter.get("background") ?? null
+  const background = rawBackground != null && (rawBackground.kind == "bool" && rawBackground.bool || rawBackground.kind == "string" && rawBackground.string == "true")
+  const rawMemory = frontmatter.get("memory") ?? null
+  const memory = rawMemory != null && rawMemory.kind == "string" && MEMORY_SCOPES.includes(rawMemory.string) ? rawMemory.string : ""
+  const rawIsolation = frontmatter.get("isolation") ?? null
+  const effort = loadSkillsDir.parseEffortValue(frontmatter.get("effort") ?? null)
+  const maxTurns = frontmatterParser.parsePositiveIntFromFrontmatter(frontmatter.get("maxTurns") ?? null)
+  const contract = agentCodec.readOutputContract(frontmatter)
+  if (contract.problems.length > 0) {
+    return { agent: null, error: `${resolved.file}: ${contract.problems.map(problem => problem.message).join("; ")}` }
+  }
+  const schema = extensionManifest.entries(extensionManifest.needsOf(ext.manifest).get("options"))
+  const prompt = extensionOptions.substituteOptionsInContent(extensionOptions.substituteRootAndData(resolved.body.trim(), ext.root, ext.entry.id), ext.options, schema)
+  let agent: agentDefinition.AgentDefinition = { agentType, whenToUse, source: "extension", prompt, extensionName: owner, filename: fileNameOf(resolved.file) == "" ? agentType : fileNameOf(resolved.file) }
+  const effectiveTools = agentMemory.withMemoryVerbs(tools, memory)
+  if (effectiveTools != null) {
+    agent.tools = effectiveTools
+  }
+  if (rawDisallowed != null) {
+    agent.disallowedTools = markdownConfigLoader.parseAgentToolsFromFrontmatter(rawDisallowed, true) ?? []
+  }
+  if (rawSkills != null) {
+    agent.skills = markdownConfigLoader.parseSlashCommandToolsFromFrontmatter(rawSkills)
+  }
+  const color = frontmatterParser.coerceDescriptionToString(frontmatter.get("color") ?? null)
+  if (color != null) {
+    agent.color = color
+  }
+  if (model != null) {
+    agent.model = model
+  }
+  if (background) {
+    agent.background = true
+  }
+  if (memory != "") {
+    agent.memory = memory
+  }
+  if (rawIsolation != null && rawIsolation.kind == "string" && rawIsolation.string == "worktree") {
+    agent.isolation = "worktree"
+  }
+  if (effort != null) {
+    agent.effort = effort
+  }
+  if (maxTurns != null) {
+    agent.maxTurns = maxTurns
+  }
+  if (contract.outputSchema != null) {
+    agent.outputSchema = contract.outputSchema
+  }
+  const schemaMode = contract.schemaMode
+  if (schemaMode != null) {
+    agent.schemaMode = schemaMode
+  }
+  return { agent, error: "" }
+}
+
+function getExtensionAgents(): agentDefinition.AgentDefinition[] uses files, shell {
+  const known = remembered()
+  if (known != null) {
+    return known
+  }
+  let out: agentDefinition.AgentDefinition[] = []
+  for (const ext of activeExtensions.activeFor("agents")) {
+    for (const resolved of ext.resolution.agents) {
+      const built = buildAgent(ext, resolved)
+      const agent = built.agent
+      if (agent != null) {
+        out.push(agent)
+      }
+    }
+  }
+  remember(out)
+  return out
+}
+
+function clearExtensionAgentCache() {
+  remember(null)
+}

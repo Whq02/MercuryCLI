@@ -291,3 +291,4 @@ src/integrations/mcp/membership.ts -> mercury/integrations/mcp/membership.qk
 src/integrations/mcp/utils.ts -> mercury/integrations/mcp/mcpUtils.qk (filterToolsByServer and the exclude helpers are folded: tools, prompts and resources are kept per server; describeMcpConfigIssues is serverConfigs' configProblem)
 src/integrations/mcp/protocolRevision.ts -> mercury/integrations/mcp/protocolRevision.qk
 src/integrations/mcp/clientsChange.ts -> mercury/integrations/mcp/mcpClient.qk (folded: clientsGeneration counts each change of a connection, read where today's subscribes)
+src/integrations/extensions/load/agents.ts -> mercury/integrations/extensions/load/extensionAgents.qk (the memory prompt is joined where an agent's prompt is read, as for a file's agent)
