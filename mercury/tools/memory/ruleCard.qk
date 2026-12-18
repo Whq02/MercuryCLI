@@ -1,0 +1,109 @@
+type AskedRule = { id: string, words: string }
+
+type RuleChange = { rule: AskedRule, change: string }
+
+type RuleVerdict = { ok: bool, via: string, code: string, message: string }
+
+type AskedReplacement = { index: int, change: RuleChange }
+
+function said(text: string): string {
+  return mnemeBuffer.oneLine(text).trim()
+}
+
+function liveWords(seq: int, dir: string): string | null uses files {
+  for (const doc of mnemeConsolidate.allDocs(dir)) {
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        if (entry.seq == seq) {
+          return entry.text
+        }
+      }
+    }
+  }
+  return null
+}
+
+function askedRuleOf(id: string, dir: string): AskedRule | null uses files {
+  const seq = memoryVerbs.seqOf(id.trim())
+  if (seq != null) {
+    if (!mnemeUsage.readPins(dir).some(pin => pin.seq == seq && (pin.asked ?? false))) {
+      return null
+    }
+    const words = liveWords(seq, dir)
+    return words == null ? null : { id: `seq:${seq}`, words }
+  }
+  if (!id.startsWith("pending:")) {
+    return null
+  }
+  const ts = id.slice(8)
+  const rows = mnemeBuffer.pendingRows(dir).filter(row => row.ts == ts)
+  return rows.length == 1 && (rows[0].asked ?? false) ? { id, words: rows[0].text } : null
+}
+
+function ruleName(rule: AskedRule): string {
+  return rule.id.startsWith("seq:") ? `seq ${rule.id.slice(4)}` : rule.id
+}
+
+function correctionChange(op: string, id: string, content: string, replacementId: string, dir: string): string uses files {
+  const draft = id.startsWith("pending:")
+  const replacement = op == "supersede" && replacementId != "" ? memoryVerbs.seqOf(replacementId.trim()) : null
+  if (op == "retract") {
+    return draft ? "unpinned and struck; it is still a draft, so it leaves no history" : "unpinned and struck; its wording is kept in history"
+  }
+  if (replacement != null) {
+    const words = liveWords(replacement, dir) ?? ""
+    return draft ? `unpinned and struck; seq ${replacement}, "${words}", carries the truth` : `replaced by seq ${replacement}, "${words}"; the old wording goes to history and the pin moves to seq ${replacement}`
+  }
+  const next = said(content)
+  return draft ? `corrected to "${next}"; the new wording takes the draft's place, pinned, with the old words kept as its history` : `corrected to "${next}"; the old wording goes to history and the pin follows the new one`
+}
+
+function askedReplacements(items: memoryVerbs.RetainItemInput[], dir: string): AskedReplacement[] uses files {
+  let out: AskedReplacement[] = []
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]
+    const content = item.content.trim()
+    if (content == "") {
+      continue
+    }
+    const context = (item.context ?? "").trim()
+    const text = context != "" ? `${content} (context: ${context})` : content
+    if (mnemeBuffer.observationOverflow(text) != null || mnemeSecretGuard.memorySecretRefusal(text) != null) {
+      continue
+    }
+    const rule = askedRuleOf((item.replaces ?? "").trim(), dir)
+    if (rule == null || !rule.id.startsWith("seq:")) {
+      continue
+    }
+    out.push({ index, change: { rule, change: `replaced by "${said(text)}"; the old wording goes to history and the pin follows the new one` } })
+  }
+  return out
+}
+
+function ruleCardText(toolName: string, changes: RuleChange[], reason: string): string {
+  const lead = changes.length == 1 ? `${toolName} asks to change a rule you asked Mercury to remember.` : `${toolName} asks to change ${changes.length} rules you asked Mercury to remember.`
+  const blocks = changes.map(c => `${ruleName(c.rule)}: "${c.rule.words}"\nIt will be ${c.change}.`)
+  const why = reason.trim() != "" ? [`Mercury's reason: ${said(reason)}`] : []
+  return [lead].concat(blocks, why).join("\n")
+}
+
+door function askRuleCard(card: string, rules: AskedRule[], allowed: bool): RuleVerdict uses screen {
+  const names = rules.map(ruleName).join(", ")
+  const plural = rules.length > 1
+  if (allowed) {
+    return { ok: true, via: "sovereign", code: "", message: "" }
+  }
+  if (!screen.canAsk()) {
+    return { ok: false, via: "", code: "user-asked-rule", message: `${names} ${plural ? "are rules" : "is a rule"} the user asked Mercury to remember and this session has no one to answer the card that changes it, so nothing changed \u{2014} the user changes ${plural ? "them" : "it"} ${mnemeCorrect.USER_ASKED_RULE_ROAD}` }
+  }
+  const away = chat.suspend()
+  screen.error(`${card}\ny changes it, anything else keeps it:`)
+  const reply = screen.readLine()
+  if (away) {
+    chat.resume()
+  }
+  if (reply == "y") {
+    return { ok: true, via: "card", code: "", message: "" }
+  }
+  return { ok: false, via: "", code: "user-kept-rule", message: `the user kept the ${plural ? "rules" : "rule"} \u{2014} ${names} ${plural ? "stay" : "stays"} as ${plural ? "they are" : "it is"}, word for word; nothing changed` }
+}
