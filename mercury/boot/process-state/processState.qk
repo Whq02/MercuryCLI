@@ -58,8 +58,8 @@ door function setEngineModelOverride(model: string | null) {
   engineModelOverride = model
 }
 
-function getOriginalCwd(): string uses shell {
-  return shell.env("PWD") ?? "."
+function getOriginalCwd(): string uses files, shell {
+  return filesCwd.getOriginalCwd()
 }
 
 door function getSystemPromptSectionCache(): SectionEntry[] {

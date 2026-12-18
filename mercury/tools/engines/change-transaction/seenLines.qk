@@ -171,7 +171,7 @@ function coalesce(ranges: SeenRange[]): SeenRange[] {
   return out
 }
 
-function sessionOf(owner: string): string uses shell, random {
+function sessionOf(owner: string): string uses files, shell, random {
   try {
     const id = ownerKey.parseOwnerKey(owner)
     return `${id.workspace}|${id.sessionId}`
@@ -180,7 +180,7 @@ function sessionOf(owner: string): string uses shell, random {
   }
 }
 
-function recordSessionWrite(owner: string, path: string, generation: string, ranges: SeenRange[]) uses shell, random {
+function recordSessionWrite(owner: string, path: string, generation: string, ranges: SeenRange[]) uses files, shell, random {
   if (ranges.length == 0) {
     return
   }
@@ -196,11 +196,11 @@ function recordSessionWrite(owner: string, path: string, generation: string, ran
   putSessionWrites(session, written)
 }
 
-function recordLinesWritten(owner: string, path: string, generation: string, ranges: SeenRange[]) uses shell, random {
+function recordLinesWritten(owner: string, path: string, generation: string, ranges: SeenRange[]) uses files, shell, random {
   recordSessionWrite(owner, path, generation, ranges)
 }
 
-function sessionWrittenRanges(owner: string, path: string, generation: string): SeenRange[] uses shell, random {
+function sessionWrittenRanges(owner: string, path: string, generation: string): SeenRange[] uses files, shell, random {
   const written = sessionWritesOf(sessionOf(owner))
   if (written == null) {
     return []
@@ -570,7 +570,7 @@ function generationOfWrittenBytes(path: string, bytes: string): string | null us
   return file != null && file.content == bytes ? file.generation : null
 }
 
-function recordWholeFileSeen(owner: string, path: string, generation: string, content: string) uses shell, random {
+function recordWholeFileSeen(owner: string, path: string, generation: string, content: string) uses files, shell, random {
   const lines = lineCountOfText(content)
   recordSeenLines(owner, path, generation, 1, lines, [])
   if (lines > 0) {
@@ -645,7 +645,7 @@ function insertOf(span: editHunks.HunkSpan): string {
   return insert == null ? "" : insert
 }
 
-function shiftSeenLinesAfterApply(owner: string, path: string, fromGeneration: string | null, newGeneration: string, spans: editHunks.HunkSpan[], replacementLineCount: (span: editHunks.HunkSpan) => int) uses shell, random {
+function shiftSeenLinesAfterApply(owner: string, path: string, fromGeneration: string | null, newGeneration: string, spans: editHunks.HunkSpan[], replacementLineCount: (span: editHunks.HunkSpan) => int) uses files, shell, random {
   const entry = peekFile(owner, path)
   const oldRanges = entry != null && fromGeneration != null && entry.generation == fromGeneration ? entry.ranges : []
   const events = spans.sorted((a, b) => a.start - b.start)
@@ -724,7 +724,7 @@ function shiftSeenLinesAfterApply(owner: string, path: string, fromGeneration: s
   recordSessionWrite(owner, path, newGeneration, authored)
 }
 
-function moveSeenLines(owner: string, fromPath: string, toPath: string, newGeneration: string) uses shell, random {
+function moveSeenLines(owner: string, fromPath: string, toPath: string, newGeneration: string) uses files, shell, random {
   const session = sessionOf(owner)
   let written = sessionWritesOf(session)
   if (written != null) {
@@ -748,7 +748,7 @@ function moveSeenLines(owner: string, fromPath: string, toPath: string, newGener
   putState(owner, state)
 }
 
-function dropSeenLines(owner: string, path: string) uses shell, random {
+function dropSeenLines(owner: string, path: string) uses files, shell, random {
   let state = peekState(owner)
   if (state != null && state.files.has(path)) {
     state.files.delete(path)

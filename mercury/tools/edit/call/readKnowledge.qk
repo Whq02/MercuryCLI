@@ -410,7 +410,7 @@ function authoredLinesOf(hunks: diff.StructuredPatchHunk[]): readThrough.LineRan
   return ranges
 }
 
-function stampOwnEditAsSeen(owner: string, expandedPath: string, generation: string | null, known: readThrough.LineRange[], patch: diff.StructuredPatchHunk[], updatedFile: string) uses shell, random {
+function stampOwnEditAsSeen(owner: string, expandedPath: string, generation: string | null, known: readThrough.LineRange[], patch: diff.StructuredPatchHunk[], updatedFile: string) uses files, shell, random {
   if (generation == null) {
     return
   }

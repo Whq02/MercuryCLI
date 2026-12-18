@@ -192,22 +192,16 @@ function readBody(body: string): Body {
           texts.push(withoutCodeSpans(paragraph.join("\n")))
           paragraph = []
         }
-        let last = end
-        while (last + 1 < lines.length && blank(lines[last + 1])) {
-          last += 1
-        }
-        const trailing = last + 1 < lines.length
-        const raw = lines.slice(i, last + 1).join("\n") + (trailing ? "\n" : "")
-        const residue = withoutComments(raw)
+        const residue = withoutComments(lines.slice(i, end + 1).join("\n"))
         if (residue.trim() != "") {
           texts.push(residue)
-          content.push(trailing ? residue.slice(0, residue.length - 1) : residue)
-        } else if (!trailing) {
+          content.push(residue)
+        } else {
           content.push("")
         }
-        afterBlank = last > end
+        afterBlank = false
         inCode = false
-        i = last + 1
+        i = end + 1
         continue
       }
     }

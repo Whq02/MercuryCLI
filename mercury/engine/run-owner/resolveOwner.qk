@@ -1,11 +1,11 @@
-function processMainOwner(): string uses shell, random {
+function processMainOwner(): string uses files, shell, random {
   return ownerKey.makeOwnerKey({ workspace: processState.getOriginalCwd(), sessionId: processState.getSessionId(), lane: ownerKey.MAIN_LANE })
 }
 
-function mainOwnerOfSession(sessionId: string): string uses shell {
+function mainOwnerOfSession(sessionId: string): string uses files, shell {
   return ownerKey.makeOwnerKey({ workspace: processState.getOriginalCwd(), sessionId, lane: ownerKey.MAIN_LANE })
 }
 
-function processOwnerForLane(agentId: string | null): string uses shell, random {
+function processOwnerForLane(agentId: string | null): string uses files, shell, random {
   return ownerKey.makeOwnerKey({ workspace: processState.getOriginalCwd(), sessionId: processState.getSessionId(), lane: agentId != null && agentId != "" ? ownerKey.agentLane(agentId) : ownerKey.MAIN_LANE })
 }
