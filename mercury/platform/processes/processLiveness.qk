@@ -1,0 +1,44 @@
+const ANCESTOR_TIMEOUT_MS = 3000
+
+function isProcessRunning(pid: int): bool uses shell {
+  return pid > 1 && shell.alive(pid)
+}
+
+function procStartToken(pid: int): string | null uses files {
+  if (processes.processStartProbeKind() != "linux-proc") {
+    return null
+  }
+  const stat = files.read(`/proc/${pid}/stat`) catch {
+    return null
+  }
+  const closeParen = stat.lastIndexOf(")")
+  if (closeParen < 0) {
+    return null
+  }
+  const token = stat.slice(closeParen + 2).split(" ").at(19)
+  return token == null || token == "" ? null : token
+}
+
+function currentProcStart(): string | null uses files, shell {
+  return procStartToken(shell.self())
+}
+
+function getAncestorPids(pid: int, maxDepth: int): int[] uses files, shell {
+  const cmd = processes.ancestorPidsCommand(pid, maxDepth)
+  let ancestors: int[] = []
+  try {
+    const result = shell.run(shellQuote.quote([cmd.file].concat(cmd.args)), ANCESTOR_TIMEOUT_MS)
+    if (result.code != 0) {
+      return ancestors
+    }
+    for (const entry of result.stdout.split(",").join("\n").split("\n")) {
+      const ancestor = int(entry.trim())
+      if (ancestor != null) {
+        ancestors.push(ancestor)
+      }
+    }
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return ancestors
+  }
+  return ancestors
+}

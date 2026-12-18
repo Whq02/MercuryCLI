@@ -1,0 +1,40 @@
+const HOSTED_CALLER_REFUSAL = "run it from a plain shell; from inside a hosted session your own turn would end"
+
+type HostedCallerVerdict = { hosted: bool, daemonPid: int, road: "" | "stamp" | "ancestry" }
+
+type HostedCallerFacts = { ancestors: int[], workerParentPid: int | null }
+
+function hostedCallerVerdict(daemonPids: int[], facts: HostedCallerFacts): HostedCallerVerdict {
+  const pids = daemonPids.filter(pid => pid > 1)
+  const stamped = pids.find(pid => facts.workerParentPid == pid)
+  if (stamped != null) {
+    return { hosted: true, daemonPid: stamped, road: "stamp" }
+  }
+  const ancestor = pids.find(pid => facts.ancestors.includes(pid))
+  if (ancestor != null) {
+    return { hosted: true, daemonPid: ancestor, road: "ancestry" }
+  }
+  return { hosted: false, daemonPid: 0, road: "" }
+}
+
+function parseWorkerParentPid(): int | null uses shell {
+  const pid = int((shell.env(headlessRun.WORKER_PARENT_PID_ENV) ?? "").trim())
+  return pid != null && pid > 0 ? pid : null
+}
+
+function hostedCallerOf(daemonPids: int[]): HostedCallerVerdict uses files, shell {
+  const workerParentPid = parseWorkerParentPid()
+  const stamped = hostedCallerVerdict(daemonPids, { ancestors: [], workerParentPid })
+  if (stamped.hosted || daemonPids.filter(pid => pid > 1).length == 0) {
+    return stamped
+  }
+  return hostedCallerVerdict(daemonPids, { ancestors: processLiveness.getAncestorPids(shell.self(), 10), workerParentPid })
+}
+
+function restartEndsHostedCaller(first: handshake.DaemonHandshakeVerdict): bool {
+  return first.heal == "operator" || (first.live == 0 && (first.daemon?.predecessorPids ?? []).length == 0)
+}
+
+function hostedCallerRefusalLine(verb: "stop" | "restart"): string {
+  return `[daemon] ${verb} refused \u{2014} ${HOSTED_CALLER_REFUSAL}`
+}

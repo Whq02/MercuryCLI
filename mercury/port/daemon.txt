@@ -58,3 +58,4 @@ src/daemon/switchboard/ensureDaemon.ts -> mercury/daemon/switchboard/ensureDaemo
 src/daemon/switchboard/screenPresence.ts -> mercury/daemon/switchboard/screenPresence.qk
 src/daemon/switchboard/windowLeaves.ts -> mercury/daemon/switchboard/windowLeaves.qk
 src/daemon/switchboard-capacity/capacityCheck.ts -> mercury/daemon/switchboard-capacity/capacityCheck.qk
+src/daemon/control/hostedCaller.ts -> mercury/daemon/control/hostedCaller.qk
