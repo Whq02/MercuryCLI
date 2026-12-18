@@ -1,5 +1,7 @@
 type Section = { name: string, kinds: string[], content: string[] }
 
+type WorkingRef = { ref: string, path: string, reason: string }
+
 function reminder(body: string): string {
   return text.wrapInSystemReminder(body)
 }
@@ -23,10 +25,17 @@ function mcpInstructionsDelta(addedBlocks: string[], removedNames: string[]): st
   return changedLists([[addedBlocks, [`${prompts.MCP_INSTRUCTIONS_HEAD}\n\n`], ["\n\n"]], [removedNames, [`${prompts.MCP_INSTRUCTIONS_REMOVED_HEAD}\n`], ["\n"]]])
 }
 
-function capsule(markdown: string, digest: string, delta: string, sections: Section[]): string {
+function capsule(markdown: string, digest: string, delta: string, workingSet: WorkingRef[], sections: Section[]): string {
   let out = `<system-reminder>\n${text.withoutReminderEdges(markdown == "" ? prompts.WORKING_SET_HEADING : markdown)}`
   if (markdown != "") {
     out += `\n\n${prompts.WORKING_SET_GUIDANCE}`
+  }
+  if (workingSet.length > 0) {
+    let lines: string[] = []
+    for (const item of workingSet) {
+      lines.push(text.withoutReminderEdges(`- ${item.ref} — ${item.reason}`))
+    }
+    out += `\n\n${lines.join("\n")}`
   }
   for (const section of sections) {
     out += `\n\n## ${text.withoutReminderEdges(section.name)}`
@@ -49,6 +58,14 @@ function strings(value: json.Value): string[] {
         out.push(item.string)
       }
     }
+  }
+  return out
+}
+
+function workingSetOf(value: json.Value): WorkingRef[] {
+  let out: WorkingRef[] = []
+  for (const each of wirecore.list(value, "workingSet")) {
+    out.push({ ref: wirecore.text(each, "ref"), path: wirecore.text(each, "path"), reason: wirecore.text(each, "reason") })
   }
   return out
 }
@@ -89,7 +106,9 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
         const delta = wirecore.text(fields, "delta")
         return reminder(`${wirecore.text(fields, "markdown")}\n\n${prompts.WORKING_SET_GUIDANCE}\n${prompts.capsuleDigestLine(wirecore.text(fields, "digest"))}${delta == "" ? "" : `\n${prompts.workingSetDeltaLine(delta)}`}`)
       }
-      return capsule(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), sectionsOf(fields))
+      return capsule(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), workingSetOf(fields), sectionsOf(fields))
+    case "edited_text_file":
+      return reminder(prompts.editedTextFile(wirecore.text(fields, "filename"), wirecore.text(fields, "snippet")))
   }
   return null
 }

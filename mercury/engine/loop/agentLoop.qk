@@ -128,6 +128,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       if (!cut) {
         results = results.concat(attachmentDrain.drainQueuedCommands(request.seat ?? "", reply.parts.some(part => part.kind == "call" && part.name == "Sleep")))
       }
+      results = results.concat(turnAttachments.getAttachmentParts({ ...request, history: [...request.history, { role: "user", parts: results }] }, request.seat ?? "", null))
       for (const packet of boardSeam.boundaryParts(request.seat ?? "")) {
         results.push(dialog.text(packet))
       }

@@ -1,6 +1,6 @@
 type Raw = { type: string, text: string, fields: json.Value }
 
-type Prior = { digest: string }
+type Prior = { digest: string, refs: string[] }
 
 const DIGEST_MARK = "\n\ncapsule-digest:"
 
@@ -30,7 +30,13 @@ function visibleCapsule(history: dialog.Turn[]): Prior | null {
         }
         const rest = part.text.slice(at2 + DIGEST_MARK.length)
         const end = rest.indexOf("\n")
-        return { digest: end < 0 ? rest : rest.slice(0, end) }
+        let refs: string[] = []
+        for (const ref of wirecore.list(part.fields, "refs")) {
+          if (ref != null && ref.kind == "string") {
+            refs.push(ref.string)
+          }
+        }
+        return { digest: end < 0 ? rest : rest.slice(0, end), refs }
       }
     }
   }
@@ -63,9 +69,43 @@ function sectionsJson(sections: attachmentText.Section[]): string {
   return `[${out.join(",")}]`
 }
 
-function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[]): Raw[] {
+function workingRefOf(raw: Raw): attachmentText.WorkingRef | null uses files, shell {
+  const named = wirecore.text(raw.fields, "filename")
+  const path = named != "" ? named : wirecore.text(raw.fields, "path")
+  if (path == "") {
+    return null
+  }
+  const system = filesPath.style()
+  const workspace = filesCwd.getOriginalCwd()
+  const climb = paths.relative(system, workspace, path)
+  const inside = climb != null && climb != "" && climb != ".." && !climb.startsWith("../") && !climb.startsWith("..\\") && !paths.isAbsolute(system, climb)
+  const ref = inside && climb != null ? `mercury://file/${climb.split("\\").join("/")}` : path
+  const reason = raw.type == "nested_memory" ? "instructions" : raw.type == "edited_text_file" || raw.type == "edited_image_file" ? "edited" : raw.type == "compact_file_reference" ? "read" : "mentioned"
+  return { ref, path, reason }
+}
+
+function workingSetJson(workingSet: attachmentText.WorkingRef[]): string {
+  let out: string[] = []
+  for (const item of workingSet) {
+    out.push(`{"ref":${quoted(item.ref)},"path":${quoted(item.path)},"reason":${quoted(item.reason)}}`)
+  }
+  return `[${out.join(",")}]`
+}
+
+function lastTurnId(history: dialog.Turn[]): string {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    if (history[at].role == "user" || history[at].role == "assistant") {
+      return history[at].id ?? `#${at}`
+    }
+  }
+  return ""
+}
+
+function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[], input: string | null): Raw[] uses files, shell {
   let sections: attachmentText.Section[] = []
+  let workingSet: attachmentText.WorkingRef[] = []
   let members: int[] = []
+  let hasEvent = false
   for (let index = 0; index < attachments.length; index += 1) {
     const kind = capsuleKinds.capsuleKind(attachments[index].type)
     if (kind != null) {
@@ -76,14 +116,20 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[]):
       const at = sections.length - 1
       sections[at].kinds.push(attachments[index].type)
       sections[at].content.push(capsuleBody(attachments[index].text))
+      const ref = workingRefOf(attachments[index])
+      if (ref != null) {
+        workingSet.push(ref)
+      }
       members.push(index)
+      hasEvent = hasEvent || kind.cadence == "event"
     }
   }
   if (sections.length == 0) {
     return attachments
   }
   const generation = capsuleState.capsuleGeneration(history)
-  const sectionDigest = sha12(`{"generation":${quoted(generation)},"sections":${sectionsJson(sections)},"workingSet":[]}`)
+  const event = hasEvent ? `,"event":[${quoted(lastTurnId(history))},${input == null ? "null" : quoted(input)}]` : ""
+  const sectionDigest = sha12(`{"generation":${quoted(generation)},"sections":${sectionsJson(sections)},"workingSet":${workingSetJson(workingSet)}${event}}`)
   const digest = sha12(`{"baseDigest":"","sectionDigest":${quoted(sectionDigest)}}`)
   let kept: Raw[] = []
   for (let index = 0; index < attachments.length; index += 1) {
@@ -94,8 +140,18 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[]):
   if (prior != null && prior.digest == digest) {
     return kept
   }
-  const fields = wirecore.parse(`{"markdown":"","digest":${quoted(digest)},"baseDigest":"","sectionDigest":${quoted(sectionDigest)},"refs":[],"delta":null,"sections":${sectionsJson(sections)},"workingSet":[]}`)
-  const made: Raw = { type: "context_capsule", text: attachmentText.capsule("", digest, "", sections), fields }
+  let refs: string[] = prior == null ? [] : prior.refs
+  for (const item of workingSet) {
+    if (!refs.includes(item.ref)) {
+      refs.push(item.ref)
+    }
+  }
+  let refsJson: string[] = []
+  for (const ref of refs) {
+    refsJson.push(quoted(ref))
+  }
+  const fields = wirecore.parse(`{"markdown":"","digest":${quoted(digest)},"baseDigest":"","sectionDigest":${quoted(sectionDigest)},"refs":[${refsJson.join(",")}],"delta":null,"sections":${sectionsJson(sections)},"workingSet":${workingSetJson(workingSet)}}`)
+  const made: Raw = { type: "context_capsule", text: attachmentText.capsule("", digest, "", workingSet, sections), fields }
   return [...kept.slice(0, members[0]), made, ...kept.slice(members[0])]
 }
 

@@ -2,7 +2,7 @@ src/engine/compaction-window/autoFoldWindow.ts -> mercury/engine/compaction-wind
 src/engine/compaction-window/contextFill.ts -> mercury/engine/compaction-window/contextFill.qk
 src/engine/compaction/autoFold.ts -> mercury/engine/compaction/autoFold.qk (NotYet inside)
 src/engine/compaction/checkpointRewind.ts -> mercury/engine/compaction/checkpointRewind.qk
-src/engine/compaction/fold/foldBound.ts -> mercury/engine/compaction/fold/foldBound.qk (NotYet inside)
+src/engine/compaction/fold/foldBound.ts -> mercury/engine/compaction/fold/foldBound.qk
 src/engine/compaction/fold/foldLanding.ts -> mercury/engine/compaction/fold/foldLanding.qk
 src/engine/compaction/fold/foldLimits.ts -> mercury/engine/compaction/fold/foldLimits.qk
 src/engine/compaction/fold/foldMeasure.ts -> mercury/engine/compaction/fold/foldMeasure.qk
@@ -10,11 +10,11 @@ src/engine/compaction/fold/foldResult.ts -> mercury/engine/compaction/fold/foldR
 src/engine/compaction/fold/foldStatusAndRestore.ts -> mercury/engine/compaction/fold/foldStatusAndRestore.qk
 src/engine/compaction/fold/foldSummary.ts -> mercury/engine/compaction/fold/foldSummary.qk
 src/engine/compaction/fold/foldTail.ts -> mercury/engine/compaction/fold/foldTail.qk
-src/engine/compaction/fold/hooks.ts -> mercury/engine/compaction/fold/hooks.qk (NotYet inside)
+src/engine/compaction/fold/hooks.ts -> mercury/engine/compaction/fold/hooks.qk
 src/engine/compaction/fold/ladder.ts -> mercury/engine/compaction/fold/ladder.qk
 src/engine/compaction/fold/projection.ts -> mercury/engine/compaction/fold/projection.qk
 src/engine/compaction/fold/refusals.ts -> mercury/engine/compaction/fold/refusals.qk
-src/engine/compaction/fold/summarise.ts -> mercury/engine/compaction/fold/summarise.qk (NotYet inside)
+src/engine/compaction/fold/summarise.ts -> mercury/engine/compaction/fold/summarise.qk
 src/engine/compaction/fold/summariserFit.ts -> mercury/engine/compaction/fold/summariserFit.qk (NotYet inside)
 src/engine/compaction/fold/summaryCheck.ts -> mercury/engine/compaction/fold/summaryCheck.qk
 src/engine/compaction/fold/turnAsk.ts -> mercury/engine/compaction/fold/turnAsk.qk
@@ -44,7 +44,7 @@ src/engine/requests/overflowSignal.ts -> mercury/engine/requests/overflowSignal.
 src/engine/run-owner/ownerKey.ts -> mercury/engine/run-owner/ownerKey.qk
 src/engine/run-owner/resolveOwner.ts -> mercury/engine/run-owner/resolveOwner.qk
 src/engine/run/requestGauge.ts -> mercury/engine/run/requestGauge.qk (NotYet inside)
-src/engine/system-prompt/behaviourContract.ts -> mercury/engine/system-prompt/behaviourContract.qk (NotYet inside)
+src/engine/system-prompt/behaviourContract.ts -> mercury/engine/system-prompt/behaviourContract.qk
 src/engine/system-prompt/codeMode.ts -> mercury/engine/system-prompt/codeMode.qk
 src/engine/system-prompt/defaultSystemPrompt.ts -> mercury/engine/system-prompt/defaultSystemPrompt.qk
 src/engine/system-prompt/recordedComposition.ts -> mercury/engine/system-prompt/recordedComposition.qk
@@ -88,3 +88,4 @@ src/engine/context-window/contextFill.ts -> mercury/engine/context-window/contex
 src/engine/context-window/contextTokenCount.ts -> mercury/engine/context-window/contextTokenCount.qk (contextFill; the fold boundary's postTokens correction waits on the boundary carrying them)
 src/engine/turn-entry/stopHooks.ts -> mercury/engine/turn-entry/stopHooks.qk (the failure reminder waits for integrations/ide/txAutoCapture, the turn-end diagnostics for engine/attachments/diagnostics, the turn.answer hook rows for the hook attachment row)
 src/engine/tool-dispatch/toolResultStorage.ts -> mercury/engine/tool-dispatch/toolResultStorage.qk (getToolResultsDir, ensureToolResultsDir; the rest not ported yet)
+src/engine/turn-entry/filesReadInMessages.ts -> mercury/engine/turn-entry/filesReadInMessages.qk

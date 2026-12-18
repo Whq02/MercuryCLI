@@ -76,7 +76,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
     sessionStart.runSessionEndHooks("quit", processState.getSessionId())
     return 0
   }
-  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, ""), ...prompt, ...started] })
+  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, "", text), ...prompt, ...started] })
   makeRequest.opened(session, request.history)
   const status = agentLoop.answer(target, request, session, allowCommands)
   crew.close()
@@ -91,6 +91,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
   const note: startTurn.Begin = json.parse(begun)
   let session: chat.Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn) }
   request.history = past.history
+  filesReadInMessages.seedReadFileCache("", past.history)
   request.effort = note.effort ?? ""
   let status = 0
   if (note.parts.length == 0 && processBashCommand.written(note.line)) {
@@ -106,7 +107,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
     for (const raw of ended) {
       parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw), meta: true, attachment: "queued_command" })
     }
-    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, ""), ...note.parts, ...started], at: clock.now() })
+    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, "", note.line), ...note.parts, ...started], at: clock.now() })
     makeRequest.opened(session, request.history)
     status = agentLoop.answer(target, request, session, allowed)
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {

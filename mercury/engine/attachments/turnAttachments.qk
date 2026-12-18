@@ -1,5 +1,5 @@
 function opening(history: dialog.Turn[]): bool {
-  return !history.some(turn => turn.role == "assistant")
+  return !history.some(turn => turn.role == "assistant" || turn.parts.some(part => part.kind == "text" && part.attachment == "compact_boundary"))
 }
 
 function namesOf(value: json.Value): string[] {
@@ -95,8 +95,8 @@ function skillListingAttachment(request: dialog.Request, seat: string): contextC
   return [{ type: "skill_listing", text: attachmentText.reminder(listing.text), fields }]
 }
 
-function getAttachmentParts(request: dialog.Request, seat: string): dialog.Part[] uses files, shell, clock {
-  let collected: contextCapsule.Raw[] = [...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...skillListingAttachment(request, seat)]
+function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock {
+  let collected: contextCapsule.Raw[] = [...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...fileAttachments.getChangedFiles(seat), ...skillListingAttachment(request, seat)]
   if (seat == "") {
     for (const part of userContext.getUserContextAttachment(request.history, requestContext.getUserContext(), opening(request.history))) {
       if (part.kind == "text") {
@@ -105,7 +105,7 @@ function getAttachmentParts(request: dialog.Request, seat: string): dialog.Part[
     }
   }
   let parts: dialog.Part[] = []
-  for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history)) {
+  for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history, input)) {
     parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: each.fields })
   }
   return parts

@@ -111,3 +111,13 @@ door function keys(seat: string): string[] {
   const cache = caches.get(seat)
   return cache == null ? [] : cache.states.keys()
 }
+
+function shownEntries(seat: string): string[] uses files {
+  let out: string[] = []
+  for (const key of keys(seat)) {
+    if (shownOf(get(seat, key)) != null) {
+      out.push(key)
+    }
+  }
+  return out
+}

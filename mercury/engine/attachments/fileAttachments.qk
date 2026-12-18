@@ -1,0 +1,85 @@
+type Moved = { key: string, path: string, previous: fileStateCache.FileState, windowed: bool }
+
+function modifiedMs(path: string): int uses files fails NotFound | Denied {
+  return files.stat(path).modified / 1000000
+}
+
+function movedRead(seat: string, key: string, previous: fileStateCache.FileState): Moved | null uses files, shell {
+  if (target.isRemotePath(key)) {
+    return null
+  }
+  const windowed = (previous.offset ?? 0) != 0 || previous.limit != null
+  if (windowed && previous.isPartialView) {
+    return null
+  }
+  const path = filesPath.expandPath(key, filesCwd.getCwd(seat))
+  try {
+    if (modifiedMs(path) <= previous.timestamp) {
+      return null
+    }
+    if (readTarget.isDirectoryTarget(path)) {
+      fileStateCache.delete(seat, key)
+      return null
+    }
+  } catch (e: NotFound) {
+    fileStateCache.delete(seat, key)
+    return null
+  } catch (e: Denied) {
+    return null
+  }
+  return { key, path, previous, windowed }
+}
+
+function readAgain(seat: string, moved: Moved): readSchema.Output | null uses files, shell, clock {
+  let input = `{"file_path":${json.stringify(moved.path)}`
+  const offset = moved.previous.offset ?? 0
+  if (moved.windowed && offset != 0) {
+    input += `,"offset":${offset}`
+  }
+  const limit = moved.previous.limit
+  if (moved.windowed && limit != null) {
+    input += `,"limit":${limit}`
+  }
+  try {
+    const read = readCall.readCall(wirecore.parse(`${input}}`), seat, "")
+    if (moved.windowed) {
+      fileStateCache.delete(seat, moved.path)
+    } else {
+      const now = fileStateCache.get(seat, moved.path)
+      if (now != null) {
+        fileStateCache.set(seat, moved.path, { ...now, offset: null })
+      }
+    }
+    return read
+  } catch (e: textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile) {
+    try {
+      files.stat(moved.path)
+    } catch (gone: NotFound) {
+      fileStateCache.delete(seat, moved.key)
+    } catch (denied: Denied) {
+    }
+    return null
+  }
+}
+
+function getChangedFiles(seat: string): contextCapsule.Raw[] uses files, shell, clock {
+  let notes: contextCapsule.Raw[] = []
+  for (const key of fileStateCache.shownEntries(seat)) {
+    const previous = fileStateCache.shown(seat, key)
+    if (previous == null) {
+      continue
+    }
+    const moved = movedRead(seat, key, previous)
+    if (moved == null) {
+      continue
+    }
+    const read = readAgain(seat, moved)
+    if (read != null && read.type == "text") {
+      const snippet = editMatching.getSnippetForTwoFileDiff(previous.content, read.file.content, max(1, previous.offset ?? 1))
+      if (snippet != "") {
+        notes.push({ type: "edited_text_file", text: attachmentText.reminder(prompts.editedTextFile(moved.path, snippet)), fields: wirecore.parse(json.stringify({ filename: moved.path, snippet })) })
+      }
+    }
+  }
+  return notes
+}

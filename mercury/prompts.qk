@@ -2533,3 +2533,4 @@ function killedToolLine(toolName: string): string { return `Permission to use ${
 function killedToolReason(toolName: string): string { return `Capability '${toolName}' has been switched off for this agent by the operator.` }
 function uncheckedToolLine(toolName: string, error: string): string { return `The permission check for ${toolName} could not run, so this call could not be checked: ${error}` }
 function flowAskSentence(subject: string, why: string): string { return `Flow asks before ${subject}: ${why}.` }
+function editedTextFile(filename: string, snippet: string): string { return `${filename} changed on disk since your last read or edit. Use it as it is now; don't revert the change unless asked. The relevant changes (with line numbers):\n${snippet}` }
