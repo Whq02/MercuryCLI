@@ -101,7 +101,7 @@ function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPop
   const accent = sessionAccentState.getSessionAccent().accent
   const reduced = heldMotionOverride() ?? state.motion.reducedMotionSetting
   const note = heldMotionNote()
-  const system = useComposerState.facts(state).system
+  const system = state.system
   let rows = [heading("THEME", t)]
   for (const row of ThemePicker.ThemePicker(geometry.inner, state.columns, heldSyntaxOff(), composer.exitNotice(state.composer, state.now), system)) {
     rows.push(row)
@@ -116,7 +116,7 @@ function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPop
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
-  const system = useComposerState.facts(state).system
+  const system = state.system
   const picked = ThemePicker.press(key, state.columns, system)
   switch (picked.kind) {
     case "chosen":
