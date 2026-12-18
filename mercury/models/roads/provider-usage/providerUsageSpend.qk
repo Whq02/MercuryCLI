@@ -1,7 +1,5 @@
 const ADVISOR_WORK_WORD = "advisor"
 const SCHEDULED_WORK_WORD = "scheduled"
-const WORKLOAD_CRON = "cron"
-const WORKLOAD_ADVISOR = "advisor"
 const COST_EPSILON_USD = 0.000000001
 
 type ModelSessionSpend = { model: string, spend: providerUsage.ProviderSessionSpend }
@@ -24,11 +22,11 @@ function on(route: string, model: string): bool {
 
 function laneSpend(rows: modelSpendFacts.ModelSpendRowV1[], route: string | null): providerUsage.ProviderSessionSpend {
   let spend = spendOfRows(rows.filter(row => row.workload == null), route)
-  const scheduled = spendOfRows(rows.filter(row => row.workload == WORKLOAD_CRON), route)
+  const scheduled = spendOfRows(rows.filter(row => row.workload == workloadContext.WORKLOAD_CRON), route)
   if (scheduled.models > 0) {
     spend.scheduled = scheduled
   }
-  const advisor = spendOfRows(rows.filter(row => row.workload == WORKLOAD_ADVISOR), route)
+  const advisor = spendOfRows(rows.filter(row => row.workload == workloadContext.WORKLOAD_ADVISOR), route)
   if (advisor.models > 0) {
     spend.advisor = advisor
   }
@@ -131,11 +129,11 @@ function sessionSpendByModel(modelSpend: modelSpendFacts.ModelSpendRowV1[] | nul
 }
 
 function scheduledSessionSpend(): providerUsage.ProviderSessionSpend {
-  return spendOfRows(sessionRows().filter(row => row.workload == WORKLOAD_CRON && row.sentOn == null), null)
+  return spendOfRows(sessionRows().filter(row => row.workload == workloadContext.WORKLOAD_CRON && row.sentOn == null), null)
 }
 
 function advisorSessionSpend(): providerUsage.ProviderSessionSpend {
-  return spendOfRows(sessionRows().filter(row => row.workload == WORKLOAD_ADVISOR && row.sentOn == null), null)
+  return spendOfRows(sessionRows().filter(row => row.workload == workloadContext.WORKLOAD_ADVISOR && row.sentOn == null), null)
 }
 
 function advisorUsageLine(): string | null {
