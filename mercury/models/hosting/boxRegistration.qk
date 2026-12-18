@@ -1,0 +1,84 @@
+function localOs(): string uses files {
+  const system = files.system()
+  return system == "macos" ? "darwin" : system
+}
+
+function localArch(): string uses files {
+  const target = files.target()
+  const dash = target.indexOf("-")
+  return dash < 0 ? target : target.slice(dash + 1)
+}
+
+function localUid(): int | null uses files, shell {
+  if (files.system() == "windows") {
+    return null
+  }
+  const said = shell.run(["id", "-u"], { timeout: 10000 }) catch {
+    return null
+  }
+  return int(said.stdout.trim())
+}
+
+function boxTunnelHome(box: hostBoxes.HostBox): hostBoxes.HostBox uses files, shell, clock {
+  const os = localOs()
+  const arch = localArch()
+  let local: hostBoxes.HostBox = { name: `link-${hash.sha256Hex(box.name).slice(0, 20)}`, kind: "this-computer", os, home: filesPath.homedir(), arch, memoryGb: 0.0, unifiedMemory: os == "darwin" && arch == "arm64", gpus: [], engines: [], bankPaths: [], discoveredAt: dates.iso(clock.now()) }
+  const uid = localUid()
+  if (uid != null) {
+    local = { ...local, uid }
+  }
+  return local
+}
+
+function boxTunnelScript(box: hostBoxes.HostBox, record: boxService.BoxServiceRecord, local: hostBoxes.HostBox): string uses files, shell fails hostStore.HostFailed {
+  const target = boxExecution.boxTarget(box)
+  const localPort = record.localPort
+  if (target == null || localPort == null) {
+    fail hostStore.HostFailed { message: "A remote computer and a local tunnel port are required." }
+  }
+  const args = ["-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3", "-L", `127.0.0.1:${localPort}:127.0.0.1:${record.port}`, ...hostSsh.sshArguments(target)]
+  return local.os == "windows" ? "$ErrorActionPreference='Stop'\n& ssh.exe " + args.map(arg => boxExecution.psQuote(arg.replaceAll("\"", "\\\""))).join(" ") + "\nexit $LASTEXITCODE\n" : "exec ssh " + args.map(boxExecution.shQuote).join(" ") + "\n"
+}
+
+function registerBoxServer(box: hostBoxes.HostBox): string uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed | llmHost.HostRefused {
+  const found = boxService.readBoxService(box.name)
+  if (found == null || found.state != "running") {
+    fail hostStore.HostFailed { message: "Start the computer\u{2019}s engine before registering it." }
+  }
+  let record = found
+  if (box.target != null) {
+    const local = boxTunnelHome(box)
+    if (record.localPort == null) {
+      record = { ...record, localPort: hostSsh.freeLocalPort(null) }
+    }
+    boxService.writeBoxService(record)
+    boxService.installBoxService(local, boxTunnelScript(box, record, local), local.name)
+  }
+  const baseUrl = `http://127.0.0.1:${box.target != null ? record.localPort ?? 0 : record.port}/v1`
+  const until = clock.now() + 20000
+  let answered = false
+  while (!answered) {
+    const answer = fetchDeadline.fetchWithProviderDeadline("box", 1000, "GET", `${baseUrl}/models`, new Map(), "")
+    answered = answer.status >= 200 && answer.status < 300
+    if (!answered) {
+      if (clock.now() >= until) {
+        fail hostStore.HostFailed { message: `The private tunnel did not answer; mercury host logs ${box.name}` }
+      }
+      clock.sleep(100)
+    }
+  }
+  const model = llmHost.registerManagedLlmHost(`box-${box.name}`, baseUrl, record.engine, record.model, record.baseUrl)
+  boxService.writeBoxService({ ...record, baseUrl })
+  return model
+}
+
+function stopBoxTunnel(box: hostBoxes.HostBox, uninstall: bool) uses files, shell, clock fails hostStore.HostFailed {
+  if (box.target == null || boxService.readBoxService(box.name)?.localPort == null) {
+    return
+  }
+  const local = boxTunnelHome(box)
+  boxService.controlBoxService(local, uninstall ? "uninstall" : "stop", local.name)
+  if (boxService.boxServiceRunning(local, local.name)) {
+    fail hostStore.HostFailed { message: "The tunnel service is still running." }
+  }
+}
