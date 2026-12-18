@@ -259,6 +259,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       observedWrites = concourseStore.writeCount()
       sessionStateHooks.observeSessionStates(concourseStore.readSessionWorkers())
     }
+    armSaturn.armSaturn(now)
     if (now >= nextReconcile) {
       sweep.reconcileTick()
       nextReconcile = now + sweep.RECONCILE_TICK_MS

@@ -408,10 +408,14 @@ function rowReceipt(where: ReceiptHome, by: string, kind: string, summary: strin
   }
   try {
     try {
-      files.mkdir(home)
-    } catch (e: Denied) {
-      screen.error(`[daemon] session ${where.sessionId}: a ${kind} receipt was not written to its session record: ${e.path} could not be made`)
-      return
+      files.stat(home)
+    } catch (missing: NotFound) {
+      try {
+        files.mkdir(home)
+      } catch (e: Denied) {
+        screen.error(`[daemon] session ${where.sessionId}: a ${kind} receipt was not written to its session record: ${e.path} could not be made`)
+        return
+      }
     }
     sessionReceipts.appendSessionReceipt(home, where.sessionId, { at: dates.format(clock.now()) ?? "", by, kind, summary, details: { kind: "map", map: details } })
   } catch (e: NotFound | Denied) {

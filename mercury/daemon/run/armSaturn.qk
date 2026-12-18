@@ -1,0 +1,175 @@
+let beatAt = 0
+
+door function beat(now: int) {
+  beatAt = now
+}
+
+door function lastBeat(): int {
+  return beatAt
+}
+
+function launchOf(workspaceDir: string, by: string | null): admit.ConcourseAdmitRequest {
+  return { workspaceDir, isolation: null, modelKey: null, effort: null, title: null, agentName: null, seatsMax: null, resumeSessionId: null, permissionMode: null, permissionModeTyped: false, runnerArgv: [], bornBlank: false, resumedAtRest: false, vacatingSessionId: null, birthKey: null, kit: null, kitPreset: null, bypassConsent: false, by }
+}
+
+function requestOf(clientMessageId: string, prompt: string, launch: admit.ConcourseAdmitRequest): concourseDispatch.ConcourseDispatchRequest {
+  return { clientMessageId, prompt, workspaceDir: launch.workspaceDir, targetSessionId: null, by: launch.by, title: launch.title, mode: null, agentId: null, priority: null, content: null, sentAt: null, origin: null, launch }
+}
+
+function sent(req: concourseDispatch.ConcourseDispatchRequest): concourseDispatch.ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets {
+  try {
+    return concourseDispatch.dispatch(req)
+  } catch (e: concourseDispatch.NotYet) {
+    return { ok: false, clientMessageId: req.clientMessageId, state: "failed", stateRevision: 0, error: e.asked }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    return { ok: false, clientMessageId: req.clientMessageId, state: "failed", stateRevision: 0, error: e.words }
+  }
+}
+
+function deliver(d: saturnTicker.SaturnDeliveryV1): saturnTicker.SaturnEffect uses files, shell, screen, network, clock, random, secrets {
+  const launch = launchOf(d.workspaceId, d.by)
+  const origin = d.origin
+  const result = sent({
+    ...requestOf(d.clientMessageId, d.prompt, d.parked ? { ...launch, resumeSessionId: d.sessionId } : launch),
+    targetSessionId: d.parked ? null : d.sessionId,
+    priority: "later",
+    origin: origin == null ? null : wirecore.parse(json.stringify(origin))
+  })
+  const error = result.error
+  return error == null ? { ok: result.ok } : { ok: result.ok, detail: error }
+}
+
+function birthDispatch(req: saturnBirth.BirthDispatchRequest): saturnBirth.BirthDispatchAnswer uses files, shell, screen, network, clock, random, secrets {
+  const launch = { ...launchOf(req.workspaceDir, req.by), modelKey: req.modelKey, effort: req.effort, title: req.title, kitPreset: req.kitPreset }
+  const r = sent(requestOf(req.clientMessageId, req.prompt, launch))
+  let answer: saturnBirth.BirthDispatchAnswer = { ok: r.ok }
+  const sessionId = r.sessionId
+  if (sessionId != null) {
+    answer.sessionId = sessionId
+  }
+  const error = r.error
+  if (error != null) {
+    answer.error = error
+  }
+  const held = r.heldReason
+  if (held != null) {
+    answer.heldReason = held
+  }
+  return answer
+}
+
+function birthWithdraw(clientMessageId: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const withdrawn = concourseDispatch.withdrawConcourseDispatch(clientMessageId) catch {
+    return false
+  }
+  return withdrawn
+}
+
+function birthAdmit(req: saturnBirth.BirthAdmitRequest): saturnBirth.BirthAdmitAnswer uses files, shell, screen, network, clock, random, secrets {
+  const launch = { ...launchOf(req.workspaceDir, null), modelKey: req.modelKey, effort: req.effort, title: req.title, kitPreset: req.kitPreset, bornBlank: req.bornBlank }
+  try {
+    const r = admit.admit(launch)
+    if (r.ok) {
+      daemonLogStamp.say(`[daemon] schedule-born session admitted: ${r.runnerId ?? ""} (pid ${r.pid ?? 0})`)
+    }
+    const error = r.error
+    const answer: saturnBirth.BirthAdmitAnswer = { ok: r.ok, sessionId: r.sessionId ?? "", workspaceId: r.workspaceId ?? req.workspaceDir }
+    return error == null ? answer : { ...answer, error }
+  } catch (e: admit.NotYet) {
+    return { ok: false, sessionId: "", workspaceId: req.workspaceDir, error: e.asked }
+  }
+}
+
+const UNREACHED = "the daemon could not reach its own files or a command it runs"
+
+function birthDoors(): saturnBirth.SaturnBirthDoorsV1 {
+  return {
+    dispatch: req => {
+      try {
+        return birthDispatch(req)
+      } catch {
+        return { ok: false, error: UNREACHED }
+      }
+    },
+    withdraw: id => {
+      try {
+        return birthWithdraw(id)
+      } catch {
+        return false
+      }
+    },
+    admit: req => {
+      try {
+        return birthAdmit(req)
+      } catch {
+        return { ok: false, sessionId: "", workspaceId: req.workspaceDir, error: UNREACHED }
+      }
+    }
+  }
+}
+
+function records(): concourseRecord.ConcourseWorkerRecordV1[] uses files, shell {
+  const held = concourseStore.readSessionWorkers() catch {
+    return []
+  }
+  return held.values().filter(r => r.endedAt == null)
+}
+
+function ports(): saturnTicker.SaturnTickerPortsV1 {
+  return {
+    records: () => {
+      try {
+        return records()
+      } catch {
+        return []
+      }
+    },
+    liveFacts: account => {
+      try {
+        return saturnAccount.readLiveAccountFacts(account)
+      } catch {
+        return { credentialed: false, stranded: false, expiresAt: null, refreshable: false }
+      }
+    },
+    deriveAccount: modelKey => {
+      try {
+        return saturnAccount.deriveScheduleAccountForModel(modelKey)
+      } catch {
+        return { kind: "no", reason: UNREACHED, code: "unreachable" }
+      }
+    },
+    deliver: d => {
+      try {
+        return deliver(d)
+      } catch {
+        return { ok: false, detail: UNREACHED }
+      }
+    },
+    birth: (spec, opts) => {
+      try {
+        return saturnBirth.birth(birthDoors(), spec, opts)
+      } catch {
+        return { ok: false, detail: UNREACHED }
+      }
+    },
+    screenOpen: () => {
+      try {
+        return clientPresence.liveClients(lastBeat()).length > 0
+      } catch {
+        return false
+      }
+    },
+    rosterChanged: sessionId => {
+      try {
+        seatFacts.pushScheduleRosterForSession(sessionId)
+      } catch {
+        return
+      }
+    }
+  }
+}
+
+function armSaturn(now: int) uses files, shell, screen, network, clock, random, secrets {
+  beat(now)
+  saturnTicker.pulseSaturnTicker(ports())
+}

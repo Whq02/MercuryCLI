@@ -36,6 +36,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   }
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   runnerPorts.opened(p)
+  sessionScheduleBridge.registerScheduleEditDoor((edit, deadlineMs) => scheduleEdited(p, edit, deadlineMs))
   if (runnerPorts.state().awaitingClaim) {
     peer.holdScope(p, "queue")
   }
@@ -45,6 +46,16 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   dapActor.reap()
   lspActor.reap()
   return status
+}
+
+function scheduleEdited(p: int, edit: saturn.ScheduleOpRequestV1, deadlineMs: int): wireMethods.ScheduleEditResult uses clock fails wireErrors.RpcError | peer.PeerClosed | peer.PeerDeadline {
+  let params: Map<string, json.Value> = new Map()
+  params.set("edit", seatWire.scheduleEditToWire(wirecore.parse(json.stringify(edit))))
+  const answer = peer.request(p, "schedule/edit", { kind: "map", map: params }, deadlineMs)
+  const result = json.parse<wireMethods.ScheduleEditResult>(json.stringify(answer)) catch {
+    return { outcome: "refused" }
+  }
+  return result
 }
 
 function runnerOptions(): commandLine.Option[] {

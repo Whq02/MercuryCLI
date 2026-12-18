@@ -22,6 +22,18 @@ function productionPresenceOf(modelKey: string): FamilyCredentialPresenceV1 uses
   if (id == null) {
     return target.auth == "none" ? { credentialed: true, kind: "keyless" } : { credentialed: false, kind: "none" }
   }
+  return accountPresenceOf(id)
+}
+
+function familyPresenceOf(family: string): FamilyCredentialPresenceV1 uses files, shell, secrets {
+  const id = route.stored("", family, "")
+  if (id == null) {
+    return family == "local" ? { credentialed: true, kind: "keyless" } : { credentialed: false, kind: "none" }
+  }
+  return accountPresenceOf(id)
+}
+
+function accountPresenceOf(id: string): FamilyCredentialPresenceV1 uses files, shell, secrets {
   let source = ""
   try {
     source = signin.source(id)
@@ -99,7 +111,8 @@ function scheduleAccountVerdict(account: saturn.ScheduleAccountV1, nextFireMs: i
 }
 
 function readLiveAccountFacts(account: saturn.ScheduleAccountV1): LiveAccountFactsV1 uses files, shell, secrets {
-  const presence = productionPresenceOf(account.modelKey ?? account.family)
+  const scoped = account.modelKey
+  const presence = scoped == null ? familyPresenceOf(account.family) : productionPresenceOf(scoped)
   if (account.family != "anthropic" || account.source != "oauth") {
     return { credentialed: presence.credentialed && presence.kind != "none", stranded: false, expiresAt: null, refreshable: false }
   }
