@@ -1,0 +1,5 @@
+type GgufPick =
+  | { kind: "bank", recipe: recipes.HostRecipe }
+  | { kind: "found", found: ggufFound.FoundGguf }
+  | { kind: "hub", repo: string, revision: string, model: ggufModels.GgufModel, projectors: hfRecipes.HfFile[] }
+  | { kind: "server", root: string, server: compatWire.LocalServerKind, wireId: string, label: string, window?: int }
