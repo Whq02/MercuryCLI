@@ -1,0 +1,17 @@
+const LANGUAGES_NAMED_FIRST = ["python", "yaml", "dockerfile"]
+
+function astLanguageField(): string {
+  const names = astLanguages.astLanguageNames()
+  let named: string[] = []
+  for (const name of LANGUAGES_NAMED_FIRST) {
+    if (names.includes(name)) {
+      named.push(name)
+    }
+  }
+  for (const name of names) {
+    if (!named.includes(name)) {
+      named.push(name)
+    }
+  }
+  return prompts.astLanguageField(names.length, named.slice(0, 3).join(", "))
+}

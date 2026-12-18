@@ -3624,3 +3624,45 @@ function askDiscuss(label: string, answersSoFar: string): string { return `The u
 function askCancelled(preserveDraft: bool, answersSoFar: string): string { return `The user cancelled the interview${preserveDraft ? " (drafts preserved for resume)" : ""}. Do not re-ask these questions now.${answersSoFar}` }
 const ASK_ANSWERED_HEAD = "User has answered your questions:"
 const ASK_ANSWERED_FOOT = "You can now continue with the user's answers in mind."
+const AST_GRAMMAR_PACK_REMEDY = "the grammar-pack extension is not vendored in this build \u{2014} the operator prepares it with `bun run scripts/vendor/fetch-grammars.ts` and rebuilds (release archives carry it)"
+const AST_PATTERN_GRAMMAR_FIRST = "A pattern is ONE complete node of the target language, written as code: a call \"$FN($$$ARGS)\", a statement \"if ($COND) { $$$BODY }\", a declaration \"function $NAME($$$ARGS) { $$$BODY }\", an import \"import { $$$NAMES } from '$MODULE'\". Wrap a fragment that is not standalone in its container: \"class $_ { $$$BODY }\"."
+const AST_PATTERN_EXAMPLES = ["$FN($$$ARGS)", "if ($COND) { $$$BODY }", "function $NAME($$$ARGS) { $$$BODY }"]
+const AST_METAVAR_NAMES = "Meta-variable names are UPPERCASE: $NAME for one node, $$$NAME for a sequence ($$X and $$$name are literal text)."
+function astMetavarNamesTry(examples: string): string { return `${AST_METAVAR_NAMES} Try one of: ${examples}.` }
+function astPatternDidNotParse(shown: string, where: string, others: string): string { return `The pattern ${shown} did not parse${where}${others == "" ? "" : `; nor as ${others}`}.` }
+function astPatternInLanguage(lang: string, examples: string): string { return `A pattern is ONE complete node of the target language, written as code. In ${lang}: ${examples}.` }
+function astUncarried(what: string, lang: string, names: string): string { return `${what} routes to ${lang}, but this build does not carry the ${lang} grammar: ${AST_GRAMMAR_PACK_REMEDY}. Languages this build carries: ${names}.` }
+function astGlobTooWide(glob: string): string { return `glob "${glob}" expands to more than 64 alternatives \u{2014} use fewer {a,b} lists or a broader glob.` }
+function astUnknownLanguage(lang: string, names: string): string { return `Unknown language "${lang}". Supported languages: ${names}. Omit lang to detect the language per file from its extension.` }
+function astPathMissing(display: string, cwd: string): string { return `Path does not exist: ${display} (resolved against ${cwd}).` }
+function astNoGrammar(display: string, ext: string, names: string): string { return `${display} has no grammar for its extension ${ext}, so it cannot be searched structurally. Supported languages: ${names}. Pass lang to force one when the extension is misleading.` }
+function astReadDenied(display: string): string { return `${display} is hidden by a read-deny permission rule.` }
+function astNeitherFileNorDirectory(display: string): string { return `${display} is neither a file nor a directory.` }
+function astLeftUnchanged(shown: string, more: int): string { return `Left unchanged: ${shown}${more > 0 ? `; +${more} more` : ""}.` }
+function astSearched(parsed: int, total: int, where: string, langs: string, partial: bool): string { return `Searched ${parsed} of ${total} files ${where}${langs == "" ? "" : ` \u{2014} ${langs}`}${partial ? " (files that cannot contain the pattern were not parsed)" : ""}.` }
+function astSearchedRecovered(rel: string, lang: string, notes: string, omitted: int): string { return `Searched recovered tree: ${rel} (${lang}; ${notes}${omitted > 0 ? `; +${omitted} more diagnostics` : ""}). Matches may include parser recovery; code inside a syntax error may go unmatched.` }
+function astMoreRecovered(n: int): string { return `+${n} more files searched over recovered trees.` }
+function astNotSearched(refused: string): string { return `Not searched: ${refused}.` }
+function astDidNotParse(shown: string, more: int): string { return `Did not parse, never matched: ${shown}${more > 0 ? `; +${more} more` : ""}.` }
+function astSkippedNoGrammar(n: int, described: string): string { return `Skipped ${n} file${n == 1 ? "" : "s"} with no grammar for the extension: ${described}.` }
+function astSkippedUncarried(n: int, described: string): string { return `Skipped ${n} file${n == 1 ? "" : "s"} whose grammar this build does not carry (${described}): ${AST_GRAMMAR_PACK_REMEDY}.` }
+function astSkippedDenied(n: int): string { return `Skipped ${n} file${n == 1 ? "" : "s"} hidden by read-deny rules.` }
+function astUnreadable(count: int, firstPath: string, firstError: string): string { return `${count} folders or files could not be read and were not searched (first: ${firstPath}: ${firstError})` }
+function astSkippedLarge(n: int, megabytes: int): string { return `Skipped ${n} file${n == 1 ? "" : "s"} over ${megabytes}MB.` }
+const AST_WALK_STOPPED = "The directory walk stopped at its file bound \u{2014} narrow path or glob to search the rest."
+function astParseStopped(bound: int): string { return `Stopped after ${bound} parsed files \u{2014} narrow path or glob to search the rest.` }
+const AST_PATTERN_FIELD = "One complete node written as code in the target language: a fragment that is not standalone goes inside its container, and a declaration carries every part it has (a declared return type as \": $_\" in TypeScript, \" -> $_\" in Python). $NAME matches one node and captures it; $$$NAME matches zero or more siblings and captures them; $_ and $$$ match without capturing. Names are uppercase letters, digits and underscores, a repeated name must match identical code, and spacing, line breaks and comments never matter."
+const AST_PATH_FIELD = "File or directory (default working directory). Dot-entries, node_modules, dist, build, out, coverage, venv, __pycache__, vendor, target and root .gitignore entries are skipped unless named."
+const AST_GLOB_FIELD = "Glob filter relative to path ({a,b} for alternatives)."
+function astLanguageField(count: int, named: string): string { return `One grammar for every file, instead of each file's name deciding; this build carries ${count == 0 ? "no grammar engine" : `${count} grammars, among them ${named}`}; a name it does not carry is answered with the list; a file without a grammar is skipped and counted.` }
+const AST_SEARCH_DESCRIPTION = "Searches code by its syntax: a pattern written as code in the target language, with meta-variables for the parts that vary, is matched against each file's parsed tree, so strings and comments never match. Matches come in file order as file:line:col with the matched code and every capture, 50 at a time by default with the rest counted; a file that does not parse is named."
+const AST_SEARCH_SEARCH_HINT = "structural code search by syntax pattern with meta-variables across languages"
+function astSearchSchema(langField: string): string { return `{"type":"object","properties":{"pattern":{"type":"string","description":${json.stringify(AST_PATTERN_FIELD)}},"path":{"description":${json.stringify(AST_PATH_FIELD)},"type":"string"},"glob":{"description":${json.stringify(AST_GLOB_FIELD)},"type":"string"},"lang":{"description":${json.stringify(langField)},"type":"string"},"mode":{"description":"Default \\"matches\\" (each match + captures); \\"count\\" tallies per file","type":"string","enum":["matches","count"]},"limit":{"description":"Max matches (default 50, max 200; rest counted)","type":"number"},"offset":{"description":"Matches skipped before limit (default 0)","type":"number"}},"required":["pattern"],"additionalProperties":false}` }
+function astNothingSearched(where: string): string { return `Nothing searched: no files with a supported language ${where}.` }
+function astNoMatches(shown: string): string { return `No matches for ${shown}.` }
+function astCountTotal(total: int, capped: bool, files: int, matchCap: int): string { return `${total}${capped ? "+" : ""} ${total == 1 ? "match" : "matches"} across ${files} ${files == 1 ? "file" : "files"}${capped ? ` (counting stopped at ${matchCap} \u{2014} narrow the scope for an exact total)` : ""}.` }
+function astOffsetPast(offset: int, total: int, capped: bool): string { return `offset ${offset} is past the last match (${total}${capped ? "+" : ""} in total).` }
+function astShowing(first: int, last: int, total: int, capped: bool, files: int, remaining: int, next: int): string { return `Showing ${first}-${last} of ${total}${capped ? "+" : ""} ${total == 1 ? "match" : "matches"} in ${files} ${files == 1 ? "file" : "files"} \u{2014} ${remaining}${capped ? "+" : ""} more; pass offset: ${next} for the next page.` }
+function astAllShown(total: int, files: int): string { return `${total} ${total == 1 ? "match" : "matches"} in ${files} ${files == 1 ? "file" : "files"}.` }
+const AST_PATTERN_EMPTY = "pattern is empty \u{2014} give a structural pattern such as \"$FN($$$ARGS)\"."
+const AST_OFFSET_NEGATIVE = "offset must be a non-negative number."

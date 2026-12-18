@@ -48,6 +48,7 @@ const TOOLS: tool.Tool[] = [
   WriteTool.TOOL,
   NotebookEditTool.TOOL,
   DocumentTool.TOOL,
+  AstSearchTool.TOOL,
   WebFetchTool.TOOL,
   WebSearchTool.TOOL,
   ProviderSearchTool.TOOL,

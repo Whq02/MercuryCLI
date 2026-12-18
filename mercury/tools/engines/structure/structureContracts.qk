@@ -1,0 +1,7 @@
+function structureEnabled(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_STRUCTURE"))
+}
+
+function structurePolyglotEnabled(): bool uses shell {
+  return structureEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_STRUCTURE_POLYGLOT"))
+}

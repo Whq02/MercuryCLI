@@ -1,0 +1,220 @@
+type Input = { pattern: string, path: string | null, glob: string | null, lang: string | null, mode: string, limit: float | null, offset: float | null }
+
+type Rows = { rows: string[], files: int }
+
+function text(args: Map<string, json.Value>, key: string): string | null {
+  const v = args.get(key)
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function number(args: Map<string, json.Value>, key: string): float | null {
+  const v = args.get(key)
+  if (v != null && v.kind == "int") {
+    return 0.0 + v.int
+  }
+  if (v != null && v.kind == "decimal") {
+    return float(v.literal)
+  }
+  return null
+}
+
+function read(given: json.Value): Input fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const args = given.map
+  return { pattern: text(args, "pattern") ?? "", path: text(args, "path"), glob: text(args, "glob"), lang: text(args, "lang"), mode: text(args, "mode") ?? "matches", limit: number(args, "limit"), offset: number(args, "offset") }
+}
+
+function whole(x: float, most: int): int {
+  if (x >= 0.0 + most) {
+    return most
+  }
+  return x < 0.0 ? 0 : Math.floor(x)
+}
+
+function clampLimit(limit: float | null): int {
+  if (limit == null || limit != limit) {
+    return astLanguages.AST_BOUNDS.defaultLimit
+  }
+  return limit < 1.0 ? 1 : whole(limit, astLanguages.AST_BOUNDS.maxLimit)
+}
+
+function countText(matches: astPatternSearch.AstMatch[], capped: bool): Rows {
+  let order: string[] = []
+  let perFile: Map<string, int> = new Map()
+  for (const m of matches) {
+    if (!perFile.has(m.rel)) {
+      order.push(m.rel)
+    }
+    perFile.set(m.rel, (perFile.get(m.rel) ?? 0) + 1)
+  }
+  let rows: string[] = []
+  for (const rel of order) {
+    rows.push(`${rel}: ${perFile.get(rel) ?? 0}${capped ? "+" : ""}`)
+  }
+  return { rows, files: order.length }
+}
+
+function validateInput(input: Input, cwd: string) uses files, shell fails tools.Refused {
+  const pathRefusal = filesPath.controlCharacterPathRefusal(input.path)
+  if (pathRefusal != null) {
+    fail tools.Refused { why: pathRefusal }
+  }
+  if (input.pattern.trim() == "") {
+    fail tools.Refused { why: prompts.AST_PATTERN_EMPTY }
+  }
+  const lang = input.lang
+  if (lang != null && lang.trim() != "") {
+    const resolved = astLanguages.resolveAstLanguage(lang)
+    if (resolved == null) {
+      fail tools.Refused { why: prompts.astUnknownLanguage(lang, astLanguages.astLanguageNames().join(", ")) }
+    }
+    if (!astLanguages.isCarried(resolved)) {
+      fail tools.Refused { why: astLanguages.uncarriedRefusal(resolved, `lang "${lang}"`) }
+    }
+  }
+  const offset = input.offset
+  if (offset != null && (offset != offset || offset < 0.0)) {
+    fail tools.Refused { why: prompts.AST_OFFSET_NEGATIVE }
+  }
+  const path = input.path
+  if (path != null) {
+    if (path.startsWith("\\\\") || path.startsWith("//")) {
+      return
+    }
+    const expanded = filesPath.expandPath(path, cwd)
+    try {
+      files.stat(expanded)
+    } catch (e: files.NotFound) {
+      const suggestion = filesFile.suggestPathUnderCwd(expanded, cwd)
+      fail tools.Refused { why: prompts.pathDoesNotExist(path, cwd, suggestion != "" ? suggestion : filesFile.findSimilarFile(expanded)) }
+    } catch (e: files.Denied) {
+      return
+    }
+  }
+}
+
+function readableFor(cwd: string): astScope.Readable uses files, shell {
+  const context = permissionDoor.toolPermissionContext()
+  const denied = filesystem.ruleMatcherFor(context, "read", "deny", null)
+  if (denied == null) {
+    return (abs, _throughLink) => protectedPaths.mercurySecretPath(abs, cwd) == null && filesystem.matchingRuleForInput(abs, context, "read", "deny") == null
+  }
+  const rules = filesystem.ruleMatcherFor(context, "read", "deny", filesystem.getResolvedWorkingDirPaths(cwd)) ?? denied
+  return (abs, throughLink) => protectedPaths.mercurySecretPath(abs, cwd) == null && filesystem.matchRules(rules, abs, false).length == 0 && (!throughLink || filesystem.checkReadPermissionForTool({ name: namesAstSearch.AST_SEARCH_TOOL_NAME, path: abs }, { kind: "map", map: { path: { kind: "string", string: abs } } }, context).behavior != "deny")
+}
+
+function holdShownRows(use: tool.Use, window: astPatternSearch.AstMatch[]) uses files, shell {
+  if (!anchorPatch.anchorPatchEnabled() && !stalePatchRecovery.staleEditRecoveryEnabled()) {
+    return
+  }
+  let generations: Map<string, string> = new Map()
+  let lines: Map<string, string[]> = new Map()
+  for (const m of window) {
+    if (!generations.has(m.abs) && !lines.has(m.abs)) {
+      const generation = seenLines.fileGeneration(m.abs)
+      if (generation == null) {
+        lines.set(m.abs, [])
+        continue
+      }
+      const content = files.read(m.abs) catch {
+        return
+      }
+      generations.set(m.abs, generation)
+      lines.set(m.abs, content.split("\n"))
+    }
+    const generation = generations.get(m.abs)
+    if (generation == null) {
+      continue
+    }
+    const fileLines = lines.get(m.abs) ?? []
+    const rows = astRender.renderMatch(m)
+    let shown: seenLines.ShownLine[] = []
+    for (let i = 0; i < math.min(m.endLine - m.startLine + 1, 4); i += 1) {
+      const row = 1 + i < rows.length ? rows[1 + i].trim() : null
+      const line = m.startLine - 1 + i < fileLines.length ? fileLines[m.startLine - 1 + i].trim() : null
+      if (anchorPatch.anchorPatchEnabled() || (row != null && row == line)) {
+        shown.push({ row: 1 + i, line: m.startLine + i })
+      }
+    }
+    if (shown.length > 0) {
+      seenLines.holdShownRows({ toolUseId: use.id }, use.seat, { path: m.abs, generation, rows, lines: shown })
+    }
+  }
+}
+
+function result(use: tool.Use, base: Map<string, json.Value>, text: string, shown: int, truncated: bool): dialog.Part {
+  const cut = tools.cut(text)
+  let fields = base
+  fields.set("text", { kind: "string", string: text })
+  fields.set("shown", { kind: "int", int: shown })
+  fields.set("truncated", { kind: "bool", bool: truncated })
+  return { kind: "result", id: use.id, text: cut, failed: false, toolUseResult: { kind: "map", map: fields } }
+}
+
+function astSearchCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, random fails tools.Refused {
+  const input = read(given)
+  const cwd = filesCwd.getCwd(use.seat)
+  validateInput(input, cwd)
+  const mode = input.mode
+  const context = permissionDoor.toolPermissionContext()
+  const trackLinks = filesystem.ruleMatcherFor(context, "read", "deny", null) != null
+  const path = input.path
+  let scope: astScope.AstScope = astScope.resolveAstScope(path == null ? null : filesPath.expandPath(path, cwd), input.glob, input.lang, cwd, readableFor(cwd), trackLinks) catch (e: astScope.AstRefused) {
+    fail tools.Refused { why: e.refused }
+  }
+  scope.display = path == null || path == "" ? "." : path
+  const limit = clampLimit(input.limit)
+  const asked = input.offset
+  const offset = asked == null ? 0 : whole(asked, 1000000000)
+  const bounds = astLanguages.AST_BOUNDS
+  const found = astPatternSearch.searchAstPattern(scope, { pattern: input.pattern, matchCap: mode == "count" ? bounds.matchCap : math.min(bounds.matchCap, math.max(offset + limit + 1, bounds.maxLimit * 2)), recover: true, retainSource: false, recoveredApart: false }) catch (e: astScope.AstRefused) {
+    fail tools.Refused { why: e.refused }
+  }
+  if (astPatternSearch.patternRefusedEverywhere(scope, found)) {
+    fail tools.Refused { why: astPatternSearch.patternErrorText(input.pattern, found) }
+  }
+  const trailer = astRender.renderSearchTrailer(scope, found)
+  let base: Map<string, json.Value> = new Map()
+  base.set("mode", { kind: "string", string: mode })
+  base.set("pattern", { kind: "string", string: input.pattern })
+  base.set("scope", { kind: "string", string: scope.display })
+  base.set("matchCount", { kind: "int", int: found.matches.length })
+  base.set("fileCount", { kind: "int", int: found.filesWithMatches })
+  base.set("filesSearched", { kind: "int", int: found.filesParsed })
+  base.set("offset", { kind: "int", int: offset })
+  base.set("capped", { kind: "bool", bool: found.capped })
+  base.set("parseFailures", { kind: "int", int: found.parseFailures.length + found.recovered.length })
+  if (scope.files.length == 0) {
+    const glob = scope.glob ?? ""
+    const lang = scope.lang
+    const where = `${scope.singleFile ? scope.display : `under ${scope.display}`}${glob != "" ? ` matching ${glob}` : ""}${lang != null ? ` in ${lang.name}` : ""}`
+    return result(use, base, [prompts.astNothingSearched(where)].concat(trailer.slice(1)).join("\n"), 0, false)
+  }
+  if (found.matches.length == 0) {
+    return result(use, base, [prompts.astNoMatches(json.stringify(input.pattern))].concat(trailer).join("\n"), 0, false)
+  }
+  const total = found.matches.length
+  if (mode == "count") {
+    const counted = countText(found.matches, found.capped)
+    return result(use, base, counted.rows.concat([prompts.astCountTotal(total, found.capped, counted.files, bounds.matchCap)]).concat(trailer).join("\n"), counted.rows.length, found.capped)
+  }
+  const window = found.matches.slice(offset, offset + limit)
+  let lines: string[] = []
+  for (const m of window) {
+    lines = lines.concat(astRender.renderMatch(m))
+  }
+  const remaining = math.max(0, total - offset - window.length)
+  const truncated = remaining > 0 || found.capped
+  if (window.length == 0) {
+    lines.push(prompts.astOffsetPast(offset, total, found.capped))
+  } else if (truncated) {
+    lines.push(prompts.astShowing(offset + 1, offset + window.length, total, found.capped, found.filesWithMatches, remaining, offset + window.length))
+  } else {
+    lines.push(prompts.astAllShown(total, found.filesWithMatches))
+  }
+  lines = lines.concat(trailer)
+  holdShownRows(use, window)
+  return result(use, base, lines.join("\n"), window.length, truncated)
+}

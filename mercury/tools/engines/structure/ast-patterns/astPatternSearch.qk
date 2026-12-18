@@ -1,0 +1,244 @@
+const PRE_FILTER_SPLIT = regex.compile("\\$\\$\\$[A-Z_][A-Z0-9_]*|\\$\\$\\$|\\$[A-Z_][A-Z0-9_]*", "")
+const NON_WORD = regex.compile("[^A-Za-z0-9_]+", "")
+const NOTE_HEAD = regex.compile("^the pattern does not parse as [^ ]+ \\(", "")
+const NOTE_TAIL = regex.compile("\\)$", "")
+
+type AstCapture = { key: string, text: string, startIndex: int, endIndex: int }
+
+type AstMatch = { rel: string, abs: string, lang: string, startIndex: int, endIndex: int, startLine: int, startCol: int, endLine: int, endCol: int, nodeType: string, text: string, captures: AstCapture[], hasSyntaxError: bool }
+
+type ParseFailure = { rel: string, message: string }
+
+type Recovered = { rel: string, lang: string, source: string | null, errors: grammarFacility.ParseErrorRegion[], diagnostics: int, notes: string[] }
+
+type PatternRefusal = { lang: string, files: int, note: string, textOnly: bool }
+
+type AstSearchResult = { matches: AstMatch[], capped: bool, filesParsed: int, filesWithMatches: int, parseFailures: ParseFailure[], recovered: Recovered[], patternRefusals: PatternRefusal[], captureNamesByLang: Map<string, string[]>, skippedLarge: int, truncatedParse: bool, languagesSearched: astScope.Count[], compiledSomewhere: bool }
+
+type SearchOptions = { pattern: string, matchCap: int, recover: bool, retainSource: bool, recoveredApart: bool }
+
+let grammarEngine: grammarFacility.LoadedEngine | null = null
+
+function preFilterToken(pattern: string): string | null {
+  let tokens: string[] = []
+  for (const part of regex.split(PRE_FILTER_SPLIT, pattern)) {
+    for (const tok of regex.split(NON_WORD, part)) {
+      if (tok.length >= 3) {
+        tokens.push(tok)
+      }
+    }
+  }
+  tokens.sort((a, b) => b.length - a.length)
+  return tokens.length > 0 ? tokens[0] : null
+}
+
+function materialise(rel: string, abs: string, lang: string, tree: treesitter.Tree, node: int, captures: structurePattern.CaptureSpan[]): AstMatch {
+  const n = tree.nodes[node]
+  let held: AstCapture[] = []
+  for (const c of captures) {
+    held.push({ key: c.key, text: c.text, startIndex: c.startIndex, endIndex: c.endIndex })
+  }
+  return { rel, abs, lang, startIndex: n.start, endIndex: n.end, startLine: n.startRow + 1, startCol: n.startColumn + 1, endLine: n.endRow + 1, endCol: n.endColumn + 1, nodeType: n.type, text: tree.text.slice(n.start, n.end), captures: held, hasSyntaxError: false }
+}
+
+function farOverSizeBound(abs: string): bool uses files {
+  try {
+    return files.stat(abs).size > astLanguages.AST_BOUNDS.maxFileBytes * 3
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function readSource(abs: string): string uses files fails ParseFailure {
+  try {
+    return files.read(abs)
+  } catch (e: files.NotFound) {
+    fail ParseFailure { rel: "", message: `unreadable: ${polyglotQuery.nodeFailure(false, "open", abs)}` }
+  } catch (e: files.Denied) {
+    fail ParseFailure { rel: "", message: `unreadable: ${polyglotQuery.nodeFailure(true, "open", abs)}` }
+  }
+}
+
+function bump(mut counts: Map<string, int>, key: string) {
+  counts.set(key, (counts.get(key) ?? 0) + 1)
+}
+
+door function searchAstPattern(scope: astScope.AstScope, opts: SearchOptions): AstSearchResult uses files fails astScope.AstRefused {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine() catch (e: grammarFacility.Unavailable) {
+      fail astScope.AstRefused { refused: e.note }
+    }
+  }
+  return searchWith(grammarEngine, scope, opts)
+}
+
+function searchWith(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, opts: SearchOptions): AstSearchResult uses files {
+  const cap = math.max(1, opts.matchCap)
+  const encoded = structurePattern.encodePattern(opts.pattern)
+  const preToken = preFilterToken(opts.pattern)
+  let compileCache: Map<string, polyglotQuery.Compiled> = new Map()
+  let refusedLangs: Map<string, PatternRefusal> = new Map()
+  let captureNamesByLang: Map<string, string[]> = new Map()
+  let langFiles: Map<string, int> = new Map()
+  let matches: AstMatch[] = []
+  let parseFailures: ParseFailure[] = []
+  let recovered: Recovered[] = []
+  let filesParsed = 0
+  let filesWithMatches = 0
+  let skippedLarge = 0
+  let capped = false
+  let truncatedParse = false
+  let compiledSomewhere = false
+  let apart = 0
+  for (const file of scope.files) {
+    if (matches.length - apart >= cap) {
+      capped = true
+      break
+    }
+    if (filesParsed >= astLanguages.AST_BOUNDS.maxFilesParsed) {
+      truncatedParse = true
+      break
+    }
+    const patternOnly = file.lang.patternOnly ?? false
+    let text: string | null = null
+    if (patternOnly && preToken != null && !compileCache.has(file.lang.name)) {
+      if (farOverSizeBound(file.abs)) {
+        skippedLarge += 1
+        continue
+      }
+      try {
+        text = readSource(file.abs)
+      } catch (e: ParseFailure) {
+        parseFailures.push({ rel: file.rel, message: e.message })
+        continue
+      }
+      if (text.length > astLanguages.AST_BOUNDS.maxFileBytes) {
+        skippedLarge += 1
+        continue
+      }
+      if (!text.includes(preToken)) {
+        bump(langFiles, file.lang.name)
+        continue
+      }
+    }
+    const compiled = polyglotQuery.compileFor(engine, file.lang, encoded, compileCache)
+    const pattern = compiled.pattern
+    if (pattern == null) {
+      let entry = refusedLangs.get(file.lang.name) ?? { lang: file.lang.name, files: langFiles.get(file.lang.name) ?? 0, note: compiled.note, textOnly: compiled.textOnly }
+      entry.files += 1
+      refusedLangs.set(file.lang.name, entry)
+      langFiles.delete(file.lang.name)
+      continue
+    }
+    compiledSomewhere = true
+    if (!captureNamesByLang.has(file.lang.name)) {
+      captureNamesByLang.set(file.lang.name, pattern.captureNames)
+    }
+    let source = ""
+    if (text == null) {
+      if (patternOnly && farOverSizeBound(file.abs)) {
+        skippedLarge += 1
+        continue
+      }
+      try {
+        source = readSource(file.abs)
+      } catch (e: ParseFailure) {
+        parseFailures.push({ rel: file.rel, message: e.message })
+        continue
+      }
+      if (source.length > astLanguages.AST_BOUNDS.maxFileBytes) {
+        skippedLarge += 1
+        continue
+      }
+    } else {
+      source = text
+    }
+    bump(langFiles, file.lang.name)
+    if (preToken != null && !source.includes(preToken)) {
+      continue
+    }
+    filesParsed += 1
+    let parsed: grammarFacility.PolyglotParse = { tree: { text: "", nodes: [] }, parseErrors: [], errorRegions: [] }
+    try {
+      parsed = grammarFacility.parsePolyglot(engine, file.lang, source, opts.recover)
+    } catch (e: grammarFacility.Unavailable) {
+      parseFailures.push({ rel: file.rel, message: e.note })
+      continue
+    }
+    const broken = parsed.parseErrors.length > 0
+    if (broken) {
+      if (!opts.recover) {
+        parseFailures.push({ rel: file.rel, message: `does not parse as ${file.lang.name}: ${parsed.parseErrors[0]}` })
+        continue
+      }
+      recovered.push({ rel: file.rel, lang: file.lang.name, source: null, errors: [], diagnostics: parsed.errorRegions.length, notes: parsed.parseErrors })
+    }
+    const own = opts.recoveredApart && broken
+    const spent = own && matches.length >= cap
+    const found = structurePattern.findPatternMatches(pattern, parsed.tree, source, own ? math.max(1, cap - matches.length) : cap - (matches.length - apart))
+    if (found.matches.length > 0) {
+      filesWithMatches += 1
+      if (broken && opts.retainSource && !spent) {
+        recovered[recovered.length - 1].source = source
+        recovered[recovered.length - 1].errors = parsed.errorRegions
+      }
+    }
+    if (own) {
+      apart += found.matches.length
+    }
+    for (const m of found.matches) {
+      let match = materialise(file.rel, file.abs, file.lang.name, parsed.tree, m.node, m.captures)
+      if (broken) {
+        const n = parsed.tree.nodes[m.node]
+        match.hasSyntaxError = n.type == "ERROR" || n.missing || n.error
+      }
+      matches.push(match)
+    }
+    if (found.capped) {
+      capped = true
+    }
+  }
+  let refusals: PatternRefusal[] = []
+  for (const entry of refusedLangs.values()) {
+    refusals.push(entry)
+  }
+  refusals.sort((a, b) => (a.textOnly ? 1 : 0) - (b.textOnly ? 1 : 0))
+  let searched: astScope.Count[] = []
+  for (const lang of langFiles.keys()) {
+    searched.push({ key: lang, count: langFiles.get(lang) ?? 0 })
+  }
+  searched.sort((a, b) => b.count != a.count ? b.count - a.count : polyglotQuery.localeCompare(a.key, b.key))
+  return { matches, capped, filesParsed, filesWithMatches, parseFailures, recovered, patternRefusals: refusals, captureNamesByLang, skippedLarge, truncatedParse, languagesSearched: searched, compiledSomewhere }
+}
+
+function patternRefusedEverywhere(scope: astScope.AstScope, result: AstSearchResult): bool {
+  return result.patternRefusals.length > 0 && !result.compiledSomewhere && result.filesParsed == 0 && scope.files.length > 0
+}
+
+function patternErrorText(pattern: string, result: AstSearchResult): string {
+  const first = result.patternRefusals.length > 0 ? result.patternRefusals[0] : null
+  const where = first == null ? "" : ` as ${first.lang} (${regex.replace(NOTE_TAIL, regex.replace(NOTE_HEAD, first.note, ""), "")})`
+  let others: string[] = []
+  for (const r of result.patternRefusals.slice(1)) {
+    others.push(r.lang)
+  }
+  const shown = json.stringify(pattern.length > 120 ? `${pattern.slice(0, 117)}\u{2026}` : pattern)
+  const own = first == null ? null : astLanguages.LANGUAGE_PATTERN_EXAMPLES.get(first.lang)
+  let lines = [prompts.astPatternDidNotParse(shown, where, others.join(", "))]
+  if (first != null && own != null) {
+    let examples: string[] = []
+    for (const e of own) {
+      examples.push(json.stringify(e))
+    }
+    lines.push(prompts.astPatternInLanguage(first.lang, examples.join(", ")))
+    lines.push(prompts.AST_METAVAR_NAMES)
+  } else {
+    let examples: string[] = []
+    for (const e of prompts.AST_PATTERN_EXAMPLES) {
+      examples.push(json.stringify(e))
+    }
+    lines.push(prompts.AST_PATTERN_GRAMMAR_FIRST)
+    lines.push(prompts.astMetavarNamesTry(examples.join(", ")))
+  }
+  return lines.join("\n")
+}
