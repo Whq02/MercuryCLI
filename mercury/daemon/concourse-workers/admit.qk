@@ -1,0 +1,297 @@
+failure NotYet { asked: string }
+
+type ConcourseAdmitRequest = {
+  workspaceDir: string,
+  isolation: concourseAdmission.WorkspaceIsolation | null,
+  modelKey: string | null,
+  effort: string | null,
+  title: string | null,
+  agentName: string | null,
+  seatsMax: int | null,
+  resumeSessionId: string | null,
+  permissionMode: string | null,
+  permissionModeTyped: bool,
+  runnerArgv: string[],
+  bornBlank: bool,
+  resumedAtRest: bool,
+  vacatingSessionId: string | null,
+  birthKey: string | null,
+  kit: sessionKit.SessionKitV1 | null,
+  kitPreset: string | null,
+  bypassConsent: bool,
+  by: string | null,
+}
+
+type ConcourseAdmitResult = {
+  ok: bool,
+  error?: string,
+  code?: string,
+  moves?: concourseAdmission.ConcourseMoveV1[],
+  runnerId?: string,
+  sessionId?: string,
+  workspaceId?: string,
+  pid?: int,
+  branchName?: string,
+  mainHolderTitle?: string,
+  modelId?: string,
+  modelDisplayName?: string,
+  note?: string,
+  effort?: string,
+  kitSource?: string,
+  presetName?: string,
+  presetNote?: string,
+}
+
+function refused(code: string, error: string): ConcourseAdmitResult {
+  return { ok: false, code, error }
+}
+
+function dashJoined(clauses: string[]): string {
+  let joined: string[] = []
+  for (let at = 0; at < clauses.length; at += 1) {
+    const clause = clauses[at]
+    joined.push(at < clauses.length - 1 && clause.endsWith(".") ? clause.slice(0, clause.length - 1) : clause)
+  }
+  return joined.join(" \u{2014} ")
+}
+
+function modelRefusalWords(refusal: workerModels.WorkerModelValidation): string {
+  const action = refusal.action
+  const detail = refusal.detail
+  let clauses = [`model refused (${refusal.reason ?? ""})${action == null ? "" : ` \u{b7} ${action}`}`]
+  if (detail != null) {
+    clauses.push(detail)
+  }
+  return dashJoined(clauses)
+}
+
+function coldRunnerIdOf(records: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string | null {
+  const used = records.values().filter(r => r.endedAt == null).map(r => r.runnerId)
+  for (let n = 1; n <= used.length + 4096; n += 1) {
+    const candidate = `${concourseAdmission.CONCOURSE_SHORT_PREFIX}${n}`
+    if (!used.includes(candidate) && !roster.has(candidate).present) {
+      return candidate
+    }
+  }
+  return null
+}
+
+function mintWorktreeBranchName(seed: string, records: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string uses clock {
+  let slug = ""
+  let dashed = false
+  for (const c of seed.toLowerCase()) {
+    if ((c >= "a" && c <= "z") || (c >= "0" && c <= "9")) {
+      slug += c
+      dashed = false
+    } else if (!dashed && slug != "") {
+      slug += "-"
+      dashed = true
+    }
+  }
+  while (slug.endsWith("-")) {
+    slug = slug.slice(0, slug.length - 1)
+  }
+  slug = slug.slice(0, 32)
+  const base = `mercury/${slug == "" ? "session" : slug}`
+  const taken = records.values().map(r => r.branchName ?? "")
+  if (!taken.includes(base)) {
+    return base
+  }
+  for (let n = 2; n <= 9; n += 1) {
+    if (!taken.includes(`${base}-${n}`)) {
+      return `${base}-${n}`
+    }
+  }
+  return `${base}-${clock.now() % 1679616}`
+}
+
+function claimOf(r: concourseRecord.ConcourseWorkerRecordV1): concourseAdmission.WorkspaceClaim {
+  return { workspaceId: r.workspaceId, isolation: r.isolation, title: r.title }
+}
+
+function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  const resumeSessionId = req.resumeSessionId
+  if (resumeSessionId != null) {
+    if (uuid.validateUuid(resumeSessionId) == null) {
+      return refused("invalid-request", "no live session record owns this id")
+    }
+    fail NotYet { asked: "bringing a session back through admit (waits for daemon/concourse-workers/reactivate)" }
+  }
+  let effort = req.effort
+  if (effort != null) {
+    const level = effortLadder.normalizeEffortLevelString(effort)
+    if (level == null) {
+      return refused("invalid-request", `effort refused ('${effort}' is not a valid level \u{2014} the levels are ${effortLadder.EFFORT_LEVELS.join(" | ")})`)
+    }
+    effort = level
+  }
+  const admission = workerModels.validateWorkerModelChoice(req.modelKey, "session")
+  const entry = admission.entry
+  if (!admission.ok || entry == null) {
+    const error = `${modelRefusalWords(admission)} (got ${json.stringify(req.modelKey ?? "(unset \u{2192} registry default)")})`
+    daemonLogStamp.say(`[daemon] admission refused: ${error}`)
+    return refused("model-refused", error)
+  }
+  const modelKey = entry.modelId
+  let modelSignOuts: int | null = null
+  try {
+    modelSignOuts = providerUsage.choiceSignOuts(modelKey)
+  } catch (e: providerUsage.NotYet) {
+    fail NotYet { asked: e.asked }
+  }
+  const keyless = admission.keyless == true
+  let retainedNote = keyless ? admission.note ?? "" : ""
+  try {
+    if (files.stat(req.workspaceDir).kind != "folder") {
+      return refused("invalid-request", `workspace is not a directory: ${req.workspaceDir}`)
+    }
+  } catch (e: FileError) {
+    return refused("invalid-request", `workspace does not exist: ${req.workspaceDir}`)
+  }
+  const kind = sessionKind.sessionKindOfAsker(req.by)
+  const workspaceId = concourseAdmission.canonicalWorkspaceId(req.workspaceDir)
+  const presetName = req.kitPreset
+  const carriedKit = req.kit
+  let presetNote = ""
+  let presetKit: sessionKit.SessionKitV1 | null = null
+  if (presetName != null) {
+    if (carriedKit != null) {
+      return refused("invalid-request", `kit and kitPreset are one door \u{2014} send one (got a carried kit beside preset '${presetName.slice(0, 64)}')`)
+    }
+    const derived = sessionKit.deriveSessionKitForPreset(presetName, workspaceId)
+    if (!derived.ok) {
+      return refused("invalid-request", derived.reason)
+    }
+    presetKit = derived.kit
+    presetNote = derived.note
+  }
+  const kitSource = carriedKit != null ? "carried" : presetName == null ? "derived" : "preset"
+  const records = concourseStore.readSessionWorkers()
+  const liveShorts = roster.list().filter(j => j.outcome == null).map(j => j.short)
+  const liveWorkers = records.values().filter(r => r.endedAt == null && r.parkedAt == null && (liveShorts.includes(r.runnerId) || r.attachedAt != null))
+  const birthKey = req.birthKey
+  if (birthKey != null) {
+    const born = records.values().find(r => r.birthKey == birthKey && r.endedAt == null && r.workspaceId == workspaceId)
+    if (born != null) {
+      daemonLogStamp.say(`[daemon] admission replayed: ${born.runnerId} already holds session ${born.sessionId} for this birth`)
+      return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: born.runnerId, sessionId: born.sessionId, workspaceId: born.workspaceId, modelId: born.modelKey, modelDisplayName: entry.displayName, effort: born.effort ?? "high", kitSource, presetName, presetNote: presetNote == "" ? null : presetNote, pid: born.pid, branchName: born.branchName }
+    }
+  }
+  const vacating = req.vacatingSessionId
+  const resolution = concourseAdmission.resolveDefaultedAdmission(liveWorkers.filter(r => vacating == null || r.sessionId != vacating).map(claimOf), { workspaceId, isolation: req.isolation }, concourseAdmission.effectiveSeatCeiling())
+  if (resolution.kind == "git-offer") {
+    return { ok: false, code: resolution.code, error: resolution.error, moves: resolution.moves }
+  }
+  const decision = resolution.decision
+  if (decision.kind == "refuse") {
+    return { ok: false, code: decision.code, error: decision.reason, moves: decision.moves }
+  }
+  const effectiveIsolation = resolution.effectiveIsolation
+  const kit = carriedKit ?? presetKit ?? sessionKit.deriveSessionKitForWorkspace(workspaceId)
+  const deltasReadError = kit.deltasReadError
+  if (deltasReadError != null) {
+    const kitNote = sessionKit.kitDeltasUnreadNote(deltasReadError)
+    retainedNote = retainedNote == "" ? kitNote : `${retainedNote} \u{2014} ${kitNote}`
+  }
+  const inspected = concourseWorktrees.inspectWorkspaceKind(workspaceId)
+  if (inspected.kind == "plain-folder") {
+    const gitCheckError = inspected.gitCheckError
+    if (gitCheckError != null) {
+      const gitNote = concourseWorktrees.workspaceGitCheckNote(workspaceId, gitCheckError)
+      retainedNote = retainedNote == "" ? gitNote : `${retainedNote} \u{2014} ${gitNote}`
+    }
+  }
+  const runnerId = coldRunnerIdOf(records)
+  if (runnerId == null) {
+    return refused("runtime-ceiling", `at the live-session limit \u{2014} ${capacityCheck.describeSeatReading(concourseAdmission.effectiveSeatCeiling())}`)
+  }
+  const sessionId = oauthLifecycle.uuid(random.bytes(16))
+  const title = req.title
+  let workerCwd = workspaceId
+  let worktreePath: string | null = null
+  let worktreeBranch: string | null = null
+  if (effectiveIsolation == "worktree-isolated") {
+    const wt = concourseWorktrees.ensureWorkerWorktree(workspaceId, runnerId, mintWorktreeBranchName(title ?? sessionId.slice(0, 8), records))
+    if (wt.kind == "no") {
+      if (wt.code == "no-repository" || wt.code == "unborn-head") {
+        return { ok: false, code: wt.code, error: wt.error, moves: [{ verb: "init-git", label: "say yes to the git offer \u{2014} then it forks on its own" }] }
+      }
+      if (wt.code == "git-unavailable") {
+        return { ok: false, code: wt.code, error: wt.error, moves: [{ verb: "retry", label: "install git, then retry the launch" }] }
+      }
+      return refused("invalid-request", wt.error)
+    }
+    workerCwd = wt.path
+    worktreePath = wt.path
+    worktreeBranch = wt.branchName
+  }
+  const spoken = effort ?? "high"
+  const built = spec.buildConcourseWorkerSpec({
+    runnerId, sessionId, workspaceId, modelKey, modelSignOuts, keyless, effort: spoken, title, resume: false, cwd: workerCwd, permissionMode: req.permissionMode,
+    permissionModeTyped: req.permissionModeTyped, bypassConsent: req.bypassConsent, runnerArgv: req.runnerArgv, warm: false, kit, restartReason: null, kind
+  })
+  if (vacating != null) {
+    const previous = records.values().find(row => row.sessionId == vacating && row.workspaceId == workspaceId)
+    const home = sessionStoragePortable.getProjectDir(workspaceId)
+    if (previous != null && home != null) {
+      try {
+        files.mkdir(home)
+        sessionReceipts.inheritBuildNotices(home, sessionId, vacating)
+        const facts = seatProjections.readSessionFacts(previous.sessionId, null)
+        sessionReceipts.carryClearModel(home, sessionId, previous.sessionId, (facts == null ? null : facts.model.setting) ?? previous.modelKey)
+      } catch (e: FileError) {
+        debugLog.logForDebugging(`[daemon] ${runnerId}: the notices of ${vacating} were not carried: ${e}`, "debug")
+      }
+    }
+  }
+  const reg = rosterSpawn.registerLongLived(runnerId, built)
+  if (!reg.ok) {
+    return refused("spawn-failed", reg.error ?? "registerLongLived refused")
+  }
+  const now = clock.now()
+  const pidFields = concourseMarks.pidFieldsOf(reg.pid, reg.startInstant)
+  const agentName = (req.agentName ?? "").trim()
+  const seatsMax = req.seatsMax
+  let rec: concourseRecord.ConcourseWorkerRecordV1 = {
+    schema: 1, runnerId, sessionId, workspaceId, isolation: effectiveIsolation, modelKey, modelSignOuts, effort: spoken, spawnedAt: now, lastLiveAt: now, pid: pidFields.pid, procStart: pidFields.procStart,
+    buildTree: concourseMarks.buildTreeFields().get("buildTree"), settingsSnapshot: startupMenu.resolveEffectiveSettingsSnapshot(sessionId), workspaceKind: inspected.kind, worktreePath, branchName: worktreeBranch, title,
+    birthKey, kit: sessionKit.kitStampOf(kit)
+  }
+  if (keyless) {
+    rec.keyless = true
+  }
+  if (agentName != "") {
+    rec.agentName = agentName.slice(0, 24)
+  }
+  if (seatsMax == 1 || seatsMax == 2) {
+    rec.seatsMax = seatsMax
+  }
+  if (req.runnerArgv.length > 0) {
+    rec.runnerArgv = req.runnerArgv
+  }
+  if (req.bornBlank) {
+    rec.bornBlankAt = now
+  }
+  if (req.resumedAtRest) {
+    rec.resumedAtRestAt = now
+  }
+  rec = spec.stampSpawnPosture(rec, spec.spawnPostureOf(built))
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      workers.set(runnerId, rec)
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    roster.kill(runnerId, "SIGTERM")
+    return refused("not-ready", `no session was started: ${e.words}`)
+  }
+  daemonLogStamp.say(`[daemon] concourse worker admitted: ${runnerId} (pid ${reg.pid ?? 0}) \u{2014} ${built.model}@${built.effort}, cwd ${built.cwd}`)
+  daemonRunState.markHosted()
+  seatRows.onSeatSpawned(runnerId)
+  let mainHolderTitle: string | null = null
+  if (worktreeBranch != null) {
+    mainHolderTitle = liveWorkers.find(r => r.workspaceId == workspaceId && (r.isolation == "exclusive" || r.isolation == "shared"))?.title
+  }
+  return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId, sessionId, workspaceId, modelId: modelKey, modelDisplayName: entry.displayName, effort: spoken, kitSource, presetName, presetNote: presetNote == "" ? null : presetNote, pid: reg.pid, branchName: worktreeBranch, mainHolderTitle }
+}

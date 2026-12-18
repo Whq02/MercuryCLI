@@ -24,8 +24,6 @@ type ConcourseDispatchRecordV1 = {
 
 type DispatchFileV1 = { version: int, dispatches: Map<string, ConcourseDispatchRecordV1> }
 
-type ConcourseMoveV1 = { verb: string, label: string }
-
 type ConcourseDispatchRequest = {
   clientMessageId: string,
   prompt: string,
@@ -40,6 +38,7 @@ type ConcourseDispatchRequest = {
   sentAt: string | null,
   origin: json.Value,
   envelope: string,
+  launch: admit.ConcourseAdmitRequest,
 }
 
 type ConcourseDispatchResult = {
@@ -54,7 +53,15 @@ type ConcourseDispatchResult = {
   replay?: string,
   heldReason?: string,
   heldByTitle?: string,
-  moves?: ConcourseMoveV1[],
+  moves?: concourseAdmission.ConcourseMoveV1[],
+  branchName?: string,
+  mainHolderTitle?: string,
+  modelId?: string,
+  modelDisplayName?: string,
+  effort?: string,
+  kitSource?: string,
+  presetName?: string,
+  presetNote?: string,
 }
 
 const UNCONFIRMED_WORDS = "The runner has not confirmed this message."
@@ -291,7 +298,7 @@ function saved(rec: ConcourseDispatchRecordV1): ConcourseDispatchRecordV1 uses f
   return rec
 }
 
-function heldFor(rec: ConcourseDispatchRecordV1, reason: string, runnerId: string, target: string, error: string, move: ConcourseMoveV1): ConcourseDispatchResult uses files, shell, clock fails storeLock.LockBusy {
+function heldFor(rec: ConcourseDispatchRecordV1, reason: string, runnerId: string, target: string, error: string, move: concourseAdmission.ConcourseMoveV1): ConcourseDispatchResult uses files, shell, clock fails storeLock.LockBusy {
   const held = saved({ ...rec, heldReason: reason, sessionId: target, workerId: runnerId })
   return { ...answered(held, false), heldReason: reason, error, moves: [move] }
 }
@@ -335,7 +342,7 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
     return heldFor(rec, "session-paused", targetRec.runnerId, target, `paused by ${targetRec.pausedBy ?? "operator"} \u{2014} resume the session and this message delivers on its own`, { verb: "retry", label: "resume the session \u{2014} the message delivers on its own" })
   }
   const parkWords = "the session is parking \u{2014} once its runner has left, a replay revives it and delivers into the same chat"
-  const parkMove: ConcourseMoveV1 = { verb: "retry", label: "it delivers once the park has landed" }
+  const parkMove: concourseAdmission.ConcourseMoveV1 = { verb: "retry", label: "it delivers once the park has landed" }
   const retiring = targetRec != null && (targetRec.parkIntent != null || runnerQuiescence.fenced(targetRec.runnerId))
   const calledOff = retiring && operatorSpoke && targetRec?.parkIntent == null && park.operatorTookSessionBack(target)
   if (targetRec != null && retiring && !calledOff) {
@@ -364,13 +371,135 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
   return deliverDispatch(rec, targetRec.runnerId, row)
 }
 
+function heldOpOf(req: ConcourseDispatchRequest): json.Value {
+  const launch = req.launch
+  let op: Map<string, json.Value> = new Map()
+  op.set("prompt", str(req.prompt))
+  op.set("workspaceDir", str(req.workspaceDir))
+  const words: Map<string, string | null> = new Map()
+  const isolation = launch.isolation
+  words.set("isolation", isolation == null ? null : `${isolation}`)
+  words.set("modelKey", launch.modelKey)
+  words.set("effort", launch.effort)
+  words.set("title", launch.title)
+  words.set("agentName", launch.agentName)
+  words.set("resumeSessionId", launch.resumeSessionId)
+  words.set("by", launch.by)
+  words.set("permissionMode", launch.permissionMode)
+  words.set("kitPreset", launch.kitPreset)
+  words.set("birthKey", launch.birthKey)
+  words.set("mode", req.mode)
+  words.set("agentId", req.agentId)
+  words.set("priority", req.priority)
+  words.set("sentAt", req.sentAt)
+  for (const [key, value] of words) {
+    if (value != null) {
+      op.set(key, str(value))
+    }
+  }
+  const seatsMax = launch.seatsMax
+  if (seatsMax != null) {
+    op.set("seatsMax", { kind: "int", int: seatsMax })
+  }
+  if (launch.runnerArgv.length > 0) {
+    op.set("runnerArgv", { kind: "list", list: launch.runnerArgv.map(token => str(token)) })
+  }
+  const kit = launch.kit
+  if (kit != null) {
+    op.set("kit", sessionKit.kitStampOf(kit))
+  }
+  if (launch.bornBlank) {
+    op.set("bornBlank", { kind: "bool", bool: true })
+  }
+  const content = req.content
+  if (content != null) {
+    op.set("content", { kind: "list", list: content })
+  }
+  const origin = req.origin
+  if (origin != null) {
+    op.set("origin", origin)
+  }
+  return { kind: "map", map: op }
+}
+
+function launched(start: ConcourseDispatchRecordV1, req: ConcourseDispatchRequest): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  let rec = start
+  let admitted: admit.ConcourseAdmitResult = { ok: false }
+  try {
+    admitted = admit.admit(req.launch)
+  } catch (e: admit.NotYet) {
+    fail NotYet { asked: e.asked }
+  }
+  const runnerId = admitted.runnerId
+  const sessionId = admitted.sessionId
+  if (!admitted.ok || runnerId == null || sessionId == null) {
+    const code = admitted.code
+    const error = admitted.error ?? ""
+    if (code == "runtime-ceiling" || code == "workspace-collision" || code == "no-repository" || code == "git-unavailable" || code == "unborn-head") {
+      const heldReason = normalizeHoldReason(code) ?? "seat"
+      let heldByTitle: string | null = null
+      if (heldReason == "repo-held") {
+        const holder = concourseStore.readSessionWorkers().values().find(w => w.endedAt == null && w.workspaceId == rec.workspaceId && (w.isolation == "exclusive" || w.isolation == "shared"))
+        const title = holder?.title
+        heldByTitle = title == null ? null : title.slice(0, 60)
+      }
+      rec = saved({ ...rec, heldReason, heldByTitle, reason: error, heldOp: heldOpOf(req) })
+      return { ok: false, clientMessageId: rec.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, error, heldReason, heldByTitle, moves: admitted.moves }
+    }
+    rec = saved(failedWith(rec, error))
+    return { ok: false, clientMessageId: req.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, error, moves: admitted.moves }
+  }
+  const starting = advanced(rec, "starting")
+  if (starting != null) {
+    rec = { ...starting, workerId: runnerId, sessionId }
+  }
+  updateDispatches(rec.clientMessageId, held => {
+    let dispatches = held
+    dispatches.set(rec.clientMessageId, rec)
+    for (const other of dispatches.values()) {
+      if (other.clientMessageId == rec.clientMessageId || other.heldReason == null || other.sessionId != null || other.promptDigest != rec.promptDigest || other.workspaceId != rec.workspaceId) {
+        continue
+      }
+      dispatches.set(other.clientMessageId, failedWith(other, `superseded \u{2014} the same instruction admitted as ${rec.clientMessageId}`))
+    }
+    return dispatches
+  })
+  const admittedRec = concourseStore.readSessionWorkers().get(runnerId)
+  const groundNote = admittedRec == null ? "" : isolationNote.isolationAwarenessNote({ isolation: admittedRec.isolation, workspaceId: admittedRec.workspaceId, branchName: admittedRec.branchName })
+  const row = buildConcoursePromptRow(req.prompt, req, rec.clientMessageId, groundNote)
+  return { ...deliverDispatch(rec, runnerId, row), branchName: admitted.branchName, mainHolderTitle: admitted.mainHolderTitle, modelId: admitted.modelId, modelDisplayName: admitted.modelDisplayName, effort: admitted.effort, kitSource: admitted.kitSource, presetName: admitted.presetName, presetNote: admitted.presetNote }
+}
+
+function parkLanded(runnerId: string): bool uses files, shell, clock {
+  const until = clock.now() + park.RETIREMENT_EXIT_WAIT_MS
+  while (runnerQuiescence.fenced(runnerId) || concourseStore.readSessionWorkers().get(runnerId)?.parkIntent != null) {
+    if (clock.now() >= until) {
+      return false
+    }
+    clock.sleep(50)
+  }
+  return true
+}
+
 function dispatch(req: ConcourseDispatchRequest): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  const sent = attempt(req, false)
+  const runnerId = sent.runnerId
+  if (sent.heldReason != "session-retiring" || runnerId == null) {
+    return sent
+  }
+  return attempt(req, !parkLanded(runnerId))
+}
+
+function attempt(req: ConcourseDispatchRequest, expired: bool): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
   const digest = digestOf(req.prompt)
   const envDigest = digestOf(req.envelope)
-  const existing = readConcourseDispatches().get(req.clientMessageId)
+  let existing = readConcourseDispatches().get(req.clientMessageId)
   if (existing != null) {
     if (existing.envelopeDigest == null ? existing.promptDigest != digest : existing.envelopeDigest != envDigest) {
       return { ...answered(existing, false), replay: "edited-replay", error: "same clientMessageId with different content \u{2014} a material edit needs a NEW message identity (the draft is preserved)" }
+    }
+    if (expired && existing.heldReason == "session-retiring") {
+      existing = saved(failedWith(existing, "the runner is still leaving the session; the line was not delivered"))
     }
     const heldSession = existing.sessionId
     if (existing.heldReason != null && heldSession != null) {
@@ -388,9 +517,6 @@ function dispatch(req: ConcourseDispatchRequest): ConcourseDispatchResult uses f
     }
   }
   const target = req.targetSessionId
-  if (target == null) {
-    fail NotYet { asked: "starting a session from a message (waits for daemon/concourse-workers/admit)" }
-  }
   let rec: ConcourseDispatchRecordV1 = existing ?? { schema: 1, clientMessageId: req.clientMessageId, promptDigest: digest, envelopeDigest: envDigest, envelopeVersion: 2, state: "queued", stateRevision: 1, acceptedAt: clock.now() }
   rec = { ...rec, heldReason: null, heldOp: null, workspaceId: concourseAdmission.canonicalWorkspaceId(req.workspaceDir) }
   const title = req.title
@@ -405,5 +531,8 @@ function dispatch(req: ConcourseDispatchRequest): ConcourseDispatchResult uses f
   if (images > 0) {
     rec.contentImageBlocks = images
   }
-  return attemptRedirectDelivery(saved(rec), target, req)
+  if (target != null) {
+    return attemptRedirectDelivery(saved(rec), target, req)
+  }
+  return launched(saved(rec), req)
 }

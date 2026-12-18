@@ -1,0 +1,133 @@
+type SpecArgs = {
+  runnerId: string,
+  sessionId: string,
+  workspaceId: string,
+  modelKey: string,
+  modelSignOuts: int | null,
+  keyless: bool,
+  effort: string | null,
+  title: string | null,
+  resume: bool,
+  cwd: string | null,
+  permissionMode: string | null,
+  permissionModeTyped: bool,
+  bypassConsent: bool,
+  runnerArgv: string[],
+  warm: bool,
+  kit: sessionKit.SessionKitV1 | null,
+  restartReason: string | null,
+  kind: sessionKind.SessionKind | null,
+}
+
+type SpawnPosture = { permissionMode: string, permissionModeTyped: bool, bypassConsent: bool, kind: sessionKind.SessionKind | null }
+
+function concourseWorkerStripEnv(): string[] {
+  const flags: flagNames.Flag[] = ["MERCURY_SPLASH_DELEGATED", "MERCURY_LAUNCH_FRAME", "MERCURY_SPLASH_HANDOFF", "MERCURY_ALT_HELD", "MERCURY_LAUNCH_ID", "MERCURY_SESSION_KIT", "MERCURY_MODEL_SIGN_OUTS", "MERCURY_SESSION_KIND"]
+  let names: string[] = []
+  for (const flag of flags) {
+    names = names.concat(flagRegistry.flagSpellings(flag))
+  }
+  return names
+}
+
+function asHeadless(mode: string | null): string | null {
+  if (mode == null || mode == "" || !headlessRun.HEADLESS_PERMISSION_MODES.includes(mode)) {
+    return null
+  }
+  return mode
+}
+
+function seatInitialPermissionMode(override: string | null): string uses files, shell, clock, random, screen {
+  if (override == "apollo") {
+    return "apollo"
+  }
+  const carried = asHeadless(override)
+  if (carried != null) {
+    return carried
+  }
+  const saved = permissionSetup.resolveSavedPermissionMode()
+  if (saved == null) {
+    return "default"
+  }
+  const notification = saved.notification
+  if (notification != null) {
+    debugLog.logForDebugging(`[daemon] ${notification}`, "debug")
+  }
+  return saved.mode == "apollo" ? "apollo" : asHeadless(saved.mode) ?? "default"
+}
+
+function buildConcourseWorkerSpec(args: SpecArgs): headlessRun.RunnerChildSpec uses files, shell, clock, random, screen, secrets {
+  const permissionMode = seatInitialPermissionMode(args.permissionMode)
+  let extraEnv: Map<string, string> = new Map()
+  for (const [name, value] of flagRegistry.flagPair("MERCURY_SESSION_HOME", sessionStoragePortable.getProjectDir(args.workspaceId) ?? "")) {
+    extraEnv.set(name, value)
+  }
+  for (const [name, value] of flagRegistry.flagPair("MERCURY_SEATS", `${concourseAdmission.effectiveSeatCeiling()}`)) {
+    extraEnv.set(name, value)
+  }
+  const kit = args.kit
+  if (kit != null) {
+    for (const [name, value] of flagRegistry.flagPair("MERCURY_SESSION_KIT", json.stringify(sessionKit.kitStampOf(kit)))) {
+      extraEnv.set(name, value)
+    }
+  }
+  const restartReason = args.restartReason
+  if (restartReason != null) {
+    for (const [name, value] of flagRegistry.flagPair("MERCURY_RUNNER_RESTART_REASON", restartReason)) {
+      extraEnv.set(name, value)
+    }
+  }
+  const kind = args.kind
+  if (kind != null) {
+    for (const [name, value] of flagRegistry.flagPair("MERCURY_SESSION_KIND", kind)) {
+      extraEnv.set(name, value)
+    }
+  }
+  const title = args.title
+  let extraArgv: string[] = []
+  if (!args.warm) {
+    extraArgv = args.resume ? ["--resume", args.sessionId] : ["--session-id", args.sessionId]
+    if (!args.resume && title != null) {
+      extraArgv = extraArgv.concat(["--title", title])
+    }
+    extraArgv = extraArgv.concat(args.runnerArgv)
+  }
+  return {
+    unclaimed: args.warm,
+    model: workerModels.foldLegacyWorkerModelKey(args.modelKey),
+    modelSignOuts: args.modelSignOuts,
+    keyless: args.keyless,
+    effort: args.effort ?? "high",
+    appendSystemPrompt: [
+      "This session lives on the operator's switchboard: the operator opens it to work in it and leaves it running otherwise, and either way their messages reach you through the harness.",
+      backgroundLaunch.backgroundWorkerDelegationSentence(),
+      "'Idle', 'wait', or 'stand by' means end your turn \u{2014} the harness wakes you on the next delivery. Never hold a turn open with sleeps or timers to stay available."
+    ].join("\n"),
+    role: "MERCURY_CONCOURSE_WORKER",
+    agentName: args.runnerId,
+    agentId: `${args.runnerId}@concourse`,
+    cwd: args.cwd ?? args.workspaceId,
+    extraEnv,
+    permissionMode,
+    permissionModeTyped: args.permissionModeTyped && permissionMode == args.permissionMode,
+    allowBypass: args.bypassConsent,
+    allowedTools: [],
+    extraArgv,
+    respawnExtraArgv: args.warm ? extraArgv : ["--resume", args.sessionId].concat(args.runnerArgv),
+    stripEnv: concourseWorkerStripEnv(),
+    sessionPin: null,
+    partialRows: true
+  }
+}
+
+function sessionKindOfSpec(spec: headlessRun.RunnerChildSpec): sessionKind.SessionKind | null {
+  return sessionKind.parseSessionKind(spec.extraEnv.get("MERCURY_SESSION_KIND"))
+}
+
+function spawnPostureOf(spec: headlessRun.RunnerChildSpec): SpawnPosture uses shell {
+  return { permissionMode: headlessRun.getHeadlessPermissionMode(spec.permissionMode), permissionModeTyped: headlessRun.headlessPermissionModeTyped(spec), bypassConsent: spec.allowBypass, kind: sessionKindOfSpec(spec) }
+}
+
+function stampSpawnPosture(rec: concourseRecord.ConcourseWorkerRecordV1, posture: SpawnPosture): concourseRecord.ConcourseWorkerRecordV1 {
+  return { ...rec, permissionMode: posture.permissionMode, permissionModeTyped: posture.permissionModeTyped ? true : null, bypassConsent: posture.bypassConsent ? true : null, kind: posture.kind }
+}

@@ -81,6 +81,18 @@ function refusedDispatch(code: string, error: string): string {
   return protocol.refusal(code, error)
 }
 
+function tokensOf(argv: json.Value): string[] {
+  let tokens: string[] = []
+  if (argv != null && argv.kind == "list") {
+    for (const token of argv.list) {
+      if (token != null && token.kind == "string") {
+        tokens.push(token.string)
+      }
+    }
+  }
+  return tokens
+}
+
 function dispatched(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   const clientMessageId = protocol.text(raw, "clientMessageId")
   const prompt = protocol.text(raw, "prompt")
@@ -98,9 +110,30 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
   if (clientMessageId == "" || prompt == "" || (workspaceDir == "" && target == "")) {
     return refusedDispatch("EREFUSED", "sessionDispatch requires { clientMessageId, prompt, workspaceDir } (workspaceDir optional with targetSessionId)")
   }
+  const asked = raw.get("isolation")
+  const word = protocol.text(raw, "isolation")
+  const isolation: concourseAdmission.WorkspaceIsolation | null = word == "exclusive" ? "exclusive" : word == "worktree-isolated" ? "worktree-isolated" : word == "read-only" ? "read-only" : null
+  if (asked != null && isolation == null) {
+    return refusedDispatch("EREFUSED", `unknown isolation '${asked.kind == "string" ? asked.string : json.stringify(asked)}' \u{2014} the closed vocabulary is exclusive | worktree-isolated | read-only`)
+  }
+  const argv = raw.get("runnerArgv")
+  if (argv != null) {
+    const refusal = runnerArgv.refuseRunnerArgv(argv)
+    if (refusal != null) {
+      return refusedDispatch("EREFUSED", `runnerArgv refused \u{2014} ${refusal}`)
+    }
+  }
+  if (raw.has("kitPreset") && protocol.text(raw, "kitPreset") == "") {
+    return refusedDispatch("EREFUSED", "kitPreset must be a saved preset name (a non-empty string)")
+  }
+  const conflict = requestedModelConflict(raw)
+  if (conflict != null) {
+    return refusedDispatch("EREFUSED", `${conflict}; nothing was dispatched`)
+  }
   const mode = protocol.text(raw, "mode")
   const priority = protocol.text(raw, "priority")
   const content = raw.get("content")
+  const seatsMax = protocol.number(raw, "seatsMax")
   let envelope: json.Value[] = []
   for (const key of ["prompt", "workspaceDir", "targetSessionId", "isolation", "model", "modelKey", "effort", "title", "agentName", "seatsMax", "resumeSessionId", "mode", "agentId", "priority", "content", "permissionMode", "runnerArgv", "kit", "kitPreset", "birthKey", "bornBlank", "restartReason", "sentAt", "origin"]) {
     envelope.push(raw.get(key))
@@ -108,36 +141,66 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
   const request: concourseDispatch.ConcourseDispatchRequest = {
     clientMessageId, prompt, workspaceDir,
     targetSessionId: target == "" ? null : target,
-    by: protocol.text(raw, "by") == "" ? null : protocol.text(raw, "by"),
-    title: protocol.text(raw, "title") == "" ? null : protocol.text(raw, "title"),
+    by: named(raw, "by"),
+    title: named(raw, "title"),
     mode: mode == "bash" || mode == "prompt" || mode == "task-notification" ? mode : null,
-    agentId: mode == "task-notification" && protocol.text(raw, "agentId") != "" ? protocol.text(raw, "agentId") : null,
+    agentId: mode == "task-notification" ? named(raw, "agentId") : null,
     priority: priority == "now" || priority == "next" || priority == "later" ? priority : null,
     content: content != null && content.kind == "list" && content.list.length > 0 ? content.list : null,
-    sentAt: protocol.text(raw, "sentAt") == "" ? null : protocol.text(raw, "sentAt"),
+    sentAt: named(raw, "sentAt"),
     origin: report || screenCommand ? origin : null,
-    envelope: json.stringify({ kind: "list", list: envelope })
+    envelope: json.stringify({ kind: "list", list: envelope }),
+    launch: {
+      workspaceDir, isolation,
+      modelKey: named(raw, "model") ?? named(raw, "modelKey"),
+      effort: named(raw, "effort"),
+      title: named(raw, "title"),
+      agentName: named(raw, "agentName"),
+      seatsMax: seatsMax == 1 || seatsMax == 2 ? seatsMax : null,
+      resumeSessionId: named(raw, "resumeSessionId"),
+      permissionMode: named(raw, "permissionMode"),
+      permissionModeTyped: false,
+      runnerArgv: tokensOf(argv),
+      bornBlank: false,
+      resumedAtRest: false,
+      vacatingSessionId: null,
+      birthKey: null,
+      kit: null,
+      kitPreset: named(raw, "kitPreset"),
+      bypassConsent: false,
+      by: named(raw, "by")
+    }
   }
   let fields: Map<string, json.Value> = new Map()
   try {
     const r = concourseDispatch.dispatch(request)
     const value = json.parse(json.stringify(r))
-    if (value.kind == "map") {
-      fields = value.map
-    }
+    const all = value != null && value.kind == "map" ? value.map : fields
     if (!r.ok) {
-      fields.set("code", { kind: "string", string: r.unconfirmed == true ? "EUNCONFIRMED" : "EREFUSED" })
-      fields.set("error", { kind: "string", string: r.error ?? "dispatch refused" })
+      fields = protocol.refusalFields(r.unconfirmed == true ? "EUNCONFIRMED" : "EREFUSED", r.error ?? "dispatch refused")
       const replay = r.replay
       if (replay != null) {
         fields.set("refusal", { kind: "string", string: replay })
       }
+      for (const key of ["state", "stateRevision", "heldReason", "heldByTitle", "moves"]) {
+        const kept = all.get(key)
+        if (kept != null) {
+          fields.set(key, kept)
+        }
+      }
       return json.stringify({ kind: "map", map: fields })
     }
+    fields.set("ok", { kind: "bool", bool: true })
     fields.set("op", { kind: "string", string: protocol.text(raw, "op") == "concourseDispatch" ? "concourseDispatch" : "sessionDispatch" })
     const runnerId = r.runnerId
     if (runnerId != null) {
       fields.set("workerId", { kind: "string", string: runnerId })
+    }
+    for (const key of ["clientMessageId", "state", "stateRevision", "runnerId", "sessionId", "replay", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "kitSource", "presetName", "presetNote"]) {
+      const kept = all.get(key)
+      if (kept != null) {
+        fields.set(key, kept)
+      }
     }
     return json.stringify({ kind: "map", map: fields })
   } catch (e: concourseDispatch.NotYet) {
@@ -149,7 +212,126 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
   }
 }
 
+const BIRTH_KEY = regex.compile("^[A-Za-z0-9-]{8,64}$", "")
+
+function named(raw: Map<string, json.Value>, key: string): string | null {
+  const found = protocol.text(raw, key)
+  return found == "" ? null : found
+}
+
+function requestedModelConflict(raw: Map<string, json.Value>): string | null {
+  const model = named(raw, "model")
+  const alias = named(raw, "modelKey")
+  if (model != null && alias != null && model != alias) {
+    return `\`model\` (${model}) and \`modelKey\` (${alias}) name different models \u{2014} spell it once, in \`model\``
+  }
+  return null
+}
+
+function admitted(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  const resumeSessionId = named(raw, "resumeSessionId")
+  if (raw.has("resumeSessionId") && (resumeSessionId == null || uuid.validateUuid(resumeSessionId) == null)) {
+    return protocol.refusal("EUNKNOWN", "no live session record owns this id")
+  }
+  const workspaceDir = protocol.text(raw, "workspaceDir")
+  if (workspaceDir == "") {
+    return protocol.refusal("EUNKNOWN", "sessionAdmit requires { workspaceDir }")
+  }
+  const asked = protocol.text(raw, "isolation")
+  const isolation: concourseAdmission.WorkspaceIsolation | null = asked == "exclusive" ? "exclusive" : asked == "shared" ? "shared" : asked == "worktree-isolated" ? "worktree-isolated" : asked == "read-only" ? "read-only" : null
+  const argv = raw.get("runnerArgv")
+  if (argv != null) {
+    const refusal = runnerArgv.refuseRunnerArgv(argv)
+    if (refusal != null) {
+      return protocol.refusal("EUNKNOWN", `runnerArgv refused \u{2014} ${refusal}`)
+    }
+  }
+  let kit: sessionKit.SessionKitV1 | null = null
+  if (raw.has("kit")) {
+    const verdict = sessionKit.validateSessionKit(raw.get("kit"))
+    if (!verdict.ok) {
+      return protocol.refusal("EUNKNOWN", `kit refused \u{2014} ${verdict.reason}`)
+    }
+    kit = verdict.kit
+  }
+  if (raw.has("kitPreset") && protocol.text(raw, "kitPreset") == "") {
+    return protocol.refusal("EUNKNOWN", "kitPreset must be a saved preset name (a non-empty string)")
+  }
+  const conflict = requestedModelConflict(raw)
+  if (conflict != null) {
+    return protocol.refusal("EUNKNOWN", `${conflict}; nothing was admitted`)
+  }
+  const birthKey = named(raw, "birthKey")
+  if (raw.has("birthKey") && (birthKey == null || !regex.test(BIRTH_KEY, birthKey))) {
+    return protocol.refusal("EUNKNOWN", "birthKey refused \u{2014} a birth names itself with one key of 8 to 64 letters, digits or dashes; nothing was admitted")
+  }
+  const waitForSeatMs = Math.max(0, Math.min(protocol.number(raw, "waitForSeatMs") ?? 0, 120000))
+  const seatsMax = protocol.number(raw, "seatsMax")
+  const permissionMode = named(raw, "permissionMode")
+  const bornBlank = protocol.flag(raw, "bornBlank")
+  const request: admit.ConcourseAdmitRequest = {
+    workspaceDir, isolation, birthKey, runnerArgv: tokensOf(argv), kit, bornBlank,
+    modelKey: named(raw, "model") ?? named(raw, "modelKey"),
+    effort: named(raw, "effort"),
+    title: named(raw, "title"),
+    agentName: named(raw, "agentName"),
+    seatsMax: seatsMax == 1 || seatsMax == 2 ? seatsMax : null,
+    resumeSessionId,
+    permissionMode,
+    permissionModeTyped: protocol.flag(raw, "permissionModeTyped") && permissionMode != null,
+    bypassConsent: protocol.flag(raw, "bypassConsent"),
+    resumedAtRest: resumeSessionId != null && !bornBlank,
+    by: named(raw, "by"),
+    kitPreset: named(raw, "kitPreset"),
+    vacatingSessionId: named(raw, "vacatingSessionId")
+  }
+  const until = clock.now() + waitForSeatMs
+  let r: admit.ConcourseAdmitResult = { ok: false }
+  try {
+    r = admit.admit(request)
+    while (!r.ok && r.code == "runtime-ceiling" && until - clock.now() > 0) {
+      clock.sleep(Math.min(1000, Math.max(50, until - clock.now())))
+      r = admit.admit(request)
+    }
+  } catch (e: admit.NotYet) {
+    fail NotYet { asked: e.asked }
+  }
+  let fields: Map<string, json.Value> = new Map()
+  try {
+    if (!r.ok) {
+      const waited = waitForSeatMs > 0 && r.code == "runtime-ceiling" ? ` \u{2014} no seat freed in ${Math.round(waitForSeatMs / 1000)} s` : ""
+      fields = protocol.refusalFields("EUNKNOWN", `${r.error ?? ""}${waited}`)
+      fields.set("refusal", { kind: "string", string: r.code ?? "" })
+      const moves = r.moves
+      if (moves != null) {
+        fields.set("moves", json.parse(json.stringify(moves)))
+      }
+      return json.stringify({ kind: "map", map: fields })
+    }
+    fields.set("ok", { kind: "bool", bool: true })
+    fields.set("op", { kind: "string", string: protocol.text(raw, "op") == "concourseAdmit" ? "concourseAdmit" : "sessionAdmit" })
+    const runnerId = r.runnerId
+    if (runnerId != null) {
+      fields.set("workerId", { kind: "string", string: runnerId })
+    }
+    const value = json.parse(json.stringify(r))
+    const all = value != null && value.kind == "map" ? value.map : fields
+    for (const key of ["runnerId", "sessionId", "workspaceId", "pid", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "note", "kitSource", "presetName", "presetNote"]) {
+      const kept = all.get(key)
+      if (kept != null) {
+        fields.set(key, kept)
+      }
+    }
+    return json.stringify({ kind: "map", map: fields })
+  } catch (e: JsonError) {
+    return protocol.refusal("EUNKNOWN", "daemon error \u{2014} the admit answer could not be written")
+  }
+}
+
 function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  if (op == "sessionAdmit") {
+    return admitted(raw)
+  }
   if (op == "sessionDispatch") {
     return dispatched(raw)
   }
