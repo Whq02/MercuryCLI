@@ -60,6 +60,7 @@ const TOOLS: tool.Tool[] = [
   TestTool.TOOL,
   LaunchTool.TOOL,
   JournalTool.TOOL,
+  PowerShellTool.TOOL,
   EnterWorktreeTool.TOOL,
   ExitWorktreeTool.TOOL,
   ScheduleWakeupTool.TOOL,
