@@ -361,6 +361,7 @@ src/integrations/mcp/dynamicMcpSeed.ts -> mercury/boot/main/mcpConfigs.qk (folde
 src/integrations/mcp/anthropicConnectors.ts -> mercury/integrations/mcp/anthropicConnectors.qk (the claude.ai sign-in's scopes are kept from this build on: one saved before reads as lacking user:mcp_servers until signed in again; its debug lines are not written)
 src/integrations/mcp/client/fetch.ts -> mercury/integrations/mcp/mcpHttp.qk (folded: the claude.ai proxy's bearer, refreshed before and once after a 401; a tools/call is bounded by the tool timeout, other requests by their caller's limit; headers are not logged)
 src/integrations/acp/server/replay.ts -> mercury/integrations/acp/server/replay.qk (the transcript is read and its line elected here, as loadTranscriptFile and sessionLineOf)
+src/integrations/acp/acpLoginScreen.tsx -> mercury/integrations/acp/acpLoginScreen.qk (the sign-in is the logins screen the first run shows, closed at the first sign-in)
 src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeDriver.qk (the native pack is Quicksilver itself: each driver call runs `quicksilver desktop-host` once, as today's capture and tree children do, with macOS through the system door and Linux speaking X11 itself; the Windows driver is not built yet, so Computer stays off there)
 src/integrations/desktop/companionWire.ts -> mercury/integrations/desktop/companionWire.qk (companionWire.json's version, limits and messages are written in it)
 src/integrations/desktop/companionData.ts -> mercury/integrations/desktop/companionData.qk
