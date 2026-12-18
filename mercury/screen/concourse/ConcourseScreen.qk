@@ -16,7 +16,7 @@ type ComposeContext = { kind: "chat" | "answer" | "rename", obligationId: string
 
 type RowLine = { glyph: string, words: string, tone: "info" | "success" | "instruction" | "warning" | "failure" }
 
-type Landing = { kind: "face" | "open" | "new" | "quit", record: string, dir: string }
+type Landing = { kind: "face" | "chat" | "open" | "new" | "quit", record: string, dir: string }
 
 type Board = {
   snapshot: contracts.ConcourseSnapshotV1,
@@ -50,6 +50,7 @@ type Board = {
   mirrorSeen: int,
   exitUntil: int,
   chordPending: bool,
+  chatPresent: bool,
   groundPickerOpen: bool,
   groundRows: GroundPicker.GroundRow[],
   groundSel: int,
@@ -578,7 +579,7 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
     newSessionNote: b.controlNotes.get("board:new-session"),
     degraded: b.failing,
     seatCeiling: b.seatCeiling,
-    chat: false,
+    chat: b.chatPresent,
     splitOn: false,
     system: b.system,
     boardScroll: b.boardScroll,
@@ -810,7 +811,7 @@ function escape(mut b: Board) {
     b.markedIds = []
     return
   }
-  b.landing = { kind: "face", record: "", dir: "" }
+  b.landing = { kind: b.chatPresent ? "chat" : "face", record: "", dir: "" }
 }
 
 function regionsInOrder(b: Board): string[] {
@@ -1545,6 +1546,12 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
     b.landing = { kind: "face", record: "", dir: "" }
     return
   }
+  if (key.name == "right" && key.shift && !key.ctrl && !key.alt) {
+    if (b.chatPresent) {
+      b.landing = { kind: "chat", record: "", dir: "" }
+    }
+    return
+  }
   if (b.failing && key.name == "text" && key.ctrl && key.text == "r") {
     rebuild(b, now)
     return
@@ -1614,6 +1621,7 @@ function start(now: int): Board uses files, shell, clock, random, secrets {
     mirrorSeen: 0,
     exitUntil: 0,
     chordPending: false,
+    chatPresent: false,
     groundPickerOpen: false,
     groundRows: [],
     groundSel: 0,
@@ -1640,8 +1648,9 @@ function start(now: int): Board uses files, shell, clock, random, secrets {
   }
 }
 
-function ConcourseScreen(): Landing uses files, shell, screen, network, clock, random, secrets {
+function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
   let b = start(clock.now())
+  b.chatPresent = chatPresent
   paint(b, clock.now())
   while (b.landing == null) {
     const now = clock.now()

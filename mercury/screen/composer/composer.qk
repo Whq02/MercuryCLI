@@ -9,7 +9,7 @@ type Raised = { top: int, rows: int }
 
 type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
 
-type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "stashed" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript"
+type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "stashed" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route"
 
 type Pressed = { composer: useComposerState.Composer, act: Act, text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
@@ -159,6 +159,16 @@ function owned(c: useComposerState.Composer, action: string, facts: useComposerS
     return { composer: c, act: "submit", text: `/${action.slice(8)}` }
   }
   switch (action) {
+    case "app:surfaceLeft":
+      return { composer: c, act: "route", text: "left" }
+    case "app:cycleSurfaceForward":
+      return { composer: c, act: "route", text: "left" }
+    case "app:surfaceRight":
+      return { composer: c, act: "route", text: "right" }
+    case "app:cycleSurfaceBack":
+      return { composer: c, act: "route", text: "right" }
+    case "app:openSurfaceSwitcher":
+      return { composer: c, act: "route", text: "concourse" }
     case "history:search":
       return edited(useHistorySearch.handleStartSearch(c))
     case "chat:cycleMode":

@@ -5,6 +5,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order.startsWith(keysCommand.ORDER)) return keysCommand.obey(order.slice(keysCommand.ORDER.length))
   if (order == Config.ORDER) return Config.obey()
   if (order == exitCommand.ORDER) return exitCommand.quit()
+  if (order == SurfaceRouter.HOP) return "close"
   if (order == exitCommand.ASK) return exitCommand.call()
   if (order.startsWith(sessionsCommand.ORDER)) return sessionsCommand.obey(order.slice(sessionsCommand.ORDER.length))
   if (order.startsWith(healthCommand.ORDER)) return healthCommand.obey(order.slice(healthCommand.ORDER.length))

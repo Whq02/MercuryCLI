@@ -3,7 +3,7 @@ const IDLE = 500
 const HELD = 30
 const PASTE = 1048576
 
-type Landing = { kind: "new" | "open" | "quit", record: string }
+type Landing = { kind: "new" | "open" | "quit" | "chat", record: string, dir: string }
 
 type Face = {
   core: splashCore.Core,
@@ -32,6 +32,7 @@ type Face = {
   liveCount: int,
   concourse: bool,
   menu: bool,
+  overChat: bool,
   landing: Landing | null
 }
 
@@ -198,21 +199,16 @@ function doorNote(door: string): string {
   }
 }
 
-function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell {
+function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, screen {
   const outcome = rowActions.runRowOf(f.facts, row)
   switch (outcome.kind) {
     case "chat":
-      f.landing = { kind: "new", record: "" }
+      f.landing = { kind: "new", record: "", dir: "" }
     case "open":
-      if (outcome.dir != processState.getOriginalCwd()) {
-        try {
-          files.chdir(outcome.dir)
-        } catch (e: files.NotFound | files.Denied) {
-          f.note = `${e.path} could not be opened`
-          return
-        }
+      if (!grounded(f, outcome.dir)) {
+        return
       }
-      f.landing = { kind: "open", record: outcome.record }
+      f.landing = { kind: "open", record: outcome.record, dir: "" }
     case "door":
       if (outcome.door == "concourse") {
         f.concourse = true
@@ -225,10 +221,10 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell {
   }
 }
 
-function press(mut f: Face, key: keys.Key, now: int) uses files, shell {
+function press(mut f: Face, key: keys.Key, now: int) uses files, shell, screen {
   if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
     if (f.exitUntil > now) {
-      f.landing = { kind: "quit", record: "" }
+      f.landing = { kind: "quit", record: "", dir: "" }
       return
     }
     f.exitUntil = now + useDoublePress.EXIT_CHORD_WINDOW_MS
@@ -249,13 +245,20 @@ function press(mut f: Face, key: keys.Key, now: int) uses files, shell {
     }
   }
   if (key.name == "right" && key.shift && !key.ctrl && !key.alt) {
-    f.concourse = true
+    const move = surfaceRoute.stripMove("boot-settings", "right", surfaceRoute.presentStripStops(f.overChat)).to
+    if (move == "concourse") {
+      f.concourse = true
+    } else if (move == "repl") {
+      f.landing = { kind: "chat", record: "", dir: "" }
+    }
     return
   }
   const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
   if (action == "cancel") {
     if (!f.cleared) {
       f.cleared = true
+    } else if (f.overChat) {
+      f.landing = { kind: "chat", record: "", dir: "" }
     }
     return
   }
@@ -298,37 +301,44 @@ function visitMenu(mut f: Face) uses files, shell, screen, network, clock, rando
   f.began = clock.now()
 }
 
+function grounded(mut f: Face, dir: string): bool uses files, shell, screen {
+  if (dir == "" || dir == processState.getOriginalCwd()) {
+    return true
+  }
+  if (harnessGround.applyHarnessGround(dir) != dir) {
+    f.note = `${dir} could not be opened`
+    return false
+  }
+  return true
+}
+
 function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
   f.concourse = false
-  const landing = ConcourseScreen.ConcourseScreen()
+  const landing = ConcourseScreen.ConcourseScreen(f.overChat)
   f.previous = compositor.start()
   f.reader = keys.start(PASTE)
   f.liveCount = queries.countLiveConcourseWorkers()
   match (landing.kind) {
-    "quit" => f.landing = { kind: "quit", record: "" },
-    "new" => f.landing = { kind: "new", record: "" },
+    "quit" => f.landing = { kind: "quit", record: "", dir: "" },
+    "new" => f.landing = { kind: "new", record: "", dir: "" },
+    "chat" => f.landing = { kind: "chat", record: "", dir: "" },
     "open" => {
-      if (landing.dir != "" && landing.dir != processState.getOriginalCwd()) {
-        try {
-          files.chdir(landing.dir)
-        } catch (e: files.NotFound | files.Denied) {
-          f.note = `${e.path} could not be opened`
-          return
-        }
+      if (!grounded(f, landing.dir)) {
+        return
       }
-      f.landing = { kind: "open", record: landing.record }
+      f.landing = { kind: "open", record: landing.record, dir: "" }
     },
     _ => {}
   }
 }
 
-function start(now: int): Face uses files, shell, random, secrets {
+function start(now: int, overChat: bool): Face uses files, shell, random, secrets {
   useMercuryTokens.loadTheme()
   const tokens = useMercuryTokens.tokens()
   const depth = compositor.depth()
   const cwd = processState.getOriginalCwd()
   const modelDefaultDoor = sessionDefaultsKey.sessionDefaultsKeyOn()
-  const stripHint = `${keyHintLabel.keyHintLabel("\u{21e7}\u{2192}", files.system())} sessions`
+  const stripHint = surfaceRoute.stripKeyMapHintOf("boot-settings", surfaceRoute.presentStripStops(overChat), files.system())
   const accent: splashCore.Accent = { ...splashCore.crab(), main: tokens.accent, soft: tokens.accentSoft, ramp: tokens.focalRamp, t256deep: 95 }
   const motion = motionGovernor.readMotion()
   return {
@@ -358,17 +368,38 @@ function start(now: int): Face uses files, shell, random, secrets {
     liveCount: queries.countLiveConcourseWorkers(),
     concourse: false,
     menu: false,
+    overChat,
     landing: null
   }
 }
 
 function BootSplashScreen(): Landing uses files, shell, screen, network, clock, random, secrets {
   if (!screen.isTerminal() || !screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
-    return { kind: "new", record: "" }
+    return { kind: "new", record: "", dir: "" }
   }
   screen.write(compositor.enter() + keys.mouseOn() + paste.on())
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
-  let f = start(clock.now())
+  let f = start(clock.now(), false)
+  const landing = faceLoop(f)
+  if (landing.kind == "quit") {
+    oasisBg.exitOasisBg()
+    screen.cooked()
+  } else {
+    screen.write(keys.mouseOff() + paste.off())
+  }
+  return landing
+}
+
+function BootSplashOverChat(bootMenu: bool): Landing uses files, shell, screen, network, clock, random, secrets {
+  let f = start(clock.now(), true)
+  f.menu = bootMenu
+  return faceLoop(f)
+}
+
+function faceLoop(mut f: Face): Landing uses files, shell, screen, network, clock, random, secrets {
+  if (f.menu) {
+    visitMenu(f)
+  }
   paint(f, clock.now())
   while (f.landing == null) {
     const now = clock.now()
@@ -376,7 +407,7 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
     const wait = f.reader.pending != "" ? HELD : shimmering ? TICK : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
     const bytes = screen.keys(wait)
     if (bytes == null) {
-      f.landing = { kind: "quit", record: "" }
+      f.landing = { kind: "quit", record: "", dir: "" }
       break
     }
     let reader = f.reader
@@ -404,12 +435,5 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
       paint(f, clock.now())
     }
   }
-  const landing = f.landing ?? { kind: "quit", record: "" }
-  if (landing.kind == "quit") {
-    oasisBg.exitOasisBg()
-    screen.cooked()
-  } else {
-    screen.write(keys.mouseOff() + paste.off())
-  }
-  return landing
+  return f.landing ?? { kind: "quit", record: "", dir: "" }
 }

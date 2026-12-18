@@ -1,0 +1,60 @@
+type StripStop = "boot-settings" | "concourse" | "repl"
+
+type StripMove = { to: StripStop | null, hint: string | null }
+
+const STRIP_ORDER: StripStop[] = ["boot-settings", "concourse", "repl"]
+
+const NO_CHAT_HINT = "no chat open"
+
+const FULLSCREEN_NEEDED = "the surface strip needs the fullscreen surface (MERCURY_FULLSCREEN=0 boots have no frame to claim) \u{2014} the standalone Boot Menu on the next launch carries the same rows"
+
+function stripStops(concourseOn: bool, chatPresent: bool): StripStop[] {
+  let stops: StripStop[] = ["boot-settings"]
+  if (concourseOn) {
+    stops.push("concourse")
+  }
+  if (chatPresent) {
+    stops.push("repl")
+  }
+  return stops
+}
+
+function presentStripStops(chatPresent: bool): StripStop[] uses files, shell {
+  return stripStops(concourseEnabled.concourseEnabled(), chatPresent)
+}
+
+function stripMove(at: StripStop, dir: string, present: StripStop[]): StripMove {
+  const from = STRIP_ORDER.indexOf(at)
+  const step = dir == "right" ? 1 : -1
+  for (let i = from + step; i >= 0 && i < STRIP_ORDER.length; i += step) {
+    if (present.includes(STRIP_ORDER[i])) {
+      return { to: STRIP_ORDER[i], hint: null }
+    }
+  }
+  return { to: null, hint: dir == "right" && at != "repl" && !present.includes("repl") ? NO_CHAT_HINT : null }
+}
+
+function stopName(stop: StripStop): string {
+  return match (stop) {
+    "boot-settings" => "boot face",
+    "concourse" => "sessions",
+    _ => "chat"
+  }
+}
+
+function stripKeyMapHintOf(at: StripStop, present: StripStop[], system: string): string {
+  let parts: string[] = []
+  const left = stripMove(at, "left", present).to
+  if (left != null) {
+    parts.push(`${keyHintLabel.keyHintLabel("\u{21e7}\u{2190}", system)} ${stopName(left)}`)
+  }
+  const right = stripMove(at, "right", present)
+  const to = right.to
+  const hint = right.hint
+  if (to != null) {
+    parts.push(`${keyHintLabel.keyHintLabel("\u{21e7}\u{2192}", system)} ${stopName(to)}`)
+  } else if (hint != null) {
+    parts.push(`${keyHintLabel.keyHintLabel("\u{21e7}\u{2192}", system)} ${hint}`)
+  }
+  return parts.join(" \u{b7} ")
+}

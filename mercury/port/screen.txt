@@ -542,7 +542,7 @@ src/screen/diff/useTurnDiffs.ts -> mercury/screen/diff/useTurnDiffs.qk
 src/screen/diff/DiffFileList.tsx -> mercury/screen/diff/DiffFileList.qk
 src/screen/diff/DiffDetailView.tsx -> mercury/screen/diff/DiffDetailView.qk
 src/screen/diff/useDiffData.ts -> mercury/screen/diff/useDiffData.qk
-src/screen/boot-face/BootSettingsScreen.tsx -> mercury/screen/boot-face/BootSettingsScreen.qk (the MCPs & Skills and Agents rows wait for screen/boot-face/KitMenuScreen.tsx and BootAgentsScreen.tsx; the o key's route facts wait for screen/routes/surfaceRoute.ts)
+src/screen/boot-face/BootSettingsScreen.tsx -> mercury/screen/boot-face/BootSettingsScreen.qk (the MCPs & Skills and Agents rows wait for screen/boot-face/KitMenuScreen.tsx and BootAgentsScreen.tsx)
 src/screen/boot-face/settings/context.ts -> mercury/screen/boot-face/settings/settingsContext.qk
 src/screen/boot-face/settings/commits.ts -> mercury/screen/boot-face/settings/settingsCommits.qk (the focused session's spawn switch waits for engine/connector/focusedConnector.ts)
 src/screen/boot-face/settings/menuModel.ts -> mercury/screen/boot-face/settings/settingsMenuModel.qk
@@ -599,3 +599,7 @@ src/screen/concourse/boardModalOwner.ts -> mercury/screen/concourse/ConcourseScr
 src/screen/concourse/splitView.ts -> mercury/screen/concourse/splitView.qk (splitAvailableAt; the toggle, ratio and geometry wait for screen/concourse/SplitChatPane.tsx)
 src/screen/composer/composerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk
 src/screen/composer/useComposerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk (folded)
+src/screen/routes/surfaceRoute.ts -> mercury/screen/routes/surfaceRoute.qk (the strip's stops, moves and key-map hint; the surfaces are screen loops here, so the route stack, generations and initial-surface policy have no twin; --chat's chatBoot waits for screen/boot-face's --chat)
+src/screen/routes/SurfaceRouter.tsx -> mercury/screen/routes/SurfaceRouter.qk (the host over a chat: the chat's key pump holds it, the Session Manager and the boot face run over it, a turn in flight keeps running; a picked or new session opens once that turn ends)
+src/screen/routes/SurfaceExitChord.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded: each surface's own ctrl+c twice)
+src/screen/routes/routeAliases.ts -> mercury/screen/routes/routeAliases.qk

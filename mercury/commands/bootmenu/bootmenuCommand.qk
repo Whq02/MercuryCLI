@@ -1,3 +1,7 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "screen/routes/surfaceRoute.enterBootSettings" }
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (!fullscreen.isFullscreenEnvEnabled()) {
+    return processSlashCommand.said("bootmenu", "", "Boot Settings needs the fullscreen surface (MERCURY_FULLSCREEN=0 boots). The standalone Boot Menu on the next launch carries the same rows.", false, chatting)
+  }
+  chat.routeTo("bootmenu")
+  return processSlashCommand.said("bootmenu", "", "Boot Settings opened \u{2014} esc closes to the Boot screen, esc again returns to this session exactly as you left it.", false, chatting)
 }

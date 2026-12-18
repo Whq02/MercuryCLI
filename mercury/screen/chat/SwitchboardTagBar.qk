@@ -94,7 +94,7 @@ function escBackHint(facts: useComposerState.Facts): string {
   const rung = escRung.escRungOf(facts.busy, false, false)
   const hint = escRung.escRungHint(rung)
   const background = facts.shellRunning && rung == "in-flight" ? keyHintLabel.keyHintLabel("\u{21e7}b backgrounds", facts.system) : ""
-  return hint != "" && background != "" ? `${hint} \u{b7} ${background}` : hint + background
+  return `${hint != "" ? `${hint} \u{b7} ` : ""}${background != "" ? `${background} \u{b7} ` : ""}${keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back", facts.system)}`
 }
 
 type Receipt = { text: string, at: int }
