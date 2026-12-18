@@ -169,3 +169,4 @@ src/commands/verbs/exit.ts -> not needed: each verb returns its exit code to mai
 src/commands/mcp/addCommand.ts -> mercury/commands/mcp/addCommand.qk
 src/commands/mcp/addAction.ts -> mercury/commands/mcp/addCommand.qk (folded)
 src/commands/mcp/redactHeaders.ts -> mercury/commands/mcp/redactHeaders.qk
+src/commands/verbs/agents.ts -> mercury/commands/verbs/agents.qk

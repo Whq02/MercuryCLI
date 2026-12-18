@@ -86,3 +86,4 @@ Use his words for the name where he has used some. Add a line when a piece lands
 - (q-platform: the verbs, settings, how an update reaches him)
 - `quicksilver mcp` add, import, get, list, remove, trust-reset, serve · command line · commands/verbs/mcp.qk · differs: a server that cannot start reads "failed to connect" with our own reason where today's says "connection error"; pages, refusals, add, import, get, remove and trust-reset equal
 - `quicksilver sessions` list · command line · commands/verbs/sessionsVerb.qk · equal; `sessions delete` missing (waits on daemon/switchboard/transcriptPruneDoor)
+- `quicksilver roster` · command line · commands/verbs/agents.qk · equal

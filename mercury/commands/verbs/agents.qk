@@ -1,0 +1,112 @@
+const ROSTER: subcommands.Sub = {
+  name: "roster",
+  args: "",
+  words: "Print the agent inventory",
+  options: [{ flags: "--config-layers <sources>", words: "Which settings sources may apply, comma-separated: user, project, local" }],
+  run: rosterAction,
+}
+
+const SOURCE_GROUP_ORDER = ["built-in", "extension", "policySettings", "projectSettings", "localSettings", "userSettings", "flagSettings"]
+
+const SEPARATOR = " \u{b7} "
+
+const INVENTORY_HOSTILE = regex.compile("[\\x00-\\x1f\\x7f]", "")
+
+type Renderable = { definition: agentDefinition.AgentDefinition, shadowedBy: string | null }
+
+function renderAgentLine(entry: Renderable): string {
+  const definition = entry.definition
+  let parts = [definition.agentType]
+  const model = definition.model
+  if (model != null && model != "" && model != "inherit") {
+    parts.push(model)
+  }
+  const from = definition.operatorOverride?.from
+  if (from != null) {
+    parts.push(`override: ${from}`)
+  }
+  const memory = definition.memory
+  if (memory != null && memory != "") {
+    parts.push(`${memory} memory`)
+  }
+  if (definition.disabled == true) {
+    parts.push("disabled")
+  }
+  const line = parts.join(SEPARATOR)
+  const shadowedBy = entry.shadowedBy
+  return regex.replace(INVENTORY_HOSTILE, shadowedBy != null ? `[shadowed by ${shadowedBy}] ${line}` : line, "\u{fffd}")
+}
+
+function winnerLabel(winner: agentDefinition.AgentDefinition, shadowed: agentDefinition.AgentDefinition): string {
+  if (winner.source == shadowed.source) {
+    const filePath = winner.filePath
+    if (winner.source != "built-in" && winner.source != "extension" && filePath != null && filePath != "") {
+      return filePath
+    }
+    const filename = winner.filename
+    if (filename != null && filename != "") {
+      return `${filename}.md`
+    }
+  }
+  return agentsUtils.getAgentSourceDisplayName(winner.source)
+}
+
+function sameAgent(a: agentDefinition.AgentDefinition, b: agentDefinition.AgentDefinition): bool {
+  return a.agentType == b.agentType && a.source == b.source && a.filePath == b.filePath && a.filename == b.filename
+}
+
+function rosterAction(_operands: string[], given: Map<string, string[]>): int uses files, shell, clock, screen {
+  const refused = settingsFlags.takeSettingsFlags(given)
+  if (refused != null) {
+    screen.error(refused.message)
+    return refused.code
+  }
+  agentsHandler()
+  return 0
+}
+
+function agentsHandler() uses files, shell, clock, screen {
+  const loaded = loadAgentsDir.getAgentDefinitionsWithOverrides(filesCwd.getCwd(""), true)
+  if (loaded.allAgents.length == 0 && loaded.failedFiles.length == 0) {
+    screen.print("No agents found")
+    return
+  }
+  let activeByType: Map<string, agentDefinition.AgentDefinition> = new Map()
+  for (const agent of loaded.activeAgents) {
+    activeByType.set(agent.agentType, agent)
+  }
+  let bySource: Map<string, Renderable[]> = new Map()
+  let order: string[] = SOURCE_GROUP_ORDER.slice()
+  for (const definition of loaded.allAgents) {
+    const winner = activeByType.get(definition.agentType)
+    const shadowedBy = winner != null && !sameAgent(winner, definition) ? winnerLabel(winner, definition) : null
+    const source: string = definition.source
+    let list = bySource.get(source) ?? []
+    list.push({ definition, shadowedBy })
+    bySource.set(source, list)
+    if (!order.includes(source)) {
+      order.push(source)
+    }
+  }
+  const count = loaded.activeAgents.length
+  let lines = [`${count} active agent${count == 1 ? "" : "s"}`]
+  for (const source of order) {
+    const group = bySource.get(source)
+    if (group == null || group.length == 0) {
+      continue
+    }
+    lines.push("")
+    lines.push(`${agentsUtils.getAgentSourceDisplayName(source)}:`)
+    for (const entry of group.sorted((a, b) => a.definition.agentType.localeCompare(b.definition.agentType))) {
+      lines.push(`  ${renderAgentLine(entry)}`)
+    }
+  }
+  if (loaded.failedFiles.length > 0) {
+    lines.push("")
+    lines.push("Invalid agent definition files:")
+    for (const file of loaded.failedFiles) {
+      lines.push(`  ${file.path}: ${file.error}`)
+    }
+  }
+  screen.print(lines.join("\n"))
+}
