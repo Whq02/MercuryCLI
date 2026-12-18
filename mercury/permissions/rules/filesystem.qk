@@ -65,7 +65,7 @@ const INSTRUCTION_FILES = ["mercury.md", "mercury.local.md", "agents.md"]
 const REMOTE_FILE_TOOLS = ["Read", "Edit", "Write", "Grep", "Glob"]
 const OWN_SECRET_NAMES = [".credentials.json", ".provider-secrets.json", "browser-secrets.json"]
 
-type ToolLike = { name: string, path: string | null }
+type ToolLike = { name: string, path: string | null, seat?: string }
 
 type PathSafety = { safe: bool, message: string, operatorOnly: bool }
 
@@ -1204,11 +1204,8 @@ function stringField(input: json.Value, name: string): string | null {
   return value != null && value.kind == "string" ? value.string : null
 }
 
-function leaseDenialForWrite(written: string[]): permissions.PermissionResult | null uses files, shell, clock, random, screen {
-  const refusal = leaseDoor.leaseRefusalFor(cwd(), written) catch (e: leaseDoor.NotYet) {
-    debugLog.logForDebugging(`lease gate: the permission check could not test ${written.join(", ")} against the leases; the write itself is tested again where its bytes land: ${e.asked}`, "error")
-    return null
-  }
+function leaseDenialForWrite(written: string[], seat: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+  const refusal = leaseDoor.leaseRefusalFor(filesCwd.getCwd(seat), written, seat)
   if (refusal == null) {
     return null
   }
@@ -1235,7 +1232,7 @@ function checkWritePermissionForTool(tool: ToolLike, input: json.Value, context:
       written.push(form)
     }
   }
-  return leaseDenialForWrite(written) ?? decision
+  return leaseDenialForWrite(written, tool.seat ?? "") ?? decision
 }
 
 function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissions.ToolPermissionContext, precomputed: string[] | null): permissions.PermissionResult uses files, shell, random {

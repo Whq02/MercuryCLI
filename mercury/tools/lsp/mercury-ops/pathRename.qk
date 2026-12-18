@@ -187,7 +187,7 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     return pathRenamePreviewOf(env, given, snapshots, display, newDisplay, supportNote, notesBlock)
   }
   for (const endpoint of [oldPath, newPath]) {
-    const decision = filesystem.checkWritePermissionForTool({ name: "LspMoveFile", path: endpoint }, null, permissionDoor.toolPermissionContext(), null)
+    const decision = filesystem.checkWritePermissionForTool({ name: "LspMoveFile", path: endpoint, seat: env.seat }, null, permissionDoor.toolPermissionContext(), null)
     if (decision.behavior == "deny") {
       return moveFailed(filesystem.isLeaseDenial(decision) ? `LspMoveFile refused: ${decision.message} Nothing moved.` : prompts.lspMoveFileDenied(opsShared.displayPathFor(env.cwd, endpoint)), "endpoint denied \u{2014} nothing moved")
     }

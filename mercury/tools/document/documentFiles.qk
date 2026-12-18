@@ -107,14 +107,14 @@ function documentPaths(input: documentSchema.Input, cwd: string): Paths uses fil
   return { reads, writes }
 }
 
-function documentPermission(input: documentSchema.Input, given: json.Value, context: permissions.ToolPermissionContext, cwd: string): permissions.PermissionResult uses files, shell, clock, random, screen fails documentSchema.DocumentError {
+function documentPermission(input: documentSchema.Input, given: json.Value, context: permissions.ToolPermissionContext, cwd: string, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen fails documentSchema.DocumentError {
   const p = documentPaths(input, cwd)
   let decisions: permissions.PermissionResult[] = []
   for (const path of p.reads) {
     decisions.push(filesystem.checkReadPermissionForTool({ name: "Read", path }, given, context))
   }
   for (const path of p.writes) {
-    decisions.push(filesystem.checkWritePermissionForTool({ name: "Write", path }, given, context, null))
+    decisions.push(filesystem.checkWritePermissionForTool({ name: "Write", path, seat }, given, context, null))
   }
   for (const decision of decisions) {
     if (decision.behavior == "deny") {

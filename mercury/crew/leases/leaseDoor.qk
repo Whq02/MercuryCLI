@@ -1,5 +1,73 @@
-failure NotYet { asked: string }
+let runs: Map<string, int> = new Map()
 
-function leaseRefusalFor(root: string, targetPaths: string[]): permissions.LeaseRefusal | null fails NotYet {
-  fail NotYet { asked: `the lease gate for ${targetPaths.length} path(s) under ${root} waits for sqlite in the language: today's leases live in project-leases.sqlite` }
+door function ran(agentId: string, run: int) {
+  runs.set(agentId, run)
+}
+
+door function runOf(agentId: string): int | null {
+  return runs.get(agentId)
+}
+
+function began(agentId: string) uses files, shell, clock, random {
+  ran(agentId, leaseStore.beginCrewmateProjectLeases(agentId))
+}
+
+function finished(agentId: string, cut: bool) uses files, shell, clock, random, screen {
+  const run = runOf(agentId)
+  if (run != null) {
+    leaseStore.finishCrewmateProjectLeases(agentId, run, cut)
+  }
+}
+
+function takeLaunchLeases(agentId: string, root: string, leases: string[] | null, strictLeases: bool | null, seat: string, untilSettled: bool): string uses files, shell, clock, random, screen {
+  began(agentId)
+  try {
+    const granted = leaseStore.grantLaunchLeases(agentId, root, leases, strictLeases, seat == "" ? null : seat, untilSettled)
+    return granted.ok ? "" : granted.message
+  } catch (e: leaseStore.LeaseError) {
+    return e.words
+  }
+}
+
+function leaseRefusalFor(root: string, targetPaths: string[], seat: string): permissions.LeaseRefusal | null uses files, shell, clock, random {
+  return leaseGate.leaseRefusalFor(root, targetPaths, leaseHolders.acting(seat))
+}
+
+function stringAt(given: json.Value, name: string): string | null {
+  const value = wirecore.at(given, name)
+  return value != null && value.kind == "string" && value.string != "" ? value.string : null
+}
+
+function writtenPathsOf(name: string, given: json.Value): string[] {
+  if (name == "Write" || name == "Edit") {
+    const path = stringAt(given, "file_path")
+    return path == null ? [] : [path]
+  }
+  if (name == "NotebookEdit") {
+    const path = stringAt(given, "notebook_path")
+    return path == null ? [] : [path]
+  }
+  if (name == "ChangeSet") {
+    let written: string[] = []
+    for (const change of wirecore.list(given, "changes")) {
+      for (const field of ["file_path", "new_path"]) {
+        const path = stringAt(change, field)
+        if (path != null && !written.includes(path)) {
+          written.push(path)
+        }
+      }
+    }
+    return written
+  }
+  return []
+}
+
+function denialForTool(name: string, given: json.Value, seat: string): permissions.PermissionResult | null uses files, shell, clock, random {
+  const written = writtenPathsOf(name, given).filter(path => !target.isRemotePath(path))
+  if (written.length == 0) {
+    return null
+  }
+  const acting = leaseHolders.acting(seat)
+  const refusal = leaseGate.leaseRefusalFor(acting.directory, written.map(path => filesPath.expandPath(path, acting.directory)), acting)
+  return refusal == null ? null : { behavior: "deny", message: refusal.message, decisionReason: { type: "lease", reason: refusal.message, refusal } }
 }

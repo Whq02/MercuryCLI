@@ -92,7 +92,7 @@ function planContext(use: tool.Use, cwd: string, lowered: anchorPatchLower.Lower
       }
       return { ok: false, message: refused }
     },
-    scopeCheck: (canonicalPath, rules) => writeDenial(canonicalPath, rules),
+    scopeCheck: (canonicalPath, rules) => writeDenial(canonicalPath, rules, seat),
     lastRead: (canonicalPath, requestedPath) => {
       let entry = fileStateCache.get(seat, canonicalPath)
       if (entry == null) {
@@ -435,7 +435,7 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
   }
   let denied: string[] = []
   for (const path of plan.changedPaths) {
-    const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path }, null, permissionDoor.toolPermissionContext(), null)
+    const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path, seat: use.seat }, null, permissionDoor.toolPermissionContext(), null)
     if (decision.behavior == "deny") {
       denied.push(`  ${displayPath(path)} — ${filesystem.isLeaseDenial(decision) ? decision.message : RULE_DENIED}`)
     }
@@ -697,12 +697,12 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   return { kind: "result", id: use.id, text: done.result, failed: outcome == "failed", effect: { outcome, operation: input.op == "apply" ? "file.changeSet" : `changeset.${input.op}`, changedPaths: done.changedPaths ?? [], evidence: done.result.split("\n")[0].slice(0, 200), startedAt, completedAt: clock.now() } }
 }
 
-function writeDenial(path: string, rules: permissions.ToolPermissionContext): string | null uses files, shell, clock, random, screen {
+function writeDenial(path: string, rules: permissions.ToolPermissionContext, seat: string): string | null uses files, shell, clock, random, screen {
   const memory = memoryFileDetection.memoryWriteRefusal(path)
   if (memory != null) {
     return memory
   }
-  const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path }, null, rules, null)
+  const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path, seat }, null, rules, null)
   if (decision.behavior != "deny") {
     return null
   }
@@ -802,7 +802,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   let needsAsk = false
   let safetyAsk: permissions.PermissionResult | null = null
   for (const p of every) {
-    const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path: p }, null, context, null)
+    const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path: p, seat }, null, context, null)
     if (decision.behavior == "deny") {
       const reason = decision.decisionReason
       return { ...decision, message: reason != null && reason.type == "rule" ? ruleReason.refusalWithReason(`Editing ${p} is denied by ${ruleReason.ruleWords(reason.rule)} \u{2014} a denied path refuses the whole change set (zero writes).`, ruleReason.reasonForRule(context, reason.rule)) : `${decision.message} A denied path refuses the whole change set (zero writes).` }

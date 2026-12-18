@@ -55,9 +55,6 @@ function notYet(input: Input): string uses files, shell {
   if (input.merge_back == true || (input.isolation == "worktree" && input.merge_back == null && foldAuto())) {
     return "merge_back"
   }
-  if (input.leases != null || input.strict_leases != null) {
-    return "leases"
-  }
   if (input.review_receipt != null) {
     return "review_receipt"
   }
@@ -176,7 +173,14 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   boardStore.reserve(agentId, name, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
   const foreground = input.run_in_background != true && definition.background != true
   crew.defined(name, definition)
-  crew.admit({ id: agentId, name, description: crew.brief(input.description), agentType: kind, outputSchema, schemaMode: input.schema_mode ?? "", worktreePath: lane == null ? "" : lane.worktreePath, worktreeBranch: lane == null ? "" : lane.worktreeBranch ?? "", gitRoot: lane == null ? "" : lane.gitRoot ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" })
+  let admitted: crew.Agent = { id: agentId, name, description: crew.brief(input.description), agentType: kind, outputSchema, schemaMode: input.schema_mode ?? "", worktreePath: lane == null ? "" : lane.worktreePath, worktreeBranch: lane == null ? "" : lane.worktreeBranch ?? "", gitRoot: lane == null ? "" : lane.gitRoot ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" }
+  if (input.leases != null) {
+    admitted.leases = input.leases
+  }
+  if (input.strict_leases != null) {
+    admitted.strictLeases = input.strict_leases
+  }
+  crew.admit(admitted)
   const shown = crew.brief(engineModel.renderModelName(on.selector))
   crew.keep(name, on, wanted, allowed, [])
   filesCwd.seatIn(name, seatFolder)
@@ -190,7 +194,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   crew.begin(name, input.prompt)
   const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.effort == "" ? { model: on.selector, name: shown, asked: on.adjustedFrom } : { model: on.selector, name: shown, asked: on.adjustedFrom, sent: on.effort })
-  const note = [asked == "" ? "" : prompts.crewmateEngineNote(routeLaw.providerDisplayName(on.target.family), on.selector), stepped].filter(line => line != "").join("\n")
+  const note = [prompts.crewmateEngineNote(routeLaw.providerDisplayName(on.target.family), on.selector), stepped].filter(line => line != "").join("\n")
   if (foreground) {
     return { text: note, failed: false, agentId, wait: true, prompt: input.prompt, output: null }
   }
