@@ -6,7 +6,7 @@ type ToolCount = { name: string, count: int }
 
 type FoldWork = { turns: int, tools: ToolCount[], files: string[], toolFailures: int, failedToolUseIds: string[], receipts: string[] }
 
-type Entry = { from: string, to: string, text: string, work?: FoldWork }
+type Entry = { from: string, to: string, text: string, work?: FoldWork, capsule?: string }
 
 type Split = { entry: string, now: string }
 
@@ -212,7 +212,8 @@ function recap(entries: Entry[], now: string, closes: string, ledger: foldLedger
     body.push(now)
   }
   const worked = renderFoldedWork(work)
-  let blocks = [prompts.TURNOVER_INTRO, `Summary:\n${body.join("\n")}${worked == null ? "" : `\n\n${worked}`}`, prompts.SUMMARY_STYLE_NOTE]
+  const capsule = entries.length == 0 ? null : entries[entries.length - 1].capsule ?? null
+  let blocks = [prompts.TURNOVER_INTRO, `Summary:\n${body.join("\n")}${capsule == null ? "" : `\n\n${capsule}`}${worked == null ? "" : `\n\n${worked}`}`, prompts.SUMMARY_STYLE_NOTE]
   if (closes != "") {
     blocks.push(closes)
   }

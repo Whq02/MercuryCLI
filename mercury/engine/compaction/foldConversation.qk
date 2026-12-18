@@ -91,7 +91,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const start = firstWorking(history)
   const fitsUnder = makeFitsUnder({ messages: history, turnAsk: ask, count: verbatimTail.verbatimTailTokens })
   const selectTail: foldTail.TailSelector = opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, maxRounds: opts.maxRounds, fits: opts.fits, ask })
-  const promptText = prompts.foldPrompt(input.instructions, false)
+  const capsule = runContinuationCapsule.buildRunContinuationCapsule(owner, [])
+  const promptText = prompts.foldPrompt(input.instructions, capsule != null)
   const instructed = input.instructions.trim() != ""
   const s: summarise.Summariser = { target: input.target, base: { ...input.request, history: [] }, seat: input.seat, family: input.target.family, rules: operatorRules.block(input.rules), instructed }
   const priorBase = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn(input.entries, input.now, "", [], null, ledger)])
@@ -120,7 +121,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const now = parts.now == "" ? input.now : parts.now
   const closes = foldEntries.closing(true, newestMessageFollows, input.auto || overflow != null, input.seat)
   const sample = entryPage.stampLocal(input.zone, clock.now())
-  const base = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry }], now, closes, [], null, ledger)])
+  const base = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry, capsule }], now, closes, [], null, ledger)])
   const wants: foldTail.Needs = { keepTail, tokenBudget, ask, selectTail, fitsUnder, base, landing, ceiling, wall }
   const choice = foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
     fail foldLimits.Failed { message: `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${e.message}`, cause: "error" }
@@ -157,7 +158,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const from = stamps.length > 0 ? stamps[0] : ""
   const to = stamps.length > 0 ? stamps[stamps.length - 1] : ""
   const prior = input.entries.length > 0 ? input.entries[input.entries.length - 1].work ?? null : null
-  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior) }]
+  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior), capsule }]
   const carriedAsk = turnAsk.turnAskRows(ask, cut).map(part => transcriptMessages.rekeyedPart(part, boundary))
   const closed = foldEntries.closing(landed.keep > 0, newestMessageFollows, input.auto || overflow != null, input.seat)
   let replaced: Map<string, string> = new Map()
@@ -169,7 +170,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const kept = foldLedger.withKeptLedgerRows(ledger, foldLedger.rowsOf(tail))
   const tokensAfter = mustShrink ? foldMeasure.afterFold(meter, landed.truePostFoldTokenCount) : landed.truePostFoldTokenCount
   const byItself = input.auto || overflow != null
-  contextEpochs.advanceContextEpoch(owner, { kind: byItself ? "auto-compact" : "manual-compact", reason: byItself ? "auto-compact threshold" : "operator /compact", at: clock.now(), tokensBefore: preFoldTokenCount, tokensAfter, preservedTailCount: landed.keep }, answer.trim().length < foldLimits.DEGRADED_SUMMARY_LENGTH ? { version: 1, state: "degraded", reason: `semantic summary under ${foldLimits.DEGRADED_SUMMARY_LENGTH} chars` } : { version: 1, state: "none", reason: "no substantive run" })
+  contextEpochs.advanceContextEpoch(owner, { kind: byItself ? "auto-compact" : "manual-compact", reason: byItself ? "auto-compact threshold" : "operator /compact", at: clock.now(), tokensBefore: preFoldTokenCount, tokensAfter, preservedTailCount: landed.keep }, answer.trim().length < foldLimits.DEGRADED_SUMMARY_LENGTH ? { version: 1, state: "degraded", reason: `semantic summary under ${foldLimits.DEGRADED_SUMMARY_LENGTH} chars` } : capsule != null ? { version: 1, state: "installed", reason: "summary + capsule" } : { version: 1, state: "none", reason: "no substantive run" })
   return {
     summary: answer,
     folded: cut,

@@ -900,7 +900,7 @@ function asked(selector: string, name: string, effort: string): dialog.Request u
   const offered = kit(selector, name)
   const agentType = agent == null ? crewmate.MERCURY_CREW_AGENT_TYPE : agent.agentType
   const context = requestContext.getSystemContext().filter(pair => agentType != crewmate.MERCURY_SCOUT_AGENT_TYPE || !pair[0].toLowerCase().includes("gitstatus"))
-  return { model: selector, systemPrompt: apiSystemAndToolSchema.appendSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, agentType, selector, offered.map(tool => tool.name)), context), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: contractOf(name).schema } }
+  return { model: selector, systemPrompt: defaultSystemPrompt.withSystemContext(crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, agentType, selector, offered.map(tool => tool.name)), context, selector), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true), strictTool: { name: StructuredOutputTool.TOOL.name, schema: contractOf(name).schema } }
 }
 
 function boardLines(): Line[] uses files, shell {

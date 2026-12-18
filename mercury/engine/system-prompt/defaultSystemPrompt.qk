@@ -140,6 +140,17 @@ function headingBody(textIn: string, heading: string): string {
   return rest
 }
 
+function isFirstTurnSegment(segment: string): bool {
+  return segment.startsWith(entryKnapsack.MEMORY_AT_START_HEADING) || segment.startsWith(prompts.ENTRY_PAGE_HEADING) || segment.startsWith(prompts.SCRATCHPAD_LINE_HEAD)
+}
+
+function withSystemContext(systemPrompt: string[], context: string[][], model: string): string[] uses shell {
+  if (recordedComposition.isWholeRecordedComposition(systemPrompt) || !localPromptProfile.localPromptProfileApplies(model)) {
+    return apiSystemAndToolSchema.appendSystemContext(systemPrompt, context)
+  }
+  return apiSystemAndToolSchema.appendSystemContext(systemPrompt.filter(segment => !isFirstTurnSegment(segment)), context.filter(pair => pair[0] != "gitStatus"))
+}
+
 function localFirstTurnFacts(agentId: string | null, task: string): string[][] uses files, clock, shell, screen, random {
   let facts: string[][] = []
   if (agentId == null) {
