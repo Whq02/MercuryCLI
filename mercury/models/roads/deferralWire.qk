@@ -83,7 +83,8 @@ function deferralWireFormFor(model: string): DeferralWireVerdict uses files, she
       return { form: "text-late", why: "route-table" }
     }
   }
-  if (family == "gemini" && route.pick(model)?.wire == "interactions") {
+  const geminiBase = (shell.env("MERCURY_GEMINI_API_BASE") ?? "").trim()
+  if (family == "gemini" && route.pick(model)?.wire == "interactions" && (geminiBase == "" || geminiBase == "https://generativelanguage.googleapis.com/v1beta")) {
     return { form: "gemini-native", why: "first-party-contract" }
   }
   if (capability == "text-append" && !textAppendAccepted(family, model)) {
