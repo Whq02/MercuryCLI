@@ -340,6 +340,26 @@ door function asked(ask: PermissionRequest.Ask) {
 
 type ExplainRequest = { id: string, seed: permissionExplainer.ExplainSeed | null }
 
+door function lspPositions(): toolViewsLsp.Position[] {
+  if (app == null) {
+    return []
+  }
+  let calls: dialog.Part[] = []
+  for (const turn of app.state.history) {
+    for (const part of turn.parts) {
+      if (part.kind == "call") {
+        calls.push(part)
+      }
+    }
+  }
+  for (const block of app.state.live.blocks) {
+    if (block.kind == "call") {
+      calls.push(dialog.call(block.id, block.name, block.text))
+    }
+  }
+  return toolViewsLsp.unseenPositions(calls)
+}
+
 door function targeted(target: route.Target) {
   chatTarget = target
 }

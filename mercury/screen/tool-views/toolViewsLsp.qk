@@ -1,0 +1,188 @@
+type Position = { key: string, file: string, line: int, character: int }
+
+const MAX_SYMBOL_LENGTH = 30
+const LSP_NAMES = ["LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest"]
+const SYMBOL_ORIENTED_OPERATIONS = ["goToDefinition", "findReferences", "hover", "goToImplementation"]
+
+let symbols: Map<string, string> = new Map()
+
+door function symbolAt(key: string): string | null {
+  return symbols.get(key) ?? null
+}
+
+door function symbolsLearned(found: Position[], named: string[]) {
+  for (let i = 0; i < found.length; i += 1) {
+    symbols.set(found[i].key, named[i])
+  }
+}
+
+function isLsp(name: string): bool {
+  return LSP_NAMES.includes(name)
+}
+
+function numberAt(input: json.Value, key: string): int | null {
+  const value = wirecore.at(input, key)
+  return value != null && value.kind == "int" ? value.int : null
+}
+
+function positionOf(input: json.Value): Position | null {
+  const file = wirecore.text(input, "filePath")
+  const line = numberAt(input, "line")
+  const character = numberAt(input, "character")
+  if (file == "" || line == null || character == null) {
+    return null
+  }
+  return { key: `${file}:${line}:${character}`, file, line, character }
+}
+
+function unseenPositions(calls: dialog.Part[]): Position[] {
+  let out: Position[] = []
+  for (const call of calls) {
+    if (call.kind != "call" || !isLsp(call.name)) {
+      continue
+    }
+    const position = positionOf(toolViewsRegistry.parsed(call.text))
+    if (position != null && symbolAt(position.key) == null && !out.some(seen => seen.key == position.key)) {
+      out.push(position)
+    }
+  }
+  return out
+}
+
+function learnSymbols(found: Position[], cwd: string) uses files, shell {
+  symbolsLearned(found, found.map(position => symbolAtPosition.getSymbolAtPosition(position.file, position.line - 1, position.character - 1, cwd) ?? ""))
+}
+
+function operationOf(name: string, input: json.Value): string {
+  const paths = wirecore.list(input, "paths").map(item => item != null && item.kind == "string" ? item.string : "")
+  const organize = wirecore.at(input, "organizeImports")
+  return metaLsp.lspEngineOperation(name, wirecore.text(input, "operation"), paths, numberAt(input, "line"), organize != null && organize.kind == "bool" ? organize.bool : null)
+}
+
+function renderToolUseMessage(name: string, input: json.Value, verbose: bool): string | null {
+  const operation = operationOf(name, input)
+  if (operation == "") {
+    return null
+  }
+  const filePath = wirecore.text(input, "filePath")
+  const file = filePath == "" ? "" : verbose ? filePath : FilePathLink.getDisplayPath(filePath)
+  const position = positionOf(input)
+  const named = position == null ? null : symbolAt(position.key)
+  const symbol = named == null || named == "" ? null : named.slice(0, MAX_SYMBOL_LENGTH)
+  const bold = (text: string) => style.paint(text, { ...style.plain(), bold: true })
+  const at = position == null ? "" : ThemedText.dimColor(` ${position.line}:${position.character}`)
+  const apply = wirecore.at(input, "apply")
+  const applying = apply != null && apply.kind == "bool" && apply.bool
+  if (SYMBOL_ORIENTED_OPERATIONS.includes(operation) && file != "") {
+    return symbol != null ? `${operation} ${bold(symbol)} ${ThemedText.dimColor(file)}` : `${operation} ${ThemedText.dimColor(file)}${at}`
+  }
+  if (operation == "rename" && file != "") {
+    const newName = wirecore.text(input, "newName")
+    return `rename ${symbol != null ? `${bold(symbol)} ` : ""}${newName != "" ? `\u{2192} ${newName} ` : ""}${ThemedText.dimColor(file)} ${applying ? bold("APPLY") : "preview"}`
+  }
+  if (operation == "codeActions" && file != "") {
+    const index = numberAt(input, "actionIndex")
+    return `codeActions ${ThemedText.dimColor(file)}${at} ${applying ? bold(`APPLY [${index == null ? "?" : `${index}`}]`) : "list"}`
+  }
+  if (file != "") {
+    return `${operation} ${ThemedText.dimColor(file)}`
+  }
+  return operation
+}
+
+function outcomeBadge(tok: mercuryTokens.Tokens, output: json.Value): string {
+  const outcome = wirecore.text(output, "outcome")
+  if (outcome == "") {
+    return ""
+  }
+  const applied = wirecore.at(output, "applied")
+  const isApplied = applied != null && applied.kind == "bool" && applied.bool
+  const isPreview = applied != null && applied.kind == "bool" && !applied.bool
+  let label = ""
+  let toneState = outcome
+  if (outcome == "succeeded") {
+    label = isApplied ? "APPLIED" : isPreview ? "preview" : ""
+    toneState = isApplied ? "applied" : isPreview ? "prepared" : "applied"
+  } else {
+    label = isApplied ? outcome.toUpperCase() : outcome
+  }
+  if (label == "") {
+    return ""
+  }
+  const tone = toolCardGrammar.cardToneOf(tok, toneState)
+  return color.paint(`${tone.glyph} ${label} `, tone.tone)
+}
+
+function resultLabel(operation: string, count: int): string {
+  switch (operation) {
+    case "goToDefinition", "typeDefinition":
+      return count == 1 ? "definition" : "definitions"
+    case "findReferences":
+      return count == 1 ? "reference" : "references"
+    case "documentSymbol", "workspaceSymbol":
+      return count == 1 ? "symbol" : "symbols"
+    case "goToImplementation":
+      return count == 1 ? "implementation" : "implementations"
+    case "prepareCallHierarchy":
+      return count == 1 ? "item" : "items"
+    case "incomingCalls":
+      return count == 1 ? "caller" : "callers"
+    case "outgoingCalls":
+      return count == 1 ? "callee" : "callees"
+    case "diagnostics", "workspaceDiagnostics":
+      return count == 1 ? "diagnostic" : "diagnostics"
+    case "rename", "pathRename", "formatDocument", "formatRange", "organizeImports", "moveSymbol":
+      return count == 1 ? "edit" : "edits"
+    case "codeActions":
+      return count == 1 ? "action" : "actions"
+    case "switchSourceHeader":
+      return count == 1 ? "file" : "files"
+    case "serverStatus":
+      return count == 1 ? "server" : "servers"
+    case "fixDiagnostic":
+      return count == 1 ? "fix" : "fixes"
+    default:
+      return count == 1 ? "result" : "results"
+  }
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+  const revealed = verbose || isTranscriptMode
+  const view = wirecore.at(output, "changeView")
+  if (view != null && view.kind == "map" && wirecore.list(view, "files").length > 0) {
+    return InlineChangeView.InlineChangeView(tok, theme, view, revealed, width)
+  }
+  const result = wirecore.text(output, "result")
+  const whole = strings.collapseWhitespace(result)
+  const count = wirecore.at(output, "resultCount")
+  const outcome = wirecore.text(output, "outcome")
+  const badge = outcomeBadge(tok, output)
+  if (count == null || count.kind != "int" || outcome == "failed" || outcome == "indeterminate") {
+    const firstLine = strings.collapseAndClip(result.split("\n")[0], failureWords.LSP_ONE_LINE_MAX)
+    const more = !revealed && whole != firstLine ? color.paint(` ${CtrlOToExpand.CtrlOToExpand(true, false)}`, tok.textMuted) : ""
+    return MessageResponse.MessageResponse(badge + color.paint(revealed ? result : firstLine, tok.textMuted) + more, width, 0)
+  }
+  const operation = wirecore.text(output, "operation")
+  const fileCount = wirecore.number(output, "fileCount")
+  const found = operation == "hover" && count.int > 0
+    ? "hover information available"
+    : `Found ${color.paint(`${count.int}`, tok.accent)} ${resultLabel(operation, count.int)}${fileCount > 1 ? ` across ${color.paint(`${fileCount}`, tok.accent)} files` : ""}`
+  const more = whole != "" && !revealed ? color.paint(` ${CtrlOToExpand.CtrlOToExpand(true, false)}`, tok.textMuted) : ""
+  let rows = [badge + found + more]
+  if (revealed && result != "") {
+    for (const line of result.split("\n")) {
+      rows.push(`  ${line}`)
+    }
+  }
+  return MessageResponse.MessageResponse(rows.join("\n"), width, 0)
+}
+
+function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, name: string, result: string, verbose: bool, width: int): string[] {
+  if (!verbose && !rejectionText.isDenialResultText(result)) {
+    const tagged = text.extractTag(result, "tool_use_error")
+    if (tagged != null) {
+      return FallbackToolUseErrorMessage.ShortErrorLine(`${name}: ${strings.collapseAndClip(tagged, 140)}`, tok, width)
+    }
+  }
+  return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
+}

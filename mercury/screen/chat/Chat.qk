@@ -270,6 +270,11 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       chat.transcriptExported(useChatSearch.exportTranscriptToEditor(transcript, clock.now()), clock.now())
       chat.repaint(clock.now())
     }
+    const positions = chat.lspPositions()
+    if (positions.length > 0) {
+      toolViewsLsp.learnSymbols(positions, filesCwd.getCwd(""))
+      chat.repaint(clock.now())
+    }
     const explain = chat.explainRequest()
     if (explain != null) {
       useChatAsks.explain(explain)
