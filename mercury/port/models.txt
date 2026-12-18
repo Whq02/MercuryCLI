@@ -779,3 +779,4 @@ src/models/hosting/compute/transport.ts -> mercury/models/hosting/compute/comput
 src/models/hosting/compute/sync.ts -> mercury/models/hosting/compute/runnerSync.qk (syncCommit takes the lease's target and folder and its stop function in place of the lease and its signal)
 src/models/hosting/compute/workspace.ts -> mercury/models/hosting/compute/runnerWorkspace.qk
 src/models/hosting/compute/follow.ts -> mercury/models/hosting/compute/runnerFollow.qk (the follower is a loop over the ssh run read as it comes; the lines and streams modes, the frame parser, the reconnect ladder and every refusal as today's; the release of the follower lock is releaseRunnerFollower(id, owner) in place of the closure acquireRunnerFollower gave)
+src/models/agent-host/local/pullBack.ts -> mercury/models/agent-host/local/pullBack.qk (a stop function in place of the signal; the inspection reads git one call after another)
