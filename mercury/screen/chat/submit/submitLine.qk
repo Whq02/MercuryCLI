@@ -1,3 +1,14 @@
+const SESSION_COMMANDS = ["compact", "clear", "codemode", "rewind", "handoff", "advise", "kill", "unkill", "crew", "team"]
+
+function runsInSession(line: string): bool {
+  if (!line.startsWith("/")) {
+    return false
+  }
+  const space = line.indexOf(" ")
+  const command = commands.findCommand(space < 0 ? line.slice(1) : line.slice(1, space), commands.builtinCommands())
+  return command != null && SESSION_COMMANDS.includes(command.name)
+}
+
 function commanded(mut chatting: chat.Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   if (processBashCommand.written(line) || line == "/image" || line.startsWith("/image ") || line == "/voice" || line.startsWith("/voice ") || line == "/speak" || line.startsWith("/speak ")) {
     return "raw"

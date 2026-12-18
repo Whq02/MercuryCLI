@@ -108,7 +108,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       words = promptHistory.expandPastedTextRefs(act.text, resolved.pastedContents)
       images = imageParts(resolved.pastedContents)
     }
-    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? commandOrders.obey(words, chatting) : submitLine.commanded(chatting, words)
+    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? commandOrders.obey(words, chatting) : focusedConnector.hasFocusedSession() && submitLine.runsInSession(words) ? "raw" : submitLine.commanded(chatting, words)
     if (ran == "close") {
       const last = chat.draftDue(clock.now(), true)
       if (last != null) {
