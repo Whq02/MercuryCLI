@@ -37,7 +37,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
       const facts = daemonConnector.modelFacts(id)
       chat.seated(facts.effective, facts.effort ?? "", daemonConnector.permissionMode(id))
       const live = daemonConnector.sessionLive(id)
-      if (chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? now, daemonConnector.queuedWords(id), live.inProgressToolUseIDs, now)) {
+      if (chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? now, daemonConnector.queuedWords(id), live.inProgressToolUseIDs, live.calls, now)) {
         daemonConnector.interrupt(id, now)
       }
       if (CostThresholdDialog.costThresholdDue()) {
@@ -67,7 +67,7 @@ function send(words: string, pastes: Map<int, configSchema.PastedContent>): conn
   const id = focusedConnector.focusedSessionId()
   const receipt = focusedConnector.sendWords(words, { pastedContents: pastes }, clock.now())
   const live = daemonConnector.sessionLive(id)
-  chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? clock.now(), daemonConnector.queuedWords(id), live.inProgressToolUseIDs, clock.now())
+  chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? clock.now(), daemonConnector.queuedWords(id), live.inProgressToolUseIDs, live.calls, clock.now())
   match (receipt) {
     { state: "refused", detail } => chat.warned(detail, clock.now()),
     { state: "pending", detail } => chat.note(detail),

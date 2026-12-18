@@ -7,7 +7,8 @@ type SessionLiveV1 = {
   waitingOn?: workCounts.WorkCountsV1,
   inProgressToolUseIDs: string[],
   toolStartedAtMs: Map<string, int>,
-  turnStartedAtMs: int | null
+  turnStartedAtMs: int | null,
+  calls: Map<string, seatProjections.SessionCallV1>
 }
 
 type SeatStatusV1 = {
@@ -41,4 +42,4 @@ type LiveTurnFactsV1 = {
 
 const IDLE_TURN_FACTS: LiveTurnFactsV1 = { replyChars: 0, thinkingChars: 0, wireOutputTokens: null, firstByteAtMs: null, wait: null }
 
-const IDLE_LIVE: SessionLiveV1 = { inFlight: false, phase: "idle", agentsWaiting: 0, inProgressToolUseIDs: [], toolStartedAtMs: {}, turnStartedAtMs: null }
+const IDLE_LIVE: SessionLiveV1 = { inFlight: false, phase: "idle", agentsWaiting: 0, inProgressToolUseIDs: [], toolStartedAtMs: {}, turnStartedAtMs: null, calls: {} }

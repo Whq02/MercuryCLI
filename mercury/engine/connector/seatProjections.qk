@@ -161,12 +161,15 @@ type SessionProgressEntryV1 = {
   budgetMs?: int
 }
 
+type SessionCallV1 = { tool: string, input: string }
+
 type SessionProgressV1 = {
   schema: int,
   sessionId: string,
   atMs: int,
   tools: Map<string, SessionProgressEntryV1>,
-  started?: Map<string, int>
+  started?: Map<string, int>,
+  calls?: Map<string, SessionCallV1>
 }
 
 function runnerStateFactOf(entry: RunnerEntryV1 | null, nowMs: int): RunnerStateFactV1 | null {
