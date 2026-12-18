@@ -647,3 +647,4 @@ src/models/hosting/vendors/huggingface.ts -> mercury/models/hosting/vendors/hugg
 src/models/roads/gemini/geminiAiPlan.ts -> mercury/models/roads/gemini/geminiAiPlan.qk (the token road, the authorize address, the ID token check and the revoke; the sign-in that calls them waits in geminiAccounts' AI plan leg)
 src/models/roads/gemini/geminiAiPlanRefusals.ts -> mercury/models/roads/gemini/geminiAiPlanRefusals.qk
 src/models/hosting/download.ts -> mercury/models/hosting/download.qk (whole: the remote download watch script and the failure words)
+src/models/hosting/wake.ts -> mercury/models/hosting/wake.qk (whole: sleepingHostReading, hostWaking gives the wait and its late words, hostAwake polls the waking server; compatCallModel and compatCatalogue call them)
