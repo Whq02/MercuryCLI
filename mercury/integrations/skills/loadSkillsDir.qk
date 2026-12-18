@@ -11,6 +11,7 @@ type Skill = {
   description: string,
   hasUserSpecifiedDescription: bool,
   displayName: string | null,
+  aliases: string[],
   allowedTools: string[],
   argumentHint: string | null,
   argNames: string[],
@@ -297,6 +298,7 @@ function skillOf(name: string, frontmatter: Map<string, json.Value>, content: st
     description,
     hasUserSpecifiedDescription: userDescription != null,
     displayName: textOf(at(frontmatter, "name")),
+    aliases: [],
     allowedTools: markdownConfigLoader.parseSlashCommandToolsFromFrontmatter(at(frontmatter, "allowed-tools")),
     argumentHint: textOf(at(frontmatter, "argument-hint")),
     argNames: parseArgumentNames(at(frontmatter, "arguments")),
@@ -687,7 +689,11 @@ function userFacingName(skill: Skill): string {
   return shown != null && shown != "" ? shown : skill.name
 }
 
-function getPromptForCommand(skill: Skill, args: string, use: tool.Use): string uses files, shell, screen, network, clock, random, secrets fails promptShellExecution.MalformedCommand {
+function getPromptForCommand(skill: Skill, args: string, use: tool.Use): string uses files, shell, screen, network, clock, random, secrets fails promptShellExecution.MalformedCommand | bundledSkills.NotYet {
+  if (skill.loadedFrom == "bundled") {
+    const history: dialog.Turn[] = []
+    return bundledSkills.bundledPrompt(skill, args, history)
+  }
   let content = skill.skillRoot != "" ? prompts.baseDirLine(skill.skillRoot) + skill.markdown : skill.markdown
   content = argumentSubstitution.substituteArguments(content, args, true, skill.argNames)
   if (skill.skillRoot != "") {
@@ -703,7 +709,11 @@ function getPromptForCommand(skill: Skill, args: string, use: tool.Use): string 
 function getSkillToolCommands(cwd: string): Skill[] uses files, shell {
   let out: Skill[] = []
   let names: string[] = []
-  for (const skill of getSkillDirCommands(cwd).concat(getDynamicSkills())) {
+  const builtin = commands.builtInCommandNames()
+  const bundled = bundledSkills.getBundledSkills()
+  const displaced = bundled.filter(skill => builtin.includes(skill.name))
+  const custom = getSkillDirCommands(cwd).concat(getDynamicSkills()).filter(skill => !builtin.includes(skill.name))
+  for (const skill of displaced.concat(bundled.filter(skill => !builtin.includes(skill.name)), custom)) {
     if (names.includes(skill.name)) {
       continue
     }

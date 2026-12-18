@@ -25,6 +25,15 @@ function findCommand(name: string, list: Command[]): Command | null {
   return list.find(command => command.name == name || command.aliases.includes(name))
 }
 
+function builtInCommandNames(): string[] {
+  let names: string[] = []
+  for (const command of commandList.COMMANDS) {
+    names.push(command.name)
+    names = names.concat(command.aliases)
+  }
+  return names
+}
+
 function hasCommand(name: string): bool {
   return findCommand(name.startsWith("/") ? name.slice(1) : name, commandList.COMMANDS) != null
 }

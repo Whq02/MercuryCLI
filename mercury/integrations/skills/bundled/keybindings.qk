@@ -1,0 +1,84 @@
+type Defaults = { keys: string[], context: string }
+
+function skill(): loadSkillsDir.Skill {
+  let made = bundledSkills.blank("keybindings-help", prompts.KEYBINDINGS_SKILL_DESCRIPTION)
+  made.allowedTools = ["Read"]
+  made.userInvocable = false
+  return made
+}
+
+function buildContextTable(): string {
+  let rows = ["| Context | Description |", "|---|---|"]
+  for (const context of keysSchema.KEYBINDING_CONTEXTS) {
+    rows.push(`| ${context} | ${keysSchema.KEYBINDING_CONTEXT_DESCRIPTIONS.get(context) ?? ""} |`)
+  }
+  return rows.join("\n")
+}
+
+function buildActionTable(system: string): string {
+  let defaults: Map<string, Defaults> = new Map()
+  for (const block of defaultBindings.DEFAULT_BINDINGS(system)) {
+    for (const [key, action] of block.bindings) {
+      if (action == null) {
+        continue
+      }
+      const existing = defaults.get(action)
+      if (existing != null) {
+        defaults.set(action, { ...existing, keys: [...existing.keys, key] })
+      } else {
+        defaults.set(action, { keys: [key], context: block.context })
+      }
+    }
+  }
+  let rows = ["| Action | Default key(s) | Context | Does |", "|---|---|---|---|"]
+  for (const action of keysSchema.KEYBINDING_ACTIONS()) {
+    const found = defaults.get(action)
+    const meta = actionGraph.metaOf(action)
+    const keys = found != null ? found.keys.join(", ") : "(none)"
+    const context = found != null ? found.context : meta != null ? meta.contexts.join(" or ") : "Unknown"
+    const base = meta != null ? meta.description : ""
+    const does = meta != null && meta.rebindOnly != "" ? `${base} (no default: ${meta.rebindOnly})` : base
+    rows.push(`| ${action} | ${keys} | ${context} | ${does} |`)
+  }
+  return rows.join("\n")
+}
+
+function buildReservedSection(system: string): string {
+  const reserved = reservedShortcuts.getReservedShortcuts(system)
+  let groups: string[] = []
+  const errors = reserved.filter(s => s.severity == "error").map(s => `- ${s.key} \u{2014} ${s.reason}`)
+  const warnings = reserved.filter(s => s.severity == "warning").map(s => `- ${s.key} \u{2014} ${s.reason}`)
+  if (errors.length > 0) {
+    groups.push([prompts.KEYBINDINGS_RESERVED_ERRORS, ...errors].join("\n"))
+  }
+  if (warnings.length > 0) {
+    groups.push([prompts.KEYBINDINGS_RESERVED_WARNINGS, ...warnings].join("\n"))
+  }
+  groups.push(prompts.KEYBINDINGS_CROSS_PLATFORM)
+  return groups.join("\n\n")
+}
+
+function example(): json.Value {
+  let bindings: Map<string, json.Value> = new Map()
+  bindings.set("ctrl+k", "chat:undo")
+  bindings.set("ctrl+x t", "command:appearance")
+  bindings.set("ctrl+s", null)
+  let block: Map<string, json.Value> = new Map()
+  block.set("context", "Chat")
+  block.set("bindings", { kind: "map", map: bindings })
+  let file: Map<string, json.Value> = new Map()
+  file.set("$docs", writeBindings.DOCS_LINE)
+  file.set("bindings", { kind: "list", list: [{ kind: "map", map: block }] })
+  return { kind: "map", map: file }
+}
+
+function prompt(args: string): string uses files {
+  const system = files.system()
+  const head = [
+    prompts.keybindingsLayersSection(updateConfig.configHomeWords(), projectConfig.MERCURY_PROJECT_DIR),
+    prompts.keybindingsFileShape(slowOperations.jsonStringify(example(), 2)),
+    prompts.KEYBINDINGS_GRAMMAR,
+    prompts.KEYBINDINGS_EDITING,
+  ].join("\n\n")
+  return `${head}\n\n${prompts.keybindingsSections(buildReservedSection(system), buildContextTable(), buildActionTable(system), args.trim())}`
+}

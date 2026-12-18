@@ -33,3 +33,23 @@ function getScratchpadDir(agentId: string | null): string uses files, shell, ran
 function scratchpadDirFor(cwd: string, sessionId: string): string uses files, shell {
   return joinWithSep(joinWithSep(ensureTrailingSep(joinWithSep(mercuryTempDir.getMercuryTempDir(), projectTempName(cwd))), sessionId), "scratchpad")
 }
+
+let bundledSkillsRootCache = ""
+
+door function bundledSkillsRootKept(): string {
+  return bundledSkillsRootCache
+}
+
+door function keepBundledSkillsRoot(root: string) {
+  bundledSkillsRootCache = root
+}
+
+function getBundledSkillsRoot(): string uses files, shell, random {
+  const kept = bundledSkillsRootKept()
+  if (kept != "") {
+    return kept
+  }
+  const root = joinWithSep(joinWithSep(mercuryTempDir.getMercuryTempDir(), "bundled-skills"), `${product.MERCURY_VERSION}-${loadSkillsDir.hex(random.bytes(16))}`)
+  keepBundledSkillsRoot(root)
+  return root
+}

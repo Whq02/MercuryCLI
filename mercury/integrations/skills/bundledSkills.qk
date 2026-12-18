@@ -1,0 +1,232 @@
+failure NotYet { asked: string }
+
+let extracted: Map<string, string> = new Map()
+
+function blank(name: string, description: string): loadSkillsDir.Skill {
+  return {
+    name,
+    description,
+    hasUserSpecifiedDescription: true,
+    displayName: null,
+    aliases: [],
+    allowedTools: [],
+    argumentHint: null,
+    argNames: [],
+    whenToUse: null,
+    version: null,
+    model: null,
+    disableModelInvocation: false,
+    userInvocable: true,
+    hooks: null,
+    context: "",
+    agent: null,
+    effort: null,
+    shell: null,
+    source: "bundled",
+    loadedFrom: "bundled",
+    skillRoot: "",
+    markdown: "",
+    pathFilters: [],
+    extensionName: "",
+  }
+}
+
+function textField(frontmatter: Map<string, json.Value>, key: string): string | null {
+  const value = frontmatter.get(key)
+  if (value != null && value.kind == "string" && value.string.trim() != "") {
+    return value.string
+  }
+  return null
+}
+
+function flagText(frontmatter: Map<string, json.Value>, key: string): string {
+  const value = frontmatter.get(key)
+  return value == null ? "" : frontmatterParser.valueText(value).toLowerCase()
+}
+
+function fromSkillMd(name: string, skillMd: string): loadSkillsDir.Skill {
+  const parsed = frontmatterParser.parseFrontmatter(skillMd)
+  const frontmatter = parsed.frontmatter
+  let skill = blank(name, textField(frontmatter, "description") ?? prompts.bundledSkillFallbackDescription(name))
+  skill.whenToUse = textField(frontmatter, "when-to-use")
+  skill.argumentHint = textField(frontmatter, "argument-hint")
+  skill.disableModelInvocation = flagText(frontmatter, "disable-model-invocation") == "true"
+  skill.userInvocable = flagText(frontmatter, "user-invocable") != "false"
+  skill.markdown = parsed.content
+  return skill
+}
+
+function getBundledSkills(): loadSkillsDir.Skill[] uses files, shell {
+  let skills: loadSkillsDir.Skill[] = []
+  skills.push(updateConfig.skill())
+  if (loadUserBindings.isKeybindingCustomizationEnabled()) {
+    skills.push(keybindings.skill())
+  }
+  skills.push(debugSkill.skill())
+  skills.push(skillify.skill())
+  skills.push(mercuryDocs.skill())
+  skills.push(fromSkillMd("code-review", prompts.BUNDLED_CODE_REVIEW_SKILL_MD))
+  skills.push(fromSkillMd("deep-research", prompts.BUNDLED_DEEP_RESEARCH_SKILL_MD))
+  skills.push(fromSkillMd("extension-maker", prompts.BUNDLED_EXTENSION_MAKER_SKILL_MD))
+  skills.push(fromSkillMd("image-generation", prompts.BUNDLED_IMAGE_GENERATION_SKILL_MD))
+  skills.push(fromSkillMd("mcp-smithy", prompts.BUNDLED_MCP_SMITHY_SKILL_MD))
+  skills.push(fromSkillMd("provider-apis", prompts.BUNDLED_PROVIDER_APIS_SKILL_MD))
+  skills.push(fromSkillMd("skill-forge", prompts.BUNDLED_SKILL_FORGE_SKILL_MD))
+  if (namesCron.isSaturnSchedulingEnabled()) {
+    skills.push(loop.skill())
+    skills.push(scheduleSkill.skill())
+  }
+  skills.push(fromSkillMd("research", prompts.BUNDLED_RESEARCH_SKILL_MD))
+  return skills
+}
+
+function filesOf(name: string): [string, string][] {
+  return match (name) {
+    "extension-maker" => prompts.BUNDLED_EXTENSION_MAKER_FILES,
+    "image-generation" => prompts.BUNDLED_IMAGE_GENERATION_FILES,
+    "provider-apis" => prompts.BUNDLED_PROVIDER_APIS_FILES,
+    "mercury-docs" => mercuryDocsPages.MERCURY_DOC_PAGES,
+    _ => [],
+  }
+}
+
+function staticPrompt(skill: loadSkillsDir.Skill, args: string): string {
+  let parts = [skill.markdown.trimStart()]
+  if (args != "") {
+    parts.push(args)
+  }
+  return parts.join("\n\n")
+}
+
+function bundledPrompt(skill: loadSkillsDir.Skill, args: string, history: dialog.Turn[]): string uses files, shell, clock, random, screen fails NotYet {
+  let text = ""
+  switch (skill.name) {
+    case "update-config":
+      text = updateConfig.prompt(args)
+    case "keybindings-help":
+      text = keybindings.prompt(args)
+    case "debug":
+      text = debugSkill.prompt(args)
+    case "skillify":
+      text = skillify.prompt(args, history)
+    case "mercury-docs":
+      text = mercuryDocs.mercuryDocsPrompt(args)
+    case "loop":
+      text = loop.loopPromptForInput(args)
+    case "schedule":
+      text = scheduleSkill.prompt(args)
+    default:
+      text = staticPrompt(skill, args)
+  }
+  const written = filesOf(skill.name)
+  if (written.length == 0) {
+    return text
+  }
+  const baseDir = extractedSkillDir(skill.name, written)
+  return baseDir == null ? text : prompts.baseDirLine(baseDir) + text
+}
+
+door function extractedFor(name: string): string | null {
+  return extracted.get(name)
+}
+
+door function keepExtracted(name: string, dir: string) {
+  extracted.set(name, dir)
+}
+
+function joined(base: string, relative: string): string uses files {
+  return paths.join(filesPath.style(), base, relative)
+}
+
+function standsAsFolder(path: string): bool uses files {
+  const kind = files.lstat(path).kind catch {
+    return false
+  }
+  return kind == "folder"
+}
+
+function standsAsFile(path: string): bool uses files {
+  const kind = files.lstat(path).kind catch {
+    return false
+  }
+  return kind == "file"
+}
+
+function foldersUnder(baseDir: string, written: [string, string][]): string[] uses files {
+  let folders = [baseDir]
+  for (const pair of written) {
+    let dir = paths.dirname(filesPath.style(), joined(baseDir, pair[0]))
+    while (dir.length > baseDir.length) {
+      if (!folders.includes(dir)) {
+        folders.push(dir)
+      }
+      dir = paths.dirname(filesPath.style(), dir)
+    }
+  }
+  return folders.sorted((a, b) => a.length - b.length)
+}
+
+function standsWhole(baseDir: string, written: [string, string][]): bool uses files {
+  for (const folder of foldersUnder(baseDir, written)) {
+    if (!standsAsFolder(folder)) {
+      return false
+    }
+  }
+  for (const pair of written) {
+    if (!standsAsFile(joined(baseDir, pair[0]))) {
+      return false
+    }
+  }
+  return true
+}
+
+function makeFolder(path: string) uses files {
+  if (standsAsFolder(path)) {
+    return
+  }
+  const parent = paths.dirname(filesPath.style(), path)
+  if (parent != path && parent != "") {
+    makeFolder(parent)
+  }
+  try {
+    files.mkdir(path)
+    files.chmod(path, 0o700)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}
+
+function extractSkillFiles(written: [string, string][], baseDir: string): string uses files fails files.Denied {
+  for (const folder of foldersUnder(baseDir, written)) {
+    makeFolder(folder)
+    if (!standsAsFolder(folder)) {
+      fail files.Denied { path: folder }
+    }
+  }
+  for (const [relative, content] of written) {
+    const path = joined(baseDir, relative)
+    const present = catch files.lstat(path)
+    if (present.ok) {
+      fail files.Denied { path }
+    }
+    files.write(path, content)
+    files.chmod(path, content.startsWith("#!") ? 0o700 : 0o600)
+  }
+  return baseDir
+}
+
+function extractedSkillDir(name: string, written: [string, string][]): string | null uses files, shell, random, clock, screen {
+  const standing = extractedFor(name)
+  if (standing != null && standsWhole(standing, written)) {
+    return standing
+  }
+  const root = filesystem.getBundledSkillsRoot()
+  const folder = standing == null ? name : `${name}-${loadSkillsDir.hex(random.bytes(8))}`
+  try {
+    const dir = extractSkillFiles(written, joined(root, folder))
+    keepExtracted(name, dir)
+    return dir
+  } catch (e: files.NotFound | files.Denied) {
+    debugLog.logForDebugging(`bundled skill ${name}: reference-file extraction under ${root} failed: ${e.path}`, "debug")
+    return null
+  }
+}

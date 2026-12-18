@@ -189,3 +189,4 @@ src/tools/notebook-edit/call.ts -> mercury/tools/notebook-edit/notebookEditCall.
 src/tools/notebook-edit/notebookText.ts -> mercury/tools/notebook-edit/notebookText.qk
 src/tools/kit/meta/notebookEdit.ts -> mercury/tools/kit/meta/metaNotebookEdit.qk
 src/tools/kit/names/notebookEdit.ts -> mercury/tools/kit/names/namesNotebookEdit.qk
+src/tools/kit/names/cron.ts -> mercury/tools/kit/names/namesCron.qk

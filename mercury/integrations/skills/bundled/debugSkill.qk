@@ -1,0 +1,34 @@
+const TAIL_BYTES = 65536
+const TAIL_LINES = 20
+
+function skill(): loadSkillsDir.Skill {
+  let made = bundledSkills.blank("debug", prompts.DEBUG_SKILL_DESCRIPTION)
+  made.argumentHint = "<issue description>"
+  made.allowedTools = ["Read", "Grep", "Glob"]
+  made.disableModelInvocation = true
+  return made
+}
+
+function readLogTail(logPath: string): string uses files {
+  try {
+    const size = files.stat(logPath).size
+    const offset = size > TAIL_BYTES ? size - TAIL_BYTES : 0
+    const lines = files.part(logPath, offset, size - offset).split("\n")
+    const start = lines.length > TAIL_LINES ? lines.length - TAIL_LINES : 0
+    return prompts.debugLogTail(textFormat.formatFileSize(size), lines.slice(start).join("\n"))
+  } catch (e: files.NotFound) {
+    return prompts.DEBUG_LOG_MISSING
+  } catch (e: files.Denied) {
+    return prompts.debugLogUnreadable(`EACCES: permission denied, open '${e.path}'`)
+  }
+}
+
+function settingsFile(source: settingSources.SettingSource): string uses files, shell {
+  return settings.getSettingsFilePathForSource(source) ?? "(none)"
+}
+
+function prompt(args: string): string uses files, shell, random {
+  const wasActive = debugLog.enableDebugLogging()
+  const logPath = debugLog.getDebugLogPath()
+  return prompts.debugSkillPrompt(wasActive, logPath, readLogTail(logPath), args.trim(), settingsFile("userSettings"), settingsFile("projectSettings"), settingsFile("localSettings"))
+}

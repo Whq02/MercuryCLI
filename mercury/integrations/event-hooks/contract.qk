@@ -2,7 +2,7 @@ const HOOK_KINDS = ["run", "question", "crewmate"]
 const HOOK_BACKGROUND_ANSWER_FIELDS = ["context", "notice"]
 const HOOK_TIMEOUT_MAX_S = 2147483
 const HOOK_CUT_BUDGET_MS = 1500
-const OUTCOME_STATUSES = ["completed", "failed", "cancelled", "interrupted", "max_turns", "budget", "timeout"]
+const OUTCOME_STATUSES = ["completed", "blocked", "refused", "interrupted", "turn_limit", "budget_limit", "time_limit", "schema_unmet", "loop_stopped", "failed"]
 const SESSION_STATE_HOOK_STATES = ["needs-you", "stalled", "ready-to-review", "paused", "completed", "failed", "cancelled"]
 const SESSION_END_REASONS = ["quit", "logout", "closed"]
 

@@ -1,0 +1,174 @@
+const SUMMARY_CHARS = 180
+const SHORT_PARAGRAPH = 60
+const NOT_ABOUT_THE_PAGE = regex.compile("\\bin the README\\b|^Measured in\\b", "")
+const SENTENCE_BREAK = regex.compile("(?<=[.?!])(?<!\\b(?:e\\.g|i\\.e|vs)\\.)\\s+(?=[A-Z`\"'(])", "")
+const ANSWERS = regex.compile("<!--\\s*answers:\\s*([\\s\\S]*?)-->", "i")
+const IMG_ALT = regex.compile("<img\\b[^>]*\\balt=\"([^\"]*)\"", "i")
+const TAG = regex.compile("<[^>]*>", "")
+const SPACES = regex.compile("\\s+", "")
+const H1_OPEN = regex.compile("^<h1[\\s>]", "i")
+const H1_CLOSE = regex.compile("</h1>", "i")
+const NOT_PROSE = regex.compile("^(#|[-*] |\\d+\\. |\\||!\\[|```|<|---)", "")
+const BOLD = regex.compile("\\*\\*([^*]+)\\*\\*", "")
+const LINK = regex.compile("\\[([^\\]]+)\\]\\([^)]*\\)", "")
+const TRAILING_JUNK = regex.compile("[\\s,;:(]+$", "")
+
+type PageDescription = { title: string, summary: string }
+
+function skill(): loadSkillsDir.Skill {
+  let made = bundledSkills.blank("mercury-docs", prompts.MERCURY_DOCS_SKILL_DESCRIPTION)
+  made.argumentHint = "<question about using Mercury>"
+  made.allowedTools = ["Read", "Grep", "Glob"]
+  return made
+}
+
+function occurrences(text: string, mark: string): int {
+  return text.split(mark).length - 1
+}
+
+function balanced(text: string): bool {
+  return occurrences(text, "`") % 2 == 0 && occurrences(text, "(") <= occurrences(text, ")")
+}
+
+function clip(text: string): string {
+  if (text.length <= SUMMARY_CHARS) {
+    return text
+  }
+  const space = text.lastIndexOf(" ", SUMMARY_CHARS)
+  let cut = text.slice(0, space > 0 ? space : SUMMARY_CHARS)
+  while (!balanced(cut)) {
+    cut = cut.slice(0, occurrences(cut, "`") % 2 == 1 ? cut.lastIndexOf("`") : cut.lastIndexOf("("))
+  }
+  return `${regex.replace(TRAILING_JUNK, cut, "")}\u{2026}`
+}
+
+function htmlHeadingTitle(lines: string[], start: int): string {
+  let end = -1
+  for (let index = start; index < lines.length; index += 1) {
+    if (regex.test(H1_CLOSE, lines[index])) {
+      end = index
+      break
+    }
+  }
+  const heading = lines.slice(start, end == -1 ? start + 1 : end + 1).join(" ")
+  const alt = regex.find(IMG_ALT, heading, 0)
+  const raw = alt != null ? regex.group(alt, heading, 1) ?? "" : regex.replace(TAG, heading, " ")
+  return regex.replace(SPACES, raw, " ").trim()
+}
+
+function describeDocPage(text: string): PageDescription {
+  const lines = text.split("\n")
+  let h1 = -1
+  for (let index = 0; index < lines.length; index += 1) {
+    if (lines[index].startsWith("# ") || regex.test(H1_OPEN, lines[index])) {
+      h1 = index
+      break
+    }
+  }
+  const title = h1 == -1 ? "" : lines[h1].startsWith("# ") ? lines[h1].slice(2).trim() : htmlHeadingTitle(lines, h1)
+  let h2 = -1
+  for (let index = h1 + 1; index < lines.length; index += 1) {
+    if (index > h1 && lines[index].startsWith("## ")) {
+      h2 = index
+      break
+    }
+  }
+  const opening = h2 == -1 ? lines : lines.slice(0, h2)
+  const joinedOpening = opening.join("\n")
+  const answers = regex.find(ANSWERS, joinedOpening, 0)
+  if (answers != null) {
+    const said = (regex.group(answers, joinedOpening, 1) ?? "").trim()
+    if (said != "") {
+      return { title, summary: regex.replace(SPACES, said, " ") }
+    }
+  }
+  let paragraphs: string[] = []
+  let current: string[] = []
+  let fenced = false
+  for (const line of [...opening.slice(h1 + 1), ""]) {
+    const trimmed = line.trim()
+    if (trimmed.startsWith("```")) {
+      fenced = !fenced
+    }
+    if (!fenced && trimmed != "" && !regex.test(NOT_PROSE, trimmed)) {
+      current.push(trimmed)
+      continue
+    }
+    if (current.length > 0) {
+      paragraphs.push(current.join(" "))
+    }
+    current = []
+  }
+  const prose = paragraphs.filter(paragraph => paragraph.length >= SHORT_PARAGRAPH)
+  let chosen = ""
+  for (const paragraph of prose) {
+    if (!regex.test(NOT_ABOUT_THE_PAGE, paragraph)) {
+      chosen = paragraph
+      break
+    }
+  }
+  if (chosen == "") {
+    chosen = prose.length > 0 ? prose[0] : paragraphs.length > 0 ? paragraphs[0] : ""
+  }
+  chosen = regex.replace(LINK, regex.replace(BOLD, chosen, "$1"), "$1")
+  const sentences = regex.split(SENTENCE_BREAK, chosen)
+  const first = sentences.length > 0 ? sentences[0] : ""
+  const summary = first.length < SHORT_PARAGRAPH && sentences.length > 1 ? `${first} ${sentences[1]}` : first
+  return { title, summary: clip(summary) }
+}
+
+function pageOrder(a: string, b: string): int {
+  if (a == "README.md") {
+    return -1
+  }
+  if (b == "README.md") {
+    return 1
+  }
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function mercuryDocsMap(): string {
+  let lines: string[] = []
+  let names: string[] = []
+  let texts: Map<string, string> = new Map()
+  for (const [path, text] of mercuryDocsPages.MERCURY_DOC_PAGES) {
+    names.push(path)
+    texts.set(path, text)
+  }
+  for (const path of names.sorted(pageOrder)) {
+    const described = describeDocPage(texts.get(path) ?? "")
+    lines.push(`- ${path}${described.title != "" ? ` \u{2014} ${described.title}` : ""}${described.summary != "" ? `: ${described.summary}` : ""}`)
+  }
+  return lines.join("\n")
+}
+
+function sectionsOf(page: string): string[] {
+  let sections: string[] = []
+  let fenced = false
+  for (const line of page.split("\n")) {
+    if (line.trimStart().startsWith("```")) {
+      fenced = !fenced
+    } else if (!fenced && line.startsWith("## ")) {
+      sections.push(line.slice(3).trim())
+    }
+  }
+  return sections
+}
+
+function readme(): string {
+  for (const [path, text] of mercuryDocsPages.MERCURY_DOC_PAGES) {
+    if (path == "README.md") {
+      return text
+    }
+  }
+  return ""
+}
+
+function mercuryDocsPrompt(question: string): string {
+  const sections = sectionsOf(readme())
+  let parts = [prompts.mercuryDocsGuidance(sections.length > 0 ? ` (${sections.join(", ")})` : ""), prompts.mercuryDocsPagesSection(mercuryDocsMap())]
+  if (question.trim() != "") {
+    parts.push(prompts.mercuryDocsQuestion(question.trim()))
+  }
+  return parts.join("\n\n")
+}
