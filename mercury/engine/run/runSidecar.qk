@@ -1,0 +1,98 @@
+type RunSidecarLoad =
+  | { state: "none" }
+  | { state: "loaded", snapshot: runKernel.RunSnapshot }
+  | { state: "recoverable", reason: string }
+  | { state: "unavailable", reason: string, retryable: bool }
+
+type SidecarFile = { schema: int, writeSeq: int, writerEpoch?: int, writerId?: string, operationId: string, committedAt: string, snapshot: runKernel.RunSnapshot }
+
+type SidecarHead = { schema: int | null, writeSeq: int | null, snapshot: json.Value }
+
+let writeSeqByOwner: Map<string, int> = new Map()
+
+function runSidecarPath(owner: string): string | null uses files, shell {
+  const id = ownerKey.parseOwnerKey(owner) catch {
+    return null
+  }
+  const transcript = transcriptsPaths.getTranscriptPathForSession(id.sessionId)
+  if (transcript == null) {
+    return null
+  }
+  const dir = paths.dirname(durablePublish.style(), transcript)
+  if (id.lane == ownerKey.MAIN_LANE) {
+    return paths.join(durablePublish.style(), dir, `${id.sessionId}.run.json`)
+  }
+  const stem = ownerKey.ownerKeyFileStem(owner) catch {
+    return null
+  }
+  return paths.join(durablePublish.style(), dir, `${stem}.run.json`)
+}
+
+function priorWriteSeq(path: string): int uses files {
+  const raw = files.read(path) catch {
+    return 0
+  }
+  const head = json.parse<SidecarHead>(raw) catch {
+    return 0
+  }
+  return head.writeSeq ?? 0
+}
+
+door function nextWriteSeq(owner: string, path: string): int uses files {
+  const known = writeSeqByOwner.get(owner)
+  const seq = (known ?? priorWriteSeq(path)) + 1
+  writeSeqByOwner.set(owner, seq)
+  return seq
+}
+
+door function noteWriteSeq(owner: string, seq: int) {
+  if ((writeSeqByOwner.get(owner) ?? 0) < seq) {
+    writeSeqByOwner.set(owner, seq)
+  }
+}
+
+door function runRevision(owner: string): int {
+  return writeSeqByOwner.get(owner) ?? 0
+}
+
+function saveRunSidecar(owner: string, snapshot: runKernel.RunSnapshot, context: persistenceActor.CommitContext) uses files, shell, clock, random fails durablePublish.DurablePublishError {
+  const path = runSidecarPath(owner)
+  if (path == null) {
+    return
+  }
+  const record: SidecarFile = { schema: runKernel.RUN_SCHEMA_VERSION, writeSeq: nextWriteSeq(owner, path), writerEpoch: context.epoch, writerId: context.writerId, operationId: oauthLifecycle.uuid(random.bytes(16)), committedAt: transcriptMessages.iso(clock.now()), snapshot }
+  durablePublish.durableAtomicPublishSync(path, json.stringify(record, 2), {})
+}
+
+function loadRunSidecar(owner: string): RunSidecarLoad uses files, shell {
+  const path = runSidecarPath(owner)
+  if (path == null) {
+    return { state: "none" }
+  }
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: NotFound) {
+    return { state: "none" }
+  } catch (e: Denied) {
+    return { state: "unavailable", reason: `the run sidecar could not be read (permission denied): ${path}`, retryable: false }
+  }
+  if (raw == "") {
+    return { state: "none" }
+  }
+  const head = json.parse<SidecarHead>(raw) catch {
+    return { state: "recoverable", reason: "sidecar is not valid JSON (torn or corrupt write)" }
+  }
+  const seq = head.writeSeq
+  if (seq != null) {
+    noteWriteSeq(owner, seq)
+  }
+  const schema = head.schema
+  if (schema == null || schema > runKernel.RUN_SCHEMA_VERSION) {
+    return { state: "recoverable", reason: `sidecar schema ${schema == null ? "undefined" : `${schema}`} is newer than this build (${runKernel.RUN_SCHEMA_VERSION})` }
+  }
+  const snapshot = json.parse<runKernel.RunSnapshot>(json.stringify(head.snapshot)) catch {
+    return { state: "recoverable", reason: "sidecar snapshot is structurally invalid" }
+  }
+  return { state: "loaded", snapshot }
+}

@@ -157,7 +157,10 @@ src/engine/messages/apiPlan.ts -> mercury/engine/messages/apiPlan.qk
 src/engine/messages/attachmentText.ts -> mercury/engine/messages/attachmentText.qk
 src/engine/run/progressModel.ts -> mercury/engine/run/progressModel.qk
 src/engine/run/runKernel.ts -> mercury/engine/run/runKernel.qk (VerificationState and ToolEffectOutcome are named here until platform/verification/checkCoverage and tools/kit/tool carry them)
-src/engine/run/runCoordinator.ts -> mercury/engine/run/runCoordinator.qk (a tool's start and end are told by agentLoop here, not through effectObserver; the run sidecar, its resume reconcile and the boot fold notice wait for the language to read RunEvent's per-arm state; syncVerification waits for platform/verification/verificationState.verificationSummary; subscribeRuns waits for its readers)
+src/engine/run/runCoordinator.ts -> mercury/engine/run/runCoordinator.qk (a tool's start and end are told by agentLoop here, not through effectObserver; a run's save is made at once on a lifecycle event and at the turn's end otherwise, with no timer between; syncVerification waits for platform/verification/verificationState.verificationSummary; subscribeRuns waits for its readers)
+src/engine/run/runSidecar.ts -> mercury/engine/run/runSidecar.qk
+src/engine/run/persistenceActor.ts -> mercury/engine/run/persistenceActor.qk (the writer's identity and generation; each save is written when it is made, so there is no lane to settle)
+src/engine/run/writerEpoch.ts -> mercury/engine/run/writerEpoch.qk
 src/engine/run/runContinuationCapsule.ts -> mercury/engine/run/runContinuationCapsule.qk
 src/engine/run/runTurnObserver.ts -> mercury/engine/run/runTurnObserver.qk (beginModelTurnExecution and settleModelTurnExecution wait for engine/runtime-kernel/canonicalStream)
 src/engine/message-shapes/operatorTurns.ts -> mercury/engine/message-shapes/operatorTurns.qk
