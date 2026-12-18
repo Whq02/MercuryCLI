@@ -1,4 +1,4 @@
-function prefetched(): int uses files, shell, clock {
+function prefetched(): int uses files, shell, clock, random, screen {
   requestContext.getUserContext()
   if (processState.getIsNonInteractiveSession() || trust.checkHasTrustDialogAccepted()) {
     requestContext.getSystemContext()
@@ -7,10 +7,13 @@ function prefetched(): int uses files, shell, clock {
     dapAdapters.reachableDapAdapterKeys(filesCwd.getOriginalCwd())
   }
   changeDetector.initialize()
+  if (trust.checkHasTrustDialogAccepted()) {
+    githubRepoPathMapping.updateGithubRepoPathMapping()
+  }
   return 0
 }
 
-door function startDeferredPrefetches() uses files, shell, clock {
+door function startDeferredPrefetches() uses files, shell, clock, random, screen {
   if (!loadSkillsDir.isBareMode()) {
     jobs.kept(spawn prefetched())
   }
