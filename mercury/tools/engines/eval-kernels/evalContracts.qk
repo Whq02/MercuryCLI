@@ -9,7 +9,6 @@ const EVAL_MAX_LINE_CHARS = 2000
 const EVAL_MAX_DISPLAY_CHARS = 10000
 const EVAL_SPILL_MAX_BYTES = 8388608
 const MAX_DISPLAYS_PER_CELL = 24
-const PARALLEL_WIDTH = 16
 
 type EvalBridgeCall = { tool: string, target: string, outcome: "ok" | "error" | "refused" | "cut", ms: int }
 
