@@ -28,7 +28,8 @@ type ConfigState = {
   themeAtOpen: string,
   receipt: string,
   closing: bool,
-  geometry: settingsPopup.SettingsPopupGeometry
+  geometry: settingsPopup.SettingsPopupGeometry,
+  media: Media.MediaState
 }
 
 type Pressed = { close: bool, order: bool, verbose: bool, reduced: bool, run: string }
@@ -42,7 +43,7 @@ function request(): settingsPopup.SettingsPopupRequest uses files, shell {
 }
 
 door function opened(facts: configItems.ConfigFacts, config: Map<string, json.Value>, theme: string) {
-  view = { facts, config, verbose: false, searchMode: false, query: "", selected: 0, offset: 0, subMenu: "", subCursor: -1, field: input.create(history.create(0)), choice: null, run: "", undo: [], changes: new Map(), dirty: false, thinkingWarning: false, windowHeld: false, windowValue: null, windowSince: 0, writes: [], themeAtOpen: theme, receipt: "", closing: false, geometry: { width: configLayout.CONFIG_POPUP_WIDTH, inner: configLayout.CONFIG_POPUP_WIDTH - 4, rowBudget: configLayout.CONFIG_POPUP_ROWS - 8, compact: false } }
+  view = { facts, config, verbose: false, searchMode: false, query: "", selected: 0, offset: 0, subMenu: "", subCursor: -1, field: input.create(history.create(0)), choice: null, run: "", undo: [], changes: new Map(), dirty: false, thinkingWarning: false, windowHeld: false, windowValue: null, windowSince: 0, writes: [], themeAtOpen: theme, receipt: "", closing: false, geometry: { width: configLayout.CONFIG_POPUP_WIDTH, inner: configLayout.CONFIG_POPUP_WIDTH - 4, rowBudget: configLayout.CONFIG_POPUP_ROWS - 8, compact: false }, media: facts.media }
 }
 
 door function isOpen(): bool {
@@ -50,7 +51,7 @@ door function isOpen(): bool {
 }
 
 function kitOf(s: ConfigState, tokens: mercuryTokens.Tokens): configItems.ConfigRowKit {
-  return { config: s.config, facts: s.facts, tokens, verbose: s.verbose, thinkingWarning: s.thinkingWarning, windowHeld: s.windowHeld, windowRests: s.windowValue, themeSetting: useMercuryTokens.themeSetting() }
+  return { config: s.config, facts: s.facts, tokens, verbose: s.verbose, thinkingWarning: s.thinkingWarning, windowHeld: s.windowHeld, windowRests: s.windowValue, themeSetting: useMercuryTokens.themeSetting(), media: s.media }
 }
 
 function items(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
@@ -79,6 +80,9 @@ function items(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
   for (const row of configRowsCrew.configCrewRows(kit)) {
     out.push(row)
   }
+  for (const row of Media.mediaItems(kit.media)) {
+    out.push(row)
+  }
   return out
 }
 
@@ -104,6 +108,9 @@ function change(mut s: ConfigState, id: string, direction: int, kit: configItems
   if (configRowsCrew.changeCrew(id, direction, s)) {
     return
   }
+  if (Media.changeMedia(id, s)) {
+    return
+  }
   configRowsView.changeSession(id, s)
 }
 
@@ -119,6 +126,9 @@ door function body(geometry: settingsPopup.SettingsPopupGeometry, verbose: bool)
   const line = useConfigList.line(all, s.facts.folder)
   if (s.subMenu == "language") {
     return { ...LanguagePicker.LanguagePicker(s.field, geometry.inner, tokens), line, bleed: true }
+  }
+  if (s.subMenu == "media-root") {
+    return { ...Media.rootPicker(s.media, geometry.inner), line, bleed: true }
   }
   const choice = s.choice
   if (s.subMenu == "agent-model" && choice != null) {
@@ -154,6 +164,14 @@ function keyed(mut s: ConfigState, key: keys.Key, geometry: settingsPopup.Settin
       configRowsCrew.chooseModel(s, outcome)
       return
     }
+    if (s.subMenu == "media-root") {
+      Media.rootPressed(s, key)
+      return
+    }
+    if (s.subMenu == "media-image" || s.subMenu == "media-video") {
+      Media.modelPressed(s, key)
+      return
+    }
     if (s.subMenu == "language") {
       const step = LanguagePicker.pressed(s.field, key)
       s.field = step.field
@@ -186,7 +204,7 @@ door function pressed(key: keys.Key, geometry: settingsPopup.SettingsPopupGeomet
   }
   view.verbose = verbose
   keyed(view, key, geometry, outside, now)
-  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: view.run }
+  return { close: view.closing, order: view.writes.length > 0 || view.closing || view.media.asked != null, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: view.run }
 }
 
 door function clickedRow(index: int, verbose: bool, reduced: bool, now: int): Pressed uses files, shell {
@@ -206,7 +224,7 @@ door function clickedRow(index: int, verbose: bool, reduced: bool, now: int): Pr
       useConfigList.moveTo(view, shown, index, geometry)
     }
   }
-  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: view.run }
+  return { close: view.closing, order: view.writes.length > 0 || view.closing || view.media.asked != null, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: view.run }
 }
 
 door function clickedOption(index: int): Pressed {
@@ -220,6 +238,21 @@ door function clickedOption(index: int): Pressed {
     view.writes.push({ path: ["theme"], value: options[index], prune: false, source: "global" })
   }
   return { close: false, order: view.writes.length > 0, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: "" }
+}
+
+door function mediaAsked(): Media.Asked | null {
+  if (view == null || view.closing) {
+    return null
+  }
+  const ask = view.media.asked
+  view.media.asked = null
+  return ask == null ? null : { ask, initial: view.media.initial, draft: view.media.draft }
+}
+
+door function mediaAnswered(reply: Media.MediaAnswer) {
+  if (view != null) {
+    Media.answered(view, reply)
+  }
 }
 
 door function ripe(now: int): bool {
@@ -301,7 +334,18 @@ function settled(found: Drained) uses files, shell, screen, memory, clock, rando
   }
 }
 
-function obey(): processSlashCommand.Answer uses files, shell, screen, memory, clock, random {
+function obey(): processSlashCommand.Answer uses files, shell, screen, memory, clock, random, network, secrets {
+  const asked = mediaAsked()
+  if (asked != null) {
+    const reply = Media.answer(asked)
+    mediaAnswered(reply)
+    if (reply.kind == "failed") {
+      chat.note(useConfigWrites.writeFailed(reply.error))
+    }
+    if (reply.kind == "saved") {
+      chat.unpop(VIEW)
+    }
+  }
   settled(drained())
   return "done"
 }
