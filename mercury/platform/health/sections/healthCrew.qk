@@ -8,7 +8,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "session-scratch", label: "Session scratchpads", run: () => sessionScratch() },
     healthReport.waitsFor("isolation", "Store isolation", "platform/storage/foreignHarness.ts"),
     healthReport.waitsFor("daemon-sign-ins", "Daemon sign-in view", "daemon/control/controlSocket.ts"),
-    healthReport.waitsFor("daemon-control-door", "Who may act for you through the daemon", "daemon/control/controlServer.ts"),
+    { id: "daemon-control-door", label: "Who may act for you through the daemon", run: () => daemonControlDoor() },
     healthReport.waitsFor("daemon", "Scheduler daemon", "daemon/control/controlSocket.ts"),
     { id: "mercury-processes", label: "Mercury processes", run: () => mercuryProcesses() },
     { id: "history", label: "Prompt history appends", run: () => historyAppends() },
@@ -138,6 +138,11 @@ function scratchLeases(): healthReport.CheckResult uses files, shell, clock, ran
     }
   }
   return { status: "warn", evidence: `${leftovers.length} leftover lease(s), ${fixed1(total)}MB total \u{b7} ${rows.join(" \u{b7} ")}`, fix: "Delete only the named lease paths, not all of /tmp." }
+}
+
+function daemonControlDoor(): healthReport.CheckResult uses files {
+  const read = peerProcess.peerReadingFault()
+  return { status: read.status, evidence: read.words, link: "/daemon" }
 }
 
 function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {
