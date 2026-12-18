@@ -158,3 +158,4 @@ src/sessions/mneme/mnemeGates.ts -> mercury/sessions/mneme/mnemePaths.qk (folded
 src/sessions/mneme/mnemeStemmer.ts -> mercury/sessions/mneme/mnemeText.qk (folded)
 src/sessions/mneme/mnemeLinks.ts -> mercury/sessions/mneme/mnemeLinks.qk
 src/sessions/mneme/handoffAsk.ts -> mercury/commands/handoff/handoffCommand.qk (folded: the ask, the re-ask, the cap and the notices; noteGivenLine is sessions/mneme/lineage.qk's) (NotYet inside: the ask's 120 s budget, which needs a deadline a request carries)
+src/sessions/mneme/mnemeMeshPage.ts -> mercury/sessions/mneme/mnemeMeshPage.qk
