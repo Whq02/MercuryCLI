@@ -62,3 +62,9 @@ src/permissions/rules/decision/command-analysis/stateStatements.ts -> mercury/pe
 src/permissions/rules/decision/command-analysis/commandSpans.ts -> mercury/permissions/rules/decision/command-analysis/commandSpans.qk
 src/permissions/rules/decision/command-analysis/analysis.ts -> mercury/permissions/rules/decision/command-analysis/analysis.qk
 src/permissions/rules/decision/commandAnalysis.ts -> mercury/permissions/rules/decision/commandAnalysis.qk (its re-exports are the modules themselves here; pinnedCommandAnalysis is bashAst and the PowerShell parser by name)
+src/permissions/rules/shell-commands/destructiveCommandWarning.ts -> mercury/permissions/rules/shell-commands/destructiveCommandWarning.qk
+src/permissions/rules/shellRuleMatching.ts -> mercury/permissions/rules/shellRuleMatching.qk
+src/permissions/rules/commandContent.ts -> mercury/permissions/rules/commandContent.qk
+src/permissions/rules/safeWrappers.ts -> mercury/permissions/rules/safeWrappers.qk
+src/permissions/rules/webFetchRuleMatches.ts -> mercury/permissions/rules/webFetchRuleMatches.qk (a host is put in the WHATWG form for lower case, IPv4 numbers and IPv6 compression; an international name is not yet turned to punycode, so a rule written in Unicode and a request written in punycode do not meet)
+src/permissions/rules/bashRuleVerdict.ts -> mercury/permissions/rules/bashRuleVerdict.qk (denyByRule takes the matched rule list rather than a function that finds it)

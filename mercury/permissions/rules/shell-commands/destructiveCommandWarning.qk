@@ -83,3 +83,364 @@ function shellCommandSegments(command: string): Segment[] {
   flushSegment(false)
   return segments
 }
+
+const DESTRUCTIVE_VERBS = ["rm", "rmdir", "del", "erase", "git reset", "git clean", "git checkout", "git restore", "git stash drop", "git stash clear", "git branch", "kubectl delete", "terraform destroy", "drop", "truncate", "delete"]
+const DOWNLOADER_COMMANDS = ["iwr", "irm", "invoke-webrequest", "invoke-restmethod", "curl", "wget"]
+const FORCE_STOP_CMDLETS = ["stop-service", "spsv", "stop-process", "spps", "remove-itemproperty", "rp"]
+const REMOVAL_COMMANDS = ["remove-item", "ri", "rm", "rd", "rmdir", "del", "erase"]
+const CMD_REMOVAL_COMMANDS = ["del", "erase", "rd", "rmdir"]
+const SYSTEM_PROCESS_NAMES = ["system", "registry", "smss", "csrss", "wininit", "services", "lsass", "winlogon", "svchost"]
+const FIRST_FLAG_CLUSTER = regex.compile("^\\s+-([A-Za-z]+)(?:\\s|\$)", "")
+const WHAT_IF = regex.compile("^-whatif(?::(?:\\\$?true|1))?\$", "i")
+const RECURSE_FLAG = regex.compile("^-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?(?::(?:\\\$?true|1))?\$", "i")
+const FORCE_FLAG = regex.compile("^-fo(?:r(?:c(?:e)?)?)?(?::(?:\\\$?true|1))?\$", "i")
+const ENCODED_FLAG = regex.compile("^-(?:ec|e(?:n(?:c(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?)?)?)\$", "i")
+const DRIVE_ROOT = regex.compile("^[a-z]:[\\\\/]*\$", "i")
+const SLASHES_ONLY = regex.compile("^[/\\\\]+\$", "")
+const HOME_WORD = regex.compile("^(?:~|\\\$home|\\\$env:userprofile|%userprofile%)[\\\\/]*\$", "i")
+const HOMES_FOLDER = regex.compile("^(?:[a-z]:)?[\\\\/](?:users|home)(?:[\\\\/][^\\\\/]+)?[\\\\/]*\$", "i")
+const LETTER_FLAG = regex.compile("^-[a-zA-Z]+\$", "")
+const WEBCLIENT = regex.compile("\\bwebclient\\b", "i")
+const CIPHER_WIPE = regex.compile("^\\/w(?:[:=]|\$)", "")
+const GRANT = regex.compile("^\\/grant(?::r)?\$", "")
+const EVERYONE = regex.compile("^everyone(?::|\$)", "")
+const GRANT_EVERYONE = regex.compile("^\\/grant(?::r)?:everyone(?::|\$)", "")
+const HARD_RESET = regex.compile("(?<![A-Za-z0-9_])git\\s+reset(?![A-Za-z0-9_])[^\\n]*\\s--hard(?![A-Za-z0-9_])", "")
+const FORCE_PUSH = regex.compile("(?:^|[;&|])\\s*git\\s+push(?![A-Za-z0-9_])[^;&|\\n]*\\s(?:--force-with-lease|--force|-f)(?![A-Za-z0-9_])", "")
+const CLEAN_PART = regex.compile("(?<![A-Za-z0-9_])git\\s+clean(?![A-Za-z0-9_])([^;&|\\n]*)", "")
+const CLEAN_FORCE = regex.compile("\\s(?:-[A-Za-z]*f[A-Za-z]*|--force)(?![A-Za-z0-9_])", "")
+const CLEAN_DRY = regex.compile("\\s(?:-[A-Za-z]*n[A-Za-z]*|--dry-run)(?![A-Za-z0-9_])", "")
+const CHECKOUT_DOT = regex.compile("(?<![A-Za-z0-9_])git\\s+checkout(?![A-Za-z0-9_])[^\\n]*?(?: --)?\\s+\\.\\s*(?:[;&|]|\$)", "")
+const RESTORE_DOT = regex.compile("(?<![A-Za-z0-9_])git\\s+restore(?![A-Za-z0-9_])[^\\n]*?(?: --)?\\s+\\.\\s*(?:[;&|]|\$)", "")
+const STASH_DROP = regex.compile("git\\s+stash\\s+(?:drop|clear)(?![A-Za-z0-9_])", "")
+const BRANCH_PART = regex.compile("(?<![A-Za-z0-9_])git\\s+branch(?![A-Za-z0-9_])([^;&|\\n]*)", "")
+const BRANCH_FORCE_DELETE = regex.compile("\\s-D[ \\t]+", "")
+const BRANCH_DELETE = regex.compile("\\s--delete(?![A-Za-z0-9_])", "")
+const BRANCH_FORCE = regex.compile("\\s--force(?![A-Za-z0-9_])", "")
+const NO_VERIFY = regex.compile("git\\s+(?:commit|push|merge)(?![A-Za-z0-9_])[^\\n]*\\s--no-verify(?![A-Za-z0-9_])", "")
+const AMEND = regex.compile("git\\s+commit(?![A-Za-z0-9_])[^\\n]*\\s--amend(?![A-Za-z0-9_])", "")
+const RM_PART = regex.compile("(?:^|[;&|])\\s*rm(?![A-Za-z0-9_])([^;&|\\n]*)", "")
+const DROP_TABLE = regex.compile("(?<![A-Za-z0-9_])(?:drop|truncate)\\s+(?:table|database|schema)(?![A-Za-z0-9_])", "i")
+const DELETE_FROM = regex.compile("delete\\s+from\\s+\\S+\\s*;?\\s*\$", "i")
+const KUBECTL_DELETE = regex.compile("(?<![A-Za-z0-9_])kubectl\\s+delete(?![A-Za-z0-9_])", "")
+const TERRAFORM_DESTROY = regex.compile("(?<![A-Za-z0-9_])terraform\\s+destroy(?![A-Za-z0-9_])", "")
+const COMMIT = regex.compile("(?:(?:^|[;&|])\\s*|\\n[ \\t]*)git\\s+(?:-[Cc]\\s+[^\\s'\"`;&|]+\\s+)*commit(?![A-Za-z0-9_])", "g")
+const MESSAGE_OPTION = regex.compile("\\s(?:-[A-Za-z]*m[ \\t]*|--message(?:=|[ \\t]+))\$", "")
+const KEPT_IN_A_MESSAGE = regex.compile("[`;&|\\n\\r]|\\\$\\(", "")
+const SPACE_RUNS = regex.compile("\\s+", "")
+
+function normalizeCommandName(word: string): string {
+  const slash = word.lastIndexOf("/")
+  const back = word.lastIndexOf("\\")
+  let base = word.slice((slash > back ? slash : back) + 1).toLowerCase()
+  while (base.startsWith("(")) {
+    base = base.slice(1)
+  }
+  for (const suffix of [".exe", ".com", ".bat", ".cmd"]) {
+    if (base.endsWith(suffix)) {
+      return base.slice(0, base.length - suffix.length)
+    }
+  }
+  return base
+}
+
+function hasWhatIfFlag(args: string[]): bool {
+  return args.some(arg => regex.test(WHAT_IF, arg))
+}
+
+function isPowerShellRecurseFlag(arg: string): bool {
+  return regex.test(RECURSE_FLAG, arg)
+}
+
+function isPowerShellForceFlag(arg: string): bool {
+  return regex.test(FORCE_FLAG, arg)
+}
+
+function hasCmdRecursiveQuiet(args: string[]): bool {
+  let hasS = false
+  let hasQ = false
+  for (const arg of args) {
+    const lower = arg.toLowerCase()
+    if (lower == "/s") {
+      hasS = true
+    } else if (lower == "/q") {
+      hasQ = true
+    } else if (lower == "/sq" || lower == "/qs") {
+      hasS = true
+      hasQ = true
+    }
+  }
+  return hasS && hasQ
+}
+
+function isRootOrHomeTarget(arg: string): bool {
+  let cleaned = arg.trim()
+  if (cleaned.startsWith("\"") || cleaned.startsWith("'")) {
+    cleaned = cleaned.slice(1)
+  }
+  if (cleaned.endsWith("\"") || cleaned.endsWith("'")) {
+    cleaned = cleaned.slice(0, cleaned.length - 1)
+  }
+  if (cleaned == "") {
+    return false
+  }
+  return regex.test(DRIVE_ROOT, cleaned) || regex.test(SLASHES_ONLY, cleaned) || regex.test(HOME_WORD, cleaned) || regex.test(HOMES_FOLDER, cleaned)
+}
+
+function isRecursiveForceRemoval(name: string, args: string[]): bool {
+  if (args.some(isPowerShellRecurseFlag) && args.some(isPowerShellForceFlag)) {
+    return true
+  }
+  if (CMD_REMOVAL_COMMANDS.includes(name) && hasCmdRecursiveQuiet(args)) {
+    return true
+  }
+  if (name == "rm") {
+    let hasR = false
+    let hasF = false
+    for (const arg of args) {
+      if (regex.test(LETTER_FLAG, arg)) {
+        if (arg.includes("r") || arg.includes("R")) {
+          hasR = true
+        }
+        if (arg.includes("f")) {
+          hasF = true
+        }
+      } else if (arg == "--recursive") {
+        hasR = true
+      } else if (arg == "--force") {
+        hasF = true
+      }
+    }
+    return hasR && hasF
+  }
+  return false
+}
+
+function systemProcessKilled(lowerArgs: string[]): bool {
+  for (let i = 0; i < lowerArgs.length; i += 1) {
+    const arg = lowerArgs[i]
+    const next = i + 1 < lowerArgs.length ? lowerArgs[i + 1] : ""
+    if (arg == "/im" || arg == "-im") {
+      if (SYSTEM_PROCESS_NAMES.includes(next.endsWith(".exe") ? next.slice(0, next.length - 4) : next)) {
+        return true
+      }
+    } else if (arg.startsWith("/im:") || arg.startsWith("-im:")) {
+      const target = arg.slice(4)
+      if (SYSTEM_PROCESS_NAMES.includes(target.endsWith(".exe") ? target.slice(0, target.length - 4) : target)) {
+        return true
+      }
+    } else if (arg == "/pid" || arg == "-pid") {
+      if (next == "0" || next == "4") {
+        return true
+      }
+    } else if (arg.startsWith("/pid:") || arg.startsWith("-pid:")) {
+      const pid = arg.slice(5)
+      if (pid == "0" || pid == "4") {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function grantsEveryone(lowerArgs: string[]): bool {
+  for (let i = 0; i < lowerArgs.length; i += 1) {
+    const arg = lowerArgs[i]
+    if (regex.test(GRANT, arg) && regex.test(EVERYONE, i + 1 < lowerArgs.length ? lowerArgs[i + 1] : "")) {
+      return true
+    }
+    if (regex.test(GRANT_EVERYONE, arg)) {
+      return true
+    }
+  }
+  return false
+}
+
+function checkWindowsSegmentWarning(segments: Segment[]): string | null {
+  let prevWasDownloader = false
+  for (const segment of segments) {
+    if (!segment.piped) {
+      prevWasDownloader = false
+    }
+    if (segment.words.length == 0) {
+      continue
+    }
+    const words = segment.words
+    const name = normalizeCommandName(words[0])
+    const args = words.slice(1)
+    const lowerArgs = args.map(arg => arg.toLowerCase())
+    const first = lowerArgs.length > 0 ? lowerArgs[0] : ""
+    const second = lowerArgs.length > 1 ? lowerArgs[1] : ""
+    if (segment.piped && prevWasDownloader && (name == "iex" || name == "invoke-expression")) {
+      return "Note: this downloads and executes remote code."
+    }
+    if (DOWNLOADER_COMMANDS.includes(name) || (name == "new-object" && regex.test(WEBCLIENT, words.join(" ")))) {
+      prevWasDownloader = true
+    }
+    if (name == "vssadmin" && first == "delete" && second == "shadows") {
+      return "Note: this deletes shadow copies used for recovery."
+    }
+    if (name == "wbadmin" && first == "delete") {
+      return "Note: this deletes backup recovery data."
+    }
+    if (name == "reg" && first == "delete") {
+      return "Note: this deletes Windows registry data."
+    }
+    if (name == "diskpart" || name == "format") {
+      return "Note: this may erase or repartition a disk or volume."
+    }
+    if ((name == "format-volume" || name == "clear-disk" || name == "initialize-disk") && !hasWhatIfFlag(args)) {
+      return "Note: this may erase or repartition a disk or volume."
+    }
+    if (name == "cipher" && lowerArgs.some(arg => regex.test(CIPHER_WIPE, arg))) {
+      return "Note: this overwrites deleted data so it cannot be recovered."
+    }
+    if (name == "icacls" && (lowerArgs.includes("/reset") || grantsEveryone(lowerArgs))) {
+      return "Note: this resets file permissions or grants access to everyone."
+    }
+    if (name == "bcdedit" && lowerArgs.includes("/set")) {
+      return "Note: this changes Windows boot configuration."
+    }
+    if (FORCE_STOP_CMDLETS.includes(name) && !hasWhatIfFlag(args) && args.some(isPowerShellForceFlag)) {
+      return "Note: this forcibly stops a service or process, or removes registry properties."
+    }
+    if (name == "sc") {
+      const sub = lowerArgs.filter(arg => !arg.startsWith("\\\\"))
+      if (sub.length > 0 && (sub[0] == "delete" || sub[0] == "stop")) {
+        return "Note: this stops or deletes a Windows service."
+      }
+    }
+    if (REMOVAL_COMMANDS.includes(name) && !hasWhatIfFlag(args)) {
+      if (isRecursiveForceRemoval(name, args)) {
+        const targets = args.filter(arg => !arg.startsWith("-") && !(CMD_REMOVAL_COMMANDS.includes(name) && arg.startsWith("/")))
+        if (targets.some(isRootOrHomeTarget)) {
+          return "Note: this recursively force-removes a root or home folder."
+        }
+      }
+      if ((CMD_REMOVAL_COMMANDS.includes(name) && hasCmdRecursiveQuiet(args)) || (name == "rm" && args.some(isPowerShellRecurseFlag) && args.some(isPowerShellForceFlag))) {
+        return "Note: this may recursively force-remove files."
+      }
+    }
+    if (name == "taskkill" && lowerArgs.some(arg => arg == "/f" || arg == "-f") && systemProcessKilled(lowerArgs)) {
+      return "Note: this forcibly terminates a Windows system process."
+    }
+    if ((name == "powershell" || name == "pwsh") && args.some(arg => regex.test(ENCODED_FLAG, arg))) {
+      return "Note: this executes an encoded PowerShell command whose intent is hidden."
+    }
+  }
+  return null
+}
+
+function groupOne(re: regex.Regex, text: string): string | null {
+  const found = regex.find(re, text, 0)
+  if (found == null) {
+    return null
+  }
+  return found.groups[2] < 0 ? "" : text.slice(found.groups[2], found.groups[3])
+}
+
+function matched(command: string): string | null {
+  if (regex.test(HARD_RESET, command)) {
+    return "Note: a hard reset may discard uncommitted changes."
+  }
+  if (regex.test(FORCE_PUSH, command)) {
+    return "Note: a force push may overwrite remote history."
+  }
+  const clean = groupOne(CLEAN_PART, command)
+  if (clean != null && regex.test(CLEAN_FORCE, clean) && !regex.test(CLEAN_DRY, clean)) {
+    return "Note: a forced git clean may permanently delete untracked files."
+  }
+  if (regex.test(CHECKOUT_DOT, command)) {
+    return "Note: checking out the current directory may discard all working tree changes."
+  }
+  if (regex.test(RESTORE_DOT, command)) {
+    return "Note: restoring the current directory may discard all working tree changes."
+  }
+  if (regex.test(STASH_DROP, command)) {
+    return "Note: this may permanently remove stashed changes."
+  }
+  const branch = groupOne(BRANCH_PART, command)
+  if (branch != null && (regex.test(BRANCH_FORCE_DELETE, branch) || (regex.test(BRANCH_DELETE, branch) && regex.test(BRANCH_FORCE, branch)))) {
+    return "Note: this may force-delete a branch."
+  }
+  if (regex.test(NO_VERIFY, command)) {
+    return "Note: skipping verification may bypass safety hooks."
+  }
+  if (regex.test(AMEND, command)) {
+    return "Note: amending may rewrite the last commit."
+  }
+  const removal = groupOne(RM_PART, command)
+  const cluster = removal == null ? null : groupOne(FIRST_FLAG_CLUSTER, removal)
+  if (cluster != null) {
+    const hasR = cluster.includes("r") || cluster.includes("R")
+    const hasF = cluster.includes("f")
+    if (hasR && hasF) {
+      return "Note: this may recursively force-remove files."
+    }
+    if (hasR) {
+      return "Note: this may recursively remove files."
+    }
+    if (hasF) {
+      return "Note: this may force-remove files."
+    }
+  }
+  if (regex.test(DROP_TABLE, command)) {
+    return "Note: this may drop or truncate database objects."
+  }
+  if (regex.test(DELETE_FROM, command)) {
+    return "Note: this may delete all rows from a database table."
+  }
+  if (regex.test(KUBECTL_DELETE, command)) {
+    return "Note: this may delete Kubernetes resources."
+  }
+  if (regex.test(TERRAFORM_DESTROY, command)) {
+    return "Note: this may destroy Terraform infrastructure."
+  }
+  return null
+}
+
+function isDestructiveCommandVerb(command: string): bool {
+  const normalized = regex.replace(SPACE_RUNS, command.trim(), " ").toLowerCase()
+  for (const verb of DESTRUCTIVE_VERBS) {
+    if (normalized == verb || normalized.startsWith(`${verb} `)) {
+      return true
+    }
+  }
+  return getDestructiveCommandWarning(command) != null
+}
+
+function withoutCommitMessages(command: string): string {
+  let copy = ""
+  let kept = 0
+  for (const commit of regex.all(COMMIT, command)) {
+    let at = commit.end
+    while (at < command.length) {
+      const here = command[at]
+      if (here == ";" || here == "&" || here == "|" || here == "\n") {
+        break
+      }
+      if (here != "'" && here != "\"") {
+        at += 1
+        continue
+      }
+      const close = command.indexOf(here, at + 1)
+      if (close == -1) {
+        break
+      }
+      if (at >= kept && regex.test(MESSAGE_OPTION, command.slice(0, at)) && !regex.test(KEPT_IN_A_MESSAGE, command.slice(at + 1, close))) {
+        copy += command.slice(kept, at + 1)
+        kept = close
+      }
+      at = close + 1
+    }
+  }
+  return copy + command.slice(kept)
+}
+
+function getDestructiveCommandWarning(command: string): string | null {
+  const windowsWarning = checkWindowsSegmentWarning(shellCommandSegments(command))
+  if (windowsWarning != null) {
+    return windowsWarning
+  }
+  return matched(withoutCommitMessages(command))
+}

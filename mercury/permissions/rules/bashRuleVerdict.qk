@@ -1,0 +1,197 @@
+const TOOL_NAME = "Bash"
+const ENV_HEAD = regex.compile("^([A-Za-z_]\\w*)(?:\\[[^\\]]*\\])?\\+?=", "")
+const PLAIN_SEGMENT = regex.compile("^[^\$`;|&()<>'\"\\s\\\\]+", "")
+const BLANKS = regex.compile("^[ \\t]+", "")
+
+function consumeTrailingWhitespace(command: string, at: int): string {
+  const rest = command.slice(at)
+  const blank = regex.find(BLANKS, rest, 0)
+  return blank == null ? rest : rest.slice(blank.end)
+}
+
+function spaceAt(text: string, at: int): bool {
+  return " \t\n\r\u{b}\u{c}".includes(text[at])
+}
+
+function segmentEnd(command: string, at: int): int {
+  if (command[at] == "'") {
+    const end = command.indexOf("'", at + 1)
+    return end == -1 ? -1 : end + 1
+  }
+  if (command[at] == "\"") {
+    let j = at + 1
+    while (j < command.length && command[j] != "\"") {
+      if (command[j] == "\$" || command[j] == "`") {
+        return -1
+      }
+      if (command[j] == "\\") {
+        j += 1
+      }
+      j += 1
+    }
+    return j < command.length && command[j] == "\"" ? j + 1 : -1
+  }
+  const plain = regex.find(PLAIN_SEGMENT, command.slice(at), 0)
+  return plain == null || plain.end == 0 ? -1 : at + plain.end
+}
+
+function consumeAggressiveAssignment(command: string): string | null {
+  const head = regex.find(ENV_HEAD, command, 0)
+  if (head == null) {
+    return null
+  }
+  let i = head.end
+  let advanced = false
+  while (i < command.length && !spaceAt(command, i)) {
+    const end = segmentEnd(command, i)
+    if (end < 0) {
+      return advanced ? consumeTrailingWhitespace(command, i) : null
+    }
+    i = end
+    advanced = true
+  }
+  return consumeTrailingWhitespace(command, i)
+}
+
+function stripAllLeadingEnvVars(command: string): string {
+  let current = command
+  while (true) {
+    const previous = current
+    current = safeWrappers.stripComments(current)
+    if (regex.find(ENV_HEAD, current, 0) != null) {
+      const consumed = consumeAggressiveAssignment(current)
+      if (consumed != null) {
+        current = consumed
+      }
+    }
+    if (current == previous) {
+      return current.trim()
+    }
+  }
+}
+
+function withoutRedirections(command: string): string uses random {
+  return bashCommands.extractOutputRedirections(command).commandWithoutRedirections
+}
+
+function addCandidate(mut candidates: string[], candidate: string) {
+  if (!candidates.includes(candidate)) {
+    candidates.push(candidate)
+  }
+}
+
+function generateCandidates(command: string, exact: bool, behavior: permissions.PermissionBehavior): string[] uses random {
+  const trimmed = command.trim()
+  const redirStripped = withoutRedirections(trimmed)
+  const bases = exact ? [trimmed, redirStripped] : [redirStripped]
+  let candidates: string[] = []
+  for (const base of bases) {
+    addCandidate(candidates, base)
+    const wrapperStripped = safeWrappers.stripSafeWrappers(base)
+    if (wrapperStripped != base) {
+      addCandidate(candidates, wrapperStripped)
+    }
+  }
+  if (behavior == "deny" || behavior == "ask") {
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const candidate of candidates) {
+        for (const derived of [stripAllLeadingEnvVars(candidate), safeWrappers.stripSafeWrappers(candidate)]) {
+          if (!candidates.includes(derived)) {
+            candidates.push(derived)
+            changed = true
+          }
+        }
+      }
+    }
+  }
+  return candidates
+}
+
+function ruleMatches(rule: shellRuleMatching.ShellPermissionRule, candidate: string, exact: bool, isCompound: bool, skipCompoundGuard: bool): bool {
+  switch (rule.type) {
+    case "exact":
+      return candidate == rule.command
+    case "wildcard":
+      return !exact && !(isCompound && !skipCompoundGuard) && shellRuleMatching.matchWildcardPattern(rule.pattern, candidate, false)
+  }
+}
+
+function compared(text: string, behavior: permissions.PermissionBehavior): string {
+  return behavior == "allow" ? text : shellRuleMatching.withProgramComparedName(text)
+}
+
+function walkRules(command: string, context: permissions.ToolPermissionContext, behavior: permissions.PermissionBehavior, mode: string, skipCompoundGuard: bool, all: bool): string[] uses random {
+  let found: string[] = []
+  const rulesByContent = rules.getRuleByContentsForToolName(context, TOOL_NAME, behavior)
+  if (rulesByContent.size == 0) {
+    return found
+  }
+  const exact = mode == "exact"
+  const candidates = generateCandidates(command, exact, behavior)
+  const alwaysSkip = behavior == "deny" || behavior == "ask" || skipCompoundGuard
+  let compound: bool[] = []
+  for (const candidate of candidates) {
+    compound.push(!alwaysSkip && bashCommands.splitCommand(candidate).length > 1)
+  }
+  for (const ruleContent of rulesByContent.keys()) {
+    const parsed = shellRuleMatching.parsePermissionRule(compared(ruleContent, behavior))
+    for (let at = 0; at < candidates.length; at += 1) {
+      if (ruleMatches(parsed, compared(candidates[at], behavior), exact, compound[at], alwaysSkip)) {
+        found.push(ruleContent)
+        if (!all) {
+          return found
+        }
+        break
+      }
+    }
+  }
+  return found
+}
+
+function matchRules(command: string, context: permissions.ToolPermissionContext, behavior: permissions.PermissionBehavior, mode: string, skipCompoundGuard: bool): string | null uses random {
+  const found = walkRules(command, context, behavior, mode, skipCompoundGuard, false)
+  return found.length == 0 ? null : found[0]
+}
+
+function matchAllRules(command: string, context: permissions.ToolPermissionContext, behavior: permissions.PermissionBehavior, mode: string, skipCompoundGuard: bool): string[] uses random {
+  return walkRules(command, context, behavior, mode, skipCompoundGuard, true)
+}
+
+function ruleFor(context: permissions.ToolPermissionContext, ruleContent: string, behavior: permissions.PermissionBehavior): permissions.PermissionRule {
+  return rules.getRuleByContentsForToolName(context, TOOL_NAME, behavior).get(ruleContent) ?? { source: "localSettings", ruleBehavior: behavior, ruleValue: { toolName: TOOL_NAME, ruleContent } }
+}
+
+function ruleReason(context: permissions.ToolPermissionContext, ruleContent: string, behavior: permissions.PermissionBehavior): permissions.PermissionDecisionReason {
+  return { type: "rule", rule: ruleFor(context, ruleContent, behavior) }
+}
+
+function denyByRule(context: permissions.ToolPermissionContext, subject: string, ruleContent: string, matches: string[]): permissions.PermissionResult uses files, shell {
+  const said = ruleReason.withRuleReason(context, ruleFor(context, ruleContent, "deny"), () => matches.map(content => ruleFor(context, content, "deny")))
+  return { behavior: "deny", message: ruleReason.refusalWithReason(ruleReason.ruleSentence(subject, "deny", said), said.ruleValue.reason), decisionReason: { type: "rule", rule: said } }
+}
+
+function askByRule(context: permissions.ToolPermissionContext, subject: string, ruleContent: string): permissions.PermissionResult uses files, shell {
+  const rule = ruleFor(context, ruleContent, "ask")
+  return { behavior: "ask", message: ruleReason.ruleSentence(subject, "ask", rule), decisionReason: { type: "rule", rule } }
+}
+
+function readBashRuleVerdict(input: json.Value, command: string, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell, random {
+  const trimmed = command.trim()
+  for (const behavior of ["deny", "ask", "allow"]) {
+    const verdict: permissions.PermissionBehavior = behavior == "deny" ? "deny" : (behavior == "ask" ? "ask" : "allow")
+    const matched = matchRules(trimmed, context, verdict, "exact", true) ?? matchRules(trimmed, context, verdict, "prefix", true)
+    if (matched == null) {
+      continue
+    }
+    if (verdict == "deny") {
+      return denyByRule(context, trimmed, matched, matchAllRules(trimmed, context, "deny", "prefix", true))
+    }
+    if (verdict == "ask") {
+      return askByRule(context, trimmed, matched)
+    }
+    return { behavior: "allow", message: "", updatedInput: input, decisionReason: ruleReason(context, matched, "allow") }
+  }
+  return { behavior: "passthrough", message: "No Bash rule covers this command." }
+}
