@@ -603,3 +603,11 @@ src/models/roads/anthropic/stream-core/callState.ts -> mercury/transport/driver.
 src/models/roads/anthropic/stream-core/callLedger.ts -> mercury/wires/anthropic.qk (folded: the served model, a cut reply's unpriced output estimated from what streamed; the reply row is engine/loop/agentLoop.qk's, its kept partial text agentLoop's partial turn, the request failure's quota and sign-in reads engine/requests/withRetry.qk's settledLane)
 src/models/roads/anthropic/stream-core/passRetries.ts -> mercury/engine/requests/withRetry.qk (folded: passed reads the Anthropic usage before a second attempt or under a rejected limit, resends once without the thinking display or the strict flag, and tells the prefix ledger the request reached the wire; the first-byte budget is transport/driver.qk's, the client request id anthropicClientFactory.qk's)
 src/models/roads/anthropic/streamCore.ts -> mercury/engine/requests/withRetry.qk (folded: the call is withRetry.passed over engine/loop/turn/readStream.attempt and transport/driver.qk, the events wires/anthropic.qk, a cut tool call's note toolCallGate.qk, the empty-stream ladder emptyStreamRetry.qk, the one-shot answer and kept reply withRetry.qk, callUtilityModel and callWithModel engine/side-question/sideQuestion.qk; the max_tokens and context-window API error rows today's noToolReply withholds wait for engine/loop/turn/noToolReply.qk)
+src/models/sign-in/account-ledger/loginReceipt.ts -> mercury/models/sign-in/account-ledger/loginReceipt.qk
+src/models/sign-in/account-ledger/useSignInEpoch.ts -> not needed: the screen draws each frame and reads signInLedger.signInLedgerEpoch() where it needs it
+src/models/sign-in/credentials/loginShadow.ts -> mercury/models/sign-in/credentials/loginShadow.qk
+src/models/sign-in/credentials/authFileDescriptor.ts -> mercury/models/sign-in/credentials/authFileDescriptor.qk
+src/models/sign-in/signInCopy.ts -> mercury/models/sign-in/signInCopy.qk
+src/models/sign-in/oauth-shapes/scopes.ts -> mercury/models/sign-in/oauth-shapes/oauthShapesScopes.qk
+src/models/sign-in/oauth-shapes/types.ts -> mercury/models/sign-in/oauth-shapes/oauthShapesTypes.qk
+src/models/sign-in/oauth/auth-code-listener.ts -> mercury/models/sign-in/oauth/authCodeListener.qk
