@@ -1,0 +1,74 @@
+const WORKBENCH_SOURCES_SCHEMA = 1
+
+type WorkbenchSources = { schema: int, artifacts: sourceState.SourceHealth, gitWorktrees: sourceState.SourceHealth }
+
+type WorkbenchThreadKind = "root" | "agent" | "seat" | "job"
+
+type WorkbenchThreadRow = {
+  id: string,
+  kind: WorkbenchThreadKind,
+  title: string,
+  parentId?: string,
+  model?: string,
+  effortOverride?: string,
+  phase: string,
+  state: string,
+  laneId?: string,
+  agentId?: string,
+  worktreePath?: string,
+  startedAt?: int,
+  updatedAt: int,
+  changedPaths: string[],
+  totalChangedPaths?: int,
+  verification?: string,
+  blocker?: string,
+  latestResultRef?: string,
+  refs: string[]
+}
+
+type WorkbenchLaneSource = "agent-worktree" | "worktree"
+
+type WorkbenchLaneRow = {
+  laneId: string,
+  displayName: string,
+  source: WorkbenchLaneSource,
+  status: string,
+  worktreePath?: string,
+  ownerThreadId?: string,
+  branch?: string,
+  baseSha?: string,
+  headSha?: string,
+  dirty?: bool,
+  refs: string[]
+}
+
+type WorkbenchMissionSliceRow = { id: string, title: string, phase: string, assignee?: string }
+
+type WorkbenchMissionRow = { id: string, title: string, state: string, slices: WorkbenchMissionSliceRow[] }
+
+type WorkbenchGeneration = { treeDigest?: string, headSha?: string, branch?: string, clean?: bool }
+
+type WorkbenchArtifactHead = { ref: string, kind: string, title: string, status: string, stale?: bool }
+
+type WorkbenchReviewItem = { ref: string, note: string }
+
+type WorkbenchSnapshot = {
+  version: int,
+  gatherGeneration?: int,
+  refreshedAt: int,
+  projectRoot: string,
+  generation: WorkbenchGeneration,
+  root: WorkbenchThreadRow,
+  threads: WorkbenchThreadRow[],
+  lanes: WorkbenchLaneRow[],
+  missions: WorkbenchMissionRow[],
+  artifactHeads: WorkbenchArtifactHead[],
+  reviewQueue: WorkbenchReviewItem[],
+  nextAction: string | null,
+  attention?: attentionViewModel.AttentionViewV1,
+  sources: WorkbenchSources
+}
+
+function workbenchEnabled(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_WORKBENCH"))
+}

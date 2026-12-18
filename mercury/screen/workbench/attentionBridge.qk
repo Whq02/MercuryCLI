@@ -1,0 +1,126 @@
+type Mapped = { bucket: attentionContracts.AttentionBucket, reason: attentionContracts.AttentionReasonCode }
+
+type Facts = { attention: attentionContracts.AttentionItem[], relations: attentionRelations.RelationEdge[] }
+
+type Reported = { firstSeen: int, title: string }
+
+const STALLED_URGENCY = 1
+
+let reported: Map<string, Reported> = new Map()
+
+function mappedOf(state: string): Mapped | null {
+  return match (state) {
+    "running" => { bucket: "working", reason: "run-live" },
+    "working" => { bucket: "working", reason: "run-live" },
+    "streaming" => { bucket: "working", reason: "turn-active" },
+    "active" => { bucket: "working", reason: "run-live" },
+    "live" => { bucket: "working", reason: "run-live" },
+    "failed" => { bucket: "stalled", reason: "run-failed" },
+    "killed" => { bucket: "stalled", reason: "run-killed" },
+    "paused" => { bucket: "stalled", reason: "run-paused" },
+    "wedged" => { bucket: "stalled", reason: "run-wedged" },
+    "orphaned" => { bucket: "stalled", reason: "run-orphaned" },
+    "blocked" => { bucket: "stalled", reason: "dependency-blocked" },
+    "dead" => { bucket: "stalled", reason: "crewmate-dead" },
+    "completed" => { bucket: "completed", reason: "run-completed" },
+    "done" => { bucket: "completed", reason: "run-completed" },
+    "settled" => { bucket: "completed", reason: "settled" },
+    "succeeded" => { bucket: "completed", reason: "run-completed" },
+    "finished" => { bucket: "completed", reason: "run-completed" },
+    "stopped" => { bucket: "completed", reason: "settled" },
+    "cancelled" => { bucket: "completed", reason: "settled" },
+    "interrupted" => { bucket: "completed", reason: "settled" },
+    _ => null
+  }
+}
+
+function threadFact(t: workbenchContracts.WorkbenchThreadRow): attentionContracts.AttentionItem | null {
+  const subjectId = `thread:${t.id}`
+  const sinceMs = t.startedAt ?? t.updatedAt
+  const blocker = t.blocker ?? ""
+  if (blocker != "") {
+    return { subjectId, owner: "run-manifest", sourceEventId: `wb:${t.id}:blocker:${blocker}`, bucket: "needs-you", reasonCode: "question-pending", reasonLabel: blocker, sinceMs, atMs: t.updatedAt, urgency: 0, title: t.title }
+  }
+  const mapped = mappedOf(t.state.toLowerCase())
+  if (mapped == null) {
+    return null
+  }
+  return { subjectId, owner: "run-manifest", sourceEventId: `wb:${t.id}:state:${t.state}`, bucket: mapped.bucket, reasonCode: mapped.reason, reasonLabel: `${t.kind} ${t.state}`, sinceMs, atMs: t.updatedAt, urgency: mapped.bucket == "stalled" ? STALLED_URGENCY : 2, title: t.title }
+}
+
+function overlaps(withPaths: workbenchContracts.WorkbenchThreadRow[]): attentionRelations.RelationEdge[] {
+  let relations: attentionRelations.RelationEdge[] = []
+  for (let i = 0; i < withPaths.length; i += 1) {
+    for (let j = i + 1; j < withPaths.length; j += 1) {
+      const a = withPaths[i]
+      const b = withPaths[j]
+      const shared = a.changedPaths.filter(p => b.changedPaths.includes(p))
+      if (shared.length == 0) {
+        continue
+      }
+      const aTrunc = (a.totalChangedPaths ?? a.changedPaths.length) > a.changedPaths.length
+      const bTrunc = (b.totalChangedPaths ?? b.changedPaths.length) > b.changedPaths.length
+      const paths: attentionRelations.OverlapPath[] = shared.map(p => ({ path: p, from: aTrunc ? "unknown" : "changed", to: bTrunc ? "unknown" : "changed" }))
+      relations.push({ kind: "overlap", from: `thread:${a.id}`, to: `thread:${b.id}`, owner: "agent-results", sourceEventId: `wb:overlap:${a.id}:${b.id}:${shared.join(",")}`, paths })
+    }
+  }
+  return relations
+}
+
+function workbenchFactsOf(snap: workbenchContracts.WorkbenchSnapshot | null): Facts {
+  if (snap == null) {
+    return { attention: [], relations: [] }
+  }
+  let attention: attentionContracts.AttentionItem[] = []
+  let relations: attentionRelations.RelationEdge[] = []
+  for (const t of snap.threads) {
+    const f = threadFact(t)
+    if (f != null) {
+      attention.push(f)
+    }
+    const parent = t.parentId ?? ""
+    if (parent != "") {
+      relations.push({ kind: "spawned-by", from: `thread:${t.id}`, to: `thread:${parent}`, owner: "workbench", sourceEventId: `wb:${t.id}:parent:${parent}`, paths: null })
+    }
+    const worktree = t.worktreePath ?? ""
+    if (worktree != "") {
+      relations.push({ kind: "worktree", from: `thread:${t.id}`, to: worktree, owner: "workbench", sourceEventId: `wb:${t.id}:worktree:${worktree}`, paths: null })
+    }
+  }
+  relations.push(...overlaps(snap.threads.filter(t => t.changedPaths.length > 0)))
+  for (const l of snap.lanes) {
+    const worktree = l.worktreePath ?? ""
+    if (worktree != "") {
+      relations.push({ kind: "worktree", from: `lane:${l.laneId}`, to: worktree, owner: "workbench", sourceEventId: `wb:lane:${l.laneId}:worktree:${worktree}`, paths: null })
+    }
+  }
+  for (const r of snap.reviewQueue) {
+    attention.push({ subjectId: `review:${r.ref}`, owner: "review-queue", sourceEventId: `wb:review:${r.ref}:${r.note}`, bucket: "ready-to-review", reasonCode: "review-queued", reasonLabel: r.note, sinceMs: snap.refreshedAt, atMs: snap.refreshedAt, urgency: 1, title: r.note })
+  }
+  return { attention, relations }
+}
+
+door function gatherWithLifecycle(snap: workbenchContracts.WorkbenchSnapshot | null, nowMs: int): Facts {
+  let out = workbenchFactsOf(snap)
+  let current: Map<string, Reported> = new Map()
+  for (let i = 0; i < out.attention.length; i += 1) {
+    const f = out.attention[i]
+    const firstSeen = reported.get(f.subjectId)?.firstSeen ?? f.sinceMs
+    current.set(f.subjectId, { firstSeen, title: f.title })
+    if (firstSeen < f.sinceMs) {
+      out.attention[i].sinceMs = firstSeen
+    }
+  }
+  for (const [subjectId, info] of reported) {
+    if (!current.has(subjectId)) {
+      out.attention.push({ subjectId, owner: subjectId.startsWith("review:") ? "review-queue" : "run-manifest", sourceEventId: `wb:retract:${subjectId}:${nowMs}`, bucket: "completed", reasonCode: "settled", reasonLabel: "the owner no longer reports it", sinceMs: info.firstSeen, atMs: nowMs, urgency: 2, title: info.title })
+    }
+  }
+  reported = current
+  return out
+}
+
+function publishWorkbenchAttention(snap: workbenchContracts.WorkbenchSnapshot, now: int) {
+  const facts = gatherWithLifecycle(snap, now)
+  attentionStore.publishAttention(facts.attention, facts.relations)
+}

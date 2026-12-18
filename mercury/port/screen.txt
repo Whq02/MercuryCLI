@@ -952,3 +952,9 @@ src/screen/extensions/useExtensions.ts -> mercury/screen/extensions/useExtension
 src/screen/extensions/board/slot.tsx -> mercury/screen/extensions/board/extensionBoardSlot.qk
 src/screen/extensions/board/actions.ts -> mercury/screen/extensions/board/extensionBoardActions.qk (install, update, add, refresh, fetch and reload run as kept jobs; their progress lines reach the board at its next tick)
 src/screen/concourse/route/Assembling.tsx -> mercury/screen/concourse/route/Assembling.qk (drawn before the board's first snapshot is built; that build cannot fail, so the failing face's retry has no road)
+src/screen/workbench/contracts.ts -> mercury/screen/workbench/workbenchContracts.qk
+src/screen/workbench/selectors.ts -> mercury/screen/workbench/workbenchSelectors.qk
+src/screen/workbench/projection.ts -> mercury/screen/workbench/workbenchProjection.qk (the window's tick drives the engine: a gather in a kept job every 20 s and when the main owner's executions move; the crew's agents are the rich tasks and their seat meta, read from crew; the live attention is read into the snapshot when it is handed out)
+src/screen/workbench/serialCoalescer.ts -> mercury/screen/workbench/serialCoalescer.qk (a value its owner keeps: poke, due, started, finished; the owner spawns the job)
+src/screen/workbench/attentionBridge.ts -> mercury/screen/workbench/attentionBridge.qk (the projection publishes the facts after each gather, where today's registered a gatherer)
+src/screen/workbench/currentWork.ts -> mercury/screen/workbench/currentWork.qk (gatherCurrentWork takes the window's effort word)

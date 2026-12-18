@@ -302,6 +302,7 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     extensionsCommand.tick(clock.now())
     useChatAsks.seatAsksTick()
     workbenchCommand.tick()
+    workbenchProjection.tick(clock.now())
     if (chat.backgroundAsked()) {
       const receipt = focusedConnector.backgroundShell()
       if (receipt.outcome != "applied") {
