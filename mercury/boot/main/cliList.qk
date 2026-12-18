@@ -2,6 +2,7 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
   switch (command) {
     case "acp": return main.ended(main.editor(["acp"].concat(rest), main.launch(given)))
     case "daemon": return daemonMain.daemonMain(rest)
+    case "extensions": return extensionsCli.extensionsMain(rest)
     case "chat": return main.ended(main.talk(["chat"].concat(rest), true, main.launch(given)))
     case "health": return verbActions.healthAction(rest)
     case "help": return commandHelp.showCommandHelp(rest)

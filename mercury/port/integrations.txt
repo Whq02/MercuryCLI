@@ -205,3 +205,4 @@ src/integrations/extensions/bundled/shared/control.mjs -> mercury/integrations/e
 src/integrations/extensions/bundled/shared/bootstrap.mjs -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
 src/integrations/extensions/bundled/paraphrase/mercury-extension.json -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
 src/integrations/extensions/bundled/paraphrase/skills/paraphrase/SKILL.md -> mercury/integrations/extensions/bundled/bundledContent.qk (folded)
+src/integrations/extensions/cli.ts -> mercury/integrations/extensions/extensionsCli.qk (list, enable, disable, fence, unfence; the other verbs wait on sources.ts, install.ts and validate.ts)

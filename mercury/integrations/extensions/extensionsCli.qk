@@ -1,0 +1,204 @@
+const WAITING = ["sources", "add", "remove", "refresh", "install", "trust", "update", "uninstall", "inspect", "scaffold"]
+
+type Parsed = { verb: string, words: string[], json: bool, project: bool, source: string }
+
+function pad(text: string, width: int): string {
+  let out = text
+  while (cells.width(out) < width) {
+    out += " "
+  }
+  return out
+}
+
+function stateCell(entry: extensionRoster.RosterEntry, health: string | null): string {
+  const state = extensionRoster.trustStateOf(entry)
+  switch (state) {
+    case "on":
+      return health ?? "\u{25cf} on"
+    case "pending":
+      return `\u{25d0} reload \u{b7} ${entry.pending == "on" ? "turned on" : entry.pending == "off" ? "turned off" : entry.version} \u{b7} r reloads`
+    case "off":
+      return `\u{25cb} off${entry.shadowedBy != null ? " \u{b7} shadowed by project" : entry.changedSinceApproval ? " \u{b7} changed \u{2014} re-approve" : !entry.approved ? " \u{b7} not approved \u{b7} i approves" : entry.untrustedFolder ? " \u{b7} folder not trusted" : ""}`
+    case "found":
+      return `\u{25c7} found \u{b7} ${entry.home == "proposal" ? "proposed \u{b7} i fetches" : `${projectConfig.MERCURY_PROJECT_DIR}/${extensionPaths.PROJECT_EXTENSIONS_DIR} \u{b7} i installs`}`
+    case "blocked":
+      return `\u{25c9} blocked \u{b7} ${entry.blockedBy == "policy" ? "blocked by policy" : "unfence lifts it"}`
+  }
+  return "\u{2014}"
+}
+
+function noteFor(entry: extensionRoster.RosterEntry): string {
+  let notes: string[] = []
+  if (extensionRoster.trustStateOf(entry) == "off" && entry.shadowedBy == null && !entry.changedSinceApproval && entry.approved && entry.untrustedFolder) {
+    notes.push("start Mercury here once to trust it")
+  }
+  const available = entry.availableVersion
+  if (available != null) {
+    notes.push(`\u{2191} ${available} available`)
+  }
+  if (entry.noLongerOffered) {
+    notes.push(`no longer offered by ${entry.label}`)
+  }
+  if (entry.sourceRemoved) {
+    notes.push(`from ${entry.label} (removed)`)
+  }
+  if (entry.changedOnDisk) {
+    notes.push("changed on disk")
+  }
+  const record = entry.record
+  const previous = entry.previous
+  if (record != null && extensionRecords.flag(record, "pendingFirstLoad") && previous != null) {
+    notes.push(`previous ${previous.version} kept`)
+  }
+  const updated = entry.bundledUpdatedWith
+  if (updated != null) {
+    notes.push(updated)
+  }
+  return notes.join(" \u{b7} ")
+}
+
+function healthOf(set: activeExtensions.ActiveSet, id: string): extensionHealth.Health | null {
+  for (const each of set.healthById) {
+    if (each.id == id) {
+      return each.health
+    }
+  }
+  return null
+}
+
+function text(value: string | null): json.Value {
+  if (value == null) {
+    return null
+  }
+  return { kind: "string", string: value }
+}
+
+function rowJson(set: activeExtensions.ActiveSet, entry: extensionRoster.RosterEntry): json.Value {
+  const health = healthOf(set, entry.id)
+  let row: Map<string, json.Value> = new Map()
+  row.set("id", entry.id)
+  row.set("name", entry.name)
+  row.set("version", entry.version)
+  row.set("from", entry.label)
+  row.set("home", entry.home)
+  row.set("state", stateCell(entry, health != null ? extensionHealth.healthLine(health) : null))
+  row.set("trust", extensionRoster.trustStateOf(entry))
+  if (health != null) {
+    let shape: Map<string, json.Value> = new Map()
+    shape.set("outcome", health.outcome)
+    shape.set("reasons", { kind: "list", list: health.reasons.map(text) })
+    shape.set("notes", { kind: "list", list: health.notes.map(text) })
+    row.set("health", { kind: "map", map: shape })
+  } else {
+    row.set("health", null)
+  }
+  row.set("note", noteFor(entry))
+  row.set("approved", entry.approved)
+  row.set("switch", extensionRoster.switchNow(entry))
+  row.set("blocked", text(entry.blockedBy))
+  row.set("shadowedBy", text(entry.shadowedBy))
+  row.set("pending", text(entry.pending))
+  row.set("availableVersion", text(entry.availableVersion))
+  row.set("path", text(entry.root))
+  return { kind: "map", map: row }
+}
+
+function listVerb(json: bool) : int uses files, shell, screen, clock, random {
+  const set = activeExtensions.computeActiveSet(filesCwd.getOriginalCwd())
+  if (json) {
+    let whole: Map<string, json.Value> = new Map()
+    whole.set("extensions", { kind: "list", list: set.roster.entries.map(entry => rowJson(set, entry)) })
+    whole.set("problems", { kind: "list", list: set.roster.problems.map(text) })
+    screen.print(slowOperations.jsonStringify({ kind: "map", map: whole }, 2))
+    return 0
+  }
+  for (const problem of set.roster.problems) {
+    screen.error(problem)
+  }
+  if (set.roster.entries.length == 0) {
+    screen.print("no extensions yet \u{2014} sources \u{203a} a adds a git URL, a folder or an archive \u{b7} docs/EXTENSIONS.md explains how to make one")
+    return 0
+  }
+  for (const entry of set.roster.entries) {
+    const health = healthOf(set, entry.id)
+    screen.print(`${pad(stateCell(entry, health != null ? extensionHealth.healthLine(health) : null), 34)} ${pad(entry.name, 24)} ${pad(entry.version, 10)} ${pad(entry.label, 14)} ${noteFor(entry)}`)
+  }
+  return 0
+}
+
+function enableVerb(id: string, project: bool, on: bool): int uses files, shell, screen, clock, random {
+  const reason = extensionInstall.setSwitch(id, on, project ? "project" : "everywhere", on ? "shell" : "board")
+  if (reason != "") {
+    screen.error(reason)
+    return 1
+  }
+  screen.print(`${id} ${on ? "on" : "off"} (${project ? "this project" : "everywhere"}) \u{2014} r reloads`)
+  if (on) {
+    const found = extensionRoster.findEntry(extensionRoster.computeRoster(filesCwd.getOriginalCwd(), processState.getSessionExtensions()).entries, id)
+    const about = found != null && found.manifest != null ? extensionManifest.textOf(found.manifest, "description") : ""
+    if (about != "") {
+      screen.print(`about     ${about}`)
+    }
+  }
+  return 0
+}
+
+function fenceVerb(entry: string, fence: bool): int uses files, shell, screen {
+  const error = fence ? extensionBlocklist.block(entry) : extensionBlocklist.unblock(entry)
+  if (error != "") {
+    screen.error(error)
+    return 1
+  }
+  screen.print(`${fence ? "blocked" : "unblocked"} ${entry}`)
+  return 0
+}
+
+function parse(rest: string[]): Parsed {
+  let words: string[] = []
+  let json = false
+  let project = false
+  let source = ""
+  for (let i = 1; i < rest.length; i += 1) {
+    const word = rest[i]
+    if (word == "--json") {
+      json = true
+    } else if (word == "--project") {
+      project = true
+    } else if (word == "--source" && i + 1 < rest.length) {
+      source = rest[i + 1]
+      i += 1
+    } else {
+      words.push(word)
+    }
+  }
+  return { verb: rest.length > 0 ? rest[0] : "", words, json, project, source }
+}
+
+function extensionsMain(rest: string[]): int uses files, shell, screen, clock, random {
+  const given = parse(rest)
+  switch (given.verb) {
+    case "list":
+      if (given.source != "") {
+        screen.error("extensions list --source is not built yet \u{2014} waits for integrations/extensions/sources.ts")
+        return 1
+      }
+      return listVerb(given.json)
+    case "enable", "disable":
+      if (given.words.length != 1) {
+        screen.error(`error: missing required argument 'id'`)
+        return 1
+      }
+      return enableVerb(given.words[0], given.project, given.verb == "enable")
+    case "fence", "unfence":
+      if (given.words.length != 1) {
+        screen.error(`error: missing required argument 'entry'`)
+        return 1
+      }
+      return fenceVerb(given.words[0], given.verb == "fence")
+  }
+  if (WAITING.includes(given.verb)) {
+    screen.error(`extensions ${given.verb} is not built yet \u{2014} waits for integrations/extensions/${given.verb == "inspect" ? "validate" : given.verb == "scaffold" ? "cli" : given.verb == "sources" || given.verb == "add" || given.verb == "remove" || given.verb == "refresh" ? "sources" : "install"}.ts`)
+    return 1
+  }
+  return commandHelp.showCommandHelp(["extensions"])
+}

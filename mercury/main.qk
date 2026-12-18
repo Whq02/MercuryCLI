@@ -69,6 +69,7 @@ const OWN: commandLine.Option[] = [
 ]
 
 function launch(given: Map<string, string[]>): Launch {
+  processState.setSessionExtensions(given.get("extension") ?? [])
   return { asking: commandLine.on(given, "ask"), confining: commandLine.on(given, "confine"), account: commandLine.text(given, "login"), message: commandLine.text(given, "say"), starting: false, scheduling: false, at: 0, fixed: false }
 }
 

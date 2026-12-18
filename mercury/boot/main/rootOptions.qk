@@ -51,7 +51,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "--concourse-on", words: "Turn the Session Manager back on for this and every future boot (persisted; the default is on; `-concourse-on` is the same switch)", waits: "screen/concourse-model" },
   { flags: "--agent-defs <json>", words: "Extra agent definitions (JSON)", waits: "tools/crewmate/loadAgentsDir" },
   { flags: "--config-layers <sources>", words: "Which settings sources may apply, comma-separated: user, project, local", waits: "platform/settings" },
-  { flags: "--extension <path>", words: "An extension folder approved for this session only (repeatable)", initial: "[]", repeats: true, waits: "integrations/extensions" },
+  { flags: "--extension <path>", words: "An extension folder approved for this session only (repeatable)", initial: "[]", repeats: true },
   { flags: "--no-commands", words: "Disable all slash commands", waits: "commands/catalogue" },
   { flags: "-v, --version", words: "Print the version" },
   { flags: "-w, --worktree [name]", words: "Run inside a managed worktree", waits: "platform/git/worktree" },
