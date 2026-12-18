@@ -266,6 +266,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
         chat.toast({ key: "send-now", text: words.text, wayOut: words.wayOut, priority: "immediate" }, clock.now())
       }
     }
+    if (chat.suspendAsked()) {
+      instanceStopContinue.stopChatForSuspend()
+    }
     if (chat.backgroundAsked()) {
       const receipt = focusedConnector.backgroundShell()
       if (receipt.outcome != "applied") {

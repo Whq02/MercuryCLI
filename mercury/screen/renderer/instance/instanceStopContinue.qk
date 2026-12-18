@@ -1,0 +1,26 @@
+function stopForSuspend(leave: string, enter: string): bool uses screen, shell {
+  screen.cooked()
+  shell.signal(shell.self(), "TSTP")
+  if (!screen.raw(leave)) {
+    return false
+  }
+  screen.write(enter)
+  return true
+}
+
+function suspended(found: keys.Key[], enter: string): bool uses files, screen, shell {
+  const system = files.system()
+  return found.some(key => rootStopContinue.isSuspendKey(key, system)) && stopForSuspend(shutdownRestoration.cleanupTerminalModes(), enter)
+}
+
+function stopChatForSuspend() uses files, shell, screen, clock {
+  if (!chat.suspend()) {
+    return
+  }
+  if (!fullscreen.isFullscreenEnvEnabled()) {
+    screen.write(ChatKeys.SUSPEND_NOTICE)
+  }
+  shell.signal(shell.self(), "TSTP")
+  chat.resume()
+  chat.repaint(clock.now())
+}

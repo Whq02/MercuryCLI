@@ -3,6 +3,7 @@ const HELD = 30
 const IDLE = 250
 const CREW = 80
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
+const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
 
 function advance(mut s: chat.Screen, bytes: string, now: int): int uses screen {
   press(s, bytes, now)
@@ -82,6 +83,10 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       if (heard.name == "focus") {
         s.previous = { ...s.previous, rows: repeat("", s.previous.rows.length) }
       }
+      continue
+    }
+    if (rootStopContinue.isSuspendKey(heard, s.system)) {
+      s.suspending = true
       continue
     }
     s.interacted = now

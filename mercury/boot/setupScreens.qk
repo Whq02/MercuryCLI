@@ -115,6 +115,9 @@ function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {
   let previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), compositor.start())
   while (true) {
     const found = nextKeys(reader)
+    if (found != null && instanceStopContinue.suspended(found, compositor.enter())) {
+      previous = compositor.start()
+    }
     if (found == null) {
       return false
     }
@@ -137,6 +140,9 @@ function sovereignConsentCard(): string uses files, shell, screen, clock {
   let previous = paintCard(sovereignCard(select, screen.columns()), compositor.start())
   while (true) {
     const found = nextKeys(reader)
+    if (found != null && instanceStopContinue.suspended(found, compositor.enter())) {
+      previous = compositor.start()
+    }
     if (found == null) {
       return "exit"
     }

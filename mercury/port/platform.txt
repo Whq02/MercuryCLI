@@ -423,3 +423,4 @@ src/platform/files/cachePaths.ts -> mercury/platform/files/cachePaths.qk (~/Libr
 src/platform/logs/errorLog.ts -> mercury/platform/logs/errorLog.qk (logError, logMCPError and logMCPDebug write through errorLogSink as they are called; an error is its words; API request capture waits)
 src/platform/substrate/operationJournal.ts -> mercury/platform/substrate/operationJournal.qk (a run of one directory is serialised by its .lock file, as across processes; a step gives its digest, "" for none, and fails JournalStepFailed)
 src/platform/processes/watchRoot.ts -> mercury/platform/processes/watchRoot.qk (a watch is read in a loop on files.changes where today's takes a callback; node's close-on-exit patch is not needed)
+src/platform/host-os/terminal.ts -> mercury/platform/host-os/hostTerminal.qk

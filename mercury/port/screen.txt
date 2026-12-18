@@ -840,3 +840,5 @@ src/screen/composer/useComposerSelection.ts -> mercury/screen/composer/composerS
 src/screen/composer/useCopyOnSelect.ts -> mercury/screen/chat/ChatKeys.qk (folded: a settled selection is copied where the pointer lets go)
 src/screen/composer/exampleCommands.ts -> not needed: today's shows an example only while promptSuggestionEnabled, which its launch sets false and nothing sets true
 src/screen/composer/usePromptSuggestion.ts -> not needed: today's launch sets promptSuggestionEnabled false and nothing sets it true, so no suggestion is ever made
+src/screen/renderer/root/stop-continue.ts -> mercury/screen/renderer/root/rootStopContinue.qk (the re-arm bytes are each screen's own enter, written again after the continue)
+src/screen/renderer/instance/stop-continue.ts -> mercury/screen/renderer/instance/instanceStopContinue.qk (ctrl+z gives the terminal back and stops; fg takes it again and paints whole; a TSTP, TTIN or TTOU sent from outside waits on the language hearing them)

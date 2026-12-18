@@ -78,7 +78,12 @@ function InvalidSettingsDialog(errors: validation.ValidationError[], removable: 
     if (bytes == "" || clock.now() - opened < ARM_MS) {
       continue
     }
-    for (const key of keys.feed(reader, bytes)) {
+    const found = keys.feed(reader, bytes)
+    if (instanceStopContinue.suspended(found, compositor.enter())) {
+      previous = compositor.start()
+      continue
+    }
+    for (const key of found) {
       if (key.name == "up") {
         selected = (selected + options.length - 1) % options.length
       } else if (key.name == "down") {

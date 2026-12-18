@@ -222,6 +222,10 @@ function ResumeSession(initialQuery: string): string | null uses files, shell, s
       found = keys.flush(reader)
     }
     r.reader = reader
+    if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {
+      r.previous = compositor.start()
+      paint(r, clock.now())
+    }
     for (const key of found) {
       press(r, key, clock.now())
       if (r.done) {

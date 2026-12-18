@@ -415,6 +415,10 @@ function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell
       found = keys.flush(reader)
     }
     b.reader = reader
+    if (instanceStopContinue.suspended(found, compositor.enter())) {
+      b.previous = compositor.start()
+      paint(b)
+    }
     const wasOnboarding = b.steps[b.index] != "trust"
     for (const key of found) {
       press(b, key, clock.now())
