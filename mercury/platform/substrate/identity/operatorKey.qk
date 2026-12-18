@@ -33,11 +33,11 @@ function parseKeyFile(path: string, raw: string): string fails OperatorKeyRefuse
   if (f.v != OPERATOR_KEY_VERSION || f.alg != "Ed25519") {
     fail corruptKeyError(path, "not a v1 Ed25519 key file")
   }
-  const publicKeyRaw = webPush.fromBase64url(f.publicKey)
+  const publicKeyRaw = wirebase64.fromUrl(f.publicKey)
   if (publicKeyRaw == null || publicKeyRaw.length != 32) {
     fail corruptKeyError(path, "public key is not 32 bytes")
   }
-  const seed = webPush.fromBase64url(f.privateKey)
+  const seed = wirebase64.fromUrl(f.privateKey)
   if (seed == null || seed.length != 32 || ed25519.public(seed) != publicKeyRaw) {
     fail corruptKeyError(path, "the private key does not make the public key")
   }
@@ -99,7 +99,7 @@ function readOrBirthKey(path: string): string uses files, shell, clock, random, 
       }
     }
     const seed = mintSeed()
-    const contents = `${slowOperations.jsonStringify(json.parse(json.stringify({ v: OPERATOR_KEY_VERSION, alg: "Ed25519", createdAt: clock.now(), publicKey: crypto.base64url(ed25519.public(seed)), privateKey: crypto.base64url(seed) })), 2)}\n`
+    const contents = `${slowOperations.jsonStringify(json.parse(json.stringify({ v: OPERATOR_KEY_VERSION, alg: "Ed25519", createdAt: clock.now(), publicKey: wirebase64.url(ed25519.public(seed)), privateKey: wirebase64.url(seed) })), 2)}\n`
     try {
       folders.make(paths.dirname(filesPath.style(), path))
       files.chmod(paths.dirname(filesPath.style(), path), 0o700) catch {

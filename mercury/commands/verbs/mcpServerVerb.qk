@@ -52,7 +52,7 @@ function realpathOf(path: string): string uses files fails Refused {
 
 function grantsOf(cwd: string, tokenFile: string | null): automationAccess.Grant[] uses files, shell, random fails Refused {
   if (tokenFile == null) {
-    return [{ name: "mcp-client", token: crypto.base64url(random.bytes(32)), oauth: null, run: false, send: [] }]
+    return [{ name: "mcp-client", token: wirebase64.url(random.bytes(32)), oauth: null, run: false, send: [] }]
   }
   const location = paths.relative(gitRoot.style(), cwd, realpathOf(tokenFile)) ?? ""
   if (location != ".." && !location.startsWith("../") && !location.startsWith("..\\") && !paths.isAbsolute(gitRoot.style(), location)) {

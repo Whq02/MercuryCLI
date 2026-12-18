@@ -50,7 +50,7 @@ function digest(value: string): string {
 }
 
 function fresh(): string uses random {
-  return crypto.base64url(random.bytes(32))
+  return wirebase64.url(random.bytes(32))
 }
 
 function approvalCode(): string uses random {

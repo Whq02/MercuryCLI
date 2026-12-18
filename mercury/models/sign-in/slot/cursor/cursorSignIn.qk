@@ -35,7 +35,7 @@ function emailOf(run: slotSignIn.Run, token: string): string | null uses network
 }
 
 function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
-  const verifier = crypto.base64url(random.bytes(96))
+  const verifier = wirebase64.url(random.bytes(96))
   const challenge = crypto.generateCodeChallenge(verifier)
   const id = uuid.randomUUID()
   slotIo.secret(verifier)
