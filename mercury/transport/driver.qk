@@ -33,11 +33,8 @@ type Stream = {
   again: Again | null,
   via: int,
   tally: streamCutForensics.Tally,
-<<<<<<< Updated upstream
-  follow: Follow | null
-=======
+  follow: Follow | null,
   riding: openaiSocketTransport.Riding | null
->>>>>>> Stashed changes
 }
 
 type Follow = { url: string, method: string, headers: Map<string, string>, payload: string, limitMs: int, hops: int, secrets: string[] }
@@ -101,11 +98,8 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     again: null,
     via: 0,
     tally: streamCutForensics.opened(clock.now(), 0),
-<<<<<<< Updated upstream
-    follow: null
-=======
+    follow: null,
     riding: null
->>>>>>> Stashed changes
   }
   let request = r
   request.model = target.model
