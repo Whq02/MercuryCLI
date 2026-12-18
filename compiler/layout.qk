@@ -168,6 +168,7 @@ function direct(): string[] {
     "0 files.lock(string): int raise rt_files.locking call rt_fileops.lock",
     "0 files.lstat(string): rt_fileops.Stat raise rt_files.fault call rt_fileops.lstat then rt_fileops.facts",
     "0 files.chmod(string, int): void raise rt_files.fault call rt_fileops.chmod",
+    "0 files.sync(string): void raise rt_files.fault call rt_fileops.sync",
     "0 files.realpath(string): string raise rt_files.fault call rt_fileops.realpath",
     "0 files.readlink(string): string raise rt_files.fault call rt_fileops.readlink",
     "0 files.setTimes(string, int, int): void raise rt_files.fault call rt_fileops.setTimes",

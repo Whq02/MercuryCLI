@@ -1356,3 +1356,13 @@ function netPeer(h: int, fd: int, out: int): int {
   }
   return 0
 }
+
+function sync(h: int, path: int): int {
+  const fd = retry(5, path, 0x1000000, 0)
+  if (fd < 0) {
+    return linux(fd)
+  }
+  const done = linux(retry(95, fd, 0, 0))
+  close(fd)
+  return done
+}

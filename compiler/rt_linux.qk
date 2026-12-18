@@ -1452,3 +1452,13 @@ function netPeer(h: int, fd: int, out: int): int {
   }
   return 0
 }
+
+function sync(h: int, path: int): int {
+  const fd = retrying(OPEN, HERE, path, 0x80000, 0)
+  if (fd < 0) {
+    return fd
+  }
+  const done = retrying(0x52004a, fd, 0, 0, 0)
+  close(fd)
+  return done
+}
