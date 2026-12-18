@@ -556,40 +556,6 @@ function validateInput(input: debugSchema.Input): string {
   return ""
 }
 
-function debuggerShellCommand(text: string): string {
-  let i = 0
-  while (i < text.length && " \t\n\r".includes(text[i])) {
-    i += 1
-  }
-  if (i < text.length && text[i] == "`") {
-    i += 1
-  }
-  while (i < text.length && " \t\n\r".includes(text[i])) {
-    i += 1
-  }
-  let rest = text.slice(i)
-  let exec = false
-  if (rest.startsWith("-exec") && rest.length > 5 && " \t\n\r".includes(rest[5])) {
-    exec = true
-    rest = rest.slice(5).trimStart()
-  }
-  let after = ""
-  if (rest.startsWith("platform") && rest.length > 8 && " \t\n\r".includes(rest[8]) && rest.slice(8).trimStart().startsWith("shell")) {
-    after = rest.slice(8).trimStart().slice(5)
-  } else if (rest.startsWith("shell")) {
-    after = rest.slice(5)
-  } else if (exec && rest.startsWith("!")) {
-    const command = rest.slice(1).trimStart()
-    return command != "" ? command : ""
-  } else {
-    return ""
-  }
-  if (after == "" || !" \t\n\r".includes(after[0])) {
-    return ""
-  }
-  return after.trimStart()
-}
-
 function debuggeeTexts(v: json.Value, field: string, mut out: string[]) {
   if (v == null) {
     return
@@ -695,7 +661,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
     if (floor != null) {
       return floor
     }
-    const command = debuggerShellCommand(text)
+    const command = flowLaw.debuggerShellCommand(text) ?? ""
     if (command == "") {
       const console = consoleCommand(text)
       if (console != null) {
