@@ -1,0 +1,49 @@
+function commandEchoPrefixes(): string[] {
+  return [`<${messageTags.COMMAND_MESSAGE_TAG}>`, `<${messageTags.COMMAND_NAME_TAG}>`, `<${messageTags.LOCAL_COMMAND_STDOUT_TAG}>`, `<${messageTags.LOCAL_COMMAND_STDERR_TAG}>`, `<${messageTags.TASK_NOTIFICATION_TAG}>`, messageTags.MONITOR_BLOCK_OPENING, "<system-reminder>"]
+}
+
+const COMMAND_ECHO_PREFIXES = commandEchoPrefixes()
+
+function isCommandEcho(text: string): bool {
+  const s = text.trimStart()
+  return COMMAND_ECHO_PREFIXES.some(prefix => s.startsWith(prefix))
+}
+
+function operatorText(turn: dialog.Turn): string | null {
+  if (turn.role != "user") {
+    return null
+  }
+  const kind = wirecore.at(turn.origin ?? null, "kind")
+  if (kind != null && !(kind.kind == "string" && kind.string == "human")) {
+    return null
+  }
+  let said: string[] = []
+  for (const part of turn.parts) {
+    if (part.kind == "result") {
+      return null
+    }
+    if (part.kind == "text" && part.meta != true && part.attachment == null) {
+      if (isCommandEcho(part.text)) {
+        return null
+      }
+      if (part.text.trim() != "") {
+        said.push(part.text)
+      }
+    }
+  }
+  return said.length == 0 ? null : said.join("\n")
+}
+
+function isOperatorTurn(turn: dialog.Turn): bool {
+  return operatorText(turn) != null
+}
+
+function countOperatorTurns(history: dialog.Turn[]): int {
+  let turns = 0
+  for (const turn of history) {
+    if (isOperatorTurn(turn)) {
+      turns += 1
+    }
+  }
+  return turns
+}

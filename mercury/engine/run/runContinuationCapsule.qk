@@ -1,0 +1,72 @@
+const MAX_LIST = 12
+
+function ago(at: int | null, now: int): string {
+  if (at == null || at == 0) {
+    return "unknown age"
+  }
+  const s = max(0, (now - at + 500) / 1000)
+  if (s < 90) {
+    return `${s}s ago`
+  }
+  if (s < 5400) {
+    return `${(s + 30) / 60}m ago`
+  }
+  return `${(s + 1800) / 3600}h ago`
+}
+
+function buildRunContinuationCapsule(owner: string, recallPaths: string[]): string | null uses files, shell, clock, random {
+  const snap = runCoordinator.getRunSnapshot(owner)
+  if (snap == null || !snap.substantive) {
+    return null
+  }
+  const now = clock.now()
+  let lines: string[] = []
+  lines.push("## Active run (deterministic \u{2014} from the run kernel, not summarized)")
+  lines.push(`Objective: ${snap.objective}`)
+  lines.push(`Lifecycle: ${snap.lifecycle} \u{00b7} phase ${snap.phase} (${snap.phaseReason})`)
+  const open = runKernel.openDeliverables(snap)
+  const done = snap.deliverables.filter(d => d.state == "done")
+  if (open.length > 0) {
+    lines.push(`Open deliverables (${open.length}):`)
+    for (const d of open.slice(0, MAX_LIST)) {
+      lines.push(`- [${d.state}] ${d.title != "" ? d.title : d.id}`)
+    }
+    if (open.length > MAX_LIST) {
+      lines.push(`- \u{2026}and ${open.length - MAX_LIST} more`)
+    }
+  }
+  if (done.length > 0) {
+    lines.push(`Completed (receipts only \u{2014} do NOT redo): ${done.slice(0, MAX_LIST).map(d => d.title != "" ? d.title : d.id).join("; ")}${done.length > MAX_LIST ? ` \u{2026}+${done.length - MAX_LIST}` : ""}`)
+  }
+  if (snap.changedPaths.length > 0) {
+    lines.push(`Changed files (${snap.totalChangedPaths} total): ${snap.changedPaths.slice(max(0, snap.changedPaths.length - MAX_LIST)).join(", ")}`)
+  }
+  const failures = snap.recentEffects.filter(e => e.outcome == "failed" || e.outcome == "indeterminate")
+  if (failures.length > 0) {
+    lines.push("Failed/indeterminate attempts (ruled out \u{2014} do not repeat blindly):")
+    for (const f of failures.slice(max(0, failures.length - 5))) {
+      lines.push(`- ${f.operation != "" ? f.operation : f.toolName}: ${f.outcome} (${ago(f.at, now)})`)
+    }
+  }
+  if (snap.pendingTools.length > 0) {
+    lines.push(`Interrupted mid-flight (inspect real state before retrying): ${snap.pendingTools.map(p => p.toolName).join(", ")}`)
+  }
+  lines.push(`Verification: ${snap.verification.state} \u{2014} ${snap.verification.detail}`)
+  const fed = snap.ideFeedback.at
+  lines.push(`IDE feedback: ${snap.ideFeedback.state}${fed != null && fed != 0 ? ` (${ago(fed, now)})` : ""}`)
+  const blocker = snap.blocker
+  if (blocker != null) {
+    lines.push(`BLOCKER (${blocker.ownedBy}): ${blocker.description} \u{2014} resumes when: ${blocker.resumeCondition}`)
+  }
+  if (snap.nextAction != "") {
+    lines.push(`Next concrete action: ${snap.nextAction}`)
+  }
+  if (recallPaths.length > 0) {
+    lines.push(`Files that mattered (re-READ on demand \u{2014} contents not carried): ${recallPaths.slice(0, MAX_LIST).join(", ")}${recallPaths.length > MAX_LIST ? ` \u{2026}+${recallPaths.length - MAX_LIST}` : ""}`)
+  }
+  const capsuleLine = contextCapsule.capsuleContinuationLine(owner, 8)
+  if (capsuleLine != null && capsuleLine != "") {
+    lines.push(capsuleLine)
+  }
+  return lines.join("\n")
+}

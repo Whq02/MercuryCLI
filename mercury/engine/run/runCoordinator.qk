@@ -1,0 +1,145 @@
+const SUBSTANTIVE_TOOLS = ["Edit", "Write", "NotebookEdit", "MultiEdit", "TaskCreate", "TaskUpdate"]
+
+let runs: Map<string, runKernel.RunSnapshot> = new Map()
+
+door function applied(owner: string, snapshot: runKernel.RunSnapshot) {
+  runs.set(owner, snapshot)
+}
+
+door function getRunSnapshot(owner: string): runKernel.RunSnapshot | null {
+  return runs.get(owner) ?? null
+}
+
+function noteRunEvent(owner: string, event: runKernel.RunEvent) uses files, shell, clock, random, screen {
+  noteRunEvents(owner, [event])
+}
+
+function noteRunEvents(owner: string, events: runKernel.RunEvent[]) uses files, shell, clock, random, screen {
+  const held = getRunSnapshot(owner)
+  if (held == null || events.length == 0) {
+    return
+  }
+  let snapshot = held
+  for (const event of events) {
+    snapshot = runKernel.reduceRunEvent(snapshot, event)
+  }
+  applied(owner, snapshot)
+}
+
+function acceptUserRequest(owner: string, objective: string, rootMessageId: string | null) uses files, shell, clock, random, screen {
+  const held = getRunSnapshot(owner)
+  const at = clock.now()
+  if (held == null || runKernel.isTerminalLifecycle(held.lifecycle)) {
+    applied(owner, runKernel.emptyRunSnapshot(oauthLifecycle.uuid(random.bytes(16)), owner, objective, rootMessageId, at))
+    return
+  }
+  applied(owner, runKernel.reduceRunEvent(held, { type: "request-accepted", at, objective, rootMessageId }))
+}
+
+function noteTurnEnd(owner: string, reason: string, aborted: bool) uses files, shell, clock, random, screen {
+  const held = getRunSnapshot(owner)
+  if (held == null) {
+    return
+  }
+  if (aborted && !runKernel.isTerminalLifecycle(held.lifecycle)) {
+    noteRunEvent(owner, { type: "cancelled", at: clock.now(), reason: "operator interrupt" })
+  } else if (reason == "model_error" && !runKernel.isTerminalLifecycle(held.lifecycle)) {
+    noteRunEvent(owner, { type: "stop-decision", at: clock.now(), decision: "api-error", detail: "turn ended on an API error \u{2014} run stays active, no continuation" })
+  }
+}
+
+function taskStatusToDeliverable(status: string): runKernel.DeliverableState {
+  return match (status) {
+    "completed" => "done",
+    "in_progress" => "in-progress",
+    "deleted" => "dropped",
+    _ => "open",
+  }
+}
+
+function deliverableEvents(snapshot: runKernel.RunSnapshot, listed: tasks.Task[], at: int): runKernel.RunEvent[] {
+  let events: runKernel.RunEvent[] = []
+  for (const task of listed) {
+    const mapped = taskStatusToDeliverable(task.status)
+    let existing: runKernel.RunDeliverable | null = null
+    for (const d of snapshot.deliverables) {
+      if (d.id == task.id) {
+        existing = d
+        break
+      }
+    }
+    if (existing == null || existing.state != mapped || existing.title != task.subject) {
+      events.push({ type: "task-transition", at, taskId: task.id, title: task.subject, state: mapped })
+    }
+  }
+  return events
+}
+
+function droppedEvents(snapshot: runKernel.RunSnapshot, listed: tasks.Task[], at: int): runKernel.RunEvent[] {
+  const live = listed.map(task => task.id)
+  let events: runKernel.RunEvent[] = []
+  for (const d of snapshot.deliverables) {
+    if (!live.includes(d.id) && (d.state == "open" || d.state == "in-progress")) {
+      events.push({ type: "task-transition", at, taskId: d.id, title: d.title, state: "dropped" })
+    }
+  }
+  return events
+}
+
+function syncDeliverablesFromTasks(owner: string) uses files, shell, clock, random, screen {
+  const held = getRunSnapshot(owner)
+  if (held == null) {
+    return
+  }
+  const listId = tasks.getTaskListId()
+  const listed = tasks.listTasks(listId) catch {
+    return
+  }
+  noteRunEvents(owner, deliverableEvents(held, listed, clock.now()))
+  if (listed.length == 0 && runKernel.openDeliverables(held).length > 0) {
+    const epoch = tasks.readTaskEpoch(listId) catch {
+      return
+    }
+    if (epoch == 0) {
+      return
+    }
+  }
+  const after = getRunSnapshot(owner)
+  if (after != null) {
+    noteRunEvents(owner, droppedEvents(after, listed, clock.now()))
+  }
+}
+
+function noteToolStarted(owner: string, toolName: string, toolUseId: string) uses files, shell, clock, random, screen {
+  const held = getRunSnapshot(owner)
+  if (held == null || runKernel.isTerminalLifecycle(held.lifecycle)) {
+    return
+  }
+  let events: runKernel.RunEvent[] = [{ type: "tool-started", at: clock.now(), toolName, toolUseId }]
+  if (SUBSTANTIVE_TOOLS.includes(toolName) && !held.substantive) {
+    events.push({ type: "substantive", at: clock.now(), reason: `invoked ${toolName}` })
+  }
+  noteRunEvents(owner, events)
+}
+
+function declaredPathOf(input: json.Value): string | null {
+  const filePath = wirecore.at(input, "file_path")
+  if (filePath != null && filePath.kind == "string") {
+    return filePath.string
+  }
+  const notebookPath = wirecore.at(input, "notebook_path")
+  return notebookPath != null && notebookPath.kind == "string" ? notebookPath.string : null
+}
+
+function noteToolTerminal(owner: string, toolName: string, toolUseId: string, ok: bool, input: json.Value) uses files, shell, clock, random, screen {
+  const held = getRunSnapshot(owner)
+  if (held == null || runKernel.isTerminalLifecycle(held.lifecycle)) {
+    return
+  }
+  const declared = declaredPathOf(input)
+  if (SUBSTANTIVE_TOOLS.includes(toolName)) {
+    noteRunEvent(owner, { type: "tool-effected", at: clock.now(), toolName, toolUseId, operation: toolName.toLowerCase(), outcome: ok ? "succeeded" : "failed", changedPaths: ok && declared != null && declared != "" ? [declared] : [] })
+    return
+  }
+  noteRunEvent(owner, { type: "tool-effected", at: clock.now(), toolName, toolUseId, operation: toolName.toLowerCase(), outcome: ok ? "no-change" : "failed", changedPaths: [] })
+}

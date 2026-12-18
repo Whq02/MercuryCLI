@@ -1,0 +1,42 @@
+type RootRequest = { id: string | null, text: string }
+
+function turnOwningSource(querySource: string | null): bool {
+  if (querySource == null) {
+    return false
+  }
+  return querySource.startsWith("main_thread") || querySource == "sdk" || querySource.startsWith("agent:")
+}
+
+function lastRealUserMessage(history: dialog.Turn[]): RootRequest | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const text = operatorTurns.operatorText(history[i])
+    if (text != null) {
+      return { id: history[i].id ?? null, text }
+    }
+  }
+  return null
+}
+
+function objectiveFromRequest(text: string): string {
+  const flat = strings.collapseWhitespace(text)
+  return flat.length > 240 ? `${flat.slice(0, 237)}\u{2026}` : flat
+}
+
+function observeTurnStart(history: dialog.Turn[], querySource: string | null, seat: string) uses files, shell, clock, random, screen {
+  if (!turnOwningSource(querySource)) {
+    return
+  }
+  const root = lastRealUserMessage(history)
+  if (root == null) {
+    return
+  }
+  runCoordinator.acceptUserRequest(resolveOwner.processOwnerForLane(seat), objectiveFromRequest(root.text), root.id)
+}
+
+function observeTurnEnd(querySource: string | null, seat: string, reason: string, aborted: bool) uses files, shell, clock, random, screen {
+  if (!turnOwningSource(querySource)) {
+    return
+  }
+  runCoordinator.noteTurnEnd(resolveOwner.processOwnerForLane(seat), reason, aborted)
+  verificationState.markTreeSuspectAfterTurn()
+}

@@ -1,4 +1,15 @@
+type Ended = { reason: string }
+
 function answer(target: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool): int uses files, shell, screen, network, clock, random, secrets {
+  const seat = request.seat ?? ""
+  runTurnObserver.observeTurnStart(request.history, request.querySource ?? null, seat)
+  let ended: Ended = { reason: "completed" }
+  const status = answered(target, request, session, allowed, ended)
+  runTurnObserver.observeTurnEnd(request.querySource ?? null, seat, ended.reason, status == 130)
+  return status
+}
+
+function answered(target: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool, mut ended: Ended): int uses files, shell, screen, network, clock, random, secrets {
   const turnId = oauthLifecycle.uuid(random.bytes(16))
   let state = turnState.fresh()
   let rounds = 0
@@ -46,6 +57,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           continue
         }
         crew.failed(session.crew, fault.message)
+        ended.reason = "model_error"
         return 1
       }
       const refused = modelReply.refusalsOf(received)
@@ -79,10 +91,13 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
             crew.parked(session.crew, part.name)
             crew.running(session.crew, part)
             runnerRows.running(part, clock.now())
+            const owner = resolveOwner.processOwnerForLane(seat)
+            runCoordinator.noteToolStarted(owner, part.name, part.id)
             let result = toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
             crew.finished(session.crew, result)
             runnerRows.finished(result, clock.now())
             const args = wirecore.parse(part.text)
+            runCoordinator.noteToolTerminal(owner, part.name, part.id, result.kind == "result" && !result.failed, args)
             const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, part.name, part.id, args, result)
             if (pointer != null && result.kind == "result") {
               result = { ...result, text: pointer.words }

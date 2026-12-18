@@ -61,3 +61,29 @@ function parseOwnerKey(key: string): OwnerIdentity fails NotOwnerKey {
 function agentLane(agentId: string): string {
   return `agent:${agentId}`
 }
+
+const FILE_STEM_UNSAFE = regex.compile("[^a-zA-Z0-9_-]", "")
+const BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+function base36(value: int): string {
+  if (value == 0) {
+    return "0"
+  }
+  let digits: string[] = []
+  let rest = value
+  while (rest > 0) {
+    digits.push(BASE36.slice(rest % 36, rest % 36 + 1))
+    rest = rest / 36
+  }
+  return digits.reverse().join("")
+}
+
+function ownerKeyFileStem(key: string): string fails NotOwnerKey {
+  let h = 5381
+  for (let i = 0; i < key.length; i += 1) {
+    h = (h * 33 + key.charCodeAt(i)) & 0xffffffff
+  }
+  const id = parseOwnerKey(key)
+  const lane = regex.replace(FILE_STEM_UNSAFE, id.lane, "_").slice(0, 24)
+  return `${regex.replace(FILE_STEM_UNSAFE, id.sessionId, "_").slice(0, 36)}-${lane}-${base36(h)}`
+}
