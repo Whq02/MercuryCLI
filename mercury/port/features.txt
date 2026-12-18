@@ -15,7 +15,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the first screen (boot face) · run `quicksilver` · screen/boot-face · not seen whole
 - Shift+Right and Shift+Left between the first screen, the session board and the chat · ⇧→ ⇧← · screen/routes · the crash on a stale session is fixed (4433cabd); not seen beside today's since
 - a session whose process is gone · first screen, row reads `parked · ↵ brings it back` · daemon/concourse-workers · equal (02e4b289)
-- Boot Menu, Logins/Keys, Profiles doors · from the first screen · screen/boot-face · equal but data (lane notes); Profiles new and remove wait for his answer
+- Boot Menu, Logins/Keys, Profiles doors · from the first screen · screen/boot-face · equal but data (lane notes); Profiles new and remove wait on a question to the user
 
 ## Chat
 
@@ -28,7 +28,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 ## Side cards and pop-ups
 
 - the files card (hover lights it, click opens Mercury · files) · left rail · screen/fullscreen-layout · equal (7e0bbdec)
-- the usage card · left rail · screen/settings/usage · not seen since his finding (bars not lined up)
+- the usage card · right rail · screen/cockpit-gauges/helmVitalsModel · differs: bars not lined up (open finding); account line equal (f9097e61)
 - the model picker · /model · commands/model/picker · equal (lane check)
 - /mcp · /mcp · commands/mcp · on main (be5f5349)
 - the approval card (`allow this?`) · a Bash command in default mode · permissions/cards · differs: no `ctrl+e explain`; don't ask again, the suggested prefix and amending with tab equal (c3347143, fc1a8bed); the fallback card (`Tool use`, WebSearch), the fetch card and the convention card equal (28aa1f9a, dd7275ec); the skill, git, browser and memory-rule cards built, not seen; the computer, media and PowerShell cards are missing
@@ -36,6 +36,22 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the change set card (`Apply change set`) · a ChangeSet apply in default mode · permissions/cards/change-set · equal but the plan id and digest (fc1a8bed)
 - the chat while a card waits (`waiting for your answer`) · any card · screen/messages · equal (eec92d3f)
 - the question card · a model calls AskUserQuestion · permissions/cards/ask-user-question · equal (3af16643, ea83448f: tabs, single and multi, typed Other, review, revise, submit, the answered rows, the model's answer text)
+
+## Slash commands (seen with `drive NAME '/cmd\r' --ours=--chat`, beside today's --chat)
+
+- /help · /help · screen/help, screen/composer/ComposerHelpMenu · equal (d15759b1): strip hint, ctrl+t, ctrl+x s, ctrl+z, deck chips
+- /diff · /diff · commands/diff, screen/diff · equal (d15759b1)
+- /runs · /runs · commands/runs · equal (cbc21932)
+- /memory, /agents, /mcp, /palette, /browse, /sessions, /copy, /title · each typed alone · commands/* · equal (405c0012)
+- /team, /kill, /mouse, /goal · typed with no words · commands/* · equal (405c0012): echo row, the home banner stays, next card shows the command
+- /samples · /samples without MERCURY_SAMPLES · commands/samples · equal (405c0012); the list itself is missing
+- /zen · /zen · commands/zen · equal but the header's ◆ and the loopback's effort
+- /seats, /codemode · /seats, /codemode · commands/seats, codemode · equal but the machine's seat reading
+- --chat · `quicksilver --chat` · screen/routes/surfaceRoute · equal for /help and /crewmates (d15759b1); the face drops Session Manager
+- /keys, /export · /keys, /export · commands/keys, export · differs: today's opens a bottom pane, ours a centred popup
+- /health · /health · commands/health · differs: 81 checks unknown (probes not ported), the header rows and the scroll column
+- /usage · /usage · screen/settings/Usage · differs: the subscription count, the key's (ANTHROPIC_API_KEY) line, the local models card
+- /critter · /critter · commands/critter · differs: the jellyfish frame under reduced motion
 
 ## Sessions, daemon, crew
 
