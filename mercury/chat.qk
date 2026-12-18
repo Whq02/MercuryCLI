@@ -225,6 +225,21 @@ door function unstashed() {
   }
 }
 
+door function transcriptExport(): string | null {
+  if (app == null || !app.state.transcript.exporting) {
+    return null
+  }
+  app.state.transcript.exporting = false
+  return useChatSearch.plainTranscript(app.state, max(80, app.columns - 6))
+}
+
+door function transcriptExported(status: string, now: int) {
+  if (app != null && app.state.messages.expanded) {
+    app.state.transcript.status = status
+    app.state.transcript.statusAt = now
+  }
+}
+
 door function editing(): string | null {
   if (app == null) {
     return null

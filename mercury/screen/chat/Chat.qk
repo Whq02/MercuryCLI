@@ -207,6 +207,11 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       pastedImages(wanted)
       chat.repaint(clock.now())
     }
+    const transcript = chat.transcriptExport()
+    if (transcript != null) {
+      chat.transcriptExported(useChatSearch.exportTranscriptToEditor(transcript, clock.now()), clock.now())
+      chat.repaint(clock.now())
+    }
     const draft = chat.editing()
     if (draft != null) {
       chat.repaint(clock.now())
