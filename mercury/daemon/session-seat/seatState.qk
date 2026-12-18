@@ -32,6 +32,7 @@ type SeatState = {
   wait: json.Value,
   progress: Map<string, json.Value>,
   started: Map<string, int>,
+  calls: Map<string, seatProjections.SessionCallV1>,
   progressDue: int,
   progressDirty: bool,
   lastModelSettle: ModelSettle | null,
@@ -49,7 +50,7 @@ let seats: Map<string, SeatState> = new Map()
 let seatGenerations: Map<string, int> = new Map()
 
 function freshSeat(short: string, generation: int): SeatState {
-  return { short, lastAnswer: null, generation, debounceArmed: false, workPollArmed: false, lastBusy: false, lastFactsAtMs: 0, sessionId: null, tail: null, tailMessageId: null, tailBlock: null, tailBlockAt: 0, tailPhase: null, tailWithdrawn: null, tailDue: 0, tailDirty: false, streamedThisTurn: false, turnChars: 0, turnOutputTokens: null, messageOutputTokens: 0, turnThinkingChars: 0, turnThinkingBlocks: 0, firstByteAtMs: null, stateWord: null, waitingOnAgents: 0, fold: null, wait: null, progress: new Map(), started: new Map(), progressDue: 0, progressDirty: false, lastModelSettle: null, heldModel: null, heldEffort: null, heldSpawnSwitches: new Map(), lastEventAtMs: null, streamBlock: null, blockSinceMs: null, livenessDue: 0, livenessDirty: false }
+  return { short, lastAnswer: null, generation, debounceArmed: false, workPollArmed: false, lastBusy: false, lastFactsAtMs: 0, sessionId: null, tail: null, tailMessageId: null, tailBlock: null, tailBlockAt: 0, tailPhase: null, tailWithdrawn: null, tailDue: 0, tailDirty: false, streamedThisTurn: false, turnChars: 0, turnOutputTokens: null, messageOutputTokens: 0, turnThinkingChars: 0, turnThinkingBlocks: 0, firstByteAtMs: null, stateWord: null, waitingOnAgents: 0, fold: null, wait: null, progress: new Map(), started: new Map(), calls: new Map(), progressDue: 0, progressDirty: false, lastModelSettle: null, heldModel: null, heldEffort: null, heldSpawnSwitches: new Map(), lastEventAtMs: null, streamBlock: null, blockSinceMs: null, livenessDue: 0, livenessDirty: false }
 }
 
 door function seatOf(short: string): SeatState {
