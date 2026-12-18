@@ -31,11 +31,12 @@ function boxed(theme: themeTheme.Theme, title: string, rows: string[], inner: in
   return out
 }
 
-function EditUpdatedMessage(theme: themeTheme.Theme, filePath: string, hunks: structuredDiffFallback.Hunk[], headSettles: bool, width: int): string[] {
+function EditUpdatedMessage(theme: themeTheme.Theme, filePath: string, hunks: diff.StructuredPatchHunk[], headSettles: bool, width: int): string[] {
   const [added, removed] = StructuredDiffList.counts(hunks)
   const hasChanges = added > 0 || removed > 0
-  const railed = width > 76
-  const inner = max(1, width - 4 - (railed ? 2 : 0))
+  const columns = width + 2
+  const railed = columns > 80
+  const inner = railed ? max(1, columns - 14) : columns - 12
   let body: string[] = []
   if (!(headSettles && hasChanges)) {
     body.push(summary(theme, added, removed))

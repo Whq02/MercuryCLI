@@ -1,31 +1,17 @@
-function StructuredDiffList(theme: themeTheme.Theme, hunks: structuredDiffFallback.Hunk[], dim: bool, width: int): string[] {
+function StructuredDiffList(theme: themeTheme.Theme, hunks: diff.StructuredPatchHunk[], dim: bool, width: int): string[] {
   let rows: string[] = []
   for (let i = 0; i < hunks.length; i += 1) {
     if (i > 0) {
       rows.push(ThemedText.dimColor("..."))
     }
-    for (const row of structuredDiffFallback.StructuredDiffFallback(theme, hunks[i], dim, width)) {
+    for (const row of structuredDiffFallback.StructuredDiffFallback(theme, { ...hunks[i], lines: hunks[i].lines.map(line => expandTabs(boundLine(line))) }, dim, width)) {
       rows.push(row)
     }
   }
   return rows
 }
 
-function ofPatch(p: patch.Patch): structuredDiffFallback.Hunk[] {
-  let hunks: structuredDiffFallback.Hunk[] = []
-  for (const h of p.hunks) {
-    let lines: string[] = []
-    for (const line of h.lines) {
-      const sigil = line.kind == "added" ? "+" : line.kind == "removed" ? "-" : " "
-      const text = line.text.endsWith("\r\n") ? line.text.slice(0, line.text.length - 2) : line.text.endsWith("\n") ? line.text.slice(0, line.text.length - 1) : line.text
-      lines.push(sigil + text)
-    }
-    hunks.push({ oldStart: h.before + 1, newStart: h.after + 1, lines })
-  }
-  return hunks
-}
-
-function counts(hunks: structuredDiffFallback.Hunk[]): [int, int] {
+function counts(hunks: diff.StructuredPatchHunk[]): [int, int] {
   let added = 0
   let removed = 0
   for (const hunk of hunks) {
@@ -38,4 +24,34 @@ function counts(hunks: structuredDiffFallback.Hunk[]): [int, int] {
     }
   }
   return [added, removed]
+}
+
+const DIFF_LINE_RENDER_CAP = 2000
+const TAB_INTERVAL = 8
+
+function boundLine(line: string): string {
+  if (line.length <= DIFF_LINE_RENDER_CAP) {
+    return line
+  }
+  return `${line.slice(0, utf8.start(line, DIFF_LINE_RENDER_CAP))} \u{2026}[+${prompts.grouped(line.length - DIFF_LINE_RENDER_CAP)} chars \u{2014} the full line is in the file]`
+}
+
+function expandTabs(line: string): string {
+  if (!line.includes("\t")) {
+    return line
+  }
+  const sign = line.startsWith("+") || line.startsWith("-") || line.startsWith(" ") ? line.slice(0, 1) : ""
+  const pieces = line.slice(sign.length).split("\t")
+  let out = ""
+  let column = 0
+  for (let i = 0; i < pieces.length; i += 1) {
+    if (i > 0) {
+      const spaces = TAB_INTERVAL - column % TAB_INTERVAL
+      out += repeat(" ", spaces).join("")
+      column += spaces
+    }
+    out += pieces[i]
+    column += wrap.width(pieces[i])
+  }
+  return sign + out
 }

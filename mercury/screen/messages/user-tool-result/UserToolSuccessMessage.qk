@@ -1,14 +1,28 @@
-function hunksOf(input: json.Value): structuredDiffFallback.Hunk[] {
-  const before = toolViewsRegistry.field(input, "old")
-  const after = toolViewsRegistry.field(input, "new")
-  return StructuredDiffList.ofPatch(patch.make("", "", before, after, 3))
+function hunksOf(call: dialog.Part, result: dialog.Part | null): diff.StructuredPatchHunk[] {
+  const shown = result != null && result.kind == "result" ? result.toolUseResult : null
+  const patch = shown?.structuredPatch
+  if (patch != null && patch.kind == "list") {
+    let hunks: diff.StructuredPatchHunk[] = []
+    for (const hunk of patch.list) {
+      let lines: string[] = []
+      for (const line of hunk.lines?.list ?? []) {
+        lines.push(line?.string ?? "")
+      }
+      hunks.push({ oldStart: hunk.oldStart?.int ?? 1, oldLines: hunk.oldLines?.int ?? 0, newStart: hunk.newStart?.int ?? 1, newLines: hunk.newLines?.int ?? 0, lines })
+    }
+    return hunks
+  }
+  const input = call.kind == "call" ? toolViewsRegistry.parsed(call.text) : null
+  const path = toolViewsRegistry.field(input, "path")
+  return diff.getPatchFromContents(path, toolViewsRegistry.field(input, "old"), toolViewsRegistry.field(input, "new"), false)
 }
 
-function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, result: string, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, part: dialog.Part, verbose: bool, isTranscriptMode: bool, width: int): string[] {
   if (call.kind != "call") {
     return []
   }
   const input = toolViewsRegistry.parsed(call.text)
+  const result = part.kind == "result" ? part.text : ""
   if (!verbose && toolViewsRegistry.summarizeToolResult(call.name, result) != "") {
     return []
   }
@@ -20,7 +34,7 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
     case "TaskStop":
       return toolViewsTaskStop.renderToolResultMessage(toolViewsRegistry.parsed(result), verbose, width)
     case "replace":
-      return EditUpdatedMessage.EditUpdatedMessage(theme, toolViewsRegistry.field(input, "path"), hunksOf(input), !verbose, width)
+      return EditUpdatedMessage.EditUpdatedMessage(theme, toolViewsRegistry.field(input, "path"), hunksOf(call, part), !verbose, width)
     case "write":
       return toolViewsWrite.CreateResult(tok, toolViewsRegistry.field(input, "path"), toolViewsRegistry.field(input, "text"), verbose, width)
     case "read", "Grep", "Glob": {
