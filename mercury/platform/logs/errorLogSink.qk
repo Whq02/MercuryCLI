@@ -1,0 +1,97 @@
+const LOG_FILE_BYTE_CEILING = 8388608
+
+const LOG_RECORD_MESSAGE_CEILING = 16384
+
+let closedPaths: string[] = []
+
+let mcpLogFileName = ""
+
+door function mcpLogFile(now: int): string {
+  if (mcpLogFileName == "") {
+    mcpLogFileName = `${errorLog.dateToFilename(now)}.jsonl`
+  }
+  return mcpLogFileName
+}
+
+door function closed(path: string): bool {
+  return closedPaths.includes(path)
+}
+
+door function close(path: string): bool {
+  if (closedPaths.includes(path)) {
+    return false
+  }
+  closedPaths.push(path)
+  return true
+}
+
+function closePath(path: string, why: string) uses files, shell, clock, random, screen {
+  if (close(path)) {
+    debugLog.logForDebugging(`log file ${path}: ${why}; its later entries are dropped`, "error")
+  }
+}
+
+function localDayFilename(now: int): string uses files, shell {
+  const at = localtime.local(localtime.load(), now)
+  const day = dates.format(at) ?? ""
+  return `${day.slice(0, 10)}.jsonl`
+}
+
+function getErrorsPath(): string uses files, shell, clock {
+  return paths.join(filesPath.style(), cachePaths.errors(), localDayFilename(clock.now()))
+}
+
+function getMCPLogsPath(serverName: string): string uses files, shell, clock {
+  return paths.join(filesPath.style(), cachePaths.mcpLogs(serverName), mcpLogFile(clock.now()))
+}
+
+function appendBounded(path: string, line: string) uses files, shell, clock, random, screen {
+  if (closed(path)) {
+    return
+  }
+  let size = 0
+  try {
+    size = files.stat(path).size
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  if (size + line.length > LOG_FILE_BYTE_CEILING) {
+    closePath(path, `reached its ${LOG_FILE_BYTE_CEILING} byte ceiling`)
+    return
+  }
+  try {
+    folders.make(paths.dirname(filesPath.style(), path))
+    files.append(path, line)
+  } catch (e) {
+    closePath(path, `cannot be written (${e})`)
+  }
+}
+
+function boundedMessage(text: string): string {
+  if (text.length <= LOG_RECORD_MESSAGE_CEILING) {
+    return text
+  }
+  return `${text.slice(0, LOG_RECORD_MESSAGE_CEILING)} \u{2026} (${text.length} characters, cut at ${LOG_RECORD_MESSAGE_CEILING})`
+}
+
+function record(fields: Map<string, json.Value>): string {
+  return `${json.stringify({ kind: "map", map: fields })}\n`
+}
+
+function writeError(message: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`Error: ${message}`, "error")
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("timestamp", { kind: "string", string: dates.format(clock.now()) ?? "" })
+  fields.set("message", { kind: "string", string: boundedMessage(message) })
+  fields.set("sessionId", { kind: "string", string: processState.getSessionId() })
+  appendBounded(getErrorsPath(), record(fields))
+}
+
+function writeMCP(serverName: string, key: "error" | "debug", text: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(key == "error" ? `MCP server "${serverName}" ${text}` : `MCP server "${serverName}": ${text}`, key == "error" ? "error" : "debug")
+  let fields: Map<string, json.Value> = new Map()
+  fields.set(key, { kind: "string", string: text })
+  fields.set("timestamp", { kind: "string", string: dates.format(clock.now()) ?? "" })
+  fields.set("sessionId", { kind: "string", string: processState.getSessionId() })
+  fields.set("cwd", { kind: "string", string: filesCwd.getCwd("") })
+  appendBounded(getMCPLogsPath(serverName), record(fields))
+}

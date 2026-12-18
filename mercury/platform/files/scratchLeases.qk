@@ -19,7 +19,7 @@ function registryPath(): string uses files, shell {
 }
 
 function refuse(message: string) uses files, shell, clock, random, screen {
-  debugLog.logForDebugging(message, "error")
+  errorLog.logError(message)
   throw new Error(message)
 }
 
