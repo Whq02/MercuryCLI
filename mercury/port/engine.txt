@@ -140,7 +140,7 @@ src/engine/connector/daemon/delivery.ts -> mercury/engine/connector/daemon/daemo
 src/engine/connector/daemon/verbs.ts -> mercury/engine/connector/daemon/daemonVerbs.qk
 src/engine/connector/daemon/dials.ts -> mercury/engine/connector/daemon/dials.qk
 src/engine/run/contextCalibration.ts -> mercury/engine/run/contextCalibration.qk
-src/engine/run/contextEpochs.ts -> mercury/engine/run/contextEpochs.qk (advanceContextEpoch's run event waits for engine/run/runCoordinator)
+src/engine/run/contextEpochs.ts -> mercury/engine/run/contextEpochs.qk
 src/engine/command-queue/commandQueue.ts -> mercury/engine/command-queue/commandQueue.qk (the drain takes its commands in one step, so markDraining has nothing to mark; the queue-operation record rows wait for sessions/transcripts/writer.recordQueueOperation, the consumption listeners for their subscribers)
 src/engine/user-input/processBashCommand.ts -> mercury/engine/user-input/processBashCommand.qk
 src/engine/attachments/contextCapsule.ts -> mercury/engine/attachments/contextCapsule.qk

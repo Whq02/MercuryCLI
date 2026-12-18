@@ -48,7 +48,15 @@ door function recordAppliedPlan(owner: string, digest: string, now: int) {
   epochs.set(owner, { ...s, lastAppliedPlanDigest: digest, lastAppliedPlanAt: now })
 }
 
-door function advanceContextEpoch(owner: string, transition: ContextTransition, capsule: CapsuleState | null): int {
+function advanceContextEpoch(owner: string, transition: ContextTransition, capsule: CapsuleState | null): int uses files, shell, clock, random, screen {
+  const epoch = advancedEpoch(owner, transition, capsule)
+  if (runCoordinator.getRunSnapshot(owner) != null) {
+    runCoordinator.noteRunEvent(owner, { type: "context-epoch", at: transition.at, epoch, kind: transition.kind, reason: transition.reason })
+  }
+  return epoch
+}
+
+door function advancedEpoch(owner: string, transition: ContextTransition, capsule: CapsuleState | null): int {
   const s = epochs.get(owner) ?? created()
   let next: ContextEpochState = { ...s, epoch: s.epoch + 1, lastTransition: transition }
   if (capsule != null) {
