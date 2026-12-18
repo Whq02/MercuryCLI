@@ -1,0 +1,89 @@
+const TAIL = regex.compile("^-(\\d+)$", "")
+const PLUS = regex.compile("^(\\d+)\\+(\\d+)$", "")
+const SPAN = regex.compile("^(\\d+)(?:-(\\d*))?$", "")
+
+type Span = { start: int, end: int }
+
+type Window = { text: string, cut: bool, lines: string }
+
+type Writing = { text: string, cut: bool, room: int }
+
+function number(m: regex.Match, text: string, k: int): int {
+  return int(regex.group(m, text, k) ?? "0") ?? 0
+}
+
+function spans(input: readSchema.Input, total: int): Span[] fails readJson.QueryFailed {
+  if (input.ranges.length > 0) {
+    let out: Span[] = []
+    for (const listed of input.ranges) {
+      for (const piece of listed.split(",")) {
+        const range = piece.trim()
+        const tail = regex.find(TAIL, range, 0)
+        if (tail != null) {
+          out.push({ start: math.max(1, total - number(tail, range, 1) + 1), end: total })
+          continue
+        }
+        const plus = regex.find(PLUS, range, 0)
+        if (plus != null) {
+          out.push({ start: number(plus, range, 1), end: number(plus, range, 1) + number(plus, range, 2) - 1 })
+          continue
+        }
+        const parts = regex.find(SPAN, range, 0)
+        if (parts == null) {
+          fail readJson.QueryFailed { message: prompts.jsonQueryBadRange(range) }
+        }
+        const upper = regex.group(parts, range, 2)
+        out.push({ start: number(parts, range, 1), end: upper == null ? number(parts, range, 1) : upper == "" ? total : int(upper) ?? 0 })
+      }
+    }
+    return out
+  }
+  const offset = input.offset
+  const start = offset != null && offset < 0 ? math.max(1, total + offset + 1) : math.max(1, offset ?? 1)
+  return [{ start, end: math.min(total, start + (input.limit ?? 2000) - 1) }]
+}
+
+function append(mut w: Writing, piece: string) {
+  const room = math.max(0, w.room - w.text.length)
+  if (piece.length > room) {
+    w.cut = true
+  }
+  w.text += piece.slice(0, room)
+}
+
+function jsonQueryWindow(output: string, total: int, input: readSchema.Input, maxChars: int): Window fails readJson.QueryFailed {
+  const ranges = spans(input, total)
+  const numbered = input.offset != null || input.limit != null || input.ranges.length > 0
+  let w: Writing = { text: "", cut: false, room: maxChars }
+  let line = 1
+  let atStart = true
+  let start = 0
+  while (start < output.length) {
+    const newline = output.indexOf("\n", start)
+    const end = newline < 0 ? output.length : newline + 1
+    let inside = false
+    for (const range of ranges) {
+      if (line >= range.start && line <= range.end) {
+        inside = true
+      }
+    }
+    if (inside) {
+      if (numbered && atStart) {
+        append(w, `${line}\t`)
+      }
+      append(w, output.slice(start, end))
+    } else if (line <= total) {
+      w.cut = true
+    }
+    atStart = newline >= 0
+    if (newline >= 0) {
+      line += 1
+    }
+    start = end
+  }
+  let named: string[] = []
+  for (const range of ranges) {
+    named.push(range.start == range.end ? `${range.start}` : `${range.start}-${range.end}`)
+  }
+  return { text: w.text, cut: w.cut, lines: named.join(", ") }
+}

@@ -1,0 +1,60 @@
+type JsonQuerySource = { path: string, name: string, identity: string | null, generated: bool }
+
+type Asked = { source: string, directory: string, cwd: string, seat: string, model: string }
+
+function temporary(asked: Asked, text: string, name: string, identity: string | null): JsonQuerySource uses files fails readJson.QueryFailed {
+  const path = paths.join(filesPath.style(), asked.directory, "input.json")
+  try {
+    files.write(path, text)
+  } catch (e: files.NotFound | files.Denied) {
+    fail readJson.QueryFailed { message: `${e}` }
+  }
+  return { path, name, identity: identity ?? hash.sha256Hex(text), generated: true }
+}
+
+function here(asked: Asked, path: string, name: string, identity: string | null): JsonQuerySource uses files fails readJson.QueryFailed {
+  const rich = sqliteTargetPreview.parseRichFormatTarget(name)
+  if (rich != null && rich.kind == "archive" && rich.subtarget != "") {
+    const rendered = readRichFormats.renderArchiveTarget(path, rich.ext, rich.subtarget) catch (e: readRichFormats.RichRefusal) {
+      fail readJson.QueryFailed { message: e.message }
+    }
+    return temporary(asked, rendered.text, rich.subtarget, identity)
+  }
+  return { path, name, identity, generated: false }
+}
+
+function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, clock, random fails readJson.QueryFailed {
+  const source = asked.source
+  if (target.isRemotePath(source)) {
+    fail readJson.QueryFailed { message: prompts.notBuiltYet("a JSON query of a file on another machine (platform/remote-files/bridge remoteCopy)") }
+  }
+  const ref = resourceContracts.parseMercuryRef(source.trim())
+  if (ref != null && ref.kind == "file" && !source.includes("?")) {
+    const candidates = referencePaths.fileReferenceCandidates(ref.id, asked.cwd)
+    let chosen = candidates[0]
+    for (const file of candidates) {
+      let exists = true
+      try {
+        files.stat(file)
+      } catch (e: files.NotFound | files.Denied) {
+        exists = false
+      }
+      if (exists) {
+        chosen = file
+        break
+      }
+    }
+    return here(asked, chosen, ref.id, null)
+  }
+  if (ref != null) {
+    const resolved = resourceRegistry.resolveResource(source, { owner: asked.seat == "" ? "main" : asked.seat, cwd: asked.cwd, engineModel: asked.model, seat: asked.seat }).result
+    const resource = resolved.resource
+    const text = resource == null ? null : resource.text
+    if (resolved.state != "ok" || resource == null || text == null) {
+      fail readJson.QueryFailed { message: prompts.jsonQueryResourceText(source, resolved.state == "ok" ? prompts.JSON_QUERY_NO_RESOURCE_TEXT : resolved.note) }
+    }
+    return temporary(asked, text, `${ref.id}.json`, resource.version)
+  }
+  const rich = sqliteTargetPreview.parseRichFormatTarget(source)
+  return here(asked, filesPath.expandPath(rich == null ? source : rich.containerPath, asked.cwd), source, null)
+}

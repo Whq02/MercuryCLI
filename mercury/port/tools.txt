@@ -433,3 +433,9 @@ src/tools/ast-edit/call.ts -> mercury/tools/ast-edit/astEditCall.qk
 src/tools/ast-edit/prompt.ts -> mercury/prompts.qk (astEditDescription)
 src/tools/kit/names/astEdit.ts -> mercury/tools/kit/names/namesAstEdit.qk
 src/tools/monitor/watchReceipts.ts -> mercury/tools/monitor/watchReceipts.qk (a dead notice is queued as a next-priority task notification: today's rides the operator's next words, ours is taken at the turn's first tool round until a turn's start takes queued notices)
+src/tools/read/readQuery.ts -> mercury/tools/read/readQuery.qk (view=profile waits for tools/read/readProfiles; SQL waits for tools/read/sqliteQuery)
+src/tools/read/readJson.ts -> mercury/tools/read/readJson.qk
+src/tools/read/jsonQueryRuntime.ts -> mercury/tools/read/jsonQueryRuntime.qk (with vendor/json-query/jsonQueryProcess.mjs and jsonQueryWorker.mjs, run in-process on library/jq)
+src/tools/read/jsonQueryOutput.ts -> mercury/tools/read/jsonQueryOutput.qk
+src/tools/read/jsonQuerySource.ts -> mercury/tools/read/jsonQuerySource.qk (a remote source waits for platform/remote-files/bridge remoteCopy)
+src/tools/read/jsonQueryProvenance.ts -> mercury/tools/read/jsonQueryProvenance.qk

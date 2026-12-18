@@ -1,0 +1,205 @@
+const DIGITS = regex.compile("^\\d+$", "")
+const MEDIA = regex.compile("\\.(?:png|jpe?g|gif|bmp|ico|webp|tiff?|pdf|mp4|mov|avi|mkv|webm|wmv|flv|m4v|mpe?g|mp3|wav|ogg|flac|aac|m4a|wma|aiff|opus)$", "i")
+const LINE_SOURCES = regex.compile("\\.(?:jsonl|ndjson)(?:(?:\\.(?:bak|backup|old|orig|save|tmp|\\d+))|~)*$", "i")
+const SAFE = 9007199254740991
+
+type QueryFailed = { message: string }
+
+type ReadQueryResult = { content: string, numLines: int, readSource: bool }
+
+type Request = { target: readQueryTarget.ReadQueryTarget, input: readSchema.Input, seat: string, model: string, cwd: string, limits: fileReadLimits.FileReadingLimits }
+
+function version(stats: files.Stat): string {
+  return `s${stats.size}:m${millis(stats.modified)}:c${millis(stats.changed)}:i${stats.inode}:d${stats.device}`
+}
+
+function millis(ns: int): string {
+  const thousand: float = 1000
+  const million: float = 1000000
+  const seconds: float = ns / 1000000000
+  const nanos: float = ns % 1000000000
+  const ms: float = seconds * thousand + nanos / million
+  return `${ms}`
+}
+
+function admitted(path: string, name: string): bool uses files {
+  if (readQueryTarget.jsonQueryName(name)) {
+    return true
+  }
+  if (regex.test(MEDIA, name)) {
+    return false
+  }
+  let at = 0
+  while (true) {
+    let block = ""
+    try {
+      block = files.part(path, at, 65536)
+    } catch (e: files.NotFound | files.Denied) {
+      return false
+    }
+    if (block == "") {
+      return false
+    }
+    let start = at == 0 && block.startsWith("\u{feff}") ? 3 : 0
+    while (start < block.length) {
+      const c = block.charCodeAt(start)
+      if (c != 32 && c != 9 && c != 10 && c != 13) {
+        return c == 123 || c == 91
+      }
+      start += 1
+    }
+    at += block.length
+  }
+  return false
+}
+
+function pageNumber(value: string | null, fallback: int, minimum: int, name: string): int fails QueryFailed {
+  if (value == null) {
+    return fallback
+  }
+  const number = int(value)
+  if (!regex.test(DIGITS, value) || number == null || number > SAFE || number < minimum) {
+    fail QueryFailed { message: prompts.jsonQueryPageNumber(name, minimum) }
+  }
+  return number
+}
+
+function flag(value: string | null, name: string): bool fails QueryFailed {
+  if (value == null || value == "0" || value == "false") {
+    return false
+  }
+  if (value == "1" || value == "true" || value == "") {
+    return true
+  }
+  fail QueryFailed { message: prompts.jsonQueryBool(name) }
+}
+
+function statOf(path: string): files.Stat uses files fails QueryFailed {
+  try {
+    return files.stat(path)
+  } catch (e: files.NotFound) {
+    fail QueryFailed { message: `ENOENT: no such file or directory, open '${path}'` }
+  } catch (e: files.Denied) {
+    fail QueryFailed { message: `EACCES: permission denied, open '${path}'` }
+  }
+}
+
+function makeDirectory(): string uses files, shell, random {
+  const base = paths.join(filesPath.style(), mercuryTempDir.getMercuryTempDir(), "json-queries")
+  scratchpad.makeFolders(base)
+  const directory = paths.join(filesPath.style(), base, `read-${shell.self()}-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 6)}`)
+  try {
+    files.mkdir(directory)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  return directory
+}
+
+function readJson(request: Request): ReadQueryResult uses files, shell, clock, random fails QueryFailed {
+  const target = request.target
+  const params = target.parameters
+  const offset = pageNumber(params.get("offset"), 0, 0, "offset")
+  const requestedLimit = pageNumber(params.get("limit"), 100, 1, "limit")
+  if (offset + requestedLimit + 1 > SAFE) {
+    fail QueryFailed { message: prompts.JSON_QUERY_RANGE }
+  }
+  const raw = flag(params.get("raw"), "raw")
+  const compact = flag(params.get("compact"), "compact")
+  const q = params.get("q") ?? ""
+  const named = params.get("query") ?? ""
+  const query = q != "" ? q : named != "" ? named : "."
+  const directory = makeDirectory()
+  try {
+    const result = queryIn(request, directory, offset, requestedLimit, raw, compact, query)
+    scratchpad.removeTree(directory)
+    return result
+  } catch (e: QueryFailed) {
+    scratchpad.removeTree(directory)
+    fail e
+  }
+}
+
+function queryIn(request: Request, directory: string, offset: int, requestedLimit: int, raw: bool, compact: bool, query: string): ReadQueryResult uses files, shell, clock, random fails QueryFailed {
+  const target = request.target
+  const params = target.parameters
+  const limits = request.limits
+  const source = jsonQuerySource.withJsonQuerySource({ source: target.source, directory, cwd: request.cwd, seat: request.seat, model: request.model })
+  const stats = statOf(source.path)
+  if (stats.kind == "folder" || !admitted(source.path, source.name)) {
+    return { content: "", numLines: 0, readSource: true }
+  }
+  const initial = version(stats)
+  const identity = source.identity ?? initial
+  const continued = params.get("source")
+  if (continued != null && continued != identity) {
+    return { content: prompts.jsonQuerySourceChanged(target.source), numLines: 3, readSource: false }
+  }
+  const sourceLines = regex.test(LINE_SOURCES, source.name)
+  const originRoom = math.max(1, (limits.maxTokens * 3 - target.source.length - prompts.JSON_QUERY_PROVENANCE.length - 2048) / 2)
+  const limit = sourceLines ? math.min(requestedLimit, math.max(1, originRoom / (`${stats.size + 1}`.length + 2))) : requestedLimit
+  const run = jsonQueryRuntime.runJsonQuery({ path: source.path, query, offset, limit, raw, compact, sourceLines }) catch (e: jsonQueryRuntime.JsonQueryFailed) {
+    fail QueryFailed { message: e.message }
+  }
+  if (version(statOf(source.path)) != initial) {
+    fail QueryFailed { message: prompts.jsonQueryChangedWhileRunning(target.source) }
+  }
+  const found = run.origins
+  let origins: (int | null)[] = []
+  if (found != null) {
+    origins = jsonQueryProvenance.jsonQuerySourceLines(source.path, found, run.shown, run.array, query)
+  }
+  if (version(statOf(source.path)) != initial) {
+    fail QueryFailed { message: prompts.jsonQueryChangedWhileRunning(target.source) }
+  }
+  const state = run.status != 0 ? "partial-error" : run.hasMore ? "page" : "complete"
+  const span = run.shown == 0 ? "none" : `${offset + 1}-${offset + run.shown}`
+  const header = prompts.jsonQueryHeader(target.source, identity, span, state)
+  let marks: string[] = []
+  for (const line of origins) {
+    marks.push(line == null ? "-" : `${line}`)
+  }
+  const originLine = origins.length == 0 ? "" : prompts.jsonQueryOrigins(span, marks.join(", "))
+  const view = jsonQueryOutput.jsonQueryWindow(run.output, run.outputLines, request.input, math.max(0, limits.maxTokens * 3 - header.length - prompts.JSON_QUERY_PROVENANCE.length - originLine.length - 1024))
+  let lines = [header, prompts.JSON_QUERY_PROVENANCE, prompts.jsonQueryInput(run.sourceBytes, stats.size, run.sourceReadBytes)]
+  if (source.generated) {
+    lines.push(prompts.JSON_QUERY_GENERATED)
+  }
+  lines.push(view.text)
+  const input = request.input
+  if (input.offset != null || input.limit != null || input.ranges.length > 0) {
+    lines = lines.slice(0, 3).concat([prompts.jsonQueryGeneratedLines(view.lines, run.outputLines)]).concat(lines.slice(3))
+  }
+  if (run.diagnostics != "") {
+    lines.push(prompts.jsonQueryDiagnostic(run.status == 0, run.diagnostics))
+  }
+  if (view.cut) {
+    toolResultStorage.ensureToolResultsDir()
+    const artifact = toolResultStorage.getToolResultPath(`json-query-${oauthLifecycle.uuid(random.bytes(16))}`, false)
+    if (artifact != null) {
+      try {
+        files.write(artifact, run.output)
+      } catch (e: files.NotFound | files.Denied) {
+        fail QueryFailed { message: `${e}` }
+      }
+      lines.push(prompts.jsonQueryPartial(run.outputBytes, artifact))
+    }
+  }
+  if (originLine != "") {
+    lines.push(originLine)
+  }
+  if (run.hasMore) {
+    let next: Map<string, string> = new Map()
+    for (const key of params.keys()) {
+      next.set(key, params.get(key) ?? "")
+    }
+    next.set("source", identity)
+    next.set("offset", `${offset + run.shown}`)
+    next.set("limit", `${requestedLimit}`)
+    if (!params.has("q") && !params.has("query")) {
+      next.set("q", ".")
+    }
+    lines.push(prompts.jsonQueryContinue(span, json.stringify(readQueryTarget.formatReadQueryTarget(target.source, next))))
+  }
+  const content = lines.join("\n")
+  return { content, numLines: content.split("\n").length, readSource: false }
+}
