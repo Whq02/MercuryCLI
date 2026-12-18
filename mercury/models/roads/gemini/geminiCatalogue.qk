@@ -467,3 +467,14 @@ function geminiPlanEffortVocabularyFor(model: string): string[] uses files, shel
   const reaches = listed.id.toLowerCase() == id ? id.endsWith("-xhigh") : geminiPlanEffortRow(id, "xhigh")?.id.toLowerCase() == `${id}-xhigh`
   return reaches ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"]
 }
+
+function geminiPlanRideWords(model: string, effort: string | null): string | null uses files, shell, secrets {
+  const kind = geminiAccounts.resolveGeminiAccount()?.kind
+  if (kind == "ai-plan") {
+    return geminiAiPlanModels.geminiAiPlanModel(model) == null ? null : geminiAiPlan.GEMINI_AI_PLAN_LABEL
+  }
+  if (kind != "plan") {
+    return null
+  }
+  return geminiPlanEffortRow(model, effort)?.id
+}
