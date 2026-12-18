@@ -103,6 +103,14 @@ function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.In
   }
   const tab = input.tab
   const inTab = tab == null ? "" : prompts.browserInTab(tab)
+  let sourceAsk: upload.SourceAsk | null = null
+  if (input.op == "upload") {
+    const judged = upload.judgeUploadSources(w.owner, input, owners.cwdOf(w))
+    if (judged.deny != "") {
+      return { behavior: "deny", message: judged.deny, reason: judged.deny }
+    }
+    sourceAsk = judged.ask
+  }
   if (input.op == "open") {
     const target = owners.originOf(url ?? "")
     if (!target.startsWith("http") || owners.originApproved(w, target)) {
@@ -142,21 +150,26 @@ function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.In
     }
     return { behavior: "ask", message: input.op == "type" ? prompts.browserSecretAsk(secret, origin, inTab, input.selector ?? "") : prompts.browserCredentialsAsk(origin, inTab, secret, sent == null ? "" : sent.username, sent != null && sent.headers), reason: "" }
   }
+  let sourcesAsk = allow()
+  if (sourceAsk != null) {
+    sourcesAsk = { behavior: "ask", message: prompts.browserSourcesAsk(input.op, actDetail(input), origin, inTab, sourceAsk.message), reason: sourceAsk.reason }
+  }
+  const sourceLine = sourceAsk == null ? "" : `\n${sourceAsk.message}`
   if (origin.startsWith("http") && owners.originApproved(w, origin)) {
     owners.noteCheckedActOrigin(w, input.op, origin, bound)
-    return allow()
+    return sourcesAsk
   }
   owners.noteCheckedActOrigin(w, input.op, origin, bound)
   if (!origin.startsWith("http")) {
     if (origin == "about:" || origin == "chrome-error:") {
-      return allow()
+      return sourcesAsk
     }
-    return { behavior: "ask", message: attached != null ? prompts.browserNonWebAttachedAsk(input.op, actDetail(input), origin, inTab) : prompts.browserNonWebAsk(input.op, actDetail(input), origin, inTab), reason: "" }
+    return { behavior: "ask", message: `${attached != null ? prompts.browserNonWebAttachedAsk(input.op, actDetail(input), origin, inTab) : prompts.browserNonWebAsk(input.op, actDetail(input), origin, inTab)}${sourceLine}`, reason: "" }
   }
   const act = sent != null && sent.headers ? prompts.browserViewportWith(origin, inTab, sent.words) : prompts.browserActOn(input.op, actDetail(input), origin, inTab)
   if (attached != null) {
-    return { behavior: "ask", message: prompts.browserAttachedActAsk(act, opsSchema.ACT_OPS.includes(input.op) || sent != null), reason: "" }
+    return { behavior: "ask", message: `${prompts.browserAttachedActAsk(act, opsSchema.ACT_OPS.includes(input.op) || sent != null)}${sourceLine}`, reason: "" }
   }
   const unloaded = sent != null && !owners.originOf(page.url(w, s)).startsWith("http")
-  return { behavior: "ask", message: prompts.browserCrossedAsk(act, unloaded), reason: "" }
+  return { behavior: "ask", message: `${prompts.browserCrossedAsk(act, unloaded)}${sourceLine}`, reason: "" }
 }

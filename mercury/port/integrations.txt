@@ -5,7 +5,7 @@ src/integrations/browser/browserResolver.ts -> mercury/integrations/browser/brow
 src/integrations/browser/browserSecrets.ts -> mercury/integrations/browser/browserSecrets.qk
 src/integrations/browser/browserSession.ts -> mercury/integrations/browser/browserSession.qk
 src/integrations/browser/browserTransfers.ts -> mercury/integrations/browser/browserTransfers.qk
-src/integrations/browser/browserUploads.ts -> mercury/integrations/browser/browserUploads.qk (NotYet inside)
+src/integrations/browser/browserUploads.ts -> mercury/integrations/browser/browserUploads.qk
 src/integrations/browser/browserWords.ts -> mercury/integrations/browser/browserWords.qk
 src/integrations/browser/emulationWords.ts -> mercury/integrations/browser/emulationWords.qk
 src/integrations/browser/metadataProxy.ts -> mercury/integrations/browser/metadataProxy.qk
