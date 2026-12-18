@@ -98,6 +98,9 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   const cacheDomainKey = cacheDomain.mintCacheDomainKey({ providerScope: target.family, servedModel: target.model, projectPath: shell.env("PWD") ?? "", behaviorContractDigest: cacheDomain.digest(dialog.instructions(request), 16), toolSchemaDigest: cacheDomain.digest(schemas.join("\0"), 16), profileId: "" })
   const extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null, conversationKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: policy == null ? null : policy() })
   const headers = lane.headers
+  if (cacheFieldRetry.fieldWasRefused(cacheFieldRetry.fieldKey(processState.getSessionId(), compatRoadAccounts.chatCompletionsUrl(target.family), "prompt_cache_key"))) {
+    extras.delete("prompt_cache_key")
+  }
   return { ...request, extra: json.stringify(extras), extraHeaders: headers == null ? null : headers(conversationKey) }
 }
 
@@ -124,6 +127,15 @@ function observed(target: route.Target, reply: dialog.Reply, now: int): dialog.R
     return reply
   }
   return { ...reply, fault: refault(fault, headers) }
+}
+
+function cacheFieldRefused(target: route.Target, sent: dialog.Request, reply: dialog.Reply): bool uses shell, random {
+  const fault = reply.fault
+  if (road(target.family) == null || target.wire != "completions" || fault == null || reply.parts.length > 0 || !(sent.extra ?? "").includes("\"prompt_cache_key\"") || !cacheFieldRetry.fieldRefused(fault, "prompt_cache_key")) {
+    return false
+  }
+  cacheFieldRetry.noteRefusedField(cacheFieldRetry.fieldKey(processState.getSessionId(), compatRoadAccounts.chatCompletionsUrl(target.family), "prompt_cache_key"))
+  return true
 }
 
 function settled(target: route.Target) {
