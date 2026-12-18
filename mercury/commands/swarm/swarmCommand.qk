@@ -1,3 +1,24 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "crew/board/seam" }
+const USAGE = "usage: /swarm on|off|status \u{2014} /swarm opens Crew chat"
+
+function call(args: string): processSlashCommand.Answer uses files, shell, screen fails command.NotYet {
+  const op = args.trim().toLowerCase()
+  if (op != "" && op != "on" && op != "off" && op != "status") {
+    chat.note(USAGE)
+    return "done"
+  }
+  if (op == "on" || op == "off") {
+    fail command.NotYet { asked: "sessions/transcripts/sessionListings.saveSwarmSwitch" }
+  }
+  if (op == "" && boardStore.wave() != "") {
+    fail command.NotYet { asked: "screen/prompts-panel/PromptsPanel" }
+  }
+  chat.note(statusWords())
+  return "done"
+}
+
+function statusWords(): string uses files, shell {
+  if (!boardSeam.swarmMasterEnabled()) {
+    return "Crew chat messages are off in /config (the Swarm row); turn it on to show them."
+  }
+  return boardStore.chat().on ? "Crew chat messages shown for this session." : "Crew chat messages are on for this session \u{2014} hidden while Swarm chat is off; /swarmchat on shows them."
 }

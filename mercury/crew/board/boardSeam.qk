@@ -21,6 +21,11 @@ function opened() uses random {
   }
 }
 
+function swarmMasterEnabled(): bool uses files, shell {
+  const enabled = wirecore.at(wirecore.at(settings.getSettingsForSource("userSettings"), "swarm"), "enabled")
+  return enabled == null || enabled.kind != "bool" || enabled.bool
+}
+
 function agentOf(seat: string): string {
   return seat == "" ? LEAD : crew.agentOf(seat)
 }

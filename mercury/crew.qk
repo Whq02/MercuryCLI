@@ -722,10 +722,13 @@ function asked(selector: string, name: string, effort: string): dialog.Request u
   return { model: selector, systemPrompt: crewmateDoctrine.systemPrompt(agent == null ? name : agent.id, name, selector, offered.map(tool => tool.name)), history: [], tools: offered, maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
 }
 
-function boardLines(): Line[] {
+function boardLines(): Line[] uses files, shell {
+  const shown = boardSeam.swarmMasterEnabled()
+  const chat = boardStore.chat()
   let out: Line[] = []
   for (const event of boardStore.events()) {
-    if (event.post.kind == "notice" && event.post.lifecycle.kind != "parked") {
+    const parked = event.post.lifecycle.kind == "parked"
+    if (!parked && event.authorRole != "owner" && !(shown && chat.on && party.partyAdmits(event, chat))) {
       continue
     }
     const to = event.addresses.length == 0 ? "all" : event.addresses.join(" ")
