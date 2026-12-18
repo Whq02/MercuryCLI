@@ -1,0 +1,81 @@
+type BatchClaim = { kind: "exclusive" } | { kind: "free" } | { kind: "reads", path: string } | { kind: "writes", path: string }
+
+function canonicalPath(raw: string, seat: string): string uses files, shell {
+  const style = gitRoot.style()
+  let probe = filesPath.expandPath(raw, filesCwd.getCwd(seat))
+  let tail: string[] = []
+  while (true) {
+    const found = files.realpath(probe) catch {
+      const parent = paths.dirname(style, probe)
+      if (parent == probe) {
+        break
+      }
+      tail = [paths.basename(style, probe), ...tail]
+      probe = parent
+      continue
+    }
+    probe = found
+    break
+  }
+  let resolved = probe
+  for (const name of tail) {
+    resolved = paths.join(style, resolved, name)
+  }
+  return hostPaths.foldCaseInsensitivePath(resolved)
+}
+
+function pathsOverlap(a: string, b: string): bool {
+  if (a == b) {
+    return true
+  }
+  const shorter = a.length <= b.length ? a : b
+  const longer = shorter == a ? b : a
+  return longer.startsWith(shorter.endsWith("/") ? shorter : `${shorter}/`)
+}
+
+function batchClaimOf(part: dialog.Part, offered: string[], seat: string): BatchClaim uses files, shell {
+  if (part.kind != "call") {
+    return { kind: "exclusive" }
+  }
+  const found = tool.findToolByName(tools.records(offered), part.name)
+  if (found == null) {
+    return { kind: "exclusive" }
+  }
+  const given = wirecore.parse(part.text)
+  if (given == null || given.kind != "map") {
+    return { kind: "exclusive" }
+  }
+  const safeOf = found.isConcurrencySafe
+  const safe = safeOf != null && safeOf(given)
+  const pathOf = found.getPath
+  const touched = pathOf == null ? null : pathOf(given)
+  if (touched == null || touched == "") {
+    return safe ? { kind: "free" } : { kind: "exclusive" }
+  }
+  const readsOnly = found.isReadOnly
+  if (readsOnly != null && readsOnly(given)) {
+    return safe ? { kind: "reads", path: canonicalPath(touched, seat) } : { kind: "exclusive" }
+  }
+  return { kind: "writes", path: canonicalPath(touched, seat) }
+}
+
+function claimsCompatible(a: BatchClaim, b: BatchClaim): bool {
+  if (a.kind == "exclusive" || b.kind == "exclusive") {
+    return false
+  }
+  if (a.kind == "writes" || b.kind == "writes") {
+    if (a.kind == "free" || b.kind == "free") {
+      return false
+    }
+    return !pathsOverlap(pathOf(a), pathOf(b))
+  }
+  return true
+}
+
+function pathOf(claim: BatchClaim): string {
+  return match (claim) {
+    { kind: "reads", path } => path,
+    { kind: "writes", path } => path,
+    _ => "",
+  }
+}

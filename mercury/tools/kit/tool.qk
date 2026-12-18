@@ -19,6 +19,8 @@ type Tool = {
   capability?: capabilityContract.ToolCapability,
   isReadOnly?: ((given: json.Value) => bool),
   maxResultSizeChars?: int,
+  isConcurrencySafe?: ((given: json.Value) => bool),
+  getPath?: ((given: json.Value) => string | null),
   shellCommandOf?: ((given: json.Value) => string | null),
   mcpInfo?: permissions.McpInfo,
 }

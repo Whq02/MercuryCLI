@@ -174,7 +174,7 @@ src/engine/loop/events.ts -> mercury/engine/loop/agentLoop.qk (rows go to the sc
 src/engine/loop/turn/streamModel.ts -> mercury/engine/loop/agentLoop.qk
 src/engine/loop/turn/callRequest.ts -> mercury/engine/loop/agentLoop.qk (the request is makeRequest's and operatorRules.tailed's; a closing turn's tool_choice none waits for the runner's --max-turns)
 src/engine/loop/turn/callPolicy.ts -> mercury/engine/loop/agentLoop.qk (a failed call is withRetry's, then the fault branch here)
-src/engine/loop/turn/runToolCalls.ts -> mercury/engine/loop/agentLoop.qk (calls run one after another: toolOrchestration's concurrent batches wait for tools to say isConcurrencySafe)
+src/engine/loop/turn/runToolCalls.ts -> mercury/engine/loop/agentLoop.qk (a round's calls run in toolOrchestration's batches, together where each tool says isConcurrencySafe)
 src/engine/loop/turn/afterTools.ts -> mercury/engine/loop/agentLoop.qk (the drain, the reminders and the counters after a round; the turn budget waits for the runner's --max-turns)
 src/engine/loop/turn/turnHistory.ts -> mercury/engine/loop/agentLoop.qk (rows are pushed to request.history and told by crew.spoken)
 src/engine/loop/budget-guard.ts -> mercury/engine/loop/agentLoop.qk (waits for the runner's --max-turns)
@@ -183,3 +183,5 @@ src/engine/loop/turn/readStream.ts -> mercury/engine/loop/readStream.qk
 src/engine/tool-dispatch/toolExecution.ts -> mercury/engine/tool-dispatch/toolExecution.qk (a result's share of the round's result room waits for engine/run/resultRoom)
 src/engine/turn-entry/startTurn.ts -> mercury/engine/turn-entry/startTurn.qk
 src/engine/tool-dispatch/toolResultStorage.ts -> mercury/engine/tool-dispatch/toolResultStorage.qk (a result past its tool's limit is saved and replaced as today's; the per-message budget's replacements are kept per seat in memory, not written to the transcript, so a resumed session derives them again; a tool's maxResultSizeChars is -1 where today's is Infinity)
+src/engine/tool-dispatch/toolBatching.ts -> mercury/engine/tool-dispatch/toolBatching.qk (a tool's prepare runs inside its call here)
+src/engine/tool-dispatch/toolOrchestration.ts -> mercury/engine/tool-dispatch/toolOrchestration.qk (batches; a batch's calls are jobs started and awaited in agentLoop; the round's result room waits for engine/run/resultRoom, early starts for earlyStarts, the Computer call that stops a message for tools/computer)

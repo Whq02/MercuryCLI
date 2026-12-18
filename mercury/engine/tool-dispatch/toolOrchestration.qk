@@ -1,0 +1,18 @@
+const CONCURRENT_CALLS_CEILING = 10
+
+type ClaimedCall = { part: dialog.Part, ordinal: int, claim: toolBatching.BatchClaim }
+
+type CallBatch = { exclusive: bool, calls: ClaimedCall[] }
+
+function batchesOf(calls: ClaimedCall[]): CallBatch[] {
+  let batches: CallBatch[] = []
+  for (const call of calls) {
+    const at = batches.length - 1
+    if (call.claim.kind != "exclusive" && at >= 0 && !batches[at].exclusive && batches[at].calls.length < CONCURRENT_CALLS_CEILING && batches[at].calls.every(held => toolBatching.claimsCompatible(held.claim, call.claim))) {
+      batches[at].calls.push(call)
+      continue
+    }
+    batches.push({ exclusive: call.claim.kind == "exclusive", calls: [call] })
+  }
+  return batches
+}

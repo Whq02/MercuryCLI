@@ -84,29 +84,65 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       const seat = request.seat ?? ""
       rounds += 1
       const roundID = `${turnId}:${rounds}`
-      let ordinal = 0
+      const offeredNames = request.tools.map(t => t.name)
+      let claimed: toolOrchestration.ClaimedCall[] = []
       for (const part of reply.parts) {
         if (part.kind == "call") {
+          claimed.push({ part, ordinal: claimed.length, claim: halted ? { kind: "exclusive" } : toolBatching.batchClaimOf(part, offeredNames, seat) })
+        }
+      }
+      for (const batch of toolOrchestration.batchesOf(claimed)) {
+        let landed: dialog.Part[] = []
+        if (halted) {
+          for (const call of batch.calls) {
+            session.model += 1
+            landed.push(dialog.result(call.part.id, turnCut.turnCutResultText(turnCut.turnCutOf(null), ""), true))
+          }
+        } else if (batch.calls.length == 1) {
+          const part = batch.calls[0].part
           session.model += 1
-          if (halted) {
-            results.push(dialog.result(part.id, turnCut.turnCutResultText(turnCut.turnCutOf(null), ""), true))
-          } else {
-            crew.parked(session.crew, part.name)
-            crew.running(session.crew, part)
-            runnerRows.running(part, clock.now())
-            let result = toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
+          crew.parked(session.crew, part.name)
+          crew.running(session.crew, part)
+          runnerRows.running(part, clock.now())
+          const result = toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
+          crew.finished(session.crew, result)
+          runnerRows.finished(result, clock.now())
+          landed.push(result)
+        } else {
+          let jobs: Job<dialog.Part fails Closed | files.Denied | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
+          for (const call of batch.calls) {
+            session.model += 1
+            crew.parked(session.crew, call.part.name)
+            crew.running(session.crew, call.part)
+            runnerRows.running(call.part, clock.now())
+            jobs.push(spawn toolExecution.invoke(call.part, request.tools, allowed, target, request.model, seat, request.history))
+          }
+          for (let i = 0; i < jobs.length; i += 1) {
+            const part = batch.calls[i].part
+            let result = dialog.result(part.id, prompts.interrupted(part.name), true)
+            try {
+              result = await jobs[i]
+            } catch {
+              result = dialog.result(part.id, prompts.interrupted(part.name), true)
+            }
             crew.finished(session.crew, result)
             runnerRows.finished(result, clock.now())
-            const args = wirecore.parse(part.text)
-            const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, part.name, part.id, args, result)
+            landed.push(result)
+          }
+        }
+        for (let i = 0; i < batch.calls.length; i += 1) {
+          const call = batch.calls[i]
+          let result = landed[i]
+          if (!halted) {
+            const args = wirecore.parse(call.part.text)
+            const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, call.part.name, call.part.id, args, result)
             if (pointer != null && result.kind == "result") {
-              const kept = toolResultStorage.persistToolResult(result.text, false, part.id)
+              const kept = toolResultStorage.persistToolResult(result.text, false, call.part.id)
               result = { ...result, text: kept.kind == "saved" ? `${pointer.words}${prompts.repeatedResultKeptAt(kept.saved.filepath)}` : pointer.words }
             }
-            loopGuard.recordToolCall(seat, turnId, roundID, ordinal, part.name, part.id, args, result)
-            ordinal += 1
-            results.push(result)
+            loopGuard.recordToolCall(seat, turnId, roundID, call.ordinal, call.part.name, call.part.id, args, result)
           }
+          results.push(result)
         }
       }
       results = results.concat(toolExecution.takenMessages(request.seat ?? ""))
