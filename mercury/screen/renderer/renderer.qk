@@ -9,6 +9,7 @@ function paint(mut s: chat.Screen, now: int) uses screen {
   s.state.now = now
   critterSleep.observe(s.state.busy, now)
   useBlink.observe(s.state.pointer.focused, now)
+  s.state.composer = composerEffortNotice.useComposerEffortNotice(s.state.composer, s.state.effort, now)
   s.state.composer.notifications = notificationQueue.settled(s.state.composer.notifications, now)
   oasisBg.syncPainted(useMercuryTokens.themeName())
   if (columns != s.state.columns) {

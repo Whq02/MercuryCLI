@@ -1,0 +1,14 @@
+function composerEffortNotice(label: string): string {
+  return label == "" ? "" : `${effortIndicator.effortLevelToSymbol(modelEffort.convertEffortValueToLevel(label))} effort: ${label} \u{b7} /effort to change`
+}
+
+function useComposerEffortNotice(c: useComposerState.Composer, label: string, now: int): useComposerState.Composer {
+  const effortText = composerEffortNotice(label)
+  if (effortText == c.effortBaseline) {
+    return c
+  }
+  if (effortText == "") {
+    return { ...c, effortBaseline: effortText, notifications: notificationQueue.removeNotification(c.notifications, "effort-level", now) }
+  }
+  return { ...c, effortBaseline: effortText, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "effort-level", text: effortText, priority: "high", timeoutMs: 12000, fold: true }, now) }
+}

@@ -597,3 +597,5 @@ src/screen/concourse/screen/useConcourseAsks.ts -> mercury/screen/concourse/Conc
 src/screen/concourse/screen/keys/modalKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded; the daemon offer waits for screen/concourse/route/useConcourseDraftDispatch.ts)
 src/screen/concourse/boardModalOwner.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: modalOwner; model-default, row-pick and git-offer wait for their modals)
 src/screen/concourse/splitView.ts -> mercury/screen/concourse/splitView.qk (splitAvailableAt; the toggle, ratio and geometry wait for screen/concourse/SplitChatPane.tsx)
+src/screen/composer/composerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk
+src/screen/composer/useComposerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk (folded)
