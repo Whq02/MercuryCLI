@@ -59,94 +59,102 @@ function enroll(): bool uses files, screen {
   return true
 }
 
+const OWN: commandLine.Option[] = [
+  { flags: "--ask", words: "", hidden: true },
+  { flags: "--allow-commands", words: "", hidden: true },
+  { flags: "--confine", words: "", hidden: true },
+  { flags: "--rules <file>", words: "", hidden: true },
+  { flags: "--login <name>", words: "", hidden: true },
+  { flags: "--say <text>", words: "", hidden: true },
+]
+
+function launch(given: Map<string, string[]>): Launch {
+  return { asking: commandLine.on(given, "ask"), confining: commandLine.on(given, "confine"), account: commandLine.text(given, "login"), message: commandLine.text(given, "say"), starting: false, scheduling: false, at: 0, fixed: false }
+}
+
+function rootPage(): commandLine.Page {
+  const name = product.binaryName()
+  return { usage: `${name} [options] [command] [prompt]`, words: `${name} \u{2014} an interactive session starts by default; run answers a prompt without a terminal UI.`, arguments: [["prompt", "The prompt to start with"]], options: rootOptions.OPTIONS, commands: cliTerms.COMMANDS }
+}
+
 function main(argv: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
   startupMenu.applyBootMenuEnv()
   memoryLimit.apply()
-  const asking = argv.length > 0 && argv[0] == "--ask"
-  const flagged = asking || (argv.length > 0 && argv[0] == "--allow-commands")
-  let first = flagged ? 1 : 0
-  const confining = first < argv.length && argv[first] == "--confine"
-  if (confining) {
-    first += 1
-  }
-  const ruling = first < argv.length && argv[first] == "--rules"
-  const book = first + 1
-  if (ruling) {
-    first += 2
-  }
-  const login = first
-  const joining = first < argv.length && argv[first] == "--login"
-  if (joining) {
-    first += 2
-  }
-  const once = first < argv.length && argv[first] == "--say"
-  if (once) {
-    first += 2
-  }
-  if (first > argv.length || (once && argv[first - 1] == "") || (ruling && argv[book] == "")) {
-    return invalid()
-  }
-  const words = argv.slice(first, argv.length)
-  const starting = !once && words.length > 2 && words[0] == "schedule" && words[1] == "start"
-  if (starting && (joining || (words[2] != "chat" && words[2] != "local"))) {
-    screen.error("Use quicksilver schedule start chat RECORDS MODEL or quicksilver schedule start local RECORDS [WIRE] MODEL PORT. Sign in separately before starting.")
+  const parsed = commandLine.parse(rootOptions.OPTIONS.concat(OWN), commandHelp.names(), argv)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
     return 2
   }
-  const scheduling = starting || !once && words.length > 2 && words[0] == "schedule" && (words[1] == "chat" || words[1] == "local" || words[1] == "--at")
-  const fixed = scheduling && words[1] == "--at"
-  const at = fixed ? schedule.moment(words[2]) : 0
-  if (at == null) {
-    screen.error("Pass --at an RFC 3339 instant such as 2026-12-17T09:00:00Z.")
-    return 2
-  }
-  const args = scheduling ? words.slice(fixed ? 3 : starting ? 2 : 1, words.length) : words
-  if (args.length == 0 && (scheduling || joining)) { return invalid() }
-  const command = args.length == 0 ? "" : args[0]
-  if (first > 0 && command != "" && !cliList.FLAGGED.includes(command)) {
-    return invalid()
-  }
-  if (ruling) {
-    const trouble = ruleBook.load(argv[book])
+  const book = commandLine.text(parsed.given, "rules")
+  if (book != null) {
+    const trouble = ruleBook.load(book)
     if (trouble != "") {
       screen.error(trouble)
       return 2
     }
   }
-  const request: Launch = {
-    asking, confining, account: joining ? argv[login + 1] : null, message: once ? argv[first - 1] : null,
-    starting, scheduling, at, fixed
+  const found = commandHelp.term(parsed.operands.at(0) ?? "")
+  if (found != null) {
+    return commanded(found, parsed.unknown, parsed.given)
   }
-  if (command == "") { return ended(session(request)) }
-  if (command == "--help" || command == "-h") { return args.length == 1 ? help() : invalid() }
-  return cliList.run(command, args, request)
+  if (commandLine.helpAsked(parsed.unknown)) {
+    return commandHelp.showCommandHelp([])
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], rootOptions.OPTIONS))
+    return 2
+  }
+  if (parsed.operands.length > 1) {
+    screen.error(commandLine.excess("", 1, parsed.operands))
+    return 2
+  }
+  return defaultAction.defaultAction(parsed.operands.at(0), parsed.given, false, argv)
+}
+
+function commanded(found: commandLine.Term, rest: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const name = commandHelp.nameOf(found.term)
+  const waits = found.waits
+  if (waits != null) {
+    screen.error(cli.notBuilt(`${product.binaryName()} ${name}`, waits))
+    return 1
+  }
+  if (found.hidden != true && found.page == null && name != "acp" && name != "help" && commandLine.helpAsked(rest)) {
+    return commandHelp.showCommandHelp([name])
+  }
+  return cliList.run(name, rest, given)
+}
+
+function version(): int uses screen {
+  screen.print(cli.versionLine())
+  return 0
+}
+
+function scheduled(rest: string[], given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const once = given.has("say")
+  const starting = !once && rest.length > 1 && rest[0] == "start"
+  if (starting && (given.has("login") || (rest[1] != "chat" && rest[1] != "local"))) {
+    screen.error("Use quicksilver schedule start chat RECORDS MODEL or quicksilver schedule start local RECORDS [WIRE] MODEL PORT. Sign in separately before starting.")
+    return 2
+  }
+  const fixed = !once && rest.length > 1 && rest[0] == "--at"
+  if (!starting && !fixed && (once || rest.length < 2 || (rest[0] != "chat" && rest[0] != "local"))) {
+    return enroll() ? schedule.command(rest) : 1
+  }
+  const at = fixed ? schedule.moment(rest[1]) : 0
+  if (at == null) {
+    screen.error("Pass --at an RFC 3339 instant such as 2026-12-17T09:00:00Z.")
+    return 2
+  }
+  const args = rest.slice(fixed ? 2 : starting ? 1 : 0, rest.length)
+  if (args.length == 0 || (args[0] != "chat" && args[0] != "local")) {
+    return invalid()
+  }
+  return ended(talk(args, args[0] == "chat", { ...launch(given), starting, scheduling: true, at, fixed }))
 }
 
 function ended(status: int): int uses files, clock, random {
   cleanupRegistry.runCleanupFunctions()
   return status
-}
-
-function help(): int uses screen {
-  screen.print(usage())
-  screen.print("Omit WIRE to use a registered model's protocol on loopback.")
-  screen.print("--login NAME prompts before the first request and saves after a successful reply. For chat, NAME must match the model's provider.")
-  screen.print("For local, --login saves the named sign-in separately. No key is sent to loopback.")
-  screen.print("login lists sign-ins, hosts and key sources. login NAME saves a key; login anthropic offers your Claude subscription or an API key. logout NAME removes the saved sign-in.")
-  screen.print("login anthropic --browser signs in to your Claude subscription on Claude's own page. login openrouter --browser prints the link to sign in on OpenRouter's own page.")
-  screen.print("--say TEXT sends one message and exits after the reply.")
-  screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the Bash tool.")
-  screen.print("/tool video {\"prompt\":\"...\",\"path\":\"x.mp4\"} saves a new MiniMax video. Use wait false instead of path for a task ID, then task and path to save or task and cancel true while queued.")
-  screen.print("--confine boxes each shell command the model runs: it cannot reach the sign-in store, and what it starts ends with it.")
-  screen.print("--rules FILE: one rule per line: deny or grant, then read, write, shell or door, then a pattern (* matches any text). A grant makes an exception. Under --ask a command runs unasked only if the whole line and every simple command are granted. A door rule can only narrow what quick may use.")
-  screen.print("Shell commands run without asking. --ask asks first: y runs one, a runs the rest of this chat. --allow-commands is the old spelling of the default.")
-  screen.print("RECORD keeps the conversation for any later build: a turn cut off is not sent again, and one in flight under another build is reported interrupted.")
-  screen.print("/image PATH attaches a project image to the next message. /image clears it.")
-  screen.print("/voice PATH transcribes a recording and sends the words. /speak PATH writes the last reply as AI speech, replacing any file there.")
-  screen.print("schedule start chat|local RECORDS ... runs in the background in this project. schedule status checks it; schedule stop stops it after the current turn.")
-  screen.print("schedule chat|local RECORDS ... runs this project's due schedules, each as a recorded turn under RECORDS, and keeps to the clock; --at TIME runs what is due at TIME once. schedule list, add JSON and cancel ID change them, as the schedule tool does.")
-  screen.print("prompt MODEL, or prompt local WIRE MODEL for a loopback model, prints what a chat sends the model before any message: the system text, then each tool with its description and schema. With CREWMATE, what a crewmate of that name is sent. It needs no sign-in.")
-  screen.print("acp MODEL, or acp [WIRE] MODEL PORT on loopback, speaks the Agent Client Protocol to an editor on standard input and output, with the folder it starts in as the project. With --ask the editor is asked only about commands the rules and the current session have not decided.")
-  return 0
 }
 
 function told(words: string[]): int uses files, shell, screen, random {
@@ -213,7 +221,6 @@ function editor(args: string[], request: Launch): int uses files, shell, screen,
 
 function signIn(args: string[]): int uses files, shell, screen, network, clock, random, secrets {
   if (args.length == 1) { return signin.list() }
-  if (args.length == 2 && (args[1] == "--help" || args[1] == "-h")) { return help() }
   if (args.length != 2 && (args.length != 3 || (args[2] != "--browser" && args[2] != "--device"))) { return invalid() }
   if (!signin.validate(args[1])) {
     return 2
@@ -267,44 +274,6 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
     return schedule.run(target, selector, !asking, args[1], request.at, request.fixed)
   }
   return converse(target, selector, args[1], `${asking ? "--ask " : ""}${args[0]} ${args.slice(2, args.length).join(" ")}`, request)
-}
-
-function session(request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
-  let chosen = ""
-  if (request.message == null) {
-    const landing = BootSplashScreen.BootSplashScreen()
-    if (landing.kind == "quit") {
-      return 0
-    }
-    chosen = landing.record
-  }
-  let opened: callModelRouter.Opened | null = null
-  try {
-    opened = callModelRouter.resolve(engineModel.getEngineModel(), "")
-  } catch (e: callModelRouter.Refused) {
-    opened = callModelRouter.resolve(engineModel.getDefaultEngineModel(), "") catch (e: callModelRouter.Refused) {
-      screen.error(callModelRouter.words(e))
-      return 2
-    }
-  }
-  if (opened == null) {
-    return 2
-  }
-  let record: string | null = chosen
-  if (chosen == "") {
-    record = transcriptsPaths.begin()
-  }
-  if (record == null) {
-    screen.error("Cannot keep this session: no home folder is set.")
-    return 1
-  }
-  if (!enroll()) {
-    return 1
-  }
-  if (request.confining) {
-    toolExecution.confine()
-  }
-  return converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, !request.asking), request)
 }
 
 function converse(target: route.Target, selector: string, record: string, setting: string, request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {

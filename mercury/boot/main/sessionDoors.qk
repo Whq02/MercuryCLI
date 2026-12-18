@@ -1,0 +1,31 @@
+const HEADLESS_RESUME: commandLine.Option = { flags: "-r, --resume <value>", words: "Resume a session by its id (a UUID) or its .jsonl transcript path", waits: "sessions/resume" }
+
+function runOptions(): commandLine.Option[] {
+  return rootOptions.OPTIONS.filter(each => !cli.INTERACTIVE_BOOT_OPTIONS.includes(commandLine.shape(each).long)).map(each => commandLine.shape(each).long == "--resume" ? HEADLESS_RESUME : each)
+}
+
+function runPage(): commandLine.Page {
+  return { usage: `${product.binaryName()} run [options] [prompt]`, words: "Run a prompt without a terminal UI; use only in directories you trust", arguments: [["prompt", "The prompt; - or no prompt reads it from stdin to the end; with a prompt, anything piped in is added as context \u{2014} the pipe is read until it closes or has been silent for 1 s"]], options: runOptions(), commands: [] }
+}
+
+function run(rest: string[], root: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const options = runOptions()
+  const parsed = commandLine.parse(options, [], rest)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  if (commandLine.helpAsked(parsed.unknown)) {
+    screen.print(commandHelp.page(runPage(), commandHelp.helpWidth()))
+    return 0
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], options))
+    return 2
+  }
+  if (parsed.operands.length > 1) {
+    screen.error(commandLine.excess("run", 1, parsed.operands))
+    return 2
+  }
+  return defaultAction.defaultAction(parsed.operands.at(0), commandLine.merged(root, parsed.given), true, rest)
+}

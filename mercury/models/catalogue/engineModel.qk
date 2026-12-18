@@ -150,6 +150,10 @@ function getDefaultEngineModel(): string uses files, shell, secrets {
 }
 
 function getUserSpecifiedModelSetting(): string | null uses files, shell {
+  const override = processState.getEngineModelOverride()
+  if (override != null) {
+    return override
+  }
   const envModel = flagRegistry.flagEnv("MERCURY_MODEL")
   if (envModel != null && envModel != "") {
     return envModel

@@ -1,0 +1,64 @@
+function refuseResumeClashes(opts: Map<string, string[]>, runMode: bool): string {
+  if (commandLine.on(opts, "continue") && commandLine.on(opts, "resume")) {
+    return "--continue and --resume name two different sessions \u{2014} give exactly one"
+  }
+  if (commandLine.on(opts, "fork") && !runMode) {
+    return `--fork requires ${product.binaryName()} run: a managed resume continues the session as itself`
+  }
+  if (commandLine.on(opts, "advise") && !runMode) {
+    return `--advise requires ${product.binaryName()} run: in a chat, /advise on turns the advisor on for that chat`
+  }
+  return ""
+}
+
+function refuseModeAndBriefClashes(opts: Map<string, string[]>, runMode: bool): string {
+  if (runMode && commandLine.text(opts, "mode") == "apollo") {
+    return `${product.binaryName()} run: apollo needs a host that answers its asks \u{2014} serve the session to one over ${product.binaryName()} runner (${product.binaryName()} runner --help), or run apollo in the cockpit`
+  }
+  const backup = commandLine.text(opts, "backupModel")
+  if (backup != null && backup != "" && backup == commandLine.text(opts, "model")) {
+    return "--backup-model cannot equal --model"
+  }
+  if (said(opts, "brief") && said(opts, "briefFile")) {
+    return "Use either --brief or --brief-file, not both"
+  }
+  if (commandLine.on(opts, "defaultBrief") && (opts.has("brief") || opts.has("briefFile"))) {
+    return "Use either --brief or --default-brief, not both"
+  }
+  if (said(opts, "briefAdd") && said(opts, "briefAddFile")) {
+    return "Use either --brief-add or --brief-add-file, not both"
+  }
+  return ""
+}
+
+function said(opts: Map<string, string[]>, key: string): bool {
+  const value = commandLine.text(opts, key)
+  return value != null && value != ""
+}
+
+function readRunFormats(opts: Map<string, string[]>, runMode: bool): string {
+  if (!runMode && (opts.has("input") || opts.has("format") || opts.has("partial"))) {
+    return `Use ${product.binaryName()} run for --input, --format and --partial`
+  }
+  const rows = commandLine.text(opts, "format") == "rows"
+  if (commandLine.text(opts, "input") == "rows" && !rows) {
+    return "--input rows requires run --format rows"
+  }
+  if (commandLine.on(opts, "partial") && (!runMode || !rows)) {
+    return "--partial requires run --format rows"
+  }
+  if (commandLine.on(opts, "ephemeral") && !runMode) {
+    return `--ephemeral requires ${product.binaryName()} run: an interactive session is hosted by the daemon and resumed from its transcript, so it always writes one`
+  }
+  return ""
+}
+
+function refuseSwallowedPrompt(opts: Map<string, string[]>, last: string): string {
+  const multi = [["--allowed-tools", "allowedTools"], ["--block-tools", "blockTools"], ["--toolset", "toolset"], ["--mcp", "mcp"], ["--provider-preview", "providerPreview"]].filter(pair => commandLine.list(opts, pair[1]).length >= 2)
+  if (multi.length == 0) {
+    return ""
+  }
+  const swallower = multi.find(pair => commandLine.list(opts, pair[1]).at(-1) == last) ?? multi[0]
+  const values = commandLine.list(opts, swallower[1])
+  return `No prompt reached run, and the list flag ${swallower[0]} captured ${values.length} values \u{2014} its last value ${json.stringify(values[values.length - 1])} may have been meant as the prompt (a variadic flag consumes every following bare argument). Put the prompt before the flag, or end the list with -- : ${product.binaryName()} run ${swallower[0]} "..." -- "your prompt". If every value really is a list entry, provide the prompt via stdin or as a positional argument.`
+}

@@ -1,0 +1,191 @@
+function width(text: string): int {
+  let count = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 128 || c >= 192) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function spaces(count: int): string {
+  let made = ""
+  for (let i = 0; i < count; i += 1) {
+    made += " "
+  }
+  return made
+}
+
+function blank(c: string): bool {
+  return c == " " || c == "\t" || c == "\r"
+}
+
+function boxWrap(words: string, room: int): string[] {
+  if (room < 40) {
+    return [words]
+  }
+  let lines: string[] = []
+  for (const raw of words.split("\n")) {
+    let line = ""
+    let used = 0
+    let i = 0
+    while (i < raw.length) {
+      const start = i
+      while (i < raw.length && blank(raw[i])) {
+        i += 1
+      }
+      const word = i
+      while (i < raw.length && !blank(raw[i])) {
+        i += 1
+      }
+      if (i == word) {
+        break
+      }
+      if (start == 0 || used + width(raw.slice(start, i)) <= room) {
+        line += raw.slice(start, i)
+        used += width(raw.slice(start, i))
+      } else {
+        lines.push(line)
+        line = raw.slice(word, i)
+        used = width(line)
+      }
+    }
+    lines.push(line)
+  }
+  return lines
+}
+
+function item(term: string, widest: int, words: string, helpWidth: int): string {
+  if (words == "") {
+    return `  ${term}`
+  }
+  const room = helpWidth - widest - 4
+  const lines = room < 40 ? words.split("\n").join("\n  ") : boxWrap(words, room).join(`\n${spaces(widest + 4)}`)
+  return `  ${term}${spaces(widest - width(term) + 2)}${lines}`
+}
+
+function described(option: commandLine.Option): string {
+  let extra: string[] = []
+  const choices = option.choices
+  if (choices != null) {
+    extra.push(`choices: ${choices.map(each => json.stringify(each)).join(", ")}`)
+  }
+  const initial = option.initial
+  if (initial != null) {
+    extra.push(`default: ${initial}`)
+  }
+  if (extra.length == 0) {
+    return option.words
+  }
+  return option.words == "" ? `(${extra.join(", ")})` : `${option.words} (${extra.join(", ")})`
+}
+
+function sortKey(option: commandLine.Option): string {
+  const s = commandLine.shape(option)
+  return s.short == "" ? s.long.slice(2) : s.short.slice(1)
+}
+
+function nameOf(term: string): string {
+  let end = 0
+  while (end < term.length && term[end] != " " && term[end] != "|") {
+    end += 1
+  }
+  return term.slice(0, end)
+}
+
+function helpWidth(): int uses screen {
+  const columns = screen.columns()
+  return columns > 0 ? columns : 80
+}
+
+function page(p: commandLine.Page, wide: int): string {
+  const options = p.options.concat([commandLine.HELP]).filter(each => each.hidden != true).sorted((a, b) => sortKey(a) < sortKey(b) ? -1 : sortKey(a) > sortKey(b) ? 1 : 0)
+  const commands = p.commands.filter(each => each.hidden != true).sorted((a, b) => nameOf(a.term) < nameOf(b.term) ? -1 : nameOf(a.term) > nameOf(b.term) ? 1 : 0)
+  let widest = 0
+  for (const each of p.arguments.map(each => each[0]).concat(options.map(each => each.flags)).concat(commands.map(each => each.term))) {
+    if (width(each) > widest) {
+      widest = width(each)
+    }
+  }
+  let out = [`Usage: ${p.usage}`]
+  if (p.words != "") {
+    out.push("")
+    for (const line of boxWrap(p.words, wide)) {
+      out.push(line)
+    }
+  }
+  if (p.arguments.length > 0) {
+    out.push("")
+    out.push("Arguments:")
+    for (const each of p.arguments) {
+      out.push(item(each[0], widest, each[1], wide))
+    }
+  }
+  out.push("")
+  out.push("Options:")
+  for (const each of options) {
+    out.push(item(each.flags, widest, described(each), wide))
+  }
+  if (commands.length > 0) {
+    out.push("")
+    out.push("Commands:")
+    for (const each of commands) {
+      out.push(item(each.term, widest, each.words, wide))
+    }
+  }
+  return out.join("\n")
+}
+
+function ofTerm(found: commandLine.Term): commandLine.Page {
+  const made = found.page
+  if (made != null) {
+    return made()
+  }
+  const after = found.term.slice(found.term.indexOf(" ") < 0 ? found.term.length : found.term.indexOf(" "))
+  const rest = after.startsWith(" [options]") ? after.slice(10) : after
+  return { usage: `${product.binaryName()} ${found.term.slice(0, found.term.length - after.length)} [options]${rest}`, words: found.words, arguments: [], options: [], commands: [] }
+}
+
+function showCommandHelp(words: string[]): int uses screen {
+  if (words.length == 0) {
+    screen.print(page(main.rootPage(), helpWidth()))
+    return 0
+  }
+  const found = words.length == 1 ? term(words[0]) : null
+  if (found == null || found.hidden == true) {
+    screen.error(`unknown command: ${words.join(" ")} \u{2014} ${product.binaryName()} --help lists every command`)
+    return 2
+  }
+  const waits = found.waits
+  if (waits != null) {
+    screen.error(cli.notBuilt(`${product.binaryName()} ${nameOf(found.term)}`, waits))
+    return 1
+  }
+  screen.print(page(ofTerm(found), helpWidth()))
+  return 0
+}
+
+function term(word: string): commandLine.Term | null {
+  for (const each of cliTerms.COMMANDS) {
+    const bar = each.term.indexOf("|")
+    const end = each.term.indexOf(" ") < 0 ? each.term.length : each.term.indexOf(" ")
+    if (nameOf(each.term) == word || (bar > 0 && bar < end && each.term.slice(bar + 1, end) == word)) {
+      return each
+    }
+  }
+  return null
+}
+
+function names(): string[] {
+  let all: string[] = []
+  for (const each of cliTerms.COMMANDS) {
+    const bar = each.term.indexOf("|")
+    const end = each.term.indexOf(" ") < 0 ? each.term.length : each.term.indexOf(" ")
+    all.push(nameOf(each.term))
+    if (bar > 0 && bar < end) {
+      all.push(each.term.slice(bar + 1, end))
+    }
+  }
+  return all
+}

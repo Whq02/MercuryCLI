@@ -1,0 +1,49 @@
+function timeSpanMsOf(raw: string): number | null {
+  let text = ""
+  for (const c of raw.toLowerCase()) {
+    if (c != " " && c != "\t" && c != "\n" && c != "\r") {
+      text += c
+    }
+  }
+  let total = 0
+  let parts = 0
+  let i = 0
+  while (i < text.length) {
+    const start = i
+    while (i < text.length && text[i] >= "0" && text[i] <= "9") {
+      i += 1
+    }
+    if (i == start) {
+      return null
+    }
+    if (i < text.length && text[i] == ".") {
+      const fraction = i + 1
+      i = fraction
+      while (i < text.length && text[i] >= "0" && text[i] <= "9") {
+        i += 1
+      }
+      if (i == fraction) {
+        return null
+      }
+    }
+    const amount = parseFloat(text.slice(start, i))
+    if (i == text.length) {
+      if (parts > 0) {
+        return null
+      }
+      total = amount * 1000
+      break
+    }
+    const unit = text[i]
+    if (unit != "s" && unit != "m" && unit != "h") {
+      return null
+    }
+    total += amount * (unit == "s" ? 1000 : unit == "m" ? 60000 : 3600000)
+    parts += 1
+    i += 1
+  }
+  if (total > 0) {
+    return total
+  }
+  return null
+}
