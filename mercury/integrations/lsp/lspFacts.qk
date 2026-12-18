@@ -1,3 +1,20 @@
+type ServerFact = { name: string, state: string, error?: string, restarts: int, generation: int }
+
+type Facts = { manager: string, servers: ServerFact[] }
+
+function processLspFacts(w: lspServerManager.World): Facts {
+  let servers: ServerFact[] = []
+  for (const s of w.servers) {
+    const fact: ServerFact = { name: s.name, state: s.state, restarts: s.restartCount, generation: s.generation }
+    servers.push(s.lastError != "" ? { ...fact, error: s.lastError } : fact)
+  }
+  return { manager: w.initState, servers }
+}
+
+function sessionLspFacts(): Facts uses files, shell, network, clock, random {
+  return lspActor.facts()
+}
+
 function isLspToolMounted(): bool uses files, shell {
   if (!mercuryLsp.mercuryLspEnabled()) {
     return false
