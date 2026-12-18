@@ -1,4 +1,5 @@
 const PROBE_ID = "server-discover-probe-1"
+const LAUNCH_POLL_MS = 20
 
 type Conn = {
   name: string,
@@ -23,14 +24,38 @@ type Failed = { message: string }
 
 let conns: Map<string, Conn> = new Map()
 let begun = false
+let beganAt = 0
+let launched = false
 let toolDefs: Map<string, ToolDef[]> = new Map()
 let resourceLists: Map<string, json.Value[]> = new Map()
 let promptLists: Map<string, json.Value[]> = new Map()
 
-door function begin(): bool {
+door function begin(now: int): bool {
   const first = !begun
+  if (first) {
+    beganAt = now
+  }
   begun = true
   return first
+}
+
+door function settleLaunch() {
+  launched = true
+}
+
+door function launchPendingSince(): int {
+  return begun && !launched ? beganAt : -1
+}
+
+function awaitLaunch() uses shell, clock {
+  const budget = mcpLimits.mcpLaunchBudgetMs()
+  while (true) {
+    const since = launchPendingSince()
+    if (since < 0 || clock.now() - since >= budget) {
+      return
+    }
+    clock.sleep(LAUNCH_POLL_MS)
+  }
 }
 
 door function connection(name: string): Conn | null {
@@ -587,7 +612,7 @@ function squeeze(value: string): string {
 }
 
 function connectConfigured() uses files, network, shell, clock, random, secrets {
-  if (!begin()) {
+  if (!begin(clock.now())) {
     return
   }
   for (const [name, config] of serverConfigs.getAllMcpConfigs().servers) {
@@ -598,6 +623,7 @@ function connectConfigured() uses files, network, shell, clock, random, secrets 
       discover(name)
     }
   }
+  settleLaunch()
 }
 
 function connectedInBackground(): int uses files, network, shell, clock, random, secrets {
