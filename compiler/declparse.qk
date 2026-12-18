@@ -378,6 +378,9 @@ function plain(mut t: schema.Tree): string {
     syntax.advance(t, 1)
     return functionType(t)
   }
+  if (syntax.sees(t, lex.TRUE) || syntax.sees(t, lex.FALSE)) {
+    diag.bad(t, t.cursor, `write bool, or tell the arms of a union apart by a quoted label, as in kind: "ok" in one and kind: "failed" in the other: ${syntax.text(t)} is a value, and a field's type is a type`)
+  }
   let spelling = ""
   if (syntax.eat(t, lex.LP)) {
     spelling = spell(t)

@@ -187,6 +187,14 @@ function meant(t: schema.Tree, id: int): int {
   return folded >= 0 && !t.spaces.has(text) && t.shadows.has(String(syntax.unit(t, t.nodes[id].tok)) + ":" + text) ? -1 : folded
 }
 
+function hidden(t: schema.Tree, receiver: int, name: string): string {
+  if (t.nodes[receiver].tag != tag.NAME || unit(t, t.nodes[receiver].text) < 0) {
+    return ""
+  }
+  const word = t.nodes[receiver].text
+  return `rename the local ${word}: it hides the file ${t.files[unit(t, word)].name}.qk here, so ${word}.${name} is read as part of the local`
+}
+
 function namespace(t: schema.Tree, word: string): string {
   const file = unit(t, word)
   return file < 0 ? "" : t.files[file].name

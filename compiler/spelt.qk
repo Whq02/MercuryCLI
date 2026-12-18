@@ -160,6 +160,14 @@ function lastIndexOf<T>(xs: T[], x: T): int {
   return -1
 }
 
+function mapped<K, V>(pairs: [K, V][]): Map<K, V> {
+  let made: Map<K, V> = new Map()
+  for (const [key, value] of pairs) {
+    made.set(key, value)
+  }
+  return made
+}
+
 function flat<T>(xs: T[][]): T[] {
   let out: T[] = []
   for (const x of xs) {

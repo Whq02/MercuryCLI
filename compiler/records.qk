@@ -312,7 +312,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if (shape != typekey.NAMED) {
     const counted = name == "length" || name == "size" || name == "count" || name == "len"
     const size = shape == typekey.MAP ? ": write .size" : shape == typekey.STRING || shape == typekey.LIST ? ": write .length" : ""
-    diag.reject(t, b, id, `${t.types[whole]} has no member ${name}${counted ? size : ""}`)
+    diag.reject(t, b, id, bindings.hidden(t, receiver, name) != "" ? `${bindings.hidden(t, receiver, name)}: ${t.types[whole]} has no member ${name}` : `${t.types[whole]} has no member ${name}${counted ? size : ""}`)
     return 0
   }
   const arms = tagged.left(armsOf(t, b, id, ty), open)
