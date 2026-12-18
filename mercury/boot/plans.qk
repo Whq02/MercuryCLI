@@ -1,0 +1,20 @@
+let slugBySession: Map<string, string> = new Map()
+
+door function heldSlug(sessionId: string): string | null {
+  return slugBySession.get(sessionId)
+}
+
+door function keepSlug(sessionId: string, slug: string) {
+  slugBySession.set(sessionId, slug)
+}
+
+function getPlanSlug(): string uses random {
+  const sessionId = processState.getSessionId()
+  const cached = heldSlug(sessionId)
+  if (cached != null && cached != "") {
+    return cached
+  }
+  const slug = slugWords.generateWordSlug()
+  keepSlug(sessionId, slug)
+  return slug
+}
