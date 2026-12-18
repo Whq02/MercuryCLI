@@ -1,0 +1,85 @@
+type BoxServiceRecord = {
+  name: string,
+  recipe: string,
+  model: string,
+  engine: "ollama" | "llamacpp",
+  destination: string,
+  bank: bool,
+  port: int,
+  localPort?: int,
+  baseUrl?: string,
+  unit: string,
+  script: string,
+  log: string,
+  state: "starting" | "running" | "stopped" | "failed" | "uninstalled",
+  error?: string,
+  contextPerSlot?: int,
+  tokensPerSecond?: float,
+  rateKind?: "whole-turn" | "generation"
+}
+
+function recordPath(name: string): string uses files, shell fails hostStore.HostFailed {
+  if (!hostBoxes.boxNameFits(name)) {
+    fail hostStore.HostFailed { message: `Invalid box name: ${name}` }
+  }
+  return hostStore.joined(hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "services")), `${name}.json`)
+}
+
+function readBoxService(name: string): BoxServiceRecord | null uses files, shell {
+  const path = recordPath(name) catch {
+    return null
+  }
+  const text = files.read(path) catch {
+    return null
+  }
+  const read = catch json.parse<BoxServiceRecord>(text)
+  return read.ok ? read.value : null
+}
+
+function writeBoxService(record: BoxServiceRecord) uses files, shell, clock, random fails hostStore.HostFailed {
+  try {
+    fileStore.publishAtomicSync(recordPath(record.name), `${json.stringify(record)}\n`, { mode: 384 })
+  } catch (e: hostStore.HostFailed) {
+    fail e
+  } catch {
+    fail hostStore.HostFailed { message: `The service record of ${record.name} could not be written.` }
+  }
+}
+
+function boxServiceLifetimeWords(box: hostBoxes.HostBox): string {
+  return `runs while you are logged in on ${box.name} and returns at login after a reboot${box.os == "linux" ? "; loginctl enable-linger keeps it running without a login" : ""}`
+}
+
+function boxEndpointNotice(name: string, baseUrl: string, unreachable: bool): string | null uses files, shell {
+  if (!name.startsWith("box-") || !hostBoxes.boxNameFits(name.slice(4))) {
+    return null
+  }
+  const record = readBoxService(name.slice(4))
+  if (record == null || record.baseUrl != baseUrl) {
+    return null
+  }
+  if (record.state == "stopped" || record.state == "uninstalled") {
+    return `box ${record.name} \u{b7} engine stopped \u{2014} /llmhost starts it`
+  }
+  if (record.state == "starting") {
+    return `box ${record.name} \u{b7} engine starting \u{2014} /llmhost shows progress`
+  }
+  if (record.state == "failed" || unreachable) {
+    return `box ${record.name} \u{b7} engine unreachable \u{2014} /llmhost checks it`
+  }
+  return null
+}
+
+function noteBoxTurn(name: string, baseUrl: string, model: string, tokens: int, elapsedMs: int) uses files, shell, clock, random {
+  if (!name.startsWith("box-") || !hostBoxes.boxNameFits(name.slice(4)) || tokens <= 0 || elapsedMs <= 0) {
+    return
+  }
+  const record = readBoxService(name.slice(4))
+  if (record == null || record.baseUrl != baseUrl || record.model != model) {
+    return
+  }
+  const count: float = tokens
+  const spent: float = elapsedMs
+  writeBoxService({ ...record, tokensPerSecond: count / (spent / 1000.0), rateKind: "whole-turn" }) catch {
+  }
+}

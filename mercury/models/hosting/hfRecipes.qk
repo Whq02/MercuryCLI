@@ -1,0 +1,369 @@
+const HF_SEARCH_LIMIT = 20
+const HF_OFFLINE_WORDS = "Hugging Face is unreachable"
+const HF_RATE_LIMIT_WORDS = "Hugging Face rate limit reached"
+const HF_NOT_CHAT_WORDS = "\u{2014} not a chat model"
+const HF_HUB = "https://huggingface.co"
+const HF_TIMEOUT_MS = 5000
+const FOUR_BIT_QUANTS = ["Q4_K_M", "UD-Q4_K_XL", "Q4_K_L", "Q4_K_S", "Q4_K", "IQ4_XS", "UD-IQ4_XS", "IQ4_NL", "Q4_0", "Q4_1"]
+const EXPAND = ["downloads", "gated", "private", "library_name", "tags", "safetensors", "cardData", "siblings", "config", "pipeline_tag", "gguf"]
+const NOT_CHAT_TAGS: Map<string, string> = { "image-text-to-text": "vision", "image-to-text": "vision", "visual-question-answering": "vision", "any-to-any": "multimodal", "feature-extraction": "embeddings", "sentence-similarity": "embeddings", "text-classification": "classifier", "token-classification": "classifier", "fill-mask": "masked language model", "text-to-image": "image generation", "text-to-speech": "speech", "automatic-speech-recognition": "speech", "audio-to-audio": "audio", "text-to-video": "video", "image-classification": "vision", "object-detection": "vision", "reinforcement-learning": "policy", "text-to-audio": "audio", "audio-classification": "audio", "zero-shot-image-classification": "vision", "image-feature-extraction": "embeddings", translation: "translation", summarization: "summarisation", "question-answering": "extractive QA", "text2text-generation": "seq2seq" }
+const SHARD = regex.compile("-\\d{5}-of-\\d{5}\\.gguf$", "i")
+const SHARD_PARTS = regex.compile("-(\\d{5})-of-(\\d{5})\\.gguf$", "i")
+const GGUF_END = regex.compile("\\.gguf$", "i")
+const QUANT_TAG = regex.compile("^(?:UD-)?(?:IQ|Q)\\d(?:_[A-Z0-9]+)*$|^(?:BF16|F16|F32|MXFP4|NVFP4)$", "i")
+const QUANT_FOUND = regex.compile("(?:UD-)?(?:IQ|Q)\\d(?:_[A-Z0-9]+)*|(?<![A-Z0-9])(?:BF16|F16|F32|MXFP4|NVFP4)(?![A-Z0-9])", "i")
+const MMPROJ = regex.compile("(^|/)mmproj", "i")
+const SAFETENSORS = regex.compile("\\.safetensors$", "i")
+const ORIGINAL = regex.compile("(^|/)(original|consolidated)/", "i")
+const NOT_CHAT_ARCH = regex.compile("ForConditionalGeneration|Vision|ForImage|Embedding|ForSequenceClassification|ForTokenClassification|ForMaskedLM|Encoder$", "i")
+
+type HfModel = { id: string, downloads: int, gated: bool, private: bool, library?: string, pipeline?: string, tags: string[], files: string[], params?: int, dtypes: Map<string, int>, license?: string, ggufContext?: int, config: Map<string, json.Value> }
+
+type HfFile = { path: string, size: int, sha256?: string, git?: string }
+
+type HfSearchOutcome = { state: "ready", models: HfModel[] } | { state: "offline", words: string }
+
+type HuggingFaceTokenRead = { state: "ok", token: string } | { state: "absent" } | { state: "unread", error: string }
+
+type QuantGroup = { quant: string, files: HfFile[], bytes: int }
+
+type Sibling = { rfilename: string }
+
+type Safetensors = { parameters?: Map<string, json.Value>, total?: json.Value }
+
+type Gguf = { total?: json.Value, context_length?: json.Value }
+
+type CardData = { license?: json.Value, license_name?: string }
+
+type ModelRow = { id: string, downloads?: json.Value, gated?: json.Value, private?: bool, library_name?: string, pipeline_tag?: string, tags?: string[], siblings?: Sibling[], safetensors?: Safetensors, gguf?: Gguf, cardData?: CardData, config?: Map<string, json.Value> }
+
+function huggingFaceHubBase(): string | null uses shell {
+  const base = (flagRegistry.flagEnv("MERCURY_HOST_HF_API_BASE") ?? "").trim()
+  return base == "" ? null : base
+}
+
+function huggingFaceTokenUnreadWords(error: string): string {
+  return `the Hugging Face key could not be read (${error})`
+}
+
+function huggingFaceTokenUnreadNote(error: string): string {
+  return `${huggingFaceTokenUnreadWords(error)}, so this went out without it`
+}
+
+function huggingFaceTokenRead(): HuggingFaceTokenRead uses files, shell, secrets {
+  const key = jobCredentials.currentKey()
+  return key != null && key != "" ? { state: "ok", token: key } : { state: "absent" }
+}
+
+function hubGet(path: string, base: string | null, token: string | null, accept: string): fetchDeadline.Answered uses network {
+  let root = base ?? HF_HUB
+  while (root.endsWith("/")) {
+    root = root.slice(0, root.length - 1)
+  }
+  let headers: Map<string, string> = { Accept: accept }
+  if (token != null && token != "") {
+    headers.set("Authorization", `Bearer ${token}`)
+  }
+  return fetchDeadline.fetchWithProviderDeadline("Hugging Face", HF_TIMEOUT_MS, "GET", `${root}${path}`, headers, "")
+}
+
+function digitsOnly(text: string): bool {
+  return text != "" && text.split("").every(c => c >= "0" && c <= "9")
+}
+
+function hfRateLimitWords(answer: fetchDeadline.Answered, token: string | null): string {
+  const limit = answer.headers.get("ratelimit") ?? ""
+  const mark = limit.indexOf("t=")
+  let reset = ""
+  if (mark >= 0 && (mark == 0 || !"abcdefghijklmnopqrstuvwxyz0123456789_".includes(limit[mark - 1]))) {
+    let end = mark + 2
+    while (end < limit.length && limit[end] >= "0" && limit[end] <= "9") {
+      end += 1
+    }
+    reset = limit.slice(mark + 2, end)
+  }
+  if (reset == "") {
+    const after = (answer.headers.get("retry-after") ?? "").trim()
+    reset = digitsOnly(after) ? after : ""
+  }
+  return `${HF_RATE_LIMIT_WORDS}${reset != "" ? ` \u{b7} resets in ${reset} s` : ""}${token != null && token != "" ? "" : " \u{b7} sign in with /logins huggingface for a higher limit"}`
+}
+
+function licenceWords(row: ModelRow): string | null {
+  const card = row.cardData?.license
+  let named = ""
+  if (card != null && card.kind == "list") {
+    named = card.list.map(each => each != null && each.kind == "string" ? each.string : "").join("/")
+  } else if (card != null && card.kind == "string") {
+    named = card.string
+  } else {
+    const tag = (row.tags ?? []).find(each => each.startsWith("license:"))
+    named = tag == null ? "" : tag.slice(8)
+  }
+  if (named == "") {
+    return null
+  }
+  const own = row.cardData?.license_name ?? ""
+  if (named == "other" && own != "") {
+    return own
+  }
+  if (named == "mit") {
+    return "MIT"
+  }
+  return named.startsWith("apache-") ? `Apache-${named.slice(7)}` : named.startsWith("gpl") ? `GPL${named.slice(3)}` : named.startsWith("cc-") ? `CC-${named.slice(3)}` : named
+}
+
+function wholeOf(value: json.Value): int | null {
+  const number = hostHttp.numberOf(value)
+  return number == null || !Number.isFinite(number) ? null : Math.round(number)
+}
+
+function hfModel(row: ModelRow): HfModel {
+  let dtypes: Map<string, int> = new Map()
+  for (const [name, count] of row.safetensors?.parameters ?? new Map()) {
+    const whole = wholeOf(count)
+    if (whole != null && whole > 0) {
+      dtypes.set(name, whole)
+    }
+  }
+  let summed = 0
+  for (const count of dtypes.values()) {
+    summed += count
+  }
+  const total = wholeOf(row.safetensors?.total) ?? wholeOf(row.gguf?.total)
+  const params = total != null && total != 0 ? total : dtypes.size > 0 ? summed : null
+  const gated = row.gated
+  const context = wholeOf(row.gguf?.context_length)
+  return {
+    id: row.id,
+    downloads: wholeOf(row.downloads) ?? 0,
+    gated: gated != null && ((gated.kind == "bool" && gated.bool) || (gated.kind == "string" && gated.string != "")),
+    private: row.private ?? false,
+    library: row.library_name != "" ? row.library_name : null,
+    pipeline: row.pipeline_tag != "" ? row.pipeline_tag : null,
+    tags: row.tags ?? [],
+    files: (row.siblings ?? []).map(file => file.rfilename),
+    params,
+    dtypes,
+    license: licenceWords(row),
+    ggufContext: context != null && context != 0 ? context : null,
+    config: row.config ?? new Map()
+  }
+}
+
+function searchHuggingFace(query: string, base: string | null, token: string | null, gguf: bool): HfSearchOutcome uses network {
+  let params = [`search=${searchContract.formEncode(query)}`, gguf ? "filter=gguf" : "pipeline_tag=text-generation", "sort=downloads", `limit=${HF_SEARCH_LIMIT}`]
+  for (const key of EXPAND) {
+    params.push(`expand=${key}`)
+  }
+  const answer = hubGet(`/api/models?${params.join("&")}`, base, token, "application/json")
+  if (answer.status == 429) {
+    return { state: "offline", words: hfRateLimitWords(answer, token) }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    return { state: "offline", words: HF_OFFLINE_WORDS }
+  }
+  const listed = wirecore.parse(answer.body)
+  if (listed == null || listed.kind != "list") {
+    return { state: "offline", words: HF_OFFLINE_WORDS }
+  }
+  let models: HfModel[] = []
+  for (const each of listed.list) {
+    const row = catch json.parse<ModelRow>(json.stringify(each))
+    if (row.ok && row.value.id != "") {
+      models.push(hfModel(row.value))
+    }
+  }
+  models.sort((a, b) => b.downloads - a.downloads)
+  return { state: "ready", models }
+}
+
+function oneDecimal(value: float, whole: bool): string {
+  const text = spendSpelling.fixed(value, whole ? 0 : 1)
+  return text.endsWith(".0") ? text.slice(0, text.length - 2) : text
+}
+
+function shortCount(count: int): string {
+  const held: float = count
+  if (count >= 1000000) {
+    return `${oneDecimal(held / 1000000.0, count >= 10000000)}M`
+  }
+  if (count >= 1000) {
+    return `${oneDecimal(held / 1000.0, count >= 10000)}k`
+  }
+  return `${count}`
+}
+
+function hfParamWords(params: int | null): string {
+  if (params == null) {
+    return "size unknown"
+  }
+  const held: float = params
+  if (params >= 1000000000000) {
+    return `${oneDecimal(held / 1000000000000.0, false)}T`
+  }
+  if (params >= 1000000000) {
+    return `${Math.round(held / 1000000000.0)}B`
+  }
+  if (params >= 1000000) {
+    return `${Math.round(held / 1000000.0)}M`
+  }
+  return `${params}`
+}
+
+function stemOf(path: string): string {
+  return regex.replace(GGUF_END, regex.replace(SHARD, path, ""), "")
+}
+
+function quantOf(path: string): string | null {
+  const stem = stemOf(path)
+  const cut = stem.lastIndexOf("/")
+  const folder = cut < 0 ? "" : stem.slice(0, cut).split("/").at(-1) ?? ""
+  if (folder != "" && regex.test(QUANT_TAG, folder)) {
+    return folder.toUpperCase()
+  }
+  const name = stem.split("/").at(-1) ?? ""
+  const found = regex.all(QUANT_FOUND, name).at(-1)
+  return found == null ? null : name.slice(found.start, found.end).toUpperCase()
+}
+
+function isGgufWeight(path: string): bool {
+  return regex.test(GGUF_END, path) && !regex.test(MMPROJ, path)
+}
+
+function isSafetensorsWeight(path: string): bool {
+  return regex.test(SAFETENSORS, path) && !regex.test(ORIGINAL, path)
+}
+
+function ggufQuantGroups(listed: HfFile[], includeUnlabelled: bool): QuantGroup[] {
+  let keys: string[] = []
+  let groups: Map<string, QuantGroup> = new Map()
+  for (const file of listed) {
+    if (!isGgufWeight(file.path)) {
+      continue
+    }
+    const quant = quantOf(file.path) ?? (includeUnlabelled ? "GGUF" : null)
+    if (quant == null) {
+      continue
+    }
+    const sharded = regex.test(SHARD, file.path)
+    const cut = file.path.lastIndexOf("/")
+    const key = `${cut < 0 ? "" : file.path.slice(0, cut)}|${quant}|${stemOf(file.path)}|${sharded ? "shards" : "single"}`
+    const group = groups.get(key) ?? { quant, files: [], bytes: 0 }
+    if (!groups.has(key)) {
+      keys.push(key)
+    }
+    groups.set(key, { quant: group.quant, files: [...group.files, file], bytes: group.bytes + file.size })
+  }
+  let out: QuantGroup[] = []
+  for (const key of keys) {
+    const group = groups.get(key)
+    if (group != null && complete(group)) {
+      out.push(group)
+    }
+  }
+  return out
+}
+
+function complete(group: QuantGroup): bool {
+  let parts: int[] = []
+  let totals: int[] = []
+  for (const file of group.files) {
+    const found = regex.find(SHARD_PARTS, file.path, 0)
+    if (found != null) {
+      parts.push(int(regex.group(found, file.path, 1) ?? "") ?? 0)
+      totals.push(int(regex.group(found, file.path, 2) ?? "") ?? 0)
+    }
+  }
+  if (parts.length == 0) {
+    return group.files.length == 1
+  }
+  const total = totals[0]
+  let seen: int[] = []
+  for (const part of parts) {
+    if (!seen.includes(part)) {
+      seen.push(part)
+    }
+  }
+  return parts.length == total && parts.length == group.files.length && seen.length == total && parts.every(part => part >= 1 && part <= total) && totals.every(each => each == total)
+}
+
+function chooseGgufQuant(listed: HfFile[]): QuantGroup | null {
+  const groups = ggufQuantGroups(listed, false)
+  for (const quant of FOUR_BIT_QUANTS) {
+    const found = groups.find(group => group.quant == quant)
+    if (found != null) {
+      return found
+    }
+  }
+  return groups.sorted((a, b) => b.bytes - a.bytes).at(0)
+}
+
+function notChatReason(model: HfModel): string | null {
+  const pipeline = model.pipeline
+  if (pipeline != null && pipeline != "" && pipeline != "text-generation") {
+    return NOT_CHAT_TAGS.get(pipeline) ?? pipeline
+  }
+  let tagged: string | null = null
+  for (const tag of model.tags) {
+    tagged = tagged ?? NOT_CHAT_TAGS.get(tag)
+  }
+  if (tagged != null && !model.tags.includes("text-generation")) {
+    return tagged
+  }
+  const architectures = model.config.get("architectures")
+  if (architectures != null && architectures.kind == "list" && architectures.list.length > 0 && architectures.list.every(name => regex.test(NOT_CHAT_ARCH, name != null && name.kind == "string" ? name.string : json.stringify(name)))) {
+    return "vision or encoder"
+  }
+  if (!model.files.some(path => isGgufWeight(path) || isSafetensorsWeight(path))) {
+    return "no weight files"
+  }
+  return null
+}
+
+function hfFormatWords(model: HfModel): string {
+  if (model.files.some(isGgufWeight) || model.library == "gguf") {
+    const quant = chooseGgufQuant(model.files.filter(isGgufWeight).map(path => ({ path, size: 0 })))
+    return `GGUF${quant != null ? ` ${quant.quant}` : ""}`
+  }
+  const quantization = model.config.get("quantization_config")
+  const method = hostHttp.str(quantization, "quant_method")
+  const algo = wirecore.at(quantization, "quant_algo")
+  let dominant = ""
+  let most = -1
+  for (const [name, count] of model.dtypes) {
+    if (count > most) {
+      most = count
+      dominant = name
+    }
+  }
+  const dtype = dominant == "F8_E4M3" || dominant == "F8_E5M2" ? "FP8" : dominant == "BF16" ? "BF16" : dominant == "F16" ? "FP16" : dominant == "F32" ? "FP32" : dominant == "I8" || dominant == "U8" ? "8-bit" : ""
+  const algoWords = algo == null ? "" : algo.kind == "string" ? algo.string : json.stringify(algo)
+  const word = method == "fp8" ? "FP8" : method == "mxfp4" ? "MXFP4" : method == "modelopt" ? (algoWords.includes("FP4") ? "NVFP4" : "FP8") : method != null && method != "" && method != "compressed-tensors" ? method.toUpperCase() : dtype
+  return `safetensors${word != "" ? ` ${word}` : ""}`
+}
+
+function hfRowLabel(model: HfModel, width: int): string {
+  const head = `${model.id}${repeat(" ", max(0, width - model.id.length)).join("")}`
+  const reason = notChatReason(model)
+  if (reason != null) {
+    return `${head} \u{b7} ${HF_NOT_CHAT_WORDS} (${reason}) \u{b7} \u{2193} ${shortCount(model.downloads)}`
+  }
+  let words = [head]
+  if (model.params != null) {
+    words.push(hfParamWords(model.params))
+  }
+  words.push(hfFormatWords(model))
+  words.push(`\u{2193} ${shortCount(model.downloads)}`)
+  const license = model.license
+  if (license != null) {
+    words.push(license)
+  }
+  if (model.gated) {
+    words.push("gated")
+  }
+  if (model.private) {
+    words.push("private")
+  }
+  return words.join(" \u{b7} ")
+}

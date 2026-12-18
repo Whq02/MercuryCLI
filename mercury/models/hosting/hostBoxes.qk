@@ -84,3 +84,95 @@ function boxFacts(input: BoxInput, text: string, now: int): HostBox {
   const target = input.target
   return { name: input.name, kind: input.kind, target: target == null ? null : { host: target.host, user: target.user, key: target.key, port: target.port }, os, arch, home: valueOf(lines, "HOME"), uid: uid == "" ? null : int(uid), memoryGb, unifiedMemory, gpus, engines, bankPaths, discoveredAt: dates.format(now) ?? "" }
 }
+
+function boxNameFits(name: string): bool {
+  if (name == "" || name.length > 28) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name[i]
+    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || (c == "-" && i > 0))) {
+      return false
+    }
+  }
+  return true
+}
+
+function boxesDirectory(): string uses files, shell {
+  return hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "boxes"))
+}
+
+function boxPath(name: string): string uses files, shell fails hostStore.HostFailed {
+  if (!boxNameFits(name)) {
+    fail hostStore.HostFailed { message: `Invalid box name: ${name}` }
+  }
+  return hostStore.joined(boxesDirectory(), `${name}.json`)
+}
+
+function boxRead(text: string): HostBox | null {
+  const read = catch json.parse<HostBox>(text)
+  if (!read.ok || !boxNameFits(read.value.name) || (read.value.kind == "this-computer") != (read.value.target == null) || read.value.home == "" || read.value.memoryGb <= 0.0) {
+    return null
+  }
+  return read.value
+}
+
+function readBox(name: string): HostBox | null uses files, shell fails hostStore.HostFailed {
+  const text = files.read(boxPath(name)) catch {
+    return null
+  }
+  return boxRead(text)
+}
+
+function writeBox(box: HostBox) uses files, shell, clock, random fails hostStore.HostFailed {
+  try {
+    fileStore.publishAtomicSync(boxPath(box.name), `${json.stringify(box)}\n`, { mode: 384 })
+  } catch {
+    fail hostStore.HostFailed { message: `The box ${box.name} could not be saved.` }
+  }
+}
+
+function removeBox(name: string): bool uses files, shell fails hostStore.HostFailed {
+  if (name == "this-computer") {
+    fail hostStore.HostFailed { message: "this-computer cannot be removed." }
+  }
+  const path = boxPath(name)
+  files.stat(path) catch {
+    return false
+  }
+  hostStore.removeQuietly(path)
+  return true
+}
+
+function listBoxes(): HostBox[] uses files, shell {
+  const names = files.list(hostStore.joined(hostStore.hostDirectory(), "boxes")) catch {
+    return []
+  }
+  let boxes: HostBox[] = []
+  for (const entry of names) {
+    if (!entry.name.endsWith(".json")) {
+      continue
+    }
+    const text = files.read(hostStore.joined(boxesDirectory(), entry.name)) catch {
+      continue
+    }
+    const box = boxRead(text)
+    if (box != null) {
+      boxes.push(box)
+    }
+  }
+  return boxes
+}
+
+function boxTargetSummary(box: HostBox): string {
+  const target = box.target
+  if (target == null) {
+    return "this computer"
+  }
+  return `${target.user != null ? `${target.user}@` : ""}${target.host}${target.port != null ? `:${target.port}` : ""}`
+}
+
+function boxHardwareWords(box: HostBox): string {
+  const engines = box.engines.map(engine => `${engine.kind} ${engine.version}`).join(" \u{b7} ")
+  return `${box.os} \u{b7} ${Math.round(box.memoryGb)} GB ${box.unifiedMemory ? "unified memory" : "RAM"} \u{b7} ${engines != "" ? engines : "no engine found"}`
+}
