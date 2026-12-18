@@ -20,6 +20,11 @@ function helperRouteName(record: localDiscovery.LocalModelRecord): string {
   return `helper@${hex}/${record.id}`
 }
 
+function dedicatedHelperModelId(record: localDiscovery.LocalModelRecord): string {
+  const all = localDiscovery.cachedLocalModels()
+  return all.some(other => other.server == record.server && other.id.toLowerCase() == record.id.toLowerCase() && other.baseUrl != record.baseUrl) ? `${LOCAL_MODEL_PREFIX}${helperRouteName(record)}` : localModelIdOf(record, all)
+}
+
 function isHelperRoute(name: string): bool {
   if (name.length < 72 || !name.toLowerCase().startsWith("helper@") || name[71] != "/") {
     return false

@@ -1,5 +1,289 @@
 failure NotYet { asked: string }
 
-function helperFoldModelId(): string | null fails NotYet {
-  fail NotYet { asked: "the helper model that folds a conversation" }
+type HelperModelSetting = "off" | "2b" | "4b" | "session"
+
+type HelperSetting = { size: HelperModelSetting, compaction: bool }
+
+type HelperModelChoice = { size: HelperModelSetting, label: string, engine?: "mercury" | "llamacpp", memory?: string, fit?: "fits" | "does not fit", available: bool, reason?: string, modelId?: string }
+
+type HelperEngineRead = { found: bool, reason?: string }
+
+type Banked = { model: string, weightsGb: float }
+
+type HelperProcess = { size: localEngineContracts.HelperModelSize, port: int, modelId: string, pid?: int }
+
+type HelperHealth = { status: "ok" | "warn" | "info", evidence: string, fix?: string }
+
+const HELPER_MODEL_SETTINGS = ["off", "2b", "4b", "session"]
+const HELPER_2B_WINDOW = 32768
+const HELPER_4B_WINDOW = 32768
+const HELPER_4B_PATTERN = regex.compile("qwen3[._-]?5[-_]4b", "i")
+const HELPER_JOB_WORDS = { titles: "titles and summaries", judge: "the judge", compaction: "compaction", compactionReason: "a small model can drop details" }
+const HELPER_NO_SESSION_LOCAL_REASON = "the session is not on a local model"
+const HELPER_2B_NOT_PULLED_REASON = "pull the 2B in /model"
+const HELPER_2B_NEEDS_LLAMACPP_REASON = "install llama.cpp in /model"
+const HELPER_HEALTH_LABEL = "Helper model"
+const SIZE_IN_PARENS = regex.compile("\\s*\\(.*\\)$", "")
+
+let helperEngine: HelperEngineRead | null = null
+let helperProcess: HelperProcess | null = null
+let helperMachine: localFitMachine.LocalMachine | null = null
+
+door function heldHelperEngine(): HelperEngineRead | null {
+  return helperEngine
+}
+
+door function heldHelperProcess(): HelperProcess | null {
+  return helperProcess
+}
+
+door function heldHelperMachine(): localFitMachine.LocalMachine | null {
+  return helperMachine
+}
+
+door function keepHelperMachine(machine: localFitMachine.LocalMachine) {
+  helperMachine = machine
+}
+
+function helper2bRepo(): string {
+  return localEngineModels.QWEN_2B_GGUF.repo
+}
+
+function helper2bName(): string {
+  return localEngineModels.QWEN_2B_GGUF.shortName
+}
+
+function readHelper2bOnDisk(): bool uses files, shell {
+  return hfCache.ggufOnDisk(hfCache.hfCacheRoot(), localEngineModels.QWEN_2B_GGUF.gguf).complete
+}
+
+function settingOf(raw: json.Value): HelperSetting {
+  const size = wirecore.text(raw, "size")
+  const compaction = wirecore.at(raw, "compaction")
+  let read: HelperModelSetting = "off"
+  if (size == "2b" || size == "4b" || size == "session") {
+    read = size
+  }
+  return { size: read, compaction: compaction != null && compaction.kind == "bool" && compaction.bool }
+}
+
+function readHelperModelSetting(): HelperSetting uses files, shell {
+  return settingOf(globalConfig.getGlobalConfig().helperModel)
+}
+
+function writeHelperModelSetting(size: HelperModelSetting | null, compaction: bool | null) uses files, shell, clock {
+  globalConfig.updateGlobalConfig(config => {
+    let next = config
+    const current = settingOf(next.get("helperModel") ?? null)
+    next.set("helperModel", { size: size ?? current.size, compaction: compaction ?? current.compaction })
+    return next
+  })
+}
+
+function nextHelperModelSetting(current: HelperModelSetting, direction: int, choices: HelperModelChoice[]): HelperModelSetting {
+  const order = choices.map(choice => choice.size)
+  const at = Math.max(0, order.indexOf(current))
+  for (let step = 1; step <= order.length; step += 1) {
+    const candidate = choices[(at + direction * step + order.length * order.length) % order.length]
+    if (candidate.available) {
+      return candidate.size
+    }
+  }
+  return current
+}
+
+function helperMachineOf(): localFitMachine.LocalMachine uses files, shell {
+  const held = heldHelperMachine()
+  if (held != null) {
+    return held
+  }
+  const base = localFitMachine.localMachineFrom({})
+  const machine = files.system() == "macos" ? localFitMachine.localMachineFrom({ ramBytes: base.ramBytes, chip: base.chip, gpu: localFitMachine.unifiedGpuOf(base.chip, base.ramUsableBytes, "machine") }) : base
+  keepHelperMachine(machine)
+  return machine
+}
+
+function helperCheckpointFit(point: localEngineModels.EngineCheckpoint, window: int, machine: localFitMachine.LocalMachine, reservedBytes: int): localFitEvaluate.LocalFitResult {
+  return localFitEvaluate.evaluateLocalFit(machine, { name: point.label, weightsBytes: point.weightsBytes, kv: { bytesPerToken: point.kvBytesPerToken }, window, cacheTypes: point.kvCache.map(kv => { const name: string = kv; return name }), gpu: { weightsBytes: point.onGpu.weightsBytes, contextBytes: point.onGpu.contextBytes, computeBytes: point.onGpu.computeBytes, computeBytesPerToken: point.onGpu.computeBytesPerToken }, promptCacheMaxMib: localFitPromptCache.PROMPT_CACHE_MAX_MIB, reserved: reservedBytes > 0 ? { gpuBytes: reservedBytes, ramBytes: reservedBytes } : null })
+}
+
+function sessionLocalRecord(): localDiscovery.LocalModelRecord | null uses files, shell, secrets {
+  return localCatalogue.localRecordFor(engineModel.getEngineModel())
+}
+
+function banked4b(): Banked | null uses files, shell {
+  for (const recipe of hostBank.bankedHostRecipes(hostBank.bankFolder())) {
+    if (regex.test(HELPER_4B_PATTERN, recipe.model) && recipe.weightFile != null) {
+      return { model: recipe.model, weightsGb: recipe.weightsGb }
+    }
+  }
+  return null
+}
+
+function fitWords(result: localFitEvaluate.LocalFitResult): "fits" | "does not fit" {
+  return result.verdict == "fits" || result.verdict == "close-apps" ? "fits" : "does not fit"
+}
+
+function helperModelChoicesFor(session: localDiscovery.LocalModelRecord | null): HelperModelChoice[] uses files, shell {
+  const machine = helperMachineOf()
+  const reserved = session?.servedBytes ?? 0
+  const has4b = banked4b() != null
+  const twoBOnDisk = readHelper2bOnDisk()
+  const engine = heldHelperEngine()
+  const four = localEngineModels.engineCheckpointOf("qwen3.5-4b") ?? localEngineModels.QWEN_2B_GGUF
+  const twoBResult = helperCheckpointFit(localEngineModels.QWEN_2B_GGUF, HELPER_2B_WINDOW, machine, reserved)
+  const fourBResult = helperCheckpointFit(four, HELPER_4B_WINDOW, machine, reserved)
+  const twoBFit = fitWords(twoBResult)
+  const fourBFit = fitWords(fourBResult)
+  let twoBReason: string | null = null
+  if (twoBFit == "fits" && !twoBOnDisk) {
+    twoBReason = HELPER_2B_NOT_PULLED_REASON
+  } else if (twoBFit == "fits" && engine != null && !engine.found) {
+    twoBReason = engine.reason
+  }
+  const twoB: HelperModelChoice = { size: "2b", label: `2B (${localEngineIdentity.ENGINE_WORDS})`, engine: "mercury", memory: `~${localServerMemory.gibWords(twoBResult.totalMemoryBytes)} \u{b7} estimate`, fit: twoBFit, available: twoBOnDisk && engine?.found != false && twoBFit == "fits", reason: twoBReason, modelId: `${localCatalogue.LOCAL_MODEL_PREFIX}${helper2bName()}` }
+  const fourB: HelperModelChoice = { size: "4b", label: "4B (llama.cpp)", engine: "llamacpp", memory: `~${localServerMemory.gibWords(fourBResult.totalMemoryBytes)} \u{b7} estimate`, fit: fourBFit, available: has4b && fourBFit == "fits", reason: has4b || fourBFit != "fits" ? null : "pull it first \u{b7} /localsetup" }
+  let sessionChoice: HelperModelChoice = { size: "session", label: "the session's local model", available: false, reason: HELPER_NO_SESSION_LOCAL_REASON }
+  if (session != null) {
+    const served = session.servedBytes
+    let engineOf: "mercury" | "llamacpp" | null = null
+    if (session.server == "mercury") {
+      engineOf = "mercury"
+    } else if (session.server == "llamacpp") {
+      engineOf = "llamacpp"
+    }
+    sessionChoice = { size: "session", label: `${localDiscovery.localModelName(session, localDiscovery.cachedLocalModels())} (${localCatalogue.localServerName(session.server)})`, engine: engineOf, memory: served != null && localServerMemory.gibWords(served) != localServerMemory.gibWords(0) ? `${localServerMemory.gibWords(served)} in use` : null, available: true, modelId: `${localCatalogue.LOCAL_MODEL_PREFIX}${session.id}` }
+  }
+  return [{ size: "off", label: "off", available: true }, twoB, fourB, sessionChoice]
+}
+
+function helperModelChoices(): HelperModelChoice[] uses files, shell, secrets {
+  return helperModelChoicesFor(sessionLocalRecord())
+}
+
+function helperChoiceWords(choice: HelperModelChoice): string {
+  let parts = [choice.label]
+  const memory = choice.memory
+  if (memory != null) {
+    parts.push(memory)
+  }
+  const fit = choice.fit
+  if (fit != null && fit != "fits") {
+    parts.push(fit)
+  }
+  const reason = choice.reason
+  if (reason != null) {
+    parts.push(reason)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function helperJobsWords(compaction: bool): string {
+  return `${HELPER_JOB_WORDS.titles} \u{2713} \u{b7} ${HELPER_JOB_WORDS.judge} \u{2713} \u{b7} ${HELPER_JOB_WORDS.compaction} ${compaction ? "\u{2713}" : `\u{2717} \u{b7} ${HELPER_JOB_WORDS.compactionReason}`}`
+}
+
+function helperServing(size: localEngineContracts.HelperModelSize): localDiscovery.LocalModelRecord | null uses files, shell, secrets {
+  if (size == "session") {
+    return sessionLocalRecord()
+  }
+  const records = localDiscovery.cachedLocalModels()
+  const running = heldHelperProcess()
+  if (running != null && running.size == size) {
+    const own = records.find(record => record.baseUrl == `http://127.0.0.1:${running.port}/v1`)
+    if (own != null) {
+      return own
+    }
+  }
+  const sessionBase = sessionLocalRecord()?.baseUrl
+  if (size == "2b") {
+    return records.find(record => record.server == "mercury" && record.id == helper2bName() && record.baseUrl != sessionBase)
+  }
+  return records.find(record => record.server == "llamacpp" && regex.test(HELPER_4B_PATTERN, record.id) && record.baseUrl != sessionBase)
+}
+
+function servedSize(size: HelperModelSetting): localEngineContracts.HelperModelSize | null {
+  if (size == "2b" || size == "4b" || size == "session") {
+    return size
+  }
+  return null
+}
+
+function portOf(baseUrl: string): int | null {
+  const at = route.address(baseUrl)
+  return at == null ? null : at.port
+}
+
+function readHelperModelState(): localEngineContracts.HelperModelState uses files, shell, secrets {
+  const size = servedSize(readHelperModelSetting().size)
+  if (size == null) {
+    return { enabled: false }
+  }
+  const serving = helperServing(size)
+  const choice = helperModelChoices().find(row => row.size == size)
+  const engine = choice?.engine ?? (size == "4b" ? "llamacpp" : "mercury")
+  const port = serving != null ? portOf(serving.baseUrl) : heldHelperProcess()?.port
+  let repo: string | null = null
+  if (size == "2b") {
+    repo = helper2bRepo()
+  } else if (size == "4b") {
+    repo = banked4b()?.model
+  }
+  return { enabled: choice?.available == true, size, engine, repo, port }
+}
+
+function helperModelId(start: bool): string | null uses files, shell, secrets fails NotYet {
+  const size = servedSize(readHelperModelSetting().size)
+  if (size == null) {
+    return null
+  }
+  const choice = helperModelChoices().find(row => row.size == size)
+  if (choice?.available != true) {
+    return null
+  }
+  const serving = helperServing(size)
+  if (serving == null) {
+    if (start) {
+      ensureHelperServing()
+    }
+    return null
+  }
+  return size == "session" ? localCatalogue.localModelIdOf(serving, localDiscovery.cachedLocalModels()) : localCatalogue.dedicatedHelperModelId(serving)
+}
+
+function helperFoldModelId(): string | null uses files, shell, secrets {
+  if (!readHelperModelSetting().compaction) {
+    return null
+  }
+  return helperModelId(false) catch (e: NotYet) {
+    return null
+  }
+}
+
+function helperHeadingWords(): string | null uses files, shell, secrets {
+  const setting = readHelperModelSetting()
+  const size = setting.size
+  if (size == "off") {
+    return null
+  }
+  const choice = helperModelChoices().find(row => row.size == size)
+  if (choice == null || !choice.available) {
+    return null
+  }
+  return `helper ${size == "session" ? regex.replace(SIZE_IN_PARENS, choice.label, "") : size.toUpperCase()}`
+}
+
+function ensureHelperServing() fails NotYet {
+  fail NotYet { asked: "starting the helper model: the engine's serve (local-engine/serve startEngine) for the 2B and the GGUF server (local-setup/ggufServer) for the 4B" }
+}
+
+function readHelperPort(): int | null fails NotYet {
+  fail NotYet { asked: "the helper's port read from the engine's served records (local-engine/serve servedByEngine)" }
+}
+
+function readHelperHealth(): HelperHealth | null fails NotYet {
+  fail NotYet { asked: "the helper model's health row: the engine read (local-engine/engine findLocalEngine) and its failure file (local-engine/serve)" }
+}
+
+function readEngineHealth(): HelperHealth fails NotYet {
+  fail NotYet { asked: "the engine's health row: the engine's served records (local-engine/serve) and the engine read (local-engine/engine findLocalEngine)" }
 }
