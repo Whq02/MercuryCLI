@@ -111,7 +111,7 @@ src/commands/verify/index.ts -> mercury/commands/verify/verifyCommand.qk
 src/commands/vim/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/vim/vim.ts -> mercury/commands/vim/vimCommand.qk
 src/commands/voice/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/voice/voice.ts -> mercury/commands/voice/voiceCommand.qk (NotYet inside)
+src/commands/voice/voice.ts -> mercury/commands/voice/voiceCommand.qk (/voice on waits in the window while the model downloads)
 src/commands/workbench/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/workbench/workbench.tsx -> mercury/commands/workbench/workbenchCommand.qk (NotYet inside)
 src/engine/message-shapes/messageTags.ts -> mercury/engine/message-shapes/messageTags.qk
