@@ -312,3 +312,66 @@ function longDate(iso: string): string {
   }
   return `${months[civil.month - 1]} ${civil.day}, ${civil.year}`
 }
+
+type Media = { pdf: bool, images: bool }
+
+function modalitiesAdmitImages(modalities: string[] | null): bool {
+  return modalities == null || modalities.includes("image")
+}
+
+function catalogueDeclaresImages(model: string, road: string): bool {
+  const id = routeLaw.qualifiedWireId(model)
+  switch (road) {
+    case "deepseek":
+      return deepseekPins.deepseekDisplayPin(normalizeForEnginePins(model))?.images ?? false
+    case "xai":
+      return xaiPins.xaiDisplayPin(id)?.images ?? false
+    case "meta":
+      return metaPins.metaDisplayPin(id)?.images ?? false
+    case "mistral":
+      return mistralPins.mistralDisplayPin(id)?.images ?? false
+    case "zen":
+      return zenPins.zenDisplayPin(id)?.images ?? false
+    case "minimax":
+      return minimaxPins.minimaxDisplayPin(id)?.images ?? false
+    case "together":
+      return togetherPins.togetherDisplayPin(id)?.images ?? false
+    case "cohere":
+      return coherePins.cohereDisplayPin(id)?.images ?? false
+    case "groq":
+      return groqPins.groqDisplayPin(id)?.images ?? false
+    case "cerebras":
+      return cerebrasPins.cerebrasDisplayPin(id)?.images ?? false
+    case "fireworks":
+      return fireworksPins.fireworksDisplayPin(id)?.images ?? false
+    case "bedrock":
+      return bedrockPins.bedrockDisplayPin(id)?.images ?? false
+    case "zai":
+      return glmPins.glmTakesImages(model)
+    case "melious", "devin", "qwen", "local":
+      return false
+    case "openai":
+      return modalitiesAdmitImages(gptPins.gptDisplayPin(normalizeForEnginePins(model))?.inputModalities)
+  }
+  return true
+}
+
+function modelSupportsPDF(model: string): bool {
+  const road = routeLaw.declaredRouteOf(model)
+  if (road == "anthropic") {
+    return !model.toLowerCase().includes("claude-3-haiku")
+  }
+  if (road == "openai" || road == "mistral") {
+    return catalogueDeclaresImages(model, road ?? "")
+  }
+  return road == "gemini" && routeLaw.qualifiedWireId(model).startsWith("gemini-") && catalogueDeclaresImages(model, "gemini")
+}
+
+function modelReceivesImageBlocks(model: string): bool {
+  const road = routeLaw.declaredRouteOf(model)
+  return road == null ? true : catalogueDeclaresImages(model, road)
+}
+
+function resolveModelMedia(model: string): Media {
+  return { pdf: modelSupportsPDF(model), images: modelReceivesImageBlocks(model) }
+}
