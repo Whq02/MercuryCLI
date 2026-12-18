@@ -34,7 +34,8 @@ function carriedVsix(): string | null uses files, shell {
     return null
   }
   const style = filesPath.style()
-  const folder = paths.join(style, paths.join(style, home, "vendor"), "vscode")
+  const vendor = paths.join(style, home, "vendor")
+  const folder = paths.join(style, vendor, "vscode")
   const path = paths.join(style, folder, BRIDGE_VSIX_NAME)
   let kept = ""
   try {
@@ -45,7 +46,12 @@ function carriedVsix(): string | null uses files, shell {
     return path
   }
   try {
-    files.mkdir(folder)
+    if (!exists(vendor)) {
+      files.mkdir(vendor)
+    }
+    if (!exists(folder)) {
+      files.mkdir(folder)
+    }
     files.write(path, CARRIED_VSIX)
   } catch {
     return null
