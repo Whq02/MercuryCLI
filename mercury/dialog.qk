@@ -146,6 +146,7 @@ type Fault = {
   inStream?: bool,
   body?: string,
   failover?: string,
+  forensics?: string,
 }
 
 type Ending = { reason: string, detail: string, refused: bool, unknown: string[], said: bool }
