@@ -102,7 +102,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
   const args = scheduling ? words.slice(fixed ? 3 : starting ? 2 : 1, words.length) : words
   if (args.length == 0 && (scheduling || joining)) { return invalid() }
   const command = args.length == 0 ? "" : args[0]
-  if (first > 0 && command != "" && command != "chat" && command != "local" && command != "acp") {
+  if (first > 0 && command != "" && !cliList.FLAGGED.includes(command)) {
     return invalid()
   }
   if (ruling) {
@@ -118,14 +118,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
   }
   if (command == "") { return ended(session(request)) }
   if (command == "--help" || command == "-h") { return args.length == 1 ? help() : invalid() }
-  if (command == "acp") { return ended(editor(args, request)) }
-  if (command == "chat") { return ended(talk(args, true, request)) }
-  if (command == "local") { return ended(talk(args, false, request)) }
-  if (command == "login") { return signIn(args) }
-  if (command == "logout") { return args.length == 2 ? signin.remove(args[1]) : invalid() }
-  if (command == "prompt") { return told(args.slice(1, args.length)) }
-  if (command == "schedule" && !scheduling) { return enroll() ? schedule.command(args.slice(1, args.length)) : 1 }
-  return invalid()
+  return cliList.run(command, args, request)
 }
 
 function ended(status: int): int uses files, clock, random {

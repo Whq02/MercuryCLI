@@ -1,0 +1,18 @@
+const FLAGGED = [
+  "acp",
+  "chat",
+  "local",
+]
+
+function run(command: string, args: string[], request: main.Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
+  switch (command) {
+    case "acp": return main.ended(main.editor(args, request))
+    case "chat": return main.ended(main.talk(args, true, request))
+    case "local": return main.ended(main.talk(args, false, request))
+    case "login": return main.signIn(args)
+    case "logout": return args.length == 2 ? signin.remove(args[1]) : main.invalid()
+    case "prompt": return main.told(args.slice(1, args.length))
+    case "schedule": return request.scheduling ? main.invalid() : main.enroll() ? schedule.command(args.slice(1, args.length)) : 1
+  }
+  return main.invalid()
+}
