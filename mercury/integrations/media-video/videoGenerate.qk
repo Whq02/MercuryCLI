@@ -177,7 +177,7 @@ function jobText(plan: Plan, parts: string[]): string {
   return `${text}}`
 }
 
-function frameGrab(path: string, limitMs: int): string uses shell fails minimaxVideo.Failed | ffmpeg.Missing {
+function frameGrab(path: string, limitMs: int): string uses files, shell fails minimaxVideo.Failed | ffmpeg.Missing {
   const done = ffmpeg.runFfmpeg(["-hide_banner", "-loglevel", "error", "-ss", "1", "-i", path, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"], limitMs) catch (e: shell.TimedOut) {
     fail failed(prompts.VIDEO_OPERATION_ABORTED)
   }
