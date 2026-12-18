@@ -14,7 +14,7 @@ function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell
     if (seat != "" && crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(t.name)) {
       continue
     }
-    const enabled = tool.on(t) catch {
+    const enabled = tool.on(t, model) catch {
       continue
     }
     if (enabled) {

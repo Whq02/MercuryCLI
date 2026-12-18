@@ -10,6 +10,7 @@ type Tool = {
   promptFor?: ((model: string) => string uses files, shell, clock fails FileError | ShellError),
   inputSchema?: (() => string uses files, shell fails FileError | ShellError),
   enabled?: (() => bool uses files, shell fails FileError | ShellError),
+  enabledFor?: ((model: string) => bool uses files, shell, clock fails FileError | ShellError),
   deferred?: bool,
   alwaysLoad?: bool,
   loadInFullOnCloud?: bool,
@@ -47,7 +48,11 @@ function readsOnly(t: Tool, given: json.Value): bool {
   return isReadOnly != null && isReadOnly(given)
 }
 
-function on(t: Tool): bool uses files, shell fails FileError | ShellError {
+function on(t: Tool, model: string): bool uses files, shell, clock fails FileError | ShellError {
+  const enabledFor = t.enabledFor
+  if (enabledFor != null) {
+    return enabledFor(model)
+  }
   const enabled = t.enabled
   return enabled == null || enabled()
 }
