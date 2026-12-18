@@ -17,7 +17,8 @@ const U = 105
 const A = 110
 const B = 115
 const C = 120
-const SIZE = 125
+const KEPT = 125
+const SIZE = 145
 const ORDER = [0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10]
 const ORDER_LIMBS = [0x2631a5cf5d3ed, 0x3d45ef39acb02, 0x537be7, 0, 0x1000000000000]
 
@@ -35,19 +36,7 @@ function verify(publicKey: int[], message: int[], signature: int[]): bool {
   if ((combined >> 8) != 0 || !below(signature)) {
     return false
   }
-  let w: int[] = []
-  for (let i = 0; i < SIZE; i += 1) {
-    w.push(0)
-  }
-  place(w, BASE, [0x62d608f25d51a, 0x412a4b4f6592a, 0x75b7171a4b31d, 0x1ff60527118fe, 0x216936d3cd6e5])
-  place(w, BASE + 5, [0x6666666666658, 0x4cccccccccccc, 0x1999999999999, 0x3333333333333, 0x6666666666666])
-  place(w, BASE + 15, [0x68ab3a5b7dda3, 0xeea2a5eadbb, 0x2af8df483c27e, 0x332b375274732, 0x67875f0fd78b7])
-  place(w, TWO_D, [0x69b9426b2f159, 0x35050762add7a, 0x3cf44c0038052, 0x6738cc7407977, 0x2406d9dc56dff])
-  place(w, D, [0x34dca135978a3, 0x1a8283b156ebd, 0x5e7a26001c029, 0x739c663a03cbb, 0x52036cee2b6ff])
-  place(w, ROOT, [0x61b274a0ea0b0, 0xd5a5fc8f189d, 0x7ef5e9cbd0c60, 0x78595a6804c9e, 0x2b8324804fc1d])
-  w[BASE + 10] = 1
-  w[QY] = 1
-  w[QZ] = 1
+  let w = table()
   if (!point(w, KEY, publicKey)) {
     return false
   }
@@ -63,27 +52,153 @@ function verify(publicKey: int[], message: int[], signature: int[]): bool {
       join(w, KEY)
     }
   }
+  const r = packed(w)
+  let diff = 0
+  for (let i = 0; i < 32; i += 1) {
+    diff = diff | r[i] ^ signature[i]
+  }
+  return diff == 0
+}
+
+function public(seed: int[]): int[] {
+  return times(clamped(shash512.digest(seed)))
+}
+
+function sign(seed: int[], message: int[]): int[] {
+  const h = shash512.digest(seed)
+  const a = clamped(h)
+  const publicKey = times(a)
+  const r = reduced(shash512.digest(h.slice(32, 64).concat(message)))
+  const point = times(bytes(r))
+  const k = reduced(shash512.digest(point.concat(publicKey, message)))
+  return point.concat(bytes(added(r, product(k, reduced(a)))))
+}
+
+function table(): int[] {
+  let w: int[] = []
+  for (let i = 0; i < SIZE; i += 1) {
+    w.push(0)
+  }
+  place(w, BASE, [0x62d608f25d51a, 0x412a4b4f6592a, 0x75b7171a4b31d, 0x1ff60527118fe, 0x216936d3cd6e5])
+  place(w, BASE + 5, [0x6666666666658, 0x4cccccccccccc, 0x1999999999999, 0x3333333333333, 0x6666666666666])
+  place(w, BASE + 15, [0x68ab3a5b7dda3, 0xeea2a5eadbb, 0x2af8df483c27e, 0x332b375274732, 0x67875f0fd78b7])
+  place(w, TWO_D, [0x69b9426b2f159, 0x35050762add7a, 0x3cf44c0038052, 0x6738cc7407977, 0x2406d9dc56dff])
+  place(w, D, [0x34dca135978a3, 0x1a8283b156ebd, 0x5e7a26001c029, 0x739c663a03cbb, 0x52036cee2b6ff])
+  place(w, ROOT, [0x61b274a0ea0b0, 0xd5a5fc8f189d, 0x7ef5e9cbd0c60, 0x78595a6804c9e, 0x2b8324804fc1d])
+  w[BASE + 10] = 1
+  w[QY] = 1
+  w[QZ] = 1
+  return w
+}
+
+function clamped(hash: int[]): int[] {
+  let a = hash.slice(0, 32)
+  a[0] = a[0] & 248
+  a[31] = a[31] & 127 | 64
+  return a
+}
+
+function times(scalar: int[]): int[] {
+  let w = table()
+  for (let i = 254; i >= 0; i -= 1) {
+    double(w)
+    for (let k = 0; k < 20; k += 1) {
+      w[KEPT + k] = w[k]
+    }
+    join(w, BASE)
+    const keep = ((scalar[i >> 3] >> (i & 7)) & 1) - 1
+    for (let k = 0; k < 20; k += 1) {
+      w[k] = w[k] ^ (w[k] ^ w[KEPT + k]) & keep
+    }
+  }
+  return packed(w)
+}
+
+function packed(mut w: int[]): int[] {
   climb(w, QZ)
   x25519.power(w, S, B, 5, C)
   x25519.power(w, E, QX, 0, S)
   x25519.power(w, F, QY, 0, S)
   x25519.canonical(w, E)
   x25519.canonical(w, F)
-  let diff = 0
+  let out: int[] = []
   let buf = 0
   let bits = 0
-  let pos = 0
   for (let i = 0; i < 5; i += 1) {
     buf = buf | (w[F + i] << bits)
     bits += 51
     while (bits >= 8) {
-      diff = diff | (buf & 255) ^ signature[pos]
+      out.push(buf & 255)
       buf = buf >> 8
       bits -= 8
-      pos += 1
     }
   }
-  return (diff | (buf | (w[E] & 1) << 7) ^ signature[31]) == 0
+  out.push(buf | (w[E] & 1) << 7)
+  return out
+}
+
+function bytes(limbs: int[]): int[] {
+  let out: int[] = []
+  let buf = 0
+  let bits = 0
+  for (let i = 0; i < 5; i += 1) {
+    buf = buf | (limbs[i] << bits)
+    bits += 51
+    while (bits >= 8) {
+      out.push(buf & 255)
+      buf = buf >> 8
+      bits -= 8
+    }
+  }
+  out.push(buf)
+  return out
+}
+
+function added(a: int[], b: int[]): int[] {
+  let r = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  let carry = 0
+  for (let k = 0; k < 5; k += 1) {
+    const limb = a[k] + b[k] + carry
+    r[k] = limb & x25519.MASK
+    carry = limb >> 51
+  }
+  settle(r)
+  return r
+}
+
+function product(a: int[], b: int[]): int[] {
+  let r = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  for (let i = 252; i >= 0; i -= 1) {
+    let carry = 0
+    for (let k = 0; k < 5; k += 1) {
+      const limb = (r[k] << 1) + carry
+      r[k] = limb & x25519.MASK
+      carry = limb >> 51
+    }
+    settle(r)
+    const take = -((a[i / 51] >> (i % 51)) & 1)
+    carry = 0
+    for (let k = 0; k < 5; k += 1) {
+      const limb = r[k] + (b[k] & take) + carry
+      r[k] = limb & x25519.MASK
+      carry = limb >> 51
+    }
+    settle(r)
+  }
+  return r
+}
+
+function settle(mut r: int[]) {
+  let borrow = 0
+  for (let k = 0; k < 5; k += 1) {
+    const limb = r[k] - ORDER_LIMBS[k] - borrow
+    r[5 + k] = limb & x25519.MASK
+    borrow = limb >> 63 & 1
+  }
+  const keep = -borrow
+  for (let k = 0; k < 5; k += 1) {
+    r[k] = r[5 + k] ^ (r[5 + k] ^ r[k]) & keep
+  }
 }
 
 function key(spki: int[]): int[] | null {
@@ -117,24 +232,14 @@ function below(signature: int[]): bool {
 
 function reduced(hash: int[]): int[] {
   let r = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  for (let i = 511; i >= 0; i -= 1) {
+  for (let i = hash.length * 8 - 1; i >= 0; i -= 1) {
     let carry = (hash[i >> 3] >> (i & 7)) & 1
     for (let k = 0; k < 5; k += 1) {
       const limb = (r[k] << 1) | carry
       r[k] = limb & x25519.MASK
       carry = limb >> 51
     }
-    let borrow = 0
-    for (let k = 0; k < 5; k += 1) {
-      const limb = r[k] - ORDER_LIMBS[k] - borrow
-      r[5 + k] = limb & x25519.MASK
-      borrow = limb < 0 ? 1 : 0
-    }
-    if (borrow == 0) {
-      for (let k = 0; k < 5; k += 1) {
-        r[k] = r[5 + k]
-      }
-    }
+    settle(r)
   }
   return r
 }
