@@ -50,7 +50,7 @@ function ground(rgb: int): string {
   return `48;2;${(rgb >> 16) & 255};${(rgb >> 8) & 255};${rgb & 255}`
 }
 
-function relit(row: string, from: int, to: int, match: int, ink: int): string {
+function relit(row: string, from: int, to: int, match: int, strong: int, ink: int): string {
   if (to <= from) {
     return row
   }
@@ -68,7 +68,7 @@ function relit(row: string, from: int, to: int, match: int, ink: int): string {
         held = style.apply(held, row.slice(at + 2, end - 1))
         if (inside) {
           parts.push(row.slice(mark, end))
-          if (quiet(held, match)) {
+          if (quiet(held, match, strong)) {
             parts.push(on)
           }
           mark = end
@@ -83,7 +83,7 @@ function relit(row: string, from: int, to: int, match: int, ink: int): string {
       const wide = wrap.measure(row, at, end)
       if (!inside && wide > 0 && column + wide > from) {
         parts.push(row.slice(mark, at))
-        if (quiet(held, match)) {
+        if (quiet(held, match, strong)) {
           parts.push(on)
         }
         mark = at
@@ -103,6 +103,6 @@ function relit(row: string, from: int, to: int, match: int, ink: int): string {
   return parts.join("")
 }
 
-function quiet(held: style.Style, match: int): bool {
-  return held.fg.kind == "rgb" && held.fg.value == match
+function quiet(held: style.Style, match: int, strong: int): bool {
+  return held.fg.kind == "rgb" && (held.fg.value == match || (held.bold && held.fg.value == strong))
 }

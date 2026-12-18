@@ -2,7 +2,7 @@ function thinkingTextWithheld(thinking: string, signed: bool): bool {
   return thinking == "" && signed
 }
 
-function AssistantThinkingMessage(theme: themeTheme.Theme, thinking: string, signed: bool, verbose: bool, opened: bool, width: int): string[] {
+function AssistantThinkingMessage(theme: themeTheme.Theme, thinking: string, signed: bool, verbose: bool, width: int): string[] {
   if (thinking == "") {
     if (!thinkingTextWithheld(thinking, signed) || !verbose) {
       return []
@@ -12,18 +12,18 @@ function AssistantThinkingMessage(theme: themeTheme.Theme, thinking: string, sig
   if (!verbose) {
     return [thinkingGrammar.ThinkingLabel(theme, 0, " " + CtrlOToExpand.CtrlOToExpand(true, false))]
   }
-  let out = [thinkingGrammar.ThinkingLabel(theme, 0, opened ? " " + CtrlOToExpand.CtrlOToExpand(true, true) : "")]
+  let out = [thinkingGrammar.ThinkingLabel(theme, 0, "")]
   for (const row of messagesMarkdown.Markdown(theme, thinking, "", theme.subtle, max(1, width - 2))) {
     out.push(`  ${row}`)
   }
   return out
 }
 
-function AssistantThinkingRun(theme: themeTheme.Theme, thoughts: string[], verbose: bool, opened: bool, width: int): string[] {
+function AssistantThinkingRun(theme: themeTheme.Theme, thoughts: string[], verbose: bool, width: int): string[] {
   if (!verbose) {
     return [thinkingGrammar.ThinkingLabel(theme, thoughts.length, " " + CtrlOToExpand.CtrlOToExpand(true, false))]
   }
-  let out = [thinkingGrammar.ThinkingLabel(theme, thoughts.length, opened ? " " + CtrlOToExpand.CtrlOToExpand(true, true) : "")]
+  let out = [thinkingGrammar.ThinkingLabel(theme, thoughts.length, "")]
   for (let i = 0; i < thoughts.length; i += 1) {
     if (i > 0) {
       out.push("")
