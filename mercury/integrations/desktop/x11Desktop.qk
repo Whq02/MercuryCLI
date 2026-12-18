@@ -1,0 +1,678 @@
+type X11 = { fd: int, sequence: int, root: int, rootWidth: int, rootHeight: int, lsbFirst: bool, minKeycode: int, maxKeycode: int, pending: int[] }
+
+type X11Reply = { head: int[], body: int[] }
+
+type X11Display = { id: string, x: float, y: float, width: float, height: float, primary: bool }
+
+type X11Image = { width: int, height: int, rgba: string }
+
+type X11Window = { identity: string, title: string | null, pid: int | null, bounds: desktopDriver.DesktopBounds | null }
+
+type Keymap = { min: int, per: int, syms: int[] }
+
+type Keycode = { code: int, shifted: bool }
+
+type XAuth = { name: string, data: string }
+
+failure X11Fault { note: string }
+
+const CONNECT_MS = 3000
+const REPLY_MS = 5000
+const KEY_PRESS_EVENT = 2
+const KEY_RELEASE_EVENT = 3
+const BUTTON_PRESS_EVENT = 4
+const BUTTON_RELEASE_EVENT = 5
+const MOTION_NOTIFY_EVENT = 6
+const ATOM_CARDINAL = 6
+const ATOM_STRING = 31
+const ATOM_WINDOW = 33
+const ATOM_WM_NAME = 39
+const ATOM_WM_CLASS = 67
+const KEYSYM_RETURN = 0xff0d
+const KEYSYM_TAB = 0xff09
+const KEYSYM_ESCAPE = 0xff1b
+const KEYSYM_BACKSPACE = 0xff08
+const KEYSYM_DELETE = 0xffff
+const KEYSYM_SPACE = 0x0020
+const KEYSYM_UP = 0xff52
+const KEYSYM_DOWN = 0xff54
+const KEYSYM_LEFT = 0xff51
+const KEYSYM_RIGHT = 0xff53
+const KEYSYM_HOME = 0xff50
+const KEYSYM_END = 0xff57
+const KEYSYM_PAGE_UP = 0xff55
+const KEYSYM_PAGE_DOWN = 0xff56
+const KEYSYM_F1 = 0xffbe
+const KEYSYM_SHIFT_L = 0xffe1
+const KEYSYM_CONTROL_L = 0xffe3
+const KEYSYM_ALT_L = 0xffe9
+const KEYSYM_SUPER_L = 0xffeb
+
+function wayland(): bool uses shell {
+  const session = shell.env("XDG_SESSION_TYPE") ?? ""
+  if (session.toLowerCase() == "wayland") {
+    return true
+  }
+  return shell.env("DISPLAY") == null && shell.env("WAYLAND_DISPLAY") != null
+}
+
+function u16(bytes: int[], at: int): int {
+  return bytes[at] | (bytes[at + 1] << 8)
+}
+
+function i16(bytes: int[], at: int): int {
+  const value = u16(bytes, at)
+  return value >= 0x8000 ? value - 0x10000 : value
+}
+
+function u32(bytes: int[], at: int): int {
+  return bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24)
+}
+
+function put16(mut out: int[], value: int) {
+  out.push(value & 0xff, (value >> 8) & 0xff)
+}
+
+function put32(mut out: int[], value: int) {
+  out.push(value & 0xff, (value >> 8) & 0xff, (value >> 16) & 0xff, (value >> 24) & 0xff)
+}
+
+function pad(mut out: int[]) {
+  while (out.length % 4 != 0) {
+    out.push(0)
+  }
+}
+
+function be16(bytes: string, at: int): int {
+  return (bytes.charCodeAt(at) << 8) | bytes.charCodeAt(at + 1)
+}
+
+function displayName(): string uses shell fails X11Fault {
+  if (wayland()) {
+    fail X11Fault { note: "a Wayland session: the X server, if any, sees only X clients, so the driver refuses rather than drive half a desktop" }
+  }
+  const display = shell.env("DISPLAY")
+  if (display == null || display == "") {
+    fail X11Fault { note: "DISPLAY is not set: no X11 session to drive" }
+  }
+  return display
+}
+
+function hostName(): string uses files {
+  const text = files.read("/proc/sys/kernel/hostname") catch {
+    return ""
+  }
+  return text.trim()
+}
+
+function cookie(number: string): XAuth uses files, shell {
+  const home = shell.env("HOME") ?? ""
+  const path = shell.env("XAUTHORITY") ?? paths.join(filesPath.style(), home, ".Xauthority")
+  const bytes = files.read(path) catch {
+    return { name: "", data: "" }
+  }
+  const host = hostName()
+  let fallback: XAuth = { name: "", data: "" }
+  let at = 0
+  while (at + 2 <= bytes.length) {
+    const family = be16(bytes, at)
+    at += 2
+    let fields: string[] = []
+    for (let i = 0; i < 4 && at + 2 <= bytes.length; i += 1) {
+      const length = be16(bytes, at)
+      fields.push(bytes.slice(at + 2, at + 2 + length))
+      at += 2 + length
+    }
+    if (fields.length < 4) {
+      break
+    }
+    const address = fields[0]
+    const entryNumber = fields[1]
+    if (fields[2] != "MIT-MAGIC-COOKIE-1" || (entryNumber != "" && entryNumber != number)) {
+      continue
+    }
+    if (family == 65535 || (family == 256 && address == host)) {
+      return { name: fields[2], data: fields[3] }
+    }
+    if (family == 256 && fallback.name == "") {
+      fallback = { name: fields[2], data: fields[3] }
+    }
+  }
+  return fallback
+}
+
+function receiveExactly(fd: int, mut pending: int[], size: int): int[] uses network fails X11Fault {
+  while (pending.length < size) {
+    const chunk = network.receive(fd, max(65536, size - pending.length), REPLY_MS) catch {
+      fail X11Fault { note: "the X server stopped answering" }
+    }
+    if (chunk.length == 0) {
+      fail X11Fault { note: "the X server closed the connection" }
+    }
+    pending.push(...chunk)
+  }
+  const taken = pending.slice(0, size)
+  pending = pending.slice(size)
+  return taken
+}
+
+function connect(): X11 uses files, shell, network fails X11Fault {
+  const display = displayName()
+  const colon = display.lastIndexOf(":")
+  const host = colon < 0 ? "" : display.slice(0, colon)
+  const rest = colon < 0 ? display : display.slice(colon + 1)
+  const number = rest.split(".")[0]
+  const screen = rest.includes(".") ? parseInt(rest.split(".")[1]) ?? 0 : 0
+  const which = parseInt(number)
+  if (which == null) {
+    fail X11Fault { note: `the X server could not be reached: DISPLAY ${display} names no display number` }
+  }
+  let fd = -1
+  if (host == "" || host == "unix") {
+    fd = network.connect(`/tmp/.X11-unix/X${which}`, CONNECT_MS) catch {
+      fail X11Fault { note: `the X server could not be reached: no socket at /tmp/.X11-unix/X${which}` }
+    }
+  } else {
+    fd = network.open(host, 6000 + which, CONNECT_MS) catch {
+      fail X11Fault { note: `the X server could not be reached: ${host}:${6000 + which} did not answer` }
+    }
+  }
+  const auth = cookie(number)
+  let hello: int[] = [0x6c, 0]
+  put16(hello, 11)
+  put16(hello, 0)
+  put16(hello, auth.name.length)
+  put16(hello, auth.data.length)
+  put16(hello, 0)
+  hello.push(...auth.name.bytes())
+  pad(hello)
+  hello.push(...auth.data.bytes())
+  pad(hello)
+  network.send(fd, hello, CONNECT_MS) catch {
+    fail X11Fault { note: "the X server could not be reached: the connection closed during setup" }
+  }
+  let pending: int[] = []
+  const head = receiveExactly(fd, pending, 8)
+  const more = receiveExactly(fd, pending, u16(head, 6) * 4)
+  if (head[0] != 1) {
+    const reason = head[0] == 0 ? String.fromCharCode(...more.slice(0, head[1])) : "the server asks for more authentication"
+    fail X11Fault { note: `the X server could not be reached: ${reason}` }
+  }
+  const vendorLength = u16(more, 16)
+  const roots = more[20]
+  const formats = more[21]
+  const lsbFirst = more[22] == 0
+  const minKeycode = more[26]
+  const maxKeycode = more[27]
+  let at = 32 + vendorLength + ((4 - vendorLength % 4) % 4) + formats * 8
+  let root = 0
+  let rootWidth = 0
+  let rootHeight = 0
+  for (let index = 0; index < roots; index += 1) {
+    if (index == screen) {
+      root = u32(more, at)
+      rootWidth = u16(more, at + 20)
+      rootHeight = u16(more, at + 22)
+    }
+    const depths = more[at + 39]
+    at += 40
+    for (let d = 0; d < depths; d += 1) {
+      const visuals = u16(more, at + 2)
+      at += 8 + visuals * 24
+    }
+  }
+  if (root == 0) {
+    fail X11Fault { note: "the X server names no root window" }
+  }
+  return { fd, sequence: 0, root, rootWidth, rootHeight, lsbFirst, minKeycode, maxKeycode, pending }
+}
+
+function send(mut x: X11, request: int[]) uses network fails X11Fault {
+  x.sequence = (x.sequence + 1) & 0xffff
+  network.send(x.fd, request, REPLY_MS) catch {
+    fail X11Fault { note: "the X server closed the connection" }
+  }
+}
+
+function reply(mut x: X11, request: int[]): X11Reply uses network fails X11Fault {
+  send(x, request)
+  const wanted = x.sequence
+  while (true) {
+    const head = receiveExactly(x.fd, x.pending, 32)
+    if (head[0] == 1) {
+      const body = receiveExactly(x.fd, x.pending, u32(head, 4) * 4)
+      if (u16(head, 2) == wanted) {
+        return { head, body }
+      }
+    } else if (head[0] == 0 && u16(head, 2) == wanted) {
+      fail X11Fault { note: `the X server refused request ${request[0]} (error ${head[1]})` }
+    }
+  }
+  fail X11Fault { note: "the X server stopped answering" }
+}
+
+function request(opcode: int, data: int, payload: int[]): int[] {
+  let out = [opcode, data]
+  put16(out, (payload.length + 4 + 3) / 4)
+  out.push(...payload)
+  pad(out)
+  return out
+}
+
+function words(values: int[]): int[] {
+  let out: int[] = []
+  for (const value of values) {
+    put32(out, value)
+  }
+  return out
+}
+
+function close(x: X11) uses network {
+  network.close(x.fd)
+}
+
+function answers(mut x: X11): bool uses network {
+  reply(x, request(43, 0, [])) catch {
+    return false
+  }
+  return true
+}
+
+function extension(mut x: X11, name: string): int uses network fails X11Fault {
+  let payload: int[] = []
+  put16(payload, name.length)
+  put16(payload, 0)
+  payload.push(...name.bytes())
+  const got = reply(x, request(98, 0, payload))
+  if (got.head[8] == 0) {
+    fail X11Fault { note: `the X server has no ${name} extension` }
+  }
+  return got.head[9]
+}
+
+function atom(mut x: X11, name: string): int uses network fails X11Fault {
+  let payload: int[] = []
+  put16(payload, name.length)
+  put16(payload, 0)
+  payload.push(...name.bytes())
+  return u32(reply(x, request(16, 0, payload)).head, 8)
+}
+
+function atomName(mut x: X11, value: int): string uses network fails X11Fault {
+  const got = reply(x, request(17, 0, words([value])))
+  return String.fromCharCode(...got.body.slice(0, u16(got.head, 8)))
+}
+
+function monitorName(mut x: X11, value: int): string uses network {
+  const named = atomName(x, value) catch {
+    return `monitor-${value}`
+  }
+  return named
+}
+
+function property(mut x: X11, window: int, name: int, kind: int, longs: int): int[] uses network fails X11Fault {
+  const got = reply(x, request(20, 0, words([window, name, kind, 0, longs])))
+  const format = got.head[1]
+  const count = u32(got.head, 16)
+  return got.body.slice(0, count * (format / 8))
+}
+
+function permissions(): desktopDriver.DesktopPermissions uses files, shell, network {
+  if (wayland()) {
+    return { session: "wayland", screenCapture: "not-required", input: "not-required", reason: "a Wayland session: the driver sees only X clients under XWayland and refuses rather than drive half a desktop" }
+  }
+  const x = connect() catch (e: X11Fault) {
+    return { session: "no-display", screenCapture: "not-required", input: "not-required", reason: e.note }
+  }
+  close(x)
+  return { session: "desktop", screenCapture: "not-required", input: "not-required", reason: null }
+}
+
+function displays(): X11Display[] uses files, shell, network fails X11Fault {
+  let x = connect()
+  const randr = extension(x, "RANDR")
+  let payload = words([x.root])
+  payload.push(1, 0, 0, 0)
+  let out: X11Display[] = []
+  const got = reply(x, request(randr, 42, payload))
+  const monitors = u32(got.head, 12)
+  let at = 0
+  for (let i = 0; i < monitors; i += 1) {
+    const name = u32(got.body, at)
+    const outputs = u16(got.body, at + 6)
+    const id = monitorName(x, name)
+    out.push({ id, x: 0.0 + i16(got.body, at + 8), y: 0.0 + i16(got.body, at + 10), width: 0.0 + u16(got.body, at + 12), height: 0.0 + u16(got.body, at + 14), primary: got.body[at + 4] != 0 })
+    at += 24 + outputs * 4
+  }
+  if (out.length == 0) {
+    out.push({ id: "screen", x: 0.0, y: 0.0, width: 0.0 + x.rootWidth, height: 0.0 + x.rootHeight, primary: true })
+  }
+  if (!out.some(display => display.primary)) {
+    let atOrigin = 0
+    for (let i = 0; i < out.length; i += 1) {
+      if (out[i].x == 0.0 && out[i].y == 0.0) {
+        atOrigin = i
+        break
+      }
+    }
+    out[atOrigin].primary = true
+  }
+  close(x)
+  return out
+}
+
+function capture(display: X11Display, index: int): X11Image uses files, shell, network fails X11Fault {
+  let x = connect()
+  const width = Math.round(display.width)
+  const height = Math.round(display.height)
+  if (width == 0 || height == 0) {
+    close(x)
+    fail X11Fault { note: `no display ${index} area to capture` }
+  }
+  let payload = words([x.root])
+  put16(payload, Math.trunc(display.x))
+  put16(payload, Math.trunc(display.y))
+  put16(payload, width)
+  put16(payload, height)
+  put32(payload, 0xffffffff)
+  const got = reply(x, request(73, 2, payload))
+  close(x)
+  const depth = got.head[1]
+  if (depth != 24 && depth != 32) {
+    fail X11Fault { note: `the root window has depth ${depth}; 24 or 32 expected` }
+  }
+  const pixels = width * height
+  if (got.body.length < pixels * 4) {
+    fail X11Fault { note: `the image carries ${got.body.length} bytes; ${pixels * 4} expected` }
+  }
+  const r = x.lsbFirst ? 2 : 1
+  const g = x.lsbFirst ? 1 : 2
+  const b = x.lsbFirst ? 0 : 3
+  let bytes: int[] = []
+  for (let i = 0; i < pixels; i += 1) {
+    const at = i * 4
+    bytes.push(got.body[at + r], got.body[at + g], got.body[at + b], 255)
+  }
+  return { width, height, rgba: String.fromCharCode(...bytes) }
+}
+
+function windowBounds(mut x: X11, window: int): desktopDriver.DesktopBounds | null uses network {
+  const geometry = reply(x, request(14, 0, words([window]))) catch {
+    return null
+  }
+  let payload = words([window, x.root])
+  put16(payload, 0)
+  put16(payload, 0)
+  const translated = reply(x, request(40, 0, payload)) catch {
+    return null
+  }
+  return { x: 0.0 + i16(translated.head, 12), y: 0.0 + i16(translated.head, 14), width: 0.0 + u16(geometry.head, 16), height: 0.0 + u16(geometry.head, 18) }
+}
+
+function textOf(bytes: int[]): string {
+  let end = bytes.length
+  while (end > 0 && bytes[end - 1] == 0) {
+    end -= 1
+  }
+  return String.fromCharCode(...bytes.slice(0, end))
+}
+
+function frontmost(): X11Window uses files, shell, network fails X11Fault {
+  let x = connect()
+  const active = atom(x, "_NET_ACTIVE_WINDOW")
+  const held = property(x, x.root, active, ATOM_WINDOW, 1)
+  const window = held.length >= 4 ? u32(held, 0) : 0
+  if (window == 0) {
+    close(x)
+    fail X11Fault { note: "no frontmost application" }
+  }
+  const classBytes = property(x, window, ATOM_WM_CLASS, ATOM_STRING, 4096)
+  let parts: string[] = []
+  let start = 0
+  for (let i = 0; i <= classBytes.length; i += 1) {
+    if (i == classBytes.length || classBytes[i] == 0) {
+      if (i > start) {
+        parts.push(String.fromCharCode(...classBytes.slice(start, i)))
+      }
+      start = i + 1
+    }
+  }
+  if (parts.length == 0) {
+    close(x)
+    fail X11Fault { note: "the active window has no class" }
+  }
+  const identity = parts.length > 1 ? parts[1] : parts[0]
+  const utf8 = atom(x, "UTF8_STRING")
+  let titleBytes = property(x, window, atom(x, "_NET_WM_NAME"), utf8, 4096)
+  if (titleBytes.length == 0) {
+    titleBytes = property(x, window, ATOM_WM_NAME, ATOM_STRING, 4096)
+  }
+  const pidBytes = property(x, window, atom(x, "_NET_WM_PID"), ATOM_CARDINAL, 1)
+  const bounds = windowBounds(x, window)
+  close(x)
+  return { identity, title: titleBytes.length == 0 ? null : textOf(titleBytes), pid: pidBytes.length >= 4 ? u32(pidBytes, 0) : null, bounds }
+}
+
+function cursor(): desktopDriver.DesktopPoint uses files, shell, network fails X11Fault {
+  let x = connect()
+  const got = reply(x, request(38, 0, words([x.root])))
+  close(x)
+  return { x: 0.0 + i16(got.head, 16), y: 0.0 + i16(got.head, 18) }
+}
+
+function fake(mut x: X11, xtest: int, kind: int, detail: int, at: desktopDriver.DesktopPoint | null) uses network fails X11Fault {
+  let payload = [kind, detail, 0, 0]
+  put32(payload, 0)
+  put32(payload, x.root)
+  put32(payload, 0)
+  put32(payload, 0)
+  put16(payload, at == null ? 0 : Math.round(at.x))
+  put16(payload, at == null ? 0 : Math.round(at.y))
+  put32(payload, 0)
+  payload.push(0, 0, 0, 0)
+  send(x, request(xtest, 2, payload))
+}
+
+function withXtest(run: (x: X11, xtest: int) => void uses network fails X11Fault): void uses files, shell, network fails X11Fault {
+  let x = connect()
+  const xtest = extension(x, "XTEST")
+  run(x, xtest)
+  answers(x)
+  close(x)
+}
+
+function mouseMove(to: desktopDriver.DesktopPoint) uses files, shell, network fails X11Fault {
+  withXtest((x, xtest) => {
+    let held = x
+    fake(held, xtest, MOTION_NOTIFY_EVENT, 0, to)
+  })
+}
+
+function buttonNumber(button: desktopDriver.DesktopButton): int {
+  return button == "left" ? 1 : button == "middle" ? 2 : 3
+}
+
+function mouseButton(button: desktopDriver.DesktopButton, down: bool) uses files, shell, network fails X11Fault {
+  withXtest((x, xtest) => {
+    let held = x
+    fake(held, xtest, down ? BUTTON_PRESS_EVENT : BUTTON_RELEASE_EVENT, buttonNumber(button), null)
+  })
+}
+
+function scroll(deltaX: int, deltaY: int) uses files, shell, network fails X11Fault {
+  withXtest((x, xtest) => {
+    let held = x
+    const vertical = deltaY > 0 ? 5 : 4
+    for (let i = 0; i < min(100, deltaY < 0 ? -deltaY : deltaY); i += 1) {
+      fake(held, xtest, BUTTON_PRESS_EVENT, vertical, null)
+      fake(held, xtest, BUTTON_RELEASE_EVENT, vertical, null)
+    }
+    const horizontal = deltaX > 0 ? 7 : 6
+    for (let i = 0; i < min(100, deltaX < 0 ? -deltaX : deltaX); i += 1) {
+      fake(held, xtest, BUTTON_PRESS_EVENT, horizontal, null)
+      fake(held, xtest, BUTTON_RELEASE_EVENT, horizontal, null)
+    }
+  })
+}
+
+function keymap(mut x: X11): Keymap uses network fails X11Fault {
+  const count = x.maxKeycode - x.minKeycode + 1
+  const got = reply(x, request(101, 0, [x.minKeycode, count, 0, 0]))
+  let syms: int[] = []
+  for (let at = 0; at + 4 <= got.body.length; at += 4) {
+    syms.push(u32(got.body, at))
+  }
+  return { min: x.minKeycode, per: got.head[1], syms }
+}
+
+function keycodeOf(map: Keymap, keysym: int): Keycode | null {
+  if (map.per == 0) {
+    return null
+  }
+  for (let i = 0; i < map.syms.length; i += 1) {
+    if (map.syms[i] == keysym) {
+      return { code: map.min + i / map.per, shifted: (i % map.per) % 2 == 1 }
+    }
+  }
+  return null
+}
+
+function spareKeycode(map: Keymap): int | null {
+  if (map.per == 0) {
+    return null
+  }
+  for (let row = 0; row * map.per < map.syms.length; row += 1) {
+    let empty = true
+    for (let column = 0; column < map.per; column += 1) {
+      if (map.syms[row * map.per + column] != 0) {
+        empty = false
+      }
+    }
+    if (empty) {
+      return map.min + row
+    }
+  }
+  return null
+}
+
+function keysymOfChar(code: int): int {
+  return (code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff) ? code : 0x01000000 + code
+}
+
+function keysymOf(key: string, shifted: bool): int {
+  switch (key) {
+    case "enter":
+      return KEYSYM_RETURN
+    case "tab":
+      return KEYSYM_TAB
+    case "escape":
+      return KEYSYM_ESCAPE
+    case "backspace":
+      return KEYSYM_BACKSPACE
+    case "delete":
+      return KEYSYM_DELETE
+    case "space":
+      return KEYSYM_SPACE
+    case "up":
+      return KEYSYM_UP
+    case "down":
+      return KEYSYM_DOWN
+    case "left":
+      return KEYSYM_LEFT
+    case "right":
+      return KEYSYM_RIGHT
+    case "home":
+      return KEYSYM_HOME
+    case "end":
+      return KEYSYM_END
+    case "pageup":
+      return KEYSYM_PAGE_UP
+    case "pagedown":
+      return KEYSYM_PAGE_DOWN
+    case "shift":
+      return KEYSYM_SHIFT_L
+    case "control":
+      return KEYSYM_CONTROL_L
+    case "alt":
+      return KEYSYM_ALT_L
+    case "super":
+      return KEYSYM_SUPER_L
+  }
+  const number = desktopKeys.functionNumber(key)
+  if (number != null) {
+    return KEYSYM_F1 + number - 1
+  }
+  const character = desktopKeys.character(key, shifted) ?? key
+  return keysymOfChar(character.charCodeAt(0))
+}
+
+function pressRelease(mut x: X11, xtest: int, keycode: int, down: bool) uses network fails X11Fault {
+  fake(x, xtest, down ? KEY_PRESS_EVENT : KEY_RELEASE_EVENT, keycode, null)
+}
+
+function remapped(mut x: X11, xtest: int, map: Keymap, keysym: int, presses: bool[]) uses network fails X11Fault {
+  const spare = spareKeycode(map)
+  if (spare == null) {
+    const hex = keysym.toString(16).toUpperCase()
+    fail X11Fault { note: `no keycode is free to type U+${"0000".slice(min(4, hex.length))}${hex}` }
+  }
+  let row: int[] = [keysym]
+  for (let i = 1; i < map.per; i += 1) {
+    row.push(0)
+  }
+  let payload = [spare, map.per, 0, 0]
+  payload.push(...words(row))
+  send(x, request(100, 1, payload))
+  for (const down of presses) {
+    pressRelease(x, xtest, spare, down)
+  }
+  let empty = [spare, map.per, 0, 0]
+  for (let i = 0; i < map.per; i += 1) {
+    put32(empty, 0)
+  }
+  send(x, request(100, 1, empty))
+}
+
+function key(name: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses files, shell, network fails X11Fault {
+  withXtest((x, xtest) => {
+    let held = x
+    const map = keymap(held)
+    const keysym = keysymOf(name, shifted)
+    const found = keycodeOf(map, keysym)
+    if (found == null) {
+      remapped(held, xtest, map, keysym, [down])
+      return
+    }
+    const shiftCode = keycodeOf(map, KEYSYM_SHIFT_L)
+    const wantsShift = found.shifted && !active.includes("shift") && name != "shift"
+    if (wantsShift && down && shiftCode != null) {
+      pressRelease(held, xtest, shiftCode.code, true)
+    }
+    pressRelease(held, xtest, found.code, down)
+    if (wantsShift && !down && shiftCode != null) {
+      pressRelease(held, xtest, shiftCode.code, false)
+    }
+  })
+}
+
+function typeChar(character: string) uses files, shell, network fails X11Fault {
+  withXtest((x, xtest) => {
+    let held = x
+    const map = keymap(held)
+    const keysym = character == "\n" || character == "\r" ? KEYSYM_RETURN : character == "\t" ? KEYSYM_TAB : keysymOfChar(character.codePointAt(0) ?? 0)
+    const found = keycodeOf(map, keysym)
+    if (found == null) {
+      remapped(held, xtest, map, keysym, [true, false])
+      return
+    }
+    const shiftCode = found.shifted ? keycodeOf(map, KEYSYM_SHIFT_L) : null
+    if (shiftCode != null) {
+      pressRelease(held, xtest, shiftCode.code, true)
+    }
+    pressRelease(held, xtest, found.code, true)
+    pressRelease(held, xtest, found.code, false)
+    if (shiftCode != null) {
+      pressRelease(held, xtest, shiftCode.code, false)
+    }
+  })
+}
