@@ -22,12 +22,17 @@ function nameMatches(name: string, value: string): bool {
   return value.startsWith(`mcp__${server}__`)
 }
 
-function argumentMatches(name: string, content: string, input: json.Value): bool fails NotYet {
+function argumentMatches(name: string, content: string, input: json.Value): bool uses files, shell fails NotYet {
   switch (matcherGrammar.ruleArgumentOf(name)) {
     case "command":
       fail NotYet { asked: `permissions/rules/shellRuleMatching (parsePermissionRule, matchWildcardPattern), to match ${name}(${content}) against the command` }
-    case "path":
-      fail NotYet { asked: `permissions/rules/filesystem.pathMatchesRulePattern, to match ${name}(${content}) against the path` }
+    case "path": {
+      if (input == null || input.kind != "map") {
+        return false
+      }
+      const given = input.map.get("file_path") ?? input.map.get("notebook_path") ?? input.map.get("path")
+      return given != null && given.kind == "string" && filesystem.pathMatchesRulePattern(given.string, content, "session")
+    }
     case "domain":
       fail NotYet { asked: `permissions/rules/webFetchRuleMatches, to match ${name}(${content}) against the url` }
     case "crewmate": {
@@ -44,7 +49,7 @@ function argumentMatches(name: string, content: string, input: json.Value): bool
   return false
 }
 
-function matchesPattern(value: string, matcher: string, input: json.Value): bool fails NotYet {
+function matchesPattern(value: string, matcher: string, input: json.Value): bool uses files, shell fails NotYet {
   const shape = matcherGrammar.matcherShape(matcher)
   if (shape == "everything") {
     return true
