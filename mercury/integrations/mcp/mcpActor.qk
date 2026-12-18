@@ -45,8 +45,8 @@ door function endedWhy(server: string): string | null {
   return gone.get(server)
 }
 
-door function summon(): int uses files, network, shell, clock, random {
-  return jobs.kept(spawn serve())
+door function summon() uses files, network, shell, clock, random {
+  rpcMail.enlist(ACTOR, jobs.kept(spawn serve()))
 }
 
 function ensure() uses files, network, shell, clock, random {
@@ -56,9 +56,6 @@ function ensure() uses files, network, shell, clock, random {
 }
 
 function serve(): int uses files, network, shell, clock, random {
-  if (!rpcMail.enlist(ACTOR)) {
-    return 0
-  }
   let world: Map<string, Live> = new Map()
   while (true) {
     const letter = rpcMail.take(ACTOR)
