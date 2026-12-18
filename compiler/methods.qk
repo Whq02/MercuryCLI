@@ -497,6 +497,11 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   if (form == typekey.MAP) {
     const keyType = typekey.key(t, ty)
+    if (name == "add" && typekey.value(t, ty) == typekey.BOOL && t.nodes[id].kids.length == 2) {
+      ast.rename(t, t.nodes[id].kids[0], "set")
+      t.nodes[id].kids.push(ast.add(t, tag.BOOL_LIT, "true", t.nodes[id].tok, t.emptyKids))
+      return method(t, b, s, id, "set", ty, expected)
+    }
     switch (name) {
       case "get":
       case "has":

@@ -46,6 +46,17 @@ function twin(mut t: schema.Tree, id: int, kids: int[]): int {
   return made
 }
 
+function copy(mut t: schema.Tree, id: int): int {
+  if (id < 0) {
+    return id
+  }
+  let kids: int[] = []
+  for (const kid of t.nodes[id].kids) {
+    kids.push(copy(t, kid))
+  }
+  return twin(t, id, kids)
+}
+
 function isDoor(t: schema.Tree, id: int): bool {
   return t.nodes[id].tag == tag.FN && t.nodes[t.nodes[id].kids[2]].text == "door"
 }

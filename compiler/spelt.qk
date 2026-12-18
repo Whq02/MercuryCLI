@@ -301,3 +301,11 @@ function finite(x: float): bool {
 function integral(x: float): bool {
   return x - x == 0.0 && (x >= 9007199254740992.0 || x <= 0.0 - 9007199254740992.0 || float.of(Math.trunc(x)) == x)
 }
+
+function gathered<T>(xs: T[]): Map<T, bool> {
+  let found: Map<T, bool> = new Map()
+  for (const x of xs) {
+    found.set(x, true)
+  }
+  return found
+}

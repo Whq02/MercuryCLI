@@ -133,20 +133,26 @@ function fields(mut t: schema.Tree, params: bool): int {
       diag.bad(t, t.cursor, `take one named parameter and take it apart in the body, as in const ${syntax.sees(t, lex.LB) ? "[a, b]" : "{ x, y }"} = p`)
     }
     const at = params ? syntax.name(t) : syntax.kind(t) == tokenkind.STRING && syntax.plain(syntax.text(t)) ? syntax.take(t) : syntax.field(t)
-    const absent = !params && syntax.eat(t, lex.QUESTION)
-    if (params && syntax.sees(t, lex.QUESTION)) {
-      const mark = t.cursor
+    const absent = syntax.eat(t, lex.QUESTION)
+    let preset = -1
+    let ty = -1
+    if (params && syntax.sees(t, lex.ASSIGN)) {
       syntax.advance(t, 1)
+      preset = exprparse.expr(t, 0)
+      const kind = t.error == "" ? t.nodes[preset].tag : 0
+      ty = ast.leaf(t, tag.TYPE_NAME, kind == tag.STRING_LIT ? syntax.STRING : kind == tag.BOOL_LIT ? syntax.BOOL : kind == tag.FLOAT_LIT ? syntax.FLOAT : syntax.INT, at)
+      if (t.error == "" && kind != tag.STRING_LIT && kind != tag.BOOL_LIT && kind != tag.FLOAT_LIT && kind != tag.INTEGER) {
+        diag.bad(t, at, `give ${syntax.at(t, at)} a type before its default, as in ${syntax.at(t, at)}: string[] = []`)
+      }
+    } else {
       syntax.want(t, lex.COLON)
-      const given = typeName(t)
-      diag.bad(t, mark, `write ${syntax.at(t, at)}: ${t.nodes[given].text.split("|").join(" | ")} | null and have callers pass null: a parameter is never left out`)
+      ty = !params && !absent && syntax.kind(t) == tokenkind.STRING && syntax.at(t, t.cursor + 1) != "|" ? label(t) : typeName(t)
+      if (params && syntax.eat(t, lex.ASSIGN)) {
+        preset = exprparse.expr(t, 0)
+      }
     }
-    syntax.want(t, lex.COLON)
-    const ty = !params && !absent && syntax.kind(t) == tokenkind.STRING && syntax.at(t, t.cursor + 1) != "|" ? label(t) : typeName(t)
-    if (t.error == "" && params && syntax.sees(t, lex.ASSIGN)) {
-      const end = syntax.at(t, t.cursor + 2)
-      const given = end == ")" || end == "," ? syntax.at(t, t.cursor + 1) : "the default"
-      diag.bad(t, t.cursor, `take ${syntax.at(t, at)}: ${t.nodes[ty].text.split("|").join(" | ")} | null and read ${syntax.at(t, at)} ?? ${given}: a parameter has no default`)
+    if (t.error == "" && preset >= 0 && !settled(t, preset)) {
+      diag.bad(t, at, `give ${syntax.at(t, at)} a default written out whole, a number, a text, true, false, null, [] or new Map(): a caller that leaves ${syntax.at(t, at)} out is given this value where it calls`)
     }
     if (absent) {
       t.nodes[ty].text = syntax.optional(t.nodes[ty].text)
@@ -160,7 +166,7 @@ function fields(mut t: schema.Tree, params: bool): int {
         t.nodes[ty].text = syntax.callable(sig)
       }
     }
-    const made = ast.word(t, params && t.changing.size > 0 && t.changing.has((t.tokens[at] >> 24)) ? tag.MUT_PARAM : kind, at, [ty])
+    const made = ast.word(t, params && t.changing.size > 0 && t.changing.has((t.tokens[at] >> 24)) ? tag.MUT_PARAM : kind, at, preset >= 0 ? [ty, preset] : [ty])
     if (absent) {
       t.nodes[made].target = typekey.OMITTED
     }
@@ -171,6 +177,19 @@ function fields(mut t: schema.Tree, params: bool): int {
     }
   }
   return ast.branch(t, params ? tag.PARAMS : tag.ARM, open, items)
+}
+
+function settled(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[id].tag
+  if (kind == tag.LIST_LIT || kind == tag.RECORD_LIT || kind == tag.ENTRY) {
+    for (const kid of t.nodes[id].kids) {
+      if (!settled(t, kid)) {
+        return false
+      }
+    }
+    return true
+  }
+  return kind == tag.INTEGER || kind == tag.FLOAT_LIT || kind == tag.STRING_LIT || kind == tag.BOOL_LIT || kind == tag.NONE_LIT || kind == tag.MAP_LIT
 }
 
 function doorList(mut t: schema.Tree): int {
@@ -378,6 +397,10 @@ function plain(mut t: schema.Tree): string {
       if (syntax.eat(t, lex.DOT)) {
         const member = syntax.name(t)
         spelling = syntax.named(word, syntax.at(t, member))
+      }
+      if (word == "Set" && syntax.eat(t, lex.LT)) {
+        spelling = syntax.map(spell(t), syntax.BOOL)
+        close(t)
       }
       if (syntax.eat(t, lex.LT)) {
         t.generic = true

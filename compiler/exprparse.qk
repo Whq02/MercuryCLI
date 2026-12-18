@@ -36,10 +36,27 @@ function expr(mut t: schema.Tree, floor: int): int {
     left = ast.leaf(t, tag.NONE_LIT, "", syntax.take(t))
   } else if (code == lex.NEW) {
     syntax.advance(t, 1)
-    syntax.want(t, lex.MAP)
+    const set = syntax.text(t) == "Set"
+    if (set) {
+      syntax.advance(t, 1)
+    } else {
+      syntax.want(t, lex.MAP)
+    }
+    let spelled = ""
+    if (syntax.eat(t, lex.LT)) {
+      const first = declparse.spell(t)
+      spelled = syntax.map(first, set ? syntax.BOOL : syntax.eat(t, lex.COMMA) ? declparse.spell(t) : syntax.BOOL)
+      declparse.close(t)
+    }
     syntax.want(t, lex.LP)
-    syntax.want(t, lex.RP)
-    left = ast.leaf(t, tag.MAP_LIT, "", start)
+    if (set && !syntax.sees(t, lex.RP)) {
+      const given = expr(t, 0)
+      syntax.want(t, lex.RP)
+      left = ast.put(t, tag.CALL, "", -1, site, [ast.at(t, tag.MEMBER, "gathered", start, [ast.at(t, tag.NAME, "spelt", start, t.emptyKids)]), given])
+    } else {
+      syntax.want(t, lex.RP)
+      left = ast.at(t, tag.MAP_LIT, spelled, start, t.emptyKids)
+    }
   } else if (code == lex.MATCH && matching.ahead(t)) {
     left = matching.parse(t, true)
   } else if ((t.tokens[start + 1] & 16777215) == lex.ARROW) {
