@@ -1,0 +1,256 @@
+type Words = Map<string, string>
+
+type HostEngineDeathFacts = { at: int, line: string, oom: bool, contextTokens?: int, budgetTokens?: int, poolTokens?: int }
+
+type Dialect = { value: string, label: string }
+
+const HOST_REFRESH_CHORD = "ctrl+u"
+const LLM_HOST_SEARCH_MIN_CHARS = 3
+const LLM_HOST_SEARCH_SETTLE_MS = 450
+
+const LLM_HOST_DIALECTS: Dialect[] = [
+  { value: "sglang", label: "SGLang" },
+  { value: "vllm", label: "vLLM" },
+  { value: "llamacpp", label: "llama.cpp" },
+  { value: "ollama", label: "Ollama" },
+  { value: "lmstudio", label: "LM Studio" },
+  { value: "chat-completions", label: "OpenAI-compatible chat completions" },
+  { value: "responses", label: "OpenAI-compatible Responses" }
+]
+
+const LLM_HOST_WORDS: Words = {
+  description: "Rent a GPU, use SSH, or connect a running model server",
+  where: "Where should the model run?",
+  ssh: "A box I can reach by SSH",
+  existing: "A server that\u{2019}s already running",
+  paid: "Machines I\u{2019}m paying for",
+  offers: "Choose a model \u{b7} live Runpod stock",
+  shapes: "Choose a GPU shape \u{b7} live Runpod stock",
+  budget: "Optional spending budget in USD",
+  budgetHelp: "Leave blank to skip the hours estimate.",
+  rentalConfirm: "Confirm the hourly price",
+  watchConfirm: "Watch for stock and rent at this price or less",
+  creating: "Creating the machine",
+  publicKey: "Preparing the SSH key",
+  engine: "Downloading weights and starting the engine",
+  health: "Waiting for /health and /v1/models",
+  tunnel: "Opening the private SSH tunnel",
+  manage: "Machine controls",
+  stopPod: "Stop \u{b7} keep the disk (storage still bills)",
+  terminatePod: "Terminate \u{b7} delete the machine and its disk",
+  keepPod: "Keep running and close",
+  closePod: "Close \u{b7} keep the stopped disk",
+  stoppedDisk: "Stopped \u{b7} compute ended; disk storage still bills until Terminate.",
+  terminatedPod: "Machine terminated \u{b7} its disk is deleted.",
+  noStock: "No stock. Choose a model to watch, or refresh.",
+  sshHost: "SSH host or config alias",
+  sshUser: "SSH user (blank uses SSH config)",
+  sshPort: "SSH port (blank uses SSH config)",
+  sshKey: "Private key path (blank uses SSH config or agent)",
+  sshBank: "Local model bank folder (blank downloads from Hugging Face)",
+  sshConfirm: "Start this model on the SSH box",
+  opening: "Model hosting",
+  hint: "\u{2191}\u{2193} choose \u{b7} \u{21b5} continue \u{b7} esc or click outside closes",
+  running: "\u{2026}",
+  stopped: "Cancelled",
+  servers: "registered servers",
+  add: "connect another server",
+  action: "what to do with this server",
+  recheck: "check a reply again",
+  repoint: "change the address and check it",
+  remove: "remove this provider and its stored key",
+  address: "1 \u{b7} the server address",
+  addressFound: "API base URL, including the port.",
+  addressRun: "",
+  dialect: "2 \u{b7} the server dialect",
+  dialectUnknown: "Choose the server\u{2019}s API.",
+  dialectRun: "",
+  key: "3 \u{b7} the server key",
+  keyRequired: "This server requires a key.",
+  keyOptional: "Leave blank if no key is needed.",
+  keyRun: "",
+  model: "4 \u{b7} choose the model",
+  modelRun: "",
+  name: "5 \u{b7} name the provider",
+  nameFound: "Use 1\u{2013}32 lowercase letters, digits or hyphens. The default is llmhost.",
+  nameRun: "",
+  confirm: "5 \u{b7} register and check a reply",
+  confirmRun: "Save the address and key. The session model stays unchanged.",
+  recheckRun: "The session model stays unchanged.",
+  register: "register and check",
+  check: "check a reply",
+  cancel: "Cancel",
+  done: "6 \u{b7} provider registered",
+  removed: "provider removed \u{b7} the server itself keeps running",
+  noModels: "The server returned no models. Load a model there, then open /llmhost again.",
+  inputError: "That value is not valid. Try again.",
+  replyPrompt: "Reply with the single word ready.",
+  replySystem: "This is a connection check. Give one short reply.",
+  failed: "reply check failed",
+  empty: "The server completed without a text reply.",
+  finished: "esc closes",
+  offersHelp: "Hourly price for all GPUs \u{b7} storage extra.",
+  ended: "Model hosting",
+  stoppedSaved: "Cancelled \u{b7} provider saved",
+  listSearch: "type to search a model or a Hugging Face repository",
+  listSearching: "search a model or a Hugging Face repository",
+  listOpen: "open",
+  listRefresh: "refresh stock and prices"
+}
+
+function word(key: string): string {
+  if (key == "rent") {
+    return `Rent a GPU (${hostVendor.vendorLabels().join(", ")})`
+  }
+  return LLM_HOST_WORDS.get(key) ?? key
+}
+
+function hostHuggingfaceScopeWords(knownScope: bool): string {
+  return knownScope ? "Hugging Face: this sign-in lacks Inference Endpoints management (HTTP 403) \u{b7} sign in again with /logins huggingface." : "Hugging Face: sign in again with /logins huggingface to grant Inference Endpoints management (HTTP 403)."
+}
+
+function grouped(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
+
+function hostWindowWords(window: int | null): string {
+  return window == null ? "window not stated by server" : `${grouped(window)} tokens \u{b7} served window`
+}
+
+function fixed(value: float, places: int): string {
+  return spendSpelling.fixed(value, places)
+}
+
+function trimmed(value: float, places: int): string {
+  let text = fixed(value, places)
+  if (text.includes(".")) {
+    while (text.endsWith("0")) {
+      text = text.slice(0, text.length - 1)
+    }
+    if (text.endsWith(".")) {
+      text = text.slice(0, text.length - 1)
+    }
+  }
+  return text
+}
+
+function hourMinute(zone: localtime.Zone, ms: int): string {
+  const at = dates.civil(localtime.local(zone, ms))
+  if (at == null) {
+    return ""
+  }
+  return `${at.hour < 10 ? "0" : ""}${at.hour}:${at.minute < 10 ? "0" : ""}${at.minute}`
+}
+
+function hostReplyWords(model: string, reply: string, elapsedMs: float, outputTokens: int | null): string {
+  const seconds = max(0.001, elapsedMs / 1000.0)
+  const tokens = outputTokens == null ? "" : ` \u{b7} ${outputTokens} output tokens \u{b7} ${fixed(widened(outputTokens) / seconds, 1)} tokens/s (whole turn)`
+  return `${model} \u{b7} ${json.stringify(reply)} \u{b7} ${fixed(seconds, 2)} s${tokens}`
+}
+
+function prebuiltEngineImage(engine: string | null, image: string | null): bool {
+  const named = image ?? ""
+  return engine == "llamacpp" && (named.startsWith("ghcr.io/owner/mercury-llamacpp:") || named.startsWith("ghcr.io/owner/mercury-llamacpp@"))
+}
+
+function ceilTo(value: float, step: int): int {
+  return Math.ceil(value / widened(step)) * step
+}
+
+function hostSetupEstimate(engine: string | null, pythonInstall: string | null, image: string | null, diskGb: int, weightsGb: float | null, kept: bool): string {
+  const engineMinutes = prebuiltEngineImage(engine, image) ? 1 : engine == "llamacpp" || pythonInstall != null ? 10 : 5
+  const engineWords = engineMinutes == 1 ? "engine ~1 min" : engine == "llamacpp" ? "build ~10 min" : pythonInstall != null ? "engine ~10 min" : "engine ~5 min"
+  const size = weightsGb ?? 0.0
+  if (weightsGb == null || !(size > 0.0)) {
+    return `${engineWords} \u{b7} ${diskGb} GB disk`
+  }
+  const fast = max(5, ceilTo(size / 60.0, 5))
+  const slow = max(5, ceilTo(size / 30.0, 5))
+  const loadMinutes = max(3, Math.ceil(size / 70.0))
+  const weights = kept ? "weights kept" : `downloads ${trimmed(size, 2)} GB ~${fast == slow ? `${fast}` : `${fast}\u{2013}${slow}`} min`
+  const total = ceilTo(widened(engineMinutes + (kept ? 0 : slow) + loadMinutes), 5)
+  return `${engineWords} \u{b7} ${weights} \u{b7} loads ~${loadMinutes} min \u{b7} ~${total} min total`
+}
+
+type VendorKeyRow = { label: string, connected: bool, fault?: "key" | "read" }
+
+function hostVendorKeysWords(vendors: VendorKeyRow[]): string {
+  return "Vendor keys \u{b7} " + vendors.map(row => row.label + (row.fault == "key" ? " \u{b7} replace key" : row.fault == "read" ? " \u{b7} retry" : row.connected ? " \u{2713}" : "")).join(" \u{b7} ")
+}
+
+function hostMachineName(vendor: string, id: string): string {
+  return `${hostVendor.resourceWord(vendor)} ${id}`
+}
+
+function hostTokensWords(n: int): string {
+  if (n >= 1048576) {
+    if (n % 1048576 == 0) {
+      return `${n / 1048576}M`
+    }
+    const tenths = fixed(widened(n) / 1048576.0, 1)
+    return `${tenths.endsWith(".0") ? tenths.slice(0, tenths.length - 2) : tenths}M`
+  }
+  return `${max(1, Math.round(widened(n) / 1024.0))}k`
+}
+
+function hostEngineOomWords(contextTokens: int | null, budgetTokens: int | null): string {
+  const at = contextTokens != null && contextTokens > 0 ? ` at ${hostTokensWords(contextTokens)} tokens of context` : " after setup"
+  const budget = budgetTokens != null && budgetTokens > 0 ? ` \u{b7} the recipe\u{2019}s budget was ${hostTokensWords(budgetTokens)}` : ""
+  return `the engine ran out of GPU memory${at}${budget} \u{b7} Resume restarts it; a shorter conversation or the Tune screen\u{2019}s smaller context fits`
+}
+
+function hostEngineDeadChatWords(id: string, vendor: string | null, price: float, death: HostEngineDeathFacts): string {
+  const context = death.contextTokens ?? 0
+  const budget = death.budgetTokens ?? 0
+  const what = death.oom ? `the engine ran out of GPU memory${context > 0 ? ` at ${hostTokensWords(context)} tokens of context` : ""}${budget > 0 ? ` (the recipe\u{2019}s budget was ${hostTokensWords(budget)})` : ""}: ${death.line}` : `the engine died after setup: ${death.line}`
+  return `${hostMachineName(vendor ?? "runpod", id)} \u{b7} ${what} \u{b7} the machine stays up and bills $${fixed(price, 2)}/hr \u{b7} Resume in /llmhost restarts the engine${death.oom ? "; a shorter conversation or the Tune screen\u{2019}s smaller context fits" : ""}`
+}
+
+type PaidPod = { id: string, name: string, status: string, cost: float, startedAt?: string, createdAt: string, vendor?: string, stateWords?: string, spentUsd?: float, spentThrough?: string }
+
+function hostPaidPodWords(pod: PaidPod, step: string | null, recordStartedAt: string | null, now: int, zone: localtime.Zone): string {
+  const stated = pod.stateWords
+  if (stated != null) {
+    let parts: string[] = []
+    for (const part of [stated, pod.id, pod.name]) {
+      if (!parts.includes(part)) {
+        parts.push(part)
+      }
+    }
+    const spent = pod.spentUsd
+    const through = pod.spentThrough
+    if (spent != null && through != null) {
+      const at = catch dates.parse(through)
+      const clockWords = at.ok ? hourMinute(zone, at.value) : through
+      parts.push(`$${fixed(spent, 2)} billed through ${clockWords}`)
+    }
+    return parts.join(" \u{b7} ")
+  }
+  const identity = `${hostMachineName(pod.vendor ?? "runpod", pod.id)} \u{b7} ${pod.name}`
+  if (pod.status == "EXITED") {
+    return `${identity} \u{b7} stopped \u{b7} storage still bills`
+  }
+  const startedText = recordStartedAt ?? pod.startedAt ?? pod.createdAt
+  const started = catch dates.parse(startedText)
+  const cost = started.ok ? `${(max(0, now - started.value) * 60) / 3600000} min \u{b7} ~$${fixed(pod.cost * widened(max(0, now - started.value)) / 3600000.0, 2)} so far + storage` : ""
+  const state = step != null && step.startsWith("paused") ? "paused" : pod.status.toLowerCase()
+  return `${identity} \u{b7} ${state} \u{b7} $${fixed(pod.cost, 2)}/hr${cost != "" ? ` \u{b7} ${cost}` : ""}`
+}
+
+function hostReadyWords(label: string, model: string, price: float, startedAt: string, switched: bool, now: int): string {
+  const started = catch dates.parse(startedAt)
+  const hours = started.ok ? widened(max(0, now - started.value)) / 3600000.0 : 0.0
+  return `${label} ready \u{b7} ${switched ? "now your model" : `/model ${model}`}\n~$${fixed(price * hours, 2)} so far + storage.`
+}
+
+function widened(n: int): float {
+  return n * 1.0
+}

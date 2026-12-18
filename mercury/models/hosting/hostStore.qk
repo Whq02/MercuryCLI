@@ -1,0 +1,226 @@
+failure HostFailed { message: string }
+
+type HostJobStep = { step: string, at: int }
+
+type HostRecord = {
+  vendor?: hostVendors.HostVendorId,
+  id: string,
+  name: string,
+  recipe: string,
+  price: float,
+  startedAt: string,
+  status: string,
+  machineId?: string,
+  externalJob?: string,
+  target?: hostSsh.SshTarget,
+  localPort?: int,
+  provider?: string,
+  sessionId?: string,
+  workspace?: string,
+  sshKey?: string,
+  apiBaseUrl?: string,
+  spendUSD?: float,
+  stopRequestedAt?: int,
+  jobKind?: "setup" | "watch" | "bank",
+  maxPrice?: float,
+  pollIntervalMs?: int,
+  pollWindowMs?: int,
+  rateLimit?: string,
+  watchedFrom?: string,
+  creating?: string,
+  watchVendors?: hostVendors.HostVendorId[],
+  bankTask?: "bank" | "verify",
+  bankFolder?: string,
+  huggingfaceCredential?: jobCredentials.HostHuggingfaceCredential,
+  jobState?: "queued" | "starting" | "running" | "ready" | "paused" | "failed" | "stopped",
+  generation?: string,
+  jobStartedAt?: int,
+  advancedAt?: int,
+  step?: string,
+  log?: string,
+  error?: string,
+  steps?: HostJobStep[],
+  recipeRow?: recipes.HostRecipe,
+  volumeId?: string,
+  prepareWeightsOnly?: bool,
+  verifyWeightsFully?: bool,
+  weightsCheck?: string,
+  weightsSource?: weightsSource.WeightsSource,
+  loadedWeights?: string,
+  sessionModelBefore?: string,
+  sessionModel?: string,
+  engineDeath?: llmhostWords.HostEngineDeathFacts,
+  linkLost?: bool,
+  cluster?: runpod.HostCluster,
+  nodes?: runpod.HostClusterPod[],
+  tune?: hostTune.HostTunePreferences,
+  retuning?: hostTune.HostRetune
+}
+
+function idFits(id: string): bool {
+  if (id == "") {
+    return false
+  }
+  for (let i = 0; i < id.length; i += 1) {
+    const c = id[i]
+    if (!((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_" || c == "-")) {
+      return false
+    }
+  }
+  return true
+}
+
+function hostHome(): string uses files, shell {
+  return envUtils.getMercuryHome() ?? settings.home() ?? "."
+}
+
+function joined(base: string, part: string): string uses files {
+  return paths.join(filesPath.style(), base, part)
+}
+
+function ensureDirectory(dir: string): string uses files {
+  try {
+    files.mkdir(dir)
+  } catch {
+  }
+  return dir
+}
+
+function hostDirectory(): string uses files, shell {
+  ensureDirectory(hostHome())
+  return ensureDirectory(joined(hostHome(), "host"))
+}
+
+function podsDirectory(): string uses files, shell {
+  return joined(joined(hostHome(), "host"), "pods")
+}
+
+function podKeysDirectory(): string uses files, shell {
+  return ensureDirectory(joined(hostDirectory(), "pod-keys"))
+}
+
+function podKnownHostsFile(id: string): string uses files, shell fails HostFailed {
+  if (!idFits(id)) {
+    fail HostFailed { message: "Invalid host record id" }
+  }
+  return joined(podKeysDirectory(), `${id}.known_hosts`)
+}
+
+function removeQuietly(path: string) uses files {
+  try {
+    files.remove(path)
+  } catch {
+  }
+}
+
+function forgetPodKnownHosts(id: string, pinnedHostsFile: string | null) uses files, shell {
+  const dir = joined(joined(hostHome(), "host"), "pod-keys")
+  if (idFits(id)) {
+    removeQuietly(joined(dir, `${id}.known_hosts`))
+    const names = files.list(dir) catch {
+      return
+    }
+    for (const entry of names) {
+      if (entry.name.startsWith(`${id}-`) && entry.name.endsWith(".known_hosts")) {
+        removeQuietly(joined(dir, entry.name))
+      }
+    }
+  }
+  const pinned = pinnedHostsFile ?? ""
+  if (pinned != "" && paths.dirname(filesPath.style(), pinned) == dir && pinned.endsWith(".known_hosts")) {
+    removeQuietly(pinned)
+  }
+}
+
+function recordPath(id: string): string uses files, shell fails HostFailed {
+  if (!idFits(id)) {
+    fail HostFailed { message: "Invalid host record id" }
+  }
+  return joined(podsDirectory(), `${id}.json`)
+}
+
+function parsed(text: string): HostRecord | null {
+  try {
+    const record: HostRecord = json.parse(text)
+    return record.vendor == null ? { ...record, vendor: "runpod" } : record
+  } catch {
+    return null
+  }
+}
+
+function readHostRecord(id: string): HostRecord | null uses files, shell fails HostFailed {
+  const text = files.read(recordPath(id)) catch {
+    return null
+  }
+  return parsed(text)
+}
+
+function writeHostRecord(record: HostRecord) uses files, shell, clock, random fails HostFailed  {
+  hostDirectory()
+  ensureDirectory(podsDirectory())
+  const path = recordPath(record.id)
+  const kept: HostRecord = record.vendor == null ? { ...record, vendor: "runpod" } : record
+  try {
+    fileStore.publishAtomicSync(path, `${json.stringify(kept)}\n`, { mode: 384 })
+  } catch {
+    fail HostFailed { message: `The host record ${record.id} could not be written.` }
+  }
+}
+
+function patchHostRecord(id: string, patch: (record: HostRecord) => HostRecord): HostRecord | null uses files, shell, clock, random fails HostFailed  {
+  const record = readHostRecord(id)
+  if (record == null) {
+    return null
+  }
+  const next = patch(record)
+  writeHostRecord(next)
+  return next
+}
+
+function removeHostRecord(id: string) uses files, shell, secrets fails HostFailed {
+  const record = readHostRecord(id)
+  removeQuietly(recordPath(id))
+  forgetPodKnownHosts(id, record?.target?.pinnedHostsFile)
+  if (record != null) {
+    jobCredentials.releaseHostHuggingfaceCredential({ id: record.id, huggingfaceCredential: record.huggingfaceCredential })
+  }
+}
+
+function hostRecords(): HostRecord[] uses files, shell fails HostFailed {
+  const dir = podsDirectory()
+  const names = files.list(dir) catch {
+    NotFound => return []
+    e => fail HostFailed { message: "Host records could not be read. The paid-pods list still shows the connected vendors\u{2019} account resources." }
+  }
+  let out: HostRecord[] = []
+  for (const entry of names) {
+    if (!entry.name.endsWith(".json")) {
+      continue
+    }
+    const text = files.read(joined(dir, entry.name)) catch {
+      continue
+    }
+    const record = parsed(text)
+    if (record != null) {
+      out.push(record)
+    }
+  }
+  return out
+}
+
+function hostRecordsSnapshot(): string uses files, shell {
+  const dir = podsDirectory()
+  const names = files.list(dir) catch {
+    return ""
+  }
+  let parts: string[] = []
+  for (const entry of names) {
+    if (entry.name.endsWith(".json")) {
+      const text = files.read(joined(dir, entry.name)) catch {
+        continue
+      }
+      parts.push(`${entry.name}\u{0}${text}`)
+    }
+  }
+  return parts.join("\u{0}")
+}

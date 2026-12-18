@@ -1,0 +1,190 @@
+const HOST_UNBILLED_STATUSES = ["EXITED", "TERMINATED"]
+const SANDBOX_CORE_SECOND_USD_20261208 = 0.00003942
+const SANDBOX_GIB_SECOND_USD_20261208 = 0.00000667
+
+type BilledPod = { status: string, cost: float, startedAt?: string, createdAt: string }
+
+type HostRentalUsage = { id: string, machine: string, price: float, elapsedMs: int, spendUSD: float }
+
+failure Refused { message: string }
+
+function modalComputeRate(): float {
+  return 3600.0 * (2.0 * SANDBOX_CORE_SECOND_USD_20261208 + 4.0 * SANDBOX_GIB_SECOND_USD_20261208)
+}
+
+function heavyWeights(recipe: recipes.HostRecipe): bool {
+  return recipe.weightsGb > 512.0
+}
+
+function hostPodBills(status: string): bool {
+  return !HOST_UNBILLED_STATUSES.includes(status)
+}
+
+function parsedMs(text: string): int | null {
+  const at = catch dates.parse(text)
+  return at.ok ? at.value : null
+}
+
+function hostSpendSoFar(pods: BilledPod[], now: int): float {
+  let sum = 0.0
+  for (const pod of pods) {
+    if (!hostPodBills(pod.status)) {
+      continue
+    }
+    const started = parsedMs(pod.startedAt ?? pod.createdAt)
+    if (started != null) {
+      sum += pod.cost * widened(max(0, now - started)) / 3600000.0
+    }
+  }
+  return sum
+}
+
+function trimmed(value: float, places: int): string {
+  let text = spendSpelling.fixed(value, places)
+  if (text.includes(".")) {
+    while (text.endsWith("0")) {
+      text = text.slice(0, text.length - 1)
+    }
+    if (text.endsWith(".")) {
+      text = text.slice(0, text.length - 1)
+    }
+  }
+  return text
+}
+
+function hostSize(gb: float): string {
+  return gb >= 1000.0 ? `${trimmed(gb / 1000.0, 2)} TB` : `${trimmed(gb, 2)} GB`
+}
+
+function minutesAt(weightsGb: float, rate: float): int {
+  return Math.ceil(weightsGb / rate / 10.0) * 10
+}
+
+function nodesOf(recipe: recipes.HostRecipe): int {
+  return recipe.nodes ?? 1
+}
+
+function diskSize(recipe: recipes.HostRecipe): string {
+  return hostSize(widened(recipe.diskGb))
+}
+
+function weightsSize(recipe: recipes.HostRecipe): string {
+  return hostSize(recipe.weightsGb)
+}
+
+function hostDownloadWords(recipe: recipes.HostRecipe): string {
+  if (!heavyWeights(recipe)) {
+    return ""
+  }
+  const fast = minutesAt(recipe.weightsGb, 60.0)
+  const slow = minutesAt(recipe.weightsGb, 30.0)
+  return "weights " + weightsSize(recipe) + " \u{2014} download alone ~" + `${fast}` + "\u{2013}" + `${slow}` + " min assuming sustained 0.5\u{2013}1 GB/s" + (nodesOf(recipe) > 1 ? " per node (a full copy on each)" : "")
+}
+
+function perTokenVendor(model: string): string[] | null {
+  if (model == "moonshotai/Kimi-K3") {
+    return ["Kimi", "https://platform.kimi.ai"]
+  }
+  if (model.startsWith("Qwen/Qwen3.8-2.4T-A95B") || model.startsWith("RadixArk/Qwen3.8-2.4T-A95B")) {
+    return ["Qwen Cloud", "https://www.qwencloud.com"]
+  }
+  if (model.startsWith("zai-org/GLM-5.3")) {
+    return ["Z.AI", "https://z.ai"]
+  }
+  if (model.startsWith("deepseek-ai/DeepSeek-V4-Pro")) {
+    return ["DeepSeek", "https://www.deepseek.com/"]
+  }
+  if (model.startsWith("XiaomiMiMo/MiMo-V2.6")) {
+    return ["Xiaomi MiMo", "https://platform.xiaomimimo.com"]
+  }
+  return null
+}
+
+function hostPerTokenWords(recipe: recipes.HostRecipe, price: float | null): string {
+  const vendor = perTokenVendor(recipe.model)
+  if (vendor == null) {
+    return ""
+  }
+  const machine = price == null ? "a rented machine" : "a $" + spendSpelling.fixed(price, 2) + "/hr machine"
+  return "also served per token by " + vendor[0] + " (" + vendor[1] + ") \u{2014} " + machine + " is cheaper only when kept busy"
+}
+
+function hostShortStorageWords(recipe: recipes.HostRecipe): string {
+  if (!heavyWeights(recipe)) {
+    return ""
+  }
+  const nodes = nodesOf(recipe)
+  const fast = minutesAt(recipe.weightsGb, 60.0)
+  const slow = minutesAt(recipe.weightsGb, 30.0)
+  return "+ " + (nodes > 1 ? `${nodes} \u{d7} ` : "") + diskSize(recipe) + " disk \u{b7} weights " + weightsSize(recipe) + " \u{b7} download ~" + `${fast}` + "\u{2013}" + `${slow}` + " min" + (nodes > 1 ? " per node \u{b7} no Stop" : "")
+}
+
+function hostSetupTimeout(recipe: recipes.HostRecipe | null): int {
+  return 90 * 60000 + Math.ceil((recipe?.weightsGb ?? 0.0) / 0.5) * 1000
+}
+
+function hostPriceLines(recipe: recipes.HostRecipe, price: float | null): string[] | null {
+  if (!heavyWeights(recipe)) {
+    return null
+  }
+  const download = hostDownloadWords(recipe).split(" \u{2014} ")[1].split(" assuming ")[0]
+  const vendor = hostPerTokenWords(recipe, price).split(" \u{2014} ").filter(part => part != "")
+  const nodes = nodesOf(recipe)
+  if (nodes > 1) {
+    return [
+      `${nodes} \u{d7} ` + diskSize(recipe) + " disk (extra) \u{b7} weights " + weightsSize(recipe),
+      "each node downloads all " + weightsSize(recipe) + ": " + download.replace("download alone ", "") + " at a sustained 0.5\u{2013}1 GB/s",
+      "Billing starts now; a cluster has no Stop \u{2014} it bills until Terminate.",
+      "Loading is additional; cluster networking bills extra.",
+      "Cluster GPUs can bill above this catalogue rate (runpod.io/pricing).",
+      ...vendor
+    ]
+  }
+  return [
+    diskSize(recipe) + " disk (extra) \u{b7} weights " + weightsSize(recipe),
+    download + "; assumes sustained 0.5\u{2013}1 GB/s",
+    "Loading is additional; a stopped pod still bills its disk.",
+    "Billing starts now, including while weights download.",
+    ...vendor
+  ]
+}
+
+function hostRentalUsage(model: string, now: int): HostRentalUsage | null uses files, shell, secrets {
+  const resolved = compatAccounts.compatModelEndpoint(model) catch {
+    return null
+  }
+  const id = resolved?.endpoint.hostPodId ?? ""
+  if (id == "") {
+    return null
+  }
+  const record = hostStore.readHostRecord(id) catch {
+    return null
+  }
+  if (record == null || record.jobKind == "watch" || record.jobKind == "bank" || !hostPodBills(record.status)) {
+    return null
+  }
+  const started = parsedMs(record.startedAt)
+  if (started == null) {
+    return null
+  }
+  return { id, machine: llmhostWords.hostMachineName(record.vendor ?? "runpod", id), price: record.price, elapsedMs: max(0, now - started), spendUSD: hostSpendSoFar([{ status: record.status, cost: record.price, createdAt: record.startedAt }], now) }
+}
+
+function runnerComputeSeconds(capUsd: float, pricePerHour: float, limitMs: int): int fails Refused {
+  if (!(capUsd >= 0.0) || !(pricePerHour >= 0.0)) {
+    fail Refused { message: "Give a finite, non-negative compute cap and hourly rate." }
+  }
+  if (limitMs < 1000 || limitMs > 86400000) {
+    fail Refused { message: "Runner duration must be between one second and one day." }
+  }
+  const byTime = limitMs / 1000
+  const seconds = pricePerHour == 0.0 ? byTime : min(byTime, Math.floor(capUsd * 3600.0 / pricePerHour))
+  if (seconds < 1) {
+    fail Refused { message: "The compute cap cannot buy one second at this rate; no machine was requested." }
+  }
+  return seconds
+}
+
+function widened(n: int): float {
+  return n * 1.0
+}

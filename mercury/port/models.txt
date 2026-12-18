@@ -464,3 +464,14 @@ src/models/roads/typedModelIds.ts -> mercury/models/roads/typedModelIds.qk (each
 src/models/roads/devin/devinAccounts.ts -> mercury/models/roads/devin/devinAccounts.qk (the sign-in token in the secrets store, its facts in .devin-auth.json; the browser's page after the loopback is plain words until platform/network/signInResultSlot lands)
 src/models/roads/devin/devinLogin.ts -> mercury/models/roads/devin/devinLogin.qk (the key leg's check and the receipt's model count wait for devinCatalogue)
 src/models/roads/devin/DevinConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the browser and headless cards)
+src/models/hosting/store.ts -> mercury/models/hosting/hostStore.qk (the records, their folder and known-hosts files; watching the folder waits for the /llmhost dialog, which polls hostRecordsSnapshot)
+src/models/hosting/costs.ts -> mercury/models/hosting/hostCosts.qk
+src/models/hosting/jobCredentials.ts -> mercury/models/hosting/jobCredentials.qk (the dispatch credential's refresh waits for the worker)
+src/models/hosting/vendors/vendor.ts -> mercury/models/hosting/vendors/hostVendor.qk (the vendor info and Modal's token join; the HostVendor driver type comes with runpod)
+src/models/hosting/vendors/client.ts -> mercury/models/hosting/vendors/hostVendors.qk (the vendor ids; the clients come with each vendor)
+src/models/hosting/ssh.ts -> mercury/models/hosting/hostSsh.qk (SshTarget; the runner, tunnels and engine start wait)
+src/models/hosting/runpod.ts -> mercury/models/hosting/runpod.qk (the pod, cluster and offer shapes and stockRank; the client waits)
+src/models/hosting/tune.ts -> mercury/models/hosting/hostTune.qk (the preference shapes; the Tune screen waits)
+src/models/hosting/weightsSource.ts -> mercury/models/hosting/weightsSource.qk (the source shape; choosing it waits)
+src/commands/llmhost/words.ts -> mercury/commands/llmhost/llmhostWords.qk
+

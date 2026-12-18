@@ -1,0 +1,1 @@
+type WeightsSource = { kind: "huggingface" } | { kind: "private-repo", repo: string, patterns?: string[], bytes?: int, files?: int } | { kind: "bank", folder: string }

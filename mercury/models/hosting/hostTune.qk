@@ -1,0 +1,3 @@
+type HostTunePreferences = { quality: string, conversations: int | null, contextPerConversation: int | null, effort: string, updatedAt: string }
+
+type HostRetune = { pid: int, at: int, from: HostTunePreferences, to: HostTunePreferences }
