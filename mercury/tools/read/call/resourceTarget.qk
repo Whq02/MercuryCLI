@@ -1,0 +1,32 @@
+type Rendered = { content: string, numLines: int }
+
+function renderResourceTarget(ref: string, ctx: resourceContracts.ResourceContext): Rendered uses files, shell, clock, random {
+  const result = resourceRegistry.resolveResource(ref, ctx).result
+  const r = result.resource
+  if (result.state != "ok" || r == null) {
+    const lines = [`(target: resource \u{b7} owner: resources \u{b7} state: ${result.state})`, `${ref}: ${result.state}${result.note != "" ? ` \u{2014} ${result.note}` : ""}`]
+    return { content: lines.join("\n"), numLines: lines.length }
+  }
+  const version = r.version ?? ""
+  let lines = [`(target: resource \u{b7} owner: resources \u{b7} state: ok \u{b7} kind: ${r.kind})`, `${r.title}${version != "" ? ` [v ${version}]` : ""}`, r.summary]
+  const children = r.children ?? []
+  if (children.length > 0) {
+    lines.push("")
+    lines.push(`children (${children.length}):`)
+    for (const c of children) {
+      lines.push(`  ${c.ref} \u{2014} ${c.title} (${c.summary})`)
+    }
+  }
+  const text = r.text ?? ""
+  if (text != "") {
+    lines.push("")
+    lines.push(text)
+  }
+  const page = r.page
+  if (page != null) {
+    const total = page.total
+    lines.push("")
+    lines.push(`[page: cursor ${page.cursor}${total != null ? ` of ${total} lines` : ""}${page.hasMore ? " \u{2014} more available" : " \u{2014} end"}]`)
+  }
+  return { content: lines.join("\n"), numLines: lines.length }
+}
