@@ -442,7 +442,7 @@ src/tools/read/jsonQuerySource.ts -> mercury/tools/read/jsonQuerySource.qk (a re
 src/tools/read/jsonQueryProvenance.ts -> mercury/tools/read/jsonQueryProvenance.qk
 src/tools/crewmate/resultFile.ts -> mercury/tools/crewmate/resultFile.qk (missing: payloads, which wait for crew/payloads; road.strict's flagged, plain and resend ledger, which waits for models/roads/toolRules; publishCrewmateResult of run/repair.ts folded in)
 src/tools/structure/StructureTool.ts -> mercury/tools/structure/StructureTool.qk
-src/tools/structure/call.ts -> mercury/tools/structure/structureCall.qk (apply's lease check waits for crew/leases)
+src/tools/structure/call.ts -> mercury/tools/structure/structureCall.qk
 src/tools/kit/meta/structure.ts -> mercury/tools/structure/StructureTool.qk (folded)
 src/tools/kit/names/structure.ts -> mercury/tools/kit/names/namesStructure.qk
 src/tools/engines/structure/query.ts -> mercury/tools/engines/structure/structureQuery.qk (on tree-sitter's typescript and tsx grammars, not the TypeScript compiler: a file that doesn't parse is named with the grammar's `line:col syntax error` where today's gives the compiler's message, and the two parsers can disagree on whether a file parses)
