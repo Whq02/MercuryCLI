@@ -208,6 +208,13 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
   }
 }
 
-function shape(_login: slotSignIn.Login, _sent: slotSignIn.Sent): slotSignIn.Shaped fails slotSignIn.Failed {
-  fail slotSignIn.Failed { message: "Vertex AI's turn is not ported yet: it waits for the Gemini stream a sign-in's turn takes." }
+function route(login: slotSignIn.Login, model: string): slotSignIn.Route | null {
+  return { baseUrl: `${wire(login).baseUrl}/publishers/google/models/${percent.encode(model)}:streamGenerateContent?alt=sse`, dialect: "generatecontent", bearer: login.fields?.get("road") != "key" }
+}
+
+function shape(login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shaped {
+  if (login.fields?.get("road") == "key") {
+    return { body: sent.body, headers: { "x-goog-api-key": login.accessToken } }
+  }
+  return { body: sent.body, headers: new Map() }
 }
