@@ -88,3 +88,4 @@ src/crew/agents/crewmateContext.ts -> not needed: a call carries its seat (tool.
 src/crew/crew-start/crewStart.ts -> mercury/crew.qk (folded: crew.Agent carries the worktree and filesCwd.seatFolder the launch folder, which engine/connector/workRoster.qk reads)
 src/crew/crewmates/identity.ts -> mercury/crew/crewmates/crewIdentity.qk (renamed: platform/substrate/identity holds the name; the store is read and written whole under the daemon store lock)
 src/crew/crewmates/crewIdentity.ts -> mercury/crew/crewmates/crewIdentity.qk (folded: ActorRefV1)
+src/crew/crewmates/conversations.ts -> mercury/crew/crewmates/conversations.qk
