@@ -1,0 +1,310 @@
+const ORDER = "elicitation:"
+
+type UrlFace = { phase: "prompt" | "waiting", promptButton: int, waitingButton: int, openError: string | null }
+
+type State = { request: elicitationHandler.ElicitationRequest, url: UrlFace, form: elicitationForm.Form }
+
+type Pressed = { state: State | null, act: "none" | "order", text: string }
+
+type Resolved = { key: string, name: string, result: elicitationValidation.ValidationResult | null }
+
+let resolving = -1
+
+function opened(request: elicitationHandler.ElicitationRequest, zone: localtime.Zone, locale: string): State {
+  return { request, url: { phase: "prompt", promptButton: 0, waitingButton: 0, openError: null }, form: elicitationForm.opened(request.requestedSchema, zone, locale) }
+}
+
+function isUrl(s: State): bool {
+  return s.request.mode == "url"
+}
+
+function waitingButtons(s: State): string[] {
+  const label = s.request.actionLabel != "" ? s.request.actionLabel : "Continue without waiting"
+  return s.request.showCancel ? ["Reopen the URL", label, "Cancel"] : ["Reopen the URL", label]
+}
+
+function settledDismissal(s: State): string {
+  return s.request.showCancel ? "retry" : "dismiss"
+}
+
+function responded(s: State, action: string, content: json.Value): string {
+  return `${ORDER}respond\n${s.request.key}\n${action}\n${json.stringify(content)}`
+}
+
+function closedWith(s: State, action: string, content: json.Value): Pressed {
+  return { state: null, act: "order", text: responded(s, action, content) }
+}
+
+function waitingDismissed(s: State, action: string): Pressed {
+  if (s.request.requestId != "") {
+    return { state: null, act: "none", text: "" }
+  }
+  return closedWith(s, action == "retry" ? "accept" : "cancel", null)
+}
+
+function urlPress(s: State, key: keys.Key): Pressed {
+  const face = s.url
+  if (key.name == "escape") {
+    return face.phase == "waiting" ? waitingDismissed(s, "cancel") : closedWith(s, "cancel", null)
+  }
+  if (face.phase == "prompt") {
+    if (key.name == "left") {
+      return { state: { ...s, url: { ...face, promptButton: 0 } }, act: "none", text: "" }
+    }
+    if (key.name == "right") {
+      return { state: { ...s, url: { ...face, promptButton: 1 } }, act: "none", text: "" }
+    }
+    if (key.name == "enter") {
+      if (face.promptButton == 1) {
+        return closedWith(s, "decline", null)
+      }
+      const next: State = { ...s, url: { ...face, phase: "waiting", waitingButton: 0, openError: null } }
+      return { state: next, act: "order", text: s.request.requestId != "" ? `${ORDER}openRespond` : `${ORDER}open` }
+    }
+    return { state: s, act: "none", text: "" }
+  }
+  const buttons = waitingButtons(s)
+  if (key.name == "left") {
+    return { state: { ...s, url: { ...face, waitingButton: (face.waitingButton + buttons.length - 1) % buttons.length } }, act: "none", text: "" }
+  }
+  if (key.name == "right") {
+    return { state: { ...s, url: { ...face, waitingButton: (face.waitingButton + 1) % buttons.length } }, act: "none", text: "" }
+  }
+  if (key.name == "enter") {
+    if (face.waitingButton == 0) {
+      return { state: { ...s, url: { ...face, openError: null } }, act: "order", text: `${ORDER}open` }
+    }
+    if (s.request.showCancel && face.waitingButton == buttons.length - 1) {
+      return waitingDismissed(s, "cancel")
+    }
+    return waitingDismissed(s, settledDismissal(s))
+  }
+  return { state: s, act: "none", text: "" }
+}
+
+function formPress(s: State, key: keys.Key, now: int, termRows: int): Pressed {
+  const f = s.form
+  if (key.name == "escape" && !f.accordionOpen) {
+    return closedWith(s, "cancel", null)
+  }
+  const paged = elicitationForm.paged(f, key, termRows, now)
+  if (paged != null) {
+    return { state: { ...s, form: paged }, act: "none", text: "" }
+  }
+  const r = elicitationForm.formKeys(f, key, now)
+  if (r.act == "accept") {
+    return closedWith(s, "accept", elicitationForm.content(r.form))
+  }
+  if (r.act == "decline" || r.act == "cancel") {
+    return closedWith(s, r.act, null)
+  }
+  return { state: { ...s, form: r.form }, act: "none", text: "" }
+}
+
+function press(s: State, key: keys.Key, now: int, termRows: int): Pressed {
+  return isUrl(s) ? urlPress(s, key) : formPress(s, key, now, termRows)
+}
+
+function urlWithBoldHost(url: string, width: int): string[] {
+  const parsed = webUrl.parse(url)
+  const host = parsed == null ? "" : parsed.port != "" ? `${parsed.hostname}:${parsed.port}` : parsed.hostname
+  const at = host == "" ? -1 : url.indexOf(host)
+  const text = at < 0 ? color.bold(url, -1) : url.slice(0, at) + color.bold(host, -1) + url.slice(at + host.length)
+  return wrap.lines(text, max(1, width))
+}
+
+function button(label: string, on: bool): string {
+  return on ? style.paint(` ${label} `, { ...style.plain(), inverse: true }) : ` ${label} `
+}
+
+function urlBody(s: State, width: int): string[] {
+  const face = s.url
+  let out: string[] = []
+  if (face.phase == "prompt") {
+    out.push(...urlWithBoldHost(s.request.url, width), "", button("Open and accept", face.promptButton == 0) + "  " + button("Decline", face.promptButton == 1))
+  } else {
+    const buttons = waitingButtons(s)
+    let row: string[] = []
+    for (let i = 0; i < buttons.length; i += 1) {
+      row.push(button(buttons[i], face.waitingButton == i))
+    }
+    out.push(ThemedText.dimColor(`Waiting for ${s.request.serverName} to confirm completion\u{2026}`), "", row.join("  "))
+  }
+  const err = face.openError
+  if (err != null) {
+    out.push("", color.paint(err, useMercuryTokens.theme().warning))
+  }
+  return out
+}
+
+function ElicitationDialog(s: State, columns: int, termRows: int, exitNotice: string, now: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const title = `"${s.request.serverName}"`
+  if (isUrl(s)) {
+    return Dialog.Dialog(title, s.request.message, urlBody(s, max(1, columns - 4)), columns, false, exitNotice, t)
+  }
+  const guide = style.paint(elicitationForm.footerHint(s.form), { ...ThemedText.dim(), italic: true })
+  return Dialog.Dialog(title, s.request.message, elicitationForm.formLines(s.form, columns, termRows, now), columns, false, exitNotice != "" ? exitNotice : guide, t)
+}
+
+door function startResolve(key: string, name: string, text: string, schema: json.Value, target: route.Target) uses files, shell, screen, network, clock, random, secrets {
+  resolving = jobs.kept(spawn resolved(key, name, text, schema, target))
+}
+
+function resolved(key: string, name: string, text: string, schema: json.Value, target: route.Target): Resolved uses files, shell, screen, network, clock, random, secrets {
+  const result = elicitationValidation.validateElicitationInputAsync(text, schema, target) catch (e: elicitationValidation.Unsupported) {
+    return { key, name, result: { isValid: false, value: null, error: e.message } }
+  }
+  return { key, name, result }
+}
+
+door function resolveBusy(): bool {
+  return resolving >= 0
+}
+
+door function resolveEnded(): int {
+  if (resolving < 0 || !jobs.ended(resolving)) {
+    return -1
+  }
+  const token = resolving
+  resolving = -1
+  return token
+}
+
+door function resolveTaken(): Resolved | null uses files, shell, screen, network, clock, random, secrets {
+  const token = resolveEnded()
+  if (token < 0) {
+    return null
+  }
+  const job: Job<Resolved> | null = jobs.taken(token)
+  if (job == null) {
+    return null
+  }
+  try {
+    return await job
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`elicitation: the date resolve failed at ${e.at}: ${e.what}`, "error")
+    return null
+  }
+}
+
+function appliedResolve(s: State, done: Resolved): State {
+  if (done.key != s.request.key) {
+    return s
+  }
+  let form = s.form
+  for (const field of form.fields) {
+    if (field.name == done.name && field.resolving) {
+      const result = done.result
+      if (result == null) {
+        form = elicitationForm.put(form, { ...field, resolving: false })
+      } else if (result.isValid) {
+        form = elicitationForm.put(form, { ...field, resolving: false, value: result.value, error: null, text: field.typedSince ? field.text : elicitationValidation.shown(result.value) })
+      } else {
+        form = elicitationForm.put(form, { ...field, resolving: false, error: result.error })
+      }
+    }
+  }
+  return { ...s, form }
+}
+
+function dueResolve(s: State, now: int): State uses files, shell, screen, network, clock, random, secrets {
+  if (resolveBusy()) {
+    return s
+  }
+  for (const field of s.form.fields) {
+    if (field.resolveAt > 0 && now >= field.resolveAt) {
+      const target = chat.aimed()
+      if (target == null) {
+        return { ...s, form: elicitationForm.put(s.form, { ...field, resolveAt: 0 }) }
+      }
+      startResolve(s.request.key, field.name, field.text, field.schema, target)
+      return { ...s, form: elicitationForm.put(s.form, { ...field, resolveAt: 0, resolving: true, typedSince: false }) }
+    }
+  }
+  return s
+}
+
+function close(key: string) {
+  chat.setAppState(state => {
+    const open = state.composer.modal
+    if (open == null || open.kind != "elicitation" || open.elicitation.request.key != key) {
+      return state
+    }
+    return { ...state, composer: composer.dismissed(state.composer) }
+  })
+}
+
+function stillAsked(key: string): bool {
+  return elicitationHandler.pending().some(row => row.key == key)
+}
+
+function tick(now: int) uses files, shell, screen, network, clock, random, secrets {
+  const open = chat.openModal()
+  if (open != null && open.kind == "elicitation") {
+    let s = open.elicitation
+    const done = resolveTaken()
+    if (done != null) {
+      s = appliedResolve(s, done)
+    }
+    const request = s.request
+    const waiting = isUrl(s) && s.url.phase == "waiting"
+    if (waiting && elicitationHandler.completed(request.serverName, request.elicitationId)) {
+      if (request.requestId == "") {
+        elicitationHandler.respond(request.key, settledDismissal(s) == "retry" ? "accept" : "cancel", null)
+      }
+      close(request.key)
+      return
+    }
+    if ((!waiting || request.requestId == "") && !stillAsked(request.key)) {
+      close(request.key)
+      return
+    }
+    const next = dueResolve(s, now)
+    if (done != null || next != s) {
+      chat.modal({ kind: "elicitation", elicitation: next })
+    }
+    return
+  }
+  if (chat.readAppState(state => composerCovered(state)) != false) {
+    return
+  }
+  const asked = elicitationHandler.pending().at(0)
+  if (asked != null) {
+    chat.modal({ kind: "elicitation", elicitation: opened(asked, localtime.load(), intl.tag()) })
+  }
+}
+
+function composerCovered(state: AppStateStore.AppState): bool {
+  return composer.covered(state.composer)
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, network, shell, clock, random, secrets, screen {
+  const parts = order.split("\n")
+  if (parts[0] == "respond" && parts.length >= 4) {
+    const content = wirecore.parse(parts.slice(3).join("\n"))
+    elicitationHandler.respond(parts[1], parts[2], content)
+    return "done"
+  }
+  const open = chat.openModal()
+  if (open == null || open.kind != "elicitation") {
+    return "done"
+  }
+  const s = open.elicitation
+  const url = s.request.url
+  const failed = hostBrowser.openBrowser(url) ? null : `${url} could not be opened \u{2014} open it yourself`
+  chat.modal({ kind: "elicitation", elicitation: { ...s, url: { ...s.url, openError: failed } } })
+  if (parts[0] == "openRespond") {
+    elicitationHandler.respond(s.request.key, "accept", null)
+  }
+  return "done"
+}
+
+function panePressed(modal: panes.Modal, key: keys.Key, facts: useComposerState.Facts, termRows: int): panes.Pressed {
+  if (modal.kind != "elicitation") {
+    return { modal, act: "none", text: "" }
+  }
+  const r = press(modal.elicitation, key, facts.now, termRows)
+  const s = r.state
+  return { modal: s == null ? null : { kind: "elicitation", elicitation: s }, act: r.act, text: r.text }
+}

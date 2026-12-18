@@ -983,3 +983,5 @@ src/screen/concourse/workerTranscriptFold.ts -> mercury/screen/concourse/Session
 src/screen/concourse/screen/stage.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded: paint, paintCompact and withModals)
 src/screen/frame-rate/fpsTracker.ts -> mercury/screen/frame-rate/fpsTracker.qk
 src/screen/frame-rate/fpsMetrics.tsx -> mercury/screen/frame-rate/fpsTracker.qk (folded: no React context; the renderer records each frame and the cost save reads it)
+src/screen/mcp/elicitation-dialog/form.tsx -> mercury/screen/mcp/elicitation-dialog/elicitationForm.qk
+src/screen/mcp/ElicitationDialog.tsx -> mercury/screen/mcp/ElicitationDialog.qk (the elicitation modal opens on the window's tick when nothing covers the input; a URL that fails to open says so without the system's reason)
