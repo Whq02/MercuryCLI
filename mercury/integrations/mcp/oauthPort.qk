@@ -1,0 +1,38 @@
+const FALLBACK_PORT = 3118
+const MAX_RANDOM_ATTEMPTS = 100
+
+function buildRedirectUri(port: int): string {
+  return `http://localhost:${port}/callback`
+}
+
+function isPortAvailable(port: int): bool uses network {
+  try {
+    network.close(network.listen("127.0.0.1", port))
+    return true
+  } catch (e: network.Taken | network.Untrusted) {
+    return false
+  }
+}
+
+function findAvailablePort(): int uses files, shell, network, random fails mcpOAuthSdk.AuthFailed {
+  const override = flagRegistry.flagEnv("MERCURY_MCP_OAUTH_CALLBACK_PORT")
+  if (override != null) {
+    const parsed = parseInt(override)
+    if (parsed != null && parsed > 0) {
+      return parsed
+    }
+  }
+  const min = files.system() == "windows" ? 39152 : 49152
+  const size = (files.system() == "windows" ? 49151 : 65535) - min + 1
+  for (let attempt = 0; attempt < MAX_RANDOM_ATTEMPTS; attempt += 1) {
+    const pick = random.bytes(4)
+    const candidate = min + (pick[0] * 16777216 + pick[1] * 65536 + pick[2] * 256 + pick[3]) % size
+    if (isPortAvailable(candidate)) {
+      return candidate
+    }
+  }
+  if (isPortAvailable(FALLBACK_PORT)) {
+    return FALLBACK_PORT
+  }
+  fail mcpOAuthSdk.AuthFailed { message: "No available ports found for OAuth redirect" }
+}
