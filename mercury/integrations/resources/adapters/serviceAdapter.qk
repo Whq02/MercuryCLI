@@ -1,5 +1,94 @@
-const ADAPTER: resourceContracts.ResourceAdapter = { kind: "service", describe: prompts.RESOURCE_SERVICE_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "service", describe: prompts.RESOURCE_SERVICE_DESCRIBE, resolve: (ref, _ctx) => resolveService(ref) }
 
-function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
-  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for the service registry of tools/engines/project-services` }
+function serviceNamed(name: string): bool {
+  if (name == "" || name.length > 64) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    const alnum = (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
+    if (i == 0 ? !alnum : !(alnum || c == 95 || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function live(state: string): bool {
+  return state == "ready" || state == "running" || state == "starting"
+}
+
+function resolveService(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell, clock {
+  if (!serviceContracts.servicesEnabled()) {
+    return resourceContracts.missing("unavailable", prompts.RESOURCE_SERVICES_DISABLED)
+  }
+  const cwd = processState.getOriginalCwd()
+  if (ref.id == "") {
+    const listed = serviceManager.reconcileAllStrict(cwd)
+    if (!listed.ok) {
+      return resourceContracts.missing("unavailable", listed.error)
+    }
+    let liveCount = 0
+    let children: resourceContracts.ResourceChild[] = []
+    for (const r of listed.records) {
+      if (live(r.state)) {
+        liveCount += 1
+      }
+      const pid = r.pid
+      children.push({ ref: resourceContracts.formatRef("service", r.spec.name), title: r.spec.name, summary: `${r.state}${pid != null && pid != 0 ? ` (pid ${pid})` : ""}` })
+    }
+    const unreadable = listed.unreadable
+    let resource: resourceContracts.Resource = { ref: "mercury://service", kind: "service", title: prompts.RESOURCE_SERVICES_TITLE, summary: prompts.resourceServicesSummary(listed.records.length, liveCount, unreadable.length), mutable: true, children }
+    if (unreadable.length > 0) {
+      resource.text = unreadable.map(u => prompts.resourceServiceNotRead(u.name, u.error)).join("\n")
+    }
+    return resourceContracts.found(resource)
+  }
+  if (!serviceNamed(ref.id)) {
+    return resourceContracts.missing("absent", prompts.resourceNoService(ref.id))
+  }
+  const loaded = serviceManager.reconcileRecordStrict(cwd, ref.id)
+  if (!loaded.ok) {
+    return resourceContracts.missing("unavailable", loaded.error)
+  }
+  const record = loaded.record
+  if (record == null) {
+    return resourceContracts.missing("absent", prompts.resourceNoService(ref.id))
+  }
+  if (ref.selectors.child == "logs") {
+    const cursor = ref.selectors.cursor
+    let options: serviceManager.LogOptions = { limitLines: ref.selectors.limit ?? 100, tail: cursor == null }
+    if (cursor != null) {
+      options.cursor = cursor
+    }
+    const q = ref.selectors.q
+    if (q != null) {
+      options.filterRegex = q
+    }
+    const logs = serviceManager.readLogs(cwd, ref.id, options)
+    if (logs.error != "") {
+      return resourceContracts.missing("busy", logs.error)
+    }
+    return resourceContracts.found({ ref: `${ref.canonical}?child=logs`, kind: "service", title: `${record.spec.name} logs`, summary: `${logs.totalBytes} bytes \u{b7} cursor ${logs.nextCursor}${logs.eof ? " (end)" : ""}`, mutable: false, text: logs.lines.join("\n"), page: { cursor: logs.nextCursor, hasMore: !logs.eof, total: null } })
+  }
+  const pid = record.pid
+  const hasPid = pid != null && pid != 0
+  let lines = [`command: ${record.spec.command} ${record.spec.args.join(" ")}`, `state: ${record.state}`]
+  const lastExit = record.lastExitCode
+  if (lastExit != null) {
+    lines.push(`last exit: ${lastExit}`)
+  }
+  if (record.spec.readiness.length > 0) {
+    lines.push("readiness:")
+    for (const c of record.spec.readiness) {
+      lines.push(`  \u{b7} ${serviceContracts.describeCondition(c)}`)
+    }
+  }
+  lines.push(`log: ${record.logFile}`)
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("name", { kind: "string", string: record.spec.name })
+  structured.set("state", { kind: "string", string: record.state })
+  structured.set("pid", pid == null ? null : { kind: "int", int: pid })
+  structured.set("restartCount", { kind: "int", int: record.restartCount })
+  return resourceContracts.found({ ref: ref.canonical, kind: "service", title: `${record.spec.name} (${record.state})`, summary: `${record.state}${hasPid ? ` \u{b7} pid ${pid}` : ""} \u{b7} ${record.spec.lifecycle} lifecycle \u{b7} ${record.restartCount} restart(s)`, version: `u${record.updatedAt}`, mutable: true, text: lines.join("\n"), children: [{ ref: `${ref.canonical}?child=logs`, title: "logs", summary: prompts.RESOURCE_SERVICE_LOGS_CHILD }, { ref: resourceContracts.formatRef("execution", `service:${record.spec.name}`), title: "execution", summary: prompts.RESOURCE_SERVICE_EXECUTION_CHILD }], structured: { kind: "map", map: structured } })
 }

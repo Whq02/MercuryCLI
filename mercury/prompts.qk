@@ -3059,3 +3059,17 @@ const INSPECT_SCHEMA = "{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\
 function inspectNotARef(start: string): string { return `ref must start with mercury:// (got '${start}')` }
 
 function inspectPage(cursor: int, total: string, more: string): string { return `[page: cursor ${cursor}${total}${more}]` }
+
+const RESOURCE_SERVICES_DISABLED = "project services are disabled (MERCURY_SERVICES=0)"
+
+const RESOURCE_SERVICES_TITLE = "project services"
+
+function resourceServicesSummary(count: int, live: int, unread: int): string { return `${count} service(s) \u{b7} ${live} live${unread > 0 ? ` \u{b7} ${unread} not read` : ""}` }
+
+function resourceServiceNotRead(name: string, error: string): string { return `not read: ${name} (${error})` }
+
+function resourceNoService(id: string): string { return `no service '${id}' in this project` }
+
+const RESOURCE_SERVICE_LOGS_CHILD = "ordered cursored log view"
+
+const RESOURCE_SERVICE_EXECUTION_CHILD = "the canonical execution record (lifecycle, generation)"
