@@ -1,6 +1,7 @@
+const SCRATCHPAD_SEGMENT = "scratchpad"
 const OWNERS_SEGMENT = "scratchpad-owners"
 
-type ScratchpadOwner = { home: string, dir: string, pid: int }
+type ScratchpadOwner = { home: string, dir: string, pid: int, procStart?: string }
 
 let ownerRecordedFor = ""
 
@@ -46,7 +47,8 @@ function makeFolders(path: string) uses files {
 
 function writeOwnerRecord(scratchpadDir: string) uses files, shell {
   makeFolders(scratchpadOwnersDir())
-  const owner: ScratchpadOwner = { home: settings.home() ?? "", dir: scratchpadDir, pid: shell.self() }
+  const procStart = ownerWatch.getProcessStartInstant(shell.self()) ?? ""
+  const owner: ScratchpadOwner = procStart == "" ? { home: settings.home() ?? "", dir: scratchpadDir, pid: shell.self() } : { home: settings.home() ?? "", dir: scratchpadDir, pid: shell.self(), procStart }
   try {
     files.write(scratchpadOwnerRecord(scratchpadDir), json.stringify(owner))
   } catch (e: NotFound | Denied) {
@@ -62,6 +64,64 @@ function ensureScratchpadDir(agentId: string | null): string uses files, shell, 
     writeOwnerRecord(session)
   }
   return dir
+}
+
+function scratchpadSegments(dir: string): string[] | null uses files, shell {
+  const root = mercuryTempDir.getMercuryTempDir()
+  const sep = files.system() == "windows" ? "\\" : "/"
+  if (!dir.startsWith(`${root}${sep}`)) {
+    return null
+  }
+  const parts = dir.slice(root.length + 1).split(sep)
+  if (parts.length != 3 || parts[2] != SCRATCHPAD_SEGMENT || parts[0] == OWNERS_SEGMENT || parts.some(part => part == "" || part == "." || part == "..")) {
+    return null
+  }
+  return [parts[0], parts[1]]
+}
+
+function hasSessionScratchpadPath(dir: string): bool uses files, shell {
+  return scratchpadSegments(dir) != null
+}
+
+function isSessionScratchpad(dir: string): bool uses files, shell {
+  const segments = scratchpadSegments(dir)
+  if (segments == null) {
+    return false
+  }
+  const real = files.realpath(dir) catch {
+    return false
+  }
+  const base = files.realpath(mercuryTempDir.getMercuryTempDir()) catch {
+    return false
+  }
+  const expected = filesystem.joinWithSep(filesystem.joinWithSep(filesystem.joinWithSep(base, segments[0]), segments[1]), SCRATCHPAD_SEGMENT)
+  return files.system() == "windows" || files.system() == "macos" ? real.toLowerCase() == expected.toLowerCase() : real == expected
+}
+
+function removeEmptyDirectory(dir: string) uses files {
+  files.remove(dir) catch { }
+}
+
+function removeEmptyAncestors(scratchpadDir: string) uses files, shell {
+  if (!hasSessionScratchpadPath(scratchpadDir)) {
+    return
+  }
+  const style = filesPath.style()
+  const sessionDir = paths.dirname(style, scratchpadDir)
+  removeEmptyDirectory(sessionDir)
+  removeEmptyDirectory(paths.dirname(style, sessionDir))
+}
+
+function forgetSweptScratchpad(dir: string) uses files, shell {
+  if (recorded() == dir) {
+    noteRecorded("")
+  }
+  files.remove(scratchpadOwnerRecord(dir)) catch {
+    files.NotFound => {}
+    _ => return
+  }
+  removeEmptyDirectory(scratchpadOwnersDir())
+  removeEmptyAncestors(dir)
 }
 
 type ScratchpadSweep = { swept: bool, dir: string, refusal: string }

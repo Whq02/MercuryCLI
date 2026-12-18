@@ -1,0 +1,163 @@
+const SCRATCHPAD_WALK_ENTRIES = 20000
+
+type OwnerCensus = { owners: scratchpad.ScratchpadOwner[], stale: string[] }
+
+type ScratchpadCensus = { idle: string[], staleOwnerRecords: string[] }
+
+type ScratchpadFootprint = { bytes: int, entries: int, newestMs: int, whole: bool }
+
+type ScratchpadSweepReceipt = { swept: string[], kept: string[] }
+
+function recordedOwners(includeStale: bool): OwnerCensus uses files, shell {
+  const home = settings.home() ?? ""
+  const ownersDir = scratchpad.scratchpadOwnersDir()
+  let owners: scratchpad.ScratchpadOwner[] = []
+  let stale: string[] = []
+  const names = files.list(ownersDir) catch {
+    return { owners, stale }
+  }
+  for (const entry of names) {
+    const path = filesystem.joinWithSep(ownersDir, entry.name)
+    const text = files.read(path) catch {
+      continue
+    }
+    const record = json.parse<scratchpad.ScratchpadOwner>(text) catch {
+      continue
+    }
+    if (!includeStale && record.home != home) {
+      continue
+    }
+    if (!scratchpad.hasSessionScratchpadPath(record.dir) || scratchpad.scratchpadOwnerRecord(record.dir) != path) {
+      continue
+    }
+    files.lstat(record.dir) catch {
+      if (includeStale) {
+        stale.push(path)
+      }
+      continue
+    }
+    if (record.home == home && scratchpad.isSessionScratchpad(record.dir)) {
+      owners.push(record.procStart == null ? { home, dir: record.dir, pid: record.pid } : { home, dir: record.dir, pid: record.pid, procStart: record.procStart ?? "" })
+    }
+  }
+  return { owners, stale }
+}
+
+function workerOwners(): scratchpad.ScratchpadOwner[] uses files, shell {
+  const snapshot = concourseStore.readSessionWorkersSnapshot()
+  if (snapshot.state != "known") {
+    return []
+  }
+  const home = settings.home() ?? ""
+  let owners: scratchpad.ScratchpadOwner[] = []
+  for (const worker of snapshot.workers.values()) {
+    const dir = filesystem.scratchpadDirFor(worker.worktreePath ?? worker.workspaceId, worker.sessionId)
+    if (!scratchpad.isSessionScratchpad(dir)) {
+      continue
+    }
+    const procStart = worker.procStart
+    owners.push(procStart == null ? { home, dir, pid: worker.pid ?? 0 } : { home, dir, pid: worker.pid ?? 0, procStart })
+  }
+  return owners
+}
+
+function readScratchpadCensus(includeStale: bool): ScratchpadCensus uses files, shell {
+  const recorded = recordedOwners(includeStale)
+  const owners = [...recorded.owners, ...workerOwners()]
+  if (owners.length == 0) {
+    return { idle: [], staleOwnerRecords: recorded.stale }
+  }
+  let held: string[] = []
+  for (const owner of owners) {
+    if (owner.pid <= 1) {
+      continue
+    }
+    const token = ownerWatch.getProcessStartToken(owner.pid)
+    const gone = token == "" || (token != null && processSweep.tokenBinding(owner.procStart ?? null, token) == "stranger")
+    if (!gone && !held.includes(owner.dir)) {
+      held.push(owner.dir)
+    }
+  }
+  let idle: string[] = []
+  for (const owner of owners) {
+    if (!held.includes(owner.dir) && !idle.includes(owner.dir)) {
+      idle.push(owner.dir)
+    }
+  }
+  return { idle, staleOwnerRecords: recorded.stale }
+}
+
+function idleScratchpads(): string[] uses files, shell {
+  return readScratchpadCensus(false).idle
+}
+
+function forgetStaleOwnerRecords(records: string[]) uses files, shell {
+  for (const path of records) {
+    files.remove(path) catch { }
+  }
+  files.remove(scratchpad.scratchpadOwnersDir()) catch { }
+}
+
+function scratchpadFootprint(dir: string, entryBudget: int, stopAt: (seen: ScratchpadFootprint) => bool): ScratchpadFootprint uses files {
+  let seen: ScratchpadFootprint = { bytes: 0, entries: 0, newestMs: 0, whole: false }
+  const top = files.lstat(dir) catch {
+    return seen
+  }
+  if (top.kind != "folder") {
+    return seen
+  }
+  seen.newestMs = top.modified / 1000000
+  let pending = [dir]
+  while (pending.length > 0) {
+    const folder = pending[pending.length - 1]
+    pending = pending.slice(0, pending.length - 1)
+    const entries = files.list(folder) catch {
+      return seen
+    }
+    for (const entry of entries) {
+      if (seen.entries >= entryBudget || stopAt(seen)) {
+        return seen
+      }
+      const path = `${folder}/${entry.name}`
+      const info = files.lstat(path) catch {
+        return seen
+      }
+      seen.entries += 1
+      seen.newestMs = max(seen.newestMs, info.modified / 1000000)
+      if (info.kind == "folder") {
+        pending.push(path)
+      } else {
+        seen.bytes += info.size
+      }
+    }
+  }
+  seen.whole = !stopAt(seen)
+  return seen
+}
+
+function removeIdleScratchpad(dir: string): bool uses files, shell {
+  if (!scratchpad.isSessionScratchpad(dir)) {
+    return false
+  }
+  scratchpad.removeTree(dir)
+  files.lstat(dir) catch {
+    scratchpad.forgetSweptScratchpad(dir)
+    return true
+  }
+  return false
+}
+
+function sweepIdleScratchpads(): ScratchpadSweepReceipt uses files, shell {
+  const census = readScratchpadCensus(true)
+  let swept: string[] = []
+  let kept: string[] = []
+  for (const dir of census.idle) {
+    if (removeIdleScratchpad(dir)) {
+      swept.push(dir)
+    } else {
+      kept.push(dir)
+    }
+  }
+  forgetStaleOwnerRecords(census.staleOwnerRecords)
+  return { swept, kept }
+}
