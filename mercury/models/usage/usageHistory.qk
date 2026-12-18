@@ -214,7 +214,7 @@ function transcriptFiles(root: string, mut warnings: string[]): TranscriptFile[]
   return found.sorted((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
 }
 
-function pricingKey(rows: UsageHour[]): string uses files, shell, clock, secrets {
+function pricingKey(rows: UsageHour[]): string uses files, shell, screen, clock, random, secrets {
   let models: string[] = []
   for (const row of rows) {
     if (!models.includes(row.model)) {
@@ -229,7 +229,7 @@ function pricingKey(rows: UsageHour[]): string uses files, shell, clock, secrets
   return hash.sha256Hex(json.stringify([requestHeaders.VERSION, REVISION, rates]))
 }
 
-function scanFile(file: TranscriptFile): CachedFile uses files, shell, clock, secrets {
+function scanFile(file: TranscriptFile): CachedFile uses files, shell, screen, clock, random, secrets {
   const head = historyParts.historyHead(file.path)
   const text = historyParts.historyRange(head, 0, head.before + head.end - head.start)
   let byUuid: Map<string, ResponseRow> = new Map()
@@ -291,7 +291,7 @@ function scanFile(file: TranscriptFile): CachedFile uses files, shell, clock, se
   return { signature: "", pricing: pricingKey(ordered), rows: ordered, skipped }
 }
 
-function readUsageHistory(days: int | null, project: string | null): UsageHistoryReport uses files, shell, clock, secrets {
+function readUsageHistory(days: int | null, project: string | null): UsageHistoryReport uses files, shell, screen, clock, random, secrets {
   const now = clock.now()
   const since = days == null ? 0 : (now / DAY_MS) * DAY_MS - (days - 1) * DAY_MS
   let warnings: string[] = []

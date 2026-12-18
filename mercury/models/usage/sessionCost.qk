@@ -5,7 +5,7 @@ type LedgerBasis = "wire-stated" | "same-attempt" | "recorded" | "floor" | "fami
 
 type Grouped = { inputTokens: int, outputTokens: int, cacheReadInputTokens: int, cacheCreationInputTokens: int, webSearchRequests: int, costUSD: float, unpricedTurns: int }
 
-function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: string, basis: LedgerBasis | null, credential: string | null, workload: string | null): float uses files, shell, clock, secrets fails modelCost.NotYet | modelOverrides.NotYet {
+function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: string, basis: LedgerBasis | null, credential: string | null, workload: string | null): float uses files, shell, screen, clock, random, secrets fails modelCost.NotYet | modelOverrides.NotYet {
   const costInvalid = !modelCost.finite(cost) || cost < 0.0 || !modelCost.finite(processState.getTotalCostUSD() + cost)
   const recordedCost = costInvalid ? 0.0 : cost
   const inputTokens = modelCost.usageCount(usage.input_tokens)
@@ -51,7 +51,7 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
   return recordedCost
 }
 
-function pricingModel(requested: string, served: string | null): string uses files, shell, clock, secrets {
+function pricingModel(requested: string, served: string | null): string uses files, shell, screen, clock, random, secrets {
   if (served == null || served == "" || factsCapabilities.getCanonicalName(served) == factsCapabilities.getCanonicalName(requested)) {
     return requested
   }
@@ -59,7 +59,7 @@ function pricingModel(requested: string, served: string | null): string uses fil
   return basis.ok && basis.value == "recorded" ? served : requested
 }
 
-function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null) uses files, shell, clock, secrets {
+function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null) uses files, shell, screen, clock, random, secrets {
   const told = reply.usage
   const reads = max(told.cached, 0)
   const writes = max(told.written, 0)
@@ -293,7 +293,7 @@ function withDerivedLimits(usage: Map<string, processState.ModelUsage>): Map<str
   return out
 }
 
-function restoreCostStateForSession(sessionId: string, transcriptPath: string | null): bool uses files, shell, clock, secrets {
+function restoreCostStateForSession(sessionId: string, transcriptPath: string | null): bool uses files, shell, screen, clock, random, secrets {
   const config = configProjectConfig.getCurrentProjectConfig()
   const stored = entryCodec.str(config.get("lastSessionId")) == sessionId
   let path = transcriptPath
