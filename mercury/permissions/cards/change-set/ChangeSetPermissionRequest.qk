@@ -1,0 +1,129 @@
+type ChangeFile = { path: string, hunks: diff.StructuredPatchHunk[], omittedHunks: int }
+
+type ChangeSetFacts = { state: "plan" | "refusal" | "missing", planId: string, digest: string, totalHunks: int, files: ChangeFile[], noChange: string[], refusal: string }
+
+type BoundedFile = { file: ChangeFile, hunks: diff.StructuredPatchHunk[], cutLines: int }
+
+function displayPath(cwd: string, abs: string): string uses files {
+  const rel = paths.relative(filesPath.style(), cwd, abs) ?? abs
+  return rel.startsWith("..") ? abs : rel
+}
+
+function displayContext(seat: string, cwd: string): changeSetPlan.PlanContext {
+  return {
+    ownerKey: seat,
+    cwd,
+    hunkRead: null,
+    exactEdit: (target, edit) => {
+      const outcome = exactMatch.matchExactEdit(target.content, { old_string: edit.old_string, new_string: edit.new_string, replace_all: edit.replace_all == true }, "", null)
+      return { ok: outcome.ok, actual: outcome.actual, replacement: outcome.replacement, message: outcome.message }
+    },
+    readEvidence: _target => ({ ok: true, message: "" }),
+    scopeCheck: null,
+    lastRead: null,
+    seenLinesCheck: null
+  }
+}
+
+function planned(plan: changeSetContracts.ChangeSetPlan, cwd: string): ChangeSetFacts uses files {
+  let files: ChangeFile[] = []
+  for (const target of plan.targets) {
+    if (target.changed) {
+      files.push({ path: displayPath(cwd, target.canonicalPath), hunks: target.diff.hunks, omittedHunks: target.diff.omittedHunks })
+    }
+  }
+  return { state: "plan", planId: plan.id, digest: plan.digest, totalHunks: plan.totalHunks, files, noChange: plan.noChangePaths.map(path => displayPath(cwd, path)), refusal: "" }
+}
+
+function previewOf(given: json.Value, seat: string): ChangeSetFacts uses files, shell, clock, screen, random {
+  const missing: ChangeSetFacts = { state: "missing", planId: wirecore.text(given, "plan_id"), digest: "", totalHunks: 0, files: [], noChange: [], refusal: "" }
+  const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
+    return missing
+  }
+  const cwd = filesCwd.getCwd(seat)
+  const changes = input.changes ?? []
+  if (changes.length > 0) {
+    const result = changeSetPlan.planChangeSet(changes, displayContext(seat, cwd), clock.now())
+    const plan = result.plan
+    const refusal = result.refusal
+    if (result.ok && plan != null) {
+      return planned(plan, cwd)
+    }
+    return { ...missing, state: "refusal", refusal: refusal == null ? "" : changeSetPlan.formatChangeSetRefusal(refusal) }
+  }
+  const id = input.plan_id ?? ""
+  const stored = id == "" ? null : changeSetStore.getChangeSetPlan(seat, id)
+  return stored == null ? missing : planned(stored, cwd)
+}
+
+function changeSetCard(given: json.Value, seat: string): PermissionRequest.CardFacts uses files, shell, clock, screen, random {
+  const choices: PermissionRequest.CardChoice[] = [
+    { value: "yes", label: "Yes", outcome: "allow", rules: [], feedback: "accept" },
+    { value: "no", label: "No", outcome: "deny", rules: [], feedback: "reject" }
+  ]
+  return { title: "Apply change set", body: "", after: "", started: "", lines: [], lead: "", description: "", question: PermissionPrompt.QUESTION, prompt: true, choices, changeSet: previewOf(given, seat) }
+}
+
+function plural(n: int, word: string): string {
+  return `${word}${n == 1 ? "" : "s"}`
+}
+
+function bound(facts: ChangeSetFacts, budget: int, innerWidth: int, expanded: bool): [BoundedFile[], int] {
+  if (expanded) {
+    return [facts.files.map(file => ({ file, hunks: file.hunks, cutLines: 0 })), 0]
+  }
+  let shown: BoundedFile[] = []
+  let left = budget
+  let hiddenFiles = 0
+  for (const file of facts.files) {
+    if (left <= 1) {
+      hiddenFiles += 1
+      continue
+    }
+    left -= 1
+    const paintWidth = consentBodyBudget.diffPaintWidth(innerWidth, file.hunks)
+    const projection = consentBodyBudget.boundHunks(file.hunks, paintWidth, left)
+    shown.push({ file, hunks: projection.hunks, cutLines: projection.hiddenLines })
+    left = projection.hiddenLines > 0 ? 0 : left - consentBodyBudget.totalHunkRows(projection.hunks, paintWidth)
+  }
+  return [shown, hiddenFiles]
+}
+
+function body(facts: ChangeSetFacts, columns: int, termRows: int, expanded: bool): string[] {
+  const theme = useMercuryTokens.theme()
+  const room = max(1, PermissionDialog.contentWidth(columns) - 4)
+  const innerWidth = max(20, consentBodyBudget.consentContentWidth(columns) - 4)
+  let rows: string[] = []
+  if (facts.state == "plan") {
+    const count = facts.files.length
+    rows = rows.concat(wrap.lines(`Apply this change set to ${style.paint(`${count}`, { ...style.plain(), bold: true })} ${plural(count, "file")} (${facts.totalHunks} ${plural(facts.totalHunks, "hunk")})? One decision covers every file \u{2014} any denial writes nothing.`, room))
+    rows = rows.concat(wrap.lines(ThemedText.dimColor(`plan ${facts.planId} \u{b7} digest ${facts.digest.slice(0, 12)}`), room))
+    const bounded = bound(facts, consentBodyBudget.consentBodyBudget(termRows), innerWidth, expanded)
+    for (const shown of bounded[0]) {
+      rows.push("")
+      rows = rows.concat(wrap.lines(style.paint(shown.file.path, { ...style.plain(), bold: true }), room))
+      rows = rows.concat(StructuredDiffList.StructuredDiffList(theme, shown.hunks, false, innerWidth))
+      if (shown.cutLines > 0) {
+        rows = rows.concat(wrap.lines(ThemedText.dimColor(`\u{2026} +${shown.cutLines} more ${plural(shown.cutLines, "line")} in this file \u{b7} ctrl+f expands (the apply covers them exactly)`), room))
+      }
+      if (shown.file.omittedHunks > 0) {
+        rows = rows.concat(wrap.lines(ThemedText.dimColor(`\u{2026} +${shown.file.omittedHunks} ${plural(shown.file.omittedHunks, "hunk")} not shown (bounded preview \u{2014} the apply covers them exactly)`), room))
+      }
+    }
+    if (bounded[1] > 0) {
+      rows = rows.concat(wrap.lines(ThemedText.dimColor(`\u{2026} +${bounded[1]} more ${plural(bounded[1], "file")} not shown \u{b7} ctrl+f expands the whole set (one decision still covers every file)`), room))
+    }
+    if (expanded) {
+      rows.push(ThemedText.dimColor("ctrl+f collapses the preview"))
+    }
+    if (facts.noChange.length > 0) {
+      rows = rows.concat(wrap.lines(color.paint(`already satisfied (will not be written): ${facts.noChange.join(", ")}`, mercuryPalette.FAINT), room))
+    }
+  } else if (facts.state == "refusal") {
+    rows = rows.concat(wrap.lines("This change set will refuse at preflight \u{2014} nothing will be written:", room))
+    rows = rows.concat(wrap.lines(color.paint(facts.refusal, mercuryPalette.FAINT), room))
+  } else {
+    rows = rows.concat(wrap.lines(`Apply change set ${facts.planId} \u{2014} the plan is not previewable here (absent or expired); the call will refuse honestly if it cannot apply.`, room))
+  }
+  return ["", ...rows.map(row => row == "" ? "" : `  ${row}`), ""]
+}

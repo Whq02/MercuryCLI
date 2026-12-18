@@ -76,6 +76,8 @@ function oneLineCommandDisplay(command: string): string {
 
 function renderToolUseMessage(name: string, input: json.Value, verbose: bool): string | null {
   switch (name) {
+    case "ApolloReview":
+      return null
     case "Bash": {
       const command = wrap.plain(field(input, "command"))
       return verbose ? command : oneLineCommandDisplay(command)
@@ -183,7 +185,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Unity", "Godot", "Blender", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval":
+    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "ApolloReview", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Unity", "Godot", "Blender", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval":
       return true
   }
   return false
@@ -249,6 +251,8 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return output == null ? [] : toolViewsEval.renderToolResultMessage(tok, output, verbose, width)
     case "AskUserQuestion":
       return toolViewsAskUserQuestion.renderToolResultMessage(output, width)
+    case "ApolloReview":
+      return toolViewsApolloReview.renderToolResultMessage(tok, output, width)
     case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
       return toolViewsSmall.renderToolResultMessage(tok, theme, name, output, verbose, width)
   }
@@ -267,6 +271,8 @@ function renderToolUseRejectedMessage(name: string, input: json.Value, verbose: 
       return [ThemedText.dimColor("Structural edit not applied (declined)")]
     case "AskUserQuestion":
       return toolViewsAskUserQuestion.renderToolUseRejectedMessage()
+    case "ApolloReview":
+      return toolViewsApolloReview.renderToolUseRejectedMessage()
   }
   return null
 }

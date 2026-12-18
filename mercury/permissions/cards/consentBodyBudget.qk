@@ -114,3 +114,16 @@ function boundHunks(hunks: diff.StructuredPatchHunk[], paintWidth: int, budgetRo
   }
   return { hunks: kept, hiddenLines: 0, cut: false }
 }
+
+function totalHunkRows(hunks: diff.StructuredPatchHunk[], paintWidth: int): int {
+  let rows = 0
+  for (let i = 0; i < hunks.length; i += 1) {
+    if (i > 0) {
+      rows += 1
+    }
+    for (const raw of hunks[i].lines) {
+      rows += paintedRows(splitHunkLine(raw)[1], paintWidth)
+    }
+  }
+  return rows
+}

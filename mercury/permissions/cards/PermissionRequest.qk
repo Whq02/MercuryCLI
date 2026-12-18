@@ -15,9 +15,9 @@ type Ask = {
   card?: CardFacts
 }
 
-type CardChoice = { value: string, label: string, outcome: "allow" | "deny", rules: permissions.PermissionUpdate[], feedback: "" | "accept" | "reject" }
+type CardChoice = { value: string, label: string, outcome: "allow" | "deny", rules: permissions.PermissionUpdate[], feedback: "" | "accept" | "reject", placeholder?: string, input?: json.Value, noteKey?: string }
 
-type CardFacts = { title: string, body: string, after: string, started: string, lines: string[], lead: string, description: string, question: string, prompt: bool, choices: CardChoice[] }
+type CardFacts = { title: string, body: string, after: string, started: string, lines: string[], lead: string, description: string, question: string, prompt: bool, choices: CardChoice[], apollo?: ApolloReviewPermissionRequest.ApolloFacts, changeSet?: ChangeSetPermissionRequest.ChangeSetFacts }
 
 type ShellFacts = { suggestions: permissions.PermissionUpdate[], suggestLabel: string, reasonType: string, warning: string }
 
@@ -112,7 +112,7 @@ function options(s: State): PermissionPrompt.Option[] {
   }
   const card = ask.card
   if (card != null) {
-    return card.choices.map(choice => ({ value: choice.value, label: choice.label, feedback: choice.feedback }))
+    return card.choices.map(choice => ({ value: choice.value, label: choice.label, feedback: choice.feedback, placeholder: choice.placeholder }))
   }
   const facts = ask.shell
   let list: PermissionPrompt.Option[] = [{ value: "yes", label: "Yes", feedback: "accept" }]
@@ -152,7 +152,16 @@ function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
   const card = s.ask.card
   if (card != null && pressed.chosen != "") {
     const choice = card.choices.find(one => one.value == pressed.chosen)
-    return { state: next, answer: choice == null || choice.outcome == "deny" ? { outcome: "deny", feedback: pressed.feedback } : { outcome: "allow", feedback: pressed.feedback, rules: choice.rules } }
+    if (choice == null || choice.outcome == "deny") {
+      return { state: next, answer: { outcome: "deny", feedback: pressed.feedback } }
+    }
+    const typed = pressed.feedback.trim()
+    const noteKey = choice.noteKey
+    const chosenInput = choice.input
+    if (noteKey != null && chosenInput != null) {
+      return { state: next, answer: { outcome: "allow", feedback: "", rules: choice.rules, input: typed == "" ? chosenInput : withField(chosenInput, noteKey, { kind: "string", string: typed }) } }
+    }
+    return { state: next, answer: { outcome: "allow", feedback: chosenInput == null ? pressed.feedback : typed, rules: choice.rules, input: chosenInput } }
   }
   const facts = s.ask.shell
   switch (pressed.chosen) {
@@ -248,7 +257,11 @@ function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null,
     return []
   }
   const nothing: string[] = []
+  const apollo = card.apollo
+  const changeSet = card.changeSet
   const body = [
+    ...(apollo == null ? nothing : ApolloReviewPermissionRequest.body(apollo, columns, termRows, s.expanded)),
+    ...(changeSet == null ? nothing : ChangeSetPermissionRequest.body(changeSet, columns, termRows, s.expanded)),
     ...(card.body == "" ? nothing : ConsentBodyText(card.body, "", card.after, width, termRows, s.expanded)),
     ...(card.started == "" ? nothing : ConsentBodyText(card.started, "", "", width, termRows, s.expanded)),
     ...card.lines.flatMap(line => wrap.lines(line, width)),
@@ -268,8 +281,12 @@ function runsCode(toolName: string, command: string | null): bool {
   return command != null || RUNS_PROJECT_PROGRAMS.includes(toolName)
 }
 
-function cardFor(toolName: string, given: json.Value, description: string, command: string | null): CardFacts uses files, shell, clock {
+function cardFor(toolName: string, given: json.Value, description: string, command: string | null, seat: string): CardFacts uses files, shell, clock, screen, random {
   switch (toolName) {
+    case "ApolloReview":
+      return ApolloReviewPermissionRequest.apolloCard(given)
+    case "ChangeSet":
+      return ChangeSetPermissionRequest.changeSetCard(given, seat)
     case "WebFetch":
       return WebFetchPermissionRequest.webFetchCard(given)
     case "Skill":
@@ -279,6 +296,17 @@ function cardFor(toolName: string, given: json.Value, description: string, comma
     default:
       return fallbackCard(toolName, given, description, command)
   }
+}
+
+function withField(value: json.Value, key: string, field: json.Value): json.Value {
+  let map: Map<string, json.Value> = new Map()
+  if (value != null && value.kind == "map") {
+    for (const [name, item] of value.map) {
+      map.set(name, item)
+    }
+  }
+  map.set(key, field)
+  return { kind: "map", map }
 }
 
 function describedFor(toolName: string, given: json.Value, fixed: string): string {

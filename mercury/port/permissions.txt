@@ -118,3 +118,5 @@ src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx -> mercury/permiss
 src/permissions/cards/skill/SkillPermissionRequest.tsx -> mercury/permissions/cards/skill/SkillPermissionRequest.qk (the skill's description is read from the skill list, where today's carries it on the ask)
 src/permissions/cards/git/GitPermissionRequest.tsx -> mercury/permissions/cards/git/GitPermissionRequest.qk
 src/permissions/rules/serviceInputHistory.ts -> mercury/permissions/rules/serviceInputHistory.qk (stateStatements is synchronous here, so serviceInputAsSent is serviceInputSoFar)
+src/permissions/cards/apollo-review/ApolloReviewPermissionRequest.tsx -> mercury/permissions/cards/apollo-review/ApolloReviewPermissionRequest.qk
+src/permissions/cards/change-set/ChangeSetPermissionRequest.tsx -> mercury/permissions/cards/change-set/ChangeSetPermissionRequest.qk (the preview is planned when the ask is made)
