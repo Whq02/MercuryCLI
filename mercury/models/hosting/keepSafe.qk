@@ -35,3 +35,121 @@ function bankUploadBudget(recipe: recipes.HostRecipe | null): int uses files, sh
   const preference = bankUploadPreference(recipe)
   return preference == null ? 0 : Math.ceil(recipe.weightsGb * 1000000000.0 / preference.bytesPerSecond * 3000.0) + 600000
 }
+
+type BankSource = { path: string, bytes: int, sums: Map<string, string>, text: string }
+
+function rememberBankUpload(recipe: recipes.HostRecipe, preference: UploadPreference | null) uses files, shell, clock, random fails hostStore.HostFailed {
+  let rows = preferences()
+  const key = hostVolumes.volumeModel(recipe)
+  if (preference != null) {
+    rows.set(key, preference)
+  } else {
+    rows.delete(key)
+  }
+  fileStore.publishAtomicSync(preferencesPath(), `${json.stringify(rows)}\n`, { mode: 384 }) catch {
+    fail hostStore.HostFailed { message: "The bank upload preference could not be written." }
+  }
+}
+
+function bankSource(recipe: recipes.HostRecipe, folder: string, stopped: () => bool): BankSource uses files, shell fails hostStore.HostFailed {
+  const state = hostBank.bankState(recipe, folder)
+  const statePath = state.path
+  if (!state.banked || statePath == null) {
+    fail hostStore.HostFailed { message: "Bank this model before keeping another copy." }
+  }
+  const path = files.realpath(statePath) catch {
+    fail hostStore.HostFailed { message: "Bank this model before keeping another copy." }
+  }
+  const style = filesPath.style()
+  const text = files.read(paths.join(style, path, "SHA256SUMS")) catch {
+    fail hostStore.HostFailed { message: `No SHA256SUMS in ${path} \u{b7} b banks the weights and seals one.` }
+  }
+  let sums = boxBank.parseBankSums(text) catch (e: boxBank.BadSums) {
+    fail hostStore.HostFailed { message: e.message }
+  }
+  let names: string[] = []
+  for (const file of sums.keys()) {
+    names.push(file)
+  }
+  for (const file of hostBank.bankFiles(recipe, path).files) {
+    if (!names.includes(file.path)) {
+      names.push(file.path)
+    }
+  }
+  for (const file of names) {
+    if (stopped()) {
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    let parent = path
+    for (const part of file.split("/")) {
+      parent = paths.join(style, parent, part)
+      const kind = files.lstat(parent).kind catch {
+        fail hostStore.HostFailed { message: `Not a regular bank file: ${file}` }
+      }
+      if (kind == "link") {
+        fail hostStore.HostFailed { message: `A bank transfer cannot follow a symbolic link: ${file}` }
+      }
+    }
+    const kind = files.lstat(parent).kind catch {
+      fail hostStore.HostFailed { message: `Not a regular bank file: ${file}` }
+    }
+    if (kind != "file") {
+      fail hostStore.HostFailed { message: `Not a regular bank file: ${file}` }
+    }
+    if (!sums.has(file)) {
+      const digest = files.digest(parent) catch {
+        fail hostStore.HostFailed { message: `Not a regular bank file: ${file}` }
+      }
+      sums.set(file, digest)
+    }
+  }
+  let bytes = 0
+  let lines: string[] = []
+  for (const file of sums.keys()) {
+    const stat = files.lstat(paths.join(style, path, file)) catch {
+      fail hostStore.HostFailed { message: `Not a regular bank file: ${file}` }
+    }
+    bytes += stat.size
+    lines.push(`${sums.get(file) ?? ""}  ${file}`)
+  }
+  return { path, bytes, sums, text: `${lines.join("\n")}\n` }
+}
+
+function rateWords(recipe: recipes.HostRecipe, sent: int, elapsedMs: int): string uses files, shell {
+  const elapsed: float = elapsedMs
+  const seconds = elapsed / 1000.0
+  if (sent <= 0 || seconds <= 0.0) {
+    return bankUploadEstimate(recipe)
+  }
+  const moved: float = sent
+  const bps = moved / seconds
+  return `${spendSpelling.fixed(bps / 1000000.0, 1)} MB/s (${spendSpelling.fixed(bps * 8.0 / 1000000.0, 1)} Mbps)`
+}
+
+function uploadBankForRental(recipe: recipes.HostRecipe, vendor: string, target: hostSsh.SshTarget, progress: hostBank.BankProgress, chosen: string | null, stopped: () => bool): string | null uses files, shell, clock, random fails hostStore.HostFailed {
+  if (chosen == null && !["vast", "lambda", "hyperstack", "verda", "digitalocean"].includes(vendor)) {
+    return null
+  }
+  const preference = bankUploadPreference(recipe)
+  const folder = chosen ?? preference?.folder
+  if (folder == null) {
+    return null
+  }
+  const source = bankSource(recipe, folder, stopped)
+  hostBank.verifyBank(recipe, folder, progress, stopped)
+  const remote = `/workspace/mercury-host/${recipe.id}/bank-weights`
+  const at = clock.now()
+  progress(`uploading your bank to the rented machine \u{b7} ${hostBank.bytesWords(0)} of ${hostBank.bytesWords(source.bytes)}${bankUploadEstimate(recipe) != "" ? ` \u{b7} ${bankUploadEstimate(recipe)}` : ""} \u{b7} 0 min elapsed`)
+  let names: string[] = []
+  for (const file of source.sums.keys()) {
+    names.push(file)
+  }
+  const result = sshSend.sendFilesOverSsh(target, source.path, remote, names, max(43200000, bankUploadBudget(recipe)), { text: source.text, sums: source.sums }, (transferred: int, sent: int) => {
+    const rate = rateWords(recipe, sent, clock.now() - at)
+    progress(`uploading your bank to the rented machine \u{b7} ${hostBank.bytesWords(transferred)} of ${hostBank.bytesWords(source.bytes)}${rate != "" ? ` \u{b7} ${rate}` : ""} \u{b7} ${(clock.now() - at) / 60000} min elapsed`)
+  }, () => progress("verifying the uploaded bank on the rented machine"), (failed: string[]) => progress(`re-sending ${failed.length} bank ${failed.length == 1 ? "file" : "files"} whose checksum disagreed`), stopped)
+  if (result.sentBytes > 0) {
+    rememberBankUpload(recipe, { folder, bytesPerSecond: result.bytesPerSecond, source: "transfer", measuredAt: dates.iso(clock.now()) })
+  }
+  return remote
+}

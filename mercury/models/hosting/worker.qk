@@ -1,0 +1,597 @@
+const PAUSE_MS = 5000
+const RECONNECTS = 5
+const WATCH_POLL_MS = 5000
+const WATCH_WINDOW_MS = 43200000
+const BANK_UPLOAD_VENDORS = ["vast", "lambda", "hyperstack", "verda", "digitalocean"]
+const STEP_LINE = regex.compile("MERCURY_STEP (.+)", "")
+const KEY_REFUSED = regex.compile("Permission denied \\(publickey\\)", "i")
+const HEALTH = "curl -fsS --max-time 10 http://127.0.0.1:30000/health && curl -fsS --max-time 10 http://127.0.0.1:30000/v1/models"
+
+failure HostPodMissing { message: string }
+
+failure HostLinkLost { message: string, engineLog: string }
+
+type SessionRestoreOutcome = { state: "restored" | "skipped" | "failed", detail: string }
+
+type RentingRow = { state: "found" | "absent" | "failed", modelKey: string, detail: string }
+
+type JobCtx = { id: string, generation: string, initial: hostStore.HostRecord, pause: int, vendor: hostVendors.HostVendorId }
+
+type WatchedSource = { source: weightsSource.WeightsSource | null, skip: string }
+
+type WatchRun = { created: runpod.HostPod | null, publicKey: string, keyPath: string, wait: int, refused: string }
+
+type Serving = { api: hostVendors.HostVendor, recipe: recipes.HostRecipe, endpointBase: string, loadedWeights: string | null, port: int | null, target: hostSsh.SshTarget | null, deadline: int, key: string | null }
+
+type Answer = { ok: bool, why: string }
+
+let jobSecrets: Map<string, string[]> = new Map()
+let jobStops: Map<string, bool> = new Map()
+let jobsOver: Map<string, bool> = new Map()
+let jobTargets: Map<string, hostSsh.SshTarget> = new Map()
+let keyRefusals: Map<string, string> = new Map()
+
+door function addSecret(id: string, secret: string) {
+  if (secret == "") {
+    return
+  }
+  const held = jobSecrets.get(id) ?? []
+  if (!held.includes(secret)) {
+    jobSecrets.set(id, [...held, secret])
+  }
+}
+
+door function secretsOf(id: string): string[] {
+  return jobSecrets.get(id) ?? []
+}
+
+door function stopJob(id: string) {
+  jobStops.set(id, true)
+}
+
+door function jobStopped(id: string): bool {
+  return jobStops.get(id) ?? false
+}
+
+door function endJob(id: string) {
+  jobsOver.set(id, true)
+}
+
+door function jobOver(id: string): bool {
+  return jobsOver.get(id) ?? false
+}
+
+door function keepTarget(id: string, target: hostSsh.SshTarget) {
+  jobTargets.set(id, target)
+}
+
+door function targetOf(id: string): hostSsh.SshTarget | null {
+  return jobTargets.get(id)
+}
+
+door function noteKeyRefusal(id: string, words: string) {
+  keyRefusals.set(id, words)
+}
+
+door function keyRefusalOf(id: string): string | null {
+  return keyRefusals.get(id)
+}
+
+door function launchStopWatch(id: string, generation: string, pause: int) uses files, shell, clock {
+  jobs.kept(spawn stopWatch(id, generation, pause))
+}
+
+door function launchLogTail(ctx: JobCtx, cluster: bool, recipe: recipes.HostRecipe, pause: int) uses files, shell, clock, random {
+  jobs.kept(spawn remoteLogTail(ctx, cluster, recipe, pause))
+}
+
+function stopWatch(id: string, generation: string, pause: int) uses files, shell, clock {
+  while (!jobOver(id)) {
+    const current: hostStore.HostRecord | null = hostStore.readHostRecord(id) catch {
+      null
+    }
+    if (current == null || current.generation != generation || current.jobState == "stopped") {
+      stopJob(id)
+      return
+    }
+    clock.sleep(pause)
+  }
+}
+
+function clean(id: string, text: string): string {
+  let out = text
+  for (const secret of secretsOf(id)) {
+    out = out.split(secret).join("[redacted]")
+  }
+  return out
+}
+
+function plain(text: string): string {
+  return text.split("\n").join(" ").split("\t").join(" ").split(" ").filter(part => part != "").join(" ")
+}
+
+function noteStep(ctx: JobCtx, step: string) uses files, shell, clock, random {
+  const record: hostStore.HostRecord | null = hostStore.readHostRecord(ctx.id) catch {
+    null
+  }
+  if (record == null || record.generation != ctx.generation || record.jobState == "stopped") {
+    stopJob(ctx.id)
+    return
+  }
+  if (record.step == step || record.jobState == "ready" || record.jobState == "paused" || record.jobState == "failed") {
+    return
+  }
+  const at = clock.now()
+  hostStore.patchHostRecord(ctx.id, row => ({ ...row, step, advancedAt: at, steps: [...(row.steps ?? []), { step, at }] })) catch {
+  }
+}
+
+function mark(ctx: JobCtx, step: string) uses files, shell, clock, random fails hostStore.HostFailed {
+  noteStep(ctx, step)
+  if (jobStopped(ctx.id)) {
+    fail hostStore.HostFailed { message: hostRetry.STOPPED }
+  }
+}
+
+function log(ctx: JobCtx, text: string) uses files, shell, clock, random {
+  const path = ctx.initial.log
+  if (path != null && text != "") {
+    files.append(path, `${clean(ctx.id, text)}\n`) catch {
+    }
+  }
+  for (const m of regex.all(STEP_LINE, text)) {
+    const step = (regex.group(m, text, 1) ?? "").trim()
+    noteStep(ctx, step == "downloading weights" || step.startsWith("downloading weights \u{b7}") ? `downloading weights on the machine${step.slice(19)}` : step)
+  }
+}
+
+function patch(id: string, change: (record: hostStore.HostRecord) => hostStore.HostRecord): hostStore.HostRecord | null uses files, shell, clock, random {
+  const done: hostStore.HostRecord | null = hostStore.patchHostRecord(id, change) catch {
+    null
+  }
+  return done
+}
+
+function readOnlyOf(ctx: JobCtx, label: string, timeoutMs: int, deadline: int | null): hostRetry.HostReadOnly {
+  const base: hostRetry.HostReadOnly = { label, pauseMs: ctx.pause, timeoutMs, mark: step => noteStep(ctx, step), stopped: () => jobStopped(ctx.id) }
+  return deadline == null ? base : { ...base, deadline }
+}
+
+function huggingfaceKey(ctx: JobCtx): string | null uses files, shell, secrets {
+  const key = jobCredentials.hostHuggingfaceCredential({ id: ctx.initial.id, huggingfaceCredential: ctx.initial.huggingfaceCredential }) catch (e: hostStore.HostFailed) {
+    noteKeyRefusal(ctx.id, e.message)
+    return null
+  }
+  return key
+}
+
+function readRentingSessionRow(record: hostStore.HostRecord): RentingRow uses files, shell {
+  const sessionId = record.sessionId ?? ""
+  if (sessionId == "") {
+    return { state: "absent", modelKey: "", detail: "" }
+  }
+  const snapshot = concourseStore.readSessionWorkersSnapshot()
+  if (snapshot.state == "unavailable") {
+    return { state: "failed", modelKey: "", detail: "session list could not be read" }
+  }
+  for (const key of snapshot.workers.keys()) {
+    const entry = snapshot.workers.get(key)
+    if (entry != null && entry.sessionId == sessionId && entry.endedAt == null) {
+      return { state: "found", modelKey: entry.modelKey, detail: "" }
+    }
+  }
+  return { state: "absent", modelKey: "", detail: "" }
+}
+
+function rentingSessionModel(record: hostStore.HostRecord): string | null uses files, shell {
+  const row = readRentingSessionRow(record)
+  return row.state == "found" ? row.modelKey : null
+}
+
+function attemptSwitchRentingSession(record: hostStore.HostRecord, model: string): SessionRestoreOutcome uses files, shell, network, clock {
+  const sessionId = record.sessionId ?? ""
+  if (sessionId == "") {
+    return { state: "skipped", detail: "" }
+  }
+  const row = readRentingSessionRow(record)
+  if (row.state == "absent") {
+    return { state: "skipped", detail: "" }
+  }
+  if (row.state == "failed") {
+    return { state: "failed", detail: row.detail }
+  }
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", "sessionControl")
+  asked.set("action", "set-model")
+  asked.set("sessionId", sessionId)
+  asked.set("by", "llmhost")
+  asked.set("model", model)
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 30000 })
+  if (reply.ok) {
+    const outcome = protocol.text(reply.fields, "outcome")
+    return outcome == "applied" || outcome == "queued" ? { state: "restored", detail: "" } : { state: "skipped", detail: "" }
+  }
+  return { state: "failed", detail: reply.error.trim() != "" ? reply.error.trim() : reply.code != "" ? reply.code : "model switch rejected" }
+}
+
+function switchRentingSession(record: hostStore.HostRecord, model: string): bool uses files, shell, network, clock {
+  return attemptSwitchRentingSession(record, model).state == "restored"
+}
+
+function restoreRentingSessionOutcome(record: hostStore.HostRecord): SessionRestoreOutcome uses files, shell, network, clock {
+  const before = record.sessionModelBefore ?? ""
+  const now = record.sessionModel ?? ""
+  if ((record.sessionId ?? "") == "" || before == "" || now == "") {
+    return { state: "skipped", detail: "" }
+  }
+  const row = readRentingSessionRow(record)
+  if (row.state == "absent") {
+    return { state: "skipped", detail: "" }
+  }
+  if (row.state == "failed") {
+    return { state: "failed", detail: row.detail }
+  }
+  if (row.modelKey != now) {
+    return { state: "skipped", detail: "" }
+  }
+  return attemptSwitchRentingSession(record, before)
+}
+
+function inferredWeightsSource(record: hostStore.HostRecord, recipe: recipes.HostRecipe, vendor: hostVendors.HostVendorId): weightsSource.WeightsSource uses files, shell {
+  const volumeId = record.volumeId
+  if (volumeId != null) {
+    return { kind: "volume", volumeId }
+  }
+  const preference = vendor == "vast" || vendor == "lambda" ? keepSafe.bankUploadPreference(recipe) : null
+  return preference != null ? { kind: "bank", folder: preference.folder } : { kind: "huggingface" }
+}
+
+function watchedSourceFor(source: weightsSource.WeightsSource | null, hit: hostVendors.HostVendorId, managed: bool, volume: hostVolumes.KeptVolume | null): WatchedSource {
+  if (source == null) {
+    return { source: null, skip: "" }
+  }
+  if (source.kind == "volume") {
+    return volume != null ? { source: { kind: "volume", volumeId: volume.id }, skip: "" } : { source: null, skip: "your kept volume is not on that machine" }
+  }
+  if (managed && source.kind != "huggingface") {
+    return { source: null, skip: `${hostVendors.vendorLabel(hit)} endpoints cannot use ${source.kind == "bank" ? "your bank" : "a private repository"}` }
+  }
+  return { source, skip: "" }
+}
+
+function remoteLogTail(ctx: JobCtx, cluster: bool, recipe: recipes.HostRecipe, pause: int) uses files, shell, clock, random {
+  let offset = 0
+  while (!jobOver(ctx.id)) {
+    const current: hostStore.HostRecord | null = hostStore.readHostRecord(ctx.id) catch {
+      null
+    }
+    if (current == null || current.generation != ctx.generation || current.jobState == "stopped" || current.jobState == "ready" || current.jobState == "paused" || current.jobState == "failed") {
+      return
+    }
+    const target = targetOf(ctx.id)
+    if (target != null) {
+      const checking = current.volumeId != null && current.weightsCheck == null
+      if (!checking && !cluster) {
+        return
+      }
+      const args = hostSsh.sshArguments(target) catch {
+        return
+      }
+      const command = checking ? `tail -n 1 /workspace/mercury-host/${recipe.id}/weights-check.log 2>/dev/null || true` : `dd if=/workspace/mercury-host/${recipe.id}/engine.log bs=1 skip=${offset} count=8192 status=none`
+      const text: string | null = hostSsh.hostRun("ssh", [...args, command], 30000, null) catch {
+        null
+      }
+      if (text != null) {
+        if (!checking) {
+          offset += text.bytes().length
+        }
+        log(ctx, text)
+      }
+    }
+    clock.sleep(pause)
+  }
+}
+
+function bills(record: hostStore.HostRecord): string {
+  return `Mercury did not terminate the ${record.cluster != null ? "cluster" : "pod"}; it bills $${spendSpelling.fixed(record.price, 2)}/hr while it runs`
+}
+
+function hostWatchFailed(ctx: JobCtx, watch: WatchRun, message: string) uses files, shell, clock, random {
+  const current: hostStore.HostRecord | null = hostStore.readHostRecord(ctx.id) catch {
+    null
+  }
+  if (current == null || current.generation != ctx.generation || current.jobState == "stopped") {
+    return
+  }
+  const detail = clean(ctx.id, message)
+  const created = watch.created
+  const words = created != null ? `${created.id} was created but could not be recorded \u{b7} ${detail} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for` : `stock watch stopped \u{b7} ${detail}${detail.includes("no pod was created") ? "" : " \u{b7} no pod was created"}`
+  const failed = patch(ctx.id, row => ({ ...row, jobState: "failed", error: words }))
+  log(ctx, words)
+  if (failed != null) {
+    hostNotices.hostNotice(failed, "failed", `${failed.name} \u{b7} ${words}`)
+  }
+}
+
+function hostPausedByEngineDeath(ctx: JobCtx, death: hostSsh.HostEngineDeath, failedSetup: hostStore.HostRecord) uses files, shell, clock, random {
+  const machine = llmhostWords.hostMachineName(ctx.vendor, ctx.id)
+  const words = `${machine} \u{b7} ${clean(ctx.id, death.message)} \u{b7} paused, $${spendSpelling.fixed(failedSetup.price, 2)}/hr still billing \u{b7} Resume or Terminate in /llmhost`
+  log(ctx, words)
+  const at = death.facts.at
+  const step = "paused \u{b7} the engine died after setup"
+  const paused = patch(ctx.id, row => ({ ...row, jobState: "paused", step, error: words, engineDeath: death.facts, linkLost: null, advancedAt: at, steps: [...(failedSetup.steps ?? []), { step, at }] })) ?? failedSetup
+  hostNotices.hostNotice(paused, "paused", `${ctx.initial.name} \u{b7} ${words}`)
+}
+
+function hostPausedByLinkLoss(ctx: JobCtx, lost: HostLinkLost, failedSetup: hostStore.HostRecord) uses files, shell, clock, random {
+  const words = `${clean(ctx.id, lost.message)} \u{b7} paused, $${spendSpelling.fixed(failedSetup.price, 2)}/hr still billing \u{b7} Resume or Terminate in /llmhost`
+  log(ctx, words)
+  const at = clock.now()
+  const step = "paused \u{b7} the link dropped after setup"
+  const paused = patch(ctx.id, row => ({ ...row, jobState: "paused", step, error: words, linkLost: true, advancedAt: at, steps: [...(failedSetup.steps ?? []), { step, at }] })) ?? failedSetup
+  hostNotices.hostNotice(paused, "paused", `${ctx.initial.name} \u{b7} ${words}\n${lost.engineLog}`)
+}
+
+function hostSetupPaused(ctx: JobCtx, failedSetup: hostStore.HostRecord, detail: string, disk: string) uses files, shell, clock, random {
+  const cluster = ctx.initial.cluster
+  const machine = cluster != null ? `Runpod cluster ${ctx.id} (${ctx.initial.nodes?.length ?? cluster.compute.podCount} nodes)` : llmhostWords.hostMachineName(ctx.vendor, ctx.id)
+  const billing = failedSetup.status == "EXITED" ? `${machine}${ctx.vendor == "huggingface" ? " \u{b7} Paused \u{b7} no compute bills" : " \u{b7} stopped; disk still bills until Terminate"}` : failedSetup.status == "ERROR" ? `${machine} \u{b7} may still bill` : `${machine} \u{b7} $${spendSpelling.fixed(failedSetup.price, 2)}/hr still billing`
+  const resume = failedSetup.status == "RUNNING" || (ctx.vendor == "huggingface" && failedSetup.status == "EXITED")
+  const words = `setup paused \u{b7} ${detail} \u{b7} ${billing}${disk != "" ? ` \u{b7} ${disk}` : ""}${resume ? " \u{b7} Resume or Terminate in /llmhost" : " \u{b7} Terminate in /llmhost"}`
+  log(ctx, words)
+  const at = clock.now()
+  const was = failedSetup.step ?? "setup"
+  const step = `paused at ${was.endsWith(" \u{b7} retrying until it does") ? was.slice(0, was.length - 26) : was}`
+  const paused = patch(ctx.id, row => ({ ...row, jobState: "paused", step, error: words, advancedAt: at, steps: [...(failedSetup.steps ?? []), { step, at }] })) ?? failedSetup
+  hostNotices.hostNotice(paused, "paused", `${ctx.initial.name} \u{b7} ${words}`)
+}
+
+function hostSetupFailed(ctx: JobCtx, message: string, unconfirmed: bool) uses files, shell, clock, random {
+  const current: hostStore.HostRecord | null = hostStore.readHostRecord(ctx.id) catch {
+    null
+  }
+  if (current == null || current.generation != ctx.generation || current.jobState == "stopped") {
+    return
+  }
+  const retried = hostRetry.hostReadFailureWords(message)
+  const resource = ctx.initial.cluster != null ? "cluster" : "pod"
+  const billing = `Mercury did not terminate the ${resource}; it bills $${spendSpelling.fixed(current.price, 2)}/hr while it runs`
+  const wasReady = current.jobState == "ready"
+  const detail = clean(ctx.id, retried != null ? `${retried} \u{b7} setup paused \u{b7} ${billing} \u{b7} Resume retries, Terminate stops the bill` : message)
+  const at = clock.now()
+  const record = patch(ctx.id, row => {
+    const failed: hostStore.HostRecord = { ...row, jobState: retried != null ? "paused" : "failed", error: detail }
+    const stepped: hostStore.HostRecord = retried != null || unconfirmed ? { ...failed, step: detail } : failed
+    return retried != null ? { ...stepped, advancedAt: at, steps: [...(current.steps ?? []), { step: detail, at }] } : stepped
+  }) ?? current
+  log(ctx, detail)
+  if (retried != null || unconfirmed) {
+    hostNotices.hostNotice(record, "failed", `${record.name} \u{b7} ${detail}${unconfirmed ? " \u{b7} it may still bill" : ""} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for`)
+  } else if (wasReady) {
+    hostNotices.hostNotice(record, "failed", `${record.name} \u{b7} the tunnel to the ${resource} dropped after setup: ${detail} \u{b7} ${billing} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume to reconnect, Terminate to stop the bill`)
+  } else {
+    hostNotices.hostNotice(record, "failed", `${record.name} \u{b7} setup stalled at ${record.step ?? ""} \u{b7} ${detail} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume or Terminate`)
+  }
+}
+
+let engineLogs: Map<string, string> = new Map()
+let neededInput: Map<string, string> = new Map()
+
+door function keepEngineLog(id: string, words: string) {
+  engineLogs.set(id, words)
+}
+
+door function engineLogOf(id: string): string {
+  return engineLogs.get(id) ?? "engine log unread"
+}
+
+door function noteNeededInput(id: string, title: string) {
+  neededInput.set(id, title)
+}
+
+door function neededInputOf(id: string): string | null {
+  return neededInput.get(id)
+}
+
+function rentalOf(ctx: JobCtx, record: hostStore.HostRecord): hostReliability.HostRental {
+  const machineId = record.machineId
+  return machineId == null ? { vendor: ctx.vendor, id: record.id, name: record.name } : { vendor: ctx.vendor, id: record.id, name: record.name, machineId }
+}
+
+function pauseFor(ctx: JobCtx, ms: int) uses clock fails hostStore.HostFailed {
+  let left = ms
+  while (left > 0) {
+    if (jobStopped(ctx.id)) {
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    clock.sleep(min(250, left))
+    left -= 250
+  }
+}
+
+function engineLines(id: string, text: string): string {
+  const lines = clean(id, text).split("\n").map(line => line.trim()).filter(line => line != "" && !line.startsWith("MERCURY_"))
+  const kept = lines.slice(max(0, lines.length - 8))
+  return kept.length > 0 ? `Last engine lines:\n${kept.join("\n")}` : "engine log is empty"
+}
+
+function reconnect(ctx: JobCtx, s: Serving, record: hostStore.HostRecord, given: string) uses files, shell, network, clock, random fails hostStore.HostFailed | HostLinkLost | hostSsh.HostEngineDeath {
+  const target = s.target
+  const port = s.port
+  if ((s.api.capabilities.managed ?? false) || target == null || port == null) {
+    fail hostStore.HostFailed { message: `The ${hostVendors.vendorResourceWord(ctx.vendor)} no longer answers: ${given}` }
+  }
+  keepEngineLog(ctx.id, "engine log unread")
+  const death = catch hostSsh.engineDeathAfterReady(target, s.recipe, text => keepEngineLog(ctx.id, engineLines(ctx.id, text)))
+  if (death.ok && death.value != null) {
+    fail death.value
+  }
+  const rental = rentalOf(ctx, record)
+  const service: hostSsh.TunnelService = { port: 30000, path: "/v1/models", headers: new Map() }
+  let why = given
+  for (let attempt = 1; ; attempt += 1) {
+    const words = hostReliability.hostLinkAttemptWords(hostReliability.noteHostLink(rental, { outcome: "reconnecting", attempt, why }, clock.now()), RECONNECTS)
+    log(ctx, words)
+    patch(ctx.id, row => ({ ...row, step: words }))
+    const opened = catch hostSsh.openHostTunnel(ctx.id, target, port, service, () => jobStopped(ctx.id))
+    if (opened.ok) {
+      patch(ctx.id, row => ({ ...row, step: "ready" }))
+      log(ctx, hostReliability.hostLinkRecoveredWords(hostReliability.noteHostLink(rental, { outcome: "recovered", attempt }, clock.now()), port, clock.now()))
+      return
+    }
+    if (jobStopped(ctx.id)) {
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
+    }
+    why = plain(clean(ctx.id, opened.failure.message)).slice(0, 200)
+    if (attempt >= RECONNECTS) {
+      fail HostLinkLost { message: hostReliability.hostLinkLossWords(hostReliability.noteHostLink(rental, { outcome: "lost", attempt, why }, clock.now()), clock.now()), engineLog: engineLogOf(ctx.id) }
+    }
+    pauseFor(ctx, min(60000, ctx.pause * (2 ** attempt)))
+  }
+}
+
+function answers(ctx: JobCtx, s: Serving): Answer uses files, shell, network, secrets fails hostStore.HostFailed {
+  const managed = ctx.vendor == "huggingface"
+  let headers: Map<string, string> = new Map()
+  if (managed) {
+    const key = huggingfaceKey(ctx)
+    if (key != null) {
+      addSecret(ctx.id, key)
+    }
+    headers.set("authorization", `Bearer ${key ?? "undefined"}`)
+  }
+  const answer = fetchDeadline.fetchWithProviderDeadline(hostVendors.vendorLabel(ctx.vendor), 10000, "GET", `${s.endpointBase}/models`, headers, "")
+  if (answer.status == 0) {
+    fail hostStore.HostFailed { message: answer.error != "" ? answer.error : "fetch failed" }
+  }
+  return { ok: answer.status >= 200 && answer.status < 300, why: `HTTP ${answer.status} from the ${managed ? "endpoint" : "tunnel"}` }
+}
+
+function retuning(ctx: JobCtx, record: hostStore.HostRecord | null): bool uses files, shell, network, clock, random, screen, secrets {
+  if (record == null || record.retuning == null) {
+    return false
+  }
+  if (hostTune.hostRetuneLive(record)) {
+    return true
+  }
+  const settled = hostTune.reconcileHostTune(ctx.id)
+  return settled != null && settled.retuning != null
+}
+
+function readRecord(id: string): hostStore.HostRecord | null uses files, shell {
+  const record: hostStore.HostRecord | null = hostStore.readHostRecord(id) catch {
+    null
+  }
+  return record
+}
+
+function serve(ctx: JobCtx, s: Serving) uses files, shell, network, clock, random, screen, secrets fails hostStore.HostFailed | HostLinkLost | hostSsh.HostEngineDeath | llmHost.HostRefused {
+  const recipe = s.recipe
+  const given = ctx.initial.provider
+  let provider = given ?? `pod-${ctx.id.toLowerCase().replaceAll("_", "-")}`.slice(0, 32)
+  const endpoints: compatEndpoints.CompatEndpoint[] = compatAccounts.configuredCompatEndpoints() catch {
+    []
+  }
+  if (given == null && endpoints.some(endpoint => endpoint.name == provider)) {
+    provider = `pod-${uuid.randomUUID().replaceAll("-", "").slice(0, 28)}`
+  }
+  const endpointKey = ctx.vendor == "huggingface" ? huggingfaceKey(ctx) : null
+  if (endpointKey != null) {
+    addSecret(ctx.id, endpointKey)
+  }
+  const id = ctx.id
+  const base = s.endpointBase
+  const engine = recipe.engine
+  const dialect: string = engine == "llamacpp" ? "llamacpp" : engine == "vllm" ? "vllm" : "sglang"
+  const model = recipe.model
+  const name = provider
+  const managedKey = ctx.vendor == "huggingface"
+  const result = llmHost.runLlmHost(question => {
+    if (question.step == "servers") {
+      return given ?? "__add__"
+    }
+    if (question.step == "action") {
+      return "repoint"
+    }
+    if (question.step == "address") {
+      return base
+    }
+    if (question.step == "dialect") {
+      return dialect
+    }
+    if (question.step == "key") {
+      if (managedKey) {
+        return endpointKey
+      }
+      if (question.found == llmhostWords.LLM_HOST_WORDS.keyOptional) {
+        return ""
+      }
+    }
+    if (question.step == "model") {
+      const rows = question.rows ?? []
+      const found = rows.find(row => row.value == model || row.value.startsWith(`${model}:`))
+      return found != null ? found.value : rows.length == 1 ? rows[0].value : null
+    }
+    if (question.step == "name") {
+      return name
+    }
+    if (question.step == "confirm") {
+      return "run"
+    }
+    noteNeededInput(id, question.title)
+    return null
+  }, _event => {})
+  const needed = neededInputOf(id)
+  if (needed != null) {
+    fail hostStore.HostFailed { message: `Setup needs input at ${needed}. Resume from /llmhost.` }
+  }
+  if (result.registered == true) {
+    patch(id, row => ({ ...row, provider }))
+    llmHost.linkLlmHostPod(provider, id)
+  }
+  const served = result.model
+  if (!result.ok || result.registered != true || served == null) {
+    fail hostStore.HostFailed { message: result.words }
+  }
+  mark(ctx, "ready")
+  const loaded = s.loadedWeights
+  const record = patch(id, row => {
+    const ready: hostStore.HostRecord = { ...row, jobState: "ready", engineDeath: null, linkLost: null }
+    return loaded != null ? { ...ready, loadedWeights: loaded } : ready
+  })
+  if (record == null) {
+    return
+  }
+  const modelBefore = rentingSessionModel(record)
+  const switched = switchRentingSession(record, served)
+  hostNotices.hostNotice(record, "ready", llmhostWords.hostReadyWords(recipe.label, served, record.price, record.startedAt, switched, clock.now()))
+  if (switched && modelBefore != null && modelBefore != served && record.sessionModelBefore == null) {
+    patch(id, row => ({ ...row, sessionModelBefore: modelBefore, sessionModel: served }))
+  }
+  if (hostVendor.vendorInfo(ctx.vendor).sleepsAfterMinutes != null) {
+    return
+  }
+  while (!jobStopped(id)) {
+    pauseFor(ctx, ctx.pause)
+    const observed = readRecord(id)
+    if (retuning(ctx, observed)) {
+      continue
+    }
+    const answer = catch answers(ctx, s)
+    if (!answer.ok) {
+      const current = readRecord(id)
+      if ((current != null && hostTune.hostRetuneLive(current)) || current?.advancedAt != observed?.advancedAt) {
+        continue
+      }
+      reconnect(ctx, s, record, plain(clean(id, answer.failure.message)).slice(0, 200))
+      continue
+    }
+    const after = readRecord(id)
+    if (after != null && hostTune.hostRetuneLive(after)) {
+      continue
+    }
+    if (!answer.value.ok) {
+      reconnect(ctx, s, record, answer.value.why)
+    }
+  }
+}

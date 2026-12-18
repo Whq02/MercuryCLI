@@ -18,7 +18,7 @@ type Checked = { ok: bool, failed: string[], output: string }
 
 type SendCounts = { sent: int, transferred: int }
 
-type SendProgress = (transferredBytes: int, sentBytes: int) => void uses files, clock
+type SendProgress = (transferredBytes: int, sentBytes: int) => void uses files, shell, clock, random
 
 function validateRemotePath(remotePath: string): string fails hostStore.HostFailed {
   if (!remotePath.startsWith("/") || remotePath.includes("\u{0}") || remotePath.includes("\r") || remotePath.includes("\n")) {
@@ -179,7 +179,7 @@ function verifyRemoteChecksums(args: string[], remoteRoot: string, checksums: Ss
   return { ok: rc == 0 && failed.length == 0, failed, output }
 }
 
-function sendSmall(args: string[], remoteRoot: string, small: LocalEntry[], deadline: int, counts: SendCounts, totalBytes: int, progress: SendProgress, stopped: () => bool): SendCounts uses files, shell, clock fails hostStore.HostFailed {
+function sendSmall(args: string[], remoteRoot: string, small: LocalEntry[], deadline: int, counts: SendCounts, totalBytes: int, progress: SendProgress, stopped: () => bool): SendCounts uses files, shell, clock, random fails hostStore.HostFailed {
   let dirs: string[] = [remoteRoot]
   for (const entry of small) {
     const dir = posixDirname(`${remoteRoot}/${entry.rel}`)
@@ -201,7 +201,7 @@ function sendSmall(args: string[], remoteRoot: string, small: LocalEntry[], dead
     }
     if (stopped()) {
       shell.stop(child)
-      fail hostStore.HostFailed { message: "Stopped" }
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
     }
     const quoted = boxExecution.shQuote(`${remoteRoot}/${entry.rel}`)
     if (entry.size == 0) {
@@ -225,7 +225,7 @@ function sendSmall(args: string[], remoteRoot: string, small: LocalEntry[], dead
   return { sent, transferred }
 }
 
-function sendLarge(args: string[], remoteRoot: string, item: LargeEntry, deadline: int, counts: SendCounts, totalBytes: int, progress: SendProgress, stopped: () => bool): SendCounts uses files, shell, clock fails hostStore.HostFailed {
+function sendLarge(args: string[], remoteRoot: string, item: LargeEntry, deadline: int, counts: SendCounts, totalBytes: int, progress: SendProgress, stopped: () => bool): SendCounts uses files, shell, clock, random fails hostStore.HostFailed {
   const remotePath = `${remoteRoot}/${item.entry.rel}`
   const parentDir = boxExecution.shQuote(posixDirname(remotePath))
   const cmd = item.offset > 0 ? `mkdir -p -- ${parentDir} && cat >> ${boxExecution.shQuote(remotePath)}` : `mkdir -p -- ${parentDir} && rm -f -- ${boxExecution.shQuote(remotePath)} && cat > ${boxExecution.shQuote(remotePath)}`
@@ -237,7 +237,7 @@ function sendLarge(args: string[], remoteRoot: string, item: LargeEntry, deadlin
   while (open && at < item.entry.size) {
     if (stopped()) {
       shell.stop(child)
-      fail hostStore.HostFailed { message: "Stopped" }
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
     }
     const chunk = files.part(item.entry.localPath, at, LARGE_STREAM_BYTES) catch {
       shell.stop(child)
@@ -257,7 +257,7 @@ function sendLarge(args: string[], remoteRoot: string, item: LargeEntry, deadlin
   return { sent, transferred }
 }
 
-function transferPass(args: string[], remoteRoot: string, passEntries: LocalEntry[], forceFull: string[], countSkip: bool, checksums: SshSendChecksums | null, deadline: int, start: SendCounts, totalBytes: int, progress: SendProgress, stopped: () => bool): SendCounts uses files, shell, clock fails hostStore.HostFailed {
+function transferPass(args: string[], remoteRoot: string, passEntries: LocalEntry[], forceFull: string[], countSkip: bool, checksums: SshSendChecksums | null, deadline: int, start: SendCounts, totalBytes: int, progress: SendProgress, stopped: () => bool): SendCounts uses files, shell, clock, random fails hostStore.HostFailed {
   const probeEntries = passEntries.filter(entry => !forceFull.includes(entry.rel) && checksums != null && checksums.sums.has(entry.rel))
   const remoteSizes: Map<string, int> = probeEntries.length > 0 ? probeRemoteSizes(args, remoteRoot, probeEntries, min(remaining(deadline), PROBE_TIMEOUT_MS)) : new Map()
   let counts = start
@@ -289,14 +289,14 @@ function transferPass(args: string[], remoteRoot: string, passEntries: LocalEntr
   }
   for (const item of large) {
     if (stopped()) {
-      fail hostStore.HostFailed { message: "Stopped" }
+      fail hostStore.HostFailed { message: hostRetry.STOPPED }
     }
     counts = sendLarge(args, remoteRoot, item, deadline, counts, totalBytes, progress, stopped)
   }
   return counts
 }
 
-function sendFilesOverSsh(target: hostSsh.SshTarget, localRoot: string, givenRoot: string, given: string[], timeoutMs: int, checksums: SshSendChecksums | null, progress: SendProgress, verify: () => void uses files, clock, retry: (failed: string[]) => void uses files, clock, stopped: () => bool): SshSent uses files, shell, clock fails hostStore.HostFailed {
+function sendFilesOverSsh(target: hostSsh.SshTarget, localRoot: string, givenRoot: string, given: string[], timeoutMs: int, checksums: SshSendChecksums | null, progress: SendProgress, verify: () => void uses files, shell, clock, random, retry: (failed: string[]) => void uses files, shell, clock, random, stopped: () => bool): SshSent uses files, shell, clock, random fails hostStore.HostFailed {
   const remoteRoot = validateRemotePath(givenRoot)
   const entries = buildLocalEntries(localRoot, given)
   let totalBytes = 0

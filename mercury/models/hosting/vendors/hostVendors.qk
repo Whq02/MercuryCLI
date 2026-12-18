@@ -451,3 +451,14 @@ function failureStatus(failed: () => void fails VendorFailure): int | null {
   }
   return null
 }
+
+type ManagedEndpoint = { pod: runpod.HostPod, baseUrl: string | null }
+
+function managedEndpoint(client: HostVendor, id: string): ManagedEndpoint uses clock, network fails VendorFailure {
+  const hf = client.huggingface
+  if (hf != null) {
+    const read = huggingface.managedEndpoint(hf, id)
+    return { pod: read.pod, baseUrl: read.baseUrl }
+  }
+  fail hostStore.HostFailed { message: "The managed provider has no readiness reader." }
+}

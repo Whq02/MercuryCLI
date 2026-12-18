@@ -474,3 +474,84 @@ function hostRetuneLive(record: hostStore.HostRecord): bool uses shell, clock {
   }
   return ownerWatch.isProcessAlive(claim.pid)
 }
+
+function modelIds(endpoint: compatEndpoints.CompatEndpoint, models: string[]): string[] {
+  return models.map(id => `compat/${endpoint.named ? `${endpoint.name}/` : ""}${id}`)
+}
+
+function registeredModels(endpoint: compatEndpoints.CompatEndpoint): string[] uses files, shell, clock, random, screen, secrets {
+  const cached = compatCatalogue.cachedCompatCatalogue(endpoint)?.models ?? []
+  if (cached.length > 0) {
+    return modelIds(endpoint, cached)
+  }
+  if (!endpoint.named) {
+    return []
+  }
+  const models = wirecore.at(settings.getSettingsForSource("userSettings"), "models")
+  if (models.kind != "map") {
+    return []
+  }
+  let ids: string[] = []
+  for (const id of models.map.keys()) {
+    if (id.startsWith(`compat/${endpoint.name}/`)) {
+      ids.push(id)
+    }
+  }
+  return ids
+}
+
+function reconcileHostTune(id: string): hostStore.HostRecord | null uses files, shell, network, clock, random, screen, secrets {
+  const record: hostStore.HostRecord | null = hostStore.readHostRecord(id) catch {
+    null
+  }
+  if (record == null || record.retuning == null || hostRetuneLive(record)) {
+    return record
+  }
+  const claim = record.retuning
+  const recipe = recipesFile.hostRecipeOfRecord(record.recipe, record.recipeRow)
+  const target = record.target
+  if (target == null || recipe == null) {
+    return record
+  }
+  const engine: hostSsh.HostEngineRead | null = hostSsh.readHostEngine(target, recipe) catch {
+    null
+  }
+  if (engine == null) {
+    return record
+  }
+  const conversations = engine.conversations
+  const context = engine.contextPerConversation
+  if (engine.alive && conversations == null) {
+    return patched(id, row => ({ ...row, step: "engine starting after an interrupted reload" })) ?? record
+  }
+  if (conversations == null || context == null) {
+    const back = claim?.from ?? record.tune
+    return patched(id, row => ({ ...row, retuning: null, tune: back, step: "engine reload interrupted", error: "Mercury stopped during an engine reload and the engine is not answering \u{b7} Tune again, or Resume setup" })) ?? record
+  }
+  const effort = engine.effort
+  const base = claim?.from ?? record.tune ?? defaultTune(recipe, clock.now())
+  const same = (tune: HostTunePreferences | null): bool => tune != null && tune.conversations == conversations && tune.contextPerConversation == context && (effort == null || tune.effort == effort)
+  const observed: HostTunePreferences = { ...base, conversations, contextPerConversation: context, effort: effort ?? base.effort, updatedAt: dates.iso(clock.now()) }
+  const to = claim?.to
+  const tune = same(to) && to != null ? to : same(base) ? base : observed
+  const endpoints: compatEndpoints.CompatEndpoint[] = compatAccounts.configuredCompatEndpoints() catch {
+    []
+  }
+  const endpoint = endpoints.find(row => row.name == record.provider)
+  if (endpoint != null) {
+    compatProbe.invalidateLlamacppTotalSlots(endpoint)
+    const ids = registeredModels(endpoint)
+    if (ids.length > 0) {
+      llmHost.registerHostWindow(ids, context) catch {
+      }
+    }
+  }
+  return patched(id, row => ({ ...row, retuning: null, tune, step: "ready", error: null })) ?? record
+}
+
+function patched(id: string, change: (record: hostStore.HostRecord) => hostStore.HostRecord): hostStore.HostRecord | null uses files, shell, clock, random {
+  const done: hostStore.HostRecord | null = hostStore.patchHostRecord(id, change) catch {
+    null
+  }
+  return done
+}

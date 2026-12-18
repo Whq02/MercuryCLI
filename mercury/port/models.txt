@@ -476,8 +476,8 @@ src/models/hosting/jobCredentials.ts -> mercury/models/hosting/jobCredentials.qk
 src/models/hosting/vendors/vendor.ts -> mercury/models/hosting/vendors/hostVendor.qk (the vendor info and Modal's token join; the HostVendor driver is hostVendors.HostVendor)
 src/models/hosting/vendors/client.ts -> mercury/models/hosting/vendors/hostVendors.qk (a vendor's client is a record and its calls go by its vendor; a vendor not built yet fails NotYet naming its file; the keys live in the secret store)
 src/models/hosting/ssh.ts -> mercury/models/hosting/hostSsh.qk (whole: the runner on shell.run, or shell.start with input written as the child takes it, Windows' own OpenSSH and PowerShell's error words; ssh and scp arguments, pinned pod host keys, aliases, key paths, box and GPU inspection; startHostEngine with the bank check and send, hostEngineScript, waitHostEngine, engineDeathAfterReady with today's cause, warning and token reads; tunnels held by a kept job per tunnel, stopped through door memory; restartHostScript and readHostEngine; the abort signal is a stopped() asked between steps)
-src/models/hosting/tune.ts -> mercury/models/hosting/hostTune.qk (preferences, defaultTune, tuneBudget, tunedRecipe, the Tune screen and confirmTunedRental; reload in place, reconcileHostTune and the claim set wait for ssh.ts)
-src/models/hosting/weightsSource.ts -> mercury/models/hosting/weightsSource.qk (NotYet inside: the default source and its words are here; choosing a source and fetching a private repository wait for the rental)
+src/models/hosting/tune.ts -> mercury/models/hosting/hostTune.qk (preferences, defaultTune, tuneBudget, tunedRecipe, the Tune screen, confirmTunedRental, registeredModels and reconcileHostTune; reload in place and its claim set are still to come)
+src/models/hosting/weightsSource.ts -> mercury/models/hosting/weightsSource.qk (the default source and its words, the private repository download with its sign-in file placed and removed; choosing a source on the rent card is still to come)
 src/commands/llmhost/words.ts -> mercury/commands/llmhost/llmhostWords.qk
 
 src/models/roads/anthropic/anthropicLogin.ts -> mercury/models/roads/anthropic/anthropicLogin.qk
@@ -544,7 +544,7 @@ src/models/hosting/retry.ts -> mercury/models/hosting/hostRetry.qk (a read is no
 src/models/hosting/vendors/runpodOnly.ts -> mercury/models/hosting/vendors/runpodOnly.qk
 src/models/hosting/boxes.ts -> mercury/models/hosting/hostBoxes.qk (NotYet inside: boxFacts and the box store are here; discovering a box waits for ssh.ts and compute/firstContact.ts)
 src/models/local-engine/server/identity.ts -> mercury/models/local-engine/server/localEngineIdentity.qk (ENGINE_BUNDLE is not needed: the engine is this binary run with --local-engine)
-src/models/hosting/cluster.ts -> mercury/models/hosting/hostCluster.qk (NotYet inside: starting a cluster's engines waits for ssh.ts; a cluster read that fails comes back as words beside the pods, as today's onIncomplete)
+src/models/hosting/cluster.ts -> mercury/models/hosting/hostCluster.qk (whole: hostClusterRecord applies the cluster to a record; startHostCluster pins and starts each node in turn, not side by side; a cluster read that fails comes back as words beside the pods, as today's onIncomplete)
 src/models/hosting/volumes.ts -> mercury/models/hosting/hostVolumes.qk (a kept record that does not read stops with today's words, naming the record only; the creation lock is files.lock)
 src/models/local-fit/evaluate.ts -> mercury/models/local-fit/localFitEvaluate.qk
 src/models/local-fit/machine.ts -> mercury/models/local-fit/localFitMachine.qk
@@ -552,13 +552,13 @@ src/models/local-fit/promptCache.ts -> mercury/models/local-fit/localFitPromptCa
 src/models/local-fit/index.ts -> not needed: each local-fit file is named where it is used
 src/models/local-engine/server/projection.ts -> mercury/models/local-engine/server/localEngineProjection.qk
 src/models/hosting/bankManifest.ts -> mercury/models/hosting/bankManifest.qk
-src/models/hosting/bank.ts -> mercury/models/hosting/hostBank.qk (NotYet inside: verifying, sealing and the download script wait for the Bank's actions in fastLoad.ts)
+src/models/hosting/bank.ts -> mercury/models/hosting/hostBank.qk (verifyBank and sealBank hash with files.digest, the git blob id read whole and only for a file the manifest pins by it; the download script waits for bankPull.ts)
 src/models/hosting/boxBank.ts -> mercury/models/hosting/boxBank.qk (NotYet inside: checking and sealing a bank on a box wait for boxExecution.ts)
 src/models/local-server/localServerTruth.ts -> mercury/models/local-server/localServerTruth.qk (a server on another host is read as discovery reads it, on loopback)
 src/models/local-server/localWindowFit.ts -> mercury/models/local-server/localWindowFit.qk
 src/models/local-server/acceleratorTruth.ts -> mercury/models/local-server/acceleratorTruth.qk
 src/models/hosting/boxRecipes.ts -> mercury/models/hosting/boxRecipes.qk
-src/models/hosting/keepSafe.ts -> mercury/models/hosting/keepSafe.qk (NotYet inside: the upload preferences and estimates are here; keeping a copy safe waits for sshSend.ts)
+src/models/hosting/keepSafe.ts -> mercury/models/hosting/keepSafe.qk (upload preferences and estimates, bankSource, rememberBankUpload, uploadBankForRental over sshSend; copying the bank to another folder is still to come)
 src/models/hosting/vastVolumes.ts -> mercury/models/hosting/vastVolumes.qk (NotYet inside: the boot estimate is here; Vast.ai volumes wait for vendors/vast.ts)
 src/models/hosting/privateRecipes.ts -> mercury/models/hosting/privateRecipes.qk
 src/models/hosting/fastLoad.ts -> mercury/models/hosting/fastLoad.qk (NotYet inside: the Bank's list and keys are here; the Bank door and its actions wait)
@@ -691,3 +691,4 @@ src/models/local-setup/ggufFault.ts -> mercury/models/local-setup/ggufFault.qk
 src/models/local-setup/ggufFit.ts -> mercury/models/local-setup/ggufFit.qk (the three cache ladders run as jobs side by side, as today's Promise.all)
 src/models/roads/gemini/geminiPrefix.ts -> mercury/models/roads/gemini/geminiPrefix.qk (the discipline is a bool on the target: its turn system text goes to the latest turn and its schema keys are sorted on the interactions wire; today's wirePrompt has no caller)
 src/models/hosting/keptWeights.ts -> mercury/models/hosting/keptWeights.qk (whole: keptWeightsPath, pinnedWeightManifest, weightManifestWords, today's weight check and fill script, terminateVerified, prepareKeptWeights with the failed-disk words and the prepare-only cleanup; the abort signal is a stopped() asked before the download)
+src/models/hosting/worker.ts -> mercury/models/hosting/worker.qk (part: the job's stop watch and log tail as kept jobs, its marks and log, the renting session's model switch and restore, the paused and failed words, serving with the reconnect loop; the job, setup, watch and bank runs are still to come)
