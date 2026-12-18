@@ -206,3 +206,5 @@ src/models/roads/anthropic/anthropicClientFactory.ts -> mercury/models/roads/ant
 src/models/facts/providers.ts -> mercury/models/facts/providers.qk
 src/models/usage/usageRollup.ts -> mercury/models/usage/usageRollup.qk
 src/models/usage/useCostSummary.ts -> mercury/models/usage/useCostSummary.qk (NotYet inside)
+src/models/roads/melious/meliousLogin.ts -> mercury/models/roads/melious/meliousLogin.qk
+src/models/roads/melious/MeliousConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)

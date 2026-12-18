@@ -1,0 +1,17 @@
+function storeMeliousApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty Melious AI API key." }
+  }
+  const checked = compatRoadLogin.check({ lane: "melious", keyOf: "Melious AI", keyPage: "", receiptTail: "" }, key)
+  if (checked.refused > 0) {
+    return { ok: false, stored: false, receipt: `Melious AI refused this key (HTTP ${checked.refused}) \u{2014} create a key with inference.models and inference.chat at melious.ai/account/api/keys and paste again.` }
+  }
+  const trouble = signin.kept("melious", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
+  }
+  const unavailable = checked.note.startsWith("UNVERIFIED")
+  const ambient = signin.shadowOf(["MELIOUS_API_KEY"]) != ""
+  return { ok: true, stored: true, receipt: `Melious AI API key stored. ${unavailable ? "/model retries the model list." : "/model lists models."}${ambient ? " MELIOUS_API_KEY is set and wins over this stored key." : ""}` }
+}
