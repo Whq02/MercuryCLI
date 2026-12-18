@@ -536,3 +536,4 @@ src/models/hosting/runpod.ts -> mercury/models/hosting/runpod.qk (a client is a 
 src/models/hosting/retry.ts -> mercury/models/hosting/hostRetry.qk (a read is not cut at the budget's end but the next try is not made; the dialog's stop is a function the reads ask; an exhausted read's counts are found by its message)
 src/models/hosting/vendors/runpodOnly.ts -> mercury/models/hosting/vendors/runpodOnly.qk
 src/models/hosting/cluster.ts -> mercury/models/hosting/hostCluster.qk (NotYet inside: starting a cluster's engines waits for ssh.ts; a cluster read that fails comes back as words beside the pods, as today's onIncomplete)
+src/models/hosting/volumes.ts -> mercury/models/hosting/hostVolumes.qk (a kept record that does not read stops with today's words, naming the record only; the creation lock is files.lock)
