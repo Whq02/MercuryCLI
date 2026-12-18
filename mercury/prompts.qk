@@ -2886,3 +2886,6 @@ const SWITCHBOARD_SESSION_BRIEF = "This session lives on the operator's switchbo
 const SWITCHBOARD_IDLE_BRIEF = "'Idle', 'wait', or 'stand by' means end your turn \u{2014} the harness wakes you on the next delivery. Never hold a turn open with sleeps or timers to stay available."
 function backgroundDelegationOn(label: string): string { return `Delegation (crewmates) is available: the operator turned on ${label}, so this session launches crewmates as a focused one does \u{2014} when the tool is absent, plan and work single-handed; never wait for it.` }
 function backgroundDelegationOff(label: string): string { return `Delegation (crewmates) is available only while this session holds the crewmates-allowed tag, the operator is present, or the operator has turned on ${label} \u{2014} when the tool is absent, plan and work single-handed; never wait for it.` }
+const HARNESS_MAP_ADDED_HEAD = "Mercury harness update — the following surfaces just became AVAILABLE in this session:"
+const HARNESS_MAP_REMOVED_HEAD = "Mercury harness update — the following surfaces are no longer available (their harness-map lines no longer apply):"
+function dateChange(newDate: string): string { return `The local date is now ${newDate}; the session context above still names the earlier one.` }

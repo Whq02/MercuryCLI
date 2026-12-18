@@ -128,8 +128,61 @@ function firstTurnUserContext(request: dialog.Request, input: string | null): st
   return out
 }
 
+function dateChange(request: dialog.Request, seat: string): contextCapsule.Raw[] uses files, shell, clock {
+  if (!opening(request.history)) {
+    return []
+  }
+  const state = capsuleState.capsuleStateFor(seat, capsuleState.capsuleGeneration(request.history))
+  const today = requestContext.localIsoDate()
+  capsuleState.keepCapsuleState(seat, { ...state, lastDate: today })
+  if (state.lastDate == "" || state.lastDate == today) {
+    return []
+  }
+  return [{ type: "date_change", text: attachmentText.reminder(prompts.dateChange(today)), fields: wirecore.parse(json.stringify({ newDate: today })) }]
+}
+
+function mcpServersFailed(history: dialog.Turn[]): contextCapsule.Raw[] {
+  let told: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "mcp_servers_failed" && part.fields != null) {
+        for (const server of wirecore.list(part.fields, "servers")) {
+          told.push(wirecore.text(server, "name"))
+        }
+      }
+    }
+  }
+  let names: string[] = []
+  let servers: string[] = []
+  let lines: string[] = []
+  for (const conn of mcpClient.connections()) {
+    if (conn.type == "failed" && !names.includes(conn.name)) {
+      names.push(conn.name)
+      if (!told.includes(conn.name)) {
+        const reason = (conn.error ?? "").trim()
+        servers.push(`{"name":${json.stringify(conn.name)},"reason":${json.stringify(reason)}}`)
+        lines.push(mcpUtils.mcpServerFailedWords(conn.name, reason))
+      }
+    }
+  }
+  if (lines.length == 0) {
+    return []
+  }
+  const body = lines.join("\n")
+  return [{ type: "mcp_servers_failed", text: attachmentText.reminder(body), fields: wirecore.parse(`{"servers":[${servers.join(",")}],"body":${json.stringify(body)}}`) }]
+}
+
+function harnessMapDelta(history: dialog.Turn[]): contextCapsule.Raw[] uses shell {
+  const delta = harnessMap.getHarnessMapDelta(history)
+  if (delta == null) {
+    return []
+  }
+  const rendered = attachmentText.harnessMapDelta(delta[0], delta[1])
+  return rendered == null ? [] : [{ type: "harness_map_delta", text: rendered, fields: wirecore.parse(json.stringify({ added: delta[0], removed: delta[1] })) }]
+}
+
 function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock, random, screen {
-  let collected: contextCapsule.Raw[] = [...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...fileAttachments.getChangedFiles(seat), ...skillListingAttachment(request, seat)]
+  let collected: contextCapsule.Raw[] = [...dateChange(request, seat), ...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...skillListingAttachment(request, seat)]
   if (seat == "") {
     for (const part of userContext.getUserContextAttachment(request.history, firstTurnUserContext(request, input), opening(request.history))) {
       if (part.kind == "text") {

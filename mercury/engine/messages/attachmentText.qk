@@ -21,6 +21,10 @@ function deferredToolsDelta(addedLines: string[], removedNames: string[]): strin
   return changedLists([[addedLines, [`${prompts.DEFERRED_TOOLS_ANNOUNCEMENT_HEAD}\n`], ["\n"]], [removedNames, [`${prompts.DEFERRED_TOOLS_REMOVED_HEAD}\n`], ["\n"]]])
 }
 
+function harnessMapDelta(added: string[], removed: string[]): string | null {
+  return changedLists([[added, [`${prompts.HARNESS_MAP_ADDED_HEAD}\n`], ["\n"]], [removed, [`${prompts.HARNESS_MAP_REMOVED_HEAD}\n`], ["\n"]]])
+}
+
 function mcpInstructionsDelta(addedBlocks: string[], removedNames: string[]): string | null {
   return changedLists([[addedBlocks, [`${prompts.MCP_INSTRUCTIONS_HEAD}\n\n`], ["\n\n"]], [removedNames, [`${prompts.MCP_INSTRUCTIONS_REMOVED_HEAD}\n`], ["\n"]]])
 }
@@ -109,6 +113,12 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       return capsule(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), workingSetOf(fields), sectionsOf(fields))
     case "critical_system_reminder":
       return reminder(wirecore.text(fields, "content"))
+    case "harness_map_delta":
+      return harnessMapDelta(strings(wirecore.at(fields, "added")), strings(wirecore.at(fields, "removed")))
+    case "mcp_servers_failed":
+      return reminder(wirecore.text(fields, "body"))
+    case "date_change":
+      return reminder(prompts.dateChange(wirecore.text(fields, "newDate")))
     case "edited_text_file":
       return reminder(prompts.editedTextFile(wirecore.text(fields, "filename"), wirecore.text(fields, "snippet")))
   }
