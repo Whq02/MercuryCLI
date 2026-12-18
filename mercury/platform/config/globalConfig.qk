@@ -367,6 +367,12 @@ function writeConfigFile(file: string, config: Map<string, json.Value>) uses fil
     kept.set(key, value)
   }
   files.write(file, slowOperations.jsonStringify({ kind: "map", map: kept }, 2))
+  if (files.system() != "windows") {
+    try {
+      files.chmod(file, 0o600)
+    } catch {
+    }
+  }
 }
 
 function updateGlobalConfig(updater: (config: Map<string, json.Value>) => Map<string, json.Value>): string uses files, shell, clock {
