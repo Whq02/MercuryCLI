@@ -374,21 +374,29 @@ function getMercuryMcpConfigs(): Resolved uses files, shell {
     const enterprise = getEnterpriseMcpConfigs()
     return { servers: filterMcpServersByPolicy(enterprise.servers), errors: faultLines([enterprise]) }
   }
-  const user = getUserMcpConfigs()
-  const project = getProjectMcpConfigs()
-  const local = getLocalMcpConfigs()
+  const mcpLocked = extensionOnlyPolicy.isRestrictedToExtensionsOnly("mcp")
+  const projectUntrusted = trust.untrustedWorkspaceHeadless()
+  const user = mcpLocked ? emptyRead() : getUserMcpConfigs()
+  const project = mcpLocked || projectUntrusted ? emptyRead() : getProjectMcpConfigs()
+  const local = mcpLocked ? emptyRead() : getLocalMcpConfigs()
   let approvedProject: Map<string, mcpServerRecords.ServerConfig> = new Map()
   for (const [name, config] of project.servers) {
     if (mcpUtils.getProjectMcpServerStatus(name, config) == "approved") {
       approvedProject.set(name, config)
     }
   }
+  let targets: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  merge(targets, user.servers)
+  merge(targets, approvedProject)
+  merge(targets, local.servers)
+  merge(targets, mcpConfigs.dynamicMcpConfig())
+  const deduped = dedupExtensionMcpServers(extensionServers.getExtensionMcpServers(), targets)
   let merged: Map<string, mcpServerRecords.ServerConfig> = new Map()
-  merge(merged, extensionServers.getExtensionMcpServers())
+  merge(merged, deduped.servers)
   merge(merged, user.servers)
   merge(merged, approvedProject)
   merge(merged, local.servers)
-  return { servers: filterMcpServersByPolicy(merged), errors: faultLines([user, project, local]) }
+  return { servers: filterMcpServersByPolicy(merged), errors: faultLines([user, project, local]).concat(suppressionNotices(deduped.suppressed)) }
 }
 
 function getAllMcpConfigs(): Resolved uses files, shell {
@@ -415,4 +423,369 @@ function getMcpConfigByName(name: string): mcpServerRecords.ServerConfig | null 
     return project
   }
   return getUserMcpConfigs().servers.get(name)
+}
+
+type Suppressed = { name: string, duplicateOf: string }
+
+type Deduped = { servers: Map<string, mcpServerRecords.ServerConfig>, suppressed: Suppressed[] }
+
+type SkippedLine = { name: string, line: string }
+
+failure ConfigFault { message: string }
+
+const PROJECT_MCP_FILE_SPELLING = ".quicksilver/.mcp.json"
+const SERVER_NAME = regex.compile("^[a-zA-Z0-9_-]+$", "")
+
+function getMcpConfigsByScope(scope: string): ScopeRead uses files, shell {
+  if (scope == "project") {
+    return getProjectMcpConfigs()
+  }
+  if (scope == "user") {
+    return getUserMcpConfigs()
+  }
+  if (scope == "local") {
+    return getLocalMcpConfigs()
+  }
+  return getEnterpriseMcpConfigs()
+}
+
+function getProjectMcpConfigsFromCwd(): ScopeRead uses files, shell {
+  return parseMcpConfigFromFilePath(configPaths.projectMcpFilePath(filesCwd.getCwd("")), true, "project")
+}
+
+function skippedForTrustSentence(subject: string, singular: bool): string {
+  return `mcp: this folder is not trusted, so ${subject} not loaded from ${PROJECT_MCP_FILE_SPELLING} \u{2014} start Mercury here once and accept the trust card, and ${singular ? "it connects" : "they connect"}`
+}
+
+function mcpServersSkippedForTrustLine(): string | null uses files, shell {
+  if (!trust.untrustedWorkspaceHeadless()) {
+    return null
+  }
+  const count = getProjectMcpConfigsFromCwd().servers.size
+  if (count == 0) {
+    return null
+  }
+  return skippedForTrustSentence(count == 1 ? "its 1 project MCP server was" : `its ${count} project MCP servers were`, count == 1)
+}
+
+function mcpServerSkippedForTrustLine(name: string, config: mcpServerRecords.ServerConfig): string | null uses files, shell {
+  if (config.scope != "project" || trust.checkHasTrustDialogAccepted()) {
+    return null
+  }
+  return skippedForTrustSentence(`its project MCP server ${name} was`, true)
+}
+
+function mcpServerSkippedForApprovalLine(name: string, config: mcpServerRecords.ServerConfig): string | null uses files, shell {
+  if (config.scope != "project") {
+    return null
+  }
+  const status = mcpUtils.getProjectMcpServerStatus(name, config)
+  if (status == "approved") {
+    return null
+  }
+  if (status == "pending") {
+    return `MCP server ${name} (project) skipped: not approved \u{b7} open Mercury in this folder to approve it`
+  }
+  const local = settings.getEnabledSettingsForSource("localSettings")
+  let declinedHere = false
+  for (const entry of wirecore.list(wirecore.at(local, "kit"), "projectOff")) {
+    if (entry != null && entry.kind == "string" && normalization.normalizeNameForMCP(entry.string) == normalization.normalizeNameForMCP(name)) {
+      declinedHere = true
+    }
+  }
+  return declinedHere ? `MCP server ${name} (project) skipped: declined \u{b7} run mercury mcp trust-reset (it resets every choice for this folder's servers), then open Mercury in this folder to approve it` : `MCP server ${name} (project) skipped: declined in your user settings \u{b7} remove it from kit.projectOff there, then open Mercury in this folder to approve it`
+}
+
+function mcpServersSkippedForApprovalLines(): SkippedLine[] uses files, shell {
+  if (doesEnterpriseMcpConfigExist() || extensionOnlyPolicy.isRestrictedToExtensionsOnly("mcp") || trust.untrustedWorkspaceHeadless()) {
+    return []
+  }
+  const local = getLocalMcpConfigs().servers
+  let lines: SkippedLine[] = []
+  for (const [name, config] of filterMcpServersByPolicy(getProjectMcpConfigs().servers)) {
+    if (local.has(name)) {
+      continue
+    }
+    const line = mcpServerSkippedForApprovalLine(name, config)
+    if (line != null) {
+      lines.push({ name, line })
+    }
+  }
+  return lines
+}
+
+function getMcpServerSignature(config: mcpServerRecords.ServerConfig): string | null {
+  if (config.url != "") {
+    return config.url
+  }
+  if (config.command != "") {
+    let words: json.Value[] = [config.command]
+    for (const arg of config.args) {
+      words.push(arg)
+    }
+    return json.stringify({ kind: "list", list: words })
+  }
+  return null
+}
+
+function narrowToConnectable(configs: Map<string, mcpServerRecords.ServerConfig>): Map<string, mcpServerRecords.ServerConfig> uses files, shell {
+  let connectable: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  for (const [name, config] of configs) {
+    if (isMcpServerDisabled(name) || isServerDenied(name, config) || !isServerAllowed(name, config)) {
+      continue
+    }
+    connectable.set(name, config)
+  }
+  return connectable
+}
+
+function dedupExtensionMcpServers(extensionConfigs: Map<string, mcpServerRecords.ServerConfig>, manualServers: Map<string, mcpServerRecords.ServerConfig>): Deduped uses files, shell {
+  let claimed: Map<string, string> = new Map()
+  for (const [name, config] of narrowToConnectable(manualServers)) {
+    const signature = getMcpServerSignature(config)
+    if (signature != null && !claimed.has(signature)) {
+      claimed.set(signature, name)
+    }
+  }
+  let servers: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  let heldAside: string[] = []
+  let suppressed: Suppressed[] = []
+  for (const [name, config] of extensionConfigs) {
+    if (isMcpServerDisabled(name) || isServerDenied(name, config) || !isServerAllowed(name, config)) {
+      heldAside.push(name)
+      continue
+    }
+    const signature = getMcpServerSignature(config)
+    if (signature == null) {
+      servers.set(name, config)
+      continue
+    }
+    const existing = claimed.get(signature)
+    if (existing != null) {
+      suppressed.push({ name, duplicateOf: existing })
+      continue
+    }
+    claimed.set(signature, name)
+    servers.set(name, config)
+  }
+  for (const name of heldAside) {
+    const config = extensionConfigs.get(name)
+    if (config != null && !servers.has(name)) {
+      servers.set(name, config)
+    }
+  }
+  return { servers, suppressed }
+}
+
+function suppressionNotices(suppressed: Suppressed[]): string[] {
+  let notices: string[] = []
+  for (const each of suppressed) {
+    const parsed = extensionManifest.parseServerRuntimeName(each.name)
+    if (parsed == null) {
+      continue
+    }
+    notices.push(`MCP server "${parsed.label}" from extension "${parsed.name}" was suppressed as a duplicate of "${each.duplicateOf}"`)
+  }
+  return notices
+}
+
+function readProjectMcpDocument(mcpJsonPath: string): Map<string, json.Value> uses files fails ConfigFault {
+  const raw = files.read(mcpJsonPath) catch {
+    NotFound => {
+      let empty: Map<string, json.Value> = new Map()
+      empty.set("mcpServers", { kind: "map", map: new Map() })
+      return empty
+    }
+    Denied => {
+      fail ConfigFault { message: `Failed to read MCP configuration file: EACCES: permission denied, open '${mcpJsonPath}'` }
+    }
+  }
+  const value = json.parse(raw) catch {
+    fail ConfigFault { message: `MCP configuration file is not valid JSON: ${jsonfault.message(raw) ?? "Unexpected end of JSON input"}` }
+  }
+  if (value == null || value.kind != "map") {
+    fail ConfigFault { message: `${mcpJsonPath} ${SCHEMA_MISMATCH}` }
+  }
+  let document = value.map
+  const servers = document.get("mcpServers")
+  if (servers != null && servers.kind != "map") {
+    fail ConfigFault { message: `${mcpJsonPath} ${SCHEMA_MISMATCH}` }
+  }
+  if (servers == null) {
+    document.set("mcpServers", { kind: "map", map: new Map() })
+  }
+  return document
+}
+
+function writeProjectMcpFile(document: Map<string, json.Value>, action: string) uses files, shell, clock, random, screen fails ConfigFault {
+  const mcpJsonPath = configPaths.projectMcpFilePath(filesCwd.getCwd(""))
+  let mode = 0o644
+  try {
+    mode = files.stat(mcpJsonPath).mode & 0o777
+  } catch {
+    mode = 0o644
+  }
+  try {
+    durablePublish.durableAtomicPublishSync(mcpJsonPath, `${json.stringify({ kind: "map", map: document }, 2)}\n`, { mode })
+  } catch (e: durablePublish.DurablePublishError) {
+    if (e.phase == "rename") {
+      debugLog.logForDebugging(`Failed to write to ${mcpJsonPath}: ${e.message}`, "error")
+      fail ConfigFault { message: `Could not ${action} \u{2014} the MCP configuration file could not be written; close what holds it and try again.` }
+    }
+    fail ConfigFault { message: `Failed to write to ${mcpJsonPath}: ${e.message}` }
+  }
+}
+
+function stripScope(config: json.Value): json.Value {
+  if (config == null || config.kind != "map") {
+    return config
+  }
+  let kept: Map<string, json.Value> = new Map()
+  for (const [k, v] of config.map) {
+    if (k != "scope") {
+      kept.set(k, v)
+    }
+  }
+  return { kind: "map", map: kept }
+}
+
+function configProblem(config: json.Value): string {
+  if (config == null || config.kind != "map") {
+    return ": Invalid input: expected object, received " + (config == null ? "null" : config.kind == "list" ? "array" : config.kind)
+  }
+  const typed = config.map.get("type")
+  const type = typed != null && typed.kind == "string" ? typed.string : ""
+  if (type == "" || type == "stdio") {
+    const command = config.map.get("command")
+    return command == null ? "command: Invalid input: expected string, received undefined" : "command: Invalid input"
+  }
+  if (type == "sse" || type == "http" || type == "ws" || type == "sse-ide" || type == "ws-ide") {
+    const url = config.map.get("url")
+    return url == null ? "url: Invalid input: expected string, received undefined" : "url: Invalid input"
+  }
+  return `type: Invalid input`
+}
+
+function addMcpConfig(name: string, config: json.Value, scope: string) uses files, shell, clock, random, screen fails ConfigFault {
+  if (!regex.test(SERVER_NAME, name)) {
+    fail ConfigFault { message: `Invalid MCP server name "${name}": names may only contain letters, numbers, hyphens and underscores` }
+  }
+  if (name == "__proto__") {
+    fail ConfigFault { message: `Invalid MCP server name "${name}": this name cannot be stored \u{2014} choose another` }
+  }
+  if (mercuryServerConfig.isMercuryServerEnabled() && mercuryServerConfig.isMercuryServer(name)) {
+    fail ConfigFault { message: `"${name}" is reserved for Mercury's in-process MCP server (disable with MERCURY_COORDINATION_MCP=0)` }
+  }
+  if (doesEnterpriseMcpConfigExist()) {
+    fail ConfigFault { message: `Cannot add MCP server: the managed MCP configuration file (${configPaths.getEnterpriseMcpFilePath()}) is in force and alone decides which MCP servers exist` }
+  }
+  const parsed = mcpServerRecords.parseServerConfig(config, scope)
+  if (parsed == null) {
+    fail ConfigFault { message: `Invalid MCP server configuration: ${configProblem(config)}` }
+  }
+  let missing: string[] = []
+  const refusal = stdioCommandSafety.mcpStdioCommandRefusal(name, parsed) ?? stdioCommandSafety.mcpStdioCommandRefusal(name, expandServerConfig(parsed, missing))
+  if (refusal != null) {
+    fail ConfigFault { message: refusal }
+  }
+  if (isServerDenied(name, parsed)) {
+    fail ConfigFault { message: `MCP server "${name}" is explicitly blocked by enterprise policy` }
+  }
+  if (!isServerAllowed(name, parsed)) {
+    fail ConfigFault { message: `MCP server "${name}" is not allowed by enterprise policy` }
+  }
+  const stored = stripScope(config)
+  if (scope == "project") {
+    const mcpJsonPath = configPaths.projectMcpFilePath(filesCwd.getCwd(""))
+    let document = readProjectMcpDocument(mcpJsonPath)
+    const servers = document.get("mcpServers")
+    let entries: Map<string, json.Value> = servers != null && servers.kind == "map" ? servers.map : new Map()
+    if (entries.has(name)) {
+      fail ConfigFault { message: `MCP server "${name}" already exists in ${mcpJsonPath}` }
+    }
+    entries.set(name, stored)
+    document.set("mcpServers", { kind: "map", map: entries })
+    writeProjectMcpFile(document, `add MCP server ${name}`)
+    return
+  }
+  if (scope == "user") {
+    const servers = globalConfig.getGlobalConfig().mcpServers ?? new Map()
+    if (servers.has(name)) {
+      fail ConfigFault { message: `MCP server "${name}" already exists in the user config` }
+    }
+    let next = servers
+    next.set(name, stored)
+    let map: Map<string, json.Value> = new Map()
+    for (const [k, v] of next) {
+      map.set(k, v)
+    }
+    const refused = globalConfig.saveGlobalConfig("mcpServers", { kind: "map", map })
+    if (refused != "") {
+      fail ConfigFault { message: `Could not add MCP server ${name} \u{2014} the MCP configuration file could not be written; close what holds it and try again.` }
+    }
+    return
+  }
+  if (scope == "local") {
+    const current = configProjectConfig.getCurrentProjectConfig().get("mcpServers")
+    if (current != null && current.kind == "map" && current.map.has(name)) {
+      fail ConfigFault { message: `MCP server "${name}" already exists in the local config` }
+    }
+    configProjectConfig.saveCurrentProjectConfig(record => {
+      let next = record
+      const had = next.get("mcpServers")
+      let entries: Map<string, json.Value> = had != null && had.kind == "map" ? had.map : new Map()
+      entries.set(name, stored)
+      next.set("mcpServers", { kind: "map", map: entries })
+      return next
+    })
+    return
+  }
+  fail ConfigFault { message: `Cannot add an MCP server to the ${scope} scope` }
+}
+
+function removeMcpConfig(name: string, scope: string) uses files, shell, clock, random, screen fails ConfigFault {
+  if (scope == "project") {
+    const mcpJsonPath = configPaths.projectMcpFilePath(filesCwd.getCwd(""))
+    try {
+      files.stat(mcpJsonPath)
+    } catch {
+      fail ConfigFault { message: `MCP server "${name}" does not exist in ${mcpJsonPath}` }
+    }
+    let document = readProjectMcpDocument(mcpJsonPath)
+    const servers = document.get("mcpServers")
+    let entries: Map<string, json.Value> = servers != null && servers.kind == "map" ? servers.map : new Map()
+    if (!entries.has(name)) {
+      fail ConfigFault { message: `MCP server "${name}" does not exist in ${mcpJsonPath}` }
+    }
+    entries.delete(name)
+    document.set("mcpServers", { kind: "map", map: entries })
+    writeProjectMcpFile(document, "update MCP configuration")
+  } else if (scope == "user") {
+    let servers = globalConfig.getGlobalConfig().mcpServers ?? new Map()
+    if (!servers.has(name)) {
+      fail ConfigFault { message: `MCP server "${name}" is not user-scoped` }
+    }
+    servers.delete(name)
+    let map: Map<string, json.Value> = new Map()
+    for (const [k, v] of servers) {
+      map.set(k, v)
+    }
+    globalConfig.saveGlobalConfig("mcpServers", { kind: "map", map })
+  } else if (scope == "local") {
+    const current = configProjectConfig.getCurrentProjectConfig().get("mcpServers")
+    if (current == null || current.kind != "map" || !current.map.has(name)) {
+      fail ConfigFault { message: `MCP server "${name}" is not in the project-local config` }
+    }
+    configProjectConfig.saveCurrentProjectConfig(record => {
+      let next = record
+      const had = next.get("mcpServers")
+      let entries: Map<string, json.Value> = had != null && had.kind == "map" ? had.map : new Map()
+      entries.delete(name)
+      next.set("mcpServers", { kind: "map", map: entries })
+      return next
+    })
+  } else {
+    fail ConfigFault { message: `Cannot remove an MCP server from the ${scope} scope` }
+  }
+  mcpAuth.forgetMcpNeedsAuth(name)
 }

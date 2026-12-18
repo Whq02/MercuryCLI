@@ -1,3 +1,54 @@
-function needsAuth(name: string, config: mcpServerRecords.ServerConfig): mcpClient.Conn {
+function needsAuthCachePath(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? paths.join(filesPath.style(), filesPath.homedir(), ".quicksilver"), "mcp-needs-auth-cache.json")
+}
+
+function cached(): Map<string, json.Value> uses files, shell {
+  const raw = files.read(needsAuthCachePath()) catch {
+    return new Map()
+  }
+  const parsed = wirecore.parse(raw)
+  return parsed != null && parsed.kind == "map" ? parsed.map : new Map()
+}
+
+function written(entries: Map<string, json.Value>) uses files, shell {
+  const path = needsAuthCachePath()
+  try {
+    const dir = paths.dirname(filesPath.style(), path)
+    try {
+      files.stat(dir)
+    } catch {
+      files.mkdir(dir)
+    }
+    files.write(path, json.stringify({ kind: "map", map: entries }, 2))
+  } catch {
+  }
+}
+
+function writeNeedsAuth(serverName: string) uses files, shell, clock {
+  let entries = cached()
+  let stamp: Map<string, json.Value> = new Map()
+  stamp.set("timestamp", clock.now())
+  entries.set(serverName, { kind: "map", map: stamp })
+  written(entries)
+}
+
+function clearMcpAuthCache() uses files, shell {
+  try {
+    files.remove(needsAuthCachePath())
+  } catch {
+  }
+}
+
+function forgetMcpNeedsAuth(serverName: string) uses files, shell {
+  let entries = cached()
+  if (!entries.has(serverName)) {
+    return
+  }
+  entries.delete(serverName)
+  written(entries)
+}
+
+function needsAuth(name: string, config: mcpServerRecords.ServerConfig): mcpClient.Conn uses files, shell, clock {
+  writeNeedsAuth(name)
   return mcpClient.fresh(name, config, "needs-auth")
 }
