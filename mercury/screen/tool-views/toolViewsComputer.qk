@@ -1,0 +1,121 @@
+function clip(text: string, cap: int): string {
+  return text.length > cap ? `${text.slice(0, cap)}\u{2026}` : text
+}
+
+function optional(value: json.Value, key: string): string | null {
+  const found = wirecore.at(value, key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function targetOf(value: json.Value): fastRoad.ElementTarget {
+  const nth = wirecore.at(value, "nth")
+  return { role: optional(value, "role"), name: optional(value, "name"), text: optional(value, "text"), nth: nth != null && nth.kind == "int" ? nth.int : null }
+}
+
+function conditionOf(value: json.Value): waitCondition.WaitCondition {
+  const dialog = wirecore.at(value, "dialog")
+  const gone = wirecore.at(value, "gone")
+  return { role: optional(value, "role"), name: optional(value, "name"), text: optional(value, "text"), title: optional(value, "title"), url: optional(value, "url"), dialog: dialog != null && dialog.kind == "bool" ? dialog.bool : null, focus: optional(value, "focus"), gone: gone != null && gone.kind == "bool" ? gone.bool : null }
+}
+
+function given(input: json.Value, key: string): bool {
+  return wirecore.at(input, key) != null
+}
+
+function numberWords(input: json.Value, key: string): string {
+  const value = wirecore.at(input, key)
+  return value == null ? "undefined" : json.stringify(value)
+}
+
+function startWords(input: json.Value): string {
+  if (given(input, "target")) {
+    return metaComputer.targetWords(targetOf(wirecore.at(input, "target")))
+  }
+  if (given(input, "ref")) {
+    return `ref ${numberWords(input, "ref")}`
+  }
+  return `(${numberWords(input, "x")}, ${numberWords(input, "y")})`
+}
+
+function scrollsAtCentre(input: json.Value): bool {
+  return wirecore.text(input, "action") == "scroll" && !given(input, "x") && !given(input, "y") && !given(input, "target") && !given(input, "ref")
+}
+
+function renderToolUseMessage(raw: json.Value): string | null {
+  if (wirecore.text(raw, "action") == "") {
+    return null
+  }
+  const input = metaComputer.settledInput(raw).input
+  const action = wirecore.text(input, "action")
+  let parts = [action]
+  const named = wirecore.list(input, "modifiers").map(item => item != null && item.kind == "string" ? item.string : "")
+  const modifiers = named.length > 0 ? ` +${named.join("+")}` : ""
+  const count = wirecore.number(input, "count")
+  switch (action) {
+    case "screenshot": {
+      const display = wirecore.at(input, "display")
+      if (display != null && display.kind == "int") {
+        parts.push(`display ${display.int}`)
+      }
+    }
+    case "click", "doubleClick", "rightClick", "move":
+      parts.push(`${startWords(input)}${modifiers}${count != 0 ? ` \u{d7}${count}` : ""}`)
+    case "drag":
+      parts.push(`${startWords(input)} \u{2192} ${given(input, "toTarget") ? metaComputer.targetWords(targetOf(wirecore.at(input, "toTarget"))) : `(${numberWords(input, "toX")}, ${numberWords(input, "toY")})`}${modifiers}`)
+    case "scroll":
+      parts.push(`${scrollsAtCentre(input) ? "the centre of the last screenshot" : startWords(input)} by ${wirecore.number(input, "dx")}, ${wirecore.number(input, "dy")}${modifiers}`)
+    case "type": {
+      const text = wirecore.at(input, "text")
+      if (text != null && text.kind == "string") {
+        const quoted = json.stringify(text)
+        parts.push(`"${clip(quoted.slice(1, quoted.length - 1), 30)}" (${text.string.length} chars)`)
+      }
+    }
+    case "key":
+      parts.push(wirecore.text(input, "key"))
+    case "hold":
+      parts.push(`${wirecore.text(input, "key")} ${wirecore.number(input, "durationMs")}ms`)
+    case "wait":
+      parts.push(given(input, "until") ? `until ${metaComputer.waitConditionWords(conditionOf(wirecore.at(input, "until")))}` : `${given(input, "durationMs") ? wirecore.number(input, "durationMs") : 1000}ms`)
+    case "focusApp":
+      parts.push(wirecore.text(wirecore.at(input, "focusApp"), "name"))
+    case "read": {
+      const clipboard = wirecore.at(input, "clipboard")
+      if (clipboard != null && clipboard.kind == "bool" && clipboard.bool) {
+        parts.push("clipboard")
+      } else if (given(input, "ref")) {
+        parts.push(`ref ${numberWords(input, "ref")}`)
+      } else if (given(input, "target")) {
+        parts.push(metaComputer.targetWords(targetOf(wirecore.at(input, "target"))))
+      }
+    }
+    case "find":
+      if (given(input, "target")) {
+        parts.push(metaComputer.targetWords(targetOf(wirecore.at(input, "target"))))
+      }
+    case "sequence":
+      parts.push(`${wirecore.list(input, "steps").length} acts`)
+    case "file": {
+      const path = wirecore.text(input, "path")
+      const cut = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+      parts.push(`${startWords(input)} \u{2190} ${clip(path.slice(cut + 1), 30)}`)
+    }
+    case "fill":
+      parts.push(`${given(input, "target") ? metaComputer.targetWords(targetOf(wirecore.at(input, "target"))) : given(input, "ref") ? `ref ${numberWords(input, "ref")}` : ""} (${wirecore.text(input, "text").length} chars)`)
+  }
+  return wrap.plain(parts.filter(part => part != "").join(" "))
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, verbose: bool): string[] {
+  const tone = toolCardGrammar.cardToneOf(tok, wirecore.text(output, "outcome"))
+  const lines = wrap.plain(wirecore.text(output, "result")).split("\n")
+  const shown = verbose ? lines : lines.slice(0, 10)
+  let rows = [color.paint(`${tone.glyph} `, tone.tone) + color.paint(`computer ${wirecore.text(output, "action")}`, mercuryPalette.FAINT)]
+  for (const line of shown) {
+    rows.push(color.paint(`  ${line}`, mercuryPalette.FAINT))
+  }
+  if (!verbose && lines.length > shown.length) {
+    rows.push(color.paint(`  \u{2026} ${lines.length - shown.length} more line(s)`, mercuryPalette.FAINT))
+  }
+  return rows
+}

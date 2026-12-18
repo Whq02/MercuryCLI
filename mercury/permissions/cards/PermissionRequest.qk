@@ -15,17 +15,17 @@ type Ask = {
   card?: CardFacts
 }
 
-type CardChoice = { value: string, label: string, outcome: "allow" | "deny", rules: permissions.PermissionUpdate[], feedback: "" | "accept" | "reject", placeholder?: string, input?: json.Value, noteKey?: string }
+type CardChoice = { value: string, label: string, outcome: "allow" | "deny", rules: permissions.PermissionUpdate[], feedback: "" | "accept" | "reject", placeholder?: string, input?: json.Value, noteKey?: string, effect?: string, refusal?: string }
 
 type CardFacts = { title: string, body: string, after: string, started: string, lines: string[], lead: string, description: string, question: string, prompt: bool, choices: CardChoice[], apollo?: ApolloReviewPermissionRequest.ApolloFacts, changeSet?: ChangeSetPermissionRequest.ChangeSetFacts, unexplained?: bool, cancel?: string }
 
-type CardAsk = { toolName: string, given: json.Value, description: string, command: string | null, seat: string, suggestions: permissions.PermissionUpdate[], reasonType: string, reasonText: string }
+type CardAsk = { toolName: string, given: json.Value, description: string, command: string | null, seat: string, suggestions: permissions.PermissionUpdate[], reasonType: string, reasonText: string, message: string }
 
 type ShellFacts = { suggestions: permissions.PermissionUpdate[], suggestLabel: string, reasonType: string, warning: string, explainable: bool, explain?: permissionExplainer.ExplainSeed }
 
 type Explained = { asked: bool, settled: bool, value: permissionExplainer.PermissionExplanation | null }
 
-type Answer = { outcome: "allow" | "deny", feedback: string, input?: json.Value, rules?: permissions.PermissionUpdate[], interview?: QuestionPermissionRequest.Op[] }
+type Answer = { outcome: "allow" | "deny", feedback: string, input?: json.Value, rules?: permissions.PermissionUpdate[], interview?: QuestionPermissionRequest.Op[], effect?: string }
 
 type Seed = { prefix: string | null, hadWildcard: bool }
 
@@ -185,7 +185,7 @@ function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
   if (card != null && pressed.chosen != "") {
     const choice = card.choices.find(one => one.value == pressed.chosen)
     if (choice == null || choice.outcome == "deny") {
-      return { state: next, answer: { outcome: "deny", feedback: pressed.feedback } }
+      return { state: next, answer: { outcome: "deny", feedback: choice?.refusal ?? pressed.feedback } }
     }
     const typed = pressed.feedback.trim()
     const noteKey = choice.noteKey
@@ -193,7 +193,7 @@ function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
     if (noteKey != null && chosenInput != null) {
       return { state: next, answer: { outcome: "allow", feedback: "", rules: choice.rules, input: typed == "" ? chosenInput : withField(chosenInput, noteKey, { kind: "string", string: typed }) } }
     }
-    return { state: next, answer: { outcome: "allow", feedback: chosenInput == null ? pressed.feedback : typed, rules: choice.rules, input: chosenInput } }
+    return { state: next, answer: { outcome: "allow", feedback: chosenInput == null ? pressed.feedback : typed, rules: choice.rules, input: chosenInput, effect: choice.effect } }
   }
   const facts = s.ask.shell
   switch (pressed.chosen) {
@@ -368,6 +368,8 @@ function cardFor(ask: CardAsk): CardFacts uses files, shell, clock, screen, rand
       return GitPermissionRequest.gitCard(ask.given, ask.description, ask.command)
     case "Skill":
       return SkillPermissionRequest.skillCard(ask.given)
+    case "Computer":
+      return ComputerPermissionRequest.computerCard(ask)
   }
   const media = MediaPermissionRequest.mediaKindOf(ask.toolName)
   if (media != null) {
@@ -510,6 +512,6 @@ function askFor(t: tool.Tool, given: json.Value, use: tool.Use, decided: permiss
     QuestionPermissionRequest.present(given, use.id)
   }
   const file = shell ? null : FilePermissionDialog.factsFor(t, given, use.seat)
-  const card = shell || file != null ? null : cardFor({ toolName: t.name, given, description: describedFor(t.name, given, t.description), command, seat: use.seat, suggestions: decided.suggestions ?? [], reasonType: reasonTypeOf(decided.decisionReason ?? null), reasonText: reasonTextOf(decided.decisionReason ?? null) })
+  const card = shell || file != null ? null : cardFor({ toolName: t.name, given, description: describedFor(t.name, given, t.description), command, seat: use.seat, suggestions: decided.suggestions ?? [], reasonType: reasonTypeOf(decided.decisionReason ?? null), reasonText: reasonTextOf(decided.decisionReason ?? null), message: decided.message })
   return { id: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? shellDescription(t.name, given) : "", folder, crewmate: use.seat, reason, input: given, shell: shell ? shellFacts(t.name, command ?? "", offered, reasonType, filesCwd.getOriginalCwd()) : null, file, card }
 }
