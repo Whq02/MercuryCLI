@@ -1,0 +1,93 @@
+const CHANGESET_CONTRACT_VERSION = 1
+
+const CHANGESET_MAX_FILES = 32
+const CHANGESET_MAX_HUNKS_PER_FILE = 32
+const CHANGESET_MAX_HUNKS_TOTAL = 128
+const CHANGESET_MAX_STAGED_BYTES = 4000000
+const CHANGESET_MAX_DIFF_LINES = 240
+const CHANGESET_PLAN_RING = 16
+const CHANGESET_PLAN_TTL_MS = 1800000
+const CHANGESET_BUNDLE_KEEP_TERMINAL = 8
+
+type ChangeSetMemberEdit = { old_string: string, new_string: string, replace_all?: bool }
+
+type ExactEditOutcome = { ok: bool, actual: string, replacement: string, message: string }
+
+type MatchedEdit = { actual: string, replaceAll: bool }
+
+type ChangeSetMemberInput = {
+  op?: "create" | "edit" | "delete" | "move",
+  file_path: string,
+  content?: string,
+  expected_anchor?: string,
+  relocated?: bool,
+  hunks?: editHunks.EditHunkInput[],
+  edits?: ChangeSetMemberEdit[],
+  new_path?: string
+}
+
+type ChangeSetTargetPlan = {
+  requestedPath: string,
+  canonicalPath: string,
+  expectedAnchor: string | null,
+  observedAnchor: string | null,
+  landedAnchor: string | null,
+  originalDigest: string,
+  plannedDigest: string,
+  originalByteLength: int,
+  plannedByteLength: int,
+  encoding: syncFileRead.Encoding,
+  lineEndings: syncFileRead.LineEndingType,
+  finalNewline: bool,
+  hunkSpans: editHunks.HunkSpan[],
+  plannedContent: string,
+  diskContent: string | null,
+  diff: diffBudget.BoundedDiff,
+  changed: bool,
+  fileOp: "" | "create" | "delete" | "move",
+  newPath: string | null,
+  staleRecovery: string | null
+}
+
+type ChangeSetTargetBytes = { canonicalPath: string, originalBytes: string, plannedBytes: string }
+
+type ChangeSetPlanState = "prepared" | "applied" | "no-change" | "stale" | "failed" | "indeterminate" | "discarded" | "expired" | "cancelled" | "recovered"
+
+type ChangeSetPlan = {
+  version: int,
+  id: string,
+  digest: string,
+  ownerKey: string,
+  createdAt: int,
+  expiresAt: int,
+  state: ChangeSetPlanState,
+  targets: ChangeSetTargetPlan[],
+  changedPaths: string[],
+  noChangePaths: string[],
+  totalHunks: int,
+  note: string | null,
+  appliedAt: int | null,
+  operationId: string | null
+}
+
+type ChangeSetMemberFailure = { path: string, code: string, message: string }
+
+type ChangeSetRefusal = { code: string, message: string, failures: ChangeSetMemberFailure[], recovery: string }
+
+type ChangeSetPlanResult = { ok: bool, plan: ChangeSetPlan | null, bytes: Map<string, ChangeSetTargetBytes>, refusal: ChangeSetRefusal | null }
+
+function changeSetEnabled(): bool uses shell {
+  return lineAnchors.changeTransactionEnabled() && editHunks.editHunksEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_CHANGESET"))
+}
+
+function changeSetHomeDir(): string uses files, shell {
+  return `${settings.home() ?? "."}/changesets`
+}
+
+function changeSetJournalDir(): string uses files, shell {
+  return `${changeSetHomeDir()}/journal`
+}
+
+function changeSetBundleRoot(): string uses files, shell {
+  return `${changeSetHomeDir()}/bundles`
+}

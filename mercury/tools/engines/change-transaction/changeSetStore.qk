@@ -1,0 +1,51 @@
+type OwnerPlans = { plans: Map<string, changeSetContracts.ChangeSetPlan>, order: string[], evicted: string[] }
+
+let owned: Map<string, OwnerPlans> = new Map()
+
+door function rememberChangeSetPlan(owner: string, plan: changeSetContracts.ChangeSetPlan) {
+  let mine: OwnerPlans = owned.get(owner) ?? { plans: new Map(), order: [], evicted: [] }
+  if (!mine.plans.has(plan.id)) {
+    mine.order.push(plan.id)
+  }
+  mine.plans.set(plan.id, plan)
+  while (mine.order.length > changeSetContracts.CHANGESET_PLAN_RING) {
+    const dropped = mine.order[0]
+    mine.order = mine.order.slice(1)
+    mine.plans.delete(dropped)
+    mine.evicted.push(dropped)
+    if (mine.evicted.length > 128) {
+      mine.evicted = mine.evicted.slice(1)
+    }
+  }
+  owned.set(owner, mine)
+}
+
+door function getChangeSetPlan(owner: string, id: string): changeSetContracts.ChangeSetPlan | null {
+  const mine = owned.get(owner)
+  return mine == null ? null : mine.plans.get(id)
+}
+
+door function changeSetPlanEvicted(owner: string, id: string): bool {
+  const mine = owned.get(owner)
+  return mine != null && mine.evicted.includes(id)
+}
+
+function changeSetPlanExpired(plan: changeSetContracts.ChangeSetPlan, now: int): bool {
+  return now > plan.expiresAt
+}
+
+door function setChangeSetPlanState(owner: string, id: string, state: changeSetContracts.ChangeSetPlanState, note: string | null, appliedAt: int | null, operationId: string | null): changeSetContracts.ChangeSetPlan | null {
+  const mine = owned.get(owner)
+  if (mine == null) {
+    return null
+  }
+  const cur = mine.plans.get(id)
+  if (cur == null) {
+    return null
+  }
+  const next: changeSetContracts.ChangeSetPlan = { ...cur, state, note: note ?? cur.note, appliedAt: appliedAt ?? cur.appliedAt, operationId: operationId ?? cur.operationId }
+  let plans = mine.plans
+  plans.set(id, next)
+  owned.set(owner, { plans, order: mine.order, evicted: mine.evicted })
+  return next
+}

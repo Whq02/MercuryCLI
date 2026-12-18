@@ -1,0 +1,43 @@
+const SNAPSHOT_ENTRY_CAP = 24
+const SNAPSHOT_BYTES_CAP = 4194304
+const SNAPSHOT_PER_ENTRY_BYTES = 1048576
+
+type RingEntry = { content: string, path: string, at: int }
+
+let rings: Map<string, Map<string, RingEntry>> = new Map()
+
+door function rememberAnchoredSnapshot(owner: string, anchor: string, content: string, path: string, now: int) {
+  if (content.length > SNAPSHOT_PER_ENTRY_BYTES) {
+    return
+  }
+  let entries: Map<string, RingEntry> = rings.get(owner) ?? new Map()
+  entries.delete(anchor)
+  entries.set(anchor, { content, path, at: now })
+  let total = 0
+  for (const e of entries.values()) {
+    total += e.content.length
+  }
+  while (entries.size > SNAPSHOT_ENTRY_CAP || total > SNAPSHOT_BYTES_CAP) {
+    const oldest = entries.keys()[0]
+    total -= entries[oldest].content.length
+    entries.delete(oldest)
+  }
+  rings.set(owner, entries)
+}
+
+door function recallAnchoredSnapshot(owner: string, anchor: string): RingEntry | null {
+  const ring = rings.get(owner)
+  if (ring == null) {
+    return null
+  }
+  const entry = ring.get(anchor)
+  if (entry == null) {
+    return null
+  }
+  const parsed = snapshotAnchor.parseAnchor(anchor)
+  if (parsed == null) {
+    return null
+  }
+  const reminted = parsed.kind == "full" ? snapshotAnchor.mintFileAnchor(entry.content) : snapshotAnchor.mintRangeAnchor(entry.content, parsed.startLine, parsed.lineCount)
+  return reminted == anchor ? entry : null
+}

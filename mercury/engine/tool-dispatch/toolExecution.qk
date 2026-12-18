@@ -89,7 +89,13 @@ door function prompt(command: string, allowed: bool, system: string, seat: strin
 }
 
 door function quick(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
-  return codemode.call(use.id, given, confined(), { ...use, allowed: liveAllowed(use.allowed, use.seat) })
+  try {
+    return codemode.call(use.id, given, confined(), { ...use, allowed: liveAllowed(use.allowed, use.seat) })
+  } catch (e: json.BadJson) {
+    return dialog.result(use.id, prompts.unreadable(e.at), true)
+  } catch (e: json.Mismatch) {
+    return dialog.result(use.id, prompts.FIELDS, true)
+  }
 }
 
 function visible(command: string): string {
