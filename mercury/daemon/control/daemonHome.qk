@@ -32,19 +32,8 @@ function daemonStatePath(): string uses files, shell {
 }
 
 function ensureDaemonHomeDir(dir: string) uses files {
-  let at = ""
-  for (const part of dir.split("/")) {
-    if (part == "") {
-      continue
-    }
-    at = `${at}/${part}`
-    try {
-      files.mkdir(at)
-    } catch (e: NotFound | Denied) {
-      continue
-    }
-  }
   try {
+    folders.make(dir)
     files.chmod(dir, DAEMON_DIR_MODE)
   } catch (e: NotFound | Denied) {
     return
@@ -52,7 +41,7 @@ function ensureDaemonHomeDir(dir: string) uses files {
 }
 
 function standInDaemonHome(dir: string): string | null uses files {
-  if (!dir.startsWith("/")) {
+  if (!paths.isAbsolute(filesPath.style(), dir)) {
     return `its own folder ${dir} is named from the folder it was started in`
   }
   try {
