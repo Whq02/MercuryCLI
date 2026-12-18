@@ -623,3 +623,4 @@ src/models/sign-in/account-ledger/accountIdentity.ts -> mercury/models/sign-in/a
 src/models/roads/gemini/geminiInteractionsUsage.ts -> mercury/models/roads/gemini/geminiInteractionsUsage.qk (the context input reaches requestGauge as usage.context)
 src/models/roads/qwen/QwenConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded: the Qwen card's words and its store)
 src/models/roads/local/localFetch.ts -> mercury/transport/loophttp.qk (folded: a local server on this machine is reached on its own socket, never through the proxy)
+src/models/hosting/vendors/hyperstack.ts -> mercury/models/hosting/vendors/hyperstack.qk (whole; base URL and the api_key header as the live API reference gives them)

@@ -1,0 +1,529 @@
+const HYPERSTACK_API = "https://infrahub-api.nexgencloud.com/v1"
+const PUBLIC_IP_HOURLY = 0.00672043
+const HYPERSTACK_STORAGE_NOTICE = "Local disk included; Terminate deletes it. Hibernation loses ephemeral data. Compute bills per minute even while shut down; price includes the $0.00672043/hr public IP."
+const HYPERSTACK_KEY_NOTICE = "Adds an SSH key to the selected Hyperstack environment; creates the environment if needed. Remove the key in the console when finished."
+const CUDA_IMAGE = regex.compile("CUDA (\\d+\\.\\d+) with Docker$", "")
+const MONEY = regex.compile("^(?:\\d+(?:\\.\\d+)?|\\d+E-\\d+)$", "i")
+const TRANSITIONAL = ["HIBERNATING", "RESTORING", "STARTING", "STOPPING", "REBOOTING", "CREATING", "BUILD", "DELETING", "DELETED", "ERROR"]
+const DELETE_WAIT_MS = 120000
+const DELETE_PAUSE_MS = 2000
+const LOGS_WAIT_MS = 10000
+const LOGS_PAUSE_MS = 1000
+
+type HsClient = { id: int, api: hostHttp.VendorApi }
+
+type HsGpu = { id: string, memory: float }
+
+type HsFlavor = { id: int, name: string, gpu: string, gpu_count: int, cpu: float, ram: float, disk: float, ephemeral?: float }
+
+type HsOfferFlavor = { id: int, name: string, gpu: string, gpu_count: int, cpu: float, ram: float, disk: float, ephemeral?: float, region_name: string, stock_available: bool }
+
+type HsInstance = { id: int, name: string, status: string, flavor: HsFlavor, created_at: string, floating_ip?: string }
+
+type HsEnvironment = { id: int, name: string, region: string }
+
+type HsKeyEnvironment = { id: int, name: string }
+
+type HsKey = { id: int, name: string, public_key: string, environment: HsKeyEnvironment }
+
+type HsCompatible = { flavor_id: int, constraints?: Map<string, json.Value> }
+
+type HsRestrictions = { has_flavor_restrictions: bool, compatible_flavors: HsCompatible[] }
+
+type HsImage = { id: int, name: string, region_name: string, flavor_restrictions?: HsRestrictions }
+
+type HsPlacement = { flavor: string, region: string, image: int, ephemeral: bool }
+
+type HsPrepared = { environment: string, key: string }
+
+type HsSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[] }
+
+const GPUS: Map<string, HsGpu> = {
+  "RTX-PRO6000-SE": { id: "NVIDIA RTX PRO 6000 Blackwell", memory: 96.0 },
+  "H100-80G-PCIe": { id: "NVIDIA H100", memory: 80.0 },
+  "H100-80G-PCIe-NVLink": { id: "NVIDIA H100", memory: 80.0 },
+  "H100-80G-SXM5": { id: "NVIDIA H100", memory: 80.0 },
+  "H200-141G-SXM5": { id: "NVIDIA H200", memory: 141.0 },
+  "B200-SXM": { id: "NVIDIA B200", memory: 192.0 },
+  "B300-SXM": { id: "NVIDIA B300", memory: 288.0 }
+}
+
+let clients = 0
+let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+let placements: Map<string, HsPlacement> = new Map()
+
+door function nextClient(): int {
+  clients += 1
+  return clients
+}
+
+door function keepShapes(client: int, shapes: runpod.HostOffer[]) {
+  lastShapes.set(client, shapes)
+}
+
+door function shapes(client: HsClient): runpod.HostOffer[] {
+  return lastShapes.get(client.id) ?? []
+}
+
+door function place(offer: runpod.HostOffer, placement: HsPlacement) {
+  placements.set(vm.placementKey(offer), placement)
+}
+
+door function placementOf(offer: runpod.HostOffer): HsPlacement | null {
+  return placements.get(vm.placementKey(offer))
+}
+
+function hyperstackClient(key: string, base: string | null): HsClient fails hostStore.HostFailed {
+  let headers: Map<string, string> = new Map()
+  headers.set("api_key", key)
+  return { id: nextClient(), api: hostHttp.vendorApi("Hyperstack", key, base ?? HYPERSTACK_API, [HYPERSTACK_API], [400, 401, 403, 404, 422, 429], false, headers, [], false) }
+}
+
+function rateLimitPolicy(client: HsClient): string {
+  return hostHttp.policy(client.api) ?? "Hyperstack read failures use bounded backoff. Creates are never retried."
+}
+
+function offersNote(_client: HsClient): string {
+  return "Prices cover the full on-demand shape plus one public IP; billed per minute. H200/B200/B300 shapes are eight GPUs, not single GPUs. Only CUDA-compatible Docker images are offered."
+}
+
+function userData(ephemeral: bool): string {
+  let config: Map<string, json.Value> = new Map()
+  config.set("package_update", true)
+  config.set("packages", ["curl", "util-linux"])
+  if (ephemeral) {
+    config.set("mounts", [["ephemeral0", "/workspace"]])
+  }
+  config.set("runcmd", [["bash", "-ec", `mkdir -p /workspace; ${ephemeral ? "mountpoint -q /workspace; " : ""}chown ubuntu:ubuntu /workspace; groupadd -f docker; usermod -aG docker ubuntu; docker info >/dev/null; touch /workspace/.mercury-vm-ready`]])
+  return `#cloud-config\n${json.stringify(config)}`
+}
+
+function anyJson(text: string): json.Value | null {
+  return wirecore.parse(text)
+}
+
+function confirmed(value: json.Value): bool {
+  const status = wirecore.at(value, "status")
+  return status != null && status.kind == "bool" && status
+}
+
+function money(value: json.Value): float | null {
+  if (value != null && value.kind == "string") {
+    return regex.test(MONEY, value) ? float(value) : null
+  }
+  const number = hostHttp.numberOf(value)
+  return number != null && number >= 0.0 ? number : null
+}
+
+function inForce(text: string | null, now: int, before: bool): bool {
+  if (text == null) {
+    return true
+  }
+  const at = catch dates.parse(text)
+  if (!at.ok) {
+    return false
+  }
+  return before ? at.value <= now : at.value > now
+}
+
+function rates(client: HsClient): Map<string, float> uses clock, network fails hostVendors.VendorFailure {
+  const rows = hostHttp.request(client.api, "/pricebook", "GET", null, false, anyJson)
+  if (rows == null || rows.kind != "list") {
+    fail hostHttp.HostVendorShapeError { message: "Hyperstack returned an unreadable pricebook." }
+  }
+  const now = clock.now()
+  let out: Map<string, float> = new Map()
+  for (const row of rows) {
+    const name = hostHttp.str(row, "name")
+    const value = money(wirecore.at(row, "value"))
+    if (name == null || value == null) {
+      fail hostHttp.HostVendorShapeError { message: "Hyperstack returned an unreadable pricebook." }
+    }
+    if (inForce(hostHttp.str(row, "start_time"), now, true) && inForce(hostHttp.str(row, "end_time"), now, false)) {
+      out.set(name, value)
+    }
+  }
+  return out
+}
+
+function priceOf(client: HsClient, flavor: HsFlavor, rates: Map<string, float>, ip: bool): float fails hostStore.HostFailed {
+  const gpu = flavor.gpu_count > 0 ? rates.get(flavor.gpu) : 0.0
+  const cpu = rates.get("vCPU")
+  const ram = rates.get("RAM")
+  if (gpu == null || cpu == null || ram == null) {
+    fail hostStore.HostFailed { message: `Hyperstack has no readable price for ${hostHttp.redact(client.api, flavor.name)}; refresh prices before renting.` }
+  }
+  const count: float = flavor.gpu_count
+  return gpu * count + cpu * flavor.cpu + ram * flavor.ram + (ip ? PUBLIC_IP_HOURLY : 0.0)
+}
+
+function pages(client: HsClient, path: string, field: string): json.Value[] uses clock, network fails hostVendors.VendorFailure {
+  let rows: json.Value[] = []
+  let seen: int[] = []
+  let page = 1
+  while (true) {
+    const result = hostHttp.request(client.api, `${path}?page=${page}&pageSize=100`, "GET", null, false, anyJson)
+    const items = hostHttp.items(result, field)
+    const at = hostHttp.whole(result, "page")
+    const size = hostHttp.whole(result, "page_size")
+    const count = hostHttp.whole(result, "count")
+    if (!confirmed(result) || items == null || at != page || size == null || size <= 0 || count != items.length || items.length > size) {
+      fail hostHttp.HostVendorShapeError { message: `Hyperstack returned an incomplete ${field} list shape.` }
+    }
+    for (const row of items) {
+      const id = hostHttp.whole(row, "id") ?? 0
+      if (seen.includes(id)) {
+        fail hostStore.HostFailed { message: "Hyperstack repeated a page; the list is incomplete." }
+      }
+      seen.push(id)
+      rows.push(row)
+    }
+    if (items.length < size) {
+      return rows
+    }
+    page += 1
+  }
+  return rows
+}
+
+function typed<T>(rows: json.Value[], field: string, read: (text: string) => T fails json.BadJson | json.Mismatch): T fails hostVendors.VendorFailure {
+  const got = catch read(json.stringify(rows))
+  if (!got.ok) {
+    fail hostHttp.HostVendorShapeError { message: `Hyperstack returned an incomplete ${field} list shape.` }
+  }
+  return got.value
+}
+
+function flavorsOf(text: string): HsOfferFlavor[] fails json.BadJson | json.Mismatch {
+  return json.parse<HsOfferFlavor[]>(text)
+}
+
+function imagesOf(text: string): HsImage[] fails json.BadJson | json.Mismatch {
+  return json.parse<HsImage[]>(text)
+}
+
+function instancesOf(text: string): HsInstance[] fails json.BadJson | json.Mismatch {
+  return json.parse<HsInstance[]>(text)
+}
+
+function environmentsOf(text: string): HsEnvironment[] fails json.BadJson | json.Mismatch {
+  return json.parse<HsEnvironment[]>(text)
+}
+
+function keysOf(text: string): HsKey[] fails json.BadJson | json.Mismatch {
+  return json.parse<HsKey[]>(text)
+}
+
+function nested(value: json.Value, outer: string, inner: string): json.Value[] {
+  let out: json.Value[] = []
+  for (const group of hostHttp.items(value, outer) ?? []) {
+    for (const row of hostHttp.items(group, inner) ?? []) {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+function imageFits(image: HsImage, flavor: HsOfferFlavor, recipe: recipes.HostRecipe): bool {
+  const found = regex.find(CUDA_IMAGE, image.name, 0)
+  if (image.region_name != flavor.region_name || !image.name.startsWith("Ubuntu Server 24.04 LTS ") || found == null) {
+    return false
+  }
+  const cuda = float(regex.group(found, image.name, 1) ?? "") ?? 0.0
+  const wanted = max(float(recipe.cuda) ?? 0.0, flavor.gpu == "B300-SXM" ? 13.2 : 0.0)
+  const restrictions = image.flavor_restrictions
+  return cuda >= wanted && (restrictions == null || !restrictions.has_flavor_restrictions || restrictions.compatible_flavors.some(item => item.flavor_id == flavor.id && (item.constraints ?? new Map()).size == 0))
+}
+
+function asFlavor(row: HsOfferFlavor): HsFlavor {
+  const ephemeral = row.ephemeral
+  return ephemeral != null ? { id: row.id, name: row.name, gpu: row.gpu, gpu_count: row.gpu_count, cpu: row.cpu, ram: row.ram, disk: row.disk, ephemeral } : { id: row.id, name: row.name, gpu: row.gpu, gpu_count: row.gpu_count, cpu: row.cpu, ram: row.ram, disk: row.disk }
+}
+
+function search(client: HsClient, listed: recipes.HostRecipe[]): HsSearch uses clock, network fails hostVendors.VendorFailure {
+  const catalog = hostHttp.request(client.api, "/core/flavors", "GET", null, false, anyJson)
+  if (!confirmed(catalog)) {
+    fail hostHttp.HostVendorShapeError { message: "Hyperstack returned an unreadable flavor list." }
+  }
+  const flavors = typed(nested(catalog, "data", "flavors"), "flavors", flavorsOf)
+  const prices = rates(client)
+  const listing = hostHttp.request(client.api, "/core/images", "GET", null, false, anyJson)
+  if (!confirmed(listing)) {
+    fail hostHttp.HostVendorShapeError { message: "Hyperstack returned an unreadable image list." }
+  }
+  const images = typed(nested(listing, "images", "images"), "images", imagesOf)
+  let offers: runpod.HostOffer[] = []
+  let found: runpod.HostOffer[] = []
+  for (const flavor of flavors) {
+    const gpu = GPUS.get(flavor.gpu)
+    if (gpu == null || flavor.name.toLowerCase().includes("spot") || !prices.has(flavor.gpu)) {
+      continue
+    }
+    const price = priceOf(client, asFlavor(flavor), prices, true)
+    if (price <= PUBLIC_IP_HOURLY) {
+      continue
+    }
+    for (const recipe of listed) {
+      const disk: float = recipe.diskGb
+      const ephemeral = (flavor.ephemeral ?? 0.0) >= disk
+      if (flavor.gpu_count != recipe.count || !recipes.recipeFits(recipe, gpu.id, gpu.memory, flavor.gpu_count, 1) || (!ephemeral && flavor.disk < disk)) {
+        continue
+      }
+      const image = images.find(row => imageFits(row, flavor, recipe))
+      if (image == null) {
+        continue
+      }
+      const shape: runpod.HostOffer = { recipe, gpuId: gpu.id, price, dataCenter: flavor.region_name, availability: flavor.stock_available ? "HIGH" : "NONE" }
+      found.push(shape)
+      if (!flavor.stock_available) {
+        continue
+      }
+      place(shape, { flavor: flavor.name, region: flavor.region_name, image: image.id, ephemeral })
+      offers.push(shape)
+    }
+  }
+  return { offers: offers.sort(vm.sortVmOffers), shapes: found.sort(vm.sortVmOffers) }
+}
+
+function offers(client: HsClient): runpod.HostOffer[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  keepShapes(client.id, [])
+  const read = search(client, recipesFile.currentHostRecipes())
+  keepShapes(client.id, read.shapes)
+  return read.offers
+}
+
+function watchOffer(client: HsClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null uses clock, network fails hostVendors.VendorFailure {
+  return search(client, [recipe]).offers.find(row => row.price <= maxPrice)
+}
+
+function podOf(client: HsClient, row: HsInstance, prices: Map<string, float>): runpod.HostPod fails hostStore.HostFailed {
+  const host = row.floating_ip ?? ""
+  const transitional = TRANSITIONAL.includes(row.status)
+  const cost = transitional ? 0.0 : row.status == "HIBERNATED" ? (host != "" ? PUBLIC_IP_HOURLY : 0.0) : priceOf(client, row.flavor, prices, host != "")
+  return { id: `${row.id}`, name: hostHttp.redact(client.api, row.name), status: row.status == "ACTIVE" ? "RUNNING" : row.status, cost, createdAt: row.created_at, startedAt: row.created_at, ssh: row.status == "ACTIVE" && lambda.ipv4(host) ? { direct: { host, port: 22, username: "ubuntu" } } : {} }
+}
+
+function pods(client: HsClient): runpod.HostPod[] uses clock, network fails hostVendors.VendorFailure {
+  const rows = typed(pages(client, "/core/virtual-machines", "instances"), "instances", instancesOf)
+  if (rows.length == 0) {
+    return []
+  }
+  const prices = rates(client)
+  let out: runpod.HostPod[] = []
+  for (const row of rows) {
+    out.push(podOf(client, row, prices))
+  }
+  return out
+}
+
+function instanceOne(text: string): HsInstance | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  if (value == null || !confirmed(value)) {
+    return null
+  }
+  return json.parse<HsInstance>(json.stringify(wirecore.at(value, "instance")))
+}
+
+function get(client: HsClient, id: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  if (!digitalocean.numericId(id)) {
+    fail hostStore.HostFailed { message: "Hyperstack requires a numeric VM ID." }
+  }
+  const instance = hostHttp.request(client.api, `/core/virtual-machines/${id}`, "GET", null, false, instanceOne)
+  if (`${instance.id}` != id) {
+    fail hostStore.HostFailed { message: "Hyperstack returned a different VM ID." }
+  }
+  return podOf(client, instance, rates(client))
+}
+
+function confirmedOnly(text: string): bool | null {
+  const value = wirecore.parse(text)
+  return value != null && confirmed(value) ? true : null
+}
+
+function environmentsList(client: HsClient): HsEnvironment[] uses clock, network fails hostVendors.VendorFailure {
+  return typed(pages(client, "/core/environments", "environments"), "environments", environmentsOf)
+}
+
+function keypairs(client: HsClient): HsKey[] uses clock, network fails hostVendors.VendorFailure {
+  return typed(pages(client, "/core/keypairs", "keypairs"), "keypairs", keysOf)
+}
+
+function environmentFor(client: HsClient, region: string): HsEnvironment uses clock, network fails hostVendors.VendorFailure {
+  const held = environmentsList(client).find(row => row.region == region)
+  if (held != null) {
+    return held
+  }
+  const name = `mercury-${region.toLowerCase()}`
+  let body: Map<string, json.Value> = new Map()
+  body.set("name", name)
+  body.set("region", region)
+  const made = catch hostHttp.request(client.api, "/core/environments", "POST", body, false, confirmedOnly)
+  if (!made.ok && !environmentsList(client).some(row => row.name == name && row.region == region)) {
+    fail made.failure
+  }
+  const environment = environmentsList(client).find(row => row.name == name && row.region == region)
+  if (environment == null) {
+    fail hostStore.HostFailed { message: "Hyperstack did not confirm the environment; no instance was created." }
+  }
+  return environment
+}
+
+function keyHeld(client: HsClient, name: string, environment: int, material: string): bool uses clock, network fails hostVendors.VendorFailure {
+  return keypairs(client).some(row => row.name == name && row.environment.id == environment && hostHttp.keyMaterial(row.public_key) == material)
+}
+
+function prepareOnce(client: HsClient, publicKey: string, region: string): HsPrepared uses clock, network fails hostVendors.VendorFailure {
+  const environment = environmentFor(client, region)
+  const name = `${vm.vmKeyName(publicKey)}-${environment.id}`
+  const material = hostHttp.keyMaterial(publicKey)
+  const existing = keypairs(client).find(row => row.name == name && row.environment.id == environment.id)
+  if (existing != null && hostHttp.keyMaterial(existing.public_key) != material) {
+    fail hostStore.HostFailed { message: "Hyperstack has a different public key with Mercury\u{2019}s key name; no instance was created." }
+  }
+  if (existing == null) {
+    let body: Map<string, json.Value> = new Map()
+    body.set("name", name)
+    body.set("environment_name", environment.name)
+    body.set("public_key", publicKey.trim())
+    const added = catch hostHttp.request(client.api, "/core/keypairs", "POST", body, false, confirmedOnly)
+    if (!added.ok && !keyHeld(client, name, environment.id, material)) {
+      fail added.failure
+    }
+    if (!keyHeld(client, name, environment.id, material)) {
+      fail hostStore.HostFailed { message: "Hyperstack did not confirm Mercury\u{2019}s SSH public key in this environment; no instance was created." }
+    }
+  }
+  return { environment: environment.name, key: name }
+}
+
+function prepare(client: HsClient, publicKey: string, region: string): HsPrepared uses clock, network fails hostVendors.VendorFailure {
+  return hostHttp.serial(client.api, () => prepareOnce(client, publicKey, region))
+}
+
+function createdId(text: string): int | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  if (value == null || !confirmed(value)) {
+    return null
+  }
+  const rows = hostHttp.items(value, "instances") ?? []
+  const id = rows.length == 1 ? hostHttp.whole(rows[0], "id") : null
+  return id != null && id > 0 ? id : null
+}
+
+function create(client: HsClient, offer: runpod.HostOffer, publicKey: string, name: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  const placement = placementOf(offer)
+  if (placement == null) {
+    fail hostStore.HostFailed { message: vm.UNCHANGED_OFFER }
+  }
+  vm.validateVmCreate(publicKey, name, 50)
+  hostHttp.reconcile(client.api, pods(client), clock.now())
+  const prepared = prepare(client, publicKey, placement.region)
+  let rule: Map<string, json.Value> = new Map()
+  rule.set("direction", "ingress")
+  rule.set("ethertype", "IPv4")
+  rule.set("protocol", "tcp")
+  rule.set("remote_ip_prefix", "0.0.0.0/0")
+  rule.set("port_range_min", 22)
+  rule.set("port_range_max", 22)
+  let body: Map<string, json.Value> = new Map()
+  body.set("count", 1)
+  body.set("name", name)
+  body.set("environment_name", prepared.environment)
+  body.set("key_name", prepared.key)
+  body.set("flavor_name", placement.flavor)
+  body.set("image_id", placement.image)
+  body.set("assign_floating_ip", true)
+  body.set("enable_port_randomization", false)
+  body.set("create_bootable_volume", false)
+  body.set("security_rules", [rule])
+  body.set("user_data", userData(placement.ephemeral))
+  const sent = catch hostHttp.request(client.api, "/core/virtual-machines", "POST", body, true, createdId)
+  if (!sent.ok) {
+    if (lambda.ambiguous(() => {
+      fail sent.failure
+    })) {
+      hostHttp.remember(client.api, name, clock.now())
+    }
+    fail sent.failure
+  }
+  const id = `${sent.value}`
+  return hostHttp.readBack(client.api, id, () => get(client, id))
+}
+
+function stop(_client: HsClient, _id: string): runpod.HostPod fails hostStore.HostFailed {
+  fail hostStore.HostFailed { message: "Hyperstack shutdown keeps compute billing. Use terminate to delete the instance and its local data." }
+}
+
+type DeleteAnswer = { done: bool, status: int, words: string }
+
+function deleteAnswer(failed: () => void fails hostVendors.VendorFailure): DeleteAnswer {
+  try {
+    failed()
+  } catch (e: hostHttp.HostVendorHttpError) {
+    return { done: e.status == 404, status: e.status, words: e.message }
+  } catch {
+  }
+  return { done: false, status: 0, words: "" }
+}
+
+function readInstance(client: HsClient, id: string, readOnly: hostRetry.HostReadOnly | null): runpod.HostPod uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  return readOnly == null ? get(client, id) : hostRetry.hostJobReadOnly(readOnly, "instance", () => get(client, id))
+}
+
+function terminate(client: HsClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  if (!digitalocean.numericId(id)) {
+    fail hostStore.HostFailed { message: "Hyperstack requires a numeric VM ID." }
+  }
+  const deadline = clock.now() + DELETE_WAIT_MS
+  while (true) {
+    const deleted = catch hostHttp.request(client.api, `/core/virtual-machines/${id}`, "DELETE", null, false, confirmedOnly)
+    if (deleted.ok) {
+      break
+    }
+    const answer = deleteAnswer(() => {
+      fail deleted.failure
+    })
+    if (answer.done) {
+      break
+    }
+    if (answer.status != 400 || clock.now() >= deadline) {
+      fail deleted.failure
+    }
+    const pod = readInstance(client, id, readOnly)
+    if (!["CREATING", "BUILD", "BUILDING", "RUNNING"].includes(pod.status) || !answer.words.includes("currently being created")) {
+      fail deleted.failure
+    }
+    clock.sleep(DELETE_PAUSE_MS)
+  }
+  vm.verifyVmAbsent("Hyperstack", id, () => pods(client), readOnly, null)
+}
+
+function requestId(text: string): int | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  const id = value == null ? null : hostHttp.whole(value, "request_id")
+  return id != null && id > 0 ? id : null
+}
+
+function logsRead(text: string): json.Value | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  return value != null && hostHttp.isMap(value) ? value : null
+}
+
+function logs(client: HsClient, id: string): string uses clock, network fails hostVendors.VendorFailure {
+  if (!digitalocean.numericId(id)) {
+    fail hostStore.HostFailed { message: "Hyperstack requires a numeric VM ID." }
+  }
+  const until = clock.now() + LOGS_WAIT_MS
+  let body: Map<string, json.Value> = new Map()
+  body.set("length", 12)
+  const request = hostHttp.request(client.api, `/core/virtual-machines/${id}/logs`, "POST", body, false, requestId)
+  while (clock.now() < until) {
+    const result = hostHttp.request(client.api, `/core/virtual-machines/${id}/logs?request_id=${request}`, "GET", null, false, logsRead)
+    const text = hostHttp.str(result, "logs")
+    if (text != null) {
+      return hostHttp.redact(client.api, text).split("\n").slice(-12).join("\n")
+    }
+    clock.sleep(LOGS_PAUSE_MS)
+  }
+  fail hostStore.HostFailed { message: "Hyperstack logs timed out" }
+}
