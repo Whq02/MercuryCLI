@@ -200,3 +200,7 @@ src/daemon/process-sweep/processSweepRun.ts -> mercury/daemon/process-sweep/proc
 src/daemon/process-sweep/processSweepPosix.ts -> mercury/daemon/process-sweep/processSweepPosix.qk
 src/daemon/process-sweep/processSweepWindows.ts -> mercury/daemon/process-sweep/processSweepWindows.qk (the reader runs from a script file beside the census, since a command line through cmd holds 8191 characters)
 src/daemon/process-sweep/processSweepWindowsHost.ts -> mercury/daemon/process-sweep/processSweepWindowsHost.qk
+src/daemon/runner/boot/warnAtBoot.ts -> mercury/daemon/runner/boot/warnAtBoot.qk (missing: the hooks skipped in an untrusted folder, which ours' hooks snapshot does not count yet)
+src/daemon/runner/boot/tellMcpNotices.ts -> mercury/daemon/runner/boot/tellMcpNotices.qk
+src/daemon/runner/boot/restoreRecordedModel.ts -> mercury/daemon/runner/boot/restoreRecordedModel.qk (a compat model the wire door cannot open is told as a notice, since no target stands for it here)
+src/daemon/runner/boot/restoreRecordedAgent.ts -> missing: waits for --agent (tools/crewmate/loadAgentsDir), which ours does not take yet

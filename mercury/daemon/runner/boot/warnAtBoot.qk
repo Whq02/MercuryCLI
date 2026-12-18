@@ -1,0 +1,29 @@
+function warn(line: string) uses screen {
+  screen.error(`${glyphs.GLYPH.warn} ${line}`)
+}
+
+function warnAtBoot(wire: bool) uses files, shell, screen, clock, random {
+  const shellRoadNotice = windowsShellRoad.windowsShellRoadNotice()
+  if (shellRoadNotice != null) {
+    screen.error(shellRoadNotice)
+  }
+  for (const fault of wire ? faultNotices.currentSettingsFaults() : faultNotices.untoldSettingsFaults()) {
+    warn(validation.settingsFaultLine(fault))
+  }
+  for (const line of wire ? hiddenCharacterFindings.currentHiddenCharacterLines() : hiddenCharacterFindings.untoldHiddenCharacterLines()) {
+    warn(line)
+  }
+  if (wire) {
+    return
+  }
+  for (const line of projectConsent.projectChangeNotices(true).lines) {
+    warn(line)
+  }
+  const skippedServers = serverConfigs.mcpServersSkippedForTrustLine()
+  if (skippedServers != null) {
+    warn(skippedServers)
+  }
+  for (const withheld of tools.toolsWithheldByDeny(permissionDoor.toolPermissionContext())) {
+    warn(ruleReason.withheldByRuleWords(withheld.tool, withheld.rule))
+  }
+}
