@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: namesDebug.DEBUG_TOOL_NAME, description: prompts.DEBUG_WIRE_DESCRIPTION, schema: prompts.DEBUG_SCHEMA, call, enabled, deferred: true, searchHint: prompts.DEBUG_SEARCH_HINT, isReadOnly: given => metaDebug.isReadOnly(wirecore.text(given, "op")) }
+const TOOL: tool.Tool = { name: namesDebug.DEBUG_TOOL_NAME, description: prompts.DEBUG_WIRE_DESCRIPTION, schema: prompts.DEBUG_SCHEMA, call, enabled, deferred: true, manual, searchHint: prompts.DEBUG_SEARCH_HINT, isReadOnly: given => metaDebug.isReadOnly(wirecore.text(given, "op")) }
 
 function enabled(): bool uses files, shell {
   return dapAdapters.isDapToolCatalogEnabled(filesCwd.getCwd(""))
@@ -37,24 +37,9 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
   return { kind: "result", id: use.id, text: answer.result, failed: answer.outcome == "failed", toolUseResult: output }
 }
 
-function manualIn(history: dialog.Turn[], results: dialog.Part[]): bool {
-  for (const turn of history) {
-    for (const part of turn.parts) {
-      if (part.kind == "text" && part.text.startsWith(prompts.DEBUG_MANUAL_HEAD)) {
-        return true
-      }
-    }
-  }
-  for (const part of results) {
-    if (part.kind == "text" && part.text.startsWith(prompts.DEBUG_MANUAL_HEAD)) {
-      return true
-    }
-  }
-  return false
-}
 
-function manual(): dialog.Part uses shell {
-  return dialog.text(prompts.debugManual(flagRegistry.flagEnabled("MERCURY_GODOT")))
+function manual(): string uses shell {
+  return prompts.debugManual(flagRegistry.flagEnabled("MERCURY_GODOT"))
 }
 
 function asks(given: json.Value): bool uses files, shell {

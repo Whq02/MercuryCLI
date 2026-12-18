@@ -1,0 +1,59 @@
+function afterFoldBoundary(history: dialog.Turn[]): dialog.Turn[] {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    for (const part of history[at].parts) {
+      if (part.kind == "text" && part.attachment == "compact_boundary") {
+        return history.slice(at)
+      }
+    }
+  }
+  return history
+}
+
+function deliveredHeads(history: dialog.Turn[]): string[] {
+  let heads: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "critical_system_reminder") {
+        heads.push(wirecore.text(part.fields ?? null, "content").split("\n")[0])
+      }
+    }
+  }
+  return heads
+}
+
+function getToolManualAttachments(history: dialog.Turn[], offered: dialog.Tool[], selected: string[] | null): contextCapsule.Raw[] uses files, shell {
+  const messages = afterFoldBoundary(history)
+  let names = selected ?? toolSearch.extractDiscoveredToolNames(messages)
+  if (selected == null) {
+    for (const turn of messages) {
+      if (turn.role == "assistant") {
+        for (const part of turn.parts) {
+          if (part.kind == "call" && !names.includes(part.name)) {
+            names.push(part.name)
+          }
+        }
+      }
+    }
+  }
+  const delivered = deliveredHeads(messages)
+  let offeredNames: string[] = []
+  for (const t of offered) {
+    offeredNames.push(t.name)
+  }
+  let attachments: contextCapsule.Raw[] = []
+  for (const t of tools.records(offeredNames)) {
+    const manual = t.manual
+    const head = prompts.toolManualHead(t.name)
+    if (manual == null || !names.includes(t.name) || delivered.includes(head)) {
+      continue
+    }
+    const text = manual() catch {
+      continue
+    }
+    const content = `${head}\n\n${text}`
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("content", { kind: "string", string: content })
+    attachments.push({ type: "critical_system_reminder", text: attachmentText.reminder(content), fields: { kind: "map", map: fields } })
+  }
+  return attachments
+}

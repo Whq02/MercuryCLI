@@ -107,6 +107,8 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
         return reminder(`${wirecore.text(fields, "markdown")}\n\n${prompts.WORKING_SET_GUIDANCE}\n${prompts.capsuleDigestLine(wirecore.text(fields, "digest"))}${delta == "" ? "" : `\n${prompts.workingSetDeltaLine(delta)}`}`)
       }
       return capsule(wirecore.text(fields, "markdown"), wirecore.text(fields, "digest"), wirecore.text(fields, "delta"), workingSetOf(fields), sectionsOf(fields))
+    case "critical_system_reminder":
+      return reminder(wirecore.text(fields, "content"))
     case "edited_text_file":
       return reminder(prompts.editedTextFile(wirecore.text(fields, "filename"), wirecore.text(fields, "snippet")))
   }

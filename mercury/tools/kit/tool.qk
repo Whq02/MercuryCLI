@@ -6,6 +6,7 @@ type Tool = {
   schema: string,
   call: ((given: json.Value, use: Use) => dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError),
   prompt?: (() => string uses files, shell fails FileError | ShellError),
+  manual?: (() => string uses files, shell fails FileError | ShellError),
   promptFor?: ((model: string) => string uses files, shell, clock fails FileError | ShellError),
   inputSchema?: (() => string uses files, shell fails FileError | ShellError),
   enabled?: (() => bool uses files, shell fails FileError | ShellError),

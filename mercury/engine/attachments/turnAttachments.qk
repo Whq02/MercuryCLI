@@ -104,6 +104,7 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
       }
     }
   }
+  collected = collected.concat(toolManuals.getToolManualAttachments(request.history, request.tools, null))
   let parts: dialog.Part[] = []
   for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history, input)) {
     parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: each.fields })

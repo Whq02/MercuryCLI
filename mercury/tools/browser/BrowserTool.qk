@@ -1,6 +1,6 @@
 type Letter = { kind: string, input: opsSchema.Input }
 
-const TOOL: tool.Tool = { name: namesBrowser.BROWSER_TOOL_NAME, description: prompts.BROWSER_DESCRIPTION, schema: prompts.BROWSER_SCHEMA, call, enabled: opsSchema.browserToolEnabled, deferred: true, searchHint: prompts.BROWSER_SEARCH_HINT, isReadOnly: metaBrowser.isReadOnlyGiven }
+const TOOL: tool.Tool = { name: namesBrowser.BROWSER_TOOL_NAME, description: prompts.BROWSER_DESCRIPTION, schema: prompts.BROWSER_SCHEMA, call, enabled: opsSchema.browserToolEnabled, deferred: true, manual, searchHint: prompts.BROWSER_SEARCH_HINT, isReadOnly: metaBrowser.isReadOnlyGiven }
 
 function owner(seat: string): string {
   return seat == "" ? "main" : seat
@@ -78,22 +78,7 @@ function serve(mut w: sessionShapes.World, body: string): string uses files, net
   return browserCall.call(w, letter.input)
 }
 
-function manualIn(history: dialog.Turn[], results: dialog.Part[]): bool {
-  for (const turn of history) {
-    for (const part of turn.parts) {
-      if (part.kind == "text" && part.text.startsWith(prompts.BROWSER_MANUAL_HEAD)) {
-        return true
-      }
-    }
-  }
-  for (const part of results) {
-    if (part.kind == "text" && part.text.startsWith(prompts.BROWSER_MANUAL_HEAD)) {
-      return true
-    }
-  }
-  return false
-}
 
-function manual(): dialog.Part uses shell {
-  return dialog.text(prompts.browserManual(sessionShapes.NAVIGATION_CAP_MS / 1000, prompts.BROWSER_EMULATION_FIELD_WORDS, opsSchema.EXTRACT_CAP, sessionShapes.CONSOLE_RING_CAP, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS / 1000, sessionShapes.BROWSER_CLOSE_BOUND_MS / 1000, sessionCap.browserSessionCap()))
+function manual(): string uses shell {
+  return prompts.browserManual(sessionShapes.NAVIGATION_CAP_MS / 1000, prompts.BROWSER_EMULATION_FIELD_WORDS, opsSchema.EXTRACT_CAP, sessionShapes.CONSOLE_RING_CAP, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS / 1000, sessionShapes.BROWSER_CLOSE_BOUND_MS / 1000, sessionCap.browserSessionCap())
 }
