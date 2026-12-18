@@ -22,7 +22,7 @@ function unreadHookSettings(scope: sessionHooks.HookScope): string[] uses files,
   return lines
 }
 
-function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random {
+function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen {
   const scope = hookFire.scopeOf(seat)
   let fields: Map<string, json.Value> = new Map()
   fields.set("tool", tool)
@@ -31,7 +31,7 @@ function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: 
   return hookFire.fireHooks("tool.before", fields, { scope, budgetMs: 0, permissionMode, crewmateType: "" })
 }
 
-function afterToolHooks(tool: string, callId: string, input: json.Value, result: dialog.Part, wallMs: int, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random {
+function afterToolHooks(tool: string, callId: string, input: json.Value, result: dialog.Part, wallMs: int, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen {
   const scope = hookFire.scopeOf(seat)
   let fields: Map<string, json.Value> = new Map()
   fields.set("tool", tool)
@@ -49,7 +49,7 @@ function afterToolHooks(tool: string, callId: string, input: json.Value, result:
   return hookFire.fireHooks("tool.after", fields, { scope, budgetMs: 0, permissionMode, crewmateType: "" })
 }
 
-function permissionDecidedHooks(tool: string, callId: string, input: json.Value, decision: string, by: string, reason: string, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random {
+function permissionDecidedHooks(tool: string, callId: string, input: json.Value, decision: string, by: string, reason: string, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen {
   let fields: Map<string, json.Value> = new Map()
   fields.set("tool", tool)
   fields.set("input", input)

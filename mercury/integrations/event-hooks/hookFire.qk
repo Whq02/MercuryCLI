@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 type HookFireOptions = { scope: sessionHooks.HookScope, budgetMs: int, permissionMode: string, crewmateType: string }
 
 type HookFireResult = { event: string, answer: hookAnswer.FoldedAnswer, outcomes: hookAnswer.HookOutcome[] }
@@ -70,7 +68,7 @@ function readToState(event: string, name: string, read: hookAnswer.ReadAnswer, b
   return hookAnswer.failedState(failedLine("answer", 0, read.text, name, event, blocks))
 }
 
-function prepareHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): PreparedHooks uses files, shell {
+function prepareHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): PreparedHooks uses files, shell, clock, random, screen {
   if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) {
     return { event, names: [], timeoutsS: [], matched: [], payloadJson: "", options }
   }
@@ -158,6 +156,6 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
   return { event, answer: hookAnswer.foldAnswers(event, outcomes), outcomes }
 }
 
-function fireHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): HookFireResult uses files, shell, clock, random {
+function fireHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): HookFireResult uses files, shell, clock, random, screen {
   return runPrepared(prepareHooks(event, fields, options))
 }

@@ -294,7 +294,7 @@ function readKnowledge(owner: string, expandedPath: string, displayPath: string,
 
 const TOOL_HOOK_EVENTS = ["tool.before", "tool.after", "permission.ask", "permission.decided"]
 
-function readRunsUnasked(seat: string, path: string): bool uses files, shell, clock, random, screen, secrets, network fails hookMatching.NotYet {
+function readRunsUnasked(seat: string, path: string): bool uses files, shell, clock, random, screen, secrets, network {
   if (target.isRemotePath(path) || windowsPath.windowsPathNeedsPermission(path)) {
     return false
   }
@@ -324,7 +324,7 @@ function readRunsUnasked(seat: string, path: string): bool uses files, shell, cl
   return true
 }
 
-function carriedWhereReadIsFree(seat: string, knowledge: Knowledge, expandedPath: string, content: string, oldString: string): Knowledge uses files, shell, clock, random, screen, secrets, network fails hookMatching.NotYet {
+function carriedWhereReadIsFree(seat: string, knowledge: Knowledge, expandedPath: string, content: string, oldString: string): Knowledge uses files, shell, clock, random, screen, secrets, network {
   if (knowledge.verdict != "refused" || !knowledge.unshown) {
     return knowledge
   }
