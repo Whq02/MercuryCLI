@@ -204,3 +204,4 @@ src/models/roads/anthropic/thinkingPolicy.ts -> mercury/models/roads/anthropic/t
 src/models/roads/anthropic/cacheDiagnostics.ts -> mercury/models/roads/anthropic/cacheDiagnostics.qk
 src/models/roads/anthropic/anthropicClientFactory.ts -> mercury/models/roads/anthropic/anthropicClientFactory.qk
 src/models/facts/providers.ts -> mercury/models/facts/providers.qk
+src/models/usage/usageRollup.ts -> mercury/models/usage/usageRollup.qk

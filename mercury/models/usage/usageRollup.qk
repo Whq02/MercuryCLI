@@ -1,0 +1,238 @@
+const SYNTHETIC_MODEL = "<synthetic>"
+
+type TranscriptUsageRollup = {
+  modelUsage: Map<string, processState.ModelUsage>,
+  unpricedTurns: Map<string, int>,
+  workloadUsage: Map<string, Map<string, processState.ModelUsage>>,
+  workloadUnpricedTurns: Map<string, Map<string, int>>,
+  credentialUsage: Map<string, Map<string, Map<string, processState.ModelUsage>>>,
+  credentialUnpricedTurns: Map<string, Map<string, Map<string, int>>>,
+  totalCostUSD: float,
+  responses: int,
+  files: int
+}
+
+type CountedRow = { seq: int, uuid: string, key: string, model: string, usage: modelCost.UsageLike, stated: float | null, workload: string | null, credential: string | null }
+
+type Counted = { usage: modelCost.UsageLike, stated: float | null }
+
+type Scanned = { rows: CountedRow[], read: bool }
+
+function count(value: json.Value): int {
+  const read = catalogueBody.whole(value)
+  return read != null && read > 0 ? read : 0
+}
+
+function stamped(timestamp: string): int {
+  const at = catch dates.parse(timestamp)
+  return at.ok && at.value > 0 ? at.value : 0
+}
+
+function servedModelOfAssistantRow(entry: Map<string, json.Value>): string | null {
+  const kind = entry.get("type")
+  if (kind == null || kind.kind != "string" || kind.string != "assistant") {
+    return null
+  }
+  const model = wirecore.text(entry.get("message"), "model")
+  return model != "" && model != SYNTHETIC_MODEL ? model : null
+}
+
+function countedUsageOf(raw: json.Value, timestamp: string): Counted | null {
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const started = count(wirecore.at(raw, "request_started_at_ms"))
+  const startedAtMs = started > 0 ? started : stamped(timestamp)
+  const stated = modelCost.statedChargeUSD(catalogueBody.amount(wirecore.at(raw, "stated_cost_usd")))
+  const searches = count(wirecore.at(wirecore.at(raw, "server_tool_use"), "web_search_requests"))
+  const oneHour = count(wirecore.at(wirecore.at(raw, "cache_creation"), "ephemeral_1h_input_tokens"))
+  let usage: modelCost.UsageLike = {
+    input_tokens: count(wirecore.at(raw, "input_tokens")),
+    output_tokens: count(wirecore.at(raw, "output_tokens")),
+    cache_read_input_tokens: count(wirecore.at(raw, "cache_read_input_tokens")),
+    cache_creation_input_tokens: count(wirecore.at(raw, "cache_creation_input_tokens"))
+  }
+  if (wirecore.text(raw, "service_tier") == "priority") {
+    usage.service_tier = "priority"
+  }
+  if (startedAtMs > 0) {
+    usage.request_started_at_ms = startedAtMs
+  }
+  if (searches > 0) {
+    usage.server_tool_use = { web_search_requests: searches }
+  }
+  if (oneHour > 0) {
+    usage.cache_creation = { ephemeral_1h_input_tokens: oneHour }
+  }
+  const spent = usage.input_tokens + usage.output_tokens + modelCost.usageCount(usage.cache_read_input_tokens) + modelCost.usageCount(usage.cache_creation_input_tokens) + searches
+  if (spent > 0 || stated != null) {
+    return { usage, stated }
+  }
+  return null
+}
+
+function countedRowOf(entry: Map<string, json.Value>, seq: int): CountedRow | null {
+  const model = servedModelOfAssistantRow(entry)
+  if (model == null) {
+    return null
+  }
+  const message = entry.get("message")
+  const counted = countedUsageOf(wirecore.at(message, "usage"), entryCodec.str(entry.get("timestamp")))
+  if (counted == null) {
+    return null
+  }
+  const id = wirecore.text(message, "id")
+  const uuid = entryCodec.str(entry.get("uuid"))
+  const workload = entryCodec.str(entry.get("workload"))
+  let row: CountedRow = { seq, uuid, key: id != "" ? id : uuid, model, usage: counted.usage, stated: counted.stated, workload: null, credential: spendCredential.recordedCredential(entryCodec.string(entry.get("sentOn"))) }
+  if (workload != "") {
+    row.workload = workload
+  }
+  return row
+}
+
+function scanned(path: string): Scanned uses files {
+  const there = catch files.stat(path)
+  if (!there.ok) {
+    return { rows: [], read: false }
+  }
+  const head = historyParts.historyHead(path)
+  const text = historyParts.historyRange(head, 0, head.before + head.end - head.start)
+  let byUuid: Map<string, CountedRow> = new Map()
+  let seq = 0
+  for (const line of text.split("\n")) {
+    if (line == "") {
+      continue
+    }
+    for (const entry of transcriptDecode.decodeTranscriptBuffer(line).entries) {
+      seq += 1
+      if (entryCodec.str(entry.get("type")) != "assistant") {
+        continue
+      }
+      const row = countedRowOf(entry, seq)
+      if (row == null) {
+        byUuid.delete(entryCodec.str(entry.get("uuid")))
+      } else {
+        byUuid.set(row.uuid, row)
+      }
+    }
+  }
+  let byResponse: Map<string, CountedRow> = new Map()
+  for (const row of byUuid.values()) {
+    const prior = byResponse.get(row.key)
+    if (prior == null || prior.seq < row.seq) {
+      byResponse.set(row.key, row)
+    }
+  }
+  return { rows: byResponse.values().sorted((a, b) => a.seq - b.seq), read: true }
+}
+
+function foldUsage(record: processState.ModelUsage, usage: modelCost.UsageLike, cost: float): processState.ModelUsage {
+  return {
+    ...record,
+    inputTokens: record.inputTokens + usage.input_tokens,
+    outputTokens: record.outputTokens + usage.output_tokens,
+    cacheReadInputTokens: record.cacheReadInputTokens + modelCost.usageCount(usage.cache_read_input_tokens),
+    cacheCreationInputTokens: record.cacheCreationInputTokens + modelCost.usageCount(usage.cache_creation_input_tokens),
+    webSearchRequests: record.webSearchRequests + modelCost.usageCount(usage.server_tool_use?.web_search_requests),
+    costUSD: record.costUSD + cost
+  }
+}
+
+function foldResponse(mut rollup: TranscriptUsageRollup, row: CountedRow) uses files, shell, secrets {
+  const priced = catch modelCost.priceRequest(row.model, row.usage, row.stated)
+  const cost = priced.ok ? priced.value.costUSD : 0.0
+  const unpriced = !priced.ok || priced.value.basis == "unpriced"
+  rollup.modelUsage.set(row.model, foldUsage(rollup.modelUsage.get(row.model) ?? processState.noUsage(), row.usage, cost))
+  rollup.totalCostUSD += cost
+  rollup.responses += 1
+  if (unpriced) {
+    rollup.unpricedTurns.set(row.model, (rollup.unpricedTurns.get(row.model) ?? 0) + 1)
+  }
+  const credential = row.credential
+  const workload = row.workload
+  if (credential != null) {
+    let byWorkload = rollup.credentialUsage.get(credential) ?? new Map()
+    let turnsByWorkload = rollup.credentialUnpricedTurns.get(credential) ?? new Map()
+    for (const key of processState.workloadsOf(workload)) {
+      let bucket = byWorkload.get(key) ?? new Map()
+      let entry = foldUsage(bucket.get(row.model) ?? processState.noUsage(), row.usage, cost)
+      const started = row.usage.request_started_at_ms
+      if (started != null && started > (entry.lastUsedAtMs ?? 0)) {
+        entry.lastUsedAtMs = started
+      }
+      bucket.set(row.model, entry)
+      byWorkload.set(key, bucket)
+      if (unpriced) {
+        let turns = turnsByWorkload.get(key) ?? new Map()
+        turns.set(row.model, (turns.get(row.model) ?? 0) + 1)
+        turnsByWorkload.set(key, turns)
+      }
+    }
+    rollup.credentialUsage.set(credential, byWorkload)
+    if (unpriced) {
+      rollup.credentialUnpricedTurns.set(credential, turnsByWorkload)
+    }
+  }
+  if (workload == null) {
+    return
+  }
+  let bucket = rollup.workloadUsage.get(workload) ?? new Map()
+  bucket.set(row.model, foldUsage(bucket.get(row.model) ?? processState.noUsage(), row.usage, cost))
+  rollup.workloadUsage.set(workload, bucket)
+  if (unpriced) {
+    let turns = rollup.workloadUnpricedTurns.get(workload) ?? new Map()
+    turns.set(row.model, (turns.get(row.model) ?? 0) + 1)
+    rollup.workloadUnpricedTurns.set(workload, turns)
+  }
+}
+
+function rollupTranscriptUsage(mut rollup: TranscriptUsageRollup, path: string): bool uses files, shell, secrets {
+  const scan = scanned(path)
+  if (!scan.read) {
+    return false
+  }
+  rollup.files += 1
+  for (const row of scan.rows) {
+    foldResponse(rollup, row)
+  }
+  return true
+}
+
+function emptyUsageRollup(): TranscriptUsageRollup {
+  return { modelUsage: new Map(), unpricedTurns: new Map(), workloadUsage: new Map(), workloadUnpricedTurns: new Map(), credentialUsage: new Map(), credentialUnpricedTurns: new Map(), totalCostUSD: 0.0, responses: 0, files: 0 }
+}
+
+function crewmatePaths(dir: string, depth: int): string[] uses files {
+  let found: string[] = []
+  const entries = catch files.list(dir)
+  if (!entries.ok) {
+    return found
+  }
+  for (const entry of entries.value) {
+    const path = `${dir}/${entry.name}`
+    if (entry.kind == "folder") {
+      if (depth < 4) {
+        found = found.concat(crewmatePaths(path, depth + 1))
+      }
+    } else if (entry.name.startsWith("agent-") && entry.name.endsWith(".jsonl") && entry.name.length > 12) {
+      found.push(path)
+    }
+  }
+  return found
+}
+
+function listCrewmateTranscriptPaths(transcriptPath: string, sessionId: string): string[] uses files {
+  const cut = transcriptPath.lastIndexOf("/")
+  const folder = cut < 0 ? "." : transcriptPath.slice(0, cut)
+  return crewmatePaths(`${folder}/${sessionId}/subagents`, 0).sorted()
+}
+
+function rollupSessionUsage(transcriptPath: string, sessionId: string): TranscriptUsageRollup uses files, shell, secrets {
+  let rollup = emptyUsageRollup()
+  rollupTranscriptUsage(rollup, transcriptPath)
+  for (const agentPath of listCrewmateTranscriptPaths(transcriptPath, sessionId)) {
+    rollupTranscriptUsage(rollup, agentPath)
+  }
+  return rollup
+}
