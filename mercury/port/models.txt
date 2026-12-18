@@ -690,3 +690,4 @@ src/models/sign-in/agy-connect/agyConnectRow.ts -> mercury/models/sign-in/agy-co
 src/models/local-setup/ggufFault.ts -> mercury/models/local-setup/ggufFault.qk
 src/models/local-setup/ggufFit.ts -> mercury/models/local-setup/ggufFit.qk (the three cache ladders run as jobs side by side, as today's Promise.all)
 src/models/roads/gemini/geminiPrefix.ts -> mercury/models/roads/gemini/geminiPrefix.qk (the discipline is a bool on the target: its turn system text goes to the latest turn and its schema keys are sorted on the interactions wire; today's wirePrompt has no caller)
+src/models/hosting/keptWeights.ts -> mercury/models/hosting/keptWeights.qk (whole: keptWeightsPath, pinnedWeightManifest, weightManifestWords, today's weight check and fill script, terminateVerified, prepareKeptWeights with the failed-disk words and the prepare-only cleanup; the abort signal is a stopped() asked before the download)
