@@ -1,4 +1,53 @@
-function modelNotOfferedByCatalogue(modelId: string, accountLabel: string, offered: string[]): string {
+function modelNotOfferedByCatalogue(modelId: string, accountLabel: string, offered: string[], servedAs?: string[]): string {
   const hint = offered.length > 0 ? ` The catalogue offers: ${offered.join(", ")}.` : ""
-  return `model '${modelId}' is not offered by the ${accountLabel} live catalogue.${hint}`
+  const served = servedAs ?? []
+  const alias = served.length > 0 ? ` ${modelId} is served here as ${served.join(", ")}.` : ""
+  return `model '${modelId}' is not offered by the ${accountLabel} live catalogue.${alias}${hint}`
+}
+
+function activeAnthropicDoor(credentialLabel: string | null): anthropicCatalogue.AnthropicDoor | null {
+  if (credentialLabel == null) {
+    return null
+  }
+  if (credentialLabel.startsWith("Claude subscription")) {
+    return "subscription"
+  }
+  if (credentialLabel.startsWith("Anthropic API key")) {
+    return "api-key"
+  }
+  return null
+}
+
+function catalogueKey(id: string): string {
+  let out = ""
+  let depth = 0
+  for (const c of id.trim().split("")) {
+    if (c == "[") {
+      depth += 1
+    } else if (c == "]" && depth > 0) {
+      depth -= 1
+    } else if (depth == 0) {
+      out += c
+    }
+  }
+  return out.toLowerCase()
+}
+
+function anthropicCatalogueRefusal(model: string): string | null uses files, shell, secrets {
+  if ((shell.env("ANTHROPIC_BASE_URL") ?? "").trim() != "") {
+    return null
+  }
+  const door = activeAnthropicDoor(providerUsage.familyPresence("anthropic").credentialLabel ?? null)
+  if (door == null) {
+    return null
+  }
+  const snapshot = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
+  if (snapshot == null || snapshot.models.length == 0) {
+    return null
+  }
+  const key = catalogueKey(engineModel.normalizeModelStringForAPI(model))
+  if (key == "" || snapshot.models.some(row => catalogueKey(row.id) == key)) {
+    return null
+  }
+  return modelNotOfferedByCatalogue(model.trim(), snapshot.label, snapshot.models.map(row => row.id))
 }

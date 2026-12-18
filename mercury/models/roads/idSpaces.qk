@@ -10,6 +10,14 @@ type ProviderIdSpace = {
 
 const COMPAT_MODEL_PREFIX = "compat/"
 
+const FIRST_PARTY_ID_MARK = "claude-"
+
+const FIRST_PARTY_MODEL_ENV_PINS: flagNames.Flag[] = ["MERCURY_MODEL", "MERCURY_DEFAULT_OPUS_MODEL", "MERCURY_DEFAULT_SONNET_MODEL", "MERCURY_DEFAULT_HAIKU_MODEL", "MERCURY_DEFAULT_FABLE_MODEL", "MERCURY_CUSTOM_MODEL_OPTION"]
+
+const FIRST_PARTY_EXTRA_ALIASES = ["sonnet5", "sonnet55", "haiku55", "opus5", "opus55"]
+
+type ModelIdRecognition = { kind: "declared" | "first-party" | "carrier-shaped" | "unrecognised", route: string, why: string }
+
 function providerIdSpaces(): ProviderIdSpace[] {
   return [
     { route: "openai-compat", qualifiedPrefix: "compat/", innerGrammar: "named" },
@@ -54,4 +62,79 @@ function qualifiedIdSpaceOf(model: string): ProviderIdSpace | null {
 
 function isCarrierShapedId(model: string): bool {
   return model.includes("/") || qualifiedIdSpaceOf(model) != null
+}
+
+function withoutAnnotations(model: string): string {
+  let out = model
+  for (;;) {
+    const open = out.indexOf("[")
+    const close = open < 0 ? -1 : out.indexOf("]", open)
+    if (close < 0) {
+      return out
+    }
+    const inner = out.slice(open + 1, close).toLowerCase()
+    const sized = inner.length > 1 && inner.endsWith("m") && inner.slice(0, inner.length - 1).split("").every(c => c >= "0" && c <= "9")
+    if (!sized && inner != "served") {
+      return out
+    }
+    out = `${out.slice(0, open)}${out.slice(close + 1)}`
+  }
+}
+
+function isFirstPartyAlias(lowered: string): bool {
+  return FIRST_PARTY_EXTRA_ALIASES.includes(lowered) || modelAliases.MODEL_ALIASES.some(alias => (alias.endsWith("[1m]") ? alias.slice(0, alias.length - 4) : alias) == lowered)
+}
+
+function recognizeModelId(model: string): ModelIdRecognition uses shell {
+  const lowered = withoutAnnotations(model.trim()).toLowerCase()
+  const qualified = qualifiedIdSpaceOf(lowered)
+  if (qualified != null) {
+    return { kind: "declared", route: qualified.route, why: "" }
+  }
+  for (const space of providerIdSpaces()) {
+    if ((space.bareModelIds ?? []).includes(lowered)) {
+      return { kind: "declared", route: space.route, why: "" }
+    }
+  }
+  for (const space of providerIdSpaces()) {
+    if ((space.bareAliases ?? []).includes(lowered) || (space.barePrefixes ?? []).some(prefix => lowered.startsWith(prefix))) {
+      return { kind: "declared", route: space.route, why: "" }
+    }
+  }
+  if (lowered.includes("/")) {
+    return { kind: "carrier-shaped", route: "", why: "" }
+  }
+  for (const pin of FIRST_PARTY_MODEL_ENV_PINS) {
+    const value = withoutAnnotations((flagRegistry.flagEnv(pin) ?? "").trim()).toLowerCase()
+    if (value != "" && value == lowered) {
+      return { kind: "first-party", route: "anthropic", why: "env-pin" }
+    }
+  }
+  if (isFirstPartyAlias(lowered)) {
+    return { kind: "first-party", route: "anthropic", why: "alias" }
+  }
+  if (lowered.includes(FIRST_PARTY_ID_MARK)) {
+    return { kind: "first-party", route: "anthropic", why: "claude-mark" }
+  }
+  return { kind: "unrecognised", route: "", why: "" }
+}
+
+function declaredIdSpacesLine(): string {
+  let families: string[] = [`${FIRST_PARTY_ID_MARK}* (and the opus/sonnet/haiku/fable aliases)`]
+  for (const space of providerIdSpaces()) {
+    let named: string[] = []
+    const prefix = space.qualifiedPrefix
+    if (prefix != null) {
+      named.push(`${prefix}\u{2026}`)
+    }
+    for (const bare of space.barePrefixes ?? []) {
+      named.push(`${bare}*`)
+    }
+    families.push(named.join("/"))
+  }
+  return families.join(" \u{b7} ")
+}
+
+function unrecognisedModelIdReason(model: string): string {
+  return `'${model.trim()}' is not a model id any provider family declares (${declaredIdSpacesLine()}); only an operator-owned fact puts it on the home wire \u{2014} a MERCURY_MODEL, MERCURY_DEFAULT_*_MODEL or MERCURY_CUSTOM_MODEL_OPTION pin naming it, or ANTHROPIC_BASE_URL re-pointed at a gateway that serves it`
 }

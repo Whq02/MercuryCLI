@@ -571,3 +571,5 @@ src/models/roads/account-slots/gemini.ts -> mercury/models/roads/accountSlots.qk
 src/models/roads/openaicompat/compatSlots.ts -> mercury/models/roads/openaicompat/compatSlots.qk
 src/models/roads/openaicompat/compatPrefill.ts -> mercury/models/roads/openaicompat/compatPrefill.qk (read when the turn is admitted; the stream's first-byte and quiet windows take it from there)
 src/models/roads/openaicompat/compatPrefixCache.ts -> mercury/models/roads/openaicompat/compatPrefixCache.qk
+src/models/roads/homeLaneAdmission.ts -> mercury/models/roads/homeLaneAdmission.qk (asked before each request on the home lane, from withRetry.receive, and for a model that does not resolve, from callModelRouter.words)
+src/models/roads/catalogueAdmission.ts -> mercury/models/roads/catalogueAdmission.qk (the bearer door waits on anthropicCatalogue's third door)
