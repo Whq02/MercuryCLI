@@ -111,7 +111,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   if (target.wire == "completions" || target.wire == "responses" || target.wire == "anthropic" || target.wire == "ollamachat" || target.wire == "connectwire" || target.wire == "generatecontent" || target.wire == "interactions") {
     wired.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
   }
-  if (target.wire == "completions" || target.wire == "responses" || target.wire == "anthropic" || target.wire == "generatecontent" || target.wire == "interactions" || target.wire == "connectwire") {
+  if (target.wire == "completions" || target.wire == "responses" || target.wire == "anthropic" || target.wire == "ollamachat" || target.wire == "generatecontent" || target.wire == "interactions" || target.wire == "connectwire") {
     wired.set("accept-language", "*")
     wired.set("sec-fetch-mode", "cors")
   }

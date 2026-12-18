@@ -4,7 +4,25 @@ function deadlineBreachLine(provider: string, ms: int): string {
   return `timed out after ${ms / 1000} s — ${provider} did not answer`
 }
 
-function fetchWithProviderDeadline(provider: string, ms: int, method: string, url: string, headers: Map<string, string>, body: string): Answered uses network {
+const FETCH_DEFAULTS: string[][] = [["accept", "*/*"], ["accept-language", "*"], ["sec-fetch-mode", "cors"]]
+
+function withFetchDefaults(given: Map<string, string>): Map<string, string> {
+  let headers: Map<string, string> = new Map()
+  let named: Map<string, bool> = new Map()
+  for (const [name, value] of given) {
+    headers.set(name, value)
+    named.set(name.toLowerCase(), true)
+  }
+  for (const pair of FETCH_DEFAULTS) {
+    if (!named.has(pair[0])) {
+      headers.set(pair[0], pair[1])
+    }
+  }
+  return headers
+}
+
+function fetchWithProviderDeadline(provider: string, ms: int, method: string, url: string, given: Map<string, string>, body: string): Answered uses network {
+  const headers = withFetchDefaults(given)
   const at = route.address(url)
   if (at == null || at.path == "") {
     return { status: 0, body: "", error: `${url} is not an http or https address`, headers: new Map() }
