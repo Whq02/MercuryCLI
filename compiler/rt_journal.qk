@@ -10,6 +10,7 @@ const MISSING = 56
 const KINDS = 64
 const PLAN = 72
 const SAVED = 80
+const OWED = 88
 const FUNCTION = 100
 const SEED = 0x44524f4345525351
 const HEAD = 1
@@ -37,9 +38,10 @@ function begin(h: int, args: int, program: int): int {
   if (tape > 0) {
     const base = tape + layout.TEXT
     const length = load(tape + layout.LENGTH)
-    const j = rt_heap.alloc(h, 88)
+    const j = rt_heap.alloc(h, 96)
     store(j + PLAN, 0)
     store(j + SAVED, 0)
+    store(j + OWED, 0)
     store(h + STATE, j)
     store(j + FD, fd)
     store(j + AT, base)
@@ -144,8 +146,19 @@ function pendingEnd(h: int, j: int): int {
 
 function inspect(h: int, task: int, operation: int, key: int): int {
   pendingEnd(h, load(h + STATE))
-  const found = seek(h, task, operation, key, 0, 1)
+  const found = seek(h, task, operation, key, 0, 0)
   return found > 0 ? due(h, found + 16, edge(found), TEXT) : 0
+}
+
+function settled(h: int): int {
+  const j = load(h + STATE)
+  if (j != 0 && load(j + OWED) != 0) {
+    store(j + OWED, 0)
+    if (rt_os.jobSync(load(j + FD)) != 0) {
+      return unwritten()
+    }
+  }
+  return 0
 }
 
 function recorded(h: int, frame: int, word: int): int {
@@ -398,6 +411,7 @@ function append(h: int, j: int, frame: int, size: int, flush: int): int {
   const cut = at == load(j + LIMIT) ? 0 : rt_os.jobTrim(fd, at - load(j + BASE))
   store(j + CHAIN, load(last))
   store(j + LIMIT, at)
+  store(j + OWED, flush != 0 ? 0 : 1)
   if (cut != 0 || rt_stream.send(fd, frame, size) != 0 || (flush != 0 && rt_os.jobSync(fd) != 0)) {
     return unwritten()
   }
