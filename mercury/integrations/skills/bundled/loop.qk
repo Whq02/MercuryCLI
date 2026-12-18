@@ -12,6 +12,7 @@ const EVERY_INTERVAL_RE = regex.compile("^every\\s+(\\d+)\\s*([a-z]+)$", "i")
 function skill(): loadSkillsDir.Skill uses shell {
   let made = bundledSkills.blank("loop", loopFire.isDynamicLoopEnabled() ? prompts.LOOP_DESCRIPTION_DYNAMIC : prompts.LOOP_DESCRIPTION_FIXED)
   made.aliases = ["proactive"]
+  made.menuDescription = "Run a prompt on a schedule"
   made.argumentHint = loopFire.isLoopDefaultPromptEnabled() ? "[interval] [prompt or /slash-command]" : "[interval] <prompt or /slash-command>"
   return made
 }
