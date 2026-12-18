@@ -1,0 +1,39 @@
+function collectPreservedReadPaths(preserved: dialog.Turn[], resultIds: string[] | null, cwd: string): string[] uses files, shell {
+  let stubs: string[] = []
+  let shown: string[] = []
+  for (const turn of preserved) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "result") {
+        continue
+      }
+      const text = part.text
+      if (text.includes(prompts.FILE_UNCHANGED_STUB) || text.startsWith(prompts.FOLDED_RESULT_KEY) || text.startsWith(toolLimits.REPEATED_RESULT_TAG)) {
+        stubs.push(part.id)
+      } else if (resultIds != null && resultIds.includes(part.id) && !part.failed && text != "" && !text.startsWith(toolResultStorage.PERSISTED_OUTPUT_TAG) && !text.startsWith(toolResultStorage.TOOL_RESULT_CLEARED_MESSAGE)) {
+        shown.push(part.id)
+      }
+    }
+  }
+  let paths: string[] = []
+  for (const turn of preserved) {
+    if (turn.role != "assistant") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "call" || part.name != namesRead.READ_TOOL_NAME || stubs.includes(part.id) || (resultIds != null && !shown.includes(part.id))) {
+        continue
+      }
+      const filePath = wirecore.text(wirecore.parse(part.text), "file_path")
+      if (filePath != "") {
+        const expanded = filesPath.expandPath(filePath, cwd)
+        if (!paths.includes(expanded)) {
+          paths.push(expanded)
+        }
+      }
+    }
+  }
+  return paths
+}
