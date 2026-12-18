@@ -1,0 +1,34 @@
+{
+  "name": "bash",
+  "source": "gnu-tarball",
+  "version": "5.3.20",
+  "patchLevel": 20,
+  "bashVersion": "5.3.20(1)-release",
+  "platform": "darwin-arm64",
+  "target": "aarch64-apple-darwin",
+  "binary": "bash",
+  "binarySha256": "8c985fbd1b49365a9338befb556fc110e4d30ecd6f052b65981bca1671d0d7ba",
+  "license": "GPL-3.0-or-later",
+  "licenseFiles": [
+    "COPYING"
+  ],
+  "sourceNote": "SOURCE",
+  "tarballSha256": "0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba",
+  "patchesSha256": "a351aadd64f9d7d949fe3e09e8bc38d9eadb88248b2b0171a9e5ca9ff3d258a3",
+  "configure": [
+    "--without-bash-malloc",
+    "--disable-nls",
+    "--enable-readline",
+    "--without-installed-readline",
+    "ac_cv_func_strchrnul=no",
+    "bash_cv_func_strchrnul_works=no"
+  ],
+  "toolchain": "Apple clang version 21.0.0 (clang-2100.3.34.2); macOS SDK 27.0; deployment target 13.5",
+  "links": [
+    "/usr/lib/libncurses.5.4.dylib",
+    "/usr/lib/libiconv.2.dylib",
+    "/usr/lib/libSystem.B.dylib"
+  ],
+  "fileCount": 3,
+  "treeDigest": "3e427e16106f306d7e1819fe8b4ef27d0d410dd635fbe4fef08e87376ce0b473"
+}
