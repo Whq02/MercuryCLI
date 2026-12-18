@@ -4,23 +4,25 @@ const SUFFIX = ".output"
 const ASK = 5s
 
 let folder = ""
+let folderOf = ""
 
-door function known(): string {
-  return folder
+door function known(session: string): string {
+  return folderOf == session ? folder : ""
 }
 
-door function keep(path: string) {
+door function keep(session: string, path: string) {
   folder = path
+  folderOf = session
 }
 
 function getTaskOutputDir(): string uses files, shell, random {
-  const had = known()
+  const run = processState.getSessionId()
+  const had = known(run)
   if (had != "") {
     return had
   }
   const windows = files.system() == "windows"
   const project = sessionStoragePortable.sanitizePath(filesCwd.getOriginalCwd())
-  const run = taskBase.generateTaskId("")
   let made = ""
   if (windows) {
     made = `${shell.env("TEMP") ?? "."}\\quicksilver\\${project}\\${run}\\tasks`
@@ -42,7 +44,7 @@ function getTaskOutputDir(): string uses files, shell, random {
       made = "."
     }
   }
-  keep(made)
+  keep(run, made)
   return made
 }
 
