@@ -3,6 +3,24 @@ const VIEW = "exit"
 const ORDER = "exit:quit"
 const ASK = "exit:ask"
 
+let testerDoorShown: string | null = null
+
+door function heldTesterDoor(): string | null {
+  return testerDoorShown
+}
+
+door function holdTesterDoor(line: string | null) {
+  testerDoorShown = line
+}
+
+function farewellAtThisClose(): string uses files, shell {
+  const stopped = concourseWindowHold.workingWhereNoWindowStays(shell.self(), "")
+  if (stopped == 0) {
+    return FAREWELL
+  }
+  return `${stopped} working ${strings.plural(stopped, "session", null)} stopped. Reopen ${stopped == 1 ? "it" : "them"} any time with /sessions.`
+}
+
 function liveWorkAtExit(): taskRegistry.LiveWorkCounts {
   const counts = taskRegistry.liveBackgroundCounts()
   if (!focusedConnector.hasFocusedSession()) {
@@ -18,7 +36,8 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   const head = `${assets.SessionMark()} ${color.bold("Leave Mercury?", t.textPrimary)} ${color.paint(`${taskRegistry.liveWorkWords(counts)} still running`, t.textSecondary)}`
   const second = color.paint(counts.total > 0 ? "quitting stops them \u{b7} see them with /runs \u{b7} the session itself stays resumable" : "the session itself stays resumable", t.textMuted)
   const keysLine = `${color.paint("[y]", t.failure)} ${color.paint("quit", t.textSecondary)}${color.paint(" \u{b7} \u{21b5} quit", t.textMuted)}   ${color.paint("[n]", t.success)} ${color.paint("stay", t.textSecondary)}${color.paint(" \u{b7} esc stay", t.textMuted)}`
-  const rows = [wrap.clip(head, geometry.inner, "\u{2026}"), wrap.clip(second, geometry.inner, "\u{2026}"), keysLine]
+  const door = heldTesterDoor()
+  const rows = [wrap.clip(head, geometry.inner, "\u{2026}"), wrap.clip(second, geometry.inner, "\u{2026}"), ...(door == null ? [] : [wrap.clip(color.paint(door, t.textMuted), geometry.inner, "\u{2026}")]), keysLine]
   return { rows: ["", ...compositor.box(rows, geometry.width, rows.length + 2, color.ink(t.warning), 1)] }
 }
 
@@ -36,15 +55,19 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   return { position: request.position }
 }
 
-function quit(): processSlashCommand.Answer uses screen {
+function quit(): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const farewell = farewellAtThisClose()
   chat.end()
-  screen.print(FAREWELL)
+  screen.print(testerDoor.farewellWithTesterDoor(farewell))
   return "close"
 }
 
-function call(): processSlashCommand.Answer uses screen {
-  if (liveWorkAtExit().total > 0 && chat.popup(settingsPopup.inputCard(VIEW))) {
-    return "done"
+function call(): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (liveWorkAtExit().total > 0) {
+    holdTesterDoor(testerDoor.takeTesterDoor())
+    if (chat.popup(settingsPopup.inputCard(VIEW))) {
+      return "done"
+    }
   }
   return quit()
 }
