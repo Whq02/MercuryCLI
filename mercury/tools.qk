@@ -92,7 +92,7 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
   for (const t of all()) {
     if (t.name == part.name) {
       try {
-        const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.shape(t), json.parse(part.text))
+        const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text))
         if (checked.problem != "") {
           return dialog.result(part.id, cut(prompts.toolUseError(`${checked.problem}${schemaNotSentHint.buildSchemaNotSentHint(t, history, offered, model) ?? ""}`)), true)
         }

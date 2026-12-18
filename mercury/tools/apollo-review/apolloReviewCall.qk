@@ -1,0 +1,65 @@
+function parsed(given: json.Value): ApolloReviewTool.Input fails tools.Refused {
+  return json.parse<ApolloReviewTool.Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+}
+
+function refusal(seat: string): string uses clock {
+  if (seat != "") {
+    return prompts.APOLLO_REVIEW_CREWMATE
+  }
+  const mode = permissionDoor.toolPermissionContext().mode
+  return mode == "apollo" ? "" : ApolloReviewTool.apolloReviewRefusal(mode)
+}
+
+function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied {
+  const allowed: permissions.PermissionResult = { behavior: "allow", message: "", updatedInput: given }
+  const input = parsed(given) catch (e: tools.Refused) {
+    return allowed
+  }
+  if (refusal(seat) != "" || (input.blockers ?? []).length > 0) {
+    return allowed
+  }
+  return { behavior: "ask", message: prompts.APOLLO_REVIEW_BEGIN, updatedInput: given }
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const input = parsed(given)
+  const refused = refusal(use.seat)
+  if (refused != "") {
+    fail tools.Refused { why: refused }
+  }
+  const blockers = input.blockers ?? []
+  let output: ApolloReviewTool.Output = { summary: input.summary, blockers, specFiles: input.specFiles ?? [], buildStarted: false }
+  const runNote = input.runNote
+  if (runNote != null && runNote != "") {
+    output.runNote = runNote
+  }
+  if (blockers.length == 0 && input.decision == "more-questions") {
+    output.interviewContinues = true
+    const note = input.refineNote
+    if (note != null && note != "") {
+      output.refineNote = note
+    }
+  } else if (blockers.length == 0) {
+    const targets: permissionMode.PermissionMode[] = input.decision == "build-ask-first" ? ["default"] : permissionSetup.isFlowGateEnabled() ? ["flow", "implement"] : ["implement"]
+    output.buildStarted = true
+    for (const target of targets) {
+      const result = permissionSetup.setPermissionModeWithGuards(target, "review-approval")
+      if (result.ok) {
+        output.buildMode = result.mode
+        output.buildModeTitle = permissionMode.permissionModeTitle(result.mode)
+        break
+      }
+    }
+  }
+  return { ...tool.answer(use, ApolloReviewTool.content(output)), toolUseResult: fieldsOf(output) }
+}
+
+function fieldsOf(output: ApolloReviewTool.Output): json.Value {
+  try {
+    return json.parse(json.stringify(output))
+  } catch (e: json.BadJson) {
+    return null
+  }
+}

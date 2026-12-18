@@ -1,0 +1,28 @@
+const RESULT_SIZE_CAP = 100000
+
+type Input = { summary: string, blockers?: string[], specFiles?: string[], runNote?: string, decision?: "build" | "build-ask-first" | "more-questions", refineNote?: string }
+
+type Output = { summary: string, blockers: string[], specFiles: string[], runNote?: string, buildStarted: bool, buildMode?: string, buildModeTitle?: string, interviewContinues?: bool, refineNote?: string }
+
+const TOOL: tool.Tool = { name: namesApolloReview.APOLLO_REVIEW_TOOL_NAME, maxResultSizeChars: RESULT_SIZE_CAP, description: prompts.APOLLO_REVIEW_TOOL_PROMPT, schema: prompts.APOLLO_REVIEW_SCHEMA, parseSchema: prompts.APOLLO_REVIEW_PARSE_SCHEMA, deferred: true, searchHint: prompts.APOLLO_REVIEW_SEARCH_HINT, isConcurrencySafe: (_given, _seat) => false, isReadOnly: (_given, _seat) => metaApolloReview.isReadOnly(), requiresUserInteraction: _ => true, checkPermissions: apolloReviewCall.checkPermissions, call: apolloReviewCall.call }
+
+function apolloReviewRefusal(mode: permissionMode.PermissionMode): string uses clock {
+  const now = permissionMode.permissionModeTitle(mode)
+  const exit = modeTransitions.lastModeTransitionFrom("apollo")
+  if (exit != null) {
+    return prompts.apolloReviewEnded(modeTransitions.describeModeRoad(exit.road), permissionMode.permissionModeTitle(exit.to), exit.detail, now)
+  }
+  const boot = modeTransitions.bootModeTransition()
+  return prompts.apolloReviewNeverEntered(now, boot == null ? "this runner " : `this runner started in ${permissionMode.permissionModeTitle(boot.to)} and `)
+}
+
+function content(output: Output): string {
+  if (output.interviewContinues == true) {
+    const note = output.refineNote
+    return [prompts.APOLLO_REVIEW_MORE_QUESTIONS, ...(note != null && note != "" ? [prompts.apolloReviewRefine(json.stringify(note))] : []), prompts.APOLLO_REVIEW_RESUME].join("\n")
+  }
+  if (!output.buildStarted) {
+    return [prompts.apolloReviewStands(output.blockers.length), prompts.APOLLO_REVIEW_RESOLVE].join("\n")
+  }
+  return [prompts.apolloReviewApproved(output.buildModeTitle ?? "the build posture"), ...(output.buildMode == "default" ? [prompts.APOLLO_REVIEW_ASK_EDITS] : []), prompts.APOLLO_REVIEW_BUILD, prompts.APOLLO_REVIEW_FINISH].join("\n")
+}
