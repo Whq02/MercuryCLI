@@ -82,6 +82,15 @@ door function isShuttingDown(): bool {
   return shuttingDown
 }
 
+door function armRestart() {
+  restartArmed = true
+}
+
+door function restartAfter() {
+  restartArmed = false
+  restartAfterTeardown = true
+}
+
 door function isRestartArmed(): bool {
   return restartArmed
 }

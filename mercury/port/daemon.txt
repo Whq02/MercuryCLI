@@ -20,7 +20,7 @@ src/daemon/saturn/sessionScheduleBridge.ts -> mercury/daemon/saturn/sessionSched
 src/daemon/runner-link/runnerScript.ts -> mercury/daemon/runner-link/runnerScript.qk
 src/daemon/runner/idleTimeout.ts -> not needed: its delay is always null, so the runner never times out idle
 src/daemon/runner/sessionStart.ts -> mercury/daemon/runner/sessionStart.qk
-src/daemon/control/main.ts -> mercury/daemon/control/daemonMain.qk (NotYet inside: restart, taking the plane from another build)
+src/daemon/control/main.ts -> mercury/daemon/control/daemonMain.qk (NotYet inside: taking the plane from another build)
 src/daemon/control/verbs.ts -> mercury/daemon/control/verbs.qk
 src/daemon/control/protocol.ts -> mercury/daemon/control/protocol.qk
 src/daemon/control/controlSocket.ts -> mercury/daemon/control/controlSocket.qk
@@ -38,7 +38,7 @@ src/daemon/control/stopDaemons.ts -> mercury/daemon/control/stopDaemons.qk (NotY
 src/daemon/control/status.ts -> mercury/daemon/control/status.qk
 src/daemon/control/ownedDaemon.ts -> mercury/daemon/control/ownedDaemon.qk (missing: the sign-in and extensions pokes, the stored-token scrub, the owner pipe)
 src/daemon/run/state.ts -> mercury/daemon/run/daemonRunState.qk
-src/daemon/run/shutdown.ts -> mercury/daemon/run/shutdown.qk (NotYet inside: parking every session on stop)
+src/daemon/run/shutdown.ts -> mercury/daemon/run/shutdown.qk (NotYet inside: parking every session at stop)
 src/daemon/run/owner.ts -> mercury/daemon/run/owner.qk (NotYet inside: parking the sessions no window holds; missing: the phone's door keeping the daemon, warm runners retired with their window)
 src/daemon/control/clientPresence.ts -> mercury/daemon/control/clientPresence.qk
 src/daemon/concourse-workers/windowHold.ts -> mercury/daemon/concourse-workers/concourseWindowHold.qk
@@ -77,3 +77,4 @@ src/daemon/runner/runnerDriver.ts -> mercury/daemon/runner/turnDriver.qk (folded
 src/daemon/runner/runnerTurn.ts -> mercury/daemon/runner/turnDriver.qk (folded; missing: per-turn MCP handlers, withheld-tool notices)
 src/daemon/runner-link/headlessRun.ts -> mercury/daemon/runner-link/headlessRun.qk (missing: runTaskHeadless, identity argv)
 src/daemon/runner-link/runnerConnection.ts -> mercury/daemon/runner-link/runnerConnection.qk
+src/daemon/run/restart.ts -> mercury/daemon/run/restart.qk (missing: another installed build, waits for platform/update-channel)

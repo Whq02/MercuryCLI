@@ -1,10 +1,35 @@
-function shutdownDaemon(listener: int, lock: int | null, signal: string) uses files, shell, screen, network, clock {
+type Stopped = { reaped: int, workers: rosterTypes.LiveWorkerFact[] }
+
+function stopVerb(reapWorkers: bool): Stopped uses files, shell, screen, network, clock, random, secrets {
+  let workers: rosterTypes.LiveWorkerFact[] = []
+  if (reapWorkers) {
+    for (const w of roster.liveWorkerFacts()) {
+      if (w.short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)) {
+        daemonLogStamp.say(`[daemon] ${w.short} is not parked: ${cli.notBuilt("parking every active session at stop", "daemon/concourse-workers/park")}`)
+      }
+      if (roster.kill(w.short, "SIGTERM")) {
+        workers.push(w)
+      }
+    }
+  }
+  daemonRunState.askToLeave("control:shutdown")
+  return { reaped: workers.length, workers }
+}
+
+function shutdownDaemon(listener: int, lock: int | null, signal: string, workspace: string) uses files, shell, screen, network, clock, random, secrets {
   if (!daemonRunState.beginShutdown()) {
     return
   }
   controlSocket.markDaemonStoppingSync(clock.now())
+  debugLog.logForDebugging(`[daemon] received ${signal}, shutting down`, "debug")
   daemonLogStamp.say(`[daemon] ${signal} \u{2014} shutting down`)
+  for (const j of roster.list()) {
+    if (j.outcome == null) {
+      roster.kill(j.short, "SIGTERM")
+    }
+  }
   network.close(listener)
+  rosterEnd.askedSettled()
   if (controlSocket.ownsControlPlaneSync()) {
     try {
       daemonHome.removed(controlSocket.controlSockPath())
@@ -17,5 +42,13 @@ function shutdownDaemon(listener: int, lock: int | null, signal: string) uses fi
   if (lock != null) {
     files.unlock(lock)
     daemonHome.removed(controlSocket.daemonLockPath())
+  }
+  if (daemonRunState.restartsAfterTeardown()) {
+    const supersededBy = planeRecords.supersededByLivePlaneOwnerSync()
+    if (supersededBy == null) {
+      restart.spawnSuccessorDaemon(workspace)
+    } else {
+      daemonLogStamp.say(`[daemon] pid ${supersededBy.pid} (build ${supersededBy.buildTree ?? "unstamped"}) is already serving; exiting without spawning a successor`)
+    }
   }
 }
