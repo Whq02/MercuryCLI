@@ -281,9 +281,10 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
   const receiver = t.nodes[id].kids[0]
   value(t, b, p, receiver)
   let ty = t.nodes[receiver].ty
+  const missing = absent >= 0 ? ilist.label(p) : -1
   if (absent >= 0) {
     ilist.dup(p)
-    ilist.zero(p, absent)
+    ilist.zero(p, missing)
     ty = typekey.base(t, ty)
   }
   if (target != "") {
@@ -306,6 +307,10 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
     if (target != "" || typekey.scalar(t.nodes[ref].ty)) {
       box(p)
     }
+    ilist.jump(p, absent)
+    ilist.here(p, missing)
+    ilist.drop(p)
+    ilist.number(p, 0)
     ilist.here(p, absent)
   }
 }

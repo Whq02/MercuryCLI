@@ -88,10 +88,17 @@ function release(h: int, ptr: int): int {
         }
         rt_heap.free(h, keys)
       }
+    } else if (kind == layout.JOB_TAG) {
+      if (load(block + rt_job.GIVES) != 0) {
+        todo = drop(load(block + rt_job.VALUE), todo)
+      }
+      todo = drop(load(block + rt_job.FAULT), todo)
+      todo = drop(load(block + rt_job.OWNER), todo)
+      if (load(block + rt_job.PARK) != 0) {
+        rt_heap.free(h, load(block + rt_job.PARK))
+      }
     }
-    if (kind != layout.JOB_TAG) {
-      rt_heap.free(h, block)
-    }
+    rt_heap.free(h, block)
   }
   return 0
 }
