@@ -81,7 +81,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "voice": return voiceCommand.call()
     case "whisper": return whisperCommand.call(args, chatting)
     case "workbench": return workbenchCommand.call()
-    case "computerpilot": return computerpilotCommand.call()
+    case "computerpilot": return computerpilotCommand.call(args, chatting)
     case "browser": return browserCommand.call(args)
   }
   return processSlashCommand.unbuilt(command)

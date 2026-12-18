@@ -1,3 +1,69 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "integrations/desktop/companionData" }
+const ADDED = "Added. The bar appears while Mercury uses your screen. /computerpilot off removes it."
+const ON = "Computer Pilot is on. /computerpilot off removes it."
+const REMOVED = "Removed. Computer use goes on as before."
+const USAGE = "/computerpilot adds the bar; /computerpilot off removes it; /computerpilot shortcut chooses how it opens."
+const CHOOSE = "Choose with /computerpilot shortcut option, ctrl or none."
+const OPTION_IS_MAC = "Option is a Mac key: choose ctrl or none."
+const SPACES = regex.compile("\\s+", "")
+
+function opens(shortcut: companionData.CompanionShortcut): string {
+  switch (shortcut) {
+    case "option": return "The bar opens when you press Option twice."
+    case "ctrl": return "The bar opens when you press Left Ctrl twice."
+    case "none": return "The bar opens by a click only."
+  }
+}
+
+function nowOpens(shortcut: companionData.CompanionShortcut): string {
+  switch (shortcut) {
+    case "option": return "The bar now opens when you press Option twice."
+    case "ctrl": return "The bar now opens when you press Left Ctrl twice."
+    case "none": return "The bar now opens by a click only."
+  }
+}
+
+function shortcutWords(id: string, choice: string): string uses files, shell, clock, random, screen {
+  if (choice == "") {
+    const kept = companionData.companionShortcut(id) ?? (files.system() == "windows" ? "ctrl" : "option")
+    return `${opens(kept)} ${CHOOSE}`
+  }
+  const chosen = companionData.shortcutOf(choice)
+  if (chosen == null) {
+    return CHOOSE
+  }
+  if (chosen == "option" && files.system() == "windows") {
+    return OPTION_IS_MAC
+  }
+  companionData.keepCompanionShortcut(id, chosen)
+  return nowOpens(chosen)
+}
+
+function answer(args: string): string uses files, shell, network, clock, random, screen, secrets {
+  const id = companionData.computerCompanionId()
+  if (id == null) {
+    return USAGE
+  }
+  const words = regex.split(SPACES, args.trim().toLowerCase()).filter(word => word != "")
+  const verb = words.at(0) ?? ""
+  const choice = words.at(1) ?? ""
+  if (verb == "shortcut" && words.length <= 2) {
+    return shortcutWords(id, choice)
+  }
+  if ((verb != "" && verb != "on" && verb != "off") || choice != "") {
+    return USAGE
+  }
+  const on = verb != "off"
+  if (on && companionData.companionOn(id)) {
+    return ON
+  }
+  const switched = companionData.switchCompanion(id, on)
+  switch (switched.state) {
+    case "refused": return switched.reason
+    case "overridden": return companionData.companionStaysWords(switched.on, switched.where)
+    case "switched": return on ? ADDED : REMOVED
+  }
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, network, clock, random, screen, secrets {
+  return processSlashCommand.said("computerpilot", args, answer(args), false, chatting)
 }
