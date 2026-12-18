@@ -28,6 +28,7 @@ function booted(given: Map<string, string[]>): int uses files, shell, screen, ne
     return 2
   }
   runtimePosture.markSessionPosture(sessionKind.consumeSessionKindPin().kind == "oculus" ? "oculus" : "host")
+  ownSignals.ownSignals()
   receipts.installChangeReceiptObserver()
   txAutoCapture.installTxAutoCapture()
   concurrentSessions.registerSession("headless")

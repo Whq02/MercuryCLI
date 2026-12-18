@@ -1,0 +1,45 @@
+const SIGNAL_NAP_MS = 100
+
+let signalCode = 0
+
+door function signalled(): int {
+  return signalCode
+}
+
+door function noteSignal(code: int) {
+  if (signalCode == 0) {
+    signalCode = code
+  }
+}
+
+function codeOf(signal: string): int {
+  if (signal == "INT") {
+    return 130
+  }
+  if (signal == "HUP") {
+    return 129
+  }
+  return 143
+}
+
+function watchSignals(): int uses shell, clock {
+  while (signalled() == 0) {
+    const asked = shell.asked()
+    if (asked != null) {
+      noteSignal(codeOf(asked))
+      runnerPorts.interrupt()
+      return 0
+    }
+    clock.sleep(SIGNAL_NAP_MS)
+  }
+  return 0
+}
+
+door function ownSignals() uses shell, clock {
+  const first = shell.asked()
+  if (first != null) {
+    noteSignal(codeOf(first))
+    return
+  }
+  jobs.kept(spawn watchSignals())
+}

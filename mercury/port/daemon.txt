@@ -242,7 +242,7 @@ src/daemon/runner/boot/refuseBadOptions.ts -> missing: --replay-to and --restore
 src/daemon/runner/boot/restoreFilesAlone.ts -> missing: --restore-files as a standalone run
 src/daemon/runner/boot/refuseClaimlessRowsDoor.ts -> missing: a rows-door run as a session worker with no session named is not refused
 src/daemon/runner/boot/takeSessionWriter.ts -> missing: the runner does not take sessions/transcripts/sessionWriter's writer claim
-src/daemon/runner/boot/ownSignals.ts -> missing: the runner does not own TERM, INT and HUP (no settle of the turn in flight, no exit 143/130 with the host's cut words)
+src/daemon/runner/boot/ownSignals.ts -> mercury/daemon/runner/boot/ownSignals.qk (TERM, INT and HUP stop the turn in flight and the runner leaves with 143, 130 or 129 once it has settled; missing: the five-second limit on that settle, the host's cut words and the session costs saved at exit)
 src/daemon/runner/hostCut.ts -> missing: waits for the runner owning its signals (park.holderLeftWordsOf is on main)
 src/daemon/runner/boot/watchMode.ts -> missing: the mode row on a permission-mode change and the mode notice for the next turn
 src/daemon/runner/boot/watchRateLimits.ts -> missing: the rate-limit row

@@ -2,6 +2,11 @@ const IDLE_NAP = 10
 
 function drive(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
   while (true) {
+    const signalled = ownSignals.signalled()
+    if (signalled != 0) {
+      structuredIO.flush(p)
+      return signalled
+    }
     const next = nextUp()
     if (next == null) {
       const live = runnerPorts.state()
