@@ -333,3 +333,4 @@ src/integrations/lsp/sidecarFraming.ts -> mercury/integrations/lsp/builtinServer
 src/integrations/lsp/respawnEntry.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
 src/integrations/extensions/boot.ts -> mercury/integrations/extensions/extensionBoot.qk (no retired plugins folder to remove: ours never kept one; the pending flag and the readiness rows wait for their readers, screen/extensions and platform/health/readiness; the keybinding layer is read where bindings are assembled)
 src/integrations/extensions/reload.ts -> mercury/integrations/extensions/extensionReload.qk (commands, skills, hooks and language servers are read from the published set, so no cache is cleared for them; a reload asked while another runs is not queued behind it)
+src/integrations/extensions/load/optionSchema.ts -> mercury/integrations/extensions/extensionOptions.qk (folded)
