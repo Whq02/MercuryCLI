@@ -543,3 +543,8 @@ src/tools/kit/names/skill.ts -> mercury/tools/skill/SkillTool.qk, mercury/engine
 src/tools/kit/names/taskStop.ts -> mercury/tools/task-stop/TaskStopTool.qk, mercury/prompts.qk (TASK_STOP_DESCRIPTION) (folded)
 src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk, mercury/prompts.qk (descriptions and prompts), mercury/tools/memory/ruleCard.qk (RULE_CARD_KEEP) (folded)
 src/tools/kit/names/eval.ts -> mercury/codemode.qk (folded: the code tool is `quick`)
+src/tools/lsp/workspace/manifests.ts -> mercury/tools/lsp/workspace/manifests.qk
+src/tools/lsp/workspace/cmake.ts -> mercury/tools/lsp/workspace/cmakeTargets.qk (a File API reply of the wrong shape reads `could not read CMake replies` where today's prints zod's issue list)
+src/tools/lsp/workspace/graph.ts -> mercury/tools/lsp/workspace/workspaceGraph.qk (picomatch's rules are mercury/tools/lsp/workspace/globRegex.qk, on our regex)
+src/tools/lsp/workspace/targets.ts -> mercury/tools/lsp/workspace/testTargets.qk
+src/tools/lsp/workspace/testMap.ts -> mercury/tools/lsp/workspace/testMap.qk (the map is .quicksilver/test-map.json)
