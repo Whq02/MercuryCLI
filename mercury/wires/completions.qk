@@ -30,49 +30,40 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
     out.push("}")
     gap = ","
   }
+  const pictured = !has(variant, "noimage")
   for (const turn of r.history) {
-    const mine = turn.role == "assistant"
-    let texts = 0
-    let images = 0
-    let calls = 0
-    let thought: string[] = []
-    let reasoned: string[] = []
-    let mused: string[] = []
-    for (const part of turn.parts) {
-      switch (part.kind) {
-        case "text":
-          texts += 1
-        case "image":
-          if (mine || part.data == "" || !known(MEDIA, part.media) || has(variant, "noimage")) {
+    if (turn.role == "assistant") {
+      let texts: string[] = []
+      let calls = 0
+      let thought: string[] = []
+      let reasoned: string[] = []
+      let mused: string[] = []
+      for (const part of turn.parts) {
+        switch (part.kind) {
+          case "text":
+            texts.push(part.text)
+          case "call":
+            calls += 1
+          case "thinking":
+            if (has(variant, "replay") && !recall(part.text, thought, reasoned, mused)) {
+              return null
+            }
+          default:
             return null
-          }
-          images += 1
-        case "result":
-          if (mine) {
-            return null
-          }
-          out.push(`${gap}{"role":"tool","tool_call_id":`)
-          json.quote(part.id, out)
-          out.push(",\"content\":")
-          json.quote(part.failed ? "[tool error] " + part.text : part.text, out)
-          out.push("}")
-          gap = ","
-        case "call":
-          if (!mine) {
-            return null
-          }
-          calls += 1
-        case "thinking":
-          if (!mine || (has(variant, "replay") && !recall(part.text, thought, reasoned, mused))) {
-            return null
-          }
+        }
       }
-    }
-    if (texts + images + calls > 0) {
-      out.push(mine ? `${gap}{"role":"assistant","content":` : `${gap}{"role":"user","content":`)
+      out.push(`${gap}{"role":"assistant","content":`)
       gap = ","
       const idea = thought.join("")
-      content(turn.parts, idea, idea == "" && images == 0 && texts < 2, "null", out)
+      if (idea != "") {
+        content(turn.parts, idea, out)
+      } else if (texts.length > 0) {
+        json.quote(texts.join("\n"), out)
+      } else if (calls > 0) {
+        out.push("null")
+      } else {
+        json.quote(reasoned.length + mused.length > 0 ? "" : "(thinking)", out)
+      }
       if (reasoned.length > 0) {
         out.push(",\"reasoning_content\":")
         json.quote(reasoned.join(""), out)
@@ -83,6 +74,65 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
       }
       if (calls > 0) {
         called(turn.parts, out)
+      }
+      out.push("}")
+      continue
+    }
+    let said: string[] = []
+    let shown: string[] = []
+    for (const part of turn.parts) {
+      switch (part.kind) {
+        case "text":
+          said.push(part.text)
+        case "image":
+          if (part.data == "" || !known(MEDIA, part.media)) {
+            return null
+          }
+          if (pictured) {
+            shown.push(`data:${part.media};base64,${part.data}`)
+          } else {
+            said.push("[image]")
+          }
+        case "result":
+          let answer = part.text
+          for (const picture of part.images ?? []) {
+            if (pictured && known(MEDIA, picture.media) && picture.data != "") {
+              shown.push(`data:${picture.media};base64,${picture.data}`)
+            } else {
+              answer += "[image]"
+            }
+          }
+          out.push(`${gap}{"role":"tool","tool_call_id":`)
+          json.quote(part.id, out)
+          out.push(",\"content\":")
+          json.quote(part.failed ? "[tool error] " + answer : answer, out)
+          out.push("}")
+          gap = ","
+        default:
+          return null
+      }
+    }
+    if (said.length + shown.length > 0) {
+      out.push(`${gap}{"role":"user","content":`)
+      gap = ","
+      if (shown.length == 0) {
+        json.quote(said.join("\n"), out)
+      } else {
+        out.push("[")
+        let next = ""
+        if (said.length > 0) {
+          out.push("{\"type\":\"text\",\"text\":")
+          json.quote(said.join("\n"), out)
+          out.push("}")
+          next = ","
+        }
+        for (const url of shown) {
+          out.push(`${next}{"type":"image_url","image_url":{"url":`)
+          json.quote(url, out)
+          out.push("}}")
+          next = ","
+        }
+        out.push("]")
       }
       out.push("}")
     }
@@ -187,21 +237,7 @@ function known(list: string, word: string): bool {
   return word != "" && word.indexOf("+") < 0 && list.indexOf("+" + word + "+") >= 0
 }
 
-function content(parts: dialog.Part[], idea: string, lone: bool, blank: string, mut out: string[]) {
-  if (lone) {
-    let empty = true
-    for (const part of parts) {
-      switch (part.kind) {
-        case "text":
-          json.quote(part.text, out)
-          empty = false
-      }
-    }
-    if (empty) {
-      out.push(blank)
-    }
-    return
-  }
+function content(parts: dialog.Part[], idea: string, mut out: string[]) {
   out.push("[")
   let gap = ""
   if (idea != "") {
@@ -216,11 +252,6 @@ function content(parts: dialog.Part[], idea: string, lone: bool, blank: string, 
         out.push(`${gap}{"type":"text","text":`)
         json.quote(part.text, out)
         out.push("}")
-        gap = ","
-      case "image":
-        out.push(`${gap}{"type":"image_url","image_url":{"url":`)
-        json.quote(`data:${part.media};base64,${part.data}`, out)
-        out.push("}}")
         gap = ","
     }
   }
@@ -238,7 +269,8 @@ function called(parts: dialog.Part[], mut out: string[]) {
         out.push(",\"type\":\"function\",\"function\":{\"name\":")
         json.quote(part.name, out)
         out.push(",\"arguments\":")
-        json.quote(part.text, out)
+        const input = wirecore.parse(part.text == "" ? "{}" : part.text)
+        json.quote(input == null ? part.text : json.stringify(input), out)
         out.push("}}")
         gap = ","
     }
