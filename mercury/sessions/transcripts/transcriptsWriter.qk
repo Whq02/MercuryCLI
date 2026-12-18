@@ -460,6 +460,11 @@ function parts(given: dialog.Part[], mut out: string[]) {
           out.push(",\"toolUseResult\":")
           out.push(json.stringify(shaped))
         }
+        const references = p.references ?? []
+        if (references.length > 0) {
+          out.push(",\"references\":")
+          out.push(json.stringify(references))
+        }
         const hooks = p.hooks ?? []
         if (hooks.length > 0) {
           out.push(",\"hooks\":")

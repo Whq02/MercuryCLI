@@ -69,13 +69,20 @@ function resultBlock(part: dialog.Part): json.Value {
   block.set("type", "tool_result")
   block.set("tool_use_id", part.id)
   const images = part.images ?? []
-  if (images.length > 0) {
+  const references = part.references ?? []
+  if (images.length > 0 || references.length > 0) {
     let content: json.Value[] = []
     if (part.text != "") {
       content.push(textBlock(part.text))
     }
     for (const picture of images) {
       content.push(imageBlock(picture.media, picture.data))
+    }
+    for (const name of references) {
+      let reference: Map<string, json.Value> = new Map()
+      reference.set("type", "tool_reference")
+      reference.set("tool_name", name)
+      content.push(value(reference))
     }
     block.set("content", entryCodec.list(content))
   } else {
@@ -392,6 +399,20 @@ function pictures(content: json.Value): dialog.Picture[] {
   return out
 }
 
+function referencesOf(content: json.Value): string[] {
+  let out: string[] = []
+  if (content == null || content.kind != "list") {
+    return out
+  }
+  for (const item of content.list) {
+    const b = entryCodec.object(item)
+    if (b != null && rowGraph.str(b.get("type")) == "tool_reference") {
+      out.push(rowGraph.str(b.get("tool_name")))
+    }
+  }
+  return out
+}
+
 function partsOf(row: Map<string, json.Value>): dialog.Part[] {
   const assistant = rowGraph.typeOf(row) == "assistant"
   const content = rowGraph.messageOf(row).get("content")
@@ -419,12 +440,15 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
     } else if (kind == "tool_result") {
       const body = b.get("content")
       const images = pictures(body)
-      const failed = entryCodec.yes(b.get("is_error"))
-      if (images.length > 0) {
-        parts.push({ kind: "result", id: rowGraph.str(b.get("tool_use_id")), text: resultText(body), failed, images })
-      } else {
-        parts.push(dialog.result(rowGraph.str(b.get("tool_use_id")), resultText(body), failed))
+      const references = referencesOf(body)
+      let result = dialog.result(rowGraph.str(b.get("tool_use_id")), resultText(body), entryCodec.yes(b.get("is_error")))
+      if (result.kind == "result" && images.length > 0) {
+        result.images = images
       }
+      if (result.kind == "result" && references.length > 0) {
+        result.references = references
+      }
+      parts.push(result)
     } else if (kind == "image") {
       const source = entryCodec.object(b.get("source")) ?? new Map()
       parts.push({ kind: "image", media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")) })
@@ -446,6 +470,14 @@ function anchor(row: Map<string, json.Value>): bool {
   return first != null && rowGraph.str(first.get("type")) == "tool_result"
 }
 
+function attached(row: Map<string, json.Value>): bool {
+  if (rowGraph.typeOf(row) == "attachment") {
+    return true
+  }
+  const own = entryCodec.object(row.get("quicksilver"))
+  return own != null && entryCodec.yes(row.get("isMeta")) && rowGraph.str(own.get("attachment")) != ""
+}
+
 function reordered(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
   let out: Map<string, json.Value>[] = []
   let attachments: Map<string, json.Value>[] = []
@@ -456,7 +488,7 @@ function reordered(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
       out.push(row)
       attachments = []
       rest = []
-    } else if (rowGraph.typeOf(row) == "attachment") {
+    } else if (attached(row)) {
       attachments.push(row)
     } else {
       rest.push(row)
