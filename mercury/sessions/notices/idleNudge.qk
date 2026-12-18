@@ -46,23 +46,11 @@ function crewmateRecipientState(status: string | null, paused: bool, ownerGone: 
   return { state: "gone", why: endedWords(status) }
 }
 
-function crewmateWaitElapsed(ms: int): string {
-  const s = max(0, ms / 1000)
-  if (s < 60) {
-    return `${s}s`
-  }
-  const m = s / 60
-  if (m < 60) {
-    return `${m}m ${s % 60}s`
-  }
-  return `${m / 60}h ${m % 60}m`
-}
-
 function nudgeWords(notices: unreadLedger.NoticeRecord[], waitedMs: int, bodies: string[] | null): string {
   const n = notices.length
   const one = n == 1
   const road = bodies != null ? `${one ? "here it is" : "here they are"}, oldest first` : `${one ? "it arrives as the turn" : "they arrive as the turns"} just before this one; read ${one ? "it" : "them"} and act on anything still open`
-  let lines = [`${n} notice${one ? "" : "s"} waited unread for ${crewmateWaitElapsed(waitedMs)} while you were idle \u{2014} ${road}:`]
+  let lines = [`${n} notice${one ? "" : "s"} waited unread for ${crewmateWait.crewmateWaitElapsed(waitedMs)} while you were idle \u{2014} ${road}:`]
   for (const notice of notices) {
     lines.push(`- ${notice.words}`)
   }

@@ -22,6 +22,13 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
     runnerRows.waiting(cold, promptTokens, engineModel.getPublicModelDisplayName(request.model) ?? request.model, streamIdleBudget.firstByteBudgetMs(cold, promptTokens, streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null), null), tries, clock.now())
   }
+  const crewmate = show ? "" : request.seat ?? ""
+  if (crewmate != "" && request.oneShot != true) {
+    const promptTokens = streamIdleBudget.estimateRequestTokens(request)
+    const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
+    chat.crewed(crew.asking(crewmate, streamIdleBudget.firstByteBudgetMs(cold, promptTokens, streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null), null), clock.now()))
+  }
+  let headed = crewmate == ""
   let stream = callModelRouter.routedCallModel(target, request, account, typed, road) catch (e: modelaccess.Unsigned) {
     runnerRows.waited(clock.now())
     return withRetry.problem("auth", e.why)
@@ -35,6 +42,10 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     const batch = driver.within(stream, GLANCE)
     if (stream.head || stream.done) {
       runnerRows.waited(clock.now())
+      if (!headed) {
+        headed = true
+        chat.crewed(crew.headed(crewmate, clock.now()))
+      }
     }
     if (bounded && batch.length > 0) {
       foldStatusAndRestore.heard(request.seat ?? "", clock.now(), batch)
@@ -48,7 +59,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       earlyStarts.offerCall(request.seat ?? "", event)
     }
     if (!show) {
-      crew.streaming(request.seat ?? "", batch)
+      crew.streaming(request.seat ?? "", batch, clock.now())
       continue
     }
     for (const event of batch) {
