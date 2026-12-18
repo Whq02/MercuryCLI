@@ -4,7 +4,7 @@ function liveAdvisorSummarizer(systemPrompt: string, transcript: string, modelId
   const opened = callModelRouter.open(modelId, "") catch (e: callModelRouter.Refused) {
     fail SummaryFailed { message: callModelRouter.words(e) }
   }
-  const request: dialog.Request = { model: opened.selector, systemPrompt: [systemPrompt], history: [{ role: "user", parts: [dialog.text(prompts.advisorFoldTranscript(transcript))] }], tools: [], maxOutput: 1500, effort: opened.effort, querySource: "advisor_fold", enablePromptCaching: false, thinking: "disabled" }
+  const request: dialog.Request = { model: opened.selector, systemPrompt: [systemPrompt], history: [{ role: "user", parts: [dialog.text(prompts.advisorFoldTranscript(transcript))] }], tools: [], maxOutput: 1500, effort: opened.effort, querySource: "advisor_fold", enablePromptCaching: false, thinking: "" }
   const reply = withRetry.receive(opened.target, request, false)
   let texts: string[] = []
   for (const part of reply.parts) {
