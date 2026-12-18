@@ -43,7 +43,14 @@ function kept(note: transcriptEntries.Note, text: string, mut chatting: chat.Cha
   if (!chat.screened()) {
     chat.note(text)
   }
-  if (transcriptsWriter.keep(chatting.kept.record, json.stringify(note))) {
+  const sent = chatting.sendId
+  let line = json.stringify(note)
+  if (note.kind == "command" && sent != null) {
+    const named: transcriptEntries.Note = { ...note, id: sent }
+    line = json.stringify(named)
+    chatting.sendId = null
+  }
+  if (transcriptsWriter.keep(chatting.kept.record, line)) {
     chat.recorded(transcriptReader.history(chatting.kept.record))
   }
 }

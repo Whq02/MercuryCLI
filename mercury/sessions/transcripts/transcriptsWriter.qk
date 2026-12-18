@@ -350,7 +350,7 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       out.push(encoded(tail, meta("ask", fields), now))
     case "command":
       let chain = chainOf(tail, now)
-      for (const entry of transcriptMessages.commandEntries(chain, note.at, note.echo, note.echoed, note.said, note.answered, note.caveat, note.asWritten)) {
+      for (const entry of transcriptMessages.commandEntries(chain, note.at, note.echo, note.echoed, note.said, note.answered, note.caveat, note.asWritten, note.id)) {
         out.push(encoded(tail, entry, now))
       }
       tail.parent = chain.parent

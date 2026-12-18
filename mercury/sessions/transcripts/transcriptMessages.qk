@@ -320,12 +320,12 @@ function systemEntry(mut chain: Chain, at: int | null, content: string, asWritte
   return entry
 }
 
-function commandEntries(mut chain: Chain, at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool): Map<string, json.Value>[] uses random {
+function commandEntries(mut chain: Chain, at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool, id: string | null): Map<string, json.Value>[] uses random {
   let out: Map<string, json.Value>[] = []
   if (caveat) {
     out.push(metaEntry(chain, at, factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), "", null))
   }
-  out.push(echoed == "system" ? systemEntry(chain, at, echo, true) : userEntry(chain, at, echo, new Map(), null))
+  out.push(echoed == "system" ? systemEntry(chain, at, echo, true) : userEntry(chain, at, echo, new Map(), id))
   if (answered == "system") {
     out.push(systemEntry(chain, at, said, asWritten))
   } else {
