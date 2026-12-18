@@ -175,6 +175,10 @@ function failure(mut t: schema.Tree): int {
     t.cursor = start
     return ast.branch(t, tag.FAIL_STMT, at, [typeNode, empty, exprparse.expr(t, 0)])
   }
+  if (typeNode != -1 && syntax.sees(t, lex.LP)) {
+    t.cursor = start
+    return ast.branch(t, tag.FAIL_STMT, at, [-1, exprparse.expr(t, 0)])
+  }
   const value = exprparse.expr(t, 0)
   if (t.error == "" && t.nodes[value].tag != tag.RECORD_LIT) {
     diag.bad(t, at, "write fail Name { fields }")
@@ -193,17 +197,22 @@ function caught(mut t: schema.Tree, at: int, body: int, many: bool): int {
 
 function handlers(mut t: schema.Tree, mut found: int[]) {
   const at = syntax.want(t, lex.CATCH)
-  if (syntax.sees(t, lex.LC) && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.ID && (t.tokens[t.cursor + 2] & 16777215) == lex.ARROW) {
+  if (syntax.sees(t, lex.LC) && headed(t)) {
     syntax.take(t)
     while (t.error == "" && !syntax.sees(t, lex.RC)) {
-      const start = syntax.name(t)
+      const start = t.cursor
+      const initial = syntax.text(t).charCodeAt(0)
+      const typed = initial >= 65 && initial <= 90 || (t.tokens[start + 1] & 16777215) == lex.DOT
+      let types: int[] = []
+      let name = ""
+      if (typed) {
+        declparse.failures(t, types)
+      } else {
+        name = syntax.at(t, syntax.name(t))
+      }
       if (t.error != "") {
         return
       }
-      const name = syntax.at(t, start)
-      const initial = name.charCodeAt(0)
-      const typed = initial >= 65 && initial <= 90
-      const types = typed ? [ast.leaf(t, tag.TYPE_NAME, name, start)] : []
       syntax.want(t, lex.ARROW)
       const body = clause(t)
       found.push(ast.makeCatch(t, start, typed || name == "_" ? "" : name, types, body))
@@ -227,6 +236,18 @@ function handlers(mut t: schema.Tree, mut found: int[]) {
   }
   const body = block(t)
   found.push(ast.makeCatch(t, site, spelling, types, body))
+}
+
+function headed(t: schema.Tree): bool {
+  let at = t.cursor + 1
+  while (((t.tokens[at] >> 24) & 7) == tokenkind.ID) {
+    const next = t.tokens[at + 1] & 16777215
+    if (next != lex.DOT && next != lex.OR) {
+      return next == lex.ARROW
+    }
+    at += 2
+  }
+  return false
 }
 
 function simple(mut t: schema.Tree): int {
