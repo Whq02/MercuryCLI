@@ -37,14 +37,26 @@ function answeredWith(c: useComposerState.Composer, answer: PermissionRequest.An
   return head({ ...c, asks: c.asks.slice(1), answered: [...c.answered, { id: ask.id, source: ask.source, answer }] })
 }
 
-function pressed(c: useComposerState.Composer, key: keys.Key, columns: int, mode: string): useComposerState.Composer {
+type Asked = { composer: useComposerState.Composer, edit: string | null }
+
+function pressed(c: useComposerState.Composer, key: keys.Key, columns: int, mode: string): Asked {
   const asking = c.permission
   if (asking == null) {
-    return c
+    return { composer: c, edit: null }
   }
   const out = PermissionRequest.press(asking, key, columns, mode)
   const answer = out.answer
-  return answer == null ? { ...c, permission: out.state } : answeredWith(c, answer)
+  return { composer: answer == null ? { ...c, permission: out.state } : answeredWith(c, answer), edit: out.edit ?? null }
+}
+
+function edited(c: useComposerState.Composer, content: string): useComposerState.Composer {
+  const asking = c.permission
+  return asking == null ? c : { ...c, permission: PermissionRequest.edited(asking, content) }
+}
+
+function holdsQuestion(c: useComposerState.Composer): bool {
+  const asking = c.permission
+  return asking != null && asking.question != null
 }
 
 function queueOf(c: useComposerState.Composer): [int, int] | null {
@@ -52,7 +64,7 @@ function queueOf(c: useComposerState.Composer): [int, int] | null {
 }
 
 function view(c: useComposerState.Composer, asking: PermissionRequest.State, facts: useComposerState.Facts, columns: int, termRows: int): string[] {
-  return [...PermissionRequest.PermissionRequest(asking, permissionMode.permissionModeFromString(facts.permissionMode), queueOf(c), columns, termRows), SwitchboardTagBar.FocusedSessionStatusRow(facts, columns)]
+  return [...PermissionRequest.PermissionRequest(asking, permissionMode.permissionModeFromString(facts.permissionMode), queueOf(c), facts.editor, columns, termRows), SwitchboardTagBar.FocusedSessionStatusRow(facts, columns)]
 }
 
 function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses clock {

@@ -276,7 +276,9 @@ function remembered(before: useComposerState.Composer, after: useComposerState.C
 
 function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerState.Facts, columns: int, rows: int): Pressed {
   if (c.permission != null && !(key.ctrl && key.name == "text" && (key.text == "c" || key.text == "d"))) {
-    return edited(useChatAsks.pressed(c, key, columns, facts.permissionMode))
+    const asked = useChatAsks.pressed(c, key, columns, facts.permissionMode)
+    const edit = asked.edit
+    return edit == null ? edited(asked.composer) : { composer: asked.composer, act: "externalEditor", text: edit }
   }
   const open = c.surface
   if (open != null && keyCapture.currentKeyCapture() != "") {

@@ -5,7 +5,7 @@ type Op = { kind: "draft" | "commit" | "note" | "navigate" | "submit" | "discuss
 
 type State = { session: interviewContracts.InterviewSessionState, ops: Op[], seq: int, inTextInput: bool, reviewFocus: string, editReturn: string, shown: string, view: QuestionView.State, review: Select.State }
 
-type Pressed = { state: State, answer: PermissionRequest.Answer | null }
+type Pressed = { state: State, answer: PermissionRequest.Answer | null, edit: string | null }
 
 function questionsOf(session: interviewContracts.InterviewSessionState): interviewContracts.InterviewQuestion[] {
   let out: interviewContracts.InterviewQuestion[] = []
@@ -92,11 +92,11 @@ function contentSize(questions: interviewContracts.InterviewQuestion[], rows: in
   return [max(MIN_CONTENT_HEIGHT, min(max(MIN_CONTENT_HEIGHT, rows - 15), height)), max(40, width)]
 }
 
-function context(s: State, questions: interviewContracts.InterviewQuestion[], index: int, mode: string, columns: int, rows: int): QuestionView.Ctx {
+function context(s: State, questions: interviewContracts.InterviewQuestion[], index: int, mode: string, editor: string, columns: int, rows: int): QuestionView.Ctx {
   const q = questions[index]
   const qs = s.session.questions.get(q.id)
   const size = contentSize(questions, rows)
-  return { question: q, questions, index, answers: answersOf(s.session, questions), state: qs == null ? questionState.empty() : questionState.projectQuestionState(qs), hideSubmitTab: hideSubmitTab(questions), contentHeight: size[0], contentWidth: size[1], apollo: mode == "apollo", inTextInput: s.inTextInput, columns, rows }
+  return { question: q, questions, index, answers: answersOf(s.session, questions), state: qs == null ? questionState.empty() : questionState.projectQuestionState(qs), hideSubmitTab: hideSubmitTab(questions), contentHeight: size[0], contentWidth: size[1], apollo: mode == "apollo", inTextInput: s.inTextInput, editor, columns, rows }
 }
 
 function reviewOptions(s: State, questions: interviewContracts.InterviewQuestion[]): optionMap.SelectOption[] {
@@ -115,7 +115,7 @@ function refreshed(s: State, mode: string, columns: int): State {
   if (focus == "review") {
     return { ...s, shown: focus, review: Select.start(reviewOptions(s, questions), 5, null, s.reviewFocus == "" ? null : s.reviewFocus) }
   }
-  const ctx = context(s, questions, currentIndex(s, questions), mode, columns, 0)
+  const ctx = context(s, questions, currentIndex(s, questions), mode, "", columns, 0)
   const view = QuestionView.start(ctx)
   return { ...s, shown: focus, view, inTextInput: QuestionView.inText(view, ctx) }
 }
@@ -162,7 +162,7 @@ function navigated(s: State, target: string): State {
 
 function finished(s: State, op: Op, allow: bool): Pressed {
   const done = applied(s, op)
-  return { state: done, answer: { outcome: allow ? "allow" : "deny", feedback: "", interview: done.ops } }
+  return { state: done, answer: { outcome: allow ? "allow" : "deny", feedback: "", interview: done.ops }, edit: null }
 }
 
 function sameAnswer(a: interviewContracts.InterviewAnswerValue | null, b: interviewContracts.InterviewAnswerValue): bool {
@@ -215,7 +215,7 @@ function answered(s0: State, q: interviewContracts.InterviewQuestion, questions:
   }
   if (advance) {
     if (s.editReturn == q.text) {
-      return { state: navigated({ ...s, editReturn: "", reviewFocus: q.text }, "review"), answer: null }
+      return { state: navigated({ ...s, editReturn: "", reviewFocus: q.text }, "review"), answer: null, edit: null }
     }
     let target = "review"
     for (let i = 0; i + 1 < questions.length; i += 1) {
@@ -225,7 +225,7 @@ function answered(s0: State, q: interviewContracts.InterviewQuestion, questions:
     }
     s = navigated(s, target)
   }
-  return { state: s, answer: null }
+  return { state: s, answer: null, edit: null }
 }
 
 function tabNext(s: State, questions: interviewContracts.InterviewQuestion[]): State {
@@ -266,18 +266,20 @@ function intended(s0: State, q: interviewContracts.InterviewQuestion, questions:
       return finished(s, { kind: "discuss", questionId: q.id }, true)
     } else if (intent.kind == "textFocus") {
       s = { ...s, inTextInput: intent.on }
+    } else if (intent.kind == "editor") {
+      return { state: refreshed(s, mode, columns), answer: null, edit: intent.text }
     }
   }
-  return { state: refreshed(s, mode, columns), answer: null }
+  return { state: refreshed(s, mode, columns), answer: null, edit: null }
 }
 
 function pressReview(s: State, questions: interviewContracts.InterviewQuestion[], key: keys.Key, mode: string, columns: int): Pressed {
   const tab = QuestionView.tabKey(key)
   if (tab == "tabNext") {
-    return { state: refreshed(tabNext(s, questions), mode, columns), answer: null }
+    return { state: refreshed(tabNext(s, questions), mode, columns), answer: null, edit: null }
   }
   if (tab == "tabPrevious") {
-    return { state: refreshed(tabPrevious(s, questions), mode, columns), answer: null }
+    return { state: refreshed(tabPrevious(s, questions), mode, columns), answer: null, edit: null }
   }
   const out = Select.press(s.review, SubmitQuestionsView.props(reviewOptions(s, questions)), key, columns)
   const next = { ...s, review: out.state }
@@ -290,27 +292,37 @@ function pressReview(s: State, questions: interviewContracts.InterviewQuestion[]
   if (out.event == "change") {
     for (const q of questions) {
       if (q.text == out.value) {
-        return { state: refreshed(navigated({ ...next, editReturn: q.text }, q.id), mode, columns), answer: null }
+        return { state: refreshed(navigated({ ...next, editReturn: q.text }, q.id), mode, columns), answer: null, edit: null }
       }
     }
   }
-  return { state: next, answer: null }
+  return { state: next, answer: null, edit: null }
 }
 
 function press(s: State, key: keys.Key, mode: string, columns: int): Pressed {
   const questions = questionsOf(s.session)
   if (questions.length == 0) {
-    return { state: s, answer: null }
+    return { state: s, answer: null, edit: null }
   }
   if (isReview(s)) {
     return pressReview(s, questions, key, mode, columns)
   }
   const index = currentIndex(s, questions)
-  const out = QuestionView.press(s.view, context(s, questions, index, mode, columns, 0), key)
+  const out = QuestionView.press(s.view, context(s, questions, index, mode, "", columns, 0), key)
   return intended({ ...s, view: out.state }, questions[index], questions, out.intents, mode, columns)
 }
 
-function QuestionPermissionRequest(s: State, mode: string, columns: int, rows: int): string[] {
+function edited(s: State, content: string): State {
+  const questions = questionsOf(s.session)
+  if (questions.length == 0 || isReview(s)) {
+    return s
+  }
+  const index = currentIndex(s, questions)
+  const out = QuestionView.edited(s.view, context(s, questions, index, "", "", 0, 0), content)
+  return intended({ ...s, view: out.state }, questions[index], questions, out.intents, "", 0).state
+}
+
+function QuestionPermissionRequest(s: State, mode: string, editor: string, columns: int, rows: int): string[] {
   const questions = questionsOf(s.session)
   if (questions.length == 0) {
     return []
@@ -319,7 +331,7 @@ function QuestionPermissionRequest(s: State, mode: string, columns: int, rows: i
     const answers = answersOf(s.session, questions)
     return SubmitQuestionsView.SubmitQuestionsView(s.review, reviewOptions(s, questions), questions, answers, questions.every(q => answers.has(q.text)), contentSize(questions, rows)[0], columns)
   }
-  return QuestionView.QuestionView(s.view, context(s, questions, currentIndex(s, questions), mode, columns, rows))
+  return QuestionView.QuestionView(s.view, context(s, questions, currentIndex(s, questions), mode, editor, columns, rows))
 }
 
 function present(given: json.Value, toolUseId: string) uses files, shell, clock, random {

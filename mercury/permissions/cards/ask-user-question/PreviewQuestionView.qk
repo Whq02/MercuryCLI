@@ -59,7 +59,10 @@ function press(s: State, ctx: QuestionView.Ctx, key: keys.Key): Pressed {
     if (action == "cancel" || (key.name == "enter" && !key.shift && !key.alt)) {
       return exitNotes(s, ctx)
     }
-    const notes = input.apply(s.notes, key, layoutOf(ctx).notesInputWidth, BaseTextInput.look(NOTES_PLACEHOLDER, "", 1, useMercuryTokens.theme().text)).input
+    if (key.name == "text" && key.ctrl && key.text == "g" && !key.alt && ctx.editor != "") {
+      return { state: s, intents: [{ kind: "editor", text: s.notes.text }] }
+    }
+    const notes = input.apply(s.notes, key, layoutOf(ctx).notesInputWidth, BaseTextInput.look(NOTES_PLACEHOLDER, "", 1, SelectInputOption.OWN_INK)).input
     return { state: { ...s, notes }, intents: notes.text == s.notes.text ? [] : [{ kind: "update", labels: null, text: notes.text }] }
   }
   if (action == "movePrevious") {
@@ -113,7 +116,7 @@ function notesRow(s: State, layout: interviewLayout.InterviewLayout): string[] {
   const head = `${color.paint("Notes:", theme.suggestion)} `
   let field: string[] = []
   if (s.inNotes) {
-    field = BaseTextInput.BaseTextInput(s.notes.text, s.notes.at, layout.notesInputWidth, 1, NOTES_PLACEHOLDER, "", theme.text, true, null, [], null).rows
+    field = BaseTextInput.BaseTextInput(s.notes.text, s.notes.at, layout.notesInputWidth, 1, NOTES_PLACEHOLDER, "", SelectInputOption.OWN_INK, true, null, [], null).rows
   } else {
     field = [style.paint(s.notes.text != "" ? s.notes.text : "press n to add notes", { ...ThemedText.dim(), italic: true })]
   }
@@ -149,7 +152,8 @@ function PreviewQuestionView(s: State, ctx: QuestionView.Ctx): string[] {
     body = [...body, ...notes]
   }
   const tabHint = ctx.questions.length > 1 ? " \u{b7} Tab to switch questions" : ""
-  const help = `Enter to select \u{b7} \u{2191}/\u{2193} to navigate \u{b7} n to add notes${tabHint} \u{b7} Esc to cancel`
+  const editorHint = s.inNotes && ctx.editor != "" ? ` \u{b7} ctrl+g to edit in ${ctx.editor}` : ""
+  const help = `Enter to select \u{b7} \u{2191}/\u{2193} to navigate \u{b7} n to add notes${tabHint}${editorHint} \u{b7} Esc to cancel`
   const footer = s.footer ? `${color.paint("\u{276f}", theme.suggestion)} ${color.paint(metaAskUserQuestion.DISCUSS_OPTION_LABEL, theme.suggestion)}` : `  ${metaAskUserQuestion.DISCUSS_OPTION_LABEL}`
   const content = [...body, "", Divider.Divider(width, theme.inactive, "\u{2500}", 0, ""), footer, "", color.paint(help, theme.inactive)]
   return ["", Divider.Divider(width, theme.inactive, "\u{2500}", 0, ""), QuestionNavigationBar.QuestionNavigationBar(ctx.questions, ctx.index, ctx.answers, ctx.hideSubmitTab, width), "", ...QuestionView.title(ctx.question.text, width), ...QuestionView.filled(content, ctx.contentHeight)]

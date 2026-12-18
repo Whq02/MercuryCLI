@@ -27,6 +27,7 @@ type Facts = {
   motionState: motionGovernor.Motion,
   seats: helmLanesModelTypes.CrewSeat[],
   selected: bool,
+  editor: string,
 }
 
 type Composer = {
@@ -137,5 +138,6 @@ function facts(state: AppStateStore.AppState): Facts {
     motionState: state.motion,
     seats: state.crew,
     selected: selection.held(state.pointer.selection) || composerSelection.text(state.composer) != "",
+    editor: state.homeFacts.editor,
   }
 }

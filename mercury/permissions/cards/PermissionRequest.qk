@@ -24,7 +24,7 @@ type Answered = { id: string, source: "local" | "session", answer: Answer }
 
 type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null }
 
-type Pressed = { state: State, answer: Answer | null }
+type Pressed = { state: State, answer: Answer | null, edit?: string }
 
 const CONSENT_CHROME_ROWS = 21
 const CONSENT_BODY_MIN_ROWS = 6
@@ -127,7 +127,7 @@ function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
   const question = s.question
   if (question != null) {
     const out = QuestionPermissionRequest.press(question, key, mode, columns)
-    return { state: { ...s, question: out.state }, answer: out.answer }
+    return { state: { ...s, question: out.state }, answer: out.answer, edit: out.edit }
   }
   const pressed = PermissionPrompt.press(s.prompt, options(s), key, "no", PermissionDialog.contentWidth(columns))
   const next: State = { ...s, prompt: pressed.state }
@@ -180,10 +180,15 @@ function dimmed(text: string, width: int): string[] {
   return text == "" ? [] : wrap.lines(text, width).map(row => ThemedText.dimColor(row))
 }
 
-function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null, queue: [int, int] | null, columns: int, termRows: int): string[] {
+function edited(s: State, content: string): State {
+  const question = s.question
+  return question == null ? s : { ...s, question: QuestionPermissionRequest.edited(question, content) }
+}
+
+function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null, queue: [int, int] | null, editor: string, columns: int, termRows: int): string[] {
   const question = s.question
   if (question != null) {
-    return QuestionPermissionRequest.QuestionPermissionRequest(question, mode == "apollo" ? "apollo" : "default", columns, termRows)
+    return QuestionPermissionRequest.QuestionPermissionRequest(question, mode == "apollo" ? "apollo" : "default", editor, columns, termRows)
   }
   const t = useMercuryTokens.tokens()
   const ask = s.ask

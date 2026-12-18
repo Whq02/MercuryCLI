@@ -13,7 +13,7 @@ function argumentHintText(value: string, argumentHint: string): string {
 
 function look(placeholder: string, hint: string, maxVisibleLines: int, userTextColor: int): drawinput.Look {
   const quiet = ThemedText.dim()
-  return { prompt: "", indent: "", placeholder, hint, rows: maxVisibleLines, accent: style.plain(), ink: color.ink(userTextColor), quiet }
+  return { prompt: "", indent: "", placeholder, hint, rows: maxVisibleLines, accent: style.plain(), ink: userTextColor < 0 ? style.plain() : color.ink(userTextColor), quiet }
 }
 
 function highlightOn(h: textHighlighting.TextHighlight): string {
@@ -29,9 +29,9 @@ function foreground(shade: int): string {
 
 function inverted(row: string, used: int, column: int, userTextColor: int, atEnd: bool): string {
   if (column >= used) {
-    return row + compositor.spaces(column - used) + style.paint(" ", { ...color.ink(userTextColor), inverse: true })
+    return row + compositor.spaces(column - used) + style.paint(" ", { ...(userTextColor < 0 ? style.plain() : color.ink(userTextColor)), inverse: true })
   }
-  return atEnd ? celltint.paint(row, column, column + 1, `22;${foreground(userTextColor)};7`, "27;39") : celltint.paint(row, column, column + 1, "7", "27")
+  return atEnd ? celltint.paint(row, column, column + 1, `22;${userTextColor < 0 ? "39" : foreground(userTextColor)};7`, "27;39") : celltint.paint(row, column, column + 1, "7", "27")
 }
 
 function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibleLines: int, placeholder: string, hint: string, userTextColor: int, showCursor: bool, selectionHighlight: [int, int] | null, highlights: textHighlighting.TextHighlight[], ghost: [int, int] | null): Drawn {
