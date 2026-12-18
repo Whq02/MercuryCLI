@@ -171,3 +171,6 @@ src/platform/git/worktree/worktreePaths.ts -> mercury/platform/git/worktree/work
 src/platform/git/worktree/worktreePathsPortable.ts -> mercury/platform/git/worktree/worktreePathsPortable.qk
 src/platform/git/worktree/worktreeSlug.ts -> mercury/platform/git/worktree/worktreeSlug.qk
 src/platform/environment/terminalDetection.ts -> mercury/platform/environment/terminalDetection.qk
+src/platform/text/hiddenCodePoints.ts -> mercury/platform/text/hiddenCodePoints.qk
+src/platform/text/hiddenCharacterFindings.ts -> mercury/platform/text/hiddenCharacterFindings.qk
+src/platform/text/unicodeSanitization.ts -> mercury/platform/text/unicodeSanitization.qk

@@ -2867,3 +2867,6 @@ function sessionEnvScrubbed(names: string[]): string { return `[session env scru
 function sessionEnvScrubbedShort(names: string[]): string { return `[session env scrubbed: ${names.join(", ")}]` }
 function outputNotKept(why: string): string { return `[the full output could not be kept for reading (${why}); only the excerpt above is shown \u{2014} send the output to a file to read all of it]` }
 function errorOutputNotKept(why: string): string { return `[the full error output could not be kept for reading (${why})]` }
+const OFFERED_RULES_HEAD = "Rule files offered by description (not loaded; Read one when its description fits the work):"
+function attachedInstruction(path: string, globs: string, content: string): string { return `Instruction file ${path} (${globs == "" ? "it governs its folder" : `it governs files matching ${globs}`}):\n\n${content}` }
+function instructionFileSection(path: string, kind: string, content: string): string { return `Contents of ${path}${kind == "Project" ? " (project instructions, checked into the codebase)" : kind == "Local" ? " (user's private project instructions, not checked in)" : " (user's private global instructions for all projects)"}:\n\n${content}` }

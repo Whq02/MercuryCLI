@@ -1,0 +1,221 @@
+type HiddenCodePoint = { line: int, column: int, codePoint: int, class: string }
+
+const LETTER = regex.compile("^\\p{L}$", "u")
+const LETTER_OR_MARK = regex.compile("^[\\p{L}\\p{M}]$", "u")
+const WHITESPACE = regex.compile("^\\s$", "u")
+const PICTOGRAPHIC = regex.compile("^\\p{Extended_Pictographic}$", "u")
+const JOINING_SCRIPT = regex.compile("^[\\p{Script=Arabic}\\p{Script=Syriac}\\p{Script=Thaana}\\p{Script=Nko}\\p{Script=Devanagari}\\p{Script=Bengali}\\p{Script=Gurmukhi}\\p{Script=Gujarati}\\p{Script=Oriya}\\p{Script=Tamil}\\p{Script=Telugu}\\p{Script=Kannada}\\p{Script=Malayalam}\\p{Script=Sinhala}\\p{Script=Myanmar}\\p{Script=Khmer}\\p{Script=Tibetan}\\p{Script=Mongolian}]$", "u")
+const HAN = regex.compile("^\\p{Script=Han}$", "u")
+const EAST_ASIAN_OR_MONGOLIAN = regex.compile("^[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Mongolian}]$", "u")
+
+const WAVING_BLACK_FLAG = 0x1f3f4
+const CANCEL_TAG = 0xe007f
+const SUBDIVISION_TAG_LIMIT = 6
+
+function isVariationSelector(cp: int): bool {
+  return (cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0xe0100 && cp <= 0xe01ef)
+}
+
+function isTag(cp: int): bool {
+  return cp >= 0xe0000 && cp <= 0xe007f
+}
+
+function isSkinTone(cp: int): bool {
+  return cp >= 0x1f3fb && cp <= 0x1f3ff
+}
+
+function hex(n: int, width: int): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  let left = n
+  while (left > 0 || out == "") {
+    out = digits[left % 16] + out
+    left = left / 16
+  }
+  while (out.length < width) {
+    out = `0${out}`
+  }
+  return out
+}
+
+function points(text: string): int[] {
+  let out: int[] = []
+  let i = 0
+  while (i < text.length) {
+    const cp = text.codePointAt(i)
+    out.push(cp)
+    i += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4
+  }
+  return out
+}
+
+function escapeControlCharacters(text: string, multiline: bool): string {
+  let out = ""
+  const all = points(text)
+  for (let i = 0; i < all.length; i += 1) {
+    const cp = all[i]
+    const control = cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)
+    const layout = cp == 0x09 || cp == 0x0a || (cp == 0x0d && i + 1 < all.length && all[i + 1] == 0x0a)
+    out += control && !(multiline && layout) ? `\\x${hex(cp, 2)}` : fromCodePoint(cp)
+  }
+  return out
+}
+
+function codePointLabel(codePoint: int): string {
+  return `U+${hex(codePoint, 4).toUpperCase()}`
+}
+
+function joinsWord(all: int[], i: int): bool {
+  if (i == 0 || i + 1 >= all.length) {
+    return false
+  }
+  const before = fromCodePoint(all[i - 1])
+  const after = fromCodePoint(all[i + 1])
+  if (!regex.test(LETTER_OR_MARK, before) || !regex.test(LETTER, after)) {
+    return false
+  }
+  return regex.test(JOINING_SCRIPT, before) || regex.test(JOINING_SCRIPT, after)
+}
+
+function joinsEmoji(all: int[], i: int): bool {
+  let j = i - 1
+  while (j >= 0 && (all[j] == 0xfe0f || isSkinTone(all[j]))) {
+    j -= 1
+  }
+  if (j < 0 || i + 1 >= all.length) {
+    return false
+  }
+  return regex.test(PICTOGRAPHIC, fromCodePoint(all[j])) && regex.test(PICTOGRAPHIC, fromCodePoint(all[i + 1]))
+}
+
+function selectsGlyph(all: int[], i: int): bool {
+  const cp = all[i]
+  if (i == 0 || isVariationSelector(all[i - 1])) {
+    return false
+  }
+  const before = fromCodePoint(all[i - 1])
+  if (regex.test(WHITESPACE, before)) {
+    return false
+  }
+  if (cp == 0xfe0e || cp == 0xfe0f) {
+    return !regex.test(LETTER, before)
+  }
+  if (cp >= 0xe0100) {
+    return regex.test(HAN, before)
+  }
+  return regex.test(EAST_ASIAN_OR_MONGOLIAN, before)
+}
+
+function tagsSubdivisionFlag(all: int[], i: int): bool {
+  let start = i
+  while (start > 0 && isTag(all[start - 1])) {
+    start -= 1
+  }
+  if (start == 0 || all[start - 1] != WAVING_BLACK_FLAG) {
+    return false
+  }
+  let end = start
+  while (end < all.length && isTag(all[end]) && all[end] != CANCEL_TAG) {
+    end += 1
+  }
+  if (end >= all.length || all[end] != CANCEL_TAG || end - start > SUBDIVISION_TAG_LIMIT) {
+    return false
+  }
+  for (let k = start; k < end; k += 1) {
+    const tag = all[k] - 0xe0000
+    if (!((tag >= 0x61 && tag <= 0x7a) || (tag >= 0x30 && tag <= 0x39))) {
+      return false
+    }
+  }
+  return true
+}
+
+function classify(all: int[], i: int): string {
+  const cp = all[i]
+  if (cp < 0x20) {
+    return cp == 0x09 || cp == 0x0a || (cp == 0x0d && i + 1 < all.length && all[i + 1] == 0x0a) ? "" : "a control character"
+  }
+  if (cp < 0x7f) {
+    return ""
+  }
+  if (cp <= 0x9f) {
+    return "a control character"
+  }
+  if (cp == 0x00ad) {
+    return "a soft hyphen"
+  }
+  if (cp == 0xfeff) {
+    return i == 0 ? "" : "a byte-order mark inside the text"
+  }
+  if (cp == 0x200b || cp == 0x2060 || (cp >= 0x2061 && cp <= 0x2064) || cp == 0x180e) {
+    return "an invisible character"
+  }
+  if (cp == 0x200c) {
+    return joinsWord(all, i) ? "" : "a zero-width non-joiner outside a word"
+  }
+  if (cp == 0x200d) {
+    return joinsWord(all, i) || joinsEmoji(all, i) ? "" : "a zero-width joiner outside an emoji sequence"
+  }
+  if (cp == 0x200e || cp == 0x200f || cp == 0x061c) {
+    return "a direction mark"
+  }
+  if ((cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069)) {
+    return "a direction override"
+  }
+  if (cp >= 0xfff9 && cp <= 0xfffb) {
+    return "an invisible annotation mark"
+  }
+  if (isVariationSelector(cp)) {
+    return selectsGlyph(all, i) ? "" : "a variation selector carrying no glyph"
+  }
+  if (isTag(cp)) {
+    return tagsSubdivisionFlag(all, i) ? "" : "a tag character"
+  }
+  return ""
+}
+
+function needsScan(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    const b = text.charCodeAt(i)
+    if (b == 13 ? i + 1 >= text.length || text.charCodeAt(i + 1) != 10 : b != 9 && b != 10 && (b < 0x20 || b > 0x7e)) {
+      return true
+    }
+  }
+  return false
+}
+
+function findHiddenCodePoints(text: string): HiddenCodePoint[] {
+  if (!needsScan(text)) {
+    return []
+  }
+  const all = points(text)
+  let found: HiddenCodePoint[] = []
+  let line = 1
+  let column = 0
+  for (let i = 0; i < all.length; i += 1) {
+    const cp = all[i]
+    if (cp == 0x0a) {
+      line += 1
+      column = 0
+      continue
+    }
+    column += cp >= 0x10000 ? 2 : 1
+    const kind = classify(all, i)
+    if (kind != "") {
+      found.push({ line, column: cp >= 0x10000 ? column - 1 : column, codePoint: cp, class: kind })
+    }
+  }
+  return found
+}
+
+function describeHiddenCodePoint(found: HiddenCodePoint): string {
+  return `line ${found.line}, column ${found.column}: ${found.class} (${codePointLabel(found.codePoint)})`
+}
+
+function summarizeHiddenCodePoints(found: HiddenCodePoint[]): string {
+  let counts: Map<string, int> = new Map()
+  for (const f of found) {
+    counts.set(f.class, (counts.get(f.class) ?? 0) + 1)
+  }
+  return counts.keys().map(kind => (counts.get(kind) ?? 0) == 1 ? kind : `${kind} \u{d7}${counts.get(kind) ?? 0}`).join(", ")
+}

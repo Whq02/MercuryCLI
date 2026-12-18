@@ -118,7 +118,10 @@ function getUserContext(): string[][] uses files, shell, clock {
   if (known != null) {
     return known
   }
-  const result = [["environment", prompts.isGitRepositoryLine(getIsGit())], ["currentDate", prompts.currentDateLine(localIsoDate())]]
+  const instructions = loadSkillsDir.isBareMode() ? "" : instructionFiles.composeInstructionPrompt(instructionFiles.filterInjectedInstructionFiles(instructionFiles.getInstructionFiles()))
+  let result: string[][] = instructions == "" ? [] : [["instructions", instructions]]
+  result.push(["environment", prompts.isGitRepositoryLine(getIsGit())])
+  result.push(["currentDate", prompts.currentDateLine(localIsoDate())])
   rememberUser(key, result)
   return result
 }

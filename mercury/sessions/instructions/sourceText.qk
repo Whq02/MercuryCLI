@@ -1,0 +1,418 @@
+const TEXT_FILE_EXTENSIONS = [
+  ".md", ".txt", ".text", ".rst", ".adoc", ".asciidoc", ".org", ".tex", ".latex",
+  ".json", ".yaml", ".yml", ".toml", ".xml", ".csv",
+  ".html", ".htm", ".css", ".scss", ".sass", ".less", ".vue", ".svelte", ".astro",
+  ".ejs", ".hbs", ".pug", ".jade",
+  ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".mts", ".cts",
+  ".py", ".pyi", ".pyw", ".rb", ".erb", ".rake", ".php", ".pl", ".pm", ".lua", ".r", ".R",
+  ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd",
+  ".go", ".rs", ".java", ".kt", ".kts", ".scala", ".cs", ".swift", ".dart",
+  ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx",
+  ".ex", ".exs", ".erl", ".hrl", ".clj", ".cljs", ".cljc", ".edn",
+  ".hs", ".lhs", ".elm", ".ml", ".mli", ".f", ".f90", ".f95", ".for",
+  ".env", ".ini", ".cfg", ".conf", ".config", ".properties", ".lock",
+  ".sql", ".graphql", ".gql", ".proto",
+  ".cmake", ".make", ".makefile", ".gradle", ".sbt",
+  ".log", ".diff", ".patch",
+]
+
+type Mentions = { includePaths: string[], bareMentionPaths: string[] }
+
+type Parsed = { info: instructionContracts.InstructionSourceEntry | null, includePaths: string[], bareMentionPaths: string[] }
+
+type RuleSource = { info: instructionContracts.InstructionSourceEntry, unreadable: bool, reading: instructionContracts.InstructionRuleReading | null }
+
+type Body = { content: string, texts: string[] }
+
+function textExtension(ext: string): bool {
+  return TEXT_FILE_EXTENSIONS.includes(ext) || TEXT_FILE_EXTENSIONS.includes(ext.toLowerCase())
+}
+
+function composable(filePath: string): bool uses files {
+  const ext = paths.extname(fsOperations.style(), filePath).toLowerCase()
+  return ext == "" || textExtension(ext)
+}
+
+function stripBOM(text: string): string {
+  return text.startsWith("\xef\xbb\xbf") ? text.slice(3) : text
+}
+
+function narrowingPatterns(raw: json.Value): string[] {
+  let patterns: string[] = []
+  for (const each of frontmatterParser.splitPathInFrontmatter(raw)) {
+    const pattern = each.endsWith("/**") ? each.slice(0, each.length - 3) : each
+    if (pattern != "") {
+      patterns.push(pattern)
+    }
+  }
+  return patterns.every(pattern => pattern == "**") ? [] : patterns
+}
+
+function blank(line: string): bool {
+  return line.trim() == ""
+}
+
+function indent(line: string): int {
+  let n = 0
+  while (n < line.length && line[n] == " ") {
+    n += 1
+  }
+  return n < line.length && line[n] == "\t" ? 4 : n
+}
+
+function fenceOf(line: string): string {
+  if (indent(line) > 3) {
+    return ""
+  }
+  const text = line.trim()
+  for (const mark of ["`", "~"]) {
+    let n = 0
+    while (n < text.length && text[n] == mark) {
+      n += 1
+    }
+    if (n >= 3 && (mark == "~" || !text.slice(n).includes("`"))) {
+      return text.slice(0, n)
+    }
+  }
+  return ""
+}
+
+function closes(line: string, fence: string): bool {
+  if (indent(line) > 3) {
+    return false
+  }
+  const text = line.trim()
+  let n = 0
+  while (n < text.length && text[n] == fence[0]) {
+    n += 1
+  }
+  return n >= fence.length && n == text.length
+}
+
+function listItem(line: string): bool {
+  const text = line.trim()
+  if (text.startsWith("- ") || text.startsWith("* ") || text.startsWith("+ ")) {
+    return true
+  }
+  let n = 0
+  while (n < text.length && text[n] >= "0" && text[n] <= "9") {
+    n += 1
+  }
+  return n > 0 && n + 1 < text.length && (text[n] == "." || text[n] == ")") && text[n + 1] == " "
+}
+
+function withoutComments(raw: string): string {
+  let out = ""
+  let at = 0
+  while (true) {
+    const open = raw.indexOf("<!--", at)
+    if (open == -1) {
+      break
+    }
+    const close = raw.indexOf("-->", open + 4)
+    if (close == -1) {
+      break
+    }
+    out += raw.slice(at, open)
+    at = close + 3
+  }
+  return out + raw.slice(at)
+}
+
+function withoutCodeSpans(text: string): string {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] != "`") {
+      out += text[i]
+      i += 1
+      continue
+    }
+    let run = 0
+    while (i + run < text.length && text[i + run] == "`") {
+      run += 1
+    }
+    const fence = text.slice(i, i + run)
+    let close = text.indexOf(fence, i + run)
+    while (close != -1 && (close + run < text.length && text[close + run] == "`" || text[close - 1] == "`")) {
+      close = text.indexOf(fence, close + 1)
+    }
+    if (close == -1) {
+      out += fence
+      i += run
+    } else {
+      out += " "
+      i = close + run
+    }
+  }
+  return out
+}
+
+function readBody(body: string): Body {
+  const lines = body.split("\n")
+  let content: string[] = []
+  let texts: string[] = []
+  let paragraph: string[] = []
+  let fence = ""
+  let inList = false
+  let afterBlank = true
+  let inCode = false
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i]
+    if (fence != "") {
+      content.push(line)
+      if (closes(line, fence)) {
+        fence = ""
+      }
+      i += 1
+      continue
+    }
+    const opened = fenceOf(line)
+    if (opened != "") {
+      if (paragraph.length > 0) {
+        texts.push(withoutCodeSpans(paragraph.join("\n")))
+        paragraph = []
+      }
+      fence = opened
+      inCode = false
+      content.push(line)
+      i += 1
+      continue
+    }
+    if (indent(line) <= 3 && line.trim().startsWith("<!--")) {
+      let end = i
+      let closed = line.indexOf("-->") != -1
+      while (!closed && end + 1 < lines.length) {
+        end += 1
+        closed = lines[end].indexOf("-->") != -1
+      }
+      if (closed) {
+        if (paragraph.length > 0) {
+          texts.push(withoutCodeSpans(paragraph.join("\n")))
+          paragraph = []
+        }
+        let last = end
+        while (last + 1 < lines.length && blank(lines[last + 1])) {
+          last += 1
+        }
+        const trailing = last + 1 < lines.length
+        const raw = lines.slice(i, last + 1).join("\n") + (trailing ? "\n" : "")
+        const residue = withoutComments(raw)
+        if (residue.trim() != "") {
+          texts.push(residue)
+          content.push(trailing ? residue.slice(0, residue.length - 1) : residue)
+        } else if (!trailing) {
+          content.push("")
+        }
+        afterBlank = last > end
+        inCode = false
+        i = last + 1
+        continue
+      }
+    }
+    if (blank(line)) {
+      if (paragraph.length > 0) {
+        texts.push(withoutCodeSpans(paragraph.join("\n")))
+        paragraph = []
+      }
+      afterBlank = true
+      content.push(line)
+      i += 1
+      continue
+    }
+    if (indent(line) >= 4 && !inList && (afterBlank || inCode)) {
+      inCode = true
+      content.push(line)
+      i += 1
+      continue
+    }
+    inCode = false
+    if (listItem(line)) {
+      inList = true
+    } else if (indent(line) == 0 && afterBlank) {
+      inList = false
+    }
+    afterBlank = false
+    paragraph.push(line)
+    content.push(line)
+    i += 1
+  }
+  if (paragraph.length > 0) {
+    texts.push(withoutCodeSpans(paragraph.join("\n")))
+  }
+  return { content: content.join("\n"), texts }
+}
+
+function space(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\x0b" || c == "\x0c"
+}
+
+function unspaced(text: string): string {
+  return text.split("\\ ").join(" ")
+}
+
+function withoutSentenceTail(text: string): string {
+  let end = text.length
+  while (end > 0 && ".,;:!?".includes(text[end - 1])) {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function importSpellingsIn(text: string): string[] {
+  let spellings: string[] = []
+  let i = 0
+  while (i < text.length) {
+    if (text[i] != "@" || (i > 0 && !space(text[i - 1]))) {
+      i += 1
+      continue
+    }
+    let end = i + 1
+    while (end < text.length) {
+      const c = text[end]
+      if (c == "\\") {
+        if (end + 1 < text.length && text[end + 1] == " ") {
+          end += 2
+          continue
+        }
+        if (end + 1 < text.length && !space(text[end + 1])) {
+          end += 1
+          continue
+        }
+        break
+      }
+      if (space(c)) {
+        break
+      }
+      end += 1
+    }
+    const captured = text.slice(i + 1, end)
+    const spelling = withoutSentenceTail(unspaced(captured.split("#")[0]))
+    if (spelling != "") {
+      spellings.push(spelling)
+    }
+    i = max(end, i + 1)
+  }
+  return spellings
+}
+
+function pathOpening(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "." || c == "_" || c == "-"
+}
+
+function isImportSpelling(spelling: string): bool {
+  return pathOpening(spelling[0]) || spelling.startsWith("~/") || (spelling.startsWith("/") && spelling != "/")
+}
+
+function carriesPathEvidence(spelling: string): bool {
+  return spelling.includes("/") || spelling.includes(".")
+}
+
+function includeMentionsOf(texts: string[], includeBasePath: string): Mentions uses files, shell {
+  const home = paths.dirname(fsOperations.style(), includeBasePath)
+  let includes: string[] = []
+  let bare: string[] = []
+  for (const text of texts) {
+    for (const spelling of importSpellingsIn(text)) {
+      if (!isImportSpelling(spelling)) {
+        continue
+      }
+      const path = filesPath.expandPath(spelling, home)
+      if (carriesPathEvidence(spelling)) {
+        if (!includes.includes(path)) {
+          includes.push(path)
+        }
+      } else if (!bare.includes(path)) {
+        bare.push(path)
+      }
+    }
+  }
+  return { includePaths: includes, bareMentionPaths: bare }
+}
+
+function parseInstructionFileContent(rawContent: string, filePath: string, fileType: instructionFileType.InstructionFileType, includeBasePath: string | null): Parsed uses files, shell {
+  if (!composable(filePath)) {
+    return { info: null, includePaths: [], bareMentionPaths: [] }
+  }
+  const raw = stripBOM(rawContent)
+  const parsed = frontmatterParser.parseFrontmatter(raw)
+  const listed = parsed.frontmatter.get("paths") ?? parsed.frontmatter.get("globs")
+  const globs: string[] = listed == null ? [] : narrowingPatterns(listed)
+  const commented = parsed.content.includes("<!--")
+  let content = parsed.content
+  let mentions: Mentions = { includePaths: [], bareMentionPaths: [] }
+  if (commented || includeBasePath != null) {
+    const body = readBody(parsed.content)
+    if (commented) {
+      content = body.content
+    }
+    if (includeBasePath != null) {
+      mentions = includeMentionsOf(body.texts, includeBasePath)
+    }
+  }
+  const transformed = content != raw
+  let info: instructionContracts.InstructionSourceEntry = { path: filePath, type: fileType, content, contentDiffersFromDisk: transformed }
+  if (globs.length > 0) {
+    info.globs = globs
+  }
+  if (transformed) {
+    info.rawContent = raw
+  }
+  return { info, includePaths: mentions.includePaths, bareMentionPaths: mentions.bareMentionPaths }
+}
+
+function oneSpaced(text: string): string {
+  let out = ""
+  let gap = false
+  for (let i = 0; i < text.length; i += 1) {
+    if (space(text[i])) {
+      gap = true
+      continue
+    }
+    if (gap) {
+      out += " "
+      gap = false
+    }
+    out += text[i]
+  }
+  return gap ? `${out} ` : out
+}
+
+function readRuleSource(rawContent: string, filePath: string, fileType: instructionFileType.InstructionFileType, format: instructionContracts.InstructionRuleFormat, alone: bool): RuleSource {
+  const raw = stripBOM(rawContent)
+  const parsed = frontmatterParser.parseFrontmatter(raw)
+  const unreadable = parsed.parseError != null
+  let reading: instructionContracts.InstructionRuleReading | null = null
+  if (unreadable) {
+    if (format.failsOpen) {
+      reading = { kind: "always" }
+    }
+  } else {
+    reading = format.read(parsed.frontmatter, alone)
+  }
+  const content = unreadable && format.failsOpen ? raw : parsed.content
+  let info: instructionContracts.InstructionSourceEntry = { path: filePath, type: fileType, content, contentDiffersFromDisk: content != raw }
+  if (reading == null) {
+    info.dormant = "unreadable"
+  } else if (reading.kind == "scoped") {
+    info.globs = reading.globs
+  } else if (reading.kind == "offered") {
+    const offered = oneSpaced(reading.description)
+    info.offered = offered
+    if (content.trim() != "") {
+      info.content = `- ${filePath}: ${offered}`
+    }
+    info.contentDiffersFromDisk = true
+  } else if (reading.kind == "manual") {
+    info.dormant = "manual"
+  } else if (reading.kind == "off") {
+    info.dormant = "off"
+  } else if (reading.kind == "unsupported") {
+    info.dormant = "unsupported"
+    if (reading.row != null) {
+      info.why = reading.row
+    }
+  }
+  return { info, unreadable, reading }
+}

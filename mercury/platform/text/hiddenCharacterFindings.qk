@@ -1,0 +1,133 @@
+type HiddenCharacterSource = "instruction" | "skill" | "settings" | "mcp"
+
+type HiddenCharacterRecord = {
+  source: HiddenCharacterSource,
+  path: string,
+  group: string | null,
+  findings: hiddenCodePoints.HiddenCodePoint[],
+  removed: bool,
+}
+
+type Scan = { source: HiddenCharacterSource, path: string, group: string | null }
+
+type Counts = { instruction: int, skill: int, settings: int, mcp: int }
+
+const HIDDEN_CHARACTER_LINE_LIMIT = 3
+
+let records: Map<string, HiddenCharacterRecord> = new Map()
+let scanned: Map<string, Scan> = new Map()
+let told: Map<string, bool> = new Map()
+
+function keyOf(source: HiddenCharacterSource, path: string): string {
+  return `${source}\0${path}`
+}
+
+function strippedAtDiscovery(findings: hiddenCodePoints.HiddenCodePoint[]): bool {
+  for (const f of findings) {
+    const left = unicodeSanitization.partiallySanitizeUnicode(fromCodePoint(f.codePoint)) catch (e: unicodeSanitization.DidNotConverge) {
+      return false
+    }
+    if (left != "") {
+      return false
+    }
+  }
+  return true
+}
+
+door function kept(source: HiddenCharacterSource, path: string, group: string | null, findings: hiddenCodePoints.HiddenCodePoint[], removed: bool) {
+  const key = keyOf(source, path)
+  scanned.set(key, { source, path, group })
+  if (findings.length == 0) {
+    records.delete(key)
+  } else {
+    records.set(key, { source, path, group, findings, removed })
+  }
+}
+
+function recordHiddenCharacters(source: HiddenCharacterSource, path: string, text: string, group: string | null): hiddenCodePoints.HiddenCodePoint[] {
+  const findings = hiddenCodePoints.findHiddenCodePoints(text)
+  kept(source, path, group, findings, findings.length > 0 && source == "mcp" && strippedAtDiscovery(findings))
+  return findings
+}
+
+door function forgetHiddenCharacters(source: HiddenCharacterSource, path: string | null, group: string | null) {
+  for (const key of scanned.keys()) {
+    const scan = scanned.get(key)
+    if (scan != null && scan.source == source && (path == null || scan.path == path) && (group == null || scan.group == group)) {
+      scanned.delete(key)
+      records.delete(key)
+    }
+  }
+}
+
+door function currentHiddenCharacterFindings(): HiddenCharacterRecord[] {
+  return records.values()
+}
+
+door function hiddenCharacterScanCounts(): Counts {
+  let counts: Counts = { instruction: 0, skill: 0, settings: 0, mcp: 0 }
+  for (const scan of scanned.values()) {
+    switch (scan.source) {
+      case "instruction": counts.instruction += 1
+      case "skill": counts.skill += 1
+      case "settings": counts.settings += 1
+      case "mcp": counts.mcp += 1
+    }
+  }
+  return counts
+}
+
+function plural(n: int, word: string): string {
+  return `${n} ${word}${n == 1 ? "" : "s"}`
+}
+
+function hiddenCharacterLine(record: HiddenCharacterRecord): string {
+  const count = plural(record.findings.length, "hidden character")
+  const path = hiddenCodePoints.escapeControlCharacters(record.path, false)
+  if (record.source == "mcp") {
+    const where = record.removed ? "removed before the model read it" : "the model reads the description as sent"
+    return `MCP tool ${path} carried ${count} in its definition (${hiddenCodePoints.summarizeHiddenCodePoints(record.findings)}) \u{2014} ${where}; see /health`
+  }
+  const shown = record.findings.slice(0, HIDDEN_CHARACTER_LINE_LIMIT).map(f => hiddenCodePoints.describeHiddenCodePoint(f))
+  const more = record.findings.length - shown.length
+  return `${path} carries ${count}: ${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""} \u{2014} loaded as written, nothing changed; see /health`
+}
+
+function hiddenCharacterDetailLines(record: HiddenCharacterRecord): string[] {
+  const path = hiddenCodePoints.escapeControlCharacters(record.path, false)
+  if (record.source == "mcp") {
+    return [`${path}: ${record.findings.map(f => `${f.class} (${hiddenCodePoints.codePointLabel(f.codePoint)})`).join(", ")}${record.removed ? " \u{2014} removed before the model read it" : ""}`]
+  }
+  return record.findings.map(f => `${path} \u{b7} ${hiddenCodePoints.describeHiddenCodePoint(f)}`)
+}
+
+function recordKey(record: HiddenCharacterRecord): string {
+  return `${record.source}|${record.path}|${record.findings.map(f => `${f.line}:${f.column}:${f.codePoint}`).join(",")}`
+}
+
+function currentHiddenCharacterLines(): string[] {
+  return currentHiddenCharacterFindings().map(record => hiddenCharacterLine(record))
+}
+
+door function fresh(): HiddenCharacterRecord[] {
+  const current = records.values()
+  const present = current.map(record => recordKey(record))
+  for (const key of told.keys()) {
+    if (!present.includes(key)) {
+      told.delete(key)
+    }
+  }
+  let out: HiddenCharacterRecord[] = []
+  for (const record of current) {
+    const key = recordKey(record)
+    if (!told.has(key)) {
+      told.set(key, true)
+      out.push(record)
+    }
+  }
+  return out
+}
+
+function untoldHiddenCharacterLines(): string[] {
+  return fresh().map(record => hiddenCharacterLine(record))
+}

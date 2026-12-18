@@ -1,0 +1,7 @@
+function checkoutInstructionsHeld(): bool uses files, shell {
+  return trust.untrustedWorkspaceHeadless()
+}
+
+function checkoutInstructionsOn(source: settingSources.SettingSource): bool uses files, shell {
+  return settingSources.isSettingSourceEnabled(source)
+}
