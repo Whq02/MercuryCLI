@@ -122,34 +122,25 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
           landed.push(result)
         } else {
           let jobs: Job<dialog.Part fails Closed | files.Denied | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
-          let spawned: int[] = []
           for (const call of batch.calls) {
             session.model += 1
             crew.parked(session.crew, call.part.name)
             crew.running(session.crew, call.part)
-            if (earlyStarts.wasStarted(seat, call.part.id)) {
-              spawned.push(-1)
-            } else {
+            const early = earlyStarts.wasStarted(seat, call.part.id)
+            if (!early) {
               runnerRows.running(call.part, clock.now())
-              spawned.push(jobs.length)
-              jobs.push(spawn toolExecution.invoke(call.part, request.tools, allowed, target, request.model, seat, request.history))
             }
+            jobs.push(spawn settled(call.part, request.tools, allowed, target, request.model, seat, request.history, session.crew, early))
           }
           for (let i = 0; i < batch.calls.length; i += 1) {
             const part = batch.calls[i].part
             let result = dialog.result(part.id, prompts.interrupted(part.name), true)
-            const at = spawned[i]
-            if (at < 0) {
-              result = earlyStarts.take(seat, part.id) ?? toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
-            } else {
-              try {
-                result = await jobs[at]
-              } catch {
-                result = dialog.result(part.id, prompts.interrupted(part.name), true)
-              }
+            try {
+              result = await jobs[i]
+            } catch {
+              crew.finished(session.crew, result)
+              runnerRows.finished(result, clock.now())
             }
-            crew.finished(session.crew, result)
-            runnerRows.finished(result, clock.now())
             landed.push(result)
           }
         }
@@ -165,8 +156,9 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
             }
             loopGuard.recordToolCall(seat, turnId, roundID, call.ordinal, call.part.name, call.part.id, args, result)
           }
-          results.push(result)
+          landed[i] = result
         }
+        results = results.concat(toolOrchestration.inEndOrder(landed, toolOrchestration.ended(seat)))
       }
       earlyStarts.closeRound(seat)
       resultRoom.bindResultRoomRound(seat, null)
@@ -248,6 +240,14 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       return 1
     }
   }
+}
+
+function settled(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], who: crew.Crew, early: bool): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const result = (early ? earlyStarts.take(seat, part.id) : null) ?? toolExecution.invoke(part, offered, allowed, target, model, seat, history)
+  crew.finished(who, result)
+  runnerRows.finished(result, clock.now())
+  toolOrchestration.end(seat, part.id)
+  return result
 }
 
 function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shell, clock {
