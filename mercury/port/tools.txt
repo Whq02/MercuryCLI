@@ -603,3 +603,4 @@ src/tools/kit/names/computer.ts -> mercury/tools/kit/names/namesComputer.qk
 src/tools/kit/names/mcp.ts -> not needed: mercury/tools/mcp/MCPTool.qk builds each server tool's record whole, so there is no template record for the name mcp
 src/tools/mcp/classifyForCollapse.ts -> mercury/tools/mcp/classifyForCollapse.qk
 src/tools/mcp/absentToolShim.ts -> not needed: the screen draws a call by its name (mercury/screen/tool-views/toolViewsRegistry.qk), so a tool gone from the session draws as any other
+src/tools/computer/screenMap.ts -> mercury/tools/computer/screenMap.qk

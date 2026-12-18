@@ -1,0 +1,395 @@
+type DesktopClaimVerdict = { held: bool, holder: pidLock.PidLockHolder | null }
+
+type ClaimState = { held: bool, recordApp: desktopSession.DesktopDrivingApp | null, claimedSince: int | null, idleDue: int, pendingClaims: int, actInFlight: bool, watching: bool, hooked: bool }
+
+type FileView = { view: desktopSession.DesktopSnapshot, polling: bool, generation: int, focus: int }
+
+type FileListener = () => void uses files, shell, clock, random, screen
+
+const DESKTOP_CLAIM_FILE = "desktop.lock"
+const DESKTOP_CLAIM_IDLE_RELEASE_MS = 30000
+const DESKTOP_CLAIM_POLL_MS = 500
+
+let claimOwner = ""
+let state: ClaimState = { held: false, recordApp: null, claimedSince: null, idleDue: 0, pendingClaims: 0, actInFlight: false, watching: false, hooked: false }
+let fileView: FileView = { view: { phase: "idle", app: null, identity: null, startedAt: null }, polling: false, generation: 0, focus: 0 }
+let fileListeners: Map<int, FileListener> = new Map()
+let nextFileListener = 0
+
+function desktopClaimPath(): string uses files, shell {
+  return paths.join(filesPath.style(), controlSocket.daemonDir(), DESKTOP_CLAIM_FILE)
+}
+
+door function ownerNamed(name: string): string {
+  if (claimOwner == "") {
+    claimOwner = name
+  }
+  return claimOwner
+}
+
+function desktopClaimOwner(): string uses random, shell {
+  return ownerNamed(`${processState.getSessionId()}:${shell.self()}`)
+}
+
+door function claimState(): ClaimState {
+  return state
+}
+
+door function keepClaimState(next: ClaimState) {
+  state = next
+}
+
+door function setIdleDue(due: int) {
+  state.idleDue = due
+}
+
+door function countPending(step: int) {
+  state.pendingClaims += step
+}
+
+door function setActInFlight(flight: bool) {
+  state.actInFlight = flight
+}
+
+door function startWatching(): bool {
+  if (state.watching) {
+    return false
+  }
+  state.watching = true
+  return true
+}
+
+door function stopWatching() {
+  state.watching = false
+}
+
+door function hookOnce(): bool {
+  if (state.hooked) {
+    return false
+  }
+  state.hooked = true
+  return true
+}
+
+function recordOf(app: desktopSession.DesktopDrivingApp | null, since: int): Map<string, json.Value> {
+  let fields: Map<string, json.Value> = new Map()
+  if (app == null) {
+    fields.set("app", null)
+  } else {
+    let named: Map<string, json.Value> = new Map()
+    named.set("identity", { kind: "string", string: app.identity })
+    named.set("name", { kind: "string", string: app.name })
+    fields.set("app", { kind: "map", map: named })
+  }
+  fields.set("since", { kind: "int", int: since })
+  return fields
+}
+
+function releaseOwnedClaim() uses files, shell, clock, random, screen {
+  let next = claimState()
+  next.held = false
+  next.actInFlight = false
+  next.recordApp = null
+  next.claimedSince = null
+  next.idleDue = 0
+  keepClaimState(next)
+  desktopSession.publishDesktopIdle()
+  pidLock.noteLockRelease(`desktop claim ${desktopClaimPath()}`, pidLock.releasePidLock(desktopClaimPath(), desktopClaimOwner()))
+}
+
+function hookClaim() uses files, shell, clock, random, screen {
+  if (!hookOnce()) {
+    return
+  }
+  desktopSession.subscribeDesktop(() => {
+    if (!claimState().held) {
+      return
+    }
+    const view = desktopSession.desktopSnapshot()
+    if (view.phase != "driving") {
+      return
+    }
+    restamp(desktopSession.drivingAppOfSnapshot(view))
+  })
+  cleanupRegistry.registerCleanup(() => {
+    releaseDesktopClaim()
+  })
+}
+
+function acquire(app: desktopSession.DesktopDrivingApp | null): DesktopClaimVerdict uses files, shell, clock, random, screen {
+  folders.make(controlSocket.daemonDir()) catch {}
+  const since = clock.now()
+  const result = pidLock.acquirePidLock(desktopClaimPath(), desktopClaimOwner(), "assume-dead", recordOf(app, since))
+  if (!result.held) {
+    return { held: false, holder: result.by }
+  }
+  let next = claimState()
+  next.held = true
+  next.recordApp = app
+  next.claimedSince = since
+  keepClaimState(next)
+  hookClaim()
+  return { held: true, holder: null }
+}
+
+function restamp(app: desktopSession.DesktopDrivingApp | null): bool uses files, shell, clock, random, screen {
+  const now = claimState()
+  if (!now.held) {
+    return false
+  }
+  if (desktopSession.sameDrivingApp(app, now.recordApp)) {
+    return true
+  }
+  const since = now.claimedSince ?? clock.now()
+  if (!pidLock.restampPidLock(desktopClaimPath(), desktopClaimOwner(), recordOf(app, since))) {
+    releaseOwnedClaim()
+    return false
+  }
+  let next = claimState()
+  next.recordApp = app
+  next.claimedSince = since
+  keepClaimState(next)
+  return true
+}
+
+function claimDesktop(app: desktopSession.DesktopDrivingApp | null) : DesktopClaimVerdict uses files, shell, clock, random, screen {
+  setIdleDue(0)
+  countPending(1)
+  const driving = desktopSession.drivingAppOf(app)
+  if (!claimState().held) {
+    const verdict = acquire(driving)
+    if (!verdict.held) {
+      countPending(-1)
+      return verdict
+    }
+  } else if (driving != null && !restamp(driving)) {
+    countPending(-1)
+    return { held: false, holder: probeDesktopLock() }
+  }
+  setActInFlight(true)
+  desktopSession.publishDesktopDriving(driving)
+  countPending(-1)
+  return { held: true, holder: null }
+}
+
+function renewDesktopClaim() uses files, shell, clock, random, screen {
+  setActInFlight(false)
+  if (!claimState().held) {
+    return
+  }
+  setIdleDue(clock.now() + DESKTOP_CLAIM_IDLE_RELEASE_MS)
+  if (startWatching()) {
+    watchIdle()
+  }
+}
+
+door function watchIdle(): int uses files, shell, clock, random, screen {
+  return jobs.kept(spawn idleWatch())
+}
+
+function idleWatch(): int uses files, shell, clock, random, screen {
+  while (true) {
+    const now = claimState()
+    if (!now.held) {
+      stopWatching()
+      return 0
+    }
+    const due = now.idleDue
+    const left = due == 0 ? DESKTOP_CLAIM_IDLE_RELEASE_MS : due - clock.now()
+    if (due != 0 && left <= 0) {
+      releaseDesktopClaimForIdle()
+    } else {
+      clock.sleep(left)
+    }
+  }
+  return 0
+}
+
+function releaseDesktopClaim() uses files, shell, clock, random, screen {
+  setIdleDue(0)
+  releaseOwnedClaim()
+}
+
+function releaseDesktopClaimForIdle() uses files, shell, clock, random, screen {
+  const now = claimState()
+  if (!now.held || now.pendingClaims > 0 || now.actInFlight || now.idleDue == 0 || now.idleDue > clock.now()) {
+    return
+  }
+  debugLog.logForDebugging(`desktop claim: no act for ${DESKTOP_CLAIM_IDLE_RELEASE_MS / 1000}s \u{2014} released for other sessions`, "debug")
+  releaseDesktopClaim()
+}
+
+function probeDesktopLock(): pidLock.PidLockHolder | null uses files, shell, clock, random, screen {
+  return pidLock.probePidLock(desktopClaimPath(), "assume-dead", true, false)
+}
+
+function recordFromText(text: string): { app: desktopSession.DesktopDrivingApp | null, since: int } {
+  const parsed = json.parse(text) catch {
+    return { app: null, since: 0 }
+  }
+  if (parsed == null || parsed.kind != "map") {
+    return { app: null, since: 0 }
+  }
+  const app = parsed.map.get("app")
+  let named: desktopSession.DesktopDrivingApp | null = null
+  if (app != null && app.kind == "map") {
+    const name = wirecore.text(app, "name")
+    const identity = wirecore.text(app, "identity")
+    const nameValue = app.map.get("name")
+    const identityValue = app.map.get("identity")
+    if (nameValue != null && nameValue.kind == "string" && identityValue != null && identityValue.kind == "string") {
+      named = { identity, name }
+    }
+  }
+  const since = parsed.map.get("since")
+  return { app: named, since: since != null && since.kind == "int" ? since.int : 0 }
+}
+
+function readDesktopClaimFile(): desktopSession.DesktopSnapshot uses files, shell, clock, random, screen {
+  const holder = pidLock.probePidLock(desktopClaimPath(), "assume-dead", false, true)
+  if (holder == null || holder.owner != `${focusedConnector.conversationIdHere()}:${holder.pid}`) {
+    return desktopSession.IDLE_DESKTOP_SNAPSHOT
+  }
+  const raw = files.read(desktopClaimPath()) catch {
+    return desktopSession.IDLE_DESKTOP_SNAPSHOT
+  }
+  const identity = json.parse(raw) catch {
+    return desktopSession.IDLE_DESKTOP_SNAPSHOT
+  }
+  if (identity == null || identity.kind != "map") {
+    return desktopSession.IDLE_DESKTOP_SNAPSHOT
+  }
+  const pid = identity.map.get("pid")
+  if (wirecore.text(identity, "owner") != holder.owner || pid == null || pid.kind != "int" || pid.int != holder.pid) {
+    return desktopSession.IDLE_DESKTOP_SNAPSHOT
+  }
+  const record = recordFromText(raw)
+  const app = record.app
+  return { phase: "driving", app: app == null ? null : app.name, identity: app == null ? null : app.identity, startedAt: record.since > 0 ? record.since : holder.acquiredAt }
+}
+
+door function heldFileView(): FileView {
+  return fileView
+}
+
+door function keepFileView(view: desktopSession.DesktopSnapshot, generation: int): bool {
+  if (generation != fileView.generation || !fileView.polling || fileView.view == view) {
+    return false
+  }
+  fileView.view = view
+  return true
+}
+
+door function armView(active: bool): bool {
+  if (active) {
+    if (fileView.polling) {
+      return false
+    }
+    fileView.polling = true
+    return true
+  }
+  fileView.generation += 1
+  fileView.polling = false
+  return false
+}
+
+door function idleView(): bool {
+  if (fileView.view == desktopSession.IDLE_DESKTOP_SNAPSHOT) {
+    return false
+  }
+  fileView.view = desktopSession.IDLE_DESKTOP_SNAPSHOT
+  return true
+}
+
+door function focusMoved(focus: int): bool {
+  if (fileView.focus == focus) {
+    return false
+  }
+  fileView.focus = focus
+  fileView.generation += 1
+  return true
+}
+
+door function subscribeDesktopClaimFile(listener: FileListener): int {
+  nextFileListener += 1
+  fileListeners.set(nextFileListener, listener)
+  return nextFileListener
+}
+
+door function unsubscribeDesktopClaimFile(id: int) {
+  fileListeners.delete(id)
+}
+
+door function claimFileListeners(): FileListener[] {
+  return fileListeners.values()
+}
+
+function publishFileView() uses files, shell, clock, random, screen {
+  for (const listener of claimFileListeners()) {
+    listener()
+  }
+}
+
+function desktopClaimFileSnapshot(): desktopSession.DesktopSnapshot {
+  return heldFileView().view
+}
+
+function readFileView() uses files, shell, clock, random, screen {
+  if (focusMoved(focusedConnector.focusChanges()) && idleView()) {
+    publishFileView()
+  }
+  const generation = heldFileView().generation
+  if (keepFileView(readDesktopClaimFile(), generation)) {
+    publishFileView()
+  }
+}
+
+door function pollFileView(): int uses files, shell, clock, random, screen {
+  return jobs.kept(spawn filePoll())
+}
+
+function filePoll(): int uses files, shell, clock, random, screen {
+  while (heldFileView().polling) {
+    readFileView()
+    clock.sleep(DESKTOP_CLAIM_POLL_MS)
+  }
+  return 0
+}
+
+function armDesktopClaimPoll(active: bool) uses files, shell, clock, random, screen {
+  if (active) {
+    if (armView(true)) {
+      pollFileView()
+    }
+    return
+  }
+  armView(false)
+  if (idleView()) {
+    publishFileView()
+  }
+}
+
+function claimAgeWords(ms: int): string {
+  if (ms < 0) {
+    return "a moment"
+  }
+  const elapsed: float = 0.0 + ms
+  const seconds = max(1, Math.round(elapsed / 1000.0))
+  if (seconds < 90) {
+    return `${seconds}s`
+  }
+  const secondsF: float = seconds
+  const minutes = Math.round(secondsF / 60.0)
+  if (minutes < 90) {
+    return `${minutes}m`
+  }
+  const minutesF: float = minutes
+  return `${Math.round(minutesF / 60.0)}h`
+}
+
+function desktopClaimBusyNote(holder: pidLock.PidLockHolder | null): string uses clock {
+  if (holder == null) {
+    return "the desktop could not be claimed \u{2014} one driver at a time; try again in a moment"
+  }
+  return `another session is driving the desktop (pid ${holder.pid}, for ${claimAgeWords(clock.now() - holder.acquiredAt)}) \u{2014} one driver at a time; wait for its turn to end`
+}

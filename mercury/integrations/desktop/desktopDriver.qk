@@ -10,13 +10,13 @@ type DesktopDisplay = { index: int, id: string, originX: float, originY: float, 
 
 type DesktopDisplays = { displays: DesktopDisplay[], fingerprint: string, spanning?: bool }
 
-type DesktopCapture = { png: int[], width: int, height: int, scale: float, display: int, displayId: string, originX: float, originY: float, capturedAt: int }
+type DesktopCapture = { png: string, width: int, height: int, scale: float, display: int, displayId: string, originX: float, originY: float, capturedAt: int }
 
 type DesktopApplication = { identity: string, name: string, pid: int | null, title: string | null, bounds: DesktopBounds | null, windowId?: string | null, tty?: string | null, webEngine?: bool }
 
 type DesktopCursor = { x: float, y: float, display: int | null }
 
-type DesktopTreeElement = { depth: int, role: string, title: string | null, value: string | null, frame: DesktopBounds | null, focused?: bool, nth?: int, offscreen?: bool }
+type DesktopTreeElement = { depth: int, role: string, title: string | null, value: string | null, frame: DesktopBounds | null, focused?: bool, nth?: int, offscreen?: bool, ref?: int, sourceIndices?: int[] }
 
 type DesktopVisibleRange = { location: int, length: int }
 
