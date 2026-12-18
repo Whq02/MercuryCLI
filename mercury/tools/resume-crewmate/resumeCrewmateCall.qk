@@ -1,7 +1,7 @@
 type Input = { to: string, message: string, payloads?: string[], model?: string, effort?: string, interrupt?: bool }
 
 function answer(use: tool.Use, success: bool, message: string): dialog.Part {
-  return dialog.result(use.id, message, !success)
+  return { kind: "result", id: use.id, text: message, failed: !success, blocks: [{ kind: "text", text: message }] }
 }
 
 function messageNoticeFor(agentId: string, body: string): string uses files {
@@ -154,6 +154,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   boardSeam.post(boardSeam.principal(use.seat), { ...boardSeam.emptyPost(`resume:${use.id}`, "notice", prompts.resumeDirectWords(input.message)), taskId: agent.id, refs: [{ uri: `mercury://agent/${agent.id}`, digest: hash.sha256Hex(input.message) }] }, true)
   if (running) {
     crew.stopping(name, prompts.CREWMATE_CUT_BY_LEAD)
+    crew.resumedBy(name, use.id)
     crew.enqueue(name, notice)
     crew.cut(name)
     return answer(use, true, prompts.resumeResumed(named, "stopped", crew.outputFile(name)))
@@ -163,6 +164,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     return answer(use, false, prompts.resumeUnresumed(named, ended, prompts.PAUSE_IN_FORCE, false))
   }
   crew.revive(name)
+  crew.resumedBy(name, use.id)
   crew.begin(name, notice)
   return answer(use, true, prompts.resumeResumed(named, ended, crew.outputFile(name)))
 }

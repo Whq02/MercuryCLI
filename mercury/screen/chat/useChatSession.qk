@@ -153,7 +153,14 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   }
   lineage.asked(text, clock.now())
   const asked = chatting.prompted.length > 0 ? processSlashCommand.promptParts(chatting.prompted, []) : [dialog.text(text)]
-  const kept = startTurn.run(target, selector, allowCommands, chatting.kept, text, [...(hooked == null ? [] : [dialog.text(hooked)]), ...asked], "")
+  let kept = startTurn.run(target, selector, allowCommands, chatting.kept, text, [...(hooked == null ? [] : [dialog.text(hooked)]), ...asked], "")
+  while (kept != null) {
+    const lines = crew.awaited()
+    if (lines.length == 0) {
+      break
+    }
+    kept = startTurn.run(target, selector, allowCommands, kept, lines.join("\n"), lines.map(line => dialog.text(line)), "")
+  }
   crew.close()
   left(record, kept == null ? 70 : kept.status)
   sessionStart.runSessionEndHooks("quit", processState.getSessionId())

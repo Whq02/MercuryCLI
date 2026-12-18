@@ -1,4 +1,4 @@
-type Queued = { id: string, kind: "prompt" | "shell", text: string, parts: dialog.Part[], priority: string }
+type Queued = { id: string, kind: "prompt" | "shell" | "notification", text: string, parts: dialog.Part[], priority: string }
 
 type Live = {
   peer: int,

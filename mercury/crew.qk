@@ -503,6 +503,13 @@ door function revive(name: string) {
   }
 }
 
+door function resumedBy(name: string, toolUseId: string) {
+  const agent = agents.get(name)
+  if (agent != null) {
+    agents.set(name, { ...agent, toolUseId })
+  }
+}
+
 door function ended(name: string, status: string) {
   const agent = agents.get(name)
   if (agent != null) {
@@ -605,6 +612,20 @@ door function boardTicks(): int {
 
 function news(): string[] uses files {
   return boardSeam.leadWakeFree().concat(noted())
+}
+
+function awaited(): string[] uses files, clock {
+  while (true) {
+    const lines = news()
+    if (lines.length > 0) {
+      return lines
+    }
+    if (names().length == 0) {
+      return news()
+    }
+    clock.sleep(PAUSE)
+  }
+  return []
 }
 
 function working(): int {

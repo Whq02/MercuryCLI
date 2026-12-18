@@ -10,7 +10,16 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
         structuredIO.flush(p)
         return live.exitCode
       }
-      if (live.inputClosed && live.queue.length == 0) {
+      let lines: string[] = []
+      if (!live.awaitingClaim) {
+        lines = noticed()
+      }
+      if (lines.length > 0) {
+        runTurn({ id: "", kind: "notification", text: lines.join("\n"), parts: lines.map(line => dialog.text(line)), priority: "" })
+        structuredIO.flush(p)
+        continue
+      }
+      if (live.inputClosed && live.queue.length == 0 && crew.names().length == 0) {
         structuredIO.flush(p)
         return 0
       }
@@ -21,6 +30,15 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
     structuredIO.flush(p)
   }
   return 0
+}
+
+function noticed(): string[] uses files {
+  const lines = crew.news()
+  if (lines.length > 0) {
+    return lines
+  }
+  const ended = shellTask.taken("")
+  return ended.length == 0 ? [] : [ended.join("\n")]
 }
 
 function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets {
@@ -48,7 +66,9 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   kept.effort = modelEffort.requestEffort(target, live.effort)
   shellTaskState.live("turn")
   useChatSession.joined(live.record, live.selector)
-  lineage.asked(item.text, clock.now())
+  if (item.kind != "notification") {
+    lineage.asked(item.text, clock.now())
+  }
   if (item.kind == "prompt") {
     fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
   }
