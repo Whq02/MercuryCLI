@@ -1,0 +1,66 @@
+const DEFAULT_SESSION_MEMORY_TEMPLATE = "\n# Session Title\n_A dense one-line title, roughly 5-10 words, distinctive and free of filler._\n\n# Current State\n_The active work, the tasks still pending, and the immediate next steps._\n\n# Task specification\n_The original request, plus the design decisions and the context that explains them._\n\n# Files and Functions\n_Which files matter, what each one holds, and why it is relevant here._\n\n# Workflow\n_The shell commands habitually run, the order they run in, and how to read their non-obvious output._\n\n# Errors & Corrections\n_Errors and their fixes, corrections the user made, and approaches that failed and should not be retried._\n\n# Codebase and System Documentation\n_The system's components and how they fit together._\n\n# Learnings\n_What worked and what did not \u{2014} without repeating anything already captured in another section._\n\n# Key results\n_Any specific artefact the user asked for, reproduced here exactly._\n\n# Worklog\n_A terse step-by-step record of what was attempted and what was done._\n"
+const MAX_SECTION_CHARS = 8000
+const TRUNCATION_MARKER = "_[section truncated for length]_"
+const HEADING = regex.compile("^#\\s", "")
+
+type Truncated = { truncatedContent: string, wasTruncated: bool }
+
+function overridePath(fileName: string): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join(gitRoot.style(), paths.join(gitRoot.style(), paths.join(gitRoot.style(), home, "session-memory"), "config"), fileName)
+}
+
+function loadOverrideOr(fileName: string, fallback: string): string uses files, shell {
+  const path = overridePath(fileName)
+  if (path == null) {
+    return fallback
+  }
+  const text = files.read(path) catch {
+    return fallback
+  }
+  return text
+}
+
+function isSessionMemoryEmpty(content: string): bool uses files, shell {
+  return content.trim() == loadOverrideOr("template.md", DEFAULT_SESSION_MEMORY_TEMPLATE).trim()
+}
+
+function truncateSessionMemoryForFold(content: string): Truncated {
+  const lines = content.split("\n")
+  let first = -1
+  for (let i = 0; i < lines.length; i += 1) {
+    if (regex.test(HEADING, lines[i])) {
+      first = i
+      break
+    }
+  }
+  if (first == -1) {
+    return { truncatedContent: content, wasTruncated: false }
+  }
+  let out = lines.slice(0, first)
+  let wasTruncated = false
+  let sectionChars = 0
+  let sectionTruncated = false
+  for (let i = first; i < lines.length; i += 1) {
+    const line = lines[i]
+    if (regex.test(HEADING, line)) {
+      out.push(line)
+      sectionChars = 0
+      sectionTruncated = false
+      continue
+    }
+    if (sectionTruncated) {
+      continue
+    }
+    const cost = mnemeTopicDocs.utf16Length(line) + 1
+    if (sectionChars + cost > MAX_SECTION_CHARS) {
+      out.push(TRUNCATION_MARKER)
+      sectionTruncated = true
+      wasTruncated = true
+      continue
+    }
+    out.push(line)
+    sectionChars += cost
+  }
+  return { truncatedContent: out.join("\n"), wasTruncated }
+}
