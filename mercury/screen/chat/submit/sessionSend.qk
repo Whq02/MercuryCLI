@@ -1,0 +1,31 @@
+const RECEIPT_TIMEOUT_MS = 8000
+
+function sessionCommandName(text: string): string | null {
+  if (!text.startsWith("/")) {
+    return null
+  }
+  const space = text.indexOf(" ")
+  return commands.findCommand(space < 0 ? text.slice(1) : text.slice(1, space), commands.builtinCommands())?.name
+}
+
+function sendToSession(text: string, pastes: Map<int, configSchema.PastedContent>, now: int) uses files, shell, network, clock, random, screen, secrets {
+  const name = sessionCommandName(text)
+  if (name != null && focusedConnector.turnActive()) {
+    chat.toast({ key: "session-command-queued", text: `/${name} queued \u{2014} runs ${name == "compact" ? "at the next step or when the turn ends" : "when the current turn ends"} (esc interrupts the turn)`, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, now)
+  }
+  if (useChatFocusedSeat.getFocusedSeatLive().phase == "compacting") {
+    chat.toast({ key: "held-for-compaction", text: TranscriptNameplate.HELD_FOR_FOLD_LINE, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, now)
+  }
+  const receipt = useChatFocusedSeat.send(text, pastes)
+  match (receipt) {
+    { state: "refused", detail } => chat.handedBack(text, pastes, { key: "focused-session-send", text: detail, priority: "high", color: "error", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now()),
+    { state: "pending", detail } => sendNote(detail),
+    { state: "accepted", note } => sendNote(note ?? "")
+  }
+}
+
+function sendNote(note: string) uses clock {
+  if (note != "") {
+    chat.toast({ key: "focused-session-send-note", text: note, priority: "high", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
+  }
+}

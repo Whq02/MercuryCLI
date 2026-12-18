@@ -142,7 +142,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
     if (act.kind == "submit" && pastes != null && pastes.size > 0) {
       const resolved = promptHistory.resolvePastedContents(promptHistory.historyHome(), act.text, pastes)
       if (resolved.missing.length > 0) {
-        chat.handedBack(act.text, pastes, promptHistory.pasteUnavailableLine(resolved.missing[0]), clock.now())
+        chat.handedBack(act.text, pastes, { key: "paste-ref-dangling", text: promptHistory.pasteUnavailableLine(resolved.missing[0]), color: "warning", priority: "high", timeoutMs: sessionSend.RECEIPT_TIMEOUT_MS }, clock.now())
         chat.repaint(clock.now())
         continue
       }
@@ -177,7 +177,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       }
     }
     if (focusedConnector.hasFocusedSession()) {
-      useChatFocusedSeat.send(act.text, pastes ?? new Map())
+      sessionSend.sendToSession(act.text, pastes ?? new Map(), clock.now())
       continue
     }
     const alive = act.kind == "board" ? submitLine.sent(chatting.target, chatting.selector, allowCommands, chatting, words, (act.parts ?? [words]).map(part => dialog.text(part))) : submitLine.entered(chatting.target, chatting.selector, allowCommands, chatting, words, images)

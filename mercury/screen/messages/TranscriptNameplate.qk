@@ -1,3 +1,5 @@
+const HELD_FOR_FOLD_LINE = "held until the compaction lands \u{2014} it delivers once, on its own (\u{2191} takes it back)"
+
 const QUEUED_PLATE = "queued  "
 const HELD_PLATE = "held    "
 
