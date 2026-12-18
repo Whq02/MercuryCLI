@@ -890,3 +890,4 @@ src/screen/composer/CapOfferCard.tsx -> mercury/screen/composer/CapOfferCard.qk
 src/screen/composer/SlotOfferCard.tsx -> mercury/screen/composer/SlotOfferCard.qk
 src/screen/cockpit/traceSnapshot.ts -> mercury/screen/cockpit/traceSnapshot.qk
 src/screen/cockpit/awaySummary.ts -> mercury/screen/cockpit/awaySummary.qk (collectAwayWork is engine/compaction/foldEntries.qk foldedWorkOf; the fold's prior work is handed in)
+src/screen/composer/useComposerVoice.ts -> mercury/screen/composer/useComposerVoice.qk (the hold-to-talk filter runs on the keys ChatKeys.press reads; holdToTalk's edits are taken there; tick and the receipt run in the window's loop)

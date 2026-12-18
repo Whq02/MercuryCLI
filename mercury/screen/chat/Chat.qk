@@ -263,6 +263,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       continue
     }
     wait = chat.pass(screen.keys(wait), clock.now())
+    holdToTalk.tick(clock.now())
+    useComposerVoice.useComposerVoiceReceipt(clock.now())
+    wait = useComposerVoice.holdWait(wait)
     toolExecution.followShownMode()
     for (const flag of chat.flagsUsed()) {
       globalConfig.saveGlobalConfig(flag, true)
