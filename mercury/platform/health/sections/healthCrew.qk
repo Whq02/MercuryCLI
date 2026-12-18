@@ -10,7 +10,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("daemon-sign-ins", "Daemon sign-in view", "daemon/control/controlSocket.ts"),
     healthReport.waitsFor("daemon-control-door", "Who may act for you through the daemon", "daemon/control/controlServer.ts"),
     healthReport.waitsFor("daemon", "Scheduler daemon", "daemon/control/controlSocket.ts"),
-    healthReport.waitsFor("mercury-processes", "Mercury processes", "commands/verbs/healthProcesses.ts"),
+    { id: "mercury-processes", label: "Mercury processes", run: () => mercuryProcesses() },
     { id: "history", label: "Prompt history appends", run: () => historyAppends() },
     { id: "boot-beacon", label: "Boots complete", run: () => bootBeaconCheck() },
     healthReport.waitsFor("invocation-trace", "Trace appends", "platform/observability/invocationTrace.ts"),
@@ -58,6 +58,42 @@ function historyAppends(): healthReport.CheckResult uses files, shell {
 
 function imageDecode(): healthReport.CheckResult uses shell, screen {
   return { status: "ok", evidence: `native decode available \u{b7} detected tier: ${imageDisplay.detectImageProtocol(null)}` }
+}
+
+function mercuryProcesses(): healthReport.CheckResult uses files, shell, network, clock {
+  const census = processSweepRun.readMercuryProcesses()
+  const counts = processSweep.processSweepCounts(census.entries)
+  const stale = census.entries.filter(entry => entry.classification == "stale")
+  const cannotEnd = census.entries.filter(entry => entry.classification == "cannot-end")
+  const evidence = census.complete ? processSweep.countsWords(counts) : `${processSweep.countsWords(counts)} \u{b7} ${census.error ?? "the process table could not be read"}`
+  const detail = stale.concat(cannotEnd).map(entry => processSweep.processSweepLine(entry, census.readAt)).join(" \u{b7} ")
+  if (stale.length == 0) {
+    return detail == "" ? { status: census.complete ? "ok" : "warn", evidence, link: "/daemon" } : { status: census.complete ? "ok" : "warn", evidence, detail, link: "/daemon" }
+  }
+  return {
+    status: "warn",
+    evidence,
+    detail,
+    fix: `Review stale processes: press f here, or run \`${product.binaryName()} health processes --end-stale\``,
+    link: "/daemon",
+    remedy: {
+      plan: `${processSweep.confirmWords(stale.length)} ${stale.map(entry => processSweep.processSweepLine(entry, census.readAt)).join(" \u{b7} ")}`,
+      class: "destructive",
+      apply: () => endedStale(stale),
+      verify: () => staleLeft()
+    }
+  }
+}
+
+function endedStale(reviewed: processSweep.ProcessSweepEntry[]): healthCertCore.RemedyOutcome uses files, shell, network, clock, random {
+  const after = processSweepRun.endStaleProcesses(reviewed)
+  return { ok: after.endings.every(ending => ending.outcome == "ended"), note: processSweepRun.processSweepOutcomeLine(after) }
+}
+
+function staleLeft(): healthCertCore.RemedyOutcome uses files, shell, network, clock {
+  const again = processSweepRun.readMercuryProcesses()
+  const left = again.entries.filter(entry => entry.classification == "stale").length
+  return { ok: left == 0, note: left == 0 ? `no stale Mercury process remains \u{b7} ${processSweep.countsWords(processSweep.processSweepCounts(again.entries))}` : `${left} stale Mercury process(es) remain` }
 }
 
 function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {
