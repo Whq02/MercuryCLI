@@ -1,5 +1,13 @@
 failure NotYet { asked: string }
 
-function answer(op: string, raw: Map<string, json.Value>): string fails NotYet {
-  fail NotYet { asked: `the daemon's ${op}${protocol.text(raw, "action") == "" ? "" : ` ${protocol.text(raw, "action")}`}` }
+type Applied = { ok: bool, op: string, outcome: string }
+
+function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, clock fails NotYet {
+  const action = protocol.text(raw, "action")
+  if (op == "sessionControl" && action == "window-leaves") {
+    owner.windowLeaves(protocol.text(raw, "by"))
+    const applied: Applied = { ok: true, op, outcome: "applied" }
+    return json.stringify(applied)
+  }
+  fail NotYet { asked: `the daemon's ${op}${action == "" ? "" : ` ${action}`}` }
 }

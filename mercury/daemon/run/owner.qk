@@ -1,9 +1,47 @@
-function settleAfterAWindow(gone: int, signal: string) uses screen, clock {
-  if (daemonRunState.isShuttingDown() || daemonRunState.facts().persist) {
+function passOwnership(next: int) uses files, shell {
+  daemonRunState.passOwnership(next)
+  const rec = controlSocket.readDaemonState()
+  if (rec != null && rec.pid == shell.self()) {
+    controlSocket.writeDaemonState({ ...rec, ownerPid: next })
+  }
+}
+
+function whatNoWindowHolds(left: concourseWindowHold.OpenWindow | null, everything: bool, gone: int | null): concourseRecord.ConcourseWorkerRecordV1[] uses files, shell {
+  const windows = concourseWindowHold.openWindows(gone)
+  return concourseStore.readSessionWorkers().values().filter(rec => rec.endedAt == null && rec.parkedAt == null && rec.stoppedAt == null && (everything || concourseWindowHold.heldByThatWindow(rec, left)) && !concourseWindowHold.heldByAWindow(rec, windows, gone))
+}
+
+function stopWhatNoWindowHolds(left: concourseWindowHold.OpenWindow | null, everything: bool, gone: int | null) uses files, shell, screen, clock {
+  for (const rec of whatNoWindowHolds(left, everything, gone)) {
+    daemonLogStamp.say(`[daemon] ${rec.runnerId} is not parked: ${cli.notBuilt("parking a session no window holds", "daemon/concourse-workers/park")}`)
+  }
+}
+
+function settleAfterAWindow(gone: int | null, signal: string) uses files, shell, screen, clock {
+  stopWhatNoWindowHolds(concourseWindowHold.recordedWindow(gone), false, gone)
+  if (daemonRunState.isShuttingDown()) {
     return
   }
-  daemonLogStamp.say(`[daemon] the last window (pid ${gone}) is gone (${signal}) \u{2014} every session is parked and the daemon leaves`)
+  const ownedBy = daemonRunState.ownerPid()
+  if (daemonRunState.facts().persist || ownedBy == null || (ownedBy != gone && ownerWatch.isProcessAlive(ownedBy))) {
+    return
+  }
+  const open = concourseWindowHold.openWindows(gone)
+  if (open.length == 0) {
+    stopWhatNoWindowHolds(null, true, gone)
+  }
+  const next = concourseFocus.nextLiveCockpitOwner(gone) ?? open.at(0)?.pid
+  if (next != null) {
+    passOwnership(next)
+    daemonLogStamp.say(`[daemon] the window that owned this daemon (pid ${gone ?? 0}) is gone (${signal}) \u{2014} ownership passes to the open window pid ${next}; the daemon stays up`)
+    return
+  }
+  daemonLogStamp.say(`[daemon] ${gone == null ? "no window is open" : `the last window (pid ${gone}) is gone`} (${signal}) \u{2014} every session is parked and the daemon leaves`)
   daemonRunState.askToLeave(signal)
+}
+
+function windowLeaves(by: string) uses files, shell, screen, clock {
+  settleAfterAWindow(concourseRecord.stampedTerminalPid(by), "window-left")
 }
 
 function sessionlessBeat(now: int) uses files, shell, screen, clock {
@@ -17,7 +55,8 @@ function sessionlessBeat(now: int) uses files, shell, screen, clock {
   const superseded = planeRecords.supersededByLivePlaneOwnerSync() != null
   const persists = boot.persist || daemonRunState.ownerPid() == null
   const candidate = live == 0 && births == 0 && (state.hosted || superseded) && !boot.foreground && (superseded || !persists)
-  const verdict = sessionlessExit.decideSessionlessExit(state, { live, birthsInFlight: births, superseded, persist: persists, foreground: boot.foreground, scheduled: false, now })
+  const scheduled = candidate && !superseded && concourseStore.readSessionWorkers().values().some(rec => rec.endedAt == null && ((rec.schedules ?? []).length > 0 || (rec.heldFires ?? []).length > 0))
+  const verdict = sessionlessExit.decideSessionlessExit(state, { live, birthsInFlight: births, superseded, persist: persists, foreground: boot.foreground, scheduled, now })
   daemonRunState.sessionlessBecame(verdict.state)
   if (!verdict.exit) {
     if (candidate && !verdict.words.startsWith("empty for") && daemonRunState.heldBy(verdict.words)) {

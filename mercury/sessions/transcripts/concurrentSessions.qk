@@ -1,0 +1,200 @@
+type SessionKind = "interactive" | "headless"
+
+type Recorded = { pid?: int, sessionId?: string, cwd?: string, startedAt?: int, kind?: string }
+
+type SessionStart = { startedAt: int, sessionId: string }
+
+type ToolShell = { at: int, owner: int }
+
+type RecordedWindow = { pid: int, folder: string, recordedAtMs: int }
+
+const PRIVATE_FILE = 0o600
+
+let ownShells: int[] = []
+
+function sessionsDir(): string uses files, shell {
+  return `${settings.home() ?? ""}/sessions`
+}
+
+function recordPathOf(pid: int): string uses files, shell {
+  return `${sessionsDir()}/${pid}.json`
+}
+
+function shellsPathOf(named: int): string uses files, shell {
+  return `${sessionsDir()}/${named}.shells`
+}
+
+function unlinkQuietly(path: string) uses files {
+  try {
+    files.remove(path)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function writeOwnRecord(record: Map<string, json.Value>) uses files, shell fails NotFound | Denied {
+  const path = recordPathOf(shell.self())
+  files.write(path, json.stringify({ kind: "map", map: record }))
+  files.chmod(path, PRIVATE_FILE)
+}
+
+function patchOwnRecord(key: string, value: string) uses files, shell {
+  try {
+    const current = json.parse(files.read(recordPathOf(shell.self())))
+    if (current.kind == "map") {
+      current.map.set(key, { kind: "string", string: value })
+      writeOwnRecord(current.map)
+    }
+  } catch (e: NotFound | Denied | json.BadJson) {
+    return
+  }
+}
+
+function registerSession(kind: SessionKind): bool uses files, shell, clock, random {
+  const own = recordPathOf(shell.self())
+  cleanupRegistry.registerCleanup(() => {
+    unlinkQuietly(own)
+  })
+  let record: Map<string, json.Value> = new Map()
+  record.set("pid", { kind: "int", int: shell.self() })
+  record.set("sessionId", { kind: "string", string: processState.getSessionId() })
+  record.set("cwd", { kind: "string", string: filesCwd.getOriginalCwd() })
+  record.set("startedAt", { kind: "int", int: clock.now() })
+  record.set("kind", { kind: "string", string: kind })
+  const entrypoint = flagRegistry.flagEnv("MERCURY_ENTRYPOINT")
+  if (entrypoint != null) {
+    record.set("entrypoint", { kind: "string", string: entrypoint })
+  }
+  daemonHome.ensureDaemonHomeDir(sessionsDir())
+  try {
+    writeOwnRecord(record)
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+  return true
+}
+
+function recordOwnSession(sessionId: string) uses files, shell {
+  patchOwnRecord("sessionId", sessionId)
+}
+
+function recordOwnFolder(folder: string) uses files, shell {
+  patchOwnRecord("cwd", folder)
+}
+
+function updateSessionName(name: string) uses files, shell {
+  if (name != "") {
+    patchOwnRecord("name", name)
+  }
+}
+
+function recordAt(path: string): Recorded | null uses files {
+  const text = files.read(path) catch {
+    return null
+  }
+  const record = json.parse<Recorded>(text) catch {
+    return null
+  }
+  return record
+}
+
+function recordedSessionStart(pid: int): SessionStart | null uses files, shell {
+  const record = recordAt(recordPathOf(pid))
+  const startedAt = record?.startedAt
+  const sessionId = record?.sessionId
+  if (record == null || record.pid != pid || startedAt == null || sessionId == null) {
+    return null
+  }
+  return { startedAt, sessionId }
+}
+
+function recordedToolShell(leader: int, kept: int[]): ToolShell | null uses files, shell {
+  for (const named of [leader].concat(kept)) {
+    const text = files.read(shellsPathOf(named)) catch {
+      continue
+    }
+    for (const line of text.split("\n")) {
+      const words = line.split(" ")
+      const pid = int(words[0])
+      const at = int(words.at(1) ?? "")
+      const owner = words.length > 2 ? int(words[2]) : named
+      if (pid == leader && at != null && owner != null) {
+        return { at, owner }
+      }
+    }
+  }
+  return null
+}
+
+function recordedWindows(): RecordedWindow[] uses files, shell {
+  let windows: RecordedWindow[] = []
+  const names = files.list(sessionsDir()) catch {
+    return windows
+  }
+  for (const entry of names) {
+    const name = entry.name
+    if (!name.endsWith(".json")) {
+      continue
+    }
+    const pid = int(name.slice(0, name.length - 5))
+    const record = recordAt(`${sessionsDir()}/${name}`)
+    const startedAt = record?.startedAt
+    const folder = record?.cwd
+    if (pid != null && record != null && record.pid == pid && startedAt != null && record.sessionId != null && record.kind == "interactive" && folder != null && folder != "") {
+      windows.push({ pid, folder, recordedAtMs: startedAt })
+    }
+  }
+  windows.sort((a, b) => a.recordedAtMs - b.recordedAtMs)
+  return windows
+}
+
+door function shellsNoted(pids: int[]): bool {
+  const first = ownShells.length == 0
+  for (const pid of pids) {
+    if (!ownShells.includes(pid)) {
+      ownShells.push(pid)
+    }
+  }
+  return first
+}
+
+door function shellsHeld(): int[] {
+  return ownShells
+}
+
+function groupStillHolds(leader: int): bool uses shell {
+  try {
+    const probed = shell.run(`kill -0 -- -${leader}`, 2000)
+    return probed.code == 0 || probed.stderr.includes("not permitted")
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return true
+  }
+}
+
+function keepLiveShellGroups() uses files, shell {
+  for (const leader of shellsHeld()) {
+    if (!groupStillHolds(leader)) {
+      unlinkQuietly(shellsPathOf(leader))
+    }
+  }
+}
+
+function noteToolShells(pids: int[]) uses files, shell, clock {
+  if (shellsNoted(pids)) {
+    cleanupRegistry.registerCleanup(() => {
+      try {
+        keepLiveShellGroups()
+      } catch (e: shell.NotStarted) {
+      }
+    })
+  }
+  const at = clock.now()
+  for (const pid of pids) {
+    try {
+      files.write(shellsPathOf(pid), `${pid} ${at} ${shell.self()}\n`)
+      files.chmod(shellsPathOf(pid), PRIVATE_FILE)
+    } catch (e: NotFound | Denied) {
+      return
+    }
+  }
+}

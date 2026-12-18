@@ -1,0 +1,29 @@
+type Stamped = { pid: int, at: int }
+
+function nextLiveCockpitOwner(exceptPid: int | null): int | null uses files, shell {
+  let best: Stamped | null = null
+  for (const rec of concourseStore.readSessionWorkers().values()) {
+    if (rec.endedAt != null || rec.parkedAt != null) {
+      continue
+    }
+    let stamps: concourseRecord.FocusStamp[] = []
+    const focusedBy = rec.focusedBy
+    if (focusedBy != null) {
+      stamps.push({ by: focusedBy, at: rec.focusedAt ?? 0 })
+    }
+    const attachedBy = rec.attachedBy
+    if (attachedBy != null) {
+      stamps.push({ by: attachedBy, at: rec.attachedAt ?? 0 })
+    }
+    for (const stamp of stamps.concat(rec.focusedAlso ?? [])) {
+      const pid = concourseRecord.stampedTerminalPid(stamp.by)
+      if (pid == null || pid == exceptPid || !ownerWatch.isProcessAlive(pid)) {
+        continue
+      }
+      if (best == null || stamp.at < best.at) {
+        best = { pid, at: stamp.at }
+      }
+    }
+  }
+  return best?.pid
+}

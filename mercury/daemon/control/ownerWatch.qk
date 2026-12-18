@@ -59,3 +59,26 @@ function beat(mut watch: OwnerWatch): string uses shell {
   }
   return ""
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+function processStartMs(pid: int): int | null uses shell {
+  const probed = shell.run(`LC_ALL=C TZ=UTC ps -o lstart= -p ${pid}`, 2000) catch {
+    return null
+  }
+  const words = probed.stdout.trim().split(" ").filter(word => word != "")
+  if (probed.code != 0 || words.length != 5) {
+    return null
+  }
+  const clockWords = words[3].split(":")
+  const month = MONTHS.indexOf(words[1]) + 1
+  const day = int(words[2])
+  const year = int(words[4])
+  const hour = int(clockWords[0])
+  const minute = int(clockWords.at(1) ?? "")
+  const second = int(clockWords.at(2) ?? "")
+  if (month == 0 || day == null || year == null || hour == null || minute == null || second == null) {
+    return null
+  }
+  return dates.stamp(year, month, day, hour * 3600 + minute * 60 + second, 0)
+}

@@ -25,3 +25,4 @@ src/sessions/mneme/mnemeUsage.ts -> mercury/sessions/mneme/mnemeUsage.qk (readin
 src/sessions/mneme/memoryEvidence.ts -> mercury/sessions/mneme/memoryEvidence.qk
 src/sessions/mneme/mnemeArchive.ts -> mercury/sessions/mneme/mnemeArchive.qk (indexTopics; archiving comes with consolidation)
 src/sessions/mneme/mnemeFrontPage.ts -> mercury/sessions/mneme/mnemeFrontPage.qk (the # Memory section; front-page.md and pinned-status.json publishing come with consolidation)
+src/sessions/transcripts/concurrentSessions.ts -> mercury/sessions/transcripts/concurrentSessions.qk (missing: the Windows session job)

@@ -48,6 +48,10 @@ door function ownerPid(): int | null {
   return currentOwnerPid
 }
 
+door function passOwnership(next: int) {
+  currentOwnerPid = next
+}
+
 door function keyed(key: string) {
   controlKey = key
 }
