@@ -157,11 +157,11 @@ function turnWord(status: int): string {
   return status == 0 ? "completed" : status == 130 ? "interrupted" : "failed"
 }
 
-function chainOf(tail: Tail, now: int): transcriptMessages.Chain uses shell {
+function chainOf(tail: Tail, now: int): transcriptMessages.Chain uses files, shell {
   return { parent: tail.parent, source: tail.source, sessionId: tail.sessionId, cwd: processState.getOriginalCwd(), model: modelOf(tail.setting), now }
 }
 
-function messagesOf(mut tail: Tail, turns: dialog.Turn[], now: int, mut out: string[]) uses shell, random {
+function messagesOf(mut tail: Tail, turns: dialog.Turn[], now: int, mut out: string[]) uses files, shell, random {
   let chain = chainOf(tail, now)
   for (const turn of turns) {
     for (const entry of transcriptMessages.entriesOfTurn(chain, turn)) {
