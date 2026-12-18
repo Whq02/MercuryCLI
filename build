@@ -19,23 +19,22 @@ trap 'rm -rf "$lock"' EXIT
 gate=/tmp/quicksilver-builds
 builds=${QUICKSILVER_BUILDS:-$(( ($(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4) + 1) / 2 ))}
 mkdir -p "$gate"
-slot=
-until [ -n "$slot" ]; do
-    n=0
-    while [ "$n" -lt "$builds" ]; do
-        if ln -s $$ "$gate/$n" 2>/dev/null; then
-            slot=$gate/$n
-            break
+ticket=$gate/$(date +%s)$(printf '%07d' $$).$$
+: > "$ticket"
+trap 'rm -rf "$lock"; rm -f "$ticket"' EXIT
+while :; do
+    ahead=0
+    for each in "$gate"/*.*; do
+        [ "$each" = "$ticket" ] && break
+        if kill -0 "${each#*.}" 2>/dev/null; then
+            ahead=$((ahead + 1))
+        else
+            rm -f "$each"
         fi
-        holder=$(readlink "$gate/$n" 2>/dev/null || :)
-        if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-            rm -f "$gate/$n"
-        fi
-        n=$((n + 1))
     done
-    [ -n "$slot" ] || sleep 0.1
+    [ "$ahead" -lt "$builds" ] && break
+    sleep 0.1
 done
-trap 'rm -rf "$lock"; rm -f "$slot"' EXIT
 
 quick=$d/quick
 from=$d/quick.src
