@@ -1,7 +1,7 @@
 const JOB_ID = regex.compile("\\A[a-f0-9-]{36}\\z", "")
 const JOB_FILE = regex.compile("\\A[a-f0-9-]{36}\\.json\\z", "")
 
-type Work = (jobId: string) => json.Value uses files, shell, network, clock, random, memory fails mediaSettings.MediaFailed
+type Work = (jobId: string) => json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed
 
 let live: Map<string, json.Value> = new Map()
 let unrecorded: Map<string, json.Value> = new Map()
@@ -199,7 +199,7 @@ function update(root: string, id: string, fields: Map<string, json.Value>, dropp
   record(root, id)
 }
 
-function submit(root: string, fields: Map<string, json.Value>, work: Work): json.Value uses files, shell, network, clock, random, memory, screen fails mediaSettings.MediaFailed {
+function submit(root: string, fields: Map<string, json.Value>, work: Work): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   const id = uuid.randomUUID()
   const at = dates.format(clock.now()) ?? ""
   let job: Map<string, json.Value> = new Map()
@@ -237,11 +237,11 @@ function admit(root: string, id: string, job: json.Value) uses files, shell, clo
   }
 }
 
-door function launch(root: string, id: string, work: Work) uses files, shell, network, clock, random, memory, screen {
+door function launch(root: string, id: string, work: Work) uses files, shell, network, clock, random, screen {
   jobs.kept(spawn run(root, id, work))
 }
 
-function run(root: string, id: string, work: Work): int uses files, shell, network, clock, random, memory, screen {
+function run(root: string, id: string, work: Work): int uses files, shell, network, clock, random, screen {
   const outcome = catch work(id)
   if (outcome.ok) {
     let fields: Map<string, json.Value> = new Map()

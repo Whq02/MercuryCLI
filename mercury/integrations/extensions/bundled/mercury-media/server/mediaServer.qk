@@ -1,0 +1,1137 @@
+const REQUEST_KEYS = ["workflow", "dry", "export_workflow", "wait", "cwd"]
+const SIGNATURE_FIT = "scale=w='min(1024,iw)':h='min(1024,ih)':force_original_aspect_ratio=decrease"
+const NATIVE_TAG = "master-1015-e41fbcf"
+const TRAILING_PUNCTUATION = regex.compile("[.!?,;:\\s]+\\z", "")
+const LEADING_PUNCTUATION = regex.compile("\\A[.!?,;:\\s]+", "")
+const SPACES = regex.compile("\\s+", "g")
+
+type Sampling = { cfg: json.Value, sampler: string | null, scheduler: string | null, sigmas: json.Value, steps: int, params: json.Value }
+
+type ImageInput = { path: string, width: int, height: int, data: string }
+
+type Upscale = { model: string, name: string, repeats: int, factor: int, nativeFactor: int }
+
+type Control = { row: mediaCatalogue.MediaModel, image: string, details: json.Value }
+
+type Candidate = { row: mediaCatalogue.MediaModel, repeats: int, value: int }
+
+type Suffixed = { prompt: string, added: bool }
+
+type Settled = { data: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig, base: string | null, prompt: string | null, model: mediaCatalogue.MediaModel, width: int, height: int, factor: int, upscale: Upscale | null, frames: int, fps: int, seed: int, sampling: Sampling }
+
+function failed(message: string): mediaSettings.MediaFailed {
+  return { message }
+}
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
+function at(row: json.Value, key: string): json.Value {
+  return wirecore.at(row, key)
+}
+
+function has(row: json.Value, key: string): bool {
+  return row != null && row.kind == "map" && row.map.has(key) && row.map.get(key) != null
+}
+
+function text(row: json.Value, key: string): string | null {
+  const value = at(row, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function textValue(value: string | null): json.Value {
+  if (value == null) {
+    return null
+  }
+  return value
+}
+
+function intAt(row: json.Value, key: string): int | null {
+  const value = at(row, key)
+  return value != null && value.kind == "int" ? value : null
+}
+
+function flagAt(row: json.Value, key: string): bool {
+  const value = at(row, key)
+  return value != null && value.kind == "bool" && value.bool
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return float(`${value}`)
+  }
+  return value.kind == "decimal" ? float(value.literal) : null
+}
+
+function decimal(value: float): json.Value {
+  return { kind: "decimal", literal: `${value}` }
+}
+
+function map(entries: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: entries }
+}
+
+function listed(): json.Value[] {
+  return wirecore.list(wirecore.parse(`{"tools":${prompts.MEDIA_SERVER_TOOLS}}`), "tools")
+}
+
+function servedHere(name: string, config: mcpServerRecords.ServerConfig): bool {
+  return name == mediaSettings.MEDIA_SERVER_NAME && config.extensionSource == mediaSettings.MEDIA_EXTENSION_ID
+}
+
+function served(name: string, config: mcpServerRecords.ServerConfig): mcpClient.Conn {
+  let capabilities: Map<string, json.Value> = new Map()
+  capabilities.set("tools", { kind: "map", map: new Map() })
+  let info: Map<string, json.Value> = new Map()
+  info.set("name", "mercury-media")
+  info.set("version", "0.2.9")
+  return { name, type: "connected", config, key: mcpServerRecords.cacheKey(name, config), capabilities: { kind: "map", map: capabilities }, serverInfo: { kind: "map", map: info }, instructions: null, error: null, era: "legacy", version: protocolClient.LATEST_PROTOCOL_VERSION, session: "", nextId: 0 }
+}
+
+function answer(value: json.Value): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "text")
+  block.set("text", slowOperations.jsonStringify(value, 2))
+  let out: Map<string, json.Value> = new Map()
+  out.set("content", { kind: "list", list: [map(block)] })
+  out.set("structuredContent", value)
+  return map(out)
+}
+
+function refusal(message: string): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "text")
+  block.set("text", message)
+  let out: Map<string, json.Value> = new Map()
+  out.set("isError", true)
+  out.set("content", { kind: "list", list: [map(block)] })
+  return map(out)
+}
+
+function errored(result: json.Value): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  if (result != null && result.kind == "map") {
+    for (const [key, value] of result.map) {
+      out.set(key, value)
+    }
+  }
+  out.set("isError", true)
+  return map(out)
+}
+
+function checked(tool: string, given: json.Value): string | null {
+  for (const each of listed()) {
+    if (text(each, "name") == tool) {
+      const issues = mediaChecks.argumentIssues(given ?? map(new Map()), at(each, "inputSchema"))
+      return issues != "" ? prompts.mediaInvalidArguments(tool, issues) : null
+    }
+  }
+  return prompts.mediaToolMissing(tool)
+}
+
+function root(): string uses files, shell fails mediaSettings.MediaFailed {
+  return mediaSettings.mediaRoot(mediaSettings.readMediaSettings())
+}
+
+function call(tool: string, given: json.Value, seat: string): json.Value uses files, shell, network, clock, random, screen {
+  const refused = checked(tool, given)
+  if (refused != null) {
+    return refusal(refused)
+  }
+  const cwd = filesCwd.getCwd(seat)
+  const args = mediaPipeline.mediaPipelineArguments(mediaSettings.MEDIA_SERVER_NAME, tool, given, cwd)
+  const outcome = catch dispatch(tool, args, cwd)
+  if (!outcome.ok) {
+    return refusal(outcome.failure.message)
+  }
+  if (tool == "pipeline_describe") {
+    const discovery = mediaPipeline.mediaPipelineDiscoveryContent(mediaSettings.MEDIA_SERVER_NAME, tool, args, cwd)
+    if (discovery.length > 0) {
+      let out: Map<string, json.Value> = new Map()
+      const result = outcome.value
+      if (result != null && result.kind == "map") {
+        for (const [key, value] of result.map) {
+          out.set(key, value)
+        }
+      }
+      out.set("content", { kind: "list", list: wirecore.list(result, "content").concat(discovery) })
+      return map(out)
+    }
+  }
+  return outcome.value
+}
+
+function dispatch(tool: string, input: json.Value, cwd: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const where = root()
+  switch (tool) {
+    case "media_models": return mediaModels(where)
+    case "media_status": return answer(mediaStatus(where))
+    case "media_set_default": return setDefault(where, input)
+    case "media_jobs": {
+      let out: Map<string, json.Value> = new Map()
+      out.set("jobs", { kind: "list", list: mediaJobs.list(where) })
+      return answer(map(out))
+    }
+    case "media_result": return jobResult(mediaJobs.result(where, text(input, "job_id") ?? "", numberOf(at(input, "timeout")) ?? 0.0))
+    case "image_generate": return runGeneration(where, input, "image", cwd)
+    case "video_generate": return runGeneration(where, input, "video", cwd)
+    case "pipeline_validate": return mediaPipelineRun.validateTool(where, input, cwd)
+    case "pipeline_describe": return mediaPipelineRun.describeTool(where, input, cwd)
+    case "pipeline_run": return mediaPipelineRun.runTool(where, input, cwd)
+  }
+  return refusal(prompts.mediaToolMissing(tool))
+}
+
+function mediaStatus(where: string): json.Value uses files, shell, network, clock fails mediaSettings.MediaFailed {
+  const image = mediaRuntime.status(where, "image")
+  const video = mediaRuntime.status(where, "video")
+  const machine = mediaRuntime.systemMemory()
+  const config = mediaConfig.readMediaConfig(where)
+  let engines: Map<string, json.Value> = new Map()
+  engines.set("image", image)
+  engines.set("video", video)
+  let defaults: Map<string, json.Value> = new Map()
+  defaults.set("image", config.imageModel)
+  defaults.set("video", config.videoModel)
+  let out: Map<string, json.Value> = new Map()
+  out.set("running", flagAt(image, "running") || flagAt(video, "running"))
+  out.set("engines", map(engines))
+  out.set("memory", mediaRuntime.systemMemoryJson(machine))
+  out.set("defaults", map(defaults))
+  return map(out)
+}
+
+function mediaModels(where: string): json.Value uses files, shell, network, clock fails mediaSettings.MediaFailed {
+  const listedModels = mediaStorage.models(where)
+  const status = mediaStatus(where)
+  let rows: json.Value[] = []
+  for (const row of wirecore.list(listedModels, "models")) {
+    const kind = text(row, "kind") ?? "image"
+    const model = text(row, "model")
+    const engine = at(at(status, "engines"), kind)
+    let out: Map<string, json.Value> = new Map()
+    if (row != null && row.kind == "map") {
+      for (const [key, value] of row.map) {
+        out.set(key, value)
+      }
+    }
+    out.set("default", model == text(at(status, "defaults"), kind))
+    out.set("resident", model == text(engine, "model"))
+    out.set("loading", model == text(engine, "loading"))
+    rows.push(map(out))
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of listedModels.map) {
+    out.set(key, value)
+  }
+  out.set("models", { kind: "list", list: rows })
+  return answer(map(out))
+}
+
+function setDefault(where: string, input: json.Value): json.Value uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const kind = text(input, "kind") ?? "image"
+  const model = text(input, "model") ?? ""
+  const data = mediaStorage.loadCatalog(where)
+  if (!data.models.some(row => row.id == model && row.kind == kind && row.control == null && row.upscaler == null)) {
+    fail failed(prompts.MEDIA_UNKNOWN_DEFAULT)
+  }
+  let patch: Map<string, json.Value> = new Map()
+  patch.set(kind == "image" ? "imageModel" : "videoModel", model)
+  mediaConfig.writeMediaConfig(where, patch)
+  const config = mediaConfig.readMediaConfig(where)
+  const effective = kind == "image" ? config.imageModel : config.videoModel
+  let out: Map<string, json.Value> = new Map()
+  out.set("kind", kind)
+  out.set("model", model)
+  out.set("effective", effective)
+  out.set("overridden", effective != model)
+  return answer(map(out))
+}
+
+function jobResult(job: json.Value): json.Value uses files fails mediaSettings.MediaFailed {
+  const status = text(job, "status")
+  if (status == "failed" || status == "cancelled") {
+    return errored(answer(job))
+  }
+  if (status != "completed") {
+    return answer(job)
+  }
+  let fields: Map<string, json.Value> = new Map()
+  const result = at(job, "result")
+  if (result != null && result.kind == "map") {
+    for (const [key, value] of result.map) {
+      fields.set(key, value)
+    }
+  }
+  fields.set("jobId", at(job, "jobId"))
+  fields.set("status", "completed")
+  const value = answer(map(fields))
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, item] of value.map) {
+    out.set(key, item)
+  }
+  out.set("content", { kind: "list", list: wirecore.list(value, "content").concat([imageContent(text(result, "previewPath") ?? "")]) })
+  return map(out)
+}
+
+function imageContent(path: string): json.Value uses files fails mediaSettings.MediaFailed {
+  const bytes = files.read(path) catch {
+    NotFound => fail failed(prompts.mediaNoSuchFile("open", path))
+    e => fail failed(prompts.mediaDenied("open", path))
+  }
+  const size = mediaPng.pngSize(bytes)
+  if (math.max(size.width, size.height) > 1024) {
+    fail failed(prompts.MEDIA_PREVIEW_EXCEEDS)
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("type", "image")
+  out.set("mimeType", "image/png")
+  out.set("data", mediaBytes.base64Of(bytes))
+  return map(out)
+}
+
+function checkVideoPreview() uses files, shell fails mediaSettings.MediaFailed {
+  const ran = catch shell.run(["ffmpeg", "-version"], { timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
+  if (!ran.ok || ran.value.code != 0) {
+    fail failed(prompts.MEDIA_VIDEO_FFMPEG)
+  }
+}
+
+function ran(command: string[], timeout: int, missing: string | null): string uses shell, files fails mediaSettings.MediaFailed {
+  const done = shell.run(command, { timeout, env: subprocessEnv.subprocessEnv(false) }) catch {
+    shell.NotStarted => fail failed(missing ?? `spawn ${command[0]} ENOENT`)
+    e => fail failed(`Command failed: ${command.join(" ")}\n`)
+  }
+  if (done.code != 0) {
+    fail failed(`Command failed: ${command.join(" ")}\n${done.stderr}`)
+  }
+  return command[command.length - 1]
+}
+
+function previewFile(path: string, kind: string): string uses files, shell fails mediaSettings.MediaFailed {
+  if (kind == "image") {
+    const bytes = files.read(path) catch {
+      e => fail failed(prompts.mediaNoSuchFile("open", path))
+    }
+    const size = mediaPng.pngSize(bytes)
+    if (math.max(size.width, size.height) <= 1024) {
+      return path
+    }
+    const preview = `${path}.preview.png`
+    if (files.system() == "macos") {
+      ran(["/usr/bin/sips", "--resampleHeightWidthMax", "1024", "--setProperty", "format", "png", path, "--out", preview], 30000, null)
+    } else {
+      ran(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-vf", SIGNATURE_FIT, "-threads", "1", "-y", preview], 30000, prompts.MEDIA_PREVIEW_FFMPEG)
+    }
+    files.chmod(preview, 384) catch {}
+    return preview
+  }
+  const poster = ran(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-frames:v", "1", "-vf", SIGNATURE_FIT, "-threads", "1", "-y", `${path}.poster.png`], 60000, null)
+  files.chmod(poster, 384) catch {}
+  return poster
+}
+
+function nativeDefaults(recipe: string): string[] | null {
+  switch (recipe) {
+    case "sd1-checkpoint", "sd2-512-checkpoint", "sd2-768-checkpoint": return ["7.5", "euler_a", "discrete"]
+    case "sdxl-checkpoint": return ["5", "euler_a", "discrete"]
+    case "sd3-medium": return ["7", "euler", "discrete"]
+    case "sd35-large": return ["3.5", "euler", "discrete"]
+    case "sd35-medium": return ["4.5", "euler", "discrete"]
+    case "z-image-turbo": return ["1", "euler", "discrete"]
+    case "flux2-klein-4b": return ["1", "euler", "flux2"]
+    case "qwen-image-21", "qwen-image-21-turbo": return ["1", "euler", "flux"]
+  }
+  return null
+}
+
+function numberLiteral(literal: string): json.Value {
+  const whole = parseInt(literal, 10)
+  return whole != null && `${whole}` == literal ? whole : { kind: "decimal", literal }
+}
+
+function resolveSampling(input: json.Value, model: mediaCatalogue.MediaModel, data: mediaCatalogue.MediaCatalogue): Sampling {
+  const id = model.recipe ?? model.id
+  const family = at(data.recipes.find(recipe => recipe.id == id)?.row, "defaults")
+  const native = data.runtime.tag == NATIVE_TAG ? nativeDefaults(id) : null
+  const familyCfg = at(family, "cfg_scale")
+  let cfg: json.Value = at(input, "cfg") ?? at(model.row, "cfg")
+  if (cfg == null) {
+    cfg = familyCfg != null && (familyCfg.kind == "int" || familyCfg.kind == "decimal") ? familyCfg : native == null ? null : numberLiteral(native[0])
+  }
+  const sampler = text(input, "sampler") ?? text(family, "sampling_method") ?? (native == null ? null : native[1])
+  const automatic = sampler == "lcm" || sampler == "tcd" ? "lcm" : sampler == "ddim_trailing" ? "simple" : native == null ? null : native[2]
+  const schedulerName = text(input, "scheduler") ?? text(family, "scheduler") ?? automatic
+  const scheduler = schedulerName == "normal" ? "discrete" : schedulerName
+  let sigmas: json.Value = null
+  if (has(input, "scheduler")) {
+    sigmas = { kind: "list", list: [] }
+  } else {
+    const own = at(model.row, "sigmas")
+    const custom = at(family, "custom_sigmas")
+    sigmas = own != null && !(own.kind == "bool" && !own.bool) ? own : custom != null && custom.kind == "list" ? custom : null
+  }
+  const steps = intAt(input, "steps") ?? model.steps
+  let params: Map<string, json.Value> = new Map()
+  params.set("sample_steps", steps)
+  if (sampler != null) {
+    params.set("sample_method", sampler)
+  }
+  if (scheduler != null) {
+    params.set("scheduler", scheduler)
+  }
+  if (cfg != null) {
+    let guidance: Map<string, json.Value> = new Map()
+    guidance.set("txt_cfg", cfg)
+    params.set("guidance", map(guidance))
+  }
+  if (sigmas != null) {
+    params.set("custom_sigmas", sigmas)
+  }
+  return { cfg, sampler, scheduler, sigmas, steps, params: map(params) }
+}
+
+function samplingDetails(info: json.Value): Map<string, json.Value> {
+  const params = at(info, "sample_params")
+  let out: Map<string, json.Value> = new Map()
+  out.set("sampler", textValue(text(params, "sample_method")))
+  out.set("scheduler", textValue(text(params, "scheduler")))
+  return out
+}
+
+function readImageInput(path: string, cwd: string | null, mask: bool): ImageInput uses files, shell fails mediaSettings.MediaFailed {
+  if (mask && paths.extname(filesPath.style(), path).toLowerCase() != ".png") {
+    fail failed(prompts.MEDIA_MASK_PNG)
+  }
+  const file = mediaStorage.referenceFile(path, cwd)
+  const size = mediaPng.imageSize(file.bytes, file.mime)
+  return { path: file.path, width: size.width, height: size.height, data: `data:${file.mime};base64,${mediaBytes.base64Of(file.bytes)}` }
+}
+
+function controlModel(model: mediaCatalogue.MediaModel, kind: string, data: mediaCatalogue.MediaCatalogue): mediaCatalogue.MediaModel fails mediaSettings.MediaFailed {
+  const recipe = mediaStorage.modelFamily(model, data)?.checkpoint?.recipe ?? model.recipe ?? model.id
+  const family = recipe.startsWith("sd1-") ? "sd1" : recipe.startsWith("sdxl-") || recipe == "sdxl" ? "sdxl" : ""
+  if (family == "" || model.control != null) {
+    fail failed(prompts.MEDIA_CONTROL_IMAGE_MODEL)
+  }
+  const row = data.models.find(each => each.control != null && each.control?.family == family && each.control?.kind == kind)
+  if (row == null) {
+    fail failed(prompts.mediaNoControlRow(family, kind))
+  }
+  return row
+}
+
+function prepareControl(where: string, model: mediaCatalogue.MediaModel, input: json.Value, cwd: string | null, data: mediaCatalogue.MediaCatalogue): Control uses files, shell fails mediaSettings.MediaFailed {
+  const kind = text(input, "kind") ?? ""
+  const row = controlModel(model, kind, data)
+  const path = row.checkpoint != null ? mediaStorage.checkpointPath(row) : row.slots.get("control_net") ?? ""
+  const expected = row.checkpoint?.bytes ?? data.files.find(file => file.path == path)?.bytes ?? -1
+  const found = catch files.stat(joined(joined(where, "models"), path))
+  if (!found.ok || found.value.kind != "file" || found.value.size != expected) {
+    fail failed(prompts.mediaMissingControl(row.id))
+  }
+  let image = mediaStorage.referenceImage(text(input, "image") ?? "", cwd)
+  if (kind == "canny" && !image.startsWith("data:image/png;")) {
+    fail failed(prompts.MEDIA_CANNY_PNG)
+  }
+  if (image.startsWith("data:image/png;")) {
+    const bytes = mediaBytes.bytesOfBase64(image.slice(image.indexOf(",") + 1)) ?? ""
+    image = `data:image/png;base64,${mediaBytes.base64Of(kind == "canny" ? mediaPng.cannyPng(bytes) : mediaPng.rgbPng(bytes))}`
+  }
+  let details: Map<string, json.Value> = new Map()
+  details.set("model", row.id)
+  details.set("kind", kind)
+  details.set("strength", at(input, "strength") ?? decimal(0.9))
+  details.set("preprocessing", kind == "canny" ? prompts.MEDIA_CANNY_WORDS : prompts.MEDIA_PREPARED_WORDS)
+  return { row, image, details: map(details) }
+}
+
+function readPalette(value: json.Value, cwd: string | null): int[][] uses files, shell fails mediaSettings.MediaFailed {
+  if (value == null || value.kind != "string") {
+    return []
+  }
+  const style = filesPath.style()
+  if (!paths.isAbsolute(style, value.string) && cwd == null) {
+    fail failed(prompts.MEDIA_PALETTE_PATH)
+  }
+  const path = paths.join(style, cwd ?? filesCwd.getOriginalCwd(), value.string)
+  const info = files.stat(path) catch {
+    NotFound => fail failed(prompts.mediaNoSuchFile("stat", path))
+    e => fail failed(prompts.mediaDenied("stat", path))
+  }
+  if (info.kind != "file" || info.size > 1048576) {
+    fail failed(prompts.MEDIA_PALETTE_SIZE)
+  }
+  const body = files.read(path) catch {
+    e => fail failed(prompts.mediaDenied("open", path))
+  }
+  return mediaPng.parsePalette(body, paths.extname(style, path).toLowerCase())
+}
+
+function prepareUpscale(where: string, factor: int, id: string | null, width: int, height: int, data: mediaCatalogue.MediaCatalogue): Upscale | null uses files fails mediaSettings.MediaFailed {
+  if (factor < 1) {
+    fail failed(prompts.MEDIA_UPSCALE_WHOLE)
+  }
+  if (factor == 1) {
+    if (id != null && id != "") {
+      fail failed(prompts.MEDIA_UPSCALER_FACTOR)
+    }
+    return null
+  }
+  if (width * factor > 8192 || height * factor > 8192) {
+    fail failed(prompts.MEDIA_UPSCALE_LIMIT)
+  }
+  let candidates: Candidate[] = []
+  for (const row of data.models) {
+    if (row.upscaler == null || (id != null && id != "" && row.id != id)) {
+      continue
+    }
+    let value = 1
+    let repeats = 0
+    while (value < factor && repeats < 4) {
+      value = value * (row.upscaler?.scale ?? 2)
+      repeats += 1
+    }
+    if (value >= factor && width * value <= 8192 && height * value <= 8192) {
+      candidates.push({ row, repeats, value })
+    }
+  }
+  candidates.sort((a, b) => a.repeats != b.repeats ? a.repeats - b.repeats : a.value - b.value)
+  if (candidates.length == 0) {
+    fail failed(prompts.mediaNoUpscaler(factor, id != null && id != "" ? ` and model ${id}` : ""))
+  }
+  for (const candidate of candidates) {
+    const path = candidate.row.slots.get("upscale_model") ?? ""
+    const file = data.files.find(each => each.path == path)
+    if (file != null && file.sha256 != null && mediaWeights.valid(joined(joined(where, "models"), path), file.bytes, file.sha256 ?? "")) {
+      const name = paths.basename(filesPath.style(), path)
+      return { model: candidate.row.id, name: name.slice(0, name.length - paths.extname(filesPath.style(), name).length), repeats: candidate.repeats, factor, nativeFactor: candidate.value }
+    }
+  }
+  fail failed(prompts.mediaPullUpscaler(candidates[0].row.id))
+}
+
+function applyPromptSuffix(prompt: string, suffix: string | null): Suffixed {
+  if (suffix == null || suffix == "") {
+    return { prompt, added: false }
+  }
+  const words = regex.replace(LEADING_PUNCTUATION, regex.replace(SPACES, suffix.trim().toLowerCase(), " "), "")
+  const current = regex.replace(TRAILING_PUNCTUATION, regex.replace(SPACES, prompt.trimEnd().toLowerCase(), " "), "")
+  if (words != "" && current.endsWith(words)) {
+    return { prompt, added: false }
+  }
+  return { prompt: `${regex.replace(TRAILING_PUNCTUATION, prompt.trimEnd(), "")}${suffix}`, added: true }
+}
+
+function project(input: json.Value, cwd: string): string | null uses files fails mediaSettings.MediaFailed {
+  return mediaStorage.projectDirectory(text(input, "cwd"), cwd)
+}
+
+function resolvedPath(base: string | null, path: string): string uses files {
+  const lower = path.toLowerCase()
+  return base != null && !lower.startsWith("http:") && !lower.startsWith("https:") ? paths.join(filesPath.style(), base, path) : path
+}
+
+function withPath(row: json.Value, path: string): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  if (row != null && row.kind == "map") {
+    for (const [key, value] of row.map) {
+      out.set(key, value)
+    }
+  }
+  out.set("path", path)
+  return map(out)
+}
+
+function settled(where: string, given: json.Value, kind: string, cwd: string): Settled uses files, shell, random fails mediaSettings.MediaFailed {
+  const data = mediaStorage.loadCatalog(where)
+  const config = mediaConfig.readMediaConfig(where)
+  const base = project(given, cwd)
+  const prompt = text(given, "prompt")
+  if (kind == "image" && (prompt == null || prompt == "")) {
+    fail failed(prompts.MEDIA_GIVE_PROMPT)
+  }
+  const modelId = text(given, "model") ?? (kind == "image" ? config.imageModel : config.videoModel)
+  const model = data.models.find(row => row.id == modelId && row.kind == kind && row.control == null && row.upscaler == null)
+  if (model == null) {
+    fail failed(prompts.MEDIA_UNKNOWN_MODEL)
+  }
+  if (!mediaStorage.modelSupported(model, data)) {
+    fail failed(mediaStorage.unsupportedWords(model, data))
+  }
+  if (kind == "image" && !has(given, "reference_image") && (has(given, "strength") || has(given, "mask"))) {
+    fail failed(prompts.MEDIA_STRENGTH_MASK)
+  }
+  const sigmas = at(model.row, "sigmas")
+  if (sigmas != null && sigmas.kind == "list" && !has(given, "scheduler") && has(given, "steps") && intAt(given, "steps") != sigmas.list.length - 1) {
+    fail failed(prompts.MEDIA_TURBO_STEPS)
+  }
+  const fps = kind == "video" ? intAt(given, "fps") ?? model.fps ?? 24 : 0
+  const minimax = (model.recipe ?? model.id) == "minimax-h3-fl2va"
+  const width = intAt(given, "width") ?? model.width ?? (kind == "image" ? 1024 : minimax ? 864 : 1280)
+  const height = intAt(given, "height") ?? model.height ?? (kind == "image" ? 1024 : minimax ? 480 : 704)
+  mediaStorage.validateSize(model, width, height)
+  const factor = kind == "image" ? intAt(given, "downsize") ?? model.downsize ?? 1 : 1
+  if (factor > 1 && (width < factor || height < factor)) {
+    fail failed(prompts.mediaDownsizeNoPixels(factor, width, height))
+  }
+  const upscale = kind == "image" ? prepareUpscale(where, intAt(given, "upscale") ?? 1, text(given, "upscaler"), width / factor, height / factor, data) : null
+  const frames = kind == "video" ? mediaStorage.videoFrames(model, intAt(given, "frames"), numberOf(at(given, "seconds")), fps) : 0
+  if (kind == "video") {
+    checkVideoPreview()
+  }
+  const givenSeed = intAt(given, "seed")
+  const seed = givenSeed == null || givenSeed == -1 ? (((random.bytes(4)[0] << 24) | (random.bytes(1)[0] << 16) | (random.bytes(1)[0] << 8) | random.bytes(1)[0]) & 2147483647) % 2147483647 : givenSeed
+  const sampling = resolveSampling(given, model, data)
+  return { data, config, base, prompt, model, width, height, factor, upscale, frames, fps, seed, sampling }
+}
+
+function dryRequest(given: json.Value, s: Settled): json.Value {
+  let request: Map<string, json.Value> = new Map()
+  if (given != null && given.kind == "map") {
+    for (const [key, value] of given.map) {
+      if (value != null && !REQUEST_KEYS.includes(key)) {
+        request.set(key, value)
+      }
+    }
+  }
+  request.set("model", s.model.id)
+  request.set("width", s.width)
+  request.set("height", s.height)
+  request.set("steps", intAt(given, "steps") ?? s.model.steps)
+  request.set("seed", s.seed)
+  let out: Map<string, json.Value> = new Map()
+  out.set("dry", true)
+  out.set("request", map(request))
+  return answer(map(out))
+}
+
+function planned(where: string, given: json.Value, kind: string, s: Settled, dir: string | null, pipelined: bool): Generation uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const model = s.model
+  const base = s.base
+  const ref = text(given, "reference_image") ?? text(given, "image")
+  const reference = kind == "image" && ref != null ? readImageInput(ref, base, false) : null
+  const maskPath = text(given, "mask")
+  const mask = kind == "image" && maskPath != null ? readImageInput(maskPath, base, true) : null
+  if (mask != null && reference != null && (mask.width != reference.width || mask.height != reference.height)) {
+    fail failed(prompts.mediaMaskSize(mask.width, mask.height, reference.width, reference.height))
+  }
+  const strength: json.Value = reference == null ? null : at(given, "strength") ?? decimal(0.75)
+  const initImage = reference != null ? reference.data : ref != null ? mediaStorage.referenceImage(ref, base) : ""
+  const loraInputs = wirecore.list(given, "loras")
+  const loras = kind == "image" && loraInputs.length > 0 ? mediaWeights.prepareLoras(where, loraInputs.map(lora => withPath(lora, resolvedPath(base, text(lora, "path") ?? ""))), model) : []
+  const embeddingInputs = wirecore.list(given, "embeddings")
+  const embeddingSet = kind == "image" && embeddingInputs.length > 0 ? mediaWeights.prepareEmbeddings(where, embeddingInputs.map(item => withPath(item, resolvedPath(base, text(item, "path") ?? ""))), model, false) : null
+  const promptText = s.prompt ?? ""
+  const embedded = embeddingSet != null ? mediaWeights.embeddingPrompt(promptText, text(given, "negative_prompt") ?? "", embeddingSet.embeddings) : promptText
+  const suffixed = kind == "image" ? applyPromptSuffix(embedded, text(model.row, "promptSuffix")) : { prompt: promptText, added: false }
+  const controlInput = at(given, "control")
+  const control = controlInput != null ? prepareControl(where, model, controlInput, base, s.data) : null
+  const paletteValue = at(given, "palette")
+  const palette = readPalette(paletteValue, base)
+  const paletteCount = intAt(given, "palette") ?? 0
+  const count = kind == "image" ? intAt(given, "count") ?? 1 : 1
+  const columns = intAt(at(given, "sheet"), "columns")
+  if (columns != null && columns > count) {
+    fail failed(prompts.MEDIA_SHEET_COLUMNS)
+  }
+  return { root: where, kind, given, model, data: s.data, config: s.config, width: s.width, height: s.height, factor: s.factor, upscale: s.upscale, frames: s.frames, fps: s.fps, seed: s.seed, sampling: s.sampling, reference, mask, strength, initImage, loras, embeddingSet, suffixed, control, palette, paletteCount, paletteGiven: paletteValue != null, count, columns, dir: dir ?? mediaStorage.outputDirectory(base, s.config.outputs), outputId: uuid.randomUUID(), pipelined }
+}
+
+function pipelineGeneration(where: string, given: json.Value, project: string, dir: string, jobId: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const s = settled(where, given, "image", project)
+  return generated(planned(where, given, "image", s, dir, true), jobId)
+}
+
+function runGeneration(where: string, given: json.Value, kind: string, cwd: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const s = settled(where, given, kind, cwd)
+  if (kind == "image" && flagAt(given, "dry")) {
+    return dryRequest(given, s)
+  }
+  const plan = planned(where, given, kind, s, null, false)
+  const plannedPath = joined(plan.dir, `${plan.model.id}-${plan.outputId}.${kind == "image" ? "png" : "webm"}`)
+  function work(jobId: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+    return generated(plan, jobId)
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("model", plan.model.id)
+  fields.set("kind", kind)
+  fields.set("outputPath", plannedPath)
+  const submitted = mediaJobs.submit(where, fields, work)
+  if (flagAt(given, "wait")) {
+    return jobResult(mediaJobs.result(where, text(submitted, "jobId") ?? "", 86400.0))
+  }
+  return answer(submitted)
+}
+
+type Generation = {
+  root: string,
+  kind: string,
+  given: json.Value,
+  model: mediaCatalogue.MediaModel,
+  data: mediaCatalogue.MediaCatalogue,
+  config: mediaConfig.MediaConfig,
+  width: int,
+  height: int,
+  factor: int,
+  upscale: Upscale | null,
+  frames: int,
+  fps: int,
+  seed: int,
+  sampling: Sampling,
+  reference: ImageInput | null,
+  mask: ImageInput | null,
+  strength: json.Value,
+  initImage: string,
+  loras: mediaWeights.Lora[],
+  embeddingSet: mediaWeights.EmbeddingSet | null,
+  suffixed: Suffixed,
+  control: Control | null,
+  palette: int[][],
+  paletteCount: int,
+  paletteGiven: bool,
+  count: int,
+  columns: int | null,
+  dir: string,
+  outputId: string,
+  pipelined: bool,
+}
+
+type Peaks = { physical: int, resident: int, lifetime: int }
+
+function sampled(kind: string, mut peaks: Peaks) uses files, shell, clock {
+  const memory = mediaRuntime.processMemory(mediaRuntime.stateOf(kind).pid)
+  if (memory != null) {
+    peaks.physical = math.max(peaks.physical, memory.physicalBytes ?? 0)
+    peaks.resident = math.max(peaks.resident, memory.residentBytes)
+    peaks.lifetime = math.max(peaks.lifetime, memory.lifetimePeakPhysicalBytes ?? 0)
+  }
+}
+
+function orNull(n: int): json.Value {
+  if (n == 0) {
+    return null
+  }
+  return n
+}
+
+function peaksJson(peaks: Peaks): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("peakSampledPhysicalBytes", orNull(peaks.physical))
+  out.set("peakSampledResidentBytes", orNull(peaks.resident))
+  out.set("runtimeLifetimePeakPhysicalBytes", orNull(peaks.lifetime))
+  out.set("sampleIntervalMs", 250)
+  return map(out)
+}
+
+function engineModel(plan: Generation): json.Value uses files {
+  let out: Map<string, json.Value> = new Map()
+  if (plan.model.row != null && plan.model.row.kind == "map") {
+    for (const [key, value] of plan.model.row.map) {
+      out.set(key, value)
+    }
+  }
+  if (plan.embeddingSet != null) {
+    out.set("embeddingSet", plan.embeddingSet.key)
+  }
+  const vae = text(plan.given, "vae_backend")
+  if (vae != null) {
+    out.set("backend", `vae=${vae == "metal" ? "MTL0" : "cpu"}`)
+  }
+  return map(out)
+}
+
+function generated(plan: Generation, jobId: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const timeoutSeconds = mediaRuntime.jobTimeoutSeconds(plan.model, intAt(plan.given, "timeout_seconds"), plan.config.deadlines) * plan.count
+  const d: mediaRuntime.Deadline = { job: jobId, until: clock.now() + timeoutSeconds * 1000 }
+  const lease = mediaRuntime.enter(plan.root, plan.kind, d)
+  const outcome = catch rendered(plan, jobId, d, timeoutSeconds)
+  mediaRuntime.leave(plan.root, plan.kind, lease)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function rendered(plan: Generation, jobId: string, d: mediaRuntime.Deadline, timeoutSeconds: int): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  let running: Map<string, json.Value> = new Map()
+  running.set("status", "running")
+  running.set("stage", "loading")
+  mediaJobs.update(plan.root, jobId, running, [])
+  mediaRuntime.beginProgress(plan.kind)
+  const started = clock.ticks()
+  let peaks: Peaks = { physical: 0, resident: 0, lifetime: 0 }
+  let state = mediaRuntime.stateOf(plan.kind)
+  state.jobId = ""
+  mediaRuntime.keepState(plan.kind, state)
+  const outcome = catch renderedImages(plan, jobId, d, timeoutSeconds, started, peaks)
+  if (outcome.ok) {
+    return outcome.value
+  }
+  sampled(plan.kind, peaks)
+  const engineJob = mediaRuntime.stateOf(plan.kind).jobId
+  if (engineJob != "") {
+    const elapsed: float = clock.ticks() - started
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("status", mediaRuntime.aborted(d) ? "cancelled" : "failed")
+    fields.set("error", `Error: ${outcome.failure.message}`)
+    fields.set("wallSeconds", decimal(elapsed / 1000000000.0))
+    fields.set("timings", mediaRuntime.timingsJson(mediaRuntime.stateOf(plan.kind).progress.timings))
+    fields.set("memory", peaksJson(peaks))
+    mediaRuntime.recordJob(plan.root, plan.kind, engineJob, fields) catch {}
+  }
+  fail outcome.failure
+}
+
+function renderedImages(plan: Generation, jobId: string, d: mediaRuntime.Deadline, timeoutSeconds: int, started: int, mut peaks: Peaks): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const kind = plan.kind
+  const model = plan.model
+  mediaRuntime.load(plan.root, kind, model, engineModel(plan), plan.data, plan.config, plan.control?.row, d)
+  if (plan.loras.length > 0) {
+    mediaRuntime.request(kind, "models/refresh", map(new Map()), 30000)
+  }
+  mediaRuntime.beginProgress(kind)
+  sampled(kind, peaks)
+  const loaded = mediaConfig.engineRecord(plan.root, kind)
+  let tiling: Map<string, json.Value> = new Map()
+  const tilingGiven = at(plan.given, "vae_tiling")
+  const modelTiling = at(model.row, "vaeTiling")
+  tiling.set("enabled", tilingGiven != null && tilingGiven.kind == "bool" ? tilingGiven : modelTiling != null && modelTiling.kind == "bool" ? modelTiling : true)
+  const temporal = at(model.row, "temporalTiling")
+  tiling.set("temporal_tiling", kind == "video" && !(temporal != null && temporal.kind == "bool" && !temporal.bool))
+  const tile = intAt(plan.given, "vae_tile_size")
+  if (tile != null) {
+    tiling.set("tile_size_w", tile)
+    tiling.set("tile_size_h", tile)
+  }
+  if (kind == "video") {
+    tiling.set("extra_tiling_args", `temporal_tile_frames=4,temporal_decode_frames=${intAt(plan.given, "temporal_decode_frames") ?? intAt(model.row, "temporalDecodeFrames") ?? 1}`)
+  }
+  let body: Map<string, json.Value> = new Map()
+  body.set("prompt", plan.suffixed.prompt)
+  body.set("negative_prompt", text(plan.given, "negative_prompt") ?? "")
+  body.set("width", plan.width)
+  body.set("height", plan.height)
+  body.set("seed", plan.seed)
+  body.set("sample_params", plan.sampling.params)
+  body.set("vae_tiling_params", map(tiling))
+  body.set("preview", "none")
+  body.set("embed_image_metadata", true)
+  let extension = "png"
+  if (kind == "image") {
+    let loraRows: json.Value[] = []
+    for (const lora of plan.loras) {
+      let row: Map<string, json.Value> = new Map()
+      row.set("path", lora.enginePath)
+      row.set("multiplier", decimal(lora.weight))
+      row.set("is_high_noise", false)
+      loraRows.push(map(row))
+    }
+    body.set("lora", { kind: "list", list: loraRows })
+    body.set("batch_count", 1)
+    body.set("output_format", "png")
+    const clipSkip = at(plan.given, "clip_skip")
+    if (clipSkip != null) {
+      body.set("clip_skip", clipSkip)
+    }
+    if (plan.control != null) {
+      body.set("control_image", plan.control.image)
+      body.set("control_strength", at(plan.control.details, "strength"))
+    }
+    if (plan.reference != null) {
+      body.set("init_image", plan.reference.data)
+      body.set("strength", plan.strength)
+      let preprocess: json.Value[] = ["target=init,mode=crop-resize,filter=nearest"]
+      if (plan.mask != null) {
+        preprocess.push("target=mask,filter=nearest-exact")
+        body.set("mask_image", plan.mask.data)
+      }
+      body.set("image_preprocess", { kind: "list", list: preprocess })
+      const declared = at(model.row, "referenceImages")
+      const recipe = model.recipe ?? model.id
+      const conditioned = declared != null && declared.kind == "bool" ? declared.bool : recipe == "flux2-klein-4b" || recipe == "qwen-image-21" || recipe == "qwen-image-21-turbo"
+      if (conditioned) {
+        body.set("ref_images", { kind: "list", list: [plan.reference.data] })
+      }
+    }
+  } else {
+    body.set("video_frames", plan.frames)
+    body.set("fps", plan.fps)
+    const capabilities = mediaRuntime.request(kind, "capabilities", null, 30000)
+    const formats = wirecore.list(at(at(capabilities, "output_formats_by_mode"), "vid_gen"), "")
+    const listedFormats = at(at(capabilities, "output_formats_by_mode"), "vid_gen")
+    extension = listedFormats != null && listedFormats.kind == "list" && listedFormats.list.some(each => each != null && each.kind == "string" && each.string == "webm") ? "webm" : "avi"
+    body.set("output_format", extension)
+    if (formats.length == 0 && plan.initImage != "") {
+      body.set("init_image", plan.initImage)
+    } else if (plan.initImage != "") {
+      body.set("init_image", plan.initImage)
+    }
+  }
+  let images: json.Value[] = []
+  let lastResult: json.Value = null
+  let firstSource = ""
+  for (let index = 0; index < plan.count; index += 1) {
+    mediaRuntime.checkAborted(d)
+    body.set("seed", plan.seed + index)
+    const frameId = plan.count == 1 ? plan.outputId : `${plan.outputId}-${index + 1}`
+    const outputPath = joined(plan.dir, `${model.id}-${frameId}.${extension}`)
+    let pathField: Map<string, json.Value> = new Map()
+    pathField.set("outputPath", outputPath)
+    mediaJobs.update(plan.root, jobId, pathField, [])
+    let metadata: Map<string, json.Value> = new Map()
+    metadata.set("model", model.id)
+    metadata.set("outputPath", outputPath)
+    metadata.set("width", plan.width)
+    metadata.set("height", plan.height)
+    if (kind == "video") {
+      metadata.set("frames", plan.frames)
+      metadata.set("fps", plan.fps)
+    }
+    metadata.set("steps", intAt(plan.given, "steps") ?? model.steps)
+    metadata.set("seed", plan.seed + index)
+    metadata.set("timeoutSeconds", timeoutSeconds)
+    metadata.set("vaeTiling", map(tiling))
+    const backend = mediaRuntime.engineBackend(model.row) ?? ""
+    metadata.set("vaeBackend", text(plan.given, "vae_backend") ?? (backend.includes("vae=cpu") ? "cpu" : files.system() == "macos" ? "metal" : "default"))
+    function progress(_n: int, message: string) uses files, shell, clock, random, screen fails mediaSettings.MediaFailed {
+      const current = mediaRuntime.stateOf(kind).progress.current
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("stage", current.stage)
+      let shown: Map<string, json.Value> = new Map()
+      shown.set("stage", current.stage)
+      if (current.step != null) {
+        shown.set("current", current.step ?? 0)
+      }
+      if (current.total != null) {
+        shown.set("total", current.total ?? 0)
+      }
+      fields.set("progress", map(shown))
+      mediaJobs.update(plan.root, jobId, fields, [])
+      sampled(kind, peaks)
+      if (message == "") {
+        return
+      }
+    }
+    const result = mediaRuntime.generate(plan.root, kind, kind == "image" ? "img_gen" : "vid_gen", map(body), d, progress, metadata)
+    lastResult = result
+    const engineJob = text(result, "jobId") ?? ""
+    const encoded = kind == "image" ? text(wirecore.list(result, "images")[0] ?? null, "b64_json") : text(result, "b64_json")
+    if (encoded == null || encoded == "") {
+      fail failed(prompts.MEDIA_NO_BYTES)
+    }
+    const format = kind == "image" ? "png" : text(result, "output_format") ?? ""
+    if ((format != "png" && format != "webm" && format != "avi" && format != "webp") || format != extension) {
+      fail failed(prompts.MEDIA_UNEXPECTED_FORMAT)
+    }
+    const renderedBytes = mediaBytes.bytesOfBase64(encoded) ?? ""
+    const sourcePath = plan.factor > 1 ? mediaStorage.saveOutput(plan.dir, model.id, renderedBytes, "source.png", frameId) : ""
+    let saved = plan.factor > 1 ? mediaPng.downsizePng(renderedBytes, plan.factor) : renderedBytes
+    if (plan.paletteGiven) {
+      saved = mediaPng.quantisePng(saved, plan.paletteCount, plan.palette)
+    }
+    if (plan.upscale != null) {
+      saved = upscaled(kind, saved, plan.upscale, timeoutSeconds * 1000)
+    }
+    const path = mediaStorage.saveOutput(plan.dir, model.id, saved, format, frameId)
+    let saving: Map<string, json.Value> = new Map()
+    saving.set("stage", "saving")
+    mediaJobs.update(plan.root, jobId, saving, ["progress"])
+    let image: Map<string, json.Value> = new Map()
+    image.set("path", path)
+    image.set("seed", plan.seed + index)
+    image.set("engineJobId", engineJob)
+    if (sourcePath != "") {
+      image.set("sourcePath", sourcePath)
+      if (index == 0) {
+        firstSource = sourcePath
+      }
+    }
+    image.set("timings", at(result, "timings"))
+    image.set("generationInfo", kind == "image" ? at(wirecore.list(result, "images")[0] ?? null, "generation_info") : at(result, "generation_info"))
+    images.push(map(image))
+    let completed: Map<string, json.Value> = new Map()
+    completed.set("status", "completed")
+    for (const [key, value] of image) {
+      completed.set(key, value)
+    }
+    mediaRuntime.recordJob(plan.root, kind, engineJob, completed)
+    if (plan.count > 1 && !plan.pipelined) {
+      let partial: Map<string, json.Value> = new Map()
+      partial.set("images", { kind: "list", list: images })
+      partial.set("seeds", { kind: "list", list: images.map(each => at(each, "seed")) })
+      partial.set("count", plan.count)
+      let resultField: Map<string, json.Value> = new Map()
+      resultField.set("result", map(partial))
+      mediaJobs.update(plan.root, jobId, resultField, [])
+    }
+  }
+  const first = images[0]
+  let path = text(first, "path") ?? ""
+  if (plan.columns != null) {
+    let frames: string[] = []
+    for (const image of images) {
+      const framePath = text(image, "path") ?? ""
+      const bytes = files.read(framePath) catch {
+        e => fail failed(prompts.mediaNoSuchFile("open", framePath))
+      }
+      frames.push(bytes)
+    }
+    path = mediaStorage.saveOutput(plan.dir, model.id, mediaPng.sheetPng(frames, plan.columns ?? 1, images.map(image => intAt(image, "seed") ?? 0)), "sheet.png", plan.outputId)
+  }
+  const previewPath = previewFile(path, kind)
+  let finalPath: Map<string, json.Value> = new Map()
+  finalPath.set("outputPath", path)
+  mediaJobs.update(plan.root, jobId, finalPath, [])
+  sampled(kind, peaks)
+  const scale = plan.upscale?.factor ?? 1
+  const frameWidth = plan.width / plan.factor * scale
+  const frameHeight = plan.height / plan.factor * scale
+  const elapsed: float = clock.ticks() - started
+  let out: Map<string, json.Value> = new Map()
+  out.set("path", path)
+  out.set("previewPath", previewPath)
+  out.set("jobId", jobId)
+  out.set("seed", plan.seed)
+  out.set("model", model.id)
+  out.set("width", frameWidth * (plan.columns ?? 1))
+  out.set("height", frameHeight * (plan.columns != null ? (plan.count + (plan.columns ?? 1) - 1) / (plan.columns ?? 1) : 1))
+  out.set("steps", intAt(plan.given, "steps") ?? model.steps)
+  if (kind == "image") {
+    for (const [key, value] of samplingDetails(at(first, "generationInfo"))) {
+      out.set(key, value)
+    }
+  }
+  if (has(plan.given, "cfg")) {
+    out.set("cfg", at(plan.given, "cfg"))
+  }
+  if (has(plan.given, "clip_skip")) {
+    out.set("clip_skip", at(plan.given, "clip_skip"))
+  }
+  out.set("prompt", plan.suffixed.prompt)
+  if (plan.suffixed.added) {
+    out.set("promptSuffix", at(model.row, "promptSuffix"))
+  }
+  if (firstSource != "") {
+    let source: Map<string, json.Value> = new Map()
+    source.set("path", firstSource)
+    source.set("width", plan.width)
+    source.set("height", plan.height)
+    out.set("downsize", plan.factor)
+    out.set("source", map(source))
+  }
+  if (plan.reference != null) {
+    out.set("reference_image", plan.reference.path)
+    out.set("strength", plan.strength)
+    if (plan.mask != null) {
+      out.set("mask", plan.mask.path)
+    }
+    if (plan.reference.width != plan.width || plan.reference.height != plan.height) {
+      let resize: Map<string, json.Value> = new Map()
+      resize.set("width", plan.width)
+      resize.set("height", plan.height)
+      resize.set("mode", "crop-resize")
+      resize.set("filter", "nearest")
+      out.set("reference_resize", map(resize))
+    }
+  }
+  if (plan.loras.length > 0) {
+    out.set("loras", { kind: "list", list: plan.loras.map(lora => loraJson(lora)) })
+  }
+  if (plan.embeddingSet != null) {
+    out.set("embeddings", { kind: "list", list: plan.embeddingSet.embeddings.map(embedding => embeddingJson(embedding)) })
+  }
+  if (plan.upscale != null) {
+    out.set("upscale", plan.upscale.factor)
+    out.set("upscaler", plan.upscale.model)
+  }
+  if (plan.control != null) {
+    out.set("control", plan.control.details)
+  }
+  if (plan.paletteGiven) {
+    out.set("palette", at(plan.given, "palette"))
+  }
+  if (plan.count > 1 || plan.columns != null) {
+    out.set("count", plan.count)
+    out.set("images", { kind: "list", list: images })
+    out.set("seeds", { kind: "list", list: images.map(each => at(each, "seed")) })
+  }
+  if (plan.columns != null) {
+    let sheet: Map<string, json.Value> = new Map()
+    sheet.set("columns", plan.columns ?? 1)
+    sheet.set("rows", (plan.count + (plan.columns ?? 1) - 1) / (plan.columns ?? 1))
+    sheet.set("frameWidth", frameWidth)
+    sheet.set("frameHeight", frameHeight)
+    out.set("sheet", map(sheet))
+  }
+  if (kind == "video") {
+    const frameCount = numberOf(at(lastResult, "frame_count")) ?? 0.0
+    const frameRate = numberOf(at(lastResult, "fps")) ?? 1.0
+    out.set("frames", at(lastResult, "frame_count"))
+    out.set("fps", at(lastResult, "fps"))
+    out.set("seconds", decimal(frameCount / frameRate))
+  }
+  out.set("wallSeconds", decimal(elapsed / 1000000000.0))
+  out.set("loadSeconds", at(loaded, "loadSeconds"))
+  if (plan.count == 1) {
+    out.set("engineJobId", at(first, "engineJobId"))
+    out.set("timings", at(first, "timings"))
+    out.set("generationInfo", at(first, "generationInfo"))
+  } else {
+    out.set("engineJobIds", { kind: "list", list: images.map(each => at(each, "engineJobId")) })
+  }
+  out.set("memory", peaksJson(peaks))
+  const result = map(out)
+  if (plan.count == 1) {
+    let completed: Map<string, json.Value> = new Map()
+    completed.set("status", "completed")
+    for (const [key, value] of out) {
+      completed.set(key, value)
+    }
+    mediaRuntime.recordJob(plan.root, kind, text(first, "engineJobId") ?? "", completed)
+  }
+  return result
+}
+
+function loraJson(lora: mediaWeights.Lora): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("path", lora.path)
+  out.set("name", lora.name)
+  out.set("family", lora.family)
+  out.set("weight", decimal(lora.weight))
+  out.set("sha256", lora.sha256)
+  return map(out)
+}
+
+function embeddingJson(embedding: mediaWeights.Embedding): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("path", embedding.path)
+  out.set("token", embedding.token)
+  out.set("family", embedding.family)
+  out.set("sha256", embedding.sha256)
+  return map(out)
+}
+
+function upscaled(kind: string, saved: string, upscale: Upscale, timeoutMs: int): string uses network, clock fails mediaSettings.MediaFailed {
+  let body: Map<string, json.Value> = new Map()
+  body.set("image", `data:image/png;base64,${mediaBytes.base64Of(saved)}`)
+  body.set("upscaler", upscale.name)
+  body.set("repeats", upscale.repeats)
+  body.set("output_format", "png")
+  const scaled = mediaRuntime.request(kind, "upscale", map(body), timeoutMs)
+  const scale = intAt(scaled, "scale") ?? 0
+  const repeats = intAt(scaled, "repeats") ?? 0
+  let reached = 1
+  for (let i = 0; i < repeats; i += 1) {
+    reached = reached * scale
+  }
+  const encoded = text(wirecore.list(scaled, "images")[0] ?? null, "b64_json")
+  if (text(scaled, "upscaler") != upscale.name || reached != upscale.nativeFactor || text(scaled, "output_format") != "png" || encoded == null) {
+    fail failed(prompts.MEDIA_UNEXPECTED_UPSCALE)
+  }
+  return mediaPng.finishUpscale(saved, mediaBytes.bytesOfBase64(encoded) ?? "", upscale.factor, upscale.nativeFactor)
+}
