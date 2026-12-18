@@ -1,0 +1,210 @@
+type InstructionListingRow = { path: string, tool: string, state: string, globs: string[] | null, named: string | null }
+
+type ImportLines = { project: string[], aside: string[] }
+
+function toolOf(entry: instructionContracts.InstructionSourceEntry | null): string | null {
+  if (entry == null) {
+    return null
+  }
+  const found = compositionOrder.otherToolFormats().find(convention => convention.id == entry.convention)
+  return found == null ? null : found.label
+}
+
+function toolPrefixOf(entry: instructionContracts.InstructionSourceEntry | null): string | null {
+  const tool = toolOf(entry)
+  return tool == null ? null : `${tool} \u{b7} `
+}
+
+function namedWords(by: string | null): string {
+  return by == null ? "" : ` \u{b7} named by ${by}`
+}
+
+function loadedStateOf(entry: instructionContracts.InstructionSourceEntry): string {
+  return `${entry.offered == null ? "" : " \u{b7} offered by its description"}${namedWords(entry.namedBy)}`
+}
+
+function listingRowWords(row: InstructionListingRow, shownPath: string, held: bool): string {
+  const globs = row.globs
+  const state = globs == null ? row.state : `${attachedText.instructionAttached(row.path) && held ? "loaded" : "loads"} with ${globs.join(", ")}${namedWords(row.named)}`
+  return [row.tool, shownPath, state].filter(part => part != "").join(" \u{b7} ")
+}
+
+function attachedRows(held: (path: string) => bool, listed: string[]): InstructionListingRow[] uses files {
+  const known = listed.map(path => discovery.normalizePathForComparison(path))
+  let rows: InstructionListingRow[] = []
+  for (const entry of attachedText.attachedInstructions()) {
+    if (known.includes(discovery.normalizePathForComparison(entry.path)) || !held(entry.path)) {
+      continue
+    }
+    const format = compositionOrder.otherToolFormats().find(each => each.id == entry.convention)
+    const tool = format != null ? format.label : entry.convention == null || entry.convention == nativeSource.NATIVE.id ? "Mercury-native" : "shared guide"
+    const globs = entry.globs
+    rows.push({ path: entry.path, tool, state: globs == null ? "loaded with its folder" : `loaded with ${globs.join(", ")}`, globs: null, named: null })
+  }
+  return rows
+}
+
+function sharedSourcesNote(entries: instructionContracts.InstructionBundleEntry[]): string | null {
+  const shared = entries.filter(entry => entry.family == "shared")
+  if (shared.length == 0) {
+    return null
+  }
+  const first = compositionOrder.AGENTS_MD.label
+  let counts: Map<string, int> = new Map()
+  for (const entry of shared) {
+    const label = compositionOrder.sharedFormatLabel(entry.convention) ?? first
+    counts.set(label, (counts.get(label) ?? 0) + 1)
+  }
+  const why = "no MERCURY.md in or above the working directory"
+  if (counts.size == 1 && counts.has(first)) {
+    return `${shared.length} ${first} source(s): ${why}`
+  }
+  return `${shared.length} source(s) from other tools (${counts.keys().map(label => `${label} ${counts.get(label) ?? 0}`).join(" \u{b7} ")}): ${why}`
+}
+
+function dormantWords(rule: instructionContracts.InstructionSourceEntry): string {
+  if (rule.dormant == "manual") {
+    return "not loaded: manual, @-mention it"
+  }
+  if (rule.dormant == "off") {
+    return "not loaded: its paths list is empty"
+  }
+  if (rule.dormant == "unreadable") {
+    return "not loaded: its header is not YAML"
+  }
+  return `not loaded: ${rule.why ?? "its scope is not one Mercury reads"}`
+}
+
+function chainOutward(start: string): string[] uses files {
+  const inward = adaptersIndex.chainOf(start)
+  let out: string[] = []
+  for (let i = inward.length - 1; i >= 0; i -= 1) {
+    out.push(inward[i])
+  }
+  return out
+}
+
+function slashed(from: string, to: string): string uses files {
+  return (paths.relative(fsOperations.style(), from, to) ?? to).split(nativeSource.sep()).join("/")
+}
+
+function nearerName(convention: instructionContracts.InstructionConvention, holder: string, sources: string[]): string uses files {
+  const standing = sources.find(source => fsOperations.exists(source))
+  const declared = nativeSource.projectRulesDirs(convention, holder)
+  return slashed(holder, standing ?? (declared.length > 0 ? declared[0] : holder))
+}
+
+function everyRuleOf(convention: instructionContracts.InstructionConvention, source: string): instructionContracts.InstructionSourceEntry[] uses files, shell {
+  let visited: Map<string, bool> = new Map()
+  let w = discovery.walk()
+  return discovery.processRulesDir({ convention, rulesDir: source, type: "Project", external: "no", conditionalRule: false, every: true }, visited, w)
+}
+
+function getInstructionListing(): InstructionListingRow[] uses files, shell {
+  if (checkoutInstructions.checkoutInstructionsHeld()) {
+    return []
+  }
+  const found = instructionFiles.getInstructionFiles()
+  const state = instructionFiles.getInstructionCompositionState()
+  if (state.resolution.resolved != "auto") {
+    return []
+  }
+  let loaded = found.map(file => discovery.normalizePathForComparison(file.path))
+  let rows: InstructionListingRow[] = []
+  function add(path: string, tool: string, words: string, globs: string[] | null, named: string | null) uses files {
+    const spelled = discovery.normalizePathForComparison(path)
+    if (!loaded.includes(spelled)) {
+      loaded.push(spelled)
+      rows.push({ path, tool, state: words, globs, named })
+    }
+  }
+  for (const rule of state.importedScoped) {
+    add(rule.path, toolOf(rule) ?? "", "", rule.globs ?? [], null)
+  }
+  for (const named of state.namedRules) {
+    const tool = named.convention.label == "" ? named.convention.id : named.convention.label
+    for (const rule of everyRuleOf(named.convention, named.rulesDir)) {
+      if (rule.dormant != null) {
+        add(rule.path, tool, `${dormantWords(rule)}${namedWords(named.by)}`, null, null)
+      } else if (rule.globs != null) {
+        add(rule.path, tool, "", rule.globs, named.by)
+      }
+    }
+  }
+  const system = fsOperations.style()
+  const start = paths.normalize(system, processState.getOriginalCwd())
+  const own = adaptersIndex.folderSources(start)
+  const decider = state.fallbackComposed ? null : adaptersIndex.decidingGuideOf(start)
+  const decided = (path: string): string => `not loaded: MERCURY.md decides; import it with @${slashed(paths.dirname(system, decider ?? start), path)}`
+  for (const dir of chainOutward(start)) {
+    for (const convention of compositionOrder.otherToolFormats()) {
+      const tool = convention.label == "" ? convention.id : convention.label
+      const nearer = convention.nearestOnly ? state.nearestHolders.get(convention.id) : null
+      if (decider != null) {
+        for (const path of [...adaptersIndex.guides(own, convention, dir), ...adaptersIndex.within(own, convention, dir, nativeSource.localDirFiles(convention, dir))]) {
+          if (adaptersIndex.isFile(path) && !nativeSource.isProjectInstructionExcluded(path, "Project")) {
+            add(path, tool, decided(path), null, null)
+          }
+        }
+      }
+      for (const source of adaptersIndex.rules(own, convention, dir)) {
+        for (const rule of everyRuleOf(convention, source)) {
+          if (decider != null) {
+            add(rule.path, tool, decided(rule.path), null, null)
+          } else if (nearer != null && nearer != dir) {
+            add(rule.path, tool, `not loaded: a nearer ${nearerName(convention, nearer, adaptersIndex.rules(own, convention, nearer))} is read`, null, null)
+          } else if (rule.dormant != null) {
+            add(rule.path, tool, dormantWords(rule), null, null)
+          } else if (rule.globs != null) {
+            add(rule.path, tool, "", rule.globs, null)
+          }
+        }
+      }
+    }
+  }
+  return rows
+}
+
+function otherToolsImportLines(): ImportLines uses files, shell {
+  let out: ImportLines = { project: [], aside: [] }
+  if (checkoutInstructions.checkoutInstructionsHeld()) {
+    return out
+  }
+  instructionFiles.getInstructionFiles()
+  const state = instructionFiles.getInstructionCompositionState()
+  if (state.resolution.resolved != "auto" || !state.fallbackComposed) {
+    return out
+  }
+  const start = paths.normalize(fsOperations.style(), processState.getOriginalCwd())
+  const own = adaptersIndex.folderSources(start)
+  for (const dir of chainOutward(start)) {
+    for (const convention of compositionOrder.conventionsForProfile("auto").filter(c => c.fallback)) {
+      if (convention.nearestOnly && state.nearestHolders.get(convention.id) != dir) {
+        continue
+      }
+      for (const path of [...adaptersIndex.guides(own, convention, dir), ...adaptersIndex.rules(own, convention, dir)]) {
+        if (fsOperations.exists(path) && !nativeSource.isProjectInstructionExcluded(path, "Project")) {
+          const line = `@${slashed(start, path)}`
+          if (dir == start) {
+            out.project.push(line)
+          } else {
+            out.aside.push(line)
+          }
+        }
+      }
+      for (const path of adaptersIndex.within(own, convention, dir, nativeSource.localDirFiles(convention, dir))) {
+        if (fsOperations.exists(path) && !nativeSource.isProjectInstructionExcluded(path, "Local")) {
+          out.aside.push(`@${slashed(start, path)}`)
+        }
+      }
+    }
+  }
+  for (const named of state.namedRules) {
+    for (const path of [...named.guides, named.rulesDir]) {
+      if (fsOperations.exists(path) && !nativeSource.isProjectInstructionExcluded(path, "User")) {
+        out.aside.push(`@${filesPath.toTildePath(path).split(nativeSource.sep()).join("/").split(" ").join("\\ ")}`)
+      }
+    }
+  }
+  return out
+}
