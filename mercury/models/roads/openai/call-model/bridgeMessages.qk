@@ -1,0 +1,54 @@
+let reconstructionNoted: Set<string> = new Set()
+let foreignRecordNoted: Set<string> = new Set()
+
+door function firstReconstruction(threadKey: string): bool {
+  if (reconstructionNoted.has(threadKey)) {
+    return false
+  }
+  reconstructionNoted.add(threadKey)
+  return true
+}
+
+door function firstForeignRecord(threadKey: string): bool {
+  if (foreignRecordNoted.has(threadKey)) {
+    return false
+  }
+  foreignRecordNoted.add(threadKey)
+  return true
+}
+
+function recorded(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "thinking" && part.binding.startsWith("responses/openai/"))
+}
+
+function bridgeNotes(history: dialog.Turn[], modelId: string, seat: string | null): string[] uses files, shell, clock, random, screen {
+  const target = modelId.trim().toLowerCase()
+  let foreign = 0
+  let models: string[] = []
+  let reconstructed = 0
+  for (const turn of history) {
+    if (turn.role != "assistant") {
+      continue
+    }
+    const served = (turn.model ?? "").trim()
+    const held = recorded(turn)
+    if (held && served.toLowerCase() != target) {
+      foreign += 1
+      const named = served == "" ? "an unnamed model" : served
+      if (!models.includes(named)) {
+        models.push(named)
+      }
+    }
+    if (served.toLowerCase().startsWith("gpt") && turn.stop != null && !held) {
+      reconstructed += 1
+    }
+  }
+  const threadKey = `${processState.getSessionId()}:${seat ?? "main"}`
+  if (reconstructed > 0 && firstReconstruction(threadKey)) {
+    debugLog.logForDebugging(`[openai] reconstructed continuation: ${reconstructed} earlier GPT turn(s) predate reasoning capture \u{2014} their content replays from the Mercury transcript (benign; new turns record full replay items).`, "info")
+  }
+  if (foreign > 0 && firstForeignRecord(threadKey)) {
+    return [`[openai] ${foreign} reasoning replay record(s) minted under ${models.join(", ")} stay off this ${modelId} request \u{2014} a replay is bound to the model that minted it; their content replays from the Mercury transcript.`]
+  }
+  return []
+}
