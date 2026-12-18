@@ -306,7 +306,7 @@ function splitFrameStands(): bool uses files, shell, screen {
 }
 
 function glyphsOf(b: Board, now: int): LiveGlyphs.Glyphs {
-  return { level: motionGovernor.idleMotionLevel(b.motion, "glyphs", true), reducedMotion: b.motion.reducedMotion, typing: false, now }
+  return { level: motionGovernor.idleMotionLevel(b.motion, "glyphs", true), reducedMotion: b.motion.reducedMotionSetting, typing: false, now }
 }
 
 function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: contracts.ConcourseRowV1[], paneRows: int, paneWidth: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock, random, screen {

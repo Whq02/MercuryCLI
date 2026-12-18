@@ -201,7 +201,7 @@ function shellCompleted(c: useComposerState.Composer, input: string, at: int, it
 }
 
 function breathing(c: useComposerState.Composer, facts: useComposerState.Facts): bool {
-  return c.mode == "prompt" && !facts.busy && c.input.text == "" && facts.motion != "off" && !facts.reducedMotion
+  return c.mode == "prompt" && !facts.busy && c.input.text == "" && facts.motion != "off" && !facts.motionState.reducedMotionSetting
 }
 
 function emptyPlainPrompt(c: useComposerState.Composer): bool {

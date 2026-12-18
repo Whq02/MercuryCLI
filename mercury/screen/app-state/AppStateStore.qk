@@ -118,7 +118,7 @@ function getDefaultAppState(): AppState {
     faultFacts: AssistantTextMessage.idleFacts(),
     recent: null,
     turnEndPing: "",
-    motion: { posture: "auto", glyphs: true, reducedMotion: false },
+    motion: { posture: "auto", glyphs: true, reducedMotion: false, reducedMotionSetting: false },
     strip: "",
     deck: false,
   }

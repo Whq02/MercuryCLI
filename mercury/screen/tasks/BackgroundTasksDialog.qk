@@ -88,7 +88,7 @@ function body(facts: useComposerState.Facts, geometry: settingsPopup.SettingsPop
   }
   const items = itemsOf(facts.seats)
   const detail = detailOf(model, items)
-  const g: LiveGlyphs.Glyphs = { level: facts.motion, reducedMotion: facts.reducedMotion, typing: false, now: facts.now }
+  const g: LiveGlyphs.Glyphs = { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }
   const shell = detail?.shell
   if (shell != null) {
     const found = ShellDetailDialog.ShellDetailDialog(useMercuryTokens.tokens(), shell, model.tail ?? ShellDetailDialog.freshTail(shell.outputFile), g, geometry.inner, geometry.rowBudget)

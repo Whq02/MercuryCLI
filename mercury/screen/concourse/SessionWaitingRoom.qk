@@ -135,7 +135,7 @@ function paint(mut r: Room, now: int) uses screen {
     termRows,
     caretOn: ((now / 530) % 2) == 0
   }
-  const drawn = ConcourseStrips.ConcourseComposer(composer, { level: motionGovernor.idleMotionLevel(r.motion, "glyphs", true), reducedMotion: r.motion.reducedMotion, typing: false, now }, r.system, t, useMercuryTokens.theme())
+  const drawn = ConcourseStrips.ConcourseComposer(composer, { level: motionGovernor.idleMotionLevel(r.motion, "glyphs", true), reducedMotion: r.motion.reducedMotionSetting, typing: false, now }, r.system, t, useMercuryTokens.theme())
   const bodyRows = max(0, termRows - 2 - drawn.length)
   const body = bodyLines(r, max(1, cols - 4), t).slice(0, bodyRows)
   let lines = [headerLine(r, cols, t), ""]
