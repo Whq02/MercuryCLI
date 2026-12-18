@@ -664,3 +664,4 @@ src/screen/tool-views/askUserQuestion.tsx -> mercury/screen/tool-views/toolViews
 src/screen/tool-views/kit/EditDiff.tsx -> mercury/screen/tool-views/kit/EditDiff.qk (the diff of one edit is taken from the whole file up to 10 MB rather than from a scan around the edit; the hunks are the same)
 src/screen/tool-views/apolloReview.tsx -> mercury/screen/tool-views/toolViewsApolloReview.qk
 src/screen/cockpit/realConversation.ts -> mercury/screen/cockpit/realConversation.qk
+src/screen/tool-views/kit/FileEditToolUseRejectedMessage.tsx -> missing: the view of an interrupted Write or Edit (Operator rejected … with the file's diff); a declined card's row is drawn by FallbackToolUseErrorMessage, as today's draws it

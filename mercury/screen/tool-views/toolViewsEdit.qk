@@ -7,7 +7,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
 }
 
 function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, result: string, verbose: bool, width: int): string[] {
-  if (!verbose) {
+  if (!verbose && !rejectionText.isDenialResultText(result)) {
     return FallbackToolUseErrorMessage.ShortErrorLine(toolErrorReason.toolErrorReason(result, "Error editing file"), tok, width)
   }
   return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)

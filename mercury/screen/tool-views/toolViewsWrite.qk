@@ -22,7 +22,7 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
 }
 
 function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, result: string, verbose: bool, width: int): string[] {
-  if (!verbose) {
+  if (!verbose && !rejectionText.isDenialResultText(result)) {
     return MessageResponse.MessageResponse(color.paint(toolErrorReason.toolErrorReason(result, "Error writing file"), tok.warning), width, 0)
   }
   return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
