@@ -531,6 +531,7 @@ function finish(mut s: Stream): dialog.Reply uses clock, network, random {
     }
   }
   reply.parts = parts
+  reply.headers = s.headers
   return reply
 }
 

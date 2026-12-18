@@ -548,6 +548,15 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "meta" && (metaAccounts.wins() || keyed("meta"))) {
     return providerUsageMeta.metaUsageView()
   }
+  if (provider == "groq") {
+    return groqUsageState.groqUsageView()
+  }
+  if (provider == "cerebras") {
+    return cerebrasUsageState.cerebrasUsageView()
+  }
+  if (provider == "fireworks") {
+    return fireworksUsageState.fireworksUsageView()
+  }
   if (provider == "orcarouter" && keyed("orcarouter")) {
     return orcarouterUsageState.orcarouterUsageView()
   }

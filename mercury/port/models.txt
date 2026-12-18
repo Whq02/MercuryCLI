@@ -342,3 +342,13 @@ src/models/roads/orcarouter/orcarouterUsageState.ts -> mercury/models/roads/orca
 src/models/roads/openrouter/openrouterAccounts.ts -> mercury/models/roads/openrouter/openrouterAccounts.qk (the minted key lives in the secrets store, its facts in .openrouter-auth.json)
 src/models/sign-in/flow-cards/OpenrouterConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the browser and headless cards; folded) and mercury/models/roads/openrouter/openrouterLogin.qk (the connect run)
 src/models/roads/account-slots/openrouter.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
+src/models/roads/groq/groqAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/groq/groqCallModel.ts -> mercury/models/roads/groq/groqCallModel.qk (the blocked-key and rate-header faults; the model-list-unavailable road note waits for road notes)
+src/models/roads/groq/groqUsageState.ts -> mercury/models/roads/groq/groqUsageState.qk
+src/models/roads/cerebras/cerebrasAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/cerebras/cerebrasCallModel.ts -> mercury/models/roads/cerebras/cerebrasCallModel.qk (the model-list-unavailable road note waits for road notes)
+src/models/roads/cerebras/cerebrasUsageState.ts -> mercury/models/roads/cerebras/cerebrasUsageState.qk
+src/models/roads/fireworks/fireworksAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/fireworks/fireworksCallModel.ts -> mercury/models/roads/fireworks/fireworksCallModel.qk (the model-list-unavailable road note waits for road notes)
+src/models/roads/fireworks/fireworksUsageState.ts -> mercury/models/roads/fireworks/fireworksUsageState.qk
+src/models/roads/provider-usage/shared.ts -> mercury/models/roads/provider-usage/providerUsageShared.qk (usageWindowLabel and the credit and carry words were already in providerUsage.qk; laneCredentialedLive is compatRoadAccounts.keyed)

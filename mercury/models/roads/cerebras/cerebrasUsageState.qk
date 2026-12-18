@@ -1,0 +1,40 @@
+type CerebrasReading = { at: int, retryAt?: int, limited: bool }
+
+let readings: Map<string, CerebrasReading> = new Map()
+
+door function cerebrasRecordHeaders(headers: Map<string, string>, status: int, key: string, url: string, now: int) {
+  const wait = status == 429 ? retryAfter.retryAfterHeaderMs(retryAfter.headerValue(headers, "retry-after"), now) : null
+  if (status == 429 || (status >= 200 && status < 300)) {
+    readings.set(providerUsageShared.laneIdentity(key, url), { at: now, limited: status == 429, retryAt: wait == null ? null : now + wait })
+  }
+}
+
+door function cerebrasObserved(id: string): CerebrasReading | null {
+  return readings.get(id)
+}
+
+function cerebrasUsageView(): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+  const resolved = compatRoadAccounts.resolveApiKey("cerebras")
+  if (resolved == null) {
+    return providerUsageShared.unconnected("cerebras", "Cerebras usage")
+  }
+  const reading = cerebrasObserved(providerUsageShared.laneIdentity(resolved.key, compatRoadAccounts.chatCompletionsUrl("cerebras")))
+  const limited = reading != null && reading.limited
+  const retryAt = reading?.retryAt
+  return {
+    provider: "cerebras",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "Cerebras API key",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    spend: providerUsage.noSpend(),
+    tier: providerUsageShared.API_BILLING_TIER,
+    credits: { state: "unreported", reason: "account spend is shown at cloud.cerebras.ai, Analytics \u{2192} Cost", compact: "console only" },
+    readerNote: limited ? "The latest Cerebras response was rate limited; a retry asks the provider again." : null,
+    readerNoteCompact: limited ? "last response: rate limited" : null,
+    figures: reading != null && retryAt != null ? [providerUsageShared.retryFigure(retryAt, reading.at)] : null,
+    absence: "The session ledger counts tokens and spend. Account spend and limits are shown at cloud.cerebras.ai; the API states no remaining credit balance here."
+  }
+}
