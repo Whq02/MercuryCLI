@@ -759,6 +759,9 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   const muse = (reason != "open" || family == "meta") && metaUsageState.refreshMetaMuseCodeUsage(reason == "operator")
   const orca = (reason != "open" || family == "orcarouter") && orcarouterUsageState.refreshOrcarouterUsage(force)
   let lanes = false
+  if (reason != "open" || family == "openrouter") {
+    lanes = openrouterUsageState.refreshOpenrouterKeyUsage(force, clock.now()) != null || lanes
+  }
   if (reason != "open" || family == "zai") {
     lanes = zaiUsageState.refreshZaiQuota(force) != null || lanes
   }
