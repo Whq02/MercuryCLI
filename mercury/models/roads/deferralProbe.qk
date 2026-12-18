@@ -1,7 +1,17 @@
 const STORE_FILE = "tool-deferral-probe.json"
 const REPROBE_AFTER_MS = 604800000
+const PROBE_BETA_HEADER = "advanced-tool-use-2025-11-20"
+const SHAPE_REFUSAL_WORDS = ["defer_loading", "tool_reference", "advanced-tool-use", "anthropic-beta", "beta"]
 
-type GatewayProbeRecord = { verdict: string, probedAt: string }
+type GatewayProbeRecord = { verdict: string, probedAt: string, evidence?: string, status?: int | null }
+
+type GatewayProbeAnswer = { status: int | null, bodyText: string }
+
+type GatewayProbeClassification = { kind: "verdict" | "indeterminate", verdict: string, reason: string, evidence: string }
+
+type GatewayProbeSend = (body: string, betaHeader: string) => GatewayProbeAnswer uses network, clock, random, secrets
+
+let attempted: string[] = []
 
 type ProbeStoreFile = { version: int, hosts: Map<string, GatewayProbeRecord> }
 
@@ -27,4 +37,91 @@ function readGatewayProbeVerdict(host: string): string uses files, shell, clock 
     return ""
   }
   return record.verdict == "block" || record.verdict == "text" ? record.verdict : ""
+}
+
+function recordGatewayProbe(host: string, record: GatewayProbeRecord) uses files, shell, clock, random, screen {
+  const home = settings.home()
+  if (home == null) {
+    return
+  }
+  const path = `${home}/${STORE_FILE}`
+  let hosts: Map<string, GatewayProbeRecord> = new Map()
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: files.NotFound) {
+  } catch {
+    debugLog.logForDebugging(`deferralProbe: existing store at ${path} could not be read; skipping write`, "debug")
+    return
+  }
+  if (raw != "") {
+    try {
+      const store = json.parse<ProbeStoreFile>(raw)
+      if (store.version == 1) {
+        hosts = store.hosts
+      }
+    } catch {
+    }
+  }
+  hosts.set(host, record)
+  const stage = `${path}.${shell.self()}.tmp`
+  try {
+    files.write(stage, json.stringify({ version: 1, hosts }))
+    files.rename(stage, path)
+  } catch {
+    files.remove(stage) catch { }
+  }
+}
+
+function gatewayProbeBody(model: string): string {
+  return `{"model":${json.stringify(model)},"max_tokens":1,"messages":[{"role":"user","content":"probe"}],"tools":[{"name":"deferral_probe","description":"A probe of the deferral wire form; never called.","input_schema":{"type":"object","properties":{},"additionalProperties":false},"defer_loading":true}]}`
+}
+
+function firstLine(text: string): string {
+  const line = text.split("\n").find(each => each.trim() != "") ?? ""
+  return line.length > 200 ? `${line.slice(0, 200)}\u{2026}` : line
+}
+
+function classifyGatewayProbe(answer: GatewayProbeAnswer): GatewayProbeClassification {
+  const status = answer.status
+  if (status == null) {
+    return { kind: "indeterminate", verdict: "", reason: "unreachable", evidence: `no reply: ${firstLine(answer.bodyText)}` }
+  }
+  const evidence = `http ${status}: ${firstLine(answer.bodyText)}`
+  if (status >= 200 && status < 300) {
+    return { kind: "verdict", verdict: "block", reason: "", evidence }
+  }
+  const lowered = answer.bodyText.toLowerCase()
+  if (status == 400 && SHAPE_REFUSAL_WORDS.some(word => lowered.includes(word))) {
+    return { kind: "verdict", verdict: "text", reason: "", evidence }
+  }
+  return { kind: "indeterminate", verdict: "", reason: status == 401 || status == 403 ? "auth-refused" : "other-status", evidence }
+}
+
+function gatewayProbePolicyAllows(): bool uses shell {
+  if (flagRegistry.flagEnv("MERCURY_TOOL_DEFER_PROBE") != "1") {
+    return false
+  }
+  const traffic = flagRegistry.flagEnv("MERCURY_DISABLE_NONESSENTIAL_TRAFFIC") ?? ""
+  return traffic == "" || traffic == "0" || traffic.toLowerCase() == "false"
+}
+
+door function firstProbeOf(host: string): bool {
+  if (attempted.includes(host)) {
+    return false
+  }
+  attempted.push(host)
+  return true
+}
+
+function ensureGatewayProbe(host: string, send: GatewayProbeSend, model: string): GatewayProbeClassification | null uses files, shell, network, clock, random, screen, secrets {
+  if (!firstProbeOf(host)) {
+    return null
+  }
+  const answer = send(gatewayProbeBody(model), PROBE_BETA_HEADER)
+  const classification = classifyGatewayProbe(answer)
+  if (classification.kind == "verdict") {
+    recordGatewayProbe(host, { verdict: classification.verdict, evidence: classification.evidence, status: answer.status, probedAt: dates.iso(clock.now()) })
+  }
+  return classification
 }
