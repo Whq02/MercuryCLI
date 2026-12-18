@@ -1,0 +1,622 @@
+const COCKPIT_HEARTBEAT_MS = 20000
+const COCKPIT_HEARTBEAT_ALLOWANCE_MS = 90000
+const REGISTRATION_SCHEMA = 1
+const REGISTRATION_NAME = regex.compile("^cockpit-\\d+-[0-9a-f-]+\\.json$", "")
+
+type CockpitRegistrationRecord = { schema: int, id: string, pid: int, startToken: string | null, exe: string, bundle: string, buildTree: string | null, configHome: string, daemonDir: string, terminal: string | null, bornAt: int, heartbeatAt: int }
+
+type CockpitRegistrationHandle = { id: string, path: string }
+
+type Gathered = { table: processSweep.ProcessSweepTable, records: processSweep.ProcessSweepRecords }
+
+type Presence = { present: bool, fresh: processSweep.ProcessSweepEntry | null, records: processSweep.ProcessSweepRecords }
+
+type DaemonEnd = { answered: bool, ended: bool, reason: string, code: string }
+
+function processSweepWaitMs(): int uses shell {
+  const raw = parseInt(flagRegistry.flagEnv("MERCURY_PROCESS_SWEEP_WAIT_MS") ?? "4000")
+  return raw != null && raw >= 100 && raw <= 30000 ? raw : 4000
+}
+
+function sweepRunnerRecord(record: concourseRecord.ConcourseWorkerRecordV1 | null, pid: int | null, warm: bool): processSweep.ProcessSweepRunnerRecord {
+  if (record == null) {
+    return { pid, procStart: null, endedAt: null, stoppedAt: null, parkedAt: null, seatHolders: [], schedules: 0, activity: null, warm }
+  }
+  const activity = record.activity
+  return {
+    pid,
+    procStart: record.procStart ?? null,
+    endedAt: record.endedAt ?? null,
+    stoppedAt: record.stoppedAt ?? null,
+    parkedAt: record.parkedAt ?? null,
+    seatHolders: concourseRecord.terminalStampsOf(record).map(stamp => ({ stamp, terminalPid: concourseRecord.stampedTerminalPid(stamp) })),
+    schedules: (record.schedules ?? []).length,
+    activity: activity == null ? null : activity.state,
+    warm,
+  }
+}
+
+function processRecordsDir(home: string): string {
+  return `${home}/processes`
+}
+
+function processSweepCensusPath(home: string): string {
+  return `${processRecordsDir(home)}/census.json`
+}
+
+function registrationPath(home: string, pid: int, id: string): string {
+  return `${processRecordsDir(home)}/cockpit-${pid}-${id}.json`
+}
+
+function configHome(): string uses files, shell {
+  return settings.home() ?? ""
+}
+
+function ensureRecordsDir(home: string) uses files {
+  try {
+    files.mkdir(home)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  try {
+    files.mkdir(processRecordsDir(home))
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}
+
+function registerCockpit(terminal: string | null): CockpitRegistrationHandle | null uses files, shell, clock, random {
+  const home = configHome()
+  const id = oauthLifecycle.uuid(random.bytes(16))
+  const path = registrationPath(home, shell.self(), id)
+  const now = clock.now()
+  const record: CockpitRegistrationRecord = {
+    schema: REGISTRATION_SCHEMA,
+    id,
+    pid: shell.self(),
+    startToken: ownerWatch.getProcessStartInstant(shell.self()),
+    exe: shell.program(),
+    bundle: shell.program(),
+    buildTree: null,
+    configHome: home,
+    daemonDir: daemonHome.daemonDir(),
+    terminal,
+    bornAt: now,
+    heartbeatAt: now,
+  }
+  ensureRecordsDir(home)
+  fileStore.publishAtomic(path, jsonPretty.pretty(json.parse(json.stringify(record)))) catch {
+    return null
+  }
+  return { id, path }
+}
+
+function heartbeat(handle: CockpitRegistrationHandle): bool uses files, clock {
+  const at = clock.now() * 1000000
+  files.setTimes(handle.path, at, at) catch {
+    return false
+  }
+  return true
+}
+
+function clearCockpit(handle: CockpitRegistrationHandle) uses files {
+  files.remove(handle.path) catch { }
+}
+
+function beatCockpitRegistration(current: CockpitRegistrationHandle | null): CockpitRegistrationHandle | null uses files, shell, clock, random {
+  if (current == null) {
+    return registerCockpit(null)
+  }
+  return heartbeat(current) ? current : registerCockpit(null)
+}
+
+function intField(fields: Map<string, json.Value>, key: string): int | null {
+  const found = fields.get(key)
+  return found != null && found.kind == "int" ? found.int : null
+}
+
+function textField(fields: Map<string, json.Value>, key: string): string | null {
+  const found = fields.get(key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function readCockpitRegistrations(home: string, strict: bool): processSweep.ProcessSweepRegistration[] | null uses files {
+  const dir = processRecordsDir(home)
+  const names = files.list(dir) catch {
+    files.NotFound => return []
+    _ => return null
+  }
+  let out: processSweep.ProcessSweepRegistration[] = []
+  for (const entry of names) {
+    if (!regex.test(REGISTRATION_NAME, entry.name)) {
+      continue
+    }
+    const path = `${dir}/${entry.name}`
+    const text = files.read(path) catch {
+      files.NotFound => continue
+      _ => {
+        if (strict) {
+          return null
+        }
+        continue
+      }
+    }
+    const parsed = json.parse(text) catch {
+      if (strict) {
+        return null
+      }
+      continue
+    }
+    if (parsed.kind != "map") {
+      continue
+    }
+    const raw = parsed.map
+    const id = textField(raw, "id")
+    const pid = intField(raw, "pid")
+    const home = textField(raw, "configHome")
+    const daemonDir = textField(raw, "daemonDir")
+    const beat = intField(raw, "heartbeatAt")
+    if (intField(raw, "schema") != REGISTRATION_SCHEMA || id == null || pid == null || home == null || daemonDir == null || beat == null) {
+      continue
+    }
+    const facts = files.stat(path) catch {
+      continue
+    }
+    const bundle = textField(raw, "bundle")
+    out.push({
+      id,
+      pid,
+      startToken: textField(raw, "startToken"),
+      configHome: home,
+      daemonDir,
+      terminal: textField(raw, "terminal"),
+      bornAt: intField(raw, "bornAt") ?? beat,
+      heartbeatAt: max(beat, facts.modified / 1000000),
+      bundle: bundle != null && bundle != "" ? bundle : null,
+    })
+  }
+  return out
+}
+
+function clearRegistrationById(home: string, id: string) uses files {
+  const dir = processRecordsDir(home)
+  const names = files.list(dir) catch {
+    return
+  }
+  for (const entry of names) {
+    if (entry.name.endsWith(`-${id}.json`)) {
+      files.remove(`${dir}/${entry.name}`) catch { }
+    }
+  }
+}
+
+function readDaemonRecord(dir: string): processSweep.ProcessSweepDaemonRecord | null uses files fails Unreadable {
+  const text = files.read(`${dir}/daemon.json`) catch {
+    files.NotFound => return null
+    _ => fail Unreadable
+  }
+  const parsed = json.parse(text) catch {
+    fail Unreadable
+  }
+  if (parsed.kind != "map") {
+    fail Unreadable
+  }
+  const raw = parsed.map
+  const pid = intField(raw, "pid")
+  const startedAt = intField(raw, "startedAt")
+  if (pid == null || startedAt == null) {
+    fail Unreadable
+  }
+  const owner = raw.get("ownerPid")
+  const persist = raw.get("persist")
+  const instant = textField(raw, "startInstant")
+  return {
+    pid,
+    startToken: textField(raw, "startToken"),
+    startInstant: instant != null && instant != "" ? instant : null,
+    ownerPid: intField(raw, "ownerPid"),
+    ownerKnown: raw.has("ownerPid") && (owner == null || owner.kind == "int"),
+    persist: persist != null && persist.kind == "bool" ? persist.bool : null,
+    startedAt,
+  }
+}
+
+failure Unreadable
+
+function askDaemonFacts(waitMs: int): processSweep.ProcessSweepDaemonAnswer | null uses files, shell, network, clock {
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", { kind: "string", string: "processSweep" })
+  asked.set("proto", { kind: "int", int: 0 })
+  asked.set("action", { kind: "string", string: "facts" })
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: waitMs })
+  if (!reply.ok || protocol.text(reply.fields, "op") != "processSweep" || protocol.text(reply.fields, "action") != "facts") {
+    return null
+  }
+  const facts = reply.fields.get("facts")
+  if (facts == null) {
+    return null
+  }
+  return json.parse<processSweep.ProcessSweepDaemonAnswer>(json.stringify(facts)) catch {
+    return null
+  }
+}
+
+function readPlane(dir: string, own: bool, askOwn: bool, waitMs: int): processSweep.ProcessSweepPlane uses files, shell, network, clock {
+  let readable = true
+  let daemon: processSweep.ProcessSweepDaemonRecord | null = null
+  try {
+    daemon = readDaemonRecord(dir)
+  } catch (e: Unreadable) {
+    readable = false
+  }
+  const snapshot = concourseStore.readSessionWorkersSnapshotIn(dir)
+  let runners: processSweep.ProcessSweepRunnerRecord[] | null = null
+  if (snapshot.state == "known") {
+    let known: processSweep.ProcessSweepRunnerRecord[] = []
+    for (const record of snapshot.workers.values()) {
+      known.push(sweepRunnerRecord(record, record.pid ?? null, false))
+    }
+    runners = known
+  }
+  const answer = own && askOwn && daemon != null ? askDaemonFacts(waitMs) : null
+  return { daemonDir: dir, daemon, daemonReadable: readable, answer, runners }
+}
+
+function readCensusMemory(home: string): Map<string, int> | null uses files {
+  const text = files.read(processSweepCensusPath(home)) catch {
+    files.NotFound => return new Map()
+    _ => return null
+  }
+  const parsed = json.parse(text) catch {
+    return null
+  }
+  let memory: Map<string, int> = new Map()
+  if (parsed.kind != "map") {
+    return memory
+  }
+  const kept = parsed.map.get("memory")
+  if (kept != null && kept.kind == "map") {
+    for (const [key, value] of kept.map) {
+      if (value.kind == "int") {
+        memory.set(key, value.int)
+      }
+    }
+  }
+  return memory
+}
+
+function collect(waitMs: int, nowMs: int, recordedPids: int[]): processSweep.ProcessSweepTable uses files, shell, clock {
+  if (files.system() == "windows") {
+    return processSweepWindows.collectWindowsProcesses(recordedPids)
+  }
+  return processSweepPosix.collectPosixProcessTable(waitMs, recordedPids, nowMs)
+}
+
+function ownBundlePath(): string uses files, shell {
+  return processSweep.resolvePath(shell.program()) ?? shell.program()
+}
+
+function gather(askOwn: bool): Gathered uses files, shell, network, clock {
+  const home = configHome()
+  const own = daemonHome.daemonDir()
+  const waitMs = processSweepWaitMs()
+  const registrations = readCockpitRegistrations(home, true)
+  let dirs = [own, `${home}/daemon`]
+  for (const entry of registrations ?? []) {
+    if (entry.configHome == home) {
+      dirs.push(entry.daemonDir)
+    }
+  }
+  let planes: processSweep.ProcessSweepPlane[] = []
+  for (const dir of dirs) {
+    if (!planes.some(plane => plane.daemonDir == dir)) {
+      planes.push(readPlane(dir, dir == own, askOwn, waitMs))
+    }
+  }
+  let recordedPids: int[] = []
+  for (const plane of planes) {
+    if (plane.daemon != null) {
+      recordedPids.push(plane.daemon.pid)
+    }
+    for (const runner of processSweep.planeRunners(plane)) {
+      if (runner.pid != null) {
+        recordedPids.push(runner.pid)
+      }
+    }
+  }
+  for (const registration of registrations ?? []) {
+    recordedPids.push(registration.pid)
+  }
+  const nowMs = clock.now()
+  const table = collect(waitMs, nowMs, recordedPids)
+  const selfRow = table.observations.find(row => row.process.pid == shell.self())
+  const user = files.system() == "windows" ? (selfRow == null ? "" : selfRow.process.user) : `${shell.uid()}`
+  const records: processSweep.ProcessSweepRecords = {
+    nowMs,
+    platform: processSweep.sweepPlatform(),
+    selfPid: shell.self(),
+    user,
+    configHome: home,
+    drainMs: idleRetirement.sessionParkDrainMs(),
+    heartbeatAllowanceMs: COCKPIT_HEARTBEAT_ALLOWANCE_MS,
+    planes,
+    registrations,
+    memory: readCensusMemory(home),
+    bundle: ownBundlePath(),
+  }
+  return { table, records }
+}
+
+function readMercuryProcesses(): processSweep.ProcessSweepCensus uses files, shell, network, clock {
+  const gathered = gather(true)
+  return processSweep.readProcessSweepCensus(gathered.table, gathered.records)
+}
+
+function recordProcessCensusAtBoot(askOwn: bool): processSweep.ProcessSweepCensus uses files, shell, network, clock, random {
+  const gathered = gather(askOwn)
+  const census = processSweep.readProcessSweepCensus(gathered.table, gathered.records)
+  recordCensus(gathered.records.configHome, census)
+  pruneDeadRegistrations(gathered.records.configHome, gathered.table, gathered.records.registrations ?? [])
+  return census
+}
+
+function pruneDeadRegistrations(home: string, table: processSweep.ProcessSweepTable, registrations: processSweep.ProcessSweepRegistration[]) uses files, shell {
+  if (!table.complete) {
+    return
+  }
+  for (const registration of registrations) {
+    if (registration.configHome != home) {
+      continue
+    }
+    const row = table.observations.find(candidate => candidate.process.pid == registration.pid)
+    if (row == null || row.state.startsWith("Z") || processSweep.tokenBinding(registration.startToken, row.startToken) == "stranger") {
+      files.remove(registrationPath(home, registration.pid, registration.id)) catch { }
+    }
+  }
+}
+
+function recordCensus(home: string, census: processSweep.ProcessSweepCensus) uses files, shell, clock, random {
+  ensureRecordsDir(home)
+  fileStore.publishAtomic(processSweepCensusPath(home), jsonPretty.pretty(json.parse(json.stringify(census)))) catch { }
+}
+
+function freshEntry(entry: processSweep.ProcessSweepEntry, gathered: Gathered): processSweep.ProcessSweepEntry | null uses files, shell {
+  if (!gathered.table.complete) {
+    return null
+  }
+  const facts = processSweep.composeProcessSweepFacts(gathered.table, gathered.records).find(candidate => candidate.process.pid == entry.process.pid)
+  return facts == null ? null : processSweep.classifyMercuryProcess(facts)
+}
+
+function stillPresent(entry: processSweep.ProcessSweepEntry): Presence uses files, shell, network, clock {
+  const gathered = gather(true)
+  const fresh = freshEntry(entry, gathered)
+  const present = gathered.table.complete ? gathered.table.observations.some(row => row.process.pid == entry.process.pid && !row.state.startsWith("Z")) : true
+  return { present, fresh, records: gathered.records }
+}
+
+function waitGone(entry: processSweep.ProcessSweepEntry, waitMs: int): bool uses files, shell, network, clock {
+  const until = clock.now() + waitMs
+  while (true) {
+    if (!stillPresent(entry).present) {
+      return true
+    }
+    if (clock.now() >= until) {
+      return false
+    }
+    clock.sleep(min(100, max(1, until - clock.now())))
+  }
+  return false
+}
+
+function onDaemonRoad(entry: processSweep.ProcessSweepEntry, kind: processSweep.ProcessSweepKind, records: processSweep.ProcessSweepRecords, own: string): bool {
+  const plane = records.planes.find(candidate => candidate.daemonDir == own)
+  if (plane == null || plane.daemon == null) {
+    return false
+  }
+  return (kind == "daemon" && plane.daemon.pid == entry.process.pid) || (kind == "runner" && processSweep.planeRunners(plane).some(runner => runner.pid == entry.process.pid))
+}
+
+function askDaemonEnd(expected: processSweep.ProcessSweepEntry, waitMs: int): DaemonEnd uses files, shell, network, clock {
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", { kind: "string", string: "processSweep" })
+  asked.set("proto", { kind: "int", int: 0 })
+  asked.set("action", { kind: "string", string: "end" })
+  const expectedValue = json.parse(json.stringify(expected)) catch {
+    return { answered: false, ended: false, reason: "", code: "no reply" }
+  }
+  asked.set("expected", expectedValue)
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: waitMs })
+  if (!reply.ok || protocol.text(reply.fields, "op") != "processSweep" || protocol.text(reply.fields, "action") != "end") {
+    return { answered: false, ended: false, reason: "", code: reply.ok ? "no reply" : reply.code }
+  }
+  const ended = reply.fields.get("ended")
+  return { answered: true, ended: ended != null && ended.kind == "bool" && ended.bool, reason: protocol.text(reply.fields, "reason"), code: "" }
+}
+
+function endStaleProcesses(reviewed: processSweep.ProcessSweepEntry[]): processSweep.ProcessSweepCensus uses files, shell, network, clock, random {
+  const home = configHome()
+  const own = daemonHome.daemonDir()
+  const waitMs = processSweepWaitMs()
+  let endings: processSweep.ProcessSweepEnding[] = []
+  const windows = files.system() == "windows"
+  for (const entry of reviewed) {
+    const record = (outcome: "ended" | "survived" | "refused", road: "daemon" | "signal" | "none", reason: string): processSweep.ProcessSweepEnding => ({ entry, outcome, road, reason, at: clock.now() })
+    if (entry.classification != "stale") {
+      endings.push(record("refused", "none", `not a stale process (${entry.classification})`))
+      continue
+    }
+    const first = stillPresent(entry)
+    if (!first.present) {
+      endings.push(record("ended", "none", "already gone before anything was sent"))
+      continue
+    }
+    const fresh = first.fresh
+    if (windows && (fresh == null || !processSweep.sameSweepIdentity(entry, fresh) || fresh.classification != "stale")) {
+      endings.push(record("refused", "none", fresh == null ? "the process could not be re-read" : `no longer the reviewed stale process: ${fresh.reason}`))
+      continue
+    }
+    if (fresh == null || !processSweep.sameSweepIdentity(entry, fresh)) {
+      endings.push(record("refused", "none", "the pid no longer carries the reviewed identity"))
+      continue
+    }
+    if (fresh.classification != "stale") {
+      endings.push(record("refused", "none", `no longer stale: ${fresh.reason}`))
+      continue
+    }
+    if (onDaemonRoad(entry, windows ? entry.kind : fresh.kind, first.records, own)) {
+      const answer = askDaemonEnd(fresh, waitMs)
+      if (windows && (!answer.answered || !answer.ended)) {
+        endings.push(record("refused", "daemon", "the daemon did not confirm the end request; nothing was sent"))
+        continue
+      }
+      if (!answer.answered) {
+        endings.push(record("refused", "daemon", `the daemon did not answer the end request (${answer.code}); nothing was sent`))
+        continue
+      }
+      const reason = answer.reason.trim() != "" ? answer.reason : windows ? "ended through its daemon" : "the daemon answered without a reason"
+      if (!answer.ended) {
+        endings.push(record("refused", "daemon", reason))
+        continue
+      }
+      if (waitGone(entry, waitMs)) {
+        endings.push(record("ended", "daemon", reason))
+        continue
+      }
+      if (fresh.kind == "daemon") {
+        endings.push(record("survived", "daemon", windows ? "the daemon confirmed shutdown but had not left within the wait; nothing else was sent" : "the daemon confirmed its own shutdown but had not left within the wait; nothing else was sent"))
+        continue
+      }
+    }
+    const ending = windows ? endOnWindows(entry, waitMs, home) : endBySignal(entry, waitMs, home)
+    endings.push(record(ending.outcome, ending.road, ending.reason))
+  }
+  const census = readMercuryProcesses()
+  const withEndings: processSweep.ProcessSweepCensus = { ...census, endings }
+  recordCensus(home, withEndings)
+  return withEndings
+}
+
+type Ending = { outcome: "ended" | "survived" | "refused", road: "daemon" | "signal" | "none", reason: string }
+
+function clearWindowRegistration(entry: processSweep.ProcessSweepEntry, home: string) uses files {
+  const id = entry.registrationId
+  if (entry.kind == "window" && id != null) {
+    clearRegistrationById(home, id)
+  }
+}
+
+function endOnWindows(entry: processSweep.ProcessSweepEntry, waitMs: int, home: string): Ending uses files, shell, network, clock {
+  for (const force of [false, true]) {
+    const current = stillPresent(entry)
+    if (!current.present) {
+      return { outcome: "ended", road: "signal", reason: "the process has ended" }
+    }
+    const fresh = current.fresh
+    if (fresh == null || !processSweep.sameSweepIdentity(entry, fresh) || fresh.classification != "stale") {
+      return { outcome: "refused", road: "none", reason: "the reviewed identity or liveness changed before the Windows stop" }
+    }
+    const result = processSweepWindows.signalWindowsProcess(fresh, force)
+    if (!result.sent) {
+      const why = result.reason ?? ""
+      if (!force && (why.includes("forcefully") || why.includes("/F"))) {
+        continue
+      }
+      return { outcome: "refused", road: "signal", reason: result.reason ?? "the Windows stop could not be sent" }
+    }
+    if (waitGone(entry, waitMs)) {
+      clearWindowRegistration(entry, home)
+      return { outcome: "ended", road: "signal", reason: result.reason ?? (force ? "ended on the forced Windows stop" : "ended on the polite Windows stop") }
+    }
+  }
+  return { outcome: "survived", road: "signal", reason: processSweep.PROCESS_SWEEP_UNKILLABLE }
+}
+
+function endBySignal(entry: processSweep.ProcessSweepEntry, waitMs: int, home: string): Ending uses files, shell, network, clock {
+  const beforeTerm = stillPresent(entry)
+  if (!beforeTerm.present) {
+    return { outcome: "ended", road: "daemon", reason: "ended through its daemon" }
+  }
+  const termFresh = beforeTerm.fresh
+  if (termFresh == null || !processSweep.sameSweepIdentity(entry, termFresh) || termFresh.classification != "stale") {
+    return { outcome: "refused", road: "none", reason: termFresh == null ? "the process could not be re-read before the signal" : `no longer stale before the signal: ${termFresh.reason}` }
+  }
+  if (!shell.signal(entry.process.pid, "TERM")) {
+    return { outcome: "refused", road: "signal", reason: "the termination signal could not be sent" }
+  }
+  if (waitGone(entry, waitMs)) {
+    clearWindowRegistration(entry, home)
+    return { outcome: "ended", road: "signal", reason: "ended on the termination signal" }
+  }
+  const beforeKill = stillPresent(entry)
+  if (!beforeKill.present) {
+    clearWindowRegistration(entry, home)
+    return { outcome: "ended", road: "signal", reason: "ended on the termination signal" }
+  }
+  const killFresh = beforeKill.fresh
+  if (killFresh == null || !processSweep.sameSweepIdentity(entry, killFresh) || killFresh.classification != "stale") {
+    return { outcome: "refused", road: "signal", reason: killFresh == null ? "the process could not be re-read after the termination signal" : !processSweep.sameSweepIdentity(entry, killFresh) ? "the pid no longer carries the reviewed identity after the termination signal" : `no longer stale after the termination signal: ${killFresh.reason}` }
+  }
+  if (!shell.signal(entry.process.pid, "KILL")) {
+    return { outcome: "refused", road: "signal", reason: "the kill signal could not be sent" }
+  }
+  if (waitGone(entry, waitMs)) {
+    clearWindowRegistration(entry, home)
+    return { outcome: "ended", road: "signal", reason: "ended on the kill signal" }
+  }
+  const after = stillPresent(entry)
+  const state = after.fresh == null ? entry.state : after.fresh.state
+  return { outcome: "survived", road: "signal", reason: `${processSweep.PROCESS_SWEEP_UNKILLABLE} (state ${state} after the kill signal)` }
+}
+
+function processSweepOutcomeLine(census: processSweep.ProcessSweepCensus): string {
+  const ended = census.endings.filter(ending => ending.outcome == "ended" && ending.road != "none").length
+  const survived = census.endings.filter(ending => ending.outcome != "ended").length
+  const running = census.entries.filter(entry => entry.classification == "running").length
+  return processSweep.resultWords(ended, survived, running)
+}
+
+let cockpit: CockpitRegistrationHandle | null = null
+let cockpitStopped = false
+
+door function heldCockpit(): CockpitRegistrationHandle | null {
+  return cockpitStopped ? null : cockpit
+}
+
+door function holdCockpit(next: CockpitRegistrationHandle | null): bool {
+  if (cockpitStopped) {
+    return false
+  }
+  cockpit = next
+  return true
+}
+
+function cockpitBeats(registers: bool): int uses files, shell, screen, network, clock, random {
+  if (registers) {
+    holdCockpit(registerCockpit(null))
+  }
+  const census = recordProcessCensusAtBoot(true)
+  debugLog.logForDebugging(`process census at boot: ${census.entries.length} Mercury process(es) read, ${census.entries.filter(entry => entry.classification == "stale").length} stale \u{2014} nothing ended at boot`, "debug")
+  while (registers) {
+    clock.sleep(COCKPIT_HEARTBEAT_MS)
+    const next = beatCockpitRegistration(heldCockpit())
+    if (!holdCockpit(next)) {
+      if (next != null) {
+        clearCockpit(next)
+      }
+      return 0
+    }
+  }
+  return 0
+}
+
+door function startCockpitRegistry() uses files, shell, screen, network, clock, random {
+  jobs.kept(spawn cockpitBeats(screen.isTerminal("in")))
+}
+
+door function stopCockpitRegistry() uses files {
+  cockpitStopped = true
+  const held = cockpit
+  cockpit = null
+  if (held != null) {
+    clearCockpit(held)
+  }
+}

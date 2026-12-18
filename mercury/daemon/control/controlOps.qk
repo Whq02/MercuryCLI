@@ -484,6 +484,9 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
   if (op == sessionVerbs.daemonOp("phoneDoor")) {
     return phoneDoor.answer(raw)
   }
+  if (op == "processSweep") {
+    return sweep.processSweepAnswer(raw)
+  }
   if (op == "kill") {
     if (!roster.kill(protocol.text(raw, "short"), protocol.text(raw, "signal") == "" ? "SIGTERM" : protocol.text(raw, "signal"))) {
       return protocol.refusal("ENOJOB", "job not found \u{2014} it may have already exited")
