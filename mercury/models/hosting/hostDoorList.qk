@@ -1,0 +1,529 @@
+const HOST_SCREEN_READ_MS = 45000
+const ROWS_SHOWN = 5
+const ORDER = ["runpod", "vast", "modal", "lambda", "hyperstack", "verda", "digitalocean", "huggingface"]
+const BANK_UNSERVED_WORDS = "no recipe serves it"
+const STAMP: Map<string, int> = { measured: 0, documented: 1, community: 2, unverified: 3 }
+
+type DoorBox = { name: string, kind: "this-computer" | "ssh", os: string, memoryGb: float, unifiedMemory: bool, gpus: hostBoxes.BoxGpu[], engines: hostBoxes.BoxEngine[], models?: string[] }
+
+type StateWords = { state: string, words: string }
+
+type DoorPod = { pod: runpod.HostPod, vendor: hostVendors.HostVendorId, stateWords?: StateWords, spent?: hostVendor.HostSpend }
+
+type DoorRead = { state: "reading" | "answered" | "failed" | "silent" | "setup", offers: runpod.HostOffer[], shapes: runpod.HostOffer[], status?: int, refreshing?: bool, detail?: string }
+
+type DoorMachines = { state: "reading" | "answered" | "failed" | "silent", pods: DoorPod[], volumes?: hostVendor.HostKeptVolume[], refreshing?: bool }
+
+type DoorSearch = { query: string, state: "fetching" | "ready" | "offline", models: hfRecipes.HfModel[], words?: string }
+
+type DoorListFacts = {
+  reads: Map<hostVendors.HostVendorId, DoorRead>,
+  machines: Map<hostVendors.HostVendorId, DoorMachines>,
+  watches: hostStore.HostRecord[],
+  records: hostStore.HostRecord[],
+  providers: string[],
+  recipes: recipes.HostRecipe[],
+  boxes: DoorBox[],
+  kept: hostVolumes.KeptVolume[],
+  privateFile: recipesFile.PrivateHostRecipes,
+  search: DoorSearch | null,
+  readMs: int,
+  landing?: string,
+  now: int,
+  zone: localtime.Zone
+}
+
+type Cells = { needs?: string, weights?: string, ctx?: string, price?: string }
+
+type Weights = { cell: string, words: string }
+
+type VendorRows = { rows: llmHost.LlmHostListRow[], stock: int }
+
+type InStock = { offer: runpod.HostOffer, entry: llmHost.LlmHostListRow }
+
+type BoxEntry = { fits: bool, entry: llmHost.LlmHostListRow }
+
+function doorTitle(recipe: recipes.HostRecipe): string {
+  return recipe.label.split(" \u{b7} ")[0]
+}
+
+function doorListed(recipe: recipes.HostRecipe): bool {
+  return !(recipe.verified.by == "unverified" && recipe.id.startsWith("hf-"))
+}
+
+function hourly(price: float): string {
+  return `$${spendSpelling.fixed(price, 2)}/hr`
+}
+
+function needs(recipe: recipes.HostRecipe): string {
+  const total: float = recipe.vramGb * recipe.count * (recipe.nodes ?? 1)
+  return `${hostCluster.hostShape(recipe)} \u{b7} ${hostBank.sizeWords(total)}`
+}
+
+function window(recipe: recipes.HostRecipe): int | null {
+  return recipe.contextPerSlot ?? recipe.context
+}
+
+function ctx(count: int | null): string {
+  return count != null && count != 0 ? `${modelPickerChoice.fmtCtx(count, false)} ctx` : ""
+}
+
+function tokens(count: int | null): string[] {
+  return count != null && count != 0 ? [`${llmhostWords.grouped(count)} tokens`] : []
+}
+
+function seconds(ms: int): string {
+  const held: float = ms
+  return `${Math.round(held / 1000.0)} s`
+}
+
+function elapsed(ms: int): string {
+  return ms < 60000 ? textFormat.formatDuration(ms, false) : textFormat.formatDurationWith((ms / 60000) * 60000, true, false)
+}
+
+function plural(count: int, one: string, many: string): string {
+  return `${count} ${count == 1 ? one : many}`
+}
+
+function rank(id: string): int {
+  const at = ORDER.indexOf(id)
+  return at < 0 ? ORDER.length : at
+}
+
+function doorVendorGroup(vendor: string): string {
+  return `host:${vendor}`
+}
+
+function row(value: string, name: string, line: string, enter: string, cells: Cells): llmHost.LlmHostListRow {
+  return { value, name, needs: cells.needs ?? "", weights: cells.weights ?? "", ctx: cells.ctx ?? "", price: cells.price ?? "", line, enter }
+}
+
+function shown(rows: llmHost.LlmHostListRow[]): llmHost.LlmHostListRow[] {
+  if (rows.length <= ROWS_SHOWN + 1) {
+    return rows
+  }
+  let out: llmHost.LlmHostListRow[] = []
+  for (let at = 0; at < rows.length; at += 1) {
+    out.push(at < ROWS_SHOWN ? rows[at] : { ...rows[at], rest: true })
+  }
+  return out
+}
+
+function action(value: string, name: string, line: string, enter: string): llmHost.LlmHostListRow {
+  return { ...row(value, name, line, enter, {}), action: true }
+}
+
+function retry(): string {
+  return `${llmhostWords.HOST_REFRESH_CHORD} tries again`
+}
+
+function doorVendorOrder(): hostVendors.HostVendorId[] {
+  return hostVendors.HOST_VENDORS.sorted((a, b) => rank(a) - rank(b))
+}
+
+function doorReading(state: string, refreshing: bool | null): bool {
+  return state == "reading" || refreshing == true
+}
+
+function keptFor(vendor: string, offer: runpod.HostOffer, kept: hostVolumes.KeptVolume[]): hostVolumes.KeptVolume | null {
+  const own = kept.filter(volume => volume.state == "kept" && hostVolumes.matchesVolume(volume, offer.recipe))
+  if (vendor == "runpod") {
+    const centre = offer.dataCenter ?? ""
+    return own.find(volume => volume.kind != "vast" && (volume.kind == "global" || centre == "" || volume.dataCenter == centre))
+  }
+  if (vendor == "vast") {
+    return own.find(volume => volume.kind == "vast" && volume.machineId == offer.machineId)
+  }
+  return null
+}
+
+function weights(vendor: hostVendors.HostVendorId, offer: runpod.HostOffer, kept: hostVolumes.KeptVolume[]): Weights uses files, shell {
+  const recipe = offer.recipe
+  const managed = vendor == "huggingface"
+  const volume = keptFor(vendor, offer, kept)
+  const source = weightsSource.weightsSourceDefault({ recipe, vendor, managed, volume })
+  if (source.kind == "volume" && volume != null) {
+    return { cell: `kept volume \u{b7} ~${volume.kind == "vast" ? vastVolumes.vastBootMinutes(recipe, volume) : hostBank.bootMinutes(recipe, volume)} min`, words: weightsSource.weightsSourceWords(source, recipe, volume) }
+  }
+  if (source.kind == "bank") {
+    return { cell: `banked \u{b7} upload ${keepSafe.bankUploadEstimate(recipe).split(" at ")[0]}`, words: weightsSource.weightsSourceWords(source, recipe, null) }
+  }
+  if (managed) {
+    return { cell: "Hugging Face", words: `Hugging Face \u{b7} ${hostBank.sizeWords(recipe.weightsGb)}` }
+  }
+  return { cell: `Hugging Face \u{b7} ~${hostBank.bootMinutes(recipe, null)} min`, words: weightsSource.weightsSourceWords(source, recipe, null) }
+}
+
+function vastCarries(recipe: recipes.HostRecipe): bool {
+  return (recipe.nodes ?? 1) == 1 && vast.VAST_GPU_NAMES.values().some(name => recipes.recipeFits(recipe, name, recipe.vramGb * 1.0, recipe.count, 1))
+}
+
+function stampOf(facts: DoorListFacts, name: string): int {
+  let least = 3
+  for (const recipe of facts.recipes) {
+    if (doorTitle(recipe) == name) {
+      least = min(least, STAMP.get(recipe.verified.by) ?? 3)
+    }
+  }
+  return least
+}
+
+function byTier(facts: DoorListFacts, a: string, b: string): int {
+  const tier = stampOf(facts, a) - stampOf(facts, b)
+  return tier != 0 ? tier : a.localeCompare(b)
+}
+
+function ownRecipe(facts: DoorListFacts, recipe: recipes.HostRecipe): string[] {
+  return facts.privateFile.recipes.some(entry => entry.id == recipe.id) ? ["private"] : []
+}
+
+function titles(facts: DoorListFacts): string[] {
+  let names: string[] = []
+  for (const recipe of facts.recipes) {
+    if (doorListed(recipe) && !names.includes(doorTitle(recipe))) {
+      names.push(doorTitle(recipe))
+    }
+  }
+  return names
+}
+
+function cheapest(offers: runpod.HostOffer[], name: string): runpod.HostOffer | null {
+  return offers.filter(item => doorTitle(item.recipe) == name).sorted((a, b) => a.price < b.price ? -1 : a.price > b.price ? 1 : 0).at(0)
+}
+
+function vendorRows(vendor: hostVendors.HostVendorId, read: DoorRead, facts: DoorListFacts): VendorRows uses files, shell {
+  const label = hostVendors.vendorLabel(vendor)
+  let inStock: InStock[] = []
+  let outOfStock: llmHost.LlmHostListRow[] = []
+  for (const name of titles(facts)) {
+    const offer = cheapest(read.offers, name)
+    if (offer != null) {
+      const recipe = offer.recipe
+      const remote = (facts.machines.get(vendor)?.volumes ?? []).find(volume => volume.model == recipe.model && volume.bytes > 0)
+      const arrival: Weights = remote != null ? { cell: `kept volume \u{b7} ${hostBank.bytesWords(remote.bytes)}`, words: `kept on ${label} volume ${remote.name} \u{b7} ${hostBank.bytesWords(remote.bytes)}` } : weights(vendor, offer, facts.kept)
+      const place = offer.dataCenter ?? (offer.machineId != null && offer.machineId != 0 ? `machine ${offer.machineId}` : null)
+      const line = [`${name} on ${label}`, ...ownRecipe(facts, recipe), ...(place != null ? [place] : []), ...tokens(window(recipe)), arrival.words, needs(recipe), hourly(offer.price)].join(" \u{b7} ")
+      inStock.push({ offer, entry: row(`open:${vendor}:${recipe.id}`, name, line, "open the model", { needs: needs(recipe), weights: arrival.cell, ctx: ctx(window(recipe)), price: hourly(offer.price) }) })
+      continue
+    }
+    let known = cheapest(read.shapes, name)?.recipe
+    if (known == null && vendor == "vast") {
+      known = facts.recipes.find(recipe => doorTitle(recipe) == name && vastCarries(recipe))
+    } else if (known == null && vendor == "runpod") {
+      known = facts.recipes.find(recipe => doorTitle(recipe) == name && doorListed(recipe))
+    }
+    if (known == null) {
+      continue
+    }
+    const line = [`${name} on ${label}`, ...ownRecipe(facts, known), ...tokens(window(known)), "out of stock now", "its screen offers a watch that rents it at your price ceiling", needs(known)].join(" \u{b7} ")
+    outOfStock.push({ ...row(`watch:${vendor}:${known.id}`, name, line, "open the model", { needs: needs(known), weights: "out of stock", ctx: ctx(window(known)) }), dim: true })
+  }
+  inStock.sort((a, b) => a.offer.price < b.offer.price ? -1 : a.offer.price > b.offer.price ? 1 : byTier(facts, a.entry.name, b.entry.name))
+  outOfStock.sort((a, b) => byTier(facts, a.name, b.name))
+  return { rows: shown([...inStock.map(item => item.entry), ...outOfStock]), stock: inStock.length }
+}
+
+function vendorGroup(vendor: hostVendors.HostVendorId, facts: DoorListFacts): llmHost.LlmHostListGroup uses files, shell {
+  const id = doorVendorGroup(vendor)
+  const info = hostVendor.vendorInfo(vendor)
+  const name = info.group ?? hostVendors.vendorLabel(vendor).toUpperCase()
+  const signIn = info.signIn
+  const credential = info.keyWord.endsWith("key") ? "key" : info.keyWord
+  const read = facts.reads.get(vendor)
+  if (read == null) {
+    return { id, name, status: signIn != null ? signIn.missing : `no ${credential} \u{2014} \u{21b5} attaches one`, act: { value: `connect:${vendor}`, words: signIn != null ? signIn.act : `attach a ${credential}` }, folded: true, rows: [] }
+  }
+  const connected = signIn != null ? signIn.connected : `${credential} connected`
+  const reading = `${connected} \u{b7} reading stock and prices\u{2026}`
+  const refresh: llmHost.LlmHostAct = { value: "refresh", words: llmhostWords.word("listRefresh") }
+  switch (read.state) {
+    case "setup":
+      return { id, name, status: `${connected} \u{b7} ${hostVendors.vendorLabel(vendor)}\u{2019}s tool is not installed \u{2014} \u{21b5} installs it`, act: { value: `connect:${vendor}`, words: "install its tool" }, rows: [] }
+    case "reading":
+      return { id, name, status: reading, act: refresh, rows: [] }
+    case "silent":
+      return { id, name, status: `did not answer in ${seconds(facts.readMs)} \u{2014} ${retry()} \u{b7} \u{21b5} shows why`, act: { value: `why:${vendor}`, words: "show why" }, rows: [] }
+    case "failed":
+      const status = read.status
+      const refused = status == 401 || status == 403
+      if (refused && signIn == null) {
+        return { id, name, status: `${credential} refused (HTTP ${status ?? 0}) \u{2014} \u{21b5} replaces it`, act: { value: `key:${vendor}`, words: `replace the ${credential}` }, rows: [] }
+      }
+      const what = refused && signIn != null ? (status == 401 ? signIn.refused : `permission refused (HTTP ${status ?? 0})`) : `could not be read${status != null ? ` (HTTP ${status}) \u{2014} ${retry()}` : ` \u{2014} ${retry()}`}`
+      return { id, name, status: `${what} \u{b7} \u{21b5} shows why`, act: { value: `why:${vendor}`, words: "show why" }, rows: [] }
+    case "answered":
+  }
+  const listed = vendorRows(vendor, read, facts)
+  const volumes = (facts.machines.get(vendor)?.volumes ?? []).filter(volume => volume.bytes > 0).length + facts.kept.filter(volume => volume.state == "kept" && (vendor == "vast" ? volume.kind == "vast" : vendor == "runpod" && volume.kind != "vast")).length
+  const kept = volumes > 0 ? [plural(volumes, "kept volume", "kept volumes")] : []
+  const count = listed.rows.length > 0 ? `${listed.stock} of ${plural(listed.rows.length, "model", "models")} in stock` : "none of Mercury\u{2019}s models fits what it offers now"
+  const heading = info.heading
+  const refreshing = read.refreshing ?? false
+  let group: llmHost.LlmHostListGroup = { id, name, status: refreshing ? reading : (heading != null ? [connected, ...kept] : [connected, count, ...kept]).join(" \u{b7} "), rows: listed.rows }
+  if (heading != null && !refreshing) {
+    group = { ...group, trailing: heading }
+  }
+  if (listed.rows.length == 0) {
+    group = { ...group, act: refresh }
+  }
+  return group
+}
+
+function bills(status: string): bool {
+  return hostCosts.hostPodBills(status)
+}
+
+function paidWords(door: DoorPod, record: hostStore.HostRecord | null, now: int, zone: localtime.Zone): string {
+  const pod = door.pod
+  return llmhostWords.hostPaidPodWords({ id: pod.id, name: pod.name, status: pod.status, cost: pod.cost, startedAt: pod.startedAt, createdAt: pod.createdAt, vendor: door.vendor, stateWords: door.stateWords?.words, spentUsd: door.spent?.usd, spentThrough: door.spent?.through }, record?.step, record?.startedAt, now, zone)
+}
+
+function machineRow(door: DoorPod, facts: DoorListFacts): llmHost.LlmHostListRow {
+  const pod = door.pod
+  const record = facts.records.find(entry => entry.id == pod.id)
+  const recipe = record == null ? null : facts.recipes.find(entry => entry.id == record.recipe) ?? record.recipeRow
+  const started = catch dates.parse(record?.startedAt ?? pod.startedAt ?? pod.createdAt)
+  const age = started.ok ? ` ${elapsed(max(0, facts.now - started.value))}` : ""
+  const job = record?.jobState
+  const step = record?.step ?? ""
+  const setup = record != null && (job == "queued" || job == "starting" || job == "running") ? `setting up${step != "" ? ` \u{b7} ${step}` : ""}` : null
+  const told = door.stateWords
+  const state = setup ?? (told != null ? told.state + (bills(pod.status) ? age : "") : pod.status == "RUNNING" ? `running${age}` : pod.status == "EXITED" ? "stopped \u{b7} disk bills" : pod.status.toLowerCase() + age)
+  const provider = record?.provider
+  const live = recipe != null && provider != null && facts.providers.includes(provider) && pod.status == "RUNNING"
+  const value = live ? `live:${door.vendor}:${pod.id}` : `pod:${door.vendor == "runpod" ? pod.id : `${door.vendor}:${pod.id}`}`
+  return row(value, recipe != null ? doorTitle(recipe) : pod.name, paidWords(door, record, facts.now, facts.zone), live ? "open the model" : "open its controls", { needs: hostVendors.vendorLabel(door.vendor) + (recipe != null ? ` \u{b7} ${hostCluster.hostShape(recipe)}` : ""), weights: state, ctx: ctx(recipe == null ? null : window(recipe)), price: bills(pod.status) ? hourly(pod.cost) : "$0 now" })
+}
+
+function watchRow(record: hostStore.HostRecord, facts: DoorListFacts): llmHost.LlmHostListRow {
+  const recipe = facts.recipes.find(entry => entry.id == record.recipe) ?? record.recipeRow
+  const vendors = (record.watchVendors ?? []).map(hostVendors.vendorLabel).join(", ")
+  const ceiling = hourly(record.maxPrice ?? record.price)
+  return row(`watching:${record.id}`, recipe != null ? doorTitle(recipe) : record.name, [record.name, record.id, `watching for stock at ${ceiling} or less`, ...(vendors != "" ? [vendors] : [])].join(" \u{b7} "), "open the watch", { needs: vendors, weights: `watching \u{2264} ${ceiling}`, price: "$0 now" })
+}
+
+function runningGroup(facts: DoorListFacts): llmHost.LlmHostListGroup | null {
+  let pods: DoorPod[] = []
+  let unread: string[] = []
+  let reading: string[] = []
+  for (const [vendor, read] of facts.machines) {
+    if (read.state == "answered") {
+      for (const pod of read.pods) {
+        pods.push(pod)
+      }
+    }
+    if (read.state == "failed" || read.state == "silent") {
+      unread.push(hostVendors.vendorLabel(vendor))
+    }
+    if (doorReading(read.state, read.refreshing)) {
+      reading.push(hostVendors.vendorLabel(vendor))
+    }
+  }
+  if (pods.length == 0 && facts.watches.length == 0 && unread.length == 0) {
+    return null
+  }
+  const billing = pods.filter(door => bills(door.pod.status))
+  let rate = 0.0
+  let spent = 0.0
+  for (const door of billing) {
+    rate += door.pod.cost
+    spent += door.spent?.usd ?? hostCosts.hostSpendSoFar([{ status: door.pod.status, cost: door.pod.cost, startedAt: door.pod.startedAt, createdAt: door.pod.createdAt }], facts.now)
+  }
+  let status = [pods.length > 0 ? plural(pods.length, "model", "models") : "nothing running", ...unread.map(label => `${label} unread`)]
+  if (billing.length > 0) {
+    status.push(`${hourly(rate)} now`)
+    status.push(`~$${spendSpelling.fixed(spent, 2)} so far + storage`)
+  }
+  if (facts.watches.length > 0) {
+    status.push(plural(facts.watches.length, "watch", "watches"))
+  }
+  if (reading.length > 0) {
+    status.push(`reading ${reading.join(", ")}\u{2026}`)
+  }
+  const rows = [...pods.map(door => machineRow(door, facts)), ...facts.watches.map(record => watchRow(record, facts)), action("pods", `${llmhostWords.word("paid")} \u{2192}`, "Every machine, endpoint, cluster, weights disk and stock watch in your connected accounts", "open the list")]
+  return { id: "host:running", name: "RUNNING", status: status.join(" \u{b7} "), rows }
+}
+
+function boxName(box: DoorBox): string {
+  return box.kind == "this-computer" ? "this computer" : box.name
+}
+
+function hostBoxOf(box: DoorBox): hostBoxes.HostBox {
+  return { name: box.name, kind: box.kind, os: box.os, arch: "", home: "", memoryGb: box.memoryGb, unifiedMemory: box.unifiedMemory, gpus: box.gpus, engines: box.engines, bankPaths: [], discoveredAt: "" }
+}
+
+function computersGroup(facts: DoorListFacts): llmHost.LlmHostListGroup uses files, shell {
+  const id = "host:computers"
+  if (facts.boxes.length == 0) {
+    return { id, name: "MY COMPUTERS", status: "none read yet \u{2014} \u{21b5} reads this computer or adds one over SSH", act: { value: "boxes", words: "read this computer" }, folded: true, rows: [] }
+  }
+  let entries: BoxEntry[] = []
+  for (const box of facts.boxes) {
+    const held = hostBoxOf(box)
+    for (const recipe of boxRecipes.BOX_RECIPES) {
+      const fits = boxRecipes.fitsBox(recipe, held)
+      const service = boxService.readBoxService(box.name)
+      const serving = service != null && service.recipe == recipe.id && service.state == "running" ? `serving \u{b7} port ${service.localPort ?? service.port}` : null
+      const fit = boxRecipes.boxFitWords(recipe, held)
+      const entry = row(`box:${box.name}:${recipe.id}`, recipe.label, [`${recipe.label} on ${boxName(box)}`, ...tokens(recipe.contextPerSlot), fit, `download ~${recipe.downloadGb} GB`].join(" \u{b7} "), "start it", { needs: `${boxName(box)} \u{b7} ${Math.round(box.memoryGb)} GB`, weights: serving ?? (fits ? `fits \u{b7} pulls ${recipe.downloadGb} GB` : fit), ctx: ctx(recipe.contextPerSlot), price: "$0.00/hr" })
+      entries.push({ fits, entry: fits ? entry : { ...entry, dim: true } })
+    }
+  }
+  entries.sort((a, b) => (b.fits ? 1 : 0) - (a.fits ? 1 : 0))
+  const first = facts.boxes[0]
+  const status = facts.boxes.length == 1 ? `${boxName(first)} \u{b7} ${Math.round(first.memoryGb)} GB \u{b7} no key needed` : `${facts.boxes.length} computers \u{b7} no key needed`
+  return { id, name: "MY COMPUTERS", status, rows: [...shown(entries.map(item => item.entry)), action("boxes", "This computer or another over SSH \u{2192}", "Read this computer again, or add a computer you reach over SSH", "read or add a computer")] }
+}
+
+function dayMonth(text: string): string {
+  const at = catch dates.parse(text)
+  if (!at.ok) {
+    return "Invalid Date"
+  }
+  const civil = dates.civil(at.value)
+  if (civil == null) {
+    return "Invalid Date"
+  }
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec"]
+  return `${civil.day} ${months[civil.month - 1]}`
+}
+
+function bankGroup(facts: DoorListFacts): llmHost.LlmHostListGroup uses files, shell, clock, random, screen {
+  const id = "host:bank"
+  const folder = hostBank.bankFolder()
+  if (folder == null) {
+    return { id, name: "BANK", status: "no folder yet \u{2014} \u{21b5} chooses where it lives", act: { value: "bank", words: "choose a folder" }, folded: true, rows: [] }
+  }
+  const listed = fastLoad.fastLoadRecipes()
+  let bytes = 0
+  let rows: llmHost.LlmHostListRow[] = []
+  for (const recipe of listed) {
+    const title = listed.some(other => other.id != recipe.id && doorTitle(other) == doorTitle(recipe)) ? recipe.label : doorTitle(recipe)
+    const state = hostBank.bankState(recipe, folder)
+    const volume = facts.kept.find(entry => entry.state != "gone" && hostVolumes.matchesVolume(entry, recipe))
+    let remote: hostVendors.HostVendorId | null = null
+    for (const [vendor, read] of facts.machines) {
+      if (remote == null && (read.volumes ?? []).some(kept => kept.model == recipe.model && kept.bytes > 0)) {
+        remote = vendor
+      }
+    }
+    const partial = !state.banked && state.files > 0 && state.missing < state.files
+    if (!state.banked && !partial && volume == null && remote == null) {
+      continue
+    }
+    if (state.banked) {
+      bytes += state.bytes
+    }
+    const held = state.banked ? `${hostBank.bytesWords(state.bytes)} \u{b7} ${state.error != null ? "check failed" : state.verifiedAt != null ? `checked ${dayMonth(state.verifiedAt ?? "")}` : "not checked"}` : partial ? `${state.files - state.missing} of ${state.files} files` : `${hostBank.sizeWords(recipe.weightsGb)} \u{b7} not on this drive`
+    const where = volume != null ? `${volume.state == "kept" ? "kept on " : `${volume.state} on `}${volume.kind == "vast" ? `Vast.ai machine ${volume.machineId ?? 0}` : `Runpod ${volume.dataCenter}`}` : remote != null ? `kept on ${hostVendors.vendorLabel(remote)}` : "on this drive only"
+    const priced = volume == null ? "" : hostVolumes.volumePrice(volume.kind, volume.price)
+    rows.push(row(`banked:${recipe.id}`, title, [title, held, where, ...(volume != null ? [priced] : [])].join(" \u{b7} "), "open the Bank", { needs: held, weights: where, price: volume != null ? priced.split(" + ")[0].replace("/month", "/mo") : "" }))
+  }
+  for (const entry of hostBank.unservedBankEntries(folder)) {
+    bytes += entry.bytes
+    const held = hostBank.bytesWords(entry.bytes)
+    rows.push(row(`unserved:${entry.name}`, entry.name, [entry.name, held, "on this drive only", BANK_UNSERVED_WORDS].join(" \u{b7} "), "open it", { needs: held, weights: BANK_UNSERVED_WORDS }))
+  }
+  const free = hostBank.bankFree(folder)
+  let status = [hostBank.shortFolder(folder), plural(rows.length, "model", "models")]
+  if (bytes > 0) {
+    status.push(hostBank.bytesWords(bytes))
+  }
+  if (free != null) {
+    status.push(`${hostBank.bytesWords(free)} free`)
+  }
+  return { id, name: "BANK", status: status.join(" \u{b7} "), act: { value: "bank", words: "open the Bank" }, rows: shown(rows) }
+}
+
+function privateGroup(facts: DoorListFacts): llmHost.LlmHostListGroup uses files, shell {
+  const path = facts.privateFile.recipes.length > 0 ? facts.privateFile.path : null
+  return { id: "host:private", name: "PRIVATE RECIPES", status: path != null ? `${hostBank.shortFolder(path)} \u{b7} ${plural(facts.privateFile.recipes.length, "recipe", "recipes")} \u{2014} \u{21b5} changes the file` : "none \u{2014} \u{21b5} chooses a file", act: { value: privateRecipes.PRIVATE_RECIPES_ROW, words: path != null ? "change the file" : "choose a file" }, folded: true, rows: [] }
+}
+
+function fault(facts: DoorListFacts, vendor: hostVendors.HostVendorId): string | null {
+  const read = facts.reads.get(vendor)
+  if (read != null && read.state == "failed" && (read.status == 401 || read.status == 403)) {
+    return "key"
+  }
+  return read != null && (read.state == "failed" || read.state == "silent") ? "read" : null
+}
+
+function moreGroup(facts: DoorListFacts): llmHost.LlmHostListGroup uses files, shell, secrets {
+  let vendors: llmhostWords.VendorKeyRow[] = []
+  for (const id of hostVendors.HOST_VENDORS) {
+    if (hostVendor.vendorInfo(id).signIn == null) {
+      const why = fault(facts, id)
+      vendors.push({ label: hostVendors.vendorLabel(id), connected: hostVendors.vendorKey(id) != null, fault: why == "key" ? "key" : why == "read" ? "read" : null })
+    }
+  }
+  return { id: "host:more", name: "MORE", status: "vendor keys \u{b7} rent with a budget \u{b7} a GPU box over SSH \u{b7} a server already running", folded: true, rows: [
+    action("keys", "Vendor keys \u{2192}", llmhostWords.hostVendorKeysWords(vendors), "replace, remove or attach a key"),
+    action("other", "More options \u{2192}", "Rent a GPU with a budget \u{b7} a box I can reach by SSH \u{b7} a server that\u{2019}s already running \u{b7} one of my computers \u{b7} the Bank \u{b7} private recipes \u{b7} machines I\u{2019}m paying for", "open more options")
+  ] }
+}
+
+function rankOf(recipe: recipes.HostRecipe): int {
+  return ["measured", "documented", "community", "unverified"].indexOf(recipe.verified.by)
+}
+
+function modelsGroup(facts: DoorListFacts): llmHost.LlmHostListGroup {
+  let rows: llmHost.LlmHostListRow[] = []
+  for (const name of titles(facts)) {
+    const recipe = facts.recipes.filter(entry => doorListed(entry) && doorTitle(entry) == name).sorted((a, b) => rankOf(a) - rankOf(b))[0]
+    const line = [name, ...ownRecipe(facts, recipe), ...tokens(window(recipe)), needs(recipe), facts.reads.size > 0 ? "no vendor answered with its stock and price" : "attach a vendor key to see where it is in stock and its price"].join(" \u{b7} ")
+    rows.push(row(name, name, line, "open the model", { needs: needs(recipe), ctx: ctx(window(recipe)) }))
+  }
+  rows.sort((a, b) => byTier(facts, a.name, b.name))
+  return { id: "host:models", name: "MODELS", status: facts.reads.size > 0 ? "no vendor answered with stock and prices" : "attach a key to see stock and prices", rows: shown(rows) }
+}
+
+function searchGroup(search: DoorSearch): llmHost.LlmHostListGroup | null {
+  if (search.state != "ready" || search.models.length == 0) {
+    return null
+  }
+  let rows: llmHost.LlmHostListRow[] = []
+  for (const model of search.models) {
+    const words = hfRecipes.hfRowLabel(model, 0).split(" \u{b7} ")
+    const downloads = words.findIndex(word => word.startsWith("\u{2193} "))
+    const entry = row(`hf:${model.id}`, model.id, words.join(" \u{b7} "), "read its files and open the model", { needs: words.slice(1, downloads < 0 ? words.length : downloads).join(" \u{b7} "), weights: downloads < 0 ? "" : words.slice(downloads).join(" \u{b7} ") })
+    rows.push(words.some(word => word.startsWith(hfRecipes.HF_NOT_CHAT_WORDS)) ? { ...entry, dim: true } : entry)
+  }
+  return { id: "host:hf", name: "HUGGING FACE", status: plural(rows.length, "result", "results"), rows }
+}
+
+function searchNote(search: DoorSearch | null): string | null {
+  if (search == null) {
+    return null
+  }
+  if (search.state == "fetching") {
+    return `Hugging Face \u{b7} searching for \u{201c}${search.query}\u{201d}\u{2026}`
+  }
+  if (search.state == "offline") {
+    return search.words ?? hfRecipes.HF_OFFLINE_WORDS
+  }
+  return search.models.length > 0 ? null : `Hugging Face \u{b7} no results for \u{201c}${search.query}\u{201d}`
+}
+
+function doorList(facts: DoorListFacts): llmHost.LlmHostList uses files, shell, clock, random, screen, secrets {
+  let groups: llmHost.LlmHostListGroup[] = []
+  const running = runningGroup(facts)
+  if (running != null) {
+    groups.push(running)
+  }
+  if (!facts.reads.values().some(read => read.state == "answered" || read.state == "reading")) {
+    groups.push(modelsGroup(facts))
+  }
+  for (const vendor of doorVendorOrder()) {
+    groups.push(vendorGroup(vendor, facts))
+  }
+  groups.push(computersGroup(facts))
+  groups.push(bankGroup(facts))
+  groups.push(privateGroup(facts))
+  groups.push(moreGroup(facts))
+  const search = facts.search
+  const found = search == null ? null : searchGroup(search)
+  if (found != null) {
+    groups.push(found)
+  }
+  return { groups, landing: facts.landing }
+}

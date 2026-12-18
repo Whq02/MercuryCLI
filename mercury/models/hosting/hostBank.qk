@@ -394,8 +394,10 @@ function bankState(recipe: recipes.HostRecipe, folder: string | null): BankState
   return state
 }
 
-function bankFree(_folder: string): int | null {
-  return null
+function bankFree(folder: string): int | null uses files {
+  return files.free(folder) catch {
+    return null
+  }
 }
 
 function short(value: float, places: int): string {
