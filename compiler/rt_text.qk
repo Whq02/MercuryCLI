@@ -181,18 +181,53 @@ function trim(h: int, text: int, sides: int): int {
   const base = text + layout.TEXT
   const size = load(text + layout.LENGTH)
   let end = size
-  while ((sides & 2) != 0 && end > 0 && blank(load8(base + end - 1))) {
-    end -= 1
+  let step = (sides & 2) != 0 ? blankBefore(base, base + end) : 0
+  while (step > 0) {
+    end -= step
+    step = blankBefore(base, base + end)
   }
   let start = 0
-  while ((sides & 1) != 0 && start < end && blank(load8(base + start))) {
-    start += 1
+  step = (sides & 1) != 0 ? blankAt(base + start, base + end) : 0
+  while (step > 0) {
+    start += step
+    step = blankAt(base + start, base + end)
   }
   return end - start == size ? rt_share.gain(text) : from(h, base + start, end - start)
 }
 
-function blank(c: int): bool {
-  return c == 32 || c >= 9 && c <= 13
+function blankAt(at: int, end: int): int {
+  if (at >= end) {
+    return 0
+  }
+  const c = load8(at)
+  if (c == 32 || c >= 9 && c <= 13) {
+    return 1
+  }
+  if (c == 0xc2) {
+    return at + 1 < end && load8(at + 1) == 0xa0 ? 2 : 0
+  }
+  return at + 2 < end && blankThree(c, load8(at + 1), load8(at + 2)) ? 3 : 0
+}
+
+function blankBefore(start: int, at: int): int {
+  if (at <= start) {
+    return 0
+  }
+  const c = load8(at - 1)
+  if (c == 32 || c >= 9 && c <= 13) {
+    return 1
+  }
+  if (c == 0xa0 && at - 2 >= start && load8(at - 2) == 0xc2) {
+    return 2
+  }
+  return at - 3 >= start && blankThree(load8(at - 3), load8(at - 2), c) ? 3 : 0
+}
+
+function blankThree(a: int, b: int, c: int): bool {
+  if (a == 0xe2) {
+    return b == 0x80 && (c >= 0x80 && c <= 0x8a || c == 0xa8 || c == 0xa9 || c == 0xaf) || b == 0x81 && c == 0x9f
+  }
+  return a == 0xe1 && b == 0x9a && c == 0x80 || a == 0xe3 && b == 0x80 && c == 0x80 || a == 0xef && b == 0xbb && c == 0xbf
 }
 
 function quote(h: int, text: int): int {

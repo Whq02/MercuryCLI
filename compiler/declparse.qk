@@ -152,7 +152,11 @@ function fields(mut t: schema.Tree, params: bool): int {
         t.nodes[ty].text = syntax.callable(sig)
       }
     }
-    items.push(ast.word(t, params && t.changing.size > 0 && t.changing.has((t.tokens[at] >> 24)) ? tag.MUT_PARAM : kind, at, [ty]))
+    const made = ast.word(t, params && t.changing.size > 0 && t.changing.has((t.tokens[at] >> 24)) ? tag.MUT_PARAM : kind, at, [ty])
+    if (absent) {
+      t.nodes[made].target = typekey.OMITTED
+    }
+    items.push(made)
     if (!syntax.eat(t, lex.COMMA)) {
       syntax.want(t, close)
       break
