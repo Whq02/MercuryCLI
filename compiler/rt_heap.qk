@@ -72,13 +72,13 @@ function spare(h: int, size: int): int {
 }
 
 function grow(h: int, size: int, zero: int): int {
-  const total = span(size)
+  const total = sized(size)
   if ((size | total) < 0 || total >= WIDE) {
     return rt_fail.stop(4)
   }
   let bin = load(h + layout.SHELF) + (total > SMALL ? slot(total) : total)
   let block = load(bin)
-  if (total > SMALL && (block == 0 || (load(block - 8) & (WIDE - 1)) < total)) {
+  if (total >= BIG && (block == 0 || (load(block - 8) & (WIDE - 1)) < total)) {
     bin = load(h + layout.SHELF) + slot(rounded(total))
     block = load(bin)
   }
@@ -115,6 +115,11 @@ function region(h: int, total: int): int {
 
 function span(size: int): int {
   return size == 0 ? 16 : (size + 15) & -8
+}
+
+function sized(size: int): int {
+  const exact = span(size)
+  return exact > SMALL && exact < BIG ? rounded(exact) : exact
 }
 
 function rounded(total: int): int {
@@ -233,15 +238,14 @@ function regrow(h: int, list: int, old: int, size: int): int {
 }
 
 function trim(h: int, ptr: int, old: int, size: int): int {
-  const start = ptr - 8
-  const word = load(start)
+  const word = load(ptr - 8)
   const born = word & -WIDE
-  const total = span(size)
-  if (size < old && total < word - born && born != MAPPED && start + word - born == load(h + layout.NEXT)) {
-    store(h + layout.NEXT, start + total)
-    store(start, total | born)
+  if (size >= old || sized(size) >= word - born || born == MAPPED) {
+    return ptr
   }
-  return ptr
+  const out = rt_bytes.copy(spare(h, size), ptr, size)
+  file(h, ptr)
+  return out
 }
 
 function allocated(h: int): int {
