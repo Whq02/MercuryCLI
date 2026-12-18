@@ -2,6 +2,10 @@ type TerminalGround = { state: "painted" | "original" | "unknown", color: int }
 
 let painted = false
 let paintedSpec = 0
+let paintedBy = ""
+let exactOriginal: string | null = null
+let paintedAtQuerySend: bool | null = null
+let exitRestored = false
 
 function oasisBgAllowed(): bool uses screen, shell {
   if (!flagRegistry.flagEnabled("MERCURY_OASIS_BG")) {
@@ -37,29 +41,89 @@ function oasisBgSet(rgb: int): string {
   return `\x1b]11;${hexSpec(rgb)}\x07`
 }
 
+function oasisBgSpec(spec: string): string {
+  return `\x1b]11;${spec}\x07`
+}
+
 function oasisBgExit(): string {
   return "\x1b]111\x07"
 }
 
 door function paint(rgb: int): bool {
-  if (painted && paintedSpec == rgb) {
-    return false
+  if (!painted) {
+    painted = true
+    paintedBy = "oasis"
+    paintedSpec = rgb
+    return true
   }
-  painted = true
-  paintedSpec = rgb
-  return true
+  if (paintedBy == "oasis" && paintedSpec != rgb) {
+    paintedSpec = rgb
+    return true
+  }
+  return false
 }
 
 door function unpaint(): bool {
-  if (!painted) {
+  if (!painted || paintedBy != "oasis") {
     return false
   }
   painted = false
+  paintedBy = ""
+  return true
+}
+
+door function exited(): bool {
+  if (exitRestored || !painted) {
+    return false
+  }
+  exitRestored = true
+  painted = false
+  paintedBy = ""
+  return true
+}
+
+door function restored(): string {
+  const original = exactOriginal
+  return original != null ? oasisBgSpec(original) : oasisBgExit()
+}
+
+door function markOriginalGroundQuerySent() {
+  paintedAtQuerySend = painted
+}
+
+door function warmed(spec: string): bool {
+  if (paintedAtQuerySend != false) {
+    return false
+  }
+  if (exactOriginal == null) {
+    exactOriginal = spec
+  }
+  if (painted) {
+    return false
+  }
+  painted = true
+  paintedBy = "warm"
+  paintedSpec = mercuryPalette.NIGHT
   return true
 }
 
 door function terminalGround(): TerminalGround {
-  return painted ? { state: "painted", color: paintedSpec } : { state: "unknown", color: 0 }
+  if (painted) {
+    return { state: "painted", color: paintedSpec }
+  }
+  const original = exactOriginal
+  const color = original == null ? null : osc.parseOscColor(original)
+  return color == null ? { state: "unknown", color: 0 } : { state: "original", color }
+}
+
+function noteOriginalGroundReply(spec: string) uses screen, shell {
+  const term = shell.env("TERM") ?? ""
+  if (spec == "" || shouldHonorNoColor() || term == "dumb" || term == "linux" || useMercuryTokens.themeName() == "mono") {
+    return
+  }
+  if (warmed(spec)) {
+    screen.write(oasisBgSet(mercuryPalette.NIGHT))
+  }
 }
 
 let allowed = false
@@ -87,12 +151,12 @@ function syncPainted(theme: string) uses screen {
       screen.write(oasisBgSet(spec))
     }
   } else if (unpaint()) {
-    screen.write(oasisBgExit())
+    screen.write(restored())
   }
 }
 
 function exitOasisBg() uses screen {
-  if (unpaint()) {
-    screen.write(oasisBgExit())
+  if (exited()) {
+    screen.write(restored())
   }
 }

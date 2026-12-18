@@ -873,3 +873,6 @@ src/screen/cockpit/inputSelectionBridge.ts -> mercury/screen/composer/composerSe
 src/screen/cockpit/pointerShape.ts -> mercury/screen/mouse/pointer.qk (folded: pointerShapeSeq and POINTER_SHAPE_RESET; the renderer writes a changed shape only under MERCURY_POINTER_SHAPE)
 src/screen/composer/input-core/messageQueueTypes.ts -> mercury/screen/composer/input-core/messageQueueTypes.qk (commandQueue logs each operation; the chat loop and the runner's turn driver write them as queue-operation rows through transcriptsWriter.recordQueueOperation)
 src/screen/cockpit/composerSeed.ts -> mercury/screen/cockpit/composerSeed.qk (the seeder, trimmer, arming and decline-row report are folded: the card hands its seed and trim to the composer's own text in useChatAsks.pressed and reads its decline row itself)
+src/screen/cockpit/warmBackground.ts -> mercury/screen/cockpit/warmBackground.qk
+src/screen/cockpit/deviceHeadroom.ts -> mercury/screen/cockpit/deviceHeadroom.qk
+src/screen/cockpit/turnSignals.ts -> mercury/screen/cockpit-gauges/critterSleep.qk (folded: the turn's liveness reaches the critter as observe(active, now) from the chat's state each paint)
