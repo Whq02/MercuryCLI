@@ -1,0 +1,326 @@
+const REPORTER_CASE_CAP = 200
+const MESSAGE_CAP = 300
+const ANSI = regex.compile("\\x1b\\[[0-9;]*m", "g")
+const STACK_AT = regex.compile("\\n\\s+at ", "")
+const GO_TEST_ACTIONS = ["start", "run", "pause", "cont", "pass", "fail", "skip", "output", "bench", "build-output", "build-fail"]
+const GO_LOCATION = regex.compile("^\\s*([\\w./\\\\-]+\\.go):(\\d+):\\s*(.*)$", "")
+const GO_RUN_LINE = regex.compile("^(=== |--- )", "")
+const GO_PACKAGE_LINE = regex.compile("^(FAIL|ok)\\b", "")
+const NAME_SEGMENT = regex.compile("[^/]+", "g")
+
+type ReporterRead = { counts: pythonTests.TestCounts, failures: string[], passedIds: string[], failedIds: string[], cases: pythonTests.TestCaseResult[], casesTruncated: int }
+
+type JsonLocation = { line?: int, column?: int }
+
+type JsonAssertion = { fullName?: string, title?: string, ancestorTitles?: string[], status?: string, failureMessages?: string[], location?: JsonLocation, duration?: int }
+
+type JsonFileResult = { name?: string, status?: string, message?: string, assertionResults?: JsonAssertion[] }
+
+type GoEvent = { Action?: string, Package?: string, ImportPath?: string, Test?: string, Output?: string }
+
+type GoTestRow = { id: string, outcome: string, output: string[] }
+
+type GoPackageRow = { outcome: string, output: string[], failedTests: int }
+
+function relativeTo(root: string, p: string): string uses files {
+  if (!paths.isAbsolute(filesPath.style(), p)) {
+    return p
+  }
+  const rel = paths.relative(filesPath.style(), root, p)
+  return rel == null || rel.startsWith("..") ? p : rel
+}
+
+function firstLines(text: string): string {
+  const clean = regex.replace(ANSI, text, "")
+  const stack = regex.find(STACK_AT, clean, 0)
+  const head = stack == null ? clean : clean.slice(0, stack.start)
+  return head.trim().split("\n").map(l => l.trim()).filter(l => l != "").join(" \u{b7} ").slice(0, MESSAGE_CAP)
+}
+
+function lineOf(messages: string[], file: string): int | null uses files {
+  const re = regex.compile(`${regex.escape(paths.basename(filesPath.style(), file))}:(\\d+):\\d+`, "") catch {
+    return null
+  }
+  for (const m of messages) {
+    const clean = regex.replace(ANSI, m, "")
+    const hit = regex.find(re, clean, 0)
+    if (hit != null) {
+      return int(regex.group(hit, clean, 1) ?? "")
+    }
+  }
+  return null
+}
+
+function bounded(rows: pythonTests.TestCaseResult[]): ReporterRead {
+  return rows.length > REPORTER_CASE_CAP ? { counts: { passed: 0, failed: 0, skipped: 0, errored: 0 }, failures: [], passedIds: [], failedIds: [], cases: rows.slice(0, REPORTER_CASE_CAP), casesTruncated: rows.length - REPORTER_CASE_CAP } : { counts: { passed: 0, failed: 0, skipped: 0, errored: 0 }, failures: [], passedIds: [], failedIds: [], cases: rows, casesTruncated: 0 }
+}
+
+function textOf(v: json.Value): string | null {
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function intOf(v: json.Value): int | null {
+  return v != null && v.kind == "int" ? v.int : null
+}
+
+function stringsOf(v: json.Value): string[] | null {
+  if (v == null || v.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of v.list) {
+    out.push(item != null && item.kind == "string" ? item.string : json.stringify(item))
+  }
+  return out
+}
+
+function parseJsonReporter(text: string, root: string): ReporterRead | null uses files {
+  const report = json.parse(text) catch {
+    return null
+  }
+  if (report == null || report.kind != "map") {
+    return null
+  }
+  const results = report.map.get("testResults")
+  const total = report.map.get("numTotalTests")
+  if (results == null || results.kind != "list" || total == null || (total.kind != "int" && total.kind != "decimal")) {
+    return null
+  }
+  let rows: pythonTests.TestCaseResult[] = []
+  let passedIds: string[] = []
+  let failedIds: string[] = []
+  let failures: string[] = []
+  let passed = 0
+  let failed = 0
+  let skipped = 0
+  let errored = 0
+  for (const file of results.list) {
+    if (file == null || file.kind != "map") {
+      continue
+    }
+    const rawName = textOf(file.map.get("name"))
+    const fileName = rawName != null ? relativeTo(root, rawName) : null
+    const assertions = file.map.get("assertionResults")
+    let failedHere = 0
+    if (assertions != null && assertions.kind == "list") {
+      for (const a of assertions.list) {
+        if (a == null || a.kind != "map") {
+          continue
+        }
+        const title = textOf(a.map.get("title"))
+        const ancestors = stringsOf(a.map.get("ancestorTitles"))
+        const id = (textOf(a.map.get("fullName")) ?? [...(ancestors ?? []), title ?? ""].join(" ")).trim()
+        const identity = fileName != null && fileName != "" ? `${fileName}::${id}` : id
+        const status = textOf(a.map.get("status")) ?? ""
+        if (status == "passed") {
+          passedIds.push(identity)
+          passed += 1
+        } else if (status == "failed") {
+          failed += 1
+          failedIds.push(identity)
+          failedHere += 1
+          failures.push(id)
+          const messages = stringsOf(a.map.get("failureMessages")) ?? []
+          const location = a.map.get("location")
+          const locatedLine = location != null && location.kind == "map" ? intOf(location.map.get("line")) : null
+          const line = locatedLine ?? (fileName != null && fileName != "" ? lineOf(messages, fileName) : null)
+          const duration = a.map.get("duration")
+          rows.push({
+            id,
+            nameParts: title != null && ancestors != null ? [...ancestors, title] : null,
+            outcome: "failed",
+            file: fileName != null && fileName != "" ? fileName : null,
+            line,
+            message: messages.length > 0 ? firstLines(messages.join("\n")) : null,
+            durationMs: duration != null && duration.kind == "int" ? duration.int : duration != null && duration.kind == "decimal" ? Math.round(parseFloat(duration.literal)) : null
+          })
+        } else if (status == "pending" || status == "skipped" || status == "todo" || status == "disabled") {
+          skipped += 1
+        }
+      }
+    }
+    if (textOf(file.map.get("status")) == "failed" && failedHere == 0) {
+      errored += 1
+      const id = fileName != null && fileName != "" ? fileName : "(unnamed file)"
+      failures.push(id)
+      const message = textOf(file.map.get("message"))
+      rows.push({ id, outcome: "errored", file: fileName != null && fileName != "" ? fileName : null, message: message != null && message != "" ? firstLines(message) : null })
+    }
+  }
+  const kept = bounded(rows)
+  return { counts: { passed, failed, skipped, errored }, failures, passedIds, failedIds, cases: kept.cases, casesTruncated: kept.casesTruncated }
+}
+
+function trimNewline(text: string): string {
+  return text.endsWith("\n") ? text.slice(0, text.length - 1) : text
+}
+
+function parseGoTestJson(text: string): ReporterRead | null {
+  let tests: Map<string, GoTestRow> = new Map()
+  let packages: Map<string, GoPackageRow> = new Map()
+  let events = 0
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith("{")) {
+      continue
+    }
+    const ev = json.parse<GoEvent>(trimmed) catch {
+      continue
+    }
+    const action = ev.Action
+    if (action == null || !GO_TEST_ACTIONS.includes(action)) {
+      continue
+    }
+    events += 1
+    const pkg = ev.Package ?? ev.ImportPath ?? ""
+    let packageRow = packages.get(pkg) ?? { outcome: "", output: [], failedTests: 0 }
+    const test = ev.Test ?? ""
+    if (test != "") {
+      const key = `${pkg}\x00${test}`
+      let row = tests.get(key) ?? { id: test, outcome: "", output: [] }
+      if (action == "output" && ev.Output != null && row.output.length < 60) {
+        row.output.push(trimNewline(ev.Output))
+      }
+      if (action == "pass") {
+        row.outcome = "passed"
+      }
+      if (action == "skip") {
+        row.outcome = "skipped"
+      }
+      if (action == "fail") {
+        row.outcome = "failed"
+        packageRow.failedTests += 1
+      }
+      tests.set(key, row)
+      packages.set(pkg, packageRow)
+      continue
+    }
+    if ((action == "output" || action == "build-output") && ev.Output != null && packageRow.output.length < 60) {
+      packageRow.output.push(trimNewline(ev.Output))
+    }
+    if (action == "pass") {
+      packageRow.outcome = "passed"
+    }
+    if (action == "skip") {
+      packageRow.outcome = "skipped"
+    }
+    if (action == "fail" || action == "build-fail") {
+      packageRow.outcome = "failed"
+    }
+    packages.set(pkg, packageRow)
+  }
+  if (events == 0) {
+    return null
+  }
+  let rows: pythonTests.TestCaseResult[] = []
+  let passedIds: string[] = []
+  let failedIds: string[] = []
+  let failures: string[] = []
+  let passed = 0
+  let failed = 0
+  let skipped = 0
+  let errored = 0
+  for (const [key, row] of tests) {
+    const identity = key.split("\x00").join("::")
+    if (row.outcome == "passed") {
+      passedIds.push(identity)
+      passed += 1
+    } else if (row.outcome == "skipped") {
+      skipped += 1
+    } else if (row.outcome == "failed") {
+      failedIds.push(identity)
+      failed += 1
+      failures.push(row.id)
+      let file: string | null = null
+      let at: int | null = null
+      for (const l of row.output) {
+        const m = regex.find(GO_LOCATION, l, 0)
+        if (m != null) {
+          file = regex.group(m, l, 1)
+          at = int(regex.group(m, l, 2) ?? "")
+          break
+        }
+      }
+      let parts: string[] = []
+      for (const l of row.output) {
+        for (const piece of l.split("\n")) {
+          const m = regex.find(GO_LOCATION, piece, 0)
+          const said = (m != null ? regex.group(m, piece, 3) ?? piece : piece).trim()
+          if (said != "" && !regex.test(GO_RUN_LINE, said)) {
+            parts.push(said)
+          }
+        }
+      }
+      const message = parts.join(" \u{b7} ")
+      rows.push({ id: row.id, outcome: "failed", file, line: at, message: message != "" ? message.slice(0, MESSAGE_CAP) : null })
+    }
+  }
+  for (const [pkg, row] of packages) {
+    if (row.outcome != "failed" || row.failedTests > 0) {
+      continue
+    }
+    errored += 1
+    const id = pkg != "" ? pkg : "(package)"
+    failures.push(id)
+    let file: string | null = null
+    let at: int | null = null
+    for (const l of row.output) {
+      const m = regex.find(GO_LOCATION, l, 0)
+      if (m != null) {
+        file = regex.group(m, l, 1)
+        at = int(regex.group(m, l, 2) ?? "")
+        break
+      }
+    }
+    const message = row.output.map(l => l.trim()).filter(l => l != "" && !regex.test(GO_PACKAGE_LINE, l)).join(" \u{b7} ")
+    rows.push({ id, outcome: "errored", file, line: at, message: message != "" ? message.slice(0, MESSAGE_CAP) : null })
+  }
+  const kept = bounded(rows)
+  return { counts: { passed, failed, skipped, errored }, failures, passedIds, failedIds, cases: kept.cases, casesTruncated: kept.casesTruncated }
+}
+
+function segmentsOf(name: string): string[] {
+  return regex.all(NAME_SEGMENT, name).map(m => name.slice(m.start, m.end))
+}
+
+function goAnchoredPattern(name: string): string {
+  return segmentsOf(name).map(s => `^${strings.escapeRegExp(s)}$`).join("/")
+}
+
+function goRunPattern(failures: string[]): string {
+  let unique: string[] = []
+  for (const f of failures) {
+    if (f != "" && !unique.includes(f)) {
+      unique.push(f)
+    }
+  }
+  const leaves = unique.filter(f => !unique.some(other => other.startsWith(`${f}/`)))
+  const split = leaves.map(segmentsOf).filter(parts => parts.length > 0)
+  if (split.length > 0 && split.every(parts => parts.length >= 2 && parts.length == split[0].length)) {
+    const parent = split[0].slice(0, split[0].length - 1)
+    if (split.every(parts => parent.every((seg, i) => parts[i] == seg))) {
+      let last: string[] = []
+      for (const parts of split) {
+        const tip = parts[parts.length - 1]
+        if (!last.includes(tip)) {
+          last.push(tip)
+        }
+      }
+      const tail = last.length == 1 ? `^${strings.escapeRegExp(last[0])}$` : `^(${last.map(strings.escapeRegExp).join("|")})$`
+      return [...parent.map(seg => `^${strings.escapeRegExp(seg)}$`), tail].join("/")
+    }
+  }
+  let tops: string[] = []
+  for (const f of unique) {
+    const top = segmentsOf(f)[0] ?? ""
+    if (f.startsWith(top) && top != "" && !tops.includes(top)) {
+      tops.push(top)
+    }
+  }
+  return `^(${tops.map(strings.escapeRegExp).join("|")})$`
+}
+
+function jsTestNamePattern(runner: string, name: string, parts: string[] | null): string {
+  const body = parts != null && parts.length > 0 ? parts.map(strings.escapeRegExp).join(runner == "vitest" ? "(?: > | )" : " ") : strings.escapeRegExp(name)
+  return `^${body}$`
+}
