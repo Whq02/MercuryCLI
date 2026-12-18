@@ -1,4 +1,4 @@
-const ANNOTATION = regex.compile("\\[(?:[0-9]+m|served)\\]", "gi")
+const ANNOTATION = regex.compile("\\[(?:[0-9]+m|served)\\]", "i")
 
 function bareModelIdOf(id: string): string {
   return regex.replace(ANNOTATION, id.trim().toLowerCase(), "")

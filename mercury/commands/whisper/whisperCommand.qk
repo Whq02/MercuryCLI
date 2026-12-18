@@ -1,3 +1,3 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "crew/crewmates/channelCommand" }
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  return channelCommand.runChannelCommand("whisper", args, chatting)
 }

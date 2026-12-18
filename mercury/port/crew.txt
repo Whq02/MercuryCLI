@@ -20,3 +20,4 @@ src/crew/agents/agentMemory.ts -> mercury/crew/agents/agentMemory.qk
 src/crew/crewmates/obligations.ts -> mercury/crew/crewmates/obligations.qk
 src/crew/crewmates/crewWorktreeReminder.ts -> mercury/crew/crewmates/crewWorktreeReminder.qk
 src/crew/leases/door.ts -> mercury/crew/leases/leaseDoor.qk (not ported yet: fails NotYet, and the permission check lets the write go on as today's does when the gate cannot be read)
+src/crew/crewmates/channelCommand.ts -> mercury/crew/crewmates/channelCommand.qk

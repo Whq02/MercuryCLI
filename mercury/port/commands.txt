@@ -49,7 +49,6 @@ src/commands/extensions/extensions.tsx -> mercury/commands/extensions/extensions
 src/commands/extensions/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/feedback/feedback.tsx -> mercury/commands/feedback/feedbackCommand.qk (NotYet inside)
 src/commands/feedback/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/general/index.ts -> mercury/commands/general/generalCommand.qk (NotYet inside)
 src/commands/health/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/hooks/hooks.tsx -> mercury/commands/hooks/hooksCommand.qk (NotYet inside)
 src/commands/hooks/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -78,7 +77,7 @@ src/commands/orient/orient.ts -> mercury/commands/orient/orientCommand.qk (NotYe
 src/commands/phone/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/phone/phone.tsx -> mercury/commands/phone/phoneCommand.qk (NotYet inside)
 src/commands/rename/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/rename/rename.ts -> mercury/commands/rename/renameCommand.qk (NotYet inside)
+src/commands/rename/rename.ts -> mercury/commands/rename/renameCommand.qk
 src/commands/restart/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/restart/restart.ts -> mercury/commands/restart/restartCommand.qk (NotYet inside)
 src/commands/review/index.ts -> mercury/commands/review/reviewCommand.qk
@@ -104,7 +103,6 @@ src/commands/swarm/index.ts -> mercury/commands/catalogue/commandList.qk (folded
 src/commands/swarm/swarm.ts -> mercury/commands/swarm/swarmCommand.qk (NotYet inside)
 src/commands/swarmchat/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/swarmchat/swarmchat.ts -> mercury/commands/swarmchat/swarmchatCommand.qk
-src/commands/team/index.ts -> mercury/commands/team/teamCommand.qk (NotYet inside)
 src/commands/trace/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/trace/trace.tsx -> mercury/commands/trace/traceCommand.qk (NotYet inside)
 src/commands/update-notes/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -114,7 +112,6 @@ src/commands/vim/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/vim/vim.ts -> mercury/commands/vim/vimCommand.qk (NotYet inside)
 src/commands/voice/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/voice/voice.ts -> mercury/commands/voice/voiceCommand.qk (NotYet inside)
-src/commands/whisper/index.ts -> mercury/commands/whisper/whisperCommand.qk (NotYet inside)
 src/commands/workbench/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/workbench/workbench.tsx -> mercury/commands/workbench/workbenchCommand.qk (NotYet inside)
 src/engine/message-shapes/messageTags.ts -> mercury/engine/message-shapes/messageTags.qk
@@ -139,3 +136,7 @@ src/commands/health/HealthCertificate.tsx -> mercury/commands/health/healthComma
 src/commands/health/certificate/healthCertificateView.tsx -> mercury/commands/health/healthCommand.qk (folded)
 src/commands/health/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/kill/shared.ts -> mercury/commands/kill/shared.qk
+src/commands/rename/generateSessionName.ts -> mercury/commands/rename/generateSessionName.qk
+src/commands/general/index.ts -> mercury/commands/general/generalCommand.qk
+src/commands/team/index.ts -> mercury/commands/team/teamCommand.qk
+src/commands/whisper/index.ts -> mercury/commands/whisper/whisperCommand.qk

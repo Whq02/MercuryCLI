@@ -1,3 +1,30 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "commands/rename/rename" }
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  let rawName = args.trim()
+  if (rawName == "") {
+    const history = transcriptReader.history(chatting.kept.record)
+    chat.working("", clock.now())
+    const generated = generateSessionName.generateSessionName(history, chatting) catch (e: generateSessionName.Failed) {
+      chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
+      return processSlashCommand.closed("rename", args, `Could not generate a session name (${e.reason}). Use /rename <name> to name the session directly.`, "system", false, chatting)
+    }
+    chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
+    if (generated == null || generated.trim() == "") {
+      return processSlashCommand.closed("rename", args, "No conversation context to generate a name from yet. Use /rename <name> to name the session directly.", "system", false, chatting)
+    }
+    rawName = generated
+  }
+  const sanitized = unicodeSanitization.partiallySanitizeUnicode(rawName) catch {
+    return processSlashCommand.closed("rename", args, "A session name needs visible text.", "system", false, chatting)
+  }
+  const name = sanitized.trim()
+  if (name == "") {
+    return processSlashCommand.closed("rename", args, "A session name needs visible text.", "system", false, chatting)
+  }
+  const now = clock.now()
+  if (!transcriptsWriter.titled(chatting.kept, now, name) || !transcriptsWriter.named(chatting.kept, now, name)) {
+    chatting.status = 1
+    return "done"
+  }
+  chat.entitled(name)
+  return processSlashCommand.closed("rename", args, `Renamed this session to ${name}`, "system", false, chatting)
 }

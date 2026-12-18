@@ -49,7 +49,7 @@ const HYBRID_THINKING = regex.compile("^(?:qwen3(?:\\.[0-9]+)?-(?:max|plus|flash
 const PRESERVES_THINKING = regex.compile("^(?:qwen3\\.8-(?:max|flash|omni-flash)|qwen3\\.7-(?:max|plus|flash)|qwen3\\.6-plus)(?:-|$)", "")
 const EFFORT_DIAL = regex.compile("^qwen3\\.8-(?:max|flash|omni-flash|2\\.4t-a95b|27b)(?:-|$)", "")
 const QWEN4 = regex.compile("^qwen4(?:\\.[0-9]+)?-(?:max|plus|flash|omni-flash|[0-9]+b)(?:-|$)", "")
-const SERVED_MARK = regex.compile("\\[(?:[0-9]+m|served)\\]", "gi")
+const SERVED_MARK = regex.compile("\\[(?:[0-9]+m|served)\\]", "i")
 const QWEN_ID = regex.compile("^(?:qwen|qwq|qvq)(?:[0-9.]|-)", "")
 const NOT_TEXT = regex.compile("(?:-tts|-asr|embedding|rerank|-image|-video|realtime|livetranslate|-ocr|-audio-|-mt-|wan[0-9])", "i")
 

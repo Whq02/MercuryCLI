@@ -248,6 +248,11 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       fields.set("sessionId", tail.sessionId)
       fields.set("at", note.at)
       out.push(encoded(tail, meta("custom-title", fields), now))
+    case "agentName":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("agentName", note.name)
+      fields.set("sessionId", tail.sessionId)
+      out.push(encoded(tail, meta("agent-name", fields), now))
     case "rules":
       let fields: Map<string, json.Value> = new Map()
       fields.set("at", note.at)
@@ -355,6 +360,13 @@ function lose(mut kept: Kept, turn: int, line: string, why: string): Kept | null
 
 function cleared(kept: Kept, at: int): bool uses files, screen, shell, clock, random {
   return keep(kept.record, `{"kind":"clear","at":${at}}`)
+}
+
+function named(kept: Kept, at: int, name: string): bool uses files, screen, shell, clock, random {
+  let out: string[] = [`{"kind":"agentName","at":${at}`]
+  text("name", name, out)
+  out.push("}")
+  return keep(kept.record, out.join(""))
 }
 
 function titled(kept: Kept, at: int, title: string): bool uses files, screen, shell, clock, random {
