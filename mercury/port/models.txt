@@ -252,3 +252,7 @@ src/models/roads/slotSwitch.ts -> mercury/models/roads/slotSwitch.qk
 src/models/roads/anthropic/rateLimitMessages.ts -> mercury/models/roads/anthropic/rateLimitMessages.qk
 src/models/roads/anthropic/modelRefusal.ts -> mercury/models/roads/anthropic/modelRefusal.qk
 src/models/roads/anthropic/anthropicWorkspace.ts -> mercury/engine/requests/apiErrorRows.qk (folded: the fix words and their test)
+src/models/roads/xai/xaiLogin.ts -> mercury/models/roads/xai/xaiLogin.qk (the API key; the management key, the Grok sign-in wait)
+src/models/roads/orcarouter/orcarouterLogin.ts -> mercury/models/roads/orcarouter/orcarouterLogin.qk (the API key; the device sign-in waits)
+src/models/roads/nous/nousLogin.ts -> mercury/models/roads/nous/nousLogin.qk (the API key; the device sign-in waits)
+src/models/roads/nous/nousUsageState.ts -> mercury/models/roads/nous/nousUsageState.qk

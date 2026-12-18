@@ -1,0 +1,16 @@
+function storeOrcarouterApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty OrcaRouter API key." }
+  }
+  const got = compatRoadCatalogue.answeredWith("orcarouter", `${compatRoadAccounts.apiBase("orcarouter")}/models`, key)
+  if (got.status == 401 || got.status == 403) {
+    return { ok: false, stored: false, receipt: `OrcaRouter refused this key (HTTP ${got.status}) \u{2014} create a key at orcarouter.ai/console/token and paste again.` }
+  }
+  if (signin.kept("orcarouter", key) != "") {
+    return { ok: false, stored: false, receipt: "Could not store the OrcaRouter key \u{2014} retry from /logins orcarouter." }
+  }
+  signInLedger.recordSignIn("orcarouter", "api-key")
+  const shadow = signin.shadowOf(["ORCAROUTER_API_KEY"]) != "" ? " ORCAROUTER_API_KEY is set and wins over this stored key." : ""
+  return { ok: true, stored: true, receipt: `OrcaRouter API key stored. Requests bill OrcaRouter credits.${shadow}` }
+}

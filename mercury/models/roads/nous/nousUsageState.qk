@@ -1,0 +1,174 @@
+const NOUS_PORTAL_BASE_URL = "https://portal.nousresearch.com"
+const PROBE_TIMEOUT_MS = 10000
+
+type NousSubscriptionFacts = { plan?: string, tier?: float, monthlyCharge?: float, monthlyCredits?: float, currentPeriodEnd?: string, creditsRemaining?: float, rolloverCredits?: float }
+
+type NousPaidAccessFacts = { allowed?: bool, reason?: string, hasActiveSubscription?: bool, totalUsableCredits?: float, subscriptionCreditsRemaining?: float, purchasedCreditsRemaining?: float, memberSpendCapUsd?: float, memberSpendUsd?: float, memberSpendCapRemainingUsd?: float }
+
+type NousObservedAccount = { observedAtMs: int, accountTier?: string, email?: string, organisationName?: string, subscription?: NousSubscriptionFacts, paidAccess?: NousPaidAccessFacts }
+
+type NousAccountFailure = { kind: "refused" | "unreachable", atMs: int, status?: int, message: string, source?: string }
+
+type NousAccountProbe = { state: "confirmed", account: NousObservedAccount } | { state: "refused", status: int, message: string } | { state: "unreachable", message: string }
+
+let observed: NousObservedAccount | null = null
+let failure: NousAccountFailure | null = null
+let observedIdentity = "none"
+
+function nousPortalBase(): string uses shell {
+  let base = (shell.env("MERCURY_NOUS_PORTAL_BASE") ?? "").trim()
+  if (base == "") {
+    base = NOUS_PORTAL_BASE_URL
+  }
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return base
+}
+
+function nousAccountUrl(): string uses shell {
+  return `${nousPortalBase()}/api/oauth/account`
+}
+
+function nousAccountIdentity(): string uses secrets {
+  return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("nous")?.key)
+}
+
+door function held(identity: string): NousObservedAccount | null {
+  if (observedIdentity != identity) {
+    observed = null
+    failure = null
+    observedIdentity = "none"
+  }
+  return observed
+}
+
+door function heldFailure(): NousAccountFailure | null {
+  return failure
+}
+
+door function settled(account: NousObservedAccount | null, failed: NousAccountFailure | null, identity: string) {
+  if (account != null) {
+    observed = account
+  }
+  failure = failed
+  observedIdentity = identity
+}
+
+function nousObservedAccount(): NousObservedAccount | null uses secrets {
+  return held(nousAccountIdentity())
+}
+
+function nousAccountFailure(): NousAccountFailure | null uses secrets {
+  held(nousAccountIdentity())
+  return heldFailure()
+}
+
+function num(v: json.Value): float | null {
+  if (v != null && v.kind == "string") {
+    if (v.string.trim() == "") {
+      return null
+    }
+    const read = parseFloat(v.string.trim())
+    return Number.isNaN(read) ? null : read
+  }
+  return catalogueBody.amount(v)
+}
+
+function str(v: json.Value): string | null {
+  return v != null && v.kind == "string" && v.string.trim() != "" ? v.string : null
+}
+
+function flag(v: json.Value): bool | null {
+  return v != null && v.kind == "bool" ? v.bool : null
+}
+
+function some(v: json.Value): bool {
+  return v != null && v.kind == "map"
+}
+
+function decodeNousAccount(body: json.Value, nowMs: int): NousObservedAccount | null {
+  if (body == null || body.kind != "map" || str(wirecore.at(body, "error")) != null) {
+    return null
+  }
+  const user = wirecore.at(body, "user")
+  const organisation = wirecore.at(body, "organisation")
+  const subscription = wirecore.at(body, "subscription")
+  const access = wirecore.at(body, "paid_service_access")
+  if (!some(user) && !some(subscription) && !some(access) && !some(organisation)) {
+    return null
+  }
+  let subscriptionFacts: NousSubscriptionFacts | null = null
+  if (some(subscription)) {
+    const facts: NousSubscriptionFacts = { plan: str(wirecore.at(subscription, "plan")), tier: num(wirecore.at(subscription, "tier")), monthlyCharge: num(wirecore.at(subscription, "monthly_charge")), monthlyCredits: num(wirecore.at(subscription, "monthly_credits")), currentPeriodEnd: str(wirecore.at(subscription, "current_period_end")), creditsRemaining: num(wirecore.at(subscription, "credits_remaining")), rolloverCredits: num(wirecore.at(subscription, "rollover_credits")) }
+    if (facts.plan != null || facts.tier != null || facts.monthlyCharge != null || facts.monthlyCredits != null || facts.currentPeriodEnd != null || facts.creditsRemaining != null || facts.rolloverCredits != null) {
+      subscriptionFacts = facts
+    }
+  }
+  let accessFacts: NousPaidAccessFacts | null = null
+  if (some(access)) {
+    const facts: NousPaidAccessFacts = { allowed: flag(wirecore.at(access, "allowed")), reason: str(wirecore.at(access, "reason")), hasActiveSubscription: flag(wirecore.at(access, "has_active_subscription")), totalUsableCredits: num(wirecore.at(access, "total_usable_credits")), subscriptionCreditsRemaining: num(wirecore.at(access, "subscription_credits_remaining")), purchasedCreditsRemaining: num(wirecore.at(access, "purchased_credits_remaining")), memberSpendCapUsd: num(wirecore.at(access, "member_spend_cap_usd")), memberSpendUsd: num(wirecore.at(access, "member_spend_usd")), memberSpendCapRemainingUsd: num(wirecore.at(access, "member_spend_cap_remaining_usd")) }
+    if (facts.allowed != null || facts.reason != null || facts.hasActiveSubscription != null || facts.totalUsableCredits != null || facts.subscriptionCreditsRemaining != null || facts.purchasedCreditsRemaining != null || facts.memberSpendCapUsd != null || facts.memberSpendUsd != null || facts.memberSpendCapRemainingUsd != null) {
+      accessFacts = facts
+    }
+  }
+  return { observedAtMs: nowMs, accountTier: str(wirecore.at(body, "account_tier")) ?? str(wirecore.at(user, "account_tier")), email: str(wirecore.at(user, "email")), organisationName: str(wirecore.at(organisation, "name")), subscription: subscriptionFacts, paidAccess: accessFacts }
+}
+
+function fetchNousAccount(key: string, source: string): NousAccountProbe uses shell, network, clock {
+  const now = clock.now()
+  const identity = credentialIdentity.credentialFingerprint(key)
+  const got = fetchDeadline.fetchWithProviderDeadline("nous", PROBE_TIMEOUT_MS, "GET", nousAccountUrl(), { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  if (got.status == 0) {
+    settled(null, { kind: "unreachable", atMs: now, message: got.error, source }, identity)
+    return { state: "unreachable", message: got.error }
+  }
+  const body = wirecore.parse(got.body)
+  if (got.status < 200 || got.status > 299) {
+    const described = str(wirecore.at(body, "error_description")) ?? str(wirecore.at(body, "message")) ?? str(wirecore.at(body, "error"))
+    const message = `the Portal account endpoint answered HTTP ${got.status}${described != null ? ` (${described})` : ""}`
+    settled(null, { kind: "refused", atMs: now, status: got.status, message, source }, identity)
+    return { state: "refused", status: got.status, message }
+  }
+  const decoded = decodeNousAccount(body, now)
+  if (decoded == null) {
+    const message = "the Portal account endpoint answered without account facts"
+    settled(null, { kind: "refused", atMs: now, status: got.status, message, source }, identity)
+    return { state: "refused", status: got.status, message }
+  }
+  settled(decoded, null, identity)
+  return { state: "confirmed", account: decoded }
+}
+
+function refreshNousAccount(force: bool): NousObservedAccount | null uses shell, network, clock, secrets {
+  const now = clock.now()
+  const seen = nousObservedAccount()
+  const anchor = seen?.observedAtMs ?? heldFailure()?.atMs
+  if (!force && anchor != null && now - anchor < usageFreshness.USAGE_POLL_TTL_MS) {
+    return seen
+  }
+  const key = compatRoadAccounts.resolveApiKey("nous")
+  if (key == null) {
+    return seen
+  }
+  fetchNousAccount(key.key, key.source)
+  return nousObservedAccount()
+}
+
+function nousCreditsDisplay(account: NousObservedAccount): string | null {
+  const usable = account.paidAccess?.totalUsableCredits ?? account.subscription?.creditsRemaining
+  return usable == null ? null : `USD ${spendSpelling.fixed(usable, 2)} usable credits`
+}
+
+function nousAccountFailureWords(lost: NousAccountFailure): string {
+  if (lost.kind == "unreachable") {
+    return `the Portal account endpoint did not answer (${lost.message}) \u{2014} usage shows at portal.nousresearch.com`
+  }
+  if (lost.status == 401 || lost.status == 403) {
+    if (lost.source == "signin") {
+      return `${lost.message} \u{2014} the Portal did not accept the sign-in token; /logins nous signs in again, and usage shows at portal.nousresearch.com`
+    }
+    return `${lost.message} \u{2014} the Portal did not resolve this key to an account; a turn still proves the key, and usage shows at portal.nousresearch.com`
+  }
+  return `${lost.message} \u{2014} usage shows at portal.nousresearch.com`
+}

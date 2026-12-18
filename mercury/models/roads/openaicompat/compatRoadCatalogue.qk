@@ -3,7 +3,7 @@ const ROAD_FETCH_TIMEOUT_MS = 15000
 
 type Reading = { fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, tally: int }
 
-type Body = { parsed: json.Value, status: int, error: string }
+type Body = { parsed: json.Value, status: int, error: string, said?: string }
 
 type Source = { kind: "live" | "pins" | "unread", count: int, tally: int, fetchedAtMs: int }
 
@@ -46,7 +46,7 @@ function fetchRoadModelsBodyWith(lane: string, name: string, url: string, typed:
     const words = catalogueBody.serviceWordsOf(wirecore.parse(got.body))
     const status = got.status == 400 && catalogueBody.wordsNameTheKey(words) ? 401 : got.status
     const said = words.message ?? words.code
-    return { parsed: null, status, error: `${status == 401 || status == 403 ? `${name} models endpoint refused the credential (HTTP ${got.status})` : refusalWords(name, got.status)}${said != null ? ` \u{2014} ${said}` : ""}` }
+    return { parsed: null, status, error: `${status == 401 || status == 403 ? `${name} models endpoint refused the credential (HTTP ${got.status})` : refusalWords(name, got.status)}${said != null ? ` \u{2014} ${said}` : ""}`, said }
   }
   const parsed = wirecore.parse(got.body)
   if (parsed == null) {
@@ -114,7 +114,7 @@ type Pin = { id: string, contextWindow?: int, outputMax?: int }
 
 type Snapshot = { models: Live[], tally: int, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
 
-type Listed = { models: Live[], tally: int, error: string, status: int, unread?: bool }
+type Listed = { models: Live[], tally: int, error: string, status: int, unread?: bool, said?: string }
 
 let lives: Map<string, Live[]> = new Map()
 
@@ -135,7 +135,7 @@ function fetchLiveWith(lane: string, typed: string | null): Listed uses files, s
   const label = line.listLabel ?? line.label ?? lane
   const got = fetchRoadModelsBodyWith(lane, label, `${compatRoadAccounts.apiBase(lane)}${line.modelsPath ?? "/models"}`, typed)
   if (got.error != "") {
-    return { models: [], tally: 0, error: got.error, status: got.status }
+    return { models: [], tally: 0, error: got.error, status: got.status, said: got.said }
   }
   const refusing = road.refusedBody
   const refusedWith = refusing == null ? 0 : refusing(got.parsed)
