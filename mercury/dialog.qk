@@ -68,6 +68,7 @@ type Turn = {
   row?: string,
   inReplyTo?: json.Value,
   thinkingPrefix?: string,
+  mediaRefusal?: mediaRefusal.MediaRefusal,
 }
 
 type CacheControl = { type: string, ttl?: string }

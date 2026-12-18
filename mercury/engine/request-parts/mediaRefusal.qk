@@ -1,0 +1,36 @@
+type RefusedMediaBlockType = "image" | "document"
+
+type MediaRefusal = { blockTypes: RefusedMediaBlockType[], detail?: string }
+
+const DETAIL_MAX_CHARS = 240
+
+const IMAGE_REFUSAL_NEEDLE = regex.compile("\\b(images?|image_url|input_image|vision|multimodal|modalit(?:y|ies))\\b|\\bcontent\\.type\\b[^\\n]*\\ballowed values?\\b[^\\n]*\\btext\\b", "i")
+const SPACES = regex.compile("\\s+", "")
+
+function providerRefusedImage(faultMessage: string): bool {
+  return regex.test(IMAGE_REFUSAL_NEEDLE, faultMessage)
+}
+
+function bounded(text: string): string | null {
+  const flat = regex.replace(SPACES, text, " ").trim()
+  if (flat == "") {
+    return null
+  }
+  return flat.length > DETAIL_MAX_CHARS ? `${flat.slice(0, DETAIL_MAX_CHARS - 1)}\u{2026}` : flat
+}
+
+function classifyImageRefusalFault(fault: dialog.Fault, requestCarriedImage: bool): MediaRefusal | null {
+  if (!requestCarriedImage || fault.status != 400 || !providerRefusedImage(fault.message)) {
+    return null
+  }
+  const detail = bounded(fault.message)
+  return detail == null ? { blockTypes: ["image"] } : { blockTypes: ["image"], detail }
+}
+
+function mediaRefusalOf(turn: dialog.Turn | null): MediaRefusal | null {
+  if (turn == null || turn.role != "assistant") {
+    return null
+  }
+  const stamped = turn.mediaRefusal
+  return stamped == null || stamped.blockTypes.length == 0 ? null : stamped
+}
