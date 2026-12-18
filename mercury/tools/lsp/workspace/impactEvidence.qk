@@ -1,0 +1,485 @@
+const QUIET_MS = 2000
+const MOST_KEPT = 512
+const MOST_KEPT_BYTES = 16777216
+const MOST_PASSES = 64
+const UNWALKED = [".git", ".hg", ".svn", ".mercury", "node_modules", "venv", ".venv", ".tox", "__pycache__", ".mypy_cache", ".pytest_cache", ".yarn"]
+const ECOSYSTEMS: manifests.Ecosystem[] = ["node", "cargo", "go", "python", "cmake"]
+
+type Stamp = { sig: string, at: int }
+
+type Inputs = { digest: string, keepable: bool }
+
+type Proof = { inputs: string[], cited: string[], digest: string, keepable: bool }
+
+type Kept = { key: string, value: string, inputs: string[], digest: string, cited: string[], bytes: int, serial: int }
+
+type Token = { serial: int, active: bool }
+
+type Store = { kept: Map<string, Kept>, passes: Map<string, Token>, keptBytes: int, passCount: int, serials: int }
+
+type Measure = {
+  files: string[],
+  sealedDirs: string[],
+  blind: string[],
+  pinned: Map<string, string[]>,
+  started: int,
+  stamps: Map<string, Stamp>,
+  first: Map<string, Stamp>,
+  quieted: bool,
+  late: Map<string, Stamp>,
+  ecosystems: Map<string, Inputs>,
+  layout: Inputs | null
+}
+
+type Cursor = { count: int, digest: string }
+
+type Pending = { key: string, proof: Proof }
+
+type Pass = { investigation: string, serial: int, prefix: string, seen: Map<string, Cursor>, fresh: Map<string, int>, pending: Map<string, Pending>, groups: Map<string, string[]> }
+
+type Progress = { id: string, sorted: string[], offset: int }
+
+type Page = { shown: string[], previous: int, remaining: int, continuing: bool }
+
+function store(): Store {
+  return { kept: new Map(), passes: new Map(), keptBytes: 0, passCount: 0, serials: 0 }
+}
+
+function pinnedNames(kind: string): string[] {
+  return match (kind) {
+    "node" => ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb"],
+    "cargo" => ["Cargo.lock", "rust-project.json", "rust-toolchain", "rust-toolchain.toml"],
+    "go" => ["go.sum", "go.work.sum"],
+    "python" => ["uv.lock", "poetry.lock", "Pipfile.lock"],
+    _ => ["compile_commands.json"]
+  }
+}
+
+function kindOf(file: string): string uses files {
+  const kind = workspaceGraph.family(file)
+  if (kind != null) {
+    return kind
+  }
+  return workspaceGraph.cmakeFile(paths.basename(filesPath.style(), file)) ? "cmake" : ""
+}
+
+function stampOf(path: string): Stamp uses files {
+  try {
+    const info = files.stat(path)
+    return { sig: `${info.inode}:${info.size}:${info.modified}:${info.changed}`, at: math.max(info.modified, info.changed) / 1000000 }
+  } catch (e: files.NotFound) {
+    return { sig: "absent", at: 0 }
+  } catch {
+    return { sig: "", at: 0 }
+  }
+}
+
+function stampsOf(list: string[]): Map<string, Stamp> uses files {
+  let out: Map<string, Stamp> = new Map()
+  for (const path of list) {
+    out.set(path, stampOf(path))
+  }
+  return out
+}
+
+function digestOf(rows: [string, Stamp | null][]): string {
+  let lines: string[] = []
+  for (const row of rows) {
+    const stamp = row[1]
+    lines.push(`${row[0]}\x00${stamp != null && stamp.sig != "" ? stamp.sig : "unmeasured"}`)
+  }
+  return hash.sha256Hex(lines.join("\n"))
+}
+
+function sortedUnique(list: string[]): string[] {
+  return importReach.unique(list).sorted()
+}
+
+function measuring(graph: workspaceGraph.Graph, investigated: string[], mut scope: workspaceScope.ReadScope): Measure uses files, shell, random, clock {
+  const style = filesPath.style()
+  let kinds: string[] = []
+  for (const file of investigated) {
+    const kind = workspaceGraph.family(file)
+    if (kind != null && !kinds.includes(kind)) {
+      kinds.push(kind)
+    }
+  }
+  let found: string[] = []
+  let sealedDirs: string[] = []
+  let blind: string[] = []
+  if (kinds.length > 0) {
+    let pending = [graph.root]
+    while (pending.length > 0) {
+      const dir = pending.pop() ?? ""
+      if (!workspaceScope.allowed(scope, dir)) {
+        blind.push(dir)
+        continue
+      }
+      const entries = files.list(dir) catch {
+        if (shellFolders.canBeEntered(dir)) {
+          blind.push(dir)
+        } else {
+          sealedDirs.push(dir)
+        }
+        continue
+      }
+      for (const entry of entries) {
+        if (entry.kind == "folder" && !UNWALKED.includes(entry.name)) {
+          pending.push(paths.join(style, dir, entry.name))
+        } else if (entry.kind == "file" && kinds.includes(kindOf(entry.name))) {
+          found.push(paths.join(style, dir, entry.name))
+        }
+      }
+    }
+  }
+  let pinned: Map<string, string[]> = new Map()
+  for (const kind of ECOSYSTEMS) {
+    let dirs = [graph.root]
+    for (const unit of graph.units) {
+      if (unit.kind == kind) {
+        dirs.push(unit.dir)
+      }
+    }
+    let names: string[] = []
+    for (const dir of dirs) {
+      for (const name of pinnedNames(kind)) {
+        names.push(paths.join(style, dir, name))
+      }
+    }
+    pinned.set(kind, names)
+  }
+  let tracked = found.sorted().concat(sealedDirs)
+  for (const kind of kinds) {
+    tracked = tracked.concat(pinned.get(kind) ?? [])
+  }
+  tracked = importReach.unique(tracked.concat(investigated))
+  let m: Measure = { files: found.sorted(), sealedDirs, blind: blind.sorted(), pinned, started: clock.now(), stamps: stampsOf(tracked), first: new Map(), quieted: false, late: new Map(), ecosystems: new Map(), layout: null }
+  let moving = false
+  for (const stamp of m.stamps.values()) {
+    if (stamp.sig != "" && !old(m, stamp)) {
+      moving = true
+    }
+  }
+  if (moving) {
+    clock.sleep(QUIET_MS)
+    m.first = m.stamps
+    m.stamps = stampsOf(tracked)
+    m.quieted = true
+  }
+  return m
+}
+
+function old(m: Measure, stamp: Stamp | null): bool {
+  return stamp != null && stamp.sig != "" && stamp.at < m.started - QUIET_MS
+}
+
+function settled(m: Measure, path: string): bool {
+  const stamp = m.stamps.get(path) ?? null
+  if (!m.quieted) {
+    return old(m, stamp)
+  }
+  return stamp != null && stamp.sig != "" && stamp.sig == (m.first.get(path)?.sig ?? "")
+}
+
+function inputsOf(m: Measure, list: string[], listed: string | null): Inputs {
+  const sorted = sortedUnique(list)
+  let rows: [string, Stamp | null][] = []
+  let keepable = listed == null || m.blind.length == 0
+  for (const path of sorted) {
+    rows.push([path, m.stamps.get(path) ?? null])
+    if (!settled(m, path)) {
+      keepable = false
+    }
+  }
+  return { digest: hash.sha256Hex(`${listed ?? ""}\x00${digestOf(rows)}`), keepable }
+}
+
+function listing(m: Measure, kind: string): string[] uses files {
+  return m.files.filter(file => kindOf(file) == kind)
+}
+
+function source(m: Measure, file: string): Inputs {
+  return inputsOf(m, [file], null)
+}
+
+function ecosystem(mut m: Measure, file: string): Inputs uses files {
+  const kind = kindOf(file)
+  if (kind == "") {
+    return { digest: "", keepable: false }
+  }
+  const known = m.ecosystems.get(kind)
+  if (known != null) {
+    return known
+  }
+  const made = inputsOf(m, listing(m, kind).concat(m.pinned.get(kind) ?? [], m.sealedDirs), m.blind.join("\n"))
+  m.ecosystems.set(kind, made)
+  return made
+}
+
+function layout(mut m: Measure): Inputs uses files {
+  const known = m.layout
+  if (known != null) {
+    return known
+  }
+  const style = filesPath.style()
+  const nodeFiles = listing(m, "node")
+  const manifestsOnly = nodeFiles.filter(file => paths.basename(style, file) == "package.json")
+  const made = inputsOf(m, manifestsOnly.concat(m.pinned.get("node") ?? [], m.sealedDirs), `${m.blind.join("\n")}\x00${nodeFiles.join("\n")}`)
+  m.layout = made
+  return made
+}
+
+function filesDigest(mut m: Measure, list: string[]): string uses files {
+  let rows: [string, Stamp | null][] = []
+  for (const path of list) {
+    let stamp = m.stamps.get(path) ?? null
+    if (!m.stamps.has(path)) {
+      stamp = m.late.get(path) ?? null
+      if (stamp == null) {
+        stamp = stampOf(path)
+        m.late.set(path, stamp)
+      }
+    }
+    rows.push([path, stamp])
+  }
+  return digestOf(rows)
+}
+
+function afterRead(m: Measure, cited: string[], reads: string[]): Proof uses files {
+  const inputs = sortedUnique(reads.concat(cited))
+  const now = stampsOf(inputs)
+  let rows: [string, Stamp | null][] = []
+  let keepable = true
+  for (const path of inputs) {
+    const stamp = now.get(path) ?? null
+    rows.push([path, stamp])
+    const unchanged = m.stamps.has(path) ? settled(m, path) && (stamp?.sig ?? "") == (m.stamps.get(path)?.sig ?? "") : old(m, stamp)
+    if (!unchanged) {
+      keepable = false
+    }
+  }
+  return { inputs, cited: sortedUnique(cited), digest: digestOf(rows), keepable }
+}
+
+function toolchainOf(w: lspServerManager.World, i: int): string | null {
+  const server = w.servers[i]
+  return server.state == "running" ? `[${json.stringify(server.name)},${json.stringify(server.config)},${server.generation}]` : null
+}
+
+function seal(toolchain: string, parts: Inputs[]): Inputs {
+  let digests = [toolchain]
+  let keepable = true
+  for (const part of parts) {
+    digests.push(part.digest)
+    keepable = keepable && part.keepable
+  }
+  return { digest: hash.sha256Hex(digests.join("\x00")), keepable }
+}
+
+function entryOf(mut s: Store, key: string, value: string, inputs: string[], cited: string[], digest: string): Kept {
+  let bytes = value.length
+  for (const path of cited.concat(inputs)) {
+    bytes += path.length
+  }
+  s.serials += 1
+  return { key, value, inputs, digest, cited, bytes, serial: s.serials }
+}
+
+function forget(mut s: Store, id: string) {
+  const entry = s.kept.get(id)
+  if (entry == null) {
+    return
+  }
+  s.kept.delete(id)
+  s.keptBytes -= entry.bytes
+}
+
+function admit(mut s: Store, id: string, entry: Kept) {
+  forget(s, id)
+  s.kept.set(id, entry)
+  s.keptBytes += entry.bytes
+  for (const stale of s.kept.keys()) {
+    if (s.kept.size <= MOST_KEPT && s.keptBytes <= MOST_KEPT_BYTES) {
+      break
+    }
+    forget(s, stale)
+  }
+}
+
+function recall(mut s: Store, mut m: Measure, mut scope: workspaceScope.ReadScope, id: string, key: Inputs): string | null uses files, shell, random {
+  const entry = s.kept.get(id)
+  if (entry == null) {
+    return null
+  }
+  let fresh = entry.key == key.digest
+  for (const path of entry.cited) {
+    if (fresh && !workspaceScope.allowed(scope, path)) {
+      fresh = false
+    }
+  }
+  if (fresh && filesDigest(m, entry.inputs) != entry.digest) {
+    fresh = false
+  }
+  if (!fresh) {
+    forget(s, id)
+    return null
+  }
+  s.kept.delete(id)
+  s.kept.set(id, entry)
+  return entry.value
+}
+
+function keep(mut s: Store, id: string, key: Inputs, value: string, proof: Proof): bool {
+  if (!key.keepable || !proof.keepable) {
+    return false
+  }
+  const entry = entryOf(s, key.digest, value, proof.inputs, proof.cited, proof.digest)
+  if (entry.bytes > MOST_KEPT_BYTES) {
+    return false
+  }
+  admit(s, id, entry)
+  return true
+}
+
+function passOf(mut s: Store, request: string): Pass {
+  const investigation = hash.sha256Hex(request)
+  const previous = s.passes.get(investigation)
+  let serial = 0
+  if (previous != null && !previous.active) {
+    serial = previous.serial
+  } else {
+    s.passCount += 1
+    serial = s.passCount
+  }
+  s.passes.delete(investigation)
+  s.passes.set(investigation, { serial, active: true })
+  for (const stale of s.passes.keys()) {
+    if (s.passes.size <= MOST_PASSES) {
+      break
+    }
+    s.passes.delete(stale)
+  }
+  return { investigation, serial, prefix: `shown\x00${serial}\x00`, seen: new Map(), fresh: new Map(), pending: new Map(), groups: new Map() }
+}
+
+function earlier(mut s: Store, mut pass: Pass, mut m: Measure, mut scope: workspaceScope.ReadScope, id: string, key: Inputs): bool uses files, shell, random {
+  const mark = recall(s, m, scope, pass.prefix + id, key)
+  if (mark == null) {
+    return false
+  }
+  if (mark == "null") {
+    return true
+  }
+  const cursor = json.parse<Cursor>(mark) catch {
+    return false
+  }
+  pass.seen.set(id, cursor)
+  return false
+}
+
+function record(s: Store, mut pass: Pass, id: string, key: Inputs, proof: Proof, cached: bool) {
+  if (cached) {
+    pass.fresh.set(id, s.kept.get(id)?.serial ?? 0)
+  } else if (proof.keepable) {
+    pass.pending.set(id, { key: key.digest, proof })
+  }
+}
+
+function group(mut pass: Pass, id: string) {
+  pass.groups.set(id, [])
+}
+
+function join(mut pass: Pass, id: string, row: string) {
+  let rows = pass.groups.get(id) ?? []
+  if (!rows.includes(row)) {
+    rows.push(row)
+  }
+  pass.groups.set(id, rows)
+}
+
+function shownDigest(sorted: string[], count: int, texts: Map<string, string>): string {
+  return hash.sha256Hex(`[${sorted.slice(0, count).map(row => texts.get(row) ?? "null").join(",")}]`)
+}
+
+function close(mut s: Store, pass: Pass, ordered: string[], texts: Map<string, string>, limit: int, left: bool): Page {
+  let rank: Map<string, int> = new Map()
+  for (let i = 0; i < ordered.length; i += 1) {
+    rank.set(ordered[i], i)
+  }
+  let displayed: Set<string> = new Set()
+  let progress: Progress[] = []
+  for (const [id, rows] of pass.groups) {
+    const sorted = rows.sorted((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0))
+    const prior = pass.seen.get(id)
+    const offset = prior != null && prior.count <= sorted.length && prior.digest == shownDigest(sorted, prior.count, texts) ? prior.count : 0
+    for (let i = 0; i < offset; i += 1) {
+      displayed.add(sorted[i])
+    }
+    progress.push({ id, sorted, offset })
+  }
+  const previous = displayed.size
+  const shown = (previous > 0 ? ordered.filter(row => !displayed.has(row)) : ordered).slice(0, limit)
+  for (const row of shown) {
+    displayed.add(row)
+  }
+  const remaining = ordered.length - displayed.size
+  let page: Page = { shown, previous, remaining, continuing: false }
+  s.passes.set(pass.investigation, { serial: pass.serial, active: false })
+  if (!left && remaining == 0) {
+    for (const id of s.kept.keys()) {
+      if (id.startsWith(pass.prefix)) {
+        forget(s, id)
+      }
+    }
+    s.passes.delete(pass.investigation)
+    return page
+  }
+  let advanced: string[] = []
+  for (const row of progress) {
+    const id = row.id
+    const sorted = row.sorted
+    const offset = row.offset
+    const unkept = pass.pending.get(id)
+    const cache = s.kept.get(id)
+    let key = ""
+    let proof: Proof = { inputs: [], cited: [], digest: "", keepable: false }
+    if (unkept != null) {
+      key = unkept.key
+      proof = unkept.proof
+    } else if (cache != null) {
+      key = cache.key
+      proof = { inputs: cache.inputs, cited: cache.cited, digest: cache.digest, keepable: true }
+    } else {
+      continue
+    }
+    if (unkept == null && remaining == 0 && previous == 0) {
+      continue
+    }
+    let count = offset
+    while (count < sorted.length && displayed.has(sorted[count])) {
+      count += 1
+    }
+    const done = unkept != null && count == sorted.length
+    if (count == 0 && !done) {
+      continue
+    }
+    const cursor: Cursor = { count, digest: shownDigest(sorted, count, texts) }
+    const mark = entryOf(s, key, done ? "null" : json.stringify(cursor), proof.inputs, proof.cited, proof.digest)
+    if (mark.bytes > MOST_KEPT_BYTES) {
+      continue
+    }
+    admit(s, pass.prefix + id, mark)
+    if (done || count > offset) {
+      advanced.push(pass.prefix + id)
+    }
+  }
+  page.continuing = advanced.some(id => s.kept.has(id))
+  if (!page.continuing && left) {
+    for (const [id, serial] of pass.fresh) {
+      if ((s.kept.get(id)?.serial ?? -1) == serial) {
+        page.continuing = true
+      }
+    }
+  }
+  return page
+}
