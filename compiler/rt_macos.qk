@@ -1677,6 +1677,14 @@ function signalled(h: int): int {
   return rt_heap.freed(h, cell, got > 0 ? load(cell) : 0)
 }
 
+function adopt(h: int): int {
+  return h - h
+}
+
+function reap(h: int, pid: int): int {
+  return h - h + pid - pid
+}
+
 function pausing(number: int): bool {
   return number == 18 || number == 21 || number == 22
 }

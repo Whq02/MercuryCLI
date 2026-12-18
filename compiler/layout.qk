@@ -168,6 +168,8 @@ function doors(): string[] {
     "95 files.watch(string, bool): int raise rt_files.fault pair scalar issues",
     "96 files.changes(int, int): rt_fileops.Change[] raise rt_files.unwatched then rt_fileops.changed word pair link",
     "97 files.unwatch(int): void word scalar link",
+    "98 shell.adoptOrphans(): string|null quiet",
+    "99 shell.reap(int): bool word scalar quiet",
     "11 network.now(): int scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"

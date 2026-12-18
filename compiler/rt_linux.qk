@@ -1726,6 +1726,15 @@ function sync(h: int, path: int): int {
   return done
 }
 
+function adopt(h: int): int {
+  const made = syscall(PROCESS_OPTION, 36, 1, 0, 0, 0, 0)
+  return made == 0 ? 0 : rt_text.join(h, literal("this system did not make the process the reaper of its orphans: errno "), rt_num.text(h, -made))
+}
+
+function reap(h: int, pid: int): int {
+  return pid > 0 && retrying(REAP, pid, 0, 1, 0) == pid ? 1 : 0
+}
+
 function pausing(number: int): bool {
   return number == 20 || number == 21 || number == 22
 }

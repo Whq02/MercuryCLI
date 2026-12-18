@@ -2056,6 +2056,14 @@ function sync(h: int, path: int): int {
 function unwatch(h: int) {
 }
 
+function adopt(h: int): int {
+  return h - h
+}
+
+function reap(h: int, pid: int): int {
+  return h - h + pid - pid
+}
+
 function pausing(number: int): bool {
   return number < 0
 }
