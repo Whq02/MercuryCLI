@@ -2,7 +2,6 @@ function runtimeChecks(): healthReport.CheckSpec[] {
   return [
     { id: "version-locks", label: "Version locks", run: () => ({ status: "off", evidence: "pid-based version locking disabled" }) },
     { id: "crash-reports", label: "Crash reports", run: () => crashReports() },
-    healthReport.waitsFor("runtime", "Node & ripgrep", "platform/node-runtime/nodePolicy.ts"),
     { id: "shell", label: "Bash tool shell", run: () => shellCheck() },
     healthReport.waitsFor("eval-kernels", "Eval languages", "tools/engines/eval-kernels/kernelHealth.ts"),
     { id: "color", label: "Terminal color", run: () => terminalColor() },

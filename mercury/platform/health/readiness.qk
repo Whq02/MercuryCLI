@@ -38,7 +38,7 @@ function waiting(id: string, kind: ReadinessKind, label: string, file: string): 
   return record(id, kind, label, "unavailable", `not built yet \u{2014} waits for ${file}`, "readiness")
 }
 
-function guardedSection(sectionId: string, kind: ReadinessKind, label: string, build: () => ReadinessRecord[] uses files, shell, clock, random, screen, secrets) : ReadinessRecord[] uses files, shell, clock, random, screen, secrets {
+function guardedSection(sectionId: string, kind: ReadinessKind, label: string, build: () => ReadinessRecord[] uses files, shell, clock, random, screen, secrets, network) : ReadinessRecord[] uses files, shell, clock, random, screen, secrets, network {
   try {
     return build()
   } catch (e) {
@@ -170,6 +170,39 @@ function mcpRecords(): ReadinessRecord[] uses files, shell, clock, secrets {
   return records
 }
 
+function lspLaneRecords(): ReadinessRecord[] uses files, shell, clock, network, random {
+  const label = "LSP bridge"
+  const source = "LSP manager"
+  if (!mercuryLsp.mercuryLspEnabled()) {
+    return [{ ...record("lane:lsp", "lane", label, "disabled", `${flagAsSet("MERCURY_LSP")} \u{2014} the IDE-hands bridge is off`, source, "unset MERCURY_LSP (default-on) and relaunch"), restartRequired: true }]
+  }
+  const facts = lspFacts.sessionLspFacts()
+  if (facts.manager == "not-started") {
+    return [record("lane:lsp", "lane", label, "configured", "manager not initialized (no session here, or a bare run)", source)]
+  }
+  const servers = facts.servers
+  if (servers.length == 0) {
+    return [record("lane:lsp", "lane", label, "configured", "initialized \u{2014} zero language servers matched this workspace", source)]
+  }
+  const running = servers.filter(s => s.state == "running").length
+  let records = [record("lane:lsp", "lane", label, "ready", `initialized \u{2014} ${running}/${servers.length} server(s) running`, source)]
+  for (const server of servers) {
+    const id = `lane:lsp:${server.name}`
+    const perServer = "LSP manager (per-server state)"
+    if (server.state == "running") {
+      records.push(record(id, "lane", server.name, "ready", "running", perServer))
+    } else if (server.state == "starting") {
+      records.push(record(id, "lane", server.name, "starting", "server launch in flight", perServer))
+    } else if (server.state == "error") {
+      const error = server.error
+      records.push(record(id, "lane", server.name, "failed", `server errored${error != null ? `: ${strings.collapseAndClip(failureWords.startFailureCause(server.name, error), 160)}` : ""} (${server.restarts} restart(s))`, perServer, "reload extensions to re-initialize, or fix the server binary/config it names"))
+    } else {
+      records.push(record(id, "lane", server.name, "configured", "registered \u{2014} not running (lazy start on the first matching file)", perServer))
+    }
+  }
+  return records
+}
+
 function pythonLaneRecord(cwd: string): ReadinessRecord uses files, shell, clock {
   const t0 = clock.now()
   const py = pythonProject.selectPythonInterpreter(cwd)
@@ -286,14 +319,10 @@ function browserLaneRecord(): ReadinessRecord uses files, shell, clock {
   return timed(record("lane:browser", "lane", label, "configured", `${ok.label} resolved (${ok.source}) at ${ok.executablePath} \u{2014} no session running`, source), t0)
 }
 
-function laneRecords(): ReadinessRecord[] uses files, shell, clock {
+function laneRecords(): ReadinessRecord[] uses files, shell, clock, network, random {
   const cwd = filesCwd.getCwd("")
   let records: ReadinessRecord[] = []
-  if (!mercuryLsp.mercuryLspEnabled()) {
-    records.push({ ...record("lane:lsp", "lane", "LSP bridge", "disabled", `${flagAsSet("MERCURY_LSP")} \u{2014} the IDE-hands bridge is off`, "LSP manager", "unset MERCURY_LSP (default-on) and relaunch"), restartRequired: true })
-  } else {
-    records.push(waiting("lane:lsp", "lane", "LSP bridge", "integrations/lsp/lspFacts.ts"))
-  }
+  records.push(...lspLaneRecords())
   records.push(pythonLaneRecord(cwd))
   records.push(cppLaneRecord(cwd))
   records.push(...dapLaneRecords(cwd))
@@ -378,7 +407,7 @@ function envReadinessProjection(): ReadinessRecord[] uses shell, clock {
   return ordered.map(spec => flagReadinessRecord(spec))
 }
 
-function collectReadiness(includeEnv: bool = true): ReadinessReport uses files, shell, clock, random, screen, secrets {
+function collectReadiness(includeEnv: bool = true): ReadinessReport uses files, shell, clock, random, screen, secrets, network {
   let records: ReadinessRecord[] = []
   records.push(...guardedSection("tools", "tool", "tools", () => toolRecords()))
   records.push(...guardedSection("servers", "mcp", "MCP servers", () => mcpRecords()))
