@@ -66,6 +66,9 @@ function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.I
   const coveredWholeFile = overCap == null && lineOffset == 0 && shown.count >= totalLines && narrow
   const readContent = coveredWholeFile && range.endsWithNewline ? `${shown.content}\n` : range.content
   fileStateCache.set(seat, keyPath, fileStateCache.held(readContent, range.mtimeMs, coveredWholeFile ? 0 : lineOffset + 1, coveredWholeFile ? null : shown.count, false, anchored))
+  if (!target.isRemotePath(keyPath)) {
+    nestedInstructions.trigger(seat, keyPath)
+  }
   let anchor = ""
   const anchoredContent = coveredWholeFile ? readContent : shown.content
   if (lineAnchors.changeTransactionEnabled() && (coveredWholeFile || (range.content.length > 0 && shown.count > 0))) {

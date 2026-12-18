@@ -129,3 +129,4 @@ src/engine/execution-plane/owner.ts -> mercury/engine/execution-plane/executionO
 src/engine/runtime-kernel/evidence.ts -> mercury/engine/runtime-kernel/runtimeEvidence.qk
 src/engine/runtime-kernel/evidencePlane.ts -> mercury/engine/runtime-kernel/evidencePlane.qk
 src/engine/message-shapes/imageRequestFit.ts -> mercury/engine/message-shapes/imageRequestFit.qk
+src/engine/attachments/nestedInstructions.ts -> mercury/engine/attachments/nestedInstructions.qk

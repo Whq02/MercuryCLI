@@ -17,5 +17,8 @@ function readNotebookLane(resolvedPath: string, keyPath: string, input: readSche
   }
   const modified = files.stat(resolvedPath).modified / 1000000
   fileStateCache.set(seat, keyPath, fileStateCache.held(content, modified, input.offset ?? 0, input.limit, false, false))
+  if (!target.isRemotePath(keyPath)) {
+    nestedInstructions.trigger(seat, keyPath)
+  }
   return { type: "notebook", filePath: resolvedPath, cells }
 }
