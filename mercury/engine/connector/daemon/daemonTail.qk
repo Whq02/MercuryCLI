@@ -1,0 +1,253 @@
+type CommittedTextRow = { seq: int, sinceMs: int, atMs: int, messageId: string, text: string, turn: dialog.Turn }
+
+type Store = {
+  fresh: string | null,
+  settled: string | null,
+  settledAt: int | null,
+  pendingId: string | null,
+  currentId: string | null,
+  settledId: string | null,
+  pendingPhase: string | null,
+  currentPhase: string | null
+}
+
+type State = {
+  store: Store,
+  tailAtMs: int,
+  tailMessageId: string | null,
+  interruptedMessageId: string | null,
+  withdrawnMessageId: string | null,
+  arrivalSeq: int,
+  tailSeq: int | null,
+  tailSinceMs: int,
+  textRows: CommittedTextRow[],
+  landings: Map<string, int>
+}
+
+type Release = { publishedShown: bool, settledShown: bool }
+
+const EMPTY_STORE: Store = { fresh: null, settled: null, settledAt: null, pendingId: null, currentId: null, settledId: null, pendingPhase: null, currentPhase: null }
+
+function fresh(): State {
+  return { store: EMPTY_STORE, tailAtMs: -1, tailMessageId: null, interruptedMessageId: null, withdrawnMessageId: null, arrivalSeq: 0, tailSeq: null, tailSinceMs: 0, textRows: [], landings: {} }
+}
+
+function transition(mut s: State, next: string | null, now: int) {
+  const held = s.store.fresh
+  if (next == null && held != null && held != "") {
+    s.store.settled = held
+    s.store.settledAt = now
+    s.store.settledId = s.store.currentId
+    s.store.currentId = null
+    s.store.currentPhase = null
+  } else if (next != null) {
+    s.store.settled = null
+    s.store.settledAt = null
+    s.store.settledId = null
+    s.store.currentId = s.store.pendingId
+    s.store.currentPhase = s.store.pendingPhase
+  }
+  s.store.fresh = next
+}
+
+function dropSettled(mut s: State) {
+  s.store.settled = null
+  s.store.settledAt = null
+  s.store.settledId = null
+}
+
+function read(s: State): string | null {
+  return s.store.fresh
+}
+
+function computeTailRelease(rows: daemonTranscript.RowFacts, current: string | null, settled: string | null): Release {
+  return {
+    publishedShown: current != null && (rows.texts.get(current) ?? []).length > 0,
+    settledShown: settled != null && (rows.texts.get(settled) ?? []).length > 0
+  }
+}
+
+function textRowLanded(rows: daemonTranscript.RowFacts, messageId: string, text: string): bool {
+  return (rows.texts.get(messageId) ?? []).some(landed => landed.startsWith(text))
+}
+
+function landingsAfter(mut s: State, seq: int | null): Map<string, int> {
+  for (const [id, place] of s.landings) {
+    if (seq == null || place <= seq) {
+      s.landings.delete(id)
+    }
+  }
+  return s.landings
+}
+
+function landedAt(mut s: State, rows: daemonTranscript.RowFacts, messageId: string, text: string, seq: int): bool {
+  if (!textRowLanded(rows, messageId, text)) {
+    return false
+  }
+  s.landings.set(messageId, max(seq, s.landings.get(messageId) ?? seq))
+  return true
+}
+
+function detached(mut s: State, now: int) {
+  transition(s, null, now)
+  dropSettled(s)
+  s.store.pendingId = null
+  s.store.pendingPhase = null
+  s.tailSeq = null
+  s.tailAtMs = -1
+}
+
+function arrivalSeqFor(mut s: State, seenAtMs: int | null): int {
+  const newest = s.textRows.at(-1)
+  let anchorSeq = -1
+  let anchorSince = 0
+  let anchored = false
+  if (s.tailSeq != null) {
+    anchorSeq = s.tailSeq
+    anchorSince = s.tailSinceMs
+    anchored = true
+  } else if (newest != null) {
+    anchorSeq = newest.seq
+    anchorSince = newest.sinceMs
+    anchored = true
+  }
+  s.arrivalSeq += 2
+  return anchored && seenAtMs != null && seenAtMs < anchorSince ? anchorSeq - 1 : s.arrivalSeq
+}
+
+function noticeSeqAt(mut s: State, atMs: int): int {
+  s.arrivalSeq += 2
+  return s.tailSeq != null && atMs <= s.tailSinceMs ? s.tailSeq - 1 : s.arrivalSeq
+}
+
+function interrupted(mut s: State, rows: daemonTranscript.RowFacts, atMs: int): bool {
+  s.interruptedMessageId = s.store.currentId ?? s.tailMessageId
+  if (s.interruptedMessageId == null) {
+    return false
+  }
+  s.textRows = []
+  clearTail(s, rows, atMs)
+  return true
+}
+
+function interruptUndone(mut s: State) {
+  s.interruptedMessageId = null
+}
+
+function takeTail(mut s: State, tail: seatProjections.SessionTailV1, rows: daemonTranscript.RowFacts): bool {
+  let painted = false
+  const withdrawn = tail.withdrawn != null && tail.withdrawn != "" ? tail.withdrawn : null
+  if (withdrawn != null && withdrawn != s.withdrawnMessageId) {
+    s.withdrawnMessageId = withdrawn
+    const kept = s.textRows.filter(row => row.messageId != withdrawn)
+    if (kept.length != s.textRows.length) {
+      s.textRows = kept
+      painted = true
+    }
+  }
+  if (tail.atMs == s.tailAtMs && tail.text == s.store.fresh) {
+    return painted
+  }
+  s.tailAtMs = tail.atMs
+  const id: string | null = tail.messageId != null && tail.messageId != "" ? tail.messageId : null
+  s.tailMessageId = id
+  if (id != null && id == s.interruptedMessageId) {
+    return painted
+  }
+  const landed = id != null && tail.text != null && computeTailRelease(rows, id, null).publishedShown
+  const text: string | null = landed ? null : tail.text
+  if (text != null && s.store.fresh == null) {
+    s.arrivalSeq += 2
+    s.tailSeq = s.arrivalSeq
+    s.tailSinceMs = tail.blockSinceMs ?? tail.atMs
+  }
+  s.store.pendingId = id
+  s.store.pendingPhase = tail.phase == "commentary" || tail.phase == "final_answer" ? tail.phase : null
+  if (text == null) {
+    return clearTail(s, rows, tail.atMs) || painted
+  }
+  transition(s, text, tail.atMs)
+  return true
+}
+
+function clearTail(mut s: State, rows: daemonTranscript.RowFacts, atMs: int): bool {
+  const held = s.store.fresh
+  const verdict = held == null || held == "" ? "nothing" : commitHeldText(s, rows, held, atMs)
+  if (held != null) {
+    transition(s, null, atMs)
+  }
+  if (verdict == "committed" || verdict == "standing" || verdict == "dropped") {
+    dropSettled(s)
+    return true
+  }
+  return held != null
+}
+
+function commitHeldText(mut s: State, rows: daemonTranscript.RowFacts, text: string, atMs: int): string {
+  const id = s.store.currentId
+  if (id == null) {
+    return "unidentified"
+  }
+  if (id == s.interruptedMessageId || id == s.withdrawnMessageId) {
+    s.tailSeq = null
+    return "dropped"
+  }
+  if (computeTailRelease(rows, id, null).publishedShown) {
+    s.tailSeq = null
+    return "standing"
+  }
+  let seq = s.tailSeq ?? -1
+  if (seq < 0) {
+    s.arrivalSeq += 2
+    seq = s.arrivalSeq
+  }
+  s.textRows = [...s.textRows, { seq, sinceMs: s.tailSinceMs, atMs, messageId: id, text, turn: daemonShared.textTurn(id, text, atMs) }]
+  s.tailSeq = null
+  return "committed"
+}
+
+function retireTextRows(mut s: State, rows: daemonTranscript.RowFacts, now: int): bool {
+  if (s.textRows.length == 0) {
+    return false
+  }
+  let kept: CommittedTextRow[] = []
+  for (const row of s.textRows) {
+    if (now - row.atMs <= daemonShared.ECHO_RETIRE_MS && !landedAt(s, rows, row.messageId, row.text, row.seq)) {
+      kept.push(row)
+    }
+  }
+  if (kept.length == s.textRows.length) {
+    return false
+  }
+  s.textRows = kept
+  return true
+}
+
+function retireTextRowsWithRunner(mut s: State): bool {
+  if (s.textRows.length == 0) {
+    return false
+  }
+  s.textRows = []
+  return true
+}
+
+function releaseTail(mut s: State, rows: daemonTranscript.RowFacts, now: int) {
+  const current = s.store.currentId
+  const settled = s.store.settledId
+  if (current == null && settled == null) {
+    return
+  }
+  const release = computeTailRelease(rows, current, settled)
+  if (!release.publishedShown && !release.settledShown) {
+    return
+  }
+  if (release.publishedShown) {
+    const held = s.store.fresh
+    if (current != null && held != null && held != "" && s.tailSeq != null) {
+      landedAt(s, rows, current, held, s.tailSeq)
+    }
+    transition(s, null, now)
+  }
+  dropSettled(s)
+  s.tailSeq = null
+}

@@ -1,0 +1,555 @@
+const NOTICE_KEY_PREFIX = "notice:"
+
+type DeliveredNotice = { turn: dialog.Turn, text: string, sentAtMs: int, seq: int }
+
+type Held = { seq: int, turn: dialog.Turn }
+
+type Echoes = { held: Held[], afterTail: dialog.Turn[] }
+
+type State = {
+  echoRows: Map<string, daemonShared.EchoRow>,
+  deliveredNotices: Map<string, DeliveredNotice>,
+  sends: daemonShared.SeatSend[],
+  sendSeq: Map<string, int>,
+  textRetiredRowUuids: string[],
+  runnerGeneration: int | null,
+  queueReady: bool,
+  lostLine: seatLive.LostLineV1 | null
+}
+
+type Reconciled = { painted: bool, retiredWithRunner: bool, lostWithRunner: bool, demoted: bool, taken: bool }
+
+function fresh(): State {
+  return { echoRows: {}, deliveredNotices: {}, sends: [], sendSeq: {}, textRetiredRowUuids: [], runnerGeneration: null, queueReady: false, lostLine: null }
+}
+
+function hex(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out += digits[b >> 4]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function isNoticeFact(entry: seatProjections.QueuedFactV1): bool {
+  return entry.mode == "task-notification" && entry.isMeta != true
+}
+
+function noticeKeyOf(value: string): string {
+  return `${NOTICE_KEY_PREFIX}${hex(shash256.digest(value.bytes())).slice(0, 16)}`
+}
+
+function isNoticeKey(key: string): bool {
+  return key.startsWith(NOTICE_KEY_PREFIX)
+}
+
+function isUuidShape(id: string): bool {
+  if (id.length != 36) {
+    return false
+  }
+  for (let i = 0; i < 36; i += 1) {
+    const c = id[i]
+    if (i == 8 || i == 13 || i == 18 || i == 23) {
+      if (c != "-") {
+        return false
+      }
+    } else if (!((c >= "0" && c <= "9") || (c >= "a" && c <= "f") || (c >= "A" && c <= "F"))) {
+      return false
+    }
+  }
+  return true
+}
+
+function noticeTurn(value: string, atMs: int): dialog.Turn {
+  return { role: "user", parts: [{ kind: "text", id: "", text: value, attachment: "queued_command" }], at: atMs }
+}
+
+function noticeLanded(rows: daemonTranscript.RowFacts, value: string, notBeforeMs: int): bool {
+  for (const row of rows.users) {
+    const at = row.at
+    if (at != null && at + 1000 < notBeforeMs) {
+      continue
+    }
+    if (row.meta || row.text == "") {
+      continue
+    }
+    const open = value.indexOf("<task-id>")
+    const close = value.indexOf("</task-id>")
+    if (open >= 0 && close > open) {
+      const id = value.slice(open + 9, close).trim()
+      if (id != "" && row.text.includes(`<task-id>${id}</task-id>`) && row.text.includes(value)) {
+        return true
+      }
+    } else if (row.text == value) {
+      return true
+    }
+  }
+  return false
+}
+
+function stampArrival(mut s: State, mut tail: daemonTail.State, clientMessageId: string, seenAtMs: int | null) {
+  s.sendSeq.set(clientMessageId, daemonTail.arrivalSeqFor(tail, seenAtMs))
+}
+
+function queueOrderedSends(sends: daemonShared.SeatSend[], queue: seatProjections.QueuedFactV1[]): daemonShared.SeatSend[] {
+  let position: Map<string, int> = new Map()
+  for (let i = 0; i < queue.length; i += 1) {
+    const entry = queue[i]
+    const uuid = entry.uuid
+    if (uuid != null && !position.has(uuid)) {
+      position.set(uuid, i)
+    }
+    if (isNoticeFact(entry)) {
+      const key = noticeKeyOf(entry.value)
+      if (!position.has(key)) {
+        position.set(key, i)
+      }
+    }
+  }
+  let slots: int[] = []
+  for (let i = 0; i < sends.length; i += 1) {
+    if (position.has(sends[i].clientMessageId)) {
+      slots.push(i)
+    }
+  }
+  if (slots.length < 2) {
+    return sends
+  }
+  const ordered = slots.sorted((a, b) => (position.get(sends[a].clientMessageId) ?? 0) - (position.get(sends[b].clientMessageId) ?? 0) != 0 ? (position.get(sends[a].clientMessageId) ?? 0) - (position.get(sends[b].clientMessageId) ?? 0) : a - b)
+  let out = sends
+  for (let k = 0; k < slots.length; k += 1) {
+    out[slots[k]] = sends[ordered[k]]
+  }
+  return out
+}
+
+function reconcileQueuedSends(mut s: State, mut tail: daemonTail.State, facts: seatProjections.SessionFactsV1, rows: daemonTranscript.RowFacts, folding: bool, settledDeliverySince: (sentAtMs: int) => bool, lostWords: (lines: string[]) => string, now: int): Reconciled {
+  let out: Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
+  s.queueReady = facts.queueReady != false
+  if (!s.queueReady) {
+    return out
+  }
+  const queue = facts.queue
+  const generation = facts.runnerGeneration
+  if (generation != null) {
+    const moved = s.runnerGeneration != null && generation != s.runnerGeneration
+    s.runnerGeneration = generation
+    if (moved) {
+      if (reconcileSends(s, rows, facts.busy, settledDeliverySince, now)) {
+        out.painted = true
+      }
+      if (retireSendsLostWithRunner(s, queue, facts.recoveredCommandIds ?? [], lostWords, now)) {
+        out.lostWithRunner = true
+        out.painted = true
+      }
+      out.retiredWithRunner = true
+    }
+  }
+  for (const entry of queue) {
+    if (!isNoticeFact(entry)) {
+      continue
+    }
+    const key = noticeKeyOf(entry.value)
+    if (s.sends.some(send => send.clientMessageId == key)) {
+      continue
+    }
+    s.sends.push({ clientMessageId: key, text: entry.value, sentAtMs: now, state: "queued", mode: "prompt" })
+    stampArrival(s, tail, key, now)
+    s.echoRows.set(key, { turn: noticeTurn(entry.value, now), queued: true, heldFor: "" })
+    out.painted = true
+  }
+  if (s.sends.length == 0) {
+    return out
+  }
+  let queuedIds: string[] = []
+  for (const entry of queue) {
+    const uuid = entry.uuid
+    if (uuid != null) {
+      queuedIds.push(uuid)
+    }
+    if (isNoticeFact(entry)) {
+      queuedIds.push(noticeKeyOf(entry.value))
+    }
+  }
+  for (const send of s.sends.slice()) {
+    if (send.state == "pending" || send.withdrawing == true) {
+      continue
+    }
+    if (queuedIds.includes(send.clientMessageId)) {
+      if (send.state != "queued") {
+        dressSend(s, tail, send.clientMessageId, "queued", folding, now, out)
+      }
+    } else if (send.state == "queued" || (send.state == "delivered" && facts.atMs >= send.sentAtMs)) {
+      dressSend(s, tail, send.clientMessageId, "taken", folding, facts.atMs, out)
+    }
+  }
+  const ordered = queueOrderedSends(s.sends, queue)
+  if (ordered != s.sends) {
+    s.sends = ordered
+    out.painted = true
+  }
+  return out
+}
+
+function dressSend(mut s: State, mut tail: daemonTail.State, clientMessageId: string, state: daemonShared.SendState, folding: bool, takenAtMs: int, mut out: Reconciled) {
+  let at = -1
+  for (let i = 0; at < 0 && i < s.sends.length; i += 1) {
+    if (s.sends[i].clientMessageId == clientMessageId) {
+      at = i
+    }
+  }
+  if (at < 0) {
+    return
+  }
+  const current = s.sends[at]
+  if (state == "taken" && isNoticeKey(clientMessageId)) {
+    const row = s.echoRows.get(clientMessageId)
+    if (row != null) {
+      const deliveredAt = max(current.sentAtMs, takenAtMs)
+      const seq = daemonTail.noticeSeqAt(tail, deliveredAt)
+      s.deliveredNotices.set(clientMessageId, { turn: { ...row.turn, at: deliveredAt }, text: current.text, sentAtMs: current.sentAtMs, seq })
+    }
+    s.sends = s.sends.filter(send => send.clientMessageId != clientMessageId)
+    s.echoRows.delete(clientMessageId)
+    s.sendSeq.delete(clientMessageId)
+    out.painted = true
+    return
+  }
+  if (current.state == "delivered" && state == "queued") {
+    out.demoted = true
+  } else if (current.state == "delivered" && state == "taken") {
+    out.taken = true
+  }
+  const underFold = current.state != "queued" || current.heldFor == "compaction"
+  const heldFor = state == "queued" && folding && underFold ? "compaction" : ""
+  let next = { ...current, state }
+  next.heldFor = heldFor != "" ? heldFor : null
+  s.sends[at] = next
+  const row = s.echoRows.get(clientMessageId)
+  if (row == null) {
+    return
+  }
+  const queued = state == "queued"
+  if (queued == row.queued && heldFor == row.heldFor) {
+    return
+  }
+  s.echoRows.set(clientMessageId, { turn: queued ? row.turn : { ...row.turn, at: takenAtMs }, queued, heldFor })
+  out.painted = true
+}
+
+function heldForCompaction(s: State): string[] {
+  return s.sends.filter(send => send.heldFor == "compaction").map(send => send.clientMessageId)
+}
+
+function retireSendsLostWithRunner(mut s: State, queue: seatProjections.QueuedFactV1[], recovered: string[], lostWords: (lines: string[]) => string, now: int): bool {
+  let listed = recovered.slice()
+  for (const entry of queue) {
+    const uuid = entry.uuid
+    if (uuid != null) {
+      listed.push(uuid)
+    }
+  }
+  for (let i = 0; i < s.sends.length; i += 1) {
+    const send = s.sends[i]
+    if ((send.state == "queued" || send.state == "unconfirmed") && listed.includes(send.clientMessageId)) {
+      s.sends[i] = { ...send, crossedRunner: true }
+    }
+  }
+  const lost = s.sends.filter(send => (send.state == "queued" || send.state == "unconfirmed") && send.withdrawing != true && !isNoticeKey(send.clientMessageId) && !listed.includes(send.clientMessageId))
+  if (lost.length == 0) {
+    return false
+  }
+  const gone = lost.map(send => send.clientMessageId)
+  for (const id of gone) {
+    s.echoRows.delete(id)
+  }
+  s.sends = s.sends.filter(send => !gone.includes(send.clientMessageId))
+  if (s.sends.length == 0) {
+    s.textRetiredRowUuids = []
+  }
+  s.lostLine = { text: lostWords(lost.map(send => send.source?.text ?? send.text)), atMs: now }
+  return true
+}
+
+function retireSendUnknownToRunner(mut s: State, clientMessageId: string) {
+  s.sends = s.sends.filter(send => send.clientMessageId != clientMessageId)
+  s.echoRows.delete(clientMessageId)
+  if (s.sends.length == 0) {
+    s.textRetiredRowUuids = []
+  }
+}
+
+function carries(rows: daemonTranscript.RowFacts, clientMessageId: string): bool {
+  return rows.users.some(row => row.ids.includes(clientMessageId))
+}
+
+function reconcileSends(mut s: State, rows: daemonTranscript.RowFacts, factsBusy: bool, settledDeliverySince: (sentAtMs: int) => bool, now: int): bool {
+  if (s.sends.length == 0) {
+    return false
+  }
+  let landed: string[] = []
+  let finished: string[] = []
+  let identified: string[] = []
+  for (const send of s.sends) {
+    if (isUuidShape(send.clientMessageId)) {
+      identified.push(send.clientMessageId)
+    }
+  }
+  for (let i = rows.users.length - 1; i >= 0 && landed.length < identified.length; i -= 1) {
+    const row = rows.users[i]
+    const ids = row.ids.filter(id => identified.includes(id))
+    if (ids.length == 0) {
+      continue
+    }
+    for (const id of ids) {
+      landed.push(id)
+    }
+    if (!row.meta || row.text != "") {
+      if (!s.textRetiredRowUuids.includes(row.uuid)) {
+        s.textRetiredRowUuids.push(row.uuid)
+      }
+      if (s.queueReady && s.runnerGeneration != null) {
+        for (const id of ids) {
+          const send = s.sends.find(each => each.clientMessageId == id)
+          if (send != null && send.crossedRunner != true && send.runnerAtEnlist == s.runnerGeneration && settledDeliverySince(send.sentAtMs)) {
+            finished.push(id)
+          }
+        }
+      }
+    }
+  }
+  for (const send of s.sends) {
+    if (landed.includes(send.clientMessageId)) {
+      continue
+    }
+    if (now - send.sentAtMs > daemonShared.ECHO_RETIRE_MS && (send.state == "delivered" || send.state == "taken")) {
+      finished.push(send.clientMessageId)
+      continue
+    }
+    if (isNoticeKey(send.clientMessageId)) {
+      if (noticeLanded(rows, send.text, send.sentAtMs)) {
+        landed.push(send.clientMessageId)
+      }
+      continue
+    }
+    if (isUuidShape(send.clientMessageId) && send.crossedRunner != true) {
+      continue
+    }
+    for (let i = rows.users.length - 1; i >= 0; i -= 1) {
+      const row = rows.users[i]
+      if (row.results || s.textRetiredRowUuids.includes(row.uuid)) {
+        continue
+      }
+      const at = row.at
+      if (send.crossedRunner == true) {
+        if (at == null || at < send.sentAtMs || row.meta) {
+          continue
+        }
+      } else if (at != null && at + 1000 < send.sentAtMs) {
+        continue
+      }
+      if (row.text != "" && (send.crossedRunner == true ? row.text == send.text : row.text.includes(send.text))) {
+        s.textRetiredRowUuids.push(row.uuid)
+        landed.push(send.clientMessageId)
+        break
+      }
+    }
+  }
+  let retired = 0
+  for (const id of landed.concat(finished)) {
+    if (s.echoRows.has(id)) {
+      s.echoRows.delete(id)
+      retired += 1
+    }
+  }
+  const before = s.sends.length
+  s.sends = s.sends.filter(send => {
+    if (finished.includes(send.clientMessageId)) {
+      return false
+    }
+    if (!landed.includes(send.clientMessageId)) {
+      return true
+    }
+    return !factsBusy && (send.state == "pending" || send.state == "delivered")
+  })
+  if (retired == 0 && s.sends.length == before) {
+    return false
+  }
+  if (s.sends.length == 0) {
+    s.textRetiredRowUuids = []
+  }
+  return true
+}
+
+function landedIds(s: State, rows: daemonTranscript.RowFacts): string[] {
+  let ids: string[] = []
+  for (const send of s.sends) {
+    if (carries(rows, send.clientMessageId)) {
+      ids.push(send.clientMessageId)
+    }
+  }
+  return ids
+}
+
+function echo(mut s: State, clientMessageId: string, turn: dialog.Turn, queued: bool) {
+  s.echoRows.set(clientMessageId, { turn, queued, heldFor: "" })
+}
+
+function rekeyEcho(mut s: State, from: string, to: string) {
+  let next: Map<string, daemonShared.EchoRow> = new Map()
+  for (const [key, row] of s.echoRows) {
+    next.set(key == from ? to : key, row)
+  }
+  s.echoRows = next
+}
+
+function enlist(mut s: State, mut tail: daemonTail.State, send: daemonShared.SeatSend) {
+  let tracked = send
+  const generation = s.runnerGeneration
+  if (s.queueReady && generation != null) {
+    tracked = { ...send, runnerAtEnlist: generation }
+  }
+  s.sends = s.sends.filter(each => each.clientMessageId != send.clientMessageId)
+  s.sends.push(tracked)
+  stampArrival(s, tail, send.clientMessageId, null)
+}
+
+function drop(mut s: State, clientMessageId: string) {
+  s.sends = s.sends.filter(send => send.clientMessageId != clientMessageId)
+  s.echoRows.delete(clientMessageId)
+}
+
+function withdrawn(mut s: State, clientMessageId: string) {
+  drop(s, clientMessageId)
+  if (s.sends.length == 0) {
+    s.textRetiredRowUuids = []
+  }
+}
+
+function unconfirmedDraft(s: State, key: string): daemonShared.SeatSend | null {
+  return s.sends.find(send => send.state == "unconfirmed" && send.draftKey == key)
+}
+
+function sendOf(s: State, clientMessageId: string): daemonShared.SeatSend | null {
+  return s.sends.find(send => send.clientMessageId == clientMessageId)
+}
+
+function recallableSend(s: State): connectorTypes.RecallableSendV1 | null {
+  let latest: daemonShared.SeatSend | null = null
+  for (const send of s.sends) {
+    const source = send.source
+    if (send.state == "taken" || send.withdrawing == true || source == null || !s.echoRows.has(send.clientMessageId)) {
+      continue
+    }
+    if (!isUuidShape(send.clientMessageId)) {
+      continue
+    }
+    if (source.text == "" && source.pastedContents.size == 0) {
+      continue
+    }
+    if (latest == null || send.sentAtMs >= latest.sentAtMs) {
+      latest = send
+    }
+  }
+  if (latest == null) {
+    return null
+  }
+  return { clientMessageId: latest.clientMessageId, text: latest.source?.text ?? latest.text }
+}
+
+function markWithdrawing(mut s: State, clientMessageId: string, on: bool) {
+  for (let i = 0; i < s.sends.length; i += 1) {
+    if (s.sends[i].clientMessageId == clientMessageId) {
+      s.sends[i] = { ...s.sends[i], withdrawing: on ? true : null }
+    }
+  }
+}
+
+function queuedSendCount(s: State): int {
+  let count = 0
+  for (const send of s.sends) {
+    if (send.state == "queued" && send.heldFor == null && send.withdrawing != true && !isNoticeKey(send.clientMessageId)) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function echoes(mut s: State, rows: daemonTranscript.RowFacts, tailSeq: int | null, foldAtMs: int | null): Echoes {
+  let held: Held[] = []
+  let afterTail: dialog.Turn[] = []
+  let live: string[] = []
+  for (const send of s.sends) {
+    live.push(send.clientMessageId)
+    const row = s.echoRows.get(send.clientMessageId)
+    if (row == null) {
+      continue
+    }
+    const seq = s.sendSeq.get(send.clientMessageId) ?? 0
+    if (tailSeq != null && seq > tailSeq) {
+      afterTail.push(row.turn)
+    } else {
+      held.push({ seq, turn: row.turn })
+    }
+  }
+  for (const key of s.sendSeq.keys()) {
+    if (!live.includes(key)) {
+      s.sendSeq.delete(key)
+    }
+  }
+  for (const [key, notice] of s.deliveredNotices) {
+    if ((foldAtMs != null && (notice.turn.at ?? 0) < foldAtMs) || noticeLanded(rows, notice.text, notice.sentAtMs)) {
+      s.deliveredNotices.delete(key)
+      continue
+    }
+    if (tailSeq != null && notice.seq > tailSeq) {
+      afterTail.push(notice.turn)
+    } else {
+      held.push({ seq: notice.seq, turn: notice.turn })
+    }
+  }
+  held.sort((a, b) => a.seq - b.seq)
+  return { held, afterTail }
+}
+
+function queuedEchoIds(s: State): string[] {
+  let ids: string[] = []
+  for (const [key, row] of s.echoRows) {
+    if (row.queued) {
+      ids.push(key)
+    }
+  }
+  return ids
+}
+
+function deliveredSinceMs(s: State): int | null {
+  let since: int | null = null
+  for (const send of s.sends) {
+    if (send.state == "delivered" && (since == null || send.sentAtMs < since)) {
+      since = send.sentAtMs
+    }
+  }
+  return since
+}
+
+function pendingSinceMs(s: State): int | null {
+  let since: int | null = null
+  for (const send of s.sends) {
+    if (send.state == "pending" && (since == null || send.sentAtMs < since)) {
+      since = send.sentAtMs
+    }
+  }
+  return since
+}
+
+function redressQueued(mut s: State, mut tail: daemonTail.State, folding: bool, now: int): bool {
+  let out: Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
+  for (const send of s.sends.slice()) {
+    if (send.state == "queued") {
+      dressSend(s, tail, send.clientMessageId, "queued", folding, now, out)
+    }
+  }
+  return out.painted
+}

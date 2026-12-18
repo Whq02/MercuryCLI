@@ -93,3 +93,23 @@ src/engine/attachments/toolManuals.ts -> mercury/engine/attachments/toolManuals.
 src/engine/message-shapes/systemMessages.ts -> mercury/engine/message-shapes/systemMessages.qk
 src/engine/rows/vocabulary.ts -> mercury/engine/rows/vocabulary.qk (missing: most row shapes are built as maps in project.qk)
 src/engine/rows/project.ts -> mercury/engine/rows/project.qk (missing: compaction, crewmate, ask, waiting, task and partial-block rows beyond those listed)
+src/engine/connector/projectionFeed.ts -> mercury/engine/connector/projectionFeed.qk
+src/engine/connector/seatLive.ts -> mercury/engine/connector/seatLive.qk
+src/engine/connector/interruptLatch.ts -> mercury/engine/connector/interruptLatch.qk
+src/engine/connector/noSessionConnector.ts -> mercury/engine/connector/noSessionConnector.qk
+src/engine/connector/emptyDetailControls.ts -> mercury/engine/connector/daemon/controlCarrier.qk (folded)
+src/engine/connector/endedRunCalls.ts -> mercury/engine/connector/daemon/daemonTranscript.qk (folded)
+src/engine/connector/queuedNotices.ts -> mercury/engine/connector/daemon/sends.qk (folded)
+src/engine/connector/daemon/admission.ts -> mercury/engine/connector/daemon/daemonAdmission.qk
+src/engine/connector/daemon/asks.ts -> mercury/engine/connector/daemon/daemonAsks.qk
+src/engine/connector/daemon/carrier.ts -> mercury/engine/connector/daemon/carrier.qk
+src/engine/connector/daemon/completion.ts -> mercury/engine/connector/daemon/completion.qk
+src/engine/connector/daemon/controlCarrier.ts -> mercury/engine/connector/daemon/controlCarrier.qk
+src/engine/connector/daemon/facts.ts -> mercury/engine/connector/daemon/daemonFacts.qk
+src/engine/connector/daemon/fold.ts -> mercury/engine/connector/daemon/daemonFold.qk
+src/engine/connector/daemon/live.ts -> mercury/engine/connector/daemon/live.qk
+src/engine/connector/daemon/sends.ts -> mercury/engine/connector/daemon/sends.qk
+src/engine/connector/daemon/shared.ts -> mercury/engine/connector/daemon/daemonShared.qk
+src/engine/connector/daemon/tail.ts -> mercury/engine/connector/daemon/daemonTail.qk
+src/engine/connector/daemon/transcript.ts -> mercury/engine/connector/daemon/daemonTranscript.qk
+src/engine/connector/daemon/work.ts -> mercury/engine/connector/daemon/work.qk

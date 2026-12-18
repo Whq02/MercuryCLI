@@ -1,0 +1,327 @@
+const LIVENESS_TICK_MS = 1000
+
+type ToolBudget = { budgetMs: int, elapsedMs: int, atMs: int }
+
+type State = {
+  effective: seatLive.SessionLiveV1,
+  turnChars: int,
+  turnOutputTokens: int | null,
+  thinkingChars: int,
+  thinkingBlocks: int,
+  firstByteAtMs: int | null,
+  stateWord: string,
+  agentsWaiting: int,
+  wait: json.Value,
+  interrupting: bool,
+  interruptPressedAtMs: int | null,
+  hardStopping: bool,
+  lastEventAtMs: int | null,
+  streamBlock: string,
+  blockSinceMs: int | null,
+  toolBudgets: Map<string, ToolBudget>,
+  progressAtMs: int,
+  progress: Map<string, seatProjections.SessionProgressEntryV1>,
+  toolStarts: Map<string, int> | null,
+  livenessAtMs: int
+}
+
+type Inputs = {
+  factsBusy: bool,
+  deliveredSendAtMs: int | null,
+  transcriptLive: daemonTranscript.LiveTurnState,
+  issued: Map<string, int>,
+  foldStillRuns: bool,
+  work: connectorTypes.WorkRowV1[],
+  factsTurnStartedAt: int | null,
+  now: int
+}
+
+type Effects = { changed: bool, inFlight: bool, clearTail: bool, redressQueued: bool, dropRunningFold: bool }
+
+type Pressed = { hard: bool, pressedAtMs: int }
+
+function fresh(): State {
+  return {
+    effective: seatLive.IDLE_LIVE,
+    turnChars: 0,
+    turnOutputTokens: null,
+    thinkingChars: 0,
+    thinkingBlocks: 0,
+    firstByteAtMs: null,
+    stateWord: "",
+    agentsWaiting: 0,
+    wait: null,
+    interrupting: false,
+    interruptPressedAtMs: null,
+    hardStopping: false,
+    lastEventAtMs: null,
+    streamBlock: "",
+    blockSinceMs: null,
+    toolBudgets: {},
+    progressAtMs: -1,
+    progress: {},
+    toolStarts: null,
+    livenessAtMs: 0
+  }
+}
+
+function detached(mut s: State) {
+  s.turnChars = 0
+  s.turnOutputTokens = null
+  s.stateWord = ""
+  s.agentsWaiting = 0
+  s.progress = new Map()
+  s.progressAtMs = -1
+  s.toolStarts = null
+}
+
+function sameStarts(a: Map<string, int> | null, b: Map<string, int> | null): bool {
+  if (a == null || b == null) {
+    return a == null && b == null
+  }
+  if (a.size != b.size) {
+    return false
+  }
+  for (const [id, at] of a) {
+    if (b.get(id) != at) {
+      return false
+    }
+  }
+  return true
+}
+
+function readProgress(mut s: State, progress: seatProjections.SessionProgressV1): bool {
+  if (progress.atMs == s.progressAtMs) {
+    return false
+  }
+  s.progressAtMs = progress.atMs
+  const starts = seatProjections.progressStarts(progress)
+  const startsMoved = !sameStarts(starts, s.toolStarts)
+  if (startsMoved) {
+    s.toolStarts = starts
+  }
+  if (progress.tools.size == 0) {
+    const had = s.progress.size > 0
+    s.progress = new Map()
+    return had || startsMoved
+  }
+  let moved = startsMoved
+  for (const [parentId, entry] of progress.tools) {
+    const budget = entry.budgetMs
+    if (budget != null) {
+      s.toolBudgets.set(parentId, { budgetMs: budget, elapsedMs: (entry.elapsedTimeSeconds ?? 0) * 1000, atMs: progress.atMs })
+    }
+    const prior = s.progress.get(parentId)
+    if (prior != null && entry.seq <= prior.seq) {
+      continue
+    }
+    s.progress.set(parentId, entry)
+    moved = true
+  }
+  return moved
+}
+
+function tailGone(mut s: State) {
+  s.turnChars = 0
+  s.turnOutputTokens = null
+  s.thinkingChars = 0
+  s.thinkingBlocks = 0
+  s.firstByteAtMs = null
+  s.stateWord = ""
+  s.agentsWaiting = 0
+  s.streamBlock = ""
+  s.blockSinceMs = null
+  s.lastEventAtMs = null
+}
+
+function takeTail(mut s: State, tail: seatProjections.SessionTailV1) {
+  s.turnChars = tail.turnChars ?? 0
+  s.turnOutputTokens = tail.turnOutputTokens
+  s.thinkingChars = max(0, tail.turnThinkingChars ?? 0)
+  s.thinkingBlocks = max(0, tail.turnThinkingBlocks ?? 0)
+  s.firstByteAtMs = tail.firstByteAtMs
+  const word = tail.stateWord == "compacting" || tail.stateWord == "waiting-on-agents" ? tail.stateWord ?? "" : ""
+  s.stateWord = word
+  s.agentsWaiting = word == "waiting-on-agents" ? max(1, tail.waitingOnAgents ?? 1) : 0
+  s.wait = tail.wait
+  s.lastEventAtMs = tail.lastEventAtMs
+  const block = tail.streamBlock == "thinking" || tail.streamBlock == "text" || tail.streamBlock == "tool_use" ? tail.streamBlock ?? "" : ""
+  s.streamBlock = block
+  s.blockSinceMs = block != "" ? tail.blockSinceMs : null
+}
+
+function turnFacts(s: State): seatLive.LiveTurnFactsV1 {
+  return {
+    replyChars: max(0, s.turnChars - s.thinkingChars),
+    thinkingChars: s.thinkingChars,
+    thinkingBlocks: s.thinkingBlocks,
+    wireOutputTokens: s.turnOutputTokens,
+    firstByteAtMs: s.firstByteAtMs,
+    lastByteAtMs: s.effective.inFlight ? s.lastEventAtMs : null,
+    wait: s.wait
+  }
+}
+
+function phaseOf(s: State, inFlight: bool, foldStillRuns: bool, transcriptPhase: daemonTranscript.LivePhase): seatLive.LivePhase {
+  const streaming = s.streamBlock == "thinking" ? "thinking" : s.streamBlock != "" ? "responding" : ""
+  if (inFlight && s.stateWord == "compacting" && foldStillRuns) {
+    return "compacting"
+  }
+  if (inFlight && s.stateWord == "waiting-on-agents" && transcriptPhase != "tool") {
+    return "waiting"
+  }
+  if (inFlight && transcriptPhase != "tool" && streaming == "thinking") {
+    return "thinking"
+  }
+  if (inFlight && transcriptPhase != "tool" && streaming == "responding") {
+    return "responding"
+  }
+  if (inFlight && transcriptPhase == "idle") {
+    return "thinking"
+  }
+  return transcriptPhase
+}
+
+function recomputeLive(mut s: State, x: Inputs): Effects {
+  const inFlight = x.factsBusy || x.deliveredSendAtMs != null
+  const phase = phaseOf(s, inFlight, x.foldStillRuns, x.transcriptLive.phase)
+  const agentsWaiting = phase == "waiting" ? s.agentsWaiting : 0
+  const waitingOn: workCounts.WorkCountsV1 | null = phase == "waiting" ? workCounts.workCounts(x.work) : null
+  const waitingWords: string | null = waitingOn != null ? workCounts.workChipLine(waitingOn) : null
+  let inProgress: string[] = []
+  let started: Map<string, int> = new Map()
+  if (inFlight) {
+    const unresolved = x.transcriptLive.unresolvedToolUseIDs
+    const known = s.toolStarts
+    const starts = known ?? x.issued
+    for (const id of unresolved) {
+      const at = starts.get(id)
+      if (known != null && at == null) {
+        continue
+      }
+      inProgress.push(id)
+      if (at != null) {
+        started.set(id, at)
+      }
+    }
+  }
+  const turnStartedAtMs: int | null = x.factsBusy ? (x.factsTurnStartedAt ?? x.transcriptLive.turnStartedAtMs) : null
+  const prev = s.effective
+  const prevWaiting = prev.waitingOn
+  const prevWords: string | null = prevWaiting != null ? workCounts.workChipLine(prevWaiting) : null
+  const changed = inFlight != prev.inFlight || phase != prev.phase || agentsWaiting != prev.agentsWaiting || waitingWords != prevWords || turnStartedAtMs != prev.turnStartedAtMs || inProgress.length != prev.inProgressToolUseIDs.length || inProgress.some(id => !prev.inProgressToolUseIDs.includes(id))
+  let latchReleased = false
+  const pressedAt = s.interruptPressedAtMs
+  if (pressedAt != null && interruptLatch.interruptLatchRelease(pressedAt, inFlight, x.transcriptLive.turnStartedAtMs) != null) {
+    s.interruptPressedAtMs = null
+    s.interrupting = false
+    s.hardStopping = false
+    latchReleased = true
+  }
+  let redressQueued = false
+  if (!inFlight) {
+    s.turnChars = 0
+    s.turnOutputTokens = null
+    if ((prev.inFlight || s.stateWord != "waiting-on-agents") && s.stateWord != "") {
+      redressQueued = s.stateWord == "compacting"
+      s.stateWord = ""
+      s.agentsWaiting = 0
+    }
+    s.progress = new Map()
+    s.toolBudgets = new Map()
+  }
+  let next: seatLive.SessionLiveV1 = { inFlight, phase, agentsWaiting, inProgressToolUseIDs: inProgress, toolStartedAtMs: started, turnStartedAtMs }
+  if (waitingOn != null && waitingWords != null) {
+    next.waitingOn = waitingOn
+  }
+  if (changed) {
+    s.effective = next
+  }
+  return { changed: changed || latchReleased, inFlight, clearTail: !inFlight, redressQueued, dropRunningFold: !inFlight }
+}
+
+function pressInterrupt(mut s: State, now: int): Pressed | null {
+  if (s.interrupting && s.hardStopping) {
+    return null
+  }
+  const hard = s.interrupting
+  if (hard) {
+    s.hardStopping = true
+  } else {
+    s.interrupting = true
+    s.interruptPressedAtMs = now
+  }
+  return { hard, pressedAtMs: now }
+}
+
+function undoInterrupt(mut s: State, hard: bool) {
+  if (hard) {
+    s.hardStopping = false
+  } else {
+    s.interrupting = false
+    s.interruptPressedAtMs = null
+  }
+}
+
+function livenessDue(mut s: State, now: int): bool {
+  if (!s.effective.inFlight || now - s.livenessAtMs < LIVENESS_TICK_MS) {
+    return false
+  }
+  s.livenessAtMs = now
+  return true
+}
+
+function waitField(wait: json.Value, key: string): json.Value {
+  const fields = entryCodec.object(wait)
+  return fields == null ? null : fields.get(key) ?? null
+}
+
+function waitInt(wait: json.Value, key: string): int | null {
+  const value = waitField(wait, key)
+  return value != null && value.kind == "int" ? value : null
+}
+
+function status(s: State, seat: seatLive.SeatStatusV1, factsTurnFloorAtMs: int | null, deliveredSendAtMs: int | null, streamIdleTimeoutMs: int | null, now: int): seatLive.SeatStatusV1 {
+  const live = s.effective
+  const wait: json.Value = live.inFlight ? s.wait : null
+  const floor = factsTurnFloorAtMs ?? live.turnStartedAtMs ?? deliveredSendAtMs
+  const lastEvent = s.lastEventAtMs
+  let quietMs: int | null = null
+  if (live.inFlight && lastEvent != null) {
+    quietMs = max(0, now - max(lastEvent, floor ?? lastEvent))
+  }
+  const firstByte = entryCodec.str(waitField(wait, "kind")) == "first-byte"
+  const promised = entryCodec.yes(waitField(wait, "promise"))
+  const since = waitInt(wait, "sinceMs")
+  const watchdogMs: int | null = firstByte ? waitInt(wait, "budgetMs") : streamIdleTimeoutMs
+  let phaseMs: int | null = null
+  let toolBudgetMs: int | null = null
+  if (live.inFlight) {
+    if (live.phase == "tool") {
+      let started: int | null = null
+      for (const [, at] of live.toolStartedAtMs) {
+        started = started == null ? at : min(started, at)
+      }
+      if (started != null) {
+        phaseMs = max(0, now - started)
+      }
+      for (const [id, budget] of s.toolBudgets) {
+        if (!live.inProgressToolUseIDs.includes(id)) {
+          continue
+        }
+        toolBudgetMs = max(toolBudgetMs ?? 0, budget.budgetMs)
+        phaseMs = max(phaseMs ?? 0, budget.elapsedMs + max(0, now - budget.atMs))
+      }
+    } else if (s.blockSinceMs != null) {
+      phaseMs = max(0, now - s.blockSinceMs)
+    } else if (live.turnStartedAtMs != null) {
+      phaseMs = max(0, now - live.turnStartedAtMs)
+    }
+  }
+  const stuck = live.inFlight && !s.interrupting && live.phase != "tool" && quietMs != null && watchdogMs != null && quietMs >= streamIdleBudget.streamIdleWarningMsOf(watchdogMs)
+  let out: seatLive.SeatStatusV1 = { ...seat, interrupting: s.interrupting, hardStopping: s.hardStopping, wait, quietMs, watchdogMs, phaseMs, toolBudgetMs, stuck }
+  if (firstByte && promised && since != null) {
+    out.waitAgeMs = max(0, now - since)
+  }
+  return out
+}

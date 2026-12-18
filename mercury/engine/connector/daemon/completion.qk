@@ -1,0 +1,134 @@
+type State = {
+  workerTurnSettledAtMs: int | null,
+  workerTurnDeliveryAtMs: int | null,
+  workerRecordPresent: bool,
+  completedTurnAtMs: int | null,
+  wasInFlight: bool,
+  sawFactsBusy: bool,
+  sendDemotedToQueued: bool,
+  sendDeliveredTaken: bool,
+  highWaterMs: int,
+  unmatchedEdgeAtMs: int | null,
+  unmatchedStampAtMs: int | null
+}
+
+type Marks = { settled: int | null, delivery: int | null, present: bool, known: bool }
+
+type Step = { advanced: bool, readTranscript: bool }
+
+function fresh(sessionId: string, factsBusy: bool): State uses files, shell {
+  let s: State = {
+    workerTurnSettledAtMs: null,
+    workerTurnDeliveryAtMs: null,
+    workerRecordPresent: false,
+    completedTurnAtMs: null,
+    wasInFlight: factsBusy,
+    sawFactsBusy: factsBusy,
+    sendDemotedToQueued: false,
+    sendDeliveredTaken: false,
+    highWaterMs: 0,
+    unmatchedEdgeAtMs: null,
+    unmatchedStampAtMs: null
+  }
+  takeMarks(s, readWorkerMarks(sessionId))
+  s.highWaterMs = s.workerTurnSettledAtMs ?? 0
+  return s
+}
+
+function settledDeliverySince(s: State, sentAtMs: int): bool {
+  const delivery = s.workerTurnDeliveryAtMs
+  const settled = s.workerTurnSettledAtMs
+  return delivery != null && delivery >= sentAtMs && settled != null && settled >= delivery
+}
+
+function readWorkerMarks(sessionId: string): Marks uses files, shell {
+  const snap = concourseStore.readSessionWorkersSnapshot()
+  if (snap.state != "known") {
+    return { settled: null, delivery: null, present: false, known: false }
+  }
+  let bestRank = -1
+  let settled: int | null = null
+  let delivery: int | null = null
+  let present = false
+  for (const [, rec] of snap.workers) {
+    if (rec.sessionId != sessionId || rec.endedAt != null) {
+      continue
+    }
+    present = true
+    const rank = max(rec.lastTurnSettledAt ?? 0, rec.lastDeliveryAt ?? 0)
+    if (rank >= bestRank) {
+      bestRank = rank
+      settled = rec.lastTurnSettledAt
+      delivery = rec.lastDeliveryAt
+    }
+  }
+  return { settled, delivery, present, known: true }
+}
+
+function takeMarks(mut s: State, marks: Marks) {
+  if (!marks.known) {
+    return
+  }
+  s.workerRecordPresent = marks.present
+  s.workerTurnSettledAtMs = marks.settled
+  s.workerTurnDeliveryAtMs = marks.delivery
+}
+
+function stepTurnCompletion(mut s: State, inFlight: bool, factsBusy: bool, unreadTranscript: bool, now: int): Step {
+  const rawEdge = s.wasInFlight && !inFlight
+  const wasFactsBusy = s.sawFactsBusy
+  const demoted = s.sendDemotedToQueued
+  const taken = s.sendDeliveredTaken
+  s.sendDemotedToQueued = false
+  s.sendDeliveredTaken = false
+  const edge = rawEdge && !(demoted && !taken && !wasFactsBusy && s.workerRecordPresent)
+  s.wasInFlight = inFlight
+  s.sawFactsBusy = inFlight ? wasFactsBusy || factsBusy : false
+  const settled = s.workerTurnSettledAtMs
+  const delivery = s.workerTurnDeliveryAtMs
+  if (inFlight) {
+    const stamp = s.unmatchedStampAtMs
+    if (delivery != null && stamp != null && delivery > stamp) {
+      s.unmatchedStampAtMs = null
+    }
+    return { advanced: false, readTranscript: false }
+  }
+  const stampAdvanced = settled != null && settled > s.highWaterMs
+  if ((edge || stampAdvanced) && unreadTranscript) {
+    if (edge) {
+      s.wasInFlight = true
+      s.sawFactsBusy = wasFactsBusy
+    }
+    return { advanced: false, readTranscript: true }
+  }
+  if (edge && settled != null && stampAdvanced) {
+    s.highWaterMs = settled
+    s.unmatchedEdgeAtMs = null
+    s.unmatchedStampAtMs = null
+    s.completedTurnAtMs = max(now, (s.completedTurnAtMs ?? 0) + 1)
+    return { advanced: true, readTranscript: false }
+  }
+  if (edge) {
+    const stamp = s.unmatchedStampAtMs
+    if (stamp != null && (delivery == null || delivery <= stamp)) {
+      s.unmatchedStampAtMs = null
+      return { advanced: false, readTranscript: false }
+    }
+    s.unmatchedEdgeAtMs = now
+    s.completedTurnAtMs = max(now, (s.completedTurnAtMs ?? 0) + 1)
+    return { advanced: true, readTranscript: false }
+  }
+  if (stampAdvanced && settled != null) {
+    s.highWaterMs = settled
+    const edgeAt = s.unmatchedEdgeAtMs
+    if (edgeAt != null && (delivery == null || delivery <= edgeAt)) {
+      s.unmatchedEdgeAtMs = null
+      return { advanced: false, readTranscript: false }
+    }
+    s.unmatchedEdgeAtMs = null
+    s.unmatchedStampAtMs = settled
+    s.completedTurnAtMs = max(now, (s.completedTurnAtMs ?? 0) + 1)
+    return { advanced: true, readTranscript: false }
+  }
+  return { advanced: false, readTranscript: false }
+}

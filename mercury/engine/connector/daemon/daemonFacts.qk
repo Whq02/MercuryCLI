@@ -1,0 +1,155 @@
+type State = { facts: seatProjections.SessionFactsV1 | null, busy: bool, seedUnread: bool }
+
+type Taken = { prev: seatProjections.SessionFactsV1 | null, modelMoved: bool, modeMoved: bool }
+
+const BOTH_SWITCHES_ON: seatProjections.SpawnSwitchFactsV1 = { subagents: { on: true, source: "default" }, workflows: { on: true, source: "default" } }
+
+function seed(facts: seatProjections.SessionFactsV1 | null): State {
+  return { facts, busy: facts?.busy ?? false, seedUnread: true }
+}
+
+function streamIdleTimeoutMs(s: State): int | null {
+  return s.facts?.streamIdleTimeoutMs
+}
+
+function stripped(facts: seatProjections.SessionFactsV1): seatProjections.SessionFactsV1 {
+  return { ...facts, busy: false, work: [], mission: [], samples: [] }
+}
+
+function strip(mut s: State) {
+  const facts = s.facts
+  if (facts != null) {
+    s.facts = stripped(facts)
+  }
+}
+
+function seedAgain(mut s: State, facts: seatProjections.SessionFactsV1 | null) {
+  s.facts = facts ?? s.facts
+  s.seedUnread = true
+}
+
+function dropRowsWithNoFile(mut s: State, fileThere: bool): bool {
+  const facts = s.facts
+  if (facts != null && ((facts.work ?? []).length > 0 || (facts.mission ?? []).length > 0 || (facts.samples ?? []).length > 0) && !fileThere) {
+    s.facts = { ...facts, work: [], mission: [], samples: [] }
+    return true
+  }
+  return false
+}
+
+function take(mut s: State, next: seatProjections.SessionFactsV1, held: seatProjections.SessionFactsV1): Taken {
+  const prev = s.facts
+  s.facts = held
+  const modelMoved = prev == null || prev.model.effective != next.model.effective || prev.model.setting != next.model.setting || prev.pendingModel != next.pendingModel || prev.effort != next.effort || prev.effortSent != next.effortSent
+  const modeMoved = prev == null || prev.permissionMode != next.permissionMode
+  return { prev, modelMoved, modeMoved }
+}
+
+function handOn(mut s: State) {
+  s.seedUnread = false
+}
+
+function followBusy(mut s: State): bool {
+  const facts = s.facts
+  if (facts != null) {
+    s.busy = facts.busy
+  }
+  return s.busy
+}
+
+function modelFacts(s: State, awaitingRunner: bool, recordModel: string | null, recordEffort: string | null, engine: string): connectorTypes.ModelFactsV1 {
+  const facts = s.facts
+  const retained: string | null = awaitingRunner ? recordModel : null
+  const retainedEffort: string | null = awaitingRunner ? recordEffort : null
+  const effective = retained ?? facts?.model?.effective ?? recordModel ?? engine
+  const source: "live" | "record" | "ambient" = facts != null && !awaitingRunner ? "live" : facts != null || recordModel != null ? "record" : "ambient"
+  const setting: string | null = retained ?? facts?.model?.setting ?? recordModel
+  const effort: string | null = retainedEffort ?? facts?.effort ?? recordEffort
+  const pending = facts?.pendingModel
+  let out: connectorTypes.ModelFactsV1 = { effective, effectiveSource: source, main: effective, setting, sessionPin: setting, effort, pendingSwitch: pending != null ? { setting: pending } : null }
+  if (!awaitingRunner && facts != null) {
+    out.effortSent = facts.effortSent
+  }
+  return out
+}
+
+function showModel(mut s: State, target: string, busy: bool): bool {
+  const facts = s.facts
+  if (facts == null) {
+    return false
+  }
+  s.facts = busy ? { ...facts, pendingModel: target } : { ...facts, model: { effective: target, setting: target }, pendingModel: null }
+  return true
+}
+
+function showEffort(mut s: State, level: string, busy: bool): bool {
+  const facts = s.facts
+  if (facts == null || busy) {
+    return false
+  }
+  s.facts = { ...facts, effort: level }
+  return true
+}
+
+function showMode(mut s: State, mode: permissionMode.PermissionMode): seatProjections.SessionFactsV1 | null {
+  const before = s.facts
+  if (before != null) {
+    s.facts = { ...before, permissionMode: mode }
+  }
+  return before
+}
+
+function restoreMode(mut s: State, before: seatProjections.SessionFactsV1 | null, mode: permissionMode.PermissionMode) {
+  const facts = s.facts
+  if (facts != null && facts.permissionMode == mode && before != null) {
+    s.facts = before
+  }
+}
+
+function usage(s: State): connectorTypes.UsageFactsV1 {
+  return s.facts?.usage ?? noSessionConnector.ZERO_USAGE
+}
+
+function identity(s: State): connectorTypes.SeatIdentityV1 {
+  return s.facts?.identity ?? noSessionConnector.NO_IDENTITY
+}
+
+function skillsRoster(s: State): connectorTypes.SkillsRosterV1 {
+  return { skills: s.facts?.skills ?? [] }
+}
+
+function mcpRoster(s: State): connectorTypes.McpRosterV1 {
+  return { clients: s.facts?.mcp ?? [] }
+}
+
+function spawnSwitches(s: State): seatProjections.SpawnSwitchFactsV1 {
+  return s.facts?.spawnSwitches ?? BOTH_SWITCHES_ON
+}
+
+function advisorFacts(s: State): connectorTypes.AdvisorFactsV1 | null {
+  return s.facts?.advisor
+}
+
+function editOutcomes(s: State): connectorTypes.EditOutcomeRowV1[] | null {
+  return s.facts?.editOutcomes
+}
+
+function lspFacts(s: State): connectorTypes.LspFactsV1 | null {
+  return s.facts?.lsp
+}
+
+function transcriptStoreFailing(s: State): string | null {
+  return s.facts?.transcriptStoreFailing
+}
+
+function swarmBoard(s: State): json.Value {
+  return s.facts?.swarm
+}
+
+function workspace(s: State, cwd: string, projectRoot: string): connectorTypes.WorkspaceFactsV1 {
+  const facts = s.facts
+  if (facts != null) {
+    return facts.workspace
+  }
+  return { cwd, originalCwd: cwd, projectRoot }
+}

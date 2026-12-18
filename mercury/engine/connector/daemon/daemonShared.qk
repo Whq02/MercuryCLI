@@ -1,0 +1,37 @@
+type SendState = "pending" | "unconfirmed" | "delivered" | "queued" | "taken"
+
+type SendSource = { text: string, mode: string, pastedContents: Map<int, configSchema.PastedContent> }
+
+type SeatSend = {
+  clientMessageId: string,
+  text: string,
+  draftKey?: string,
+  sentAtMs: int,
+  state: SendState,
+  heldFor?: string,
+  crossedRunner?: bool,
+  runnerAtEnlist?: int,
+  mode: string,
+  source?: SendSource,
+  withdrawing?: bool
+}
+
+type DisplayRowV1 = { kind: "seat_receipt" | "model_transition" | "away_summary", content: string, level: string, previous: string, applied: string, atMs: int }
+
+type EchoRow = { turn: dialog.Turn, queued: bool, heldFor: string }
+
+const ECHO_RETIRE_MS = 600000
+
+const REFUSED_EMPTY: connectorTypes.SendReceiptV1 = { state: "refused", detail: "nothing to send" }
+
+function echoTurn(id: string, text: string, atMs: int, meta: bool): dialog.Turn {
+  let part: dialog.Part = { kind: "text", id: "", text }
+  if (meta) {
+    part = { kind: "text", id: "", text, meta: true }
+  }
+  return { role: "user", parts: [part], id, at: atMs }
+}
+
+function textTurn(messageId: string, text: string, atMs: int): dialog.Turn {
+  return { role: "assistant", parts: [{ kind: "text", id: "", text }], id: messageId, at: atMs }
+}
