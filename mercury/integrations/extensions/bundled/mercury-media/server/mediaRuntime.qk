@@ -217,45 +217,18 @@ function jobTimeoutSeconds(model: mediaCatalogue.MediaModel, requested: int | nu
   return requested ?? deadlines.get(model.id) ?? intAt(model.row, "deadlineSeconds") ?? 3600
 }
 
-function windowsWorkingSet(textOut: string): int | null {
-  const lines = textOut.trim().split("\n")
-  const last = lines.length == 0 ? "" : lines[lines.length - 1]
-  const cells = last.split("\",\"")
-  let cell = cells.length == 0 ? "" : cells[cells.length - 1]
-  if (cell.startsWith("\"")) {
-    cell = cell.slice(1)
-  }
-  if (cell.endsWith("\"")) {
-    cell = cell.slice(0, cell.length - 1)
-  }
-  const space = cell.trimEnd().lastIndexOf(" ")
-  const amount = space >= 0 ? cell.slice(0, space) : ""
-  let digits = ""
-  for (const c of amount) {
-    if (c >= "0" && c <= "9") {
-      digits += c
-    }
-  }
-  const kib = parseInt(digits, 10)
-  return kib != null && kib > 0 ? kib * 1024 : null
-}
-
 function processMemory(pid: int | null): ProcessMemory | null uses files, shell {
   if (pid == null || pid < 1) {
     return null
   }
-  if (files.system() == "windows") {
-    const listed = shell.run(["tasklist", "/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeout: 3000 }) catch {
-      return null
-    }
-    const resident = windowsWorkingSet(listed.stdout)
-    return resident == null ? null : { residentBytes: resident, physicalBytes: null, lifetimePeakPhysicalBytes: null, source: "rss" }
-  }
-  const listed = shell.run(["ps", "-o", "rss=", "-p", `${pid}`], { timeout: 3000 }) catch {
+  const usage = shell.usage(pid ?? 0)
+  if (usage == null || usage.resident <= 0) {
     return null
   }
-  const kib = parseInt(listed.stdout.trim(), 10)
-  return kib != null && kib > 0 ? { residentBytes: kib * 1024, physicalBytes: null, lifetimePeakPhysicalBytes: null, source: "rss" } : null
+  if (files.system() == "macos") {
+    return { residentBytes: usage.resident, physicalBytes: usage.footprint, lifetimePeakPhysicalBytes: usage.peak, source: "native" }
+  }
+  return { residentBytes: usage.resident, physicalBytes: null, lifetimePeakPhysicalBytes: null, source: "rss" }
 }
 
 function processMemoryJson(memory: ProcessMemory | null): json.Value {
