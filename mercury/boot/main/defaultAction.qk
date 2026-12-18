@@ -117,10 +117,20 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
       screen.error("Cannot keep this session: no home folder is set.")
       return 1
     }
+    const rowsRefused = mcpConfigs.resolveMcpConfigs(opts)
+    if (rowsRefused != null) {
+      screen.error(rowsRefused.message)
+      return rowsRefused.code
+    }
     return main.ended(runLaunch.rows(opts, prompt, record, resumed.record != ""))
   }
   const request = main.launch(opts)
   if (!headless) {
+    const windowRefused = mcpConfigs.resolveMcpConfigs(opts)
+    if (windowRefused != null) {
+      screen.error(windowRefused.message)
+      return windowRefused.code
+    }
     return main.ended(session(request, prompt != null && prompt.trim() != "" ? prompt : null, named != null, resumed.record, opts, true))
   }
   if (prompt == null) {
@@ -133,6 +143,11 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (prompt == null || prompt.trim() == "") {
     screen.error(runMode ? runPrompt.refuseEmptyRunPrompt(opts) : "No prompt reached run: give one as the argument or on stdin")
     return runMode ? 2 : 1
+  }
+  const mcpRefused = mcpConfigs.resolveMcpConfigs(opts)
+  if (mcpRefused != null) {
+    screen.error(mcpRefused.message)
+    return mcpRefused.code
   }
   return main.ended(session(request, prompt, named != null, resumed.record, opts, false))
 }

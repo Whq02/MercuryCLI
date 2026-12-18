@@ -1,0 +1,98 @@
+type Refusal = { message: string, code: int }
+
+type DynamicConfigs = { servers: Map<string, mcpServerRecords.ServerConfig>, errors: string[] }
+
+let dynamicServers: Map<string, mcpServerRecords.ServerConfig> = new Map()
+let onlyDynamic = false
+
+door function keepDynamic(servers: Map<string, mcpServerRecords.ServerConfig>, only: bool) {
+  dynamicServers = servers
+  onlyDynamic = only
+}
+
+door function dynamicMcpConfig(): Map<string, mcpServerRecords.ServerConfig> {
+  return dynamicServers
+}
+
+door function onlyMcp(): bool {
+  return onlyDynamic
+}
+
+function shortened(item: string): string {
+  return item.length > 60 ? `${item.slice(0, 60)}\u{2026}` : item
+}
+
+function parseDynamicMcpConfigs(items: string[]): DynamicConfigs uses files, shell {
+  let servers: Map<string, mcpServerRecords.ServerConfig> = new Map()
+  let errors: string[] = []
+  for (const rawItem of items) {
+    const item = rawItem.trim()
+    if (item == "") {
+      continue
+    }
+    let inline: json.Value = null
+    let isInline = false
+    let jsonFault = ""
+    try {
+      inline = json.parse(item)
+      isInline = true
+    } catch (e: json.BadJson) {
+      jsonFault = jsonfault.message(item) ?? ""
+    }
+    if (!isInline && (item.startsWith("{") || item.startsWith("["))) {
+      errors.push(`--mcp ${shortened(item)}: not valid JSON \u{2014} ${jsonFault}`)
+      continue
+    }
+    if (!isInline) {
+      let present = true
+      try {
+        files.stat(item)
+      } catch {
+        present = false
+      }
+      if (!present) {
+        errors.push(`--mcp ${item}: no such file \u{2014} pass the path of a JSON file with mcpServers, or the JSON itself`)
+        continue
+      }
+    }
+    const parsed = isInline ? serverConfigs.parseMcpConfig(inline, true, "dynamic", "") : serverConfigs.parseMcpConfigFromFilePath(item, true, "dynamic")
+    for (const entry of parsed.errors) {
+      errors.push(`${entry.path}: ${entry.message}`)
+    }
+    for (const [name, config] of parsed.servers) {
+      servers.set(name, config)
+    }
+  }
+  return { servers, errors }
+}
+
+function resolveMcpConfigs(given: Map<string, string[]>): Refusal | null uses files, shell, screen, clock, random {
+  const parsed = parseDynamicMcpConfigs(commandLine.list(given, "mcp"))
+  if (parsed.errors.length > 0) {
+    debugLog.logForDebugging(`${parsed.errors.length} MCP config error(s): ${parsed.errors.join("; ")}`, "debug")
+    return { message: `Invalid MCP configuration:\n${parsed.errors.join("\n")}`, code: 2 }
+  }
+  let dynamic = parsed.servers
+  if (mercuryServerConfig.isMercuryServerEnabled() && dynamic.has(mercuryServerConfig.MERCURY_SERVER_NAME)) {
+    return { message: `The MCP server name '${mercuryServerConfig.MERCURY_SERVER_NAME}' is reserved while Mercury's in-process MCP server is enabled (MERCURY_COORDINATION_MCP).`, code: 1 }
+  }
+  const allowed = serverConfigs.filterMcpServersByPolicy(dynamic)
+  const blocked = dynamic.keys().filter(name => !allowed.has(name))
+  if (blocked.length > 0) {
+    screen.error(`${blocked.length == 1 ? "MCP server" : "MCP servers"} blocked by managed policy: ${blocked.join(", ")}`)
+  }
+  dynamic = allowed
+  const only = commandLine.on(given, "onlyMcp")
+  if (serverConfigs.doesEnterpriseMcpConfigExist()) {
+    if (only) {
+      return { message: "--only-mcp is not available when an enterprise MCP configuration exists", code: 1 }
+    }
+    for (const [name, config] of dynamic) {
+      if (!(config.type == "host" && name == "mercury-editor")) {
+        return { message: "Dynamic MCP servers are not allowed when an enterprise MCP configuration exists", code: 1 }
+      }
+    }
+  }
+  keepDynamic(dynamic, only || loadSkillsDir.isBareMode())
+  return null
+}
