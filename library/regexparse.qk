@@ -48,7 +48,7 @@ function parse(pattern: string, flags: string): Parsed fails BadPattern {
   let p: Parser = { pattern: pattern, at: 0, flags: 0, frames: [frame(0, 0, 0, GROUP)], names: [""], word: [], numbered: [], wanted: [], asked: [] }
   for (let i = 0; i < flags.length; i += 1) {
     const bit = flags[i] == "l" ? GREP : flags[i] == "t" ? LINEAR : letter(flags[i])
-    if (bit == 0) fail BadPattern { at: 0, reason: `unknown flag ${flags[i]}` }
+    if (bit == 0 && flags[i] != "g") fail BadPattern { at: 0, reason: `unknown flag ${flags[i]}` }
     p.flags = p.flags | bit
   }
   for (let i = 0; i < pattern.length; i += runeSize(pattern, i)) {
