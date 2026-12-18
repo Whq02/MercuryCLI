@@ -1,4 +1,4 @@
-type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string } | { kind: "export", export: ExportDialog.Held } | { kind: "submodels", picker: SubModelPicker.State }
+type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string } | { kind: "export", export: ExportDialog.Held } | { kind: "submodels", picker: SubModelPicker.State } | { kind: "capabilities", capabilities: CapabilityManagerView.State }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -32,6 +32,8 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
       return ExportDialog.ExportDialog(modal.export, columns)
     case "submodels":
       return SubModelPicker.SubModelPicker(modal.picker, columns, termRows, facts.compact, useMercuryTokens.tokens())
+    case "capabilities":
+      return pane(CapabilityManagerView.CapabilityManagerView(modal.capabilities, columns, termRows, slotRows, facts.compact, facts.now))
   }
 }
 
@@ -76,6 +78,10 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
       const atlased = MercuryInputAtlas.press(modal.atlas, key, modal.system, termRows, !facts.compact)
       const atlas = atlased.state
       return { modal: atlas == null ? null : { ...modal, atlas }, act: atlased.order == "" ? "none" : "order", text: atlased.order }
+    case "capabilities":
+      const checked = CapabilityManagerView.press(modal.capabilities, key, columns, termRows, facts.now)
+      const capabilities = checked.state
+      return { modal: capabilities == null ? null : { kind: "capabilities", capabilities }, act: checked.rescan ? "order" : "none", text: checked.rescan ? CapabilityManagerView.ORDER : "" }
     case "agents":
       const studio = AgentStudio.press(modal.agents, key)
       const still = studio.state
@@ -106,5 +112,7 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
       return modal
     case "submodels":
       return { kind: "submodels", picker: SubModelPicker.clicked(modal.picker, index) }
+    case "capabilities":
+      return modal
   }
 }
