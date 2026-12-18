@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globAnswer }
+const TOOL: tool.Tool = { name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globAnswer, isReadOnly: _ => true }
 
 const DEFAULT_RESULT_LIMIT = 100
 

@@ -2,4 +2,4 @@ type Op = "preview" | "apply" | "status" | "discard"
 
 type Input = { op: Op, changes?: changeSetContracts.ChangeSetMemberInput[], plan_id?: string }
 
-const TOOL: tool.Tool = { name: "ChangeSet", description: prompts.CHANGESET_DESCRIPTION, schema: prompts.CHANGESET_SCHEMA, call: changeSetCall.call, deferred: true, loadInFullOnCloud: true, searchHint: prompts.CHANGESET_SEARCH_HINT, enabled: changeSetContracts.changeSetEnabled }
+const TOOL: tool.Tool = { name: "ChangeSet", description: prompts.CHANGESET_DESCRIPTION, schema: prompts.CHANGESET_SCHEMA, call: changeSetCall.call, deferred: true, loadInFullOnCloud: true, searchHint: prompts.CHANGESET_SEARCH_HINT, enabled: changeSetContracts.changeSetEnabled, isReadOnly: given => wirecore.text(given, "op") != "apply" }

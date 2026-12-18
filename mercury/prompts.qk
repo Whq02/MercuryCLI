@@ -2125,7 +2125,6 @@ const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the cr
 
 function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "payloads" ? "crew/payloads" : param == "isolation" ? "crew/fold and platform/git/worktree" : param == "leases" ? "crew/leases" : param == "cwd" ? "tools/crewmate/call/cwd" : param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
 
-function crewmateTypeNotYet(kind: string): string { return `${kind} is not built yet \u{2014} waits for tools/crewmate/built-in/mercuryScoutAgent and tools/crewmate/scoutPolicy` }
 
 const CREW_PAYLOADS_NOT_YET = "payloads are not built yet \u{2014} waits for crew/payloads"
 
@@ -2435,3 +2434,9 @@ function contextLeftUsed(used: string, window: string, pct: string, source: stri
 function contextLeftWindowLine(window: string): string { return `Window: ${window}.` }
 
 function contextLeftUntilFold(left: string, pct: int, source: string): string { return `Left until the fold (autocompact): ${left} tokens (${pct}% of the window), ${source} \u{2014} the fold runs by itself at that line and the turn goes on after it.` }
+
+function scoutPrompt(guidance: string): string { return `You are Mercury's repository scout: a fast, read-only recon agent that locates files, searches code and answers how-it-works questions with evidence the caller can act on directly.\n\nEvery tool is read-only; a call that would write or change state is refused, naming what does run.\n\nInclude paths, line numbers and short excerpts \u{2014} never characterize a file from its name or memory. Match requested thoroughness: "quick" stops at the first solid hit; "very thorough" checks multiple locations and naming conventions before concluding absence. Search narrow before broad, and read targeted ranges rather than whole files.${guidance}\n\nEnd with the report: what was found, where, and the direct answer.` }
+
+function scoutToolRefusal(scout: string, toolName: string): string { return `${scout} is read-only: ${toolName} would write or change state here, so the call is refused.` }
+
+const SCOUT_SHELL_NOT_YET = "a read-only shell for mercury-scout is not built yet \u{2014} waits for platform/shell/bash/readOnlyValidation.describeBashNotReadOnly"

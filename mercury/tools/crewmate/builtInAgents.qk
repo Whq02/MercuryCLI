@@ -1,0 +1,11 @@
+function searchToolGuidance(): string {
+  return ""
+}
+
+function buildScoutPrompt(): string {
+  return prompts.scoutPrompt(searchToolGuidance())
+}
+
+function ownPrompt(agentType: string): string {
+  return agentType == crewmate.MERCURY_SCOUT_AGENT_TYPE ? buildScoutPrompt() : ""
+}

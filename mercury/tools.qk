@@ -114,6 +114,10 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
 }
 
 function called(t: tool.Tool, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const refusal = crew.isScout(use.seat) ? scoutPolicy.scoutRefusal(t, given) : ""
+  if (refusal != "") {
+    return dialog.result(use.id, cut(prompts.toolUseError(refusal)), true)
+  }
   try {
     return t.call(given, use)
   } catch (e: Refused) {
