@@ -1,0 +1,35 @@
+const SUBMIT_VALUE = "__submit__"
+const CANCEL_VALUE = "__cancel__"
+
+function optionsOf(questions: interviewContracts.InterviewQuestion[], answers: Map<string, string>, notes: Map<string, string>): optionMap.SelectOption[] {
+  let out: optionMap.SelectOption[] = []
+  for (const q of questions) {
+    const answer = answers.get(q.text) ?? ""
+    const note = notes.get(q.text) ?? ""
+    const glyph = answer != "" ? glyphs.GLYPH.check : glyphs.GLYPH.warn
+    const answerText = answer != "" ? answer : "(unanswered \u{2014} select to answer)"
+    out.push(optionMap.textOption(q.text, `${glyph} ${q.header != "" ? q.header : q.text}`, `\u{2192} ${answerText}${note != "" ? ` \u{b7} notes: ${note}` : ""}`))
+  }
+  out.push(optionMap.textOption(SUBMIT_VALUE, "Submit answers", ""))
+  out.push(optionMap.textOption(CANCEL_VALUE, "Cancel", ""))
+  return out
+}
+
+function props(options: optionMap.SelectOption[]): Select.Props {
+  return { ...Select.props(options), scrollMovesFocus: false }
+}
+
+function SubmitQuestionsView(review: Select.State, options: optionMap.SelectOption[], questions: interviewContracts.InterviewQuestion[], answers: Map<string, string>, allAnswered: bool, contentHeight: int, columns: int): string[] {
+  const theme = useMercuryTokens.theme()
+  let content: string[] = []
+  if (!allAnswered) {
+    for (const row of wrap.lines(`${glyphs.GLYPH.warn} Not every question is answered \u{2014} select one to answer it, or submit deliberately`, max(1, columns))) {
+      content.push(color.paint(row, theme.warning))
+    }
+    content.push("")
+  }
+  content.push(color.paint("Select a decision to revise it, or submit:", theme.inactive))
+  content.push("")
+  content = [...content, ...Select.view(review, props(options), columns, columns)]
+  return ["", Divider.Divider(columns, theme.inactive, "\u{2500}", 0, ""), "", QuestionNavigationBar.QuestionNavigationBar(questions, questions.length, answers, false, columns), "", ...QuestionView.title("Review your answers", columns), "", ...QuestionView.filled(content, contentHeight)]
+}

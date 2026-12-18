@@ -37,12 +37,12 @@ function answeredWith(c: useComposerState.Composer, answer: PermissionRequest.An
   return head({ ...c, asks: c.asks.slice(1), answered: [...c.answered, { id: ask.id, source: ask.source, answer }] })
 }
 
-function pressed(c: useComposerState.Composer, key: keys.Key, columns: int): useComposerState.Composer {
+function pressed(c: useComposerState.Composer, key: keys.Key, columns: int, mode: string): useComposerState.Composer {
   const asking = c.permission
   if (asking == null) {
     return c
   }
-  const out = PermissionRequest.press(asking, key, columns)
+  const out = PermissionRequest.press(asking, key, columns, mode)
   const answer = out.answer
   return answer == null ? { ...c, permission: out.state } : answeredWith(c, answer)
 }

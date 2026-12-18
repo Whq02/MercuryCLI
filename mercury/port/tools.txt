@@ -390,10 +390,9 @@ src/tools/shell/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidat
 src/tools/shell/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (a re-export)
 src/tools/read/outline.ts -> mercury/tools/read/outline.qk
 src/tools/read/call/resourceTarget.ts -> mercury/tools/read/call/resourceTarget.qk
-src/tools/ask-question/AskUserQuestionTool.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (NotYet inside: the ask waits for permissions/cards/ask-user-question)
+src/tools/ask-question/AskUserQuestionTool.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk
 src/tools/ask-question/call.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (folded)
 src/tools/ask-question/prompt.ts -> mercury/prompts.qk (folded)
-src/tools/kit/meta/askUserQuestion.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (folded)
 src/tools/engines/change-transaction/contracts.ts -> mercury/tools/engines/change-transaction/changeContracts.qk
 src/tools/engines/change-transaction/receipts.ts -> mercury/tools/engines/change-transaction/receipts.qk
 src/tools/crewmate/agentColors.ts -> mercury/tools/crewmate/agentColors.qk
@@ -454,3 +453,5 @@ src/tools/video/call.ts -> mercury/tools/video/videoCall.qk
 src/tools/video/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/kit/names/video.ts -> mercury/tools/kit/names/namesVideo.qk
 src/tools/kit/meta/video.ts -> mercury/tools/kit/meta/metaVideo.qk
+src/tools/ask-question/apolloLetters.ts -> mercury/tools/ask-question/apolloLetters.qk
+src/tools/kit/meta/askUserQuestion.ts -> mercury/tools/kit/meta/metaAskUserQuestion.qk

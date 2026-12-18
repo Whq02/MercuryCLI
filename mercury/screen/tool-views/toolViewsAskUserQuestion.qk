@@ -1,0 +1,56 @@
+function isDeclineErrorText(error: string): bool {
+  const unwrapped = rejectionText.unwrapToolUseError(error)
+  return unwrapped.startsWith(prompts.REJECT_MESSAGE) || unwrapped.startsWith(prompts.REJECT_MESSAGE_WITH_REASON_PREFIX) || unwrapped.startsWith(prompts.CREWMATE_REJECT_MESSAGE) || unwrapped.startsWith(prompts.CREWMATE_REJECT_MESSAGE_WITH_REASON_PREFIX)
+}
+
+function entriesOf(output: json.Value): string[][] {
+  const answers = wirecore.at(output, "answers")
+  const outcome = wirecore.at(output, "outcome")
+  const discussing = outcome != null && wirecore.text(outcome, "kind") == "discussion-requested" && wirecore.at(outcome, "questionId") != null
+  const discussionId = discussing ? wirecore.text(outcome, "questionId") : ""
+  let entries: string[][] = []
+  let consumed: string[] = []
+  for (const question of wirecore.list(output, "questions")) {
+    const id = wirecore.text(question, "id")
+    const text = wirecore.text(question, "question")
+    if (id != "") {
+      consumed.push(id)
+    }
+    if (text != "") {
+      consumed.push(text)
+    }
+    if (discussing && (id == discussionId || text == discussionId)) {
+      entries.push([text, metaAskUserQuestion.DISCUSS_OPTION_LABEL])
+      continue
+    }
+    const answer = metaAskUserQuestion.lookupFor(answers, id, text)
+    if (answer != null) {
+      entries.push([text, answer])
+    }
+  }
+  if (discussing && !entries.some(entry => entry[1] == metaAskUserQuestion.DISCUSS_OPTION_LABEL)) {
+    entries.push([discussionId, metaAskUserQuestion.DISCUSS_OPTION_LABEL])
+  }
+  if (answers != null && answers.kind == "map") {
+    for (const [key, value] of answers.map) {
+      if (!consumed.includes(key) && value != null && value.kind == "string") {
+        entries.push([key, value.string])
+      }
+    }
+  }
+  return entries
+}
+
+function renderToolResultMessage(output: json.Value, width: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const lines = entriesOf(output).map(entry => color.paint(`\u{b7} ${wrap.plain(entry[0])} \u{2192} ${wrap.plain(entry[1])}`, theme.inactive))
+  return ["", "User answered Mercury's questions:", ...MessageResponse.MessageResponse(lines.join("\n"), width, 0)]
+}
+
+function renderToolUseRejectedMessage(): string[] {
+  return [ThemedText.dimColor("User declined to answer")]
+}
+
+function renderToolUseErrorMessage(result: string): string[] {
+  return isDeclineErrorText(result) ? renderToolUseRejectedMessage() : []
+}

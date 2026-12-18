@@ -94,3 +94,13 @@ src/permissions/guards/runStop.ts -> mercury/permissions/guards/runStop.qk (arme
 src/permissions/cards/shellAskParts.tsx -> mercury/permissions/cards/shellAskParts.qk
 src/permissions/cards/useShellPermissionFeedback.ts -> mercury/permissions/cards/PermissionPrompt.qk (folded)
 src/permissions/cards/useOptionAmendments.ts -> mercury/permissions/cards/PermissionPrompt.qk (folded)
+src/permissions/cards/ask-user-question/QuestionPermissionRequest.tsx -> mercury/permissions/cards/ask-user-question/QuestionPermissionRequest.qk (pasting an image or a long text into Other or the notes waits for the card's paste and image chips)
+src/permissions/cards/ask-user-question/askUserQuestionParts.tsx -> mercury/permissions/cards/ask-user-question/QuestionPermissionRequest.qk (folded)
+src/permissions/cards/ask-user-question/questionState.ts -> mercury/permissions/cards/ask-user-question/questionState.qk
+src/permissions/cards/ask-user-question/QuestionNavigationBar.tsx -> mercury/permissions/cards/ask-user-question/QuestionNavigationBar.qk
+src/permissions/cards/ask-user-question/interviewLayout.ts -> mercury/permissions/cards/ask-user-question/interviewLayout.qk
+src/permissions/cards/ask-user-question/QuestionView.tsx -> mercury/permissions/cards/ask-user-question/QuestionView.qk (ctrl+g editing Other in the external editor, and its hint, wait)
+src/permissions/cards/ask-user-question/SubmitQuestionsView.tsx -> mercury/permissions/cards/ask-user-question/SubmitQuestionsView.qk (the rule explanation waits for the ask's decision reason on the card)
+src/permissions/cards/ask-user-question/PreviewQuestionView.tsx -> mercury/permissions/cards/ask-user-question/PreviewQuestionView.qk (ctrl+g editing the notes waits)
+src/permissions/cards/ask-user-question/previewQuestionBody.tsx -> mercury/permissions/cards/ask-user-question/PreviewQuestionView.qk (folded)
+src/permissions/cards/ask-user-question/PreviewBox.tsx -> mercury/permissions/cards/ask-user-question/PreviewBox.qk

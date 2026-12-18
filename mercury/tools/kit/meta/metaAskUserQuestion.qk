@@ -1,0 +1,10 @@
+const DISCUSS_OPTION_LABEL = "Chat about this"
+
+function lookupFor(record: json.Value, id: string, question: string): string | null {
+  if (record == null || record.kind != "map") {
+    return null
+  }
+  const own = id != "" ? record.map.get(id) : null
+  const found = own ?? record.map.get(question)
+  return found != null && found.kind == "string" ? found.string : null
+}

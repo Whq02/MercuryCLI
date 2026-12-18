@@ -1,0 +1,376 @@
+const ASK_USER_QUESTION = "AskUserQuestion"
+const MIN_CONTENT_HEIGHT = 12
+
+type Op = { kind: "draft" | "commit" | "note" | "navigate" | "submit" | "discuss" | "cancel", questionId: string, value?: interviewContracts.InterviewAnswerValue, note?: string }
+
+type State = { session: interviewContracts.InterviewSessionState, ops: Op[], seq: int, inTextInput: bool, reviewFocus: string, editReturn: string, shown: string, view: QuestionView.State, review: Select.State }
+
+type Pressed = { state: State, answer: PermissionRequest.Answer | null }
+
+function questionsOf(session: interviewContracts.InterviewSessionState): interviewContracts.InterviewQuestion[] {
+  let out: interviewContracts.InterviewQuestion[] = []
+  for (const id of session.questionOrder) {
+    const qs = session.questions.get(id)
+    if (qs != null) {
+      out.push(qs.question)
+    }
+  }
+  return out
+}
+
+function isReview(s: State): bool {
+  return s.session.focus == "review"
+}
+
+function currentIndex(s: State, questions: interviewContracts.InterviewQuestion[]): int {
+  if (isReview(s)) {
+    return questions.length
+  }
+  for (let i = 0; i < questions.length; i += 1) {
+    if (questions[i].id == s.session.focus) {
+      return i
+    }
+  }
+  return 0
+}
+
+function hideSubmitTab(questions: interviewContracts.InterviewQuestion[]): bool {
+  return questions.length == 1 && !questions[0].multiSelect
+}
+
+function displayAnswer(value: interviewContracts.InterviewAnswerValue, q: interviewContracts.InterviewQuestion): string {
+  const joined = questionState.labelsOf(q, value.optionIds).join(", ")
+  const free = (value.freeText ?? "").trim()
+  if (free != "") {
+    return joined != "" ? `${joined} \u{b7} ${free}` : free
+  }
+  return joined
+}
+
+function answersOf(session: interviewContracts.InterviewSessionState, questions: interviewContracts.InterviewQuestion[]): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  for (const q of questions) {
+    const committed = session.questions.get(q.id)?.committed
+    if (committed != null) {
+      const rendered = displayAnswer(committed, q)
+      if (rendered != "") {
+        out.set(q.text, rendered)
+      }
+    }
+  }
+  return out
+}
+
+function notesOf(session: interviewContracts.InterviewSessionState, questions: interviewContracts.InterviewQuestion[]): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  for (const q of questions) {
+    const note = (session.questions.get(q.id)?.note ?? "").trim()
+    if (note != "") {
+      out.set(q.text, note)
+    }
+  }
+  return out
+}
+
+function contentSize(questions: interviewContracts.InterviewQuestion[], rows: int): [int, int] {
+  const theme = useMercuryTokens.theme()
+  let height = MIN_CONTENT_HEIGHT
+  let width = 40
+  for (const q of questions) {
+    for (const option of q.options) {
+      const preview = option.preview ?? ""
+      if (preview == "") {
+        continue
+      }
+      const lines = messagesMarkdown.Markdown(theme, preview, "", theme.text, 100000)
+      height = max(height, lines.length + 2)
+      for (const line of lines) {
+        width = max(width, wrap.width(line) + 4)
+      }
+    }
+  }
+  return [max(MIN_CONTENT_HEIGHT, min(max(MIN_CONTENT_HEIGHT, rows - 15), height)), max(40, width)]
+}
+
+function context(s: State, questions: interviewContracts.InterviewQuestion[], index: int, mode: string, columns: int, rows: int): QuestionView.Ctx {
+  const q = questions[index]
+  const qs = s.session.questions.get(q.id)
+  const size = contentSize(questions, rows)
+  return { question: q, questions, index, answers: answersOf(s.session, questions), state: qs == null ? questionState.empty() : questionState.projectQuestionState(qs), hideSubmitTab: hideSubmitTab(questions), contentHeight: size[0], contentWidth: size[1], apollo: mode == "apollo", inTextInput: s.inTextInput, columns, rows }
+}
+
+function reviewOptions(s: State, questions: interviewContracts.InterviewQuestion[]): optionMap.SelectOption[] {
+  return SubmitQuestionsView.optionsOf(questions, answersOf(s.session, questions), notesOf(s.session, questions))
+}
+
+function refreshed(s: State, mode: string, columns: int): State {
+  const focus = s.session.focus ?? ""
+  if (focus == s.shown) {
+    return s
+  }
+  const questions = questionsOf(s.session)
+  if (questions.length == 0) {
+    return { ...s, shown: focus }
+  }
+  if (focus == "review") {
+    return { ...s, shown: focus, review: Select.start(reviewOptions(s, questions), 5, null, s.reviewFocus == "" ? null : s.reviewFocus) }
+  }
+  const ctx = context(s, questions, currentIndex(s, questions), mode, columns, 0)
+  const view = QuestionView.start(ctx)
+  return { ...s, shown: focus, view, inTextInput: QuestionView.inText(view, ctx) }
+}
+
+function start(): State {
+  const session = interviewStore.interviewSnapshot()
+  const empty = optionMap.navOptions([])
+  const nav = useSelectNavigation.createNavigationState(empty, 5, -1)
+  const blank: QuestionView.State = { key: "", footer: false, other: false, submitFocused: false, emptyOtherHint: false, wasSubmitFocused: false, single: { nav, value: null, inputs: new Map() }, multi: { nav, selected: [], inputs: new Map(), submitFocused: false }, preview: { focusedIndex: 0, footer: false, inNotes: false, notes: SelectInputOption.field("") } }
+  return refreshed({ session, ops: [], seq: 0, inTextInput: false, reviewFocus: "", editReturn: "", shown: "-", view: blank, review: { nav, value: null, inputs: new Map() } }, "", 0)
+}
+
+function eventOf(op: Op, eventId: string): interviewContracts.InterviewEvent {
+  const base: interviewContracts.InterviewEvent = { kind: "navigated", eventId, atMs: 0 }
+  if (op.kind == "draft") {
+    return { ...base, kind: "answer-drafted", questionId: op.questionId, value: op.value }
+  }
+  if (op.kind == "commit") {
+    return { ...base, kind: "answer-committed", questionId: op.questionId, value: op.value }
+  }
+  if (op.kind == "note") {
+    return { ...base, kind: "note-set", questionId: op.questionId, note: op.note }
+  }
+  if (op.kind == "discuss") {
+    return { ...base, kind: "discussion-opened", questionId: op.questionId }
+  }
+  if (op.kind == "cancel") {
+    return { ...base, kind: "cancelled", preserveDraft: true }
+  }
+  if (op.kind == "submit") {
+    return { ...base, kind: "submitted" }
+  }
+  return { ...base, target: op.questionId }
+}
+
+function applied(s: State, op: Op): State {
+  const seq = s.seq + 1
+  return { ...s, seq, ops: [...s.ops, op], session: interviewContracts.foldInterviewShared(s.session, eventOf(op, `ie_card_${seq}`)) }
+}
+
+function navigated(s: State, target: string): State {
+  return applied(s, { kind: "navigate", questionId: target })
+}
+
+function finished(s: State, op: Op, allow: bool): Pressed {
+  const done = applied(s, op)
+  return { state: done, answer: { outcome: allow ? "allow" : "deny", feedback: "", interview: done.ops } }
+}
+
+function sameAnswer(a: interviewContracts.InterviewAnswerValue | null, b: interviewContracts.InterviewAnswerValue): bool {
+  if (a == null || (a.freeText ?? "") != (b.freeText ?? "") || a.optionIds.length != b.optionIds.length) {
+    return false
+  }
+  for (let i = 0; i < a.optionIds.length; i += 1) {
+    if (a.optionIds[i] != b.optionIds[i]) {
+      return false
+    }
+  }
+  return true
+}
+
+function updated(s0: State, q: interviewContracts.InterviewQuestion, labels: string[] | null, text: string | null): State {
+  let s = s0
+  const live = s.session.questions.get(q.id)
+  const isPreviewQuestion = QuestionView.hasPreview(q)
+  if (isPreviewQuestion && text != null) {
+    s = applied(s, { kind: "note", questionId: q.id, note: text })
+    if (labels == null) {
+      return s
+    }
+  }
+  const optionIds = labels != null ? questionState.idsOf(q, labels) : (live?.draft?.optionIds ?? live?.committed?.optionIds ?? [])
+  const prior = live?.draft?.freeText ?? live?.committed?.freeText
+  let freeText = prior
+  if (!isPreviewQuestion && text != null) {
+    freeText = text
+  } else if (!isPreviewQuestion && q.multiSelect && labels != null && !labels.includes(questionState.OTHER_OPTION_VALUE)) {
+    freeText = null
+  }
+  const value: interviewContracts.InterviewAnswerValue = freeText != null && freeText != "" ? { optionIds, freeText } : { optionIds }
+  return sameAnswer(live?.draft, value) ? s : applied(s, { kind: "draft", questionId: q.id, value })
+}
+
+function answered(s0: State, q: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], labels: string[], multi: bool, textInput: string | null, advance: bool): Pressed {
+  let s = s0
+  const live = s.session.questions.get(q.id)
+  const typed = textInput ?? live?.draft?.freeText ?? live?.committed?.freeText ?? ""
+  const hasImage = s.session.context.some(c => c.kind == "image" && (s.session.contextScope.get(c.refId) ?? q.id) == q.id)
+  const composed = questionState.composeAnswer(q, labels, typed, hasImage)
+  s = applied(s, { kind: "commit", questionId: q.id, value: composed.commit })
+  const kept = composed.keptDraft
+  if (kept != null) {
+    s = applied(s, { kind: "draft", questionId: q.id, value: kept })
+  }
+  if (!multi && questions.length == 1 && advance) {
+    return finished(s, { kind: "submit", questionId: "" }, true)
+  }
+  if (advance) {
+    if (s.editReturn == q.text) {
+      return { state: navigated({ ...s, editReturn: "", reviewFocus: q.text }, "review"), answer: null }
+    }
+    let target = "review"
+    for (let i = 0; i + 1 < questions.length; i += 1) {
+      if (questions[i].id == q.id) {
+        target = questions[i + 1].id
+      }
+    }
+    s = navigated(s, target)
+  }
+  return { state: s, answer: null }
+}
+
+function tabNext(s: State, questions: interviewContracts.InterviewQuestion[]): State {
+  const index = currentIndex(s, questions)
+  const hide = hideSubmitTab(questions)
+  if (index >= (hide ? questions.length : questions.length + 1) - 1) {
+    return s
+  }
+  if (index + 1 >= questions.length) {
+    return hide ? s : navigated(s, "review")
+  }
+  return navigated(s, questions[index + 1].id)
+}
+
+function tabPrevious(s: State, questions: interviewContracts.InterviewQuestion[]): State {
+  const index = currentIndex(s, questions)
+  return index <= 0 ? s : navigated(s, questions[index - 1].id)
+}
+
+function intended(s0: State, q: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], intents: QuestionView.Intent[], mode: string, columns: int): Pressed {
+  let s = s0
+  for (const intent of intents) {
+    if (intent.kind == "update") {
+      s = updated(s, q, intent.labels, intent.text)
+    } else if (intent.kind == "answer") {
+      const out = answered(s, q, questions, intent.labels, intent.multi, intent.text, intent.advance)
+      if (out.answer != null) {
+        return out
+      }
+      s = out.state
+    } else if (intent.kind == "tabNext") {
+      s = tabNext(s, questions)
+    } else if (intent.kind == "tabPrevious") {
+      s = tabPrevious(s, questions)
+    } else if (intent.kind == "cancel") {
+      return finished(s, { kind: "cancel", questionId: "" }, false)
+    } else if (intent.kind == "discuss") {
+      return finished(s, { kind: "discuss", questionId: q.id }, true)
+    } else if (intent.kind == "textFocus") {
+      s = { ...s, inTextInput: intent.on }
+    }
+  }
+  return { state: refreshed(s, mode, columns), answer: null }
+}
+
+function pressReview(s: State, questions: interviewContracts.InterviewQuestion[], key: keys.Key, mode: string, columns: int): Pressed {
+  const tab = QuestionView.tabKey(key)
+  if (tab == "tabNext") {
+    return { state: refreshed(tabNext(s, questions), mode, columns), answer: null }
+  }
+  if (tab == "tabPrevious") {
+    return { state: refreshed(tabPrevious(s, questions), mode, columns), answer: null }
+  }
+  const out = Select.press(s.review, SubmitQuestionsView.props(reviewOptions(s, questions)), key, columns)
+  const next = { ...s, review: out.state }
+  if (out.event == "cancel" || (out.event == "change" && out.value == SubmitQuestionsView.CANCEL_VALUE)) {
+    return finished(next, { kind: "cancel", questionId: "" }, false)
+  }
+  if (out.event == "change" && out.value == SubmitQuestionsView.SUBMIT_VALUE) {
+    return finished(next, { kind: "submit", questionId: "" }, true)
+  }
+  if (out.event == "change") {
+    for (const q of questions) {
+      if (q.text == out.value) {
+        return { state: refreshed(navigated({ ...next, editReturn: q.text }, q.id), mode, columns), answer: null }
+      }
+    }
+  }
+  return { state: next, answer: null }
+}
+
+function press(s: State, key: keys.Key, mode: string, columns: int): Pressed {
+  const questions = questionsOf(s.session)
+  if (questions.length == 0) {
+    return { state: s, answer: null }
+  }
+  if (isReview(s)) {
+    return pressReview(s, questions, key, mode, columns)
+  }
+  const index = currentIndex(s, questions)
+  const out = QuestionView.press(s.view, context(s, questions, index, mode, columns, 0), key)
+  return intended({ ...s, view: out.state }, questions[index], questions, out.intents, mode, columns)
+}
+
+function QuestionPermissionRequest(s: State, mode: string, columns: int, rows: int): string[] {
+  const questions = questionsOf(s.session)
+  if (questions.length == 0) {
+    return []
+  }
+  if (isReview(s)) {
+    const answers = answersOf(s.session, questions)
+    return SubmitQuestionsView.SubmitQuestionsView(s.review, reviewOptions(s, questions), questions, answers, questions.every(q => answers.has(q.text)), contentSize(questions, rows)[0], columns)
+  }
+  return QuestionView.QuestionView(s.view, context(s, questions, currentIndex(s, questions), mode, columns, rows))
+}
+
+function present(given: json.Value, toolUseId: string) uses files, shell, clock, random {
+  const asked = json.parse<interviewController.AskedQuestion[]>(json.stringify(wirecore.at(given, "questions") ?? { kind: "list", list: [] })) catch {
+    return
+  }
+  interviewController.presentToolCall(asked, toolUseId, null)
+}
+
+function inputOf(given: json.Value, out: interviewController.UpdatedInput): json.Value {
+  const extra = json.parse(json.stringify(out)) catch {
+    return given
+  }
+  let fields: Map<string, json.Value> = new Map()
+  if (given != null && given.kind == "map") {
+    for (const [key, value] of given.map) {
+      fields.set(key, value)
+    }
+  }
+  if (extra != null && extra.kind == "map") {
+    for (const [key, value] of extra.map) {
+      fields.set(key, value)
+    }
+  }
+  return { kind: "map", map: fields }
+}
+
+function settle(answer: PermissionRequest.Answer, given: json.Value): PermissionRequest.Answer uses files, shell, clock, random {
+  const ops = answer.interview
+  if (ops == null) {
+    return answer
+  }
+  let out: interviewController.UpdatedInput | null = null
+  for (const op of ops) {
+    const value = op.value ?? { optionIds: [] }
+    if (op.kind == "draft") {
+      interviewController.draftAnswer(op.questionId, value)
+    } else if (op.kind == "commit") {
+      interviewController.commitAnswer(op.questionId, value)
+    } else if (op.kind == "note") {
+      interviewController.setNote(op.questionId, op.note ?? "")
+    } else if (op.kind == "navigate") {
+      interviewController.navigateTo(op.questionId)
+    } else if (op.kind == "submit") {
+      out = interviewController.submitInterview()
+    } else if (op.kind == "discuss") {
+      out = interviewController.requestDiscussion(op.questionId)
+    } else {
+      interviewController.cancelInterview(true)
+    }
+  }
+  const settled = out
+  return settled == null ? answer : { ...answer, input: inputOf(given, settled) }
+}

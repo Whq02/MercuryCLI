@@ -1,0 +1,33 @@
+type InterviewLayoutMode = "side-by-side" | "stacked" | "minimal"
+
+type InterviewLayout = { mode: InterviewLayoutMode, optionPaneWidth: int, previewContentWidth: int, previewMaxLines: int, notesInline: bool, notesInputWidth: int }
+
+const PREVIEW_FRAME_CELLS = 4
+const PANE_GAP = 2
+const PREVIEW_CHROME_ROWS = 11
+const MIN_OPTION_PANE = 18
+const MIN_PREVIEW_CONTENT = 24
+const MIN_STACKED_WIDTH = 20
+const MINIMAL_ROWS = 10
+
+function measureOptionPane(question: interviewContracts.InterviewQuestion): int {
+  let widest = 0
+  for (let i = 0; i < question.options.length; i += 1) {
+    widest = max(widest, 5 + wrap.width(`${i + 1}. `) - 3 + wrap.width(question.options[i].label) + 2)
+  }
+  return max(MIN_OPTION_PANE, min(widest, 40))
+}
+
+function resolveInterviewLayout(columns: int, rows: int, question: interviewContracts.InterviewQuestion): InterviewLayout {
+  const optionPane = measureOptionPane(question)
+  const hasPreview = question.options.some(option => (option.preview ?? "") != "")
+  const sideBySidePreview = columns - optionPane - PANE_GAP - PREVIEW_FRAME_CELLS
+  const heightBudget = max(1, rows - PREVIEW_CHROME_ROWS)
+  if (rows <= MINIMAL_ROWS || columns < MIN_STACKED_WIDTH + PREVIEW_FRAME_CELLS) {
+    return { mode: "minimal", optionPaneWidth: max(1, columns - 2), previewContentWidth: max(1, columns - PREVIEW_FRAME_CELLS), previewMaxLines: 1, notesInline: false, notesInputWidth: max(8, columns - 10) }
+  }
+  if (hasPreview && sideBySidePreview >= MIN_PREVIEW_CONTENT) {
+    return { mode: "side-by-side", optionPaneWidth: optionPane, previewContentWidth: sideBySidePreview, previewMaxLines: heightBudget, notesInline: true, notesInputWidth: max(8, min(60, sideBySidePreview - 8)) }
+  }
+  return { mode: "stacked", optionPaneWidth: max(1, columns - 2), previewContentWidth: max(MIN_STACKED_WIDTH - PREVIEW_FRAME_CELLS, columns - PREVIEW_FRAME_CELLS), previewMaxLines: max(1, heightBudget - question.options.length), notesInline: false, notesInputWidth: max(8, min(60, columns - 12)) }
+}

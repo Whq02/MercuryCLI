@@ -12,6 +12,7 @@ door function bind(): int uses files, shell, network, clock, random, screen, sec
 function mirroring(): int uses files, shell, network, clock, random, screen, secrets {
   let beatAt = 0
   let shown = -1
+  let presented: string[] = []
   while (chat.alive()) {
     const id = focusedConnector.focusedSessionId()
     if (id == "") {
@@ -32,10 +33,19 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
         daemonConnector.interrupt(id, now)
       }
     }
-    chat.sessionAsks(daemonConnector.asks(id).map(ask => useChatAsks.ofSession(ask)))
+    const asks = daemonConnector.asks(id)
+    for (const ask of asks) {
+      if (ask.toolName == QuestionPermissionRequest.ASK_USER_QUESTION && !presented.includes(ask.id)) {
+        presented.push(ask.id)
+        QuestionPermissionRequest.present(ask.ask.input, ask.id)
+      }
+    }
+    chat.sessionAsks(asks.map(ask => useChatAsks.ofSession(ask)))
     for (const done of chat.sessionAnswers()) {
-      const feedback = done.answer.feedback == "" ? null : done.answer.feedback
-      daemonConnector.answerAsk(id, done.id, done.answer.outcome == "deny" ? { kind: "deny", feedback } : { kind: "allow", feedback, updatedInput: done.answer.input, permissionUpdates: done.answer.rules }, clock.now())
+      const given = asks.find(ask => ask.id == done.id)?.ask?.input ?? null
+      const answer = QuestionPermissionRequest.settle(done.answer, given)
+      const feedback = answer.feedback == "" ? null : answer.feedback
+      daemonConnector.answerAsk(id, done.id, answer.outcome == "deny" ? { kind: "deny", feedback } : { kind: "allow", feedback, updatedInput: answer.input, permissionUpdates: answer.rules }, clock.now())
     }
     clock.sleep(NAP)
   }

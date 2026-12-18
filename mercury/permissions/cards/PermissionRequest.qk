@@ -16,13 +16,13 @@ type Ask = {
 
 type ShellFacts = { suggestions: permissions.PermissionUpdate[], suggestLabel: string, reasonType: string, warning: string }
 
-type Answer = { outcome: "allow" | "allow-always" | "deny", feedback: string, input?: json.Value, rules?: permissions.PermissionUpdate[] }
+type Answer = { outcome: "allow" | "allow-always" | "deny", feedback: string, input?: json.Value, rules?: permissions.PermissionUpdate[], interview?: QuestionPermissionRequest.Op[] }
 
 type Seed = { prefix: string | null, hadWildcard: bool }
 
 type Answered = { id: string, source: "local" | "session", answer: Answer }
 
-type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool }
+type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null }
 
 type Pressed = { state: State, answer: Answer | null }
 
@@ -82,14 +82,17 @@ function editableCanRepresent(suggestions: permissions.PermissionUpdate[]): bool
 }
 
 function start(ask: Ask): State {
+  if (ask.toolName == QuestionPermissionRequest.ASK_USER_QUESTION) {
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start() }
+  }
   const facts = ask.shell
   if (facts == null || facts.suggestions.length == 0) {
-    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false }
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null }
   }
   const seed = seedEditablePrefix(ask.text, facts.suggestions, facts.reasonType)
   const prefix = seed.prefix
   const canEdit = prefix != null && editableCanRepresent(facts.suggestions) && (facts.reasonType != "subcommandResults" || suggestedBashRuleContents(facts.suggestions).length <= 1)
-  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard }
+  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null }
 }
 
 function consentBodyBudget(termRows: int): int {
@@ -120,7 +123,12 @@ function editedRules(s: State, typed: string): permissions.PermissionUpdate[] {
   return [{ type: "addRules", rules: [{ toolName: SHELL_TOOL_NAME, ruleContent: s.hadWildcard && !trimmed.includes("*") ? `${trimmed} *` : trimmed }], behavior: "allow", destination: "localSettings" }]
 }
 
-function press(s: State, key: keys.Key, columns: int): Pressed {
+function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
+  const question = s.question
+  if (question != null) {
+    const out = QuestionPermissionRequest.press(question, key, mode, columns)
+    return { state: { ...s, question: out.state }, answer: out.answer }
+  }
   const pressed = PermissionPrompt.press(s.prompt, options(s), key, "no", PermissionDialog.contentWidth(columns))
   const next: State = { ...s, prompt: pressed.state }
   const facts = s.ask.shell
@@ -173,6 +181,10 @@ function dimmed(text: string, width: int): string[] {
 }
 
 function PermissionRequest(s: State, mode: permissionMode.PermissionMode | null, queue: [int, int] | null, columns: int, termRows: int): string[] {
+  const question = s.question
+  if (question != null) {
+    return QuestionPermissionRequest.QuestionPermissionRequest(question, mode == "apollo" ? "apollo" : "default", columns, termRows)
+  }
   const t = useMercuryTokens.tokens()
   const ask = s.ask
   const width = PermissionDialog.contentWidth(columns)

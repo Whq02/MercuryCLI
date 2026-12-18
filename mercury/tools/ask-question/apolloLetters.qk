@@ -1,0 +1,11 @@
+const APOLLO_OPTION_LETTERS = ["A", "B", "C", "D"]
+
+const APOLLO_CUSTOM_LETTER = "E"
+
+function apolloIndexLabel(index: int): string {
+  return index >= 0 && index < APOLLO_OPTION_LETTERS.length ? `${APOLLO_OPTION_LETTERS[index]}.` : ""
+}
+
+function apolloCustomIndexLabel(): string {
+  return `${APOLLO_CUSTOM_LETTER}.`
+}
