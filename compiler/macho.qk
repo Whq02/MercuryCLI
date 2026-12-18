@@ -1,6 +1,7 @@
 const PAGE = 16384
 const BASE = 0x100000000
-const ROOM = 1104
+const ROOM = 1256
+const BOUND = 32
 
 function write(mut a: schema.Code, target: schema.Target): schema.Image {
   const code = a.size
@@ -10,10 +11,11 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
   for (const section of debug) {
     span += section.bytes.length
   }
-  const edit = text + bytebuf.align(span, PAGE)
-  const signature = signing.size(edit)
+  const data = text + bytebuf.align(span, PAGE)
+  const edit = data + PAGE
+  const signature = signing.size(edit + BOUND)
   let out: int[] = []
-  words(out, [0xfeedfacf, 0x0100000c, 0, 2, debug.length > 0 ? 10 : 9, debug.length > 0 ? 568 + 80 * debug.length : 496, 0x200085, 0])
+  words(out, [0xfeedfacf, 0x0100000c, 0, 2, debug.length > 0 ? 11 : 10, debug.length > 0 ? 720 + 80 * debug.length : 648, 0x200085, 0])
   segment(out, "__PAGEZERO", 0, 0, BASE, 0, 0, 0)
   segment(out, "__TEXT", 1, BASE, text, 0, text, 5)
   name(out, "__text")
@@ -22,7 +24,7 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
   bytebuf.u64(out, code - target.start)
   words(out, [target.start, 2, 0, 0, 0x80000400, 0, 0, 0])
   if (debug.length > 0) {
-    segment(out, "__DWARF", debug.length, BASE + text, edit - text, text, span, 1)
+    segment(out, "__DWARF", debug.length, BASE + text, data - text, text, span, 1)
     let at = text
     for (const section of debug) {
       name(out, "__" + section.name)
@@ -33,13 +35,19 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
       at += section.bytes.length
     }
   }
-  segment(out, "__LINKEDIT", 0, BASE + edit, bytebuf.align(signature, PAGE), edit, signature, 1)
-  command(out, 0x80000022, 48, [], "")
+  segment(out, "__DATA", 1, BASE + data, PAGE, data, PAGE, 3)
+  name(out, "__data")
+  name(out, "__DATA")
+  bytebuf.u64(out, BASE + data)
+  bytebuf.u64(out, 16)
+  words(out, [data, 3, 0, 0, 0, 0, 0, 0])
+  segment(out, "__LINKEDIT", 0, BASE + edit, bytebuf.align(BOUND + signature, PAGE), edit, BOUND + signature, 1)
+  command(out, 0x80000022, 48, [0, 0, edit, BOUND, 0, 0, 0, 0, 0, 0], "")
   command(out, 0xe, 32, [12], "/usr/lib/dyld")
   command(out, 0xc, 56, [24, 2, 0x10000, 0x10000], "/usr/lib/libSystem.B.dylib")
   command(out, 0x80000028, 24, [target.start], "")
   command(out, 0x32, 24, [1, 0xd0000, 0xd0000], "")
-  command(out, 0x1d, 16, [edit, signature], "")
+  command(out, 0x1d, 16, [edit + BOUND, signature], "")
   const error = bytebuf.front(a, out, target.start)
   while (a.size < text) {
     a.words.push(0)
@@ -51,8 +59,27 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
   while (a.size < edit) {
     bytebuf.byte(a, 0)
   }
+  for (const each of bound(debug.length > 0 ? 3 : 2)) {
+    bytebuf.byte(a, each)
+  }
   signing.blob(a)
   return { words: a.words, size: a.size, error: error }
+}
+
+function bound(segment: int): int[] {
+  let out = [0x11, 0x40]
+  bytebuf.text(out, "_dlopen")
+  out.push(0)
+  for (const each of [0x51, 0x70 | segment, 0, 0x90, 0x40]) {
+    out.push(each)
+  }
+  bytebuf.text(out, "_dlsym")
+  out.push(0)
+  out.push(0x90)
+  while (out.length < BOUND) {
+    out.push(0)
+  }
+  return out
 }
 
 function words(mut out: int[], values: int[]) {

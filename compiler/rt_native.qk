@@ -1,0 +1,244 @@
+const GENERAL = 200
+const FLOATS = 208
+const COPIES = 216
+const STACK = 224
+
+function call(fn: int, block: int): int {
+  return fn - fn + block - block
+}
+
+function image(): int {
+  return 0
+}
+
+function positional(): int {
+  return 0
+}
+
+function missing(word: int, name: string): int fails faults.Missing {
+  fail faults.Missing { name }
+}
+
+function open(h: int, name: int): int {
+  const found = !rt_fileops.plain(name) ? 0 : rt_os.library(h, name + layout.TEXT)
+  return found == 0 ? -2 : found
+}
+
+function find(h: int, library: int, name: int): int {
+  const found = !rt_fileops.plain(name) ? 0 : rt_os.symbol(h, library, name + layout.TEXT)
+  return found == 0 ? -2 : found
+}
+
+function direct(h: int, fn: int, a: int, b: int, c: int): int {
+  const block = rt_heap.alloc(h, STACK)
+  store(block, a)
+  store(block + 8, b)
+  store(block + 16, c)
+  call(fn, block)
+  return rt_heap.freed(h, block, load(block + 152))
+}
+
+function ints(h: int, fn: int, shape: int, args: int): int {
+  const block = made(h, fn, shape, args, 0)
+  return rt_heap.freed(h, block, whole(block, result(shape)))
+}
+
+function mixed(h: int, fn: int, shape: int, args: int, given: int): int {
+  const block = made(h, fn, shape, args, given)
+  return rt_heap.freed(h, block, whole(block, result(shape)))
+}
+
+function reals(h: int, fn: int, shape: int, args: int, given: int): int {
+  const block = made(h, fn, shape, args, given)
+  const kind = result(shape)
+  const count = kind == 50 ? 2 : kind == 52 ? 4 : kind == 102 || kind == 100 ? 1 : 0
+  const from = positional() != 0 && count > 1 ? load(block + COPIES) : block + 168
+  const found = rt_list.make(h, 0, count)
+  for (let i = 0; i < count; i += 1) {
+    rt_list.push(h, found, kind == 102 ? widen(load(from) & 0xffffffff) : load(from + 8 * i))
+  }
+  return rt_heap.freed(h, block, found)
+}
+
+function whole(block: int, kind: int): int {
+  const value = load(block + 152)
+  return kind == 112 ? value : kind == 105 ? (value & 0xffffffff ^ 0x80000000) - 0x80000000 : kind == 117 ? value & 0xffffffff : kind == 104 ? (value & 0xffff ^ 0x8000) - 0x8000 : kind == 98 ? value & 0xff : 0
+}
+
+function result(shape: int): int {
+  const size = load(shape + layout.LENGTH)
+  return size > 1 && load8(shape + layout.TEXT + size - 2) == 62 ? load8(shape + layout.TEXT + size - 1) : 0
+}
+
+function made(h: int, fn: int, shape: int, args: int, given: int): int {
+  const size = load(shape + layout.LENGTH) - 2
+  const text = shape + layout.TEXT
+  const count = args == 0 ? 0 : load(args + layout.LENGTH)
+  const more = given == 0 ? 0 : load(given + layout.LENGTH)
+  const block = rt_heap.alloc(h, STACK + 8 * (count + 2 * more + 6))
+  const kind = result(shape)
+  const windows = positional() != 0
+  let copies = block + STACK + 8 * (count + more + 1)
+  let taken = 0
+  let read = 0
+  let bad = kind != 118 && kind != 112 && kind != 105 && kind != 117 && kind != 104 && kind != 98 && kind != 102 && kind != 100 && kind != 50 && kind != 52
+  store(block + 144, block + STACK)
+  store(block + COPIES, copies)
+  if (windows && (kind == 50 || kind == 52)) {
+    general(block, copies)
+    copies += 32
+  }
+  for (let i = 0; i < size && !bad; i += 1) {
+    const c = load8(text + i)
+    const wide = c == 50 ? 2 : c == 52 ? 4 : c == 102 || c == 100 ? 1 : 0
+    if (c == 112 && taken < count) {
+      general(block, load(load(args + layout.DATA) + 8 * taken))
+      taken += 1
+    } else if (wide > 0 && read + wide <= more) {
+      const from = load(given + layout.DATA) + 8 * read
+      if (wide > 1 && windows) {
+        rt_bytes.copy(copies, from, 8 * wide)
+        general(block, copies)
+        copies += 8 * wide
+      } else {
+        if (wide > 1 && load(block + FLOATS) + wide > 8) {
+          store(block + FLOATS, 8)
+        }
+        for (let k = 0; k < wide; k += 1) {
+          floating(block, c == 102 ? narrow(load(from)) : load(from + 8 * k))
+        }
+      }
+      read += wide
+    } else {
+      bad = true
+    }
+  }
+  if (bad || taken != count || read != more) {
+    rt_heap.free(h, block)
+    return rt_fault.raise(h, literal("system.call: the shape and the arguments given do not agree"), 0, rt_fault.sp())
+  }
+  call(fn, block)
+  return block
+}
+
+function general(block: int, value: int) {
+  const at = load(block + GENERAL)
+  if (at < (positional() != 0 ? 4 : 8)) {
+    store(block + 8 * at, value)
+  } else {
+    spill(block, value)
+  }
+  store(block + GENERAL, at + 1)
+}
+
+function floating(block: int, bits: int) {
+  if (positional() != 0) {
+    const at = load(block + GENERAL)
+    if (at < 4) {
+      store(block + 8 * at, bits)
+      store(block + 72 + 8 * at, bits)
+    } else {
+      spill(block, bits)
+    }
+    store(block + GENERAL, at + 1)
+  } else {
+    const at = load(block + FLOATS)
+    if (at < 8) {
+      store(block + 72 + 8 * at, bits)
+    } else {
+      spill(block, bits)
+    }
+    store(block + FLOATS, at + 1)
+  }
+}
+
+function spill(block: int, value: int) {
+  const count = load(block + 136)
+  store(block + STACK + 8 * count, value)
+  store(block + 136, count + 1)
+}
+
+function narrow(bits: int): int {
+  const sign = (bits >> 63 & 1) << 31
+  const power = bits >> 52 & 0x7ff
+  const part = bits & 0xfffffffffffff
+  if (power == 0x7ff) {
+    return sign | 0x7f800000 | (part != 0 ? 0x400000 : 0)
+  }
+  const e = power - 896
+  if (e >= 255) {
+    return sign | 0x7f800000
+  }
+  if (e <= 0) {
+    const shift = 30 - e
+    return power == 0 || shift > 54 ? sign : sign | ((part | 0x10000000000000) + (1 << (shift - 1))) >> shift
+  }
+  const rest = part & 0x1fffffff
+  const up = rest > 0x10000000 || rest == 0x10000000 && (part >> 29 & 1) == 1 ? 1 : 0
+  return sign | ((e << 23) + (part >> 29) + up)
+}
+
+function widen(bits: int): int {
+  const sign = (bits >> 31 & 1) << 63
+  const power = bits >> 23 & 0xff
+  let part = bits & 0x7fffff
+  if (power == 0xff) {
+    return sign | 0x7ff << 52 | part << 29
+  }
+  if (power != 0) {
+    return sign | (power + 896) << 52 | part << 29
+  }
+  if (part == 0) {
+    return sign
+  }
+  let e = 897
+  while ((part & 0x800000) == 0) {
+    part = part << 1
+    e -= 1
+  }
+  return sign | e << 52 | (part & 0x7fffff) << 29
+}
+
+function memory(h: int, size: int): int {
+  return size < 0 ? 0 : rt_os.borrow(h, size)
+}
+
+function release(h: int, address: int): int {
+  return address == 0 ? 0 : rt_os.repay(h, address)
+}
+
+function read(h: int, address: int, size: int): int {
+  return rt_text.from(h, address, size < 0 ? 0 : size)
+}
+
+function write(h: int, address: int, bytes: int): int {
+  rt_bytes.copy(address, bytes + layout.TEXT, load(bytes + layout.LENGTH))
+  return 0
+}
+
+function word(h: int, address: int, size: int): int {
+  let value = 0
+  for (let i = (size == 1 || size == 2 || size == 4 ? size : 8) - 1; i >= 0; i -= 1) {
+    value = value << 8 | load8(address + i)
+  }
+  return value
+}
+
+function setWord(h: int, address: int, size: int, value: int): int {
+  for (let i = 0; i < (size == 1 || size == 2 || size == 4 ? size : 8); i += 1) {
+    store8(address + i, value >> 8 * i)
+  }
+  return 0
+}
+
+function real(h: int, address: int, size: int): int {
+  return size == 4 ? widen(word(h, address, 4)) : load(address)
+}
+
+function setReal(h: int, address: int, size: int, bits: int): int {
+  return setWord(h, address, size == 4 ? 4 : 8, size == 4 ? narrow(bits) : bits)
+}
+
+function text(h: int, address: int): int {
+  return rt_text.from(h, address, rt_bytes.strlen(address))
+}

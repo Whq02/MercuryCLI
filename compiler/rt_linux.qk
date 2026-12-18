@@ -1183,6 +1183,22 @@ function handed(h: int, name: int): int {
   return rt_posixstore.handed(h, name)
 }
 
+function library(h: int, name: int): int {
+  return 0
+}
+
+function symbol(h: int, library: int, name: int): int {
+  return 0
+}
+
+function borrow(h: int, size: int): int {
+  return 0
+}
+
+function repay(h: int, address: int): int {
+  return 0
+}
+
 function secret(h: int, op: int, dir: int, name: int, value: int): int {
   if (shield(h) < 0) {
     return op == rt_secrets.ENV ? 0 : rt_secrets.DENIED

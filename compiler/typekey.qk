@@ -254,6 +254,9 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   if (b.symbols.has(written)) {
     return written
   }
+  if (spelling == "system.Missing") {
+    return "faults.Missing"
+  }
   const space = dot > 0 ? spelling.slice(0, dot) : ""
   if (doortable.long(space) != space && !t.spaces.has(space)) {
     return qualifiedName(t, b, module, doortable.long(space) + spelling.slice(dot, spelling.length))
@@ -337,7 +340,7 @@ function known(door: string, rest: string): string {
 }
 
 function doors(): string[] {
-  return ["files.NotFound", "files.Denied", "files.Locked", "files.Exists", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "network.Status", "shell.TimedOut", "shell.NotStarted", "shell.Closed", "json.BadJson", "json.Mismatch", "models.ModelError"]
+  return ["files.NotFound", "files.Denied", "files.Locked", "files.Exists", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "network.Status", "shell.TimedOut", "shell.NotStarted", "shell.Closed", "system.Missing", "json.BadJson", "json.Mismatch", "models.ModelError"]
 }
 
 function qualify(mut t: schema.Tree, mut b: schema.Table, node: int, module: string, spelling: string): int {

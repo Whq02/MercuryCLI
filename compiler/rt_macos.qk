@@ -1246,6 +1246,38 @@ function handed(h: int, name: int): int {
   return rt_posixstore.handed(h, name)
 }
 
+function pointers(): int {
+  const image = rt_native.image()
+  let at = image + 32
+  for (let i = 0; image != 0 && i < (load(image + 16) & 0xffffffff); i += 1) {
+    if ((load(at) & 0xffffffff) == 0x19 && load(at + 8) == 0x415441445f5f) {
+      return image + load(at + 24) - 0x100000000
+    }
+    at += load(at) >> 32
+  }
+  return 0
+}
+
+function library(h: int, name: int): int {
+  const table = pointers()
+  return table == 0 ? 0 : rt_native.direct(h, load(table), name, 2, 0)
+}
+
+function symbol(h: int, library: int, name: int): int {
+  const table = pointers()
+  return table == 0 ? 0 : rt_native.direct(h, load(table + 8), library, name, 0)
+}
+
+function borrow(h: int, size: int): int {
+  const make = symbol(h, -2, literal("calloc") + layout.TEXT)
+  return make == 0 ? 0 : rt_native.direct(h, make, 1, size, 0)
+}
+
+function repay(h: int, address: int): int {
+  const drop = symbol(h, -2, literal("free") + layout.TEXT)
+  return drop == 0 ? 0 : rt_native.direct(h, drop, address, 0, 0)
+}
+
 function secret(h: int, op: int, dir: int, name: int, value: int): int {
   if (shield(h) < 0) {
     return op == rt_secrets.ENV ? 0 : rt_secrets.DENIED
