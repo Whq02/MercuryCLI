@@ -1,0 +1,710 @@
+type Engine = { m: wasm.Machine, hosts: string[], takes: int[], gives: int[], ctors: int, main: int, room: int }
+
+type Setting = { lang: string, zone: localtime.Zone }
+
+type Job = { m: wasm.Machine, hosts: string[], takes: int[], gives: int[], main: int, room: int, setting: Setting, words: string[], stage: int, open: int[], wanted: int, vectors: int, count: int, got: int, code: int }
+
+type Step = { kind: "read" | "write" | "end", most: int, channel: int, bytes: string, code: int }
+
+type Stamp = { year: int, month: int, day: int, hour: int, minute: int, second: int, weekday: int }
+
+type Found = { kind: int, id: int, mode: int, device: int }
+
+type Wanted = { year: int, month: int, day: int, hour: int, min: int, sec: int, gmtoff: int }
+
+const BINARY = carried("vendor/json-query/dist/build/jq.wasm")
+const FIRST_PAGES = 256
+const MOST_PAGES = 32768
+const DAY = 86400000
+const FAR = 8640000000000000
+const DIRECTORY = 1
+const DEVICE = 2
+const FOLDERS = ["/", "/tmp", "/home", "/home/web_user", "/dev", "/dev/shm", "/dev/shm/tmp", "/proc", "/proc/self", "/proc/self/fd"]
+const FOLDER_IDS = [1, 2, 3, 4, 5, 11, 12, 13, 14, 16]
+const DEVICES = ["/dev/null", "/dev/tty", "/dev/tty1", "/dev/random", "/dev/urandom", "/dev/stdin", "/dev/stdout", "/dev/stderr"]
+const DEVICE_IDS = [6, 7, 8, 9, 10, 17, 18, 19]
+const DEVICE_MODES = [8630, 8630, 8630, 8484, 8484, 8484, 8338, 8338]
+const DEVICE_NUMBERS = [259, 1280, 1536, 16384, 16385, 16386, 16387, 16388]
+const MONTH_DAYS_LEAP = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+const MONTH_DAYS_REGULAR = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+const SPECIAL_CHARS = "\\!@#$^&*()+=-[]/{}|:<>?,."
+const EQUIVALENT_MATCHERS: Map<string, string> = { A: "%a", B: "%b", c: "%a %b %d %H:%M:%S %Y", D: "%m\\/%d\\/%y", e: "%d", F: "%Y-%m-%d", h: "%b", R: "%H\\:%M", r: "%I\\:%M\\:%S\\s%p", T: "%H\\:%M\\:%S", x: "%m\\/%d\\/(?:%y|%Y)", X: "%H\\:%M\\:%S" }
+const DATE_PATTERNS: Map<string, string> = { a: "(?:Sun(?:day)?)|(?:Mon(?:day)?)|(?:Tue(?:sday)?)|(?:Wed(?:nesday)?)|(?:Thu(?:rsday)?)|(?:Fri(?:day)?)|(?:Sat(?:urday)?)", b: "(?:Jan(?:uary)?)|(?:Feb(?:ruary)?)|(?:Mar(?:ch)?)|(?:Apr(?:il)?)|May|(?:Jun(?:e)?)|(?:Jul(?:y)?)|(?:Aug(?:ust)?)|(?:Sep(?:tember)?)|(?:Oct(?:ober)?)|(?:Nov(?:ember)?)|(?:Dec(?:ember)?)", C: "\\d\\d", d: "0[1-9]|[1-9](?!\\d)|1\\d|2\\d|30|31", H: "\\d(?!\\d)|[0,1]\\d|20|21|22|23", I: "\\d(?!\\d)|0\\d|10|11|12", j: "00[1-9]|0?[1-9](?!\\d)|0?[1-9]\\d(?!\\d)|[1,2]\\d\\d|3[0-6]\\d", m: "0[1-9]|[1-9](?!\\d)|10|11|12", M: "0\\d|\\d(?!\\d)|[1-5]\\d", n: " ", p: "AM|am|PM|pm|A\\.M\\.|a\\.m\\.|P\\.M\\.|p\\.m\\.", S: "0\\d|\\d(?!\\d)|[1-5]\\d|60", U: "0\\d|\\d(?!\\d)|[1-4]\\d|50|51|52|53", W: "0\\d|\\d(?!\\d)|[1-4]\\d|50|51|52|53", w: "[0-6]", y: "\\d\\d", Y: "\\d\\d\\d\\d", t: " ", z: "Z|(?:[\\+\\-]\\d\\d:?(?:\\d\\d)?)" }
+const MONTH_NAMES = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+const DAY_NAMES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+const SPACES = regex.compile("\\s+", "")
+const ZONE_MARK = regex.compile("^((?:\\-|\\+)\\d\\d):?(\\d\\d)?", "")
+
+function load(): Engine fails wasm.BadModule | wasm.Trap {
+  const mod = wasm.parse(BINARY)
+  let e: Engine = { m: wasm.machine(FIRST_PAGES, MOST_PAGES, 400000), hosts: [], takes: [], gives: [], ctors: -1, main: -1, room: -1 }
+  let binds: int[] = []
+  for (const each of mod.imports) {
+    if (each.kind != 0) {
+      fail wasm.BadModule { at: 0, reason: `an import this engine does not give: ${each.name}` }
+    }
+    e.hosts.push(each.name)
+    e.takes.push(mod.params[each.sig])
+    e.gives.push(mod.results[each.sig])
+    binds.push(wasm.host(e.m, e.hosts.length - 1, mod.params[each.sig], mod.results[each.sig], mod.keys[each.sig]))
+  }
+  const made = wasm.link(e.m, mod, binds)
+  e.ctors = made.functions.get("G") ?? -1
+  e.main = made.functions.get("H") ?? -1
+  e.room = made.functions.get("K") ?? -1
+  if (e.ctors < 0 || e.main < 0 || e.room < 0) {
+    fail wasm.BadModule { at: 0, reason: "the query engine's doors differ from its pin" }
+  }
+  return e
+}
+
+function start(e: Engine, expression: string, flags: string[], setting: Setting): Job fails wasm.Trap {
+  let job: Job = { m: e.m, hosts: e.hosts, takes: e.takes, gives: e.gives, main: e.main, room: e.room, setting, words: ["./this.program"], stage: 0, open: [0, 1, 2], wanted: 0, vectors: 0, count: 0, got: 0, code: 0 }
+  if (!flags.includes("-M")) {
+    job.words.push("-M")
+  }
+  for (const flag of flags) {
+    job.words.push(flag)
+  }
+  job.words.push("--")
+  job.words.push(expression)
+  job.words.push("/dev/stdin")
+  wasm.enter(job.m, e.ctors, [])
+  return job
+}
+
+function memoryBytes(job: Job): int {
+  return job.m.pages * 65536
+}
+
+function next(mut job: Job, given: string): Step uses clock fails wasm.Trap {
+  if (job.stage == 2) {
+    filled(job, given)
+    job.stage = 1
+  }
+  while (job.stage < 3) {
+    const status = wasm.run(job.m)
+    if (status == 0) {
+      if (job.stage == 0) {
+        begin(job)
+      } else {
+        job.code = wasm.taken(job.m) & 0xff
+        job.stage = 3
+      }
+    } else {
+      const id = status - 1
+      const name = job.hosts[id]
+      if (name == "h") {
+        job.vectors = arg(job, id, 1)
+        job.count = arg(job, id, 2)
+        job.got = arg(job, id, 3)
+        job.wanted = id
+        let most = 0
+        for (let i = 0; i < job.count; i += 1) {
+          const size = word(job, job.vectors + 8 * i + 4)
+          most += size > 65536 ? 65536 : size
+        }
+        job.stage = 2
+        return { kind: "read", most, channel: 0, bytes: "", code: 0 }
+      }
+      if (name == "d") {
+        const channel = arg(job, id, 0)
+        const vectors = arg(job, id, 1)
+        const count = arg(job, id, 2)
+        let parts: string[] = []
+        let total = 0
+        for (let i = 0; i < count; i += 1) {
+          const size = word(job, vectors + 8 * i + 4)
+          parts.push(wasm.text(job.m, word(job, vectors + 8 * i), size))
+          total += size
+        }
+        wasm.write(job.m, arg(job, id, 3), 4, total)
+        wasm.answer(job.m, job.takes[id], [0])
+        return { kind: "write", most: 0, channel, bytes: parts.join(""), code: 0 }
+      }
+      if (name == "b" || name == "p") {
+        job.code = arg(job, id, 0) & 0xff
+        job.stage = 3
+      } else {
+        served(job, id, name)
+      }
+    }
+  }
+  return { kind: "end", most: 0, channel: 0, bytes: "", code: job.code }
+}
+
+function begin(mut job: Job) fails wasm.Trap {
+  const list = held(job, (job.words.length + 1) * 4)
+  for (let i = 0; i < job.words.length; i += 1) {
+    const at = held(job, job.words[i].length + 1)
+    wasm.put(job.m, at, job.words[i])
+    wasm.write(job.m, at + job.words[i].length, 1, 0)
+    wasm.write(job.m, list + 4 * i, 4, at)
+  }
+  wasm.write(job.m, list + 4 * job.words.length, 4, 0)
+  wasm.enter(job.m, job.main, [job.words.length, list])
+  job.stage = 1
+}
+
+function held(mut job: Job, size: int): int fails wasm.Trap {
+  wasm.enter(job.m, job.room, [size])
+  if (wasm.run(job.m) != 0) {
+    fail wasm.Trap { reason: "the query engine asked for something while making room" }
+  }
+  return wasm.taken(job.m)
+}
+
+function filled(mut job: Job, given: string) {
+  let at = 0
+  let going = true
+  for (let i = 0; going && i < job.count; i += 1) {
+    const start = word(job, job.vectors + 8 * i)
+    const asked = word(job, job.vectors + 8 * i + 4)
+    const size = asked > 65536 ? 65536 : asked
+    if (size > 0) {
+      const length = given.length - at < size ? given.length - at : size
+      wasm.put(job.m, start, given.slice(at, at + length))
+      at += length
+      going = length == size
+    }
+  }
+  wasm.write(job.m, job.got, 4, at)
+  wasm.answer(job.m, job.takes[job.wanted], [0])
+}
+
+function arg(job: Job, id: int, index: int): int {
+  return wasm.given(job.m, job.takes[id] - index)
+}
+
+function word(job: Job, at: int): int {
+  return wasm.read(job.m.mem, at, 4)
+}
+
+function signed(value: int): int {
+  return value << 32 >> 32
+}
+
+function served(mut job: Job, id: int, name: string) uses clock fails wasm.Trap {
+  let result = 0
+  switch (name) {
+    case "a", "E":
+      fail wasm.Trap { reason: "the query engine stopped itself" }
+    case "j":
+      environment(job, arg(job, id, 0), arg(job, id, 1))
+    case "l": {
+      let size = 0
+      for (const each of strings(job)) {
+        size += each.length + 1
+      }
+      wasm.write(job.m, arg(job, id, 0), 4, strings(job).length)
+      wasm.write(job.m, arg(job, id, 1), 4, size)
+    }
+    case "y":
+      result = facts(job, arg(job, id, 0), arg(job, id, 1))
+    case "z":
+      wasm.fill(job.m, arg(job, id, 0), 0, arg(job, id, 1))
+    case "n":
+      result = arg(job, id, 1) == 0 ? -28 : arg(job, id, 1) < 2 ? -68 : 2
+      if (result == 2) {
+        wasm.write(job.m, arg(job, id, 0), 2, 47)
+      }
+    case "m":
+      result = link(job, signed(arg(job, id, 0)), wasm.line(job.m, arg(job, id, 1)), arg(job, id, 2), signed(arg(job, id, 3)))
+    case "C", "A":
+      result = stat(job, wasm.line(job.m, arg(job, id, 0)), arg(job, id, 1))
+    case "B":
+      result = stat(job, wasm.line(job.m, arg(job, id, 1)), arg(job, id, 2))
+    case "D":
+      result = job.open.includes(arg(job, id, 0)) ? stat(job, arg(job, id, 0) == 1 ? "/dev/stdout" : arg(job, id, 0) == 2 ? "/dev/stderr" : "/dev/stdin", arg(job, id, 1)) : -8
+    case "f":
+      result = opened(job, wasm.line(job.m, arg(job, id, 1)))
+    case "c": {
+      const fd = arg(job, id, 0)
+      result = job.open.includes(fd) ? 0 : 8
+      job.open = job.open.filter(each => each != fd)
+    }
+    case "x":
+      result = job.open.includes(arg(job, id, 0)) ? 70 : 8
+    case "i":
+      result = job.open.includes(arg(job, id, 0)) ? (arg(job, id, 1) >= 21505 && arg(job, id, 1) <= 21524 ? -59 : -28) : -8
+    case "e":
+      result = control(job, arg(job, id, 0), arg(job, id, 1))
+    case "k":
+      result = resized(job, arg(job, id, 0)) ? 1 : 0
+    case "g":
+      result = float.bits(0.0 + clock.now())
+    case "r":
+      universal(job, arg(job, id, 0), arg(job, id, 1))
+    case "s":
+      local(job, arg(job, id, 0), arg(job, id, 1))
+    case "t":
+      result = mktime(job, arg(job, id, 0))
+    case "u":
+      result = timegm(job, arg(job, id, 0))
+    case "v":
+      zones(job, arg(job, id, 0), arg(job, id, 1), arg(job, id, 2), arg(job, id, 3), clock.now())
+    case "w":
+      result = strptime(job, arg(job, id, 0), arg(job, id, 1), arg(job, id, 2))
+  }
+  const wide = name == "t" || name == "u" || name == "g"
+  wasm.answer(job.m, job.takes[id], job.gives[id] > 0 ? [wide ? result : result & 0xffffffff] : [])
+}
+
+function strings(job: Job): string[] {
+  return ["USER=web_user", "LOGNAME=web_user", "PATH=/", "PWD=/", "HOME=/home/web_user", `LANG=${job.setting.lang}`, "_=./this.program"]
+}
+
+function environment(mut job: Job, list: int, buffer: int) {
+  let used = 0
+  let k = 0
+  for (const each of strings(job)) {
+    wasm.write(job.m, list + 4 * k, 4, buffer + used)
+    wasm.put(job.m, buffer + used, each)
+    wasm.write(job.m, buffer + used + each.length, 1, 0)
+    used += each.length + 1
+    k += 1
+  }
+}
+
+function facts(mut job: Job, fd: int, buffer: int): int {
+  if (!job.open.includes(fd)) {
+    return 8
+  }
+  wasm.write(job.m, buffer, 1, 4)
+  wasm.write(job.m, buffer + 2, 2, 0)
+  wasm.write(job.m, buffer + 8, 8, 0)
+  wasm.write(job.m, buffer + 16, 8, 0)
+  return 0
+}
+
+function control(job: Job, fd: int, command: int): int {
+  if (!job.open.includes(fd)) {
+    return -8
+  }
+  if (command == 3) {
+    return fd == 1 || fd == 2 ? 1 : fd == 0 ? 0 : 32768
+  }
+  return command == 1 || command == 2 || command == 4 || command == 13 || command == 14 ? 0 : -28
+}
+
+function resized(mut job: Job, requested: int): bool {
+  const old = job.m.pages * 65536
+  const most = MOST_PAGES * 65536
+  if (requested > most) {
+    return false
+  }
+  let cut = 1
+  while (cut <= 4) {
+    const over = Math.min(0.0 + old * (1.0 + 0.2 / cut), 0.0 + requested + 100663296)
+    const wanted = Math.ceil(Math.max(0.0 + requested, over) / 65536.0) * 65536
+    const size = wanted > most ? most : wanted
+    const pages = (size - old + 65535) / 65536
+    if (wasm.grow(job.m, pages) != 0xffffffff) {
+      return true
+    }
+    cut *= 2
+  }
+  return false
+}
+
+function parts(path: string): string[] | null {
+  let out: string[] = []
+  for (const piece of path.split("/")) {
+    if (piece == "..") {
+      if (out.length > 0) {
+        out.pop()
+      }
+    } else if (piece != "" && piece != ".") {
+      out.push(piece)
+    }
+  }
+  return out
+}
+
+function find(job: Job, path: string): Found {
+  const names = parts(path) ?? []
+  const whole = `/${names.join("/")}`
+  const folder = FOLDERS.indexOf(whole)
+  if (folder >= 0) {
+    return { kind: DIRECTORY, id: FOLDER_IDS[folder], mode: 16895, device: 0 }
+  }
+  const device = DEVICES.indexOf(whole)
+  if (device >= 0) {
+    return { kind: DEVICE, id: DEVICE_IDS[device], mode: DEVICE_MODES[device], device: DEVICE_NUMBERS[device] }
+  }
+  for (let k = names.length - 1; k > 0; k -= 1) {
+    if (DEVICES.includes(`/${names.slice(0, k).join("/")}`)) {
+      return { kind: -54, id: 0, mode: 0, device: 0 }
+    }
+  }
+  return { kind: -44, id: 0, mode: 0, device: 0 }
+}
+
+function link(mut job: Job, folder: int, path: string, buffer: int, size: int): int {
+  if (path == "" || folder != -100 && !path.startsWith("/")) {
+    return -44
+  }
+  if (size <= 0) {
+    return -28
+  }
+  const names = parts(path) ?? []
+  if (names.length == 4 && names[0] == "proc" && names[1] == "self" && names[2] == "fd") {
+    const fd = int(names[3]) ?? -1
+    if (!job.open.includes(fd)) {
+      return -8
+    }
+    const target = fd == 1 ? "/dev/stdout" : fd == 2 ? "/dev/stderr" : "/dev/stdin"
+    const length = size < target.length ? size : target.length
+    wasm.put(job.m, buffer, target.slice(0, length))
+    return length
+  }
+  const found = find(job, path)
+  return found.kind < 0 ? found.kind : -28
+}
+
+function stat(mut job: Job, path: string, buffer: int): int uses clock {
+  if (path == "") {
+    return -44
+  }
+  const found = find(job, path)
+  if (found.kind < 0) {
+    return found.kind
+  }
+  const now = clock.now()
+  wasm.write(job.m, buffer, 4, found.kind == DEVICE ? found.id : 1)
+  wasm.write(job.m, buffer + 4, 4, found.mode)
+  wasm.write(job.m, buffer + 8, 4, 1)
+  wasm.write(job.m, buffer + 12, 4, 0)
+  wasm.write(job.m, buffer + 16, 4, 0)
+  wasm.write(job.m, buffer + 20, 4, found.device)
+  wasm.write(job.m, buffer + 24, 8, found.kind == DIRECTORY ? 4096 : 0)
+  wasm.write(job.m, buffer + 32, 4, 4096)
+  wasm.write(job.m, buffer + 36, 4, found.kind == DIRECTORY ? 1 : 0)
+  for (const at of [40, 56, 72]) {
+    wasm.write(job.m, buffer + at, 8, now / 1000)
+    wasm.write(job.m, buffer + at + 8, 4, now % 1000 * 1000000)
+  }
+  wasm.write(job.m, buffer + 88, 8, found.id)
+  return 0
+}
+
+function opened(mut job: Job, path: string): int {
+  const found = find(job, path)
+  if (found.kind < 0) {
+    return found.kind
+  }
+  let fd = 3
+  while (job.open.includes(fd)) {
+    fd += 1
+  }
+  job.open.push(fd)
+  return fd
+}
+
+function floored(a: int, b: int): int {
+  const q = a / b
+  return a % b != 0 && (a < 0) != (b < 0) ? q - 1 : q
+}
+
+function dayOf(year: int, month: int, day: int): int {
+  const y = month <= 2 ? year - 1 : year
+  const era = floored(y, 400)
+  const yoe = y - era * 400
+  const doy = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1
+  return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+function stamped(ms: int): Stamp {
+  const days = floored(ms, DAY)
+  const time = ms - days * DAY
+  const z = days + 719468
+  const era = floored(z, 146097)
+  const doe = z - era * 146097
+  const yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+  const doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+  const shifted = (5 * doy + 2) / 153
+  const month = shifted < 10 ? shifted + 3 : shifted - 9
+  return { year: yoe + era * 400 + (month <= 2 ? 1 : 0), month: month - 1, day: doy - (153 * shifted + 2) / 5 + 1, hour: time / 3600000, minute: time / 60000 % 60, second: time / 1000 % 60, weekday: ((days + 4) % 7 + 7) % 7 }
+}
+
+function made(year: int, month: int, day: int, hour: int, minute: int, second: int): int | null {
+  const full = year >= 0 && year <= 99 ? 1900 + year : year
+  const y = full + floored(month, 12)
+  if (y < -300000 || y > 300000) {
+    return null
+  }
+  const ms = (dayOf(y, month - floored(month, 12) * 12 + 1, 1) + day - 1) * DAY + hour * 3600000 + minute * 60000 + second * 1000
+  return ms < 0 - FAR || ms > FAR ? null : ms
+}
+
+function east(job: Job, ms: int): int {
+  return localtime.offset(job.setting.zone, ms)
+}
+
+function fromLocal(job: Job, wall: int): int | null {
+  const early = east(job, wall - DAY)
+  const late = east(job, wall + DAY)
+  let ms = wall - early * 1000
+  if (early != late && east(job, ms) != early && east(job, wall - late * 1000) == late) {
+    ms = wall - late * 1000
+  }
+  return ms < 0 - FAR || ms > FAR ? null : ms
+}
+
+function yearEast(job: Job, year: int, month: int): int {
+  const wall = made(year, month, 1, 0, 0, 0)
+  const ms = wall == null ? null : fromLocal(job, wall)
+  return ms == null ? 0 : east(job, ms)
+}
+
+function leap(year: int): bool {
+  return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+function summed(year: int, index: int): int {
+  let sum = 0
+  for (let i = 0; i <= index && i < 12; i += 1) {
+    sum += leap(year) ? MONTH_DAYS_LEAP[i] : MONTH_DAYS_REGULAR[i]
+  }
+  return sum
+}
+
+function put(mut job: Job, tm: int, at: int, value: int) {
+  wasm.write(job.m, tm + at, 4, value)
+}
+
+function field(job: Job, tm: int, at: int): int {
+  return signed(wasm.read(job.m.mem, tm + at, 4))
+}
+
+function universal(mut job: Job, time: int, tm: int) {
+  if (time > FAR / 1000 || time < 0 - FAR / 1000) {
+    for (let at = 0; at <= 28; at += 4) {
+      put(job, tm, at, 0)
+    }
+    return
+  }
+  const s = stamped(time * 1000)
+  put(job, tm, 0, s.second)
+  put(job, tm, 4, s.minute)
+  put(job, tm, 8, s.hour)
+  put(job, tm, 12, s.day)
+  put(job, tm, 16, s.month)
+  put(job, tm, 20, s.year - 1900)
+  put(job, tm, 24, s.weekday)
+  put(job, tm, 28, (time * 1000 - (made(s.year, 0, 1, 0, 0, 0) ?? 0)) / DAY)
+}
+
+function local(mut job: Job, time: int, tm: int) {
+  if (time > FAR / 1000 || time < 0 - FAR / 1000) {
+    for (let at = 0; at <= 36; at += 4) {
+      put(job, tm, at, 0)
+    }
+    return
+  }
+  const off = east(job, time * 1000)
+  const s = stamped(time * 1000 + off * 1000)
+  put(job, tm, 0, s.second)
+  put(job, tm, 4, s.minute)
+  put(job, tm, 8, s.hour)
+  put(job, tm, 12, s.day)
+  put(job, tm, 16, s.month)
+  put(job, tm, 20, s.year - 1900)
+  put(job, tm, 24, s.weekday)
+  put(job, tm, 28, summed(s.year, s.month - 1) + s.day - 1)
+  put(job, tm, 36, off)
+  const winter = yearEast(job, s.year, 0)
+  const summer = yearEast(job, s.year, 6)
+  put(job, tm, 32, summer != winter && off == (winter > summer ? winter : summer) ? 1 : 0)
+}
+
+function mktime(mut job: Job, tm: int): int {
+  const wall = made(field(job, tm, 20) + 1900, field(job, tm, 16), field(job, tm, 12), field(job, tm, 8), field(job, tm, 4), field(job, tm, 0))
+  const first = wall == null ? null : fromLocal(job, wall)
+  if (first == null) {
+    return -1
+  }
+  let ms = first
+  const dst = field(job, tm, 32)
+  const guessed = east(job, ms)
+  const year = stamped(ms + guessed * 1000).year
+  const winter = yearEast(job, year, 0)
+  const summer = yearEast(job, year, 6)
+  const saving = winter > summer ? winter : summer
+  if (dst < 0) {
+    put(job, tm, 32, summer != winter && saving == guessed ? 1 : 0)
+  } else if ((dst > 0) != (saving == guessed)) {
+    ms += (guessed - (dst > 0 ? saving : winter < summer ? winter : summer)) * 1000
+  }
+  const s = stamped(ms + east(job, ms) * 1000)
+  put(job, tm, 24, s.weekday)
+  put(job, tm, 28, summed(s.year, s.month - 1) + s.day - 1)
+  put(job, tm, 0, s.second)
+  put(job, tm, 4, s.minute)
+  put(job, tm, 8, s.hour)
+  put(job, tm, 12, s.day)
+  put(job, tm, 16, s.month)
+  put(job, tm, 20, s.year - 1900)
+  return floored(ms, 1000)
+}
+
+function timegm(mut job: Job, tm: int): int fails wasm.Trap {
+  const ms = made(field(job, tm, 20) + 1900, field(job, tm, 16), field(job, tm, 12), field(job, tm, 8), field(job, tm, 4), field(job, tm, 0))
+  if (ms == null) {
+    fail wasm.Trap { reason: "The number NaN cannot be converted to a BigInt because it is not an integer" }
+  }
+  const s = stamped(ms)
+  put(job, tm, 24, s.weekday)
+  put(job, tm, 28, (ms - (made(s.year, 0, 1, 0, 0, 0) ?? 0)) / DAY)
+  return floored(ms, 1000)
+}
+
+function zoneName(off: int): string {
+  const minutes = (off < 0 ? 0 - off : off) / 60
+  return `UTC${off > 0 ? "+" : "-"}${String(100 + minutes / 60).slice(1)}${String(100 + minutes % 60).slice(1)}`
+}
+
+function zones(mut job: Job, timezone: int, daylight: int, standard: int, saving: int, now: int) {
+  const year = stamped(now + east(job, now) * 1000).year
+  const winter = yearEast(job, year, 0)
+  const summer = yearEast(job, year, 6)
+  wasm.write(job.m, timezone, 4, (0 - (winter < summer ? winter : summer)) & 0xffffffff)
+  wasm.write(job.m, daylight, 4, winter != summer ? 1 : 0)
+  const first = summer > winter ? standard : saving
+  const second = summer > winter ? saving : standard
+  wasm.put(job.m, first, zoneName(winter))
+  wasm.write(job.m, first + zoneName(winter).length, 1, 0)
+  wasm.put(job.m, second, zoneName(summer))
+  wasm.write(job.m, second + zoneName(summer).length, 1, 0)
+}
+
+function fixed(value: int, low: int, high: int): int {
+  return value >= low ? value <= high ? value : high : low
+}
+
+function shaped(format: string, mut capture: string[]): string {
+  let pattern = format
+  for (let i = 0; i < SPECIAL_CHARS.length; i += 1) {
+    pattern = pattern.split(SPECIAL_CHARS[i]).join(`\\${SPECIAL_CHARS[i]}`)
+  }
+  let widened: string[] = []
+  let at = 0
+  while (at < pattern.length) {
+    const size = utf8.next(pattern, at) - at
+    const next = at + 1 < pattern.length ? utf8.next(pattern, at + 1) - at - 1 : 0
+    if (pattern[at] == "%" && next > 0 && pattern[at + 1] != "\n") {
+      const letter = pattern.slice(at + 1, at + 1 + next)
+      widened.push(EQUIVALENT_MATCHERS.get(letter) ?? `%${letter}`)
+      at += 1 + next
+    } else {
+      widened.push(pattern.slice(at, at + size))
+      at += size
+    }
+  }
+  pattern = widened.join("")
+  let out: string[] = []
+  at = 0
+  while (at < pattern.length) {
+    const size = utf8.next(pattern, at) - at
+    const next = at + 1 < pattern.length ? utf8.next(pattern, at + 1) - at - 1 : 0
+    if (pattern[at] == "%" && next > 0 && pattern[at + 1] != "\n") {
+      const letter = pattern.slice(at + 1, at + 1 + next)
+      const known = DATE_PATTERNS.get(letter)
+      if (known != null) {
+        capture.push(letter)
+        out.push(`(${known})`)
+      } else {
+        out.push(letter)
+      }
+      at += 1 + next
+    } else {
+      out.push(pattern.slice(at, at + size))
+      at += size
+    }
+  }
+  return `^${regex.replace(SPACES, out.join(""), "\\s*")}`
+}
+
+function strptime(mut job: Job, buffer: int, format: int, tm: int): int {
+  let capture: string[] = []
+  const text = wasm.line(job.m, buffer)
+  const re = regex.compile(shaped(wasm.line(job.m, format), capture), "i") catch {
+    return 0
+  }
+  const matched = regex.find(re, text, 0)
+  if (matched == null) {
+    return 0
+  }
+  let date: Wanted = { year: fixed(field(job, tm, 20) + 1900, 1970, 9999), month: fixed(field(job, tm, 16), 0, 11), day: fixed(field(job, tm, 12), 1, 31), hour: fixed(field(job, tm, 8), 0, 23), min: fixed(field(job, tm, 4), 0, 59), sec: fixed(field(job, tm, 0), 0, 59), gmtoff: 0 }
+  const get = (symbol: string): string => {
+    const pos = capture.indexOf(symbol)
+    return pos < 0 ? "" : regex.group(matched, text, pos + 1) ?? ""
+  }
+  if (get("S") != "") {
+    date.sec = int(get("S")) ?? 0
+  }
+  if (get("M") != "") {
+    date.min = int(get("M")) ?? 0
+  }
+  if (get("H") != "") {
+    date.hour = int(get("H")) ?? 0
+  } else if (get("I") != "") {
+    date.hour = (int(get("I")) ?? 0) + (get("p").toUpperCase().startsWith("P") ? 12 : 0)
+  }
+  if (get("Y") != "") {
+    date.year = int(get("Y")) ?? 0
+  } else if (get("y") != "") {
+    const year = int(get("y")) ?? 0
+    date.year = get("C") != "" ? year + (int(get("C")) ?? 0) * 100 : year + (year < 69 ? 2000 : 1900)
+  }
+  if (get("m") != "") {
+    date.month = (int(get("m")) ?? 0) - 1
+  } else if (get("b") != "") {
+    const month = MONTH_NAMES.indexOf(get("b").slice(0, 3).toUpperCase())
+    date.month = month < 0 ? 0 : month
+  }
+  if (get("d") != "") {
+    date.day = int(get("d")) ?? 0
+  } else if (get("j") != "") {
+    const day = int(get("j")) ?? 0
+    for (let month = 0; month < 12; month += 1) {
+      const until = summed(date.year, month - 1)
+      if (day <= until + (leap(date.year) ? MONTH_DAYS_LEAP[month] : MONTH_DAYS_REGULAR[month])) {
+        date.day = day - until
+      }
+    }
+  } else if (get("a") != "" && (get("U") != "" || get("W") != "")) {
+    const sunday = get("U") != ""
+    const number = DAY_NAMES.indexOf(get("a").slice(0, 3).toUpperCase())
+    const weekDay = sunday ? number : (number + 6) % 7
+    const week = int(get(sunday ? "U" : "W")) ?? 0
+    const first = stamped(made(date.year, 0, 1, 0, 0, 0) ?? 0)
+    const starts = first.weekday == (sunday ? 0 : 1)
+    const days = starts ? weekDay + 7 * (week - 1) : 7 - first.weekday + (sunday ? 0 : 1) + weekDay + 7 * (week - 1)
+    const end = stamped((made(first.year, 0, 1, 0, 0, 0) ?? 0) + (days > 0 ? days : 0) * DAY)
+    date.day = end.day
+    date.month = end.month
+  }
+  if (get("z") != "") {
+    const mark = regex.find(ZONE_MARK, get("z"), 0)
+    if (mark != null) {
+      date.gmtoff = (int(regex.group(mark, get("z"), 1) ?? "") ?? 0) * 3600
+      const minutes = int(regex.group(mark, get("z"), 2) ?? "") ?? 0
+      date.gmtoff += date.gmtoff > 0 ? minutes * 60 : 0 - minutes * 60
+    }
+  }
+  const wall = made(date.year, date.month, date.day, date.hour, date.min, date.sec)
+  const ms = wall == null ? null : fromLocal(job, wall)
+  const full = ms == null ? null : stamped(ms + east(job, ms) * 1000)
+  put(job, tm, 0, full == null ? 0 : full.second)
+  put(job, tm, 4, full == null ? 0 : full.minute)
+  put(job, tm, 8, full == null ? 0 : full.hour)
+  put(job, tm, 12, full == null ? 0 : full.day)
+  put(job, tm, 16, full == null ? 0 : full.month)
+  put(job, tm, 20, full == null ? 0 : full.year - 1900)
+  put(job, tm, 24, full == null ? 0 : full.weekday)
+  put(job, tm, 28, full == null ? 0 : summed(full.year, full.month - 1) + full.day - 1)
+  put(job, tm, 32, 0)
+  put(job, tm, 36, date.gmtoff)
+  return buffer + (matched.end - matched.start)
+}
