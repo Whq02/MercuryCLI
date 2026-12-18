@@ -1,6 +1,8 @@
 type State = {
   hello: int[],
   error: string,
+  asked: bool,
+  context: int[],
   ready: bool,
   group: int,
   read: tlsrecord.Keys,
@@ -52,6 +54,8 @@ function start(host: string, randomBytes: int[], entropy: int[]): State | null {
   return {
     hello,
     error: "",
+    asked: false,
+    context: [],
     ready: false,
     group: 0,
     read: tlsrecord.inactive(),
@@ -129,10 +133,7 @@ function accept(mut s: State, kind: int, data: int[], nowMs: int, deadlineMs: in
     const front = s.pending[0]
     const head = front.length >= 4 ? front : gather(s.pending, 4)
     const length = (head[1] << 16) | (head[2] << 8) | head[3]
-    if (head[0] != s.expect) {
-      if (head[0] == 13 && s.expect == 11) {
-        return abort(s, 40, "server requested a client certificate")
-      }
+    if (head[0] != s.expect && (head[0] != 13 || s.expect != 11 || s.asked)) {
       return abort(s, 10, `unexpected handshake message ${head[0]}`)
     }
     if (length > (head[0] == 11 ? MAX_CERTIFICATE : MAX_MESSAGE)) {
@@ -161,6 +162,8 @@ function handle(mut s: State, message: int[], nowMs: int, deadlineMs: int): int[
       return encrypted(s, message)
     case 11:
       return certificate(s, message, nowMs, deadlineMs)
+    case 13:
+      return requested(s, message)
     case 15:
       return verify(s, message, deadlineMs)
   }
@@ -271,6 +274,39 @@ function discard(mut s: State) {
   s.ps = []
 }
 
+function requested(mut s: State, message: int[]): int[] {
+  const size = message.length < 5 ? -1 : message[4]
+  if (size < 0 || message.length < 7 + size) {
+    return abort(s, 50, "malformed CertificateRequest")
+  }
+  append(s, message)
+  s.asked = true
+  s.context = message.slice(5, 5 + size)
+  return []
+}
+
+function shown(mut s: State, bits: int): int[][] | null uses network {
+  const chain = clientcert.chain()
+  let list: int[] = []
+  for (const cert of chain) {
+    list = [...list, cert.length >> 16, cert.length >> 8 & 255, cert.length & 255, ...cert, 0, 0]
+  }
+  const body = [s.context.length, ...s.context, list.length >> 16, list.length >> 8 & 255, list.length & 255, ...list]
+  const mine = [11, body.length >> 16, body.length >> 8 & 255, body.length & 255, ...body]
+  append(s, mine)
+  if (chain.length == 0) {
+    return [mine]
+  }
+  const proof = clientcert.proof(content(shmac.digest(bits, s.transcript), "client"))
+  if (proof == null) {
+    return null
+  }
+  const n = proof.signature.length
+  const said = [15, 0, (n + 4) >> 8, (n + 4) & 255, proof.scheme >> 8, proof.scheme & 255, n >> 8, n & 255, ...proof.signature]
+  append(s, said)
+  return [mine, said]
+}
+
 function encrypted(mut s: State, message: int[]): int[] {
   if (!tlshello.extensions(message)) {
     return abort(s, 110, "unacceptable EncryptedExtensions")
@@ -338,7 +374,7 @@ function verify(mut s: State, message: int[], deadlineMs: int): int[] uses netwo
     return abort(s, 47, "CertificateVerify uses a signature scheme that was not offered")
   }
   const bits = tlsrecord.hashBits(s.read.suite)
-  if (!certchain.proof(leaf, scheme, content(shmac.digest(bits, s.transcript)), message.slice(8, message.length))) {
+  if (!certchain.proof(leaf, scheme, content(shmac.digest(bits, s.transcript), "server"), message.slice(8, message.length))) {
     return abort(s, 51, "invalid CertificateVerify signature")
   }
   if (network.now() >= deadlineMs) {
@@ -350,12 +386,12 @@ function verify(mut s: State, message: int[], deadlineMs: int): int[] uses netwo
   return []
 }
 
-function content(hash: int[]): int[] {
+function content(hash: int[], side: string): int[] {
   let out: int[] = []
   while (out.length < 64) {
     out.push(32)
   }
-  const label = "TLS 1.3, server CertificateVerify"
+  const label = "TLS 1.3, " + side + " CertificateVerify"
   for (let i = 0; i < label.length; i += 1) {
     out.push(label.charCodeAt(i))
   }
@@ -366,7 +402,7 @@ function content(hash: int[]): int[] {
   return out
 }
 
-function finish(mut s: State, message: int[]): int[] {
+function finish(mut s: State, message: int[]): int[] uses network {
   const suite = s.read.suite
   const bits = tlsrecord.hashBits(suite)
   if (message.length != 4 + bits / 8) {
@@ -381,7 +417,11 @@ function finish(mut s: State, message: int[]): int[] {
   append(s, message)
   const hash = shmac.digest(bits, s.transcript)
   const secrets = tlsschedule.application(bits, s.master, hash)
-  const done = tlsschedule.finished(bits, s.write.secret, hash)
+  const flight = s.asked ? shown(s, bits) : []
+  if (flight == null) {
+    return abort(s, 80, "the client certificate's key could not sign")
+  }
+  const done = tlsschedule.finished(bits, s.write.secret, s.asked ? shmac.digest(bits, s.transcript) : hash)
   if (secrets == null || done.length != bits / 8) {
     return abort(s, 80, "application key schedule failed")
   }
@@ -390,11 +430,21 @@ function finish(mut s: State, message: int[]): int[] {
     reply.push(b)
   }
   let keys = s.write
-  const sealed = tlsrecord.seal(keys, 22, reply)
+  let sealed: int[] = []
+  let whole = true
+  for (const part of [...flight, reply]) {
+    for (let at = 0; at < part.length; at += 16000) {
+      const piece = tlsrecord.seal(keys, 22, part.slice(at, at + 16000 < part.length ? at + 16000 : part.length))
+      whole = whole && piece != null
+      if (piece != null) {
+        sealed = [...sealed, ...piece]
+      }
+    }
+  }
   s.write = keys
   const read = tlsrecord.keys(suite, secrets.server)
   const write = tlsrecord.keys(suite, secrets.client)
-  if (sealed == null || read == null || write == null) {
+  if (!whole || read == null || write == null) {
     return abort(s, 80, "application key schedule failed")
   }
   s.read = read
