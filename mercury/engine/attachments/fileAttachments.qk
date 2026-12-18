@@ -160,7 +160,7 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
   if (read.type == "image" || read.type == "file_unchanged") {
     return null
   }
-  const answered = readCall.answer(read)
+  const answered = readCall.answer(read.type == "text" ? { ...read, file: { ...read.file, reminder: "" } } : read)
   let blocks = [attachmentText.reminder(prompts.mercuryRan(namesRead.READ_TOOL_NAME, `{"file_path":${json.stringify(filename)}}`)), attachmentText.reminder(prompts.toolReturned(namesRead.READ_TOOL_NAME, answered.text))]
   let content = `{"type":${json.stringify(read.type)}}`
   if (read.type == "text") {
