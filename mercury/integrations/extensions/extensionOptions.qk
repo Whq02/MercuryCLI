@@ -133,3 +133,20 @@ function deleteOptionValues(id: string): bool uses files, shell, secrets {
   settings.updateSettingsForSource("userSettings", settings.patchAt(["extensions", "options", id], null))
   return true
 }
+
+function optionSchemaFor(id: string): Map<string, json.Value> uses files, shell {
+  const held = activeExtensions.held()
+  if (held != null) {
+    for (const ext of held.active) {
+      if (ext.entry.id == id) {
+        return extensionManifest.entries(extensionManifest.needsOf(ext.manifest).get("options"))
+      }
+    }
+  }
+  const record = extensionRecords.installedOrEmpty().get(id)
+  if (record == null) {
+    return new Map()
+  }
+  const read = extensionManifest.readManifest(extensionRecords.textOr(record, "path"), false)
+  return read.status == "ok" ? extensionManifest.entries(extensionManifest.needsOf(read.manifest).get("options")) : new Map()
+}

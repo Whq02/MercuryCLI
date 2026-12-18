@@ -22,15 +22,32 @@ function failedEnd(klass: string, code: int, detail: string | null, startedAt: i
   return { kind: "ended", code, stdout: "", stderr: "", durationMs: now - startedAt, ending: { status: "failed", class: klass, exit_code: code, detail } }
 }
 
-function prepareCommand(run: CommandHookRun, sessionId: string): string uses files, shell {
+failure Unprepared { detail: string }
+
+function prepareCommand(run: CommandHookRun, sessionId: string): string uses files, shell fails Unprepared {
   let command = run.command
   let lines = [
     `export MERCURY_PROJECT_DIR=${quoted(filesCwd.getOriginalCwd())}`,
     `export MERCURY_SESSION_ID=${quoted(sessionId)}`,
     `export MERCURY_HOOK_EVENT=${quoted(run.event)}`,
   ]
-  if (run.source.kind == "extension" || run.source.kind == "skill") {
-    command = command.split("${MERCURY_EXTENSION_ROOT}").join(run.source.root)
+  if (run.source.kind == "extension") {
+    try {
+      files.stat(run.source.root)
+    } catch (e: NotFound) {
+      fail Unprepared { detail: `Extension folder does not exist: ${run.source.root} (${run.source.id} \u{2014} /extensions shows its state)` }
+    } catch (e: Denied) {
+      fail Unprepared { detail: `Extension folder EACCES: permission denied: ${run.source.root} (${run.source.id} \u{2014} /extensions shows its state)` }
+    }
+    const data = extensionPaths.getExtensionDataDir(run.source.id)
+    const options = extensionOptions.loadOptionValues(run.source.id, extensionOptions.optionSchemaFor(run.source.id))
+    command = extensionOptions.substituteOptionsInCommand(command.split("${MERCURY_EXTENSION_ROOT}").join(run.source.root).split("${MERCURY_EXTENSION_DATA}").join(data), options)
+    lines.push(`export MERCURY_EXTENSION_ROOT=${quoted(run.source.root)}`)
+    lines.push(`export MERCURY_EXTENSION_DATA=${quoted(data)}`)
+    for (const [name, value] of extensionOptions.optionEnv(options)) {
+      lines.push(`export ${name}=${quoted(value)}`)
+    }
+  } else if (run.source.kind == "skill") {
     lines.push(`export MERCURY_EXTENSION_ROOT=${quoted(run.source.root)}`)
   }
   if (ENV_FILE_EVENTS.includes(run.event)) {
@@ -55,6 +72,11 @@ function startCommandHook(run: CommandHookRun, sessionId: string, now: int): Sta
   try {
     child = shell.start(prepareCommand(run, sessionId))
     shell.write(child, `${run.payloadJson}\n`)
+  } catch (e: Unprepared) {
+    if (run.source.kind == "extension") {
+      extensionHealth.recordHookFailure(run.source.id, run.command, e.detail)
+    }
+    return { child: -1, end: failedEnd("spawn", 1, e.detail, now, now), startedAt: now, deadline: now, timeoutMs: run.timeoutMs }
   } catch (e: shell.NotStarted) {
     return { child: -1, end: failedEnd("spawn", 1, `spawn /bin/sh ENOENT (exit ${e.code})`, now, now), startedAt: now, deadline: now, timeoutMs: run.timeoutMs }
   } catch (e: shell.Closed) {
