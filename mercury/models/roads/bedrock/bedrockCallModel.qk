@@ -151,7 +151,7 @@ function policyFaultNote(refusal: BedrockRefusal, fault: dialog.Fault, pin: bedr
   return ""
 }
 
-function worded(target: route.Target, fault: dialog.Fault, asked: int, key: string | null): dialog.Fault uses files, shell, secrets {
+function worded(target: route.Target, fault: dialog.Fault, asked: int, key: string | null): dialog.Fault uses files, shell, secrets, clock {
   const pin = bedrockPins.bedrockDisplayPin(target.model)
   if (pin == null) {
     return fault

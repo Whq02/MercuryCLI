@@ -732,3 +732,4 @@ src/models/local-setup/ggufRecover.ts -> mercury/models/local-setup/ggufRecover.
 src/models/roads/openaicompat/compatRedirect.ts -> mercury/models/roads/openaicompat/compatRedirect.qk (the driver follows a guarded target's redirects)
 src/models/roads/openaicompat/compatRefusalText.ts -> mercury/models/roads/openaicompat/compatRefusalText.qk (the driver takes the sent key out of a guarded target's refusal)
 src/models/hosting/worker.ts -> mercury/models/hosting/worker.qk (part: the job's stop watch and log tail as kept jobs, its marks and log, the renting session's model switch and restore, the paused and failed words, serving with the reconnect loop; the job, setup, watch and bank runs are still to come)
+src/models/roads/openaicompat/chat-call-model/faults.ts -> mercury/models/roads/openaicompat/chat-call-model/compatFaults.qk (apiErrorMessage and overflowOf are the reply's fault in withRetry and compatChatCallModel.worded)
