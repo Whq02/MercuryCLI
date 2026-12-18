@@ -3,7 +3,7 @@ const TOP = 1000000000
 
 type State = { scroll: int, expanded: bool, cursor: string }
 
-type Notice = { at: int, level: "info" | "warning" | "error", text: string }
+type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string }
 
 type Row =
   | { kind: "prompt", at: int | null, text: string, drained?: bool }
@@ -18,7 +18,7 @@ type Row =
   | { kind: "output", text: string }
   | { kind: "view", text: string }
   | { kind: "fault", text: string }
-  | { kind: "notice", level: "info" | "warning" | "error", text: string }
+  | { kind: "notice", level: "info" | "warning" | "error" | "suggestion", text: string }
   | { kind: "folding", status: foldStatus.FoldStatus }
   | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool }
   | { kind: "task", at: int | null, delivered: int | null, block: noticeRows.TaskNotice }

@@ -517,6 +517,16 @@ door function warned(text: string, at: int) uses screen {
   }
 }
 
+door function noticed(level: "info" | "warning" | "suggestion", text: string, at: int) uses screen {
+  if (app == null) {
+    if (level != "info") {
+      screen.error(text)
+    }
+  } else {
+    app.state.notices.push({ at, level, text })
+  }
+}
+
 door function show(text: string) uses screen {
   if (app != null) {
     let live = app.state.live

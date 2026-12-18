@@ -1,4 +1,6 @@
 function answer(target: route.Target, mut request: dialog.Request, mut session: chat.Session, allowed: bool): int uses files, shell, screen, network, clock, random, secrets {
+  const turnId = oauthLifecycle.uuid(random.bytes(16))
+  let again = false
   while (true) {
     try {
       crew.parked(session.crew, "")
@@ -16,6 +18,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       if (fault != null) {
         const recovery = reply.parts.length == 0 ? makeRequest.overflowed(target, request, session, fault) : "go"
         if (recovery == "again") {
+          again = false
           continue
         }
         if (recovery == "end") {
@@ -74,7 +77,40 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         }
       }
       if (results.length == 0) {
-        return 0
+        if (halted) {
+          request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
+          crew.spoken(session.crew, request.history)
+          return 130
+        }
+        let said: string[] = []
+        for (const part of reply.parts) {
+          if (part.kind == "text") {
+            said.push(part.text)
+          }
+        }
+        const settled = stopHooks.handleStopHooks(request.history, said.join("\n"), again, turnId, request.seat ?? "")
+        if (session.crew.name == crew.LEAD) {
+          for (const note of settled.notes) {
+            chat.noticed(note.level, note.text, request.history.length)
+          }
+        }
+        for (const line of settled.shown) {
+          chat.told(request.seat ?? "", line)
+        }
+        if (settled.rows.length > 0) {
+          request.history.push({ role: "user", parts: settled.rows, at: clock.now() })
+          crew.spoken(session.crew, request.history)
+        }
+        if (settled.interrupted) {
+          request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
+          crew.spoken(session.crew, request.history)
+          return 130
+        }
+        if (settled.preventContinuation || !settled.blocking) {
+          return 0
+        }
+        again = true
+        continue
       }
       if ((request.seat ?? "") != "" && structuredResult.yielded(reply.parts, results)) {
         request.history.push({ role: "user", parts: results, at: clock.now() })
