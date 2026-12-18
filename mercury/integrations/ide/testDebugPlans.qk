@@ -1,0 +1,456 @@
+const CARGO_BUILD_TIMEOUT_MS = 300000
+const CARGO_LIST_TIMEOUT_MS = 30000
+const RUST_WALK_CAP = 400
+const RUST_SKIP_DIRS = ["target", "node_modules", ".git"]
+const GO_WALK_CAP = 400
+const GO_SKIP_DIRS = ["vendor", "node_modules", "testdata", ".git"]
+const DLV_INSTALL_REMEDY = "install delve: go install github.com/go-delve/delve/cmd/dlv@latest"
+const WHITESPACE = regex.compile("\\s", "")
+const RUST_TEST_ATTRIBUTE = regex.compile("#\\[[\\w:]*test[^\\]]*\\]", "")
+const GO_TEST_NAME = regex.compile("^Test\\w*$", "")
+const NAME_SEGMENT = regex.compile("[^/]+", "g")
+
+type TestStop = { file: string, line: int, column?: int }
+
+type Located = { file: string, line: int }
+
+type Captured = { code: int | null, stdout: string, stderr: string, ended: string | null }
+
+type CargoTestDebugPlan = { state: "ok", framework: "cargo", adapterKey: "lldb" | "gdb", program: string, args: string[], cwd: string, stop: TestStop | null, note: string } | { state: "unavailable", reason: string, remedy: string, debuggerMissing?: string }
+
+type GoLaunchExtras = { mode: "test" }
+
+type GoTestDebugPlan = { state: "ok", framework: "go", program: string, args: string[], cwd: string, launchExtras: GoLaunchExtras, stop: TestStop, note: string } | { state: "unavailable", reason: string, remedy: string, debuggerMissing?: string }
+
+type NodeRunnerDebugShim = { state: "ok", framework: "vitest" | "jest", program: string, args: string[], cwd: string, stop: TestStop | null, note: string } | { state: "unavailable", reason: string, remedy: string, debuggerMissing?: string }
+
+type CargoBinary = { executable: string, target: string }
+
+type CargoArtifact = { reason?: string, executable?: string, profile?: CargoProfileFacts, target?: CargoTarget }
+
+type CargoProfileFacts = { test?: bool }
+
+type CargoTarget = { name?: string }
+
+type SplitNode = { file: string | null, name: string }
+
+type SourceTest = { nameParts: string[], line: int, column?: int }
+
+type RunnerPackage = { bin?: json.Value }
+
+function style(): paths.Style uses files {
+  return filesPath.style()
+}
+
+function capture(bin: string, args: string[], cwd: string, timeoutMs: int): Captured uses files, shell, clock {
+  let env = subprocessEnv.subprocessEnv(false)
+  env.set("NO_COLOR", "1")
+  const run = childSettle.settleChildRun({ argv: [bin, ...args], cwd, env, timeoutMs, headCap: 0, tailCap: 0, apart: true })
+  const ended = run.spawnError != null ? run.spawnError : run.timedOut ? `timed out after ${Math.round(timeoutMs / 1000)}s` : null
+  return { code: run.code, stdout: run.stdout, stderr: run.stderr, ended }
+}
+
+function rustSourceFiles(dir: string, depth: int, mut out: string[]) uses files {
+  if (out.length >= RUST_WALK_CAP) {
+    return
+  }
+  const entries = files.list(dir) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (out.length >= RUST_WALK_CAP) {
+      return
+    }
+    if (entry.kind == "file" && entry.name.endsWith(".rs")) {
+      out.push(paths.join(style(), dir, entry.name))
+    } else if (entry.kind == "folder" && depth > 0 && !entry.name.startsWith(".") && !RUST_SKIP_DIRS.includes(entry.name)) {
+      rustSourceFiles(paths.join(style(), dir, entry.name), depth - 1, out)
+    }
+  }
+}
+
+function locateRustTest(root: string, testPath: string): Located[] uses files {
+  const pieces = testPath.split("::")
+  const fnName = pieces[pieces.length - 1]
+  const decl = regex.compile(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?(?:async\\s+)?fn ${strings.escapeRegExp(fnName)}\\s*[(<]`, "") catch {
+    return []
+  }
+  let found: string[] = []
+  rustSourceFiles(root, 6, found)
+  let hits: Located[] = []
+  for (const file of found) {
+    const text = files.read(file) catch {
+      continue
+    }
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i += 1) {
+      if (!regex.test(decl, lines[i])) {
+        continue
+      }
+      const above = lines.slice(Math.max(0, i - 4), i).join("\n")
+      if (regex.test(RUST_TEST_ATTRIBUTE, above)) {
+        hits.push({ file, line: i + 1 })
+      }
+    }
+  }
+  return hits
+}
+
+function realpathOrSelf(p: string): string uses files {
+  return files.realpath(p) catch {
+    return p
+  }
+}
+
+function buildCargoTestDebugPlan(nodeId: string, from: string): CargoTestDebugPlan uses files, shell, clock {
+  const root = projectRunners.findRunnerRoot(from) ?? filesPath.expandPath(from, filesCwd.getCwd(""))
+  const cargo = projectRunners.resolveRunnerBinary("cargo")
+  if (cargo == null) {
+    return { state: "unavailable", reason: "'cargo' not on PATH \u{2014} Rust tests build through cargo", remedy: "install the Rust toolchain (rustup)" }
+  }
+  const adapterKey = dapAdapters.lldbDap() != "" ? "lldb" : dapAdapters.probeGdbDap().viable ? "gdb" : ""
+  if (adapterKey == "") {
+    return { state: "unavailable", reason: "no native debug adapter \u{2014} neither lldb-dap nor gdb 14+ is reachable", remedy: dapAdapters.lldbDapInstallHint(), debuggerMissing: "native debugger (lldb-dap or gdb 14+)" }
+  }
+  const name = nodeId.trim()
+  if (name.length == 0 || regex.test(WHITESPACE, name)) {
+    return { state: "unavailable", reason: `node '${nodeId}' is not a cargo test path`, remedy: "spell the node as cargo lists it (module::path::test_name) \u{2014} op:\"run\" records the failing names" }
+  }
+  const build = capture(cargo, ["test", "--no-run", "--message-format=json"], root, CARGO_BUILD_TIMEOUT_MS)
+  if (build.ended != null || build.code != 0) {
+    const lines = build.stderr.trim().split("\n")
+    const tail = lines.slice(lines.length > 6 ? lines.length - 6 : 0).join("\n")
+    return { state: "unavailable", reason: `cargo test --no-run ${build.ended ?? `exited ${build.code == null ? "null" : String(build.code)}`}${tail != "" ? `:\n${tail}` : ""}`, remedy: "fix the build (cargo test --no-run), then debug again" }
+  }
+  let binaries: CargoBinary[] = []
+  for (const line of build.stdout.split("\n")) {
+    if (!line.startsWith("{")) {
+      continue
+    }
+    const row = json.parse<CargoArtifact>(line) catch {
+      continue
+    }
+    const executable = row.executable ?? ""
+    if (row.reason == "compiler-artifact" && row.profile?.test == true && executable != "") {
+      binaries.push({ executable, target: row.target?.name ?? paths.basename(style(), executable) })
+    }
+  }
+  if (binaries.length == 0) {
+    return { state: "unavailable", reason: "cargo test --no-run built no test binary", remedy: "add a #[test] to the crate, or check the cargo output" }
+  }
+  let selected: CargoBinary | null = null
+  for (const binary of binaries) {
+    const listing = capture(binary.executable, ["--list", "--format", "terse"], root, CARGO_LIST_TIMEOUT_MS)
+    if (listing.stdout.split("\n").some(l => l.trim() == `${name}: test`)) {
+      selected = binary
+      break
+    }
+  }
+  if (selected == null) {
+    return { state: "unavailable", reason: `no test named '${name}' in the ${binaries.length} test binar${binaries.length == 1 ? "y" : "ies"} cargo built (${binaries.map(b => b.target).join(", ")})`, remedy: "spell the node as cargo lists it (module::path::test_name) \u{2014} op:\"run\" records the failing names" }
+  }
+  const hits = locateRustTest(root, name)
+  const stop: TestStop | null = hits.length > 0 ? { file: realpathOrSelf(hits[0].file), line: hits[0].line } : null
+  const realRoot = realpathOrSelf(root)
+  const adapter: "lldb" | "gdb" = adapterKey == "lldb" ? "lldb" : "gdb"
+  return {
+    state: "ok",
+    framework: "cargo",
+    adapterKey: adapter,
+    program: selected.executable,
+    args: ["--exact", name, "--nocapture", "--test-threads=1"],
+    cwd: root,
+    stop,
+    note: stop == null ? `the fn of '${name}' was not found under ${root} \u{2014} the session stops at the test binary's entry; set a breakpoint with the Debug tool, then continue` : `${adapter == "lldb" ? "lldb-dap" : "gdb"} runs the ${selected.target} test binary for '${name}' alone and stops on its first line (${paths.relative(style(), realRoot, stop.file) ?? stop.file}:${stop.line})${hits.length > 1 ? ` \u{2014} ${hits.length} declarations carry that name; the first is used` : ""}`
+  }
+}
+
+function goTestFiles(dir: string, depth: int, mut out: string[]) uses files {
+  if (out.length >= GO_WALK_CAP) {
+    return
+  }
+  const entries = files.list(dir) catch {
+    return
+  }
+  for (const entry of entries) {
+    if (out.length >= GO_WALK_CAP) {
+      return
+    }
+    if (entry.kind == "file" && entry.name.endsWith("_test.go")) {
+      out.push(paths.join(style(), dir, entry.name))
+    } else if (entry.kind == "folder" && depth > 0 && !entry.name.startsWith(".") && !GO_SKIP_DIRS.includes(entry.name)) {
+      goTestFiles(paths.join(style(), dir, entry.name), depth - 1, out)
+    }
+  }
+}
+
+function locateGoTest(root: string, dir: string | null, topLevel: string): Located[] uses files {
+  let found: string[] = []
+  goTestFiles(dir == null ? root : paths.join(style(), root, dir), dir == null ? 4 : 0, found)
+  const decl = regex.compile(`^func ${strings.escapeRegExp(topLevel)}\\s*\\(`, "") catch {
+    return []
+  }
+  let hits: Located[] = []
+  for (const file of found) {
+    const text = files.read(file) catch {
+      continue
+    }
+    const lines = text.split("\n")
+    for (let i = 0; i < lines.length; i += 1) {
+      if (regex.test(decl, lines[i])) {
+        hits.push({ file, line: i + 1 })
+        break
+      }
+    }
+  }
+  return hits
+}
+
+function splitNode(nodeId: string): SplitNode {
+  const sep = nodeId.indexOf("::")
+  return sep == -1 ? { file: null, name: nodeId } : { file: nodeId.slice(0, sep), name: nodeId.slice(sep + 2) }
+}
+
+function relativeOrDot(root: string, p: string): string uses files {
+  const rel = paths.relative(style(), root, p) ?? p
+  return rel != "" ? rel : "."
+}
+
+function buildGoTestDebugPlan(nodeId: string, from: string): GoTestDebugPlan uses files, shell {
+  const root = projectRunners.findRunnerRoot(from) ?? filesPath.expandPath(from, filesCwd.getCwd(""))
+  if (projectRunners.resolveRunnerBinary("go") == null) {
+    return { state: "unavailable", reason: "'go' not on PATH \u{2014} Go tests build and run through the Go toolchain", remedy: `install the Go toolchain, then ${DLV_INSTALL_REMEDY}` }
+  }
+  if (projectRunners.resolveRunnerBinary("dlv") == null) {
+    return { state: "unavailable", reason: "'dlv' not on PATH \u{2014} Go tests debug through delve's DAP server", remedy: DLV_INSTALL_REMEDY, debuggerMissing: "Go debugger (dlv)" }
+  }
+  const split = splitNode(nodeId)
+  const segments = regex.all(NAME_SEGMENT, split.name)
+  const topLevel = segments.length > 0 ? split.name.slice(segments[0].start, segments[0].end) : ""
+  if (!regex.test(GO_TEST_NAME, topLevel)) {
+    return { state: "unavailable", reason: `node '${nodeId}' is not a Go test name`, remedy: "spell the node as TestName, TestName/subtest, or dir::TestName (a go test -json run lists them)" }
+  }
+  const hits = locateGoTest(root, split.file, topLevel)
+  if (hits.length == 0) {
+    return { state: "unavailable", reason: `no func ${topLevel} in any *_test.go under ${split.file == null ? root : paths.join(style(), root, split.file)}`, remedy: "spell the node as dir::TestName with the package directory, or op:\"run\" first to list the tests" }
+  }
+  if (hits.length > 1) {
+    return { state: "unavailable", reason: `func ${topLevel} is declared in ${hits.length} packages: ${hits.map(h => relativeOrDot(root, paths.dirname(style(), h.file))).join(", ")}`, remedy: "spell the node as dir::TestName to pick the package" }
+  }
+  const hit = hits[0]
+  const pkgDir = paths.dirname(style(), hit.file)
+  return {
+    state: "ok",
+    framework: "go",
+    program: pkgDir,
+    args: ["-test.run", runnerReporters.goAnchoredPattern(split.name), "-test.v"],
+    cwd: root,
+    launchExtras: { mode: "test" },
+    stop: { file: hit.file, line: hit.line },
+    note: `dlv builds the test binary for ${relativeOrDot(root, pkgDir)} and stops on the first line of ${split.name} (${paths.relative(style(), root, hit.file) ?? hit.file}:${hit.line})`
+  }
+}
+
+function fileFromLatestRun(root: string, framework: string, name: string): string | null uses files, shell, clock, random, screen {
+  let latest: pythonTests.TestRunRecord | null = null
+  try {
+    latest = pythonTests.latestRunAtRoot(root)
+  } catch (e: pythonTests.TestRecordFault) {
+    return null
+  }
+  if (latest == null || latest.framework != framework) {
+    return null
+  }
+  for (const c of latest.cases) {
+    if (c.id == name && c.file != null) {
+      return c.file
+    }
+  }
+  return null
+}
+
+function stringText(tree: treesitter.Tree, i: int): string | null {
+  const node = tree.nodes[i]
+  if (node.type == "string") {
+    return tsFacility.cooked(tsFacility.textOf(tree, i))
+  }
+  if (node.type == "template_string") {
+    for (const c of node.children) {
+      if (tree.nodes[c].type == "template_substitution") {
+        return null
+      }
+    }
+    return tsFacility.cooked(tsFacility.textOf(tree, i))
+  }
+  return null
+}
+
+function isCallback(tree: treesitter.Tree, i: int): bool {
+  const t = tree.nodes[i].type
+  return t == "arrow_function" || t == "function_expression" || t == "function"
+}
+
+function sourceJsTest(file: string, name: string): SourceTest | null uses files, shell {
+  const text = files.read(file) catch {
+    return null
+  }
+  let engine = grammarFacility.loadGrammarEngine() catch {
+    return null
+  }
+  const parsed = tsFacility.parseSource(engine, file, text) catch {
+    return null
+  }
+  if (parsed.parseErrors.length > 0) {
+    return null
+  }
+  const tree = parsed.tree
+  let tests: SourceTest[] = []
+  function walk(at: int, parents: string[]) {
+    const node = tree.nodes[at]
+    if (node.type == "call_expression") {
+      let callee = tsFacility.field(tree, at, "function")
+      while (callee >= 0 && (tree.nodes[callee].type == "member_expression" || tree.nodes[callee].type == "call_expression")) {
+        callee = tree.nodes[callee].type == "member_expression" ? tsFacility.field(tree, callee, "object") : tsFacility.field(tree, callee, "function")
+      }
+      const kind = callee >= 0 && tree.nodes[callee].type == "identifier" ? tsFacility.textOf(tree, callee) : ""
+      const argsAt = tsFacility.field(tree, at, "arguments")
+      let args: int[] = []
+      if (argsAt >= 0) {
+        for (const c of tree.nodes[argsAt].children) {
+          if (tree.nodes[c].named && !tree.nodes[c].extra) {
+            args.push(c)
+          }
+        }
+      }
+      const title = args.length > 0 ? stringText(tree, args[0]) : null
+      let callback = -1
+      for (const a of args) {
+        if (callback < 0 && isCallback(tree, a)) {
+          callback = a
+        }
+      }
+      if (title != null && callback >= 0) {
+        const parts = [...parents, title]
+        const body = tsFacility.field(tree, callback, "body")
+        if (kind == "describe" || kind == "suite") {
+          if (body >= 0) {
+            walk(body, parts)
+          }
+          return
+        }
+        if ((kind == "it" || kind == "test" || kind == "bench") && body >= 0) {
+          let first = body
+          if (tree.nodes[body].type == "statement_block") {
+            for (const c of tree.nodes[body].children) {
+              if (first == body && tree.nodes[c].named && !tree.nodes[c].extra) {
+                first = c
+              }
+            }
+          }
+          let initializer = -1
+          const firstType = tree.nodes[first].type
+          if (firstType == "lexical_declaration" || firstType == "variable_declaration") {
+            for (const d of tree.nodes[first].children) {
+              if (initializer < 0 && tree.nodes[d].type == "variable_declarator") {
+                initializer = tsFacility.field(tree, d, "value")
+              }
+            }
+          }
+          const where = tree.nodes[initializer >= 0 ? initializer : first]
+          tests.push({ nameParts: parts, line: where.startRow + 1, column: initializer >= 0 ? where.startColumn + 1 : null })
+          return
+        }
+      }
+    }
+    for (const c of node.children) {
+      walk(c, parents)
+    }
+  }
+  walk(0, [])
+  const exact = tests.filter(test => test.nameParts.join(" ") == name || test.nameParts.join(" > ") == name)
+  const matches = exact.length > 0 ? exact : tests.filter(test => test.nameParts[test.nameParts.length - 1] == name)
+  return matches.length == 1 ? matches[0] : null
+}
+
+function runnerEntryScript(root: string, runner: string): string | null uses files {
+  const packageDir = paths.join(style(), root, `node_modules/${runner}`)
+  const link = paths.join(style(), root, `node_modules/.bin/${runner}`)
+  const linked = projectRunners.exists(link) ? link : null
+  const raw = files.read(paths.join(style(), packageDir, "package.json")) catch {
+    return linked
+  }
+  const pkg = json.parse<RunnerPackage>(raw) catch {
+    return linked
+  }
+  const bin = pkg.bin
+  let named: string | null = null
+  if (bin != null && bin.kind == "string") {
+    named = bin.string
+  } else if (bin != null && bin.kind == "map") {
+    const entry = bin.map.get(runner)
+    named = entry != null && entry.kind == "string" ? entry.string : null
+  }
+  if (named != null && named != "") {
+    const script = paths.join(style(), packageDir, named)
+    if (projectRunners.exists(script)) {
+      return script
+    }
+  }
+  return linked
+}
+
+function buildNodeRunnerDebugShim(runner: string, nodeId: string, from: string): NodeRunnerDebugShim uses files, shell, clock, random, screen {
+  const root = projectRunners.findRunnerRoot(from) ?? filesPath.expandPath(from, filesCwd.getCwd(""))
+  for (const p of projectRunners.discoverRunnerProfiles(from).profiles) {
+    if (p.runner == runner && p.kind == "test" && p.availability.state == "unavailable") {
+      return { state: "unavailable", reason: p.availability.reason, remedy: p.availability.remedy }
+    }
+  }
+  const split = splitNode(nodeId)
+  const name = split.name
+  if (name.length == 0) {
+    return { state: "unavailable", reason: `node '${nodeId}' names no test`, remedy: `spell the node as file::name (or a bare name from the latest ${runner} run)` }
+  }
+  const file = split.file ?? fileFromLatestRun(root, runner, name)
+  if (file == null) {
+    return { state: "unavailable", reason: `no file for test '${name}' \u{2014} the latest run's case rows do not place it`, remedy: "spell the node as file::name, or op:\"run\" first so the failing case rows carry files" }
+  }
+  const testFile = paths.isAbsolute(style(), file) ? file : paths.join(style(), root, file)
+  if (!projectRunners.exists(testFile)) {
+    return { state: "unavailable", reason: `test file not found: ${testFile}`, remedy: "spell the node as file::name with a real file" }
+  }
+  const program = runnerEntryScript(root, runner)
+  if (program == null) {
+    return { state: "unavailable", reason: `${runner} is declared but node_modules/${runner} is missing`, remedy: "install the project dependencies with the declared package manager" }
+  }
+  let recorded: pythonTests.TestCaseResult[] = []
+  let latest: pythonTests.TestRunRecord | null = null
+  try {
+    latest = pythonTests.latestRunAtRoot(root)
+  } catch (e: pythonTests.TestRecordFault) {
+    latest = null
+  }
+  if (latest != null && latest.framework == runner) {
+    for (const c of latest.cases) {
+      const parts = c.nameParts ?? []
+      if (c.file != null && paths.join(style(), root, c.file) == testFile && (c.id == name || (parts.length > 0 && parts[parts.length - 1] == name))) {
+        recorded.push(c)
+      }
+    }
+  }
+  const hit = recorded.length == 1 ? recorded[0] : null
+  const source = sourceJsTest(testFile, hit?.id ?? name)
+  const anchored = runnerReporters.jsTestNamePattern(runner, hit?.id ?? name, hit?.nameParts ?? source?.nameParts)
+  const stop: TestStop | null = source == null ? null : { file: testFile, line: source.line, column: source.column }
+  const relativeFile = paths.relative(style(), root, testFile) ?? testFile
+  const args = runner == "vitest" ? ["run", relativeFile, "-t", anchored, "--no-file-parallelism", "--test-timeout=0"] : ["--runInBand", relativeFile, "-t", anchored]
+  return {
+    state: "ok",
+    framework: runner == "vitest" ? "vitest" : "jest",
+    program,
+    args,
+    cwd: root,
+    stop,
+    note: stop == null ? `the line of '${name}' was not found in ${relativeFile} \u{2014} the session stops at ${runner}'s entry; set a breakpoint with the Debug tool (op:"breakpoints"), then continue` : `the session stops on the first line of '${name}' (${relativeFile}:${stop.line}); ${runner} runs that file alone under js-debug`
+  }
+}

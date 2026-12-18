@@ -1,0 +1,374 @@
+const IDENTIFIER = regex.compile("^[a-zA-Z_][a-zA-Z0-9_]*$", "")
+const WORD = regex.compile("[a-zA-Z0-9]+", "g")
+const LEADS_WITH_DIGIT = regex.compile("^[0-9]", "")
+const GO_TEST_FILE = regex.compile("^[^._].*_test\\.go$", "")
+const GO_COMMENTS = regex.compile("//[^\\n]*|/\\*[\\s\\S]*?\\*/", "g")
+const GO_PACKAGE = regex.compile("^package\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)", "u")
+const RUST_ESCAPED = regex.compile("^[\"\\\\\\p{Cc}\\p{Cf}]$", "u")
+const RUST_FLOAT = regex.compile("^f(?:32|64)$", "")
+const RUST_FRACTION = regex.compile("[.e]", "i")
+const RUST_INTEGER = regex.compile("^([iu])(8|16|32|64|128|size)$", "")
+const RUST_SEQUENCE = regex.compile("^(?:Vec<(.+)>|(&?)\\[([^;]+)(?:;(\\d+))?\\])$", "")
+const CARGO_HEADING = regex.compile("^\\s*\\[([^\\]]+)\\]", "")
+const CARGO_ENTRY = regex.compile("^\\s*(name|path|autotests)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|(false|true))\\s*(?:#.*)?$", "")
+const RUST_TEST_FILE = regex.compile("^[^.].*\\.rs$", "")
+const RUST_DECLARATIONS = regex.compile("//[^\\n]*|/\\*[\\s\\S]*?\\*/|\"(?:[^\"\\\\]|\\\\.)*\"", "g")
+const SPACES = regex.compile("\\s+", "g")
+const RUST_RESULT = regex.compile("^(?:(?:std|core)::result::)?Result<([^,>]+(?:<.+>)?),.+>$", "")
+const MAX_SAFE = 9007199254740991
+
+type NativeRunner = "go" | "cargo"
+
+type NativeReproducerInput = { runner: NativeRunner, example: reproducers.BehaviourExample, name: string, module: string, source: string, root: string, manifest: string, file: string }
+
+type Proposal = { content: string, refused: string }
+
+type Subject = { subject: string, refused: string }
+
+function style(): paths.Style uses files {
+  return filesPath.style()
+}
+
+function words(name: string): string[] {
+  return regex.all(WORD, name).map(m => name.slice(m.start, m.end))
+}
+
+function nativeTestName(runner: NativeRunner, name: string): string | null {
+  const parts = words(name)
+  if (parts.length == 0) {
+    return null
+  }
+  if (runner == "go") {
+    return "Test" + parts.map(word => word[0].toUpperCase() + word.slice(1)).join("")
+  }
+  const stem = parts.join("_").toLowerCase()
+  return parts.length == 1 || regex.test(LEADS_WITH_DIGIT, stem) ? "test_" + stem : stem
+}
+
+function nativeReproducerFile(runner: NativeRunner, name: string, module: string, root: string): string | null uses files {
+  const stem = words(name).join("_").toLowerCase()
+  if (stem == "") {
+    return null
+  }
+  return runner == "go" ? paths.join(style(), paths.dirname(style(), module), stem + "_test.go") : paths.join(style(), root, `tests/${stem}.rs`)
+}
+
+function goString(text: string): string {
+  return json.stringify(text).split("\u{feff}").join("\\uFEFF")
+}
+
+function goMatch(behaviour: reproducers.Behaviour): string {
+  const throws = behaviour.throws
+  return throws != null ? `raised && strings.Contains(text, ${goString(throws)})` : `!raised && reflect.DeepEqual(decode(text), decode(${goString(json.stringify(behaviour.returns))}))`
+}
+
+function goTest(input: NativeReproducerInput, test: string): Proposal uses files {
+  const example = input.example
+  if (paths.dirname(style(), input.file) != paths.dirname(style(), input.module) || !regex.test(GO_TEST_FILE, paths.basename(style(), input.file))) {
+    return { content: "", refused: "go test needs a *_test.go file beside the source file" }
+  }
+  const header = regex.replace(GO_COMMENTS, input.source, " ").trimStart()
+  const found = regex.find(GO_PACKAGE, header, 0)
+  const pkg = found == null ? "" : regex.group(found, header, 1) ?? ""
+  if (pkg == "" || pkg == "_") {
+    return { content: "", refused: "no Go package declaration found in the source" }
+  }
+  const observed = example.observed
+  const kind = observed != null ? `kind := "other"\n\tif ${goMatch(observed)} {\n\t\tkind = "reported"\n\t}` : "kind := \"unexpected\""
+  const decodes = example.expected.throws == null || (observed != null && observed.throws == null)
+  const decode = decodes ? "decode := func(s string) interface{} {\n\t\tvar v interface{}\n\t\td := json.NewDecoder(strings.NewReader(s))\n\t\td.UseNumber()\n\t\tif err := d.Decode(&v); err != nil {\n\t\t\tt.Fatal(err)\n\t\t}\n\t\treturn v\n\t}\n\t" : ""
+  const args = (example.args ?? []).map(value => goString(json.stringify(value))).join(", ")
+  return { content: `package ${pkg}
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func ${test}(t *testing.T) {
+	fn := reflect.ValueOf(${example.call})
+	args := []string{${args}}
+	typ := fn.Type()
+	fixed := typ.NumIn()
+	if typ.IsVariadic() {
+		fixed--
+	}
+	if len(args) < fixed || (!typ.IsVariadic() && len(args) != fixed) {
+		t.Fatal("argument count does not match the function")
+	}
+	in := make([]reflect.Value, len(args))
+	for i, arg := range args {
+		var target reflect.Type
+		if i < fixed {
+			target = typ.In(i)
+		} else {
+			target = typ.In(fixed).Elem()
+		}
+		v := reflect.New(target)
+		if arg == "null" {
+			switch v.Elem().Kind() {
+			case reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:
+			default:
+				t.Fatalf("null cannot be passed to %s", target)
+			}
+		}
+		d := json.NewDecoder(strings.NewReader(arg))
+		d.DisallowUnknownFields()
+		if err := d.Decode(v.Interface()); err != nil {
+			t.Fatal(err)
+		}
+		in[i] = v.Elem()
+	}
+	var result []reflect.Value
+	var failure interface{}
+	func() {
+		defer func() { failure = recover() }()
+		result = fn.Call(in)
+	}()
+	if n := len(result); n > 0 && result[n-1].Type().Implements(reflect.TypeOf((*error)(nil)).Elem()) {
+		last := result[n-1]
+		if last.Kind() != reflect.Ptr || !last.IsNil() {
+			failure = last.Interface()
+		}
+		result = result[:n-1]
+	}
+	raised := failure != nil
+	verb, text := "raised", fmt.Sprint(failure)
+	if !raised {
+		var value interface{}
+		switch len(result) {
+		case 1:
+			value = result[0].Interface()
+		case 0:
+		default:
+			t.Fatal("example expects a single return value and optional error")
+		}
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		verb, text = "returned", string(encoded)
+	}
+	${decode}if ${goMatch(example.expected)} {
+		return
+	}
+	${kind}
+	t.Fatalf("reproducer:%s-behaviour %s %.200s", kind, verb, strings.ReplaceAll(strings.ReplaceAll(text, "\\n", "\\\\n"), "\\r", "\\\\r"))
+}
+`, refused: "" }
+}
+
+function rustHex(code: int): string {
+  let out = ""
+  let n = code
+  while (n > 0) {
+    out = "0123456789abcdef"[n % 16] + out
+    n = n / 16
+  }
+  return out == "" ? "0" : out
+}
+
+function rustString(text: string): string {
+  let out = "\""
+  for (const char of text) {
+    out += regex.test(RUST_ESCAPED, char) ? `\\u{${rustHex(char.codePointAt(0))}}` : char
+  }
+  return out + "\""
+}
+
+function rustValue(value: json.Value, type: string): string | null {
+  if (type.startsWith("Option<") && type.endsWith(">")) {
+    if (value == null) {
+      return "None"
+    }
+    const inner = rustValue(value, type.slice(7, type.length - 1))
+    return inner == null ? null : `Some(${inner})`
+  }
+  if (value == null) {
+    return type == "()" ? "()" : null
+  }
+  if (value.kind == "bool" && type == "bool") {
+    return value.bool ? "true" : "false"
+  }
+  if (value.kind == "string") {
+    if (type == "String") {
+      return `String::from(${rustString(value.string)})`
+    }
+    if (type == "&str" || type == "&'staticstr") {
+      return rustString(value.string)
+    }
+  }
+  if (value.kind == "int" || value.kind == "decimal") {
+    const written = value.kind == "int" ? String(value.int) : `${parseFloat(value.literal)}`
+    if (regex.test(RUST_FLOAT, type)) {
+      return regex.test(RUST_FRACTION, written) ? written : written + ".0"
+    }
+    const integer = regex.find(RUST_INTEGER, type, 0)
+    if (integer != null && value.kind == "int" && value.int <= MAX_SAFE && value.int >= 0 - MAX_SAFE) {
+      const signed = regex.group(integer, type, 1) == "i"
+      const width = regex.group(integer, type, 2) ?? "64"
+      const bits = (width == "size" ? 64 : int(width) ?? 64) - (signed ? 1 : 0)
+      const n = value.int
+      if (bits >= 63) {
+        if (signed || n >= 0) {
+          return String(n)
+        }
+      } else {
+        const limit = 1 << bits
+        if (n >= (signed ? 0 - limit : 0) && n < limit) {
+          return String(n)
+        }
+      }
+    }
+  }
+  if (value.kind == "list") {
+    const parts = regex.find(RUST_SEQUENCE, type, 0)
+    if (parts == null) {
+      return null
+    }
+    const count = regex.group(parts, type, 4)
+    if (count != null && count != "" && int(count) != value.list.length) {
+      return null
+    }
+    const vecItem = regex.group(parts, type, 1)
+    const itemType = vecItem ?? regex.group(parts, type, 3) ?? ""
+    let items: string[] = []
+    for (const item of value.list) {
+      const each = rustValue(item, itemType)
+      if (each == null) {
+        return null
+      }
+      items.push(each)
+    }
+    return `${vecItem != null ? "vec!" : regex.group(parts, type, 2) ?? ""}[${items.join(", ")}]`
+  }
+  return null
+}
+
+function cargoLibrary(input: NativeReproducerInput): Subject uses files {
+  let fields: Map<string, string> = new Map()
+  let section = ""
+  for (const raw of input.manifest.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    const heading = regex.find(CARGO_HEADING, line, 0)
+    if (heading != null) {
+      section = (regex.group(heading, line, 1) ?? "").trim()
+    }
+    const entry = regex.find(CARGO_ENTRY, line, 0)
+    if (entry != null) {
+      fields.set(`${section}.${regex.group(entry, line, 1) ?? ""}`, regex.group(entry, line, 2) ?? regex.group(entry, line, 3) ?? regex.group(entry, line, 4) ?? "")
+    }
+  }
+  if (fields.get("package.autotests") == "false") {
+    return { subject: "", refused: "Cargo.toml disables automatic discovery of integration tests" }
+  }
+  const name = fields.get("lib.name") ?? fields.get("package.name")?.split("-").join("_")
+  if (name == null || name == "" || !regex.test(IDENTIFIER, name)) {
+    return { subject: "", refused: "cannot determine the Rust library name from Cargo.toml" }
+  }
+  const lib = paths.join(style(), input.root, fields.get("lib.path") ?? "src/lib.rs")
+  let nested: string[] = []
+  if (input.module != lib) {
+    nested = (paths.relative(style(), paths.dirname(style(), lib), input.module) ?? input.module).split("/")
+    const last = nested.pop() ?? ""
+    if (last != "mod.rs") {
+      nested.push(last.endsWith(".rs") ? last.slice(0, last.length - 3) : last)
+    }
+    if (nested.length == 0 || nested[0] == "bin" || nested[0] == "main" || !nested.every(part => regex.test(IDENTIFIER, part))) {
+      return { subject: "", refused: "cargo test needs a library source or one of its public modules" }
+    }
+  }
+  return { subject: [name, ...nested, ...input.example.call.split(".")].join("::"), refused: "" }
+}
+
+function rustMatch(behaviour: reproducers.Behaviour, type: string): string | null {
+  const throws = behaviour.throws
+  return throws != null ? `message.contains(${rustString(throws)})` : rustValue(behaviour.returns, type)
+}
+
+function cargoTest(input: NativeReproducerInput, test: string): Proposal uses files {
+  if (paths.dirname(style(), input.file) != paths.join(style(), input.root, "tests") || !regex.test(RUST_TEST_FILE, paths.basename(style(), input.file))) {
+    return { content: "", refused: "cargo test needs a .rs file directly under the package\u{2019}s tests folder" }
+  }
+  const library = cargoLibrary(input)
+  if (library.refused != "") {
+    return { content: "", refused: library.refused }
+  }
+  const example = input.example
+  const segments = example.call.split(".")
+  const name = segments[segments.length - 1]
+  const declarations = regex.replace(RUST_DECLARATIONS, input.source, " ")
+  const signatureRe = regex.compile(`\\bpub\\s+fn\\s+${name}\\s*\\(([^()]*)\\)\\s*(?:->\\s*([^{;]+))?\\s*\\{`, "") catch {
+    return { content: "", refused: `could not find a public Rust function signature for ${name} in this source` }
+  }
+  const signature = regex.find(signatureRe, declarations, 0)
+  if (signature == null) {
+    return { content: "", refused: `could not find a public Rust function signature for ${name} in this source` }
+  }
+  const parameters = (regex.group(signature, declarations, 1) ?? "").split(",").filter(s => s.trim() != "").map(s => regex.replace(SPACES, s.slice(s.indexOf(":") + 1), ""))
+  const args = example.args ?? []
+  if (parameters.length != args.length) {
+    return { content: "", refused: `${name} takes ${parameters.length} arguments, not ${args.length}` }
+  }
+  let literals: string[] = []
+  for (let i = 0; i < parameters.length; i += 1) {
+    const literal = rustValue(args[i], parameters[i])
+    if (literal == null) {
+      return { content: "", refused: `argument ${i + 1} cannot be expressed as ${parameters[i]} in a Rust test` }
+    }
+    literals.push(literal)
+  }
+  const returned = regex.group(signature, declarations, 2)
+  const returns = returned != null ? regex.replace(SPACES, returned, "") : "()"
+  const result = regex.find(RUST_RESULT, returns, 0)
+  const type = result != null ? regex.group(result, returns, 1) ?? returns : returns
+  const expected = rustMatch(example.expected, type)
+  const observedBehaviour = example.observed
+  const observed = observedBehaviour != null ? rustMatch(observedBehaviour, type) : null
+  if (expected == null || (observedBehaviour != null && observed == null)) {
+    return { content: "", refused: `the example result cannot be expressed as ${type} in a Rust test` }
+  }
+  const check = (raised: bool): string => {
+    const condition = (value: string): string => raised ? value : `value == ${value}`
+    const returnsLine = (example.expected.throws != null) == raised ? `if ${condition(expected)} { return; }\n            ` : ""
+    const reported = observedBehaviour != null && (observedBehaviour.throws != null) == raised ? condition(observed ?? "") : "false"
+    return returnsLine + `(${reported}, "${raised ? "raised" : "returned"}", format!("{:?}", ${raised ? "message" : "value"}))`
+  }
+  const kind = observedBehaviour != null ? "if reported { \"reported\" } else { \"other\" }" : "\"unexpected\""
+  return { content: `extern crate ${library.subject.split("::")[0]};
+
+#[test]
+fn ${test}() {
+    let outcome = std::panic::catch_unwind(|| ${library.subject}(${literals.join(", ")}))
+        .map_err(|payload| {
+            payload.downcast_ref::<String>().cloned()
+                .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_else(|| "non-text panic".to_string())
+        })${result != null ? "\n        .and_then(|r| r.map_err(|error| error.to_string()))" : ""};
+    let (${observedBehaviour != null ? "reported" : "_"}, verb, text) = match outcome {
+        Ok(value) => {
+            ${check(false)}
+        }
+        Err(message) => {
+            ${check(true)}
+        }
+    };
+    let kind = ${kind};
+    panic!("reproducer:{}-behaviour {} {:.200}", kind, verb, text);
+}
+`, refused: "" }
+}
+
+function nativeReproducer(input: NativeReproducerInput): Proposal uses files {
+  const test = nativeTestName(input.runner, input.name)
+  if (test == null) {
+    return { content: "", refused: "the test name needs a letter or digit" }
+  }
+  if (input.example.construct != null || !input.example.call.split(".").every(part => regex.test(IDENTIFIER, part))) {
+    return { content: "", refused: "a native reproducer needs a function name without a constructor" }
+  }
+  return input.runner == "go" ? goTest(input, test) : cargoTest(input, test)
+}
