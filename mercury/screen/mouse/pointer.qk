@@ -221,7 +221,7 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       state.composer = composer.suggestionPicked(state.composer, parseInt(rest) ?? -1, useComposerState.facts(state))
     case "dismiss":
       state.composer = composer.dismissed(state.composer)
-    case "help", "helptab":
+    case "help", "helptab", "sessions":
       state.composer = composer.modalTapped(state.composer, verb, parseInt(rest) ?? -1)
     case "type":
       state.composer.input = input.insert(input.clear(state.composer.input), rest)

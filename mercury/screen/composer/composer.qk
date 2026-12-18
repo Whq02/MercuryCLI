@@ -91,6 +91,9 @@ function modaled(c: useComposerState.Composer, pressed: panes.Pressed): Pressed 
   if (pressed.act == "run") {
     return { composer: next, act: "submit", text: pressed.text }
   }
+  if (pressed.act == "order") {
+    return { composer: next, act: "order", text: pressed.text }
+  }
   return edited(next)
 }
 

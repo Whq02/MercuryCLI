@@ -568,3 +568,6 @@ src/screen/concourse/liveTiles.ts -> mercury/screen/concourse/liveTiles.qk (read
 src/screen/tasks/CrewmateDetailDialog.tsx -> mercury/screen/tasks/CrewmateDetailDialog.qk
 src/screen/concourse/route/sessionControls.ts -> mercury/screen/concourse/route/sessionControls.qk (the prompt-prefix record removal waits for models/roads/anthropic/prefixRecordStore.ts)
 src/screen/messages/messageActions.tsx -> mercury/screen/messages/messageActions.qk
+src/screen/widgets/faces/sessionPickerModel.ts -> mercury/screen/widgets/faces/sessionPickerModel.qk
+src/screen/widgets/faces/SessionManagerView.tsx -> mercury/screen/widgets/faces/SessionManagerView.qk (d prune waits on sessions/transcripts/retentionSweep and daemon/switchboard/transcriptPruneDoor)
+src/screen/widgets/faces/session-manager/views.tsx -> mercury/screen/widgets/faces/SessionManagerView.qk (folded; the prune pane waits with d prune)

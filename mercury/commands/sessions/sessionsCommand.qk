@@ -1,3 +1,84 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "sessions/transcripts/sessionIndex" }
+const ORDER = "sessions "
+
+function publish(all: transcriptEntries.SessionListing[], here: string, pendingMore: int, failures: sessionListings.SessionReadFailures | null) uses files, shell, clock {
+  const now = clock.now()
+  const logs = sessionPickerModel.resumableNewestFirst(all, here)
+  const dir = bootCardFacts.currentProject(now).dir
+  const homed = queries.boardHomedSessionIds()
+  chat.sessionsListed(sessionPickerModel.projectSessionPickerRows(logs, "project", dir, homed, null, now), sessionPickerModel.projectSessionPickerRows(logs, "all", dir, homed, null, now), max(0, pendingMore), sessionListings.formatSessionReadFailures(failures))
+}
+
+function enriching(here: string): int uses files, shell, screen, clock {
+  const first = sessionListings.listSessionsAcrossProjectsProgressive(clock.now())
+  let acc = first.logs
+  let next = first.nextIndex
+  let failures = first.readFailures
+  publish(acc, here, first.allStatLogs.length - next, failures)
+  chat.repaint(clock.now())
+  while (chat.sessionsOpen() && next < first.allStatLogs.length) {
+    const batch = sessionListings.enrichSessionListings(first.allStatLogs, next, sessionPickerModel.ENRICH_BATCH, clock.now())
+    next = batch.nextIndex
+    acc = [...acc, ...batch.logs]
+    failures = sessionListings.mergeSessionReadFailures(failures, batch.readFailures)
+    publish(acc, here, first.allStatLogs.length - next, failures)
+    chat.repaint(clock.now())
+  }
+  return 0
+}
+
+door function enrich(here: string): int uses files, shell, screen, clock {
+  return jobs.kept(spawn enriching(here))
+}
+
+function byArgument(argument: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const now = clock.now()
+  const logs = sessionListings.listRepoSessionsProgressive(worktreePaths.getWorktreePaths(processState.getOriginalCwd()), now).logs
+  const active = transcriptsPaths.activeProjectDir()
+  const uuid = sessionStoragePortable.validateUuid(argument) ?? sessionIdentifier.resolveSessionIdPrefix(argument, active == null ? [] : [active])
+  if (uuid != null) {
+    const matches = transcriptEntries.sortSessionListings(logs.filter(log => sessionListings.sessionIdOfListing(log) == uuid))
+    const record = matches.length > 0 ? matches[0].fullPath : sessionListings.findSessionRecord(uuid)
+    if (record != null) {
+      chat.hopTo(record)
+      return "close"
+    }
+  }
+  const titled = sessionListings.searchSessionsByCustomTitle(argument, true, now)
+  if (titled.length > 1) {
+    chat.note(`${titled.length} sessions match "${argument}" \u{2014} run /sessions to pick a specific one.`)
+    return "done"
+  }
+  if (titled.length == 1 && (sessionListings.sessionIdOfListing(titled[0]) ?? "") != "") {
+    chat.hopTo(titled[0].fullPath)
+    return "close"
+  }
+  chat.note(logs.length == 0 ? "No conversations found to resume." : `No session found matching "${argument}".`)
+  return "done"
+}
+
+function call(command: commands.Command, args: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const trimmed = args.trim()
+  if (trimmed != "") {
+    return byArgument(trimmed)
+  }
+  const here = focusedConnector.conversationIdHere()
+  if (!chat.modal({ kind: "sessions", sessions: SessionManagerView.start(SessionManagerView.ownSessionStateWords(SessionManagerView.ownSessionRecord(here)), "project") })) {
+    chat.note(processSlashCommand.unavailableCommandLine(command))
+    return "done"
+  }
+  enrich(here)
+  return "done"
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock {
+  if (order.startsWith(SessionManagerView.SWITCH)) {
+    const log = chat.sessionsTarget(parseInt(order.slice(SessionManagerView.SWITCH.length)) ?? -1)
+    if (log == null || (sessionListings.sessionIdOfListing(log) ?? "") == "") {
+      chat.sessionsFailed("Could not switch to that session (the session file carries no session id)")
+      return "done"
+    }
+    chat.hopTo(log.fullPath)
+    return "close"
+  }
+  return "done"
 }

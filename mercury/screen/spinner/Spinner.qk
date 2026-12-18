@@ -187,3 +187,10 @@ function StreamingHoldRow(l: streamToScreen.Live, now: int, columns: int): strin
   }
   return wrap.clip(row, columns, "\u{2026}")
 }
+
+const STAR_FRAMES = ["\u{2736}", "\u{2738}", "\u{2739}", "\u{273a}", "\u{2739}", "\u{2737}", "\u{2737}", "\u{2739}", "\u{273a}", "\u{2739}", "\u{2738}", "\u{2736}"]
+const STAR_TICK_MS = 160
+
+function Spinner(now: int, reducedMotion: bool): string {
+  return color.paint(`${reducedMotion ? "\u{25cf}" : STAR_FRAMES[(now / STAR_TICK_MS) % STAR_FRAMES.length]} `, mercuryPalette.CLAW)
+}

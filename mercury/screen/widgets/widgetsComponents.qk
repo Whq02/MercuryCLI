@@ -23,8 +23,11 @@ function SectionHeader(children: string, count: int, width: int, t: mercuryToken
 }
 
 function EmptyState(title: string, hint: string, tone: "idle" | "gated" | "danger", t: mercuryTokens.Tokens): string[] {
+  return EmptyStateWith(tone == "danger" ? glyphs.GLYPH.failed : (tone == "gated" ? glyphs.GLYPH.warn : glyphs.GLYPH.pending), title, hint, tone, t)
+}
+
+function EmptyStateWith(glyph: string, title: string, hint: string, tone: "idle" | "gated" | "danger", t: mercuryTokens.Tokens): string[] {
   const ink = tone == "danger" ? t.failure : (tone == "gated" ? t.warning : t.textMuted)
-  const glyph = tone == "danger" ? glyphs.GLYPH.failed : (tone == "gated" ? glyphs.GLYPH.warn : glyphs.GLYPH.pending)
   const head = color.paint(`${glyph} `, ink) + color.paint(title, t.textSecondary)
   return hint == "" ? [head] : [head, color.paint(hint, t.textMuted)]
 }
