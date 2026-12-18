@@ -277,6 +277,10 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
         s.imaging = { kind: "paths", text: pressed.text }
       case "shellComplete":
         s.completing = { input: pressed.text, at: s.state.composer.input.at }
+      case "thinking":
+        const enabled = pressed.text == ThinkingToggle.ENABLED
+        s.state.thinkingEnabled = enabled
+        s.state.composer.notifications = notificationQueue.enqueueNotification(s.state.composer.notifications, { key: "thinking-toggled-hotkey", text: enabled ? "Thinking on" : "Thinking off", color: enabled ? "suggestion" : "subtle", priority: "high", timeoutMs: composer.THINKING_TOGGLED_MS }, s.state.now)
       case "cycleMode":
         s.state.permissionMode = getNextPermissionMode.getNextPermissionMode(s.state.permissionMode, s.state.sovereignAvailable, s.state.flowAvailable)
       case "transcript":

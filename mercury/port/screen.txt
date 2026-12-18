@@ -847,3 +847,4 @@ src/permissions/cards/computer/ComputerPermissionRequest.tsx -> mercury/permissi
 src/screen/composer/useCrewBanner.ts -> mercury/screen/composer/useCrewBanner.qk (a /rename'd session's name is hidden under the cockpit and a compact frame draws no banner, so the standalone branch never shows in the fullscreen frame; the main-thread agent's banner shows once --agent sets processState's agent type)
 src/screen/composer/PrBadge.tsx -> mercury/screen/composer/footerLeftSideView.qk (folded: PrBadge)
 src/screen/composer/usePrStatus.ts -> mercury/screen/chat/Chat.qk (folded: pacingPullRequests asks gh once a minute and again when the branch moves, in a job of its own)
+src/screen/composer/ThinkingToggle.tsx -> mercury/screen/composer/ThinkingToggle.qk

@@ -1,8 +1,8 @@
 type Surface = { rows: string[], row: int, column: int }
 
-type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float }
+type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float } | { kind: "thinkingToggle", toggle: ThinkingToggle.State }
 
-type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action" | "order", text: string }
+type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action" | "order" | "thinking", text: string }
 
 type Found = { total: int, items: MercuryCommandPalette.PaletteItem[] }
 
@@ -82,6 +82,11 @@ function press(open: Open, key: keys.Key, facts: useComposerState.Facts, rows: i
       const state = pressed[0]
       return { surface: state == null ? null : { ...open, costThreshold: state }, act: pressed[1] == "" ? "none" : "order", text: pressed[1] }
     }
+    case "thinkingToggle": {
+      const pressed = ThinkingToggle.press(open.toggle, key, facts.thinkingEnabled, facts.midConversation, rows)
+      const state = pressed.state
+      return { surface: state == null ? null : { kind: "thinkingToggle", toggle: state }, act: pressed.chosen == "" ? "none" : "thinking", text: pressed.chosen }
+    }
   }
 }
 
@@ -105,7 +110,7 @@ function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed
       return inserted(MercuryFileOpen.picked(open.fileOpen, files(open.fileOpen.query.text, facts), index))
     case "contentSearch":
       return grepped(MercuryContentSearch.picked(open.contentSearch, MercuryContentSearch.held(open.contentSearch).matches, index))
-    case "rewind", "costThreshold":
+    case "rewind", "costThreshold", "thinkingToggle":
       return { surface: open, act: "none", text: "" }
   }
 }
@@ -141,5 +146,7 @@ function composerSurface(c: useComposerState.Composer, facts: useComposerState.F
       return RewindPicker.RewindPicker(open.rewind, columns, facts.now)
     case "costThreshold":
       return { rows: CostThresholdDialog.CostThresholdDialog(open.costThreshold, open.cost, columns, rows, facts.compact), row: -1, column: 0 }
+    case "thinkingToggle":
+      return { rows: ThinkingToggle.ThinkingToggle(open.toggle, composer.exitNotice(c, facts.now) == "" ? "" : c.exit.key, facts.system, columns), row: -1, column: 0 }
   }
 }
