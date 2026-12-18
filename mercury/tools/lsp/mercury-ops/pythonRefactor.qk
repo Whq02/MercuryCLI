@@ -1,0 +1,174 @@
+const PYTHON_SKIP_DIRS = ["node_modules", ".git", "dist", ".build-tree", "__pycache__", "venv"]
+
+type PythonCopy = { sha: string, crlf: bool }
+
+failure PythonRefused { message: string }
+
+function modulePath(cwd: string, absolute: string): string uses files fails PythonRefused {
+  const style = filesPath.style()
+  const path = paths.relative(style, cwd, absolute)
+  if (path == null || paths.isAbsolute(style, path) || path.startsWith("../") || path.startsWith("..\\") || path == ".." || !path.endsWith(".py")) {
+    fail PythonRefused { message: prompts.PYTHON_REFACTOR_OUTSIDE }
+  }
+  return path.split("\\").join("/")
+}
+
+function storeCopy(cwd: string, folder: string, path: string, text: string, mut copies: Map<string, PythonCopy>) uses files fails PythonRefused {
+  const name = modulePath(cwd, path)
+  const style = filesPath.style()
+  const copy = paths.join(style, folder, name)
+  durablePublish.makeFolders(paths.dirname(style, copy))
+  if (filesFile.pathExists(copy)) {
+    fail PythonRefused { message: `EEXIST: file already exists, open '${copy}'` }
+  }
+  files.write(copy, text)
+  copies.set(name, { sha: hash.sha256Hex(text), crlf: text.includes("\r\n") })
+}
+
+function readable(env: opsTypes.OpEnv, path: string): bool uses files, shell, random {
+  let input: Map<string, json.Value> = new Map()
+  input.set("filePath", path)
+  return filesystem.checkReadPermissionForTool({ name: "LspCodeAction", path, seat: env.seat }, input, permissionDoor.toolPermissionContext()).behavior == "allow"
+}
+
+function pythonSources(env: opsTypes.OpEnv, folder: string, source: string, local: bool, mut copies: Map<string, PythonCopy>) uses files, shell, random fails PythonRefused {
+  storeCopy(env.cwd, folder, env.absolutePath, source, copies)
+  if (local) {
+    return
+  }
+  const style = filesPath.style()
+  let pending = [env.cwd]
+  while (pending.length > 0) {
+    const dir = pending[pending.length - 1]
+    pending.pop()
+    const entries = files.list(dir) catch {
+      fail PythonRefused { message: `ENOENT: no such file or directory, scandir '${dir}'` }
+    }
+    for (const entry of entries) {
+      const path = paths.join(style, dir, entry.name)
+      if (path == env.absolutePath || path == folder || entry.name.startsWith(".") || PYTHON_SKIP_DIRS.includes(entry.name)) {
+        continue
+      }
+      if (entry.kind != "folder" && !(entry.kind == "file" && entry.name.endsWith(".py"))) {
+        continue
+      }
+      if (!readable(env, path)) {
+        fail PythonRefused { message: prompts.pythonNoReadPermission(opsShared.displayPathFor(env.cwd, path)) }
+      }
+      if (entry.kind == "folder") {
+        pending.push(path)
+        continue
+      }
+      const seen = files.lstat(path) catch {
+        fail PythonRefused { message: prompts.pythonNotRegular(opsShared.displayPathFor(env.cwd, path)) }
+      }
+      if (seen.kind != "file" || seen.size > opsShared.MAX_LSP_FILE_BYTES) {
+        fail PythonRefused { message: prompts.pythonNotRegular(opsShared.displayPathFor(env.cwd, path)) }
+      }
+      const bytes = files.read(path) catch {
+        fail PythonRefused { message: prompts.pythonNotRegular(opsShared.displayPathFor(env.cwd, path)) }
+      }
+      if (!utf8.valid(bytes) || bytes.includes("\x00")) {
+        fail PythonRefused { message: prompts.pythonNotUtf8(opsShared.displayPathFor(env.cwd, path)) }
+      }
+      storeCopy(env.cwd, folder, path, bytes, copies)
+    }
+  }
+}
+
+function crlfEdits(items: json.Value): json.Value {
+  if (items == null || items.kind != "list") {
+    return items
+  }
+  let out: json.Value[] = []
+  for (const item of items.list) {
+    if (item == null || item.kind != "map") {
+      out.push(item)
+      continue
+    }
+    let copy = item.map
+    const text = wirecore.text(item, "newText")
+    copy.set("newText", text.split("\r\n").join("\n").split("\n").join("\r\n"))
+    out.push({ kind: "map", map: copy })
+  }
+  return { kind: "list", list: out }
+}
+
+function preparePython(mut w: lspServerManager.World, env: opsTypes.OpEnv, source: string, operation: string, range: workspaceEditApply.Range, target: string): opsPrepare.Prepared uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const style = filesPath.style()
+  const folder = paths.join(style, filesPath.tmpdir(), `python-sources-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 6)}`)
+  try {
+    files.mkdir(folder)
+    const seen = files.lstat(env.absolutePath) catch {
+      fail PythonRefused { message: prompts.PYTHON_SELECT_REGULAR }
+    }
+    if (seen.kind != "file" || source.includes("\x00")) {
+      fail PythonRefused { message: prompts.PYTHON_SELECT_REGULAR }
+    }
+    const file = modulePath(env.cwd, env.absolutePath)
+    const destination = target != "" ? modulePath(env.cwd, target) : ""
+    let copies: Map<string, PythonCopy> = new Map()
+    pythonSources(env, folder, source, operation.startsWith("extract"), copies)
+    let create = false
+    if (destination != "" && !copies.has(destination)) {
+      const directory = files.realpath(paths.dirname(style, target)) catch {
+        fail PythonRefused { message: prompts.PYTHON_REFACTOR_OUTSIDE }
+      }
+      modulePath(files.realpath(env.cwd), paths.join(style, directory, "module.py"))
+      if (!readable(env, target)) {
+        fail PythonRefused { message: prompts.PYTHON_DESTINATION_OUTSIDE }
+      }
+      files.lstat(target) catch {
+        NotFound => {
+          create = true
+        }
+      }
+      if (!create) {
+        fail PythonRefused { message: prompts.PYTHON_DESTINATION_EXISTS }
+      }
+      durablePublish.makeFolders(paths.dirname(style, paths.join(style, folder, destination)))
+    }
+    const changes = ropeLane.ropeChanges(env.cwd, folder, { operation, file, target: destination != "" ? destination : null, range, name: env.input.newName, value: env.input.value })
+    let edits: Map<string, json.Value> = new Map()
+    for (const [path, items] of changes) {
+      const copy = copies.get(path)
+      if (copy == null && (!create || path != destination)) {
+        fail PythonRefused { message: prompts.PYTHON_ROPE_OUTSIDE }
+      }
+      const uri = hostPaths.pathToFileURL(paths.join(style, env.cwd, path))
+      edits.set(uri, copy != null && copy.crlf ? crlfEdits(items) : items)
+    }
+    if (destination != "") {
+      const moved = changes.get(destination) ?? null
+      const left = changes.get(file) ?? null
+      if (moved == null || moved.kind != "list" || moved.list.length == 0 || left == null || left.kind != "list" || left.list.length == 0) {
+        fail PythonRefused { message: prompts.PYTHON_MOVE_NOTHING }
+      }
+    }
+    let edit: Map<string, json.Value> = new Map()
+    edit.set("changes", { kind: "map", map: edits })
+    if (create) {
+      let made: Map<string, json.Value> = new Map()
+      made.set("kind", "create")
+      made.set("uri", hostPaths.pathToFileURL(target))
+      edit.set("documentChanges", { kind: "list", list: [{ kind: "map", map: made }] })
+    }
+    let shas: Map<string, string> = new Map()
+    for (const [name, copy] of copies) {
+      shas.set(name, copy.sha)
+    }
+    const req: opsPrepare.EditRequest = { kind: "rope", server: "", method: "", params: "", uri: "", title: "", actionKind: "", command: "", edit: { kind: "map", map: edit }, shas }
+    const prepared = opsPrepare.prepareApply(w, env, req, create, source)
+    scratchpad.removeTree(folder)
+    return prepared
+  } catch (e: PythonRefused) {
+    scratchpad.removeTree(folder)
+    return opsPrepare.refusedPrepare(e.message)
+  } catch (e: ropeLane.RopeFailed) {
+    scratchpad.removeTree(folder)
+    return opsPrepare.refusedPrepare(e.message)
+  } catch (e: files.NotFound | files.Denied) {
+    scratchpad.removeTree(folder)
+    return opsPrepare.refusedPrepare(prompts.PYTHON_SELECT_REGULAR)
+  }
+}

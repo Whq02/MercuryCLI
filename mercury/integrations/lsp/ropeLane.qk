@@ -1,0 +1,59 @@
+const ROPE_REQUEST_SOURCE = "import ast, difflib, io, json, keyword, pathlib, symtable, sys, tokenize\n\nsys.path[:0] = sys.argv[1:]\ntry:\n    from rope.base.project import Project\n    from rope.base.change import ChangeSet, ChangeContents\n    from rope.refactor.extract import ExtractMethod, ExtractVariable\n    from rope.refactor.inline import create_inline\n    from rope.refactor.move import MoveGlobal, create_move\n    from rope.refactor.change_signature import ChangeSignature, ArgumentAdder, ArgumentRemover, ArgumentReorderer\nexcept ImportError:\n    import importlib.util\n    print(json.dumps({'missing': 'rope==1.16.0', 'pip': importlib.util.find_spec('pip') is not None}))\n    sys.exit()\n\nrequest = json.load(sys.stdin)\noperation = request['operation']\nname = request.get('name')\n\ndef position(lines, point):\n    row = point['line']\n    units = point['character']\n    if row < 0 or row > len(lines) or units < 0 or (row == len(lines) and units):\n        raise ValueError('select a range inside the file')\n    if row == len(lines) and units == 0:\n        return sum(map(len, lines))\n    encoded = lines[row].rstrip('\\n').encode('utf-16-le')\n    if units * 2 > len(encoded):\n        raise ValueError('the position is past the end of its line')\n    return sum(map(len, lines[:row])) + len(encoded[:units * 2].decode('utf-16-le'))\n\ndef selected_function_name(text, lines, start):\n    expect_name = False\n    for token in tokenize.generate_tokens(io.StringIO(text).readline):\n        if expect_name and token.type == tokenize.NAME:\n            row, column = token.start\n            begin = sum(map(len, lines[:row-1])) + column\n            if begin <= start < begin + len(token.string):\n                return True\n        expect_name = token.type == tokenize.NAME and token.string == 'def'\n    return False\n\ndef signature(project, resource, text, start):\n    tree = ast.parse(text)\n    lines = text.splitlines(True)\n    def at(node):\n        return sum(map(len, lines[:node.lineno-1])) + len(lines[node.lineno-1].encode()[:node.col_offset].decode())\n    for fn in ast.walk(tree):\n        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):\n            continue\n        header = text[at(fn):].split('(', 1)[0]\n        begin = at(fn) + header.rindex(fn.name)\n        args = fn.args.args\n        selected = next((i for i, arg in enumerate(args) if at(arg) <= start < at(arg) + len(arg.arg)), None)\n        if operation == 'addParameter':\n            if not begin <= start < begin + len(fn.name):\n                continue\n        elif selected is None:\n            continue\n        if fn.args.posonlyargs or fn.args.kwonlyargs or fn.args.vararg or fn.args.kwarg or any(a.annotation for a in args):\n            raise ValueError('use ChangeSet for annotated, variadic, positional-only or keyword-only parameters')\n        if operation == 'addParameter':\n            value = request.get('value', '').strip()\n            expression = ast.parse(value, mode='eval').body\n            if isinstance(expression, ast.Tuple) or '\\n' in value or '\\r' in value:\n                raise ValueError('supply one argument expression on one line')\n            changer = ArgumentAdder(len(args) - len(fn.args.defaults), name, value=value)\n        else:\n            if selected is None or args[selected].arg in ('self', 'cls'):\n                raise ValueError('cannot change the receiver')\n            if operation == 'removeParameter':\n                if any(isinstance(node, ast.Name) and node.id == args[selected].arg for body in fn.body for node in ast.walk(body)):\n                    raise ValueError('remove uses of the parameter first')\n                changer = ArgumentRemover(selected)\n            else:\n                other = selected + (1 if operation == 'moveParameterRight' else -1)\n                if not 0 <= other < len(args) or args[other].arg in ('self', 'cls'):\n                    raise ValueError('there is no parameter in that direction')\n                order = list(range(len(args)))\n                order[selected], order[other] = other, selected\n                changer = ArgumentReorderer(order)\n        return ChangeSignature(project, resource, begin).get_changes([changer])\n    raise ValueError('point at a parameter to move or remove it, or at the function name to add one')\n\ndef plan(project):\n    resource = project.get_file(request['file'])\n    text = resource.read()\n    lines = text.splitlines(True)\n    start = position(lines, request['range']['start'])\n    if operation.startswith('extract') or operation == 'addParameter':\n        if not name or not name.isidentifier() or keyword.iskeyword(name):\n            raise ValueError('give a valid Python identifier in newName')\n    if operation in ('extractFunction', 'extractMethod', 'extractVariable'):\n        end = position(lines, request['range']['end'])\n        if end <= start:\n            raise ValueError('select an expression or complete statements')\n        tree = ast.parse(text)\n        if any((isinstance(node, ast.Name) and node.id == name) or (isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name) for node in ast.walk(tree)):\n            raise ValueError('choose a fresh identifier for extraction')\n        if operation == 'extractMethod' and not any(isinstance(node, ast.ClassDef) and node.lineno <= request['range']['start']['line']+1 <= node.end_lineno for node in ast.walk(tree)):\n            raise ValueError('select statements inside a class for extractMethod, or use extractFunction')\n        cls = ExtractVariable if operation == 'extractVariable' else ExtractMethod\n        return cls(project, resource, start, end).get_changes(name, global_=operation == 'extractFunction')\n    if operation == 'inline':\n        action = create_inline(project, resource, start)\n        if action.get_kind() == 'parameter':\n            raise ValueError('select a local variable or a call')\n        if action.get_kind() == 'method' and not selected_function_name(text, lines, start):\n            return action.get_changes(remove=False, only_current=True)\n        return action.get_changes()\n    if operation == 'moveSymbol':\n        destination = project.get_file(request['target'])\n        if not destination.exists():\n            pathlib.Path(request['target']).touch(exist_ok=False)\n        action = create_move(project, resource, start)\n        if not isinstance(action, MoveGlobal) or action.source != resource:\n            raise ValueError('point at a top-level declaration in the source module')\n        bindings = symtable.symtable(destination.read(), destination.path, 'exec')\n        if action.old_name in bindings.get_identifiers():\n            existing = bindings.lookup(action.old_name)\n            if existing.is_assigned() or existing.is_imported():\n                raise ValueError(f'{destination.path} already defines {action.old_name}; choose a different target')\n        return action.get_changes(destination)\n    if operation not in ('moveParameterLeft', 'moveParameterRight', 'addParameter', 'removeParameter'):\n        raise ValueError('choose a supported extraction, inline or parameter operation')\n    return signature(project, resource, text, start)\n\ndef edits(change, result):\n    if isinstance(change, ChangeSet):\n        for child in change.changes:\n            edits(child, result)\n        return\n    if not isinstance(change, ChangeContents) or change.resource.path in result:\n        raise ValueError('expected one text edit set per file from Rope')\n    old = change.resource.read()\n    new = change.new_contents\n    if old == new:\n        return\n    compile(new, change.resource.path, 'exec', dont_inherit=True)\n    original = old.splitlines(True)\n    updated = new.splitlines(True)\n    def point(index):\n        if index == len(original) and old and not old.endswith('\\n'):\n            return {'line': index-1, 'character': len(original[-1].encode('utf-16-le'))//2}\n        return {'line': index, 'character': 0}\n    result[change.resource.path] = [{'range': {'start': point(a), 'end': point(b)}, 'newText': ''.join(updated[c:d])} for tag,a,b,c,d in difflib.SequenceMatcher(None, original, updated).get_opcodes() if tag != 'equal']\n\ntry:\n    project = Project('.', ropefolder=None, automatic_soa=False, save_objectdb=False, save_history=False)\n    result = {}\n    edits(plan(project), result)\n    print(json.dumps({'changes': result}))\nexcept Exception as exc:\n    print(json.dumps({'error': str(exc) or type(exc).__name__}))\n"
+const ROPE_TIMEOUT_MS = 30000
+const PLAIN_PROGRAM = regex.compile("^[\\w./:+=@~-]+$", "")
+
+type RopeRequest = { operation: string, file: string, target?: string, range: workspaceEditApply.Range, name?: string, value?: string }
+
+failure RopeFailed { message: string }
+
+function ropeMissing(requirement: string, pip: bool, command: string): string uses files {
+  const program = command.split("\\").join("/")
+  if (!pip) {
+    return prompts.ropeNoPip(program, requirement)
+  }
+  const runnable = regex.test(PLAIN_PROGRAM, program) ? program : files.system() == "windows" ? `& '${powershellLiteral.escapeForPowershellSingleQuotes(program)}'` : `'${program.split("'").join("'\\''")}'`
+  return prompts.ropeMissing(program, runnable, requirement)
+}
+
+function ropeChanges(cwd: string, folder: string, request: RopeRequest): Map<string, json.Value> uses files, shell, clock fails RopeFailed {
+  const interpreter = pythonProject.selectPythonInterpreter(cwd)
+  if (interpreter.state != "ok") {
+    fail RopeFailed { message: `${interpreter.detail}. ${interpreter.remedy}` }
+  }
+  const command = interpreter.command
+  const script = `${folder}.rope.py`
+  const asked = `${folder}.request.json`
+  try {
+    files.write(script, ROPE_REQUEST_SOURCE)
+    files.write(asked, json.stringify(request))
+  } catch {
+    fail RopeFailed { message: prompts.ropeDidNotFinish("ENOENT") }
+  }
+  const line = `cd ${shellQuote.quoteOne(folder)} && ${shellQuote.quote([command, "-I", "-B", "-X", "utf8", script])} < ${shellQuote.quoteOne(asked)}`
+  const ran = catch shell.run(line, { timeout: ROPE_TIMEOUT_MS, env: subprocessEnv.languageServerEnv() })
+  files.remove(script) catch {}
+  files.remove(asked) catch {}
+  if (!ran.ok) {
+    fail RopeFailed { message: prompts.ropeDidNotFinish("SIGTERM") }
+  }
+  if (ran.value.code != 0) {
+    fail RopeFailed { message: prompts.ropeDidNotFinish(`${ran.value.code}`) }
+  }
+  const reply = json.parse(ran.value.stdout) catch {
+    fail RopeFailed { message: prompts.ropeDidNotFinish("EPROTO") }
+  }
+  const missing = wirecore.at(reply, "missing")
+  if (missing != null && missing.kind == "string") {
+    const pip = wirecore.at(reply, "pip")
+    fail RopeFailed { message: ropeMissing(missing.string, pip != null && pip.kind == "bool" && pip.bool, command) }
+  }
+  const error = wirecore.at(reply, "error")
+  if (error != null && error.kind == "string") {
+    fail RopeFailed { message: error.string.split(folder).join(".") }
+  }
+  const changes = wirecore.at(reply, "changes")
+  if (changes == null || changes.kind != "map") {
+    fail RopeFailed { message: prompts.ropeDidNotFinish("EPROTO") }
+  }
+  return changes.map
+}

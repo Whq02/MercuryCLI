@@ -1,6 +1,6 @@
 type Prepared = { ok: bool, files: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, reason: string }
 
-type EditRequest = { kind: string, server: string, method: string, params: string, uri: string, title: string, actionKind: string, command: string }
+type EditRequest = { kind: string, server: string, method: string, params: string, uri: string, title: string, actionKind: string, command: string, edit?: json.Value, shas?: Map<string, string> }
 
 function refusedPrepare(reason: string): Prepared {
   return { ok: false, files: [], snapshots: new Map(), reason }
@@ -26,6 +26,19 @@ function requestEdit(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: Ed
   }
   if (req.kind == "action") {
     return opsCodeActions.refreshedActionEdit(w, env, req)
+  }
+  if (req.kind == "rope") {
+    const shas = req.shas ?? new Map()
+    for (const [path, text] of snapshots) {
+      try {
+        const sha = shas.get(pythonRefactor.modulePath(env.cwd, path))
+        if (sha != null && sha != hash.sha256Hex(text)) {
+          fail lspServerManager.failure(prompts.pythonChangedWhilePlanning(opsShared.displayPathFor(env.cwd, path)))
+        }
+      } catch (e: pythonRefactor.PythonRefused) {
+      }
+    }
+    return req.edit ?? null
   }
   return confinedCodeAction.confinedEdit(w, env, req, snapshots)
 }

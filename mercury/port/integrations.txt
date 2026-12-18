@@ -294,3 +294,5 @@ src/integrations/mcp/utils.ts -> mercury/integrations/mcp/mcpUtils.qk (filterToo
 src/integrations/mcp/protocolRevision.ts -> mercury/integrations/mcp/protocolRevision.qk
 src/integrations/mcp/clientsChange.ts -> mercury/integrations/mcp/mcpClient.qk (folded: clientsGeneration counts each change of a connection, read where today's subscribes)
 src/integrations/extensions/load/agents.ts -> mercury/integrations/extensions/load/extensionAgents.qk (the memory prompt is joined where an agent's prompt is read, as for a file's agent)
+src/integrations/lsp/ropeLane.ts -> mercury/integrations/lsp/ropeLane.qk (Rope runs in the project's Python; no Rope pack or Python ships inside quicksilver)
+src/integrations/lsp/ropeRequest.py -> mercury/integrations/lsp/ropeLane.qk (folded: the script is carried as text and written beside the copied sources for each run)
