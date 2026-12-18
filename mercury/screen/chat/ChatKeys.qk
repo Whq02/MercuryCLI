@@ -256,8 +256,8 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
         s.previous = compositor.start()
       case "externalEditor":
         s.editing = pressed.text
-      case "stashed":
-        s.stashed = true
+      case "used":
+        s.used.push(pressed.text)
       case "sendNow":
         if (focusedConnector.hasFocusedSession()) {
           s.sendingNow = true

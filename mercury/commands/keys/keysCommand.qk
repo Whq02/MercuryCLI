@@ -1,7 +1,7 @@
 const ORDER = "keys "
 
-function call(command: commands.Command): processSlashCommand.Answer uses files, screen {
-  if (!chat.surface({ kind: "inputAtlas", atlas: MercuryInputAtlas.open(files.system()) })) {
+function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen {
+  if (!chat.surface({ kind: "inputAtlas", atlas: MercuryInputAtlas.open(files.system(), capabilities.extendedKeysSupportedNow()) })) {
     chat.note(processSlashCommand.unavailableCommandLine(command))
   }
   return "done"

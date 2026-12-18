@@ -9,7 +9,7 @@ type Raised = { top: int, rows: int }
 
 type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
 
-type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "stashed" | "sendNow" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route"
+type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "used" | "sendNow" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route"
 
 type Pressed = { composer: useComposerState.Composer, act: Act, text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
@@ -453,6 +453,9 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
       return edited(c.input.text.includes("\n") && c.input.at <= c.input.text.lastIndexOf("\n") ? c : recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, useComposerHistory.recallWidth(columns, facts.compact)), facts))
     case "edit":
       const next = changed(c, { ...c.input, text: typedIn.text, at: typedIn.offset, goal: -1 })
+      if (typedIn.backslash && !c.hasUsedBackslashReturn) {
+        return { composer: { ...next, hasUsedBackslashReturn: true }, act: "used", text: "hasUsedBackslashReturn" }
+      }
       return edited(typedIn.cleared ? { ...next, mode: "prompt", help: false } : next)
     case "none":
       return { composer: c, act: "other", text: "" }

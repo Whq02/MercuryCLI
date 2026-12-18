@@ -71,3 +71,28 @@ function leading(text: string): int {
   }
   return n
 }
+
+const EXTENDED_KEYS_TERMINALS = ["iTerm.app", "kitty", "WezTerm", "ghostty", "tmux", "windows-terminal"]
+const ENABLE_KITTY_KEYBOARD = "\x1b[>5u"
+const DISABLE_KITTY_KEYBOARD = "\x1b[<u"
+const ENABLE_MODIFY_OTHER_KEYS = "\x1b[>4;2m"
+const DISABLE_MODIFY_OTHER_KEYS = "\x1b[>4m"
+
+type KeyboardModes = { on: string, off: string }
+
+function isExtendedCsiSafe(): bool uses shell {
+  const version = shell.env("VTE_VERSION") ?? ""
+  const first = version.length > 0 ? version.charCodeAt(0) : 0
+  return first < 48 || first > 57 || leading(version) >= 5300
+}
+
+function extendedKeysSupportedNow(): bool uses shell, screen {
+  return EXTENDED_KEYS_TERMINALS.includes(environmentEnv.terminalName() ?? "")
+}
+
+function keyboardModes(): KeyboardModes uses shell, screen {
+  if (!isExtendedCsiSafe() || !extendedKeysSupportedNow()) {
+    return { on: "", off: "" }
+  }
+  return { on: ENABLE_KITTY_KEYBOARD + ENABLE_MODIFY_OTHER_KEYS, off: DISABLE_KITTY_KEYBOARD + DISABLE_MODIFY_OTHER_KEYS }
+}

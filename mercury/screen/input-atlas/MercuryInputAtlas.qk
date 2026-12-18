@@ -16,7 +16,7 @@ const CAPTURE = "atlas"
 
 type Mode = "browse" | "lookup" | "rebind"
 
-type State = { query: input.Input, sel: int, mode: Mode, report: atlas.LookupReport | null, pending: keysTypes.ParsedKeystroke[], notice: string, contextIndex: int }
+type State = { query: input.Input, sel: int, mode: Mode, report: atlas.LookupReport | null, pending: keysTypes.ParsedKeystroke[], notice: string, contextIndex: int, extendedKeys: bool }
 
 type Pressed = { state: State | null, order: string }
 
@@ -37,8 +37,8 @@ function allContexts(system: string): string[] {
   return out.sort()
 }
 
-function open(system: string): State {
-  return { query: input.create(history.create(0)), sel: 0, mode: "browse", report: null, pending: [], notice: "", contextIndex: max(0, allContexts(system).indexOf("Chat")) }
+function open(system: string, extendedKeys: bool): State {
+  return { query: input.create(history.create(0)), sel: 0, mode: "browse", report: null, pending: [], notice: "", contextIndex: max(0, allContexts(system).indexOf("Chat")), extendedKeys }
 }
 
 function inspectedOf(s: State, system: string): string {
@@ -57,7 +57,7 @@ function defaultCount(system: string): int {
 function listed(s: State, system: string): Listed {
   const inspected = inspectedOf(s, system)
   const contexts = contextsOf(inspected)
-  const rows = atlas.buildAtlas(KeybindingProviderSetup.bindings(system), defaultCount(system), system).filter(r => contexts.includes(r.context))
+  const rows = atlas.buildAtlas(KeybindingProviderSetup.bindings(system), defaultCount(system), system, s.extendedKeys).filter(r => contexts.includes(r.context))
   return { inspected, rows, filtered: rows.filter(r => atlas.atlasMatches(r, s.query.text)) }
 }
 
