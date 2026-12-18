@@ -17,13 +17,17 @@ function suggested(c: useComposerState.Composer, facts: useComposerState.Facts):
   if (c.recall.historyIndex != 0 || c.search.searching) {
     return useTypeahead.nothing()
   }
-  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats, facts.commands)
+  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats, facts.commands, facts.board)
 }
 
 function completed(c: useComposerState.Composer, files: fileSuggestions.SuggestionItem[], index: int, viaEnter: bool): useComposerState.Composer {
   if (files[index].id.startsWith("shell-")) {
     const applied = typeaheadTokens.applyShellSuggestion(files[index].displayText, c.input.text, c.input.at, typeaheadTokens.shellCompletionTypeOf(files[index].id))
     return { ...c, input: { ...c.input, text: applied.text, at: applied.at, goal: -1 }, typeahead: useTypeahead.start() }
+  }
+  if (files[index].id.startsWith("channel-")) {
+    const target = useTypeahead.acceptChannelTarget(c.input.text, c.input.at, files[index])
+    return target == null ? { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } } : { ...c, input: { ...c.input, text: target.text, at: target.at, goal: -1 }, typeahead: useTypeahead.start() }
   }
   if (files[index].id.startsWith("dm-")) {
     const mention = useTypeahead.acceptCrewmate(c.input.text, c.input.at, files[index])

@@ -5,6 +5,17 @@ function progressiveHintOf(command: commands.Command | null, input: string, name
   return command.argumentHint != "" && input == `/${name} ` ? command.argumentHint : ""
 }
 
+function ladderChannelTarget(input: string, cursor: int, mode: textInput.InputMode, seats: boardStore.Seat[]): fileSuggestions.SuggestionItem[] | null {
+  if (mode != "prompt") {
+    return null
+  }
+  const target = commandSuggestions.findChannelTargetQuery(input, cursor)
+  if (target == null) {
+    return null
+  }
+  return commandSuggestions.rankChannelTargets(target.query, commandSuggestions.channelTargetCandidates(target.kind, seats))
+}
+
 function ladderCommands(input: string, cursor: int, mode: textInput.InputMode, list: commands.Command[]): useTypeahead.Shown {
   if (mode != "prompt" || !input.startsWith("/") || cursor <= 0 || commandSuggestions.hasCommandArgs(input)) {
     return useTypeahead.nothing()
@@ -12,7 +23,10 @@ function ladderCommands(input: string, cursor: int, mode: textInput.InputMode, l
   const spaceIndex = input.indexOf(" ")
   if (spaceIndex != -1) {
     const name = input.slice(1, spaceIndex)
-    return { ...useTypeahead.nothing(), argumentHint: progressiveHintOf(list.find(command => command.name == name), input, name) }
+    const command = list.find(command => commands.getCommandName(command) == name || command.name == name)
+    if (command != null) {
+      return { ...useTypeahead.nothing(), argumentHint: progressiveHintOf(command, input, name) }
+    }
   }
   return { ...useTypeahead.nothing(), suggestions: commandSuggestions.generateCommandSuggestions(input, list) }
 }
