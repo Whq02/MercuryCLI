@@ -10,5 +10,5 @@ function turnStartHooks(prompt: string, turnId: string, seat: string): TurnStart
   if (block != null) {
     return { blocked: `${block}\n\nThe prompt was: ${prompt}`, block, stopped: false, contexts: [], shown }
   }
-  return { blocked: "", block: "", stopped: result.answer.stop != null, contexts: toolHooks.hookContexts(result), shown }
+  return { blocked: "", block: "", stopped: result.answer.stop != null, contexts: toolHooks.hookRowParts(result), shown }
 }
