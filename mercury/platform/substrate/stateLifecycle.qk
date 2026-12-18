@@ -1,0 +1,471 @@
+type LifecycleBudget = { deadlineMs: int, removalsLeft: int }
+
+type LifecycleFailure = { path: string, code: string }
+
+type LifecycleClassReceipt = { id: string, visited: int, removed: int, retained: int, failures: LifecycleFailure[], done: bool }
+
+type LifecyclePassReceipt = { receipts: LifecycleClassReceipt[], cycleComplete: bool, cycleFailures: int, removed: int, budgetExhausted: bool }
+
+type LifecycleHealth = { receipts: LifecycleClassReceipt[], cycleComplete: bool, cycleFailures: int, removed: int, budgetExhausted: bool, atMs: int }
+
+type LifecycleClassDecl = { id: string, root: string }
+
+type LifecycleCursor = { classIndex: int, cycleFailures: int, updatedAtMs: int }
+
+type Listed = { name: string, isDir: bool }
+
+type InstalledBuildFacts = { versions: string[] }
+
+failure Unlisted { path: string }
+
+const DAY_MS = 86400000
+
+const SEMANTIC_RETENTION_MS = 2592000000
+
+const SKELETON_RETENTION_MS = 604800000
+
+const NEVER = 9007199254740991
+
+const DEFAULT_PASS_BUDGET_MS = 750
+
+const DEFAULT_MAX_REMOVALS = 200
+
+const SIDECAR_RE = regex.compile("\\.(claim|restamp|reap)-(\\d+)-[0-9a-f]{8}$", "")
+
+const BUNDLED_EXTENSION_FOLDER = regex.compile("^(.+)-[0-9a-f]{16}$", "")
+
+const BUNDLED_STAGE_FOLDER = regex.compile("\\.stage-[0-9a-f-]{36}$", "")
+
+const JSON_QUERY_COPY = regex.compile("^read-(\\d+)-[A-Za-z0-9]{6}$", "")
+
+const REMOTE_FILE_COPY = regex.compile("^copy-(\\d+)-[A-Za-z0-9]{6}$", "")
+
+const LIFECYCLE_MANIFEST: LifecycleClassDecl[] = [
+  { id: "lock-sidecar-temps", root: "<lock homes>/*.{claim,restamp,reap}-<pid>-<hex8>" },
+  { id: "shell-snapshots", root: "<config>/shell-snapshots/snapshot-<shell>-<ts>-<id>.sh" },
+  { id: "bundled-extension-folders", root: "<config>/extensions/bundled/<name>/<version>-<digest>/" },
+  { id: "task-lists", root: "<config>/tasks/<listId>/" },
+  { id: "crew-skeletons", root: "<config>/crew/**/ (empty dirs only)" },
+  { id: "private-copies", root: "<temp root>/json-queries/read-<pid>-<id>/ \u{b7} <temp root>/remote-files/copy-<pid>-<id>/" },
+]
+
+let lastPass: LifecycleHealth | null = null
+
+function home(): string uses files, shell {
+  return envUtils.getMercuryHome() ?? ""
+}
+
+function join(dir: string, name: string): string uses files {
+  return paths.join(filesPath.style(), dir, name)
+}
+
+function contained(root: string, p: string): bool uses files {
+  const style = filesPath.style()
+  const r = paths.normalize(style, root)
+  const t = paths.normalize(style, p)
+  const sep = style == "windows" ? "\\" : "/"
+  return t == r || t.startsWith(r.endsWith(sep) ? r : `${r}${sep}`)
+}
+
+function overBudget(budget: LifecycleBudget): bool uses clock {
+  return clock.now() >= budget.deadlineMs || budget.removalsLeft <= 0
+}
+
+function listDir(dir: string): Listed[] uses files {
+  const entries = files.list(dir) catch {
+    return []
+  }
+  return entries.map(entry => ({ name: entry.name, isDir: entry.kind == "folder" }))
+}
+
+function listDirStrictly(dir: string): Listed[] uses files fails Unlisted {
+  try {
+    return files.list(dir).map(entry => ({ name: entry.name, isDir: entry.kind == "folder" }))
+  } catch (e: files.NotFound) {
+    return []
+  } catch (e: files.Denied) {
+    fail Unlisted { path: dir }
+  }
+}
+
+function mtimeMs(path: string): int uses files {
+  const stat = files.stat(path) catch {
+    return NEVER
+  }
+  return stat.modified / 1000000
+}
+
+function newestMtimeMs(dir: string, depthLeft: int): int uses files {
+  let newest = mtimeMs(dir)
+  if (newest == NEVER || depthLeft <= 0) {
+    return newest
+  }
+  for (const entry of listDir(dir)) {
+    const p = join(dir, entry.name)
+    newest = max(newest, entry.isDir ? newestMtimeMs(p, depthLeft - 1) : mtimeMs(p))
+  }
+  return newest
+}
+
+function removePath(guardRoot: string, p: string, isDir: bool, mut receipt: LifecycleClassReceipt, mut budget: LifecycleBudget) uses files {
+  if (!contained(guardRoot, p)) {
+    receipt.failures.push({ path: p, code: "EGUARD" })
+    return
+  }
+  try {
+    if (isDir) {
+      scratchpad.removeTree(p)
+    } else {
+      files.remove(p)
+    }
+    receipt.removed += 1
+    budget.removalsLeft -= 1
+  } catch (e: files.NotFound) {
+  } catch (e: files.Denied) {
+    receipt.failures.push({ path: p, code: "EACCES" })
+  }
+}
+
+function emptyReceipt(id: string): LifecycleClassReceipt {
+  return { id, visited: 0, removed: 0, retained: 0, failures: [], done: false }
+}
+
+function collectLockSidecars(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
+  let receipt = emptyReceipt("lock-sidecar-temps")
+  const root = controlSocket.daemonDir()
+  for (const entry of listDir(root)) {
+    if (overBudget(budget)) {
+      return receipt
+    }
+    if (entry.isDir) {
+      continue
+    }
+    const m = regex.find(SIDECAR_RE, entry.name, 0)
+    if (m == null) {
+      continue
+    }
+    receipt.visited += 1
+    const ownerPid = parseInt(regex.group(m, entry.name, 2) ?? "", 10) ?? 0
+    if (ownerPid > 1 && pidAlive.pidAlive(ownerPid)) {
+      receipt.retained += 1
+      continue
+    }
+    removePath(root, join(root, entry.name), false, receipt, budget)
+  }
+  receipt.done = true
+  return receipt
+}
+
+function collectTaskLists(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
+  let receipt = emptyReceipt("task-lists")
+  const root = join(home(), "tasks")
+  for (const list of listDir(root)) {
+    if (overBudget(budget)) {
+      return receipt
+    }
+    if (!list.isDir) {
+      continue
+    }
+    receipt.visited += 1
+    const dir = join(root, list.name)
+    if (clock.now() - newestMtimeMs(dir, 1) <= SEMANTIC_RETENTION_MS) {
+      receipt.retained += 1
+      continue
+    }
+    removePath(root, dir, true, receipt, budget)
+  }
+  receipt.done = true
+  return receipt
+}
+
+function sweepSkeletons(root: string, dir: string, depthLeft: int, mut receipt: LifecycleClassReceipt, mut budget: LifecycleBudget) uses files, clock {
+  if (overBudget(budget)) {
+    return
+  }
+  for (const entry of listDir(dir)) {
+    if (overBudget(budget)) {
+      return
+    }
+    if (!entry.isDir) {
+      continue
+    }
+    const p = join(dir, entry.name)
+    if (depthLeft > 0) {
+      sweepSkeletons(root, p, depthLeft - 1, receipt, budget)
+    }
+    receipt.visited += 1
+    const mtime = mtimeMs(p)
+    if (mtime == NEVER) {
+      continue
+    }
+    if (clock.now() - mtime <= SKELETON_RETENTION_MS) {
+      receipt.retained += 1
+      continue
+    }
+    if (!contained(root, p)) {
+      receipt.failures.push({ path: p, code: "EGUARD" })
+      continue
+    }
+    if (listDir(p).length > 0) {
+      receipt.retained += 1
+      continue
+    }
+    try {
+      files.remove(p)
+      receipt.removed += 1
+      budget.removalsLeft -= 1
+    } catch {
+      receipt.retained += 1
+    }
+  }
+}
+
+function collectCrewSkeletons(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
+  let receipt = emptyReceipt("crew-skeletons")
+  const root = obligations.crewStoreRoot()
+  sweepSkeletons(root, root, 2, receipt, budget)
+  receipt.done = true
+  return receipt
+}
+
+function collectShellSnapshots(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
+  let receipt = emptyReceipt("shell-snapshots")
+  const root = join(home(), "shell-snapshots")
+  for (const entry of listDir(root)) {
+    if (overBudget(budget)) {
+      return receipt
+    }
+    if (entry.isDir || !entry.name.startsWith("snapshot-")) {
+      continue
+    }
+    receipt.visited += 1
+    const p = join(root, entry.name)
+    const mtime = mtimeMs(p)
+    if (mtime == NEVER) {
+      continue
+    }
+    if (clock.now() - mtime <= SEMANTIC_RETENTION_MS) {
+      receipt.retained += 1
+      continue
+    }
+    removePath(root, p, false, receipt, budget)
+  }
+  receipt.done = true
+  return receipt
+}
+
+function readBuildManifest(dir: string, mut facts: InstalledBuildFacts) uses files fails Unlisted {
+  let raw = ""
+  try {
+    raw = files.read(join(dir, "manifest.json"))
+  } catch (e: files.NotFound) {
+    return
+  } catch (e: files.Denied) {
+    fail Unlisted { path: join(dir, "manifest.json") }
+  }
+  const manifest = json.parse(raw) catch {
+    fail Unlisted { path: join(dir, "manifest.json") }
+  }
+  if (manifest == null || manifest.kind != "map") {
+    fail Unlisted { path: join(dir, "manifest.json") }
+  }
+  const version = wirecore.at(manifest, "version")
+  if (version != null && version.kind == "string" && !facts.versions.includes(version.string)) {
+    facts.versions.push(version.string)
+  }
+}
+
+function installedBuildFacts(): InstalledBuildFacts uses files, shell fails Unlisted {
+  let facts: InstalledBuildFacts = { versions: [product.MERCURY_VERSION] }
+  const builds = join(join(home(), "runtime"), "builds")
+  for (const entry of listDirStrictly(builds)) {
+    if (!entry.isDir || entry.name.startsWith(".")) {
+      continue
+    }
+    readBuildManifest(join(builds, entry.name), facts)
+  }
+  return facts
+}
+
+function collectBundledExtensionFolders(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock fails Unlisted {
+  let receipt = emptyReceipt("bundled-extension-folders")
+  const root = extensionPaths.getBundledDir()
+  const names = listDir(root).filter(entry => entry.isDir)
+  if (names.length == 0) {
+    receipt.done = true
+    return receipt
+  }
+  const versions = installedBuildFacts().versions
+  for (const name of names) {
+    const dir = join(root, name.name)
+    for (const entry of listDir(dir)) {
+      if (overBudget(budget)) {
+        return receipt
+      }
+      if (!entry.isDir) {
+        continue
+      }
+      const p = join(dir, entry.name)
+      if (regex.test(BUNDLED_STAGE_FOLDER, entry.name)) {
+        receipt.visited += 1
+        const mtime = mtimeMs(p)
+        if (mtime == NEVER) {
+          continue
+        }
+        if (clock.now() - mtime <= DAY_MS) {
+          receipt.retained += 1
+          continue
+        }
+        removePath(root, p, true, receipt, budget)
+        continue
+      }
+      const m = regex.find(BUNDLED_EXTENSION_FOLDER, entry.name, 0)
+      if (m == null) {
+        continue
+      }
+      receipt.visited += 1
+      if (versions.includes(regex.group(m, entry.name, 1) ?? "")) {
+        receipt.retained += 1
+        continue
+      }
+      removePath(root, p, true, receipt, budget)
+    }
+  }
+  receipt.done = true
+  return receipt
+}
+
+function collectPrivateCopies(mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock {
+  let receipt = emptyReceipt("private-copies")
+  const folders: [string, regex.Regex][] = [["json-queries", JSON_QUERY_COPY], ["remote-files", REMOTE_FILE_COPY]]
+  for (const [folder, named] of folders) {
+    const root = join(mercuryTempDir.getMercuryTempDir(), folder)
+    for (const entry of listDir(root)) {
+      if (overBudget(budget)) {
+        return receipt
+      }
+      const owner = entry.isDir ? regex.find(named, entry.name, 0) : null
+      if (owner == null) {
+        continue
+      }
+      receipt.visited += 1
+      const pid = parseInt(regex.group(owner, entry.name, 1) ?? "", 10) ?? 0
+      if (pid > 1 && pidAlive.pidAlive(pid)) {
+        receipt.retained += 1
+        continue
+      }
+      removePath(root, join(root, entry.name), true, receipt, budget)
+    }
+  }
+  receipt.done = true
+  return receipt
+}
+
+function collect(id: string, mut budget: LifecycleBudget): LifecycleClassReceipt uses files, shell, clock fails Unlisted {
+  switch (id) {
+    case "lock-sidecar-temps":
+      return collectLockSidecars(budget)
+    case "shell-snapshots":
+      return collectShellSnapshots(budget)
+    case "bundled-extension-folders":
+      return collectBundledExtensionFolders(budget)
+    case "task-lists":
+      return collectTaskLists(budget)
+    case "crew-skeletons":
+      return collectCrewSkeletons(budget)
+    default:
+      return collectPrivateCopies(budget)
+  }
+}
+
+function cursorPath(): string uses files, shell {
+  return join(home(), ".lifecycle-cursor.json")
+}
+
+function readCursor(): LifecycleCursor uses files, shell {
+  const fresh: LifecycleCursor = { classIndex: 0, cycleFailures: 0, updatedAtMs: 0 }
+  const text = files.read(cursorPath()) catch {
+    return fresh
+  }
+  const raw = json.parse(text) catch {
+    return fresh
+  }
+  const v = wirecore.at(raw, "v")
+  const classIndex = wirecore.at(raw, "classIndex")
+  if (v == null || v.kind != "int" || v.int != 1 || classIndex == null || classIndex.kind != "int" || classIndex.int < 0) {
+    return fresh
+  }
+  const cycleFailures = wirecore.at(raw, "cycleFailures")
+  const updatedAtMs = wirecore.at(raw, "updatedAtMs")
+  return { classIndex: classIndex.int, cycleFailures: cycleFailures != null && cycleFailures.kind == "int" ? cycleFailures.int : 0, updatedAtMs: updatedAtMs != null && updatedAtMs.kind == "int" ? updatedAtMs.int : 0 }
+}
+
+function writeCursor(c: LifecycleCursor) uses files, shell {
+  const body: Map<string, json.Value> = { v: 1, classIndex: c.classIndex, cycleFailures: c.cycleFailures, updatedAtMs: c.updatedAtMs }
+  try {
+    files.write(cursorPath(), json.stringify(body))
+  } catch {
+  }
+}
+
+door function keepLastPass(pass: LifecycleHealth) {
+  lastPass = pass
+}
+
+door function getLifecycleHealth(): LifecycleHealth | null {
+  return lastPass
+}
+
+function runLifecyclePass(budgetMs: int | null): LifecyclePassReceipt uses files, shell, clock, random, screen {
+  let budget: LifecycleBudget = { deadlineMs: clock.now() + (budgetMs ?? DEFAULT_PASS_BUDGET_MS), removalsLeft: DEFAULT_MAX_REMOVALS }
+  let cursor = readCursor()
+  if (cursor.classIndex >= LIFECYCLE_MANIFEST.length) {
+    cursor.classIndex = 0
+    cursor.cycleFailures = 0
+  }
+  let receipts: LifecycleClassReceipt[] = []
+  let removed = 0
+  let cycleComplete = false
+  let budgetExhausted = false
+  let i = cursor.classIndex
+  while (i < LIFECYCLE_MANIFEST.length) {
+    const decl = LIFECYCLE_MANIFEST[i]
+    let receipt = emptyReceipt(decl.id)
+    try {
+      receipt = collect(decl.id, budget)
+    } catch (e: Unlisted) {
+      receipt.failures.push({ path: decl.root, code: "EACCES" })
+      receipt.done = true
+    }
+    receipts.push(receipt)
+    removed += receipt.removed
+    cursor.cycleFailures += receipt.failures.length
+    if (!receipt.done) {
+      budgetExhausted = true
+      break
+    }
+    i += 1
+    if (i >= LIFECYCLE_MANIFEST.length) {
+      cycleComplete = true
+      break
+    }
+    if (overBudget(budget)) {
+      budgetExhausted = true
+      break
+    }
+  }
+  const cycleFailures = cursor.cycleFailures
+  writeCursor(cycleComplete ? { classIndex: 0, cycleFailures: 0, updatedAtMs: clock.now() } : { classIndex: i, cycleFailures: cursor.cycleFailures, updatedAtMs: clock.now() })
+  const pass: LifecyclePassReceipt = { receipts, cycleComplete, cycleFailures, removed, budgetExhausted }
+  keepLastPass({ receipts, cycleComplete, cycleFailures, removed, budgetExhausted, atMs: clock.now() })
+  if (cycleFailures > 0 && cycleComplete) {
+    let named: string[] = []
+    for (const r of receipts) {
+      for (const f of r.failures.slice(0, 2)) {
+        named.push(`${r.id}:${f.path}${f.code != "" ? ` (${f.code})` : ""}`)
+      }
+    }
+    debugLog.logForDebugging(`[lifecycle] cycle completed with ${cycleFailures} failure(s) \u{2014} sentinel withheld (${named.join(" \u{b7} ")})`, "debug")
+  }
+  return pass
+}
