@@ -1,0 +1,9 @@
+function reloadAgentDefinitions(cwd: string, current: agentDefinition.AgentDefinitionsResult, invalidate: bool): agentDefinition.AgentDefinitionsResult uses files, shell, clock {
+  if (invalidate) {
+    loadAgentsDir.clearAgentDefinitionsCache()
+  }
+  const fresh = loadAgentsDir.getAgentDefinitionsWithOverrides(cwd, processState.getIsNonInteractiveSession())
+  const flagAgents = current.allAgents.filter(agent => agent.source == "flagSettings")
+  const allAgents = [...fresh.allAgents, ...flagAgents]
+  return { ...fresh, allAgents, activeAgents: loadAgentsDir.computeActiveAgents(allAgents) }
+}

@@ -1,3 +1,115 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "screen/agents/studio/AgentStudio" }
+function sessionTools(): string[] {
+  let names: string[] = []
+  for (const t of tools.all()) {
+    names.push(t.name)
+  }
+  return names
+}
+
+function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock {
+  const cwd = filesCwd.getCwd("")
+  const empty: agentDefinition.AgentDefinitionsResult = { activeAgents: [], allAgents: [], failedFiles: [] }
+  const studio = AgentStudio.start(cwd, useAgentsChange.reloadAgentDefinitions(cwd, empty, false), sessionTools(), chatting.selector, chatting.effort, crewmateDefaults.defaultCrewmateModel(), agentStore.listAgentTrash())
+  if (!chat.modal({ kind: "agents", agents: studio })) {
+    chat.note(processSlashCommand.unavailableCommandLine(command))
+  }
+  return "done"
+}
+
+function cloned(s: AgentStudio.State, agent: agentDefinition.AgentDefinition, name: string): AgentStudio.State uses files, shell, clock, random {
+  let raw = ""
+  const path = agent.filePath
+  if (path != null && studioData.isFileBacked(agent)) {
+    raw = files.read(path) catch (e: NotFound | Denied) {
+      return AgentStudio.failed(s, `Cannot read ${path}`)
+    }
+  } else if (agent.source == "extension") {
+    let fields: agentContracts.AgentSpecFields = { name: agent.agentType, description: agent.whenToUse }
+    const tools = agent.tools
+    if (tools != null) {
+      fields.tools = tools
+    }
+    const model = agent.model
+    if (model != null) {
+      fields.model = model
+    }
+    raw = agentCodec.serializeAgentMarkdown(fields, agentDefinition.getSystemPrompt(agent)) catch (e: agentContracts.AgentCodecPatchError) {
+      return AgentStudio.failed(s, e.message)
+    }
+  } else {
+    return { ...s, pending: { kind: "none" } }
+  }
+  const renamed = agentCodec.patchAgentDocument(agentCodec.decodeAgentDocument(raw), { set: [{ field: "name", value: { kind: "string", string: name } }], remove: [], body: null }) catch (e: agentContracts.AgentCodecPatchError) {
+    return AgentStudio.failed(s, e.message)
+  }
+  const receipt = agentStore.saveAgentDocument({ kind: "new", scope: "project", cwd: s.cwd, slug: name }, renamed) catch (e: agentStore.AgentStoreError) {
+    return AgentStudio.failed(s, e.message)
+  }
+  return AgentStudio.done(s, `Cloned ${agent.agentType} \u{2192} ${name} at ${receipt.path}`)
+}
+
+function acted(s: AgentStudio.State) : AgentStudio.State uses files, shell, screen, clock, random {
+  const action = s.pending
+  switch (action.kind) {
+    case "toggle": {
+      const was = action.agent.disabled ?? false
+      agentOverrides.setAgentDisabled("user", s.cwd, action.agent.agentType, !was) catch (e: agentOverrides.AgentOverridesError) {
+        return AgentStudio.failed(s, e.message)
+      }
+      if (action.done) {
+        return AgentStudio.done(s, `${was ? "Enabled" : "Disabled"} ${action.agent.agentType}`)
+      }
+      return { ...s, note: { text: `${was ? "enabled" : "disabled"} ${action.agent.agentType}`, kind: "ok" }, pending: { kind: "reload" } }
+    }
+    case "delete": {
+      const path = action.agent.filePath ?? ""
+      const entry = agentStore.deleteAgentToTrash({ filePath: path, revision: action.agent.revision ?? "" }, action.agent.agentType, action.agent.source) catch (e: agentStore.AgentStoreError) {
+        return { ...AgentStudio.failed(s, e.message), mode: { kind: "library" } }
+      }
+      return AgentStudio.done(s, `Deleted ${action.agent.agentType} \u{2192} recoverable in trash (U) as ${entry.id}`)
+    }
+    case "clone":
+      return cloned(s, action.agent, action.name)
+    case "restore": {
+      const restored = agentStore.restoreAgentFromTrash(action.id, "", false) catch (e: agentStore.AgentStoreError) {
+        return AgentStudio.failed(s, e.message)
+      }
+      return AgentStudio.done(s, `Restored ${action.agentType} \u{2192} ${restored.path}`)
+    }
+    case "override": {
+      const cleared = action.model == "inherit"
+      const patch: agentOverrides.AgentOverridePatch | null = cleared ? null : { model: action.model }
+      agentOverrides.setAgentOverride("user", s.cwd, action.agent.agentType, patch) catch (e: agentOverrides.AgentOverridesError) {
+        return AgentStudio.failed(s, e.message)
+      }
+      return AgentStudio.done(s, cleared ? `Cleared model override for ${action.agent.agentType}` : `Model override for ${action.agent.agentType}: ${action.model}`)
+    }
+    case "open": {
+      const result = promptEditor.editFileInEditor(action.path)
+      return result.error != "" ? AgentStudio.failed(s, result.error) : AgentStudio.done(s, action.done)
+    }
+    case "reload":
+      return { ...s, note: { text: `${glyphs.GLYPH.check} reloaded`, kind: "ok" }, pending: { kind: "reload" } }
+  }
+  return s
+}
+
+function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (order.startsWith("close:")) {
+    return processSlashCommand.said("agents", "", order.slice(6), false, chatting)
+  }
+  if (order.startsWith("closed:")) {
+    return processSlashCommand.closed("agents", "", order.slice(7), "system", false, chatting)
+  }
+  const studio = chat.agentsStudio()
+  if (studio == null) {
+    return "done"
+  }
+  const next = acted(studio)
+  if (next.pending.kind == "reload") {
+    chat.agentsSet(AgentStudio.reloaded(next, useAgentsChange.reloadAgentDefinitions(next.cwd, next.result, true), agentStore.listAgentTrash()))
+  } else {
+    chat.agentsSet(next)
+  }
+  return "done"
 }

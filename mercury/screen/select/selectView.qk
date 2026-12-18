@@ -30,3 +30,31 @@ function compactVertical(options: useSelectNavigation.Option[], nav: useSelectNa
   }
   return out
 }
+
+function ordinalPrefix(index1: int, reservedWidth: int): string {
+  return glyphs.padTo(index1 <= 9 ? `${index1}.` : "", reservedWidth)
+}
+
+function twoColumnList(options: useSelectNavigation.Option[], nav: useSelectNavigation.NavigationState, selectedValue: string, width: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const indexWidth = `${options.length}`.length + 2
+  let labelColumnWidth = 0
+  for (const option of options) {
+    labelColumnWidth = max(labelColumnWidth, 2 + indexWidth + wrap.width(option.label) + (option.value == selectedValue ? 2 : 0))
+  }
+  let rows: string[] = []
+  for (let i = nav.visibleFromIndex; i < min(nav.visibleToIndex, options.length); i += 1) {
+    const option = options[i]
+    const isFocused = nav.focused == i
+    const isSelected = option.value == selectedValue
+    const ink: int | null = option.disabled ? null : isSelected ? theme.success : isFocused ? theme.suggestion : null
+    const raw = `${ordinalPrefix(i + 1, indexWidth)}${option.label}${isSelected ? ` ${glyphs.GLYPH.check}` : ""}`
+    const label = `${isFocused ? "\u{276f}" : " "} ${raw}${glyphs.padTo("", max(0, labelColumnWidth - 2 - wrap.width(raw)))}`
+    const left = ink == null ? (option.disabled ? ThemedText.dimColor(label) : label) : color.paint(label, ink)
+    const room = max(1, width - wrap.width(label) - 2)
+    const described = option.description == "" ? " " : wrap.clip(option.description, room, "\u{2026}")
+    const right = ink == null ? ThemedText.dimColor(described) : color.paint(described, ink)
+    rows.push(`${left}  ${right}`)
+  }
+  return popupList.PopupListViewport(rows, width, nav.visibleFromIndex, options.length - nav.visibleToIndex)
+}

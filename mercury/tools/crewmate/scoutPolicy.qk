@@ -1,3 +1,5 @@
+const SCOUT_TOOLS_DESCRIPTION = "read-only \u{2014} Read, Glob, Grep, a read-only shell, the crew board, and every other tool only in the form that reads"
+
 const SCOUT_DENIED_TOOLS = [crewmate.CREWMATE_TOOL_NAME, resumeCrewmate.RESUME_CREWMATE_TOOL_NAME, "EnterWorktree", "ExitWorktree"]
 
 function scoutToolRefusal(toolName: string): string {

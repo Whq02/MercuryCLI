@@ -1,0 +1,99 @@
+const SCOPE_TABS = ["all", "project", "user", "built-in", "extension", "managed"]
+const STATUS_FILTERS = ["all", "issues", "disabled"]
+
+type StudioRow = { id: string, kind: "agent" | "invalid", agent: agentDefinition.AgentDefinition | null, invalid: agentDefinition.FailedFile | null, shadowed: bool }
+
+type Counts = { total: int, issues: int, disabled: int }
+
+type StudioEstate = { rows: StudioRow[], estate: Map<string, agentResolver.AgentEstateEntry>, counts: Counts }
+
+function scopeOf(agent: agentDefinition.AgentDefinition): string {
+  switch (agent.source) {
+    case "built-in":
+      return "built-in"
+    case "extension":
+      return "extension"
+    case "userSettings":
+      return "user"
+    case "policySettings":
+      return "managed"
+  }
+  return "project"
+}
+
+function isFileBacked(agent: agentDefinition.AgentDefinition): bool {
+  return agent.filePath != null && agent.revision != null
+}
+
+function isActive(result: agentDefinition.AgentDefinitionsResult, agent: agentDefinition.AgentDefinition): bool {
+  return result.activeAgents.some(active => agentResolver.sameAgent(active, agent))
+}
+
+function isIssue(row: StudioRow): bool {
+  return row.kind == "invalid" || row.shadowed
+}
+
+function isDisabled(row: StudioRow): bool {
+  const agent = row.agent
+  return agent != null && (agent.disabled ?? false)
+}
+
+function rank(row: StudioRow): int {
+  return row.kind == "invalid" ? 2 : row.shadowed ? 1 : 0
+}
+
+function nameOf(row: StudioRow): string {
+  const agent = row.agent
+  const invalid = row.invalid
+  return agent != null ? agent.agentType : invalid != null ? invalid.path : ""
+}
+
+function haystack(row: StudioRow, index: int): string {
+  const agent = row.agent
+  const invalid = row.invalid
+  if (agent == null) {
+    return `${index} ${invalid == null ? "" : invalid.path} invalid`
+  }
+  return `${index} ${agent.agentType} ${agent.whenToUse.slice(0, utf8.start(agent.whenToUse, 200))} ${agent.source} ${agent.model ?? ""}`
+}
+
+function inScope(row: StudioRow, tab: string): bool {
+  const agent = row.agent
+  return agent == null ? tab == "project" : scopeOf(agent) == tab
+}
+
+function buildStudioRows(result: agentDefinition.AgentDefinitionsResult, tab: string, filter: string, query: string): StudioEstate {
+  const estate = agentResolver.resolveAgentEstate(result)
+  let rows: StudioRow[] = []
+  for (const agent of result.allAgents) {
+    rows.push({ id: `${agent.agentType}:${agent.source}:${agent.filePath ?? "mem"}`, kind: "agent", agent, invalid: null, shadowed: !isActive(result, agent) && !(agent.disabled ?? false) })
+  }
+  for (const failed of result.failedFiles) {
+    rows.push({ id: `invalid:${failed.path}`, kind: "invalid", agent: null, invalid: failed, shadowed: false })
+  }
+  const counts: Counts = { total: rows.length, issues: rows.filter(row => isIssue(row)).length, disabled: rows.filter(row => isDisabled(row)).length }
+  if (tab != "all") {
+    rows = rows.filter(row => inScope(row, tab))
+  }
+  if (filter == "issues") {
+    rows = rows.filter(row => isIssue(row))
+  } else if (filter == "disabled") {
+    rows = rows.filter(row => isDisabled(row))
+  }
+  const trimmed = query.trim()
+  if (trimmed != "") {
+    let haystacks: string[] = []
+    for (let i = 0; i < rows.length; i += 1) {
+      haystacks.push(haystack(rows[i], i))
+    }
+    let ranked: StudioRow[] = []
+    for (const match of fuzzyMatch.fuzzySearch(haystacks, trimmed, 60)) {
+      const at = int(match.path.slice(0, match.path.indexOf(" "))) ?? -1
+      if (at >= 0 && at < rows.length) {
+        ranked.push(rows[at])
+      }
+    }
+    return { rows: ranked, estate, counts }
+  }
+  return { rows: rows.sorted((a, b) => rank(a) != rank(b) ? rank(a) - rank(b) : nameOf(a).toLowerCase() < nameOf(b).toLowerCase() ? -1 : nameOf(a).toLowerCase() > nameOf(b).toLowerCase() ? 1 : 0), estate, counts }
+}

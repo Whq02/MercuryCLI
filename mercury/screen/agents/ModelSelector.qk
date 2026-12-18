@@ -1,0 +1,80 @@
+const CUSTOM_DESCRIPTION = "Current model (custom id)"
+const VISIBLE = 5
+
+type Picked = { kind: "move" | "cancel" | "notice" | "chosen", focus: int, text: string }
+
+function initialOf(initialModel: string | null): string {
+  return initialModel == null ? "inherit" : engineModel.parseUserSpecifiedModel(initialModel)
+}
+
+function optionOf(row: agentModelPicker.AgentModelPickerRow): useSelectNavigation.Option {
+  const detail = row.unavailable ?? row.description
+  return { value: row.value, label: row.kind == "connect" ? `${row.label} \u{2026}` : row.label, description: detail == "" ? row.group : `${row.group} \u{b7} ${detail}`, disabled: false }
+}
+
+function optionsOf(initial: string, rows: agentModelPicker.AgentModelPickerRow[]): useSelectNavigation.Option[] {
+  const catalogue = rows.map(row => optionOf(row))
+  return rows.some(row => row.value == initial) ? catalogue : [{ value: initial, label: initial, description: CUSTOM_DESCRIPTION, disabled: false }, ...catalogue]
+}
+
+function initialFocus(initialModel: string | null): int {
+  const initial = initialOf(initialModel)
+  const options = optionsOf(initial, agentModelPicker.getAgentModelPickerRows())
+  for (let i = 0; i < options.length; i += 1) {
+    if (options[i].value == initial) {
+      return i
+    }
+  }
+  return 0
+}
+
+function choose(value: string, rows: agentModelPicker.AgentModelPickerRow[], focus: int): Picked {
+  for (const row of rows) {
+    if (row.value == value) {
+      const outcome = agentModelPicker.agentModelPickOutcome(row)
+      if (outcome.kind == "needs-sign-in") {
+        return { kind: "notice", focus, text: `${outcome.hint} \u{2014} /logins opens the sign-in catalogue` }
+      }
+      return { kind: "chosen", focus, text: row.value }
+    }
+  }
+  return { kind: "chosen", focus, text: value }
+}
+
+function press(initialModel: string | null, focus: int, key: keys.Key): Picked {
+  const rows = agentModelPicker.getAgentModelPickerRows()
+  const options = optionsOf(initialOf(initialModel), rows)
+  if (key.name == "escape") {
+    return { kind: "cancel", focus, text: "" }
+  }
+  if (key.name == "enter" && focus >= 0 && focus < options.length) {
+    return choose(options[focus].value, rows, focus)
+  }
+  if (key.name == "text" && !key.ctrl && key.text.length == 1 && key.text >= "1" && key.text <= "9") {
+    const at = (int(key.text) ?? 0) - 1
+    return at < options.length ? choose(options[at].value, rows, at) : { kind: "move", focus, text: "" }
+  }
+  const nav = useSelectNavigation.createNavigationState(options, VISIBLE, focus)
+  let next = nav
+  switch (key.name) {
+    case "up":
+      next = useSelectNavigation.focusPreviousOption(nav, options, VISIBLE)
+    case "down":
+      next = useSelectNavigation.focusNextOption(nav, options, VISIBLE)
+    case "pageup":
+      next = useSelectNavigation.focusPreviousPage(nav, options, VISIBLE)
+    case "pagedown":
+      next = useSelectNavigation.focusNextPage(nav, options, VISIBLE)
+  }
+  return { kind: "move", focus: next.focused, text: "" }
+}
+
+function ModelSelector(initialModel: string | null, focus: int, notice: string, width: int): string[] {
+  const initial = initialOf(initialModel)
+  const options = optionsOf(initial, agentModelPicker.getAgentModelPickerRows())
+  let out = [ThemedText.dimColor(wrap.clip("The model this agent runs on when it is launched \u{2014} the full catalogue; rows without a credential name their sign-in.", width, "\u{2026}")), ""]
+  if (notice != "") {
+    out.push(color.paint(wrap.clip(notice, width, "\u{2026}"), mercuryPalette.AMBER), "")
+  }
+  return out.concat(selectView.twoColumnList(options, useSelectNavigation.createNavigationState(options, VISIBLE, focus), initial, width))
+}

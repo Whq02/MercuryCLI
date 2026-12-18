@@ -1,0 +1,450 @@
+const ORDER = "agents:"
+const MAX_ROWS = 12
+const TRASH_ROWS = 10
+
+type Note = { text: string, kind: "ok" | "fail" | "warn" | "pending" }
+
+type Mode = { kind: "library" } | { kind: "inspect", row: studioData.StudioRow } | { kind: "delete-confirm", agent: agentDefinition.AgentDefinition } | { kind: "trash" } | { kind: "clone", agent: agentDefinition.AgentDefinition, buffer: string } | { kind: "testdrive", agent: agentDefinition.AgentDefinition, buffer: string } | { kind: "override-model", agent: agentDefinition.AgentDefinition, focus: int, notice: string }
+
+type Action = { kind: "none" } | { kind: "toggle", agent: agentDefinition.AgentDefinition, done: bool } | { kind: "delete", agent: agentDefinition.AgentDefinition } | { kind: "clone", agent: agentDefinition.AgentDefinition, name: string } | { kind: "restore", id: string, agentType: string } | { kind: "override", agent: agentDefinition.AgentDefinition, model: string } | { kind: "open", path: string, done: string } | { kind: "reload" }
+
+type State = {
+  cwd: string,
+  result: agentDefinition.AgentDefinitionsResult,
+  tools: string[],
+  parentModel: string,
+  sessionEffort: string,
+  defaultModel: string | null,
+  trash: agentStore.AgentTrashEntry[],
+  mode: Mode,
+  query: string,
+  tab: string,
+  filter: string,
+  sel: int,
+  selKey: string,
+  changes: string[],
+  note: Note | null,
+  trashSel: int,
+  pending: Action
+}
+
+type Pressed = { state: State | null, order: string, stage: string }
+
+function start(cwd: string, result: agentDefinition.AgentDefinitionsResult, tools: string[], parentModel: string, sessionEffort: string, defaultModel: string | null, trash: agentStore.AgentTrashEntry[]): State {
+  return { cwd, result, tools, parentModel, sessionEffort, defaultModel, trash, mode: { kind: "library" }, query: "", tab: "all", filter: "all", sel: 0, selKey: "", changes: [], note: null, trashSel: 0, pending: { kind: "none" } }
+}
+
+function rowsOf(s: State): studioData.StudioEstate {
+  return studioData.buildStudioRows(s.result, s.tab, s.filter, s.query)
+}
+
+function selectedIndex(s: State, rows: studioData.StudioRow[]): int {
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].id == s.selKey) {
+      return i
+    }
+  }
+  return max(0, min(s.sel, rows.length - 1))
+}
+
+function selected(s: State): studioData.StudioRow | null {
+  const rows = rowsOf(s).rows
+  return rows.length == 0 ? null : rows[selectedIndex(s, rows)]
+}
+
+function reloaded(s: State, result: agentDefinition.AgentDefinitionsResult, trash: agentStore.AgentTrashEntry[]): State {
+  return { ...s, result, trash, pending: { kind: "none" } }
+}
+
+function done(s: State, message: string): State {
+  return { ...s, changes: [...s.changes, message], mode: { kind: "library" }, pending: { kind: "reload" } }
+}
+
+function failed(s: State, text: string): State {
+  return { ...s, note: { text, kind: "fail" }, pending: { kind: "none" } }
+}
+
+function backToInspect(agent: agentDefinition.AgentDefinition): Mode {
+  return { kind: "inspect", row: { id: "back", kind: "agent", agent, invalid: null, shadowed: false } }
+}
+
+function closeOrder(s: State): string {
+  return s.changes.length > 0 ? `${ORDER}close:Agent changes:\n${s.changes.join("\n")}` : `${ORDER}closed:Agent Studio closed`
+}
+
+function act(s: State, action: Action): Pressed {
+  return { state: { ...s, pending: action }, order: `${ORDER}do`, stage: "" }
+}
+
+function stay(s: State): Pressed {
+  return { state: s, order: "", stage: "" }
+}
+
+function typedChar(key: keys.Key): string {
+  return key.name == "text" && !key.ctrl && !key.alt && key.text.length == 1 ? key.text : ""
+}
+
+function moved(s: State, key: keys.Key, total: int): State | null {
+  const at = selectedIndex(s, rowsOf(s).rows)
+  let next = -1
+  switch (key.name) {
+    case "up":
+      next = max(0, at - 1)
+    case "down":
+      next = min(max(0, total - 1), at + 1)
+    case "pageup":
+      next = max(0, at - MAX_ROWS)
+    case "pagedown":
+      next = min(max(0, total - 1), at + MAX_ROWS)
+    case "home":
+      next = 0
+    case "end":
+      next = max(0, total - 1)
+  }
+  if (next < 0) {
+    return null
+  }
+  const rows = rowsOf(s).rows
+  return { ...s, sel: next, selKey: next < rows.length ? rows[next].id : "", note: null }
+}
+
+function libraryPress(s: State, key: keys.Key): Pressed {
+  const rows = rowsOf(s).rows
+  const row = rows.length == 0 ? null : rows[selectedIndex(s, rows)]
+  if (key.name == "escape" || key.name == "left") {
+    if (s.query != "") {
+      return stay({ ...s, query: "" })
+    }
+    return { state: null, order: closeOrder(s), stage: "" }
+  }
+  const step = moved(s, key, rows.length)
+  if (step != null) {
+    return stay(step)
+  }
+  if (key.name == "enter") {
+    return row == null ? stay(s) : stay({ ...s, mode: { kind: "inspect", row } })
+  }
+  if (key.name == "tab") {
+    if (key.shift) {
+      return stay({ ...s, filter: studioData.STATUS_FILTERS[(studioData.STATUS_FILTERS.indexOf(s.filter) + 1) % studioData.STATUS_FILTERS.length] })
+    }
+    return stay({ ...s, tab: studioData.SCOPE_TABS[(studioData.SCOPE_TABS.indexOf(s.tab) + 1) % studioData.SCOPE_TABS.length] })
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    return s.query == "" ? stay(s) : stay({ ...s, query: s.query.slice(0, s.query.length - 1) })
+  }
+  const ch = typedChar(key)
+  const agent = row == null ? null : row.agent
+  if (ch == " ") {
+    if (agent == null || agent.source == "built-in") {
+      return stay(s)
+    }
+    return act(s, { kind: "toggle", agent, done: false })
+  }
+  if (ch == "R") {
+    return act({ ...s, note: { text: "reloading definitions from disk \u{2026}", kind: "pending" } }, { kind: "reload" })
+  }
+  if (ch == "U") {
+    return stay({ ...s, mode: { kind: "trash" }, trashSel: 0 })
+  }
+  if (ch != "" && ch >= " " && ch == ch.toLowerCase()) {
+    return stay({ ...s, query: s.query + ch })
+  }
+  return stay(s)
+}
+
+function inspectPress(s: State, row: studioData.StudioRow, key: keys.Key): Pressed {
+  if (key.name == "escape" || key.name == "left") {
+    return stay({ ...s, mode: { kind: "library" } })
+  }
+  const ch = typedChar(key)
+  const invalid = row.invalid
+  if (row.kind == "invalid") {
+    if (ch == "o" && invalid != null) {
+      return act(s, { kind: "open", path: invalid.path, done: `Edited invalid file ${invalid.path} in editor` })
+    }
+    return stay(s)
+  }
+  const agent = row.agent
+  if (agent == null) {
+    return stay(s)
+  }
+  const path = agent.filePath ?? ""
+  switch (ch) {
+    case "d":
+      return studioData.isFileBacked(agent) ? stay({ ...s, mode: { kind: "delete-confirm", agent } }) : stay(s)
+    case "c":
+      return studioData.isFileBacked(agent) || agent.source == "extension" ? stay({ ...s, mode: { kind: "clone", agent, buffer: `${agent.agentType}-copy` } }) : stay(s)
+    case "t":
+      return stay({ ...s, mode: { kind: "testdrive", agent, buffer: "" } })
+    case "o":
+      return studioData.isFileBacked(agent) ? act(s, { kind: "open", path, done: `Opened ${agent.agentType} in editor \u{2014} changes hot-reload` }) : stay(s)
+    case "x":
+      return agent.source == "built-in" ? stay(s) : act(s, { kind: "toggle", agent, done: true })
+    case "m":
+      return stay({ ...s, mode: { kind: "override-model", agent, focus: ModelSelector.initialFocus(agent.operatorOverride?.model ?? null), notice: "" } })
+  }
+  return stay(s)
+}
+
+function typed(buffer: string, key: keys.Key): string {
+  if (key.name == "backspace") {
+    return buffer.slice(0, utf8.previous(buffer, buffer.length))
+  }
+  if (key.name == "paste" || (key.name == "text" && !key.ctrl && !key.alt)) {
+    return buffer + key.text
+  }
+  return buffer
+}
+
+function testDriveInput(s: State, agent: agentDefinition.AgentDefinition, prompt: string): string {
+  const eff = agentResolver.resolveEffectiveAgentRuntime(agent, { parentModel: s.parentModel, sessionEffort: s.sessionEffort, tools: s.tools, defaultModel: s.defaultModel })
+  return `Test-drive the agent "${agent.agentType}" (definition revision ${agent.revision ?? "in-memory"}; effective model ${eff.model}, effort ${eff.effort.label}): spawn it with the Crewmate tool (crewmate_type: "${agent.agentType}", isolation: "worktree" so it works in a disposable copy) on this prompt, then report its result and whether it matched the definition's intent:\n\n${prompt}`
+}
+
+function press(s: State, key: keys.Key): Pressed {
+  const mode = s.mode
+  switch (mode.kind) {
+    case "library":
+      return libraryPress(s, key)
+    case "inspect":
+      return inspectPress(s, mode.row, key)
+    case "delete-confirm": {
+      const ch = typedChar(key)
+      if (ch == "y" || key.name == "enter") {
+        return studioData.isFileBacked(mode.agent) ? act(s, { kind: "delete", agent: mode.agent }) : stay(s)
+      }
+      if (ch == "n" || key.name == "escape") {
+        return stay({ ...s, mode: backToInspect(mode.agent) })
+      }
+      return stay(s)
+    }
+    case "trash": {
+      if (key.name == "escape" || key.name == "left") {
+        return stay({ ...s, mode: { kind: "library" } })
+      }
+      const motion = popupList.usePopupListNavigation(key, s.trashSel, s.trash.length, TRASH_ROWS, false)
+      if (motion != null) {
+        return stay({ ...s, trashSel: motion })
+      }
+      if ((key.name == "enter" || typedChar(key) == "u") && s.trash.length > 0) {
+        const entry = s.trash[min(s.trashSel, s.trash.length - 1)]
+        return act(s, { kind: "restore", id: entry.id, agentType: entry.agentType })
+      }
+      return stay(s)
+    }
+    case "clone": {
+      if (key.name == "escape") {
+        return stay({ ...s, mode: { kind: "library" } })
+      }
+      if (key.name == "enter") {
+        return act(s, { kind: "clone", agent: mode.agent, name: mode.buffer.trim() })
+      }
+      return stay({ ...s, mode: { ...mode, buffer: typed(mode.buffer, key) } })
+    }
+    case "testdrive": {
+      if (key.name == "escape") {
+        return stay({ ...s, mode: { kind: "library" } })
+      }
+      if (key.name == "enter") {
+        const prompt = mode.buffer.trim()
+        return prompt == "" ? stay(s) : { state: null, order: "", stage: testDriveInput(s, mode.agent, prompt) }
+      }
+      return stay({ ...s, mode: { ...mode, buffer: typed(mode.buffer, key) } })
+    }
+    case "override-model": {
+      const picked = ModelSelector.press(mode.agent.operatorOverride?.model ?? null, mode.focus, key)
+      if (picked.kind == "cancel") {
+        return stay({ ...s, mode: backToInspect(mode.agent) })
+      }
+      if (picked.kind == "notice") {
+        return stay({ ...s, mode: { ...mode, notice: picked.text } })
+      }
+      if (picked.kind == "chosen") {
+        return act(s, { kind: "override", agent: mode.agent, model: picked.text })
+      }
+      return stay({ ...s, mode: { ...mode, focus: picked.focus } })
+    }
+  }
+  return stay(s)
+}
+
+function sourceShort(source: string): string {
+  switch (source) {
+    case "built-in":
+      return "built-in"
+    case "extension":
+      return "extension"
+    case "userSettings":
+      return "user"
+    case "projectSettings":
+      return "project"
+    case "localSettings":
+      return "local"
+    case "policySettings":
+      return "managed"
+  }
+  return "cli"
+}
+
+function fit(text: string, width: int): string {
+  return glyphs.truncateToWidth(text, width)
+}
+
+function libraryRow(row: studioData.StudioRow, active: bool, accent: int): string {
+  const marker = color.paint(active ? "\u{25b8} " : "  ", active ? accent : mercuryPalette.FAINT)
+  const invalid = row.invalid
+  if (invalid != null) {
+    const tail = invalid.path.split("\\").join("/").split("/").slice(-2).join("/")
+    return marker + color.paint("\u{25b2} ", mercuryPalette.CRIMSON) + color.paint(fit(`invalid: ${tail} \u{2014} ${invalid.error}`, 70), mercuryPalette.SECOND)
+  }
+  const agent = row.agent
+  if (agent == null) {
+    return marker
+  }
+  const disabled = agent.disabled ?? false
+  const glyph = disabled ? "\u{25cb}" : row.shadowed ? "\u{25cc}" : "\u{25cf}"
+  const glyphColor = disabled ? mercuryPalette.FAINT : row.shadowed ? mercuryPalette.AMBER : mercuryPalette.TEAL
+  const overridden = agent.operatorOverride != null
+  return marker + color.paint(`${glyph} `, glyphColor) + color.paint(glyphs.padTo(agent.agentType, 24), disabled ? mercuryPalette.FAINT : mercuryPalette.IVORY) + color.paint(glyphs.padTo(sourceShort(agent.source), 9), mercuryPalette.FAINT) + color.paint(fit(`${agent.model ?? "inherit"}${overridden ? " (override)" : ""}${row.shadowed ? " \u{b7} shadowed" : ""}`, 30), overridden ? mercuryPalette.AMBER : mercuryPalette.SECOND)
+}
+
+function LibraryPane(s: State, width: int, tok: mercuryTokens.Tokens): string[] {
+  const accent = sessionAccentState.getSessionAccent().accent
+  let out = ["", color.paint("search: ", mercuryPalette.FAINT) + color.paint(s.query != "" ? s.query : "(type to filter)", s.query != "" ? mercuryPalette.IVORY : mercuryPalette.FAINT) + color.paint("\u{2581}", accent) + color.paint("   scope ", mercuryPalette.FAINT) + color.paint(s.tab, mercuryPalette.SECOND) + color.paint(" \u{b7} filter ", mercuryPalette.FAINT) + color.paint(s.filter, s.filter == "all" ? mercuryPalette.FAINT : mercuryPalette.AMBER)]
+  const rows = rowsOf(s).rows
+  if (rows.length == 0) {
+    out.push("")
+    return out.concat(widgetsComponents.EmptyStateWith("\u{25cb}", s.query != "" ? "nothing matches" : "no agents in this view", s.query != "" ? "different words, or esc clears" : "N creates one \u{b7} tab widens the scope", "idle", tok))
+  }
+  const at = selectedIndex(s, rows)
+  const win = paneWindow.paneWindow(rows.length, at, MAX_ROWS)
+  out.push("", widgetsComponents.SectionHeader("Agents", rows.length, width, tok))
+  if (win.above > 0) {
+    out.push(color.paint(`  +${win.above} above`, mercuryPalette.FAINT))
+  }
+  for (let i = win.start; i < win.end; i += 1) {
+    out.push(libraryRow(rows[i], i == at, accent))
+  }
+  if (win.below > 0) {
+    out.push(color.paint(`  +${win.below} more below`, mercuryPalette.FAINT))
+  }
+  return out
+}
+
+function line(key: string, value: string, tone: int): string {
+  return color.paint(glyphs.padTo(key, 13), mercuryPalette.FAINT) + color.paint(fit(value, 62), tone)
+}
+
+function StateBadge(tok: mercuryTokens.Tokens, state: cockpitTypes.SnapshotState, label: string): string {
+  const look = widgetsTheme.stateStyleOf(tok, state)
+  return color.paint(look.glyph, look.color) + color.paint(` ${label}`, look.color)
+}
+
+function pathLine(agent: agentDefinition.AgentDefinition): string {
+  const path = agent.filePath
+  if (path != null) {
+    return path
+  }
+  if (agent.source == "built-in") {
+    return "built-in (no file)"
+  }
+  return agent.source == "extension" ? `extension: ${agent.extensionName ?? "?"}` : "in-memory (--agent-defs flag)"
+}
+
+function toolsLine(tools: crewmateLifecycle.ResolvedAgentTools): string {
+  if (tools.readOnly) {
+    return scoutPolicy.SCOUT_TOOLS_DESCRIPTION
+  }
+  if (tools.hasWildcard) {
+    return "all session tools"
+  }
+  return `${tools.validTools.length} of the session catalog${tools.invalidTools.length > 0 ? ` \u{b7} unknown: ${tools.invalidTools.join(", ")}` : ""}`
+}
+
+function InspectorPane(s: State, row: studioData.StudioRow, tok: mercuryTokens.Tokens): string[] {
+  const invalid = row.invalid
+  if (invalid != null) {
+    return ["", StateBadge(tok, "gated", "invalid definition"), color.paint(invalid.path, mercuryPalette.IVORY), color.paint(invalid.error, mercuryPalette.CRIMSON), color.paint("the file stays visible until it parses \u{2014} o opens it in your editor", mercuryPalette.FAINT)]
+  }
+  const agent = row.agent
+  if (agent == null) {
+    return []
+  }
+  const eff = agentResolver.resolveEffectiveAgentRuntime(agent, { parentModel: s.parentModel, sessionEffort: s.sessionEffort, tools: s.tools, defaultModel: s.defaultModel })
+  const disabled = agent.disabled ?? false
+  let out = ["", StateBadge(tok, disabled ? "gated" : "live", `${agent.agentType}${disabled ? " (disabled)" : ""}`), line("path", pathLine(agent), mercuryPalette.IVORY)]
+  const revision = agent.revision
+  if (revision != null) {
+    out.push(line("revision", revision, mercuryPalette.IVORY))
+  }
+  out.push(line("scope", agentsUtils.getAgentSourceDisplayName(agent.source), mercuryPalette.IVORY))
+  out.push(line("description", agent.whenToUse.split("\n").join(" "), mercuryPalette.IVORY))
+  const override = agent.operatorOverride
+  const overrideModel = override == null ? null : override.model ?? null
+  out.push(line("model", `${eff.modelIntent} \u{2192} ${eff.model}${override != null && overrideModel != null ? ` \u{b7} override(${override.from})` : ""}`, mercuryPalette.TEAL))
+  const availability = agentModelPicker.agentModelAvailabilityNote(overrideModel ?? agent.model ?? null)
+  if (availability != null) {
+    out.push(line("availability", `${availability} \u{2014} /logins signs in`, mercuryPalette.AMBER))
+  }
+  const intent = eff.effortIntent
+  out.push(line("effort", `${intent != null ? `${intent} \u{2192} ` : "session \u{2192} "}${eff.effort.label}${eff.effort.adjustedFrom != "" ? ` (requested ${eff.effort.adjustedFrom})` : ""}`, mercuryPalette.TEAL))
+  const tools = eff.tools
+  if (tools != null) {
+    out.push(line("tools", toolsLine(tools), tools.invalidTools.length > 0 ? mercuryPalette.AMBER : mercuryPalette.IVORY))
+  }
+  const skills = agent.skills ?? []
+  if (skills.length > 0) {
+    out.push(line("skills", skills.join(", "), mercuryPalette.IVORY))
+  }
+  const memory = agent.memory ?? ""
+  if (memory != "") {
+    out.push(line("memory", memory, mercuryPalette.IVORY))
+  }
+  const servers = agent.mcpServers
+  if (servers != null) {
+    out.push(line("mcp", `${servers.length} server ref(s)`, mercuryPalette.IVORY))
+  }
+  const entry = rowsOf(s).estate.get(agent.agentType) ?? null
+  if (entry != null && entry.candidates.length > 1) {
+    out.push("", color.paint("shadow chain:", mercuryPalette.FAINT))
+    for (const candidate of entry.candidates) {
+      const where = candidate.agent.filePath
+      out.push(color.paint(fit(`  ${candidate.winner ? "\u{25cf} wins" : `\u{25cc} ${candidate.shadowReason != "" ? candidate.shadowReason : "shadowed"}`} \u{2014} ${agentsUtils.getAgentSourceDisplayName(candidate.agent.source)}${where != null ? ` \u{b7} ${where}` : ""}`, 76), candidate.winner ? mercuryPalette.TEAL : mercuryPalette.FAINT))
+    }
+  }
+  return out
+}
+
+function TextInput(value: string, placeholder: string, columns: int): string {
+  if (value == "") {
+    if (placeholder == "") {
+      return style.paint(" ", { ...style.plain(), inverse: true })
+    }
+    return style.paint(placeholder.slice(0, utf8.next(placeholder, 0)), { ...style.plain(), inverse: true }) + ThemedText.dimColor(fit(placeholder.slice(utf8.next(placeholder, 0)), max(0, columns - 1)))
+  }
+  const shown = wrap.width(value) >= columns ? value.slice(utf8.start(value, value.length - columns + 1)) : value
+  return shown + style.paint(" ", { ...style.plain(), inverse: true })
+}
+
+function TestDrivePane(s: State, agent: agentDefinition.AgentDefinition, buffer: string, width: int, tok: mercuryTokens.Tokens): string[] {
+  const eff = agentResolver.resolveEffectiveAgentRuntime(agent, { parentModel: s.parentModel, sessionEffort: s.sessionEffort, tools: s.tools, defaultModel: s.defaultModel })
+  const tools = eff.tools
+  const toolWords = tools == null ? "0 tools" : tools.readOnly ? "read-only tools" : tools.hasWildcard ? "all tools" : `${tools.validTools.length} tools`
+  return ["", widgetsComponents.SectionHeader(`Test drive ${agent.agentType}`, -1, width, tok), color.paint(fit(`will run: model ${eff.model} \u{b7} effort ${eff.effort.label} \u{b7} ${toolWords} \u{b7} revision ${agent.revision ?? "in-memory"} \u{b7} disposable worktree`, 78), mercuryPalette.FAINT), color.paint("small prompt for the drive (lands in the composer for your review \u{2014} never auto-runs):", mercuryPalette.FAINT), TextInput(buffer, "e.g. summarize what this repository does", 78), color.paint("\u{21b5} stage in composer \u{b7} esc cancel", mercuryPalette.FAINT)]
+}
+
+function TrashView(s: State, width: int, tok: mercuryTokens.Tokens): string[] {
+  const entries = s.trash
+  if (entries.length == 0) {
+    return [""].concat(widgetsComponents.EmptyStateWith("\u{25cb}", "trash is empty", "deleted agents land here, restorable", "idle", tok))
+  }
+  const sel = min(s.trashSel, entries.length - 1)
+  const win = popupList.popupListWindow(entries.length, sel, TRASH_ROWS)
+  let body: string[] = []
+  for (let i = win.start; i < win.end; i += 1) {
+    const e = entries[i]
+    body.push(color.paint(i == sel ? "\u{25b8} " : "  ", i == sel ? mercuryPalette.TEAL : mercuryPalette.FAINT) + color.paint(glyphs.padTo(e.agentType, 24), mercuryPalette.IVORY) + color.paint(fit(`${e.deletedAt.slice(0, 16)} \u{b7} was ${e.originalPath}`, 48), mercuryPalette.FAINT))
+  }
+  return ["", widgetsComponents.SectionHeader("Deleted agents (restorable)", entries.length, width, tok)].concat(popupList.PopupListViewport(body, width, win.above, win.below))
+}

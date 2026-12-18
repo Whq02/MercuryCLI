@@ -1,4 +1,4 @@
-type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State }
+type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -18,6 +18,8 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
       return picker.pane(modal.palette, columns, slotRows, facts.compact)
     case "sessions":
       return SessionManagerView.SessionManagerView(modal.sessions, columns, slotRows, facts.compact, facts.now, facts.reducedMotion)
+    case "agents":
+      return agentStudioParts.AgentStudioView(modal.agents, columns, slotRows, facts.compact)
   }
 }
 
@@ -36,6 +38,11 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
       const kept = managed.state
       const view: Modal | null = kept == null ? null : { kind: "sessions", sessions: kept }
       return managed.run != "" ? { modal: view, act: "run", text: managed.run } : { modal: view, act: managed.order == "" ? "none" : "order", text: managed.order == "" ? "" : `${sessionsCommand.ORDER}${managed.order}` }
+    case "agents":
+      const studio = AgentStudio.press(modal.agents, key)
+      const still = studio.state
+      const shown: Modal | null = still == null ? null : { kind: "agents", agents: still }
+      return studio.stage != "" ? { modal: shown, act: "stage", text: studio.stage } : { modal: shown, act: studio.order == "" ? "none" : "order", text: studio.order }
   }
 }
 
@@ -47,5 +54,7 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
       return modal
     case "sessions":
       return { kind: "sessions", sessions: SessionManagerView.clicked(modal.sessions, index) }
+    case "agents":
+      return modal
   }
 }

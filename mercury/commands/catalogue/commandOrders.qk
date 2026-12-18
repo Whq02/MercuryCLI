@@ -9,6 +9,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order == exitCommand.ASK) return exitCommand.call()
   if (order.startsWith(rewindCommand.ORDER)) return rewindCommand.obey(order.slice(rewindCommand.ORDER.length), chatting)
   if (order.startsWith(sessionsCommand.ORDER)) return sessionsCommand.obey(order.slice(sessionsCommand.ORDER.length))
+  if (order.startsWith(AgentStudio.ORDER)) return agentsCommand.obey(order.slice(AgentStudio.ORDER.length), chatting)
   if (order.startsWith(healthCommand.ORDER)) return healthCommand.obey(order.slice(healthCommand.ORDER.length))
   if (order.startsWith(BackgroundTasksDialog.ORDER)) return runsCommand.obey(order.slice(BackgroundTasksDialog.ORDER.length))
   if (order.startsWith(DiffDialog.ORDER)) return diffCommand.obey(order.slice(DiffDialog.ORDER.length))

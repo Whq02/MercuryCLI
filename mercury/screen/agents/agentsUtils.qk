@@ -1,0 +1,11 @@
+function getAgentSourceDisplayName(source: string): string {
+  switch (source) {
+    case "all":
+      return "All agents"
+    case "built-in":
+      return "Built-in agents"
+    case "extension":
+      return "Extension agents"
+  }
+  return settingSources.getSettingSourceDisplayNameCapitalized(source)
+}

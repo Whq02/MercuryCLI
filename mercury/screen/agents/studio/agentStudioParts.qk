@@ -1,0 +1,98 @@
+function inspectFooter(agent: agentDefinition.AgentDefinition): string {
+  let verbs: string[] = []
+  const fileBacked = studioData.isFileBacked(agent)
+  if (fileBacked) {
+    verbs.push("e edit", "d delete")
+  }
+  if (fileBacked || agent.source == "extension") {
+    verbs.push("c clone")
+  }
+  verbs.push("t test drive")
+  if (agent.source != "built-in") {
+    verbs.push("x toggle")
+  }
+  verbs.push("m model override")
+  if (fileBacked) {
+    verbs.push("o editor")
+  }
+  verbs.push("esc back")
+  return verbs.join(" \u{b7} ")
+}
+
+function footerOf(s: AgentStudio.State): string {
+  const mode = s.mode
+  switch (mode.kind) {
+    case "inspect": {
+      const agent = mode.row.agent
+      return mode.row.kind == "invalid" ? "o open in editor \u{b7} esc back" : agent != null ? inspectFooter(agent) : "esc back"
+    }
+    case "trash":
+      return "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5}/u restore \u{b7} esc back"
+    case "delete-confirm":
+      return "y / \u{21b5} delete (recoverable) \u{b7} n / esc cancel"
+    case "clone":
+      return "\u{21b5} clone under the new identifier \u{b7} esc back"
+    case "testdrive":
+      return "\u{21b5} stage in composer \u{b7} esc cancel"
+  }
+  if (s.query != "") {
+    return "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} inspect \u{b7} esc clear search"
+  }
+  const row = AgentStudio.selected(s)
+  const agent = row == null ? null : row.agent
+  const space = agent != null && agent.source != "built-in" ? "Space toggle \u{b7} " : ""
+  return `type to search \u{b7} \u{2191}\u{2193} \u{b7} pgup/pgdn page \u{b7} \u{21b5} inspect \u{b7} ${space}N new \u{b7} U trash \u{b7} R reload \u{b7} tab scope \u{b7} shift+tab filter \u{b7} esc close`
+}
+
+function noteLine(note: AgentStudio.Note): string {
+  const ink = note.kind == "ok" ? mercuryPalette.TEAL : note.kind == "fail" ? mercuryPalette.CRIMSON : note.kind == "warn" ? mercuryPalette.AMBER : mercuryPalette.FAINT
+  return color.paint(glyphs.truncateToWidth(note.text, 76), ink)
+}
+
+function studioLibraryView(s: AgentStudio.State, columns: int, slotRows: int, isCompact: bool): string[] {
+  const tok = useMercuryTokens.tokens()
+  const width = isCompact ? max(1, columns) : max(1, columns - 4)
+  const mode = s.mode
+  let body: string[] = []
+  switch (mode.kind) {
+    case "delete-confirm":
+      body = ["", widgetsComponents.SectionHeader("Delete agent", -1, width, tok), color.paint(`delete ${mode.agent.agentType}? `, mercuryPalette.IVORY) + color.paint("moves the file to the recovery area (press U to restore)", mercuryPalette.FAINT), color.paint(glyphs.truncateToWidth(`  ${mode.agent.filePath ?? ""}`, 76), mercuryPalette.FAINT)]
+    case "trash":
+      body = AgentStudio.TrashView(s, width, tok)
+    case "clone":
+      body = ["", widgetsComponents.SectionHeader(`Clone ${mode.agent.agentType}`, -1, width, tok), color.paint("new identifier (a lossless copy lands in the project scope):", mercuryPalette.FAINT), AgentStudio.TextInput(mode.buffer, "", 50)]
+    case "testdrive":
+      body = AgentStudio.TestDrivePane(s, mode.agent, mode.buffer, width, tok)
+    case "inspect":
+      body = AgentStudio.InspectorPane(s, mode.row, tok)
+    case "library":
+      body = AgentStudio.LibraryPane(s, width, tok)
+  }
+  const note = s.note
+  if (note != null) {
+    body.push("", noteLine(note))
+  }
+  const center: widgetsComponents.Center = { view: "agents", subtitle: "agent studio", footer: footerOf(s), footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  return widgetsComponents.CommandCenter(center, body.map(row => wrap.clip(row, width, "\u{2026}")), columns, slotRows, isCompact, tok)
+}
+
+function modelOverrideView(s: AgentStudio.State, agent: agentDefinition.AgentDefinition, focus: int, notice: string, columns: int, slotRows: int, isCompact: bool): string[] {
+  const tok = useMercuryTokens.tokens()
+  const width = isCompact ? max(1, columns) : max(1, columns - 4)
+  const override = agent.operatorOverride
+  let body = ["", widgetsComponents.SectionHeader(`Model override for ${agent.agentType}`, -1, width, tok)].concat(ModelSelector.ModelSelector(override == null ? null : override.model ?? null, focus, notice, width))
+  const note = s.note
+  if (note != null) {
+    body.push("", noteLine(note))
+  }
+  const center: widgetsComponents.Center = { view: "agents", subtitle: "agent studio \u{b7} model override", footer: "", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  return widgetsComponents.CommandCenter(center, body.map(row => wrap.clip(row, width, "\u{2026}")), columns, slotRows, isCompact, tok)
+}
+
+function AgentStudioView(s: AgentStudio.State, columns: int, slotRows: int, isCompact: bool): string[] {
+  const mode = s.mode
+  if (mode.kind == "override-model") {
+    return modelOverrideView(s, mode.agent, mode.focus, mode.notice, columns, slotRows, isCompact)
+  }
+  return studioLibraryView(s, columns, slotRows, isCompact)
+}

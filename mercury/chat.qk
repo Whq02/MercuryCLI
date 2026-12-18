@@ -366,6 +366,20 @@ door function recented(rows: transcriptEntries.SessionListing[]) {
   }
 }
 
+door function agentsStudio(): AgentStudio.State | null {
+  const open = app == null ? null : app.state.composer.modal
+  return open != null && open.kind == "agents" ? open.agents : null
+}
+
+door function agentsSet(studio: AgentStudio.State) {
+  if (app != null) {
+    const open = app.state.composer.modal
+    if (open != null && open.kind == "agents") {
+      app.state.composer.modal = { kind: "agents", agents: studio }
+    }
+  }
+}
+
 door function sessionsOpen(): bool {
   const open = app == null ? null : app.state.composer.modal
   return open != null && open.kind == "sessions"
