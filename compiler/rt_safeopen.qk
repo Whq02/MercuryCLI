@@ -454,7 +454,7 @@ function account(h: int, linux: int): int {
 }
 
 function listed(h: int, linux: int): int {
-  const name = rt_text.make(h, 11)
+  const name = rt_heap.noted(h, rt_text.make(h, 11))
   store(name + layout.TEXT, 0x7361702f6374652f)
   store(name + layout.TEXT + 3, 0x6477737361702f63)
   const text = rt_files.raw(h, name)
@@ -498,7 +498,7 @@ function stowed(h: int, linux: int, fd: int): bool {
 }
 
 function hidden(h: int, path: int, size: int): bool {
-  const pair = rt_posixstore.under(h, path, 0) + layout.TEXT
+  const pair = rt_heap.noted(h, rt_posixstore.under(h, path, 0)) + layout.TEXT
   for (let at = 0; at + 21 <= size; at += 1) {
     let matched = 0
     while (matched < 21 && rt_posixstore.fold(load8(path + at + matched)) == load8(pair + matched)) {
@@ -517,7 +517,7 @@ function whereabouts(h: int, linux: int, fd: int, room: int): int {
   if (size < 0 || size >= room) {
     return REFUSED
   }
-  const text = rt_text.make(h, size)
+  const text = rt_heap.noted(h, rt_text.make(h, size))
   rt_bytes.copy(text + layout.TEXT, path, size)
   return text
 }

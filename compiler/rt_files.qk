@@ -16,7 +16,9 @@ function read(h: int, path: int): int {
   if (fd < 0) {
     return fd
   }
-  const text = fill(h, fd, rt_text.make(h, CHUNK), 0, load(size))
+  const known = load(size)
+  const room = known > 0 ? known : CHUNK
+  const text = fill(h, fd, rt_text.make(h, room), 0, known, room)
   rt_os.close(fd)
   return text
 }
@@ -76,7 +78,7 @@ function unrecorded(h: int, fd: int): int {
     got = rt_os.read(fd, at + size, CHUNK - size)
     size += got > 0 ? got : 0
   }
-  return got < 0 ? got : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? -13 : fill(h, fd, text, size, -1)
+  return got < 0 ? got : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? -13 : fill(h, fd, text, size, -1, CHUNK)
 }
 
 function note(h: int, path: int, line: int): int {
@@ -135,11 +137,11 @@ function shut(fd: int, result: int): int {
 }
 
 function take(h: int, fd: int): int {
-  return fill(h, fd, rt_text.make(h, CHUNK), 0, -1)
+  return fill(h, fd, rt_text.make(h, CHUNK), 0, -1, CHUNK)
 }
 
-function fill(h: int, fd: int, start: int, had: int, known: int): int {
-  let room = CHUNK
+function fill(h: int, fd: int, start: int, had: int, known: int, space: int): int {
+  let room = space
   let text = start
   let size = had
   let got = 1

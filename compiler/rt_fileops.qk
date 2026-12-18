@@ -22,7 +22,9 @@ function gather(h: int, path: int, state: int): int {
     }
     name = rt_os.entry(path, state)
   }
-  return name < 0 ? name : pack(h, items, size)
+  const packed = name < 0 ? name : pack(h, items, size)
+  rt_share.lose(h, items)
+  return packed
 }
 
 function pack(h: int, items: int, size: int): int {
