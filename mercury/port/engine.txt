@@ -123,3 +123,4 @@ src/engine/requests/retryJitter.ts -> mercury/engine/requests/withRetry.qk (fold
 src/engine/attachment-shapes/mentions.ts -> mercury/engine/attachment-shapes/mentions.qk
 src/engine/attachments/mentionResolvers.ts -> mercury/engine/attachments/mentionResolvers.qk
 src/engine/attachment-shapes/fileReadDenied.ts -> mercury/engine/attachment-shapes/fileReadDenied.qk
+src/engine/message-shapes/imageRequestFit.ts -> mercury/engine/message-shapes/imageRequestFit.qk

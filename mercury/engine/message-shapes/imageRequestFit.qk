@@ -1,0 +1,145 @@
+type ImageLimits = { maxImagesPerRequest: int, maxRequestBytes: int }
+
+type FittedTurns = { turns: dialog.Turn[], removed: int }
+
+type FittedWire = { request: json.Value, removed: int }
+
+type Slot = { path: string[], marker: json.Value, bytes: int }
+
+const IMAGE_ELIDED_TEXT = prompts.IMAGE_ELIDED_TEXT
+
+const CARRIERS = ["messages", "input", "contents", "content", "output", "parts", "request", "functionResponse"]
+
+function isImageBlock(block: json.Value): bool {
+  if (block == null || block.kind != "map") {
+    return false
+  }
+  const kind = wirecore.text(block, "type")
+  return kind == "image" || kind == "input_image" || kind == "image_url" || wirecore.text(wirecore.at(block, "inlineData"), "mimeType").startsWith("image/")
+}
+
+function markerFor(block: json.Value, key: string): json.Value {
+  if (key == "parts") {
+    return wirecore.parse(json.stringify({ text: IMAGE_ELIDED_TEXT }))
+  }
+  return wirecore.parse(json.stringify({ type: wirecore.text(block, "type") == "input_image" ? "input_text" : "text", text: IMAGE_ELIDED_TEXT }))
+}
+
+function collect(value: json.Value, key: string, path: string[], mut slots: Slot[]) {
+  if (value == null) {
+    return
+  }
+  if (value.kind == "list") {
+    for (let index = 0; index < value.list.length; index += 1) {
+      const item = value.list[index]
+      const here = [...path, `${index}`]
+      if (isImageBlock(item) && (key == "content" || key == "output" || key == "parts")) {
+        slots.push({ path: here, marker: markerFor(item, key), bytes: json.stringify(item).bytes().length })
+      } else {
+        collect(item, key, here, slots)
+      }
+    }
+    return
+  }
+  if (value.kind == "map") {
+    for (const [name, child] of value.map) {
+      if (CARRIERS.includes(name)) {
+        collect(child, name, [...path, name], slots)
+      }
+    }
+  }
+}
+
+function replaced(value: json.Value, path: string[], at: int, marker: json.Value): json.Value {
+  if (at == path.length) {
+    return marker
+  }
+  if (value != null && value.kind == "list") {
+    const index = int.parse(path[at]) ?? -1
+    let items: json.Value[] = []
+    for (let i = 0; i < value.list.length; i += 1) {
+      items.push(i == index ? replaced(value.list[i], path, at + 1, marker) : value.list[i])
+    }
+    return items
+  }
+  if (value != null && value.kind == "map") {
+    let out: Map<string, json.Value> = new Map()
+    for (const [name, child] of value.map) {
+      out.set(name, name == path[at] ? replaced(child, path, at + 1, marker) : child)
+    }
+    return out
+  }
+  return value
+}
+
+function fitWireImages(request: json.Value, limits: ImageLimits): FittedWire {
+  let slots: Slot[] = []
+  collect(request, "", [], slots)
+  if (slots.length == 0) {
+    return { request, removed: 0 }
+  }
+  let bytes = json.stringify(request).bytes().length
+  let fitted = request
+  let removed = 0
+  for (const slot of slots) {
+    if (slots.length - removed <= limits.maxImagesPerRequest && bytes <= limits.maxRequestBytes) {
+      break
+    }
+    fitted = replaced(fitted, slot.path, 0, slot.marker)
+    bytes += json.stringify(slot.marker).bytes().length - slot.bytes
+    removed += 1
+  }
+  return { request: fitted, removed }
+}
+
+function fitToolResultImages(turns: dialog.Turn[], fits: (rows: dialog.Turn[]) => bool): FittedTurns {
+  if (fits(turns)) {
+    return { turns, removed: 0 }
+  }
+  let projected = turns
+  let removed = 0
+  for (let row = 0; row < turns.length; row += 1) {
+    if (turns[row].role != "user") {
+      continue
+    }
+    for (let index = 0; index < turns[row].parts.length; index += 1) {
+      const part = projected[row].parts[index]
+      if (part.kind != "result") {
+        continue
+      }
+      const blocks = part.blocks
+      if (blocks != null) {
+        for (let at = 0; at < blocks.length; at += 1) {
+          const current = projected[row].parts[index]
+          if (blocks[at].kind == "image" && current.kind == "result") {
+            let next = (current.blocks ?? blocks).slice()
+            next[at] = { kind: "text", text: IMAGE_ELIDED_TEXT }
+            let parts = projected[row].parts.slice()
+            parts[index] = { ...current, blocks: next }
+            projected = [...projected.slice(0, row), { ...projected[row], parts }, ...projected.slice(row + 1)]
+            removed += 1
+            if (fits(projected)) {
+              return { turns: projected, removed }
+            }
+          }
+        }
+        continue
+      }
+      let images = part.images ?? []
+      let elided = 0
+      while (images.length > 0) {
+        images = images.slice(1)
+        elided += 1
+        const note = repeat(IMAGE_ELIDED_TEXT, elided).join("\n")
+        let parts = projected[row].parts.slice()
+        parts[index] = { ...part, images, text: part.text == "" ? note : `${part.text}\n${note}` }
+        projected = [...projected.slice(0, row), { ...projected[row], parts }, ...projected.slice(row + 1)]
+        removed += 1
+        if (fits(projected)) {
+          return { turns: projected, removed }
+        }
+      }
+    }
+  }
+  return { turns: projected, removed }
+}
