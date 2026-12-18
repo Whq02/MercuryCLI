@@ -68,13 +68,16 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const overflow = input.overflow
   const refold = input.refold
   const trigger = overflow != null ? "overflow" : input.auto ? "auto" : "manual"
+  const beforeHooks = hooks.foldBeforeHooks(trigger, input.instructions, preFoldTokenCount, input.seat)
+  const beforeHookRows = toolHooks.hookContexts(beforeHooks)
+  const instructions = hooks.mergeHookInstructions(input.instructions, beforeHooks.answer.instructions)
   foldStatusAndRestore.progress(input.seat, { kind: "compact_start" })
   const turnReserve = autoFoldWindow.getTurnReserveTokens(seated)
   let ceiling: int | null = refold == null ? null : refold.autoFoldThreshold
   let landing: int | null = ceiling == null ? null : verbatimTail.foldLandingCeiling(ceiling, history, density, meter.density.residuals, turnReserve)
   const own = autoFoldWindow.getModelFoldThreshold(seated, fixed)
   let wall: int | null = ceiling != null && autoFoldWindow.chosenBelowModel(seated) && own > ceiling ? own : null
-  const obligations = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null, ledger)])
+  const obligations = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
   const bar = wall == null ? ceiling : wall
   if (bar != null && input.entries.length > 0 && obligations >= bar) {
     fail foldLimits.Failed { message: obligationsOverThresholdMessage(obligations, ceiling ?? bar), cause: "error" }
@@ -93,10 +96,10 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const fitsUnder = makeFitsUnder({ messages: history, turnAsk: ask, density })
   const selectTail: foldTail.TailSelector = opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, density, maxRounds: opts.maxRounds, fits: opts.fits, ask })
   const capsule = runContinuationCapsule.buildRunContinuationCapsule(owner, [])
-  const promptText = prompts.foldPrompt(input.instructions, capsule != null)
+  const promptText = prompts.foldPrompt(instructions, capsule != null)
   const instructed = input.instructions.trim() != ""
   const s: summarise.Summariser = { target: input.target, base: { ...input.request, history: [] }, seat: input.seat, family: input.target.family, rules: operatorRules.block(input.rules), instructed }
-  const priorBase = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null, ledger)])
+  const priorBase = foldMeasure.count(meter, [recapTurn(input.entries, input.now, "", [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
   const summarised = foldSummary.summariseForFold(s, {
     messages: history,
     seated,
@@ -122,7 +125,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const now = parts.now == "" ? input.now : parts.now
   const closes = foldEntries.closing(true, newestMessageFollows, input.auto || overflow != null, input.seat)
   const sample = entryPage.stampLocal(input.zone, clock.now())
-  const base = foldMeasure.count(meter, [recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry, capsule }], now, closes, [], null, ledger)])
+  const base = foldMeasure.count(meter, [recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry, capsule }], now, closes, [], null, ledger), ...attachedTurns(beforeHookRows, 0)])
   const wants: foldTail.Needs = { keepTail, tokenBudget, density, ask, selectTail, fitsUnder, base, landing, ceiling, wall }
   const choice = foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
     fail foldLimits.Failed { message: `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${e.message}`, cause: "error" }
@@ -171,6 +174,11 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   foldAttachments.pruneReadFileState(input.seat, attached, tail)
   const kept = foldLedger.withKeptLedgerRows(ledger, foldLedger.rowsOf(tail))
   const tokensAfter = mustShrink ? foldMeasure.afterFold(meter, landed.truePostFoldTokenCount) : landed.truePostFoldTokenCount
+  const posted = [...attached, ...beforeHookRows, ...hooks.foldAfterHooks("summary", trigger, preFoldTokenCount, tokensAfter, answer, input.seat)]
+  if (crew.halted(input.seat)) {
+    foldAttachments.restoreReadState(input.seat, held)
+    fail foldLimits.Failed { message: foldLimits.ERROR_MESSAGE_USER_ABORT, cause: "abort" }
+  }
   const byItself = input.auto || overflow != null
   contextEpochs.advanceContextEpoch(owner, { kind: byItself ? "auto-compact" : "manual-compact", reason: byItself ? "auto-compact threshold" : "operator /compact", at: clock.now(), tokensBefore: preFoldTokenCount, tokensAfter, preservedTailCount: landed.keep }, answer.trim().length < foldLimits.DEGRADED_SUMMARY_LENGTH ? { version: 1, state: "degraded", reason: `semantic summary under ${foldLimits.DEGRADED_SUMMARY_LENGTH} chars` } : capsule != null ? { version: 1, state: "installed", reason: "summary + capsule" } : { version: 1, state: "none", reason: "no substantive run" })
   return {
@@ -196,8 +204,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     results: landed.results,
     entries,
     now,
-    history: [recapTurn(entries, now, closed, carriedAsk, clock.now(), kept), ...tail, ...attachedTurns(attached, clock.now())],
-    attached,
+    history: [recapTurn(entries, now, closed, carriedAsk, clock.now(), kept), ...tail, ...attachedTurns(posted, clock.now())],
+    attached: posted,
     ledger: kept,
     handedIn: handedIn.length,
     preFoldTokenCount,
