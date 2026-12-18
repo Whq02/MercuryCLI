@@ -78,3 +78,4 @@ src/engine/rows/read.ts -> mercury/engine/rows/read.qk
 src/engine/connector/modelSpendFacts.ts -> mercury/engine/connector/modelSpendFacts.qk
 src/engine/attachment-shapes/capsuleKinds.ts -> mercury/engine/attachment-shapes/capsuleKinds.qk
 src/engine/attachment-shapes/capsuleState.ts -> mercury/engine/attachment-shapes/capsuleState.qk
+src/engine/connector/seatProjections.ts -> mercury/engine/connector/seatProjections.qk
