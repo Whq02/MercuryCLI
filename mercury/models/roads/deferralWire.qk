@@ -93,7 +93,10 @@ function deferralWireFormFor(model: string): DeferralWireVerdict uses files, she
   return { form: capability, why: "route-table" }
 }
 
-function textAppendAccepted(family: string, model: string): bool {
+function textAppendAccepted(family: string, model: string): bool uses shell {
+  if (family == "local") {
+    return localPromptProfile.localAppendsToolDefinitions(model, false)
+  }
   if (family == "deepseek") {
     return deepseekPins.deepseekCurrentModelId(model.trim().toLowerCase()) == "deepseek-flash"
   }
