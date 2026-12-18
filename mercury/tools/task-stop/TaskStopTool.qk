@@ -1,7 +1,13 @@
-const TOOL: tool.Tool = { name: "TaskStop", maxResultSizeChars: 100000, description: prompts.TASK_STOP_DESCRIPTION, schema: prompts.TASK_STOP_SCHEMA, deferred: true, searchHint: prompts.TASK_STOP_SEARCH_HINT, call: (given, use) => tool.answer(use, tools.cut(taskStopCall(given, use.seat))) }
+const TOOL: tool.Tool = { validateInput: validated, name: "TaskStop", maxResultSizeChars: 100000, description: prompts.TASK_STOP_DESCRIPTION, schema: prompts.TASK_STOP_SCHEMA, deferred: true, searchHint: prompts.TASK_STOP_SEARCH_HINT, call: (given, use) => tool.answer(use, tools.cut(taskStopCall(given, use.seat))) }
 
 function text(value: string): json.Value {
   return { kind: "string", string: value }
+}
+
+function validated(given: json.Value, _use: tool.Use): string {
+  const args = given != null && given.kind == "map" ? given.map : new Map()
+  const named = wirecore.text(given, args.has("task_id") ? "task_id" : "shell_id")
+  return named == "" ? prompts.TASK_ID_REQUIRED : ""
 }
 
 function crewmateStop(name: string, seat: string): string fails tools.Refused {
