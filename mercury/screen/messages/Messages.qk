@@ -658,7 +658,7 @@ function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | n
     const origin = crew.origin(board, line)
     const at: int | null = origin.at > 0 ? origin.at : delivered
     if (origin.via == crew.VIA_REPLY || line.kind == crew.INTERRUPTED || line.kind == "stopped") {
-      w.rows.push({ kind: "task", at, delivered, block: noticeRows.taskNoticeBlock(w.described.get(line.from) ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) })
+      w.rows.push({ kind: "task", at, delivered, block: noticeRows.taskNoticeBlock(w.described.get(line.from) ?? line.described ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) })
     } else {
       w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: party.addressedWords(line.text, origin.to), seat: "", blocker: line.kind == "blocker" })
     }

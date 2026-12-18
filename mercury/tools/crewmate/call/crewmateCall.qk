@@ -160,8 +160,8 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   const seatFolder = lane == null ? folder : lane.worktreePath
   const name = named != "" ? named : crew.brief(input.description)
+  const first = boardStore.wave() == ""
   boardSeam.opened()
-  const first = boardStore.seats().length <= 1
   boardStore.reserve(agentId, name, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
   const foreground = input.run_in_background != true && definition.background != true
   crew.defined(name, definition)
