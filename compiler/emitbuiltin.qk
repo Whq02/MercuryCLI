@@ -198,6 +198,14 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.data(p, shelf.runtime(t))
     case builtin.CATALOG:
       ilist.data(p, t.catalog)
+    case builtin.CARRIED:
+      const kids = t.nodes[id].kids
+      const bytes = t.carried.get(inputs.placed(t, t.nodes[kids[1]].text))
+      if (bytes == null || kids.length == 3 && !inputs.built(t, t.nodes[kids[2]].text)) {
+        ilist.number(p, 0)
+      } else {
+        ilist.data(p, bytes)
+      }
     case builtin.TARGET:
       ilist.heap(p)
       ilist.data(p, t.target.name)

@@ -128,7 +128,51 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
         t.files[i].text = data.slice(unit.at, unit.end)
       }
     }
+    carry(t, t.files[i].text)
   }
+}
+
+function carry(mut t: schema.Tree, text: string) uses files fails NotFound | Denied {
+  const call = "carried(\""
+  let rest = text
+  let at = rest.indexOf(call)
+  while (at >= 0) {
+    rest = rest.slice(at + call.length, rest.length)
+    const end = rest.indexOf("\"")
+    if (end < 0) {
+      return
+    }
+    const path = placed(t, rest.slice(0, end))
+    rest = rest.slice(end + 1, rest.length)
+    let k = 0
+    while (k < rest.length && rest.charCodeAt(k) == 32) {
+      k += 1
+    }
+    let here = true
+    if (k < rest.length && rest.charCodeAt(k) == 44) {
+      k += 1
+      while (k < rest.length && rest.charCodeAt(k) == 32) {
+        k += 1
+      }
+      if (k < rest.length && rest.charCodeAt(k) == 34) {
+        const named = rest.slice(k + 1, rest.length)
+        const close = named.indexOf("\"")
+        here = close >= 0 && built(t, named.slice(0, close))
+      }
+    }
+    if (here && !t.carried.has(path)) {
+      t.carried.set(path, files.read(path))
+    }
+    at = rest.indexOf(call)
+  }
+}
+
+function placed(t: schema.Tree, path: string): string {
+  return path.split("{target}").join(t.target.name)
+}
+
+function built(t: schema.Tree, targets: string): bool {
+  return (" " + targets + " ").indexOf(" " + t.target.name + " ") >= 0
 }
 
 function settle(mut t: schema.Tree, mut texts: string[], data: string, pack: int, adding: bool) uses files fails NotFound | Denied {
