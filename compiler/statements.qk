@@ -164,6 +164,15 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       }
       return 0
     case tag.CALL_STMT:
+      if (t.nodes[id].text == stmtparse.GIVE) {
+        if (b.giver < 0) {
+          diag.reject(t, b, id, "make the statement a call, an assignment or a declaration")
+          return 1
+        }
+        t.nodes[id].ref = b.giver
+        expressions.infer(t, b, s, t.nodes[id].kids[0], b.gives)
+        return 1
+      }
       expressions.infer(t, b, s, t.nodes[id].kids[0], 0)
     case tag.FAIL_STMT:
       b.needed.push(id)
@@ -491,6 +500,73 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     t.nodes[id].ty = ty
   }
   return shared || out != 0 || !fallback && t.nodes[id].ty == 0 ? 1 : 0
+}
+
+function rescued(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
+  const value = t.nodes[id].kids[0]
+  const top = s.top
+  const before = s.narrow
+  const start = needs.begin(b, id)
+  const found = expressions.infer(t, b, s, value, expected)
+  const limit = needs.end(b, start)
+  const ty = expected != 0 ? expected : found
+  t.nodes[id].ty = ty
+  if (b.error != "") {
+    return ty
+  }
+  if (found == typekey.VOID) {
+    diag.reject(t, b, value, "call it as a statement: it gives nothing to keep")
+    return ty
+  }
+  const entry = s.narrow
+  let caught: Map<int, bool> = new Map()
+  let last = false
+  for (const handler of ast.tail(t, id, 1)) {
+    const listed = ast.catchTypes(t, handler)
+    if (last) {
+      diag.reject(t, b, handler, "put the catch without types last")
+      return ty
+    }
+    let keys: string[] = []
+    for (const each of listed) {
+      const arm = record(t, b, each, typekey.resolve(t, b, each, s.module))
+      if (arm == -1 || caught.has(t.nodes[arm].ty)) {
+        diag.reject(t, b, each, "catch each failure type once in a try")
+        return ty
+      }
+      caught.set(t.nodes[arm].ty, true)
+      t.nodes[each].ty = t.nodes[arm].ty
+      t.nodes[each].ref = arm
+      keys.push(t.types[t.nodes[arm].ty])
+    }
+    if (listed.length == 0) {
+      for (const key of needs.gathered(t, b, start, limit).keys()) {
+        if (key.indexOf(".") > 0 && !caught.has(typekey.id(t, b, key))) {
+          keys.push(key)
+        }
+      }
+      last = true
+    }
+    s.top = top
+    s.narrow = entry
+    scopes.bind(t, b, s, handler, typekey.id(t, b, keys.join(" or ")))
+    t.nodes[handler].ref = value
+    const handled = ast.catchBody(t, handler)
+    const gives = b.gives
+    const giver = b.giver
+    b.gives = ty
+    b.giver = id
+    const out = walk(t, b, s, handled)
+    b.gives = gives
+    b.giver = giver
+    if (b.error == "" && (out & 1) == 1 && !stmtparse.gave(t, handler)) {
+      diag.reject(t, b, handled, "end the catch with the value to use, as in catch { \"\" }, or with return, fail, continue or break")
+      return ty
+    }
+  }
+  s.top = top
+  s.narrow = before
+  return ty
 }
 
 function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {

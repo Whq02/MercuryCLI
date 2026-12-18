@@ -123,6 +123,8 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       }
     case tag.TERNARY:
       actual = choose(t, b, s, id, expected)
+    case tag.TRY_STMT:
+      actual = statements.rescued(t, b, s, id, expected)
     case tag.MATCH:
       actual = matching.check(t, b, s, id, expected)
     case tag.ENTRY:
