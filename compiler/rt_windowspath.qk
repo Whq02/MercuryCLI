@@ -348,7 +348,7 @@ function admit(h: int, block: int, kept: int, root: int): int {
     return shut(fd, REFUSED)
   }
   store(kept, fd + 1)
-  store(kept + SPELLING, rt_share.gain(root))
+  store(kept + SPELLING, root)
   store(kept + SERIAL, serial(block))
   store(kept + INDEX, index(block))
   shelter(h, block, kept)

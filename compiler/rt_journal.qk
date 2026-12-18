@@ -244,7 +244,6 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
       rt_heap.free(h, ask)
       marker(h, j, TYPED, 0, 0)
       const saved = rt_screen.show(h, prompt)
-      rt_share.lose(h, prompt)
       store(j + SAVED, saved == 0 ? -1 : saved)
       if (rt_os.jobSync(load(j + FD)) != 0) {
         restoreScreen(h)
@@ -252,12 +251,10 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
       }
       return 0
     }
-    rt_share.lose(h, prompt)
     const done = append(h, j, ask, size, flush)
     rt_heap.free(h, ask)
     return done
   }
-  rt_share.lose(h, prompt)
   if (!same(past, ask, size)) {
     return wrong()
   }

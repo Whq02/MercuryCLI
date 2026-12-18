@@ -651,9 +651,7 @@ function turn(h: int, state: int, task: int): int {
 function plan(h: int, prompt: int): int {
   const state = load(h + STATE)
   if (state != 0 && load(state + CURRENT) != 0 && load(h + JOURNAL) == 0) {
-    const task = load(state + CURRENT)
-    rt_share.lose(h, load(task + PROMPT))
-    store(task + PROMPT, rt_share.gain(prompt))
+    store(load(state + CURRENT) + PROMPT, prompt)
   }
   return 0
 }
