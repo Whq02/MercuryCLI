@@ -22,10 +22,20 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   }
   let newline = false
   const bounded = request.querySource == "compact"
-  while (!stream.done && !crew.halted(request.seat ?? "") && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
+  let watch = chantGuard.streamChantWatch()
+  let chanted = false
+  chantGuard.dropStreamChant(request.seat ?? "")
+  while (!stream.done && !chanted && !crew.halted(request.seat ?? "") && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
     const batch = driver.within(stream, GLANCE)
     if (bounded && batch.length > 0) {
       foldStatusAndRestore.heard(request.seat ?? "", clock.now(), batch)
+    }
+    for (const event of batch) {
+      const chant = chantGuard.feed(watch, event)
+      if (chant != null && !chanted) {
+        chantGuard.streamChanted(request.seat ?? "", chant)
+        chanted = true
+      }
     }
     if (!show) {
       crew.streaming(request.seat ?? "", batch)

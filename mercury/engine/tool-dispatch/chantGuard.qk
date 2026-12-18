@@ -1,0 +1,247 @@
+const CHANT_CHUNK_CHARS = 50
+const CHANT_REPEATS = 10
+const CHANT_HISTORY_CHARS = 1500
+const CHANT_MAX_GAP_FACTOR_TENTHS = 15
+const CHANT_RECOVERY_LIMIT = 1
+const CHANT_PREVIEW_CHARS = 80
+
+type ChantDetection = { chunk: string, repeats: int, span: int, at: int, channel: "text" | "thinking" }
+
+const FENCE = regex.compile("^\\s*(```|~~~)", "")
+const STRUCTURAL = regex.compile("^\\s*(#{1,6}\\s|[-*+]\\s|\\d+[.)]\\s|>|\\|)|^\\s*([-*_]\\s*){3,}\\s*$", "")
+const SPACES = regex.compile("\\s+", "")
+
+function blank(length: int): string {
+  return repeat(" ", length).join("")
+}
+
+function proseOf(text: string): string {
+  let kept: string[] = []
+  let fenced = false
+  for (const line of text.split("\n")) {
+    if (regex.test(FENCE, line)) {
+      fenced = !fenced
+      kept.push(blank(line.length))
+      continue
+    }
+    if (fenced || regex.test(STRUCTURAL, line)) {
+      kept.push(blank(line.length))
+      continue
+    }
+    kept.push(line)
+  }
+  return kept.join("\n")
+}
+
+function detectChant(text: string): ChantDetection | null {
+  const prose = proseOf(text)
+  if (prose.length < CHANT_CHUNK_CHARS * CHANT_REPEATS) {
+    return null
+  }
+  let seen: Map<string, int[]> = new Map()
+  const maxGap = CHANT_CHUNK_CHARS * CHANT_MAX_GAP_FACTOR_TENTHS / 10
+  for (let at = 0; at + CHANT_CHUNK_CHARS <= prose.length; at += 1) {
+    const chunk = prose.slice(at, at + CHANT_CHUNK_CHARS)
+    if (chunk.trim().length * 2 < CHANT_CHUNK_CHARS) {
+      continue
+    }
+    let positions = seen.get(chunk) ?? []
+    while (positions.length > 0 && at - positions[0] > CHANT_HISTORY_CHARS) {
+      positions = positions.slice(1)
+    }
+    positions.push(at)
+    seen.set(chunk, positions)
+    if (positions.length >= CHANT_REPEATS) {
+      const span = positions[positions.length - 1] - positions[0]
+      if (span <= maxGap * (positions.length - 1)) {
+        return { chunk, repeats: positions.length, span: span + CHANT_CHUNK_CHARS, at: positions[0], channel: "text" }
+      }
+    }
+    if (at % 1000 == 999) {
+      let stale: string[] = []
+      for (const [key, list] of seen) {
+        if (list.length == 0 || at - list[list.length - 1] > CHANT_HISTORY_CHARS) {
+          stale.push(key)
+        }
+      }
+      for (const key of stale) {
+        seen.delete(key)
+      }
+    }
+  }
+  return null
+}
+
+const STREAM_CHANT_START = 8000
+const STREAM_CHANT_PERIOD = 60
+
+type LineSeen = { at: int, repeats: int, chars: int, end: int }
+
+function lineStartBefore(text: string, from: int): int {
+  let at = from
+  while (at > 0 && text[at - 1] != "\n") {
+    at -= 1
+  }
+  return at
+}
+
+function detectStreamChant(text: string): ChantDetection | null {
+  const start = max(0, text.length - STREAM_CHANT_START)
+  const tail = text.slice(start)
+  let seen: Map<string, LineSeen> = new Map()
+  let offset = start
+  for (const line of tail.split("\n")) {
+    const at = offset
+    offset += line.length + 1
+    const normalized = regex.replace(SPACES, line.trim(), " ")
+    if (normalized == "" || (at == start && start > 0 && text[start - 1] != "\n")) {
+      continue
+    }
+    let row = seen.get(normalized) ?? { at, repeats: 0, chars: 0, end: at }
+    row.repeats += 1
+    row.chars += line.length + 1
+    row.end = at + line.length
+    seen.set(normalized, row)
+    if (row.repeats >= CHANT_REPEATS && row.chars * 2 >= tail.length) {
+      let first = row.at
+      while (first > 0) {
+        const previous = first >= 2 ? lineStartBefore(text, first - 1) : 0
+        if (regex.replace(SPACES, text.slice(previous, first).trim(), " ") != normalized) {
+          break
+        }
+        first = previous
+      }
+      return { chunk: normalized, at: first, repeats: row.repeats, span: row.end - first, channel: "text" }
+    }
+  }
+  for (let period = STREAM_CHANT_PERIOD; period * CHANT_REPEATS <= tail.length; period += 1) {
+    let equal = 0
+    for (let at = period; at < tail.length; at += 1) {
+      equal = tail[at] == tail[at - period] ? equal + 1 : 0
+      const span = equal + period
+      if (span < period * CHANT_REPEATS || span * 2 < tail.length) {
+        continue
+      }
+      const chunk = tail.slice(at - period + 1, at + 1)
+      if (chunk.trim().length * 2 < STREAM_CHANT_PERIOD) {
+        continue
+      }
+      let first = start + at + 1 - span
+      while (first > 0 && text[first - 1] == text[first - 1 + period]) {
+        first -= 1
+      }
+      return { chunk, at: first, span: start + at + 1 - first, repeats: (start + at + 1 - first) / period, channel: "text" }
+    }
+  }
+  return null
+}
+
+let streamChants: Map<string, ChantDetection> = new Map()
+
+door function streamChanted(seat: string, detection: ChantDetection) {
+  streamChants.set(seat, detection)
+}
+
+door function dropStreamChant(seat: string) {
+  streamChants.delete(seat)
+}
+
+door function takeStreamChant(seat: string): ChantDetection | null {
+  const detection = streamChants.get(seat)
+  streamChants.delete(seat)
+  return detection
+}
+
+type ChantChannel = { value: string, next: int }
+
+type StreamChantWatch = { text: ChantChannel, thinking: ChantChannel }
+
+function streamChantWatch(): StreamChantWatch {
+  return { text: { value: "", next: STREAM_CHANT_START }, thinking: { value: "", next: STREAM_CHANT_START } }
+}
+
+function fed(state: ChantChannel, piece: string): ChantChannel {
+  let next = state.next
+  const value = state.value + piece
+  if (value.length >= next) {
+    while (next <= value.length) {
+      next *= 2
+    }
+  }
+  return { value, next }
+}
+
+function feed(mut watch: StreamChantWatch, event: dialog.Event): ChantDetection | null {
+  if ((event.kind != "text" && event.kind != "thinking") || event.text == "") {
+    return null
+  }
+  const before = event.kind == "text" ? watch.text : watch.thinking
+  const after = fed(before, event.text)
+  if (event.kind == "text") {
+    watch.text = after
+  } else {
+    watch.thinking = after
+  }
+  if (after.next == before.next) {
+    return null
+  }
+  const detection = detectStreamChant(after.value)
+  if (detection == null) {
+    return null
+  }
+  return { ...detection, channel: event.kind == "text" ? "text" : "thinking" }
+}
+
+function trimChantedReplyParts(parts: dialog.Part[], detection: ChantDetection): dialog.Part[] {
+  let offset = 0
+  let omitted = false
+  let kept: dialog.Part[] = []
+  for (const part of parts) {
+    const channelled = (detection.channel == "text" && part.kind == "text") || (detection.channel == "thinking" && part.kind == "thinking")
+    if (!channelled || (part.kind != "text" && part.kind != "thinking")) {
+      kept.push(part)
+      continue
+    }
+    const value = part.text
+    const remaining = max(0, detection.at - offset)
+    offset += value.length
+    if (remaining >= value.length) {
+      kept.push(part)
+      continue
+    }
+    if (part.kind == "text" && remaining > 0) {
+      kept.push({ ...part, text: value.slice(0, remaining) })
+    }
+    if (!omitted) {
+      kept.push(dialog.text(prompts.CHANT_OMITTED))
+      omitted = true
+    }
+  }
+  if (!omitted) {
+    kept.push(dialog.text(prompts.CHANT_OMITTED))
+  }
+  return kept
+}
+
+type ChantRecovery = { kind: "continue", attempt: int } | { kind: "exhausted" }
+
+function decideChantRecovery(recoveryCount: int): ChantRecovery {
+  return recoveryCount < CHANT_RECOVERY_LIMIT ? { kind: "continue", attempt: recoveryCount + 1 } : { kind: "exhausted" }
+}
+
+function preview(detection: ChantDetection): string {
+  const flat = regex.replace(SPACES, detection.chunk, " ").trim()
+  return flat.length > CHANT_PREVIEW_CHARS ? `${flat.slice(0, CHANT_PREVIEW_CHARS)}...` : flat
+}
+
+function chantNudgeText(detection: ChantDetection): string {
+  return prompts.chantNudge(detection.repeats, detection.span, preview(detection))
+}
+
+function chantNoticeLine(detection: ChantDetection, tail: string): string {
+  return `Loop guard: the reply repeated the same ${detection.chunk.length}-character stretch ${detection.repeats} times within ${detection.span} characters \u{2014} ${tail}`
+}
+
+function chantStopText(detection: ChantDetection): string {
+  return prompts.chantStop(detection.repeats, preview(detection))
+}

@@ -1353,6 +1353,11 @@ function unansweredAskRejectMessage(toolName: string, cause: string): string { r
 const NO_RESPONSE_REQUESTED = "No response requested."
 const SYNTHETIC_TOOL_RESULT_PLACEHOLDER = "No result was recorded for this tool call. It is unknown whether it started or completed. Retry only if it is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly."
 const ENDED_RUN_TOOL_RESULT = "The previous run ended before this call returned a result; whether the call started or finished is not known."
+const CHANT_OMITTED = "[repeated text omitted]"
+function chantNudge(repeats: int, span: int, said: string): string { return `Loop notice: your last reply repeated the same stretch of text ${repeats} times within ${span} characters ("${said}"). The repeated text was omitted; do not write that stretch again. Continue from the first new step after it, or end the turn and report what you found.` }
+function chantStop(repeats: int, said: string): string { return `The loop guard ended the turn: the reply repeated the same stretch of text ${repeats} times ("${said}") after the loop notice had already asked for something new. When the turn resumes, report what was found and continue with a different step.` }
+const OUTPUT_LIMIT_RECOVERY_TEXT = "The reply hit the output ceiling. Carry on from exactly where it stopped \u{2014} no recap, no apology \u{2014} in smaller pieces."
+const ANNOUNCED_STEP_NUDGE = "You ended your turn right after announcing a next step, with no tool call: if the task still needs that step, do it now; if the task is already done, give your final answer."
 const INTERRUPTED_RESULT_LEAD = "Interrupted by user"
 const INTERRUPTED_RESULT_FACTS = "An aborted command may have partially executed (check before re-running it), and any background task or process it launched keeps running unless it was stopped."
 const CUT_OFF_BY = "Cut off by "

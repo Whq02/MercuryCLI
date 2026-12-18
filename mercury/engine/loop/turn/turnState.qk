@@ -1,0 +1,25 @@
+type TurnState = {
+  stopHookActive: bool,
+  pauseTurnContinuations: int,
+  reasoningOnlyRecoveryCount: int,
+  maxOutputTokensRecoveryCount: int,
+  lastOutputLimitReply: string | null,
+  emptyReplyRecoveryCount: int,
+  chantRecoveryCount: int,
+  announcedStepNudges: int,
+  checkpointSettleWarned: bool,
+}
+
+function fresh(): TurnState {
+  return {
+    stopHookActive: false,
+    pauseTurnContinuations: 0,
+    reasoningOnlyRecoveryCount: 0,
+    maxOutputTokensRecoveryCount: 0,
+    lastOutputLimitReply: null,
+    emptyReplyRecoveryCount: 0,
+    chantRecoveryCount: 0,
+    announcedStepNudges: 0,
+    checkpointSettleWarned: false,
+  }
+}
