@@ -113,6 +113,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   modelDoors()
   suggest()
   hint()
+  notifications.watchNotices()
   quietUpdateNotice.scheduleQuietUpdateNotice()
   agentWatch.startAgentWatch(filesCwd.getOriginalCwd())
   recents(focusedConnector.conversationIdHere())
