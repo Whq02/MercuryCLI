@@ -177,8 +177,8 @@ src/models/sign-in/slot/card.ts -> mercury/models/sign-in/slot/slotCard.qk
 src/models/sign-in/slot/run.ts -> mercury/models/sign-in/slot/slotRun.qk
 src/models/sign-in/slot/flows.ts -> mercury/models/sign-in/slot/slotFlows.qk (the browser's page is answered at the callback once the sign-in lands, without today's /done redirect)
 src/models/sign-in/slot/renewals.ts -> mercury/models/sign-in/slot/slotRenewals.qk
-src/models/sign-in/slot/io.ts -> mercury/models/sign-in/slot/slotIo.qk (the socket and the kept values wait for cursor and kiro)
-src/models/sign-in/slot/reach.ts -> mercury/models/sign-in/slot/slotReach.qk (the socket waits for cursor and kiro; signedFetch for bedrock-mantle)
+src/models/sign-in/slot/io.ts -> mercury/models/sign-in/slot/slotIo.qk (the socket and the kept values wait for Cursor's own turn)
+src/models/sign-in/slot/reach.ts -> mercury/models/sign-in/slot/slotReach.qk (the socket waits for Cursor's own turn; bedrock-mantle signs in its shape hook)
 src/models/sign-in/slot/scrub.ts -> mercury/models/sign-in/slot/slotScrub.qk
 src/models/sign-in/slot/words.ts -> mercury/models/sign-in/slot/slotWords.qk
 src/models/sign-in/slot/refresh.ts -> mercury/models/sign-in/slot/slotRefresh.qk
@@ -496,7 +496,7 @@ src/models/roads/devin/devinProto.ts -> mercury/transport/protobuf.qk
 src/models/roads/openaicompat/compatResponsesTransport.ts -> mercury/models/roads/openaicompat/compatResponsesTransport.qk (the system text; the body and the replayed items are wires/responses.qk's proxy family)
 src/models/roads/openaicompat/compatLogin.ts -> mercury/models/roads/openaicompat/compatLogin.qk
 src/models/llm-host/index.ts -> mercury/models/llm-host/llmHost.qk (the road's ask and emit are function values the /llmhost dialog hands it; a stop is a null answer; a question may carry the wake count it was asked at, and the dialog answers WOKEN when the reads behind it change)
-src/models/sign-in/slot/kiro/signIn.ts -> mercury/models/sign-in/slot/kiro/kiroSignIn.qk (IAM Identity Center, Builder ID, Google and GitHub device codes and the API key, renewal and the live list; Kiro's own turn waits for kiro/turn.ts, request.ts and eventStream.ts)
+src/models/sign-in/slot/kiro/signIn.ts -> mercury/models/sign-in/slot/kiro/kiroSignIn.qk
 src/models/sign-in/slot/kiro/addresses.ts -> mercury/models/sign-in/slot/kiro/kiroAddresses.qk
 src/models/sign-in/slot/kiro/identity.ts -> mercury/models/sign-in/slot/kiro/kiroIdentity.qk
 src/models/sign-in/slot/kiro/management.ts -> mercury/models/sign-in/slot/kiro/kiroManagement.qk
@@ -579,7 +579,7 @@ src/models/roads/account-slots/gemini.ts -> mercury/models/roads/accountSlots.qk
 src/models/roads/openaicompat/compatSlots.ts -> mercury/models/roads/openaicompat/compatSlots.qk
 src/models/roads/openaicompat/compatPrefill.ts -> mercury/models/roads/openaicompat/compatPrefill.qk (read when the turn is admitted; the stream's first-byte and quiet windows take it from there)
 src/models/roads/openaicompat/compatPrefixCache.ts -> mercury/models/roads/openaicompat/compatPrefixCache.qk
-src/models/sign-in/slot/road.ts -> mercury/models/sign-in/slot/slotRoad.qk (the turn's wire headers, per-model route and request shape ride driver.Shaping; Kiro's, Cursor's, Vertex's and Factory's Gemini turns of their own wait for kiro/turn.ts, cursor/turn.ts and the Gemini stream)
+src/models/sign-in/slot/road.ts -> mercury/models/sign-in/slot/slotRoad.qk (the turn's wire headers, per-model route and request shape ride driver.Shaping, and Kiro's and Factory's Gemini turns ride the kirowire and generatecontent wires; Cursor's and Vertex's turns of their own are not built)
 src/models/sign-in/slot/factory-droid/turn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidTurn.qk
 src/models/sign-in/slot/feed.ts -> mercury/models/sign-in/slot/slotFeed.qk
 src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside: the door's reads, keys and connect, renting (vendor, budget, models, shapes, tuned confirm, key, create, setup record), Machines I'm paying for and the machine controls (logs, resume, stop, terminate) are here; the read-failure rows, the SSH box, the stock watch, Vast.ai renting and choosing the weights wait)
