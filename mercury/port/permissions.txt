@@ -88,3 +88,4 @@ src/permissions/rules/shell-protected-paths/credentialWrite.ts -> mercury/permis
 src/permissions/rules/shell-protected-paths/secretReach.ts -> mercury/permissions/rules/shell-protected-paths/secretReach.qk
 src/permissions/rules/shell-protected-paths/selfProtection.ts -> mercury/permissions/rules/shell-protected-paths/selfProtection.qk
 src/permissions/rules/shellProtectedPaths.ts -> mercury/permissions/rules/shellProtectedPaths.qk (mercurySecretRefusal takes its second word, "it" where today's defaults it)
+src/permissions/rules/decision/command-analysis/commandViews.ts -> mercury/permissions/rules/decision/command-analysis/commandViews.qk (the feed a command hands down the pipe is one type, the one denyRuleReach reads, where today's takes it as a type parameter)

@@ -1,0 +1,1737 @@
+const FILE_RULE_TOOLS = ["Read", "Glob", "NotebookRead", "Edit", "Write", "NotebookEdit"]
+const READ_RULE_TOOLS = ["Read", "Glob", "NotebookRead"]
+const OUTPUT_OPERATORS = [">", ">>", ">|", "&>", "&>>"]
+const FIND_RUNS = ["-exec", "-execdir", "-ok", "-okdir"]
+const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash"]
+const QUIET_COMMANDS = ["echo", "printf", "true", "false", ":", "test", "[", "[[", "kill", "sleep", "wait", "export", "set", "unset", "read", "local", "declare", "typeset", "readonly", "return", "exit", "shift", "cd", "pushd", "popd", "pwd", "umask", "ulimit", "break", "continue", "getopts", "hash", "type", "which", "let"]
+const GIT_WORKTREE_WRITERS = ["init", "clone", "checkout", "restore", "switch", "mv", "rm", "clean", "apply", "am", "stash", "reset", "merge", "rebase", "pull", "cherry-pick", "revert", "worktree", "submodule", "sparse-checkout", "checkout-index", "format-patch", "archive", "bundle"]
+const GIT_WORD_VALUES = ["-m", "--message", "--author", "--grep", "-S", "-G", "--format", "--pretty", "--date", "-n", "--since", "--until", "--after", "--before"]
+const MAX_DERIVED = 96
+const MAX_DEPTH = 4
+const MAX_GLOB_MATCHES = 512
+const GLOB_CHARS = regex.compile("[*?[]", "")
+const PATH_BREAK = regex.compile("[\\\\/]", "")
+const SEGMENT_LITERAL = regex.compile("[.+^\${}()|\\\\\\]]", "g")
+const NUMBER_RANGE = regex.compile("^(-?\\d+)\\.\\.(-?\\d+)\$", "")
+const WORD_BREAK = regex.compile("[\\s;|&<>()]", "")
+const MATCHES_NOTHING = regex.compile("^(?!)\$", "")
+
+type HiddenDenyRule = { rule: permissions.PermissionRule, why: string }
+
+type DenyRuleReach = { denied: permissions.PermissionResult | null, hidden: HiddenDenyRule | null, unread: HiddenDenyRule | null, budget: ReachBudget }
+
+type ReachBudget = { left: int, unsettled: bool }
+
+type BraceBudget = { left: int }
+
+function hasGlob(word: string): bool {
+  return regex.test(GLOB_CHARS, word)
+}
+
+function segmentPattern(segment: string): regex.Regex {
+  let source = ""
+  let i = 0
+  while (i < segment.length) {
+    const char = segment[i]
+    if (char == "*") {
+      source += ".*"
+    } else if (char == "?") {
+      source += "."
+    } else if (char == "[") {
+      const close = segment.indexOf("]", i + 2)
+      if (close == -1) {
+        source += "\\["
+      } else {
+        let inner = segment.slice(i + 1, close)
+        if (inner.startsWith("!")) {
+          inner = "^" + inner.slice(1)
+        }
+        source += `[${inner.split("\\").join("\\\\")}]`
+        i = close
+      }
+    } else {
+      source += regex.replace(SEGMENT_LITERAL, char, "\\\$&")
+    }
+    i += 1
+  }
+  const made = regex.built(`^${source}\$`, "")
+  return made.kind == "made" ? made.regex : MATCHES_NOTHING
+}
+
+function globMatches(pattern: string, cwd: string): string[] | null uses files, shell {
+  const spelled = pathValidation.expandTilde(pattern)
+  const style = fsOperations.style()
+  let folders: string[] = [paths.isAbsolute(style, spelled) ? "/" : cwd]
+  for (const segment of regex.split(PATH_BREAK, spelled)) {
+    if (segment == "" || segment == ".") {
+      continue
+    }
+    if (segment == "..") {
+      folders = folders.map(folder => paths.dirname(style, folder))
+      continue
+    }
+    if (!hasGlob(segment)) {
+      folders = folders.map(folder => paths.join(style, folder, segment))
+      continue
+    }
+    const matches = segmentPattern(segment)
+    let next: string[] = []
+    for (const folder of folders) {
+      const entries = files.list(folder) catch (e: NotFound | Denied) {
+        continue
+      }
+      for (const entry of entries) {
+        if (regex.test(matches, entry.name)) {
+          next.push(paths.join(style, folder, entry.name))
+        }
+      }
+    }
+    if (next.length > MAX_GLOB_MATCHES) {
+      return null
+    }
+    folders = next
+  }
+  return folders
+}
+
+function braceAlternatives(inner: string): string[] | null {
+  let parts: string[] = []
+  let depth = 0
+  let start = 0
+  let i = 0
+  while (i < inner.length) {
+    const char = inner[i]
+    if (char == "\\") {
+      i += 1
+    } else if (char == "{") {
+      depth += 1
+    } else if (char == "}") {
+      depth -= 1
+    } else if (char == "," && depth == 0) {
+      parts.push(inner.slice(start, i))
+      start = i + 1
+    }
+    i += 1
+  }
+  if (parts.length > 0) {
+    parts.push(inner.slice(start))
+    return parts
+  }
+  const range = regex.find(NUMBER_RANGE, inner, 0)
+  if (range == null) {
+    return null
+  }
+  const from = parseInt(inner.slice(range.groups[2], range.groups[3])) ?? 0
+  const to = parseInt(inner.slice(range.groups[4], range.groups[5])) ?? 0
+  if ((to - from > 64) || (from - to > 64)) {
+    return null
+  }
+  const step = from <= to ? 1 : -1
+  let out: string[] = []
+  let value = from
+  while (value != to + step) {
+    out.push(`${value}`)
+    value += step
+  }
+  return out
+}
+
+function braceExpandedWord(word: string, mut budget: BraceBudget): string[] | null {
+  let quote = ""
+  let i = 0
+  while (i < word.length) {
+    const char = word[i]
+    if (quote != "") {
+      if (char == "\\" && quote == "\"") {
+        i += 1
+      } else if (char == quote) {
+        quote = ""
+      }
+      i += 1
+      continue
+    }
+    if (char == "\\") {
+      i += 2
+      continue
+    }
+    if (char == "'" || char == "\"") {
+      quote = char
+      i += 1
+      continue
+    }
+    if (char != "{" || (i > 0 && word[i - 1] == "\$")) {
+      i += 1
+      continue
+    }
+    let depth = 0
+    let close = -1
+    let j = i
+    while (j < word.length && close == -1) {
+      if (word[j] == "\\") {
+        j += 1
+      } else if (word[j] == "{") {
+        depth += 1
+      } else if (word[j] == "}") {
+        depth -= 1
+        if (depth == 0) {
+          close = j
+        }
+      }
+      j += 1
+    }
+    if (close == -1) {
+      return [word]
+    }
+    const alternatives = braceAlternatives(word.slice(i + 1, close))
+    if (alternatives == null) {
+      i += 1
+      continue
+    }
+    let out: string[] = []
+    for (const alternative of alternatives) {
+      const expanded = braceExpandedWord(word.slice(0, i) + alternative + word.slice(close + 1), budget)
+      if (expanded == null) {
+        return null
+      }
+      budget.left -= expanded.length
+      if (budget.left < 0) {
+        return null
+      }
+      out = out.concat(expanded)
+    }
+    return out
+  }
+  return [word]
+}
+
+type BraceState = { out: string, word: string, changed: bool, failed: bool }
+
+function flushWord(mut state: BraceState, mut budget: BraceBudget) {
+  if (state.word == "") {
+    return
+  }
+  const expanded = braceExpandedWord(state.word, budget)
+  if (expanded == null) {
+    state.failed = true
+    return
+  }
+  if (expanded.length != 1 || expanded[0] != state.word) {
+    state.changed = true
+  }
+  state.out += expanded.filter(part => part != "").join(" ")
+  state.word = ""
+}
+
+function braceExpanded(command: string): string | null {
+  if (!command.includes("{") || command.includes("<<")) {
+    return null
+  }
+  let budget: BraceBudget = { left: 64 }
+  let state: BraceState = { out: "", word: "", changed: false, failed: false }
+  let quote = ""
+  let i = 0
+  while (i < command.length) {
+    const char = command[i]
+    if (quote != "") {
+      state.word += char
+      if (char == "\\" && quote == "\"" && i + 1 < command.length) {
+        i += 1
+        state.word += command[i]
+      } else if (char == quote) {
+        quote = ""
+      }
+      i += 1
+      continue
+    }
+    if (char == "\\" && i + 1 < command.length) {
+      state.word += char + command[i + 1]
+      i += 2
+      continue
+    }
+    if (char == "'" || char == "\"") {
+      quote = char
+      state.word += char
+      i += 1
+      continue
+    }
+    if (regex.test(WORD_BREAK, char)) {
+      flushWord(state, budget)
+      if (state.failed) {
+        return null
+      }
+      state.out += char
+      i += 1
+      continue
+    }
+    state.word += char
+    i += 1
+  }
+  flushWord(state, budget)
+  if (state.failed) {
+    return null
+  }
+  return state.changed ? state.out : null
+}
+
+const DASH_FLAG = regex.compile("^-", "")
+const SUDO_FLAG = regex.compile("^-|^[A-Za-z_][A-Za-z0-9_]*=", "")
+const SHELL_C_CLUSTER = regex.compile("^-[A-Za-z]*c[A-Za-z]*\$", "")
+
+type Peeled = { kind: "rest", words: (string | null)[] } | { kind: "scripts", words: (string | null)[] } | { kind: "stands" }
+
+type ShellScript = { kind: "script", script: string | null } | { kind: "file", file: string } | { kind: "stdin" }
+
+function afterFlags(args: (string | null)[], valued: string, flags: regex.Regex): int {
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg == null || arg == "--" || !regex.test(flags, arg)) {
+      break
+    }
+    i += arg.length == 2 && valued.includes(arg[1]) ? 2 : 1
+  }
+  return i < args.length && args[i] == "--" ? i + 1 : i
+}
+
+function namesProcess(arg: string | null): bool {
+  return arg == "--pid" || (arg != null && arg.length == 2 && arg[0] == "-" && arg[1] == "p")
+}
+
+function joinedOrNull(words: (string | null)[]): string | null {
+  let out: string[] = []
+  for (const word of words) {
+    if (word == null) {
+      return null
+    }
+    out.push(word)
+  }
+  return out.join(" ")
+}
+
+function rest(words: (string | null)[]): Peeled {
+  return { kind: "rest", words }
+}
+
+function restOrStands(words: (string | null)[]): Peeled {
+  return words.length > 0 ? { kind: "rest", words } : { kind: "stands" }
+}
+
+function peelEnv(args: (string | null)[]): Peeled | null {
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg == null) {
+      return null
+    }
+    if (arg == "--" || arg == "-") {
+      i += 1
+      if (arg == "--") {
+        break
+      }
+      continue
+    }
+    if (!arg.startsWith("-") && arg.includes("=")) {
+      i += 1
+    } else if (arg == "-u" || arg == "-C" || arg == "--unset" || arg == "--chdir") {
+      i += 2
+    } else if (arg == "-S" || arg == "--split-string") {
+      return { kind: "scripts", words: [joinedOrNull(args.slice(i + 1))] }
+    } else if (arg.startsWith("--split-string=")) {
+      return { kind: "scripts", words: [arg.slice(15)] }
+    } else if (arg.startsWith("-S") && arg.length > 2) {
+      return { kind: "scripts", words: [arg.slice(2)] }
+    } else if (arg.startsWith("-")) {
+      i += 1
+    } else {
+      break
+    }
+  }
+  return i < args.length ? rest(args.slice(i)) : { kind: "stands" }
+}
+
+function peelOnce(name: string, args: (string | null)[]): Peeled | null {
+  switch (name) {
+    case "env":
+      return peelEnv(args)
+    case "command":
+      return args.length > 0 && (args[0] == "-v" || args[0] == "-V") ? { kind: "stands" } : rest(args.slice(afterFlags(args, "", DASH_FLAG)))
+    case "builtin":
+      return args.length > 0 && (args[0] == "-v" || args[0] == "-V") ? { kind: "stands" } : rest(args.slice(afterFlags(args, "", DASH_FLAG)))
+    case "exec":
+      const execAt = afterFlags(args, "a", DASH_FLAG)
+      return execAt < args.length ? rest(args.slice(execAt)) : { kind: "stands" }
+    case "nice":
+      return rest(args.slice(afterFlags(args, "n", DASH_FLAG)))
+    case "caffeinate":
+      return rest(args.slice(afterFlags(args, "tw", DASH_FLAG)))
+    case "ionice":
+      return args.some(namesProcess) ? { kind: "stands" } : rest(args.slice(afterFlags(args, "cn", DASH_FLAG)))
+    case "stdbuf":
+      return rest(args.slice(afterFlags(args, "ioe", DASH_FLAG)))
+    case "timeout":
+      return rest(args.slice(afterFlags(args, "ks", DASH_FLAG) + 1))
+    case "taskset":
+      return args.some(namesProcess) ? { kind: "stands" } : rest(args.slice(afterFlags(args, "", DASH_FLAG) + 1))
+    case "chrt":
+      return args.some(namesProcess) ? { kind: "stands" } : rest(args.slice(afterFlags(args, "", DASH_FLAG) + 1))
+    case "sudo":
+      return rest(args.slice(afterFlags(args, "ugCDhprtTURa", SUDO_FLAG)))
+    case "doas":
+      return rest(args.slice(afterFlags(args, "ugCDhprtTURa", SUDO_FLAG)))
+    case "flock":
+      const locked = args.slice(afterFlags(args, "wE", DASH_FLAG) + 1)
+      if (locked.length > 0 && (locked[0] == "-c" || locked[0] == "--command")) {
+        return { kind: "scripts", words: [locked.length > 1 ? locked[1] : null] }
+      }
+      return restOrStands(locked)
+    case "script":
+      let literal: string[] = []
+      for (const arg of args) {
+        if (arg != null) {
+          literal.push(arg)
+        }
+      }
+      const scripted = shellWords.optionValuesOf(literal, "c", ["--command"])
+      if (scripted.length > 0) {
+        return { kind: "scripts", words: scripted.map(script => script) }
+      }
+      return restOrStands(args.slice(afterFlags(args, "tT", DASH_FLAG) + 1))
+    case "watch":
+      const watched = args.slice(afterFlags(args, "n", DASH_FLAG))
+      return watched.length == 0 ? { kind: "stands" } : { kind: "scripts", words: [joinedOrNull(watched)] }
+    case "parallel":
+      return restOrStands(args.slice(afterFlags(args, "jSN", DASH_FLAG)).filter(arg => arg != ":::" && arg != "::::" && arg != ":::+"))
+    case "xargs":
+      const xargsAt = afterFlags(args, "aEdILnPsJ", DASH_FLAG)
+      return xargsAt < args.length ? rest(args.slice(xargsAt)) : { kind: "stands" }
+    case "eval":
+      return args.length == 0 ? { kind: "stands" } : { kind: "scripts", words: [joinedOrNull(args)] }
+    case "alias":
+      let aliased: (string | null)[] = []
+      for (const arg of args) {
+        if (arg == null) {
+          aliased.push(null)
+        } else if (!arg.startsWith("-") && arg.includes("=")) {
+          aliased.push(arg.slice(arg.indexOf("=") + 1))
+        }
+      }
+      return { kind: "scripts", words: aliased }
+    case "trap":
+      const trapAt = afterFlags(args, "", DASH_FLAG)
+      const script = trapAt < args.length ? args[trapAt] : null
+      return trapAt >= args.length || script == "-" || script == "" || args.length - trapAt < 2 ? { kind: "stands" } : { kind: "scripts", words: [script] }
+  }
+  if (["time", "nohup", "chronic", "unbuffer", "nocache", "coproc", "busybox", "setsid"].includes(name)) {
+    return rest(args.slice(afterFlags(args, "", DASH_FLAG)))
+  }
+  return null
+}
+
+function shellScript(args: (string | null)[]): ShellScript {
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg == null) {
+      return { kind: "script", script: null }
+    }
+    if (arg == "--") {
+      if (i + 1 >= args.length) {
+        return { kind: "stdin" }
+      }
+      const file = args[i + 1]
+      return file == null ? { kind: "script", script: null } : { kind: "file", file }
+    }
+    if (arg == "-s") {
+      return { kind: "stdin" }
+    }
+    if (arg == "-o" || arg == "-O" || arg == "+o" || arg == "+O" || arg == "--rcfile" || arg == "--init-file") {
+      i += 2
+      continue
+    }
+    if (regex.test(SHELL_C_CLUSTER, arg)) {
+      return { kind: "script", script: i + 1 < args.length ? args[i + 1] : null }
+    }
+    if (arg.startsWith("-") || arg.startsWith("+")) {
+      i += 1
+      continue
+    }
+    return { kind: "file", file: arg }
+  }
+  return { kind: "stdin" }
+}
+
+function shellOptions(args: (string | null)[]): string[] {
+  let options: string[] = []
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg == null || arg == "--" || !(arg.startsWith("-") || arg.startsWith("+"))) {
+      break
+    }
+    options.push(arg)
+    if (arg == "-o" || arg == "-O" || arg == "+o" || arg == "+O" || arg == "--rcfile" || arg == "--init-file") {
+      i += 2
+      continue
+    }
+    if (regex.test(SHELL_C_CLUSTER, arg)) {
+      break
+    }
+    i += 1
+  }
+  return options
+}
+
+const SHELL_IN_SCRIPT = regex.compile("(?:^|[\\s;&|(])(?:exec\\s+)?(?:\\S*\\/)?(?:sh|bash|zsh|dash|ksh|mksh|ash|fish|csh|tcsh)(?=\$|[\\s;&|)])", "")
+const INTERACTIVE_SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "csh", "tcsh"]
+const URI_RESERVED = ";/?:@&=+\$,#"
+const FUSED_SHORT = regex.compile("^-[A-Za-z][^-]", "")
+const NAME_WORD = regex.compile("^[A-Za-z_][A-Za-z0-9_]*\$", "")
+const AT_OR_ANGLE_HEAD = regex.compile("^[@<]", "")
+const NAMED_FEED = regex.compile("^[A-Za-z_][A-Za-z0-9_]*=[@<](.+)\$", "")
+const QUOTE_MARKS = regex.compile("['\"`]", "")
+const QUOTED_IN_CODE = regex.compile("(['\"`])((?:(?!\\1)[^\\\\\\n]){1,400})\\1", "g")
+const WORDISH = regex.compile("[\\w.~]", "")
+const HAS_SPACE = regex.compile("\\s", "")
+const INSIDE_BREAKS = regex.compile("[\\s'\"`;|&<>()=,]+", "")
+const HAS_WORD = regex.compile("\\w", "")
+const PATHISH = regex.compile("[\\\\/.~]", "")
+const FEED_MARK = regex.compile("[@<]", "")
+
+function programNamed(word: string): string {
+  return shellRuleMatching.programComparedName(paths.basename("posix", word))
+}
+
+function startedProgramIsShell(command: string | null, args: string[]): bool {
+  if (command == null || command == "") {
+    return false
+  }
+  let argv: (string | null)[] = [command]
+  for (const arg of args) {
+    argv.push(arg)
+  }
+  for (let rounds = 0; rounds < 8; rounds += 1) {
+    if (argv.length == 0) {
+      return false
+    }
+    const head = argv[0]
+    if (head == null) {
+      return false
+    }
+    const base = programNamed(head)
+    const rest = argv.slice(1)
+    if (INTERACTIVE_SHELLS.includes(base)) {
+      const run = shellScript(rest)
+      if (run.kind == "stdin") {
+        return true
+      }
+      if (run.kind != "script") {
+        return false
+      }
+      const script = run.script
+      return script == null || regex.test(SHELL_IN_SCRIPT, script)
+    }
+    if (base == "su") {
+      return true
+    }
+    if ((base == "sudo" || base == "doas") && rest.some(arg => arg == "-s" || arg == "-i" || arg == "--shell" || arg == "--login")) {
+      return true
+    }
+    const peeled = peelOnce(base, rest)
+    if (peeled == null) {
+      return false
+    }
+    if (peeled.kind == "stands") {
+      return base == "script"
+    }
+    if (peeled.kind == "scripts") {
+      return peeled.words.some(script => script == null || regex.test(SHELL_IN_SCRIPT, script))
+    }
+    if (peeled.words.length == 0) {
+      return base == "script" || base == "sudo" || base == "doas"
+    }
+    argv = peeled.words
+  }
+  return false
+}
+
+function hexValue(text: string): int {
+  let value = 0
+  for (const c of text.toLowerCase().split("")) {
+    const digit = "0123456789abcdef".indexOf(c)
+    if (digit < 0) {
+      return -1
+    }
+    value = value * 16 + digit
+  }
+  return value
+}
+
+function decodedUri(text: string): string | null {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] != "%") {
+      out += text[i]
+      i += 1
+      continue
+    }
+    if (i + 3 > text.length) {
+      return null
+    }
+    const value = hexValue(text.slice(i + 1, i + 3))
+    if (value < 0) {
+      return null
+    }
+    const char = String.fromCharCode(value)
+    out += value < 128 && URI_RESERVED.includes(char) ? text.slice(i, i + 3) : char
+    i += 3
+  }
+  return utf8.valid(out) ? out : null
+}
+
+function fileUrlPath(url: string): string {
+  const path = url.slice(7)
+  return decodedUri(path) ?? path
+}
+
+function quotedInCode(text: string): string[] {
+  if (!regex.test(QUOTE_MARKS, text)) {
+    return []
+  }
+  let quoted: string[] = []
+  for (const found of regex.all(QUOTED_IN_CODE, text)) {
+    const inner = found.groups[4] < 0 ? "" : text.slice(found.groups[4], found.groups[5])
+    if (regex.test(WORDISH, inner) && !regex.test(HAS_SPACE, inner)) {
+      quoted.push(inner)
+    }
+  }
+  return quoted.slice(0, 64)
+}
+
+function operandPaths(args: string[]): string[] {
+  let found: string[] = []
+  for (const arg of args) {
+    if (arg == "" || arg == "-" || arg == "--") {
+      continue
+    }
+    if (arg.startsWith("-")) {
+      const equals = arg.indexOf("=")
+      if (equals != -1 && equals < arg.length - 1) {
+        found.push(arg.slice(equals + 1))
+      } else if (regex.test(FUSED_SHORT, arg) && arg.length > 2) {
+        found.push(arg.slice(2))
+      }
+      continue
+    }
+    found.push(arg)
+    const equals = arg.indexOf("=")
+    if (equals > 0 && equals < arg.length - 1 && regex.test(NAME_WORD, arg.slice(0, equals))) {
+      found.push(arg.slice(equals + 1))
+    }
+  }
+  let out: string[] = []
+  for (const path of found) {
+    const plain = regex.replace(AT_OR_ANGLE_HEAD, path, "")
+    if (plain.startsWith("file://")) {
+      out.push(fileUrlPath(plain))
+      continue
+    }
+    const named = regex.find(NAMED_FEED, plain, 0)
+    if (named != null) {
+      out.push(plain)
+      out.push(plain.slice(named.groups[2], named.groups[3]))
+    } else {
+      out.push(plain)
+      out = out.concat(quotedInCode(plain))
+    }
+  }
+  return out
+}
+
+function pathsInside(word: string): string[] {
+  let spelled: string[] = []
+  for (const part of regex.split(INSIDE_BREAKS, word)) {
+    if (!regex.test(HAS_WORD, part) || !regex.test(PATHISH, part)) {
+      continue
+    }
+    for (const one of part.includes("\\") ? [part, part.split("\\").join("/")] : [part]) {
+      if (!spelled.includes(one) && one != word) {
+        spelled.push(one)
+      }
+    }
+  }
+  return spelled.slice(0, 64)
+}
+
+function curlReads(args: string[]): string[] {
+  const posted = shellWords.optionValuesOf(args, "Fd", ["--form", "--form-string", "--data", "--data-binary", "--data-ascii", "--data-urlencode", "--json"])
+  let sent: string[] = []
+  for (const value of posted) {
+    const at = regex.find(FEED_MARK, value, 0)
+    if (at != null) {
+      sent.push(value.slice(at.start + 1).split(";")[0])
+    }
+  }
+  const urls = args.filter(arg => arg.startsWith("file://")).map(fileUrlPath)
+  return sent.concat(shellWords.optionValuesOf(args, "TK", ["--upload-file", "--config", "--cacert", "--cert", "--key"]), urls)
+}
+
+
+const ESTATE_RULE: permissions.PermissionRule = { source: "session", ruleBehavior: "deny", ruleValue: { toolName: "Edit", ruleContent: "Mercury configuration" } }
+const FIRST_GLOB = regex.compile("[*?[]", "")
+const LAST_NAME = regex.compile("[^\\\\/]*\$", "")
+const DUPLICATE_OP = regex.compile("^[<>]&\$", "")
+const DIGIT_TARGET = regex.compile("^\\d+\$", "")
+const IN_PLACE = regex.compile("^-[A-Za-z]*i", "")
+const SPACES = regex.compile("\\s+", "")
+const SLASHES = regex.compile("[\\\\/]+", "")
+const ECHO_FLAGS = regex.compile("^-[neE]+\$", "")
+const GIT_VALUE_ASSIGNED = regex.compile("^--(?:message|author|grep|format|pretty|date|since|until|after|before)=", "")
+const BACKGROUND = regex.compile("(?<![&>|<])&(?![&>])", "")
+const INTERACTIVE_OPTION = regex.compile("^-[A-Za-z]*i[A-Za-z]*\$", "")
+const GIT_ALIAS = regex.compile("^alias\\.([^=]+)=([\\s\\S]*)\$", "")
+const BASH_ENV_FILES = regex.compile("(?:^|[\\s;&|(])(?:export\\s+)?BASH_ENV=(\"[^\"]*\"|'[^']*'|[^\\s;&|)]*)", "g")
+const ENV_FILES = regex.compile("(?:^|[\\s;&|(])(?:export\\s+)?ENV=(\"[^\"]*\"|'[^']*'|[^\\s;&|)]*)", "g")
+const QUOTED_WHOLE = regex.compile("^([\"'])([\\s\\S]*)\\1\$", "")
+
+type DenyRuleReachPorts = {
+  judge: (command: string, cwd: string, budget: ReachBudget) => DenyRuleReach uses files, shell, clock, random, screen fails shell.NotStarted,
+  bashDenyRule: (candidate: string) => permissions.PermissionRule | null uses files, shell fails shell.NotStarted,
+  estate: ((path: string) => bool uses files, shell fails shell.NotStarted) | null,
+  readOnly: ((command: string, cwd: string) => bool uses files, shell, clock, random, screen fails shell.NotStarted) | null
+}
+
+type Reach = {
+  context: permissions.ToolPermissionContext,
+  estate: ((path: string) => bool uses files, shell fails shell.NotStarted) | null,
+  kinds: string[],
+  anyRule: permissions.PermissionRule | null,
+  fileRule: permissions.PermissionRule | null,
+  fileRules: permissions.PermissionRule[],
+  hidden: HiddenDenyRule | null,
+  unread: HiddenDenyRule | null,
+  seat: string
+}
+
+type PathFound = { kind: "rule", rule: permissions.PermissionRule, path: string } | { kind: "unread" }
+
+type Peel = { kind: "argv", argv: (string | null)[], changed: bool, scripts: (string | null)[] } | { kind: "denied", denied: permissions.PermissionResult }
+
+type OperandGroups = { operands: string[], reads: string[], kind: string }
+
+type ScriptFeed = { target: string | null, cwds: string[] }
+
+function isEstateRule(rule: permissions.PermissionRule): bool {
+  return rule.source == "session" && rule.ruleValue.toolName == "Edit" && rule.ruleValue.ruleContent == "Mercury configuration"
+}
+
+function standOf(view: commandViews.View): commandViews.Stand {
+  return { cwds: view.cwds, left: view.left }
+}
+
+function hide(mut reach: Reach, rule: permissions.PermissionRule | null, why: string) {
+  if (rule != null && reach.hidden == null) {
+    reach.hidden = { rule, why }
+  }
+}
+
+function resolvedIn(folder: string, path: string): string uses files, shell {
+  return paths.join(fsOperations.style(), folder, pathValidation.expandTilde(path))
+}
+
+function estateHolds(reach: Reach, path: string): bool uses files, shell {
+  const estate = reach.estate
+  return estate != null && estate(path)
+}
+
+function fileDenial(reach: Reach, path: string, folder: string, wanted: string[]): permissions.PermissionRule | null uses files, shell, random {
+  for (const kind of wanted) {
+    if (!reach.kinds.includes(kind)) {
+      continue
+    }
+    const check = pathValidation.validatePath(path, folder, reach.context, kind == "read" ? "read" : "create")
+    const reason = check.decisionReason
+    if (!check.allowed && reason != null && reason.type == "rule" && reason.rule.ruleBehavior == "deny") {
+      return reason.rule
+    }
+  }
+  return wanted.includes("edit") && estateHolds(reach, resolvedIn(folder, path)) ? ESTATE_RULE : null
+}
+
+function pathFound(reach: Reach, written: string, stand: commandViews.Stand, wanted: string[]): PathFound | null uses files, shell, random {
+  const placed = commandViews.placedPath(written, stand)
+  const path = placed.path
+  for (const folder of placed.folders) {
+    if (!hasGlob(path)) {
+      const rule = fileDenial(reach, path, folder, wanted)
+      if (rule != null) {
+        return { kind: "rule", rule, path: resolvedIn(folder, path) }
+      }
+      continue
+    }
+    const matches = globMatches(path, folder)
+    if (matches == null) {
+      return { kind: "unread" }
+    }
+    for (const match of matches) {
+      const rule = fileDenial(reach, match, folder, wanted)
+      if (rule != null) {
+        return { kind: "rule", rule, path: match }
+      }
+    }
+    const glob = regex.find(FIRST_GLOB, path, 0)
+    const above = regex.replace(LAST_NAME, path.slice(0, glob == null ? path.length : glob.start), "")
+    if (above != "" && wanted.includes("edit") && estateHolds(reach, resolvedIn(folder, above))) {
+      return { kind: "rule", rule: ESTATE_RULE, path: resolvedIn(folder, above) }
+    }
+  }
+  return null
+}
+
+function treeDenies(reach: Reach, path: string, wanted: string[]): permissions.PermissionRule | null uses files, shell {
+  for (const kind of wanted) {
+    if (reach.kinds.includes(kind)) {
+      const found = filesystem.matchingRulesForInput(path, reach.context, kind, "deny")
+      if (found.length > 0) {
+        return found[0]
+      }
+    }
+  }
+  return wanted.includes("edit") && estateHolds(reach, path) ? ESTATE_RULE : null
+}
+
+function treeDenial(reach: Reach, roots: string[], stand: commandViews.Stand, wanted: string[], names: regex.Regex[]): PathFound | null uses files, shell {
+  const budget = scanCeiling.scanCeiling()
+  let visited = 0
+  let queue: string[] = []
+  for (const folder of commandViews.unique(stand.cwds.concat(stand.left))) {
+    for (const root of roots) {
+      const place = commandViews.placedPath(root, stand)
+      if (place.folders.includes(folder)) {
+        queue.push(resolvedIn(folder, place.path))
+      }
+    }
+  }
+  if (wanted.includes("edit")) {
+    for (const root of queue) {
+      if (estateHolds(reach, root)) {
+        return { kind: "rule", rule: ESTATE_RULE, path: root }
+      }
+    }
+  }
+  let seen: string[] = []
+  const style = fsOperations.style()
+  while (queue.length > 0) {
+    const folder = queue[queue.length - 1]
+    queue = queue.slice(0, queue.length - 1)
+    if (seen.includes(folder)) {
+      continue
+    }
+    seen.push(folder)
+    if (names.length == 0) {
+      const own = treeDenies(reach, folder, wanted)
+      if (own != null) {
+        return { kind: "rule", rule: own, path: folder }
+      }
+    }
+    const entries = files.list(folder) catch (e: NotFound | Denied) {
+      continue
+    }
+    for (const entry of entries) {
+      visited += 1
+      if (visited > budget) {
+        return { kind: "unread" }
+      }
+      const full = paths.join(style, folder, entry.name)
+      const isFolder = entry.kind == "folder"
+      if (isFolder) {
+        queue.push(full)
+      }
+      if (names.length > 0 ? !names.some(name => regex.test(name, entry.name)) : isFolder) {
+        continue
+      }
+      const rule = treeDenies(reach, full, wanted)
+      if (rule != null) {
+        return { kind: "rule", rule, path: full }
+      }
+    }
+  }
+  return null
+}
+
+function refusal(reach: Reach, subject: string, path: string, rule: permissions.PermissionRule, kind: string): permissions.PermissionResult uses files, shell {
+  if (isEstateRule(rule)) {
+    const message = `${subject} would change Mercury's configuration`
+    return { behavior: "deny", message, decisionReason: { type: "other", reason: message } }
+  }
+  const context = reach.context
+  const said = ruleReason.withRuleReason(context, rule, () => filesystem.matchingRulesForInput(path, context, kind, "deny"))
+  return { behavior: "deny", message: ruleReason.refusalWithReason(ruleReason.ruleSentence(subject, "deny", said), said.ruleValue.reason), decisionReason: { type: "rule", rule: said } }
+}
+
+function kindOf(rule: permissions.PermissionRule): string {
+  return READ_RULE_TOOLS.includes(rule.ruleValue.toolName) ? "read" : "edit"
+}
+
+function firstRuleOfKind(reach: Reach, kind: string): permissions.PermissionRule | null {
+  for (const rule of reach.fileRules) {
+    if (kindOf(rule) == kind) {
+      return rule
+    }
+  }
+  return null
+}
+
+function checkRedirect(mut reach: Reach, op: string, target: string | null, stand: commandViews.Stand, known: bool): permissions.PermissionResult | null uses files, shell, random {
+  if (reach.kinds.length == 0 || regex.test(DUPLICATE_OP, op) || (target != null && (regex.test(DIGIT_TARGET, target) || target == "-" || target == "/dev/null"))) {
+    return null
+  }
+  const kind = OUTPUT_OPERATORS.includes(op) ? "edit" : "read"
+  if (!reach.kinds.includes(kind)) {
+    return null
+  }
+  if (target == null || !known) {
+    hide(reach, firstRuleOfKind(reach, kind), target == null ? "a redirect names its file at run time" : "the folder a redirect resolves in could not be established")
+    return null
+  }
+  const found = pathFound(reach, target, stand, [kind])
+  if (found == null) {
+    return null
+  }
+  if (found.kind == "unread") {
+    hide(reach, firstRuleOfKind(reach, kind), `the wildcard ${target} matches more files than Mercury reads`)
+    return null
+  }
+  return refusal(reach, kind == "edit" ? `The redirection to ${found.path}` : `The input redirect from ${found.path}`, found.path, found.rule, kind)
+}
+
+function operandGroups(base: string, words: string[], seat: string): OperandGroups uses files, shell {
+  const edits = base == "sed" ? words.some(word => regex.test(IN_PLACE, word) || word.startsWith("--in-place")) : bashPathValidation.operationTypeOf(base) != "read"
+  const flagged = (base == "cp" || base == "mv") && words.some(word => word.startsWith("-"))
+  const targets: string[] = flagged ? shellWords.optionValuesOf(words, "t", ["--target-directory"]) : []
+  const operands = flagged ? words.filter(word => !word.startsWith("-") && !targets.includes(word)).concat(targets) : bashPathValidation.extractOperands(base, words, seat)
+  let sources: string[] = []
+  if (base == "cp" || base == "mv") {
+    const end = operands.length - (targets.length > 0 ? targets.length : 1)
+    sources = end > 0 ? operands.slice(0, end) : []
+  }
+  const reads = base == "dd" ? words.filter(word => word.startsWith("if=")).map(word => word.slice(3)) : sources
+  return { operands, reads, kind: edits ? "edit" : "read" }
+}
+
+function writtenOperands(argv: string[], seat: string): string[] uses files, shell {
+  const base = programNamed(argv.length > 0 ? argv[0] : "")
+  let written = shellWords.optionNamedWrites(argv)
+  if (bashPathValidation.isPathCommand(base) && bashPathValidation.operationTypeOf(base) != "read") {
+    const groups = operandGroups(base, argv.slice(1), seat)
+    if (groups.kind == "edit") {
+      written = written.concat(base == "cp" ? groups.operands.slice(groups.reads.length) : groups.operands)
+    }
+  }
+  return written
+}
+
+function msysSpelling(folder: string, operand: string): string | null uses files {
+  if (hostPaths.msysDrivePathToNative(operand, true) != operand) {
+    return operand
+  }
+  return paths.parse("windows", operand).root == "" && hostPaths.msysDrivePathToNative(folder, true) != folder ? `${folder}/${operand}` : null
+}
+
+function msysWriteTarget(spelling: string): string | null uses files {
+  const native = hostPaths.msysDrivePathToNative(spelling, true)
+  const parsedRoot = paths.parse("windows", native).root
+  const root = parsedRoot == "" ? "\\" : parsedRoot
+  const segments = regex.split(SLASHES, native.slice(parsedRoot.length)).filter(segment => segment != "")
+  if (!fsOperations.exists(root)) {
+    return null
+  }
+  if (!segments.includes("..")) {
+    return native
+  }
+  let path = root
+  for (const segment of segments) {
+    if (segment == "..") {
+      const parent = fsOperations.safeResolvePath(path)
+      if (path == root || !parent.isCanonical) {
+        return null
+      }
+      path = paths.dirname("windows", parent.resolvedPath)
+    } else if (segment != ".") {
+      path = paths.join("windows", path, segment)
+    }
+  }
+  return path
+}
+
+function msysEntered(folder: string, target: string): string uses files, shell {
+  const operand = pathValidation.expandTilde(target)
+  const spelling = msysSpelling(folder, operand)
+  return spelling == null ? paths.join(fsOperations.style(), folder, operand) : paths.normalize("posix", spelling)
+}
+
+function msysCheck(reach: Reach, cwd: string, word: string, stand: commandViews.Stand, known: bool, subject: string): permissions.PermissionResult | null uses files, shell, random {
+  const placed = commandViews.placedPath(word, stand)
+  if (!known && !paths.isAbsolute("windows", placed.path)) {
+    return null
+  }
+  for (const folder of placed.folders) {
+    const spelling = msysSpelling(folder, placed.path)
+    if (spelling == null) {
+      continue
+    }
+    const native = msysWriteTarget(spelling)
+    if (native == null) {
+      continue
+    }
+    const found = pathFound(reach, native, { cwds: [cwd], left: [] }, ["edit"])
+    if (found != null && found.kind == "rule") {
+      return refusal(reach, `${subject} ${found.path}`, found.path, found.rule, "edit")
+    }
+  }
+  return null
+}
+
+function msysRedirect(reach: Reach, cwd: string, op: string, target: string | null, stand: commandViews.Stand, known: bool): permissions.PermissionResult | null uses files, shell, random {
+  if (!OUTPUT_OPERATORS.includes(op) || target == null || target == "-" || regex.test(DIGIT_TARGET, target)) {
+    return null
+  }
+  return msysCheck(reach, cwd, target, stand, known, "The redirection to")
+}
+
+function literalArgv(argv: (string | null)[]): string[] | null {
+  let words: string[] = []
+  for (const word of argv) {
+    if (word == null) {
+      return null
+    }
+    words.push(word)
+  }
+  return words
+}
+
+function msysWriteDenial(root: bashParser.TsNode, cwd: string, reach: Reach): permissions.PermissionResult | null uses files, shell, random {
+  const walked = commandViews.commandViews(root, cwd, (_name, _words) => commandViews.UNKNOWN, (folder, target) => msysEntered(folder, target))
+  for (const one of walked.loose) {
+    const denied = msysRedirect(reach, cwd, one.op, one.target, { cwds: one.cwds, left: one.left }, one.cwdKnown)
+    if (denied != null) {
+      return denied
+    }
+  }
+  for (const view of walked.views) {
+    for (const one of view.redirects) {
+      const denied = msysRedirect(reach, cwd, one.op, one.target, standOf(view), view.cwdKnown)
+      if (denied != null) {
+        return denied
+      }
+    }
+    const literal = literalArgv(view.argv)
+    if (literal == null) {
+      continue
+    }
+    const peeled = wrappers.peelWrappers(literal)
+    if (peeled.failReason != "") {
+      continue
+    }
+    const base = programNamed(peeled.words.length > 0 ? peeled.words[0] : "")
+    for (const word of writtenOperands(peeled.words, reach.seat)) {
+      const denied = msysCheck(reach, cwd, word, standOf(view), view.cwdKnown, `The ${base} write to`)
+      if (denied != null) {
+        return denied
+      }
+    }
+  }
+  return null
+}
+
+function feedOf(name: string, words: string[], seat: string): commandViews.Feed uses files, shell {
+  const base = paths.basename("posix", name)
+  if (base == "echo" || base == "printf") {
+    const text = words.filter(word => base != "echo" || !regex.test(ECHO_FLAGS, word)).join(" ")
+    return { kind: "said", said: [base == "printf" ? text.split("\\n").join("\n").split("\\t").join("\t") : text] }
+  }
+  if (base == "find") {
+    return { kind: "tree", roots: bashPathValidation.extractOperands("find", words, seat), names: shellWords.optionValuesOf(words, "", ["-name", "-iname"]).map(segmentPattern), exact: true }
+  }
+  if (base == "git") {
+    return { kind: "tree", roots: ["."], names: [], exact: false }
+  }
+  if (!bashPathValidation.isPathCommand(base)) {
+    return commandViews.UNKNOWN
+  }
+  const roots = bashPathValidation.extractOperands(base, words, seat)
+  return { kind: "tree", roots: roots.length == 0 ? ["."] : roots, names: [], exact: false }
+}
+
+function peeledOf(mut reach: Reach, view: commandViews.View): Peel uses files, shell, random {
+  let argv = view.argv
+  let changed = false
+  let scripts: (string | null)[] = []
+  for (let rounds = 0; rounds < 8; rounds += 1) {
+    const head = argv.length > 0 ? argv[0] : null
+    if (head == null) {
+      break
+    }
+    const base = programNamed(head)
+    const known = bashPathValidation.isPathCommand(base) || SHELLS.includes(base) || QUIET_COMMANDS.includes(base) || readOnlyCommandValidation.LISTED_WORDS.includes(base) || peelOnce(base, []) != null
+    let wrapper = programNamed(head)
+    if (head.includes("/") && known) {
+      let named: (string | null)[] = [base]
+      argv = named.concat(argv.slice(1))
+      changed = true
+      wrapper = programNamed(base)
+    }
+    const peeled = peelOnce(wrapper, argv.slice(1))
+    if (peeled == null || peeled.kind == "stands") {
+      break
+    }
+    if (peeled.kind == "scripts") {
+      scripts = peeled.words
+      break
+    }
+    if (peeled.words.length == 0) {
+      break
+    }
+    argv = peeled.words
+    changed = true
+    if (wrapper != "xargs") {
+      continue
+    }
+    const fed = view.feed
+    if (fed.kind == "said") {
+      let added: (string | null)[] = []
+      for (const text of fed.said) {
+        for (const word of regex.split(SPACES, text)) {
+          if (word != "") {
+            added.push(word)
+          }
+        }
+      }
+      argv = argv.concat(added)
+    } else if (reach.kinds.length > 0 && fed.kind != "tree") {
+      hide(reach, reach.fileRule, "xargs takes its operands from a pipe")
+    } else if (reach.kinds.length > 0 && fed.kind == "tree") {
+      const first = argv.length > 0 ? argv[0] : null
+      const ran = paths.basename("posix", first ?? "")
+      const reader = bashPathValidation.operationTypeOf(ran) == "read"
+      const found = treeDenial(reach, fed.roots, standOf(view), reader ? ["read"] : ["read", "edit"], fed.names)
+      if (found != null && found.kind == "unread") {
+        hide(reach, reach.fileRule, "xargs takes its operands from a tree larger than Mercury reads")
+      } else if (found != null && found.kind == "rule" && fed.exact) {
+        return { kind: "denied", denied: refusal(reach, `The ${ran} of ${found.path}`, found.path, found.rule, kindOf(found.rule)) }
+      } else if (found != null && found.kind == "rule") {
+        hide(reach, found.rule, `xargs may hand ${found.path} to ${ran}`)
+      }
+    }
+  }
+  return { kind: "argv", argv, changed, scripts }
+}
+
+function findDenial(mut reach: Reach, view: commandViews.View, words: string[]): permissions.PermissionResult | null uses files, shell {
+  const roots = bashPathValidation.extractOperands("find", words, reach.seat)
+  let ranAt = -1
+  for (let k = 0; k < words.length && ranAt < 0; k += 1) {
+    if (FIND_RUNS.includes(words[k])) {
+      ranAt = k
+    }
+  }
+  const ran = ranAt + 1 < words.length ? words[ranAt + 1] : ""
+  const reader = bashPathValidation.operationTypeOf(ran) == "read"
+  let wanted: string[] = []
+  if (words.includes("-delete")) {
+    wanted = ["edit"]
+  } else if (ranAt >= 0) {
+    wanted = reader ? ["read"] : ["read", "edit"]
+  }
+  if (wanted.length == 0) {
+    return null
+  }
+  const found = treeDenial(reach, roots, standOf(view), wanted, shellWords.optionValuesOf(words, "", ["-name", "-iname"]).map(segmentPattern))
+  if (found != null && found.kind == "unread") {
+    hide(reach, reach.fileRule, "find acts on a tree larger than Mercury reads")
+  } else if (found != null && found.kind == "rule") {
+    return refusal(reach, `The find over ${found.path}`, found.path, found.rule, kindOf(found.rule))
+  }
+  return null
+}
+
+function curlDenial(reach: Reach, view: commandViews.View, base: string, words: string[]): permissions.PermissionResult | null uses files, shell, random {
+  for (const path of curlReads(words)) {
+    const found = pathFound(reach, path, standOf(view), ["read"])
+    if (found != null && found.kind == "rule") {
+      return refusal(reach, `The curl upload of ${found.path}`, found.path, found.rule, "read")
+    }
+  }
+  for (const path of shellWords.optionNamedWrites([base].concat(words))) {
+    const found = pathFound(reach, path, standOf(view), ["edit"])
+    if (found != null && found.kind == "rule") {
+      return refusal(reach, `The curl download to ${found.path}`, found.path, found.rule, "edit")
+    }
+  }
+  return null
+}
+
+function writeDenial(reach: Reach, view: commandViews.View, base: string, words: string[]): permissions.PermissionResult | null uses files, shell, random {
+  for (const path of shellWords.optionNamedWrites([base].concat(words))) {
+    const found = pathFound(reach, path, standOf(view), ["edit"])
+    if (found != null && found.kind == "rule") {
+      return refusal(reach, `The ${base} write to ${found.path}`, found.path, found.rule, "edit")
+    }
+  }
+  return null
+}
+
+function operandsDenial(mut reach: Reach, view: commandViews.View, base: string, named: string[], wanted: string[]): permissions.PermissionResult | null uses files, shell, random {
+  for (const path of named) {
+    const found = pathFound(reach, path, standOf(view), wanted)
+    if (found != null && found.kind == "unread") {
+      hide(reach, reach.fileRule, `the wildcard ${path} matches more files than Mercury reads`)
+    } else if (found != null && found.kind == "rule") {
+      return refusal(reach, `The ${base} of ${found.path}`, found.path, found.rule, kindOf(found.rule))
+    }
+  }
+  return null
+}
+
+function operandDenial(mut reach: Reach, view: commandViews.View, base: string, words: string[]): permissions.PermissionResult | null uses files, shell, random {
+  const groups = operandGroups(base, words, reach.seat)
+  const read = operandsDenial(reach, view, base, groups.reads, ["read"])
+  if (read != null) {
+    return read
+  }
+  return operandsDenial(reach, view, base, base == "cp" ? groups.operands.slice(groups.reads.length) : groups.operands, [groups.kind])
+}
+
+function gitNamedPaths(mut reach: Reach, view: commandViews.View, words: string[], at: int, subcommand: string) uses files, shell, random {
+  let named = shellWords.optionValuesOf(words.slice(0, at), "C", ["--git-dir", "--work-tree"])
+  const rest = words.slice(at + 1)
+  let operands: string[] = []
+  for (let index = 0; index < rest.length; index += 1) {
+    const before = index > 0 ? rest[index - 1] : ""
+    if (!GIT_WORD_VALUES.includes(before) && !regex.test(GIT_VALUE_ASSIGNED, rest[index])) {
+      operands.push(rest[index])
+    }
+  }
+  for (const path of operandPaths(operands)) {
+    named.push(path)
+    if (path.includes(":") && !path.startsWith("/")) {
+      named.push(path.slice(path.indexOf(":") + 1))
+    }
+  }
+  const wanted = GIT_WORKTREE_WRITERS.includes(subcommand) ? ["read", "edit"] : ["read"]
+  for (const path of named) {
+    if (path == "") {
+      continue
+    }
+    const found = pathFound(reach, path, standOf(view), wanted)
+    if (found != null && found.kind == "rule") {
+      hide(reach, found.rule, `git ${subcommand} names ${found.path}`)
+    }
+  }
+}
+
+function printedDenial(reach: Reach, question: gitPrintedNames.GitPatchQuestion, base: string, names: string[]): permissions.PermissionResult | null uses files, shell {
+  let refusedNames: string[] = []
+  let refusedRules: permissions.PermissionRule[] = []
+  for (const name of names) {
+    const found = filesystem.matchingRulesForInput(paths.join(fsOperations.style(), base, name), reach.context, "read", "deny")
+    if (found.length > 0) {
+      refusedNames.push(name)
+      refusedRules.push(found[0])
+    }
+  }
+  if (refusedNames.length == 0) {
+    return null
+  }
+  const path = paths.join(fsOperations.style(), base, refusedNames[0])
+  const said = refusal(reach, `Printing ${path} with git ${question.label}`, path, refusedRules[0], "read")
+  return { ...said, message: `${said.message} To leave it out, name what to print: ${gitPrintedNames.gitLeavingOut(question, refusedNames.slice(0, 12))}` }
+}
+
+function unfollowed(mut reach: Reach, view: commandViews.View, base: string, words: string[], ports: DenyRuleReachPorts) uses files, shell, random {
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i]
+    if (word.startsWith("-")) {
+      continue
+    }
+    const text = bashAst.shellCommandText(words.slice(i))
+    let rule = ports.bashDenyRule(text)
+    if (rule == null && regex.test(HAS_SPACE, word)) {
+      rule = ports.bashDenyRule(word)
+    }
+    if (rule != null) {
+      hide(reach, rule, `${base} is not a command Mercury can follow and may run ${text}`)
+      break
+    }
+  }
+  let named = operandPaths(words)
+  for (const word of words) {
+    named = named.concat(pathsInside(word))
+  }
+  for (const path of named) {
+    const found = pathFound(reach, path, standOf(view), ["read", "edit"])
+    if (found != null && found.kind == "unread") {
+      hide(reach, reach.fileRule, `the wildcard ${path} matches more files than Mercury reads`)
+    } else if (found != null && found.kind == "rule") {
+      hide(reach, found.rule, `${base} is not a command Mercury can follow and it names ${found.path}`)
+    }
+  }
+}
+
+function startupFilesOf(pattern: regex.Regex, command: string): string[] {
+  let found: string[] = []
+  for (const one of regex.all(pattern, command)) {
+    const value = one.groups[2] < 0 ? "" : command.slice(one.groups[2], one.groups[3])
+    found.push(regex.replace(QUOTED_WHOLE, value, "\$2"))
+  }
+  return found
+}
+
+function hiddenBy(rule: permissions.PermissionRule | null, why: string, budget: ReachBudget): DenyRuleReach {
+  return { denied: null, hidden: rule == null ? null : { rule, why }, unread: null, budget }
+}
+
+function deniedBy(denied: permissions.PermissionResult, budget: ReachBudget): DenyRuleReach {
+  return { denied, hidden: null, unread: null, budget }
+}
+
+function denyRuleReach(command: string, cwd: string, seat: string, context: permissions.ToolPermissionContext, ports: DenyRuleReachPorts, depth: int, budget: ReachBudget | null): DenyRuleReach uses files, shell, clock, random, screen {
+  const held: ReachBudget = budget ?? { left: MAX_DERIVED, unsettled: false }
+  const denying = rules.getDenyRules(context).filter(rule => rule.ruleValue.ruleContent != null)
+  const bashRules = denying.filter(rule => rule.ruleValue.toolName == bash.BASH_TOOL_NAME)
+  const fileRules = denying.filter(rule => FILE_RULE_TOOLS.includes(rule.ruleValue.toolName))
+  if (bashRules.length == 0 && fileRules.length == 0 && ports.estate == null) {
+    return { denied: null, hidden: null, unread: null, budget: held }
+  }
+  return reachOf(command, cwd, seat, context, ports, depth, held, bashRules, fileRules)
+}
+
+function reachOf(command: string, cwd: string, seat: string, context: permissions.ToolPermissionContext, ports: DenyRuleReachPorts, depth: int, given: ReachBudget, bashRules: permissions.PermissionRule[], fileRules: permissions.PermissionRule[]): DenyRuleReach uses files, shell, clock, random, screen {
+  let budget = given
+  const estate = ports.estate
+  let kinds: string[] = []
+  if (fileRules.some(rule => READ_RULE_TOOLS.includes(rule.ruleValue.toolName))) {
+    kinds.push("read")
+  }
+  if (estate != null || fileRules.some(rule => !READ_RULE_TOOLS.includes(rule.ruleValue.toolName))) {
+    kinds.push("edit")
+  }
+  const anyRule = bashRules.length > 0 ? bashRules[0] : (fileRules.length > 0 ? fileRules[0] : null)
+  const fileRule = fileRules.length > 0 ? fileRules[0] : null
+  let reach: Reach = { context, estate, kinds, anyRule, fileRule, fileRules, hidden: null, unread: null, seat }
+  if (depth > MAX_DEPTH) {
+    return hiddenBy(anyRule, "it nests commands deeper than Mercury follows", budget)
+  }
+  const raw = parser.parseCommandRaw(command)
+  if (raw.kind != "tree") {
+    return hiddenBy(anyRule, parser.utf16Length(command) > 10000 ? "it is longer than the shell parser reads" : "the shell parser gave no reading of it", budget)
+  }
+  const parsed = bashAst.parseForSecurity(command)
+  const followed = parsed.kind == "simple" && bashAst.checkSemantics(parsed.commands).ok
+  if (parsed.kind != "simple") {
+    const expanded = braceExpanded(command)
+    if (expanded != null) {
+      return ports.judge(expanded, cwd, budget)
+    }
+  }
+  const walked = commandViews.commandViews(raw.root, cwd, (name, words) => feedOf(name, words, seat), (folder, target) => resolvedIn(folder, target))
+  if (walked.broken) {
+    hide(reach, anyRule, "the shell parser could not read its syntax")
+  }
+  let judged: string[] = []
+
+  function judge(text: string, folders: string[]): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+    for (const folder of folders) {
+      const key = `${folder}\u{0}${text}`
+      if (judged.includes(key) || (folder == cwd && text == command)) {
+        continue
+      }
+      judged.push(key)
+      budget.left -= 1
+      if (budget.left < 0) {
+        hide(reach, anyRule, "it holds more commands than Mercury follows")
+        return null
+      }
+      const inner = ports.judge(text, folder, budget)
+      budget = inner.budget
+      if (inner.denied != null) {
+        return inner.denied
+      }
+      if (inner.hidden != null && reach.hidden == null) {
+        reach.hidden = inner.hidden
+      }
+      if (inner.unread != null && reach.unread == null) {
+        reach.unread = inner.unread
+      }
+    }
+    return null
+  }
+
+  for (const one of walked.loose) {
+    const denied = checkRedirect(reach, one.op, one.target, { cwds: one.cwds, left: one.left }, one.cwdKnown)
+    if (denied != null) {
+      return deniedBy(denied, budget)
+    }
+  }
+  const readRule = firstRuleOfKind(reach, "read")
+
+  function leavesAsItWas(view: commandViews.View): bool uses files, shell, clock, random, screen {
+    if (view.redirects.some(one => OUTPUT_OPERATORS.includes(one.op) && one.target != "/dev/null")) {
+      return false
+    }
+    const head = view.argv.length > 0 ? view.argv[0] : null
+    if (head == null) {
+      return false
+    }
+    if (QUIET_COMMANDS.includes(paths.basename("posix", head))) {
+      return true
+    }
+    const readOnly = ports.readOnly
+    return readOnly != null && readOnly(view.text, view.cwds.length > 0 ? view.cwds[0] : cwd)
+  }
+
+  if (readRule != null && !budget.unsettled && regex.test(BACKGROUND, command)) {
+    for (const view of walked.views) {
+      if (leavesAsItWas(view)) {
+        continue
+      }
+      budget.unsettled = true
+      break
+    }
+  }
+  const bashRule = bashRules.length > 0 ? bashRules[0] : null
+  let writtenHere: string[] = []
+  let readsFromFile: ScriptFeed[] = []
+  for (const one of walked.loose) {
+    if (OUTPUT_OPERATORS.includes(one.op) && one.target != null) {
+      for (const folder of one.cwds) {
+        writtenHere.push(resolvedIn(folder, one.target))
+      }
+    }
+    if (one.op == "<") {
+      readsFromFile.push({ target: one.target, cwds: one.cwds })
+    }
+  }
+  for (const view of walked.views) {
+    for (const one of view.redirects) {
+      if (OUTPUT_OPERATORS.includes(one.op) && one.target != null) {
+        for (const folder of view.cwds) {
+          writtenHere.push(resolvedIn(folder, one.target))
+        }
+      }
+      if (one.op == "<") {
+        readsFromFile.push({ target: one.target, cwds: view.cwds })
+      }
+    }
+  }
+  for (const view of walked.views) {
+    const literal = literalArgv(view.argv)
+    if (literal == null) {
+      continue
+    }
+    const peeled = wrappers.peelWrappers(literal)
+    if (peeled.failReason != "") {
+      continue
+    }
+    for (const word of writtenOperands(peeled.words, seat)) {
+      for (const folder of view.cwds) {
+        writtenHere.push(resolvedIn(folder, word))
+      }
+    }
+  }
+
+  function unreadScript(file: string | null, cwds: string[]): bool uses files, shell {
+    if (file == null) {
+      return true
+    }
+    for (const folder of cwds) {
+      const path = resolvedIn(folder, file)
+      if (writtenHere.includes(path) || !fsOperations.exists(path)) {
+        return true
+      }
+    }
+    return false
+  }
+
+  const bashStartupFiles = startupFilesOf(BASH_ENV_FILES, command)
+  const interactiveStartupFiles = startupFilesOf(ENV_FILES, command)
+
+  function judgeAll(scripts: string[], folders: string[]): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+    for (const script of scripts) {
+      const denied = judge(script, folders)
+      if (denied != null) {
+        return denied
+      }
+    }
+    return null
+  }
+
+  function shellVerdict(view: commandViews.View, base: string, args: (string | null)[]): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+    const interactive = shellOptions(args).some(option => regex.test(INTERACTIVE_OPTION, option))
+    const startupFiles = interactive ? bashStartupFiles.concat(interactiveStartupFiles) : bashStartupFiles
+    if (startupFiles.some(file => file.includes("\$") || file.includes("`") || unreadScript(file, view.cwds))) {
+      hide(reach, bashRule, `${base} starts with a file this command writes or that is not yet on disk`)
+    }
+    const run = shellScript(args)
+    if (run.kind == "stdin") {
+      const fed = view.feed
+      if (fed.kind == "unknown" || fed.kind == "tree") {
+        hide(reach, anyRule, `${base} reads its script from a pipe`)
+      }
+      if (fed.kind == "none" && readsFromFile.some(one => unreadScript(one.target, one.cwds))) {
+        hide(reach, bashRule, `${base} reads a script this command writes or that is not yet on disk`)
+      }
+      return fed.kind == "said" ? judgeAll(fed.said, view.cwds) : null
+    }
+    if (run.kind == "script") {
+      const script = run.script
+      if (script == null) {
+        hide(reach, anyRule, `${base} runs a script built at run time`)
+        return null
+      }
+      return judge(script, view.cwds)
+    }
+    if (unreadScript(run.file, view.cwds)) {
+      hide(reach, bashRule, `${base} runs a script this command writes or that is not yet on disk`)
+    }
+    const found = pathFound(reach, run.file, standOf(view), ["read"])
+    return found != null && found.kind == "rule" ? refusal(reach, `The ${base} of ${found.path}`, found.path, found.rule, "read") : null
+  }
+
+  function gitVerdict(view: commandViews.View, words: string[]): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+    const at = spawnArgs.gitSubcommandIndex(words)
+    const subcommand = at < words.length ? words[at] : ""
+    for (let i = 0; i < at; i += 1) {
+      if (words[i] != "-c" || i + 1 >= words.length) {
+        continue
+      }
+      const setting = words[i + 1]
+      const alias = regex.find(GIT_ALIAS, setting, 0)
+      if (alias == null) {
+        continue
+      }
+      const aliasName = setting.slice(alias.groups[2], alias.groups[3])
+      const body = setting.slice(alias.groups[4], alias.groups[5])
+      let expansion: string | null = null
+      if (body.startsWith("!")) {
+        expansion = body.slice(1)
+      } else if (aliasName == subcommand) {
+        expansion = `git ${body} ${bashAst.shellCommandText(words.slice(at + 1))}`
+      }
+      if (expansion == null) {
+        continue
+      }
+      const denied = judge(expansion, view.cwds)
+      if (denied != null) {
+        return denied
+      }
+    }
+    if (reach.kinds.length == 0) {
+      return null
+    }
+    gitNamedPaths(reach, view, words, at, subcommand)
+    if (readRule == null) {
+      return null
+    }
+    const asked = gitPrintedNames.gitPatchQuestion(words)
+    if (asked == null) {
+      return null
+    }
+    if (asked.kind == "unread") {
+      if (reach.unread == null) {
+        reach.unread = { rule: readRule, why: asked.unread }
+      }
+      return null
+    }
+    const question = asked.question
+    if (!view.cwdKnown) {
+      if (reach.unread == null) {
+        reach.unread = { rule: readRule, why: `the folder git ${question.label} runs in could not be established` }
+      }
+      return null
+    }
+    for (const folder of view.cwds) {
+      const answer = gitPrintedNames.gitNamesPrinted(question, folder)
+      if (answer.kind == "failed") {
+        continue
+      }
+      if (answer.kind == "unanswered") {
+        if (reach.unread == null) {
+          reach.unread = { rule: readRule, why: `git did not say in time which files git ${question.label} would print` }
+        }
+        continue
+      }
+      const denied = printedDenial(reach, question, answer.base, answer.names)
+      if (denied != null) {
+        return denied
+      }
+    }
+    const variable = gitPrintedNames.gitVariableSet(command)
+    if (reach.unread == null && variable != null) {
+      reach.unread = { rule: readRule, why: `${variable} is set on the line, which moves what git ${question.label} reads` }
+    } else if (reach.unread == null && variable == null && budget.unsettled) {
+      reach.unread = { rule: readRule, why: `an earlier command on the line can change what git ${question.label} would print` }
+    }
+    return null
+  }
+
+  function viewVerdict(view: commandViews.View): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+    for (const one of view.redirects) {
+      const denied = checkRedirect(reach, one.op, one.target, standOf(view), view.cwdKnown)
+      if (denied != null) {
+        return denied
+      }
+    }
+    const peeled = peeledOf(reach, view)
+    if (peeled.kind == "denied") {
+      return peeled.denied
+    }
+    const argv = peeled.argv
+    const scripts = peeled.scripts
+    for (const script of scripts) {
+      if (script == null) {
+        hide(reach, anyRule, "it runs a script built at run time")
+        continue
+      }
+      const denied = judge(script, view.cwds)
+      if (denied != null) {
+        return denied
+      }
+    }
+    const fed = view.feed
+    if (scripts.length > 0 && fed.kind != "none" && scripts.some(script => script == null || regex.test(SHELL_IN_SCRIPT, script))) {
+      if (fed.kind != "said") {
+        hide(reach, bashRule, "a shell it starts reads its script from a pipe")
+      } else {
+        const denied = judgeAll(fed.said, view.cwds)
+        if (denied != null) {
+          return denied
+        }
+      }
+    }
+    if (scripts.length > 0) {
+      return null
+    }
+    const head = argv.length > 0 ? argv[0] : null
+    if (head == null) {
+      hide(reach, anyRule, "the command it runs is named at run time")
+      return null
+    }
+    const base = programNamed(head)
+    const args = argv.slice(1)
+    const literal = literalArgv(args)
+    const words: string[] = literal ?? []
+    const exact = paths.basename("posix", head)
+    if (base != exact) {
+      if (literal == null) {
+        hide(reach, anyRule, `${exact} is not a command Mercury can follow and an argument of it is built at run time`)
+      } else {
+        unfollowed(reach, view, exact, words, ports)
+      }
+    }
+    if (literal != null && (peeled.changed || !followed || view.cwds.length > 1)) {
+      const denied = judge(bashAst.shellCommandText([base].concat(words)), view.cwds)
+      if (denied != null) {
+        return denied
+      }
+    }
+    if (SHELLS.includes(base)) {
+      return shellVerdict(view, base, args)
+    }
+    if (base == "source" || base == ".") {
+      if (args.length == 0) {
+        return null
+      }
+      const file = args[0]
+      if (file == null) {
+        hide(reach, reach.fileRule, `${base} names its file at run time`)
+        return null
+      }
+      if (unreadScript(file, view.cwds)) {
+        hide(reach, bashRule, `${base} runs a script this command writes or that is not yet on disk`)
+      }
+      const found = pathFound(reach, file, standOf(view), ["read"])
+      return found != null && found.kind == "rule" ? refusal(reach, `The ${base} of ${found.path}`, found.path, found.rule, "read") : null
+    }
+    if (base == "xargs" || base == "find") {
+      if (base == "find") {
+        for (let at = 0; at + 1 < args.length; at += 1) {
+          const arg = args[at]
+          if (arg != null && FIND_RUNS.includes(arg) && args[at + 1] == null) {
+            hide(reach, anyRule, "the command it runs is named at run time")
+            break
+          }
+        }
+      }
+      return base == "find" && reach.kinds.length > 0 && literal != null ? findDenial(reach, view, words) : null
+    }
+    if (QUIET_COMMANDS.includes(base)) {
+      return null
+    }
+    if (reach.kinds.length > 0 && !view.cwdKnown && (words.some(word => !word.startsWith("-")) || literal == null)) {
+      hide(reach, reach.fileRule, "the folder it runs in could not be established")
+    }
+    if (base == "curl" && literal != null) {
+      return curlDenial(reach, view, base, words)
+    }
+    if (literal != null) {
+      const denied = writeDenial(reach, view, base, words)
+      if (denied != null) {
+        return denied
+      }
+    }
+    if (bashPathValidation.isPathCommand(base) && base != "git") {
+      if (reach.kinds.length == 0) {
+        return null
+      }
+      if (literal == null) {
+        hide(reach, reach.fileRule, `${base} names a path at run time`)
+        return null
+      }
+      return operandDenial(reach, view, base, words)
+    }
+    if (base == "git") {
+      if (literal == null) {
+        hide(reach, reach.fileRule, "git names a path at run time")
+        return null
+      }
+      return gitVerdict(view, words)
+    }
+    if (readOnlyCommandValidation.LISTED_WORDS.includes(base)) {
+      return null
+    }
+    if (literal == null) {
+      hide(reach, anyRule, `${base} is not a command Mercury can follow and an argument of it is built at run time`)
+      return null
+    }
+    unfollowed(reach, view, base, words, ports)
+    return null
+  }
+
+  for (const view of walked.views) {
+    const denied = viewVerdict(view)
+    if (readRule != null && !budget.unsettled && !leavesAsItWas(view)) {
+      budget.unsettled = true
+    }
+    if (denied != null) {
+      return deniedBy(denied, budget)
+    }
+  }
+  if (fileRules.some(rule => !READ_RULE_TOOLS.includes(rule.ruleValue.toolName)) && files.system() == "windows") {
+    const denied = msysWriteDenial(raw.root, cwd, reach)
+    if (denied != null) {
+      return deniedBy(denied, budget)
+    }
+  }
+  return { denied: null, hidden: reach.hidden, unread: reach.unread, budget }
+}
+
+function hiddenDenyRuleAsk(hidden: HiddenDenyRule): permissions.PermissionResult uses files, shell {
+  const message = `${hidden.why}, and ${ruleReason.ruleWords(hidden.rule)} denies what it may do; spell it out as plain commands with literal paths, or approve`
+  return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: true } }
+}
+
+function hiddenDenyRuleRefusal(hidden: HiddenDenyRule, modeTitle: string): permissions.PermissionResult uses files, shell {
+  const message = `This command is refused: its effect could not be established (${hidden.why}), and ${ruleReason.ruleWords(hidden.rule)} denies what it may do. ${modeTitle} asks nobody, so it does not run; spell it out as plain commands with literal paths.`
+  return { behavior: "deny", message, decisionReason: { type: "rule", rule: hidden.rule } }
+}
