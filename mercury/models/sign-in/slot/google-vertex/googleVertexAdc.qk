@@ -1,6 +1,7 @@
 const SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 const TOKEN_URL = "https://oauth2.googleapis.com/token"
 const SIGN_IN_AGAIN = "run gcloud auth application-default login, then sign in again"
+const JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 
 type Read = { path: string, file: json.Value }
 
@@ -54,7 +55,30 @@ function postForm(run: slotSignIn.Run, url: string, form: string[][], authorizat
   return granted(answer, parsed == null ? url : parsed.port == "" ? parsed.hostname : `${parsed.hostname}:${parsed.port}`)
 }
 
-function userOrServiceAccount(file: json.Value, run: slotSignIn.Run, path: string): json.Value uses network fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+function derOf(pem: string): int[] {
+  let body: string[] = []
+  for (const line of pem.split("\n")) {
+    const trimmed = line.trim()
+    if (trimmed != "" && !trimmed.startsWith("-----")) {
+      body.push(trimmed)
+    }
+  }
+  return wirebase64.decode(body.join("")) ?? []
+}
+
+function assertion(email: string, pem: string, keyId: string | null, nowMs: int, path: string): string fails slotSignIn.Failed {
+  const now = nowMs / 1000
+  const header = keyId == null ? "{\"alg\":\"RS256\",\"typ\":\"JWT\"}" : `{"alg":"RS256","typ":"JWT","kid":${wirecore.quote(keyId ?? "")}}`
+  const claims = `{"iss":${wirecore.quote(email)},"scope":${wirecore.quote(SCOPE)},"aud":${wirecore.quote(TOKEN_URL)},"iat":${now},"exp":${now + 3600}}`
+  const signed = `${crypto.base64url(header.bytes())}.${crypto.base64url(claims.bytes())}`
+  const signature = rsapkcs.sign(derOf(pem), shash256.digest(signed.bytes()))
+  if (signature == null) {
+    fail slotSignIn.Failed { message: `${path} holds a private key Mercury cannot read: make a new key for the service account, then sign in again.` }
+  }
+  return `${signed}.${crypto.base64url(signature ?? [])}`
+}
+
+function userOrServiceAccount(file: json.Value, run: slotSignIn.Run, path: string): json.Value uses network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
   const kind = wirecore.text(file, "type")
   if (kind == "authorized_user") {
     const clientId = textOf(wirecore.at(file, "client_id"))
@@ -74,7 +98,9 @@ function userOrServiceAccount(file: json.Value, run: slotSignIn.Run, path: strin
       fail slotSignIn.Failed { message: `${path} names no service account or private key: make a new key for the service account, then sign in again.` }
     }
     slotIo.secret(pem)
-    fail slotSignIn.Failed { message: `${path} holds a service account key, which waits for an RS256 signature by its private key (secure/bigfield takes only a public exponent); Mercury cannot read it yet.` }
+    const jwt = assertion(email, pem, textOf(wirecore.at(file, "private_key_id")), slotIo.now(), path)
+    slotIo.secret(jwt)
+    return postForm(run, TOKEN_URL, [["grant_type", JWT_BEARER], ["assertion", jwt]], "")
   }
   const named = wirecore.at(file, "type")
   fail slotSignIn.Failed { message: `${path} holds credentials of type ${named == null ? "undefined" : named.kind == "string" ? named.string : json.stringify(named)}, which Mercury does not read: ${SIGN_IN_AGAIN}.` }
