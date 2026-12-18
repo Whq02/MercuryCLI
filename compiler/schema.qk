@@ -96,7 +96,6 @@ type Table = {
   idle: Map<int, int>,
   divided: int,
   escaping: Map<int, bool>,
-  sources: int,
   needed: int[],
   callbacks: Map<int, int>,
   collected: Map<string, bool>,
