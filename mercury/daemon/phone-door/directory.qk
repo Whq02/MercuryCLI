@@ -454,9 +454,8 @@ function beat(now: int) uses files, shell, screen, network, clock, random, secre
   }
 }
 
-function start(at: string, now: int) uses files, shell, screen, network, clock, random, secrets {
-  const floor = record.revsReservedIn(at)
-  const through = record.reserveUnderLock(at, max(now, floor)) ?? floor
-  started(floor, through, now)
+function start(held: record.HeldDoorLock, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const floor = record.revsReservedIn(held.folder)
+  started(floor, record.reserveRevs(held, max(now, floor)), now)
   settle(now)
 }

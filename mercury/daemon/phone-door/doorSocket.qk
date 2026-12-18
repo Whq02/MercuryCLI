@@ -157,6 +157,6 @@ function heardWithin(mut s: Socket, limitMs: int): Heard[] uses network {
   if (s.wire.ended) {
     return []
   }
-  listener.more(s.wire, limitMs)
+  listener.moreWithin(s.wire, limitMs)
   return decode(s)
 }

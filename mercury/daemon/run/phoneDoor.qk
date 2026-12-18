@@ -175,7 +175,7 @@ function start(rec: record.DoorRecord, held: record.HeldDoorLock): string | null
   if (door.isOpen()) {
     return null
   }
-  const opened = door.opened(folder(), rec.id, port, recovered ? record.servedAppIn(folder()) : null)
+  const opened = door.opened(held, rec.id, port, recovered ? record.servedAppIn(folder()) : null)
   if (opened.kind == "taken") {
     return `Port ${port} on this computer is taken by another program, so the phone\u{2019}s door could not open there: end that program or set phone.port in your user settings, then type /phone on again.`
   }

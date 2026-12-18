@@ -99,6 +99,24 @@ function more(mut w: Wire, limitMs: int): bool uses network {
   }
 }
 
+function moreWithin(mut w: Wire, limitMs: int) uses network {
+  if (w.ended) {
+    return
+  }
+  try {
+    const heard = network.receive(w.fd, RECEIVE_BYTES, limitMs)
+    if (heard.length == 0) {
+      w.ended = true
+      return
+    }
+    for (const b of heard) w.held.push(b)
+  } catch (e: TimedOut) {
+    return
+  } catch (e: Closed) {
+    w.ended = true
+  }
+}
+
 function one(r: Request, name: string): string | null {
   let found: string | null = null
   let count = 0

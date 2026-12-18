@@ -215,12 +215,12 @@ function revsReservedIn(folder: string): int uses files {
   return through != null && through.kind == "int" && through.int > 0 ? through.int : 0
 }
 
-function reserveRevs(folder: string, from: int): int uses files, shell, clock, random {
-  const through = max(revsReservedIn(folder), from + REVS_RESERVED_AHEAD)
+function reserveRevs(held: HeldDoorLock, from: int): int uses files, shell, clock, random {
+  const through = max(revsReservedIn(held.folder), from + REVS_RESERVED_AHEAD)
   try {
-    fileStore.publishAtomicSync(joined(folder, REVS), `{"through":${through}}\n`, { mode: 0o600 })
+    fileStore.publishAtomicSync(joined(held.folder, REVS), `{"through":${through}}\n`, { mode: 0o600 })
   } catch (e: durablePublish.DurablePublishError) {
-    return revsReservedIn(folder)
+    return revsReservedIn(held.folder)
   }
   return through
 }
@@ -230,7 +230,7 @@ function reserveUnderLock(folder: string, from: int): int | null uses files, she
   if (held == null) {
     return null
   }
-  const through = reserveRevs(folder, from)
+  const through = reserveRevs(held, from)
   releaseDoorLock(held)
   return through
 }

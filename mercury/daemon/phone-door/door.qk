@@ -366,7 +366,8 @@ function phoneLoop(socketIn: doorSocket.Socket, pairedAs: string | null, helloDe
   machine.ended(id)
 }
 
-function opened(at: string, recordId: string, doorPort: int, app: string | null): Opened uses files, shell, screen, network, clock, random, secrets {
+function opened(held: record.HeldDoorLock, recordId: string, doorPort: int, app: string | null): Opened uses files, shell, screen, network, clock, random, secrets {
+  const at = held.folder
   record.made(at)
   let listening = -1
   try {
@@ -383,7 +384,7 @@ function opened(at: string, recordId: string, doorPort: int, app: string | null)
   phonesPaired(pairing.phoneCount())
   notices.begin()
   chatPart.begin(at)
-  directory.start(at, clock.now())
+  directory.start(held, clock.now())
   reach.startReach(at, originOf(), 443)
   spawnAccept(listening)
   spawnBeat()
