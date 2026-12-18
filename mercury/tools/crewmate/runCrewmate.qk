@@ -25,6 +25,7 @@ function faulted(name: string, what: string): int uses files, shell, screen, net
     return 1
   }
   crew.blame(name, what)
+  governor.releaseSeat(name)
   settle(name, agent, 1, kept.history, clock.now(), 0, 0)
   return 1
 }

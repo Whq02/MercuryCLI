@@ -144,9 +144,7 @@ function foldWaitingWords(waiting: foldContracts.FoldWaiting): string {
 }
 
 function seatWaits(seat: string, words: string) {
-  if (seat == "") {
-    chat.waited(words)
-  } else {
+  if (seat != "") {
     chat.crewed(crew.change(seat, { wait: words }))
   }
 }

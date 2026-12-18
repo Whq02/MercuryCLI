@@ -70,7 +70,16 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       }
       const gauge = boundGauge(target, request)
       earlyStarts.openRound(request.seat ?? "", request.tools, allowed, target, request.model, request.history)
+      const seated = request.seat ?? ""
+      const permitKey = governor.callKey(seated)
+      composeCeilings.refreshGovernorCeilings()
+      if (governor.acquireModelPermit({ lane: session.crew.name == crew.LEAD ? "foreground" : "background-session", callId: permitKey, holder: crew.seatHolder(seated) }, seated, seated == "" ? null : words => foldDoor.seatWaits(seated, words ?? "")) == null) {
+        request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
+        crew.spoken(session.crew, request.history)
+        return 130
+      }
       const received = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
+      governor.releaseModelPermitByCall(permitKey)
       const fault = received.fault
       if (fault != null) {
         const recovery = received.parts.length == 0 ? makeRequest.overflowed(target, request, session, fault) : "go"
