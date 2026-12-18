@@ -1,0 +1,228 @@
+const RATE_BURST = 20
+const RATE_REFILL_PER_SEC = 10
+const OVERFLOW_STOP_MS = 10000
+const DEFAULT_TIMEOUT_MS = 300000
+const MIN_TIMEOUT_MS = 1000
+const MAX_TIMEOUT_MS = 3600000
+const GLANCE = 1
+const NAP = 10
+
+type Watch = {
+  id: string, description: string, outputFile: string, seat: string, toolUseId: string, route: string,
+  timeoutMs: int, persistent: bool, began: int
+}
+
+type Deadline = { timeoutMs: int, shown: string, clamped: string }
+
+type Rate = { tokens: float, lastRefill: int, suppressedCount: int, suppressedSince: int, admitted: int }
+
+type Output = { taskId: string, timeoutMs: int, shown: string, persistent: bool, clamped: string }
+
+function monitorDeadline(given: json.Value, persistent: bool): Deadline {
+  if (persistent) {
+    return { timeoutMs: 0, shown: "0", clamped: "" }
+  }
+  let asked = 0.0 + DEFAULT_TIMEOUT_MS
+  let shown = `${DEFAULT_TIMEOUT_MS}`
+  if (given != null && given.kind == "int") {
+    asked = 0.0 + given.int
+    shown = `${given.int}`
+  } else if (given != null && given.kind == "decimal") {
+    asked = parseNumber(given.literal) ?? asked
+    shown = `${asked}`
+  }
+  if (asked > 0.0 + MAX_TIMEOUT_MS) {
+    return { timeoutMs: MAX_TIMEOUT_MS, shown: `${MAX_TIMEOUT_MS}`, clamped: prompts.clampClause("timeout_ms", `${MAX_TIMEOUT_MS}`, "maximum", "ms") }
+  }
+  if (asked < 0.0 + MIN_TIMEOUT_MS) {
+    return { timeoutMs: MIN_TIMEOUT_MS, shown: `${MIN_TIMEOUT_MS}`, clamped: prompts.clampClause("timeout_ms", `${MIN_TIMEOUT_MS}`, "minimum", "ms") }
+  }
+  return { timeoutMs: Math.trunc(asked), shown, clamped: "" }
+}
+
+function monitorExpiryNotice(description: string, taskId: string, timeoutMs: int, events: int): string {
+  return prompts.monitorExpiryNotice(description, taskId, textFormat.formatTimeLimit(timeoutMs), events)
+}
+
+function monitorNoticeBlock(taskId: string, description: string, text: string, count: int, last: string): string {
+  const detail = count <= 1 ? "" : ` lines=${count} last=${quoted(last)}`
+  return prompts.monitorNoticeBlock(quoted(taskId), quoted(description), text, detail)
+}
+
+function text(value: json.Value): string {
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function quoted(text: string): string {
+  return json.stringify({ kind: "string", string: text })
+}
+
+function framed(command: string, folder: string, outputFile: string, windows: bool): string {
+  if (windows) {
+    return `cd /d "${folder}" && ${command}`
+  }
+  return `exec </dev/null 2>>${shellCall.quote(outputFile)}; cd -- ${shellCall.quote(folder)} && eval ${shellCall.quote(command)}`
+}
+
+function monitorCall(given: json.Value, toolUseId: string, seat: string, route: string, confined: bool): Output uses files, shell, clock, random {
+  const args = given != null && given.kind == "map" ? given.map : new Map()
+  const description = text(args.get("description"))
+  const command = text(args.get("command"))
+  const persistentValue = args.get("persistent")
+  const persistent = persistentValue != null && persistentValue.kind == "bool" && persistentValue.bool
+  const deadline = monitorDeadline(args.get("timeout_ms"), persistent)
+  const windows = files.system() == "windows"
+  const id = taskBase.generateTaskId("b")
+  const outputFile = diskOutput.getTaskOutputPath(id)
+  let notes: string[] = []
+  const folder = shellCall.runFolder(seat, notes)
+  const now = clock.now()
+  shellTaskState.enrol({
+    id, command, description, seat, toolUseId,
+    frame: framed(command, folder, outputFile, windows), confined, pump: true, outputFile, markFile: "",
+    status: "starting", backgrounded: true, notified: false, startTime: now, endTime: 0, code: 0,
+    timeout: 0, capAt: 0, stop: "", killedBy: ""
+  })
+  begin({ id, description, outputFile, seat, toolUseId, route, timeoutMs: deadline.timeoutMs, persistent, began: now })
+  return { taskId: id, timeoutMs: deadline.timeoutMs, shown: deadline.shown, persistent, clamped: deadline.clamped }
+}
+
+function answer(output: Output): string {
+  const schedule = output.persistent ? prompts.MONITOR_PERSISTENT_SCHEDULE : prompts.monitorTimeoutSchedule(output.shown, output.clamped)
+  return prompts.monitorStarted(output.taskId, schedule)
+}
+
+door function begin(w: Watch): int uses files, shell, clock {
+  return jobs.kept(spawn watching(w))
+}
+
+function deliver(w: Watch, ds: watchMailbox.Delivery[]) {
+  for (const d of ds) {
+    shellTaskState.queue(w.seat, monitorNoticeBlock(w.id, w.description, d.text, d.count, d.last))
+  }
+}
+
+function admit(mut rate: Rate, mut box: watchMailbox.Mailbox, chunk: string, now: int): bool {
+  const elapsed = now - rate.lastRefill
+  if (elapsed > 0) {
+    const perMs: float = RATE_REFILL_PER_SEC
+    const refilled = rate.tokens + elapsed * perMs / 1000
+    rate.tokens = refilled > 0.0 + RATE_BURST ? 0.0 + RATE_BURST : refilled
+    rate.lastRefill = now
+  }
+  if (rate.tokens >= 1.0) {
+    rate.tokens -= 1.0
+    if (rate.suppressedCount > 0) {
+      watchMailbox.push(box, prompts.monitorSuppressed(rate.suppressedCount), now)
+      rate.suppressedCount = 0
+      rate.suppressedSince = -1
+    }
+    rate.admitted += 1
+    watchMailbox.push(box, chunk, now)
+    return true
+  }
+  rate.suppressedCount += 1
+  if (rate.suppressedSince == -1) {
+    rate.suppressedSince = now
+  }
+  const streak = now - rate.suppressedSince
+  if (streak > OVERFLOW_STOP_MS) {
+    watchMailbox.push(box, prompts.monitorOverflow(rate.suppressedCount, seconds(streak)), now)
+    return false
+  }
+  return true
+}
+
+function seconds(ms: int): int {
+  const exact: float = ms
+  return Math.round(exact / 1000)
+}
+
+function appended(path: string, piece: string) uses files {
+  if (piece == "") {
+    return
+  }
+  try {
+    files.append(path, piece)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function watching(w: Watch): int uses files, shell, clock {
+  const task = shellTaskState.look(w.id)
+  if (task == null) {
+    return 0
+  }
+  let child = -1
+  const confined = task.confined
+  try {
+    child = shell.start(task.frame, { confine: confined })
+  } catch (e: shell.NotStarted) {
+    shellTaskState.settle(w.id, 1, "unstarted", clock.now())
+    return 0
+  }
+  shellTaskState.running(w.id)
+  let box = watchMailbox.create(w.outputFile, w.route)
+  let rate: Rate = { tokens: 0.0 + RATE_BURST, lastRefill: w.began, suppressedCount: 0, suppressedSince: -1, admitted: 0 }
+  let stopped = false
+  let code = -1
+  let killedBy = ""
+  while (code == -1) {
+    let busy = false
+    try {
+      const seen = shell.read(child, GLANCE)
+      const now = clock.now()
+      appended(w.outputFile, seen.stdout)
+      appended(w.outputFile, seen.stderr)
+      if (seen.stdout != "" && !stopped) {
+        if (!admit(rate, box, seen.stdout, now)) {
+          stopped = true
+          shellTaskState.stopping(w.id, "operator")
+        }
+      }
+      busy = seen.stdout != "" || seen.stderr != ""
+      code = seen.code
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      code = 1
+    }
+    const now = clock.now()
+    if (code == -1 && !stopped && !w.persistent && w.timeoutMs > 0 && now - w.began >= w.timeoutMs) {
+      stopped = true
+      watchMailbox.push(box, monitorExpiryNotice(w.description, w.id, w.timeoutMs, rate.admitted), now)
+      shellTaskState.stopping(w.id, "operator")
+    }
+    const state = shellTaskState.glance(w.id)
+    const stop = state == null ? "operator" : state.stop
+    if (code == -1 && stop != "") {
+      shell.stop(child)
+      killedBy = stop
+      code = stop == "timeout" ? 143 : 137
+    }
+    deliver(w, watchMailbox.tick(box, now))
+    if (code == -1 && !busy) {
+      clock.sleep(NAP)
+    }
+  }
+  const settled = shellTaskState.settle(w.id, code, killedBy, clock.now())
+  if (settled != null) {
+    ended(w.id)
+  }
+  while (!watchMailbox.idle(box)) {
+    clock.sleep(NAP)
+    deliver(w, watchMailbox.tick(box, clock.now()))
+  }
+  return 0
+}
+
+function ended(id: string) {
+  const task = shellTaskState.look(id)
+  if (task == null || !shellTaskState.notify(id)) {
+    return
+  }
+  const status = task.status == "killed" ? "stopped" : task.code == 0 ? "completed" : "failed"
+  const command = cutOutput.cutLine(shellTask.flat(task.command), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
+  const label = task.description.trim() == "" || task.description.trim() == task.command.trim() ? "" : cutOutput.cutLine(shellTask.flat(task.description), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
+  const summary = prompts.backgroundSummary(label, status, task.code)
+  shellTaskState.queue(task.seat, prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile), status, task.code, summary, ""))
+}

@@ -56,3 +56,7 @@ src/tools/service/call.ts -> mercury/tools/service/serviceCall.qk
 src/tools/kit/names/service.ts -> mercury/tools/kit/names/namesService.qk
 src/tools/kit/meta/service.ts -> mercury/tools/kit/meta/metaService.qk
 src/tools/kit/waitCeiling.ts -> mercury/tools/kit/waitCeiling.qk
+src/tools/monitor/MonitorTool.ts -> mercury/tools/monitor/MonitorTool.qk
+src/tools/monitor/call.ts -> mercury/tools/monitor/monitorCall.qk
+src/tools/monitor/watchMailbox.ts -> mercury/tools/monitor/watchMailbox.qk
+src/tools/monitor/laneWall.ts -> mercury/tools/monitor/laneWall.qk (the Anthropic window; no other road here says when its window closes)

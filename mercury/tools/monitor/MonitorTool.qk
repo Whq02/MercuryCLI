@@ -1,0 +1,16 @@
+const MONITOR_TOOL_NAME = "Monitor"
+
+function call(part: dialog.Part, seat: string, target: route.Target): dialog.Part uses files, shell, clock, random {
+  let given: json.Value = null
+  try {
+    given = json.parse(part.text)
+  } catch (e: json.BadJson) {
+    return dialog.result(part.id, prompts.unreadable(e.at), true)
+  }
+  const checked = toolErrors.checked(MONITOR_TOOL_NAME, prompts.MONITOR_SCHEMA, given)
+  if (checked.problem != "") {
+    return dialog.result(part.id, prompts.toolUseError(checked.problem), true)
+  }
+  const output = monitorCall.monitorCall(checked.value, part.id, seat, target.family, toolExecution.confined())
+  return dialog.result(part.id, monitorCall.answer(output), false)
+}

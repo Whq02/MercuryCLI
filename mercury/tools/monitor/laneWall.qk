@@ -1,0 +1,12 @@
+type WatchWall = { closed: bool, reopensAtMs: int }
+
+function sessionLaneWall(route: string, nowMs: int): WatchWall {
+  if (route != "anthropic") {
+    return { closed: false, reopensAtMs: 0 }
+  }
+  const limited = anthropicLimits.anthropicLimitedWindow()
+  if (limited == null || limited.resetsAtMs <= nowMs) {
+    return { closed: false, reopensAtMs: 0 }
+  }
+  return { closed: true, reopensAtMs: limited.resetsAtMs }
+}

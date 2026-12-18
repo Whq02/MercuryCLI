@@ -1,0 +1,216 @@
+const BURST_WINDOW_MS = 200
+const DELIVERY_INTERVAL_MS = 30000
+const WALL_RECHECK_MS = 60000
+const REOPEN_GRACE_MS = 1000
+const MONITOR_BATCH_LINES_CAP = 40
+const MONITOR_BATCH_CHARS_CAP = 4000
+const MONITOR_LINE_CAP_CHARS = 400
+const HELD_LINES_CAP = 400
+
+type Delivery = { text: string, count: int, last: string }
+
+type Mailbox = {
+  outputPath: string, route: string,
+  burst: string[], burstAt: int,
+  pending: string[], dueAt: int,
+  held: string[], dropped: int, lastHeld: string, recheckAt: int,
+  deliveredTotal: int, lastDeliveredAt: int, delivered: bool,
+  disposed: bool
+}
+
+function create(outputPath: string, route: string): Mailbox {
+  return {
+    outputPath, route, burst: [], burstAt: 0, pending: [], dueAt: 0, held: [], dropped: 0, lastHeld: "", recheckAt: 0,
+    deliveredTotal: 0, lastDeliveredAt: 0, delivered: false, disposed: false
+  }
+}
+
+function heldHeader(count: int): string {
+  return prompts.monitorHeldHeader(count)
+}
+
+function listLines(lines: string[], dropped: int, outputPath: string): string {
+  const totalInBatch = lines.length + dropped
+  let kept: string[] = []
+  let chars = 0
+  for (let i = 0; i < lines.length && kept.length < MONITOR_BATCH_LINES_CAP; i += 1) {
+    const raw = lines[i]
+    let rendered = raw
+    if (raw.length > MONITOR_LINE_CAP_CHARS) {
+      let o = cutOutput.options(MONITOR_LINE_CAP_CHARS, 60)
+      o.noun = "line"
+      o.path = outputPath
+      rendered = cutOutput.lineModeCut(raw, o).text
+    }
+    if (kept.length > 0 && chars + rendered.length + 1 > MONITOR_BATCH_CHARS_CAP) {
+      break
+    }
+    kept.push(rendered)
+    chars += rendered.length + 1
+  }
+  const rest = totalInBatch - kept.length
+  if (rest <= 0) {
+    return kept.join("\n")
+  }
+  const marker = cutOutput.formatCutMarker(`${prompts.grouped(rest)} ${rest == 1 ? "line" : "lines"}`, prompts.grouped(kept.length), prompts.grouped(totalInBatch), "watch log", outputPath == "" ? "" : cutOutput.readFileCall(outputPath), "")
+  return `${kept.join("\n")}\n${marker}`
+}
+
+function linesOf(text: string): string[] {
+  let out: string[] = []
+  for (const line of text.split("\n")) {
+    const plain = line.endsWith("\r") ? line.slice(0, line.length - 1) : line
+    if (plain != "") {
+      out.push(plain)
+    }
+  }
+  return out
+}
+
+function wallRecheckDelayMs(wall: laneWall.WatchWall, nowMs: int): int {
+  const untilReopen = wall.reopensAtMs == 0 ? WALL_RECHECK_MS : wall.reopensAtMs + REOPEN_GRACE_MS - nowMs
+  const capped = untilReopen < WALL_RECHECK_MS ? untilReopen : WALL_RECHECK_MS
+  return capped > REOPEN_GRACE_MS ? capped : REOPEN_GRACE_MS
+}
+
+function push(mut box: Mailbox, text: string, now: int) {
+  if (box.disposed) {
+    return
+  }
+  const lines = linesOf(text)
+  if (lines.length == 0) {
+    return
+  }
+  if (box.burst.length == 0 && box.burstAt == 0) {
+    box.burstAt = now + BURST_WINDOW_MS
+  }
+  for (const line of lines) {
+    box.burst.push(line)
+  }
+}
+
+function hold(mut box: Mailbox, lines: string[]) {
+  for (const line of lines) {
+    box.lastHeld = line
+    if (box.held.length < HELD_LINES_CAP) {
+      box.held.push(line)
+    } else {
+      box.dropped += 1
+    }
+  }
+}
+
+function deliverAll(mut box: Mailbox, fresh: string[], now: int): Delivery | null {
+  const waited = box.held
+  const waitedDropped = box.dropped
+  box.held = []
+  box.dropped = 0
+  if (waited.length == 0 && fresh.length == 0) {
+    return null
+  }
+  const batchCount = waited.length + waitedDropped + fresh.length
+  box.deliveredTotal += batchCount
+  const last = fresh.length > 0 ? fresh[fresh.length - 1] : box.lastHeld
+  box.lastHeld = ""
+  box.lastDeliveredAt = now
+  box.delivered = true
+  if (waited.length == 0) {
+    return { text: listLines(fresh, 0, box.outputPath), count: batchCount, last }
+  }
+  return { text: `${heldHeader(waited.length + waitedDropped)}\n${listLines(waited.concat(fresh), waitedDropped, box.outputPath)}`, count: batchCount, last }
+}
+
+function armRecheck(mut box: Mailbox, wall: laneWall.WatchWall, now: int) {
+  if (box.recheckAt != 0 || box.disposed) {
+    return
+  }
+  box.recheckAt = now + wallRecheckDelayMs(wall, now)
+}
+
+function deliverWhenDue(mut box: Mailbox, lines: string[], now: int): Delivery | null {
+  for (const line of lines) {
+    box.pending.push(line)
+  }
+  const due = box.delivered ? box.lastDeliveredAt + DELIVERY_INTERVAL_MS : now
+  if (due > now) {
+    if (box.dueAt == 0) {
+      box.dueAt = due
+    }
+    return null
+  }
+  box.dueAt = 0
+  const fresh = box.pending
+  box.pending = []
+  const wall = laneWall.sessionLaneWall(box.route, now)
+  if (wall.closed) {
+    hold(box, fresh)
+    armRecheck(box, wall, now)
+    return null
+  }
+  return deliverAll(box, fresh, now)
+}
+
+function flushBurst(mut box: Mailbox, now: int): Delivery | null {
+  box.burstAt = 0
+  let lines = box.burst
+  box.burst = []
+  const wall = laneWall.sessionLaneWall(box.route, now)
+  if (wall.closed) {
+    lines = box.pending.concat(lines)
+    box.pending = []
+    box.dueAt = 0
+    hold(box, lines)
+    armRecheck(box, wall, now)
+    return null
+  }
+  return deliverWhenDue(box, lines, now)
+}
+
+function tick(mut box: Mailbox, now: int): Delivery[] {
+  let out: Delivery[] = []
+  if (box.disposed) {
+    return out
+  }
+  if (box.burstAt != 0 && now >= box.burstAt) {
+    const d = flushBurst(box, now)
+    if (d != null) {
+      out.push(d)
+    }
+  }
+  if (box.dueAt != 0 && now >= box.dueAt) {
+    box.dueAt = 0
+    const d = deliverWhenDue(box, [], now)
+    if (d != null) {
+      out.push(d)
+    }
+  }
+  if (box.recheckAt != 0 && now >= box.recheckAt) {
+    box.recheckAt = 0
+    const wall = laneWall.sessionLaneWall(box.route, now)
+    if (wall.closed) {
+      armRecheck(box, wall, now)
+    } else {
+      const d = deliverWhenDue(box, [], now)
+      if (d != null) {
+        out.push(d)
+      }
+    }
+  }
+  return out
+}
+
+function idle(box: Mailbox): bool {
+  return box.disposed || box.burstAt == 0 && box.dueAt == 0 && box.recheckAt == 0
+}
+
+function heldCount(box: Mailbox): int {
+  return box.held.length + box.dropped
+}
+
+function dispose(mut box: Mailbox) {
+  box.disposed = true
+  box.burstAt = 0
+  box.recheckAt = 0
+  box.dueAt = 0
+  box.pending = []
+}
