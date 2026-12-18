@@ -26,8 +26,39 @@ function renderToolUseTag(input: json.Value, sessionModel: string): string {
   return ThemedText.dimColor(engineModel.renderModelName(model.slice(model.lastIndexOf("/") + 1)))
 }
 
-function renderToolResultMessage(theme: themeTheme.Theme, input: json.Value, isTranscriptMode: bool, width: int): string[] {
-  const prompt = toolViewsRegistry.field(input, "prompt")
+function formatDuration(ms: int): string {
+  return ms >= 1000 ? textFormat.formatSecondsShort(ms, false, false) : `${ms}ms`
+}
+
+function pluralise(count: int, noun: string): string {
+  return `${count} ${noun}${count == 1 ? "" : "s"}`
+}
+
+function CrewmateResponseDisplay(theme: themeTheme.Theme, content: json.Value[], width: int): string[] {
+  let rows = [style.paint("Response:", { ...style.plain(), bold: true })]
+  let first = true
+  for (const block of content) {
+    const text = wirecore.text(block, "text")
+    if (text.trim() == "") {
+      continue
+    }
+    if (!first) {
+      rows.push("")
+    }
+    first = false
+    for (const row of messagesMarkdown.Markdown(theme, text, "", theme.text, max(1, width - 2))) {
+      rows.push(`  ${row}`)
+    }
+  }
+  return rows
+}
+
+function isResultTruncated(output: json.Value): bool {
+  const status = wirecore.text(output, "status")
+  return (status == "completed" || status == "failed") && wirecore.list(output, "content").some(block => wirecore.text(block, "text").trim() != "")
+}
+
+function launchedMessage(theme: themeTheme.Theme, prompt: string, isTranscriptMode: bool, width: int): string[] {
   let rows = MessageResponse.MessageResponse(LAUNCHED_WORDS, width, 1)
   if (prompt == "") {
     return rows
@@ -38,6 +69,44 @@ function renderToolResultMessage(theme: themeTheme.Theme, input: json.Value, isT
   }
   for (const row of MessageResponse.MessageResponse(CrewmatePromptDisplay(theme, prompt, max(1, width - 4)).join("\n"), width, 0)) {
     rows.push(row)
+  }
+  return rows
+}
+
+function renderToolResultMessage(theme: themeTheme.Theme, input: json.Value, output: json.Value, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+  const status = wirecore.text(output, "status")
+  const prompt = wirecore.text(output, "prompt") != "" ? wirecore.text(output, "prompt") : toolViewsRegistry.field(input, "prompt")
+  if (output == null || status == "async_launched") {
+    return launchedMessage(theme, prompt, isTranscriptMode, width)
+  }
+  if (status != "completed" && status != "failed") {
+    return []
+  }
+  let stats = [pluralise(wirecore.number(output, "totalToolUseCount") > 0 ? wirecore.number(output, "totalToolUseCount") : 0, "tool use")]
+  const context = wirecore.number(output, "contextTokens")
+  if (context > 0) {
+    stats.push(`${textFormat.formatTokens(context)} context`)
+  }
+  const spent = wirecore.number(output, "totalTokens")
+  if (spent > 0) {
+    stats.push(`${textFormat.formatTokens(spent)} spent`)
+  }
+  const duration = wirecore.at(output, "totalDurationMs")
+  if (duration != null && duration.kind == "int") {
+    stats.push(formatDuration(duration.int))
+  }
+  const statsText = stats.join(" \u{b7} ")
+  let rows: string[] = []
+  if (isTranscriptMode && prompt != "") {
+    rows = rows.concat(MessageResponse.MessageResponse(CrewmatePromptDisplay(theme, prompt, max(1, width - 4)).join("\n"), width, 0))
+  }
+  const content = wirecore.list(output, "content")
+  if ((isTranscriptMode || verbose) && content.length > 0) {
+    rows = rows.concat(MessageResponse.MessageResponse(CrewmateResponseDisplay(theme, content, max(1, width - 4)).join("\n"), width, 0))
+  }
+  rows = rows.concat(MessageResponse.MessageResponse(status == "failed" ? color.paint(`Failed (${statsText}) \u{2014} ${wirecore.text(output, "error")}`, theme.error) : `Done (${statsText})`, width, 1))
+  if (status == "completed" && !isTranscriptMode && !verbose && isResultTruncated(output)) {
+    rows.push(`  ${CtrlOToExpand.CtrlOToExpand(true, false)}`)
   }
   return rows
 }

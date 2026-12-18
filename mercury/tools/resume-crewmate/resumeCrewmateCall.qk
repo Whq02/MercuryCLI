@@ -81,7 +81,7 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
     background: true, toolUseId: "", began: clock.now(), turnBegan: 0, team: wirecore.text(input, "team"), captain: false, foreground: false, status: "completed", stopReason: ""
   })
   crew.keep(name, on, effort, allowed, turns)
-  crew.settled(agentId, { status: "completed", report, error: "", tokens: 0, toolUses: 0, durationMs: 0, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" })
+  crew.settled(agentId, { status: "completed", report, error: "", tokens: 0, context: 0, toolUses: 0, durationMs: 0, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" })
   chat.talked(name, turns)
   chat.crewed(crew.enrol(name, crew.brief(engineModel.renderModelName(on.selector)), on.label, on.selector, crew.brief(wirecore.text(input, "description")), crew.brief(wirecore.text(input, "prompt")), clock.now()))
   return name

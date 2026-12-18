@@ -27,7 +27,7 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
     return part.text.trim() == "" ? [] : OutputLine.OutputLine(part.text, verbose, -1, width)
   }
   if (call.name == "Crewmate") {
-    return toolViewsCrewmate.renderToolResultMessage(theme, input, isTranscriptMode, width)
+    return toolViewsCrewmate.renderToolResultMessage(theme, input, output, verbose, isTranscriptMode, width)
   }
   if (call.name == "Copyedit" || toolViewsMcp.mcpNameOf(call.name) != null) {
     const mcp = toolViewsMcp.mcpNameOf(call.name)

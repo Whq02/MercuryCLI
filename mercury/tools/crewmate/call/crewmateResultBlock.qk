@@ -2,7 +2,7 @@ const RESULT_WHOLE_CHARS = 100000
 
 type Launched = { agentId: string, agentName: string, modelNote: string, outputFile: string, canReadOutputFile: bool, backgroundReason: string }
 
-type Finished = { status: "completed" | "failed", oneShot: bool, agentId: string, prompt: string, content: string, error: string, totalTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, structuredBlock: string, kept: string, lastCalls: string[] }
+type Finished = { status: "completed" | "failed", oneShot: bool, agentId: string, prompt: string, content: string, error: string, totalTokens: int, contextTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, structuredBlock: string, kept: string, lastCalls: string[] }
 
 function continuationHint(agentId: string, name: string): string {
   return prompts.crewmateContinuationHint(agentId, name)
@@ -85,6 +85,7 @@ function finishedOutput(f: Finished): json.Value {
   out.set("totalToolUseCount", { kind: "int", int: f.toolUses })
   out.set("totalDurationMs", { kind: "int", int: f.durationMs })
   out.set("totalTokens", { kind: "int", int: f.totalTokens })
+  out.set("contextTokens", { kind: "int", int: f.contextTokens })
   return { kind: "map", map: out }
 }
 
