@@ -1,0 +1,20 @@
+function streamedChars(parts: dialog.Part[]): int {
+  let chars = 0
+  for (const part of parts) {
+    switch (part.kind) {
+      case "text", "thinking":
+        chars += part.text.length
+      case "call":
+        chars += part.text == "" ? 2 : part.text.length
+    }
+  }
+  return chars
+}
+
+function estimateFaultedRequestUsage(lane: string, model: string, requestChars: int, reply: dialog.Reply, faultCode: string): dialog.Usage uses files, shell, clock, random, screen {
+  const per: float = 4.0
+  const input = Math.round(requestChars / per)
+  const output = Math.round(streamedChars(reply.parts) / per)
+  debugLog.logForDebugging(`[${lane}] the stream ended (${faultCode}) with no usage frame \u{2014} settling ${model} into the ledger at the character estimate (\u{2248}${input} in / \u{2248}${output} out) rather than zero`, "debug")
+  return { input, output, cached: 0, reasoning: 0, total: input + output, written: 0 }
+}

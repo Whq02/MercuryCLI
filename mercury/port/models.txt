@@ -432,3 +432,4 @@ src/models/sign-in/slot/gitlab-duo/signIn.ts -> mercury/models/sign-in/slot/gitl
 src/models/roads/cacheFieldRetry.ts -> mercury/models/roads/cacheFieldRetry.qk (prompt_cache_key on the chat-completions roads; the resend is in withRetry.passed, the field stays off for the session and address after a refusal)
 src/models/sign-in/slot/google-vertex/signIn.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexSignIn.qk (the API key and gcloud's credentials; the Gemini stream a turn takes waits for slot/road.ts and the Gemini road)
 src/models/sign-in/slot/google-vertex/adc.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk (a service account key waits for an RS256 signature by a private key in secure/)
+src/models/roads/faultUsageEstimate.ts -> mercury/models/roads/faultUsageEstimate.qk (withRetry.passed settles a faulted stream that streamed something and sent no usage frame at the character estimate)
