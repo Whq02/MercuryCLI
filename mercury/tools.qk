@@ -16,17 +16,48 @@ const CHANGES: tool.Tool = { name: "changes", description: prompts.CHANGES_DESCR
 
 const APPLY: tool.Tool = { name: "apply", description: prompts.APPLY_DESCRIPTION, schema: prompts.APPLY_SCHEMA, call: (given, use) => native("apply", given, use) }
 
-function catalogue(model: string): dialog.Tool[] uses files, shell, clock {
-  let offered: dialog.Tool[] = []
+function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock {
+  let pool: tool.Tool[] = []
   for (const t of toolList.TOOLS.sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))) {
-    try {
-      if (tool.on(t)) {
-        offered.push({ name: t.name, description: tool.describe(t, model), schema: tool.shape(t) })
+    if (seat != "" && crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(t.name)) {
+      continue
+    }
+    const enabled = tool.on(t) catch {
+      continue
+    }
+    if (enabled) {
+      pool.push(t)
+    }
+  }
+  const form = deferralWire.deferralWireFormFor(model).form
+  let deferred: string[] = []
+  let searching = deferralWire.supportsToolDeferral(model, form) && toolSearchOn(model, pool, form)
+  if (searching) {
+    for (const t of pool) {
+      if (toolSearchPrompt.deferredAtStart(t, model, form)) {
+        deferred.push(t.name)
       }
+    }
+    searching = deferred.length > 0 || form == "text-late"
+  }
+  let offered: dialog.Tool[] = []
+  for (const t of pool) {
+    if (!searching && t.name == namesToolSearch.TOOL_SEARCH_TOOL_NAME) {
+      continue
+    }
+    try {
+      offered.push({ name: t.name, description: tool.describe(t, model), schema: tool.shape(t), deferred: searching && deferred.includes(t.name) })
     } catch (e: FileError | ShellError) {
     }
   }
   return offered
+}
+
+function toolSearchOn(model: string, pool: tool.Tool[], form: string): bool uses files, shell, clock {
+  const enabled = toolSearch.isToolSearchEnabled(model, pool, form) catch {
+    return false
+  }
+  return enabled
 }
 
 function records(names: string[]): tool.Tool[] {

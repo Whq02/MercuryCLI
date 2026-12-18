@@ -1,0 +1,1 @@
+const ALL_CREWMATE_DISALLOWED_TOOLS = ["AskUserQuestion", "ApolloReview", "AskAdvisor", "Computer", "Journal", "CronCreate", "CronDelete", "ScheduleWakeup", "RecordConvention", "Crewmate"]

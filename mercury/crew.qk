@@ -30,15 +30,8 @@ let talks: Map<string, Kept> = new Map()
 let inked: Map<string, int> = new Map()
 let recorded = ""
 
-function kit(selector: string): dialog.Tool[] uses files, shell, clock {
-  let offered: dialog.Tool[] = []
-  for (const tool of tools.catalogue(selector)) {
-    if (tool.name == "Read" || tool.name == "Write" || tool.name == "Edit" || tool.name == "Grep" || tool.name == "Glob" || tool.name == "Bash" || tool.name == "TaskStop" || tool.name == namesBrowser.BROWSER_TOOL_NAME) {
-      offered.push(tool)
-    }
-  }
-  offered.push(prompts.seatPost())
-  return offered
+function kit(selector: string, name: string): dialog.Tool[] uses files, shell, clock {
+  return tools.catalogue(selector, name).concat([prompts.seatPost()])
 }
 
 function offer(request: dialog.Request): dialog.Request {
@@ -833,7 +826,7 @@ function boardLines(): Line[] uses files {
 }
 
 function asked(selector: string, name: string, effort: string): dialog.Request uses files, shell, clock {
-  return { model: selector, systemPrompt: [prompts.seat(name, worktree.present(`${HOME}/${name}/work`) ? HOME : "")], history: [], tools: kit(selector), maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
+  return { model: selector, systemPrompt: [prompts.seat(name, worktree.present(`${HOME}/${name}/work`) ? HOME : "")], history: [], tools: kit(selector, name), maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
 }
 
 function heardFrom(found: Line[], seen: int, name: string, opening: int): Heard[] {
