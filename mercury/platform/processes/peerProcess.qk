@@ -13,10 +13,14 @@ function baseOf(file: string): string {
   return file.slice(file.lastIndexOf("/") + 1)
 }
 
-function ran(file: string, args: string[], prefix: string): Ran uses files, shell {
-  const words = [file].concat(args).map(word => shellQuote.quote([word])).join(" ")
+function ran(file: string, args: string[], utc: bool): Ran uses files, shell {
+  let env = shell.environ()
+  if (utc) {
+    env.set("LC_ALL", "C")
+    env.set("TZ", "UTC")
+  }
   try {
-    const out = shell.run(`${prefix}${words} < /dev/null`, READ_WITHIN_MS)
+    const out = shell.run([file, ...args], { timeout: READ_WITHIN_MS, env })
     if (out.timedOut) {
       return { said: "", fault: `${baseOf(file)} did not answer within ${READ_WITHIN_MS / 1000} s` }
     }
@@ -31,7 +35,7 @@ function ran(file: string, args: string[], prefix: string): Ran uses files, shel
 }
 
 function startedOnDarwin(pids: int[]): Started uses files, shell {
-  const listed = ran(PS, ["-o", "pid=,lstart=", "-p", pids.map(one => String(one)).join(",")], "LC_ALL=C TZ=UTC ")
+  const listed = ran(PS, ["-o", "pid=,lstart=", "-p", pids.map(one => String(one)).join(",")], true)
   let processes: operatorCaller.PeerProcess[] = []
   for (const line of listed.said.split("\n")) {
     const m = regex.find(STARTED, line, 0)

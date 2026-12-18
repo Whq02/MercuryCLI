@@ -10,7 +10,7 @@ function unnamed(fault: string): string {
 }
 
 function holdersOnDarwin(doorPort: int, remotePort: int): OtherEnd uses files, shell {
-  const listed = peerProcess.ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${remotePort}`, "-sTCP:ESTABLISHED", "-Fpn"], "")
+  const listed = peerProcess.ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${remotePort}`, "-sTCP:ESTABLISHED", "-Fpn"], false)
   const theirs = `n${LOOPBACK}:${remotePort}->${LOOPBACK}:${doorPort}`
   let pids: int[] = []
   let pid = 0
@@ -179,7 +179,7 @@ function holdersOfOtherEnd(doorPort: int, remotePort: int): OtherEnd uses files,
 }
 
 function listenerOnDarwin(port: int): int | null uses files, shell {
-  const listed = peerProcess.ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${port}`, "-sTCP:LISTEN", "-Fp"], "")
+  const listed = peerProcess.ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${port}`, "-sTCP:LISTEN", "-Fp"], false)
   const m = regex.find(LISTENER_PID, listed.said, 0)
   const pid = m == null ? null : int(regex.group(m, listed.said, 1) ?? "")
   if (pid != null && pid > 0) {

@@ -389,6 +389,35 @@ function handover(mut t: schema.Tree, mut b: schema.Table, options: int) {
   bindings.note(t, b)
 }
 
+function bare(t: schema.Tree, id: int, depth: int): int {
+  const kind = t.nodes[id].tag
+  const ty = t.nodes[id].ty
+  if (kind == tag.STRING_LIT || ty == typekey.INT || ty == typekey.BOOL || ty == typekey.FLOAT) {
+    return -1
+  }
+  if (kind == tag.CALL) {
+    return doortable.called(t.doors, t.nodes[id].target).name == "" ? -1 : id
+  }
+  if (kind == tag.TEMPLATE || kind == tag.TERNARY || kind == tag.BINARY && (t.nodes[id].text == "+" || t.nodes[id].text == "??")) {
+    const kids = t.nodes[id].kids
+    for (let i = kind == tag.TERNARY ? 1 : 0; i < kids.length; i += 1) {
+      const found = bare(t, kids[i], depth)
+      if (found >= 0) {
+        return found
+      }
+    }
+    return -1
+  }
+  const decl = kind == tag.NAME || kind == tag.MEMBER ? t.nodes[id].ref : -1
+  if (decl >= 0 && t.nodes[decl].tag == tag.GLOBAL) {
+    return -1
+  }
+  if (kind == tag.NAME && decl >= 0 && t.nodes[decl].tag == tag.CONST_DECL && depth < 8 && bare(t, t.nodes[decl].kids[1], depth + 1) < 0) {
+    return -1
+  }
+  return id
+}
+
 function command(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, row: layout.Door) {
   const arg = t.nodes[id].kids[1]
   const kind = t.nodes[arg].tag
@@ -396,6 +425,10 @@ function command(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const fn = row.env ? bindings.found(b, "shell.listed") : -1
   if (fn < 0 || kind != tag.LIST_LIT && kind != tag.NAME && kind != tag.MEMBER && kind != tag.INDEX && kind != tag.CALL) {
     expressions.infer(t, b, s, arg, wanted)
+    const loose = fn >= 0 && kind == tag.TEMPLATE && b.error == "" ? bare(t, arg, 0) : -1
+    if (loose >= 0) {
+      diag.reject(t, b, loose, `hand ${row.name.split(".").slice(0, 2).join(".")} the program and its arguments as a list, as in ${row.name.split(".").slice(0, 2).join(".")}(["git", "status", path]), or pass this value through a function that quotes it: the shell reads a string put into a command line as code`)
+    }
     return
   }
   const parts = typekey.list(t, typekey.STRING)

@@ -134,15 +134,14 @@ function parseRawPatches(raw: string): RawFilePatch[] {
 
 function ran(root: string, args: string[], env: Map<string, string>, input: string | null): Ran uses files, shell, random {
   const argv = ["git", ...spawnArgs.gitArgs(args, root)]
-  let fed = "</dev/null"
   let inputFile = ""
   if (input != null) {
     inputFile = paths.join(filesPath.style(), pdf.tmpdir(), `mercury-gitplan-input-${transactionPlane.hex(random.bytes(8))}`)
     files.write(inputFile, input) catch {
       return { status: -1, stdout: "", message: `Command failed: ${argv.join(" ")}` }
     }
-    fed = `< ${shellQuote.quoteOne(inputFile)}`
   }
+  const fed = inputFile == "" ? "</dev/null" : `< ${shellQuote.quoteOne(inputFile)}`
   let out: Ran = { status: -1, stdout: "", message: `Command failed: ${argv.join(" ")}` }
   try {
     const run = shell.run({ command: `cd ${shellQuote.quoteOne(root)} && ${shellQuote.quote(argv)} ${fed}`, timeout: GIT_TIMEOUT_MS, env })

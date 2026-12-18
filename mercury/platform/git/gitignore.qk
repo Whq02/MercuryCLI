@@ -2,13 +2,13 @@ function quoted(text: string): string {
   return `'${text.split("'").join("'\\''")}'`
 }
 
-function gitIn(cwd: string, args: string): shell.Output uses files, shell {
-  return shell.run(`cd ${quoted(cwd)} && ${quoted(gitExe.gitExe())} ${args}`)
+function gitIn(cwd: string, args: string[]): shell.Output uses files, shell {
+  return shell.run(`cd ${quoted(cwd)} && ${quoted(gitExe.gitExe())} ${args.map(arg => quoted(arg)).join(" ")}`)
 }
 
 function isPathGitignored(filePath: string, cwd: string): bool uses files, shell {
   try {
-    return gitIn(cwd, `check-ignore --quiet -- ${quoted(filePath)}`).code == 0
+    return gitIn(cwd, ["check-ignore", "--quiet", "--", filePath]).code == 0
   } catch {
     return false
   }
@@ -17,7 +17,7 @@ function isPathGitignored(filePath: string, cwd: string): bool uses files, shell
 function resolveGlobalIgnoreFile(cwd: string): string uses files, shell {
   let configured = ""
   try {
-    const out = gitIn(cwd, "config --global --path core.excludesFile")
+    const out = gitIn(cwd, ["config", "--global", "--path", "core.excludesFile"])
     configured = out.code == 0 ? out.stdout.trim() : ""
   } catch {
     configured = ""
