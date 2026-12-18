@@ -1,0 +1,11 @@
+function familyHas1mAccess(): bool uses shell {
+  return !factsCapabilities.is1mContextDisabled()
+}
+
+function checkOpus1mAccess(): bool uses shell {
+  return familyHas1mAccess()
+}
+
+function checkSonnet1mAccess(): bool uses shell {
+  return familyHas1mAccess()
+}

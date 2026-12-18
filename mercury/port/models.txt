@@ -8,7 +8,7 @@ src/models/catalogue/modelTransition.ts -> mercury/models/catalogue/modelTransit
 src/models/effort/effortLadder.ts -> mercury/models/effort/effortLadder.qk
 src/models/effort/thinking.ts -> mercury/models/effort/thinking.qk
 src/models/facts/builtInModelTable.ts -> mercury/models/facts/builtInModelTable.qk
-src/models/facts/contextWindowUpgradeCheck.ts -> mercury/models/facts/contextWindowUpgradeCheck.qk (NotYet inside)
+src/models/facts/contextWindowUpgradeCheck.ts -> mercury/models/facts/contextWindowUpgradeCheck.qk (upgradeMessageWith takes the two accesses so a screen that reads its facts once calls it without the shell)
 src/models/facts/liveModelName.ts -> mercury/models/facts/liveModelName.qk
 src/models/facts/modelNameMatcher.ts -> mercury/models/facts/modelNameMatcher.qk
 src/models/facts/modelPickerFooter.ts -> mercury/models/facts/modelPickerFooter.qk
@@ -744,3 +744,8 @@ src/models/roads/openaicompat/chat-call-model/faults.ts -> mercury/models/roads/
 src/models/roads/openai/openaiSocketTransport.ts -> mercury/models/roads/openai/openaiSocketTransport.qk (the road is ridden from transport/driver.qk when prepareTurn puts the socket word on an API-key turn under routing.openai.transport=websocket, openaiSocketRoadChosen being prepareTurn's so the driver's file stays small; the held socket is websocket.park/resume'd and its idle close and rotation are judged when it is next taken; the chained input is checked against the reply as the next turn will replay it; a first-byte or idle silence is the driver's own fault, and the handshake offers no permessage-deflate)
 src/models/local-setup/setupList.ts -> mercury/models/local-setup/setupList.qk (the reads take no abort signal: a list closed while one runs drops its answer)
 src/models/facts/modelLookup.ts -> mercury/models/facts/modelLookup.qk (the pages are providerModelPage(provider))
+src/models/facts/aliases.ts -> mercury/models/facts/modelAliases.qk (CREWMATE_DISPATCH_MODELS has no reader in today's tree and is left out)
+src/models/facts/betasClearing.ts -> mercury/models/roads/betas.qk (folded: the betas are worked out on each call and nothing is kept, so a sign-in change has nothing to clear)
+src/models/facts/check1mAccess.ts -> mercury/models/facts/check1mAccess.qk
+src/models/facts/deadThinkingPlaceholder.ts -> mercury/prompts.qk (folded: DEAD_THINKING_PLACEHOLDER; its readers compare a text part with it)
+src/models/facts/providerRoute.ts -> mercury/route.qk (folded: a route is a target's family string; routeLaw names each)
