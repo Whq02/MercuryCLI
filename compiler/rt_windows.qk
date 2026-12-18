@@ -1135,7 +1135,22 @@ function answered(ok: int): int {
 
 function openNew(h: int, path: int): int {
   const name = widen(h, path)
-  return name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 0, 0, 1, 0x80))
+  const fd = name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 0, 0, 1, 0x80))
+  return fd == -80 || fd == -183 ? -17 : fd
+}
+
+function fresh(h: int): int {
+  return 0
+}
+
+function link(h: int, existing: int, path: int): int {
+  const from = widen(h, existing)
+  const name = widen(h, path)
+  if (from == 0 || name == 0) {
+    return -2
+  }
+  const made = answered(syscall(CREATE_HARD_LINK, name, from, 0, 0, 0, 0))
+  return made == -183 || made == -80 ? -17 : made
 }
 
 function permission(h: int, path: int): int {
@@ -1203,6 +1218,7 @@ const DEVICE_CONTROL = 130
 const SET_FILE_TIME = 131
 const SET_CURRENT_DIRECTORY = 132
 const CREATE_SYMBOLIC_LINK = 133
+const CREATE_HARD_LINK = 134
 
 function chmod(h: int, path: int, bits: int): int {
   const name = widen(h, path)

@@ -45,8 +45,8 @@ function spoken(t: schema.Tree, text: string): string {
 
 function doors(text: string): string {
   let out = text.split("rt_fileops.Entry").join("files.Entry").split("rt_fileops.Stat").join("files.Stat").split("rt_secrets.").join("secrets.")
-  for (const name of ["NotFound", "Denied", "Locked", "Unreachable", "TimedOut", "Closed", "Untrusted", "Taken", "Status", "NotStarted"]) {
-    const door = name == "NotFound" || name == "Denied" || name == "Locked" ? "files." : name == "NotStarted" ? "shell." : name == "TimedOut" || name == "Closed" ? "" : "network."
+  for (const name of ["NotFound", "Denied", "Locked", "Exists", "Unreachable", "TimedOut", "Closed", "Untrusted", "Taken", "Status", "NotStarted"]) {
+    const door = name == "NotFound" || name == "Denied" || name == "Locked" || name == "Exists" ? "files." : name == "NotStarted" ? "shell." : name == "TimedOut" || name == "Closed" ? "" : "network."
     out = out.split("faults." + name).join(door + name)
   }
   return out

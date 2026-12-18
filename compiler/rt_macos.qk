@@ -47,12 +47,20 @@ function openNew(h: int, path: int): int {
   return linux(retry(5, path, 0x1000a01, 0x180))
 }
 
+function fresh(h: int): int {
+  const mask = retry(60, 0, 0, 0)
+  retry(60, mask, 0, 0)
+  return 0x1a4 - (0x1a4 & mask)
+}
+
+function link(h: int, existing: int, path: int): int {
+  return linux(retry(9, existing, path, 0))
+}
+
 function permission(h: int, path: int): int {
   const allowed = linux(retry(33, path, 2, 0))
   if (allowed == -2) {
-    const mask = retry(60, 0, 0, 0)
-    retry(60, mask, 0, 0)
-    return 0x1a4 - (0x1a4 & mask)
+    return fresh(h)
   }
   if (allowed < 0) {
     return allowed

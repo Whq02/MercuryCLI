@@ -5,7 +5,7 @@ function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
 function spent(h: int, operation: int, b: int, value: int): int {
   if (b != 0 && (operation & (layout.PAIR | layout.TEXTS)) != 0) {
     rt_heap.free(h, b)
-  } else if (b != 0 && (operation & layout.OPERATION) == 8) {
+  } else if (b != 0 && ((operation & layout.OPERATION) == 8 || (operation & layout.OPERATION) == 89)) {
     rt_heap.free(h, rt_list.get(b, 1))
     rt_heap.free(h, b)
   }
@@ -191,6 +191,10 @@ function done(h: int, operation: int, a: int, b: int): int {
       return rt_fileops.symlink(h, a, b)
     case 87:
       return rt_heldprocess.resize(h, a, load(b), load(b + 8))
+    case 88:
+      return rt_fileops.link(h, a, b)
+    case 89:
+      return rt_fileops.fresh(h, a, rt_list.get(b, 0), rt_heap.unbox(rt_list.get(b, 1)))
   }
   return rt_fail.stop(1)
 }

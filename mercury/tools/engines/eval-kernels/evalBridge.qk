@@ -292,7 +292,7 @@ function together(mut b: Bridge, p: Map<string, json.Value>): Answer uses files,
   let at = 0
   while (at < names.length) {
     const end = min(names.length, at + evalContracts.PARALLEL_WIDTH)
-    let jobs: Job<Reentry fails Closed | files.Denied | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
+    let jobs: Job<Reentry fails Closed | files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
     for (let i = at; i < end; i += 1) {
       jobs.push(spawn reentered(b.use, names[i], inputs[i]))
     }

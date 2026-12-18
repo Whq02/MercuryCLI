@@ -39,6 +39,8 @@ function resolveResource(raw: string, ctx: resourceContracts.ResourceContext): R
     return { result: resourceContracts.missing("unavailable", prompts.resourceAdapterFailed(parsed.kind, `ENOENT: no such file or directory, open '${e.path}'`.slice(0, 200))), parsed }
   } catch (e: Denied) {
     return { result: resourceContracts.missing("unavailable", prompts.resourceAdapterFailed(parsed.kind, `EACCES: permission denied, open '${e.path}'`.slice(0, 200))), parsed }
+  } catch (e: Exists) {
+    return { result: resourceContracts.missing("unavailable", prompts.resourceAdapterFailed(parsed.kind, `EEXIST: file already exists, open '${e.path}'`.slice(0, 200))), parsed }
   } catch (e: ShellError) {
     return { result: resourceContracts.missing("unavailable", prompts.resourceAdapterFailed(parsed.kind, "the shell could not start")), parsed }
   }
