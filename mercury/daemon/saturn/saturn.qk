@@ -386,30 +386,36 @@ function liveKeyOf(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>
   return null
 }
 
+type ReceiptHome = { workspaceId: string, sessionId: string }
+
+function homeOf(rec: concourseRecord.ConcourseWorkerRecordV1): ReceiptHome {
+  return { workspaceId: rec.workspaceId, sessionId: rec.sessionId }
+}
+
 function rowScheduleReceipt(rec: concourseRecord.ConcourseWorkerRecordV1, by: string, summary: string, details: Map<string, json.Value>) uses files, shell, clock, screen {
-  rowReceipt(rec, by, "schedule-set", summary, details)
+  rowReceipt(homeOf(rec), by, "schedule-set", summary, details)
 }
 
-function rowSaturnTickReceipt(rec: concourseRecord.ConcourseWorkerRecordV1, by: string, kind: "schedule-fire" | "schedule-held", summary: string, details: Map<string, json.Value>) uses files, shell, clock, screen {
-  rowReceipt(rec, by, kind, summary, details)
+function rowSaturnTickReceipt(home: ReceiptHome, by: string, kind: "schedule-fire" | "schedule-held", summary: string, details: Map<string, json.Value>) uses files, shell, clock, screen {
+  rowReceipt(home, by, kind, summary, details)
 }
 
-function rowReceipt(rec: concourseRecord.ConcourseWorkerRecordV1, by: string, kind: string, summary: string, details: Map<string, json.Value>) uses files, shell, clock, screen {
-  const home = sessionStoragePortable.getProjectDir(rec.workspaceId)
+function rowReceipt(where: ReceiptHome, by: string, kind: string, summary: string, details: Map<string, json.Value>) uses files, shell, clock, screen {
+  const home = sessionStoragePortable.getProjectDir(where.workspaceId)
   if (home == null) {
-    screen.error(`[daemon] session ${rec.sessionId}: a ${kind} receipt was not written to its session record: no home folder is set`)
+    screen.error(`[daemon] session ${where.sessionId}: a ${kind} receipt was not written to its session record: no home folder is set`)
     return
   }
   try {
     try {
       files.mkdir(home)
     } catch (e: Denied) {
-      screen.error(`[daemon] session ${rec.sessionId}: a ${kind} receipt was not written to its session record: ${e.path} could not be made`)
+      screen.error(`[daemon] session ${where.sessionId}: a ${kind} receipt was not written to its session record: ${e.path} could not be made`)
       return
     }
-    sessionReceipts.appendSessionReceipt(home, rec.sessionId, { at: dates.format(clock.now()) ?? "", by, kind, summary, details: { kind: "map", map: details } })
+    sessionReceipts.appendSessionReceipt(home, where.sessionId, { at: dates.format(clock.now()) ?? "", by, kind, summary, details: { kind: "map", map: details } })
   } catch (e: NotFound | Denied) {
-    screen.error(`[daemon] session ${rec.sessionId}: a ${kind} receipt was not written to its session record: ${e.path} could not be written`)
+    screen.error(`[daemon] session ${where.sessionId}: a ${kind} receipt was not written to its session record: ${e.path} could not be written`)
   }
 }
 

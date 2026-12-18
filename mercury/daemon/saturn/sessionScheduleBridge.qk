@@ -1,0 +1,113 @@
+type ScheduleEditAnswer = wireMethods.ScheduleEditResult
+
+type ScheduleEditDoor = (edit: saturn.ScheduleOpRequestV1) => ScheduleEditAnswer uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError
+
+type ScheduleSubmitOutcome =
+  | { road: "seat" }
+  | { road: "refused", reason: string }
+
+type LocalWakeFacts = { spelling?: string, reason?: string }
+
+type LocalWake = { atMs: int, prompt: string, facts: LocalWakeFacts | null }
+
+type ArmedWake =
+  | { kind: "ok", atMs: int }
+  | { kind: "no", reason: string }
+
+const PENDING_SCHEDULE_EDIT_CAP = 20
+const NEWLINES = regex.compile("[\\r\\n]+", "")
+
+let editDoor: ScheduleEditDoor | null = null
+let pendingEdits: saturn.ScheduleOpRequestV1[] = []
+let rosterCache: saturn.SaturnFactsRowV1[] | null = null
+let rosterPushedAtMs: int | null = null
+let seatObserved = false
+let wakeSinkArmed = false
+let localWakes: LocalWake[] = []
+
+door function registerScheduleEditDoor(send: ScheduleEditDoor) {
+  editDoor = send
+}
+
+door function scheduleEditDoor(): ScheduleEditDoor | null {
+  return editDoor
+}
+
+door function latchScheduleRow(row: saturn.SaturnFactsRowV1) {
+  const held = rosterCache
+  if (held != null) {
+    rosterCache = held.filter(r => r.id != row.id).concat([row])
+  }
+}
+
+door function markScheduleSeatObserved() {
+  seatObserved = true
+}
+
+door function scheduleSeatObserved(): bool {
+  return seatObserved
+}
+
+door function submitSessionScheduleEdit(edit: saturn.ScheduleOpRequestV1): ScheduleSubmitOutcome {
+  if (!seatObserved) {
+    return { road: "refused", reason: "this run has no session record — schedules live on Session Manager sessions (the daemon applies them); a bare headless run can arm a process-local wake instead" }
+  }
+  if (pendingEdits.length >= PENDING_SCHEDULE_EDIT_CAP) {
+    return { road: "refused", reason: `too many pending schedule edits (${PENDING_SCHEDULE_EDIT_CAP}) — the seat has not drained yet` }
+  }
+  pendingEdits.push(edit)
+  return { road: "seat" }
+}
+
+door function takePendingScheduleEdits(): saturn.ScheduleOpRequestV1[] {
+  const taken = pendingEdits
+  pendingEdits = []
+  return taken
+}
+
+door function latchSessionScheduleRoster(rows: saturn.SaturnFactsRowV1[], now: int) {
+  rosterCache = rows
+  rosterPushedAtMs = now
+}
+
+door function sessionScheduleRoster(): saturn.SaturnFactsRowV1[] | null {
+  return rosterCache
+}
+
+door function sessionScheduleRosterPushedAtMs(): int | null {
+  return rosterPushedAtMs
+}
+
+door function registerLocalWakeSink() {
+  wakeSinkArmed = true
+}
+
+door function localWakeAvailable(): bool {
+  return wakeSinkArmed
+}
+
+door function armLocalWake(delaySeconds: int, prompt: string, facts: LocalWakeFacts | null, now: int): ArmedWake {
+  if (!wakeSinkArmed) {
+    return { kind: "no", reason: "this surface has no wake queue — nothing can deliver a local wake here" }
+  }
+  const atMs = now + (delaySeconds < 1 ? 1 : delaySeconds) * 1000
+  localWakes.push({ atMs, prompt, facts })
+  return { kind: "ok", atMs }
+}
+
+door function takeDueLocalWakes(now: int): LocalWake[] {
+  const due = localWakes.filter(w => w.atMs <= now)
+  localWakes = localWakes.filter(w => w.atMs > now)
+  return due
+}
+
+function applyWakeReason(prompt: string, reason: string | null): string {
+  if (reason == null) {
+    return prompt
+  }
+  const collapsed = regex.replace(NEWLINES, reason, " ").trim()
+  if (collapsed == "") {
+    return prompt
+  }
+  return `[self-paced wake — why you woke: ${collapsed}]\n\n${prompt}`
+}

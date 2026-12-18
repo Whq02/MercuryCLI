@@ -1,0 +1,773 @@
+type SaturnDeliveryV1 = { sessionId: string, workspaceId: string, prompt: string, by: string, clientMessageId: string, parked: bool, origin?: noticeRows.SaturnOrigin }
+
+type SaturnEffect = { ok: bool, sessionId?: string, detail?: string }
+
+type BirthOpts = { scheduleId: string, dueAt: int, by: string, owner: string }
+
+type SaturnTickerPortsV1 = {
+  records: () => concourseRecord.ConcourseWorkerRecordV1[] uses files, shell,
+  liveFacts: (account: saturn.ScheduleAccountV1) => saturnAccount.LiveAccountFactsV1 uses files, shell, secrets,
+  deriveAccount: (modelKey: string) => saturn.AccountDerivation uses files, shell, secrets,
+  deliver: (d: SaturnDeliveryV1) => SaturnEffect uses files, shell, screen, network, clock, random, secrets,
+  birth: (spec: saturn.SaturnBirthSpecV1, opts: BirthOpts) => SaturnEffect uses files, shell, screen, network, clock, random, secrets,
+  screenOpen: () => bool uses files, shell,
+  rosterChanged: (sessionId: string) => void uses files, shell, screen, network, clock, random, secrets
+}
+
+type SaturnTickReportV1 = { fired: int, held: int, missed: int, replayed: int, dropped: int, pending: int }
+
+type SaturnFireFactsV1 = { schedule: saturn.SaturnScheduleV1 | null, heldAt: int | null, heldReason: saturn.HeldReason | null }
+
+type FireTimeAccountV1 =
+  | { kind: "account", account: saturn.ScheduleAccountV1, movedFromFamily?: string, identityMismatch: bool, fireModelKey: string }
+  | { kind: "no-credential", reason: string, code?: "unreachable", fireModelKey: string }
+
+type Release = { scheduleId: string, dueAt: int }
+
+type Rearm = { key: string, account: saturn.ScheduleAccountV1, modelKey?: string }
+
+type Releasable = { releasable: saturn.HeldFireV1[], rearms: Rearm[] }
+
+type Lists = { heldList: saturn.HeldFireV1[], scheduleList: saturn.SaturnScheduleV1[] }
+
+const DEFAULT_SATURN_CATCHUP_WINDOW_MS = 21600000
+const SATURN_TICK_MS = 30000
+const NEWLINES = regex.compile("[\\r\\n]+", "")
+
+let lastTickAt = 0
+let storeStamp = ""
+let pendingFires = -1
+let loopChains: Map<string, loopFire.LoopFireChainStateV1> = new Map()
+
+function saturnCatchupWindowMs(): int uses shell {
+  if (!flagRegistry.flagEnabled("MERCURY_DAEMON_CATCHUP")) {
+    return 0
+  }
+  const n = int(flagRegistry.flagEnv("MERCURY_DAEMON_CATCHUP_MINUTES") ?? "", 10)
+  if (n != null && n > 0) {
+    return n * 60 * 1000
+  }
+  return DEFAULT_SATURN_CATCHUP_WINDOW_MS
+}
+
+function isSaturnDisabled(): bool uses shell {
+  return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SATURN_DISABLE"))
+}
+
+function iso(ms: int): string {
+  return dates.format(ms) ?? `${ms}`
+}
+
+function saturnFireOrigin(envelope: saturn.SaturnFireEnvelopeV1, nowMs: int, facts: SaturnFireFactsV1): noticeRows.SaturnOrigin {
+  const schedule = facts.schedule
+  const heldReason = facts.heldReason
+  const heldAt = facts.heldAt
+  let origin: noticeRows.SaturnOrigin = { kind: "saturn", fire: "cron", firedAt: iso(nowMs), scheduleId: envelope.scheduleId }
+  if (schedule != null) {
+    const spelling = schedule.when.spelling ?? saturn.describeWhen(schedule.when)
+    origin.fire = noticeRows.wakeDelayOfSpelling(spelling) != null ? "wake" : "cron"
+    origin.title = schedule.title
+    origin.spelling = spelling
+    origin.reason = schedule.note
+  }
+  if (heldAt != null) {
+    origin.heldSince = iso(heldAt)
+  }
+  if (heldReason == "parked-queued") {
+    origin.heldWhy = "parked"
+  } else if (heldReason == "rate-limited") {
+    origin.heldWhy = "window"
+  }
+  return origin
+}
+
+function envelopeOf(schedule: saturn.SaturnScheduleV1, dueAt: int): saturn.SaturnFireEnvelopeV1 {
+  const action = schedule.action
+  if (action.kind == "fire") {
+    return { scheduleId: schedule.id, kind: "fire", dueAt, prompt: action.prompt, onParked: action.onParked }
+  }
+  return { scheduleId: schedule.id, kind: "birth", dueAt, birth: action.birth }
+}
+
+function heldReasonOf(state: "expired" | "signed-out" | "unreachable" | "rate-limited"): saturn.HeldReason {
+  return match (state) {
+    "expired" => "sign-in-expired",
+    "signed-out" => "signed-out",
+    "unreachable" => "unreachable",
+    "rate-limited" => "rate-limited"
+  }
+}
+
+function holdStateOf(verdict: saturn.ScheduleAccountVerdictV1, now: int): "expired" | "signed-out" | "unreachable" | "rate-limited" | null {
+  if (verdict.state == "signed-out") {
+    return "signed-out"
+  }
+  if (verdict.state == "unreachable") {
+    return "unreachable"
+  }
+  if (verdict.state == "expired") {
+    return "expired"
+  }
+  if (verdict.state == "rate-limited") {
+    return "rate-limited"
+  }
+  if (verdict.state == "expiring" && verdict.expiresAt <= now) {
+    return "expired"
+  }
+  return null
+}
+
+function identityLabelOf(a: saturn.ScheduleAccountV1): string | null {
+  if (a.source != "oauth") {
+    return null
+  }
+  return a.identity ?? a.scopeDir
+}
+
+function identityMismatchOf(captured: saturn.ScheduleAccountV1, current: saturn.ScheduleAccountV1): bool {
+  if (captured.family != current.family) {
+    return false
+  }
+  if (captured.source != current.source) {
+    return true
+  }
+  if (captured.source == "oauth") {
+    const was = captured.identity
+    const now = current.identity
+    if (was != null && now != null) {
+      return was != now
+    }
+    const wasDir = captured.scopeDir
+    const nowDir = current.scopeDir
+    if (wasDir != null && nowDir != null) {
+      return wasDir != nowDir
+    }
+  }
+  return false
+}
+
+function resolveFireTimeAccount(ports: SaturnTickerPortsV1, schedule: saturn.SaturnScheduleV1, sessionModelKey: string | null): FireTimeAccountV1 uses files, shell, secrets {
+  const fireModelKey = schedule.action.kind == "birth" || sessionModelKey == null ? schedule.modelKey : sessionModelKey
+  const derived = ports.deriveAccount(fireModelKey)
+  if (derived.kind == "no") {
+    return { kind: "no-credential", reason: derived.reason, code: derived.code, fireModelKey }
+  }
+  const resolved: FireTimeAccountV1 = { kind: "account", account: derived.account, identityMismatch: identityMismatchOf(schedule.account, derived.account), fireModelKey }
+  if (derived.account.family != schedule.account.family) {
+    return { ...resolved, movedFromFamily: schedule.account.family }
+  }
+  return resolved
+}
+
+function isParkedRecord(rec: concourseRecord.ConcourseWorkerRecordV1): bool {
+  return rec.parkedAt != null || rec.stoppedAt != null
+}
+
+function heldLine(reason: saturn.HeldReason, n: int, family: string | null): string {
+  const fires = `${n} held fire${n == 1 ? "" : "s"}`
+  return match (reason) {
+    "account-mismatch" => `held: account-mismatch — this schedule was made under a different ${family ?? "provider"} account; /logins or run-now releases on the current one`,
+    "sign-in-expired" => `held: sign-in expired — /logins releases ${fires}`,
+    "signed-out" => `held: signed out — /logins releases ${fires}`,
+    "unreachable" => `held: no local server answering — start it (or set MERCURY_LOCAL_BASE_URL); ${fires} release when it returns`,
+    "rate-limited" => `held: rate-limited — the window's end releases ${fires}`,
+    "parked-queued" => "held for the session's next wake (the schedule's queue arm)",
+    "admission-refused" => "held: the admission door refused — retried each tick"
+  }
+}
+
+function reasonClause(schedule: saturn.SaturnScheduleV1 | null): string {
+  if (schedule == null) {
+    return ""
+  }
+  const note = schedule.note
+  return note != null && note.trim() != "" ? ` · reason: ${regex.replace(NEWLINES, note, " ").trim()}` : ""
+}
+
+function details(): Map<string, json.Value> {
+  return new Map()
+}
+
+function emptyReport(): SaturnTickReportV1 {
+  return { fired: 0, held: 0, missed: 0, replayed: 0, dropped: 0, pending: 0 }
+}
+
+function moves(r: SaturnTickReportV1): int {
+  return r.fired + r.held + r.missed + r.replayed + r.dropped
+}
+
+door function chainOf(sessionId: string): loopFire.LoopFireChainStateV1 {
+  return loopChains.get(sessionId) ?? loopFire.freshLoopFireChainState()
+}
+
+door function keepChain(sessionId: string, chain: loopFire.LoopFireChainStateV1) {
+  loopChains.set(sessionId, chain)
+}
+
+function replayEnvelope(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorkerRecordV1, envelope: saturn.SaturnFireEnvelopeV1, parked: bool, by: string, firedAtMs: int, facts: SaturnFireFactsV1): SaturnEffect uses files, shell, screen, network, clock, random, secrets {
+  if (envelope.kind == "birth") {
+    const spec = envelope.birth
+    if (spec == null) {
+      return { ok: false, detail: "malformed envelope: birth without a spec" }
+    }
+    return ports.birth(spec, { scheduleId: envelope.scheduleId, dueAt: envelope.dueAt, by, owner: rec.sessionId })
+  }
+  const prompt = envelope.prompt ?? ""
+  if (prompt.length == 0) {
+    return { ok: false, detail: "malformed envelope: fire without a prompt" }
+  }
+  let chain = chainOf(rec.sessionId)
+  const resolved = loopFire.resolveLoopFireForWorkspace(prompt, rec.workspaceId, chain)
+  keepChain(rec.sessionId, chain)
+  return ports.deliver({
+    sessionId: rec.sessionId,
+    workspaceId: rec.workspaceId,
+    prompt: resolved,
+    by,
+    clientMessageId: `saturn-${rec.sessionId}-${envelope.scheduleId}-${envelope.dueAt}`,
+    parked,
+    origin: saturnFireOrigin(envelope, firedAtMs, facts)
+  })
+}
+
+function sessionScheduleListsOf(rec: concourseRecord.ConcourseWorkerRecordV1, mut report: SaturnTickReportV1) : Lists uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let heldList = rec.heldFires ?? []
+  let scheduleList = rec.schedules ?? []
+  if (rec.stoppedAt != null && scheduleList.some(s => saturn.isSaturnSelfWake(s))) {
+    const gone = saturn.dropSaturnSelfWakes(rec.sessionId, "saturn", "stopped")
+    if (gone.dropped.length > 0) {
+      report.dropped += gone.dropped.length
+      scheduleList = scheduleList.filter(s => !gone.dropped.includes(s.id))
+      heldList = heldList.filter(h => !gone.dropped.includes(h.scheduleId))
+      screen.error(`[saturn] session ${rec.sessionId}: ${gone.dropped.length} self-paced wake${gone.dropped.length == 1 ? "" : "s"} dropped (${gone.droppedHolds} held) — the session is stopped`)
+    }
+  }
+  report.pending += heldList.length + scheduleList.length
+  return { heldList, scheduleList }
+}
+
+function scheduleNamed(list: saturn.SaturnScheduleV1[], id: string): saturn.SaturnScheduleV1 | null {
+  for (const s of list) {
+    if (s.id == id) {
+      return s
+    }
+  }
+  return null
+}
+
+function releasableSessionHoldsOf(heldList: saturn.HeldFireV1[], scheduleList: saturn.SaturnScheduleV1[], rec: concourseRecord.ConcourseWorkerRecordV1, parked: bool, now: int, ports: SaturnTickerPortsV1): Releasable uses files, shell, secrets {
+  let releasable: saturn.HeldFireV1[] = []
+  let rearms: Rearm[] = []
+  for (const h of heldList) {
+    if (h.dueAt > now) {
+      continue
+    }
+    const schedule = scheduleNamed(scheduleList, h.scheduleId)
+    if (schedule != null && schedule.paused == true) {
+      continue
+    }
+    if (h.reason == "parked-queued") {
+      if (!parked) {
+        releasable.push(h)
+      }
+      continue
+    }
+    if (h.reason == "admission-refused") {
+      releasable.push(h)
+      continue
+    }
+    if (schedule == null) {
+      continue
+    }
+    const resolvedHold = resolveFireTimeAccount(ports, schedule, rec.modelKey)
+    if (resolvedHold.kind == "no-credential") {
+      continue
+    }
+    const verdict = saturnAccount.scheduleAccountVerdict(resolvedHold.account, now, ports.liveFacts(resolvedHold.account))
+    if (verdict.state != "ready") {
+      continue
+    }
+    if (h.reason == "account-mismatch") {
+      if (!resolvedHold.identityMismatch) {
+        releasable.push(h)
+      } else if (identityLabelOf(resolvedHold.account) != h.mismatchIdentity) {
+        releasable.push(h)
+        rearms.push({ key: `${h.scheduleId}@${h.dueAt}`, account: resolvedHold.account, modelKey: schedule.action.kind == "fire" ? resolvedHold.fireModelKey : null })
+      }
+      continue
+    }
+    if (resolvedHold.identityMismatch) {
+      continue
+    }
+    releasable.push(h)
+  }
+  return { releasable, rearms }
+}
+
+function rearmOf(rearms: Rearm[], key: string): Rearm | null {
+  for (const r of rearms) {
+    if (r.key == key) {
+      return r
+    }
+  }
+  return null
+}
+
+function replayHeld(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorkerRecordV1, lists: Lists, parked: bool, now: int, mut report: SaturnTickReportV1) uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const sessionId = rec.sessionId
+  const home = saturn.homeOf(rec)
+  const plan = releasableSessionHoldsOf(lists.heldList, lists.scheduleList, rec, parked, now, ports)
+  if (plan.releasable.length == 0) {
+    return
+  }
+  for (const h of saturn.takeSaturnHeldFires(sessionId, plan.releasable)) {
+    const by = `saturn:${h.scheduleId}`
+    if (h.envelope.kind == "fire" && parked && h.envelope.onParked == "queue") {
+      const banked = saturn.holdSaturnFire(sessionId, { scheduleId: h.scheduleId, dueAt: h.dueAt, reason: "parked-queued", envelope: h.envelope, heldAt: h.heldAt })
+      if (banked == "held") {
+        report.held += 1
+        let d = details()
+        d.set("reason", saturn.str("parked-queued"))
+        d.set("scheduleId", saturn.str(h.scheduleId))
+        d.set("dueAt", saturn.num(h.dueAt))
+        d.set("releasedFrom", saturn.str(h.reason))
+        saturn.rowSaturnTickReceipt(home, by, "schedule-held", heldLine("parked-queued", 1, null), d)
+      }
+      continue
+    }
+    const rearm = rearmOf(plan.rearms, `${h.scheduleId}@${h.dueAt}`)
+    if (rearm != null) {
+      saturn.refreshSaturnScheduleAccount(sessionId, h.scheduleId, rearm.account, rearm.modelKey)
+    }
+    const heldSchedule = scheduleNamed(lists.scheduleList, h.scheduleId)
+    const outcome = replayEnvelope(ports, rec, h.envelope, parked, by, now, { schedule: heldSchedule, heldAt: h.heldAt, heldReason: h.reason })
+    if (outcome.ok) {
+      report.replayed += 1
+      saturn.markSaturnFired(sessionId, h.scheduleId, now)
+      let d = details()
+      d.set("outcome", saturn.str("fired-late"))
+      d.set("scheduleId", saturn.str(h.scheduleId))
+      d.set("dueAt", saturn.num(h.dueAt))
+      d.set("firedAt", saturn.num(now))
+      d.set("heldMs", saturn.num(now - h.heldAt))
+      d.set("releasedFrom", saturn.str(h.reason))
+      const note: string | null = heldSchedule == null ? null : heldSchedule.note
+      if (note != null) {
+        d.set("note", saturn.str(note))
+      }
+      saturn.rowSaturnTickReceipt(home, by, "schedule-fire", `fired late — held since ${iso(h.heldAt)} (${h.reason})${reasonClause(heldSchedule)}`, d)
+    } else {
+      saturn.holdSaturnFire(sessionId, h)
+      report.held += 1
+    }
+  }
+}
+
+function holdDue(rec: concourseRecord.ConcourseWorkerRecordV1, held: saturn.HeldFireV1, line: string, d: Map<string, json.Value>, mut report: SaturnTickReportV1, mut heldNowCount: int): bool uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const outcome = saturn.holdSaturnFire(rec.sessionId, held)
+  if (outcome == "held") {
+    report.held += 1
+    heldNowCount += 1
+    saturn.rowSaturnTickReceipt(saturn.homeOf(rec), `saturn:${held.scheduleId}`, "schedule-held", line, d)
+    return true
+  }
+  return false
+}
+
+function fireDue(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorkerRecordV1, lists: Lists, parked: bool, now: int, windowMs: int, mut report: SaturnTickReportV1) uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const sessionId = rec.sessionId
+  const home = saturn.homeOf(rec)
+  let heldAtStart: string[] = []
+  for (const h of lists.heldList) {
+    heldAtStart.push(h.scheduleId)
+  }
+  let heldNowCount = lists.heldList.length
+  for (const schedule of lists.scheduleList) {
+    if (heldAtStart.includes(schedule.id)) {
+      continue
+    }
+    const dueAt = saturn.saturnStandingOf(schedule, null).nextFireMs
+    if (dueAt == null || dueAt > now) {
+      continue
+    }
+    const by = `saturn:${schedule.id}`
+    const lateMs = now - dueAt
+    const action = schedule.action
+    if (action.kind == "birth" && action.birth.presence == "screen-present" && !ports.screenOpen()) {
+      continue
+    }
+    if (lateMs > windowMs) {
+      const marked = saturn.markSaturnFired(sessionId, schedule.id, now)
+      report.missed += 1
+      let d = details()
+      d.set("outcome", saturn.str("missed-expired"))
+      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("dueAt", saturn.num(dueAt))
+      d.set("lateMs", saturn.num(lateMs))
+      d.set("windowMs", saturn.num(windowMs))
+      saturn.rowSaturnTickReceipt(home, by, "schedule-fire", `missed — ~${saturn.roundDiv(lateMs, 60000)}m late, beyond the ${saturn.roundDiv(windowMs, 60000)}m catch-up window; not fired${marked == "spent" ? " (one-shot spent)" : " (re-armed forward)"}`, d)
+      continue
+    }
+    const resolved = resolveFireTimeAccount(ports, schedule, rec.modelKey)
+    if (resolved.kind == "no-credential") {
+      const missReason: saturn.HeldReason = resolved.code == "unreachable" ? "unreachable" : "signed-out"
+      let d = details()
+      d.set("reason", saturn.str(missReason))
+      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("dueAt", saturn.num(dueAt))
+      d.set("family", saturn.str(schedule.account.family))
+      d.set("source", saturn.str(schedule.account.source))
+      d.set("derivationRefusal", saturn.str(resolved.reason))
+      holdDue(rec, { scheduleId: schedule.id, dueAt, reason: missReason, envelope: envelopeOf(schedule, dueAt), heldAt: now }, `${heldLine(missReason, heldNowCount + 1, null)} — ${resolved.reason}`, d, report, heldNowCount)
+      continue
+    }
+    const fireAccount = resolved.account
+    if (resolved.identityMismatch) {
+      let d = details()
+      d.set("reason", saturn.str("account-mismatch"))
+      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("dueAt", saturn.num(dueAt))
+      d.set("family", saturn.str(fireAccount.family))
+      const captured = identityLabelOf(schedule.account)
+      if (captured != null) {
+        d.set("capturedIdentity", saturn.str(captured))
+      }
+      const live = identityLabelOf(fireAccount)
+      if (live != null) {
+        d.set("liveIdentity", saturn.str(live))
+      }
+      holdDue(rec, { scheduleId: schedule.id, dueAt, reason: "account-mismatch", envelope: envelopeOf(schedule, dueAt), heldAt: now, mismatchIdentity: live }, heldLine("account-mismatch", heldNowCount + 1, fireAccount.family), d, report, heldNowCount)
+      continue
+    }
+    const verdict = saturnAccount.scheduleAccountVerdict(fireAccount, dueAt, ports.liveFacts(fireAccount))
+    const holdState = holdStateOf(verdict, now)
+    if (holdState != null) {
+      const reason = heldReasonOf(holdState)
+      const held: saturn.HeldFireV1 = { scheduleId: schedule.id, dueAt, reason, envelope: envelopeOf(schedule, dueAt), heldAt: now }
+      let d = details()
+      d.set("reason", saturn.str(reason))
+      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("dueAt", saturn.num(dueAt))
+      d.set("family", saturn.str(fireAccount.family))
+      d.set("source", saturn.str(fireAccount.source))
+      if (verdict.state == "rate-limited") {
+        const retryAt = verdict.retryAt
+        if (retryAt != null) {
+          d.set("retryAt", saturn.num(retryAt))
+        }
+      }
+      const outcome = saturn.holdSaturnFire(sessionId, held)
+      if (outcome == "held") {
+        report.held += 1
+        heldNowCount += 1
+        saturn.rowSaturnTickReceipt(home, by, "schedule-held", heldLine(reason, heldNowCount, null), d)
+      } else if (outcome == "cap") {
+        let c = details()
+        c.set("reason", saturn.str(reason))
+        c.set("scheduleId", saturn.str(schedule.id))
+        c.set("dueAt", saturn.num(dueAt))
+        c.set("cap", { kind: "bool", bool: true })
+        saturn.rowSaturnTickReceipt(home, by, "schedule-held", `held-fire cap reached — the due fire of '${schedule.id}' could not be banked (release held fires first)`, c)
+      }
+      continue
+    }
+    if (action.kind == "fire" && parked && (action.onParked ?? "wake") == "queue") {
+      let d = details()
+      d.set("reason", saturn.str("parked-queued"))
+      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("dueAt", saturn.num(dueAt))
+      holdDue(rec, { scheduleId: schedule.id, dueAt, reason: "parked-queued", envelope: envelopeOf(schedule, dueAt), heldAt: now }, heldLine("parked-queued", 1, null), d, report, heldNowCount)
+      continue
+    }
+    const marked = saturn.markSaturnFired(sessionId, schedule.id, now)
+    if (marked == "missing") {
+      continue
+    }
+    const effect = replayEnvelope(ports, rec, envelopeOf(schedule, dueAt), parked, by, now, { schedule, heldAt: null, heldReason: null })
+    settleSessionFire(rec, schedule, by, dueAt, now, lateMs, resolved.movedFromFamily, resolved.fireModelKey, fireAccount, marked, effect, report)
+  }
+}
+
+function settleSessionFire(rec: concourseRecord.ConcourseWorkerRecordV1, schedule: saturn.SaturnScheduleV1, by: string, dueAt: int, now: int, lateMs: int, movedFromFamily: string | null, fireModelKey: string, fireAccount: saturn.ScheduleAccountV1, marked: saturn.MarkFired, effect: SaturnEffect, mut report: SaturnTickReportV1) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const home = saturn.homeOf(rec)
+  if (effect.ok) {
+    report.fired += 1
+    const movedClause = movedFromFamily != null ? ` — fired on ${fireAccount.family}: the session's model moved after scheduling (was ${movedFromFamily})` : ""
+    if (movedFromFamily != null && marked == "marked") {
+      saturn.refreshSaturnScheduleAccount(rec.sessionId, schedule.id, fireAccount, schedule.action.kind == "fire" ? fireModelKey : null)
+    }
+    let d = details()
+    d.set("outcome", saturn.str(lateMs > 60000 ? "fired-late" : "fired"))
+    d.set("scheduleId", saturn.str(schedule.id))
+    d.set("dueAt", saturn.num(dueAt))
+    d.set("firedAt", saturn.num(now))
+    d.set("lateMs", saturn.num(lateMs))
+    d.set("kind", saturn.str(schedule.action.kind))
+    const note = schedule.note
+    if (note != null) {
+      d.set("note", saturn.str(note))
+    }
+    if (movedFromFamily != null) {
+      d.set("firedOnFamily", saturn.str(fireAccount.family))
+      d.set("movedFromFamily", saturn.str(movedFromFamily))
+    }
+    const born = effect.sessionId
+    if (born != null) {
+      d.set("bornSessionId", saturn.str(born))
+    }
+    const head = lateMs > 60000 ? `fired ~${saturn.roundDiv(lateMs, 60000)}m late (${saturn.describeWhen(schedule.when)})` : `fired (${saturn.describeWhen(schedule.when)})`
+    saturn.rowSaturnTickReceipt(home, by, "schedule-fire", head + reasonClause(schedule) + movedClause, d)
+    return
+  }
+  const detail = effect.detail
+  if (schedule.action.kind == "birth") {
+    const held = saturn.holdSaturnFire(rec.sessionId, { scheduleId: schedule.id, dueAt, reason: "admission-refused", envelope: envelopeOf(schedule, dueAt), heldAt: now, detail })
+    if (held == "held") {
+      report.held += 1
+      let d = details()
+      d.set("reason", saturn.str("admission-refused"))
+      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("dueAt", saturn.num(dueAt))
+      d.set("detail", detail == null ? null : saturn.str(detail))
+      saturn.rowSaturnTickReceipt(home, by, "schedule-held", `held: the admission refused — ${detail ?? "no detail"}`, d)
+    }
+    return
+  }
+  let d = details()
+  d.set("outcome", saturn.str("failed"))
+  d.set("scheduleId", saturn.str(schedule.id))
+  d.set("dueAt", saturn.num(dueAt))
+  d.set("detail", detail == null ? null : saturn.str(detail))
+  saturn.rowSaturnTickReceipt(home, by, "schedule-fire", `fire failed — ${detail ?? "no detail"}`, d)
+}
+
+function boxRearmOf(rearms: Rearm[], key: string): saturn.ScheduleAccountV1 | null {
+  const r = rearmOf(rearms, key)
+  return r == null ? null : r.account
+}
+
+function releasableBoxHoldsOf(box: saturnBoxSchedules.SaturnBoxFileV1, now: int, ports: SaturnTickerPortsV1): Releasable uses files, shell, secrets {
+  let releasable: saturn.HeldFireV1[] = []
+  let rearms: Rearm[] = []
+  for (const h of box.heldFires) {
+    if (h.dueAt > now) {
+      continue
+    }
+    const schedule = scheduleNamed(box.schedules, h.scheduleId)
+    if (schedule != null && schedule.paused == true) {
+      continue
+    }
+    const spec = h.envelope.birth
+    if (spec != null && spec.presence == "screen-present" && !ports.screenOpen()) {
+      continue
+    }
+    if (h.reason == "admission-refused") {
+      releasable.push(h)
+      continue
+    }
+    if (schedule == null) {
+      continue
+    }
+    const resolvedHold = resolveFireTimeAccount(ports, schedule, null)
+    if (resolvedHold.kind == "no-credential") {
+      continue
+    }
+    const verdict = saturnAccount.scheduleAccountVerdict(resolvedHold.account, now, ports.liveFacts(resolvedHold.account))
+    if (verdict.state != "ready") {
+      continue
+    }
+    if (h.reason == "account-mismatch") {
+      if (!resolvedHold.identityMismatch) {
+        releasable.push(h)
+      } else if (identityLabelOf(resolvedHold.account) != h.mismatchIdentity) {
+        releasable.push(h)
+        rearms.push({ key: `${h.scheduleId}@${h.dueAt}`, account: resolvedHold.account })
+      }
+      continue
+    }
+    if (resolvedHold.identityMismatch) {
+      continue
+    }
+    releasable.push(h)
+  }
+  return { releasable, rearms }
+}
+
+function tickBox(ports: SaturnTickerPortsV1, now: int, windowMs: int, mut report: SaturnTickReportV1) uses files, shell, screen, network, clock, random, secrets {
+  const box = saturnBoxSchedules.readBoxSchedules(false)
+  report.pending += box.schedules.length + box.heldFires.length
+  if (box.heldFires.length > 0) {
+    const plan = releasableBoxHoldsOf(box, now, ports)
+    for (const h of saturnBoxSchedules.takeBoxHeldFires(plan.releasable)) {
+      const rearm = boxRearmOf(plan.rearms, `${h.scheduleId}@${h.dueAt}`)
+      if (rearm != null) {
+        saturnBoxSchedules.refreshBoxScheduleAccount(h.scheduleId, rearm)
+      }
+      const spec = h.envelope.birth
+      if (h.envelope.kind != "birth" || spec == null) {
+        screen.error(`[saturn] box held fire ${h.scheduleId} dropped — its envelope is not a replayable birth`)
+        continue
+      }
+      const by = `saturn:box:${h.scheduleId}`
+      saturnBoxSchedules.markBoxScheduleFired(h.scheduleId, now)
+      const landed = ports.birth(spec, { scheduleId: h.scheduleId, dueAt: h.dueAt, by, owner: "box" })
+      if (landed.ok) {
+        report.replayed += 1
+        saturnBoxSchedules.spendBoxOneShot(h.scheduleId)
+        screen.error(`[saturn] box birth ${h.scheduleId} landed late (held since ${iso(h.heldAt)}) as ${landed.sessionId ?? "?"}`)
+      } else if (saturnBoxSchedules.holdBoxFire({ ...h, reason: "admission-refused", detail: landed.detail ?? h.detail }, box.schedules.some(s => s.id == h.scheduleId)) == "held") {
+        report.held += 1
+      }
+    }
+  }
+  let heldAtStart: string[] = []
+  for (const h of box.heldFires) {
+    heldAtStart.push(h.scheduleId)
+  }
+  for (const schedule of box.schedules) {
+    if (heldAtStart.includes(schedule.id)) {
+      continue
+    }
+    if (schedule.when.kind == "at" && schedule.lastFiredAt != null) {
+      saturnBoxSchedules.spendBoxOneShot(schedule.id)
+      continue
+    }
+    const dueAt = saturn.saturnStandingOf(schedule, null).nextFireMs
+    if (dueAt == null || dueAt > now) {
+      continue
+    }
+    const by = `saturn:box:${schedule.id}`
+    const lateMs = now - dueAt
+    const action = schedule.action
+    if (action.kind != "birth") {
+      continue
+    }
+    if (action.birth.presence == "screen-present" && !ports.screenOpen()) {
+      continue
+    }
+    if (lateMs > windowMs) {
+      saturnBoxSchedules.markBoxScheduleFired(schedule.id, now)
+      const spent = saturnBoxSchedules.spendBoxOneShot(schedule.id)
+      report.missed += 1
+      screen.error(`[saturn] box schedule ${schedule.id} missed — ~${saturn.roundDiv(lateMs, 60000)}m late, beyond the ${saturn.roundDiv(windowMs, 60000)}m window; not fired${spent == "spent" ? " (one-shot spent)" : " (re-armed forward)"}`)
+      continue
+    }
+    const resolvedBox = resolveFireTimeAccount(ports, schedule, null)
+    if (resolvedBox.kind == "no-credential") {
+      const missReason: saturn.HeldReason = resolvedBox.code == "unreachable" ? "unreachable" : "signed-out"
+      if (saturnBoxSchedules.holdBoxFire({ scheduleId: schedule.id, dueAt, reason: missReason, envelope: envelopeOf(schedule, dueAt), heldAt: now }, false) == "held") {
+        report.held += 1
+        screen.error(`[saturn] box schedule ${schedule.id} held (${missReason}) — ${resolvedBox.reason}`)
+      }
+      continue
+    }
+    const boxAccount = resolvedBox.account
+    if (resolvedBox.identityMismatch) {
+      if (saturnBoxSchedules.holdBoxFire({ scheduleId: schedule.id, dueAt, reason: "account-mismatch", envelope: envelopeOf(schedule, dueAt), heldAt: now, mismatchIdentity: identityLabelOf(boxAccount) }, false) == "held") {
+        report.held += 1
+        screen.error(`[saturn] box schedule ${schedule.id} held (account-mismatch) — made under a different ${boxAccount.family} account; /logins or run-now releases on the current one`)
+      }
+      continue
+    }
+    const verdict = saturnAccount.scheduleAccountVerdict(boxAccount, dueAt, ports.liveFacts(boxAccount))
+    const holdState = holdStateOf(verdict, now)
+    if (holdState != null) {
+      const reason = heldReasonOf(holdState)
+      if (saturnBoxSchedules.holdBoxFire({ scheduleId: schedule.id, dueAt, reason, envelope: envelopeOf(schedule, dueAt), heldAt: now }, false) == "held") {
+        report.held += 1
+        screen.error(`[saturn] box schedule ${schedule.id} held (${reason}) — the release (sign-in, limit end, or the server's return) replays it`)
+      }
+      continue
+    }
+    const marked = saturnBoxSchedules.markBoxScheduleFired(schedule.id, now)
+    if (marked == "missing") {
+      continue
+    }
+    const landed = ports.birth(action.birth, { scheduleId: schedule.id, dueAt, by, owner: "box" })
+    if (landed.ok) {
+      report.fired += 1
+      const spent = saturnBoxSchedules.spendBoxOneShot(schedule.id)
+      const moved = resolvedBox.movedFromFamily
+      if (moved != null && spent == "kept") {
+        saturnBoxSchedules.refreshBoxScheduleAccount(schedule.id, boxAccount)
+        screen.error(`[saturn] box birth ${schedule.id} fired on ${boxAccount.family} — the model's route moved after scheduling (was ${moved})`)
+      }
+      screen.error(`[saturn] box birth ${schedule.id} fired as ${landed.sessionId ?? "?"}`)
+    } else if (saturnBoxSchedules.holdBoxFire({ scheduleId: schedule.id, dueAt, reason: "admission-refused", envelope: envelopeOf(schedule, dueAt), heldAt: now, detail: landed.detail }, true) == "held") {
+      report.held += 1
+      screen.error(`[saturn] box birth ${schedule.id} refused by the admission (${landed.detail ?? "no detail"}) — banked, retried each tick`)
+    }
+  }
+}
+
+function tickSaturnOnce(ports: SaturnTickerPortsV1): SaturnTickReportV1 uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let report = emptyReport()
+  if (isSaturnDisabled()) {
+    return report
+  }
+  const now = clock.now()
+  const windowMs = saturnCatchupWindowMs()
+  for (const rec of ports.records()) {
+    const parked = isParkedRecord(rec)
+    const movesBefore = moves(report)
+    const lists = sessionScheduleListsOf(rec, report)
+    if (lists.heldList.length > 0) {
+      replayHeld(ports, rec, lists, parked, now, report)
+    }
+    fireDue(ports, rec, lists, parked, now, windowMs, report)
+    if (moves(report) != movesBefore) {
+      ports.rosterChanged(rec.sessionId)
+    }
+  }
+  tickBox(ports, now, windowMs, report)
+  return report
+}
+
+function fileMoveStamp(path: string): string uses files {
+  const facts = files.stat(path) catch {
+    return "absent"
+  }
+  return `${facts.modified}:${facts.size}`
+}
+
+function saturnStoreStamp(): string uses files, shell {
+  const dir = concourseStore.daemonHome() ?? "."
+  return `${fileMoveStamp(concourseStore.concourseWorkersPath(dir))}|${fileMoveStamp(saturnBoxSchedules.saturnBoxSchedulesPath())}`
+}
+
+door function dueForTick(now: int, stamp: string): bool {
+  if (now - lastTickAt < SATURN_TICK_MS) {
+    return false
+  }
+  lastTickAt = now
+  if (pendingFires == 0 && stamp == storeStamp) {
+    return false
+  }
+  storeStamp = stamp
+  return true
+}
+
+door function tickSettled(pending: int) {
+  pendingFires = pending
+}
+
+door function tickFailed() {
+  storeStamp = ""
+}
+
+function pulseSaturnTicker(ports: SaturnTickerPortsV1) uses files, shell, screen, network, clock, random, secrets {
+  if (!dueForTick(clock.now(), saturnStoreStamp())) {
+    return
+  }
+  const outcome = catch tickSaturnOnce(ports)
+  if (!outcome.ok) {
+    tickFailed()
+    screen.error(`[saturn] tick failed: ${outcome.failure.words}`)
+    return
+  }
+  const r = outcome.value
+  tickSettled(r.pending)
+  if (moves(r) > 0) {
+    screen.error(`[daemon] saturn tick: ${r.fired} fired, ${r.replayed} replayed, ${r.held} held, ${r.missed} missed${r.dropped > 0 ? `, ${r.dropped} self-paced wake${r.dropped == 1 ? "" : "s"} dropped (stopped)` : ""}`)
+  }
+}

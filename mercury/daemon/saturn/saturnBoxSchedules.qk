@@ -1,0 +1,423 @@
+type SaturnBoxFileV1 = { version: int, schedules: saturn.SaturnScheduleV1[], heldFires: saturn.HeldFireV1[] }
+
+type BoxWriteOutcome =
+  | { kind: "ok", id: string }
+  | { kind: "no", reason: string }
+
+type BoxMark = "marked" | "missing"
+
+type BoxSpend = "spent" | "kept" | "missing"
+
+type BoxRemove = "removed" | "missing"
+
+type BoxPause = "applied" | "noop" | "missing"
+
+const BOX_LOCK_WAIT_MS = 500
+const BOX_LOCK_STALE_MS = 10000
+const BOX_LOCK_POLL_MS = 10
+
+const HELD_REASONS = ["sign-in-expired", "signed-out", "unreachable", "rate-limited", "account-mismatch", "parked-queued", "admission-refused"]
+
+function saturnBoxSchedulesPath(): string uses files, shell {
+  return `${concourseStore.daemonHome() ?? "."}/saturn-box-schedules.json`
+}
+
+function emptyBox(): SaturnBoxFileV1 {
+  return { version: 1, schedules: [], heldFires: [] }
+}
+
+function boxScheduleProblem(row: json.Value): string | null {
+  if (row == null || row.kind != "map") {
+    return "not an object"
+  }
+  const schema = saturn.member(row, "schema")
+  if (schema == null || schema.kind != "int" || schema.int != 1) {
+    return "schema must be 1"
+  }
+  const id = saturn.text(saturn.member(row, "id"))
+  if (id == null || !secretRefusal.saturnIdValid(id)) {
+    return "id must be eight hex characters"
+  }
+  let submission: Map<string, json.Value> = new Map()
+  for (const key of ["when", "action", "modelKey", "note"]) {
+    if (saturn.present(row, key)) {
+      submission.set(key, saturn.member(row, key))
+    }
+  }
+  const sub = saturn.validateSaturnSubmission({ kind: "map", map: submission })
+  if (sub.kind == "no") {
+    return sub.reason
+  }
+  if (sub.submission.action.kind != "birth") {
+    return "the box tier takes 'birth' schedules only"
+  }
+  const account = saturn.member(row, "account")
+  if (account == null || account.kind != "map") {
+    return "every schedule row requires an account object (family + source)"
+  }
+  const source = saturn.text(saturn.member(account, "source"))
+  if (saturn.text(saturn.member(account, "family")) == null || (source != "oauth" && source != "api-key" && source != "keyless")) {
+    return "account must carry family + source (oauth | api-key | keyless)"
+  }
+  const createdAt = saturn.member(row, "createdAt")
+  if (createdAt == null || createdAt.kind != "int" || saturn.text(saturn.member(row, "createdBy")) == null) {
+    return "createdAt/createdBy stamps are required"
+  }
+  return null
+}
+
+function boxHeldFireProblem(row: json.Value): string | null {
+  if (row == null || row.kind != "map") {
+    return "not an object"
+  }
+  const scheduleId = saturn.text(saturn.member(row, "scheduleId"))
+  if (scheduleId == null || !secretRefusal.saturnIdValid(scheduleId)) {
+    return "scheduleId must be eight hex characters"
+  }
+  const dueAt = saturn.member(row, "dueAt")
+  if (dueAt == null || dueAt.kind != "int") {
+    return "dueAt must be a finite epoch-ms number"
+  }
+  const reason = saturn.text(saturn.member(row, "reason"))
+  if (reason == null || !HELD_REASONS.includes(reason)) {
+    return "reason is not a typed hold reason"
+  }
+  const heldAt = saturn.member(row, "heldAt")
+  if (heldAt == null || heldAt.kind != "int") {
+    return "heldAt must be a finite epoch-ms number"
+  }
+  const envelope = saturn.member(row, "envelope")
+  if (envelope == null || envelope.kind != "map") {
+    return "the frozen envelope is required"
+  }
+  if (saturn.text(saturn.member(envelope, "kind")) != "birth") {
+    return "a box envelope replays 'birth' only (the tier's own constraint)"
+  }
+  const birth = saturn.member(envelope, "birth")
+  if (birth == null || birth.kind != "map") {
+    return "a birth envelope must carry its spec"
+  }
+  return null
+}
+
+function readBoxSchedules(forWrite: bool): SaturnBoxFileV1 uses files, shell, screen {
+  const text = files.read(saturnBoxSchedulesPath()) catch {
+    NotFound => return emptyBox()
+    e => {
+      if (forWrite) {
+        fail e
+      }
+      screen.error(`[saturn] box schedules could not be read: ${e.path} was refused`)
+      return emptyBox()
+    }
+  }
+  const raw = json.parse(text) catch {
+    return emptyBox()
+  }
+  const version = saturn.member(raw, "version")
+  if (version == null || version.kind != "int" || version.int != 1) {
+    return emptyBox()
+  }
+  let file = emptyBox()
+  const rows = saturn.member(raw, "schedules")
+  for (const row of rows != null && rows.kind == "list" ? rows.list : []) {
+    const problem = boxScheduleProblem(row)
+    if (problem == null && row is saturn.SaturnScheduleV1) {
+      file.schedules.push(row)
+    } else {
+      screen.error(`[saturn] box schedule skipped — ${saturn.text(saturn.member(row, "id")) ?? "?"}: ${problem ?? "not a schedule row"}`)
+    }
+  }
+  const holds = saturn.member(raw, "heldFires")
+  for (const row of holds != null && holds.kind == "list" ? holds.list : []) {
+    const problem = boxHeldFireProblem(row)
+    if (problem == null && row is saturn.HeldFireV1) {
+      file.heldFires.push(row)
+    } else {
+      screen.error(`[saturn] box held fire skipped — ${saturn.text(saturn.member(row, "scheduleId")) ?? "?"}: ${problem ?? "not a held fire"}`)
+    }
+  }
+  return file
+}
+
+function takeBoxLock(lock: string) uses files, shell, clock, screen {
+  const deadline = clock.now() + BOX_LOCK_WAIT_MS
+  while (true) {
+    try {
+      files.mkdir(lock)
+      return
+    } catch (e: NotFound) {
+      concourseStore.ensureDaemonHome(concourseStore.daemonHome() ?? ".")
+      continue
+    } catch (e: Denied) {
+      const facts = files.stat(lock) catch {
+        continue
+      }
+      const stale = clock.now() - facts.modified / 1000000 > BOX_LOCK_STALE_MS
+      if (stale || clock.now() >= deadline) {
+        screen.error(`[saturn] box lock broken ${stale ? "(stale holder)" : "(bounded wait exhausted)"} — proceeding`)
+        files.remove(lock) catch {
+          continue
+        }
+        continue
+      }
+      clock.sleep(BOX_LOCK_POLL_MS)
+    }
+  }
+}
+
+function boxLocked(): string uses files, shell, clock, screen {
+  const lock = `${saturnBoxSchedulesPath()}.lock`
+  takeBoxLock(lock)
+  return lock
+}
+
+function boxUnlocked(lock: string) uses files {
+  files.remove(lock) catch {
+    NotFound => return
+    Denied => return
+  }
+}
+
+function publishBox(file: SaturnBoxFileV1) uses files, shell {
+  files.write(saturnBoxSchedulesPath(), json.stringify(file))
+}
+
+function markBoxScheduleFired(scheduleId: string, firedAt: int): BoxMark uses files, shell, clock, screen {
+  const lock = boxLocked()
+  const outcome = catch markBoxScheduleFiredLocked(scheduleId, firedAt)
+  boxUnlocked(lock)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function markBoxScheduleFiredLocked(scheduleId: string, firedAt: int): BoxMark uses files, shell, screen {
+  let file = readBoxSchedules(true)
+  let found = false
+  file.schedules = file.schedules.map(s => {
+    if (s.id != scheduleId) {
+      return s
+    }
+    found = true
+    return { ...s, lastFiredAt: firedAt }
+  })
+  if (!found) {
+    return "missing"
+  }
+  publishBox(file)
+  return "marked"
+}
+
+function spendBoxOneShot(scheduleId: string): BoxSpend uses files, shell, clock, screen {
+  const lock = boxLocked()
+  const outcome = catch spendBoxOneShotLocked(scheduleId)
+  boxUnlocked(lock)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function spendBoxOneShotLocked(scheduleId: string): BoxSpend uses files, shell, screen {
+  let file = readBoxSchedules(true)
+  for (const s of file.schedules) {
+    if (s.id != scheduleId) {
+      continue
+    }
+    if (s.when.kind != "at") {
+      return "kept"
+    }
+    file.schedules = file.schedules.filter(other => other.id != scheduleId)
+    publishBox(file)
+    return "spent"
+  }
+  return "missing"
+}
+
+function holdBoxFire(held: saturn.HeldFireV1, requireSchedule: bool): saturn.HoldOutcome uses files, shell, clock, screen {
+  const lock = boxLocked()
+  const outcome = catch holdBoxFireLocked(held, requireSchedule)
+  boxUnlocked(lock)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function holdBoxFireLocked(held: saturn.HeldFireV1, requireSchedule: bool): saturn.HoldOutcome uses files, shell, screen {
+  let file = readBoxSchedules(true)
+  if (requireSchedule && !file.schedules.some(s => s.id == held.scheduleId)) {
+    return "missing"
+  }
+  if (file.heldFires.some(h => h.scheduleId == held.scheduleId && h.dueAt == held.dueAt)) {
+    return "already-held"
+  }
+  if (file.heldFires.length >= saturn.SATURN_HELD_CAP) {
+    return "cap"
+  }
+  file.heldFires.push(held)
+  publishBox(file)
+  return "held"
+}
+
+function addBoxSchedule(submission: json.Value, by: string, deps: saturn.ScheduleOpDepsV1): BoxWriteOutcome uses files, shell, clock, screen, random, secrets {
+  const validated = saturn.validateSaturnSubmission(submission)
+  if (validated.kind == "no") {
+    return { kind: "no", reason: `schedule refused — ${validated.reason}` }
+  }
+  const sub = validated.submission
+  const action = sub.action
+  if (action.kind != "birth") {
+    return { kind: "no", reason: "schedule refused — the box tier takes 'birth' schedules only (a fire belongs to a session)" }
+  }
+  const subModel = sub.modelKey
+  if (subModel != null && subModel != action.birth.modelKey) {
+    return { kind: "no", reason: "schedule refused — modelKey must match birth.modelKey (the account preflights the model the birth runs)" }
+  }
+  const modelKey = action.birth.modelKey
+  const derived = deps.deriveAccount(modelKey)
+  if (derived.kind == "no") {
+    return { kind: "no", reason: `schedule refused — ${derived.reason}` }
+  }
+  const signOuts = deps.signOutsOf(modelKey)
+  const stamped: saturn.SaturnActionV1 = signOuts != null ? { kind: "birth", birth: { ...action.birth, modelSignOuts: signOuts } } : action
+  const preflightAtWrite = deps.preflight(derived.account, saturn.saturnNextFireMs(sub.when, clock.now()))
+  const lock = boxLocked()
+  const outcome = catch addBoxScheduleLocked(by, stamped, preflightAtWrite, sub, modelKey, derived.account)
+  boxUnlocked(lock)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function addBoxScheduleLocked(by: string, stamped: saturn.SaturnActionV1, preflightAtWrite: saturn.ScheduleAccountVerdictV1, sub: saturn.SaturnScheduleSubmissionV1, modelKey: string, account: saturn.ScheduleAccountV1): BoxWriteOutcome uses files, shell, clock, screen, random {
+  let file = readBoxSchedules(true)
+  if (file.schedules.length >= secretRefusal.SATURN_SCHEDULE_CAP) {
+    return { kind: "no", reason: `schedule refused — the box already holds ${secretRefusal.SATURN_SCHEDULE_CAP} schedules` }
+  }
+  const id = saturn.mintUnusedId(file.schedules)
+  if (id == null) {
+    return { kind: "no", reason: "schedule refused — could not mint an unused id" }
+  }
+  const schedule: saturn.SaturnScheduleV1 = {
+    schema: 1,
+    id,
+    when: sub.when,
+    action: stamped,
+    account: account,
+    modelKey,
+    effort: sub.effort,
+    createdAt: clock.now(),
+    createdBy: by,
+    preflightAtWrite,
+    note: sub.note
+  }
+  file.schedules.push(schedule)
+  publishBox(file)
+  return { kind: "ok", id }
+}
+
+function removeBoxSchedule(scheduleId: string): BoxRemove uses files, shell, clock, screen {
+  const lock = boxLocked()
+  const outcome = catch removeBoxScheduleLocked(scheduleId)
+  boxUnlocked(lock)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function removeBoxScheduleLocked(scheduleId: string): BoxRemove uses files, shell, screen {
+  let file = readBoxSchedules(true)
+  if (!file.schedules.some(s => s.id == scheduleId) && !file.heldFires.some(h => h.scheduleId == scheduleId)) {
+    return "missing"
+  }
+  file.schedules = file.schedules.filter(s => s.id != scheduleId)
+  file.heldFires = file.heldFires.filter(h => h.scheduleId != scheduleId)
+  publishBox(file)
+  return "removed"
+}
+
+function setBoxSchedulePaused(scheduleId: string, paused: bool): BoxPause uses files, shell, clock, screen {
+  const lock = boxLocked()
+  const outcome = catch setBoxSchedulePausedLocked(scheduleId, paused)
+  boxUnlocked(lock)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function setBoxSchedulePausedLocked(scheduleId: string, paused: bool): BoxPause uses files, shell, screen {
+  let file = readBoxSchedules(true)
+  for (const s of file.schedules) {
+    if (s.id != scheduleId) {
+      continue
+    }
+    if ((s.paused == true) == paused) {
+      return "noop"
+    }
+    file.schedules = saturn.replaced(file.schedules, { ...s, paused: paused ? true : null })
+    publishBox(file)
+    return "applied"
+  }
+  return "missing"
+}
+
+function refreshBoxScheduleAccount(scheduleId: string, account: saturn.ScheduleAccountV1) uses files, shell, clock, screen {
+  const lock = boxLocked()
+  const outcome = catch refreshBoxScheduleAccountLocked(scheduleId, account)
+  boxUnlocked(lock)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+}
+
+function refreshBoxScheduleAccountLocked(scheduleId: string, account: saturn.ScheduleAccountV1): int uses files, shell, screen {
+  let file = readBoxSchedules(true)
+  for (const s of file.schedules) {
+    if (s.id == scheduleId) {
+      file.schedules = saturn.replaced(file.schedules, { ...s, account })
+      publishBox(file)
+    }
+  }
+  return 0
+}
+
+function takeBoxHeldFires(keys: saturn.HeldFireV1[]): saturn.HeldFireV1[] uses files, shell, clock, screen {
+  if (keys.length == 0) {
+    return []
+  }
+  let wanted: string[] = []
+  for (const k of keys) {
+    wanted.push(`${k.scheduleId}@${k.dueAt}`)
+  }
+  const lock = boxLocked()
+  const outcome = catch takeBoxHeldFiresLocked(wanted)
+  boxUnlocked(lock)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function takeBoxHeldFiresLocked(wanted: string[]): saturn.HeldFireV1[] uses files, shell, screen {
+  let file = readBoxSchedules(true)
+  let taken: saturn.HeldFireV1[] = []
+  let keep: saturn.HeldFireV1[] = []
+  for (const h of file.heldFires) {
+    if (wanted.includes(`${h.scheduleId}@${h.dueAt}`)) {
+      taken.push(h)
+    } else {
+      keep.push(h)
+    }
+  }
+  if (taken.length > 0) {
+    file.heldFires = keep
+    publishBox(file)
+  }
+  return taken
+}
