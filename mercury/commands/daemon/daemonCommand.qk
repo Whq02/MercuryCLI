@@ -1,3 +1,21 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "screen/widgets/parity/DaemonView" }
+function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, network, clock, random {
+  if (!chat.modal({ kind: "daemon", daemon: DaemonView.opened(status.getMercuryDaemonStatus(), flagRegistry.flagEnabled("MERCURY_DAEMON_COCKPIT_POLL"), clock.now()) })) {
+    chat.note(processSlashCommand.unavailableCommandLine(command))
+  }
+  return "done"
+}
+
+function obey(): processSlashCommand.Answer uses files, shell, screen, network, clock, random {
+  const open = chat.openModal()
+  if (open != null && open.kind == "daemon") {
+    chat.modal({ kind: "daemon", daemon: DaemonView.probed(open.daemon, status.getMercuryDaemonStatus(), clock.now()) })
+  }
+  return "done"
+}
+
+function tick(now: int) uses files, shell, screen, network, clock, random {
+  const open = chat.openModal()
+  if (open != null && open.kind == "daemon" && DaemonView.due(open.daemon, now)) {
+    chat.modal({ kind: "daemon", daemon: DaemonView.probed(open.daemon, status.getMercuryDaemonStatus(), now) })
+  }
 }
