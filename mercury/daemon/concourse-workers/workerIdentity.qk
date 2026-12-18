@@ -1,0 +1,14 @@
+function processAlive(pid: int): bool uses shell {
+  if (pid <= 0) {
+    return false
+  }
+  const probe = shell.run(`kill -0 ${pid} 2>/dev/null`, 2000) catch {
+    return false
+  }
+  return probe.code == 0
+}
+
+function workerPidAlive(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses shell {
+  const pid = rec.pid
+  return pid != null && processAlive(pid)
+}

@@ -1,0 +1,253 @@
+const ARCHIVE_REASON = "archived"
+
+type TerminalApplication = { identity: string, name: string, windowId?: string | null, tty?: string | null }
+
+type Activity = { state: "working" | "waiting" | "idle", subagents: int, description: string, lastTurnAt: int | null }
+
+type Retired = { reason: "idle-empty", idleMs: int, thresholdMs: int, at: int }
+
+type Crash = { at: int, reason: string, respawning: bool }
+
+type FocusStamp = { by: string, at: int, terminalApplication?: TerminalApplication | null }
+
+type PhoneHold = { pid: int, procStart?: string, at: int, letGo?: "door-closed" | "unpaired" }
+
+type ParkIntent = { token: string, by: string, at: int, pid: int, reason?: string }
+
+type ParkRefused = { reason: string, at: int, by: string }
+
+type SpawnSwitches = { subagents?: "on" | "off", workflows?: "on" | "off" }
+
+type PendingSpawnSwitch = { kind: "subagents" | "workflows", on: bool, by: string }
+
+type PendingKitEdit = { edit: json.Value, by: string }
+
+type ConcourseWorkerRecordV1 = {
+  schema: int,
+  runnerId: string,
+  sessionId: string,
+  workspaceId: string,
+  isolation: concourseAdmission.WorkspaceIsolation,
+  modelKey: string,
+  modelSignOuts?: int,
+  keyless?: bool,
+  agentName?: string,
+  seatsMax?: int,
+  effort?: string,
+  permissionMode?: string,
+  permissionModeTyped?: bool,
+  bypassConsent?: bool,
+  kind?: sessionKind.SessionKind,
+  spawnedAt: int,
+  endedAt?: int,
+  pausedAt?: int,
+  pausedBy?: string,
+  pendingModelKey?: string,
+  pendingEffort?: string,
+  pendingKitEdits?: PendingKitEdit[],
+  spawnSwitches?: SpawnSwitches,
+  pendingSpawnSwitches?: PendingSpawnSwitch[],
+  lastLiveAt: int,
+  pid?: int,
+  procStart?: string,
+  lastDeliveryAt?: int,
+  lastTurnSettledAt?: int,
+  activity?: Activity,
+  bornBlankAt?: int,
+  resumedAtRestAt?: int,
+  birthKey?: string,
+  settingsSnapshot?: json.Value,
+  branchName?: string,
+  worktreePath?: string,
+  workspaceKind?: "git" | "plain-folder",
+  title?: string,
+  titleSource?: "operator" | "minted",
+  titleMintedAt?: int,
+  attachedAt?: int,
+  attachedBy?: string,
+  attachRequestedAt?: int,
+  attachRequestedBy?: string,
+  lastAttachGrantAt?: int,
+  stoppedAt?: int,
+  stoppedBy?: string,
+  turnCutAt?: int,
+  turnCutBy?: string,
+  stopRequestedAt?: int,
+  stopRequestedBy?: string,
+  stopRequestedRetired?: Retired,
+  retired?: Retired,
+  crash?: Crash,
+  runnerArgv?: string[],
+  workflowsAllowed?: bool,
+  workflowsGrantedBy?: string,
+  workflowsGrantedAt?: int,
+  focusedAt?: int,
+  focusedBy?: string,
+  focusedAlso?: FocusStamp[],
+  phoneHold?: PhoneHold,
+  phoneFace?: string,
+  terminalApplication?: TerminalApplication | null,
+  parkedAt?: int,
+  parkedBy?: string,
+  parkReason?: string,
+  parkRequestedAt?: int,
+  parkRequestedBy?: string,
+  parkRequestedReason?: string,
+  parkIntent?: ParkIntent,
+  parkRefused?: ParkRefused,
+  kit?: json.Value,
+  schedules?: saturn.SaturnScheduleV1[],
+  heldFires?: saturn.HeldFireV1[],
+  buildTree?: string,
+  restartReason?: "ended" | "update"
+}
+
+const OPERATOR_STAMP = regex.compile("^operator:(\\d+)$", "")
+
+function stampModelChoice(rec: ConcourseWorkerRecordV1, modelKey: string, signOuts: int | null): ConcourseWorkerRecordV1 {
+  return { ...rec, modelKey, modelSignOuts: signOuts }
+}
+
+function sessionActivityOf(turnActive: bool, work: connectorTypes.WorkRowV1[] | null, waitingOnAgents: int, lastTurnAt: int | null): Activity {
+  let running = 0
+  let subagents = 0
+  for (const row of work ?? []) {
+    if (workCounts.workRowRuns(row)) {
+      running += 1
+      if (row.kind == "agent") {
+        subagents += 1
+      }
+    }
+  }
+  const count = work == null ? waitingOnAgents : subagents
+  const waiting = count > 0 && (!turnActive || waitingOnAgents > 0)
+  const state: "working" | "waiting" | "idle" = waiting ? "waiting" : turnActive || running > 0 ? "working" : "idle"
+  return {
+    state,
+    subagents: count,
+    description: waiting ? `waiting on ${count} crewmate${count == 1 ? "" : "s"}` : state,
+    lastTurnAt
+  }
+}
+
+function isNewbornRecord(rec: ConcourseWorkerRecordV1): bool {
+  return rec.bornBlankAt != null && rec.lastDeliveryAt == null
+}
+
+function turnInFlightOf(rec: ConcourseWorkerRecordV1): bool {
+  const delivered = rec.lastDeliveryAt
+  if (delivered == null) {
+    return false
+  }
+  const settled = rec.lastTurnSettledAt
+  return settled == null || settled < delivered
+}
+
+function turnCutStanding(rec: ConcourseWorkerRecordV1): bool {
+  return rec.turnCutAt != null
+}
+
+function stampStopped(rec: ConcourseWorkerRecordV1, by: string, retired: Retired | null, now: int): ConcourseWorkerRecordV1 {
+  return {
+    ...rec,
+    parkIntent: null,
+    stoppedAt: now,
+    stoppedBy: by,
+    retired: retired ?? rec.retired,
+    stopRequestedAt: null,
+    stopRequestedBy: null,
+    stopRequestedRetired: null,
+    parkRequestedAt: null,
+    parkRequestedBy: null,
+    parkRequestedReason: null,
+    crash: null
+  }
+}
+
+function intendPark(rec: ConcourseWorkerRecordV1, token: string, by: string, reason: string | null, now: int): ConcourseWorkerRecordV1 {
+  return { ...rec, parkIntent: { token, by, at: now, pid: rec.pid ?? 0, reason }, parkRefused: null }
+}
+
+function stampParked(rec: ConcourseWorkerRecordV1, by: string, reason: string | null, now: int): ConcourseWorkerRecordV1 uses files, shell, screen, clock {
+  const parked: ConcourseWorkerRecordV1 = {
+    ...rec,
+    parkIntent: null,
+    parkedAt: now,
+    parkedBy: by,
+    parkRefused: null,
+    parkReason: reason,
+    parkRequestedAt: null,
+    parkRequestedBy: null,
+    parkRequestedReason: null,
+    stoppedAt: null,
+    stoppedBy: null,
+    retired: null,
+    turnCutAt: null,
+    turnCutBy: null,
+    pausedAt: null,
+    pausedBy: null,
+    attachRequestedAt: null,
+    attachRequestedBy: null,
+    crash: null,
+    focusedAt: null,
+    focusedBy: null,
+    focusedAlso: null
+  }
+  const home = sessionStoragePortable.getProjectDir(rec.workspaceId)
+  if (home != null) {
+    try {
+      sessionReceipts.writeSessionCloseReceipts(home, rec.sessionId, "park", rec.agentName)
+    } catch (e: sessionReceipts.NotYet) {
+      screen.error(`[daemon] ${rec.runnerId}: the park close receipts of session ${rec.sessionId} were not written: not built yet — waits for ${e.waits}`)
+    } catch (e: files.NotFound | files.Denied) {
+      screen.error(`[daemon] ${rec.runnerId}: the park close receipts of session ${rec.sessionId} were not written: ${e.path} could not be written`)
+    }
+  }
+  return parked
+}
+
+function clearParkedFields(rec: ConcourseWorkerRecordV1): ConcourseWorkerRecordV1 {
+  return {
+    ...rec,
+    parkIntent: null,
+    parkedAt: null,
+    parkedBy: null,
+    parkReason: null,
+    parkRequestedAt: null,
+    parkRequestedBy: null,
+    parkRequestedReason: null
+  }
+}
+
+function withdrawTerminalParkRequest(rec: ConcourseWorkerRecordV1): ConcourseWorkerRecordV1 | null {
+  if (rec.parkRequestedAt == null || stampedTerminalPid(rec.parkRequestedBy) == null) {
+    return null
+  }
+  return { ...rec, parkRequestedAt: null, parkRequestedBy: null, parkRequestedReason: null }
+}
+
+function terminalStampsOf(rec: ConcourseWorkerRecordV1): string[] {
+  let stamps: string[] = []
+  for (const stamp of [rec.attachedBy, rec.focusedBy]) {
+    if (stamp != null && stamp.trim() != "") {
+      stamps.push(stamp)
+    }
+  }
+  for (const also of rec.focusedAlso ?? []) {
+    if (also.by.trim() != "") {
+      stamps.push(also.by)
+    }
+  }
+  return stamps
+}
+
+function stampedTerminalPid(by: string | null): int | null {
+  if (by == null) {
+    return null
+  }
+  const m = regex.find(OPERATOR_STAMP, by, 0)
+  if (m == null) {
+    return null
+  }
+  return int(regex.group(m, by, 1) ?? "")
+}

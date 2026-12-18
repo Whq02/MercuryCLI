@@ -1,0 +1,859 @@
+type ScheduleAccountV1 = {
+  family: string,
+  source: "oauth" | "api-key" | "keyless",
+  modelKey?: string,
+  scopeDir?: string,
+  identity?: string,
+  knownExpiresAt?: int | null,
+  refreshable?: bool
+}
+
+type ScheduleAccountVerdictV1 =
+  | { state: "ready" }
+  | { state: "expiring", expiresAt: int, beforeFire: bool }
+  | { state: "expired" }
+  | { state: "signed-out" }
+  | { state: "unreachable" }
+  | { state: "rate-limited", retryAt?: int }
+
+type SaturnWhenV1 =
+  | { kind: "at", atMs: int, spelling?: string }
+  | { kind: "every", cron: string, spelling?: string }
+
+type SaturnBirthSpecV1 = {
+  workspaceDir: string,
+  modelKey: string,
+  modelSignOuts?: int,
+  effort?: string,
+  kitPreset?: string,
+  opening?: string,
+  presence: "headless" | "screen-present",
+  title?: string
+}
+
+type SaturnActionV1 =
+  | { kind: "fire", prompt: string, onParked?: "wake" | "queue" }
+  | { kind: "birth", birth: SaturnBirthSpecV1 }
+
+type SaturnScheduleV1 = {
+  schema: int,
+  id: string,
+  when: SaturnWhenV1,
+  action: SaturnActionV1,
+  account: ScheduleAccountV1,
+  modelKey: string,
+  effort?: string,
+  createdAt: int,
+  createdBy: string,
+  lastFiredAt?: int,
+  preflightAtWrite?: ScheduleAccountVerdictV1,
+  paused?: bool,
+  note?: string,
+  title?: string
+}
+
+type SaturnFireEnvelopeV1 = {
+  scheduleId: string,
+  kind: "fire" | "birth",
+  dueAt: int,
+  prompt?: string,
+  onParked?: "wake" | "queue",
+  birth?: SaturnBirthSpecV1
+}
+
+type HeldReason = "sign-in-expired" | "signed-out" | "unreachable" | "rate-limited" | "account-mismatch" | "parked-queued" | "admission-refused"
+
+type HeldFireV1 = {
+  scheduleId: string,
+  dueAt: int,
+  reason: HeldReason,
+  envelope: SaturnFireEnvelopeV1,
+  heldAt: int,
+  detail?: string,
+  mismatchIdentity?: string
+}
+
+type SaturnScheduleSubmissionV1 = {
+  when: SaturnWhenV1,
+  action: SaturnActionV1,
+  modelKey?: string,
+  effort?: string,
+  note?: string,
+  title?: string
+}
+
+type SaturnValidation =
+  | { kind: "ok", submission: SaturnScheduleSubmissionV1 }
+  | { kind: "no", reason: string }
+
+type WhenCheck =
+  | { kind: "ok", when: SaturnWhenV1 }
+  | { kind: "no", reason: string }
+
+type BirthCheck =
+  | { kind: "ok", birth: SaturnBirthSpecV1 }
+  | { kind: "no", reason: string }
+
+type ActionCheck =
+  | { kind: "ok", action: SaturnActionV1 }
+  | { kind: "no", reason: string }
+
+type ScheduleOp = "add" | "remove" | "pause" | "resume"
+
+type ScheduleOpRequestV1 = { op: ScheduleOp, schedule?: json.Value, scheduleId?: string }
+
+type AccountDerivation =
+  | { kind: "ok", account: ScheduleAccountV1 }
+  | { kind: "no", reason: string, code?: "unreachable" }
+
+type ScheduleOpDepsV1 = {
+  deriveAccount: (modelKey: string) => AccountDerivation uses files, shell, secrets,
+  signOutsOf: (modelKey: string) => int | null uses files, shell, secrets,
+  preflight: (account: ScheduleAccountV1, nextFireMs: int | null) => ScheduleAccountVerdictV1 uses files, shell, secrets
+}
+
+type ScheduleOpOutcome = {
+  outcome: "applied" | "noop" | "refused",
+  detail?: string,
+  scheduleId?: string,
+  nextFireMs?: int | null,
+  family?: string,
+  preflight?: ScheduleAccountVerdictV1
+}
+
+type ScheduleTarget =
+  | { kind: "ok", schedule: SaturnScheduleV1 }
+  | { kind: "no", reason: string }
+
+type SaturnFactsRowV1 = { id: string, when: string, nextFireMs: int | null, kind: "fire" | "birth", paused?: bool, title?: string }
+
+type SaturnFactsV1 = { schedules?: SaturnFactsRowV1[], heldFireCount?: int }
+
+type SaturnStandingV1 = { nextFireMs: int | null, held: int, paused: bool, refused?: string }
+
+type SaturnWakeGlanceV1 = { count: int, held: int, nextFireMs: int | null }
+
+type GlanceWords = { name: string, verb: string | null }
+
+type SelfWakeDrop = { dropped: string[], droppedHolds: int }
+
+type SaturnSelfWakeDropWhy = "parked" | "stopped" | "interrupted"
+
+type MarkFired = "marked" | "spent" | "missing"
+
+type HoldOutcome = "held" | "already-held" | "cap" | "missing"
+
+const SATURN_SPELLING_CAP = 200
+const SATURN_NOTE_CAP = 500
+const SATURN_MODEL_CAP = 200
+const SATURN_PATH_CAP = 4096
+const SATURN_HELD_CAP = 200
+const SATURN_EDIT_BURST_CAP = 20
+
+const EVERY_SPELLING = regex.compile("^every\\s+\\d", "iu")
+const CRLF = regex.compile("\\r\\n", "")
+
+function text(v: json.Value): string | null {
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function member(raw: json.Value, key: string): json.Value {
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  return raw.map.get(key)
+}
+
+function present(raw: json.Value, key: string): bool {
+  return raw != null && raw.kind == "map" && raw.map.has(key)
+}
+
+function isRecord(raw: json.Value): bool {
+  return raw != null && raw.kind == "map"
+}
+
+function validateWhen(raw: json.Value): WhenCheck {
+  if (!isRecord(raw)) {
+    return { kind: "no", reason: "when must be an object" }
+  }
+  const spelling = present(raw, "spelling") ? secretRefusal.cleanSaturnString(member(raw, "spelling"), SATURN_SPELLING_CAP) : null
+  const kind = text(member(raw, "kind"))
+  if (kind == "at") {
+    const atMs = member(raw, "atMs")
+    if (atMs == null || atMs.kind != "int" || atMs.int <= 0) {
+      return { kind: "no", reason: "when.atMs must be a positive epoch-ms integer" }
+    }
+    return { kind: "ok", when: { kind: "at", atMs: atMs.int, spelling } }
+  }
+  if (kind == "every") {
+    const cronText = (text(member(raw, "cron")) ?? "").trim()
+    const fields = cron.parseCronExpression(cronText)
+    if (fields == null) {
+      return { kind: "no", reason: "when.cron is not a valid 5-field cron expression" }
+    }
+    if (!cron.cronHasCalendarDate(fields)) {
+      return { kind: "no", reason: "when.cron matches no calendar date; check the day and month" }
+    }
+    return { kind: "ok", when: { kind: "every", cron: cronText, spelling } }
+  }
+  return { kind: "no", reason: "when.kind must be 'at' or 'every'" }
+}
+
+function cleanOpening(v: json.Value): string | null {
+  const given = text(v)
+  if (given == null) {
+    return null
+  }
+  const s = regex.replace(CRLF, given, "\n").trim()
+  const length = secretRefusal.units(s)
+  if (length == 0 || length > secretRefusal.SATURN_PROMPT_CAP) {
+    return null
+  }
+  return s
+}
+
+function validateBirth(raw: json.Value): BirthCheck {
+  if (!isRecord(raw)) {
+    return { kind: "no", reason: "birth must be an object" }
+  }
+  const workspaceDir = secretRefusal.cleanSaturnString(member(raw, "workspaceDir"), SATURN_PATH_CAP)
+  if (workspaceDir == null) {
+    return { kind: "no", reason: "birth.workspaceDir must be a non-empty path" }
+  }
+  const modelKey = secretRefusal.cleanSaturnString(member(raw, "modelKey"), SATURN_MODEL_CAP)
+  if (modelKey == null) {
+    return { kind: "no", reason: "birth.modelKey must be a non-empty model id" }
+  }
+  const presenceText = text(member(raw, "presence"))
+  if (presenceText != "headless" && presenceText != "screen-present") {
+    return { kind: "no", reason: "birth.presence must be 'headless' or 'screen-present'" }
+  }
+  const presence: "headless" | "screen-present" = presenceText == "headless" ? "headless" : "screen-present"
+  let birth: SaturnBirthSpecV1 = { workspaceDir, modelKey, presence }
+  if (present(raw, "effort")) {
+    const effort = secretRefusal.cleanSaturnString(member(raw, "effort"), 40)
+    if (effort == null) {
+      return { kind: "no", reason: "birth.effort is malformed" }
+    }
+    birth.effort = effort
+  }
+  if (present(raw, "kitPreset")) {
+    const name = text(member(raw, "kitPreset")) ?? ""
+    const problem = presetStore.presetNameProblem(name)
+    if (problem != null) {
+      return { kind: "no", reason: `birth.kitPreset ${problem}` }
+    }
+    birth.kitPreset = name
+  }
+  if (present(raw, "opening")) {
+    const opening = cleanOpening(member(raw, "opening"))
+    if (opening == null) {
+      return { kind: "no", reason: "birth.opening must be non-empty prose under the prompt cap" }
+    }
+    const secretReason = secretRefusal.saturnSecretProseRefusal("opening", opening)
+    if (secretReason != null) {
+      return { kind: "no", reason: secretReason }
+    }
+    birth.opening = opening
+  }
+  if (present(raw, "title")) {
+    const title = secretRefusal.cleanSaturnString(member(raw, "title"), secretRefusal.SATURN_TITLE_CAP)
+    if (title == null) {
+      return { kind: "no", reason: "birth.title is malformed" }
+    }
+    birth.title = title
+  }
+  return { kind: "ok", birth }
+}
+
+function validateAction(raw: json.Value): ActionCheck {
+  if (!isRecord(raw)) {
+    return { kind: "no", reason: "action must be an object" }
+  }
+  const kind = text(member(raw, "kind"))
+  if (kind == "fire") {
+    const prompt = cleanOpening(member(raw, "prompt"))
+    if (prompt == null) {
+      return { kind: "no", reason: "action.prompt must be non-empty prose under the prompt cap" }
+    }
+    const secretReason = secretRefusal.saturnSecretProseRefusal("prompt", prompt)
+    if (secretReason != null) {
+      return { kind: "no", reason: secretReason }
+    }
+    if (!present(raw, "onParked")) {
+      return { kind: "ok", action: { kind: "fire", prompt } }
+    }
+    const onParked = text(member(raw, "onParked"))
+    if (onParked == "wake") {
+      return { kind: "ok", action: { kind: "fire", prompt, onParked: "wake" } }
+    }
+    if (onParked == "queue") {
+      return { kind: "ok", action: { kind: "fire", prompt, onParked: "queue" } }
+    }
+    return { kind: "no", reason: "action.onParked must be 'wake' or 'queue'" }
+  }
+  if (kind == "birth") {
+    const birth = validateBirth(member(raw, "birth"))
+    if (birth.kind == "no") {
+      return { kind: "no", reason: birth.reason }
+    }
+    return { kind: "ok", action: { kind: "birth", birth: birth.birth } }
+  }
+  return { kind: "no", reason: "action.kind must be 'fire' or 'birth'" }
+}
+
+function validateSaturnSubmission(raw: json.Value): SaturnValidation {
+  if (!isRecord(raw)) {
+    return { kind: "no", reason: "a schedule submission must be an object" }
+  }
+  const when = validateWhen(member(raw, "when"))
+  if (when.kind == "no") {
+    return { kind: "no", reason: when.reason }
+  }
+  const action = validateAction(member(raw, "action"))
+  if (action.kind == "no") {
+    return { kind: "no", reason: action.reason }
+  }
+  let submission: SaturnScheduleSubmissionV1 = { when: when.when, action: action.action }
+  if (present(raw, "modelKey")) {
+    const modelKey = secretRefusal.cleanSaturnString(member(raw, "modelKey"), SATURN_MODEL_CAP)
+    if (modelKey == null) {
+      return { kind: "no", reason: "modelKey is malformed" }
+    }
+    submission.modelKey = modelKey
+  }
+  if (present(raw, "effort")) {
+    const effort = secretRefusal.cleanSaturnString(member(raw, "effort"), 40)
+    if (effort == null) {
+      return { kind: "no", reason: "effort is malformed" }
+    }
+    submission.effort = effort
+  }
+  if (present(raw, "note")) {
+    const note = secretRefusal.cleanSaturnString(member(raw, "note"), SATURN_NOTE_CAP)
+    if (note == null) {
+      return { kind: "no", reason: "note is malformed" }
+    }
+    submission.note = note
+  }
+  if (present(raw, "title")) {
+    const titleReason = secretRefusal.saturnTitleRefusal(member(raw, "title"))
+    if (titleReason != null) {
+      return { kind: "no", reason: titleReason }
+    }
+    submission.title = secretRefusal.cleanSaturnTitle(member(raw, "title"))
+  }
+  return { kind: "ok", submission }
+}
+
+function saturnNextFireMs(when: SaturnWhenV1, fromMs: int): int | null uses files, shell {
+  if (when.kind == "at") {
+    return when.atMs > fromMs ? when.atMs : null
+  }
+  const fields = cron.parseCronExpression(when.cron)
+  if (fields == null) {
+    return null
+  }
+  return cron.computeNextCronRun(fields, fromMs)
+}
+
+function hex(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out += digits[b >> 4]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function mintUnusedId(standing: SaturnScheduleV1[]): string | null uses random {
+  for (let i = 0; i < 32; i += 1) {
+    const id = hex(random.bytes(4))
+    if (!standing.some(s => s.id == id)) {
+      return id
+    }
+  }
+  return null
+}
+
+function liveKeyOf(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>, sessionId: string): string | null {
+  for (const [key, rec] of workers) {
+    if (rec.sessionId == sessionId && rec.endedAt == null) {
+      return key
+    }
+  }
+  return null
+}
+
+function rowScheduleReceipt(rec: concourseRecord.ConcourseWorkerRecordV1, by: string, summary: string, details: Map<string, json.Value>) uses files, shell, clock, screen {
+  rowReceipt(rec, by, "schedule-set", summary, details)
+}
+
+function rowSaturnTickReceipt(rec: concourseRecord.ConcourseWorkerRecordV1, by: string, kind: "schedule-fire" | "schedule-held", summary: string, details: Map<string, json.Value>) uses files, shell, clock, screen {
+  rowReceipt(rec, by, kind, summary, details)
+}
+
+function rowReceipt(rec: concourseRecord.ConcourseWorkerRecordV1, by: string, kind: string, summary: string, details: Map<string, json.Value>) uses files, shell, clock, screen {
+  const home = sessionStoragePortable.getProjectDir(rec.workspaceId)
+  if (home == null) {
+    screen.error(`[daemon] session ${rec.sessionId}: a ${kind} receipt was not written to its session record: no home folder is set`)
+    return
+  }
+  try {
+    try {
+      files.mkdir(home)
+    } catch (e: Denied) {
+      screen.error(`[daemon] session ${rec.sessionId}: a ${kind} receipt was not written to its session record: ${e.path} could not be made`)
+      return
+    }
+    sessionReceipts.appendSessionReceipt(home, rec.sessionId, { at: dates.format(clock.now()) ?? "", by, kind, summary, details: { kind: "map", map: details } })
+  } catch (e: NotFound | Denied) {
+    screen.error(`[daemon] session ${rec.sessionId}: a ${kind} receipt was not written to its session record: ${e.path} could not be written`)
+  }
+}
+
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function num(value: int): json.Value {
+  return { kind: "int", int: value }
+}
+
+function targetOf(schedules: SaturnScheduleV1[] | null, scheduleId: string | null): ScheduleTarget {
+  if (scheduleId == null || !secretRefusal.saturnIdValid(scheduleId)) {
+    return { kind: "no", reason: "schedule refused — scheduleId must be eight hex characters" }
+  }
+  for (const s of schedules ?? []) {
+    if (s.id == scheduleId) {
+      return { kind: "ok", schedule: s }
+    }
+  }
+  return { kind: "no", reason: `unknown-schedule: this session holds no schedule '${scheduleId}'` }
+}
+
+function withSchedules(rec: concourseRecord.ConcourseWorkerRecordV1, schedules: SaturnScheduleV1[]): concourseRecord.ConcourseWorkerRecordV1 {
+  return { ...rec, schedules: schedules.length == 0 ? null : schedules }
+}
+
+function withHolds(rec: concourseRecord.ConcourseWorkerRecordV1, holds: HeldFireV1[]): concourseRecord.ConcourseWorkerRecordV1 {
+  return { ...rec, heldFires: holds.length == 0 ? null : holds }
+}
+
+function replaced(schedules: SaturnScheduleV1[], next: SaturnScheduleV1): SaturnScheduleV1[] {
+  return schedules.map(s => s.id == next.id ? next : s)
+}
+
+function applyConcourseScheduleOp(sessionId: string, req: ScheduleOpRequestV1, by: string, deps: ScheduleOpDepsV1): ScheduleOpOutcome uses files, shell, clock, screen, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: ScheduleOpOutcome = { outcome: "refused", detail: "unknown-session: no live worker record owns this session" }
+  concourseStore.updateConcourseWorkers(workers => {
+    let next = workers
+    const key = liveKeyOf(next, sessionId)
+    if (key == null) {
+      return next
+    }
+    const rec = next[key]
+    const standing = rec.schedules ?? []
+    if (req.op == "add") {
+      const validated = validateSaturnSubmission(req.schedule)
+      if (validated.kind == "no") {
+        out = { outcome: "refused", detail: `schedule refused — ${validated.reason}` }
+        return next
+      }
+      if (standing.length >= secretRefusal.SATURN_SCHEDULE_CAP) {
+        out = { outcome: "refused", detail: `schedule refused — this session already holds ${secretRefusal.SATURN_SCHEDULE_CAP} schedules` }
+        return next
+      }
+      const sub = validated.submission
+      const action = sub.action
+      const subModel = sub.modelKey
+      if (action.kind == "birth" && subModel != null && subModel != action.birth.modelKey) {
+        out = { outcome: "refused", detail: "schedule refused — modelKey must match birth.modelKey (the account preflights the model the birth runs)" }
+        return next
+      }
+      const modelKey = action.kind == "birth" ? action.birth.modelKey : subModel ?? rec.modelKey
+      const derived = deps.deriveAccount(modelKey)
+      if (derived.kind == "no") {
+        out = { outcome: "refused", detail: `schedule refused — ${derived.reason}` }
+        return next
+      }
+      const id = mintUnusedId(standing)
+      if (id == null) {
+        out = { outcome: "refused", detail: "schedule refused — could not mint an unused id" }
+        return next
+      }
+      const signOuts = action.kind == "birth" ? deps.signOutsOf(modelKey) : null
+      const createdAt = clock.now()
+      const stamped: SaturnActionV1 = action.kind == "birth" && signOuts != null ? { kind: "birth", birth: { ...action.birth, modelSignOuts: signOuts } } : action
+      const nextFire = saturnNextFireMs(sub.when, createdAt)
+      const schedule: SaturnScheduleV1 = {
+        schema: 1,
+        id,
+        when: sub.when,
+        action: stamped,
+        account: derived.account,
+        modelKey,
+        effort: sub.effort ?? rec.effort,
+        createdAt,
+        createdBy: by,
+        preflightAtWrite: deps.preflight(derived.account, nextFire),
+        note: sub.note,
+        title: sub.title
+      }
+      next.set(key, withSchedules(rec, standing.concat([schedule])))
+      let details: Map<string, json.Value> = new Map()
+      details.set("op", str("add"))
+      details.set("id", str(id))
+      details.set("when", str(describeWhen(sub.when)))
+      details.set("kind", str(action.kind))
+      details.set("family", str(derived.account.family))
+      details.set("source", str(derived.account.source))
+      const verdict = schedule.preflightAtWrite
+      if (verdict != null) {
+        details.set("preflight", str(verdict.state))
+      }
+      rowScheduleReceipt(rec, by, `schedule '${id}' set — ${describeWhen(sub.when)} (${action.kind}) on ${derived.account.family}/${derived.account.source}`, details)
+      out = { outcome: "applied", detail: `scheduled — ${describeWhen(sub.when)}`, scheduleId: id, nextFireMs: sub.when.kind == "at" ? sub.when.atMs : nextFire, family: derived.account.family, preflight: verdict }
+      return next
+    }
+    const target = targetOf(rec.schedules, req.scheduleId)
+    if (target.kind == "no") {
+      out = { outcome: "refused", detail: target.reason }
+      return next
+    }
+    const schedule = target.schedule
+    if (req.op == "remove") {
+      const remaining = standing.filter(s => s.id != schedule.id)
+      const holds = rec.heldFires ?? []
+      const keptHolds = holds.filter(h => h.scheduleId != schedule.id)
+      const droppedHolds = holds.length - keptHolds.length
+      const cleared = withSchedules(rec, remaining)
+      next.set(key, droppedHolds > 0 ? withHolds(cleared, keptHolds) : cleared)
+      let details: Map<string, json.Value> = new Map()
+      details.set("op", str("remove"))
+      details.set("id", str(schedule.id))
+      if (droppedHolds > 0) {
+        details.set("droppedHolds", num(droppedHolds))
+      }
+      rowScheduleReceipt(rec, by, `schedule '${schedule.id}' removed${droppedHolds > 0 ? ` (${droppedHolds} held fire${droppedHolds == 1 ? "" : "s"} dropped with it)` : ""}`, details)
+      out = { outcome: "applied", detail: "schedule removed", scheduleId: schedule.id }
+      return next
+    }
+    const pausing = req.op == "pause"
+    if ((schedule.paused == true) == pausing) {
+      out = { outcome: "noop", detail: pausing ? "already paused" : "not paused", scheduleId: schedule.id }
+      return next
+    }
+    next.set(key, withSchedules(rec, replaced(standing, { ...schedule, paused: pausing ? true : null })))
+    let details: Map<string, json.Value> = new Map()
+    details.set("op", str(req.op))
+    details.set("id", str(schedule.id))
+    rowScheduleReceipt(rec, by, `schedule '${schedule.id}' ${pausing ? "paused" : "resumed"}`, details)
+    out = { outcome: "applied", detail: pausing ? "schedule paused" : "schedule resumed", scheduleId: schedule.id }
+    return next
+  })
+  return out
+}
+
+function markSaturnFired(sessionId: string, scheduleId: string, firedAt: int): MarkFired uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: MarkFired = "missing"
+  concourseStore.updateConcourseWorkers(workers => {
+    let next = workers
+    const key = liveKeyOf(next, sessionId)
+    if (key == null) {
+      return next
+    }
+    const rec = next[key]
+    const standing = rec.schedules ?? []
+    for (const schedule of standing) {
+      if (schedule.id != scheduleId) {
+        continue
+      }
+      if (schedule.when.kind == "at") {
+        next.set(key, withSchedules(rec, standing.filter(s => s.id != scheduleId)))
+        out = "spent"
+        return next
+      }
+      next.set(key, withSchedules(rec, replaced(standing, { ...schedule, lastFiredAt: firedAt })))
+      out = "marked"
+      return next
+    }
+    return next
+  })
+  return out
+}
+
+function holdSaturnFire(sessionId: string, held: HeldFireV1): HoldOutcome uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: HoldOutcome = "missing"
+  concourseStore.updateConcourseWorkers(workers => {
+    let next = workers
+    const key = liveKeyOf(next, sessionId)
+    if (key == null) {
+      return next
+    }
+    const rec = next[key]
+    const standing = rec.heldFires ?? []
+    if (standing.some(h => h.scheduleId == held.scheduleId && h.dueAt == held.dueAt)) {
+      out = "already-held"
+      return next
+    }
+    if (standing.length >= SATURN_HELD_CAP) {
+      out = "cap"
+      return next
+    }
+    next.set(key, withHolds(rec, standing.concat([held])))
+    out = "held"
+    return next
+  })
+  return out
+}
+
+function refreshSaturnScheduleAccount(sessionId: string, scheduleId: string, account: ScheduleAccountV1, modelKey: string | null) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  concourseStore.updateConcourseWorkers(workers => {
+    let next = workers
+    const key = liveKeyOf(next, sessionId)
+    if (key == null) {
+      return next
+    }
+    const rec = next[key]
+    const standing = rec.schedules ?? []
+    for (const schedule of standing) {
+      if (schedule.id == scheduleId) {
+        next.set(key, withSchedules(rec, replaced(standing, { ...schedule, account, modelKey: modelKey ?? schedule.modelKey })))
+      }
+    }
+    return next
+  })
+}
+
+function takeSaturnHeldFires(sessionId: string, keys: HeldFireV1[]): HeldFireV1[] uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let taken: HeldFireV1[] = []
+  if (keys.length == 0) {
+    return taken
+  }
+  let wanted: string[] = []
+  for (const k of keys) {
+    wanted.push(`${k.scheduleId}@${k.dueAt}`)
+  }
+  concourseStore.updateConcourseWorkers(workers => {
+    let next = workers
+    const key = liveKeyOf(next, sessionId)
+    if (key == null) {
+      return next
+    }
+    const rec = next[key]
+    const holds = rec.heldFires
+    if (holds == null) {
+      return next
+    }
+    let keep: HeldFireV1[] = []
+    for (const h of holds) {
+      if (wanted.includes(`${h.scheduleId}@${h.dueAt}`)) {
+        taken.push(h)
+      } else {
+        keep.push(h)
+      }
+    }
+    if (taken.length > 0) {
+      next.set(key, withHolds(rec, keep))
+    }
+    return next
+  })
+  return taken
+}
+
+function isSaturnSelfWake(s: SaturnScheduleV1): bool {
+  return s.createdBy.startsWith("model:") && s.when.kind == "at" && s.action.kind == "fire" && noticeRows.wakeDelayOfSpelling(s.when.spelling) != null
+}
+
+function selfWakeDropClause(why: SaturnSelfWakeDropWhy): string {
+  return match (why) {
+    "parked" => "the session was parked",
+    "stopped" => "the session was stopped",
+    "interrupted" => "the turn was interrupted"
+  }
+}
+
+function dropSaturnSelfWakes(sessionId: string, by: string, why: SaturnSelfWakeDropWhy): SelfWakeDrop uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: SelfWakeDrop = { dropped: [], droppedHolds: 0 }
+  concourseStore.updateConcourseWorkers(workers => {
+    let next = workers
+    const key = liveKeyOf(next, sessionId)
+    if (key == null) {
+      return next
+    }
+    const rec = next[key]
+    const schedules = rec.schedules ?? []
+    const wakes = schedules.filter(s => isSaturnSelfWake(s))
+    if (wakes.length == 0) {
+      return next
+    }
+    let ids: string[] = []
+    for (const s of wakes) {
+      ids.push(s.id)
+    }
+    const holds = rec.heldFires ?? []
+    const kept = withSchedules(rec, schedules.filter(s => !ids.includes(s.id)))
+    const keptHolds = holds.filter(h => !ids.includes(h.scheduleId))
+    next.set(key, keptHolds.length != holds.length ? withHolds(kept, keptHolds) : kept)
+    for (const s of wakes) {
+      const droppedHolds = holds.filter(h => h.scheduleId == s.id).length
+      out.dropped.push(s.id)
+      out.droppedHolds += droppedHolds
+      let details: Map<string, json.Value> = new Map()
+      details.set("op", str("remove"))
+      details.set("id", str(s.id))
+      details.set("selfWake", { kind: "bool", bool: true })
+      details.set("why", str(why))
+      if (droppedHolds > 0) {
+        details.set("droppedHolds", num(droppedHolds))
+      }
+      rowScheduleReceipt(rec, by, `schedule '${s.id}' removed — ${selfWakeDropClause(why)}; its self-paced wake (${describeWhen(s.when)}) paced a turn that is over${droppedHolds > 0 ? ` (${droppedHolds} held fire${droppedHolds == 1 ? "" : "s"} dropped with it)` : ""}`, details)
+    }
+    return next
+  })
+  return out
+}
+
+function saturnFactsOf(rec: concourseRecord.ConcourseWorkerRecordV1): SaturnFactsV1 uses files, shell {
+  let out: SaturnFactsV1 = {}
+  const schedules = rec.schedules
+  if (schedules != null) {
+    let rows: SaturnFactsRowV1[] = []
+    for (const s of schedules) {
+      const title = s.title
+      rows.push({
+        id: s.id,
+        when: describeWhen(s.when),
+        nextFireMs: saturnStandingOf(s, rec.heldFires).nextFireMs,
+        kind: s.action.kind,
+        paused: s.paused == true ? true : null,
+        title: title != null && title != "" ? title : null
+      })
+    }
+    out.schedules = rows
+  }
+  const holds = rec.heldFires
+  if (holds != null) {
+    out.heldFireCount = holds.length
+  }
+  return out
+}
+
+function saturnSoonestFireMs(rec: concourseRecord.ConcourseWorkerRecordV1): int | null uses files, shell {
+  let soonest: int | null = null
+  for (const row of saturnFactsOf(rec).schedules ?? []) {
+    const due = row.nextFireMs
+    if (row.paused == true || due == null) {
+      continue
+    }
+    if (soonest == null || due < soonest) {
+      soonest = due
+    }
+  }
+  return soonest
+}
+
+function saturnStandingOf(schedule: SaturnScheduleV1, heldFires: HeldFireV1[] | null): SaturnStandingV1 uses files, shell {
+  const own = (heldFires ?? []).filter(h => h.scheduleId == schedule.id)
+  const held = own.length
+  let refused: string | null = null
+  for (const h of own) {
+    const detail = h.detail
+    if (refused == null && h.reason == "admission-refused" && detail != null && detail != "") {
+      refused = detail
+    }
+  }
+  if (schedule.paused == true) {
+    return { nextFireMs: null, held, paused: true }
+  }
+  if (held > 0) {
+    return { nextFireMs: null, held, paused: false, refused }
+  }
+  if (schedule.when.kind == "at") {
+    return { nextFireMs: schedule.lastFiredAt == null ? schedule.when.atMs : null, held, paused: false }
+  }
+  const fired = schedule.lastFiredAt ?? 0
+  const anchor = schedule.createdAt > fired ? schedule.createdAt : fired
+  return { nextFireMs: saturnNextFireMs(schedule.when, anchor > 0 ? anchor : 0), held, paused: false }
+}
+
+function roundDiv(a: int, b: int): int {
+  return a >= 0 ? (2 * a + b) / (2 * b) : 0 - ((0 - 2 * a + b) / (2 * b))
+}
+
+function fireDeltaWords(nextFireMs: int | null, nowMs: int): string {
+  if (nextFireMs == null) {
+    return "no future fire"
+  }
+  const deltaMs = nextFireMs - nowMs
+  if (deltaMs <= 0) {
+    return "due now"
+  }
+  const minutes = roundDiv(deltaMs, 60000)
+  if (minutes < 60) {
+    return `in ${minutes < 1 ? 1 : minutes}m`
+  }
+  if (minutes < 60 * 24) {
+    return `in ${roundDiv(minutes, 60)}h`
+  }
+  return `in ${roundDiv(minutes, 60 * 24)}d`
+}
+
+function saturnStandingFireWords(standing: SaturnStandingV1, nowMs: int): string {
+  return standing.paused ? "paused" : fireDeltaWords(standing.nextFireMs, nowMs)
+}
+
+function saturnStandingWords(standing: SaturnStandingV1, nowMs: int): string {
+  const refused = standing.refused
+  if (refused != null) {
+    return standing.held > 1 ? `refused · ${refused} · ${standing.held} held` : `refused · ${refused}`
+  }
+  const fire = saturnStandingFireWords(standing, nowMs)
+  return standing.held > 0 ? `${fire} · ${standing.held} held` : fire
+}
+
+function saturnWakeGlanceOf(records: concourseRecord.ConcourseWorkerRecordV1[]): SaturnWakeGlanceV1 uses files, shell {
+  let count = 0
+  let held = 0
+  let soonest: int | null = null
+  for (const rec of records) {
+    for (const s of rec.schedules ?? []) {
+      count += 1
+      const standing = saturnStandingOf(s, rec.heldFires)
+      held += standing.held
+      const due = standing.nextFireMs
+      if (due != null && (soonest == null || due < soonest)) {
+        soonest = due
+      }
+    }
+  }
+  return { count, held, nextFireMs: soonest }
+}
+
+function saturnWakeGlanceWords(glance: SaturnWakeGlanceV1, nowMs: int): GlanceWords {
+  const name = glance.held > 0 ? `${glance.count} scheduled · ${glance.held} held` : `${glance.count} scheduled`
+  const due = glance.nextFireMs
+  let verb: string | null = null
+  if (due != null) {
+    verb = fireDeltaWords(due, nowMs)
+  } else if (glance.held == 0) {
+    verb = "no next fire"
+  }
+  return { name, verb }
+}
+
+function describeWhen(when: SaturnWhenV1): string {
+  const spelling = when.spelling
+  if (when.kind == "every" && spelling != null && regex.test(EVERY_SPELLING, spelling)) {
+    return cron.unevenStepWords(when.cron) ?? spelling
+  }
+  if (spelling != null) {
+    return spelling
+  }
+  if (when.kind == "at") {
+    return `once at ${dates.format(when.atMs) ?? `${when.atMs}`}`
+  }
+  return `on '${when.cron}'`
+}

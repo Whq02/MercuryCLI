@@ -61,3 +61,4 @@ src/engine/tool-dispatch/toolHooks.ts -> mercury/engine/tool-dispatch/toolHooks.
 src/engine/tool-dispatch/promptShellExecution.ts -> mercury/engine/tool-dispatch/promptShellExecution.qk
 src/engine/attachment-shapes/skillListing.ts -> mercury/engine/attachment-shapes/skillListing.qk
 src/engine/attachments/skillListingFormat.ts -> mercury/engine/attachments/skillListingFormat.qk
+src/engine/connector/workCounts.ts -> mercury/engine/connector/workCounts.qk

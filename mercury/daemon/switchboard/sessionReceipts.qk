@@ -1,0 +1,425 @@
+type SessionReceiptEntry = { at: string, by: string, kind: string, summary: string, details?: json.Value }
+
+type NotYet = { waits: string }
+
+type SessionCloseSeam = "settle" | "park"
+
+type TurnCounts = { user: int, assistant: int }
+
+type ToolCallCounts = { edits: int, writes: int, shell: int, other: int, total: int }
+
+type MachineFloorDetails = {
+  closedBy: SessionCloseSeam,
+  firstAt?: string,
+  lastAt?: string,
+  spanMs?: int,
+  turns: TurnCounts,
+  toolCalls: ToolCallCounts,
+  filesTouched: string[],
+  filesTouchedMore: int,
+  gitCommitCalls: int,
+  unreadLines?: int,
+  tailBytesSkipped?: int
+}
+
+type FinalAssistant = { text: string, at?: string, clippedFromChars?: int }
+
+type WalkedTranscript = { floor: MachineFloorDetails, finalAssistant: FinalAssistant | null, hasConversation: bool }
+
+type ToolCall = { id: string, name: string, input: json.Value }
+
+const MAX_TRANSCRIPT_READ_BYTES = 52428800
+const FILES_TOUCHED_CAP = 12
+const AGENT_CLOSE_MAX_CHARS = 2000
+const EDIT_TOOL_NAMES = ["Edit", "NotebookEdit", "AstEdit"]
+const WRITE_TOOL_NAMES = ["Write"]
+const SHELL_TOOL_NAMES = ["Bash", "PowerShell"]
+const GIT_COMMIT_PATTERN = regex.compile("\\bgit\\s+commit\\b", "")
+const JSONL_END = regex.compile("\\.jsonl$", "")
+
+function receiptsPathOf(home: string, sessionId: string): string {
+  return `${home}/${sessionId}.receipts.jsonl`
+}
+
+function receiptsPathBesideTranscript(transcriptPath: string): string {
+  return regex.replace(JSONL_END, transcriptPath, ".receipts.jsonl")
+}
+
+function appendSessionReceipt(home: string, sessionId: string, entry: SessionReceiptEntry) uses files {
+  files.append(receiptsPathOf(home, sessionId), `${json.stringify(entry)}\n`)
+}
+
+function readSessionReceipts(home: string, sessionId: string): SessionReceiptEntry[] uses files {
+  const text = files.read(receiptsPathOf(home, sessionId)) catch {
+    NotFound => return []
+    e => fail e
+  }
+  let out: SessionReceiptEntry[] = []
+  for (const line of text.split("\n")) {
+    if (line.trim().length == 0) {
+      continue
+    }
+    const entry = json.parse<SessionReceiptEntry>(line) catch {
+      continue
+    }
+    out.push(entry)
+  }
+  return out
+}
+
+function detailText(entry: SessionReceiptEntry, key: string): string | null {
+  const details = entry.details
+  if (details == null || details.kind != "map") {
+    return null
+  }
+  const value = details.map.get(key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function nowStamp(): string uses clock {
+  return dates.format(clock.now()) ?? ""
+}
+
+function inheritBuildNotices(home: string, sessionId: string, previousSessionId: string) uses files {
+  let inherited: string[] = []
+  for (const row of readSessionReceipts(home, sessionId)) {
+    const tree = detailText(row, "installedTree")
+    if (row.kind == "build-behind" && tree != null) {
+      inherited.push(tree)
+    }
+  }
+  for (const row of readSessionReceipts(home, previousSessionId)) {
+    const tree = detailText(row, "installedTree")
+    if (row.kind != "build-behind" || tree == null || inherited.includes(tree)) {
+      continue
+    }
+    let details: Map<string, json.Value> = new Map()
+    details.set("installedTree", { kind: "string", string: tree })
+    details.set("inheritedFrom", { kind: "string", string: previousSessionId })
+    appendSessionReceipt(home, sessionId, { at: row.at, by: "clear-lineage", kind: "build-behind", summary: `Build notice already shown before /clear (${tree})`, details: { kind: "map", map: details } })
+    inherited.push(tree)
+  }
+}
+
+function carryClearModel(home: string, sessionId: string, previousSessionId: string, previousModel: string) uses files, clock {
+  let details: Map<string, json.Value> = new Map()
+  details.set("previousSessionId", { kind: "string", string: previousSessionId })
+  appendSessionReceipt(home, sessionId, { at: nowStamp(), by: "clear-lineage", kind: "clear-origin", summary: previousModel, details: { kind: "map", map: details } })
+}
+
+function clearOriginOf(home: string, sessionId: string): string | null uses files {
+  for (const row of readSessionReceipts(home, sessionId)) {
+    if (row.kind == "clear-origin") {
+      return detailText(row, "previousSessionId")
+    }
+  }
+  return null
+}
+
+function units(text: string): int {
+  let n = 0
+  for (const piece of text) {
+    n += piece.length == 4 ? 2 : 1
+  }
+  return n
+}
+
+function clipped(text: string, max: int): FinalAssistant {
+  const length = units(text)
+  if (length <= max) {
+    return { text }
+  }
+  return { text: `${concourseAdmission.slice16(text, max)}…`, clippedFromChars: length }
+}
+
+function fmtSpan(ms: int): string {
+  const s = (ms + 500) / 1000
+  if (s < 60) {
+    return `${s}s`
+  }
+  const m = s / 60
+  if (m < 60) {
+    return `${m}m`
+  }
+  return `${m / 60}h ${m % 60}m`
+}
+
+function field(v: json.Value, key: string): json.Value {
+  if (v == null || v.kind != "map") {
+    return null
+  }
+  return v.map.get(key)
+}
+
+function stringOf(v: json.Value): string | null {
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function truthy(v: json.Value): bool {
+  return v != null && v.kind == "bool" && v.bool
+}
+
+function entryOfLine(row: json.Value): json.Value fails NotYet {
+  if (stringOf(field(row, "recordId")) != null && field(row, "payload") != null) {
+    fail NotYet { waits: "sessions/fabric entryCodec.recordToEntry, which reads a record line of today's transcripts" }
+  }
+  return row
+}
+
+function settlementOf(row: json.Value): ToolCall | null {
+  if (stringOf(field(row, "recordId")) == null) {
+    return null
+  }
+  const payload = field(row, "payload")
+  if (stringOf(field(payload, "kind")) != "tool-settlement") {
+    return null
+  }
+  const callId = stringOf(field(payload, "callId")) ?? ""
+  return { id: callId, name: stringOf(field(payload, "outcome")) ?? "", input: null }
+}
+
+function readTranscriptWindow(path: string): string[] uses files {
+  const facts = files.stat(path)
+  const skipped = facts.size > MAX_TRANSCRIPT_READ_BYTES ? facts.size - MAX_TRANSCRIPT_READ_BYTES : 0
+  let raw = files.part(path, skipped, facts.size - skipped)
+  if (raw.endsWith("\n")) {
+    raw = raw.slice(0, raw.length - 1)
+  }
+  if (skipped > 0) {
+    const nl = raw.indexOf("\n")
+    raw = nl == -1 ? "" : raw.slice(nl + 1)
+  }
+  return [`${skipped}`].concat(raw.split("\n"))
+}
+
+function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCloseSeam): WalkedTranscript | null uses files fails NotYet {
+  const transcriptPath = `${home}/${sessionId}.jsonl`
+  const window = readTranscriptWindow(transcriptPath) catch {
+    NotFound => return null
+    e => fail e
+  }
+  const tailBytesSkipped = int(window[0]) ?? 0
+  let unreadLines = 0
+  let userTurns = 0
+  let assistantTurns = 0
+  let families: ToolCallCounts = { edits: 0, writes: 0, shell: 0, other: 0, total: 0 }
+  let toolCalls: ToolCall[] = []
+  let settlements: Map<string, bool> = new Map()
+  let firstAtMs: int | null = null
+  let lastAtMs: int | null = null
+  let finalAssistant: FinalAssistant | null = null
+  function noteTimestamp(ts: json.Value) {
+    const text = stringOf(ts)
+    if (text == null) {
+      return
+    }
+    const ms = dates.parse(text) catch {
+      return
+    }
+    if (firstAtMs == null || ms < firstAtMs) {
+      firstAtMs = ms
+    }
+    if (lastAtMs == null || ms > lastAtMs) {
+      lastAtMs = ms
+    }
+  }
+  for (const rawLine of window.slice(1)) {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, rawLine.length - 1) : rawLine
+    if (line.trim().length == 0) {
+      continue
+    }
+    const row = json.parse(line) catch {
+      unreadLines += 1
+      continue
+    }
+    const settled = settlementOf(row)
+    if (settled != null) {
+      settlements.set(settled.id, settled.name == "ok")
+      continue
+    }
+    const entry = entryOfLine(row)
+    const entryType = stringOf(field(entry, "type"))
+    if (entryType == "assistant") {
+      if (truthy(field(entry, "isMeta")) || truthy(field(entry, "isApiErrorMessage")) || truthy(field(entry, "isVirtual"))) {
+        continue
+      }
+      const content = field(field(entry, "message"), "content")
+      let texts: string[] = []
+      if (content != null && content.kind == "list") {
+        for (const block of content.list) {
+          const blockType = stringOf(field(block, "type"))
+          const id = stringOf(field(block, "id"))
+          const name = stringOf(field(block, "name"))
+          const said = stringOf(field(block, "text"))
+          if (blockType == "tool_use" && id != null && name != null) {
+            toolCalls.push({ id, name, input: field(block, "input") })
+            if (EDIT_TOOL_NAMES.includes(name)) {
+              families.edits += 1
+            } else if (WRITE_TOOL_NAMES.includes(name)) {
+              families.writes += 1
+            } else if (SHELL_TOOL_NAMES.includes(name)) {
+              families.shell += 1
+            } else {
+              families.other += 1
+            }
+          } else if (blockType == "text" && said != null && said.trim().length > 0) {
+            texts.push(said)
+          }
+        }
+      }
+      assistantTurns += 1
+      noteTimestamp(field(entry, "timestamp"))
+      if (texts.length > 0) {
+        const c = clipped(texts.join("\n").trim(), AGENT_CLOSE_MAX_CHARS)
+        finalAssistant = { text: c.text, at: stringOf(field(entry, "timestamp")), clippedFromChars: c.clippedFromChars }
+      }
+      continue
+    }
+    if (entryType == "user") {
+      if (truthy(field(entry, "isMeta"))) {
+        continue
+      }
+      const content = field(field(entry, "message"), "content")
+      let carriedResult = false
+      if (content != null && content.kind == "list") {
+        for (const block of content.list) {
+          const resultOf = stringOf(field(block, "tool_use_id"))
+          if (stringOf(field(block, "type")) == "tool_result" && resultOf != null) {
+            carriedResult = true
+            settlements.set(resultOf, !truthy(field(block, "is_error")))
+          }
+        }
+      }
+      if (carriedResult) {
+        noteTimestamp(field(entry, "timestamp"))
+        continue
+      }
+      if (truthy(field(entry, "isVirtual")) || truthy(field(entry, "isCompactSummary"))) {
+        continue
+      }
+      userTurns += 1
+      noteTimestamp(field(entry, "timestamp"))
+    }
+  }
+  let filesTouched: string[] = []
+  let filesTouchedMore = 0
+  let seenFiles: string[] = []
+  let gitCommitCalls = 0
+  for (const call of toolCalls) {
+    const settledOk = settlements.get(call.id) == true
+    if (settledOk && (EDIT_TOOL_NAMES.includes(call.name) || WRITE_TOOL_NAMES.includes(call.name))) {
+      let p = stringOf(field(call.input, "file_path"))
+      if (p == null) {
+        p = stringOf(field(call.input, "notebook_path"))
+      }
+      if (p != null && !seenFiles.includes(p)) {
+        seenFiles.push(p)
+        if (filesTouched.length < FILES_TOUCHED_CAP) {
+          filesTouched.push(p)
+        } else {
+          filesTouchedMore += 1
+        }
+      }
+    }
+    if (SHELL_TOOL_NAMES.includes(call.name) && settlements.has(call.id)) {
+      const command = stringOf(field(call.input, "command"))
+      if (command != null && settledOk && regex.test(GIT_COMMIT_PATTERN, command)) {
+        gitCommitCalls += 1
+      }
+    }
+  }
+  const total = families.edits + families.writes + families.shell + families.other
+  const first = firstAtMs
+  const last = lastAtMs
+  const floor: MachineFloorDetails = {
+    closedBy,
+    firstAt: first == null ? null : dates.format(first),
+    lastAt: last == null ? null : dates.format(last),
+    spanMs: first != null && last != null ? last - first : null,
+    turns: { user: userTurns, assistant: assistantTurns },
+    toolCalls: { edits: families.edits, writes: families.writes, shell: families.shell, other: families.other, total },
+    filesTouched,
+    filesTouchedMore,
+    gitCommitCalls,
+    unreadLines: unreadLines > 0 ? unreadLines : null,
+    tailBytesSkipped: tailBytesSkipped > 0 ? tailBytesSkipped : null
+  }
+  return { floor, finalAssistant, hasConversation: userTurns + assistantTurns + total > 0 }
+}
+
+function plural(n: int, one: string, many: string): string {
+  return n == 1 ? one : many
+}
+
+function machineFloorSummaryOf(d: MachineFloorDetails): string {
+  let parts: string[] = []
+  const span = d.spanMs
+  parts.push(`${d.closedBy == "settle" ? "settled" : "parked"}${span != null ? ` after ${fmtSpan(span)}` : ""}`)
+  parts.push(`${d.turns.user} prompt${plural(d.turns.user, "", "s")} · ${d.turns.assistant} repl${plural(d.turns.assistant, "y", "ies")}`)
+  if (d.toolCalls.total > 0) {
+    let fam: string[] = []
+    if (d.toolCalls.edits > 0) {
+      fam.push(`${d.toolCalls.edits} edit${plural(d.toolCalls.edits, "", "s")}`)
+    }
+    if (d.toolCalls.writes > 0) {
+      fam.push(`${d.toolCalls.writes} write${plural(d.toolCalls.writes, "", "s")}`)
+    }
+    if (d.toolCalls.shell > 0) {
+      fam.push(`${d.toolCalls.shell} shell`)
+    }
+    if (d.toolCalls.other > 0) {
+      fam.push(`${d.toolCalls.other} other`)
+    }
+    parts.push(`${d.toolCalls.total} tool call${plural(d.toolCalls.total, "", "s")}${fam.length > 0 ? ` (${fam.join(" · ")})` : ""}`)
+  }
+  const nFiles = d.filesTouched.length + d.filesTouchedMore
+  if (nFiles > 0) {
+    parts.push(`${nFiles} file${plural(nFiles, "", "s")} touched`)
+  }
+  if (d.gitCommitCalls > 0) {
+    parts.push(`${d.gitCommitCalls} git commit call${plural(d.gitCommitCalls, "", "s")}`)
+  }
+  if (d.tailBytesSkipped != null) {
+    parts.push("derived from the tail window")
+  }
+  return parts.join(" · ")
+}
+
+function writeSessionCloseReceipts(home: string, sessionId: string, closedBy: SessionCloseSeam, agentName: string | null): int uses files, clock fails NotYet {
+  const walked = deriveSessionFloor(home, sessionId, closedBy)
+  if (walked == null || !walked.hasConversation) {
+    return 0
+  }
+  const floorText = json.stringify(walked.floor)
+  const existing = readSessionReceipts(home, sessionId)
+  for (let i = existing.length - 1; i >= 0; i -= 1) {
+    const prior = existing[i]
+    if (prior.kind != "machine-floor" || prior.details == null) {
+      continue
+    }
+    if (json.stringify(prior.details) == floorText) {
+      return 0
+    }
+    break
+  }
+  const at = nowStamp()
+  const details = json.parse(floorText) catch {
+    return 0
+  }
+  appendSessionReceipt(home, sessionId, { at, by: "daemon", kind: "machine-floor", summary: machineFloorSummaryOf(walked.floor), details })
+  const final = walked.finalAssistant
+  if (final == null) {
+    return 1
+  }
+  let closing: Map<string, json.Value> = new Map()
+  const messageAt = final.at
+  if (messageAt != null) {
+    closing.set("messageAt", { kind: "string", string: messageAt })
+  }
+  const clippedFrom = final.clippedFromChars
+  if (clippedFrom != null) {
+    closing.set("clippedFromChars", { kind: "int", int: clippedFrom })
+  }
+  appendSessionReceipt(home, sessionId, { at, by: agentName ?? "session", kind: "agent-close", summary: final.text, details: { kind: "map", map: closing } })
+  return 2
+}

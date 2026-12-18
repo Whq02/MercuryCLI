@@ -1,0 +1,75 @@
+type LockBusy = { path: string, words: string }
+
+type Held = { lockDir: string, identity: int }
+
+const SESSION_RECORDS_LOCK_WAIT_MS = 15000
+const STALE_MS = 10000
+
+function lockIdentityOf(lockDir: string): int uses files {
+  const facts = files.stat(lockDir) catch {
+    return -1
+  }
+  return facts.modified
+}
+
+function reclaimStaleLock(lockDir: string) uses files, clock {
+  const identity = lockIdentityOf(lockDir)
+  if (identity < 0 || identity > (clock.now() - STALE_MS) * 1000000) {
+    return
+  }
+  try {
+    files.remove(lockDir)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function acquire(path: string, where: string): Held uses files, clock fails LockBusy {
+  const lockDir = `${path}.lock`
+  const deadline = clock.now() + SESSION_RECORDS_LOCK_WAIT_MS
+  let backoffMs = 2
+  while (true) {
+    try {
+      files.mkdir(lockDir)
+      return { lockDir, identity: lockIdentityOf(lockDir) }
+    } catch (e: NotFound) {
+      fail LockBusy { path, words: `${where} at ${path} were not updated: its folder is gone` }
+    } catch (e: Denied) {
+      reclaimStaleLock(lockDir)
+    }
+    if (clock.now() >= deadline) {
+      if (where == "the session records") {
+        fail LockBusy { path, words: "the daemon's session records were busy — try again" }
+      }
+      fail LockBusy { path, words: `${where} at ${path} were not updated: another writer held its lock for ${SESSION_RECORDS_LOCK_WAIT_MS} ms` }
+    }
+    clock.sleep(backoffMs)
+    backoffMs = backoffMs * 2 > 50 ? 50 : backoffMs * 2
+  }
+  return { lockDir, identity: -1 }
+}
+
+function stillHeld(held: Held): bool uses files {
+  return held.identity >= 0 && lockIdentityOf(held.lockDir) == held.identity
+}
+
+function release(held: Held) uses files {
+  if (!stillHeld(held)) {
+    return
+  }
+  try {
+    files.remove(held.lockDir)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function withDaemonStoreLock<T, D, F>(where: string, path: string, run: () => T uses D fails F): T uses files, clock, D fails F | LockBusy {
+  const held = acquire(path, where)
+  const outcome = catch run()
+  release(held)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}

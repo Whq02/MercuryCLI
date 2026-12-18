@@ -1,0 +1,84 @@
+const CONCOURSE_SHORT_PREFIX = "concourse-w"
+
+type WorkspaceIsolation = "exclusive" | "shared" | "worktree-isolated" | "read-only"
+
+type WorkspaceClaim = { workspaceId: string, isolation?: WorkspaceIsolation, title?: string }
+
+type ConcourseMoveV1 = { verb: "worktree" | "read-only" | "queue" | "pause-holder" | "revive" | "retry" | "init-git", label: string }
+
+type AdmissionDecision =
+  | { kind: "admit" }
+  | { kind: "refuse", reason: string, code: "runtime-ceiling" | "workspace-collision", moves?: ConcourseMoveV1[] }
+
+const QUEUE_MOVE: ConcourseMoveV1 = { verb: "queue", label: "it queues and starts when a seat frees" }
+
+const SEAT_FREEING_MOVES: ConcourseMoveV1[] = [
+  { verb: "pause-holder", label: "stop or park a live session in the Session Manager to free a seat" },
+  { verb: "retry", label: "or raise the ceiling: /seats N in a chat, the Seats row of the Boot Menu or of /config" }
+]
+
+function slice16(text: string, units: int): string {
+  let n = 0
+  let at = 0
+  for (const piece of text) {
+    const width = piece.length == 4 ? 2 : 1
+    if (n + width > units) {
+      return text.slice(0, at)
+    }
+    n += width
+    at += piece.length
+  }
+  return text
+}
+
+function seatHoldersWords(live: WorkspaceClaim[], ceiling: int): string {
+  let named: string[] = []
+  let titled = 0
+  for (const claim of live) {
+    const title = (claim.title ?? "").trim()
+    if (title == "") {
+      continue
+    }
+    titled += 1
+    if (named.length < 3) {
+      named.push(`“${secretRefusal.units(title) > 32 ? `${slice16(title, 31)}…` : title}”`)
+    }
+  }
+  const rest = live.length - named.length
+  const holders = named.length == 0 ? "" : ` (${named.join(", ")}${rest > 0 ? ` and ${rest} more` : ""})`
+  return `${live.length} live session${live.length == 1 ? "" : "s"} hold${live.length == 1 ? "s" : ""} the ${ceiling} seat${ceiling == 1 ? "" : "s"}${holders}`
+}
+
+function evaluateConcourseAdmission(live: WorkspaceClaim[], req: WorkspaceClaim, ceiling: int, reading: string): AdmissionDecision {
+  if (live.length >= ceiling) {
+    return {
+      kind: "refuse",
+      code: "runtime-ceiling",
+      reason: `every seat is taken: ${seatHoldersWords(live, ceiling)} (${reading})`,
+      moves: [QUEUE_MOVE, ...SEAT_FREEING_MOVES]
+    }
+  }
+  const reqIso = req.isolation ?? "exclusive"
+  for (const claim of live) {
+    if (claim.workspaceId != req.workspaceId) {
+      continue
+    }
+    const liveIso = claim.isolation ?? "exclusive"
+    const bothReadOnly = liveIso == "read-only" && reqIso == "read-only"
+    const eitherIsolated = liveIso == "worktree-isolated" || reqIso == "worktree-isolated"
+    const bothShared = liveIso == "shared" && reqIso == "shared"
+    if (bothReadOnly || eitherIsolated || bothShared) {
+      continue
+    }
+    return {
+      kind: "refuse",
+      code: "workspace-collision",
+      reason: "the repo's main checkout is held by a live session",
+      moves: [
+        { verb: "worktree", label: "retry the launch — it forks a worktree of its own" },
+        { verb: "queue", label: "or wait — it starts when the checkout frees" }
+      ]
+    }
+  }
+  return { kind: "admit" }
+}

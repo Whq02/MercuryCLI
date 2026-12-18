@@ -80,3 +80,22 @@ function backgroundNoticeBlocks(text: string): TaskNotice[] {
   }
   return found
 }
+
+type SaturnOrigin = { kind: "saturn", fire: "wake" | "cron", firedAt: string, scheduleId?: string, title?: string, spelling?: string, reason?: string, heldSince?: string, heldWhy?: "window" | "parked" }
+
+const WAKE_SPELLING = regex.compile("^in ~(\\d+)s$", "")
+
+function wakeDelaySpelling(delaySeconds: int): string {
+  return `in ~${delaySeconds}s`
+}
+
+function wakeDelayOfSpelling(spelling: string | null): int | null {
+  if (spelling == null) {
+    return null
+  }
+  const match = regex.find(WAKE_SPELLING, spelling, 0)
+  if (match == null) {
+    return null
+  }
+  return int(regex.group(match, spelling, 1) ?? "")
+}

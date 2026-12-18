@@ -1,0 +1,182 @@
+type Workers = Map<string, concourseRecord.ConcourseWorkerRecordV1>
+
+type ConcourseWorkerFileV1 = { version: int, workers: Map<string, concourseRecord.ConcourseWorkerRecordV1> }
+
+type SessionWorkersSnapshot =
+  | { state: "known", workers: Map<string, concourseRecord.ConcourseWorkerRecordV1> }
+  | { state: "unavailable" }
+
+type RecordsUnread = { path: string, why: string, words: string }
+
+type Reading =
+  | { kind: "known", workers: Map<string, concourseRecord.ConcourseWorkerRecordV1> }
+  | { kind: "absent" }
+  | { kind: "unavailable", why: string }
+  | { kind: "unusable", why: string }
+
+const SESSION_RECORDS = "the session records"
+
+let lastPublished: Map<string, string> = new Map()
+let unread: Map<string, int> = new Map()
+
+function daemonHome(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : `${home}/daemon`
+}
+
+function concourseWorkersPath(dir: string): string {
+  return `${dir}/concourse-workers.json`
+}
+
+function readFromDisk(path: string): Reading uses files {
+  const text = files.read(path) catch {
+    NotFound => return { kind: "absent" }
+    Denied => return { kind: "unavailable", why: "EACCES" }
+  }
+  const raw = json.parse<ConcourseWorkerFileV1>(text) catch {
+    BadJson => return { kind: "unusable", why: "it is not valid JSON" }
+    Mismatch => return { kind: "unusable", why: "it is not a version 1 session file" }
+  }
+  if (raw.version != 1) {
+    return { kind: "unusable", why: "it is not a version 1 session file" }
+  }
+  return { kind: "known", workers: raw.workers }
+}
+
+function readSessionWorkersSnapshot(): SessionWorkersSnapshot uses files, shell {
+  const dir = daemonHome()
+  if (dir == null) {
+    return { state: "unavailable" }
+  }
+  const read = readFromDisk(concourseWorkersPath(dir))
+  if (read.kind == "known") {
+    return { state: "known", workers: read.workers }
+  }
+  if (read.kind == "absent") {
+    return { state: "known", workers: new Map() }
+  }
+  return { state: "unavailable" }
+}
+
+function readSessionWorkers(): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses files, shell {
+  const snapshot = readSessionWorkersSnapshot()
+  return snapshot.state == "known" ? snapshot.workers : new Map()
+}
+
+function publishedText(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>): string {
+  const file: ConcourseWorkerFileV1 = { version: 1, workers }
+  return `${json.stringify(file)}\n`
+}
+
+function settledActivity(rec: concourseRecord.ConcourseWorkerRecordV1): concourseRecord.ConcourseWorkerRecordV1 {
+  const activity = rec.activity ?? concourseRecord.sessionActivityOf(concourseRecord.turnInFlightOf(rec), null, 0, rec.lastTurnSettledAt)
+  const crash = rec.crash
+  if (rec.endedAt != null || rec.stoppedAt != null || rec.parkedAt != null || (crash != null && !crash.respawning)) {
+    return { ...rec, activity: concourseRecord.sessionActivityOf(false, [], 0, activity.lastTurnAt) }
+  }
+  return { ...rec, activity }
+}
+
+door function rememberPublished(path: string, text: string) {
+  lastPublished.set(path, text)
+}
+
+door function publishedBefore(path: string): string | null {
+  return lastPublished.get(path)
+}
+
+door function noteRefused(path: string): int {
+  const refused = (unread.get(path) ?? 0) + 1
+  unread.set(path, refused)
+  return refused
+}
+
+door function noteRead(path: string): int {
+  const refused = unread.get(path) ?? 0
+  unread.delete(path)
+  return refused
+}
+
+function sessionRecordsRefusal(path: string, why: string): RecordsUnread uses screen {
+  if (noteRefused(path) == 1) {
+    screen.error(`[daemon] ${path}: the session records are there and could not be read (${why}), so changes to them are refused and the file is left as it stands — make it readable, or move it away and the next change writes a new one`)
+  }
+  return { path, why, words: `the session records at ${path} were not updated: the file is there and could not be read (${why}); nothing was written` }
+}
+
+function liveRecordsPublishedBefore(path: string): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses files, shell {
+  let live: Map<string, concourseRecord.ConcourseWorkerRecordV1> = new Map()
+  const text = publishedBefore(path)
+  if (text == null) {
+    return live
+  }
+  const held = json.parse<ConcourseWorkerFileV1>(text) catch {
+    return live
+  }
+  for (const [runnerId, rec] of held.workers) {
+    if (rec.endedAt == null && (rec.attachedAt != null || workerIdentity.workerPidAlive(rec))) {
+      live.set(runnerId, rec)
+    }
+  }
+  return live
+}
+
+function keepUnusedSessionRecordsAside(path: string, why: string): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses files, shell, clock, screen fails RecordsUnread {
+  const aside = `${path}.corrupt.${clock.now()}`
+  try {
+    files.rename(path, aside)
+  } catch (e: NotFound | Denied) {
+    fail RecordsUnread { path, why, words: `the session records at ${path} were not updated: the file could not be used (${why}) and could not be kept aside (${e.path}); nothing was written` }
+  }
+  const live = liveRecordsPublishedBefore(path)
+  const held = live.keys()
+  screen.error(held.length == 0 ? `[daemon] ${path}: the session records could not be used (${why}); the file is kept aside at ${aside} as it stood, and the new file starts with no session, no live session's record being held in memory; what the file held is in the kept file only` : `[daemon] ${path}: the session records could not be used (${why}); the file is kept aside at ${aside} as it stood, and the new file starts from the records held in memory of the ${held.length} live session(s) (${held.join(", ")}); what the file held of any other session is in the kept file only`)
+  return live
+}
+
+function ensureDaemonHome(dir: string) uses files, shell {
+  const home = settings.home()
+  for (const folder of [home ?? dir, dir]) {
+    try {
+      files.mkdir(folder)
+    } catch (e: NotFound | Denied) {
+      continue
+    }
+  }
+}
+
+function freshWorkers(path: string): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses files, shell, clock, screen fails RecordsUnread {
+  const fresh = readFromDisk(path)
+  if (fresh.kind == "unavailable") {
+    const refusal = sessionRecordsRefusal(path, fresh.why)
+    fail refusal
+  }
+  const refused = noteRead(path)
+  if (refused > 0) {
+    screen.error(`[daemon] ${path}: the session records read again; changes to them were refused ${refused} time(s) meanwhile`)
+  }
+  if (fresh.kind == "known") {
+    return fresh.workers
+  }
+  if (fresh.kind == "unusable") {
+    return keepUnusedSessionRecordsAside(path, fresh.why)
+  }
+  return new Map()
+}
+
+function updateConcourseWorkers<D, F>(mutate: (workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>) => Map<string, concourseRecord.ConcourseWorkerRecordV1> uses D fails F): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses files, shell, clock, screen, D fails F | storeLock.LockBusy | RecordsUnread {
+  const dir = daemonHome() ?? fail RecordsUnread { path: "daemon", why: "no home folder is set", words: "the session records were not updated: no home folder is set; nothing was written" }
+  ensureDaemonHome(dir)
+  const path = concourseWorkersPath(dir)
+  return storeLock.withDaemonStoreLock(SESSION_RECORDS, path, () => {
+    const changed = mutate(freshWorkers(path))
+    let next: Map<string, concourseRecord.ConcourseWorkerRecordV1> = new Map()
+    for (const [runnerId, rec] of changed) {
+      next.set(runnerId, settledActivity(rec))
+    }
+    const text = publishedText(next)
+    files.write(path, text)
+    rememberPublished(path, text)
+    return next
+  })
+}

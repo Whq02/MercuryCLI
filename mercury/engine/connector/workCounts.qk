@@ -1,0 +1,67 @@
+type WorkCountsV1 = { agents: int, shells: int, asks: int }
+
+const WORK_UNREPORTED_MARK = "—"
+const WORK_UNREPORTED_LINE = "the runner has not reported its work yet"
+
+function workRowRuns(row: connectorTypes.WorkRowV1): bool {
+  return row.status == "running" || row.status == "pending"
+}
+
+function workCounts(rows: connectorTypes.WorkRowV1[]): WorkCountsV1 {
+  let counts: WorkCountsV1 = { agents: 0, shells: 0, asks: 0 }
+  for (const row of rows) {
+    if (!workRowRuns(row)) {
+      continue
+    }
+    if (row.kind == "agent") {
+      counts.agents += 1
+    } else if (row.kind == "shell" || row.kind == "monitor") {
+      counts.shells += 1
+    }
+    counts.asks += row.pendingAsks ?? 0
+  }
+  return counts
+}
+
+function workChipLine(counts: WorkCountsV1): string | null {
+  let parts: string[] = []
+  if (counts.agents > 0) {
+    parts.push(`${counts.agents} crewmate${counts.agents == 1 ? "" : "s"}`)
+  }
+  if (counts.shells > 0) {
+    parts.push(`${counts.shells} shell${counts.shells == 1 ? "" : "s"}`)
+  }
+  if (parts.length == 0) {
+    return null
+  }
+  const line = parts.join(" · ")
+  return counts.asks > 0 ? `${line} · ${counts.asks} ask${counts.asks == 1 ? "" : "s"}` : line
+}
+
+function workWaitingWords(counts: WorkCountsV1): string | null {
+  const line = workChipLine(counts)
+  return line == null ? null : `waiting on ${line}`
+}
+
+function withSampleWords(line: string, samples: connectorTypes.SampleRowV1[]): string {
+  if (samples.length == 0) {
+    return line
+  }
+  const words = `${samples.length} sample${samples.length == 1 ? "" : "s"}`
+  return line == "" ? words : `${line} · ${words}`
+}
+
+function workUnreported(roster: connectorTypes.WorkRosterV1): bool {
+  return roster.reported == false
+}
+
+function runnerRecordAlive(rec: concourseRecord.ConcourseWorkerRecordV1, alive: (pid: int) => bool): bool {
+  if (rec.endedAt != null) {
+    return false
+  }
+  if (rec.attachedAt != null) {
+    return true
+  }
+  const pid = rec.pid
+  return pid != null && alive(pid)
+}

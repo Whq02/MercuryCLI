@@ -1,0 +1,187 @@
+type EngineCarrierKind = "in-process" | "daemon"
+
+type SendReceiptV1 =
+  | { state: "accepted", note?: string }
+  | { state: "pending", detail: string }
+  | { state: "refused", detail: string }
+
+type RecallableSendV1 = { clientMessageId: string, text: string }
+
+type AskReceiptV1 = { ok: bool, detail?: string }
+
+type CrewmateControlReceiptV1 = { outcome: "applied" | "refused", detail?: string }
+
+type PauseGateFactsV1 = { paused: bool, parked: int }
+
+type AdvisorFactsV1 = { on: bool, chat: bool, settings: bool, minutes: int, model: string | null }
+
+type ModelSwitchReceiptV1 =
+  | { state: "applied", note?: string }
+  | { state: "queued" }
+  | { state: "no-op" }
+  | { state: "refused", detail: string }
+
+type LimitWarningFactV1 = { provider: string, text: string, key?: string, claim?: string, observedAtMs?: int }
+
+type ModelSpendRowV1 = {
+  model: string,
+  workload?: string,
+  sentOn?: string,
+  inputTokens: int,
+  outputTokens: int,
+  cacheReadInputTokens: int,
+  cacheCreationInputTokens: int,
+  costUSD: float,
+  unpricedTurns: int,
+  lastUsedAtMs?: int
+}
+
+type EditOutcomeRowV1 = { model: string, surface: string, outcome: string, count: int }
+
+type OpenaiObservedBandV1 = { source?: "headers" | "endpoint", usedPct?: float, windowMinutes?: int, resetsAtMs?: int, observedAtMs: int }
+
+type AnthropicWindowFactV1 = {
+  status: "allowed" | "allowed_warning" | "rejected",
+  observedAtMs: int,
+  owner: string,
+  resetsAtMs?: int,
+  claim?: string,
+  utilization?: float,
+  onExtraUsage?: bool,
+  overageStatus?: "allowed" | "allowed_warning" | "rejected"
+}
+
+type AnthropicObservedWindowV1 = { utilization: float, resetsAt: int, observedAtMs: int, source?: "headers" | "endpoint" }
+
+type AnthropicObservedUsageV1 = {
+  owner: string,
+  windowsAtMs?: int,
+  fiveHour?: AnthropicObservedWindowV1,
+  sevenDay?: AnthropicObservedWindowV1,
+  sevenDayFable?: AnthropicObservedWindowV1,
+  sevenDayOpus?: AnthropicObservedWindowV1,
+  sevenDaySonnet?: AnthropicObservedWindowV1
+}
+
+type OpenaiWindowFactV1 = { source: "chatgpt-subscription" | "api-key", resetsAtMs: int, observedAtMs: int, state?: "clear" }
+
+type LaneWindowFactV1 = { resetsAtMs: int, observedAtMs: int }
+
+type SeatIdentityV1 = { firstPartyApi: bool, consoleBilling: bool, claudeAiBilling: bool, accountEmail: string | null }
+
+type SkillsRosterEntryV1 = { name: string, description: string, state?: "invocable" | "off" }
+
+type SkillsRosterV1 = { skills: SkillsRosterEntryV1[] }
+
+type McpRosterEntryV1 = { name: string, type: string, toolCount?: int, addedAt?: int, signingIn?: bool, authorizationUrl?: string, error?: string }
+
+type McpRosterV1 = { clients: McpRosterEntryV1[] }
+
+type KitDialReceiptV1 = { outcome: "applied" | "queued" | "noop" | "refused", detail?: string }
+
+type WorkAgentV1 = {
+  index: int,
+  label: string,
+  state: string,
+  agentId?: string,
+  waiting?: "prefill" | "provider-backoff" | "usage-window" | "seat" | "operator" | null,
+  pausedBy?: string | null
+}
+
+type WorkPhaseV1 = { title: string, planned: bool, agents: WorkAgentV1[] }
+
+type WorkflowPulseV1 = { phaseTitle?: string, running: int, settled: int, maxAttempt: int, lastEventAt: int }
+
+type WorkRowV1 = {
+  id: string,
+  agentId?: string,
+  kind: "workflow" | "agent" | "shell" | "monitor",
+  name: string,
+  status: string,
+  startTime: int,
+  endTime?: int,
+  description?: string,
+  exitCode?: int,
+  model?: string,
+  error?: string,
+  totalTokens?: int,
+  inputTokens?: int,
+  outputTokens?: int,
+  cacheReadTokens?: int,
+  contextTokens?: int,
+  contextWindow?: int,
+  costUSD?: float,
+  unpricedTurns?: int,
+  sentOn?: string,
+  toolUses?: int,
+  activity?: string,
+  wait?: string,
+  toolUseId?: string,
+  workflowRunId?: string,
+  phases?: WorkPhaseV1[],
+  agentCount?: int,
+  pulse?: WorkflowPulseV1,
+  pendingAsks?: int,
+  pausedBy?: string,
+  agentType?: string,
+  crew?: string,
+  effort?: string,
+  transcriptAgentId?: string,
+  idle?: bool,
+  stopReason?: string,
+  phase?: json.Value,
+  paused?: json.Value,
+  unreadNotices?: int,
+  command?: string,
+  cwd?: string,
+  worktree?: string,
+  outputFile?: string,
+  foreground?: bool
+}
+
+type NoticeKind = "completion" | "message" | "wake"
+
+type NoticeState = "unread" | "nudged" | "consumed" | "retired"
+
+type NoticeRowV1 = {
+  id: string,
+  agentId: string,
+  kind: NoticeKind,
+  words: string,
+  deliveredAtMs: int,
+  state: NoticeState,
+  consumedAtMs?: int,
+  nudgedAtMs?: int,
+  retiredAtMs?: int,
+  retiredWhy?: string
+}
+
+type MissionRowV1 = {
+  blocks?: string[],
+  blockedBy?: string[],
+  ledger?: string,
+  id: string,
+  subject: string,
+  activeForm?: string,
+  status: "pending" | "in_progress" | "completed"
+}
+
+type MissionOutcomeV1 = { reason: string, metAt: string, turns: int }
+
+type MissionCardFactV1 = { goal: string, state: string, nextStep: string | null, iterations: int, setAt: string, updatedAt: string, outcome?: MissionOutcomeV1 }
+
+type SampleRowV1 = { id: string, title: string, version: int, state: "open" | "approved" | "changes-needed", updatedAt: string, glyph: string, url?: string }
+
+type WorkRosterV1 = {
+  rows: WorkRowV1[],
+  mission: MissionRowV1[],
+  missionCard?: MissionCardFactV1 | null,
+  samples?: SampleRowV1[],
+  reported?: bool,
+  gone?: bool,
+  pauseGate?: PauseGateFactsV1
+}
+
+type WorkspaceFactsV1 = { cwd: string, originalCwd: string, projectRoot: string }
+
+type PermissionModeReceiptV1 = { outcome: "applied" | "refused" | "noop", detail?: string }

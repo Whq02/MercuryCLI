@@ -1,0 +1,14 @@
+const PRESET_NAME_MAX = 40
+
+const PRESET_NAME_PATTERN = regex.compile("^[A-Za-z0-9][A-Za-z0-9 -]{0,39}$", "")
+
+function presetNameProblem(name: string): string | null {
+  const trimmed = name.trim()
+  if (trimmed == "") {
+    return "type a name first"
+  }
+  if (!regex.test(PRESET_NAME_PATTERN, trimmed)) {
+    return "a preset name is letters, digits, hyphens and spaces — 1 to 40 characters"
+  }
+  return null
+}

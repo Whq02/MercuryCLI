@@ -1,0 +1,19 @@
+type SessionKind = "oculus" | "headless"
+
+const SESSION_KIND_ENV = "MERCURY_SESSION_KIND"
+
+function parseSessionKind(raw: string | null): SessionKind | null {
+  return raw == "oculus" ? "oculus" : raw == "headless" ? "headless" : null
+}
+
+function isOperatorAsker(by: string | null): bool {
+  return by != null && (by == "operator" || by.startsWith("operator:"))
+}
+
+function sessionKindOfAsker(by: string | null): SessionKind {
+  return isOperatorAsker(by) ? "oculus" : "headless"
+}
+
+function sessionKindWords(kind: SessionKind): string {
+  return kind == "oculus" ? "oculus — a screen belongs to this session: the operator is there and may switch away and come back; an ask waits for the screen without expiry" : "headless — unattended: an ask nobody answers expires on its clock, and a question nobody can answer ends the run as blocked"
+}

@@ -3,3 +3,11 @@ src/daemon/runner-wire/methods.ts -> mercury/daemon/runner-wire/wireMethods.qk
 src/daemon/runner-wire/sessionVerbs.ts -> mercury/daemon/runner-wire/sessionVerbs.qk
 src/daemon/runner-wire/peer.ts -> mercury/daemon/runner-wire/peer.qk
 src/daemon/switchboard/sessionDefaultsKey.ts -> mercury/daemon/switchboard/sessionDefaultsKey.qk
+src/daemon/saturn/cron.ts -> mercury/daemon/saturn/cron.qk
+src/daemon/saturn/secretRefusal.ts -> mercury/daemon/saturn/secretRefusal.qk
+src/daemon/saturn/whenSpelling.ts -> mercury/daemon/saturn/whenSpelling.qk
+src/daemon/saturn/saturn.ts -> mercury/daemon/saturn/saturn.qk
+src/daemon/concourse-workers/record.ts -> mercury/daemon/concourse-workers/concourseRecord.qk
+src/daemon/concourse-workers/recordState.ts -> mercury/daemon/concourse-workers/recordState.qk
+src/daemon/concourse-workers/workerRole.ts -> mercury/daemon/concourse-workers/workerRole.qk
+src/daemon/concourse-workers/concourseWorkers.ts -> not needed: it only re-exports; callers name the file that defines each

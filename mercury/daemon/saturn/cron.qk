@@ -1,0 +1,428 @@
+type CronFields = { minute: int[], hour: int[], dayOfMonth: int[], month: int[], dayOfWeek: int[] }
+
+type FieldRange = { min: int, max: int, wrapMax: int | null }
+
+type FieldProblem =
+  | { kind: "count", n: int }
+  | { kind: "field", index: int, part: string }
+
+const FIELD_RANGES: FieldRange[] = [
+  { min: 0, max: 59, wrapMax: null },
+  { min: 0, max: 23, wrapMax: null },
+  { min: 1, max: 31, wrapMax: null },
+  { min: 1, max: 12, wrapMax: null },
+  { min: 0, max: 7, wrapMax: 0 }
+]
+
+const MINUTE_MS = 60000
+const HOUR_MS = 3600000
+const DAY_MS = 86400000
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+const UNEVEN_STEP = regex.compile("^(?:\\*/(\\d+)\\s+\\*|\\d+\\s+\\*/(\\d+))\\s+\\*\\s+\\*\\s+\\*$", "")
+
+let zone: localtime.Zone | null = null
+
+door function here(): localtime.Zone uses files, shell {
+  if (zone == null) {
+    zone = localtime.load()
+  }
+  return zone
+}
+
+function parseIntStrict(text: string): int | null {
+  if (text.length == 0) {
+    return null
+  }
+  let value = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const digit = text.charCodeAt(i) - 48
+    if (digit < 0 || digit > 9) {
+      return null
+    }
+    if (value < 100000000000000) {
+      value = value * 10 + digit
+    }
+  }
+  return value
+}
+
+function blank(c: int): bool {
+  return c == 32 || (c >= 9 && c <= 13)
+}
+
+function words(text: string): string[] {
+  const t = text.trim()
+  let out: string[] = []
+  let start = 0
+  let i = 0
+  while (i < t.length) {
+    if (blank(t.charCodeAt(i))) {
+      out.push(t.slice(start, i))
+      while (i < t.length && blank(t.charCodeAt(i))) {
+        i += 1
+      }
+      start = i
+    } else {
+      i += 1
+    }
+  }
+  out.push(t.slice(start))
+  return out
+}
+
+function addValue(mut values: int[], range: FieldRange, v: int) {
+  const wrap = range.wrapMax
+  const kept = wrap != null && v == range.max ? wrap : v
+  if (!values.includes(kept)) {
+    values.push(kept)
+  }
+}
+
+function expandField(field: string, range: FieldRange): int[] | null {
+  if (field == "") {
+    return null
+  }
+  let values: int[] = []
+  const starEnd = range.wrapMax != null ? range.max - 1 : range.max
+  for (const item of field.split(",")) {
+    if (item == "") {
+      return null
+    }
+    const slash = item.indexOf("/")
+    let step = 1
+    if (slash != -1) {
+      const parsedStep = parseIntStrict(item.slice(slash + 1))
+      if (parsedStep == null || parsedStep <= 0) {
+        return null
+      }
+      step = parsedStep
+    }
+    const base = slash == -1 ? item : item.slice(0, slash)
+    if (base == "*") {
+      for (let v = range.min; v <= starEnd; v += step) {
+        addValue(values, range, v)
+      }
+    } else if (base.includes("-")) {
+      const dashParts = base.split("-")
+      if (dashParts.length != 2) {
+        return null
+      }
+      const start = parseIntStrict(dashParts[0])
+      const end = parseIntStrict(dashParts[1])
+      if (start == null || end == null || start < range.min || end > range.max || start > end) {
+        return null
+      }
+      for (let v = start; v <= end; v += step) {
+        addValue(values, range, v)
+      }
+    } else {
+      if (slash != -1) {
+        return null
+      }
+      const n = parseIntStrict(base)
+      if (n == null || n < range.min || n > range.max) {
+        return null
+      }
+      addValue(values, range, n)
+    }
+  }
+  if (values.length == 0) {
+    return null
+  }
+  return values.sorted()
+}
+
+function cronFieldProblem(expr: string): FieldProblem | null {
+  const parts = words(expr)
+  if (parts.length != 5) {
+    return { kind: "count", n: parts.length }
+  }
+  for (let index = 0; index < parts.length; index += 1) {
+    if (expandField(parts[index], FIELD_RANGES[index]) == null) {
+      return { kind: "field", index, part: parts[index] }
+    }
+  }
+  return null
+}
+
+function parseCronExpression(expr: string): CronFields | null {
+  const parts = words(expr)
+  if (parts.length != 5) {
+    return null
+  }
+  const minute = expandField(parts[0], FIELD_RANGES[0])
+  const hour = expandField(parts[1], FIELD_RANGES[1])
+  const dayOfMonth = expandField(parts[2], FIELD_RANGES[2])
+  const month = expandField(parts[3], FIELD_RANGES[3])
+  const dayOfWeek = expandField(parts[4], FIELD_RANGES[4])
+  if (minute == null || hour == null || dayOfMonth == null || month == null || dayOfWeek == null) {
+    return null
+  }
+  return { minute, hour, dayOfMonth, month, dayOfWeek }
+}
+
+function cronHasCalendarDate(fields: CronFields): bool {
+  return fields.dayOfWeek.length < 7 || fields.month.some(month => fields.dayOfMonth[0] <= dates.length(2000, month))
+}
+
+function floorDiv(a: int, b: int): int {
+  const q = a / b
+  return q * b > a ? q - 1 : q
+}
+
+function utcOffsetMs(z: localtime.Zone, at: int): int {
+  return localtime.offset(z, at) * 1000
+}
+
+function repeatsEarlierWallClock(z: localtime.Zone, at: int): bool {
+  const offset = utcOffsetMs(z, at)
+  const earlier = utcOffsetMs(z, at - 3 * HOUR_MS)
+  return earlier > offset && utcOffsetMs(z, at - (earlier - offset)) == earlier
+}
+
+function fromWall(z: localtime.Zone, wall: int): int {
+  const before = utcOffsetMs(z, wall - DAY_MS)
+  const after = utcOffsetMs(z, wall + DAY_MS)
+  const first = wall - before
+  const second = wall - after
+  const firstFits = first + utcOffsetMs(z, first) == wall
+  const secondFits = second + utcOffsetMs(z, second) == wall
+  if (firstFits && secondFits) {
+    return first < second ? first : second
+  }
+  if (secondFits) {
+    return second
+  }
+  return first
+}
+
+function wallDate(z: localtime.Zone, year: int, month: int, day: int, hour: int, minute: int, second: int, milli: int): int {
+  const years = floorDiv(month, 12)
+  const start = dates.stamp(year + years, month - years * 12 + 1, 1, 0, 0)
+  return fromWall(z, start + (day - 1) * DAY_MS + hour * HOUR_MS + minute * MINUTE_MS + second * 1000 + milli)
+}
+
+function localInstant(year: int, month: int, day: int, hour: int, minute: int, second: int, milli: int): int uses files, shell {
+  return wallDate(here(), year, month, day, hour, minute, second, milli)
+}
+
+function localWall(at: int): int uses files, shell {
+  return localtime.local(here(), at)
+}
+
+let zoneName = ""
+
+door function timeZone(): string uses files, shell {
+  if (zoneName == "") {
+    zoneName = namedZone()
+  }
+  return zoneName
+}
+
+function namedZone(): string uses files, shell {
+  const given = shell.env("TZ")
+  if (given != null) {
+    const name = given.startsWith(":") ? given.slice(1) : given
+    return name == "" ? "UTC" : afterZoneinfo(name)
+  }
+  if (files.system() == "windows") {
+    return "UTC"
+  }
+  try {
+    const link = shell.run("readlink /etc/localtime", 2000)
+    const named = afterZoneinfo(link.stdout.trim())
+    return named == "" ? "UTC" : named
+  } catch (e: shell.TimedOut) {
+    return "UTC"
+  }
+}
+
+function afterZoneinfo(path: string): string {
+  const marker = "zoneinfo/"
+  const at = path.lastIndexOf(marker)
+  return at >= 0 ? path.slice(at + marker.length) : path
+}
+
+function nextLocalInstant(local: int, now: int): int uses files, shell {
+  const z = here()
+  const first = local
+  if (first >= now) {
+    return first
+  }
+  const repeated = first + utcOffsetMs(z, first) - utcOffsetMs(z, first + 3 * HOUR_MS)
+  return repeated >= now && repeatsEarlierWallClock(z, repeated) ? repeated : first
+}
+
+function forwardFrom(at: int, candidate: int): int {
+  return candidate > at ? candidate : at + HOUR_MS
+}
+
+function dayMatches(fields: CronFields, dayOfMonth: int, dayOfWeek: int): bool {
+  const domConstrained = fields.dayOfMonth.length < 31
+  const dowConstrained = fields.dayOfWeek.length < 7
+  const domOk = fields.dayOfMonth.includes(dayOfMonth)
+  const dowOk = fields.dayOfWeek.includes(dayOfWeek)
+  if (domConstrained && dowConstrained) {
+    return domOk || dowOk
+  }
+  if (domConstrained) {
+    return domOk
+  }
+  if (dowConstrained) {
+    return dowOk
+  }
+  return true
+}
+
+function wallClockMatches(fields: CronFields, wallMs: int): bool {
+  const w = dates.civil(wallMs)
+  if (w == null) {
+    return false
+  }
+  return fields.month.includes(w.month) && dayMatches(fields, w.day, dates.weekday(wallMs)) && fields.hour.includes(w.hour) && fields.minute.includes(w.minute)
+}
+
+function computeNextCronRun(fields: CronFields, from: int): int | null uses files, shell {
+  return nextRun(here(), fields, from)
+}
+
+function nextRun(z: localtime.Zone, fields: CronFields, from: int): int | null {
+  const hourFixed = fields.hour.length < 24
+  let previousOffset = utcOffsetMs(z, from)
+  let at = floorDiv(from, MINUTE_MS) * MINUTE_MS + MINUTE_MS
+  const bound = from + 8 * 366 * 24 * HOUR_MS
+  while (at <= bound) {
+    const offset = utcOffsetMs(z, at)
+    if (hourFixed && offset > previousOffset) {
+      for (let skipped = at + previousOffset; skipped < at + offset; skipped += MINUTE_MS) {
+        if (wallClockMatches(fields, skipped)) {
+          return at
+        }
+      }
+    }
+    previousOffset = offset
+    const local = dates.civil(at + offset)
+    if (local == null) {
+      return null
+    }
+    if (!fields.month.includes(local.month)) {
+      at = forwardFrom(at, wallDate(z, local.year, local.month, 1, 0, 0, 0, 0))
+      continue
+    }
+    if (!dayMatches(fields, local.day, dates.weekday(at + offset))) {
+      at = forwardFrom(at, wallDate(z, local.year, local.month - 1, local.day + 1, 0, 0, 0, 0))
+      continue
+    }
+    if (!fields.hour.includes(local.hour)) {
+      const nextHour = at + HOUR_MS - local.minute * MINUTE_MS
+      at = utcOffsetMs(z, nextHour) == offset ? nextHour : at + MINUTE_MS
+      continue
+    }
+    if (!fields.minute.includes(local.minute) || (hourFixed && repeatsEarlierWallClock(z, at))) {
+      at += MINUTE_MS
+      continue
+    }
+    return at
+  }
+  return null
+}
+
+function pad2(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function formatTime12(hour: int, minute: int): string {
+  const suffix = hour >= 12 ? "PM" : "AM"
+  const h12 = hour % 12 == 0 ? 12 : hour % 12
+  return `${h12}:${pad2(minute)} ${suffix}`
+}
+
+function unevenStepWords(cron: string): string | null {
+  const text = cron.trim()
+  const match = regex.find(UNEVEN_STEP, text, 0)
+  if (match == null) {
+    return null
+  }
+  const minuteStep = regex.group(match, text, 1)
+  const minutes = minuteStep != null
+  const step = parseIntStrict(minuteStep ?? regex.group(match, text, 2) ?? "") ?? 0
+  if (step == 0 || (minutes ? 60 : 24) % step == 0) {
+    return null
+  }
+  const fields = parseCronExpression(cron)
+  if (fields == null) {
+    return null
+  }
+  if (minutes) {
+    return fields.minute.length == 1 ? "Every hour" : `At minutes ${fields.minute.map(m => `${m}`).join(", ")} of every hour`
+  }
+  return `Every day at ${fields.hour.map(hour => formatTime12(hour, fields.minute[0])).join(", ")}`
+}
+
+function cronToHuman(cron: string): string {
+  const uneven = unevenStepWords(cron)
+  if (uneven != null) {
+    return uneven
+  }
+  const parts = words(cron)
+  if (parts.length != 5) {
+    return cron
+  }
+  const minPart = parts[0]
+  const hourPart = parts[1]
+  const domPart = parts[2]
+  const monthPart = parts[3]
+  const dowPart = parts[4]
+  if (minPart == "" || hourPart == "" || domPart == "" || monthPart == "" || dowPart == "") {
+    return cron
+  }
+  const restDaily = domPart == "*" && monthPart == "*" && dowPart == "*"
+  if (minPart == "*" && hourPart == "*" && restDaily) {
+    return "Every minute"
+  }
+  if (minPart.startsWith("*/") && hourPart == "*" && restDaily) {
+    const step = parseIntStrict(minPart.slice(2))
+    if (step != null && step > 0) {
+      return step == 1 ? "Every minute" : `Every ${step} minutes`
+    }
+  }
+  const fixedMin = parseIntStrict(minPart)
+  if (fixedMin != null && hourPart == "*" && restDaily) {
+    return fixedMin == 0 ? "Every hour" : `Every hour at :${pad2(fixedMin)}`
+  }
+  if (fixedMin != null && hourPart.startsWith("*/") && restDaily) {
+    const step = parseIntStrict(hourPart.slice(2))
+    if (step != null && step > 0) {
+      const base = step == 1 ? "Every hour" : `Every ${step} hours`
+      return fixedMin == 0 ? base : `${base} at :${pad2(fixedMin)}`
+    }
+  }
+  const fixedHour = parseIntStrict(hourPart)
+  if (fixedMin != null && fixedHour != null) {
+    const time = formatTime12(fixedHour, fixedMin)
+    if (restDaily) {
+      return `Every day at ${time}`
+    }
+    if (domPart == "*" && monthPart == "*" && dowPart != "*") {
+      if (dowPart == "1-5") {
+        return `Weekdays at ${time}`
+      }
+      const singleDow = parseIntStrict(dowPart)
+      if (singleDow != null && singleDow <= 7) {
+        return `Every ${WEEKDAY_NAMES[singleDow % 7]} at ${time}`
+      }
+    }
+    if (domPart != "*" && monthPart != "*" && dowPart == "*") {
+      const fixedDom = parseIntStrict(domPart)
+      const fixedMonth = parseIntStrict(monthPart)
+      if (fixedDom != null && fixedMonth != null && fixedMonth >= 1 && fixedMonth <= 12) {
+        return `${time} on ${fixedDom} ${MONTH_NAMES[fixedMonth - 1]}`
+      }
+    }
+  }
+  return cron
+}
