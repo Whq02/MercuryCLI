@@ -1,0 +1,475 @@
+const SYMBOLS = 24
+const PROGRAMS = 8
+const CAP = 256
+const BUDGET_MS = 20000
+
+type Position = { line: int, character: int }
+
+type Use = { file: string, line: int, character: int, caller: string }
+
+type Found = { file: string, line: int, character: int, caller: string }
+
+type Refs = { found: Found[], outside: int, gaps: string[], answered: bool }
+
+type Chunks = { reused: int, read: int, left: int, earlier: int, capped: int }
+
+type Project = { label: string, state: string }
+
+type Prep = { state: int, fault: string }
+
+type Took = { miss: string, value: string, fault: string }
+
+type Read = { value: string, complete: bool, cited: string[], withheld: bool, cut: bool, fault: string }
+
+type Reach = {
+  root: string,
+  uses: Map<string, Use>,
+  gaps: string[],
+  projects: Project[],
+  checked: int,
+  symbols: int,
+  unread: int,
+  outside: int,
+  planned: int,
+  symbolsLeft: int,
+  chunks: Chunks,
+  pass: impactEvidence.Pass
+}
+
+type Page = { shown: Use[], continuing: bool, gaps: string[], projects: string[] }
+
+function missed(kind: string): string {
+  return match (kind) {
+    "left" => prompts.IMPACT_NOT_READ_YET,
+    "earlier" => prompts.IMPACT_SHOWN_EARLIER,
+    _ => prompts.impactPastCap(CAP)
+  }
+}
+
+function gap(mut st: Reach, line: string) {
+  if (!st.gaps.includes(line)) {
+    st.gaps.push(line)
+  }
+}
+
+function truthy(v: json.Value): bool {
+  if (v == null) {
+    return false
+  }
+  if (v.kind == "bool") {
+    return v.bool
+  }
+  if (v.kind == "int") {
+    return v.int != 0
+  }
+  if (v.kind == "string") {
+    return v.string != ""
+  }
+  return true
+}
+
+function positionOf(v: json.Value): Position | null {
+  const line = wirecore.at(v, "line")
+  const character = wirecore.at(v, "character")
+  if (line == null || line.kind != "int" || character == null || character.kind != "int") {
+    return null
+  }
+  return { line: line.int, character: character.int }
+}
+
+function declarationPositions(rows: json.Value[]): Position[] {
+  let out: Position[] = []
+  function visit(row: json.Value) {
+    const kind = wirecore.at(row, "kind")
+    const kindNumber = kind != null && kind.kind == "int" ? kind.int : -1
+    let at: Position | null = null
+    if (wirecore.at(row, "range") != null) {
+      at = positionOf(wirecore.at(wirecore.at(row, "selectionRange"), "start")) ?? positionOf(wirecore.at(wirecore.at(row, "range"), "start"))
+    } else {
+      at = positionOf(wirecore.at(wirecore.at(wirecore.at(row, "location"), "range"), "start"))
+    }
+    if (at != null && kindNumber != 1 && kindNumber != 2 && kindNumber != 3) {
+      out.push(at)
+    }
+    if (row != null && row.kind == "map" && row.map.has("children") && [2, 3, 5, 10, 11, 23].includes(kindNumber)) {
+      for (const child of wirecore.list(row, "children")) {
+        visit(child)
+      }
+    }
+  }
+  for (const row of rows) {
+    visit(row)
+  }
+  return out
+}
+
+function textDocument(uri: string): string {
+  return `{"uri":${json.stringify(uri)}}`
+}
+
+function positionJson(at: Position): string {
+  return `{"line":${at.line},"character":${at.character}}`
+}
+
+function timedOut(w: lspServerManager.World): bool uses clock {
+  return clock.now() >= w.cutoff
+}
+
+function detail(w: lspServerManager.World, e: lspServerManager.LspError): string uses clock {
+  return timedOut(w) ? prompts.IMPACT_TIME_LIMIT : e.message
+}
+
+function keyNow(w: lspServerManager.World, serverName: string, inputs: impactEvidence.Inputs[]): impactEvidence.Inputs | null {
+  const i = lspServerManager.find(w, serverName)
+  const toolchain = i < 0 ? null : impactEvidence.toolchainOf(w, i)
+  return toolchain == null ? null : impactEvidence.seal(toolchain, inputs)
+}
+
+function prepare(mut w: lspServerManager.World, mut st: Reach, mut prep: Prep, file: string, name: string, serverName: string) uses files, shell, network, clock {
+  if (prep.state != 0) {
+    return
+  }
+  try {
+    opsShared.syncFileFromDisk(w, file, w.seat)
+  } catch (e: lspServerManager.LspError) {
+    prep.state = timedOut(w) ? 2 : 3
+    prep.fault = e.message
+    return
+  }
+  const i = lspServerManager.find(w, serverName)
+  if (i >= 0 && w.servers[i].rust) {
+    try {
+      lspServerInstance.waitForIndex(w, i)
+    } catch (e: lspServerManager.LspError) {
+      if (!timedOut(w)) {
+        prep.state = 3
+        prep.fault = e.message
+        return
+      }
+      gap(st, prompts.impactStillIndexing(name, serverName))
+      prep.state = 2
+      return
+    }
+  }
+  prep.state = 1
+}
+
+function collect(root: string, mut scope: workspaceScope.ReadScope, mut found: Found[], uri: string, at: Position | null, caller: string): int uses files, shell, random {
+  if (uri == "" || at == null) {
+    return 0
+  }
+  let file: string | null = uri
+  if (uri.startsWith("file://")) {
+    const path = hostPaths.fileURLToPath(uri)
+    file = path == null ? null : hostPaths.foldDriveCase(path)
+  }
+  if (file == null || !paths.isAbsolute(filesPath.style(), file) || !workspaceFiles.inside(root, file) || filesPath.controlCharacterPathRefusal(file) != null) {
+    return 1
+  }
+  if (!workspaceScope.allowed(scope, file)) {
+    return 2
+  }
+  found.push({ file, line: at.line, character: at.character, caller })
+  return 0
+}
+
+function readOutline(mut w: lspServerManager.World, file: string): Read uses files, shell, network, clock {
+  const answer = lspServerManager.sendRequest(w, file, "textDocument/documentSymbol", `{"textDocument":${textDocument(hostPaths.documentUri(file))}}`) catch (e: lspServerManager.LspError) {
+    return { value: "", complete: false, cited: [], withheld: false, cut: timedOut(w), fault: e.message }
+  }
+  const rows = answer.value
+  const listed = rows != null && rows.kind == "list"
+  return { value: json.stringify(declarationPositions(listed ? rows.list : [])), complete: listed, cited: [], withheld: false, cut: false, fault: "" }
+}
+
+function readRefs(mut w: lspServerManager.World, mut st: Reach, mut scope: workspaceScope.ReadScope, file: string, name: string, serverName: string, at: Position): Read uses files, shell, network, clock, random {
+  st.symbolsLeft -= 1
+  let found: Found[] = []
+  let notes: string[] = []
+  let complete = true
+  let reported = false
+  let withheld = false
+  let outside = 0
+  function add(uri: string, start: Position | null, caller: string) uses files, shell, random {
+    const kind = collect(st.root, scope, found, uri, start, caller)
+    if (kind > 0) {
+      outside += 1
+    }
+    if (kind == 2) {
+      withheld = true
+    }
+  }
+  const params = `"textDocument":${textDocument(hostPaths.documentUri(file))},"position":${positionJson(at)}`
+  try {
+    const answer = lspServerManager.sendRequest(w, file, "textDocument/references", `{${params},"context":{"includeDeclaration":false}}`)
+    const rows = answer.value
+    if (rows == null || rows.kind != "list") {
+      complete = false
+      notes.push(prompts.impactNoReferenceReport(name))
+    } else {
+      reported = true
+      for (const ref of rows.list) {
+        add(wirecore.text(ref, "uri"), positionOf(wirecore.at(wirecore.at(ref, "range"), "start")), "")
+      }
+    }
+  } catch (e: lspServerManager.LspError) {
+    if (timedOut(w)) {
+      return { value: "", complete: false, cited: [], withheld: false, cut: true, fault: "" }
+    }
+    complete = false
+    notes.push(prompts.impactReferencesFailed(name, detail(w, e)))
+  }
+  const i = lspServerManager.find(w, serverName)
+  if (i < 0 || !truthy(wirecore.at(w.servers[i].capabilities, "callHierarchyProvider"))) {
+    notes.push(prompts.impactNoCallers(name, serverName))
+  } else {
+    try {
+      const items = lspServerManager.sendRequest(w, file, "textDocument/prepareCallHierarchy", `{${params}}`).value
+      const listed: json.Value[] = items != null && items.kind == "list" ? items.list : []
+      for (const item of listed) {
+        const calls = lspServerManager.sendRequest(w, file, "callHierarchy/incomingCalls", `{"item":${json.stringify(item)}}`).value
+        const rows: json.Value[] = calls != null && calls.kind == "list" ? calls.list : []
+        for (const call of rows) {
+          const from = wirecore.at(call, "from")
+          const uri = wirecore.text(from, "uri")
+          if (uri == "") {
+            continue
+          }
+          for (const span of wirecore.list(call, "fromRanges")) {
+            add(uri, positionOf(wirecore.at(span, "start")), wirecore.text(from, "name"))
+          }
+        }
+      }
+    } catch (e: lspServerManager.LspError) {
+      if (timedOut(w)) {
+        return { value: "", complete: false, cited: [], withheld: false, cut: true, fault: "" }
+      }
+      complete = false
+      notes.push(prompts.impactCallersFailed(name, detail(w, e)))
+    }
+  }
+  const refs: Refs = { found, outside, gaps: notes, answered: reported }
+  return { value: json.stringify(refs), complete, cited: found.map(row => row.file), withheld, cut: false, fault: "" }
+}
+
+function take(mut w: lspServerManager.World, mut st: Reach, mut measure: impactEvidence.Measure, mut scope: workspaceScope.ReadScope, mut prep: Prep, id: string, inputs: impactEvidence.Inputs[], paged: bool, file: string, name: string, serverName: string, at: Position | null): Took uses files, shell, network, clock, random {
+  if (st.planned >= CAP) {
+    st.chunks.capped += 1
+    return { miss: "capped", value: "", fault: "" }
+  }
+  st.planned += 1
+  const opened = keyNow(w, serverName, inputs)
+  let shownBefore = false
+  if (paged && opened != null) {
+    shownBefore = impactEvidence.earlier(w.evidence, st.pass, measure, scope, id, opened)
+  }
+  if (opened != null) {
+    const reused = impactEvidence.recall(w.evidence, measure, scope, id, opened)
+    if (reused != null) {
+      st.chunks.reused += 1
+      return { miss: "", value: reused, fault: "" }
+    }
+  }
+  if (shownBefore) {
+    st.chunks.earlier += 1
+    return { miss: "earlier", value: "", fault: "" }
+  }
+  const affordable = at == null || st.symbolsLeft > 0
+  if (!timedOut(w) && affordable) {
+    prepare(w, st, prep, file, name, serverName)
+    if (prep.state == 3) {
+      return { miss: "", value: "", fault: prep.fault }
+    }
+    if (prep.state == 1) {
+      const before = keyNow(w, serverName, inputs)
+      const result = at == null ? readOutline(w, file) : readRefs(w, st, scope, file, name, serverName, at)
+      if (!result.cut && result.fault != "") {
+        return { miss: "", value: "", fault: result.fault }
+      }
+      if (!result.cut) {
+        st.chunks.read += 1
+        const after = keyNow(w, serverName, inputs)
+        if (before != null && after != null && after.digest == before.digest) {
+          const proof = impactEvidence.afterRead(measure, result.cited, [])
+          if (result.complete) {
+            const cached = !result.withheld && impactEvidence.keep(w.evidence, id, before, result.value, proof)
+            if (cached || paged) {
+              impactEvidence.record(w.evidence, st.pass, id, before, proof, cached)
+            }
+          }
+        }
+        return { miss: "", value: result.value, fault: "" }
+      }
+    }
+  }
+  st.chunks.left += 1
+  return { miss: "left", value: "", fault: "" }
+}
+
+function include(mut st: Reach, id: string, refs: Refs, source: string, declared: string[]) {
+  impactEvidence.group(st.pass, id)
+  const own = hostPaths.foldDriveCase(source)
+  st.outside += refs.outside
+  for (const row of refs.found) {
+    if (row.caller == "" && row.file == own && declared.includes(`${row.line}:${row.character}`)) {
+      continue
+    }
+    const key = `${row.file}:${row.line}:${row.character}`
+    let use = st.uses.get(key) ?? { file: row.file, line: row.line + 1, character: row.character + 1, caller: row.caller }
+    if (row.caller != "") {
+      use.caller = row.caller
+    }
+    st.uses.set(key, use)
+    impactEvidence.join(st.pass, id, key)
+  }
+}
+
+function readFile(mut w: lspServerManager.World, mut st: Reach, graph: workspaceGraph.Graph, mut measure: impactEvidence.Measure, mut scope: workspaceScope.ReadScope, file: string, name: string, position: Position | null): string uses files, shell, network, clock, random {
+  const fallback = prompts.IMPACT_NO_PROJECT_REPORT
+  if (!workspaceFiles.inside(graph.root, file) || !workspaceScope.allowed(scope, file)) {
+    gap(st, `${name}: ${prompts.IMPACT_NOT_READABLE_FILE}`)
+    return fallback
+  }
+  const server = lspServerManager.getServerForFile(w, file)
+  if (server < 0) {
+    gap(st, `${name}: ${opsPull.remedyForUnclaimedExtension(paths.extname(filesPath.style(), file), graph.root)}`)
+    return fallback
+  }
+  const serverName = w.servers[server].name
+  let prep: Prep = { state: 0, fault: "" }
+  let outline: Position[] = []
+  if (position != null) {
+    outline = [position]
+  } else {
+    const took = take(w, st, measure, scope, prep, `outline\x00${file}`, [impactEvidence.source(measure, file)], false, file, name, serverName, null)
+    if (took.fault != "") {
+      gap(st, `${name}: ${took.fault}`)
+      return fallback
+    }
+    if (took.miss != "") {
+      return missed(took.miss)
+    }
+    outline = json.parse<Position[]>(took.value) catch {
+      return fallback
+    }
+  }
+  if (outline.length == 0) {
+    gap(st, `${name}: ${prompts.IMPACT_NO_DECLARATIONS}`)
+    return fallback
+  }
+  const declared = outline.map(at => `${at.line}:${at.character}`)
+  const refsInputs = [impactEvidence.source(measure, file), impactEvidence.ecosystem(measure, file)]
+  let answered = false
+  for (const at of outline) {
+    const id = `refs\x00${graph.root}\x00${file}\x00${at.line}:${at.character}`
+    const took = take(w, st, measure, scope, prep, id, refsInputs, true, file, name, serverName, at)
+    if (took.fault != "") {
+      gap(st, `${name}: ${took.fault}`)
+      return fallback
+    }
+    if (took.miss != "") {
+      continue
+    }
+    const refs = json.parse<Refs>(took.value) catch {
+      continue
+    }
+    include(st, id, refs, file, declared)
+    for (const line of refs.gaps) {
+      gap(st, line)
+    }
+    st.symbols += 1
+    answered = answered || refs.answered
+  }
+  if (answered) {
+    st.checked += 1
+  }
+  return fallback
+}
+
+function semanticReach(mut w: lspServerManager.World, graph: workspaceGraph.Graph, investigated: string[], position: Position | null, mut scope: workspaceScope.ReadScope): Reach uses files, shell, network, clock, random {
+  w.cutoff = clock.now() + BUDGET_MS
+  let readable: string[] = []
+  for (const file of investigated) {
+    if (workspaceScope.allowed(scope, file)) {
+      readable.push(file)
+    }
+  }
+  let measure = impactEvidence.measuring(graph, readable, scope)
+  const request = `[${json.stringify(processState.getSessionId())},${w.seat == "" ? "null" : json.stringify(w.seat)},${json.stringify(graph.root)},${json.stringify(investigated)},${position == null ? "null" : positionJson(position)}]`
+  let st: Reach = { root: graph.root, uses: new Map(), gaps: [], projects: [], checked: 0, symbols: 0, unread: 0, outside: 0, planned: 0, symbolsLeft: SYMBOLS, chunks: { reused: 0, read: 0, left: 0, earlier: 0, capped: 0 }, pass: impactEvidence.passOf(w.evidence, request) }
+  lspServerManager.revalidateOpenDocuments(w)
+  for (const file of investigated) {
+    const name = workspaceFiles.relativeKey(graph.root, file)
+    const owners = workspaceGraph.owners(graph, file)
+    let consumers: int[] = []
+    for (const unit of workspaceGraph.dependants(graph, owners)) {
+      if (graph.units[unit].kind == "node" && !owners.includes(unit)) {
+        consumers.push(unit)
+      }
+    }
+    const fallback = readFile(w, st, graph, measure, scope, file, name, position)
+    for (const unit of consumers) {
+      const label = investigated.length == 1 ? graph.units[unit].name : `${graph.units[unit].name} for ${name}`
+      if (graph.units[unit].configs.length == 0) {
+        st.unread += 1
+        st.projects.push({ label, state: prompts.IMPACT_NO_TYPESCRIPT_CONFIG })
+        gap(st, prompts.IMPACT_PROGRAMS_UNREAD)
+      }
+      for (const config of graph.units[unit].configs) {
+        st.projects.push({ label: `${label} (${workspaceFiles.relativeKey(graph.root, config)})`, state: fallback })
+        st.unread += 1
+        if (fallback != prompts.IMPACT_SHOWN_EARLIER) {
+          gap(st, prompts.IMPACT_PROGRAMS_UNREAD)
+        }
+      }
+    }
+  }
+  w.cutoff = 0
+  if (st.chunks.earlier > 0) {
+    gap(st, prompts.impactEarlierChunks(st.chunks.earlier))
+  }
+  if (st.chunks.capped > 0) {
+    gap(st, prompts.impactCappedChunks(st.chunks.capped, CAP))
+  }
+  if (st.outside > 0) {
+    gap(st, prompts.impactOutsideLocations(st.outside))
+  }
+  return st
+}
+
+function useJson(use: Use): string {
+  const caller = use.caller != "" ? `,"caller":${json.stringify(use.caller)}` : ""
+  return `{"file":${json.stringify(use.file)},"line":${use.line},"character":${use.character}${caller}}`
+}
+
+function page(mut w: lspServerManager.World, mut st: Reach, limit: int): Page {
+  let rows = st.uses.values()
+  rows.sort((a, b) => a.caller != "" && b.caller == "" ? -1 : a.caller == "" && b.caller != "" ? 1 : a.file != b.file ? a.file.localeCompare(b.file) : a.line != b.line ? a.line - b.line : a.character - b.character)
+  let ordered: string[] = []
+  let texts: Map<string, string> = new Map()
+  for (const use of rows) {
+    const key = `${use.file}:${use.line - 1}:${use.character - 1}`
+    ordered.push(key)
+    texts.set(key, useJson(use))
+  }
+  const closed = impactEvidence.close(w.evidence, st.pass, ordered, texts, limit, st.chunks.left > 0)
+  const next = closed.continuing ? prompts.IMPACT_REPEAT_CONTINUES : prompts.IMPACT_REPEAT_MAY_NOT_ADVANCE
+  if (st.chunks.left > 0) {
+    gap(st, prompts.impactChunksLeft(st.chunks.left, SYMBOLS, PROGRAMS, next))
+  }
+  if (closed.previous > 0) {
+    gap(st, prompts.impactShownEarlier(closed.previous))
+  }
+  if (closed.remaining > 0) {
+    gap(st, prompts.impactMoreLocations(closed.remaining, next))
+  }
+  let shown: Use[] = []
+  for (const key of closed.shown) {
+    const use = st.uses.get(key)
+    if (use != null) {
+      shown.push(use)
+    }
+  }
+  const descriptions = st.projects.map(row => `${row.label}: ${row.state}${row.state == prompts.IMPACT_NOT_READ_YET ? `: ${next}` : ""}`)
+  return { shown, continuing: closed.continuing, gaps: st.gaps, projects: descriptions }
+}
