@@ -223,7 +223,21 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     }
     const fresh = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
     if (fresh != null && fresh.attachedAt == null && !workerIdentity.workerPidAlive(fresh)) {
-      fail NotYet { asked: "bringing a resumed session's runner back (waits for daemon/concourse-workers/revive)" }
+      let rev: revive.ConcourseReviveOutcome = { outcome: "refused", runnerId: "", pid: null, reason: "respawn-failed", detail: "" }
+      try {
+        rev = revive.reviveConcourseWorker(sessionId, by, revive.plainRevive(true))
+      } catch (e: providerUsage.NotYet) {
+        fail NotYet { asked: e.asked }
+      }
+      if (rev.outcome == "applied") {
+        seatRows.onSeatSpawned(rev.runnerId)
+        const pid = rev.pid
+        return { outcome: "applied", detail: `${action} ${rec.runnerId} \u{2014} revived${pid == null ? "" : ` (pid ${pid})`}` }
+      }
+      if (rev.outcome == "noop") {
+        return { outcome: "applied", detail: `${action} ${rec.runnerId}` }
+      }
+      return { outcome: "refused", detail: `the valve opened but the session could not be revived: ${rev.detail == "" ? rev.reason : rev.detail}` }
     }
     return { outcome: out.outcome, detail: out.outcome == "applied" ? `${action} ${rec.runnerId}` : out.reason }
   }
@@ -339,9 +353,31 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     return seated(seatVerbs.pauseSessionGate(sessionId, paused.bool))
   }
   if (action == sessionVerbs.daemonAction("archiveIdle")) {
-    fail NotYet { asked: "archiving an idle session (waits for concourse-workers/archive and the runner's retirement)" }
+    try {
+      const out = archive.archiveIdleSession(rec, by)
+      return { outcome: out.outcome, detail: out.detail }
+    } catch (e: archive.NotYet) {
+      fail NotYet { asked: e.asked }
+    }
   }
-  fail NotYet { asked: `the session's ${action} (waits for daemon/concourse-workers/revive)` }
+  if (action == sessionVerbs.daemonAction("attach")) {
+    const out = revive.attachYieldConcourseSession(sessionId, by)
+    return out.outcome == "refused" ? { outcome: "refused", detail: out.detail == "" ? out.reason : out.detail } : { outcome: out.outcome, detail: out.runnerId }
+  }
+  if (action == sessionVerbs.daemonAction("detach")) {
+    const minted = protocol.number(raw, "mintedAtMs")
+    try {
+      const out = revive.detachRespawnConcourseSession(sessionId, minted == null ? null : Math.round(minted))
+      if (out.outcome == "applied") {
+        const pid = out.pid
+        return { outcome: "applied", detail: `${out.runnerId}${pid == null ? "" : ` pid ${pid}`}` }
+      }
+      return out.outcome == "noop" ? { outcome: "noop", detail: out.reason } : { outcome: "refused", detail: out.detail == "" ? out.reason : out.detail }
+    } catch (e: providerUsage.NotYet) {
+      fail NotYet { asked: e.asked }
+    }
+  }
+  fail NotYet { asked: `the session's ${action}` }
 }
 
 function seated(reply: seatVerbs.SeatVerbReply): ControlResult {

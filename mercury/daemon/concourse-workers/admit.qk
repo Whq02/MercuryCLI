@@ -41,6 +41,7 @@ type ConcourseAdmitResult = {
   presetName?: string,
   presetNote?: string,
   gitOfferRefused?: projectBoundary.GitInitRefusal,
+  liveHop?: bool,
 }
 
 function refused(code: string, error: string): ConcourseAdmitResult {
@@ -112,11 +113,8 @@ function claimOf(r: concourseRecord.ConcourseWorkerRecordV1): concourseAdmission
 
 function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, shell, screen, network, clock, random, secrets fails NotYet {
   const resumeSessionId = req.resumeSessionId
-  if (resumeSessionId != null) {
-    if (uuid.validateUuid(resumeSessionId) == null) {
-      return refused("invalid-request", "no live session record owns this id")
-    }
-    fail NotYet { asked: "bringing a session back through admit (waits for daemon/concourse-workers/reactivate)" }
+  if (resumeSessionId != null && uuid.validateUuid(resumeSessionId) == null) {
+    return refused("invalid-request", "no live session record owns this id")
   }
   let effort = req.effort
   if (effort != null) {
@@ -126,17 +124,19 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     }
     effort = level
   }
-  const admission = workerModels.validateWorkerModelChoice(req.modelKey, "session")
+  const retained = req.modelKey == null && resumeSessionId != null ? admitModel.resumeModelChoiceOf(resumeSessionId, req.workspaceDir) : null
+  const retainedModelKey = retained?.modelKey
+  const admission = workerModels.validateWorkerModelChoice(req.modelKey ?? retainedModelKey, "session")
   const entry = admission.entry
   if (!admission.ok || entry == null) {
-    const error = `${modelRefusalWords(admission)} (got ${json.stringify(req.modelKey ?? "(unset \u{2192} registry default)")})`
+    const error = `${modelRefusalWords(admission)} (got ${json.stringify(req.modelKey ?? retainedModelKey ?? "(unset \u{2192} registry default)")}${retainedModelKey != null && req.modelKey == null ? " \u{2014} the model this session ran on; pick another from the model picker, or name one" : ""})`
     daemonLogStamp.say(`[daemon] admission refused: ${error}`)
     return refused("model-refused", error)
   }
   const modelKey = entry.modelId
   let modelSignOuts: int | null = null
   try {
-    modelSignOuts = providerUsage.choiceSignOuts(modelKey)
+    modelSignOuts = retained == null ? providerUsage.choiceSignOuts(modelKey) : providerUsage.carriedSignOuts(modelKey, retained.signOuts)
   } catch (e: providerUsage.NotYet) {
     fail NotYet { asked: e.asked }
   }
@@ -178,6 +178,20 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
       return { ok: true, note: retainedNote == "" ? null : retainedNote, runnerId: born.runnerId, sessionId: born.sessionId, workspaceId: born.workspaceId, modelId: born.modelKey, modelDisplayName: entry.displayName, effort: born.effort ?? "high", kitSource, presetName, presetNote: presetNote == "" ? null : presetNote, pid: born.pid, branchName: born.branchName }
     }
   }
+  const standing = resumeSessionId == null ? null : records.values().find(r => r.sessionId == resumeSessionId && r.endedAt == null)
+  if (standing != null) {
+    const others = liveWorkers.filter(r => r.runnerId != standing.runnerId).map(claimOf)
+    try {
+      const reactivated = reactivate.reactivateConcourseSession(standing, {
+        modelKey, modelSignOuts, modelDisplayName: entry.displayName, keyless, effort, permissionMode: req.permissionMode, permissionModeTyped: req.permissionModeTyped, runnerArgv: req.runnerArgv, bypassConsent: req.bypassConsent,
+        kit: carriedKit, preset: presetKit == null || presetName == null ? null : { name: presetName, kit: presetKit, note: presetNote == "" ? null : presetNote }, by: "operator", kind, restartReason: null, atRest: req.resumedAtRest
+      }, others)
+      const said = reactivated.note
+      return reactivated.ok && retainedNote != "" ? { ...reactivated, note: said == null ? retainedNote : `${retainedNote} \u{2014} ${said}` } : reactivated
+    } catch (e: providerUsage.NotYet) {
+      fail NotYet { asked: e.asked }
+    }
+  }
   const vacating = req.vacatingSessionId
   const resolution = concourseAdmission.resolveDefaultedAdmission(liveWorkers.filter(r => vacating == null || r.sessionId != vacating).map(claimOf), { workspaceId, isolation: req.isolation }, concourseAdmission.effectiveSeatCeiling())
   if (resolution.kind == "git-offer") {
@@ -206,7 +220,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   if (runnerId == null) {
     return refused("runtime-ceiling", `at the live-session limit \u{2014} ${capacityCheck.describeSeatReading(concourseAdmission.effectiveSeatCeiling())}`)
   }
-  const sessionId = oauthLifecycle.uuid(random.bytes(16))
+  const sessionId = resumeSessionId ?? oauthLifecycle.uuid(random.bytes(16))
   const title = req.title
   let workerCwd = workspaceId
   let worktreePath: string | null = null
@@ -226,10 +240,15 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
     worktreePath = wt.path
     worktreeBranch = wt.branchName
   }
-  const spoken = effort ?? "high"
+  const priors = records.values().filter(r => resumeSessionId != null && r.sessionId == resumeSessionId).sorted((a, b) => b.spawnedAt - a.spawnedAt)
+  const spoken = effort ?? priors.find(r => r.effort != null)?.effort ?? (resumeSessionId == null ? null : admitModel.resumeEffortOf(resumeSessionId, workspaceId)) ?? "high"
+  const argv = req.runnerArgv.length > 0 ? req.runnerArgv : priors.find(r => r.runnerArgv != null)?.runnerArgv ?? []
+  if (resumeSessionId != null && worktreePath != null) {
+    revive.migrateTranscriptHomeToLaw({ schema: 1, runnerId, sessionId, workspaceId, isolation: effectiveIsolation, modelKey, spawnedAt: 0, lastLiveAt: 0, worktreePath })
+  }
   const built = spec.buildConcourseWorkerSpec({
-    runnerId, sessionId, workspaceId, modelKey, modelSignOuts, keyless, effort: spoken, title, resume: false, cwd: workerCwd, permissionMode: req.permissionMode,
-    permissionModeTyped: req.permissionModeTyped, bypassConsent: req.bypassConsent, runnerArgv: req.runnerArgv, warm: false, kit, restartReason: null, kind
+    runnerId, sessionId, workspaceId, modelKey, modelSignOuts, keyless, effort: spoken, title, resume: resumeSessionId != null, cwd: workerCwd, permissionMode: req.permissionMode,
+    permissionModeTyped: req.permissionModeTyped, bypassConsent: req.bypassConsent, runnerArgv: argv, warm: false, kit, restartReason: null, kind
   })
   if (vacating != null) {
     const previous = records.values().find(row => row.sessionId == vacating && row.workspaceId == workspaceId)
@@ -255,7 +274,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   const seatsMax = req.seatsMax
   let rec: concourseRecord.ConcourseWorkerRecordV1 = {
     schema: 1, runnerId, sessionId, workspaceId, isolation: effectiveIsolation, modelKey, modelSignOuts, effort: spoken, spawnedAt: now, lastLiveAt: now, pid: pidFields.pid, procStart: pidFields.procStart,
-    buildTree: concourseMarks.buildTreeFields().get("buildTree"), settingsSnapshot: startupMenu.resolveEffectiveSettingsSnapshot(sessionId), workspaceKind: inspected.kind, worktreePath, branchName: worktreeBranch, title,
+    buildTree: concourseMarks.buildTreeFields().get("buildTree"), settingsSnapshot: priors.find(r => r.settingsSnapshot != null)?.settingsSnapshot ?? startupMenu.resolveEffectiveSettingsSnapshot(sessionId), workspaceKind: inspected.kind, worktreePath, branchName: worktreeBranch, title,
     birthKey, kit: sessionKit.kitStampOf(kit)
   }
   if (keyless) {
@@ -267,8 +286,8 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   if (seatsMax == 1 || seatsMax == 2) {
     rec.seatsMax = seatsMax
   }
-  if (req.runnerArgv.length > 0) {
-    rec.runnerArgv = req.runnerArgv
+  if (argv.length > 0) {
+    rec.runnerArgv = argv
   }
   if (req.bornBlank) {
     rec.bornBlankAt = now
@@ -286,6 +305,9 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     roster.kill(runnerId, "SIGTERM")
     return refused("not-ready", `no session was started: ${e.words}`)
+  }
+  if (resumeSessionId != null) {
+    sessionKit.noteRecordlessResumeKit(workspaceId, sessionId, kit, carriedKit != null ? "carried" : "derived", "daemon:admit")
   }
   daemonLogStamp.say(`[daemon] concourse worker admitted: ${runnerId} (pid ${reg.pid ?? 0}) \u{2014} ${built.model}@${built.effort}, cwd ${built.cwd}`)
   daemonRunState.markHosted()

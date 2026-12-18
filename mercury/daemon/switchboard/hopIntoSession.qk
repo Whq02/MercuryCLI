@@ -1,6 +1,8 @@
-failure NotYet { asked: string }
-
 type HopOutcome = { ok: bool, title: string, reason: string }
+
+type ResumeOptions = { title: string | null, permissionMode: string | null, model: string | null, effort: string | null, restart: bool }
+
+const TRANSCRIPT_CWD = regex.compile("\"cwd\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", "")
 
 const HELD_LIVE_PING_MS = 500
 
@@ -57,11 +59,117 @@ function heldLiveUnderDaemon(sessionId: string): bool uses files, shell, network
   return rec != null && rec.parkedAt == null && queries.sessionOwnedByLiveWorker(sessionId) != null
 }
 
-function focusResumedSession(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen, secrets fails NotYet {
+function composeHeldLine(title: string): string {
+  return `${title}: a live runner still holds this session \u{2014} re-attached to it`
+}
+
+function unquoted(quoted: string): string | null {
+  const said = json.parse(`"${quoted}"`) catch {
+    return null
+  }
+  return said != null && said.kind == "string" ? said.string : null
+}
+
+function workspaceOfTranscript(transcriptPath: string | null): string uses files, shell {
+  if (transcriptPath != null) {
+    const extent = historyParts.historyHead(transcriptPath)
+    const size = extent.before + extent.end - extent.start
+    if (size > 0) {
+      const head = historyParts.historyRange(extent, 0, Math.min(size, 8192))
+      const m = regex.find(TRANSCRIPT_CWD, head, 0)
+      const cwd = m == null ? null : unquoted(regex.group(m, head, 1) ?? "")
+      if (cwd != null) {
+        return cwd
+      }
+    }
+  }
+  return processState.getOriginalCwd()
+}
+
+function resumeAdmitFields(sessionId: string, workspaceDir: string, opts: ResumeOptions): Map<string, json.Value> {
+  const facts = bootBirthFacts.bootBirthFacts()
+  let asked = controlSocket.request("sessionAdmit")
+  asked.set("workspaceDir", { kind: "string", string: workspaceDir })
+  asked.set("resumeSessionId", { kind: "string", string: sessionId })
+  asked.set("isolation", { kind: "string", string: "shared" })
+  asked.set("by", { kind: "string", string: "operator" })
+  const model = bootBirthFacts.resumeModelOf(opts.model, opts.restart)
+  if (model != null) {
+    asked.set("model", { kind: "string", string: model })
+  }
+  const effort = bootBirthFacts.resumeEffortOf(opts.effort, opts.restart)
+  if (effort != null) {
+    asked.set("effort", { kind: "string", string: effort })
+  }
+  const permissionMode = opts.permissionMode ?? facts.permissionMode
+  if (permissionMode != null) {
+    asked.set("permissionMode", { kind: "string", string: permissionMode })
+    if (facts.permissionModeTyped && facts.permissionMode == permissionMode) {
+      asked.set("permissionModeTyped", { kind: "bool", bool: true })
+    }
+  }
+  if (facts.bypassConsent) {
+    asked.set("bypassConsent", { kind: "bool", bool: true })
+  }
+  if (facts.runnerArgv.length > 0) {
+    asked.set("runnerArgv", { kind: "list", list: facts.runnerArgv.map(token => ({ kind: "string", string: token })) })
+  }
+  const worn = bootBirthFacts.peekWornPresetKit()
+  if (worn != null) {
+    asked.set("kit", sessionKit.kitStampOf(worn.kit))
+  }
+  return asked
+}
+
+function parkedStill(sessionId: string): bool uses files, shell {
+  return concourseStore.readSessionWorkers().values().some(r => r.sessionId == sessionId && r.endedAt == null && r.parkedAt != null)
+}
+
+function admitResumedSession(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  const workspaceDir = standing?.workspaceId ?? workspaceOfTranscript(transcriptPath)
+  const title = opts.title ?? standing?.title ?? olderChats.headBriefLabel(sessionId, workspaceDir, 48, false) ?? sessionId.slice(0, 8)
+  const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
+  if (!ensured.ok) {
+    return { ok: false, title: "", reason: ensured.reason }
+  }
+  const asked = resumeAdmitFields(sessionId, workspaceDir, opts)
+  let reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 60000 })
+  const until = clock.now() + park.RETIREMENT_EXIT_WAIT_MS
+  while (reply.ok && protocol.flag(reply.fields, "liveHop") && parkedStill(sessionId) && clock.now() < until) {
+    clock.sleep(100)
+    if (queries.sessionOwnedByLiveWorker(sessionId) == null) {
+      reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 60000 })
+    }
+  }
+  if (!reply.ok) {
+    return { ok: false, title: "", reason: reply.error == "" ? "the daemon refused the resume" : reply.error }
+  }
+  const liveHop = protocol.flag(reply.fields, "liveHop")
+  if (liveHop) {
+    seatReceipts.mintImmediateReceipt(composeHeldLine(title), "info", null)
+  } else if (asked.has("kit")) {
+    bootBirthFacts.takeWornPresetKit()
+  }
+  const hop = hopIntoBoardSession(sessionId)
+  const note = protocol.text(reply.fields, "note")
+  if (hop.ok && note != "") {
+    daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content: `\u{25b2} ${note}`, level: "warning", previous: "", applied: "", atMs: clock.now() })
+  }
+  return hop
+}
+
+function focusResumedSession(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  if (uuid.validateUuid(sessionId) == null) {
+    return { ok: false, title: "", reason: "no live session record owns this id" }
+  }
   if (heldLiveUnderDaemon(sessionId)) {
     return hopIntoBoardSession(sessionId)
   }
-  fail NotYet { asked: "bringing back a session no runner holds (waits for the daemon's sessionAdmit)" }
+  focusedConnector.landingBegan()
+  const outcome = admitResumedSession(sessionId, transcriptPath, opts)
+  focusedConnector.landingEnded()
+  return outcome
 }
 
 function parkSessionById(sessionId: string): string | null uses files, shell, network, clock {

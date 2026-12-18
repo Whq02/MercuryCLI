@@ -111,7 +111,23 @@ function respawnOnModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: str
     seatFacts.publishSeatFacts(rec.runnerId)
     return { outcome: "applied", detail: receipt, respawned: true }
   }
-  fail NotYet { asked: "restarting a session's runner on another model (waits for daemon/concourse-workers/revive)" }
+  let revived: revive.ConcourseReviveOutcome = { outcome: "refused", runnerId: "", pid: null, reason: "respawn-failed", detail: "" }
+  try {
+    revived = revive.reviveConcourseWorker(rec.sessionId, `operator:${sessionVerbs.daemonAction("setModel")}`, { ...revive.plainRevive(false), clearCrash: true, modelOverride: model })
+  } catch (e: providerUsage.NotYet) {
+    fail NotYet { asked: e.asked }
+  }
+  if (revived.outcome == "noop") {
+    const pid = rec.pid
+    return { outcome: "refused", detail: `the runner's door is closed while its process (pid ${pid == null ? "?" : `${pid}`}) still stands \u{2014} retry in a moment`, respawned: false }
+  }
+  if (revived.outcome == "refused") {
+    return { outcome: "refused", detail: `${goneRunnerWords(rec, row?.outcome)} and could not restart on ${model}: ${revived.detail == "" ? revived.reason : revived.detail}`, respawned: false }
+  }
+  const receipt = `${goneRunnerWords(rec, row?.outcome)} \u{2014} restarted on ${name}`
+  daemonLogStamp.say(`[daemon] seat ${sessionVerbs.daemonAction("setModel")} respawned: ${rec.runnerId} \u{2192} ${model} (${receipt})`)
+  seatRows.onSeatSpawned(rec.runnerId)
+  return { outcome: "applied", detail: receipt, respawned: true }
 }
 
 function forwardModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: string, parked: bool, settle: bool, words: string | null, replacedDefault: string | null): seatDoor.SeatVerbOutcome uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {

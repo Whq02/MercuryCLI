@@ -1,0 +1,248 @@
+type ConcourseAttachOutcome = { outcome: "applied" | "draining" | "noop" | "refused", runnerId: string, reason: string, detail: string }
+
+type ConcourseDetachOutcome = { outcome: "applied" | "noop" | "refused", runnerId: string, pid: int | null, reason: string, detail: string }
+
+type ConcourseReviveOutcome = { outcome: "applied" | "noop" | "refused", runnerId: string, pid: int | null, reason: string, detail: string }
+
+type ReviveOptions = {
+  allowStopped: bool,
+  clearCrash: bool,
+  kitOverride: sessionKit.SessionKitV1 | null,
+  modelOverride: string | null,
+  permissionMode: string | null,
+  permissionModeTyped: bool,
+  bypassConsent: bool | null,
+  kind: sessionKind.SessionKind | null,
+  restartReason: "update" | null,
+}
+
+function plainRevive(allowStopped: bool): ReviveOptions {
+  return { allowStopped, clearCrash: false, kitOverride: null, modelOverride: null, permissionMode: null, permissionModeTyped: false, bypassConsent: null, kind: null, restartReason: null }
+}
+
+function there(path: string): bool uses files {
+  files.stat(path) catch {
+    return false
+  }
+  return true
+}
+
+function concourseTranscriptPath(rec: concourseRecord.ConcourseWorkerRecordV1): string | null uses files, shell {
+  const home = sessionStoragePortable.getProjectDir(rec.workspaceId)
+  return home == null ? null : `${home}/${rec.sessionId}.jsonl`
+}
+
+function migrateTranscriptHomeToLaw(rec: concourseRecord.ConcourseWorkerRecordV1) uses files, shell, screen {
+  const worktree = rec.worktreePath
+  if (worktree == null) {
+    return
+  }
+  const lawHome = sessionStoragePortable.getProjectDir(rec.workspaceId)
+  const legacyHome = sessionStoragePortable.getProjectDir(worktree)
+  if (lawHome == null || legacyHome == null) {
+    return
+  }
+  const lawPath = `${lawHome}/${rec.sessionId}.jsonl`
+  const legacyPath = `${legacyHome}/${rec.sessionId}.jsonl`
+  if (there(lawPath) || !there(legacyPath)) {
+    return
+  }
+  try {
+    files.mkdir(lawHome)
+    files.rename(legacyPath, lawPath)
+  } catch (e: FileError) {
+    screen.error(`[daemon] session ${rec.sessionId}: its transcript was not moved from the worktree's project folder to the workspace's, so a resume does not find its history: ${e}`)
+  }
+}
+
+function attachYieldConcourseSession(sessionId: string, by: string): ConcourseAttachOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: ConcourseAttachOutcome = { outcome: "refused", runnerId: "", reason: "unknown-session", detail: "" }
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = workers.values().find(r => r.sessionId == sessionId && r.endedAt == null)
+    if (rec == null) {
+      return workers
+    }
+    if (rec.attachedAt != null) {
+      const holder = rec.attachedBy
+      const recordedPid = concourseRecord.stampedTerminalPid(holder)
+      const callerMatches = holder == null || holder == "operator" || holder == by
+      const holderDead = recordedPid != null && !ownerWatch.isProcessAlive(recordedPid)
+      if (!callerMatches && !holderDead) {
+        out = { outcome: "refused", runnerId: "", reason: "attached-elsewhere", detail: "this session is open in another terminal \u{2014} leave it there, then \u{21b5} here" }
+        return workers
+      }
+      workers.set(rec.runnerId, { ...rec, attachedBy: by, lastAttachGrantAt: now })
+      out = { outcome: "noop", runnerId: rec.runnerId, reason: "already-attached", detail: "" }
+      return workers
+    }
+    const asked: concourseRecord.ConcourseWorkerRecordV1 = rec.attachRequestedAt == null ? { ...rec, attachRequestedAt: now, attachRequestedBy: by } : rec
+    const alive = workerIdentity.workerPidAlive(rec)
+    if (alive && concourseRecord.turnInFlightOf(rec)) {
+      workers.set(rec.runnerId, asked)
+      out = { outcome: "draining", runnerId: rec.runnerId, reason: "", detail: "" }
+      return workers
+    }
+    const killed = roster.kill(rec.runnerId, "SIGTERM")
+    if (alive && !killed) {
+      workers.set(rec.runnerId, asked)
+      out = { outcome: "refused", runnerId: "", reason: "no-kill-channel", detail: `worker ${rec.runnerId} has a live child (pid ${rec.pid ?? 0}) and no kill channel \u{2014} enter refused` }
+      return workers
+    }
+    workers.set(rec.runnerId, { ...rec, attachedAt: now, attachedBy: by, lastAttachGrantAt: now, attachRequestedAt: null, attachRequestedBy: null, crash: null, lastLiveAt: now })
+    migrateTranscriptHomeToLaw(rec)
+    out = { outcome: "applied", runnerId: rec.runnerId, reason: "", detail: "" }
+    return workers
+  })
+  return out
+}
+
+function respawnSpecOf(rec: concourseRecord.ConcourseWorkerRecordV1): headlessRun.RunnerChildSpec uses files, shell, clock, random, screen, secrets fails providerUsage.NotYet {
+  return spec.buildConcourseWorkerSpec({
+    runnerId: rec.runnerId, sessionId: rec.sessionId, workspaceId: rec.workspaceId, modelKey: rec.modelKey, modelSignOuts: providerUsage.carriedSignOuts(rec.modelKey, rec.modelSignOuts), keyless: false, effort: rec.effort,
+    title: rec.title, resume: true, cwd: rec.worktreePath ?? rec.workspaceId, permissionMode: null, permissionModeTyped: false, bypassConsent: false, runnerArgv: rec.runnerArgv ?? [], warm: false, kit: seatKit.kitOf(rec),
+    restartReason: null, kind: rec.kind
+  })
+}
+
+function detachRespawnConcourseSession(sessionId: string, mintedAtMs: int | null): ConcourseDetachOutcome uses files, shell, screen, network, clock, random, secrets fails providerUsage.NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (rec == null) {
+    return { outcome: "refused", runnerId: "", pid: null, reason: "unknown-session", detail: "" }
+  }
+  if (rec.attachedAt == null) {
+    return { outcome: "noop", runnerId: "", pid: null, reason: "not-attached", detail: "" }
+  }
+  const granted = rec.lastAttachGrantAt
+  if (mintedAtMs != null && granted != null && granted > mintedAtMs) {
+    return { outcome: "refused", runnerId: "", pid: null, reason: "superseded-by-reattach", detail: "the session was re-entered after this hand-back was queued \u{2014} nothing to do" }
+  }
+  const built = respawnSpecOf(rec)
+  let reg = rosterSpawn.registerLongLived(rec.runnerId, built)
+  if (!reg.ok && roster.has(rec.runnerId).present) {
+    roster.kill(rec.runnerId, "SIGTERM")
+    reg = rosterSpawn.registerLongLived(rec.runnerId, built)
+  }
+  const fields = concourseMarks.pidFieldsOf(reg.pid, reg.startInstant)
+  const now = clock.now()
+  if (!reg.ok) {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const w = workers.get(rec.runnerId)
+      if (w != null) {
+        workers.set(rec.runnerId, { ...w, attachedAt: null, attachedBy: null, attachRequestedAt: null, attachRequestedBy: null })
+      }
+      return workers
+    })
+    return { outcome: "refused", runnerId: "", pid: null, reason: "respawn-failed", detail: reg.error ?? "" }
+  }
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const w = workers.get(rec.runnerId)
+      if (w != null) {
+        const freed: concourseRecord.ConcourseWorkerRecordV1 = { ...w, attachedAt: null, attachedBy: null, attachRequestedAt: null, attachRequestedBy: null, pausedAt: null, pausedBy: null, lastLiveAt: now }
+        workers.set(rec.runnerId, reg.pid == null ? freed : { ...freed, pid: fields.pid, procStart: fields.procStart })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    roster.kill(rec.runnerId, "SIGTERM")
+    return { outcome: "refused", runnerId: "", pid: null, reason: "respawn-failed", detail: e.words }
+  }
+  return { outcome: "applied", runnerId: rec.runnerId, pid: reg.pid, reason: "", detail: "" }
+}
+
+function runnerRestartReasonOf(rec: concourseRecord.ConcourseWorkerRecordV1, override: "update" | null): string {
+  if (override != null) {
+    return override
+  }
+  const standing = rec.restartReason
+  if (standing != null) {
+    return standing
+  }
+  if (rec.crash != null) {
+    return "crash"
+  }
+  return concourseRecord.turnCutStanding(rec) ? "stop" : "relaunch"
+}
+
+function refusedRevive(reason: string, detail: string): ConcourseReviveOutcome {
+  return { outcome: "refused", runnerId: "", pid: null, reason, detail }
+}
+
+function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOptions): ConcourseReviveOutcome uses files, shell, screen, network, clock, random, secrets fails providerUsage.NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (rec == null) {
+    return refusedRevive("unknown-session", "")
+  }
+  if (rec.attachedAt != null) {
+    return refusedRevive("attached", "the session is with the operator")
+  }
+  if (rec.stoppedAt != null && !opts.allowStopped) {
+    return refusedRevive("stopped", "stopped \u{2014} the session was stopped on purpose; resume it to bring it back")
+  }
+  if (workerIdentity.workerPidAlive(rec) || roster.has(rec.runnerId).alive) {
+    return { outcome: "noop", runnerId: rec.runnerId, pid: null, reason: "already-live", detail: "" }
+  }
+  const now = clock.now()
+  const transcript = concourseTranscriptPath(rec)
+  if (transcript == null || !there(transcript)) {
+    const detail = "its transcript is gone \u{2014} nothing to resume it around; start a new session"
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const w = workers.get(rec.runnerId)
+      if (w != null && w.endedAt == null) {
+        workers.set(rec.runnerId, w.parkedAt == null ? concourseRecord.stampParked(w, by, detail, now) : { ...w, parkReason: detail })
+      }
+      return workers
+    })
+    return refusedRevive("transcript-lost", detail)
+  }
+  const modelOverride = opts.modelOverride
+  const reviveModel = modelOverride ?? rec.modelKey
+  const signOuts = modelOverride != null ? providerUsage.choiceSignOuts(reviveModel) : providerUsage.carriedSignOuts(reviveModel, rec.modelSignOuts)
+  const typed = opts.permissionMode != null ? opts.permissionModeTyped : rec.permissionModeTyped == true
+  const built = spec.buildConcourseWorkerSpec({
+    runnerId: rec.runnerId, sessionId: rec.sessionId, workspaceId: rec.workspaceId, modelKey: reviveModel, modelSignOuts: signOuts, keyless: false, effort: rec.effort, title: rec.title, resume: true,
+    cwd: rec.worktreePath ?? rec.workspaceId, permissionMode: opts.permissionMode ?? rec.permissionMode, permissionModeTyped: typed, bypassConsent: opts.bypassConsent ?? (rec.bypassConsent == true), runnerArgv: rec.runnerArgv ?? [],
+    warm: false, kit: opts.kitOverride ?? seatKit.kitOf(rec), restartReason: runnerRestartReasonOf(rec, opts.restartReason), kind: opts.kind ?? rec.kind ?? sessionKind.sessionKindOfAsker(by)
+  })
+  const reg = rosterSpawn.registerLongLived(rec.runnerId, built)
+  if (!reg.ok) {
+    return refusedRevive("respawn-failed", reg.error ?? "")
+  }
+  const fields = concourseMarks.pidFieldsOf(reg.pid, reg.startInstant)
+  const tree = concourseMarks.buildTreeFields().get("buildTree")
+  const posture = spec.spawnPostureOf(built)
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const w = workers.get(rec.runnerId)
+      if (w == null) {
+        return workers
+      }
+      let next = concourseRecord.clearParkedFields({ ...w, stoppedAt: null, stoppedBy: null, retired: null, turnCutAt: null, turnCutBy: null, restartReason: null })
+      if (opts.clearCrash) {
+        next = { ...next, crash: null }
+      }
+      if (modelOverride != null) {
+        next = { ...concourseRecord.stampModelChoice(next, modelOverride, signOuts), pendingModelKey: null }
+      }
+      next = { ...spec.stampSpawnPosture(next, posture), lastLiveAt: now }
+      if (reg.pid != null) {
+        next = { ...next, pid: fields.pid, procStart: fields.procStart }
+      }
+      if (tree != null) {
+        next = { ...next, buildTree: tree }
+      }
+      workers.set(rec.runnerId, next)
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    roster.kill(rec.runnerId, "SIGTERM")
+    return refusedRevive("respawn-failed", e.words)
+  }
+  return { outcome: "applied", runnerId: rec.runnerId, pid: reg.pid, reason: "", detail: "" }
+}

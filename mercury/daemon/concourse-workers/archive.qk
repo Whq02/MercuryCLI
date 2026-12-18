@@ -1,0 +1,70 @@
+failure NotYet { asked: string }
+
+type ArchiveOutcome = { outcome: "applied" | "refused", detail: string }
+
+const BUSY: ArchiveOutcome = { outcome: "refused", detail: "This chat is still active. Nothing was archived." }
+const UNAVAILABLE: ArchiveOutcome = { outcome: "refused", detail: "Mercury could not confirm that this chat is idle." }
+
+function there(path: string): bool uses files {
+  files.stat(path) catch {
+    return false
+  }
+  return true
+}
+
+function refusal(rec: concourseRecord.ConcourseWorkerRecordV1): ArchiveOutcome | null uses files, shell {
+  if (rec.endedAt != null || rec.crash?.respawning == true || rec.stopRequestedAt != null || park.parkingThisRunner(rec)) {
+    return UNAVAILABLE
+  }
+  if (rec.attachedAt != null || rec.attachRequestedAt != null || rec.parkRequestedAt != null || concourseRecord.turnInFlightOf(rec) || concourseRecord.isNewbornRecord(rec)) {
+    return BUSY
+  }
+  const activity = rec.activity
+  if (activity != null && (activity.state != "idle" || activity.subagents > 0)) {
+    return BUSY
+  }
+  const asks = seatProjections.readSessionAsks(rec.sessionId, null)
+  const facts = seatProjections.readSessionFacts(rec.sessionId, null)
+  if (asks == null ? there(seatProjections.sessionAsksPath(rec.sessionId, null)) : asks.sessionId != rec.sessionId) {
+    return UNAVAILABLE
+  }
+  if (facts == null ? there(seatProjections.sessionFactsPath(rec.sessionId, null)) : facts.sessionId != rec.sessionId) {
+    return UNAVAILABLE
+  }
+  if (asks != null && (asks.asks.length > 0 || (asks.cloudSeatAsks ?? []).length > 0)) {
+    return BUSY
+  }
+  if (facts != null && (facts.busy || facts.queue.length > 0 || (facts.work ?? []).some(row => workCounts.workRowRuns(row)))) {
+    return BUSY
+  }
+  return null
+}
+
+function archiveIdleSession(rec: concourseRecord.ConcourseWorkerRecordV1, by: string): ArchiveOutcome uses files, shell, screen, clock fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  const check = refusal(rec)
+  if (check != null) {
+    return check
+  }
+  if (rec.parkedAt == null && rec.stoppedAt == null) {
+    if (!workerIdentity.workerPidAlive(rec)) {
+      return UNAVAILABLE
+    }
+    fail NotYet { asked: "archiving a chat whose runner is live (waits for concourse-workers/park retireConcourseSession, which asks the runner to leave at rest)" }
+  }
+  const now = clock.now()
+  const stored = concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const current = workers.get(rec.runnerId)
+    if (current == null || current.sessionId != rec.sessionId || current.spawnedAt != rec.spawnedAt || refusal(current) != null) {
+      return workers
+    }
+    if (current.parkedAt != null) {
+      workers.set(rec.runnerId, { ...current, parkReason: concourseRecord.ARCHIVE_REASON })
+    } else if (current.stoppedAt != null && !workerIdentity.workerPidAlive(current)) {
+      workers.set(rec.runnerId, concourseRecord.stampParked(current, by, concourseRecord.ARCHIVE_REASON, now))
+    }
+    return workers
+  })
+  const saved = stored.get(rec.runnerId)
+  return saved != null && saved.sessionId == rec.sessionId && saved.parkedAt != null && saved.parkReason == concourseRecord.ARCHIVE_REASON ? { outcome: "applied", detail: "" } : UNAVAILABLE
+}

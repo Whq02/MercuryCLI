@@ -162,11 +162,26 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   if (!main.enroll()) {
     return 1
   }
-  if (chosen == "" && prompt == null && request.message == null) {
-    const born = bornSession.bornSession({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null })
-    if (!born.ok) {
-      screen.error(born.reason)
-      return 1
+  if (prompt == null && request.message == null) {
+    const sovereign = commandLine.on(opts, "sovereign")
+    const mode = commandLine.text(opts, "mode")
+    bootBirthFacts.setBootBirthFacts({
+      ...bootBirthFacts.bootBirthFacts(), title: title == "" ? null : title, model: named ? processState.getEngineModelOverride() : null, effort: commandLine.text(opts, "effort"), permissionMode: sovereign ? "sovereign" : mode,
+      permissionModeTyped: !sovereign && mode != null, bypassConsent: sovereign, runnerArgv: runnerArgv.runnerArgvFromBoot(debugLog.givenArgs())
+    })
+    const resumedId = chosen == "" ? null : transcriptsPaths.sessionIdOf(chosen)
+    if (resumedId != null) {
+      const back = hopIntoSession.focusResumedSession(resumedId, chosen, { title: title == "" ? null : title, permissionMode: null, model: null, effort: null, restart: false })
+      if (!back.ok) {
+        screen.error(`Failed to resume session ${resumedId}: ${back.reason}`)
+        return 1
+      }
+    } else {
+      const born = bornSession.bornSession({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null })
+      if (!born.ok) {
+        screen.error(born.reason)
+        return 1
+      }
     }
   }
   if (request.confining) {

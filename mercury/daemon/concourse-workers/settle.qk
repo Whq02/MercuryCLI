@@ -82,8 +82,6 @@ function settleConcourseWorker(runnerId: string): bool uses files, shell, clock,
   if (rec.parkedAt == null && !concourseRecord.isNewbornRecord(rec) && home != null) {
     try {
       sessionReceipts.writeSessionCloseReceipts(home, rec.sessionId, "settle", rec.agentName)
-    } catch (e: sessionReceipts.NotYet) {
-      screen.error(`[daemon] ${runnerId}: the settle close receipts of session ${rec.sessionId} were not written: not built yet \u{2014} waits for ${e.waits}`)
     } catch (e: files.NotFound | files.Denied) {
       screen.error(`[daemon] ${runnerId}: the settle close receipts of session ${rec.sessionId} were not written: ${e.path} could not be written`)
     }

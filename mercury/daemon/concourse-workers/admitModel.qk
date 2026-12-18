@@ -1,0 +1,67 @@
+type RetainedChoice = { modelKey: string, signOuts: int | null }
+
+function resumeModelChoiceOf(sessionId: string, workspaceDir: string): RetainedChoice | null uses files, shell, secrets {
+  const fromRecord = concourseStore.readSessionWorkers().values().filter(r => r.sessionId == sessionId && r.keyless != true).sorted((a, b) => b.spawnedAt - a.spawnedAt).at(0)
+  if (fromRecord != null) {
+    return { modelKey: fromRecord.modelKey, signOuts: fromRecord.modelSignOuts }
+  }
+  const home = sessionStoragePortable.getProjectDir(concourseAdmission.canonicalWorkspaceId(workspaceDir))
+  if (home == null) {
+    return null
+  }
+  let retained: RetainedChoice | null = null
+  let servedModel: string | null = null
+  transcriptReader.scanTranscriptLinesBackward(`${home}/${sessionId}.jsonl`, line => {
+    if (!line.includes("assistant") && !line.includes("output") && !line.includes("\"metaKind\":\"model\"")) {
+      return false
+    }
+    const row = json.parse(line) catch {
+      return false
+    }
+    if (row == null || row.kind != "map") {
+      return false
+    }
+    const entry: json.Value = wirecore.text(row, "recordId") != "" && row.map.has("payload") ? { kind: "map", map: entryCodec.recordToEntry(row.map) } : row
+    const chosen = retainedModel.sessionModelOfEntry(entry)
+    if (chosen != null) {
+      const counted = wirecore.at(entry, "signOuts")
+      retained = { modelKey: chosen, signOuts: counted != null && counted.kind == "int" ? counted.int : null }
+      return true
+    }
+    const served = retainedModel.servedModelOfAssistantRow(entry)
+    servedModel = served
+    return served != null
+  }, -1)
+  const ran = servedModel
+  return retained ?? (ran == null ? null : { modelKey: retainedModel.billingSafeRetainedForm(ran), signOuts: null })
+}
+
+function resumeModelKeyOf(sessionId: string, workspaceDir: string): string | null uses files, shell, secrets {
+  return resumeModelChoiceOf(sessionId, workspaceDir)?.modelKey
+}
+
+function resumeEffortOf(sessionId: string, workspaceId: string): string | null uses files, shell {
+  const home = sessionStoragePortable.getProjectDir(workspaceId)
+  if (home == null) {
+    return null
+  }
+  let saved: string | null = null
+  transcriptReader.scanTranscriptLinesBackward(`${home}/${sessionId}.jsonl`, line => {
+    if (!line.includes("effort")) {
+      return false
+    }
+    const row = json.parse(line) catch {
+      return false
+    }
+    if (row == null || row.kind != "map") {
+      return false
+    }
+    const entry: json.Value = wirecore.text(row, "recordId") != "" && row.map.has("payload") ? { kind: "map", map: entryCodec.recordToEntry(row.map) } : row
+    if (wirecore.text(entry, "type") != "assistant") {
+      return false
+    }
+    saved = effortLadder.normalizeEffortLevelString(wirecore.text(wirecore.at(entry, "effort"), "asked"))
+    return saved != null
+  }, -1)
+  return saved
+}

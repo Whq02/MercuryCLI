@@ -197,8 +197,6 @@ function stampParked(rec: ConcourseWorkerRecordV1, by: string, reason: string | 
   if (home != null) {
     try {
       sessionReceipts.writeSessionCloseReceipts(home, rec.sessionId, "park", rec.agentName)
-    } catch (e: sessionReceipts.NotYet) {
-      screen.error(`[daemon] ${rec.runnerId}: the park close receipts of session ${rec.sessionId} were not written: not built yet — waits for ${e.waits}`)
     } catch (e: files.NotFound | files.Denied) {
       screen.error(`[daemon] ${rec.runnerId}: the park close receipts of session ${rec.sessionId} were not written: ${e.path} could not be written`)
     }

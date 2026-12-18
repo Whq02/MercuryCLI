@@ -1,7 +1,5 @@
 type SessionReceiptEntry = { at: string, by: string, kind: string, summary: string, details?: json.Value }
 
-type NotYet = { waits: string }
-
 type SessionCloseSeam = "settle" | "park"
 
 type TurnCounts = { user: int, assistant: int }
@@ -159,9 +157,9 @@ function truthy(v: json.Value): bool {
   return v != null && v.kind == "bool" && v.bool
 }
 
-function entryOfLine(row: json.Value): json.Value fails NotYet {
-  if (stringOf(field(row, "recordId")) != null && field(row, "payload") != null) {
-    fail NotYet { waits: "sessions/fabric entryCodec.recordToEntry, which reads a record line of today's transcripts" }
+function entryOfLine(row: json.Value): json.Value {
+  if (row != null && row.kind == "map" && stringOf(field(row, "recordId")) != null && field(row, "payload") != null) {
+    return { kind: "map", map: entryCodec.recordToEntry(row.map) }
   }
   return row
 }
@@ -192,7 +190,7 @@ function readTranscriptWindow(path: string): string[] uses files {
   return [`${skipped}`].concat(raw.split("\n"))
 }
 
-function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCloseSeam): WalkedTranscript | null uses files fails NotYet {
+function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCloseSeam): WalkedTranscript | null uses files {
   const transcriptPath = `${home}/${sessionId}.jsonl`
   const window = readTranscriptWindow(transcriptPath) catch {
     NotFound => return null
@@ -385,7 +383,7 @@ function machineFloorSummaryOf(d: MachineFloorDetails): string {
   return parts.join(" · ")
 }
 
-function writeSessionCloseReceipts(home: string, sessionId: string, closedBy: SessionCloseSeam, agentName: string | null): int uses files, clock fails NotYet {
+function writeSessionCloseReceipts(home: string, sessionId: string, closedBy: SessionCloseSeam, agentName: string | null): int uses files, clock {
   const walked = deriveSessionFloor(home, sessionId, closedBy)
   if (walked == null || !walked.hasConversation) {
     return 0

@@ -291,7 +291,7 @@ function dispatched(raw: Map<string, json.Value>): string uses files, shell, scr
     if (runnerId != null) {
       fields.set("workerId", { kind: "string", string: runnerId })
     }
-    for (const key of ["clientMessageId", "state", "stateRevision", "runnerId", "sessionId", "replay", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "kitSource", "presetName", "presetNote"]) {
+    for (const key of ["clientMessageId", "state", "stateRevision", "runnerId", "sessionId", "replay", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "kitSource", "presetName", "presetNote", "liveHop"]) {
       const kept = all.get(key)
       if (kept != null) {
         fields.set(key, kept)
@@ -411,7 +411,7 @@ function admitted(raw: Map<string, json.Value>): string uses files, shell, scree
     }
     const value = json.parse(json.stringify(r))
     const all = value != null && value.kind == "map" ? value.map : fields
-    for (const key of ["runnerId", "sessionId", "workspaceId", "pid", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "note", "kitSource", "presetName", "presetNote"]) {
+    for (const key of ["runnerId", "sessionId", "workspaceId", "pid", "branchName", "mainHolderTitle", "modelId", "modelDisplayName", "effort", "note", "kitSource", "presetName", "presetNote", "liveHop"]) {
       const kept = all.get(key)
       if (kept != null) {
         fields.set(key, kept)
