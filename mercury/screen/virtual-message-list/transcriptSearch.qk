@@ -1,0 +1,240 @@
+type SearchQuery = { text: string, tools: string[], files: string[], failedOnly: bool, structured: bool }
+
+type Facets = { tools: string[], files: string[], failed: bool }
+
+const NON_INDEXING_TOOLS = ["ApolloReview", "Checkpoint", "Correct", "CronCreate", "CronDelete", "CronList", "EnterWorktree", "ExitWorktree", "Eval", "Journal", "ListMcpResources", "Monitor", "NotebookEdit", "Recall", "RecordConvention", "Reflect", "Retain", "Rewind", "ScheduleWakeup", "ResumeCrewmate", "Skill", "Sleep", "StructuredOutput", "TaskCreate", "TaskGet", "TaskList", "TaskStop", "TaskUpdate", "ToolSearch", "Workflow"]
+
+const INPUT_KEYS = ["command", "description", "file_path", "path", "notebook_path", "filePath", "pattern", "query", "url", "prompt", "old_string", "new_string", "content"]
+
+const RESULT_KEYS = ["stdout", "stderr", "result", "filePath", "oldString", "newString", "content"]
+
+const FILE_KEYS = ["file_path", "path", "notebook_path", "filePath"]
+
+const REMINDER_OPEN = "<system-reminder>"
+
+const REMINDER_CLOSE = "</system-reminder>"
+
+function stripSystemReminders(text: string): string {
+  let out = ""
+  let at = 0
+  while (true) {
+    const open = text.indexOf(REMINDER_OPEN, at)
+    const close = open < 0 ? -1 : text.indexOf(REMINDER_CLOSE, open)
+    if (close < 0) {
+      return out + text.slice(at)
+    }
+    out += text.slice(at, open)
+    at = close + REMINDER_CLOSE.length
+  }
+  return out
+}
+
+function strings(input: json.Value, key: string): string[] {
+  let out: string[] = []
+  for (const entry of wirecore.list(input, key)) {
+    if (entry != null && entry.kind == "string" && entry.string != "") {
+      out.push(entry.string)
+    }
+  }
+  return out
+}
+
+function inputSearchText(call: dialog.Part): string {
+  if (call.kind != "call") {
+    return ""
+  }
+  const input = toolViewsRegistry.parsed(call.text)
+  let parts: string[] = call.name == "" ? [] : [call.name]
+  for (const key of INPUT_KEYS) {
+    const value = wirecore.text(input, key)
+    if (value != "") {
+      parts.push(value)
+    }
+  }
+  return [...parts, ...strings(input, "files")].join(" ")
+}
+
+function resultSearchText(call: dialog.Part, result: dialog.Part | null): string {
+  if (result == null || result.kind != "result" || (call.kind == "call" && NON_INDEXING_TOOLS.includes(call.name))) {
+    return ""
+  }
+  const given = result.toolUseResult
+  if (given == null) {
+    return result.text
+  }
+  if (given.kind == "string") {
+    return given.string
+  }
+  let parts: string[] = []
+  for (const key of RESULT_KEYS) {
+    const value = wirecore.text(given, key)
+    if (value != "") {
+      parts.push(value)
+    }
+  }
+  const file = wirecore.at(given, "file")
+  for (const key of ["filePath", "content"]) {
+    const value = wirecore.text(file, key)
+    if (value != "") {
+      parts.push(value)
+    }
+  }
+  return [...parts, ...strings(given, "filenames")].join("\n")
+}
+
+function callSearchText(call: dialog.Part, result: dialog.Part | null): string {
+  return [inputSearchText(call), resultSearchText(call, result)].filter(part => part != "").join("\n")
+}
+
+function searchText(row: Messages.Row): string {
+  switch (row.kind) {
+    case "prompt", "queued", "reply":
+      return stripSystemReminders(row.text).toLowerCase()
+    case "call":
+      return stripSystemReminders(callSearchText(row.call, row.result)).toLowerCase()
+    case "group":
+      return stripSystemReminders(row.group.members.map(member => callSearchText(member.call, member.result)).filter(part => part != "").join("\n")).toLowerCase()
+  }
+  return ""
+}
+
+function inputFiles(call: dialog.Part): string[] {
+  if (call.kind != "call") {
+    return []
+  }
+  const input = toolViewsRegistry.parsed(call.text)
+  let files: string[] = []
+  for (const key of FILE_KEYS) {
+    const value = wirecore.text(input, key)
+    if (value != "") {
+      files.push(value)
+    }
+  }
+  return [...files, ...strings(input, "files")]
+}
+
+function facetsOf(row: Messages.Row): Facets {
+  let members: collapseReadSearch.Member[] = []
+  if (row.kind == "call") {
+    members = [{ call: row.call, result: row.result, running: row.running, started: row.started }]
+  } else if (row.kind == "group") {
+    members = row.group.members
+  }
+  let facets: Facets = { tools: [], files: [], failed: false }
+  for (const member of members) {
+    const call = member.call
+    if (call.kind == "call") {
+      facets.tools.push(call.name)
+      for (const file of inputFiles(call)) {
+        facets.files.push(file)
+      }
+    }
+    const result = member.result
+    if (result != null && result.kind == "result" && result.failed) {
+      facets.failed = true
+    }
+  }
+  return facets
+}
+
+function wordByte(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+function parseSearchQuery(raw: string): SearchQuery {
+  let tools: string[] = []
+  let files: string[] = []
+  let free: string[] = []
+  let failedOnly = false
+  let working = ""
+  let at = 0
+  while (at < raw.length) {
+    const lower = raw.slice(at, at + 6).toLowerCase()
+    const close = (lower == "tool:\"" || lower == "file:\"") && (at == 0 || !wordByte(raw.charCodeAt(at - 1))) ? raw.indexOf("\"", at + 6) : -1
+    if (close < 0) {
+      working += raw[at]
+      at += 1
+      continue
+    }
+    const value = raw.slice(at + 6, close)
+    if (value == "") {
+      free.push(raw.slice(at, close + 1))
+    } else if (lower == "tool:\"") {
+      tools.push(value.toLowerCase())
+    } else {
+      files.push(value.toLowerCase())
+    }
+    working += " "
+    at = close + 1
+  }
+  for (const piece of working.split(" ")) {
+    const token = piece.trim()
+    const lower = token.toLowerCase()
+    if (token == "") {
+      continue
+    }
+    if (lower.startsWith("tool:") || lower.startsWith("file:")) {
+      const value = token.slice(5)
+      if (value == "" || value.startsWith("\"")) {
+        free.push(token)
+      } else if (lower.startsWith("tool:")) {
+        tools.push(value.toLowerCase())
+      } else {
+        files.push(value.toLowerCase())
+      }
+      continue
+    }
+    if (lower.startsWith("failed:")) {
+      failedOnly = true
+      if (token.length > 7) {
+        free.push(token.slice(7))
+      }
+      continue
+    }
+    free.push(token)
+  }
+  const structured = tools.length > 0 || files.length > 0 || failedOnly
+  return { text: structured ? free.join(" ").toLowerCase() : raw.toLowerCase(), tools, files, failedOnly, structured }
+}
+
+function facetsSatisfy(facets: Facets, query: SearchQuery): bool {
+  if (query.failedOnly && !facets.failed) {
+    return false
+  }
+  for (const tool of query.tools) {
+    if (!facets.tools.some(name => name.toLowerCase().includes(tool))) {
+      return false
+    }
+  }
+  for (const file of query.files) {
+    if (!facets.files.some(path => path.toLowerCase().includes(file))) {
+      return false
+    }
+  }
+  return true
+}
+
+function countOccurrences(haystack: string, needle: string): int {
+  if (needle == "") {
+    return 0
+  }
+  let count = 0
+  let at = haystack.indexOf(needle)
+  while (at >= 0) {
+    count += 1
+    at = haystack.indexOf(needle, at + needle.length)
+  }
+  return count
+}
+
+function counts(rows: Messages.Row[], query: SearchQuery): int[] {
+  let out: int[] = []
+  for (const row of rows) {
+    if ((query.text == "" && !query.structured) || (query.structured && !facetsSatisfy(facetsOf(row), query))) {
+      out.push(0)
+    } else {
+      out.push(query.text == "" ? 1 : countOccurrences(searchText(row), query.text))
+    }
+  }
+  return out
+}

@@ -319,3 +319,13 @@ src/screen/concourse-model/projectActivity.ts -> mercury/screen/concourse-model/
 src/screen/concourse-model/sessionNaming.ts -> mercury/screen/concourse-model/sessionNaming.qk
 src/screen/concourse-model/workerTranscript.ts -> mercury/screen/concourse-model/workerTranscript.qk (the mirror reads the record through sessions/transcripts/transcriptReader.qk)
 src/screen/widgets/effortIndicator.ts -> mercury/screen/widgets/effortIndicator.qk
+src/screen/chat/useChatSearch.tsx -> mercury/screen/chat/useChatSearch.qk (NotYet inside: v exports to the editor, [ dump mode)
+src/screen/virtual-message-list/transcriptSearch.ts -> mercury/screen/virtual-message-list/transcriptSearch.qk
+src/screen/virtual-message-list/engine.ts -> mercury/screen/chat/useChatSearch.qk (folded)
+src/screen/virtual-message-list/search.ts -> mercury/screen/chat/useChatSearch.qk (folded)
+src/screen/virtual-message-list/handles.ts -> mercury/screen/chat/useChatSearch.qk (folded; the cursor half is Messages.steer)
+src/screen/renderer/searchHighlight.ts -> mercury/screen/renderer/searchHighlight.qk
+src/screen/renderer/matchPositions.ts -> mercury/screen/renderer/matchPositions.qk
+src/screen/renderer/bindings/use-search-highlight.ts -> mercury/screen/chat/useChatSearch.qk (folded)
+src/screen/composer/text-input/useSearchInput.ts -> mercury/screen/composer/text-input/useSearchInput.qk
+src/screen/fullscreen-layout/MercuryHome.tsx -> mercury/screen/fullscreen-layout/MercuryHome.qk

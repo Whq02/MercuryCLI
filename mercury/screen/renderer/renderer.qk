@@ -9,6 +9,11 @@ function paint(mut s: chat.Screen, now: int) uses screen {
   s.state.now = now
   critterSleep.observe(s.state.busy, now)
   oasisBg.syncPainted(useMercuryTokens.themeName())
+  if (columns != s.state.columns) {
+    let resizing = s.state
+    useChatSearch.resized(resizing)
+    s.state = resizing
+  }
   s.state.columns = columns
   s.state.rows = rows
   if (s.noted != "") {

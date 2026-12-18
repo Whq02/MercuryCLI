@@ -1,0 +1,133 @@
+type Segment = { index: int, isWordLike: bool }
+
+function wordClass(c: int): string {
+  switch (c) {
+    case 95:
+      return "extend"
+    case 58, 183, 65306:
+      return "midLetter"
+    case 39, 46, 8216, 8217, 8228, 65106, 65287, 65294:
+      return "midNumLet"
+    case 44, 59, 65040, 65044, 65104, 65108, 65292, 65307:
+      return "midNum"
+  }
+  if (c >= 48 && c <= 57) {
+    return "number"
+  }
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 192 && c != 215 && c != 247 && (c < 8192 || c > 8303) && (c < 12288 || c > 12291)) ? "letter" : "other"
+}
+
+function joined(text: string, at: int): bool {
+  const before = wordClass(text.charCodeAt(at - 1))
+  const here = wordClass(text.charCodeAt(at))
+  const twoBack = at >= 2 ? wordClass(text.charCodeAt(at - 2)) : "other"
+  const ahead = at + 1 < text.length ? wordClass(text.charCodeAt(at + 1)) : "other"
+  const word = before == "letter" || before == "number" || before == "extend"
+  if ((before == "letter" || before == "number") && (here == "letter" || here == "number")) {
+    return true
+  }
+  if (before == "letter" && (here == "midLetter" || here == "midNumLet") && ahead == "letter") {
+    return true
+  }
+  if (twoBack == "letter" && (before == "midLetter" || before == "midNumLet") && here == "letter") {
+    return true
+  }
+  if (twoBack == "number" && (before == "midNum" || before == "midNumLet") && here == "number") {
+    return true
+  }
+  if (before == "number" && (here == "midNum" || here == "midNumLet") && ahead == "number") {
+    return true
+  }
+  return (word && here == "extend") || (before == "extend" && (here == "letter" || here == "number"))
+}
+
+function wordSegments(text: string): Segment[] {
+  let out: Segment[] = []
+  let start = 0
+  let wordLike = false
+  for (let at = 0; at < text.length; at += 1) {
+    if (at > 0 && !joined(text, at)) {
+      out.push({ index: start, isWordLike: wordLike })
+      start = at
+      wordLike = false
+    }
+    const kind = wordClass(text.charCodeAt(at))
+    wordLike = wordLike || kind == "letter" || kind == "number"
+  }
+  if (text.length > 0) {
+    out.push({ index: start, isWordLike: wordLike })
+  }
+  return out
+}
+
+function wordStartBefore(text: string, at: int): int {
+  if (at <= 0) {
+    return 0
+  }
+  let start = 0
+  for (const seg of wordSegments(text)) {
+    if (seg.index >= at) {
+      break
+    }
+    if (seg.isWordLike) {
+      start = seg.index
+    }
+  }
+  return start
+}
+
+function wordStartAfter(text: string, at: int): int {
+  if (at >= text.length) {
+    return text.length
+  }
+  for (const seg of wordSegments(text)) {
+    if (seg.isWordLike && seg.index > at) {
+      return seg.index
+    }
+  }
+  return text.length
+}
+
+function sliceHeadAtGrapheme(text: string, maxUnits: int): string {
+  if (maxUnits <= 0) {
+    return ""
+  }
+  if (text.length <= maxUnits) {
+    return text
+  }
+  let at = 0
+  while (at < text.length) {
+    const next = grapheme.next(text, at)
+    if (next > maxUnits) {
+      return text.slice(0, at)
+    }
+    at = next
+  }
+  return text.slice(0, at)
+}
+
+function sliceTailAtGrapheme(text: string, maxUnits: int): string {
+  if (maxUnits <= 0) {
+    return ""
+  }
+  if (text.length <= maxUnits) {
+    return text
+  }
+  let at = text.length
+  while (at > 0) {
+    const before = grapheme.previous(text, at)
+    if (text.length - before > maxUnits) {
+      return text.slice(at)
+    }
+    at = before
+  }
+  return text.slice(at)
+}
+
+function firstGrapheme(text: string): string {
+  return text.slice(0, grapheme.next(text, 0))
+}
+
+function lastGrapheme(text: string): string {
+  return text.slice(grapheme.previous(text, text.length))
+}

@@ -80,6 +80,14 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       continue
     }
     const covered = composer.covered(s.state.composer)
+    if (!covered && s.state.messages.expanded) {
+      let looking = s.state
+      const took = useChatSearch.press(looking, heard, s.pane.width, height)
+      s.state = looking
+      if (took) {
+        continue
+      }
+    }
     if (!s.capture && !covered && !Messages.holds(s.state.messages) && ScrollKeybindingHandler.isPlainArrow(heard)) {
       let accel = s.accel
       const step = ScrollKeybindingHandler.computeWheelStep(accel, heard.name == "up" ? -1 : 1, now)
@@ -204,14 +212,6 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
         const line = s.lines[s.lines.length - 1]
         s.lines = s.lines.slice(0, s.lines.length - 1)
         s.state.composer = useComposerHistory.recallQueuedSend(s.state.composer, line)
-        continue
-      }
-    }
-    if (!covered && s.state.messages.expanded) {
-      let looking = s.state
-      const took = useChatSearch.press(looking, key)
-      s.state = looking
-      if (took) {
         continue
       }
     }
