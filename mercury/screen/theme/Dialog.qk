@@ -7,7 +7,9 @@ function Dialog(title: string, subtitle: string, children: string[], width: int,
   const inner = max(1, width - (insideModal ? 3 : 4))
   let content = [color.bold(title, ink)]
   if (subtitle != "") {
-    content.push(ThemedText.dimColor(subtitle))
+    for (const row of wrap.lines(subtitle, inner)) {
+      content.push(ThemedText.dimColor(row))
+    }
   }
   content.push("")
   for (const row of children) {
