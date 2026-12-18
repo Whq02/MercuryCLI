@@ -1,6 +1,7 @@
 function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   switch (request.view) {
     case "logins": return SignInFlow.body(geometry)
+    case "llmhost": return LlmHostDialog.body(geometry, state.now)
     case "usage": return Usage.body(request, state, geometry)
     case "diff": return DiffDialog.centerView(state, geometry)
     case "runs": return BackgroundTasksDialog.centerView(state, geometry)
@@ -20,6 +21,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed {
   switch (request.view) {
     case "logins": return SignInFlow.press(geometry, key, state.now)
+    case "llmhost": return LlmHostDialog.press(geometry, key, state.now)
     case "usage": return Usage.press(request, state, geometry, key)
     case "diff": return DiffDialog.pressed(request, state, geometry, key)
     case "runs": return BackgroundTasksDialog.pressed(request, state, key)

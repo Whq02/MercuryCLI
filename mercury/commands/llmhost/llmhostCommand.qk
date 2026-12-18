@@ -1,3 +1,24 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "commands/llmhost/LlmHostDialog" }
+function running() uses files, shell, network, clock, random, screen, secrets {
+  const result = hostRoad.runHostedModel(LlmHostDialog.ask, LlmHostDialog.emit) catch (e) {
+    LlmHostDialog.finished({ ok: false, words: `${e}` })
+    chat.repaint(clock.now())
+    return
+  }
+  LlmHostDialog.finished(result)
+  chat.repaint(clock.now())
+}
+
+function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  LlmHostDialog.begin()
+  if (!chat.popup({ ...settingsPopup.request("llmhost", llmhostWords.word("opening"), llmhostWords.word("hint"), 1000, 33), bodyOwnsEscape: true })) {
+    chatting.status = 1
+    chat.note(processSlashCommand.unavailableCommandLine(command))
+    return "done"
+  }
+  started()
+  return "done"
+}
+
+door function started(): int uses files, shell, network, clock, random, screen, secrets {
+  return jobs.kept(spawn running())
 }
