@@ -178,7 +178,10 @@ function runOp(input: ServiceTool.Input, sessionId: string, owner: string): Serv
   }
 }
 
-function invalidInput(input: ServiceTool.Input): string {
+function validateInput(given: json.Value, _use: tool.Use): string {
+  const input = json.parse<ServiceTool.Input>(json.stringify(given)) catch {
+    return prompts.FIELDS
+  }
   if (input.op != "list" && (input.name ?? "") == "") {
     return `${input.op} requires name`
   }
@@ -194,10 +197,6 @@ function invalidInput(input: ServiceTool.Input): string {
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
   const input = json.parse<ServiceTool.Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
-  }
-  const invalid = invalidInput(input)
-  if (invalid != "") {
-    return dialog.result(use.id, prompts.toolUseError(invalid), true)
   }
   const startedAt = clock.now()
   let output: ServiceTool.Output = { op: input.op, result: "", state: "", name: "" }

@@ -47,6 +47,8 @@ function answerOf(input: jevEvalSchema.Input, seat: string, cwd: string): JevEva
       outcome = jevClient.failed({ kind: "provider-down", detail: `no answer \u{2014} ${e.command}` })
     } catch (e: secrets.Denied | secrets.Exposed) {
       outcome = jevClient.failed({ kind: "provider-down", detail: "no answer \u{2014} the key could not be read" })
+    } catch (e: Fault) {
+      outcome = jevClient.failed({ kind: "provider-down", detail: `no answer \u{2014} ${e.what}` })
     }
     const response = outcome.response
     rows[flown[i]].outcome = outcome.ok && response != null ? { kind: "answered", response, requestId: outcome.requestId, chargeUsd: 0.0, failure: null, status: null } : { kind: "failed", response: null, requestId: null, chargeUsd: 0.0, failure: outcome.failure, status: null }
@@ -124,12 +126,13 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   return { behavior: "allow", message: "", updatedInput: given }
 }
 
+function validateInput(given: json.Value, _use: tool.Use): string {
+  const issues = jevEvalSchema.inputIssues(jevEvalSchema.inputOf(given))
+  return issues.length > 0 ? toolErrors.issues(namesJevEval.JEV_EVAL_TOOL_NAME, issues) : ""
+}
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = jevEvalSchema.inputOf(given)
-  const issues = jevEvalSchema.inputIssues(input)
-  if (issues.length > 0) {
-    fail tools.Refused { why: toolErrors.issues(namesJevEval.JEV_EVAL_TOOL_NAME, issues) }
-  }
   const output = answerOf(input, use.seat, filesCwd.getCwd(use.seat)) catch (e: secrets.Denied | secrets.Exposed) {
     const settings = jevSetting.readJevSettings()
     return tool.answer(use, jevEvalResult.unavailableText(jevStatus.jevSharedStatus(settings, { present: false, source: "" }), false))
