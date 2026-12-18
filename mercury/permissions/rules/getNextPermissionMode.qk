@@ -4,7 +4,7 @@ function getNextPermissionMode(mode: permissionMode.PermissionMode, sovereignAva
       return sovereignAvailable ? "sovereign" : "default"
     case "sovereign":
       return "default"
-    case "default", "dontAsk", "implement", "apollo":
+    case "default", "dontAsk":
       return "flow"
   }
 }

@@ -1,19 +1,5 @@
 function modeInk(mode: permissionMode.PermissionMode): int {
-  const theme = useMercuryTokens.theme()
-  switch (permissionMode.getModeColor(mode)) {
-    case "text":
-      return theme.text
-    case "permission":
-      return theme.permission
-    case "autoAccept":
-      return theme.autoAccept
-    case "error":
-      return theme.error
-    case "warning":
-      return theme.warning
-    case "success":
-      return theme.success
-  }
+  return permissionMode.modeColorOf(mode, useMercuryTokens.theme())
 }
 
 function contentWidth(columns: int): int {
