@@ -260,7 +260,8 @@ function ownedLiveChild(cwd: string, name: string, pid: int): bool {
 function reconcileLoadedRecord(cwd: string, record: serviceContracts.ServiceRecord): serviceContracts.ServiceRecord uses files, shell, clock, random {
   const live = record.state == "starting" || record.state == "ready" || record.state == "running" || record.state == "stopping"
   if (live && !processAlive(record.pid, record.startToken)) {
-    const reconciled: serviceContracts.ServiceRecord = { ...record, state: record.explicitStop ? "stopped" : "failed", pid: null, startToken: null, stoppedAt: record.stoppedAt ?? clock.now(), updatedAt: clock.now() }
+    const code = hostedExit(cwd, record)
+    const reconciled: serviceContracts.ServiceRecord = { ...record, state: record.explicitStop || code == 0 ? "stopped" : "failed", pid: null, startToken: null, stoppedAt: record.stoppedAt ?? clock.now(), lastExitCode: code ?? record.lastExitCode, updatedAt: clock.now() }
     writeRecord(cwd, reconciled)
     return reconciled
   }
@@ -565,7 +566,26 @@ function validateSpec(spec: serviceContracts.ServiceSpec): string {
   return ""
 }
 
-function frameOf(spec: serviceContracts.ServiceSpec, logFile: string): string {
+function inputPath(cwd: string, name: string): string uses files, shell {
+  return `${servicesDir(cwd)}/${name}.input`
+}
+
+function exitPath(cwd: string, name: string): string uses files, shell {
+  return `${servicesDir(cwd)}/${name}.exit`
+}
+
+function hostedExit(cwd: string, record: serviceContracts.ServiceRecord): int | null uses files, shell {
+  if (record.spec.pty != true || record.spec.lifecycle != "project") {
+    return null
+  }
+  try {
+    return parseInt(files.read(exitPath(cwd, record.spec.name)).trim())
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function frameOf(spec: serviceContracts.ServiceSpec, logFile: string, inputFile: string): string uses shell {
   let lines = [`cd ${shellQuote.quoteOne(spec.cwd)} || exit 126`]
   const env = spec.env
   if (env != null) {
@@ -574,7 +594,11 @@ function frameOf(spec: serviceContracts.ServiceSpec, logFile: string): string {
     }
   }
   lines.push(`command -v ${shellQuote.quoteOne(spec.command)} >/dev/null 2>&1 || exit 127`)
-  lines.push(`exec ${shellQuote.quote([spec.command, ...spec.args])}${spec.pty == true ? "" : ` >>${shellQuote.quoteOne(logFile)} 2>&1`}`)
+  if (inputFile != "") {
+    lines.push(`exec ${ptyHost.hostCommand(spec, logFile, inputFile, `${paths.dirname("posix", inputFile)}/${spec.name}.exit`)} >>${shellQuote.quoteOne(logFile)} 2>&1`)
+  } else {
+    lines.push(`exec ${shellQuote.quote([spec.command, ...spec.args])}${spec.pty == true ? "" : ` >>${shellQuote.quoteOne(logFile)} 2>&1`}`)
+  }
   return lines.join("\n")
 }
 
@@ -683,20 +707,26 @@ function startService(spec: serviceContracts.ServiceSpec, sessionId: string, own
   } catch (e: files.NotFound | files.Denied) {
     return { record: null, error: `cannot open log file ${logFile}: EACCES: permission denied, open '${logFile}'` }
   }
-  if (spec.pty == true && spec.lifecycle == "project") {
-    return { record: null, error: prompts.notBuiltYet("a pseudo-terminal that outlives the session (a detached one in the shell door); start it with lifecycle session, or without pty") }
-  }
   const key = childKey(project, spec.name)
   let pid = 0
   if (spec.lifecycle == "project") {
     try {
-      pid = shell.detach(frameOf(spec, logFile))
-    } catch (e: shell.NotStarted) {
+      let inputFile = ""
+      if (spec.pty == true) {
+        inputFile = inputPath(project, spec.name)
+        files.write(inputFile, "")
+        try {
+          files.remove(exitPath(project, spec.name))
+        } catch (e: files.NotFound | files.Denied) {
+        }
+      }
+      pid = shell.detach(frameOf(spec, logFile, inputFile))
+    } catch (e: shell.NotStarted | files.NotFound | files.Denied) {
       return { record: null, error: "spawn produced no pid" }
     }
   } else {
     enrol(key, sessionId, owner ?? "", false)
-    launch(key, frameOf(spec, logFile), spec.pty == true ? logFile : "")
+    launch(key, frameOf(spec, logFile, ""), spec.pty == true ? logFile : "")
     while (pid == 0) {
       const c = child(key)
       if (c == null || c.failed) {
@@ -941,9 +971,18 @@ function sendInput(cwd: string, name: string, text: string, sessionId: string, m
     return { ok: false, pty: false, error: `service '${name}' is ${record.state} — nothing to write to` }
   }
   const pty = record.spec.pty == true
+  const ownerSession = record.ownerSessionId
+  const elsewhere = ownerSession != null && ownerSession != "" && ownerSession != sessionId
+  if (pty && record.spec.lifecycle == "project" && !elsewhere) {
+    try {
+      files.append(inputPath(cwd, name), ptyHost.encodePtyFrame(mode == "eof" ? { t: "eof" } : { t: mode, text }))
+    } catch (e: files.NotFound | files.Denied) {
+      return { ok: false, pty: false, error: `service '${name}' has no writable stdin in this session` }
+    }
+    return { ok: true, pty, error: "" }
+  }
   if (!queue(childKey(cwd, name), { mode, text })) {
-    const ownerSession = record.ownerSessionId
-    return { ok: false, pty: false, error: ownerSession != null && ownerSession != "" && ownerSession != sessionId ? `service '${name}' was spawned by another session (${ownerSession}) — its stdin lives there` : `service '${name}' has no writable stdin in this session` }
+    return { ok: false, pty: false, error: elsewhere ? `service '${name}' was spawned by another session (${ownerSession}) — its stdin lives there` : `service '${name}' has no writable stdin in this session` }
   }
   return { ok: true, pty, error: "" }
 }
