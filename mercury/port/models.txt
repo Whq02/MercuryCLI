@@ -212,3 +212,4 @@ src/models/roads/melious/meliousCallModel.ts -> mercury/models/roads/melious/mel
 src/models/roads/melious/meliousAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/xai/xaiCallModel.ts -> mercury/models/roads/xai/xaiCallModel.qk
 src/models/roads/xai/xaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/facts/seatSlots.ts -> mercury/models/facts/seatSlots.qk

@@ -1,0 +1,149 @@
+const AUTO_CLEAR_CONTEXT_PCT = 85
+
+const DEFAULT_IDLE_WINDOW_MS = 15000
+
+function idleWindowMs(): int uses shell {
+  const n = int(flagRegistry.flagEnv("MERCURY_WORKER_IDLE_MS") ?? "", 10)
+  return n != null && n > 0 ? n : DEFAULT_IDLE_WINDOW_MS
+}
+
+function seatIsIdleAt(ll: rosterTypes.LongLivedSeat, now: int, idleMs: int, maxTurnMs: int): bool {
+  return !longLivedRespawn.decideWorkerBusy(ll.turnActive, ll.turnStartedAt, now, ll.lastDeliveredAt, idleMs, maxTurnMs).busy
+}
+
+function seatIsIdle(ll: rosterTypes.LongLivedSeat): bool uses shell, clock {
+  return seatIsIdleAt(ll, clock.now(), idleWindowMs(), longLivedRespawn.getMaxTurnMs(flagRegistry.flagEnv("MERCURY_WORKER_MAX_TURN_MS")))
+}
+
+function shortIsIdle(short: string): bool uses shell, clock {
+  const ll = roster.seatOf(short)
+  return ll != null && seatIsIdle(ll)
+}
+
+function isWorkerBusy(short: string): bool uses shell, clock {
+  const ll = roster.seatOf(short)
+  return ll != null && !seatIsIdle(ll)
+}
+
+function autoClearIfContextFull(short: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const ll = roster.seatOf(short)
+  if (ll == null || !roster.beginClear(short, AUTO_CLEAR_CONTEXT_PCT, seatIsIdle(ll))) {
+    return false
+  }
+  debugLog.logForDebugging(`[daemon] auto-clear: ${short} ctx ${ll.contextPct ?? 0}% >= ${AUTO_CLEAR_CONTEXT_PCT}% + idle — respawning (fresh transcript)`, "debug")
+  reconfigureLongLived(short, null, null)
+  return true
+}
+
+function respawnForReconfigure(short: string) uses files, shell, screen, network, clock, random, secrets {
+  const plan = roster.retargetPlan(short, true)
+  if (plan.kind == "spawn") {
+    rosterSpawn.spawnLongLived(short)
+    return
+  }
+  if (plan.kind == "end") {
+    rosterEnd.endChild(short, plan.child, plan.pid, true, plan.turnActive, plan.waiting, "TERM")
+  }
+}
+
+function reconfigureLongLived(short: string, model: string | null, effort: string | null): rosterTypes.Reconfigured uses files, shell, screen, network, clock, random, secrets {
+  const ll = roster.seatOf(short)
+  if (ll == null) {
+    return { ok: false, respawned: false, pending: false, error: "unknown long-lived worker" }
+  }
+  let notes: string[] = []
+  const prevModel = ll.spec.model
+  const prevEffort = ll.spec.effort
+  let next = ll.spec
+  if (model != null && model != "") {
+    next.model = model
+  }
+  if (effort != null && effort != "") {
+    const v = seatSlots.validateSeatEffort(effort, prevEffort)
+    next.effort = v.effort
+    const said = v.note
+    if (said != null) {
+      notes.push(said)
+    }
+  }
+  roster.putSpec(short, next, ll.running)
+  const note = notes.length > 0 ? notes.join(" · ") : null
+  if (note != null && next.model == prevModel && next.effort == prevEffort) {
+    debugLog.logForDebugging(`[daemon] reconfigure(${short}) refused: ${note}`, "debug")
+    return { ok: true, respawned: false, pending: false, note }
+  }
+  const updated = roster.seatOf(short)
+  if (updated != null && seatIsIdle(updated)) {
+    respawnForReconfigure(short)
+    return { ok: true, respawned: true, pending: false, note }
+  }
+  roster.retargetPlan(short, false)
+  debugLog.logForDebugging(`[daemon] reconfigure(${short}) queued — worker busy, will apply when idle`, "debug")
+  return { ok: true, respawned: false, pending: true, note }
+}
+
+function patchSeatModel(short: string, model: string, signOuts: int | null): bool {
+  const ll = roster.seatOf(short)
+  if (ll == null) {
+    return false
+  }
+  let spec = ll.spec
+  spec.model = model
+  spec.modelSignOuts = signOuts
+  const running = ll.running
+  roster.putSpec(short, spec, running == null ? null : { model, effort: running.effort })
+  return true
+}
+
+function patchSeatEffort(short: string, effort: string): bool {
+  const ll = roster.seatOf(short)
+  if (ll == null) {
+    return false
+  }
+  let spec = ll.spec
+  spec.effort = effort
+  const running = ll.running
+  roster.putSpec(short, spec, running == null ? null : { model: running.model, effort })
+  return true
+}
+
+function patchSeatClaim(short: string, patch: rosterTypes.SeatClaimPatch): headlessRun.RunnerChildSpec | null uses files, shell, screen, network, clock, random, secrets {
+  const ll = roster.seatOf(short)
+  if (ll == null) {
+    return null
+  }
+  let spec = ll.spec
+  spec.unclaimed = false
+  spec.model = patch.model
+  spec.modelSignOuts = patch.modelSignOuts
+  spec.effort = patch.effort
+  spec.respawnExtraArgv = patch.respawnExtraArgv
+  spec.permissionMode = patch.permissionMode
+  spec.permissionModeTyped = patch.permissionModeTyped
+  const generation = roster.noteClaim(short, spec, patch.sessionId, { model: patch.model, effort: patch.effort }, clock.now())
+  if (generation >= 0) {
+    rosterSpawn.watchLoaded(short, generation)
+  }
+  return spec
+}
+
+function applyQueuedRetargetIfIdle(short: string) uses files, shell, screen, network, clock, random, secrets {
+  if (roster.takeQueuedRetarget(short, shortIsIdle(short))) {
+    debugLog.logForDebugging(`[daemon] reconfigure(${short}) applying queued retarget — worker now idle`, "debug")
+    respawnForReconfigure(short)
+  }
+}
+
+function noteWorkerIdle(short: string) uses files, shell, screen, network, clock, random, secrets {
+  applyQueuedRetargetIfIdle(short)
+  const onIdle = roster.rosterOptions().onIdle
+  if (onIdle != null) {
+    onIdle(short)
+  }
+}
+
+function onDispatchTick(short: string, delivered: int) uses files, shell, screen, network, clock, random, secrets {
+  if (roster.noteDispatchTick(short, delivered, clock.now())) {
+    applyQueuedRetargetIfIdle(short)
+  }
+}

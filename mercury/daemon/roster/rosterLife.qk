@@ -1,0 +1,100 @@
+function keepChildStderr(short: string, generation: int, text: string) uses screen {
+  screen.error(text.endsWith("\n") ? text.slice(0, text.length - 1) : text)
+  roster.noteStderr(short, generation, text)
+}
+
+function completeIntentionalStop(short: string) uses files, shell, clock, screen {
+  if (!rosterSpawn.concourse(short)) {
+    return
+  }
+  try {
+    stop.completeRequestedStop(short)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    screen.error(`[daemon] ${short}: the stop was not stamped on its session record, which still reads stopping: ${e.words}`)
+  }
+  roster.stopSettled(short)
+}
+
+function tellCrashed(short: string) uses files, shell, screen, network, clock, random, secrets {
+  const crashed = roster.rosterOptions().onChildCrashed
+  if (crashed != null) {
+    crashed(short)
+  }
+}
+
+function stampCrash(short: string, reason: string, respawning: bool) uses files, shell, clock, screen {
+  if (rosterSpawn.concourse(short)) {
+    concourseMarks.markConcourseWorkerCrash(short, reason, respawning)
+  }
+}
+
+function crashWords(code: int | null, signal: string | null, keptText: string, respawning: bool): string {
+  const exitWords = `exit ${code == null ? "none" : `${code}`}${signal != null ? ` · signal ${signal}` : ""}`
+  return `crashed mid-run (${exitWords})${keptText != "" ? ` — ${keptText}` : ""}${respawning ? " · resumed — the interrupted ask needs a re-send" : ""}`
+}
+
+function degrade(short: string, reason: string) uses files, shell, screen, network, clock, random, secrets {
+  stampCrash(short, `crashed — respawns exhausted (${reason})`, false)
+  rosterSpawn.log(`[daemon] ${glyphs.GLYPH.warn} DEGRADED — ${short}: ${reason}`)
+  tellCrashed(short)
+  const degraded = roster.rosterOptions().onDegraded
+  if (degraded != null) {
+    degraded(`${short}: ${reason}`, short)
+  }
+}
+
+function handleExit(short: string, generation: int, exitCode: int) uses files, shell, screen, network, clock, random, secrets {
+  const h = roster.handleOf(short)
+  const signal = h == null || h.child < 0 ? null : shell.signal(h.child)
+  const code: int | null = signal == null ? exitCode : null
+  const plan = roster.settleExit(short, generation, exitCode, clock.now())
+  if (plan.kind == "none") {
+    return
+  }
+  runnerConnection.close(short, "the runner exited")
+  if (plan.kind == "stopped") {
+    completeIntentionalStop(short)
+    return
+  }
+  if (plan.turnWasActive && rosterSpawn.concourse(short)) {
+    concourseMarks.markConcourseWorkerTurnSettled(short)
+  }
+  const signalWords = signal == null ? "null" : `SIG${signal}`
+  const codeWords = code == null ? "null" : `${code}`
+  if (plan.kind == "respawn" && plan.reconfigure) {
+    const ll = roster.seatOf(short)
+    rosterSpawn.log(`[daemon] long-lived ${short} reconfiguring → immediate respawn (${ll == null ? "" : ll.spec.model}@${ll == null ? "" : ll.spec.effort}, no ceiling increment)`)
+    respawnLater(short, plan.token, 0)
+    return
+  }
+  const action = plan.kind == "respawn" ? "respawn" : "degrade"
+  const crashed = `[daemon] long-lived ${short} crashed (code=${codeWords} sig=${signalWords}); ${action} (${plan.respawns}/${plan.maxRespawns})`
+  rosterSpawn.log(crashed)
+  screen.error(`${crashed}${plan.keptText != "" ? ` — ${plan.keptText}` : ""}`)
+  if (plan.kind == "degraded") {
+    degrade(short, plan.reason)
+    return
+  }
+  if (plan.kind == "respawn") {
+    stampCrash(short, crashWords(code, signal == null ? null : `SIG${signal}`, plan.keptText, true), true)
+    tellCrashed(short)
+    respawnLater(short, plan.token, plan.delayMs)
+  }
+}
+
+door function respawnLater(short: string, token: int, delayMs: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn respawnWhenDue(short, token, delayMs))
+}
+
+function respawnWhenDue(short: string, token: int, delayMs: int): int uses files, shell, screen, network, clock, random, secrets {
+  if (delayMs > 0) {
+    clock.sleep(delayMs)
+  }
+  if (!roster.respawnStillDue(short, token)) {
+    return 0
+  }
+  if (rosterSpawn.spawnLongLived(short) == null && roster.failedRespawnDegrades(short, "spawn failed (no pid)")) {
+    degrade(short, "spawn failed (no pid)")
+  }
+  return 0
+}

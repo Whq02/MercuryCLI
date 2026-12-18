@@ -1,0 +1,1025 @@
+type SpawnTicket = { spec: headlessRun.RunnerChildSpec, generation: int }
+
+type RowFacts = { contextPct: int | null, waiting: int | null, opened: bool, outcome: bool, errorText: string | null }
+
+type RowEdge = { settled: bool, concourse: bool }
+
+type ExitPlan =
+  | { kind: "none" }
+  | { kind: "stopped" }
+  | { kind: "respawn", delayMs: int, token: int, keptText: string, respawns: int, maxRespawns: int, reconfigure: bool, turnWasActive: bool }
+  | { kind: "degraded", reason: string, keptText: string, respawns: int, maxRespawns: int, turnWasActive: bool }
+
+type KillPlan =
+  | { kind: "absent" }
+  | { kind: "dropped" }
+  | { kind: "settled" }
+  | { kind: "end", child: int, pid: int, longLived: bool, turnActive: bool, waiting: int }
+
+type ReplyOpen =
+  | { kind: "no", reason: string }
+  | { kind: "ok", generation: int, edgesBefore: int, opensTurn: bool }
+
+type Retarget =
+  | { kind: "none" }
+  | { kind: "spawn" }
+  | { kind: "end", child: int, pid: int, turnActive: bool, waiting: int }
+
+const DELIVERED_ID_CAP = 500
+
+const SPACES = regex.compile("\\s+", "")
+
+const ROLE_HEAD = regex.compile("^MERCURY_", "")
+
+let handles: Map<string, rosterTypes.WorkerHandle> = new Map()
+let degradedSeats: Map<string, string> = new Map()
+let options: rosterTypes.RosterOptions = { dir: "", maxInflight: 0, onDegraded: null, onIdle: null, onRow: null, onApplied: null, onChildRelaunched: null, onChildReady: null, onChildCrashed: null, onAsk: null, onScheduleEdit: null, onCloudSeatAsk: null }
+let inFlight = 0
+let asked: Map<string, int> = new Map()
+let respawnTokens = 0
+
+door function configure(opts: rosterTypes.RosterOptions) {
+  options = opts
+  handles = new Map()
+  degradedSeats = new Map()
+  inFlight = 0
+  asked = new Map()
+}
+
+door function rosterOptions(): rosterTypes.RosterOptions {
+  return options
+}
+
+door function getRespawnState(): rosterTypes.RespawnState {
+  let parts: string[] = []
+  for (const [seat, why] of degradedSeats) {
+    parts.push(`${seat}: ${why}`)
+  }
+  return { degraded: degradedSeats.size > 0, reason: parts.join("; ") }
+}
+
+door function liveCount(): int {
+  let n = 0
+  for (const h of handles.values()) {
+    if (h.entry.outcome == null) {
+      n += 1
+    }
+  }
+  return n
+}
+
+door function totalCount(): int {
+  return handles.size
+}
+
+door function liveWorkerFacts(): rosterTypes.LiveWorkerFact[] {
+  let facts: rosterTypes.LiveWorkerFact[] = []
+  for (const h of handles.values()) {
+    if (h.entry.outcome != null || h.entry.state == "retiring") {
+      continue
+    }
+    const ll = h.longLived
+    let fact: rosterTypes.LiveWorkerFact = { short: h.entry.short, kind: "one-shot", purpose: `${h.entry.source} run: ${regex.replace(SPACES, h.entry.prompt, " ").slice(0, 48)}` }
+    if (ll != null) {
+      fact = { short: h.entry.short, kind: "long-lived", purpose: `${regex.replace(ROLE_HEAD, ll.spec.role, "").toLowerCase()} seat` }
+    }
+    const pid = h.entry.pid
+    if (pid != null) {
+      fact.pid = pid
+    }
+    facts.push(fact)
+  }
+  return facts
+}
+
+function childLive(h: rosterTypes.WorkerHandle): bool {
+  return h.child >= 0 && !h.childExited
+}
+
+door function runnerOf(pid: int): string | null {
+  for (const h of handles.values()) {
+    if (h.entry.pid == pid && childLive(h)) {
+      return h.entry.short
+    }
+  }
+  return null
+}
+
+function claimedOf(h: rosterTypes.WorkerHandle | null): string | null {
+  if (h == null) {
+    return null
+  }
+  const ll = h.longLived
+  if (ll == null) {
+    return null
+  }
+  const claimed = ll.claimedSession
+  if (claimed != null) {
+    return claimed
+  }
+  const pin = ll.spec.sessionPin
+  return pin == null ? null : pin.sessionId
+}
+
+door function sessionOfRunner(short: string): string | null {
+  return claimedOf(handles.get(short))
+}
+
+door function holdsSession(id: string): bool {
+  for (const h of handles.values()) {
+    if (h.entry.outcome != null || h.entry.state == "retiring" || !childLive(h)) {
+      continue
+    }
+    if (claimedOf(h) == id) {
+      return true
+    }
+  }
+  return false
+}
+
+door function handlesNow(): rosterTypes.WorkerHandle[] {
+  return handles.values()
+}
+
+door function handleOf(short: string): rosterTypes.WorkerHandle | null {
+  return handles.get(short)
+}
+
+door function has(short: string): rosterTypes.RosterPresence {
+  const h = handles.get(short)
+  if (h == null) {
+    return { alive: false, present: false, ready: false }
+  }
+  return { alive: h.entry.outcome == null, present: true, ready: h.entry.state == "running" }
+}
+
+function wireEntry(h: rosterTypes.WorkerHandle, now: int, idleMs: int, maxTurnMs: int): rosterTypes.WireRosterEntry {
+  const entry = h.entry
+  let e: rosterTypes.WireRosterEntry = { short: entry.short, sessionId: entry.sessionId, prompt: entry.prompt, source: entry.source, state: entry.state, pid: entry.pid, startedAt: entry.startedAt, cliVersion: entry.cliVersion, outcome: entry.outcome, via: entry.via, cwd: entry.cwd, worktree: entry.worktree }
+  const ll = h.longLived
+  if (ll == null) {
+    return e
+  }
+  const wire = longLivedRespawn.deriveWireSpec(ll.running, { model: ll.spec.model, effort: ll.spec.effort }, ll.pendingReconfigure == true, ll.reconfiguring == true)
+  e.model = wire.model
+  e.effort = wire.effort
+  const opened = ll.turnStartedAt
+  if (ll.turnActive == true && opened != null) {
+    e.turnOpenedAt = opened
+    e.turnStartedAt = max(opened, ll.lastDeliveredAt ?? opened)
+  }
+  e.pendingModel = wire.pendingModel
+  e.pendingEffort = wire.pendingEffort
+  e.respawns = ll.respawns
+  e.contextPct = ll.contextPct
+  const paused = ll.paused
+  if (paused != null && entry.outcome == null) {
+    e.paused = { why: paused.why, words: paused.words, resumesAtMs: paused.resumesAtMs }
+  }
+  e.maxRespawns = ll.cfg.maxRespawns
+  e.ready = ll.ready == true
+  e.spawnedAt = ll.claimedAt ?? ll.lastSpawnAt
+  e.crashedAt = ll.crashedAt
+  let lastError = ll.lastErrorText ?? ""
+  if (lastError == "") {
+    lastError = longLivedRespawn.lastStderrLine(ll.stderrTail) ?? ""
+  }
+  if (lastError != "") {
+    e.lastError = lastError
+  }
+  if (entry.outcome == null) {
+    const busy = !retarget.seatIsIdleAt(ll, now, idleMs, maxTurnMs)
+    e.busy = busy
+    e.turnActive = ll.turnActive
+    const started = e.turnStartedAt
+    if (busy && started != null) {
+      e.turnElapsedMs = max(0, now - started)
+    }
+  }
+  return e
+}
+
+function list(): rosterTypes.WireRosterEntry[] uses shell, clock {
+  const now = clock.now()
+  const idleMs = retarget.idleWindowMs()
+  const maxTurnMs = longLivedRespawn.getMaxTurnMs(flagRegistry.flagEnv("MERCURY_WORKER_MAX_TURN_MS"))
+  return handlesNow().map(h => wireEntry(h, now, idleMs, maxTurnMs))
+}
+
+function freshSeat(spec: headlessRun.RunnerChildSpec, cfg: longLivedRespawn.LongLivedRespawnConfig): rosterTypes.LongLivedSeat {
+  return { spec, cfg, respawns: 0, lifetimeCrashes: 0, lastSpawnAt: 0, intentionalStop: false, turnEdges: 0, seenDispatchIds: [], spawnGeneration: 0, stderrTail: "", connected: false }
+}
+
+door function claimShort(short: string, spec: headlessRun.RunnerChildSpec, cfg: longLivedRespawn.LongLivedRespawnConfig, sessionId: string, now: int): bool {
+  const existing = handles.get(short)
+  if (existing != null && existing.entry.outcome == null) {
+    return false
+  }
+  const entry: rosterTypes.RosterEntry = { short, sessionId, prompt: `[long-lived ${spec.role}]`, source: "dispatch", state: "spawning", startedAt: now, cliVersion: product.MERCURY_VERSION, via: "runner", cwd: spec.cwd }
+  handles.set(short, { entry, child: -1, childExited: false, longLived: freshSeat(spec, cfg), releasing: false, stopping: false })
+  degradedSeats.delete(short)
+  return true
+}
+
+door function dropAbandoned(short: string) {
+  handles.delete(short)
+}
+
+door function prepareSpawn(short: string): SpawnTicket | null {
+  const h = handles.get(short)
+  if (h == null) {
+    return null
+  }
+  let ll = h.longLived
+  if (ll == null) {
+    return null
+  }
+  ll.respawnDue = null
+  h.longLived = ll
+  handles.set(short, h)
+  return { spec: ll.spec, generation: ll.spawnGeneration }
+}
+
+door function refuseSpawn(short: string, reason: string) {
+  const h = handles.get(short)
+  if (h == null) {
+    return
+  }
+  h.entry.outcome = "degraded"
+  handles.set(short, h)
+  degradedSeats.set(short, reason)
+}
+
+door function noteSpawned(short: string, child: int, pid: int, now: int): int {
+  const h = handles.get(short)
+  if (h == null) {
+    return -1
+  }
+  let ll = h.longLived
+  if (ll == null) {
+    return -1
+  }
+  h.child = child
+  h.childExited = false
+  h.entry.pid = pid
+  h.entry.state = "running"
+  h.entry.outcome = null
+  ll.lastSpawnAt = now
+  ll.spawnGeneration += 1
+  ll.running = { model: ll.spec.model, effort: ll.spec.effort }
+  ll.turnActive = false
+  ll.turnStartedAt = null
+  ll.waitingOnAgents = 0
+  ll.contextPct = null
+  ll.lastDeliveredAt = null
+  ll.clearInFlight = false
+  ll.lastErrorText = null
+  ll.ready = false
+  ll.claimedAt = null
+  ll.crashedAt = null
+  ll.stderrTail = ""
+  ll.connected = false
+  h.longLived = ll
+  handles.set(short, h)
+  return ll.spawnGeneration
+}
+
+function currentSeat(h: rosterTypes.WorkerHandle | null, generation: int): rosterTypes.LongLivedSeat | null {
+  if (h == null) {
+    return null
+  }
+  const ll = h.longLived
+  if (ll == null || ll.spawnGeneration != generation) {
+    return null
+  }
+  return ll
+}
+
+door function noteConnected(short: string, generation: int, startInstant: string | null) {
+  const h = handles.get(short)
+  let ll = currentSeat(h, generation)
+  if (h == null || ll == null) {
+    return
+  }
+  ll.connected = true
+  ll.startInstant = startInstant
+  h.longLived = ll
+  handles.set(short, h)
+}
+
+door function noteReady(short: string, generation: int): bool {
+  const h = handles.get(short)
+  let ll = currentSeat(h, generation)
+  if (h == null || ll == null || !ll.connected) {
+    return false
+  }
+  ll.ready = true
+  h.longLived = ll
+  handles.set(short, h)
+  return true
+}
+
+door function noteStderr(short: string, generation: int, text: string) {
+  const h = handles.get(short)
+  let ll = currentSeat(h, generation)
+  if (h == null || ll == null) {
+    return
+  }
+  ll.stderrTail = longLivedRespawn.keepStderrTail(ll.stderrTail, text)
+  h.longLived = ll
+  handles.set(short, h)
+}
+
+door function noteRowFacts(short: string, generation: int, facts: RowFacts, now: int): RowEdge {
+  const h = handles.get(short)
+  let ll = currentSeat(h, generation)
+  if (h == null || ll == null) {
+    return { settled: false, concourse: false }
+  }
+  const pct = facts.contextPct
+  if (pct != null) {
+    ll.contextPct = pct
+  }
+  const waiting = facts.waiting
+  if (waiting != null) {
+    ll.waitingOnAgents = waiting
+  }
+  if (facts.opened) {
+    ll.turnEdges += 1
+    if (ll.turnActive != true) {
+      ll.turnActive = true
+      ll.turnStartedAt = now
+    }
+  }
+  let settled = false
+  if (facts.outcome) {
+    ll.turnEdges += 1
+    ll.lastErrorText = facts.errorText
+    ll.turnActive = false
+    ll.turnStartedAt = null
+    settled = true
+  }
+  h.longLived = ll
+  handles.set(short, h)
+  return { settled, concourse: short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX) }
+}
+
+door function noteRefused(short: string, generation: int, message: string): bool {
+  const h = handles.get(short)
+  let ll = currentSeat(h, generation)
+  if (h == null || ll == null) {
+    return false
+  }
+  ll.lastErrorText = message
+  const wasActive = ll.turnActive == true
+  if (wasActive) {
+    ll.turnActive = false
+    ll.turnStartedAt = null
+  }
+  h.longLived = ll
+  handles.set(short, h)
+  return wasActive
+}
+
+door function turnStillActive(short: string): bool {
+  const h = handles.get(short)
+  if (h == null) {
+    return false
+  }
+  const ll = h.longLived
+  return ll != null && ll.turnActive == true
+}
+
+function withRestartReason(spec: headlessRun.RunnerChildSpec, reason: string): headlessRun.RunnerChildSpec {
+  let env: Map<string, string> = new Map()
+  for (const [name, value] of spec.extraEnv) {
+    env.set(name, value)
+  }
+  env.set("MERCURY_RUNNER_RESTART_REASON", reason)
+  return { ...spec, extraEnv: env }
+}
+
+function settledExit(mut h: rosterTypes.WorkerHandle, short: string, mut handlesNowHeld: Map<string, rosterTypes.WorkerHandle>) {
+  if (h.releasing) {
+    handlesNowHeld.delete(short)
+    return
+  }
+  handlesNowHeld.set(short, h)
+}
+
+door function settleExit(short: string, generation: int, code: int, now: int): ExitPlan {
+  const h = handles.get(short)
+  let ll = currentSeat(h, generation)
+  if (h == null || ll == null || h.childExited) {
+    return { kind: "none" }
+  }
+  h.childExited = true
+  asked.delete(short)
+  ll.connected = false
+  const turnWasActive = ll.turnActive == true
+  let keptText = ll.lastErrorText ?? ""
+  if (keptText == "") {
+    keptText = longLivedRespawn.lastStderrLine(ll.stderrTail) ?? ""
+  }
+  if (ll.intentionalStop) {
+    h.entry.state = "settled"
+    h.entry.outcome = "killed"
+    h.stopping = short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)
+    h.longLived = ll
+    settledExit(h, short, handles)
+    return { kind: "stopped" }
+  }
+  if (ll.reconfiguring == true) {
+    ll.reconfiguring = false
+    ll.spec = withRestartReason(ll.spec, "settings")
+    h.entry.state = "spawning"
+    respawnTokens += 1
+    ll.respawnDue = respawnTokens
+    h.longLived = ll
+    handles.set(short, h)
+    return { kind: "respawn", delayMs: 0, token: respawnTokens, keptText, respawns: ll.respawns, maxRespawns: ll.cfg.maxRespawns, reconfigure: true, turnWasActive }
+  }
+  if (now - ll.lastSpawnAt > (ll.cfg.healthyResetMs ?? longLivedRespawn.DEFAULT_HEALTHY_RESET_MS)) {
+    ll.respawns = 0
+    ll.stormNotified = false
+  }
+  ll.respawns += 1
+  ll.lifetimeCrashes += 1
+  ll.ready = false
+  ll.crashedAt = now
+  const decision = longLivedRespawn.decideRespawn(ll.respawns, ll.cfg, ll.lifetimeCrashes)
+  if (decision.action == "degrade") {
+    degradedSeats.set(short, decision.reason)
+    h.entry.state = "crashed"
+    h.entry.outcome = "degraded"
+    h.longLived = ll
+    settledExit(h, short, handles)
+    return { kind: "degraded", reason: decision.reason, keptText, respawns: ll.respawns, maxRespawns: ll.cfg.maxRespawns, turnWasActive }
+  }
+  if (ll.respawns == 2 && ll.stormNotified != true) {
+    ll.stormNotified = true
+  }
+  ll.spec = withRestartReason(ll.spec, "crash")
+  h.entry.state = "spawning"
+  respawnTokens += 1
+  ll.respawnDue = respawnTokens
+  h.longLived = ll
+  handles.set(short, h)
+  return { kind: "respawn", delayMs: decision.delayMs, token: respawnTokens, keptText, respawns: ll.respawns, maxRespawns: ll.cfg.maxRespawns, reconfigure: false, turnWasActive }
+}
+
+door function respawnStillDue(short: string, token: int): bool {
+  const h = handles.get(short)
+  if (h == null) {
+    return false
+  }
+  const ll = h.longLived
+  return ll != null && ll.respawnDue == token && !ll.intentionalStop
+}
+
+door function failedRespawnDegrades(short: string, reason: string): bool {
+  const h = handles.get(short)
+  if (h == null || h.entry.outcome != null || h.entry.state != "spawning") {
+    return false
+  }
+  degradedSeats.set(short, reason)
+  h.entry.state = "crashed"
+  h.entry.outcome = "degraded"
+  settledExit(h, short, handles)
+  return true
+}
+
+door function stopSettled(short: string) {
+  const h = handles.get(short)
+  if (h == null) {
+    return
+  }
+  h.stopping = false
+  handles.set(short, h)
+}
+
+door function stopsStanding(): int {
+  let n = 0
+  for (const h of handles.values()) {
+    if (h.stopping) {
+      n += 1
+    }
+  }
+  return n
+}
+
+door function markReleasing(short: string): bool {
+  const h = handles.get(short)
+  if (h == null) {
+    return false
+  }
+  if (h.longLived != null && h.entry.outcome == null) {
+    h.releasing = true
+    handles.set(short, h)
+  }
+  return true
+}
+
+door function killPlan(short: string): KillPlan {
+  const h = handles.get(short)
+  if (h == null) {
+    return { kind: "absent" }
+  }
+  degradedSeats.delete(short)
+  let ll = h.longLived
+  let respawnPending = false
+  if (ll != null) {
+    respawnPending = ll.respawnDue != null && h.entry.state == "spawning"
+    ll.intentionalStop = true
+    ll.respawnDue = null
+    h.longLived = ll
+  }
+  if (h.entry.outcome != null) {
+    handles.delete(short)
+    return { kind: "dropped" }
+  }
+  const concourse = short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)
+  if (respawnPending) {
+    h.entry.state = "settled"
+    h.entry.outcome = "killed"
+    h.stopping = concourse
+    settledExit(h, short, handles)
+    return { kind: "settled" }
+  }
+  if (ll != null && concourse) {
+    h.stopping = true
+  }
+  h.entry.state = "retiring"
+  handles.set(short, h)
+  if (h.child < 0) {
+    return { kind: "settled" }
+  }
+  return { kind: "end", child: h.child, pid: h.entry.pid ?? 0, longLived: ll != null, turnActive: ll != null && ll.turnActive == true, waiting: ll == null ? 0 : ll.waitingOnAgents ?? 0 }
+}
+
+door function askStanding(short: string): bool {
+  return asked.has(short)
+}
+
+door function noteAsked(short: string, child: int) {
+  asked.set(short, child)
+}
+
+door function dropAsked(short: string, child: int): bool {
+  if (asked.get(short) == child) {
+    asked.delete(short)
+    return true
+  }
+  return false
+}
+
+door function askedCount(): int {
+  return asked.size
+}
+
+door function childExitedNow(short: string, child: int): bool {
+  const h = handles.get(short)
+  return h == null || h.child != child || h.childExited
+}
+
+door function expectExit(short: string, expected: bool): bool {
+  const h = handles.get(short)
+  if (h == null || h.entry.outcome != null) {
+    return false
+  }
+  let ll = h.longLived
+  if (ll == null) {
+    return false
+  }
+  ll.intentionalStop = expected
+  if (expected) {
+    ll.respawnDue = null
+  }
+  h.longLived = ll
+  handles.set(short, h)
+  return true
+}
+
+door function replyOpen(short: string, now: int): ReplyOpen {
+  const h = handles.get(short)
+  if (h == null) {
+    return { kind: "no", reason: "the runner is not on the roster" }
+  }
+  const outcome = h.entry.outcome
+  if (outcome != null) {
+    return { kind: "no", reason: `the runner has ended (${outcome})` }
+  }
+  if (h.entry.state == "retiring") {
+    return { kind: "no", reason: "the runner is retiring" }
+  }
+  let ll = h.longLived
+  if (ll == null) {
+    return { kind: "no", reason: "this job does not take replies" }
+  }
+  if (!ll.connected) {
+    return { kind: "no", reason: "the runner is not connected" }
+  }
+  const edgesBefore = ll.turnEdges
+  const opensTurn = ll.turnActive != true
+  if (opensTurn) {
+    ll.turnActive = true
+    ll.turnStartedAt = now
+  }
+  h.longLived = ll
+  handles.set(short, h)
+  return { kind: "ok", generation: ll.spawnGeneration, edgesBefore, opensTurn }
+}
+
+door function finishDelivery(short: string, generation: int, edgesBefore: int, opensTurn: bool, accepted: bool, prompt: bool, now: int): bool {
+  const h = handles.get(short)
+  let ll = currentSeat(h, generation)
+  if (h == null || ll == null || ll.turnEdges != edgesBefore) {
+    return false
+  }
+  if (accepted && !opensTurn && prompt) {
+    ll.lastDeliveredAt = now
+  }
+  if (accepted || !opensTurn) {
+    h.longLived = ll
+    handles.set(short, h)
+    return false
+  }
+  ll.turnActive = false
+  ll.turnStartedAt = null
+  h.longLived = ll
+  handles.set(short, h)
+  return true
+}
+
+door function doorOpen(short: string): bool {
+  const h = handles.get(short)
+  if (h == null || h.entry.outcome != null || h.entry.state == "retiring") {
+    return false
+  }
+  const ll = h.longLived
+  return ll != null && ll.connected
+}
+
+door function reapSettled(keepRecent: int) {
+  if (keepRecent > 0) {
+    let settled: rosterTypes.WorkerHandle[] = []
+    for (const h of handles.values()) {
+      if (h.entry.outcome != null) {
+        settled.push(h)
+      }
+    }
+    if (settled.length <= keepRecent) {
+      return
+    }
+    settled.sort((a, b) => a.entry.startedAt - b.entry.startedAt)
+    for (const h of settled.slice(0, settled.length - keepRecent)) {
+      handles.delete(h.entry.short)
+    }
+    return
+  }
+  for (const h of handles.values()) {
+    if (h.entry.outcome != null) {
+      handles.delete(h.entry.short)
+    }
+  }
+}
+
+door function setSeatPause(short: string, pause: rosterTypes.SeatPause | null): bool {
+  const h = handles.get(short)
+  if (h == null) {
+    return false
+  }
+  let ll = h.longLived
+  if (ll == null) {
+    return false
+  }
+  ll.paused = pause
+  h.longLived = ll
+  handles.set(short, h)
+  return true
+}
+
+door function seatPause(short: string): rosterTypes.SeatPause | null {
+  const h = handles.get(short)
+  if (h == null) {
+    return null
+  }
+  const ll = h.longLived
+  return ll == null ? null : ll.paused
+}
+
+door function seatOf(short: string): rosterTypes.LongLivedSeat | null {
+  const h = handles.get(short)
+  return h == null ? null : h.longLived
+}
+
+door function putSpec(short: string, spec: headlessRun.RunnerChildSpec, running: rosterTypes.RunningSpec | null) {
+  const h = handles.get(short)
+  if (h == null) {
+    return
+  }
+  let ll = h.longLived
+  if (ll == null) {
+    return
+  }
+  ll.spec = spec
+  if (ll.running != null) {
+    ll.running = running
+  }
+  h.longLived = ll
+  handles.set(short, h)
+}
+
+door function currentLongLivedEffort(short: string): string | null {
+  const h = handles.get(short)
+  if (h == null) {
+    return null
+  }
+  const ll = h.longLived
+  return ll == null ? null : ll.spec.effort
+}
+
+door function currentLongLivedModel(short: string): string | null {
+  const h = handles.get(short)
+  if (h == null) {
+    return null
+  }
+  const ll = h.longLived
+  return ll == null ? null : ll.spec.model
+}
+
+door function currentLongLivedGeneration(short: string): int | null {
+  const h = handles.get(short)
+  if (h == null) {
+    return null
+  }
+  const ll = h.longLived
+  return ll == null ? null : ll.spawnGeneration
+}
+
+door function hasSeenDispatch(short: string, requestId: string): bool {
+  const h = handles.get(short)
+  if (h == null) {
+    return false
+  }
+  const ll = h.longLived
+  return ll != null && ll.seenDispatchIds.includes(requestId)
+}
+
+door function markSeenDispatch(short: string, requestId: string) {
+  const h = handles.get(short)
+  if (h == null) {
+    return
+  }
+  let ll = h.longLived
+  if (ll == null) {
+    return
+  }
+  if (!ll.seenDispatchIds.includes(requestId)) {
+    ll.seenDispatchIds.push(requestId)
+  }
+  if (ll.seenDispatchIds.length > DELIVERED_ID_CAP) {
+    ll.seenDispatchIds = ll.seenDispatchIds.slice(ll.seenDispatchIds.length - DELIVERED_ID_CAP)
+  }
+  h.longLived = ll
+  handles.set(short, h)
+}
+
+door function noteDispatchTick(short: string, delivered: int, now: int): bool {
+  const h = handles.get(short)
+  if (h == null) {
+    return false
+  }
+  let ll = h.longLived
+  if (ll == null) {
+    return false
+  }
+  if (delivered > 0) {
+    ll.lastDeliveredAt = now
+    h.longLived = ll
+    handles.set(short, h)
+  }
+  return true
+}
+
+door function beginClear(short: string, threshold: int, idle: bool): bool {
+  const h = handles.get(short)
+  if (h == null) {
+    return false
+  }
+  let ll = h.longLived
+  if (ll == null || ll.clearInFlight == true || !idle || (ll.contextPct ?? 0) < threshold) {
+    return false
+  }
+  ll.clearInFlight = true
+  h.longLived = ll
+  handles.set(short, h)
+  return true
+}
+
+door function retargetPlan(short: string, idle: bool): Retarget {
+  const h = handles.get(short)
+  if (h == null) {
+    return { kind: "none" }
+  }
+  let ll = h.longLived
+  if (ll == null) {
+    return { kind: "none" }
+  }
+  if (h.entry.outcome != null) {
+    return { kind: "spawn" }
+  }
+  if (ll.respawnDue != null) {
+    return { kind: "none" }
+  }
+  if (!idle) {
+    ll.pendingReconfigure = true
+    h.longLived = ll
+    handles.set(short, h)
+    return { kind: "none" }
+  }
+  ll.reconfiguring = true
+  h.longLived = ll
+  handles.set(short, h)
+  if (h.child < 0) {
+    return { kind: "none" }
+  }
+  return { kind: "end", child: h.child, pid: h.entry.pid ?? 0, turnActive: ll.turnActive == true, waiting: ll.waitingOnAgents ?? 0 }
+}
+
+door function reconfigureFailed(short: string) {
+  const h = handles.get(short)
+  if (h == null) {
+    return
+  }
+  let ll = h.longLived
+  if (ll == null) {
+    return
+  }
+  ll.reconfiguring = false
+  h.longLived = ll
+  handles.set(short, h)
+}
+
+door function takeQueuedRetarget(short: string, idle: bool): bool {
+  const h = handles.get(short)
+  if (h == null) {
+    return false
+  }
+  let ll = h.longLived
+  if (ll == null || ll.pendingReconfigure != true || !idle) {
+    return false
+  }
+  ll.pendingReconfigure = false
+  h.longLived = ll
+  handles.set(short, h)
+  return true
+}
+
+door function noteClaim(short: string, spec: headlessRun.RunnerChildSpec, sessionId: string, running: rosterTypes.RunningSpec, now: int): int {
+  const h = handles.get(short)
+  if (h == null) {
+    return -1
+  }
+  let ll = h.longLived
+  if (ll == null) {
+    return -1
+  }
+  ll.spec = spec
+  ll.claimedSession = sessionId
+  if (ll.running != null) {
+    ll.running = running
+  }
+  let generation = -1
+  if (ll.connected) {
+    ll.ready = false
+    ll.claimedAt = now
+    generation = ll.spawnGeneration
+  }
+  h.longLived = ll
+  handles.set(short, h)
+  return generation
+}
+
+door function liveChildren(): int[] {
+  let children: int[] = []
+  for (const h of handles.values()) {
+    if (h.entry.outcome == null && childLive(h)) {
+      children.push(h.child)
+    }
+  }
+  return children
+}
+
+door function dispatchSlot(short: string): string {
+  const existing = handles.get(short)
+  if (existing != null && existing.entry.outcome == null) {
+    return "EALIVE"
+  }
+  if (inFlight >= options.maxInflight) {
+    return "ENOCONN"
+  }
+  inFlight += 1
+  return ""
+}
+
+door function dispatchStarted(short: string, entry: rosterTypes.RosterEntry, child: int) {
+  handles.set(short, { entry, child, childExited: false, releasing: false, stopping: false })
+}
+
+door function dispatchEnded(short: string, outcome: string, state: rosterTypes.RosterState) {
+  inFlight = max(0, inFlight - 1)
+  const h = handles.get(short)
+  if (h == null) {
+    return
+  }
+  h.entry.outcome = outcome
+  h.entry.state = state
+  h.childExited = true
+  handles.set(short, h)
+}
+
+function registerLongLived(short: string, spec: headlessRun.RunnerChildSpec): rosterTypes.Registered uses files, shell, screen, network, clock, random, secrets {
+  return rosterSpawn.registerLongLived(short, spec)
+}
+
+function reply(short: string, row: json.Value, policy: "bounded" | "confirm-written"): runnerConnection.QueueAck uses files, shell, screen, network, clock, random, secrets {
+  const open = replyOpen(short, clock.now())
+  if (open.kind == "no") {
+    return { accepted: false, reason: open.reason, pending: false }
+  }
+  const worker = rosterSpawn.concourse(short)
+  if (worker) {
+    concourseMarks.markConcourseWorkerDelivery(short)
+  }
+  const ack = runnerConnection.deliver(short, row, policy == "confirm-written")
+  if (ack.pending) {
+    return ack
+  }
+  if (finishDelivery(short, open.generation, open.edgesBefore, open.opensTurn, ack.accepted, wirecore.text(row, "type") == "prompt", clock.now()) && worker) {
+    concourseMarks.markConcourseWorkerTurnSettled(short)
+  }
+  return ack
+}
+
+function door(short: string): bool {
+  return doorOpen(short) && !runnerConnection.closed(short)
+}
+
+function release(short: string): bool uses files, shell, screen, network, clock, random, secrets {
+  markReleasing(short)
+  return kill(short, "SIGTERM")
+}
+
+function kill(short: string, signal: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const plan = killPlan(short)
+  if (plan.kind == "absent") {
+    return false
+  }
+  if (plan.kind == "settled") {
+    rosterLife.completeIntentionalStop(short)
+    return true
+  }
+  if (plan.kind == "end") {
+    rosterEnd.endChild(short, plan.child, plan.pid, plan.longLived, plan.turnActive, plan.waiting, signal)
+  }
+  return true
+}
+
+function endRemainingNow() uses shell {
+  for (const child of liveChildren()) {
+    shell.stop(child)
+  }
+}
+
+function askedSettled() uses clock {
+  rosterEnd.askedSettled()
+}
+
+function isWorkerBusy(short: string): bool uses shell, clock {
+  return retarget.isWorkerBusy(short)
+}
+
+function autoClearIfContextFull(short: string): bool uses files, shell, screen, network, clock, random, secrets {
+  return retarget.autoClearIfContextFull(short)
+}
+
+function reconfigureLongLived(short: string, model: string | null, effort: string | null): rosterTypes.Reconfigured uses files, shell, screen, network, clock, random, secrets {
+  return retarget.reconfigureLongLived(short, model, effort)
+}
+
+function patchSeatModel(short: string, model: string, signOuts: int | null): bool {
+  return retarget.patchSeatModel(short, model, signOuts)
+}
+
+function patchSeatEffort(short: string, effort: string): bool {
+  return retarget.patchSeatEffort(short, effort)
+}
+
+function patchSeatClaim(short: string, patch: rosterTypes.SeatClaimPatch): headlessRun.RunnerChildSpec | null uses files, shell, screen, network, clock, random, secrets {
+  return retarget.patchSeatClaim(short, patch)
+}
+
+function onDispatchTick(short: string, delivered: int) uses files, shell, screen, network, clock, random, secrets {
+  retarget.onDispatchTick(short, delivered)
+}

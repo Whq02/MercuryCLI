@@ -1,0 +1,189 @@
+function log(line: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(line, "debug")
+}
+
+function concourse(short: string): bool {
+  return short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)
+}
+
+function registerLongLived(short: string, spec: headlessRun.RunnerChildSpec): rosterTypes.Registered uses files, shell, screen, network, clock, random, secrets {
+  if (!roster.claimShort(short, spec, longLivedRespawn.DEFAULT_LONG_LIVED_CONFIG, oauthLifecycle.uuid(random.bytes(16)), clock.now())) {
+    return { ok: false, error: "a live worker already holds this id" }
+  }
+  const pid = spawnLongLived(short)
+  if (pid == null) {
+    roster.dropAbandoned(short)
+    return { ok: false, error: "spawn failed (no pid)" }
+  }
+  const ll = roster.seatOf(short)
+  return { ok: true, pid, startInstant: ll == null ? null : ll.startInstant }
+}
+
+function hooksFor(short: string, generation: int, opts: rosterTypes.RosterOptions): runnerConnection.RunnerHooks {
+  return {
+    onRow: (s, row) => {
+      classifyRow(s, generation, row)
+      forwardRow(s, row)
+    },
+    onAsk: (s, params, requestId) => holdAsk(s, params, requestId),
+    onApplied: (s, params) => forwardApplied(s, params),
+    onScheduleEdit: opts.onScheduleEdit,
+    onCloudSeatAsk: opts.onCloudSeatAsk,
+    onProtocolError: (s, error) => refuseRunner(s, generation, error),
+    onStderr: (s, text) => rosterLife.keepChildStderr(s, generation, text),
+    onExit: (s, code) => rosterLife.handleExit(s, generation, code),
+    log: (s, line) => log(`[daemon] ${s}: ${line}`)
+  }
+}
+
+function spawnLongLived(short: string): int | null uses files, shell, screen, network, clock, random, secrets {
+  const ticket = roster.prepareSpawn(short)
+  if (ticket == null) {
+    return null
+  }
+  const gate = spawnedBy.assertSpawnCwd(ticket.spec.cwd)
+  if (gate.kind == "no") {
+    log(`[daemon] long-lived ${short} REFUSED — ${gate.reason}`)
+    roster.refuseSpawn(short, gate.reason)
+    return null
+  }
+  const spawned = catch headlessRun.spawnRunnerChild(ticket.spec, ticket.generation > 0)
+  if (!spawned.ok) {
+    log(`[daemon] long-lived spawn failed for ${short}: the runner did not start (code ${spawned.failure.code})`)
+    return null
+  }
+  const child = spawned.value
+  const generation = roster.noteSpawned(short, child.child, child.pid, clock.now())
+  let startInstant: string | null = null
+  if (concourse(short)) {
+    startInstant = ownerWatch.getProcessStartInstant(child.pid)
+    if (!ticket.spec.unclaimed) {
+      concourseMarks.markConcourseWorkerRespawn(short, child.pid, startInstant)
+    }
+  }
+  runnerConnection.close(short, "the seat was relaunched")
+  const opts = roster.rosterOptions()
+  runnerConnection.connect(short, child.child, child.capabilities, hooksFor(short, generation, opts), clock.now())
+  roster.noteConnected(short, generation, startInstant)
+  watchReady(short, generation)
+  const relaunched = opts.onChildRelaunched
+  if (generation > 1 && relaunched != null) {
+    relaunched(short, child.pid)
+  }
+  retarget.noteWorkerIdle(short)
+  return child.pid
+}
+
+door function watchReady(short: string, generation: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn awaitReady(short, generation))
+}
+
+function awaitReady(short: string, generation: int): int uses files, shell, screen, network, clock, random, secrets {
+  if (runnerConnection.initialized(short) == null || !roster.noteReady(short, generation)) {
+    return 0
+  }
+  log(`[daemon] ${short}: the runner answered initialize after ${Math.round(runnerConnection.bootMs(short, clock.now()) / 1000.0)} s`)
+  const ready = roster.rosterOptions().onChildReady
+  if (ready != null) {
+    ready(short)
+  }
+  return 0
+}
+
+door function watchLoaded(short: string, generation: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn awaitLoaded(short, generation))
+}
+
+function awaitLoaded(short: string, generation: int): int uses files, shell, screen, network, clock, random, secrets {
+  if (!runnerConnection.sessionLoaded(short) || !roster.noteReady(short, generation)) {
+    return 0
+  }
+  const ll = roster.seatOf(short)
+  const claimedAt = ll == null ? null : ll.claimedAt
+  log(`[daemon] ${short}: the claimed session is loaded after ${Math.round((clock.now() - (claimedAt ?? clock.now())) / 1000.0)} s`)
+  const ready = roster.rosterOptions().onChildReady
+  if (ready != null) {
+    ready(short)
+  }
+  return 0
+}
+
+function answerValue(outcome: string, message: string): json.Value {
+  let answer: Map<string, json.Value> = new Map()
+  answer.set("outcome", { kind: "string", string: outcome })
+  answer.set("message", { kind: "string", string: message })
+  return { kind: "map", map: answer }
+}
+
+function holdAsk(short: string, params: json.Value, requestId: int): json.Value uses files, shell, screen, network, clock, random, secrets {
+  const onAsk = roster.rosterOptions().onAsk
+  if (onAsk != null) {
+    const held = catch onAsk(short, params, requestId)
+    if (held.ok) {
+      return held.value
+    }
+    log(`[daemon] onAsk(${short}) hook threw: ${held.failure.message}`)
+  }
+  return answerValue("deny", rejectionText.UNANSWERED_ASK_REJECT_MESSAGE(wirecore.text(params, "tool_name"), "no ask owner stands behind this roster"))
+}
+
+function refuseRunner(short: string, generation: int, error: wireErrors.RpcErrorShape) uses files, shell, screen, network, clock, random, secrets {
+  log(`[daemon] ${short}: the runner's wire was refused — ${error.message}`)
+  if (roster.noteRefused(short, generation, error.message) && concourse(short)) {
+    concourseMarks.markConcourseWorkerTurnSettled(short)
+  }
+  const h = roster.handleOf(short)
+  const pid = h == null ? null : h.entry.pid
+  if (h != null && pid != null && h.child >= 0) {
+    rosterEnd.killGroup(h.child, pid, "TERM")
+  }
+}
+
+function forwardRow(short: string, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const onRow = roster.rosterOptions().onRow
+  if (onRow != null) {
+    onRow(short, row)
+  }
+}
+
+function forwardApplied(short: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const onApplied = roster.rosterOptions().onApplied
+  if (onApplied != null) {
+    onApplied(short, params)
+  }
+}
+
+function agentsOf(row: json.Value): int {
+  const agents = wirecore.at(row, "agents")
+  if (agents != null && agents.kind == "int") {
+    return max(0, agents.int)
+  }
+  if (agents != null && agents.kind == "float") {
+    return max(0, int(Math.floor(agents.float)))
+  }
+  return 0
+}
+
+function classifyRow(short: string, generation: int, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  let contextPct: int | null = null
+  const usage = longLivedRespawn.occupancyOfRow(row)
+  const ll = roster.seatOf(short)
+  if (usage != null && ll != null) {
+    contextPct = contextFill.calculateContextPercentages(longLivedRespawn.contextUsageOf(usage), factsCapabilities.getContextWindowForModel(ll.spec.model)).used
+  }
+  let waiting: int | null = null
+  if (read.turnWaiting(row)) {
+    waiting = agentsOf(row)
+  }
+  const edge = roster.noteRowFacts(short, generation, { contextPct, waiting, opened: longLivedRespawn.isTurnOpenRow(row), outcome: longLivedRespawn.isOutcomeRow(row), errorText: longLivedRespawn.errorTextOfOutcome(row) }, clock.now())
+  if (!edge.settled) {
+    return
+  }
+  if (edge.concourse) {
+    concourseMarks.markConcourseWorkerTurnSettled(short)
+    if (roster.turnStillActive(short)) {
+      return
+    }
+  }
+  retarget.noteWorkerIdle(short)
+}
