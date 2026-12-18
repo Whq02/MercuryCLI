@@ -1,0 +1,249 @@
+type LayoutRoots = { versionsDir: string, binDir: string, shimPath: string, isWindows: bool }
+
+type PointerState = { state: "ok", value: string } | { state: "absent" } | { state: "empty" } | { state: "unreadable", note: string }
+
+type PointerSwitch = { previous: string | null, priorPrevious: string | null }
+
+type LockResult = { state: "acquired", lock: int } | { state: "held" }
+
+type InstallOutcome = { state: "installed", dir: string } | { state: "failed", note: string }
+
+type PruneReport = { removed: string[], kept: string[], left: string[] }
+
+type ShimOutcome = { state: "written" | "unchanged" | "refused-foreign", path: string, note: string }
+
+const WIN32_LAYOUT_FOLDER = "Quicksilver"
+
+const VERSION_MANIFEST = "manifest.json"
+
+const SHIM_MARK = "managed by quicksilver update"
+
+function join(dir: string, name: string): string uses files {
+  return paths.join(filesPath.style(), dir, name)
+}
+
+function resolveLayoutRoots(): LayoutRoots uses files, shell {
+  const isWindows = files.system() == "windows"
+  const home = settings.home() ?? ""
+  const pinned = (flagRegistry.flagEnv("MERCURY_VERSIONS_DIR") ?? "").trim()
+  const versionsDir = windowsPaths.stripExtendedLengthPrefix(pinned != "" ? pinned : join(home, "versions"))
+  const localAppData = shell.env("LOCALAPPDATA") ?? ""
+  const binDir = isWindows ? join(join(localAppData != "" ? localAppData : join(join(filesPath.homedir(), "AppData"), "Local"), WIN32_LAYOUT_FOLDER), "bin") : join(join(filesPath.homedir(), ".local"), "bin")
+  return { versionsDir, binDir, shimPath: join(binDir, isWindows ? "quicksilver.cmd" : "quicksilver"), isWindows }
+}
+
+function pointerValueOf(raw: string): string {
+  const text = raw.startsWith("\u{feff}") ? raw.slice(3) : raw
+  for (const line of text.split("\n")) {
+    const value = line.trim()
+    if (value != "") {
+      return value
+    }
+  }
+  return ""
+}
+
+function readPointerState(path: string): PointerState uses files {
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: files.NotFound) {
+    return { state: "absent" }
+  } catch (e: files.Denied) {
+    return { state: "unreadable", note: `${e.path} could not be read` }
+  }
+  const value = pointerValueOf(raw)
+  if (value == "") {
+    return { state: "empty" }
+  }
+  return { state: "ok", value }
+}
+
+function readPointerFile(path: string): string | null uses files {
+  const state = readPointerState(path)
+  return state.state == "ok" ? state.value : null
+}
+
+function readCurrentVersionState(roots: LayoutRoots): PointerState uses files {
+  return readPointerState(join(roots.versionsDir, "current.txt"))
+}
+
+function readCurrentVersion(roots: LayoutRoots): string | null uses files {
+  return readPointerFile(join(roots.versionsDir, "current.txt"))
+}
+
+function readPreviousVersion(roots: LayoutRoots): string | null uses files {
+  return readPointerFile(join(roots.versionsDir, "previous.txt"))
+}
+
+function writePointerFile(path: string, value: string) uses files, shell fails files.NotFound | files.Denied {
+  const tmp = `${path}.tmp.${shell.self()}`
+  files.write(tmp, `${value}\n`)
+  files.rename(tmp, path)
+}
+
+function switchCurrent(roots: LayoutRoots, version: string): PointerSwitch uses files, shell fails files.NotFound | files.Denied {
+  bashPack.made(roots.versionsDir)
+  const previous = readCurrentVersion(roots)
+  const priorPrevious = readPreviousVersion(roots)
+  const movesPrevious = previous != null && previous != version
+  if (movesPrevious && previous != null) {
+    writePointerFile(join(roots.versionsDir, "previous.txt"), previous)
+  }
+  try {
+    writePointerFile(join(roots.versionsDir, "current.txt"), version)
+  } catch (e: files.NotFound | files.Denied) {
+    if (movesPrevious) {
+      try {
+        writePreviousPointer(roots, priorPrevious)
+      } catch {
+      }
+    }
+    fail e
+  }
+  return { previous, priorPrevious }
+}
+
+function writePreviousPointer(roots: LayoutRoots, version: string | null) uses files, shell fails files.NotFound | files.Denied {
+  if (version == null) {
+    try {
+      files.remove(join(roots.versionsDir, "previous.txt"))
+    } catch (e: files.NotFound) {
+    }
+    return
+  }
+  writePointerFile(join(roots.versionsDir, "previous.txt"), version)
+}
+
+function restoreCurrent(roots: LayoutRoots, switched: PointerSwitch) uses files, shell fails files.NotFound | files.Denied {
+  const previous = switched.previous
+  if (previous == null) {
+    return
+  }
+  writePointerFile(join(roots.versionsDir, "current.txt"), previous)
+  writePreviousPointer(roots, switched.priorPrevious)
+}
+
+function acquireUpdateLock(roots: LayoutRoots): LockResult uses files {
+  bashPack.made(roots.versionsDir)
+  try {
+    return { state: "acquired", lock: files.lock(join(roots.versionsDir, ".update.lock")) }
+  } catch {
+    return { state: "held" }
+  }
+}
+
+function releaseUpdateLock(lock: int) uses files {
+  files.unlock(lock)
+}
+
+function versionDir(roots: LayoutRoots, version: string): string uses files {
+  return join(roots.versionsDir, version)
+}
+
+function commandPathOf(roots: LayoutRoots, version: string): string uses files {
+  return join(versionDir(roots, version), releaseTarget.commandFileFor(files.target()))
+}
+
+function installPayload(roots: LayoutRoots, stagedBinary: string, version: string, sha256: string): InstallOutcome uses files, shell {
+  const dir = versionDir(roots, version)
+  try {
+    bashPack.made(dir)
+    const target = commandPathOf(roots, version)
+    files.rename(stagedBinary, target)
+    files.chmod(target, 0o755)
+    const manifest: Map<string, json.Value> = { schema: 1, version, target: files.target(), sha256 }
+    files.write(join(dir, VERSION_MANIFEST), `${json.stringify(manifest)}\n`)
+  } catch (e: files.NotFound | files.Denied) {
+    return { state: "failed", note: `${e.path} could not be written` }
+  }
+  return { state: "installed", dir }
+}
+
+function listInstalledVersions(roots: LayoutRoots): string[] uses files {
+  const entries = files.list(roots.versionsDir) catch {
+    return []
+  }
+  let versions: string[] = []
+  for (const entry of entries) {
+    if (entry.kind == "folder" && channelCore.parsePrivateVersion(entry.name) != null) {
+      versions.push(entry.name)
+    }
+  }
+  versions.sort()
+  return versions.reverse()
+}
+
+function versionDirIntact(roots: LayoutRoots, version: string): bool uses files {
+  const manifest = files.read(join(versionDir(roots, version), VERSION_MANIFEST)) catch {
+    return false
+  }
+  const parsed = json.parse(manifest) catch {
+    return false
+  }
+  const sha = wirecore.text(parsed, "sha256")
+  const digest = files.digest(commandPathOf(roots, version)) catch {
+    return false
+  }
+  return sha != "" && digest == sha
+}
+
+function pruneSupersededVersions(roots: LayoutRoots, live: string): PruneReport uses files {
+  let keep: string[] = []
+  for (const pointer of [readCurrentVersion(roots), readPreviousVersion(roots)]) {
+    if (pointer != null) {
+      keep.push(pointer)
+    }
+  }
+  let report: PruneReport = { removed: [], kept: [], left: [] }
+  for (const version of listInstalledVersions(roots)) {
+    const dir = versionDir(roots, version)
+    if (keep.includes(version) || live.startsWith(`${dir}${roots.isWindows ? "\\" : "/"}`) || live == dir) {
+      report.kept.push(version)
+      continue
+    }
+    scratchpad.removeTree(dir)
+    if (filesFile.pathExists(dir)) {
+      report.left.push(version)
+    } else {
+      report.removed.push(version)
+    }
+  }
+  return report
+}
+
+function shimText(roots: LayoutRoots): string {
+  if (roots.isWindows) {
+    return `@echo off\r\nrem ${SHIM_MARK}\r\nset /p QUICKSILVER_VERSION=<"${roots.versionsDir}\\current.txt"\r\n"${roots.versionsDir}\\%QUICKSILVER_VERSION%\\quicksilver.exe" %*\r\n`
+  }
+  return `#!/bin/sh\n# ${SHIM_MARK}\nversions=${shellRecord.quoted(roots.versionsDir)}\nIFS= read -r version < "$versions/current.txt" || { echo "quicksilver: no current version under $versions" >&2; exit 1; }\nexec "$versions/$version/quicksilver" "$@"\n`
+}
+
+function shimStatus(roots: LayoutRoots): "absent" | "managed" | "foreign" uses files {
+  try {
+    return files.read(roots.shimPath).includes(SHIM_MARK) ? "managed" : "foreign"
+  } catch (e: files.NotFound) {
+    return filesFile.pathExists(roots.shimPath) ? "foreign" : "absent"
+  } catch (e: files.Denied) {
+    return "foreign"
+  }
+}
+
+function settleShim(roots: LayoutRoots, force: bool): ShimOutcome uses files {
+  const status = shimStatus(roots)
+  if (status == "foreign" && !force) {
+    return { state: "refused-foreign", path: roots.shimPath, note: `${roots.shimPath} is not a launcher this updater wrote; \`quicksilver install --force\` replaces it` }
+  }
+  const text = shimText(roots)
+  if ((filesFile.readFileSafe(roots.shimPath) ?? "") == text) {
+    return { state: "unchanged", path: roots.shimPath, note: "" }
+  }
+  try {
+    bashPack.made(roots.binDir)
+    const bytes: int[] = text.bytes()
+    files.writeProgram(roots.shimPath, bytes)
+  } catch (e: files.NotFound | files.Denied) {
+    return { state: "refused-foreign", path: roots.shimPath, note: `${e.path} could not be written` }
+  }
+  return { state: "written", path: roots.shimPath, note: "" }
+}

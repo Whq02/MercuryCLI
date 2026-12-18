@@ -1,4 +1,188 @@
+type PrivateVersion = { major: int, minor: int, patch: int, label: string, counter: int }
+
+type ChannelRelease = { tagName: string, isDraft: bool, assetNames: string[], assetUrls: Map<string, string> }
+
+type ByTag = { version: PrivateVersion, release: ChannelRelease }
+
+type ArchiveSignatureListing = { state: "listed" | "removed" | "before-signing", name: string, url: string | null }
+
+type ReleaseSelection = { state: "update-available", tag: string, version: PrivateVersion, assetName: string, checksumName: string, assetUrl: string | null, checksumUrl: string | null, archiveSignature: ArchiveSignatureListing } | { state: "current" } | { state: "no-releases" } | { state: "unsupported-platform", note: string } | { state: "malformed-release", tag: string, note: string }
+
+type ChecksumLookup = { state: "ok", sha256: string } | { state: "missing-entry" } | { state: "duplicate-entry", count: int } | { state: "malformed", note: string }
+
+type ChannelRepo = { slug: string, source: "override" | "packaged" | "fallback" }
+
+const VERSION_RE = regex.compile("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([a-z]+)\\.([1-9]\\d*))?$", "")
+
+const CHECKSUM_LINE = regex.compile("^([0-9a-fA-F]{64}) [ *](.+)$", "")
+
+const SLUG_SHAPE = regex.compile("^[^/\\s]+/[^/\\s]+$", "")
+
 const REPO_SLUG_OF_URL = regex.compile("github\\.com[/:]([^/]+)/([^/]+?)(?:\\.git)?/?$", "")
+
+const CHECKSUM_MANIFEST_NAME = "SHA256SUMS"
+
+const SIGNED_ARCHIVES_FIRST_VERSION = "1.1.1"
+
+const PUBLIC_HOME_SLUG = "Whq02/MercuryCLI"
+
+function formatPrivateVersion(v: PrivateVersion): string {
+  const core = `${v.major}.${v.minor}.${v.patch}`
+  return v.label == "" ? core : `${core}-${v.label}.${v.counter}`
+}
+
+function parsePrivateTag(tag: string): PrivateVersion | null {
+  return tag.startsWith("v") ? parsePrivateVersion(tag.slice(1)) : null
+}
+
+function numberOf(text: string | null): int | null {
+  return text == null ? null : parseInt(text, 10)
+}
+
+function parsePrivateVersion(version: string): PrivateVersion | null {
+  const m = regex.find(VERSION_RE, version, 0)
+  if (m == null) {
+    return null
+  }
+  const major = numberOf(regex.group(m, version, 1))
+  const minor = numberOf(regex.group(m, version, 2))
+  const patch = numberOf(regex.group(m, version, 3))
+  const counterText = regex.group(m, version, 5)
+  const counter = counterText == null ? 0 : numberOf(counterText)
+  if (major == null || minor == null || patch == null || counter == null) {
+    return null
+  }
+  const parsed: PrivateVersion = { major, minor, patch, label: regex.group(m, version, 4) ?? "", counter }
+  return formatPrivateVersion(parsed) == version ? parsed : null
+}
+
+function comparePrivateVersions(a: PrivateVersion, b: PrivateVersion): int {
+  if (a.major != b.major) {
+    return a.major - b.major
+  }
+  if (a.minor != b.minor) {
+    return a.minor - b.minor
+  }
+  if (a.patch != b.patch) {
+    return a.patch - b.patch
+  }
+  if (a.label != b.label) {
+    return a.label == "" ? 1 : b.label == "" ? -1 : a.label < b.label ? -1 : 1
+  }
+  return a.counter - b.counter
+}
+
+function projectReleases(raw: json.Value): ChannelRelease[] | null {
+  if (raw == null || raw.kind != "list") {
+    return null
+  }
+  let releases: ChannelRelease[] = []
+  for (const item of raw.list) {
+    if (item == null || item.kind != "map") {
+      continue
+    }
+    let assetNames: string[] = []
+    let assetUrls: Map<string, string> = new Map()
+    const assets = wirecore.at(item, "assets")
+    if (assets != null && assets.kind == "list") {
+      for (const asset of assets.list) {
+        const name = wirecore.text(asset, "name")
+        if (name == "") {
+          continue
+        }
+        assetNames.push(name)
+        const url = wirecore.text(asset, "browser_download_url")
+        if (url != "") {
+          assetUrls.set(name, url)
+        }
+      }
+    }
+    const draft = wirecore.at(item, "draft")
+    releases.push({ tagName: wirecore.text(item, "tag_name"), isDraft: draft != null && draft.kind == "bool" && draft.bool, assetNames, assetUrls })
+  }
+  return releases
+}
+
+function releaseByItsTag(tag: string, downloadRoot: string): ByTag | null {
+  const version = parsePrivateTag(tag)
+  if (version == null) {
+    return null
+  }
+  const archives = releaseTarget.RELEASE_TARGETS.map(target => releaseTarget.archiveNameFor(target))
+  const assetNames = archives.concat(archives.map(name => `${name}.sig`), [CHECKSUM_MANIFEST_NAME])
+  let assetUrls: Map<string, string> = new Map()
+  for (const name of assetNames) {
+    assetUrls.set(name, `${downloadRoot}/${tag}/${name}`)
+  }
+  return { version, release: { tagName: tag, isDraft: false, assetNames, assetUrls } }
+}
+
+function platformNote(target: string): string {
+  return `no release archive is published for ${target} \u{2014} the archives are ${releaseTarget.RELEASE_TARGETS.join(", ")}; build from source (README.md)`
+}
+
+function selectRelease(releases: ChannelRelease[], installed: PrivateVersion, target: string): ReleaseSelection {
+  let candidates: ByTag[] = []
+  for (const r of releases) {
+    const v = parsePrivateTag(r.tagName)
+    if (v != null && !r.isDraft) {
+      candidates.push({ version: v, release: r })
+    }
+  }
+  if (candidates.length == 0) {
+    return { state: "no-releases" }
+  }
+  candidates.sort((a, b) => comparePrivateVersions(b.version, a.version))
+  const onChannel = installed.label == "" ? candidates.filter(c => c.version.label == "") : candidates
+  const newer = onChannel.filter(c => comparePrivateVersions(c.version, installed) > 0)
+  if (newer.length == 0) {
+    return { state: "current" }
+  }
+  const pick = newer[0]
+  if (!releaseTarget.isReleaseTarget(target)) {
+    return { state: "unsupported-platform", note: platformNote(target) }
+  }
+  const assetName = releaseTarget.archiveNameFor(target)
+  if (!pick.release.assetNames.includes(assetName)) {
+    return { state: "malformed-release", tag: pick.release.tagName, note: `release ${pick.release.tagName} has no ${assetName} asset for this platform` }
+  }
+  if (!pick.release.assetNames.includes(CHECKSUM_MANIFEST_NAME)) {
+    return { state: "malformed-release", tag: pick.release.tagName, note: `release ${pick.release.tagName} has no ${CHECKSUM_MANIFEST_NAME} \u{2014} checksums must come from the same release` }
+  }
+  return { state: "update-available", tag: pick.release.tagName, version: pick.version, assetName, checksumName: CHECKSUM_MANIFEST_NAME, assetUrl: pick.release.assetUrls.get(assetName), checksumUrl: pick.release.assetUrls.get(CHECKSUM_MANIFEST_NAME), archiveSignature: archiveSignatureOf(pick.release, pick.version, `${assetName}.sig`) }
+}
+
+function archiveSignatureOf(release: ChannelRelease, version: PrivateVersion, name: string): ArchiveSignatureListing {
+  if (release.assetNames.includes(name)) {
+    return { state: "listed", name, url: release.assetUrls.get(name) }
+  }
+  const first = parsePrivateVersion(SIGNED_ARCHIVES_FIRST_VERSION)
+  return first != null && comparePrivateVersions({ ...version, label: "", counter: 0 }, first) < 0 ? { state: "before-signing", name, url: null } : { state: "removed", name, url: null }
+}
+
+function lookupChecksum(manifestText: string, assetName: string): ChecksumLookup {
+  const lines = manifestText.split("\n").map(line => line.endsWith("\r") ? line.slice(0, line.length - 1) : line).filter(line => line.trim().length > 0)
+  if (lines.length == 0) {
+    return { state: "malformed", note: "checksum manifest is empty" }
+  }
+  let matches: string[] = []
+  for (const line of lines) {
+    const m = regex.find(CHECKSUM_LINE, line, 0)
+    if (m == null) {
+      return { state: "malformed", note: `unparseable checksum line: ${line.slice(0, 80)}` }
+    }
+    if (regex.group(m, line, 2) == assetName) {
+      matches.push((regex.group(m, line, 1) ?? "").toLowerCase())
+    }
+  }
+  if (matches.length == 0) {
+    return { state: "missing-entry" }
+  }
+  if (matches.length > 1) {
+    return { state: "duplicate-entry", count: matches.length }
+  }
+  return { state: "ok", sha256: matches[0] }
+}
 
 function repoSlugFromUrl(url: string): string | null {
   const m = regex.find(REPO_SLUG_OF_URL, url, 0)
@@ -6,4 +190,28 @@ function repoSlugFromUrl(url: string): string | null {
     return null
   }
   return `${regex.group(m, url, 1) ?? ""}/${regex.group(m, url, 2) ?? ""}`
+}
+
+function resolveChannelRepo(override: string | null, packagedUrl: string | null): ChannelRepo {
+  const pinned = (override ?? "").trim()
+  if (regex.test(SLUG_SHAPE, pinned)) {
+    return { slug: pinned, source: "override" }
+  }
+  const packaged = packagedUrl == null ? null : repoSlugFromUrl(packagedUrl)
+  if (packaged != null) {
+    return { slug: packaged, source: "packaged" }
+  }
+  return { slug: PUBLIC_HOME_SLUG, source: "fallback" }
+}
+
+function rateLimitResetMinutes(rateLimitReset: string | null, retryAfter: string | null, nowMs: int): int | null {
+  const reset = rateLimitReset == null ? null : parseInt(rateLimitReset.trim(), 10)
+  if (reset != null && reset > 0) {
+    return max(1, (reset * 1000 - nowMs + 59999) / 60000)
+  }
+  const retry = retryAfter == null ? null : parseInt(retryAfter.trim(), 10)
+  if (retry != null && retry >= 0) {
+    return max(1, (retry + 59) / 60)
+  }
+  return null
 }
