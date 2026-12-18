@@ -70,6 +70,8 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     target = prepared.target
     request = prepared.request
   }
+  const laned = target.family == "openai" || compatChatCallModel.road(target.family) != null
+  const signInAsked = laned ? signInRefusal.captureSignInRequest(target.family, null) : null
   let reply = retried(target, request, show, account, typed, road)
   const other = compatChatCallModel.elsewhere(target, reply)
   if (other != null) {
@@ -83,6 +85,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     }
   }
   let fault = reply.fault
+  if (laned) {
+    settledLane(target, reply, signInAsked, road)
+  }
   if (way != null && fault != null && fault.kind == "auth" && reply.parts.length == 0) {
     const why = way.refused(clock.now())
     reply = retried(target, request, show, account, typed, way.fresh ? signin.road(account, request.seat ?? "") : road)
@@ -131,6 +136,26 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
 }
 
 const MAX_NON_STREAMING_TOKENS = 64000
+
+function settledLane(target: route.Target, reply: dialog.Reply, signInAsked: signInRefusal.Observation | null, road: anthropicClient.Road) uses files, shell, clock, random, screen, secrets {
+  const fault = reply.fault
+  if (fault == null) {
+    signInRefusal.observeSignInResponse(signInAsked, 200, null)
+    laneBillingState.recordLaneTurnSettled(target.family)
+    if (target.family == "openai") {
+      openaiLimitState.clearOpenaiUsageLimit(road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key", clock.now())
+    }
+    return
+  }
+  if (fault.kind == "auth") {
+    signInRefusal.observeSignInResponse(signInAsked, fault.status, fault.said ?? fault.message)
+  }
+  if (fault.kind == "billing" && target.family != "openai") {
+    const said = fault.said ?? ""
+    const code = fault.code ?? ""
+    laneBillingState.recordLaneBillingRefusal(target.family, said != "" ? `${code}: ${said}` : code, compatChatCallModel.remedyOf(target, null).billing ?? route.lane(target.family)?.billingRemedy ?? "top up the account at the provider, then retry; /model picks another model meanwhile.", clock.now())
+  }
+}
 
 function silentEnd(fault: dialog.Fault): bool {
   return fault.code == "idle-timeout" || fault.code == "silent-after-headers"
