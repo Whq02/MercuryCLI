@@ -1,11 +1,209 @@
-failure NotYet { asked: string }
+type UploadMember = { path: string, real: string, parts: string[], device: int, inode: int, size: int }
 
-type UploadMember = { path: string, size: int }
-
-type UploadSource = { given: string, path: string, folder: bool, members: UploadMember[] }
+type UploadSource = { given: string, path: string, real: string, folder: bool, members: UploadMember[] }
 
 type Resolved = { sources: UploadSource[], refusal: string }
 
-function resolveUploadSources(given: string[]): Resolved fails NotYet {
-  fail NotYet { asked: `the upload of ${given.join(", ")}` }
+type StagedUpload = { dir: string, paths: string[], files: int, bytes: int }
+
+failure SourceRefusal { message: string }
+
+const NAME_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+function style(): paths.Style uses files {
+  return files.system() == "windows" ? "windows" : "posix"
+}
+
+function readableCheck(at: string, real: string) uses files fails SourceRefusal {
+  try {
+    files.part(real, 0, 1)
+  } catch (e: files.Denied) {
+    fail SourceRefusal { message: prompts.browserUploadUnreadable(at, "EACCES") }
+  } catch (e: files.NotFound) {
+    fail SourceRefusal { message: prompts.browserUploadUnreadable(at, "ENOENT") }
+  }
+}
+
+function memberOf(at: string, real: string, parts: string[], stat: files.Stat): UploadMember uses files fails SourceRefusal {
+  readableCheck(at, real)
+  return { path: at, real, parts, device: stat.device, inode: stat.inode, size: stat.size }
+}
+
+function walk(at: string, real: string, parts: string[], mut seen: string[], mut members: UploadMember[]) uses files fails SourceRefusal {
+  let names: string[] = []
+  try {
+    for (const entry of files.list(real)) {
+      names.push(entry.name)
+    }
+  } catch (e: files.Denied) {
+    fail SourceRefusal { message: prompts.browserUploadUnlisted(at, "EACCES") }
+  } catch (e: files.NotFound) {
+    fail SourceRefusal { message: prompts.browserUploadUnlisted(at, "ENOENT") }
+  }
+  names.sort()
+  for (const name of names) {
+    const childAt = paths.join(style(), at, name)
+    let childParts = parts.slice(0)
+    childParts.push(name)
+    let childReal = ""
+    let stat: files.Stat = { kind: "other", size: 0, modified: 0, mode: 0, accessed: 0, changed: 0, created: 0, device: 0, inode: 0, links: 0, owner: 0 }
+    try {
+      childReal = files.realpath(paths.join(style(), real, name))
+      stat = files.stat(childReal)
+    } catch (e: files.Denied) {
+      fail SourceRefusal { message: prompts.browserUploadUnreached(childAt, "EACCES") }
+    } catch (e: files.NotFound) {
+      fail SourceRefusal { message: prompts.browserUploadUnreached(childAt, "ENOENT") }
+    }
+    if (stat.kind == "folder") {
+      if (seen.includes(childReal)) {
+        continue
+      }
+      seen.push(childReal)
+      walk(childAt, childReal, childParts, seen, members)
+    } else if (stat.kind == "file") {
+      members.push(memberOf(childAt, childReal, childParts, stat))
+    } else {
+      fail SourceRefusal { message: prompts.browserUploadNotRegular(childAt) }
+    }
+  }
+}
+
+function resolveUploadSources(given: string[], cwd: string): Resolved uses files, shell {
+  let sources: UploadSource[] = []
+  try {
+    for (const file of given) {
+      const control = filesPath.controlCharacterPathRefusal(file)
+      if (control != null) {
+        fail SourceRefusal { message: control }
+      }
+      if (file.trim() == "") {
+        fail SourceRefusal { message: prompts.BROWSER_UPLOAD_EMPTY_PATH }
+      }
+      const at = filesPath.expandPath(file, cwd)
+      try {
+        files.lstat(at)
+      } catch (e: files.NotFound) {
+        fail SourceRefusal { message: prompts.browserUploadMissing(file) }
+      } catch (e: files.Denied) {
+      }
+      let real = ""
+      let stat: files.Stat = { kind: "other", size: 0, modified: 0, mode: 0, accessed: 0, changed: 0, created: 0, device: 0, inode: 0, links: 0, owner: 0 }
+      try {
+        real = files.realpath(at)
+        stat = files.stat(real)
+      } catch (e: files.Denied) {
+        fail SourceRefusal { message: prompts.browserUploadUnreached(file, "EACCES") }
+      } catch (e: files.NotFound) {
+        fail SourceRefusal { message: prompts.browserUploadUnreached(file, "ENOENT") }
+      }
+      if (stat.kind == "file") {
+        sources.push({ given: file, path: at, real, folder: false, members: [memberOf(at, real, [], stat)] })
+      } else if (stat.kind == "folder") {
+        let members: UploadMember[] = []
+        let seen: string[] = [real]
+        walk(at, real, [], seen, members)
+        if (members.length == 0) {
+          fail SourceRefusal { message: prompts.browserUploadEmptyFolder(file) }
+        }
+        sources.push({ given: file, path: at, real, folder: true, members })
+      } else {
+        fail SourceRefusal { message: prompts.browserUploadNotFileOrFolder(file) }
+      }
+    }
+  } catch (e: SourceRefusal) {
+    return { sources: [], refusal: e.message }
+  }
+  return { sources, refusal: "" }
+}
+
+function uploadSourcesChanged(checked: UploadSource[], now: UploadSource[]): string {
+  for (let i = 0; i < now.length; i += 1) {
+    const after = now[i]
+    if (i >= checked.length || checked[i].path != after.path) {
+      return prompts.browserUploadUnjudged(after.given)
+    }
+    const before = checked[i]
+    if (before.real != after.real) {
+      return prompts.browserUploadOtherFile(after.given, before.real, after.real)
+    }
+    let judged: string[] = []
+    for (const member of before.members) {
+      judged.push(member.real)
+    }
+    for (const member of after.members) {
+      if (!judged.includes(member.real)) {
+        return prompts.browserUploadAdded(member.path, after.given)
+      }
+    }
+  }
+  return ""
+}
+
+function copyVerified(member: UploadMember, to: string) uses files fails failures.Failed {
+  const opened = files.copy(member.real, to) catch (e: files.NotFound | files.Denied) {
+    fail failures.Failed { message: prompts.browserUploadCopyFailed(member.path, e.path) }
+  }
+  if (opened.kind != "file" || opened.device != member.device || opened.inode != member.inode) {
+    browserTransfers.removeQuietly(to)
+    fail failures.Failed { message: prompts.browserUploadReplaced(member.path) }
+  }
+  files.setTimes(to, opened.accessed, opened.modified) catch (e: files.NotFound | files.Denied) {
+    fail failures.Failed { message: prompts.browserUploadCopyFailed(member.path, e.path) }
+  }
+}
+
+function tempDir(root: string): string uses files, random fails failures.Failed {
+  let tries = 0
+  while (tries < 100) {
+    let name = "u-"
+    for (const b of random.bytes(6)) {
+      name = `${name}${NAME_CHARS[b % NAME_CHARS.length]}`
+    }
+    const dir = paths.join(style(), root, name)
+    try {
+      files.mkdir(dir)
+      return dir
+    } catch (e: files.Denied) {
+      tries += 1
+    } catch (e: files.NotFound) {
+      fail failures.Failed { message: prompts.browserUploadNoStaging(root) }
+    }
+  }
+  fail failures.Failed { message: prompts.browserUploadNoStaging(root) }
+}
+
+function stageUploads(sources: UploadSource[], root: string): StagedUpload uses files, shell, random fails failures.Failed {
+  browserTransfers.makeFolders(root)
+  const dir = tempDir(root)
+  let staged: StagedUpload = { dir, paths: [], files: 0, bytes: 0 }
+  try {
+    for (let index = 0; index < sources.length; index += 1) {
+      const source = sources[index]
+      const top = paths.join(style(), paths.join(style(), dir, `${index + 1}`), paths.basename(style(), source.path))
+      browserTransfers.makeFolders(paths.dirname(style(), top))
+      for (const member of source.members) {
+        let to = top
+        if (source.folder) {
+          to = top
+          for (const part of member.parts) {
+            to = paths.join(style(), to, part)
+          }
+          browserTransfers.makeFolders(paths.dirname(style(), to))
+        }
+        copyVerified(member, to)
+        staged.files += 1
+        staged.bytes += member.size
+      }
+      staged.paths.push(top)
+    }
+  } catch (e: failures.Failed) {
+    dropStagedUpload(dir)
+    fail e
+  }
+  return staged
+}
+
+function dropStagedUpload(dir: string) uses files, shell {
+  owners.removeTree(dir)
 }

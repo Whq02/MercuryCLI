@@ -144,13 +144,14 @@ function clickOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): bro
   return { result, outcome: "succeeded" }
 }
 
-function uploadOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed | upload.NotYet {
+function uploadOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, checked: browserUploads.UploadSource[] | null): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const input = run.input
+  const judgedOrigin = page.targetOrigin(w, s, input)
   const originGate = opsTargets.actOriginGate(w, s, input)
   if (originGate != "") {
     return { result: originGate, outcome: "failed" }
   }
-  return upload.sendUpload(input.selector ?? "")
+  return upload.sendUpload(w, s, input, checked, judgedOrigin)
 }
 
 function scrolled(mut w: sessionShapes.World, s: int, handle: opsTargets.Found | null, dy: float, until: int): cdp.Soft uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
