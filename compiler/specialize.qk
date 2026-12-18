@@ -478,6 +478,10 @@ function unify(mut t: schema.Tree, mut b: schema.Table, site: int, ty: string, a
   if (syntax.form(ty) == syntax.OPTIONAL) {
     return unify(t, b, site, syntax.base(ty), syntax.base(actual), f)
   }
+  const decl = syntax.form(ty) == syntax.NAMED && !braced(ty) ? bindings.found(b, head(ty, f.module)) : -1
+  if (decl >= 0 && t.nodes[decl].tag == tag.GENERIC && t.nodes[t.nodes[decl].kids[0]].target == typekey.ALIAS) {
+    return unify(t, b, site, opened(t, b, decl, split(ty)), actual, f)
+  }
   const fn = syntax.form(ty) == syntax.FUNCTION && syntax.form(actual) == syntax.FUNCTION
   let want = parts(ty)
   let have = parts(actual)
@@ -503,6 +507,29 @@ function unify(mut t: schema.Tree, mut b: schema.Table, site: int, ty: string, a
   const w = syntax.signature(ty)
   const h = syntax.signature(actual)
   return effect(t, b, site, w.doors, h.doors, "uses", f) && effect(t, b, site, w.failures, h.failures, "fails", f)
+}
+
+function opened(t: schema.Tree, b: schema.Table, generic: int, args: string[]): string {
+  const root = t.nodes[generic].kids[0]
+  const module = bindings.moduleOf(t, generic)
+  const body = t.nodes[t.nodes[t.nodes[ast.typeDeclArms(t, root)[0]].kids[1]].kids[0]].text
+  let names = params(t, generic)
+  let put = args
+  let at = 0
+  while (at < body.length) {
+    let end = at
+    while (end < body.length && (body.charCodeAt(end) == 95 || body.charCodeAt(end) >= 48 && body.charCodeAt(end) <= 57 || (body.charCodeAt(end) | 32) >= 97 && (body.charCodeAt(end) | 32) <= 122)) {
+      end += 1
+    }
+    const word = body.slice(at, end)
+    if (end > at && !among(names, word) && b.symbols.has(syntax.named(module, word))) {
+      names.push(word)
+      put.push(syntax.named(module, word))
+    }
+    at = end > at ? end : body[at] == "\"" ? syntax.closing(body, at) + 1 : at + 1
+  }
+  const made = swapped(body, names, put)
+  return ast.typeDeclNullable(t, root) ? syntax.optional(made) : made
 }
 
 function effect(mut t: schema.Tree, mut b: schema.Table, site: int, want: string[], have: string[], clause: string, mut f: Frame): bool {
