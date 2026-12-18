@@ -57,6 +57,10 @@ function installed(h: int): int {
   return syscall(SYSINFO, facts, 0, 0, 0, 0, 0) == 0 ? load(facts + 32) * (load(facts + 104) & 0xffffffff) : 0
 }
 
+function faulty(h: int, entry: int): int {
+  return h - h + entry - entry
+}
+
 function leave(status: int): int {
   rt_screen.cooked(heap())
   rt_journal.spilled(heap())

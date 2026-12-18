@@ -382,7 +382,13 @@ function visitProfiles(mut f: Face) uses files, shell, screen, clock, random, se
 
 function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
   f.concourse = false
-  const landing = ConcourseScreen.ConcourseScreen(f.overChat)
+  const board = spawn ConcourseScreen.ConcourseScreen(f.overChat)
+  let landing: ConcourseScreen.Landing = { kind: "face", record: "", dir: "" }
+  try {
+    landing = await board
+  } catch (e: Fault) {
+    f.note = `sessions stopped: ${e.what} at ${e.at}`
+  }
   f.previous = compositor.start()
   f.reader = keys.start(PASTE)
   f.liveCount = queries.countLiveConcourseWorkers()

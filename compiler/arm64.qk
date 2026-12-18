@@ -13,7 +13,7 @@ const LOST = -0x10000000000
 const SAVED = 0x100000
 const LATE = 0x200000
 
-type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, base: int, clears: bool, exit: int, live: bool, sites: int[], spots: int[] }
+type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, base: int, clears: bool, exit: int, live: bool, sites: int[], marks: int[], spots: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   const start = a.size
@@ -21,9 +21,11 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   entry(a, program, target)
   dwarf.routine(a, "start", start, 0, 0, [], [])
   let codes: int[] = []
+  places.reserve(a)
   for (const p of program.functions) { piece(a, p, target, codes, program.own) }
   arm64fast.stubs(a, codes)
   if (target.slots > 0) { bind(a, target) }
+  places.attach(a)
   assembly.link(a, target)
 }
 
@@ -101,6 +103,14 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   }
   call(a, "rt_heap.begin")
   word(a, 0xaa0003fc)
+  word(a, 0x910003e9)
+  word(a, 0xf9000000 | (layout.FLOOR >> 3) << 10 | 28 << 5 | 9)
+  if (target.system == "macos") {
+    word(a, 0xaa1c03e0)
+    locate(a, assembly.named(a, "rt_fault.caught"), 1)
+    call(a, "rt_os.faulty")
+    word(a, 0xaa1c03e0)
+  }
   if (target.system == "windows") { call(a, "rt_os.begin") }
   const arguments = reachable.arguments(program)
   if (arguments) {
@@ -124,6 +134,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   if (p.name == "rt_arena.clear" && p.argc == 2) {
     for (const zeroing of [0xd53b00f0, 0xf100121f, 0x54000261, 0xf240141f, 0x540000a0, 0xeb01001f, 0x540001e2, 0xf800841f, 0x17fffffb, 0xd1040030, 0xeb10001f, 0x54000148, 0xd50b7420, 0x91010011, 0xd50b7431, 0x91020011, 0xd50b7431, 0x91030011, 0xd50b7431, 0x91040000, 0x17fffff6]) { word(a, zeroing) }
   }
+  if (p.name.startsWith("rt_fault.")) { fault(a, p, target) }
   const start = a.size
   const patches = a.patches.length
   const rows = a.rows.length
@@ -139,11 +150,12 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
     for (let k = 0; k < p.labels; k += 1) { a.labels[assembly.local(a, k)] = -1 }
     body(a, p, target, codes, true)
   }
+  places.close(a, rows)
   dwarf.routine(a, p.name, a.labels[assembly.named(a, p.name)], rows, steps, p.locals, a.homes)
 }
 
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
-  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
+  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], marks: [], spots: [] }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
   let limit = 17
   let leaf = true
@@ -1218,6 +1230,26 @@ function exitGroup(mut a: schema.Code, status: int) {
   move(a, 0, status)
   move(a, 8, 94)
   word(a, 0xd4000001)
+}
+
+function fault(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
+  if (p.name == "rt_fault.able" && p.argc == 0) {
+    word(a, 0xd2800020)
+    word(a, 0xd65f03c0)
+  } else if (p.name == "rt_fault.sp" && p.argc == 0) {
+    word(a, 0x910003e0)
+    word(a, 0xd65f03c0)
+  } else if (p.name == "rt_fault.arm" && p.argc == 1) {
+    for (let k = 0; k < 6; k += 1) { word(a, 0xa9000000 | (2 * k) << 15 | (20 + 2 * k) << 10 | (19 + 2 * k)) }
+    for (const w of [0x910003e1, 0xf9000000 | 12 << 10 | 1, 0xd2800000, 0xd65f03c0]) { word(a, w) }
+  } else if (p.name == "rt_fault.land" && p.argc == 2) {
+    for (let k = 0; k < 6; k += 1) { word(a, 0xa9400000 | (2 * k) << 15 | (20 + 2 * k) << 10 | (19 + 2 * k)) }
+    for (const w of [0xf9400000 | 12 << 10 | 2, 0x9100005f, 0xaa0103e0, 0xd65f03c0]) { word(a, w) }
+  } else if (p.name == "rt_fault.caught" && p.argc == 0 && target.system == "macos") {
+    for (const w of [0xf9400000 | 6 << 10 | 4 << 5 | 9, 0xf9400000 | 30 << 10 | 9 << 5 | 28, 0xf9400000 | 34 << 10 | 9 << 5 | 1, 0xf9400000 | 33 << 10 | 9 << 5 | 3, 0xf9400000 | 9 << 5 | 4, 0xaa1c03e0]) { word(a, w) }
+    call(a, "rt_fault.signalled")
+    word(a, 0xd4200000)
+  }
 }
 
 function packed(mut a: schema.Code) {

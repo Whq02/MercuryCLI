@@ -1,5 +1,7 @@
 type Interrupted = { door: string, call: string }
 
+type Fault = { what: string, at: string }
+
 const JOURNAL = 64
 const STATE = 72
 const HEAD = 0
@@ -20,7 +22,9 @@ const STEPPER = 112
 const PARKED = 120
 const TURNS = 128
 const TAPED = 136
-const POOL = 144
+const LAND = 144
+const FAULTS = 152
+const POOL = 160
 const INSIDE = 0x100000000
 
 const SERIAL = 8
@@ -738,7 +742,43 @@ function step(h: int): int {
 function turn(h: int, state: int, task: int): int {
   store(state + CURRENT, task)
   attend(h, load(load(task + GROUP)))
-  return invoke(load(state + STEPPER), load(task + FRAME))
+  const outer = load(state + LAND)
+  const buf = rt_heap.alloc(h, 104)
+  let result = 0
+  if (rt_fault.arm(buf) == 0) {
+    store(state + LAND, buf)
+    result = invoke(load(state + STEPPER), load(task + FRAME))
+  }
+  store(state + LAND, outer)
+  rt_heap.free(h, buf)
+  return result
+}
+
+function faults(h: int, shape: int): int {
+  store(load(h + STATE) + FAULTS, shape)
+  return 0
+}
+
+function landing(h: int): int {
+  const buf = rt_heap.alloc(h, 104)
+  store(load(h + STATE) + LAND, buf)
+  return buf
+}
+
+function faulted(h: int, state: int, what: int, at: int): int {
+  const task = load(state + CURRENT)
+  const failure = rt_record.make(h, load(state + FAULTS))
+  store(failure + layout.SHARED, 0)
+  store(failure + layout.FIELDS, what)
+  store(failure + layout.FIELDS + 8, at)
+  let f = load(task + FRAME)
+  while (f != 0) {
+    const parent = load(f + PARENT)
+    recycle(state, f)
+    f = parent
+  }
+  store(task + FAULT, failure)
+  return settle(h, state, task, 0)
 }
 
 function plan(h: int, prompt: int): int {
