@@ -295,3 +295,4 @@ src/platform/files/file.ts -> mercury/platform/files/filesFile.qk (an atomic wri
 src/platform/files/path.ts -> mercury/platform/files/filesPath.qk (localPath's Windows device-path form waits for windowsPaths with the Windows bash road)
 src/platform/files/cwd.ts -> mercury/platform/files/filesCwd.qk (a crewmate's own folder is its seat's, seatIn/seatFolder, where today's keeps it per async context)
 src/platform/health/healthFix.ts -> mercury/platform/health/healthFix.qk
+src/platform/processes/spawnPlan.ts -> mercury/platform/processes/spawnPlan.qk (a plan is one command line for the shell door, quoted for sh or cmd.exe; runShown streams its output as it runs)

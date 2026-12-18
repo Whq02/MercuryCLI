@@ -25,8 +25,16 @@ function healthAction(rest: string[]): int uses files, clock, shell, screen, ran
     screen.error(commandLine.unknownOption(parsed.unknown[0], HEALTH_OPTIONS))
     return 2
   }
-  if (parsed.operands.length > 0) {
-    screen.error(`health ${parsed.operands[0]} is not built yet \u{2014} waits for daemon/process-sweep/processSweepRun`)
+  if (parsed.operands.length > 1) {
+    screen.error(commandLine.excess("health", 1, parsed.operands))
+    return 2
+  }
+  if (parsed.operands.length == 1 && parsed.operands[0] != "") {
+    if (parsed.operands[0] != "processes") {
+      screen.error(`unknown health topic: ${parsed.operands[0]} (the one topic is "processes")`)
+      return 2
+    }
+    screen.error(cli.notBuilt(`${product.binaryName()} health processes`, "daemon/process-sweep/processSweepRun"))
     return 1
   }
   if (commandLine.on(parsed.given, "fix")) {
