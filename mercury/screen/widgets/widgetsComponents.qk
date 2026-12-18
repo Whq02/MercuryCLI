@@ -1,4 +1,4 @@
-type Center = { view: string, subtitle: string, footer: string, footerWarning: string, captureInput: bool, closeKeys: footerHint.FooterCloseKeys, bodyScrolls: bool }
+type Center = { view: string, subtitle: string, footer: string, footerWarning: string, captureInput: bool, closeKeys: footerHint.FooterCloseKeys, bodyScrolls: bool, top?: int }
 
 const CENTER_CLOSE = "dismiss"
 
@@ -52,14 +52,50 @@ function CommandCenter(center: Center, body: string[], columns: int, slotRows: i
   const drawn = (center.footerWarning == "" ? "" : color.paint(center.footerWarning, t.warning) + (footerText == "" ? "" : color.paint(" \u{b7} ", t.textMuted))) + color.paint(footerText, t.textMuted)
   const guide = (fullKeyGuide ? wrap.lines(drawn, room) : [wrap.clip(drawn, room, "\u{2026}")]).map(row => center.closeKeys == "none" ? row : click.bare(row, CENTER_CLOSE))
   const lockup = ProductLockup(center.view, center.subtitle, " \u{2014} ", isCompact, t)
+  const cap = commandCenterBodyRows(center, columns, slotRows, isCompact)
   if (isCompact) {
     const headRows = slotRows > 1 ? 1 : 0
     const footRows = slotRows > 2 ? min(guide.length, slotRows - 2) : 0
     const head: string[] = headRows > 0 ? [lockup] : []
-    return [...head, ...body.slice(0, max(0, slotRows - headRows - footRows)), ...guide.slice(0, footRows)]
+    return [...head, ...windowed(body, center.top ?? 0, cap, max(1, columns)), ...guide.slice(0, footRows)]
   }
-  const lines = [lockup, ...body, "", ...guide]
+  const lines = [lockup, ...windowed(body, center.top ?? 0, cap, max(1, columns - 4)), "", ...guide]
   return compositor.box(lines, columns, lines.length + 2, color.ink(t.borderStrong), 1)
+}
+
+function commandCenterBodyRows(center: Center, columns: int, slotRows: int, isCompact: bool): int {
+  const warnPrefix = center.footerWarning == "" ? "" : `${center.footerWarning} \u{b7} `
+  const footerBudget = max(0, columns - 4)
+  const footerWords = footerHint.composeFooterHint(center.footer, center.closeKeys, center.captureInput)
+  const guideRows = footerWords.includes("pgup/pgdn") ? wrap.lines(`${warnPrefix}${footerWords}`, max(1, footerBudget)).length : 1
+  if (isCompact) {
+    const headRows = slotRows > 1 ? 1 : 0
+    const footRows = slotRows > 2 ? min(guideRows, slotRows - 2) : 0
+    return max(0, slotRows - headRows - footRows)
+  }
+  return max(1, slotRows - 5 - (guideRows - 1))
+}
+
+function windowed(body: string[], top: int, cap: int, width: int): string[] {
+  if (body.length <= cap) {
+    return body
+  }
+  const from = min(max(0, top), body.length - cap)
+  return popupList.PopupListViewport(body.slice(from, from + cap), width, from, body.length - from - cap)
+}
+
+function followed(top: int, from: int, to: int, cap: int, total: int): int {
+  if (total <= cap) {
+    return 0
+  }
+  let next = min(max(0, top), total - cap)
+  if (to >= next + cap) {
+    next = to - cap + 1
+  }
+  if (from < next) {
+    next = from
+  }
+  return min(max(0, next), total - cap)
 }
 
 function progressBar(t: mercuryTokens.Tokens, value: float, most: int, width: int, showPct: bool): string {

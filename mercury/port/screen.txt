@@ -891,3 +891,5 @@ src/screen/composer/SlotOfferCard.tsx -> mercury/screen/composer/SlotOfferCard.q
 src/screen/cockpit/traceSnapshot.ts -> mercury/screen/cockpit/traceSnapshot.qk
 src/screen/cockpit/awaySummary.ts -> mercury/screen/cockpit/awaySummary.qk (collectAwayWork is engine/compaction/foldEntries.qk foldedWorkOf; the fold's prior work is handed in)
 src/screen/composer/useComposerVoice.ts -> mercury/screen/composer/useComposerVoice.qk (the hold-to-talk filter runs on the keys ChatKeys.press reads; holdToTalk's edits are taken there; tick and the receipt run in the window's loop)
+src/screen/widgets/parity/AccountView.tsx -> mercury/screen/widgets/parity/AccountView.qk (hosted from commands/accounts: identities and the active families' usage settle in a kept job, ↵ that opens Logins closes the view and runs /logins, ⌫ and r go through the command's orders)
+src/screen/widgets/parity/accountRows.tsx -> mercury/screen/widgets/parity/accountRows.qk

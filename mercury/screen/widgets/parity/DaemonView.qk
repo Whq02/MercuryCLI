@@ -139,7 +139,7 @@ function DaemonView(start: State, columns: int, slotRows: int, isCompact: bool, 
     if (v.version != "") {
       body.push("", ...widgetsComponents.WarningBanner("warn", "version", v.version, inner, t))
     }
-    body.push(widgetsComponents.SectionHeader("Workers", v.workers.length, inner, t), ...workerLines(s, columns, g, t))
+    body.push("", widgetsComponents.SectionHeader("Workers", v.workers.length, inner, t), ...workerLines(s, columns, g, t))
     const leases = v.leases
     if (leases != null) {
       body.push("", color.paint("  leases ", mercuryPalette.FAINT) + color.paint(`${leases}`, mercuryPalette.SECOND))
