@@ -2422,6 +2422,59 @@ function mcpResourceBlobNotSaved(failure: string): string { return `Binary conte
 function mcpSessionExpired(serverName: string): string { return `MCP session for ${serverName} expired` }
 const MERCURY_SERVER_INSTRUCTIONS = "In-process tools: enforced file and directory leases (take, list, release, transfer) and TUI capture (render_tui). Take a lease when agents share files."
 const MERCURY_SERVER_TOOLS = "[{\"name\":\"lease_take\",\"title\":\"Take project file leases\",\"description\":\"Take project-relative paths for this session and agent: files, or a directory with a trailing slash, which is one lease covering everything under it. While you hold a path, another agent\u{2019}s write to it is refused in every write tool and in a shell command that shows or names it. Live holders are named and refused. Released via lease_release, handed over via lease_transfer, or ended with the holder. A write a program computes while it runs is not stopped, nor is one an outside MCP server makes when a tool asks it to, and a lease does not reach a process that was already running when it was taken: an isolated worktree keeps such a write in the lane\u{2019}s own tree, and the fold refuses a lane that reached outside its leases.\",\"inputSchema\":{\"\$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"paths\":{\"minItems\":1,\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Project-relative files or \\\"/\\\"-suffixed directories (no globs).\"}},\"required\":[\"paths\"]},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false}},{\"name\":\"lease_release\",\"title\":\"Release your file leases\",\"description\":\"Release the current holder\u{2019}s project leases (named paths, or all held when omitted). Session director may pass agentId or all: true for its session.\",\"inputSchema\":{\"\$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"paths\":{\"description\":\"Exact project-relative paths (omit/null for all held).\",\"anyOf\":[{\"type\":\"array\",\"items\":{\"type\":\"string\"}},{\"type\":\"null\"}]},\"agentId\":{\"description\":\"Director only: target agent in session.\",\"anyOf\":[{\"type\":\"string\",\"minLength\":1},{\"type\":\"null\"}]},\"all\":{\"description\":\"Director only: release every holder in session.\",\"type\":[\"boolean\",\"null\"]}}},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false}},{\"name\":\"lease_transfer\",\"title\":\"Hand file leases to another agent\",\"description\":\"Hand leases you hold to another agent in one step: no moment in which the paths are free, and the receiver is told. Paths are spelled as lease_list shows them. Session director may pass fromAgentId to move another agent\u{2019}s leases.\",\"inputSchema\":{\"\$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"paths\":{\"minItems\":1,\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Leased project-relative paths, as lease_list shows them.\"},\"toAgentId\":{\"type\":\"string\",\"minLength\":1,\"description\":\"The receiving agent: its agent id or its crew board name.\"},\"toSessionId\":{\"description\":\"The receiver\u{2019}s session (default own).\",\"anyOf\":[{\"type\":\"string\",\"minLength\":1},{\"type\":\"null\"}]},\"fromAgentId\":{\"description\":\"Director only: the agent whose leases move.\",\"anyOf\":[{\"type\":\"string\",\"minLength\":1},{\"type\":\"null\"}]},\"commitSha\":{\"description\":\"The commit that carries the work handed over, when there is one.\",\"anyOf\":[{\"type\":\"string\",\"pattern\":\"^[0-9a-f]{7,64}\$\"},{\"type\":\"null\"}]}},\"required\":[\"paths\",\"toAgentId\"]},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false}},{\"name\":\"lease_list\",\"title\":\"List current file leases\",\"description\":\"List project lease holders (count and common directory per holder, plus lease rows when \u{2264}100 or when agentId is given).\",\"inputSchema\":{\"\$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"agentId\":{\"description\":\"List this agent\u{2019}s first 100 paths.\",\"anyOf\":[{\"type\":\"string\",\"minLength\":1},{\"type\":\"null\"}]},\"sessionId\":{\"description\":\"Agent\u{2019}s session (default own).\",\"anyOf\":[{\"type\":\"string\",\"minLength\":1},{\"type\":\"null\"}]}}},\"annotations\":{\"readOnlyHint\":true}},{\"name\":\"render_tui\",\"title\":\"Render the Mercury TUI to a PNG image\",\"description\":\"Capture the real Mercury TUI in a PTY as an inline PNG image to verify UI/Ink changes (not shown in mercury run). scenario is boot (the opening screen) or a slash command such as /health, which opens a chat and runs it. Defaults: scenario boot, cols 120, rows 44.\",\"inputSchema\":{\"\$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"scenario\":{\"type\":\"string\"},\"cols\":{\"type\":\"number\"},\"rows\":{\"type\":\"number\"}}},\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false}}]"
+const MEDIA_RECIPE_IDENTITY = "Catalogue recipes need schema_version 1, an id and a name."
+function mediaRecipeSlots(id: string): string { return `Catalogue recipe ${id} needs slots with a known id and a required flag.` }
+function mediaRecipeRepeats(id: string): string { return `Catalogue recipe ${id} repeats a slot.` }
+function mediaRecipeModelSlot(id: string): string { return `Catalogue recipe ${id} needs a required model or diffusion_model slot.` }
+function mediaRecipeSizeMultiple(id: string): string { return `Catalogue recipe ${id} has an invalid size_multiple.` }
+function mediaRecipeList(id: string, name: string): string { return `Catalogue recipe ${id} has an invalid ${name} list.` }
+function mediaRecipeRequiredAny(id: string): string { return `Catalogue recipe ${id} has a required_any group naming an undeclared slot.` }
+function mediaRecipeDefaults(id: string): string { return `Catalogue recipe ${id} defaults must be an object.` }
+function mediaRecipeCheckpoint(id: string, layouts: string): string { return `Catalogue recipe ${id} checkpoint needs the built-in recipe it loads through and a layout (${layouts}).` }
+const MEDIA_RUNTIME_TAG = "Catalogue runtime needs a release tag."
+function mediaRuntimeFamilies(name: string): string { return `Catalogue runtime ${name} must be recipe ids.` }
+const MEDIA_RUNTIME_COMPONENT_FAMILIES = "Catalogue runtime componentFamilies must also be listed in families."
+const MEDIA_RUNTIME_PLATFORMS = "Catalogue runtime needs a platform table."
+function mediaRuntimePlatform(key: string): string { return `Catalogue runtime platform ${key} needs a platform-arch key and at least one variant.` }
+function mediaRuntimeVariants(key: string): string { return `Catalogue runtime ${key} variants need a name, a binary name and archives.` }
+function mediaRuntimeSource(key: string, variant: string): string { return `Catalogue runtime ${key}/${variant} needs a pinned source revision and archive fallback.` }
+function mediaRuntimeArchives(key: string, variant: string): string { return `Catalogue runtime ${key}/${variant} archives need a zip name, byte size and SHA-256.` }
+function mediaUnsupported(id: string, recipe: string, tag: string): string { return `${id} needs a stable-diffusion.cpp build that loads recipe ${recipe} from components; the catalogue runtime ${tag} does not. Wait for a runtime update.` }
+function mediaNoVariant(platform: string): string { return `There is no runtime variant for this platform (${platform}). Install a compatible local runtime for this platform.` }
+function mediaUnknownVariant(name: string, platform: string, names: string): string { return `Unknown runtime variant ${name} for ${platform}. Choose ${names}.` }
+const MEDIA_CATALOGUE_ARRAYS = "Catalogue must contain model, file and recipe arrays."
+const MEDIA_CATALOGUE_LICENCE_RECIPE = "Catalogue models need a licence line and an engine recipe."
+function mediaInvalidField(name: string, id: string): string { return `Invalid ${name} for ${id}.` }
+const MEDIA_CATALOGUE_FILES = "Catalogue files need relative models/ paths and positive byte sizes."
+const MEDIA_CATALOGUE_REVISIONS = "Catalogue file revisions must be commit hashes."
+const MEDIA_CATALOGUE_DIGESTS = "Catalogue file SHA-256 must have 64 lowercase hex characters."
+function mediaBothMinimums(id: string): string { return `Set both minimum dimensions for ${id}.` }
+function mediaNativeSizes(id: string): string { return `Invalid native sizes for ${id}.` }
+function mediaSigmas(id: string): string { return `Invalid sigma schedule for ${id}.` }
+const MEDIA_CATALOGUE_MODEL_IDENTITY = "Catalogue models need an ID, image/video kind and licence line."
+function mediaDefaultsSlots(id: string): string { return `Invalid defaults/slots for ${id}.` }
+function mediaSlotPath(path: string): string { return `Catalogue slot ${path} needs a relative models/ path and file size.` }
+function mediaControlModel(id: string): string { return `Invalid control model ${id}.` }
+function mediaUpscalerModel(id: string): string { return `Invalid upscaler model ${id}.` }
+function mediaRecipeFit(id: string, recipe: string, problems: string): string { return `${id} does not fit recipe ${recipe}: ${problems}.` }
+function mediaRequiredAny(id: string, group: string, recipe: string): string { return `${id} needs one of ${group} for recipe ${recipe}.` }
+function mediaComponentLoading(recipe: string): string { return `Catalogue runtime lists family ${recipe} without component loading, but recipe ${recipe} names no checkpoint to join into.` }
+function mediaMinimumSize(id: string, width: int, height: int): string { return `${id} draws at ${width}\u{d7}${height} or ${height}\u{d7}${width} and larger.` }
+function mediaMultiple(id: string, multiple: int): string { return `Dimensions for ${id} must be multiples of ${multiple}.` }
+const MEDIA_CWD_ABSOLUTE = "cwd must be an absolute project directory."
+const MEDIA_OUTPUT_SYMLINK = "Output directory must not be a symlink."
+const MEDIA_REFERENCE_PATH = "Use an absolute image path, or supply cwd."
+const MEDIA_REFERENCE_SIZE = "Reference must be an image file of at most 32 MiB."
+const MEDIA_REFERENCE_FORMAT = "Reference must be PNG, JPEG or WebP."
+const MEDIA_FRAMES_OR_SECONDS = "Supply frames or seconds, not both."
+const MEDIA_MINIMAX_FPS = "MiniMax-H3 uses 24 fps."
+const MEDIA_MINIMAX_FRAMES = "MiniMax-H3 frames must be 17n+5 (for example 39 or 56)."
+const MEDIA_WAN_FRAMES = "Wan frames must be 4n+1 (for example 33, 49 or 81)."
+function mediaSetFrames(id: string): string { return `Set frames for ${id} in the call or catalogue.` }
+function mediaFramePattern(id: string, multiple: int, offset: int): string { return `Frames for ${id} must follow ${multiple}n+${offset}.` }
+function mediaNoSuchFile(syscall: string, path: string): string { return `ENOENT: no such file or directory, ${syscall} '${path}'` }
+function mediaDenied(syscall: string, path: string): string { return `EACCES: permission denied, ${syscall} '${path}'` }
+function mediaMissingWeight(path: string, id: string): string { return `Missing or incomplete weight: ${path}. Run setup pull-model ${id}.` }
 function mercuryToolFailed(tool: string, why: string): string { return `${tool} failed: ${why}` }
 function mercuryInvalidArguments(tool: string, issues: string): string { return `Input validation error: Invalid arguments for tool ${tool}: ${issues}` }
 const LEASE_TRANSFER_DIRECTOR_ONLY = "only the session director can hand over another agent\u{2019}s leases"

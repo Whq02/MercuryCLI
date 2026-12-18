@@ -1,0 +1,102 @@
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+function base64Of(data: string): string {
+  let parts: string[] = []
+  let piece = ""
+  let at = 0
+  while (at + 3 <= data.length) {
+    const n = (data.charCodeAt(at) << 16) | (data.charCodeAt(at + 1) << 8) | data.charCodeAt(at + 2)
+    piece += LETTERS[(n >> 18) & 63]
+    piece += LETTERS[(n >> 12) & 63]
+    piece += LETTERS[(n >> 6) & 63]
+    piece += LETTERS[n & 63]
+    at += 3
+    if (piece.length >= 65536) {
+      parts.push(piece)
+      piece = ""
+    }
+  }
+  const left = data.length - at
+  if (left == 1) {
+    const n = data.charCodeAt(at) << 16
+    piece += `${LETTERS[(n >> 18) & 63]}${LETTERS[(n >> 12) & 63]}==`
+  } else if (left == 2) {
+    const n = (data.charCodeAt(at) << 16) | (data.charCodeAt(at + 1) << 8)
+    piece += `${LETTERS[(n >> 18) & 63]}${LETTERS[(n >> 12) & 63]}${LETTERS[(n >> 6) & 63]}=`
+  }
+  parts.push(piece)
+  return parts.join("")
+}
+
+function letterValue(c: int): int {
+  if (c >= 65 && c <= 90) {
+    return c - 65
+  }
+  if (c >= 97 && c <= 122) {
+    return c - 71
+  }
+  if (c >= 48 && c <= 57) {
+    return c + 4
+  }
+  if (c == 43 || c == 45) {
+    return 62
+  }
+  if (c == 47 || c == 95) {
+    return 63
+  }
+  return -1
+}
+
+function bytesOfBase64(text: string): string | null {
+  let parts: string[] = []
+  let codes: int[] = []
+  let bits = 0
+  let count = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 61 || c == 10 || c == 13 || c == 32 || c == 9) {
+      continue
+    }
+    const v = letterValue(c)
+    if (v < 0) {
+      return null
+    }
+    bits = (bits << 6) | v
+    count += 6
+    if (count >= 8) {
+      count -= 8
+      codes.push((bits >> count) & 255)
+      bits = bits & ((1 << count) - 1)
+      if (codes.length >= 4096) {
+        parts.push(String.fromCharCode(...codes))
+        codes = []
+      }
+    }
+  }
+  parts.push(String.fromCharCode(...codes))
+  return parts.join("")
+}
+
+function u16le(data: string, at: int): int {
+  return data.charCodeAt(at) | (data.charCodeAt(at + 1) << 8)
+}
+
+function u32le(data: string, at: int): int {
+  return data.charCodeAt(at) | (data.charCodeAt(at + 1) << 8) | (data.charCodeAt(at + 2) << 16) | (data.charCodeAt(at + 3) << 24)
+}
+
+function u64le(data: string, at: int): int {
+  return u32le(data, at) | (u32le(data, at + 4) << 32)
+}
+
+function u32be(data: string, at: int): int {
+  return (data.charCodeAt(at) << 24) | (data.charCodeAt(at + 1) << 16) | (data.charCodeAt(at + 2) << 8) | data.charCodeAt(at + 3)
+}
+
+function be32(n: int): string {
+  return String.fromCharCode(...[(n >> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255])
+}
+
+function le64(n: int): string {
+  return String.fromCharCode(...[n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >> 24) & 255, (n >> 32) & 255, (n >> 40) & 255, (n >> 48) & 255, (n >> 56) & 255])
+}
