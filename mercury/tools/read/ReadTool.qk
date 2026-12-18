@@ -10,7 +10,7 @@ function inputSchema(): string uses shell {
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
   try {
-    const output = readCall.readCall(given, use.seat, use.model)
+    const output = readCall.readCall(given, use.seat, use.model, use.history)
     const answer = readCall.answer(output)
     const result = readCall.toolUseResult(output)
     if (answer.images.length == 0) {

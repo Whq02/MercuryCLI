@@ -44,7 +44,7 @@ function readAgain(seat: string, moved: Moved): readSchema.Output | null uses fi
     input += `,"limit":${limit}`
   }
   try {
-    const read = readCall.readCall(wirecore.parse(`${input}}`), seat, "")
+    const read = readCall.readCall(wirecore.parse(`${input}}`), seat, "", [])
     if (moved.windowed) {
       fileStateCache.delete(seat, moved.path)
     } else {
@@ -152,7 +152,7 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
   if (limit != null) {
     input += `,"limit":${limit}`
   }
-  const read = readCall.readCall(wirecore.parse(`${input}}`), seat, "")
+  const read = readCall.readCall(wirecore.parse(`${input}}`), seat, "", [])
   if (read.type == "image" || read.type == "file_unchanged") {
     return null
   }

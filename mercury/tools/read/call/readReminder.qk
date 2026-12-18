@@ -1,17 +1,51 @@
-let carried: Map<string, bool> = new Map()
+const REMINDER_TAKEN_CAP = 256
 
-door function takeReminder(seat: string): bool {
-  if (carried.has(seat)) {
-    return false
+let reminderTakenBy: string[] = []
+
+door function takenBy(id: string): bool {
+  if (reminderTakenBy.includes(id)) {
+    return true
   }
-  carried.set(seat, true)
-  return true
-}
-
-door function forgetReminder(seat: string) {
-  carried.delete(seat)
+  reminderTakenBy.push(id)
+  if (reminderTakenBy.length > REMINDER_TAKEN_CAP) {
+    reminderTakenBy = reminderTakenBy.slice(1)
+  }
+  return false
 }
 
 function cyberRiskReminderFor(engineModel: string): string {
   return factsCapabilities.getCanonicalName(engineModel) == "claude-opus-4-6" ? "" : prompts.CYBER_RISK_MITIGATION_REMINDER
+}
+
+function textCarriesReminder(text: string): bool {
+  return text.trimEnd().endsWith(prompts.CYBER_RISK_MITIGATION_REMINDER.trimEnd())
+}
+
+function contextCarriesReminder(history: dialog.Turn[]): bool {
+  for (const turn of systemMessages.getMessagesAfterFoldBoundary(history)) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "file") {
+        const content = wirecore.at(part.fields ?? null, "content")
+        if (wirecore.text(content, "type") == "text" && wirecore.text(wirecore.at(content, "file"), "content") != "") {
+          return true
+        }
+      }
+      if (part.kind == "result" && (textCarriesReminder(part.text) || (part.blocks ?? []).some(block => block.kind == "text" && textCarriesReminder(block.text)))) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function takeReminder(history: dialog.Turn[]): bool {
+  if (contextCarriesReminder(history)) {
+    return false
+  }
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    if (history[at].role == "assistant") {
+      return !takenBy(history[at].id ?? `#${at}`)
+    }
+  }
+  return true
 }

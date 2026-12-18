@@ -68,12 +68,12 @@ function rendered(file: string, content: string, numLines: int): readSchema.Outp
   return { type: "text", file: readSchema.textFile(file, content, numLines, 1, numLines), shown: readSchema.plain() }
 }
 
-function settle(lane: readSchema.Output, seat: string, model: string): readSchema.Output {
+function settle(lane: readSchema.Output, history: dialog.Turn[], model: string): readSchema.Output {
   if (lane.type != "text" || lane.file.content == "") {
     return lane
   }
   let file = lane.file
-  file.reminder = readReminder.takeReminder(seat) ? readReminder.cyberRiskReminderFor(model) : ""
+  file.reminder = readReminder.takeReminder(history) ? readReminder.cyberRiskReminderFor(model) : ""
   return { type: "text", file, shown: lane.shown }
 }
 
@@ -92,7 +92,7 @@ function unchanged(entry: fileStateCache.FileState | null, given: readSchema.Inp
   }
 }
 
-function readCall(given: json.Value, seat: string, model: string): readSchema.Output uses files, shell, clock, random fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[]): readSchema.Output uses files, shell, clock, random fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
   let request = input(given)
   try {
@@ -120,7 +120,7 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
     }
     if (kind == "url") {
       const target = readTarget.renderUrlDelegation(request.file_path)
-      return settle(rendered(request.file_path, target.content, target.numLines), seat, model)
+      return settle(rendered(request.file_path, target.content, target.numLines), history, model)
     }
   }
   const rawExpanded = filesPath.expandPath(request.file_path, cwd)
@@ -134,7 +134,7 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
   const ext = readCallTarget.extensionOf(effectiveRawPath)
   if (readTarget.readTargetsEnabled() && readTarget.isDirectoryTarget(fullFilePath)) {
     const target = readTarget.renderDirectoryTarget(fullFilePath)
-    return settle(rendered(request.file_path, target.content, target.numLines), seat, model)
+    return settle(rendered(request.file_path, target.content, target.numLines), history, model)
   }
   try {
     const stats = files.stat(fullFilePath)
@@ -158,7 +158,7 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
   }
   const declared = fileReadLimits.getDefaultFileReadingLimits()
   try {
-    return settle(dispatch(fullFilePath, split.rawPath, request, parsedRanges, ext, seat, declared, model, richTarget), seat, model)
+    return settle(dispatch(fullFilePath, split.rawPath, request, parsedRanges, ext, seat, declared, model, richTarget), history, model)
   } catch (e: files.NotFound) {
     let alternate = readCallTarget.resolveCanonicalNearMissPath(fullFilePath)
     if (alternate == "") {
@@ -170,7 +170,7 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
         if (alternate != fullFilePath && lane.type == "text") {
           lane = { type: "text", file: lane.file, shown: { ...lane.shown, resolvedName: paths.basename(filesPath.style(), alternate) } }
         }
-        return settle(lane, seat, model)
+        return settle(lane, history, model)
       } catch (again: files.NotFound) {
       }
     }
