@@ -84,6 +84,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     return again(next, tree, timing)
   }
   if (!tree.whole) {
+    tree.stamp = jobemit.fingerprint(tree)
     lower.place(tree, b)
     let pieces: schema.Piece[] = []
     let next = 0
@@ -185,6 +186,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   }
   let lowered = program
   if (b.error == "") {
+    tree.stamp = jobemit.fingerprint(tree)
     lowered = lower.program(tree, b)
     times.mark(timing, "lower")
   }

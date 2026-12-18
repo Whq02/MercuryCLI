@@ -211,7 +211,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.data(p, t.target.name)
       runtime(p, "rt_os", "machine", 2)
     case builtin.BUILD:
-      ilist.data(p, `${jobemit.fingerprint(t)}`)
+      ilist.data(p, `${t.stamp}`)
   }
   emitexpr.forget(p, mark)
 }

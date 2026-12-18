@@ -593,7 +593,7 @@ function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words:
   let stops: int[] = []
   ilist.heap(q)
   ilist.load(q, 0)
-  ilist.number(q, jobemit.fingerprint(t))
+  ilist.number(q, t.stamp)
   ilist.number(q, at(codes, "main.main"))
   ilist.number(q, words)
   ilist.number(q, named)

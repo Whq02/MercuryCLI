@@ -6,6 +6,7 @@ type Spelling = { id: int }
 
 type Tree = {
   files: Source[],
+  stamp: int,
   catalog: string,
   carried: Map<string, string>,
   index: shelf.Index,
@@ -191,7 +192,7 @@ type Image = { words: int[], size: int, error: string }
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int, slots: int, debug: bool, limit: int }
 
 function empty(files: Source[], target: Target): Tree {
-  let t: Tree = { files: files, catalog: "", carried: new Map(), index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], words: [""], tokens: [], starts: [], nodes: [], spill: [], emptyKids: [], roots: [], memories: new Map(), generic: false, arrows: [], called: new Map(), orders: [], arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, sharing: false, remembering: false, changing: new Map(), shared: new Map(), changed: new Map(), written: new Map(), caught: new Map(), waits: new Map(), floated: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, skimming: false, lexed: 0, whole: false, file: 0, kept: [], mended: [], readWords: [], readSlots: [], readHomes: [], bodies: [], groups: [], group: 0, depth: 0, chain: [], heads: [], homes: [-1], types: [], typeIds: new Map(), forms: [], inner: [], outer: [], plains: [], lists: [], nulls: [], unions: [], sigs: [], lines: [], error: "" }
+  let t: Tree = { files: files, stamp: 0, catalog: "", carried: new Map(), index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], words: [""], tokens: [], starts: [], nodes: [], spill: [], emptyKids: [], roots: [], memories: new Map(), generic: false, arrows: [], called: new Map(), orders: [], arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, sharing: false, remembering: false, changing: new Map(), shared: new Map(), changed: new Map(), written: new Map(), caught: new Map(), waits: new Map(), floated: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, skimming: false, lexed: 0, whole: false, file: 0, kept: [], mended: [], readWords: [], readSlots: [], readHomes: [], bodies: [], groups: [], group: 0, depth: 0, chain: [], heads: [], homes: [-1], types: [], typeIds: new Map(), forms: [], inner: [], outer: [], plains: [], lists: [], nulls: [], unions: [], sigs: [], lines: [], error: "" }
   typekey.open(t)
   return t
 }
