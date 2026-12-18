@@ -25,6 +25,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
         if ((t.nodes[local].m & 16) == 0) {
           scopes.read(t, b, local)
         }
+        if (t.called.size > 0 && closures.kept(t, local) >= 0) {
+          t.called.delete(closures.kept(t, local))
+        }
         actual = t.nodes[local].ty
       }
       const narrowed = s.narrow.size > 0 ? s.narrow.get(t.nodes[id].ref) : null

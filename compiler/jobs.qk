@@ -123,11 +123,18 @@ function alone(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[
   if (doors.size == 0) {
     return
   }
+  let own: Map<int, bool> = new Map()
+  for (const id of t.arrows) {
+    const piece = index.get(closures.ARROW + String(id))
+    if (piece != null && t.called.has(id)) {
+      own.set(piece, true)
+    }
+  }
   let held: Map<string, int[]> = new Map()
   for (const name of values.keys()) {
     const piece = index.get(name)
     const ty = values.get(name)
-    if (piece != null && ty != null) {
+    if (piece != null && ty != null && !own.has(piece)) {
       for (const bare of [false, true]) {
         const shape = closures.shape(t, ty, bare)
         let pieces: int[] = []
@@ -144,12 +151,12 @@ function alone(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[
   for (const start of doors.keys()) {
     const root = doors.get(start)
     if (root != null && b.error == "") {
-      reaches(t, b, functions, index, asks, held, doors, known, start, root)
+      reaches(t, b, functions, index, asks, held, own, doors, known, start, root)
     }
   }
 }
 
-function reaches(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[], index: Map<string, int>, asks: string[][], held: Map<string, int[]>, doors: Map<int, int>, mut known: Map<int, int[]>, start: int, root: int) {
+function reaches(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[], index: Map<string, int>, asks: string[][], held: Map<string, int[]>, own: Map<int, bool>, doors: Map<int, int>, mut known: Map<int, int[]>, start: int, root: int) {
   const names = memory.learn(t, b, root).names
   const name = t.nodes[root].text
   const kept = t.nodes[names[0]].text
@@ -158,7 +165,7 @@ function reaches(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piec
   seen.set(start, true)
   for (let k = 0; k < queue.length; k += 1) {
     if (!known.has(queue[k])) {
-      known.set(queue[k], reached(functions[queue[k]], index, asks[queue[k]], held))
+      known.set(queue[k], reached(functions[queue[k]], index, asks[queue[k]], held, own))
     }
     for (const to of pieces(known, queue[k])) {
       if (to < 0) {
@@ -187,7 +194,7 @@ function pieces(known: Map<int, int[]>, piece: int): int[] {
   return found == null ? [] : found
 }
 
-function reached(p: schema.Piece, index: Map<string, int>, shapes: string[], held: Map<string, int[]>): int[] {
+function reached(p: schema.Piece, index: Map<string, int>, shapes: string[], held: Map<string, int[]>, own: Map<int, bool>): int[] {
   let found: int[] = []
   let count = 0
   for (const word of p.ops) {
@@ -197,6 +204,11 @@ function reached(p: schema.Piece, index: Map<string, int>, shapes: string[], hel
     } else if (code == opcode.CALL) {
       const to = index.get(ilist.text(p, word))
       if (to != null) {
+        found.push(to)
+      }
+    } else if (code == opcode.FUNC) {
+      const to = index.get(ilist.text(p, word))
+      if (to != null && own.has(to)) {
         found.push(to)
       }
     } else if (code == opcode.INTR && count < shapes.length && ilist.text(p, word) == closures.INVOKE) {
