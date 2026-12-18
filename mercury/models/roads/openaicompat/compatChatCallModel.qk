@@ -31,10 +31,10 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   if (refused != "") {
     return { refusal: refused, kind: "bad_request", target }
   }
-  return { refusal: "", kind: "", target: { ...target, model: verdict.model, variant: flags(lane, verdict.model), path: verdict.path ?? target.path } }
+  return { refusal: "", kind: "", target: { ...target, model: verdict.model, variant: flags(lane, verdict.model), path: verdict.path ?? target.path, wire: verdict.wire ?? target.wire } }
 }
 
-type Verdict = { refusal: string, kind: string, model: string, path?: string }
+type Verdict = { refusal: string, kind: string, model: string, path?: string, wire?: string }
 
 function pinned(family: string, label: string, id: string, snapshot: compatRoadCatalogue.Snapshot | null): Verdict {
   const listed = compatRoadCatalogue.listedModel(family, snapshot, id)
@@ -68,7 +68,7 @@ function flags(lane: laneRoad.LaneRoad, id: string): string {
   return words.join("+")
 }
 
-function prepared(target: route.Target, request: dialog.Request): dialog.Request uses random {
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses shell, random {
   const lane = road(target.family)
   if (lane == null) {
     return request
@@ -83,7 +83,7 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
 function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | null uses shell {
   const fault = reply.fault
   const other = road(target.family)?.elsewhere
-  return other == null || fault == null || (fault.kind != "auth" && fault.kind != "billing") || reply.parts.length > 0 ? null : other(target)
+  return other == null || fault == null || reply.parts.length > 0 ? null : other(target, fault)
 }
 
 function settled(target: route.Target) {

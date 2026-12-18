@@ -100,3 +100,7 @@ function kimiShortName(id: string): string | null {
   const short = name.startsWith("Kimi ") ? name.slice(5).trimStart() : name
   return short == "" ? name : short
 }
+
+function kimiPreservesThinking(id: string): bool {
+  return [...KIMI_PLAN_PINS, ...KIMI_DISPLAY_PINS].some(pin => pin.thinking == "always-on" && pin.id == id)
+}
