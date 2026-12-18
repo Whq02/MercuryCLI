@@ -1,0 +1,389 @@
+type ScreenMap = { toolUseId: string, display: int, displayId: string, originX: float, originY: float, pointWidth: float, pointHeight: float, imageWidth: int, imageHeight: int, capturedAt: int, region?: bool, zoom?: bool }
+
+type DesktopJudgedApp = { identity: string, name: string }
+
+type DesktopCheckedAct = { action: string, app: DesktopJudgedApp, viaGrant: bool, asked: bool, front: desktopDriver.DesktopApplication | null }
+
+type DesktopTurnHome = { turn: string, app: DesktopJudgedApp }
+
+type DesktopFrame = { displayId: string | null, scale: float | null }
+
+type OwnerDesktopState = { approvedApps: Map<string, string>, checkedActApp: DesktopCheckedAct | null, screen: ScreenMap | null, zoomed: ScreenMap | null, home: DesktopTurnHome | null, frame: DesktopFrame | null }
+
+type ShotRegistration = { path: string, owner: string | null }
+
+type DesktopPhase = "idle" | "driving"
+
+type DesktopSnapshot = { phase: DesktopPhase, app: string | null, identity: string | null, startedAt: int | null }
+
+type DesktopDrivingApp = { identity: string, name: string }
+
+type DesktopListener = () => void uses files, shell, clock, random, screen
+
+type ImageRefusal = { error: string, at: int }
+
+const SCREENSHOT_REGISTRY_CAP = 2000
+const DESKTOP_SHOTS_DIR = "desktop-shots"
+const DESKTOP_SHOTS_KEEP = 200
+const IDLE_DESKTOP_SNAPSHOT: DesktopSnapshot = { phase: "idle", app: null, identity: null, startedAt: null }
+const DRIVING_FOOTER_PREFIX = "hands off \u{2014} Mercury is driving"
+const UNSAFE_LABEL = regex.compile("[^a-zA-Z0-9_-]+", "")
+
+let ownerStates: Map<string, OwnerDesktopState> = new Map()
+let screenshotRegistry: Map<string, ShotRegistration> = new Map()
+let snapshot: DesktopSnapshot = IDLE_DESKTOP_SNAPSHOT
+let listeners: Map<int, DesktopListener> = new Map()
+let nextListener = 0
+let imageRefusals: Map<string, ImageRefusal> = new Map()
+let engineModelRead: string | null = null
+
+function blankState(): OwnerDesktopState {
+  return { approvedApps: new Map(), checkedActApp: null, screen: null, zoomed: null, home: null, frame: null }
+}
+
+door function peekState(owner: string): OwnerDesktopState | null {
+  return ownerStates.get(owner)
+}
+
+door function stateOf(owner: string): OwnerDesktopState {
+  const held = ownerStates.get(owner)
+  if (held != null) {
+    return held
+  }
+  const made = blankState()
+  ownerStates.set(owner, made)
+  return made
+}
+
+door function keepState(owner: string, state: OwnerDesktopState) {
+  ownerStates.set(owner, state)
+}
+
+function appApproved(owner: string, identity: string): bool {
+  const state = peekState(owner)
+  return state != null && state.approvedApps.has(identity)
+}
+
+function approveApp(owner: string, app: DesktopJudgedApp) {
+  let state = stateOf(owner)
+  state.approvedApps.set(app.identity, app.name)
+  keepState(owner, state)
+}
+
+function noteCheckedActApp(owner: string, action: string, app: DesktopJudgedApp, viaGrant: bool = false, front: desktopDriver.DesktopApplication | null = null) {
+  let state = stateOf(owner)
+  state.checkedActApp = { action, app: { identity: app.identity, name: app.name }, viaGrant, asked: false, front }
+  keepState(owner, state)
+}
+
+function markCheckedActAsked(owner: string) {
+  let state = peekState(owner)
+  if (state == null) {
+    return
+  }
+  const held = state.checkedActApp
+  if (held != null) {
+    state.checkedActApp = { ...held, asked: true }
+    keepState(owner, state)
+  }
+}
+
+function consumeCheckedAct(owner: string, action: string): DesktopCheckedAct | null {
+  let state = peekState(owner)
+  if (state == null) {
+    return null
+  }
+  const held = state.checkedActApp
+  state.checkedActApp = null
+  keepState(owner, state)
+  return held != null && held.action == action ? held : null
+}
+
+function peekCheckedActApp(owner: string): DesktopCheckedAct | null {
+  const state = peekState(owner)
+  return state == null ? null : state.checkedActApp
+}
+
+function turnKeyOf(history: dialog.Turn[]): string {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const turn = history[i]
+    if (turn.role != "user" || turn.parts.some(part => part.kind == "result") || turn.parts.every(part => part.kind == "text" && part.meta == true)) {
+      continue
+    }
+    return `message:${turn.id ?? `${i}`}`
+  }
+  return ""
+}
+
+function noteTurnHome(owner: string, turn: string, app: DesktopJudgedApp): DesktopJudgedApp {
+  let state = stateOf(owner)
+  const home = state.home
+  if (home != null && home.turn == turn) {
+    return home.app
+  }
+  const made: DesktopTurnHome = { turn, app: { identity: app.identity, name: app.name } }
+  state.home = made
+  keepState(owner, state)
+  return made.app
+}
+
+function screenOf(owner: string): ScreenMap | null {
+  const state = peekState(owner)
+  return state == null ? null : state.screen
+}
+
+function zoomedScreenOf(owner: string): ScreenMap | null {
+  const state = peekState(owner)
+  return state == null ? null : state.zoomed
+}
+
+function setScreen(owner: string, map: ScreenMap) {
+  let state = stateOf(owner)
+  state.screen = map
+  if (map.zoom != true) {
+    state.zoomed = map
+  }
+  keepState(owner, state)
+}
+
+function chooseFrame(owner: string, shot: { region: bool, scale: float | null } | null, screen: ScreenMap | null) {
+  if (shot != null && shot.region) {
+    return
+  }
+  let state = stateOf(owner)
+  state.frame = shot == null ? null : { displayId: screen == null || screen.region == true ? null : screen.displayId, scale: shot.scale }
+  keepState(owner, state)
+}
+
+function keptFrame(owner: string, region: bool, full: bool): DesktopFrame | null {
+  if (region || full) {
+    return null
+  }
+  const state = peekState(owner)
+  return state == null ? null : state.frame
+}
+
+door function noteScreenshot(owner: string | null, toolUseId: string, filePath: string) {
+  screenshotRegistry.delete(toolUseId)
+  screenshotRegistry.set(toolUseId, { path: filePath, owner })
+  while (screenshotRegistry.size > SCREENSHOT_REGISTRY_CAP) {
+    const oldest = screenshotRegistry.keys()[0]
+    screenshotRegistry.delete(oldest)
+  }
+}
+
+door function registeredShot(toolUseId: string): ShotRegistration | null {
+  return screenshotRegistry.get(toolUseId)
+}
+
+function screenshotPathForToolUse(toolUseId: string): string | null {
+  const held = registeredShot(toolUseId)
+  return held == null ? null : held.path
+}
+
+function screenshotInUse(toolUseId: string): bool {
+  const held = registeredShot(toolUseId)
+  const owner = held == null ? null : held.owner
+  const state = owner == null || owner == "" ? null : peekState(owner)
+  if (state == null) {
+    return false
+  }
+  const shown = state.screen
+  const zoomed = state.zoomed
+  return (shown != null && shown.toolUseId == toolUseId) || (zoomed != null && zoomed.toolUseId == toolUseId)
+}
+
+function rekeyScreenshot(owner: string, from: string, to: string): bool {
+  let state = peekState(owner)
+  if (state == null) {
+    return false
+  }
+  const shown = state.screen
+  if (shown == null || shown.toolUseId != from) {
+    return false
+  }
+  const zoomed = state.zoomed
+  if (zoomed != null && zoomed.toolUseId == from) {
+    state.zoomed = { ...zoomed, toolUseId: to }
+  }
+  state.screen = { ...shown, toolUseId: to }
+  keepState(owner, state)
+  const path = screenshotPathForToolUse(from)
+  if (path != null) {
+    noteScreenshot(owner, to, path)
+  }
+  return true
+}
+
+function desktopShotsDir(): string uses files, shell {
+  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome(), DESKTOP_SHOTS_DIR)
+}
+
+function shotStem(name: string): string {
+  return name.endsWith(".inline") ? name.slice(0, name.length - ".inline".length) : name
+}
+
+function pruneDesktopShots(dir: string, keep: int = 200): int uses files {
+  const entries = files.list(dir) catch {
+    return 0
+  }
+  let byStem: Map<string, string[]> = new Map()
+  for (const entry of entries) {
+    const stem = shotStem(entry.name)
+    let siblings = byStem.get(stem) ?? []
+    siblings.push(entry.name)
+    byStem.set(stem, siblings)
+  }
+  const ordered = byStem.keys().sorted()
+  const excess = ordered.length - max(0, keep)
+  if (excess <= 0) {
+    return 0
+  }
+  let removed = 0
+  for (const stem of ordered.slice(0, excess)) {
+    for (const name of byStem.get(stem) ?? []) {
+      try {
+        files.remove(paths.join(filesPath.style(), dir, name))
+        removed += 1
+      } catch (e: files.NotFound) {
+      } catch (e: files.Denied) {
+      }
+    }
+  }
+  return removed
+}
+
+function present(path: string): bool uses files {
+  try {
+    files.lstat(path)
+    return true
+  } catch (e: files.NotFound) {
+    return false
+  } catch (e: files.Denied) {
+    return true
+  }
+}
+
+function screenshotPath(label: string): string uses files, shell, clock fails files.NotFound | files.Denied {
+  const dir = desktopShotsDir()
+  durablePublish.makeFolders(dir)
+  pruneDesktopShots(dir, DESKTOP_SHOTS_KEEP - 1)
+  const cleaned = regex.replace(UNSAFE_LABEL, label, "-").slice(0, 40)
+  const safe = cleaned == "" ? "shot" : cleaned
+  const stamp = clock.now()
+  let file = paths.join(filesPath.style(), dir, `${stamp}-${safe}.png`)
+  for (let suffix = 1; present(file); suffix += 1) {
+    file = paths.join(filesPath.style(), dir, `${stamp}-${suffix}-${safe}.png`)
+  }
+  return file
+}
+
+function drivingAppOf(app: DesktopDrivingApp | null): DesktopDrivingApp | null {
+  return app == null ? null : { identity: app.identity, name: app.name }
+}
+
+function drivingAppNamed(name: string): DesktopDrivingApp | null {
+  return name == "" ? null : { identity: "", name }
+}
+
+function sameDrivingApp(a: DesktopDrivingApp | null, b: DesktopDrivingApp | null): bool {
+  if (a == null || b == null) {
+    return a == null && b == null
+  }
+  return a.identity == b.identity && a.name == b.name
+}
+
+door function heldSnapshot(): DesktopSnapshot {
+  return snapshot
+}
+
+door function keepSnapshot(next: DesktopSnapshot) {
+  snapshot = next
+}
+
+door function subscribeDesktop(listener: DesktopListener): int {
+  nextListener += 1
+  listeners.set(nextListener, listener)
+  return nextListener
+}
+
+door function unsubscribeDesktop(id: int) {
+  listeners.delete(id)
+}
+
+door function desktopListeners(): DesktopListener[] {
+  return listeners.values()
+}
+
+function publish(next: DesktopSnapshot) uses files, shell, clock, random, screen {
+  keepSnapshot(next)
+  for (const listener of desktopListeners()) {
+    listener()
+  }
+}
+
+function desktopSnapshot(): DesktopSnapshot {
+  return heldSnapshot()
+}
+
+function drivingFooter(app: string | null): string {
+  return `${DRIVING_FOOTER_PREFIX} ${app ?? "the desktop"} \u{b7} esc stops it`
+}
+
+function publishDesktopDriving(app: DesktopDrivingApp | null = null) uses files, shell, clock, random, screen {
+  const now = heldSnapshot()
+  const driving = now.phase == "driving"
+  publish({ phase: "driving", app: app == null ? now.app : app.name, identity: app == null ? now.identity : app.identity, startedAt: driving ? now.startedAt : clock.now() })
+}
+
+function drivingAppOfSnapshot(view: DesktopSnapshot): DesktopDrivingApp | null {
+  const app = view.app
+  if (view.phase != "driving" || app == null) {
+    return null
+  }
+  return { identity: view.identity ?? "", name: app }
+}
+
+function setDrivingApp(app: DesktopDrivingApp | null) uses files, shell, clock, random, screen {
+  const now = heldSnapshot()
+  if (now.phase != "driving" || sameDrivingApp(app, drivingAppOfSnapshot(now))) {
+    return
+  }
+  publish({ ...now, app: app == null ? null : app.name, identity: app == null ? null : app.identity })
+}
+
+function publishDesktopIdle() uses files, shell, clock, random, screen {
+  if (heldSnapshot().phase == "idle") {
+    return
+  }
+  publish(IDLE_DESKTOP_SNAPSHOT)
+}
+
+function desktopPostureRefusal(seat: string): string | null {
+  if (seat != "") {
+    return prompts.CREWMATE_COMPUTER_REFUSAL
+  }
+  if (processState.getIsNonInteractiveSession() && !runtimePosture.canAnswerAsks()) {
+    return prompts.HEADLESS_COMPUTER_REFUSAL
+  }
+  return null
+}
+
+door function noteImageRefusal(model: string, error: string, at: int) {
+  imageRefusals.set(model, { error, at })
+}
+
+door function imageRefusalOf(model: string): string | null {
+  const held = imageRefusals.get(model)
+  return held == null ? null : held.error
+}
+
+door function imageRefusedFor(model: string): string | null {
+  const read = engineModelRead
+  if (read != null && read != model) {
+    imageRefusals = new Map()
+  }
+  engineModelRead = model
+  const held = imageRefusals.get(model)
+  return held == null ? null : held.error
+}

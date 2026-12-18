@@ -330,3 +330,4 @@ src/integrations/lsp/web-sidecar/entry.ts -> mercury/integrations/lsp/builtinSer
 src/integrations/lsp/web-sidecar/sidecar.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
 src/integrations/lsp/sidecarFraming.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
 src/integrations/lsp/respawnEntry.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
+src/integrations/desktop/desktopSession.ts -> mercury/integrations/desktop/desktopSession.qk (an owner's state stays when its run ends: engine/run-owner/ownerLifecycle is not ported; the turn key reads the conversation, ours has no tool call chain)

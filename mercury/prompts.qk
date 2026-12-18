@@ -4219,3 +4219,7 @@ function testMapMatchesNone(what: string): string { return `${what} matches no f
 function testMapNoneCollected(what: string, n: int): string { return `${what} matches ${n} file(s), none a test that a declared run collects` }
 function testMapNotCollected(what: string): string { return `${what} is not a test that a declared run collects` }
 function testMapMoreSelectedNothing(n: int): string { return `${n} more of its test patterns selected nothing` }
+
+const CREWMATE_COMPUTER_REFUSAL = "the Computer tool drives the operator's own screen; a crewmate never carries it in this release \u{2014} the main session does"
+
+const HEADLESS_COMPUTER_REFUSAL = "the Computer tool drives the screen of an interactive session; this headless run has no operator at the screen \u{2014} open an interactive session to use Computer; this run cannot take the desktop"
