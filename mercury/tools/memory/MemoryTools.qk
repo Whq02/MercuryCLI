@@ -88,6 +88,13 @@ function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
     if (!output.found) {
       return tool.failed(use, `not found: ${output.id}${output.note == "" ? "" : ` \u{2014} ${output.note}`}`)
     }
+    const own = mnemePaths.mnemeLibraryDir()
+    if (own != null) {
+      mnemeSignal.noteMemoryOpened([read], own)
+      if (read.startsWith("seq:") && dirs.length > 0 && dirs[0] == own) {
+        mnemeUsage.bumpUsage([int(read.slice(4)) ?? 0], own, clock.now(), true)
+      }
+    }
     const footnotes = mnemeFootnotes.renderFootnotes(output.footnotes)
     return tool.answer(use, `${output.renderedContent != "" ? output.renderedContent : output.content}${output.note == "" ? "" : `\n[${output.note}]`}${footnotes == "" ? "" : `\n[footnotes: ${footnotes}]`}`)
   }

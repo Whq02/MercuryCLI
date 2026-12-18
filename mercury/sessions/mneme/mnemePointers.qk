@@ -56,7 +56,7 @@ function factPointer(hit: memoryVerbs.RecallHit, ms: ledgerPointers.Matcher[], s
   return { id: hit.id, title: `${row.slug} \u{203a} ${row.heading} \u{b7} ${ledgerPointers.day(entry.time)} \u{b7} ${entry.source} \u{b7} ${ledgerPointers.matchesLine(ledgerPointers.matchedWords(entry.text, ms))}`, kind: pinned ? "ruling" : "fact", footnotes: mnemeFootnotes.footnotesOf(entry, sessions), source: { kind: "entry", source: entry.source, time: entry.time, page: row.slug, heading: row.heading, grade: memoryEvidence.recordGrade(hit.id, entry.source, hit.dir), library: hit.dir }, status: "current" }
 }
 
-function searchPointers(query: string, limit: int, dirs: string[], sessions: ledger.Entry[], now: int): PointerResult uses files {
+function searchPointers(query: string, limit: int, dirs: string[], sessions: ledger.Entry[], now: int): PointerResult uses files, shell {
   const cap = limit < 1 ? 1 : limit > POINTER_LIMIT ? POINTER_LIMIT : limit
   const recall = memoryVerbs.recallQuery(query, cap, dirs, now)
   const ms = ledgerPointers.matchers(query)
@@ -76,6 +76,10 @@ function searchPointers(query: string, limit: int, dirs: string[], sessions: led
   const ledgerHits = ledgerPointers.ledgerPointers(query, sessions, 5)
   const pointers = wantsLedger(query) ? ledgerHits.concat(facts) : facts.concat(ledgerHits)
   const offered = pointers.slice(0, cap)
+  const own = mnemePaths.mnemeLibraryDir()
+  if (own != null) {
+    mnemeSignal.noteMemoryOffered(query, offered.map(p => p.id), own)
+  }
   return { pointers: offered, elidable: pointers.length == 0, catalog: recall.catalog, found: pointers.length + recall.cutHits, cutStale: 0, limit: cap }
 }
 
