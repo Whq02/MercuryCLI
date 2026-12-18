@@ -26,7 +26,7 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
       named = named || word == r.effort
     } else if (word == "noimage") {
       blind = true
-    } else if (word == "noeffort" ? r.effort != "" : word != "local" && word != "toolsearch" && word != "replay" && variant != "") {
+    } else if (word == "noeffort" ? r.effort != "" : word != "local" && word != "toolsearch" && word != "replay" && word != "details" && variant != "") {
       return null
     }
   }
