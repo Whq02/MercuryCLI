@@ -1,0 +1,139 @@
+const ASK_POLL_MS = 50
+const URL_WAITING_LABEL = "Open the URL, then return here"
+
+type ElicitationRequest = { key: string, serverName: string, requestId: string, mode: string, message: string, requestedSchema: json.Value, url: string, elicitationId: string, actionLabel: string, showCancel: bool }
+
+let answerers = 0
+let queue: ElicitationRequest[] = []
+let completedIds: string[] = []
+let outcomes: Map<string, string> = new Map()
+let serial = 0
+
+door function attachAnswerer() {
+  answerers += 1
+}
+
+door function detachAnswerer() {
+  answerers = answerers > 0 ? answerers - 1 : 0
+}
+
+door function enqueue(row: ElicitationRequest): string {
+  if (answerers == 0) {
+    return ""
+  }
+  serial += 1
+  let kept = row
+  kept.key = `${row.serverName}#${serial}`
+  queue.push(kept)
+  return kept.key
+}
+
+door function pending(): ElicitationRequest[] {
+  return queue
+}
+
+door function taken(key: string): ElicitationRequest | null {
+  let found: ElicitationRequest | null = null
+  let kept: ElicitationRequest[] = []
+  for (const each of queue) {
+    if (each.key == key) {
+      found = each
+    } else {
+      kept.push(each)
+    }
+  }
+  queue = kept
+  return found
+}
+
+door function withdrawn(serverName: string, requestId: string) {
+  queue = queue.filter(row => !(row.serverName == serverName && row.requestId != "" && row.requestId == requestId))
+}
+
+door function noteCompleted(serverName: string, elicitationId: string) {
+  const key = `${serverName}\t${elicitationId}`
+  if (!completedIds.includes(key)) {
+    completedIds.push(key)
+  }
+}
+
+door function completed(serverName: string, elicitationId: string): bool {
+  return completedIds.includes(`${serverName}\t${elicitationId}`)
+}
+
+door function settle(key: string, action: string) {
+  outcomes.set(key, action)
+}
+
+door function outcome(key: string): string | null {
+  const found = outcomes.get(key)
+  if (found != null) {
+    outcomes.delete(key)
+  }
+  return found
+}
+
+function received(serverName: string, requestId: string, params: json.Value): string | null {
+  const url = wirecore.text(params, "mode") == "url"
+  const key = enqueue({ key: "", serverName, requestId, mode: url ? "url" : "form", message: wirecore.text(params, "message"), requestedSchema: url ? null : wirecore.at(params, "requestedSchema"), url: url ? wirecore.text(params, "url") : "", elicitationId: url ? wirecore.text(params, "elicitationId") : "", actionLabel: "", showCancel: false })
+  return key == "" ? protocolClient.result(requestId, "{\"action\":\"cancel\"}") : null
+}
+
+function answered(serverName: string, method: string, requestId: string, params: json.Value): string | null uses files, shell {
+  if (method == "elicitation/create") {
+    return received(serverName, requestId, params)
+  }
+  return protocolClient.answerServerRequest(method, requestId)
+}
+
+function respond(key: string, action: string, content: json.Value) uses files, network, shell, clock, random, secrets {
+  const asked = taken(key)
+  if (asked == null) {
+    return
+  }
+  const chosen: string = action == "accept" || action == "decline" ? action : "cancel"
+  if (asked.requestId == "") {
+    settle(key, chosen)
+    return
+  }
+  const conn = mcpClient.connection(asked.serverName)
+  if (conn == null) {
+    return
+  }
+  let result: Map<string, json.Value> = new Map()
+  result.set("action", chosen)
+  if (chosen == "accept" && content != null && asked.mode == "form") {
+    result.set("content", content)
+  }
+  mcpClient.exchange(conn, protocolClient.result(asked.requestId, json.stringify({ kind: "map", map: result })), "", 30000, "")
+}
+
+function urlElicitations(error: json.Value): json.Value[] {
+  let found: json.Value[] = []
+  for (const item of wirecore.list(wirecore.at(error, "data"), "elicitations")) {
+    const fields = ["url", "elicitationId", "message"]
+    if (wirecore.text(item, "mode") == "url" && fields.every(field => wirecore.at(item, field)?.kind == "string")) {
+      found.push(item)
+    }
+  }
+  return found
+}
+
+function askUrl(serverName: string, elicitation: json.Value, seat: string): string uses clock {
+  const key = enqueue({ key: "", serverName, requestId: "", mode: "url", message: wirecore.text(elicitation, "message"), requestedSchema: null, url: wirecore.text(elicitation, "url"), elicitationId: wirecore.text(elicitation, "elicitationId"), actionLabel: URL_WAITING_LABEL, showCancel: true })
+  if (key == "") {
+    return "cancel"
+  }
+  while (true) {
+    const answer = outcome(key)
+    if (answer != null) {
+      return answer
+    }
+    if (seat != "" && crew.halted(seat)) {
+      taken(key)
+      return "cancel"
+    }
+    clock.sleep(ASK_POLL_MS)
+  }
+  return "cancel"
+}

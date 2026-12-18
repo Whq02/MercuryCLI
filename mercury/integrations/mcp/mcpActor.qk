@@ -262,7 +262,11 @@ function route(server: string, mut live: Live, frame: string) uses files, networ
     notice({ server, kind: method, params: wirecore.at(message, "params") })
     return
   }
+  const reply = elicitationHandler.answered(server, method, json.stringify(id), wirecore.at(message, "params"))
+  if (reply == null) {
+    return
+  }
   let channel = live.channel
-  rpcChild.send(channel, protocolClient.answerServerRequest(method, json.stringify(id)))
+  rpcChild.send(channel, reply)
   live.channel = channel
 }

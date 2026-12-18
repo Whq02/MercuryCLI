@@ -264,7 +264,10 @@ function handle(conn: mcpClient.Conn, message: json.Value, id: string): mcpClien
     mcpActor.notice({ server: conn.name, kind: method, params: wirecore.at(message, "params") })
     return null
   }
-  exchange(conn, protocolClient.answerServerRequest(method, json.stringify(given)), "", 30000, "")
+  const reply = elicitationHandler.answered(conn.name, method, json.stringify(given), wirecore.at(message, "params"))
+  if (reply != null) {
+    exchange(conn, reply, "", 30000, "")
+  }
   return null
 }
 

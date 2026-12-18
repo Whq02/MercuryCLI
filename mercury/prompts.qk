@@ -2382,6 +2382,7 @@ function mcpToolInterrupted(tool: string, serverName: string): string { return `
 function mcpToolUnknownOutcome(tool: string, serverName: string): string { return `MCP tool "${tool}" on server "${serverName}": unknown outcome; inspect the effect before retrying.` }
 function mcpToolStreamEnded(tool: string, serverName: string): string { return `MCP tool "${tool}" on server "${serverName}": the server closed the response stream before answering — unknown outcome; inspect the effect before retrying.` }
 function mcpToolFailed(tool: string, serverName: string, detail: string): string { return `MCP tool "${tool}" on server "${serverName}" failed: ${detail}` }
+function mcpUrlElicitationDeclined(tool: string): string { return `URL elicitation was declined by the user; the tool ${tool} could not complete because it requires the user to open a URL.` }
 function mcpResultNotPersisted(chars: int, error: string): string { return `MCP tool result exceeded the maximum allowed tokens (${chars} characters), and saving it to disk failed: ${error}. If the server offers pagination or filtering tools, use them.` }
 function mcpUnexpectedFormat(name: string, tool: string): string { return `Unexpected response format from MCP server "${name}" tool "${tool}"` }
 function mcpResourceLink(name: string, uri: string, description: string): string { return `Resource: ${name} (${uri})${description != "" ? ` (${description})` : ""}` }
