@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "ListMcpResources", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.LIST_MCP_RESOURCES_PROMPT, schema: prompts.LIST_MCP_RESOURCES_SCHEMA, call: listMcpResourcesCall, enabled: mcpClient.anyResources, deferred: true, searchHint: prompts.LIST_MCP_RESOURCES_SEARCH_HINT, checkPermissions }
+const TOOL: tool.Tool = { name: "ListMcpResources", isConcurrencySafe: (_given, _seat) => true, maxResultSizeChars: 100000, description: prompts.LIST_MCP_RESOURCES_PROMPT, schema: prompts.LIST_MCP_RESOURCES_SCHEMA, call: listMcpResourcesCall, deferred: true, searchHint: prompts.LIST_MCP_RESOURCES_SEARCH_HINT, checkPermissions }
 
 function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, _seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
   const server = wirecore.at(given, "server")
