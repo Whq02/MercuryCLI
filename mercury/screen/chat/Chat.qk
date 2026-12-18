@@ -2,6 +2,9 @@ const NAP = 20
 const LISTEN = 500
 const METER = 250
 const INDEX = 100
+const WAITING_VERB = "Waiting"
+
+type Asked = { act: chat.Act, released: bool }
 
 function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   const opened = conversationRecovery.open(target, selector, allowCommands, record, setting)
@@ -63,8 +66,13 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   hint()
   KeybindingProviderSetup.KeybindingSetup()
   chat.boarded(crew.boardLines())
+  let holding: streamToScreen.Live | null = null
+  let awaitOperator = false
   while (true) {
-    const act = await spawn asked()
+    const heard = await spawn asked(holding, awaitOperator)
+    const act = heard.act
+    holding = null
+    awaitOperator = (awaitOperator || heard.released) && act.kind != "submit"
     if (act.kind == "board") {
       chat.boarded(crew.boardLines())
     }
@@ -104,35 +112,67 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
     }
     const history = transcriptReader.history(chatting.kept.record)
     chat.gauged(TokenWarning.ofConversation(history, chatting.selector))
+    const spent = chat.readAppState(state => state.live)
     chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
+    if (chatting.status != 130) {
+      holding = spent
+    }
   }
 }
 
-function asked(): chat.Act uses files, clock {
-  let act = chat.taken()
-  const queued = act.kind == "none" ? commandQueue.dequeueOperatorLine() : null
-  if (queued != null) {
-    chat.drained([], attachmentDrain.queuedTexts(), clock.now())
-    return { kind: "submit", text: queued.value, pastedContents: queued.pastedContents ?? new Map() }
+function waitingOn(turn: streamToScreen.Live): streamToScreen.Live | null {
+  let running = 0
+  for (const seat of crew.seated()) {
+    if (seat.state == "running") {
+      running += 1
+    }
   }
-  let waited = 0
+  if (running == 0) {
+    chat.setAppState(state => ({ ...state, busy: false, status: "", live: streamToScreen.idle() }))
+    return null
+  }
+  const words = crewFacts.crewWaitingWords(running) ?? ""
+  chat.setAppState(state => ({ ...state, busy: true, status: words, live: { ...streamToScreen.start(turn.began), label: WAITING_VERB, outputTokens: turn.outputTokens, spentTokens: turn.outputTokens } }))
+  return turn
+}
+
+function asked(holding: streamToScreen.Live | null, awaitOperator: bool): Asked uses files, clock {
+  let held = holding
+  let released = false
+  let waited = LISTEN
+  let act = chat.taken()
   while (act.kind == "none") {
-    clock.sleep(NAP)
-    waited += NAP
-    if (waited >= LISTEN) {
+    const queued = commandQueue.dequeueOperatorLine()
+    if (queued != null) {
+      chat.drained([], attachmentDrain.queuedTexts(), clock.now())
+      return { act: { kind: "submit", text: queued.value, pastedContents: queued.pastedContents ?? new Map() }, released }
+    }
+    const turn = held
+    if (turn != null && chat.stopped()) {
+      held = null
+      released = true
+      chat.setAppState(state => ({ ...state, busy: false, status: "", live: streamToScreen.idle() }))
+    } else if (waited >= LISTEN) {
       waited = 0
-      const lines = crew.news()
-      if (lines != "") {
-        return { kind: "board", text: lines }
+      if (turn != null) {
+        held = waitingOn(turn)
       }
-      const ended = shellTask.taken("")
-      if (ended.length > 0) {
-        return { kind: "board", text: ended.join("\n") }
+      if (!awaitOperator && !released) {
+        const lines = crew.news()
+        if (lines != "") {
+          return { act: { kind: "board", text: lines }, released }
+        }
+        const ended = shellTask.taken("")
+        if (ended.length > 0) {
+          return { act: { kind: "board", text: ended.join("\n") }, released }
+        }
       }
     }
+    clock.sleep(NAP)
+    waited += NAP
     act = chat.taken()
   }
-  return act
+  return { act, released }
 }
 
 function looking(): int uses files, shell, screen, network, clock, random, secrets {
