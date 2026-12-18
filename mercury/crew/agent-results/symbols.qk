@@ -1,0 +1,406 @@
+const SOURCE_BYTES_LIMIT = 2097152
+const SYMBOLS_PER_FILE_LIMIT = 4000
+const SHORT_VALUE = 120
+const BLANKS = regex.compile("\\s+", "")
+const HEAD_TAIL = regex.compile("\\s*(\\{|=|:|;|,)$", "")
+const NAMES = regex.compile("(^|_)(identifier|name|constant)$", "")
+const RECEIVER_NOISE = regex.compile("[()*&\\s]|\\b\\w+\\s+(?=[*\\w])", "")
+const BODIES = ["block", "statement_block", "declaration_list", "field_declaration_list", "class_body", "compound_statement", "body_statement", "enum_body", "interface_body", "function_body", "enum_variant_list", "enum_class_body", "protocol_body", "enumerator_list", "enum_member_declaration_list"]
+const CALLABLE_VALUES = ["arrow_function", "function_expression", "generator_function"]
+
+type SymbolFact = { name: string, kind: string, signature: string, text: string, lineRange: [int, int] }
+
+type SymbolChangeFact = { name: string, kind: string, signature: string, action: "added" | "removed" | "modified" | "renamed", lineRange: [int, int], previousName?: string, previousSignature?: string }
+
+type Shape = { kind: string, holds?: bool, named?: string, inside?: string }
+
+type Sink = { tree: treesitter.Tree, lines: int[], found: SymbolFact[] }
+
+let grammarEngine: grammarFacility.LoadedEngine | null = null
+
+function tidy(text: string): string {
+  return regex.replace(BLANKS, text, " ").trim()
+}
+
+function header(text: string): string {
+  return regex.replace(HEAD_TAIL, tidy(text), "")
+}
+
+function lineStarts(text: string): int[] {
+  let starts = [0]
+  let at = text.indexOf("\n")
+  while (at >= 0) {
+    starts.push(at + 1)
+    at = text.indexOf("\n", at + 1)
+  }
+  return starts
+}
+
+function lineOf(lines: int[], at: int): int {
+  let low = 0
+  let high = lines.length - 1
+  while (low < high) {
+    const middle = (low + high + 1) >> 1
+    if (lines[middle] <= at) {
+      low = middle
+    } else {
+      high = middle - 1
+    }
+  }
+  return low + 1
+}
+
+function added(mut sink: Sink, node: int, name: string, kind: string, headEnd: int, whole: bool) {
+  if (sink.found.length >= SYMBOLS_PER_FILE_LIMIT) {
+    return
+  }
+  const start = sink.tree.nodes[node].start
+  const end = sink.tree.nodes[node].end
+  const all = sink.tree.text.slice(start, end)
+  const valued = (kind == "constant" || kind == "variable") && tidy(all).length <= SHORT_VALUE
+  const head = headEnd < 0 || headEnd <= start || valued ? all : sink.tree.text.slice(start, headEnd)
+  sink.found.push({ name, kind, signature: header(head), text: header(whole ? all : head), lineRange: [lineOf(sink.lines, start), lineOf(sink.lines, max(start, end - 1))] })
+}
+
+function startOf(tree: treesitter.Tree, node: int): int {
+  return node < 0 ? -1 : tree.nodes[node].start
+}
+
+function labelOf(tree: treesitter.Tree, named: int): string | null {
+  if (named < 0) {
+    return null
+  }
+  const shape = tree.nodes[named].type
+  if (shape == "property_identifier" || shape == "identifier" || shape == "type_identifier" || shape == "private_property_identifier") {
+    return tsFacility.textOf(tree, named)
+  }
+  if (shape == "string") {
+    const quoted = tsFacility.textOf(tree, named)
+    return quoted.length >= 2 ? quoted.slice(1, quoted.length - 1) : null
+  }
+  return null
+}
+
+function scriptMembers(mut sink: Sink, owner: string, body: int) {
+  if (body < 0) {
+    return
+  }
+  const tree = sink.tree
+  for (const member of tree.nodes[body].children) {
+    const shape = tree.nodes[member].type
+    if (!tree.nodes[member].named) {
+      continue
+    }
+    if (shape == "property_identifier") {
+      added(sink, member, `${owner}.${tsFacility.textOf(tree, member)}`, "constant", -1, true)
+      continue
+    }
+    const label = labelOf(tree, tsFacility.field(tree, member, "name"))
+    const inner = startOf(tree, tsFacility.field(tree, member, "body"))
+    if (shape == "method_definition" && label == "constructor") {
+      added(sink, member, `${owner}.constructor`, "constructor", inner, true)
+    } else if (label == null) {
+      continue
+    } else if (shape == "method_definition") {
+      const accessor = tsFacility.token(tree, member, "get") >= 0 || tsFacility.token(tree, member, "set") >= 0
+      added(sink, member, `${owner}.${label}`, accessor ? "property" : "method", inner, true)
+    } else if (shape == "method_signature" || shape == "abstract_method_signature") {
+      added(sink, member, `${owner}.${label}`, "method", -1, true)
+    } else if (shape == "public_field_definition") {
+      const made = tsFacility.field(tree, member, "value")
+      const callable = made >= 0 && CALLABLE_VALUES.includes(tree.nodes[made].type)
+      added(sink, member, `${owner}.${label}`, callable ? "method" : "property", callable ? startOf(tree, tsFacility.field(tree, made, "body")) : startOf(tree, made), true)
+    } else if (shape == "property_signature") {
+      added(sink, member, `${owner}.${label}`, "property", -1, true)
+    } else if (shape == "enum_assignment") {
+      added(sink, member, `${owner}.${label}`, "constant", -1, true)
+    }
+  }
+}
+
+function scriptStatement(mut sink: Sink, scope: string, statement: int) {
+  const tree = sink.tree
+  let node = statement
+  let wrapped = true
+  while (wrapped) {
+    wrapped = false
+    const shape = tree.nodes[node].type
+    if (shape == "export_statement") {
+      const declared = tsFacility.field(tree, node, "declaration")
+      const value = tsFacility.field(tree, node, "value")
+      if (declared >= 0) {
+        node = declared
+        wrapped = true
+      } else if (value >= 0) {
+        node = value
+      } else {
+        return
+      }
+    } else if (shape == "ambient_declaration") {
+      const inner = tsFacility.carried(tree, node)
+      if (inner < 0) {
+        return
+      }
+      node = inner
+      wrapped = true
+    }
+  }
+  const shape = tree.nodes[node].type
+  const whole = tsFacility.outermost(tree, node)
+  const outer = tree.nodes[whole].type == "export_statement" || tree.nodes[whole].type == "ambient_declaration" ? whole : statement
+  const label = labelOf(tree, tsFacility.field(tree, node, "name"))
+  const body = tsFacility.field(tree, node, "body")
+  if (shape == "function_declaration" || shape == "generator_function_declaration" || shape == "function_signature") {
+    added(sink, outer, `${scope}${label ?? "default"}`, "function", startOf(tree, body), true)
+  } else if (shape == "class_declaration" || shape == "abstract_class_declaration" || shape == "class") {
+    const name = `${scope}${label ?? "default"}`
+    added(sink, outer, name, "class", startOf(tree, body), false)
+    scriptMembers(sink, name, body)
+  } else if (shape == "interface_declaration" && label != null) {
+    added(sink, outer, `${scope}${label}`, "interface", startOf(tree, body), false)
+    scriptMembers(sink, `${scope}${label}`, body)
+  } else if (shape == "type_alias_declaration" && label != null) {
+    added(sink, outer, `${scope}${label}`, "type", -1, true)
+  } else if (shape == "enum_declaration" && label != null) {
+    added(sink, outer, `${scope}${label}`, "enum", startOf(tree, body), false)
+    scriptMembers(sink, `${scope}${label}`, body)
+  } else if ((shape == "internal_module" || shape == "module") && label != null && body >= 0) {
+    const name = `${scope}${label}`
+    added(sink, outer, name, "namespace", startOf(tree, body), false)
+    for (const inner of tree.nodes[body].children) {
+      if (tree.nodes[inner].named) {
+        scriptStatement(sink, `${name}.`, inner)
+      }
+    }
+  } else if (shape == "lexical_declaration" || shape == "variable_declaration") {
+    const constant = tsFacility.token(tree, node, "const") >= 0
+    const declarators = tree.nodes[node].children.filter(child => tree.nodes[child].type == "variable_declarator")
+    for (const made of declarators) {
+      const named = tsFacility.field(tree, made, "name")
+      if (named < 0 || tree.nodes[named].type != "identifier") {
+        continue
+      }
+      const value = tsFacility.field(tree, made, "value")
+      const callable = value >= 0 && CALLABLE_VALUES.includes(tree.nodes[value].type)
+      added(sink, declarators.length == 1 ? outer : made, `${scope}${tsFacility.textOf(tree, named)}`, callable ? "function" : constant ? "constant" : "variable", callable ? startOf(tree, tsFacility.field(tree, value, "body")) : startOf(tree, value), true)
+    }
+  } else if (CALLABLE_VALUES.includes(shape) && tree.nodes[node].field == "value") {
+    added(sink, outer, `${scope}default`, "function", startOf(tree, body), true)
+  }
+}
+
+function scriptSymbols(tree: treesitter.Tree): SymbolFact[] {
+  let sink: Sink = { tree, lines: lineStarts(tree.text), found: [] }
+  for (const statement of tree.nodes[0].children) {
+    if (tree.nodes[statement].named) {
+      scriptStatement(sink, "", statement)
+    }
+  }
+  return sink.found
+}
+
+function shapesOf(language: string): Map<string, Shape> | null {
+  const klass: Shape = { kind: "class", holds: true }
+  const fn: Shape = { kind: "function", inside: "method" }
+  switch (language) {
+    case "python":
+      return { function_definition: fn, class_definition: klass }
+    case "go":
+      return { function_declaration: fn, method_declaration: { kind: "method", named: "receiver" }, type_spec: { kind: "type" }, const_spec: { kind: "constant" }, var_spec: { kind: "variable" } }
+    case "rust":
+      return { function_item: fn, function_signature_item: fn, struct_item: { kind: "struct" }, enum_item: { kind: "enum" }, trait_item: { kind: "trait", holds: true }, impl_item: { kind: "namespace", holds: true, named: "type" }, mod_item: { kind: "module", holds: true }, const_item: { kind: "constant" }, static_item: { kind: "variable" }, type_item: { kind: "type" }, macro_definition: { kind: "macro" } }
+    case "java":
+      return { class_declaration: klass, record_declaration: klass, interface_declaration: { kind: "interface", holds: true }, enum_declaration: { kind: "enum", holds: true }, method_declaration: { kind: "method" }, constructor_declaration: { kind: "constructor" } }
+    case "c-sharp":
+      return { class_declaration: klass, record_declaration: klass, struct_declaration: { kind: "struct", holds: true }, interface_declaration: { kind: "interface", holds: true }, enum_declaration: { kind: "enum" }, namespace_declaration: { kind: "namespace", holds: true }, method_declaration: { kind: "method" }, constructor_declaration: { kind: "constructor" }, property_declaration: { kind: "property" } }
+    case "c":
+      return { function_definition: { kind: "function", named: "declarator" }, struct_specifier: { kind: "struct" }, enum_specifier: { kind: "enum" }, type_definition: { kind: "type", named: "declarator" } }
+    case "cpp":
+      return { function_definition: { kind: "function", named: "declarator" }, class_specifier: klass, struct_specifier: { kind: "struct", holds: true }, enum_specifier: { kind: "enum" }, namespace_definition: { kind: "namespace", holds: true }, type_definition: { kind: "type", named: "declarator" } }
+    case "ruby":
+      return { method: { kind: "method" }, singleton_method: { kind: "method" }, class: klass, module: { kind: "module", holds: true } }
+    case "php":
+      return { function_definition: fn, class_declaration: klass, interface_declaration: { kind: "interface", holds: true }, trait_declaration: { kind: "trait", holds: true }, enum_declaration: { kind: "enum", holds: true }, method_declaration: { kind: "method" } }
+    case "kotlin":
+      return { function_declaration: fn, class_declaration: klass, object_declaration: klass }
+    case "swift":
+      return { function_declaration: fn, class_declaration: klass, protocol_declaration: { kind: "interface", holds: true }, init_declaration: { kind: "constructor" } }
+  }
+  return null
+}
+
+function fieldChild(tree: treesitter.Tree, node: int, field: string): int {
+  for (const child of tree.nodes[node].children) {
+    if (tree.nodes[child].field == field) {
+      return child
+    }
+  }
+  return -1
+}
+
+function namedChildren(tree: treesitter.Tree, node: int): int[] {
+  return tree.nodes[node].children.filter(child => tree.nodes[child].named)
+}
+
+function firstNamed(tree: treesitter.Tree, node: int): int {
+  for (const child of namedChildren(tree, node)) {
+    if (regex.test(NAMES, tree.nodes[child].type)) {
+      return child
+    }
+  }
+  return -1
+}
+
+function grammarName(tree: treesitter.Tree, node: int, shape: Shape): string | null {
+  const wanted = shape.named == "declarator" ? "declarator" : shape.named == "type" ? "type" : "name"
+  let at = fieldChild(tree, node, wanted)
+  if (at < 0) {
+    at = firstNamed(tree, node)
+  }
+  for (let depth = 0; at >= 0 && depth < 6 && !regex.test(NAMES, tree.nodes[at].type) && namedChildren(tree, at).length > 0; depth += 1) {
+    let next = fieldChild(tree, at, "declarator")
+    if (next < 0) {
+      next = fieldChild(tree, at, "name")
+    }
+    if (next < 0) {
+      next = firstNamed(tree, at)
+    }
+    at = next >= 0 ? next : namedChildren(tree, at)[0]
+  }
+  const text = at < 0 ? "" : tidy(tsFacility.textOf(tree, at))
+  return text == "" || text.length > 160 ? null : text
+}
+
+function grammarWalk(tree: treesitter.Tree, shapes: Map<string, Shape>, mut found: SymbolFact[], node: int, scope: string, within: string | null, depth: int) {
+  for (const child of namedChildren(tree, node)) {
+    if (found.length >= SYMBOLS_PER_FILE_LIMIT) {
+      return
+    }
+    const shape = shapes.get(tree.nodes[child].type)
+    if (shape == null) {
+      if (depth < 8 && !BODIES.includes(tree.nodes[child].type)) {
+        grammarWalk(tree, shapes, found, child, scope, within, depth + 1)
+      }
+      continue
+    }
+    const label = grammarName(tree, child, shape)
+    if (label == null) {
+      continue
+    }
+    let body = fieldChild(tree, child, "body")
+    if (body < 0) {
+      for (const inner of namedChildren(tree, child)) {
+        if (body < 0 && BODIES.includes(tree.nodes[inner].type)) {
+          body = inner
+        }
+      }
+    }
+    const from = shape.named == "receiver" ? fieldChild(tree, child, "receiver") : -1
+    const receiver = from < 0 ? "" : regex.replace(RECEIVER_NOISE, tsFacility.textOf(tree, from), "")
+    const name = `${receiver != "" ? `${receiver}.` : scope}${label}`
+    const all = tsFacility.textOf(tree, child)
+    const head = body < 0 ? all : all.slice(0, max(0, tree.nodes[body].start - tree.nodes[child].start))
+    const inside = shape.inside
+    if (shape.named != "type") {
+      found.push({ name, kind: within != null && inside != null ? inside : shape.kind, signature: header(head), text: header(shape.holds == true ? head : all), lineRange: [tree.nodes[child].startRow + 1, tree.nodes[child].endRow + 1] })
+    }
+    if (shape.holds == true && body >= 0) {
+      grammarWalk(tree, shapes, found, body, `${name}.`, shape.kind, depth + 1)
+    }
+  }
+}
+
+door function scriptFacts(path: string, text: string): SymbolFact[] fails grammarFacility.Unavailable {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine()
+  }
+  return scriptSymbols(tsFacility.parseSource(grammarEngine, path, text).tree)
+}
+
+door function grammarFacts(language: grammarRegistry.GrammarRegistryEntry, shapes: Map<string, Shape>, text: string): SymbolFact[] fails grammarFacility.Unavailable {
+  if (grammarEngine == null) {
+    grammarEngine = grammarFacility.loadGrammarEngine()
+  }
+  const parsed = grammarFacility.parsePolyglot(grammarEngine, language, text, false)
+  let found: SymbolFact[] = []
+  grammarWalk(parsed.tree, shapes, found, 0, "", null, 0)
+  return found
+}
+
+function symbolsOf(path: string, text: string): SymbolFact[] | null {
+  if (text.length > SOURCE_BYTES_LIMIT) {
+    return null
+  }
+  try {
+    if (tsFacility.isSupportedSourceFile(path)) {
+      return scriptFacts(path, text)
+    }
+    const language = grammarFacility.languageForFile(path)
+    const shapes = language == null ? null : shapesOf(language.name)
+    if (language == null || shapes == null) {
+      return null
+    }
+    return grammarFacts(language, shapes, text)
+  } catch (e: grammarFacility.Unavailable) {
+    return null
+  }
+}
+
+function leaf(name: string): string {
+  return name.slice(name.lastIndexOf(".") + 1)
+}
+
+function masked(symbol: SymbolFact): string {
+  return symbol.text.split(leaf(symbol.name)).join("\u{1}")
+}
+
+function bodyOf(symbol: SymbolFact): string {
+  return symbol.text.slice(symbol.signature.length)
+}
+
+function keyed(symbols: SymbolFact[]): Map<string, SymbolFact> {
+  let seen: Map<string, int> = new Map()
+  let byKey: Map<string, SymbolFact> = new Map()
+  for (const symbol of symbols) {
+    const nth = seen.get(symbol.name) ?? 0
+    seen.set(symbol.name, nth + 1)
+    byKey.set(`${symbol.name}\u{0}${nth}`, symbol)
+  }
+  return byKey
+}
+
+function symbolChanges(before: SymbolFact[], after: SymbolFact[]): SymbolChangeFact[] {
+  const was = keyed(before)
+  const now = keyed(after)
+  let changes: SymbolChangeFact[] = []
+  let fresh: SymbolFact[] = []
+  for (const [key, symbol] of now) {
+    const earlier = was.get(key)
+    if (earlier == null) {
+      fresh.push(symbol)
+    } else if (earlier.text != symbol.text || earlier.kind != symbol.kind) {
+      changes.push({ name: symbol.name, kind: symbol.kind, signature: symbol.signature, action: "modified", lineRange: symbol.lineRange, previousSignature: earlier.signature == symbol.signature ? null : earlier.signature })
+    }
+  }
+  let removed: SymbolFact[] = []
+  for (const [key, symbol] of was) {
+    if (!now.has(key)) {
+      removed.push(symbol)
+    }
+  }
+  for (const symbol of fresh) {
+    const twin = removed.findIndex(gone => gone.kind == symbol.kind && (masked(gone) == masked(symbol) || (bodyOf(gone).length >= 40 && bodyOf(gone) == bodyOf(symbol))))
+    if (twin < 0) {
+      changes.push({ name: symbol.name, kind: symbol.kind, signature: symbol.signature, action: "added", lineRange: symbol.lineRange })
+      continue
+    }
+    const gone = removed[twin]
+    removed = removed.slice(0, twin).concat(removed.slice(twin + 1))
+    changes.push({ name: symbol.name, kind: symbol.kind, signature: symbol.signature, action: "renamed", lineRange: symbol.lineRange, previousName: gone.name, previousSignature: masked(gone) == masked(symbol) ? null : gone.signature })
+  }
+  changes.sort((left, right) => left.lineRange[0] - right.lineRange[0])
+  for (const symbol of removed) {
+    changes.push({ name: symbol.name, kind: symbol.kind, signature: symbol.signature, action: "removed", lineRange: symbol.lineRange })
+  }
+  return changes
+}

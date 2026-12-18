@@ -1,0 +1,239 @@
+const FOLD_PREFIX = regex.compile("^fold-", "")
+
+type FoldSettings = { auto: bool, verifyCmd: string | null, verifyTimeoutMs: int, autoReconcile: bool, batchSize: int | null }
+
+type FinishedLane = { agentId: string, worktreePath: string, completed: bool, mergeBack: bool | null, leases: string[] | null, name: string | null }
+
+function foldSettings(): FoldSettings uses files, shell {
+  const fold = wirecore.at(settings.getInitialSettings(), "fold")
+  const auto = wirecore.at(fold, "auto")
+  const command = wirecore.at(fold, "verifyCmd")
+  const limit = wirecore.at(fold, "verifyTimeoutSeconds")
+  const reconcile = wirecore.at(fold, "autoReconcile")
+  const batch = wirecore.at(fold, "batchSize")
+  return {
+    auto: auto != null && auto.kind == "bool" && auto.bool,
+    verifyCmd: command != null && command.kind == "string" && command.string.trim() != "" ? command.string : null,
+    verifyTimeoutMs: limit != null && limit.kind == "int" ? limit.int * 1000 : foldContracts.DEFAULT_VERIFY_LIMIT_MS,
+    autoReconcile: !(reconcile != null && reconcile.kind == "bool" && !reconcile.bool),
+    batchSize: batch != null && batch.kind == "int" ? batch.int : null
+  }
+}
+
+function foldAsked(mergeBack: bool | null): bool uses files, shell {
+  return mergeBack ?? foldSettings().auto
+}
+
+function laneSource(laneRoot: string, worktreePath: string): ideTransaction.TxContribution | null uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  try {
+    const lane = txAutoCapture.currentTx(laneRoot) ?? ideTransaction.latestTransaction(laneRoot)
+    if (lane == null || (lane.verdict != "open" && lane.verdict != "completed")) {
+      return null
+    }
+    const parts = lane.contributors ?? []
+    let touched: string[] = []
+    let checks: ideTransaction.TxReplay[] = []
+    for (const part of parts) {
+      for (const path of part.paths) {
+        if (!touched.includes(path)) {
+          touched.push(path)
+        }
+      }
+      checks = checks.concat(part.checks)
+    }
+    for (const step of lane.steps) {
+      if (step.kind == "apply" && step.outcome == "ok") {
+        for (const path of step.paths ?? []) {
+          if (!touched.includes(path)) {
+            touched.push(path)
+          }
+        }
+      }
+    }
+    return touched.length == 0 ? null : { lane: `fold:${foldContracts.laneIdOf(worktreePath)}`, paths: touched, checks }
+  } catch (e: ideTransaction.TxFault) {
+    fail foldContracts.Stopped { words: e.message }
+  }
+}
+
+function membersWith(root: string, source: ideTransaction.TxContribution): ideTransaction.TxContribution[] uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  try {
+    const prior = txAutoCapture.currentTx(root)?.contributors ?? []
+    return [...prior.filter(member => member.paths.length > 0 && member.lane != source.lane), source]
+  } catch (e: ideTransaction.TxFault) {
+    fail foldContracts.Stopped { words: e.message }
+  }
+}
+
+function sharedFiles(members: ideTransaction.TxContribution[]): string[] uses files {
+  let seen: string[] = []
+  let common: string[] = []
+  for (const member of members) {
+    let own: string[] = []
+    for (const path of member.paths) {
+      const file = capsule.toPosixSeparators(path)
+      if (!own.includes(file)) {
+        own.push(file)
+      }
+    }
+    for (const file of own) {
+      if (seen.includes(file)) {
+        if (!common.includes(file)) {
+          common.push(file)
+        }
+      } else {
+        seen.push(file)
+      }
+    }
+  }
+  return common
+}
+
+function recordFold(root: string, source: ideTransaction.TxContribution, members: ideTransaction.TxContribution[], verdict: foldContracts.FoldVerdict, verification: foldContracts.FoldVerification) uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  const landed = verdict.status == "landed"
+  if (!landed && verification.state != "failed" && verification.state != "timed_out") {
+    return
+  }
+  const owner = resolveOwner.processMainOwner()
+  const now = clock.now()
+  const id = `fold:${uuid.randomUUID()}`
+  const names = members.map(member => member.lane).join(" + ")
+  const command = verification.command ?? "fold"
+  if (landed) {
+    effectObserver.observeToolTerminal({ owner, cwd: root, toolName: "Fold", toolUseId: id, input: { lane: verdict.laneId }, ok: true, durationMs: verification.durationMs, effect: { operation: "fold.land", outcome: "succeeded", changedPaths: source.paths, evidence: `${names} at ${verdict.commitSha}`, startedAt: now, completedAt: now } })
+  }
+  const shared = sharedFiles(members)
+  const problem = `Combined ${names} failed: ${command}\n${verification.outputTail ?? verification.state}\nFiles to take: ${(shared.length > 0 ? shared : source.paths).join(", ")}. Repair and fold ${verdict.laneId} again.`
+  try {
+    txAutoCapture.captureStep(root, owner, {
+      kind: "verify", at: now, refs: [], auto: { toolUseId: id }, summary: `[auto] ${names}: ${command} \u{2014} ${verification.state}`,
+      outcome: !landed ? "failed" : verification.state == "verified" ? "ok" : "info",
+      adopted: landed ? source : null,
+      check: { scope: source.lane, command, dir: root, tree: verificationState.computeWorkingTreeDigest(root, true), problem: landed ? null : problem }
+    })
+  } catch (e: ideTransaction.TxFault) {
+    fail foldContracts.Stopped { words: e.message }
+  }
+}
+
+function foldWithSettings(request: foldContracts.FoldRequest, ports: foldContracts.FoldPorts): foldContracts.FoldVerdict uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped {
+  const standing = foldSettings()
+  let workspace = ports.recordRoot
+  if (workspace == null) {
+    workspace = ownerKey.parseOwnerKey(resolveOwner.processMainOwner()).workspace catch {
+      fail foldContracts.Stopped { words: "this session's owner could not be read" }
+    }
+  }
+  const root = ideTransaction.resolveRoot(workspace)
+  const laneRoot = ideTransaction.resolveRoot(request.worktreePath)
+  const source = txAutoCapture.txAutoCaptureEnabled() && laneRoot != root ? laneSource(laneRoot, request.worktreePath) : null
+  const folded = foldQueue.foldLane({ ...request, verifyCmd: standing.verifyCmd, verifyTimeoutMs: standing.verifyTimeoutMs, autoReconcile: standing.autoReconcile, batchSize: source != null && standing.autoReconcile ? 1 : standing.batchSize }, ports)
+  const verdict = folded.verdict
+  if (source != null) {
+    const target = foldGit.worktreeFacts(root)
+    if (target != null && verdict.target == target.branch) {
+      recordFold(root, source, membersWith(root, source), verdict, folded.checked ?? verdict.verification)
+    }
+  }
+  return verdict
+}
+
+function foldWaitingWords(waiting: foldContracts.FoldWaiting): string {
+  const behind = waiting.ahead.length == 0 ? "" : ` behind ${waiting.ahead[0].laneId} (${regex.replace(FOLD_PREFIX, waiting.ahead[0].step, "")}, ${(waiting.ahead[0].forMs + 500) / 1000}s)`
+  return `fold waiting${behind}, ${waiting.position} ahead`
+}
+
+function seatWaits(seat: string, words: string) {
+  if (seat == "") {
+    chat.waited(words)
+  } else {
+    chat.crewed(crew.change(seat, { wait: words }))
+  }
+}
+
+function waitingNoted(ports: foldContracts.FoldPorts, worktreePath: string, waiting: foldContracts.FoldWaiting) {
+  const words = foldWaitingWords(waiting)
+  if (ports.leases == "lane") {
+    crewWorktreeReminder.noteCrewWorktreeFold(worktreePath, { line: `Fold queued: ${words}.`, words })
+    return
+  }
+  const seat = ports.seat
+  if (seat != null) {
+    seatWaits(seat, words)
+  }
+}
+
+function foldLeftIn(worktreePath: string, verdict: foldContracts.FoldVerdict): foldCapture.Left | null uses files, shell, random {
+  const commitSha = verdict.commitSha
+  if (verdict.status != "landed" || commitSha == null) {
+    return null
+  }
+  return foldCapture.leftBeyond(worktreePath, commitSha, verdict.laneTip) catch {
+    return null
+  }
+}
+
+function foldLeftWords(left: foldCapture.Left, target: string): string {
+  const named = left.files.length == 0 ? "" : `${left.files.length} ${left.files.length == 1 ? "file" : "files"} (${left.files.slice(0, 3).join(", ")}${left.files.length > 3 ? ", \u{2026}" : ""})`
+  const commits = left.commits == 0 ? "" : `${left.commits} ${left.commits == 1 ? "commit" : "commits"}`
+  return `The worktree holds ${[named, commits].filter(part => part != "").join(" and ")} that ${target} does not have, made after the fold captured it: fold again to land ${left.files.length + left.commits == 1 ? "it" : "them"}`
+}
+
+function tenths(ms: int): string {
+  const rounded = (ms + 50) / 100
+  return rounded % 10 == 0 ? `${rounded / 10}` : `${rounded / 10}.${rounded % 10}`
+}
+
+function checkedWords(verification: foldContracts.FoldVerification): string {
+  const command = verification.command
+  if (verification.state == "unverified") {
+    return command == null ? "unverified: no fold.verifyCmd is set" : payloadContracts.unverifiedWords(command, verification.started == true)
+  }
+  if (verification.state == "timed_out") {
+    return `${command} ran past its limit and was ended`
+  }
+  if (verification.state == "failed") {
+    const code = verification.exitCode
+    return `${command} exited ${code == null ? "with no code" : `${code}`}`
+  }
+  return `verified by ${command} (exit ${verification.exitCode ?? 0}, ${tenths(verification.durationMs ?? 0)}s)`
+}
+
+function foldVerdictLine(verdict: foldContracts.FoldVerdict): string {
+  const checked = checkedWords(verdict.verification)
+  const where = verdict.target
+  const next = verdict.next
+  const stage = verdict.stage
+  const reason = verdict.reason
+  if (verdict.status == "landed") {
+    return `Fold landed: lane ${verdict.laneId} is on ${where} at ${(verdict.commitSha ?? "").slice(0, 12)} (${stage == null ? "nothing to merge" : stage}; ${checked}).${next != null ? ` ${next}` : ""}`
+  }
+  const given = verdict.paths
+  const named = given != null && given.length > 0 ? ` Files: ${given.slice(0, 12).join(", ")}${(verdict.omittedPaths ?? 0) + max(0, given.length - 12) > 0 ? ", \u{2026}" : ""}.` : ""
+  const stood = reason == "no_target" ? "Nothing moved" : `${where} did not move`
+  const branch = verdict.laneBranch
+  const kept = branch != null ? ` ${stood}; the lane's commits are on ${branch}.` : ` ${stood}.`
+  const output = verdict.verification.outputTail
+  const tail = output != null && verdict.verification.state != "verified" ? `\n${output}` : ""
+  return `Fold ${verdict.status == "merge_blocked" ? "blocked" : "set aside"} (${reason == null ? "no reason recorded" : reason}; ${checked}).${kept}${named}${next != null ? ` ${next}` : ""}${tail}`
+}
+
+function foldFinishedLane(lane: FinishedLane, ports: foldContracts.FoldPorts): foldContracts.FoldVerdict | null uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped {
+  crewWorktreeReminder.noteCrewWorktreeFold(lane.worktreePath, null)
+  if (!lane.completed || !foldAsked(lane.mergeBack)) {
+    return null
+  }
+  if (lane.mergeBack == null && foldQueue.targetOf(lane.worktreePath) == null) {
+    return null
+  }
+  const verdict = foldWithSettings({ worktreePath: lane.worktreePath, again: `ResumeCrewmate to:"${lane.agentId}"`, leases: lane.leases, name: lane.name }, { ...ports, leases: "lane", agentId: lane.agentId })
+  const where = verdict.target
+  const reason = verdict.reason
+  const left = foldLeftIn(lane.worktreePath, verdict)
+  const beyond = left != null && left.files.length + left.commits > 0 ? ` ${foldLeftWords(left, where)}.` : ""
+  crewWorktreeReminder.noteCrewWorktreeFold(lane.worktreePath, {
+    line: `${foldVerdictLine(verdict)}${beyond}`,
+    words: verdict.status == "landed" ? `folded onto ${where}${beyond != "" ? `, worktree holds more: ${lane.worktreePath}` : ""}` : `fold ${verdict.status == "merge_blocked" ? "blocked" : "set aside"} (${reason == null ? "no reason recorded" : reason}), worktree left: ${lane.worktreePath}`
+  })
+  return verdict
+}

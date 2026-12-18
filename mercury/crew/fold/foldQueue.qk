@@ -1,0 +1,1054 @@
+const WAIT_STEP_MS = 40
+const WAIT_CEILING_MS = 1000
+const ATTEMPTS = 2
+const RECOVERY_TRIES = 3
+const NAMED_BESIDE = 3
+const REASON_CHARS = 60
+const REASON_CHARS_ALONE = 120
+const NEXT_CHARS = 300
+const CAUSE_CHARS = 120
+const STOPPED = "the session stopped the fold before it landed"
+const LANE_MOVED = "the lane's worktree changed again while it was being folded"
+const BEFORE_PUBLISH = ["fold-capture", "fold-merge", "fold-stage", "fold-verify"]
+
+type Run = { store: foldStore.FoldStore, lane: foldStore.StoredLane, record: foldStore.FoldRecord, ports: foldContracts.FoldPorts, waitedMs: int, at: foldContracts.FoldStep, facts: foldGit.WorktreeFacts | null, whole: string | null, capture: foldCapture.KeptCapture | null, recapture: bool, checked: foldContracts.FoldVerification | null }
+
+type Outcome = { status: foldContracts.FoldStatus, reason?: foldContracts.FoldReason, paths?: string[], conflicts?: foldContracts.ConflictNote[], next?: string, why?: string, brief?: string, commitSha?: string, laneBranch?: string }
+
+type More = { paths?: string[], words?: string, status?: foldContracts.FoldStatus, conflicts?: foldContracts.ConflictNote[], next?: string, brief?: string }
+
+type Patch = { home?: foldStore.Home, targetHead?: string, attempt?: int, candidate?: string, stage?: foldContracts.FoldStage, lane?: foldStore.LaneState, baseSha?: string, handover?: foldStore.Handover, reconciled?: bool, pending?: foldContracts.FoldVerdict, publish?: foldStore.PublishFacts, recoveries?: int }
+
+type Candidate = { commit: string, stage: foldContracts.FoldStage }
+
+type Road = { kind: "candidate", commit: string, stage: foldContracts.FoldStage } | { kind: "verdict", verdict: foldContracts.FoldVerdict }
+
+type Culprit = { link: foldStore.Link, verification: foldContracts.FoldVerification }
+
+type Sifted = { landing: int, verification: foldContracts.FoldVerification, culprit: Culprit | null }
+
+type Turn = { waitedMs: int, verdict: foldContracts.FoldVerdict | null }
+
+type Worked = { verdict: foldContracts.FoldVerdict, behind: bool }
+
+function join(base: string, tail: string): string uses files {
+  return paths.join(gitRoot.style(), base, tail)
+}
+
+function withinNext(remedy: string, brief: string | null, kept: string[], named: string, counted: string, reason: string): string {
+  const short = brief ?? remedy
+  const forms = [[remedy, ...kept, named, reason], [remedy, ...kept, named], [short, ...kept, named], [short, ...kept, counted], [...kept, counted, short]].map(parts => parts.filter(part => part != "").join(" "))
+  for (const form of forms) {
+    if (form.length <= NEXT_CHARS) {
+      return form
+    }
+  }
+  return forms[forms.length - 1]
+}
+
+function unverifiedOf(request: foldContracts.FoldRequest, started: bool): foldContracts.FoldVerification {
+  const command = request.verifyCmd
+  return command == null || command.trim() == "" ? { state: "unverified" } : { state: "unverified", command, started: started ? true : null }
+}
+
+function verdictOf(seq: int, record: foldStore.FoldRecord, waitedMs: int, outcome: Outcome): foldContracts.FoldVerdict {
+  const strays = record.strays
+  const stood = record.stood
+  const tried = record.tried
+  const kept = strays == null ? "" : `${strays.files} ${strays.files == 1 ? "file" : "files"}${strays.commit == true ? " and a commit" : ""} changed in the lane's worktree while it was verified: kept at ${strays.ref}.`
+  const attempt = tried == null || outcome.status == "landed" ? "" : `What its reconciler wrote is kept at ${tried}.`
+  const older: string[] = outcome.status != "landed" || stood == null ? [] : stood.target
+  const stands = `${older.length} older ${older.length == 1 ? "copy the lane carried was" : "copies the lane carried were"} left out, ${record.target}'s newer version stands`
+  const named = older.length == 0 ? "" : `${stands}: ${older.slice(0, NAMED_BESIDE).join(", ")}${older.length > NAMED_BESIDE ? ", \u{2026}" : ""}.`
+  const counted = older.length == 0 ? "" : `${stands}.`
+  const room = attempt == "" ? REASON_CHARS_ALONE : REASON_CHARS
+  const why = outcome.why
+  const reason = why == null || why == "" ? "" : `(${why.length > room ? `${why.slice(0, room)}\u{2026}` : why})`
+  const next = withinNext(outcome.next ?? "", outcome.brief, [kept, attempt], named, counted, reason)
+  const ran = record.reconciled
+  return foldContracts.observedMergeVerdict({
+    record: `fold-queue:${seq}`,
+    laneId: record.laneId,
+    status: outcome.status,
+    reason: outcome.reason,
+    target: record.target ?? "(none)",
+    baseSha: record.baseSha,
+    laneTip: record.laneTip,
+    commitSha: outcome.commitSha,
+    laneBranch: outcome.laneBranch ?? (record.laneTip != null && outcome.status != "landed" ? foldContracts.laneBranchOf(record.laneId) : null),
+    stage: record.stage,
+    conflicts: outcome.conflicts,
+    paths: outcome.paths,
+    verification: record.verification ?? unverifiedOf(record.request, false),
+    reconciler: ran == null ? null : { ran },
+    waitedMs,
+    next: next != "" ? next : null
+  })
+}
+
+function stopWhenAsked(ports: foldContracts.FoldPorts) fails foldContracts.Stopped {
+  const seat = ports.seat
+  if (seat != null && crew.halted(seat)) {
+    fail foldContracts.Stopped { words: STOPPED }
+  }
+}
+
+function step(mut run: Run, name: foldContracts.FoldStep, patch: Patch) uses files, clock fails foldContracts.Stopped {
+  const asked = BEFORE_PUBLISH.includes(name)
+  const recordsWhatIsMade = patch.lane != null || patch.handover?.kept != null
+  if (asked && !recordsWhatIsMade) {
+    stopWhenAsked(run.ports)
+  }
+  run.record = {
+    ...run.record,
+    home: patch.home ?? run.record.home,
+    targetHead: patch.targetHead ?? run.record.targetHead,
+    attempt: patch.attempt ?? run.record.attempt,
+    candidate: patch.candidate ?? run.record.candidate,
+    stage: patch.stage ?? run.record.stage,
+    lane: patch.lane ?? run.record.lane,
+    baseSha: patch.baseSha ?? run.record.baseSha,
+    handover: patch.handover ?? run.record.handover,
+    reconciled: patch.reconciled ?? run.record.reconciled,
+    pending: patch.pending ?? run.record.pending,
+    publish: patch.publish ?? run.record.publish,
+    recoveries: patch.recoveries ?? run.record.recoveries
+  }
+  run.at = name
+  foldStore.journal(run.store, run.lane.seq, name, run.record)
+  if (asked && recordsWhatIsMade) {
+    stopWhenAsked(run.ports)
+  }
+}
+
+function laneWords(record: foldStore.FoldRecord): string {
+  return record.laneTip != null ? `The lane's work is on ${foldContracts.laneBranchOf(record.laneId)}; fold again.` : record.laneGone == true ? "The lane's worktree is gone and nothing of the lane was captured." : "The lane's work stays in its worktree; fold again."
+}
+
+function nextWords(reason: foldContracts.FoldReason, record: foldStore.FoldRecord, words: string): string uses files {
+  const again = "then fold again"
+  switch (reason) {
+    case "verify_failed":
+      return `Fix what the verify command reports in the lane's worktree, ${again}; its whole output is in ${join(join(foldStore.foldStoreFolder(record.commonDir), "verify"), `${record.laneId}.log`)}.`
+    case "verify_timed_out":
+      return `The verify command ran past its limit and was ended; shorten it or raise fold.verifyTimeoutSeconds, ${again}.`
+    case "conflicts", "reconcile_failed":
+      return `The conflict is live in the lane's worktree: EnterWorktree name ${record.laneId}, Git op:"conflicts" and op:"resolve", then ExitWorktree action:"merge".`
+    case "outside_leases":
+      return `These paths are outside the lane's leases: move the change inside them or launch with leases that cover it, ${again}.`
+    case "leased_elsewhere":
+      return `${words} Ask the holder to release or hand over, ${again}.`.trim()
+    case "target_overlap":
+      return `${words}: commit or set that work aside, ${again}.`
+    case "target_moved":
+      return `${record.target} moved twice while the lane was verified; fold again.`
+    case "target_busy":
+      return `${words}: let it finish, ${again}.`
+    case "no_target":
+      return `${words}. Name the branch to land on, ${again}.`
+    case "lane_unreadable":
+      return `${words}.`
+    case "interrupted":
+      return `${words} ${laneWords(record)}`.trim()
+  }
+  return ""
+}
+
+function conflictBrief(record: foldStore.FoldRecord): string {
+  return `Resolve the conflict in the lane's worktree (EnterWorktree name ${record.laneId}), then ExitWorktree action:"merge".`
+}
+
+function briefWords(reason: foldContracts.FoldReason, record: foldStore.FoldRecord): string | null {
+  switch (reason) {
+    case "verify_failed":
+      return `Fix what the verify command reports in the lane's worktree, then fold again; its output is in the repository's .git/${foldContracts.FOLD_STORE_FOLDER}/verify/${record.laneId}.log.`
+    case "conflicts", "reconcile_failed":
+      return conflictBrief(record)
+    case "target_overlap":
+      return "Uncommitted work in the target's checkout overlaps the fold: commit or set that work aside, then fold again."
+    case "target_busy":
+      return "The target is in the middle of another git operation: let it finish, then fold again."
+    case "interrupted":
+      return `The fold stopped before it finished. ${laneWords(record)}`
+  }
+  return null
+}
+
+function unmergeableWords(unmergeable: foldGit.Unmergeable, target: string): string {
+  const why = unmergeable.why
+  const path = unmergeable.path
+  const git = unmergeable.git
+  const remedy = `update git to ${why == "attribute" ? foldGit.MERGE_ATTRIBUTES_FROM.join(".") : "2.38"} or later, or merge ${target} into the lane by hand, then fold again.`
+  if (why == "renamed") {
+    return `${path} was renamed on one side and changed on the other, which the fold cannot merge on git ${git}: ${remedy}`
+  }
+  if (why == "folder") {
+    return `${path} was added to a folder the other side renamed, which the fold cannot merge on git ${git}: ${remedy}`
+  }
+  if (why == "attribute") {
+    return `${path} has a merge attribute, which the fold cannot apply on git ${git}: ${remedy}`
+  }
+  return `${path == "" ? "A path" : path} changed on both sides in a way the fold cannot merge on git ${git}: ${remedy}`
+}
+
+function textlessWords(record: foldStore.FoldRecord, textless: int, all: int): string {
+  const which = textless == all ? (all == 1 ? "The conflicted file holds" : `The ${all} conflicted files hold`) : `${textless} of the ${all} conflicted files ${textless == 1 ? "holds" : "hold"}`
+  const others = textless == all ? "" : "resolve the others with Git op:\"conflicts\" and op:\"resolve\", "
+  return `${which} no text to merge (one side deleted or replaced it, or it is not text): EnterWorktree name ${record.laneId}, keep or remove ${textless == 1 ? "it" : "each"} with git add or git rm, ${others}then ExitWorktree action:"merge".`
+}
+
+function aside(record: foldStore.FoldRecord, reason: foldContracts.FoldReason, more: More): Outcome uses files {
+  const tailed = more.next == null && (reason == "conflicts" || reason == "reconcile_failed")
+  const given = more.paths
+  const live = more.conflicts
+  return {
+    status: more.status ?? "set_aside",
+    reason,
+    paths: given != null && given.length > 0 ? given : null,
+    conflicts: live != null && live.length > 0 ? live : null,
+    next: more.next ?? nextWords(reason, record, tailed ? "" : more.words ?? ""),
+    why: tailed ? more.words : null,
+    brief: more.brief ?? (more.next == null ? briefWords(reason, record) : null)
+  }
+}
+
+function dropLaneState(mut record: foldStore.FoldRecord) uses files {
+  record.placed = null
+  const lane = record.lane
+  if (lane == null) {
+    return
+  }
+  foldGit.removed(lane.keptIndex)
+  record.lane = null
+}
+
+function staged(record: foldStore.FoldRecord, known: foldGit.WorktreeFacts | null): foldGit.WorktreeFacts | null uses files, shell {
+  if (record.lane == null && record.handover == null) {
+    return null
+  }
+  return known ?? foldGit.worktreeFacts(record.request.worktreePath)
+}
+
+function settleLaneWorktree(mut record: foldStore.FoldRecord, known: foldGit.WorktreeFacts | null): foldReconcile.LiveConflict[] uses files, shell, random fails foldContracts.Stopped {
+  const facts = known ?? foldGit.worktreeFacts(record.request.worktreePath)
+  const lane = record.lane
+  const home = record.home
+  const handover = record.handover
+  const kept = handover?.kept
+  const captured = record.laneTip
+  let live: foldReconcile.LiveConflict[] = []
+  if (kept != null && captured != null && foldGit.moveRef(record.repository, `refs/heads/${foldContracts.laneBranchOf(record.laneId)}`, kept, captured, `mercury fold: lane ${record.laneId} keeps its reconciled merge`)) {
+    record.laneTip = kept
+  }
+  if (facts == null || home == null) {
+    return live
+  }
+  const laneTip = record.laneTip
+  if (kept != null && laneTip != null) {
+    foldGit.forgetMerge(facts)
+    foldGit.placeHome(facts, home.branch, laneTip)
+    record.home = { branch: home.branch, head: laneTip }
+    record.handover = null
+  } else if (handover != null && laneTip != null) {
+    foldKept.putRoundAway(record, facts)
+    live = foldReconcile.leaveConflictLive(facts, home.branch, laneTip, handover.targetHead, record.stood ?? { target: [], lane: [] })
+  } else if (lane != null) {
+    foldGit.putBack(facts, lane.whole, { branch: home.branch, commit: home.head })
+    const back = `${lane.keptIndex}.back`
+    let copied = true
+    try {
+      foldGit.copied(lane.keptIndex, back)
+    } catch (e: files.NotFound) {
+      copied = false
+    }
+    if (copied) {
+      foldGit.moved(back, facts.indexPath)
+    }
+    const merging = home.merging
+    if (merging != null) {
+      foldGit.resumeMerge(facts, merging)
+    }
+  }
+  dropLaneState(record)
+  return live
+}
+
+function standsAsCaptured(record: foldStore.FoldRecord, facts: foldGit.WorktreeFacts, index: string): bool uses files, shell fails foldContracts.Stopped {
+  const home = record.home
+  if (home == null) {
+    return false
+  }
+  files.stat(index) catch {
+    return false
+  }
+  const standing = foldGit.standingUnder(facts.root, index)
+  return standing.touched.length == 0 && standing.head == home.head && standing.branch == home.branch
+}
+
+function asCaptured(run: Run, facts: foldGit.WorktreeFacts): bool uses files, shell fails foldContracts.Stopped {
+  const capture = run.capture
+  return capture != null && standsAsCaptured(run.record, facts, capture.index)
+}
+
+function enterCaptured(mut run: Run, facts: foldGit.WorktreeFacts) uses files, shell fails foldContracts.Stopped {
+  const capture = run.capture
+  if (capture == null) {
+    return
+  }
+  if (capture.dropped.length > 0) {
+    foldGit.leaveOutOfIndex(facts.root, capture.index, capture.dropped, "HEAD")
+  }
+  foldGit.moved(capture.index, facts.indexPath)
+  run.capture = null
+}
+
+function dropCapture(mut run: Run) uses files {
+  const capture = run.capture
+  if (capture == null) {
+    return
+  }
+  foldGit.removed(capture.index)
+  run.capture = null
+}
+
+function placedAt(mut run: Run, commit: string) uses files, clock fails foldContracts.Stopped {
+  run.record.placed = commit
+  foldStore.journal(run.store, run.lane.seq, "fold-stage", run.record)
+}
+
+function stageLane(mut run: Run, facts: foldGit.WorktreeFacts, whole: string, candidate: Candidate) uses files, shell, clock, random fails foldContracts.Stopped | foldContracts.LaneMoved {
+  const keptIndex = foldOwnRecord.laneKeptIndexOf(facts.indexPath)
+  const first = run.record.lane == null && run.record.handover == null
+  if (first) {
+    if (!asCaptured(run, facts)) {
+      fail foldContracts.LaneMoved {}
+    }
+    try {
+      foldGit.copied(facts.indexPath, keptIndex)
+    } catch (e: files.NotFound) {
+      fail foldContracts.Stopped { words: `${facts.indexPath} could not be read` }
+    }
+  } else {
+    foldKept.keepStrays(run.record, facts)
+  }
+  run.record.placed = null
+  step(run, "fold-stage", { candidate: candidate.commit, stage: candidate.stage, lane: first ? { whole, keptIndex } : null })
+  if (first) {
+    const entered = catch enterCaptured(run, facts)
+    if (!entered.ok) {
+      dropLaneState(run.record)
+      fail entered.failure
+    }
+    foldGit.forgetMerge(facts)
+  }
+  foldGit.placeAt(facts, candidate.commit)
+  placedAt(run, candidate.commit)
+}
+
+function waitingCarries(run: Run): foldCarried.WaitingCarry[] uses files fails foldContracts.Stopped {
+  let latest: Map<string, foldStore.StoredLane> = new Map()
+  for (const row of foldStore.rows(run.store)) {
+    latest.set(row.laneId, row)
+  }
+  latest.delete(run.record.laneId)
+  let carries: foldCarried.WaitingCarry[] = []
+  for (const row of latest.values()) {
+    const verdict = row.verdict
+    if (row.state != "settled" || verdict == null || verdict.status != "merge_blocked" || (verdict.reason != "outside_leases" && verdict.reason != "leased_elsewhere")) {
+      continue
+    }
+    const laneTip = verdict.laneTip
+    const blocked = verdict.paths
+    if (laneTip == null || blocked == null || blocked.length == 0) {
+      continue
+    }
+    carries.push({ laneId: row.laneId, laneTip, paths: blocked, again: row.record.request.again })
+  }
+  return carries
+}
+
+function finishLanded(mut run: Run, commitSha: string, words: string | null): foldContracts.FoldVerdict uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  const facts = staged(run.record, run.facts)
+  if (facts != null) {
+    foldKept.keepStrays(run.record, facts)
+  }
+  const next = [foldCarried.freedBy(run.record.repository, commitSha, waitingCarries(run)), words ?? ""].filter(part => part != "").join(" ")
+  const verdict = verdictOf(run.lane.seq, run.record, run.waitedMs, { status: "landed", commitSha, next: next != "" ? next : null })
+  step(run, "fold-cleanup", { pending: verdict })
+  const laneTip = run.record.laneTip
+  if (laneTip != null) {
+    foldGit.dropRef(run.record.repository, `refs/heads/${foldContracts.laneBranchOf(run.record.laneId)}`, laneTip)
+  }
+  foldLeases.settle(run.ports, run.record.request.worktreePath)
+  const home = run.record.home
+  if (facts != null && home != null) {
+    foldGit.forgetMerge(facts)
+    foldGit.placeHome(facts, home.branch, commitSha)
+  }
+  run.record.handover = null
+  dropLaneState(run.record)
+  return verdict
+}
+
+function finishAside(mut run: Run, outcome: Outcome): foldContracts.FoldVerdict uses files, shell, clock, random fails foldContracts.Stopped {
+  const facts = staged(run.record, run.facts)
+  if (facts != null) {
+    foldKept.keepStrays(run.record, facts)
+  }
+  const verdict = verdictOf(run.lane.seq, run.record, run.waitedMs, outcome)
+  step(run, "fold-restore", { pending: verdict })
+  settleLaneWorktree(run.record, run.facts)
+  return verdict
+}
+
+function leaseAnswer(run: Run, targetHead: string, landing: foldGit.TreeChange[]): Outcome | null uses files, shell, clock, random fails foldContracts.Stopped {
+  const record = run.record
+  const ports = run.ports
+  if (ports.leases == null) {
+    return null
+  }
+  const root = record.request.worktreePath
+  const faults = foldCarried.leaseFaults(ports, root, record.request.leases ?? [], landing, null)
+  if (faults == null) {
+    return null
+  }
+  let failing = faults.outside.slice()
+  for (const path of faults.held?.paths ?? []) {
+    if (!failing.includes(path)) {
+      failing.push(path)
+    }
+  }
+  const carried = foldCarried.carriedFrom({ repository: record.repository, laneId: record.laneId, target: record.target ?? "", home: record.home?.branch }, targetHead, landing, failing)
+  const own = failing.filter(path => !carried.has(path))
+  if (own.length > 0) {
+    const outside = faults.outside.filter(path => own.includes(path))
+    if (outside.length > 0) {
+      return aside(record, "outside_leases", { paths: outside })
+    }
+    const held = foldLeases.heldElsewhere(ports, root, own, null)
+    if (held == null) {
+      return null
+    }
+    const by = held.holders.length > 0 ? `Leased by ${held.holders.slice(0, NAMED_BESIDE).join(", ")}` : "Another holder leases these paths"
+    return aside(record, held.unowned ? "outside_leases" : "leased_elsewhere", { paths: held.paths, words: held.words, brief: held.unowned ? null : `${by}: ask the holder to release or hand over, then fold again.` })
+  }
+  let refs: string[] = []
+  for (const path of failing) {
+    for (const ref of carried.get(path) ?? []) {
+      if (!refs.includes(ref)) {
+        refs.push(ref)
+      }
+    }
+  }
+  const lanes = refs.map(ref => foldCarried.shortRef(ref))
+  const blocking = faults.held
+  const holders: string[] = blocking == null ? [] : blocking.holders
+  const named = `${lanes.slice(0, NAMED_BESIDE).join(", ")}${lanes.length > NAMED_BESIDE ? " and others" : ""}${holders.length > 0 ? ` (leased by ${holders.slice(0, NAMED_BESIDE).join(", ")})` : ""}`
+  const again = record.request.again ?? "ExitWorktree action:\"merge\""
+  return aside(record, blocking != null && !blocking.unowned ? "leased_elsewhere" : "outside_leases", {
+    status: "merge_blocked",
+    paths: failing,
+    next: `The lane carries work of ${named} that ${record.target} does not hold yet: it lands once that work has landed. Then ${again} folds it again.`,
+    brief: `The lane carries work ${record.target} does not hold yet: it lands once that work has landed. Then ${again} folds it again.`
+  })
+}
+
+function blocked(mut run: Run, reason: foldContracts.FoldReason, live: foldReconcile.LiveConflict[], named: string[], more: More): Road uses files, shell, clock, random fails foldContracts.Stopped {
+  return { kind: "verdict", verdict: finishAside(run, aside(run.record, reason, { status: "merge_blocked", paths: more.paths ?? named, conflicts: live, words: more.words, next: more.next, brief: more.brief })) }
+}
+
+function blockedRoad(mut run: Run, facts: foldGit.WorktreeFacts, targetHead: string, conflicts: foldGit.Conflict[], baseSha: string | null, stood: foldStore.OlderCopies, unmergeable: foldGit.Unmergeable | null): Road uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped | foldContracts.LaneMoved {
+  const target = run.record.target ?? ""
+  const laneTip = run.record.laneTip ?? ""
+  const home = run.record.home
+  if (baseSha == null || home == null) {
+    return { kind: "verdict", verdict: finishAside(run, aside(run.record, "conflicts", { status: "merge_blocked", next: `${target} and the lane share no commit, so there is nothing to merge them on: fold onto the branch the lane was cut from.` })) }
+  }
+  if (unmergeable != null) {
+    return { kind: "verdict", verdict: finishAside(run, aside(run.record, "conflicts", { status: "merge_blocked", paths: unmergeable.path == "" ? null : [unmergeable.path], next: unmergeableWords(unmergeable, target) })) }
+  }
+  if (run.record.lane == null && run.record.handover == null && !asCaptured(run, facts)) {
+    fail foldContracts.LaneMoved {}
+  }
+  if (run.record.lane != null) {
+    foldKept.keepStrays(run.record, facts)
+  }
+  step(run, "fold-stage", { baseSha, handover: { targetHead } })
+  dropLaneState(run.record)
+  dropCapture(run)
+  const live = foldReconcile.leaveConflictLive(facts, home.branch, laneTip, targetHead, stood)
+  const named = live.length > 0 ? live.map(conflict => conflict.path) : conflicts.map(conflict => conflict.path)
+  if (live.length == 0) {
+    run.record.handover = null
+    return blocked(run, "conflicts", live, named, { next: `git could not lay the conflict with ${target} out in the lane's worktree: merge ${target} into the lane there by hand, then fold again.` })
+  }
+  const textless = live.filter(conflict => conflict.regions == 0).length
+  if (textless > 0) {
+    return blocked(run, "conflicts", live, named, { next: textlessWords(run.record, textless, live.length), brief: conflictBrief(run.record) })
+  }
+  if (run.record.request.autoReconcile == false || run.ports.reconciler == null || run.record.reconciled == true) {
+    return blocked(run, "conflicts", live, named, {})
+  }
+  const before = foldCapture.laneSnapshot(facts, null)
+  step(run, "fold-stage", { reconciled: true, handover: { targetHead, before: before.whole } })
+  const request: foldContracts.ReconcileRequest = { laneId: run.record.laneId, worktreePath: facts.root, target, paths: named, conflicts: foldReconcile.conflictFacts(run.record.repository, facts.root, conflicts, live), verifyCmd: run.record.request.verifyCmd }
+  const handed = foldLeases.handOver(run.ports, facts.root, named)
+  const round = catch foldReconcile.reconcileRound(run.ports, { repository: run.record.repository, facts, targetHead, laneTip, message: foldLadder.foldSubject(run.record.laneId, run.record.request.name, target), conflicts, live, before: before.tree, request })
+  foldLeases.giveBack(run.ports, facts.root, handed)
+  if (!round.ok) {
+    fail round.failure
+  }
+  const reconciled = round.value
+  if (reconciled.kind == "failed") {
+    foldKept.putRoundAway(run.record, facts)
+    return blocked(run, "reconcile_failed", live, named, { paths: reconciled.paths, words: reconciled.failed })
+  }
+  foldGit.forgetMerge(facts)
+  step(run, "fold-stage", { candidate: reconciled.commit, stage: "reconciled", handover: { targetHead, kept: reconciled.commit, whole: reconciled.whole } })
+  foldGit.placeAt(facts, reconciled.commit)
+  placedAt(run, reconciled.commit)
+  return { kind: "candidate", commit: reconciled.commit, stage: "reconciled" }
+}
+
+function passes(verification: foldContracts.FoldVerification): bool {
+  return verification.state == "verified" || verification.state == "unverified"
+}
+
+function verifyLink(mut run: Run, facts: foldGit.WorktreeFacts, whole: string, link: foldStore.Link): foldContracts.FoldVerification uses files, shell, clock, random, screen fails foldContracts.Stopped | foldContracts.LaneMoved {
+  if (run.record.candidate != link.commit || (run.record.lane == null && run.record.handover == null)) {
+    stageLane(run, facts, whole, { commit: link.commit, stage: link.stage })
+  }
+  step(run, "fold-verify", {})
+  const command = run.record.request.verifyCmd
+  if (command == null || command.trim() == "") {
+    return { state: "unverified" }
+  }
+  const logPath = join(join(foldStore.foldStoreFolder(run.record.commonDir), "verify"), `${link.laneId}.log`)
+  const started = foldVerify.begun(facts.root, command, run.record.request.verifyTimeoutMs ?? foldContracts.DEFAULT_VERIFY_LIMIT_MS, logPath, run.ports.seat)
+  if (started.child >= 0) {
+    run.record.verification = unverifiedOf(run.record.request, true)
+    foldStore.journal(run.store, run.lane.seq, "fold-verify", run.record)
+  }
+  return foldVerify.ended(started, command, logPath, run.ports.seat)
+}
+
+function sift(mut run: Run, facts: foldGit.WorktreeFacts, whole: string, links: foldStore.Link[]): Sifted uses files, shell, clock, random, screen fails foldContracts.Stopped | foldContracts.LaneMoved {
+  const all = verifyLink(run, facts, whole, links[links.length - 1])
+  if (passes(all)) {
+    return { landing: links.length, verification: all, culprit: null }
+  }
+  if (links.length == 1) {
+    return { landing: 0, verification: all, culprit: { link: links[0], verification: all } }
+  }
+  let green = 0
+  let red = links.length
+  let greenSaid = all
+  let redSaid = all
+  while (red - green > 1) {
+    const middle = (green + red) >> 1
+    const said = verifyLink(run, facts, whole, links[middle - 1])
+    if (passes(said)) {
+      green = middle
+      greenSaid = said
+    } else {
+      red = middle
+      redSaid = said
+    }
+  }
+  return { landing: green, verification: green == 0 ? redSaid : greenSaid, culprit: { link: links[red - 1], verification: redSaid } }
+}
+
+function settleBehind(run: Run, link: foldStore.Link, outcome: Outcome, verification: foldContracts.FoldVerification) uses files, clock fails foldContracts.Stopped {
+  const row = foldStore.one(run.store, link.seq)
+  if (row == null || row.state == "settled") {
+    return
+  }
+  const record: foldStore.FoldRecord = { ...row.record, baseSha: link.baseSha, laneTip: link.laneTip, stage: link.stage, verification, stood: link.stood ?? row.record.stood }
+  foldStore.settle(run.store, link.seq, verdictOf(row.seq, record, clock.now() - row.enqueuedAt, outcome))
+}
+
+function settleLandedBehind(run: Run, tip: string) uses files, shell, clock fails foldContracts.Stopped {
+  const batch = run.record.batch
+  if (batch == null) {
+    return
+  }
+  for (const link of batch.links.slice(1, batch.landing)) {
+    foldGit.dropRef(run.record.repository, `refs/heads/${foldContracts.laneBranchOf(link.laneId)}`, link.laneTip)
+    settleBehind(run, link, { status: "landed", commitSha: tip }, run.record.verification ?? { state: "unverified" })
+  }
+}
+
+function unverified(record: foldStore.FoldRecord, said: foldContracts.FoldVerification): Outcome uses files {
+  return aside(record, said.state == "timed_out" ? "verify_timed_out" : "verify_failed", {})
+}
+
+function attempt(mut run: Run, facts: foldGit.WorktreeFacts, whole: string): foldContracts.FoldVerdict | null uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped | foldContracts.LaneMoved {
+  const repository = run.record.repository
+  const target = run.record.target ?? ""
+  const laneTip = run.record.laneTip ?? ""
+  run.record.verification = null
+  run.record.stage = null
+  const targetHead = foldGit.branchHead(repository, target)
+  if (targetHead == null) {
+    return finishAside(run, aside(run.record, "no_target", { words: `The branch ${target} does not exist` }))
+  }
+  run.record.publish = null
+  run.record.candidate = null
+  run.record.batch = null
+  run.record.stood = null
+  step(run, "fold-merge", { targetHead, attempt: run.record.attempt + 1 })
+  const rung = foldLadder.climb({ repository, commonDir: run.record.commonDir, laneId: run.record.laneId, name: run.record.request.name, target, targetHead, laneTip })
+  if (rung.kind == "nothing") {
+    run.record.baseSha = rung.baseSha
+    return finishLanded(run, targetHead, `${target} already holds everything the lane has; nothing moved.`)
+  }
+  if (rung.stood.target.length + rung.stood.lane.length > 0) {
+    run.record.stood = rung.stood
+  }
+  let landing: foldGit.TreeChange[] = []
+  if (rung.kind == "blocked") {
+    landing = rung.contributes
+  } else if (run.ports.leases != null) {
+    landing = foldGit.changesBetween(repository, targetHead, rung.commit)
+  }
+  const refused = leaseAnswer(run, targetHead, landing)
+  if (refused != null) {
+    return finishAside(run, refused)
+  }
+  let links: foldStore.Link[] = []
+  if (rung.kind == "blocked") {
+    const answer = blockedRoad(run, facts, targetHead, rung.blocked, rung.baseSha, rung.stood, rung.unmergeable)
+    if (answer.kind == "verdict") {
+      return answer.verdict
+    }
+    if (run.ports.leases != null) {
+      const mended = leaseAnswer(run, targetHead, foldGit.changesBetween(repository, targetHead, answer.commit))
+      if (mended != null) {
+        return finishAside(run, mended)
+      }
+    }
+    links = [{ seq: run.lane.seq, laneId: run.record.laneId, laneTip, commit: answer.commit, stage: answer.stage, baseSha: run.record.baseSha ?? "" }]
+  } else {
+    run.record.baseSha = rung.baseSha
+    const first: foldStore.Link = { seq: run.lane.seq, laneId: run.record.laneId, laneTip, commit: rung.commit, stage: rung.stage, baseSha: rung.baseSha, stood: run.record.stood }
+    links = foldBatch.chainBehind(run.record, first, foldBatch.waitingBehind(run.store, run.lane, run.record), run.ports)
+  }
+  let sifted = sift(run, facts, whole, links)
+  while (true) {
+    run.checked = sifted.verification
+    run.record.verification = sifted.verification
+    run.record.stage = links[0].stage
+    if (sifted.landing == 0) {
+      return finishAside(run, unverified(run.record, sifted.verification))
+    }
+    stopWhenAsked(run.ports)
+    run.record.candidate = links[sifted.landing - 1].commit
+    run.record.batch = { links, landing: sifted.landing }
+    const behind = links.slice(1, sifted.landing).map(link => link.seq)
+    const standing = foldStore.claim(run.store, run.lane.seq, run.at, run.record, behind)
+    if (standing == behind.length) {
+      break
+    }
+    run.record.batch = null
+    links = links.slice(0, standing + 1)
+    sifted = sift(run, facts, whole, links)
+  }
+  const tip = links[sifted.landing - 1].commit
+  const published = foldPublish.publishCandidate(run, target, targetHead, tip)
+  if (published.kind == "moved") {
+    if (run.record.handover?.kept != null) {
+      foldKept.keepStrays(run.record, facts)
+      settleLaneWorktree(run.record, facts)
+      run.recapture = true
+    }
+    return null
+  }
+  if (published.kind == "refused") {
+    return finishAside(run, aside(run.record, published.reason, { paths: published.paths, words: published.words }))
+  }
+  settleLandedBehind(run, tip)
+  const culprit = sifted.culprit
+  if (culprit != null) {
+    const reason: foldContracts.FoldReason = culprit.verification.state == "timed_out" ? "verify_timed_out" : "verify_failed"
+    const named: foldStore.FoldRecord = { ...run.record, laneId: culprit.link.laneId }
+    settleBehind(run, culprit.link, { status: "set_aside", reason, laneBranch: foldContracts.laneBranchOf(culprit.link.laneId), next: nextWords(reason, named, ""), brief: briefWords(reason, named) }, culprit.verification)
+  }
+  return finishLanded(run, tip, null)
+}
+
+function prepare(mut run: Run): foldContracts.FoldVerdict | null uses files, shell, clock, random fails foldContracts.Stopped {
+  const path = run.record.request.worktreePath
+  const facts = foldGit.worktreeFacts(path)
+  if (facts == null) {
+    return verdictOf(run.lane.seq, run.record, run.waitedMs, aside(run.record, "lane_unreadable", { words: `${path} is not a git worktree` }))
+  }
+  if (run.record.target != null && facts.branch == run.record.target) {
+    return verdictOf(run.lane.seq, run.record, run.waitedMs, aside(run.record, "lane_unreadable", { words: `${facts.root} has ${run.record.target} checked out: it is the target, not a lane` }))
+  }
+  run.facts = facts
+  foldCapture.dropStaleCaptures(facts, foldStore.unsettled(run.store).map(lane => lane.seq))
+  step(run, "fold-capture", { home: { branch: facts.branch, head: facts.head, merging: foldGit.mergeUnderWay(facts) } })
+  const captured = foldCapture.captureLane(facts, run.record.laneId, foldCapture.captureIndexOf(facts, run.lane.seq))
+  if (captured.kind == "refused") {
+    return verdictOf(run.lane.seq, run.record, run.waitedMs, aside(run.record, captured.reason, { paths: captured.paths, words: captured.words, status: captured.reason == "conflicts" ? "merge_blocked" : null }))
+  }
+  run.record.laneTip = captured.laneTip
+  run.capture = captured.kept
+  run.whole = captured.whole
+  run.record.prepared = true
+  run.record.leased = run.ports.leases != null
+  run.record.holder = run.ports.leases == "lane" ? foldLeases.holderOf(run.ports) : null
+  foldStore.journal(run.store, run.lane.seq, "fold-capture", run.record)
+  if (run.record.target == null) {
+    return verdictOf(run.lane.seq, run.record, run.waitedMs, aside(run.record, "no_target", { words: "The lane was cut from a checkout with no branch checked out" }))
+  }
+  return null
+}
+
+function landLane(mut run: Run): foldContracts.FoldVerdict uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped | foldContracts.LaneMoved {
+  let again = false
+  while (run.record.attempt < ATTEMPTS) {
+    if (run.recapture) {
+      run.recapture = false
+      const refusal = prepare(run)
+      if (refusal != null) {
+        return refusal
+      }
+    }
+    const facts = run.facts
+    const whole = run.whole
+    if (facts == null || whole == null) {
+      fail foldContracts.Stopped { words: "the lane was not captured" }
+    }
+    try {
+      const verdict = attempt(run, facts, whole)
+      if (verdict != null) {
+        return verdict
+      }
+    } catch (e: foldContracts.LaneMoved) {
+      if (again) {
+        fail e
+      }
+      again = true
+      run.record.attempt -= 1
+      const refusal = prepare(run)
+      if (refusal != null) {
+        return refusal
+      }
+    }
+  }
+  return finishAside(run, aside(run.record, "target_moved", {}))
+}
+
+function afterLeader(mut run: Run, verdict: foldContracts.FoldVerdict): foldContracts.FoldVerdict uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  const commitSha = verdict.commitSha
+  if (verdict.status != "landed" || commitSha == null) {
+    return verdict
+  }
+  foldLeases.settle(run.ports, run.record.request.worktreePath)
+  const facts = run.facts
+  const home = run.record.home
+  if (facts == null || home == null || !asCaptured(run, facts)) {
+    return verdict
+  }
+  enterCaptured(run, facts)
+  foldGit.forgetMerge(facts)
+  foldGit.placeHome(facts, home.branch, commitSha)
+  return verdict
+}
+
+function hasLanded(record: foldStore.FoldRecord): bool uses files, shell {
+  const candidate = record.candidate
+  const target = record.target
+  if (candidate == null || target == null) {
+    return false
+  }
+  const head = foldGit.branchHead(record.repository, target)
+  return head != null && (head == candidate || foldGit.isAncestor(record.repository, candidate, head))
+}
+
+function settleInterrupted(mut run: Run, why: string): foldContracts.FoldVerdict uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  step(run, "fold-recover", { recoveries: (run.record.recoveries ?? 0) + 1 })
+  const landed = hasLanded(run.record)
+  const publish = run.record.publish
+  const candidate = run.record.candidate
+  const targetHead = run.record.targetHead
+  if (publish != null && candidate != null && targetHead != null) {
+    if (!landed) {
+      foldPublish.undoPublish(run.record.repository, publish, targetHead, candidate)
+    }
+    foldPublish.releasePublish(publish)
+  }
+  if (landed && candidate != null) {
+    settleLandedBehind(run, candidate)
+    return finishLanded(run, candidate, null)
+  }
+  const pending = run.record.pending
+  const pendingSha = pending?.commitSha
+  if (pending != null && pending.status == "landed" && pendingSha != null) {
+    return finishLanded(run, pendingSha, null)
+  }
+  if (run.record.laneTip == null) {
+    const lane = foldGit.worktreeFacts(run.record.request.worktreePath)
+    if (lane != null && lane.branch != run.record.target) {
+      const captured = foldCapture.captureLane(lane, run.record.laneId, null)
+      if (captured.kind == "captured") {
+        run.record.laneTip = captured.laneTip
+      }
+    }
+  }
+  const facts = staged(run.record, null)
+  if (facts != null) {
+    foldKept.keepStrays(run.record, facts) catch {
+    }
+  }
+  const live = settleLaneWorktree(run.record, facts)
+  const still = run.record.pending
+  if (still != null) {
+    return still
+  }
+  if (live.length > 0) {
+    return verdictOf(run.lane.seq, run.record, run.waitedMs, aside(run.record, "conflicts", { status: "merge_blocked", paths: live.map(conflict => conflict.path), conflicts: live, words: why }))
+  }
+  return verdictOf(run.lane.seq, run.record, run.waitedMs, aside(run.record, "interrupted", { words: why }))
+}
+
+function nothingToPutBack(run: Run): bool uses files, shell {
+  if (run.record.publish != null) {
+    return false
+  }
+  if (run.record.lane == null && run.record.placed == null && run.record.handover == null) {
+    return true
+  }
+  const facts = foldGit.worktreeFacts(run.record.request.worktreePath)
+  if (facts == null) {
+    return false
+  }
+  return standsAsCaptured(run.record, facts, foldCapture.captureIndexOf(facts, run.lane.seq)) catch {
+    return false
+  }
+}
+
+function givenUp(run: Run, why: string, failure: string): foldContracts.FoldVerdict uses files, shell {
+  const pending = run.record.pending
+  if (pending != null) {
+    return pending
+  }
+  const candidate = run.record.candidate
+  if (candidate != null && hasLanded(run.record)) {
+    return verdictOf(run.lane.seq, run.record, run.waitedMs, { status: "landed", commitSha: candidate, next: `It landed, and what follows a landing did not finish (${failure}).` })
+  }
+  return verdictOf(run.lane.seq, run.record, run.waitedMs, aside(run.record, "interrupted", { words: nothingToPutBack(run) ? why : `The fold stopped and could not be put back (${failure}).` }))
+}
+
+function causeWithin(message: string, record: foldStore.FoldRecord): string uses files {
+  let roots = [record.commonDir, record.request.worktreePath]
+  const checkout = record.publish?.checkout
+  if (checkout != null) {
+    roots.push(checkout)
+  }
+  let said = message
+  for (const root of roots.filter(root => root != "").sorted((one, other) => other.length - one.length)) {
+    if (said.length <= CAUSE_CHARS) {
+      break
+    }
+    const forward = root.split("\\").join("/")
+    const base = paths.basename(gitRoot.style(), root)
+    said = said.split(forward).join(`\u{2026}/${base}`).split(forward.split("/").join("\\")).join(`\u{2026}\\${base}`)
+  }
+  return said
+}
+
+function putBackOrGiveUp(mut run: Run, why: string): foldContracts.FoldVerdict uses files, shell, clock, random, screen {
+  while (true) {
+    try {
+      const verdict = settleInterrupted(run, why)
+      step(run, "fold-settle", { pending: verdict })
+      return verdict
+    } catch (e: foldContracts.Stopped) {
+      debugLog.logForDebugging(`fold of lane ${run.record.laneId} could not be put back at ${run.at}: ${e.words}`, "debug")
+      if ((run.record.recoveries ?? 0) >= RECOVERY_TRIES) {
+        return givenUp(run, why, causeWithin(e.words, run.record))
+      }
+    }
+  }
+  return givenUp(run, why, "")
+}
+
+function recovered(store: foldStore.FoldStore, taken: foldStore.StoredLane, ports: foldContracts.FoldPorts): foldContracts.FoldVerdict uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  const record = foldOwnRecord.ownRecord(store.commonDir, taken.record)
+  if (record == null) {
+    const foreign = foldContracts.observedMergeVerdict({ record: `fold-queue:${taken.seq}`, laneId: taken.laneId, status: "set_aside", reason: "lane_unreadable", target: "(none)", verification: { state: "unverified" }, next: foldContracts.FOREIGN_RECORD_WORDS })
+    foldStore.settle(store, taken.seq, foreign)
+    return foreign
+  }
+  let run: Run = { store, lane: taken, record, ports: { leases: ports.leases, agentId: ports.agentId }, waitedMs: 0, at: "fold-recover", facts: null, whole: null, capture: null, recapture: false, checked: null }
+  const verdict = putBackOrGiveUp(run, `The process folding it ended at ${taken.step}.`)
+  foldStore.settle(store, taken.seq, verdict)
+  const facts = foldGit.worktreeFacts(taken.record.request.worktreePath)
+  if (facts != null) {
+    foldGit.removed(foldCapture.captureIndexOf(facts, taken.seq))
+  }
+  return verdict
+}
+
+function recoverHead(store: foldStore.FoldStore, head: foldStore.StoredLane, ports: foldContracts.FoldPorts): foldContracts.FoldVerdict | null uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  if (!foldStore.take(store, head)) {
+    return null
+  }
+  const verdict = catch recovered(store, foldStore.one(store, head.seq) ?? head, ports)
+  foldStore.leave(store, head.seq)
+  if (!verdict.ok) {
+    fail verdict.failure
+  }
+  return verdict.value
+}
+
+function takeTurn(mut run: Run): Turn uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  const store = run.store
+  const mine = run.lane
+  const started = clock.now()
+  let naps = 0
+  while (true) {
+    const waiting = foldStore.unsettled(store)
+    const place = waiting.findIndex(lane => lane.seq == mine.seq)
+    if (place < 0) {
+      const settledBy = foldStore.one(store, mine.seq)?.verdict
+      if (settledBy == null) {
+        fail foldContracts.Stopped { words: `lane ${mine.laneId} left the fold queue before its turn` }
+      }
+      return { waitedMs: 0, verdict: settledBy }
+    }
+    const seat = run.ports.seat
+    if (seat != null && crew.halted(seat)) {
+      const stopped = verdictOf(mine.seq, run.record, run.waitedMs, aside(run.record, "interrupted", { words: `The fold stopped at ${run.at}: ${STOPPED}.` }))
+      if (foldStore.settleUnclaimed(store, mine.seq, stopped)) {
+        return { waitedMs: 0, verdict: stopped }
+      }
+    }
+    const head = waiting[0]
+    if (head.seq == mine.seq) {
+      if (foldStore.take(store, head)) {
+        return { waitedMs: clock.now() - started, verdict: null }
+      }
+    } else if (!foldStore.ownerLives(store, head)) {
+      recoverHead(store, head, run.ports)
+    } else {
+      const now = clock.now()
+      let ahead: foldContracts.Ahead[] = []
+      for (const lane of waiting.slice(0, place)) {
+        ahead.push({ laneId: lane.laneId, step: lane.step, ownerPid: lane.ownerPid, forMs: now - (lane.startedAt ?? lane.enqueuedAt) })
+      }
+      foldDoor.waitingNoted(run.ports, run.record.request.worktreePath, { laneId: mine.laneId, position: ahead.length, ahead })
+      clock.sleep(min(WAIT_STEP_MS * (naps + 1), WAIT_CEILING_MS))
+    }
+    naps += 1
+  }
+  return { waitedMs: 0, verdict: null }
+}
+
+function work(mut run: Run): Worked uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped | foldContracts.LaneMoved {
+  const seq = run.lane.seq
+  const path = run.record.request.worktreePath
+  const early = !foldStore.unsettled(run.store).some(lane => lane.seq < seq && lane.record.request.worktreePath == path)
+  if (early) {
+    const refusal = prepare(run)
+    if (refusal != null) {
+      return { verdict: refusal, behind: false }
+    }
+  }
+  const turn = takeTurn(run)
+  const settledBy = turn.verdict
+  if (settledBy != null) {
+    return { verdict: settledBy, behind: true }
+  }
+  run.waitedMs = turn.waitedMs
+  if (!early) {
+    const late = prepare(run)
+    if (late != null) {
+      return { verdict: late, behind: false }
+    }
+  }
+  return { verdict: landLane(run), behind: false }
+}
+
+function interrupted(mut run: Run, message: string): foldContracts.FoldVerdict uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`fold of lane ${run.record.laneId} stopped at ${run.at}: ${message}`, "debug")
+  return putBackOrGiveUp(run, `The fold stopped at ${run.at}: ${causeWithin(message, run.record)}.`)
+}
+
+function settledWork(mut run: Run): Worked uses files, shell, screen, network, clock, random, secrets {
+  try {
+    const worked = work(run)
+    step(run, "fold-settle", { pending: worked.verdict })
+    return worked
+  } catch (e: foldContracts.Stopped) {
+    return { verdict: interrupted(run, e.words), behind: false }
+  } catch (e: foldContracts.LaneMoved) {
+    return { verdict: interrupted(run, LANE_MOVED), behind: false }
+  }
+}
+
+function queued(mut run: Run): foldContracts.FoldVerdict uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped {
+  const worked = settledWork(run)
+  foldStore.settle(run.store, run.lane.seq, worked.verdict)
+  return worked.behind ? afterLeader(run, worked.verdict) : worked.verdict
+}
+
+function unqueued(request: foldContracts.FoldRequest, next: string): foldContracts.Folded uses files {
+  return { verdict: foldContracts.observedMergeVerdict({ record: "fold-queue:unqueued", laneId: foldContracts.laneIdOf(request.worktreePath), status: "set_aside", reason: "lane_unreadable", target: request.target ?? "(none)", verification: unverifiedOf(request, false), next }), checked: null }
+}
+
+function targetOf(root: string): string | null uses files {
+  return baseline.readWorktreeTarget(root) catch {
+    return null
+  }
+}
+
+function foldLane(request: foldContracts.FoldRequest, ports: foldContracts.FoldPorts): foldContracts.Folded uses files, shell, screen, network, clock, random, secrets fails foldContracts.Stopped {
+  const older = foldGit.gitOlderThan(foldGit.FOLD_GIT_FLOOR)
+  if (older != null) {
+    return unqueued(request, `The fold needs git ${foldGit.FOLD_GIT_FLOOR.join(".")} or later, and this machine has git ${older}: update git, then fold again.`)
+  }
+  const facts = foldGit.worktreeFacts(request.worktreePath)
+  if (facts == null) {
+    return unqueued(request, foldGit.headUnborn(request.worktreePath) ? `${request.worktreePath} has no commit yet: make the first commit, then fold again.` : `${request.worktreePath} is not a git worktree.`)
+  }
+  const record: foldStore.FoldRecord = { request: { ...request, worktreePath: facts.root }, repository: facts.commonDir, commonDir: facts.commonDir, laneId: foldContracts.laneIdOf(facts.root), target: request.target ?? targetOf(facts.root), attempt: 0 }
+  const store = foldStore.openFoldStore(facts.commonDir)
+  let run: Run = { store, lane: foldStore.enqueue(store, record), record, ports, waitedMs: 0, at: "fold-enqueue", facts: null, whole: null, capture: null, recapture: false, checked: null }
+  const verdict = catch queued(run)
+  dropCapture(run)
+  foldStore.leave(store, run.lane.seq)
+  if (!verdict.ok) {
+    fail verdict.failure
+  }
+  return { verdict: verdict.value, checked: run.checked }
+}
+
+function foldRecover(from: string): foldContracts.FoldVerdict[] uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  const facts = foldAtStart.foldQueueStands(from) ? foldGit.worktreeFacts(from) : null
+  if (facts == null) {
+    return []
+  }
+  const store = foldStore.openFoldStore(facts.commonDir)
+  let verdicts: foldContracts.FoldVerdict[] = []
+  for (const lane of foldStore.unsettled(store)) {
+    if (foldStore.ownerLives(store, lane)) {
+      break
+    }
+    const verdict = recoverHead(store, lane, {})
+    if (verdict != null) {
+      verdicts.push(verdict)
+    }
+  }
+  return verdicts
+}
+
+function foldQueueRows(from: string): foldContracts.QueueRow[] uses files, shell fails foldContracts.Stopped {
+  const facts = foldAtStart.foldQueueStands(from) ? foldGit.worktreeFacts(from) : null
+  if (facts == null) {
+    return []
+  }
+  return foldStore.rows(foldStore.openFoldStore(facts.commonDir)).map(row => ({ seq: row.seq, laneId: row.laneId, state: row.state, step: row.step, ownerPid: row.ownerPid, enqueuedAt: row.enqueuedAt, startedAt: row.startedAt, settledAt: row.settledAt, verdict: row.verdict }))
+}

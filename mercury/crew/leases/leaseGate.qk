@@ -358,6 +358,21 @@ function leaseRefusalFor(root: string, targetPaths: string[], acting: leaseHolde
   return refusalAmong(root, targetPaths, acting, "written")
 }
 
+function leaseRefusalForHolder(root: string, targetPaths: string[], holder: leaseHolders.LeaseHolder): permissions.LeaseRefusal | null uses files, shell, clock {
+  if (!leaseHolders.validHolder(holder)) {
+    return null
+  }
+  const home = leaseStore.leaseHolderStrictHere(holder) ? homeOf(root) : null
+  const owned: Owned | null = home == null ? null : { home, scratchpad: null }
+  for (const target of targetPaths) {
+    const refusal = verdictFor(absoluteTarget(root, target), holder, owned, null, "written")
+    if (refusal != null) {
+      return refusal
+    }
+  }
+  return null
+}
+
 function leaseRefusalForNamed(root: string, namedPaths: string[], acting: leaseHolders.Acting): permissions.LeaseRefusal | null uses files, shell, clock {
   return refusalAmong(root, namedPaths, acting, "named")
 }

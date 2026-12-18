@@ -1,0 +1,346 @@
+const LOCK_PATIENCE_MS = 3000
+const LOCK_STEP_MS = 100
+const LOCK_WORD = "mercury-fold"
+const OPERATIONS = [["MERGE_HEAD", "a merge"], ["CHERRY_PICK_HEAD", "a cherry-pick"], ["REVERT_HEAD", "a revert"], ["rebase-merge", "a rebase"], ["rebase-apply", "a rebase"], ["BISECT_LOG", "a bisect"]]
+const NAMED_ENTRY = regex.compile("(?:Entry|file) '([^']+)'", "")
+
+type PublishOutcome = { kind: "landed" } | { kind: "moved" } | { kind: "refused", reason: foldContracts.FoldReason, paths: string[], words: string }
+
+function join(base: string, tail: string): string uses files {
+  return paths.join(gitRoot.style(), base, tail)
+}
+
+function present(path: string): bool uses files fails foldContracts.Stopped {
+  try {
+    files.lstat(path)
+    return true
+  } catch (e: files.NotFound) {
+    return false
+  } catch (e: files.Denied) {
+    fail foldContracts.Stopped { words: `${path} could not be read` }
+  }
+}
+
+function textOf(path: string): string uses files fails foldContracts.Stopped {
+  try {
+    return files.read(path)
+  } catch (e: files.NotFound) {
+    return ""
+  } catch (e: files.Denied) {
+    fail foldContracts.Stopped { words: `${path} could not be read` }
+  }
+}
+
+function namesIn(folder: string): string[] uses files fails foldContracts.Stopped {
+  try {
+    return files.list(folder).map(entry => entry.name)
+  } catch (e: files.NotFound) {
+    return []
+  } catch (e: files.Denied) {
+    fail foldContracts.Stopped { words: `${folder} could not be read` }
+  }
+}
+
+function digestOf(path: string): string uses files fails foldContracts.Stopped {
+  try {
+    return hash.sha256Hex(files.read(path))
+  } catch (e: files.NotFound | files.Denied) {
+    fail foldContracts.Stopped { words: `${path} could not be read` }
+  }
+}
+
+function operationUnderWay(gitDir: string): string | null uses files fails foldContracts.Stopped {
+  for (const operation of OPERATIONS) {
+    if (present(join(gitDir, operation[0]))) {
+      return operation[1]
+    }
+  }
+  return null
+}
+
+function rebasedElsewhere(commonDir: string, target: string): bool uses files fails foldContracts.Stopped {
+  let gitDirs = [commonDir]
+  for (const name of namesIn(join(commonDir, "worktrees"))) {
+    gitDirs.push(join(join(commonDir, "worktrees"), name))
+  }
+  for (const gitDir of gitDirs) {
+    for (const folder of ["rebase-merge", "rebase-apply"]) {
+      if (textOf(join(join(gitDir, folder), "head-name")).trim() == `refs/heads/${target}`) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function ownsLock(publish: foldStore.PublishFacts): bool uses files fails foldContracts.Stopped {
+  return textOf(publish.lockPath).startsWith(`${LOCK_WORD} ${publish.token}`)
+}
+
+function lockDraft(publish: foldStore.PublishFacts): string {
+  return `${publish.lockPath}.${LOCK_WORD}-${publish.token}`
+}
+
+function takeLock(publish: foldStore.PublishFacts): bool uses files, shell, clock fails foldContracts.Stopped {
+  const words = `${LOCK_WORD} ${publish.token} pid ${shell.self()}\n`
+  const draft = lockDraft(publish)
+  try {
+    files.write(draft, words)
+    files.chmod(draft, 0o600)
+  } catch (e: files.NotFound | files.Denied) {
+    fail foldContracts.Stopped { words: `${draft} could not be written` }
+  }
+  const taken = catch lockTaken(publish, draft, words)
+  foldGit.removed(draft)
+  if (!taken.ok) {
+    fail taken.failure
+  }
+  return taken.value
+}
+
+function lockTaken(publish: foldStore.PublishFacts, draft: string, words: string): bool uses files, clock fails foldContracts.Stopped {
+  let linked = true
+  let waited = 0
+  while (true) {
+    try {
+      if (linked) {
+        files.link(draft, publish.lockPath)
+      } else {
+        files.writeNew(publish.lockPath, words, 0o600)
+      }
+      return true
+    } catch (e: files.Exists) {
+      if (waited >= LOCK_PATIENCE_MS) {
+        return false
+      }
+      clock.sleep(LOCK_STEP_MS)
+      waited += LOCK_STEP_MS
+    } catch (e: files.NotFound | files.Denied) {
+      if (!linked) {
+        fail foldContracts.Stopped { words: `${publish.lockPath} could not be made` }
+      }
+      linked = false
+    }
+  }
+  return false
+}
+
+function releasePublish(publish: foldStore.PublishFacts) uses files fails foldContracts.Stopped {
+  foldGit.removed(lockDraft(publish))
+  foldGit.removed(publish.nextIndex)
+  foldGit.removed(publish.keptIndex)
+  if (ownsLock(publish)) {
+    foldGit.removed(publish.lockPath)
+  }
+}
+
+function kindAt(path: string): "absent" | "folder" | "other" uses files fails foldContracts.Stopped {
+  try {
+    return files.lstat(path).kind == "folder" ? "folder" : "other"
+  } catch (e: files.NotFound) {
+    return "absent"
+  } catch (e: files.Denied) {
+    fail foldContracts.Stopped { words: `${path} could not be read` }
+  }
+}
+
+function statOf(path: string): files.Stat | null uses files {
+  return files.lstat(path) catch {
+    return null
+  }
+}
+
+function spelledOnDisk(checkout: string, path: string): string uses files {
+  let parts: string[] = []
+  for (const part of path.split("/")) {
+    const folder = parts.length == 0 ? checkout : join(checkout, parts.join("/"))
+    let names: string[] = []
+    try {
+      names = files.list(folder).map(entry => entry.name)
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    let spelled = part
+    if (!names.includes(part)) {
+      const asked = statOf(join(folder, part))
+      for (const name of names) {
+        if (name.toLowerCase() == part.toLowerCase()) {
+          const seen = statOf(join(folder, name))
+          if (asked != null && seen != null && seen.inode == asked.inode && seen.device == asked.device) {
+            spelled = name
+          }
+        }
+      }
+    }
+    parts.push(spelled)
+  }
+  return parts.join("/")
+}
+
+function standingIn(checkout: string, path: string, leaving: string[]): string | null uses files fails foldContracts.Stopped {
+  const here = kindAt(join(checkout, path))
+  if (here != "absent") {
+    const spelled = spelledOnDisk(checkout, path)
+    if (here == "folder") {
+      return leaving.some(gone => gone.startsWith(`${spelled}/`)) ? null : spelled
+    }
+    return leaving.includes(spelled) ? null : spelled
+  }
+  let parent = paths.dirname("posix", path)
+  while (parent != "." && parent != "/") {
+    const kind = kindAt(join(checkout, parent))
+    if (kind == "folder") {
+      return null
+    }
+    if (kind != "absent") {
+      const spelled = spelledOnDisk(checkout, parent)
+      return leaving.includes(spelled) ? null : spelled
+    }
+    parent = paths.dirname("posix", parent)
+  }
+  return null
+}
+
+function overlapping(checkout: string, changes: foldGit.TreeChange[]): string[] uses files, shell fails foldContracts.Stopped {
+  const folded = changes.map(change => change.path)
+  let overlap: string[] = []
+  for (const dirty of foldGit.dirtyPaths(checkout)) {
+    if (folded.includes(dirty.path) || changes.some(change => change.path.startsWith(`${dirty.path}/`) || dirty.path.startsWith(`${change.path}/`))) {
+      if (!overlap.includes(dirty.path)) {
+        overlap.push(dirty.path)
+      }
+    }
+  }
+  const leaving = changes.filter(change => change.status == "D").map(change => change.path)
+  for (const change of changes) {
+    if (change.status != "A" || overlap.includes(change.path)) {
+      continue
+    }
+    const standing = standingIn(checkout, change.path, leaving)
+    if (standing != null && !overlap.includes(standing)) {
+      overlap.push(standing)
+    }
+  }
+  return overlap.sort()
+}
+
+function undoPublish(repository: string, publish: foldStore.PublishFacts, targetHead: string, candidate: string) uses files, shell, random fails foldContracts.Stopped {
+  if (!present(publish.keptIndex)) {
+    return
+  }
+  if (publish.installed != null && present(publish.indexPath) && digestOf(publish.indexPath) == publish.installed) {
+    const back = `${publish.keptIndex}.back`
+    try {
+      foldGit.copied(publish.keptIndex, back)
+    } catch (e: files.NotFound) {
+      fail foldContracts.Stopped { words: `${publish.keptIndex} could not be read` }
+    }
+    foldGit.moved(back, publish.indexPath)
+  }
+  const probe = `${publish.indexPath}.mercury-fold-probe-${uuid.randomUUID()}`
+  const undone = catch undoneWith(repository, publish, targetHead, candidate, probe)
+  foldGit.removed(probe)
+  if (!undone.ok) {
+    fail undone.failure
+  }
+}
+
+function undoneWith(repository: string, publish: foldStore.PublishFacts, targetHead: string, candidate: string, probe: string) uses files, shell fails foldContracts.Stopped {
+  foldGit.indexOfCommit(publish.checkout, probe, candidate)
+  const offCandidate = foldGit.differingFrom(publish.checkout, probe)
+  const written = foldGit.changesBetween(repository, targetHead, candidate).filter(change => !offCandidate.includes(change.path))
+  for (const change of written) {
+    if (change.status == "A") {
+      foldGit.removeEntry(publish.checkout, change.path)
+    }
+  }
+  let restored: string[] = []
+  for (const change of written) {
+    if (change.status != "A" && (change.status != "D" || !present(join(publish.checkout, change.path)))) {
+      restored.push(change.path)
+    }
+  }
+  foldGit.restoreFromIndex(publish.checkout, publish.keptIndex, restored)
+}
+
+function refuse(publish: foldStore.PublishFacts, reason: foldContracts.FoldReason, given: string[], words: string): PublishOutcome uses files fails foldContracts.Stopped {
+  releasePublish(publish)
+  return { kind: "refused", reason, paths: given, words }
+}
+
+function namedEntries(stderr: string): string[] {
+  let named: string[] = []
+  for (const found of regex.all(NAMED_ENTRY, stderr)) {
+    const entry = regex.group(found, stderr, 1)
+    if (entry != null) {
+      named.push(entry)
+    }
+  }
+  return named
+}
+
+function firstSaid(stderr: string, otherwise: string): string {
+  const first = stderr.trim().split("\n")[0]
+  return first == "" ? otherwise : first
+}
+
+function syncCheckout(mut run: foldQueue.Run, found: foldStore.PublishFacts, gitDir: string, target: string, targetHead: string, candidate: string): PublishOutcome uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  let publish = found
+  const repository = run.record.repository
+  const underWay = operationUnderWay(gitDir)
+  if (underWay != null) {
+    return { kind: "refused", reason: "target_busy", paths: [], words: `${publish.checkout} is in the middle of ${underWay}` }
+  }
+  foldQueue.step(run, "fold-sync", { publish })
+  if (!takeLock(publish)) {
+    return { kind: "refused", reason: "target_busy", paths: [], words: `${publish.lockPath} is held by another git process` }
+  }
+  if (foldGit.branchHead(repository, target) != targetHead) {
+    releasePublish(publish)
+    return { kind: "moved" }
+  }
+  const overlap = overlapping(publish.checkout, foldGit.changesBetween(repository, targetHead, candidate))
+  if (overlap.length > 0) {
+    return refuse(publish, "target_overlap", overlap, `Uncommitted work in ${publish.checkout} overlaps the fold`)
+  }
+  try {
+    foldGit.copied(publish.indexPath, publish.keptIndex)
+    foldGit.copied(publish.indexPath, publish.nextIndex)
+  } catch (e: files.NotFound) {
+    fail foldContracts.Stopped { words: `${publish.indexPath} could not be read` }
+  }
+  const rehearsal = foldGit.checkoutSyncs(publish.checkout, publish.nextIndex, targetHead, candidate, true)
+  if (rehearsal.code != 0) {
+    return refuse(publish, "target_overlap", namedEntries(rehearsal.stderr), firstSaid(rehearsal.stderr, `git would not update ${publish.checkout}`))
+  }
+  const synced = foldGit.checkoutSyncs(publish.checkout, publish.nextIndex, targetHead, candidate, false)
+  if (synced.code != 0) {
+    undoPublish(repository, publish, targetHead, candidate)
+    return refuse(publish, "target_overlap", namedEntries(synced.stderr), firstSaid(synced.stderr, `git could not update ${publish.checkout}`))
+  }
+  publish.installed = digestOf(publish.nextIndex)
+  foldQueue.step(run, "fold-index", { publish })
+  foldGit.moved(publish.nextIndex, publish.indexPath)
+  foldQueue.step(run, "fold-cas", { publish })
+  if (!foldGit.moveRef(repository, `refs/heads/${target}`, candidate, targetHead, `mercury fold: land lane ${run.record.laneId}`)) {
+    undoPublish(repository, publish, targetHead, candidate)
+    releasePublish(publish)
+    return { kind: "moved" }
+  }
+  foldQueue.step(run, "fold-unlock", { publish })
+  releasePublish(publish)
+  return { kind: "landed" }
+}
+
+function publishCandidate(mut run: foldQueue.Run, target: string, targetHead: string, candidate: string): PublishOutcome uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  const repository = run.record.repository
+  if (rebasedElsewhere(run.record.commonDir, target)) {
+    return { kind: "refused", reason: "target_busy", paths: [], words: `The branch ${target} is being rebased in one of its worktrees` }
+  }
+  const checkout = foldGit.checkoutOfBranch(repository, target)
+  const facts = checkout == null ? null : foldGit.worktreeFacts(checkout)
+  if (facts == null) {
+    foldQueue.step(run, "fold-cas", {})
+    return foldGit.moveRef(repository, `refs/heads/${target}`, candidate, targetHead, `mercury fold: land lane ${run.record.laneId}`) ? { kind: "landed" } : { kind: "moved" }
+  }
+  return syncCheckout(run, foldOwnRecord.publishPathsOf(facts.root, facts.indexPath, uuid.randomUUID()), facts.gitDir, target, targetHead, candidate)
+}
