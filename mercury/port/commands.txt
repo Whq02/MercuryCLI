@@ -11,7 +11,7 @@ src/commands/model/picker/MercuryModelPicker.tsx -> mercury/commands/model/picke
 src/commands/palette/palette.tsx -> mercury/commands/palette/palette.qk
 src/commands/accounts/accounts.tsx -> mercury/commands/accounts/accountsCommand.qk (NotYet inside)
 src/commands/accounts/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/advise/advise.ts -> mercury/commands/advise/adviseCommand.qk (NotYet inside)
+src/commands/advise/advise.ts -> mercury/commands/advise/adviseCommand.qk
 src/commands/advise/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/agents/agents.tsx -> mercury/commands/agents/agentsCommand.qk (NotYet inside)
 src/commands/agents/index.ts -> mercury/commands/catalogue/commandList.qk (folded)

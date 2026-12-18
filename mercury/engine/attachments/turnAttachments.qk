@@ -307,5 +307,5 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
   for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history, input)) {
     parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: each.fields })
   }
-  return parts
+  return parts.concat(advisorRoads.advisorNoteParts(request))
 }

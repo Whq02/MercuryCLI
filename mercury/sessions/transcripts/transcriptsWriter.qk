@@ -446,10 +446,10 @@ function saveSwitch(record: string, name: string, on: bool): bool uses files, sh
   return kept(record, `{"kind":"switch","name":"${name}","on":${on ? "true" : "false"}}`)
 }
 
-type SessionFacts = { brief: string | null, briefAdd: string | null, codeMode: bool | null }
+type SessionFacts = { brief: string | null, briefAdd: string | null, codeMode: bool | null, advisor: bool | null }
 
 function sessionFacts(record: string): SessionFacts uses files {
-  let facts: SessionFacts = { brief: null, briefAdd: null, codeMode: null }
+  let facts: SessionFacts = { brief: null, briefAdd: null, codeMode: null, advisor: null }
   if (record == "") {
     return facts
   }
@@ -458,8 +458,8 @@ function sessionFacts(record: string): SessionFacts uses files {
   }
   let seen: string[] = []
   const lines = whole.split("\n")
-  for (let i = lines.length - 1; i >= 0 && seen.length < 3; i -= 1) {
-    if (!lines[i].includes("\"metaKind\":\"session-brief") && !lines[i].includes("\"metaKind\":\"code-mode\"")) {
+  for (let i = lines.length - 1; i >= 0 && seen.length < 4; i -= 1) {
+    if (!lines[i].includes("\"metaKind\":\"session-brief") && !lines[i].includes("\"metaKind\":\"code-mode\"") && !lines[i].includes("\"metaKind\":\"advisor-switch\"")) {
       continue
     }
     const parsed = json.parse(lines[i]) catch {
@@ -485,6 +485,9 @@ function sessionFacts(record: string): SessionFacts uses files {
     } else if (metaKind == "code-mode") {
       const value = fields.get("on")
       facts.codeMode = value != null && value.kind == "bool" ? value.bool : null
+    } else if (metaKind == "advisor-switch") {
+      const value = fields.get("on")
+      facts.advisor = value != null && value.kind == "bool" ? value.bool : null
     }
   }
   return facts

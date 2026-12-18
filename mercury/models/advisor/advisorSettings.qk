@@ -1,0 +1,146 @@
+type AdvisorSeat = "main" | "crewmate"
+
+type AdvisorSettings = { enabled: bool, minutes: int }
+
+type AdvisorFacts = { on: bool, chat: bool, settings: bool, minutes: int, model: string | null }
+
+failure AdvisorMinutes { words: string }
+
+const ADVISOR_DEFAULT_MINUTES = 10
+const ADVISOR_MINUTES_FLOOR = 1
+const ADVISOR_MINUTES_LADDER = [2, 5, 10, 20, 30, 45, 60]
+const ADVISOR_CONTAINER = "advisor"
+const ADVISOR_COMMAND = "/advise"
+
+let chatAdvisor: bool | null = null
+
+door function advisorSwitchOfSession(): bool {
+  return chatAdvisor == true
+}
+
+door function advisorSwitchLoaded(on: bool | null) {
+  chatAdvisor = on
+}
+
+function saveAdvisorSwitch(record: string, on: bool) uses files, shell, clock, random {
+  advisorSwitchLoaded(on)
+  if (record != "") {
+    transcriptsWriter.saveSwitch(record, "advisor-switch", on)
+  }
+}
+
+function minutesOf(value: json.Value): int | null {
+  return value != null && value.kind == "int" && value.int >= ADVISOR_MINUTES_FLOOR ? value.int : null
+}
+
+function advisorSettingsFromStored(stored: json.Value): AdvisorSettings {
+  const enabled = wirecore.at(stored, "enabled")
+  return { enabled: enabled != null && enabled.kind == "bool" && enabled.bool, minutes: minutesOf(wirecore.at(stored, "minutes")) ?? ADVISOR_DEFAULT_MINUTES }
+}
+
+function readAdvisorSettings(): AdvisorSettings uses files, shell {
+  return advisorSettingsFromStored(globalConfig.getGlobalConfig().advisor ?? null)
+}
+
+function advisorEnabled(): bool uses files, shell {
+  return advisorSeatRefusal("main", readAdvisorSettings()) == null
+}
+
+function advisorSeatRefusal(seat: AdvisorSeat, settings: AdvisorSettings): string | null {
+  if (seat == "crewmate") {
+    return prompts.ADVISOR_CREWMATE_REFUSAL
+  }
+  if (!settings.enabled) {
+    return prompts.ADVISOR_SETTINGS_OFF_REFUSAL
+  }
+  if (!advisorSwitchOfSession()) {
+    return prompts.ADVISOR_CHAT_OFF_REFUSAL
+  }
+  return null
+}
+
+function advisorFacts(): AdvisorFacts uses files, shell {
+  const settings = readAdvisorSettings()
+  const model = resolveAdvisorModel()
+  return { on: advisorSeatRefusal("main", settings) == null, chat: advisorSwitchOfSession(), settings: settings.enabled, minutes: settings.minutes, model: model.origin == "unset" ? null : model.model }
+}
+
+function advisorChipWords(facts: AdvisorFacts | null): string | null {
+  if (facts == null || !facts.chat) {
+    return null
+  }
+  if (!facts.settings) {
+    return "advisor \u{b7} off in settings"
+  }
+  if (!facts.on) {
+    return null
+  }
+  return `advisor \u{b7} ${advisorIntervalWords(facts.minutes)}`
+}
+
+function advisorChatLine(): string uses files, shell {
+  const settings = readAdvisorSettings()
+  const model = resolveAdvisorModel()
+  let parts = [advisorSwitchOfSession() ? prompts.ADVISOR_ON_FOR_CHAT : prompts.ADVISOR_OFF_FOR_CHAT, model.origin == "unset" ? prompts.ADVISOR_NO_MODEL_WORDS : model.model, advisorIntervalWords(settings.minutes)]
+  if (!settings.enabled) {
+    parts.push(prompts.ADVISOR_OFF_IN_SETTINGS)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function writeAdvisor(enabled: bool | null, minutes: int | null): AdvisorSettings uses files, shell, clock {
+  let out: AdvisorSettings = { enabled: false, minutes: ADVISOR_DEFAULT_MINUTES }
+  globalConfig.updateGlobalConfig(config => {
+    let rest = config
+    const was = advisorSettingsFromStored(rest.get("advisor") ?? null)
+    const next: AdvisorSettings = { enabled: enabled ?? was.enabled, minutes: minutes ?? was.minutes }
+    let trimmed: Map<string, json.Value> = new Map()
+    if (next.enabled) {
+      trimmed.set("enabled", true)
+    }
+    if (next.minutes != ADVISOR_DEFAULT_MINUTES) {
+      trimmed.set("minutes", next.minutes)
+    }
+    out = next
+    if (trimmed.size == 0) {
+      rest.delete("advisor")
+    } else {
+      rest.set("advisor", entryCodec.value(trimmed))
+    }
+    return rest
+  })
+  return out
+}
+
+function setAdvisorEnabled(next: bool): AdvisorSettings uses files, shell, clock {
+  return writeAdvisor(next, null)
+}
+
+function setAdvisorMinutes(next: int): AdvisorSettings uses files, shell, clock fails AdvisorMinutes {
+  if (next < ADVISOR_MINUTES_FLOOR) {
+    fail AdvisorMinutes { words: `the advisor interval is a whole number of minutes (${ADVISOR_MINUTES_FLOOR} or more), not ${next}` }
+  }
+  return writeAdvisor(null, next)
+}
+
+function resolveAdvisorModel(): subModelSlots.SubModelResolution uses files, shell {
+  return subModelSlots.resolveSubModel(ADVISOR_CONTAINER)
+}
+
+function advisorDispatchEffort(model: string): string | null uses files, shell {
+  return subModelSlots.subModelDispatchEffort(ADVISOR_CONTAINER, model).effortValue
+}
+
+function advisorIntervalWords(minutes: int): string {
+  return noticeRows.advisorMinutesWords(minutes)
+}
+
+function advisorValueWords(settings: AdvisorSettings): string {
+  return settings.enabled ? `on \u{b7} ${advisorIntervalWords(settings.minutes)} \u{b7} ${ADVISOR_COMMAND} turns it on per chat` : "off"
+}
+
+function advisorReceiptWords(settings: AdvisorSettings): string uses files, shell {
+  const model = resolveAdvisorModel()
+  const modelWords = model.origin == "unset" ? prompts.ADVISOR_NO_MODEL_WORDS : `advisor model ${model.model}`
+  return settings.enabled ? `Advisor on \u{2014} a note ${advisorIntervalWords(settings.minutes)}; ${modelWords}` : `Advisor off \u{2014} no note is written and nothing is sent; ${modelWords}`
+}

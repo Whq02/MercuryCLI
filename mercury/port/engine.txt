@@ -145,7 +145,7 @@ src/engine/command-queue/commandQueue.ts -> mercury/engine/command-queue/command
 src/engine/user-input/processBashCommand.ts -> mercury/engine/user-input/processBashCommand.qk
 src/engine/attachments/contextCapsule.ts -> mercury/engine/attachments/contextCapsule.qk
 src/engine/attachments/fileAttachments.ts -> mercury/engine/attachments/fileAttachments.qk
-src/engine/attachments/turnAttachments.ts -> mercury/engine/attachments/turnAttachments.qk (queued commands, held tools, the schema delta, diagnostics, dynamic skills, the mode pack, task reminders, the crew board, advisor notes, tasks, background hooks, the budget, the usage notice and the mission status are not gathered here yet)
+src/engine/attachments/turnAttachments.ts -> mercury/engine/attachments/turnAttachments.qk (queued commands, held tools, the schema delta, diagnostics, dynamic skills, the mode pack, task reminders, the crew board, tasks, background hooks, the budget, the usage notice and the mission status are not gathered here yet)
 src/engine/attachments/toolAndServerDeltas.ts -> mercury/engine/attachments/turnAttachments.qk (folded)
 src/engine/notifications/notificationQueue.ts -> mercury/engine/notifications/notificationQueue.qk
 src/engine/loop/turn/modelReply.ts -> mercury/engine/loop/turn/modelReply.qk (the stream, its chant trim and Esc are agentLoop's and readStream's here; a refused call is read from the reply's call parts, so collectRefusedToolCalls has no stamped messages to gather)
@@ -199,7 +199,7 @@ src/engine/tasks/taskLaunchLedger.ts -> mercury/engine/tasks/taskLaunchLedger.qk
 src/engine/tasks/local-agent/launchReceipts.ts -> mercury/engine/tasks/local-agent/launchReceipts.qk (RunnerRestartReason and coerceRestartReason; the background crewmate launches' reconcile and their receipts wait for engine/tasks/local-agent)
 src/engine/loop/budget-guard.ts -> mercury/engine/loop/budgetGuard.qk (holds the run's --max-turns, --budget and --max-time and their outcome sentences; missing: the budget's input-floor check before a model call, the max_turns_reached transcript row, and cutting a tool that is still running when --max-time passes: ours ends the turn when that step ends)
 src/engine/rows/turn/prompt.ts -> mercury/engine/rows/turn/turnPrompt.qk (the brief, the added brief and the host's note, settled as daemon/runner/boot/settleBriefs.ts does each time a session is joined; the memory mechanics behind a brief wait for sessions/mneme)
-src/daemon/runner/boot/settleBriefs.ts -> mercury/engine/rows/turn/turnPrompt.qk (folded; a main agent's own prompt waits for --agent; --advise waits for models/advisor)
+src/daemon/runner/boot/settleBriefs.ts -> mercury/engine/rows/turn/turnPrompt.qk (folded; a main agent's own prompt waits for --agent)
 src/engine/connector/workRoster.ts -> mercury/engine/connector/workRoster.qk (crewmates and shells; a crewmate's cost, context fill, phase and pause, a monitor's own kind and workflow rows are not carried yet)
 src/engine/tool-dispatch/toolPool.ts -> mercury/tools.qk (folded: tools.all orders the pool)
 src/engine/tool-dispatch/withheldTools.ts -> mercury/platform/health/sections/healthToolCapabilityFast.qk (folded there; the tools a deny rule withholds are tools.toolsWithheldByDeny)

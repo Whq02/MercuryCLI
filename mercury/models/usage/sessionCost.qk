@@ -59,7 +59,7 @@ function pricingModel(requested: string, served: string | null): string uses fil
   return basis.ok && basis.value == "recorded" ? served : requested
 }
 
-function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int) uses files, shell, clock, secrets {
+function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null) uses files, shell, clock, secrets {
   const told = reply.usage
   const reads = max(told.cached, 0)
   const writes = max(told.written, 0)
@@ -78,12 +78,12 @@ function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int) u
   const credential = spendCredential.costCredential(model)
   const price = catch modelCost.priceRequest(model, usage, null)
   if (price.ok) {
-    const settled = catch addToTotalSessionCost(price.value.costUSD, usage, model, price.value.basis, credential, null)
+    const settled = catch addToTotalSessionCost(price.value.costUSD, usage, model, price.value.basis, credential, workload)
     if (settled.ok) {
       return
     }
   }
-  const counted = catch addToTotalSessionCost(0.0, usage, model, "unpriced", credential, null)
+  const counted = catch addToTotalSessionCost(0.0, usage, model, "unpriced", credential, workload)
   if (!counted.ok) {
     return
   }

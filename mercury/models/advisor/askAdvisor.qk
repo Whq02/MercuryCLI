@@ -1,0 +1,40 @@
+type AskAdvisorResult = { ok: bool, reply: string, model: string, reason: string }
+
+const ADVISOR_QUESTION_MAX_CHARS = 4000
+
+function refused(reason: string): AskAdvisorResult {
+  return { ok: false, reply: "", model: "", reason }
+}
+
+function askAdvisor(agentId: string, question: string, messages: dialog.Turn[], seat: advisorSettings.AdvisorSeat): AskAdvisorResult uses files, shell, screen, network, clock, random, secrets {
+  const settings = advisorSettings.readAdvisorSettings()
+  const refusal = advisorSettings.advisorSeatRefusal(seat, settings)
+  if (refusal != null) {
+    return refused(refusal)
+  }
+  const trimmed = question.trim()
+  if (trimmed == "") {
+    return refused(prompts.ADVISOR_QUESTION_EMPTY)
+  }
+  const resolved = advisorSettings.resolveAdvisorModel()
+  if (resolved.origin == "unset") {
+    debugLog.logForDebugging(`advisor: no advisor model pinned \u{2014} ${resolved.hint}; the ask from ${agentId} is unanswered`, "debug")
+    return refused(prompts.advisorNoModelPinned(resolved.hint))
+  }
+  const model = resolved.model
+  const context = advisorContext.loadAdvisorContext(agentId)
+  const digest = advisorNote.renderAgentDigest(messages, context.cursor)
+  const reply = advisorCall.callAdvisorOnceMore({ model, system: prompts.advisorSystemPrompt(), prompt: prompts.advisorAskPrompt(advisorNote.renderAdvisorMemory(context.rows), digest.text, trimmed.slice(0, ADVISOR_QUESTION_MAX_CHARS)), effort: advisorSettings.advisorDispatchEffort(model) })
+  if (!reply.ok) {
+    return refused(reply.reason)
+  }
+  const at = transcriptMessages.iso(clock.now())
+  if (digest.count > 0) {
+    advisorContext.appendAdvisorRow(agentId, { kind: "digest", at, text: digest.text, cursor: digest.cursor })
+  }
+  advisorContext.appendAdvisorRow(agentId, { kind: "question", at, text: trimmed })
+  const text = advisorNote.clampNoteLines(reply.text)
+  advisorContext.appendAdvisorRow(agentId, { kind: "reply", at, text, model })
+  advisorContext.maybeFoldAdvisorContext(agentId, model)
+  return { ok: true, reply: text, model, reason: "" }
+}

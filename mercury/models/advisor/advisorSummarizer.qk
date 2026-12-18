@@ -1,0 +1,24 @@
+failure SummaryFailed { message: string }
+
+function liveAdvisorSummarizer(systemPrompt: string, transcript: string, modelId: string): string uses files, shell, screen, network, clock, random, secrets fails SummaryFailed {
+  const opened = callModelRouter.open(modelId, "") catch (e: callModelRouter.Refused) {
+    fail SummaryFailed { message: callModelRouter.words(e) }
+  }
+  const request: dialog.Request = { model: opened.selector, systemPrompt: [systemPrompt], history: [{ role: "user", parts: [dialog.text(prompts.advisorFoldTranscript(transcript))] }], tools: [], maxOutput: 1500, effort: opened.effort, querySource: "advisor_fold", enablePromptCaching: false, thinking: "disabled" }
+  const reply = withRetry.receive(opened.target, request, false)
+  let texts: string[] = []
+  for (const part of reply.parts) {
+    if (part.kind == "text") {
+      texts.push(part.text)
+    }
+  }
+  const fault = reply.fault
+  if (fault != null && fault.message.trim() != "") {
+    fail SummaryFailed { message: fault.message.trim() }
+  }
+  const summary = texts.join("\n").trim()
+  if (summary.length == 0) {
+    fail SummaryFailed { message: "the summarizer returned no text" }
+  }
+  return summary
+}

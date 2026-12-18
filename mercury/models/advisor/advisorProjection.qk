@@ -1,0 +1,54 @@
+function clipAdvisorText(text: string, max: int): string {
+  return text.length > max ? prompts.advisorClipped(text.slice(0, max), text.length - max) : text
+}
+
+function clippedValue(value: json.Value, max: int): json.Value {
+  if (value == null) {
+    return null
+  }
+  switch (value.kind) {
+    case "string":
+      return clipAdvisorText(value.string, max)
+    case "list": {
+      let items: json.Value[] = []
+      for (const item of value.list) {
+        items.push(clippedValue(item, max))
+      }
+      return items
+    }
+    case "map": {
+      let fields: Map<string, json.Value> = new Map()
+      for (const [key, item] of value.map) {
+        fields.set(key, clippedValue(item, max))
+      }
+      return entryCodec.value(fields)
+    }
+  }
+  return value
+}
+
+function serializeAdvisorInput(input: json.Value, maxStringChars: int): string {
+  return json.stringify(clippedValue(input ?? entryCodec.value(new Map()), maxStringChars))
+}
+
+function advisorTranscriptTail(rows: string[], max: int): string {
+  let start = rows.length
+  let length = 0
+  while (start > 0) {
+    const next = rows[start - 1].length + (start < rows.length ? 1 : 0)
+    if (start < rows.length && length + next > max) {
+      break
+    }
+    length += next
+    start -= 1
+  }
+  const text = rows.slice(start).join("\n")
+  if (start == 0) {
+    return text
+  }
+  let omitted = 0
+  for (const row of rows.slice(0, start)) {
+    omitted += row.length + 1
+  }
+  return `${prompts.advisorRowsNotShown(start, omitted)}\n${text}`
+}

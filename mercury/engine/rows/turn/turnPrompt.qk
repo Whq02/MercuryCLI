@@ -1,10 +1,10 @@
-type Given = { brief: string | null, defaultBrief: bool, briefAdd: string | null, host: string | null, codeMode: bool }
+type Given = { brief: string | null, defaultBrief: bool, briefAdd: string | null, host: string | null, codeMode: bool, advise: bool }
 
 type Briefs = { custom: string | null, append: string | null }
 
 type BriefFile = { text: string, refusal: string }
 
-let given: Given = { brief: null, defaultBrief: false, briefAdd: null, host: null, codeMode: false }
+let given: Given = { brief: null, defaultBrief: false, briefAdd: null, host: null, codeMode: false, advise: false }
 let settled: Briefs = { custom: null, append: null }
 
 door function gave(next: Given) {
@@ -60,7 +60,7 @@ function readBriefFlags(opts: Map<string, string[]>): string uses files, shell {
     briefAdd = read.text
   }
   const host = commandLine.text(opts, "hostBriefAdd")
-  gave({ brief: brief == "" ? null : brief, defaultBrief: commandLine.on(opts, "defaultBrief"), briefAdd: briefAdd == "" ? null : briefAdd, host: host == "" ? null : host, codeMode: commandLine.on(opts, "codeMode") })
+  gave({ brief: brief == "" ? null : brief, defaultBrief: commandLine.on(opts, "defaultBrief"), briefAdd: briefAdd == "" ? null : briefAdd, host: host == "" ? null : host, codeMode: commandLine.on(opts, "codeMode"), advise: commandLine.on(opts, "advise") })
   return ""
 }
 
@@ -79,6 +79,10 @@ function settleSessionBriefs(record: string, history: dialog.Turn[], folded: boo
     transcriptsWriter.saveSessionBrief(record, "briefAdd", briefAdd)
   }
   codeMode.loaded(kept.codeMode)
+  advisorSettings.advisorSwitchLoaded(kept.advisor)
+  if (flags.advise) {
+    advisorSettings.saveAdvisorSwitch(record, true)
+  }
   let warning = ""
   if (flags.codeMode && kept.codeMode == null) {
     const mode = permissionDoor.toolPermissionContext().mode
