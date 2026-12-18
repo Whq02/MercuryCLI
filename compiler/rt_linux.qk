@@ -614,6 +614,7 @@ function start(h: int, command: int, env: int, confined: int): int {
   store(words + 24, words + 8)
   store(words + 32, command)
   const feed = pipe(h, process + 40, 32)
+  syscall(CONTROL, load(process + 40), 4, 0x800, 0, 0, 0)
   const out = pipe(h, process, 0)
   const err = pipe(h, process + 8, 0)
   const parent = syscall(SELF, 0, 0, 0, 0, 0, 0)
@@ -1471,4 +1472,15 @@ function unwatch(h: int) {
     store(h + layout.ASKED, 0)
     syscall(SIGNAL_MASK, 1, cell, 0, 8, 0, 0)
   }
+}
+
+function room(h: int, process: int, ms: int): int {
+  const cell = rt_heap.alloc(h, 24)
+  store(cell, load(process + 40) & 0xffffffff | 4 << 32)
+  store(cell + 8, load(process) & 0xffffffff | 1 << 32)
+  store(cell + 16, load(process + 8) & 0xffffffff | 1 << 32)
+  if (retrying(POLL, cell, 3, span(h, ms, 1000000), 0) <= 0) {
+    return 0
+  }
+  return (load(cell) >> 48 != 0 ? 1 : 0) | ((load(cell + 8) >> 48 | load(cell + 16) >> 48) != 0 ? 2 : 0)
 }

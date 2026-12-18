@@ -1,5 +1,6 @@
 const CLOSED = -9
 const EXPIRED = -110
+const FULL = -11
 const LIVE = -1
 const MOST = 0x7fffffff
 
@@ -59,7 +60,11 @@ function write(h: int, id: int, text: int): int {
   let done = load(process + 40) < 0 ? CLOSED : 0
   while (done >= 0 && done < size) {
     const sent = rt_os.input(h, process, text + layout.TEXT + done, size - done)
-    done = sent > 0 ? done + sent : sent < 0 ? sent : CLOSED
+    if (sent != FULL) {
+      done = sent > 0 ? done + sent : sent < 0 ? sent : CLOSED
+    } else if (rt_os.room(h, process, 100) > 1) {
+      progress(h, child, 0)
+    }
   }
   return done
 }

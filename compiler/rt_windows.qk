@@ -1778,3 +1778,7 @@ function sync(h: int, path: int): int {
 
 function unwatch(h: int) {
 }
+
+function room(h: int, process: int, ms: int): int {
+  return 0
+}
