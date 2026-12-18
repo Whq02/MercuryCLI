@@ -1,0 +1,8 @@
+function valid(path: string, bytes: int, sha256: string): bool uses files {
+  const found = catch files.stat(path)
+  if (!found.ok || found.value.size != bytes) {
+    return false
+  }
+  const digest = catch files.digest(path)
+  return digest.ok && digest.value == sha256
+}

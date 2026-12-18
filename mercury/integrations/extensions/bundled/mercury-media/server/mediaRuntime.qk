@@ -1,0 +1,1008 @@
+const IDLE_MINUTES = 5
+const SAMPLING = regex.compile("sampling completed, taking ([\\d.]+)s", "")
+const DECODED = regex.compile("decode_first_stage completed, taking ([\\d.]+)s", "")
+const AUDIO_DECODED = regex.compile("decoding audio latent completed, taking ([\\d.]+)s", "")
+const DECODING = regex.compile("decoding \\d+ latents", "")
+const STEP = regex.compile("\\|\\s*(\\d+)\\s*/\\s*(\\d+)\\s*-\\s*([\\d.]+)(s/it|it/s)", "")
+const PAGE_SIZE = regex.compile("page size of (\\d+) bytes", "")
+const PAGES_FREE = regex.compile("Pages free:\\s+(\\d+)", "")
+const PAGES_INACTIVE = regex.compile("Pages inactive:\\s+(\\d+)", "")
+const MEM_AVAILABLE = regex.compile("MemAvailable:\\s+(\\d+)", "")
+const FINISHED = ["completed", "failed", "cancelled"]
+
+type Stage = { stage: string, step: int | null, total: int | null, secondsPerStep: float | null, updatedAt: string }
+
+type Timings = { denoiseSeconds: float | null, decodeSeconds: float | null, audioDecodeSeconds: float | null }
+
+type Progress = { pending: string, current: Stage, timings: Timings }
+
+type RuntimeState = { pid: int, baseUrl: string, ownedHost: int, lastError: string, logPath: string, logOffset: int, progress: Progress, jobId: string, loading: string }
+
+type Memory = { totalBytes: int, freeBytes: int, inactiveBytes: int, availableBytes: int }
+
+type ProcessMemory = { residentBytes: int, physicalBytes: int | null, lifetimePeakPhysicalBytes: int | null, source: string }
+
+type Deadline = { job: string, until: int }
+
+let states: Map<string, RuntimeState> = new Map()
+
+function failed(message: string): mediaSettings.MediaFailed {
+  return { message }
+}
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
+function now(): string uses clock {
+  return dates.format(clock.now()) ?? ""
+}
+
+function stageOf(stage: string): Stage uses clock {
+  return { stage, step: null, total: null, secondsPerStep: null, updatedAt: now() }
+}
+
+function freshProgress(): Progress uses clock {
+  return { pending: "", current: stageOf("conditioning"), timings: { denoiseSeconds: null, decodeSeconds: null, audioDecodeSeconds: null } }
+}
+
+function freshState(): RuntimeState uses clock {
+  return { pid: 0, baseUrl: "", ownedHost: 0, lastError: "", logPath: "", logOffset: 0, progress: freshProgress(), jobId: "", loading: "" }
+}
+
+door function heldState(kind: string): RuntimeState | null {
+  return states.get(kind)
+}
+
+door function keepState(kind: string, state: RuntimeState) {
+  states.set(kind, state)
+}
+
+function stateOf(kind: string): RuntimeState uses clock {
+  return heldState(kind) ?? freshState()
+}
+
+function figure(text: string | null): float | null {
+  return text == null ? null : float(text)
+}
+
+function feed(mut progress: Progress, chunk: string) uses clock {
+  let lines = `${progress.pending}${chunk}`.split("\n").flatMap(piece => piece.split("\r"))
+  const last = lines.pop() ?? ""
+  progress.pending = last.length > 8192 ? last.slice(last.length - 8192) : last
+  for (const line of lines) {
+    const sampled = regex.find(SAMPLING, line, 0)
+    const decoded = regex.find(DECODED, line, 0)
+    const audio = regex.find(AUDIO_DECODED, line, 0)
+    const step = regex.find(STEP, line, 0)
+    if (sampled != null) {
+      progress.timings.denoiseSeconds = figure(regex.group(sampled, line, 1))
+      progress.current = stageOf("decode")
+    } else if (decoded != null) {
+      progress.timings.decodeSeconds = figure(regex.group(decoded, line, 1))
+      progress.current = stageOf("output")
+    } else if (audio != null) {
+      progress.timings.audioDecodeSeconds = figure(regex.group(audio, line, 1))
+      progress.current = stageOf("decode")
+    } else if (line.includes("decode audio latent")) {
+      progress.current = stageOf("audio-decode")
+    } else if (line.includes("decode_video_outputs latent") || regex.test(DECODING, line)) {
+      progress.current = stageOf("decode")
+    } else if (step != null) {
+      const stage = progress.current.stage == "conditioning" ? "denoise" : progress.current.stage
+      const rate = figure(regex.group(step, line, 3)) ?? 0.0
+      progress.current = { stage, step: parseInt(regex.group(step, line, 1) ?? "", 10), total: parseInt(regex.group(step, line, 2) ?? "", 10), secondsPerStep: regex.group(step, line, 4) == "it/s" ? 1.0 / rate : rate, updatedAt: now() }
+    }
+  }
+}
+
+function progressMessage(progress: Progress): string {
+  const current = progress.current
+  return current.step == null ? current.stage : `${current.stage} ${current.step}/${current.total ?? 0}`
+}
+
+function floatValue(value: float | null): json.Value {
+  if (value == null) {
+    return null
+  }
+  return { kind: "decimal", literal: `${value}` }
+}
+
+function intValue(value: int | null): json.Value {
+  if (value == null) {
+    return null
+  }
+  return value
+}
+
+function stageJson(stage: Stage): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("stage", stage.stage)
+  out.set("step", intValue(stage.step))
+  out.set("total", intValue(stage.total))
+  out.set("secondsPerStep", floatValue(stage.secondsPerStep))
+  out.set("updatedAt", stage.updatedAt)
+  return { kind: "map", map: out }
+}
+
+function timingsJson(timings: Timings): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("denoiseSeconds", floatValue(timings.denoiseSeconds))
+  out.set("decodeSeconds", floatValue(timings.decodeSeconds))
+  out.set("audioDecodeSeconds", floatValue(timings.audioDecodeSeconds))
+  return { kind: "map", map: out }
+}
+
+function aborted(d: Deadline): bool uses clock {
+  return mediaJobs.cancelled(d.job) || (d.until > 0 && clock.now() >= d.until)
+}
+
+function checkAborted(d: Deadline) uses clock fails mediaSettings.MediaFailed {
+  if (mediaJobs.cancelled(d.job)) {
+    fail failed(prompts.MEDIA_ABORTED)
+  }
+  if (d.until > 0 && clock.now() >= d.until) {
+    fail failed(prompts.MEDIA_TIMED_OUT)
+  }
+}
+
+function pause(d: Deadline, ms: int) uses clock fails mediaSettings.MediaFailed {
+  const end = clock.now() + ms
+  while (clock.now() < end) {
+    checkAborted(d)
+    clock.sleep(math.min(100, math.max(0, end - clock.now())))
+  }
+  checkAborted(d)
+}
+
+function text(row: json.Value, key: string): string | null {
+  const value = wirecore.at(row, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function intAt(row: json.Value, key: string): int | null {
+  const value = wirecore.at(row, key)
+  return value != null && value.kind == "int" ? value : null
+}
+
+function engineBackend(model: json.Value): string | null uses files {
+  return text(model, "backend") ?? (files.system() == "macos" ? text(model, "metalBackend") : null)
+}
+
+function engineBatchedCfg(model: json.Value): bool | null uses files {
+  const own = wirecore.at(model, "batchedCfg")
+  if (own != null && own.kind == "bool") {
+    return own.bool
+  }
+  const metal = wirecore.at(model, "metalBatchedCfg")
+  return files.system() == "macos" && metal != null && metal.kind == "bool" ? metal.bool : null
+}
+
+function engineArgs(root: string, port: int, model: json.Value): string[] uses files {
+  const models = joined(root, "models")
+  let args = ["--model-dir", models, "--listen-ip", "127.0.0.1", "--listen-port", `${port}`, "--hires-upscalers-dir", joined(models, "upscalers")]
+  const embeddingSet = text(model, "embeddingSet")
+  if (embeddingSet != null && embeddingSet != "") {
+    args.push("--embd-dir", joined(joined(joined(root, "run"), "embedding-sets"), embeddingSet))
+  }
+  const offload = wirecore.at(model, "offloadToCpu")
+  if (!(offload != null && offload.kind == "bool" && !offload.bool)) {
+    args.push("--offload-to-cpu")
+  }
+  const maxVram = wirecore.at(model, "maxVram")
+  args.push("--max-vram", maxVram != null && (maxVram.kind == "int" || maxVram.kind == "decimal") ? mediaGeneration.shown(maxVram) : "-1", "--flash-attn", "on")
+  const tiling = wirecore.at(model, "vaeTiling")
+  if (!(tiling != null && tiling.kind == "bool" && !tiling.bool)) {
+    args.push("--vae-tiling")
+  }
+  const paramsBackend = text(model, "paramsBackend")
+  if (paramsBackend != null && paramsBackend != "") {
+    args.push("--params-backend", paramsBackend)
+  }
+  const backend = engineBackend(model)
+  if (backend != null && backend != "") {
+    args.push("--backend", backend)
+  }
+  if (engineBatchedCfg(model) == false) {
+    args.push("--batched-cfg", "off")
+  }
+  if (text(model, "kind") == "video") {
+    args.push("--log-level", "verbose")
+  }
+  return args
+}
+
+function hostCommand(binary: string, args: string[], nice: int): string[] uses files {
+  return files.system() == "windows" ? [binary, ...args] : ["/usr/bin/nice", "-n", `${nice}`, binary, ...args]
+}
+
+function jobTimeoutSeconds(model: mediaCatalogue.MediaModel, requested: int | null, deadlines: Map<string, int>): int {
+  return requested ?? deadlines.get(model.id) ?? intAt(model.row, "deadlineSeconds") ?? 3600
+}
+
+function windowsWorkingSet(textOut: string): int | null {
+  const lines = textOut.trim().split("\n")
+  const last = lines.length == 0 ? "" : lines[lines.length - 1]
+  const cells = last.split("\",\"")
+  let cell = cells.length == 0 ? "" : cells[cells.length - 1]
+  if (cell.startsWith("\"")) {
+    cell = cell.slice(1)
+  }
+  if (cell.endsWith("\"")) {
+    cell = cell.slice(0, cell.length - 1)
+  }
+  const space = cell.trimEnd().lastIndexOf(" ")
+  const amount = space >= 0 ? cell.slice(0, space) : ""
+  let digits = ""
+  for (const c of amount) {
+    if (c >= "0" && c <= "9") {
+      digits += c
+    }
+  }
+  const kib = parseInt(digits, 10)
+  return kib != null && kib > 0 ? kib * 1024 : null
+}
+
+function processMemory(pid: int | null): ProcessMemory | null uses files, shell {
+  if (pid == null || pid < 1) {
+    return null
+  }
+  if (files.system() == "windows") {
+    const listed = shell.run(["tasklist", "/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { timeout: 3000 }) catch {
+      return null
+    }
+    const resident = windowsWorkingSet(listed.stdout)
+    return resident == null ? null : { residentBytes: resident, physicalBytes: null, lifetimePeakPhysicalBytes: null, source: "rss" }
+  }
+  const listed = shell.run(["ps", "-o", "rss=", "-p", `${pid}`], { timeout: 3000 }) catch {
+    return null
+  }
+  const kib = parseInt(listed.stdout.trim(), 10)
+  return kib != null && kib > 0 ? { residentBytes: kib * 1024, physicalBytes: null, lifetimePeakPhysicalBytes: null, source: "rss" } : null
+}
+
+function processMemoryJson(memory: ProcessMemory | null): json.Value {
+  if (memory == null) {
+    return null
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("residentBytes", memory.residentBytes)
+  out.set("physicalBytes", intValue(memory.physicalBytes))
+  out.set("lifetimePeakPhysicalBytes", intValue(memory.lifetimePeakPhysicalBytes))
+  out.set("source", memory.source)
+  return { kind: "map", map: out }
+}
+
+function groupInt(pattern: regex.Regex, source: string): int | null {
+  const found = regex.find(pattern, source, 0)
+  return found == null ? null : parseInt(regex.group(found, source, 1) ?? "", 10)
+}
+
+function windowsFree(): int uses shell {
+  const out = shell.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory"], { timeout: 3000 }) catch {
+    return 0
+  }
+  return (parseInt(out.stdout.trim(), 10) ?? 0) * 1024
+}
+
+function systemMemory(): Memory uses files, shell, memory fails mediaSettings.MediaFailed {
+  const total = memory.installed()
+  if (files.system() == "macos") {
+    const stats = shell.run(["/usr/bin/vm_stat"], { timeout: 3000 }) catch {
+      fail failed(prompts.MEDIA_AVAILABLE_MEMORY)
+    }
+    const page = groupInt(PAGE_SIZE, stats.stdout)
+    const free = groupInt(PAGES_FREE, stats.stdout)
+    const inactive = groupInt(PAGES_INACTIVE, stats.stdout)
+    if (page == null || free == null || inactive == null || page <= 0) {
+      fail failed(prompts.MEDIA_AVAILABLE_MEMORY)
+    }
+    return { totalBytes: total, freeBytes: free * page, inactiveBytes: inactive * page, availableBytes: math.min(total, free * page + inactive * page) }
+  }
+  if (files.system() == "linux") {
+    const info = files.read("/proc/meminfo") catch {
+      fail failed(prompts.mediaNoSuchFile("open", "/proc/meminfo"))
+    }
+    const available = groupInt(MEM_AVAILABLE, info)
+    if (available != null) {
+      return { totalBytes: total, freeBytes: available * 1024, inactiveBytes: 0, availableBytes: math.min(total, available * 1024) }
+    }
+    return { totalBytes: total, freeBytes: 0, inactiveBytes: 0, availableBytes: 0 }
+  }
+  const free = windowsFree()
+  return { totalBytes: total, freeBytes: free, inactiveBytes: 0, availableBytes: free }
+}
+
+function systemMemoryJson(given: Memory): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("totalBytes", given.totalBytes)
+  out.set("freeBytes", given.freeBytes)
+  out.set("inactiveBytes", given.inactiveBytes)
+  out.set("availableBytes", given.availableBytes)
+  return { kind: "map", map: out }
+}
+
+function memoryFits(need: int, available: int, current: int, otherReserved: int): bool {
+  return math.max(0, need - current) + math.max(0, otherReserved) <= available
+}
+
+function freePort(): int uses network, random fails mediaSettings.MediaFailed {
+  for (let tries = 0; tries < 64; tries += 1) {
+    const bytes = random.bytes(2)
+    const port = 49152 + ((bytes[0] << 8) | bytes[1]) % 16384
+    const listener = catch network.listen("127.0.0.1", port)
+    if (listener.ok) {
+      network.close(listener.value)
+      return port
+    }
+  }
+  fail failed(prompts.MEDIA_ENGINE_START)
+}
+
+function modelMemory(model: mediaCatalogue.MediaModel, data: mediaCatalogue.MediaCatalogue): int {
+  const peak = model.peakBytes ?? model.residentBytes
+  if (peak != null) {
+    return peak
+  }
+  let sum = 0
+  for (const path of model.slots.values()) {
+    sum += data.files.find(file => file.path == path)?.bytes ?? 0
+  }
+  return sum
+}
+
+function request(kind: string, path: string, body: json.Value, timeoutMs: int): json.Value uses network, clock fails mediaSettings.MediaFailed {
+  const state = stateOf(kind)
+  if (state.baseUrl == "") {
+    fail failed(prompts.MEDIA_ENGINE_NOT_RUNNING)
+  }
+  return call(state.baseUrl, path, body, timeoutMs)
+}
+
+function call(baseUrl: string, path: string, body: json.Value, timeoutMs: int): json.Value uses network fails mediaSettings.MediaFailed {
+  let headers: Map<string, string> = new Map()
+  if (body != null) {
+    headers.set("content-type", "application/json")
+  }
+  const reply = network.request({ method: body == null ? "GET" : "POST", url: `${baseUrl}/sdcpp/v1/${path}`, headers, body: body == null ? null : json.stringify(body), timeoutMs }) catch {
+    network.TimedOut => fail failed(prompts.MEDIA_TIMED_OUT)
+    e => fail failed(prompts.MEDIA_FETCH_FAILED)
+  }
+  if (reply.status < 200 || reply.status > 299) {
+    fail failed(prompts.mediaEngineRefused(path.split("/")[0], reply.status))
+  }
+  const value = wirecore.parse(reply.body)
+  if (value == null) {
+    fail failed(jsonfault.message(reply.body) ?? prompts.MEDIA_FETCH_FAILED)
+  }
+  return value
+}
+
+function nativeStatus(port: int, path: string): json.Value uses network {
+  const value = catch call(`http://127.0.0.1:${port}`, path, null, 2000)
+  return value.ok ? value.value : null
+}
+
+function enter(root: string, kind: string, d: Deadline): int | null uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+  checkAborted(d)
+  let lease: int | null = null
+  while (lease == null) {
+    lease = mediaConfig.takeLease(root, `generation-${kind}`, false)
+    if (lease == null) {
+      pause(d, 100)
+    }
+  }
+  const outcome = catch admitted(root, kind)
+  if (!outcome.ok) {
+    mediaConfig.releaseLease(lease)
+    fail outcome.failure
+  }
+  return lease
+}
+
+function admitted(root: string, kind: string) uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+  const record = mediaConfig.engineRecord(root, kind)
+  const jobId = text(record, "jobId")
+  const busy = intAt(record, "busyPid")
+  if (jobId != null && jobId != "") {
+    const native = nativeStatus(intAt(record, "port") ?? 0, `jobs/${searchContract.encodeComponent(jobId)}`)
+    if (!FINISHED.includes(text(native, "status") ?? "")) {
+      fail failed(prompts.mediaRenderUnfinished(kind))
+    }
+    mediaConfig.updateEngine(root, new Map(), ["jobId", "busyPid"], kind, intAt(record, "pid"))
+  } else if (busy != null && !mediaConfig.alive(busy)) {
+    fail failed(prompts.mediaClientEnded(kind))
+  }
+}
+
+function leave(root: string, kind: string, lease: int | null) uses files, shell, clock, random {
+  const record = catch mediaConfig.engineRecord(root, kind)
+  if (record.ok && intAt(record.value, "busyPid") == shell.self() && text(record.value, "jobId") == null) {
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("lastUsed", clock.now())
+    mediaConfig.updateEngine(root, fields, ["busyPid"], kind, stateOf(kind).pid) catch {}
+  }
+  mediaConfig.releaseLease(lease)
+}
+
+function legacyInUse(root: string) uses files, shell fails mediaSettings.MediaFailed {
+  for (const path of [joined(root, ".runtime.lock"), joined(joined(root, "run"), "engine.json")]) {
+    const legacy = mediaConfig.readJson(path)
+    if (mediaConfig.alive(intAt(legacy, "pid")) || mediaConfig.alive(intAt(legacy, "ownerPid"))) {
+      fail failed(prompts.MEDIA_OLDER_ENGINE)
+    }
+  }
+}
+
+function sameArgs(record: json.Value, args: string[]): bool {
+  return json.stringify(wirecore.at(record, "args")) == json.stringify({ kind: "list", list: args.map(arg => arg) })
+}
+
+function start(root: string, kind: string, model: json.Value, config: mediaConfig.MediaConfig) uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+  let state = stateOf(kind)
+  let record = mediaConfig.engineRecord(root, kind)
+  legacyInUse(root)
+  const wanted = kind == "image" ? config.ports.image : config.ports.video
+  if (record != null && (!sameArgs(record, engineArgs(root, intAt(record, "port") ?? 0, model)) || (wanted != 0 && wanted != intAt(record, "port")))) {
+    if (intAt(record, "ownerPid") != state.ownedHost) {
+      fail failed(prompts.mediaWarmOptions(kind))
+    }
+    stop(root, kind)
+    state = stateOf(kind)
+    record = null
+  }
+  if (record != null) {
+    state.pid = intAt(record, "pid") ?? 0
+    state.baseUrl = `http://127.0.0.1:${intAt(record, "port") ?? 0}`
+    state.logPath = text(record, "logPath") ?? (state.logPath != "" ? state.logPath : joined(joined(root, "logs"), `sd-${kind}.log`))
+    keepState(kind, state)
+    return
+  }
+  state.logPath = joined(config.logs, `sd-${kind}.log`)
+  folders.make(config.logs) catch {
+    e => fail failed(prompts.mediaDenied("mkdir", config.logs))
+  }
+  const runtime = mediaConfig.readJson(joined(root, "runtime.json"))
+  if (runtime == null) {
+    fail failed(prompts.MEDIA_RUNTIME_MISSING)
+  }
+  const binary = mediaStorage.realOf(text(runtime, "binary") ?? "")
+  const style = filesPath.style()
+  const rel = paths.relative(style, mediaStorage.realOf(joined(root, "runtime")), binary) ?? ".."
+  if (rel.startsWith("..") || paths.isAbsolute(style, rel)) {
+    fail failed(prompts.MEDIA_RUNTIME_INSIDE)
+  }
+  if (text(runtime, "sourceRevision") != null) {
+    const expected = text(runtime, "binarySha256") ?? ""
+    const actual = files.digest(binary) catch {
+      e => fail failed(prompts.MEDIA_DIGEST_MISMATCH)
+    }
+    if (expected.length != 64 || actual != expected) {
+      fail failed(prompts.MEDIA_DIGEST_MISMATCH)
+    }
+  }
+  const port = wanted != 0 ? wanted : freePort()
+  const args = engineArgs(root, port, model)
+  let settings: Map<string, json.Value> = new Map()
+  settings.set("kind", kind)
+  settings.set("port", port)
+  settings.set("args", { kind: "list", list: args.map(arg => arg) })
+  settings.set("nice", config.nice)
+  settings.set("logPath", state.logPath)
+  settings.set("busyPid", shell.self())
+  const host = shell.detach([shell.program(), "media-engine-host", root, binary, json.stringify({ kind: "map", map: settings })]) catch {
+    e => {
+      state.lastError = prompts.MEDIA_ENGINE_START
+      keepState(kind, state)
+      fail failed(prompts.MEDIA_ENGINE_START)
+    }
+  }
+  state.ownedHost = host
+  state.baseUrl = `http://127.0.0.1:${port}`
+  state.lastError = ""
+  keepState(kind, state)
+  const outcome = catch awaitStart(root, kind, host)
+  if (!outcome.ok) {
+    stop(root, kind) catch {}
+    fail outcome.failure
+  }
+}
+
+function awaitStart(root: string, kind: string, host: int) uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+  const deadline = clock.now() + 60000
+  while (clock.now() < deadline) {
+    if (!mediaConfig.alive(host)) {
+      fail failed(prompts.MEDIA_ENGINE_START)
+    }
+    const record = mediaConfig.engineRecord(root, kind)
+    if (record != null && intAt(record, "ownerPid") == host) {
+      let state = stateOf(kind)
+      state.pid = intAt(record, "pid") ?? 0
+      keepState(kind, state)
+      const ready = catch request(kind, "models/status", null, 1000)
+      if (ready.ok) {
+        return
+      }
+    }
+    clock.sleep(200)
+  }
+  fail failed(prompts.MEDIA_ENGINE_MINUTE)
+}
+
+function otherHasQueue(root: string, kind: string): bool uses files, shell fails mediaSettings.MediaFailed {
+  const dir = joined(joined(root, "run"), "jobs")
+  const names = files.list(dir) catch {
+    return false
+  }
+  for (const entry of names) {
+    if (!entry.name.endsWith(".json")) {
+      continue
+    }
+    const job = mediaConfig.readJson(joined(dir, entry.name))
+    const status = text(job, "status")
+    if (text(job, "kind") == kind && (status == "queued" || status == "running") && mediaConfig.alive(intAt(job, "ownerPid"))) {
+      return true
+    }
+  }
+  return false
+}
+
+function reserve(root: string, kind: string, model: mediaCatalogue.MediaModel, need: int, data: mediaCatalogue.MediaCatalogue, d: Deadline): int | null uses files, shell, network, clock, random, memory fails mediaSettings.MediaFailed {
+  const otherKind = kind == "image" ? "video" : "image"
+  while (true) {
+    checkAborted(d)
+    let lease: int | null = null
+    while (lease == null) {
+      lease = mediaConfig.takeLease(root, "memory", false)
+      if (lease == null) {
+        pause(d, 100)
+      }
+    }
+    const outcome = catch admitMemory(root, kind, otherKind, model, need, data, d)
+    if (outcome.ok && outcome.value) {
+      return lease
+    }
+    mediaConfig.releaseLease(lease)
+    if (!outcome.ok) {
+      fail outcome.failure
+    }
+    pause(d, 250)
+  }
+  return null
+}
+
+function admitMemory(root: string, kind: string, otherKind: string, model: mediaCatalogue.MediaModel, need: int, data: mediaCatalogue.MediaCatalogue, d: Deadline): bool uses files, shell, network, clock, random, memory fails mediaSettings.MediaFailed {
+  const machine = systemMemory()
+  if (need > machine.totalBytes) {
+    fail failed(prompts.mediaMemoryInstalled(model.id))
+  }
+  const current = mediaConfig.engineRecord(root, kind)
+  const other = mediaConfig.engineRecord(root, otherKind)
+  const own = processMemory(intAt(current, "pid"))
+  const theirs = processMemory(intAt(other, "pid"))
+  const ownBytes = own == null ? 0 : own.physicalBytes ?? own.residentBytes
+  const otherBytes = theirs == null ? 0 : theirs.physicalBytes ?? theirs.residentBytes
+  const otherId = text(other, "loading") ?? text(other, "model") ?? ""
+  const otherModel = data.models.find(row => row.id == otherId)
+  const reserved = intAt(other, "busyPid") != null && otherModel != null ? math.max(0, modelMemory(otherModel, data) - otherBytes) : 0
+  if (memoryFits(need, machine.availableBytes, ownBytes, reserved)) {
+    return true
+  }
+  if (text(other, "model") == null && text(other, "loading") == null) {
+    fail failed(prompts.MEDIA_MEMORY_AVAILABLE)
+  }
+  if (!otherHasQueue(root, otherKind)) {
+    const unlock = mediaConfig.takeLease(root, `generation-${otherKind}`, false)
+    if (unlock != null) {
+      const freed = catch unloadIdle(root, otherKind, d)
+      mediaConfig.releaseLease(unlock)
+      if (!freed.ok) {
+        fail freed.failure
+      }
+    }
+  }
+  return false
+}
+
+function unloadIdle(root: string, otherKind: string, d: Deadline) uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+  const fresh = mediaConfig.engineRecord(root, otherKind)
+  if (fresh == null || intAt(fresh, "busyPid") != null || otherHasQueue(root, otherKind)) {
+    return
+  }
+  const reply = network.request({ method: "POST", url: `http://127.0.0.1:${intAt(fresh, "port") ?? 0}/sdcpp/v1/models/unload`, headers: { "content-type": "application/json" }, body: "{}", timeoutMs: math.min(60000, d.until > 0 ? math.max(1, d.until - clock.now()) : 60000) }) catch {
+    network.TimedOut => fail failed(prompts.MEDIA_TIMED_OUT)
+    e => fail failed(prompts.MEDIA_FETCH_FAILED)
+  }
+  if (reply.status < 200 || reply.status > 299) {
+    fail failed(prompts.MEDIA_IDLE_RELEASE)
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("model", null)
+  fields.set("loading", null)
+  mediaConfig.updateEngine(root, fields, [], otherKind, intAt(fresh, "pid"))
+}
+
+function recipeFile(recipe: json.Value): string {
+  let out: Map<string, json.Value> = new Map()
+  out.set("schema_version", wirecore.at(recipe, "schema_version"))
+  out.set("id", wirecore.at(recipe, "id"))
+  out.set("name", wirecore.at(recipe, "name"))
+  for (const key of ["description", "model_url", "size_multiple"]) {
+    const value = wirecore.at(recipe, key)
+    if (value != null && !(value.kind == "string" && value.string == "") && !(value.kind == "int" && value == 0) && !(value.kind == "bool" && !value.bool)) {
+      out.set(key, value)
+    }
+  }
+  let slots: json.Value[] = []
+  for (const slot of wirecore.list(recipe, "slots")) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("id", wirecore.at(slot, "id"))
+    row.set("required", wirecore.at(slot, "required"))
+    const label = text(slot, "label")
+    if (label != null && label != "") {
+      row.set("label", label)
+    }
+    slots.push({ kind: "map", map: row })
+  }
+  out.set("slots", { kind: "list", list: slots })
+  for (const key of ["required_any", "defaults", "features", "disabled_features"]) {
+    const value = wirecore.at(recipe, key)
+    if (value != null && !(value.kind == "bool" && !value.bool)) {
+      out.set(key, value)
+    }
+  }
+  return `${slowOperations.jsonStringify({ kind: "map", map: out }, 2)}\n`
+}
+
+function writeRecipes(root: string, data: mediaCatalogue.MediaCatalogue): string[] uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const dir = joined(joined(root, "models"), "recipes")
+  let changed: string[] = []
+  for (const recipe of data.recipes) {
+    const path = joined(dir, `${recipe.id}.json`)
+    const body = recipeFile(recipe.row)
+    const before = catch files.read(path)
+    if (before.ok && before.value == body) {
+      continue
+    }
+    fileStore.publishAtomicSync(path, body, { mode: 384 }) catch {
+      e => fail failed(prompts.mediaDenied("open", path))
+    }
+    changed.push(recipe.id)
+  }
+  return changed
+}
+
+function selectionKey(slots: Map<string, string>): string {
+  let pairs: json.Value[] = []
+  let keys: string[] = []
+  for (const key of slots.keys()) {
+    keys.push(key)
+  }
+  keys.sort((a, b) => a.localeCompare(b))
+  for (const key of keys) {
+    pairs.push({ kind: "list", list: [key, slots.get(key) ?? ""] })
+  }
+  return json.stringify({ kind: "list", list: pairs })
+}
+
+function load(root: string, kind: string, model: mediaCatalogue.MediaModel, engineModel: json.Value, data: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig, control: mediaCatalogue.MediaModel | null, d: Deadline) uses files, shell, network, clock, random, memory fails mediaSettings.MediaFailed {
+  checkAborted(d)
+  if (model.kind != kind) {
+    fail failed(prompts.MEDIA_OTHER_KIND)
+  }
+  let plan = mediaStorage.loadPlan(root, model, data)
+  if (control != null) {
+    const controlFamily = control.control
+    if (controlFamily == null || plan.slots.get("model") == null) {
+      fail failed(prompts.MEDIA_CONTROL_CHECKPOINT)
+    }
+    plan.recipe = `${controlFamily.family}-controlnet`
+    const path = control.checkpoint != null ? mediaStorage.checkpointPath(control) : control.slots.get("control_net") ?? ""
+    plan.slots.set("control_net", path)
+    plan.files.push({ path, bytes: control.checkpoint?.bytes ?? data.files.find(file => file.path == path)?.bytes })
+  }
+  const userFile = wirecore.at(model.row, "userFile")
+  const isUserFile = userFile != null && userFile.kind == "bool" && userFile.bool
+  for (const weight of plan.files) {
+    const full = joined(joined(root, "models"), weight.path)
+    const found = catch files.stat(full)
+    if (!found.ok || found.value.kind != "file" || (weight.bytes == null ? found.value.size == 0 : found.value.size != weight.bytes)) {
+      fail failed(prompts.mediaMissingWeight(weight.path, model.id))
+    }
+    if (isUserFile && model.slots.values().includes(weight.path)) {
+      const file = data.files.find(row => row.path == weight.path)
+      if (file == null || file.sha256 == null || !mediaWeights.valid(full, file.bytes, file.sha256 ?? "")) {
+        fail failed(prompts.mediaCheckpointSha(weight.path))
+      }
+    }
+  }
+  const need = control != null ? modelMemory(model, data) + modelMemory(control, data) : modelMemory(model, data)
+  const release = reserve(root, kind, model, need, data, d)
+  const outcome = catch loaded(root, kind, model, engineModel, data, config, plan, isUserFile, d)
+  let state = stateOf(kind)
+  state.loading = ""
+  keepState(kind, state)
+  mediaConfig.releaseLease(release)
+  if (!outcome.ok) {
+    state = stateOf(kind)
+    state.lastError = `${outcome.failure}`
+    keepState(kind, state)
+    const record = catch mediaConfig.engineRecord(root, kind)
+    if (state.ownedHost != 0 && record.ok && intAt(record.value, "ownerPid") == state.ownedHost) {
+      stop(root, kind) catch {}
+    }
+    fail outcome.failure
+  }
+}
+
+function loaded(root: string, kind: string, model: mediaCatalogue.MediaModel, engineModel: json.Value, data: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig, plan: mediaStorage.LoadPlan, userFile: bool, d: Deadline) uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+  const written = writeRecipes(root, data)
+  const warm = mediaConfig.engineRecord(root, kind) != null
+  start(root, kind, engineModel, config)
+  let busy: Map<string, json.Value> = new Map()
+  busy.set("busyPid", shell.self())
+  mediaConfig.updateEngine(root, busy, [], kind, stateOf(kind).pid)
+  if (warm && (written.length > 0 || userFile)) {
+    request(kind, "models/refresh", { kind: "map", map: new Map() }, 30000)
+  }
+  const status = request(kind, "models/status", null, 30000)
+  const key = selectionKey(plan.slots)
+  const current = mediaConfig.engineRecord(root, kind)
+  if (text(status, "state") == "ready" && text(status, "recipe") == plan.recipe && text(current, "model") == model.id && text(current, "selectionKey") == key) {
+    return
+  }
+  let state = stateOf(kind)
+  state.loading = model.id
+  keepState(kind, state)
+  let loading: Map<string, json.Value> = new Map()
+  loading.set("loading", model.id)
+  loading.set("model", null)
+  mediaConfig.updateEngine(root, loading, [], kind, state.pid)
+  const recipes = request(kind, "recipes", null, 30000)
+  if (!wirecore.list(recipes, "recipes").some(row => text(row, "id") == plan.recipe)) {
+    const rejected = wirecore.list(recipes, "errors").find(row => (text(row, "file") ?? "").endsWith(`${plan.recipe}.json`))
+    fail failed(rejected != null ? prompts.mediaRecipeRejected(plan.recipe, mediaGeneration.shown(wirecore.at(rejected, "message"))) : prompts.mediaRecipeMissing(plan.recipe))
+  }
+  const listed = wirecore.list(request(kind, "model-files", null, 30000), "files")
+  let selection: Map<string, json.Value> = new Map()
+  for (const [slot, path] of plan.slots) {
+    const file = listed.find(row => text(row, "relative_path") == path)
+    if (file == null) {
+      fail failed(prompts.mediaRuntimeCannotSee(path))
+    }
+    selection.set(slot, wirecore.at(file, "id"))
+  }
+  const started = clock.ticks()
+  let body: Map<string, json.Value> = new Map()
+  body.set("recipe", plan.recipe)
+  body.set("models", { kind: "map", map: selection })
+  const remaining = d.until > 0 ? math.max(1, d.until - clock.now()) : 900000
+  if (text(request(kind, "models/load", { kind: "map", map: body }, math.min(900000, remaining)), "state") != "ready") {
+    fail failed(prompts.MEDIA_MODEL_LOAD)
+  }
+  const elapsed: float = clock.ticks() - started
+  let ready: Map<string, json.Value> = new Map()
+  ready.set("model", model.id)
+  ready.set("selectionKey", key)
+  ready.set("loading", null)
+  ready.set("loadSeconds", floatValue(elapsed / 1000000000.0))
+  mediaConfig.updateEngine(root, ready, [], kind, stateOf(kind).pid)
+}
+
+function beginProgress(kind: string) uses files, clock {
+  let state = stateOf(kind)
+  const found = catch files.stat(state.logPath)
+  state.logOffset = found.ok ? found.value.size : 0
+  state.progress = freshProgress()
+  keepState(kind, state)
+}
+
+function readProgress(kind: string): Progress uses files, clock {
+  let state = stateOf(kind)
+  while (true) {
+    const piece = catch files.part(state.logPath, state.logOffset, 65536)
+    if (!piece.ok || piece.value == "") {
+      break
+    }
+    state.logOffset += piece.value.length
+    feed(state.progress, piece.value)
+  }
+  keepState(kind, state)
+  return state.progress
+}
+
+function recordJob(root: string, kind: string, id: string, fields: Map<string, json.Value>) uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const config = mediaConfig.readMediaConfig(root)
+  const file = joined(config.logs, "jobs.json")
+  const lease = mediaConfig.takeLease(root, "history", true)
+  const outcome = catch recordedJob(file, kind, id, fields)
+  mediaConfig.releaseLease(lease)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+}
+
+function recordedJob(file: string, kind: string, id: string, fields: Map<string, json.Value>) uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const stored = mediaConfig.readJson(file)
+  let jobs: json.Value[] = stored != null && stored.kind == "list" ? stored.list : []
+  let index = -1
+  for (let i = 0; i < jobs.length; i += 1) {
+    if (text(jobs[i], "id") == id) {
+      index = i
+    }
+  }
+  let row: Map<string, json.Value> = new Map()
+  if (index >= 0 && jobs[index] != null && jobs[index].kind == "map") {
+    for (const [key, value] of jobs[index].map) {
+      row.set(key, value)
+    }
+  }
+  row.set("id", id)
+  const pid = stateOf(kind).pid
+  if (pid != 0) {
+    row.set("pid", pid)
+  }
+  row.set("kind", kind)
+  for (const [key, value] of fields) {
+    row.set(key, value)
+  }
+  row.set("updatedAt", now())
+  if (index >= 0) {
+    jobs[index] = { kind: "map", map: row }
+  } else {
+    jobs.push({ kind: "map", map: row })
+  }
+  mediaConfig.writeJson(file, { kind: "list", list: jobs })
+}
+
+function generate(root: string, kind: string, mode: string, body: json.Value, d: Deadline, onProgress: (message: string) => void uses files, shell, clock, random fails mediaSettings.MediaFailed, metadata: Map<string, json.Value> | null): json.Value uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+  let state = stateOf(kind)
+  state.jobId = ""
+  state.progress = freshProgress()
+  keepState(kind, state)
+  let jobId = ""
+  const outcome = catch polled(root, kind, mode, body, d, onProgress, metadata)
+  if (outcome.ok) {
+    return outcome.value
+  }
+  jobId = stateOf(kind).jobId
+  if (jobId != "") {
+    request(kind, `jobs/${searchContract.encodeComponent(jobId)}/cancel`, { kind: "map", map: new Map() }, 30000) catch {}
+    if (metadata != null) {
+      const progress = stateOf(kind).progress
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("status", aborted(d) ? "cancelled" : "failed")
+      fields.set("error", `Error: ${errorWords(outcome.failure)}`)
+      fields.set("progress", stageJson(progress.current))
+      fields.set("timings", timingsJson(progress.timings))
+      recordJob(root, kind, jobId, fields) catch {}
+    }
+  }
+  state = stateOf(kind)
+  const record = catch mediaConfig.engineRecord(root, kind)
+  if (state.ownedHost != 0 && record.ok && intAt(record.value, "ownerPid") == state.ownedHost) {
+    stop(root, kind) catch {}
+  }
+  fail outcome.failure
+}
+
+function errorWords(e: mediaSettings.MediaFailed): string {
+  return e.message
+}
+
+function polled(root: string, kind: string, mode: string, body: json.Value, d: Deadline, onProgress: (message: string) => void uses files, shell, clock, random fails mediaSettings.MediaFailed, metadata: Map<string, json.Value> | null): json.Value uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+  const submitted = request(kind, mode, body, 30000)
+  const jobId = text(submitted, "id") ?? ""
+  if (jobId == "") {
+    fail failed(prompts.MEDIA_NO_JOB_ID)
+  }
+  let state = stateOf(kind)
+  state.jobId = jobId
+  keepState(kind, state)
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("jobId", jobId)
+  mediaConfig.updateEngine(root, fields, [], kind, state.pid)
+  if (metadata != null) {
+    let first: Map<string, json.Value> = new Map()
+    for (const [key, value] of metadata) {
+      first.set(key, value)
+    }
+    first.set("status", "submitted")
+    first.set("progress", stageJson(state.progress.current))
+    first.set("createdAt", now())
+    recordJob(root, kind, jobId, first)
+  }
+  while (true) {
+    checkAborted(d)
+    const job = request(kind, `jobs/${searchContract.encodeComponent(jobId)}`, null, 30000)
+    const progress = readProgress(kind)
+    const status = text(job, "status") ?? ""
+    if (FINISHED.includes(status)) {
+      mediaConfig.updateEngine(root, new Map(), ["jobId"], kind, stateOf(kind).pid)
+    }
+    if (status == "completed") {
+      const result = wirecore.at(job, "result")
+      if (metadata != null) {
+        let done: Map<string, json.Value> = new Map()
+        done.set("status", "generated")
+        done.set("progress", stageJson(progress.current))
+        done.set("timings", timingsJson(progress.timings))
+        recordJob(root, kind, jobId, done)
+        let out: Map<string, json.Value> = new Map()
+        if (result != null && result.kind == "map") {
+          for (const [key, value] of result.map) {
+            out.set(key, value)
+          }
+        }
+        out.set("jobId", jobId)
+        out.set("timings", timingsJson(progress.timings))
+        return { kind: "map", map: out }
+      }
+      return result
+    }
+    if (status == "failed" || status == "cancelled") {
+      fail failed(prompts.mediaGenerationEnded(status))
+    }
+    if (metadata != null) {
+      let running: Map<string, json.Value> = new Map()
+      running.set("progress", stageJson(progress.current))
+      running.set("timings", timingsJson(progress.timings))
+      recordJob(root, kind, jobId, running)
+    }
+    onProgress(progressMessage(progress))
+    pause(d, 1000)
+  }
+  return null
+}
+
+function status(root: string, kind: string): json.Value uses files, shell, network, clock fails mediaSettings.MediaFailed {
+  const record = mediaConfig.engineRecord(root, kind)
+  const pid = intAt(record, "pid")
+  const runtime = record == null ? null : nativeStatus(intAt(record, "port") ?? 0, "models/status")
+  let out: Map<string, json.Value> = new Map()
+  out.set("kind", kind)
+  out.set("running", pid != null)
+  out.set("pid", intValue(pid))
+  out.set("port", wirecore.at(record, "port"))
+  out.set("state", pid == null ? "stopped" : text(record, "loading") != null ? "loading" : intAt(record, "busyPid") != null ? "generating" : text(record, "model") != null ? "ready" : "unloaded")
+  out.set("loading", wirecore.at(record, "loading"))
+  out.set("model", wirecore.at(record, "model"))
+  out.set("loadSeconds", wirecore.at(record, "loadSeconds"))
+  out.set("idleMinutes", IDLE_MINUTES)
+  out.set("memory", processMemoryJson(processMemory(pid)))
+  out.set("responding", runtime != null)
+  return { kind: "map", map: out }
+}
+
+function stop(root: string, kind: string) uses files, shell, clock fails mediaSettings.MediaFailed {
+  let state = stateOf(kind)
+  const record = mediaConfig.engineRecord(root, kind)
+  if (record != null) {
+    const owner = intAt(record, "ownerPid") ?? 0
+    const pid = intAt(record, "pid") ?? 0
+    if (owner != state.ownedHost) {
+      fail failed(prompts.MEDIA_OTHER_CLIENT)
+    }
+    shell.signal(files.system() == "windows" ? pid : owner, "TERM")
+    const deadline = clock.now() + 12000
+    while (mediaConfig.alive(pid) && clock.now() < deadline) {
+      clock.sleep(50)
+    }
+    if (mediaConfig.alive(pid)) {
+      fail failed(prompts.MEDIA_NOT_STOPPED)
+    }
+    if (files.system() == "windows") {
+      while (mediaConfig.alive(owner) && clock.now() < deadline) {
+        clock.sleep(50)
+      }
+      if (mediaConfig.alive(owner)) {
+        shell.signal(owner, "TERM")
+      }
+    }
+  } else if (state.ownedHost != 0 && mediaConfig.alive(state.ownedHost)) {
+    shell.signal(state.ownedHost, "TERM")
+  }
+  state.pid = 0
+  state.baseUrl = ""
+  keepState(kind, state)
+}

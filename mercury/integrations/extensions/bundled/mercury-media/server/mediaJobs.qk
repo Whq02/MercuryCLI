@@ -1,0 +1,276 @@
+const JOB_ID = regex.compile("\\A[a-f0-9-]{36}\\z", "")
+const JOB_FILE = regex.compile("\\A[a-f0-9-]{36}\\.json\\z", "")
+
+type Work = (jobId: string) => json.Value uses files, shell, network, clock, random, memory fails mediaSettings.MediaFailed
+
+let live: Map<string, json.Value> = new Map()
+let unrecorded: Map<string, json.Value> = new Map()
+let stopped: Map<string, bool> = new Map()
+
+function failed(message: string): mediaSettings.MediaFailed {
+  return { message }
+}
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
+door function cancelled(id: string): bool {
+  return id != "" && (stopped.get(id) ?? false)
+}
+
+door function cancel(id: string) {
+  stopped.set(id, true)
+}
+
+door function keptRecord(id: string): json.Value {
+  return unrecorded.get(id)
+}
+
+door function noteUnrecorded(id: string, job: json.Value): bool {
+  const had = unrecorded.has(id)
+  unrecorded.set(id, job)
+  return had
+}
+
+door function noteRecorded(id: string) {
+  unrecorded.delete(id)
+}
+
+door function liveJob(id: string): json.Value {
+  return live.get(id)
+}
+
+door function keepLive(id: string, job: json.Value) {
+  live.set(id, job)
+}
+
+door function dropLive(id: string) {
+  live.delete(id)
+}
+
+function jobPath(root: string, id: string): string uses files fails mediaSettings.MediaFailed {
+  if (!regex.test(JOB_ID, id)) {
+    fail failed(prompts.MEDIA_UNKNOWN_JOB)
+  }
+  return joined(joined(joined(root, "run"), "jobs"), `${id}.json`)
+}
+
+function text(row: json.Value, key: string): string | null {
+  const value = wirecore.at(row, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function intAt(row: json.Value, key: string): int | null {
+  const value = wirecore.at(row, key)
+  return value != null && value.kind == "int" ? value : null
+}
+
+function with(row: json.Value, fields: Map<string, json.Value>, dropped: string[]): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  if (row != null && row.kind == "map") {
+    for (const [key, value] of row.map) {
+      if (!dropped.includes(key)) {
+        out.set(key, value)
+      }
+    }
+  }
+  for (const [key, value] of fields) {
+    out.set(key, value)
+  }
+  return { kind: "map", map: out }
+}
+
+function get(root: string, id: string): json.Value uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const path = jobPath(root, id)
+  const kept = keptRecord(id)
+  if (kept != null) {
+    const written = catch mediaConfig.writeJson(path, kept)
+    if (!written.ok) {
+      return kept
+    }
+    noteRecorded(id)
+  }
+  const job = mediaConfig.readJson(path)
+  if (job == null) {
+    fail failed(prompts.MEDIA_UNKNOWN_JOB)
+  }
+  const status = text(job, "status")
+  if ((status == "queued" || status == "running") && !mediaConfig.alive(intAt(job, "ownerPid"))) {
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("status", "failed")
+    fields.set("stage", "failed")
+    fields.set("error", prompts.MEDIA_SUBMITTER_ENDED)
+    return with(job, fields, [])
+  }
+  return job
+}
+
+function list(root: string): json.Value[] uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const dir = joined(joined(root, "run"), "jobs")
+  const names = files.list(dir) catch {
+    NotFound => return []
+    e => fail failed(prompts.mediaDenied("scandir", dir))
+  }
+  let out: json.Value[] = []
+  for (const entry of names) {
+    if (regex.test(JOB_FILE, entry.name)) {
+      out.push(get(root, entry.name.slice(0, entry.name.length - 5)))
+    }
+  }
+  out.sort((a, b) => (text(b, "createdAt") ?? "").localeCompare(text(a, "createdAt") ?? ""))
+  return out
+}
+
+function seconds(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return float(`${value}`)
+  }
+  return value.kind == "decimal" ? float(value.literal) : null
+}
+
+function eta(root: string, model: string): int | null uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const config = mediaConfig.readMediaConfig(root)
+  const stored = mediaConfig.readJson(joined(config.logs, "jobs.json"))
+  let history: json.Value[] = stored != null && stored.kind == "list" ? stored.list : []
+  for (const job of list(root)) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("model", wirecore.at(job, "model"))
+    row.set("status", wirecore.at(job, "status"))
+    row.set("createdAt", wirecore.at(job, "createdAt"))
+    row.set("jobId", wirecore.at(job, "jobId"))
+    const result = wirecore.at(job, "result")
+    if (result != null && result.kind == "map") {
+      for (const [key, value] of result.map) {
+        row.set(key, value)
+      }
+    }
+    history.push({ kind: "map", map: row })
+  }
+  let order: string[] = []
+  let unique: Map<string, json.Value> = new Map()
+  for (const job of history) {
+    const key = text(job, "engineJobId") ?? text(job, "id") ?? text(job, "jobId") ?? ""
+    if (!unique.has(key)) {
+      order.push(key)
+    }
+    unique.set(key, job)
+  }
+  let done: json.Value[] = []
+  for (const key of order) {
+    const job = unique.get(key)
+    const wall = seconds(wirecore.at(job, "wallSeconds"))
+    if (text(job, "model") == model && text(job, "status") == "completed" && wall != null && !isNaN(wall) && wall > 0.0) {
+      done.push(job)
+    }
+  }
+  done.sort((a, b) => mediaGeneration.shown(wirecore.at(b, "createdAt")).localeCompare(mediaGeneration.shown(wirecore.at(a, "createdAt"))))
+  let times: float[] = done.slice(0, 5).map(job => seconds(wirecore.at(job, "wallSeconds")) ?? 0.0)
+  times.sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
+  return times.length == 0 ? null : Math.round(times[times.length / 2])
+}
+
+function record(root: string, id: string) uses files, shell, clock, random, screen {
+  const job = liveJob(id)
+  const path = catch jobPath(root, id)
+  if (!path.ok) {
+    return
+  }
+  const written = catch mediaConfig.writeJson(path.value, job)
+  if (written.ok) {
+    noteRecorded(id)
+    return
+  }
+  if (!noteUnrecorded(id, job)) {
+    debugLog.logForDebugging(`Could not record media job ${id}: Error: ${written.failure.message}`, "error")
+  }
+}
+
+function update(root: string, id: string, fields: Map<string, json.Value>, dropped: string[]) uses files, shell, clock, random, screen {
+  let stamped: Map<string, json.Value> = new Map()
+  for (const [key, value] of fields) {
+    stamped.set(key, value)
+  }
+  stamped.set("updatedAt", dates.format(clock.now()) ?? "")
+  keepLive(id, with(liveJob(id), stamped, dropped))
+  record(root, id)
+}
+
+function submit(root: string, fields: Map<string, json.Value>, work: Work): json.Value uses files, shell, network, clock, random, memory, screen fails mediaSettings.MediaFailed {
+  const id = uuid.randomUUID()
+  const at = dates.format(clock.now()) ?? ""
+  let job: Map<string, json.Value> = new Map()
+  for (const [key, value] of fields) {
+    job.set(key, value)
+  }
+  job.set("jobId", id)
+  job.set("ownerPid", shell.self())
+  job.set("status", "queued")
+  job.set("stage", "queued")
+  job.set("createdAt", at)
+  job.set("updatedAt", at)
+  const model = fields.get("model")
+  const estimate = eta(root, model != null && model.kind == "string" ? model.string : "")
+  job.set("etaSeconds", estimate == null ? null : estimate)
+  const value: json.Value = { kind: "map", map: job }
+  const lease = mediaConfig.takeLease(root, "submission", true)
+  const admitted = catch admit(root, id, value)
+  mediaConfig.releaseLease(lease)
+  if (!admitted.ok) {
+    fail admitted.failure
+  }
+  keepLive(id, value)
+  launch(root, id, work)
+  return value
+}
+
+function admit(root: string, id: string, job: json.Value) uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const config = mediaConfig.readMediaConfig(root)
+  if (config.jobCap > 0 && list(root).filter(row => text(row, "status") == "queued" || text(row, "status") == "running").length >= config.jobCap) {
+    fail failed(prompts.MEDIA_QUEUE_FULL)
+  }
+  mediaConfig.writeJson(jobPath(root, id), job) catch (e: mediaSettings.MediaFailed) {
+    fail failed(prompts.mediaJobUnwritten(e.message))
+  }
+}
+
+door function launch(root: string, id: string, work: Work) uses files, shell, network, clock, random, memory, screen {
+  jobs.kept(spawn run(root, id, work))
+}
+
+function run(root: string, id: string, work: Work): int uses files, shell, network, clock, random, memory, screen {
+  const outcome = catch work(id)
+  if (outcome.ok) {
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("status", "completed")
+    fields.set("stage", "completed")
+    fields.set("result", outcome.value)
+    update(root, id, fields, ["progress"])
+  } else {
+    const stoppedJob = cancelled(id)
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("status", stoppedJob ? "cancelled" : "failed")
+    fields.set("stage", stoppedJob ? "cancelled" : "failed")
+    fields.set("error", outcome.failure.message)
+    update(root, id, fields, [])
+  }
+  dropLive(id)
+  return 0
+}
+
+function result(root: string, id: string, timeoutSeconds: float): json.Value uses files, shell, clock, random fails mediaSettings.MediaFailed {
+  const deadline = clock.now() + Math.round(timeoutSeconds * 1000.0)
+  while (true) {
+    const job = get(root, id)
+    const status = text(job, "status")
+    const remaining = deadline - clock.now()
+    if ((status != "queued" && status != "running") || remaining <= 0) {
+      return job
+    }
+    clock.sleep(math.min(200, remaining))
+  }
+  return null
+}

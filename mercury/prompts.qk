@@ -2494,6 +2494,39 @@ const MEDIA_SHEET_FRAMES = "Sheet frames must have matching dimensions."
 const MEDIA_IMAGE_DIMENSIONS = "Cannot read image dimensions. Use a valid PNG, JPEG or WebP image."
 const MEDIA_MASK_ALPHA = "The mask image has no alpha channel, so nothing would be painted."
 const MEDIA_UPSCALE_DIMENSIONS = "Runtime returned unexpected upscale dimensions."
+function mediaRenderUnfinished(kind: string): string { return `The previous ${kind} render has not finished. Wait before submitting another; it has not been cancelled.` }
+function mediaClientEnded(kind: string): string { return `The previous ${kind} client ended during a load. Wait for its engine to unload before trying again.` }
+const MEDIA_ENGINE_NOT_RUNNING = "The media engine is not running. Submit a generation to start it."
+function mediaEngineRefused(what: string, status: int): string { return `The media engine refused ${what} (HTTP ${status}). Check the engine log before retrying.` }
+const MEDIA_FETCH_FAILED = "fetch failed"
+const MEDIA_TIMED_OUT = "The operation was aborted due to timeout"
+const MEDIA_ABORTED = "This operation was aborted"
+const MEDIA_OLDER_ENGINE = "An older media engine is in use. Let its session finish and close it before using the new engine."
+function mediaWarmOptions(kind: string): string { return `The warm ${kind} engine uses different runtime options. Wait for its five-minute idle unload, then retry.` }
+const MEDIA_RUNTIME_MISSING = "The runtime is not installed. Run setup pull-runtime before generating."
+const MEDIA_RUNTIME_INSIDE = "Runtime binary must stay inside MEDIA_ROOT/runtime."
+const MEDIA_DIGEST_MISMATCH = "digest mismatch"
+const MEDIA_ENGINE_START = "The media engine could not start. Check the engine log and configured port."
+const MEDIA_ENGINE_MINUTE = "The media engine did not start within a minute. Check its log before retrying."
+function mediaMemoryInstalled(id: string): string { return `${id} needs more memory than is installed. Choose a smaller model or use a machine with more memory.` }
+const MEDIA_MEMORY_AVAILABLE = "Not enough memory is available for this model. Close other memory-heavy apps, then retry; no quality settings were changed."
+const MEDIA_IDLE_RELEASE = "The idle engine could not release its model. Try again after it unloads."
+const MEDIA_OTHER_KIND = "This model belongs to the other media kind."
+const MEDIA_CONTROL_CHECKPOINT = "ControlNet needs an SD 1.5 or SDXL checkpoint."
+function mediaCheckpointSha(path: string): string { return `The registered checkpoint failed SHA-256 verification: ${path}.` }
+function mediaRecipeRejected(recipe: string, message: string): string { return `The runtime rejected recipe ${recipe}: ${message}` }
+function mediaRecipeMissing(recipe: string): string { return `The runtime does not include recipe ${recipe}. Install a runtime that supports it.` }
+function mediaRuntimeCannotSee(path: string): string { return `Runtime cannot see ${path}. Refresh the model installation.` }
+const MEDIA_MODEL_LOAD = "The model could not load. Check the engine log before retrying."
+const MEDIA_NO_JOB_ID = "The media engine returned no job ID. Check its log before submitting again."
+function mediaGenerationEnded(status: string): string { return `Generation ${status}. Check the engine log before retrying.` }
+const MEDIA_OTHER_CLIENT = "This engine was started by another client. It will unload after five idle minutes."
+const MEDIA_NOT_STOPPED = "The engine has not stopped. No replacement was started."
+const MEDIA_AVAILABLE_MEMORY = "Cannot read available memory. Try media_status again."
+const MEDIA_UNKNOWN_JOB = "Unknown media job ID. Use media_jobs."
+const MEDIA_SUBMITTER_ENDED = "The submitting media process ended before this job finished."
+const MEDIA_QUEUE_FULL = "The media queue is full. Wait for a job to finish, or raise jobCap in the media config."
+function mediaJobUnwritten(detail: string): string { return `The job record could not be written: ${detail}. The run did not start.` }
 function mercuryToolFailed(tool: string, why: string): string { return `${tool} failed: ${why}` }
 function mercuryInvalidArguments(tool: string, issues: string): string { return `Input validation error: Invalid arguments for tool ${tool}: ${issues}` }
 const LEASE_TRANSFER_DIRECTOR_ONLY = "only the session director can hand over another agent\u{2019}s leases"
