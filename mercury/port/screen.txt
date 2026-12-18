@@ -915,3 +915,9 @@ src/screen/mcp/MCPServerApprovalDialog.tsx -> mercury/screen/mcp/MCPServerApprov
 src/screen/mcp/MCPServerMultiselectDialog.tsx -> mercury/screen/mcp/MCPServerMultiselectDialog.qk
 src/screen/mcp/MCPSettings.tsx -> mercury/commands/mcp/McpPopup.qk (folded: /mcp opens McpPopup itself)
 src/screen/mcp/MCPReconnect.tsx -> mercury/commands/mcp/mcpCommand.qk (folded: /mcp reconnect acts in the call and notes mcpActionLine)
+src/screen/extensions/rowWords.ts -> mercury/screen/extensions/extensionRowWords.qk
+src/screen/extensions/bindings.ts -> mercury/screen/extensions/extensionBindings.qk
+src/screen/extensions/board/shapes.ts -> mercury/screen/extensions/board/extensionBoardShapes.qk
+src/screen/extensions/board/columns.tsx -> mercury/screen/extensions/board/extensionBoardColumns.qk
+src/screen/extensions/board/SidePanes.tsx -> mercury/screen/extensions/board/extensionSidePanes.qk
+src/screen/extensions/board/rowActions.ts -> mercury/screen/extensions/board/extensionRowActions.qk

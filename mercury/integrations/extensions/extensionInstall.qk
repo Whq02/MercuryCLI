@@ -766,3 +766,24 @@ function settleFirstLoad(id: string, broken: bool) uses files, shell, clock {
   writeRecord(id, next)
   extensionRecords.logAct(`first clean load: ${id} ${extensionRecords.textOr(record, "version")}${previous != null ? ` (previous ${extensionRecords.textOr(previous, "version")} removed)` : ""}`)
 }
+
+function setKindSwitch(id: string, kind: string, on: bool): string uses files, shell, clock {
+  const record = extensionRecords.installedOrEmpty().get(id)
+  if (record == null) {
+    return `${id} is not installed`
+  }
+  let switches = extensionRecords.sub(record, "switches") ?? new Map()
+  switches.set(kind, on)
+  let next = record
+  next.set("switches", { kind: "map", map: switches })
+  const wrote = extensionRecords.updateInstalled(current => {
+    let updated = current
+    updated.set(id, next)
+    return updated
+  })
+  if (wrote != "") {
+    return wrote
+  }
+  extensionRecords.logAct(`switch: ${id} ${kind} ${on ? "on" : "off"}`)
+  return ""
+}
