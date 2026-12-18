@@ -124,20 +124,27 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
   return name
 }
 
+function validated(given: json.Value, _use: tool.Use): string {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    return prompts.FIELDS
+  }
+  if (input.to.trim() == "") {
+    return prompts.RESUME_TO_EMPTY
+  }
+  if (input.message.trim() == "") {
+    return prompts.RESUME_MESSAGE_EMPTY
+  }
+  if (input.payloads != null && input.payloads.length > 0) {
+    return prompts.CREW_PAYLOADS_NOT_YET
+  }
+  return ""
+}
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
   }
   const to = input.to.trim()
-  if (to == "") {
-    fail tools.Refused { why: prompts.RESUME_TO_EMPTY }
-  }
-  if (input.message.trim() == "") {
-    fail tools.Refused { why: prompts.RESUME_MESSAGE_EMPTY }
-  }
-  if (input.payloads != null && input.payloads.length > 0) {
-    fail tools.Refused { why: prompts.CREW_PAYLOADS_NOT_YET }
-  }
   const own = use.seat == "" ? "" : crew.agentOf(use.seat)
   if (own != "" && (to == own || to == use.seat)) {
     return answer(use, false, prompts.resumeSelf(to))

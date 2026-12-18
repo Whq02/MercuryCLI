@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Bash", maxResultSizeChars: 30000, shellCommandOf: commandOf, isReadOnly: (given, seat) => commandReadsOnly(given, seat), isConcurrencySafe: (given, seat) => commandReadsOnly(given, seat), checkPermissions: (given, context, seat) => bashPermissions.bashToolHasPermission(given, context, seat), description: "", schema: "", call: toolExecution.guarded, prompt: description, inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: prompts.BASH_SEARCH_HINT }
+const TOOL: tool.Tool = { validateInput: validated, name: "Bash", maxResultSizeChars: 30000, shellCommandOf: commandOf, isReadOnly: (given, seat) => commandReadsOnly(given, seat), isConcurrencySafe: (given, seat) => commandReadsOnly(given, seat), checkPermissions: (given, context, seat) => bashPermissions.bashToolHasPermission(given, context, seat), description: "", schema: "", call: toolExecution.guarded, prompt: description, inputSchema: () => prompts.bashSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: prompts.BASH_SEARCH_HINT }
 
 type Input = { command: string, cwd: string | null, timeout: GrepTool.Count, description: string, run_in_background: bool, inherit_session_env: bool, max_output_chars: GrepTool.Count }
 
@@ -14,6 +14,15 @@ type Out = {
 function description(): string uses shell {
   const record = shellRecord.shellRecordNow()
   return prompts.bashDescription(outputLimits.getMaxOutputLength(), cutOutput.PERSISTED_PREVIEW_CHARS, shellRecord.profileShellWords(record), shellRecord.loginFilesNotCarried() == null)
+}
+
+function validated(given: json.Value, _use: tool.Use): string {
+  try {
+    read(given)
+  } catch (e: tools.Refused) {
+    return e.why
+  }
+  return ""
 }
 
 function read(given: json.Value): Input fails tools.Refused {

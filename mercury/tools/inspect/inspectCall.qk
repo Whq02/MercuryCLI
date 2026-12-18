@@ -1,12 +1,14 @@
+function validated(given: json.Value, _use: tool.Use): string {
+  const raw = wirecore.text(given, "ref")
+  return raw.startsWith(resourceContracts.MERCURY_REF_SCHEME) ? "" : prompts.inspectNotARef(raw.slice(0, 40))
+}
+
 function inspectCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: prompts.FIELDS }
   }
   const raw = tools.field(given.map, "ref")
   const startedAt = clock.now()
-  if (!raw.startsWith(resourceContracts.MERCURY_REF_SCHEME)) {
-    fail tools.Refused { why: prompts.inspectNotARef(raw.slice(0, 40)) }
-  }
   const resolved = resourceRegistry.resolveResource(raw, { owner: use.seat == "" ? "main" : use.seat, cwd: filesCwd.getCwd(use.seat), engineModel: use.model, seat: use.seat })
   const result = resolved.result
   let out: Map<string, json.Value> = new Map()

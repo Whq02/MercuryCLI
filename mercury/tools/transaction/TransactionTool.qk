@@ -1,7 +1,7 @@
 const TRANSACTION_TOOL_NAME = "Transaction"
 const AUTO_PREFIX = regex.compile("^\\[auto\\] ", "")
 
-const TOOL: tool.Tool = { name: TRANSACTION_TOOL_NAME, maxResultSizeChars: 40000, description: prompts.TRANSACTION_DESCRIPTION, schema: prompts.TRANSACTION_SCHEMA, call, enabled: mounted, deferred: true, searchHint: prompts.TRANSACTION_SEARCH_HINT, isReadOnly: (given, _seat) => wirecore.text(given, "op") == "status", isConcurrencySafe: (_given, _seat) => false, checkPermissions }
+const TOOL: tool.Tool = { validateInput: validated, name: TRANSACTION_TOOL_NAME, maxResultSizeChars: 40000, description: prompts.TRANSACTION_DESCRIPTION, schema: prompts.TRANSACTION_SCHEMA, call, enabled: mounted, deferred: true, searchHint: prompts.TRANSACTION_SEARCH_HINT, isReadOnly: (given, _seat) => wirecore.text(given, "op") == "status", isConcurrencySafe: (_given, _seat) => false, checkPermissions }
 
 type Output = { op: string, result: string, outcome: dialog.ToolEffectOutcome }
 
@@ -138,12 +138,13 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   return { behavior: "allow", message: "", updatedInput: given }
 }
 
+function validated(given: json.Value, _use: tool.Use): string {
+  return wirecore.text(given, "op") == "finish" && verdictOf(given) == null ? prompts.TRANSACTION_FINISH_NEEDS_VERDICT : ""
+}
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen fails tools.Refused {
   const op = wirecore.text(given, "op")
   const verdict = verdictOf(given)
-  if (op == "finish" && verdict == null) {
-    fail tools.Refused { why: prompts.TRANSACTION_FINISH_NEEDS_VERDICT }
-  }
   const startedAt = clock.now()
   const from = filesCwd.getCwd(use.seat)
   const owner = resolveOwner.processOwnerForLane(use.seat)
