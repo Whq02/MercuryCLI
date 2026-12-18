@@ -264,3 +264,47 @@ function hostJobSweep(key: string) uses files, shell, network, clock, random, sc
     }
   }
 }
+
+const WATCH_POLL_INTERVAL_MS = 5000
+const WATCH_POLL_WINDOW_MS = 43200000
+
+function queueHostWatch(given: hostStore.HostRecord): hostStore.HostRecord uses files, shell, clock, random, screen, secrets fails hostStore.HostFailed {
+  const model = watchModel(given)
+  const watching = activeHostWatches().find(row => row.id != given.id && watchModel(row) == model)
+  if (watching != null) {
+    return watching
+  }
+  if (active(given)) {
+    return hostStore.readHostRecord(given.id) ?? given
+  }
+  const now = clock.now()
+  const ceiling = given.maxPrice ?? given.price
+  const pollIntervalMs = given.pollIntervalMs ?? WATCH_POLL_INTERVAL_MS
+  const vendors: hostVendors.HostVendorId[] = (given.watchVendors ?? []).length > 0 ? given.watchVendors ?? [] : [given.vendor ?? "runpod"]
+  const recipe = jobRecipe(given)
+  const credential = jobCredentials.captureHostHuggingfaceCredential({ id: given.id, huggingfaceCredential: given.huggingfaceCredential })
+  const step = `watching for stock \u{2264} $${spendSpelling.fixed(ceiling, 2)}/hr${vendors.length > 1 ? ` across ${vendors.length} providers` : ""}`
+  const logs = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "logs"))
+  const queued: hostStore.HostRecord = { ...given, huggingfaceCredential: credential, recipeRow: recipe, jobKind: "watch", maxPrice: ceiling, pollIntervalMs, pollWindowMs: given.pollWindowMs ?? WATCH_POLL_WINDOW_MS, watchVendors: vendors, rateLimit: watchRateWords(pollIntervalMs, null, vendors), generation: uuid.randomUUID(), jobState: "queued", jobStartedAt: now, advancedAt: now, step, error: null, creating: null, log: hostStore.joined(logs, `${given.id}.log`), steps: [{ step, at: now }] }
+  hostStore.writeHostRecord(queued)
+  return queued
+}
+
+function queueHostBank(given: hostStore.HostRecord): hostStore.HostRecord uses files, shell, clock, random, screen, secrets fails hostStore.HostFailed {
+  const model = bankJobModel(given)
+  const busy = activeHostBanks().find(row => row.id != given.id && bankJobModel(row) == model)
+  if (busy != null) {
+    return busy
+  }
+  if (active(given)) {
+    return hostStore.readHostRecord(given.id) ?? given
+  }
+  const recipe = jobRecipe(given)
+  const credential = jobCredentials.captureHostHuggingfaceCredential({ id: given.id, huggingfaceCredential: given.huggingfaceCredential })
+  const now = clock.now()
+  const step = given.bankTask == "verify" ? "verifying the bank" : "downloading from Hugging Face"
+  const logs = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "logs"))
+  const queued: hostStore.HostRecord = { ...given, huggingfaceCredential: credential, vendor: "runpod", recipeRow: recipe, jobKind: "bank", generation: uuid.randomUUID(), jobState: "queued", jobStartedAt: now, advancedAt: now, step, error: null, log: hostStore.joined(logs, `${given.id}.log`), steps: [{ step, at: now }] }
+  hostStore.writeHostRecord(queued)
+  return queued
+}

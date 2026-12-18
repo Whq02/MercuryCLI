@@ -206,8 +206,14 @@ function startBox(_box: hostDoorList.DoorBox, _recipe: string, _ask: llmHost.Llm
   return waits("boxRoad.ts")
 }
 
-function watch(_recipe: recipes.HostRecipe, _ask: llmHost.LlmHostAsk, _emit: llmHost.LlmHostEmit): llmHost.LlmHostResult | null {
-  return waits("index.ts (the stock watch)")
+function watch(recipe: recipes.HostRecipe, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult | null uses files, shell, network, clock, random, screen, secrets {
+  const watched = catch watchRoad(recipe, hostVendors.HOST_VENDORS.filter(id => hostVendors.vendorKey(id) != null), null, ask, emit)
+  if (!watched.ok) {
+    return roadFailure(() => {
+      fail watched.failure
+    })
+  }
+  return watched.value.kind == "models" ? null : watched.value.result
 }
 
 function rent(vendor: hostVendors.HostVendorId, offer: runpod.HostOffer, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
@@ -279,7 +285,7 @@ function legacyRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost
     })
   }
   if (door.startsWith("watch:")) {
-    return waits("index.ts (the stock watch)")
+    return cancelWatch(door.slice(6), ask, emit)
   }
   if (door == "existing") {
     return llmHost.runLlmHost(ask, emit)
@@ -544,8 +550,11 @@ function podsRoad(door: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
   if (picked.startsWith("volume:") || picked.startsWith("delete:volume:")) {
     return waits("fastLoad.ts (a weights disk: keep or delete)")
   }
+  if (picked.startsWith("watch:") && !hostJobs.activeHostWatches().some(row => `watch:${row.id}` == picked)) {
+    return stoppedOf(freshRun("runpod"))
+  }
   if (picked.startsWith("watch:")) {
-    return waits("index.ts (the stock watch)")
+    return cancelWatch(picked.slice(6), ask, emit)
   }
   const selected = read.pods.find(row => paidValue(row) == picked)
   if (selected == null) {
@@ -745,7 +754,18 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
       continue
     }
     if (modelOffers.length == 0 && !forceShapeList) {
-      return { kind: "result", result: waits("index.ts (the stock watch)") }
+      const modelRecipes = recipesFile.currentHostRecipes().filter(row => hostDoor.modelTitle(row) == title)
+      const known = hostVendors.shapes(api).filter(row => hostDoor.modelTitle(row.recipe) == title).sort((a, b) => a.price < b.price ? -1 : a.price > b.price ? 1 : 0)
+      const watchRecipe = known.length > 0 ? known[0].recipe : modelRecipes.length > 0 ? modelRecipes[0] : null
+      if (watchRecipe == null) {
+        fail hostStore.HostFailed { message: llmhostWords.word("inputError") }
+      }
+      const watched = watchRoad(watchRecipe, [vendor], budget, ask, emit)
+      if (watched.kind == "result") {
+        return { kind: "result", result: watched.result }
+      }
+      chosenModel = null
+      continue
     }
     let offer: runpod.HostOffer | null = null
     const held = selectedRental
@@ -1194,4 +1214,201 @@ function terminateFailure(vendor: hostVendors.HostVendorId, failed: () => void f
     })) }
   }
   return { unconfirmed: false, words: "" }
+}
+type KnownShape = { vendor: hostVendors.HostVendorId, row: runpod.HostOffer }
+
+type WatchEnd = { kind: "result", result: llmHost.LlmHostResult } | { kind: "models" }
+
+function rentedBy(watchId: string): hostStore.HostRecord | null uses files, shell {
+  const all: hostStore.HostRecord[] = hostStore.hostRecords() catch {
+    []
+  }
+  return all.find(row => row.watchedFrom == watchId)
+}
+
+function adoptRented(rented: hostStore.HostRecord, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  const vendor = rented.vendor ?? "runpod"
+  if (hostVendors.vendorKey(vendor) == null) {
+    return { ok: true, words: `${rented.id} \u{b7} rented by the stock watch on ${hostVendors.vendorLabel(vendor)} \u{b7} ${PAID}` }
+  }
+  const api = clientOf(vendor)
+  if (api == null) {
+    return { ok: true, words: `${rented.id} \u{b7} rented by the stock watch on ${hostVendors.vendorLabel(vendor)} \u{b7} ${PAID}` }
+  }
+  const pod = catch hostCluster.getHostResource(api, rented.id, rented.cluster)
+  if (!pod.ok) {
+    return roadFailure(() => {
+      fail pod.failure
+    })
+  }
+  return finish({ vendor, api, pod: pod.value, record: recordOf(rented.id), saved: null, pendingName: "" }, ask, emit)
+}
+
+function cancelWatch(watchId: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  let rented = rentedBy(watchId)
+  if (rented == null) {
+    hostJobs.stopHostSetup(watchId) catch {
+    }
+    rented = rentedBy(watchId)
+  }
+  if (rented != null) {
+    emit({ title: llmhostWords.word("paid"), words: `The stock watch already rented ${rented.id} \u{b7} billing has started` })
+    return adoptRented(rented, ask, emit)
+  }
+  const creating = recordOf(watchId)?.creating
+  hostStore.removeHostRecord(watchId) catch {
+  }
+  const ended = creating != null ? `Stock watch cancelled while creating ${creating} \u{b7} that machine may exist: /llmhost \u{2192} Machines I\u{2019}m paying for` : "Stock watch cancelled \u{b7} no machine was created."
+  emit({ title: llmhostWords.word("paid"), words: ended })
+  return { ok: creating == null, words: ended }
+}
+
+function markWatch(current: hostStore.HostRecord, emit: llmHost.LlmHostEmit) uses clock, screen {
+  const ceiling = current.maxPrice ?? current.price
+  emit({ title: llmhostWords.word("manage"), words: current.step ?? `watching for stock \u{2264} ${price(ceiling)}`, host: { id: current.id, price: ceiling, startedAt: current.startedAt, status: "WATCHING", step: current.step ?? "" } })
+}
+
+function finishWatch(watchId: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  while (true) {
+    const rented = rentedBy(watchId)
+    if (rented != null) {
+      return adoptRented(rented, ask, emit)
+    }
+    const watch = recordOf(watchId)
+    if (watch == null || watch.jobState == "stopped" || watch.jobState == "failed") {
+      return { ok: watch?.jobState != "failed", words: watch?.error ?? "Stock watch ended \u{b7} no machine was created." }
+    }
+    markWatch(watch, emit)
+    const generation = watchingRecord()
+    launchRecordWatch(watchId, generation, snapshotOf(watchId))
+    const action = ask({ step: "watch-controls", title: llmhostWords.word("manage"), found: `${watch.name} \u{b7} watching \u{2264} ${price(watch.maxPrice ?? watch.price)}`, willRun: "", rows: [{ value: "cancel", label: "Cancel \u{b7} stop watching for stock" }, { value: "close", label: "Keep watching and close" }] })
+    watchingRecord()
+    const rentedAfter = rentedBy(watchId)
+    if (rentedAfter != null) {
+      emit({ title: llmhostWords.word("manage"), words: `Rented ${rentedAfter.name} \u{b7} setting up`, host: { id: rentedAfter.id, price: rentedAfter.price, startedAt: rentedAfter.startedAt, status: rentedAfter.status, step: rentedAfter.step ?? "" } })
+      return adoptRented(rentedAfter, ask, emit)
+    }
+    if (action == llmHost.WOKEN) {
+      continue
+    }
+    if (action == null || action == "close") {
+      return { ok: true, words: `${watch.id} \u{b7} watching for stock \u{2264} ${price(watch.maxPrice ?? watch.price)} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Cancel` }
+    }
+    if (action == "cancel") {
+      return cancelWatch(watchId, ask, emit)
+    }
+  }
+}
+
+function ceilingOf(text: string, fallback: float | null): float | null {
+  const trimmed = text.trim()
+  return trimmed == "" ? fallback : float(trimmed)
+}
+
+function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.HostVendorId[], budget: float | null, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): WatchEnd uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
+  const chosenModel = hostDoor.modelTitle(watchRecipe)
+  const watching = hostJobs.activeHostWatches().find(row => hostJobs.watchModel(row) == chosenModel)
+  if (watching != null) {
+    emit({ title: llmhostWords.word("paid"), words: `A stock watch for ${chosenModel} is already running \u{b7} ${watching.id}` })
+    return { kind: "result", result: finishWatch(watching.id, ask, emit) }
+  }
+  let connected: hostVendors.HostVendorId[] = []
+  let clients: Map<hostVendors.HostVendorId, hostVendors.HostVendor> = new Map()
+  for (const id of watchVendors) {
+    if (hostVendors.vendorKey(id) == null) {
+      continue
+    }
+    const client = clientOf(id)
+    if (client != null) {
+      connected.push(id)
+      clients.set(id, client)
+    }
+  }
+  if (connected.length == 0) {
+    return { kind: "result", result: { ok: false, words: "No connected provider to watch. Connect one from the model screen first; nothing was rented." } }
+  }
+  let shapes: KnownShape[] = []
+  for (const id of connected) {
+    const client = clients.get(id)
+    if (client != null) {
+      for (const row of hostVendors.shapes(client)) {
+        if (hostDoor.modelTitle(row.recipe) == chosenModel) {
+          shapes.push({ vendor: id, row })
+        }
+      }
+    }
+  }
+  shapes = shapes.sort((a, b) => a.row.price < b.row.price ? -1 : a.row.price > b.row.price ? 1 : 0)
+  const knownShape = shapes.length > 0 ? shapes[0] : null
+  const cataloguePrice = knownShape?.row.price
+  const catalogueWords = cataloguePrice == null ? "no catalogue price now" : `catalogue ${price(cataloguePrice)}${connected.length > 1 && knownShape != null ? ` at ${hostVendors.vendorLabel(knownShape.vendor)}` : ""}`
+  const providers = connected.map(hostVendors.vendorLabel).join(", ")
+  const managedAll = connected.every(id => clients.get(id)?.capabilities.managed ?? false)
+  const keptVolumes: hostVolumes.KeptVolume[] = hostVolumes.keptVolumes() catch {
+    []
+  }
+  const runpodVolume = connected.includes("runpod") ? keptVolumes.find(row => row.kind != "vast" && hostVolumes.matchesVolume(row, watchRecipe) && row.state != "gone") : null
+  const context: weightsSource.WeightsSourceDefaults = { recipe: watchRecipe, vendor: connected.find(id => id != "huggingface") ?? connected[0], managed: managedAll, volume: runpodVolume }
+  let watchSource = weightsSource.weightsSourceDefault(context)
+  let ceiling = cataloguePrice
+  while (true) {
+    const window = watchRecipe.contextPerSlot ?? watchRecipe.context
+    const limit = ceiling
+    const found = `${watchRecipe.label} \u{b7} ${hostDoor.shape(watchRecipe)} \u{b7} ${shapes.length > 0 ? "watch for stock" : "no stock now"} \u{b7} ${limit == null ? `${catalogueWords} \u{b7} set a price ceiling` : `ceiling ${price(limit)} (${catalogueWords})${budget != null ? ` \u{b7} ~${spendSpelling.fixed(budget / limit, 1)}h for $${budget}` : ""}`}${connected.length > 1 ? ` \u{b7} ${providers}` : ""}`
+    const willRun = `${window != null ? `${projectBoundary.grouped(window)} context \u{b7} ` : ""}${watchRecipe.diskGb} GB disk extra. Rents automatically at or below the ceiling; storage bills separately. Stops after 12 hours or on Cancel.`
+    let rows: llmHost.LlmHostRow[] = []
+    if (limit != null) {
+      rows.push({ value: "watch", label: `${llmhostWords.word("watchConfirm")} (${price(limit)})` })
+    }
+    rows.push({ value: "ceiling", label: cataloguePrice == null ? "Set a price ceiling" : `Set a lower price ceiling (catalogue ${price(cataloguePrice)})` })
+    rows.push({ value: weightsSource.WEIGHTS_SOURCE_ROW, label: `Weights: ${weightsSource.weightsSourceWords(watchSource, watchRecipe, runpodVolume)} \u{2014} change` })
+    rows.push({ value: "models", label: "Choose another model" })
+    rows.push({ value: "cancel", label: llmhostWords.word("cancel") })
+    const confirmWatch = ask({ step: "rent-confirm", lines: hostCosts.hostPriceLines(watchRecipe, limit) ?? [], title: llmhostWords.word("rentalConfirm"), found, willRun, rows })
+    if (confirmWatch == null || confirmWatch == "cancel") {
+      return { kind: "result", result: stoppedOf(freshRun(connected[0])) }
+    }
+    if (confirmWatch == "models") {
+      return { kind: "models" }
+    }
+    if (confirmWatch == weightsSource.WEIGHTS_SOURCE_ROW) {
+      emit({ title: "Weights", words: `${weightsSource.weightsSourceWords(watchSource, watchRecipe, runpodVolume)} \u{b7} not built yet \u{2014} waits for src/models/hosting/weightsSource.ts (choosing the weights)` })
+      continue
+    }
+    if (confirmWatch == "ceiling") {
+      const entered = ask({ step: "watch-ceiling", title: "Price ceiling in USD/hr", found: `${watchRecipe.label} \u{b7} ${hostDoor.shape(watchRecipe)} \u{b7} ${cataloguePrice == null ? catalogueWords : `last known catalogue price ${price(cataloguePrice)}`}`, willRun: `Rent only when a fitting shape has stock at or under this hourly price${watchRecipe.count > 1 ? ` for all ${watchRecipe.count * (watchRecipe.nodes ?? 1)} GPUs` : ""}${connected.length > 1 ? ` at any of ${providers}` : ""}.`, initial: limit != null ? spendSpelling.fixed(limit, 2) : "", rows: [] })
+      if (entered == null) {
+        return { kind: "result", result: stoppedOf(freshRun(connected[0])) }
+      }
+      const next = ceilingOf(entered, cataloguePrice)
+      if (next == null || next <= 0.0 || (cataloguePrice != null && runpod.cents(next) > runpod.cents(cataloguePrice))) {
+        emit({ title: llmhostWords.word("rentalConfirm"), words: cataloguePrice == null ? "Enter a positive hourly ceiling." : `Enter a positive hourly ceiling at or under ${price(cataloguePrice)}.` })
+        continue
+      }
+      ceiling = next
+      continue
+    }
+    if (confirmWatch == "watch" && limit != null) {
+      hostJobs.requireHostJobOwner()
+      const needsSsh = connected.some(id => !(clients.get(id)?.capabilities.managed ?? false))
+      if (needsSsh) {
+        emit({ title: llmhostWords.word("publicKey"), words: "" })
+      }
+      const sshKey = needsSsh ? hostSsh.ensureHostKey().path : null
+      const id = `watch-${uuid.randomUUID().slice(0, 12)}`
+      let given: hostStore.HostRecord = { id, name: watchRecipe.label, recipe: watchRecipe.id, price: limit, maxPrice: limit, watchVendors: connected, weightsSource: watchSource, startedAt: dates.iso(clock.now()), status: "WATCHING", workspace: processState.getOriginalCwd() }
+      const session = processState.getSessionId()
+      if (session != "") {
+        given = { ...given, sessionId: session }
+      }
+      if (sshKey != null) {
+        given = { ...given, sshKey }
+      }
+      const record = hostJobs.queueHostWatch(given)
+      if (record.id != id) {
+        emit({ title: llmhostWords.word("paid"), words: `A stock watch for ${chosenModel} is already running \u{b7} ${record.id}` })
+      }
+      return { kind: "result", result: finishWatch(record.id, ask, emit) }
+    }
+  }
 }
