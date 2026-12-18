@@ -102,3 +102,165 @@ function hostLogTail(record: hostStore.HostRecord): string uses files {
   const tail = text.length > 16384 ? text.slice(text.length - 16384) : text
   return tail.replaceAll("MERCURY_STEP ", "").replaceAll("\r", "\n").split("\n").filter(line => line != "").slice(-3).join(" \u{b7} ")
 }
+
+const QUOTA = regex.compile("\"(minute|hour|day)\";q=(\\d+)", "")
+const STALL_MS = 600000
+
+let sweepStops: Map<string, bool> = new Map()
+
+function quota(policy: string): string {
+  let parts: string[] = []
+  for (const m of regex.all(QUOTA, policy)) {
+    const window = regex.group(m, policy, 1) ?? ""
+    parts.push(`${regex.group(m, policy, 2) ?? ""}${window == "hour" ? " an " : " a "}${window}`)
+  }
+  return parts.join(", ")
+}
+
+function watchRateWords(pollMs: int, policy: string | null, vendors: string[]): string {
+  const many = vendors.length > 1
+  const runpodWords = policy == null ? "Runpod meters each account per minute, hour and day" : quota(policy) != "" ? `this account\u{2019}s Runpod quota: ${quota(policy)}` : "Runpod sent no rate-limit policy for this account"
+  const every: float = pollMs
+  return `one catalogue read${many ? ` per provider (${vendors.length})` : ""} every ${pollMs % 1000 == 0 ? `${pollMs / 1000}` : `${every / 1000.0}`} s (${Math.round(60000.0 / every)} a minute${many ? " each" : ""}) \u{b7} ${vendors.includes("runpod") ? runpodWords : "each provider meters its own account"}`
+}
+
+function watchModel(record: hostStore.HostRecord): string uses files, shell, clock, random, screen {
+  const label = recipesFile.currentHostRecipes().find(recipe => recipe.id == record.recipe)?.label ?? record.name
+  return label.split(" \u{b7} ")[0]
+}
+
+function bankWords(record: hostStore.HostRecord, detail: string): string {
+  return `${record.name} \u{b7} ${record.bankTask == "verify" ? "bank verification" : "banking"} ${detail} \u{b7} nothing was rented \u{b7} /llmhost \u{2192} Bank to try again`
+}
+
+function billsWords(row: hostStore.HostRecord): string {
+  return `Mercury did not terminate the ${row.cluster != null ? "cluster" : "pod"}; it bills $${spendSpelling.fixed(row.price, 2)}/hr while it runs`
+}
+
+function setState(id: string, state: "failed" | "starting", error: string | null) uses files, shell, clock, random {
+  hostStore.patchHostRecord(id, row => error == null ? { ...row, jobState: state } : { ...row, jobState: state, error }) catch {
+  }
+}
+
+function startJob(record: hostStore.HostRecord): string uses files, shell, clock, random {
+  let env = flagRegistry.flagPair("MERCURY_CONFIG_DIR", envUtils.getMercuryHome() ?? "")
+  const store = flagRegistry.flagEnv("MERCURY_CREDENTIAL_STORE")
+  if (store != null && store != "") {
+    for (const [key, value] of flagRegistry.flagPair("MERCURY_CREDENTIAL_STORE", store)) {
+      env.set(key, value)
+    }
+  }
+  const spec: serviceContracts.ServiceSpec = { name: serviceName(record.id), command: shell.program(), args: ["--mercury-host-job", record.id, record.generation ?? ""], cwd: hostStore.hostDirectory(), env, lifecycle: "project", restart: "never", readiness: [], readinessMode: "all" }
+  return serviceManager.startService(spec, record.sessionId ?? "host", null).error
+}
+
+function sweepHostJobs(records: hostStore.HostRecord[]) uses files, shell, clock, random {
+  for (const record of records) {
+    const state = record.jobState
+    if (record.externalJob != null || state == null || state == "stopped") {
+      continue
+    }
+    const watch = record.jobKind == "watch"
+    const bank = record.jobKind == "bank"
+    const alive = active(record)
+    const moving = state == "running" || state == "starting"
+    if (state == "queued" && !alive) {
+      setState(record.id, "starting", null)
+      const refused = startJob(record)
+      if (refused != "") {
+        setState(record.id, "failed", refused)
+        hostNotices.hostNotice(record, "failed", bank ? bankWords(record, `could not start \u{b7} ${refused}`) : watch ? `${record.name} \u{b7} stock watch could not start \u{b7} ${refused} \u{b7} no machine was created` : `${record.name} \u{b7} setup could not start at ${record.step ?? "undefined"}: ${refused} \u{b7} ${billsWords(record)} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume or Terminate`)
+      }
+      continue
+    }
+    if (bank && moving && !alive) {
+      const current: hostStore.HostRecord | null = hostStore.readHostRecord(record.id) catch {
+        null
+      }
+      if (current == null || current.generation != record.generation || !(current.jobState == "running" || current.jobState == "starting")) {
+        continue
+      }
+      const words = bankWords(record, `stopped at ${current.step ?? "undefined"}`)
+      setState(record.id, "failed", words)
+      hostNotices.hostNotice(current, "failed", words)
+      continue
+    }
+    if (bank && moving && clock.now() - (record.advancedAt ?? 0) >= STALL_MS) {
+      hostNotices.hostNotice(record, "stalled", bankWords(record, `has not advanced since ${dates.iso(record.advancedAt ?? 0)} (${record.step ?? "undefined"})`))
+      continue
+    }
+    if (watch && moving && !alive) {
+      const current: hostStore.HostRecord | null = hostStore.readHostRecord(record.id) catch {
+        null
+      }
+      const all: hostStore.HostRecord[] = hostStore.hostRecords() catch {
+        []
+      }
+      if (current == null || current.generation != record.generation || !(current.jobState == "running" || current.jobState == "starting") || all.some(row => row.watchedFrom == record.id)) {
+        continue
+      }
+      const creating = current.creating
+      const words = creating != null ? `${creating} may exist: the stock watch stopped while creating it \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for` : "stock watch stopped \u{b7} no machine was created \u{b7} /llmhost \u{2192} the model \u{2192} Watch stock to watch again"
+      setState(record.id, "failed", words)
+      hostNotices.hostNotice(current, "failed", `${current.name} \u{b7} ${words}`)
+      continue
+    }
+    if ((moving && (!alive || clock.now() - (record.advancedAt ?? 0) >= STALL_MS)) || (state == "ready" && !alive)) {
+      const dropped = state == "ready"
+      if (!alive) {
+        setState(record.id, "failed", dropped ? "The tunnel to the machine closed." : "Setup stopped before finishing.")
+      }
+      const watched = record.watchVendors ?? []
+      const since = dates.iso(record.advancedAt ?? 0)
+      const words = watch ? ` \u{b7} stock watch has not read ${watched.length > 1 ? "any provider\u{2019}s stock" : `${hostVendors.vendorLabel(watched.length > 0 ? watched[0] : record.vendor ?? "runpod")}\u{2019}s stock`} since ${since} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Cancel` : dropped ? ` \u{b7} the tunnel to the ${record.cluster != null ? "cluster" : "pod"} closed \u{b7} ${billsWords(record)} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume to reconnect, Terminate to stop the bill` : ` \u{b7} setup stalled at ${record.step ?? "undefined"} \u{b7} /llmhost \u{2192} Machines I\u{2019}m paying for \u{2192} Resume or Terminate`
+      hostNotices.hostNotice(record, "stalled", `${record.name}${words}`)
+    }
+  }
+}
+
+door function sweepStopped(key: string): bool {
+  return sweepStops.get(key) ?? false
+}
+
+door function stopHostJobSweep(key: string) {
+  sweepStops.set(key, true)
+}
+
+door function startHostJobSweep(): string uses files, shell, network, clock, random, screen, secrets {
+  const key = `sweep-${sweepStops.size + 1}`
+  sweepStops.set(key, false)
+  jobs.kept(spawn hostJobSweep(key))
+  return key
+}
+
+function hostJobSweep(key: string) uses files, shell, network, clock, random, screen, secrets {
+  const pods = hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "pods"))
+  const watcher = catch files.watch(pods, false)
+  let watched: Map<string, hostIdle.IdleMark> = new Map()
+  while (!sweepStopped(key)) {
+    const records: hostStore.HostRecord[] = hostStore.hostRecords() catch {
+      []
+    }
+    const live = records.some(record => record.jobState == "queued" || record.jobState == "starting" || record.jobState == "running")
+    const idle = records.some(record => record.jobState == "paused" || record.jobState == "ready")
+    if (records.length > 0 && controlSocket.ownsControlPlaneSync()) {
+      sweepHostJobs(records)
+      watched = hostIdle.sweepHostIdle(records, watched).watched
+    }
+    const wait = live ? 1000 : !watcher.ok ? 15000 : idle ? hostIdle.HOST_IDLE_POLL_MS : 3600000
+    if (watcher.ok && !live) {
+      const changed = files.changes(watcher.value, wait) catch {
+        []
+      }
+      if (changed.length > 0) {
+        clock.sleep(250)
+      }
+    } else {
+      clock.sleep(wait)
+    }
+  }
+  if (watcher.ok) {
+    files.unwatch(watcher.value) catch {
+    }
+  }
+}

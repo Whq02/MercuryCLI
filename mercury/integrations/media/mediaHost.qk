@@ -50,3 +50,11 @@ function readMediaHostSnapshot(given: mediaSettings.MediaSettings): { catalogue:
   requireMediaHost(given.host ?? "")
   fail NotYet { asked: HOST_WAITS }
 }
+
+function refreshMediaHostActivity(id: string) uses files, shell fails NotYet {
+  const state = hostStore.joined(hostStore.joined(hostStore.joined(hostStore.hostDirectory(), "media"), id), "connection.json")
+  files.stat(state) catch {
+    return
+  }
+  fail NotYet { asked: "the media host's activity (src/integrations/media/host.ts refreshMediaHostActivity)" }
+}

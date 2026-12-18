@@ -153,6 +153,9 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
     screen.error(e.message)
     return 1
   }
+  if (argv.length > 0 && argv[0] == "--mercury-host-job") {
+    return worker.runHostJobEntry(argv)
+  }
   const parsed = commandLine.parse(rootOptions.OPTIONS.concat(OWN), commandHelp.names(), argv)
   if (parsed.fault != "") {
     screen.error(parsed.fault)

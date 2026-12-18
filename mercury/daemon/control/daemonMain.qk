@@ -266,6 +266,8 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   handoverBeats.armHandoverBeats(clock.now(), handoverPredecessor != null && lock == null)
   daemonHome.armDaemonHomeWatch(home)
   sweep.bootReconcile()
+  daemonRunState.atBootStep("the host job sweep")
+  hostJobs.startHostJobSweep()
   daemonRunState.markDaemonReady()
   daemonLogStamp.say("[daemon] control socket up \u{2014} RPC: list/has/status/dispatch/reply/kill/shutdown")
   phoneDoor.follow()
