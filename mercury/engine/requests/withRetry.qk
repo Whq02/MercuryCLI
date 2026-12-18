@@ -33,10 +33,6 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     }
     account = id
   }
-  if (target.family == "gemini") {
-    catalogueOnDemand.readCatalogueIfPending("gemini", false) catch { }
-    target = geminiKeyTarget(target, clock.now())
-  }
   if (target.family == "bedrock") {
     const where = bedrockAccounts.bedrockRegion()
     const refusal = where.refusal
@@ -159,16 +155,6 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
 }
 
 const MAX_NON_STREAMING_TOKENS = 64000
-
-function geminiKeyTarget(target: route.Target, now: int): route.Target uses shell {
-  const routed = geminiPins.geminiKeyRoute(target.model, cacheClock.iso(now).slice(0, 10))
-  const chosen = routed == null ? target : geminifamily.choose(routed.id) ?? target
-  const base = (shell.env("MERCURY_GEMINI_API_BASE") ?? "").trim()
-  if (chosen.wire != "interactions" || base == "" || base == "https://generativelanguage.googleapis.com/v1beta") {
-    return chosen
-  }
-  return { ...chosen, wire: "generatecontent", path: `/v1beta/models/${chosen.model}:streamGenerateContent?alt=sse` }
-}
 
 function statedWindow(model: string, fault: dialog.Fault, target: route.Target) uses shell, screen {
   const signal = overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: fault.code ?? "", message: fault.message, measured: null })

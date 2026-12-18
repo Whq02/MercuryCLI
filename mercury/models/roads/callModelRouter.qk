@@ -124,6 +124,10 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     if (key != null) {
       headers.set("authorization", `Bearer ${key}`)
     }
+  } else if (target.family == "gemini" && typed == null) {
+    for (const [name, value] of geminiCallModel.headers()) {
+      headers.set(name, value)
+    }
   } else {
     const key = typed == null ? signin.credential(account) : typed
     if (target.family == "openrouter") {

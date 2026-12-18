@@ -1,0 +1,81 @@
+const GEMINI_REASONING_EFFORTS = ["low", "medium", "high"]
+const GEMINI_KEY_INTERACTIONS_MODELS = ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"]
+
+let routedModelsTold: string[] = []
+
+door function toldRouted(model: string): bool {
+  if (routedModelsTold.includes(model)) {
+    return true
+  }
+  routedModelsTold.push(model)
+  return false
+}
+
+function listedModel(model: string): geminiCatalogue.GeminiLiveModel | null uses files, shell, secrets {
+  const snapshot = geminiCatalogue.held()
+  if (snapshot == null || snapshot.models.length == 0) {
+    return null
+  }
+  const id = promptTier.stripBrackets(model.trim()).toLowerCase()
+  return snapshot.models.find(row => row.id.toLowerCase() == id && !geminiCatalogue.makesNoChat(row))
+}
+
+function geminiEffortVocabularyFor(model: string): string[] uses files, shell, secrets {
+  const snapshot = geminiCatalogue.held()
+  if (snapshot == null || snapshot.models.length == 0) {
+    return geminiPins.geminiRequestPin(model)?.thinkingLevels ?? []
+  }
+  const listed = listedModel(model)
+  if (listed == null || listed.thinking != true) {
+    return []
+  }
+  return geminiPins.geminiRequestPin(model)?.thinkingLevels ?? GEMINI_REASONING_EFFORTS
+}
+
+function keyTarget(model: string, kind: string, baseUrl: string): route.Target uses files, shell, secrets {
+  const google = baseUrl == "https://generativelanguage.googleapis.com/v1beta"
+  const interactions = kind == "api-key" && google && GEMINI_KEY_INTERACTIONS_MODELS.includes(model)
+  const vocabulary = geminiEffortVocabularyFor(model)
+  const variant = vocabulary.length == 0 ? "noeffort" : vocabulary.join("+")
+  const auth = kind == "api-key" ? "x-goog-api-key" : "bearer"
+  if (interactions) {
+    return { family: "gemini", wire: "interactions", host: "generativelanguage.googleapis.com", port: 443, path: "/v1beta/interactions", model, auth, variant }
+  }
+  return { family: "gemini", wire: "generatecontent", host: "generativelanguage.googleapis.com", port: 443, path: `/v1beta/models/${percent.encode(model)}:streamGenerateContent?alt=sse`, model, auth, variant }
+}
+
+function admit(target: route.Target, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+  const source = geminiAccounts.activeGeminiSource()
+  const kind = source?.kind
+  if (kind == "ended-plan") {
+    return { refusal: geminiAccounts.GEMINI_PLAN_ENDED_WORDS, kind: "auth", target }
+  }
+  if (kind == null) {
+    return { refusal: "", kind: "", target }
+  }
+  catalogueOnDemand.readCatalogueIfPending("gemini", false) catch { }
+  const requested = target.model
+  const routed = kind == "api-key" ? geminiPins.geminiKeyRoute(requested, cacheClock.iso(now).slice(0, 10)) : null
+  const model = routed?.id ?? requested
+  const notes = routed != null && !toldRouted(requested) ? [routed.notice] : null
+  return { refusal: "", kind: "", target: keyTarget(model, kind, geminiAccounts.geminiApiBase()), notes }
+}
+
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, secrets {
+  const unspoken: string[] = []
+  const vocabulary = target.variant == "noeffort" ? unspoken : target.variant.split("+")
+  const thinkingEnabled = (request.thinking ?? "") != "" && thinking.sessionThinkingEnabled()
+  const effortValue = request.effort == "" || request.effort == "none" ? null : request.effort
+  let wireEffort: string | null = null
+  if (vocabulary.length > 0) {
+    wireEffort = !thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : effortValue == null ? null : vocabulary.includes(effortValue) ? effortValue : gptPins.nearestSupportedWireEffort(effortValue, vocabulary)
+  }
+  const segment = geminiPins.geminiRequestPin(target.model)?.segmentOutputTokens
+  const ceiling = request.maxOutput > 0 && segment != null ? min(request.maxOutput, segment) : request.maxOutput
+  return { ...request, effort: wireEffort ?? "", maxOutput: ceiling }
+}
+
+function headers(): Map<string, string> uses files, shell, network, clock, secrets {
+  const auth = geminiAccounts.resolveGeminiRequestAuth(null, false)
+  return auth == null ? new Map() : auth.headers
+}
