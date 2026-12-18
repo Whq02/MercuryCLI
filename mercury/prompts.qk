@@ -2,8 +2,6 @@ const QUICK_DESCRIPTION = "Builds a Quicksilver program from its text and runs i
 const QUICK_MANUAL = "Build and run one Quicksilver program: parsing and transforming data, numbers, a workflow of several tool calls whose results code must combine. It is one file with `function main(): int uses screen`; main may use the screen, clock, random, files, shell and network doors, as a program of the user's own does. One call is one program: for several steps, make several quick calls, each with its own result.\n\n## Persistence\n- Each program starts fresh. `keep.set(name, value)` / `keep.get(name)` — JSON values that survive to your next program, kept per agent and working directory and reaped after 15 minutes idle; `keep.clear()` drops them.\n- After a reap the next result says so — re-run your setup program.\n\n## Helpers\n- `tool.<Name>({...})` / `tool.call(\"<Name>\", {...})` — call any session tool from code, with one input object. A call obeys the session's permission mode exactly like your direct calls — one that asks the operator waits. It fails `tool.Failed` whenever the tool's result is an error — a refusal, a denied permission or a failed call; `tool.attempt(\"<Name>\", {...})` returns that error as a value.\n- `tool.Bash({command})` — a command that ran returns `{code, stdout, stderr}` whatever it exited: `code` is the exit code (null while it runs in the background), `stdout` is the one interleaved capture, `stderr` is always `\"\"`. A non-zero exit is a value, never a failure.\n- `tool.attempt(\"<Name>\", {...})` — the same call with its error as a value: `{ok: true, value}` or `{ok: false, error}`.\n- A program that fails keeps what it stored with `keep.set` before the failure.\n- `agent.run(prompt, {...})` — run one crewmate (options: agentType, label, schema, strict, worktree); returns its final text, or the validated JSON when you pass a JSON schema.\n- `tool.parallel([{name, input}, ...])` runs the calls side by side and returns input-ordered `{ok: true, value}` or `{ok: false, error: {kind, name, message}}` records; `kind` distinguishes permission, cancelled and error. No item is retried.\n- `completion.run(prompt, {...})` — a stateless, tool-free model call (options: system, model, tier: 'main'|'fast', schema); a schema failure fails.\n- `display.text(x)` · `display.markdown(md)` · `display.json(value)` · `display.image(bytes)` — rich output beside stdout.\n- `tool.read_file(path)` returns raw UTF-8 file text through Read's permission and hook path, without line numbers or framing. `tool.write_file(path, content)` uses Write.\n\n## Budget and cancellation\n- A 30-minute wall ceiling (permission waits excluded) bounds the whole call.\n- A program stopped by its budget or an abort comes back as an error, with what it had written.\n- Output is bounded (head + tail); a cut names the file holding the full stream — Read it back.\n- A finished program reports its bridge tool-call count. Bridge calls also count in the crewmate's existing tool-use total while the program runs."
 const QUICK_SCHEMA = '{"type":"object","properties":{"program":{"type":"string","minLength":1,"description":"The program source."},"timeoutMs":{"type":"integer","minimum":0,"description":"Runtime budget in milliseconds: default 30000, at most 600000; 0 disables; time inside tool calls and permission waits never counts."}},"required":["program"],"additionalProperties":false}'
 
-
-
 const GREP_DESCRIPTION = 'Searches file contents with ripgrep and returns the matching paths, lines or counts. PDFs and office, EPUB and RTF documents are searched as their extracted text, with page or section labels.'
 
 const GREP_SCHEMA = '{"type":"object","properties":{"pattern":{"type":"string","description":"The ripgrep regular expression to search for; lookaround and backreferences fall back to PCRE2"},"path":{"description":"The file or directory to search; the current working directory when omitted.","type":"string"},"glob":{"description":"Search only files matching this glob (rg --glob)","type":"string"},"output_mode":{"description":"What comes back: \\"files_with_matches\\" (the default) lists the paths that match, declarations and documents among them; \\"content\\" prints each matching line with its path — the mode for reading or counting call sites; \\"count\\" tallies matches per file.","type":"string","enum":["content","files_with_matches","count"]},"-B":{"description":"Context lines printed before each hit (rg -B; \\"content\\" mode only).","type":"number"},"-A":{"description":"Context lines printed after each hit (rg -A; \\"content\\" mode only).","type":"number"},"-C":{"description":"Context lines printed both sides of each hit (rg -C; \\"content\\" mode only).","type":"number"},"context":{"description":"Same as -C.","type":"number"},"-n":{"description":"Prefix output with line numbers (rg -n; \\"content\\" mode only). On by default.","type":"boolean"},"-i":{"description":"Match case-insensitively (rg -i)","type":"boolean"},"type":{"description":"Search only one file type (rg --type): js, py, rust, go and the like.","type":"string"},"head_limit":{"description":"Cap the output at the first N lines/entries (default 250); applies in every output mode; 0 lifts the cap.","type":"number"},"offset":{"description":"Skip this many lines/entries before the head_limit window applies (paging). Default 0.","type":"number"},"multiline":{"description":"Let patterns span line boundaries, with . matching newlines (rg -U --multiline-dotall). Off by default.","type":"boolean"},"literal":{"description":"Match the pattern as exact text, not a regex (rg -F). Off by default.","type":"boolean"}},"required":["pattern"],"additionalProperties":false}'
@@ -11,10 +9,62 @@ const GREP_SCHEMA = '{"type":"object","properties":{"pattern":{"type":"string","
 const GLOB_DESCRIPTION = 'Finds files by glob pattern and returns the matching paths, newest modification first. Ignore files apply; the result ends with a count of the matches they hid, and naming an ignored folder as the path searches inside it.'
 
 const GLOB_SCHEMA = '{"type":"object","properties":{"pattern":{"type":"string","description":"The glob expression files must match"},"path":{"description":"The directory to search; the current working directory when omitted.","type":"string"}},"required":["pattern"],"additionalProperties":false}'
-
-const VIDEO_DESCRIPTION = "Make a video from a text prompt with MiniMax's hosted model and save it as a new MP4 file in the project. An existing path is refused, never replaced. Pass prompt and path, and if you like seconds (4 to 15, else 6), ratio (else 16:9), resolution (else 768P) and audio (else true). It waits for the video, which takes minutes, and answers the path, its size and the task. To get a task ID without waiting, set wait to false instead of passing path. Pass task and path alone to fetch it later, or task and cancel true to cancel while queued. If it finishes during cancellation, MiniMax may delete it."
-
-const VIDEO_SCHEMA = '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"},"seconds":{"type":"integer","minimum":4,"maximum":15},"ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","21:9"]},"resolution":{"type":"string","enum":["480P","768P","2K"]},"audio":{"type":"boolean"},"task":{"type":"string","minLength":1},"cancel":{"type":"boolean"},"wait":{"type":"boolean"}},"additionalProperties":false}'
+const VIDEO_PROMPT = "Generates a video via the configured billable provider, polling until completion and saving the MP4 inside the project (plus a 1s preview frame when ffmpeg is installed). Always asks permission naming endpoint, model, references, prompt and destination. Returns local paths, duration, vendor job id and metered usage (or vendor error text on failure)."
+const VIDEO_SCHEMA = '{"type":"object","properties":{"prompt":{"type":"string","minLength":1,"maxLength":7000,"description":"Video prompt sent to the billable provider"},"provider":{"description":"Configured videoProvider name (required if multiple)","type":"string"},"references":{"description":"Project-local image, MP4/MOV or MP3/WAV refs (omitted role inferred from media type)","type":"array","items":{"type":"object","properties":{"path":{"type":"string","minLength":1},"role":{"type":"string","enum":["first_frame","last_frame","reference_image","reference_video","reference_audio"]}},"required":["path"],"additionalProperties":false}},"duration":{"description":"Seconds (default 5; H3-Max \u{2265}5)","type":"integer","minimum":4,"maximum":15},"aspect":{"description":"Default 16:9 for text, adaptive with references","type":"string","enum":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"]},"ratio":{"description":"MiniMax alias for aspect (must match if both set)","type":"string","enum":["adaptive","21:9","16:9","4:3","1:1","3:4","9:16"]},"resolution":{"description":"Default 768P (H3: 768P/2K; H3-Max: 480P/768P)","type":"string","enum":["480P","768P","2K"]},"extra":{"type":"object","properties":{"prompt_expansion_mode":{"type":"string","enum":["disabled","balanced","quality"]}},"additionalProperties":false},"callback_url":{"description":"MiniMax task-update callback URL","type":"string","format":"uri"},"outputDir":{"description":"Project output directory (default videos/)","type":"string","minLength":1},"timeoutSeconds":{"description":"Local wait deadline in s (default 1200; local cancel does not stop vendor job)","type":"integer","minimum":1,"maximum":2147483}},"required":["prompt"],"additionalProperties":false}'
+const VIDEO_SEARCH_HINT = "generate AI video from prompt images clips audio MiniMax H3 save MP4 frame"
+const VIDEO_SETUP = "Video has no provider configured. First, /logins minimax stores an Open Platform pay-as-you-go API key. Then add videoProvider.<name> = { kind: \"minimax\" } to settings."
+function videoNeedsProvider(names: string[]): string { return `Video needs provider: choose one of ${names.join(", ")}.` }
+function videoProviderUnknown(name: string, names: string[]): string { return `Video provider '${name}' is not configured; choose one of ${names.join(", ")}.` }
+function videoProviderShape(path: string, problem: string): string { return `${path}: ${problem}` }
+const VIDEO_BASE_ORIGIN = "Video baseUrl must be an origin, without credentials, path, query or fragment."
+const VIDEO_BASE_HTTPS = "Video baseUrl requires HTTPS (HTTP is allowed only for a loopback provider)."
+const VIDEO_KEY_NEEDED = "Video needs a MiniMax key \u{2014} /logins minimax stores an Open Platform pay-as-you-go API key; videoProvider.<name> = { kind: \"minimax\" } selects the generator in settings."
+function videoHttpNoBody(status: int): string { return `MiniMax video returned HTTP ${status} without a response body.` }
+function videoHttp(status: int): string { return `MiniMax video returned HTTP ${status}.` }
+const VIDEO_NO_TASK_ID = "MiniMax video create returned no task_id; do not resubmit automatically because a billable job may exist."
+const VIDEO_NO_MATCHING_TASK = "MiniMax video query returned no matching task with a documented status."
+const VIDEO_UNSAFE_DOWNLOAD = "MiniMax video returned an unsafe download URL; no download was attempted."
+function videoNoDownload(id: string, state: string): string { return `MiniMax video task ${id} has no downloadable result (${state}).` }
+const VIDEO_NOT_MP4 = "MiniMax video download was not an MP4; no video was saved."
+function videoDownloadHttp(status: int): string { return `MiniMax video download returned HTTP ${status}.` }
+const VIDEO_DOWNLOAD_EXPIRED = "MiniMax video download URL is still expired after refreshing the task."
+const VIDEO_PATH_OUTSIDE = "Video paths must stay inside the project folder."
+const VIDEO_PATH_LINK = "Video paths must not pass through symbolic links."
+const VIDEO_OUTPUT_NOT_FOLDER = "Video outputDir must be a directory."
+function videoReferenceFormat(extension: string): string { return `Video reference format is not supported: ${extension == "" ? "(no extension)" : extension}.` }
+function videoReferenceNotFile(path: string): string { return `Video reference is not a regular file: ${path}` }
+function videoReferenceTooLarge(kind: string, max: int, path: string): string { return `MiniMax ${kind} reference exceeds its documented ${max} MB limit: ${path}` }
+function videoReadTooLarge(kind: string, max: int): string { return `MiniMax ${kind} reference exceeds its documented ${max} MB limit.` }
+function videoReferenceRole(role: string, path: string): string { return `Video reference role ${role} does not match ${path}.` }
+const VIDEO_FRAMES_MIXED = "MiniMax cannot mix first/last frames with reference image, video or audio inputs."
+function videoRoleCount(most: int, role: string): string { return `MiniMax accepts at most ${most} ${role} inputs.` }
+const VIDEO_TOO_MANY_REFERENCES = "MiniMax accepts at most 12 reference files per request."
+const VIDEO_ASPECT_RATIO = "Video aspect and ratio must agree when both are supplied."
+const VIDEO_TEXT_ADAPTIVE = "MiniMax text-to-video needs a concrete aspect ratio, not adaptive."
+const VIDEO_FRAMES_ADAPTIVE = "MiniMax first/last-frame generation uses the image aspect; use aspect: adaptive."
+const VIDEO_H3_RESOLUTION = "MiniMax-H3 supports 768P or 2K."
+const VIDEO_H3_MAX_LIMITS = "MiniMax-H3-Max supports 5\u{2013}15 seconds and 480P or 768P."
+const VIDEO_EXPANSION_MAX_ONLY = "MiniMax documents extra.prompt_expansion_mode for MiniMax-H3-Max only."
+const VIDEO_REQUEST_TOO_LARGE = "MiniMax video request exceeds the documented 64 MB limit after Base64 encoding; use smaller project reference files."
+function ffmpegNoFrame(code: int): string { return `ffmpeg exited ${code} without a PNG frame` }
+const VIDEO_OPERATION_ABORTED = "The operation was aborted"
+function videoTaskEnded(state: string): string { return `MiniMax video task ${state}.` }
+function videoSaved(path: string): string { return `Video saved: ${path}` }
+function videoDuration(seconds: string): string { return `Duration: ${seconds}s` }
+function videoJob(id: string): string { return `MiniMax job: ${id}` }
+function videoUsage(named: string): string { return `MiniMax usage: ${named}; monetary charge not reported by the API.` }
+const VIDEO_NO_USAGE = "MiniMax did not report usage or a monetary charge."
+function videoFrame(path: string): string { return `Frame at 1s: ${path}` }
+function videoFrameSkipped(note: string): string { return `Frame grab skipped \u{2014} ${note}; the MP4 is saved.` }
+const VIDEO_CANCELLED_LOCALLY = "Video cancelled locally"
+const VIDEO_DEADLINE = "Video deadline reached"
+function videoJobMayRun(id: string): string { return `\nMiniMax job ${id} may still be running; stopping this call does not cancel the vendor job. Do not submit it again automatically.` }
+const VIDEO_CREATE_MAY_HAVE_REACHED = "\nThe create request may have reached MiniMax; do not resubmit automatically."
+const VIDEO_PREVIEW_UNPREPARED = "Preview could not be prepared for the model; open the saved frame."
+function videoPermission(name: string, model: string, baseUrl: string, prompt: string, sent: string, duration: string, resolution: string, ratio: string, outputDir: string, callback: string): string { return `Generate a billable video with ${name} (${model}) at ${baseUrl}?\nPrompt: ${prompt}\nSend references: ${sent}\nOutput: ${duration}s, ${resolution}, ${ratio} \u{2192} ${outputDir}${callback != "" ? `\nSend task callbacks to: ${callback}` : ""}` }
+function videoNoEntry(op: string, path: string): string { return `ENOENT: no such file or directory, ${op} '${path}'` }
+function videoDenied(op: string, path: string): string { return `EACCES: permission denied, ${op} '${path}'` }
+function videoExists(path: string): string { return `EEXIST: file already exists, open '${path}'` }
 
 function bashDescription(shellOutput: int, preview: int, profile: string, carried: bool): string { return `Runs one shell command and returns its output, stdout and stderr merged in the order written. The output comes back to you; the operator sees at most a folded preview.\n\nUp to ${shellOutput} characters come back inline; a longer output is saved to a file, and the result carries its path with about ${preview} characters from its start and end. A non-zero exit comes back as an error ending \`Exited with code N\`, except exit 1 when the last command is grep, rg, find, diff, cmp, pgrep, test, \`[\`, which or \`command -v\`: a result labelled with what the exit means, such as \`no matches found (exit code 1)\`.\n\nIn the main conversation the working directory persists between calls (a crewmate's does not); shell variables, functions and options never do, and ${carried ? `each call starts from your profile (${profile})` : `no call carries the aliases, functions or options of your profile (${profile}) in this session`}.` }
 
@@ -38,7 +88,6 @@ const DUO_FRAME = "The goal is the conversation so far, a JSON array of its turn
 function interrupted(tool: string): string { return `${tool} was interrupted. Outcome unknown. Inspect the current state before deciding what to do next.` }
 
 const UNKNOWN_TOOL = "No tool by that name was offered."
-
 
 const REFUSED = "The user refused this command, so it did not run."
 
@@ -307,83 +356,9 @@ function answered(refusal: string, said: string, retryMs: int, signIn: bool): st
 
 function itSaid(words: string): string { return ` It said: ${words}${words.endsWith(".") ? "" : "."}` }
 
-function cancelCut(task: string): string { return `Cancellation of video task ${task} was interrupted. Its outcome is unknown. No request was repeated.` }
-
-const VIDEO_CUT = "The video request was cut off before MiniMax answered it, so whether a task started is unknown. It was not sent again."
-
-function submitted(task: string): string { return `Submitted video task ${task}. Call video with task and path to save it, or task and cancel true to cancel while queued.` }
-
-const VIDEO_OBJECT = "pass one JSON object with the fields the video tool lists"
-
-function videoField(name: string): string { return `the video tool takes no field ${name}` }
-
-const TASK_ALONE = "pass only task and path to wait, or only task and cancel true to cancel"
-
-const CANCEL_TASK = "pass cancel true only with a task ID"
-
-const NO_WAIT_PATH = "omit path when wait is false; pass a path later with the task ID"
-
-const VIDEO_PROMPT = "pass prompt, what the video should show"
-
-const SECONDS = "pass seconds from 4 to 15"
-
-function ratios(allowed: string[]): string { return `pass ratio as one of ${allowed.join(", ")}` }
-
-function resolutions(allowed: string[]): string { return `pass resolution as one of ${allowed.join(", ")}` }
-
 function asWhole(name: string): string { return `pass ${name} as a whole number` }
 
 function asBool(name: string): string { return `pass ${name} as true or false` }
-
-const VIDEO_PATH = "pass path, the .mp4 file in the project to save the video as"
-
-function videoEnding(path: string): string { return `end path in .mp4, not ${path}` }
-
-const NO_TASK_ID = "MiniMax answered without a task ID. It is not known whether the task started."
-
-const TASK_ID = "pass the video task ID MiniMax gave"
-
-function madeBut(task: string, problem: string): string { return `Video ${task} is made, but ${problem}. Call video with task ${task} and a path to fetch it again.` }
-
-function savedVideo(path: string, bytes: int, model: string, task: string): string { return `saved ${path}: video/mp4, ${bytes} bytes, made by ${model} as task ${task}` }
-
-function couldNotMake(task: string, problem: string): string { return `MiniMax could not make video ${task}: ${problem}` }
-
-function wasCancelled(task: string): string { return `Video task ${task} was cancelled, so there is no video to save.` }
-
-function unknownStatus(task: string, status: string): string { return `MiniMax gave video task ${task} the status ${status}, which this tool does not know.` }
-
-function stoppedWaiting(minutes: int, status: string, task: string, path: string): string { return `Stopped waiting after ${minutes} minutes, last status ${status == "" ? "unknown" : status}. Call video with task ${task} and path ${path} to keep waiting.` }
-
-const OTHER_TASK = "MiniMax answered for a different task."
-
-function noStatus(task: string): string { return `MiniMax answered without the status of video task ${task}.` }
-
-function notQueued(task: string, status: string): string { return `Only a queued task can be cancelled. Video task ${task} has status ${status}. No cancellation was sent.` }
-
-function unconfirmedId(task: string): string { return `MiniMax did not confirm the task ID for cancellation of ${task}.` }
-
-function deleted(task: string): string { return `Video task ${task} finished before MiniMax could cancel it. MiniMax deleted the finished task.` }
-
-function unconfirmed(task: string): string { return `MiniMax did not confirm cancellation of video task ${task}.` }
-
-function cancelledVideo(task: string): string { return `Cancelled video task ${task}.` }
-
-function waitAgain(why: string, task: string, path: string): string { return `${why} Call video with task ${task} and path ${path} to wait for it again.` }
-
-function reason(message: string, code: string): string { return message == "" ? "MiniMax gave no reason" : code == "" ? message : `${message} (${code})` }
-
-const NOT_OBJECT = "MiniMax's answer is not a JSON object."
-
-const NO_ADDRESS = "MiniMax gave no download address"
-
-const FOREIGN_ADDRESS = "MiniMax gave it an address this tool does not fetch"
-
-function downloadFailed(fault: string): string { return `its download failed: ${fault}` }
-
-function downloadStatus(status: int): string { return `its download answered HTTP ${status}` }
-
-const NOT_MP4 = "its download is not an MP4 video"
 
 const BROWSER_DESCRIPTION = "Drive one isolated browser session per agent through the bundled driver. Returns page observations, action results and screenshots. Opening a new origin or first acting on a crossed-to origin asks; reads never ask. attach joins the user's own Chromium, where an origin's first read asks too. Grants belong to this agent and end with its session."
 
@@ -846,7 +821,6 @@ function browserNotStarted(executable: string, code: int): string { return `Fail
 function browserLaunchFailed(executable: string, said: string): string { return `Failed to launch the browser process! ${executable}\n${said}\n\nTROUBLESHOOTING: https://pptr.dev/troubleshooting\n` }
 
 function browserLaunchTimeout(ms: int): string { return `Timed out after ${ms} ms while waiting for the WS endpoint URL to appear in stdout!` }
-
 
 function browserLacksLibraries(count: int, named: string, more: string, line: string): string { return `the browser did not start \u{2014} this machine lacks ${count} shared ${count == 1 ? "library" : "libraries"} it loads: ${named}${more}${line}` }
 

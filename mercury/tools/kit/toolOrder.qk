@@ -40,7 +40,7 @@ const ORDER = [
   "Journey",
   "Browser",
   "Computer",
-  "video",
+  "Video",
   "Godot",
   "Unity",
   "Blender",
