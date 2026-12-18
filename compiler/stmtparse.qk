@@ -1,9 +1,15 @@
+const GIVE = "give"
+const LAST = 1
+const EACH = 2
+const WHOLE = 3
+
 function block(mut t: schema.Tree): int {
   return sequence(t, false)
 }
 
 function sequence(mut t: schema.Tree, arm: bool): int {
   const at = syntax.want(t, arm ? lex.COLON : lex.LC)
+  const giving = t.giving
   let items: int[] = []
   let local = false
   while (open(t) && (!arm || syntax.text(t) != "case" && syntax.text(t) != "default")) {
@@ -13,13 +19,18 @@ function sequence(mut t: schema.Tree, arm: bool): int {
       syntax.end(t)
       local = true
     } else if (arm && syntax.sees(t, lex.LC)) {
+      t.giving = 0
       item = block(t)
     } else {
+      t.giving = giving == WHOLE ? LAST : 0
       item = rescue.wrap(t, form(t))
-      syntax.end(t)
+      if (t.error == "" && !given(t, item)) {
+        syntax.end(t)
+      }
     }
     pairs.spill(t, items, item)
   }
+  t.giving = giving
   if (!arm) {
     syntax.want(t, lex.RC)
   }
@@ -28,8 +39,17 @@ function sequence(mut t: schema.Tree, arm: bool): int {
   return blockId
 }
 
+function given(t: schema.Tree, id: int): bool {
+  return id >= 0 && t.nodes[id].tag == tag.CALL_STMT && t.nodes[id].text == GIVE
+}
+
+function gave(t: schema.Tree, handler: int): bool {
+  const items = t.nodes[ast.catchBody(t, handler)].kids
+  return items.length > 0 && given(t, items[items.length - 1])
+}
+
 function clause(mut t: schema.Tree): int {
-  if (syntax.kind(t) != tokenkind.ID) {
+  if (syntax.sees(t, lex.LC)) {
     return block(t)
   }
   const at = t.cursor
@@ -48,7 +68,16 @@ function open(t: schema.Tree): bool {
 
 function form(mut t: schema.Tree): int {
   if (syntax.kind(t) != tokenkind.ID) {
-    diag.bad(t, t.cursor, "start the statement with a keyword or a name")
+    const at = t.cursor
+    if (t.giving != 0) {
+      const mode = t.giving
+      t.giving = 0
+      const value = exprparse.expr(t, 0)
+      if (t.error != "" || mode == EACH || syntax.sees(t, lex.RC)) {
+        return ast.at(t, tag.CALL_STMT, GIVE, at, [value])
+      }
+    }
+    diag.bad(t, at, "start the statement with a keyword or a name")
     return -1
   }
   if (syntax.text(t) == "do" && (t.tokens[t.cursor + 1] & 16777215) == lex.LC) {
@@ -238,16 +267,28 @@ function failure(mut t: schema.Tree): int {
 }
 
 function caught(mut t: schema.Tree, at: int, body: int, many: bool): int {
+  const kind = t.nodes[body].tag
+  const valued = kind == tag.CONST_DECL || kind == tag.LET_DECL || kind == tag.ASSIGN
   let children = [body]
-  handlers(t, children)
+  handlers(t, children, valued)
   while (many && t.error == "" && syntax.text(t) == "catch") {
-    handlers(t, children)
+    handlers(t, children, false)
   }
-  return ast.branch(t, tag.TRY_STMT, at, children)
+  let gives = false
+  for (let i = 1; t.error == "" && i < children.length; i += 1) {
+    gives = gives || gave(t, children[i])
+  }
+  if (!gives) {
+    return ast.branch(t, tag.TRY_STMT, at, children)
+  }
+  children[0] = t.nodes[body].kids[1]
+  t.nodes[body].kids[1] = ast.branch(t, tag.TRY_STMT, at, children)
+  return body
 }
 
-function handlers(mut t: schema.Tree, mut found: int[]) {
+function handlers(mut t: schema.Tree, mut found: int[], valued: bool) {
   const at = syntax.want(t, lex.CATCH)
+  const outer = t.giving
   if (syntax.sees(t, lex.LC) && headed(t)) {
     syntax.take(t)
     while (t.error == "" && !syntax.sees(t, lex.RC)) {
@@ -265,7 +306,9 @@ function handlers(mut t: schema.Tree, mut found: int[]) {
         return
       }
       syntax.want(t, lex.ARROW)
+      t.giving = !valued ? 0 : syntax.sees(t, lex.LC) ? WHOLE : EACH
       const body = clause(t)
+      t.giving = outer
       found.push(ast.makeCatch(t, start, typed || name == "_" ? "" : name, types, body))
       if (!syntax.sees(t, lex.RC)) {
         syntax.end(t)
@@ -285,7 +328,9 @@ function handlers(mut t: schema.Tree, mut found: int[]) {
     }
     syntax.want(t, lex.RP)
   }
+  t.giving = valued ? WHOLE : 0
   const body = block(t)
+  t.giving = outer
   found.push(ast.makeCatch(t, site, spelling, types, body))
 }
 
@@ -305,6 +350,8 @@ function headed(mut t: schema.Tree): bool {
 
 function simple(mut t: schema.Tree): int {
   const start = t.cursor
+  const giving = t.giving
+  t.giving = 0
   const next = t.tokens[start + 1]
   const instead = syntax.kind(t) == tokenkind.ID && (((next >> 24) & 7) == tokenkind.ID || (next & 16777215) == lex.LC) ? syntax.foreign(syntax.text(t)) : ""
   if (instead != "") {
@@ -332,6 +379,9 @@ function simple(mut t: schema.Tree): int {
     t.cursor = end
     const test = op == lex.NULL_SET ? ast.put(t, tag.BINARY, "==", -1, t.tokens[at] >> 24, [target, ast.leaf(t, tag.NONE_LIT, "", at)]) : op == lex.BOTH_SET ? target : ast.at(t, tag.UNARY, "!", at, [target])
     return ast.branch(t, tag.IF_STMT, at, [test, ast.branch(t, tag.BLOCK, at, [ast.at(t, tag.ASSIGN, "=", at, [again, value])]), -1])
+  }
+  if (t.error == "" && (giving == EACH || giving == LAST && syntax.sees(t, lex.RC))) {
+    return ast.at(t, tag.CALL_STMT, GIVE, start, [target])
   }
   return t.error == "" ? effect(t, target) : target
 }

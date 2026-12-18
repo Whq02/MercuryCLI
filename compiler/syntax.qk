@@ -53,6 +53,9 @@ function wanted(t: schema.Tree, word: int): string {
   if (word == lex.LET && before == "(" && t.cursor > 1 && at(t, t.cursor - 2) == "for") {
     return `write const before ${here}, as in for (const ${here} of xs)`
   }
+  if (here == "catch") {
+    return "give the catch a line of its own, as in const v = f() catch { fallback }, and use v here: a catch stands after a whole const, let, assignment, call or return"
+  }
   if (word == lex.RP && here == "=") {
     return "write == to compare: = sets a local only on a line of its own"
   }
@@ -114,7 +117,8 @@ function plain(word: string): bool {
 }
 
 function end(mut t: schema.Tree) {
-  if (!eat(t, lex.SEMI) && more(t)) {
+  const literal = kind(t) == tokenkind.STRING || kind(t) == tokenkind.NUMBER || kind(t) == tokenkind.HEAD
+  if (!eat(t, lex.SEMI) && more(t) && !(literal && fresh(t))) {
     const instead = stray(t)
     diag.bad(t, t.cursor, instead != "" ? instead : `put ; or a new line before ${seen(t)}`)
   }
