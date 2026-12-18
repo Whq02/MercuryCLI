@@ -1,0 +1,100 @@
+const JEV_DEFAULT_ALLOWANCE_USD = 20.0
+
+const JEV_DEFAULT_PACE_PER_MINUTE = 100
+
+const JEV_DOORS = "/jev, the JEV row of /config, or the JEV row of the Boot Menu (one switch)"
+
+type JevSettings = { enabled: bool, road: jevContract.JevRoad, allowanceUsd: float, pacePerMinute: int, requestCeiling: int | null, subagents: bool }
+
+const JEV_MENU_ROW: startupMenu.MenuRow = {
+  env: "jev",
+  label: "JEV",
+  group: "agents",
+  kind: "toggle",
+  options: ["on"],
+  defaultLabel: "off",
+  applicationClass: "live",
+  summary: "second-opinion scoring from TypeSafe's Jev (does not grant permissions); off by default; once on, crewmates get it by default, off by choice; /jev chooses official or OpenRouter, each with its own key, spend and cap",
+  detail: {
+    controls: "Whether JevEval is in the roster on the road saved in /jev. Official needs a TypeSafe key in /jev; OpenRouter uses its sign-in from /logins. It never answers a permission request. Applies at the next turn boundary.",
+    on: ["JevEval is offered to the main model; each call is one batched request, counted on the selected road in /jev and /usage", "each road has its own allowance ($20 by default), a runaway stop; the main pace (100 a minute by default) and optional request ceiling also apply", "no key for the selected road \u{21d2} the tool is absent; no fallback and nothing sent; sign-in alone never switches JEV on"],
+    off: ["JevEval is not in the roster; no request leaves the machine; nothing about permissions changes either way"]
+  }
+}
+
+function money(value: json.Value): float | null {
+  if (value != null && value.kind == "decimal") {
+    const parsed = parseFloat(value.literal)
+    return parsed > 0.0 ? parsed : null
+  }
+  if (value != null && value.kind == "int" && value.int > 0) {
+    const f: float = value.int
+    return f
+  }
+  return null
+}
+
+function count(value: json.Value): int | null {
+  return value != null && value.kind == "int" && value.int >= 1 ? value.int : null
+}
+
+function jevSettingsFromStored(stored: json.Value): JevSettings {
+  const road: jevContract.JevRoad = wirecore.text(stored, "road") == "openrouter" ? "openrouter" : "official"
+  const enabled = wirecore.at(stored, "enabled")
+  const subagents = wirecore.at(stored, "subagents")
+  return {
+    enabled: enabled != null && enabled.kind == "bool" && enabled.bool,
+    road,
+    allowanceUsd: money(wirecore.at(stored, road == "openrouter" ? "openrouterAllowanceUsd" : "allowanceUsd")) ?? JEV_DEFAULT_ALLOWANCE_USD,
+    pacePerMinute: count(wirecore.at(stored, "pacePerMinute")) ?? JEV_DEFAULT_PACE_PER_MINUTE,
+    requestCeiling: count(wirecore.at(stored, "requestCeiling")),
+    subagents: !(subagents != null && subagents.kind == "bool" && !subagents.bool)
+  }
+}
+
+function readJevSettings(): JevSettings uses files, shell {
+  return jevSettingsFromStored(globalConfig.getGlobalConfig().jev ?? null)
+}
+
+function setJevEnabled(next: bool): JevSettings uses files, shell, clock {
+  const current = globalConfig.getGlobalConfigRaw().get("jev")
+  let stored: Map<string, json.Value> = current != null && current.kind == "map" ? current.map : new Map()
+  if (next) {
+    stored.set("enabled", true)
+  } else {
+    stored.delete("enabled")
+  }
+  globalConfig.updateGlobalConfig(config => {
+    let rest = config
+    if (stored.size == 0) {
+      rest.delete("jev")
+    } else {
+      rest.set("jev", entryCodec.value(stored))
+    }
+    return rest
+  })
+  return jevSettingsFromStored(entryCodec.value(stored))
+}
+
+function jevValueWords(settings: JevSettings): string {
+  return `${settings.enabled ? "on" : "off"} \u{b7} ${jevContract.jevRoadWords(settings.road)}`
+}
+
+function jevReceiptWords(settings: JevSettings): string {
+  return settings.enabled ? `JEV on \u{2014} ${jevContract.jevRoadWords(settings.road)}; JevEval joins the roster next turn with this road's key` : `JEV off \u{2014} ${jevContract.jevRoadWords(settings.road)} saved; nothing is sent; JevEval leaves the roster next turn`
+}
+
+function jevCeilingWords(settings: JevSettings): string {
+  const ceiling = settings.requestCeiling
+  return ceiling == null ? "off" : `${ceiling} requests a session`
+}
+
+function jevSettingLines(settings: JevSettings): string[] {
+  return [
+    `session allowance: ${jevContract.jevUsdLabel(settings.allowanceUsd)} (a runaway stop, not a budget; ${jevContract.jevRoadWords(settings.road)} road only, reset by /clear)`,
+    `pace: ${settings.pacePerMinute} requests a minute`,
+    `request ceiling: ${jevCeilingWords(settings)}`,
+    `crewmates: ${settings.subagents ? `on \u{2014} ${jevContract.JEV_CREWMATE_CALL_BUDGET} calls each; ${jevContract.JEV_CREWMATE_PACE_PER_MINUTE} a minute per session, on the same allowance` : "off"}`,
+    `doors: ${JEV_DOORS}`
+  ]
+}

@@ -33,7 +33,7 @@ src/platform/storage/projectStoreIdentity.ts -> mercury/platform/storage/project
 src/platform/substrate/bootNotes.ts -> mercury/platform/substrate/bootNotes.qk (NotYet inside)
 src/platform/substrate/flagOff.ts -> mercury/platform/substrate/flagOff.qk
 src/platform/substrate/flagRegistry.ts -> mercury/platform/substrate/flagRegistry.qk
-src/platform/substrate/startupMenu.ts -> mercury/platform/substrate/startupMenu.qk (NotYet inside)
+src/platform/substrate/startupMenu.ts -> mercury/platform/substrate/startupMenu.qk (STARTUP_MENU and its words; applyLiveBootMenuEnv, the boot admission snapshot and explicit-apply receipts wait)
 src/platform/text/cutOutput.ts -> mercury/platform/text/cutOutput.qk
 src/platform/text/fuzzyMatch.ts -> mercury/platform/text/fuzzyMatch.qk
 src/platform/text/normaliseForMatch.ts -> mercury/platform/text/normaliseForMatch.qk (NFKC from library/unicodeNormalize.qk, Unicode 17 tables)

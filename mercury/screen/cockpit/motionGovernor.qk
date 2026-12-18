@@ -23,3 +23,11 @@ function idleMotionLevel(m: Motion, part: string, focused: bool): string {
 function noteFrameCost(costMs: int) fails NotYet {
   fail NotYet { asked: `the motion governor's frame budget (a frame of ${costMs} ms)` }
 }
+
+const REDUCED_FLOOR_MS = liveGlyphs.REDUCED_TICK_MS
+
+type MotionGovernorFacts = { posture: string, level: string, effective: string, reducedPeriodMs: int }
+
+function motionGovernorFacts(m: Motion): MotionGovernorFacts {
+  return { posture: m.posture, level: "full", effective: governedMotionLevel(m, "clock"), reducedPeriodMs: REDUCED_FLOOR_MS }
+}

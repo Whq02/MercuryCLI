@@ -1,0 +1,46 @@
+type JevWireRecord = { kind: jevContract.JevWireFailureKind, status?: int, detail: string, retryAfterMs?: int, requestId?: string, limitSource?: string, providerCode?: string, at: int }
+
+type LedgerState = {
+  spendUsd: float,
+  lastCostUsd: float | null,
+  lastRequestId: string | null,
+  calls: int,
+  attempts: int,
+  inputTokens: int,
+  unconfirmedCharges: int,
+  attemptTimes: int[],
+  subagentAttemptTimes: int[],
+  subagentAttempts: Map<string, int>,
+  lastWire: JevWireRecord | null,
+  holdUntil: int,
+  refusals: int,
+  lastRefusalAt: int,
+  notices: string[],
+  lastAnsweredAt: int | null,
+  lastModel: string | null
+}
+
+function fresh(): LedgerState {
+  return { spendUsd: 0.0, lastCostUsd: null, lastRequestId: null, calls: 0, attempts: 0, inputTokens: 0, unconfirmedCharges: 0, attemptTimes: [], subagentAttemptTimes: [], subagentAttempts: new Map(), lastWire: null, holdUntil: 0, refusals: 0, lastRefusalAt: 0, notices: [], lastAnsweredAt: null, lastModel: null }
+}
+
+let official: LedgerState = { spendUsd: 0.0, lastCostUsd: null, lastRequestId: null, calls: 0, attempts: 0, inputTokens: 0, unconfirmedCharges: 0, attemptTimes: [], subagentAttemptTimes: [], subagentAttempts: new Map(), lastWire: null, holdUntil: 0, refusals: 0, lastRefusalAt: 0, notices: [], lastAnsweredAt: null, lastModel: null }
+
+let openrouter: LedgerState = { spendUsd: 0.0, lastCostUsd: null, lastRequestId: null, calls: 0, attempts: 0, inputTokens: 0, unconfirmedCharges: 0, attemptTimes: [], subagentAttemptTimes: [], subagentAttempts: new Map(), lastWire: null, holdUntil: 0, refusals: 0, lastRefusalAt: 0, notices: [], lastAnsweredAt: null, lastModel: null }
+
+door function stateOf(road: jevContract.JevRoad): LedgerState {
+  return road == "openrouter" ? openrouter : official
+}
+
+door function keepState(road: jevContract.JevRoad, state: LedgerState) {
+  if (road == "openrouter") {
+    openrouter = state
+  } else {
+    official = state
+  }
+}
+
+door function resetJevLedger() {
+  official = fresh()
+  openrouter = fresh()
+}
