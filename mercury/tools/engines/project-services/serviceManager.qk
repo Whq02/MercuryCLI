@@ -5,6 +5,8 @@ const WAIT_REGISTRATION_GRACE_MS = 2000
 const OUTPUT_POLL_MS = 25
 const OUTPUT_QUIET_MS = 100
 const GLANCE = 1
+const PTY_COLS = 120
+const PTY_ROWS = 40
 
 type Strict = { ok: bool, record: serviceContracts.ServiceRecord | null, error: string }
 
@@ -563,7 +565,7 @@ function validateSpec(spec: serviceContracts.ServiceSpec): string {
   return ""
 }
 
-function frameOf(spec: serviceContracts.ServiceSpec, command: string, args: string[], logFile: string): string {
+function frameOf(spec: serviceContracts.ServiceSpec, logFile: string): string {
   let lines = [`cd ${shellQuote.quoteOne(spec.cwd)} || exit 126`]
   const env = spec.env
   if (env != null) {
@@ -571,19 +573,20 @@ function frameOf(spec: serviceContracts.ServiceSpec, command: string, args: stri
       lines.push(`export ${k}=${shellQuote.quoteOne(v)}`)
     }
   }
-  lines.push(`command -v ${shellQuote.quoteOne(command)} >/dev/null 2>&1 || exit 127`)
-  lines.push(`exec ${shellQuote.quote([command, ...args])} >>${shellQuote.quoteOne(logFile)} 2>&1`)
+  lines.push(`command -v ${shellQuote.quoteOne(spec.command)} >/dev/null 2>&1 || exit 127`)
+  lines.push(`exec ${shellQuote.quote([spec.command, ...spec.args])}${spec.pty == true ? "" : ` >>${shellQuote.quoteOne(logFile)} 2>&1`}`)
   return lines.join("\n")
 }
 
-door function launch(key: string, frame: string): int uses files, shell, clock {
-  return jobs.kept(spawn watched(key, frame))
+door function launch(key: string, frame: string, terminalLog: string): int uses files, shell, clock {
+  return jobs.kept(spawn watched(key, frame, terminalLog))
 }
 
-function watched(key: string, frame: string): int uses files, shell, clock {
+function watched(key: string, frame: string, terminalLog: string): int uses files, shell, clock {
+  const pty = terminalLog != ""
   let handle = -1
   try {
-    handle = shell.start(frame)
+    handle = pty ? shell.start(frame, { pty: { cols: PTY_COLS, rows: PTY_ROWS } }) : shell.start(frame)
   } catch (e: shell.NotStarted) {
     unstarted(key)
     return 0
@@ -606,7 +609,11 @@ function watched(key: string, frame: string): int uses files, shell, clock {
     }
     for (const input of now.inputs) {
       try {
-        if (input.mode == "eof") {
+        if (pty) {
+          if (open) {
+            shell.write(handle, input.mode == "eof" ? "\u{4}" : input.mode == "submit" ? `${input.text}\r` : input.text)
+          }
+        } else if (input.mode == "eof") {
           if (open) {
             const done = shell.wait(handle, GLANCE)
             if (done != null) {
@@ -626,7 +633,14 @@ function watched(key: string, frame: string): int uses files, shell, clock {
       break
     }
     try {
-      code = shell.read(handle, GLANCE).code
+      const seen = shell.read(handle, GLANCE)
+      if (pty && seen.stdout != "") {
+        try {
+          files.append(terminalLog, seen.stdout)
+        } catch (e: files.NotFound | files.Denied) {
+        }
+      }
+      code = seen.code
       ended = code != -1
     } catch (e: shell.TimedOut) {
       clock.sleep(OUTPUT_POLL_MS)
@@ -669,27 +683,20 @@ function startService(spec: serviceContracts.ServiceSpec, sessionId: string, own
   } catch (e: files.NotFound | files.Denied) {
     return { record: null, error: `cannot open log file ${logFile}: EACCES: permission denied, open '${logFile}'` }
   }
-  let command = spec.command
-  let args = spec.args
-  if (spec.pty == true) {
-    const hosted = ptyHost.ptyHostLaunch(spec)
-    if (hosted.error != "") {
-      return { record: null, error: hosted.error }
-    }
-    command = hosted.command
-    args = hosted.args
+  if (spec.pty == true && spec.lifecycle == "project") {
+    return { record: null, error: prompts.notBuiltYet("a pseudo-terminal that outlives the session (a detached one in the shell door); start it with lifecycle session, or without pty") }
   }
   const key = childKey(project, spec.name)
   let pid = 0
   if (spec.lifecycle == "project") {
     try {
-      pid = shell.detach(frameOf(spec, command, args, logFile))
+      pid = shell.detach(frameOf(spec, logFile))
     } catch (e: shell.NotStarted) {
       return { record: null, error: "spawn produced no pid" }
     }
   } else {
     enrol(key, sessionId, owner ?? "", false)
-    launch(key, frameOf(spec, command, args, logFile))
+    launch(key, frameOf(spec, logFile), spec.pty == true ? logFile : "")
     while (pid == 0) {
       const c = child(key)
       if (c == null || c.failed) {
@@ -934,8 +941,7 @@ function sendInput(cwd: string, name: string, text: string, sessionId: string, m
     return { ok: false, pty: false, error: `service '${name}' is ${record.state} — nothing to write to` }
   }
   const pty = record.spec.pty == true
-  const framed: Input = pty ? { mode: "write", text: ptyHost.encodePtyFrame(mode == "eof" ? { t: "eof" } : { t: mode, text }) } : { mode, text }
-  if (!queue(childKey(cwd, name), framed)) {
+  if (!queue(childKey(cwd, name), { mode, text })) {
     const ownerSession = record.ownerSessionId
     return { ok: false, pty: false, error: ownerSession != null && ownerSession != "" && ownerSession != sessionId ? `service '${name}' was spawned by another session (${ownerSession}) — its stdin lives there` : `service '${name}' has no writable stdin in this session` }
   }
