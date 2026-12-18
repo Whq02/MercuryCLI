@@ -3,8 +3,8 @@ type Row = { name: string, config: lspTypes.ServerConfig }
 let memo: Row[] = []
 let memoKey = ""
 
-function sourceKey(cwd: string): string uses shell {
-  return `${cwd}\n${shell.env("PATH") ?? ""}\n${mercuryLsp.mercuryLspServersEnv() ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_CPP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_PYTHON") ?? ""}\n${extensionLanguage.languageStamp()}`
+function sourceKey(cwd: string): string uses files, shell {
+  return `${cwd}\n${optionalAdapters.installedOptionalAdapter("pyright") ?? ""}\n${shell.env("PATH") ?? ""}\n${mercuryLsp.mercuryLspServersEnv() ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_CPP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_PYTHON") ?? ""}\n${extensionLanguage.languageStamp()}`
 }
 
 function gather(cwd: string): Row[] uses files, shell {

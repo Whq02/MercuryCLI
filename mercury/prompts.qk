@@ -1990,7 +1990,7 @@ function lspUnchangedWithoutBaseline(server: string): string { return `${server}
 function lspUnclaimed(operation: string, ext: string, cause: string, remedy: string, note: string): string { return `The ${operation} operation was not run: no language server claims '${ext}' files in this session — ${cause}.${remedy != "" ? ` What helps: ${remedy}.` : ""}${note}` }
 function lspWorkspaceSymbolFailed(query: string, message: string): string { return `The workspaceSymbol search for "${query}" failed: ${message}` }
 function lspWritesDisabled(tool: string): string { return `${tool} writes are disabled (MERCURY_LSP is off).` }
-const LSP_NO_PYRIGHT = "no bundled pyright (rebuild: bun run scripts/vendor/fetch-pyright.ts && bun run build.ts) and no pyright-langserver on PATH (npm i -g pyright)"
+const LSP_NO_PYRIGHT = "no bundled pyright (allow the pinned Pyright download at its first use) and no pyright-langserver on PATH (npm i -g pyright)"
 const LSP_OPERATION_ABORTED = "The operation was aborted"
 const LSP_PENDING_REJECTED = "Pending response rejected since connection got disposed"
 const LSP_REMEDY_RUST_COMPONENT = "install the Rust component with rustup component add rust-analyzer"
@@ -4102,3 +4102,4 @@ const SYNTAX_NAME_MISMATCH = "extracted name does not match the generated edits"
 const SYNTAX_SPANS_EXISTING = "the generated name spans existing code; omit newName to preview the native extraction"
 function syntaxInvalidIdentifier(language: string, name: string): string { return `choose a valid ${language} identifier instead of ${name}` }
 const LSP_EXTRACTION_ONLY_SOURCE = "the extraction must affect only the source file"
+const ROPE_PACK_FAILED = "Rope did not load from the optional Rope pack; rebuild it or use an installed Rope"

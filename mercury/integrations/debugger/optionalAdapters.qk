@@ -6,11 +6,11 @@ const UNSAFE_NAME = regex.compile("[\\x00-\\x1f\\\\:]", "")
 const UNSAFE_PART = regex.compile("[. ]$", "")
 const DEVICE_NAME = regex.compile("^(con|prn|aux|nul|com\\d|lpt\\d)(\\.|$)", "i")
 
-type Asset = { platform: string, archive: string, url: string, bytes: int, sha256: string, sha512: string, entry: string, strip: int }
+type Asset = { platform: string, archive: string, url: string, bytes: int, sha256: string, sha512: string, unpack: string, strip: int }
 
-type Pin = { key: string, title: string, version: string, repository: string, license: string, licenseFiles: string[], licenseText: string | null, hosts: string[], platforms: Asset[] }
+type Pin = { key: string, title: string, version: string, repository: string, license: string, licenseFiles: string[], licenseText: string | null, hosts: string[], entry: string, assets: Asset[] }
 
-type OptionalAdapterPlan = { archive: string, url: string, bytes: int, sha256: string, sha512: string, entry: string, strip: int, hosts: string[], key: string, title: string, version: string, licenseFiles: string[], licenseText?: string, home: string, platform: string, destination: string }
+type OptionalAdapterPlan = { key: string, title: string, version: string, licenseFiles: string[], licenseText?: string, home: string, platform: string, destination: string, entry: string, hosts: string[], bytes: int, sha256: string, assets: Asset[] }
 
 type TreeEntry = { path: string, kind: string, sha256: string, mode: int }
 
@@ -23,22 +23,32 @@ type ZipEntry = { path: string, mode: int, size: int, directory: bool, compresse
 failure AdapterInstall { message: string }
 
 const PINS: Pin[] = [
-  { key: "js", title: "js-debug", version: "1.140.0", repository: "https://github.com/microsoft/vscode-js-debug", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: RELEASE_HOSTS, platforms: [
-    { platform: "any", archive: "js-debug-dap-v1.140.0.tar.gz", url: "https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.0/js-debug-dap-v1.140.0.tar.gz", bytes: 1249709, sha256: "27dab92937ec1ab35821ae955aac867544fe06a1b6307229049f2d789af10968", sha512: "5edaf428da22fa7fdc50b68d71776da52b4e110ada6e39a9d9becae9ff8d9c905c8388c02a0657a6c0c941a5624a3a17da1bf59e2884fc0ae8a3e6d4131c8452", entry: "src/dapDebugServer.js", strip: 1 }
+  { key: "js", title: "js-debug", version: "1.140.0", repository: "https://github.com/microsoft/vscode-js-debug", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: RELEASE_HOSTS, entry: "src/dapDebugServer.js", assets: [
+    { platform: "any", archive: "js-debug-dap-v1.140.0.tar.gz", url: "https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.0/js-debug-dap-v1.140.0.tar.gz", bytes: 1249709, sha256: "27dab92937ec1ab35821ae955aac867544fe06a1b6307229049f2d789af10968", sha512: "5edaf428da22fa7fdc50b68d71776da52b4e110ada6e39a9d9becae9ff8d9c905c8388c02a0657a6c0c941a5624a3a17da1bf59e2884fc0ae8a3e6d4131c8452", unpack: "tgz", strip: 1 }
   ] },
-  { key: "debugpy", title: "debugpy", version: "1.8.22", repository: "https://github.com/microsoft/debugpy", license: "MIT", licenseFiles: ["debugpy-1.8.22.dist-info/licenses/LICENSE", "debugpy/ThirdPartyNotices.txt"], licenseText: null, hosts: ["files.pythonhosted.org"], platforms: [
-    { platform: "any", archive: "debugpy-1.8.22-py2.py3-none-any.whl", url: "https://files.pythonhosted.org/packages/56/3d/c7dc9f35bc9e22cdb53679f844bee40fd5cff871862f60595869a433400d/debugpy-1.8.22-py2.py3-none-any.whl", bytes: 5374857, sha256: "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947", sha512: "", entry: "debugpy/adapter/__main__.py", strip: 0 }
+  { key: "debugpy", title: "debugpy", version: "1.8.22", repository: "https://github.com/microsoft/debugpy", license: "MIT", licenseFiles: ["debugpy-1.8.22.dist-info/licenses/LICENSE", "debugpy/ThirdPartyNotices.txt"], licenseText: null, hosts: ["files.pythonhosted.org"], entry: "debugpy/adapter/__main__.py", assets: [
+    { platform: "any", archive: "debugpy-1.8.22-py2.py3-none-any.whl", url: "https://files.pythonhosted.org/packages/56/3d/c7dc9f35bc9e22cdb53679f844bee40fd5cff871862f60595869a433400d/debugpy-1.8.22-py2.py3-none-any.whl", bytes: 5374857, sha256: "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947", sha512: "", unpack: "zip", strip: 0 }
   ] },
-  { key: "php", title: "PHP Debug", version: "1.40.2", repository: "https://github.com/xdebug/vscode-php-debug", license: "MIT", licenseFiles: ["extension/LICENSE.txt"], licenseText: null, hosts: RELEASE_HOSTS, platforms: [
-    { platform: "any", archive: "php-debug-1.40.2.vsix", url: "https://github.com/xdebug/vscode-php-debug/releases/download/v1.40.2/php-debug-1.40.2.vsix", bytes: 1797181, sha256: "17631993fe800083a2fc89a6782c8bf58a79603ad201ddff60d9b59ba2345d5f", sha512: "", entry: "extension/out/phpDebug.js", strip: 0 }
+  { key: "pyright", title: "Pyright", version: "1.1.414", repository: "https://github.com/microsoft/pyright", license: "MIT", licenseFiles: ["LICENSE.txt"], licenseText: null, hosts: ["registry.npmjs.org"], entry: "langserver.index.js", assets: [
+    { platform: "any", archive: "pyright-1.1.414.tgz", url: "https://registry.npmjs.org/pyright/-/pyright-1.1.414.tgz", bytes: 4226827, sha256: "bf5f473f6167c0d14175492c3263d783b4489a6956e1c06c18e15228e3a3fa42", sha512: "14f6596f9d637a90d7e1e3fb4c460378d16d984dd683092411c269bc7dff426512b23d04032dcb5eefb10784ff1560de8edb179427c5affadb5858f0bb0b97c3", unpack: "tgz", strip: 1 }
   ] },
-  { key: "codelldb", title: "CodeLLDB", version: "1.12.3", repository: "https://github.com/vadimcn/codelldb", license: "MIT", licenseFiles: ["extension/LICENSE"], licenseText: "The MIT License (MIT)\n\nCopyright (c) 2016 Vadim Chugunov\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n", hosts: RELEASE_HOSTS, platforms: [
-    { platform: "darwin-arm64", archive: "codelldb-darwin-arm64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-arm64.vsix", bytes: 45390048, sha256: "2f114a990e1b368dd1dbd33c80c0e719767af2d228391ec0df0571c957f9ac91", sha512: "", entry: "extension/adapter/codelldb", strip: 0 },
-    { platform: "darwin-x64", archive: "codelldb-darwin-x64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-x64.vsix", bytes: 47735596, sha256: "e25cc716b94c62c07fec268ff2785d2b797245b160502baef8b9c970a0c4d8e8", sha512: "", entry: "extension/adapter/codelldb", strip: 0 },
-    { platform: "linux-arm64", archive: "codelldb-linux-arm64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-arm64.vsix", bytes: 54544514, sha256: "0887f67d440554617894266f80706b700907c36b95e6e49d23b95a0e05318101", sha512: "", entry: "extension/adapter/codelldb", strip: 0 },
-    { platform: "linux-arm", archive: "codelldb-linux-armhf.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-armhf.vsix", bytes: 52535623, sha256: "20294f0ea876a73c662bb09b1814551a859dc77156564b62c75acf1088ecaf30", sha512: "", entry: "extension/adapter/codelldb", strip: 0 },
-    { platform: "linux-x64", archive: "codelldb-linux-x64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-x64.vsix", bytes: 55571094, sha256: "1cd7f386598022b51a5b93b9ffa23e812b23f519cfe1833384ec4bef4bfd1be1", sha512: "", entry: "extension/adapter/codelldb", strip: 0 },
-    { platform: "win32-x64", archive: "codelldb-win32-x64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-win32-x64.vsix", bytes: 50943475, sha256: "a916e509308dac817732f63ca604a8b93ed29cd16f38a2fa9f0b64ed58e8f51a", sha512: "", entry: "extension/adapter/codelldb.exe", strip: 0 }
+  { key: "rope", title: "Rope", version: "1.16.0", repository: "https://github.com/python-rope/rope", license: "LGPL-3.0-or-later", licenseFiles: ["GPL-3.0.txt"], licenseText: null, hosts: ["files.pythonhosted.org", "www.gnu.org"], entry: "rope-1.16.0-py3-none-any.whl", assets: [
+    { platform: "any", archive: "rope-1.16.0-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/5d/fe/08acb6e60f9e70ba89efde702a5d3a5ebedd74a119b81ce85b63b3d6af41/rope-1.16.0-py3-none-any.whl", bytes: 209233, sha256: "b4345d9cd7726ca98615b3310daca411552b5b5f79a65f53eee98e31ca3c3f86", sha512: "", unpack: "keep", strip: 0 },
+    { platform: "any", archive: "pytoolconfig-1.4.0-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/98/e9/6b397c02456939238f3b5199810b5b33466fc33a4200f1f2da35288e26b5/pytoolconfig-1.4.0-py3-none-any.whl", bytes: 18634, sha256: "00f8d2d013e6237887c8ccd38b37c07d2928c44dd125c9bdc7205c3f7819ab9d", sha512: "", unpack: "keep", strip: 0 },
+    { platform: "any", archive: "packaging-26.4-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl", bytes: 140049, sha256: "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2", sha512: "", unpack: "keep", strip: 0 },
+    { platform: "any", archive: "platformdirs-4.14.10-py3-none-any.whl", url: "https://files.pythonhosted.org/packages/30/d1/e53f93d1c9aa896c5ac3519fe96f159a04b7f2c141ffe44c5791014ea0ac/platformdirs-4.14.10-py3-none-any.whl", bytes: 94491, sha256: "07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207", sha512: "", unpack: "keep", strip: 0 },
+    { platform: "any", archive: "GPL-3.0.txt", url: "https://www.gnu.org/licenses/gpl-3.0.txt", bytes: 35149, sha256: "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986", sha512: "", unpack: "keep", strip: 0 }
+  ] },
+  { key: "php", title: "PHP Debug", version: "1.40.2", repository: "https://github.com/xdebug/vscode-php-debug", license: "MIT", licenseFiles: ["extension/LICENSE.txt"], licenseText: null, hosts: RELEASE_HOSTS, entry: "extension/out/phpDebug.js", assets: [
+    { platform: "any", archive: "php-debug-1.40.2.vsix", url: "https://github.com/xdebug/vscode-php-debug/releases/download/v1.40.2/php-debug-1.40.2.vsix", bytes: 1797181, sha256: "17631993fe800083a2fc89a6782c8bf58a79603ad201ddff60d9b59ba2345d5f", sha512: "", unpack: "zip", strip: 0 }
+  ] },
+  { key: "codelldb", title: "CodeLLDB", version: "1.12.3", repository: "https://github.com/vadimcn/codelldb", license: "MIT", licenseFiles: ["extension/LICENSE"], licenseText: "The MIT License (MIT)\n\nCopyright (c) 2016 Vadim Chugunov\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n", hosts: RELEASE_HOSTS, entry: "extension/adapter/codelldb", assets: [
+    { platform: "darwin-arm64", archive: "codelldb-darwin-arm64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-arm64.vsix", bytes: 45390048, sha256: "2f114a990e1b368dd1dbd33c80c0e719767af2d228391ec0df0571c957f9ac91", sha512: "", unpack: "zip", strip: 0 },
+    { platform: "darwin-x64", archive: "codelldb-darwin-x64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-x64.vsix", bytes: 47735596, sha256: "e25cc716b94c62c07fec268ff2785d2b797245b160502baef8b9c970a0c4d8e8", sha512: "", unpack: "zip", strip: 0 },
+    { platform: "linux-arm64", archive: "codelldb-linux-arm64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-arm64.vsix", bytes: 54544514, sha256: "0887f67d440554617894266f80706b700907c36b95e6e49d23b95a0e05318101", sha512: "", unpack: "zip", strip: 0 },
+    { platform: "linux-arm", archive: "codelldb-linux-armhf.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-armhf.vsix", bytes: 52535623, sha256: "20294f0ea876a73c662bb09b1814551a859dc77156564b62c75acf1088ecaf30", sha512: "", unpack: "zip", strip: 0 },
+    { platform: "linux-x64", archive: "codelldb-linux-x64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-linux-x64.vsix", bytes: 55571094, sha256: "1cd7f386598022b51a5b93b9ffa23e812b23f519cfe1833384ec4bef4bfd1be1", sha512: "", unpack: "zip", strip: 0 },
+    { platform: "win32-x64", archive: "codelldb-win32-x64.vsix", url: "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-win32-x64.vsix", bytes: 50943475, sha256: "a916e509308dac817732f63ca604a8b93ed29cd16f38a2fa9f0b64ed58e8f51a", sha512: "", unpack: "zip", strip: 0 }
   ] }
 ]
 
@@ -57,17 +67,22 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
     if (pin.key != key) {
       continue
     }
-    let asset: Asset | null = null
-    for (const row of pin.platforms) {
-      if (row.platform == platform || (asset == null && row.platform == "any")) {
-        asset = row
-      }
+    let assets = pin.assets.filter(a => a.platform == platform)
+    if (assets.length == 0) {
+      assets = pin.assets.filter(a => a.platform == "any")
     }
-    if (asset == null) {
+    if (assets.length == 0) {
       return null
     }
+    let bytes = 0
+    let digests: string[] = []
+    for (const a of assets) {
+      bytes += a.bytes
+      digests.push(a.sha256)
+    }
+    const entry = files.system() == "windows" && key == "codelldb" ? `${pin.entry}.exe` : pin.entry
     const style = filesPath.style()
-    return { archive: asset.archive, url: asset.url, bytes: asset.bytes, sha256: asset.sha256, sha512: asset.sha512, entry: asset.entry, strip: asset.strip, hosts: pin.hosts, key, title: pin.title, version: pin.version, licenseFiles: pin.licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, "adapters"), key), `${pin.version}-${platform}`) }
+    return { key, title: pin.title, version: pin.version, licenseFiles: pin.licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, "adapters"), key), `${pin.version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
   }
   return null
 }
@@ -357,8 +372,8 @@ function headerValue(headers: Map<string, string>, name: string): string {
   return ""
 }
 
-function downloadPinned(plan: OptionalAdapterPlan, destination: string) uses files, shell, network fails AdapterInstall {
-  let url = plan.url
+function downloadPinned(asset: Asset, hosts: string[], destination: string) uses files, shell, network fails AdapterInstall {
+  let url = asset.url
   for (let hop = 0; hop <= MOST_REDIRECTS; hop += 1) {
     const got = catch network.request({ method: "GET", url, headers: { "user-agent": requestHeaders.getMercuryUserAgent() }, timeoutMs: DOWNLOAD_TIMEOUT_MS })
     if (!got.ok) {
@@ -376,18 +391,18 @@ function downloadPinned(plan: OptionalAdapterPlan, destination: string) uses fil
     if (status < 200 || status >= 300) {
       fail AdapterInstall { message: prompts.adapterDownloadFailed(`HTTP ${status}`) }
     }
-    if (!plan.hosts.includes(releaseHost(url))) {
+    if (!hosts.includes(releaseHost(url))) {
       fail AdapterInstall { message: prompts.ADAPTER_DOWNLOAD_REDIRECTED }
     }
     const body = got.value.body
-    if (body.length > plan.bytes) {
-      fail AdapterInstall { message: prompts.adapterDownloadTooBig(plan.archive) }
+    if (body.length > asset.bytes) {
+      fail AdapterInstall { message: prompts.adapterDownloadTooBig(asset.archive) }
     }
-    if (body.length != plan.bytes || hash.sha256Hex(body) != plan.sha256 || (plan.sha512 != "" && hash.sha512Hex(body) != plan.sha512)) {
-      fail AdapterInstall { message: prompts.adapterDownloadMismatch(plan.archive) }
+    if (body.length != asset.bytes || hash.sha256Hex(body) != asset.sha256 || (asset.sha512 != "" && hash.sha512Hex(body) != asset.sha512)) {
+      fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
     }
     if (filesFile.pathExists(destination)) {
-      fail AdapterInstall { message: prompts.adapterDownloadMismatch(plan.archive) }
+      fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
     }
     files.write(destination, body)
     files.chmod(destination, 0o600)
@@ -440,15 +455,19 @@ function installOptionalAdapter(plan: OptionalAdapterPlan, authorize: (plan: Opt
   const stage = stageName(parent)
   try {
     files.mkdir(stage)
-    const archive = paths.join(style, stage, plan.archive)
     const unpack = paths.join(style, stage, "unpack")
-    downloadPinned(plan, archive)
     files.mkdir(unpack)
-    const bytes = files.read(archive)
-    if (plan.archive.endsWith(".tar.gz")) {
-      extractTarGz(bytes, unpack, plan.strip)
-    } else {
-      extractZip(bytes, unpack)
+    for (const asset of plan.assets) {
+      const archive = paths.join(style, stage, asset.archive)
+      downloadPinned(asset, plan.hosts, archive)
+      const bytes = files.read(archive)
+      if (asset.unpack == "tgz") {
+        extractTarGz(bytes, unpack, asset.strip)
+      } else if (asset.unpack == "keep") {
+        files.write(paths.join(style, unpack, asset.archive), bytes)
+      } else {
+        extractZip(bytes, unpack)
+      }
     }
     treeRecord(unpack)
     const licenseText = plan.licenseText

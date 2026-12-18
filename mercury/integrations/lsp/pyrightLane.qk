@@ -55,6 +55,10 @@ function probeBuiltinPyright(cwd: string): PyrightProbe uses files, shell {
   if (workspace != null) {
     return workspace
   }
+  const fetched = optionalAdapters.installedOptionalAdapter("pyright")
+  if (fetched != null) {
+    return { available: true, source: "bundled", entry: fetched, version: optionalAdapters.optionalAdapterPlan("pyright")?.version ?? "", reason: "" }
+  }
   const onPath = programs.resolveProgramInPath("pyright-langserver", shell.env("PATH") ?? "", files.system())
   if (onPath != null) {
     return { available: true, source: "path", entry: onPath, version: "", reason: "" }

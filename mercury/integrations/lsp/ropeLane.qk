@@ -6,7 +6,10 @@ type RopeRequest = { operation: string, file: string, target?: string, range: wo
 
 failure RopeFailed { message: string }
 
-function ropeMissing(requirement: string, pip: bool, command: string): string uses files {
+function ropeMissing(requirement: string, pip: bool, command: string, pack: bool): string uses files {
+  if (pack) {
+    return prompts.ROPE_PACK_FAILED
+  }
   const program = command.split("\\").join("/")
   if (!pip) {
     return prompts.ropeNoPip(program, requirement)
@@ -29,7 +32,17 @@ function ropeChanges(cwd: string, folder: string, request: RopeRequest): Map<str
   } catch {
     fail RopeFailed { message: prompts.ropeDidNotFinish("ENOENT") }
   }
-  const line = `cd ${shellQuote.quoteOne(folder)} && ${shellQuote.quote([command, "-I", "-B", "-X", "utf8", script])} < ${shellQuote.quoteOne(asked)}`
+  let wheels: string[] = []
+  const pack = optionalAdapters.installedOptionalRoot("rope")
+  const plan = optionalAdapters.optionalAdapterPlan("rope")
+  if (pack != null && plan != null) {
+    for (const asset of plan.assets) {
+      if (asset.archive.endsWith(".whl")) {
+        wheels.push(paths.join(filesPath.style(), pack, asset.archive))
+      }
+    }
+  }
+  const line = `cd ${shellQuote.quoteOne(folder)} && ${shellQuote.quote([command, "-I", "-B", "-X", "utf8", script, ...wheels])} < ${shellQuote.quoteOne(asked)}`
   const ran = catch shell.run(line, { timeout: ROPE_TIMEOUT_MS, env: subprocessEnv.languageServerEnv() })
   files.remove(script) catch {}
   files.remove(asked) catch {}
@@ -45,7 +58,7 @@ function ropeChanges(cwd: string, folder: string, request: RopeRequest): Map<str
   const missing = wirecore.at(reply, "missing")
   if (missing != null && missing.kind == "string") {
     const pip = wirecore.at(reply, "pip")
-    fail RopeFailed { message: ropeMissing(missing.string, pip != null && pip.kind == "bool" && pip.bool, command) }
+    fail RopeFailed { message: ropeMissing(missing.string, pip != null && pip.kind == "bool" && pip.bool, command, wheels.length > 0) }
   }
   const error = wirecore.at(reply, "error")
   if (error != null && error.kind == "string") {
