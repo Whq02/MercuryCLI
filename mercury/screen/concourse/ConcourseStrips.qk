@@ -23,20 +23,6 @@ function composerSendKeysHint(working: bool, shift: bool): string {
   return `\u{21b5} ${working ? "queue" : "send"} \u{b7} ${shift ? "\u{21e7}\u{21b5}" : "\u{2303}j"} newline \u{b7} tab panes`
 }
 
-function truncateMiddle(text: string, width: int): string {
-  if (wrap.width(text) <= width) {
-    return text
-  }
-  if (width <= 1) {
-    return glyphs.truncateToWidth(text, width)
-  }
-  const plain = wrap.plain(text)
-  const keep = width - 1
-  const head = (keep + 1) / 2
-  const tail = keep - head
-  return wrap.clip(plain, head, "") + "\u{2026}" + wrap.drop(plain, wrap.width(plain) - tail)
-}
-
 function noteLabel(n: contracts.ControlNote): string {
   const reason = n.reason
   const why = reason != null ? ` \u{2014} ${reason.slice(0, 64)}` : ""
@@ -113,7 +99,7 @@ function ConcourseComposer(c: Composer, g: LiveGlyphs.Glyphs, system: string, t:
     } else if (composerNote != null) {
       body.push(color.paint(noteLabel(composerNote), noteInk(composerNote, t)))
     } else if (note != null) {
-      body.push(color.paint(truncateMiddle(note.text, inner), note.tone == "warning" ? t.warning : t.textMuted))
+      body.push(color.paint(glyphs.truncateMiddleToWidth(note.text, inner), note.tone == "warning" ? t.warning : t.textMuted))
     } else {
       body.push(color.paint(c.focused ? keyHintLabel.keyHintLabel(c.keysHint, system) : "", t.textMuted))
     }

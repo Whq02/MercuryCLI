@@ -1,0 +1,31 @@
+type FreshnessTone = "fresh" | "stale"
+
+function formatFreshness(nowMs: int, atMs: int): string {
+  if (atMs <= 0) {
+    return "\u{21bb} \u{2014}"
+  }
+  const delta = nowMs - atMs
+  if (delta < 0) {
+    return "\u{21bb} just now"
+  }
+  const s = delta / 1000
+  if (s < 60) {
+    return `\u{21bb} ${s}s ago`
+  }
+  const m = s / 60
+  if (m < 60) {
+    return `\u{21bb} ${m}m ago`
+  }
+  const h = m / 60
+  if (h < 48) {
+    return `\u{21bb} ${h}h ago`
+  }
+  return `\u{21bb} ${h / 24}d ago`
+}
+
+function freshnessTone(nowMs: int, atMs: int, staleMs: int): FreshnessTone {
+  if (atMs <= 0) {
+    return "fresh"
+  }
+  return nowMs - atMs > staleMs ? "stale" : "fresh"
+}

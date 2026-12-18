@@ -135,6 +135,20 @@ function truncateToWidth(s: string, most: int): string {
   return wrap.clip(s, most, "\u{2026}")
 }
 
+function truncateMiddleToWidth(text: string, width: int): string {
+  if (wrap.width(text) <= width) {
+    return text
+  }
+  if (width <= 1) {
+    return truncateToWidth(text, width)
+  }
+  const plain = wrap.plain(text)
+  const keep = width - 1
+  const head = (keep + 1) / 2
+  const tail = keep - head
+  return wrap.clip(plain, head, "") + "\u{2026}" + wrap.drop(plain, wrap.width(plain) - tail)
+}
+
 function padTo(s: string, w: int): string {
   const cut = displayWidth(s) > w ? truncateToWidth(s, w) : s
   const width = displayWidth(cut)
