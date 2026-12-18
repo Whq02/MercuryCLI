@@ -88,8 +88,29 @@ function mainLoopPointerText(selector: string, model: string, route: string): st
   return `${providerLabel} \u{b7} ${modelText} \u{2014} /model`
 }
 
-function localModelWindowRow(route: string) fails NotYet {
-  fail NotYet { asked: `the local model window row (${route}): models/roads/local/localWindow's setting, application and room words` }
+type LocalWindowRow = { applies: bool, valueText: string, note: string, setByYou: bool, overFit: bool, tight: bool }
+
+function storedWindowSetting(config: Map<string, json.Value>, record: localDiscovery.LocalModelRecord): localWindow.LocalWindowSetting | null {
+  const windows = settings.valueAt(config, ["localModelWindows"])
+  return localWindow.settingOfValue(localWindow.storedLocalSetting(windows != null && windows.kind == "map" ? windows.map : new Map(), record))
+}
+
+function localModelWindowRow(record: localDiscovery.LocalModelRecord | null, route: string, config: Map<string, json.Value>): LocalWindowRow {
+  if (route != "local" || record == null) {
+    return { applies: false, valueText: `n/a \u{2014} applies to local models (${labelOf(route)} is active)`, note: "The served context window of a local model \u{2014} /model picks a local model first; then \u{2190}/\u{2192} choose server default \u{b7} 32k \u{b7} 64k \u{b7} 128k \u{b7} trained max, or auto (the biggest window that fits this machine, chosen at first send and held for the session).", setByYou: false, overFit: false, tight: false }
+  }
+  const setting = storedWindowSetting(config, record)
+  const application = localWindow.localWindowApplication(record)
+  const applies = application == "request" || application == "load"
+  const truth = localServerTruth.cachedLocalMachineTruth()
+  const refusal = applies ? localWindow.localWindowRefusalWords(record, setting, truth) : null
+  const room = applies && refusal == null ? localWindow.localWindowRoomWords(record, setting, truth) : null
+  const held = applies ? localWindow.heldLocalWindow(record) : null
+  const rule = held != null && json.stringify(held.setting) == json.stringify(setting) && held.window != null ? ` Held this session: ${held.words}.` : ""
+  const auto = localWindow.localWindowModelfileAutoWords(record) ?? "the biggest of 32k \u{b7} 64k \u{b7} 128k whose projected load (weights + the KV cache of the layers that keep one, at the server's cache type and slots; the server's measured size once the model is loaded) fits the memory usable for models, never above the trained max; 256k only when you choose trained max or a number yourself \u{2014} the rule /localsetup's step 5 uses"
+  const fit = refusal != null ? ` The setting is saved but does not fit: ${refusal}.` : room != null ? ` The setting fits this small box but leaves little room: ${room}.` : ""
+  const note = application == "server-start" ? `${record.id}: this server fixes its window when it starts; Mercury shows the served figure and cannot change it here.` : application == "none" ? `${record.id}: an unknown server kind \u{2014} the setting does not apply.` : `${record.id}: auto = ${auto}; held for the session; a change reloads the model on the next send (the ingested prompt is read again).${fit}${rule} ${application == "request" ? "Ollama takes it as num_ctx on every request." : "LM Studio takes it when Mercury loads the model; a model LM Studio already holds keeps the window it is served at."}`
+  return { applies, valueText: `${localWindow.localWindowValueWords(record, setting)} \u{b7} ${record.id}`, note, setByYou: applies && setting != null, overFit: refusal != null, tight: room != null }
 }
 
 function configProviderRows(presences: providerUsage.ProviderFamilyPresence[], identityShown: bool): ConfigProviderRow[] {

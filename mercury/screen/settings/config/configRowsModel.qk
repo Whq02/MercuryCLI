@@ -2,12 +2,20 @@ function configModelRows(kit: configItems.ConfigRowKit): configItems.SettingsIte
   const tokens = kit.tokens
   let items: configItems.SettingsItem[] = []
   items.push({ ...configItems.item("model", "Model (main loop)", "model provider main loop", "info", kit.facts.pointer), setByYou: settings.valueAt(kit.config, ["engine", "model"]) != null })
+  const localMain = localOf(kit.facts)
+  const windowRow = configRowFacts.localModelWindowRow(localMain, kit.facts.route == "" ? "unrecognised" : kit.facts.route, kit.config)
+  const windowTone = windowRow.overFit ? tokens.failureText : windowRow.tight ? tokens.warning : tokens.textSecondary
+  items.push({ ...configItems.item("localModelWindow", "Local model window", "local model window context num_ctx ollama lm studio served window", "enum", windowRow.applies && !windowRow.overFit && !windowRow.tight ? windowRow.valueText : color.paint(windowRow.valueText, windowTone)), setByYou: windowRow.setByYou, warning: windowRow.note, changes: windowRow.applies })
   for (const row of kit.facts.providers) {
     items.push(configItems.item(row.id, row.label, `${row.label} provider signed in`, "info", color.paint(row.valueText, row.credentialed ? tokens.success : tokens.textSecondary)))
   }
   const swarmOn = !configItems.isFalse(kit.config, ["swarm", "enabled"])
   items.push({ ...configItems.item("swarm", "Swarm", "swarm live crew board", "boolean", configItems.boolValue(swarmOn, tokens)), warning: "Show crew board messages in the chat. /swarm off hides them for one session. A crewmate starting, parking or finishing always shows.", setByYou: configItems.isSet(kit.config, ["swarm", "enabled"]) })
   return items.concat(Advisor.advisorConfigItems(kit))
+}
+
+function localOf(facts: configItems.ConfigFacts): localDiscovery.LocalModelRecord | null {
+  return facts.route == "local" ? localCatalogue.localRecordFor(facts.model) : null
 }
 
 function keyListed(responses: json.Value, list: string, tail: string): bool {
@@ -42,8 +50,19 @@ function responsesWith(responses: json.Value, tail: string, approve: bool): json
   return out
 }
 
-function changeModel(id: string, mut s: Config.ConfigState): bool {
+function changeModel(id: string, direction: int, mut s: Config.ConfigState): bool {
   switch (id) {
+    case "localModelWindow":
+      const record = localOf(s.facts)
+      if (record == null) {
+        return true
+      }
+      const next = localWindow.nextLocalWindowSetting(configRowFacts.storedWindowSetting(s.config, record), direction)
+      const windows = settings.valueAt(s.config, ["localModelWindows"])
+      const legacy = windows != null && windows.kind == "map" && windows.map.has(localWindow.localSettingBeforeEndpoints(record))
+      useConfigWrites.writeSource(s, "global", ["localModelWindows", localWindow.localWindowSettingKey(record)], next != null ? localWindow.settingValue(next) : legacy ? "auto" : null)
+      useConfigWrites.recordSet(s, "localModelWindow", `set the local model window for ${record.id} to ${localWindow.localWindowSettingWords(next)}`)
+      return true
     case "swarm":
       const swarmOn = !configItems.isFalse(s.config, ["swarm", "enabled"])
       useConfigWrites.writeSource(s, "userSettings", ["swarm", "enabled"], !swarmOn)

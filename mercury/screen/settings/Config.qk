@@ -95,7 +95,7 @@ function change(mut s: ConfigState, id: string, direction: int, kit: configItems
   if (configRowsMemory.changeMemory(id, direction, s)) {
     return
   }
-  if (configRowsModel.changeModel(id, s)) {
+  if (configRowsModel.changeModel(id, direction, s)) {
     return
   }
   if (Advisor.changeAdvisor(id, direction, s)) {
