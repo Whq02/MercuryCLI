@@ -1,3 +1,7 @@
+const OMITTED_MATCHING_LINE = "[Omitted long matching line]"
+
+const OMITTED_CONTEXT_LINE = "[Omitted long context line]"
+
 const OUTPUT_CAP = 20971520
 const DEFAULT_TIMEOUT_S = 20
 const BUFFER = 65536
@@ -735,7 +739,7 @@ function shown(mut run: Run, mut st: Stream, path: string, n: int, text: string,
   }
   let body = text.slice(s, e)
   if (o.maxColumns > 0 && e - s + (e < text.length ? 1 : 0) > o.maxColumns) {
-    body = match ? "[Omitted long matching line]" : "[Omitted long context line]"
+    body = match ? OMITTED_MATCHING_LINE : OMITTED_CONTEXT_LINE
   } else if (!utf8.valid(body)) {
     body = utf8.repair(body)
   }

@@ -13,7 +13,7 @@ type Input = {
 
 type Output = {
   mode: string, numFiles: int, filenames: string[], content: string, numLines: int, numMatches: int,
-  limited: bool, appliedLimit: int, appliedOffset: int, incomplete: string, engine: string, withheld: string, cappedFiles: string[]
+  limited: bool, appliedLimit: int, appliedOffset: int, incomplete: string, engine: string, withheld: string, cappedFiles: string[], readElsewhere: string
 }
 
 type Page = { items: string[], start: int, limited: bool, appliedLimit: int, appliedOffset: int }
@@ -119,6 +119,33 @@ function read(given: json.Value): Input fails tools.Refused {
   }
 }
 
+function inputValue(input: Input): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  m.set("pattern", input.pattern)
+  if (input.path != "") {
+    m.set("path", input.path)
+  }
+  if (input.glob != "") {
+    m.set("glob", input.glob)
+  }
+  if (input.output_mode != "") {
+    m.set("output_mode", input.output_mode)
+  }
+  for (const [name, count] of [["-B", input.before], ["-A", input.after], ["-C", input.around], ["context", input.context], ["head_limit", input.head_limit], ["offset", input.offset]]) {
+    if (count.given) {
+      m.set(name, count.whole)
+    }
+  }
+  m.set("-n", input.numbered)
+  m.set("-i", input.caseless)
+  if (input.type != "") {
+    m.set("type", input.type)
+  }
+  m.set("multiline", input.multiline)
+  m.set("literal", input.literal)
+  return m
+}
+
 function paginate(items: string[], headLimit: Count, offset: Count): Page {
   const capped = !(headLimit.given && headLimit.whole == 0)
   const limit = headLimit.given ? headLimit.whole : DEFAULT_HEAD_LIMIT
@@ -132,7 +159,7 @@ function paginate(items: string[], headLimit: Count, offset: Count): Page {
 }
 
 function blank(mode: string): Output {
-  return { mode, numFiles: 0, filenames: [], content: "", numLines: 0, numMatches: 0, limited: false, appliedLimit: 0, appliedOffset: 0, incomplete: "", engine: "", withheld: "", cappedFiles: [] }
+  return { mode, numFiles: 0, filenames: [], content: "", numLines: 0, numMatches: 0, limited: false, appliedLimit: 0, appliedOffset: 0, incomplete: "", engine: "", withheld: "", cappedFiles: [], readElsewhere: "" }
 }
 
 function mapGrepResultToBlock(output: Output): string {
@@ -160,14 +187,17 @@ function mapGrepResultToBlock(output: Output): string {
   if (output.withheld != "") {
     text += `\n${prompts.bracketed(output.withheld)}`
   }
+  if (output.readElsewhere != "") {
+    text += `\n${prompts.bracketed(output.readElsewhere)}`
+  }
   if (output.incomplete != "") {
     text += `\n${prompts.incompleteSearch(output.incomplete)}`
   }
   return text
 }
 
-function grepAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
-  const output = grepCall.grepCall(read(given), use.seat)
+function grepAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
+  const output = grepCall.grepCall(read(given), use)
   return { kind: "result", id: use.id, text: tools.cut(mapGrepResultToBlock(output)), failed: false, toolUseResult: toolUseResultOf(output) }
 }
 
