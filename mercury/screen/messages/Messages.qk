@@ -379,7 +379,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), withheld: false })
           w.work = w.rows.length - 1
           if (part.name == "Crewmate" && result != null && result.kind == "result" && board != null && !result.failed) {
-            enlisted(w, part.text, resultAt.get(part.id) ?? turn.at)
+            enlisted(w, part.text, resultAt.get(part.id) ?? turn.at, false)
           }
         }
       }
@@ -408,8 +408,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         turnReceipt.countResult(tally, called, result)
       }
       w.rows.push({ kind: "call", at: liveAt, call: called, result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
-      if (board != null && block.name == "Crewmate" && result != null && result.kind == "result" && !result.failed) {
-        enlisted(w, block.text, null)
+      if (board != null && block.name == "Crewmate" && (result == null ? live.running.includes(block.id) : result.kind == "result" && !result.failed)) {
+        enlisted(w, block.text, result == null ? liveAt : null, result == null)
       }
     }
   }
@@ -527,7 +527,7 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
   return false
 }
 
-function enlisted(mut w: Walk, input: string, at: int | null) {
+function enlisted(mut w: Walk, input: string, at: int | null, launching: bool) {
   const given = toolViewsRegistry.parsed(input)
   const description = toolViewsRegistry.field(given, "description")
   const name = toolViewsRegistry.field(given, "name") == "" ? description : toolViewsRegistry.field(given, "name")
@@ -549,7 +549,7 @@ function enlisted(mut w: Walk, input: string, at: int | null) {
     }
   }
   w.joined.set(name, w.rows.length)
-  w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: party.JOINED, seat: name, blocker: false })
+  w.rows.push({ kind: "crew", at, name, slot: w.slots.get(name), words: party.JOINED, seat: launching ? "" : name, blocker: false })
 }
 
 function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | null) {
