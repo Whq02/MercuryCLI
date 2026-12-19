@@ -1,4 +1,4 @@
-type Globbed = { files: string[], truncated: bool, ignored: int, incomplete: string }
+type Globbed = { files: string[], truncated: bool, ignored: int, incomplete: string, modelIncomplete?: string }
 
 function sampleAcrossTopLevel(list: string[], root: string, limit: int, offset: int): string[] uses files {
   let order: string[] = []
@@ -71,9 +71,9 @@ function answered(args: string[], target: string, seat: string): ripgrep.Ripgrep
   try {
     return ripgrep.ripGrepAnswer(args, target, 0, seat)
   } catch (e: ripgrep.RipgrepUsageError) {
-    fail tools.Refused { why: prompts.ripgrepRejected(e.diagnostic) }
+    fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
   } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
-    fail tools.Refused { why: e.message }
+    fail tools.Refused { why: e.message, modelWhy: e.modelMessage }
   }
 }
 
@@ -137,6 +137,7 @@ function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: s
     files: visible.length > limit ? sampleAcrossTopLevel(visible, searchDir, limit, offset) : visible.slice(offset, offset + limit),
     truncated,
     ignored: complete ? readableMatches.length - visible.length : 0,
-    incomplete: complete ? "" : matchAnswer.reason ?? universeAnswer.reason ?? ""
+    incomplete: complete ? "" : matchAnswer.reason ?? universeAnswer.reason ?? "",
+    modelIncomplete: matchAnswer.reason == null ? universeAnswer.modelReason : matchAnswer.modelReason
   }
 }

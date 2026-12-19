@@ -4,12 +4,12 @@ type Input = { pattern: string, path: string }
 
 function read(given: json.Value): Input fails tools.Refused {
   if (given == null || given.kind != "map") {
-    fail tools.Refused { why: prompts.FIELDS }
+    fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
   }
   const args = given.map
   for (const key of args.keys()) {
     if (key != "pattern" && key != "path") {
-      fail tools.Refused { why: prompts.FIELDS }
+      fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
     }
   }
   return { pattern: tools.field(args, "pattern"), path: args.has("path") ? tools.field(args, "path") : "" }
@@ -30,29 +30,30 @@ function searchRootFor(input: Input, cwd: string): string uses files, shell {
 
 function validateInput(input: Input, cwd: string) uses files, shell fails tools.Refused {
   if (filesPath.hasNulByte(input.pattern)) {
-    fail tools.Refused { why: prompts.NUL_PATH_MESSAGE }
+    fail tools.Refused { why: prompts.NUL_PATH_MESSAGE, modelWhy: grepResultWords.NUL_PATH_MESSAGE.text }
   }
   if (input.path == "") {
     return
   }
   const control = filesPath.controlCharacterPathRefusal(input.path)
   if (control != null) {
-    fail tools.Refused { why: control }
+    fail tools.Refused { why: control, modelWhy: filesPath.hasNulByte(input.path) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
   }
   const kind = globPattern.kindOf(filesPath.expandPath(input.path, cwd))
   if (kind == "") {
-    fail tools.Refused { why: prompts.directoryDoesNotExist(input.path, cwd, filesFile.suggestPathUnderCwd(input.path, cwd)) }
+    const suggestion = filesFile.suggestPathUnderCwd(input.path, cwd)
+    fail tools.Refused { why: searchResultText.directoryDoesNotExist(input.path, cwd, suggestion), modelWhy: searchResultText.directoryDoesNotExist(input.path, cwd, suggestion, true) }
   }
   if (kind != "folder") {
-    fail tools.Refused { why: prompts.notDirectory(input.path) }
+    fail tools.Refused { why: searchResultText.notDirectory(input.path), modelWhy: searchResultText.notDirectory(input.path, true) }
   }
 }
 
-function validated(given: json.Value, use: tool.Use): string uses files, shell {
+function validated(given: json.Value, use: tool.Use): tool.Validation uses files, shell {
   try {
     validateInput(read(given), filesCwd.getCwd(use.seat))
   } catch (e: tools.Refused) {
-    return e.why
+    return e.modelWhy == null ? e.why : { today: e.why, text: e.modelWhy }
   }
   return ""
 }

@@ -13,7 +13,8 @@ type Input = {
 
 type Output = {
   mode: string, numFiles: int, filenames: string[], content: string, numLines: int, numMatches: int,
-  limited: bool, appliedLimit: int, appliedOffset: int, incomplete: string, engine: string, withheld: string, cappedFiles: string[], readElsewhere: string
+  limited: bool, appliedLimit: int, appliedOffset: int, incomplete: string, engine: string, withheld: string, cappedFiles: string[], readElsewhere: string,
+  modelWithheld?: string, modelIncomplete?: string, modelReadElsewhere?: string
 }
 
 type Page = { items: string[], start: int, limited: bool, appliedLimit: int, appliedOffset: int }
@@ -36,11 +37,11 @@ function semanticNumber(args: Map<string, json.Value>, name: string): Count fail
   } else if (value.kind == "string" && numeric(value.string)) {
     literal = value.string
   } else {
-    fail tools.Refused { why: prompts.asWhole(name) }
+    fail tools.Refused { why: searchResultText.asWhole(name), modelWhy: searchResultText.asWhole(name, true) }
   }
   const read = parseNumber(literal)
   if (read == null) {
-    fail tools.Refused { why: prompts.asWhole(name) }
+    fail tools.Refused { why: searchResultText.asWhole(name), modelWhy: searchResultText.asWhole(name, true) }
   }
   const down = Math.trunc(read)
   return { given: true, text: down == read ? `${down}` : `${read}`, whole: down }
@@ -80,35 +81,35 @@ function semanticBoolean(args: Map<string, json.Value>, name: string, otherwise:
   if (value.kind == "string" && (value.string == "true" || value.string == "false")) {
     return value.string == "true"
   }
-  fail tools.Refused { why: prompts.asBool(name) }
+  fail tools.Refused { why: searchResultText.asBool(name), modelWhy: searchResultText.asBool(name, true) }
 }
 
 function optional(args: Map<string, json.Value>, name: string): string fails tools.Refused {
   return args.has(name) ? tools.field(args, name) : ""
 }
 
-function validated(given: json.Value, use: tool.Use): string uses files, shell {
+function validated(given: json.Value, use: tool.Use): tool.Validation uses files, shell {
   try {
     grepCall.validateGrepInput(read(given), use.seat)
   } catch (e: tools.Refused) {
-    return e.why
+    return e.modelWhy == null ? e.why : { today: e.why, text: e.modelWhy }
   }
   return ""
 }
 
 function read(given: json.Value): Input fails tools.Refused {
   if (given == null || given.kind != "map") {
-    fail tools.Refused { why: prompts.FIELDS }
+    fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
   }
   const args = given.map
   for (const key of args.keys()) {
     if (!["pattern", "path", "glob", "output_mode", "-B", "-A", "-C", "context", "-n", "-i", "type", "head_limit", "offset", "multiline", "literal"].includes(key)) {
-      fail tools.Refused { why: prompts.FIELDS }
+      fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
     }
   }
   const mode = optional(args, "output_mode")
   if (mode != "" && mode != "content" && mode != "files_with_matches" && mode != "count") {
-    fail tools.Refused { why: prompts.FIELDS }
+    fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
   }
   return {
     pattern: tools.field(args, "pattern"), path: optional(args, "path"), glob: optional(args, "glob"), output_mode: mode,
@@ -162,43 +163,45 @@ function blank(mode: string): Output {
   return { mode, numFiles: 0, filenames: [], content: "", numLines: 0, numMatches: 0, limited: false, appliedLimit: 0, appliedOffset: 0, incomplete: "", engine: "", withheld: "", cappedFiles: [], readElsewhere: "" }
 }
 
-function mapGrepResultToBlock(output: Output): string {
-  const note = prompts.paginationNote(output.limited, output.appliedLimit, output.appliedOffset)
+function mapGrepResultToBlock(output: Output, model?: bool): string {
+  const note = searchResultText.paginationNote(output.limited, output.appliedLimit, output.appliedOffset, model)
   let text = ""
   if (output.mode == "content") {
     const trimmed = note.trim()
-    text = output.content != "" ? (trimmed != "" ? `${output.content}\n${trimmed}` : output.content) : prompts.NO_MATCHES_FOUND
+    text = output.content != "" ? (trimmed != "" ? `${output.content}\n${trimmed}` : output.content) : grepResultWords.NO_MATCHES_FOUND.today
     if (output.cappedFiles.length > 0) {
-      text += `\n${prompts.cappedMatches(DEFAULT_PER_FILE_MATCHES, output.cappedFiles)}`
+      text += `\n${searchResultText.cappedMatches(DEFAULT_PER_FILE_MATCHES, output.cappedFiles, model)}`
     }
   } else if (output.mode == "count") {
-    const body = output.content != "" ? output.content : prompts.NO_MATCHES_FOUND
-    const summary = prompts.countSummary(output.numMatches, output.numFiles)
-    text = `${body}\n${output.limited ? prompts.pageMore(output.appliedOffset, summary, note) : `${summary}${note}`}`
+    const body = output.content != "" ? output.content : grepResultWords.NO_MATCHES_FOUND.today
+    const summary = searchResultText.countSummary(output.numMatches, output.numFiles, model)
+    text = `${body}\n${output.limited ? searchResultText.pageMore(output.appliedOffset, summary, note, model) : `${summary}${note}`}`
   } else if (output.numFiles == 0) {
-    text = prompts.NO_FILES_FOUND
+    text = grepResultWords.NO_FILES_FOUND.today
   } else {
-    const header = output.limited ? prompts.pageMore(output.appliedOffset, prompts.filesOf(output.numFiles), note) : prompts.foundFiles(output.numFiles, note)
+    const header = output.limited ? searchResultText.pageMore(output.appliedOffset, prompts.filesOf(output.numFiles), note, model) : searchResultText.foundFiles(output.numFiles, note, model)
     text = `${header}\n${output.filenames.join("\n")}`
   }
   if (output.engine != "") {
-    text += `\n${prompts.bracketed(output.engine)}`
+    text += `\n${prompts.bracketed(searchResultText.matchedWithPcre2(output.engine, model))}`
   }
   if (output.withheld != "") {
-    text += `\n${prompts.bracketed(output.withheld)}`
+    text += `\n${prompts.bracketed(model == true ? output.modelWithheld ?? output.withheld : output.withheld)}`
   }
   if (output.readElsewhere != "") {
-    text += `\n${prompts.bracketed(output.readElsewhere)}`
+    text += `\n${prompts.bracketed(model == true ? output.modelReadElsewhere ?? output.readElsewhere : output.readElsewhere)}`
   }
   if (output.incomplete != "") {
-    text += `\n${prompts.incompleteSearch(output.incomplete)}`
+    text += `\n${searchResultText.incompleteSearch(model == true ? output.modelIncomplete ?? output.incomplete : output.incomplete, model)}`
   }
   return text
 }
 
 function grepAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
   const output = grepCall.grepCall(read(given), use)
-  return { kind: "result", id: use.id, text: tools.cut(mapGrepResultToBlock(output)), failed: false, toolUseResult: toolUseResultOf(output) }
+  const text = tools.cut(mapGrepResultToBlock(output))
+  const modelText = resultText.changed(text, tools.cut(mapGrepResultToBlock(output, true)))
+  return { kind: "result", id: use.id, text, modelText, failed: false, toolUseResult: toolUseResultOf(output) }
 }
 
 function toolUseResultOf(output: Output): json.Value {

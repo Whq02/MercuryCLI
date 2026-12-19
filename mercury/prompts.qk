@@ -236,73 +236,19 @@ const TOOL_USE_ERROR_CLOSE = "</tool_use_error>"
 
 function toolUseError(message: string): string { return `${TOOL_USE_ERROR_OPEN}${message}${TOOL_USE_ERROR_CLOSE}` }
 
-const NO_MATCHES_FOUND = "No matches found"
-
-const NO_FILES_FOUND = "No files found"
-
 function pageWord(appliedOffset: int): string { return appliedOffset > 0 ? "This page" : "First page" }
-
-function paginationNote(limited: bool, appliedLimit: int, appliedOffset: int): string { let parts: string[] = []; if (limited) { parts.push(`first ${appliedLimit} results`) }; if (appliedOffset > 0) { parts.push(`offset ${appliedOffset}`) }; if (parts.length == 0) { return "" }; return ` (showing ${parts.join(", ")} \u{2014} use offset to paginate)` }
-
-function cappedMatches(most: int, files: string[]): string { return `More than ${most} matches in ${files.join(", ")}; pass path: ${json.stringify({ kind: "string", string: files[0] })} to see that file, or head_limit: 0 for all matches.` }
-
-function countSummary(matches: int, files: int): string { return `${matches} ${plural(matches, "match", "matches")} across ${files} ${plural(files, "file", "files")}` }
-
-function pageMore(appliedOffset: int, summary: string, note: string): string { return `${pageWord(appliedOffset)}: ${summary}; more exist${note}` }
-
-function foundFiles(files: int, note: string): string { return `Found ${files} ${plural(files, "file", "files")}${note}` }
 
 function filesOf(files: int): string { return `${files} ${plural(files, "file", "files")}` }
 
 function bracketed(note: string): string { return `(${note})` }
 
-function incompleteSearch(reason: string): string { return `(INCOMPLETE SEARCH \u{2014} ${reason})` }
-
-const SEARCH_DID_NOT_FINISH = "the search did not finish"
-
-function ripgrepRejected(diagnostic: string): string { return `ripgrep rejected the search: ${diagnostic}` }
-
-function matchedWithPcre2(construct: string): string { return `matched with PCRE2: the pattern uses ${construct}` }
-
-const LOOKAROUND_REWRITE = "use \\b word boundaries instead of lookaround ((?<![A-Za-z])system(?![A-Za-z]) becomes \\bsystem\\b)"
-
-const BACKREFERENCE_REWRITE = "spell the repeated text out instead of a backreference ((foo)\\1 becomes foofoo), or search for the group alone and check the repeat in the lines it returns"
-
-function noPcre2(diagnostic: string, construct: string, rewrite: string): string { return `${diagnostic} \u{2014} this ripgrep build has no PCRE2, so ${construct} cannot run: ${rewrite}` }
-
 const FILE_NOT_FOUND_CWD_NOTE = "Note: your current working directory is"
 
 function pathDoesNotExist(path: string, cwd: string, suggestion: string): string { return `Path does not exist: ${path}. ${FILE_NOT_FOUND_CWD_NOTE} ${cwd}.${suggestion == "" ? "" : ` Did you mean ${suggestion}?`}` }
 
-function directoryDoesNotExist(path: string, cwd: string, suggestion: string): string { return `Directory does not exist: ${path}. ${FILE_NOT_FOUND_CWD_NOTE} ${cwd}.${suggestion == "" ? "" : ` Did you mean ${suggestion}?`}` }
-
-function notDirectory(path: string): string { return `Path is not a directory: ${path}` }
-
-const GLOB_TRUNCATED = "(Results are truncated to a sample spread across top-level folders, each newest first. Consider using a more specific path or pattern.)"
-
-function ignoredPathsLine(ignored: int): string { return `\u{b7} ${grouped(ignored)} ${ignored == 1 ? "path" : "paths"} under ignore rules not listed` }
-
-function documentsCovered(covered: int, candidates: int): string { return `Document search covered ${covered} of ${candidates} files; narrow path or glob to search the rest.` }
-
-const DOCUMENT_DISCOVERY_UNFINISHED = "Document discovery did not finish; narrow path or glob."
-
-function documentsSkipped(skipped: int): string { return `${skipped} document${skipped == 1 ? "" : "s"} skipped because extraction or Read permission was unavailable.` }
-
 function rankedDocumentRefusal(path: string): string { return `output_mode "ranked" ranks text files, and ${path} is a document: search its text with a pattern in another mode.` }
 
-function searchEngineFailed(code: int, said: string): string { return `the search engine failed (exit ${code}): ${said} \u{2014} this answer is INCOMPLETE` }
-
 const NO_DIAGNOSTIC = "no diagnostic"
-
-const SEARCH_INTERRUPTED = "The search was interrupted before it finished."
-
-function searchTimedOut(seconds: int): string { return `The search timed out after ${seconds} seconds. Files may have matched, but the walk did not finish \u{2014} narrow the path or the pattern and try again.` }
-
-function searchTimedOutPartial(seconds: int, kept: int): string { return `the search timed out after ${seconds} seconds \u{2014} the walk did not finish, so this answer is PARTIAL (${kept} line(s) kept); narrow the path or the pattern` }
-
-function searchInterruptedPartial(kept: int): string { return `the search was interrupted before it finished, so this answer is PARTIAL (${kept} line(s) kept)` }
-
-function searchOverflowed(megabytes: int, kept: int): string { return `the search output exceeded the ${megabytes}MB cap \u{2014} results beyond it were dropped, so this answer is PARTIAL (${kept} line(s) kept); narrow the path or the pattern` }
 
 const EMPTY_COMMAND_REFUSAL = "Nothing to run: the command is empty. Pass the command to execute."
 
@@ -383,8 +329,6 @@ function readViewHead(kind: string, source: string, results: string, state: stri
 function readViewMore(first: int, end: int, target: string): string { return `[rows ${first}-${end} \u{2014} Read(file_path: ${target}) continues from there]` }
 function mcpServersConnecting(names: string[]): string { return ` MCP servers still connecting: ${names.join(", ")} \u{2014} their tools will become available shortly; the search may be retried.` }
 function withheldCount(file: string, count: int, matches: bool): string { return `${file} (${count} ${matches ? (count == 1 ? "match" : "matches") : (count == 1 ? "line" : "lines")})` }
-function envWithheld(named: string[]): string { return `Withheld: ${named.join(", ")} \u{2014} Mercury asks before reading a .env file; search it by name (path or glob) to be asked.` }
-function readFromHost(count: int, size: string, host: string, ripgrep: bool): string { return `read ${count} ${count == 1 ? "file" : "files"}, ${size}, from ${host}${ripgrep ? "" : ": it has no ripgrep; with rg installed there the search runs on the host"}` }
 const GREP_RANKED_SENTENCE = grepWords.RANKED.text
 const ROW_NOT_CHECKPOINTED_NEW = "Not checkpointed: a rewind will not remove this row."
 function rowKeptWhole(lead: string, count: string, file: string): string { return `${lead} The row was ${count} characters: kept whole at ${file}.` }
@@ -459,10 +403,6 @@ function larger(mebibytes: int): string { return `the answer is larger than ${me
 function answered(refusal: string, said: string, retryMs: int, signIn: bool): string { return `${refusal}${said}${retryMs < 0 ? "" : ` Retry after ${retryMs} ms.`}${signIn ? " Sign in again." : ""}` }
 
 function itSaid(words: string): string { return ` It said: ${words}${words.endsWith(".") ? "" : "."}` }
-
-function asWhole(name: string): string { return `pass ${name} as a whole number` }
-
-function asBool(name: string): string { return `pass ${name} as true or false` }
 
 const BROWSER_DESCRIPTION = "Drive one isolated browser session per agent through the bundled driver. Returns page observations, action results and screenshots. Opening a new origin or first acting on a crossed-to origin asks; reads never ask. attach joins the user's own Chromium, where an origin's first read asks too. Grants belong to this agent and end with its session."
 

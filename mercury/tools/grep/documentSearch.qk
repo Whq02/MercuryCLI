@@ -1,6 +1,6 @@
 const MAX_DOCUMENTS = 20
 
-type Found = { lines: string[], paths: string[], note: string, engine: string }
+type Found = { lines: string[], paths: string[], note: string, modelNote?: string, engine: string }
 
 function documentTypeArgs(): string[] {
   let args: string[] = []
@@ -137,7 +137,7 @@ function searchDocuments(root: string, args: string[], pattern: string, director
   let engine = ""
   for (const path of candidates.slice(0, MAX_DOCUMENTS)) {
     if (crew.halted(seat)) {
-      fail tools.Refused { why: prompts.SEARCH_INTERRUPTED }
+      fail tools.Refused { why: grepResultWords.SEARCH_INTERRUPTED.today, modelWhy: grepResultWords.SEARCH_INTERRUPTED.text }
     }
     if (filesPath.controlCharacterPathRefusal(path) != null || filesystem.checkReadPermissionForTool({ name: "Read", path }, { file_path: path }, rules).behavior != "allow") {
       skipped += 1
@@ -162,15 +162,19 @@ function searchDocuments(root: string, args: string[], pattern: string, director
       lines.push(path)
     }
   }
+  return { lines, paths: candidates, note: coverage(candidates.length, listed.complete, skipped, false), modelNote: coverage(candidates.length, listed.complete, skipped, true), engine }
+}
+
+function coverage(candidates: int, complete: bool, skipped: int, model: bool): string {
   let notes: string[] = []
-  if (candidates.length > MAX_DOCUMENTS) {
-    notes.push(prompts.documentsCovered(MAX_DOCUMENTS, candidates.length))
+  if (candidates > MAX_DOCUMENTS) {
+    notes.push(searchResultText.documentsCovered(MAX_DOCUMENTS, candidates, model))
   }
-  if (!listed.complete) {
-    notes.push(prompts.DOCUMENT_DISCOVERY_UNFINISHED)
+  if (!complete) {
+    notes.push(resultText.select(grepResultWords.DOCUMENT_DISCOVERY_UNFINISHED, model))
   }
   if (skipped > 0) {
-    notes.push(prompts.documentsSkipped(skipped))
+    notes.push(searchResultText.documentsSkipped(skipped, model))
   }
-  return { lines, paths: candidates, note: notes.join(" "), engine }
+  return notes.join(" ")
 }
