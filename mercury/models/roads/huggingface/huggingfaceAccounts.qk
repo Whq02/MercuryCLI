@@ -15,7 +15,6 @@ const AUTH_FILE_NAME = ".huggingface-auth.json"
 const ACCESS = "huggingface-signin"
 const REFRESH = "huggingface-signin-refresh"
 const DEAD = "huggingface-signin-expired"
-const EXPIRED = "no-refresh-route"
 const HUGGINGFACE_SIGN_IN_LABEL = "Hugging Face sign-in"
 const HUGGINGFACE_EXPIRED_NOTE = "access token expired with no refresh route \u{2014} /logins reconnects Hugging Face"
 
@@ -112,7 +111,7 @@ function huggingfaceOauthIdentity(): HuggingfaceIdentity | null uses files, shel
 door function row(): Row uses secrets {
   try {
     const held = secrets.get(ACCESS) != null
-    return { env: (secrets.env("HF_TOKEN") ?? "").trim() != "", held, refreshable: held && secrets.get(REFRESH) != null, expired: held && secrets.get(DEAD) != null }
+    return { env: (secrets.env("HF_TOKEN") ?? "").trim() != "", held, refreshable: held && secrets.get(REFRESH) != null, expired: held && secrets.marked(DEAD) }
   } catch {
     return { env: false, held: false, refreshable: false, expired: false }
   }
@@ -146,10 +145,10 @@ door function keep(tokens: HuggingfaceStoredTokens, identity: HuggingfaceIdentit
     secrets.set(ACCESS, tokens.accessToken)
     if (tokens.refreshToken != "") {
       secrets.set(REFRESH, tokens.refreshToken)
-    } else if (secrets.get(REFRESH) != null) {
+    } else if (secrets.marked(REFRESH)) {
       secrets.remove(REFRESH)
     }
-    if (secrets.get(DEAD) != null) {
+    if (secrets.marked(DEAD)) {
       secrets.remove(DEAD)
     }
   } catch (e: secrets.Exposed) {
@@ -163,7 +162,7 @@ door function keep(tokens: HuggingfaceStoredTokens, identity: HuggingfaceIdentit
 
 door function disconnectHuggingfaceOauth() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [ACCESS, REFRESH, DEAD]) {
-    if (secrets.get(name) != null) {
+    if (secrets.marked(name)) {
       secrets.remove(name)
     }
   }
@@ -302,7 +301,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
     if (old == null) {
       const expires = file.accessTokenExpiresAtMs
       if (secrets.get(ACCESS) != null && expires != null && expires <= now) {
-        secrets.set(DEAD, EXPIRED)
+        secrets.mark(DEAD)
       }
       return "Hugging Face sign-in expired \u{2014} /logins reconnects Hugging Face"
     }
@@ -318,7 +317,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
     if (posted.status != 200 || tokens == null) {
       if (posted.status == 400 || posted.status == 401) {
         secrets.remove(REFRESH)
-        secrets.set(DEAD, EXPIRED)
+        secrets.mark(DEAD)
       }
       return `Hugging Face answered the sign-in refresh with HTTP ${posted.status}`
     }
