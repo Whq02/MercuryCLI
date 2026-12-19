@@ -102,9 +102,9 @@ function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part use
   if (name == "LspRead" && input.operation == "check") {
     return projectChecked(lspSchemas.scoped(name, input), cwd, use, startedAt)
   }
-  const provisioned = provisionPython(name, input)
-  if (provisioned != "") {
-    return tool.failed(use, provisioned)
+  const fault = provisioned(name, input, cwd)
+  if (fault != "") {
+    return tool.failed(use, fault)
   }
   const letter: lspCall.Letter = { tool: name, input: given, seat: use.seat, cwd, id: use.id }
   const owner = use.seat == "" ? "main" : use.seat
@@ -141,13 +141,39 @@ function touchesPython(input: lspSchemas.Input): bool {
   return false
 }
 
-function provisionPython(name: string, input: lspSchemas.Input): string uses files, shell, network, clock {
-  if (!touchesPython(input)) {
-    return ""
+function needed(name: string, input: lspSchemas.Input, cwd: string): string[] uses files, shell {
+  let packs: string[] = []
+  const style = filesPath.style()
+  for (const path of [input.filePath ?? "", ...(input.paths ?? [])]) {
+    const extension = paths.extname(style, path).toLowerCase()
+    if (extension == "") {
+      continue
+    }
+    for (const row of lspConfig.getAllLspServers(cwd)) {
+      if (row.config.extensionToLanguage.has(extension)) {
+        for (const pack of row.config.packs) {
+          if (!packs.includes(pack)) {
+            packs.push(pack)
+          }
+        }
+        break
+      }
+    }
   }
-  if (name == "LspCodeAction" && input.refactor != null) {
-    optionalAdapters.ensureCarried("rope") catch (e: optionalAdapters.AdapterInstall) {
-      return e.message
+  if (name == "LspCodeAction" && input.refactor != null && touchesPython(input)) {
+    packs.push("rope")
+  }
+  return packs
+}
+
+function provisioned(name: string, input: lspSchemas.Input, cwd: string): string uses files, shell, network, clock, screen {
+  for (const pack of needed(name, input, cwd)) {
+    const line = optionalAdapters.fetchLine(pack)
+    if (line != null) {
+      chat.say(line)
+    }
+    optionalAdapters.ensureCarried(pack) catch (e: optionalAdapters.AdapterInstall) {
+      return prompts.lspPackNotFetched(pack, e.message)
     }
   }
   return ""

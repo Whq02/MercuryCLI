@@ -6,6 +6,8 @@ const INSTALL_OPTIONS: commandLine.Option[] = [
   { flags: "--uninstall", words: "Remove the shims" },
   { flags: "--force", words: "Overwrite unexpected files" },
   { flags: "--json", words: "JSON output" },
+  { flags: "--packs <from>", words: "Lay out the carried packs from a release folder or URL, and nothing else", hidden: true },
+  { flags: "--collect-packs <folder>", words: "Write every carried pack's archives, for every system, into a release folder, and nothing else", hidden: true },
 ]
 
 function installPage(): commandLine.Page {
@@ -138,7 +140,31 @@ function uninstall(roots: installLayout.LayoutRoots): int uses files, shell, scr
   return 0
 }
 
-function installAction(rest: string[]): int uses files, shell, clock, random, screen {
+function packsAction(from: string): int uses files, shell, network, clock, screen {
+  let failed = false
+  for (const row of optionalAdapters.layOut(from)) {
+    screen.print(prompts.packLaid(row.title, row.version, row.state, row.note))
+    failed = failed || row.state == "failed"
+  }
+  return failed ? 1 : 0
+}
+
+function collectAction(folder: string): int uses files, shell, network, screen {
+  const written = optionalAdapters.collect(folder) catch (e: optionalAdapters.AdapterInstall) {
+    screen.error(e.message)
+    return 1
+  }
+  screen.print(prompts.packsCollected(written, folder))
+  return 0
+}
+
+function besidePacks(): string | null uses files, shell {
+  const style = filesPath.style()
+  const folder = paths.join(style, paths.dirname(style, shell.program()), "packs")
+  return folders.exists(folder) ? folder : null
+}
+
+function installAction(rest: string[]): int uses files, shell, network, clock, random, screen {
   const parsed = commandLine.parse(INSTALL_OPTIONS, [], rest)
   if (parsed.fault != "") {
     screen.error(parsed.fault)
@@ -151,6 +177,14 @@ function installAction(rest: string[]): int uses files, shell, clock, random, sc
   if (parsed.unknown.length > 0) {
     screen.error(commandLine.unknownOption(parsed.unknown[0], INSTALL_OPTIONS))
     return 2
+  }
+  const packs = commandLine.text(parsed.given, "packs")
+  if (packs != null) {
+    return packsAction(packs)
+  }
+  const collected = commandLine.text(parsed.given, "collectPacks")
+  if (collected != null) {
+    return collectAction(collected)
   }
   const dryRun = commandLine.on(parsed.given, "dryRun")
   const removing = commandLine.on(parsed.given, "uninstall")
@@ -203,5 +237,6 @@ function installAction(rest: string[]): int uses files, shell, clock, random, sc
   lines.push("your settings and sessions live in your Mercury home; this install changed neither")
   lines.push(`next: \`${product.binaryName()} update\` keeps this install current (no GitHub sign-in needed)`)
   screen.print(lines.join("\n"))
-  return 0
+  const packs = besidePacks()
+  return packs == null ? 0 : packsAction(packs)
 }

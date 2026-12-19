@@ -56,6 +56,8 @@ function script(sums: string): string {
     "  $env:Path = \"$dir;$env:Path\"",
     "}",
     "\"quicksilver is installed: $exe ($want)\"",
+    "& $exe install --packs \"$Base/packs\"",
+    "if ($LASTEXITCODE -ne 0) { \"the language packs were not laid out; quicksilver fetches each at its first use\" }",
     "$seen = (Get-Command quicksilver -ErrorAction SilentlyContinue).Source",
     "if ($seen -ne $exe) {",
     "  \"in this session the name quicksilver still runs $seen\"",

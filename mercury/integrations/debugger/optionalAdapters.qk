@@ -26,6 +26,10 @@ type VendorManifest = { version: string, sha256: string, treeDigest: string, fil
 
 type Pack = { entry: string, root: string, version: string }
 
+type Source = { kind: "origin" | "folder" | "url", at: string }
+
+type Laid = { key: string, title: string, version: string, state: "laid out" | "already there" | "failed", note: string }
+
 type ZipEntry = { path: string, mode: int, size: int, directory: bool, compressed: string, method: int }
 
 failure AdapterInstall { message: string }
@@ -425,10 +429,11 @@ function installedOptionalRoot(key: string): string | null uses files, shell {
 }
 
 function releaseHost(url: string): string {
-  if (!url.startsWith("https://")) {
+  const scheme = url.startsWith("https://") ? 8 : url.startsWith("http://") ? 7 : 0
+  if (scheme == 0) {
     return ""
   }
-  const rest = url.slice(8)
+  const rest = url.slice(scheme)
   const slash = rest.indexOf("/")
   return slash < 0 ? rest : rest.slice(0, slash)
 }
@@ -442,8 +447,34 @@ function headerValue(headers: Map<string, string>, name: string): string {
   return ""
 }
 
-function downloadPinned(asset: Asset, hosts: string[], destination: string): string uses files, shell, network fails AdapterInstall {
-  let url = asset.url
+function verified(asset: Asset, body: string, destination: string): string uses files fails AdapterInstall {
+  if (body.length != asset.bytes || folders.exists(destination)) {
+    fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
+  }
+  files.write(destination, body)
+  files.chmod(destination, 0o600)
+  if (files.digest(destination) != asset.sha256 || (asset.sha512 != "" && hash.sha512Hex(body) != asset.sha512)) {
+    fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
+  }
+  return body
+}
+
+function archived(asset: Asset, hosts: string[], destination: string, source: Source): string uses files, shell, network fails AdapterInstall {
+  if (source.kind == "folder") {
+    const body = files.read(paths.join(filesPath.style(), source.at, asset.archive)) catch {
+      fail AdapterInstall { message: prompts.adapterNoArchive(asset.archive, source.at) }
+    }
+    return verified(asset, body, destination)
+  }
+  if (source.kind == "url") {
+    const url = `${source.at.endsWith("/") ? source.at.slice(0, source.at.length - 1) : source.at}/${asset.archive}`
+    return downloadPinned(asset, url, [releaseHost(url)], destination)
+  }
+  return downloadPinned(asset, asset.url, hosts, destination)
+}
+
+function downloadPinned(asset: Asset, from: string, hosts: string[], destination: string): string uses files, shell, network fails AdapterInstall {
+  let url = from
   for (let hop = 0; hop <= MOST_REDIRECTS; hop += 1) {
     const got = catch network.request({ method: "GET", url, headers: { "user-agent": requestHeaders.getMercuryUserAgent() }, timeoutMs: DOWNLOAD_TIMEOUT_MS })
     if (!got.ok) {
@@ -468,15 +499,7 @@ function downloadPinned(asset: Asset, hosts: string[], destination: string): str
     if (body.length > asset.bytes) {
       fail AdapterInstall { message: prompts.adapterDownloadTooBig(asset.archive) }
     }
-    if (body.length != asset.bytes || folders.exists(destination)) {
-      fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
-    }
-    files.write(destination, body)
-    files.chmod(destination, 0o600)
-    if (files.digest(destination) != asset.sha256 || (asset.sha512 != "" && hash.sha512Hex(body) != asset.sha512)) {
-      fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
-    }
-    return body
+    return verified(asset, body, destination)
   }
   fail AdapterInstall { message: prompts.ADAPTER_FETCH_FAILED }
 }
@@ -519,7 +542,26 @@ function installOptionalAdapter(plan: OptionalAdapterPlan, authorize: (plan: Opt
   if (!authorize(plan)) {
     return null
   }
-  return fetchInstall(plan, stageName(paths.dirname(filesPath.style(), plan.destination)))
+  return fetchInstall(plan, stageName(paths.dirname(filesPath.style(), plan.destination)), { kind: "origin", at: "" })
+}
+
+function beside(plan: OptionalAdapterPlan): Source uses files, shell {
+  const style = filesPath.style()
+  const folder = paths.join(style, paths.dirname(style, shell.program()), "packs")
+  for (const asset of plan.assets) {
+    if (!isFile(paths.join(style, folder, asset.archive))) {
+      return { kind: "origin", at: "" }
+    }
+  }
+  return { kind: "folder", at: folder }
+}
+
+function fetchLine(key: string): string | null uses files, shell {
+  const plan = CARRIED.includes(key) ? optionalAdapterPlan(key) : null
+  if (plan == null || installedOptionalAdapter(key) != null || beside(plan).kind != "origin") {
+    return null
+  }
+  return prompts.packFetching(plan.title, plan.version, plan.bytes)
 }
 
 function ensureCarried(key: string): string uses files, shell, network, clock fails AdapterInstall {
@@ -527,6 +569,57 @@ function ensureCarried(key: string): string uses files, shell, network, clock fa
   if (plan == null || !CARRIED.includes(key)) {
     fail AdapterInstall { message: prompts.adapterNoPack(key, hostPlatform()) }
   }
+  return ensureFrom(plan, beside(plan))
+}
+
+function layOut(from: string): Laid[] uses files, shell, network, clock {
+  const source: Source = from.startsWith("https://") || from.startsWith("http://") ? { kind: "url", at: from } : { kind: "folder", at: from }
+  let out: Laid[] = []
+  for (const key of CARRIED) {
+    const plan = optionalAdapterPlan(key)
+    if (plan == null) {
+      continue
+    }
+    if (installedOptionalAdapter(key) != null) {
+      out.push({ key, title: plan.title, version: plan.version, state: "already there", note: plan.destination })
+      continue
+    }
+    try {
+      ensureFrom(plan, source)
+      out.push({ key, title: plan.title, version: plan.version, state: "laid out", note: plan.destination })
+    } catch (e: AdapterInstall) {
+      out.push({ key, title: plan.title, version: plan.version, state: "failed", note: e.message })
+    }
+  }
+  return out
+}
+
+function collect(folder: string): int uses files, shell, network fails AdapterInstall {
+  const style = filesPath.style()
+  folders.make(folder) catch {}
+  let written = 0
+  for (const pin of PINS) {
+    if (!CARRIED.includes(pin.key)) {
+      continue
+    }
+    for (const asset of pin.assets) {
+      const path = paths.join(style, folder, asset.archive)
+      const held = files.digest(path) catch {
+        ""
+      }
+      if (held == asset.sha256) {
+        continue
+      }
+      files.remove(path) catch {}
+      downloadPinned(asset, asset.url, pin.hosts, path)
+      written += 1
+    }
+  }
+  return written
+}
+
+function ensureFrom(plan: OptionalAdapterPlan, source: Source): string uses files, shell, network, clock fails AdapterInstall {
+  const key = plan.key
   const style = filesPath.style()
   const parent = paths.dirname(style, plan.destination)
   const lockPath = paths.join(style, parent, ".install-lock")
@@ -548,10 +641,10 @@ function ensureCarried(key: string): string uses files, shell, network, clock fa
   if (settled != null) {
     return settled
   }
-  return fetchInstall(plan, paths.join(style, parent, `.stage-${hash.sha256Hex(`${clock.now()} ${plan.sha256}`).slice(0, 12)}`))
+  return fetchInstall(plan, paths.join(style, parent, `.stage-${hash.sha256Hex(`${clock.now()} ${plan.sha256}`).slice(0, 12)}`), source)
 }
 
-function fetchInstall(plan: OptionalAdapterPlan, stage: string): string uses files, shell, network fails AdapterInstall {
+function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source): string uses files, shell, network fails AdapterInstall {
   const style = filesPath.style()
   const parent = paths.dirname(style, plan.destination)
   realDirectory(paths.dirname(style, parent))
@@ -571,7 +664,7 @@ function fetchInstall(plan: OptionalAdapterPlan, stage: string): string uses fil
     files.mkdir(unpack)
     for (const asset of plan.assets) {
       const archive = paths.join(style, stage, asset.archive)
-      const bytes = downloadPinned(asset, plan.hosts, archive)
+      const bytes = archived(asset, plan.hosts, archive, source)
       if (asset.unpack == "tgz") {
         extractTarGz(bytes, unpack, asset)
       } else if (asset.unpack == "keep") {
