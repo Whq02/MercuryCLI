@@ -129,6 +129,7 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
   crewIdentity.bootCrewIdentity(claimed.sid, filesCwd.getCwd(""))
   systemPromptSections.clearSystemPromptSections()
   if (claimed.resume) {
+    resumeSnapshot.prime(claimed.record)
     const resumed = transcriptReader.past(claimed.record)
     if (resumed.history.length == 0) {
       endAsColdRunnerWould(`No conversation found for session id ${claimed.sid}`)
