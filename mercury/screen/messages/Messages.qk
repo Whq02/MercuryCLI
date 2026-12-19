@@ -108,13 +108,13 @@ function keyOf(list: Row[], index: int): string {
   const row = list[index]
   switch (row.kind) {
     case "call":
-      return row.call.kind == "call" ? `tool:${row.call.id}` : ""
+      return row.call.kind == "call" ? `tool:${dialog.idOf(row.call)}` : ""
     case "group": {
       const first = row.group.members[0].call
       return first.kind == "call" ? `group:${first.id}` : ""
     }
     case "crewgroup":
-      return `crewgroup:${row.members[0].call.id}`
+      return `crewgroup:${dialog.idOf(row.members[0].call)}`
     case "thinking":
       return row.seq < 0 ? "" : `thinking:${row.seq}`
     case "prompt", "reply":
@@ -386,10 +386,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           calls.set(part.id, part)
           turnReceipt.countToolUse(tally, part.id, part.name)
           const result = results.get(part.id)
-          if (grouped.length == 0 || !grouped.some(member => member.call.id == part.id)) {
+          if (grouped.length == 0 || !grouped.some(member => dialog.idOf(member.call) == part.id)) {
             w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), withheld: false })
             w.work = w.rows.length - 1
-          } else if (grouped[0].call.id == part.id) {
+          } else if (dialog.idOf(grouped[0].call) == part.id) {
             w.rows.push({ kind: "crewgroup", at: turn.at, members: grouped, withheld: false })
             w.work = w.rows.length - 1
           }
@@ -452,10 +452,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       if (result != null) {
         turnReceipt.countResult(tally, called, result)
       }
-      const grouped: CrewCall[] = verbose ? [] : groupedCrewCalls(liveCalls.filter(call => live.blocks.some(other => other.kind == "call" && other.id == call.id && other.round == block.round)), results)
-      if (grouped.length == 0 || !grouped.some(member => member.call.id == block.id)) {
+      const grouped: CrewCall[] = verbose ? [] : groupedCrewCalls(liveCalls.filter(call => live.blocks.some(other => other.kind == "call" && other.id == dialog.idOf(call) && other.round == block.round)), results)
+      if (grouped.length == 0 || !grouped.some(member => dialog.idOf(member.call) == block.id)) {
         w.rows.push({ kind: "call", at: liveAt, call: called, result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
-      } else if (grouped[0].call.id == block.id) {
+      } else if (dialog.idOf(grouped[0].call) == block.id) {
         w.rows.push({ kind: "crewgroup", at: liveAt, members: grouped, withheld: false })
       }
       if (board != null && block.name == "Crewmate" && (result == null ? live.running.includes(block.id) : result.kind == "result" && !result.failed)) {
@@ -509,7 +509,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
 }
 
 function crewmateNamed(call: dialog.Part): bool {
-  const given = toolViewsRegistry.parsed(call.text)
+  const given = toolViewsRegistry.parsed(dialog.textOf(call))
   return toolViewsRegistry.field(given, "name") != "" || toolViewsRegistry.field(given, "description") != ""
 }
 
@@ -618,10 +618,10 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
 function groupedCrewCalls(calls: dialog.Part[], results: Map<string, dialog.Part>): CrewCall[] {
   let members: CrewCall[] = []
   for (const call of calls) {
-    if (call.name != "Crewmate") {
+    if (dialog.nameOf(call) != "Crewmate") {
       continue
     }
-    const result = results.get(call.id)
+    const result = results.get(dialog.idOf(call))
     if (result != null && result.kind == "result" && !result.failed && wirecore.text(result.toolUseResult ?? null, "agentId") != "") {
       members.push({ call, result })
     }
@@ -915,8 +915,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     }
     case "call": {
       const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
-      const asked = row.result == null && state.composer.asks.some(ask => ask.id == row.call.id)
-      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running && !asked, queued: asked, startedAt: row.started, now, sessionModel: state.model, crewmate: row.call.name == "Crewmate" && row.running ? crewmateOfCall(state, row.call.id) : null }, plate, expanded, width)
+      const asked = row.result == null && state.composer.asks.some(ask => ask.id == dialog.idOf(row.call))
+      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running && !asked, queued: asked, startedAt: row.started, now, sessionModel: state.model, crewmate: dialog.nameOf(row.call) == "Crewmate" && row.running ? crewmateOfCall(state, dialog.idOf(row.call)) : null }, plate, expanded, width)
       skip = wrap.width(plate) + 2
       const result = row.result
       if (result != null) {
@@ -927,7 +927,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     }
     case "crewgroup": {
       const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
-      body = GroupedToolUseContent.GroupedToolUseContent(tok, theme, row.members.map(member => ({ call: member.call, result: member.result, facts: crewmateOfCall(state, member.call.id), enlisted: state.crewmatePlate == null && crewmateNamed(member.call) })), plate, now, width)
+      body = GroupedToolUseContent.GroupedToolUseContent(tok, theme, row.members.map(member => ({ call: member.call, result: member.result, facts: crewmateOfCall(state, dialog.idOf(member.call)), enlisted: state.crewmatePlate == null && crewmateNamed(member.call) })), plate, now, width)
     }
     case "group": {
       const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)

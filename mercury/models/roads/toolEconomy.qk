@@ -187,7 +187,7 @@ function firstConversationRow(messages: dialog.Turn[]): string {
       }
       let said: string[] = []
       for (const part of message.parts) {
-        said.push(part.kind == "image" ? part.data : part.text)
+        said.push(part.kind == "image" ? part.data : dialog.textOf(part))
       }
       const digest = shash256.digest(said.join("\0").bytes())
       let hex = ""

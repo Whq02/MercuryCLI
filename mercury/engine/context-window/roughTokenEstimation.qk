@@ -25,7 +25,7 @@ function estimateContentTokens(text: string): int {
 function partQuarterTokens(part: dialog.Part): int {
   switch (part.kind) {
     case "text", "thinking", "result":
-      return textQuarterTokens(part.text)
+      return textQuarterTokens(dialog.textOf(part))
     case "call":
       return textQuarterTokens(part.name) + textQuarterTokens(part.text)
     case "server":

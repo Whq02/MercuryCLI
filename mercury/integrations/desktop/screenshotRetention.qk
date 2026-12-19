@@ -37,7 +37,7 @@ function isScreenshotResult(part: dialog.Part, paired: string[]): bool {
 }
 
 function screenshotPathOf(part: dialog.Part): string {
-  const registered = desktopSession.screenshotPathForToolUse(part.id)
+  const registered = desktopSession.screenshotPathForToolUse(dialog.idOf(part))
   if (registered != null) {
     return registered
   }
@@ -276,7 +276,7 @@ function retireOlderScreenshots(turns: dialog.Turn[], owner: string | null, maxR
     }
     for (const part of turns[index].parts) {
       if (isScreenshotResult(part, UNPAIRED)) {
-        live.push({ index, toolUseId: part.id, bytes: imageBytes(part) })
+        live.push({ index, toolUseId: dialog.idOf(part), bytes: imageBytes(part) })
       }
     }
   }
@@ -333,12 +333,12 @@ function retireOlderScreenshots(turns: dialog.Turn[], owner: string | null, maxR
     }
     let parts: dialog.Part[] = []
     for (const part of turn.parts) {
-      if (!isScreenshotResult(part, UNPAIRED) || !retiring.includes(part.id)) {
+      if (!isScreenshotResult(part, UNPAIRED) || !retiring.includes(dialog.idOf(part))) {
         parts.push(part)
         continue
       }
-      edits.push({ index, key: `retired:${part.id}` })
-      parts.push(withImagesReplaced(part, earlierScreenshotText(desktopSession.screenshotPathForToolUse(part.id) ?? "")))
+      edits.push({ index, key: `retired:${dialog.idOf(part)}` })
+      parts.push(withImagesReplaced(part, earlierScreenshotText(desktopSession.screenshotPathForToolUse(dialog.idOf(part)) ?? "")))
     }
     projected.push({ ...turn, parts })
   }

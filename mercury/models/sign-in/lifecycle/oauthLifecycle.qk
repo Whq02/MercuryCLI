@@ -2,6 +2,7 @@ const ACCESS = "claude-subscription"
 const REFRESH = "claude-subscription-refresh"
 const PREFERS_KEY = "anthropic-prefers-key"
 const PLAN = "claude-subscription-plan"
+const PLAN_KEY = "oauthSubscriptionType"
 const SCOPES = "claude-subscription-scopes"
 const PREFERRED = "api-key-preferred"
 const REFRESH_SETTLE_MS = 30000
@@ -73,12 +74,20 @@ door function signInExpired(now: int): bool uses secrets {
   }
 }
 
-door function subscriptionType(): string | null uses secrets {
-  try {
-    return subscribed() ? secrets.get(PLAN) : null
-  } catch {
+function storedPlan(): string | null uses files, shell {
+  const raw = globalConfig.getGlobalConfigRaw() catch {
     return null
   }
+  const plan = raw.get(PLAN_KEY)
+  return plan != null && plan.kind == "string" && plan.string != "" ? plan.string : null
+}
+
+function keepPlan(plan: string) uses files, shell, clock {
+  globalConfig.saveGlobalConfig(PLAN_KEY, plan == "" ? null : { kind: "string", string: plan }) catch { }
+}
+
+function subscriptionType(): string | null uses files, shell, secrets {
+  return subscribed() ? storedPlan() : null
 }
 
 door function preferKey(on: bool) uses secrets fails secrets.Exposed | secrets.Denied {
@@ -89,7 +98,7 @@ door function preferKey(on: bool) uses secrets fails secrets.Exposed | secrets.D
   }
 }
 
-door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): bool uses secrets fails secrets.Exposed | secrets.Denied {
+door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): bool uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
   if (!oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes) || tokens.refreshToken == "") {
     return false
   }
@@ -97,9 +106,7 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
   secrets.set(REFRESH, tokens.refreshToken)
   secrets.set(SCOPES, tokens.scopes.join(" "))
   if (tokens.subscriptionType != "") {
-    secrets.set(PLAN, tokens.subscriptionType)
-  } else if (secrets.get(PLAN) != null) {
-    secrets.remove(PLAN)
+    keepPlan(tokens.subscriptionType)
   }
   expiresAt = tokens.expiresAt
   refreshedAt = 0
@@ -107,12 +114,14 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
   return true
 }
 
-door function forget() uses secrets fails secrets.Exposed | secrets.Denied {
-  for (const name of [ACCESS, REFRESH, PREFERS_KEY, PLAN, SCOPES]) {
+door function forget() uses files, shell, clock, secrets fails secrets.Exposed | secrets.Denied {
+  for (const name of [ACCESS, REFRESH, PREFERS_KEY, SCOPES]) {
     if (secrets.get(name) != null) {
       secrets.remove(name)
     }
   }
+  secrets.remove(PLAN)
+  keepPlan("")
   expiresAt = 0
   refreshedAt = 0
   account = ""
@@ -160,7 +169,7 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
     if (token == null) {
       return "No Claude subscription refresh token is saved."
     }
-    const refreshed = oauthRefresh.refreshOAuthToken(token, [], secrets.get(PLAN))
+    const refreshed = oauthRefresh.refreshOAuthToken(token, [], storedPlan())
     const data = refreshed.exchanged
     if (data == null) {
       if (refreshed.invalidGrant) {
@@ -170,7 +179,7 @@ door function refresh(now: int): string uses files, shell, clock, network, secre
     }
     const plan = refreshed.profile?.subscriptionType ?? ""
     if (plan != "") {
-      secrets.set(PLAN, plan)
+      keepPlan(plan)
     }
     secrets.set(ACCESS, data.access_token)
     const rotated = data.refresh_token

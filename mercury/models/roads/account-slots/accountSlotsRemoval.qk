@@ -48,7 +48,7 @@ door function heldLogin(): bool uses secrets {
   }
 }
 
-door function forgetClaudeLogin(): string | null uses secrets {
+door function forgetClaudeLogin(): string | null uses files, shell, clock, secrets {
   try {
     oauthLifecycle.forget()
     return null

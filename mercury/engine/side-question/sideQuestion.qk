@@ -20,7 +20,7 @@ function textOf(reply: dialog.Reply): string {
 }
 
 function ask(target: route.Target, request: dialog.Request, refusal: string, maxTurns: int, rules: string): Answered uses files, shell, screen, network, clock, random, secrets {
-  return askWith(target, request, refusal, maxTurns, rules, [], part => dialog.result(part.id, refusal, true))
+  return askWith(target, request, refusal, maxTurns, rules, [], part => dialog.result(dialog.idOf(part), refusal, true))
 }
 
 function askWith(target: route.Target, request: dialog.Request, refusal: string, maxTurns: int, rules: string, allowed: string[], run: Runner): Answered uses files, shell, screen, network, clock, random, secrets {

@@ -142,7 +142,7 @@ function CrewmateRows(theme: themeTheme.Theme, launched: GroupedMember[], now: i
   let rows: string[] = []
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i]
-    const input = toolViewsRegistry.parsed(entry.call.text)
+    const input = toolViewsRegistry.parsed(dialog.textOf(entry.call))
     const output: json.Value = entry.result.kind == "result" ? entry.result.toolUseResult ?? null : null
     const facts = entry.facts
     const receiptTokens = wirecore.number(output, "totalTokens")
@@ -158,7 +158,7 @@ function renderGroupedCrewmateToolUse(theme: themeTheme.Theme, members: GroupedM
   let allBackground = members.length > 0
   let names: string[] = []
   for (const member of members) {
-    const input = toolViewsRegistry.parsed(member.call.text)
+    const input = toolViewsRegistry.parsed(dialog.textOf(member.call))
     const output: json.Value = member.result.kind == "result" ? member.result.toolUseResult ?? null : null
     const background = wirecore.at(input, "run_in_background")
     if (!((background != null && background.kind == "bool" && background.bool) || wirecore.text(output, "status") == "async_launched")) {

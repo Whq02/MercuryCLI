@@ -25,7 +25,7 @@ function seatTurn(name: string, prompt: string): int uses files, shell, screen, 
 function lastAnswer(history: dialog.Turn[]): string {
   for (let i = history.length - 1; i >= 0; i -= 1) {
     if (history[i].role == "assistant") {
-      return history[i].parts.filter(part => part.kind == "text").map(part => part.text).join("\n")
+      return history[i].parts.filter(part => part.kind == "text").map(part => dialog.textOf(part)).join("\n")
     }
   }
   return ""
@@ -293,7 +293,7 @@ function partialResultOf(history: dialog.Turn[]): string {
     if (history[i].role != "assistant") {
       continue
     }
-    const said = history[i].parts.filter(part => part.kind == "text").map(part => part.text).join("\n")
+    const said = history[i].parts.filter(part => part.kind == "text").map(part => dialog.textOf(part)).join("\n")
     if (said.trim() != "" && !apiErrorPrefix.startsWithApiErrorPrefix(said)) {
       return said
     }

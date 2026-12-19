@@ -96,7 +96,7 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
   let bashDenied = 0
   let bashInterrupted = 0
   for (const member of group.members) {
-    if (member.call.kind == "call" && member.call.name == "Bash" && collapsedReadSearchViews.isDenied(member)) {
+    if (member.call.kind == "call" && dialog.nameOf(member.call) == "Bash" && collapsedReadSearchViews.isDenied(member)) {
       bashDenied += 1
       if (rejectionText.isUserInterruptResultText(collapsedReadSearchViews.memberResultText(member))) {
         bashInterrupted += 1
@@ -115,7 +115,7 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
     let parts: string[] = [`${totalOps} ${totalOps == 1 ? "operation" : "operations"}`]
     let slowest = 0
     for (const member of group.members) {
-      if (member.running && member.started > 0 && member.call.kind == "call" && member.call.name == "Bash") {
+      if (member.running && member.started > 0 && member.call.kind == "call" && dialog.nameOf(member.call) == "Bash") {
         slowest = max(slowest, now - member.started)
       }
     }
@@ -133,6 +133,6 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
       hint = `"${group.searchArgs[group.searchArgs.length - 1]}"`
     }
   }
-  const key = group.members.length > 0 ? group.members[0].call.id : ""
+  const key = group.members.length > 0 ? dialog.idOf(group.members[0].call) : ""
   return collapsedReadSearchViews.collapsedGroupView(tok, group, plate, active, active ? sentence : color.paint(sentence, theme.subtle), tail, key == "" ? hint : useMinDisplayTime.useMinDisplayTime(key, hint, HINT_MIN_DISPLAY_MS, now), width)
 }

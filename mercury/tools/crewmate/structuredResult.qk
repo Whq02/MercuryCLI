@@ -267,9 +267,9 @@ function reportStands(history: dialog.Turn[]): bool {
 
 function yielded(parts: dialog.Part[], results: dialog.Part[]): bool {
   const calls = parts.filter(part => part.kind == "call")
-  if (calls.length != 1 || calls[0].kind != "call" || calls[0].name != TOOL) {
+  if (calls.length != 1 || calls[0].kind != "call" || dialog.nameOf(calls[0]) != TOOL) {
     return false
   }
-  const id = calls[0].id
+  const id = dialog.idOf(calls[0])
   return results.some(result => result.kind == "result" && result.id == id && !result.failed)
 }

@@ -51,7 +51,7 @@ function overflowExhaustedWords(gap: int | null): string {
 }
 
 function isFoldCapsule(turn: dialog.Turn): bool {
-  return turn.role == "user" && turn.parts.length > 0 && turn.parts[0].kind == "text" && turn.parts[0].text.startsWith(prompts.TURNOVER_INTRO)
+  return turn.role == "user" && turn.parts.length > 0 && turn.parts[0].kind == "text" && dialog.textOf(turn.parts[0]).startsWith(prompts.TURNOVER_INTRO)
 }
 
 function partCapsule(summary: string): dialog.Turn {
