@@ -51,7 +51,7 @@ function withLocalModelsInUse(logins: json.Value[], runs: Runs[]): json.Value[] 
   return logins.map(login => wirecore.text(login, "id") == LOCAL_ENGINES ? { kind: "map", map: local } : login)
 }
 
-function bySignIn(family: string, providers: modelRegistry.ProviderRow[]): bool uses secrets {
+function bySignIn(family: string, providers: modelRegistry.ProviderRow[]): bool uses secrets, files, shell {
   if (family == "anthropic") {
     return oauthLifecycle.subscribed()
   }

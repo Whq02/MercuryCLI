@@ -171,7 +171,7 @@ function keep(id: string, typed: string): int uses screen, clock, secrets, files
   return store(id, line)
 }
 
-door function stored(id: string, key: string): string uses secrets {
+door function stored(id: string, key: string): string uses secrets, files, shell, clock {
   try {
     secrets.set(id, key)
     if (id == "anthropic") {
@@ -195,7 +195,7 @@ function store(id: string, key: string): int uses screen, clock, secrets, files,
   return trouble == "" ? 0 : 1
 }
 
-function keepKey(id: string, typed: string): string uses secrets {
+function keepKey(id: string, typed: string): string uses secrets, files, shell, clock {
   const key = typed.trim()
   const line = wire(id, key)
   const refused = unfit(key, line)
@@ -384,7 +384,7 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, clock
   return { note: kind == "api-key" ? `Removed the saved ${modelaccess.loginName(id)} key.` : `Signed out of the ${id == "anthropic" ? "Claude" : "ChatGPT"} subscription.`, mutated: true }
 }
 
-door function source(id: string): string uses secrets fails secrets.Exposed | secrets.Denied {
+door function source(id: string): string uses secrets, files, shell fails secrets.Exposed | secrets.Denied {
   const variable = modelaccess.variable(id)
   const stated = variable != null && secrets.env(variable) != null ? variable : ""
   const saved = secrets.get(id) != null
@@ -405,7 +405,7 @@ door function source(id: string): string uses secrets fails secrets.Exposed | se
   return found
 }
 
-door function list(): int uses screen, secrets {
+door function list(): int uses screen, secrets, files, shell {
   let shown = 0
   try {
     for (const row of route.logins()) {

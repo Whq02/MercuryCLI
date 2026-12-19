@@ -14,7 +14,7 @@ door function environmentKey(): string | null uses secrets {
   }
 }
 
-door function signInExpired(now: int | null): bool uses secrets {
+door function signInExpired(now: int | null): bool uses secrets, files, shell {
   return now != null && oauthLifecycle.signInExpired(now)
 }
 

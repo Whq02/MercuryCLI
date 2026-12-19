@@ -44,7 +44,7 @@ function keyCredential(key: string | null): Credential | null {
   return key == null ? null : { identity: credentialIdentity.credentialFingerprint(key), key, noun: "key" }
 }
 
-function currentCredential(family: string): Credential | null uses secrets {
+function currentCredential(family: string): Credential | null uses secrets, files, shell {
   if (family == "anthropic" || family == "openai") {
     const signedIn = family == "anthropic" ? oauthLifecycle.subscribed() : openaiAccounts.subscribed()
     if (signedIn) {

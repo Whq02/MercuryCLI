@@ -145,7 +145,7 @@ function daemonControlDoor(): healthReport.CheckResult uses files {
   return { status: read.status, evidence: read.words, link: "/daemon" }
 }
 
-function usageMetering(): healthReport.CheckResult uses shell, clock, secrets {
+function usageMetering(): healthReport.CheckResult uses shell, clock, secrets, files {
   const snap = cacheClock.cacheClockSnapshot()
   if (!snap.engaged && snap.reason == cacheClock.NO_REQUEST_YET) {
     const gate = requestParams.promptCache1hEligibility()
