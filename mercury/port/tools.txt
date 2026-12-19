@@ -302,8 +302,8 @@ src/tools/web-search/searchOutput.ts -> mercury/tools/web-search/searchOutput.qk
 src/tools/web-search/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/web-search/ProviderSearchTool.ts -> mercury/tools/web-search/ProviderSearchTool.qk
 src/tools/web-search/providerSearchCall.ts -> mercury/tools/web-search/providerSearchCall.qk
-src/tools/read/readRichFormats.ts -> mercury/tools/read/readRichFormats.qk (a SQLite database's overview, a table and one row are read by the reader in mercury/platform/files/sqliteFile.qk; a view's rows, a virtual table's rows and a generated column's value wait for a SQL engine written in Quicksilver)
-src/tools/read/officeText.ts -> mercury/tools/read/officeText.qk
+src/tools/read/readRichFormats.ts -> mercury/tools/read/readRichFormats.qk, officeText.mjs and sqliteRead.mjs
+src/tools/read/officeText.ts -> mercury/tools/read/officeText.mjs (the document reader), officeText.qk (XML for Document)
 src/tools/kit/documentText.ts -> mercury/tools/kit/documentText.qk
 src/tools/inspect/InspectTool.ts -> mercury/tools/inspect/InspectTool.qk
 src/tools/inspect/call.ts -> mercury/tools/inspect/inspectCall.qk
@@ -664,8 +664,8 @@ src/tools/read/profileStream.ts -> mercury/tools/read/profileStream.qk
 src/tools/read/readProfiles.ts -> mercury/tools/read/readProfiles.qk
 src/tools/copyedit/engines/local/fit.ts -> mercury/tools/copyedit/engines/local/copyeditFit.qk
 src/tools/copyedit/engines/local/files.ts -> mercury/tools/copyedit/engines/local/copyeditFiles.qk (the pull is native, so today's no-Python words have no case; its part file is the bank pull's own)
-src/tools/read/sqliteQuery.ts -> mercury/tools/read/sqliteQuery.qk (a leftover WAL is read in place by the engine, the label as today's; a file on another machine waits on remote-files remoteCopy)
-src/tools/read/sqliteQueryProcess.ts -> mercury/tools/read/sqliteQueryProcess.qk (the query runs on the SQL engine in tools/read/sql, no node child; EXPLAIN's bytecode listing is not built)
+src/tools/read/sqliteQuery.ts -> mercury/tools/read/sqliteQuery.qk
+src/tools/read/sqliteQueryProcess.ts -> mercury/tools/read/sqliteQueryProcess.qk and sqliteQueryProcess.mjs on node:sqlite
 src/tools/copyedit/engines/local/host.ts -> mercury/tools/copyedit/engines/local/copyeditHost.qk (its node -e keeper is copyeditKeeper.qk, run as the binary's copyedit-engine word)
 src/tools/copyedit/session.ts -> mercury/tools/copyedit/copyeditSession.qk
 src/tools/copyedit/call.ts -> mercury/tools/copyedit/copyeditCall.qk

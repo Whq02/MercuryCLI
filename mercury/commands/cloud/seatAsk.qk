@@ -77,7 +77,7 @@ function buildCloudSeatCard(input: CloudSeatCardInput): CloudSeatCardPlan fails 
     const life = hostCosts.runnerComputeSeconds(cap, hostCosts.modalComputeRate(), input.maxSeconds * 1000)
     bills.push(`BILLS \u{b7} Modal bills your account for a sandbox \u{b7} ${money(hostCosts.modalComputeRate())}/hr \u{b7} at most ${money(cap)} of compute: Modal stops it after ${minutes(life)} \u{b7} a volume and network are extra`)
   } else if (input.vendor == "vast" && rate != null) {
-    const est = input.estimatedComputeUsd ?? rate * sqlValue.toReal(input.maxSeconds) / 3600.0
+    const est = input.estimatedComputeUsd ?? rate * hostCosts.widened(input.maxSeconds) / 3600.0
     bills.push(`BILLS \u{b7} Vast.ai bills your account for the machine \u{b7} ${money(rate)}/hr \u{b7} ~${money(est)} for ${minutes(input.maxSeconds)} (an estimate, not a cap)`)
   }
   bills.push(`BILLS \u{b7} model calls on your accounts \u{b7} no new call once they have cost ${money(budget)} or after ${input.maxCalls} calls`)

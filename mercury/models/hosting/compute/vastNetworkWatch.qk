@@ -15,7 +15,7 @@ const VAST_NETWORK_BLIND_MS = 300000
 const VAST_NETWORK_WARN_MISSES = 3
 
 function chargeMoney(value: float): string {
-  const rounded = sqlValue.toReal(Math.round(value * 1000.0)) / 1000.0
+  const rounded = hostCosts.widened(Math.round(value * 1000.0)) / 1000.0
   if (rounded > 0.0 && rounded < 0.01) {
     return `$${rounded.toFixed(3)}`
   }

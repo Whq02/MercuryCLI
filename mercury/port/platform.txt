@@ -178,6 +178,7 @@ src/platform/images/imageProcessor.ts -> mercury/platform/images/imageProcessor.
 src/platform/images/imagePackArm.ts -> not needed: it arms sharp's native pack, and the processor here is in the binary
 src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectConsent.qk (projectConsentFolder; the consent records come with settings)
 src/platform/files/sqliteTargetPreview.ts -> mercury/platform/files/sqliteTargetPreview.qk, mercury/platform/files/sqliteTargetPreview.mjs, mercury/tools/write/sqliteWrite.mjs (target syntax, row selection, identity, rendering and delete preview)
+src/platform/files/sqliteTargetPreview.ts -> mercury/platform/files/sqliteTargetPreview.qk and sqliteTargetPreview.mjs (shared by SQLite reads and writes)
 src/platform/primitives/uuid.ts -> mercury/platform/primitives/uuid.qk
 src/platform/product/artifactIdentity.ts -> mercury/platform/product/artifactIdentity.qk
 src/platform/files/scratchpad.ts -> mercury/platform/files/scratchpad.qk (sweepScratchpadDir added)
