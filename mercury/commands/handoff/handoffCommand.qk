@@ -63,7 +63,7 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
     try {
       return toolExecution.invoke(part, request.tools, chatting.allowed, chatting.target, request.model, "", history)
     } catch {
-      return dialog.result(part.id, prompts.HANDOFF_TOOLS, true)
+      return dialog.result(dialog.idOf(part), prompts.HANDOFF_TOOLS, true)
     }
   }
   const rules = operatorRules.block(past.rules)
