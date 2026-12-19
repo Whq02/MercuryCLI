@@ -64,6 +64,20 @@ function settle(ptr: int): int {
   }
   const used = load(ptr + layout.LENGTH) + holes
   const keys = load(ptr + layout.DATA)
+  if (rt_arena.borrowed(heap(), ptr)) {
+    const h = heap()
+    const copy = make(h, load(ptr + layout.STRING_KEYS), load(load(ptr + layout.SHAPE)) == layout.MAP_REFS_TAG ? 1 : 0)
+    const capacity = load(ptr + layout.CAPACITY)
+    const block = rt_heap.alloc(h, capacity * 32)
+    rt_bytes.copy(block, keys, capacity * 32)
+    store(copy + layout.LENGTH, used - holes)
+    store(copy + layout.HOLES, holes)
+    store(copy + layout.DATA, block)
+    store(copy + layout.CAPACITY, capacity)
+    store(copy + layout.VALUES, block + capacity * 8)
+    store(copy + layout.BUCKETS, block + capacity * 16)
+    return settle(copy)
+  }
   const values = load(ptr + layout.VALUES)
   const text = load(ptr + layout.STRING_KEYS) != 0
   let to = 0
@@ -83,8 +97,8 @@ function settle(ptr: int): int {
   return ptr
 }
 
-function copy(h: int, ptr: int): int {
-  settle(ptr)
+function copy(h: int, source: int): int {
+  const ptr = settle(source)
   const count = load(ptr + layout.LENGTH)
   if (load(ptr + layout.STRING_KEYS) != 0) {
     each(load(ptr + layout.DATA), count)
@@ -93,7 +107,7 @@ function copy(h: int, ptr: int): int {
     each(load(ptr + layout.VALUES), count)
   }
   const fresh = rt_heap.alloc(h, layout.HOLES + 8)
-  store(fresh + layout.SHAPE, load(ptr + layout.SHAPE))
+  store(fresh + layout.SHAPE, h + (load(load(ptr + layout.SHAPE)) == layout.MAP_REFS_TAG ? layout.MAP_REFS_SHAPE : layout.MAP_INTS_SHAPE))
   store(fresh + layout.STRING_KEYS, load(ptr + layout.STRING_KEYS))
   return resize(h, ptr, fresh, load(ptr + layout.CAPACITY))
 }

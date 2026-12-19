@@ -28,7 +28,10 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     const n = w.queue[i]
     let piece: schema.Piece | null = null
     const lanes = w.names[n].startsWith("rt_vector.") ? vector.arity(w.names[n]) : 0
-    if (lanes > 0) {
+    if (w.names[n].startsWith(parallel.PREFIX)) {
+      piece = parallel.pair(w.names[n])
+      made.push(n)
+    } else if (lanes > 0) {
       piece = lower.piece(w.names[n], lanes, lanes)
       made.push(n)
     } else if (callbackAbi.observer(w.names[n])) {

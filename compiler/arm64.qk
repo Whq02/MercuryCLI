@@ -16,6 +16,7 @@ const LATE = 0x200000
 type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, base: int, clears: bool, exit: int, live: bool, sites: int[], marks: int[], spots: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
+  parallel.register(a, program)
   const start = a.size
   dwarf.step(a, dwarf.UNDEFINED, 30, 0)
   entry(a, program, target)
@@ -130,6 +131,9 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
 
 function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], own: bool) {
   assembly.enter(a, p.name, p.labels)
+  if (p.name == parallel.START) {
+    for (const step of [0xa9bf7bfc, 0xf940001c, 0x94000003, 0xa8c17bfc, 0xd65f03c0]) { word(a, step) }
+  }
   if (p.name == "rt_num.widen" && p.argc == 1) {
     for (const step of [0x9375fc01, 0x91000421, 0xf100043f, 0x540000a8, 0x9e620000, 0x9e660000, 0xd2800001, 0xd65f03c0]) { word(a, step) }
   }
@@ -207,7 +211,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       s.homes[n] = LOST
     } else if (code >= opcode.LABEL && code != opcode.RETURN && code != opcode.RAISE && code != opcode.LINE) {
       if (code == opcode.INTR && p.texts[op >> 8 & 0xffffff] == "syscall") { limit = 9 }
-      if (leaf && (code > opcode.INTR || code > opcode.ZERO && arm64fast.takes(code, n, p.texts[op >> 8 & 0xffffff]))) { leaf = false }
+      if (leaf && (code > opcode.INTR || code > opcode.ZERO && arm64fast.takes(a, code, n, p.texts[op >> 8 & 0xffffff]))) { leaf = false }
       entry = entry && leaf && code > opcode.ZERO
     }
   }

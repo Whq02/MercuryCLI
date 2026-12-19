@@ -332,6 +332,7 @@ function copied(h: int, s: int, v: int, shape: int, kind: int): int {
 }
 
 function pause(h: int): int {
+  if (load(h + TEAM) > 0) { return 0 }
   const c = load(h + layout.ARENA)
   const r = c == 0 ? 0 : load(c + CURRENT)
   if (r == 0) {
@@ -374,4 +375,101 @@ function outermost(r: int): int {
     outer = load(outer + PARENT)
   }
   return outer
+}
+
+const TEAM = 4088
+const PRIVATE = 0x1000000000000000
+const SLOT = 176
+const FAILURE = 48
+const PLACE = 56
+const ESCAPE = 64
+
+function borrowed(h: int, value: int): bool {
+  return load(h + TEAM) > 0 && value != 0 && (load(value + layout.SHARED) < 0 || (load(value - 8) & PRIVATE) == 0)
+}
+
+function run(data: int): int {
+  const h = heap()
+  store(h + layout.FLOOR, rt_fault.sp())
+  store(h + TEAM, data)
+  store(h + layout.ROOM, PRIVATE)
+  if (rt_fault.arm(data + ESCAPE) == 0) {
+    open(h)
+    const result = invoke(load(data + 8), data)
+    store(data + 32, result)
+  }
+  return 0
+}
+
+function dispose(chain: int): int {
+  let chunk = chain
+  while (chunk != 0) {
+    const next = load(chunk + LINK)
+    rt_os.unreserve(chunk, load(chunk + SIZE))
+    chunk = next
+  }
+  return 0
+}
+
+function discard(h: int): int {
+  const control = load(h + layout.ARENA)
+  if (control != 0) {
+    let at = load(control + CURRENT)
+    while (at != 0) {
+      const parent = load(at + PARENT)
+      dispose(load(at + NEWEST))
+      at = parent
+    }
+    dispose(load(control + SPARE))
+  }
+  return rt_os.unreserve(h, rt_heap.BIG)
+}
+
+function batch(h: int, output: int, input: int, jobs: int, work: int, entry: int, refs: int): int {
+  const count = load(jobs + layout.LENGTH)
+  if (count == 0) { return 0 }
+  const items = load(jobs + layout.DATA)
+  const group = rt_heap.alloc(h, 24)
+  const cores = count == 1 || load(h + TEAM) != 0 ? 1 : rt_os.matrixCores(h, group)
+  const width = cores <= 1 ? 1 : cores < count ? cores : count
+  const slots = rt_heap.alloc(h, SLOT * width)
+  let error = 0
+  let place = 0
+  for (let base = 0; base < count && error == 0; base += width) {
+    const n = count - base < width ? count - base : width
+    for (let j = 0; j < n; j += 1) {
+      const data = slots + j * SLOT
+      const child = rt_heap.begin()
+      store(child + layout.CAP, load(h + layout.CAP))
+      store(data, child)
+      store(data + 8, work)
+      store(data + 16, input)
+      store(data + 24, load(items + (base + j) * 8))
+      store(data + FAILURE, 0)
+      const thread = j + 1 == n ? 0 : rt_os.matrixStart(h, group, entry, data)
+      store(data + 40, thread)
+      if (thread == 0) { rt_native.direct(h, entry, data, 0, 0) }
+    }
+    for (let j = 0; j < n; j += 1) {
+      const data = slots + j * SLOT
+      const thread = load(data + 40)
+      if (thread != 0) { rt_os.matrixJoin(h, group, thread) }
+      if (error == 0) {
+        const saved = load(h + TEAM)
+        store(h + TEAM, -1)
+        if (load(data + FAILURE) != 0) {
+          error = rt_own.keep(load(data + FAILURE))
+          place = rt_own.keep(load(data + PLACE))
+        } else {
+          const result = load(data + 32)
+          rt_list.push(h, output, refs == 0 ? result : rt_own.keep(result))
+        }
+        store(h + TEAM, saved)
+      }
+      discard(load(data))
+    }
+  }
+  rt_heap.free(h, slots)
+  rt_heap.free(h, group)
+  return error == 0 ? 0 : rt_fault.thrown(h, error, place)
 }

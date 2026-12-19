@@ -17,6 +17,7 @@ type Cell = { kind: int, n: int, k: int }
 type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[], joins: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
+  parallel.register(a, program)
   const start = a.size + a.stage.length
   dwarf.step(a, dwarf.UNDEFINED, 16, 0)
   if (target.system == "macos") { out(a, 0x1575652ff89) }
@@ -210,6 +211,20 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     s.depths.push(-1)
   }
   assembly.enter(a, f.name, f.labels)
+  if (f.name == parallel.START) {
+    if (target.system == "windows") {
+      for (const step of [
+        0x1544157565553, 0x1574156415541, 0x10000a0ec8148, 0x10f2434110f00, 0x10f4410247c11, 0x10f4420244411, 0x10f4430244c11, 0x10f4440245411,
+        0x10f4450245c11, 0x10f4460246411, 0x10f4470246c11, 0x100008024b411, 0x124bc110f4400, 0x18b4c00000090, 0x1000053e85139, 0x10f2434100f00,
+        0x10f4410247c10, 0x10f4420244410, 0x10f4430244c10, 0x10f4440245410, 0x10f4450245c10, 0x10f4460246410, 0x10f4470246c10, 0x100008024b410,
+        0x124bc100f4400, 0x1814800000090, 0x141000000a0c4, 0x1415d415e415f, 0x1c35b5d5e5f5c
+      ]) { out(a, step) }
+    } else {
+      for (const step of [
+        0x1544157565553, 0x1574156415541, 0x10de8573f8b4c, 0x1415f41000000, 0x15f5c415d415e, 0x1c35b5d5e
+      ]) { out(a, step) }
+    }
+  }
   if (f.name.startsWith(callbackAbi.PREFIX)) {
     callbackAbi.xEntry(a, target, f)
     return s

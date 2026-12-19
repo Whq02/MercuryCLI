@@ -20,11 +20,11 @@ function same(ptr: int): int {
 
 function twin(h: int, ptr: int): int {
   const held = load(ptr + layout.SHARED)
-  if (held < 0) {
+  if (held < 0 && load(h + rt_arena.TEAM) != -1) {
     return ptr
   }
   const shape = load(ptr + layout.SHAPE)
-  if (shape == 0 || shape == h + layout.STRING_SHAPE) {
+  if (shape == 0 || load(shape) == layout.STRING_TAG) {
     return rt_text.from(h, ptr + layout.TEXT, load(ptr + layout.LENGTH))
   }
   const kind = load(shape)
@@ -47,11 +47,11 @@ function twin(h: int, ptr: int): int {
     store(out + layout.LENGTH, length)
     return out
   }
-  rt_map.settle(ptr)
+  const source = rt_map.settle(ptr)
   const fresh = rt_heap.alloc(h, layout.HOLES + 8)
-  store(fresh + layout.SHAPE, shape)
+  store(fresh + layout.SHAPE, h + (kind == layout.MAP_REFS_TAG ? layout.MAP_REFS_SHAPE : layout.MAP_INTS_SHAPE))
   store(fresh + layout.STRING_KEYS, load(ptr + layout.STRING_KEYS))
-  return rt_map.resize(h, ptr, fresh, load(ptr + layout.CAPACITY))
+  return rt_map.resize(h, source, fresh, load(source + layout.CAPACITY))
 }
 
 function nests(h: int, ptr: int): bool {
