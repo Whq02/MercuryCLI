@@ -6,7 +6,7 @@ const PROGRESS_BEAT_MS = 1000
 
 type Plan = {
   id: string, command: string, output: string, folder: string, effective: int, requested: bool, clamp: string, auto: bool, lifetime: string,
-  stopOffered: bool, serviceOffered: bool, sleepOffered: bool, launched: int, seat: string, windows: bool,
+  stopOffered: bool, serviceOffered: bool, sleepOffered: bool, launched: int, seat: string, windows: bool, model: string,
   prepared: shellExec.Prepared | null, budget: outputLimits.OutputBudget, scrubbed: string[], web: string
 }
 
@@ -34,7 +34,7 @@ function dropped(path: string) uses files {
   }
 }
 
-function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat: string, offered: string[]): dialog.Part uses files, shell, clock, random, screen, network, secrets {
+function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat: string, offered: string[], model: string): dialog.Part uses files, shell, clock, random, screen, network, secrets {
   const windows = files.system() == "windows"
   const cap = timeouts.getMaxBashTimeoutMs()
   const asked = input.timeout
@@ -64,7 +64,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
     id, command: input.command, output, folder, effective: wanted < cap ? wanted : cap, requested: asked.given && asked.whole != 0, clamp,
     auto: firstCommandWord(input.command, windows) != "sleep", lifetime: seat != "" ? "crewmate" : shellTaskState.lives(),
     stopOffered: offered.includes("TaskStop"), serviceOffered: offered.includes("Service"), sleepOffered: offered.includes("Sleep"),
-    launched: clock.now(), seat, windows, prepared,
+    launched: clock.now(), seat, windows, model, prepared,
     budget: outputLimits.resolveOutputBudget(input.max_output_chars.given ? input.max_output_chars.whole : null), scrubbed,
     web: webContent.shellWebContentNotice(input.command)
   }
@@ -95,6 +95,10 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
 
 function answered(toolUseId: string, out: BashTool.Out, p: Plan): dialog.Part {
   const data = { ...out, scrubbedSessionEnv: p.scrubbed, sessionEnvNotice: sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat) }
+  const image = data.isImage ? shellOutput.imageOfOutput(data.stdout) : null
+  if (image != null) {
+    return { kind: "result", id: toolUseId, text: "", failed: false, images: [image], toolUseResult: BashTool.outValue(data) }
+  }
   return { ...dialog.result(toolUseId, resultBlock.mapResultToBlock(data), false), statesError: true, toolUseResult: BashTool.outValue(data) }
 }
 
@@ -331,6 +335,15 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     persistedSize = p.web.length + out.length
     copyNotice = kept.why == "" ? "" : prompts.errorOutputNotKept(kept.why)
   }
+  let image: string | null = null
+  if (!read.isError && shellOutput.isImageOutput(shellOutput.stripEmptyLines(out))) {
+    try {
+      image = shellOutput.resizeShellImageOutput(shellOutput.stripEmptyLines(out), spilled ? p.output : "", persistedSize, p.model)
+    } catch (e: imageResizer.ImageResizeError) {
+      dropped(p.output)
+      return { ...dialog.result(toolUseId, prompts.toolUseError(e.message), true), toolUseResult: BashTool.failedValue(code, e.message, interrupted) }
+    }
+  }
   dropped(p.output)
   if (read.isError) {
     const notice = sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat)
@@ -349,7 +362,8 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     return { ...dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice, interrupted ? cutWordsFor(p.seat) : ""), true), toolUseResult: BashTool.failedValue(code, text, interrupted, persistedPath) }
   }
   let result = BashTool.blank()
-  result.stdout = p.web + shellOutput.formatOutput(shellOutput.stripEmptyLines(out), spilled, p.budget.effective)
+  result.isImage = image != null
+  result.stdout = p.web + shellOutput.formatOutput(image ?? shellOutput.stripEmptyLines(out), spilled, p.budget.effective)
   result.code = code
   result.interrupted = interrupted
   result.returnCodeInterpretation = read.message

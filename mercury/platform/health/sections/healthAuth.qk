@@ -216,7 +216,7 @@ function webSearchDoor(): healthReport.CheckResult uses files, shell, clock, sec
   return { status: "ok", evidence: `${model}: ${searchDoor.searchDoorFact(plan)}` }
 }
 
-function localEngineRow(): healthReport.CheckResult uses files, shell, clock, random, screen, network {
+function localEngineRow(): healthReport.CheckResult uses files, shell, clock, random, screen, network fails Error {
   const row = helperModel.readEngineHealth()
   return { status: row.status, evidence: row.evidence, fix: row.fix }
 }

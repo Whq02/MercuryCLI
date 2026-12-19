@@ -7,7 +7,7 @@ type Out = {
 }
 
 type Plan = {
-  id: string, command: string, output: string, folder: string, effective: int, requested: bool, auto: bool, seat: string,
+  id: string, command: string, output: string, folder: string, effective: int, requested: bool, auto: bool, seat: string, model: string,
   prepared: shellExec.Prepared, budget: outputLimits.OutputBudget, scrubbed: string[]
 }
 
@@ -150,6 +150,10 @@ function resultBlock(out: Out): string uses files, shell, random {
 
 function answered(toolUseId: string, out: Out, p: Plan): dialog.Part uses files, shell, random {
   const data = { ...out, scrubbedSessionEnv: p.scrubbed, sessionEnvNotice: sessionEnvNotice.sessionEnvNoticeForResult(p.scrubbed, p.command, p.seat) }
+  const image = data.isImage ? shellOutput.imageOfOutput(data.stdout) : null
+  if (image != null) {
+    return { kind: "result", id: toolUseId, text: "", failed: false, images: [image], toolUseResult: outValue(data) }
+  }
   return { ...dialog.result(toolUseId, resultBlock(data), data.interrupted), toolUseResult: outValue(data) }
 }
 
@@ -173,7 +177,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     return refused(use.id, 127, prompts.powershellFailedToExecute(prepared.refused))
   }
   const p: Plan = {
-    id, command: input.command, output, folder: prepared.folder, effective: wanted < cap ? wanted : cap, requested: asked.given && asked.whole != 0, auto: !NEVER_AUTO_BACKGROUND.includes(firstWord(input.command)), seat: use.seat,
+    id, command: input.command, output, folder: prepared.folder, effective: wanted < cap ? wanted : cap, requested: asked.given && asked.whole != 0, auto: !NEVER_AUTO_BACKGROUND.includes(firstWord(input.command)), seat: use.seat, model: use.model,
     prepared, budget: outputLimits.resolveOutputBudget(input.max_output_chars.given ? input.max_output_chars.whole : null), scrubbed: prepared.scrubbed
   }
   shellTaskState.enrol({
@@ -282,6 +286,15 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
     persistedSize = out.length
     copyNotice = kept.why == "" ? "" : prompts.errorOutputNotKept(kept.why)
   }
+  let image: string | null = null
+  if (!(interpretation.isError && !interruptedByUser) && shellOutput.isImageOutput(shellOutput.stripEmptyLines(out))) {
+    try {
+      image = shellOutput.resizeShellImageOutput(shellOutput.stripEmptyLines(out), spilled ? p.output : "", persistedSize, p.model)
+    } catch (e: imageResizer.ImageResizeError) {
+      shellCall.dropped(p.output)
+      return { ...dialog.result(toolUseId, prompts.toolUseError(e.message), true), toolUseResult: BashTool.failedValue(code, e.message, false) }
+    }
+  }
   shellCall.dropped(p.output)
   if (interpretation.isError && !interruptedByUser) {
     let thrown = out
@@ -301,8 +314,8 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   }
   out = shellOutput.stripEmptyLines(out)
   let result = blankOut()
-  result.isImage = shellOutput.isImageOutput(out)
-  result.stdout = shellOutput.formatOutput(out, spilled, p.budget.effective)
+  result.isImage = image != null
+  result.stdout = shellOutput.formatOutput(image ?? out, spilled, p.budget.effective)
   result.interrupted = task.killedBy != ""
   result.returnCodeInterpretation = interpretation.message ?? ""
   result.outputBudgetNotice = windowed ? clause : ""

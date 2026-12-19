@@ -27,6 +27,45 @@ function subtypeByte(c: string): bool {
   return (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "." || c == "+" || c == "_" || c == "-"
 }
 
+const MAX_IMAGE_SPILL_BYTES = 20971520
+
+function imageOfOutput(stdout: string): dialog.Picture | null {
+  const text = stdout.trim()
+  const semi = text.indexOf(";")
+  if (!text.startsWith("data:") || semi <= 5 || !text.startsWith(";base64,", semi)) {
+    return null
+  }
+  const data = text.slice(semi + 8)
+  if (data == "" || data.includes("\n") || data.includes("\r")) {
+    return null
+  }
+  return { media: text.slice(5, semi), data }
+}
+
+function resizeShellImageOutput(stdout: string, outputFilePath: string, outputFileSize: int, model: string): string | null uses files fails imageResizer.ImageResizeError {
+  let raw = stdout
+  if (outputFilePath != "") {
+    if (outputFileSize > MAX_IMAGE_SPILL_BYTES) {
+      return null
+    }
+    raw = files.read(outputFilePath) catch (e) {
+      fail imageResizer.ImageResizeError { message: e.kind == "NotFound" ? `ENOENT: no such file or directory, open '${e.path}'` : `EACCES: permission denied, open '${e.path}'` }
+    }
+  }
+  const image = imageOfOutput(raw)
+  if (image == null) {
+    return null
+  }
+  const buffer = readImage.textOf(wirebase64.fromUrl(image.data) ?? [])
+  const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(buffer, buffer.length, mediaSubtype(image.media), { model: model == "" ? null : model, imagesInRequest: 0, role: "tool-result" })
+  return `data:image/${mediaSubtype(resized.mediaType)};base64,${wirebase64.encode(resized.buffer.bytes())}`
+}
+
+function mediaSubtype(mediaType: string): string {
+  const parts = mediaType.split("/")
+  return parts.length > 1 ? parts[1] : "png"
+}
+
 function formatOutput(content: string, preExcerpted: bool, maxLength: int): string {
   if (isImageOutput(content) || content.length <= maxLength || preExcerpted) {
     return content
