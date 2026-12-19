@@ -233,3 +233,7 @@ function nameOf(part: Part): string {
 function textOf(part: Part): string {
   return part.kind == "server" || part.kind == "image" || part.kind == "document" ? "" : part.text
 }
+
+function failedOf(part: Part): bool {
+  return part.kind == "result" && part.failed
+}
