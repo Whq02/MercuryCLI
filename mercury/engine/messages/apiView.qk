@@ -12,7 +12,7 @@ function normalizeContentFromAPI(parts: dialog.Part[], seat: string): dialog.Par
     const input = parsed == null ? entryCodec.value(new Map()) : parsed
     const fields = entryCodec.object(input)
     const found = fields == null ? null : tool.findToolByName(tools.all(), part.name)
-    out.push(dialog.call(part.id, part.name, json.stringify(fields == null || found == null ? input : normalizeToolInput(found, fields, seat))))
+    out.push({ ...part, text: json.stringify(fields == null || found == null ? input : normalizeToolInput(found, fields, seat)) })
   }
   return out
 }

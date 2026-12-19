@@ -6,6 +6,8 @@ type Tool = {
   deferred?: bool,
   strict?: bool,
   searchHint?: string,
+  searchGroup?: string,
+  searchGroupDescription?: string,
 }
 
 type StrictAsk = { name: string, schema: string }
@@ -32,7 +34,7 @@ type Part =
     virtual?: bool,
   }
   | { kind: "thinking", id: string, binding: string, text: string }
-  | { kind: "call", id: string, name: string, text: string }
+  | { kind: "call", id: string, name: string, text: string, searchItem?: string, callNamespace?: string }
   | { kind: "server", id: string, name: string, block: string }
   | {
     kind: "result",
