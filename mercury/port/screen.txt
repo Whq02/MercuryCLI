@@ -191,11 +191,11 @@ src/screen/theme/Byline.tsx -> mercury/screen/theme/Byline.qk
 src/screen/theme/Dialog.tsx -> mercury/screen/theme/Dialog.qk
 src/screen/theme/KeyboardShortcutHint.tsx -> mercury/screen/theme/KeyboardShortcutHint.qk
 src/screen/theme/Pane.tsx -> mercury/screen/theme/Pane.qk
-src/screen/theme/ProgressBar.tsx -> mercury/screen/theme/ProgressBar.qk
+src/screen/theme/ProgressBar.tsx -> mercury/screen/theme/ProgressBar.qk (the bar is ▄ in the fill ink then ▄ in the empty ink, where today's steps eighths on a ground)
 src/screen/theme/Tabs.tsx -> mercury/screen/theme/Tabs.qk
 src/screen/theme/ThemedText.tsx -> mercury/screen/theme/ThemedText.qk
 src/screen/theme/color.ts -> mercury/screen/theme/color.qk
-src/screen/theme/glyphs.ts -> mercury/screen/theme/glyphs.qk
+src/screen/theme/glyphs.ts -> mercury/screen/theme/glyphs.qk (no sparkle family: the lead's mark is ◆, the pin ▣, the sparks ◆ and ◇, flow ≫, a fold ▸ and ▾, thinking ∴, compacted ≡, the working frames ◐ ◓ ◑ ◒, and a bar is ▄ in two inks)
 src/screen/theme/mercuryPalette.ts -> mercury/screen/theme/mercuryPalette.qk
 src/screen/theme/mercuryTokens.ts -> mercury/screen/theme/mercuryTokens.qk
 src/screen/theme/rowGlyphs.ts -> mercury/screen/theme/rowGlyphs.qk
@@ -742,7 +742,7 @@ src/screen/spinner/ShimmerMessage.tsx -> mercury/screen/spinner/Spinner.qk (fold
 src/screen/spinner/SpinnerAnimationRow.tsx -> mercury/screen/spinner/Spinner.qk (folded: SpinnerWithVerb; a hook's waiting suffix and the turn's promise words wait for the live turn facts that carry them)
 src/screen/spinner/SpinnerGlyph.tsx -> mercury/screen/spinner/Spinner.qk (folded: glyphAt and the attention tint)
 src/screen/spinner/StreamingHoldRow.tsx -> mercury/screen/spinner/Spinner.qk (folded)
-src/screen/spinner/glyphsAndColors.ts -> mercury/screen/spinner/Spinner.qk (folded: STAR_FRAMES; colours mix through themeTheme.lerpHex)
+src/screen/spinner/glyphsAndColors.ts -> mercury/screen/spinner/Spinner.qk (folded: the frames are the glyph table's ◐ ◓ ◑ ◒ where today's turns a star; colours mix through themeTheme.lerpHex)
 src/screen/spinner/spinnerHud.ts -> mercury/screen/spinner/spinnerHud.qk
 src/screen/spinner/spinnerMode.ts -> mercury/screen/messages-list/streamToScreen.qk (folded: SpinnerMode)
 src/screen/spinner/stripHeight.ts -> mercury/screen/spinner/stripHeight.qk
