@@ -1,3 +1,9 @@
+const DESKTOP_PACK_VERSION = "0.1.0"
+
+function packFacts(): desktopDriver.DesktopDriverFacts uses files {
+  return { kind: "native", version: DESKTOP_PACK_VERSION, platform: optionalAdapters.hostPlatform(), source: "vendored" }
+}
+
 type HostImage = { width: int, height: int, rgba: string }
 
 type HostApp = { identity: string, name: string | null, pid: int | null, title: string | null, bounds: desktopDriver.DesktopBounds | null, windowId: string | null, tty: string | null, bundlePath: string | null }
