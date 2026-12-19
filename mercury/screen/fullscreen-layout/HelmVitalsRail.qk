@@ -109,7 +109,6 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
     ctx,
     ctxTurns: forecast ? ctxForecast.estimateTurnsToFold(ctx.usedPct, ctx.compactAtPct, state.vitals.forecast) : null,
     ctxGrowth: forecast ? ctxForecast.ctxGrowthHistory(state.vitals.forecast) : [],
-    activity: usageActivity.usageActivityBins(now),
     cert: certSnapshot(state.now),
     zone: state.zone,
     now,

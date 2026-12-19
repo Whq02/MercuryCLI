@@ -47,7 +47,6 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
     const started = emptyUsage.usageCount(usage.request_started_at_ms)
     processState.addToCredentialUsageState(credential, workload, { ...spent, lastUsedAtMs: started > 0 ? started : now }, model)
   }
-  usageActivity.recordUsagePulse(recordedCost)
   return recordedCost
 }
 
