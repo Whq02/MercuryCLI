@@ -32,7 +32,9 @@ function identified(usage: providerUsage.ActiveSourceUsage, families: providerUs
 
 function sourceUsage(state: AppStateStore.AppState): providerUsage.ActiveSourceUsage {
   const provider = routeLaw.declaredRouteOf(state.model) ?? "unrecognised"
-  const read = state.usage
+  const current = state.usage
+  const family = state.usageFamilies.find(each => each.id == provider)
+  const read = current == null || current.provider != provider || current.sourceKind == "api-key" ? family?.usage ?? current : current
   if (read == null || read.provider != provider) {
     return providerUsage.absent(provider)
   }

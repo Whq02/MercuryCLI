@@ -82,14 +82,22 @@ function refreshOnce(now: int): bool uses files, shell, clock, random, screen {
 }
 
 door function watchVitals(): int uses files, shell, screen, clock, random {
-  return jobs.kept(spawn refreshing())
+  return jobs.kept(spawn refreshing(chat.generation()))
 }
 
-function refreshing(): int uses files, shell, screen, clock, random {
-  while (chat.alive()) {
+function refreshing(mine: int): int uses files, shell, screen, clock, random {
+  const path = healthReport.lastCertPath()
+  let stamp = ""
+  while (chat.alive() && chat.generation() == mine) {
     const now = clock.now()
-    if (due(now) && refreshOnce(now)) {
-      chat.repaint(now)
+    const next = healthCertSnapshot.certificateStamp(path)
+    const changed = stamp != next
+    if (changed) {
+      stamp = next
+      healthCertSnapshot.refreshHealthCertSnapshot()
+    }
+    if ((due(now) && refreshOnce(now)) || changed) {
+      chat.repaint(clock.now())
     }
     clock.sleep(TRANSCRIPT_DEBOUNCE_MS)
   }

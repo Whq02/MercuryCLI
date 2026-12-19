@@ -642,7 +642,7 @@ door function watch(): int uses files, shell, screen, network, clock, random, se
 }
 
 door function follow(): int uses files, screen, shell, network, clock, random, secrets {
-  return jobs.kept(spawn metering())
+  return jobs.kept(spawn metering(chat.generation()))
 }
 
 door function recents(here: string): int uses files, shell, screen, clock {
@@ -800,17 +800,40 @@ function indexing(): int uses files, shell, screen, clock {
   return 0
 }
 
-function metering(): int uses files, screen, shell, network, clock, random, secrets {
-  let model = chat.metered(null, [], clock.now())
-  while (model != null) {
+function metering(mine: int): int uses files, screen, shell, network, clock, random, secrets {
+  let shown = ""
+  let nextRead = 0
+  let others: string[] = []
+  while (true) {
+    const model = chat.meterModel(mine)
+    if (model == null) {
+      return 0
+    }
     const reason = anthropicUsageState.claimed()
-    if (reason != null && providerUsage.refreshProviderUsage(model, reason)) {
-      chat.metered(providerUsage.activeSourceUsage(model), usagePlan.byRecency(providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, model), usagePlan.liveSignInRecency()), clock.now())
+    if (reason != null || model != shown || clock.now() >= nextRead) {
+      const why: anthropicUsageState.Reason = reason ?? "open"
+      let refreshed = providerUsage.refreshProviderUsage(model, why)
+      if (why == "open" && model == shown) {
+        for (const family of others) {
+          if (chat.meterModel(mine) != model) {
+            break
+          }
+          refreshed = providerUsage.refreshFamilyUsage(family, model, "open") || refreshed
+        }
+      }
+      if (chat.meterModel(mine) == model) {
+        if (refreshed || model != shown || reason != null) {
+          const usage = providerUsage.activeSourceUsage(model)
+          const families = usagePlan.byRecency(providerUsage.providerFamilyPresences(modelRegistry.PROVIDER_ORDER, model), usagePlan.liveSignInRecency())
+          others = families.filter(f => f.id != usage.provider && helmVitalsModel.anyLive(f.usage)).map(f => f.id)
+          chat.metered(mine, model, usage, families, clock.now())
+        }
+        shown = model
+        nextRead = clock.now() + usageFreshness.USAGE_POLL_TTL_MS
+      }
     }
     clock.sleep(METER)
-    model = chat.metered(null, [], clock.now())
   }
-  return 0
 }
 
 function typed(): string | null uses screen, clock {

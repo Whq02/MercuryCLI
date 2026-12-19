@@ -769,16 +769,17 @@ door function zen(on: bool) {
   }
 }
 
-door function metered(usage: providerUsage.ActiveSourceUsage | null, families: providerUsage.ProviderFamilyPresence[], now: int): string | null uses screen, clock, files, shell {
-  if (app == null) {
-    return null
+door function meterModel(mine: int): string | null {
+  return app == null || app.closing || mine != born ? null : app.state.model
+}
+
+door function metered(mine: int, model: string, usage: providerUsage.ActiveSourceUsage, families: providerUsage.ProviderFamilyPresence[], now: int) uses screen, clock, files, shell {
+  if (app == null || app.closing || mine != born || app.state.model != model) {
+    return
   }
-  if (usage != null) {
-    app.state.usage = usage
-    app.state.usageFamilies = families
-    renderer.paint(app, now)
-  }
-  return app.state.model
+  app.state.usage = usage
+  app.state.usageFamilies = families
+  renderer.paint(app, now)
 }
 
 door function pass(bytes: string | null, now: int): int uses files, shell, screen, clock {

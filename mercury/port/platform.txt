@@ -7,7 +7,6 @@ src/platform/environment/envUtils.ts -> mercury/platform/environment/envUtils.qk
 src/platform/git/git.ts -> mercury/platform/git/git.qk
 src/platform/git/gitRoot.ts -> mercury/platform/git/gitRoot.qk
 src/platform/health/healthCertCore.ts -> mercury/platform/health/healthCertCore.qk
-src/platform/health/healthCertSnapshot.ts -> mercury/platform/health/healthCertSnapshot.qk (NotYet inside)
 src/platform/host-os/programs.ts -> mercury/platform/host-os/programs.qk
 src/platform/images/imagePath.ts -> mercury/platform/images/imagePath.qk
 src/platform/images/imageProcessorJs.ts -> mercury/platform/images/imageProcessorJs.qk (the header read; its JavaScript road of decode, downscale and encode is imageProcessor.qk here)
@@ -117,7 +116,7 @@ src/platform/files/fileTree.ts -> mercury/platform/files/fileTree.qk
 src/platform/files/fileTreeGit.ts -> mercury/platform/files/fileTreeGit.qk
 src/platform/text/sectionEdit.ts -> mercury/platform/text/sectionEdit.qk
 src/platform/health/healthCertCore.ts -> mercury/platform/health/healthCertCore.qk
-src/platform/health/healthCertSnapshot.ts -> mercury/platform/health/healthCertSnapshot.qk
+src/platform/health/healthCertSnapshot.ts -> mercury/platform/health/healthCertSnapshot.qk (the vitals job notices a replaced or removed certificate while the window stays open; the paint reads the snapshot)
 src/platform/health/healthReport.ts -> mercury/platform/health/healthReport.qk
 src/platform/health/sections.ts -> mercury/platform/health/healthSections.qk
 src/platform/health/sections/identity.ts -> mercury/platform/health/sections/healthIdentity.qk (NotYet inside)
