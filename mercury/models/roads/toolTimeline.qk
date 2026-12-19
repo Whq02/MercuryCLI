@@ -6,10 +6,7 @@ function inlineChanges(model: string, wire: deferralWire.DeferralWireVerdict): b
 function applied(initial: dialog.Tool[], steps: dialog.ToolStep[]): Map<string, dialog.Tool> {
   let active: Map<string, dialog.Tool> = new Map()
   for (const tool of initial) active.set(tool.name, tool)
-  for (const step of steps) {
-    for (const name of step.removals) active.delete(name)
-    for (const tool of step.additions) active.set(tool.name, tool)
-  }
+  for (const step of steps) dialog.applyToolStep(active, step)
   return active
 }
 

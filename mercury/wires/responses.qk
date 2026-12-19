@@ -13,6 +13,12 @@ function encode(r: dialog.Request, variant: string, family: string): string {
   const native = first && r.deferral == "openai-native"
   const hosted = family == "meta" && completions.has(variant, "toolsearch") && r.deferral == "meta-native"
   let searches: string[] = []
+  let available: Map<string, dialog.Tool> = new Map()
+  if (native) {
+    for (const tool of r.tools) {
+      if (tool.deferred == true) available.set(tool.name, tool)
+    }
+  }
   const proxy = family == "zen" || family == "openai-compat"
   const grok = family == "xai"
   const blind = completions.has(variant, "noimage")
@@ -123,7 +129,7 @@ function encode(r: dialog.Request, variant: string, family: string): string {
         case "result":
           if (native && searches.includes(part.id)) {
             out.push(held > 0 ? "]}," : gap)
-            out.push(output(part.id, part.references ?? [], r.tools))
+            out.push(output(part.id, part.references ?? [], available))
             held = 0
             gap = ","
             continue
@@ -192,6 +198,7 @@ function encode(r: dialog.Request, variant: string, family: string): string {
     if (first && steps.length > 0 && turn.role == "user" && (turnIndex + 1 == r.history.length || r.history[turnIndex + 1].role == "assistant")) {
       for (const step of steps) {
         if (step.beforeReply != replies) continue
+        if (native) dialog.applyToolStep(available, step)
         const notice = step.removalNotice
         if (notice != null) {
           put(out, gap + USER + '{"type":"input_text","text":', notice)
@@ -399,10 +406,10 @@ function declarations(tools: dialog.Tool[], native: bool, hosted: bool): string 
   return out.join(",")
 }
 
-function output(callId: string, references: string[], tools: dialog.Tool[]): string {
+function output(callId: string, references: string[], available: Map<string, dialog.Tool>): string {
   let selected: dialog.Tool[] = []
   for (const name of references) {
-    const tool = tools.find(t => t.name == name && t.deferred == true)
+    const tool = available.get(name)
     if (tool != null) selected.push(tool)
   }
   return `{"type":"tool_search_output","execution":"client","call_id":${wirecore.quote(callId)},"status":"completed","tools":[${declarations(selected, true, false)}]}`

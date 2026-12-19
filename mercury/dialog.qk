@@ -84,6 +84,11 @@ type Turn = {
 
 type ToolStep = { beforeReply: int, additions: Tool[], removals: string[], removalNotice?: string }
 
+function applyToolStep(mut active: Map<string, Tool>, step: ToolStep) {
+  for (const name of step.removals) active.delete(name)
+  for (const tool of step.additions) active.set(tool.name, tool)
+}
+
 type MessageEffortStep = { after: int, effort: string }
 
 type CacheControl = { type: string, ttl?: string }
