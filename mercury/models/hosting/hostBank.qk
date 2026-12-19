@@ -541,7 +541,7 @@ function recordReceipt(recipe: recipes.HostRecipe, path: string, receipt: BankRe
   patchBankedModel(recipe, { path, bytes: receipt.bytes, verifiedAt: receipt.at, sha256: receipt.sha256, check: receipt.check })
 }
 
-function verifyBank(recipe: recipes.HostRecipe, folder: string, progress: BankProgress, stopped: () => bool): BankReceipt uses files, shell, clock, random fails hostStore.HostFailed {
+function verifyBank<D>(recipe: recipes.HostRecipe, folder: string, progress: (text: string) => void uses D, stopped: () => bool): BankReceipt uses files, shell, clock, random, D fails hostStore.HostFailed {
   const path = bankModelPath(folder, recipe)
   const listed = bankFiles(recipe, path)
   if (listed.files.length == 0) {
