@@ -188,9 +188,17 @@ function repoSlugFromUrl(url: string): string | null {
   return `${regex.group(m, url, 1) ?? ""}/${regex.group(m, url, 2) ?? ""}`
 }
 
+function packagedSlug(): string | null {
+  return repoSlugFromUrl(product.PACKAGE_URL)
+}
+
+function channelRepoOverridden(override: string | null): bool {
+  return regex.test(SLUG_SHAPE, (override ?? "").trim())
+}
+
 function resolveChannelRepo(override: string | null): string | null {
   const pinned = (override ?? "").trim()
-  return regex.test(SLUG_SHAPE, pinned) ? pinned : null
+  return regex.test(SLUG_SHAPE, pinned) ? pinned : packagedSlug()
 }
 
 function rateLimitResetMinutes(rateLimitReset: string | null, retryAfter: string | null, nowMs: int): int | null {

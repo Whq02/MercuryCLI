@@ -1,5 +1,7 @@
 const MERCURY_VERSION = "1.1.9"
 
+const PACKAGE_URL = carried(".mercury/package-url")
+
 function binaryName(): string {
   return "quicksilver"
 }

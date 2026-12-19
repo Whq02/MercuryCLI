@@ -18,7 +18,16 @@ const NO_ISSUE_REPO: IssueAccess = { state: "no-repo", note: "no issue repositor
 
 function issueRepoSlug(): string | null uses shell {
   const configured = (flagRegistry.flagEnv("MERCURY_ISSUES_REPO_URL") ?? "").trim()
-  return regex.test(SLUG_SHAPE, configured) ? configured : channelCore.repoSlugFromUrl(configured)
+  if (configured != "") {
+    if (regex.test(SLUG_SHAPE, configured)) {
+      return configured
+    }
+    const fromUrl = channelCore.repoSlugFromUrl(configured)
+    if (fromUrl != null) {
+      return fromUrl
+    }
+  }
+  return channelCore.packagedSlug()
 }
 
 function issuesPageUrl(slug: string): string {
