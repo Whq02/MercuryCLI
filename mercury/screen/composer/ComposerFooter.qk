@@ -5,13 +5,13 @@ function ComposerFooter(c: useComposerState.Composer, facts: useComposerState.Fa
     return ComposerHelpMenu.ComposerHelpMenu(columns, columns, columns, facts.system, true, false, facts.viewedLive, !facts.compact, facts.strip, facts.deck, facts.newline)
   }
   const leftSide = ComposerFooterLeftSide.ComposerFooterLeftSide(c, facts, columns)
-  const standing = facts.mission
-  if (facts.compact || standing == null) {
+  if (facts.compact) {
     return leftSide
   }
-  const indicator = MercuryMissionIndicator.MercuryMissionIndicator(standing, facts.now)
+  const standing = facts.mission
+  const indicator = standing == null ? "" : MercuryMissionIndicator.MercuryMissionIndicator(standing, facts.now)
   if (columns < NARROW_COLUMNS) {
-    return [...leftSide, indicator]
+    return standing == null ? leftSide : [...leftSide, indicator]
   }
   const room = max(0, columns - wrap.width(indicator) - 2)
   const first = wrap.clip(leftSide.length > 0 ? leftSide[0] : "", room, "\u{2026}")
