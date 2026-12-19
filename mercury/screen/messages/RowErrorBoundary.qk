@@ -1,0 +1,27 @@
+let broken: Map<string, bool> = new Map()
+
+door function broke(key: string) {
+  broken.set(key, true)
+}
+
+door function isBroken(key: string): bool {
+  return broken.has(key)
+}
+
+function RowErrorBoundary(key: string, drawn: Job<string[]>, origin: crashReport.CrashOrigin = "message-boundary"): string[] uses files, shell, clock, random, screen {
+  if (isBroken(key)) {
+    return [fallen()]
+  }
+  try {
+    return await drawn
+  } catch (e: Fault) {
+    broke(key)
+    errorLog.logError(`${e.what} at ${e.at}`)
+    crashReport.persistCrashReport(e.what, e.at, origin)
+    return [fallen()]
+  }
+}
+
+function fallen(): string uses files, shell {
+  return color.paint(`${glyphs.GLYPH.warn} a part of this view could not be rendered \u{b7} crash report: ${crashReport.crashReportDirDisplay()}`, mercuryPalette.FAINT)
+}
