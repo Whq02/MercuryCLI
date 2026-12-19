@@ -10,10 +10,10 @@ function host(name: string): string | null {
     bytes.push(c)
     text.push(String.fromCharCode(c >= 65 && c <= 90 ? c + 32 : c))
   }
-  return domain(bytes, 0, end) ? text.join("") : null
+  return domain(bytes, 0, end, false) ? text.join("") : null
 }
 
-function domain(bytes: int[], start: int, end: int): bool {
+function domain(bytes: int[], start: int, end: int, wildcard: bool): bool {
   if (end - start > 253) {
     return false
   }
@@ -29,7 +29,7 @@ function domain(bytes: int[], start: int, end: int): bool {
       return false
     }
   }
-  return label > start && label < end && bytes[end - 1] != 45 && !numeric(bytes, label, end)
+  return (!wildcard || label > start) && label < end && bytes[end - 1] != 45 && !numeric(bytes, label, end)
 }
 
 function numeric(bytes: int[], start: int, end: int): bool {
@@ -77,7 +77,7 @@ function matches(name: string, san: int[]): bool {
     if (entry.tag == 0x82) {
       const wildcard = size >= 2 && san[entry.start] == 42 && san[entry.start + 1] == 46
       const start = wildcard ? entry.start + 2 : entry.start
-      if (size > 253 || !domain(san, start, entry.end)) {
+      if (size > 253 || !domain(san, start, entry.end, wildcard)) {
         return false
       }
       if (equal(san, start, entry.end, wildcard ? suffix : reference)) {
