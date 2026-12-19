@@ -9,6 +9,7 @@ function idle(): HomeFacts {
 const READ_STALE_NS = 10000000000
 
 let held: Map<string, HomeFacts> = new Map()
+let projects: Map<string, HomeFacts> = new Map()
 
 let reading: Map<string, int> = new Map()
 
@@ -16,9 +17,13 @@ let landed: Map<string, bool> = new Map()
 
 let wanted = ""
 
-door function heldFor(model: string, cwd: string): HomeFacts {
+door function heldFor(model: string, cwd: string): HomeFacts | null {
   wanted = `${model}\n${cwd}`
-  return held.get(wanted) ?? idle()
+  return held.get(wanted)
+}
+
+door function projectFacts(cwd: string): HomeFacts | null {
+  return projects.get(cwd)
 }
 
 door function claimRead(model: string, cwd: string): bool {
@@ -35,6 +40,7 @@ door function holdRead(model: string, cwd: string, facts: HomeFacts) {
   const key = `${model}\n${cwd}`
   const before = held.get(key)
   held.set(key, facts)
+  projects.set(cwd, facts)
   reading.delete(key)
   if (before == null || !same(before, facts)) {
     landed.set(key, true)
@@ -59,15 +65,21 @@ door function keepRead(model: string, cwd: string): int uses files, shell, secre
 }
 
 function firstFacts(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
-  readAndHold(model, cwd)
-  return heldFor(model, cwd)
+  const prepared = read(model, cwd)
+  holdRead(model, cwd, prepared)
+  return heldFor(model, cwd) ?? prepared
 }
 
 function homeFacts(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
   if (claimRead(model, cwd)) {
     keepRead(model, cwd)
   }
-  return heldFor(model, cwd)
+  const current = heldFor(model, cwd)
+  if (current != null) {
+    return current
+  }
+  const project = projectFacts(cwd)
+  return project == null ? idle() : { ...project, signIn: sessionSignIn.sessionSignInGate(model) }
 }
 
 function same(a: HomeFacts, b: HomeFacts): bool {
