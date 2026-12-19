@@ -1,0 +1,13 @@
+const DESCRIPTION = { today: "Formats a file, or only a range of its lines, with the language server that owns formatting for its type — ruff for Python when it is installed — or sorts and prunes its imports. Without apply it returns the edits (file, line:character range, old → new text, up to 40 per file with the rest counted) and a plan token and writes nothing; with apply: true and that plan it writes exactly those edits.", text: "Format a file or line range with its language server (Python: ruff when available). Alternative: sort imports without unused entries. Without apply, get a plan token and edits without writes. Each edit gives file, `line:character` range and old and new text (40 per file plus a count of the rest). `apply:true` with that plan writes exactly those edits." }
+
+const FIELD_FILE_PATH = { today: "Absolute file path", text: "Absolute file path." }
+
+const FIELD_LINE = { today: "1-based start line (omit with endLine for whole file)", text: "Start line from 1. Omit both line and endLine for the entire file." }
+
+const FIELD_END_LINE = { today: "1-based inclusive end line", text: "Inclusive end line from 1." }
+
+const FIELD_ORGANIZE_IMPORTS = { today: "Sort and prune imports instead of formatting", text: "Sort imports without unused entries instead of format changes." }
+
+const FIELD_APPLY = { today: "Write edits (default false previews)", text: "Write edits. Default false: preview." }
+
+const FIELD_PLAN = { today: "Preview token (lsp-…); refuses if touched files changed. Omitted, apply requires current read coverage of touched lines", text: "Preview token (`lsp-…`). Changes to affected files invalidate it. Without it, apply requires current read coverage of affected lines." }

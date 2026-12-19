@@ -1,0 +1,35 @@
+const DESCRIPTION = { today: "Manage named long-running project processes and their readiness, logs and input. Returns current state and cursored output from one ordered stdout/stderr log; wait reports readiness or unmet conditions.", text: "Manage named project processes, readiness, logs and input over time. Get current state and output by cursor from one ordered stdout/stderr log. wait reports readiness or unmet conditions." }
+
+const FIELD_OP = { today: "restart reuses saved start spec", text: "restart uses the saved start specification." }
+
+const FIELD_NAME = { today: "Project service name (all ops except list)", text: "Project service name except for list." }
+
+const FIELD_COMMAND = { today: "start: executable (argv[0], no shell)", text: "start: executable (`argv[0]`, no shell)." }
+
+const FIELD_ARGS = { today: "start: argv", text: "start: argv." }
+
+const FIELD_CWD = { today: "start: working directory (default session cwd)", text: "start: working directory (default: session directory)." }
+
+const FIELD_ENV = { today: "start: extra env vars", text: "start: additional environment variables." }
+
+const FIELD_READINESS = { today: "start: readiness conditions — log regex · tcp port (host 127.0.0.1) · http url (GET, status 200) · file path · stable ms (the process alive that long).", text: "start conditions: log regex, TCP port (host 127.0.0.1), HTTP URL (GET 200), file path or time alive in ms." }
+
+const FIELD_READINESS_MODE = { today: "start: default \"all\"", text: "start (default: all)." }
+
+const FIELD_RESTART = { today: "start: default \"never\" (on-failure uses bounded backoff; stop suppresses)", text: "start (default: never). on-failure uses limited backoff. stop prevents restart." }
+
+const FIELD_LIFECYCLE = { today: "start: \"session\" (default, ends with session) or \"project\" (survives; any project session can stop)", text: "start: session (default, ends with session) or project (any project session can stop it). Project processes survive session end." }
+
+const FIELD_PTY = { today: "start: pseudo-terminal (screen bytes logged; input sends keystrokes; default false uses pipes)", text: "start: pseudo-terminal with screen bytes in the log and keystrokes as input. Default false uses pipes." }
+
+const FIELD_MODE = { today: "input: write sends raw bytes; submit adds Enter (default); eof closes stdin", text: "input: write sends raw bytes. submit adds Enter (default). eof closes stdin." }
+
+const FIELD_TIMEOUT_MS = { today: "wait: ms deadline (default 30000, 100–300000); input: reply wait in ms (default 500, 100–30000); clamped outside bounds", text: "Limits in ms: wait 100–300000 (default 30000), input reply 100–30000 (default 500). Values adjust to these limits." }
+
+const FIELD_CURSOR = { today: "logs: byte cursor from prior read (omit for tail)", text: "logs: byte cursor from prior read. Omit for tail." }
+
+const FIELD_LIMIT_LINES = { today: "logs/input: max lines (default 100)", text: "logs and input: maximum lines (default 100)." }
+
+const FIELD_FILTER_REGEX = { today: "logs: line regex filter", text: "logs: filter lines by regex." }
+
+const FIELD_TEXT = { today: "input: stdin text (spawning session only)", text: "input: stdin text from the original session only." }

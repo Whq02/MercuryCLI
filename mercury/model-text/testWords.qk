@@ -1,0 +1,43 @@
+const DESCRIPTION = { today: "Runs project tests from framework records, returning argv, counts, failures (name, file, line), diagnostics and a record at mercury://test/run/<id> (mercury://test/latest and mercury://test/failures track the newest; overflow output becomes an artifact ref). discover lists node ids or manifest runner profiles; rerunFailed reruns the latest failures; debug stops on one test's first line and leaves the debugger session open; report reads a record. reproduce writes one new test file from a JSON example of a call and its expected result or error, through the Write tool's own approval, for node --test, Vitest, Jest, Python (unittest or pytest), Go or Rust (cargo test), and runs nothing; the test's failure text says whether it saw the example's observed behaviour. compare reads two recorded runs of the same tests (the earlier one recorded before the change) and reports each test's transition; it runs nothing, records no check, and names what the pair does not show: the same tree in both runs, an unidentified tree, a test file that changed or was not pinned (a run pins the file its path or node names), a run that carries a verdictNote. Exit-code/record disagreements appear in verdictNote; matching zero tests returns zero counts (neither pass nor failure).", text: "Run project tests from framework records. Get argv, counts, failures (name, file, line), diagnostics and a record at `mercury://test/run/<id>`. `mercury://test/latest` and `mercury://test/failures` track the latest. Excess output becomes an artifact reference.\n\n`discover` lists node IDs or manifest profiles. rerunFailed repeats the latest failures. debug stops at one test's first line and keeps the session open. report reads a record.\n\nreproduce uses Write approval for one new test file from a JSON call example and expected result or error. Supports `node --test`, Vitest, Jest, Python (unittest or pytest), Go and Rust (`cargo test`). It runs nothing. Failure text reports whether the observed behavior occurred.\n\ncompare shows each test's transition between two recorded runs of the same tests, first before the change. It runs nothing and records no check. It identifies limits: same or unknown tree, changed or unpinned test file or a verdictNote. \n\nA run records the fixed version of the file in its path or node. verdictNote reports exit code and record differences. Zero matches give zero counts, neither pass nor failure." }
+
+const FIELD_FRAMEWORK = { today: "Default: pytest if importable, else unittest in Python; else manifest runner (package.json → node-test/vitest/jest · Cargo.toml → cargo · go.mod → go)", text: "Python: pytest if available, otherwise unittest. Other defaults by manifest: package.json for node-test/vitest/jest, Cargo.toml for cargo, go.mod for go." }
+
+const FIELD_PATH = { today: "run: test file/dir; reproduce: new test file (default follows the runner); outside session project selects its nearest manifest/Python root across all ops", text: "run: test file or directory. reproduce: new test file (default by runner). Outside the project all operations use the nearest manifest or Python root." }
+
+const FIELD_NODE = { today: "Test id (run optional, debug required) — pytest: file::test · unittest: mod.Class.test · node-test/vitest/jest: file::name or bare case name · go: TestName, TestName/sub or dir::TestName · cargo: mod::path::test", text: "Test ID (optional for run, required for debug). pytest: `file::test`. unittest: `mod.Class.test`. \n\nnode-test/vitest/jest: `file::name` or case name. \n\ngo: `TestName`, `TestName/sub` or `dir::TestName`. cargo: `mod::path::test`." }
+
+const FIELD_CHANGED = { today: "run: tests for changed working-tree files (vitest related · jest --findRelatedTests · changed test files for node-test/pytest · changed packages for go; unsupported on cargo)", text: "run tests for changed files: `vitest related`, `jest --findRelatedTests`, changed test files for node-test/pytest, changed packages for go. Not available for cargo." }
+
+const FIELD_PROFILE = { today: "run: rp-… id from discover", text: "run: `rp-…` ID from `discover`." }
+
+const FIELD_SESSION = { today: "debug: session name left open (default \"test\")", text: "debug: session to keep open (default test)." }
+
+const FIELD_FILE = { today: "debug: breakpoint source file", text: "debug: source file for breakpoints." }
+
+const FIELD_LINES = { today: "debug: breakpoint lines in file", text: "debug: breakpoint lines in file." }
+
+const FIELD_RUN_ID = { today: "report, compare: run id (default latest)", text: "report/compare: run ID (default latest)." }
+
+const FIELD_BASELINE = { today: "compare: earlier run id (default: newest earlier run of the same tests on another tree)", text: "compare: earlier run ID (default: latest prior run of the same tests on another tree)." }
+
+const FIELD_EXAMPLE = { today: "reproduce: one behavioural example as JSON data", text: "reproduce: one JSON example of behavior." }
+
+const FIELD_EXAMPLE_MODULE = { today: "source file exercised (.py, .js/.mjs/.cjs/.ts/.mts/.cts, .go or .rs)", text: "Source file under test (.py, .js/.mjs/.cjs/.ts/.mts/.cts, .go or .rs)." }
+
+const FIELD_EXAMPLE_CALL = { today: "exported name; dotted for a member (Cart.total); \"default\" for the default export", text: "Export name, dotted for a member (`Cart.total`). Use default for the default export." }
+
+const FIELD_EXAMPLE_CONSTRUCT = { today: "Python or JS/TS constructor arguments: the first name is a class and the call is made on its instance", text: "Python or JS/TS constructor arguments. The first name is a class. Call the member on its instance." }
+
+const FIELD_EXAMPLE_EXPECTED_0_RETURNS = { today: "JSON result", text: "JSON result." }
+
+const FIELD_EXAMPLE_EXPECTED_1_THROWS = { today: "error text: type name or part of the message", text: "Error type name or message fragment." }
+
+const FIELD_EXAMPLE_EXPECTED = { today: "the right behaviour: returns or throws", text: "Expected behavior: returns or throws." }
+
+const FIELD_EXAMPLE_OBSERVED = { today: "the reported wrong behaviour: returns or throws", text: "Incorrect observed behavior: returns or throws." }
+
+const FIELD_EXAMPLE_OBSERVED_0_RETURNS = { today: "JSON result", text: "JSON result." }
+
+const FIELD_EXAMPLE_OBSERVED_1_THROWS = { today: "error text: type name or part of the message", text: "Error type name or message fragment." }
+
+const FIELD_NAME = { today: "reproduce: test name (default \"<call> regression\")", text: "reproduce: test name (default `<call> regression`)." }

@@ -1,0 +1,13 @@
+const DESCRIPTION = { today: "Renames a symbol and its references across the language server workspace. Preview returns edits and a plan. apply: true with the plan or current read coverage writes atomically and reports diagnostics.", text: "Rename a symbol and its references across the language server workspace. Preview gives edits and a plan. `apply:true` with the plan or current read coverage writes atomically and reports diagnostics." }
+
+const FIELD_FILE_PATH = { today: "Absolute file path", text: "Absolute file path." }
+
+const FIELD_LINE = { today: "1-based symbol line", text: "Symbol line from 1." }
+
+const FIELD_CHARACTER = { today: "1-based character", text: "Character from 1." }
+
+const FIELD_NEW_NAME = { today: "New symbol name", text: "New symbol name." }
+
+const FIELD_APPLY = { today: "Write edits (default false previews)", text: "Write edits. Default false: preview." }
+
+const FIELD_PLAN = { today: "Preview token (lsp-…); refuses if touched files changed. Omitted, apply requires current read coverage of touched lines", text: "Preview token (`lsp-…`). Changes to affected files invalidate it. Without it, apply requires current read coverage of affected lines." }

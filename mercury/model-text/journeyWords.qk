@@ -1,0 +1,17 @@
+const DESCRIPTION = { today: "Run a local application check across services, HTTP, commands, files and diagnostics. Returns per-step evidence, cleanup outcome and a verdict; the first failure skips remaining steps.", text: "Verify a local application through services, HTTP, commands, files and diagnostics. Get evidence per step, cleanup outcome and verdict. The first failure skips later steps." }
+
+const FIELD_OBJECTIVE = { today: "run: verification goal", text: "run: verification goal." }
+
+const FIELD_STEPS = { today: "run: ordered steps", text: "run: steps in order." }
+
+const FIELD_STEPS_2_URL = { today: "Loopback URL (127.0.0.1, localhost, ::1)", text: "Loopback URL (`127.0.0.1`, `localhost`, `::1`)." }
+
+const FIELD_STEPS_5_PATTERN = { today: "Regex matched on service logs", text: "Regex for service logs." }
+
+const FIELD_STEPS_6_FILES = { today: "Files checked for parse diagnostics", text: "Files for parse diagnostics." }
+
+const FIELD_STEPS_7_JSON_PATH = { today: "Dot path in last http.request's JSON response (data.items.0.id), compared as text", text: "Dot path in the last `http.request` JSON response (`data.items.0.id`) for text comparison." }
+
+const FIELD_CLEANUP = { today: "Default stop-started (stops services this journey started); keep leaves them running until session end", text: "stop-started (default) stops services this operation started. keep leaves them active until session end." }
+
+const FIELD_ID = { today: "status: jy-… id", text: "status: `jy-…` ID." }

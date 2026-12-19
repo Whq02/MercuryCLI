@@ -1,0 +1,17 @@
+const DESCRIPTION = { today: "Reads definitions, references, types, callers, symbols, diagnostics and server status. Impact groups uses, dependent packages and suggested tests. Only check runs compilers, under Bash permissions.", text: "Read definitions, references, types, callers, symbols, diagnostics and server status. Impact groups uses, dependent packages and suggested tests. Only check runs compilers with Bash permissions." }
+
+const FIELD_OPERATION = { today: "documentSymbol uses filePath; workspaceSymbol uses query/limit (filePath selects server); diagnostics uses paths or filePath; check runs project compilers via Bash (paths or filePath, default cwd); impact uses paths or filePath (optionally line + character), defaulting to transaction changes since the last check; serverStatus uses optional filePath; all others use filePath + line + character. Unused args are ignored", text: "`documentSymbol`: filePath. `workspaceSymbol`: query with limit (filePath selects server).\n\n`diagnostics`: paths or filePath. `check`: project compilers through Bash with paths or filePath (default cwd).\n\n`impact`: paths or filePath, optional line and character (default transaction changes since last check). `serverStatus`: optional filePath. \n\nOther operations: filePath, line and character. Unused arguments have no effect." }
+
+const FIELD_FILE_PATH = { today: "Absolute file path", text: "Absolute file path." }
+
+const FIELD_LINE = { today: "1-based symbol line", text: "Symbol line from 1." }
+
+const FIELD_CHARACTER = { today: "1-based character", text: "Character from 1." }
+
+const FIELD_QUERY = { today: "workspaceSymbol: symbol name or substring", text: "workspaceSymbol: symbol name or substring." }
+
+const FIELD_LIMIT = { today: "workspaceSymbol or impact: max results; diagnostics: page size", text: "workspaceSymbol/impact: maximum results. diagnostics: page size." }
+
+const FIELD_PATHS = { today: "diagnostics: files or directories; check: project roots or manifests; impact: changed files", text: "diagnostics: files or directories. check: project roots or manifests. impact: changed files." }
+
+const FIELD_CURSOR = { today: "diagnostics: continue the same paths", text: "diagnostics: continue with the same paths." }

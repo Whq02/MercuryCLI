@@ -1,0 +1,13 @@
+const DESCRIPTION = { today: "Moves a declaration with its uses: TS/JS, Python (Rope), Rust to an existing or new child module in its crate, Go to another file in the package, or across packages with gopls v0.25+, C++ bodies between source and header. Preview returns edits and a plan. apply: true with the plan or current read coverage writes atomically and reports diagnostics.", text: "Move a declaration and its uses in TS/JS or Python (Rope). Rust: new or current child module in the crate. Go: another package file or across packages with gopls v0.25+. \n\nC++: bodies between source and header. \n\nPreview gives edits and a plan. `apply:true` with the plan or current read coverage writes atomically and reports diagnostics." }
+
+const FIELD_FILE_PATH = { today: "Absolute source file path", text: "Absolute source file path." }
+
+const FIELD_LINE = { today: "1-based declaration line", text: "Declaration line from 1." }
+
+const FIELD_CHARACTER = { today: "1-based declaration character", text: "Declaration character from 1." }
+
+const FIELD_TARGET_PATH = { today: "Destination file (created or appended)", text: "Destination file to create or append to." }
+
+const FIELD_APPLY = { today: "Write edits (default false previews)", text: "Write edits. Default false: preview." }
+
+const FIELD_PLAN = { today: "Preview token (lsp-…); refuses if touched files changed. Omitted, apply requires current read coverage of touched lines", text: "Preview token (`lsp-…`). Changes to affected files invalidate it. Without it, apply requires current read coverage of affected lines." }
