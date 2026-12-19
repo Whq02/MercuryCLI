@@ -1287,6 +1287,7 @@ const DICTIONARY: Entry[] = [
   { forms: "committed", role: ADJECTIVE, meaning: "Recorded in a revision of the repository." },
   { forms: "non-zero", role: ADJECTIVE, meaning: "With a numerical value other than zero." },
   { forms: "recursively", role: ADVERB, meaning: "With the same operation on each nested item to which it applies." },
+  { forms: "apologize apologizes apologized", role: VERB, meaning: "Say that you are sorry for an error." },
 ]
 
 type Vocabulary = { roles: Map<string, int>, roots: Map<string, int>, conflict: string }
