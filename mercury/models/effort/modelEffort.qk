@@ -126,6 +126,17 @@ function effortVocabularyFor(target: route.Target): EffortVocabularyView {
   if (target.family == "local") {
     return target.wire == "responses" ? { kind: "provider", vocabulary: effortLadder.EFFORT_LEVELS, thinkingGated: false, thinkingOffWire: null, steps: new Map() } : unserved()
   }
+  if (target.family == "qwen") {
+    const vocabulary = qwenPins.qwenEffortVocabulary(target.model)
+    if (vocabulary.length == 0) {
+      return unserved()
+    }
+    let steps: Map<string, string> = new Map()
+    for (const pair of qwenPins.qwenEffortSteps(target.model)) {
+      steps.set(pair[0], pair[1])
+    }
+    return { kind: "provider", vocabulary, thinkingGated: true, thinkingOffWire: null, steps }
+  }
   if (target.family == "openai-compat") {
     const vocabulary = compatCatalogue.displayedEfforts(target.model)
     return vocabulary.length == 0 ? unserved() : { kind: "provider", vocabulary, thinkingGated: false, thinkingOffWire: null, steps: new Map() }
@@ -331,7 +342,8 @@ function requestEffort(target: route.Target, appStateEffortValue: string): strin
 }
 
 function forRequest(target: route.Target, truth: EffortResolution): string {
-  return target.family == "openai" || target.family == "openai-compat" ? truth.requested : truth.wire
+  const pending = !truth.supportsEffort && compatChatCallModel.road(target.family)?.efforts != null
+  return pending || target.family == "openai" || target.family == "openai-compat" ? truth.requested : truth.wire
 }
 
 function resolveStampedEffortTruth(target: route.Target, stamped: string, context: EffortTruthContext): EffortResolution {

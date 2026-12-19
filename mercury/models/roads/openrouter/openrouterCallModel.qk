@@ -93,11 +93,7 @@ function openrouterRemedy(): compatChatCallModel.Remedy | null {
 }
 
 function liveOf(model: openrouterCatalogue.OpenrouterLiveModel): compatRoadCatalogue.Live {
-  const stated = model.reasoning?.supportedEfforts
-  let efforts: string[] | null = null
-  if (stated != null) {
-    efforts = stated.filter(level => compatWire.OPENROUTER_REASONING_EFFORTS.includes(level))
-  }
+  const efforts = model.reasoning?.supportedEfforts
   return { id: model.id, created: model.createdAtS ?? 0, displayName: model.name, contextWindow: model.contextLength, outputMax: model.maxCompletionTokens, efforts, defaultEffort: model.reasoning?.defaultEffort, supportedParameters: model.supportedParameters, inputModalities: model.inputModalities, deprecation: model.expirationDate }
 }
 
