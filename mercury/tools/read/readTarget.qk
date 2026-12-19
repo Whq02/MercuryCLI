@@ -28,10 +28,29 @@ function isDirectoryTarget(fullPath: string): bool uses files {
   }
 }
 
-function renderDirectoryTarget(fullPath: string): RenderedTarget uses files {
+function refused(denial: filesystem.ReadDenial, entry: string, link: bool): bool uses files, shell {
+  if (protectedPaths.mercurySecretPath(entry, denial.cwd) != null) {
+    return true
+  }
+  if (!link) {
+    return filesystem.readDeniedBy(denial, entry)
+  }
+  for (const form of fsOperations.getPathsForPermissionCheck(entry, null)) {
+    if (filesystem.readDeniedBy(denial, form)) {
+      return true
+    }
+  }
+  return false
+}
+
+function renderDirectoryTarget(fullPath: string): RenderedTarget uses files, shell {
+  const denial = filesystem.readDenial(permissionDoor.toolPermissionContext(), fullPath)
   let names: string[] = []
   try {
     for (const entry of files.list(fullPath)) {
+      if (refused(denial, paths.join(filesPath.style(), fullPath, entry.name), entry.kind == "link")) {
+        continue
+      }
       names.push(entry.kind == "folder" ? `${entry.name}/` : entry.name)
     }
   } catch (e: NotFound) {
