@@ -586,10 +586,11 @@ function crewmateNamed(call: dialog.Part): bool {
 
 function crewmateOfCall(state: AppStateStore.AppState, callId: string): crewFacts.CrewmateFacts | null {
   const seat = crew.seatOfCall(callId)
+  const agents = crewFacts.crewmatesOf(state.crew)
   if (seat == "") {
-    return null
+    return crewFacts.crewmateByToolUse(agents, callId)
   }
-  for (const facts of crewFacts.crewmatesOf(state.crew)) {
+  for (const facts of agents) {
     if (facts.seat == seat) {
       return facts
     }
