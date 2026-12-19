@@ -126,7 +126,9 @@ function run(mut r: Reader, s: string, ended: bool): Key[] {
   return out
 }
 
-function orphaned(s: string, at: int): int {
+function orphaned(s: string, at: int): int
+  requires at >= 0 && at < s.length
+{
   const first = s.charCodeAt(at)
   let i = first == 91 ? at + 1 : at
   if (i < s.length && s.charCodeAt(i) == 60) {
@@ -184,7 +186,9 @@ function opens(s: string, from: int): bool {
   return true
 }
 
-function span(s: string, at: int): int {
+function span(s: string, at: int): int
+  requires at >= 0 && at < s.length
+{
   const b = s.charCodeAt(at)
   if (b >= 0x80) {
     const end = utf8.next(s, at)
@@ -278,7 +282,9 @@ function strung(s: string, at: int): int {
   return 0
 }
 
-function cut(s: string, at: int): int {
+function cut(s: string, at: int): int
+  requires at >= 0 && at < s.length
+{
   if (s.charCodeAt(at) != 27) {
     return s.length - at
   }
@@ -301,7 +307,9 @@ function numeric(s: string, from: int, to: int): bool {
   return to > from
 }
 
-function decode(s: string, at: int, size: int): Key | null {
+function decode(s: string, at: int, size: int): Key | null
+  requires at >= 0 && at < s.length
+{
   const b = s.charCodeAt(at)
   if (b == 27) {
     return escaped(s, at, size)
