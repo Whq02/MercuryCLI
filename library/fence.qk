@@ -102,7 +102,9 @@ function columns(text: string, end: int): int {
   return column
 }
 
-function run(text: string, at: int): int {
+function run(text: string, at: int): int
+  requires at >= 0
+{
   let end = at
   while (end < text.length && text.charCodeAt(end) == text.charCodeAt(at)) {
     end += 1
