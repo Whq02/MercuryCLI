@@ -50,63 +50,13 @@ function width(tag: int): int fails Malformed {
   fail Malformed { note: "unknown GGUF value type" }
 }
 
-door function unpackHalf(src: int, dst: int, count: int, stride: int, convert: int) uses shell {
-  if (convert == 0) {
-    for (let i = 0; i < count; i += 1) {
-      system.setReal(dst + i * 4, 4, system.real(src + i * stride, 2))
-    }
-    return
-  }
-  const buffers = system.memory(64)
-  system.setWord(buffers, 8, src)
-  system.setWord(buffers + 8, 8, stride == 2 ? 1 : count)
-  system.setWord(buffers + 16, 8, stride == 2 ? count : 1)
-  system.setWord(buffers + 24, 8, stride == 2 ? count * 2 : stride)
-  system.setWord(buffers + 32, 8, dst)
-  system.setWord(buffers + 40, 8, stride == 2 ? 1 : count)
-  system.setWord(buffers + 48, 8, stride == 2 ? count : 1)
-  system.setWord(buffers + 56, 8, stride == 2 ? count * 4 : 4)
-  const rc = system.call(convert, "ppp>p", [buffers, buffers + 32, 0])
-  system.release(buffers)
-  if (rc != 0) {
-    unpackHalf(src, dst, count, stride, 0)
-  }
-}
-
-door function unpack(src: int, dst: int, n: int, quant: int) uses files, shell {
-  if (quant == 0) {
+door function unpack(src: int, dst: int, n: int, quant: int) uses shell {
+  if (quant == 8) {
+    system.expandQ8(src, dst, n)
+  } else if (quant == 1) {
+    system.expandHalf(src, dst, n)
+  } else {
     system.write(dst, system.read(src, n * 4))
-    return
-  }
-  const convert = f32.accelerate("vImageConvert_Planar16FtoPlanarF")
-  if (quant == 1) {
-    unpackHalf(src, dst, n, 2, convert)
-    return
-  }
-  const blocks = n / 32
-  const extend = f32.accelerate("vDSP_vflt8")
-  const scale = f32.accelerate("vDSP_vmul")
-  if (extend != 0 && scale != 0) {
-    const scales = system.memory(blocks * 4)
-    unpackHalf(src, scales, blocks, 34, convert)
-    for (let base = 0; base < blocks; base += 2048) {
-      const length = min(blocks - base, 2048)
-      for (let j = 0; j < 32; j += 1) {
-        const out = dst + 128 * base + j * 4
-        system.call(extend, "ppppp>v", [src + base * 34 + 2 + j, 34, out, 32, length])
-        system.call(scale, "ppppppp>v", [scales + base * 4, 1, out, 32, out, 32, length])
-      }
-    }
-    system.release(scales)
-    return
-  }
-  for (let b = 0; b < blocks; b += 1) {
-    const pos = src + 34 * b
-    const factor = system.real(pos, 2)
-    for (let j = 0; j < 32; j += 1) {
-      const x = system.word(pos + 2 + j, 1)
-      system.setReal(dst + b * 128 + j * 4, 4, (x > 127 ? x - 256 : x) * factor)
-    }
   }
 }
 
@@ -153,7 +103,7 @@ function assemble(meta: Metadata, tensors: Map<string, Weight>, storage: int, wo
   return { meta, tokens, positions, types, embedding, layers, storage }
 }
 
-door function parse(base: int, size: int): Model uses files, shell fails Malformed {
+door function parse(base: int, size: int): Model uses shell fails Malformed {
   let cur: Cursor = { base, offset: 0, end: size }
   if (read(cur, 4) != 0x46554747) {
     fail Malformed { note: "not a GGUF model" }
