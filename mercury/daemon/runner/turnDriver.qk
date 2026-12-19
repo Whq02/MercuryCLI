@@ -21,7 +21,7 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
   }
   commandQueue.remove(pending, now)
   for (const note of noticed()) {
-    parts = parts.concat(attachmentDrain.queuedParts({ mode: "task-notification", value: note, sentAt: now }, now))
+    parts = parts.concat(attachmentDrain.queuedParts({ mode: "task-notification", value: note.text, sentAt: now }, now))
   }
   if (parts.length == 0) return null
   queueRows()
@@ -121,7 +121,7 @@ function nextUp(): runnerPorts.Queued | null uses clock {
   return runnerPorts.dequeue()
 }
 
-function noticed(): string[] uses files, clock {
+function noticed(): systemNotice.Notice[] uses files, clock {
   return crew.news().concat(shellTaskState.drain(""))
 }
 

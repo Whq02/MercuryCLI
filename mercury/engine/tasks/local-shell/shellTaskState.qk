@@ -13,7 +13,7 @@ type Glance = { status: string, backgrounded: bool, code: int, killedBy: string,
 
 let tasks: Map<string, LocalShellTaskState> = new Map()
 let views: Map<string, LiveView> = new Map()
-let notices: string[] = []
+let notices: systemNotice.Notice[] = []
 let owners: string[] = []
 let lifetime = "session"
 let standing = ""
@@ -159,19 +159,19 @@ door function owned(seat: string): string[] {
   return found
 }
 
-door function queue(seat: string, text: string) {
+door function queue(seat: string, notice: systemNotice.Notice) {
   owners.push(seat)
-  notices.push(text)
+  notices.push(notice)
 }
 
 door function waitingFor(seat: string): bool {
   return owners.includes(seat)
 }
 
-door function drain(seat: string): string[] uses clock {
-  let taken: string[] = []
+door function drain(seat: string): systemNotice.Notice[] uses clock {
+  let taken: systemNotice.Notice[] = []
   let keptOwners: string[] = []
-  let keptNotices: string[] = []
+  let keptNotices: systemNotice.Notice[] = []
   for (let i = 0; i < notices.length; i += 1) {
     if (owners[i] == seat) {
       if (seat == "" && runnerRows.isArmed()) bindNotificationFrames.drained(notices[i], clock.now())

@@ -83,7 +83,7 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
   }
   if (seat == "") {
     const notes = crew.noted()
-    const fitted = summaryRoom.fitCompletionNotices(notes.map(note => note.text), chat.history(), crew.leadSelector())
+    const fitted = summaryRoom.fitCompletionNotices(notes.map(note => note.notice.text), chat.history(), crew.leadSelector())
     for (let i = 0; i < notes.length; i += 1) {
       parts = parts.concat(queuedParts({ value: fitted[i], mode: "task-notification", sentAt: notes[i].at }, now))
     }
@@ -125,6 +125,14 @@ function atToolBoundary(seat: string, sleepRan: bool, mut awaitingReply: json.Va
     }
   }
   return seat == "" ? drained.concat(modeNoticeParts()) : drained
+}
+
+function noticeParts(notices: systemNotice.Notice[], now: int): dialog.Part[] {
+  let parts: dialog.Part[] = []
+  for (const notice of notices) {
+    parts = parts.concat(queuedParts({ value: notice.text, mode: "task-notification", sentAt: now }, now))
+  }
+  return parts
 }
 
 function modeNoticeParts(): dialog.Part[] {

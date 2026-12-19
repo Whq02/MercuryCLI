@@ -231,11 +231,15 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
         chat.setAppState(state => ({ ...state, live: { ...state.live, tip } }))
       }
     }
+    if (act.kind == "board" && focusedConnector.hasFocusedSession()) {
+      for (const notice of act.notices ?? []) sessionSend.sendNotice(notice, clock.now())
+      continue
+    }
     if (focusedConnector.hasFocusedSession()) {
       sessionSend.sendToSession(act.text, pastes ?? new Map(), clock.now())
       continue
     }
-    const alive = act.kind == "board" ? submitLine.sent(chatting.target, chatting.selector, allowCommands, chatting, words, (act.parts ?? [words]).map(part => dialog.text(part))) : submitLine.entered(chatting.target, chatting.selector, allowCommands, chatting, words, images)
+    const alive = act.kind == "board" ? submitLine.sent(chatting.target, chatting.selector, allowCommands, chatting, "", attachmentDrain.noticeParts(act.notices ?? [], clock.now())) : submitLine.entered(chatting.target, chatting.selector, allowCommands, chatting, words, images)
     if (!alive) {
       screen.error(chat.end())
       oasisBg.exitOasisBg()
@@ -294,7 +298,7 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
     if (queued != null) {
       chat.drained([], attachmentDrain.queuedTexts())
       if (queued.origin == "saturn") {
-        return { act: { kind: "board", text: queued.value, parts: [queued.value] }, released }
+        return { act: { kind: "board", text: "", notices: [systemNotice.wake(queued.value)] }, released }
       }
       return { act: { kind: "submit", text: queued.value, pastedContents: queued.pastedContents ?? new Map() }, released }
     }
@@ -312,11 +316,11 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
       if (!awaitOperator && !released) {
         const lines = crew.news()
         if (lines.length > 0) {
-          return { act: { kind: "board", text: lines.join("\n"), parts: lines }, released }
+          return { act: { kind: "board", text: "", notices: lines }, released }
         }
         const ended = shellTaskState.drain("")
         if (ended.length > 0) {
-          return { act: { kind: "board", text: ended.join("\n"), parts: ended }, released }
+          return { act: { kind: "board", text: "", notices: ended }, released }
         }
       }
     }

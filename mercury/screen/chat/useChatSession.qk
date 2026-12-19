@@ -156,7 +156,7 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
       parts = parts.concat(attachmentDrain.queuedParts(notice, clock.now()))
     }
     for (const raw of ended) {
-      parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw), meta: true, attachment: "queued_command" })
+      parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw.text), meta: true, attachment: "queued_command" })
     }
     parts = parts.concat(modeNotice)
     request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, "", note.line), ...note.parts, ...started], at: clock.now(), id: note.id })
@@ -211,7 +211,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
     if (lines.length == 0) {
       break
     }
-    kept = startTurn.run(target, selector, allowCommands, kept, lines.join("\n"), lines.map(line => dialog.text(line)), "")
+    kept = startTurn.run(target, selector, allowCommands, kept, "", attachmentDrain.noticeParts(lines, clock.now()), "")
   }
   crew.close()
   left(record, kept == null ? 70 : kept.status)

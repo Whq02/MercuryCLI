@@ -114,5 +114,5 @@ function killAll() uses files, shell, screen, clock, random {
     return
   }
   const summary = stopped.length == 1 ? `the background crewmate "${stopped[0]}" was stopped` : `${stopped.length} background crewmates were stopped: ${stopped.map(description => `"${description}"`).join(", ")}`
-  restartCarry.rememberCompletion(`<${messageTags.TASK_NOTIFICATION_TAG}>\n<${messageTags.STATUS_TAG}>killed</${messageTags.STATUS_TAG}>\n<${messageTags.SUMMARY_TAG}>${summary}</${messageTags.SUMMARY_TAG}>\n</${messageTags.TASK_NOTIFICATION_TAG}>`, clock.now())
+  restartCarry.rememberCompletion(systemNotice.task(`<${messageTags.TASK_NOTIFICATION_TAG}>\n<${messageTags.STATUS_TAG}>killed</${messageTags.STATUS_TAG}>\n<${messageTags.SUMMARY_TAG}>${summary}</${messageTags.SUMMARY_TAG}>\n</${messageTags.TASK_NOTIFICATION_TAG}>`), clock.now())
 }

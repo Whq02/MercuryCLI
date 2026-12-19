@@ -135,7 +135,7 @@ function settleEndedShell(id: string) uses files, shell, clock, random, screen, 
   const summary = prompts.backgroundSummary(label, status, task.code)
   const excerpt = readBackgroundOutputExcerpt(task.outputFile)
   const value = prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile, { bytes: excerpt.totalBytes }), status, task.code, summary, excerpt.output)
-  shellTaskState.queue(task.seat, value)
+  shellTaskState.queue(task.seat, systemNotice.task(value))
 }
 
 function looksLikeInteractivePrompt(tail: string): bool {
@@ -184,14 +184,14 @@ function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: i
     return { size: watch.size, quietSince: now, told: false }
   }
   const summary = prompts.backgroundBlocked(task.description, tail.trimEnd())
-  shellTaskState.queue(task.seat, prompts.taskNotification(task.id, task.toolUseId, "", task.outputFile, "", "", 0, summary, ""))
+  shellTaskState.queue(task.seat, systemNotice.task(prompts.taskNotification(task.id, task.toolUseId, "", task.outputFile, "", "", 0, summary, "")))
   return { size: watch.size, quietSince: now, told: true }
 }
 
 function taken(seat: string): string[] uses clock {
   let framed: string[] = []
   for (const raw of shellTaskState.drain(seat)) {
-    framed.push(prompts.backgroundFinished(raw))
+    framed.push(prompts.backgroundFinished(raw.text))
   }
   return framed
 }
