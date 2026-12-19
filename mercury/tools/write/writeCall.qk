@@ -172,7 +172,7 @@ function validateInput(given: json.Value, use: tool.Use): string uses files, she
   try {
     const structured = target.isRemotePath(filePath) ? null : sqliteTargetPreview.parseStructuredWriteTarget(filePath, cwd)
     if (structured != null) {
-      structuredTargets.validateWrite(filePath, structured, given, use.seat)
+      structuredTargets.validateWrite(filePath, structured, given, use.seat, true)
       return ""
     }
     validatePath(filePath, filesPath.expandPath(filePath, cwd))

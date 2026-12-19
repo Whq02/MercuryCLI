@@ -351,23 +351,23 @@ function renderArchiveTarget(containerPath: string, ext: string, subtarget: stri
           children.push(`${entries[i].name}\t(${entries[i].uncompressedSize} B)`)
         }
       }
-      return { text: [prompts.archiveDirectoryHead(ext, entry.name, children.length)].concat(children).join("\n"), ownBytes: false }
+      return { text: [prompts.archiveDirectoryHead(ext, entry.name, children.length)].concat(children).join("\n"), ownBytes: false, identity: null }
     }
     const special = isNestedArchiveOrBinaryEntry(entry.name)
     if (special != null) {
-      return { text: prompts.archiveSpecialEntry(ext, entry.name, special.kind == "nested-archive" ? prompts.nestedArchiveWords(special.ext) : prompts.binaryFileWords(special.ext), entry.uncompressedSize), ownBytes: false }
+      return { text: prompts.archiveSpecialEntry(ext, entry.name, special.kind == "nested-archive" ? prompts.nestedArchiveWords(special.ext) : prompts.binaryFileWords(special.ext), entry.uncompressedSize), ownBytes: false, identity: null }
     }
     const data = isTar ? entry.data ?? "" : extractZipEntryBuffer(zipBuf, entry)
     if (hasNonTextBytes(data)) {
-      return { text: prompts.archiveBinaryEntry(ext, entry.name, data.length), ownBytes: false }
+      return { text: prompts.archiveBinaryEntry(ext, entry.name, data.length), ownBytes: false, identity: null }
     }
-    return { text: utf8.repair(data), ownBytes: true }
+    return { text: utf8.repair(data), ownBytes: true, identity: null }
   }
   let lines = [prompts.archiveListingHead(ext, entries.length, containerPath)]
   for (const e of entries) {
     lines.push(e.isDirectory ? `${e.name}\t(dir)` : `${e.name}\t(${e.uncompressedSize} B)`)
   }
-  return { text: lines.join("\n"), ownBytes: false }
+  return { text: lines.join("\n"), ownBytes: false, identity: null }
 }
 
 function decodeXmlEntities(text: string): string {
@@ -942,20 +942,8 @@ function renderSqliteRowTarget(db: sqliteFile.Db, dbPath: string, object: sqlite
   if (picked.rows.length > 1) {
     fail RichRefusal { message: prompts.sqliteRowAmbiguous(object.name, picked.matchColumn, selector.value) }
   }
-  let names: string[] = []
-  let cells: sqliteFile.Cell[] = []
-  if (address.kind == "rowid") {
-    names.push(address.column)
-    cells.push(sqliteFile.whole(picked.rows[0].rowid))
-  }
-  for (let i = 0; i < shape.columns.length; i += 1) {
-    if (shape.columns[i].hidden == 2) {
-      fail RichRefusal { message: prompts.notBuiltYet(`a generated column's value (${shape.columns[i].name}: a SQL engine)`) }
-    }
-    names.push(shape.columns[i].name)
-    cells.push(picked.rows[0].cells[i])
-  }
-  return { text: sqliteTargetPreview.renderSqliteRow(names, cells), ownBytes: true }
+  const view = sqliteTargetPreview.rowView(shape, address, picked.rows[0].rowid, picked.rows[0].cells)
+  return { text: sqliteTargetPreview.renderSqliteRow(view.names, view.cells), ownBytes: true, identity: sqliteTargetPreview.sqliteRowIdentity(view) }
 }
 
 function renderSqliteTarget(dbPath: string, subtarget: string): richFormatLane.RichRender uses files fails RichRefusal {
@@ -1007,7 +995,7 @@ function renderSqliteTarget(dbPath: string, subtarget: string): richFormatLane.R
           lines.push(row)
         }
       }
-      return { text: lines.join("\n"), ownBytes: false }
+      return { text: lines.join("\n"), ownBytes: false, identity: null }
     }
     if (subtarget != "") {
       fail RichRefusal { message: prompts.sqliteObjectNotFound(subtarget, dbPath, "(none)") }
@@ -1041,7 +1029,7 @@ function renderSqliteTarget(dbPath: string, subtarget: string): richFormatLane.R
         }
       }
     }
-    return { text: lines.join("\n"), ownBytes: false }
+    return { text: lines.join("\n"), ownBytes: false, identity: null }
   } catch (e: sqliteFile.Malformed) {
     fail RichRefusal { message: e.message }
   } catch (e: sqliteTargetPreview.ContainerRefusal) {

@@ -50,11 +50,6 @@ function unverified(dir: string, note: string): ScopeIdentityState uses files {
   return snap == null ? { state: "unverified", note } : { state: "unverified", email: snap, note }
 }
 
-function anthropicAccountApiBase(): string uses shell {
-  const base = shell.env("ANTHROPIC_BASE_URL") ?? ""
-  return base != "" ? base : oauth.BASE_API_URL
-}
-
 function resolveUncached(dir: string): ScopeIdentityState uses files, shell, network, clock, random, screen, secrets {
   const creds = scopedCredentialRead.readAccountOAuthCreds(dir)
   if (creds == null) {
@@ -67,7 +62,7 @@ function resolveUncached(dir: string): ScopeIdentityState uses files, shell, net
     }
     return { state: "signed-out" }
   }
-  const response = fetchDeadline.fetchWithProviderDeadline("anthropic", PROFILE_TIMEOUT_MS, "GET", `${anthropicAccountApiBase()}/api/oauth/profile`, { authorization: `Bearer ${creds.accessToken}` }, "")
+  const response = fetchDeadline.fetchWithProviderDeadline("anthropic", PROFILE_TIMEOUT_MS, "GET", `${oauth.anthropicAccountApiBase()}/api/oauth/profile`, { authorization: `Bearer ${creds.accessToken}` }, "")
   if (response.status == 0) {
     return unverified(dir, `offline (${response.error == fetchDeadline.deadlineBreachLine("anthropic", PROFILE_TIMEOUT_MS) ? "TimeoutError" : "TypeError"})`)
   }
