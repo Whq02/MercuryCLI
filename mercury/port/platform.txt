@@ -159,7 +159,7 @@ src/platform/json-schema/jsonSchemaEngine.ts -> mercury/platform/json-schema/jso
 src/platform/text/textSegments.ts -> mercury/platform/text/textSegments.qk (getRelativeTimeFormat and getTimeZone are Intl's, not ported)
 src/platform/files/projectBoundary.ts -> mercury/platform/files/projectBoundary.qk
 src/platform/git/worktree/worktree.ts -> mercury/platform/git/worktree/worktree.qk (folders placed behind a launch are placed before it returns)
-src/platform/git/worktree/worktreeClone.ts -> mercury/platform/git/worktree/worktreeClone.qk
+src/platform/git/worktree/worktreeClone.ts -> mercury/platform/git/worktree/worktreeClone.qk (Serialize the macOS clone batches. Copy folders and file pairs in parallel (04077da28).)
 src/platform/git/worktree/baseline.ts -> mercury/platform/git/worktree/baseline.qk
 src/platform/git/worktree/delta.ts -> mercury/platform/git/worktree/delta.qk
 src/platform/git/worktree/git.ts -> mercury/platform/git/worktree/worktreeGit.qk

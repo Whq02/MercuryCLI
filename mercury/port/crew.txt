@@ -1,9 +1,9 @@
-src/crew/board/party.ts -> mercury/crew/board/party.qk
-src/crew/crewmates/crewmateTranscriptReader.ts -> mercury/crew/crewmates/crewmateTranscriptReader.qk
+src/crew/board/party.ts -> mercury/crew/board/party.qk (Resolve addresses from the recipients of the event. Select new posts only (908d03a6b, e371451fd).)
+src/crew/crewmates/crewmateTranscriptReader.ts -> mercury/crew/crewmates/crewmateTranscriptReader.qk (Read the start and end of a large transcript. Keep the prompt, usage and recent reasoning (664413e80).)
 src/crew/crewmates/crewmateView.ts -> mercury/crew/crewmates/crewmateView.qk
 src/crew/board/implementation.ts -> mercury/crew/board/boardImplementation.qk (NotYet inside)
-src/crew/board/seam.ts -> mercury/crew/board/boardSeam.qk
-src/crew/board/store.ts -> mercury/crew/board/boardStore.qk
+src/crew/board/seam.ts -> mercury/crew/board/boardSeam.qk (The hosted window reads snapshots. Only the runner delivers a post to the lead (e371451fd).)
+src/crew/board/store.ts -> mercury/crew/board/boardStore.qk (Keep each view through its last event when the selection changes (e371451fd).)
 src/crew/board/store/shared.ts -> mercury/crew/board/boardStore.qk (folded)
 src/crew/board/store/posting.ts -> mercury/crew/board/boardStore.qk (folded)
 src/crew/board/store/reading.ts -> mercury/crew/board/boardStore.qk (folded)
@@ -59,13 +59,13 @@ src/crew/fold/reconcilerLaunch.ts -> mercury/crew/fold/foldReconcilerLaunch.qk
 src/crew/fold/queue.ts -> mercury/crew/fold/foldQueue.qk
 src/crew/fold/door.ts -> mercury/crew/fold/foldDoor.qk
 src/crew/fold/atStart.ts -> mercury/crew/fold/foldAtStart.qk
-src/crew/agent-results/symbols.ts -> mercury/crew/agent-results/symbols.qk
+src/crew/agent-results/symbols.ts -> mercury/crew/agent-results/symbols.qk (Use the native TypeScript compiler for the symbol report and merge summary (3bf6020c0).)
 src/tools/crewmate/laneSettle.ts -> mercury/tools/crewmate/laneSettle.qk (laneAskOf is crew.Agent's own fields; takeLaunchLeases is leaseDoor's)
 src/crew/agent-results/observedLedger.ts -> mercury/crew/agent-results/observedLedger.qk (a first-write copy is taken in integrations/lsp/lspActor.wrote, where today's subscribes to the diagnostic registry)
 src/crew/agent-results/observe.ts -> mercury/crew/agent-results/agentResultsObserve.qk
 src/crew/agent-results/citations.ts -> mercury/crew/agent-results/citations.qk
 src/tools/crewmate/reviewerPolicy.ts -> mercury/tools/crewmate/reviewerPolicy.qk (a receipt that is not canonical refuses the launch with today's sentence, where today's fails the run; restrictReviewerTools' call wrapper is reviewerPolicy.call, reached from tools.called)
-src/crew/capacity/governor.ts -> mercury/crew/capacity/governor.qk
+src/crew/capacity/governor.ts -> mercury/crew/capacity/governor.qk (Wake the next caller when a seat opens. Interrupt the caller by seat (cd116a63d, 3338bbb07).)
 src/crew/capacity/seatWords.ts -> mercury/crew/capacity/seatWords.qk
 src/crew/capacity/composeCeilings.ts -> mercury/crew/capacity/composeCeilings.qk
 src/crew/agent-results/summaryRoom.ts -> mercury/crew/agent-results/summaryRoom.qk (fitCompletionCommands as fitCompletionNotices, on the notices engine/loop/attachmentDrain hands the lead; missing: fitCompletionResults, a foreground crewmate's tool result cut to its share, which needs requestContextPlan's replacement state, and completionIdentity with it)
@@ -78,7 +78,7 @@ src/tools/crewmate/liveCrewmateOwner.ts -> mercury/tools/resume-crewmate/resumeC
 src/tools/crewmate/run/repair.ts -> mercury/tools/crewmate/structuredResult.qk, mercury/tools/crewmate/resultFile.qk (folded: repairOwed, the repair row, publishCrewmateResult, the citing agent's own rules; missing: the one retry after a refused image, which needs a reply's media refusal stamp, and the final repair turn's forced tool choice with the strict ledger)
 src/tools/crewmate/refusalRetry.ts -> mercury/tools/crewmate/runCrewmate.qk (missing: a reply carries no media refusal stamp here yet, so no retry row is made)
 src/tools/crewmate/run/setup.ts -> mercury/tools/crewmate/crewmatePermissionPosture.qk, mercury/crew.qk (folded: crewmatePostureOf is contextFor, crewmateToolsOf is crew.kit, childContextOf is the seat, runStartRecordOf is crew.writeSeatMeta)
-src/tools/crewmate/run/worktreeReadiness.ts -> mercury/tools/crewmate/run/worktreeReadiness.qk
+src/tools/crewmate/run/worktreeReadiness.ts -> mercury/tools/crewmate/run/worktreeReadiness.qk (Start the copy before the first request. Wait before a hook or tool uses the files (c2d350e3e).)
 src/crew/agents/operatorStop.ts -> mercury/crew/agents/operatorStop.qk (the crew view's x: the receipt's refusals reach the view's note; the three seconds are waited in a job of their own, never on the screen; a paused crewmate's stop waits for the pause rows)
 src/tools/crewmate/run/watch.ts -> mercury/tools/crewmate/crewmateWatch.qk (the inactivity limit, MERCURY_AGENT_IDLE_MINUTES: a crewmate silent past it has its request sent once more, then is stopped as failed with today's words; touched by its stream, its tool calls, a pending ask, a declared retry wait; the count of progress events is of our own stream events; reviewer and scout refusals are in tools.qk called; missing: the final repair turn's forced tool choice, the recovery budget's cut)
 src/crew/agents/watch.ts -> mercury/crew/agents/agentWatch.qk (renamed; a job for each agents folder waits in files.changes, a missing folder is waited for on its nearest folder above; a change clears the definitions cache after it settles, and one that is not our own write counts for agentWatch.changedFor; no depth limit of four)
@@ -96,11 +96,11 @@ src/crew/crewmates/seatBridge.ts -> mercury/crew/crewmates/seatBridge.qk (a tran
 src/crew/crewmates/dispatch.ts -> mercury/crew/crewmates/dispatch.qk (a second dispatch of an id in flight waits for the first and reads its receipt)
 src/crew/crewmates/inbox.ts -> mercury/crew/crewmates/inbox.qk
 src/crew/crewmates/obligationsBridge.ts -> mercury/crew/crewmates/obligationsBridge.qk (it publishes its facts to the attention store when the obligations file has changed, asked once a second from the chat's loop, where today's registered a gatherer)
-src/crew/crewmates/crewAccountChange.ts -> mercury/crew/crewmates/crewAccountChange.qk (a counter a waiting resume reads, where today's kept listeners; the resume note is engine/tasks/local-agent/crewmatePause's, which is not ported)
+src/crew/crewmates/crewAccountChange.ts -> mercury/crew/crewmates/crewAccountChange.qk (A change to the sign-in ledger wakes a crewmate that paused at a usage limit (93202c3b9).)
 src/crew/crewmates/mailbox.ts -> not needed: today's makes one mailbox in a provider and nothing reads it
 src/crew/crewmates/crewmateRecord.ts -> mercury/crew.qk (folded: writeSeatMeta writes the model and effort the seat holds, which a change from the crew view sets on the seat itself, so no second copy is reconciled)
 src/crew/crewmates/crewmateModelWord.ts -> mercury/crew/crewmates/crewmateModelWord.qk
-src/crew/crewmates/engineDispatch.ts -> mercury/crew/crewmates/engineDispatch.qk
+src/crew/crewmates/engineDispatch.ts -> mercury/crew/crewmates/engineDispatch.qk (Select the provider and model at launch or resume (c29ade732, c2d350e3e).)
 src/crew/crewmates/adapters/ndjsonChild.ts -> mercury/crew/crewmates/adapters/ndjsonChild.qk (a child is a number; its pump job writes what write queued, hands each line to the listeners onLine kept and settles once, calling the onExit listeners)
 src/crew/crewmates/adapters/acpProfile.ts -> mercury/crew/crewmates/adapters/acpProfile.qk (the ACP client connection the SDK gave today's is written here over ndjsonChild: request, notify, and each request the agent sends answered in a job of its own; a permission ask waits for its card's answer by askId)
 src/crew/crewmates/adapters/codex.ts -> mercury/crew/crewmates/adapters/codex.qk (bindSeat names the seat its events go to, where today's seat bridge subscribed)

@@ -164,7 +164,7 @@ src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/prompts.qk (folded)
 src/tools/crewmate/call/schema.ts -> mercury/prompts.qk (folded)
 src/tools/crewmate/call/call.ts -> mercury/tools/crewmate/call/crewmateCall.qk (NotYet inside)
 src/tools/crewmate/call/resultBlock.ts -> mercury/tools/crewmate/call/crewmateResultBlock.qk
-src/tools/crewmate/foregroundExecution.ts -> mercury/tools/crewmate/call/crewmateCall.qk (folded)
+src/tools/crewmate/foregroundExecution.ts -> mercury/tools/crewmate/foregroundExecution.qk, mercury/tools/crewmate/call/crewmateCall.qk (Wake the caller on an interrupt or handover. Deliver the result to the current caller or to the background queue, not both. 3338bbb07.)
 src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/runCrewmate.qk (folded)
 src/tools/crewmate/runCrewmate.ts -> mercury/tools/crewmate/runCrewmate.qk
 src/tools/crewmate/crewmateDoctrine.ts -> mercury/tools/crewmate/crewmateDoctrine.qk
