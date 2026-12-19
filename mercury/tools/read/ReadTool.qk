@@ -8,9 +8,28 @@ function inputSchema(): string uses shell {
   return prompts.readSchema(lineAnchors.lineAnchorsEnabled())
 }
 
+function rawRead(given: json.Value, use: tool.Use, bytes: bool): dialog.Part uses files, shell {
+  const path = filesPath.expandPath(wirecore.text(given, "file_path"), filesCwd.getCwd(use.seat))
+  try {
+    const raw = files.read(path)
+    if (!bytes) {
+      fileStateCache.put(use.seat, path, fileStateCache.held(readFileInRange.wholeReadText(raw), files.stat(path).modified / 1000000, 0, null, false, false), true)
+    }
+    const marker = `${path}: ${raw.length} bytes read into the cell`
+    let data: Map<string, json.Value> = { marker, value: bytes ? wirebase64.encode(raw.bytes()) : raw }
+    return { kind: "result", id: use.id, text: marker, failed: false, toolUseResult: data }
+  } catch (e: files.NotFound | files.Denied) {
+    return dialog.result(use.id, prompts.toolUseError(`${path} could not be read`), true)
+  }
+}
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, network, secrets fails tools.Refused {
   try {
-    const output = readCall.readCall(given, use.seat, use.model, use.history, use.id)
+    const raw = use.program?.raw
+    if (raw != null) {
+      return rawRead(given, use, raw)
+    }
+    const output = readCall.readCall(given, use.seat, use.model, use.history, use.id, use.program != null)
     const answer = readCall.answer(output)
     const result = readCall.toolUseResult(output)
     if (answer.images.length == 0) {

@@ -68,7 +68,7 @@ src/tools/engines/eval-kernels/jsCellTransform.ts -> mercury/tools/engines/eval-
 src/tools/engines/eval-kernels/jsKernelWords.ts -> mercury/tools/engines/eval-kernels/jsKernelWords.qk
 src/tools/engines/eval-kernels/procKernel.ts -> mercury/tools/engines/eval-kernels/procKernel.qk
 src/tools/engines/eval-kernels/kernelEnv.ts -> mercury/tools/engines/eval-kernels/kernelEnv.qk
-src/tools/engines/eval-kernels/bridgeProgress.ts -> not needed: code mode's language is Quicksilver here
+src/tools/engines/eval-kernels/bridgeProgress.ts -> mercury/tools/engines/eval-kernels/bridgeProgress.qk
 src/tools/skill/SkillTool.ts -> mercury/tools/skill/SkillTool.qk
 src/tools/skill/call.ts -> mercury/tools/skill/skillCall.qk
 src/tools/skill/prompt.ts -> mercury/prompts.qk (folded)

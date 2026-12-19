@@ -96,7 +96,7 @@ function readTextLaneWithin(resolvedPath: string, keyPath: string, input: readSc
   const existing = fileStateCache.get(seat, keyPath)
   const keepFullRead = outlineBody != null && existing != null && !existing.isPartialView && existing.timestamp == range.mtimeMs
   if (!keepFullRead) {
-    fileStateCache.set(seat, keyPath, fileStateCache.held(readContent, range.mtimeMs, coveredWholeFile ? 0 : lineOffset + 1, coveredWholeFile ? null : shown.count, outlineBody != null, anchored))
+    fileStateCache.put(seat, keyPath, fileStateCache.held(readContent, range.mtimeMs, coveredWholeFile ? 0 : lineOffset + 1, coveredWholeFile ? null : shown.count, outlineBody != null, anchored), input.calledByProgram == true)
   }
   if (!target.isRemotePath(keyPath)) {
     nestedInstructions.trigger(seat, keyPath)

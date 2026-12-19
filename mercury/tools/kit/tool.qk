@@ -1,6 +1,8 @@
 type SearchOrReadClassification = { isSearch: bool, isRead: bool, isList: bool }
 
-type Use = { id: string, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[] }
+type ProgramCall = { parent: string, raw?: bool }
+
+type Use = { program?: ProgramCall, id: string, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[] }
 
 type Tool = {
   name: string,

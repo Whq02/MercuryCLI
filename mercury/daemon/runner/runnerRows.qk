@@ -334,6 +334,17 @@ door function waited(now: int) {
   }
 }
 
+door function nestedCall(parent: string, part: dialog.Part, now: int) {
+  if (!armed || part.kind != "call") {
+    return
+  }
+  const scope = crewScope(session, flight, parent)
+  for (const row of project.itemRowsOf(scope, part.id, [part], 0)) {
+    rows.push(project.stamp(row, now))
+  }
+  rows.push(project.stamp(project.toolStartRow(scope, part.id), now))
+}
+
 door function running(parent: string, callId: string, now: int) {
   const f = flight
   if (armed && f != null && parent == "") {
