@@ -4,7 +4,7 @@ type GrantVast = { askId?: int, maxHourlyUsd: float, maxNetworkUsd?: float }
 
 type CiGrant = { session: string, repo: string, logDir: string, host: operatorCaller.PeerProcess, digest: string, target: string, capUsd?: float, vast?: GrantVast, maxSeconds: int, maxShards: int, runs: int, runsLeft: int }
 
-type CiIo = { budget: int | null, cwd: string, stopped: () => bool, write: (line: string) => void uses files, shell, network, clock, random, secrets, screen, print: (text: string) => void uses files, shell, network, clock, random, secrets, screen }
+type CiIo = { budget: int | null, cwd: string, stopped: () => bool, write: (line: string) => void uses files, shell, clock, screen, print: (text: string) => void uses files, shell, network, clock, random, secrets, screen }
 
 type StartCi = (args: string[], io: CiIo) => int uses files, shell, network, clock, random, secrets, screen
 
@@ -31,6 +31,10 @@ let held: Map<string, Held> = new Map()
 let swept = false
 
 let closedConns: Map<int, bool> = new Map()
+
+let outbox: Map<int, Frame[]> = new Map()
+
+let running: Map<int, bool> = new Map()
 
 function vastOffer(maxSeconds: int, askId: int | null, maxNetworkUsd: float | null): rental.VastRentSpec {
   return { vendor: "vast", maxMs: maxSeconds * 1000, idleMs: 300000, askId, maxNetworkUsd }
@@ -122,6 +126,49 @@ door function connGone(conn: int): bool {
 
 door function connForget(conn: int) {
   closedConns.delete(conn)
+  outbox.delete(conn)
+  running.delete(conn)
+}
+
+door function queueFrame(conn: int, frame: Frame) {
+  let queued = outbox.get(conn) ?? []
+  queued.push(frame)
+  outbox.set(conn, queued)
+}
+
+door function takeFrames(conn: int): Frame[] {
+  const queued = outbox.get(conn) ?? []
+  outbox.delete(conn)
+  return queued
+}
+
+door function runBegan(conn: int) {
+  running.set(conn, true)
+}
+
+door function runEnded(conn: int) {
+  running.delete(conn)
+}
+
+door function runGoing(conn: int): bool {
+  return running.has(conn)
+}
+
+door function flushing(conn: int): int uses network, clock {
+  return jobs.kept(spawn flusher(conn))
+}
+
+function flusher(conn: int) uses network, clock {
+  while (runGoing(conn)) {
+    flush(conn)
+    clock.sleep(50)
+  }
+}
+
+function flush(conn: int) uses network {
+  for (const frame of takeFrames(conn)) {
+    sendFrame(conn, frame)
+  }
 }
 
 function ciGrantOf(session: string): CiGrant | null {
@@ -486,7 +533,7 @@ function answered(entry: Held, conn: int, request: string[] | string): int uses 
         files.write(log, "") catch { }
       }
       const left = heldOf(entry.session)?.manual?.runsLeft ?? 0
-      sendFrame(conn, { say: pinned != null ? cloudWords.budgetStarted(runner.string, target, ciBudget.status(pinned)) : cloudWords.started(runner.string, target, left) })
+      queueFrame(conn, { say: pinned != null ? cloudWords.budgetStarted(runner.string, target, ciBudget.status(pinned)) : cloudWords.started(runner.string, target, left) })
     }
     if (log == "") {
       return
@@ -504,7 +551,11 @@ function answered(entry: Held, conn: int, request: string[] | string): int uses 
       files.append(log, `[shard ${shown(wirecore.at(row, "shard"))}] exit ${shown(wirecore.at(row, "code"))} after ${shown(wirecore.at(row, "wallMs"))} ms\n`) catch { }
     }
   }
+  runBegan(conn)
+  flushing(conn)
   const code = current.start(["ci", ...args], { budget: pinned, cwd: entry.repo, stopped, write: keepRow, print: (text: string) => { said.push(text) } })
+  runEnded(conn)
+  flush(conn)
   const leased = rows.find(row => wirecore.text(row, "type") == "lease")
   const ended = rows.find(row => wirecore.text(row, "type") == "finished" || wirecore.text(row, "type") == "detached")
   const told = said.join("\n")
@@ -524,7 +575,7 @@ function answered(entry: Held, conn: int, request: string[] | string): int uses 
   return code
 }
 
-function askGrantedCi(session: string, print: (text: string) => void uses screen) : int uses files, shell, network, clock, screen {
+function askGrantedCi(session: string, print: (text: string) => void uses files, shell, network, clock, random, secrets, screen) : int uses files, shell, network, clock, random, secrets, screen {
   const file = addressFile(session) catch {
     print(cloudWords.NO_GRANT)
     return 1
