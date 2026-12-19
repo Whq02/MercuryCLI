@@ -58,7 +58,8 @@ function holdForLanding(input: operatorInput.Input, pastes: Map<int, configSchem
   return true
 }
 
-function sendNotice(notice: systemNotice.Notice, now: int) uses files, shell, network, clock, random, screen {
-  const receipt = focusedConnector.sendNotice(notice, now)
+function sendNotices(notices: systemNotice.Notice[], now: int) uses files, shell, network, clock, random, screen {
+  if (notices.length == 0) return
+  const receipt = focusedConnector.sendNotices(notices, now)
   if (receipt.state == "refused") chat.noticed("warning", receipt.detail)
 }

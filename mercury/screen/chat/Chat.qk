@@ -23,9 +23,10 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     screen.error(`${glyphs.GLYPH.warn} ${briefWarning}`)
   }
   runCoordinator.foldResumedRunForBoot(resolveOwner.processMainOwner())
-  resumeHydration.hydrateResumedRun(record, transcriptReader.past(record).history)
   if (!hosted) {
-    sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
+    const history = transcriptReader.past(record).history
+    resumeHydration.hydrateResumedRun(record, history)
+    sessionStart.runSessionStartHooks(history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
   }
   const opening = first != "" ? first : sessionStart.takeFirstPrompt() ?? ""
   terminalExperience.armTitles(terminalExperience.resolveTerminalExperience().terminalTitle.effective)
@@ -235,7 +236,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       }
     }
     if (act.kind == "board" && focusedConnector.hasFocusedSession()) {
-      for (const notice of act.notices) sessionSend.sendNotice(notice, clock.now())
+      sessionSend.sendNotices(act.notices, clock.now())
       continue
     }
     if (focusedConnector.hasFocusedSession() && act.kind == "submit") {
