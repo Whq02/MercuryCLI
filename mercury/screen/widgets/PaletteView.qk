@@ -1,3 +1,7 @@
 function PaletteView(list: commands.Command[]): picker.Picker {
-  return picker.search("palette", "Commands", list.filter(command => !command.isHidden).map(command => picker.item(`/${commands.getCommandName(command)}`, commands.formatDescriptionWithSource(command), `/${commands.getCommandName(command)}`)))
+  return picker.search("palette", "Commands", list.filter(command => !command.isHidden).map(command => {
+    const name = commands.getCommandName(command)
+    const description = commands.formatDescriptionWithSource(command)
+    return { ...picker.item(`/${name}`, description, `/${name}`), match: `${name} \u{2014} ${description}` }
+  }))
 }

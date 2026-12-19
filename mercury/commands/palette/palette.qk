@@ -1,5 +1,5 @@
-function call(command: commands.Command): processSlashCommand.Answer uses screen {
-  if (!chat.modal(panes.palette(PaletteView.PaletteView(commands.builtinCommands())))) {
+function call(command: commands.Command): processSlashCommand.Answer uses screen, files, shell {
+  if (!chat.modal(panes.palette(PaletteView.PaletteView(commands.getCommands(filesCwd.getCwd("")))))) {
     chat.note(processSlashCommand.unavailableCommandLine(command))
   }
   return "done"

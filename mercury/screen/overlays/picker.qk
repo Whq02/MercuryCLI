@@ -2,7 +2,7 @@ const MAX_VISIBLE = 12
 const PANEL_CAP = 100
 const PANEL_MIN = 20
 
-type Row = { label: string, state: string, description: string, run: string, heading: bool }
+type Row = { label: string, state: string, description: string, run: string, heading: bool, match?: string }
 
 type Picker = { view: string, title: string, section: string, hint: string[], rows: Row[], filter: bool, grouped: bool, query: string, cursor: int }
 
@@ -41,7 +41,7 @@ function at(p: Picker, run: string): Picker {
 }
 
 function haystackOf(row: Row): string {
-  return row.description == "" ? row.label : `${row.label} \u{2014} ${row.description}`
+  return row.match ?? (row.description == "" ? row.label : `${row.label} \u{2014} ${row.description}`)
 }
 
 function results(p: Picker): int[] {
@@ -92,7 +92,30 @@ function moved(p: Picker, delta: int): Picker {
   return p
 }
 
+function searched(p: Picker, key: keys.Key): Pressed {
+  const found = results(p)
+  if (key.name == "escape" || key.name == "left") {
+    return { picker: null, run: "" }
+  }
+  if (key.name == "up" || key.name == "down") {
+    return { picker: moved(p, key.name == "up" ? -1 : 1), run: "" }
+  }
+  if (key.name == "enter") {
+    return found.length == 0 ? { picker: p, run: "" } : { picker: null, run: p.rows[found[p.cursor]].run }
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    return { picker: settled({ ...p, query: p.query.slice(0, grapheme.previous(p.query, p.query.length)) }), run: "" }
+  }
+  if ((key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste") {
+    return { picker: settled({ ...p, query: p.query + key.text.split("\n")[0] }), run: "" }
+  }
+  return { picker: p, run: "" }
+}
+
 function press(p: Picker, key: keys.Key): Pressed {
+  if (p.filter && !p.grouped) {
+    return searched(p, key)
+  }
   const found = results(p)
   if (key.name == "escape" || (key.name == "left" && p.query == "")) {
     return { picker: null, run: "" }
