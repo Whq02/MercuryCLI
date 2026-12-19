@@ -51,8 +51,8 @@ function bodyBox(v: View, width: int, ink: int): string[] {
 
 function feedbackView(v: View, width: int): settingsPopup.Body {
   const t = useMercuryTokens.tokens()
-  const inner = max(1, width)
-  let rows = [color.bold(surfaceTitle(v.form), t.textPrimary), ""]
+  const inner = max(1, width - 4)
+  let rows = [style.paint(surfaceTitle(v.form), { ...style.plain(), bold: true }), ""]
   let cursor: settingsPopup.Spot | null = null
   const field = v.field
   switch (v.step) {
@@ -69,6 +69,7 @@ function feedbackView(v: View, width: int): settingsPopup.Body {
         rows.push(`${field.label}${optional ? color.paint(" (optional \u{2014} enter to skip)", t.textMuted) : ""}:`)
         const asked = field.prompt
         if (asked != null) {
+          rows.push("")
           rows = rows.concat(wrapped(asked, inner, t.textMuted))
         }
         rows.push("")
@@ -84,7 +85,7 @@ function feedbackView(v: View, width: int): settingsPopup.Body {
     case "review": {
       rows = rows.concat(wrap.lines(`This exact body (${v.bytes} bytes) will be filed as a new issue in ${v.slug} through your own gh, titled:`, inner))
       rows.push("")
-      rows.push(color.bold(v.title, t.textPrimary))
+      rows.push(style.paint(v.title, { ...style.plain(), bold: true }))
       rows.push("")
       rows = rows.concat(bodyBox(v, inner, t.borderSubtle))
       rows.push("")
@@ -128,5 +129,6 @@ function feedbackView(v: View, width: int): settingsPopup.Body {
       }
     }
   }
-  return cursor == null ? { rows } : { rows, cursor }
+  const boxed = compositor.box(rows.map(row => wrap.clip(row, inner, "")), width, rows.length + 2, color.ink(t.borderSubtle), 1)
+  return cursor == null ? { rows: boxed } : { rows: boxed, cursor: { row: cursor.row + 1, column: cursor.column + 2 } }
 }
