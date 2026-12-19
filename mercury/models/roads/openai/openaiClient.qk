@@ -18,4 +18,5 @@ function headers(road: anthropicClient.Road, mut wired: Map<string, string>) {
     wired.set("ChatGPT-Account-Id", road.account)
   }
   wired.set("session-id", road.session)
+  wired.set("x-codex-exclude", "tools")
 }
