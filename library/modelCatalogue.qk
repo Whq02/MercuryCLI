@@ -83,7 +83,7 @@ function check(given: Map<string, string>, host: schema.Target): string {
     if (path.startsWith(FOLDER)) {
       if (path.endsWith("Terms.qk")) continue
       if (!path.endsWith("Words.qk")) return `${path}:1:1: put code in the tool kit, paired wording in *Words.qk and technical names in *Terms.qk`
-      if (path.startsWith(FOLDER + "skill")) continue
+      if (path.startsWith(FOLDER + "skill") && path != FOLDER + "skillWords.qk") continue
       const issue = records(unit(path, text, host), names)
       if (issue != "") return issue
     } else if (path.startsWith("mercury/tools/") || path.startsWith("mercury/integrations/skills/bundled/") || path == "mercury/prompts.qk" || path == "mercury/crew/board/CrewBoardTool.qk") {

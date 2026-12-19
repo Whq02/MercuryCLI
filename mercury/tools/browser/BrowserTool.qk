@@ -102,5 +102,7 @@ function serve(mut w: sessionShapes.World, body: string): string uses files, net
 
 
 function manual(): string uses shell {
-  return prompts.browserManual(sessionShapes.NAVIGATION_CAP_MS / 1000, prompts.BROWSER_EMULATION_FIELD_WORDS, opsSchema.EXTRACT_CAP, sessionShapes.CONSOLE_RING_CAP, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS / 1000, sessionShapes.BROWSER_CLOSE_BOUND_MS / 1000, sessionCap.browserSessionCap())
+  const cap = sessionCap.browserSessionCap()
+  const capped = cap == null ? "" : manualWords.CAPPED.text.replace("{cap}", `${cap}`)
+  return resultText.fill(manualWords.BROWSER.text, [["navigationSeconds", `${sessionShapes.NAVIGATION_CAP_MS / 1000}`], ["emulationFields", prompts.BROWSER_EMULATION_FIELD_WORDS], ["extractCap", `${opsSchema.EXTRACT_CAP}`], ["ringCap", `${sessionShapes.CONSOLE_RING_CAP}`], ["protocolSeconds", `${sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS / 1000}`], ["closeSeconds", `${sessionShapes.BROWSER_CLOSE_BOUND_MS / 1000}`], ["capped", capped]])
 }

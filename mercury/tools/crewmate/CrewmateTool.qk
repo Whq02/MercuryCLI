@@ -7,5 +7,5 @@ function offered(): agentDefinition.AgentDefinition[] uses files, shell, clock {
 }
 
 function manual(): string {
-  return prompts.CREWMATE_MANUAL
+  return manualWords.CREWMATE.text
 }

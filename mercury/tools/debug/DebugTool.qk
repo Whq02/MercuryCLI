@@ -47,5 +47,5 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
 
 
 function manual(): string {
-  return prompts.debugManual()
+  return manualWords.DEBUG.text
 }
