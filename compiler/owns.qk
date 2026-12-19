@@ -11,6 +11,8 @@ type Flow = {
   out: int[],
   owners: Map<int, int>,
   terminal: Map<int, int>,
+  region: Map<int, int>,
+  used: Map<int, bool>,
   forced: Map<int, bool>
 }
 
@@ -64,13 +66,16 @@ function carrier(t: schema.Tree, decl: int): bool {
   return form == typekey.FUNCTION || form == typekey.NAMED || form == typekey.LIST || form == typekey.MAP
 }
 
-function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, spawned: bool) {
+function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region: int, spawned: bool) {
   if (id < 0) {
     return
   }
   const kind = t.nodes[id].tag
   if (kind == tag.NAME) {
     const ref = t.nodes[id].ref
+    if (ref >= 0 && t.nodes[ref].target == closures.CELL && flow.owners.get(ref) == fn) {
+      flow.used.set(ref, true)
+    }
     if (ref >= 0 && carrier(t, ref)) {
       carries(flow, to, ref)
     }
@@ -78,6 +83,7 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, spawne
   }
   if (kind == tag.ARROW && !t.nodes[id].target.startsWith("#")) {
     carries(flow, to, id)
+    flow.region.set(id, region)
     if (to == RETURNED) {
       flow.terminal.set(id, fn)
     }
@@ -85,6 +91,7 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, spawne
   const bound = kind == tag.LET_DECL || kind == tag.CONST_DECL
   if (bound && t.nodes[id].target == closures.CELL) {
     flow.owners.set(id, fn)
+    flow.region.set(id, region)
   }
   const launch = kind == tag.UNARY && t.nodes[id].text == "spawn"
   for (let i = 0; i < t.nodes[id].kids.length; i += 1) {
@@ -106,7 +113,8 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, spawne
     } else if ((kind == tag.MEMBER || kind == tag.OPTIONAL_MEMBER || kind == tag.INDEX) && i == 0) {
       target = carrier(t, id) ? to : CALLED
     }
-    trace(t, flow, kind == tag.ARROW ? id : fn, kid, target, launch)
+    const repeats = kind == tag.FOR_OF || kind == tag.WHILE_STMT || (kind == tag.FOR_STMT && i != 0)
+    trace(t, flow, kind == tag.ARROW ? id : fn, kid, target, kind == tag.ARROW || repeats ? id : region, launch)
   }
 }
 
@@ -114,9 +122,9 @@ function frames(mut t: schema.Tree, b: schema.Table) {
   if (!t.sharing || t.arrows.length == 0) {
     return
   }
-  let flow: Flow = { sources: new Map(), out: [], owners: new Map(), terminal: new Map(), forced: new Map() }
+  let flow: Flow = { sources: new Map(), out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), forced: new Map() }
   for (const root of b.functions) {
-    trace(t, flow, root, t.nodes[root].kids[3], LEAVES, false)
+    trace(t, flow, root, t.nodes[root].kids[3], LEAVES, root, false)
   }
   let users: Map<int, int[]> = new Map()
   for (const arrow of t.arrows) {
@@ -160,7 +168,8 @@ function frames(mut t: schema.Tree, b: schema.Table) {
     if (arrows != null) {
       for (const arrow of arrows) {
         if (far.has(arrow)) {
-          if (owner != -1 || flow.terminal.get(arrow) != flow.owners.get(decl)) {
+          const sole = arrows.length == 1 && !flow.used.has(decl) && flow.region.get(arrow) == flow.region.get(decl)
+          if (owner != -1 || (!sole && flow.terminal.get(arrow) != flow.owners.get(decl))) {
             owner = -2
             break
           }
