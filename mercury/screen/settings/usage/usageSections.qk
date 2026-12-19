@@ -201,7 +201,7 @@ function planWindows(mut rows: string[], windows: providerUsage.UsageWindowView[
   }
 }
 
-function heading(title: string, usage: providerUsage.ActiveSourceUsage, line: string | null, slot: string, look: usageLines.Look): string[] {
+function heading(title: string, usage: providerUsage.ActiveSourceUsage, line: providerIdentityLine.ProviderIdentityLine | null, slot: string, look: usageLines.Look): string[] {
   return [style.paint(title, { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, line, look), "", usageLines.SlotHeading(slot, look.tok)]
 }
 

@@ -53,31 +53,11 @@ function put(mut fields: Map<string, json.Value>, key: string, value: string | n
   }
 }
 
-function pad2(n: int): string {
-  return n < 10 ? `0${n}` : `${n}`
-}
-
-function formatClock(zone: localtime.Zone, ms: int, now: int): string {
-  const local = localtime.local(zone, ms)
-  const c = dates.civil(local)
-  const today = dates.civil(localtime.local(zone, now))
-  if (c == null) {
-    return ""
-  }
-  const hhmm = `${pad2(c.hour)}:${pad2(c.minute)}`
-  if (today != null && today.year == c.year && today.month == c.month && today.day == c.day) {
-    return hhmm
-  }
-  const weekdays = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
-  const days = local >= 0 ? local / 86400000 : (local - 86399999) / 86400000
-  return `${weekdays[((days % 7) + 7) % 7]} ${hhmm}`
-}
-
 function usageResetWords(zone: localtime.Zone, resetsAtMs: int | null, now: int): string | null {
   if (resetsAtMs == null) {
     return null
   }
-  return `resets ${formatClock(zone, resetsAtMs, now)} (in ${quota.formatCountdown(resetsAtMs - now)})`
+  return `resets ${quota.formatClock(zone, resetsAtMs, now)} (in ${quota.formatCountdown(resetsAtMs - now)})`
 }
 
 function freshnessOf(facts: usageFreshness.UsageFreshnessFacts, now: int): json.Value {

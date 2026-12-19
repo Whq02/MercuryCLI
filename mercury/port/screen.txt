@@ -8,9 +8,9 @@ src/screen/chat/interruptKeys.ts -> mercury/screen/chat/interruptKeys.qk
 src/screen/cockpit-gauges/contextUsageLive.ts -> mercury/screen/cockpit-gauges/contextUsageLive.qk
 src/screen/cockpit-gauges/ctxForecast.ts -> mercury/screen/cockpit-gauges/ctxForecast.qk
 src/screen/cockpit-gauges/helmLanesModel.ts -> mercury/screen/cockpit-gauges/helmLanesModel.qk
-src/screen/cockpit-gauges/helmVitalsModel.ts -> mercury/screen/cockpit-gauges/helmVitalsModel.qk
+src/screen/cockpit-gauges/helmVitalsModel.ts -> mercury/screen/cockpit-gauges/helmVitalsModel.qk (the windows' labels are padded to the longest so every bar starts in one column, where today's leaves them ragged; the account text comes in on the usage)
 src/screen/cockpit-gauges/phoneGlance.ts -> mercury/screen/cockpit-gauges/phoneGlance.qk (NotYet inside)
-src/screen/cockpit-gauges/quota.ts -> mercury/screen/cockpit-gauges/quota.qk
+src/screen/cockpit-gauges/quota.ts -> mercury/screen/cockpit-gauges/quota.qk (formatClock takes the zone and now)
 src/screen/cockpit/commandPopup.ts -> mercury/screen/cockpit/commandPopup.qk
 src/screen/cockpit/crewView.ts -> mercury/screen/cockpit/crewView.qk
 src/screen/cockpit/crewmateWords.ts -> mercury/screen/cockpit/crewmateWords.qk
@@ -79,7 +79,7 @@ src/screen/fullscreen-layout/CompactIdentityBand.tsx -> mercury/screen/fullscree
 src/screen/fullscreen-layout/CrewViewSlot.tsx -> mercury/screen/fullscreen-layout/CrewViewSlot.qk
 src/screen/fullscreen-layout/FullscreenLayout.tsx -> mercury/screen/fullscreen-layout/FullscreenLayout.qk
 src/screen/fullscreen-layout/HelmLanesRail.tsx -> mercury/screen/fullscreen-layout/HelmLanesRail.qk
-src/screen/fullscreen-layout/HelmVitalsRail.tsx -> mercury/screen/fullscreen-layout/HelmVitalsRail.qk
+src/screen/fullscreen-layout/HelmVitalsRail.tsx -> mercury/screen/fullscreen-layout/HelmVitalsRail.qk (the turns forecast's samples are not fed yet, so `≈N turns` and the /turn trend never draw)
 src/screen/fullscreen-layout/frame.tsx -> mercury/screen/fullscreen-layout/frame.qk
 src/screen/fullscreen-layout/fullscreen.ts -> mercury/screen/fullscreen-layout/fullscreen.qk
 src/screen/fullscreen-layout/helmDensity.ts -> mercury/screen/fullscreen-layout/helmDensity.qk

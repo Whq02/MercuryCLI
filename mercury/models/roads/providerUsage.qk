@@ -67,7 +67,7 @@ type ActiveSourceUsage = {
 
 type UsageSlotView = { kind: string, kindLabel: string, words: string, stateNote?: string, active: bool }
 
-type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: string, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string, slots?: UsageSlotView[], codingPlan?: bool, accountWords?: string, modelsLine?: string }
+type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: providerIdentityLine.ProviderIdentityLine, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string, slots?: UsageSlotView[], codingPlan?: bool, accountWords?: string, modelsLine?: string }
 
 const NO_ACCOUNT_WORDS = "no account"
 
@@ -640,22 +640,22 @@ function shownIdentityWords(family: string, words: string, shown: bool, identity
   return carries ? identityWords.familyAccountWord(family) ?? "signed in" : bare
 }
 
-function providerIdentityLineOf(row: modelRegistry.ProviderRow | null, group: accountSlots.FamilySlotGroup | null, shown: bool): string {
+function providerIdentityLineOf(row: modelRegistry.ProviderRow | null, group: accountSlots.FamilySlotGroup | null, shown: bool): providerIdentityLine.ProviderIdentityLine {
   if (row == null || row.account.kind == "none") {
-    return NO_ACCOUNT_WORDS
+    return { kind: "none", text: NO_ACCOUNT_WORDS }
   }
   const identity = (row.identity ?? "").trim()
   if (identity != "") {
-    return shown ? `Signed in as ${identity}` : identityWords.familyAccountWord(row.id) ?? "signed in"
+    return shown ? { kind: "account", text: identity } : { kind: "label", text: identityWords.familyAccountWord(row.id) ?? "signed in" }
   }
   const active = accountSlots.sendingSlot(group?.slots ?? [])
   if (active != null && (active.kind == "api-key" || active.kindLabel == "OAuth-minted key")) {
     const tail = keyTailOf(active.identity)
     if (tail != "") {
-      return shown ? `${doorWordOf(active)} \u{b7} ${tail}` : doorWordOf(active)
+      return { kind: "label", text: shown ? `${doorWordOf(active)} \u{b7} ${tail}` : doorWordOf(active) }
     }
   }
-  return row.account.label
+  return { kind: "label", text: row.account.label }
 }
 
 function anthropicKeySource(): string uses files, shell, secrets {
