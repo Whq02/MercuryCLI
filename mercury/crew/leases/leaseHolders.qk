@@ -10,6 +10,46 @@ const MAIN_AGENT = "main"
 const TOKEN_TTL_MS = 3000
 
 let tokens: Map<int, Token> = new Map()
+let ownStart: Token | null = null
+let ownWaiters: int[] = []
+
+door function ownToken(now: int): Token | null {
+  const known = ownStart
+  if (known == null) {
+    return null
+  }
+  return (known.token != null && known.token != "") || now - known.at < TOKEN_TTL_MS ? known : null
+}
+
+door function publishOwnToken(token: string | null, at: int) {
+  ownStart = { token, at }
+  for (const ticket of ownWaiters) {
+    jobs.wake(ticket)
+  }
+  ownWaiters = []
+}
+
+function probeOwnToken(pid: int): int uses files, shell, clock {
+  let token: string | null = null
+  try {
+    token = processLiveness.procStartToken(pid) ?? ownerWatch.getProcessStartToken(pid)
+  } finally {
+    publishOwnToken(token, clock.now())
+  }
+  return 0
+}
+
+door function waitForOwnToken(pid: int): int uses files, shell, clock {
+  if (ownToken(clock.now()) != null) {
+    return 0
+  }
+  const ticket = jobs.signal()
+  if (ownWaiters.length == 0) {
+    jobs.kept(spawn probeOwnToken(pid))
+  }
+  ownWaiters.push(ticket)
+  return ticket
+}
 
 door function rememberedToken(pid: int, now: int): Token | null {
   const known = tokens.get(pid)
@@ -24,6 +64,13 @@ door function rememberToken(pid: int, token: string | null, now: int) {
 }
 
 function startTokenOf(pid: int): string | null uses files, shell, clock {
+  if (pid == shell.self()) {
+    const ticket = waitForOwnToken(pid)
+    if (ticket > 0) {
+      clock.wait(ticket, 2147483647)
+    }
+    return ownToken(clock.now())?.token
+  }
   const now = clock.now()
   const known = rememberedToken(pid, now)
   if (known != null) {
