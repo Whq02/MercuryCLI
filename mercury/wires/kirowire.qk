@@ -4,40 +4,76 @@ type Block = { kind: string, id: string, name: string, pieces: string[], done: b
 
 type Stream = { blocks: Block[], signature: string[], hidden: string[], usage: dialog.Usage, fault: dialog.Fault | null }
 
+function grouped(history: dialog.Turn[]): dialog.Turn[] {
+  let turns: dialog.Turn[] = []
+  for (const turn of history) {
+    const role = turn.role == "assistant" ? "assistant" : "user"
+    if (role == "assistant" && !turn.parts.some(part => part.kind == "call" || (part.kind == "text" && part.text != ""))) {
+      continue
+    }
+    const tail = turns.length - 1
+    if (tail >= 0 && turns[tail].role == role) {
+      turns[tail].parts.push(...turn.parts)
+    } else {
+      turns.push({ role, parts: turn.parts })
+    }
+  }
+  return turns
+}
+
+const RESULT_LIMIT_BYTES = 800000
+
+function marker(kept: int, whole: int): string {
+  return `[Tool result truncated: only the first ${kept} of ${whole} UTF-8 bytes were sent. Re-run the tool with a narrower scope if the omitted part is needed.]`
+}
+
+function capped(text: string): string {
+  const bytes = text.bytes()
+  if (bytes.length <= RESULT_LIMIT_BYTES) {
+    return text
+  }
+  let kept = RESULT_LIMIT_BYTES - marker(RESULT_LIMIT_BYTES, bytes.length).length - 2
+  while ((bytes[kept] & 192) == 128) {
+    kept -= 1
+  }
+  return String.fromCharCode(...bytes.slice(0, kept)) + "\n\n" + marker(kept, bytes.length)
+}
+
 function body(r: dialog.Request): string fails dialog.Fault {
+  const history = grouped(r.history)
   let named: Map<string, bool> = new Map()
   let specs: string[] = []
   for (const tool of r.tools) {
     named.set(tool.name, true)
     spec(tool.name, tool.description, tool.schema, specs)
   }
-  const tail = r.history.length > 0 && r.history[r.history.length - 1].role != "assistant" ? r.history.length - 1 : r.history.length
+  const tail = history.length > 0 && history[history.length - 1].role != "assistant" ? history.length - 1 : history.length
   for (let i = 0; i < tail; i += 1) {
-    for (const part of r.history[i].parts) {
+    for (const part of history[i].parts) {
       switch (part.kind) {
         case "call":
           if (!named.has(part.name)) {
             named.set(part.name, true)
-            spec(part.name, part.name, EMPTY, specs)
+            spec(part.name, "Tool used in conversation history.", EMPTY, specs)
           }
       }
     }
   }
   let current: dialog.Part[] = []
-  if (tail < r.history.length) {
-    current = r.history[tail].parts
+  if (tail < history.length) {
+    current = history[tail].parts
   }
   let out: string[] = ["{\"conversationState\":{\"chatTriggerType\":\"MANUAL\",\"agentTaskType\":\"vibe\",\"currentMessage\":{\"userInputMessage\":"]
-  user(r, current, tail == 0, specs, out)
+  user(r, current, tail == 0, true, specs, out)
   out.push("}")
   for (let i = 0; i < tail; i += 1) {
     out.push(i == 0 ? ",\"history\":[" : ",")
-    if (r.history[i].role == "assistant") {
+    if (history[i].role == "assistant") {
       out.push("{\"assistantResponseMessage\":")
-      assistant(r.history[i].parts, out)
+      assistant(history[i].parts, out)
     } else {
       out.push("{\"userInputMessage\":")
-      user(r, r.history[i].parts, i == 0, [], out)
+      user(r, history[i].parts, i == 0, false, [], out)
     }
     out.push("}")
   }
@@ -47,7 +83,17 @@ function body(r: dialog.Request): string fails dialog.Fault {
   return out.join("")
 }
 
-function user(r: dialog.Request, parts: dialog.Part[], first: bool, specs: string[], mut out: string[]) fails dialog.Fault {
+function picture(media: string, data: string, mut images: string[]) fails dialog.Fault {
+  const format = media == "image/jpg" ? "jpeg" : media.slice(6)
+  if (!media.startsWith("image/") || !["png", "jpeg", "gif", "webp"].includes(format)) {
+    fail wirecore.fault("bad_request", `Kiro: invalid image type ${media}`)
+  }
+  images.push(`${images.length == 0 ? "" : ","}{"format":"${format}","source":{"bytes":`)
+  json.quote(data, images)
+  images.push("}}")
+}
+
+function user(r: dialog.Request, parts: dialog.Part[], first: bool, current: bool, specs: string[], mut out: string[]) fails dialog.Fault {
   let texts: string[] = []
   if (first && dialog.instructions(r) != "") {
     texts.push(dialog.instructions(r))
@@ -61,28 +107,31 @@ function user(r: dialog.Request, parts: dialog.Part[], first: bool, specs: strin
           texts.push(part.text)
         }
       case "image":
-        if (part.media != "image/png" && part.media != "image/jpeg" && part.media != "image/gif" && part.media != "image/webp") {
-          fail wirecore.fault("bad_request", `Kiro: invalid image type ${part.media}`)
-        }
-        images.push(`${images.length == 0 ? "" : ","}{"format":"${part.media.slice(6)}","source":{"bytes":`)
-        json.quote(part.data, images)
-        images.push("}}")
+        picture(part.media, part.data, images)
       case "result":
         results.push(results.length == 0 ? "{\"toolUseId\":" : ",{\"toolUseId\":")
         json.quote(ident(part.id), results)
         results.push(",\"content\":[{\"text\":")
-        json.quote(part.text, results)
+        const attached = part.images ?? []
+        for (const image of attached) {
+          picture(image.media, image.data, images)
+        }
+        json.quote(capped(part.text == "" && attached.length > 0 ? "(see attached image)" : part.text), results)
         results.push(part.failed ? "}],\"status\":\"error\"}" : "}],\"status\":\"success\"}")
       default:
         fail wirecore.fault("bad_request", `Kiro: ${part.kind} in a user message`)
     }
   }
   out.push("{\"content\":")
-  json.quote(texts.join("\n\n"), out)
+  if (!current && images.length > 0 && (texts.length == 0 || (first && texts.length == 1 && texts[0] == dialog.instructions(r)))) {
+    texts.push("(image omitted from history)")
+  }
+  const content = texts.join("\n\n")
+  json.quote(content.trim() == "" && results.length == 0 ? "Please proceed with the task." : content, out)
   out.push(",\"modelId\":")
   json.quote(r.model, out)
   out.push(",\"origin\":\"KIRO_CLI\"")
-  if (images.length > 0) {
+  if (current && images.length > 0) {
     out.push(",\"images\":[")
     for (const piece of images) {
       out.push(piece)
