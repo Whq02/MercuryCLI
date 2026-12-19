@@ -104,7 +104,23 @@ function streamWindows(target: route.Target, request: dialog.Request): driver.Wi
   return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, streamIdleBudget.measuredPrefillMs(promptTokens, prefill)), quietMs: streamIdleBudget.silentAfterHeadersWindowMs(target.family, turn?.dialect, cold, promptTokens, idleMs, prefill) ?? 0, idleMs }
 }
 
-function cacheKey(request: dialog.Request, road: anthropicClient.Road): string uses shell {
+type PromptDomain = { contract: behaviourContract.BehaviourContract, profileId: string }
+
+function promptDomain(contract: behaviourContract.BehaviourContract, seat: string, model: string, apiKey: bool, native: bool, credential: string): PromptDomain uses files, shell, random {
+  if (seat == "") {
+    return { contract, profileId: "" }
+  }
+  if (apiKey && native && gptPins.gptDisplayPin(model)?.promptCache?.key == "accounting") {
+    const sessionId = processState.getSessionId()
+    const prefix = behaviourContract.withCrewmatePrefix(contract, sessionId)
+    if (prefix != null) {
+      return { contract: prefix, profileId: json.stringify(["crew", sessionId, envUtils.getAuthConfigHomeDir(), credentialIdentity.credentialFingerprint(credential)]) }
+    }
+  }
+  return { contract, profileId: ownerKey.agentLane(seat) }
+}
+
+function cacheKey(request: dialog.Request, road: anthropicClient.Road, domain: PromptDomain): string uses files, shell {
   let schemas: string[] = []
   for (const tool of request.tools) {
     schemas.push(`${tool.name}\0${tool.description}\0${tool.schema}`)
@@ -112,10 +128,10 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road): string u
   return cacheDomain.mintCacheDomainKey({
     providerScope: `openai:${road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key"}`,
     servedModel: request.model,
-    projectPath: shell.env("PWD") ?? "",
-    behaviorContractDigest: cacheDomain.digest(dialog.instructions(request), 16),
+    projectPath: filesystem.getStartingCwd(),
+    behaviorContractDigest: behaviourContract.stableBehaviourDigest(domain.contract),
     toolSchemaDigest: cacheDomain.digest(schemas.join("\0"), 16),
-    profileId: ""
+    profileId: domain.profileId
   })
 }
 
@@ -181,11 +197,13 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   const bases = route.bases()
   const contract = behaviourContract.resolveBehaviourContract(planned.systemPrompt.filter(segment => segment != ""))
   if (target.family == "openai") {
-    const systemText = openaiSystemText.openaiSystemText(contract, target.model, road.kind == "chatgpt", openaiHost.nativeOpenaiPromptHost(bases), openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model), wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl"))
-    const asked = planned.nativeWebSearch
     const apiKey = road.kind != "chatgpt"
-    const nativeWebSearch = asked == null ? null : { ...asked, apiKey, nativeKey: apiKey && openaiHost.nativeOpenaiPromptHost(bases) }
-    return driver.openWith({ ...planned, cacheKey: cacheKey(planned, road), systemText, nativeWebSearch }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
+    const native = openaiHost.nativeOpenaiPromptHost(bases)
+    const domain = promptDomain(contract, planned.seat ?? "", target.model, apiKey, native, headers.get("authorization") ?? "")
+    const systemText = openaiSystemText.openaiSystemText(domain.contract, target.model, !apiKey, native, openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model), wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl"))
+    const asked = planned.nativeWebSearch
+    const nativeWebSearch = asked == null ? null : { ...asked, apiKey, nativeKey: apiKey && native }
+    return driver.openWith({ ...planned, cacheKey: cacheKey(planned, road, domain), systemText, nativeWebSearch }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
   }
   if (target.family == "openrouter" && target.wire == "responses") {
     return driver.openWith({ ...planned, systemText: openrouterResponsesTransport.openrouterSystemText(contract, target.model) }, target, headers, streamWindows(target, planned), sender, road, bases, slot)

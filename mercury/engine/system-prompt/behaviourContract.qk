@@ -268,9 +268,9 @@ function byCacheClass(sections: BehaviourSection[]): BehaviourSection[] {
   return ordered
 }
 
-function withCrewmatePrefix(contract: BehaviourContract, sessionId: string): BehaviourContract {
+function withCrewmatePrefix(contract: BehaviourContract, sessionId: string): BehaviourContract | null {
   if (contract.sections.some(section => section.group != "segment")) {
-    return contract
+    return null
   }
   let environment = -1
   for (let i = 0; i < contract.sections.length && environment < 0; i += 1) {
@@ -279,14 +279,14 @@ function withCrewmatePrefix(contract: BehaviourContract, sessionId: string): Beh
     }
   }
   if (environment <= 0) {
-    return contract
+    return null
   }
   let rules: BehaviourSection[] = []
   for (const section of contract.sections.slice(0, environment)) {
     rules.push({ ...section, cacheClass: "project" })
   }
   if (findSharedPrefixViolations(rules, sessionId).length > 0) {
-    return contract
+    return null
   }
   return { ...contract, sections: [...rules, ...contract.sections.slice(environment)] }
 }
