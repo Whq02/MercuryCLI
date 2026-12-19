@@ -17,7 +17,7 @@ const NOTES = "\n\n## Budget and cancellation\n- A 30-minute wall ceiling (permi
 function languages(): string uses files, shell {
   let lines: string[] = []
   for (const row of interpreters.evalAvailability(filesCwd.getCwd(""))) {
-    const text = !row.available ? `unavailable: ${row.whyNot}` : row.language == "js" ? `Node ${row.version}` : `${row.version} (${row.interpreterPath})`
+    const text = row.pending ?? (!row.available ? `unavailable: ${row.whyNot}` : row.language == "js" ? `Node ${row.version}` : `${row.version} (${row.interpreterPath})`)
     lines.push(`- \`${row.language}\` — ${text}`)
   }
   return lines.join("\n")
