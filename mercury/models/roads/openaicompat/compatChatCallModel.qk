@@ -1,7 +1,7 @@
 type Admitted = { refusal: string, kind: string, target: route.Target, notes?: string[] }
 
 function onLane(target: route.Target): bool {
-  return target.family == "local" || target.family == "openai-compat" || target.family == "qwen" || target.family == "devin" || road(target.family) != null
+  return target.family == "local" || target.family == "openai-compat" || target.family == "qwen" || target.family == "devin" || (target.family == "gemini" && !target.variant.startsWith("plan")) || road(target.family) != null
 }
 
 function road(lane: string): laneRoad.LaneRoad | null {
@@ -236,6 +236,9 @@ function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses 
   if (target.family == "devin") {
     return { auth: devinCallModel.DEVIN_AUTH_REMEDY, billing: "the Devin plan has no quota left for this model \u{2014} check the plan at app.devin.ai, then retry; /model picks another model meanwhile." }
   }
+  if (target.family == "gemini") {
+    return { auth: "set a valid GEMINI_API_KEY (or GOOGLE_API_KEY), or /logins reconnects Gemini — a fresh key, or the Google account again.", billing: target.auth == "bearer" ? "the Google sign-in's quota and billing cannot be changed from here · /logins adds a Gemini API key on a project of your own; /model picks another model meanwhile." : "check the billing and quota of the Google Cloud project behind this key, then retry; /model picks another model meanwhile." }
+  }
   const own = road(target.family)?.remedy
   const stated = own == null ? null : own()
   return stated ?? { auth: signInAuth }
@@ -247,6 +250,7 @@ function providerLabel(target: route.Target): string uses files, shell, secrets 
     "local" => localCallModel.label(target),
     "qwen" => "Qwen",
     "devin" => "Devin",
+    "gemini" => "Gemini",
     _ => route.lane(target.family)?.label ?? target.family
   }
 }
@@ -259,11 +263,11 @@ function credentialRefused(target: route.Target, reply: dialog.Reply): bool {
 }
 
 function recoverCredential(target: route.Target, now: int): Recovered uses files, shell, network, clock, random, screen, secrets {
-  if (target.family == "devin") {
-    if (providerKeyCommand.configuredProviderKeyCommand("devin") == null) {
+  if (target.family == "devin" || (target.family == "gemini" && target.auth == "x-goog-api-key")) {
+    if (providerKeyCommand.configuredProviderKeyCommand(target.family) == null) {
       return { attempted: false, fresh: false }
     }
-    return { attempted: true, fresh: providerKeyCommand.recoverProviderKeyCommand("devin", providerKeyCommand.heldProviderKey("devin")) != null }
+    return { attempted: true, fresh: providerKeyCommand.recoverProviderKeyCommand(target.family, providerKeyCommand.heldProviderKey(target.family)) != null }
   }
   if (target.family == "moonshot" && !compatRoadAccounts.keyed("moonshot") && moonshotAccounts.connected()) {
     const before = moonshotAccounts.accessToken() catch {
@@ -347,7 +351,7 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recov
   if (target.family == "local") {
     return compatWorded(target, fault, remedy, localCallModel.label(target), null, null, recovery, asked)
   }
-  if (target.family == "qwen" || target.family == "devin") {
+  if (target.family == "qwen" || target.family == "devin" || target.family == "gemini") {
     return compatWorded(target, fault, remedy, providerLabel(target), null, null, recovery, asked)
   }
   const line = route.lane(target.family)
