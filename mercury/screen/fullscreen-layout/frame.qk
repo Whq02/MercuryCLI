@@ -100,7 +100,8 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
     raised = { left: 0, top: height + below.overlay.length + band.length + surface.top, width: a.columns, rows: surface.rows }
   }
   const tokens = useMercuryTokens.tokens()
-  const target = recessBackdrop.recessTargetFor(tokens, a.state.depth)
+  const depth = colorize.paintDepth(a.state.depth)
+  const target = recessBackdrop.recessTargetFor(tokens, depth)
   const modal = door == null ? a.state.composer.modal : null
   const card = request != null && request.atInput ? popupBodies.body(request, a.state, settingsPopup.cardGeometry(a.columns, a.rows)).rows : null
   if (modal != null || card != null) {
@@ -116,7 +117,7 @@ function fullscreenFrame(a: Args): Shown uses files, shell {
   const row = caret != null ? caret.row : below.row < 0 || card != null ? -1 : height + below.overlay.length + band.length + below.row
   const drawn = click.read(rows)
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
-  const framed = compositor.frame(lit, a.columns, a.rows, row, caret != null ? caret.column : below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth)
+  const framed = compositor.frame(lit, a.columns, a.rows, row, caret != null ? caret.column : below.column, mercuryTokens.estateGroundBg(tokens, depth), depth)
   const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, a.state, pane.shifted(middle.pane, lanesW), a.columns) }
   const backdrop = a.state.composer.surface?.kind == "rewind" ? null : seen ?? raised
   const frame = backdrop == null || target == null ? searched : { ...searched, rows: recessBackdrop.applyRecessPass(searched.rows, a.columns, backdrop, target) }

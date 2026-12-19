@@ -393,7 +393,7 @@ src/screen/renderer/elements/AlternateScreen.tsx -> library/compositor.qk
 src/screen/renderer/instance/alt-screen.ts -> library/compositor.qk
 src/screen/renderer/root/cursor-park.ts -> library/compositor.qk
 src/screen/renderer/bindings/use-declared-cursor.ts -> library/compositor.qk
-src/screen/renderer/colorize.ts -> library/style.qk (depth) + library/compositor.qk (depth from NO_COLOR, TERM, COLORTERM) + mercury/screen/renderer/colorize.qk (truecolorFingerprint; truecolorAnswered comes with the terminal querier)
+src/screen/renderer/colorize.ts -> library/style.qk (depth) + library/compositor.qk (depth from NO_COLOR, TERM, COLORTERM) + mercury/screen/renderer/colorize.qk (truecolorFingerprint; monochromeThemeActive, and paintDepth: the Black and white theme paints at the mono depth, no colour; truecolorAnswered comes with the terminal querier)
 src/screen/renderer/wrap-text.ts -> mercury/screen/renderer/wrapText.qk
 src/screen/renderer/wrapAnsi.ts -> mercury/screen/renderer/wrapText.qk
 src/screen/renderer/input/byte-decoder.ts -> library/keys.qk (folded)

@@ -112,7 +112,8 @@ function marked(state: AppStateStore.AppState, seen: Pane): string[] {
   if (!selection.held(chosen)) {
     return seen.rows
   }
-  const plain = state.depth == "none" || state.depth == "mono"
+  const depth = colorize.paintDepth(state.depth)
+  const plain = depth == "none" || depth == "mono"
   const on = plain ? "7" : celltint.ground(useMercuryTokens.theme().selectionBg)
   let out: string[] = []
   for (let i = 0; i < seen.rows.length; i += 1) {

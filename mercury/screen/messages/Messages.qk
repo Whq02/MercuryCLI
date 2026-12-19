@@ -910,7 +910,7 @@ function item(theme: themeTheme.Theme, state: AppStateStore.AppState, rows: stri
   }
   const action = `toggle ${key}`
   let out = rows
-  if (grounded && key != "" && pointer.open(state.pointer, key) && state.depth != "none" && state.depth != "mono") {
+  if (grounded && key != "" && pointer.open(state.pointer, key) && colorize.paintDepth(state.depth) != "none" && colorize.paintDepth(state.depth) != "mono") {
     const on = celltint.ground(theme.userMessageBackgroundHover)
     out = [...rows, ""].map(row => celltint.paint(compositor.fit(row, width), 0, width, on, "49"))
   } else if (clickable && state.pointer.hover == action) {

@@ -272,7 +272,7 @@ function highlighted(rows: string[], zones: click.Zone[], state: AppStateStore.A
   const match = positions[min(search.ordinal, positions.length - 1)]
   for (let r = 0; r < view.items.length; r += 1) {
     if (view.items[r] == search.pointer && view.lines[r] == match.row) {
-      return matchPositions.applyPositionedHighlight(out, columns, { ...match, row: 0 }, view.top + view.lead + r, view.left, state.depth == "none" || state.depth == "mono")
+      return matchPositions.applyPositionedHighlight(out, columns, { ...match, row: 0 }, view.top + view.lead + r, view.left, colorize.paintDepth(state.depth) == "none" || colorize.paintDepth(state.depth) == "mono")
     }
   }
   return out
