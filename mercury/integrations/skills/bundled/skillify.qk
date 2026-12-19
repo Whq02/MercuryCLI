@@ -8,10 +8,6 @@ function skill(): loadSkillsDir.Skill {
   return made
 }
 
-function getSessionMemoryContent(): string fails bundledSkills.NotYet {
-  fail bundledSkills.NotYet { asked: "sessions/session-memory/extractionState.getSessionMemoryContent" }
-}
-
 function collectUserMessages(history: dialog.Turn[]): string {
   let texts: string[] = []
   for (const turn of history) {
@@ -32,11 +28,9 @@ function collectUserMessages(history: dialog.Turn[]): string {
   return texts.join(MESSAGE_SEPARATOR)
 }
 
-function prompt(args: string, history: dialog.Turn[]): string {
-  const memory = getSessionMemoryContent() catch {
-    return prompts.skillifyPrompt(args.trim(), skillSkillifyWords.SKILLIFY_NO_MEMORY.text, userTexts(history), projectConfig.MERCURY_PROJECT_DIR)
-  }
-  return prompts.skillifyPrompt(args.trim(), memory, userTexts(history), projectConfig.MERCURY_PROJECT_DIR)
+function prompt(args: string, history: dialog.Turn[]): string uses files, shell, random {
+  const memory = extractionState.getSessionMemoryContent()
+  return prompts.skillifyPrompt(args.trim(), memory ?? skillSkillifyWords.SKILLIFY_NO_MEMORY.text, userTexts(history), projectConfig.MERCURY_PROJECT_DIR)
 }
 
 function userTexts(history: dialog.Turn[]): string {

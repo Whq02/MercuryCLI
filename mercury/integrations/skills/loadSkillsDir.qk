@@ -116,6 +116,8 @@ function getSkillsPath(source: string, dir: string): string uses files, shell {
   switch (source) {
     case "userSettings":
       return joined(settings.home() ?? "", dir)
+    case "policySettings":
+      return joined(managedPath.getManagedFilePath(), `.mercury/${dir}`)
     case "projectSettings", "localSettings":
       return joined(filesCwd.getOriginalCwd(), `.quicksilver/${dir}`)
     case "extension":
@@ -440,12 +442,17 @@ function getSkillDirCommands(cwd: string): Skill[] uses files, shell {
   if (isBareMode()) {
     return []
   }
-  let targets: Target[] = []
-  for (const dir of getUserSkillDirs()) {
-    targets.push({ dir, source: "userSettings", label: "user" })
+  const extOnly = extensionOnlyPolicy.isRestrictedToExtensionsOnly("skills")
+  let targets: Target[] = [{ dir: getSkillsPath("policySettings", "skills"), source: "policySettings", label: "managed" }]
+  if (settingSources.isSettingSourceEnabled("userSettings") && !extOnly) {
+    for (const dir of getUserSkillDirs()) {
+      targets.push({ dir, source: "userSettings", label: "user" })
+    }
   }
-  for (const dir of getProjectSkillDirs(cwd)) {
-    targets.push({ dir, source: "projectSettings", label: "project" })
+  if (settingSources.isSettingSourceEnabled("projectSettings") && !extOnly && trust.checkHasTrustDialogAccepted()) {
+    for (const dir of getProjectSkillDirs(cwd)) {
+      targets.push({ dir, source: "projectSettings", label: "project" })
+    }
   }
   let dirs: string[] = []
   for (const target of targets) {

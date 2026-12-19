@@ -243,7 +243,7 @@ function skillCall(given: json.Value, use: tool.Use): dialog.Part uses files, sh
     }
     return { ...tool.answer(use, prompts.skillLaunching(commandName)), toolUseResult: { kind: "map", map: shown } }
   } catch (e: promptShellExecution.MalformedCommand) {
-    fail tools.Refused { why: prompts.skillFailed(name, e.message) }
+    fail tools.Refused { why: prompts.skillFailed(name, `${factories.formatCommandInputTags(command.name, args)}\n${factories.tagged(messageTags.LOCAL_COMMAND_STDERR_TAG, `Error: ${e.message}`)}`) }
   } catch (e: bundledSkills.NotYet) {
     fail tools.Refused { why: prompts.skillFailed(name, `not built yet \u{2014} waits for ${e.asked}`) }
   } catch (e: Interrupted) {

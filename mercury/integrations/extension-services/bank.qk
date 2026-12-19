@@ -109,5 +109,15 @@ function registered(recipe: recipes.HostRecipe, target: Destination): json.Value
       fail externalFailed.ExternalFailed { message: "Bank member is not a regular file" }
     }
   }
-  fail externalFailed.ExternalFailed { message: prompts.notBuiltYet("models/hosting/bank.ts verifyBank, to verify the Bank folder before it is registered") }
+  try {
+    hostBank.verifyBank(recipe, target.folder, (_text: string) => {}, () => false)
+    hostBank.writeBankRegistry({ ...hostBank.readBankRegistry(), folder: target.folder })
+  } catch (e: hostStore.HostFailed) {
+    fail externalFailed.ExternalFailed { message: e.message }
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("path", jsonvalue.text(target.path))
+  out.set("key", jsonvalue.text(target.key))
+  out.set("registered", { kind: "bool", bool: true })
+  return { kind: "map", map: out }
 }
