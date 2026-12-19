@@ -348,7 +348,7 @@ function answers(url: string): bool uses network {
   const scheme = url.indexOf("://")
   const rest = url.slice(scheme + 3)
   const slash = rest.indexOf("/")
-  let c = loophttp.request(port, "GET", slash < 0 ? "/" : rest.slice(slash), fetchDeadline.withFetchDefaults(new Map()), "", 900)
+  let c = localFetch.request(port, "GET", slash < 0 ? "/" : rest.slice(slash), fetchDeadline.withFetchDefaults(new Map()), "", 900)
   while (!c.done) {
     loophttp.next(c)
   }

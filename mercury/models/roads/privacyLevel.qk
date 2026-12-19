@@ -26,20 +26,9 @@ function isLoopbackUrl(url: string): bool {
       host = host.slice(0, port)
     }
   }
-  if (host == "localhost" || host == "::1") {
-    return true
-  }
-  const parts = host.split(".")
-  if (parts.length != 4 || parts[0] != "127") {
-    return false
-  }
-  for (const part of parts) {
-    if (part.length < 1 || part.length > 3 || part.split("").some(ch => ch < "0" || ch > "9")) {
-      return false
-    }
-  }
-  return true
+  return loophttp.isLoopbackHost(host)
 }
+
 
 function getPrivacyLevel(): "default" | "essential-traffic" uses shell {
   return (flagRegistry.flagEnv("MERCURY_DISABLE_NONESSENTIAL_TRAFFIC") ?? "") != "" ? "essential-traffic" : "default"

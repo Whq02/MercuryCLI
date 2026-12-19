@@ -37,7 +37,7 @@ function request(host: string, method: string, path: string, headers: Map<string
   return requestAt(host, PORT, method, path, headers, body, limitMs)
 }
 
-function requestAt(host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
+function requestAt(host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int, direct: bool = false): Connection uses network {
   const name = certnames.host(host)
   let message: int[] = []
   if (name != null) {
@@ -46,7 +46,7 @@ function requestAt(host: string, port: int, method: string, path: string, header
       message = built
     }
   }
-  let c = connectBytes(host, port, message, limitMs)
+  let c = connectAs(host, port, message, limitMs, tlshello.PROTOCOL, direct)
   c.http.wanted = httpwire.wanted(headers)
   return c
 }
@@ -120,7 +120,7 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
   return connectAs(host, port, message, limitMs, tlshello.PROTOCOL)
 }
 
-function connectAs(host: string, port: int, message: int[], limitMs: int, protocol: string): Connection uses network {
+function connectAs(host: string, port: int, message: int[], limitMs: int, protocol: string, direct: bool = false): Connection uses network {
   let c: Connection = {
     fd: -1,
     host: "",
@@ -170,7 +170,7 @@ function connectAs(host: string, port: int, message: int[], limitMs: int, protoc
   c.heard = c.began
   const budget = c.silence < CAP ? c.silence : CAP
   const deadline = c.began + budget
-  if (tunnel.way(name, port) == null) {
+  if (direct || tunnel.way(name, port) == null) {
     network.beginDial(name, port, budget)
   }
   const started = tlshandshake.begin(name, fresh.slice(0, 32), fresh.slice(32, 192), protocol)
@@ -181,7 +181,7 @@ function connectAs(host: string, port: int, message: int[], limitMs: int, protoc
   }
   let s = started
   try {
-    c.fd = tunnel.open(name, port, budget)
+    c.fd = direct ? network.open(name, port, budget) : tunnel.open(name, port, budget)
   } catch (e: network.TimedOut) {
     stop(c, -1, "timeout", `connecting to ${name} timed out`)
   } catch (e: network.Unreachable) {

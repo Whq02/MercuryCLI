@@ -177,7 +177,7 @@ function askJsonKeyed(url: string, method: string, body: string, timeoutMs: int,
   if (key != null) {
     headers.set("authorization", `Bearer ${key}`)
   }
-  let c = loophttp.request(port, method, slash < 0 ? "/" : rest.slice(slash), fetchDeadline.withFetchDefaults(headers), body, timeoutMs)
+  let c = localFetch.request(port, method, slash < 0 ? "/" : rest.slice(slash), fetchDeadline.withFetchDefaults(headers), body, timeoutMs)
   let parts: string[] = []
   while (!c.done) {
     const piece = loophttp.next(c)
