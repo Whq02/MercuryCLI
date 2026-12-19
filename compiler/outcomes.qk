@@ -53,6 +53,24 @@ function guard(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int
   }
 }
 
+function captured(t: schema.Tree, decl: int): bool {
+  let at = decl
+  while (at >= 0) {
+    if (t.nodes[at].tag == tag.CATCH) {
+      return true
+    }
+    const value = ast.initializer(t, at, -1)
+    if (value < 0 || t.nodes[value].ty != t.nodes[at].ty) {
+      return false
+    }
+    if (t.nodes[value].tag != tag.NAME) {
+      return t.nodes[value].tag == tag.MEMBER && t.nodes[value].text == "failure" && t.types[t.nodes[t.nodes[value].kids[0]].ty].startsWith("Caught<")
+    }
+    at = t.nodes[value].ref
+  }
+  return false
+}
+
 function access(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int) {
   const owner = t.nodes[id].kids[0]
   const decl = t.nodes[owner].ref
