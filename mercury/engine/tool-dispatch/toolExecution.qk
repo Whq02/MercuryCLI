@@ -266,6 +266,9 @@ function answeredByHost(t: tool.Tool, given: json.Value, use: tool.Use, decided:
     granted(rules)
     return { behavior: "allow", message: "", updatedInput: answer.input ?? given, userModified: false, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("allow", "") } }
   }
+  if (answer.failed) {
+    return { behavior: "deny", message: answer.message, decisionReason: { type: "other", reason: "permission request failed" } }
+  }
   const message = answer.message == "" ? "Permission denied by the host" : answer.message
   const denied: permissions.PermissionResult = { behavior: "deny", message, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("deny", message) } }
   return answer.unanswered ? { ...denied, unanswered: true } : denied

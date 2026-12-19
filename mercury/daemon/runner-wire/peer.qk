@@ -436,6 +436,34 @@ function requestTracked(p: int, method: string, params: json.Value, deadlineMs: 
   return answerOf(p, id, method, deadlineMs, trackWrite)
 }
 
+function requestUnless(p: int, method: string, params: json.Value, aborted: () => bool): json.Value uses clock fails PeerClosed | wireErrors.RpcError {
+  const id = send(p, method, params, false)
+  if (id == 0) {
+    fail PeerClosed { method, reason: closedWhy(p), frameWritten: false }
+  }
+  let nap = ANSWER_NAP_FIRST
+  while (true) {
+    const settled = settledOf(p, id)
+    if (settled != null) {
+      if (settled.closed != "") {
+        fail PeerClosed { method, reason: settled.closed, frameWritten: settled.frameWritten }
+      }
+      const error = settled.error
+      if (error != null) {
+        fail wireErrors.RpcError { code: error.code, message: error.message, data: error.data }
+      }
+      return settled.result
+    }
+    if (aborted()) {
+      cancel(p, id, "aborted")
+    } else {
+      clock.sleep(nap)
+      nap = nap * 2 > ANSWER_NAP_MOST ? ANSWER_NAP_MOST : nap * 2
+    }
+  }
+  return null
+}
+
 function answerOf(p: int, id: int, method: string, deadlineMs: int | null, trackWrite: bool): json.Value uses clock fails PeerClosed | PeerDeadline | wireErrors.RpcError {
   const due = deadlineMs == null ? 0 : clock.now() + deadlineMs
   let nap = ANSWER_NAP_FIRST
