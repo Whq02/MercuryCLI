@@ -624,7 +624,7 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
     const mapped = wirefault.openai(worded, body)
     return fault.status == 429 ? responses.usageLimit(body, first.headers) ?? mapped : mapped
   }
-  return s.target.wire == "completions" || s.target.family == "gemini" ? wirefault.compat(worded, body, route.lane(s.target.family)?.codes ?? "") : worded
+  return s.target.wire == "completions" || s.target.family == "openai-compat" || s.target.family == "gemini" ? wirefault.compat(worded, body, route.lane(s.target.family)?.codes ?? "") : worded
 }
 
 function dialWorkflow(live: duowire.Live, packet: string): websocket.Socket uses clock, network, random, secrets {
