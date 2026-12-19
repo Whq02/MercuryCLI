@@ -27,7 +27,9 @@ type Binding = { digest: string, key: string, epoch: int, fixed: RequestGaugeFix
 
 type Anchored = { index: int, anchor: RequestGaugeAnchor }
 
-type Digested = { turns: dialog.Turn[], digest: string }
+type Digested = { turns: dialog.Turn[], mid: shash256.Mid, digest: string }
+
+type Lead = { turns: int, mid: shash256.Mid, digest: string }
 
 const DIGESTS_HELD = 16
 
@@ -39,7 +41,10 @@ function freshDensity(): RequestGaugeDensity {
 }
 
 function sha(textIn: string): string {
-  const digest = shash256.digest(textIn.bytes())
+  return hexOf(shash256.digest(textIn.bytes()))
+}
+
+function hexOf(digest: int[]): string {
   const hex = "0123456789abcdef"
   let out = ""
   for (const byte of digest) {
@@ -95,51 +100,61 @@ function partJson(part: dialog.Part): string {
   }
 }
 
-function sameFeed(a: dialog.Turn[], b: dialog.Turn[]): bool {
-  if (a.length != b.length) {
-    return false
-  }
-  for (let at = a.length - 1; at >= 0; at -= 1) {
-    if ((a[at].role == "assistant") != (b[at].role == "assistant") || a[at].parts != b[at].parts) {
+function leads(held: dialog.Turn[], turns: dialog.Turn[]): bool {
+  for (let at = held.length - 1; at >= 0; at -= 1) {
+    if ((held[at].role == "assistant") != (turns[at].role == "assistant") || held[at].parts != turns[at].parts) {
       return false
     }
   }
   return true
 }
 
-door function heldDigest(turns: dialog.Turn[]): string | null {
-  for (const held of digested) {
-    if (sameFeed(held.turns, turns)) {
-      return held.digest
+door function heldLead(turns: dialog.Turn[]): Lead | null {
+  let below = turns.length + 1
+  while (true) {
+    let longest = -1
+    for (const held of digested) {
+      if (held.turns.length < below && held.turns.length > longest) {
+        longest = held.turns.length
+      }
     }
+    if (longest < 0) {
+      return null
+    }
+    for (const held of digested) {
+      if (held.turns.length == longest && leads(held.turns, turns)) {
+        return { turns: longest, mid: held.mid, digest: held.digest }
+      }
+    }
+    below = longest
   }
-  return null
 }
 
-door function holdDigest(turns: dialog.Turn[], digest: string) {
-  digested = [{ turns, digest }, ...digested.slice(0, DIGESTS_HELD - 1)]
+door function holdDigest(turns: dialog.Turn[], mid: shash256.Mid, digest: string) {
+  digested = [{ turns, mid, digest }, ...digested.slice(0, DIGESTS_HELD - 1)]
 }
 
 function requestGaugeDigest(turns: dialog.Turn[]): string {
-  const held = heldDigest(turns)
-  if (held != null) {
-    return held
+  const lead = heldLead(turns)
+  if (lead != null && lead.turns == turns.length) {
+    return lead.digest
   }
-  const digest = turnsDigest(turns)
-  holdDigest(turns, digest)
+  const mid = shash256.absorb(lead == null ? shash256.fresh() : lead.mid, turnsFeed(turns, lead == null ? 0 : lead.turns).bytes())
+  const digest = hexOf(shash256.finish(mid))
+  holdDigest(turns, mid, digest)
   return digest
 }
 
-function turnsDigest(turns: dialog.Turn[]): string {
+function turnsFeed(turns: dialog.Turn[], from: int): string {
   let feed = ""
-  for (const turn of turns) {
+  for (let at = from; at < turns.length; at += 1) {
     let parts: string[] = []
-    for (const part of turn.parts) {
+    for (const part of turns[at].parts) {
       parts.push(partJson(part))
     }
-    feed += `${turn.role == "assistant" ? "assistant" : "user"}\u{0}[${parts.join(",")}]\u{1}`
+    feed += `${turns[at].role == "assistant" ? "assistant" : "user"}\u{0}[${parts.join(",")}]\u{1}`
   }
-  return sha(feed)
+  return feed
 }
 
 function anchorOf(value: json.Value): RequestGaugeAnchor | null {
