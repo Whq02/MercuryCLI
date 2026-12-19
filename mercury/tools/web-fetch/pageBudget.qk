@@ -48,7 +48,7 @@ function headEnd(text: string, maxBytes: int): int {
   if (lineIdx >= lineFloor && lineIdx != -1) {
     return lineIdx
   }
-  return cutOutput.snapSentenceOrWordEnd(text, limit)
+  return cutOutput.snapSentenceOrWordEnd(text, limitUnits)
 }
 
 function pageSlice(markdown: string, from: int, maxBytes: int): Slice fails PageRange {

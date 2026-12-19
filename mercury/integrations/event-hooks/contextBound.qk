@@ -6,14 +6,13 @@ type BoundedHookContext = { text: string, truncated: bool, omittedChars: int, sp
 type Spill = { path: string, error: string }
 
 function shapeBoundedContext(text: string, cap: int, spill: Spill): BoundedHookContext {
-  if (text.length <= cap) {
+  if (utf8.count(text) <= cap) {
     return { text, truncated: false, omittedChars: 0, spilledTo: "" }
   }
   let o = cutOutput.options(cap, HEAD_SHARE)
   o.noun = "hook output"
   if (spill.path != "") {
-    o.road = cutOutput.readFileCall(spill.path, { bytes: text.length, offset: 1 })
-    o.road = cutOutput.readFileCall(spill.path, { bytes: text.length, offset: cutOutput.lineCountOf(cutOutput.cut(text, o).head) + 1 })
+    o.path = spill.path
   } else if (spill.error != "") {
     o.note = `could not be saved: ${spill.error}`
   }
@@ -57,7 +56,7 @@ function spillSeamContext(text: string, fileLabel: string): Spill uses files, sh
 }
 
 function boundSeamContext(text: string, fileLabel: string, cap: int): BoundedHookContext uses files, shell, random {
-  if (text.length <= cap) {
+  if (utf8.count(text) <= cap) {
     return { text, truncated: false, omittedChars: 0, spilledTo: "" }
   }
   return shapeBoundedContext(text, cap, spillSeamContext(text, fileLabel))

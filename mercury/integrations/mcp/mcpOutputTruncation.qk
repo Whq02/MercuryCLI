@@ -43,9 +43,10 @@ function fitMcpMediaContent(content: dialog.Block[]): dialog.Block[] uses shell 
         if (remaining <= 0) {
           break
         }
-        if (text.length <= remaining) {
+        const size = utf8.count(text)
+        if (size <= remaining) {
           kept.push(block)
-          remaining -= text.length
+          remaining -= size
         } else {
           kept.push({ kind: "text", text: cutOutput.cutForModel(text, remaining, 1.0, `exceeded the ${maxTokens}-token MCP output limit`) })
           remaining = 0

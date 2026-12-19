@@ -64,13 +64,7 @@ function ensureToolResultsDir() uses files, shell, random {
 
 function buildPersistedPreview(content: string, filepath: string, maxChars: int, outputBytes: int): Persisted {
   const bytes = outputBytes >= 0 ? outputBytes : content.bytes().length
-  const base: cutOutput.Options = { maxChars, headShare: cutOutput.PERSISTED_PREVIEW_HEAD_SHARE, maxLineChars: cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS, noun: "output", path: "", road: cutOutput.readFileCall(filepath, { bytes }), note: "", totalBytes: bytes }
-  const first = cutOutput.cut(content, base)
-  if (!first.cut) {
-    return { preview: first.text, hasMore: false }
-  }
-  const headLines = cutOutput.lineCountOf(first.head)
-  const cut = cutOutput.cut(content, { ...base, road: cutOutput.readFileCall(filepath, { bytes, offset: headLines + 1 }) })
+  const cut = cutOutput.cut(content, { maxChars, headShare: cutOutput.PERSISTED_PREVIEW_HEAD_SHARE, maxLineChars: cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS, noun: "output", path: filepath, road: "", note: "", totalBytes: bytes })
   return { preview: cut.text, hasMore: cut.cut }
 }
 

@@ -29,7 +29,7 @@ function heldHeader(count: int): string {
   return prompts.monitorHeldHeader(count)
 }
 
-function listLines(lines: string[], dropped: int, outputPath: string): string {
+function listLines(lines: string[], dropped: int, startOffset: int, outputPath: string): string {
   const totalInBatch = lines.length + dropped
   let kept: string[] = []
   let chars = 0
@@ -39,20 +39,21 @@ function listLines(lines: string[], dropped: int, outputPath: string): string {
     if (raw.length > MONITOR_LINE_CAP_CHARS) {
       let o = cutOutput.options(MONITOR_LINE_CAP_CHARS, 60)
       o.noun = "line"
-      o.path = outputPath
+      o.road = outputPath == "" ? "" : cutOutput.readFileCall(outputPath, { offset: startOffset + i + 1, limit: 1, lossless: true })
       rendered = cutOutput.lineModeCut(raw, o).text
     }
-    if (kept.length > 0 && chars + rendered.length + 1 > MONITOR_BATCH_CHARS_CAP) {
+    const size = utf8.count(rendered)
+    if (kept.length > 0 && chars + size + 1 > MONITOR_BATCH_CHARS_CAP) {
       break
     }
     kept.push(rendered)
-    chars += rendered.length + 1
+    chars += size + 1
   }
   const rest = totalInBatch - kept.length
   if (rest <= 0) {
     return kept.join("\n")
   }
-  const marker = cutOutput.formatCutMarker(`${prompts.grouped(rest)} ${rest == 1 ? "line" : "lines"}`, prompts.grouped(kept.length), prompts.grouped(totalInBatch), "watch log", outputPath == "" ? "" : cutOutput.readFileCall(outputPath, {}), "")
+  const marker = cutOutput.formatCutMarker(`${prompts.grouped(rest)} ${rest == 1 ? "line" : "lines"}`, prompts.grouped(kept.length), prompts.grouped(totalInBatch), "watch log", outputPath == "" ? "" : cutOutput.readFileCall(outputPath, { offset: startOffset + kept.length + 1 }), "")
   return `${kept.join("\n")}\n${marker}`
 }
 
@@ -109,15 +110,16 @@ function deliverAll(mut box: Mailbox, fresh: string[], now: int): Delivery | nul
     return null
   }
   const batchCount = waited.length + waitedDropped + fresh.length
+  const startOffset = box.deliveredTotal
   box.deliveredTotal += batchCount
   const last = fresh.length > 0 ? fresh[fresh.length - 1] : box.lastHeld
   box.lastHeld = ""
   box.lastDeliveredAt = now
   box.delivered = true
   if (waited.length == 0) {
-    return { text: listLines(fresh, 0, box.outputPath), count: batchCount, last }
+    return { text: listLines(fresh, 0, startOffset, box.outputPath), count: batchCount, last }
   }
-  return { text: `${heldHeader(waited.length + waitedDropped)}\n${listLines(waited.concat(fresh), waitedDropped, box.outputPath)}`, count: batchCount, last }
+  return { text: `${heldHeader(waited.length + waitedDropped)}\n${listLines(waited.concat(fresh), waitedDropped, startOffset, box.outputPath)}`, count: batchCount, last }
 }
 
 function armRecheck(mut box: Mailbox, wall: laneWall.WatchWall, now: int) {
