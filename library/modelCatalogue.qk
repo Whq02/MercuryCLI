@@ -1,0 +1,94 @@
+const FOLDER = "mercury/model-text/"
+
+function unit(path: string, text: string, host: schema.Target): schema.Tree {
+  let tree = schema.empty([{ name: inputs.stem(path), path, text, supplied: true }], host)
+  lexer.begin(tree, 0)
+  lexer.ensure(tree, text.length)
+  return tree
+}
+
+function kind(tree: schema.Tree, i: int): int {
+  return (tree.tokens[i] >> 24) & 7
+}
+
+function collect(tree: schema.Tree, mut names: string[]): string {
+  if (tree.error != "") return tree.error
+  for (let i = 0; i < tree.ready; i += 1) {
+    if (kind(tree, i) == tokenkind.STRING) names.push(syntax.at(tree, i))
+  }
+  return ""
+}
+
+function entry(tree: schema.Tree, i: int, names: string[]): string {
+  if (i < 4 || i + 3 >= tree.ready || syntax.at(tree, i + 3) != "}" || syntax.at(tree, i - 4) != "today" || syntax.at(tree, i - 3) != ":" || kind(tree, i - 2) != tokenkind.STRING || syntax.at(tree, i - 1) != "," || syntax.at(tree, i + 1) != ":" || kind(tree, i + 2) != tokenkind.STRING) {
+    return diag.at(tree, tree.tokens[i] >> 24, "write the original and model text together as { today: \"...\", text: \"...\" }")
+  }
+  const findings = ste100.check(syntax.at(tree, i + 2), "auto", names)
+  if (findings.length == 0) return ""
+  const first = findings[0]
+  return diag.at(tree, tree.tokens[i + 2] >> 24, `model text ${first.line}:${first.column}, rule ${first.rule}: ${first.message}`)
+}
+
+function records(tree: schema.Tree, names: string[]): string {
+  if (tree.error != "") return tree.error
+  for (let i = 0; i < tree.ready; i += 1) {
+    if (kind(tree, i) != tokenkind.ID || syntax.at(tree, i) != "const") continue
+    const start = i
+    while (i < tree.ready && syntax.at(tree, i) != "=") i += 1
+    if (i + 8 >= tree.ready || syntax.at(tree, i + 1) != "{" || syntax.at(tree, i + 6) != "text") {
+      return diag.at(tree, tree.tokens[start] >> 24, "write a model catalogue entry as const NAME = { today: \"...\", text: \"...\" }")
+    }
+    const issue = entry(tree, i + 6, names)
+    if (issue != "") return issue
+    i += 8
+  }
+  return ""
+}
+
+function modelField(name: string): bool {
+  return name == "modelText" || name == "modelWhy" || name == "searchHint" || name == "prompt" || name == "promptFor" || name == "manual" || name == "description" || name == "inputSchema" || name == "schema"
+}
+
+function outside(tree: schema.Tree): string {
+  if (tree.error != "") return tree.error
+  const path = tree.files[0].path
+  const skill = path.startsWith("mercury/integrations/skills/bundled/")
+  const tool = tree.files[0].text.includes(": tool.Tool =")
+  let registration = false
+  for (let i = 2; i < tree.ready; i += 1) {
+    const word = syntax.at(tree, i)
+    if (kind(tree, i) == tokenkind.ID && (word == "function" || word == "const" || word == "type")) registration = false
+    if (tool && word == "Tool" && syntax.at(tree, i - 2) == "tool" && syntax.at(tree, i - 1) == "." && i + 1 < tree.ready && syntax.at(tree, i + 1) == "=") registration = true
+    if (kind(tree, i) != tokenkind.STRING && kind(tree, i) != tokenkind.HEAD) continue
+    if (word == "" || word.trim() == "") continue
+    const previous = syntax.at(tree, i - 1)
+    const name = syntax.at(tree, i - 2)
+    const field = previous == ":" && modelField(name) && (registration || name == "modelText" || name == "modelWhy" || name == "searchHint" || skill)
+    const prompt = previous == "=" && (name.endsWith("_SEARCH_HINT") || name.endsWith("_SKILL_DESCRIPTION") || name.endsWith("_SKILL_PROMPT"))
+    if ((field || prompt) && !word.startsWith("{\"") || field && word.includes("\"description\":\"")) {
+      return diag.at(tree, tree.tokens[i] >> 24, `move ${name} into ${FOLDER} as { today: \"...\", text: \"...\" } and use its text field`)
+    }
+  }
+  return ""
+}
+
+function check(given: Map<string, string>, host: schema.Target): string {
+  let names: string[] = []
+  for (const [path, text] of given) {
+    if (!path.startsWith(FOLDER) || !path.endsWith("Terms.qk")) continue
+    const issue = collect(unit(path, text, host), names)
+    if (issue != "") return issue
+  }
+  for (const [path, text] of given) {
+    if (path.startsWith(FOLDER)) {
+      if (path.endsWith("Terms.qk") || path.startsWith(FOLDER + "skill")) continue
+      const issue = records(unit(path, text, host), names)
+      if (issue != "") return issue
+    } else if (path.startsWith("mercury/tools/") || path.startsWith("mercury/integrations/skills/bundled/") || path == "mercury/prompts.qk" || path == "mercury/crew/board/CrewBoardTool.qk") {
+      if (!text.includes(": tool.Tool =") && !text.includes("modelText:") && !text.includes("modelWhy:") && !text.includes("_SEARCH_HINT") && !text.includes("_SKILL_")) continue
+      const issue = arena outside(unit(path, text, host))
+      if (issue != "") return issue
+    }
+  }
+  return ""
+}
