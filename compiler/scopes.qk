@@ -99,10 +99,17 @@ function reserved(word: string): bool {
 }
 
 function branch(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition: int, positive: bool) {
+  narrows(t, b, s, condition, positive)
+  if (t.heeding) {
+    vows.learned(t, s, condition, positive)
+  }
+}
+
+function narrows(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition: int, positive: bool) {
   const kind = t.nodes[condition].tag
   const text = t.nodes[condition].text
   if (kind == tag.UNARY && text == "!") {
-    branch(t, b, s, t.nodes[condition].kids[0], !positive)
+    narrows(t, b, s, t.nodes[condition].kids[0], !positive)
   } else if ((t.nodes[condition].m & 15) == builtin.TESTED) {
     if (positive) {
       nulls.tested(t, s, condition)
@@ -133,14 +140,14 @@ function branch(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condit
         narrowed(t, s, left, typekey.find(t, t.nodes[condition].target))
       }
     } else if (positive ? text == "&&" : text == "||") {
-      branch(t, b, s, left, positive)
-      branch(t, b, s, right, positive)
+      narrows(t, b, s, left, positive)
+      narrows(t, b, s, right, positive)
     } else if (positive ? text == "||" : text == "&&") {
       const base = s.narrow
-      branch(t, b, s, left, positive)
+      narrows(t, b, s, left, positive)
       const one = s.narrow
       s.narrow = base
-      branch(t, b, s, right, positive)
+      narrows(t, b, s, right, positive)
       const other = s.narrow
       s.narrow = base
       either(t, b, s, one, other)
