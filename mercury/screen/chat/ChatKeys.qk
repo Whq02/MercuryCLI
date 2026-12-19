@@ -6,8 +6,8 @@ const CREW = 80
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
 
-function advance(mut s: chat.Screen, bytes: string, now: int): int uses files, shell, screen, clock, network, random {
-  press(s, bytes, now)
+function advance(mut s: chat.Screen, bytes: string, now: int, root: bool): int uses files, shell, screen, clock, network, random {
+  press(s, bytes, now, root)
   terminalQuerier.settleTerminalProbe(s, now)
   useTurnEndPing.fire(s, now)
   renderer.paint(s, now)
@@ -41,7 +41,7 @@ function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) uses fil
   queuedWith(s, line, fromKeybinding, new Map())
 }
 
-function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>, entryMode?: operatorInput.Mode) uses files, shell from chat {
+function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>, entryMode?: operatorInput.Mode, landingId?: string) uses files, shell from chat {
   let state = s.state
   const forward = useComposerSubmit.submit(state, line, fromKeybinding, pastedContents)
   s.state = state
@@ -54,7 +54,7 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
         crew.handOverForegroundCrewmatesToQueuedMessage()
       }
     } else {
-      s.lines.push({ input, pastedContents })
+      s.lines.push({ input, pastedContents, landingId })
     }
     if (useComposerSubmit.seatedInSession(forward)) {
       s.state.composer.submits += 1
@@ -71,7 +71,7 @@ function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen, c
   }
 }
 
-function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, clock, network, random {
+function press(mut s: chat.Screen, bytes: string, now: int, root: bool) uses files, shell, clock, network, random {
   s.state.now = now
   let reader = s.reader
   let found: keys.Key[] = []
@@ -312,7 +312,8 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
     }
     switch (pressed.act) {
       case "submit":
-        queuedWith(s, pressed.text, false, pressed.pastedContents ?? new Map(), entryMode)
+        const landing = (root || bornSession.firstBirthPending()) && !viewing && useComposerSubmit.seatedInSession(pressed.text)
+        queuedWith(s, pressed.text, false, pressed.pastedContents ?? new Map(), entryMode, landing ? boardSeam.uuid() : null)
       case "close":
         if (s.state.busy) {
           s.closing = true

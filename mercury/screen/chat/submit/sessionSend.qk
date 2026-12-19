@@ -12,7 +12,7 @@ function sessionCommandName(text: string): string | null {
   return commands.findCommand(space < 0 ? text.slice(1) : text.slice(1, space), commands.builtinCommands())?.name
 }
 
-function sendToSession(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, now: int) uses files, shell, network, clock, random, screen, secrets {
+function sendToSession(input: operatorInput.Input, pastes: Map<int, configSchema.PastedContent>, now: int, landingId: string | null) uses files, shell, network, clock, random, screen, secrets {
   const text = input.text
   const name = sessionCommandName(text)
   if (name != null && focusedConnector.turnActive()) {
@@ -21,7 +21,7 @@ function sendToSession(input: operatorInput.Input, pastes: Map<int, configSchema
   if (useChatFocusedSeat.getFocusedSeatLive().phase == "compacting") {
     chat.toast({ key: "held-for-compaction", text: TranscriptNameplate.HELD_FOR_FOLD_LINE, priority: "immediate", timeoutMs: RECEIPT_TIMEOUT_MS }, now)
   }
-  const receipt = useChatFocusedSeat.send(input, pastes)
+  const receipt = useChatFocusedSeat.send(input, pastes, landingId)
   match (receipt) {
     { state: "refused", detail } => chat.handedBack(text, pastes, { key: "focused-session-send", text: detail, priority: "high", color: "error", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now()),
     { state: "pending", detail } => sendNote(detail),
