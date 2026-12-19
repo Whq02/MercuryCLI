@@ -76,7 +76,6 @@ function footerOf(model: DiffDialog.Model, now: DiffDialog.Seen): string {
       parts.push("o open")
     }
   }
-  parts.push("esc close")
   return parts.join(" \u{b7} ")
 }
 
@@ -193,7 +192,7 @@ function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, mo
       rows = rows.concat(list, card)
     }
   } else {
-    rows = rows.concat(DiffDetailView.DiffDetailView(tok, theme, files[now.selectedIndex], now.hunks, now.hunkIndex, columns - 4))
+    rows = rows.concat(DiffDetailView.DiffDetailView(tok, theme, files[now.selectedIndex], now.hunks, now.hunkIndex, columns))
     const note = model.note
     if (note != null) {
       rows.push(color.paint(wrap.plain(note), tok.info))

@@ -40,7 +40,7 @@ function turnDiffToDiffData(here: string, turn: useTurnDiffs.TurnDiff): useDiffD
     added += entry.linesAdded
     removed += entry.linesRemoved
   }
-  return { stats: { filesCount: files.length, linesAdded: added, linesRemoved: removed }, files: files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0), hunks, loading: false, error: "" }
+  return { stats: { filesCount: files.length, linesAdded: added, linesRemoved: removed }, files: files.sort((a, b) => a.path.localeCompare(b.path)), hunks, loading: false, error: "" }
 }
 
 function sourcesOf(model: Model): diffSources.WorkspaceDiffSource[] {

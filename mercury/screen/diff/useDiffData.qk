@@ -15,7 +15,7 @@ function classify(result: gitDiff.GitDiffResult, hunks: Map<string, diff.Structu
     const isLargeFile = !stats.isUntracked && !stats.isBinary && fileHunks.length == 0
     found.push({ path, linesAdded: stats.linesAdded, linesRemoved: stats.linesRemoved, isBinary: stats.isBinary, isLargeFile, isTruncated: !isLargeFile && !stats.isBinary && stats.linesAdded + stats.linesRemoved > TRUNCATION_LINE_LIMIT, isUntracked: stats.isUntracked })
   }
-  return found.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+  return found.sort((a, b) => a.path.localeCompare(b.path))
 }
 
 function loading(): DiffData {
