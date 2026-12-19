@@ -42,7 +42,7 @@ function facts(path: string, operation: string, title: string, subtitle: string,
 
 function factsFor(t: tool.Tool, given: json.Value, seat: string): FileFacts | null uses files, shell, clock, random, screen {
   if (t.name == "Write") {
-    return FileWritePermissionRequest.writeFacts(given)
+    return FileWritePermissionRequest.writeFacts(given, SqliteDeletePermissionRequest.prepared(given, seat))
   }
   if (t.name == "Edit") {
     return FileEditPermissionRequest.editFacts(given)
@@ -59,10 +59,10 @@ function factsFor(t: tool.Tool, given: json.Value, seat: string): FileFacts | nu
   return FilesystemPermissionRequest.filesystemFacts(t, given, seat)
 }
 
-function factsForName(name: string, given: json.Value): FileFacts | null uses files, shell {
+function factsForName(name: string, given: json.Value, sqliteDeletion?: SqliteDeletePermissionRequest.Preview): FileFacts | null uses files, shell {
   switch (name) {
     case "Write":
-      return FileWritePermissionRequest.writeFacts(given)
+      return FileWritePermissionRequest.writeFacts(given, sqliteDeletion)
     case "Edit":
       return FileEditPermissionRequest.editFacts(given)
     case "NotebookEdit":

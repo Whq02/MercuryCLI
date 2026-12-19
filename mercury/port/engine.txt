@@ -288,7 +288,6 @@ src/engine/connector/midTurnText.ts -> mercury/engine/connector/daemon/daemonTai
 src/engine/connector/recordIdentity.ts -> not needed: the hosted transcript is read afresh from its record, no React identity to keep
 src/engine/connector/sessionFlip.ts -> missing: the session flip ring (the composer's flip to the last session of this project), with screen/composer/useComposerRawKeys
 src/engine/connector/shellRunning.ts -> mercury/screen/chat/interruptKeys.qk (folded: shellRunning, the background hint's words, delay and chord, the moved-to-background words; a hosted window's running call and its start come from the seat's live facts in chat.mirrored)
-src/engine/connector/turnEnd.ts -> missing: waitForTurnEnd, with the rewind picker's wait on a running turn
 src/engine/connector/types.ts -> mercury/engine/connector/connectorTypes.qk
 src/engine/tasks/mainSessionTask.ts -> mercury/engine/connector/workRoster.qk (folded: the main-session agent type is left out of the roster)
 src/engine/tasks/taskState.ts -> not needed: a shell task is shellTaskState's and a crewmate's lives in crew.qk; isBackgroundTask comes with its readers (screen/tasks/taskStatus.isManageableTask, task-framework/taskRegistry)
@@ -344,3 +343,4 @@ src/engine/context-window/analyzeContext.ts -> mercury/engine/context-window/ana
 src/engine/context-window/contextSuggestions.ts -> mercury/engine/context-window/contextSuggestions.qk
 src/engine/tool-errors/classifyToolError.ts -> mercury/engine/tool-errors/classifyToolError.qk
 src/engine/task-framework/executionProjection.ts -> mercury/engine/task-framework/taskExecution.qk (renamed: tools/engines/project-services holds the name; a shell command is projected from the moment it runs in the background and a Monitor from its start, where today's also projects a foreground command past its progress threshold and leaves it running in the plane; a crewmate's task is projected by crew)
+src/engine/connector/turnEnd.ts -> mercury/engine/connector/turnEnd.qk

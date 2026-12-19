@@ -39,7 +39,14 @@ function statsOf(code: string): rewindStats.CodeStats {
 
 function asked(req: connectorTypes.RewindRequestV1): connectorTypes.RewindReceiptV1 uses files, shell, network, clock, random, screen {
   const id = focusedConnector.focusedSessionId()
-  return id == "" ? noSessionConnector.rewind(req) : daemonVerbs.rewind(id, req, clock.now())
+  if (id == "") {
+    return noSessionConnector.rewind(req)
+  }
+  if (req.dryRun != true && daemonConnector.turnActive(id)) {
+    daemonConnector.interrupt(id, clock.now())
+    turnEnd.waitForTurnEnd(id, 5s)
+  }
+  return daemonVerbs.rewind(id, req, clock.now())
 }
 
 function call(chatting: chat.Chatting): processSlashCommand.Answer uses files, clock, shell, screen, random {

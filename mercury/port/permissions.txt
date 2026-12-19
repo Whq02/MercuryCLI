@@ -138,7 +138,7 @@ src/permissions/cards/CardQueuedWords.tsx -> mercury/permissions/cards/CardQueue
 src/permissions/cards/cardArrival.ts -> mercury/permissions/cards/cardArrival.qk (the keys are held for 400 ms after a card comes and a letter typed in that time goes to the waiting words, as the ones typed ahead of its first paint do; the request logging logs nothing: not needed)
 src/permissions/cards/RemotePathSubtitle.tsx -> mercury/permissions/cards/RemotePathSubtitle.qk
 src/permissions/cards/externalSeatAsk.ts -> mercury/permissions/cards/externalSeatAsk.qk (the ask carries no onSelect or onCancel: its answer goes back by its askId; the kind guard reads a string into the kind)
-src/permissions/cards/file-write/SqliteDeletePermissionRequest.tsx -> waits: the card itself (sqliteTargetPreview.previewSqliteDeletion holds what it shows); a deletion asked in Default reaches the plain write card
+src/permissions/cards/file-write/SqliteDeletePermissionRequest.tsx -> mercury/permissions/cards/file-write/SqliteDeletePermissionRequest.qk
 src/permissions/cards/rule-manager/PermissionRuleList.tsx -> mercury/permissions/cards/rule-manager/PermissionRuleList.qk (a modal pane; the deletions and additions run as /permissions' orders, and closing hands the change log on as today's window does: one line a toast, more a receipt)
 src/permissions/cards/rule-manager/AddPermissionRules.tsx -> mercury/permissions/cards/rule-manager/AddPermissionRules.qk (the destinations' paths are read when /permissions opens)
 src/permissions/cards/rule-manager/PermissionRuleDescription.tsx -> mercury/permissions/cards/rule-manager/PermissionRuleDescription.qk

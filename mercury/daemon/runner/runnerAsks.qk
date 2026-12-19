@@ -23,6 +23,12 @@ function askPermission(t: tool.Tool, toolUseId: string, input: json.Value, decid
     params.set("description", { kind: "string", string: t.description })
   }
   params.set("input", input != null && input.kind == "map" ? input : { kind: "map", map: new Map() })
+  if (toolName == "Write") {
+    const preview = SqliteDeletePermissionRequest.prepared(input, seat)
+    if (preview != null) {
+      params.set("sqlite_deletion", wirecore.parse(json.stringify(preview)))
+    }
+  }
   const suggestions = decided.suggestions ?? []
   if (suggestions.length > 0) {
     const offered = json.parse(json.stringify(suggestions)) catch { null }

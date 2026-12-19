@@ -1,5 +1,8 @@
-function writeFacts(given: json.Value): FilePermissionDialog.FileFacts uses files, shell {
+function writeFacts(given: json.Value, deletion?: SqliteDeletePermissionRequest.Preview): FilePermissionDialog.FileFacts uses files, shell {
   const path = wirecore.text(given, "file_path")
+  if (deletion != null) {
+    return SqliteDeletePermissionRequest.facts(path, deletion)
+  }
   const content = wirecore.text(given, "content")
   let exists = true
   let old = ""
@@ -53,5 +56,5 @@ function WriteDiff(theme: themeTheme.Theme, body: FilePermissionDialog.FileBody,
     rows.push(ThemedText.dimColor("ctrl+f collapses the preview"))
   }
   const rule = color.paint(repeat("\u{254c}", previewWidth + 2).join(""), theme.subtle)
-  return [rule, ...rows.map(row => ` ${row}`), rule]
+  return [rule, ...rows.map(row => ` ${row}`), rule, ...body.lines]
 }

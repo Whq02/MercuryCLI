@@ -86,6 +86,7 @@ type RunnerEntryV1 = {
 }
 
 type SessionAskProjectionV1 = {
+  sqliteDeletion?: SqliteDeletePermissionRequest.Preview,
   requestId: string,
   toolUseId: string,
   toolName: string,

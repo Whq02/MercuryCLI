@@ -1,0 +1,40 @@
+type Preview = { path: string, exists: bool, content: string, reach: string }
+
+function prepared(given: json.Value, seat: string): Preview | null uses files, shell {
+  const path = wirecore.text(given, "file_path")
+  if (!path.endsWith("#delete")) {
+    return null
+  }
+  const target = sqliteTargetPreview.parseStructuredWriteTarget(path, filesCwd.getCwd(seat))
+  if (target == null || target.kind != "sqlite-row" || !target.deleting) {
+    return null
+  }
+  const held = structuredTargets.heldPreview(structuredTargets.previewKey(seat, target.canonicalPath))
+  if (held == null) {
+    return null
+  }
+  const preview: Preview = { path: held.path, exists: held.exists, content: held.content, reach: held.reach }
+  return preview
+}
+
+function decoded(value: json.Value): Preview | null {
+  if (value == null) {
+    return null
+  }
+  const preview: Preview = json.parse(json.stringify(value)) catch {
+    return null
+  }
+  return preview
+}
+
+function facts(path: string, preview: Preview): FilePermissionDialog.FileFacts uses files, shell {
+  let lines: string[] = []
+  if (preview.reach != "") {
+    lines.push(preview.reach)
+  }
+  lines.push(sqliteRowTarget.SQLITE_ROW_NOT_CHECKPOINTED)
+  const body: FilePermissionDialog.FileBody = preview.exists
+    ? { kind: "write", path: preview.path, hunks: diff.getPatchForDisplay(preview.path, preview.content, [{ old_string: preview.content, new_string: "", replace_all: false }]), text: "", lines }
+    : { kind: "text", path: preview.path, hunks: [], lines: [], text: "Row not found; nothing will be deleted." }
+  return FilePermissionDialog.facts(sqliteTargetPreview.hostPartOfWriteTarget(path), "write", "Delete SQLite row", FilePermissionDialog.relativeSubtitle(path), FilePermissionDialog.question("Delete this row?"), body)
+}

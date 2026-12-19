@@ -6,6 +6,7 @@ type PendingAsk = {
   toolName: string,
   input: json.Value,
   toolUseId: string | null,
+  sqliteDeletion?: SqliteDeletePermissionRequest.Preview,
   agentId: string | null,
   suggestions: json.Value[],
   blockedPath: string | null,
@@ -269,7 +270,7 @@ function publishAsksFor(sessionId: string, left: seatProjections.SessionAskSettl
     if (a.gitInit || a.sessionId != sessionId) {
       continue
     }
-    let shown: seatProjections.SessionAskProjectionV1 = { requestId: a.requestId, toolUseId: a.toolUseId ?? a.requestId, toolName: a.toolName, input: a.input, askedAt: a.askedAt }
+    let shown: seatProjections.SessionAskProjectionV1 = { requestId: a.requestId, toolUseId: a.toolUseId ?? a.requestId, toolName: a.toolName, input: a.input, askedAt: a.askedAt, sqliteDeletion: a.sqliteDeletion }
     if (a.suggestions.length > 0) {
       try {
         shown.suggestions = json.parse<permissions.PermissionUpdate[]>(json.stringify({ kind: "list", list: a.suggestions }))
@@ -465,6 +466,7 @@ function holdWorkerAsk(short: string, params: json.Value, wireId: int): json.Val
     requestId, workerId: short, sessionId: rec.sessionId, workspaceId: rec.workspaceId, toolName,
     input: wirecore.at(params, "input"),
     toolUseId: optional(params, "tool_use_id"),
+    sqliteDeletion: SqliteDeletePermissionRequest.decoded(wirecore.at(params, "sqlite_deletion")),
     agentId: agentId == "" ? null : agentId,
     suggestions: wirecore.list(params, "suggestions"),
     blockedPath: optional(params, "blocked_path"),

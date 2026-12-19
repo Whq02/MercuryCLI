@@ -110,7 +110,7 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
   const projected = ask.ask
   const shell = PermissionRequest.shellCard(ask.toolName)
   const command = wirecore.text(projected.input, "command")
-  const file = shell ? null : FilePermissionDialog.factsForName(ask.toolName, projected.input)
+  const file = shell ? null : FilePermissionDialog.factsForName(ask.toolName, projected.input, projected.sqliteDeletion)
   const known = tools.records([ask.toolName])
   const shellOf = known.length > 0 ? known[0].shellCommandOf : null
   const description = projected.description ?? PermissionRequest.describedFor(ask.toolName, projected.input, known.length > 0 ? known[0].description : ask.toolName)
