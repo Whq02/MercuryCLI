@@ -64,7 +64,7 @@ src/daemon/runner/runHeadless.ts -> mercury/daemon/runner/runLaunch.qk (folded; 
 src/daemon/runner/runnerPorts.ts -> mercury/daemon/runner/runnerPorts.qk
 src/daemon/runner/runnerMethods.ts -> mercury/daemon/runner/runnerMethods.qk
 src/daemon/runner/runnerArms.ts -> mercury/daemon/runner/runnerArms.qk (missing: project/query, mcp, kit, pause gate, screen companion, board post, agent stop and resume, spawn switch, credentials and extensions changed)
-src/daemon/runner/claimSession.ts -> mercury/daemon/runner/claimSession.qk (missing: the session writer lock, restored listing state and briefs, the openai catalogue prime)
+src/daemon/runner/claimSession.ts -> mercury/daemon/runner/claimSession.qk (missing: restored listing state and briefs, the openai catalogue prime)
 src/daemon/runner/controlHandlers.ts -> mercury/daemon/runner/controlHandlers.qk
 src/daemon/runner/sessionFactsArm.ts -> mercury/daemon/runner/sessionFactsArm.qk (missing: the Anthropic window and observed usage, the OpenAI catalogue, jev, samples, the mission card, advisor, swarm and lsp facts, an MCP server's addedAt and sign-in)
 src/daemon/runner/runnerAsks.ts -> mercury/daemon/runner/runnerAsks.qk (the host canUseTool is toolExecution.canUseTool: the decision door, then the runner's host, the chat's card, or the ask left standing; the lead's asks are named by request_id and written raised and left in the record; missing: the permission.ask hook race, the ask clock (its rows carry no expires), elicitation, holder liveness, re-checking held asks)
@@ -241,7 +241,7 @@ src/daemon/runner/boot/refuseEmptyPrompt.ts -> mercury/boot/main/runPrompt.qk (f
 src/daemon/runner/boot/refuseBadOptions.ts -> missing: --replay-to and --restore-files without --resume are not refused in the runner
 src/daemon/runner/boot/restoreFilesAlone.ts -> missing: --restore-files as a standalone run
 src/daemon/runner/boot/refuseClaimlessRowsDoor.ts -> missing: a rows-door run as a session worker with no session named is not refused
-src/daemon/runner/boot/takeSessionWriter.ts -> missing: the runner does not take sessions/transcripts/sessionWriter's writer claim
+src/daemon/runner/boot/takeSessionWriter.ts -> mercury/daemon/runner/boot/takeSessionWriter.qk (direct, pinned, resumed and deferred claims)
 src/daemon/runner/boot/ownSignals.ts -> mercury/daemon/runner/boot/ownSignals.qk (TERM, INT, HUP and Windows BREAK stop the turn in flight and the runner leaves with 143, 130, 129 or 149 once it has settled; missing: the five-second limit on that settle and the session costs saved at exit)
 src/daemon/runner/hostCut.ts -> mercury/daemon/runner/hostCut.qk
 src/daemon/runner/boot/watchMode.ts -> mercury/daemon/runner/runnerRows.qk (folded: moded, the mode row on a permission-mode change) + mercury/engine/posture/runtimePosture.qk (noteOperatorMode, takeModeNotice)

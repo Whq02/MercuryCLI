@@ -53,6 +53,13 @@ function recordExists(record: string): bool uses files {
   return found.kind == "file"
 }
 
+door function reserveIdentity(): bool {
+  const live = runnerPorts.state()
+  if (!live.awaitingClaim || live.settling) return false
+  runnerPorts.settlingAs(true)
+  return true
+}
+
 function claimSession(params: wireMethods.ClaimParams): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const live = runnerPorts.state()
   if (!live.awaitingClaim || live.settling) {
@@ -100,9 +107,17 @@ function claimSession(params: wireMethods.ClaimParams): json.Value uses files, s
     const refusal = refusedClaim(`claim refused — no conversation found for session ${sid}`)
     fail refusal
   }
-  ledger.ensured(paths.dirname(gitRoot.style(), record))
+  if (!reserveIdentity()) {
+    const refusal = refusedClaim("claim refused — this runner already carries a session identity")
+    fail refusal
+  }
+  const error = takeSessionWriter.take(record)
+  if (error != null) {
+    runnerPorts.settlingAs(false)
+    const refusal = refusedClaim(error)
+    fail refusal
+  }
   const boundAt = clock.now()
-  runnerPorts.settlingAs(true)
   peer.holdScope(live.peer, "session")
   debugLog.logForDebugging(`[session-runner] claim bound: session ${sid}${selector != "" ? ` on ${selector}` : ""}${resume ? " — loading the conversation" : ""}`, "debug")
   if (askedMode != claimedMode) {

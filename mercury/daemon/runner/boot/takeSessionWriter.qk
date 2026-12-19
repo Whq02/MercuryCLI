@@ -1,0 +1,18 @@
+function take(record: string): string | null uses files, clock {
+  if (processState.isSessionPersistenceDisabled()) return null
+  try {
+    sessionWriter.claimSessionWriter(record)
+    return null
+  } catch (e: sessionWriter.AlreadyOpen | storeHealth.StoreUnwritable) {
+    return e.words
+  } catch (e: files.NotFound | files.Denied) {
+    return storeHealth.describeTranscriptStoreFailure(record, `${e}`)
+  }
+}
+
+function atBoot(record: string, resuming: bool): bool uses files, clock, screen {
+  const reason = take(record)
+  if (reason == null) return true
+  screen.error(resuming ? `Failed to resume session: ${reason}` : reason)
+  return false
+}

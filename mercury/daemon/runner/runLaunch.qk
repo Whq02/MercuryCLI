@@ -67,7 +67,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
     screen.error("No conversation could be loaded from: " + record)
     return 1
   }
-  ledger.ensured(paths.dirname(gitRoot.style(), record))
+  if (!takeSessionWriter.atBoot(record, resumeOf != null)) return 1
   processState.switchSession(sid)
   warnAtBoot.warnAtBoot(false)
   runnerRows.arm(sid, commandLine.on(given, "partial"))
@@ -136,7 +136,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
       screen.error("Cannot keep this session: no home folder is set.")
       return 1
     }
-    ledger.ensured(paths.dirname(gitRoot.style(), record))
+    if (!takeSessionWriter.atBoot(record, commandLine.text(given, "resume") != null)) return 1
     processState.switchSession(pinned)
     if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1") {
       crewIdentity.bootCrewIdentity(pinned, filesCwd.getCwd(""))
@@ -160,7 +160,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
       screen.error("Cannot keep this session: no home folder is set.")
       return 1
     }
-    ledger.ensured(paths.dirname(gitRoot.style(), record))
+    if (!takeSessionWriter.atBoot(record, false)) return 1
     runnerPorts.seated(born, record, commandLine.text(given, "title") ?? "")
     startSessionServices()
     sessionStart.runSessionStartHooks("new", born, runnerPorts.state().selector)
