@@ -178,7 +178,12 @@ function transcriptRows(fold: Fold, m: Mirror, app: AppStateStore.AppState, want
   let state = app
   state.history = fold.history
   state.columns = m.paneWidth
-  return Messages.latest(state, m.paneWidth, want)
+  const found = Messages.pieces(state, m.paneWidth, want, Messages.TOP)
+  let rows: string[] = found.length > 0 && found[0].index == 0 ? [""] : []
+  for (const piece of found) {
+    rows = rows.concat(piece.rows)
+  }
+  return rows
 }
 
 type Drawn = { rows: string[], scroll: int }
