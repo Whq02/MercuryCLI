@@ -787,7 +787,7 @@ function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: i
   }
   const read = click.read(lines)
   b.zones = read.zones
-  const next = compositor.frame(read.rows, width, termRows, -1, 0, b.ground, b.depth)
+  const next = compositor.frame(click.lit(read.rows, read.zones, b.hover, celltint.ground(useMercuryTokens.tokens().surface2)), width, termRows, -1, 0, b.ground, b.depth)
   const changed = compositor.draw(b.previous, next)
   if (changed != "") {
     screen.write(changed)
