@@ -8,13 +8,13 @@ const BUFFER = 65536
 const PIECE = 8388608
 const EVERY = 1152921504606846976
 
-type RipgrepAnswer = { lines: string[], complete: bool, reason: string | null }
+type RipgrepAnswer = { lines: string[], complete: bool, reason: string | null, modelReason?: string }
 
 type RipgrepUsageError = { diagnostic: string }
 
-type RipgrepTimeoutError = { message: string, partialResults: string[] }
+type RipgrepTimeoutError = { message: string, modelMessage?: string, partialResults: string[] }
 
-type RipgrepAbortError = { message: string }
+type RipgrepAbortError = { message: string, modelMessage?: string }
 
 type Exit = { stderr: string }
 
@@ -60,20 +60,26 @@ function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: str
     if (run.out.length == 0 && isRipgrepUsageDiagnostic(e.stderr)) {
       fail RipgrepUsageError { diagnostic: usageDiagnostic(e.stderr) }
     }
-    return { lines: splitOutput(run.out), complete: false, reason: prompts.searchEngineFailed(2, firstTwo(e.stderr)) }
+    const said = firstTwo(e.stderr)
+    return { lines: splitOutput(run.out), complete: false, reason: searchResultText.searchEngineFailed(2, said), modelReason: searchResultText.searchEngineFailed(2, said, true) }
   }
   const lines = splitOutput(run.out)
   if (run.stopped == "") {
     return { lines, complete: true, reason: null }
   }
   if (run.stopped == "abort" && lines.length == 0) {
-    fail RipgrepAbortError { message: prompts.SEARCH_INTERRUPTED }
+    fail RipgrepAbortError { message: grepResultWords.SEARCH_INTERRUPTED.today, modelMessage: grepResultWords.SEARCH_INTERRUPTED.text }
   }
   if (run.stopped == "timeout" && lines.length == 0) {
-    fail RipgrepTimeoutError { message: prompts.searchTimedOut(limit / 1000), partialResults: lines }
+    fail RipgrepTimeoutError { message: searchResultText.searchTimedOut(limit / 1000), modelMessage: searchResultText.searchTimedOut(limit / 1000, true), partialResults: lines }
   }
-  const reason = run.stopped == "timeout" ? prompts.searchTimedOutPartial(limit / 1000, lines.length) : run.stopped == "abort" ? prompts.searchInterruptedPartial(lines.length) : prompts.searchOverflowed(OUTPUT_CAP / 1048576, lines.length)
-  return { lines, complete: false, reason }
+  return { lines, complete: false, reason: partial(run.stopped, limit, lines.length, false), modelReason: partial(run.stopped, limit, lines.length, true) }
+}
+
+function partial(stopped: string, limit: int, kept: int, model: bool): string {
+  if (stopped == "timeout") return searchResultText.searchTimedOutPartial(limit / 1000, kept, model)
+  if (stopped == "abort") return searchResultText.searchInterruptedPartial(kept, model)
+  return searchResultText.searchOverflowed(OUTPUT_CAP / 1048576, kept, model)
 }
 
 function isRipgrepUsageDiagnostic(stderr: string): bool {

@@ -230,14 +230,16 @@ function pcreOnlyConstruct(pattern: string): string {
   return lookaround ? "lookaround" : backreference ? "a backreference" : ""
 }
 
-function rewriteWithoutPcre2(construct: string): string {
+function rewriteWithoutPcre2(construct: string, model?: bool): string {
+  const look = resultText.select(grepResultWords.LOOKAROUND_REWRITE, model)
+  const back = resultText.select(grepResultWords.BACKREFERENCE_REWRITE, model)
   if (construct == "lookaround") {
-    return prompts.LOOKAROUND_REWRITE
+    return look
   }
   if (construct == "a backreference") {
-    return prompts.BACKREFERENCE_REWRITE
+    return back
   }
-  return `${prompts.LOOKAROUND_REWRITE}; ${prompts.BACKREFERENCE_REWRITE}`
+  return `${look}; ${back}`
 }
 
 function numberOf(count: GrepTool.Count, otherwise: int): int {
@@ -329,20 +331,22 @@ function answerWithPcre2Fallback(pattern: string, args: string[], searchRoot: st
   } catch (e: ripgrep.RipgrepUsageError) {
     const construct = e.diagnostic.toLowerCase().includes("regex parse error") ? pcreOnlyConstruct(pattern) : ""
     if (construct == "") {
-      fail tools.Refused { why: prompts.ripgrepRejected(e.diagnostic) }
+      fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
     }
     try {
-      return { answer: ripgrep.ripGrepAnswer(["--pcre2", ...args], searchRoot, 0, seat, text), engine: prompts.matchedWithPcre2(construct) }
+      return { answer: ripgrep.ripGrepAnswer(["--pcre2", ...args], searchRoot, 0, seat, text), engine: construct }
     } catch (again: ripgrep.RipgrepUsageError) {
       if (!again.diagnostic.toLowerCase().includes("pcre2 is not available")) {
-        fail tools.Refused { why: prompts.ripgrepRejected(again.diagnostic) }
+        fail tools.Refused { why: searchResultText.ripgrepRejected(again.diagnostic), modelWhy: searchResultText.ripgrepRejected(again.diagnostic, true) }
       }
-      fail tools.Refused { why: prompts.ripgrepRejected(prompts.noPcre2(e.diagnostic, construct, rewriteWithoutPcre2(construct))) }
+      const why = searchResultText.noPcre2(e.diagnostic, construct, rewriteWithoutPcre2(construct))
+      const modelWhy = searchResultText.noPcre2(e.diagnostic, construct, rewriteWithoutPcre2(construct, true), true)
+      fail tools.Refused { why: searchResultText.ripgrepRejected(why), modelWhy: searchResultText.ripgrepRejected(modelWhy, true) }
     } catch (again: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
-      fail tools.Refused { why: again.message }
+      fail tools.Refused { why: again.message, modelWhy: again.modelMessage }
     }
   } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
-    fail tools.Refused { why: e.message }
+    fail tools.Refused { why: e.message, modelWhy: e.modelMessage }
   }
 }
 
@@ -401,7 +405,7 @@ function validateGrepInput(input: GrepTool.Input, seat: string) uses files, shel
   }
   const control = filesPath.controlCharacterPathRefusal(input.path)
   if (control != null) {
-    fail tools.Refused { why: control }
+    fail tools.Refused { why: control, modelWhy: filesPath.hasNulByte(input.path) ? grepResultWords.NUL_PATH_MESSAGE.text : grepResultWords.CONTROL_PATH_MESSAGE.text }
   }
   if (target.isRemotePath(input.path)) {
     const checked = bridge.remoteValidation(input.path, null, "read", "Searching", permissionDoor.toolPermissionContext(), false)
@@ -415,7 +419,7 @@ function validateGrepInput(input: GrepTool.Input, seat: string) uses files, shel
     if (suggestion == "") {
       suggestion = filesFile.findSimilarFile(expanded)
     }
-    fail tools.Refused { why: prompts.pathDoesNotExist(input.path, cwd, suggestion) }
+    fail tools.Refused { why: searchResultText.pathDoesNotExist(input.path, cwd, suggestion), modelWhy: searchResultText.pathDoesNotExist(input.path, cwd, suggestion, true) }
   }
 }
 
@@ -446,26 +450,31 @@ function grepCall(input: GrepTool.Input, use: tool.Use, given?: permissions.Tool
   try {
     docs = documentSearch.searchDocuments(searchRoot, args, searchPattern, isDirectory, seat, mode, rules)
   } catch (e: ripgrep.RipgrepUsageError) {
-    fail tools.Refused { why: prompts.ripgrepRejected(e.diagnostic) }
+    fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
   }
   let out = GrepTool.blank(mode)
   out.engine = native.engine == "" ? docs.engine : native.engine
-  out.incomplete = native.answer.complete ? "" : native.answer.reason ?? prompts.SEARCH_DID_NOT_FINISH
+  out.modelIncomplete = native.answer.modelReason
+  out.incomplete = native.answer.complete ? "" : native.answer.reason ?? grepResultWords.SEARCH_DID_NOT_FINISH.today
   const readable = withoutDeniedFiles([...native.answer.lines, ...docs.lines], mode, searchRoot, rules)
   const numbered = input.numbered
   let lines = readable
   let notices: string[] = []
+  let modelNotices: string[] = []
   if (withholding) {
     const filtered = withholdEnvFileLines(readable, mode, numbered, rules, input.glob, searchRoot, base, mode == "content")
     lines = filtered.lines
     if (filtered.withheld != "") {
       notices.push(filtered.withheld)
+      modelNotices.push(filtered.modelWithheld ?? filtered.withheld)
     }
   }
   if (docs.note != "") {
     notices.push(docs.note)
+    modelNotices.push(docs.modelNote ?? docs.note)
   }
   out.withheld = notices.join(" ")
+  out.modelWithheld = modelNotices.join(" ")
   if (searchRoot != givenRoot) {
     lines = lines.map(line => respellRoot(line, searchRoot, givenRoot))
   }
@@ -626,7 +635,7 @@ function envCovered(globField: string, searchRoot: string, file: string): bool u
   return false
 }
 
-type Withheld = { lines: string[], withheld: string }
+type Withheld = { lines: string[], withheld: string, modelWithheld?: string }
 
 function withholdEnvFileLines(lines: string[], mode: string, numbered: bool, rules: permissions.ToolPermissionContext, globField: string, searchRoot: string, base: string, preserveNull: bool): Withheld uses files, shell {
   let kept: string[] = []
@@ -663,7 +672,7 @@ function withholdEnvFileLines(lines: string[], mode: string, numbered: bool, rul
     const shown = filesPath.toRelativePath(file, base)
     named.push(mode == "files_with_matches" ? shown : prompts.withheldCount(shown, count, mode == "count"))
   }
-  return { lines: kept, withheld: prompts.envWithheld(named) }
+  return { lines: kept, withheld: searchResultText.envWithheld(named), modelWithheld: searchResultText.envWithheld(named, true) }
 }
 
 function realSearchRoot(root: string): string uses files {
@@ -748,9 +757,9 @@ function searchElsewhere(input: GrepTool.Input, use: tool.Use): GrepTool.Output 
     try {
       listed = ripgrep.ripGrepAnswer(documentSearch.discoveryArgs(buildArgs(local, root, false), pattern), root, 0, use.seat)
     } catch (e: ripgrep.RipgrepUsageError) {
-      fail tools.Refused { why: prompts.ripgrepRejected(e.diagnostic) }
+      fail tools.Refused { why: searchResultText.ripgrepRejected(e.diagnostic), modelWhy: searchResultText.ripgrepRejected(e.diagnostic, true) }
     } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
-      fail tools.Refused { why: e.message }
+      fail tools.Refused { why: e.message, modelWhy: e.modelMessage }
     }
     const found = documentSearch.discover(listed.lines, root, cwd == root, mirror.rules)
     const documents = found.filter(file => documentText.isSearchableDocument(file)).sorted().slice(0, documentSearch.MAX_DOCUMENTS)
@@ -769,9 +778,11 @@ function searchElsewhere(input: GrepTool.Input, use: tool.Use): GrepTool.Output 
     answer.content = renamed(mirror, answer.content)
     answer.filenames = answer.filenames.map(name => renamed(mirror, name))
     answer.cappedFiles = answer.cappedFiles.map(name => renamed(mirror, name))
+    answer.modelWithheld = renamed(mirror, answer.modelWithheld ?? answer.withheld)
     answer.withheld = renamed(mirror, answer.withheld)
     const size = regex.replace(SIZE_UNIT, textFormat.formatFileSize(pulled.bytes), "$1 $2")
-    answer.readElsewhere = prompts.readFromHost(pulled.files, size, mirror.host, mirror.ripgrep)
+    answer.modelReadElsewhere = searchResultText.readFromHost(pulled.files, size, mirror.host, mirror.ripgrep, true)
+    answer.readElsewhere = searchResultText.readFromHost(pulled.files, size, mirror.host, mirror.ripgrep)
     bridge.mirrorClose(mirror)
     return answer
   } catch (e: tools.Refused) {

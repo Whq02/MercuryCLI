@@ -32,15 +32,21 @@ function output(start: int, filenames: string[], found: globSearch.Globbed): jso
   return out
 }
 
-function content(filenames: string[], found: globSearch.Globbed): string {
-  let text = filenames.length == 0 ? prompts.NO_FILES_FOUND : filenames.join("\n") + (found.truncated ? `\n${prompts.GLOB_TRUNCATED}` : "")
+function content(filenames: string[], found: globSearch.Globbed, model?: bool): string {
+  let text = filenames.length == 0 ? grepResultWords.NO_FILES_FOUND.today : filenames.join("\n") + (found.truncated ? `\n${resultText.select(globResultWords.GLOB_TRUNCATED, model)}` : "")
   if (found.ignored > 0) {
-    text += `\n${prompts.ignoredPathsLine(found.ignored)}`
+    text += `\n${searchResultText.ignoredPathsLine(found.ignored, model)}`
   }
   if (found.incomplete != "") {
-    text += `\n${prompts.incompleteSearch(found.incomplete)}`
+    text += `\n${searchResultText.incompleteSearch(model == true ? found.modelIncomplete ?? found.incomplete : found.incomplete, model)}`
   }
   return text
+}
+
+function answer(id: string, filenames: string[], found: globSearch.Globbed, data: json.Value): dialog.Part {
+  const text = tools.cut(content(filenames, found))
+  const modelText = found.truncated || found.ignored > 0 || found.incomplete != "" ? resultText.changed(text, tools.cut(content(filenames, found, true))) : null
+  return { kind: "result", id, text, modelText, failed: false, toolUseResult: data }
 }
 
 function remoteCall(start: int, pattern: string, root: string, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, secrets, network fails tools.Refused {
@@ -60,7 +66,7 @@ function remoteCall(start: int, pattern: string, root: string, use: tool.Use): d
     fail tools.Refused { why: e.message }
   }
   if (mirror == null) {
-    fail tools.Refused { why: prompts.FIELDS }
+    fail tools.Refused { why: prompts.FIELDS, modelWhy: grepResultWords.FIELDS.text }
   }
   try {
     const found = globSearch.glob(mirror.deeper ? split.remainder : pattern, mirror.dir, DEFAULT_RESULT_LIMIT, 0, use.seat, mirror.rules)
@@ -75,7 +81,7 @@ function remoteCall(start: int, pattern: string, root: string, use: tool.Use): d
       }
     }
     bridge.mirrorClose(mirror)
-    return { kind: "result", id: use.id, text: tools.cut(content(filenames, found)), failed: false, toolUseResult: shown }
+    return answer(use.id, filenames, found, shown)
   } catch (e: tools.Refused) {
     bridge.mirrorClose(mirror)
     fail e
@@ -96,5 +102,5 @@ function globCall(given: json.Value, use: tool.Use): dialog.Part uses files, she
   for (const file of found.files) {
     filenames.push(filesPath.toRelativePath(file, cwd))
   }
-  return { kind: "result", id: use.id, text: tools.cut(content(filenames, found)), failed: false, toolUseResult: output(start, filenames, found) }
+  return answer(use.id, filenames, found, output(start, filenames, found))
 }
