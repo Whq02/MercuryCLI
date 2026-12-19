@@ -6,7 +6,7 @@ type Queued = { path: string, words: string }
 
 let queued: Queued[] = []
 let damaged: string[] = []
-let watching: string[] = []
+type NoticeWatch = { directory: watchRoot.WatchedRoot | null, sessionId: string, nextLook: int }
 
 door function queuedNotices(): Queued[] {
   return queued
@@ -22,22 +22,6 @@ door function noteDamaged(path: string): bool {
   }
   damaged.push(path)
   return true
-}
-
-door function startWatching(sessionKey: string): bool {
-  if (watching.includes(sessionKey)) {
-    return false
-  }
-  watching.push(sessionKey)
-  return true
-}
-
-door function stopHostNotices(sessionKey: string) {
-  watching = watching.filter(each => each != sessionKey)
-}
-
-door function stillWatching(sessionKey: string): bool {
-  return watching.includes(sessionKey)
 }
 
 function noticesDirectory(): string uses files, shell {
@@ -125,12 +109,34 @@ function deliverHostNotices(sessionId: string, now: int) uses files, shell, cloc
   keepQueued(still)
 }
 
-function watchHostNotices(sessionId: string) uses files, shell, clock, random, screen {
-  if (!startWatching(sessionId)) {
+function stopHostNotices(watch: NoticeWatch) uses files {
+  const dir = watch.directory
+  if (dir != null) {
+    watchRoot.stopWatch(dir)
+  }
+}
+
+function watchHostNotices(mut watch: NoticeWatch, sessionId: string, now: int) uses files, shell, clock, random, screen {
+  let due = sessionId != watch.sessionId || now >= watch.nextLook
+  const dir = watch.directory
+  if (dir != null) {
+    const read = watchRoot.readWatch(dir, 0)
+    if (read.gone) {
+      watch.directory = null
+    }
+    due = due || read.gone || read.changes.length > 0
+  }
+  if (!due) {
     return
   }
-  while (stillWatching(sessionId)) {
-    deliverHostNotices(sessionId, clock.now())
-    clock.sleep(LOOK_EVERY_MS)
+  if (watch.directory == null) {
+    const path = hostStore.ensureDirectory(noticesDirectory())
+    const opened = catch watchRoot.watchDirectory(path, false)
+    if (opened.ok) {
+      watch.directory = opened.value
+    }
   }
+  watch.sessionId = sessionId
+  watch.nextLook = now + LOOK_EVERY_MS
+  deliverHostNotices(sessionId, now)
 }

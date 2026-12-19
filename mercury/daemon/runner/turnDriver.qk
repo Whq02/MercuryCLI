@@ -33,6 +33,13 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
 }
 
 function drive(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
+  let watch: hostNotices.NoticeWatch = { directory: null, sessionId: "", nextLook: 0 }
+  const status = driveLoop(p, watch)
+  hostNotices.stopHostNotices(watch)
+  return status
+}
+
+function driveLoop(p: int, mut watch: hostNotices.NoticeWatch): int uses files, shell, screen, network, clock, random, secrets, memory {
   let settleAt = 0
   while (true) {
     const signalled = ownSignals.signalled()
@@ -57,7 +64,11 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
         structuredIO.flush(p)
         return live.exitCode
       }
-      const batch = kickHeldNotices(clock.now(), settleAt)
+      const now = clock.now()
+      if (!live.awaitingClaim && live.sessionId != "") {
+        hostNotices.watchHostNotices(watch, live.sessionId, now)
+      }
+      const batch = kickHeldNotices(now, settleAt)
       if (batch != null) {
         runnerRows.agentsWaiting(0, crew.working() == 0, clock.now())
         runTurn(batch)
