@@ -2,7 +2,6 @@ type CloudOptions = { cwd: string | null, mode: string | null, stopped: (() => b
 
 failure CloudRefused { message: string }
 
-const WAITS = "waits for models/agent-host/local/cloudAgent, which is not built yet"
 
 function options(): CloudOptions {
   return { cwd: null, mode: null, stopped: null, print: null, write: null, confirm: null, out: null, tell: null }
@@ -140,6 +139,23 @@ function planOf(plan: cloudCi.CiConsent): presentation.CiPlan {
   return { target: plan.target, vendor: plan.vendor, capUsd: plan.capUsd, shards: plan.shards, command: plan.command, buildsDefaultImage: plan.buildsDefaultImage, defaultImageBuildEstimateSeconds: plan.defaultImageBuildEstimateSeconds, vast: factsOf(plan.vast), ratePerHourUsd: plan.ratePerHourUsd, limitSeconds: plan.limitSeconds, estimatedComputeUsd: plan.estimatedComputeUsd, inetUpCostPerGb: plan.inetUpCostPerGb, inetDownCostPerGb: plan.inetDownCostPerGb }
 }
 
+function agentQuestion(plan: cloudAgent.AgentPlan): string uses files, shell, screen, clock, random, secrets {
+  let unpriced: string[] = []
+  for (const name of plan.models) {
+    const basis = modelCost.modelPricingBasis(name) catch { "unpriced" }
+    if (basis == "unpriced") {
+      unpriced.push(name)
+    }
+  }
+  const noPrice = unpriced.length > 0 ? ` Mercury has no price for ${unpriced.join(", ")}; only the ${plan.maxCalls}-call limit applies there.` : ""
+  const rented = plan.vendor == "modal" ? ` Modal bills your account for the sandbox, up to the compute cap of $${plan.capUsd ?? 0.0}.` : plan.vendor == "vast" ? ` Vast.ai bills your account at $${(plan.ratePerHourUsd ?? 0.0).toFixed(2)}/hr with its disk; an estimate, not a cap.` : ""
+  return `Start an agent on ${plan.target} now? It gets your committed work and runs without permission prompts on that machine. This computer makes its model calls (${plan.models.join(", ")}) on your accounts until they have cost $${plan.modelBudgetUsd} or number ${plan.maxCalls}; up to ${plan.callsInFlight} calls already running can pass the cost.${noPrice}${rented}`
+}
+
+function agentPlanOf(plan: cloudAgent.AgentPlan): presentation.AgentPlan {
+  return { target: plan.target, vendor: plan.vendor, capUsd: plan.capUsd, buildsDefaultImage: plan.buildsDefaultImage, defaultImageBuildEstimateSeconds: plan.defaultImageBuildEstimateSeconds, vast: factsOf(plan.vast), ratePerHourUsd: plan.ratePerHourUsd, limitSeconds: plan.limitSeconds, estimatedComputeUsd: plan.estimatedComputeUsd, inetUpCostPerGb: plan.inetUpCostPerGb, inetDownCostPerGb: plan.inetDownCostPerGb, maxNetworkUsd: plan.maxNetworkUsd, unconfirmedNotices: plan.unconfirmedNotices, models: plan.models, modelBudgetUsd: plan.modelBudgetUsd, maxCalls: plan.maxCalls }
+}
+
 function progressOf(event: rental.CloudRentalProgress): presentation.Progress {
   if (event.type == "image-build-start") {
     return { type: event.type, estimatedSeconds: event.estimatedSeconds }
@@ -274,14 +290,19 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
         fail presentation.DownFailed { message: e.message }
       }
     }
+    const forget = () => {
+      cloudAgent.forgetCloudAgent(id)
+      cloudCi.forgetCloudCi(id)
+    }
     if (ui != null) {
-      return presentation.runDown(ui, id, release, () => {}) catch (e) {
+      return presentation.runDown(ui, id, release, forget) catch (e) {
         fail CloudRefused { message: e.message }
       }
     }
     release() catch (e) {
       fail CloudRefused { message: e.message }
     }
+    forget()
     say(`Runner ${id} is down.`)
     return 0
   }
@@ -340,13 +361,45 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
         fail CloudRefused { message: e.kind == "FollowBroken" ? `${e}` : e.message }
       }
     }
-    fail CloudRefused { message: `mercury cloud attach ${WAITS}.` }
+    return cloudAgent.attachCloudAgent(id, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put }) catch (e) {
+      fail CloudRefused { message: e.kind == "ComputeStopped" ? e.reason : e.message }
+    }
   }
   if (action == "profile") {
     return cloudCiSkill.cloudProfileCommand(rest, o.cwd ?? filesystem.cwd(), asJson)
   }
   if (action == "agent") {
-    fail CloudRefused { message: `mercury cloud ${action} ${WAITS}.` }
+    const may = mayStart("agent", o)
+    if (may.refused != "") {
+      say(may.refused)
+      return 1
+    }
+    const ask = may.ask
+    const asked = (question: string): bool => {
+      const yes = ask != null && ask(question)
+      if (!yes) {
+        say("Nothing was started.")
+      }
+      return yes
+    }
+    const confirm = (plan: cloudAgent.AgentPlan): bool => {
+      if (ui != null) {
+        const yes = presentation.confirmAgent(ui, agentPlanOf(plan), ask == null ? null : asked) catch (e) {
+          say(`${e}`)
+          false
+        }
+        return yes
+      }
+      return ask == null || asked(agentQuestion(plan))
+    }
+    const progress = (event: rental.CloudRentalProgress) => {
+      if (ui != null) {
+        presentation.onProgress(ui, progressOf(event))
+      }
+    }
+    return cloudAgent.runCloudAgent(rest, { cwd: o.cwd ?? filesystem.cwd(), stopped: o.stopped ?? (() => false), write: put, confirm, onProgress: progress }) catch (e) {
+      fail CloudRefused { message: e.message }
+    }
   }
   fail CloudRefused { message: presentation.CLOUD_HELP_TEXT }
 }
