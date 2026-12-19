@@ -47,7 +47,7 @@ src/commands/diff/diff.tsx -> mercury/commands/diff/diffCommand.qk (NotYet insid
 src/commands/diff/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/extensions/extensions.tsx -> mercury/commands/extensions/extensionsCommand.qk
 src/commands/extensions/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/feedback/feedback.tsx -> mercury/commands/feedback/feedbackCommand.qk (NotYet inside)
+src/commands/feedback/feedback.tsx -> mercury/commands/feedback/feedbackCommand.qk
 src/commands/feedback/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/health/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/hooks/hooks.tsx -> mercury/commands/hooks/hooksCommand.qk
@@ -261,6 +261,7 @@ src/commands/exit/ExitFlow.tsx -> mercury/commands/exit/exitCommand.qk (folded)
 src/commands/exit/WorktreeExitDialog.tsx -> mercury/commands/exit/WorktreeExitDialog.qk (no saved worktree-state to clear: sessionListings' saveWorktreeState has no twin yet)
 src/commands/memory/memoryPage.ts -> mercury/commands/memory/memoryPage.qk
 src/commands/feedback/issueForms.ts -> mercury/commands/feedback/issueForms.qk
+src/commands/feedback/BugReport.tsx -> mercury/commands/feedback/BugReport.qk (drawn in the settings popup; the report carries no crewmate transcripts: nothing here loads them from disk yet)
 src/commands/cloud/CloudSeatAskCard.tsx -> mercury/commands/cloud/CloudSeatAskCard.qk (a composer card; its decision goes back as an order)
 src/commands/feedback/healthSection.ts -> mercury/commands/feedback/healthSection.qk
 src/commands/localsetup/SetupList.tsx -> mercury/commands/localsetup/SetupList.qk
