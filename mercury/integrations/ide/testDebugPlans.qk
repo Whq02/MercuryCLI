@@ -375,7 +375,7 @@ function sourceJsTest(file: string, name: string): SourceTest | null uses files,
 function runnerEntryScript(root: string, runner: string): string | null uses files {
   const packageDir = paths.join(style(), root, `node_modules/${runner}`)
   const link = paths.join(style(), root, `node_modules/.bin/${runner}`)
-  const linked = projectRunners.exists(link) ? link : null
+  const linked = folders.exists(link) ? link : null
   const raw = files.read(paths.join(style(), packageDir, "package.json")) catch {
     return linked
   }
@@ -392,7 +392,7 @@ function runnerEntryScript(root: string, runner: string): string | null uses fil
   }
   if (named != null && named != "") {
     const script = paths.join(style(), packageDir, named)
-    if (projectRunners.exists(script)) {
+    if (folders.exists(script)) {
       return script
     }
   }
@@ -416,7 +416,7 @@ function buildNodeRunnerDebugShim(runner: string, nodeId: string, from: string):
     return { state: "unavailable", reason: `no file for test '${name}' \u{2014} the latest run's case rows do not place it`, remedy: "spell the node as file::name, or op:\"run\" first so the failing case rows carry files" }
   }
   const testFile = paths.isAbsolute(style(), file) ? file : paths.join(style(), root, file)
-  if (!projectRunners.exists(testFile)) {
+  if (!folders.exists(testFile)) {
     return { state: "unavailable", reason: `test file not found: ${testFile}`, remedy: "spell the node as file::name with a real file" }
   }
   const program = runnerEntryScript(root, runner)

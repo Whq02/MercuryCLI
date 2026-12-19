@@ -30,6 +30,13 @@ function remove(path: string) uses files fails Denied {
   }
 }
 
+function exists(path: string): bool uses files {
+  files.stat(path) catch {
+    return false
+  }
+  return true
+}
+
 function folder(path: string): bool uses files {
   try {
     return files.stat(path).kind == "folder"

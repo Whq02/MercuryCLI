@@ -458,17 +458,10 @@ function currentProject(nowMs: int): ProjectIdentity uses files, shell {
   return identity
 }
 
-function present(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
-}
-
 function catalogFirstChat(dir: string, sessionId: string, nowMs: int) uses files, shell, clock, random, screen {
   projectLocalPaths.initializeProjectLocalEstate(dir)
   const store = sessionStoragePortable.getProjectDir(dir)
-  if (store != null && !present(paths.join(filesPath.style(), store, PROJECT_CARD_FILE))) {
+  if (store != null && !folders.exists(paths.join(filesPath.style(), store, PROJECT_CARD_FILE))) {
     ledger.ensured(store)
     try {
       files.write(paths.join(filesPath.style(), store, PROJECT_CARD_FILE), json.stringify({ schema: 1, dir, firstChatAt: nowMs, firstSessionId: sessionId }) + "\n")

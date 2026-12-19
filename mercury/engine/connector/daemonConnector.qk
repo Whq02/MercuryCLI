@@ -647,7 +647,7 @@ function beat(sessionId: string, now: int): bool uses files, shell, network, clo
   const factsPath = seatProjections.sessionFactsPath(sessionId, null)
   if (projectionFeed.tick(factsPath)) {
     const next = seatProjections.readSessionFacts(sessionId, null)
-    factsTaken(sessionId, next, transcriptExists(factsPath), completion.readWorkerMarks(sessionId), now)
+    factsTaken(sessionId, next, folders.exists(factsPath), completion.readWorkerMarks(sessionId), now)
   }
   if (projectionFeed.tick(seatProjections.sessionAsksPath(sessionId, null))) {
     asksTaken(sessionId, seatProjections.readSessionAsks(sessionId, null))
@@ -674,13 +674,6 @@ function beat(sessionId: string, now: int): bool uses files, shell, network, clo
     probeStalledTurn(sessionId, now)
   }
   return versionOf(sessionId) != before
-}
-
-function transcriptExists(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
 }
 
 door function recordFingerprint(sessionId: string): string {
@@ -1242,7 +1235,7 @@ function dispatchSlash(id: string, line: string, now: int): connectorTypes.SendR
 
 function readFacts(id: string, now: int) uses files, shell {
   const path = seatProjections.sessionFactsPath(id, null)
-  factsTaken(id, seatProjections.readSessionFacts(id, null), transcriptExists(path), completion.readWorkerMarks(id), now)
+  factsTaken(id, seatProjections.readSessionFacts(id, null), folders.exists(path), completion.readWorkerMarks(id), now)
 }
 
 door function runnerIdOf(id: string): string {

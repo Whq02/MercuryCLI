@@ -17,18 +17,9 @@ function runDefaults(verb: string, path: string): int uses shell {
   return ran.code
 }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch {
-    return false
-  }
-}
-
 function backupTerminalPreferences(): string | null uses files, shell, clock {
   const path = getTerminalPlistPath()
-  if (runDefaults("export", path) != 0 || !exists(path)) {
+  if (runDefaults("export", path) != 0 || !folders.exists(path)) {
     return null
   }
   const backupPath = `${path}.bak`
@@ -48,7 +39,7 @@ function checkAndRestoreTerminalBackup(): RestoreOutcome uses files, shell, cloc
   if (backupPath == null) {
     return { status: "no_backup", backupPath: "" }
   }
-  if (backupPath == "" || !exists(backupPath)) {
+  if (backupPath == "" || !folders.exists(backupPath)) {
     markTerminalSetupComplete()
     return { status: "no_backup", backupPath: "" }
   }

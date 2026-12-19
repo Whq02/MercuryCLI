@@ -13,7 +13,7 @@ function resolveWatchRoot(p: string): string uses files {
   const style = filesPath.style()
   let base = p
   let tail: string[] = []
-  while (!fsOperations.exists(base)) {
+  while (!folders.exists(base)) {
     const parent = paths.dirname(style, base)
     if (parent == base) {
       return p
@@ -36,7 +36,7 @@ function watchDirectory(root: string, recursive: bool): WatchedRoot uses files f
 
 function readWatch(w: WatchedRoot, limitMs: int): WatchRead uses files, clock {
   const changes = files.changes(w.watch, limitMs)
-  if (files.system() == "windows" && !fsOperations.exists(w.root)) {
+  if (files.system() == "windows" && !folders.exists(w.root)) {
     files.unwatch(w.watch)
     return { gone: true, changes: [] }
   }

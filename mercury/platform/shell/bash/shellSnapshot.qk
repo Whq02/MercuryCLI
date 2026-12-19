@@ -371,15 +371,6 @@ function buildCaptureScript(p: Capture): string uses files {
   return lines.join("\n")
 }
 
-function pathExists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function dropped(path: string) uses files {
   try {
     files.remove(path)
@@ -404,7 +395,7 @@ function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: boo
   try {
     files.mkdir(snapshotDir)
   } catch (e: NotFound | Denied) {
-    if (!pathExists(snapshotDir)) {
+    if (!folders.exists(snapshotDir)) {
       const why = `the folder ${snapshotDir} could not be made (${e.path}), so no login run was tried`
       if (hostBash) {
         shellRecord.noteLoginFiles({ why, change: `Make ${mercuryHome} a folder Mercury can write in, or name another in MERCURY_CONFIG_DIR, ${THEN_RESTART}.` })
@@ -415,10 +406,10 @@ function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: boo
   const profile = shellRecord.snapshotProfileOf(record.origin)
   const userHome = shell.env("HOME") ?? ""
   const configFile = `${userHome}/${profile.file}`
-  const hasConfigFile = pathExists(configFile)
+  const hasConfigFile = folders.exists(configFile)
   let hasLoginFile = false
   for (const name of loginShell.BASH_LOGIN_FILES) {
-    if (pathExists(`${userHome}/${name}`)) {
+    if (folders.exists(`${userHome}/${name}`)) {
       hasLoginFile = true
     }
   }
@@ -458,7 +449,7 @@ function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: boo
     dropped(stagingFilePath)
     return null
   }
-  if (!pathExists(stagingFilePath)) {
+  if (!folders.exists(stagingFilePath)) {
     if (loginShell.remembersFailedLoginRun(session)) {
       noteFailedLoginRun(record.path)
     }

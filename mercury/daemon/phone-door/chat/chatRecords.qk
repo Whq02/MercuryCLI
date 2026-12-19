@@ -79,7 +79,7 @@ function childCallOf(parent: string, row: Map<string, json.Value>): ChildCall | 
 
 function readTranscript(file: string, from: int, budgetBytes: int): TranscriptRead uses files {
   const head = historyParts.historyHead(file)
-  const there = record.there(file)
+  const there = folders.exists(file)
   const sealed = historyParts.sealedExtents(head)
   const first = sealed.length > 0 ? sealed[0].before : head.before
   const start = max(from, first)

@@ -88,17 +88,17 @@ function brushPackTreeDigest(dir: string): bashPack.TreeDigest uses files {
 function checkBrushPackDir(dir: string, digest: bool, tree: bool, platform: string): BrushPackCheck uses files {
   const manifest = readBrushPackManifest(dir)
   if (manifest == null) {
-    return { state: "absent", binaryPath: "", manifest: null, note: bashPack.exists(dir) ? `${dir} carries no readable ${BRUSH_PACK_MANIFEST_FILE}` : `${dir} is absent` }
+    return { state: "absent", binaryPath: "", manifest: null, note: folders.exists(dir) ? `${dir} carries no readable ${BRUSH_PACK_MANIFEST_FILE}` : `${dir} is absent` }
   }
   if (manifest.platform != platform) {
     return { state: "mismatch", binaryPath: "", manifest, note: `the pack at ${dir} was fetched for ${manifest.platform}, this host is ${platform}` }
   }
   const binaryPath = `${dir}/${manifest.binary}`
-  if (!bashPack.exists(binaryPath)) {
+  if (!folders.exists(binaryPath)) {
     return { state: "mismatch", binaryPath: "", manifest, note: `the manifest at ${dir} names ${manifest.binary} but the file is absent` }
   }
   for (const file of manifest.licenseFiles) {
-    if (!bashPack.exists(`${dir}/${file}`)) {
+    if (!folders.exists(`${dir}/${file}`)) {
       return { state: "mismatch", binaryPath: "", manifest, note: `the pack at ${dir} lacks its licence file ${file}` }
     }
   }

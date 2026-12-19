@@ -89,7 +89,7 @@ function slashed(from: string, to: string): string uses files {
 }
 
 function nearerName(convention: instructionContracts.InstructionConvention, holder: string, sources: string[]): string uses files {
-  const standing = sources.find(source => fsOperations.exists(source))
+  const standing = sources.find(source => folders.exists(source))
   const declared = nativeSource.projectRulesDirs(convention, holder)
   return slashed(holder, standing ?? (declared.length > 0 ? declared[0] : holder))
 }
@@ -183,7 +183,7 @@ function otherToolsImportLines(): ImportLines uses files, shell {
         continue
       }
       for (const path of [...adaptersIndex.guides(own, convention, dir), ...adaptersIndex.rules(own, convention, dir)]) {
-        if (fsOperations.exists(path) && !nativeSource.isProjectInstructionExcluded(path, "Project")) {
+        if (folders.exists(path) && !nativeSource.isProjectInstructionExcluded(path, "Project")) {
           const line = `@${slashed(start, path)}`
           if (dir == start) {
             out.project.push(line)
@@ -193,7 +193,7 @@ function otherToolsImportLines(): ImportLines uses files, shell {
         }
       }
       for (const path of adaptersIndex.within(own, convention, dir, nativeSource.localDirFiles(convention, dir))) {
-        if (fsOperations.exists(path) && !nativeSource.isProjectInstructionExcluded(path, "Local")) {
+        if (folders.exists(path) && !nativeSource.isProjectInstructionExcluded(path, "Local")) {
           out.aside.push(`@${slashed(start, path)}`)
         }
       }
@@ -201,7 +201,7 @@ function otherToolsImportLines(): ImportLines uses files, shell {
   }
   for (const named of state.namedRules) {
     for (const path of [...named.guides, named.rulesDir]) {
-      if (fsOperations.exists(path) && !nativeSource.isProjectInstructionExcluded(path, "User")) {
+      if (folders.exists(path) && !nativeSource.isProjectInstructionExcluded(path, "User")) {
         out.aside.push(`@${filesPath.toTildePath(path).split(nativeSource.sep()).join("/").split(" ").join("\\ ")}`)
       }
     }

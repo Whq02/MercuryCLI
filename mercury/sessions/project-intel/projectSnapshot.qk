@@ -19,15 +19,6 @@ door function keep(owner: string, snapshot: projectIntelContracts.ProjectIntelSn
   cache.set(owner, snapshot)
 }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function join(base: string, parts: string[]): string uses files {
   let out = base
   for (const part of parts) {
@@ -53,9 +44,9 @@ function gitFacts(workspace: string): GitFactsRead uses files, shell {
 function instructionFacts(workspace: string): projectIntelContracts.InstructionFacts uses files {
   const style = filesPath.style()
   return {
-    mercuryMd: exists(join(workspace, ["MERCURY.md"])),
-    agentsMd: exists(join(workspace, ["AGENTS.md"])),
-    configHomes: projectConfig.projectConfigDirs(workspace).filter(dir => exists(dir)).map(dir => paths.basename(style, dir)),
+    mercuryMd: folders.exists(join(workspace, ["MERCURY.md"])),
+    agentsMd: folders.exists(join(workspace, ["AGENTS.md"])),
+    configHomes: projectConfig.projectConfigDirs(workspace).filter(dir => folders.exists(dir)).map(dir => paths.basename(style, dir)),
   }
 }
 
@@ -81,7 +72,7 @@ function buildSnapshot(workspace: string): projectIntelContracts.ProjectIntelSna
     surface,
     git: git.facts,
     instructions: instructionFacts(workspace),
-    knowledge: { wikiIndex: exists(join(workspace, ["docs", "wiki", "INDEX.md"])) },
+    knowledge: { wikiIndex: folders.exists(join(workspace, ["docs", "wiki", "INDEX.md"])) },
     caps: { surfaceTruncated: surface != null && surface.truncated, changedCap: CHANGED_CAP, omissions },
   }
 }

@@ -23,7 +23,7 @@ function textOf(file: string): string uses files fails Denied {
 
 function beginJournal(file: string, born: string): bool uses files {
   made(file)
-  if (record.there(file)) {
+  if (folders.exists(file)) {
     return false
   }
   try {

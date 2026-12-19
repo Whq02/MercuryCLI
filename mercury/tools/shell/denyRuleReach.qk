@@ -943,7 +943,7 @@ function msysWriteTarget(spelling: string): string | null uses files {
   const parsedRoot = paths.parse("windows", native).root
   const root = parsedRoot == "" ? "\\" : parsedRoot
   const segments = regex.split(SLASHES, native.slice(parsedRoot.length)).filter(segment => segment != "")
-  if (!fsOperations.exists(root)) {
+  if (!folders.exists(root)) {
     return null
   }
   if (!segments.includes("..")) {
@@ -1448,7 +1448,7 @@ function reachOf(command: string, cwd: string, seat: string, context: permission
     }
     for (const folder of cwds) {
       const path = resolvedIn(folder, file)
-      if (writtenHere.includes(path) || !fsOperations.exists(path)) {
+      if (writtenHere.includes(path) || !folders.exists(path)) {
         return true
       }
     }

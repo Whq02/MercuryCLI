@@ -24,23 +24,16 @@ function savedPromptsPath(projectPath: string): string | null uses files, shell 
   }
   const style = gitRoot.style()
   const hashed = paths.join(style, root, `${sessionStoragePortable.projectSlug(projectPath)}.json`)
-  if (exists(hashed)) {
+  if (folders.exists(hashed)) {
     return hashed
   }
   const legacy = paths.join(style, root, `${sessionStoragePortable.sanitizePath(projectPath)}.json`)
-  if (exists(legacy)) {
+  if (folders.exists(legacy)) {
     files.rename(legacy, hashed) catch {
-      return exists(hashed) ? hashed : legacy
+      return folders.exists(hashed) ? hashed : legacy
     }
   }
   return hashed
-}
-
-function exists(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
 }
 
 function sanitizeDraft(raw: json.Value): SavedPromptV1 | null {
@@ -56,7 +49,7 @@ function sanitizeDraft(raw: json.Value): SavedPromptV1 | null {
 }
 
 function readResult(path: string): Read uses files {
-  if (!exists(path)) {
+  if (!folders.exists(path)) {
     return { drafts: [], problem: null, raw: null }
   }
   const raw = files.read(path) catch (e) {

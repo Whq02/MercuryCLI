@@ -157,7 +157,7 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
   progress("verifying", "")
   const archivePath = paths.join(filesPath.style(), staging, check.assetName)
   const sums = filesFile.readFileSafe(paths.join(filesPath.style(), staging, channelCore.CHECKSUM_MANIFEST_NAME))
-  if (!filesFile.pathExists(archivePath)) {
+  if (!folders.exists(archivePath)) {
     return refused("download", `download finished but ${check.assetName} is absent`, `rerun \`${rerun()}\``, true)
   }
   if (sums == null) {

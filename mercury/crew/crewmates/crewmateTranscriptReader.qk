@@ -157,7 +157,7 @@ function viewOf(turns: dialog.Turn[]): CrewmateTranscriptView {
 }
 
 function readCrewmateTranscript(file: string): CrewmateTranscriptView | null uses files {
-  if (!filesFile.pathExists(file)) {
+  if (!folders.exists(file)) {
     return null
   }
   return viewOf(readCrewmateTranscriptFile(file))

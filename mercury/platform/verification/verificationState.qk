@@ -221,7 +221,7 @@ function stage(cwd: string, env: Map<string, string>, mut rec: TreeScanRecord) u
 function scanTree(cwd: string, mut rec: TreeScanRecord): string | null uses files, shell, clock fails GitStep {
   const env = scanEnv(rec)
   prepareStore(rec)
-  if (!fsOperations.exists(rec.indexFile)) {
+  if (!folders.exists(rec.indexFile)) {
     gitText(cwd, env, ["read-tree", "HEAD"])
   }
   stage(cwd, env, rec)

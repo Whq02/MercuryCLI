@@ -58,7 +58,7 @@ function findRuff(cwd: string): RuffProbe | null uses files, shell {
   }
   for (const name of [".venv", "venv"]) {
     const dir = paths.join(filesPath.style(), root, name)
-    if (filesFile.pathExists(dir)) {
+    if (folders.exists(dir)) {
       candidates.push([venvPython(dir), "project-venv"])
     }
   }

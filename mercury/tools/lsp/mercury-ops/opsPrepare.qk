@@ -79,7 +79,7 @@ function prepareApply(mut w: lspServerManager.World, env: opsTypes.OpEnv, req: E
     for (const file of unsynced) {
       const abs = opsShared.uriToFilePath(file.uri)
       if (file.create) {
-        if (filesFile.pathExists(abs)) {
+        if (folders.exists(abs)) {
           return refusedPrepare(prompts.lspPlannedCreateExists(opsShared.displayPathFor(env.cwd, abs)))
         }
         snapshots.set(abs, "")

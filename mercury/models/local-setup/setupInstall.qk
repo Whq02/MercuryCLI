@@ -37,15 +37,6 @@ const APP_CONTENTS = regex.compile("/Contents/Resources/ollama.*$", "")
 const APP_BUNDLE = regex.compile("/Ollama\\.app/", "")
 const BREW_PLACES = regex.compile("/Cellar/ollama/|^/opt/homebrew/|^/usr/local/Cellar/|^/home/linuxbrew/", "")
 
-function present(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: files.NotFound | files.Denied) {
-    return false
-  }
-}
-
 function windowsAppExe(): string uses shell {
   const local = shell.env("LOCALAPPDATA") ?? shell.env("localappdata") ?? ""
   return `${local != "" ? local : "%LOCALAPPDATA%"}\\Programs\\Ollama\\ollama app.exe`
@@ -91,7 +82,7 @@ function findOllamaInstall(): setupTypes.OllamaInstallFound uses files, shell {
   if (platform == "darwin") {
     for (const app of places.apps) {
       looked.push(app)
-      if (present(app)) {
+      if (folders.exists(app)) {
         return { found: "app", where: app, looked, words: `found the app at ${app}` }
       }
     }
@@ -112,7 +103,7 @@ function findOllamaInstall(): setupTypes.OllamaInstallFound uses files, shell {
     }
     for (const bin of places.bins) {
       looked.push(bin)
-      if (present(bin)) {
+      if (folders.exists(bin)) {
         return { found: "path", where: bin, looked, words: `found ${bin}` }
       }
     }
@@ -125,7 +116,7 @@ function findOllamaInstall(): setupTypes.OllamaInstallFound uses files, shell {
   const exe = vendors.ollamaWindowsExeCandidate(windowsAppExe(), platform)
   if (exe != null) {
     looked.push(exe)
-    if (present(exe)) {
+    if (folders.exists(exe)) {
       return { found: "windows", where: exe, looked, words: `found ${exe}` }
     }
   }

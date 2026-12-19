@@ -62,7 +62,7 @@ function compileDbTruth(candidateDir: string | null, from: string): CompileDbTru
   }
   const style = filesPath.style()
   const db = paths.join(style, candidateDir, "compile_commands.json")
-  if (!cppProjectProfile.exists(db)) {
+  if (!folders.exists(db)) {
     return {}
   }
   const verdict = cppProjectProfile.cppCompileDbVerdict(from)

@@ -111,17 +111,8 @@ function readTail(path: string, bytes: int): string | null uses files {
   }
 }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: files.NotFound | files.Denied) {
-    return false
-  }
-}
-
 function writable(path: string): bool uses files, shell {
-  const at = exists(path) ? path : paths.dirname(filesPath.style(), path)
+  const at = folders.exists(path) ? path : paths.dirname(filesPath.style(), path)
   try {
     const seen = files.stat(at)
     if (files.system() == "windows") {
@@ -502,15 +493,15 @@ function readLaunchForm(kind: compatWire.LocalServerKind | null, serverProcess: 
       }
       return { kind: isHomebrew ? "homebrew" : "launch-agent", path, label, env: facts.env, writable: writable(path), confirmed, logPath: facts.stdoutPath ?? (isHomebrew ? HOMEBREW_SERVER_LOG : null), note: isHomebrew ? "Homebrew service: the environment is written into its plist and the agent is restarted; brew services restart or an upgrade rewrites this file" : "launch agent: the environment is written into its EnvironmentVariables and the agent is restarted" }
     }
-    if (vendors.ollamaFixedPlaces(home, localEngineIdentity.nodePlatform()).apps.some(app => exists(app))) {
+    if (vendors.ollamaFixedPlaces(home, localEngineIdentity.nodePlatform()).apps.some(app => folders.exists(app))) {
       return readAppForm()
     }
     return { kind: "unknown", note: "no launch agent or app found: set the variables where ollama serve is started" }
   }
   if (system == "linux") {
-    if (SYSTEMD_OLLAMA_UNITS.some(path => exists(path))) {
+    if (SYSTEMD_OLLAMA_UNITS.some(path => folders.exists(path))) {
       const text = readText(SYSTEMD_OLLAMA_OVERRIDE)
-      if (text == null && exists(SYSTEMD_OLLAMA_OVERRIDE)) {
+      if (text == null && folders.exists(SYSTEMD_OLLAMA_OVERRIDE)) {
         fail Unreadable { path: SYSTEMD_OLLAMA_OVERRIDE }
       }
       return { kind: "systemd", path: SYSTEMD_OLLAMA_OVERRIDE, label: "ollama.service", env: text == null ? new Map() : parseSystemdOverride(text), writable: writable(SYSTEMD_OLLAMA_OVERRIDE), note: "systemd service: Environment= lines in the override, then daemon-reload and a restart" }

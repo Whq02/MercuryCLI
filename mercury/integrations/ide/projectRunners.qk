@@ -102,13 +102,6 @@ function style(): paths.Style uses files {
   return filesPath.style()
 }
 
-function exists(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
-}
-
 function profileId(parts: string[]): string {
   return `rp-${hash.sha256Hex(parts.join(" ")).slice(0, 12)}`
 }
@@ -148,7 +141,7 @@ function resolveRunnerBinary(bin: string): string | null uses files, shell {
     }
     for (const ext of exts) {
       const full = paths.join(style(), p, name + ext)
-      if (exists(full)) {
+      if (folders.exists(full)) {
         return full
       }
     }
@@ -159,7 +152,7 @@ function resolveRunnerBinary(bin: string): string | null uses files, shell {
 function findRunnerRoot(from: string): string | null uses files, shell {
   let dir = filesPath.expandPath(from, filesCwd.getCwd(""))
   for (let i = 0; i < 24; i += 1) {
-    if (exists(paths.join(style(), dir, "package.json")) || exists(paths.join(style(), dir, "Cargo.toml")) || exists(paths.join(style(), dir, "go.mod"))) {
+    if (folders.exists(paths.join(style(), dir, "package.json")) || folders.exists(paths.join(style(), dir, "Cargo.toml")) || folders.exists(paths.join(style(), dir, "go.mod"))) {
       return dir
     }
     const parent = paths.dirname(style(), dir)
@@ -172,16 +165,16 @@ function findRunnerRoot(from: string): string | null uses files, shell {
 }
 
 function detectPackageManager(root: string): PackageManager uses files {
-  if (exists(paths.join(style(), root, "bun.lock")) || exists(paths.join(style(), root, "bun.lockb"))) {
+  if (folders.exists(paths.join(style(), root, "bun.lock")) || folders.exists(paths.join(style(), root, "bun.lockb"))) {
     return { bin: "bun", missing: "" }
   }
-  if (exists(paths.join(style(), root, "pnpm-lock.yaml"))) {
+  if (folders.exists(paths.join(style(), root, "pnpm-lock.yaml"))) {
     return { bin: "pnpm", missing: "" }
   }
-  if (exists(paths.join(style(), root, "yarn.lock"))) {
+  if (folders.exists(paths.join(style(), root, "yarn.lock"))) {
     return { bin: "yarn", missing: "" }
   }
-  if (exists(paths.join(style(), root, "package-lock.json"))) {
+  if (folders.exists(paths.join(style(), root, "package-lock.json"))) {
     return { bin: "npm", missing: "" }
   }
   try {
@@ -230,7 +223,7 @@ function hasTestFiles(root: string, pattern: regex.Regex, dirs: string[]): bool 
   }
   for (const d of dirs) {
     const p = d == "." ? root : paths.join(style(), root, d)
-    if (exists(p) && scan(p, 2)) {
+    if (folders.exists(p) && scan(p, 2)) {
       return true
     }
   }
@@ -282,7 +275,7 @@ function jsProfiles(root: string): JsProfiles uses files, shell {
 
 function cargoProfiles(root: string): RunnerProfile[] uses files, shell {
   const manifest = paths.join(style(), root, "Cargo.toml")
-  if (!exists(manifest)) {
+  if (!folders.exists(manifest)) {
     return []
   }
   const availability = binaryAvailability("cargo", "install the Rust toolchain (rustup)")
@@ -295,7 +288,7 @@ function cargoProfiles(root: string): RunnerProfile[] uses files, shell {
 
 function goProfiles(root: string): RunnerProfile[] uses files, shell {
   const manifest = paths.join(style(), root, "go.mod")
-  if (!exists(manifest)) {
+  if (!folders.exists(manifest)) {
     return []
   }
   const availability = binaryAvailability("go", "install the Go toolchain")
@@ -327,7 +320,7 @@ function discoverSubPackages(root: string): SubPackage[] uses files, shell {
       continue
     }
     const dir = paths.join(style(), root, e.name)
-    const manifests = RUNNER_MANIFESTS.filter(m => exists(paths.join(style(), dir, m)))
+    const manifests = RUNNER_MANIFESTS.filter(m => folders.exists(paths.join(style(), dir, m)))
     if (manifests.length == 0) {
       continue
     }
@@ -736,7 +729,7 @@ function changedRunnerSelection(profile: RunnerProfile): ChangedSelection uses f
   if (status == null) {
     return { state: "unavailable", reason: s.unavailable?.note ?? "not a git repository", remedy: "changed-file selection needs a git repository" }
   }
-  const changed = status.files.map(f => f.path).filter(p => exists(paths.join(style(), profile.root, p)))
+  const changed = status.files.map(f => f.path).filter(p => folders.exists(paths.join(style(), profile.root, p)))
   if (changed.length == 0) {
     return { state: "unavailable", reason: "the working tree is clean \u{2014} no changed files to focus on", remedy: "run the full profile instead" }
   }
@@ -965,7 +958,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
 function hasPythonSignal(from: string, skipDirs: string[]): bool uses files, shell {
   const root = findRunnerRoot(from) ?? filesPath.expandPath(from, filesCwd.getCwd(""))
   for (const f of ["pyproject.toml", "setup.py", "setup.cfg", "conftest.py"]) {
-    if (exists(paths.join(style(), root, f))) {
+    if (folders.exists(paths.join(style(), root, f))) {
       return true
     }
   }
@@ -1115,7 +1108,7 @@ function buildNodeTestDebugShim(nodeId: string, from: string): NodeTestDebugShim
     return { state: "unavailable", reason: `no file for test '${name}' \u{2014} the latest run's case rows do not place it`, remedy: "spell the node as file::name, or op:\"run\" first so the failing case rows carry files" }
   }
   const program = paths.isAbsolute(style(), file) ? file : paths.join(style(), root, file)
-  if (!exists(program)) {
+  if (!folders.exists(program)) {
     return { state: "unavailable", reason: `test file not found: ${program}`, remedy: "spell the node as file::name with a real file" }
   }
   return {

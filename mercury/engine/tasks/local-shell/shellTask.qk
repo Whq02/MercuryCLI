@@ -81,7 +81,7 @@ function backgroundTask(id: string, capAt: int): bool uses files, shell, clock, 
 function artifactPathFor(task: shellTaskState.LocalShellTaskState): string uses files, shell, random {
   if (task.toolUseId != "") {
     const durable = toolResultStorage.getToolResultPath(task.toolUseId, false)
-    if (durable != null && fsOperations.exists(durable)) {
+    if (durable != null && folders.exists(durable)) {
       return durable
     }
   }

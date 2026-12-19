@@ -79,7 +79,7 @@ function dirSizeBytes(root: string): int uses files {
 function listScratchLeftovers(): ScratchLeftover[] uses files, shell, clock, random, screen {
   let out: ScratchLeftover[] = []
   for (const lease of loadRegistry()) {
-    if (fsOperations.exists(lease.root)) {
+    if (folders.exists(lease.root)) {
       out.push({ lease, sizeBytes: dirSizeBytes(lease.root) })
     }
   }

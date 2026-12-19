@@ -108,12 +108,12 @@ function healCheck() uses files, shell, screen, network, clock, random, secrets 
   let sockMissing = false
   if (!controlSocket.planeShared()) {
     try {
-      sockMissing = !filesFile.pathExists(controlSocket.controlSockPath())
+      sockMissing = !folders.exists(controlSocket.controlSockPath())
     } catch (e: controlSocket.ControlFolder) {
       sockMissing = true
     }
   }
-  const keyMissing = !filesFile.pathExists(controlSocket.controlKeyPath())
+  const keyMissing = !folders.exists(controlSocket.controlKeyPath())
   let foreignOwner = false
   let stateMissing = false
   let takeBack = false
@@ -149,7 +149,7 @@ function healCheck() uses files, shell, screen, network, clock, random, secrets 
   }
   const ownDoorOnly = foreignOwner && !takeBack
   const own = ownSockPath()
-  const ownSockMissing = ownDoorOnly && own != null && !filesFile.pathExists(own)
+  const ownSockMissing = ownDoorOnly && own != null && !folders.exists(own)
   if (ownDoorOnly && !ownSockMissing) {
     return
   }

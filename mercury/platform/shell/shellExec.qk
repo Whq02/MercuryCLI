@@ -194,15 +194,6 @@ function dropped(path: string | null) uses files {
   }
 }
 
-function present(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded: bool): After uses files, shell {
   let after: After = { code, lines: [], pipelineStatus: [], closingEndedOnOne: false }
   let text: string | null = null
@@ -226,7 +217,7 @@ function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded
   }
   const marks = p.built.closingMarks
   if (marks != null) {
-    after.closingEndedOnOne = present(marks.reached) && present(marks.endedOnOne)
+    after.closingEndedOnOne = folders.exists(marks.reached) && folders.exists(marks.endedOnOne)
     dropped(marks.reached)
     dropped(marks.endedOnOne)
   }

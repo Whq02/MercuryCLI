@@ -235,7 +235,7 @@ function splitPathRangeSelector(rawPath: string, expandedPath: string, cwd: stri
     return whole
   }
   const suffix = rawPath.slice(colon + 1)
-  if (!selectorSuffix(suffix) || filesFile.pathExists(expandedPath)) {
+  if (!selectorSuffix(suffix) || folders.exists(expandedPath)) {
     return whole
   }
   const parsed = parseLineRangesList([suffix])

@@ -46,7 +46,7 @@ function releaseDeployedRuntime(): DeployedRuntimeV1 | null uses files, shell {
     return null
   }
   const script = installLayout.commandPathOf(roots, version)
-  if (!filesFile.pathExists(script)) {
+  if (!folders.exists(script)) {
     return null
   }
   const dir = installLayout.versionDir(roots, version)
@@ -124,7 +124,7 @@ function renameSocketForPredecessor(pid: int): bool uses files, shell, clock, ra
   const from = controlSocket.controlSockPath() catch {
     return false
   }
-  if (controlSocket.planeShared() || !filesFile.pathExists(from)) {
+  if (controlSocket.planeShared() || !folders.exists(from)) {
     return false
   }
   const to = controlSocket.predecessorSockPath(pid) catch {
@@ -132,7 +132,7 @@ function renameSocketForPredecessor(pid: int): bool uses files, shell, clock, ra
   }
   try {
     if (files.lstat(from).kind == "link") {
-      return filesFile.pathExists(to)
+      return folders.exists(to)
     }
     files.rename(from, to)
     return true

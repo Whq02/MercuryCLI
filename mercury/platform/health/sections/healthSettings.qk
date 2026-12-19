@@ -180,7 +180,7 @@ function managedPolicy(): healthReport.CheckResult uses files, shell {
   if (warnings.length > 0) {
     return { status: "warn", evidence: warnings.map(w => w.issue).join(" \u{b7} "), fix: warnings.map(w => w.fix).join("\n") }
   }
-  return fsOperations.exists(policy) ? { status: "ok", evidence: `managed policy at ${policy} read clean` } : { status: "info", evidence: `no managed policy (nothing at ${policy})` }
+  return folders.exists(policy) ? { status: "ok", evidence: `managed policy at ${policy} read clean` } : { status: "info", evidence: `no managed policy (nothing at ${policy})` }
 }
 
 function settingsRow(): healthReport.CheckResult uses files, shell {

@@ -8,20 +8,11 @@ const EDITOR_EXTENSION_HOMES: string[][] = [["VS Code", ".vscode"], ["VS Code In
 
 type InstalledEditorExtension = { editor: string, version: string, dir: string }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch {
-    return false
-  }
-}
-
 function locateBridgeVsix(): string | null uses files, shell {
   const style = filesPath.style()
   const candidates = [paths.join(style, paths.dirname(style, shell.program()), BRIDGE_VSIX_NAME), paths.join(style, paths.join(style, filesCwd.getOriginalCwd(), "dist"), BRIDGE_VSIX_NAME)]
   for (const candidate of candidates) {
-    if (exists(candidate)) {
+    if (folders.exists(candidate)) {
       return candidate
     }
   }
@@ -46,10 +37,10 @@ function carriedVsix(): string | null uses files, shell {
     return path
   }
   try {
-    if (!exists(vendor)) {
+    if (!folders.exists(vendor)) {
       files.mkdir(vendor)
     }
-    if (!exists(folder)) {
+    if (!folders.exists(folder)) {
       files.mkdir(folder)
     }
     files.write(path, CARRIED_VSIX)

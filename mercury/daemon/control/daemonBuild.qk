@@ -74,5 +74,5 @@ function selfBuildTree(): string | null uses files, shell {
 
 function manifestBeside(): bool uses files, shell {
   const script = selfScriptPath()
-  return script != "" && filesFile.pathExists(paths.join(filesPath.style(), paths.dirname(filesPath.style(), script), BUILD_MANIFEST))
+  return script != "" && folders.exists(paths.join(filesPath.style(), paths.dirname(filesPath.style(), script), BUILD_MANIFEST))
 }

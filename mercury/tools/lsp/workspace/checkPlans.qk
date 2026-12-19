@@ -5,7 +5,7 @@ type ProjectCheck = { cwd: string, source: CheckSource, argv: string[], missing?
 failure PlanFault { message: string }
 
 function exists(path: string): bool uses files {
-  return filesFile.pathExists(path)
+  return folders.exists(path)
 }
 
 function globMatch(member: string, pattern: string): bool {
@@ -115,7 +115,7 @@ function checksFor(path: string, mut scope: workspaceScope.ReadScope, mut skippe
   const folder = seen.kind == "folder"
   const cwd = folder ? path : paths.dirname(style, path)
   const base = paths.basename(style, path)
-  const wants = (name: string): bool => (folder || base == name) && filesFile.pathExists(paths.join(filesPath.style(), cwd, name))
+  const wants = (name: string): bool => (folder || base == name) && folders.exists(paths.join(filesPath.style(), cwd, name))
   let plans: ProjectCheck[] = []
   if (wants("tsconfig.json")) {
     const build = tsconfigBuilds(workspaceFiles.readWorkspaceText(paths.join(style, cwd, "tsconfig.json"), scope))

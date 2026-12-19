@@ -334,7 +334,7 @@ function processInstructionFile(convention: instructionContracts.InstructionConv
     nextAncestors.push(normalizePathForComparison(resolvedPath))
   }
   const holderDir = paths.dirname(fsOperations.style(), resolvedPath)
-  const existingBarePaths = parsed.bareMentionPaths.filter(barePath => fsOperations.exists(barePath))
+  const existingBarePaths = parsed.bareMentionPaths.filter(barePath => folders.exists(barePath))
   for (const includePath of [...parsed.includePaths, ...existingBarePaths]) {
     const normalizedInclude = normalizePathForComparison(includePath)
     const targetResolved = fsOperations.safeResolvePath(includePath).resolvedPath
@@ -370,7 +370,7 @@ function processInstructionFile(convention: instructionContracts.InstructionConv
         w.diagnostics.push({ kind: "import-target-is-directory", path: includePath, parent: filePath, detail: "the @import names a directory, not a file \u{2014} an instruction file inside it must be named" })
         continue
       }
-      if (kind == "" && !fsOperations.exists(includePath)) {
+      if (kind == "" && !folders.exists(includePath)) {
         w.diagnostics.push({ kind: "missing-import-target", path: includePath, parent: filePath, detail: "the @import target does not exist" })
         continue
       }

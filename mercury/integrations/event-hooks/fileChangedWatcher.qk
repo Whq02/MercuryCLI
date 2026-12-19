@@ -176,7 +176,7 @@ function armed(targets: string[]): Arm[] uses files, shell, clock, random, scree
   for (const target of targets) {
     const seen = files.stat(target) catch {
       const parent = paths.dirname(style, target)
-      if (fsOperations.exists(parent)) {
+      if (folders.exists(parent)) {
         armFor(wanted, parent, null)
       }
       continue

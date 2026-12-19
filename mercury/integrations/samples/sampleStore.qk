@@ -287,7 +287,7 @@ function sampleUrl(id: string): string | null uses files, shell {
   const page = fallbackPagePath(sessionId, record) catch {
     return null
   }
-  return filesFile.pathExists(page) ? hostPaths.pathToFileURL(page) : null
+  return folders.exists(page) ? hostPaths.pathToFileURL(page) : null
 }
 
 function fallbackPagePath(sessionId: string, record: sampleContracts.SampleRecordV1): string uses files, shell fails SampleStoreFailed {

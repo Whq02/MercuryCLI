@@ -253,7 +253,7 @@ function namesAnswered(question: GitPatchQuestion, probe: string[], cwd: string)
   for (const step of question.steps) {
     folder = paths.join(fsOperations.style(), folder, step)
   }
-  if (!fsOperations.exists(folder)) {
+  if (!folders.exists(folder)) {
     return { kind: "unanswered" }
   }
   const args = spawnArgs.gitArgs(probe, folder)

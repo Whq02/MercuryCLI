@@ -117,7 +117,7 @@ function topmostMissing(path: string): string | null uses files {
   const system = filesPath.style()
   let current = path
   let topmost: string | null = null
-  while (!fsOperations.exists(current)) {
+  while (!folders.exists(current)) {
     topmost = current
     const parent = paths.dirname(system, current)
     if (parent == current) {
@@ -133,7 +133,7 @@ function beginCreation(filePath: string): string | null uses files {
 }
 
 function settleCreation(created: string | null) uses files, shell, random {
-  if (created != null && fsOperations.exists(created)) {
+  if (created != null && folders.exists(created)) {
     recordCreatedPaths([created], filesCwd.getOriginalCwd())
   }
 }
@@ -195,5 +195,5 @@ function settleCreations(snapshot: CreationSnapshot, exitCode: int | null) uses 
   if (exitCode != 0 || snapshot.targets.length == 0) {
     return
   }
-  recordCreatedPaths(snapshot.targets.filter(target => fsOperations.exists(target)), snapshot.cwd)
+  recordCreatedPaths(snapshot.targets.filter(target => folders.exists(target)), snapshot.cwd)
 }

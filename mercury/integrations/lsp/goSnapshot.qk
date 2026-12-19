@@ -38,10 +38,10 @@ function goWorkspace(source: string, gowork: string): Workspace uses files fails
   let module = ""
   let dir = paths.dirname(style(), source)
   while (true) {
-    if (module == "" && filesFile.pathExists(paths.join(style(), dir, "go.mod"))) {
+    if (module == "" && folders.exists(paths.join(style(), dir, "go.mod"))) {
       module = dir
     }
-    if (gowork != "off" && filesFile.pathExists(paths.join(style(), dir, "go.work"))) {
+    if (gowork != "off" && folders.exists(paths.join(style(), dir, "go.work"))) {
       return { real: dir, work: paths.join(style(), dir, "go.work") }
     }
     const parent = paths.dirname(style(), dir)
@@ -157,7 +157,7 @@ function changed(s: GoSnapshot): string | null uses files {
 
 function dispose(s: GoSnapshot): string | null uses files {
   folders.remove(s.folder) catch {}
-  return filesFile.pathExists(s.folder) ? prompts.goCopyNotRemoved(s.folder, "EBUSY: resource busy or locked") : null
+  return folders.exists(s.folder) ? prompts.goCopyNotRemoved(s.folder, "EBUSY: resource busy or locked") : null
 }
 
 function wantedName(name: string, dir: string): bool uses files {
@@ -273,7 +273,7 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
     }
     for (let i = 0; i < writes.length; i += 1) {
       folders.make(paths.dirname(style(), writes[i].copy)) catch {}
-      if (filesFile.pathExists(writes[i].copy)) {
+      if (folders.exists(writes[i].copy)) {
         fail SnapshotFailed { message: `EEXIST: file already exists, open '${writes[i].copy}'` }
       }
       files.write(writes[i].copy, contents[i])
@@ -285,7 +285,7 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
     return { real, root, scratch, env, folder, copied }
   } catch (e: SnapshotFailed) {
     folders.remove(folder) catch {}
-    fail SnapshotFailed { message: filesFile.pathExists(folder) ? `${e.message}; ${prompts.goCopyNotRemoved(folder, "EBUSY: resource busy or locked")}` : e.message }
+    fail SnapshotFailed { message: folders.exists(folder) ? `${e.message}; ${prompts.goCopyNotRemoved(folder, "EBUSY: resource busy or locked")}` : e.message }
   } catch (e: files.NotFound | files.Denied) {
     folders.remove(folder) catch {}
     fail SnapshotFailed { message: `ENOENT: no such file or directory, open '${folder}'` }

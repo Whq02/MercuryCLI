@@ -15,7 +15,7 @@ function freshTail(path: string): Tail {
 
 function readTail(prior: Tail) : Tail uses files {
   const size = shellProcess.sized(prior.path)
-  if (size == 0 && !filesFile.pathExists(prior.path)) {
+  if (size == 0 && !folders.exists(prior.path)) {
     return { ...prior, content: "", totalBytes: 0, totalLines: 0, present: false }
   }
   let scanned = size < prior.scanned ? 0 : prior.scanned

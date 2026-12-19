@@ -41,15 +41,6 @@ function workerWorktreePath(runnerId: string): string uses files, shell {
   return `${workerWorktreeRoot()}/${runnerId}`
 }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function inspectWorkspaceKind(workspaceId: string): WorkspaceKind uses files {
   try {
     files.stat(`${workspaceId}/.git`)
@@ -129,11 +120,11 @@ function ensureWorkerWorktree(workspaceId: string, runnerId: string, branchName:
     candidates.push(workerWorktreePath(`${runnerId}-${n}`))
   }
   for (const candidate of candidates) {
-    if (!exists(candidate)) {
+    if (!folders.exists(candidate)) {
       path = candidate
       break
     }
-    if (exists(`${candidate}/.git`)) {
+    if (folders.exists(`${candidate}/.git`)) {
       const common = git(candidate, ["rev-parse", "--git-common-dir"])
       let belongsHere = false
       if (common.ok) {
@@ -268,13 +259,13 @@ function forkCommitState(workspaceId: string, branchName: string, worktreePath: 
   const base = forkBaseRef(workspaceId)
   const ahead = git(workspaceId, ["rev-list", "--count", `${base}..refs/heads/${branchName}`])
   const committedAhead = ahead.ok ? int(ahead.stdout.trim()) : null
-  const dirt = worktreePath != null && exists(worktreePath) ? classifyWorktreeDirt(worktreePath) : null
+  const dirt = worktreePath != null && folders.exists(worktreePath) ? classifyWorktreeDirt(worktreePath) : null
   return { committedAhead, dirt }
 }
 
 function reapWorkerWorktree(workspaceId: string, runnerId: string, branchName: string | null, worktreePath: string | null): WorktreeReapOutcome uses files, shell, clock, random, screen {
   const path = worktreePath ?? workerWorktreePath(runnerId)
-  if (!exists(path)) {
+  if (!folders.exists(path)) {
     git(workspaceId, ["worktree", "prune"])
     return { outcome: "noop" }
   }
@@ -303,7 +294,7 @@ function reapWorkerWorktree(workspaceId: string, runnerId: string, branchName: s
   const remove = git(workspaceId, ["worktree", "remove", "--force", path])
   if (aside != null) {
     worktreeClone.discardSetAside(aside)
-  } else if (!remove.ok || (files.system() == "windows" && exists(path))) {
+  } else if (!remove.ok || (files.system() == "windows" && folders.exists(path))) {
     try {
       worktreeClone.removeWorktreeFolder(path)
     } catch (e: worktreeClone.LinksKept) {

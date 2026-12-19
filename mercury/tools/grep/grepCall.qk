@@ -404,7 +404,7 @@ function validateGrepInput(input: GrepTool.Input, seat: string) uses files, shel
     fail tools.Refused { why: control }
   }
   const expanded = filesPath.expandPath(input.path, cwd)
-  if (!filesFile.pathExists(expanded)) {
+  if (!folders.exists(expanded)) {
     let suggestion = filesFile.suggestPathUnderCwd(input.path, cwd)
     if (suggestion == "") {
       suggestion = filesFile.findSimilarFile(expanded)

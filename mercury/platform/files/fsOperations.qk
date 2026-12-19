@@ -14,15 +14,6 @@ function special(kind: string): bool {
   return kind == "pipe" || kind == "socket" || kind == "device"
 }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function safeResolvePath(filePath: string): Resolved uses files {
   const unresolved: Resolved = { resolvedPath: filePath, isSymlink: false, isCanonical: false }
   if (isUncLikePath(filePath)) {
@@ -102,7 +93,7 @@ function getPathsForPermissionCheck(inputPath: string, baseDir: string | null): 
   let current = start
   while (visited.length < MAX_SYMLINK_HOPS && !visited.includes(current)) {
     visited.push(current)
-    if (!exists(current)) {
+    if (!folders.exists(current)) {
       const ancestor = deepestExistingAncestor(current)
       if (ancestor == null || visited.includes(ancestor)) {
         break

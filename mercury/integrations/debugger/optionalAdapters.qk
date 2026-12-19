@@ -268,7 +268,7 @@ function extractZip(bytes: string, destination: string) uses files fails Adapter
       fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
     }
     folders.make(paths.dirname(style, path)) catch {}
-    if (filesFile.pathExists(path)) {
+    if (folders.exists(path)) {
       fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
     }
     files.write(path, data)
@@ -338,7 +338,7 @@ function extractTarGz(bytes: string, destination: string, strip: int) uses files
         folders.make(target) catch {}
       } else {
         folders.make(paths.dirname(style, target)) catch {}
-        if (filesFile.pathExists(target)) {
+        if (folders.exists(target)) {
           fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
         }
         files.write(target, data.slice(at + 512, at + 512 + size))
@@ -401,7 +401,7 @@ function downloadPinned(asset: Asset, hosts: string[], destination: string) uses
     if (body.length != asset.bytes || hash.sha256Hex(body) != asset.sha256 || (asset.sha512 != "" && hash.sha512Hex(body) != asset.sha512)) {
       fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
     }
-    if (filesFile.pathExists(destination)) {
+    if (folders.exists(destination)) {
       fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
     }
     files.write(destination, body)
@@ -430,7 +430,7 @@ function installOptionalAdapter(plan: OptionalAdapterPlan, authorize: (plan: Opt
   realDirectory(paths.dirname(style, parent))
   realDirectory(parent)
   realDirectory(plan.destination)
-  if (filesFile.pathExists(plan.destination)) {
+  if (folders.exists(plan.destination)) {
     const manifest = readManifest(plan.destination)
     const tree = treeRecord(plan.destination)
     if (manifest == null || manifest.sha256 != plan.sha256 || manifest.treeDigest != tree.treeDigest) {
@@ -447,7 +447,7 @@ function installOptionalAdapter(plan: OptionalAdapterPlan, authorize: (plan: Opt
   files.chmod(parent, 0o700)
   realDirectory(parent)
   const lockPath = paths.join(style, parent, ".install-lock")
-  if (filesFile.pathExists(lockPath)) {
+  if (folders.exists(lockPath)) {
     fail AdapterInstall { message: prompts.adapterLocked(lockPath) }
   }
   files.write(lockPath, "")
@@ -473,7 +473,7 @@ function installOptionalAdapter(plan: OptionalAdapterPlan, authorize: (plan: Opt
     const licenseText = plan.licenseText
     if (licenseText != null && plan.licenseFiles.length > 0) {
       const target = paths.join(style, unpack, plan.licenseFiles[0])
-      if (filesFile.pathExists(target)) {
+      if (folders.exists(target)) {
         fail AdapterInstall { message: prompts.adapterMissingEntry(plan.licenseFiles[0]) }
       }
       files.write(target, licenseText)

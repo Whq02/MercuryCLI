@@ -253,7 +253,7 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       const style = filesPath.style()
       const bashEntry = paths.join(style, home, "adapters/bash/extension/out/bashDebug.js")
       const node = find("node")
-      if (bash == "" || bashdb == "" || (bashAdapter == "" && (home == "" || node == "" || !filesFile.pathExists(bashEntry)))) {
+      if (bash == "" || bashdb == "" || (bashAdapter == "" && (home == "" || node == "" || !folders.exists(bashEntry)))) {
         return null
       }
       return bashDebugSpec(bashAdapter != "" ? bashAdapter : node, bashAdapter != "" ? [] : [bashEntry], bash, bashdb)
@@ -805,7 +805,7 @@ function bashDebugSpec(command: string, args: string[], bash: string, bashdb: st
   const directory = paths.dirname(style, real)
   let library = ""
   for (const candidate of [directory, paths.join(style, directory, "../share/bashdb"), paths.join(style, directory, "../lib/bashdb")]) {
-    if (library == "" && filesFile.pathExists(paths.join(style, candidate, "dbg-main.sh"))) {
+    if (library == "" && folders.exists(paths.join(style, candidate, "dbg-main.sh"))) {
       library = candidate
     }
   }

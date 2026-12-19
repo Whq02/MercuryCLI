@@ -141,7 +141,7 @@ function resolveTarget(path: string, cwd: string, fallback: string): wards.Resol
   const resolved = joined(deepest.real, deepest.tail)
   let dir = deepest.tail.length == 0 ? paths.dirname(style, deepest.real) : deepest.real
   while (true) {
-    if (fsOperations.exists(paths.join(style, dir, ".git"))) {
+    if (folders.exists(paths.join(style, dir, ".git"))) {
       return { path: resolved, root: dir }
     }
     const parent = paths.dirname(style, dir)
@@ -195,7 +195,7 @@ function isMercurySource(path: string, cwd: string, fallback: string): bool uses
   const style = filesPath.style()
   const resolved = resolveTarget(path, cwd, fallback)
   const root = resolved.root
-  if (root == null || !resolved.path.startsWith(`${paths.join(style, root, "src")}${style == "windows" ? "\\" : "/"}`) || !fsOperations.exists(paths.join(style, root, "src/screen/theme/mercuryPalette.ts"))) {
+  if (root == null || !resolved.path.startsWith(`${paths.join(style, root, "src")}${style == "windows" ? "\\" : "/"}`) || !folders.exists(paths.join(style, root, "src/screen/theme/mercuryPalette.ts"))) {
     return false
   }
   const manifest = wirecore.parse(readTargetHead(paths.join(style, root, "package.json"), 65536) ?? "null")

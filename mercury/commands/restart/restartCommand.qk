@@ -105,7 +105,7 @@ function restartSessionOnInstalledBuild(sessionId: string, turnActive: bool, wor
     }
   }
   const transcript = revive.concourseTranscriptPath(rec)
-  if (transcript == null || !fsOperations.exists(transcript)) {
+  if (transcript == null || !folders.exists(transcript)) {
     if (!clears) {
       return refused(`this chat has not started yet, so there is nothing to move \u{2014} a new chat starts on the installed build (${tree}) once the daemon has moved`)
     }

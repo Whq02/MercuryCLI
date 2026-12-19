@@ -20,13 +20,6 @@ function plainRevive(allowStopped: bool): ReviveOptions {
   return { allowStopped, clearCrash: false, kitOverride: null, modelOverride: null, permissionMode: null, permissionModeTyped: false, bypassConsent: null, kind: null, restartReason: null }
 }
 
-function there(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
-}
-
 function concourseTranscriptPath(rec: concourseRecord.ConcourseWorkerRecordV1): string | null uses files, shell {
   const home = sessionStoragePortable.getProjectDir(rec.workspaceId)
   return home == null ? null : `${home}/${rec.sessionId}.jsonl`
@@ -44,7 +37,7 @@ function migrateTranscriptHomeToLaw(rec: concourseRecord.ConcourseWorkerRecordV1
   }
   const lawPath = `${lawHome}/${rec.sessionId}.jsonl`
   const legacyPath = `${legacyHome}/${rec.sessionId}.jsonl`
-  if (there(lawPath) || !there(legacyPath)) {
+  if (folders.exists(lawPath) || !folders.exists(legacyPath)) {
     return
   }
   try {
@@ -188,7 +181,7 @@ function reviveConcourseWorker(sessionId: string, by: string, opts: ReviveOption
   }
   const now = clock.now()
   const transcript = concourseTranscriptPath(rec)
-  if (transcript == null || !there(transcript)) {
+  if (transcript == null || !folders.exists(transcript)) {
     const detail = "its transcript is gone \u{2014} nothing to resume it around; start a new session"
     concourseStore.updateConcourseWorkers(held => {
       let workers = held

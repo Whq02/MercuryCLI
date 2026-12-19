@@ -19,7 +19,7 @@ let discoveredFor = ""
 let discovered: string[] = []
 
 function exists(path: string): bool uses files {
-  return filesFile.pathExists(path)
+  return folders.exists(path)
 }
 
 function pathLookupExtensions(env: Map<string, string>): string[] {

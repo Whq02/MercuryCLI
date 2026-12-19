@@ -703,13 +703,6 @@ function shardName(first: string, part: int): string {
   return first.replace("-00001-of-", `-${"00000".slice(0, max(0, 5 - digits.length))}${digits}-of-`)
 }
 
-function present(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
-}
-
 function filled(path: string): bool uses files {
   const stat = files.stat(path) catch {
     return false
@@ -722,7 +715,7 @@ function checkBank(local: string, recipe: recipes.HostRecipe) uses files fails h
   const weightFile = recipe.weightFile
   if (weightFile != null) {
     const first = paths.join(style, local, weightFile)
-    if (!present(first)) {
+    if (!folders.exists(first)) {
       fail hostStore.HostFailed { message: "The bank folder must contain the selected GGUF quant and all its shards." }
     }
     const of = first.lastIndexOf("-00001-of-")
@@ -731,7 +724,7 @@ function checkBank(local: string, recipe: recipes.HostRecipe) uses files fails h
       const count = int(total)
       if (count != null && total.split("").every(c => c >= "0" && c <= "9")) {
         for (let part = 1; part <= count; part += 1) {
-          if (!present(shardName(first, part))) {
+          if (!folders.exists(shardName(first, part))) {
             fail hostStore.HostFailed { message: "A GGUF shard is missing from the bank folder." }
           }
         }
@@ -755,7 +748,7 @@ function checkBank(local: string, recipe: recipes.HostRecipe) uses files fails h
   }
   const indexPath = paths.join(style, local, "model.safetensors.index.json")
   let shards: string[] = ["model.safetensors"]
-  if (present(indexPath)) {
+  if (folders.exists(indexPath)) {
     const indexText = files.read(indexPath) catch {
       fail hostStore.HostFailed { message: "The bank safetensors index could not be read." }
     }
@@ -782,7 +775,7 @@ function sendBank(target: SshTarget, given: string, dir: string, stopped: () => 
   const allFiles = sshSend.collectLocalBankFiles(local)
   const sumsPath = paths.join(filesPath.style(), local, "SHA256SUMS")
   let checksums: sshSend.SshSendChecksums | null = null
-  if (present(sumsPath)) {
+  if (folders.exists(sumsPath)) {
     const text = files.read(sumsPath) catch {
       fail hostStore.HostFailed { message: "The bank SHA256SUMS could not be read." }
     }

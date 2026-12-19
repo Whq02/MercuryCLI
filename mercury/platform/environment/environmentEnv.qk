@@ -19,13 +19,6 @@ function truthy(name: string): bool uses shell {
   return envUtils.isEnvTruthy(shell.env(name))
 }
 
-function present(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
-}
-
 function readOrEmpty(path: string): string uses files {
   return files.read(path) catch {
     return ""
@@ -194,7 +187,7 @@ function detectDeploymentEnvironment(): string uses files, shell {
   if (set("KUBERNETES_SERVICE_HOST") != "") {
     return "kubernetes"
   }
-  if (present(DOCKER_MARKER)) {
+  if (folders.exists(DOCKER_MARKER)) {
     return "docker"
   }
   const system = files.system()
@@ -202,7 +195,7 @@ function detectDeploymentEnvironment(): string uses files, shell {
 }
 
 function isWslEnvironment(): bool uses files {
-  return present(WSL_INTEROP_MARKER)
+  return folders.exists(WSL_INTEROP_MARKER)
 }
 
 function isCI(): bool uses shell {

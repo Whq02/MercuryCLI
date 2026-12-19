@@ -40,7 +40,7 @@ function contentPathFor(id: string, task: TaskRow | null): string | null uses fi
   }
   candidates.push(diskOutput.getTaskOutputPath(id))
   for (const path of candidates) {
-    if (filesFile.pathExists(path)) {
+    if (folders.exists(path)) {
       return path
     }
   }

@@ -17,7 +17,7 @@ function findPythonProjectRoot(from: string): string uses files {
       break
     }
     for (const marker of [...PROJECT_MARKERS, ".venv", "venv"]) {
-      if (filesFile.pathExists(paths.join(system, dir, marker))) {
+      if (folders.exists(paths.join(system, dir, marker))) {
         return dir
       }
     }
@@ -32,7 +32,7 @@ function resolveWorkspacePyright(root: string): PyrightProbe | null uses files {
   for (let i = 0; i < 40; i += 1) {
     const pkgDir = paths.join(system, dir, "node_modules/pyright")
     const entry = paths.join(system, pkgDir, "langserver.index.js")
-    if (filesFile.pathExists(entry)) {
+    if (folders.exists(entry)) {
       let version = ""
       try {
         version = wirecore.text(json.parse(files.read(paths.join(system, pkgDir, "package.json"))), "version")

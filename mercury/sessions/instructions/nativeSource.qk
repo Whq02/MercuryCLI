@@ -47,7 +47,7 @@ function projectRulesDirs(convention: instructionContracts.InstructionConvention
     return projectConfig.projectConfigDirs(dir).map(home => join(home, ["rules"]))
   }
   const sources = convention.ruleSources.map(source => under(dir, source))
-  if (convention.id == "windsurf" && fsOperations.exists(under(dir, compositionOrder.WINDSURF_PREFERRED_GLOBAL))) {
+  if (convention.id == "windsurf" && folders.exists(under(dir, compositionOrder.WINDSURF_PREFERRED_GLOBAL))) {
     const legacy = under(dir, compositionOrder.WINDSURF_LEGACY_GLOBAL)
     return sources.filter(source => source != legacy)
   }

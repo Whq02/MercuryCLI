@@ -13,7 +13,7 @@ function tempFolder(prefix: string): string uses files, shell, random fails lspS
       suffix += NAME_LETTERS[b % NAME_LETTERS.length]
     }
     const path = paths.join(filesPath.style(), root, `${prefix}${suffix}`)
-    if (filesFile.pathExists(path)) {
+    if (folders.exists(path)) {
       continue
     }
     try {
@@ -30,10 +30,10 @@ function tempFolder(prefix: string): string uses files, shell, random fails lspS
 }
 
 function readOnlySandbox(): string uses files {
-  if (files.system() == "macos" && filesFile.pathExists(SANDBOX_EXEC)) {
+  if (files.system() == "macos" && folders.exists(SANDBOX_EXEC)) {
     return SANDBOX_EXEC
   }
-  if (files.system() == "linux" && filesFile.pathExists(BWRAP)) {
+  if (files.system() == "linux" && folders.exists(BWRAP)) {
     return BWRAP
   }
   return ""
@@ -121,7 +121,7 @@ function isolation(supportsDisableUserns: bool): string[] {
 }
 
 function ensureBwrapUsable(supportsDisableUserns: bool) uses files, shell fails lspServerManager.LspError {
-  const probeCmd = filesFile.pathExists("/bin/true") ? ["/bin/true"] : filesFile.pathExists("/usr/bin/true") ? ["/usr/bin/true"] : ["/bin/sh", "-c", ""]
+  const probeCmd = folders.exists("/bin/true") ? ["/bin/true"] : folders.exists("/usr/bin/true") ? ["/usr/bin/true"] : ["/bin/sh", "-c", ""]
   const words = [BWRAP, ...isolation(supportsDisableUserns), "--die-with-parent", "--new-session", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--cap-drop", "ALL", "--", ...probeCmd]
   const probed = shell.run(`${shellQuote.quote(words)} </dev/null`, PROBE_MS)
   if (probed.code == 0) {

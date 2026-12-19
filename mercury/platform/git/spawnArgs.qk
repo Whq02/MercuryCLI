@@ -153,15 +153,6 @@ function executablePaths(command: string, root: string): string[] uses files, sh
   return out
 }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function readGitSync(args: string[], cwd: string): string | null uses files, shell {
   try {
     const out = shell.run({ command: `cd ${shellQuote.quoteOne(cwd)} && ${shellQuote.quote([gitExe.gitExe(), ...GIT_SPAWN_CONFIG, ...args])} </dev/null 2>/dev/null`, timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
@@ -223,7 +214,7 @@ function repositoryFilters(cwd: string): string[] uses files, shell {
   let skipped: string[] = []
   for (const name of filters.keys()) {
     const commands = filters.get(name) ?? []
-    if (commands.some(command => executablePaths(command, layout.root).some(path => exists(path) && (inside(path, layout.root) || inside(path, layout.gitDir) || inside(path, layout.commonDir))))) {
+    if (commands.some(command => executablePaths(command, layout.root).some(path => folders.exists(path) && (inside(path, layout.root) || inside(path, layout.gitDir) || inside(path, layout.commonDir))))) {
       skipped.push(name)
     }
   }

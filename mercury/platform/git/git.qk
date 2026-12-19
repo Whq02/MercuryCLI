@@ -419,18 +419,9 @@ function isAccessibleDirectory(path: string): bool uses files {
   }
 }
 
-function present(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function isTrustedGitDirectory(gitDir: string): bool uses files {
   const style = gitRoot.style()
-  return hasValidHead(gitDir) && isAccessibleDirectory(paths.join(style, gitDir, "objects")) && isAccessibleDirectory(paths.join(style, gitDir, "refs")) && !present(paths.join(style, gitDir, "commondir"))
+  return hasValidHead(gitDir) && isAccessibleDirectory(paths.join(style, gitDir, "objects")) && isAccessibleDirectory(paths.join(style, gitDir, "refs")) && !folders.exists(paths.join(style, gitDir, "commondir"))
 }
 
 function hasBareIndicators(directory: string): bool uses files {
@@ -442,7 +433,7 @@ function hasBareIndicators(directory: string): bool uses files {
     }
   } catch (e: NotFound | Denied) {
   }
-  return present(paths.join(style, directory, "objects")) || present(paths.join(style, directory, "refs"))
+  return folders.exists(paths.join(style, directory, "objects")) || folders.exists(paths.join(style, directory, "refs"))
 }
 
 function classifyRedirectTarget(target: string, canonicalCwd: string): GitEntryClass uses files {

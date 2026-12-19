@@ -52,15 +52,8 @@ function readAgyOffer(): AgyOffer | null uses files, shell {
   return { version: version.string, models }
 }
 
-function present(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
-}
-
 function getAgyModelOptions(): modelOptions.ModelOption[] uses files, shell {
-  if (!agyBinary.agyCandidates().some(path => present(path))) {
+  if (!agyBinary.agyCandidates().some(path => folders.exists(path))) {
     return []
   }
   let out: modelOptions.ModelOption[] = [{ value: AGY_MODEL, label: "Google's agy", description: "agy runs the session with the model it picks, on your Google plan", group: AGY_MODEL_GROUP }]

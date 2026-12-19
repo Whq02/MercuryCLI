@@ -318,7 +318,7 @@ function bootEnvPath(): string | null uses files, shell {
 
 function bootEnvReadPath(): string | null uses files, shell {
   const own = bootEnvPath()
-  if (own != null && fsOperations.exists(own)) {
+  if (own != null && folders.exists(own)) {
     return own
   }
   const todays = envUtils.getMercuryHome()
@@ -326,7 +326,7 @@ function bootEnvReadPath(): string | null uses files, shell {
     return own
   }
   const theirs = paths.join(gitRoot.style(), todays, "boot-env.json")
-  return fsOperations.exists(theirs) ? theirs : own
+  return folders.exists(theirs) ? theirs : own
 }
 
 function realEnvPin(rowEnv: string): EnvPin | null uses shell {

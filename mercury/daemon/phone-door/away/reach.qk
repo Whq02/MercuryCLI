@@ -57,12 +57,12 @@ function tailscaleProgram(): string uses files, shell fails Lacking {
   if (found != null) {
     return found
   }
-  if (files.system() == "macos" && record.there(MAC_APP_CLI)) {
+  if (files.system() == "macos" && folders.exists(MAC_APP_CLI)) {
     return MAC_APP_CLI
   }
   if (files.system() == "windows") {
     const program = `${shell.env("ProgramFiles") ?? "C:\\Program Files"}\\Tailscale\\tailscale.exe`
-    if (record.there(program)) {
+    if (folders.exists(program)) {
       return program
     }
   }

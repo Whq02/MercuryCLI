@@ -56,7 +56,7 @@ function receiptsPath(): string uses files, shell {
 
 function appendReceipt(record: Map<string, json.Value>) uses files, shell, clock, random {
   let existing: string[] = []
-  if (filesFile.pathExists(receiptsPath())) {
+  if (folders.exists(receiptsPath())) {
     const raw = files.read(receiptsPath()) catch (e: NotFound | Denied) {
       return
     }
@@ -110,7 +110,7 @@ function saveAgentDocument(target: AgentSaveTarget, document: agentContracts.Age
     beforeBody = beforeDoc.body
   } else {
     path = newAgentPath(target.scope, target.cwd, target.slug)
-    if (filesFile.pathExists(path)) {
+    if (folders.exists(path)) {
       fail AgentStoreError { code: "already-exists", message: `Agent file already exists: ${path}`, path }
     }
   }
@@ -158,7 +158,7 @@ function entryJson(entry: AgentTrashEntry): json.Value {
 
 function listTrashSidecars() : TrashSidecar[] uses files, shell {
   const dir = trashDir()
-  if (!filesFile.pathExists(dir)) {
+  if (!folders.exists(dir)) {
     return []
   }
   const names = files.list(dir) catch {
@@ -241,7 +241,7 @@ function restoreAgentFromTrash(id: string, toPath: string, overwrite: bool): Res
     fail AgentStoreError { code: "source-missing", message: `Trash entry '${id}' has no content file (${paths.basename(filesPath.style(), bytesPath)})`, path: bytesPath }
   }
   const dest = toPath != "" ? toPath : found.entry.originalPath
-  if (!overwrite && filesFile.pathExists(dest)) {
+  if (!overwrite && folders.exists(dest)) {
     fail AgentStoreError { code: "already-exists", message: `A file already exists at ${dest} \u{2014} restore elsewhere or overwrite explicitly`, path: dest }
   }
   publish(dest, raw)
@@ -295,7 +295,7 @@ function saveAgentDraft(baseIdentity: agentContracts.AgentFileIdentity | null, n
 
 function listAgentDraftsWithError(): DraftListing uses files, shell {
   const dir = draftsDir()
-  if (!filesFile.pathExists(dir)) {
+  if (!folders.exists(dir)) {
     return { drafts: [], error: "" }
   }
   const names = files.list(dir) catch {
@@ -326,7 +326,7 @@ function listAgentDraftsWithError(): DraftListing uses files, shell {
 }
 
 function discardAgentDraft(path: string): string uses files {
-  if (!filesFile.pathExists(path)) {
+  if (!folders.exists(path)) {
     return ""
   }
   files.remove(path) catch {

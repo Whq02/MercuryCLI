@@ -3,13 +3,6 @@ type ArchiveOutcome = { outcome: "applied" | "refused", detail: string }
 const BUSY: ArchiveOutcome = { outcome: "refused", detail: "This chat is still active. Nothing was archived." }
 const UNAVAILABLE: ArchiveOutcome = { outcome: "refused", detail: "Mercury could not confirm that this chat is idle." }
 
-function there(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
-}
-
 function refusal(rec: concourseRecord.ConcourseWorkerRecordV1): ArchiveOutcome | null uses files, shell {
   if (rec.endedAt != null || rec.crash?.respawning == true || rec.stopRequestedAt != null || park.parkingThisRunner(rec)) {
     return UNAVAILABLE
@@ -23,10 +16,10 @@ function refusal(rec: concourseRecord.ConcourseWorkerRecordV1): ArchiveOutcome |
   }
   const asks = seatProjections.readSessionAsks(rec.sessionId, null)
   const facts = seatProjections.readSessionFacts(rec.sessionId, null)
-  if (asks == null ? there(seatProjections.sessionAsksPath(rec.sessionId, null)) : asks.sessionId != rec.sessionId) {
+  if (asks == null ? folders.exists(seatProjections.sessionAsksPath(rec.sessionId, null)) : asks.sessionId != rec.sessionId) {
     return UNAVAILABLE
   }
-  if (facts == null ? there(seatProjections.sessionFactsPath(rec.sessionId, null)) : facts.sessionId != rec.sessionId) {
+  if (facts == null ? folders.exists(seatProjections.sessionFactsPath(rec.sessionId, null)) : facts.sessionId != rec.sessionId) {
     return UNAVAILABLE
   }
   if (asks != null && (asks.asks.length > 0 || (asks.cloudSeatAsks ?? []).length > 0)) {

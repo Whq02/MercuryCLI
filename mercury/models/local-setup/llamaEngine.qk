@@ -73,15 +73,6 @@ function llamaFlagsOf(help: string): string[] {
   return flags
 }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: files.NotFound | files.Denied) {
-    return false
-  }
-}
-
 door function known(key: string): LlamaEngine | null {
   return read.get(key)
 }
@@ -134,7 +125,7 @@ function readLlamaEngine(path: string, where: LlamaWhere, retry: string): LlamaE
 
 function nameLlamaServer(path: string): LlamaEngine uses files, shell, clock, random fails LlamaEngineFailed {
   const file = path.trim()
-  if (file == "" || !exists(file)) {
+  if (file == "" || !folders.exists(file)) {
     fail LlamaEngineFailed { message: `No file at ${file == "" ? "that path" : file}: type the full path of a llama-server, such as /opt/llama.cpp/build/bin/llama-server.` }
   }
   const engine = readLlamaEngine(file, "named", "name it again")
@@ -159,19 +150,19 @@ function llamaServerPaths(): LlamaPath[] uses files, shell, clock, random, scree
     }
   }
   const remembered = namedLlamaServer()
-  if (remembered != null && exists(remembered)) {
+  if (remembered != null && folders.exists(remembered)) {
     add(remembered, "named")
   }
   for (const bin of localEngineLlama.llamaRuntimeBins()) {
     const built = paths.join(filesPath.style(), bin, programs.executableName("llama-server", files.system()))
-    if (exists(built)) {
+    if (folders.exists(built)) {
       add(built, "mercury")
     }
   }
   add(setupIo.whichOnPath("llama-server"), "path")
   if (files.system() == "macos") {
     for (const path of ["/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server"]) {
-      if (exists(path)) {
+      if (folders.exists(path)) {
         add(path, "homebrew")
       }
     }

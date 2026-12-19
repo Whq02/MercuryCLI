@@ -117,7 +117,7 @@ function planeTakeRefusal(): string | null uses files, shell {
 function rebind() uses files, shell, network, clock, random, screen fails controlSocket.ControlFolder {
   const own = boundAt()
   const plane = controlSocket.controlSockPath()
-  if (own != plane && filesFile.pathExists(own) && controlSocket.ownsControlPlaneSync()) {
+  if (own != plane && folders.exists(own) && controlSocket.ownsControlPlaneSync()) {
     try {
       publishSocket(own)
     } catch (e: files.NotFound | files.Denied) {

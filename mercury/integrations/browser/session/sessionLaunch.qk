@@ -401,7 +401,7 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
       if (profileOrigin != null) {
         profileDir = browserProfileDirForOrigin(w, profileOrigin)
       }
-      const madeProfile = profileDir == null || !browserResolver.exists(profileDir)
+      const madeProfile = profileDir == null || !folders.exists(profileDir)
       if (profileDir != null) {
         for (let i = 0; i < w.holds.length; i += 1) {
           if (!w.holds[i].gone && w.holds[i].profileDir == profileDir) {

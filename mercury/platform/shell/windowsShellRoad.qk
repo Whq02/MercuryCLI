@@ -168,7 +168,7 @@ function gitProgramsDir(bashPath: string): string {
 
 function describeBashCandidate(path: string): BashCandidate uses files {
   const dir = gitProgramsDir(path)
-  return { path, runtimeBeside: filesFile.pathExists(paths.join("windows", dir, POSIX_RUNTIME_FILE)), programsMissing: BASH_COMPANION_PROGRAMS.filter(name => !filesFile.pathExists(paths.join("windows", dir, `${name}.exe`))) }
+  return { path, runtimeBeside: folders.exists(paths.join("windows", dir, POSIX_RUNTIME_FILE)), programsMissing: BASH_COMPANION_PROGRAMS.filter(name => !folders.exists(paths.join("windows", dir, `${name}.exe`))) }
 }
 
 function windowsBashCandidates(): BashCandidates uses files, shell {

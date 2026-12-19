@@ -237,7 +237,7 @@ function runSetup(platform: string, executablePath: string) uses files, shell {
     return
   }
   const dir = executablePath.slice(0, executablePath.lastIndexOf("\\"))
-  if (!browserResolver.exists(`${dir}\\setup.exe`)) {
+  if (!folders.exists(`${dir}\\setup.exe`)) {
     return
   }
   shell.run(`${owners.shellQuoted(`${dir}\\setup.exe`)} --configure-browser-in-directory=${owners.shellQuoted(dir)}`)
@@ -250,14 +250,14 @@ function install(platform: string, buildId: string, cacheDir: string, buildDir: 
   const archivePath = `${browserRoot}${sep}${buildId}-${url.slice(url.lastIndexOf("/") + 1)}`
   folders.make(browserRoot) catch {}
   try {
-    if (browserResolver.exists(buildDir)) {
-      if (!browserResolver.exists(executablePath)) {
+    if (folders.exists(buildDir)) {
+      if (!folders.exists(executablePath)) {
         fail failures.Failed { message: prompts.browserIncompleteInstallation(buildDir, executablePath) }
       }
       runSetup(platform, executablePath)
       return
     }
-    if (!browserResolver.exists(archivePath)) {
+    if (!folders.exists(archivePath)) {
       download(url, archivePath)
     }
     unpackArchive(archivePath, buildDir)
@@ -276,7 +276,7 @@ function installManagedBrowser(buildId: string): InstallResult uses files, shell
   const buildDir = `${cacheDir}${sep}chrome${sep}${platform}-${buildId}`
   const executablePath = `${buildDir}${sep}${relativeExecutablePath(platform, buildId)}`
   removeIfEmptyDir(buildDir)
-  if (browserResolver.exists(buildDir) && !browserResolver.exists(executablePath)) {
+  if (folders.exists(buildDir) && !folders.exists(executablePath)) {
     fail failures.Failed { message: prompts.browserIncompleteBuild(buildId, buildDir) }
   }
   try {

@@ -159,13 +159,6 @@ function wordAt(argv: string[], at: int): string | null {
   return at >= 0 && at < argv.length ? argv[at] : null
 }
 
-function exists(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
-}
-
 function isFolder(path: string): bool uses files {
   const entry = files.stat(path) catch {
     return false
@@ -465,7 +458,7 @@ function archiveMembers(layer: reading.Layer, here: string): string[] | null use
     }
     const placed = words.letters.includes("j") ? members.map(member => paths.basename("posix", member)) : members
     const into = resolve(here, words.folder ?? ".")
-    return words.letters.includes("n") ? placed.filter(member => !exists(resolve(into, member))) : placed
+    return words.letters.includes("n") ? placed.filter(member => !folders.exists(resolve(into, member))) : placed
   }
   const words = tarWords(argv)
   const archive = words.archive
@@ -1140,7 +1133,7 @@ function pulledFrom(workTree: string, known: string[], probe: string): string | 
   if (source == ".") {
     return branch ?? "HEAD"
   }
-  if (!regex.test(LOCAL_SOURCE, source) || !exists(resolve(workTree, source))) {
+  if (!regex.test(LOCAL_SOURCE, source) || !folders.exists(resolve(workTree, source))) {
     return branch == null ? "@{upstream}" : `${source}/${branch}`
   }
   return gitLines(workTree, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", resolve(workTree, source), `+${branch ?? "HEAD"}:${probe}`]) == null ? null : probe
@@ -1291,7 +1284,7 @@ function gitWorkTreeWrites(call: GitCall): string[] uses files, shell, random {
     if (given.length > 1 && namesTree(workTree, given[0])) {
       return changedUnder(workTree, [given[0]], given.slice(1))
     }
-    const named = given.filter(spec => exists(resolve(workTree, spec)))
+    const named = given.filter(spec => folders.exists(resolve(workTree, spec)))
     const fromIndex = named.length == 0 ? NONE : changedUnder(workTree, [], named)
     if (named.length > 0 && !(given.length == 1 && namesTree(workTree, given[0]))) {
       return fromIndex
@@ -1419,7 +1412,7 @@ function gitWorkTreeWrites(call: GitCall): string[] uses files, shell, random {
     }
     const every = has(["--all"]) || flags.some(flag => regex.test(ALL_LETTER, flag))
     const differing = every || given.length > 0 ? changedUnder(workTree, [], every ? WHOLE_REPOSITORY : given) : []
-    return has(["--force"]) || flags.some(flag => regex.test(FORCE_LETTER, flag)) ? differing : differing.filter(file => !exists(file))
+    return has(["--force"]) || flags.some(flag => regex.test(FORCE_LETTER, flag)) ? differing : differing.filter(file => !folders.exists(file))
   }
   if (subcommand == "read-tree") {
     return has(["-u"]) ? changedUnder(workTree, [known.length == 0 ? "HEAD" : known[known.length - 1]], WHOLE_REPOSITORY) : []
@@ -1552,7 +1545,7 @@ function pathsNamedBy(layer: reading.Layer, here: string, acting: leaseHolders.A
       continue
     }
     for (const candidate of shellOperandPaths(value, here)) {
-      if (exists(candidate) || (regex.test(SEPARATOR, value) && exists(paths.dirname(style, candidate)))) {
+      if (folders.exists(candidate) || (regex.test(SEPARATOR, value) && folders.exists(paths.dirname(style, candidate)))) {
         named.push(candidate)
       }
     }
@@ -1624,7 +1617,7 @@ function feederPaths(read: reading.CommandReading, feeders: int[], here: string)
     for (const layer of layers.layersOf(read.read.commands[feeder].argv, null)) {
       for (const word of layer.argv.slice(1)) {
         if (!word.startsWith("-") && layers.wordKnown(word)) {
-          out = out.concat(shellOperandPaths(word, here).filter(found => exists(found)))
+          out = out.concat(shellOperandPaths(word, here).filter(found => folders.exists(found)))
         }
       }
     }

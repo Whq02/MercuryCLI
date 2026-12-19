@@ -44,18 +44,11 @@ function style(): paths.Style uses files {
   return filesPath.style()
 }
 
-function exists(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
-}
-
 function findCppProjectRoot(from: string): CppRoot uses files, shell {
   const start = filesPath.expandPath(from, filesCwd.getCwd(""))
   let dir = start
   for (let depth = 0; depth < ROOT_WALK_LIMIT; depth += 1) {
-    const markers = CPP_PROJECT_MARKERS.filter(m => exists(paths.join(style(), dir, m)))
+    const markers = CPP_PROJECT_MARKERS.filter(m => folders.exists(paths.join(style(), dir, m)))
     if (markers.length > 0) {
       return { root: dir, markers }
     }
@@ -141,7 +134,7 @@ function parseCMakePresets(root: string): Presets uses files {
   let presetsError: string | null = null
   for (const name of ["CMakePresets.json", "CMakeUserPresets.json"]) {
     const file = paths.join(style(), root, name)
-    if (!exists(file)) {
+    if (!folders.exists(file)) {
       continue
     }
     presetsFile ??= file
@@ -165,9 +158,9 @@ function parseCMakePresets(root: string): Presets uses files {
 }
 
 function buildDirInfo(dir: string): CppBuildDirInfo uses files {
-  const ninja = exists(paths.join(style(), dir, "build.ninja"))
-  const make = exists(paths.join(style(), dir, "Makefile"))
-  return { path: dir, configured: exists(paths.join(style(), dir, "CMakeCache.txt")), compileDb: exists(paths.join(style(), dir, "compile_commands.json")), generator: ninja ? "ninja" : make ? "make" : null }
+  const ninja = folders.exists(paths.join(style(), dir, "build.ninja"))
+  const make = folders.exists(paths.join(style(), dir, "Makefile"))
+  return { path: dir, configured: folders.exists(paths.join(style(), dir, "CMakeCache.txt")), compileDb: folders.exists(paths.join(style(), dir, "compile_commands.json")), generator: ninja ? "ninja" : make ? "make" : null }
 }
 
 function findCppBuildDirs(root: string, presets: CppCmakePreset[]): CppBuildDirInfo[] uses files, shell {
@@ -194,7 +187,7 @@ function findCppBuildDirs(root: string, presets: CppCmakePreset[]): CppBuildDirI
   }
   for (const p of presets) {
     const binary = p.binaryDir ?? ""
-    if (binary != "" && !binary.includes("${") && exists(binary)) {
+    if (binary != "" && !binary.includes("${") && folders.exists(binary)) {
       push(binary)
     }
   }
@@ -206,7 +199,7 @@ function profileKey(root: string, from: string): string uses files, shell {
 }
 
 function evidenceOf(path: string, name: string): Evidence uses files {
-  return exists(path) ? { configured: true, evidence: name } : { configured: false }
+  return folders.exists(path) ? { configured: true, evidence: name } : { configured: false }
 }
 
 function buildCppProjectProfile(from: string): CppProjectProfile uses files, shell, clock {
@@ -220,7 +213,7 @@ function buildCppProjectProfile(from: string): CppProjectProfile uses files, she
   const compileDb = cppCompileDbVerdict(from)
   const walk = clangdLane.probeCompileDb(from)
   const listsHere = paths.join(style(), root, "CMakeLists.txt")
-  const lists = exists(listsHere) ? listsHere : walk.cmakeLists
+  const lists = folders.exists(listsHere) ? listsHere : walk.cmakeLists
   const presetInfo = parseCMakePresets(root)
   const buildDirs = findCppBuildDirs(root, presetInfo.presets)
   const profile: CppProjectProfile = {
@@ -232,7 +225,7 @@ function buildCppProjectProfile(from: string): CppProjectProfile uses files, she
     clangFormat: evidenceOf(paths.join(style(), root, ".clang-format"), ".clang-format"),
     cmake: { lists, presetsFile: presetInfo.presetsFile, presets: presetInfo.presets, buildPresets: presetInfo.buildPresets, presetsError: presetInfo.presetsError },
     buildDirs,
-    buildSystem: { ninja: buildDirs.some(d => d.generator == "ninja"), make: buildDirs.some(d => d.generator == "make") || exists(paths.join(style(), root, "Makefile")) },
+    buildSystem: { ninja: buildDirs.some(d => d.generator == "ninja"), make: buildDirs.some(d => d.generator == "make") || folders.exists(paths.join(style(), root, "Makefile")) },
     collectedAt: clock.now()
   }
   keepProfile(key, clock.now(), profile)

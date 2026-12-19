@@ -671,15 +671,6 @@ function shownPath(file: string, here: string): string uses files {
   return local == null || local == "" || local.startsWith("..") || paths.isAbsolute(style(), local) ? file : local.split("\\").join("/")
 }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: files.NotFound | files.Denied) {
-    return false
-  }
-}
-
 function reproducerRoad(kind: reproducers.SourceKind, anchor: Anchor, framework: string | null, here: string): Road uses files, shell {
   const lane = projectRunners.resolveTestLane(anchor.from, framework ?? "")
   const under = (runner: string) => `tests of ${projectNoun(anchor)} run under ${runner}: ${sourceNoun(kind)} needs ${sourceWanted(kind)} here and on its runs`
@@ -724,7 +715,7 @@ function reproducerRoad(kind: reproducers.SourceKind, anchor: Anchor, framework:
   }
   const manifest = manifestOf(kind)
   const root = projectRunners.findRunnerRoot(anchor.from)
-  if (root == null || !exists(paths.join(style(), root, manifest))) {
+  if (root == null || !folders.exists(paths.join(style(), root, manifest))) {
     return { kind: "refused", words: `no ${manifest} at or above ${shownPath(anchor.from, here)}: the Test tool runs ${manifestRuns(kind)}` }
   }
   if (lane.lane == "runner") {
@@ -736,7 +727,7 @@ function reproducerRoad(kind: reproducers.SourceKind, anchor: Anchor, framework:
 function nearestHolding(from: string, name: string): string | null uses files {
   let dir = from
   while (true) {
-    if (exists(paths.join(style(), dir, name))) {
+    if (folders.exists(paths.join(style(), dir, name))) {
       return dir
     }
     const up = paths.dirname(style(), dir)
@@ -863,7 +854,7 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
     return unwritten(NO_EXAMPLE, use, startedAt)
   }
   const module = filesPath.expandPath(example.module, here)
-  if (!exists(module) || folderAt(module)) {
+  if (!folders.exists(module) || folderAt(module)) {
     return unwritten(`no source file at ${example.module}`, use, startedAt)
   }
   const kind = reproducers.sourceKind(module)
@@ -886,7 +877,7 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
   if (draft.refused != "") {
     return unwritten(draft.refused, use, startedAt)
   }
-  if (exists(draft.file)) {
+  if (folders.exists(draft.file)) {
     return unwritten(`${shownPath(draft.file, here)} exists and reproduce only creates a file: pass path or name for another one`, use, startedAt)
   }
   let proposal: reproducers.Proposal = { content: "", refused: "" }

@@ -138,7 +138,7 @@ function settled(watched: watchRoot.WatchedRoot, root: string, hadForeignWrite: 
 function nearestExistingAncestor(root: string): string uses files {
   const style = gitRoot.style()
   let dir = paths.dirname(style, root)
-  while (dir != paths.dirname(style, dir) && !fsOperations.exists(dir)) {
+  while (dir != paths.dirname(style, dir) && !folders.exists(dir)) {
     dir = paths.dirname(style, dir)
   }
   return dir
@@ -146,7 +146,7 @@ function nearestExistingAncestor(root: string): string uses files {
 
 function awaited(root: string, turn: int): bool uses files, shell, clock, random, screen {
   while (current(turn)) {
-    if (fsOperations.exists(root)) {
+    if (folders.exists(root)) {
       return true
     }
     const nearest = nearestExistingAncestor(root)
@@ -154,7 +154,7 @@ function awaited(root: string, turn: int): bool uses files, shell, clock, random
       clock.sleep(ROOT_PROBE_INTERVAL_MS)
       continue
     }
-    if (!fsOperations.exists(root) && nearestExistingAncestor(root) == nearest) {
+    if (!folders.exists(root) && nearestExistingAncestor(root) == nearest) {
       watchRoot.readWatch(above, ROOT_PROBE_INTERVAL_MS)
     }
     watchRoot.stopWatch(above)
@@ -173,7 +173,7 @@ function holdsDefinitions(root: string): bool uses files, shell, clock, random, 
 function watching(root: string, turn: int, armedLate: bool): int uses files, shell, clock, random, screen {
   let late = armedLate
   while (current(turn)) {
-    if (!fsOperations.exists(root)) {
+    if (!folders.exists(root)) {
       if (!awaited(root, turn)) {
         return 0
       }
@@ -192,7 +192,7 @@ function watching(root: string, turn: int, armedLate: bool): int uses files, she
     }
     while (current(turn)) {
       const read = watchRoot.readWatch(watched, ROOT_PROBE_INTERVAL_MS)
-      if (read.gone || !fsOperations.exists(root)) {
+      if (read.gone || !folders.exists(root)) {
         break
       }
       const outside = foreign(root, read.changes, clock.now())
@@ -215,7 +215,7 @@ function startAgentWatch(cwd: string) uses files, shell, clock, random, screen {
     return
   }
   const roots = agentWatchRoots(cwd)
-  const missing = roots.filter(root => !fsOperations.exists(root))
+  const missing = roots.filter(root => !folders.exists(root))
   debugLog.logForDebugging(`Watching agent definition roots: ${roots.filter(root => !missing.includes(root)).join(", ")}${missing.length > 0 ? ` (probing for: ${missing.join(", ")})` : ""}`, "debug")
   for (const root of roots) {
     armed(root, turn, false)

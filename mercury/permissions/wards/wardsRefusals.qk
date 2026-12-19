@@ -704,7 +704,7 @@ function linkedWorktreeOf(world: RefusalWorld): string | null uses files {
     } catch (e: NotFound | Denied) {
       listed = false
     }
-    if (!listed && fsOperations.exists(folder)) {
+    if (!listed && folders.exists(folder)) {
       return null
     }
     if (gitKind != "") {
@@ -1099,7 +1099,7 @@ function localBinary(name: string, cwd: string | null): bool uses files {
   }
   let folder = cwd
   for (let turn = 0; turn < 64; turn += 1) {
-    if (fsOperations.exists(`${folder}/node_modules/.bin/${bin}`)) {
+    if (folders.exists(`${folder}/node_modules/.bin/${bin}`)) {
       return true
     }
     const cut = folder.lastIndexOf("/")

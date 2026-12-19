@@ -137,7 +137,7 @@ function writeCachedModalDefaultImage(rawToken: string, imageId: string) uses fi
 
 function forgetCachedModalDefaultImage(staleImageId: string | null) uses files, shell {
   const path = defaultImageCachePath()
-  if (staleImageId != null && fsOperations.exists(path)) {
+  if (staleImageId != null && folders.exists(path)) {
     const entry = cachedImage()
     if (entry != null && entry.imageId != staleImageId) {
       return

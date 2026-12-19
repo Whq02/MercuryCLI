@@ -172,7 +172,7 @@ function walkRootChain(conventions: instructionContracts.InstructionConvention[]
   if (composeFallback) {
     out.fallbackComposed = true
     for (const convention of fallback.filter(c => c.nearestOnly)) {
-      const holder = dirs.find(dir => [...adaptersIndex.guides(own, convention, dir), ...adaptersIndex.rules(own, convention, dir)].some(path => fsOperations.exists(path)))
+      const holder = dirs.find(dir => [...adaptersIndex.guides(own, convention, dir), ...adaptersIndex.rules(own, convention, dir)].some(path => folders.exists(path)))
       if (holder != null) {
         out.nearestHolders.set(convention.id, holder)
       }

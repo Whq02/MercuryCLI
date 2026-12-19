@@ -221,7 +221,7 @@ function openInstructionFile(path: string): string uses files, shell, screen, cl
   if (home != null && path.includes(home)) {
     folders.make(home) catch {}
   }
-  if (!fsOperations.exists(path)) {
+  if (!folders.exists(path)) {
     folders.make(paths.dirname(filesPath.style(), path)) catch {}
     files.write(path, "") catch (e) {
       return `Error opening memory file: ${e}`

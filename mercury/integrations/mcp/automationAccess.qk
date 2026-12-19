@@ -478,11 +478,11 @@ function recordOwner(cwd: string, id: string, client: string, mode: string) uses
   const path = ownershipPath(id)
   const folder = ownershipFolder()
   const parent = paths.dirname(gitRoot.style(), folder)
-  if (!fsOperations.exists(parent)) {
+  if (!folders.exists(parent)) {
     files.mkdir(parent)
     files.chmod(parent, 448)
   }
-  if (!fsOperations.exists(folder)) {
+  if (!folders.exists(folder)) {
     files.mkdir(folder)
   }
   files.chmod(folder, 448)

@@ -12,7 +12,7 @@ function resolveWorkspaceTypescript(root: string): string uses files {
   let dir = paths.normalize(system, root)
   for (let i = 0; i < 40; i += 1) {
     const candidate = paths.join(system, dir, "node_modules/typescript/lib/typescript.js")
-    if (filesFile.pathExists(candidate)) {
+    if (folders.exists(candidate)) {
       return candidate
     }
     const parent = paths.dirname(system, dir)

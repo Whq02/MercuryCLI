@@ -27,7 +27,7 @@ function snapshotFor(record: shellRecord.ShellRecord): string | null uses files,
     keepSnapshot(shellSnapshot.createAndSaveSnapshot(record, false))
   }
   const kept = snapshotKept()
-  if (kept != null && !shellSnapshot.pathExists(kept)) {
+  if (kept != null && !folders.exists(kept)) {
     keepSnapshot(null)
     return null
   }

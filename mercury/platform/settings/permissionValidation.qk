@@ -138,15 +138,6 @@ function permissionRuleRoot(settingsPath: string): string uses files, shell {
   return paths.basename(style, folder).toLowerCase() == projectConfig.MERCURY_PROJECT_DIR && folder != home ? paths.dirname(style, folder) : folder
 }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch {
-    return false
-  }
-}
-
 function absolutePathWrittenAsRooted(rule: string, settingsPath: string): string | null uses files, shell {
   const open = rule.indexOf("(")
   if (open <= 0 || !rule.endsWith(")")) {
@@ -165,13 +156,13 @@ function absolutePathWrittenAsRooted(rule: string, settingsPath: string): string
     }
   }
   const root = permissionRuleRoot(settingsPath)
-  if (exists(paths.join(filesPath.style(), root, first))) {
+  if (folders.exists(paths.join(filesPath.style(), root, first))) {
     return null
   }
   const windows = files.system() == "windows"
   const letter = first.length == 1 && ((first.charCodeAt(0) | 32) >= 97 && (first.charCodeAt(0) | 32) <= 122)
   const drive: string | null = windows && letter && parts.length > 2 ? `${first.toUpperCase()}:/${parts.slice(2).join("/")}` : null
-  if (!exists(drive == null ? `/${first}` : `${first}:/${parts[2]}`)) {
+  if (!folders.exists(drive == null ? `/${first}` : `${first}:/${parts[2]}`)) {
     return null
   }
   const absolute = drive ?? inner

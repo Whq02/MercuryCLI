@@ -61,7 +61,7 @@ function planBank(raw: json.Value, folder: string | null): json.Value uses files
   out.set("folder", str(target.folder))
   out.set("path", str(target.path))
   out.set("key", str(target.key))
-  out.set("exists", fsOperations.exists(target.path) || hostBank.readBankRegistry().models.has(target.key))
+  out.set("exists", folders.exists(target.path) || hostBank.readBankRegistry().models.has(target.key))
   const free = hostBank.bankFree(target.folder)
   out.set("free", free == null ? null : free)
   return { kind: "map", map: out }

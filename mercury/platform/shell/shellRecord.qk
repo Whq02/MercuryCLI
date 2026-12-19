@@ -170,20 +170,11 @@ function zshNamedBeforeBash(shells: (string | null)[]): string | null uses files
     if (name == "bash") {
       return null
     }
-    if (shell != null && name == "zsh" && exists(shell)) {
+    if (shell != null && name == "zsh" && folders.exists(shell)) {
       return shell
     }
   }
   return null
-}
-
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
 }
 
 function systemBashCandidates(): string[] uses files, shell {
@@ -209,7 +200,7 @@ function posixSystemRecord(): ShellRecord uses files, shell, clock fails NoShell
   } else {
     passOver(`this install carries no bash of its own: ${pack.note}`)
   }
-  const found = systemBashCandidates().filter(candidate => exists(candidate))
+  const found = systemBashCandidates().filter(candidate => folders.exists(candidate))
   for (const candidate of found) {
     const version = startedBashVersion(candidate)
     if (version != null) {

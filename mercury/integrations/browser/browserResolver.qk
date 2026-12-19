@@ -17,15 +17,6 @@ const FAMILIES: FamilyLocations[] = [
   { family: "brave", label: "Brave", darwin: ["/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"], linuxBinaries: ["brave-browser", "brave"], win32: ["C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"] }
 ]
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: files.NotFound | files.Denied) {
-    return false
-  }
-}
-
 function which(binary: string): string | null uses files, shell {
   if (files.system() == "windows") {
     return null
@@ -53,7 +44,7 @@ function detectInstalledBrowsers(): InstalledBrowser[] uses files, shell {
       }
     } else {
       for (const p of system == "macos" ? fam.darwin : fam.win32) {
-        if (exists(p)) {
+        if (folders.exists(p)) {
           found.push({ family: fam.family, label: fam.label, executablePath: p })
           break
         }
@@ -123,14 +114,14 @@ function findChromeExecutable(entry: string, dir: string): string | null uses fi
     const relative = computedRelativePath(entry.slice(0, dash))
     if (relative != null) {
       const derived = `${dir}${sep}${relative}`
-      if (exists(derived)) {
+      if (folders.exists(derived)) {
         return derived
       }
     }
   }
   for (const relative of chromeForTestingRelativePaths()) {
     const p = `${dir}${sep}${relative}`
-    if (exists(p)) {
+    if (folders.exists(p)) {
       return p
     }
   }
@@ -223,7 +214,7 @@ function removeManagedBrowser(buildId: string): bool uses files, shell {
 function resolveBrowser(): Resolved uses files, shell {
   const pin = flagRegistry.flagEnv("MERCURY_BROWSER_PATH")
   if (pin != null && pin != "") {
-    if (exists(pin)) {
+    if (folders.exists(pin)) {
       return { ok: { state: "ok", source: "operator-pin", family: "chrome", label: prompts.BROWSER_PIN_LABEL, executablePath: pin, buildId: "" }, unavailable: null }
     }
     return { ok: null, unavailable: { note: prompts.browserPinMissing(pin), remedies: [prompts.BROWSER_PIN_REMEDY], pinned: true } }

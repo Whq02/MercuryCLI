@@ -71,7 +71,7 @@ function parseOverridesFile(raw: string, path: string, strict: bool): AgentOverr
 }
 
 function readOverridesFile(path: string, strict: bool): AgentOverridesFile uses files fails AgentOverridesError {
-  if (!filesFile.pathExists(path)) {
+  if (!folders.exists(path)) {
     return empty()
   }
   const raw = files.read(path) catch (e: NotFound | Denied) {

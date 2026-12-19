@@ -79,17 +79,10 @@ function sameDirectory(left: string, right: string): bool {
   return trimmed(left) == trimmed(right)
 }
 
-function exists(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
-}
-
 function standingOf(home: string): Standing uses files {
   const marker = markerOf(home)
   const settled = marker != null && (homeOf(marker.first, marker.id) == home || sameDirectory(homeOf(marker.first, marker.id), home))
-  if (marker != null && settled && exists(marker.first)) {
+  if (marker != null && settled && folders.exists(marker.first)) {
     return { kind: "profile", first: marker.first, id: marker.id, marked: true }
   }
   let listed: Claim | null = null

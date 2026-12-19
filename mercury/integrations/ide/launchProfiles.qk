@@ -224,7 +224,7 @@ function dropped(fields: Map<string, json.Value>, kept: string[]): string[] | nu
 function vscodeProfiles(root: string): VsCodeRead uses files, shell fails ConfigFault {
   const style = filesPath.style()
   const file = paths.join(style, paths.join(style, root, ".vscode"), "launch.json")
-  if (!filesFile.pathExists(file)) {
+  if (!folders.exists(file)) {
     return { profiles: [], skipped: [] }
   }
   const raw = files.read(file) catch {

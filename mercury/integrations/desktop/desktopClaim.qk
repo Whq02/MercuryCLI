@@ -350,7 +350,7 @@ door function pollFileView(): int uses files, shell, clock, random, screen {
 
 function nearestExistingDir(dir: string): string uses files {
   let target = dir
-  while (target != paths.dirname(filesPath.style(), target) && !fsOperations.exists(target)) {
+  while (target != paths.dirname(filesPath.style(), target) && !folders.exists(target)) {
     target = paths.dirname(filesPath.style(), target)
   }
   return target

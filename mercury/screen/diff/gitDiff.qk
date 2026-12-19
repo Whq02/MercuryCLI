@@ -28,7 +28,7 @@ function isTransientStateIn(cwd: string): bool uses files, shell {
   }
   const gitDir = raw.startsWith("/") ? raw : `${cwd}/${raw}`
   for (const marker of ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"]) {
-    if (filesFile.pathExists(`${gitDir}/${marker}`)) {
+    if (folders.exists(`${gitDir}/${marker}`)) {
       return true
     }
   }

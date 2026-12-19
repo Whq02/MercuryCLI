@@ -38,15 +38,6 @@ function runningBuildTree(): string | null uses files, shell {
   return tree
 }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function describeArtifactIdentity(version: string, entryPath: string): ArtifactIdentity uses files {
   const entry = realEntryPath(entryPath)
   const base: ArtifactIdentity = { version, distribution: "source-run", buildTree: null, buildTime: null, target: null, entry }
@@ -55,11 +46,11 @@ function describeArtifactIdentity(version: string, entryPath: string): ArtifactI
   }
   const folder = paths.dirname("posix", entry)
   const manifestPath = `${folder}/manifest.json`
-  if (!exists(manifestPath)) {
+  if (!folders.exists(manifestPath)) {
     return base
   }
   let distribution: "packaged-install" | "source-build" | "source-run" = "packaged-install"
-  if (exists(`${folder}/../build.ts`)) {
+  if (folders.exists(`${folder}/../build.ts`)) {
     distribution = "source-build"
   }
   try {

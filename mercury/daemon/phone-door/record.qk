@@ -38,15 +38,6 @@ function doorRecordPath(folder: string): string uses files {
   return joined(folder, RECORD)
 }
 
-function there(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function listed(path: string): files.Entry[] uses files {
   try {
     return files.list(path)
@@ -56,14 +47,14 @@ function listed(path: string): files.Entry[] uses files {
 }
 
 function made(folder: string) uses files {
-  if (!there(folder)) {
+  if (!folders.exists(folder)) {
     madeFolder(folder)
   }
 }
 
 function madeFolder(path: string) uses files {
   const parent = paths.dirname(gitRoot.style(), path)
-  if (parent != path && !there(parent)) {
+  if (parent != path && !folders.exists(parent)) {
     madeFolder(parent)
   }
   try {
@@ -289,7 +280,7 @@ function matchesSource(folder: string, candidate: string, from: string): bool us
 
 function recoverApp(folder: string, from: string | null): bool uses files {
   const served = servedAppIn(folder)
-  if (there(served)) {
+  if (folders.exists(served)) {
     return from == null && missingPage(served) == null
   }
   for (const candidate of [`${served}.leaving`, `${served}.taking`]) {
@@ -458,12 +449,12 @@ function takeApp(folder: string, from: string): AppTake uses files fails Unfit {
     if (lost != null) {
       fail Unfit { words: `${lost} disappeared during the copy` }
     }
-    if (there(served)) {
+    if (folders.exists(served)) {
       moveCopy(served, leaving)
     }
     moveCopy(taking, served)
   } catch (e: Unfit) {
-    if (!there(served) && there(leaving)) {
+    if (!folders.exists(served) && folders.exists(leaving)) {
       try {
         moveCopy(leaving, served)
       } catch (again: Unfit) {

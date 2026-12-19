@@ -89,19 +89,10 @@ function bashPackTreeDigest(dir: string): TreeDigest uses files {
   return { fileCount: lines.length, treeDigest: hash.sha256Hex(lines.join("\n")) }
 }
 
-function exists(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch {
-    return false
-  }
-}
-
 function checkBashPackDir(dir: string, digest: bool, tree: bool, platform: string): BashPackCheck uses files {
   const manifest = readBashPackManifest(dir)
   if (manifest == null) {
-    return { state: "absent", binaryPath: "", manifest: null, note: exists(dir) ? `${dir} carries no readable ${BASH_PACK_MANIFEST_FILE}` : `${dir} is absent` }
+    return { state: "absent", binaryPath: "", manifest: null, note: folders.exists(dir) ? `${dir} carries no readable ${BASH_PACK_MANIFEST_FILE}` : `${dir} is absent` }
   }
   if (manifest.platform != platform) {
     return { state: "mismatch", binaryPath: "", manifest, note: `the pack at ${dir} was built for ${manifest.platform}, this host is ${platform}` }
@@ -110,7 +101,7 @@ function checkBashPackDir(dir: string, digest: bool, tree: bool, platform: strin
     return { state: "mismatch", binaryPath: "", manifest, note: `the pack at ${dir} is ${manifest.source}, which is not how the ${platform} pack is made` }
   }
   const binaryPath = `${dir}/${manifest.binary}`
-  if (!exists(binaryPath)) {
+  if (!folders.exists(binaryPath)) {
     return { state: "mismatch", binaryPath: "", manifest, note: `the manifest at ${dir} names ${manifest.binary} but the file is absent` }
   }
   let required = manifest.licenseFiles.concat([manifest.sourceNote])
@@ -119,7 +110,7 @@ function checkBashPackDir(dir: string, digest: bool, tree: bool, platform: strin
     required.push(runtime)
   }
   for (const file of required) {
-    if (!exists(`${dir}/${file}`)) {
+    if (!folders.exists(`${dir}/${file}`)) {
       return { state: "mismatch", binaryPath: "", manifest, note: `the pack at ${dir} lacks ${file}` }
     }
   }

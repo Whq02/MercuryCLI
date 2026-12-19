@@ -18,7 +18,7 @@ function storeCopy(cwd: string, folder: string, path: string, text: string, mut 
   const style = filesPath.style()
   const copy = paths.join(style, folder, name)
   folders.make(paths.dirname(style, copy)) catch {}
-  if (filesFile.pathExists(copy)) {
+  if (folders.exists(copy)) {
     fail PythonRefused { message: `EEXIST: file already exists, open '${copy}'` }
   }
   files.write(copy, text)

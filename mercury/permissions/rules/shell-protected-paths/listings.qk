@@ -89,7 +89,7 @@ function underFolder(folder: string | null, root: string): string {
 }
 
 function existsAt(word: string, cwd: string): bool uses files, shell {
-  return fsOperations.exists(filesPath.expandPath(shellWordPaths.spelling(word), cwd))
+  return folders.exists(filesPath.expandPath(shellWordPaths.spelling(word), cwd))
 }
 
 function gitGrepRoots(layer: reading.Layer, cwd: string): string[] | null uses files, shell {

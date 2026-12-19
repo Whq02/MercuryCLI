@@ -99,7 +99,7 @@ function copiedAside(path: string, asideAt: (stamp: int) => string): string uses
 
 function renamedAside(path: string, asideAt: (stamp: int) => string): string uses files, clock {
   let stamp = clock.now()
-  while (fsOperations.exists(asideAt(stamp))) {
+  while (folders.exists(asideAt(stamp))) {
     stamp += 1
   }
   const aside = asideAt(stamp)

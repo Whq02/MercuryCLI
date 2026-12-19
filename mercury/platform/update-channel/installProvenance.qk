@@ -79,15 +79,6 @@ function realpathSafe(path: string): string uses files {
   }
 }
 
-function present(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function readPointer(path: string): Pointer uses files {
   try {
     const raw = files.read(path).trim()
@@ -117,11 +108,11 @@ function gatherInstallProbeFacts(): InstallProbeFacts uses files, shell {
   }
   const pointer = readPointer(paths.join(s, versionsDir, "current.txt"))
   const target = pointer.value
-  const pointerTargetExists = pointer.state == "ok" && target != null && present(paths.join(s, versionsDir, target))
+  const pointerTargetExists = pointer.state == "ok" && target != null && folders.exists(paths.join(s, versionsDir, target))
   let devCheckoutRoot: string | null = null
   if (entryDir != "" && paths.basename(s, entryDir) == "bin" && paths.basename(s, paths.dirname(s, entryDir)) == ".mercury") {
     const root = paths.dirname(s, paths.dirname(s, entryDir))
-    if (present(paths.join(s, root, "build")) && present(paths.join(s, root, "mercury")) && present(paths.join(s, root, ".git"))) {
+    if (folders.exists(paths.join(s, root, "build")) && folders.exists(paths.join(s, root, "mercury")) && folders.exists(paths.join(s, root, ".git"))) {
       devCheckoutRoot = root
     }
   }
@@ -129,7 +120,7 @@ function gatherInstallProbeFacts(): InstallProbeFacts uses files, shell {
   if (entryVersionDir == null && pointer.state == "ok" && target != null && pointerTargetExists) {
     managedCoResident = { root: versionsDir, current: target }
   }
-  return { invokedPath, entryVersionDir, entryVersion, currentPointer: pointer, pointerTargetExists, entryManifestPresent: entryDir != "" && present(paths.join(s, entryDir, "manifest.json")), devCheckoutRoot, managedCoResident, version: product.MERCURY_VERSION }
+  return { invokedPath, entryVersionDir, entryVersion, currentPointer: pointer, pointerTargetExists, entryManifestPresent: entryDir != "" && folders.exists(paths.join(s, entryDir, "manifest.json")), devCheckoutRoot, managedCoResident, version: product.MERCURY_VERSION }
 }
 
 function resolveInstallProvenance(): InstallProvenanceV1 uses files, shell {

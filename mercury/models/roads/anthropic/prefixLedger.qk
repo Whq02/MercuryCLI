@@ -409,7 +409,7 @@ function writeSessionRecord(take: PendingRecordWrite) uses files, shell, clock, 
   const body: PersistedPrefixLedger = {
     version: 1,
     owner: take.owner,
-    transcript: transcript != null && present(transcript) ? transcript : null,
+    transcript: transcript != null && folders.exists(transcript) ? transcript : null,
     build: product.MERCURY_VERSION,
     buildTree: artifactIdentity.runningBuildTree(),
     record,
@@ -423,13 +423,6 @@ function writeSessionRecord(take: PendingRecordWrite) uses files, shell, clock, 
     }
   }
   files.chmod(path, 0o600) catch { }
-}
-
-function present(path: string): bool uses files {
-  files.stat(path) catch {
-    return false
-  }
-  return true
 }
 
 function requestsBehind(recorded: (string | null)[], sent: (string | null)[]): int {

@@ -135,15 +135,6 @@ function walk(dir: string, depth: int, mut state: ScanState, inTestTree: bool) u
   }
 }
 
-function present(path: string): bool uses files {
-  try {
-    files.stat(path)
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
 function readmeHeadline(root: string): string | null uses files {
   for (const f of ["README.md", "README.rst", "README.txt", "README"]) {
     try {
@@ -234,7 +225,7 @@ function scanRepoSurface(root: string): RepoSurfaceFacts | null uses files, shel
       }
     }
   }
-  const markers = MARKERS.filter(marker => present(join(root, marker[0])))
+  const markers = MARKERS.filter(marker => folders.exists(join(root, marker[0])))
   let markerLabels: string[] = []
   for (const marker of markers) {
     if (!markerLabels.includes(marker[1])) {
@@ -248,7 +239,7 @@ function scanRepoSurface(root: string): RepoSurfaceFacts | null uses files, shel
     topLangs: langs.sorted((a, b) => b.count - a.count).slice(0, 5),
     markerLabels,
     markerFiles: markers.map(marker => marker[0]),
-    docs: DOC_FILES.filter(f => present(join(root, f))),
+    docs: DOC_FILES.filter(f => folders.exists(join(root, f))),
     ci: listed(join(join(root, ".github"), "workflows")).filter(entry => regex.test(WORKFLOW_FILE, entry.name)).length,
     testFiles: state.testFiles,
     testDirs: state.testDirs.sorted(),

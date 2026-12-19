@@ -81,7 +81,7 @@ function installTransaction(roots: installLayout.LayoutRoots, progress: updateSe
     const copy = paths.join(filesPath.style(), roots.versionsDir, `.install-${shell.self()}`)
     try {
       folders.make(roots.versionsDir) catch {}
-      if (filesFile.pathExists(copy)) {
+      if (folders.exists(copy)) {
         files.remove(copy)
       }
       files.copy(program, copy)
