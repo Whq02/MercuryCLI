@@ -130,6 +130,21 @@ function through(mut a: schema.Code, slot: int, missing: int, test: int) {
 function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut specs: string[]) {
   if (f.name.startsWith("rt_vector.") && vector.arity(f.name) > 0) {
     assembly.enter(a, f.name, 0)
+    if (f.name == "rt_vector.gemm") {
+      if (target.system == "windows") {
+        for (const step of [
+          0x10000a8ec8148, 0x10f2434110f00, 0x10f4410247c11, 0x10f4420244411, 0x10f4430244c11, 0x10f4440245411, 0x10f4450245c11, 0x10f4460246411,
+          0x10f4470246c11, 0x100008024b411, 0x124bc110f4400, 0x131ff00000090, 0x11071ff0871ff, 0x12071ff1871ff, 0x13071ff2871ff, 0x14071ff3871ff,
+          0x15071ff4871ff, 0x10047e85871ff, 0x12434100f0000, 0x14410247c100f, 0x144202444100f, 0x14430244c100f, 0x144402454100f, 0x14450245c100f,
+          0x144602464100f, 0x14470246c100f, 0x1008024b4100f, 0x1bc100f440000, 0x1480000009024, 0x1000000a8c481, 0x1c3
+        ]) { out(a, step) }
+      } else {
+        for (const step of [
+          0x137ff08ec8348, 0x11077ff0877ff, 0x12077ff1877ff, 0x13077ff2877ff, 0x14077ff3877ff, 0x15077ff4877ff, 0x10005e85877ff, 0x108c483480000,
+          0x1c3
+        ]) { out(a, step) }
+      }
+    }
     vector.intel(a, f.name)
     return
   }

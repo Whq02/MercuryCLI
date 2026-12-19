@@ -260,6 +260,56 @@ function unmap(h: int, address: int, size: int): int {
   return address == 0 || size <= 0 ? 0 : rt_os.unmap(h, address, size)
 }
 
+const MATRIX_WORDS = 112
+
+function matrix(h: int, a: int, b: int, out: int, rows: int, cols: int, depth: int, left: int, right: int, stride: int, transposed: int, scale: int, entry: int): int {
+  if (rows <= 0 || cols <= 0 || depth < 0) { return 0 }
+  const group = rt_heap.alloc(h, 24)
+  const tiles = (rows + 3) / 4
+  const work = rows * cols * depth / 1048576
+  const cores = tiles > 1 && work > 1 ? rt_os.matrixCores(h, group) : 1
+  const many = work < tiles ? work : tiles
+  const count = cores <= 1 || many <= 1 ? 1 : cores < many ? cores : many
+  const records = rt_heap.alloc(h, count * MATRIX_WORDS)
+  let base = 0
+  for (let i = 0; i < count; i += 1) {
+    const data = records + i * MATRIX_WORDS
+    const end = i + 1 == count ? rows : (i + 1) * tiles / count * 4
+    store(data, 0)
+    store(data + 8, a + base * left * 4)
+    store(data + 16, b)
+    store(data + 24, out + base * stride * 4)
+    store(data + 32, end - base)
+    store(data + 40, cols)
+    store(data + 48, depth)
+    store(data + 56, left)
+    store(data + 64, right)
+    store(data + 72, stride)
+    store(data + 80, transposed)
+    store(data + 88, scale)
+    const worker = i + 1 == count ? 0 : rt_os.matrixStart(h, group, entry, data)
+    store(data + 96, worker)
+    if (worker == 0) { direct(h, entry, data, 0, 0) }
+    base = end
+  }
+  for (let i = 0; i + 1 < count; i += 1) {
+    const worker = load(records + i * MATRIX_WORDS + 96)
+    if (worker != 0) { rt_os.matrixJoin(h, group, worker) }
+  }
+  rt_heap.free(h, records)
+  return rt_heap.freed(h, group, 0)
+}
+
+function direct4(h: int, fn: int, a: int, b: int, c: int, d: int): int {
+  const block = rt_heap.alloc(h, STACK)
+  store(block, a)
+  store(block + 8, b)
+  store(block + 16, c)
+  store(block + 24, d)
+  call(fn, block)
+  return rt_heap.freed(h, block, load(block + 152))
+}
+
 function memory(h: int, size: int): int {
   return size < 0 ? 0 : rt_os.borrow(h, size)
 }

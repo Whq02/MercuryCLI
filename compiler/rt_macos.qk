@@ -1368,6 +1368,26 @@ function unmap(h: int, address: int, size: int): int {
   return unreserve(address, size)
 }
 
+function matrixCores(h: int, group: int): int {
+  const scope = -2
+  const start = symbol(h, scope, literal("pthread_create") + layout.TEXT)
+  const join = symbol(h, scope, literal("pthread_join") + layout.TEXT)
+  if (start == 0 || join == 0) { return 1 }
+  store(group, start)
+  store(group + 8, join)
+  const query = symbol(h, scope, literal("sysconf") + layout.TEXT)
+  return query == 0 ? 1 : rt_native.direct(h, query, 58, 0, 0)
+}
+
+function matrixStart(h: int, group: int, entry: int, data: int): int {
+  const status = rt_native.direct4(h, load(group), group + 16, 0, entry, data)
+  return (status & 0xffffffff) == 0 ? load(group + 16) : 0
+}
+
+function matrixJoin(h: int, group: int, thread: int): int {
+  return rt_native.direct(h, load(group + 8), thread, 0, 0)
+}
+
 function borrow(h: int, size: int): int {
   const make = symbol(h, -2, literal("calloc") + layout.TEXT)
   return make == 0 ? 0 : rt_native.direct(h, make, 1, size, 0)

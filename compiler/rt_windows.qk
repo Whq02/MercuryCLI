@@ -1707,6 +1707,22 @@ function unmap(h: int, address: int, size: int): int {
   return syscall(UNMAP_VIEW, address, 0, 0, 0, 0, 0) == 0 ? -1 : 0
 }
 
+const PROCESSORS = 173
+const CREATE_THREAD = 174
+
+function matrixCores(h: int, group: int): int {
+  return syscall(PROCESSORS, 0xffff, 0, 0, 0, 0, 0) & 0xffffffff
+}
+
+function matrixStart(h: int, group: int, entry: int, data: int): int {
+  return syscall(CREATE_THREAD, 0, 0, entry, data, 0, 0)
+}
+
+function matrixJoin(h: int, group: int, thread: int): int {
+  syscall(WAIT, thread, 0xffffffff, 0, 0, 0, 0)
+  return close(thread)
+}
+
 function borrow(h: int, size: int): int {
   const kernel = library(h, literal("kernel32.dll") + layout.TEXT)
   const make = kernel == 0 ? 0 : symbol(h, kernel, literal("LocalAlloc") + layout.TEXT)
