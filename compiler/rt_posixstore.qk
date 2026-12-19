@@ -243,14 +243,14 @@ function check(h: int, linux: int, fd: int, kind: int): int {
   const area = rt_heap.alloc(h, 264)
   store(area + 144, 44)
   if (call(linux, 343, 0x123014c, fd, linux == 0 ? area : area + 256, linux == 0 ? area + 152 : 0x1000, linux == 0 ? area + 144 : 0x20b, area) < 0) {
-    return -2
+    return rt_heap.freed(h, area, -2)
   }
   const mode = load(area + (linux == 0 ? 4 : 28)) & 0xffff
   const owner = load(area + (linux == 0 ? 16 : 20)) & 0xffffffff
   if ((mode & 0xf000) != kind || ((mode & 63) != 0 || owner != call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0) || (linux == 0 && load(area + 144) > 44)) && !ownerless(h, linux, fd)) {
-    return -1
+    return rt_heap.freed(h, area, -1)
   }
-  return load(area + (linux == 0 ? 96 : 40))
+  return rt_heap.freed(h, area, load(area + (linux == 0 ? 96 : 40)))
 }
 
 function ownerless(h: int, linux: int, fd: int): bool {
@@ -387,6 +387,41 @@ function stale(entry: int): bool {
     }
   }
   return true
+}
+
+function nameSlot(h: int, path: int): int {
+  const size = rt_bytes.strlen(path)
+  let start = size
+  while (start > 0 && load8(path + start - 1) != 47) { start -= 1 }
+  const folder = start == 0 ? literal(".") : rt_text.from(h, path, start)
+  const canonical = rt_os.realpath(h, folder + layout.TEXT)
+  if (start != 0) { rt_heap.free(h, folder) }
+  if (canonical < 0) { return canonical }
+  const parent = foldName(0xcbf29ce484222325, canonical + layout.TEXT, load(canonical + layout.LENGTH))
+  rt_heap.free(h, canonical)
+  return foldName(parent * 1099511628211, path + start, size - start) & 0x3fffffffffffffff
+}
+
+function foldName(seed: int, bytes: int, length: int): int {
+  let value = seed
+  for (let i = 0; i < length; i += 1) {
+    value = (value ^ load8(bytes + i)) * 1099511628211
+  }
+  return value
+}
+
+function lockIndex(h: int, linux: int): int {
+  const uid = rt_num.text(h, call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0))
+  const path = rt_text.join(h, literal("/tmp/.quicksilver-locks-"), uid)
+  rt_heap.free(h, uid)
+  const opened = call(linux, 463, 0x380101, linux == 0 ? -2 : -100, path + layout.TEXT, linux == 0 ? 0x1000306 : 0xa0842, 384, 0)
+  rt_heap.free(h, path)
+  if (opened < 0) { return opened }
+  if (check(h, linux, opened, 0x8000) < 0) {
+    rt_os.close(opened)
+    return -13
+  }
+  return opened
 }
 
 function lock(linux: int, fd: int, how: int): int {

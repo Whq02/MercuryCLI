@@ -1692,15 +1692,11 @@ function netReach(h: int, path: int, limit: int): int {
 
 function lock(h: int, path: int): int {
   const fd = lift(linux(retry(5, path, 0x1000202, 0x1a4)))
-  if (fd < 0) {
-    return fd
-  }
-  const held = syscall(131, fd, 6, 0, 0, 0, 0)
-  if (held == 0) {
-    return fd
-  }
+  if (fd < 0) { return fd }
   close(fd)
-  return held == -35 ? -11 : linux(held)
+  const slot = rt_posixstore.nameSlot(h, path)
+  if (slot < 0) { return slot }
+  return lockSpan(h, rt_posixstore.lockIndex(h, 0), slot, 1, 1)
 }
 
 function unlock(fd: int): int {
@@ -1708,10 +1704,13 @@ function unlock(fd: int): int {
 }
 
 function lockRange(h: int, path: int, at: int, size: int, exclusive: int): int {
-  const fd = lift(linux(retry(5, path, exclusive != 0 ? 0x1000002 : 0x1000000, 0)))
-  if (fd < 0) {
-    return fd
-  }
+  const fd = linux(retry(5, path, exclusive != 0 ? 0x1000002 : 0x1000000, 0))
+  return lockSpan(h, fd, at, size, exclusive)
+}
+
+function lockSpan(h: int, opened: int, at: int, size: int, exclusive: int): int {
+  const fd = lift(opened)
+  if (fd < 0) { return fd }
   const span = rt_heap.alloc(h, 24)
   store(span, at)
   store(span + 8, size)
