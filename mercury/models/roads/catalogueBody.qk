@@ -123,6 +123,12 @@ function catalogueState(fetchedAtMs: int, models: int, lastError: string | null)
   return lastError != null && lastError != "" && !lastError.includes("refused the credential") ? "pins" : "unread"
 }
 
+const NON_CATALOGUE_VIEW = "the models endpoint answered a non-catalogue view (no listed row carries a model id)"
+
+function nonCatalogueView(raw: int, decoded: int): string {
+  return raw > 0 && decoded == 0 ? NON_CATALOGUE_VIEW : ""
+}
+
 function checkCatalogueRows(family: string, listed: bool, raw: int, decoded: int): string {
   if (listed && (raw == 0 || decoded > 0)) {
     return ""

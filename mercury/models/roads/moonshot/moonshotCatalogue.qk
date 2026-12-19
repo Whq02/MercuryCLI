@@ -42,7 +42,7 @@ function moonshotList(signed: compatRoadCatalogue.ListRoad | null): compatRoadCa
     }
   }
   if (data.list.length > 0 && read.length == 0) {
-    return { models: [], tally: 0, error: "the models endpoint answered a non-catalogue view (no listed row carries a model id)", status: got.status }
+    return { models: [], tally: 0, error: catalogueBody.NON_CATALOGUE_VIEW, status: got.status }
   }
   const sorted = read.sorted((a, b) => b.created - a.created)
   const ids = sorted.map(model => model.id)

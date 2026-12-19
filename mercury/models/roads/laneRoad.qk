@@ -13,6 +13,7 @@ type LaneRoad = {
   pinRows?: () => compatRoadCatalogue.Row[],
   pin?: (id: string) => compatRoadCatalogue.Pin | null,
   tally: bool,
+  listUnread?: (raw: int, decoded: int) => string,
   replay?: bool,
   details?: bool,
   replays?: (id: string) => bool,
