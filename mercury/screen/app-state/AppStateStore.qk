@@ -1,3 +1,5 @@
+type Seat = { live: seatLive.SessionLiveV1, status: seatLive.SeatStatusV1 }
+
 type AppState = {
   model: string,
   effort: string,
@@ -20,6 +22,7 @@ type AppState = {
   sovereignAvailable: bool,
   busy: bool,
   status: string,
+  seat: Seat | null,
   now: int,
   history: dialog.Turn[],
   fold: foldResult.Fold | null,
@@ -91,6 +94,7 @@ function getDefaultAppState(): AppState {
     sovereignAvailable: false,
     busy: false,
     status: "",
+    seat: null,
     now: 0,
     history: [],
     fold: null,

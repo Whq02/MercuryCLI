@@ -855,7 +855,13 @@ function issuedCall(history: dialog.Turn[], id: string): dialog.Part | null {
   return null
 }
 
-door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], fold: foldResult.Fold | null, tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, facts: seatLive.LiveTurnFactsV1, now: int): bool uses screen, clock, files, shell {
+door function seatSeen(live: seatLive.SessionLiveV1, status: seatLive.SeatStatusV1 | null) {
+  if (app != null) {
+    app.state.seat = status == null ? null : { live, status }
+  }
+}
+
+door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], fold: foldResult.Fold | null, tail: string, seat: seatLive.SessionLiveV1, queued: string[], facts: seatLive.LiveTurnFactsV1, now: int): bool uses screen, clock, files, shell {
   if (app == null) {
     return false
   }
@@ -864,11 +870,12 @@ door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], 
   app.state.fold = fold
   app.state.contextUsedPct = contextUsageLive.getLiveContextUsage(history, app.state.model).usedPct
   app.state.queued = queued
-  if (busy) {
-    let live = app.state.busy ? app.state.live : streamToScreen.start(startedAt)
+  const tools = seat.inProgressToolUseIDs
+  if (seat.inFlight) {
+    let live = app.state.busy ? app.state.live : streamToScreen.start(seat.turnStartedAtMs ?? now)
     live.blocks = tail == "" ? [] : [{ kind: "text", round: live.round, index: -1, id: "", name: "", text: tail }]
     for (const id of tools) {
-      const call = calls.get(id)
+      const call = seat.calls.get(id)
       const issued = call == null ? issuedCall(history, id) : null
       if (call != null) {
         live.blocks.push({ kind: "call", round: live.round, index: live.blocks.length, id, name: call.tool, text: call.input })
