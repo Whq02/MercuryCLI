@@ -626,7 +626,7 @@ src/tools/computer/terminalText.ts -> mercury/tools/computer/terminalApps.qk
 src/tools/computer/captcha.ts -> mercury/tools/computer/captcha.qk
 src/tools/computer/call/schema.ts -> mercury/tools/computer/call/computerSchema.qk (the parse schema's steps are checked step by step against it, as zod's safeParse)
 src/tools/computer/call/words.ts -> mercury/tools/computer/call/computerWords.qk
-src/tools/computer/call/shot.ts -> mercury/tools/computer/call/computerShot.qk (an openai-compat model's image reading is not probed again before the check: compatProbe has no refreshCompatModelImageReading yet)
+src/tools/computer/call/shot.ts -> mercury/tools/computer/call/computerShot.qk
 src/tools/computer/call/plan.ts -> mercury/tools/computer/call/computerPlan.qk
 src/tools/computer/call/act.ts -> mercury/tools/computer/call/computerAct.qk
 src/tools/computer/call/call.ts -> mercury/tools/computer/call/computerCall.qk

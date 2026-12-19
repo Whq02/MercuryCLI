@@ -247,8 +247,9 @@ function imageRefusalText(model: string, route: string | null, error: string): r
   return resultText.format(computerResultWords.IMAGE_REFUSAL, [["where", where], ["error", error], ["model", model]])
 }
 
-function routeRefusal(model: string, route: string | null): resultText.Pair | null uses files, shell, secrets {
+function routeRefusal(model: string, route: string | null): resultText.Pair | null uses files, shell, network, clock, random, screen, secrets {
   if (route == "openai-compat") {
+    compatProbe.refreshCompatModelImageReading(model)
     const reading = compatProbe.compatModelImageReading(model)
     if (reading != null && reading.supported) {
       return null
