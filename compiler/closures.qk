@@ -402,10 +402,22 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     if (i == 0) {
       ilist.func(p, ARROW + String(id))
     } else {
-      ilist.load(p, ast.home(t, held[i - 1]))
       const decl = held[i - 1]
-      if (!shared(t, decl) || t.cells.get(decl) == id) {
-        if (shared(t, decl) || t.nodes[decl].tag == tag.MUT_PARAM) {
+      const home = ast.home(t, decl)
+      if (t.cells.get(decl) == id) {
+        ilist.dup(p)
+        ilist.load(p, home)
+        ilist.read(p)
+        ilist.put(p)
+        ilist.load(p, home)
+        ilist.number(p, 0)
+        ilist.put(p)
+        ilist.save(p, home)
+        continue
+      }
+      ilist.load(p, home)
+      if (!shared(t, decl)) {
+        if (t.nodes[decl].tag == tag.MUT_PARAM) {
           ilist.read(p)
         }
         holds.lent(p, t.nodes[decl].ty)
