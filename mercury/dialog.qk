@@ -30,6 +30,7 @@ type Part =
     row?: string,
     roadNote?: bool,
     system?: bool,
+    virtual?: bool,
   }
   | { kind: "thinking", id: string, binding: string, text: string }
   | { kind: "call", id: string, name: string, text: string }

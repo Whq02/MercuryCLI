@@ -19,6 +19,8 @@ type Live = {
   interrupted: bool,
   cutWords: string | null,
   heldModel: string,
+  heldWords: string,
+  heldReplaced: string,
   heldEffort: string,
   title: string,
   settling: bool,
@@ -49,6 +51,8 @@ let live: Live = {
   interrupted: false,
   cutWords: null,
   heldModel: "",
+  heldWords: "",
+  heldReplaced: "",
   heldEffort: "",
   title: "",
   settling: false,
@@ -209,8 +213,10 @@ door function closeInput() {
   live.inputClosed = true
 }
 
-door function holdModel(selector: string) {
+door function holdModel(selector: string, words: string, replacedDefault: string) {
   live.heldModel = selector
+  live.heldWords = words
+  live.heldReplaced = replacedDefault
 }
 
 door function holdEffort(effort: string) {
@@ -220,6 +226,8 @@ door function holdEffort(effort: string) {
 door function takeHeld(): Live {
   const was = live
   live.heldModel = ""
+  live.heldWords = ""
+  live.heldReplaced = ""
   live.heldEffort = ""
   return was
 }
