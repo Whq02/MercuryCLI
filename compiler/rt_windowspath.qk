@@ -692,8 +692,18 @@ function shut(fd: int, result: int): int {
 }
 
 function reading(h: int, path: int, size: int): int {
+  return readUntil(h, path, size, 0)
+}
+
+function readUntil(h: int, path: int, size: int, stop: int): int {
+  if (stop != 0 && load(stop) != 0) { return -4 }
   const fd = rt_os.openRead(path + layout.TEXT)
   return fd < 0 || away(h, fd, path) ? fd : shut(fd, REFUSED)
+}
+
+function stopRead(h: int, handle: int, stop: int): int {
+  store(stop, 1)
+  return handle < 0 ? 0 : rt_os.cancelSync(handle)
 }
 
 function away(h: int, fd: int, path: int): bool {

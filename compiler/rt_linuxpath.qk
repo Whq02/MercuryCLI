@@ -37,7 +37,16 @@ function away(h: int, fd: int, path: int): bool {
 }
 
 function reading(h: int, path: int, size: int): int {
-  return rt_safeopen.reading(h, 1, path, size)
+  return readUntil(h, path, size, 0)
+}
+
+function readUntil(h: int, path: int, size: int, stop: int): int {
+  return rt_safeopen.reading(h, 1, path, size, stop)
+}
+
+function stopRead(h: int, handle: int, stop: int): int {
+  store(stop, 1)
+  return 0
 }
 
 function abroad(h: int, path: int, whole: bool): bool {
