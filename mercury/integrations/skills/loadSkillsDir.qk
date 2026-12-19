@@ -606,7 +606,8 @@ function nearestFirst(a: string, b: string): int {
 
 function discoverSkillDirsForPaths(filePaths: string[], cwd: string, now: int): string[] uses files {
   const resolvedCwd = paths.normalize(style(), cwd)
-  const prefix = resolvedCwd.endsWith("/") ? resolvedCwd : `${resolvedCwd}/`
+  const separator = style() == "windows" ? "\\" : "/"
+  const prefix = resolvedCwd.endsWith(separator) ? resolvedCwd : resolvedCwd + separator
   let discovered: string[] = []
   let inspected: string[] = []
   let changedLoaded: string[] = []
@@ -620,7 +621,7 @@ function discoverSkillDirsForPaths(filePaths: string[], cwd: string, now: int): 
           continue
         }
         const record = dynamicRecord(candidate)
-        const touchUnder = resolvedPath == candidate || resolvedPath.startsWith(`${candidate}/`)
+        const touchUnder = resolvedPath == candidate || resolvedPath.startsWith(candidate + separator)
         if (record != null && !touchUnder && now - record.examinedAt < DYNAMIC_PROBE_TTL_MS) {
           continue
         }
