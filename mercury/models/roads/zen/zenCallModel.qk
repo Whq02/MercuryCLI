@@ -23,7 +23,7 @@ function buildZenExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value
   return extras
 }
 
-function zenHeaders(_: string): Map<string, string> uses shell, random {
+function zenHeaders(_: string, _sessionKey: string): Map<string, string> uses shell, random {
   let headers: Map<string, string> = new Map()
   headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
   headers.set("x-opencode-session", processState.getSessionId())

@@ -21,7 +21,7 @@ function buildFireworksExtras(args: compatWire.LaneExtrasArgs): Map<string, json
   return extras
 }
 
-function fireworksHeaders(conversationKey: string): Map<string, string> {
+function fireworksHeaders(conversationKey: string, _sessionKey: string): Map<string, string> {
   let headers: Map<string, string> = new Map()
   headers.set("x-session-affinity", cacheDomain.mintConversationCacheKey(conversationKey))
   return headers

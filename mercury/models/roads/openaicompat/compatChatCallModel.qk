@@ -155,7 +155,7 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   if (cacheFieldRetry.fieldWasRefused(cacheFieldRetry.fieldKey(processState.getSessionId(), compatRoadAccounts.chatCompletionsUrl(target.family), "prompt_cache_key"))) {
     extras.delete("prompt_cache_key")
   }
-  return { ...request, extra: json.stringify(extras), extraHeaders: headers == null ? null : headers(conversationKey) }
+  return { ...request, extra: json.stringify(extras), extraHeaders: headers == null ? null : headers(conversationKey, resolveOwner.processOwnerForLane(request.seat == crew.LEAD ? null : request.seat ?? null)) }
 }
 
 function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | null uses shell, secrets {

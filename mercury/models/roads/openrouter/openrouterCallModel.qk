@@ -75,7 +75,7 @@ function buildOpenrouterExtras(args: compatWire.LaneExtrasArgs): Map<string, jso
   return extras
 }
 
-function openrouterHeaders(_conversationKey: string): Map<string, string> {
+function openrouterHeaders(_conversationKey: string, _sessionKey: string): Map<string, string> {
   let headers: Map<string, string> = new Map()
   headers.set("HTTP-Referer", "https://mercury-cli.ai")
   headers.set("X-Title", "Mercury CLI")
