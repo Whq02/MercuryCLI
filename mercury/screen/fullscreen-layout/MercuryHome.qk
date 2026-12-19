@@ -6,7 +6,70 @@ function idle(): HomeFacts {
   return { git: "\u{2026}", signIn: { state: "ok" }, memory: null, signpost: false, editor: "" }
 }
 
+const READ_STALE_NS = 10000000000
+
+let held: Map<string, HomeFacts> = new Map()
+
+let reading: Map<string, int> = new Map()
+
+let landed: Map<string, bool> = new Map()
+
+let wanted = ""
+
+door function heldFor(model: string, cwd: string): HomeFacts {
+  wanted = `${model}\n${cwd}`
+  return held.get(wanted) ?? idle()
+}
+
+door function claimRead(model: string, cwd: string): bool {
+  const key = `${model}\n${cwd}`
+  const since = reading.get(key)
+  if (since != null && clock.ticks() - since < READ_STALE_NS) {
+    return false
+  }
+  reading.set(key, clock.ticks())
+  return true
+}
+
+door function holdRead(model: string, cwd: string, facts: HomeFacts) {
+  const key = `${model}\n${cwd}`
+  const before = held.get(key)
+  held.set(key, facts)
+  reading.delete(key)
+  if (before == null || !same(before, facts)) {
+    landed.set(key, true)
+  }
+}
+
+door function takeLanded(): HomeFacts | null {
+  if (!landed.has(wanted)) {
+    return null
+  }
+  landed = new Map()
+  return held.get(wanted) ?? null
+}
+
+function readAndHold(model: string, cwd: string): int uses files, shell, secrets, clock, random, screen {
+  holdRead(model, cwd, read(model, cwd))
+  return 0
+}
+
+door function keepRead(model: string, cwd: string): int uses files, shell, secrets, clock, random, screen {
+  return jobs.kept(spawn readAndHold(model, cwd))
+}
+
 function homeFacts(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
+  if (claimRead(model, cwd)) {
+    keepRead(model, cwd)
+  }
+  return heldFor(model, cwd)
+}
+
+function same(a: HomeFacts, b: HomeFacts): bool {
+  return a.git == b.git && a.memory == b.memory && a.signpost == b.signpost && a.editor == b.editor && json.stringify(a.signIn) == json.stringify(b.signIn)
+}
+
+function read(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
   const snapshot = gitSnapshot.gitSnapshot(cwd, false).data.git
   const git = snapshot == null ? "no git" : snapshot.isClean ? "clean" : "uncommitted"
   let memory: string | null = MEMORY_OFF
