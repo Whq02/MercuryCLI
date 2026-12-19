@@ -672,10 +672,10 @@ function clauses(mut t: schema.Tree, mut b: schema.Table, id: int, module: strin
     const word = t.nodes[door].text
     if (word == "system") {
       diag.reject(t, b, door, "write uses shell here: system's calls go through the shell door")
-    } else if (!t.doors.spaces.has(word)) {
+    } else if (!t.doors.spaces.has(word) || word == vows.MARK) {
       let spaces: string[] = []
       for (const space of t.doors.spaces.keys()) {
-        if (space != "system") {
+        if (space != "system" && space != vows.MARK) {
           spaces.push(space)
         }
       }

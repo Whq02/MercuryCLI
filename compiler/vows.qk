@@ -76,7 +76,7 @@ function bind(mut t: schema.Tree, at: int, body: int, result: int, found: Vow[])
     ensured = ensured || vow.ensuring
   }
   if (ensured) {
-    exits(t, body, found, at, here)
+    exits(t, body, found, at, here, result)
   }
   let items: int[] = []
   for (const vow of found) {
@@ -97,7 +97,7 @@ function bind(mut t: schema.Tree, at: int, body: int, result: int, found: Vow[])
   t.nodes[body].kids = items
 }
 
-function exits(mut t: schema.Tree, id: int, found: Vow[], at: int, here: string) {
+function exits(mut t: schema.Tree, id: int, found: Vow[], at: int, here: string, result: int) {
   if (id < 0) {
     return
   }
@@ -110,7 +110,7 @@ function exits(mut t: schema.Tree, id: int, found: Vow[], at: int, here: string)
     const name = `[vow ${id}]`
     let items: int[] = []
     if (value >= 0) {
-      items.push(ast.at(t, tag.CONST_DECL, name, at, [-1, value]))
+      items.push(ast.at(t, tag.CONST_DECL, name, at, [ast.add(t, tag.TYPE_NAME, t.nodes[result].text, t.nodes[result].tok, t.emptyKids), value]))
     }
     for (const vow of found) {
       if (vow.ensuring) {
@@ -130,7 +130,7 @@ function exits(mut t: schema.Tree, id: int, found: Vow[], at: int, here: string)
     return
   }
   for (const kid of t.nodes[id].kids) {
-    exits(t, kid, found, at, here)
+    exits(t, kid, found, at, here, result)
   }
 }
 
