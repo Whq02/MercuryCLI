@@ -15,6 +15,7 @@ const AUTH_KEYS = ["oauthAccount", "hasCompletedOnboarding"]
 const EXIT_FLUSH_HELD_LINE = "Could not save the settings changed in this session, so those changes are lost \u{2014} close what holds the settings file, then make them again."
 
 let held: Held | null = null
+let heldAt = 0
 let drops: Drop[] = []
 let writes = 0
 let lockless = 0
@@ -283,15 +284,27 @@ function typedOf(raw: Map<string, json.Value>): configSchema.GlobalConfig {
   return typed
 }
 
+const CONFIG_FRESHNESS_POLL_MS = 1000
+
+door function heldTyped(): configSchema.GlobalConfig | null {
+  return held != null && clock.ticks() - heldAt < CONFIG_FRESHNESS_POLL_MS * 1000000 ? held.typed : null
+}
+
+door function heldRaw(): Map<string, json.Value> | null {
+  return held != null && clock.ticks() - heldAt < CONFIG_FRESHNESS_POLL_MS * 1000000 ? held.raw : null
+}
+
 door function heldNow(file: string, seen: string): Held | null {
   if (held == null || held.file != file || held.seen != seen) {
     return null
   }
+  heldAt = clock.ticks()
   return held
 }
 
 door function keepHeld(next: Held) {
   held = next
+  heldAt = clock.ticks()
 }
 
 door function heldEver(): Held | null {
@@ -312,11 +325,11 @@ function current(): Held uses files, shell {
 }
 
 function getGlobalConfig(): configSchema.GlobalConfig uses files, shell {
-  return current().typed
+  return heldTyped() ?? current().typed
 }
 
 function getGlobalConfigRaw(): Map<string, json.Value> uses files, shell {
-  return current().raw
+  return heldRaw() ?? current().raw
 }
 
 function readGlobalConfigAgain() uses files, shell {
