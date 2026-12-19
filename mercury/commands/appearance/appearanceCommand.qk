@@ -181,11 +181,10 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
   return "done"
 }
 
-function call(args: string): processSlashCommand.Answer uses files, shell, screen, clock {
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const words = args.trim().split(" ").filter(word => word != "")
   if (words.length > 0 && words[0] == "accent") {
-    chat.show(accentReceipt(words.slice(1).join(" ")))
-    return "done"
+    return processSlashCommand.painted("appearance", args.trim(), accentReceipt(words.slice(1).join(" ")), chatting)
   }
   ThemePicker.open()
   noteMotion("")
