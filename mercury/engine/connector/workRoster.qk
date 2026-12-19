@@ -31,6 +31,10 @@ function agentRow(agent: crew.Agent): connectorTypes.WorkRowV1 {
   if (seat.selector != "") {
     row.model = seat.selector
   }
+  const kept = crew.current(agent.name)
+  if (kept != null && kept.wanted != "") {
+    row.effort = kept.wanted
+  }
   row.toolUses = seat.tools
   if (seat.doing != "") {
     row.activity = strings.clipWithEllipsis(seat.doing, MAX_NAME)
