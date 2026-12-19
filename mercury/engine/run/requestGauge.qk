@@ -134,14 +134,16 @@ door function holdDigest(turns: dialog.Turn[], mid: shash256.Mid, digest: string
   digested = [{ turns, mid, digest }, ...digested.slice(0, DIGESTS_HELD - 1)]
 }
 
-function requestGaugeDigest(turns: dialog.Turn[]): string {
+function requestGaugeDigest(turns: dialog.Turn[], kept: bool = true): string {
   const lead = heldLead(turns)
   if (lead != null && lead.turns == turns.length) {
     return lead.digest
   }
   const mid = shash256.absorb(lead == null ? shash256.fresh() : lead.mid, turnsFeed(turns, lead == null ? 0 : lead.turns).bytes())
   const digest = hexOf(shash256.finish(mid))
-  holdDigest(turns, mid, digest)
+  if (kept) {
+    holdDigest(turns, mid, digest)
+  }
   return digest
 }
 
@@ -193,12 +195,12 @@ door function bindRequestGauge(seat: string, turns: dialog.Turn[], key: string, 
   return requestGaugeView(turns, key, epoch, fixed, rebase)
 }
 
-function requestGaugeView(given: dialog.Turn[], key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool): RequestGaugeView {
+function requestGaugeView(given: dialog.Turn[], key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool, kept: bool = true): RequestGaugeView {
   const turns = systemMessages.getMessagesAfterFoldBoundary(given)
   const previous = lastAnchor(turns, key)
   const density = previous == null ? freshDensity() : previous.anchor.density
   const rawTokens = roughTokenEstimation.roughTokenCountEstimationForMessages(turns)
-  const digest = requestGaugeDigest(turns)
+  const digest = requestGaugeDigest(turns, kept)
   const base: RequestGaugeView = { key, epoch, digest, sourceDigest: "", rebase, rawTokens, fixed, density, tokens: fixed.tokens + weightedEstimate(turns, density.ratio), source: "estimate", transition: previous == null ? "cold" : "rebased", tailTokens: 0, tailCalibratable: false, anchorTokens: 0 }
   if (rebase) {
     return { ...base, transition: "rebased" }
@@ -207,7 +209,7 @@ function requestGaugeView(given: dialog.Turn[], key: string, epoch: int, fixed: 
     const unstamped = messageContextFill.messageContextFillFor(turns, modelOfKey(key))
     return unstamped.source == "usage" ? { ...base, tokens: unstamped.tokens, source: "usage" } : base
   }
-  const prefixDigest = requestGaugeDigest(turns.slice(0, previous.index))
+  const prefixDigest = requestGaugeDigest(turns.slice(0, previous.index), kept)
   if (previous.anchor.epoch != epoch || prefixDigest != previous.anchor.digest && prefixDigest != previous.anchor.sourceDigest) {
     return base
   }
@@ -229,8 +231,8 @@ door function boundTo(digest: string): Binding | null {
   return null
 }
 
-function readRequestGauge(given: dialog.Turn[], model: string): RequestGaugeView | null {
-  const bound = boundTo(requestGaugeDigest(given))
+function readRequestGauge(given: dialog.Turn[], model: string, kept: bool = true): RequestGaugeView | null {
+  const bound = boundTo(requestGaugeDigest(given, kept))
   const turns = systemMessages.getMessagesAfterFoldBoundary(given)
   const previous = lastAnchor(turns, "")
   let key = ""
@@ -250,7 +252,7 @@ function readRequestGauge(given: dialog.Turn[], model: string): RequestGaugeView
   if (key == "" || model != "" && modelOfKey(key) != model) {
     return null
   }
-  return requestGaugeView(turns, key, epoch, fixed, rebase)
+  return requestGaugeView(turns, key, epoch, fixed, rebase, kept)
 }
 
 function learnRequestGauge(density: RequestGaugeDensity, denominator: int, measured: int): RequestGaugeDensity {

@@ -7,7 +7,7 @@ function valueOf(text: string): json.Value {
 }
 
 function usageFacts(history: dialog.Turn[], model: string): json.Value uses files, shell, clock, secrets {
-  const fill = contextWindowContextFill.contextFillView(history, model)
+  const fill = contextWindowContextFill.contextFillView(history, model, false)
   let context: Map<string, json.Value> = new Map()
   context.set("model", jsonvalue.text(model))
   const filled = valueOf(json.stringify(fill))
