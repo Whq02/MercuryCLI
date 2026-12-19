@@ -15,10 +15,12 @@ type Drained = { frames: string[], closeCode: int, closeReason: string, drop: bo
 let sockets: Map<int, Socket> = new Map()
 let serial = 0
 let directoryOut = false
+let offeredVoice: json.Value = null
 
 door function opened() {
   sockets = new Map()
   directoryOut = false
+  offeredVoice = null
 }
 
 door function taken(paired: string | null, helloDevice: string | null): int {
@@ -277,12 +279,29 @@ function drop(id: int) uses files, shell, clock, random, network {
   leave(id)
 }
 
-function features(paired: string | null): json.Value uses files, shell {
+door function currentVoice(): json.Value {
+  return offeredVoice
+}
+
+door function replaceVoice(next: json.Value): bool {
+  const changed = (offeredVoice == null) != (next == null)
+  offeredVoice = next
+  return changed
+}
+
+function offerChanged(next: json.Value) uses files, shell {
+  if (!replaceVoice(next)) return
+  for (const socket of all()) {
+    if (socket.greeted != null && !socket.ofAnotherWire) welcome(socket.id, false)
+  }
+}
+
+function features(paired: string | null): json.Value {
   let m: Map<string, json.Value> = new Map()
   m.set("archive", { kind: "bool", bool: true })
   m.set("mute", { kind: "bool", bool: paired != null })
   m.set("images", { kind: "map", map: { count: { kind: "int", int: phoneImages.PHONE_IMAGES.count }, bytes: { kind: "int", int: phoneImages.PHONE_IMAGES.bytes }, side: { kind: "int", int: phoneImages.PHONE_IMAGES.side }, types: { kind: "list", list: phoneImages.PHONE_IMAGES.types.map(type => jsonvalue.text(type)) } } })
-  const voice = phoneVoice.offer()
+  const voice = currentVoice()
   if (voice != null) {
     m.set("voice", voice)
   }
@@ -327,6 +346,7 @@ function greeted(id: int, device: string, life: string) uses files, shell, clock
   if (directoryIsOut()) {
     directed(id)
   }
+  if (was == null) door.refreshVoice()
 }
 
 function connOf(id: int): Conn | null {
