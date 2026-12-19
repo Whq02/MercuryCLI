@@ -19,6 +19,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   crew.attach(record)
   const briefWarning = useChatSession.joined(record, selector)
   if (briefWarning != "") {
+    chat.end()
     screen.error(`${glyphs.GLYPH.warn} ${briefWarning}`)
   }
   runCoordinator.foldResumedRunForBoot(resolveOwner.processMainOwner())
@@ -32,6 +33,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   terminalQuerier.armTerminalProbe(terminalQuerier.planTerminalProbe())
   const unheld = concurrentSessions.jobRefusal()
   if (unheld != null) {
+    chat.end()
     screen.error(unheld)
     return 1
   }
@@ -98,7 +100,9 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   const switchedOff = processState.getIsRemoteMode() ? null : sovereignKillswitch.checkAndDisableSovereignIfNeeded()
-  chat.dressed(fresh(chatting), clock.now())
+  const made = fresh(chatting)
+  chat.hold(false)
+  chat.dressed(made, clock.now())
   tipScheduler.tipPacing(clock.now())
   if (switchedOff != null) {
     chat.toast(switchedOff, clock.now())
@@ -165,7 +169,9 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       }
       useChatFocusedSeat.left(clock.now())
       chat.end()
-      oasisBg.exitOasisBg()
+      if (!chat.hopping()) {
+        oasisBg.exitOasisBg()
+      }
       promptHistory.settle(clock.now())
       return chatting.status
     }

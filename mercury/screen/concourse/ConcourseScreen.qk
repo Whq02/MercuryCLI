@@ -2145,6 +2145,9 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
         break
       }
     }
+    if (b.landing != null) {
+      break
+    }
     const after = clock.now()
     settleControlNotes(b, after)
     if (after - b.stampAt >= STAMP_EVERY_MS) {
