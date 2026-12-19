@@ -1070,3 +1070,5 @@ src/screen/app-state/vitalsBus.ts -> mercury/screen/app-state/vitalsBus.qk (refr
 src/screen/copyedit/CopyeditPanel.tsx -> mercury/screen/copyedit/CopyeditPanel.qk (a settings popup with its own frame; its download runs in a job of its own, esc stops it; /copyedit opens it with CopyeditPanel.open)
 src/screen/model-picker/ModelPicker.tsx -> mercury/screen/model-picker/ModelPicker.qk (meta+p's picker, a modal over the composer; the choice goes through /model's select with its transition card)
 src/screen/renderer/terminal-session/terminalTextCells.ts -> mercury/screen/renderer/terminal-session/terminalTextCells.qk (joinerCells is read by nobody yet: library/cells.qk counts a lone joiner 0 cells on every terminal)
+src/screen/renderer/bidi.ts -> mercury/screen/renderer/bidi.qk (on library/unicodeBidi.qk and library/arabic.qk)
+src/screen/renderer/arabicPresentationForms.json -> library/arabic.qk
