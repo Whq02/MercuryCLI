@@ -188,7 +188,7 @@ function commandValuesOf(state: AppStateStore.AppState): Map<string, string> {
   if (state.effort != "") {
     values.set("effort", state.effort)
   }
-  values.set("permissions", permissionMode.permissionModeName(permissionMode.permissionModeFromString(state.permissionMode)))
+  values.set("permissions", permissionMode.permissionModeTitle(permissionMode.permissionModeFromString(state.permissionMode)))
   values.set("zen", state.chrome.zen ? "on" : "off")
   values.set("appearance", useMercuryTokens.themeSetting())
   values.set("advise", state.advise)

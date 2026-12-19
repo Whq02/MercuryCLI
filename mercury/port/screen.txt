@@ -211,7 +211,7 @@ src/screen/widgets/LiveGlyphs.tsx -> mercury/screen/widgets/LiveGlyphs.qk
 src/screen/widgets/PaletteView.tsx -> mercury/screen/widgets/PaletteView.qk
 src/screen/widgets/RailPanel.tsx -> mercury/screen/widgets/RailPanel.qk
 src/screen/widgets/assets.tsx -> mercury/screen/widgets/assets.qk
-src/screen/widgets/compactModeChip.ts -> mercury/screen/widgets/compactModeChip.qk (sovereign reads by its new name, yolo mode - no permissions, which says what auto-approved said)
+src/screen/widgets/compactModeChip.ts -> mercury/screen/widgets/compactModeChip.qk
 src/screen/widgets/composerFloor.ts -> mercury/screen/widgets/composerFloor.qk
 src/screen/widgets/faces/CrewView.tsx -> mercury/screen/widgets/faces/CrewView.qk
 src/screen/widgets/faces/crewPauseDoor.ts -> mercury/screen/widgets/faces/crewPauseDoor.qk
@@ -993,8 +993,7 @@ src/screen/mcp/ElicitationDialog.tsx -> mercury/screen/mcp/ElicitationDialog.qk 
 src/screen/status-notices/agentDescriptionTokens.ts -> mercury/screen/status-notices/agentDescriptionTokens.qk
 src/screen/model-picker/useProviderUsageOnShow.ts -> mercury/screen/chat/Chat.qk (folded: the metering job refreshes the session model's family on open, on a model switch and on sign-in, through anthropicUsageState.want)
 src/screen/scroll-keys/scrollKeyHandlers.ts -> mercury/screen/scroll-keys/scrollKeyHandlers.qk (a key the composer leaves goes through the Scroll context's bindings to it)
-src/screen/tips/tipRegistry.ts -> mercury/screen/tips/tipRegistry.qk (the cycle-mode tip names flow, Yolo mode - No permissions and default, the apollo tip is gone with the mode, the skills tip names .quicksilver; the context overrides nothing sets are not carried)
-src/screen/tips/tipRegistry.ts -> mercury/screen/tips/tipRegistry.qk (the cycle-mode tip names flow, yolo mode - no permissions and default, the apollo tip is gone with the mode, the skills tip names .quicksilver; the context overrides nothing sets are not carried)
+src/screen/tips/tipRegistry.ts -> mercury/screen/tips/tipRegistry.qk (the cycle-mode tip names flow, sovereign and default, the apollo tip is gone with the mode, the skills tip names .quicksilver; the context overrides nothing sets are not carried)
 src/screen/tips/tipScheduler.ts -> mercury/screen/tips/tipScheduler.qk (the tip is chosen as the turn starts and held on the turn's live state, so it goes when the turn ends)
 src/screen/tips/types.ts -> mercury/screen/tips/tipRegistry.qk (folded)
 src/screen/chat/submit/sessionSend.ts -> mercury/screen/chat/submit/sessionSend.qk (a line sent to the hosted session; the landing hold is the concourse's, where a session lands)

@@ -12,5 +12,5 @@ function noteRootSovereign(mode: permissionMode.PermissionMode) uses files, shel
   if (mode != "sovereign" || files.system() == "windows" || shell.uid() != 0 || !firstRootNotice()) {
     return
   }
-  screen.error(`Running as root in ${permissionMode.permissionModeName(mode)}: the agent can change any file on this machine without asking.`)
+  screen.error("Running as root in sovereign mode: the agent can change any file on this machine without asking.")
 }

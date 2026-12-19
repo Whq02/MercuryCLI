@@ -198,10 +198,10 @@ function setPermissionModeWithGuards(mode: permissionMode.PermissionMode, road: 
 function validateModeEntry(mode: permissionMode.PermissionMode, context: permissions.ToolPermissionContext): SetPermissionModeResult uses files, shell {
   if (mode == "sovereign") {
     if (isSovereignDisabled()) {
-      return { ok: false, mode, error: `${permissionMode.permissionModeName("sovereign")} is disabled by settings or organisation policy.` }
+      return { ok: false, mode, error: "Sovereign Mode is disabled by settings or organisation policy." }
     }
     if (!context.isBypassPermissionsModeAvailable) {
-      return { ok: false, mode, error: `${permissionMode.permissionModeName("sovereign")} requires launching with --yolo.` }
+      return { ok: false, mode, error: "Sovereign Mode requires launching with --sovereign." }
     }
   }
   return { ok: true, mode, error: "" }
@@ -276,7 +276,7 @@ function sessionPermissionModeSourceWords(source: SessionPermissionModeSource): 
 }
 
 function describeSessionPermissionMode(mode: permissionMode.PermissionMode, source: SessionPermissionModeSource): string {
-  return `${permissionMode.permissionModeName(mode)} \u{b7} from ${sessionPermissionModeSourceWords(source)}`
+  return `${permissionMode.permissionModeTitle(mode)} \u{b7} from ${sessionPermissionModeSourceWords(source)}`
 }
 
 function resolveSessionPermissionMode(permissionModeCli: string | null, dangerouslySkipPermissions: bool, envSovereignArmed: bool): SessionPermissionModeResolution uses files, shell {
@@ -316,11 +316,11 @@ function resolvePermissionModeCandidates(candidates: permissionMode.PermissionMo
   for (const candidate of candidates) {
     if (candidate == "sovereign") {
       if (sovereignDisabled) {
-        notification = `${permissionMode.permissionModeName("sovereign")} has been disabled by your settings.`
+        notification = "Sovereign Mode has been disabled by your settings."
         continue
       }
       if (!dangerouslySkipPermissions) {
-        notification = `${permissionMode.permissionModeName("sovereign")} requires launching with --yolo because it is a bypass-posture mode.`
+        notification = "Sovereign Mode requires launching with --sovereign because it is a bypass-posture mode."
         continue
       }
     }

@@ -2,6 +2,7 @@ type Option = {
   flags: string,
   words: string,
   hidden?: bool,
+  also?: string[],
   choices?: string[],
   retired?: string[],
   initial?: string,
@@ -30,7 +31,7 @@ const HELP: Option = { flags: "-h, --help", words: "Show help" }
 function shape(option: Option): Shape {
   let short = ""
   let long = ""
-  let longs: string[] = []
+  let longs: string[] = option.also ?? []
   for (const part of option.flags.split(" ")) {
     const flag = part.endsWith(",") ? part.slice(0, part.length - 1) : part
     if (flag.startsWith("--")) {

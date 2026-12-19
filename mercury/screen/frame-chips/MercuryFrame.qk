@@ -3,7 +3,7 @@ function modeBand(mode: permissionMode.PermissionMode, width: int): string[] {
     return []
   }
   const tok = useMercuryTokens.tokens()
-  const words = `${permissionMode.permissionModeSymbol(mode)} ${permissionMode.permissionModeName(mode).toLowerCase()} on`
+  const words = `${permissionMode.permissionModeSymbol(mode)} ${permissionMode.permissionModeTitle(mode).toLowerCase()} on`
   const line = mode == "sovereign"
     ? color.bold(`${words} \u{2014} all tool calls auto-approved`, tok.failure)
     : color.paint(words, permissionMode.modeColorOf(mode, useMercuryTokens.theme())) + color.paint(" (shift+tab to cycle)", tok.textMuted)

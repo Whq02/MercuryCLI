@@ -23,10 +23,6 @@ function permissionModeFromString(str: string): PermissionMode {
   return str is PermissionMode ? str : "default"
 }
 
-function permissionModeName(mode: PermissionMode): string {
-  return mode == "sovereign" ? "Yolo mode - No permissions" : permissionModeTitle(mode)
-}
-
 function isDefaultMode(mode: PermissionMode | null): bool {
   return mode == null || mode == "default"
 }

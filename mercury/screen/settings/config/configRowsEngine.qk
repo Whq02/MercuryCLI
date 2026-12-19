@@ -122,7 +122,7 @@ function configEngineRows(kit: configItems.ConfigRowKit): configItems.SettingsIt
   const defaultMode = defaultModeOf(config)
   const session = kit.facts.sessionMode
   const differs = session.source != "session-choice" && session.mode != defaultMode
-  const modeValue = differs ? permissionMode.permissionModeName(defaultMode) + color.paint(` \u{b7} this session: ${permissionMode.permissionModeName(session.mode)}`, tokens.textSecondary) : permissionMode.permissionModeName(defaultMode)
+  const modeValue = differs ? permissionMode.permissionModeTitle(defaultMode) + color.paint(` \u{b7} this session: ${permissionMode.permissionModeTitle(session.mode)}`, tokens.textSecondary) : permissionMode.permissionModeTitle(defaultMode)
   items.push({ ...configItems.item("defaultPermissionMode", "Default permission mode", "", "enum", modeValue), setByYou: configItems.isSet(config, ["guardrails", "mode"]), warning: differs ? `this session: ${permissionSetup.describeSessionPermissionMode(session.mode, session.source)}; the saved switch governs the next boot, never this one` : null })
   items.push(memoryRow(kit))
   return items
@@ -209,7 +209,7 @@ function changeEngine(id: string, direction: int, mut s: Config.ConfigState): bo
     case "defaultPermissionMode":
       const chosen = nextMode(defaultModeOf(s.config), direction)
       useConfigWrites.writeSource(s, "userSettings", ["guardrails", "mode"], chosen)
-      useConfigWrites.recordSet(s, "defaultPermissionMode", `set default permission mode to ${permissionMode.permissionModeName(chosen)}`)
+      useConfigWrites.recordSet(s, "defaultPermissionMode", `set default permission mode to ${permissionMode.permissionModeTitle(chosen)}`)
       return true
     case "memoryLimit":
       const limit = memoryLimit.beside(memoryLimit.chosen(settings.valueAt(s.config, ["engine", "memoryLimit"])), direction, s.facts.memory)
