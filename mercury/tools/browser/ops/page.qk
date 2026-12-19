@@ -582,7 +582,7 @@ function errorPageWords(w: sessionShapes.World, t: int): resultText.Pair {
 
 function pageWhere(w: sessionShapes.World, t: int): string {
   const here = url(w, t)
-  return sessionShapes.isBrowserErrorPage(here) ? `${here} (${errorPageWords(w, t)})` : here
+  return sessionShapes.isBrowserErrorPage(here) ? `${here} (${errorPageWords(w, t).today})` : here
 }
 
 function failedNavigationWords(op: string, w: sessionShapes.World, t: int, wanted: string, status: int): resultText.Pair {
