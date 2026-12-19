@@ -14,6 +14,10 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
   if (task == null) {
     return 0
   }
+  if (task.stop != "" || crew.halted(task.seat)) {
+    shellTaskState.settle(id, 137, task.stop != "" ? task.stop : "interrupt", clock.now())
+    return 0
+  }
   let child = -1
   const confined = task.confined
   const env = task.env
@@ -24,13 +28,20 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
     shellTaskState.settle(id, 1, "unstarted", clock.now())
     return 0
   }
-  shellTaskState.running(id, shell.pid(child))
+  shellTaskState.running(id, shell.pid(child), child)
   let code = -1
   let killedBy = ""
   let checked = clock.now()
   let watch = shellTask.armStallWatchdog(clock.now())
   let sampled = 0
   while (code == -1) {
+    const requested = shellTaskState.glance(id)
+    if (requested == null || requested.stop != "" || (!requested.backgrounded && crew.halted(task.seat))) {
+      killedBy = requested == null ? "operator" : requested.stop != "" ? requested.stop : "interrupt"
+      shell.stop(child)
+      code = killedBy == "timeout" ? 143 : 137
+      break
+    }
     const elapsed = clock.now() - task.startTime
     const waitMs = elapsed < 100 ? 2 : elapsed < 2000 ? 6 : elapsed < 60000 ? 26 : 101
     try {
