@@ -19,6 +19,7 @@ type Agent = { id: string, name: string, description: string, agentType: string,
 type Outcome = { billingSources?: crewBilling.Source[], status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 type Note = { notice: systemNotice.Notice, at: int }
+type SeatTurn = { kind: "message", text: string } | { kind: "wake", notices: systemNotice.Notice[] }
 
 let seats: Map<string, int> = new Map()
 let offering = true
@@ -33,6 +34,7 @@ let agents: Map<string, Agent> = new Map()
 let ids: Map<string, string> = new Map()
 let outcomes: Map<string, Outcome> = new Map()
 let queued: Map<string, string> = new Map()
+let pulses: Map<string, systemNotice.Notice[]> = new Map()
 let notes: Note[] = []
 let ticks = 0
 let launches: Map<string, Launch> = new Map()
@@ -582,7 +584,7 @@ door function operatorTurn(name: string): bool {
 }
 
 door function queuedFor(name: string): bool {
-  return queued.has(name)
+  return queued.has(name) || pulses.has(name)
 }
 
 door function operatorLine(name: string, text: string) {
@@ -855,7 +857,7 @@ door function boardTicks(): int {
 }
 
 function news(): systemNotice.Notice[] uses files {
-  return boardSeam.leadWakeFree().map(words => systemNotice.task(words)).concat(noted().map(note => note.notice))
+  return boardSeam.leadWakeFree().concat(noted().map(note => note.notice))
 }
 
 function awaited(): systemNotice.Notice[] uses files, clock {
@@ -962,17 +964,29 @@ door function enqueue(name: string, prompt: string) {
   queued.set(name, had == null ? prompt : `${had}\n\n${prompt}`)
 }
 
-door function nextOrEnd(name: string): string {
+door function enqueueWake(name: string, notices: systemNotice.Notice[]) {
+  const earlier = pulses.get(name) ?? []
+  pulses.set(name, earlier.concat(notices))
+}
+
+door function nextOrEnd(name: string): SeatTurn | null {
+  const pulse = pulses.get(name)
   const next = queued.get(name)
   const agent = agents.get(name)
-  if (next != null) {
-    queued.delete(name)
+  if (pulse != null || next != null) {
     halts.delete(name)
     cuts.delete(name)
     if (agent != null && agent.stopReason != "") {
       agents.set(name, { ...agent, status: "running", stopReason: "" })
     }
-    return next
+    if (pulse != null) {
+      pulses.delete(name)
+      return { kind: "wake", notices: pulse }
+    }
+    if (next != null) {
+      queued.delete(name)
+      return { kind: "message", text: next }
+    }
   }
   const said = queued.get(`say:${name}`)
   if (said != null && !halts.has(name)) {
@@ -981,10 +995,10 @@ door function nextOrEnd(name: string): string {
     if (agent != null && agent.stopReason != "") {
       agents.set(name, { ...agent, status: "running", stopReason: "" })
     }
-    return said
+    return { kind: "message", text: said }
   }
   seats.delete(name)
-  return ""
+  return null
 }
 
 door function forkStarted(name: string, prompt: string): int uses files, shell, screen, network, clock, random, secrets {
@@ -1012,7 +1026,7 @@ door function forkDropped(name: string) {
   cuts.delete(name)
 }
 
-door function start(name: string, prompt: string): int uses files, shell, screen, network, clock, random, secrets {
+door function start(name: string, prompt: SeatTurn): int uses files, shell, screen, network, clock, random, secrets {
   return jobs.kept(spawn runCrewmate.seatTurn(name, prompt))
 }
 
@@ -1022,14 +1036,17 @@ function begin(name: string, prompt: string) uses files, shell, screen, network,
     return
   }
   crewmateLifecycle.disarm(name)
-  hold(name, start(name, prompt))
+  hold(name, start(name, { kind: "message", text: prompt }))
 }
 
-function wake(name: string, packet: string) uses files, shell, screen, network, clock, random, secrets {
-  if (!held(name)) {
-    resumedBy(name, "")
+function wake(name: string, packet: systemNotice.Notice) uses files, shell, screen, network, clock, random, secrets {
+  if (held(name)) {
+    enqueueWake(name, [packet])
+    return
   }
-  begin(name, packet)
+  resumedBy(name, "")
+  crewmateLifecycle.disarm(name)
+  hold(name, start(name, { kind: "wake", notices: [packet] }))
 }
 
 function urgent(name: string): string uses files, shell, screen, network, clock, random, secrets {
@@ -1047,7 +1064,7 @@ function urgent(name: string): string uses files, shell, screen, network, clock,
     return prompts.URGENT_UNSEEN
   }
   stopping(name, prompts.CREWMATE_CUT_BY_LEAD_POST)
-  enqueue(name, packet.join("\n"))
+  enqueueWake(name, packet)
   cut(name)
   return ""
 }

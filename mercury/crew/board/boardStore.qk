@@ -85,6 +85,9 @@ type Board = {
 const EMPTY_BOARD: Board = { sessionId: "", waveId: "", events: [], members: [], teams: new Map(), captains: [], enrollments: [], retirements: new Map(), deliveries: [], seen: new Map(), wakeSeats: [], waits: new Map(), wakeEvents: [], claims: new Map(), notices: [], chat: { filter: "all", team: "" }, screenCursor: 0, leadPainted: 0, turns: 0 }
 let board = EMPTY_BOARD
 
+type Display = { events: Event[], seats: Seat[], chat: Chat, launchedAt: int }
+let display: Display | null = null
+
 type Inboxes = { through: int, pending: Map<string, int[]> }
 
 let inboxes: Inboxes = { through: 0, pending: new Map() }
@@ -1175,19 +1178,15 @@ door function snapshot(): string {
 door function follow(text: string, changedSession: bool): bool {
   if (text == "") {
     if (changedSession) {
-      board = EMPTY_BOARD
-      inboxes = { through: 0, pending: new Map() }
+      display = { events: [], seats: [], chat: EMPTY_BOARD.chat, launchedAt: 0 }
     }
     return changedSession
   }
-  let latest = json.parse<Board>(text) catch {
+  const saved = json.parse<Board>(text) catch {
     return false
   }
-  if (!changedSession || latest.sessionId == board.sessionId) {
-    latest.chat = board.chat
-  }
-  board = latest
-  inboxes = { through: 0, pending: new Map() }
+  const selected = changedSession ? saved.chat : display?.chat ?? saved.chat
+  display = { events: saved.events, seats: seatsOf(saved), chat: selected, launchedAt: launchOf(saved) }
   return true
 }
 
@@ -1260,7 +1259,7 @@ door function enroll(agent: string, name: string, id: string) {
 }
 
 door function seats(): Seat[] {
-  return seatsOf(board)
+  return display?.seats ?? seatsOf(board)
 }
 
 door function captain(team: string): string {
@@ -1443,7 +1442,7 @@ door function leadWakeDue(): bool {
 }
 
 door function events(): Event[] {
-  return board.events
+  return display?.events ?? board.events
 }
 
 function launchOf(b: Board): int {
@@ -1456,34 +1455,39 @@ function launchOf(b: Board): int {
 }
 
 door function launchedAt(): int {
-  return launchOf(board)
-}
-
-function launchedAtOf(snapshot: string): int {
-  const kept: Board = json.parse(snapshot) catch {
-    return 0
-  }
-  return launchOf(kept)
+  return display?.launchedAt ?? launchOf(board)
 }
 
 door function chat(): Chat {
-  return board.chat
+  return display?.chat ?? board.chat
 }
 
 door function restoreChat(view: Chat) {
-  board.chat = view
+  if (display != null) {
+    display.chat = view
+  } else {
+    board.chat = view
+  }
+}
+
+function selection(current: Chat, next: Selection, through: int): Chat {
+  if (current.filter == next.filter && current.team == next.team) {
+    return current
+  }
+  let windows = current.windows ?? []
+  if (through > 0 && (windows.length == 0 || windows[windows.length - 1].through < through)) {
+    windows.push({ filter: current.filter, team: current.team, through })
+  }
+  return { filter: next.filter, team: next.team, windows }
 }
 
 door function setChat(next: Selection): Chat {
-  const current = board.chat
-  if (current.filter != next.filter || current.team != next.team) {
-    let windows = current.windows ?? []
-    const through = latest(board)
-    if (through > 0 && (windows.length == 0 || windows[windows.length - 1].through < through)) {
-      windows.push({ filter: current.filter, team: current.team, through })
-    }
-    board.chat = { filter: next.filter, team: next.team, windows }
+  if (display != null) {
+    const selected = selection(display.chat, next, display.events.length)
+    display.chat = selected
+    return selected
   }
+  board.chat = selection(board.chat, next, latest(board))
   return board.chat
 }
 
