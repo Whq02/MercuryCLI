@@ -107,7 +107,6 @@ type Request = {
   outputFormat?: string,
   effortSteps?: MessageEffortStep[],
   toolChoice?: string,
-  nativeWebSearch?: NativeWebSearch,
   pdfSupported?: bool,
   toolChoiceWire?: string,
   enablePromptCaching?: bool,

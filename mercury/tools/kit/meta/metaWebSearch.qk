@@ -1,19 +1,15 @@
-type SearchTier = "chromium" | "native" | "keyed" | "keyless"
+type SearchTier = "chromium" | "keyed" | "keyless"
 
-type SearchBackendId = "anthropic-native" | "openai-native" | "google" | "bing" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
+type SearchBackendId = "google" | "bing" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
 
-type SearchVia = "none" | "anthropic-native" | "openai-native" | "google" | "bing" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
+type SearchVia = "none" | "google" | "bing" | "brave" | "tavily" | "perplexity" | "duckduckgo" | "duckduckgo-lite" | "stackexchange" | "npm" | "pypi" | "crates" | "github" | "hackernews" | "wikipedia" | "searxng"
 
-const SEARCH_BACKEND_IDS: SearchBackendId[] = ["anthropic-native", "openai-native", "google", "bing", "brave", "tavily", "perplexity", "duckduckgo", "duckduckgo-lite", "stackexchange", "npm", "pypi", "crates", "github", "hackernews", "wikipedia", "searxng"]
+const SEARCH_BACKEND_IDS: SearchBackendId[] = ["google", "bing", "brave", "tavily", "perplexity", "duckduckgo", "duckduckgo-lite", "stackexchange", "npm", "pypi", "crates", "github", "hackernews", "wikipedia", "searxng"]
 
 const TOOL_SUMMARY_MAX_LENGTH = 50
 
 function searchBackendLabel(id: SearchBackendId): string {
   switch (id) {
-    case "anthropic-native":
-      return "Anthropic web search"
-    case "openai-native":
-      return "OpenAI web search"
     case "google":
       return "Google"
     case "bing":
