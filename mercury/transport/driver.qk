@@ -337,7 +337,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
         s.cachePost = cachePost(at, joined, payload, anthropic.tail(request, false).length, anthropic.tail(request, true), marker.cacheControl.ttl == "1h")
       }
     }
-    send(s, at, joined, payload, limitMs)
+    post(s.http, at, joined, payload, limitMs)
     if (target.wire == "responses" && target.family == "openrouter" && payload.includes('"encrypted_content"')) {
       s.replay = { at, headers: joined, payload, limitMs }
     }
@@ -361,13 +361,26 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
 function cachePost(at: route.Origin, headers: Map<string, string>, body: string, endLength: int, suffix: string, hour: bool): CachePost uses clock {
   return { startedAt: clock.now(), hour, open: ms => {
     let http: Http = { tls: null, loop: null, deadline: 0 }
-    sendAs(http, at, "POST", headers, body.slice(0, body.length - endLength) + suffix, ms)
+    post(http, at, headers, body.slice(0, body.length - endLength) + suffix, ms)
     return http
   } }
 }
 
-function send(mut s: Stream, at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int) uses clock, network {
-  sendAs(s.http, at, "POST", headers, payload, limitMs)
+function acceptsGzip(at: route.Origin): bool {
+  if (at.plain || at.port != 443) return false
+  const query = at.path.indexOf("?")
+  const path = query < 0 ? at.path : at.path.slice(0, query)
+  return (at.host == "api.anthropic.com" && path == "/v1/messages") || (at.host == openaiClient.OPENAI_CHATGPT_HOST && path == openaiClient.OPENAI_CHATGPT_PATH)
+}
+
+function post(mut http: Http, at: route.Origin, headers: Map<string, string>, payload: string, limitMs: int) uses clock, network {
+  if (payload.length >= 1024 && acceptsGzip(at) && !headers.keys().some(key => key.toLowerCase() == "content-encoding")) {
+    let encoded = headers
+    encoded.set("Content-Encoding", "gzip")
+    sendAs(http, at, "POST", encoded, zlib.gzip(payload), limitMs)
+  } else {
+    sendAs(http, at, "POST", headers, payload, limitMs)
+  }
 }
 
 function sendAs(mut s: Http, at: route.Origin, method: string, headers: Map<string, string>, payload: string, limitMs: int) uses clock, network {
@@ -421,7 +434,7 @@ function failsOver(mut s: Stream, code: int) : bool uses clock, network, random 
   s.again = { ...again, rest: again.rest.slice(1) }
   s.via += 1
   s.head = false
-  send(s, at, again.headers, again.payload, again.limitMs)
+  post(s.http, at, again.headers, again.payload, again.limitMs)
   return true
 }
 
@@ -545,7 +558,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
           s.http.loop = null
           s.head = false
           s.tally = streamCutForensics.opened(clock.now(), next.payload.bytes().length)
-          send(s, replay.at, replay.headers, next.payload, replay.limitMs)
+          post(s.http, replay.at, replay.headers, next.payload, replay.limitMs)
           return [{ kind: "retry", index: 1, id: "", name: "", text: "", usage: null, fault: { ...refused, message: next.words, said: next.words }, retry: { attempt: 1, total: 1, waitMs: 0 } }]
         }
       }
@@ -786,7 +799,7 @@ function fellBack(mut s: Stream, riding: openaiSocketTransport.Riding, why: stri
   s.riding = null
   s.head = false
   s.events = 0
-  send(s, riding.at, riding.headers, riding.body, riding.limitMs)
+  post(s.http, riding.at, riding.headers, riding.body, riding.limitMs)
   return []
 }
 
