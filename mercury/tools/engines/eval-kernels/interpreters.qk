@@ -2,7 +2,7 @@ const PROBE_TTL_MS = 30000
 const PROBE_TIMEOUT_MS = 4000
 const PYTHON_VERSION = regex.compile("Python\\s+(\\d+)\\.(\\d+)", "")
 
-type Availability = { language: string, available: bool, version: string, interpreterPath: string, whyNot: string }
+type Availability = { language: string, available: bool, version: string, interpreterPath: string, whyNot: string, pending?: string }
 type Probe = { key: string, at: int, row: Availability }
 
 let recent: Probe | null = null
@@ -72,7 +72,7 @@ door function probed(key: string, candidates: string[], fallback: Availability, 
   }
   if (!settle) {
     begin(key, candidates, fallback)
-    return held?.row ?? (fallback.available ? fallback : unavailable("py", `probing ${candidates[0]} (the first answer is pending)`))
+    return held?.row ?? { ...fallback, pending: `probing ${candidates[0]} (the first answer is pending)` }
   }
   const probe = search(key, candidates, fallback)
   remember(probe)
@@ -166,8 +166,8 @@ function choice(language: string, cwd: string, settle: bool): Availability uses 
   return probed(key, candidates, fallback, settle)
 }
 
-function evalAvailability(cwd: string): Availability[] uses files, shell {
-  return [choice("py", cwd, false), choice("js", cwd, false)]
+function evalAvailability(cwd: string, settle?: bool): Availability[] uses files, shell {
+  return [choice("py", cwd, settle == true), choice("js", cwd, settle == true)]
 }
 
 function resolve(language: string, cwd: string): Availability uses files, shell, network, clock {

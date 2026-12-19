@@ -311,7 +311,7 @@ function evalLanguages(): healthReport.CheckResult uses files, shell {
   if (!evalContracts.evalEnabled()) {
     return { status: "off", evidence: `${healthReport.flagAsSet("MERCURY_EVAL")} \u{2014} the Eval tool is out of the catalogue` }
   }
-  const rows = interpreters.evalAvailability(filesCwd.getCwd(""))
+  const rows = interpreters.evalAvailability(filesCwd.getCwd(""), true)
   const evidence = rows.map(row => row.available ? `${row.language} ${row.version} @ ${row.interpreterPath}` : `${row.language} UNAVAILABLE (${row.whyNot})`).join(" · ")
   const count = rows.filter(row => row.available).length
   if (count == 0) {
