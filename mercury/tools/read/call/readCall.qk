@@ -111,7 +111,7 @@ function checkedInput(given: json.Value, seat: string): tool.Validation uses fil
 function readCall(given: json.Value, seat: string, model: string, history: dialog.Turn[], use?: tool.Use, origin: "tool" | "mention" = "tool"): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const cwd = filesCwd.getCwd(seat)
   const id = use?.id
-  let granted: fileReadLimits.FileReadingLimits | null = null
+  let room: fileReadLimits.Reservation = { id }
   let request = input(given)
   request.calledByProgram = use?.program != null
   let query = readQueryTarget.parseReadQueryTarget(request.file_path, cwd)
@@ -124,7 +124,7 @@ function readCall(given: json.Value, seat: string, model: string, history: dialo
   if (query != null || automaticProfile) {
     let parameters: Map<string, string> = new Map()
     parameters.set("view", "profile")
-    granted = fileReadLimits.reserve(seat, id)
+    const granted = fileReadLimits.reserve(seat, room)
     const asked: readJson.Request = { target: query ?? { source: request.file_path, suffix: "#read?view=profile", parameters }, input: request, seat, model, cwd, limits: granted, use }
     let answered: readJson.ReadQueryResult | null = null
     try {
@@ -141,24 +141,25 @@ function readCall(given: json.Value, seat: string, model: string, history: dialo
     }
   }
   if (target.isRemotePath(request.file_path)) {
-    const lane = remoteRead.read(request, seat, model, granted ?? fileReadLimits.reserve(seat, id), remoteRead.remoteAsk(given, use)) catch (e: textLane.Failed) {
+    const lane = remoteRead.read(request, seat, model, room, remoteRead.remoteAsk(given, use)) catch (e: textLane.Failed) {
       fail queryHinted(e, request.file_path)
     }
     return settle(lane, history, model, request.calledByProgram == true ? id : null)
   }
   if (origin == "mention" && imagePath.isImageFilePath(request.file_path, files.system() == "windows")) {
-    const available = granted ?? fileReadLimits.reserve(seat, id)
+    const available = fileReadLimits.reserve(seat, room)
     const caps = imageResizer.resolveCaps({ model, imagesInRequest: 0, role: "input" })
-    granted = { ...available, maxTokens: (imageResizer.base64LengthOf(caps.rawBytes) + 7) / 8 }
+    room.granted = { ...available, maxTokens: (imageResizer.base64LengthOf(caps.rawBytes) + 7) / 8 }
   }
-  const out = readFile(request, cwd, seat, model, history, id, granted)
+  const out = readFile(request, cwd, seat, model, history, room)
   if (summaryFoundNone && out.type == "text") {
     return { type: "text", file: out.file, shown: { ...out.shown, withoutProfileHint: true } }
   }
   return out
 }
 
-function readFile(given: readSchema.Input, cwd: string, seat: string, model: string, history: dialog.Turn[], id: string | null, granted: fileReadLimits.FileReadingLimits | null): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function readFile(given: readSchema.Input, cwd: string, seat: string, model: string, history: dialog.Turn[], mut room: fileReadLimits.Reservation): readSchema.Output uses files, shell, clock, random, screen, network, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  const id = room.id
   let request = given
   if (readTarget.readTargetsEnabled()) {
     const kind = readTarget.classifyReadTarget(request.file_path)
@@ -205,9 +206,8 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
     }
     parsedRanges = parsed.ranges
   }
-  const declared = granted ?? fileReadLimits.reserve(seat, id)
   try {
-    return settle(dispatch(fullFilePath, split.rawPath, request, parsedRanges, ext, seat, declared, model, richTarget), history, model, request.calledByProgram == true ? id : null)
+    return settle(dispatch(fullFilePath, split.rawPath, request, parsedRanges, ext, seat, room, model, richTarget), history, model, request.calledByProgram == true ? id : null)
   } catch (e: files.NotFound) {
     let alternate = readCallTarget.resolveCanonicalNearMissPath(fullFilePath)
     if (alternate == "") {
@@ -215,7 +215,7 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
     }
     if (alternate != "") {
       try {
-        let lane = dispatch(alternate, split.rawPath, request, parsedRanges, ext, seat, declared, model, richTarget)
+        let lane = dispatch(alternate, split.rawPath, request, parsedRanges, ext, seat, room, model, richTarget)
         if (alternate != fullFilePath && lane.type == "text") {
           lane = { type: "text", file: lane.file, shown: { ...lane.shown, resolvedName: paths.basename(filesPath.style(), alternate) } }
         }
@@ -252,11 +252,15 @@ function ignoredParameterNotes(seat: string, request: readSchema.Input, ext: str
   }
 }
 
-function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, model: string, richTarget: sqliteTargetPreview.ParsedRichTarget | null, key?: string): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, mut room: fileReadLimits.Reservation, model: string, richTarget: sqliteTargetPreview.ParsedRichTarget | null, key?: string): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   files.stat(resolvedPath)
   const keyPath = key ?? resolvedPath
   const image = readCallTarget.IMAGE_EXTENSIONS.includes(ext) || (ext == "" && readCallTarget.hasImageSignature(resolvedPath))
   ignoredParameterNotes(seat, request, ext, image)
+  if (ext == "ipynb") {
+    return readNotebook.readNotebookLane(resolvedPath, keyPath, request, seat, room)
+  }
+  const declared = fileReadLimits.reserve(seat, room)
   const media = fileTranscript.mediaFileFormat(resolvedPath)
   if (media != null) {
     const text = fileTranscript.extractMediaTranscript(resolvedPath, media, () => crew.halted(seat)) catch (e: fileTranscript.MediaTranscriptFailed) {
@@ -266,9 +270,6 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
   }
   if (ext != "" && binaryExtensions.hasBinaryExtension(richTarget != null ? richTarget.containerPath : rawPath) && ext != "pdf" && !image && sqliteTargetPreview.parseRichFormatTarget(rawPath) == null) {
     fail textLane.Failed { message: readResultText.binaryRefusal(ext), modelMessage: readResultText.binaryRefusal(ext, true) }
-  }
-  if (ext == "ipynb") {
-    return readNotebook.readNotebookLane(resolvedPath, keyPath, request, seat, declared)
   }
   if (image) {
     if (request.ocr || !factsCapabilities.modelReceivesImageBlocks(model)) {

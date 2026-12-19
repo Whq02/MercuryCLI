@@ -72,7 +72,7 @@ function asBytes(far: bridge.RemoteRead, ext: string, rich: sqliteTargetPreview.
   }
 }
 
-function read(input: readSchema.Input, seat: string, model: string, limits: fileReadLimits.FileReadingLimits, ask: bridge.RemoteAsk): readSchema.Output uses files, shell, clock, random, network, screen, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function read(input: readSchema.Input, seat: string, model: string, mut room: fileReadLimits.Reservation, ask: bridge.RemoteAsk): readSchema.Output uses files, shell, clock, random, network, screen, secrets fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   const raw = input.file_path.trim()
   const far = resolve(raw, ask)
   if (far.kind == "hosts") return readCall.rendered(raw, far.content, far.numLines)
@@ -88,6 +88,7 @@ function read(input: readSchema.Input, seat: string, model: string, limits: file
   const parsed = readCallTarget.parseLineRangesList(ranges)
   if (parsed.invalid != "") fail textLane.Failed { message: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ) : readResultText.invalidLineRange(parsed.invalid), modelMessage: parsed.tooMany ? readResultText.tooManyRanges(readSchema.MAX_RANGES_PER_READ, true) : readResultText.invalidLineRange(parsed.invalid, true) }
   if (!asBytes(far, ext, rich)) {
+    const limits = fileReadLimits.reserve(seat, room)
     if (ranges.length > 0) return multiRangeLane.readMultiRangeTextLane(far.path, far.path, request, parsed.ranges, ext, seat, limits)
     return textLane.readTextLane(far.path, far.path, request, ext, seat, limits)
   }
@@ -98,7 +99,7 @@ function read(input: readSchema.Input, seat: string, model: string, limits: file
     fail textLane.Failed { message: e.message }
   }
   try {
-    const data = readCall.dispatch(copy, far.path, request, parsed.ranges, ext, seat, limits, model, rich, far.path)
+    const data = readCall.dispatch(copy, far.path, request, parsed.ranges, ext, seat, room, model, rich, far.path)
     return renamed(data, copy, far.path)
   } catch (e: textLane.Failed) {
     fail textLane.Failed { message: e.message.split(copy).join(far.path), modelMessage: e.modelMessage == null ? null : e.modelMessage.split(copy).join(far.path) }
