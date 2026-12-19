@@ -1,0 +1,105 @@
+const SNAPSHOT_SCHEMA = 12
+const DIGEST_TAIL_BYTES = 4096
+const SNAPSHOT_MIN_BYTES = 256 * 1024
+const RECORD_ID_SCAN_CHUNK = 1024 * 1024
+const RECENT_MAX = 2
+
+type Snapshot = { schemaVersion: int, historyPart: string | null, byteCursor: int, prefixDigest: string, fold: transcriptsFold.FoldState }
+type View = { identity: string, modified: int, snap: Snapshot, result: transcriptReader.Past }
+
+let views: Map<string, View> = new Map()
+
+door function cached(path: string): View | null {
+  const hit = views.get(path)
+  if (hit != null) {
+    views.delete(path)
+    views.set(path, hit)
+  }
+  return hit
+}
+
+door function keep(path: string, view: View) {
+  views.delete(path)
+  if (views.size >= RECENT_MAX) views.delete(views.keys()[0])
+  views.set(path, view)
+}
+
+function snapshotPathFor(path: string): string {
+  return `${path}.resume-snapshot.json`
+}
+
+function prefixDigest(path: string, cursor: int): string uses files {
+  const size = min(cursor, DIGEST_TAIL_BYTES)
+  const bytes = files.part(path, cursor - size, size) catch {
+    return ""
+  }
+  return bytes.length == size ? hash.sha256Hex(bytes) : ""
+}
+
+function covers(path: string, snap: Snapshot, head: historyParts.HistoryExtent): bool uses files {
+  return snap.schemaVersion == SNAPSHOT_SCHEMA && snap.byteCursor > 0 && snap.byteCursor <= head.end && snap.historyPart == head.boundary && snap.prefixDigest != "" && snap.prefixDigest == prefixDigest(path, snap.byteCursor)
+}
+
+function readSaved(path: string): Snapshot | null uses files {
+  return json.parse<Snapshot>(files.read(snapshotPathFor(path))) catch {
+    return null
+  }
+}
+
+function extend(path: string, start: int, end: int, mut fold: transcriptsFold.FoldState): int uses files fails json.BadJson | json.Mismatch {
+  let at = start
+  let rest = ""
+  while (at < end) {
+    const bytes = files.part(path, at, min(RECORD_ID_SCAN_CHUNK, end - at))
+    if (bytes.length == 0) return -1
+    at += bytes.length
+    rest += bytes
+    const next = rest.lastIndexOf("\n") + 1
+    if (next == 0) continue
+    transcriptsFold.stepAll(fold, rest.slice(0, next))
+    rest = rest.slice(next)
+  }
+  return at - rest.length
+}
+
+function read(path: string, restore: bool): View | null uses files {
+  const stat = files.stat(path) catch { return null }
+  if (stat.size == 0) return null
+  const identity = `${stat.device}:${stat.inode}`
+  const hit = cached(path)
+  if (hit != null && hit.identity == identity && hit.modified == stat.modified && hit.snap.byteCursor == stat.size) return hit
+  const head = historyParts.historyHead(path)
+  if (head.end != stat.size) return null
+  let prior: Snapshot | null = null
+  if (hit != null && hit.identity == identity && hit.snap.byteCursor < head.end) {
+    prior = hit.snap
+  } else if (restore && stat.size >= SNAPSHOT_MIN_BYTES) {
+    prior = readSaved(path)
+  }
+  let fold = transcriptsFold.freshFold()
+  let cursor = 0
+  if (prior != null && covers(path, prior, head)) {
+    cursor = prior.byteCursor
+    fold = prior.fold
+  }
+  const next = extend(path, cursor, head.end, fold) catch { return null }
+  if (next <= 0) return null
+  const past = transcriptsFold.finished(fold).past catch { return null }
+  const digest = prefixDigest(path, next)
+  const after = files.stat(path) catch { return null }
+  if (digest == "" || after.size != stat.size || after.modified != stat.modified || after.inode != stat.inode || after.device != stat.device) return null
+  const view: View = { identity, modified: after.modified, snap: { schemaVersion: SNAPSHOT_SCHEMA, historyPart: head.boundary, byteCursor: next, prefixDigest: digest, fold }, result: past }
+  keep(path, view)
+  return view
+}
+
+function prime(path: string) uses files, shell, clock, random {
+  if (!flagRegistry.flagEnabled("MERCURY_RESUME_SNAPSHOT")) return
+  const size = files.stat(path).size catch { return }
+  if (size < SNAPSHOT_MIN_BYTES) return
+  const view = read(path, true)
+  if (view == null) return
+  const stored = readSaved(path)
+  if (stored != null && stored.byteCursor == view.snap.byteCursor && stored.historyPart == view.snap.historyPart && stored.prefixDigest == view.snap.prefixDigest) return
+  durablePublish.durableAtomicPublishSync(snapshotPathFor(path), json.stringify(view.snap), { mode: 0o600, parent: "must-stand" }) catch { return }
+}
