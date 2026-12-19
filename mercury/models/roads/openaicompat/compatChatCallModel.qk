@@ -62,8 +62,11 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   }
   const admitted = { ...target, model: verdict.model, variant: flags(lane, verdict.model), path: verdict.path ?? target.path, wire: verdict.wire ?? target.wire }
   const notes = verdict.notes
-  if (lane.nativeResponses == true && admitted.path.endsWith("/chat/completions") && toolEconomy.planToolPayload(request, request.model).form == "openrouter-native") {
-    return { refusal: "", kind: "", target: { ...admitted, wire: "responses", path: admitted.path.slice(0, admitted.path.length - "/chat/completions".length) + "/responses", variant: admitted.variant == "" ? "toolsearch" : admitted.variant + "+toolsearch" }, notes }
+  if (lane.nativeResponses == true && admitted.path.endsWith("/chat/completions")) {
+    const plan = toolEconomy.planToolPayload(request, request.model)
+    if (plan.form == "openrouter-native" || (admitted.family == "meta" && metaCallModel.hostedSearch(request, plan))) {
+      return { refusal: "", kind: "", target: { ...admitted, wire: "responses", path: admitted.path.slice(0, admitted.path.length - "/chat/completions".length) + "/responses", variant: admitted.variant == "" ? "toolsearch" : admitted.variant + "+toolsearch" }, notes }
+    }
   }
   return { refusal: "", kind: "", target: admitted, notes }
 }

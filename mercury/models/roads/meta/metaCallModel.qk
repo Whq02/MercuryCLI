@@ -3,6 +3,7 @@ function buildMetaExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Valu
   const asked = args.effortValue
   let extras: Map<string, json.Value> = new Map()
   extras.set("stream_options", compatWire.includeUsage())
+  if (args.cacheDomainKey != "") extras.set("prompt_cache_key", args.cacheDomainKey)
   if (vocabulary.length > 0 && asked != null) {
     const effort = gptPins.nearestSupportedWireEffort(asked, vocabulary)
     if (effort != null) {
@@ -14,6 +15,14 @@ function buildMetaExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Valu
     extras.set("max_completion_tokens", output)
   }
   return extras
+}
+
+function hostedSearch(request: dialog.Request, plan: toolEconomy.ToolPlan): bool {
+  if (plan.form != "meta-native" || request.effort == "none" || (request.outputFormat ?? "") != "" || request.strictTool != null) return false
+  const choice = request.toolChoice ?? ""
+  const forced = request.toolChoiceWire ?? ""
+  if ((choice != "" && choice != "auto") || (forced != "" && forced != "auto" && forced != '"auto"')) return false
+  return plan.tools.some(tool => tool.deferred == true) && !plan.tools.some(tool => tool.name == "tool_search")
 }
 
 function metaAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses secrets {

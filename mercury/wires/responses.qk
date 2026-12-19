@@ -7,7 +7,7 @@ type Stream = { items: Item[], identity: string, stop: string, done: bool, usage
 
 function encode(r: dialog.Request, variant: string, family: string): string {
   const first = family == "openai"
-  const system = first || family == "zen" || family == "openrouter" || family == "openai-compat" ? r.systemText : null
+  const system = first || family == "meta" || family == "zen" || family == "openrouter" || family == "openai-compat" ? r.systemText : null
   const router = family == "openrouter"
   const search = router && completions.has(variant, "toolsearch")
   const native = first && r.deferral == "openai-native"
@@ -18,7 +18,7 @@ function encode(r: dialog.Request, variant: string, family: string): string {
   const blind = completions.has(variant, "noimage")
   let out: string[] = []
   put(out, "{\"model\":", r.model)
-  const routed = router ? wirecore.parse(r.extra ?? "") : null
+  const routed = router || hosted ? wirecore.parse(r.extra ?? "") : null
   if (router) {
     if (openrouterCache.openrouterResponsesCache(r.model)) {
       out.push(',"cache_control":{"type":"ephemeral"}')
@@ -256,7 +256,15 @@ function encode(r: dialog.Request, variant: string, family: string): string {
     out.push("}")
     return out.join("")
   }
-  if (!router && !proxy) {
+  if (hosted) {
+    const level = wirecore.text(routed, "reasoning_effort")
+    if (level != "") {
+      put(out, ',"reasoning":{"effort":', level)
+      out.push("}")
+    }
+    const prefix = wirecore.text(routed, "prompt_cache_key")
+    if (prefix != "") put(out, ',"prompt_cache_key":', prefix)
+  } else if (!router && !proxy) {
     out.push(',"reasoning":{')
     if (r.effort != "") {
       put(out, '"effort":', r.effort)
@@ -416,7 +424,7 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
     case "response.reasoning_summary_part.added":
       return grow(state, data, "reasoning", "thinking", wirecore.number(data, "summary_index") > 0 ? "\n\n" : "")
     case "response.output_item.done":
-      return conclude(state, data, proxy, family == "openai")
+      return conclude(state, data, proxy, family == "openai", family == "meta")
     case "response.output_text.annotation.added":
       const annotation = wirecore.at(data, "annotation")
       const url = wirecore.text(annotation, "url")
@@ -526,13 +534,18 @@ function grow(mut state: Stream, data: json.Value, kind: string, said: string, p
   return [wirecore.event(said, index, state.items[index].id, "", piece)]
 }
 
-function conclude(mut state: Stream, data: json.Value, proxy: bool, first: bool): dialog.Event[] {
+function conclude(mut state: Stream, data: json.Value, proxy: bool, first: bool, meta: bool): dialog.Event[] {
   const item = wirecore.at(data, "item")
   const index = wirecore.number(data, "output_index")
   if (index < 0 || index >= state.items.length || state.items[index].kind != wirecore.text(item, "type") || state.items[index].done) {
     return [failed(state, "protocol", MALFORMED)]
   }
   state.items[index].done = true
+  const search = state.items[index].kind == "tool_search_call" || state.items[index].kind == "tool_search_output"
+  if (meta && search && wirecore.text(item, "execution") == "server") {
+    state.items[index].seal = json.stringify(item)
+    return []
+  }
   const streamed = state.items[index].pieces.join("")
   switch (state.items[index].kind) {
     case "web_search_call":
@@ -703,7 +716,7 @@ function finish(state: Stream): dialog.Reply {
         reply.parts.push(dialog.thinking(item.id, ""))
       }
       reply.parts.push({ kind: "call", id: item.call, name: item.name, text: whole, callNamespace: item.callNamespace })
-    } else if (item.kind == "reasoning" && sound && item.seal != "") {
+    } else if ((item.kind == "reasoning" || item.kind == "tool_search_call" || item.kind == "tool_search_output") && sound && item.seal != "") {
       reply.parts.push(dialog.thinking(item.id, item.seal))
     }
   }
