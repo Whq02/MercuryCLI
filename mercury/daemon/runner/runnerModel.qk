@@ -13,7 +13,27 @@ function applySeatModel(selector: string, words: string | null, replacedDefault:
   processState.setModelChoice(opened.selector, providerUsage.choiceSignOuts(opened.selector))
   if (opened.selector != previous && live.record != "") {
     switchBreadcrumbs(live.record, opened.selector, previous, words, replacedDefault)
+    tellSeatEngineSwitch(live.record, opened.selector)
   }
+}
+
+function tellSeatEngineSwitch(record: string, model: string) uses files, shell, screen, clock, random {
+  const memory = wirecore.at(settings.getSettingsWithSources().effective, "memory")
+  const tell = wirecore.at(memory, "tellEngineSwitch")
+  if (tell == null || tell.kind != "bool" || !tell.bool) {
+    return
+  }
+  let display = model
+  for (const entry of catalogueModels.buildModelCatalogue()) {
+    if (entry.value == model) {
+      display = entry.display_name
+      break
+    }
+  }
+  const at = clock.now()
+  const content = text.wrapInSystemReminder(factories.engineSwitchNoticeText(model, display, dates.iso(at)))
+  const notice: transcriptEntries.Note = { kind: "engineSwitch", at, content }
+  transcriptsWriter.keep(record, json.stringify(notice))
 }
 
 function savedDefaultModel(): string | null uses files, shell {
