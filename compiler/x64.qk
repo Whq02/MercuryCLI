@@ -19,7 +19,7 @@ type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[]
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   const start = a.size + a.stage.length
   dwarf.step(a, dwarf.UNDEFINED, 16, 0)
-  if (target.system == "macos") { out(a, 0x15756ff89) }
+  if (target.system == "macos") { out(a, 0x1575652ff89) }
   out(a, 0x1f0e48348e58948)
   if (target.slots > 0) { lazy(a, target) }
   x64call.direct(a, "rt_heap.begin")
@@ -42,14 +42,18 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
     } else {
       move(a, 0x18b, RAX, RBP, 0)
       out(a, 0x150)
-      move(a, 0x18d, RAX, RBP, 8)
+      move(a, target.system == "macos" ? 0x18b : 0x18d, RAX, RBP, 8)
       out(a, 0x150)
     }
     x64call.direct(a, "rt_os.args")
     out(a, 0x150)
   } else if (target.system != "windows") {
-    move(a, 0x18b, RAX, RBP, 0)
-    out(a, 0x110c5448d48)
+    if (target.system == "macos") {
+      move(a, 0x18b, RAX, RBP, 16)
+    } else {
+      move(a, 0x18b, RAX, RBP, 0)
+      out(a, 0x110c5448d48)
+    }
     move(a, 0x189, RAX, HEAP, layout.ENVIRONMENT)
   }
   x64call.direct(a, "main.main")
