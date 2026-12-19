@@ -260,6 +260,34 @@ function unmap(h: int, address: int, size: int): int {
   return address == 0 || size <= 0 ? 0 : rt_os.unmap(h, address, size)
 }
 
+function expandQ8(h: int, source: int, output: int, count: int, entry: int): int {
+  if (count <= 0) { return 0 }
+  const blocks = (count - 1) / 32 + 1
+  const group = rt_heap.alloc(h, 24)
+  const tiles = (blocks + 16383) / 16384
+  const cores = tiles > 1 ? rt_os.matrixCores(h, group) : 1
+  const many = cores < 2 ? 1 : cores < tiles ? cores : tiles
+  const records = rt_heap.alloc(h, many * 32)
+  let base = 0
+  for (let i = 0; i < many; i += 1) {
+    const data = records + 32 * i
+    const end = i + 1 == many ? count : (i + 1) * blocks / many * 32
+    store(data, source + base / 32 * 34)
+    store(data + 8, output + base * 4)
+    store(data + 16, end - base)
+    const worker = i + 1 == many ? 0 : rt_os.matrixStart(h, group, entry, data)
+    store(data + 24, worker)
+    if (worker == 0) { direct(h, entry, data, 0, 0) }
+    base = end
+  }
+  for (let i = 0; i + 1 < many; i += 1) {
+    const worker = load(records + 32 * i + 24)
+    if (worker != 0) { rt_os.matrixJoin(h, group, worker) }
+  }
+  rt_heap.free(h, records)
+  return rt_heap.freed(h, group, 0)
+}
+
 const MATRIX_WORDS = 112
 
 function matrix(h: int, a: int, b: int, out: int, rows: int, cols: int, depth: int, left: int, right: int, stride: int, transposed: int, scale: int, entry: int): int {

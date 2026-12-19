@@ -476,6 +476,9 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     }
     runtime(p, "rt_door", "call", 4)
     ilist.check(p, handler)
+  } else if (row.call == "rt_vector.expandQ8") {
+    ilist.func(p, t.target.name == "windows-x86-64" ? "rt_vector.expandQ8Win" : row.call)
+    ilist.call(p, "rt_native.expandQ8", args.length + 2)
   } else if (row.call == "rt_vector.gemm") {
     ilist.func(p, row.call)
     ilist.call(p, "rt_native.matrix", args.length + 2)
