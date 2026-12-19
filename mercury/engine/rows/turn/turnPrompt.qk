@@ -80,6 +80,7 @@ function settleSessionBriefs(record: string, history: dialog.Turn[], folded: boo
   }
   codeMode.loaded(kept.codeMode)
   advisorSettings.advisorSwitchLoaded(kept.advisor)
+  boardSeam.swarmSwitchLoaded(kept.swarm)
   if (flags.advise) {
     advisorSettings.saveAdvisorSwitch(record, true)
   }

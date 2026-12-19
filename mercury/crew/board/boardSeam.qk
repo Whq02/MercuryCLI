@@ -1,5 +1,7 @@
 const LEAD = "main"
 
+let sessionSwarm: bool | null = null
+
 function uuid(): string uses random {
   const digits = "0123456789abcdef"
   const bytes = random.bytes(16)
@@ -50,6 +52,25 @@ function opened() uses random {
 function swarmMasterEnabled(): bool uses files, shell {
   const enabled = wirecore.at(wirecore.at(settings.getSettingsForSource("userSettings"), "swarm"), "enabled")
   return enabled == null || enabled.kind != "bool" || enabled.bool
+}
+
+function swarmSessionEnabled(): bool uses files, shell {
+  return swarmMasterEnabled() && swarmSwitchOfSession()
+}
+
+door function swarmSwitchOfSession(): bool {
+  return sessionSwarm != false
+}
+
+door function swarmSwitchLoaded(on: bool | null) {
+  sessionSwarm = on
+}
+
+function saveSwarmSwitch(record: string, on: bool) uses files, shell, clock, random {
+  swarmSwitchLoaded(on)
+  if (record != "") {
+    transcriptsWriter.saveSwitch(record, "swarm-switch", on)
+  }
 }
 
 function agentOf(seat: string): string {

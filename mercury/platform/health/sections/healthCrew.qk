@@ -21,7 +21,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "image-decode", label: "Inline image decode", run: () => imageDecode() },
     { id: "agent-definitions", label: "Agent definitions", run: () => agentDefinitions() },
     { id: "seats", label: "Seats", run: () => seatsRow() },
-    healthReport.waitsFor("swarm", "Swarm", "crew/board/swarmChat.ts"),
+    { id: "swarm", label: "Swarm", run: () => swarmRow() },
     { id: "file-leases", label: "File leases", run: () => fileLeases() },
     healthReport.waitsFor("spawn-switches", "Crewmates", "tools/crewmate/spawnSwitches.ts"),
   ]
@@ -397,6 +397,16 @@ function seatsRow(): healthReport.CheckResult uses files, shell, clock {
     status: warning != null ? "info" : "ok",
     evidence: `${capacityCheck.seatCeilingValueWords(facts)} \u{b7} ${facts.readingSentence} \u{b7} ${seats} delegated lane${seats == 1 ? "" : "s"} for the crew (the seats)`,
     detail: `Sessions and crewmates all run under this one number; a seat is held only while a model call is in flight, and a call past the ceiling waits with its row saying so.${warning != null ? ` ${warning}.` : ""} Setting: ${facts.lever}.`,
+  }
+}
+
+function swarmRow(): healthReport.CheckResult uses files, shell {
+  const master = boardSeam.swarmMasterEnabled()
+  return {
+    status: master ? "ok" : "off",
+    evidence: master ? `crew chat messages ${boardSeam.swarmSessionEnabled() ? "shown" : "hidden"} for this session` : "crew chat messages off",
+    detail: "swarm.enabled in user settings.json shows or hides crew board messages in the chat; /swarm off hides them for one session. The crew board itself is always on.",
+    link: "/config",
   }
 }
 

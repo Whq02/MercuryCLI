@@ -1010,7 +1010,7 @@ function asked(selector: string, name: string, effort: string): dialog.Request u
 }
 
 function boardLines(): Line[] uses files, shell {
-  const shown = boardSeam.swarmMasterEnabled()
+  const shown = boardSeam.swarmSessionEnabled()
   const chat = boardStore.chat()
   let out: Line[] = []
   for (const event of boardStore.events()) {
