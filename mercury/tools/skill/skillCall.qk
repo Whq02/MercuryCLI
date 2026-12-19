@@ -74,7 +74,7 @@ function executeFork(command: loadSkillsDir.Skill, name: string, commandName: st
   const wanted = command.agent
   const base = (wanted == null ? null : active.find(agent => agent.agentType == wanted)) ?? active.find(agent => agent.agentType == crewmate.MERCURY_CREW_AGENT_TYPE) ?? (active.length > 0 ? active[0] : null)
   if (base == null) {
-    fail tools.Refused { why: "No agent definition is available to run this forked command." }
+    fail tools.Refused { why: recallResultWords.NO_AGENT.today, modelWhy: recallResultWords.NO_AGENT.text }
   }
   const leadModel = use.model
   const own = base.model ?? crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
