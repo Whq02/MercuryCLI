@@ -98,7 +98,9 @@ function unknownToolWords(requestedName: string, offered: dialog.Tool[], history
   return prompts.noSuchToolNear(shownName, near.name)
 }
 
-function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
   let names: string[] = []
   for (const tool of offered) {
     names.push(tool.name)
