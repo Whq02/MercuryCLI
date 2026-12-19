@@ -74,12 +74,8 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (runMode && prompt == "-") {
     prompt = null
   }
-  const rowsOut = runMode && commandLine.text(opts, "format") == "rows"
-  const rowsIn = rowsOut && commandLine.text(opts, "input") == "rows"
-  if (runMode && commandLine.text(opts, "format") == "json") {
-    screen.error(cli.notBuilt("--format json", "daemon/runner/runLaunch (the one JSON result)"))
-    return 1
-  }
+  const rowsOut = runMode && (commandLine.text(opts, "format") == "rows" || commandLine.text(opts, "format") == "json")
+  const rowsIn = rowsOut && commandLine.text(opts, "format") == "rows" && commandLine.text(opts, "input") == "rows"
   if (headless && !screen.canAsk() && !rowsIn) {
     const collected = runPrompt.readStdinWithPeek(!runMode ? 3000 : prompt == null ? -1 : 1000)
     if (collected == null && prompt == null) {

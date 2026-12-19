@@ -21,6 +21,8 @@ function reader(p: int): int uses files, shell, screen, network, clock, random, 
 }
 
 let plain = false
+let document = false
+let lastOutcome: json.Value | null = null
 
 door function plainRows(): bool {
   return plain
@@ -79,8 +81,11 @@ function rowReader(): int uses files, shell, screen, network, clock, random, sec
 
 function flush(p: int) uses screen, clock {
   if (plainRows()) {
-    for (const row of runnerRows.take()) {
-      screen.print(ndjsonSafeStringify.ndjsonSafeStringify(row))
+    const rows = runnerRows.take()
+    if (!kept(rows)) {
+      for (const row of rows) {
+        screen.print(ndjsonSafeStringify.ndjsonSafeStringify(row))
+      }
     }
     return
   }
@@ -105,8 +110,31 @@ door function open(p: int): int uses files, shell, screen, network, clock, rando
   return jobs.kept(spawn writer(p))
 }
 
-door function openRows(p: int, input: bool): int uses files, shell, screen, network, clock, random, secrets {
+door function kept(rows: json.Value[]): bool {
+  if (!document) {
+    return false
+  }
+  for (const row of rows) {
+    if (wirecore.text(row, "type") == "outcome") {
+      lastOutcome = row
+    }
+  }
+  return true
+}
+
+door function outcome(): json.Value | null {
+  return lastOutcome
+}
+
+function writeDocument(status: int): int uses screen, clock, random {
+  const last = outcome() ?? runnerRows.noOutcome(clock.now())
+  screen.print(ndjsonSafeStringify.ndjsonSafeStringify(last))
+  return status != 0 ? status : wirecore.text(last, "status") == "completed" ? 0 : 1
+}
+
+door function openRows(p: int, input: bool, whole: bool): int uses files, shell, screen, network, clock, random, secrets {
   plain = true
+  document = whole
   if (input) {
     jobs.kept(spawn rowReader())
   }
