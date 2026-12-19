@@ -21,7 +21,7 @@ door function remember(next: ZaiApiPlan) {
 
 door function storedZaiKeyPlan(): string uses secrets {
   try {
-    return secrets.get("zai") != null && secrets.get(ZAI_KEY_PLAN_SECRET) == "coding" ? "coding" : ""
+    return secrets.get("zai") != null && secrets.marked(ZAI_KEY_PLAN_SECRET) ? "coding" : ""
   } catch {
     return ""
   }
@@ -30,8 +30,8 @@ door function storedZaiKeyPlan(): string uses secrets {
 door function keepStoredZaiKeyPlan(plan: ZaiApiPlan) uses secrets {
   try {
     if (plan == "coding") {
-      secrets.set(ZAI_KEY_PLAN_SECRET, "coding")
-    } else if (secrets.get(ZAI_KEY_PLAN_SECRET) != null) {
+      secrets.mark(ZAI_KEY_PLAN_SECRET)
+    } else if (secrets.marked(ZAI_KEY_PLAN_SECRET)) {
       secrets.remove(ZAI_KEY_PLAN_SECRET)
     }
   } catch {
