@@ -1078,3 +1078,4 @@ src/screen/samples/SamplesListView.tsx -> mercury/screen/samples/SamplesListView
 src/screen/messages/RowErrorBoundary.tsx -> mercury/screen/messages/RowErrorBoundary.qk (a boundary awaits a spawned draw and keeps its row broken once it faults; no row is drawn through it yet)
 src/screen/messages/HookProgressMessage.tsx -> mercury/screen/messages/HookProgressMessage.qk (drawn by no tool row yet: no hook_progress frame reaches the screen)
 src/screen/messages/ResumeRecapCard.tsx -> mercury/screen/messages/ResumeRecapCard.qk (drawn by nothing yet: hopIntoSession makes no recap)
+src/screen/feedback/feedbackView.tsx -> mercury/screen/feedback/feedbackView.qk (drawn in the settings popup's frame)
