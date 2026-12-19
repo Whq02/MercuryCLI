@@ -58,9 +58,6 @@ function listsDocuments(discovery: string[]): bool {
   return !typed
 }
 
-<<<<<<< Updated upstream
-function searchDocuments(root: string, args: string[], pattern: string, directory: bool, seat: string): Found uses files, shell, clock, random, network fails ripgrep.RipgrepUsageError {
-=======
 function textArgs(args: string[], pattern: string): string[] {
   let result: string[] = []
   for (let i = 0; i < args.length; i += 1) {
@@ -112,7 +109,6 @@ function content(mut lines: string[], rows: string[], path: string, text: string
 }
 
 function searchDocuments(root: string, args: string[], pattern: string, directory: bool, seat: string, mode: string, rules: permissions.ToolPermissionContext): Found uses files, shell, clock, random, network fails ripgrep.RipgrepUsageError | tools.Refused {
->>>>>>> Stashed changes
   const discovery = discoveryArgs(args, pattern)
   if (directory ? !listsDocuments(discovery) : !documentText.isSearchableDocument(root)) {
     return { lines: [], paths: [], note: "" }
