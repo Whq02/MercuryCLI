@@ -72,6 +72,7 @@ type Turn = {
   thinkingPrefix?: string,
   mediaRefusal?: mediaRefusal.MediaRefusal,
   replyEffort?: string,
+  sentOn?: string,
 }
 
 type MessageEffortStep = { after: int, effort: string }
@@ -198,6 +199,7 @@ type Reply = {
   ended?: Ending,
   ingestMs?: int,
   wireModel?: string,
+  sentOn?: string,
 }
 
 function instructions(r: Request): string {

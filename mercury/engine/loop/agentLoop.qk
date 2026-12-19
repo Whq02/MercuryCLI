@@ -146,7 +146,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       if (prefixRow != null) {
         request.history.push({ role: "user", parts: [prefixRow], at: clock.now() })
       }
-      request.history.push({ role: "assistant", parts: said, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix })
+      request.history.push({ role: "assistant", parts: said, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix, sentOn: reply.sentOn })
       makeRequest.flush(request, session, request.history.length)
       runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
       crew.replied(session.crew, reply.usage)

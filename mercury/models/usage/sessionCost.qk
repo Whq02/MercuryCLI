@@ -68,7 +68,7 @@ function statedCostUSD(stated: string): float | null {
   return catalogueBody.amount(wirecore.at(held, "usd")) ?? (ticks == null ? null : ticks / 10000000000.0)
 }
 
-function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null) uses files, shell, screen, clock, random, secrets {
+function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null): string | null uses files, shell, screen, clock, random, secrets {
   const told = reply.usage
   const reads = max(told.cached, 0)
   const writes = max(told.written, 0)
@@ -81,7 +81,7 @@ function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, w
     cache_creation: { ephemeral_5m_input_tokens: told.written5m, ephemeral_1h_input_tokens: told.written1h }
   }
   if (usage.input_tokens + usage.output_tokens + reads + writes == 0) {
-    return
+    return null
   }
   const model = pricingModel(requested, reply.served)
   const credential = spendCredential.costCredential(model)
@@ -89,13 +89,11 @@ function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, w
   if (price.ok) {
     const settled = catch addToTotalSessionCost(price.value.costUSD, usage, model, price.value.basis, credential, workload)
     if (settled.ok) {
-      return
+      return credential
     }
   }
-  const counted = catch addToTotalSessionCost(0.0, usage, model, "unpriced", credential, workload)
-  if (!counted.ok) {
-    return
-  }
+  addToTotalSessionCost(0.0, usage, model, "unpriced", credential, workload) catch {}
+  return credential
 }
 
 function sessionSawUsage(): bool {
