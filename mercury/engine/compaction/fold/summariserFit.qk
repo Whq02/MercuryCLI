@@ -1,7 +1,7 @@
 const PERSISTED_OUTPUT_TAG = "<persisted-output>"
 const SHAPED_RESULT_NOTE = "trimmed for compaction; full result is in the transcript"
 
-type SummariserFit = { budgetTokens: int, limitTokens: int, fixedTokens: int, promptTokens: int, reserveTokens: int, window: int, blockingLimit: int }
+type SummariserFit = { budgetTokens: int, limitTokens: int, fixedTokens: int, promptTokens: int, reserveTokens: int, window: int, blockingLimit: int, ratio: float }
 
 type Split = { retiring: dialog.Turn[], rounds: int }
 
@@ -16,18 +16,18 @@ function fixedRequestTokens(history: dialog.Turn[], request: dialog.Request): in
   return gauge == null ? estimateFixedRequestTokens(request) : gauge.fixed.tokens
 }
 
-function summariserFitFor(seated: autoFoldWindow.Seated, fixedTokens: int, promptText: string, conversationTokens: int): SummariserFit {
+function summariserFitFor(seated: autoFoldWindow.Seated, fixedTokens: int, promptText: string, conversationTokens: int, ratio: float): SummariserFit {
   const holding = autoFoldWindow.windowHolding(seated, conversationTokens)
   const reserveTokens = max(0, holding.window - holding.effective)
   const promptTokens = (roughTokenEstimation.textQuarterTokens(promptText) + 2) / 4
   const driftSafe = holding.window * foldLimits.SUMMARISER_WINDOW_SHARE_PERCENT / 100 - reserveTokens
   const budgetTokens = max(foldLimits.SUMMARISER_BUDGET_FLOOR_TOKENS, min(holding.blockingLimit, driftSafe) - fixedTokens - promptTokens)
   const limitTokens = max(budgetTokens, holding.blockingLimit - fixedTokens - promptTokens)
-  return { budgetTokens, limitTokens, fixedTokens, promptTokens, reserveTokens, window: holding.window, blockingLimit: holding.blockingLimit }
+  return { budgetTokens, limitTokens, fixedTokens, promptTokens, reserveTokens, window: holding.window, blockingLimit: holding.blockingLimit, ratio }
 }
 
-function measure(rows: dialog.Turn[]): int {
-  return roughTokenEstimation.roughTokenCountEstimationForMessages(rows)
+function measure(rows: dialog.Turn[], ratio: float): int {
+  return requestGauge.weightedEstimate(rows, ratio)
 }
 
 function shapedResultPreview(text: string): string {
@@ -95,11 +95,11 @@ function stripImagesFromMessages(messages: dialog.Turn[]): dialog.Turn[] {
   return out
 }
 
-function foldOldestIntoParts(s: summarise.Summariser, rows: dialog.Turn[], budgetTokens: int, promptText: string, mut steps: ladder.FoldLadder): dialog.Turn[] uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
+function foldOldestIntoParts(s: summarise.Summariser, rows: dialog.Turn[], budgetTokens: int, ratio: float, promptText: string, mut steps: ladder.FoldLadder): dialog.Turn[] uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
   let current = rows
   const passes = groupByApiRound.groupMessagesByApiRound(rows).length + foldLimits.PTL_RETRY_LIMIT
   for (let pass = 0; pass < passes; pass += 1) {
-    if (measure(current) <= budgetTokens) {
+    if (measure(current, ratio) <= budgetTokens) {
       return current
     }
     const groups = ladder.rounds(current)
@@ -110,7 +110,7 @@ function foldOldestIntoParts(s: summarise.Summariser, rows: dialog.Turn[], budge
     let take = 0
     let size = 0
     while (take < groups.length - 1) {
-      const next = measure(ladder.workingOf(groups[take]))
+      const next = measure(ladder.workingOf(groups[take]), ratio)
       if (take > 0 && size + next > budgetTokens) {
         break
       }
@@ -125,7 +125,7 @@ function foldOldestIntoParts(s: summarise.Summariser, rows: dialog.Turn[], budge
     if (working.length == 0) {
       return current
     }
-    if (budgetTokens > foldLimits.SUMMARISER_BUDGET_FLOOR_TOKENS && measure(working) > budgetTokens) {
+    if (budgetTokens > foldLimits.SUMMARISER_BUDGET_FLOOR_TOKENS && measure(working, ratio) > budgetTokens) {
       const parts = ladder.foldAllAsText(s, head, promptText, steps)
       if (parts == null) {
         return current
@@ -141,16 +141,16 @@ function foldOldestIntoParts(s: summarise.Summariser, rows: dialog.Turn[], budge
 }
 
 function prefitSummariserInput(s: summarise.Summariser, messages: dialog.Turn[], fit: SummariserFit, split: Split | null, promptText: string, mut steps: ladder.FoldLadder): Prefitted uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
-  if (measure(messages) <= fit.budgetTokens) {
+  if (measure(messages, fit.ratio) <= fit.budgetTokens) {
     return { input: messages, shaped: false }
   }
   let rows = split == null ? messages : split.retiring
-  if (measure(rows) <= fit.budgetTokens) {
+  if (measure(rows, fit.ratio) <= fit.budgetTokens) {
     return { input: rows, shaped: true }
   }
   rows = capOlderToolResults(stripImagesFromMessages(foldMeasure.standing(rows)))
-  if (measure(rows) <= fit.budgetTokens) {
+  if (measure(rows, fit.ratio) <= fit.budgetTokens) {
     return { input: rows, shaped: true }
   }
-  return { input: foldOldestIntoParts(s, rows, fit.budgetTokens, promptText, steps), shaped: true }
+  return { input: foldOldestIntoParts(s, rows, fit.budgetTokens, fit.ratio, promptText, steps), shaped: true }
 }
