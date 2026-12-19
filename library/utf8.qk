@@ -181,7 +181,9 @@ function end(text: string, start: int): int {
   return found < 0 ? start - found : start + (found & 7)
 }
 
-function decodeAt(text: string, at: int): int {
+function decodeAt(text: string, at: int): int
+  requires at >= 0 && at < text.length
+{
   const lead = text.charCodeAt(at)
   if (lead < 0x80) {
     return (lead << 3) | 1
