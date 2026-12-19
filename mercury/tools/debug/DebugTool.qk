@@ -14,6 +14,13 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
   const cwd = filesCwd.getCwd(use.seat)
   if (input.op == "launch") {
     const adapter = input.adapter ?? dapAdapters.inferAdapter(input.program ?? "", cwd)
+    for (const pack of dapAdapters.carriedPacks(adapter)) {
+      const line = optionalAdapters.fetchLine(pack)
+      if (line != null) {
+        chat.say(line)
+        optionalAdapters.ensureCarried(pack) catch {}
+      }
+    }
     const resolved = dapAdapters.resolveAdapter(adapter, cwd)
     const missing = resolved == null ? adapter : adapter == "python" && resolved.preflightError != "" ? "debugpy" : ""
     if (missing != "") {

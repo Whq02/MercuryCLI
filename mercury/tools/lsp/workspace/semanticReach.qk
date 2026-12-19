@@ -387,13 +387,17 @@ function readFile(mut w: lspServerManager.World, mut st: Reach, graph: workspace
 }
 
 function semanticReach(mut w: lspServerManager.World, graph: workspaceGraph.Graph, investigated: string[], position: Position | null, mut scope: workspaceScope.ReadScope): Reach uses files, shell, network, clock, random {
-  w.cutoff = clock.now() + BUDGET_MS
   let readable: string[] = []
   for (const file of investigated) {
     if (workspaceScope.allowed(scope, file)) {
       readable.push(file)
+      const claimant = lspServerManager.getServerForFile(w, file)
+      if (claimant >= 0) {
+        lspServerInstance.ensurePacks(w.servers[claimant].config) catch {}
+      }
     }
   }
+  w.cutoff = clock.now() + BUDGET_MS
   let measure = impactEvidence.measuring(graph, readable, scope)
   const request = `[${json.stringify(processState.getSessionId())},${w.seat == "" ? "null" : json.stringify(w.seat)},${json.stringify(graph.root)},${json.stringify(investigated)},${position == null ? "null" : positionJson(position)}]`
   let st: Reach = { root: graph.root, uses: new Map(), gaps: [], projects: [], checked: 0, symbols: 0, unread: 0, outside: 0, planned: 0, symbolsLeft: SYMBOLS, chunks: { reused: 0, read: 0, left: 0, earlier: 0, capped: 0 }, pass: impactEvidence.passOf(w.evidence, request) }

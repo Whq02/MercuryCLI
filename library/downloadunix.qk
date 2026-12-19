@@ -53,6 +53,7 @@ function script(sums: string): string {
     "  ln \"$work/sum\" \"$receipt\"",
     "fi",
     "echo \"quicksilver is installed: $exe ($want)\"",
+    "\"$exe\" install --packs \"$base/packs\" || echo \"the language packs were not laid out; quicksilver fetches each at its first use\" >&2",
     "case \":$PATH:\" in",
     "  *\":$dir:\"*) ;;",
     "  *)",

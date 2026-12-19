@@ -2,6 +2,7 @@ function runtimeChecks(): healthReport.CheckSpec[] {
   return [
     { id: "version-locks", label: "Version locks", run: () => ({ status: "off", evidence: "pid-based version locking disabled" }) },
     { id: "crash-reports", label: "Crash reports", run: () => crashReports() },
+    { id: "runtime", label: "Node", run: () => nodeCheck() },
     { id: "shell", label: "Bash tool shell", run: () => shellCheck() },
     { id: "eval-kernels", label: "Eval languages", run: () => evalLanguages() },
     { id: "color", label: "Terminal color", run: () => terminalColor() },
@@ -180,18 +181,16 @@ function crashReports(): healthReport.CheckResult uses files, shell {
   return { status: "info", evidence: `${reports.length} recent \u{b7} newest: ${newest.at} ${newest.origin}${newest.component != null ? ` in ${newest.component}` : ""} \u{2014} ${newest.message.slice(0, 60)}${at != "" ? ` \u{b7} ${at}` : ""} \u{b7} ${crashReport.crashReportDirDisplay()}` }
 }
 
-type PackageVersion = { version?: string }
 
-function typescriptVersion(typescriptPath: string): string uses files {
-  const style = filesPath.style()
-  const packageJson = paths.join(style, paths.dirname(style, paths.dirname(style, typescriptPath)), "package.json")
-  const text = files.read(packageJson) catch {
-    return "?"
+function nodeCheck(): healthReport.CheckResult uses files, shell {
+  const pack = optionalAdapters.carriedPack("node")
+  if (pack == null) {
+    return { status: "warn", evidence: prompts.lspNoRuntimePack(optionalAdapters.hostPlatform()), fix: prompts.HEALTH_NODE_NO_PACK_FIX }
   }
-  const parsed = json.parse<PackageVersion>(text) catch {
-    return "?"
+  if (optionalAdapters.installedOptionalAdapter("node") == null) {
+    return { status: "info", evidence: prompts.healthNodeNotLaidOut(pack.version) }
   }
-  return parsed.version ?? "?"
+  return { status: "ok", evidence: prompts.healthNodeVendored(pack.version) }
 }
 
 function ideHands(): healthReport.CheckResult uses files, shell, network, clock, random {
@@ -200,7 +199,7 @@ function ideHands(): healthReport.CheckResult uses files, shell, network, clock,
   }
   const cwd = filesCwd.getCwd("")
   const probe = builtinServers.probeBuiltinTsServer(cwd)
-  const tsEvidence = probe.typescriptPath != "" ? `typescript@${typescriptVersion(probe.typescriptPath)}` : "no workspace typescript"
+  const tsEvidence = probe.typescriptPath != "" ? builtinServers.projectCompilerEvidence(probe) ?? `typescript@${probe.typescriptVersion != "" ? probe.typescriptVersion : "?"}` : "no workspace typescript"
   let lane = ""
   if (!clangdLane.mercuryLspCppEnabled()) {
     lane = `cpp lane off (${healthReport.flagAsSet("MERCURY_LSP_CPP")})`

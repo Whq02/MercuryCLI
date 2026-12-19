@@ -44,6 +44,14 @@ function serverEnv(config: lspTypes.ServerConfig): Map<string, string> uses file
   return env
 }
 
+function ensurePacks(config: lspTypes.ServerConfig) uses files, shell, network, clock fails lspServerManager.LspError {
+  for (const pack of config.packs) {
+    optionalAdapters.ensureCarried(pack) catch (e: optionalAdapters.AdapterInstall) {
+      fail lspServerManager.failure(prompts.lspPackNotFetched(pack, e.message))
+    }
+  }
+}
+
 function start(mut w: lspServerManager.World, i: int) uses files, shell, network, clock fails lspServerManager.LspError {
   if (w.servers[i].state == "running") {
     return
@@ -55,11 +63,7 @@ function start(mut w: lspServerManager.World, i: int) uses files, shell, network
   let spawned = false
   try {
     const folder = config.workspaceFolder != "" ? config.workspaceFolder : w.cwd
-    for (const pack of config.packs) {
-      optionalAdapters.ensureCarried(pack) catch (e: optionalAdapters.AdapterInstall) {
-        fail lspServerManager.failure(prompts.lspPackNotFetched(pack, e.message))
-      }
-    }
+    ensurePacks(config)
     lspClient.startClient(w, i, config.command, config.args, serverEnv(config), folder, [])
     spawned = true
     initialize(w, lspServerManager.find(w, name), initializeParams.buildInitializeParams(folder, config.initializationOptions, w.servers[i].rust), config.startupTimeout)

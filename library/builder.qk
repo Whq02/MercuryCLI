@@ -57,6 +57,10 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     }
   }
   files.write(`${out}/LANGUAGE.md`, [files.read("LANGUAGE.md"), files.read("LIBRARY.md"), files.read("MEMORY.md")].join("\n"))
+  const packs = said(shell.run(`${quote(host, local(host, `${out}/quicksilver-${host.name}${end}`))} install --collect-packs ${quote(host, local(host, `${out}/packs`))}`))
+  if (packs != 0) {
+    return packs
+  }
   const download = `.mercury/bin/download${end}`
   if (!made(download, ["library/download.qk", "library/downloadunix.qk", "library/downloadwindows.qk", "secure/shash256.qk"], runtime, host, false)) {
     return 1
