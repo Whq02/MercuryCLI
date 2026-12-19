@@ -102,3 +102,41 @@ function setSessionEffort(sessionId: string, effort: string, zone: localtime.Zon
   }
   return { state: lost(reply) ? "failed" : "refused", reason: (reply.ok ? detail : reply.error != "" ? reply.error : null) ?? "the effort was not set", next: "e retries" }
 }
+
+type RowResult = { control: string, note: contracts.ControlNote }
+
+let controlsInFlight: Map<string, bool> = new Map()
+let landedControls: RowResult[] = []
+
+door function controlsRunning(): bool {
+  return controlsInFlight.size != 0 || landedControls.length != 0
+}
+
+door function takeControls(): RowResult[] {
+  const ready = landedControls
+  landedControls = []
+  return ready
+}
+
+door function finishControl(control: string, note: contracts.ControlNote) {
+  controlsInFlight.delete(control)
+  landedControls.push({ control, note })
+}
+
+function controlWorker(control: string, sessionId: string, action: string, zone: localtime.Zone): int uses files, shell, network, clock, random {
+  try {
+    const note = action == "interrupt" ? await spawn interruptSession(sessionId, zone) : await spawn pauseOrResume(sessionId, action == "pause", zone)
+    finishControl(control, note)
+  } catch (fault: Fault) {
+    finishControl(control, { state: "failed", reason: `${fault.at}: ${fault.what}` })
+  }
+  return 0
+}
+
+door function startControl(control: string, sessionId: string, action: string, zone: localtime.Zone) uses files, shell, network, clock, random {
+  if (controlsInFlight.has(control)) {
+    return
+  }
+  controlsInFlight.set(control, true)
+  jobs.kept(spawn controlWorker(control, sessionId, action, zone))
+}

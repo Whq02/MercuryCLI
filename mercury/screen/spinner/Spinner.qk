@@ -1,7 +1,8 @@
 const WHIMSY_ROTATE_MS = 15000
 const LONG_TURN_TIP_MS = 1800000
 const LONG_TURN_TIP = "This turn has been running a while \u{2014} esc interrupts it, not its crewmates."
-const WORK_TICK_MS = 160
+const WORK_TICK_MS = liveGlyphs.WORK_TICK_MS
+const REDUCED_MOTION_HALF_BREATH_MS = 1000
 const SLOW_TICK_MS = 320
 const PI = 3.141592653589793
 const SHIMMER_FRAME_MS = 48
@@ -135,7 +136,8 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
   noteStacked(l.began, plan.stacked)
   const attention = attentionIntensity(l, now, reduced)
   const tinted = attention > 0 ? themeTheme.lerpHex(messageColor, theme.warning, attention) : messageColor
-  const glyph = color.paint(`${mark} `, reduced ? messageColor : tinted)
+  const bright = color.paint(`${mark} `, reduced ? messageColor : tinted)
+  const glyph = reduced && now / REDUCED_MOTION_HALF_BREATH_MS % 2 != 0 ? ThemedText.dimColor(bright) : bright
   const painted = attention > 0 ? color.paint(message, tinted) : reduced ? color.paint(message, messageColor) : l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, flash(now))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting"))
   let figures = ""
   if (plan.metaVisible) {

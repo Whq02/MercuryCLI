@@ -60,6 +60,7 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock, files, shell {
     screen.write(changed)
   }
   const written = clock.ticks()
+  motionGovernor.noteFrameCost((written - began) / 1000000, (written - diffed) / 1000000)
   const total: float = written - began
   const composing: float = composed - began
   const diffing: float = diffed - composed

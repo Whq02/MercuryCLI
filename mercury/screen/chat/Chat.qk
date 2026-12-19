@@ -301,6 +301,7 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
 
 function looking(): int uses files, shell, screen, network, clock, random, secrets {
   let wait = 0
+  let frameAt = clock.now()
   let missionSeen = -1
   let viewSaved = chat.expandedView()
   const mine = chat.generation()
@@ -309,7 +310,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       clock.sleep(NAP)
       continue
     }
-    wait = chat.pass(screen.keys(wait), clock.now())
+    const input = screen.keys(max(0, wait - (clock.now() - frameAt)))
+    frameAt = clock.now()
+    wait = chat.pass(input, frameAt)
     if (chat.generation() != mine) {
       break
     }
