@@ -115,13 +115,13 @@ function reconcileQueuedSends(mut s: State, facts: seatProjections.SessionFactsV
     }
     if (queuedIds.includes(send.clientMessageId)) {
       if (send.state != "queued") {
-        dressSend(s, send.clientMessageId, "queued", folding, now, out)
+        dressSend(s, send.clientMessageId, "queued", folding, out)
       }
     } else if (recovered.includes(send.clientMessageId)) {
       drop(s, send.clientMessageId)
       out.painted = true
     } else if (send.state == "queued" || (send.state == "delivered" && facts.atMs >= send.sentAtMs)) {
-      dressSend(s, send.clientMessageId, "taken", folding, facts.atMs, out)
+      dressSend(s, send.clientMessageId, "taken", folding, out)
     }
   }
   const ordered = queueOrderedSends(s.sends, queue)
@@ -132,7 +132,7 @@ function reconcileQueuedSends(mut s: State, facts: seatProjections.SessionFactsV
   return out
 }
 
-function dressSend(mut s: State, clientMessageId: string, state: daemonShared.SendState, folding: bool, takenAtMs: int, mut out: Reconciled) {
+function dressSend(mut s: State, clientMessageId: string, state: daemonShared.SendState, folding: bool, mut out: Reconciled) {
   let at = -1
   for (let i = 0; at < 0 && i < s.sends.length; i += 1) {
     if (s.sends[i].clientMessageId == clientMessageId) {
@@ -161,7 +161,7 @@ function dressSend(mut s: State, clientMessageId: string, state: daemonShared.Se
   if (queued == row.queued && heldFor == row.heldFor) {
     return
   }
-  s.echoRows.set(clientMessageId, { turn: queued ? row.turn : { ...row.turn, at: takenAtMs }, queued, heldFor })
+  s.echoRows.set(clientMessageId, { ...row, queued, heldFor })
   out.painted = true
 }
 
@@ -463,11 +463,11 @@ function pendingSinceMs(s: State): int | null {
   return since
 }
 
-function redressQueued(mut s: State, folding: bool, now: int): bool {
+function redressQueued(mut s: State, folding: bool): bool {
   let out: Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
   for (const send of s.sends.slice()) {
     if (send.state == "queued") {
-      dressSend(s, send.clientMessageId, "queued", folding, now, out)
+      dressSend(s, send.clientMessageId, "queued", folding, out)
     }
   }
   return out.painted

@@ -359,7 +359,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.anchored = true
           settled = true
         }
-        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, turn.at, part.id, part.system ?? false)) {
+        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, part.rowAt ?? turn.at, part.id, part.system ?? false)) {
           w.rows.push({ kind: "fold", text: part.text })
           const asked = at == 0 && fold != null ? fold.asked ?? null : null
           if (asked != null) {

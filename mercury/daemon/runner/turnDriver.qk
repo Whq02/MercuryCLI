@@ -234,7 +234,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   if (directTool) {
     chat.listen()
   }
-  const ran = startTurn.run(target, live.selector, live.allowed, kept, input, asked, id)
+  const ran = startTurn.run(target, live.selector, live.allowed, kept, input, asked, id, item.kind == "input" ? item.at : null)
   const operatorResult = directTool ? wrap.plain(chat.listened().join("\n")).trim() : ""
   if (operatorResult != "") {
     runnerRows.commanded("/tool", operatorResult, clock.now())

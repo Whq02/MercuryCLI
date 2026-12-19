@@ -121,7 +121,11 @@ function classifyPrompt(raw: string): Classified {
   return { mode: "plain", text: displayTags.stripDisplayTagsAllowEmpty(trimmed) }
 }
 
-function lastPromptText(records: dialog.Turn[]): string | null {
+function lastPromptText(records: dialog.Turn[], queued: string[]): string | null {
+  const pending = queued.at(-1)
+  if (pending != null) {
+    return promptRow(0, "", -1, pending, true).text
+  }
   for (let i = records.length - 1; i >= 0; i -= 1) {
     const rows = turnPromptRows(records[i], i, 0)
     if (rows.length > 0) {
@@ -172,7 +176,8 @@ function userMessages(turn: dialog.Turn, index: int): Message[] {
   for (const part of turn.parts) {
     const own = rowOf(part)
     if (out.length == 0 || (own != "" && own != row)) {
-      out.push({ id: own != "" ? own : turn.id ?? `${index}.${out.length}`, at: turn.at ?? -1, parts: [part] })
+      const at = part.kind == "text" ? part.rowAt ?? turn.at : turn.at
+      out.push({ id: own != "" ? own : turn.id ?? `${index}.${out.length}`, at: at ?? -1, parts: [part] })
       row = own
     } else {
       out[out.length - 1].parts.push(part)

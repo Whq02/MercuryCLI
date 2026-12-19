@@ -29,6 +29,7 @@ type Part =
     fields?: json.Value,
     asWritten?: bool,
     row?: string,
+    rowAt?: int,
     roadNote?: bool,
     system?: bool,
     virtual?: bool,

@@ -298,7 +298,7 @@ function recordsOf(mut tail: Tail, text: string, line: string): string[] uses fi
       fields.set("quicksilver", entryCodec.value(own))
       out.push(encoded(tail, meta("turn-start", fields), now))
       if (savesInput(note.id, note.parts)) {
-        messagesOf(tail, [{ role: "user", parts: note.parts, id: note.id, at: now }], now, out)
+        messagesOf(tail, [{ role: "user", parts: note.parts, id: note.id, at: note.sentAt ?? now }], now, out)
       }
     case "end":
       messagesOf(tail, note.turns, now, out)

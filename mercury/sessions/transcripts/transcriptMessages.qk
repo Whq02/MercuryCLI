@@ -813,11 +813,12 @@ function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.
       continue
     }
     const role = kind == "assistant" ? "assistant" : "user"
+    const at = stamp(row)
     if (role == "user") {
-      parts = parts.map(part => rowed(part, rowGraph.uuidOf(row)))
+      const uuid = rowGraph.uuidOf(row)
+      parts = parts.map(part => rowed(part, uuid, at))
     }
     const id = rowGraph.messageIdOf(row)
-    const at = stamp(row)
     const usage = kind == "assistant" ? usageOf(row) : null
     const last = turns.length - 1
     if (last >= 0 && turns[last].role == role && (role == "user" || (id != "" && id == lastId))) {
@@ -909,8 +910,11 @@ function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.
   return turns
 }
 
-function rowed(part: dialog.Part, row: string): dialog.Part {
+function rowed(part: dialog.Part, row: string, at?: int): dialog.Part {
   let each = part
+  if (each.kind == "text" && at != null) {
+    each.rowAt = at
+  }
   if (row != "" && (each.kind == "text" || each.kind == "result" || each.kind == "image" || each.kind == "document")) {
     each.row = row
   }

@@ -164,7 +164,7 @@ function recomputeSeat(mut seat: Seat, now: int): bool {
   }
   if (effects.redressQueued) {
     let sendsPart157 = seat.sends
-    painted = sends.redressQueued(sendsPart157, folding(seat), now) || painted
+    painted = sends.redressQueued(sendsPart157, folding(seat)) || painted
     seat.sends = sendsPart157
   }
   if (effects.dropRunningFold) {
@@ -1052,10 +1052,10 @@ door function sendBegun(id: string, draftKey: string, named: string | null, prep
   const kept: Retained | null = named == null && retained != null && retained.draftKey == draftKey ? retained : null
   const provisionalId = named ?? unconfirmed?.clientMessageId ?? kept?.id ?? fresh
   const mode = input.mode
+  const sentAtMs = unconfirmed?.sentAtMs ?? kept?.sentAtMs ?? input.sentAt ?? now
   let sendsPart842 = seat.sends
-  sends.echo(sendsPart842, provisionalId, daemonShared.echoTurn(provisionalId, prepared, now, meta), seat.facts.busy)
+  sends.echo(sendsPart842, provisionalId, daemonShared.echoTurn(provisionalId, prepared, sentAtMs, meta), seat.facts.busy)
   seat.sends = sendsPart842
-  const sentAtMs = unconfirmed?.sentAtMs ?? kept?.sentAtMs ?? now
   let send: daemonShared.SeatSend = { clientMessageId: provisionalId, draftKey, text: prepared.text, sentAtMs, state: "pending", mode }
   if (!meta) {
     send.source = { text: input.text, mode, pastedContents: pastes }
@@ -1105,7 +1105,7 @@ door function sendSettled(id: string, clientMessageId: string, draftKey: string,
   } else {
     let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
     let sendsPart886 = seat.sends
-    sends.dressSend(sendsPart886, clientMessageId, seat.facts.busy || folding(seat) ? "queued" : "delivered", folding(seat), now, out)
+    sends.dressSend(sendsPart886, clientMessageId, seat.facts.busy || folding(seat) ? "queued" : "delivered", folding(seat), out)
     seat.sends = sendsPart886
     if (out.demoted) {
       seat.completion.sendDemotedToQueued = true
@@ -1147,7 +1147,7 @@ door function sendUnconfirmed(id: string, clientMessageId: string, now: int) {
   let seat = found
   let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
   let sendsPart920 = seat.sends
-  sends.dressSend(sendsPart920, clientMessageId, "unconfirmed", folding(seat), now, out)
+  sends.dressSend(sendsPart920, clientMessageId, "unconfirmed", folding(seat), out)
   seat.sends = sendsPart920
   recomputeSeat(seat, now)
   paintSeat(seat)
@@ -1186,7 +1186,7 @@ door function withdrawLanded(id: string, clientMessageId: string, outcome: strin
     seat.sends = sendsPart949
     let out: sends.Reconciled = { painted: false, retiredWithRunner: false, lostWithRunner: false, demoted: false, taken: false }
     let sendsPart951 = seat.sends
-    sends.dressSend(sendsPart951, clientMessageId, "taken", folding(seat), now, out)
+    sends.dressSend(sendsPart951, clientMessageId, "taken", folding(seat), out)
     seat.sends = sendsPart951
   } else if (outcome == "unknown") {
     let sendsPart953 = seat.sends
