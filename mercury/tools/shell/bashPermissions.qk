@@ -586,7 +586,7 @@ function decideBashPermission(input: BashInput, context: permissions.ToolPermiss
   if (!rooted) {
     return earlyExitDenyCheck(input, context) ?? uploadAsk ?? unprovenAsk("the shell parser is unavailable for this command; retry it, or approve")
   }
-  const parsed = bashAst.parseForSecurity(command)
+  const parsed = floor.read.exact
   commandAnalysis.prepareShellCScripts(parsed, depth)
   const astDenied = astDenyCheck(input, context, astRoot)
   if (astDenied != null) {

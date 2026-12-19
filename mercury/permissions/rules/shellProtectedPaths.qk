@@ -12,7 +12,7 @@ function mercurySecretRefusal(named: string, secret: string): string {
 }
 
 function shellCredentialWritePath(floor: storeHomes.ShellFloor): string | null uses files, shell, clock, random, screen {
-  const written = credentialWrite.readCredentialWrite(floor.read.text, floor.read.dialect == "powershell", floor.cwd, floor.walk)
+  const written = credentialWrite.readCredentialWrite(floor)
   return written == null ? null : written.split(reading.UNREAD_PART).join(UNREAD_SHOWN)
 }
 
