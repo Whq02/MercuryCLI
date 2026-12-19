@@ -156,7 +156,7 @@ function saveTxJournal(from: string, owner: string): ideTransaction.TxRecord | n
   return record
 }
 
-function captureStep(root: string, owner: string, step: ideTransaction.TxStep) uses files, shell, clock, random, screen fails ideTransaction.TxFault {
+function captureStep(root: string, owner: string, step: ideTransaction.TxStep) uses files, shell, clock, random, screen, network, secrets fails ideTransaction.TxFault {
   if (ideTransaction.isCheckKind(step.kind)) {
     verificationState.recordToolCheck(root, owner, ideTransaction.observed(step))
   }
@@ -171,7 +171,7 @@ function laneOf(owner: string): string {
   }
 }
 
-function captureIntoJournal(root: string, owner: string, given: ideTransaction.TxStep, touched: string[]) uses files, shell, clock, random, screen fails ideTransaction.TxFault {
+function captureIntoJournal(root: string, owner: string, given: ideTransaction.TxStep, touched: string[]) uses files, shell, clock, random, screen, network, secrets fails ideTransaction.TxFault {
   let step = given
   const auto = step.auto
   if (auto != null) {
@@ -192,7 +192,7 @@ function captureIntoJournal(root: string, owner: string, given: ideTransaction.T
   }
 }
 
-function captureIntoRecord(root: string, owner: string, step: ideTransaction.TxStep, touched: string[]): ideTransaction.TxRecord | null uses files, shell, clock, random, screen fails ideTransaction.TxFault {
+function captureIntoRecord(root: string, owner: string, step: ideTransaction.TxStep, touched: string[]): ideTransaction.TxRecord | null uses files, shell, clock, random, screen, network, secrets fails ideTransaction.TxFault {
   const id = ideTransaction.openTransactionIdFor(root)
   if (id != null && id != "") {
     const noted = ideTransaction.noteStep({ id, owner, from: root, seat: "", step })
@@ -248,7 +248,7 @@ function relativeInRoot(root: string, cwd: string, file: string): string | null 
   return local != "" ? local : "."
 }
 
-function onTerminal(event: effectObserver.ToolTerminalEvent) uses files, shell, clock, random, screen {
+function onTerminal(event: effectObserver.ToolTerminalEvent) uses files, shell, clock, random, screen, network, secrets {
   const effect = event.effect
   const toolUseId = event.toolUseId
   if (effect == null || toolUseId == null || toolUseId == "") {
@@ -321,7 +321,7 @@ function onTerminal(event: effectObserver.ToolTerminalEvent) uses files, shell, 
   }
 }
 
-function onEvidence(owner: string, record: verificationState.EvidenceRecord, cwd: string, step: checkCoverage.CheckObservation) uses files, shell, clock, random, screen {
+function onEvidence(owner: string, record: verificationState.EvidenceRecord, cwd: string, step: checkCoverage.CheckObservation) uses files, shell, clock, random, screen, network, secrets {
   if (!txAutoCaptureEnabled()) {
     return
   }

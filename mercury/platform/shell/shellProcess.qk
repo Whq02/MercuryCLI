@@ -6,11 +6,11 @@ const TAIL_BYTES = 8192
 const RECENT_VIEW_LINES = 5
 const FULL_VIEW_LINES = 100
 
-door function begin(id: string): int uses files, shell, clock, random, screen {
+door function begin(id: string): int uses files, shell, clock, random, screen, network, secrets {
   return jobs.kept(spawn watched(id))
 }
 
-function watched(id: string): int uses files, shell, clock, random, screen {
+function watched(id: string): int uses files, shell, clock, random, screen, network, secrets {
   const task = shellTaskState.look(id)
   if (task == null) {
     return 0

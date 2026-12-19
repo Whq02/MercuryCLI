@@ -398,7 +398,7 @@ function sameAuto(row: TxStep, step: TxStep): bool {
   return mine != null && theirs != null && row.kind == step.kind && theirs.toolUseId == mine.toolUseId && theirs.lane == mine.lane
 }
 
-function noteStep(opts: NoteStepOptions): NoteStepResult uses files, shell, clock, random, screen fails TxFault {
+function noteStep(opts: NoteStepOptions): NoteStepResult uses files, shell, clock, random, screen, network, secrets fails TxFault {
   const root = resolveRoot(opts.from)
   let record = getTransaction(opts.id, root)
   if (record == null) {

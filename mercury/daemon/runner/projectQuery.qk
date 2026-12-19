@@ -176,7 +176,7 @@ function outside(root: string, target: string): bool uses files {
   return local == null || local == ".." || local.startsWith("../") || local.startsWith("..\\") || paths.isAbsolute(gitRoot.style(), local)
 }
 
-function resource(cwd: string, params: json.Value, context: permissions.ToolPermissionContext): json.Value uses files, shell, clock, random, screen fails wireErrors.RpcError {
+function resource(cwd: string, params: json.Value, context: permissions.ToolPermissionContext): json.Value uses files, shell, clock, random, screen, network, secrets fails wireErrors.RpcError {
   const raw = wirecore.text(params, "ref")
   const parsed = resourceContracts.parseMercuryRef(raw)
   if (parsed == null) {

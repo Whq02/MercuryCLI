@@ -15,7 +15,7 @@ type ToolTerminalEvent = {
 
 type ToolStartEvent = { owner: string, toolName: string, toolUseId: string | null, parentToolUseId?: string }
 
-type TerminalSubscriber = (event: ToolTerminalEvent) => void uses files, shell, clock, random, screen fails shell.NotStarted
+type TerminalSubscriber = (event: ToolTerminalEvent) => void uses files, shell, network, clock, random, screen, secrets fails shell.NotStarted
 
 type StartSubscriber = (event: ToolStartEvent) => void uses files, shell, clock, random, screen
 
@@ -55,7 +55,7 @@ function observeToolStart(event: ToolStartEvent) uses files, shell, clock, rando
   }
 }
 
-function observeToolTerminal(event: ToolTerminalEvent) uses files, shell, clock, random, screen {
+function observeToolTerminal(event: ToolTerminalEvent) uses files, shell, clock, random, screen, network, secrets {
   const effect = event.effect
   if (effect != null) {
     if (verificationState.verifyEvidenceEnabled() && effect.outcome == "succeeded" && effect.changedPaths.length > 0) {
