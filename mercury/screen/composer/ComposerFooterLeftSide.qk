@@ -15,6 +15,13 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   if (phase == "transcribing") {
     return [footerLeftSideView.dim(voiceSession.TRANSCRIBING_FOOTER)]
   }
+  if (facts.busy) {
+    const local = desktopSession.desktopSnapshot()
+    const desktop = local.phase == "driving" ? local : desktopClaim.desktopClaimFileSnapshot()
+    if (desktop.phase == "driving") {
+      return [color.paint("\u{25cf}", tokens.warning) + " " + desktopSession.drivingFooter(desktop.app)]
+    }
+  }
   const currentNotice = c.notifications.current
   const searchField = c.search.searching ? HistorySearchInput.HistorySearchInput(c.search.query, c.search.failed) : ""
   const noticeBlock = Notifications.noticeRowBlock(currentNotice)
