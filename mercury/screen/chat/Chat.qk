@@ -30,7 +30,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   }
   const start = sessionStart.takeFirstPrompt()
   if (start != null) commandQueue.enqueuePendingNotification({ value: start, skipSlashCommands: true, ridesNextWords: first != "", origin: "hook" }, clock.now())
-  terminalExperience.armTitles(terminalExperience.resolveTerminalExperience().terminalTitle.effective)
+  terminalExperience.arm(terminalExperience.resolveTerminalExperience())
   terminalWrite.armTabRing(globalConfig.getGlobalConfig().terminalProgressBarEnabled && capabilities.isProgressReportingAvailable(), terminalWrite.multiplexer())
   terminalQuerier.armTerminalProbe(terminalQuerier.planTerminalProbe())
   const unheld = concurrentSessions.jobRefusal()

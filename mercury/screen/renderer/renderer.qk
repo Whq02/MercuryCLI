@@ -68,6 +68,9 @@ function prepare(mut s: chat.Screen, now: int): Draw | null uses screen, clock, 
   if (columns != s.columns || rows != s.rows || s.state.history.length < s.turns) {
     s.state.pointer.selection = selection.idle()
   }
+  if (!terminalExperience.inVirtualList()) {
+    Messages.anchorRows(s.state)
+  }
   s.turns = s.state.history.length
   if (s.state.composer.model && !mercuryModel.scoped(selectors.pickerAddress(s.state) ?? "")) {
     s.state.composer = composer.modelled(s.state.composer, false)

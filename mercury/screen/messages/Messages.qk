@@ -1,7 +1,7 @@
 const PAGE_OVERLAP_ROWS = 2
 const TOP = 1000000000
 
-type State = { scroll: int, expanded: bool, cursor: string }
+type State = { scroll: int, expanded: bool, cursor: string, anchor?: transcript.SliceAnchor | null }
 
 type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, advisor?: noticeRows.AdvisorOrigin, system?: SystemTextMessage.SystemNote, pending?: { value: systemNotice.Notice, sentAt: int } }
 
@@ -181,6 +181,17 @@ function actionsBar(state: AppStateStore.AppState, width: int): string[] {
 }
 
 function rows(state: AppStateStore.AppState): Row[] {
+  const list = allRows(state)
+  const start = state.messages.anchor?.index ?? 0
+  return start == 0 ? list : list.slice(start)
+}
+
+function anchorRows(mut state: AppStateStore.AppState) {
+  const next = transcript.computeSliceStart(allRows(state), state.messages.anchor ?? null)
+  state.messages.anchor = next
+}
+
+function allRows(state: AppStateStore.AppState): Row[] {
   const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text" || block.round < state.live.round) } : state.live
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
   let list = compose(history, live, noticesOf(state), state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded, focusedConnector.hasFocusedSession() ? state.swarmLaunchedAt : boardStore.launchedAt(), state.fold, state.composer.asks.length == 0)

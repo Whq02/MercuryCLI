@@ -29,9 +29,15 @@ function resolveTerminalExperience(): TerminalExperienceResolution uses shell {
 }
 
 let titled = true
+let virtual = true
 
-door function armTitles(on: bool) {
-  titled = on
+door function arm(experience: TerminalExperienceResolution) {
+  titled = experience.terminalTitle.effective
+  virtual = experience.virtualScroll.effective
+}
+
+door function inVirtualList(): bool {
+  return virtual
 }
 
 door function titles(): bool {
