@@ -425,6 +425,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     }
     ilist.put(p)
   }
+  if (t.anchors.has(id)) {
+    const anchor = ilist.temp(p)
+    holds.taken(p)
+    holds.store(p, anchor)
+    ilist.load(p, anchor)
+  }
 }
 
 function cell(t: schema.Tree, mut p: schema.Piece, id: int) {

@@ -16,6 +16,7 @@ type Flow = {
   madeAt: Map<int, int>,
   blocks: Map<int, int>,
   carriers: Map<int, int>,
+  arguments: Map<int, int>,
   lent: Map<int, bool>
 }
 
@@ -118,6 +119,9 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region
     let target = LEAVES
     if (kind == tag.CALL && !spawned) {
       target = sent(t, flow, id, i)
+      if (target >= 0 && t.nodes[kid].tag == tag.ARROW) {
+        flow.arguments.set(kid, id)
+      }
     } else if (bound && i == 1) {
       target = id
     } else if (kind == tag.RETURN_STMT) {
@@ -140,7 +144,7 @@ function frames(mut t: schema.Tree, b: schema.Table) {
   if (!t.sharing || t.arrows.length == 0) {
     return
   }
-  let flow: Flow = { sources: new Map(), out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), madeAt: new Map(), blocks: new Map(), carriers: new Map(), lent: new Map() }
+  let flow: Flow = { sources: new Map(), out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), madeAt: new Map(), blocks: new Map(), carriers: new Map(), arguments: new Map(), lent: new Map() }
   for (const root of b.functions) {
     trace(t, flow, root, t.nodes[root].kids[3], LEAVES, root, root, root, false)
   }
@@ -192,7 +196,8 @@ function frames(mut t: schema.Tree, b: schema.Table) {
     if (arrows != null) {
       for (const arrow of arrows) {
         if (far.has(arrow)) {
-          const pinned = flow.carriers.get(arrow) == flow.blocks.get(decl)
+          const call = flow.arguments.get(arrow)
+          const pinned = flow.carriers.get(arrow) == flow.blocks.get(decl) || call != null && !emitcall.writes(t, b, call, decl)
           const last = flow.used.get(decl)
           const made = flow.madeAt.get(arrow)
           const sole = arrows.length == 1 && (last == null || made != null && last < made || pinned) && flow.region.get(arrow) == flow.region.get(decl)
@@ -205,6 +210,9 @@ function frames(mut t: schema.Tree, b: schema.Table) {
       }
       if (owner != -2) {
         t.cells.set(decl, owner)
+        if (flow.arguments.has(owner)) {
+          t.anchors.set(owner, true)
+        }
       }
     }
   }
