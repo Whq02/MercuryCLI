@@ -163,11 +163,12 @@ function decidePowerShellPermission(command: string, given: json.Value, effectiv
     return { behavior: "deny", message: hiddenReason, decisionReason: { type: "safetyCheck", reason: hiddenReason, operatorOnly: true } }
   }
   const trimmed = command.trim()
-  const selfProtect = shellProtectedPaths.shellSelfProtectionReason(trimmed, true, effectiveCwd)
+  const floor = storeHomes.shellFloor(trimmed, "powershell", effectiveCwd)
+  const selfProtect = shellProtectedPaths.shellSelfProtectionReason(floor)
   if (selfProtect != null) {
     return { behavior: "deny", message: selfProtect, decisionReason: other(selfProtect) }
   }
-  const leased = leaseTargets.shellLeaseDenial(trimmed, true, effectiveCwd, seat)
+  const leased = leaseTargets.shellLeaseDenial(floor, seat)
   if (leased != null) {
     return leased
   }
@@ -183,7 +184,7 @@ function decidePowerShellPermission(command: string, given: json.Value, effectiv
   if (prefixDeny != null) {
     return ruledVerdict(context, trimmed, prefixDeny, "deny")
   }
-  const secretPath = shellProtectedPaths.shellMercurySecretPath(trimmed, true, effectiveCwd)
+  const secretPath = shellProtectedPaths.shellMercurySecretPath(floor)
   if (secretPath != null) {
     const message = shellProtectedPaths.mercurySecretRefusal(secretPath, "it")
     return { behavior: "deny", message, decisionReason: other(message) }

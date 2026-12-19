@@ -31,6 +31,12 @@ function floorsWorld(cwd: string): reading.ReadWorld uses files, shell {
   return { cwd: cwd.split("\\").join("/"), home, homesRoot: paths.dirname("posix", home), ownNames: [], user: currentUser(), uid, windows: commandForms.readWorldUsesWindowsForms(), folderOf: null, returnsTo: null }
 }
 
+type ShellFloor = { cwd: string, read: reading.CommandReading }
+
+function shellFloor(command: string, dialect: reading.ShellDialect, cwd: string): ShellFloor uses files, shell, random {
+  return { cwd, read: commandAnalysis.readCommand(command, dialect, floorsWorld(cwd)) }
+}
+
 function readForFloors(command: string, powershell: bool, cwd: string, returnsTo: string | null, folderOf: ((word: string) => string | null uses files, shell) | null): reading.CommandReading uses files, shell, random {
   const world = floorsWorld(cwd)
   return commandAnalysis.readCommand(command, powershell ? "powershell" : "posix", { ...world, returnsTo, folderOf })

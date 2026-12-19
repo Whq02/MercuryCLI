@@ -391,9 +391,18 @@ function placesCertain(read: reading.ShellRead, text: string): bool {
 
 function oldFolderPlaces(read: reading.ShellRead, text: string, cwd: string | null, home: string | null, extra: string[]): string[] uses files, shell {
   const back = oldFolder.oldFolderReturn(read.commands, text)
+  return back == null ? [] : returnedFolders(back, read, cwd, home, extra)
+}
+
+function previousFolders(read: reading.CommandReading, cwd: string, homes: string[] | null): string[] uses files, shell {
+  const back = oldFolder.oldFolderReturn(read.read.commands, read.text)
   if (back == null) {
     return []
   }
+  return returnedFolders(back, read.read, cwd, storeHomes.floorsWorld(cwd).home, homes ?? storeHomes.mercuryHomes())
+}
+
+function returnedFolders(back: oldFolder.OldFolderReturn, read: reading.ShellRead, cwd: string | null, home: string | null, extra: string[]): string[] uses files, shell {
   let out: string[] = []
   if (cwd != null && cwd != "") {
     out.push(cwd)
