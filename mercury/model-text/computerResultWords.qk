@@ -122,7 +122,7 @@ const NO_DRIVER: resultText.Pair = { today: "no desktop driver: {reason}{remedy}
 
 const ROUTE: resultText.Pair = { today: "the Computer tool needs a model that receives images; {model} {where} receives text only in this release — switch to a model on a route that carries images (/model)", text: "Computer needs images. This release limits {model} {where} to text. Use /model for a model and route that accept images." }
 
-const IMAGE_REFUSAL: resultText.Pair = { today: "the model on the {where} route refused the image: {error} — {model} cannot drive the screen until the route carries images; switch to a model that receives images (/model)", text: "The {where} route model refused the image: {error}. {model} cannot use the screen until the route accepts images. Use /model to select a model that accepts images." }
+const IMAGE_REFUSAL: resultText.Pair = { today: "the model on the {where} route refused the image: {error} — {model} cannot drive the screen until the route carries images; switch to a model that receives images (/model)", text: "The {where} route model refused the image: {error}\n{model} cannot use the screen until the route accepts images. Use /model to select a model that accepts images." }
 
 const IMAGE_INPUT: resultText.Pair = { today: "the Computer tool needs a model that receives images; {reason}", text: "Computer needs a model that accepts images. {reason}" }
 
