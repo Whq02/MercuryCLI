@@ -4,7 +4,7 @@ type SignInField = { name: string, label: string, hint?: string, secret?: "maske
 
 type SignInModel = { id: string, contextWindow?: int, maxOutputTokens?: int, images?: bool, efforts?: string[] }
 
-type SignInWire = { baseUrl: string, dialect: "chat-completions" | "responses", headers?: Map<string, string>, models: SignInModel[], liveList: bool, skip?: string[] }
+type SignInWire = { baseUrl: string, dialect: "chat-completions" | "responses", headers?: Map<string, string>, sessionAffinityHeader?: string, models: SignInModel[], liveList: bool, skip?: string[] }
 
 type Route = { baseUrl?: string, dialect?: "chat-completions" | "responses" | "kiro" | "generatecontent" | "cursor", bearer?: bool }
 

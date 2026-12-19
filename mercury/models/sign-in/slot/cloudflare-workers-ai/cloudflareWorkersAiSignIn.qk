@@ -28,6 +28,7 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
   return {
     baseUrl: `${cloudflareAiGatewaySignIn.accountApi(login.fields?.get("account") ?? "")}/v1`,
     dialect: "chat-completions",
+    sessionAffinityHeader: "x-session-affinity",
     models: [
       { id: "@cf/zai-org/glm-5.3", contextWindow: 1048576, efforts: ["low", "high", "max"] },
       { id: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", contextWindow: 1048576, images: true, efforts: ["none", "low", "high", "max"] },

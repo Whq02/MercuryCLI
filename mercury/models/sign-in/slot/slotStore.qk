@@ -266,7 +266,7 @@ function signInEndpoints(taken: (id: string) => bool): compatEndpoints.CompatEnd
     }
     const wire = taken(signIn.id) ? null : wireOf(signIn)
     if (wire != null) {
-      endpoints.push({ name: signIn.id, named: true, builtIn: true, baseUrl: wire.baseUrl, label: signIn.label, models: [], dialect: wire.dialect, headers: wire.headers })
+      endpoints.push({ name: signIn.id, named: true, builtIn: true, baseUrl: wire.baseUrl, label: signIn.label, models: [], dialect: wire.dialect, headers: wire.headers, sessionAffinityHeader: wire.sessionAffinityHeader })
     }
   }
   return endpoints
