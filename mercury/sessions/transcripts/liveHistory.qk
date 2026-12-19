@@ -27,14 +27,25 @@ door function remember(cursor: Cursor | null) {
   current = cursor
 }
 
-function loaded(record: string, at: string, text: string): transcriptReader.Past fails json.BadJson | json.Mismatch {
+type Projection = { past: transcriptReader.Past, cursor: Cursor | null }
+
+function project(record: string, at: string, entries: Map<string, json.Value>[]): Projection fails json.BadJson | json.Mismatch {
   let state = transcriptsFold.freshFold()
-  transcriptsFold.stepAll(state, text)
-  const seen = transcriptsFold.finished(state)
-  if (at != "" && (seen.own || state.order.length == 0)) {
-    remember({ record, at, tip: seen.tip ?? "", lastId: seen.lastId ?? "", turn: state.turns, open: state.turnOpen, asking: state.asking, past: seen.past })
+  for (const entry of entries) {
+    transcriptsFold.step(state, entry)
   }
-  return seen.past
+  const seen = transcriptsFold.finished(state)
+  let cursor: Cursor | null = null
+  if (at != "" && (seen.own || state.order.length == 0)) {
+    cursor = { record, at, tip: seen.tip ?? "", lastId: seen.lastId ?? "", turn: state.turns, open: state.turnOpen, asking: state.asking, past: seen.past }
+  }
+  return { past: seen.past, cursor }
+}
+
+function loaded(record: string, at: string, text: string): transcriptReader.Past fails json.BadJson | json.Mismatch {
+  const projection = project(record, at, transcriptDecode.decodeTranscriptBuffer(text).entries)
+  remember(projection.cursor)
+  return projection.past
 }
 
 function before(record: string): Before | null uses files, shell, screen, clock, random {
@@ -71,11 +82,7 @@ function history(record: string): dialog.Turn[] uses files {
   return past.history
 }
 
-function extended(prior: Cursor, at: string, rows: string[]): Cursor | null fails json.BadJson | json.Mismatch {
-  const batch = transcriptDecode.decodeTranscriptBuffer(rows.join("\n"))
-  if (batch.entries.length != rows.length) {
-    return null
-  }
+function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[]): Cursor | null fails json.BadJson | json.Mismatch {
   let state = transcriptsFold.freshFold()
   state.past = prior.past
   state.turns = prior.turn
@@ -85,7 +92,7 @@ function extended(prior: Cursor, at: string, rows: string[]): Cursor | null fail
   let tip = prior.tip
   let lastId = prior.lastId
   let chain: Map<string, json.Value>[] = []
-  for (const entry of batch.entries) {
+  for (const entry of entries) {
     const kind = rowGraph.typeOf(entry)
     if (kind == "user" || kind == "assistant" || kind == "attachment" || kind == "system") {
       const next = rowGraph.uuidOf(entry)
@@ -110,7 +117,11 @@ function extended(prior: Cursor, at: string, rows: string[]): Cursor | null fail
 }
 
 function appended(prior: Cursor, at: string, rows: string[]) {
-  const next = extended(prior, at, rows) catch (e) {
+  const batch = transcriptDecode.decodeTranscriptBuffer(rows.join("\n"))
+  if (batch.entries.length != rows.length) {
+    return
+  }
+  const next = extended(prior, at, batch.entries) catch (e) {
     return
   }
   remember(next)
