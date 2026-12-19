@@ -42,18 +42,18 @@ function front(mut a: schema.Code, head: int[], size: int): string {
   return ""
 }
 
-function words(mut a: schema.Code, text: string) {
+function packText(mut words: int[], text: string) {
   const whole = text.length & -4
   for (let i = 0; i < whole; i += 4) {
-    a.words.push(text.charCodeAt(i) | (text.charCodeAt(i + 1) << 8) | (text.charCodeAt(i + 2) << 16) | (text.charCodeAt(i + 3) << 24))
+    words.push(text.charCodeAt(i) | (text.charCodeAt(i + 1) << 8) | (text.charCodeAt(i + 2) << 16) | (text.charCodeAt(i + 3) << 24))
   }
   let last = 0
   for (let i = text.length - 1; i >= whole; i -= 1) {
     last = (last << 8) | text.charCodeAt(i)
   }
-  a.words.push(last)
+  words.push(last)
   if ((whole & 4) == 0) {
-    a.words.push(0)
+    words.push(0)
   }
 }
 
