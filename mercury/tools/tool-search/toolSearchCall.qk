@@ -174,7 +174,7 @@ function searchToolsWithKeywords(query: string, deferred: tool.Tool[], all: tool
     const t = deferred[index]
     const nameParts = parseToolName(t.name)
     const isMcp = t.name.startsWith(MCP_PREFIX)
-    const hintLower = (t.searchHint ?? "").toLowerCase()
+    const hintLower = (t.searchHint?.today ?? "").toLowerCase()
     const keywordsLower = (t.searchKeywords ?? []).map(keyword => keyword.toLowerCase())
     const descriptionLower = described(t, model).toLowerCase()
     let requiredOk = true
@@ -236,7 +236,7 @@ function matchLinesFor(names: string[], all: tool.Tool[]): string[] {
   let lines: string[] = []
   for (const name of names) {
     const found = tool.findToolByName(all, name)
-    const hint = (found?.searchHint ?? "").trim()
+    const hint = (found?.searchHint?.text ?? "").trim()
     lines.push(hint == "" ? name : prompts.deferredToolLine(name, hint))
   }
   return lines

@@ -25,7 +25,7 @@ const TOOL: tool.Tool = {
   alwaysLoad: true,
   loadInFullOnCloud: true,
   maxResultSizeChars: 100000,
-  searchHint: "read and post on the session crew board from this cloud seat",
+  searchHint: deferredWords.CLOUD_BOARD,
   searchKeywords: ["swarm", "board", "posts", "messages", "crew"],
   isReadOnly: readsOnly,
   isConcurrencySafe: never
