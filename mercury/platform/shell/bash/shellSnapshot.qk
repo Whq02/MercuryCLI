@@ -432,9 +432,19 @@ function createAndSaveSnapshot(record: shellRecord.ShellRecord, keptNowhere: boo
   captureEnv.set("GIT_EDITOR", "true")
   captureEnv.set("MERCURY", "1")
   const userZsh = zshOfTheUser()
-  const zshAliases = userZsh != null ? zshLoginFilesRead(userZsh, session) : []
   const args = isEngine ? ["-l", "-c", captureScript] : ["-c", "-l", captureScript]
-  const run = runBounded(argvLine(record.path, args), captureEnv, SNAPSHOT_CAPTURE_BOUND_MS, true)
+  const capture = spawn runBounded(argvLine(record.path, args), captureEnv, SNAPSHOT_CAPTURE_BOUND_MS, true)
+  const zshAliases = userZsh != null ? zshLoginFilesRead(userZsh, session) : []
+  const run = await capture catch (e: Fault) {
+    if (loginShell.remembersFailedLoginRun(session)) {
+      noteFailedLoginRun(record.path)
+    }
+    if (hostBash) {
+      shellRecord.noteLoginFiles({ why: `${e.what} at ${e.at}`, change: THEN_RESTART })
+    }
+    dropped(stagingFilePath)
+    return null
+  }
   const carried = carriedBy(run, loginShell.carriesBashLoginExports(session, userZsh != null, record.origin))
   if (carried != null) {
     keepBashExports(record.path, carried)
