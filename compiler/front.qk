@@ -4,6 +4,14 @@ type Outcome = { pieces: schema.Piece[], whole: bool, claims: bool }
 
 type Turn = { front: Front, again: schema.Tree, more: bool }
 
+type Range = { from: int, to: int, first: int, last: int }
+
+type Base = { tree: schema.Tree, table: schema.Table }
+
+function checked(base: Base, job: Range): Outcome uses clock {
+  return unit(base.tree, base.table, job.from, job.to, job.first, job.last)
+}
+
 const UNIT = 65536
 
 function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter): Front uses clock {
@@ -105,6 +113,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   if (!tree.whole) {
     tree.stamp = jobemit.fingerprint(tree)
     lower.place(tree, b)
+    let jobs: Range[] = []
     let pieces: schema.Piece[] = []
     let next = 0
     let at = 0
@@ -133,14 +142,21 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
           last += 4
         }
       }
-      const o = arena unit(tree, b, from, at, next, last)
-      times.mark(timing, "unit")
+      jobs.push({ from: from, to: at, first: next, last: last })
+      next = last
+    }
+    const base: Base = { tree: tree, table: b }
+    let out: Outcome[] = []
+    for (const job of jobs) {
+      out.push(arena checked(base, job))
+    }
+    times.mark(timing, "unit")
+    for (const o of out) {
       if (o.whole) {
         let next = t
         next.whole = true
         return again(next, tree, timing)
       }
-      next = last
       for (const piece of o.pieces) {
         pieces.push(piece)
       }
