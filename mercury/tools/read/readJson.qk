@@ -151,6 +151,9 @@ function queryIn(request: Request, directory: string, offset: int, requestedLimi
   if (version(statOf(source.path)) != initial) {
     fail QueryFailed { message: readResultText.jsonQueryChangedWhileRunning(target.source), modelMessage: readResultText.jsonQueryChangedWhileRunning(target.source, true) }
   }
+  if (jsonQuerySource.remoteChanged(source)) {
+    fail QueryFailed { message: readResultText.jsonQueryChangedOnRemote(target.source), modelMessage: readResultText.jsonQueryChangedOnRemote(target.source, true) }
+  }
   const state = run.status != 0 ? "partial-error" : run.hasMore ? "page" : "complete"
   const span = run.shown == 0 ? "none" : `${offset + 1}-${offset + run.shown}`
   const header = prompts.jsonQueryHeader(target.source, identity, span, state)

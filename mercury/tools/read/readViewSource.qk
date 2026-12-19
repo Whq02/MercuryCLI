@@ -1,6 +1,6 @@
 function withReadViewSource(request: readJson.Request, source: string, additional: bool): string uses files, shell, random, network, screen, secrets, clock fails readJson.QueryFailed {
   if (target.isRemotePath(source)) {
-    return remoteCopy(source, request.use)
+    return remoteCopy(source, request.use).file
   }
   const local = filesPath.expandPath(source, request.cwd)
   let input: Map<string, json.Value> = new Map()
@@ -16,11 +16,17 @@ function withReadViewSource(request: readJson.Request, source: string, additiona
   return local
 }
 
-function remoteCopy(source: string, use: tool.Use | null): string uses files, shell, clock, random, network, screen, secrets fails readJson.QueryFailed {
+type RemoteCopy = { file: string, far: string, before: string | null }
+
+function remoteCopy(source: string, use: tool.Use | null): RemoteCopy uses files, shell, clock, random, network, screen, secrets fails readJson.QueryFailed {
   try {
     const far = remoteRead.resolve(source, remoteRead.remoteAsk({ file_path: source }, use))
     if (far.kind != "file") fail readJson.QueryFailed { message: resultText.render(readResultWords.NOT_FILE, [["source", source]]), modelMessage: resultText.render(readResultWords.NOT_FILE, [["source", source]], true) }
-    return bridge.remoteCopyFile(far.path)
+    bridge.readRangeViaRemote(far.path, 0, 0, 0)
+    const before = target.remoteGeneration(far.path)
+    return { file: bridge.remoteCopyFile(far.path), far: far.path, before }
+  } catch (e: ops.FileTooLarge) {
+    fail readJson.QueryFailed { message: readFileInRange.formatFileTooLargeMessage(e) }
   } catch (e: textLane.Failed | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError) {
     fail readJson.QueryFailed { message: e.message }
   }

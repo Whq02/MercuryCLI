@@ -155,6 +155,8 @@ function jsonQueryBadRange(range: string, model?: bool): string { return resultT
 
 function jsonQueryBool(name: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_BOOL, [["name", name]], model) }
 
+function jsonQueryChangedOnRemote(source: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_CHANGED_ON_REMOTE, [["source", source]], model) }
+
 function jsonQueryChangedWhileRunning(source: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_CHANGED_WHILE_RUNNING, [["source", source]], model) }
 
 function jsonQueryContinue(span: string, next: string, model?: bool): string { return resultText.render(readResultWords.JSON_QUERY_CONTINUE, [["span", span], ["next", next]], model) }
