@@ -72,7 +72,9 @@ function preservedReasoning(road: Road): bool uses files, shell, secrets {
 }
 
 function imagesSupported(model: string): bool uses files, shell, secrets {
-  return compatProbe.compatModelImageReading(model)?.supported ?? true
+  const reading = compatProbe.compatModelImageReading(model)
+  if (reading != null) return reading.supported
+  return factsCapabilities.modelReceivesImageBlocks(model) && desktopSession.imageRefusalOf(model) == null
 }
 
 type Turned = { idSlot: int | null, prefill: int | null, dialect: string }
@@ -150,7 +152,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
       words.push("claude-cache")
     }
   }
-  if (!imagesSupported(model)) {
+  if (!imagesSupported(modelId)) {
     words.push("noimage")
   }
   if (preservedReasoning(road)) {

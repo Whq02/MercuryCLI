@@ -232,6 +232,8 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   if (turn.apiError == true) {
     extra.set("isApiErrorMessage", true)
     if (turn.imageSidePx != null) extra.set("imageSidePx", turn.imageSidePx)
+    const refusedMedia = turn.mediaRefusal
+    if (refusedMedia != null) extra.set("mediaRefusal", wirecore.parse(json.stringify(refusedMedia)))
   }
   const errorClass = turn.error
   if (errorClass != null) {
@@ -843,6 +845,10 @@ function appendRows(given: dialog.Turn[], prior: string, rows: Map<string, json.
       }
       if (role == "assistant" && entryCodec.yes(row.get("isApiErrorMessage"))) {
         turn.apiError = true
+        const refusedMedia = row.get("mediaRefusal")
+        if (refusedMedia != null) {
+          turn.mediaRefusal = json.parse<mediaRefusal.MediaRefusal>(json.stringify(refusedMedia)) catch { null }
+        }
         const limit = row.get("imageSidePx")
         if (limit != null && limit.kind == "int" && limit.int > 0) turn.imageSidePx = limit.int
         const errorClass = entryCodec.string(row.get("error"))

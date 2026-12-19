@@ -51,7 +51,7 @@ door function admit(target: route.Target, request: dialog.Request, now: int): Ad
     return { refusal: `${label} requires a text model qualified as ${target.family}/<id>; /model lists the available text models.`, kind: "bad_request", target }
   }
   if (!credentialed(target.family)) {
-    return { refusal: "", kind: "", target: { ...target, model: id, variant: flags(lane, id) } }
+    return { refusal: "", kind: "", target: { ...target, model: id, variant: flags(lane, id, request.model) } }
   }
   compatRoadCatalogue.readIfPending(target.family, now)
   const snapshot = compatRoadCatalogue.held(target.family)
@@ -64,7 +64,7 @@ door function admit(target: route.Target, request: dialog.Request, now: int): Ad
   if (refused != "") {
     return { refusal: refused, kind: "bad_request", target }
   }
-  const admitted = { ...target, model: verdict.model, variant: flags(lane, verdict.model), path: verdict.path ?? target.path, wire: verdict.wire ?? target.wire }
+  const admitted = { ...target, model: verdict.model, variant: flags(lane, verdict.model, request.model), path: verdict.path ?? target.path, wire: verdict.wire ?? target.wire }
   const notes = verdict.notes
   if (lane.nativeResponses == true && admitted.path.endsWith("/chat/completions")) {
     const plan = toolEconomy.planToolPayload(request, request.model)
@@ -108,9 +108,9 @@ function empty(snapshot: compatRoadCatalogue.Snapshot | null): bool {
   return snapshot != null && catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError) == "empty"
 }
 
-function flags(lane: laneRoad.LaneRoad, id: string): string {
+function flags(lane: laneRoad.LaneRoad, id: string, model: string): string {
   let words: string[] = []
-  if (!lane.images(id)) {
+  if (!lane.images(id) || desktopSession.imageRefusalOf(engineModel.normalizeModelStringForAPI(model)) != null) {
     words.push("noimage")
   }
   const replays = lane.replays
@@ -339,7 +339,7 @@ function imageRefused(target: route.Target, fault: dialog.Fault, asked: dialog.R
   }
   const code = fault.code ?? ""
   const refused = said != "" ? `${code}: ${said}` : code
-  desktopSession.noteImageRefusal(asked.model, refused, clock.now())
+  desktopSession.noteImageRefusal(engineModel.normalizeModelStringForAPI(asked.model), refused, clock.now())
   const server = compatProbe.compatImageRefusalWords(asked.model, refused)
   const message = server != null ? `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${server} \u{2014} the server refused the image: ${refused}` : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: the model on the ${label} route refused the image: ${refused} \u{2014} the next request carries it as [image]; the Computer tool refuses on this model until /model picks one that receives images`
   return { ...fault, kind: compatFaults.faultKindOf(compatFaults.compatFaultToTypedError(fault), fault), message, mediaRefusal: { blockTypes: ["image"], detail: refused } }
