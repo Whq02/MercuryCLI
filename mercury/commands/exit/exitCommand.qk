@@ -59,7 +59,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
 function quit(): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const farewell = farewellAtThisClose()
   chat.end()
-  screen.print(testerDoor.farewellWithTesterDoor(farewell))
+  chat.sayFarewell(testerDoor.farewellWithTesterDoor(farewell))
   return "close"
 }
 
@@ -73,7 +73,7 @@ function farewell(message: string): string uses random {
 function leave(message: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const finalText = farewell(message)
   chat.end()
-  screen.print(testerDoor.farewellWithTesterDoor(finalText))
+  chat.sayFarewell(testerDoor.farewellWithTesterDoor(finalText))
   return "close"
 }
 

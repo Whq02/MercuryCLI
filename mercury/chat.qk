@@ -1072,6 +1072,14 @@ door function say(text: string) uses screen {
   }
 }
 
+door function sayFarewell(text: string) uses screen {
+  if (hearing) {
+    heard.push(text)
+  } else {
+    screen.print(text)
+  }
+}
+
 door function note(text: string) uses screen {
   if (hearing) {
     heard.push(text)
