@@ -23,6 +23,10 @@ function truncate(text: string): string {
   return `${text.slice(0, end)}\n[${text.length - end} characters cut]`
 }
 
+function said(part: dialog.Part): bool {
+  return part.kind == "text" && !(part.meta ?? false) && part.attachment == null
+}
+
 function transcriptExport(history: dialog.Turn[], id: string, cwd: string): TranscriptExport fails regexparse.BadPattern | regexprog.TooBig {
   const redactor = redactSecrets.createSecretRedactor([])
   function redacted(text: string): string {
@@ -53,6 +57,9 @@ function transcriptExport(history: dialog.Turn[], id: string, cwd: string): Tran
     let used: ExportTool[] = []
     for (const part of turn.parts) {
       if (part.kind == "text") {
+        if (!said(part)) {
+          continue
+        }
         texts.push(part.text)
       } else if (part.kind == "image") {
         texts.push("[image]")
@@ -164,7 +171,7 @@ function extractFirstPrompt(history: dialog.Turn[]): string fails regexparse.Bad
     }
     let text = ""
     for (const part of turn.parts) {
-      if (part.kind == "text") {
+      if (part.kind == "text" && said(part)) {
         text = part.text
         break
       }
@@ -231,7 +238,8 @@ function formatByteSize(bytes: int): string {
 
 function sessionName(record: string): string {
   const cut = max(record.lastIndexOf("/"), record.lastIndexOf("\\"))
-  return cut < 0 ? record : record.slice(cut + 1)
+  const name = cut < 0 ? record : record.slice(cut + 1)
+  return name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name
 }
 
 function content(chatting: chat.Chatting, asJson: bool): string | null uses files, shell {

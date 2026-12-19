@@ -76,7 +76,7 @@ function press(h: Held, key: keys.Key): Pressed {
     return { held: h, order: "" }
   }
   if (key.name == "escape") {
-    return { held: { ...h, step: "method" }, order: "" }
+    return { held: { ...h, step: "method", position: 0 }, order: "" }
   }
   if (key.name == "enter") {
     return { held: null, order: `${ORDER}${FILE}${h.field.text}` }
