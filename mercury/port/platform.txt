@@ -128,7 +128,7 @@ src/platform/health/sections/memory.ts -> mercury/platform/health/sections/healt
 src/platform/health/sections/settings.ts -> mercury/platform/health/sections/healthSettings.qk
 src/platform/health/sections/settings/sources.ts -> mercury/platform/health/sections/healthSettings.qk (folded)
 src/platform/health/sections/settings/model.ts -> mercury/platform/health/sections/healthSettings.qk (folded)
-src/platform/health/sections/auth.ts -> mercury/platform/health/sections/healthAuth.qk (the Helper model row waits on helperModel.readHelperHealth, which waits on the helper's serve)
+src/platform/health/sections/auth.ts -> mercury/platform/health/sections/healthAuth.qk
 src/platform/health/sections/interface.ts -> mercury/platform/health/sections/healthInterface.qk
 src/platform/health/sections/runtime.ts -> mercury/platform/health/sections/healthRuntime.qk
 src/platform/health/sections/durability.ts -> mercury/platform/health/sections/healthDurability.qk

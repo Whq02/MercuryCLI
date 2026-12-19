@@ -33,6 +33,22 @@ door function heldHelperEngine(): HelperEngineRead | null {
   return helperEngine
 }
 
+door function keepHelperEngine(read: HelperEngineRead) {
+  helperEngine = read
+}
+
+function refreshHelperEngine() uses files, shell, clock, screen {
+  const plan = engineInstall.llamaCppInstallPlan(localEngine.findLocalEngine(null))
+  if (plan == null) {
+    keepHelperEngine({ found: true })
+    return
+  }
+  keepHelperEngine({ found: false, reason: match (plan) {
+    { kind: "fetch" } => HELPER_2B_NEEDS_LLAMACPP_REASON,
+    { kind: "needs-llamacpp", needs } => `needs ${needs}`,
+  } })
+}
+
 door function heldHelperProcess(): HelperProcess | null {
   return helperProcess
 }
@@ -280,8 +296,66 @@ function readHelperPort(): int | null fails NotYet {
   fail NotYet { asked: "the helper's port read from the engine's served records (local-engine/serve servedByEngine)" }
 }
 
-function readHelperHealth(): HelperHealth | null fails NotYet {
-  fail NotYet { asked: "the helper model's health row: the engine read (local-engine/engine findLocalEngine) and its failure file (local-engine/serve)" }
+function readHelperFailure(size: localEngineContracts.HelperModelSize): string | null uses files, shell {
+  const text = files.read(engineServe.helperFailureFile()) catch {
+    return null
+  }
+  const record = json.parse(text) catch {
+    return null
+  }
+  if (record == null || record.kind != "map") {
+    return null
+  }
+  const reason = record.map.get("reason")
+  const wrote = record.map.get("size")
+  const pid = record.map.get("pid")
+  if (reason == null || reason.kind != "string" || wrote == null || wrote.kind != "string" || wrote.string != size || pid == null || pid.kind != "int" || !pidAlive.pidAlive(pid.int)) {
+    return null
+  }
+  return reason.string
+}
+
+function readHelperHealth(): HelperHealth | null uses files, shell, secrets, clock, screen, network {
+  const setting = readHelperModelSetting()
+  const size = servedSize(setting.size)
+  if (size == null) {
+    return null
+  }
+  if (setting.size == "2b") {
+    refreshHelperEngine()
+  }
+  const choice = helperModelChoices().find(row => row.size == size)
+  if (choice == null) {
+    return null
+  }
+  if (!choice.available) {
+    return { status: "warn", evidence: `${helperChoiceWords(choice)} \u{b7} not running`, fix: "/config \u{2192} Helper model" }
+  }
+  const failure = readHelperFailure(size)
+  if (failure != null) {
+    return { status: "warn", evidence: `${choice.label} \u{b7} ${failure}`, fix: "/config \u{2192} Helper model" }
+  }
+  if (localDiscovery.getCachedLocalDiscovery() == null) {
+    localDiscovery.refreshLocalDiscovery(false, clock.now())
+  }
+  const snapshot = localDiscovery.getCachedLocalDiscovery()
+  const state = readHelperModelState()
+  const port = state.port
+  const address = port != null ? `127.0.0.1:${port}` : null
+  let serving = ""
+  if (address != null && snapshot != null) {
+    const server = snapshot.servers.find(one => one.baseUrl == `http://${address}/v1`)
+    if (server != null && server.models.length > 0) {
+      serving = ` \u{b7} ${server.models[0].id} on ${address}`
+    } else {
+      serving = ` \u{b7} on ${address}`
+    }
+  } else if (address != null) {
+    serving = ` \u{b7} on ${address}`
+  } else {
+    serving = " \u{b7} starting when first needed"
+  }
+  return { status: state.enabled && (address != null || size == "session") ? "ok" : "info", evidence: `${choice.label}${serving} \u{b7} ${helperJobsWords(setting.compaction)}` }
 }
 
 type RunningEngineHealth = { backend: string | null, device: string | null, words: string | null }

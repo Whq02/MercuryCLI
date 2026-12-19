@@ -25,7 +25,7 @@ const PROVIDER_AUTH_PRESENTATION: Map<string, AuthPresentation> = {
   local: { label: "local", signIn: localAccounts.LOCAL_SETUP_WORDS },
 }
 
-function authChecks(): healthReport.CheckSpec[] uses files, shell, clock, random, screen, secrets {
+function authChecks(): healthReport.CheckSpec[] uses files, shell, clock, random, screen, secrets, network {
   const served = servingLocalEngines()
   let routed: string | null = null
   try {
@@ -49,8 +49,18 @@ function authChecks(): healthReport.CheckSpec[] uses files, shell, clock, random
   for (const presence of presences.filter(p => p.credentialed)) {
     checks.push({ id: `usage-${presence.id}`, label: `${routeLaw.providerDisplayName(presence.id)} usage`, run: () => providerUsageRow(presence.id) })
   }
+  checks.push({ id: "local-engine", label: helperModel.ENGINE_HEALTH_LABEL, run: () => localEngineRow() })
+  try {
+    const helper = helperModel.readHelperHealth()
+    if (helper != null) {
+      checks.push({ id: "helper-model", label: helperModel.HELPER_HEALTH_LABEL, run: () => ({ status: helper.status, evidence: helper.evidence, fix: helper.fix }) })
+    }
+  } catch (e: files.Denied) {
+    checks.push({ id: "helper-model", label: helperModel.HELPER_HEALTH_LABEL, run: () => {
+      fail e
+    } })
+  }
   return checks.concat([
-    { id: "local-engine", label: helperModel.ENGINE_HEALTH_LABEL, run: () => localEngineRow() },
     { id: "provider-slots", label: "Provider slots", run: () => providerSlots() },
     { id: "model-lists", label: "Model lists", run: () => modelLists() },
     { id: "web-search-door", label: "Web search", run: () => webSearchDoor() },

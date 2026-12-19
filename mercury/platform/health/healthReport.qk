@@ -20,7 +20,7 @@ type CheckSpec = {
 
 type HealthContext = { cwd: string, version: string, repo: git.GitRepoState | null, head: healthCertCore.CertHead }
 
-type HealthSectionRows = { id: string, title: string, checks: () => CheckSpec[] uses files, shell, clock, random, screen, secrets }
+type HealthSectionRows = { id: string, title: string, checks: () => CheckSpec[] uses files, shell, clock, random, screen, secrets, network }
 
 const EARLY_FAST_CHECKS = ["build-fresh", "ide-plane-fast", "mercury-processes", "session-scratch", "local-engine", "iface-computer-use", "shell"]
 

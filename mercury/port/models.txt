@@ -65,7 +65,7 @@ src/models/roads/groq/groqAccounts.ts -> mercury/models/roads/laneList.qk (folde
 src/models/roads/groq/groqCatalogue.ts -> mercury/models/roads/groq/groqCatalogue.qk
 src/models/roads/openaicompat/compatRoadAccounts.ts -> mercury/models/roads/openaicompat/compatRoadAccounts.qk
 src/models/roads/idSpaces.ts -> mercury/models/roads/idSpaces.qk
-src/models/roads/local/helperModel.ts -> mercury/models/roads/local/helperModel.qk (NotYet inside: starting the helper, its port and the helper's health row wait on the engine's serve and the GGUF server; the engine's health row does not wait 8 s for the engine read, which answers within its own probes' time)
+src/models/roads/local/helperModel.ts -> mercury/models/roads/local/helperModel.qk (NotYet inside: starting the helper and its port wait on the engine's serve and the GGUF server; the engine read is refreshed by the helper's health row, where today's choices also start it unawaited; the engine's health row does not wait 8 s for the engine read, which answers within its own probes' time)
 src/models/roads/local/localCatalogue.ts -> mercury/models/roads/local/localCatalogue.qk
 src/models/roads/local/localDiscovery.ts -> mercury/models/roads/local/localDiscovery.qk
 src/models/roads/melious/meliousAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
