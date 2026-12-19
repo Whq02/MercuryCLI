@@ -109,18 +109,6 @@ function wanted(p: Pilot): bool {
   return p.driving && turnStartedHere(daemonConnector.records(p.session), p.session)
 }
 
-function interruptHere(): bool uses files, shell, network, clock, random, screen {
-  const running = workCounts.workCounts(focusedConnector.workRoster().rows)
-  if (!focusedConnector.interrupt(clock.now())) {
-    return false
-  }
-  const line = crewFacts.crewStillRunningLine(running.agents)
-  if (line != null) {
-    say(line, "warning")
-  }
-  return true
-}
-
 function turnOff() uses files, shell, network, clock, random, screen, secrets {
   const p = pilotNow()
   if (p == null) {
@@ -181,7 +169,7 @@ function open() uses files, shell, network, clock, random, screen, secrets {
       driver: screenAnswer.screen.driver,
       sendWords: (text, clientMessageId) => sent(text, clientMessageId),
       tookSentLine: clientMessageId => daemonConnector.tookSentLine(session, clientMessageId),
-      interrupt: () => interruptHere(),
+      interrupt: () => interruptKeys.interruptFocusedTurn(clock.now()),
       notice: text => say(text, "warning"),
       rest: () => companionData.companionRest(id),
       shortcut: () => companionData.companionShortcut(id),

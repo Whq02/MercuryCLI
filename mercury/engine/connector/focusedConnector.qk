@@ -74,9 +74,37 @@ function sendWords(text: string, opts: connectorTypes.SendWordsOptions, now: int
   return id == "" ? noSessionConnector.sendWords() : daemonConnector.sendWords(id, text, opts, now)
 }
 
-function interrupt(now: int): bool uses files, shell, network, clock, random, screen {
-  const id = focusedSessionId()
-  return id != "" && daemonConnector.interrupt(id, now)
+let delivering: { id: string, interrupted: bool } | null = null
+
+door function posting(id: string) {
+  delivering = { id, interrupted: false }
+}
+
+door function waitingForReceipt(id: string): bool {
+  return delivering?.id == id
+}
+
+door function posted(id: string, receipt: connectorTypes.SendReceiptV1, now: int) uses files, shell, network, clock, random {
+  const pending = delivering
+  if (pending == null || pending.id != id) {
+    return
+  }
+  delivering = null
+  if (pending.interrupted && receipt.state != "refused") {
+    daemonConnector.interrupt(id, now)
+  }
+}
+
+door function interrupt(id: string, now: int): daemonConnector.InterruptPress uses files, shell, network, clock, random {
+  const press = daemonConnector.interrupt(id, now)
+  if (press != "idle" || delivering == null || delivering.id != id) {
+    return press
+  }
+  if (delivering.interrupted) {
+    return "repeat"
+  }
+  delivering.interrupted = true
+  return "first"
 }
 
 function sendNow(): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
