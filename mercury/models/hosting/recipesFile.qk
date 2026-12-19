@@ -4,7 +4,7 @@ const HOST_RECIPES_FILE_VERSION = 3
 const HOST_RECIPES_PUBLISHED_AT = "2026-12-09"
 const RECIPE_FIELDS = ["id", "label", "model", "gpu", "count", "nodes", "vramGb", "diskGb", "weightsGb", "image", "cuda", "flags", "source", "verification", "verified", "efforts", "pythonInstall", "context", "contextPerSlot", "kvBytesPerToken", "environment", "files", "engine", "imageSource", "install", "weightFile", "chatTemplateFile", "mmproj", "include", "weightManifest"]
 const VERIFICATION_KINDS = ["measured", "documented", "community", "unverified"]
-const EFFORT_WORDS = ["low", "medium", "high", "xhigh", "max"]
+const EFFORT_WORDS = checkpointPins.EFFORT_WORDS.value
 
 type HostRecipesFile = { version: int, publishedAt: string, recipes: recipes.HostRecipe[] }
 

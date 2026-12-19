@@ -1,5 +1,5 @@
-const SETUP_MODEL_TAG = "qwen3.5:9b"
-const SETUP_MODEL_LIBRARY = "ollama.com/library/qwen3.5"
+const SETUP_MODEL_TAG = checkpointPins.SETUP_MODEL_TAG.value
+const SETUP_MODEL_LIBRARY = checkpointPins.SETUP_MODEL_LIBRARY.value
 const SETUP_KEYS_LINE = "\u{21b5} run \u{b7} s skip \u{b7} esc stop"
 const SETUP_STOP = "stop"
 const SETUP_CHOOSE_KEYS = "\u{2191}\u{2193} choose \u{b7} \u{21b5} pick"

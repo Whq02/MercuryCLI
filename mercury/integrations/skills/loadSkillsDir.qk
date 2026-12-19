@@ -3,7 +3,7 @@ const SKILL_FALLBACK_LABEL = "skill"
 const SKILL_WALK_MAX_DEPTH = 8
 const EMPTY_SKILL_FILE_REASON = "the file is empty \u{2014} no frontmatter, no body"
 const BOOLEAN_OPT_OUT_KEYS = ["disable-model-invocation", "user-invocable"]
-const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"]
+const EFFORT_LEVELS = effortLadder.EFFORT_LEVELS
 const HEX = "0123456789abcdef"
 
 type Skill = {

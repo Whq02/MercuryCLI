@@ -6,7 +6,7 @@ function openrouterResponsesCache(model: string): bool {
   return model.startsWith("anthropic/")
 }
 
-const ALIBABA_EXPLICIT = ["deepseek/deepseek-v3.2", "qwen/qwen3-max", "qwen/qwen-plus", "qwen/qwen3.6-plus", "qwen/qwen3-coder-plus", "qwen/qwen3-coder-flash"]
+const ALIBABA_EXPLICIT = routePins.ALIBABA_EXPLICIT.value
 
 function ephemeral(): json.Value {
   let held: Map<string, json.Value> = new Map()

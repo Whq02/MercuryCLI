@@ -54,7 +54,7 @@ function mistralModelFacts(id: string): MistralModelFacts {
     facts = { contextWindow: live.contextWindow ?? facts.contextWindow, reasoning: live.reasoning ?? facts.reasoning, images: live.vision ?? facts.images, tools: live.tools ?? facts.tools, efforts: [] }
   }
   if (facts.reasoning ?? false) {
-    facts.efforts = pin?.efforts ?? ["none", "high"]
+    facts.efforts = pin?.efforts ?? familyPins.LEVELS_NONE_HIGH.value
   }
   return facts
 }

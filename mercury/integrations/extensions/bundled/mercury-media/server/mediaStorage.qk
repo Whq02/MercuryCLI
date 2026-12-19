@@ -763,7 +763,7 @@ function frameCount(frames: int | null, seconds: float | null, fps: int, model: 
   if (frames != null && seconds != null) {
     fail failed(prompts.MEDIA_FRAMES_OR_SECONDS)
   }
-  if (model == "minimax-h3-fl2va") {
+  if (model == modelIds.MINIMAX_H3_FL2VA.value) {
     if (fps != 24) {
       fail failed(prompts.MEDIA_MINIMAX_FPS)
     }
@@ -786,7 +786,7 @@ function frameCount(frames: int | null, seconds: float | null, fps: int, model: 
 
 function videoFrames(model: mediaCatalogue.MediaModel, frames: int | null, seconds: float | null, fps: int): int fails mediaSettings.MediaFailed {
   const recipe = model.recipe ?? model.id
-  if (recipe == "wan22-ti2v-5b" || recipe == "minimax-h3-fl2va") {
+  if (recipe == "wan22-ti2v-5b" || recipe == modelIds.MINIMAX_H3_FL2VA.value) {
     return frameCount(frames ?? (seconds == null ? model.frames : null), seconds, fps, recipe)
   }
   if (frames != null && seconds != null) {

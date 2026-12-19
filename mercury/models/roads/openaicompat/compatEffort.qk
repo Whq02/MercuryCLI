@@ -11,8 +11,8 @@ function hostModelEfforts(wireModel: string, dialect: string, reported: string[]
   if (levels != null) {
     return levels
   }
-  if (id == "kimi-k3" || id == "moonshotai/kimi-k3") {
-    return ["low", "high", "max"]
+  if (id == modelIds.KIMI_K3.value || id == modelIds.MOONSHOTAI_KIMI_K3.value) {
+    return familyPins.LEVELS_LOW_HIGH_MAX.value
   }
   return dialect == "chat-completions" ? [] : compatWire.localServerEfforts(dialect)
 }

@@ -32,6 +32,11 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   }
   const paths = sources()
   const given = contents(paths)
+  const issue = arena misplacedPin(given, host)
+  if (issue != "") {
+    screen.error(issue)
+    return 1
+  }
   if (!stands(runtime, host)) {
     return 1
   }
@@ -616,4 +621,120 @@ function local(host: schema.Target, path: string): string {
 
 function quote(host: schema.Target, text: string): string {
   return host.system == "windows" ? `"${text}"` : `'${text.split("'").join("'\\''")}'`
+}
+
+const PIN_FOLDER = "mercury/models/facts/pins/"
+
+function pinVocabulary(path: string, source: string, name: string, host: schema.Target): string[] {
+  let tree = schema.empty([{ name: inputs.stem(path), path, text: source, supplied: true }], host)
+  lexer.begin(tree, 0)
+  lexer.ensure(tree, source.length)
+  let words: string[] = []
+  let reading = false
+  let depth = 0
+  for (let i = 0; i < tree.ready; i += 1) {
+    const word = syntax.at(tree, i)
+    const kind = (tree.tokens[i] >> 24) & 7
+    if (!reading) {
+      reading = kind == tokenkind.ID && word == name
+    } else if (kind == tokenkind.STRING) {
+      if (i > 0 && (depth == 1 || syntax.at(tree, i - 1) == "[")) {
+        words.push(word)
+      }
+    } else if (word == "[") {
+      depth += 1
+    } else if (word == "]") {
+      depth -= 1
+      if (depth == 0) {
+        break
+      }
+    }
+  }
+  return words
+}
+
+function modelLiteral(word: string, stems: string[]): bool {
+  if (word == "" || word.includes(" ") || word.includes("://")) {
+    return false
+  }
+  const id = word.slice(word.lastIndexOf("/") + 1).toLowerCase()
+  if (id.endsWith(".gguf") || id.endsWith(".zip") || id.endsWith(".tar.gz")) {
+    return false
+  }
+  let numbered = false
+  for (let i = 0; i < id.length; i += 1) {
+    const c = id.charCodeAt(i)
+    if (c >= 48 && c <= 57) {
+      numbered = true
+    } else if ((c < 97 || c > 122) && c != 45 && c != 46 && c != 58) {
+      return false
+    }
+  }
+  return numbered && stems.some(stem => id.length > stem.length && id.startsWith(stem))
+}
+
+function literalPin(tree: schema.Tree, i: int, stems: string[], efforts: string[], road: bool): bool {
+  const kind = (tree.tokens[i] >> 24) & 7
+  if (kind != tokenkind.ID && kind != tokenkind.STRING) {
+    return false
+  }
+  const value = syntax.at(tree, i)
+  if (kind == tokenkind.STRING) {
+    if (modelLiteral(value, stems)) {
+      return true
+    }
+    if (value.includes("+") && !value.includes(" ") && value.split("+").filter(word => efforts.includes(word)).length >= 2) {
+      return true
+    }
+    if (road && i > 0 && i + 2 < tree.ready && syntax.at(tree, i - 1) == "[" && syntax.at(tree, i + 1) == "," && efforts.includes(value) && efforts.includes(syntax.at(tree, i + 2))) {
+      return true
+    }
+  }
+  if (i + 2 >= tree.ready || syntax.at(tree, i + 1) != ":") {
+    return false
+  }
+  const next = (tree.tokens[i + 2] >> 24) & 7
+  if (next == tokenkind.NUMBER && syntax.at(tree, i + 2) != "0" && syntax.at(tree, i + 2) != "1") {
+    return ["contextWindow", "maxContextWindow", "maxInputTokens", "maxOutputTokens", "costInPerMtok", "costOutPerMtok", "cacheWritePerMtok", "cachedInPerMtok"].includes(value)
+  }
+  if (i + 3 >= tree.ready || syntax.at(tree, i + 2) != "[" || !["efforts", "supportedReasoningEfforts", "thinkingLevels", "models", "inputModalities"].includes(value)) {
+    return false
+  }
+  if (((tree.tokens[i + 3] >> 24) & 7) == tokenkind.STRING) {
+    return true
+  }
+  return value == "models" && i + 6 < tree.ready && syntax.at(tree, i + 3) == "{" && syntax.at(tree, i + 4) == "id" && ((tree.tokens[i + 6] >> 24) & 7) == tokenkind.STRING
+}
+
+function misplacedPin(given: Map<string, string>, host: schema.Target): string {
+  const routes = "mercury/routetable.qk"
+  const pins = PIN_FOLDER + "gptPins.qk"
+  const stems = pinVocabulary(routes, given.get(routes) ?? "", "SPACES", host)
+  const efforts = pinVocabulary(pins, given.get(pins) ?? "", "WIRE_EFFORT_WORDS", host)
+  if (stems.length == 0 || efforts.length == 0) {
+    return "mercury/routetable.qk:1:1: declare the model namespaces and wire effort vocabulary in their tables"
+  }
+  let tree = schema.empty([], host)
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || path.startsWith(PIN_FOLDER) || !path.endsWith(".qk")) {
+      continue
+    }
+    const road = path.startsWith("mercury/models/") || path.startsWith("mercury/wires/") || path.startsWith("mercury/families/") || path.startsWith("mercury/transport/")
+    if (!road && !text.includes("contextWindow") && !text.includes("maxOutputTokens") && !text.includes("efforts") && !text.includes("models:") && !stems.some(stem => text.includes(stem))) {
+      continue
+    }
+    const unit = tree.files.length
+    tree.files.push({ name: inputs.stem(path), path, text, supplied: true })
+    lexer.begin(tree, unit)
+    lexer.ensure(tree, text.length)
+    if (tree.error != "") {
+      return tree.error
+    }
+    for (let i = 0; i < tree.ready; i += 1) {
+      if (literalPin(tree, i, stems, efforts, road)) {
+        return diag.at(tree, tree.tokens[i] >> 24, `move the model fact ${syntax.at(tree, i)} to ${PIN_FOLDER} with source and observedAt; use it only when the live row does not supply it`)
+      }
+    }
+  }
+  return ""
 }

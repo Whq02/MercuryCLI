@@ -149,7 +149,7 @@ function body(r: dialog.Request): string fails dialog.Fault {
     if (r.effort != "") {
       if (r.maxOutput > 0) out.push(",")
       out.push('"thinkingConfig":{')
-      if (r.model.startsWith("gemini-2.5")) {
+      if (r.model.startsWith(modelIds.GEMINI_2_5.value)) {
         const budget = r.effort == "low" ? 1024 : r.effort == "medium" ? 8192 : 24576
         out.push(`"thinkingBudget":${budget}`)
       } else {

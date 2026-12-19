@@ -55,7 +55,7 @@ function httpFailure(status: int, endpointLabel: string, road: string, words: ca
 }
 
 function pinRank(id: string, payg: bool): int {
-  if (payg && id.toLowerCase() == "qwen4-max") {
+  if (payg && id.toLowerCase() == modelIds.QWEN4_MAX.value) {
     return -1
   }
   const index = qwenPins.QWEN_DISPLAY_PINS.findIndex(pin => pin.id == id.toLowerCase())

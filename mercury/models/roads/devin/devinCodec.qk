@@ -4,7 +4,7 @@ const DEVIN_CLIENT = "chisel"
 const DEVIN_CATALOGUE_DISPLAYS = [3, 4, 6, 7, 8]
 const DEVIN_HIDDEN_DISPLAYS = [4, 6]
 const DEVIN_ROUTER_DISPLAY = 3
-const DEVIN_IMAGE_BLIND_UIDS = ["swe-1-6", "swe-1-6-fast"]
+const DEVIN_IMAGE_BLIND_UIDS = cataloguePins.DEVIN_IMAGE_BLIND_UIDS.value
 
 type DevinModelConfig = { uid: string, label: string, contextWindow: int, maxOutputTokens: int, images: bool, parallelToolCalls: bool, accountDefault: bool }
 

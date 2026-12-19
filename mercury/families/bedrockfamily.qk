@@ -3,5 +3,5 @@ function choose(model: string): route.Target | null {
   if (id == "") {
     return null
   }
-  return { family: "bedrock", wire: "completions", host: "bedrock-runtime.us-west-2.amazonaws.com", port: 443, path: "/openai/v1/chat/completions", model: id, auth: "bearer", variant: "noimage+low+medium+high+xhigh+max" }
+  return { family: "bedrock", wire: "completions", host: "bedrock-runtime.us-west-2.amazonaws.com", port: 443, path: "/openai/v1/chat/completions", model: id, auth: "bearer", variant: familyPins.BEDROCK_VARIANT.value }
 }

@@ -1,4 +1,4 @@
-const ZAI_MAX_OUTPUT_TOKENS = 131072
+const ZAI_MAX_OUTPUT_TOKENS = cataloguePins.ZAI_MAX_OUTPUT_TOKENS.value
 
 function buildZaiExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
   const vocabulary = glmPins.glmEffortsFor(args.wireModel)

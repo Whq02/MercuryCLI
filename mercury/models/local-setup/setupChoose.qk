@@ -4,16 +4,7 @@ function qwen35(blockCount: int, attentionLayers: int, kvHeadsPerLayer: int): lo
   return { kvHeads: attentionLayers * kvHeadsPerLayer, keyLength: 256, valueLength: 256, attentionLayers, blockCount }
 }
 
-const SETUP_PULL_CANDIDATES: setupTypes.SetupPullCandidate[] = [
-  { tag: "qwen3.5:0.8b", sizeWords: "1.2 GB", sizeBytes: 1200000000, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(24, 6, 2) },
-  { tag: "qwen3.5:2b", sizeWords: "3.1 GB", sizeBytes: 3100000000, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(24, 6, 2) },
-  { tag: "qwen3.5:4b", sizeWords: "4.0 GB", sizeBytes: 4000000000, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(32, 8, 4) },
-  { tag: setupTypes.SETUP_MODEL_TAG, sizeWords: "7.6 GB", sizeBytes: 7600000000, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(32, 8, 4) },
-  { tag: "qwen3.5:27b", sizeWords: "20 GB", sizeBytes: 20000000000, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(64, 16, 4) },
-  { tag: "qwen3.5:35b", sizeWords: "22 GB", sizeBytes: 22000000000, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(40, 10, 2) },
-  { tag: "qwen3.6:35b-a3b-coding", sizeWords: "24 GB", sizeBytes: 24000000000, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(41, 10, 2), note: "35B-A3B MoE \u{b7} 3B active \u{b7} coding" },
-  { tag: "qwen3.5:122b", sizeWords: "81 GB", sizeBytes: 81000000000, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(48, 12, 2) }
-]
+const SETUP_PULL_CANDIDATES: setupTypes.SetupPullCandidate[] = checkpointPins.SETUP_PULL_CANDIDATES.value
 
 function pullCandidateOf(tag: string): setupTypes.SetupPullCandidate | null {
   return SETUP_PULL_CANDIDATES.find(c => c.tag == tag)

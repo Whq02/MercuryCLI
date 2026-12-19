@@ -822,5 +822,5 @@ function focusedOptionSupports1m(value: string): bool {
   }
   const resolved = engineModel.parseUserSpecifiedModelRaw(stripContext1m(value))
   const generation = builtInModelTable.parseFirstPartyGeneration(builtInModelTable.familyDefaultsModel(resolved))?.stem
-  return generation == "claude-opus-4-6" || generation == "claude-sonnet-4-6"
+  return generation == firstPartyIds.CLAUDE_OPUS_4_6.value || generation == firstPartyIds.CLAUDE_SONNET_4_6.value
 }

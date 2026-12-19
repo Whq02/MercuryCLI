@@ -1,5 +1,5 @@
 const MINIMAX_VIDEO_BASE = "https://api.minimax.io"
-const MINIMAX_VIDEO_MODEL = "MiniMax-H3"
+const MINIMAX_VIDEO_MODEL = modelIds.MINIMAX_H3.value
 const VIDEO_POLL_INTERVAL_MS = 10000
 const STATES = ["queued", "running", "succeeded", "failed", "cancelled"]
 

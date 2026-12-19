@@ -157,7 +157,7 @@ function pick(model: string): Target | null {
   if (worded != null) {
     return resolve(worded.lane, model)
   }
-  if (lowered == "deepseek-v4-1-flash-1017") {
+  if (lowered == modelIds.DEEPSEEK_V4_1_FLASH_1017.value) {
     return resolve("mistral", model)
   }
   for (const space of routetable.SPACES) {

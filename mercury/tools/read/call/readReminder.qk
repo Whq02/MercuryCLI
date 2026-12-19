@@ -14,7 +14,7 @@ door function takenBy(id: string): bool {
 }
 
 function cyberRiskReminderFor(engineModel: string): string uses files, shell {
-  return modelNames.getCanonicalName(engineModel) == "claude-opus-4-6" ? "" : prompts.CYBER_RISK_MITIGATION_REMINDER
+  return modelNames.getCanonicalName(engineModel) == firstPartyIds.CLAUDE_OPUS_4_6.value ? "" : prompts.CYBER_RISK_MITIGATION_REMINDER
 }
 
 function textCarriesReminder(text: string): bool {

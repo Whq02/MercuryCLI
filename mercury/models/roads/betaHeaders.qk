@@ -1,4 +1,4 @@
-const CODING_20250219_BETA_HEADER = "claude-code-20250219"
+const CODING_20250219_BETA_HEADER = firstPartyIds.CLAUDE_CODE_20250219.value
 const CONTEXT_1M_BETA_HEADER = "context-1m-2025-08-07"
 const STRUCTURED_OUTPUTS_BETA_HEADER = "structured-outputs-2025-12-15"
 const TOOL_SEARCH_BETA_HEADER_1P = "advanced-tool-use-2025-11-20"

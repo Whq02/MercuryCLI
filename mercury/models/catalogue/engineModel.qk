@@ -1,35 +1,8 @@
 const CONTEXT_SUFFIX = "[1m]"
 
-const DISPLAY_NAMES: Map<string, string> = {
-  "claude-fable-5": "Fable 5",
-  "claude-fable-5-1": "Fable 5.1",
-  "claude-fable-5-2": "Fable 5.2",
-  "claude-mythos-5": "Mythos 5",
-  "claude-mythos-5-1": "Mythos 5.1",
-  "claude-mythos-5-2": "Mythos 5.2",
-  "claude-opus-5-5": "Opus 5.5",
-  "claude-opus-5": "Opus 5",
-  "claude-opus-4-8": "Opus 4.8",
-  "claude-opus-4-7": "Opus 4.7",
-  "claude-opus-4-6": "Opus 4.6",
-  "claude-opus-4-5-20251101": "Opus 4.5",
-  "claude-opus-4-1-20250805": "Opus 4.1",
-  "claude-sonnet-5-5": "Sonnet 5.5",
-  "claude-sonnet-5": "Sonnet 5",
-  "claude-sonnet-4-6": "Sonnet 4.6",
-  "claude-sonnet-4-5-20250929": "Sonnet 4.5",
-  "claude-haiku-5-5": "Haiku 5.5",
-  "claude-haiku-4-5-20251001": "Haiku 4.5",
-  "claude-opus-4-5": "Opus 4.5",
-  "claude-opus-4-1": "Opus 4.1",
-  "claude-sonnet-4-5": "Sonnet 4.5",
-  "claude-haiku-4-5": "Haiku 4.5"
-}
+const DISPLAY_NAMES: Map<string, string> = cataloguePins.DISPLAY_NAMES.value
 
-const GPT_PINS: Map<string, string> = {
-  "gpt-5.5-cyber-preview": "GPT-5.5 Cyber",
-  "gpt-5.4-nano": "GPT-5.4 nano"
-}
+const GPT_PINS: Map<string, string> = cataloguePins.GPT_PINS.value
 
 function hasContext1mSuffix(model: string): bool {
   return model.toLowerCase().endsWith(CONTEXT_SUFFIX)
@@ -108,22 +81,7 @@ function renderModelChip(model: string): string {
   return hasContext1mSuffix(model) ? `${base} [1m]` : base
 }
 
-const ALIASES: Map<string, string> = {
-  sonnet: "claude-sonnet-5-5",
-  opus: "claude-opus-5-5",
-  haiku: "claude-haiku-5-5",
-  haiku55: "claude-haiku-5-5",
-  fable: "claude-fable-5-2",
-  fable51: "claude-fable-5-1",
-  fable52: "claude-fable-5-2",
-  mythos: "claude-mythos-5-2",
-  sonnet5: "claude-sonnet-5",
-  sonnet55: "claude-sonnet-5-5",
-  opus5: "claude-opus-5",
-  opus55: "claude-opus-5-5",
-  best: "claude-fable-5-2",
-  gpt: "gpt-6.3-astra"
-}
+const ALIASES: Map<string, string> = cataloguePins.ALIASES.value
 
 function declaredIds(): string[] {
   return [...DISPLAY_NAMES.keys()]

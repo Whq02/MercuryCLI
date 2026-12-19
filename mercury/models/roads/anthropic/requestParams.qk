@@ -83,7 +83,7 @@ function getAPIMetadata(road: anthropicClient.Road): string uses files, shell, r
   return json.stringify({ kind: "map", map: user })
 }
 
-const FIRST_PARTY_WIRE_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+const FIRST_PARTY_WIRE_EFFORTS = cataloguePins.FIRST_PARTY_WIRE_EFFORTS.value
 
 const INVALID_KEY_BODY = "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}"
 

@@ -19,12 +19,12 @@ function modelIsNatively1M(model: string): bool uses files, shell {
   }
   const family = target.model.toLowerCase()
   const canonical = modelNames.getCanonicalName(family)
-  return canonical == "claude-haiku-5-5" || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || family.includes("opus-4-7") || family.includes("opus-4-8")
+  return canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || family.includes("opus-4-7") || family.includes("opus-4-8")
 }
 
 function modelNeeds1MHeader(model: string): bool uses files, shell {
   const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
-  return canonical == "claude-sonnet-4-5" || canonical == "claude-sonnet-4"
+  return canonical == firstPartyIds.CLAUDE_SONNET_4_5.value || canonical == firstPartyIds.CLAUDE_SONNET_4.value
 }
 
 function withoutFirst1m(model: string): string {
@@ -41,7 +41,7 @@ function modelSupports1M(model: string, disabled: bool): bool uses files, shell 
     return false
   }
   const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
-  return canonical == "claude-haiku-5-5" || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("claude-sonnet-4") || canonical.includes("opus-4-6") || canonical.includes("fable-5")
+  return canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes(firstPartyIds.CLAUDE_SONNET_4.value) || canonical.includes("opus-4-6") || canonical.includes("fable-5")
 }
 
 function normalizeForEnginePins(model: string): string {
@@ -272,7 +272,7 @@ function pinnedOutputMaximum(model: string): OutputTokens | null fails NotYet {
 function familyOutputTokens(model: string): OutputTokens uses files, shell {
   const target = route.pick(model)
   const m = target == null || target.family != "anthropic" ? "" : modelNames.getCanonicalName(target.model.toLowerCase())
-  if (m.includes("fable-5") || m == "claude-haiku-5-5" || m.includes("sonnet-5") || m.includes("opus-5") || m.includes("opus-4-6") || m.includes("sonnet-4-6")) {
+  if (m.includes("fable-5") || m == firstPartyIds.CLAUDE_HAIKU_5_5.value || m.includes("sonnet-5") || m.includes("opus-5") || m.includes("opus-4-6") || m.includes("sonnet-4-6")) {
     return statedOutputTokens(128000)
   }
   if (m.includes("opus-4-5") || m.includes("sonnet-4") || m.includes("haiku-4")) {
@@ -281,10 +281,10 @@ function familyOutputTokens(model: string): OutputTokens uses files, shell {
   if (m.includes("opus-4-1") || m.includes("opus-4")) {
     return statedOutputTokens(32000)
   }
-  if (m.includes("claude-3-opus") || m.includes("claude-3-haiku")) {
+  if (m.includes(firstPartyIds.CLAUDE_3_OPUS.value) || m.includes(firstPartyIds.CLAUDE_3_HAIKU.value)) {
     return statedOutputTokens(4096)
   }
-  if (m.includes("claude-3-sonnet") || m.includes("3-5-sonnet") || m.includes("3-5-haiku")) {
+  if (m.includes(firstPartyIds.CLAUDE_3_SONNET.value) || m.includes("3-5-sonnet") || m.includes("3-5-haiku")) {
     return statedOutputTokens(8192)
   }
   if (m.includes("3-7-sonnet")) {
@@ -305,12 +305,12 @@ function getMaxThinkingTokensForModel(model: string): int uses files, shell {
 }
 
 function modelSupportsThinking(model: string): bool uses files, shell {
-  return !modelNames.getCanonicalName(model).includes("claude-3-")
+  return !modelNames.getCanonicalName(model).includes(firstPartyIds.CLAUDE_3.value)
 }
 
 function modelSupportsAdaptiveThinking(model: string): bool uses files, shell {
   const canonical = modelNames.getCanonicalName(model)
-  if (canonical == "claude-haiku-5-5" || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical.includes("opus-4-6") || canonical.includes("sonnet-4-6")) {
+  if (canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical.includes("opus-4-6") || canonical.includes("sonnet-4-6")) {
     return true
   }
   if (canonical.includes("opus") || canonical.includes("sonnet") || canonical.includes("haiku")) {
@@ -320,7 +320,7 @@ function modelSupportsAdaptiveThinking(model: string): bool uses files, shell {
 }
 
 function modelThinkingOffIsBetweenTools(model: string, effort: string): bool uses files, shell {
-  if (modelNames.getCanonicalName(model) != "claude-sonnet-5-5") {
+  if (modelNames.getCanonicalName(model) != firstPartyIds.CLAUDE_SONNET_5_5.value) {
     return false
   }
   return effort == "" || effort == "low" || effort == "medium" || effort == "high"
@@ -329,16 +329,16 @@ function modelThinkingOffIsBetweenTools(model: string, effort: string): bool use
 function modelNarratesInThinkingBlocks(model: string): bool uses files, shell {
   const firstParty = model.toLowerCase()
   const canonical = modelNames.getCanonicalName(firstParty)
-  if (canonical == "claude-fable-5") {
+  if (canonical == firstPartyIds.CLAUDE_FABLE_5.value) {
     return !firstParty.includes("mythos")
   }
-  return canonical == "claude-opus-5-5" || canonical == "claude-sonnet-5-5" || canonical == "claude-fable-5-2" || canonical == "claude-fable-5-1"
+  return canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value
 }
 
 function modelThinkingDisplayDefaultsOmitted(model: string): bool uses files, shell {
   const firstParty = model.toLowerCase()
   const canonical = modelNames.getCanonicalName(firstParty)
-  return canonical == "claude-fable-5-2" || canonical == "claude-fable-5-1" || canonical == "claude-fable-5" || canonical == "claude-opus-5-5" || canonical == "claude-opus-5" || canonical == "claude-sonnet-5-5" || canonical == "claude-sonnet-5" || canonical == "claude-haiku-5-5" || firstParty.includes("claude-opus-4-8") || firstParty.includes("claude-opus-4-7")
+  return canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value || canonical == firstPartyIds.CLAUDE_FABLE_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5.value || canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || firstParty.includes(firstPartyIds.CLAUDE_OPUS_4_8.value) || firstParty.includes(firstPartyIds.CLAUDE_OPUS_4_7.value)
 }
 
 function modelThinkingAlwaysOn(model: string): bool uses files, shell {
@@ -378,7 +378,7 @@ function modelThinkingAlwaysOn(model: string): bool uses files, shell {
     return false
   }
   const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
-  return canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical == "claude-opus-5-5" || canonical == "claude-sonnet-5-5"
+  return canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value
 }
 
 function getModelKnowledgeCutoff(modelId: string): string | null uses files, shell {
@@ -395,37 +395,37 @@ function getModelKnowledgeCutoff(modelId: string): string | null uses files, she
   if (xaiPins.isXaiModelId(modelId)) {
     return xaiPins.xaiDisplayPin(normalizeForEnginePins(modelId))?.knowledgeCutoff
   }
-  if (modelNames.getCanonicalName(modelId) == "claude-haiku-5-5") {
+  if (modelNames.getCanonicalName(modelId) == firstPartyIds.CLAUDE_HAIKU_5_5.value) {
     return "June 2026"
   }
-  if (modelId.includes("claude-opus-5-5") || modelId.includes("claude-sonnet-5-5")) {
+  if (modelId.includes(firstPartyIds.CLAUDE_OPUS_5_5.value) || modelId.includes(firstPartyIds.CLAUDE_SONNET_5_5.value)) {
     return "June 2026"
   }
-  if (modelId.includes("claude-opus-5")) {
+  if (modelId.includes(firstPartyIds.CLAUDE_OPUS_5.value)) {
     return "May 2026"
   }
-  if (modelId.includes("claude-opus-4-8")) {
+  if (modelId.includes(firstPartyIds.CLAUDE_OPUS_4_8.value)) {
     return "January 2026"
   }
-  if (modelNames.getCanonicalName(modelId) == "claude-fable-5-2") {
+  if (modelNames.getCanonicalName(modelId) == firstPartyIds.CLAUDE_FABLE_5_2.value) {
     return "June 2026"
   }
-  if (modelId.includes("claude-fable-5-1") || modelId.includes("claude-mythos-5-1")) {
+  if (modelId.includes(firstPartyIds.CLAUDE_FABLE_5_1.value) || modelId.includes(firstPartyIds.CLAUDE_MYTHOS_5_1.value)) {
     return "June 2026"
   }
-  if (modelId.includes("claude-fable-5") || modelId.includes("claude-mythos-5")) {
+  if (modelId.includes(firstPartyIds.CLAUDE_FABLE_5.value) || modelId.includes(firstPartyIds.CLAUDE_MYTHOS_5.value)) {
     return "January 2026"
   }
   const canonical = modelNames.getCanonicalName(modelId)
-  if (canonical.includes("claude-sonnet-4-6")) {
+  if (canonical.includes(firstPartyIds.CLAUDE_SONNET_4_6.value)) {
     return "August 2025"
-  } else if (canonical.includes("claude-opus-4-6")) {
+  } else if (canonical.includes(firstPartyIds.CLAUDE_OPUS_4_6.value)) {
     return "May 2025"
-  } else if (canonical.includes("claude-opus-4-5")) {
+  } else if (canonical.includes(firstPartyIds.CLAUDE_OPUS_4_5.value)) {
     return "May 2025"
-  } else if (canonical.includes("claude-haiku-4")) {
+  } else if (canonical.includes(firstPartyIds.CLAUDE_HAIKU_4.value)) {
     return "February 2025"
-  } else if (canonical.includes("claude-opus-4") || canonical.includes("claude-sonnet-4")) {
+  } else if (canonical.includes(firstPartyIds.CLAUDE_OPUS_4.value) || canonical.includes(firstPartyIds.CLAUDE_SONNET_4.value)) {
     return "January 2025"
   }
   return null
@@ -493,7 +493,7 @@ function catalogueDeclaresImages(model: string, road: string): bool {
 function modelSupportsPDF(model: string): bool {
   const road = routeLaw.declaredRouteOf(model)
   if (road == "anthropic") {
-    return !model.toLowerCase().includes("claude-3-haiku")
+    return !model.toLowerCase().includes(firstPartyIds.CLAUDE_3_HAIKU.value)
   }
   if (road == "openai" || road == "mistral") {
     return catalogueDeclaresImages(model, road ?? "")
@@ -515,7 +515,7 @@ function modelSupportsForcedToolChoice(model: string): bool uses files, shell {
     return true
   }
   const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
-  return canonical != "claude-fable-5-2" && canonical != "claude-fable-5-1" && canonical != "claude-opus-5-5" && canonical != "claude-sonnet-5-5"
+  return canonical != firstPartyIds.CLAUDE_FABLE_5_2.value && canonical != firstPartyIds.CLAUDE_FABLE_5_1.value && canonical != firstPartyIds.CLAUDE_OPUS_5_5.value && canonical != firstPartyIds.CLAUDE_SONNET_5_5.value
 }
 
 function modelSupportsStructuredOutputs(model: string): bool uses files, shell {
@@ -523,7 +523,7 @@ function modelSupportsStructuredOutputs(model: string): bool uses files, shell {
     return false
   }
   const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
-  return canonical == "claude-haiku-5-5" || canonical.includes("claude-sonnet-5") || canonical.includes("claude-opus-5") || canonical.includes("claude-fable-5") || canonical.includes("claude-sonnet-4-6") || canonical.includes("claude-sonnet-4-5") || canonical.includes("claude-opus-4-1") || canonical.includes("claude-opus-4-5") || canonical.includes("claude-opus-4-6") || canonical.includes("claude-haiku-4-5")
+  return canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes(firstPartyIds.CLAUDE_SONNET_5.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_5.value) || canonical.includes(firstPartyIds.CLAUDE_FABLE_5.value) || canonical.includes(firstPartyIds.CLAUDE_SONNET_4_6.value) || canonical.includes(firstPartyIds.CLAUDE_SONNET_4_5.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_4_1.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_4_5.value) || canonical.includes(firstPartyIds.CLAUDE_OPUS_4_6.value) || canonical.includes(firstPartyIds.CLAUDE_HAIKU_4_5.value)
 }
 
 function modelSupportsMessageEffort(model: string): bool uses shell, files {
@@ -531,5 +531,5 @@ function modelSupportsMessageEffort(model: string): bool uses shell, files {
     return false
   }
   const canonical = modelNames.getCanonicalName(builtInModelTable.familyDefaultsModel(model))
-  return canonical == "claude-fable-5-2" || canonical == "claude-fable-5-1" || canonical == "claude-opus-5-5" || canonical == "claude-opus-5" || canonical == "claude-sonnet-5-5" || canonical == "claude-haiku-5-5"
+  return canonical == firstPartyIds.CLAUDE_FABLE_5_2.value || canonical == firstPartyIds.CLAUDE_FABLE_5_1.value || canonical == firstPartyIds.CLAUDE_OPUS_5_5.value || canonical == firstPartyIds.CLAUDE_OPUS_5.value || canonical == firstPartyIds.CLAUDE_SONNET_5_5.value || canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value
 }

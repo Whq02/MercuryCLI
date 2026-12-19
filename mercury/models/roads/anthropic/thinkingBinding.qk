@@ -2,17 +2,9 @@ const NOT_TRANSFERABLE = "[reasoning from another model provider \u{2014} not tr
 
 const NOT_CARRIED = "[reasoning written by another model \u{2014} not carried across the switch]"
 
-const THINKING_READ_BY_ALL: string[] = ["claude-opus-4-6", "claude-opus-4-5", "claude-opus-4-1", "claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4-5", "claude-haiku-4-5"]
+const THINKING_READ_BY_ALL: string[] = cataloguePins.THINKING_READ_BY_ALL.value
 
-const THINKING_READ_BY: Map<string, string[]> = {
-  "claude-fable-5-2": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-opus-5-5", "claude-fable-5", "claude-fable-5-1"],
-  "claude-fable-5-1": ["claude-opus-5", "claude-opus-5-5", "claude-fable-5"],
-  "claude-fable-5": ["claude-opus-5"],
-  "claude-opus-5-5": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5"],
-  "claude-opus-5": [],
-  "claude-sonnet-5-5": ["claude-haiku-5-5"],
-  "claude-haiku-5-5": []
-}
+const THINKING_READ_BY: Map<string, string[]> = cataloguePins.THINKING_READ_BY.value
 
 function isSameModel(a: string, b: string): bool uses files, shell {
   return modelNames.getCanonicalName(a) == modelNames.getCanonicalName(b)

@@ -1,0 +1,17 @@
+const SOURCE = "https://platform.minimax.io/docs/api-reference/video-generation-v2-create"
+const OBSERVED_AT = "2026-12-18"
+
+function resolutionsOf(model: string): string[] {
+  switch (model) {
+    case "MiniMax-H3":
+      return ["480P", "768P", "2K"]
+    case "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-NC":
+      return ["480P", "768P"]
+    case "MiniMax-H3-Max", "MiniMax-H3-Max-Turbo":
+      return ["480P", "768P", "1080P"]
+    case "MiniMax-H3-MG":
+      return ["768P", "2K"]
+    default:
+      return []
+  }
+}
