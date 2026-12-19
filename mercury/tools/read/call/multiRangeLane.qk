@@ -15,13 +15,14 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
     }
   }
   const useFastReverse = stats != null && stats.size > 2097152 && allTails && !wide
-  const wholeLines = stats != null && stats.size <= declared.maxSizeBytes ? -1 : 0
+  const remoteHead = remote ? remoteRead.range(resolvedPath, 0, 0, -1) : null
+  const wholeLines = (remoteHead?.totalBytes ?? stats?.size ?? 0) <= declared.maxSizeBytes ? -1 : 0
   let mtimeMs = stats == null ? 0 : stats.modified / 1000000
   let counted: readFileInRange.ReadFileRangeResult | null = null
   try {
     if (remote) {
-      counted = remoteRead.range(resolvedPath, 0, 0, -1)
-      mtimeMs = counted.mtimeMs
+      counted = wholeLines < 0 ? remoteRead.range(resolvedPath, 0, wholeLines, -1) : remoteHead
+      mtimeMs = counted?.mtimeMs ?? 0
     } else if (!useFastReverse) {
       counted = readFileInRange.readFileInRange(resolvedPath, 0, wholeLines, -1)
     }
@@ -52,7 +53,7 @@ function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: re
     } else {
       lineOffset = sel.kind == "tail" ? math.max(0, totalLines - sel.count) : math.max(0, sel.start - 1)
       const maxLines = sel.kind == "tail" ? sel.count : sel.limit >= 0 ? sel.limit : namesRead.MAX_LINES_TO_READ
-      if (remote) {
+      if (remote && lines == null) {
         slice = remoteRead.range(resolvedPath, lineOffset, maxLines, -1)
         if (seenLines.fileGeneration(resolvedPath) != generation) fail textLane.Failed { message: `${resolvedPath} changed on the remote machine while it was being read; Read it again.` }
       } else if (lines != null && counted != null) {

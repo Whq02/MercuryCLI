@@ -197,8 +197,7 @@ function readWindow(path: string, start: int, count: int): string[] uses files {
 }
 
 function heldWindow(held: string, start: int, count: int): string[] {
-  const lines = held.endsWith("\n") ? held.slice(0, held.length - 1) : held
-  return held == "" ? [] : lines.split("\n").slice(start - 1, start - 1 + count)
+  return held == "" ? [] : held.split("\n").slice(start - 1, start - 1 + count)
 }
 
 function buildEditedLines(written: string, patch: diff.StructuredPatchHunk[], what: string, occurrences: int | null, path: string, through: ReadThroughPart | null, freshAnchors: string, held: string | null = null): EditedLinesResult uses files {
