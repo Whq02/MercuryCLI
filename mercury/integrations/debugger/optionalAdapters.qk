@@ -6,13 +6,14 @@ const UNSAFE_NAME = regex.compile("[\\x00-\\x1f\\\\:]", "")
 const UNSAFE_PART = regex.compile("[. ]$", "")
 const DEVICE_NAME = regex.compile("^(con|prn|aux|nul|com\\d|lpt\\d)(\\.|$)", "i")
 const CARRIED = ["node", "typescript", "languageservices", "js", "debugpy", "pyright", "rope"]
-const NODE_HOSTS = ["nodejs.org"]
+const NODE_HOSTS = ["nodejs.org", "launchpad.net", "launchpadlibrarian.net", "raw.githubusercontent.com"]
+const NODE_LIBRARY_LICENSES = ["lib/COPYING3", "lib/COPYING.RUNTIME"]
 const NODE_MEMBERS = ["bin/node", "LICENSE"]
 const NODE_MEMBERS_WINDOWS = ["node.exe", "LICENSE"]
 const INSTALL_LOCK_STALE_MS = 900000
 const INSTALL_WAIT_STEP_MS = 200
 
-type Asset = { platform: string, archive: string, url: string, bytes: int, sha256: string, sha512: string, unpack: string, strip: int, into?: string, only?: string[] }
+type Asset = { platform: string, archive: string, url: string, bytes: int, sha256: string, sha512: string, unpack: string, strip: int, into?: string, only?: string[], member?: string }
 
 type Pin = { key: string, title: string, version: string, repository: string, license: string, licenseFiles: string[], licenseText: string | null, hosts: string[], entry: string, assets: Asset[] }
 
@@ -39,7 +40,13 @@ const PINS: Pin[] = [
     { platform: "darwin-arm64", archive: "node-v26.14.0-darwin-arm64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz", bytes: 58318372, sha256: "1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
     { platform: "darwin-x64", archive: "node-v26.14.0-darwin-x64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-x64.tar.gz", bytes: 59814130, sha256: "beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
     { platform: "linux-x64", archive: "node-v26.14.0-linux-x64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz", bytes: 63855950, sha256: "a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
+    { platform: "linux-x64", archive: "libatomic1_12.3.0-1ubuntu1~22.04.3_amd64.deb", url: "https://launchpad.net/ubuntu/+archive/primary/+files/libatomic1_12.3.0-1ubuntu1~22.04.3_amd64.deb", bytes: 10470, sha256: "56573c81b5dd84817882400cfea49fe671f5e6cfdd0f88b5d3a894c08b150462", sha512: "", unpack: "deb", strip: 0, into: "lib/libatomic.so.1", member: "./usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0" },
+    { platform: "linux-x64", archive: "COPYING3", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING3", bytes: 35147, sha256: "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "linux-x64", archive: "COPYING.RUNTIME", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING.RUNTIME", bytes: 3324, sha256: "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74", sha512: "", unpack: "keep", strip: 0, into: "lib" },
     { platform: "linux-arm64", archive: "node-v26.14.0-linux-arm64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-arm64.tar.gz", bytes: 63136600, sha256: "206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
+    { platform: "linux-arm64", archive: "libatomic1_12.3.0-1ubuntu1~22.04.3_arm64.deb", url: "https://launchpad.net/ubuntu/+archive/primary/+files/libatomic1_12.3.0-1ubuntu1~22.04.3_arm64.deb", bytes: 10718, sha256: "936154d57c566aebc0842cf0451b694539e61ca65617d707aa89b4db07285eb1", sha512: "", unpack: "deb", strip: 0, into: "lib/libatomic.so.1", member: "./usr/lib/aarch64-linux-gnu/libatomic.so.1.2.0" },
+    { platform: "linux-arm64", archive: "COPYING3", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING3", bytes: 35147, sha256: "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903", sha512: "", unpack: "keep", strip: 0, into: "lib" },
+    { platform: "linux-arm64", archive: "COPYING.RUNTIME", url: "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-12.3.0/COPYING.RUNTIME", bytes: 3324, sha256: "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74", sha512: "", unpack: "keep", strip: 0, into: "lib" },
     { platform: "win32-x64", archive: "node-v26.14.0-win-x64.zip", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-x64.zip", bytes: 41097160, sha256: "3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c", sha512: "", unpack: "zip", strip: 1, only: NODE_MEMBERS_WINDOWS },
     { platform: "win32-arm64", archive: "node-v26.14.0-win-arm64.zip", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-arm64.zip", bytes: 36824372, sha256: "0ac064b041fe012ca8f95ee97f021f1d9538bb01b891d069a26a1874d1a17c20", sha512: "", unpack: "zip", strip: 1, only: NODE_MEMBERS_WINDOWS }
   ] },
@@ -134,7 +141,8 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
     const windows = files.system() == "windows"
     const entry = windows && key == "codelldb" ? `${pin.entry}.exe` : windows && key == "node" ? "node.exe" : pin.entry
     const style = filesPath.style()
-    return { key, title: pin.title, version: pin.version, licenseFiles: pin.licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, CARRIED.includes(key) ? "vendor" : "adapters"), key), `${pin.version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
+    const licenseFiles = key == "node" && platform.startsWith("linux-") ? pin.licenseFiles.concat(NODE_LIBRARY_LICENSES) : pin.licenseFiles
+    return { key, title: pin.title, version: pin.version, licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, CARRIED.includes(key) ? "vendor" : "adapters"), key), `${pin.version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
   }
   return null
 }
@@ -254,7 +262,7 @@ function u32(data: string, at: int): int {
   return u16(data, at) | (u16(data, at + 2) << 16)
 }
 
-function zipEntries(bytes: string): ZipEntry[] fails AdapterInstall {
+function zipEntries(bytes: string, asset: Asset): ZipEntry[] fails AdapterInstall {
   let end = bytes.length - 22
   const floor = math.max(0, bytes.length - 65557)
   while (end >= floor && u32(bytes, end) != 0x06054b50) {
@@ -284,7 +292,12 @@ function zipEntries(bytes: string): ZipEntry[] fails AdapterInstall {
     const comment = u16(bytes, at + 32)
     const mode = (u32(bytes, at + 38) >> 16) & 0xffff
     const offset = u32(bytes, at + 42)
-    const path = safeMember(bytes.slice(at + 46, at + 46 + n))
+    const raw = bytes.slice(at + 46, at + 46 + n)
+    if (kept(raw, asset) == "") {
+      at += 46 + n + extra + comment
+      continue
+    }
+    const path = safeMember(raw)
     let key = path.endsWith("/") ? path.slice(0, path.length - 1) : path
     key = key.toLowerCase()
     const typeBits = mode & 0o170000
@@ -322,7 +335,7 @@ function kept(path: string, asset: Asset): string {
 
 function extractZip(bytes: string, destination: string, asset: Asset) uses files fails AdapterInstall {
   const style = filesPath.style()
-  for (const entry of zipEntries(bytes)) {
+  for (const entry of zipEntries(bytes, asset)) {
     const rel = kept(entry.path, asset)
     if (rel == "") {
       continue
@@ -399,13 +412,18 @@ function extractTarGz(bytes: string, destination: string, asset: Asset) uses fil
     }
     const prefix = tarText(data, at + 345, at + 500)
     const name = tarText(data, at, at + 100)
-    const path = safeMember(longName ?? (prefix != "" ? `${prefix}/${name}` : name))
+    const raw = longName ?? (prefix != "" ? `${prefix}/${name}` : name)
     longName = null
-    const rel = kept(path, asset)
-    if (rel != "" && (type != 0 && type != 48 && type != 53) || names.includes(path.toLowerCase())) {
+    if (kept(raw, asset) == "") {
+      at += 512 + (size + 511) / 512 * 512
+      continue
+    }
+    const path = safeMember(raw)
+    if ((type != 0 && type != 48 && type != 53) || names.includes(path.toLowerCase())) {
       fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
     }
     names.push(path.toLowerCase())
+    const rel = kept(path, asset)
     if (rel != "") {
       const target = paths.join(style, destination, rel)
       if (type == 53) {
@@ -421,6 +439,76 @@ function extractTarGz(bytes: string, destination: string, asset: Asset) uses fil
     }
     at += 512 + (size + 511) / 512 * 512
   }
+}
+
+function arMember(bytes: string, name: string): string | null {
+  if (!bytes.startsWith("!<arch>\n")) {
+    return null
+  }
+  let at = 8
+  while (at + 60 <= bytes.length) {
+    const entry = bytes.slice(at, at + 16).trim()
+    const size = int(bytes.slice(at + 48, at + 58).trim(), 10) ?? -1
+    if (size < 0 || at + 60 + size > bytes.length) {
+      return null
+    }
+    if (entry == name || entry == `${name}/`) {
+      return bytes.slice(at + 60, at + 60 + size)
+    }
+    at += 60 + size + size % 2
+  }
+  return null
+}
+
+function tarMember(data: string, member: string): string | null {
+  let at = 0
+  while (at + 512 <= data.length) {
+    const name = tarText(data, at, at + 100)
+    if (name == "") {
+      return null
+    }
+    const size = octal(tarText(data, at + 124, at + 136))
+    const type = data.charCodeAt(at + 156)
+    if (size < 0 || at + 512 + size > data.length) {
+      return null
+    }
+    if ((type == 0 || type == 48) && name == member) {
+      return data.slice(at + 512, at + 512 + size)
+    }
+    at += 512 + (size + 511) / 512 * 512
+  }
+  return null
+}
+
+function extractDeb(bytes: string, destination: string, asset: Asset) uses files fails AdapterInstall {
+  const packed = arMember(bytes, "data.tar.zst")
+  const member = asset.member
+  const target = asset.into
+  if (packed == null || member == null || target == null) {
+    fail AdapterInstall { message: prompts.ADAPTER_ARCHIVE_UNSUPPORTED }
+  }
+  const data = zstd.decompress(packed) catch {
+    fail AdapterInstall { message: prompts.ADAPTER_ARCHIVE_UNSUPPORTED }
+  }
+  const body = tarMember(data, member)
+  if (body == null) {
+    fail AdapterInstall { message: prompts.adapterMissingEntry(member) }
+  }
+  const style = filesPath.style()
+  const path = paths.join(style, destination, target)
+  folders.make(paths.dirname(style, path)) catch {}
+  files.write(path, body)
+  files.chmod(path, 0o644)
+}
+
+function nodeLibraryPath(): string | null uses files, shell {
+  const pack = files.system() == "linux" ? carriedPack("node") : null
+  if (pack == null) {
+    return null
+  }
+  const held = shell.env("LD_LIBRARY_PATH") ?? ""
+  const own = paths.join(filesPath.style(), pack.root, "lib")
+  return held == "" ? own : `${own}:${held}`
 }
 
 function installedOptionalRoot(key: string): string | null uses files, shell {
@@ -668,7 +756,11 @@ function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source):
       if (asset.unpack == "tgz") {
         extractTarGz(bytes, unpack, asset)
       } else if (asset.unpack == "keep") {
-        files.write(paths.join(style, unpack, asset.archive), bytes)
+        const kept = paths.join(style, unpack, asset.into != null ? `${asset.into}/${asset.archive}` : asset.archive)
+        folders.make(paths.dirname(style, kept)) catch {}
+        files.write(kept, bytes)
+      } else if (asset.unpack == "deb") {
+        extractDeb(bytes, unpack, asset)
       } else {
         extractZip(bytes, unpack, asset)
       }

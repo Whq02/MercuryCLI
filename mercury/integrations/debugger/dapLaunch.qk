@@ -83,6 +83,16 @@ function connectTcp(mut w: dapClient.World, i: int, host: string, port: int) use
   }
 }
 
+function nodeEnv(command: string): Map<string, string> | null uses files, shell {
+  const libraries = command == optionalAdapters.carriedPack("node")?.entry ? optionalAdapters.nodeLibraryPath() : null
+  if (libraries == null) {
+    return null
+  }
+  let env = shell.environ()
+  env.set("LD_LIBRARY_PATH", libraries)
+  return env
+}
+
 function open(mut w: dapClient.World, i: int) uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const s = w.sessions[i]
   if (s.listenerPort >= 0) {
@@ -100,7 +110,7 @@ function open(mut w: dapClient.World, i: int) uses files, network, clock, shell,
     return
   }
   try {
-    w.sessions[i].channel = rpcChild.start(quoteCommand(s.spec.command, s.spec.args, s.cwd), "length", null, w.confined)
+    w.sessions[i].channel = rpcChild.start(quoteCommand(s.spec.command, s.spec.args, s.cwd), "length", nodeEnv(s.spec.command), w.confined)
   } catch (e: shell.NotStarted) {
     w.sessions[i].terminated = true
     w.sessions[i].exitDetail = prompts.dapAdapterFailedToStart(e.command)

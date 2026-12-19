@@ -143,6 +143,10 @@ function builtinTsServer(cwd: string): Named[] uses files, shell {
   options.set("typescriptPath", probe.typescriptPath)
   config.initializationOptions = options
   config.env.set("MERCURY_LSP_MODULES", probe.modules)
+  const libraries = optionalAdapters.nodeLibraryPath()
+  if (libraries != null) {
+    config.env.set("LD_LIBRARY_PATH", libraries)
+  }
   config.workspaceFolder = cwd
   config.startupTimeout = 30000
   config.maxRestarts = 2
@@ -171,6 +175,10 @@ function builtinWebServer(cwd: string): Named[] uses files, shell {
   }
   let config = lspTypes.blank(node.entry, [entry.script, "--lsp-web-sidecar"], WEB_EXTENSION_TO_LANGUAGE, "mercury-builtin")
   config.env.set("MERCURY_LSP_MODULES", modules.root)
+  const libraries = optionalAdapters.nodeLibraryPath()
+  if (libraries != null) {
+    config.env.set("LD_LIBRARY_PATH", libraries)
+  }
   config.workspaceFolder = cwd
   config.startupTimeout = 30000
   config.maxRestarts = 2

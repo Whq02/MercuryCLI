@@ -94,6 +94,10 @@ function builtinPyrightServer(cwd: string): builtinServers.Named[] uses files, s
   const args = probe.source == "path" ? ["--stdio"] : [probe.entry, "--stdio"]
   let config = lspTypes.blank(command, args, { ".py": "python", ".pyi": "python" }, "mercury-builtin")
   config.packs = probe.source == "bundled" ? ["node", "pyright"] : probe.source == "project-local" ? ["node"] : []
+  const libraries = probe.source == "path" ? null : optionalAdapters.nodeLibraryPath()
+  if (libraries != null) {
+    config.env.set("LD_LIBRARY_PATH", libraries)
+  }
   config.workspaceFolder = findPythonProjectRoot(cwd)
   config.startupTimeout = 30000
   config.maxRestarts = 2
