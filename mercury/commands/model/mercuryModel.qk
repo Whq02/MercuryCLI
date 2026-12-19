@@ -217,17 +217,19 @@ door function refit(notice: string | null) uses files, shell {
   held.options = fresh.options
 }
 
-function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSeat | null, ask: Ask | null): Held uses files, shell, screen, secrets {
+function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSeat | null, ask: Ask | null): Held uses files, shell, screen, secrets, clock {
   facts()
-  const served = seat != null ? seat.model : chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector
+  const hosted = seat == null && focusedConnector.focusedSessionId() != "" ? focusedConnector.modelFacts() : null
+  const served = seat != null ? seat.model : hosted != null ? hosted.effective : chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector
   const known: Facts = { served, seated: seat != null, no1m: factsCapabilities.is1mContextDisabled(), identityShown: identityShown(), ledger: modelUseLedger.readModelUseLedger() }
-  const target = seat != null ? route.pick(seat.model) : chatting.target
+  const target = seat != null || hosted != null ? route.pick(served) : chatting.target
   let efforts: string[] = []
   let effort = ""
   if (target != null) {
     efforts = modelEffort.selectableEffortLevels(target)
-    effort = modelEffort.resolveEffortTruth(target, seat != null ? seat.effort : chatting.effort).label
+    effort = modelEffort.resolveEffortTruth(target, seat != null ? seat.effort : hosted?.effort ?? chatting.effort).label
   }
+  const pending = hosted?.pendingSwitch ?? null
   const fresh = listing(known)
   const props: MercuryModelPicker.Props = {
     models: fresh.models,
@@ -237,7 +239,7 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     effort,
     selects: true,
     notice: ask?.notice,
-    pendingNext: null,
+    pendingNext: pending == null ? null : pickerRows.resolveCurrentRowId(fresh.models, engineModel.parseUserSpecifiedModel(pending.setting ?? engineModel.getDefaultEngineModel()), known.no1m),
     headings: fresh.headings,
     topGroup: fresh.topGroup,
     expand: null,
