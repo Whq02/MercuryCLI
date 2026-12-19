@@ -128,7 +128,7 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
     text: shell ? command : "",
     description: shell ? projected.description ?? PermissionRequest.shellDescription(ask.toolName, projected.input) : "",
     folder: shell && ask.toolName != PermissionRequest.POWERSHELL_TOOL_NAME ? filesPath.toTildePath(runFolder) : "",
-    crewmate: "",
+    crewmate: projected.agentId == null || projected.agentId == "" ? "" : daemonAsks.formatCrewmateAskLine(projected.agentId ?? "", focusedConnector.workRoster().rows),
     decided: { behavior: "ask", message: `${ask.toolName} asks to run`, suggestions: projected.suggestions ?? [], blockedPath: projected.blockedPath, decisionReason: decisionReasonWire.decodeDecisionReasonFromWire(projected.decisionReasonDetail) ?? (projected.decisionReason != null ? { type: "other", reason: projected.decisionReason ?? "" } : null) },
     debugHint: debugLog.isDebugMode(),
     input: projected.input,
