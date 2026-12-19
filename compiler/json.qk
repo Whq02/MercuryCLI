@@ -271,6 +271,11 @@ function matches(v: Value, w: Value): bool {
 
 function stringify(v: Value): string {
   let out: string[] = []
+  appendValue(v, out)
+  return out.join("")
+}
+
+function appendValue(v: Value, mut out: string[]) {
   let open: Open[] = []
   let keys: string[][] = []
   let at: int[] = []
@@ -303,7 +308,7 @@ function stringify(v: Value): string {
     let more = true
     while (more) {
       if (open.length == 0) {
-        return out.join("")
+        return
       }
       const top = open.length - 1
       const i = at[top]
