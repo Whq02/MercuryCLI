@@ -30,24 +30,24 @@ function shimmerRollDurationMs(width: int): int {
   return min(SHIMMER_ROLL_INTERVAL_MS - SHIMMER_FRAME_MS, aligned)
 }
 
-function shimmerIndex(elapsedMs: int, width: int, requesting: bool): int {
+function shimmerIndex(elapsedMs: int, width: int, requesting: bool): float {
   const duration = shimmerRollDurationMs(width)
   if (elapsedMs < SHIMMER_ROLL_INTERVAL_MS) {
-    return -10000
+    return -10000.0
   }
   const cycle = (elapsedMs - SHIMMER_ROLL_INTERVAL_MS) % SHIMMER_ROLL_INTERVAL_MS
   if (cycle >= duration) {
-    return -10000
+    return -10000.0
   }
   const left = 0 - SHIMMER_BAND_RADIUS
   const right = max(0, width - 1) + SHIMMER_BAND_RADIUS
-  const u = cycle * 1000 / duration
-  const eased = u < 500 ? 2 * u * u / 1000 : 1000 - 2 * (1000 - u) * (1000 - u) / 1000
-  const along = eased * (right - left) / 1000
+  const u = cycle * 1.0 / duration
+  const eased = (1.0 - Math.cos(u * PI)) / 2.0
+  const along = eased * (right - left)
   return requesting ? left + along : right - along
 }
 
-function shimmer(message: string, base: int, accent: int, centre: int): string {
+function shimmer(message: string, base: int, accent: int, centre: float): string {
   if (centre + SHIMMER_BAND_RADIUS <= 0 || centre - SHIMMER_BAND_RADIUS >= wrap.width(message)) {
     return color.paint(message, base)
   }
@@ -58,10 +58,11 @@ function shimmer(message: string, base: int, accent: int, centre: int): string {
     const end = grapheme.next(message, at)
     const cell = message.slice(at, end)
     const w = cells.cluster(message, at, end, wrap.joinerCells())
-    const dist = column > centre ? column - centre : centre - column
+    const point = column + (w > 0 ? (w - 1) / 2.0 : 0.0)
+    const dist = point > centre ? point - centre : centre - point
     if (dist < SHIMMER_BAND_RADIUS) {
-      const near = SHIMMER_BAND_RADIUS - dist
-      out += color.paint(cell, themeTheme.lerpHex(base, accent, near * near * 100 / (SHIMMER_BAND_RADIUS * SHIMMER_BAND_RADIUS)))
+      const c = Math.cos(dist / SHIMMER_BAND_RADIUS * (PI / 2.0))
+      out += color.paint(cell, themeTheme.lerpHex(base, accent, Math.round(100.0 * c * c)))
     } else {
       out += color.paint(cell, base)
     }
