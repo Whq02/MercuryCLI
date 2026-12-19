@@ -74,7 +74,7 @@ door function mintedSecret(): string | null uses secrets {
 
 door function mintedExpired(): bool uses secrets {
   try {
-    return secrets.get(MINTED_EXPIRED) != null
+    return secrets.marked(MINTED_EXPIRED)
   } catch {
     return false
   }
@@ -101,7 +101,7 @@ function readMintedOpenrouterKey(): MintedKey | null uses files, shell, secrets 
 door function keepMinted(key: string): string uses secrets {
   try {
     secrets.set(MINTED, key)
-    if (secrets.get(MINTED_EXPIRED) != null) {
+    if (secrets.marked(MINTED_EXPIRED)) {
       secrets.remove(MINTED_EXPIRED)
     }
   } catch (e: secrets.Exposed) {
@@ -122,15 +122,15 @@ function writeMintedOpenrouterKey(key: string, now: int): string uses files, she
 
 door function dropMinted() uses secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [MINTED, MINTED_EXPIRED]) {
-    if (secrets.get(name) != null) {
+    if (secrets.marked(name)) {
       secrets.remove(name)
     }
   }
 }
 
-door function markExpired(message: string) uses secrets {
+door function markExpired() uses secrets {
   try {
-    secrets.set(MINTED_EXPIRED, message)
+    secrets.mark(MINTED_EXPIRED)
   } catch {
   }
 }
@@ -147,7 +147,7 @@ function markOpenrouterMintedKeyExpired(expected: MintedKey, message: string): b
     return false
   }
   const said = message != "" ? message : "key endpoint returned HTTP 401"
-  markExpired(said)
+  markExpired()
   const file = readAuthFile()
   return writeAuthFile({ ...file, minted: { ...current.facts, expiredMessage: said } })
 }
