@@ -34,6 +34,12 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   if (t.nodes[id].kids.length != 2 || want == 0 || raw(t.types[want]) || bindings.found(b, "json.parse") < 0) {
     return 0
   }
+  let nested: Map<int, bool> = new Map()
+  const sealed = records.confined(t, b, id, want, nested)
+  if (sealed != "") {
+    diag.reject(t, b, id, `${sealed} is sealed; decode it in its defining module and pass the value here`)
+    return 0
+  }
   const decl = make(t, b, t.types[want])
   if (decl < 0) {
     if (given != "") {

@@ -227,11 +227,27 @@ function unit(t: schema.Tree, word: string): int {
   return lower == null ? -1 : lower
 }
 
+function permitted(mut t: schema.Tree, mut b: schema.Table, id: int, decl: int): int {
+  const fn = t.nodes[decl].tag == tag.GENERIC ? t.nodes[decl].kids[0] : decl
+  if (t.nodes[fn].tag == tag.FN) {
+    const callers = t.nodes[t.nodes[fn].kids[0]].target
+    if (callers != "" && callers.startsWith("|")) {
+      const caller = moduleOf(t, id)
+      if (caller != moduleOf(t, fn) && callers.indexOf("|" + caller + "|") < 0) {
+        const from = callers.slice(1, callers.length - 1).split("|").join(", ")
+        diag.reject(t, b, id, `${t.nodes[fn].text} can only be called from ${from}; pass the result to ${caller} instead`)
+        return -1
+      }
+    }
+  }
+  return decl
+}
+
 function global(mut t: schema.Tree, mut b: schema.Table, id: int, file: int, space: string): int {
   if (file >= 0) {
     const known = b.globals.get(file * SPAN + ast.key(t, id))
     if (known != null) {
-      return known
+      return permitted(t, b, id, known)
     }
   }
   return symbol(t, b, id, syntax.named(space, t.nodes[id].text))
@@ -293,7 +309,7 @@ function symbol(mut t: schema.Tree, mut b: schema.Table, id: int, key: string): 
     diag.reject(t, b, id, other != "" ? other : `declare ${key} or fix the spelling: nothing outside the tree can be named`)
     return -1
   }
-  return decl
+  return permitted(t, b, id, decl)
 }
 
 function alias(door: string, name: string): string {

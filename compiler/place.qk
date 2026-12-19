@@ -142,6 +142,9 @@ function field(mut t: schema.Tree, mut b: schema.Table, id: int, owner: int, ope
   let ty = 0
   for (const decl of tagged.decls(t, b, t.types[typekey.base(t, owner)])) {
     for (const arm of tagged.left(ast.typeDeclArms(t, decl), open)) {
+      if (records.outside(t, id, arm)) {
+        return refuse(t, b, id, `${t.types[owner]} is sealed; change ${name} in ${bindings.moduleOf(t, arm)} instead`)
+      }
       for (const each of t.nodes[arm].kids) {
         if (t.nodes[each].text == name) {
           if (t.nodes[t.nodes[each].kids[0]].tag == tag.KIND_TYPE) {

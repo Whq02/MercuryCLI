@@ -39,6 +39,8 @@ function typeName(mut t: schema.Tree): int {
   return ast.leaf(t, tag.TYPE_NAME, spell(t), at)
 }
 
+const SEALED = "~sealed"
+
 function declaration(mut t: schema.Tree): int {
   while (syntax.kind(t) == tokenkind.ID && (syntax.text(t) == "export" || syntax.text(t) == "default" && t.cursor > 0 && syntax.at(t, t.cursor - 1) == "export" || syntax.text(t) == "async" && (t.tokens[t.cursor + 1] & 16777215) == lex.FUNCTION)) {
     syntax.advance(t, 1)
@@ -63,6 +65,22 @@ function declaration(mut t: schema.Tree): int {
   }
   if (syntax.eat(t, lex.FUNCTION) || syntax.eat(t, lex.FN)) {
     return functionDecl(t)
+  }
+  if (syntax.text(t) == "sealed") {
+    const start = syntax.take(t)
+    syntax.want(t, lex.TYPE)
+    const outer = typeDecl(t)
+    if (t.error == "") {
+      const declared = t.nodes[outer].tag == tag.GENERIC ? t.nodes[outer].kids[0] : outer
+      if (t.nodes[declared].target == typekey.ALIAS) {
+        diag.located(t, start, "seal the record where its fields are declared, not an alias")
+      } else {
+        for (const arm of ast.typeDeclArms(t, declared)) {
+          t.nodes[arm].target = SEALED
+        }
+      }
+    }
+    return outer
   }
   if (syntax.eat(t, lex.TYPE)) {
     return typeDecl(t)
@@ -107,6 +125,17 @@ function functionDecl(mut t: schema.Tree): int {
   let children = [params, result, doors, -1]
   if (syntax.eat(t, lex.FAILS)) {
     failures(t, children)
+  }
+  if (syntax.text(t) == "from") {
+    syntax.take(t)
+    let callers = "|"
+    let more = true
+    while (more && t.error == "") {
+      const name = syntax.name(t)
+      callers = callers + syntax.at(t, name) + "|"
+      more = syntax.eat(t, lex.COMMA)
+    }
+    t.nodes[params].target = callers
   }
   let found: vows.Vow[] = []
   vows.read(t, at, params, found)

@@ -12,10 +12,47 @@ function mapped(t: schema.Tree, id: int): bool {
   return t.nodes[id].tag == tag.RECORD_LIT && t.nodes[id].text == "" && entries.length > 0 && (t.nodes[entries[0]].tok & 7) != tokenkind.PUNCT
 }
 
+function outside(t: schema.Tree, id: int, arm: int): bool {
+  return t.nodes[arm].target == declparse.SEALED && syntax.unit(t, t.nodes[id].tok) != syntax.unit(t, t.nodes[arm].tok)
+}
+
+function confined(t: schema.Tree, b: schema.Table, id: int, ty: int, mut seen: Map<int, bool>): string {
+  const base = typekey.base(t, ty)
+  if (base == 0 || seen.has(base)) { return "" }
+  seen.set(base, true)
+  if (t.forms[base] == typekey.LIST) { return confined(t, b, id, typekey.element(t, base), seen) }
+  if (t.forms[base] == typekey.MAP) { return confined(t, b, id, typekey.value(t, base), seen) }
+  for (const decl of tagged.decls(t, b, t.types[base])) {
+    for (const arm of ast.typeDeclArms(t, decl)) {
+      if (outside(t, id, arm)) { return t.types[t.nodes[decl].ty] }
+      for (const field of t.nodes[arm].kids) {
+        const nested = confined(t, b, id, t.nodes[field].ty, seen)
+        if (nested != "") { return nested }
+      }
+    }
+  }
+  return ""
+}
+
+function editable(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): bool {
+  if (ty > 0) {
+    for (const decl of tagged.decls(t, b, t.types[typekey.base(t, ty)])) {
+      for (const arm of ast.typeDeclArms(t, decl)) {
+        if (outside(t, id, arm)) {
+          diag.reject(t, b, id, `${t.types[ty]} is sealed; construct it in ${bindings.moduleOf(t, arm)} and pass the value here`)
+          return false
+        }
+      }
+    }
+  }
+  return true
+}
+
 function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const ty = typekey.base(t, expected)
   const entries = t.nodes[id].kids
   if (entries.length > 0 && (t.nodes[entries[0]].tok & 7) == tokenkind.PUNCT) {
+    if (!editable(t, b, id, ty)) { return 0 }
     if (ty != 0 && poured(t, b, s, id, ty)) {
       return literal(t, b, s, id, expected)
     }
@@ -41,6 +78,12 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   }
   const arms = armsOf(t, b, id, ty)
   const map = valued(t, b, ty, typekey.MAP)
+  for (const possible of arms) {
+    if (outside(t, id, possible)) {
+      diag.reject(t, b, id, `${t.types[ty]} is sealed; construct it in ${bindings.moduleOf(t, possible)} and pass the value here`)
+      return 0
+    }
+  }
   const arm = choose(t, b, s.fn, id, arms, ty, map != 0 && typekey.key(t, map) == typekey.STRING)
   if (arm == -2) {
     return keyed(t, b, s, id, entries, map)
@@ -198,6 +241,7 @@ function poured(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: in
   }
   const narrowed = s.narrow.get(decl)
   const from = narrowed == null ? t.nodes[decl].ty : narrowed
+  if (!editable(t, b, id, from)) { return false }
   const arm = only(t, b, ty)
   const had = from <= 0 || from == ty || t.forms[from] != typekey.NAMED ? -1 : only(t, b, from)
   if (arm < 0 || had < 0) {
@@ -249,6 +293,7 @@ function wrapped(t: schema.Tree, b: schema.Table, id: int, ty: int): int {
 
 function update(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entries: int[], expected: int): int {
   const ty = expressions.infer(t, b, s, t.nodes[entries[0]].kids[0], expected)
+  if (!editable(t, b, entries[0], ty)) { return 0 }
   if (t.forms[ty] != typekey.NAMED) {
     diag.reject(t, b, entries[0], `spread a record here, not ${t.types[ty]}`)
     return 0
