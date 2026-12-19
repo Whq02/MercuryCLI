@@ -413,7 +413,35 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
 }
 
-function cell(t: schema.Tree, mut p: schema.Piece, id: int) {
+function framed(t: schema.Tree, b: schema.Table, decl: int): bool {
+  const kind = t.nodes[decl].tag
+  if (kind != tag.LET_DECL && kind != tag.CONST_DECL) {
+    return false
+  }
+  const file = syntax.unit(t, t.nodes[decl].tok)
+  const from = t.nodes[decl].tok >> 3
+  const to = file + 1 < t.starts.length ? t.starts[file + 1] : 0x7fffffffffff
+  for (const arrow of t.arrows) {
+    const at = t.nodes[arrow].tok >> 3
+    if (at > from && at < to && !t.called.has(arrow)) {
+      for (const each of captures(t, b, arrow)) {
+        if (each == decl) {
+          return false
+        }
+      }
+    }
+  }
+  return true
+}
+
+function cell(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  if (framed(t, b, id)) {
+    const box = ilist.temp(p)
+    emitwrite.bind(t, p, t.nodes[id].kids[1], box, t.nodes[id].ty)
+    ilist.address(p, box)
+    ilist.save(p, ast.home(t, id))
+    return
+  }
   const heap = typekey.heap(t.nodes[id].ty)
   if (heap) {
     holds.keep(t, p, t.nodes[id].kids[1])
@@ -441,17 +469,17 @@ function wrap(t: schema.Tree, mut p: schema.Piece, param: int) {
   ilist.save(p, ast.home(t, param))
 }
 
-function renew(t: schema.Tree, mut p: schema.Piece, id: int) {
+function renew(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (id < 0) {
     return
   }
   const kind = t.nodes[id].tag
   if (kind == tag.BLOCK) {
     for (const item of t.nodes[id].kids) {
-      renew(t, p, item)
+      renew(t, b, p, item)
     }
   }
-  if ((kind != tag.LET_DECL && kind != tag.CONST_DECL) || !shared(t, id)) {
+  if ((kind != tag.LET_DECL && kind != tag.CONST_DECL) || !shared(t, id) || framed(t, b, id)) {
     return
   }
   ilist.heap(p)
