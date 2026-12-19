@@ -1081,3 +1081,4 @@ src/screen/messages/ResumeRecapCard.tsx -> mercury/screen/messages/ResumeRecapCa
 src/screen/feedback/feedbackView.tsx -> mercury/screen/feedback/feedbackView.qk (drawn in the settings popup's frame)
 src/screen/frame-chips/chips.tsx -> mercury/screen/frame-chips/chips.qk (drawn by nothing yet: ours has no helm-home-off chrome, MERCURY_HELM_HOME=0, whose status row holds these chips)
 src/screen/deck-pane/deckPaneView.tsx -> mercury/screen/deck-pane/deckPaneView.qk (drawn by nothing yet: ours has no helm-home-off chrome, MERCURY_HELM_HOME=0 with MERCURY_DECK_PANE)
+src/screen/local-engine/engineModelFacts.ts -> mercury/screen/local-engine/engineModelFacts.qk (the hook is useModelEngineFacts, read for onEngineAct, and watch, the liveness and notice loop the picker runs as a job; the picker reaches it when engineRows draws the engine's rows)
