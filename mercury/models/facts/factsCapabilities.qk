@@ -64,28 +64,31 @@ const KILL_SWITCH_REASON = "clamped by the 1M kill-switch"
 
 type OperatorWindow = { stated: int, floor: int }
 
-let statedWindows: Map<string, int> = new Map()
+type StatedLimits = { contextWindow?: int, outputMax?: int }
 
-door function heldStatedWindow(model: string): int | null {
-  return statedWindows.get(normalizeForEnginePins(model))
+let statedLimits: Map<string, StatedLimits> = new Map()
+
+door function heldStatedLimits(model: string): StatedLimits | null {
+  return statedLimits.get(normalizeForEnginePins(model))
 }
 
-door function holdStatedWindow(model: string, window: int | null) {
-  if (window == null) {
-    statedWindows.delete(normalizeForEnginePins(model))
+door function holdStatedLimits(model: string, limits: StatedLimits) {
+  const id = normalizeForEnginePins(model)
+  if (limits.contextWindow == null && limits.outputMax == null) {
+    statedLimits.delete(id)
   } else {
-    statedWindows.set(normalizeForEnginePins(model), window)
+    statedLimits.set(id, limits)
   }
 }
 
 function noteStatedContextWindow(model: string) uses files, shell, clock, random, screen, secrets {
   const route = routeLaw.declaredRouteOf(model)
   if (route == "openai-compat") {
-    holdStatedWindow(model, compatCatalogue.compatContextWindowFor(model))
+    holdStatedLimits(model, { contextWindow: compatCatalogue.compatContextWindowFor(model) })
   } else if (route == "openrouter") {
-    holdStatedWindow(model, openrouterCatalogue.openrouterContextWindowFor(normalizeForEnginePins(model)))
+    holdStatedLimits(model, openrouterCatalogue.openrouterLimitsFor(normalizeForEnginePins(model)))
   } else if (route == "gemini") {
-    holdStatedWindow(model, geminiCatalogue.geminiContextWindowFor(normalizeForEnginePins(model)))
+    holdStatedLimits(model, geminiCatalogue.geminiLimitsFor(normalizeForEnginePins(model)))
   }
 }
 
@@ -151,7 +154,7 @@ function baseContextWindow(model: string, disabled: bool, betas: string[]): Cont
   }
   const route = routeLaw.declaredRouteOf(model)
   if (route == "openrouter" || route == "gemini" || route == "nous") {
-    const stated = route == "nous" ? nousCatalogue.nousContextWindowFor(normalizeForEnginePins(model)) : heldStatedWindow(model)
+    const stated = route == "nous" ? nousCatalogue.nousContextWindowFor(normalizeForEnginePins(model)) : heldStatedLimits(model)?.contextWindow
     if (stated == null) {
       return fallback(`the ${route == "openrouter" ? "OpenRouter" : route == "nous" ? "Nous Portal" : "Gemini"} catalogue states no context length for this model (or is not fetched yet) \u{2014} conservative default`)
     }
@@ -198,7 +201,7 @@ function baseContextWindow(model: string, disabled: bool, betas: string[]): Cont
     }
   }
   if (route == "openai-compat") {
-    const window = heldStatedWindow(model)
+    const window = heldStatedLimits(model)?.contextWindow
     if (window != null) {
       return { effectiveWindow: window, source: "live-current", pinAwaitingLive: false }
     }
@@ -241,7 +244,6 @@ const MAX_OUTPUT_TOKENS_DEFAULT = 32000
 const MAX_OUTPUT_TOKENS_UPPER_LIMIT = 64000
 const STATED_OUTPUT_DEFAULT_CEILING = 128000
 
-failure NotYet { asked: string }
 
 type OutputTokens = { byDefault: int, upperLimit: int }
 
@@ -253,20 +255,50 @@ function getContextWindowForModel(model: string): int uses files, shell {
   return resolveContextWindow(model).effectiveWindow
 }
 
-function rowInputMaximum(model: string): int | null fails NotYet {
-  fail NotYet { asked: `the input maximum a provider's table pins for ${model}` }
+function rowInputMaximum(model: string): int | null uses files, shell {
+  const id = normalizeForEnginePins(model)
+  if (qwenPins.isQwenModelId(id)) {
+    const pin = qwenPins.qwenDisplayPin(id)
+    return thinking.sessionThinkingEnabled() ? (pin?.thinkingLimits?.maxInputTokens ?? pin?.maxInputTokens) : pin?.maxInputTokens
+  }
+  if (routeLaw.declaredRouteOf(model) == "nous") {
+    const prefix = "nous/openai/"
+    return id.startsWith(prefix) ? gptPins.gptDisplayPin(id.slice(prefix.length))?.maxInputTokens : null
+  }
+  return zenPins.isZenModelId(id) ? zenPins.zenDisplayPin(id)?.maxInputTokens : gptPins.gptDisplayPin(id)?.maxInputTokens
 }
 
 function getModelInputCeiling(model: string): int uses files, shell {
   const window = resolveContextWindow(model).effectiveWindow
-  const maximum = rowInputMaximum(model) catch (e: NotYet) {
-    return window
-  }
+  const maximum = rowInputMaximum(model)
   return maximum == null ? window : min(maximum, window)
 }
 
-function pinnedOutputMaximum(model: string): OutputTokens | null fails NotYet {
-  fail NotYet { asked: `the output maximum a provider's table pins for ${model}` }
+function pinnedOutputMaximum(model: string): int | null uses files, shell {
+  const id = normalizeForEnginePins(model)
+  const route = routeLaw.declaredRouteOf(model)
+  if (route == "deepseek") return deepseekCatalogue.deepseekLiveModel(id)?.outputMax ?? deepseekPins.deepseekDisplayPin(id)?.outputMax
+  if (metaPins.isMetaModelId(id)) return metaPins.metaDisplayPin(id)?.outputMax
+  if (zenPins.isZenModelId(id)) return zenPins.zenDisplayPin(id)?.outputMax
+  if (minimaxPins.isMinimaxModelId(id)) return minimaxPins.minimaxDisplayPin(id)?.outputMax
+  if (coherePins.isCohereModelId(id)) return cohereCatalogue.cohereModelFacts(id).outputMax
+  if (orcarouterCatalogue.isOrcarouterModelId(id)) return orcarouterCatalogue.orcarouterListedModel(id)?.outputMax
+  if (groqPins.isGroqModelId(id)) return compatRoadCatalogue.outputMaxFor("groq", id)
+  if (meliousCatalogue.isMeliousModelId(id)) return meliousCatalogue.meliousListedModel(id)?.outputMax
+  if (cerebrasPins.isCerebrasModelId(id)) return compatRoadCatalogue.outputMaxFor("cerebras", id)
+  if (fireworksPins.isFireworksModelId(id)) return compatRoadCatalogue.outputMaxFor("fireworks", id)
+  if (devinPins.isDevinModelId(id)) return devinCatalogue.devinOutputMaxFor(id)
+  if (qwenPins.isQwenModelId(id)) {
+    const limits = thinking.sessionThinkingEnabled() ? qwenPins.qwenDisplayPin(id)?.thinkingLimits : null
+    return limits?.outputMax ?? qwenCatalogue.qwenModelFacts(id).outputMax
+  }
+  const gpt = gptPins.gptDisplayPin(id)?.outputMax
+  if (gpt != null && gpt >= 4096) return gpt
+  if (route == "openrouter" || route == "nous" || route == "gemini") {
+    const stated = route == "nous" ? nousCatalogue.nousListedModel(id)?.outputMax : heldStatedLimits(id)?.outputMax
+    if (stated != null && stated >= 1024) return stated
+  }
+  return null
 }
 
 function familyOutputTokens(model: string): OutputTokens uses files, shell {
@@ -294,10 +326,18 @@ function familyOutputTokens(model: string): OutputTokens uses files, shell {
 }
 
 function getModelMaxOutputTokens(model: string): OutputTokens uses files, shell {
-  const pinned = pinnedOutputMaximum(model) catch (e: NotYet) {
-    return familyOutputTokens(model)
+  const stated = modelOverrides.operatorModelFacts(model, {})?.maxOutputTokens
+  const id = normalizeForEnginePins(model)
+  const bedrock = bedrockPins.isBedrockModelId(id) ? bedrockPins.bedrockDisplayPin(id) : null
+  if (bedrock != null) {
+    const requested = stated == null ? bedrock.outputDefault : min(bedrock.outputMax, max(bedrock.outputFloor, stated))
+    return { byDefault: requested, upperLimit: bedrock.outputMax }
   }
-  return pinned ?? familyOutputTokens(model)
+  const pinned = pinnedOutputMaximum(model)
+  const base = pinned == null ? familyOutputTokens(model) : statedOutputTokens(pinned)
+  if (stated == null) return base
+  const upperLimit = modelOverrides.modelHasRecordedFacts(model) ? max(stated, base.upperLimit) : stated
+  return { byDefault: upperLimit, upperLimit }
 }
 
 function getMaxThinkingTokensForModel(model: string): int uses files, shell {
