@@ -269,3 +269,4 @@ src/commands/localsetup/SetupChecklist.tsx -> mercury/commands/localsetup/SetupC
 src/commands/appearance/ThemePicker.tsx -> mercury/commands/appearance/ThemePicker.qk
 src/commands/trace/TraceView.tsx -> mercury/commands/trace/TraceView.qk (read when opened and on r, where today's vitals bus refreshes it)
 src/commands/model/engine/facts.ts -> mercury/commands/model/engine/engineFacts.qk (renamed: facts is too wide a namespace)
+src/commands/host/index.ts -> mercury/commands/host/hostCommand.qk (node parseArgs read here with its own refusals; a port that is no number is refused in the road's words before ssh is asked)

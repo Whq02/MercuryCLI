@@ -236,7 +236,7 @@ function commanded(found: commandLine.Term, rest: string[], given: Map<string, s
     screen.error(cli.notBuilt(`${product.binaryName()} ${name}`, waits))
     return 1
   }
-  if (found.hidden != true && found.page == null && name != "acp" && name != "help" && commandLine.helpAsked(rest)) {
+  if (found.hidden != true && found.page == null && name != "acp" && name != "help" && name != "host" && commandLine.helpAsked(rest)) {
     return commandHelp.showCommandHelp([name])
   }
   return ended(cliList.run(name, rest, given))
