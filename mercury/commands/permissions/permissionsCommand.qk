@@ -31,6 +31,7 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
     let failure = ""
     permissionDoor.deletePermissionRule(sub.rule, permissionDoor.toolPermissionContext()) catch (e) {
       failure = e.kind == "LockedRule" ? e.message : `${e}`
+      debugLog.logForDebugging(`the ${sub.rule.ruleBehavior} rule for ${sub.rule.ruleValue.toolName} could not be deleted: ${failure}`, "error")
     }
     reopened(PermissionRuleList.deleted(s, failure))
   } else if (order.startsWith("add:") && sub != null && sub.kind == "add-destination") {
