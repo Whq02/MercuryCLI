@@ -14,7 +14,7 @@ function hydrateRunner(live: runnerPorts.Live) uses files, shell, clock, random,
 
 function hydrateResumedRun(record: string, history: dialog.Turn[]) uses files, shell, clock, random, screen {
   if (crew.attached() != "") {
-    boardSeam.kept()
+    boardSeam.kept(history)
     launchReceipts.reconcileBackgroundLaunchesOnResume(crew.attached())
   }
   const liveIds = shellTaskState.all().map(task => task.id)

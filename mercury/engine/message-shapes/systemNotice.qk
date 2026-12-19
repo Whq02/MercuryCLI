@@ -1,6 +1,10 @@
 type Source = "task" | "monitor" | "wake" | "hook" | "reminder" | "report"
 
-sealed type Notice = { kind: "notice", source: Source, text: string }
+sealed type Notice = { kind: "notice", source: Source, text: string, boardEventIds?: string[] }
+
+function board(text: string, eventIds: string[]): Notice {
+  return { kind: "notice", source: "wake", text, boardEventIds: eventIds }
+}
 
 function task(text: string): Notice {
   return { kind: "notice", source: "task", text }

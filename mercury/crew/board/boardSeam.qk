@@ -90,7 +90,62 @@ function saved() uses files {
   }
 }
 
-function kept(): bool uses files {
+function legacyReceipts(words: string, events: boardStore.Event[], mut received: Map<string, bool>) {
+  if (!words.includes(boardStore.EVENT_HEAD)) {
+    return
+  }
+  for (const line of words.split("\n")) {
+    if (!line.includes("\"eventId\"")) {
+      continue
+    }
+    const envelope = wirecore.parse(line)
+    const seq = wirecore.number(envelope, "seq")
+    if (seq <= 0 || seq > events.length) {
+      continue
+    }
+    const event = events[seq - 1]
+    if (event.eventId == wirecore.text(envelope, "eventId") && words.includes(`${boardStore.EVENT_HEAD}${event.eventId}\n${boardStore.packetText(event)}`)) {
+      received.set(event.eventId, true)
+    }
+  }
+}
+
+function restoreReceipts(history: dialog.Turn[]) {
+  const events = boardStore.events()
+  if (events.length == 0) {
+    return
+  }
+  let received: Map<string, bool> = new Map()
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "text") {
+        continue
+      }
+      const fields = part.fields
+      if (part.meta == true && part.attachment == "queued_command" && fields != null && wirecore.text(fields, "commandMode") == "task-notification") {
+        const ids = wirecore.list(fields, "boardEventIds")
+        for (const id of ids) {
+          if (id.kind == "string") {
+            received.set(id.string, true)
+          }
+        }
+        if (ids.length == 0) {
+          legacyReceipts(wirecore.text(fields, "prompt"), events, received)
+        }
+      } else if (part.meta != true) {
+        legacyReceipts(part.text, events, received)
+      }
+    }
+  }
+  if (received.size > 0) {
+    boardStore.presented(LEAD, received.keys())
+  }
+}
+
+function kept(history: dialog.Turn[]): bool uses files {
   const path = boardFile()
   if (path == "" || boardStore.wave() != "") {
     return false
@@ -100,6 +155,7 @@ function kept(): bool uses files {
   }
   const loaded = boardStore.restore(text)
   if (loaded) {
+    restoreReceipts(history)
     restoreView(crew.attached())
   }
   return loaded
@@ -161,7 +217,7 @@ function boundaryParts(seat: string): systemNotice.Notice[] uses files, shell, n
       return []
     }
     relayBoard.remoteBoardAcknowledge(told.eventIds)
-    return [systemNotice.wake(wrap(told.text))]
+    return [systemNotice.board(wrap(told.text), told.eventIds)]
   }
   if (boardStore.wave() == "") {
     return []
@@ -172,7 +228,7 @@ function boundaryParts(seat: string): systemNotice.Notice[] uses files, shell, n
     return []
   }
   boardStore.presented(agent, packet.eventIds)
-  return [systemNotice.wake(wrap(packet.text))]
+  return [systemNotice.board(wrap(packet.text), packet.eventIds)]
 }
 
 function brief(agent: string, name: string, short: bool): string uses random {
@@ -246,7 +302,7 @@ function dispatchWakes() uses files, shell, screen, network, clock, random, secr
       continue
     }
     boardStore.presented(wake.agent, packet.eventIds)
-    crew.wake(seat, systemNotice.wake(wrap(packet.text)))
+    crew.wake(seat, systemNotice.board(wrap(packet.text), packet.eventIds))
   }
 }
 
@@ -278,7 +334,7 @@ function leadWakeFree(): systemNotice.Notice[] {
   }
   boardStore.presented(LEAD, packet.eventIds)
   crew.messagedBy(packet.from)
-  return [systemNotice.wake(wrap(packet.text)), systemNotice.wake(wrap(prompts.BOARD_WAKE_ADVICE))]
+  return [systemNotice.board(wrap(packet.text), packet.eventIds), systemNotice.wake(wrap(prompts.BOARD_WAKE_ADVICE))]
 }
 
 function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt uses files, random, clock {

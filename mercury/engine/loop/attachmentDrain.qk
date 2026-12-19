@@ -26,6 +26,10 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
   let fields: Map<string, json.Value> = new Map()
   fields.set("type", "queued_command")
   fields.set("prompt", cmd.value.text)
+  const value = cmd.value
+  if (value.kind == "notice" && value.boardEventIds != null) {
+    fields.set("boardEventIds", boardStore.strings(value.boardEventIds))
+  }
   const uuid = cmd.uuid
   if (uuid != null) {
     fields.set("source_uuid", uuid)
