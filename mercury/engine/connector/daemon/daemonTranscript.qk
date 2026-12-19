@@ -10,7 +10,9 @@ type RowFacts = { users: UserRow[], texts: Map<string, string[]>, issued: Map<st
 
 type Reading = { history: dialog.Turn[], rows: RowFacts, fold: foldResult.Fold | null }
 
-type DisplayRow = { row: daemonShared.DisplayRowV1, anchor: int }
+type DisplayRow = { row: daemonShared.DisplayRowV1, anchor: int, parts: int }
+
+type Shown = { row: daemonShared.DisplayRowV1, at: int }
 
 type State = {
   path: string,
@@ -21,6 +23,7 @@ type State = {
   fold: foldResult.Fold | null,
   displayRows: DisplayRow[],
   painted: dialog.Turn[],
+  shown: Shown[],
   rowsAfterTail: int,
   unreadableFingerprint: string
 }
@@ -36,7 +39,7 @@ let facts: Map<string, FactsState> = new Map()
 const NO_ROWS: RowFacts = { users: [], texts: {}, issued: {}, live: IDLE_TURN_STATE }
 
 function fresh(path: string): State {
-  return { path, lastFingerprint: "", read: false, history: [], rows: NO_ROWS, fold: null, displayRows: [], painted: [], rowsAfterTail: 0, unreadableFingerprint: "" }
+  return { path, lastFingerprint: "", read: false, history: [], rows: NO_ROWS, fold: null, displayRows: [], painted: [], shown: [], rowsAfterTail: 0, unreadableFingerprint: "" }
 }
 
 function fingerprint(path: string): string uses files {
@@ -241,7 +244,8 @@ function issuedAtMs(s: State, ids: string[]): Map<string, int> {
 
 function addDisplayRow(mut s: State, row: daemonShared.DisplayRowV1) {
   const kept = row.kind == "away_summary" ? s.displayRows.filter(d => d.row.kind != "away_summary") : s.displayRows
-  s.displayRows = [...kept, { row, anchor: s.history.length }]
+  const last = s.history.length > 0 ? s.history[s.history.length - 1] : null
+  s.displayRows = [...kept, { row, anchor: s.history.length, parts: last != null && last.role == "user" ? last.parts.length : 0 }]
 }
 
 function endedRunResults(s: State, facts: seatProjections.SessionFactsV1 | null, carrierGone: bool): dialog.Turn[] {
@@ -287,7 +291,45 @@ function endedRunResults(s: State, facts: seatProjections.SessionFactsV1 | null,
 }
 
 function paint(mut s: State, held: dialog.Turn[], afterTail: dialog.Turn[], answered: dialog.Turn[]) {
-  s.painted = s.history.concat(answered, held, afterTail)
+  let rows: dialog.Turn[] = []
+  let shown: Shown[] = []
+  let from = 0
+  let answeredIn = false
+  let i = 0
+  while (i < s.displayRows.length) {
+    const at = min(s.displayRows[i].anchor, s.history.length)
+    rows = rows.concat(s.history.slice(from, at))
+    from = at
+    const last = at > 0 && s.history[at - 1].role == "user" ? s.history[at - 1] : null
+    let used = -1
+    const first = s.displayRows[i].parts
+    if (last != null && first > 0 && first < last.parts.length) {
+      rows[rows.length - 1] = { ...last, parts: last.parts.slice(0, first) }
+      used = first
+    }
+    if (at == s.history.length) {
+      rows = rows.concat(answered)
+      answeredIn = true
+    }
+    while (i < s.displayRows.length && min(s.displayRows[i].anchor, s.history.length) == at) {
+      const d = s.displayRows[i]
+      if (last != null && used >= 0 && d.parts > used && d.parts < last.parts.length) {
+        rows.push({ ...last, parts: last.parts.slice(used, d.parts) })
+        used = d.parts
+      }
+      shown.push({ row: d.row, at: rows.length })
+      i += 1
+    }
+    if (last != null && used >= 0) {
+      rows.push({ ...last, parts: last.parts.slice(used) })
+    }
+  }
+  rows = rows.concat(s.history.slice(from))
+  if (!answeredIn) {
+    rows = rows.concat(answered)
+  }
+  s.painted = rows.concat(held, afterTail)
+  s.shown = shown
   s.rowsAfterTail = afterTail.length
 }
 

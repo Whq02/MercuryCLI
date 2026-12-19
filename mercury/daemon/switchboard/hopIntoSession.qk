@@ -6,6 +6,14 @@ const TRANSCRIPT_CWD = regex.compile("\"cwd\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"
 
 const HELD_LIVE_PING_MS = 500
 
+const RECAP_RECORDS_WAIT_MS = 3000
+
+type RecapFacts = { branch: string | null, gitDelta: awaySummary.GitDelta | null, certVerdict: string | null, certAgeMs: int | null }
+
+type PendingRecap = { until: int, shown: bool, toolFailures: int, endedOnError: bool, facts: RecapFacts }
+
+let recaps: Map<string, PendingRecap> = new Map()
+
 function basename(path: string): string {
   const at = path.lastIndexOf("/")
   return at < 0 ? path : path.slice(at + 1)
@@ -156,7 +164,96 @@ function admitResumedSession(sessionId: string, transcriptPath: string | null, o
   if (hop.ok && note != "") {
     daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content: `\u{25b2} ${note}`, level: "warning", previous: "", applied: "", atMs: clock.now() })
   }
+  if (hop.ok) {
+    armResumeRecap(sessionId, clock.now())
+  }
   return hop
+}
+
+door function armResumeRecap(sessionId: string, now: int) uses shell {
+  if (awaySummary.isAwaySummaryEnabled()) {
+    recaps.set(sessionId, { until: now + RECAP_RECORDS_WAIT_MS, shown: false, toolFailures: 0, endedOnError: false, facts: { branch: null, gitDelta: null, certVerdict: null, certAgeMs: null } })
+  }
+}
+
+function recapFactsIn(cwd: string): RecapFacts uses files, shell, clock {
+  const stat = gitDiff.runGit(cwd, ["diff", "--shortstat", "HEAD"])
+  const parsed = stat.status == 0 ? gitDiff.parseShortstat(stat.stdout) : null
+  const gitDelta: awaySummary.GitDelta | null = parsed == null ? null : { files: parsed.filesCount, added: parsed.linesAdded, removed: parsed.linesRemoved }
+  const cert = healthCertSnapshot.readHealthCertSnapshot()
+  const off = cert.state == "off"
+  return { branch: branchHeadSync.readBranchHeadSync(cwd), gitDelta, certVerdict: off ? null : verdictWord(cert.data.verdict), certAgeMs: off ? null : cert.data.ageMs }
+}
+
+function verdictWord(verdict: healthCertCore.CertVerdict | null): string {
+  if (verdict == null) {
+    return "none"
+  }
+  return verdict
+}
+
+function recapMetadata(recap: awaySummary.AwayRecap, facts: RecapFacts): ResumeRecapCard.AwayRecapMetadata {
+  let m: ResumeRecapCard.AwayRecapMetadata = { endedOnError: recap.endedOnError, turns: recap.turns, filesTouched: recap.filesTouched, topTools: recap.topTools }
+  if (recap.toolFailures > 0) {
+    m.toolFailures = recap.toolFailures
+  }
+  const gap = recap.lastActiveGapMs
+  if (gap != null) {
+    m.lastActiveGapMs = gap
+  }
+  const branch = facts.branch
+  if (branch != null) {
+    m.branch = branch
+  }
+  const delta = facts.gitDelta
+  if (delta != null) {
+    m.dirtyCount = delta.files
+    if (delta.added != 0 || delta.removed != 0) {
+      m.dirtyDelta = `+${delta.added}/-${delta.removed}`
+    }
+  }
+  const verdict = facts.certVerdict
+  if (verdict != null) {
+    m.certVerdict = verdict
+    const age = facts.certAgeMs
+    if (age != null) {
+      m.certAgeMs = age
+    }
+  }
+  return m
+}
+
+door function resumeRecapTick(sessionId: string) uses files, shell, clock {
+  const pending = recaps.get(sessionId)
+  if (pending == null) {
+    return
+  }
+  const records = daemonConnector.records(sessionId)
+  const card = daemonConnector.shownRows(sessionId).find(s => s.row.kind == "away_summary")
+  if (pending.shown && (card == null || records.length > card.at)) {
+    recaps.delete(sessionId)
+    return
+  }
+  if (!pending.shown && records.length == 0) {
+    if (clock.now() > pending.until) {
+      recaps.delete(sessionId)
+    }
+    return
+  }
+  const facts = pending.shown ? pending.facts : recapFactsIn(daemonConnector.workspace(sessionId).cwd)
+  const before = pending.shown && card != null ? records.slice(0, card.at) : records
+  const recap = awaySummary.buildAwayRecap(before, null, clock.now(), facts.gitDelta)
+  if (recap == null) {
+    if (!pending.shown) {
+      recaps.delete(sessionId)
+    }
+    return
+  }
+  if (pending.shown && recap.toolFailures == pending.toolFailures && recap.endedOnError == pending.endedOnError) {
+    return
+  }
+  daemonConnector.addDisplayRow(sessionId, { kind: "away_summary", content: recap.line, level: "info", previous: "", applied: "", atMs: clock.now(), recap: recapMetadata(recap, facts) })
+  recaps.set(sessionId, { until: pending.until, shown: true, toolFailures: recap.toolFailures, endedOnError: recap.endedOnError, facts })
 }
 
 function focusResumedSession(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {

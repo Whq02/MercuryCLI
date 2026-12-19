@@ -1,3 +1,27 @@
+type SystemNote = { subtype: "seat_receipt" | "model_transition" | "away_summary", previous: string, applied: string, recap: ResumeRecapCard.AwayRecapMetadata | null }
+
+function settingOf(model: string): string | null {
+  return model == "" ? null : model
+}
+
+function modelSwitchedWords(previous: string, applied: string): string {
+  const label = applied == "" ? "default" : engineModel.renderModelName(applied)
+  const cross = modelTransition.providerFamilyOfSetting(settingOf(previous)) != modelTransition.providerFamilyOfSetting(settingOf(applied)) ? modelTransition.crossProviderNote(settingOf(applied)) : ""
+  return `model switched to ${label} for this session${cross}`
+}
+
+function SystemTextMessage(tok: mercuryTokens.Tokens, note: SystemNote, level: "info" | "warning" | "error" | "suggestion", content: string, width: int): string[] {
+  const dim = useMercuryTokens.theme().inactive
+  if (note.subtype == "away_summary") {
+    const recap = note.recap
+    return recap != null ? ResumeRecapCard.ResumeRecapCard(recap, false, width) : wrap.flowed(color.paint(`\u{203b} ${content}`, dim), width)
+  }
+  if (note.subtype == "model_transition") {
+    return wrap.flowed(color.paint(modelSwitchedWords(note.previous, note.applied), dim), width)
+  }
+  return wrap.flowed(level == "warning" ? color.paint(content, tok.warning) : content, width)
+}
+
 function renderFallbackSystemRow(tok: mercuryTokens.Tokens, level: "info" | "warning" | "error" | "suggestion", content: string, verbose: bool, columns: int): string[] {
   if (level == "info" && !verbose) {
     return []

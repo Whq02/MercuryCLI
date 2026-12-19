@@ -714,8 +714,8 @@ function foldFacts(id: string): foldResult.Fold | null {
   return seatOf(id)?.transcript?.fold ?? null
 }
 
-function displayRows(id: string): daemonTranscript.DisplayRow[] {
-  return seatOf(id)?.transcript?.displayRows ?? []
+function shownRows(id: string): daemonTranscript.Shown[] {
+  return seatOf(id)?.transcript?.shown ?? []
 }
 
 function sessionRows(id: string): dialog.Turn[] {

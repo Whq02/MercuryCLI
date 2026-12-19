@@ -855,11 +855,12 @@ function issuedCall(history: dialog.Turn[], id: string): dialog.Part | null {
   return null
 }
 
-door function mirrored(history: dialog.Turn[], fold: foldResult.Fold | null, tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, facts: seatLive.LiveTurnFactsV1, now: int): bool uses screen, clock, files, shell {
+door function mirrored(history: dialog.Turn[], shown: daemonTranscript.Shown[], fold: foldResult.Fold | null, tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, facts: seatLive.LiveTurnFactsV1, now: int): bool uses screen, clock, files, shell {
   if (app == null) {
     return false
   }
   app.state.history = history
+  app.state.shown = shown
   app.state.fold = fold
   app.state.contextUsedPct = contextUsageLive.getLiveContextUsage(history, app.state.model).usedPct
   app.state.queued = queued
@@ -951,6 +952,7 @@ door function renewed(past: transcriptReader.Past, usage: providerUsage.ActiveSo
   if (app != null) {
     app.state.messages = Messages.start()
     app.state.notices = []
+    app.state.shown = []
     app.state.live = streamToScreen.idle()
     app.state.fold = past.fold
     app.state.tokenWarning = null
@@ -974,6 +976,7 @@ door function compacted(history: dialog.Turn[], fold: foldResult.Fold, now: int)
     const began = app.state.live.began
     app.state.messages = Messages.start()
     app.state.notices = []
+    app.state.shown = []
     app.state.history = history
     app.state.fold = fold
     app.state.tokenWarning = null
