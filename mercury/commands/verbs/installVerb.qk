@@ -140,12 +140,13 @@ function uninstall(roots: installLayout.LayoutRoots): int uses files, shell, scr
   return 0
 }
 
-function packsAction(from: string): int uses files, shell, network, clock, screen {
+function packsAction(from: string): int uses files, shell, network, clock, screen, random, memory {
   let failed = false
   for (const row of optionalAdapters.layOut(from)) {
     screen.print(prompts.packLaid(row.title, row.version, row.state, row.note))
     failed = failed || row.state == "failed"
   }
+  startupProfiler.profileReport()
   return failed ? 1 : 0
 }
 
@@ -164,7 +165,7 @@ function besidePacks(): string | null uses files, shell {
   return folders.exists(folder) ? folder : null
 }
 
-function installAction(rest: string[]): int uses files, shell, network, clock, random, screen {
+function installAction(rest: string[]): int uses files, shell, network, clock, random, screen, memory {
   const parsed = commandLine.parse(INSTALL_OPTIONS, [], rest)
   if (parsed.fault != "") {
     screen.error(parsed.fault)
