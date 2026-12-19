@@ -1,0 +1,149 @@
+type Frame = { body: json.Value[], at: int, pass: int, times: int }
+type Cursor = { stack: Frame[], position: string, row: int, last: bool }
+type Instruction = { given: json.Value, test: bool, yes: json.Value[], no: json.Value[] }
+
+function frame(body: json.Value[], times: int): Frame {
+  return { body, at: 0, pass: 1, times }
+}
+
+function start(steps: json.Value[]): Cursor {
+  return { stack: [frame(steps, 0)], position: "", row: 0, last: false }
+}
+
+function probe(value: json.Value): json.Value {
+  let fields = metaComputer.fieldsOf(value)
+  fields.delete("steps")
+  fields.delete("otherwise")
+  fields.set("action", "wait")
+  fields.set("durationMs", 0)
+  return fields
+}
+
+function substitute(value: json.Value, row: string): json.Value {
+  let fields = metaComputer.fieldsOf(value)
+  for (const [key, item] of fields) {
+    if (item == null) {
+      continue
+    }
+    if ((key == "text" || key == "name") && item.kind == "string" && item.string.includes("{{i}}")) {
+      fields.set(key, item.string.replaceAll("{{i}}", row))
+    } else if (item.kind == "map") {
+      fields.set(key, substitute(item, row))
+    }
+  }
+  return fields
+}
+
+function nextStep(mut cursor: Cursor): Instruction | null {
+  while (cursor.stack.length > 0) {
+    const top = cursor.stack.length - 1
+    const current = cursor.stack[top]
+    if (current.at == current.body.length) {
+      if (current.pass < current.times) {
+        cursor.stack[top].at = 0
+        cursor.stack[top].pass += 1
+      } else {
+        cursor.stack.pop()
+      }
+      continue
+    }
+    const raw = current.body[current.at]
+    cursor.stack[top].at += 1
+    const action = wirecore.text(raw, "action")
+    if (action == "repeat") {
+      cursor.stack.push(frame(computerSchema.stepsOf(raw), wirecore.number(raw, "count")))
+      continue
+    }
+    cursor.last = true
+    cursor.row = 0
+    let where: string[] = []
+    for (const part of cursor.stack) {
+      if (part.times > 0) {
+        where.push(`repeat ${part.pass}/${part.times}`)
+        cursor.row = part.pass
+      }
+      if (part.at < part.body.length || part.pass < part.times) {
+        cursor.last = false
+      }
+    }
+    cursor.position = where.join(" \u{b7} ")
+    const test = action == "if"
+    const input = test ? probe(raw) : raw
+    const given = cursor.row == 0 ? input : substitute(input, `${cursor.row}`)
+    return { given, test, yes: test ? computerSchema.stepsOf(raw) : [], no: test ? wirecore.list(raw, "otherwise") : [] }
+  }
+  return null
+}
+
+function choose(mut cursor: Cursor, instruction: Instruction, matched: bool) {
+  const body = matched ? instruction.yes : instruction.no
+  if (body.length > 0) {
+    cursor.stack.push(frame(body, 0))
+  }
+}
+
+function blockRefusal(raw: json.Value[], sequence: computerSchema.ComputerInput, framed: bool, shot: bool): string | null uses files, shell {
+  let sawDefiniteShot = shot
+  for (let index = 0; index < raw.length; index += 1) {
+    const value = raw[index]
+    const action = wirecore.text(value, "action")
+    const label = `sequence step ${index + 1}`
+    const test = action == "if"
+    if (test || action == "repeat") {
+      const fields = metaComputer.fieldsOf(value)
+      const allowed = test ? ["action", "until", "steps", "otherwise", "depth", "limit", "scope"] : ["action", "count", "steps"]
+      for (const key of fields.keys()) {
+        if (!allowed.includes(key)) {
+          return `${label}: ${action} does not take ${key}`
+        }
+      }
+      const body = computerSchema.stepsOf(value)
+      if (body.length == 0) {
+        return `${label}: ${action} requires nonempty steps`
+      }
+      if (!test && wirecore.number(value, "count") < 1) {
+        return `${label}: repeat requires a positive whole count`
+      }
+      if (test && fields.get("until") == null) {
+        return `${label}: if requires until`
+      }
+      const branch = fields.get("otherwise")
+      if (branch != null && branch.kind != "list") {
+        return `${label}: otherwise requires steps`
+      }
+      const nested = blockRefusal(body, sequence, framed, sawDefiniteShot)
+      if (nested != null) {
+        return `${label}: ${nested}`
+      }
+      if (!test) {
+        continue
+      }
+      const other = blockRefusal(wirecore.list(value, "otherwise"), sequence, framed, sawDefiniteShot)
+      if (other != null) {
+        return `${label}: ${other}`
+      }
+    }
+    const checked = toolErrors.checked(namesComputer.COMPUTER_TOOL_NAME, prompts.COMPUTER_PARSE_SCHEMA, test ? probe(value) : value)
+    const step = checked.problem == "" ? computerSchema.computerSchemaStep(checked.value) : null
+    if (step == null || (!computerSchema.ACT_ACTIONS.includes(step.action) && !computerSchema.STEP_ACTIONS.includes(step.action))) {
+      return `${label} must be an act, tree, find, fields, wait, screenshot, read or focusApp; no nested sequence`
+    }
+    if (step.action != "screenshot" && (step.capture != null || step.region != null || step.settleMs != null || step.scale != null)) {
+      return `${label}: put capture, region, scale and settleMs on the sequence`
+    }
+    if (step.action == "wait" && step.label != null) {
+      return `${label}: a wait step captures nothing \u{2014} put the label on the sequence`
+    }
+    const refusal = computerSchema.tableRefusal(checked.value, framed)
+    if (refusal != null) {
+      return `${label}: ${refusal}`
+    }
+    if (sawDefiniteShot && computerSchema.usesScreenshotPixels(step)) {
+      return `${label}: ${step.action} refused: ${computerSchema.SCREENSHOT_UNSEEN}`
+    }
+    if (computerSchema.definitelyTakesImage(step, sequence)) {
+      sawDefiniteShot = true
+    }
+  }
+  return null
+}
