@@ -4,8 +4,8 @@ type Sources = { before: schema.Source[], now: schema.Source[] }
 
 type Job = { start: int, end: int }
 
-function record(t: schema.Tree, parsed: int): Receipt {
-  return { files: t.files, starts: t.starts, links: probe.links(t, parsed), changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred }
+function record(t: schema.Tree, parsed: int, sourceCount: int): Receipt {
+  return { files: t.files.slice(0, sourceCount), starts: t.starts, links: probe.links(t, parsed), changing: t.changing, shared: t.shared, changed: t.changed, waits: t.waits, floated: t.floated, inferred: t.inferred }
 }
 
 function batch(tree: Sources, job: Job): int[] {
@@ -41,7 +41,7 @@ function edits(tree: Sources): Map<int, bool> uses clock {
   return dirty
 }
 
-function dependents(mut dirty: Map<int, bool>, links: string[]) {
+function dependents(mut dirty: Map<int, bool>, links: string[], count: int) {
   let heads: Map<int, int> = new Map()
   let users: int[] = []
   let prior: int[] = []
@@ -49,7 +49,7 @@ function dependents(mut dirty: Map<int, bool>, links: string[]) {
     const pieces = line.split("\t")
     const user = parseInt(pieces[0])
     const used = parseInt(pieces[2])
-    if (user != null && used != null) {
+    if (user != null && used != null && user < count && used < count) {
       const tail = heads.get(used)
       prior.push(tail == null ? -1 : tail)
       heads.set(used, users.length)
@@ -79,7 +79,7 @@ function shift(site: int, previous: int[], offsets: int[]): int {
     const mid = (a + b) >> 1
     if (previous[mid] <= (site >> 3)) { a = mid } else { b = mid }
   }
-  return offsets[a] < 0 ? -1 : site + ((offsets[a] - previous[a]) << 3)
+  return a >= offsets.length || offsets[a] < 0 ? -1 : site + ((offsets[a] - previous[a]) << 3)
 }
 
 function translated(facts: Map<int, bool>, previous: int[], offsets: int[]): Map<int, bool> {
@@ -92,7 +92,7 @@ function translated(facts: Map<int, bool>, previous: int[], offsets: int[]): Map
 }
 
 function apply(mut t: schema.Tree, old: Receipt): bool uses clock {
-  if (old.files.length != t.files.length || old.starts.length != t.files.length) { return false }
+  if (old.files.length != t.files.length || old.starts.length < t.files.length) { return false }
   let offsets: int[] = []
   let start = 0
   for (let i = 0; i < t.files.length; i += 1) {
@@ -102,7 +102,7 @@ function apply(mut t: schema.Tree, old: Receipt): bool uses clock {
   }
   let dirty = edits({ before: old.files, now: t.files })
   if (dirty.size == 0) { return true }
-  dependents(dirty, old.links)
+  dependents(dirty, old.links, t.files.length)
   for (const unit of dirty.keys()) { offsets[unit] = -1 }
   t.changing = translated(old.changing, old.starts, offsets)
   t.waits = translated(old.waits, old.starts, offsets)
