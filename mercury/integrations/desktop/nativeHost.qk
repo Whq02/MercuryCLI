@@ -269,9 +269,20 @@ function backendFrontmost(): HostApp uses files, shell, network fails HostFault 
     const window = x11Desktop.frontmost() catch (e: x11Desktop.X11Fault) {
       fail HostFault { note: e.note }
     }
-    return { identity: window.identity, name: window.identity, pid: window.pid, title: window.title, bounds: window.bounds, windowId: null, tty: null, bundlePath: null }
+    return fromXWindow(window)
   }
   return winRead(() => winDesktop.frontmostApplication())
+}
+
+function fromXWindow(window: x11Desktop.X11Window): HostApp {
+  return { identity: window.identity, name: window.identity, pid: window.pid, title: window.title, bounds: window.bounds, windowId: window.windowId, tty: null, bundlePath: null }
+}
+
+function xTerminal(id: int): HostApp uses files, shell, network fails HostFault {
+  const window = x11Desktop.ownWindow(id) catch (e: x11Desktop.X11Fault) {
+    fail HostFault { note: e.note }
+  }
+  return fromXWindow(window)
 }
 
 function ownerTimeout(): int uses shell {
@@ -954,7 +965,12 @@ function answer(ask: HostAsk): string uses files, shell, network, clock, screen 
       }
     }
     case "frontmost": return appReply(() => backendFrontmost())
-    case "ownTerminal": return appReply(() => backendOwnTerminal(ask.identity, ask.tty, ask.front))
+    case "ownTerminal": {
+      if (onLinux()) {
+        return appReply(() => xTerminal(ask.front ?? 0))
+      }
+      return appReply(() => backendOwnTerminal(ask.identity, ask.tty, ask.front))
+    }
     case "findApplication": return appReply(() => macOnly(() => macDesktop.findApplication(ask.name)))
     case "tree": return replied(json.stringify(desktopObserver.tree(ask)))
     case "waitForChange": return replied(json.stringify(desktopObserver.changed(ask.pid, ask.waitMs ?? 0)))
