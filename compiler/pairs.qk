@@ -162,6 +162,7 @@ function awaited(mut t: schema.Tree, tok: int, list: int): int {
     }
     each.push(ast.at(t, tag.UNARY, "await", tok, [item]))
   }
+  t.nodes[list].text = "await"
   t.nodes[list].kids = each
   return list
 }

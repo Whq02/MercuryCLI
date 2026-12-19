@@ -14,6 +14,44 @@ function origin(mut p: schema.Piece) {
   }
 }
 
+function tickets(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): int {
+  if (t.nodes[id].tag != tag.LIST_LIT || t.nodes[id].text != "await") { return -1 }
+  const first = p.slots
+  p.slots += t.nodes[id].kids.length
+  let slot = first
+  for (const item of t.nodes[id].kids) {
+    if (t.nodes[item].tag == tag.UNARY && t.nodes[item].text == "await" && t.nodes[item].target != builtin.SURE) {
+      const operand = t.nodes[item].kids[0]
+      emitexpr.value(t, b, p, operand)
+      holds.keep(t, p, operand)
+      holds.store(p, slot)
+      ilist.load(p, slot)
+      ilist.call(p, "rt_job.observed", 1)
+      ilist.drop(p)
+    }
+    slot += 1
+  }
+  return first
+}
+
+function ready(t: schema.Tree, mut p: schema.Piece, item: int, first: int, i: int): bool {
+  if (first < 0 || t.nodes[item].tag != tag.UNARY || t.nodes[item].text != "await" || t.nodes[item].target == builtin.SURE) { return false }
+  ilist.load(p, first + i)
+  awaited(t, p, item)
+  return true
+}
+
+function awaited(t: schema.Tree, mut p: schema.Piece, id: int) {
+  if (p.blind > 0) {
+    p.ops.push(opcode.AWAIT)
+  } else {
+    p.ops.push(opcode.AWAIT | p.texts.length << 8)
+    p.texts.push(`|${p.caught.join("|")}|`)
+  }
+  ilist.check(p, p.handler)
+  holds.lent(p, t.nodes[id].ty)
+}
+
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const operand = t.nodes[id].kids[0]
   if (t.nodes[id].target == builtin.SURE) {
@@ -23,14 +61,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   if (t.nodes[id].text == "await") {
     emitexpr.value(t, b, p, operand)
-    if (p.blind > 0) {
-      p.ops.push(opcode.AWAIT)
-    } else {
-      p.ops.push(opcode.AWAIT | p.texts.length << 8)
-      p.texts.push(`|${p.caught.join("|")}|`)
-    }
-    ilist.check(p, p.handler)
-    holds.lent(p, t.nodes[id].ty)
+    awaited(t, p, id)
     return
   }
   const actuals = ast.tail(t, operand, 1)

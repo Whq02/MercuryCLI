@@ -114,7 +114,7 @@ function pushed(t: schema.Tree, b: schema.Table, mut p: schema.Piece, list: int,
   } else if (args.length == 1) {
     emitexpr.value(t, b, p, t.nodes[args[0]].kids[0])
   } else {
-    gather(t, b, p, ty, args)
+    gather(t, b, p, ty, args, -1)
   }
 }
 
@@ -133,7 +133,7 @@ function joined(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
 }
 
-function gather(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, items: int[]) {
+function gather(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, items: int[], tickets: int) {
   if (items.length == 0) {
     ilist.heap(p)
     ilist.number(p, typekey.heap(typekey.element(t, ty)) ? layout.EMPTY_REFS : layout.EMPTY_INTS)
@@ -147,7 +147,11 @@ function gather(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, i
     ilist.dup(p)
     ilist.number(p, layout.ITEMS + 8 * first)
     ilist.binary(p, "+")
-    item(t, b, p, ty, items[first])
+    if (!jobemit.ready(t, p, items[first], tickets, first)) {
+      item(t, b, p, ty, items[first])
+    } else if (typekey.heap(typekey.element(t, ty))) {
+      holds.keep(t, p, items[first])
+    }
     ilist.put(p)
     first += 1
   }

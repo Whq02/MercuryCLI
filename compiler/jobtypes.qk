@@ -34,7 +34,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       t.nodes[id].text = ""
       t.nodes[id].kids = [ast.add(t, tag.MEMBER, "map", tok, [operand]), ast.add(t, tag.ARROW, "", tok, [params, each])]
       bindings.note(t, b)
-      return expressions.infer(t, b, s, id, 0)
+      const resultType = expressions.infer(t, b, s, id, 0)
+      t.nodes[id].text = "await"
+      return resultType
     }
     t.nodes[id].target = builtin.SURE
     return found

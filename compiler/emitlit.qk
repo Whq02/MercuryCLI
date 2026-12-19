@@ -1,4 +1,5 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const tickets = jobemit.tickets(t, b, p, id)
   const kind = t.nodes[id].tag
   const ty = t.nodes[id].ty
   const arm = t.nodes[id].ref
@@ -45,7 +46,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.dup(p)
         ilist.number(p, layout.FIELDS + at * 8)
         ilist.binary(p, "+")
-        emitexpr.value(t, b, p, item)
+        if (!jobemit.ready(t, p, item, tickets, i)) { emitexpr.value(t, b, p, item) }
         if (arm < 0 && emitexpr.marked(t, arms[0], at)) {
           holds.keep(t, p, item)
           holds.put(p)
@@ -69,7 +70,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       holds.made(p)
       return
     }
-    lists.gather(t, b, p, ty, items)
+    lists.gather(t, b, p, ty, items, tickets)
   } else {
     joins.value(t, b, p, id)
   }

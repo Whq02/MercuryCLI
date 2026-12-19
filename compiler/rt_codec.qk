@@ -164,7 +164,12 @@ function met(table: int, entries: int, key: int, form: int, at: int, left: int):
 }
 
 function private(): int {
-  return rt_fault.raise(heap(), literal("record: private value"), 0, rt_fault.sp())
+  const h = heap()
+  const state = load(h + rt_job.STATE)
+  const task = state == 0 ? 0 : load(state + rt_job.CURRENT)
+  const site = task == 0 ? 0 : load(load(task + rt_job.GROUP) + rt_job.RECORD_SITE)
+  const what = literal("record: private value")
+  return site != 0 && load(site + layout.LENGTH) != 0 ? rt_fault.thrown(h, what, site) : rt_fault.raise(h, what, 0, rt_fault.sp())
 }
 
 function hide(h: int, bytes: int): int {
