@@ -31,7 +31,7 @@ type Row =
   | { kind: "notice", detail?: string, level: "info" | "warning" | "error" | "suggestion", text: string }
   | { kind: "system", level: "info" | "warning" | "error" | "suggestion", text: string, note: SystemTextMessage.SystemNote }
   | { kind: "folding", status: foldStatus.FoldStatus }
-  | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool, owner?: bool, cloud?: string }
+  | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool, owner?: bool, cloud?: string, fold?: string[] }
   | { kind: "task", at: int | null, delivered: int | null, block: noticeRows.TaskNotice, attached?: bool }
   | { kind: "advisor", at: int | null, origin: noticeRows.AdvisorOrigin, lines: string[] }
   | { kind: "crewgroup", at: int | null, members: CrewCall[], withheld: bool }
@@ -143,6 +143,8 @@ function keyOf(list: Row[], index: int): string
       return `row:${index}`
     case "task", "advisor":
       return `task:${index}`
+    case "crew":
+      return (row.fold ?? []).length > 0 ? `crew:${index}` : ""
   }
   return ""
 }
@@ -830,7 +832,10 @@ function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | n
       continue
     }
     const at: int | null = origin.at > 0 ? origin.at : delivered
-    if (origin.via == crew.VIA_REPLY || line.kind == crew.INTERRUPTED || line.kind == "stopped") {
+    const waiting = origin.waiting
+    if (origin.via == crew.VIA_REPLY && waiting != null) {
+      w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: boardChat.parkedWords(waiting), seat: "", blocker: false, fold: noticeRows.noticeLines(line.text) })
+    } else if (origin.via == crew.VIA_REPLY || line.kind == crew.INTERRUPTED || line.kind == "stopped") {
       w.rows.push({ kind: "task", at, delivered, block: line.from == "" ? noticeRows.summaryNoticeBlock(line.kind, line.text) : noticeRows.taskNoticeBlock(w.described.get(line.from) ?? line.described ?? line.from, noticeRows.taskStatusOf(line.kind), line.kept == true ? line.text : "", line.text) })
     } else {
       w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: origin.owner == true && origin.to.length > 0 ? `@${origin.to[0]} ${line.text}` : party.addressedWords(line.text, origin.to), seat: "", blocker: line.kind == "blocker", owner: origin.owner == true, cloud: origin.cloud })
@@ -1137,7 +1142,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "crew": {
       const facts: crewFacts.CrewmateFacts | null = row.seat == "" ? null : useCrewmateView.crewmateFacts(row.seat, state.crew)
       const at: int | null = row.at == null && facts != null ? facts.startedAt : row.at
-      body = CrewChatRow.CrewChatRow(tok, zone, { at, name: row.name, slot: row.slot, content: row.words, blocker: row.blocker, owner: row.owner == true, cloud: row.cloud }, facts, now, state.columns, width)
+      body = CrewChatRow.CrewChatRow(tok, zone, { at, name: row.name, slot: row.slot, content: row.words, blocker: row.blocker, owner: row.owner == true, cloud: row.cloud, fold: row.fold ?? [], open: expanded }, facts, now, state.columns, width)
+      clickable = !verbose && (row.fold ?? []).length > 0
     }
     case "advisor":
       body = UserNoticeMessage.AdvisorNotice(zone, row.at, row.origin, row.lines, width)

@@ -13,7 +13,7 @@ type WakeProblem = { kind: "worktree-missing", path: string }
 type CloudMark = { target: string }
 type Seat = { agent: string, name: string, team: string, captain: bool, state: "running" | "parked", wait: Wait | null, wakeProblem?: WakeProblem, cloud?: CloudMark }
 type Principal = { agent: string, name: string }
-type Lifecycle = { kind: "" | "launched" | "joined" | "parked" | "done", event: string, result: string }
+type Lifecycle = { kind: "" | "launched" | "joined" | "parked" | "done", event: string, result: string, wait?: string }
 type Post = { clientOpId: string, kind: string, text: string, threadId: string, replyTo: string, corrects: string, taskId: string, about: string, mentions: string[], relatedTasks: string[], files: string[], refs: Ref[], lifecycle: Lifecycle, payloads?: json.Value[] }
 type Event = {
   post: Post,
