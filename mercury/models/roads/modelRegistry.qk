@@ -22,7 +22,6 @@ function unavailableReason(id: string): string {
   return match (id) {
     "openai" | "gemini" | "devin" => `no-account:${id}`,
     "moonshot" => "no-credential:moonshot",
-    "openai-compat" => "not-configured:openai-compat",
     "local" => "no-server:local",
     _ => `no-api-key:${id}`
   }
@@ -56,6 +55,10 @@ function buildProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
       continue
     }
     const group = accountSlots.familySlotGroup(id)
+    if (id == "openai-compat") {
+      providers.push(compatAdapter.compatRow(modelOptions.isProviderDisabled(id), group?.identity))
+      continue
+    }
     const slot = accountSlots.activeSlot(id)
     const disabled = modelOptions.isProviderDisabled(id)
     const available = !disabled && (id == "anthropic" || slot != null)

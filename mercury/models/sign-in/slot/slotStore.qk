@@ -201,6 +201,10 @@ function storedStandingAt(signIn: signInList.SignIn, now: int | null): Standing 
 }
 
 function standingSignIn(signIn: signInList.SignIn): Standing uses files, shell, clock, secrets {
+  return standingSignInAt(signIn, clock.now())
+}
+
+function standingSignInAt(signIn: signInList.SignIn, now: int | null): Standing uses files, shell, secrets {
   if (!signInOn(signIn)) {
     return absentStanding()
   }
@@ -209,7 +213,7 @@ function standingSignIn(signIn: signInList.SignIn): Standing uses files, shell, 
   if (ambient != null && login != null) {
     return { state: "signed-in", source: "env", login, borrowed: false, since: 0, envName: ambient.envName, unusedEnv: "", unusedLacks: "" }
   }
-  const stored = storedStanding(signIn)
+  const stored = storedStandingAt(signIn, now)
   return ambient == null ? stored : { ...stored, unusedEnv: ambient.envName, unusedLacks: ambient.lacks }
 }
 

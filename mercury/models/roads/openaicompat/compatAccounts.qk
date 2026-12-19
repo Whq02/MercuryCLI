@@ -189,35 +189,37 @@ function compatChatCompletionsUrl(name: string): string | null uses files, shell
   return config == null ? null : `${config.baseUrl}/chat/completions`
 }
 
-function resolveCompatApiKey(name: string): CompatKey | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
+type KeyAhead = { key: CompatKey | null, settled: bool }
+
+function compatKeyAhead(name: string, now: int | null): KeyAhead uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
   if (name == "default") {
     const slotKey = envValue("MERCURY_COMPAT_API_KEY")
     if (slotKey != null) {
-      return { key: slotKey, source: "env", envName: "MERCURY_COMPAT_API_KEY" }
+      return { key: { key: slotKey, source: "env", envName: "MERCURY_COMPAT_API_KEY" }, settled: true }
     }
   } else {
     const signIn = builtInSignIn(name)
     if (signIn != null) {
-      const standing = slotStore.standingSignIn(signIn)
+      const standing = slotStore.standingSignInAt(signIn, now)
       const login = standing.login
       if (standing.state != "signed-in" || login == null) {
-        return null
+        return { key: null, settled: true }
       }
       const env = standing.source == "env"
-      return { key: login.accessToken, source: env ? "env" : "stored", envName: env ? standing.envName : null, signedIn: slotStore.signedInWords(signIn, login, standing.borrowed), since: env ? null : standing.since }
+      return { key: { key: login.accessToken, source: env ? "env" : "stored", envName: env ? standing.envName : null, signedIn: slotStore.signedInWords(signIn, login, standing.borrowed), since: env ? null : standing.since }, settled: true }
     }
   }
   const envName = compatKeyEnvName(name)
   const namedKey = envValue(envName)
   if (namedKey != null) {
-    return { key: namedKey, source: "env", envName }
+    return { key: { key: namedKey, source: "env", envName }, settled: true }
   }
   const host = name == "default" ? null : builtInKeyHost(name)
   const hostKey = host == null ? null : keyHostEnvKey(host)
-  if (hostKey != null) {
-    return hostKey
-  }
-  const fromCommand = providerKeyCommand.resolveProviderKeyCommand(`compat:${name}`)
+  return { key: hostKey, settled: hostKey != null }
+}
+
+function compatKeyAfter(name: string, fromCommand: string | null): CompatKey | null uses secrets {
   if (fromCommand != null) {
     return { key: fromCommand, source: "stored" }
   }
@@ -225,8 +227,31 @@ function resolveCompatApiKey(name: string): CompatKey | null uses files, shell, 
   return stored == null ? null : { key: stored, source: "stored" }
 }
 
+function resolveCompatApiKey(name: string): CompatKey | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
+  const ahead = compatKeyAhead(name, clock.now())
+  return ahead.settled ? ahead.key : compatKeyAfter(name, providerKeyCommand.resolveProviderKeyCommand(`compat:${name}`))
+}
+
+function heldCompatApiKey(name: string): CompatKey | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
+  const ahead = compatKeyAhead(name, null)
+  return ahead.settled ? ahead.key : compatKeyAfter(name, providerKeyCommand.heldProviderKey(`compat:${name}`))
+}
+
 function compatEndpointAccount(endpoint: compatEndpoints.CompatEndpoint): CompatAccount | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
-  const key = resolveCompatApiKey(endpoint.name)
+  return accountOfKey(endpoint, resolveCompatApiKey(endpoint.name))
+}
+
+function heldCompatAccount(): CompatAccount | null uses files, shell, secrets fails compatEndpoints.CompatSettingsError {
+  for (const endpoint of configuredCompatEndpoints()) {
+    const account = accountOfKey(endpoint, heldCompatApiKey(endpoint.name))
+    if (account != null) {
+      return account
+    }
+  }
+  return null
+}
+
+function accountOfKey(endpoint: compatEndpoints.CompatEndpoint, key: CompatKey | null): CompatAccount | null uses files, shell {
   if (key != null) {
     return { kind: "api-key", label: key.source == "env" ? `${endpoint.label} \u{2014} ${key.envName ?? ""} (env)` : `${endpoint.label} \u{2014} ${key.signedIn ?? "API key (stored, auth-scoped)"}`, keySource: key.source }
   }

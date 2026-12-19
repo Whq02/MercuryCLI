@@ -1,0 +1,13 @@
+function compatRow(disabled: bool, identity: string | null): modelRegistry.ProviderRow uses files, shell, secrets {
+  const account = compatAccounts.heldCompatAccount() catch {
+    null
+  }
+  const described: modelRegistry.ProviderAccount = account == null ? { kind: "none", label: "no endpoint configured (MERCURY_COMPAT_BASE_URL)" } : { kind: account.kind, label: account.label }
+  if (disabled) {
+    return { id: "openai-compat", available: false, reason: "disabled:openai-compat", account: described, identity }
+  }
+  if (account == null) {
+    return { id: "openai-compat", available: false, reason: "not-configured:openai-compat", account: described, identity }
+  }
+  return { id: "openai-compat", available: true, account: described, identity }
+}

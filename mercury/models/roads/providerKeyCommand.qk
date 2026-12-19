@@ -131,6 +131,12 @@ function runCommandSync(command: string, label: string): Outcome uses files, she
   }
 }
 
+function heldProviderKey(family: string): string | null uses files, shell {
+  const existing = kept(family, signInLedger.signInLedgerEpoch())
+  const command = configuredProviderKeyCommand(family)
+  return existing == null || command == null || existing.command != command ? null : existing.key
+}
+
 function resolveProviderKeyCommand(family: string): string | null uses files, shell, clock, random, screen {
   const existing = kept(family, signInLedger.signInLedgerEpoch())
   const command = configuredProviderKeyCommand(family)
