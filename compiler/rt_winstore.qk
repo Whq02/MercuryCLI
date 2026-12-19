@@ -95,7 +95,7 @@ function unit(wide: int, at: int): int {
 function env(h: int, name: int): int {
   const known = kept(h, name)
   if (known != 0) {
-    return known
+    return rt_share.gain(known)
   }
   return variable(h, name, true)
 }
@@ -183,7 +183,7 @@ function remember(h: int, name: int, text: int): int {
     store(h + layout.ENVIRONMENT, rt_list.make(h, 1, 2))
   }
   rt_list.push(h, load(h + layout.ENVIRONMENT), name)
-  return rt_list.push(h, load(h + layout.ENVIRONMENT), text)
+  return rt_list.push(h, load(h + layout.ENVIRONMENT), rt_share.gain(text))
 }
 
 function read(h: int, dir: int, name: int): int {
