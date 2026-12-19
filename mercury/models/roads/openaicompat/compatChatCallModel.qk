@@ -343,10 +343,17 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recov
     return compatWorded(target, fault, remedy, "Qwen", null, null, recovery, asked)
   }
   const line = route.lane(target.family)
-  if (line == null || road(target.family) == null || fault.code == null) {
+  if (line == null || road(target.family) == null) {
     return fault
   }
   const label = line.label ?? target.family
+  const failed = transported(target, fault, label)
+  if (failed != null) {
+    return failed
+  }
+  if (fault.code == null) {
+    return fault
+  }
   const wall = walled(target, fault, label, null, null, recovery, clock.now())
   if (wall != null) {
     return wall
@@ -364,7 +371,23 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recov
   return unknownModel({ ...fault, kind: compatFaults.faultKindOf(typed, fault), message: `${words}${note == null ? "" : note(fault)}` })
 }
 
+function endpointHost(target: route.Target): string {
+  return (target.plain ?? false) && target.port == 80 || !(target.plain ?? false) && target.port == 443 ? target.host : `${target.host}:${target.port}`
+}
+
+function transported(target: route.Target, fault: dialog.Fault, label: string): dialog.Fault | null {
+  const reason = fault.reason
+  if (fault.kind != "transport" || fault.code != null || reason == null) {
+    return null
+  }
+  return { ...fault, code: "fetch-failed", message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${label} stream failed (fetch-failed) \u{2014} ${reason} (endpoint ${endpointHost(target)})` }
+}
+
 function compatWorded(target: route.Target, fault: dialog.Fault, remedy: Remedy, label: string, dialect: string | null, door: string | null, recovery: string, asked: dialog.Request | null): dialog.Fault uses files, shell, clock, random, screen, secrets {
+  const failed = transported(target, fault, label)
+  if (failed != null) {
+    return failed
+  }
   if (fault.code == null) {
     return fault
   }

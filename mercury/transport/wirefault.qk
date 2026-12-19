@@ -83,7 +83,7 @@ function transport(reason: string): dialog.Fault {
       shown.push(reason[i])
     }
   }
-  return { kind: "transport", message: prompts.connectionFailed(shown.join("")), retryMs: -1 }
+  return { kind: "transport", message: prompts.connectionFailed(shown.join("")), retryMs: -1, reason: shown.join("") }
 }
 
 function delay(value: string, nowMs: int): int {
