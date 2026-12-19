@@ -38,7 +38,7 @@ function synced(s: State, width: int): State {
 function seated(s: State, section: panelParts.SectionId): State {
   const width = placedNow().width
   const at = { ...s, section }
-  return synced({ ...at, panes: NavigablePanes.seeded(propsOf(at, width), section, lastPromptKey(s.facts)) }, width)
+  return synced({ ...at, panes: NavigablePanes.seeded(propsOf(at, width), section, section == "prompts" ? lastPromptKey(s.facts) : null) }, width)
 }
 
 function opened(facts: panelParts.Facts, section: panelParts.SectionId): State {
