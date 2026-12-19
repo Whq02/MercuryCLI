@@ -13,7 +13,7 @@ function globMatch(member: string, pattern: string): bool {
   return compiled.error == "" && glob.matches(compiled, member, 0, false)
 }
 
-function cargoDiagnosticRoot(cwd: string, mut scope: workspaceScope.ReadScope): string uses files, shell, random fails workspaceFiles.WorkspaceRead | tomlRead.TomlUnavailable {
+function cargoDiagnosticRoot(cwd: string, mut scope: workspaceScope.ReadScope): string uses files, shell, random, network, clock fails workspaceFiles.WorkspaceRead | tomlRead.TomlUnavailable {
   const style = filesPath.style()
   let dir = cwd
   while (true) {

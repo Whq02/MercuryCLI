@@ -112,7 +112,7 @@ function goTags(file: string, text: string): string[] | null uses files {
   return null
 }
 
-function declaredModules(file: string, text: string, known: Set<string>, top: string): string[] uses files {
+function declaredModules(file: string, text: string, known: Set<string>, top: string): string[] uses files, shell, network, clock {
   const style = filesPath.style()
   const tree = workspaceSyntax.tree(grammarFacility.languageByName("rust"), text)
   if (tree == null) {
@@ -160,7 +160,7 @@ function declaredModules(file: string, text: string, known: Set<string>, top: st
   return found
 }
 
-function cargoTestTargets(graph: workspaceGraph.Graph, unit: int, changed: string[], mut scope: workspaceScope.ReadScope): CargoTarget[] | null uses files, shell, random {
+function cargoTestTargets(graph: workspaceGraph.Graph, unit: int, changed: string[], mut scope: workspaceScope.ReadScope): CargoTarget[] | null uses files, shell, random, network, clock {
   const style = filesPath.style()
   const top = paths.join(style, graph.units[unit].dir, "tests")
   let mine: string[] = []

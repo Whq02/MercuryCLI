@@ -228,7 +228,7 @@ door function cached(item: Work, text: string) {
   repaint = repaint || text != item.code
 }
 
-function coloring(language: string): int {
+function coloring(language: string): int uses files, shell, network, clock {
   let engine = takeEngine(language)
   while (true) {
     const item = nextWork(language, engine)
@@ -248,7 +248,7 @@ function coloring(language: string): int {
   return 0
 }
 
-door function highlight(language: string, prepared: string, dark: bool): string {
+door function highlight(language: string, prepared: string, dark: bool): string uses files, shell, network, clock {
   const key = `${dark}\0${language}\0${prepared}`
   const hit = highlightCache.get(key)
   if (hit != null) {

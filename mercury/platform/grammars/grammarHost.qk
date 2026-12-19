@@ -3,9 +3,8 @@ const HOST_HASH = hash.sha256Hex(HOST)
 const RUNTIME = carried("vendor/treesitter/tree-sitter.wasm")
 
 type Language = { name: string, types: string[], fields: string[] }
-type Session = { channel: rpcChild.Channel, tables: Map<string, Language> }
 
-function open(): Session uses files, shell, network, clock fails grammarFacility.Unavailable {
+function open(): grammarFacility.LoadedEngine uses files, shell, network, clock fails grammarFacility.Unavailable {
   const node = optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
     fail grammarFacility.Unavailable { note: prompts.lspPackNotFetched("node", e.message) }
   }
@@ -24,7 +23,7 @@ function open(): Session uses files, shell, network, clock fails grammarFacility
     fail grammarFacility.Unavailable { note: prompts.lspSpawnFailed(node, `failed (${e.code})`) }
   }
   channel.ended = false
-  return { channel, tables: new Map() }
+  return { channel, languages: new Map() }
 }
 
 function word(data: string, at: int): int {
@@ -51,13 +50,13 @@ function decode(text: string, data: string, at: int, table: Language): treesitte
   return { text, nodes }
 }
 
-function parse(mut session: Session, lang: grammarRegistry.GrammarRegistryEntry, source: string): treesitter.Tree uses files, shell, network, clock fails grammarFacility.Unavailable {
+function parse(mut session: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, source: string): treesitter.Tree uses files, shell, network, clock fails grammarFacility.Unavailable {
   if (session.channel.ended) {
     session = open()
   }
   const name = lang.name
-  const runtime = session.tables.size == 0 ? RUNTIME : ""
-  const grammar = session.tables.has(name) ? "" : grammarFacility.grammarBytes(lang.wasm)
+  const runtime = session.languages.size == 0 ? RUNTIME : ""
+  const grammar = session.languages.has(name) ? "" : grammarFacility.grammarBytes(lang.wasm)
   if (grammar == null) {
     fail grammarFacility.Unavailable { note: `grammar '${name}' missing (${lang.wasm} not in vendor/treesitter)` }
   }
@@ -69,16 +68,16 @@ function parse(mut session: Session, lang: grammarRegistry.GrammarRegistryEntry,
       const data = read.frames[0]
       const end = data.indexOf("\n")
       if (end < 0) break
-      if (!session.tables.has(name)) {
+      if (!session.languages.has(name)) {
         const table = json.parse<Language>(data.slice(0, end)) catch {
           break
         }
         if (table.name != "" && grammarFacility.fold(table.name) != grammarFacility.fold(lang.declares ?? name)) {
           fail grammarFacility.Unavailable { note: `grammar '${name}' rejected: the wasm at ${lang.wasm} declares itself '${table.name}' — wrong grammar at the expected filename` }
         }
-        session.tables.set(name, table)
+        session.languages.set(name, table)
       }
-      return decode(source, data, end + 1, session.tables[name])
+      return decode(source, data, end + 1, session.languages[name])
     }
   }
   const reason = session.channel.errors.trim()

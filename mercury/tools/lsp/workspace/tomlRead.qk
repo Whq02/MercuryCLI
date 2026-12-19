@@ -4,7 +4,7 @@ type TomlRead = { tables: string[][], pairs: TomlPair[] }
 
 failure TomlUnavailable { message: string }
 
-function tomlTree(text: string): treesitter.Tree fails TomlUnavailable {
+function tomlTree(text: string): treesitter.Tree uses files, shell, network, clock fails TomlUnavailable {
   const language = grammarFacility.languageByName("toml")
   if (language == null) {
     fail TomlUnavailable { message: prompts.TOML_UNAVAILABLE }
@@ -85,7 +85,7 @@ function tomlPairs(tree: treesitter.Tree, i: int, prefix: string[], mut pairs: T
   }
 }
 
-function readToml(text: string): TomlRead uses files, shell fails TomlUnavailable {
+function readToml(text: string): TomlRead uses files, shell, network, clock fails TomlUnavailable {
   const tree = tomlTree(text)
   let tables: string[][] = []
   for (const node of namedKids(tree, 0)) {

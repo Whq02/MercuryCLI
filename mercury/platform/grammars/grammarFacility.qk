@@ -1,6 +1,6 @@
 type Unavailable = { note: string }
 
-type LoadedEngine = { dir: string, source: string, engine: treesitter.Engine, languages: Map<string, treesitter.Language>, poisoned: bool }
+type LoadedEngine = { channel: rpcChild.Channel, languages: Map<string, grammarHost.Language> }
 
 type ParseErrorRegion = { type: string, missing: bool, startIndex: int, endIndex: int, line: int, column: int, endLine: int, endColumn: int }
 
@@ -190,34 +190,18 @@ function grammarBytes(wasm: string): string | null {
   return null
 }
 
-function loadGrammarEngine(): LoadedEngine fails Unavailable {
-  const engine = treesitter.start(carried("vendor/treesitter/tree-sitter.wasm")) catch (e) {
+function loadGrammarEngine(): LoadedEngine uses files, shell, network, clock fails Unavailable {
+  try {
+    return grammarHost.open()
+  } catch (e: Unavailable) {
+    fail e
+  } catch (e) {
     fail Unavailable { note: `tree-sitter runtime wasm failed to initialize: ${e}` }
   }
-  return { dir: "vendor/treesitter", source: "vendored", engine, languages: new Map(), poisoned: false }
 }
 
 function fold(name: string): string {
   return name.toLowerCase().split("-").join("").split("_").join("")
-}
-
-function loadLanguage(mut engine: LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry): treesitter.Language fails Unavailable {
-  const cached = engine.languages.get(lang.name)
-  if (cached != null) {
-    return cached
-  }
-  const bytes = grammarBytes(lang.wasm)
-  if (bytes == null) {
-    fail Unavailable { note: `grammar '${lang.name}' missing (${lang.wasm} not in ${engine.dir})` }
-  }
-  const loaded = treesitter.language(engine.engine, bytes) catch (e) {
-    fail Unavailable { note: `grammar '${lang.name}' failed to load: ${e}` }
-  }
-  if (loaded.name != "" && fold(loaded.name) != fold(lang.declares ?? lang.name)) {
-    fail Unavailable { note: `grammar '${lang.name}' rejected: the wasm at ${lang.wasm} declares itself '${loaded.name}' — wrong grammar at the expected filename` }
-  }
-  engine.languages.set(lang.name, loaded)
-  return loaded
 }
 
 function collectErrorRegions(tree: treesitter.Tree): ParseErrorRegion[] {
@@ -257,17 +241,9 @@ function collectParseErrors(tree: treesitter.Tree): string[] {
   return errors
 }
 
-function parsePolyglot(mut engine: LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, text: string, errorRegions: bool): PolyglotParse fails Unavailable {
-  if (engine.poisoned) {
-    const fresh = loadGrammarEngine()
-    engine.engine = fresh.engine
-    engine.languages = fresh.languages
-    engine.poisoned = false
-  }
-  const language = loadLanguage(engine, lang)
+function parsePolyglot(mut engine: LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, text: string, errorRegions: bool): PolyglotParse uses files, shell, network, clock fails Unavailable {
   const source = (lang.finalNewline ?? false) && !text.endsWith("\n") ? `${text}\n` : text
-  const tree = treesitter.parse(engine.engine, language, source) catch (e) {
-    engine.poisoned = true
+  const tree = grammarHost.parse(engine, lang, source) catch (e: FileError | NetError | ShellError) {
     fail Unavailable { note: `the ${lang.name} grammar failed at parse time (runtime/ABI mismatch): ${e}` }
   }
   let made: PolyglotParse = { tree, parseErrors: [], errorRegions: [] }

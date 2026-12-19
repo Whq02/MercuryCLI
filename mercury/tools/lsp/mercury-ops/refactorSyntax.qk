@@ -4,7 +4,7 @@ failure SyntaxRefused { message: string }
 
 let syntaxEngine: grammarFacility.LoadedEngine | null = null
 
-door function parsed(language: string, text: string): treesitter.Tree uses files, shell fails SyntaxRefused {
+door function parsed(language: string, text: string): treesitter.Tree uses files, shell, network, clock fails SyntaxRefused {
   const grammar = grammarFacility.languageByName(language)
   if (grammar == null) {
     fail SyntaxRefused { message: prompts.syntaxNoGrammar(language) }
@@ -65,7 +65,7 @@ function offset(source: string, line: int, character: int): int fails SyntaxRefu
 
 type Placed = { index: int, start: int, end: int }
 
-function nameExtraction(language: string, source: string, file: workspaceEditApply.FileEdits, name: string): workspaceEditApply.FileEdits uses files, shell fails SyntaxRefused {
+function nameExtraction(language: string, source: string, file: workspaceEditApply.FileEdits, name: string): workspaceEditApply.FileEdits uses files, shell, network, clock fails SyntaxRefused {
   const after = workspaceEditApply.applyEditsToText(source, file.edits)
   if (!after.ok) {
     fail SyntaxRefused { message: after.reason }

@@ -162,7 +162,7 @@ function validated(given: json.Value, use: tool.Use): string uses files, shell {
   return ""
 }
 
-function astSearchCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, random fails tools.Refused {
+function astSearchCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, random, network, clock fails tools.Refused {
   const input = read(given)
   const cwd = filesCwd.getCwd(use.seat)
   const mode = input.mode

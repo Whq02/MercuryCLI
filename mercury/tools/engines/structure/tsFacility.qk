@@ -108,7 +108,7 @@ function isSupportedSourceFile(fileName: string): bool {
   return SOURCE_EXTENSIONS.includes(extname(fileName))
 }
 
-function parseSource(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string): ParsedSource fails grammarFacility.Unavailable {
+function parseSource(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string): ParsedSource uses files, shell, network, clock fails grammarFacility.Unavailable {
   const grammar = PLAIN_TYPESCRIPT.includes(extname(fileName)) ? "typescript" : "tsx"
   const lang = grammarFacility.languageByName(grammar)
   if (lang == null) {

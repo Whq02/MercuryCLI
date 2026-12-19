@@ -200,7 +200,7 @@ function dependants(graph: Graph, seeds: int[]): int[] {
   return found
 }
 
-function readGraph(root: string, changed: string[], mut scope: workspaceScope.ReadScope): Graph uses files, shell, clock, random {
+function readGraph(root: string, changed: string[], mut scope: workspaceScope.ReadScope): Graph uses files, shell, clock, random, network {
   const style = filesPath.style()
   let kinds: manifests.Ecosystem[] = []
   for (const file of changed) {

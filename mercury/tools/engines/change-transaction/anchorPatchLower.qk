@@ -52,7 +52,7 @@ function spellRange(start: int, end: int): string {
   return start == end ? `${start}` : `${start}-${end}`
 }
 
-function lowerAnchorPatch(parse: anchorPatch.AnchorPatchParse, owner: string, cwd: string): LowerOutcome uses files {
+function lowerAnchorPatch(parse: anchorPatch.AnchorPatchParse, owner: string, cwd: string): LowerOutcome uses files, shell, network, clock {
   let warnings: string[] = []
   for (const w of parse.warnings) {
     warnings.push(`patch line ${w.line}: ${w.message}`)

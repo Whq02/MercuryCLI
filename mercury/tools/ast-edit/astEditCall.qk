@@ -95,7 +95,7 @@ function validated(given: json.Value, use: tool.Use): string uses files, shell {
   return ""
 }
 
-function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen, network {
   const cwd = filesCwd.getCwd(seat)
   const named = wirecore.text(given, "path")
   const applies = wirecore.at(given, "apply")
@@ -148,7 +148,7 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   return safetyReason != null ? { behavior: "ask", message, decisionReason: safetyReason } : { behavior: "ask", message }
 }
 
-function planFor(input: Input, cwd: string): Planned uses files, shell, random fails tools.Refused {
+function planFor(input: Input, cwd: string): Planned uses files, shell, random, network, clock fails tools.Refused {
   const context = permissionDoor.toolPermissionContext()
   const path = input.path
   let scope: astScope.AstScope = astScope.resolveAstScope(path == null ? null : filesPath.expandPath(path, cwd), input.glob, input.lang, cwd, astSearchCall.readableFor(cwd), filesystem.ruleMatcherFor(context, "read", "deny", null) != null) catch (e: astScope.AstRefused) {

@@ -114,7 +114,7 @@ function nodeManifest(mut target: Unit, file: string, source: string) uses files
   }
 }
 
-function tomlManifest(mut target: Unit, source: string) uses files, shell fails tomlRead.TomlUnavailable {
+function tomlManifest(mut target: Unit, source: string) uses files, shell, network, clock fails tomlRead.TomlUnavailable {
   const read = tomlRead.readToml(source)
   const cargo = target.kind == "cargo"
   let dependencies: Map<string, Dependency> = new Map()

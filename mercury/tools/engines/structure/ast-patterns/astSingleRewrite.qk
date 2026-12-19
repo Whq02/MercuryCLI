@@ -1,6 +1,6 @@
 type ShapeSlot = { shape: astRewriteParts.Shape | null }
 
-function spansTerminator(mut engine: grammarFacility.LoadedEngine, mut terminatorByLang: Map<string, bool>, encodedPattern: string, mut patternCache: Map<string, polyglotQuery.Compiled>, lang: grammarRegistry.GrammarRegistryEntry): bool {
+function spansTerminator(mut engine: grammarFacility.LoadedEngine, mut terminatorByLang: Map<string, bool>, encodedPattern: string, mut patternCache: Map<string, polyglotQuery.Compiled>, lang: grammarRegistry.GrammarRegistryEntry): bool uses files, shell, network, clock {
   const cached = terminatorByLang.get(lang.name)
   if (cached != null) {
     return cached
@@ -11,7 +11,7 @@ function spansTerminator(mut engine: grammarFacility.LoadedEngine, mut terminato
   return spans
 }
 
-function shapeFor(mut engine: grammarFacility.LoadedEngine, mut shapeByLang: Map<string, ShapeSlot>, rewrite: string, encodedPattern: string, encodedRewrite: string, mut patternCache: Map<string, polyglotQuery.Compiled>, mut rewriteCache: Map<string, polyglotQuery.Compiled>, lang: grammarRegistry.GrammarRegistryEntry): astRewriteParts.Shape | null {
+function shapeFor(mut engine: grammarFacility.LoadedEngine, mut shapeByLang: Map<string, ShapeSlot>, rewrite: string, encodedPattern: string, encodedRewrite: string, mut patternCache: Map<string, polyglotQuery.Compiled>, mut rewriteCache: Map<string, polyglotQuery.Compiled>, lang: grammarRegistry.GrammarRegistryEntry): astRewriteParts.Shape | null uses files, shell, network, clock {
   const cached = shapeByLang.get(lang.name)
   if (cached != null) {
     return cached.shape

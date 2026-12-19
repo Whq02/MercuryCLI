@@ -194,7 +194,7 @@ function markUnreadRules(mut ruleStates: RuleState[], matching: Matching[], tree
   }
 }
 
-function planBatchFile(mut engine: grammarFacility.LoadedEngine, file: astScope.AstScopeFile, before: string, matching: Matching[], rules: astRewriteParts.AstRewriteRule[], mut ruleStates: RuleState[], mut run: BatchRun) {
+function planBatchFile(mut engine: grammarFacility.LoadedEngine, file: astScope.AstScopeFile, before: string, matching: Matching[], rules: astRewriteParts.AstRewriteRule[], mut ruleStates: RuleState[], mut run: BatchRun) uses files, shell, network, clock {
   const bounds = astLanguages.AST_BOUNDS
   run.filesParsed += 1
   let parsed: grammarFacility.PolyglotParse = { tree: { text: "", nodes: [] }, parseErrors: [], errorRegions: [] }
@@ -494,7 +494,7 @@ function readBefore(file: astScope.AstScopeFile): string uses files fails astSco
   }
 }
 
-function planAstBatchRewrite(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, rules: astRewriteParts.AstRewriteRule[]): astPatterns.Planned uses files {
+function planAstBatchRewrite(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, rules: astRewriteParts.AstRewriteRule[]): astPatterns.Planned uses files, shell, network, clock {
   const bounds = astLanguages.AST_BOUNDS
   if (rules.length == 0) {
     return refused(prompts.AST_EDIT_EXCLUSIVE_FORMS)

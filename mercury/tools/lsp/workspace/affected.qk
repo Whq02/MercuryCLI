@@ -34,7 +34,7 @@ function runKey(run: testCollection.TestRun): string {
   return `${json.stringify(run.framework)},${json.stringify(run.cwd)},${json.stringify(run.flags)}`
 }
 
-function selectAffected(graph: workspaceGraph.Graph, changed: string[], uses: string[], mut scope: workspaceScope.ReadScope, map: testMap.DeclaredTests): Affected uses files, shell, random {
+function selectAffected(graph: workspaceGraph.Graph, changed: string[], uses: string[], mut scope: workspaceScope.ReadScope, map: testMap.DeclaredTests): Affected uses files, shell, random, network, clock {
   const style = filesPath.style()
   const root = graph.root
   let limitations = graph.gaps.slice()

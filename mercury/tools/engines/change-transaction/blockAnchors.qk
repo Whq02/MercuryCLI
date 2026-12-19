@@ -4,7 +4,7 @@ function refused(line: int, reason: string): BlockResolution {
   return { ok: false, startLine: line, endLine: line, kindLabel: "", reason }
 }
 
-function resolveBlockAt(filePath: string, content: string, line: int): BlockResolution {
+function resolveBlockAt(filePath: string, content: string, line: int): BlockResolution uses files, shell, network, clock {
   if (!tsFacility.isSupportedSourceFile(filePath)) {
     const extension = tsFacility.extname(filePath)
     return refused(line, `block ops resolve TS-family files only (${extension != "" ? extension : "no extension"} is not parsed) \u{2014} use explicit line ranges`)

@@ -20,7 +20,7 @@ door function stashedLowered(planId: string): anchorPatchLower.LoweredPatch | nu
 
 type PatchInput = { lowered: anchorPatchLower.LoweredPatch | null, error: string }
 
-function resolvePatchInput(patchText: string, owner: string, cwd: string): PatchInput uses files, shell {
+function resolvePatchInput(patchText: string, owner: string, cwd: string): PatchInput uses files, shell, network, clock {
   if (!anchorPatch.anchorPatchEnabled()) {
     return { lowered: null, error: "the patch dialect is not enabled (MERCURY_ANCHOR_PATCH) — use changes[]" }
   }
@@ -250,7 +250,7 @@ function displayPaths(list: string[]): string uses files, shell {
   return shown.join(", ")
 }
 
-function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, clock, shell, screen, random {
+function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, clock, shell, screen, random, network {
   let members = input.changes ?? []
   let lowered: anchorPatchLower.LoweredPatch | null = null
   const patch = input.patch

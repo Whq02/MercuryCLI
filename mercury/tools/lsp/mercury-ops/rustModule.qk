@@ -870,7 +870,7 @@ function readItem(t: treesitter.Tree, text: string, offset: int): Item fails lsp
   return item
 }
 
-function parse(text: string): treesitter.Tree uses files, shell fails lspServerManager.LspError {
+function parse(text: string): treesitter.Tree uses files, shell, network, clock fails lspServerManager.LspError {
   return refactorSyntax.parsed("rust", text) catch (e: refactorSyntax.SyntaxRefused) {
     fail refuse(e.message)
   }
@@ -1010,7 +1010,7 @@ function highlights(mut w: lspServerManager.World, m: Mover, source: string, at:
   return out
 }
 
-function boundBy(line: string): Binding | null uses files, shell fails lspServerManager.LspError {
+function boundBy(line: string): Binding | null uses files, shell, network, clock fails lspServerManager.LspError {
   const tree = parse(line)
   return bindings(tree, line, namedKids(tree, 0)[0] ?? -1)[0] ?? null
 }
@@ -1020,7 +1020,7 @@ function stem(file: string): string uses files {
   return base.endsWith(".rs") ? base.slice(0, base.length - 3) : base
 }
 
-function identifierSpelling(name: string): bool uses files, shell {
+function identifierSpelling(name: string): bool uses files, shell, network, clock {
   const tree = refactorSyntax.parsed("rust", `fn check() { ${name}; }`) catch {
     return false
   }

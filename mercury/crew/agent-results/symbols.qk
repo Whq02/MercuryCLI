@@ -276,7 +276,7 @@ function grammarWalk(tree: treesitter.Tree, shapes: Map<string, Shape>, mut foun
   }
 }
 
-door function grammarFacts(language: grammarRegistry.GrammarRegistryEntry, shapes: Map<string, Shape>, text: string): SymbolFact[] fails grammarFacility.Unavailable {
+door function grammarFacts(language: grammarRegistry.GrammarRegistryEntry, shapes: Map<string, Shape>, text: string): SymbolFact[] uses files, shell, network, clock fails grammarFacility.Unavailable {
   if (grammarEngine == null) {
     grammarEngine = grammarFacility.loadGrammarEngine()
   }

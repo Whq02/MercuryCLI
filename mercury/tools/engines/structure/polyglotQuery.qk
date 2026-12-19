@@ -261,7 +261,7 @@ function settle(langName: string, mut cache: Map<string, Compiled>, pattern: str
   return settled
 }
 
-function stoodIn(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, candidate: structurePattern.PatternCandidate, mut split: string | null): Stood | null {
+function stoodIn(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, candidate: structurePattern.PatternCandidate, mut split: string | null): Stood | null uses files, shell, network, clock {
   for (const stood of structurePattern.standInCandidates(lang.name, candidate)) {
     const parsed = grammarFacility.parsePolyglot(engine, lang, stood.text, false) catch {
       return null
@@ -303,7 +303,7 @@ function stoodIn(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry
   return null
 }
 
-function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, encoded: string, mut cache: Map<string, Compiled>): Compiled {
+function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, encoded: string, mut cache: Map<string, Compiled>): Compiled uses files, shell, network, clock {
   const cached = cache.get(lang.name)
   if (cached != null) {
     return cached

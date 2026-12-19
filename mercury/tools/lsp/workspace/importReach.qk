@@ -235,7 +235,7 @@ function pythonImports(tree: treesitter.Tree, i: int, mut found: string[]) {
   }
 }
 
-function importsOf(file: string, text: string): string[] | null {
+function importsOf(file: string, text: string): string[] | null uses files, shell, network, clock {
   const language = grammarFacility.languageForFile(file)
   if (language == null || !GRAMMARS.includes(language.name)) {
     return null
@@ -770,7 +770,7 @@ function scan(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspac
   return targets
 }
 
-function confirmed(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): Fact uses files, shell, random {
+function confirmed(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): Fact uses files, shell, random, network, clock {
   const known = reach.facts.get(file)
   if (known != null) {
     return known
@@ -838,7 +838,7 @@ function grow(reach: Reach, graph: workspaceGraph.Graph): Map<string, Hop> {
   return next
 }
 
-function link(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): Link | null uses files, shell, random {
+function link(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): Link | null uses files, shell, random, network, clock {
   while (true) {
     if (!reach.grown) {
       reach.hops = grow(reach, graph)

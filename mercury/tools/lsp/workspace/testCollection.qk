@@ -284,7 +284,7 @@ function visitSettings(tree: treesitter.Tree, i: int, parent: string | null, key
   }
 }
 
-function literalSettings(file: string, text: string, keys: string[], jest: bool, within: string | null): Settings {
+function literalSettings(file: string, text: string, keys: string[], jest: bool, within: string | null): Settings uses files, shell, network, clock {
   const tree = workspaceSyntax.tree(grammarFacility.languageForFile(file), text)
   let settings: Settings = { values: new Map(), opaque: tree == null }
   if (tree != null) {
@@ -348,7 +348,7 @@ function first(mut c: Collection, mut scope: workspaceScope.ReadScope, dir: stri
   return null
 }
 
-function configured(mut c: Collection, mut scope: workspaceScope.ReadScope, file: string | null, keys: string[], jest: bool, within: string | null): Settings uses files, shell, random {
+function configured(mut c: Collection, mut scope: workspaceScope.ReadScope, file: string | null, keys: string[], jest: bool, within: string | null): Settings uses files, shell, random, network, clock {
   const text = file == null ? null : load(c, scope, file)
   if (file == null || text == null) {
     return { values: new Map(), opaque: file != null }
@@ -362,7 +362,7 @@ function configured(mut c: Collection, mut scope: workspaceScope.ReadScope, file
   return objectSettings(data, keys)
 }
 
-function jestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, cwd: string, args: string[], inline: Map<string, json.Value>): Collecting uses files, shell, random {
+function jestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, cwd: string, args: string[], inline: Map<string, json.Value>): Collecting uses files, shell, random, network, clock {
   const style = filesPath.style()
   const flags = options(args, JEST_VALUED).flags
   let named: Flag | null = null
@@ -388,7 +388,7 @@ function jestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: work
   return { run: { framework: "jest", cwd, flags: words, main: named == null && rooted == null }, rule, named: "", note }
 }
 
-function vitestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, cwd: string, args: string[]): Collecting uses files, shell, random {
+function vitestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, cwd: string, args: string[]): Collecting uses files, shell, random, network, clock {
   const style = filesPath.style()
   const kept = options(args, VITEST_VALUED).flags.filter(flag => VITEST_VALUED.includes(flag.name))
   function value(names: string[]): string | null {
@@ -429,7 +429,7 @@ function nodeRun(cwd: string, args: string[]): Collecting uses files {
   return { run: { framework: "node-test", cwd, flags: words, main: true }, rule: { kind: "node", cwd, named }, named: given.rest.join("\n"), note: "" }
 }
 
-function nodeRuns(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random {
+function nodeRuns(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random, network, clock {
   const dir = graph.units[unit].dir
   const manifestFile = paths.join(filesPath.style(), dir, "package.json")
   const text = c.known.has(manifestFile) ? load(c, scope, manifestFile) : null
@@ -481,7 +481,7 @@ function nodeRuns(mut c: Collection, graph: workspaceGraph.Graph, mut scope: wor
   return runs
 }
 
-function pytestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting uses files, shell, random {
+function pytestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting uses files, shell, random, network, clock {
   const dir = graph.units[unit].dir
   let words: string | null = null
   for (const [name, section] of PYTEST_CONFIGS) {
@@ -519,7 +519,7 @@ function pytestRun(mut c: Collection, graph: workspaceGraph.Graph, mut scope: wo
   return { run: { framework: "pytest", cwd: dir, flags: [], main: true }, rule: { kind: "pytest", matches }, named: "", note: "" }
 }
 
-function own(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random {
+function own(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random, network, clock {
   const known = c.declared.get(unit)
   if (known != null) {
     return known
@@ -535,7 +535,7 @@ function own(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspac
   return runs
 }
 
-function home(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random {
+function home(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Collecting[] uses files, shell, random, network, clock {
   if (unit < 0) {
     return []
   }
@@ -595,7 +595,7 @@ function collects(rule: Rule, path: string): bool uses files {
   return false
 }
 
-function runsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): TestRun[] | null uses files, shell, random {
+function runsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): TestRun[] | null uses files, shell, random, network, clock {
   const kind = workspaceGraph.family(file)
   const found = kind == "node" || kind == "python" ? home(c, graph, scope, workspaceGraph.firstOwner(graph, file)) : []
   if (found.length == 0) {
@@ -610,7 +610,7 @@ function runsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: works
   return out.length > 0 ? out : null
 }
 
-function mainOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): TestRun | null uses files, shell, random {
+function mainOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): TestRun | null uses files, shell, random, network, clock {
   for (const row of home(c, graph, scope, unit)) {
     if (row.run.main) {
       return row.run
@@ -619,7 +619,7 @@ function mainOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: works
   return null
 }
 
-function gapsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, units: int[]): string[] uses files, shell, random {
+function gapsOf(mut c: Collection, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, units: int[]): string[] uses files, shell, random, network, clock {
   let notes: string[] = []
   for (const unit of units) {
     for (const row of home(c, graph, scope, unit)) {

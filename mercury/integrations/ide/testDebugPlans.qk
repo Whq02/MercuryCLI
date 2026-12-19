@@ -286,7 +286,7 @@ function isCallback(tree: treesitter.Tree, i: int): bool {
   return t == "arrow_function" || t == "function_expression" || t == "function"
 }
 
-function sourceJsTest(file: string, name: string): SourceTest | null uses files, shell {
+function sourceJsTest(file: string, name: string): SourceTest | null uses files, shell, network, clock {
   const text = files.read(file) catch {
     return null
   }
@@ -395,7 +395,7 @@ function runnerEntryScript(root: string, runner: string): string | null uses fil
   return linked
 }
 
-function buildNodeRunnerDebugShim(runner: string, nodeId: string, from: string): NodeRunnerDebugShim uses files, shell, clock, random, screen {
+function buildNodeRunnerDebugShim(runner: string, nodeId: string, from: string): NodeRunnerDebugShim uses files, shell, clock, random, screen, network {
   const root = projectRunners.findRunnerRoot(from) ?? filesPath.expandPath(from, filesCwd.getCwd(""))
   for (const p of projectRunners.discoverRunnerProfiles(from).profiles) {
     if (p.runner == runner && p.kind == "test" && p.availability.state == "unavailable") {

@@ -107,7 +107,7 @@ door function remember(key: string, value: Outline): Outline {
   return value
 }
 
-door function spansOf(lang: grammarRegistry.GrammarRegistryEntry, content: string): ElidedSpan[] fails grammarFacility.Unavailable {
+door function spansOf(lang: grammarRegistry.GrammarRegistryEntry, content: string): ElidedSpan[] uses files, shell, network, clock fails grammarFacility.Unavailable {
   if (grammarEngine == null) {
     grammarEngine = grammarFacility.loadGrammarEngine()
   }
@@ -194,7 +194,7 @@ function formatLineRow(lineText: string, lineNumber: int, anchored: bool, filePa
   return windowText.numberedReadContent(lineText, lineNumber, anchored, false, filePath)
 }
 
-function buildOutlineNumberedWindow(filePath: string, content: string, startLine: int, numLines: int, totalLines: int, anchored: bool): Outline | null {
+function buildOutlineNumberedWindow(filePath: string, content: string, startLine: int, numLines: int, totalLines: int, anchored: bool): Outline | null uses files, shell, network, clock {
   if (content == "" || numLines <= 0) {
     return null
   }

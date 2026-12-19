@@ -411,14 +411,14 @@ function scanWith(mut session: tsNative.Session, root: string, rels: string[], q
   return made
 }
 
-door function parseErrorsOf(fileName: string, text: string): string[] fails grammarFacility.Unavailable {
+door function parseErrorsOf(fileName: string, text: string): string[] uses files, shell, network, clock fails grammarFacility.Unavailable {
   if (grammarEngine == null) {
     grammarEngine = grammarFacility.loadGrammarEngine()
   }
   return parseErrorsWith(grammarEngine, fileName, text)
 }
 
-function parseErrorsWith(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string): string[] fails grammarFacility.Unavailable {
+function parseErrorsWith(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string): string[] uses files, shell, network, clock fails grammarFacility.Unavailable {
   return tsFacility.parseSource(engine, fileName, text).parseErrors
 }
 
@@ -458,14 +458,14 @@ function explain(fileName: string, rel: string, text: string, query: structureCo
   return { parseError: "", ancestry: null }
 }
 
-door function blockAt(fileName: string, text: string, line: int): Opening fails grammarFacility.Unavailable {
+door function blockAt(fileName: string, text: string, line: int): Opening uses files, shell, network, clock fails grammarFacility.Unavailable {
   if (grammarEngine == null) {
     grammarEngine = grammarFacility.loadGrammarEngine()
   }
   return blockWith(grammarEngine, fileName, text, line)
 }
 
-function blockWith(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string, line: int): Opening fails grammarFacility.Unavailable {
+function blockWith(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string, line: int): Opening uses files, shell, network, clock fails grammarFacility.Unavailable {
   const parsed = tsFacility.parseSource(engine, fileName, text)
   let made: Opening = { parseError: parsed.parseErrors.length > 0 ? parsed.parseErrors[0] : "", opens: false, start: 0, end: 0, startLine: 0, endLine: 0, kind: "" }
   if (made.parseError != "") {

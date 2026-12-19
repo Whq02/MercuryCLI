@@ -7,7 +7,7 @@ type Planned = { plan: astRewriteParts.AstRewritePlan | null, refused: string }
 
 let grammarEngine: grammarFacility.LoadedEngine | null = null
 
-door function planAstRewrite(scope: astScope.AstScope, ask: RewriteAsk): astRewriteParts.AstRewritePlan uses files fails astScope.AstRefused {
+door function planAstRewrite(scope: astScope.AstScope, ask: RewriteAsk): astRewriteParts.AstRewritePlan uses files, shell, network, clock fails astScope.AstRefused {
   if (grammarEngine == null) {
     grammarEngine = grammarFacility.loadGrammarEngine() catch (e: grammarFacility.Unavailable) {
       fail astScope.AstRefused { refused: e.note }
@@ -30,7 +30,7 @@ function squeezed(text: string): string {
   return regex.replace(WHITESPACE, text, "")
 }
 
-function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, singlePattern: string, singleRewrite: string): Planned uses files {
+function planSingle(mut engine: grammarFacility.LoadedEngine, scope: astScope.AstScope, singlePattern: string, singleRewrite: string): Planned uses files, shell, network, clock {
   if (regex.test(astRewriteParts.ANON_IN_REWRITE, singleRewrite)) {
     return refused(prompts.AST_REWRITE_ANONYMOUS)
   }

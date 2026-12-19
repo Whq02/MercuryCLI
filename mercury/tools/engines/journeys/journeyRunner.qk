@@ -324,7 +324,7 @@ function stepValue(step: journeyContracts.JourneyStep, ctx: StepContext): StepOu
   return { ok: true, detail: `json ${path} = '${equals}'` }
 }
 
-function stepDiagnostic(step: journeyContracts.JourneyStep, ctx: StepContext): StepOut uses files {
+function stepDiagnostic(step: journeyContracts.JourneyStep, ctx: StepContext): StepOut uses files, shell, network, clock {
   const named = step.files ?? []
   if (named.length == 0) {
     return { ok: false, detail: "no file was named, so nothing was checked" }
