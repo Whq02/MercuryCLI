@@ -226,15 +226,15 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, scr
   const outcome = rowActions.runRowOf(f.facts, row)
   switch (outcome.kind) {
     case "chat": {
+      pending(f, "starting a session\u{2026}")
       f.landing = { kind: "new", record: "", dir: "" }
     }
     case "open": {
       if (!grounded(f, outcome.dir)) {
         return
       }
-      if (!Chat.showOpening(outcome.record)) {
-        pending(f, "opening\u{2026}")
-      }
+      pending(f, "opening\u{2026}")
+      Chat.showOpening(outcome.record)
       const resumedId = transcriptsPaths.sessionIdOf(outcome.record)
       if (f.overChat || resumedId == null) {
         f.landing = { kind: "open", record: outcome.record, dir: "" }
