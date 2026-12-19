@@ -704,10 +704,9 @@ function reading(h: int, linux: int, path: int, size: int, stop: int): int {
   store8(folder, 46)
   rt_bytes.copy(folder, path + layout.TEXT, cut)
   const there = cut < load(path + layout.LENGTH) ? seen(h, linux, folder, true) : MISSING
-  if (there < 0 || !beside(h, linux, block, there, folder) || !settled(h, linux, there, load(block + NEAR) - 1)) {
-    return opening(h, linux, path, nonblock, stop)
-  }
-  const fd = retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, load(block + NEAR) - 1, path + layout.TEXT + cut, (linux == 0 ? MAC_READ : LINUX_READ) | nonblock, 0, 0)
+  const usable = there >= 0 && beside(h, linux, block, there, folder) && settled(h, linux, there, load(block + NEAR) - 1)
+  const fd = usable ? retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, load(block + NEAR) - 1, path + layout.TEXT + cut, (linux == 0 ? MAC_READ : LINUX_READ) | nonblock, 0, 0) : -1
+  if (stop != 0) { releaseParent(block) }
   const found = fd < 0 ? fd : describe(h, linux, fd)
   if (found < 0) {
     return fd < 0 ? opening(h, linux, path, nonblock, stop) : shut(fd, REFUSED)
@@ -723,6 +722,14 @@ function reading(h: int, linux: int, path: int, size: int, stop: int): int {
   return fd
 }
 
+function releaseParent(block: int) {
+  const cached = load(block + NEAR)
+  if (cached != 0) {
+    rt_os.close(cached - 1)
+    store(block + NEAR, 0)
+  }
+}
+
 function beside(h: int, linux: int, block: int, there: int, folder: int): bool {
   if (load(block + NEAR) != 0 && device(linux, there) == load(block + NEAR_DEVICE) && inode(linux, there) == load(block + NEAR_INODE)) {
     return true
@@ -736,9 +743,7 @@ function beside(h: int, linux: int, block: int, there: int, folder: int): bool {
     rt_os.close(dir)
     return false
   }
-  if (load(block + NEAR) != 0) {
-    rt_os.close(load(block + NEAR) - 1)
-  }
+  releaseParent(block)
   store(block + NEAR, dir + 1)
   store(block + NEAR_DEVICE, device(linux, found))
   store(block + NEAR_INODE, inode(linux, found))
