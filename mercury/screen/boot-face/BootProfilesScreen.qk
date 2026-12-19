@@ -49,6 +49,12 @@ function startWords(profile: profiles.ProfileRow): string {
   return profile.unlisted ? "this session runs in it; it is not in the list: n puts it back" : "this session runs in it"
 }
 
+function skillsWords(answer: inheritSkills.Inherited, from: string): string | null {
+  if (answer.kind == "failed") return answer.reason
+  const count = answer.skills.length
+  return count == 0 ? null : `${count} skill${count == 1 ? "" : "s"} copied from ${from}, switched off`
+}
+
 function askingOf(face: Face): string | null {
   const profile = face.profile
   if (face.kind == "rename") {
@@ -164,7 +170,14 @@ function press(mut p: Profiles, key: keys.Key) uses files, shell, screen, clock,
     if (row == null) {
       settle(p, { where: "pane", text: made.reason })
     } else {
-      settle(p, { where: "status", text: `${row.name} ${row.current ? "is in the list again" : "created"} \u{2014} ${commandWords(row)}` })
+      const from = listed(p).find(profile => profile.current)?.name ?? "this profile"
+      const created = `${row.name} ${row.current ? "is in the list again" : "created"} \u{2014} ${commandWords(row)}`
+      const copy = skillsWords(inheritSkills.inheritSkills(row.home), from)
+      if (copy == null) {
+        settle(p, { where: "status", text: created })
+      } else {
+        settle(p, { where: "pane", text: `${created};\n${copy}` })
+      }
     }
   } else if (plain && key.text == "r" && selected != null) {
     open(p, { kind: "rename", profile: selected, name: "" })

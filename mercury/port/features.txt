@@ -15,7 +15,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the first screen (boot face) · run `quicksilver` · screen/boot-face · not seen whole
 - Shift+Right and Shift+Left between the first screen, the session board and the chat · ⇧→ ⇧← · screen/routes · the crash on a stale session is fixed (4433cabd); not seen beside today's since
 - a session whose process is gone · first screen, row reads `parked · ↵ brings it back` · daemon/concourse-workers · equal (02e4b289)
-- Boot Menu, Logins/Keys, Profiles doors · from the first screen · screen/boot-face · equal but data (lane notes); Profiles new and remove wait on a question to the user
+- Boot Menu, Logins/Keys, Profiles doors · from the first screen · screen/boot-face · equal but data (lane notes)
 - the Agents screen (list, new form, trash, a built-in's model dial) · Boot Menu → Agents · screen/boot-face/BootAgentsScreen · equal but the loopback's model and the project folder (.quicksilver)
 
 ## Chat
@@ -454,3 +454,4 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Read the provider error after a long JSON field · transport/driver.qk and wires/wirecore.qk · 66248956e, 14651efd4 (paired stand-in: the reason and captured request remain available after 16 MiB)
 - Read a complete model reply regardless of its media header · transport/driver.qk · 784d2b424, 7324bec78 (paired stand-in: HTTP 202, missing or incorrect content type, a wide event and a plain-text HTTP 400)
 - one hosted chat through 2,000 tool steps and folds · sessions/transcripts/liveHistory, engine/connector/daemon/daemonTranscript, engine/run/requestGauge · paired loopback d3bbc8e34: 2,000 replies on both sides; from step 500 to 2,000 the window changed by at most 3.8 MiB and the daemon by 0.6 MiB
+- Copy user skills into a new profile, switched off · Profiles → n · screen/boot-face/BootProfilesScreen, integrations/skills/inheritSkills, platform/config/configProjectConfig
