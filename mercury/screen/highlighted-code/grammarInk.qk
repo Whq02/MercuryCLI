@@ -1,9 +1,10 @@
 type Paint = { start: int, end: int, role: string }
 
-type Theme = { keyword: int, name: int, type: int, key: int, string: int, value: int, comment: int, operator: int }
+type Theme = { keyword: int, storage: int, type: int, name: int, className: int, key: int, string: int, value: int, params: int, comment: int, operator: int, variable: int, punctuation: int }
 
-const NIGHT: Theme = { keyword: 0xC5A1F1, name: 0x88C9F1, type: 0x72D0C6, key: 0x96C7DB, string: 0xA6D4A1, value: 0xF3BC83, comment: 0x90989E, operator: 0xE39996 }
-const DAY: Theme = { keyword: 0x763B9B, name: 0x14599E, type: 0x03736B, key: 0x226276, string: 0x317342, value: 0x9A5109, comment: 0x626870, operator: 0xA33548 }
+const MONOKAI_EXTENDED: Theme = { keyword: 0xF92672, storage: 0x66D9EF, type: 0xA6E22E, name: 0xA6E22E, className: 0xA6E22E, key: 0xA6E22E, string: 0xE6DB74, value: 0xBE84FF, params: 0xFD971F, comment: 0x75715E, operator: 0xF92672, variable: 0xFFFFFF, punctuation: 0xF8F8F2 }
+const GITHUB: Theme = { keyword: 0xA71D5D, storage: 0xA71D5D, type: 0x0086B3, name: 0x795DA3, className: 0x000000, key: 0x0086B3, string: 0x183691, value: 0x0086B3, params: 0x0086B3, comment: 0x969896, operator: 0xA71D5D, variable: 0x0086B3, punctuation: 0x333333 }
+const STORAGE_KEYWORDS = "const let var function class type interface enum namespace module def fn func struct trait impl".split(" ")
 
 function languageFor(info: string): grammarRegistry.GrammarRegistryEntry | null {
   const tag = info.trim().split(" ")[0].split("\t")[0].toLowerCase()
@@ -22,11 +23,14 @@ function tokenRoles(): Map<string, string> {
     ["comment", "shebang shebang_line hash_bang_line"],
     ["type", "primitive_type type_identifier builtin_type predefined_type type_name built_in_type type_specifier integer_type boolean_type scalar_type intrinsic_type generic_type"],
     ["name", "builtin_function command function_identifier function_name constructor method_name special_form command_name command_identifier command_invocation function_declarator directive_name"],
-    ["key", "identifier property_identifier field_identifier tag_name class_name bare_key quoted_key key_name key key_identifier setting_name section_name plain_key attribute attribute_name property property_name label label_name attr_name selector heading_content setext_h1_underline setext_h2_underline simple_identifier variable_name variable_reference variable symbol sym_name sym_lit name ident word namespace_identifier keyword_name"],
+    ["key", "property_identifier field_identifier tag_name class_name bare_key quoted_key key_name key key_identifier setting_name section_name plain_key attribute attribute_name property property_name label label_name attr_name selector heading_content setext_h1_underline setext_h2_underline variable_name symbol sym_name sym_lit name ident word namespace_identifier keyword_name"],
     ["string", "char_lit char_literal character_literal str_lit escape_sequence escape regex_lit regex regex_pattern heredoc_body heredoc_content quote quoted_content quoted_scalar template_chars template_literal literal_value text_literal attribute_value attvalue attributevalue entityvalue setting_value plain_value pattern_character class_character identity_escape class_string_character raw_text quoted_argument unquoted_argument system_literal"],
     ["value", "num_lit nil_lit bool_lit numeric_literal int_value float_value int_literal boolean_literal natural_literal hexadecimal_literal integer_literal regexp_pattern decimal_digits true false null none nil constant undefined unit color_value decimal_integer value"],
-    ["keyword", "modifier storage_class_specifier preproc_directive atx_heading kwd_lit kwd_name"],
-    ["operator", "operator range_separator anchor_character alternation_operator"]
+    ["keyword", "modifier preproc_directive atx_heading kwd_lit kwd_name"],
+    ["operator", "range_separator anchor_character alternation_operator"],
+    ["storage", "storage_class_specifier"],
+    ["variable", "variable variable_reference"],
+    ["punctuation", "punctuation"]
   ]
   for (const group of groups) {
     for (const kind of group[1].split(" ")) {
@@ -36,16 +40,13 @@ function tokenRoles(): Map<string, string> {
   return result
 }
 
-function leaf(node: treesitter.Node, parent: string, text: string): string {
+function leaf(node: treesitter.Node, parent: string, text: string, language: string): string {
   const kind = node.type.toLowerCase()
   if (kind == "error") {
     return ""
   }
-  if (kind.includes("comment") || parent.includes("comment")) {
+  if (kind.includes("comment") || parent.includes("comment") || kind == "php_tag") {
     return "comment"
-  }
-  if (node.field == "type" || parent == "predefined_type" || parent == "type" || parent == "primitive_type" || (node.field == "name" && (parent.includes("class") || parent.includes("struct") || parent.includes("type") || parent.includes("interface")))) {
-    return "type"
   }
   if (parent == "string" || parent == "quoted_string" || parent == "str_lit" || parent == "attvalue" || parent == "attribute_value" || parent == "quoted_attribute_value" || parent == "quoted_argument" || parent == "string_literal") {
     return "string"
@@ -53,11 +54,39 @@ function leaf(node: treesitter.Node, parent: string, text: string): string {
   if (node.field == "key" || kind.startsWith("atx_h")) {
     return "key"
   }
-  if (node.field == "function" || (node.field == "name" && (parent.includes("function") || parent.includes("method") || parent.includes("command"))) || parent == "command_name") {
+  if (node.field == "type" || parent == "predefined_type" || parent == "type" || parent == "primitive_type" || parent == "type_annotation" && kind != ":") {
+    return "type"
+  }
+  if (node.field == "name" && (parent.includes("class") || parent.includes("struct") || parent.includes("type") || parent.includes("interface"))) {
+    return "className"
+  }
+  if (node.field == "function" || node.field == "name" && (parent.includes("function") || parent.includes("method") || parent.includes("command")) || parent == "command_name") {
     return "name"
   }
-  if (kind.startsWith("keyword") || kind.startsWith("storage_class")) {
+  if ((kind == "identifier" || kind == ":" || kind == "simple_identifier") && (parent.includes("parameter") || parent == "type_annotation")) {
+    return "params"
+  }
+  if (kind == "identifier" && (node.field == "name" && parent == "variable_declarator" || parent == "variable_assignment" || parent == "sym_lit")) {
+    return "name"
+  }
+  if (language == "json" && "{}[],:".includes(kind)) {
+    return "punctuation"
+  }
+  if (kind.startsWith("keyword") || !node.named && (text.charCodeAt(node.start) == 35 || letter(text.charCodeAt(node.start)))) {
+    const word = text.slice(node.start, node.end)
+    if (STORAGE_KEYWORDS.includes(word)) {
+      return "storage"
+    }
+    if (kind == "true" || kind == "false" || kind == "null" || kind == "nil" || kind == "none" || kind == "undefined") {
+      return "value"
+    }
     return "keyword"
+  }
+  if (kind == "=" && (language == "java" || language == "nix" || language == "sql") || kind == ":=") {
+    return "operator"
+  }
+  if (kind == "identifier" || kind == "simple_identifier") {
+    return ""
   }
   const role = TOKEN_ROLES.get(kind)
   if (role != null) {
@@ -72,16 +101,11 @@ function leaf(node: treesitter.Node, parent: string, text: string): string {
   if (parent == "sym_lit" || parent == "kwd_lit" || parent == "variable" || parent == "argument" || parent == "variable_assignment") {
     return "key"
   }
-  if (!node.named) {
-    const c = text.charCodeAt(node.start)
-    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 35) {
-      return "keyword"
-    }
-    if ("=+-*/%&|!~<>?^".includes(text.slice(node.start, node.start + 1)) || kind == ":=") {
-      return "operator"
-    }
-  }
   return ""
+}
+
+function letter(c: int): bool {
+  return c >= 65 && c <= 90 || c >= 97 && c <= 122
 }
 
 function spans(tree: treesitter.Tree, language: string): Paint[] {
@@ -97,11 +121,13 @@ function spans(tree: treesitter.Tree, language: string): Paint[] {
       role = "type"
     } else if (language == "diff" && (kind == "deletion" || kind == "addition" || kind == "deleted")) {
       role = kind == "addition" ? "string" : "operator"
+    } else if (language == "diff" && (kind == "+" || kind == "-" || kind == "@@" || kind == "new" || kind == "old")) {
+      role = kind == "+" || kind == "new" ? "string" : "operator"
     } else if (kind == "string" || kind == "string_literal" || kind == "str_lit" || kind == "quoted_string" || kind == "attvalue") {
       role = node.field == "key" ? "key" : "string"
     } else if (node.children.length == 0) {
       const parent = node.parent >= 0 ? tree.nodes[node.parent].type.toLowerCase() : ""
-      role = leaf(node, parent, tree.text)
+      role = leaf(node, parent, tree.text, language)
     }
     if (role != "") {
       paints.push({ start: node.start, end: node.end, role })
@@ -114,18 +140,23 @@ function spans(tree: treesitter.Tree, language: string): Paint[] {
 function ink(theme: Theme, role: string): int {
   return match (role) {
     "keyword" => theme.keyword,
-    "name" => theme.name,
+    "storage" => theme.storage,
     "type" => theme.type,
+    "name" => theme.name,
+    "className" => theme.className,
     "key" => theme.key,
     "string" => theme.string,
+    "params" => theme.params,
     "comment" => theme.comment,
     "operator" => theme.operator,
+    "variable" => theme.variable,
+    "punctuation" => theme.punctuation,
     _ => theme.value
   }
 }
 
 function painted(code: string, paints: Paint[], dark: bool): string {
-  const theme = dark ? NIGHT : DAY
+  const theme = dark ? MONOKAI_EXTENDED : GITHUB
   let at = 0
   let out: string[] = []
   for (const p of paints) {
@@ -149,14 +180,21 @@ let highlightCache: Map<string, string> = new Map()
 type Work = { key: string, lang: grammarRegistry.GrammarRegistryEntry, code: string, dark: bool }
 
 let waiting: Map<string, Work> = new Map()
-let reading = false
+let reading = new Set<string>()
 let repaint = false
-let warmed: grammarFacility.LoadedEngine | null = null
+let warmed: Map<string, grammarFacility.LoadedEngine> = new Map()
 
-door function takeEngine(): grammarFacility.LoadedEngine | null {
-  const engine = warmed
-  warmed = null
-  return engine
+door function takeEngine(language: string): grammarFacility.LoadedEngine | null {
+  let available = ""
+  for (const [id, engine] of warmed) {
+    available = id
+    if (engine.languages.has(language)) {
+      break
+    }
+  }
+  const found = warmed.get(available)
+  warmed.delete(available)
+  return found
 }
 
 door function ready(): bool {
@@ -165,17 +203,21 @@ door function ready(): bool {
   return changed
 }
 
-door function nextWork(engine: grammarFacility.LoadedEngine | null): Work | null {
+door function nextWork(language: string, engine: grammarFacility.LoadedEngine | null): Work | null {
   for (const item of waiting.values()) {
-    waiting.delete(item.key)
-    return item
+    if (item.lang.name == language) {
+      return item
+    }
   }
-  warmed = engine
-  reading = false
+  if (engine != null) {
+    warmed.set(language, engine)
+  }
+  reading.delete(language)
   return null
 }
 
 door function cached(item: Work, text: string) {
+  waiting.delete(item.key)
   if (highlightCache.size >= HIGHLIGHT_CACHE_LIMIT) {
     for (const oldest of highlightCache.keys()) {
       highlightCache.delete(oldest)
@@ -186,10 +228,10 @@ door function cached(item: Work, text: string) {
   repaint = repaint || text != item.code
 }
 
-function coloring(): int {
-  let engine = takeEngine()
+function coloring(language: string): int {
+  let engine = takeEngine(language)
   while (true) {
-    const item = nextWork(engine)
+    const item = nextWork(language, engine)
     if (item == null) {
       return 0
     }
@@ -220,14 +262,14 @@ door function highlight(language: string, prepared: string, dark: bool): string 
   const lang = languageFor(language)
   if (lang != null) {
     waiting.set(key, { key, lang, code: prepared, dark })
-    if (!reading) {
-      reading = true
-      jobs.kept(spawn coloring())
+    if (!reading.has(lang.name)) {
+      reading.add(lang.name)
+      jobs.kept(spawn coloring(lang.name))
     }
   }
   return prepared
 }
 
 door function busy(): bool {
-  return reading || repaint
+  return reading.size > 0 || repaint
 }
