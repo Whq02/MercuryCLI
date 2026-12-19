@@ -116,7 +116,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   const landing = bornSession.firstBirthPending()
   const made = fresh(chatting, landing)
   chat.hold(false)
-  if (chat.dressed(made, clock.now(), "session")) {
+  if (chat.dressed(made, clock.now())) {
     watch()
   }
   if (landing) {
@@ -645,7 +645,7 @@ function windowDefaults(): AppStateStore.AppState uses files, shell, screen, clo
   return state
 }
 
-function prepareRoot(): AppStateStore.AppState uses files, shell, screen, clock, random, network, secrets {
+function prepareRoot(): chat.RootWindow uses files, shell, screen, clock, random, network, secrets {
   let state = windowDefaults()
   const selector = engineModel.getEngineModel()
   state.model = selector
@@ -662,17 +662,12 @@ function prepareRoot(): AppStateStore.AppState uses files, shell, screen, clock,
   state.strip = surfaceRoute.stripKeyMapHintOf("repl", surfaceRoute.presentStripStops(true), state.system)
   state.deck = fullscreen.isDeckPaneActive()
   state.expandedView = globalConfig.getGlobalConfig().expandedView == "tasks" ? "tasks" : "none"
-  return state
+  return chat.prepareRootWindow(state, mouseCapture.isMouseCaptureEnabled(), flagRegistry.flagEnabled("MERCURY_POINTER_SHAPE"), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())
 }
 
-function presentRoot(mut state: AppStateStore.AppState) uses files, shell, screen, clock, random, network, secrets {
-  if (!openWindow()) {
-    return
-  }
+function presentRoot(window: chat.RootWindow) uses screen, clock {
   chat.hold(false)
-  if (chat.dressed(state, clock.now(), "root")) {
-    watch()
-  }
+  chat.presentRootWindow(window, clock.now())
 }
 
 function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState uses files, shell, secrets, clock, random, screen, network {
