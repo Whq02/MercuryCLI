@@ -6,6 +6,7 @@ type State = {
   phase: "pick" | "confirm",
   index: int,
   focused: int,
+  optionTop: int,
   busy: bool,
   error: string | null,
   storeStats: rewindStats.CodeStats | null
@@ -60,7 +61,7 @@ function start(history: dialog.Turn[], checkpoints: connectorTypes.CheckpointFac
     }
   }
   const entries = selectable.length + (checkpoints.undo != null ? 1 : 0) + 1
-  return { history, selectable, checkpoints, mutating, phase: "pick", index: max(0, entries - 1), focused: 0, busy: false, error: null, storeStats: null }
+  return { history, selectable, checkpoints, mutating, phase: "pick", index: max(0, entries - 1), focused: 0, optionTop: 0, busy: false, error: null, storeStats: null }
 }
 
 function historyOn(s: State): bool {
@@ -167,7 +168,7 @@ function press(s: State, key: keys.Key): Pressed {
     }
     const index = min(s.index, last)
     if (index < s.selectable.length) {
-      const at = { ...s, index, phase: "confirm", focused: 0, storeStats: null }
+      const at = { ...s, index, phase: "confirm", focused: 0, optionTop: 0, storeStats: null }
       return canRestoreCode(at) ? { state: at, order: `${DRY}${idOf(chosen(at))}` } : kept(at)
     }
     const undo = s.checkpoints.undo
@@ -178,10 +179,12 @@ function press(s: State, key: keys.Key): Pressed {
   }
   const options = confirmOptionsOf(s)
   if (up) {
-    return kept({ ...s, focused: max(0, s.focused - 1) })
+    const focused = max(0, s.focused - 1)
+    return kept({ ...s, focused, optionTop: min(s.optionTop, focused) })
   }
   if (down) {
-    return kept({ ...s, focused: min(options.length - 1, s.focused + 1) })
+    const focused = min(options.length - 1, s.focused + 1)
+    return kept({ ...s, focused, optionTop: max(s.optionTop, focused - VISIBLE_OPTIONS + 1) })
   }
   if (key.name == "enter") {
     return decided(s, options[min(s.focused, options.length - 1)].value)
@@ -272,12 +275,13 @@ function confirmView(s: State, turn: dialog.Turn, columns: int, now: int, t: mer
   const id = idOf(turn)
   const preview = rewindPreview.previewOf(turn, columns - 16)
   const age = textFormat.formatRelativeTimeAgo(turn.at ?? now, now, "narrow")
-  const top = max(0, min(focused - VISIBLE_OPTIONS / 2, options.length - VISIBLE_OPTIONS))
+  const top = max(0, min(s.optionTop, options.length - VISIBLE_OPTIONS))
   let listed: PermissionPrompt.Option[] = []
   for (const option of options) {
     listed.push({ value: option.value, label: option.label, feedback: "" })
   }
-  const drawn = PermissionPrompt.rows({ ...PermissionPrompt.start(), focused }, listed, inner, t).slice(top, top + VISIBLE_OPTIONS)
+  const below = max(0, options.length - top - VISIBLE_OPTIONS)
+  const drawn = popupList.PopupListViewport(PermissionPrompt.rows({ ...PermissionPrompt.start(), focused }, listed, top > 0 || below > 0 ? inner - 1 : inner, t).slice(top, top + VISIBLE_OPTIONS), inner, top, below)
   let body = [style.paint(preview.text, { ...style.plain(), bold: true }) + " " + style.paint(`(${age})`, dim), "", ...drawn, ""]
   for (const row of wrap.lines(options[focused].description, inner)) {
     body.push(style.paint(row, dim))
