@@ -130,8 +130,8 @@ function getActivityDescription(name: string, input: json.Value): string | null 
       return "Measuring the context window"
     case "Crewmate":
       return metaCrewmate.getActivityDescription(input)
-    case "quick":
-      return "Running a quicksilver cell"
+    case "Eval":
+      return wirecore.text(input, "language") != "" ? `Running a ${wirecore.text(input, "language")} cell` : "Running an eval cell"
     case "ListMcpResources": {
       const server = wirecore.text(input, "server")
       return server != "" ? `Listing resources from ${server}` : "Listing MCP resources"

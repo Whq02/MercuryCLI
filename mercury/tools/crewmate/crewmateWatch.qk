@@ -1,6 +1,6 @@
 const DEFAULT_CREWMATE_IDLE_MINUTES = 15
 const GUARD_STEP_MS = 1000
-const PROGRESS_TOOLS = ["Bash", "PowerShell", "Skill", "Crewmate", "WebSearch", "quick"]
+const PROGRESS_TOOLS = ["Bash", "PowerShell", "Skill", "Crewmate", "WebSearch", "Eval"]
 
 type Run = { turn: int, limitMs: int, startedAt: int, touchedAt: int, eventsSeen: int, toolUsesSeen: int, lively: int, inFlight: bool, produced: bool, retried: bool, stoppedAfterRetry: bool, resend: bool, stalled: bool }
 

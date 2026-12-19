@@ -28,7 +28,7 @@ const ORDER = [
   "Service",
   "Debug",
   "Test",
-  "quick",
+  "Eval",
   "Launch",
   "Transaction",
   "Structure",
@@ -74,8 +74,4 @@ const ORDER = [
 function rank(name: string): int {
   const at = ORDER.indexOf(name)
   return at < 0 ? ORDER.length : at
-}
-
-function sortName(name: string): string {
-  return name == "quick" ? "Eval" : name
 }

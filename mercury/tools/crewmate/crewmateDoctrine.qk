@@ -39,5 +39,5 @@ function systemPrompt(agentId: string, name: string, agentType: string, model: s
     contracted.push(structuredResult.contractLine(crew.contractOf(name)))
   }
   const briefed = (review == null ? prompt : prompt.concat([reviewerPolicy.REVIEW_BRIEF, reviewerPolicy.receiptLine(review.receipt)])).concat(contracted).concat([boardSeam.brief(agentId, name, promptTier.promptTierOf(model) == "short")])
-  return codeMode.codeModeOfSession() && toolNames.includes(codemode.TOOL.name) ? briefed.concat([codeMode.CODE_MODE_WORDS]) : briefed
+  return codeMode.codeModeOfSession() && toolNames.includes(EvalTool.TOOL.name) ? briefed.concat([codeMode.CODE_MODE_WORDS]) : briefed
 }

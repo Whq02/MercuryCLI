@@ -88,8 +88,8 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     if (hint != null) {
       rows.push(`      ${hint}`)
     }
-  } else if (use.running && call.name == "quick") {
-    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(toolViewsQuick.renderToolUseProgressMessage(input, use.startedAt > 0 ? use.now - use.startedAt : 0)), max(1, width - 2), 1)) {
+  } else if (use.running && call.name == "Eval") {
+    for (const row of toolViewsEval.progress(call.id, use.now, max(1, width - 2))) {
       rows.push(`  ${row}`)
     }
   } else if (use.running) {

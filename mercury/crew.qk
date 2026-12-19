@@ -68,7 +68,7 @@ function kit(selector: string, name: string): dialog.Tool[] uses files, clock, s
   if (agentNamed(name)?.fork == true) {
     return pool
   }
-  let offered = pool.filter(each => !each.name.startsWith("mcp__")).sorted((a, b) => tools.localeOrder(toolOrder.sortName(a.name), toolOrder.sortName(b.name))).concat(pool.filter(each => each.name.startsWith("mcp__")))
+  let offered = pool.filter(each => !each.name.startsWith("mcp__")).sorted((a, b) => tools.localeOrder(a.name, b.name)).concat(pool.filter(each => each.name.startsWith("mcp__")))
   offered.push({ name: StructuredOutputTool.TOOL.name, description: StructuredOutputTool.TOOL.description, schema: contractOf(name).schema })
   const reviewed = reviewOf(name) == null ? offered : reviewerPolicy.restrictReviewerTools(offered)
   return isScout(name) ? scoutPolicy.restrictScoutTools(reviewed) : reviewed

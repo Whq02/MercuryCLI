@@ -309,7 +309,13 @@ function sessionKindRow(): healthReport.CheckResult uses files, shell {
 
 function evalLanguages(): healthReport.CheckResult uses files, shell {
   if (!evalContracts.evalEnabled()) {
-    return { status: "off", evidence: `${healthReport.flagAsSet("MERCURY_EVAL")} \u{2014} the quick tool is out of the catalogue` }
+    return { status: "off", evidence: `${healthReport.flagAsSet("MERCURY_EVAL")} \u{2014} the Eval tool is out of the catalogue` }
   }
-  return { status: "ok", evidence: `quicksilver ${product.MERCURY_VERSION} @ ${shell.program()}` }
+  const rows = interpreters.evalAvailability(filesCwd.getCwd(""))
+  const evidence = rows.map(row => row.available ? `${row.language} ${row.version} @ ${row.interpreterPath}` : `${row.language} UNAVAILABLE (${row.whyNot})`).join(" · ")
+  const count = rows.filter(row => row.available).length
+  if (count == 0) {
+    return { status: "warn", evidence, fix: "No eval language is runnable — the tool is hidden. Install python3 ≥3.10 or make a node binary reachable." }
+  }
+  return { status: count < rows.length ? "info" : "ok", evidence }
 }

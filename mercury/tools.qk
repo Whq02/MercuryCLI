@@ -157,7 +157,7 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
           }
         }
         const seen = observable(t.name, checked.value, seat)
-        const refused = program != null ? null : guardRefusal(part, seen, seat, offered, history)
+        const refused = guardRefusal(part, seen, seat, offered, history)
         if (refused != null) {
           return refused
         }
@@ -193,7 +193,7 @@ function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, given: 
   if (reading.behavior == "deny") {
     return dialog.result(part.id, prompts.toolUseError(reading.message), true)
   }
-  if (use.program == null && offeredInput.isChangedInput(given, asked)) {
+  if (offeredInput.isChangedInput(given, asked)) {
     const refused = guardRefusal(part, reading.input, use.seat, use.offered, use.history)
     if (refused != null) {
       return refused

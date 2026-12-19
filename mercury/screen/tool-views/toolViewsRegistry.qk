@@ -88,8 +88,8 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return toolViewsAst.searchToolUseMessage(input)
     case "AstEdit":
       return toolViewsAst.editToolUseMessage(input)
-    case "quick":
-      return toolViewsQuick.renderToolUseMessage(input, verbose)
+    case "Eval":
+      return toolViewsEval.renderToolUseMessage(input, verbose)
     case "Computer":
       return toolViewsComputer.renderToolUseMessage(input)
     case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
@@ -135,7 +135,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "quick", "Computer":
+    case "Bash", "PowerShell", "LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval", "Computer":
       return true
   }
   return false
@@ -199,8 +199,8 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return toolViewsAst.searchResultMessage(theme, output, verbose || isTranscriptMode, width)
     case "AstEdit":
       return toolViewsAst.editResultMessage(tok, theme, output, verbose, width)
-    case "quick":
-      return output == null ? [] : toolViewsQuick.renderToolResultMessage(tok, output, verbose, width)
+    case "Eval":
+      return output == null ? [] : toolViewsEval.renderToolResultMessage(tok, output, verbose, width)
     case "Computer":
       return output == null ? [] : toolViewsComputer.renderToolResultMessage(tok, output, verbose)
     case "AskUserQuestion":
@@ -267,8 +267,8 @@ function isResultTruncated(name: string, output: json.Value, text: string): bool
       return wirecore.text(output, "type") == "create" && toolViewsWrite.countActualLines(wirecore.text(output, "content")) > toolViewsWrite.MAX_LINES_TO_RENDER
     case "AstSearch":
       return wirecore.number(output, "matchCount") > 0 && wirecore.text(output, "text") != ""
-    case "quick":
-      return toolViewsQuick.isResultTruncated(output)
+    case "Eval":
+      return toolViewsEval.isResultTruncated(output)
   }
   return false
 }

@@ -2,7 +2,7 @@ function disposeOwnerProcesses(owner: string) uses files, shell, network, clock,
   runWatch.stopWatchesOf(owner)
   dapActor.disposeOwner(owner)
   serviceManager.stopServicesOf(owner)
-  kernelManager.keepClearOwner(owner)
+  kernelManager.disposeOwner(owner)
   browserActor.disposeOwner(owner)
   browserActor.disposeOwner(chromiumSearch.ownerFor(owner))
 }

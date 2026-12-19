@@ -393,7 +393,7 @@ src/integrations/samples/renderDoc.ts -> mercury/integrations/samples/renderDoc.
 src/integrations/samples/docTheme.ts -> mercury/integrations/samples/docTheme.qk (the style, the script and the brand mark are today's text exactly)
 src/integrations/samples/shell.ts -> mercury/integrations/samples/sampleShell.qk (shell is the door's name; the style and the script are today's text exactly)
 src/integrations/samples/listener.ts -> mercury/integrations/samples/sampleListener.qk (listener is the phone door's; its HTTP reading and writing are used here; the process's end closes it)
-src/integrations/samples/bridge.ts -> mercury/integrations/samples/sampleBridge.qk (quick's sample.keep({...}) reaches it; the session is the process's)
+src/integrations/samples/bridge.ts -> mercury/integrations/samples/sampleBridge.qk
 src/integrations/samples/facts.ts -> mercury/integrations/samples/sampleFacts.qk
 src/integrations/antigravity/agyClient.ts -> mercury/integrations/antigravity/agyClient.qk (the client is a record of facts and an id the session functions take; a permission handler gets a stopped() in place of the AbortSignal)
 src/integrations/antigravity/agyPermission.ts -> mercury/integrations/antigravity/agyPermission.qk (choose is agyChoose(ask, optionId))

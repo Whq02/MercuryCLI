@@ -1,0 +1,61 @@
+const TOOL: tool.Tool = { name: "Eval", description: evalPrompt.DESCRIPTION, manual: evalPrompt.manual, prompt: evalPrompt.prompt, schema: evalPrompt.SCHEMA, inputSchema: evalPrompt.schema, call: evalCall.call, checkPermissions: evalCall.checkPermissions, enabled: evalPrompt.enabled, searchHint: "run python or javascript in a persistent kernel with tool re-entry and samples", maxResultSizeChars: 80000 }
+
+type Failure = { name: string, value: string, traceback: string }
+type Status = "ok" | "error" | "cancelled"
+type Outcome = {
+  language: string, title?: string, status: Status, executionCount: int,
+  stdout: evalContracts.EvalStreamCapture, stderr: evalContracts.EvalStreamCapture,
+  displays: evalContracts.EvalDisplay[], samples: sampleContracts.SampleItem[], error?: Failure,
+  resultRepr?: string, spillPath?: string, annotations: string[], runtimeMs: int, bridgeMs: int,
+  bridgeTools: { calls: int, elapsedMs: int, made: evalContracts.EvalBridgeCall[] }
+}
+
+function composeResultText(output: Outcome): string {
+  let parts: string[] = []
+  if (output.status != "ok") {
+    parts.push(`[cell ${output.status}]`)
+  }
+  if (output.stdout.text.trim() != "") {
+    parts.push(output.stdout.text)
+  }
+  if (output.stderr.text.trim() != "") {
+    parts.push(`[stderr]\n${output.stderr.text}`)
+  }
+  for (const d of output.displays) {
+    if (d.mime == "text/plain" || d.mime == "text/markdown" || d.mime == "application/json") {
+      const most = evalContracts.EVAL_MAX_DISPLAY_CHARS
+      const cut = d.data.length > most ? `\n… [display cut: ${d.data.length} chars, the first ${most} shown]` : ""
+      parts.push(`${d.mime == "application/json" ? "[json]\n" : ""}${d.data.slice(0, outputSink.before(d.data, most))}${cut}`)
+    }
+  }
+  if (output.resultRepr) {
+    parts.push(`⇒ ${output.resultRepr}`)
+  }
+  const fault = output.error
+  if (fault != null) {
+    parts.push(`${fault.name}: ${fault.value}${fault.traceback != "" ? `\n${fault.traceback}` : ""}`)
+  }
+  for (const item of output.samples) {
+    parts.push(`[sample] ${item.title} v${item.version} → ${item.url}${item.ask ? ` · asked: ${item.ask}` : ""}`)
+  }
+  for (const note of output.annotations) {
+    parts.push(`[note] ${note}`)
+  }
+  if (output.bridgeTools.calls > 0) {
+    parts.push(prompts.bridgeToolsNote(output.bridgeTools.calls))
+  }
+  return parts.length == 0 ? "(the cell produced no output)" : parts.join("\n")
+}
+
+function result(id: string, output: Outcome, screenshot: dialog.Picture | null): dialog.Part {
+  let images: dialog.Picture[] = []
+  if (screenshot != null) {
+    images.push(screenshot)
+  }
+  for (const d of output.displays) {
+    if (d.b64 && (d.mime == "image/png" || d.mime == "image/jpeg")) {
+      images.push({ media: d.mime, data: d.data })
+    }
+  }
+  return { kind: "result", id, text: composeResultText(output), failed: output.status != "ok", images, toolUseResult: wirecore.parse(json.stringify(output)) }
+}

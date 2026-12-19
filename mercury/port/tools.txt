@@ -52,13 +52,13 @@ src/tools/monitor/MonitorTool.ts -> mercury/tools/monitor/MonitorTool.qk
 src/tools/monitor/call.ts -> mercury/tools/monitor/monitorCall.qk
 src/tools/monitor/watchMailbox.ts -> mercury/tools/monitor/watchMailbox.qk
 src/tools/monitor/laneWall.ts -> mercury/tools/monitor/laneWall.qk (the Anthropic window; no other road here says when its window closes)
-src/tools/eval/call.ts -> mercury/codemode.qk (folded: `quick` is the code tool, a Quicksilver program a call; no Eval on python3 or node)
-src/tools/eval/EvalTool.ts -> mercury/codemode.qk (folded: the result's layout, with `status N` where a cell's error stood and no `⇒` value)
-src/tools/eval/prompt.ts -> mercury/codemode.qk (folded: QUICK_DESCRIPTION on the wire, QUICK_MANUAL on first use; no `sample`: waits for integrations/samples)
-src/tools/engines/eval-kernels/evalBridge.ts -> mercury/tools/engines/eval-kernels/evalBridge.qk (parallel is one frame of calls the host runs side by side, sixteen at a time; completion's tier 'fast' waits for models/catalogue/utilityModel; a Computer screenshot waits for the Computer tool)
-src/tools/engines/eval-kernels/oneShotCompletion.ts -> mercury/tools/engines/eval-kernels/evalBridge.qk (folded)
+src/tools/eval/call.ts -> mercury/tools/eval/evalCall.qk
+src/tools/eval/EvalTool.ts -> mercury/tools/eval/EvalTool.qk
+src/tools/eval/prompt.ts -> mercury/tools/eval/evalPrompt.qk
+src/tools/engines/eval-kernels/evalBridge.ts -> mercury/tools/engines/eval-kernels/evalBridge.qk
+src/tools/engines/eval-kernels/oneShotCompletion.ts -> mercury/tools/engines/eval-kernels/oneShotCompletion.qk
 src/tools/engines/eval-kernels/contracts.ts -> mercury/tools/engines/eval-kernels/evalContracts.qk
-src/tools/engines/eval-kernels/kernelManager.ts -> mercury/tools/engines/eval-kernels/kernelManager.qk (what is kept between programs is `keep`'s values; the budget, the wall ceiling, the notes and the spill are in mercury/codemode.qk; no journal of kernels: the shell door's warden ends a program with its session)
+src/tools/engines/eval-kernels/kernelManager.ts -> mercury/tools/engines/eval-kernels/kernelManager.qk, evalCell.qk
 src/tools/engines/eval-kernels/jsonExtract.ts -> mercury/tools/engines/eval-kernels/jsonExtract.qk
 src/tools/engines/eval-kernels/protocol.ts -> mercury/tools/engines/eval-kernels/evalProtocol.qk
 src/tools/engines/eval-kernels/outputSink.ts -> mercury/tools/engines/eval-kernels/outputSink.qk
@@ -542,7 +542,7 @@ src/tools/kit/names/webSearch.ts -> mercury/tools/web-search/WebSearchTool.qk, m
 src/tools/kit/names/skill.ts -> mercury/tools/skill/SkillTool.qk, mercury/engine/attachments/skillListingFormat.qk (MAX_LISTING_DESC_CHARS) (folded)
 src/tools/kit/names/taskStop.ts -> mercury/tools/task-stop/TaskStopTool.qk, mercury/prompts.qk (TASK_STOP_DESCRIPTION) (folded)
 src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk, mercury/prompts.qk (descriptions and prompts), mercury/tools/memory/ruleCard.qk (RULE_CARD_KEEP) (folded)
-src/tools/kit/names/eval.ts -> mercury/codemode.qk (folded: the code tool is `quick`)
+src/tools/kit/names/eval.ts -> mercury/tools/eval/EvalTool.qk
 src/tools/lsp/workspace/manifests.ts -> mercury/tools/lsp/workspace/manifests.qk
 src/tools/lsp/workspace/cmake.ts -> mercury/tools/lsp/workspace/cmakeTargets.qk (a File API reply of the wrong shape reads `could not read CMake replies` where today's prints zod's issue list)
 src/tools/lsp/workspace/graph.ts -> mercury/tools/lsp/workspace/workspaceGraph.qk (picomatch's rules are mercury/tools/lsp/workspace/globRegex.qk, on our regex)
@@ -559,7 +559,7 @@ src/tools/kit/meta/contextLeft.ts -> mercury/tools/kit/toolMeta.qk, mercury/tool
 src/tools/kit/meta/copyedit.ts -> mercury/tools/kit/meta/metaCopyedit.qk
 src/tools/kit/meta/crewmate.ts -> mercury/tools/kit/meta/metaCrewmate.qk
 src/tools/kit/meta/edit.ts -> mercury/tools/kit/meta/metaEdit.qk
-src/tools/kit/meta/eval.ts -> mercury/tools/kit/toolMeta.qk (folded: quick's cells are quicksilver)
+src/tools/kit/meta/eval.ts -> mercury/tools/kit/toolMeta.qk
 src/tools/kit/meta/git.ts -> mercury/tools/git/GitTool.qk (folded)
 src/tools/kit/meta/glob.ts -> mercury/tools/kit/toolMeta.qk (folded)
 src/tools/kit/meta/grep.ts -> mercury/tools/kit/toolMeta.qk (folded)

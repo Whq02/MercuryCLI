@@ -1,43 +1,65 @@
-type Kept = { values: Map<string, json.Value>, usedAt: int }
+type Entry = { kernel: procKernel.Kernel, usedAt: int }
+type Held = { current: procKernel.Kernel | null, idle: int | null, interrupted: bool }
 
-let kept: Map<string, Kept> = new Map()
-
+let retained: Map<string, Entry> = new Map()
 let reaped: Map<string, int> = new Map()
+let interrupted: Map<string, bool> = new Map()
+let sweeping = false
 
-door function keepGet(owner: string, cwd: string, name: string, now: int): json.Value {
-  sweep(kept, reaped, now)
-  const key = `${owner}\u{0}${cwd}`
-  const held = kept.get(key)
-  if (held == null) {
-    return null
-  }
-  kept.set(key, { values: held.values, usedAt: now })
-  return held.values.get(name)
-}
-
-door function keepSet(owner: string, cwd: string, name: string, value: json.Value, now: int) {
-  sweep(kept, reaped, now)
-  const key = `${owner}\u{0}${cwd}`
-  let values: Map<string, json.Value> = new Map()
-  const held = kept.get(key)
-  if (held != null) {
-    values = held.values
-  }
-  values.set(name, value)
-  kept.set(key, { values, usedAt: now })
-}
-
-door function keepClear(owner: string, cwd: string) {
-  const key = `${owner}\u{0}${cwd}`
-  kept.delete(key)
+door function checkout(key: string): Held {
+  const current = retained.get(key)
+  retained.delete(key)
+  const idle = reaped.get(key)
   reaped.delete(key)
+  const cut = interrupted.delete(key)
+  return { current: current?.kernel, idle: idle, interrupted: cut }
 }
 
-door function keepClearOwner(owner: string) {
-  const prefix = `${owner}\u{0}`
-  for (const key of kept.keys()) {
-    if (key.startsWith(prefix)) {
-      kept.delete(key)
+door function cut(key: string) {
+  interrupted.set(key, true)
+}
+
+door function put(key: string, kernel: procKernel.Kernel) uses clock, shell, network {
+  retained.set(key, { kernel, usedAt: (clock.ticks() / 1000000) })
+  if (!sweeping) {
+    sweeping = true
+    jobs.kept(spawn sweepIdle())
+  }
+}
+
+door function sweep(): bool uses shell, network {
+  const now = (clock.ticks() / 1000000)
+  for (const key of retained.keys()) {
+    const entry = retained.get(key)
+    if (entry != null && now - entry.usedAt >= evalContracts.EVAL_IDLE_TTL_MS) {
+      retained.delete(key)
+      reaped.set(key, now - entry.usedAt)
+      jobs.kept(spawn release(entry.kernel))
+    }
+  }
+  sweeping = retained.size > 0
+  return sweeping
+}
+
+function sweepIdle(): int uses clock, shell, network {
+  do {
+    clock.sleep(60000)
+  } while (sweep())
+  return 0
+}
+
+function release(kernel: procKernel.Kernel): int uses shell, network {
+  procKernel.dispose(kernel)
+  return 0
+}
+
+door function disposeOwner(owner: string) uses shell, network {
+  const prefix = `${owner}\0`
+  for (const key of retained.keys()) {
+    const entry = retained.get(key)
+    if (key.startsWith(prefix) && entry != null) {
+      retained.delete(key)
+      jobs.kept(spawn release(entry.kernel))
     }
   }
   for (const key of reaped.keys()) {
@@ -45,35 +67,93 @@ door function keepClearOwner(owner: string) {
       reaped.delete(key)
     }
   }
-}
-
-door function reapedIdle(owner: string, cwd: string, now: int): int | null {
-  sweep(kept, reaped, now)
-  const key = `${owner}\u{0}${cwd}`
-  const idleMs = reaped.get(key)
-  if (idleMs == null) {
-    return null
-  }
-  reaped.delete(key)
-  return idleMs
-}
-
-function sweep(mut all: Map<string, Kept>, mut gone: Map<string, int>, now: int) {
-  let old: string[] = []
-  for (const [key, held] of all) {
-    if (now - held.usedAt >= evalContracts.EVAL_IDLE_TTL_MS) {
-      old.push(key)
-      gone.set(key, now - held.usedAt)
+  for (const key of interrupted.keys()) {
+    if (key.startsWith(prefix)) {
+      interrupted.delete(key)
     }
-  }
-  for (const key of old) {
-    all.delete(key)
   }
 }
 
 function formatIdleNote(ms: int): string {
-  if (ms >= 60000) {
-    return `${(ms + 30000) / 60000} min`
+  return ms >= 60000 ? `${(ms + 30000) / 60000} min` : `${max(1, (ms + 500) / 1000)} s`
+}
+
+function refusal(use: tool.Use, input: evalCall.Input, message: string, notes: string[]): dialog.Part {
+  const empty = outputSink.finalize(outputSink.sink())
+  return EvalTool.result(use.id, { language: input.language, title: input.title, status: "error", executionCount: 0, stdout: empty, stderr: empty, displays: [], samples: [], error: { name: "EvalUnavailable", value: message, traceback: "" }, annotations: notes, runtimeMs: 0, bridgeMs: 0, bridgeTools: { calls: 0, elapsedMs: 0, made: [] } }, null)
+}
+
+function languageName(language: string): string {
+  return language == "py" ? "Python (py)" : "JavaScript (js)"
+}
+
+function runCell(input: evalCall.Input, use: tool.Use, cwd: string, confined: bool): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const lang = input.language
+  const available = interpreters.resolve(lang, cwd)
+  if (!available.available) {
+    const options = interpreters.evalAvailability(cwd).filter(a => a.available && a.language != lang).map(a => languageName(a.language))
+    return refusal(use, input, `${languageName(lang)} is unavailable on this machine${available.whyNot == "" ? "" : ` — ${available.whyNot}`}. ${options.length > 0 ? `${options.join(" and ")} is available.` : "No eval language is currently available."}`, [])
   }
-  return `${max(1, (ms + 500) / 1000)} s`
+  const interpreter = available.interpreterPath
+  const key = `${use.seat}\0${lang}\0${cwd}\0${interpreter}\0${confined}`
+  const held = checkout(key)
+  let current = held.current
+  let notes: string[] = []
+  if ((input.timeoutSeconds ?? 0) > 600) {
+    notes.push(waitCeiling.clampClause("timeoutSeconds", 600, "maximum", "s"))
+  }
+  if (input.reset == true) {
+    if (current != null) {
+      procKernel.dispose(current)
+      current = null
+    }
+    notes.push(`the ${lang} kernel was reset before this cell (other languages keep their state)`)
+  } else if (current != null) {
+    if (!procKernel.alive(current)) {
+      procKernel.dispose(current)
+      current = null
+      notes.push("the retained kernel had died and was replaced before execution")
+    }
+  } else if (held.interrupted) {
+    notes.push(`the ${lang} kernel was recreated after the interrupted cell; its bindings are gone, re-run your setup cell`)
+  } else if (held.idle != null) {
+    notes.push(`the retained ${lang} kernel had been reaped after ${formatIdleNote(held.idle)} idle — state was reset (re-run your setup cell)`)
+  } else if (evalCall.ranCellEarlier(use.history, lang)) {
+    notes.push(`a fresh ${lang} kernel: earlier cells' variables are gone (re-run your setup cell)`)
+  }
+  let retry = false
+  while (true) {
+    if (current == null) {
+      const started = procKernel.start(lang, interpreter, cwd, confined)
+      current = started.kernel
+      if (current == null) {
+        return refusal(use, input, started.error, notes)
+      }
+    }
+    const kernel: procKernel.Kernel = { ...current, count: current.count + 1 }
+    let cell = evalCell.run(kernel, input, use, cwd)
+    const died = cell.exit != -1
+    const aborting = crew.halted(use.seat)
+    if (died || (lang == "js" && cell.status == "cancelled")) {
+      procKernel.dispose(kernel)
+      if (cell.stopped != "" || cell.status == "cancelled") {
+        cut(key)
+      }
+    } else {
+      put(key, kernel)
+    }
+    if (died && cell.stopped == "") {
+      const reason = `exit ${cell.exit}`
+      if (!retry && !aborting && !cell.called) {
+        notes.push(`the kernel died mid-cell (${reason}) — replaced and the cell retried once on a fresh kernel`)
+        current = null
+        retry = true
+        continue
+      }
+      notes.push(aborting ? `the kernel died mid-cell (${reason}) while the call was aborting — not retried` : retry ? `the kernel died mid-cell again (${reason}) — giving up after one retry` : `the kernel died mid-cell (${reason}) — not retried`)
+      cell.status = "error"
+      cell.error ??= { name: "KernelDied", value: `the kernel exited with code ${cell.exit}`, traceback: "" }
+    }
+    return evalCell.finish(cell, input, use.id, kernel.count, notes, retry)
+  }
 }

@@ -32,13 +32,13 @@ function deliver(mut dest: Stream, data: string, mark: string): string {
 }
 
 function admit(listener: int, child: int, token: string): int uses network, shell, clock {
-  const until = clock.ticks() + HANDSHAKE_MS
-  while (clock.ticks() < until && shell.pid(child) != 0) {
+  const until = (clock.ticks() / 1000000) + HANDSHAKE_MS
+  while ((clock.ticks() / 1000000) < until && shell.pid(child) != 0) {
     let fd = -1
     try {
       fd = network.accept(listener, 100)
       let head = ""
-      while (head.length < evalProtocol.UNPROVEN_SOCKET_CAP && clock.ticks() < until) {
+      while (head.length < evalProtocol.UNPROVEN_SOCKET_CAP && (clock.ticks() / 1000000) < until) {
         const data = network.receive(fd, evalProtocol.UNPROVEN_SOCKET_CAP - head.length, 500)
         if (data.length == 0) {
           break

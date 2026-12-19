@@ -57,7 +57,10 @@ door function probed(key: string, candidates: string[], fallback: Availability, 
   for (const token of completed(key, settle)) {
     const job: Job<Probe> | null = jobs.taken(token)
     if (job != null) {
-      remember(await job)
+      const result = await job catch (e: Fault) {
+        return unavailable("py", `${e.what} at ${e.at}`)
+      }
+      remember(result)
     }
   }
   if (candidates.length == 0) {

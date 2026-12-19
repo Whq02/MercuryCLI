@@ -1,5 +1,5 @@
 type Call = { id: string, name: string, target: string, at: int, done: int, failed: bool }
-type Live = { start: int, limit: int, tail: string, count: int, recent: Call[], last: int }
+type Live = { start: int, limit: int, tail: string, count: int, recent: Call[], last: int, tick: int }
 
 let live: Map<string, Live> = new Map()
 let refusals: Map<string, bool> = new Map()
@@ -13,7 +13,7 @@ door function wasDenied(id: string): bool {
 }
 
 door function started(id: string, limit: int, now: int) {
-  live.set(id, { start: now, limit, tail: "", count: 0, recent: [], last: 0 })
+  live.set(id, { start: now, limit, tail: "", count: 0, recent: [], last: 0, tick: 0 })
 }
 
 door function output(id: string, text: string, now: int) {
@@ -22,7 +22,7 @@ door function output(id: string, text: string, now: int) {
     const tail = state.tail + text
     state.tail = tail.slice(outputSink.after(tail, max(0, tail.length - 2000)))
     if (now - state.last >= 300) {
-      state.last = now
+      state.last = 0
     }
     live.set(id, state)
   }
@@ -31,6 +31,7 @@ door function output(id: string, text: string, now: int) {
 door function called(id: string, nested: string, name: string, target: string, now: int) {
   const state = live.get(id)
   if (state != null) {
+    state.last = 0
     state.count += 1
     state.recent.push({ id: nested, name, target, at: now, done: 0, failed: false })
     state.recent = state.recent.slice(-4)
@@ -43,6 +44,7 @@ door function settled(id: string, nested: string, failed: bool, now: int) {
   if (state != null) {
     for (let i = 0; i < state.recent.length; i += 1) {
       if (state.recent[i].id == nested) {
+        state.last = 0
         state.recent[i].done = now
         state.recent[i].failed = failed
       }
@@ -57,4 +59,31 @@ door function current(id: string): Live | null {
 
 door function ended(id: string) {
   live.delete(id)
+}
+
+door function takeTick(id: string, now: int): Live | null {
+  const state = live.get(id)
+  if (state == null || now - state.last < 1000) {
+    return null
+  }
+  state.last = now
+  state.tick += 1
+  live.set(id, state)
+  return state
+}
+
+function tick(id: string, now: int) {
+  const state = takeTick(id, now)
+  if (state != null) {
+    runnerRows.evalUpdate(id, state, now)
+  }
+}
+
+function projected(id: string): Live | null {
+  const local = current(id)
+  if (local != null) {
+    return local
+  }
+  const session = focusedConnector.focusedSessionId()
+  return session == "" ? null : daemonConnector.progress(session).get(id)?.evalLive
 }

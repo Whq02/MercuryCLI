@@ -334,6 +334,19 @@ door function waited(now: int) {
   }
 }
 
+door function evalUpdate(id: string, status: bridgeProgress.Live, now: int) {
+  if (!armed) {
+    return
+  }
+  const scope = crewScope(session, flight, "")
+  const row = project.toolUpdateRow(scope, { callId: id, tick: status.tick, source: "eval", line: latestLineOf(status.tail), elapsedS: (now - status.start) / 1000, lines: null, bytes: null, budgetMs: status.limit > 0 ? status.limit : null })
+  if (row != null && row.kind == "map") {
+    let fields = row.map
+    fields.set("eval_live", wirecore.parse(json.stringify(status)))
+    rows.push(project.stamp(fields, now))
+  }
+}
+
 door function nestedCall(parent: string, part: dialog.Part, now: int) {
   if (!armed || part.kind != "call") {
     return

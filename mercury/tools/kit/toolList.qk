@@ -32,7 +32,7 @@ const TOOLS: tool.Tool[] = [
   TaskStopTool.TOOL,
   TaskUpdateTool.TOOL,
   ToolSearchTool.TOOL,
-  codemode.TOOL,
+  EvalTool.TOOL,
   DebugTool.TOOL,
   lspTools.LSP_READ,
   lspTools.LSP_RENAME,
