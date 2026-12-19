@@ -52,7 +52,47 @@ if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
         from=compiler
     fi
 fi
-if [ ! -x "$d/bin/builder" ] || [ "$from" = compiler ] || diff -rq "$from" compiler > /dev/null 2>&1; then
-    "$quick" "$d/bin/builder" library/builder.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk $(ls "$from"/*.qk | grep -v '/main\.qk$')
+helpers="library/builder.qk library/seedstop.qk library/modelCatalogue.qk library/ste100.qk library/steWords.qk"
+saved=$d/builder.src
+builder=$d/bin/builder
+same_builder() {
+    [ -x "$builder" ] && [ "$from" != compiler ] &&
+        cmp -s "$quick" "$saved/quick" && cmp -s "$builder" "$saved/builder" &&
+        cmp -s build "$saved/recipe" && diff -rq "$from" "$saved/tools" >/dev/null 2>&1 || return 1
+    for source in $helpers; do
+        cmp -s "$source" "$saved/$source" || return 1
+    done
+}
+if ! same_builder; then
+    set_builder() {
+        set -- $helpers
+        for source in "$from"/*.qk; do
+            case "$source" in */main.qk) continue ;; esac
+            set -- "$@" "$source"
+        done
+        "$quick" "$builder.next" "$@"
+    }
+    set_builder
+    mv -f "$builder.next" "$builder"
+    rm -rf "$saved"
+    if [ "$from" != compiler ]; then
+        mkdir -p "$saved/library" "$saved/tools"
+        cp build "$saved/recipe"
+        cp "$quick" "$saved/quick"
+        cp "$builder" "$saved/builder"
+        cp "$from"/*.qk "$saved/tools/"
+        cp $helpers "$saved/library/"
+    fi
 fi
-"$d/bin/builder" "$@"
+if [ "${1:-}" = check ] && [ "${2:-}" = --watch ]; then
+    rm -rf "$lock"
+    rm -f "$ticket"
+    trap - EXIT
+    "$builder" "$@" || {
+        code=$?
+        [ "$code" = 75 ] || exit "$code"
+        exec "$d/climb/builder" "$@"
+    }
+else
+    "$builder" "$@"
+fi
