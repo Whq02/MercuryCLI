@@ -293,8 +293,18 @@ function serve(session: string, listener: int) uses files, shell, network, clock
       return
     }
     const conn = network.accept(listener, 1000) catch {
-      TimedOut => continue
-      _ => return
+      TimedOut => {
+        const owner = controlSocket.readDaemonState()
+        if (!shell.alive(entry.host.pid) || (owner != null && owner.pid != entry.host.pid)) {
+          closeAll(entry)
+          return
+        }
+        continue
+      }
+      _ => {
+        closeAll(entry)
+        return
+      }
     }
     answering(entry, conn)
   }
