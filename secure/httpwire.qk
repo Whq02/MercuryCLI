@@ -1,3 +1,5 @@
+type BodyMode = "text/event-stream" | "events-or-json" | "application/x-ndjson" | "application/connect+proto" | "application/vnd.amazon.eventstream"
+
 type Response = {
   status: string,
   error: string,
@@ -19,8 +21,7 @@ type Response = {
   chunked: int,
   media: string,
   wanted: string,
-  expected?: string,
-  mayReturnObject?: bool,
+  expected?: BodyMode,
   left: int,
   closing: bool,
   encodings: string[],
@@ -310,13 +311,17 @@ function feed(mut r: Response, data: int[]): int[] {
   return decoded(r, out)
 }
 
+function successful(code: int): bool {
+  return code >= 200 && code < 300
+}
+
 function bodyForm(mut r: Response, data: int[]): int[] {
-  if (r.code == 200 && r.mayReturnObject == true) {
+  if (successful(r.code) && r.expected == "events-or-json") {
     for (const byte of data) {
       if (byte == 9 || byte == 10 || byte == 13 || byte == 32) {
         continue
       }
-      r.mayReturnObject = false
+      r.expected = "text/event-stream"
       if (byte == 123) {
         r.media = "application/json"
         r.sse = false
@@ -366,11 +371,11 @@ function finish(mut r: Response): int[] {
 }
 
 function streaming(r: Response): bool {
-  return r.code == 200 && (r.media == "text/event-stream" || r.media == "application/x-ndjson" || r.media == "application/connect+proto" || r.media == "application/vnd.amazon.eventstream")
+  return successful(r.code) && (r.media == "text/event-stream" || r.media == "application/x-ndjson" || r.media == "application/connect+proto" || r.media == "application/vnd.amazon.eventstream")
 }
 
 function reusable(r: Response): bool {
-  return r.done && r.error == "" && !r.closing && r.minor == 1 && r.code >= 200 && r.code < 300 && (r.chunked == 1 || r.declared >= 0 || r.code == 204)
+  return r.done && r.error == "" && !r.closing && r.minor == 1 && successful(r.code) && (r.chunked == 1 || r.declared >= 0 || r.code == 204)
 }
 
 function step(mut r: Response, b: int) {
@@ -564,10 +569,15 @@ function headed(mut r: Response) {
     r.room = LIMIT
     r.left = r.declared
     r.status = r.heading
-    if (r.code == 200 && r.stage != END) {
-      r.media = r.expected ?? (r.media == "" ? r.wanted : r.media)
+    if (successful(r.code) && r.stage != END) {
+      const expected = r.expected
+      if (expected != null) {
+        r.media = expected == "events-or-json" ? "text/event-stream" : expected
+      } else if (r.media == "") {
+        r.media = r.wanted
+      }
     }
-    r.sse = r.code == 200 && r.media == "text/event-stream"
+    r.sse = successful(r.code) && r.media == "text/event-stream"
     r.done = r.stage == END
   }
 }

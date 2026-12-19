@@ -1,13 +1,15 @@
 type Event = { event: string, data: string, id: string }
 
-type Stream = { parts: string[], size: int, cr: bool, fresh: bool, data: string[], held: int, event: string, id: string, retry: int, failed: bool }
+type Source = "network" | "model"
+
+type Stream = { source: Source, parts: string[], size: int, cr: bool, fresh: bool, data: string[], held: int, event: string, id: string, retry: int, failed: bool }
 
 const LIMIT = 16_777_216
 
 const MAX = 0x7fffffffffffffff
 
-function start(): Stream {
-  return { parts: [], size: 0, cr: false, fresh: true, data: [], held: 0, event: "", id: "", retry: -1, failed: false }
+function start(source: Source = "network"): Stream {
+  return { source, parts: [], size: 0, cr: false, fresh: true, data: [], held: 0, event: "", id: "", retry: -1, failed: false }
 }
 
 function feed(mut s: Stream, chunk: int[]): Event[] | null {
@@ -37,14 +39,14 @@ function feed(mut s: Stream, chunk: int[]): Event[] | null {
   if (at < chunk.length) {
     s.parts.push(at == 0 ? text : text.slice(at))
     s.size += chunk.length - at
-    s.failed = s.held + s.size > LIMIT
+    s.failed = s.source == "network" && s.held + s.size > LIMIT
   }
   s.cr = chunk.length > 0 ? chunk[chunk.length - 1] == 13 : s.cr
   return s.failed ? null : out
 }
 
 function take(mut s: Stream, mut out: Event[], text: string, from: int, to: int, ascii: bool) {
-  s.failed = s.held + s.size + to - from > LIMIT
+  s.failed = s.source == "network" && s.held + s.size + to - from > LIMIT
   if (s.failed) {
     return
   }
@@ -82,7 +84,7 @@ function field(mut s: Stream, mut out: Event[], line: string, from: int, to: int
     case 0x164617461:
       const data = text(line, value, to, ascii)
       s.held += data.length + 1
-      s.failed = s.held > LIMIT
+      s.failed = s.source == "network" && s.held > LIMIT
       s.data.push(data)
     case 0x16576656e74:
       s.event = text(line, value, to, ascii)

@@ -425,7 +425,7 @@ function binding(t: route.Target): string {
   return account == null ? `${t.wire}/${t.family}/${t.model}` : `${t.wire}/${t.family}/${t.model}@${t.host}:${t.port}${t.path}#${account}`
 }
 
-function media(wire: string): string {
+function media(wire: string): httpwire.BodyMode {
   switch (wire) {
     case "ollamachat":
       return "application/x-ndjson"
@@ -436,7 +436,7 @@ function media(wire: string): string {
     case "cursor":
       return "application/connect+proto"
   }
-  return SSE
+  return "text/event-stream"
 }
 
 function accepts(wire: string, format: string): bool {
@@ -497,7 +497,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   if (landed) {
     s.head = true
     s.headers = p.headers
-    if (p.code >= 200 && p.code < 300) {
+    if (httpwire.successful(p.code)) {
       s.rejection = null
     }
     s.tally.headersAtMs = clock.now()
@@ -531,9 +531,6 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
         }
       }
       return stop(s, refused)
-    }
-    if (p.code != 200) {
-      return stop(s, { kind: "protocol", message: `the provider answered ${p.code} ${p.media == "" ? "with no content type" : p.media}, which this wire does not read`, retryMs: -1 })
     }
     if (!s.collectWhole) {
       quieten(s, s.quietMs > 0 ? s.quietMs : s.idleMs)
@@ -903,23 +900,24 @@ function closeHttp(mut s: Http) uses network {
 function pull(mut s: Stream, cap: int): Pull uses clock, network {
   const wire = s.target.wire
   const mayReturnObject = wire == "completions" || wire == "anthropic"
-  const p = pullHttp(s.http, cap, media(wire), mayReturnObject)
-  if (p.code == 200 && mayReturnObject && p.media == "application/json") {
+  const mode: httpwire.BodyMode = mayReturnObject ? "events-or-json" : media(wire)
+  const p = pullHttp(s.http, cap, mode)
+  if (httpwire.successful(p.code) && mayReturnObject && p.media == "application/json") {
     s.collectWhole = true
   }
   return p
 }
 
-function pullHttp(mut s: Http, cap: int, expected: string = "", mayReturnObject: bool = false): Pull uses clock, network {
+function pullHttp(mut s: Http, cap: int, expected?: httpwire.BodyMode): Pull uses clock, network {
   const tls = s.tls
   if (tls != null) {
     let c = tls
     if (s.deadline != 0) {
       c.deadline = s.deadline
     }
-    if (c.http.code == 0 && expected != "") {
+    if (c.http.expected == null && expected != null) {
       c.http.expected = expected
-      c.http.mayReturnObject = mayReturnObject
+      c.stream = events.start("model")
     }
     const body = secureio.within(c, cap)
     s.tls = c
@@ -931,9 +929,9 @@ function pullHttp(mut s: Http, cap: int, expected: string = "", mayReturnObject:
     if (s.deadline != 0) {
       c.deadline = s.deadline
     }
-    if (c.http.code == 0 && expected != "") {
+    if (c.http.expected == null && expected != null) {
       c.http.expected = expected
-      c.http.mayReturnObject = mayReturnObject
+      c.stream = events.start("model")
     }
     const body = loophttp.within(c, cap)
     s.loop = c
@@ -992,7 +990,7 @@ function probeReading(mut watch: Silence): LivenessReading | null uses clock, ne
   let active = pending
   const p = pullHttp(active.http, 1)
   const slots = plan.slot != null
-  const ok = p.code >= 200 && p.code < 300
+  const ok = httpwire.successful(p.code)
   if (p.body.length > 0 && slots && ok) {
     active.body.push(String.fromCharCode(...p.body))
   }

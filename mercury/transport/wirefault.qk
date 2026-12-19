@@ -6,7 +6,7 @@ const SHOWN = 200
 const DAY = 86400000
 
 function http(code: int, retryAfter: string, nowMs: int): dialog.Fault | null {
-  if (code >= 200 && code <= 299) {
+  if (httpwire.successful(code)) {
     return null
   }
   let kind = "protocol"
@@ -233,8 +233,37 @@ function clause(raw: json.Value): string {
   return unbraced(parts.join("; "))
 }
 
+function plainResponseDetail(text: string): string {
+  let units = 0
+  let at = 0
+  while (at < text.length && units < 300) {
+    const b = text.charCodeAt(at)
+    const size = b < 0xc0 ? 1 : b < 0xe0 ? 2 : b < 0xf0 ? 3 : 4
+    if (size == 4 && units == 299) {
+      return `${text.slice(0, at)}\u{fffd}\u{2026}`
+    }
+    at += size
+    units += size == 4 ? 2 : 1
+  }
+  return at < text.length ? `${text.slice(0, at)}\u{2026}` : text
+}
+
+function openaiErrorBody(body: string): json.Value {
+  try {
+    return json.parse(body)
+  } catch (e: json.BadJson) {
+    const text = body.trim()
+    if (text == "" || text.startsWith("<")) {
+      return null
+    }
+    let value: Map<string, json.Value> = new Map()
+    value.set("detail", plainResponseDetail(text))
+    return value
+  }
+}
+
 function openai(fault: dialog.Fault, body: string): dialog.Fault {
-  const o = wirecore.parse(body)
+  const o = openaiErrorBody(body)
   const stated = wirecore.at(o, "error")
   let err: json.Value = null
   if (stated != null && stated.kind == "map") {
