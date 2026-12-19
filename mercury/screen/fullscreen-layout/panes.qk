@@ -23,8 +23,8 @@ type Modal =
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
-function help(listed: commands.Command[]): Modal {
-  return { kind: "help", help: Help.open(listed) }
+function help(opened: Help.Opened): Modal {
+  return { kind: "help", help: Help.open(opened) }
 }
 
 function palette(p: picker.Picker): Modal {
