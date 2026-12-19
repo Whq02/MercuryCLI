@@ -37,5 +37,5 @@ function fireworksPin(id: string): compatRoadCatalogue.Pin | null {
 }
 
 function fireworksImages(id: string): bool {
-  return fireworksPins.fireworksDisplayPin(id)?.images ?? false
+  return fireworksPins.vision(id)
 }

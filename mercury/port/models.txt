@@ -18,7 +18,7 @@ src/models/facts/pins/bedrockPins.ts -> mercury/models/facts/pins/bedrockPins.qk
 src/models/facts/pins/cerebrasPins.ts -> mercury/models/facts/pins/cerebrasPins.qk
 src/models/facts/pins/coherePins.ts -> mercury/models/facts/pins/coherePins.qk
 src/models/facts/pins/deepseekPins.ts -> mercury/models/facts/pins/deepseekPins.qk
-src/models/facts/pins/fireworksPins.ts -> mercury/models/facts/pins/fireworksPins.qk
+src/models/facts/pins/fireworksPins.ts -> mercury/models/facts/pins/fireworksPins.qk (Kimi K3 and K2.5 image inputs: https://docs.fireworks.ai/guides/querying-vision-language-models, 2026-12-19)
 src/models/facts/pins/glmPins.ts -> mercury/models/facts/pins/glmPins.qk
 src/models/facts/pins/gptPins.ts -> mercury/models/facts/pins/gptPins.qk
 src/models/facts/pins/groqPins.ts -> mercury/models/facts/pins/groqPins.qk

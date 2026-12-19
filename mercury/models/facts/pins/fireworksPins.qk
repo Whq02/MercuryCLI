@@ -19,7 +19,7 @@ type FireworksDisplayPin = {
 }
 
 const FIREWORKS_DISPLAY_PINS: FireworksDisplayPin[] = [
-  { reasoning: "parsed", efforts: ["none", "low", "high", "max"], images: false, observedAt: "2026-12-11", source: "https://docs.fireworks.ai/api-reference/post-chatcompletions", effortAliases: { medium: "high", xhigh: "max" }, id: "accounts/fireworks/models/kimi-k3", displayName: "Kimi K3", contextWindow: 1_040_000, costInPerMtok: 3, cachedInPerMtok: 0.3, costOutPerMtok: 15 },
+  { reasoning: "parsed", efforts: ["none", "low", "high", "max"], images: true, observedAt: "2026-12-19", source: "https://docs.fireworks.ai/guides/querying-vision-language-models", effortAliases: { medium: "high", xhigh: "max" }, id: "accounts/fireworks/models/kimi-k3", displayName: "Kimi K3", contextWindow: 1_040_000, costInPerMtok: 3, cachedInPerMtok: 0.3, costOutPerMtok: 15 },
   { reasoning: "parsed", efforts: [], images: true, id: "accounts/fireworks/models/kimi-k3p1-pro", displayName: "Kimi K3.1 Pro", observedAt: "2026-12-09", source: "https://fireworks.ai/models/fireworks/kimi-k3p1-pro", contextWindow: 1_040_000, costInPerMtok: 2, cachedInPerMtok: 0.2, costOutPerMtok: 10 },
   { reasoning: "parsed", efforts: ["none", "low", "medium", "high", "xhigh", "max"], images: false, id: "accounts/fireworks/models/ember-1", displayName: "Ember-1", costInPerMtok: 3, cachedInPerMtok: 0.3, costOutPerMtok: 15 },
   { reasoning: "parsed", efforts: ["none", "low", "medium", "high", "xhigh", "max"], images: false, id: "accounts/fireworks/models/glm-5p3", displayName: "GLM 5.3", contextWindow: 1_000_000, costInPerMtok: 1.4, cachedInPerMtok: 0.26, costOutPerMtok: 4.4 },
@@ -68,6 +68,12 @@ function isFireworksTextModelId(model: string): bool {
   }
   const kind = parts[2].toLowerCase()
   return (kind == "models" || kind == "routers") && !routeLaw.names(id, FIREWORKS_OTHER_LINES)
+}
+
+const KIMI_VISION: { id: string, observedAt: string, source: string } = { id: "accounts/fireworks/models/kimi-k2p5", observedAt: "2026-12-19", source: "https://docs.fireworks.ai/guides/querying-vision-language-models" }
+
+function vision(id: string): bool {
+  return fireworksDisplayPin(id)?.images ?? (fireworksWireId(id).toLowerCase() == KIMI_VISION.id)
 }
 
 function fireworksDisplayPin(id: string): FireworksDisplayPin | null {
