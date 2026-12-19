@@ -715,8 +715,23 @@ function rentalVolumeOf(vendor: hostVendors.HostVendorId, api: hostVendors.HostV
   return hostVolumes.rentalVolume(runpodOnly.runpodOnly(api, "Fast-load weights disks"), row.recipe)
 }
 
+function elsewhereReason(vendor: hostVendors.HostVendorId, row: runpod.HostOffer, volume: hostVolumes.KeptVolume | null): string | null uses files, shell {
+  if (vendor != "vast" || volume != null) {
+    return null
+  }
+  const kept: hostVolumes.KeptVolume[] = vastVolumes.vastKeptVolumes() catch {
+    []
+  }
+  const elsewhere = kept.find(each => each.state == "kept" && each.model == row.recipe.model && each.include == (row.recipe.include ?? ""))
+  if (elsewhere == null) {
+    return null
+  }
+  return `your Vast.ai volume ${elsewhere.id} lives on machine ${elsewhere.machineId ?? 0}, not this one (${row.machineId != null ? `${row.machineId ?? 0}` : "machine unknown"}); it stays there and bills ${hostVolumes.vastVolumeBilling(elsewhere.price, elsewhere.size, elsewhere.storageCost)}`
+}
+
 function contextOf(vendor: hostVendors.HostVendorId, api: hostVendors.HostVendor, row: runpod.HostOffer): weightsSource.WeightsSourceDefaults uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
-  return { recipe: row.recipe, vendor, managed: managedOf(api), volume: rentalVolumeOf(vendor, api, row) }
+  const volume = rentalVolumeOf(vendor, api, row)
+  return { recipe: row.recipe, vendor, managed: managedOf(api), volume, volumeReason: elsewhereReason(vendor, row, volume) ?? undefined, remembered: weightsSource.rememberedRepo(sourceOf(row.recipe.id)) ?? undefined }
 }
 
 function sourceFor(context: weightsSource.WeightsSourceDefaults): weightsSource.WeightsSource uses files, shell {
@@ -741,7 +756,8 @@ function rentalDecor(vendor: hostVendors.HostVendorId, row: runpod.HostOffer, so
     const priced = hostCosts.hostPriceLines(row.recipe, row.price) ?? [`${row.recipe.diskGb} GB disk extra \u{b7} Runpod bills it per GB-month (runpod.io/pricing).`]
     return { willRun: privateWords + CONSENT, lines: [...priced, ...((row.recipe.nodes ?? 1) > 1 ? [] : [hostVendors.vendorStorage(vendor)])], confirmLabel: `Confirm ${price(row.price)}${kept != null ? ` + ${hostVolumes.volumePrice(kept.kind, kept.price)} disk (bills without a pod)` : " + storage"} \u{b7} create this ${hostCluster.hostResourceKind(row.recipe)}` }
   }
-  const lines = kept != null ? [`volume ${kept.id} \u{b7} ${hostVolumes.vastVolumeBilling(kept.price, kept.size, kept.storageCost)} \u{b7} bills without an instance`, hostVendors.vendorStorage(vendor)] : [hostVendors.vendorStorage(vendor)]
+  const reason = context.volumeReason
+  const lines = [...(kept != null ? [`volume ${kept.id} \u{b7} ${hostVolumes.vastVolumeBilling(kept.price, kept.size, kept.storageCost)} \u{b7} bills without an instance`] : []), ...(reason != null ? [reason] : []), hostVendors.vendorStorage(vendor)]
   return { willRun: `${privateWords}${notice} ${CONSENT}`, lines, confirmLabel: `Confirm ${price(row.price)}${kept != null ? ` + volume $${spendSpelling.fixed(kept.price, 2)}/month` : ""} \u{b7} create this instance` }
 }
 
@@ -915,8 +931,12 @@ function rentSteps(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, em
       }
     }
     const first = offer ?? modelOffers[0]
-    const confirmed = hostTune.confirmTunedRental(first, offers, budget, ask, emit, row => decorated(vendor, api, row), (row, value) => {
-      emit({ title: "Weights", words: `${weightsSource.weightsSourceWords(sourceFor(contextOf(vendor, api, row)), row.recipe, null)} \u{b7} not built yet \u{2014} waits for src/models/hosting/weightsSource.ts (choosing the weights: ${value})` })
+    const confirmed = hostTune.confirmTunedRental(first, offers, budget, ask, emit, row => decorated(vendor, api, row), (row, _value) => {
+      const context = contextOf(vendor, api, row)
+      const picked = weightsSource.chooseWeightsSource(context, sourceFor(context), ask, emit)
+      if (picked != null) {
+        keepSource(row.recipe.id, picked)
+      }
     })
     if (confirmed == null) {
       return { kind: "result", result: stoppedOf(freshRun(vendor)) }
@@ -1465,7 +1485,7 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
     []
   }
   const runpodVolume = connected.includes("runpod") ? keptVolumes.find(row => row.kind != "vast" && hostVolumes.matchesVolume(row, watchRecipe) && row.state != "gone") : null
-  const context: weightsSource.WeightsSourceDefaults = { recipe: watchRecipe, vendor: connected.find(id => id != "huggingface") ?? connected[0], managed: managedAll, volume: runpodVolume }
+  const context: weightsSource.WeightsSourceDefaults = { recipe: watchRecipe, vendor: connected.find(id => id != "huggingface") ?? connected[0], managed: managedAll, volume: runpodVolume, volumeReason: runpodVolume == null ? "no kept volume for this model on the watched providers \u{b7} /llmhost \u{2192} Bank \u{2192} m mirrors to one" : undefined }
   let watchSource = weightsSource.weightsSourceDefault(context)
   let ceiling = cataloguePrice
   while (true) {
@@ -1489,7 +1509,10 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
       return { kind: "models" }
     }
     if (confirmWatch == weightsSource.WEIGHTS_SOURCE_ROW) {
-      emit({ title: "Weights", words: `${weightsSource.weightsSourceWords(watchSource, watchRecipe, runpodVolume)} \u{b7} not built yet \u{2014} waits for src/models/hosting/weightsSource.ts (choosing the weights)` })
+      const picked = weightsSource.chooseWeightsSource({ ...context, remembered: weightsSource.rememberedRepo(watchSource) ?? undefined }, watchSource, ask, emit)
+      if (picked != null) {
+        watchSource = picked
+      }
       continue
     }
     if (confirmWatch == "ceiling") {
