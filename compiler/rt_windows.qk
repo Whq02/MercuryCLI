@@ -2457,3 +2457,16 @@ function watchClose(h: int, state: int): int {
   rt_heap.free(h, state)
   return 0
 }
+
+function startSync(h: int, data: int, entry: int): int {
+  const worker = matrixStart(h, data, entry, data)
+  return worker == 0 ? -1 : worker + EVENT
+}
+
+function notifySync(_data: int): int {
+  return 0
+}
+
+function finishSync(h: int, data: int, handle: int): int {
+  return matrixJoin(h, data, handle - EVENT)
+}
