@@ -2,7 +2,7 @@ function memoryChecks(): healthReport.CheckSpec[] {
   return [
     { id: "memory", label: "Memory front page", run: () => memoryFrontPage() },
     { id: "memory-verbs", label: "Memory verbs", run: () => memoryVerbsRow() },
-    healthReport.waitsFor("memory-embedder", "Semantic embedder", "sessions/mneme/embedder.ts"),
+    { id: "memory-embedder", label: "Semantic embedder", run: () => semanticEmbedder() },
     healthReport.waitsFor("context", "Context & resume", "engine/context/contextSample.ts"),
     { id: "preserved-thinking", label: "Preserved thinking", run: () => preservedThinking() },
   ]
@@ -66,4 +66,14 @@ function memoryVerbsRow(): healthReport.CheckResult uses files, shell, clock {
   }
   const status = mnemeMaintenance.mnemeStatus()
   return { status: "ok", evidence: `Retain/Recall/Reflect/Correct live \u{b7} buffer ${status.buffered} \u{b7} ${status.topicCount} topic page(s) \u{b7} ${status.entryCount} fact(s)` }
+}
+
+function semanticEmbedder(): healthReport.CheckResult uses files, shell {
+  const ready = embedModels.describeSemanticReadiness()
+  const pack = ready.state == "ok" ? `present: ${ready.model} (${ready.dimension} dimensions)` : `degraded: ${ready.words} (${ready.note})`
+  if (!mnemePaths.isMnemeEnabled()) {
+    return { status: "off", evidence: `memory is off (memory.enabled is false in settings); the embedder pack is ${pack}` }
+  }
+  const evidence = `${pack} \u{b7} Recall ranks by ${embedModels.memoryRecallModeWords()}`
+  return ready.state == "ok" ? { status: "ok", evidence } : { status: "info", evidence, link: "/memory" }
 }
