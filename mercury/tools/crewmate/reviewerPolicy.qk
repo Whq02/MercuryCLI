@@ -448,7 +448,8 @@ function call(t: tool.Tool, given: json.Value, use: tool.Use, receipt: string, w
     removeScratch(scratch)
     fail ran.failure
   }
-  const taskId = wirecore.text(ran.value.toolUseResult, "backgroundTaskId")
+  const made = ran.value
+  const taskId = made.kind == "result" ? wirecore.text(made.toolUseResult ?? null, "backgroundTaskId") : ""
   if (taskId == "") {
     removeScratch(scratch)
   } else {
