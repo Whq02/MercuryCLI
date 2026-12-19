@@ -269,7 +269,7 @@ function said(mut chain: Chain, at: int | null, blocks: json.Value[], mut out: M
     return
   }
   const first = entryCodec.object(blocks[0])
-  const only = blocks.length == 1 && first != null && rowGraph.str(first.get("type")) == "text"
+  const only = blocks.length == 1 && first != null && rowGraph.str(first.get("type")) == "text" && !first.has("modelText")
   let extra: Map<string, json.Value> = new Map()
   if (origin != null) {
     extra.set("origin", origin)
@@ -405,7 +405,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
           blocks = []
         }
         row = blocks.length == 0 ? part.row ?? "" : row
-        blocks.push(textBlock(part.text))
+        blocks.push(textBlock(part.text, part.modelText))
       }
     } else if (part.kind == "image") {
       row = blocks.length == 0 ? part.row ?? "" : row

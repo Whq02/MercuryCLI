@@ -70,7 +70,7 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
     const outputDir = extraction.outputDir
     let entries = pdf.pageImages(outputDir)
     entries.sort()
-    let parts: dialog.Part[] = []
+    let parts: toolExecution.Supplement[] = []
     for (const name of entries) {
       let pageBuffer = ""
       try {
@@ -88,7 +88,7 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
       }
       const words = readImage.recogniseImageCaption(pageBuffer)
       if (words != "") {
-        parts.push({ kind: "text", id: "", text: `${resolvedPath}: ${name}\n${words}`, meta: true })
+        parts.push({ kind: "caption", text: `${resolvedPath}: ${name}\n${words}` })
       }
       parts.push({ kind: "image", media: `image/${resized.mediaType}`, data: wirebase64.encode(httpwire.bytes(resized.buffer)) })
     }
