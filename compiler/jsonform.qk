@@ -95,7 +95,7 @@ function write(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   if (!expressions.fit(t, b, value, inferred, json)) {
     const wrong = b.error
     b.error = ""
-    to = form(t, b, ty, "give")
+    to = form(t, b, ty, item ? "give" : "render")
     if (to < 0) {
       const why = blamed(t, b, ty, "", 0)
       if (b.error == "" && why != "") {
@@ -262,16 +262,21 @@ function compared(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int, oth
 }
 
 function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string): int {
-  const key = way == "take" ? "json.read<" + ty + ">" : "json.write<" + ty + ">"
+  const key = way == "take" ? "json.read<" + ty + ">" : way == "render" ? "json.rendered<" + ty + ">" : "json.write<" + ty + ">"
   if (bindings.found(b, key) >= 0) {
     return bindings.found(b, key)
   }
   let m: Make = { base: t.files.length, way: way, holders: new Map(), names: new Map(), pending: [], lines: [] }
   const top = spot(m, ty)
-  m.lines.push("function r" + String(m.base) + (way == "take" ? "(text: string): " + top + " fails BadJson | Mismatch {\nreturn " + take(t, b, m, ty, "parse(text)") : "(x: " + top + "): string {\nreturn stringify(" + take(t, b, m, ty, "x") + ")") + "\n}")
+  if (way == "render") {
+    const body = renderValue(t, b, m, ty, "x")
+    m.lines.push("function r" + String(m.base) + "(x: " + top + "): string {\nlet out: string[] = []\n" + body + "\nreturn out.join(\"\")\n}")
+  } else {
+    m.lines.push("function r" + String(m.base) + (way == "take" ? "(text: string): " + top + " fails BadJson | Mismatch {\nreturn " + take(t, b, m, ty, "parse(text)") : "(x: " + top + "): string {\nreturn stringify(" + take(t, b, m, ty, "x") + ")") + "\n}")
+  }
   for (let i = 0; i < m.pending.length; i += 1) {
     const name = "t" + String(m.base) + "x" + String(i)
-    if (!(way == "take" ? body(t, b, m, m.pending[i], name) : out(t, b, m, m.pending[i], name))) {
+    if (!(way == "take" ? body(t, b, m, m.pending[i], name) : way == "render" ? render(t, b, m, m.pending[i], name) : out(t, b, m, m.pending[i], name))) {
       return -1
     }
   }
@@ -426,6 +431,107 @@ function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: st
   return true
 }
 
+function renderQuoted(text: string): string {
+  return escapedLiteral(text, "\\u00")
+}
+
+function renderValue(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, value: string): string {
+  if (raw(ty)) {
+    return "appendValue(" + value + ", out)"
+  }
+  if (ty == syntax.INT) {
+    return "out.push(String(" + value + "))"
+  }
+  if (ty == syntax.BOOL) {
+    return "out.push(" + value + " ? \"true\" : \"false\")"
+  }
+  if (bare(b, ty)) {
+    return "quote(" + value + ", out)"
+  }
+  return named(t, b, m, ty) + "(" + value + ", out)"
+}
+
+function render(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: string): bool {
+  const shape = syntax.form(ty)
+  let lines = ["function " + name + "(x: " + spot(m, ty) + ", mut out: string[]) {"]
+  if (shape == syntax.OPTIONAL) {
+    lines.push("if (x == null) {\nout.push(\"null\")\nreturn\n}")
+    lines.push(renderValue(t, b, m, syntax.base(ty), "x"))
+  } else if (shape == syntax.LIST || shape == syntax.MAP && syntax.key(ty) == syntax.STRING) {
+    const list = shape == syntax.LIST
+    lines.push(list ? "out.push(\"[\")" : "out.push(\"{\")")
+    lines.push("const start = out.length")
+    lines.push(list ? "for (const item of x) {" : "for (const [key, item] of x) {")
+    lines.push("if (out.length != start) {\nout.push(\",\")\n}")
+    if (!list) {
+      lines.push("quote(key, out)\nout.push(\":\")")
+    }
+    lines.push(renderValue(t, b, m, list ? syntax.element(ty) : syntax.value(ty), "item"))
+    lines.push(list ? "}\nout.push(\"]\")" : "}\nout.push(\"}\")")
+  } else if (ty == syntax.FLOAT) {
+    lines.push("out.push(x - x == 0 ? String(x) : \"null\")")
+  } else if (wholes(t, b, ty).length > 0) {
+    const arms = wholes(t, b, ty)
+    let seen: string[] = []
+    for (let i = 0; i < arms.length; i += 1) {
+      const test = told(b, arms[i])
+      if (seen.indexOf(test) >= 0) {
+        return false
+      }
+      seen.push(test)
+      const emit = renderValue(t, b, m, arms[i], "x")
+      lines.push(i == arms.length - 1 ? emit : "if (" + test + ") {\n" + emit + "\nreturn\n}")
+    }
+  } else {
+    const arms = cases(t, b, ty)
+    if (arms.length == 0) {
+      return false
+    }
+    const field = records.discriminant(t, arms[0])
+    for (const arm of arms) {
+      const last = arm == arms[arms.length - 1]
+      if (!last) {
+        lines.push("if (x." + field + " == " + literal(tagged.label(t, arm, field)) + ") {")
+      }
+      lines.push("out.push(\"{\")")
+      let always = false
+      let first = true
+      for (const each of t.nodes[arm].kids) {
+        const part = t.nodes[each]
+        const kid = part.kids[0]
+        const omitted = part.target == typekey.OMITTED
+        if (first && omitted) {
+          lines.push("const start = out.length")
+        }
+        if (omitted) {
+          lines.push("if (x." + part.text + " != null) {")
+        }
+        if (!always && !first) {
+          lines.push("if (out.length != start) {\nout.push(\",\")\n}")
+        }
+        const kind = t.nodes[kid].tag == tag.KIND_TYPE
+        const key = (always ? "," : "") + renderQuoted(part.text) + ":"
+        lines.push("out.push(" + literal(kind ? key + renderQuoted(t.nodes[kid].text) : key) + ")")
+        if (!kind) {
+          lines.push(renderValue(t, b, m, t.types[part.ty], "x." + part.text))
+        }
+        if (omitted) {
+          lines.push("}")
+        }
+        always = always || !omitted
+        first = false
+      }
+      lines.push("out.push(\"}\")")
+      if (!last) {
+        lines.push("return\n}")
+      }
+    }
+  }
+  lines.push("}")
+  m.lines.push(lines.join("\n"))
+  return true
+}
+
 function out(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: string): bool {
   const shape = syntax.form(ty)
   let inner = ""
@@ -547,10 +653,14 @@ function cases(t: schema.Tree, b: schema.Table, ty: string): int[] {
 }
 
 function literal(text: string): string {
+  return escapedLiteral(text, "\\x")
+}
+
+function escapedLiteral(text: string, control: string): string {
   let out = "\""
   for (let i = 0; i < text.length; i += 1) {
     const c = text.charCodeAt(i)
-    out = out + (c == 34 || c == 92 ? "\\" + text[i] : c < 32 ? "\\x" + HEX[c >> 4] + HEX[c & 15] : text[i])
+    out = out + (c == 34 || c == 92 ? "\\" + text[i] : c < 32 ? control + HEX[c >> 4] + HEX[c & 15] : text[i])
   }
   return out + "\""
 }
