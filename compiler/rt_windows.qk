@@ -2470,3 +2470,7 @@ function notifySync(_data: int): int {
 function finishSync(h: int, data: int, handle: int): int {
   return matrixJoin(h, data, handle - EVENT)
 }
+
+function cancelSync(handle: int): int {
+  return syscall(180, handle - EVENT, 0, 0, 0, 0, 0)
+}

@@ -696,7 +696,8 @@ function retry(n: int, a: int, b: int, c: int, d: int, e: int): int {
 }
 
 
-function reading(h: int, linux: int, path: int, size: int): int {
+function reading(h: int, linux: int, path: int, size: int, stop: int): int {
+  const nonblock = stop == 0 ? 0 : linux == 0 ? 4 : 0x800
   const cut = base(path)
   const block = guard(h)
   const folder = rt_heap.scratch(h, cut + 2)
@@ -704,15 +705,15 @@ function reading(h: int, linux: int, path: int, size: int): int {
   rt_bytes.copy(folder, path + layout.TEXT, cut)
   const there = cut < load(path + layout.LENGTH) ? seen(h, linux, folder, true) : MISSING
   if (there < 0 || !beside(h, linux, block, there, folder) || !settled(h, linux, there, load(block + NEAR) - 1)) {
-    return opening(h, linux, path)
+    return opening(h, linux, path, nonblock, stop)
   }
-  const fd = retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, load(block + NEAR) - 1, path + layout.TEXT + cut, linux == 0 ? MAC_READ : LINUX_READ, 0, 0)
+  const fd = retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, load(block + NEAR) - 1, path + layout.TEXT + cut, (linux == 0 ? MAC_READ : LINUX_READ) | nonblock, 0, 0)
   const found = fd < 0 ? fd : describe(h, linux, fd)
   if (found < 0) {
-    return fd < 0 ? opening(h, linux, path) : shut(fd, REFUSED)
+    return fd < 0 ? opening(h, linux, path, nonblock, stop) : shut(fd, REFUSED)
   }
   if (mark(linux, found) != FILE) {
-    return fd
+    return waitPipe(h, linux, fd, found, stop)
   }
   if (links(linux, found) != 1 && !unlinked(h, linux, found)) {
     return shut(fd, REFUSED)
@@ -744,9 +745,17 @@ function beside(h: int, linux: int, block: int, there: int, folder: int): bool {
   return true
 }
 
-function opening(h: int, linux: int, path: int): int {
-  const fd = rt_os.openRead(path + layout.TEXT)
-  return fd < 0 || away(h, linux, fd, path) ? fd : shut(fd, REFUSED)
+function waitPipe(h: int, linux: int, fd: int, found: int, stop: int): int {
+  if (stop == 0 || found < 0 || mark(linux, found) != 1) { return fd }
+  const wait = rt_heap.scratch(h, 64)
+  while (load(stop) == 0 && rt_os.arrived(h, wait, fd, 50) == 0) {}
+  return load(stop) == 0 ? fd : shut(fd, -4)
+}
+
+function opening(h: int, linux: int, path: int, nonblock: int, stop: int): int {
+  const fd = stop == 0 ? rt_os.openRead(path + layout.TEXT) : retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, linux == 0 ? -2 : -100, path + layout.TEXT, (linux == 0 ? 0x1000000 : 0x80000) | nonblock, 0, 0)
+  if (fd < 0 || !away(h, linux, fd, path)) { return fd < 0 ? fd : shut(fd, REFUSED) }
+  return stop == 0 ? fd : waitPipe(h, linux, fd, describe(h, linux, fd), stop)
 }
 
 function away(h: int, linux: int, fd: int, path: int): bool {

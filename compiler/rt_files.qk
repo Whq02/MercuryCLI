@@ -17,15 +17,19 @@ function fault(word: int, path: string): int fails NotFound | Denied {
 }
 
 function read(h: int, path: int): int {
+  return readUntil(h, path, 0)
+}
+
+function readUntil(h: int, path: int, stop: int): int {
   const size = rt_heap.scratch(h, 8)
   store(size, -1)
-  const fd = rt_fileops.plain(path) ? rt_ospath.reading(h, path, size) : -2
+  const fd = rt_fileops.plain(path) ? rt_ospath.readUntil(h, path, size, stop) : -2
   if (fd < 0) {
     return fd
   }
   const known = load(size)
   const room = known > 0 ? known : CHUNK
-  const text = fill(h, fd, rt_text.make(h, room), 0, known, room)
+  const text = fill(h, fd, rt_text.make(h, room), 0, known, room, stop)
   rt_os.close(fd)
   return text
 }
@@ -85,7 +89,7 @@ function unrecorded(h: int, fd: int): int {
     got = rt_os.read(fd, at + size, CHUNK - size)
     size += got > 0 ? got : 0
   }
-  return got < 0 ? rt_heap.freed(h, text, got) : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? rt_heap.freed(h, text, -13) : fill(h, fd, text, size, -1, CHUNK)
+  return got < 0 ? rt_heap.freed(h, text, got) : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? rt_heap.freed(h, text, -13) : fill(h, fd, text, size, -1, CHUNK, 0)
 }
 
 function held(h: int, path: int): int {
@@ -240,10 +244,10 @@ function shut(fd: int, result: int): int {
 }
 
 function take(h: int, fd: int): int {
-  return fill(h, fd, rt_text.make(h, CHUNK), 0, -1, CHUNK)
+  return fill(h, fd, rt_text.make(h, CHUNK), 0, -1, CHUNK, 0)
 }
 
-function fill(h: int, fd: int, start: int, had: int, known: int, space: int): int {
+function fill(h: int, fd: int, start: int, had: int, known: int, space: int, stop: int): int {
   let room = space
   let text = start
   let size = had
@@ -254,6 +258,13 @@ function fill(h: int, fd: int, start: int, had: int, known: int, space: int): in
       room *= 2
     }
     got = rt_os.read(fd, text + layout.TEXT + size, room - size)
+    if (stop != 0 && (got == -11 || got == -35)) {
+      const wait = rt_heap.scratch(h, 64)
+      while (load(stop) == 0 && rt_os.arrived(h, wait, fd, 50) == 0) {}
+      if (load(stop) != 0) { return rt_heap.freed(h, text, -4) }
+      got = 1
+      continue
+    }
     size += got > 0 ? got : 0
   }
   store(text + layout.LENGTH, size)
