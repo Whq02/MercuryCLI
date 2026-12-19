@@ -457,3 +457,4 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Read a complete model reply regardless of its media header · transport/driver.qk · 784d2b424, 7324bec78 (paired stand-in: HTTP 202, missing or incorrect content type, a wide event and a plain-text HTTP 400)
 - one hosted chat through 2,000 tool steps and folds · sessions/transcripts/liveHistory, engine/connector/daemon/daemonTranscript, engine/run/requestGauge · paired loopback d3bbc8e34: 2,000 replies on both sides; from step 500 to 2,000 the window changed by at most 3.8 MiB and the daemon by 0.6 MiB
 - Copy user skills into a new profile, switched off · Profiles → n · screen/boot-face/BootProfilesScreen, integrations/skills/inheritSkills, platform/config/configProjectConfig
+- Capture a process from the session notes and your messages · /skillify · integrations/skills/bundled/skillify, engine/message-shapes/operatorTurns, sessions/session-memory/extractionState
