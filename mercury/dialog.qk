@@ -38,6 +38,7 @@ type Part =
     id: string,
     text: string,
     failed: bool,
+    modelText?: string,
     images?: Picture[],
     references?: string[],
     hooks?: HookRow[],
@@ -229,8 +230,8 @@ function call(id: string, name: string, arguments: string): Part {
   return { kind: "call", id: id, name: name, text: arguments }
 }
 
-function result(id: string, value: string, failed: bool): Part {
-  return { kind: "result", id: id, text: value, failed: failed }
+function result(id: string, value: string, failed: bool, modelText?: string): Part {
+  return { kind: "result", id, text: value, failed, modelText }
 }
 
 function rowOf(part: Part): string | null {

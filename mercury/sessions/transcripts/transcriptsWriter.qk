@@ -927,6 +927,7 @@ function parts(given: dialog.Part[], mut out: string[]) {
       case "result":
         text("id", p.id, out)
         text("text", p.text, out)
+        if (p.modelText != null) text("modelText", p.modelText, out)
         out.push(p.failed ? ",\"failed\":true" : ",\"failed\":false")
         if (p.statesError == true) {
           out.push(",\"statesError\":true")

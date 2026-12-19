@@ -193,7 +193,7 @@ function replaced(part: dialog.Part, replacement: string): dialog.Part {
   }
   const blocks = part.blocks ?? []
   if (blocks.length == 0) {
-    return { ...part, text: replacement }
+    return { ...part, text: replacement, modelText: null }
   }
   let inserted = false
   let kept: dialog.Block[] = []
@@ -205,7 +205,7 @@ function replaced(part: dialog.Part, replacement: string): dialog.Part {
       kept.push({ kind: "text", text: replacement })
     }
   }
-  return { ...part, text: replacement, blocks: kept }
+  return { ...part, text: replacement, modelText: null, blocks: kept }
 }
 
 function applySizePersistence(part: dialog.Part, toolName: string, threshold: int, room: ResultRoomShare | null): dialog.Part uses files, shell, random, clock, screen {

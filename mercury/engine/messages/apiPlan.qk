@@ -186,8 +186,24 @@ function hookNotice(hook: dialog.HookRow, after: bool): dialog.Part[] {
   return notice == null || (hook.event == "tool.after") != after ? [] : [{ kind: "text", id: "", text: notice, meta: true, attachment: "hook" }]
 }
 
-function withHookNotices(turn: dialog.Turn): dialog.Turn {
-  if (turn.role != "user" || !turn.parts.some(part => part.kind == "result" && (part.hooks ?? []).some(hook => hook.notice != null))) {
+function forModel(part: dialog.Part): dialog.Part {
+  if (part.kind != "result" || part.modelText == null) return part
+  const text = part.modelText
+  const blocks = part.blocks
+  if (blocks == null || blocks.length == 0) return { ...part, text, modelText: null }
+  let projected: dialog.Block[] = []
+  for (const block of blocks) {
+    if (block.kind == "text" && block.text == part.text) {
+      projected.push({ kind: "text", text })
+    } else {
+      projected.push(block)
+    }
+  }
+  return { ...part, text, blocks: projected, modelText: null }
+}
+
+function modelTurn(turn: dialog.Turn): dialog.Turn {
+  if (turn.role != "user" || !turn.parts.some(part => part.kind == "result" && (part.modelText != null || (part.hooks ?? []).some(hook => hook.notice != null)))) {
     return turn
   }
   let parts: dialog.Part[] = []
@@ -196,7 +212,7 @@ function withHookNotices(turn: dialog.Turn): dialog.Turn {
     for (const hook of hooks) {
       parts = parts.concat(hookNotice(hook, false))
     }
-    parts.push(part)
+    parts.push(forModel(part))
     for (const hook of hooks) {
       parts = parts.concat(hookNotice(hook, true))
     }
@@ -237,7 +253,7 @@ function withoutVirtualParts(history: dialog.Turn[]): dialog.Turn[] {
 }
 
 function planned(history: dialog.Turn[]): dialog.Turn[] {
-  return reorderAttachmentsForAPI(apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(withoutVirtualParts(withoutBoundPrefixRows(history)).filter(turn => turn.apiError != true)))).map(withHookNotices))
+  return reorderAttachmentsForAPI(apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(withoutVirtualParts(withoutBoundPrefixRows(history)).filter(turn => turn.apiError != true)))).map(modelTurn))
 }
 
 function projectForAnthropic(history: dialog.Turn[]): dialog.Turn[] {
