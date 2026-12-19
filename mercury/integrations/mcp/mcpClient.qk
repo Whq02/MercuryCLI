@@ -262,14 +262,14 @@ function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: s
       const result = lazyStdio.coldResult(method, wirecore.parse(held))
       if (result != null && id != "") {
         let frame: Map<string, json.Value> = new Map()
-        frame.set("jsonrpc", text("2.0"))
+        frame.set("jsonrpc", jsonvalue.text("2.0"))
         frame.set("id", wirecore.at(asked, "id"))
         frame.set("result", result)
         return { kind: "frame", frame: { kind: "map", map: frame }, code: 0, oversized: 0, status: 0 }
       }
       const woke = wake(conn)
       if (woke != "") {
-        return { kind: "http", frame: text(woke), code: 0, oversized: 0, status: 0 }
+        return { kind: "http", frame: jsonvalue.text(woke), code: 0, oversized: 0, status: 0 }
       }
     }
     let fields: Map<string, json.Value> = new Map()
