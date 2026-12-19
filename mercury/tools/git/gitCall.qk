@@ -1,4 +1,4 @@
-type OpAnswer = { result: string, outcome: string }
+type OpAnswer = { result: resultText.Pair, outcome: string }
 
 function text(args: Map<string, json.Value>, key: string): string {
   const value = args.get(key)
@@ -42,9 +42,9 @@ function editDenial(file: string, root: string, given: json.Value, context: perm
   return judged.behavior == "deny" && (reason != null && reason.type == "rule" || filesystem.isLeaseDenial(judged)) ? judged : null
 }
 
-function validateInput(given: json.Value, use: tool.Use): string uses files, shell {
+function validateInput(given: json.Value, use: tool.Use): tool.Validation uses files, shell {
   if (!gitGraphContracts.gitGraphEnabled()) {
-    return prompts.GIT_GRAPH_DISABLED
+    return tool.validation(gitResultWords.GIT_GRAPH_DISABLED)
   }
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const cwd = text(args, "cwd")
@@ -52,10 +52,10 @@ function validateInput(given: json.Value, use: tool.Use): string uses files, she
     const folder = folderOf(args, use.seat)
     try {
       if (files.stat(folder).kind != "folder") {
-        return prompts.gitCwdNotFolder(cwd, folder)
+        return tool.validation(gitResult.gitCwdNotFolder(cwd, folder))
       }
     } catch (e: NotFound) {
-      return prompts.gitCwdMissing(cwd, folder, filesCwd.getCwd(use.seat))
+      return tool.validation(gitResult.gitCwdMissing(cwd, folder, filesCwd.getCwd(use.seat)))
     } catch (e: Denied) {
       return prompts.gitCwdDenied(e.path)
     }
@@ -85,18 +85,18 @@ function validateInput(given: json.Value, use: tool.Use): string uses files, she
   }
   for (const pair of named) {
     if (pair[1].trimStart().startsWith("-")) {
-      return prompts.gitDashed(pair[0])
+      return tool.validation(gitResult.gitDashed(pair[0]))
     }
   }
   const op = text(args, "op")
   if (op == "resolve" && args.get("resolutions") != null && (args.get("path") != null || args.get("take") != null || args.get("content") != null)) {
-    return prompts.GIT_RESOLVE_BOTH
+    return tool.validation(gitResultWords.GIT_RESOLVE_BOTH)
   }
   if (op == "plan" && wirecore.list(given, "groups").length == 0) {
-    return prompts.GIT_PLAN_GROUPS
+    return tool.validation(gitResultWords.GIT_PLAN_GROUPS)
   }
   if ((op == "apply" || op == "verify") && text(args, "planId") == "") {
-    return prompts.gitNeedsPlanId(op)
+    return tool.validation(gitResult.gitNeedsPlanId(op))
   }
   return ""
 }
@@ -161,11 +161,11 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   return { behavior: "ask", message: `Git ${what}${named ? ` in ${cwd}` : ""}` }
 }
 
-function failedOp(result: string): OpAnswer {
+function failedOp(result: resultText.Pair): OpAnswer {
   return { result, outcome: "failed" }
 }
 
-function quiet(result: string): OpAnswer {
+function quiet(result: resultText.Pair): OpAnswer {
   return { result, outcome: "no-change" }
 }
 
@@ -173,7 +173,7 @@ function statusOp(root: string): OpAnswer uses files, shell {
   const read = observe.gitStatus(root)
   const s = read.status
   if (s == null) {
-    return failedOp(read.unavailable?.note ?? "")
+    return failedOp(gitResult.unavailableText(read.unavailable))
   }
   let lines = [prompts.gitStatusHead(s.branch, s.head.slice(0, 8), s.upstream == null ? "" : ` (${s.upstream} +${s.ahead} -${s.behind})`, s.digest), s.clean ? "clean" : prompts.gitChangedFiles(s.files.length)]
   for (const f of s.files.slice(0, 40)) {
@@ -184,7 +184,7 @@ function statusOp(root: string): OpAnswer uses files, shell {
     lines.push(prompts.gitMoreStatus(s.files.length - 40))
   }
   lines.push(prompts.GIT_STATUS_RECORD)
-  return quiet(lines.join("\n"))
+  return quiet(resultText.data(lines.join("\n")))
 }
 
 function diffOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
@@ -207,31 +207,33 @@ function diffOp(args: Map<string, json.Value>, root: string): OpAnswer uses file
   const read = observe.gitDiff(root, opts)
   const d = read.diff
   if (d == null) {
-    return failedOp(read.unavailable?.note ?? "")
+    return failedOp(gitResult.unavailableText(read.unavailable))
   }
   let lines = [prompts.gitDiffHead(d.scope, d.ref ?? "", d.files.length, d.hunks.length, d.truncated)]
   for (const f of d.files.slice(0, 30)) {
     lines.push(`  ${f.path} +${f.additions} -${f.deletions}${f.binary ? " (binary)" : ""}`)
   }
-  lines.push(prompts.GIT_HUNKS_HEAD)
+  const header = lines.join("\n")
+  lines = []
   for (const h of d.hunks.slice(0, 20)) {
     lines.push(`  ${h.id} ${h.file} ${h.header} (+${h.additions} -${h.deletions})`)
   }
   if (d.hunks.length > 20) {
     lines.push(prompts.gitMoreHunks(d.hunks.length - 20))
   }
-  return quiet(lines.join("\n"))
+  const head = gitResult.join(resultText.data(header), "\n", gitResultWords.GIT_HUNKS_HEAD)
+  return quiet(lines.length == 0 ? head : gitResult.join(head, "\n", resultText.data(lines.join("\n"))))
 }
 
 function showOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
   const sha = text(args, "sha")
   if (sha == "") {
-    return failedOp(prompts.GIT_SHOW_NEEDS_SHA)
+    return failedOp(gitResultWords.GIT_SHOW_NEEDS_SHA)
   }
   const read = observe.gitCommitMeta(root, sha)
   const c = read.meta
   if (c == null) {
-    return failedOp(read.unavailable?.note ?? "")
+    return failedOp(gitResult.unavailableText(read.unavailable))
   }
   const parents = c.parents.map(p => p.slice(0, 8)).join(", ")
   let lines = [`${c.sha.slice(0, 12)} ${c.subject}`, `${c.author} <${c.authorEmail}> \u{b7} ${c.date} \u{b7} parents: ${parents == "" ? "(root)" : parents}`]
@@ -239,26 +241,26 @@ function showOp(args: Map<string, json.Value>, root: string): OpAnswer uses file
     lines.push(`  ${f.status} ${f.path}`)
   }
   lines.push(prompts.gitCommitRecord(c.sha))
-  return quiet(lines.join("\n"))
+  return quiet(resultText.data(lines.join("\n")))
 }
 
 function worktreeOp(root: string): OpAnswer uses files, shell {
   const read = observe.gitWorktrees(root)
   const listed = read.worktrees
   if (listed == null) {
-    return failedOp(read.unavailable?.note ?? "")
+    return failedOp(gitResult.unavailableText(read.unavailable))
   }
-  return quiet(listed.map(t => `  ${t.isMain ? "main" : "    "} ${t.path} @ ${t.head.slice(0, 8)}${t.branch != null ? ` (${t.branch})` : ""}`).join("\n"))
+  return quiet(resultText.data(listed.map(t => `  ${t.isMain ? "main" : "    "} ${t.path} @ ${t.head.slice(0, 8)}${t.branch != null ? ` (${t.branch})` : ""}`).join("\n")))
 }
 
 function conflictsOp(root: string, owner: string): OpAnswer uses files, shell, random {
   const read = observe.gitConflicts(root, owner)
   const all = read.conflicts
   if (all == null) {
-    return failedOp(read.unavailable?.note ?? "")
+    return failedOp(gitResult.unavailableText(read.unavailable))
   }
   if (all.length == 0) {
-    return quiet(prompts.GIT_NO_CONFLICTS)
+    return quiet(gitResultWords.GIT_NO_CONFLICTS)
   }
   let lines: string[] = []
   for (const c of all) {
@@ -271,36 +273,36 @@ function conflictsOp(root: string, owner: string): OpAnswer uses files, shell, r
       lines.push(`    \u{2026} ${regions.length - 50} more regions \u{2014} mercury://git/conflict/${c.id}`)
     }
   }
-  return quiet(lines.join("\n"))
+  return quiet(resultText.data(lines.join("\n")))
 }
 
 function mergebaseOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
   const a = text(args, "refA")
   const b = text(args, "refB")
   if (a == "" || b == "") {
-    return failedOp(prompts.GIT_MERGEBASE_NEEDS_REFS)
+    return failedOp(gitResultWords.GIT_MERGEBASE_NEEDS_REFS)
   }
   const read = observe.gitMergeBase(root, a, b)
   const base = read.base
   if (base == null) {
-    return failedOp(read.unavailable?.note ?? "")
+    return failedOp(gitResult.unavailableText(read.unavailable))
   }
-  return quiet(prompts.gitMergeBaseLine(a, b, base))
+  return quiet(resultText.data(prompts.gitMergeBaseLine(a, b, base)))
 }
 
 function fileAtRefOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
   const ref = text(args, "ref")
   const path = text(args, "path")
   if (ref == "" || path == "") {
-    return failedOp(prompts.GIT_FILE_AT_REF_NEEDS)
+    return failedOp(gitResultWords.GIT_FILE_AT_REF_NEEDS)
   }
   const read = observe.gitFileAtRef(root, ref, path)
   const f = read.file
   if (f == null) {
-    return failedOp(read.unavailable?.note ?? "")
+    return failedOp(gitResult.unavailableText(read.unavailable))
   }
   if (f.binary) {
-    return quiet(prompts.gitBinaryAtRef(f.path, f.ref, f.bytes))
+    return quiet(gitResult.gitBinaryAtRef(f.path, f.ref, f.bytes))
   }
   let body = f.text
   if (body.endsWith("\n")) {
@@ -312,39 +314,39 @@ function fileAtRefOp(args: Map<string, json.Value>, root: string): OpAnswer uses
   }
   const shown = lines.slice(0, 60)
   let out = [prompts.gitFileAtRefHead(f.path, f.ref, f.bytes, lines.length, f.truncated), ...shown]
-  out.push(lines.length > shown.length ? prompts.gitMoreAtRef(lines.length - shown.length, f.ref, f.path) : prompts.gitFullAtRef(f.ref, f.path))
-  return quiet(out.join("\n"))
+  const tail = lines.length > shown.length ? gitResult.gitMoreAtRef(lines.length - shown.length, f.ref, f.path) : gitResult.gitFullAtRef(f.ref, f.path)
+  return quiet(gitResult.join(resultText.data(out.join("\n")), "\n", tail))
 }
 
 function treeOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
   const ref = text(args, "ref")
   if (ref == "") {
-    return failedOp(prompts.GIT_TREE_NEEDS_REF)
+    return failedOp(gitResultWords.GIT_TREE_NEEDS_REF)
   }
   const sub = text(args, "path")
   const read = observe.gitTreeAtRef(root, ref, sub)
   const t = read.tree
   if (t == null) {
-    return failedOp(read.unavailable?.note ?? "")
+    return failedOp(gitResult.unavailableText(read.unavailable))
   }
   let lines = [prompts.gitTreeHead(`${ref}${t.path != "" ? `:${t.path}` : ""}`, t.entries.length, t.truncated)]
   for (const e of t.entries) {
     const size = e.size
     lines.push(`  ${e.type == "tree" ? "d" : e.type == "blob" ? "-" : e.type.slice(0, 1)} ${e.name}${size != null ? ` (${size}B)` : ""}`)
   }
-  return quiet(lines.join("\n"))
+  return quiet(resultText.data(lines.join("\n")))
 }
 
 function compareOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell {
   const a = text(args, "refA")
   const b = text(args, "refB")
   if (a == "" || b == "") {
-    return failedOp(prompts.GIT_COMPARE_NEEDS_REFS)
+    return failedOp(gitResultWords.GIT_COMPARE_NEEDS_REFS)
   }
   const read = observe.gitCompare(root, a, b)
   const c = read.compare
   if (c == null) {
-    return failedOp(read.unavailable?.note ?? "")
+    return failedOp(gitResult.unavailableText(read.unavailable))
   }
   let lines = [prompts.gitCompareHead(c.base, c.head, c.ahead, c.behind, c.mergeBase.slice(0, 12))]
   if (c.commitsAhead.length > 0) {
@@ -363,7 +365,7 @@ function compareOp(args: Map<string, json.Value>, root: string): OpAnswer uses f
   for (const f of c.files.slice(0, 30)) {
     lines.push(`  ${f.path} +${f.additions} -${f.deletions}`)
   }
-  return quiet(lines.join("\n"))
+  return quiet(resultText.data(lines.join("\n")))
 }
 
 function strings(v: json.Value): string[] {
@@ -419,7 +421,7 @@ function groupsOf(v: json.Value): gitGraphContracts.GitPlanGroup[] {
 function planOp(args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, shell, clock, random {
   const groups = groupsOf(args.get("groups") ?? null)
   if (groups.length == 0) {
-    return failedOp("plan needs groups")
+    return failedOp(gitResultWords.PLAN_EMPTY)
   }
   let touched: string[] | null = null
   if (fileHistory.fileHistoryEnabled()) {
@@ -431,7 +433,7 @@ function planOp(args: Map<string, json.Value>, root: string, owner: string): OpA
   const prepared = gitPlan.preparePlan(owner, root, groups, touched)
   const plan = prepared.plan
   if (plan == null) {
-    return failedOp(`plan refused: ${prepared.reason}`)
+    return failedOp(gitResult.join(gitResultWords.PLAN_REFUSAL, " ", prepared.reason))
   }
   const provenance = plan.provenance
   function mark(f: string): string {
@@ -451,65 +453,68 @@ function planOp(args: Map<string, json.Value>, root: string, owner: string): OpA
     const depends = g.dependsOn
     lines.push(`  ${i + 1}. ${original != null ? `[group ${original[i]}] ` : ""}${g.message.split("\n")[0]} — ${g.files.map(mark).join(", ")}${hunks != null ? ` (hunk subsets: ${hunks.keys().join(", ")})` : ""}${original != null ? `; depends on: ${depends != null && depends.length > 0 ? depends.map(d => String(d)).join(", ") : "(none)"}` : ""}`)
   }
-  lines.push(plan.exclusions.length > 0 ? `exclusions (stay uncommitted): ${plan.exclusions.map(mark).join(", ")}` : "no exclusions")
+  let notes = [resultText.data(lines.join("\n"))]
+  notes.push(plan.exclusions.length > 0 ? resultText.format(gitResultWords.PLAN_EXCLUDED, [["files", plan.exclusions.map(mark).join(", ")]]) : gitResultWords.PLAN_NO_EXCLUSIONS)
   if (external.length > 0) {
-    lines.push(`CAUTION: group(s) include work Mercury did not write this session — ${external.join(", ")}; confirm these external edits belong in the commit`)
+    notes.push(resultText.format(gitResultWords.PLAN_EXTERNAL, [["files", external.join(", ")]]))
   }
   if (plan.ambiguous.length > 0) {
-    lines.push(`ambiguous (staged+unstaged; staging state re-derived, content never lost): ${plan.ambiguous.join(", ")}`)
+    notes.push(resultText.format(gitResultWords.PLAN_AMBIGUOUS, [["files", plan.ambiguous.join(", ")]]))
   }
-  let identity: string | null = null
+  let identity: resultText.Pair | null = null
   try {
     identity = observe.commitIdentityLine(root)
   } catch (e: observe.GitFailed) {
   }
-  if (identity != null && identity != "") {
-    lines.push(identity)
+  if (identity != null) {
+    notes.push(identity)
   }
-  lines.push(`NOTHING committed — apply with op:"apply" planId:"${plan.id}" (stale-safe)`)
-  lines.push(`record: mercury://git/plan/${plan.id}`)
-  return { result: lines.join("\n"), outcome: "succeeded" }
+  notes.push(resultText.format(gitResultWords.PLAN_APPLY, [["id", plan.id]]))
+  notes.push(resultText.data(`record: mercury://git/plan/${plan.id}`))
+  return { result: resultText.join(notes, "\n"), outcome: "succeeded" }
 }
 
 function applyOp(args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, shell, clock, random {
   const planId = text(args, "planId")
   if (planId == "") {
-    return failedOp("apply needs planId (gp-…)")
+    return failedOp(gitResultWords.APPLY_EMPTY)
   }
   const seat = owner == "main" ? "" : owner
   const out = gitPlan.applyPlan(owner, planId, () => seat != "" && crew.halted(seat))
   if (out.state == "refused") {
-    let created = ""
+    let failure = gitResult.join(resultText.data(`apply refused [${out.code}]:`), " ", out.reason)
     if (out.commitsCreated.length > 0) {
-      created = `\ncommits already created (they stand): ${out.commitsCreated.map(c => `${c.sha.slice(0, 8)} ${c.message.split("\n")[0]}`).join(" · ")}`
+      const commits = out.commitsCreated.map(c => `${c.sha.slice(0, 8)} ${c.message.split("\n")[0]}`).join(" · ")
+      failure = gitResult.join(failure, "\n", gitResult.join(gitResultWords.ALREADY_CREATED, " ", resultText.data(commits)))
     }
-    return failedOp(`apply refused [${out.code}]: ${out.reason}${created}`)
+    return failedOp(failure)
   }
-  let lines = [`${planId} APPLIED — ${out.commits.length} commit(s):`, "Repository pre-commit and commit-msg hooks are not run for these commits."]
+  const heading = resultText.data(`${planId} APPLIED — ${out.commits.length} commit(s):`)
+  let lines: string[] = []
   for (const c of out.commits) {
     lines.push(`  ${c.sha.slice(0, 8)} ${c.message.split("\n")[0]} (${c.files.length} file(s)) — mercury://git/commit/${c.sha} · mercury://transaction/${c.transactionId}`)
   }
   lines = lines.concat(spawnArgs.gitFilterSkipMessages(root))
   lines.push(`record: mercury://git/plan/${planId}`)
-  return { result: lines.join("\n"), outcome: "succeeded" }
+  return { result: resultText.join([heading, gitResultWords.HOOKS, resultText.data(lines.join("\n"))], "\n"), outcome: "succeeded" }
 }
 
 function stageOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell, random {
   const chosen = strings(args.get("files") ?? null)
   if (chosen.length == 0) {
-    return failedOp("stage needs files")
+    return failedOp(gitResultWords.STAGE_EMPTY)
   }
   const out = gitPlan.stageSelection(root, chosen, hunkSelections(args.get("hunks") ?? null))
-  return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(`stage refused: ${out.reason}`)
+  return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(gitResult.join(resultText.format(gitResultWords.REFUSED, [["op", "stage"]]), " ", out.reason))
 }
 
 function restoreOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell, random {
   const chosen = strings(args.get("files") ?? null)
   if (chosen.length == 0) {
-    return failedOp("restore needs files")
+    return failedOp(gitResultWords.RESTORE_EMPTY)
   }
   const out = gitPlan.restoreStaged(root, chosen)
-  return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(`restore refused: ${out.reason}`)
+  return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(gitResult.join(resultText.format(gitResultWords.REFUSED, [["op", "restore"]]), " ", out.reason))
 }
 
 function whole(args: Map<string, json.Value>, key: string): int | null {
@@ -532,7 +537,7 @@ function findingsOf(v: json.Value): repoHost.ReviewFinding[] {
 }
 
 function unavailableOp(note: string, remedy: string): OpAnswer {
-  return failedOp(`${note}\nremedy: ${remedy}`)
+  return failedOp(resultText.data(`${note}\nremedy: ${remedy}`))
 }
 
 function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, clock, shell, screen, random {
@@ -541,34 +546,34 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
     case "reviewContext": {
       const out = repoHost.composeReviewContext(root, pr)
       if (out.state != "ok") {
-        return failedOp(prompts.gitReviewContextUnavailable(out.note, out.remedy))
+        return failedOp(gitResult.gitReviewContextUnavailable(out.note, out.remedy))
       }
       const c = out.context
       const more = c.files.length > 40 ? [`  \u{2026} +${c.files.length - 40} more`] : []
       const unavailable = c.unavailable.length > 0 ? [`unavailable: ${c.unavailable.join(" \u{b7} ")}`] : []
-      return quiet([`review context (${c.scope})${c.prTitle != null && c.prTitle != "" ? ` \u{2014} ${c.prTitle}` : ""}:`, ...c.files.slice(0, 40).map(f => `  ${f.path} +${f.additions} -${f.deletions}`), ...more, `impact: ${c.impactRef} \u{b7} diagnostics: ${c.diagnosticsNote}`, ...unavailable, prompts.GIT_REVIEW_RECORD_HINT].join("\n"))
+      return quiet(gitResult.join(resultText.data([`review context (${c.scope})${c.prTitle != null && c.prTitle != "" ? ` \u{2014} ${c.prTitle}` : ""}:`, ...c.files.slice(0, 40).map(f => `  ${f.path} +${f.additions} -${f.deletions}`), ...more, `impact: ${c.impactRef} \u{b7} diagnostics: ${c.diagnosticsNote}`, ...unavailable].join("\n")), "\n", gitResultWords.GIT_REVIEW_RECORD_HINT))
     }
     case "hostSearch": {
       if (!repoHost.repoHostEnabled()) {
-        return failedOp(prompts.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
+        return failedOp(gitResult.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
       }
       const kind = text(args, "searchKind")
       const query = text(args, "query")
       if (kind == "" || query == "") {
-        return failedOp(prompts.GIT_HOST_SEARCH_NEEDS)
+        return failedOp(gitResultWords.GIT_HOST_SEARCH_NEEDS)
       }
       const out = repoHost.searchHost(root, kind == "code" ? "code" : kind == "commits" ? "commits" : kind == "prs" ? "prs" : "issues", query, whole(args, "limit"))
       if (out.state != "ok") {
         return unavailableOp(out.note, out.remedy)
       }
       if (out.rows.length == 0) {
-        return quiet(`no ${kind} results for ${json.stringify(query)}`)
+        return quiet(resultText.data(`no ${kind} results for ${json.stringify(query)}`))
       }
-      return quiet([`${out.kind} search: ${out.rows.length} row(s) for ${json.stringify(query)}`, ...out.rows.map(r => `  ${r.title}${r.detail != null && r.detail != "" ? ` [${r.detail}]` : ""} \u{2014} ${r.repo}${r.url != null && r.url != "" ? ` \u{b7} ${r.url}` : ""}`)].join("\n"))
+      return quiet(resultText.data([`${out.kind} search: ${out.rows.length} row(s) for ${json.stringify(query)}`, ...out.rows.map(r => `  ${r.title}${r.detail != null && r.detail != "" ? ` [${r.detail}]` : ""} \u{2014} ${r.repo}${r.url != null && r.url != "" ? ` \u{b7} ${r.url}` : ""}`)].join("\n")))
     }
     case "prDiff": {
       if (!repoHost.repoHostEnabled()) {
-        return failedOp(prompts.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
+        return failedOp(gitResult.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
       }
       const file = text(args, "file")
       if (file != "") {
@@ -577,17 +582,17 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
           return unavailableOp(out.note, out.remedy)
         }
         const incomplete = out.incompleteNote
-        return quiet([`${out.file} (+${out.additions} -${out.deletions}) \u{2014} page ${out.page + 1}/${out.pages}`, ...(incomplete != null && incomplete != "" ? [`INCOMPLETE: ${incomplete}`] : []), ...out.lines, ...(out.page + 1 < out.pages ? [`\u{2026} next: page:${out.page + 1}`] : [])].join("\n"))
+        return quiet(resultText.data([`${out.file} (+${out.additions} -${out.deletions}) \u{2014} page ${out.page + 1}/${out.pages}`, ...(incomplete != null && incomplete != "" ? [`INCOMPLETE: ${incomplete}`] : []), ...out.lines, ...(out.page + 1 < out.pages ? [`\u{2026} next: page:${out.page + 1}`] : [])].join("\n")))
       }
       const out = repoHost.fetchPrDiffFiles(root, pr)
       if (out.state != "ok") {
         return unavailableOp(out.note, out.remedy)
       }
-      return quiet([prompts.gitPrDiffHead(out.totalFiles, out.files.length, out.bounded), ...out.files.map(f => `  ${f.path} +${f.additions} -${f.deletions} (${f.hunks} hunk(s))`)].join("\n"))
+      return quiet(resultText.join([gitResult.gitPrDiffHead(out.totalFiles, out.files.length, out.bounded), ...out.files.map(f => resultText.data(`  ${f.path} +${f.additions} -${f.deletions} (${f.hunks} hunk(s))`))], "\n"))
     }
     case "runs": {
       if (!repoHost.repoHostEnabled()) {
-        return failedOp(prompts.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
+        return failedOp(gitResult.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
       }
       const run = text(args, "run")
       if (run != "") {
@@ -597,32 +602,32 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
         }
         const r = out.run
         const url = r.url
-        return quiet([`run ${r.id} (${r.workflow}) \u{2014} ${r.status}${r.conclusion != "" ? ` / ${r.conclusion}` : ""} \u{b7} ${r.title}`, ...r.jobs.map(j => `  ${j.name}: ${j.status}${j.conclusion != "" ? ` / ${j.conclusion}` : ""}`), ...(url != null && url != "" ? [url] : [])].join("\n"))
+        return quiet(resultText.data([`run ${r.id} (${r.workflow}) \u{2014} ${r.status}${r.conclusion != "" ? ` / ${r.conclusion}` : ""} \u{b7} ${r.title}`, ...r.jobs.map(j => `  ${j.name}: ${j.status}${j.conclusion != "" ? ` / ${j.conclusion}` : ""}`), ...(url != null && url != "" ? [url] : [])].join("\n")))
       }
       const out = repoHost.fetchRuns(root, whole(args, "limit"))
       if (out.state != "ok") {
         return unavailableOp(out.note, out.remedy)
       }
-      return quiet(out.runs.length > 0 ? out.runs.map(r => `  ${r.id} [${r.status}${r.conclusion != "" ? `/${r.conclusion}` : ""}] ${r.workflow} \u{b7} ${r.branch} \u{b7} ${r.title}`).join("\n") : prompts.GIT_NO_RUNS)
+      return quiet(out.runs.length > 0 ? resultText.data(out.runs.map(r => `  ${r.id} [${r.status}${r.conclusion != "" ? `/${r.conclusion}` : ""}] ${r.workflow} \u{b7} ${r.branch} \u{b7} ${r.title}`).join("\n")) : gitResultWords.GIT_NO_RUNS)
     }
     case "runWatch": {
       if (!repoHost.repoHostEnabled()) {
-        return failedOp(prompts.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
+        return failedOp(gitResult.repoHostOff(flagRegistry.flagEnv("MERCURY_REPO_HOST")))
       }
       const run = text(args, "run")
       if (run == "") {
-        return failedOp(prompts.GIT_RUN_WATCH_NEEDS)
+        return failedOp(gitResultWords.GIT_RUN_WATCH_NEEDS)
       }
       const cancel = args.get("cancel")
       if (cancel != null && cancel.kind == "bool" && cancel.bool) {
         try {
           const record = runWatch.cancelRunWatch(owner, run)
           if (record == null) {
-            return quiet(prompts.gitNoLiveWatch(run))
+            return quiet(gitResult.gitNoLiveWatch(run))
           }
-          return { result: `watch on run ${run} \u{2014} stop requested (state: ${record.state})`, outcome: "succeeded" }
+          return { result: resultText.data(`watch on run ${run} \u{2014} stop requested (state: ${record.state})`), outcome: "succeeded" }
         } catch (e: execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError) {
-          return failedOp(`watch on run ${run} \u{2014} ${e.message}`)
+          return failedOp(resultText.data(`watch on run ${run} \u{2014} ${e.message}`))
         }
       }
       try {
@@ -631,15 +636,15 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
           return unavailableOp(out.note, out.remedy)
         }
         const v = out.view
-        return { result: [`watching run ${run}${v != null ? ` (${v.workflow}) \u{2014} ${v.status}${v.conclusion != "" ? ` / ${v.conclusion}` : ""}` : ""} [execution ${out.record.state}, gen ${out.record.generation}]`, prompts.GIT_RUN_WATCH_PLANE, `check: Git op:"runs" run:"${run}" \u{b7} cancel: op:"runWatch" run:"${run}" cancel:true`].join("\n"), outcome: "succeeded" }
+        return { result: resultText.join([resultText.data(`watching run ${run}${v != null ? ` (${v.workflow}) \u{2014} ${v.status}${v.conclusion != "" ? ` / ${v.conclusion}` : ""}` : ""} [execution ${out.record.state}, gen ${out.record.generation}]`), gitResultWords.GIT_RUN_WATCH_PLANE, resultText.data(`check: Git op:"runs" run:"${run}" \u{b7} cancel: op:"runWatch" run:"${run}" cancel:true`)], "\n"), outcome: "succeeded" }
       } catch (e: executionPlane.ExecutionRegistrationError) {
-        return failedOp(e.message)
+        return failedOp(resultText.data(e.message))
       }
     }
     default: {
       const ctx = repoHost.composeReviewContext(root, pr)
       if (ctx.state != "ok") {
-        return failedOp(prompts.gitReviewRecordUnavailable(ctx.note, ctx.remedy))
+        return failedOp(gitResult.gitReviewRecordUnavailable(ctx.note, ctx.remedy))
       }
       let input: repoHost.RecordReviewInput = { root, scope: ctx.context.scope, inspected: strings(args.get("inspected") ?? null), findings: findingsOf(args.get("findings") ?? null), allowedPaths: ctx.context.files.map(f => f.path) }
       const note = text(args, "reviewNote")
@@ -649,11 +654,11 @@ function hostOp(op: string, args: Map<string, json.Value>, root: string, owner: 
       try {
         const out = repoHost.recordReview(input)
         if (out.state == "refused") {
-          return failedOp(`review record refused: ${out.reason}`)
+          return failedOp(resultText.data(`review record refused: ${out.reason}`))
         }
-        return { result: `recorded review ${out.record.id} (${out.record.scope}) \u{2014} ${out.record.findings.length} finding(s) \u{b7} resource: mercury://repo/review/latest`, outcome: "succeeded" }
+        return { result: resultText.data(`recorded review ${out.record.id} (${out.record.scope}) \u{2014} ${out.record.findings.length} finding(s) \u{b7} resource: mercury://repo/review/latest`), outcome: "succeeded" }
       } catch (e: durablePublish.DurablePublishError) {
-        return failedOp(`review record refused: ${e.message}`)
+        return failedOp(resultText.data(`review record refused: ${e.message}`))
       }
     }
   }
@@ -689,7 +694,7 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
       return restoreOp(args, root)
     case "verify": {
       const planId = text(args, "planId")
-      return planId == "" ? failedOp("verify needs planId") : quiet(gitPlan.verifyPlan(owner, root, planId))
+      return planId == "" ? failedOp(gitResultWords.VERIFY_EMPTY) : quiet(gitPlan.verifyPlan(owner, root, planId))
     }
     case "resolve": {
       const resolutions = args.get("resolutions") ?? null
@@ -697,25 +702,25 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
         const prepared = conflictRegions.prepareResolution(owner, root, choicesOf(resolutions.list), json.stringify(resolutions))
         const plan = prepared.plan
         if (plan == null) {
-          return failedOp(`resolve refused: ${prepared.reason}`)
+          return failedOp(resultText.data(`resolve refused: ${prepared.reason}`))
         }
         for (const file of plan.files) {
           const refused = editDenial(file.path, root, { kind: "map", map: args }, permissionDoor.toolPermissionContext(), owner == "main" ? "" : owner)
           if (refused != null) {
-            return failedOp(refused.message)
+            return failedOp(resultText.data(refused.message))
           }
         }
         const out = conflictRegions.applyResolution(plan, owner != "main" && crew.halted(owner))
-        return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(`resolve refused: ${out.reason}`)
+        return out.ok ? { result: resultText.data(out.detail), outcome: "succeeded" } : failedOp(resultText.data(`resolve refused: ${out.reason}`))
       }
       const path = text(args, "path")
       const take = text(args, "take")
       const content = args.get("content") ?? null
       if (path == "" || (take == "" && content == null)) {
-        return failedOp("resolve needs resolutions, or path with take (ours|theirs|base|both) or content")
+        return failedOp(gitResultWords.RESOLVE)
       }
       const out = gitPlan.resolveConflict(owner, root, path, take, content != null && content.kind == "string" ? content.string : null)
-      return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(`resolve refused: ${out.reason}`)
+      return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(gitResult.join(resultText.format(gitResultWords.REFUSED, [["op", "resolve"]]), " ", out.reason))
     }
   }
   return hostOp(op, args, root, owner)
@@ -729,7 +734,7 @@ function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, cloc
   const op = text(args, "op")
   const startedAt = clock.now()
   const folder = folderOf(args, use.seat)
-  let answer: OpAnswer = { result: "", outcome: "failed" }
+  let answer: OpAnswer = { result: resultText.data(""), outcome: "failed" }
   if (needsRepository(op, args)) {
     const placed = repoFolder.resolveRepoFolder(folder)
     if (placed.state == "refused") {
@@ -737,7 +742,7 @@ function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, cloc
     } else {
       answer = runOp(op, args, placed.root, use.seat == "" ? "main" : use.seat)
       if (placed.via == "below") {
-        answer = { ...answer, result: `${answer.result}\n${prompts.gitRepositoryBelow(placed.root, folder)}` }
+        answer = { ...answer, result: gitResult.join(answer.result, "\n", gitResult.gitRepositoryBelow(placed.root, folder)) }
       }
     }
   } else {
@@ -745,9 +750,9 @@ function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, cloc
   }
   let out: Map<string, json.Value> = new Map()
   out.set("op", jsonvalue.text(op))
-  out.set("result", jsonvalue.text(answer.result))
+  out.set("result", jsonvalue.text(answer.result.today))
   out.set("outcome", jsonvalue.text(answer.outcome))
   const operation = op == "apply" ? "git.commit" : `git.${op}`
   const outcome: dialog.ToolEffectOutcome = answer.outcome == "failed" ? "failed" : answer.outcome == "succeeded" ? "succeeded" : answer.outcome == "indeterminate" ? "indeterminate" : "no-change"
-  return { kind: "result", id: use.id, text: answer.result, failed: outcome == "failed", toolUseResult: { kind: "map", map: out }, effect: { outcome, operation, changedPaths: [], evidence: answer.result.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() } }
+  return { kind: "result", id: use.id, text: answer.result.today, modelText: resultText.changed(answer.result.today, answer.result.text), failed: outcome == "failed", toolUseResult: { kind: "map", map: out }, effect: { outcome, operation, changedPaths: [], evidence: answer.result.today.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() } }
 }

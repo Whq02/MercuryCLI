@@ -25,13 +25,13 @@ function countWorktreeChanges(held: session.WorktreeSession): WorktreeChangeCoun
   return { uncommittedFiles, unmergedCommits: parseInt(commits.stdout.trim()) ?? 0 }
 }
 
-function validateInput(input: Input, held: session.WorktreeSession): string uses files, shell {
+function validateInput(input: Input, held: session.WorktreeSession): tool.Validation uses files, shell {
   if (input.action == "keep" || input.action == "merge" || input.discard_changes == true) {
     return ""
   }
   const counts = countWorktreeChanges(held)
   if (counts == null) {
-    return prompts.worktreeUnverified(held.worktreePath)
+    return tool.validation(gitResult.worktreeUnverified(held.worktreePath))
   }
   let parts: string[] = []
   if (counts.uncommittedFiles > 0) {
@@ -41,7 +41,8 @@ function validateInput(input: Input, held: session.WorktreeSession): string uses
     const branch = held.worktreeBranch
     parts.push(`${counts.unmergedCommits} unmerged ${prompts.plural(counts.unmergedCommits, "commit", "commits")} ${branch != null && branch != "" ? `on branch ${branch}` : "on the worktree branch"}`)
   }
-  return parts.length == 0 ? "" : prompts.worktreeHasWork(parts)
+  if (parts.length == 0) return ""
+  return tool.validation(gitResult.worktreeHasWork(parts))
 }
 
 function restoreOriginalDirectory(originalCwd: string) uses files, shell {
@@ -58,13 +59,13 @@ function endTmux(held: session.WorktreeSession) uses files, shell {
   }
 }
 
-function validated(given: json.Value, _use: tool.Use): string uses files, shell {
+function validated(given: json.Value, _use: tool.Use): tool.Validation uses files, shell {
   const input = json.parse<Input>(json.stringify(given)) catch {
     return prompts.FIELDS
   }
   const held = session.getCurrentWorktreeSession()
   if (held == null) {
-    return prompts.WORKTREE_NO_SESSION
+    return tool.validation(gitResultWords.WORKTREE_NO_SESSION)
   }
   return validateInput(input, held)
 }
@@ -75,14 +76,14 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   }
   const held = session.getCurrentWorktreeSession()
   if (held == null) {
-    fail tools.Refused { why: prompts.WORKTREE_NO_SESSION }
+    fail gitResult.refused(gitResultWords.WORKTREE_NO_SESSION)
   }
   let out: Map<string, json.Value> = { action: input.action, originalCwd: held.originalCwd, worktreePath: held.worktreePath }
   const branch = held.worktreeBranch
   if (branch != null) {
     out.set("worktreeBranch", branch)
   }
-  let message = ""
+  let message = resultText.data("")
   if (input.action == "merge") {
     const verdict = foldDoor.foldWithSettings({ worktreePath: held.worktreePath, name: held.worktreeName, target: held.originalBranch }, { recordRoot: held.originalCwd, seat: use.seat, reconciler: { target: use.target, allowed: use.allowed, callId: use.id }, leases: "session", agentId: use.seat == "" ? null : crew.agentOf(use.seat) }) catch (e) {
       foldDoor.seatWaits(use.seat, "")
@@ -99,9 +100,9 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
       }
       restoreOriginalDirectory(held.originalCwd)
     }
-    const stays = `The session stays in the worktree at ${held.worktreePath}.`
-    const kept = left == null ? "The worktree could not be read after the fold, so it is kept" : foldDoor.foldLeftWords(left, verdict.target)
-    const where = emptied ? `The worktree is removed and the session is back in ${held.originalCwd}.` : landed ? `${kept}. ${stays}` : stays
+    const stays = resultText.format(gitResultWords.STAYS, [["path", held.worktreePath]])
+    const kept = left == null ? gitResultWords.UNREADABLE : resultText.data(foldDoor.foldLeftWords(left, verdict.target))
+    const where = emptied ? resultText.format(gitResultWords.AFTER_FOLD, [["cwd", held.originalCwd]]) : landed ? gitResult.join(kept, ". ", stays) : stays
     const record = json.parse(json.stringify(verdict)) catch {
       fail tools.Refused { why: prompts.FIELDS }
     }
@@ -109,7 +110,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     if (landed && !emptied) {
       out.set("worktreeKept", true)
     }
-    message = `${foldDoor.foldVerdictLine(verdict)}\n${where}`
+    message = gitResult.join(resultText.data(foldDoor.foldVerdictLine(verdict)), "\n", where)
   } else if (input.action == "keep") {
     worktree.keepWorktree() catch (e: worktree.WorktreeError) {
       fail tools.Refused { why: e.message }
@@ -119,7 +120,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     if (tmux != null) {
       out.set("tmuxSessionName", tmux)
     }
-    message = prompts.worktreeKept(held.worktreePath, branch ?? "", held.originalCwd, tmux ?? "")
+    message = gitResult.worktreeKept(held.worktreePath, branch ?? "", held.originalCwd, tmux ?? "")
   } else {
     const counts = countWorktreeChanges(held) ?? { uncommittedFiles: 0, unmergedCommits: 0 }
     endTmux(held)
@@ -136,8 +137,8 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     }
     out.set("discardedFiles", counts.uncommittedFiles)
     out.set("discardedCommits", counts.unmergedCommits)
-    message = prompts.worktreeRemoved(held.worktreePath, branch ?? "", discarded, held.originalCwd)
+    message = gitResult.worktreeRemoved(held.worktreePath, branch ?? "", discarded, held.originalCwd)
   }
-  out.set("message", message)
-  return { ...tool.answer(use, message), toolUseResult: out }
+  out.set("message", message.today)
+  return { ...tool.answer(use, message.today), modelText: resultText.changed(message.today, message.text), toolUseResult: out }
 }

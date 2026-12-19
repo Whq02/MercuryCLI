@@ -187,7 +187,7 @@ function configValue(root: string, key: string): string uses files, shell fails 
   return run.stdout.trim()
 }
 
-function commitIdentityLine(root: string): string | null uses files, shell fails GitFailed {
+function commitIdentityLine(root: string): resultText.Pair | null uses files, shell fails GitFailed {
   const name = configValue(root, "user.name")
   const email = configValue(root, "user.email")
   if (name != "" && email != "") {
@@ -200,7 +200,7 @@ function commitIdentityLine(root: string): string | null uses files, shell fails
   if (email == "") {
     missing.push("user.email")
   }
-  return prompts.gitNoCommitIdentity(missing.join(" and "))
+  return gitResult.gitNoCommitIdentity(missing.join(" and "))
 }
 
 function gitStatus(root: string): StatusRead uses files, shell {
@@ -333,12 +333,12 @@ function gitDiff(root: string, opts: DiffOptions): DiffRead uses files, shell {
     args.push("--cached")
   } else if (opts.scope == "commit") {
     if (ref == "" || readsAsOption(ref)) {
-      return { diff: null, unavailable: { state: "unavailable", note: prompts.GIT_COMMIT_SCOPE_NEEDS_REF } }
+      return { diff: null, unavailable: gitResult.unavailable(gitResultWords.GIT_COMMIT_SCOPE_NEEDS_REF) }
     }
     args = ["show", "--no-color", "--unified=3", "--format=", ...endOfOptions(root, "walk"), ref]
   } else if (opts.scope == "range") {
     if (!ref.includes("..") || readsAsOption(ref)) {
-      return { diff: null, unavailable: { state: "unavailable", note: prompts.GIT_RANGE_SCOPE_NEEDS_REF } }
+      return { diff: null, unavailable: gitResult.unavailable(gitResultWords.GIT_RANGE_SCOPE_NEEDS_REF) }
     }
     args = [...args, ...endOfOptions(root, "walk"), ref]
   }
@@ -348,7 +348,7 @@ function gitDiff(root: string, opts: DiffOptions): DiffRead uses files, shell {
   }
   const raw = tryGit(root, args)
   if (raw == null) {
-    return { diff: null, unavailable: { state: "unavailable", note: prompts.gitCommandFailed(args[0], opts.ref ?? opts.scope) } }
+    return { diff: null, unavailable: gitResult.unavailable(gitResult.gitCommandFailed(args[0], opts.ref ?? opts.scope)) }
   }
   const parsed = parseUnifiedDiff(raw)
   let diff: gitGraphContracts.GitDiff = { scope: opts.scope, files: parsed.files, hunks: parsed.hunks, truncated: parsed.truncated }
@@ -365,7 +365,7 @@ function gitCommitMeta(root: string, sha: string): MetaRead uses files, shell {
   }
   const raw = readsAsOption(sha) ? null : tryGit(root, ["show", "-s", "--format=%H%x00%an%x00%ae%x00%aI%x00%P%x00%s%x00%b", ...endOfOptions(root, "walk"), sha])
   if (raw == null) {
-    return { meta: null, unavailable: { state: "unavailable", note: prompts.gitNoCommit(sha) } }
+    return { meta: null, unavailable: gitResult.unavailable(gitResult.gitNoCommit(sha)) }
   }
   const parts = raw.split("\u{0}")
   const field = (at: int) => at < parts.length ? parts[at] : ""
@@ -385,7 +385,7 @@ function gitMergeBase(root: string, a: string, b: string): MergeBaseRead uses fi
   }
   const raw = readsAsOption(a) || readsAsOption(b) ? null : tryGit(root, ["merge-base", ...endOfOptions(root, "walk"), a, b])
   if (raw == null) {
-    return { base: null, unavailable: { state: "unavailable", note: prompts.gitNoMergeBase(a, b) } }
+    return { base: null, unavailable: gitResult.unavailable(gitResult.gitNoMergeBase(a, b)) }
   }
   return { base: raw.trim(), unavailable: null }
 }
@@ -396,7 +396,7 @@ function gitWorktrees(root: string): WorktreesRead uses files, shell {
   }
   const raw = tryGit(root, ["worktree", "list", "--porcelain"])
   if (raw == null) {
-    return { worktrees: null, unavailable: { state: "unavailable", note: prompts.GIT_WORKTREE_LIST_FAILED } }
+    return { worktrees: null, unavailable: gitResult.unavailable(gitResultWords.GIT_WORKTREE_LIST_FAILED) }
   }
   return { worktrees: worktrees.parseWorktreeList(raw), unavailable: null }
 }
@@ -442,7 +442,7 @@ function gitConflicts(root: string, owner: string | null): ConflictsRead uses fi
     }
   }
   const stages = readStages(root, ids) catch (e: GitFailed) {
-    return { conflicts: null, unavailable: { state: "unavailable", note: prompts.gitStagesFailed(e.status) } }
+    return { conflicts: null, unavailable: gitResult.unavailable(gitResult.gitStagesFailed(e.status)) }
   }
   let conflicts: gitGraphContracts.GitConflict[] = []
   for (const file of unmerged) {
@@ -477,7 +477,7 @@ function gitFileAtRef(root: string, ref: string, filePath: string): FileAtRefRea
   const raw = readsAsOption(ref) ? null : tryGit(root, ["show", ...endOfOptions(root, "walk"), `${ref}:${filePath}`])
   if (raw == null) {
     const refOk = readsAsOption(ref) ? null : tryGit(root, ["rev-parse", "--verify", "--quiet", ...endOfOptions(root, "parse"), `${ref}^{commit}`])
-    return { file: null, unavailable: { state: "unavailable", note: refOk == null ? prompts.gitRefNotCommit(ref) : prompts.gitPathNotAtRef(filePath, ref) } }
+    return { file: null, unavailable: gitResult.unavailable(refOk == null ? gitResult.gitRefNotCommit(ref) : gitResult.gitPathNotAtRef(filePath, ref)) }
   }
   const truncated = raw.length > MAX_FILE_AT_REF_BYTES
   return { file: { ref, path: filePath, text: truncated ? raw.slice(0, MAX_FILE_AT_REF_BYTES) : raw, bytes: raw.bytes().length, truncated, binary: raw.includes("\u{0}") }, unavailable: null }
@@ -490,7 +490,7 @@ function gitTreeAtRef(root: string, ref: string, subPath: string): TreeRead uses
   const spec = subPath != "" ? `${ref}:${subPath}` : ref
   const raw = readsAsOption(ref) ? null : tryGit(root, ["-c", "core.quotepath=off", "ls-tree", "-l", ...endOfOptions(root, "walk"), spec])
   if (raw == null) {
-    return { tree: null, unavailable: { state: "unavailable", note: prompts.gitNotATree(spec) } }
+    return { tree: null, unavailable: gitResult.unavailable(gitResult.gitNotATree(spec)) }
   }
   const lines = raw.split("\n").filter(l => l.length > 0)
   let entries: GitTreeEntry[] = []
@@ -525,7 +525,7 @@ function gitCompare(root: string, base: string, head: string): CompareRead uses 
   }
   const counts = readsAsOption(base) || readsAsOption(head) ? null : tryGit(root, ["rev-list", "--left-right", "--count", ...endOfOptions(root, "walk"), `${base}...${head}`])
   if (counts == null) {
-    return { compare: null, unavailable: { state: "unavailable", note: prompts.gitCannotCompare(base, head) } }
+    return { compare: null, unavailable: gitResult.unavailable(gitResult.gitCannotCompare(base, head)) }
   }
   const numbers = counts.trim().split("\t").join(" ").split(" ").filter(n => n != "")
   const mergeBase = (tryGit(root, ["merge-base", ...endOfOptions(root, "walk"), base, head]) ?? "").trim()

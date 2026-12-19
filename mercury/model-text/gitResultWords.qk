@@ -1,0 +1,213 @@
+const GIT_GRAPH_DISABLED: resultText.Pair = { today: "the git work graph is disabled (MERCURY_GIT_GRAPH=0)", text: "Git work graph off (MERCURY_GIT_GRAPH=0)." }
+
+const gitCwdMissing: resultText.Pair = { today: "cwd does not exist: {cwd} (looked at {folder}; the session folder is {session})", text: "Missing cwd: {cwd}. Checked {folder}. Session folder: {session}." }
+
+const gitCwdNotFolder: resultText.Pair = { today: "cwd is not a folder: {cwd} ({folder})", text: "cwd is not a folder: {cwd} ({folder})." }
+
+const gitDashed: resultText.Pair = { today: "{field} may not begin with a dash", text: "Do not start {field} with a dash." }
+
+const GIT_RESOLVE_BOTH: resultText.Pair = { today: "resolve takes region choices or a whole-file path, not both", text: "For resolve, give region choices or a whole-file path, not both." }
+
+const GIT_PLAN_GROUPS: resultText.Pair = { today: "plan requires groups", text: "plan needs groups." }
+
+const gitNeedsPlanId: resultText.Pair = { today: "{op} requires planId", text: "{op} needs planId." }
+
+const GIT_SHOW_NEEDS_SHA: resultText.Pair = { today: "show needs sha", text: "show needs sha." }
+
+const GIT_NO_CONFLICTS: resultText.Pair = { today: "no unmerged conflicts", text: "No unmerged conflicts." }
+
+const GIT_MERGEBASE_NEEDS_REFS: resultText.Pair = { today: "mergebase needs refA + refB", text: "mergebase needs refA and refB." }
+
+const GIT_FILE_AT_REF_NEEDS: resultText.Pair = { today: "fileAtRef needs ref + path", text: "fileAtRef needs ref and path." }
+
+const GIT_TREE_NEEDS_REF: resultText.Pair = { today: "tree needs ref (and optionally path)", text: "tree needs ref. path is optional." }
+
+const GIT_COMPARE_NEEDS_REFS: resultText.Pair = { today: "compare needs refA (base) + refB (head)", text: "compare needs refA (base) and refB (head)." }
+
+const GIT_HUNKS_HEAD: resultText.Pair = { today: "hunks (stable ids for plan/stage):", text: "Hunks: stable IDs for plan/stage:" }
+
+const gitBinaryAtRef: resultText.Pair = { today: "{path} @ {ref} — BINARY blob, {bytes} byte(s); content not rendered (checkout locally to inspect)", text: "{path} @ {ref}: binary blob, {bytes} bytes. Content not shown. Check out locally to inspect." }
+
+const gitMoreAtRef: resultText.Pair = { today: "… +{count} more line(s) — full content: mercury://git/at/{ref}/{path}", text: "… +{count} lines. Full content: mercury://git/at/{ref}/{path}" }
+
+const gitFullAtRef: resultText.Pair = { today: "full content: mercury://git/at/{ref}/{path}", text: "Full content: mercury://git/at/{ref}/{path}" }
+
+const gitRepositoryBelow: resultText.Pair = { today: "repository: {root} — the one git repository directly below {folder}", text: "Repository: {root}. Only Git repository directly below {folder}." }
+
+const repoFolderNone: resultText.Pair = { today: "no git repository at {folder}, above it, or directly below it — pass cwd naming a repository folder", text: "No Git repository at {folder}, above it or directly below it. Give the repository folder in cwd." }
+
+const repoFolderMany: resultText.Pair = { today: "{folder} is not inside a git repository and holds {count} repositories directly below it: {named} — pass cwd naming one", text: "{folder} is outside a Git repository. Directly below it: {count} repositories: {named}. Select one with cwd." }
+
+const GIT_REVIEW_RECORD_HINT: resultText.Pair = { today: "record findings with op:\"reviewRecord\" (paths must stay inside this set) — resource: mercury://repo/review/context", text: "Use op:\"reviewRecord\" for findings. Keep paths in this set. Resource: mercury://repo/review/context" }
+
+const gitReviewContextUnavailable: resultText.Pair = { today: "review context unavailable: {note}\nremedy: {remedy}", text: "Review context unavailable: {note}\nRemedy: {remedy}" }
+
+const gitReviewRecordUnavailable: resultText.Pair = { today: "review record unavailable: {note}\nremedy: {remedy}", text: "Review record unavailable: {note}\nRemedy: {remedy}" }
+
+const GIT_HOST_SEARCH_NEEDS: resultText.Pair = { today: "hostSearch needs searchKind (code·commits·prs·issues) + query", text: "hostSearch needs searchKind (code·commits·prs·issues) and query." }
+
+const GIT_RUN_WATCH_NEEDS: resultText.Pair = { today: "runWatch needs run (the workflow-run id)", text: "runWatch needs run, the workflow run ID." }
+
+const GIT_NO_RUNS: resultText.Pair = { today: "no workflow runs on the host for this repository", text: "No workflow runs on the host for this repository." }
+
+const GIT_RUN_WATCH_PLANE: resultText.Pair = { today: "the watch lives on the execution plane (RUNS lane · /tasks) and settles from the observed conclusion;", text: "The execution plane holds the execution watch (RUNS lane · /tasks). It ends at the observed conclusion." }
+
+const gitNoLiveWatch: resultText.Pair = { today: "no live watch on run {run} in this conversation", text: "No active watch for run {run} in this conversation." }
+
+const GIT_COMMIT_SCOPE_NEEDS_REF: resultText.Pair = { today: "scope 'commit' needs ref (a sha)", text: "scope 'commit' needs ref (a sha)." }
+
+const GIT_RANGE_SCOPE_NEEDS_REF: resultText.Pair = { today: "scope 'range' needs ref 'A..B'", text: "scope 'range' needs ref 'A..B'." }
+
+const gitCommandFailed: resultText.Pair = { today: "git {command} failed for {what}", text: "git {command} failed for {what}." }
+
+const gitNoCommit: resultText.Pair = { today: "no commit '{sha}' here", text: "No commit '{sha}' here." }
+
+const gitNoMergeBase: resultText.Pair = { today: "no merge base between '{a}' and '{b}'", text: "No merge base for '{a}' and '{b}'." }
+
+const GIT_WORKTREE_LIST_FAILED: resultText.Pair = { today: "git worktree list failed", text: "git worktree list failed." }
+
+const gitStagesFailed: resultText.Pair = { today: "git cat-file failed reading conflict stages ({code})", text: "git cat-file failed on conflict stages ({code})." }
+
+const gitRefNotCommit: resultText.Pair = { today: "ref '{ref}' does not resolve to a commit here", text: "ref '{ref}' does not identify a commit here." }
+
+const gitPathNotAtRef: resultText.Pair = { today: "'{path}' does not exist at {ref} (check the path as of that ref)", text: "No '{path}' at {ref}. Verify the path at that ref." }
+
+const gitNotATree: resultText.Pair = { today: "'{spec}' does not resolve to a tree (bad ref, or the path is a file/absent at that ref)", text: "'{spec}' is not a tree. Possible causes: invalid ref or path missing or a file at that ref." }
+
+const gitCannotCompare: resultText.Pair = { today: "cannot compare '{base}...{head}' — check both refs resolve here", text: "Cannot compare '{base}...{head}'. Check both refs here." }
+
+const gitNoCommitIdentity: resultText.Pair = { today: "no commit identity here ({missing} unset): apply would commit as git's guessed identity — the operator sets one with git config if the author matters; do not invent one", text: "No commit identity ({missing} unset). Git selects an identity on apply. If necessary, the operator sets the author with git config. Do not make one up." }
+
+const worktreeAlreadyEntered: resultText.Pair = { today: "This session is already working in a worktree it created ({path}). Leave it with the exit tool first.", text: "This session already uses a worktree it created ({path}). First leave with ExitWorktree." }
+
+const WORKTREE_NO_SESSION: resultText.Pair = { today: "No active worktree session — this call is a no-op. ExitWorktree only ends a session created by the EnterWorktree tool in the CURRENT session; it will not touch manually-created worktrees or worktrees from a previous session. No filesystem changes were made.", text: "No active worktree session. No file system changes. ExitWorktree applies only to worktrees that EnterWorktree created in this session. It ignores manual worktrees and those from earlier sessions." }
+
+const worktreeUnverified: resultText.Pair = { today: "Could not verify the state of the worktree at {path} — refusing to remove it without explicit confirmation. Either re-invoke with discard_changes: true after confirming with the user, or use action: \"keep\" to preserve it.", text: "Cannot verify worktree {path}. Removal needs explicit confirmation. Confirm with the user before you repeat with discard_changes: true. Or use action: \"keep\" to keep it." }
+
+const ENTERED: resultText.Pair = { today: "Created worktree {location}.", text: "Created worktree {location}." }
+
+const PREPARE: resultText.Pair = { today: "{error}; the worktree is used anyway.", text: "{error}. The session still uses the worktree." }
+
+const WORKING: resultText.Pair = { today: "The session is now working in the worktree. Leave it mid-session with the exit tool, or you will be prompted on session exit.", text: "The session now uses the worktree. Use ExitWorktree during the session or answer the prompt at session exit." }
+
+const KEPT: resultText.Pair = { today: "Exited the worktree. Your work is preserved at {location}. The session is back in {cwd}.", text: "Left the worktree. Work kept at {location}. Session back in {cwd}." }
+
+const TMUX: resultText.Pair = { today: "The tmux session \"{tmux}\" is still running — reattach with: tmux attach -t {tmux}", text: "tmux session \"{tmux}\" still active. Reconnect with `tmux attach -t {tmux}`" }
+
+const REMOVED: resultText.Pair = { today: "Exited and removed the worktree at {location}. The session is back in {cwd}.", text: "Left and removed the worktree at {location}. Session back in {cwd}." }
+
+const DISCARDED: resultText.Pair = { today: "Exited and removed the worktree at {location}, discarding {lost}. The session is back in {cwd}.", text: "Left and removed the worktree at {location}. Discarded: {lost}. Session back in {cwd}." }
+
+const HAS_WORK: resultText.Pair = { today: "The worktree has {parts}. Removing it will discard this work permanently. Confirm with the user first, then re-invoke with discard_changes: true — or use action: \"keep\" to preserve the worktree.", text: "Worktree: {parts}. Removal permanently discards this work. Confirm with the user before you repeat with discard_changes: true.\n\nOr use action: \"keep\" to keep the worktree." }
+
+const STAYS: resultText.Pair = { today: "The session stays in the worktree at {path}.", text: "Session stays in worktree {path}." }
+
+const AFTER_FOLD: resultText.Pair = { today: "The worktree is removed and the session is back in {cwd}.", text: "Worktree removed. Session back in {cwd}." }
+
+const UNREADABLE: resultText.Pair = { today: "The worktree could not be read after the fold, so it is kept", text: "Cannot read the worktree after the fold. Worktree kept" }
+
+const NAME_LENGTH: resultText.Pair = { today: "Worktree name exceeds the {max}-character limit ({length})", text: "Worktree name exceeds {max} characters: {length}." }
+
+const NAME_DOT: resultText.Pair = { today: "Worktree name \"{slug}\" contains a \".\" or \"..\" segment", text: "Worktree name \"{slug}\" contains a \".\" or \"..\" segment." }
+
+const NAME_INVALID: resultText.Pair = { today: "Worktree name \"{slug}\" is invalid: each slash-separated segment must be non-empty and may contain only letters, digits, dots, underscores and dashes", text: "Invalid worktree name \"{slug}\". Each slash-separated segment must be non-empty. Use only letters, digits, dots, underscores and dashes." }
+
+const HOST_OFF: resultText.Pair = { today: "repository-host reads are disabled (MERCURY_REPO_HOST={value})", text: "Repository host reads off (MERCURY_REPO_HOST={value})." }
+
+const PR_DETAIL: resultText.Pair = { today: "page one with file:\"<path>\"", text: "Use file:\"<path>\" for the first page." }
+
+const PR_BOUNDED: resultText.Pair = { today: "BOUNDED parse (200 hunks / 120 lines-per-hunk) — per-file pages may be incomplete and say so", text: "Parse limit: 200 hunks, 120 lines per hunk. Each file page indicates if incomplete." }
+
+const PLAN_EMPTY: resultText.Pair = { today: "plan needs groups", text: "Give groups for plan." }
+
+const PLAN_REFUSAL: resultText.Pair = { today: "plan refused:", text: "Plan refused:" }
+
+const PLAN_EXCLUDED: resultText.Pair = { today: "exclusions (stay uncommitted): {files}", text: "Excluded from commit: {files}" }
+
+const PLAN_NO_EXCLUSIONS: resultText.Pair = { today: "no exclusions", text: "No exclusions." }
+
+const PLAN_EXTERNAL: resultText.Pair = { today: "CAUTION: group(s) include work Mercury did not write this session — {files}; confirm these external edits belong in the commit", text: "CAUTION: Confirm that the commit must include external changes in these groups: {files}. Mercury did not write them this session." }
+
+const PLAN_AMBIGUOUS: resultText.Pair = { today: "ambiguous (staged+unstaged; staging state re-derived, content never lost): {files}", text: "Ambiguous: staged and unstaged changes. Mercury computes the staging state again without loss of content: {files}" }
+
+const PLAN_APPLY: resultText.Pair = { today: "NOTHING committed — apply with op:\"apply\" planId:\"{id}\" (stale-safe)", text: "No commit. Use op:\"apply\" planId:\"{id}\". Stale plans fail." }
+
+const APPLY_EMPTY: resultText.Pair = { today: "apply needs planId (gp-…)", text: "Give planId (gp-…) for apply." }
+
+const ALREADY_CREATED: resultText.Pair = { today: "commits already created (they stand):", text: "Earlier commits stay:" }
+
+const HOOKS: resultText.Pair = { today: "Repository pre-commit and commit-msg hooks are not run for these commits.", text: "These commits do not run repository pre-commit or commit-msg hooks." }
+
+const STAGE_EMPTY: resultText.Pair = { today: "stage needs files", text: "stage needs files." }
+
+const RESTORE_EMPTY: resultText.Pair = { today: "restore needs files", text: "restore needs files." }
+
+const VERIFY_EMPTY: resultText.Pair = { today: "verify needs planId", text: "verify needs planId." }
+
+const REFUSED: resultText.Pair = { today: "{op} refused:", text: "{op} refused:" }
+
+const NO_PLAN: resultText.Pair = { today: "no plan '{id}' in this conversation", text: "No plan '{id}' in this conversation." }
+
+const APPLIED: resultText.Pair = { today: "{id} already applied — commits exist", text: "{id} already applied. Commits exist." }
+
+const STILL: resultText.Pair = { today: "{id} [{state}] — the tree still matches the plan digest ({digest}); applicable", text: "{id} [{state}]: the tree matches the plan digest ({digest}). Plan can apply." }
+
+const DRIFT: resultText.Pair = { today: "{id} [{state}] — the tree DRIFTED ({old} → {current}); application would refuse; re-prepare", text: "{id} [{state}]: tree changed ({old} → {current}). Cannot apply. Make a new plan." }
+
+const VERIFIED: resultText.Pair = { today: "{id} applied — commits: {commits}; tree digest now {digest} (clean: {clean})", text: "{id} applied. Commits: {commits}. Current tree digest: {digest} (clean: {clean})" }
+
+const RECORDED: resultText.Pair = { today: "; applicability/tree evidence only; checks recorded, not run", text: ". Only tree and plan applicability evidence. Checks recorded, not run" }
+
+const NO_GROUP: resultText.Pair = { today: "a plan needs at least one group", text: "A plan needs one or more groups." }
+
+const NO_MESSAGE: resultText.Pair = { today: "every group needs a commit message", text: "Each group needs a commit message." }
+
+const NO_FILES: resultText.Pair = { today: "group '{group}' has no files", text: "Group '{group}' has no files." }
+
+const FOLDER: resultText.Pair = { today: "'{file}' is a folder — status lists the changed files under it one by one ({files}); a plan names files", text: "'{file}' is a folder. status lists each changed file in it ({files}). A plan names files." }
+
+const UNCHANGED: resultText.Pair = { today: "'{file}' has no changes — a plan names only really-changed files", text: "'{file}' has no changes. A plan names only changed files." }
+
+const HUNK_FILE: resultText.Pair = { today: "hunks name '{file}' which is not in the group's files", text: "The hunks field names '{file}', outside this group." }
+
+const HUNK_EMPTY: resultText.Pair = { today: "'{file}' has an empty hunk selection", text: "Empty hunk selection for '{file}'." }
+
+const WHOLE: resultText.Pair = { today: "'{file}' appears in more than one group — that is allowed only when EVERY appearance selects explicit hunk ids (op:\"diff\" lists them); group '{group}' selects the whole file", text: "Multiple groups include '{file}'. Each must select explicit hunk IDs from op:\"diff\". Group '{group}' selects the whole file." }
+
+const DUPLICATE: resultText.Pair = { today: "'{file}': hunk id(s) {ids} are selected by more than one group — one hunk belongs to exactly one commit", text: "'{file}': multiple groups select hunk IDs {ids}. Use one commit per hunk." }
+
+const GONE: resultText.Pair = { today: "'{file}': hunk id(s) {ids} do not reproduce against the current diff — re-run op:\"diff\" and re-plan", text: "'{file}': no hunk IDs {ids} in the current diff. Repeat op:\"diff\". Make a new plan." }
+
+const SEQUENCE: resultText.Pair = { today: "the commit sequence does not apply cleanly: {error} — nothing was staged or committed", text: "Cannot apply the commit sequence: {error}. Nothing staged. No commit." }
+
+const BAD_GROUP: resultText.Pair = { today: "group {i} dependsOn {ref} is not a whole non-negative group reference", text: "Group {i}: dependsOn {ref} must be an integer of zero or more." }
+
+const UNKNOWN_GROUP: resultText.Pair = { today: "group {i} dependsOn unknown group {ref}", text: "Group {i}: dependsOn names unknown group {ref}." }
+
+const SELF: resultText.Pair = { today: "group {i} depends on itself", text: "Group {i} depends on itself." }
+
+const CYCLE: resultText.Pair = { today: "dependency cycle: groups {groups}", text: "Dependency cycle: groups {groups}" }
+
+const NOT_REPO: resultText.Pair = { today: "not a git repository", text: "Not a Git repository." }
+
+const STALE: resultText.Pair = { today: "stale plan — the tree changed since prepare (digest {old} → {current}); re-prepare", text: "Stale plan. Tree changed since preparation (digest {old} → {current}). Make a new plan." }
+
+const CANCELED: resultText.Pair = { today: "cancelled before applying — nothing committed{suffix}", text: "Canceled before apply. No commit.{suffix}" }
+
+const CANCELED_LATER: resultText.Pair = { today: "cancelled after {count} commit(s) — created commits stand, remaining changes untouched{suffix}", text: "Canceled after {count} commits. Created commits stay. No change to the rest.{suffix}" }
+
+const FAILED: resultText.Pair = { today: "group {index}/{total} FAILED ({error}) — {count} earlier commit(s) stand; working content untouched{suffix}", text: "Group {index}/{total} failed ({error}). Earlier commits kept: {count}. No change to working content.{suffix}" }
+
+const UNPLANNED: resultText.Pair = { today: "commit {sha} contains unplanned content ([{actual}] ≠ [{wanted}]) — application STOPPED; created commits stand (history is never rewritten){suffix}", text: "Commit {sha} has unplanned content ([{actual}] ≠ [{wanted}]). Apply stopped. Created commits stay. No history changes.{suffix}" }
+
+const NO_PATCH: resultText.Pair = { today: "'{file}' has no unstaged patch to select hunks from", text: "No unstaged patch for hunk selection in '{file}'." }
+
+const UNKNOWN_HUNK: resultText.Pair = { today: "hunk id(s) not found for '{file}' — re-inspect hunks (they are content-derived)", text: "Missing hunk IDs for '{file}'. Inspect the hunks again. IDs depend on content." }
+
+const UNMERGED: resultText.Pair = { today: "'{path}' is not an unmerged conflict here", text: "No unmerged conflict at '{path}' here." }
+
+const NO_SIDE: resultText.Pair = { today: "'{path}' has no {side} version in this conflict — nothing written", text: "No {side} version of '{path}' in this conflict. Nothing written." }
+
+const UNSTAGE: resultText.Pair = { today: "unstaged (working copy untouched): {files}", text: "Unstaged without changes to the working copy: {files}" }
+
+const RESOLVE: resultText.Pair = { today: "resolve needs resolutions, or path with take (ours|theirs|base|both) or content", text: "Give resolutions or path with take (ours|theirs|base|both) or content for resolve." }

@@ -1,6 +1,6 @@
 const NAMED_AT_MOST = 8
 
-type RepoFolder = { state: "ok" | "refused", root: string, folder: string, via: string, note: string }
+type RepoFolder = { state: "ok" | "refused", root: string, folder: string, via: string, note: resultText.Pair }
 
 function hasGitEntry(path: string): bool uses files {
   const entry = files.stat(path) catch {
@@ -40,15 +40,15 @@ function repositoriesDirectlyBelow(folder: string): string[] uses files {
 
 function resolveRepoFolder(folder: string): RepoFolder uses files {
   if (insideRepository(folder)) {
-    return { state: "ok", root: folder, folder, via: "folder", note: "" }
+    return { state: "ok", root: folder, folder, via: "folder", note: resultText.data("") }
   }
   const below = repositoriesDirectlyBelow(folder)
   if (below.length == 1) {
-    return { state: "ok", root: paths.join(filesPath.style(), folder, below[0]), folder, via: "below", note: "" }
+    return { state: "ok", root: paths.join(filesPath.style(), folder, below[0]), folder, via: "below", note: resultText.data("") }
   }
   if (below.length == 0) {
-    return { state: "refused", root: "", folder, via: "", note: prompts.repoFolderNone(folder) }
+    return { state: "refused", root: "", folder, via: "", note: gitResult.repoFolderNone(folder) }
   }
   const named = below.slice(0, NAMED_AT_MOST).join(", ") + (below.length > NAMED_AT_MOST ? ` and ${below.length - NAMED_AT_MOST} more` : "")
-  return { state: "refused", root: "", folder, via: "", note: prompts.repoFolderMany(folder, below.length, named) }
+  return { state: "refused", root: "", folder, via: "", note: gitResult.repoFolderMany(folder, below.length, named) }
 }
