@@ -13,5 +13,5 @@ function astLanguageField(): string {
       named.push(name)
     }
   }
-  return prompts.astLanguageField(names.length, named.slice(0, 3).join(", "))
+  return deferredPrompts.astLanguageField(names.length, named.slice(0, 3).join(", "))
 }
