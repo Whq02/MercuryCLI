@@ -7,9 +7,9 @@ import { gunzipSync } from 'node:zlib'
 import { createRequire } from 'node:module'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-const [weights, clips, gold] = process.argv.slice(2)
+const [weights, clips, gold, device = 'gpu'] = process.argv.slice(2)
 if (!weights || !clips) {
-  process.stderr.write('node engines/whisper/compare.mjs MODEL CLIPS [REFERENCE.json]\n')
+  process.stderr.write('node engines/whisper/compare.mjs MODEL CLIPS [REFERENCE.json] [gpu|cpu]\n')
   process.exit(1)
 }
 const target = ({darwin: 'macos', linux: 'linux', win32: 'windows'})[process.platform] + '-' + (process.arch === 'x64' ? 'x86-64' : process.arch)
@@ -57,7 +57,7 @@ try {
   const quick = process.env.QUICK || resolve('.mercury', 'quick' + exe)
   const path = join(scratch, 'listen' + exe)
   const sources = readdirSync(import.meta.dirname).filter(f => f.endsWith('.qk')).sort().map(f => join(import.meta.dirname, f))
-  execFileSync(quick, [path, ...sources, 'library/f32.qk', 'mercury/integrations/voice/wav.qk'], { stdio: 'inherit' })
+  execFileSync(quick, [path, ...sources, 'library/graphMac.qk', 'library/computePlan.qk', 'library/computeMetal.qk', 'library/computeCL.qk', 'library/f32.qk', 'mercury/integrations/voice/wav.qk'], { stdio: 'inherit' })
   const before = performance.now()
   const output = execFileSync(path, [weights, ...input.map(f => join(clips, f.name))], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
   const processMs = performance.now() - before
@@ -65,7 +65,7 @@ try {
   const references = gold ? new Map(JSON.parse(readFileSync(gold, 'utf8')).rows.map(row => [row.id, row.text])) : null
   const pack = loadPack()
   const began = performance.now()
-  const model = await pack.loadModel(resolve(weights), true)
+  const model = await pack.loadModel(resolve(weights), device !== 'cpu')
   const loadMs = performance.now() - began
   const info = pack.modelInfo(model)
   const times = {}
@@ -86,7 +86,7 @@ try {
   }
   const sum = field => rows.reduce((n, row) => n + row[field], 0)
   const totals = { clips: input.length, exact: rows.filter(r => r.same).length, samePack: rows.filter(r => r.samePack).length, loadMs: rows[0].loadMs, packLoadMs: loadMs, decodeMs: sum('ms'), packDecodeMs: sum('packMs'), processMs, kernelMs: times }
-  process.stdout.write(JSON.stringify({ target, info, totals, rows }, null, 2) + '\n')
+  process.stdout.write(JSON.stringify({ target, device, info, totals, rows }, null, 2) + '\n')
 } finally {
   rmSync(scratch, { recursive: true, force: true })
 }
