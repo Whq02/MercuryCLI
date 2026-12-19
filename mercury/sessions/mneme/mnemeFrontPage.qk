@@ -247,9 +247,21 @@ function readPinnedStatus(dir: string): PinnedStatus | null uses files {
   return parsed
 }
 
+function frontPagePath(dir: string): string uses files {
+  return paths.join(gitRoot.style(), dir, "front-page.md")
+}
+
+function readFrontPage(dir: string): string | null uses files fails files.Denied {
+  try {
+    return files.read(frontPagePath(dir))
+  } catch (e: files.NotFound) {
+    return null
+  }
+}
+
 function publishFrontPage(dir: string, now: int): PinnedStatus | null uses files, shell, clock, random {
   const rendered = renderFrontPage([libraryOf(dir)], mnemeUsage.pinnedTextLimit(), "main", now)
-  if (!mnemeLibrary.publishLibraryFile(paths.join(gitRoot.style(), dir, "front-page.md"), rendered.text)) {
+  if (!mnemeLibrary.publishLibraryFile(frontPagePath(dir), rendered.text)) {
     return null
   }
   if (!mnemeLibrary.publishLibraryFile(pinnedStatusPath(dir), json.stringify(rendered.status, null, 1))) {
