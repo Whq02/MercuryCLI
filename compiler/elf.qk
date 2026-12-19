@@ -1,3 +1,66 @@
+function loader(program: schema.Program): bool {
+  for (const p of program.functions) {
+    if (p.name == "rt_os.library" || p.name == "rt_os.symbol") { return true }
+  }
+  return false
+}
+
+function segment(mut out: int[], kind: int, flags: int, at: int, size: int, memory: int, align: int) {
+  bytebuf.u32(out, kind)
+  bytebuf.u32(out, flags)
+  for (const value of [at, at, at, size, memory, align]) { bytebuf.u64(out, value) }
+}
+
+function dynamic(mut a: schema.Code, mut out: int[], target: schema.Target, size: int, arm: bool) {
+  const page = arm ? 65536 : 4096
+  const start = bytebuf.align(a.size, page)
+  callbackAbi.bind(a, target, start)
+  let data: int[] = []
+  bytebuf.pad(data, callbackAbi.SIZE + 16)
+  const interpreter = arm ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2"
+  const interp = start + data.length
+  bytebuf.text(data, interpreter)
+  data.push(0)
+  const strings = start + data.length
+  data.push(0)
+  let names: int[] = []
+  for (const name of ["libdl.so.2", "libc.so.6", "dlopen", "dlsym"]) {
+    names.push(start + data.length - strings)
+    bytebuf.text(data, name)
+    data.push(0)
+  }
+  const length = start + data.length - strings
+  bytebuf.pad(data, bytebuf.align(data.length, 8))
+  const symbols = start + data.length
+  bytebuf.pad(data, data.length + 24)
+  for (let i = 0; i < 2; i += 1) {
+    bytebuf.u32(data, names[i + 2])
+    bytebuf.u32(data, 0x12)
+    bytebuf.u64(data, 0)
+    bytebuf.u64(data, 0)
+  }
+  const buckets = start + data.length
+  for (const v of [1, 3, 1, 0, 2, 0]) { bytebuf.u32(data, v) }
+  const relocations = start + data.length
+  for (let i = 0; i < 2; i += 1) {
+    bytebuf.u64(data, start + callbackAbi.SIZE + i * 8)
+    bytebuf.u64(data, (i + 1) << 32 | (arm ? 1025 : 6))
+    bytebuf.u64(data, 0)
+  }
+  const table = start + data.length
+  for (const value of [1, names[0], 1, names[1], 4, buckets, 5, strings, 10, length, 6, symbols, 11, 24, 7, relocations, 8, 48, 9, 24, 21, 0, 0, 0]) {
+    bytebuf.u64(data, value)
+  }
+  segment(out, 6, 4, 64, target.start - 64, target.start - 64, 8)
+  segment(out, 3, 4, interp, interpreter.length + 1, interpreter.length + 1, 1)
+  segment(out, 1, 5, 0, size, size, page)
+  segment(out, 1, 6, start, data.length, data.length, page)
+  segment(out, 2, 6, table, start + data.length - table, start + data.length - table, 8)
+  segment(out, 0x6474e551, 6, 0, 0, 0, 16)
+  while (a.size < start) { bytebuf.byte(a, 0) }
+  for (const value of data) { bytebuf.byte(a, value) }
+}
+
 function write(mut a: schema.Code, target: schema.Target): schema.Image {
   const arm = target.chip == "arm64"
   const size = a.size
@@ -14,25 +77,23 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
   bytebuf.u16(out, 64)
   bytebuf.u16(out, 56)
   const callbacks = a.names.has(callbackAbi.ROOT)
-  bytebuf.u16(out, callbacks ? 2 : 1)
+  const shared = target.start == 400
+  bytebuf.u16(out, shared ? 6 : callbacks ? 2 : 1)
   bytebuf.u16(out, 64)
   bytebuf.u16(out, debug.length > 0 ? debug.length + 3 : 0)
   bytebuf.u16(out, debug.length > 0 ? debug.length + 2 : 0)
-  bytebuf.u32(out, 1)
-  bytebuf.u32(out, 5)
-  bytebuf.u64(out, 0)
-  bytebuf.u64(out, 0)
-  bytebuf.u64(out, 0)
-  bytebuf.u64(out, size)
-  bytebuf.u64(out, size)
-  bytebuf.u64(out, arm ? 65536 : 4096)
-  if (callbacks) {
+  if (shared) {
+    dynamic(a, out, target, size, arm)
+  } else {
     const page = arm ? 65536 : 4096
-    const data = bytebuf.align(size, page)
-    callbackAbi.bind(a, target, data)
-    bytebuf.u32(out, 1)
-    bytebuf.u32(out, 6)
-    for (const field of [0, data, data, 0, callbackAbi.SIZE, page]) { bytebuf.u64(out, field) }
+    segment(out, 1, 5, 0, size, size, page)
+    if (callbacks) {
+      const data = bytebuf.align(size, page)
+      callbackAbi.bind(a, target, data)
+      bytebuf.u32(out, 1)
+      bytebuf.u32(out, 6)
+      for (const field of [0, data, data, 0, callbackAbi.SIZE, page]) { bytebuf.u64(out, field) }
+    }
   }
   const error = bytebuf.front(a, out, target.start)
   return { words: a.words, size: a.size, error: error }
