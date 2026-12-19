@@ -5,9 +5,9 @@ src/commands/effort/EffortPopup.tsx -> mercury/commands/effort/EffortPopup.qk
 src/commands/export/ExportDialog.tsx -> mercury/commands/export/ExportDialog.qk
 src/commands/help/help.tsx -> mercury/commands/help/help.qk
 src/commands/model/TransitionPreviewCard.tsx -> mercury/commands/model/TransitionPreviewCard.qk
-src/commands/model/mercuryModel.tsx -> mercury/commands/model/mercuryModel.qk (NotYet inside)
+src/commands/model/mercuryModel.tsx -> mercury/commands/model/mercuryModel.qk (a hosted endpoint's retry and remove rows wait for models/hosting/door.ts's hostEndpointChoice)
 src/commands/model/persistModelChoice.ts -> mercury/commands/model/persistModelChoice.qk
-src/commands/model/picker/MercuryModelPicker.tsx -> mercury/commands/model/picker/MercuryModelPicker.qk (NotYet inside)
+src/commands/model/picker/MercuryModelPicker.tsx -> mercury/commands/model/picker/MercuryModelPicker.qk
 src/commands/palette/palette.tsx -> mercury/commands/palette/palette.qk
 src/commands/accounts/accounts.tsx -> mercury/commands/accounts/accountsCommand.qk
 src/commands/accounts/index.ts -> mercury/commands/catalogue/commandList.qk (folded)

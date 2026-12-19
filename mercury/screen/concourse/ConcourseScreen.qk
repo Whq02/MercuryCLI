@@ -743,9 +743,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
     const host = defaultPickerHost(geo, cols)
     const width = geometry.panelWidth(cols, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN)
     const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: max(0, host.rows - 2), columns: cols, width: PopupGutter.popupWidth(width, cols) } }, t)
-    if (drawn != null) {
-      lines = PopupGutter.PopupGutter(lines, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true))
-    }
+    lines = PopupGutter.PopupGutter(lines, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true))
   }
   const sessionPick = b.sessionPick
   if (sessionPick != null && !compactNow(screen.columns(), termRows)) {
@@ -754,9 +752,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
     const host = defaultPickerHost(geo, cols)
     const width = geometry.panelWidth(cols, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN)
     const drawn = DefaultPicker.drawn({ ...sessionPick.pick, slot: { rows: max(0, host.rows - 2), columns: cols, width: PopupGutter.popupWidth(width, cols) } }, t)
-    if (drawn != null) {
-      lines = PopupGutter.PopupGutter(lines, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true))
-    }
+    lines = PopupGutter.PopupGutter(lines, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true))
   }
   const pick = b.rowPick
   if (pick != null && pick.kind == "effort") {

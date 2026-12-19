@@ -133,7 +133,7 @@ door function body(geometry: settingsPopup.SettingsPopupGeometry, verbose: bool)
   const choice = s.choice
   if (s.subMenu == "agent-model" && choice != null) {
     const picked = ChoicePicker.drawn(choice, tokens)
-    return { rows: picked == null ? [] : picked.rows.map(row => "  " + compositor.fit(row, geometry.inner - 1) + " "), line, bleed: true }
+    return { rows: picked.rows.map(row => "  " + compositor.fit(row, geometry.inner - 1) + " "), line, bleed: true }
   }
   const sub = ConfigViews.configSubMenuView(s, kit.themeSetting, geometry, tokens)
   if (sub != null) {

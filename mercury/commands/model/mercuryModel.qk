@@ -36,6 +36,7 @@ type Outcome = { open: bool, order: bool }
 
 let held: Held | null = null
 let ledgerEpoch = 0
+let watching = 0
 
 door function moved(epoch: int): bool {
   const changed = epoch != ledgerEpoch
@@ -76,11 +77,7 @@ door function drawn(slot: MercuryModelPicker.Slot, tokens: mercuryTokens.Tokens)
     const width = slot.width ?? slot.columns
     return { rows: TransitionPreviewCard.TransitionPreviewCard(confirm.plan, engineModel.renderModelName(held.served), engineModel.renderModelName(confirm.value), confirm.refreshed, confirm.usability, width, tokens), width }
   }
-  try {
-    return MercuryModelPicker.draw(held.props, held.state, slot, tokens)
-  } catch (e: engineRows.NotYet) {
-    return null
-  }
+  return MercuryModelPicker.draw(held.props, held.state, slot, tokens)
 }
 
 function typed(key: keys.Key, letter: string): bool {
@@ -99,13 +96,10 @@ door function pressed(key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens
     }
     return { open: true, order: held.answer != "" }
   }
-  try {
-    const out = MercuryModelPicker.press(held.props, held.state, key, outside, held.slot, tokens)
-    held.state = out.state
-    for (const event of out.events) {
-      held.events.push(event)
-    }
-  } catch (e: engineRows.NotYet) {
+  const out = MercuryModelPicker.press(held.props, held.state, key, outside, held.slot, tokens)
+  held.state = out.state
+  for (const event of out.events) {
+    held.events.push(event)
   }
   return { open: true, order: held.events.length > 0 }
 }
@@ -115,13 +109,10 @@ door function clicked(action: string): Outcome uses files, shell {
     return { open: false, order: false }
   }
   if (held.confirm == null) {
-    try {
-      const out = MercuryModelPicker.clicked(held.props, held.state, action, held.slot)
-      held.state = out.state
-      for (const event of out.events) {
-        held.events.push(event)
-      }
-    } catch (e: engineRows.NotYet) {
+    const out = MercuryModelPicker.clicked(held.props, held.state, action, held.slot)
+    held.state = out.state
+    for (const event of out.events) {
+      held.events.push(event)
     }
   }
   return { open: true, order: held.events.length > 0 }
@@ -191,14 +182,14 @@ function facts() uses files, shell, secrets {
   modelOptions.read()
 }
 
-function listing(facts: Facts): Listing uses files, shell {
+function listing(facts: Facts, ownPorts: int[]): Listing uses files, shell {
   let options: modelOptions.ModelOption[] = []
   for (const option of modelOptions.getModelOptions()) {
     if (!facts.seated || !modelOptions.isProviderActionRow(option.value) || modelOptions.isCatalogueDoorRow(option.value)) {
       options.push(option)
     }
   }
-  const listed = options.map(opt => pickerRows.modelChoiceOf(opt, facts.no1m))
+  const listed = options.map(opt => pickerRows.modelChoiceOf(opt, facts.no1m)).filter(choice => !pickerRows.listedAsEngineRow(choice, ownPorts))
   const current = pickerRows.resolveCurrentRowId(listed, facts.served, facts.no1m)
   const models = pickerRows.orderedModelChoices(listed, current, facts.ledger)
   let gpt: Map<string, modelPickerFocus.GptWindow> = new Map()
@@ -215,16 +206,18 @@ function withHostRuns(models: modelPickerChoice.ModelChoice[], facts: Facts): mo
   return facts.seated ? models : [...models, ...hostDoor.hostRunModelRows([])]
 }
 
+function engineOf(facts: Facts): engineModelFacts.ModelEngine | null uses files, shell, secrets {
+  return facts.seated ? null : engineModelFacts.useModelEngineFacts()
+}
+
 door function refit(notice: string | null) uses files, shell, clock, random, screen, secrets {
   if (held == null) {
     return
   }
-  const fresh = listing(held.facts)
-  const after: MercuryModelPicker.Props = { ...held.props, models: withHostRuns(fresh.models, held.facts), current: fresh.current, headings: fresh.headings, topGroup: fresh.topGroup, gpt: fresh.gpt, notice: notice ?? held.props.notice }
-  try {
-    held.state = MercuryModelPicker.refreshed(held.state, held.props, after, held.slot)
-  } catch (e: engineRows.NotYet) {
-  }
+  const engine = engineOf(held.facts)
+  const fresh = listing(held.facts, engine?.ownPorts ?? [])
+  const after: MercuryModelPicker.Props = { ...held.props, models: withHostRuns(fresh.models, held.facts), current: fresh.current, headings: fresh.headings, topGroup: fresh.topGroup, engine: engine?.picker, gpt: fresh.gpt, notice: notice ?? held.props.notice }
+  held.state = MercuryModelPicker.refreshed(held.state, held.props, after, held.slot)
   held.props = after
   held.options = fresh.options
 }
@@ -242,7 +235,8 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     effort = modelEffort.resolveEffortTruth(target, seat != null ? seat.effort : hosted?.effort ?? chatting.effort).label
   }
   const pending = hosted?.pendingSwitch ?? null
-  const fresh = listing(known)
+  const engine = engineOf(known)
+  const fresh = listing(known, engine?.ownPorts ?? [])
   const props: MercuryModelPicker.Props = {
     models: withHostRuns(fresh.models, known),
     current: fresh.current,
@@ -256,7 +250,7 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     topGroup: fresh.topGroup,
     expand: null,
     initialFilter: ask?.filter ?? "",
-    engine: null,
+    engine: engine?.picker,
     recentAt: pickerRows.recentOf(known.ledger),
     hint: null,
     frame: null,
@@ -264,16 +258,66 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     no1m: known.no1m
   }
   const slot: MercuryModelPicker.Slot = { rows: max(ModelPickerPopupSlot.MODEL_PICKER_POPUP_MIN_ROWS, screen.rows() - ModelPickerPopupSlot.MODEL_PICKER_POPUP_SPARE_ROWS), columns: screen.columns(), width: null }
-  let state: MercuryModelPicker.State = MercuryModelPicker.closed()
-  try {
-    state = MercuryModelPicker.open(props, slot)
-  } catch (e: engineRows.NotYet) {
-  }
-  return { props, state, slot, events: [], options: fresh.options, facts: known, centred: centredSetting(), seat: seat?.id ?? "", address: chat.addressed(), served, answer: "" }
+  return { props, state: MercuryModelPicker.open(props, slot), slot, events: [], options: fresh.options, facts: known, centred: centredSetting(), seat: seat?.id ?? "", address: chat.addressed(), served, answer: "" }
 }
 
 door function refresh(announce: bool): int uses files, shell, screen, network, clock, secrets, random {
   return jobs.kept(spawn pickerRoads.refreshing(announce))
+}
+
+door function watched(): int {
+  watching += 1
+  return watching
+}
+
+door function stillWatched(mine: int): bool {
+  return held != null && watching == mine
+}
+
+door function watch() uses files, shell, screen, network, clock, secrets, random {
+  jobs.kept(spawn engineWatching(watched()))
+}
+
+function engineWatching(mine: int): int uses files, shell, screen, network, clock, secrets, random {
+  try {
+    engineModelFacts.watch(() => stillWatched(mine), words => {
+      say(words)
+      chat.repaint(clock.now())
+    }, () => {
+      refit(null)
+      chat.repaint(clock.now())
+    })
+  } catch (e: files.Denied) {
+  }
+  return 0
+}
+
+door function engineAct(act: engineRows.EngineAct) uses files, shell, screen, network, clock, secrets, random {
+  jobs.kept(spawn engineActing(act))
+}
+
+function engineActing(act: engineRows.EngineAct): int uses files, shell, screen, network, clock, secrets, random {
+  try {
+    engineRoad.onEngineAct(act, engineModelFacts.read)
+  } catch (e: engineServe.EngineStopFailed) {
+    say(e.message)
+  } catch (e: files.Denied) {
+    say(`permission denied: ${e.path}`)
+  }
+  refit(null)
+  chat.repaint(clock.now())
+  return 0
+}
+
+door function truth(server: compatWire.LocalServerKind) uses files, shell, screen, network, clock, secrets, random {
+  jobs.kept(spawn truthReading(server))
+}
+
+function truthReading(server: compatWire.LocalServerKind): int uses files, shell, screen, clock, secrets, random {
+  localServerTruth.refreshLocalMachineTruth(server, clock.now())
+  refit(null)
+  chat.repaint(clock.now())
+  return 0
 }
 
 function call(chatting: chat.Chatting, ask: Ask | null): bool uses files, shell, screen, network, clock, secrets, random {
@@ -286,6 +330,7 @@ function call(chatting: chat.Chatting, ask: Ask | null): bool uses files, shell,
     return false
   }
   refresh(false)
+  watch()
   return true
 }
 
@@ -467,7 +512,10 @@ function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
         handleEffort(now, chatting, event.level)
       case "window":
         localWindow.setLocalModelWindow(event.model, event.setting)
-      case "engine", "truth":
+      case "engine":
+        engineAct(event.act)
+      case "truth":
+        truth(event.server)
     }
   }
   return "done"

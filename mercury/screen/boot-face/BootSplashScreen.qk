@@ -171,9 +171,7 @@ function paint(mut f: Face, now: int) uses screen, files, shell {
   if (picker != null) {
     const placed = pickerGeometry()
     const drawn = DefaultPicker.drawn({ ...picker, slot: { rows: placed.rows, columns, width: placed.width } }, useMercuryTokens.tokens())
-    if (drawn != null) {
-      lines = PopupGutter.PopupGutter(lines, drawn.rows, placed)
-    }
+    lines = PopupGutter.PopupGutter(lines, drawn.rows, placed)
   }
   if (f.exitUntil > now && rows > 0) {
     lines[rows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")

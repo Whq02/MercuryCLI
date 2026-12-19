@@ -35,12 +35,20 @@ function read(again: bool): engineFacts.EngineFacts uses files, shell, clock, ra
   return facts
 }
 
-function useModelEngineFacts(): ModelEngine | null uses shell {
+function useModelEngineFacts(): ModelEngine | null uses files, shell, secrets {
   if (localServerTruth.localServerProbingOff()) {
     return null
   }
   const facts = kept()
-  return { picker: facts == null ? null : engineFacts.enginePickerFactsOf(facts), ownPorts: facts?.ownPorts ?? [] }
+  if (facts == null) {
+    return { picker: null, ownPorts: [] }
+  }
+  let picker = engineFacts.enginePickerFactsOf(facts)
+  const helper = helperModel.helperHeadingWords()
+  if (helper != null) {
+    picker.helper = helper
+  }
+  return { picker, ownPorts: facts.ownPorts }
 }
 
 function reread(): engineFacts.EngineFacts uses files, shell, network, clock, random, screen {
@@ -48,7 +56,11 @@ function reread(): engineFacts.EngineFacts uses files, shell, network, clock, ra
   return read(false)
 }
 
-function watch(open: () => bool, onNotice: (words: string) => void uses screen) uses files, shell, network, clock, random, screen {
+type Noticed = (words: string) => void uses screen, clock, files, shell
+
+type Landed = () => void uses files, shell, clock, random, screen, secrets fails files.Denied
+
+function watch(open: () => bool, onNotice: Noticed, onFacts: Landed) uses files, shell, network, clock, random, screen, secrets {
   if (localServerTruth.localServerProbingOff()) {
     return
   }
@@ -56,6 +68,7 @@ function watch(open: () => bool, onNotice: (words: string) => void uses screen) 
   let probed = localDiscovery.getCachedLocalDiscovery()?.probedAtMs ?? -1
   let notice = engineRoad.engineRoadNotice()
   let facts = read(false)
+  onFacts()
   let asked = servedWords(facts.served)
   while (open()) {
     clock.sleep(ENGINE_LIVENESS_MS)
@@ -65,6 +78,7 @@ function watch(open: () => bool, onNotice: (words: string) => void uses screen) 
       version = nextVersion
       probed = nextProbed
       facts = read(false)
+      onFacts()
       asked = servedWords(facts.served)
     }
     const said = engineRoad.engineRoadNotice()
@@ -77,12 +91,14 @@ function watch(open: () => bool, onNotice: (words: string) => void uses screen) 
     const now = servedWords(engineServe.servedByEngine("session"))
     if (now != asked) {
       facts = reread()
+      onFacts()
       asked = servedWords(facts.served)
       probed = localDiscovery.getCachedLocalDiscovery()?.probedAtMs ?? -1
       continue
     }
     if (facts.outsideAt.some(at => !engineServe.engineAddressHeld(at, ENGINE_LIVENESS_MS))) {
       facts = reread()
+      onFacts()
       asked = servedWords(facts.served)
       probed = localDiscovery.getCachedLocalDiscovery()?.probedAtMs ?? -1
     }

@@ -130,6 +130,18 @@ function pickerNames(options: modelOptions.ModelOption[]): Map<string, string> u
   return names
 }
 
+function listedAsEngineRow(choice: modelPickerChoice.ModelChoice, ownPorts: int[]): bool {
+  if (choice.group != localCatalogue.LOCAL_MODEL_GROUP) {
+    return false
+  }
+  const record = localCatalogue.localRecordFor(choice.id)
+  if (record == null || record.server != "mercury") {
+    return false
+  }
+  const port = engineFacts.loopbackPortOf(record.baseUrl)
+  return port != null && ownPorts.includes(port)
+}
+
 function noteModelUse(setting: string, door: string | null, now: int) uses files, shell {
   const family = modelTransition.providerFamilyOfSetting(setting)
   if (family == "unrecognised") {

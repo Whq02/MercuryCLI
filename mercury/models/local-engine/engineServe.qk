@@ -203,8 +203,8 @@ function serveArgs(repo: string, shortName: string, promptCacheGib: float, windo
   return ["serve", repo, "--name", name ?? shortName, "--context", `${window}`, "--prompt-cache-gib", `${promptCacheGib}`, "--port", `${port}`, ...held]
 }
 
-function engineWillRun(row: localEngineContracts.EngineModelRow, window: int, promptCacheGib: float | null): string[] uses files, shell, clock, random, screen {
-  const port = row.port ?? rememberedEnginePort("session") ?? ENGINE_DEFAULT_PORT
+function engineWillRun(row: localEngineContracts.EngineModelRow, window: int, promptCacheGib: float | null): string[] {
+  const port = row.port ?? ENGINE_DEFAULT_PORT
   const pulls = row.state == "not-pulled" ? [enginePull.pullCommandLine(row.repo)] : []
   return [...pulls, [localEngine.engineCommandWords(), ...serveArgs(row.repo, row.shortName, promptCacheGib ?? row.promptCacheGib, window, port, null, [])].join(" ")]
 }

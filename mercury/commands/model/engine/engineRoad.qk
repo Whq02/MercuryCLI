@@ -6,7 +6,7 @@ type Road = { acts: Map<string, engineFacts.EngineRoadAct>, notice: string | nul
 
 type SwitchOutcome = { ok: bool, switched: bool, words: string }
 
-type Reader = (again: bool) => engineFacts.EngineFacts uses files, shell, clock, random, screen
+type Reader = (again: bool) => engineFacts.EngineFacts uses files, shell, clock, random, screen fails files.Denied
 
 let road: Road = { acts: new Map(), notice: null, version: 0, stopping: [], switched: null }
 
