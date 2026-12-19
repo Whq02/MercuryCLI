@@ -29,3 +29,11 @@ function emptyMessage(output: json.Value, value: string): string | null {
 function report(pair: Note): tool.Validation {
   return { today: pair.today, text: pair.text }
 }
+
+function verbatim(value: string): Note {
+  return { today: value, text: value }
+}
+
+function join(a: Note, separator: string, b: Note): Note {
+  return { today: a.today + separator + b.today, text: a.text + separator + b.text }
+}

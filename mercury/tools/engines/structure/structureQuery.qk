@@ -17,7 +17,7 @@ type Discovered = { files: string[], scanned: int, truncatedWalk: bool, readFail
 
 type Scan = { matches: structureContracts.StructureMatch[], parsed: int, parseFailures: structureContracts.ParseFailure[], truncated: bool }
 
-type Located = { id: string, edits: structureTransform.Edit[], refuse: string }
+type Located = { id: string, edits: structureTransform.Edit[], refuse: ideResult.Note | null }
 
 type Plan = { parseError: string, located: Located[] }
 

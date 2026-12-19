@@ -95,8 +95,9 @@ function latestQueryId(owner: string): string | null {
   return all.length > 0 ? all[all.length - 1].id : null
 }
 
-function describeQueryResult(r: structureContracts.StructureQueryResult): string {
-  let lines = [`${r.id}: ${r.matches.length} match(es) \u{b7} parsed ${r.parsed}/${r.scanned} scanned \u{b7} ${r.elapsedMs}ms${r.truncated ? " \u{b7} TRUNCATED (narrow with files/limit)" : ""}`]
+function describeQueryResult(r: structureContracts.StructureQueryResult): ideResult.Note {
+  const head = `${r.id}: ${r.matches.length} match(es) \u{b7} parsed ${r.parsed}/${r.scanned} scanned \u{b7} ${r.elapsedMs}ms`
+  let lines: string[] = []
   for (const m of r.matches.slice(0, 30)) {
     lines.push(`  ${m.id} ${m.file}:${m.range.startLine}:${m.range.startCol} [${m.kind}] ${m.context}`)
   }
@@ -107,7 +108,10 @@ function describeQueryResult(r: structureContracts.StructureQueryResult): string
     lines.push(`  PARSE-FAIL ${f.file}: ${f.message}`)
   }
   lines.push(`record: mercury://structure/query/${r.id}`)
-  return lines.join("\n")
+  const tail = "\n" + lines.join("\n")
+  if (!r.truncated) return ideResult.verbatim(head + tail)
+  const prefix = head + " \u{b7} "
+  return { today: prefix + ideStructureWords.TRUNCATED.today + tail, text: prefix + ideStructureWords.TRUNCATED.text + tail }
 }
 
 function runOp(input: StructureTool.Input, owner: string, root: string): Ran uses files, shell, network, clock, random {
@@ -149,7 +153,8 @@ function runOp(input: StructureTool.Input, owner: string, root: string): Ran use
       return ran(e.note, "failed")
     }
     structureStore.rememberQuery(owner, result)
-    return ran(describeQueryResult(result), result.matches.length > 0 ? "succeeded" : "no-change")
+    const summary = describeQueryResult(result)
+    return { ...ran(summary.today, result.matches.length > 0 ? "succeeded" : "no-change"), modelText: resultText.changed(summary.today, summary.text) }
   }
   if (input.op == "preview") {
     const queryId = input.queryId ?? latestQueryId(owner)
@@ -164,20 +169,29 @@ function runOp(input: StructureTool.Input, owner: string, root: string): Ran use
       return note(e.error)
     }
     const preview = structureTransform.buildPreview(owner, queryResult, input.matchIds ?? null, transform) catch (e: structureTransform.PreviewRefused) {
-      return note(ideResult.fill(ideResultWords.STRUCT_PREVIEW_REFUSED, { reason: e.reason }))
+      return note(ideResult.join(ideResultWords.STRUCT_PREVIEW_REFUSED, " ", e.reason))
     }
     let lines = [`${preview.id} [proposed] ${preview.transform.action} \u{2014} ${preview.matchCount} match(es) \u{b7} ${preview.files.length} file(s) \u{b7} ~${preview.totalChangedLines} changed line(s)`]
+    let modelLines = [lines[0]]
     for (const f of preview.files) {
       let pairs: string[] = []
       for (let i = 0; i < f.before.length; i += 1) {
         pairs.push(`    - ${f.before[i]}\n    + ${i < f.after.length ? f.after[i] : ""}`)
       }
-      lines.push(`  ${f.file}: ${f.edits.length} edit(s), ~${f.changedLines} line(s)\n${pairs.join("\n")}${f.edits.length > f.before.length ? `\n    \u{2026} +${f.edits.length - f.before.length} more edit(s) in this file, not shown \u{2014} apply writes all ${f.edits.length}` : ""}`)
+      const diff = `  ${f.file}: ${f.edits.length} edit(s), ~${f.changedLines} line(s)\n${pairs.join("\n")}`
+      if (f.edits.length > f.before.length) {
+        const hidden = ideResult.fill(ideStructureWords.HIDDEN, { count: `${f.edits.length - f.before.length}`, total: `${f.edits.length}` })
+        lines.push(diff + "\n    " + hidden.today)
+        modelLines.push(diff + "\n    " + hidden.text)
+      } else {
+        lines.push(diff)
+        modelLines.push(diff)
+      }
     }
     const diagnostics = ideResult.fill(ideResultWords.STRUCT_DIAGNOSTICS, { names: preview.diagnosticsPlanned.join(", ") })
     const instruction = ideResult.fill(ideResultWords.STRUCT_SAVED, { id: preview.id })
     const record = `record: mercury://structure/preview/${preview.id}`
-    const modelText = lines.concat([diagnostics.text, instruction.text, record]).join("\n")
+    const modelText = modelLines.concat([diagnostics.text, instruction.text, record]).join("\n")
     lines.push(diagnostics.today, instruction.today, record)
     return { result: lines.join("\n"), modelText, outcome: "succeeded", changedPaths: null, previewId: preview.id, changeView: changeViewFromPreview(preview, "proposed", 0, 0) }
   }
@@ -188,9 +202,10 @@ function runOp(input: StructureTool.Input, owner: string, root: string): Ran use
     }
     const target = structureStore.getPreview(owner, previewId)
     const outcome = structureTransform.applyPreview(owner, previewId) catch (e: structureTransform.ApplyRefused) {
-      return note(ideResult.fill(ideResultWords.STRUCT_APPLY_REFUSED, { code: e.code, reason: e.reason }))
+      return note(ideResult.join(ideResult.fill(ideResultWords.STRUCT_APPLY_REFUSED, { code: e.code }), " ", e.reason))
     }
-    let lines = [`${previewId} APPLIED \u{2014} ${outcome.changedPaths.length} file(s) written, re-read verified`, "post-apply parse diagnostics:"]
+    const applied = ideResult.fill(ideStructureWords.APPLIED, { id: previewId, count: `${outcome.changedPaths.length}` })
+    let lines: string[] = []
     let clean = 0
     for (const d of outcome.diagnostics) {
       lines.push(`  ${d.ok ? "clean" : "FAIL "} ${d.file}${d.message != "" ? ` \u{2014} ${d.message}` : ""}`)
@@ -200,8 +215,10 @@ function runOp(input: StructureTool.Input, owner: string, root: string): Ran use
     }
     const note = outcome.preview.note
     lines.push(`evidence: ${outcome.evidenceRefs.length > 0 ? outcome.evidenceRefs.join(" \u{b7} ") : "none"}${note != null ? ` \u{2014} ${note}` : ""}`)
-    lines.push(`record: mercury://structure/preview/${previewId} (receipt + transaction refs attach at the exactly-once seam)`)
-    return { result: lines.join("\n"), outcome: "succeeded", changedPaths: outcome.changedPaths, previewId, changeView: target == null ? null : changeViewFromPreview(target, "applied", clean, outcome.diagnostics.length - clean) }
+    const record = ideResult.fill(ideStructureWords.RECORD, { id: previewId })
+    const body = [applied.today, ideStructureWords.PARSE.today].concat(lines).concat([record.today]).join("\n")
+    const modelText = [applied.text, ideStructureWords.PARSE.text].concat(lines).concat([record.text]).join("\n")
+    return { result: body, modelText, outcome: "succeeded", changedPaths: outcome.changedPaths, previewId, changeView: target == null ? null : changeViewFromPreview(target, "applied", clean, outcome.diagnostics.length - clean) }
   }
   const queryId = input.queryId ?? latestQueryId(owner)
   const queryResult = queryId == null || queryId == "" ? null : structureStore.getQuery(owner, queryId)
@@ -224,9 +241,9 @@ function runOp(input: StructureTool.Input, owner: string, root: string): Ran use
   try {
     text = files.read(full)
   } catch (e: files.NotFound) {
-    return ran(`${match.file}: unreadable \u{2014} ${structureQuery.nodeFailure(false, "open", full)}`, "failed")
+    return note(ideResult.fill(ideStructureWords.UNREADABLE, { file: match.file, error: structureQuery.nodeFailure(false, "open", full) }))
   } catch (e: files.Denied) {
-    return ran(`${match.file}: unreadable \u{2014} ${structureQuery.nodeFailure(true, "open", full)}`, "failed")
+    return note(ideResult.fill(ideStructureWords.UNREADABLE, { file: match.file, error: structureQuery.nodeFailure(true, "open", full) }))
   }
   const explained = structureQuery.explain(full, match.file, text, queryResult.query, match.id) catch (e: grammarFacility.Unavailable) {
     return ran(e.note, "failed")
@@ -264,7 +281,8 @@ function validateInput(input: StructureTool.Input, offered: string[]): tool.Vali
       }
     }
     if (foreign == globs.length) {
-      return `Structure reads only .js .jsx .mjs .cjs .ts .mts .cts .tsx files, and every files glob here ends in another extension (${globs.join(", ")})${offered.includes("AstSearch") ? ". For another language call AstSearch with lang; a symbol by name is its declaration: {\"pattern\": \"def process_order($$$ARGS): $$$BODY\", \"lang\": \"python\"}." : "; this session offers no structural search for other languages."}`
+      const reason = offered.includes("AstSearch") ? ideStructureWords.FOREIGN_AST : ideStructureWords.FOREIGN
+      return ideResult.report(ideResult.fill(reason, { globs: globs.join(", ") }))
     }
   }
   if (input.op == "preview" && (input.action ?? "") == "") {

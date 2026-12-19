@@ -1,4 +1,4 @@
-const LSP_CHECK_NEEDS_PATH: resultText.Pair = { today: "check needs a non-empty project path. Use \".\" for the current directory. Nothing ran.", text: "check needs a project path. Use \".\" for this directory. Nothing ran." }
+const LSP_CHECK_NEEDS_PATH: resultText.Pair = { today: "check needs a non-empty project path. Use \".\" for the current directory. Nothing ran.", text: "check needs a non-empty project path. Use \".\" for this directory. Nothing ran." }
 
 const LSP_DIAGNOSTICS_CURSOR_NEEDS_PATHS: resultText.Pair = { today: "A diagnostics cursor needs the same paths as the earlier call.", text: "For a diagnostics cursor, use the previous paths." }
 
@@ -26,7 +26,7 @@ const LSP_NO_HOVER: resultText.Pair = { today: "No hover information available. 
 
 const LSP_NO_INCOMING_CALLS: resultText.Pair = { today: "No incoming calls: nothing in the indexed workspace calls this symbol.", text: "No calls to this symbol in the indexed workspace." }
 
-const LSP_NO_OUTGOING_CALLS: resultText.Pair = { today: "No outgoing calls: this symbol calls nothing the server can resolve.", text: "The server can resolve no calls from this symbol." }
+const LSP_NO_OUTGOING_CALLS: resultText.Pair = { today: "No outgoing calls: this symbol calls nothing the server can resolve.", text: "No calls from this symbol that the server can resolve." }
 
 const LSP_NO_REFERENCES: resultText.Pair = { today: "No references found. The symbol may have no usages, or the workspace may not be fully indexed yet.", text: "No references. Possible causes: no uses or an incomplete workspace index." }
 
@@ -94,11 +94,11 @@ const STRUCT_REPLACE: resultText.Pair = { today: "replace needs replacement", te
 
 const STRUCT_INSERT: resultText.Pair = { today: "{action} needs replacement (the inserted text — lands on its own line at the symbol boundary)", text: "{action} needs replacement. The text goes on a separate line at the symbol boundary." }
 
-const STRUCT_RENAME: resultText.Pair = { today: "rename needs to", text: "Give to for rename." }
+const STRUCT_RENAME: resultText.Pair = { today: "rename needs to", text: "rename needs the to field." }
 
 const STRUCT_IMPORT: resultText.Pair = { today: "replace-import needs newModule", text: "Give newModule for replace-import." }
 
-const STRUCT_CALLEE: resultText.Pair = { today: "replace-callee needs to", text: "Give to for replace-callee." }
+const STRUCT_CALLEE: resultText.Pair = { today: "replace-callee needs to", text: "replace-callee needs the to field." }
 
 const STRUCT_VALUE: resultText.Pair = { today: "set-value needs newValue", text: "Give newValue for set-value." }
 
@@ -108,11 +108,11 @@ const STRUCT_NO_QUERY: resultText.Pair = { today: "no query recorded — op:\"qu
 
 const STRUCT_QUERY_GONE: resultText.Pair = { today: "no query '{queryId}' in this conversation — re-query", text: "No query '{queryId}' in this conversation. Repeat the query." }
 
-const STRUCT_PREVIEW_REFUSED: resultText.Pair = { today: "preview refused: {reason}", text: "Preview refused: {reason}" }
+const STRUCT_PREVIEW_REFUSED: resultText.Pair = { today: "preview refused:", text: "Preview refused:" }
 
 const STRUCT_NEEDS_PREVIEW: resultText.Pair = { today: "apply needs previewId (sp-…)", text: "Give previewId (sp-…) for apply." }
 
-const STRUCT_APPLY_REFUSED: resultText.Pair = { today: "apply refused [{code}]: {reason}", text: "Apply refused [{code}]: {reason}" }
+const STRUCT_APPLY_REFUSED: resultText.Pair = { today: "apply refused [{code}]:", text: "Apply refused [{code}]:" }
 
 const STRUCT_EXPLAIN_QUERY: resultText.Pair = { today: "explain needs a recorded query (op:\"query\" first)", text: "explain needs a saved query. First use op:\"query\"." }
 
