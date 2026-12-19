@@ -1,5 +1,7 @@
 const IMAGE_TOKEN_BUDGET_DEFAULT = 25000
 
+const IMAGE_CAPTION_OCR_CEILING_MS = 3000
+
 type Cropped = { box: int[], asked: int[], full: imageResizer.Size }
 
 type Cut = { buffer: string, full: imageResizer.Size, box: int[] }
@@ -114,12 +116,15 @@ function imageReadCaptions(resolvedPath: string, dimensions: imageResizer.ImageD
 }
 
 function recogniseImageCaption(bytes: string): string uses files, shell, random {
-  const recognised = ocr.recogniseImage(bytes)
+  const recognised = ocr.recogniseImage(bytes, IMAGE_CAPTION_OCR_CEILING_MS)
   return recognised.ok && recognised.text.trim() != "" ? ocr.renderOcr(recognised) : ""
 }
 
-function readImageLane(resolvedPath: string, input: readSchema.Input, declared: fileReadLimits.FileReadingLimits, model: string): readSchema.Output uses files, shell, random fails textLane.Failed {
+function readImageLane(resolvedPath: string, keyPath: string, input: readSchema.Input, seat: string, declared: fileReadLimits.FileReadingLimits, model: string): readSchema.Output uses files, shell, random fails textLane.Failed {
   const read = readImageWithTokenBudget(resolvedPath, declared.maxTokens > 0 ? declared.maxTokens : IMAGE_TOKEN_BUDGET_DEFAULT, readSchema.selectedCrop(input.crop), input.scale ?? 1.0, model)
+  if (!target.isRemotePath(keyPath)) {
+    nestedInstructions.trigger(seat, keyPath)
+  }
   let captions = imageReadCaptions(resolvedPath, read.dimensions, read.cropped, input.scale ?? 1.0)
   const data = read.output
   if (data.type != "image") {

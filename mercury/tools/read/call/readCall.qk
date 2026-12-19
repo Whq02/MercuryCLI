@@ -174,6 +174,7 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
   }
   const ext = readCallTarget.extensionOf(effectiveRawPath)
   if (readTarget.readTargetsEnabled() && readTarget.isDirectoryTarget(fullFilePath)) {
+    ignoredParameterNotes(seat, request, ext, false)
     const target = readTarget.renderDirectoryTarget(fullFilePath)
     return settle(rendered(request.file_path, target.content, target.numLines), history, model, request.calledByProgram == true ? id : null)
   }
@@ -219,9 +220,25 @@ function readFile(given: readSchema.Input, cwd: string, seat: string, model: str
   }
 }
 
+function ignoredParameterNotes(seat: string, request: readSchema.Input, ext: string, image: bool) {
+  const kind = ext == "" ? "a file with no extension" : `.${ext}`
+  let notes: dialog.Part[] = []
+  if (readSchema.selectedCrop(request.crop).length > 0 && !image) {
+    notes.push(dialog.text(prompts.cropIgnored(kind)))
+  }
+  if (readSchema.selectedPages(request.pages) != "" && ext != "pdf") {
+    notes.push(dialog.text(prompts.pagesIgnored(kind)))
+  }
+  if (notes.length > 0) {
+    toolExecution.newMessages(seat, notes)
+  }
+}
+
 function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, model: string, richTarget: sqliteTargetPreview.ParsedRichTarget | null, key?: string): readSchema.Output uses files, shell, clock, random, network, secrets, screen fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   files.stat(resolvedPath)
   const keyPath = key ?? resolvedPath
+  const image = readCallTarget.IMAGE_EXTENSIONS.includes(ext) || (ext == "" && readCallTarget.hasImageSignature(resolvedPath))
+  ignoredParameterNotes(seat, request, ext, image)
   const media = fileTranscript.mediaFileFormat(resolvedPath)
   if (media != null) {
     const text = fileTranscript.extractMediaTranscript(resolvedPath, media, () => crew.halted(seat)) catch (e: fileTranscript.MediaTranscriptFailed) {
@@ -229,7 +246,6 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
     }
     return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text, ownBytes: false, identity: null })
   }
-  const image = readCallTarget.IMAGE_EXTENSIONS.includes(ext) || (ext == "" && readCallTarget.hasImageSignature(resolvedPath))
   if (ext != "" && binaryExtensions.hasBinaryExtension(richTarget != null ? richTarget.containerPath : rawPath) && ext != "pdf" && !image && sqliteTargetPreview.parseRichFormatTarget(rawPath) == null) {
     fail textLane.Failed { message: prompts.binaryRefusal(ext) }
   }
@@ -249,7 +265,7 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
       }
       return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text: ocr.renderOcr(recognised), ownBytes: false, identity: null })
     }
-    return readImage.readImageLane(resolvedPath, request, declared, model)
+    return readImage.readImageLane(resolvedPath, keyPath, request, seat, declared, model)
   }
   if (ext == "pdf") {
     return pdfLane.readPdfLane(resolvedPath, keyPath, request, parsedRanges, seat, declared, model)

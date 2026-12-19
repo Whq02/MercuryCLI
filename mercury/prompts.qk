@@ -3192,6 +3192,8 @@ const READER_NO_TEXT = "r.jina.ai returned no page text; these are the page\u{20
 const READER_READ = "read through r.jina.ai (the page needed a browser to render)"
 function readerRefused(status: int, seconds: int): string { return `r.jina.ai ${status == 403 ? "refused" : "rate-limited"} the reader request; backed off for ${seconds}s. These are the page\u{2019}s sparse words; search for another source and do not retry before the wait ends.` }
 const READER_COULD_NOT_RETURN = "The hosted reader could not return this page; these are the page\u{2019}s sparse words. Search for another source."
+function cropIgnored(kind: string): string { return `crop ignored \u{2014} ${kind} is not an image; the file was read as usual. Send crop only for an image file.` }
+function pagesIgnored(kind: string): string { return `pages ignored \u{2014} ${kind} is not a PDF; the file was read as usual. Send pages only for a PDF.` }
 function webFetchModelReading(text: string): string { return `[Model reading of the extracted page, not the page\u{2019}s own words.]\n\n${text}` }
 function webFetchNoSummariser(preapproved: bool, road: string, markdown: string): string { return `[The page was fetched, but no summariser model was available, so this is the page content itself, not an answer to the prompt.${preapproved ? "" : " When quoting from this content, keep every quotation under 125 characters and never reproduce song lyrics verbatim."} Road: ${road}.]\n\n${markdown}` }
 function webFetchOneRoad(model: string, reason: string): string { return `tried the utility model ${model} (${reason}); the session model is the same, so there was no second road` }
