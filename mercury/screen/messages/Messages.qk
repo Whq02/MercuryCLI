@@ -525,7 +525,53 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   if (!live.busy || turnReceipt.hasActivity(tally)) {
     settle(w, tally)
   }
-  return collapseReadSearch.collapseReadSearchGroups(verbose ? w.rows : foldShellNotices(w.rows))
+  return thinkingRuns(collapseReadSearch.collapseReadSearchGroups(verbose ? w.rows : foldShellNotices(w.rows)), verbose)
+}
+
+function shownThought(row: Row): string[] {
+  return row.kind == "thinking" && !row.redacted && !row.live ? row.texts : []
+}
+
+function drawsNothing(row: Row, opened: bool): bool {
+  if (row.kind == "group") {
+    return !opened && collapseReadSearch.collapsedGroupShowsNothing(row.group)
+  }
+  return row.kind == "thinking" && row.redacted && !opened
+}
+
+function thinkingRuns(list: Row[], opened: bool): Row[] {
+  let out: Row[] = []
+  let lead = -1
+  let texts: string[] = []
+  for (const row of list) {
+    const said = shownThought(row)
+    if (said.length > 0) {
+      if (lead < 0) {
+        lead = out.length
+        out.push(row)
+      }
+      texts = texts.concat(said)
+      continue
+    }
+    if (!drawsNothing(row, opened)) {
+      joinRun(out, lead, texts)
+      lead = -1
+      texts = []
+    }
+    out.push(row)
+  }
+  joinRun(out, lead, texts)
+  return out
+}
+
+function joinRun(mut out: Row[], lead: int, texts: string[]) {
+  if (lead < 0 || lead >= out.length) {
+    return
+  }
+  const row = out[lead]
+  if (row.kind == "thinking" && texts.length > row.texts.length) {
+    out[lead] = { ...row, texts }
+  }
 }
 
 function crewmateNamed(call: dialog.Part): bool {
