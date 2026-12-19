@@ -236,31 +236,112 @@ function providerLabel(target: route.Target): string uses files, shell, secrets 
   }
 }
 
-function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dialog.Fault uses files, shell, clock, secrets {
+type Recovered = { attempted: bool, fresh: bool }
+
+function credentialRefused(target: route.Target, reply: dialog.Reply): bool {
+  const fault = reply.fault
+  return fault != null && reply.parts.length == 0 && (target.family == "devin" || target.family == "moonshot") && compatFaults.compatFaultToTypedError(fault) == "authentication_failed"
+}
+
+function recoverCredential(target: route.Target, now: int): Recovered uses files, shell, network, clock, random, screen, secrets {
+  if (target.family == "devin") {
+    if (providerKeyCommand.configuredProviderKeyCommand("devin") == null) {
+      return { attempted: false, fresh: false }
+    }
+    return { attempted: true, fresh: providerKeyCommand.recoverProviderKeyCommand("devin", providerKeyCommand.heldProviderKey("devin")) != null }
+  }
+  if (target.family == "moonshot" && !compatRoadAccounts.keyed("moonshot") && moonshotAccounts.connected()) {
+    const before = moonshotAccounts.accessToken() catch {
+      ""
+    }
+    const refused = moonshotAccounts.refresh(now)
+    const after = moonshotAccounts.accessToken() catch {
+      ""
+    }
+    return { attempted: true, fresh: refused == "" && after != "" && after != before }
+  }
+  return { attempted: false, fresh: false }
+}
+
+function refusedBy(target: route.Target, fault: dialog.Fault, now: int) uses files, shell, clock, random, screen, secrets {
+  if (target.family == "openrouter") {
+    const key = openrouterAccounts.resolveOpenrouterApiKey()
+    const status = fault.status
+    if (key != null && status != null) {
+      openrouterAccounts.markOpenrouterKeyRefused(key, status, fault.said ?? fault.message, now)
+    }
+  } else if (target.family == "devin") {
+    const credential = devinAccounts.resolveDevinCredential()
+    if (credential != null && credential.source == "sign-in" && devinClient.devinRefusesCredential(fault.code ?? "")) {
+      devinAccounts.markDevinSignInExpired(credential.token, `Devin refused the sign-in (${fault.said ?? fault.message})`)
+    }
+  }
+}
+
+function walled(target: route.Target, fault: dialog.Fault, label: string, door: string | null, dialect: string | null, recovery: string, now: int): dialog.Fault | null uses files, shell, clock, random, screen, secrets {
+  const said = fault.said ?? fault.message
+  if (compatRefusals.llamacppOriginRefusal(dialect, said, fault.status)) {
+    return null
+  }
+  const wall = credentialWall.classifyCredentialWall(fault.status, said, recovery != "" ? "sign-in" : null)
+  if (wall == null) {
+    return null
+  }
+  const code = fault.code ?? ""
+  const wireSaid = said != "" ? `${code}: ${said}` : code
+  debugLog.logForDebugging(`[compat:${target.family}] credential wall (${wall}) \u{2014} the wire said: ${wireSaid}${recovery == "retried" ? "; the stored token was refreshed and the call retried once first" : recovery == "no-new-credential" ? "; a token refresh was attempted first and produced no new credential" : ""}`, "debug")
+  const line = credentialWall.credentialWallLine(target.family, wall, processState.getIsNonInteractiveSession(), door == null ? null : label, door)
+  if (wall == "key-limit") {
+    laneBillingState.recordLaneBillingRefusal(target.family, wireSaid, line, now)
+  } else {
+    refusedBy(target, fault, now)
+  }
+  return { ...fault, kind: wall == "key-limit" ? "billing" : "auth", message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${line}` }
+}
+
+function unknownModel(fault: dialog.Fault): dialog.Fault {
+  return fault.status == 404 ? { ...fault, failover: "unknown-model" } : fault
+}
+
+function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recovery: string): dialog.Fault uses files, shell, clock, random, screen, secrets {
   if (target.family == "openai-compat") {
-    return compatWorded(target, fault, remedy, compatCallModel.label(target), compatCallModel.roadOf(target)?.dialect)
+    const own = compatCallModel.roadOf(target)
+    const endpoint = own?.endpoint
+    return compatWorded(target, fault, remedy, compatCallModel.label(target), own?.dialect, endpoint != null && endpoint.named ? `/logins compat/${endpoint.name}` : null, recovery)
   }
   if (target.family == "local") {
-    return compatWorded(target, fault, remedy, localCallModel.label(target), null)
+    return compatWorded(target, fault, remedy, localCallModel.label(target), null, null, recovery)
   }
   if (target.family == "qwen") {
-    return compatWorded(target, fault, remedy, "Qwen", null)
+    return compatWorded(target, fault, remedy, "Qwen", null, null, recovery)
   }
   const line = route.lane(target.family)
   if (line == null || road(target.family) == null || fault.code == null) {
     return fault
   }
+  const label = line.label ?? target.family
+  const wall = walled(target, fault, label, null, null, recovery, clock.now())
+  if (wall != null) {
+    return wall
+  }
   const typed = compatFaults.compatFaultToTypedError(fault)
-  const words = compatFaults.compatTerminalFaultText({ providerLabel: line.label ?? target.family, authRemedy: remedy.auth ?? line.authRemedy ?? line.credentialHint ?? "", billingRemedy: remedy.billing ?? line.billingRemedy, dialect: null, requestUrl: "" }, fault, typed, clock.now())
+  if (typed == "authentication_failed") {
+    refusedBy(target, fault, clock.now())
+  }
+  const words = compatFaults.compatTerminalFaultText({ providerLabel: label, authRemedy: remedy.auth ?? line.authRemedy ?? line.credentialHint ?? "", billingRemedy: remedy.billing ?? line.billingRemedy, dialect: null, requestUrl: "", recovery }, fault, typed, clock.now())
   const note = road(target.family)?.policyFaultNote
-  return { ...fault, kind: compatFaults.faultKindOf(typed, fault), message: `${words}${note == null ? "" : note(fault)}` }
+  return unknownModel({ ...fault, kind: compatFaults.faultKindOf(typed, fault), message: `${words}${note == null ? "" : note(fault)}` })
 }
 
-function compatWorded(target: route.Target, fault: dialog.Fault, remedy: Remedy, label: string, dialect: string | null): dialog.Fault uses files, shell, clock {
+function compatWorded(target: route.Target, fault: dialog.Fault, remedy: Remedy, label: string, dialect: string | null, door: string | null, recovery: string): dialog.Fault uses files, shell, clock, random, screen, secrets {
   if (fault.code == null) {
     return fault
   }
+  const wall = walled(target, fault, label, door, dialect, recovery, clock.now())
+  if (wall != null) {
+    return wall
+  }
   const typed = compatFaults.compatFaultToTypedError(fault)
-  const words = compatFaults.compatTerminalFaultText({ providerLabel: label, authRemedy: remedy.auth ?? compatCallModel.SLOT_HINT, billingRemedy: remedy.billing, dialect, requestUrl: `${target.plain ?? false ? "http" : "https"}://${target.host}:${target.port}${target.path}` }, fault, typed, clock.now())
-  return { ...fault, kind: compatFaults.faultKindOf(typed, fault), message: words }
+  const words = compatFaults.compatTerminalFaultText({ providerLabel: label, authRemedy: remedy.auth ?? compatCallModel.SLOT_HINT, billingRemedy: remedy.billing, dialect, requestUrl: `${target.plain ?? false ? "http" : "https"}://${target.host}:${target.port}${target.path}`, recovery }, fault, typed, clock.now())
+  return unknownModel({ ...fault, kind: compatFaults.faultKindOf(typed, fault), message: words })
 }

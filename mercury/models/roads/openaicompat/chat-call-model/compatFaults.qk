@@ -1,4 +1,4 @@
-type TerminalLabels = { providerLabel: string, authRemedy: string, billingRemedy: string | null, dialect: string | null, requestUrl: string }
+type TerminalLabels = { providerLabel: string, authRemedy: string, billingRemedy: string | null, dialect: string | null, requestUrl: string, recovery?: string }
 
 const GOOGLE_STATUS_CLASS: Map<string, string> = { UNAUTHENTICATED: "authentication_failed", PERMISSION_DENIED: "authentication_failed", RESOURCE_EXHAUSTED: "rate_limit", INVALID_ARGUMENT: "invalid_request", FAILED_PRECONDITION: "invalid_request", NOT_FOUND: "invalid_request", UNAVAILABLE: "server_error", INTERNAL: "server_error", DEADLINE_EXCEEDED: "server_error" }
 const ZAI_CODE = regex.compile("^zai-(\\d+)$", "")
@@ -157,7 +157,8 @@ function compatTerminalFaultText(labels: TerminalLabels, fault: dialog.Fault, ty
     if (origin != null) {
       return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} refused the request (${detail}) \u{2014} ${origin}`
     }
-    return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} rejected the credential (${detail}) \u{2014} ${labels.authRemedy}`
+    const recovery = labels.recovery == "retried" ? " The stored token was refreshed and the call retried once before this refusal." : labels.recovery == "no-new-credential" ? " A token refresh was attempted first and produced no new credential." : ""
+    return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} rejected the credential (${detail}) \u{2014} ${labels.authRemedy}${recovery}`
   }
   if (typed == "billing_error") {
     return `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${labels.providerLabel} reports the account out of credit (${detail}) \u{2014} ${labels.billingRemedy ?? DEFAULT_BILLING_REMEDY}`

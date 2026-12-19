@@ -91,6 +91,16 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     }
   }
   let reply = retried(target, request, show, account, typed, road)
+  let recovery = ""
+  if (compatChatCallModel.credentialRefused(target, reply)) {
+    const recovered = compatChatCallModel.recoverCredential(target, clock.now())
+    if (recovered.attempted) {
+      recovery = recovered.fresh ? "retried" : "no-new-credential"
+      if (recovered.fresh && !stopped(request)) {
+        reply = retried(target, request, show, account, typed, road)
+      }
+    }
+  }
   const other = compatChatCallModel.elsewhere(target, reply)
   if (other != null) {
     const again = retried(other, request, show, account, typed, road)
@@ -176,7 +186,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   }
   if (fault != null && (compatChatCallModel.road(target.family) != null || target.family == "local" || target.family == "openai-compat" || target.family == "qwen")) {
     const visible = reply.parts.some(part => part.kind == "text" && part.text != "")
-    const worded = fault.kind == "provider-termination" && visible ? { ...fault, message: apiErrorRows.streamFaultAfterPartialText(compatChatCallModel.providerLabel(target), fault.code ?? "", fault.said ?? fault.message) } : compatChatCallModel.worded(target, fault, compatChatCallModel.remedyOf(target, way?.authRemedy))
+    const worded = fault.kind == "provider-termination" && visible ? { ...fault, message: apiErrorRows.streamFaultAfterPartialText(compatChatCallModel.providerLabel(target), fault.code ?? "", fault.said ?? fault.message) } : compatChatCallModel.worded(target, fault, compatChatCallModel.remedyOf(target, way?.authRemedy), recovery)
     const spent = fault.busy
     reply.fault = spent == null ? worded : { ...worded, message: openaiCallModel.busyPrefix(compatChatCallModel.providerLabel(target), worded.message, spent.waits, spent.busyMs) }
   } else if (fault != null && target.family == "bedrock") {
