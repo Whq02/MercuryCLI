@@ -12,7 +12,6 @@ const AUTH_FILE_NAME = "moonshot-auth.json"
 const ACCESS = "kimi-signin"
 const REFRESH = "kimi-signin-refresh"
 const DEAD = "kimi-signin-expired"
-const EXPIRED = "no-refresh-route"
 const KIMI_SIGN_IN_LABEL = "Kimi sign-in"
 const KIMI_EXPIRED_NOTE = "access token expired with no refresh route \u{2014} /logins moonshot signs in again"
 const SERVED_MODELS_PER_ACCOUNT = 16
@@ -153,7 +152,7 @@ function kimiAccountKey(tokens: MoonshotStoredTokens): string {
 door function row(): Row uses secrets {
   try {
     const held = secrets.get(ACCESS) != null
-    return { env: (secrets.env("MOONSHOT_API_KEY") ?? "").trim() != "", held, refreshable: held && secrets.get(REFRESH) != null, expired: held && secrets.get(DEAD) != null }
+    return { env: (secrets.env("MOONSHOT_API_KEY") ?? "").trim() != "", held, refreshable: held && secrets.get(REFRESH) != null, expired: held && secrets.marked(DEAD) }
   } catch {
     return { env: false, held: false, refreshable: false, expired: false }
   }
@@ -179,10 +178,10 @@ door function keep(tokens: MoonshotStoredTokens, region: string, now: int): stri
     secrets.set(ACCESS, tokens.accessToken)
     if (tokens.refreshToken != "") {
       secrets.set(REFRESH, tokens.refreshToken)
-    } else if (secrets.get(REFRESH) != null) {
+    } else if (secrets.marked(REFRESH)) {
       secrets.remove(REFRESH)
     }
-    if (secrets.get(DEAD) != null) {
+    if (secrets.marked(DEAD)) {
       secrets.remove(DEAD)
     }
   } catch (e: secrets.Exposed) {
@@ -208,7 +207,7 @@ door function keep(tokens: MoonshotStoredTokens, region: string, now: int): stri
 
 door function disconnectMoonshotOauth() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
   for (const name of [ACCESS, REFRESH, DEAD]) {
-    if (secrets.get(name) != null) {
+    if (secrets.marked(name)) {
       secrets.remove(name)
     }
   }
@@ -310,7 +309,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
     if (old == null) {
       const expires = readAuthFile().accessTokenExpiresAtMs
       if (secrets.get(ACCESS) != null && expires != null && expires <= now) {
-        secrets.set(DEAD, EXPIRED)
+        secrets.mark(DEAD)
       }
       return "Kimi sign-in expired \u{2014} /logins moonshot signs in again"
     }
@@ -323,7 +322,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
     if (posted.status != 200 || tokens == null) {
       if (posted.status == 400 || posted.status == 401) {
         secrets.remove(REFRESH)
-        secrets.set(DEAD, EXPIRED)
+        secrets.mark(DEAD)
       }
       return `Kimi answered the sign-in refresh with HTTP ${posted.status}`
     }
