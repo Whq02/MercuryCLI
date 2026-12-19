@@ -411,6 +411,11 @@ function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: st
     }
     const field = records.discriminant(t, arms[0])
     for (const arm of arms) {
+      const variant = tagged.variant(t, arm)
+      if (variant != 0) {
+        lines.push("try {\nreturn " + take(t, b, m, t.types[variant], "v") + "\n} catch (e: Mismatch) {\n}")
+        continue
+      }
       let chosen = ""
       let tests: string[] = []
       let entries: string[] = []
@@ -499,6 +504,11 @@ function render(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: 
       if (!last) {
         lines.push("if (x." + field + " == " + literal(tagged.label(t, arm, field)) + ") {")
       }
+      const variant = tagged.variant(t, arm)
+      if (variant != 0) {
+        lines.push(renderValue(t, b, m, t.types[variant], "x") + "\nreturn\n}")
+        continue
+      }
       lines.push("out.push(\"{\")")
       let always = false
       let first = true
@@ -567,6 +577,11 @@ function out(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: str
     }
     const field = records.discriminant(t, arms[0])
     for (const arm of arms) {
+      const variant = tagged.variant(t, arm)
+      if (variant != 0) {
+        inner = inner + "if (x." + field + " == " + literal(tagged.label(t, arm, field)) + ") {\nreturn " + take(t, b, m, t.types[variant], "x") + "\n}\n"
+        continue
+      }
       let sets = ["let o: Map<string, Value> = new Map()"]
       for (const each of t.nodes[arm].kids) {
         const kid = t.nodes[each].kids[0]
@@ -647,15 +662,36 @@ function cases(t: schema.Tree, b: schema.Table, ty: string): int[] {
   const arms = decl >= 0 && t.nodes[decl].tag == tag.TYPE_DECL && (ty.startsWith("{") || t.files[file].supplied || !t.files[file].path.startsWith("compiler/")) ? ast.typeDeclArms(t, decl) : []
   const field = arms.length > 0 ? records.discriminant(t, arms[0]) : ""
   let labels: Map<string, bool> = new Map()
+  let plain: int[] = []
+  let whole: int[] = []
+  let tests: string[] = []
   for (const arm of arms) {
     const fields = t.nodes[arm].kids
     const label = tagged.label(t, arm, field)
-    if (fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok || arms.length > 1 && (label == "" && !records.fallback(t, arm, field) || labels.has(label))) {
+    if (arms.length > 1 && (label == "" && !records.fallback(t, arm, field) || labels.has(label))) {
       return []
     }
     labels.set(label, true)
+    if (declparse.aliased(t, arm)) {
+      const test = told(b, t.types[tagged.variant(t, arm)])
+      if (test == "typeof x == \"object\"" || tests.indexOf(test) >= 0) {
+        return []
+      }
+      tests.push(test)
+      whole.push(arm)
+    } else if (fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok) {
+      return []
+    } else {
+      plain.push(arm)
+    }
   }
-  return arms
+  if (whole.length == 0 || plain.length == 0) {
+    return plain
+  }
+  for (const arm of plain) {
+    whole.push(arm)
+  }
+  return whole
 }
 
 function literal(text: string): string {
