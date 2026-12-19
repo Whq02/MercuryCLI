@@ -49,16 +49,26 @@ function previousRetired(entries: foldEntries.Entry[]): foldRetirement.FoldMemor
   return entries.length == 0 ? null : entries[entries.length - 1].retired ?? null
 }
 
-function askedOf(history: dialog.Turn[], at: int, cut: int, before: foldEntries.FoldAsked | null): foldEntries.FoldAsked | null {
-  if (at == 0 && ladder.isFoldCapsule(history[0])) {
+function askedOf(history: dialog.Turn[], cut: int, before: foldEntries.FoldAsked | null): foldEntries.FoldAsked | null {
+  if (cut <= 0 || cut >= history.length || (history[cut].role == "user" && turnReceipt.isTurnBoundary(history[cut]))) {
+    return null
+  }
+  let opener = cut - 1
+  while (opener > 0 && !(history[opener].role == "user" && turnReceipt.isTurnBoundary(history[opener]))) {
+    opener -= 1
+  }
+  if (opener == 0 && ladder.isFoldCapsule(history[0])) {
     if (before == null) {
       return null
     }
     let counts = turnReceipt.countedTurns(history.slice(1, cut))
     turnReceipt.addCounts(counts, before.counts)
-    return { at: before.at, counts }
+    return { at: before.at, text: before.text, counts }
   }
-  return { at: history[at].at ?? 0, counts: turnReceipt.countedTurns(history.slice(at + 1, cut)) }
+  if (history[opener].role != "user" || !turnReceipt.isTurnBoundary(history[opener])) {
+    return null
+  }
+  return { at: history[opener].at ?? 0, text: turnReceipt.operatorWords(history[opener]), counts: turnReceipt.countedTurns(history.slice(opener + 1, cut)) }
 }
 
 function firstWorking(history: dialog.Turn[]): int {
@@ -201,7 +211,7 @@ function foldWith(input: FoldInput, mut wrote: Wrote): foldResult.FoldResult use
   const to = stamps.length > 0 ? stamps[stamps.length - 1] : ""
   const prior = input.entries.length > 0 ? input.entries[input.entries.length - 1].work ?? null : null
   const carriedAsk = turnAsk.turnAskRows(ask, cut).map(part => transcriptMessages.rekeyedPart(part, boundary))
-  const asked = ask == null || carriedAsk.length == 0 ? null : askedOf(history, ask.at, cut, input.entries.length > 0 ? input.entries[input.entries.length - 1].asked ?? null : null)
+  const asked = askedOf(history, cut, input.entries.length > 0 ? input.entries[input.entries.length - 1].asked ?? null : null)
   const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior), capsule, memory, retired: retired.envelope, asked }]
   const closed = foldEntries.closing(landed.keep > 0, newestMessageFollows, input.auto || overflow != null, input.seat)
   let replaced: Map<string, string> = new Map()

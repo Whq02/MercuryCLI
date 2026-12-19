@@ -109,6 +109,23 @@ function countToolUse(mut c: TurnReceiptCounts, id: string, name: string) {
   }
 }
 
+function isTurnBoundary(turn: dialog.Turn): bool {
+  let said = false
+  for (const part of turn.parts) {
+    if (part.kind == "result") {
+      return false
+    }
+    if (part.kind == "text" && part.meta != true && part.text.trim() != "" && part.text != prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+      said = true
+    }
+  }
+  return said
+}
+
+function operatorWords(turn: dialog.Turn): string {
+  return turn.parts.filter(part => part.kind == "text" && part.meta != true).map(part => dialog.textOf(part)).join("\n")
+}
+
 function countedTurns(turns: dialog.Turn[]): TurnReceiptCounts {
   let c = emptyCounts()
   let calls: Map<string, dialog.Part> = new Map()
