@@ -12,7 +12,8 @@ type Flow = {
   owners: Map<int, int>,
   terminal: Map<int, int>,
   region: Map<int, int>,
-  used: Map<int, bool>,
+  used: Map<int, int>,
+  madeAt: Map<int, int>,
   blocks: Map<int, int>,
   carriers: Map<int, int>,
   lent: Map<int, bool>
@@ -70,7 +71,7 @@ function carrier(t: schema.Tree, decl: int): bool {
   return form == typekey.FUNCTION || form == typekey.NAMED || form == typekey.LIST || form == typekey.MAP
 }
 
-function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region: int, block: int, spawned: bool) {
+function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region: int, block: int, statement: int, spawned: bool) {
   if (id < 0) {
     return
   }
@@ -78,7 +79,10 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region
   if (kind == tag.NAME) {
     const ref = t.nodes[id].ref
     if (ref >= 0 && t.nodes[ref].target == closures.CELL && flow.owners.get(ref) == fn) {
-      flow.used.set(ref, true)
+      const previous = flow.used.get(ref)
+      if (previous == null || previous < t.nodes[statement].tok) {
+        flow.used.set(ref, t.nodes[statement].tok)
+      }
     }
     if (ref >= 0 && carrier(t, ref)) {
       carries(flow, to, ref)
@@ -88,6 +92,7 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region
   if (kind == tag.ARROW && !t.nodes[id].target.startsWith("#")) {
     carries(flow, to, id)
     flow.region.set(id, region)
+    flow.madeAt.set(id, t.nodes[statement].tok)
     if (to == RETURNED) {
       flow.terminal.set(id, fn)
     }
@@ -117,7 +122,9 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region
       target = id
     } else if (kind == tag.RETURN_STMT) {
       target = RETURNED
-    } else if (kind == tag.TERNARY && i != 0) {
+    } else if (kind == tag.BINARY && (t.nodes[id].text == "==" || t.nodes[id].text == "!=")) {
+      target = CALLED
+    } else if ((kind == tag.BINARY && t.nodes[id].text == "??") || (kind == tag.TERNARY && i != 0)) {
       target = to
     } else if (kind == tag.ENTRY || kind == tag.RECORD_LIT || kind == tag.LIST_LIT) {
       target = to == RETURNED ? LEAVES : to
@@ -125,7 +132,7 @@ function trace(t: schema.Tree, mut flow: Flow, fn: int, id: int, to: int, region
       target = carrier(t, id) ? to : CALLED
     }
     const repeats = kind == tag.FOR_OF || kind == tag.WHILE_STMT || (kind == tag.FOR_STMT && i != 0)
-    trace(t, flow, kind == tag.ARROW ? id : fn, kid, target, kind == tag.ARROW || repeats ? id : region, kind == tag.BLOCK ? id : block, launch)
+    trace(t, flow, kind == tag.ARROW ? id : fn, kid, target, kind == tag.ARROW || repeats ? id : region, kind == tag.BLOCK ? id : block, kind == tag.BLOCK ? kid : statement, launch)
   }
 }
 
@@ -133,9 +140,9 @@ function frames(mut t: schema.Tree, b: schema.Table) {
   if (!t.sharing || t.arrows.length == 0) {
     return
   }
-  let flow: Flow = { sources: new Map(), out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), blocks: new Map(), carriers: new Map(), lent: new Map() }
+  let flow: Flow = { sources: new Map(), out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), madeAt: new Map(), blocks: new Map(), carriers: new Map(), lent: new Map() }
   for (const root of b.functions) {
-    trace(t, flow, root, t.nodes[root].kids[3], LEAVES, root, root, false)
+    trace(t, flow, root, t.nodes[root].kids[3], LEAVES, root, root, root, false)
   }
   let users: Map<int, int[]> = new Map()
   for (const arrow of t.arrows) {
@@ -186,7 +193,9 @@ function frames(mut t: schema.Tree, b: schema.Table) {
       for (const arrow of arrows) {
         if (far.has(arrow)) {
           const pinned = flow.carriers.get(arrow) == flow.blocks.get(decl)
-          const sole = arrows.length == 1 && (!flow.used.has(decl) || pinned) && flow.region.get(arrow) == flow.region.get(decl)
+          const last = flow.used.get(decl)
+          const made = flow.madeAt.get(arrow)
+          const sole = arrows.length == 1 && (last == null || made != null && last < made || pinned) && flow.region.get(arrow) == flow.region.get(decl)
           if (owner != -1 || (!sole && flow.terminal.get(arrow) != flow.owners.get(decl))) {
             owner = -2
             break
