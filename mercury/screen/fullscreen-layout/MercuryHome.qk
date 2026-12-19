@@ -58,6 +58,11 @@ door function keepRead(model: string, cwd: string): int uses files, shell, secre
   return jobs.kept(spawn readAndHold(model, cwd))
 }
 
+function firstFacts(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
+  readAndHold(model, cwd)
+  return heldFor(model, cwd)
+}
+
 function homeFacts(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
   if (claimRead(model, cwd)) {
     keepRead(model, cwd)

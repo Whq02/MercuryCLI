@@ -645,16 +645,15 @@ function windowDefaults(): AppStateStore.AppState uses files, shell, screen, clo
   return state
 }
 
-function presentRoot(mut state: AppStateStore.AppState) uses files, shell, screen, clock, random, network, secrets {
-  if (!openWindow()) {
-    return
-  }
+function prepareRoot(): AppStateStore.AppState uses files, shell, screen, clock, random, network, secrets {
+  let state = windowDefaults()
   const selector = engineModel.getEngineModel()
   state.model = selector
   state.effort = bootBirthFacts.bootBirthFacts().effort ?? ""
-  state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
+  const cwd = filesCwd.getCwd("")
+  state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", cwd)
   state.branch = branch()
-  state.homeFacts = MercuryHome.homeFacts(selector, shell.env("PWD") ?? "")
+  state.homeFacts = MercuryHome.firstFacts(selector, cwd)
   const permissionContext = permissionDoor.toolPermissionContext()
   state.permissionMode = permissionContext.mode
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
@@ -663,6 +662,13 @@ function presentRoot(mut state: AppStateStore.AppState) uses files, shell, scree
   state.strip = surfaceRoute.stripKeyMapHintOf("repl", surfaceRoute.presentStripStops(true), state.system)
   state.deck = fullscreen.isDeckPaneActive()
   state.expandedView = globalConfig.getGlobalConfig().expandedView == "tasks" ? "tasks" : "none"
+  return state
+}
+
+function presentRoot(mut state: AppStateStore.AppState) uses files, shell, screen, clock, random, network, secrets {
+  if (!openWindow()) {
+    return
+  }
   chat.hold(false)
   if (chat.dressed(state, clock.now(), "root")) {
     watch()
@@ -688,9 +694,10 @@ function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState u
   messagesMarkdown.detect()
   CliHighlightedCode.detect()
   SystemAPIErrorMessage.detect()
-  state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
+  const cwd = filesCwd.getCwd("")
+  state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", cwd)
   state.branch = branch()
-  state.homeFacts = MercuryHome.homeFacts(selector, shell.env("PWD") ?? "")
+  state.homeFacts = MercuryHome.homeFacts(selector, cwd)
   useApiKeyVerification.startReverify(false)
   if (!landing) {
     state.statusNotices = StatusNotices.read(selector)
