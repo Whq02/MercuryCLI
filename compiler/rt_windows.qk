@@ -1823,6 +1823,65 @@ function guardian(h: int, told: int) {
 
 const EVENT = 0x10000000000
 
+const WAIT_MULTIPLE = 164
+const NEW_EVENT = 165
+const SOCKET_EVENT = 167
+
+function waitEntry(fd: int, pipe: bool): int {
+  return pipe ? -fd - 1 : fd
+}
+
+function waitMany(h: int, cells: int, count: int, ms: int): int {
+  const handles = rt_heap.alloc(h, 8 * count + 16)
+  let size = 0
+  let sockets = 0
+  let peek = false
+  for (let i = 0; i < count; i += 1) {
+    const fd = load(cells + 8 * i)
+    if (fd < 0) {
+      peek = true
+    } else if (fd == 0) {
+      const input = handle(0)
+      if ((syscall(GET_CONSOLE_MODE, input, console(h) + SCRATCH, 0, 0, 0, 0) & 0xffffffff) != 0) {
+        store(handles + 8 * size, input)
+        size += 1
+      } else {
+        peek = true
+      }
+    } else if ((fd & EVENT) != 0) {
+      store(handles + 8 * size, fd - EVENT)
+      size += 1
+    } else {
+      if (sockets == 0) {
+        sockets = syscall(NEW_EVENT, 0, 1, 0, 0, 0, 0)
+        if (sockets != 0) {
+          store(handles + 8 * size, sockets)
+          size += 1
+        }
+      }
+      if (sockets == 0 || moved(syscall(SOCKET_EVENT, fd, sockets, 41, 0, 0, 0)) != 0) {
+        peek = true
+      }
+    }
+  }
+  const wait = (peek || size > 64) && ms > 1 ? 1 : ms
+  if (size == 0) {
+    pause(h, wait)
+  } else {
+    syscall(WAIT_MULTIPLE, size > 64 ? 64 : size, handles, 0, wait, 0, 0)
+  }
+  if (sockets != 0) {
+    for (let i = 0; i < count; i += 1) {
+      const fd = load(cells + 8 * i)
+      if (fd > 0 && (fd & EVENT) == 0) {
+        syscall(SOCKET_EVENT, fd, 0, 0, 0, 0, 0)
+      }
+    }
+    syscall(CLOSE_HANDLE, sockets, 0, 0, 0, 0, 0)
+  }
+  return rt_heap.freed(h, handles, 0)
+}
+
 function arrived(h: int, cell: int, fd: int, ms: int): int {
   if (fd == 0) {
     return awaited(h, ms)

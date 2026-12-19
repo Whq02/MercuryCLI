@@ -459,6 +459,17 @@ function awaited(h: int, ms: int): int {
   return retrying(POLL, cell, 1, span(h, ms, 1000000), 0) > 0 ? 1 : 0
 }
 
+function waitEntry(fd: int, _pipe: bool): int {
+  return (fd & 0xffffffff) | 1 << 32
+}
+
+function waitMany(_h: int, cells: int, count: int, ms: int): int {
+  const timeout = cells + count * 8
+  store(timeout, ms / 1000)
+  store(timeout + 8, ms % 1000 * 1000000)
+  return retrying(POLL, cells, count, timeout, 0)
+}
+
 function arrived(h: int, cell: int, fd: int, ms: int): int {
   store(cell, fd | READABLE)
   store(cell + 8, ms / 1000)
