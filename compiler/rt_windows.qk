@@ -1983,6 +1983,37 @@ function unlock(fd: int): int {
   return close(fd)
 }
 
+const LOCK_FILE_EX = 154
+
+function lockRange(h: int, path: int, at: int, size: int, exclusive: int): int {
+  const name = widen(h, path)
+  if (name == 0) {
+    return -2
+  }
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, exclusive != 0 ? 0xc0000000 : 0x80000000, 7, 0, 3, 0x80, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const span = rt_heap.alloc(h, 32)
+  store(span, 0)
+  store(span + 8, 0)
+  store(span + 16, at)
+  store(span + 24, 0)
+  const held = syscall(LOCK_FILE_EX, fd, exclusive != 0 ? 3 : 1, 0, size & 0xffffffff, size >> 32, span) & 0xffffffff
+  const why = held != 0 ? 0 : linux(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff)
+  rt_heap.free(h, span)
+  if (held != 0) {
+    return fd
+  }
+  close(fd)
+  return why == -32 || why == -33 ? -11 : why
+}
+
+function openPlace(h: int, path: int): int {
+  const name = widen(h, path)
+  return name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 7, 0, 3, 0x80, 0))
+}
+
 function self(h: int): int {
   return syscall(CURRENT_PROCESS_ID, 0, 0, 0, 0, 0, 0) & 0xffffffff
 }

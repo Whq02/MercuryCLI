@@ -171,6 +171,7 @@ function doors(): string[] {
     "98 shell.adoptOrphans(): string|null quiet",
     "99 shell.reap(int): bool word scalar quiet",
     "100 files.truncate(string, int): void raise rt_files.fault pair",
+    "101 files.writeAt(string, int, string): void raise rt_files.fault ask rt_door.placing",
     "11 network.now(): int scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"
@@ -217,6 +218,8 @@ function direct(): string[] {
     "0 files.held(string): bool call rt_fileops.held",
     "0 files.chdir(string): void raise rt_files.fault call rt_fileops.chdir",
     "0 files.unlock(int): void call rt_fileops.unlock",
+    "0 files.lockRange(string, int, int, bool): int raise rt_files.locking call rt_fileops.lockRange",
+    "0 files.unlockRange(int): void call rt_fileops.unlock",
     "0 shell.asked(): string|null call rt_heldprocess.asked",
     "0 shell.setenv(string, string|null): void call rt_args.set",
     "0 shell.secrets(): string[] call rt_os.kept",

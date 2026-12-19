@@ -5,7 +5,7 @@ function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
 function spent(h: int, operation: int, b: int, value: int): int {
   if (b != 0 && (operation & (layout.PAIR | layout.TEXTS)) != 0) {
     rt_heap.free(h, b)
-  } else if (b != 0 && ((operation & layout.OPERATION) == 8 || (operation & layout.OPERATION) == 89)) {
+  } else if (b != 0 && ((operation & layout.OPERATION) == 8 || (operation & layout.OPERATION) == 89 || (operation & layout.OPERATION) == 101)) {
     rt_heap.free(h, rt_list.get(b, 1))
     rt_heap.free(h, b)
   }
@@ -24,6 +24,10 @@ function sending(h: int, bytes: int, limit: int): int {
   rt_list.push(h, ask, bytes)
   rt_list.push(h, ask, rt_heap.box(h, limit))
   return ask
+}
+
+function placing(h: int, at: int, bytes: int): int {
+  return sending(h, bytes, at)
 }
 
 function trio(h: int, first: int, second: int, third: int): int {
@@ -215,6 +219,8 @@ function done(h: int, operation: int, a: int, b: int): int {
       return rt_os.reap(h, a)
     case 100:
       return rt_fileops.truncate(h, a, load(b))
+    case 101:
+      return rt_fileops.writeAt(h, a, rt_heap.unbox(rt_list.get(b, 1)), rt_list.get(b, 0))
     case 89:
       return rt_fileops.fresh(h, a, rt_list.get(b, 0), rt_heap.unbox(rt_list.get(b, 1)))
   }
