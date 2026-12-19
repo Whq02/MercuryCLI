@@ -288,12 +288,23 @@ function argvsOf(pids: int[]): Map<int, string[]> uses files, shell {
     }
     return argvs
   }
+  if (files.system() == "macos") {
+    try {
+      argvs = peerProcess.darwinArguments(pids)
+    } catch (e: system.Missing) {
+    }
+  }
+  const missing = pids.filter(pid => !argvs.has(pid))
+  if (missing.length == 0) {
+    return argvs
+  }
   try {
-    const out = shell.run(`${files.system() == "macos" ? "/bin/ps" : "ps"} -ww -o pid=,args= -p ${pids.join(",")}`, READ_TIMEOUT_MS)
+    const ps = files.system() == "macos" ? "/bin/ps" : "ps"
+    const out = shell.run([ps, "-ww", "-o", "pid=,args=", "-p", missing.join(",")], READ_TIMEOUT_MS)
     for (const line of out.stdout.split("\n")) {
       const words = wordsOf(line)
       const pid = int(words.at(0) ?? "")
-      if (pid != null && pids.includes(pid)) {
+      if (pid != null && missing.includes(pid) && words.length > 1) {
         argvs.set(pid, words.slice(1))
       }
     }
