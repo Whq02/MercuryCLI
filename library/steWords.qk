@@ -12,223 +12,535 @@ const CONJUNCTION = 1024
 const FINITE = VERB | THIRD | PAST
 const ACTION = FINITE | PARTICIPLE
 
-type Lexicon = { entries: int, words: Map<string, int>, senses: Map<string, string> }
+type Entry = { forms: string, role: int, meaning: string }
 
-let loaded: Lexicon = { entries: 0, words: new Map(), senses: new Map() }
+const DICTIONARY: Entry[] = [
+  { forms: "a", role: ARTICLE, meaning: "Introduce one item without identifying it yet." },
+  { forms: "an", role: ARTICLE, meaning: "Introduce one item before a vowel sound." },
+  { forms: "the", role: ARTICLE, meaning: "Refer to an item the reader can identify." },
+  { forms: "and", role: CONJUNCTION, meaning: "Join items that apply together." },
+  { forms: "or", role: CONJUNCTION, meaning: "Give a choice between alternatives." },
+  { forms: "if", role: CONJUNCTION, meaning: "Give a condition for the next clause." },
+  { forms: "unless", role: CONJUNCTION, meaning: "Give the condition that prevents an action." },
+  { forms: "when", role: CONJUNCTION, meaning: "Specify the event that triggers an action." },
+  { forms: "while", role: CONJUNCTION, meaning: "Show that two events overlap in time." },
+  { forms: "because", role: CONJUNCTION, meaning: "Give the cause of an event." },
+  { forms: "but", role: CONJUNCTION, meaning: "Introduce a contrast with the preceding clause." },
+  { forms: "so", role: CONJUNCTION, meaning: "Introduce the result of the previous clause." },
+  { forms: "that", role: CONJUNCTION, meaning: "Introduce the content of a statement." },
+  { forms: "than", role: CONJUNCTION, meaning: "Introduce the other side of a comparison." },
+  { forms: "until", role: CONJUNCTION, meaning: "Mark the event that ends a period." },
+  { forms: "whether", role: CONJUNCTION, meaning: "Introduce a question with two possible answers." },
+  { forms: "you", role: PRONOUN, meaning: "Refer to the reader of the instruction." },
+  { forms: "it", role: PRONOUN, meaning: "Refer to the single item just identified." },
+  { forms: "they", role: PRONOUN, meaning: "Refer to the people or items just identified." },
+  { forms: "them", role: PRONOUN, meaning: "Refer back to several objects of an action." },
+  { forms: "which", role: PRONOUN, meaning: "Refer to a particular member of a group." },
+  { forms: "who", role: PRONOUN, meaning: "Refer to a person by their role in a clause." },
+  { forms: "what", role: PRONOUN, meaning: "Refer to the information requested." },
+  { forms: "none", role: PRONOUN, meaning: "State that a set contains no applicable member." },
+  { forms: "this", role: PRONOUN, meaning: "Point to the single item in the current context." },
+  { forms: "these", role: PRONOUN, meaning: "Point to several items in the current context." },
+  { forms: "those", role: PRONOUN, meaning: "Point to several previously specified items." },
+  { forms: "something", role: PRONOUN, meaning: "Refer to an unspecified item." },
+  { forms: "anything", role: PRONOUN, meaning: "Refer to an item of any kind." },
+  { forms: "nothing", role: PRONOUN, meaning: "State that there is no item." },
+  { forms: "itself", role: PRONOUN, meaning: "Refer back to the subject as the object." },
+  { forms: "themselves", role: PRONOUN, meaning: "Refer back to multiple subjects as objects." },
+  { forms: "about", role: PREPOSITION, meaning: "Introduce the subject of a statement." },
+  { forms: "above", role: PREPOSITION, meaning: "Point to a higher position." },
+  { forms: "across", role: PREPOSITION, meaning: "Extend an operation over a set." },
+  { forms: "after", role: PREPOSITION, meaning: "Place an event later in a sequence." },
+  { forms: "against", role: PREPOSITION, meaning: "Introduce a comparison target." },
+  { forms: "along", role: PREPOSITION, meaning: "Specify the route of movement." },
+  { forms: "as", role: PREPOSITION, meaning: "Specify the role of an item." },
+  { forms: "at", role: PREPOSITION, meaning: "Specify a point in time or space." },
+  { forms: "before", role: PREPOSITION, meaning: "Place an event earlier in a sequence." },
+  { forms: "below", role: PREPOSITION, meaning: "Point to a lower position." },
+  { forms: "between", role: PREPOSITION, meaning: "Specify two boundaries." },
+  { forms: "by", role: PREPOSITION, meaning: "Identify the means of an action." },
+  { forms: "during", role: PREPOSITION, meaning: "Identify the period that contains an event." },
+  { forms: "except", role: PREPOSITION, meaning: "Exclude a case from a rule." },
+  { forms: "for", role: PREPOSITION, meaning: "Identify the target of an operation." },
+  { forms: "from", role: PREPOSITION, meaning: "Identify the starting point." },
+  { forms: "in", role: PREPOSITION, meaning: "Identify the container of an item." },
+  { forms: "inside", role: PREPOSITION, meaning: "Identify the interior of a boundary." },
+  { forms: "into", role: PREPOSITION, meaning: "Specify the destination container." },
+  { forms: "like", role: PREPOSITION, meaning: "Introduce a similar example." },
+  { forms: "of", role: PREPOSITION, meaning: "Identify a relationship to another item." },
+  { forms: "on", role: PREPOSITION, meaning: "Identify the surface or system involved." },
+  { forms: "onto", role: PREPOSITION, meaning: "Specify the destination surface." },
+  { forms: "outside", role: PREPOSITION, meaning: "Identify a location beyond a boundary." },
+  { forms: "over", role: PREPOSITION, meaning: "Specify the extent of coverage." },
+  { forms: "per", role: PREPOSITION, meaning: "Set a quantity for each unit." },
+  { forms: "plus", role: PREPOSITION, meaning: "Add a quantity to the previous quantity." },
+  { forms: "since", role: PREPOSITION, meaning: "Identify the start of the current period." },
+  { forms: "through", role: PREPOSITION, meaning: "Specify an intermediate point on a route." },
+  { forms: "to", role: PREPOSITION, meaning: "Give the target of an action." },
+  { forms: "under", role: PREPOSITION, meaning: "Identify the parent of a nested item." },
+  { forms: "via", role: PREPOSITION, meaning: "Specify the route to a target." },
+  { forms: "with", role: PREPOSITION, meaning: "Identify an accompanying item." },
+  { forms: "within", role: PREPOSITION, meaning: "Specify an enclosing limit." },
+  { forms: "without", role: PREPOSITION, meaning: "Exclude an item or action." },
+  { forms: "again", role: ADVERB, meaning: "Repeat the preceding operation." },
+  { forms: "alone", role: ADVERB, meaning: "Exclude other participants." },
+  { forms: "already", role: ADVERB, meaning: "Say that the event occurred earlier." },
+  { forms: "also", role: ADVERB, meaning: "Include another applicable case." },
+  { forms: "always", role: ADVERB, meaning: "Apply the statement in every case." },
+  { forms: "directly", role: ADVERB, meaning: "Omit an intermediate step." },
+  { forms: "else", role: ADVERB, meaning: "Identify the alternative case." },
+  { forms: "exactly", role: ADVERB, meaning: "Require an equal value without variation." },
+  { forms: "first", role: ADVERB, meaning: "Place an operation at the start of a sequence." },
+  { forms: "here", role: ADVERB, meaning: "Indicate the current location." },
+  { forms: "how", role: ADVERB, meaning: "Introduce the method for an operation." },
+  { forms: "immediately", role: ADVERB, meaning: "Start without a delay." },
+  { forms: "instead", role: ADVERB, meaning: "Substitute one choice for another." },
+  { forms: "later", role: ADVERB, meaning: "Defer an event to a subsequent time." },
+  { forms: "never", role: ADVERB, meaning: "Exclude an action in every case." },
+  { forms: "not", role: ADVERB, meaning: "Negate the next expression." },
+  { forms: "now", role: ADVERB, meaning: "Indicate the current time." },
+  { forms: "only", role: ADVERB, meaning: "Restrict a statement to the named case." },
+  { forms: "once", role: ADVERB, meaning: "Set the number of occurrences to one." },
+  { forms: "otherwise", role: ADVERB, meaning: "Introduce the result if the condition is false." },
+  { forms: "out", role: ADVERB, meaning: "Indicate movement from an enclosure." },
+  { forms: "separately", role: ADVERB, meaning: "Keep the operations independent." },
+  { forms: "then", role: ADVERB, meaning: "Place the next event in sequence." },
+  { forms: "there", role: ADVERB, meaning: "Indicate the location just specified." },
+  { forms: "together", role: ADVERB, meaning: "Combine the specified items." },
+  { forms: "twice", role: ADVERB, meaning: "Set the number of occurrences to two." },
+  { forms: "up", role: ADVERB, meaning: "Indicate movement to a higher position." },
+  { forms: "verbatim", role: ADVERB, meaning: "Preserve every character of the source." },
+  { forms: "where", role: ADVERB, meaning: "Introduce the location of an event." },
+  { forms: "why", role: ADVERB, meaning: "Ask for the reason." },
+  { forms: "still", role: ADVERB, meaning: "Indicate that a state continues." },
+  { forms: "back", role: ADVERB, meaning: "Indicate movement to the previous point." },
+  { forms: "nowhere", role: ADVERB, meaning: "Exclude all locations." },
+  { forms: "absolute", role: ADJECTIVE, meaning: "The path starts at a root." },
+  { forms: "active", role: ADJECTIVE, meaning: "The item currently participates in the operation." },
+  { forms: "additional", role: ADJECTIVE, meaning: "The item supplements an existing set." },
+  { forms: "all", role: ADJECTIVE, meaning: "Include every member of the set." },
+  { forms: "another", role: ADJECTIVE, meaning: "Identify a different instance." },
+  { forms: "any", role: ADJECTIVE, meaning: "Allow an unrestricted choice from the set." },
+  { forms: "available", role: ADJECTIVE, meaning: "The caller can use the item now." },
+  { forms: "bare", role: ADJECTIVE, meaning: "The value has no additional syntax." },
+  { forms: "both", role: ADJECTIVE, meaning: "Include the two specified items." },
+  { forms: "complete", role: ADJECTIVE, meaning: "The item has every required part." },
+  { forms: "current", role: ADJECTIVE, meaning: "The item applies at the present time." },
+  { forms: "each", role: ADJECTIVE, meaning: "Apply the rule independently to every member." },
+  { forms: "empty", role: ADJECTIVE, meaning: "The item contains no elements." },
+  { forms: "every", role: ADJECTIVE, meaning: "Include the entire specified group." },
+  { forms: "exact", role: ADJECTIVE, meaning: "The value permits no variation." },
+  { forms: "false", role: ADJECTIVE, meaning: "The condition does not hold." },
+  { forms: "final", role: ADJECTIVE, meaning: "The item ends the sequence." },
+  { forms: "full", role: ADJECTIVE, meaning: "The item contains the entire content." },
+  { forms: "high higher highest", role: ADJECTIVE, meaning: "The value is near the top of its range." },
+  { forms: "inclusive", role: ADJECTIVE, meaning: "Both endpoints belong to the range." },
+  { forms: "independent", role: ADJECTIVE, meaning: "The operation does not depend on another operation." },
+  { forms: "initial", role: ADJECTIVE, meaning: "The value applies at the start." },
+  { forms: "inline", role: ADJECTIVE, meaning: "The content appears in its surrounding text." },
+  { forms: "invalid", role: ADJECTIVE, meaning: "The value violates its format or constraints." },
+  { forms: "its", role: ADJECTIVE, meaning: "The item belongs to the subject." },
+  { forms: "large larger largest", role: ADJECTIVE, meaning: "The item has a high size relative to others." },
+  { forms: "last", role: ADJECTIVE, meaning: "The item comes after all others in the group." },
+  { forms: "live", role: ADJECTIVE, meaning: "The data comes from a running system." },
+  { forms: "local", role: ADJECTIVE, meaning: "The item is on the current machine." },
+  { forms: "long longer longest", role: ADJECTIVE, meaning: "The item has substantial length or duration." },
+  { forms: "low lower lowest", role: ADJECTIVE, meaning: "The value is near the bottom of its range." },
+  { forms: "main", role: ADJECTIVE, meaning: "The item has the primary role." },
+  { forms: "maximum", role: ADJECTIVE, meaning: "The value is the greatest permitted value." },
+  { forms: "minimum", role: ADJECTIVE, meaning: "The value is the least permitted value." },
+  { forms: "missing", role: ADJECTIVE, meaning: "The required item is absent." },
+  { forms: "more", role: ADJECTIVE, meaning: "The quantity exceeds a previous quantity." },
+  { forms: "multiple", role: ADJECTIVE, meaning: "The set contains more than one item." },
+  { forms: "new", role: ADJECTIVE, meaning: "The item did not exist in the prior state." },
+  { forms: "next", role: ADJECTIVE, meaning: "The item follows the current one." },
+  { forms: "no", role: ADJECTIVE, meaning: "The count of applicable items is zero." },
+  { forms: "nonzero", role: ADJECTIVE, meaning: "The value differs from zero." },
+  { forms: "off", role: ADJECTIVE, meaning: "The feature is not active." },
+  { forms: "one", role: ADJECTIVE, meaning: "The count is exactly 1." },
+  { forms: "two", role: ADJECTIVE, meaning: "The count is exactly 2." },
+  { forms: "three", role: ADJECTIVE, meaning: "The count is exactly 3." },
+  { forms: "four", role: ADJECTIVE, meaning: "The count is exactly 4." },
+  { forms: "five", role: ADJECTIVE, meaning: "The count is exactly 5." },
+  { forms: "six", role: ADJECTIVE, meaning: "The count is exactly 6." },
+  { forms: "seven", role: ADJECTIVE, meaning: "The count is exactly 7." },
+  { forms: "eight", role: ADJECTIVE, meaning: "The count is exactly 8." },
+  { forms: "nine", role: ADJECTIVE, meaning: "The count is exactly 9." },
+  { forms: "ten", role: ADJECTIVE, meaning: "The count is exactly 10." },
+  { forms: "optional", role: ADJECTIVE, meaning: "The caller can omit the item." },
+  { forms: "original", role: ADJECTIVE, meaning: "The item has not changed since the start." },
+  { forms: "other", role: ADJECTIVE, meaning: "The item differs from the one just identified." },
+  { forms: "partial", role: ADJECTIVE, meaning: "The result covers only part of the request." },
+  { forms: "plain", role: ADJECTIVE, meaning: "The content has no special formatting." },
+  { forms: "primary", role: ADJECTIVE, meaning: "The item has priority over alternatives." },
+  { forms: "private", role: ADJECTIVE, meaning: "Access is limited to the specified participants." },
+  { forms: "public", role: ADJECTIVE, meaning: "Anyone can access the item." },
+  { forms: "raw", role: ADJECTIVE, meaning: "The value has not been processed." },
+  { forms: "related", role: ADJECTIVE, meaning: "The items have a relevant connection." },
+  { forms: "relative", role: ADJECTIVE, meaning: "The path starts at a specified location." },
+  { forms: "remote", role: ADJECTIVE, meaning: "The target is on another machine." },
+  { forms: "same", role: ADJECTIVE, meaning: "The item is identical to the one specified." },
+  { forms: "second", role: ADJECTIVE, meaning: "The item follows the first item." },
+  { forms: "separate", role: ADJECTIVE, meaning: "The items remain distinct." },
+  { forms: "short shorter shortest", role: ADJECTIVE, meaning: "The item has a small length or duration." },
+  { forms: "single", role: ADJECTIVE, meaning: "The operation concerns one item." },
+  { forms: "small smaller smallest", role: ADJECTIVE, meaning: "The item has a low size relative to others." },
+  { forms: "structured", role: ADJECTIVE, meaning: "The content has a defined organization." },
+  { forms: "their", role: ADJECTIVE, meaning: "The item belongs to the subjects." },
+  { forms: "true", role: ADJECTIVE, meaning: "The condition holds." },
+  { forms: "unavailable", role: ADJECTIVE, meaning: "The caller cannot use the item now." },
+  { forms: "untracked", role: ADJECTIVE, meaning: "Version control has no record of the file." },
+  { forms: "valid", role: ADJECTIVE, meaning: "The value satisfies the applicable constraints." },
+  { forms: "whole", role: ADJECTIVE, meaning: "The item includes all its parts." },
+  { forms: "your", role: ADJECTIVE, meaning: "The item belongs to the reader." },
+  { forms: "be is was been", role: VERB, meaning: "State the condition or identity of the subject." },
+  { forms: "can", role: VERB, meaning: "Indicate that an action is possible." },
+  { forms: "cannot", role: VERB, meaning: "Indicate that an action is impossible." },
+  { forms: "must", role: VERB, meaning: "State a requirement." },
+  { forms: "will", role: VERB, meaning: "Describe a future event." },
+  { forms: "do does did done", role: VERB, meaning: "Perform a specified action." },
+  { forms: "have has had had", role: VERB, meaning: "Indicate that the subject possesses an item." },
+  { forms: "accept", role: VERB, meaning: "Take a supplied value as valid." },
+  { forms: "acknowledge", role: VERB, meaning: "Mark a message as received." },
+  { forms: "add", role: VERB, meaning: "Include a new item in a set." },
+  { forms: "allow", role: VERB, meaning: "Permit an action." },
+  { forms: "append", role: VERB, meaning: "Write content at the end." },
+  { forms: "apply applies applied applied", role: VERB, meaning: "Make a proposed change effective." },
+  { forms: "ask", role: VERB, meaning: "Request information or a decision." },
+  { forms: "assign", role: VERB, meaning: "Give a task or role to a participant." },
+  { forms: "attach", role: VERB, meaning: "Connect to an existing resource." },
+  { forms: "become becomes became become", role: VERB, meaning: "Change to the specified state." },
+  { forms: "begin begins began begun", role: VERB, meaning: "Start an activity." },
+  { forms: "block", role: VERB, meaning: "Prevent an operation from proceeding." },
+  { forms: "build builds built built", role: VERB, meaning: "Produce a runnable artifact from source." },
+  { forms: "call", role: VERB, meaning: "Invoke a tool or function." },
+  { forms: "cancel", role: VERB, meaning: "Stop a pending operation." },
+  { forms: "carry carries carried carried", role: VERB, meaning: "Include data in a transfer." },
+  { forms: "choose chooses chose chosen", role: VERB, meaning: "Select one available alternative." },
+  { forms: "clear", role: VERB, meaning: "Remove the current contents." },
+  { forms: "close", role: VERB, meaning: "End access to an open resource." },
+  { forms: "combine", role: VERB, meaning: "Join several inputs into one result." },
+  { forms: "compare", role: VERB, meaning: "Find differences between values." },
+  { forms: "confirm", role: VERB, meaning: "Verify a choice before it takes effect." },
+  { forms: "connect", role: VERB, meaning: "Establish a communication channel." },
+  { forms: "contain", role: VERB, meaning: "Include an item as a member." },
+  { forms: "continue", role: VERB, meaning: "Proceed with the current activity." },
+  { forms: "copy copies copied copied", role: VERB, meaning: "Produce an identical instance elsewhere." },
+  { forms: "create", role: VERB, meaning: "Make an item that did not exist." },
+  { forms: "cut cuts cut cut", role: VERB, meaning: "Remove a selected part." },
+  { forms: "decode", role: VERB, meaning: "Read information from a representation." },
+  { forms: "defer", role: VERB, meaning: "Postpone an operation until it is needed." },
+  { forms: "delete", role: VERB, meaning: "Remove an item permanently." },
+  { forms: "disable", role: VERB, meaning: "Make a feature unavailable." },
+  { forms: "display", role: VERB, meaning: "Make information visible on the screen." },
+  { forms: "edit", role: VERB, meaning: "Change existing content." },
+  { forms: "enable", role: VERB, meaning: "Make a feature available." },
+  { forms: "end", role: VERB, meaning: "Bring an activity to completion." },
+  { forms: "enter", role: VERB, meaning: "Supply input to an interface." },
+  { forms: "exclude", role: VERB, meaning: "Omit an item from a result." },
+  { forms: "execute", role: VERB, meaning: "Carry out a command." },
+  { forms: "exist", role: VERB, meaning: "Be present in the specified location." },
+  { forms: "expand", role: VERB, meaning: "Show the hidden parts of an item." },
+  { forms: "fail", role: VERB, meaning: "End without the required result." },
+  { forms: "fetch fetches fetched fetched", role: VERB, meaning: "Retrieve data from a remote source." },
+  { forms: "filter", role: VERB, meaning: "Keep only items that satisfy a condition." },
+  { forms: "find finds found found", role: VERB, meaning: "Locate a specified item." },
+  { forms: "finish finishes finished finished", role: VERB, meaning: "Complete an activity." },
+  { forms: "follow", role: VERB, meaning: "Go to the next item in a sequence." },
+  { forms: "get gets got got", role: VERB, meaning: "Obtain an existing value." },
+  { forms: "give gives gave given", role: VERB, meaning: "Supply an item to a recipient." },
+  { forms: "go goes went gone", role: VERB, meaning: "Move to the specified destination." },
+  { forms: "identify identifies identified identified", role: VERB, meaning: "Specify which item is meant." },
+  { forms: "include", role: VERB, meaning: "Make an item part of a larger item." },
+  { forms: "insert", role: VERB, meaning: "Put new content at a specified position." },
+  { forms: "install", role: VERB, meaning: "Prepare a program for use." },
+  { forms: "keep keeps kept kept", role: VERB, meaning: "Retain the item in its current state." },
+  { forms: "launch launches launched launched", role: VERB, meaning: "Start a program or agent." },
+  { forms: "leave leaves left left", role: VERB, meaning: "Keep an existing state unchanged." },
+  { forms: "let lets let let", role: VERB, meaning: "Permit a participant to act." },
+  { forms: "limit", role: VERB, meaning: "Restrict a quantity to a specified range." },
+  { forms: "link", role: VERB, meaning: "Associate an item with its destination." },
+  { forms: "list", role: VERB, meaning: "Give the members of a set." },
+  { forms: "load", role: VERB, meaning: "Make a resource available in memory." },
+  { forms: "make makes made made", role: VERB, meaning: "Create the specified result." },
+  { forms: "manage", role: VERB, meaning: "Control the lifetime of a resource." },
+  { forms: "mark", role: VERB, meaning: "Assign a visible or recorded status." },
+  { forms: "match matches matched matched", role: VERB, meaning: "Satisfy a given pattern." },
+  { forms: "merge", role: VERB, meaning: "Combine changes into one result." },
+  { forms: "move", role: VERB, meaning: "Change the location of an item." },
+  { forms: "need", role: VERB, meaning: "Depend on a specified item." },
+  { forms: "obey", role: VERB, meaning: "Act in accordance with an instruction." },
+  { forms: "omit omits omitted omitted", role: VERB, meaning: "Leave an item out of the input." },
+  { forms: "open", role: VERB, meaning: "Start access to a resource." },
+  { forms: "overwrite overwrites overwrote overwritten", role: VERB, meaning: "Replace all existing content." },
+  { forms: "pass passes passed passed", role: VERB, meaning: "Supply a value to an operation." },
+  { forms: "paste", role: VERB, meaning: "Insert copied content." },
+  { forms: "permit permits permitted permitted", role: VERB, meaning: "Authorize an action." },
+  { forms: "pick", role: VERB, meaning: "Choose a particular item." },
+  { forms: "post", role: VERB, meaning: "Send a message to a shared channel." },
+  { forms: "press presses pressed pressed", role: VERB, meaning: "Operate a key or button." },
+  { forms: "provide", role: VERB, meaning: "Make a required item available." },
+  { forms: "put puts put put", role: VERB, meaning: "Place an item at a location." },
+  { forms: "read reads read read", role: VERB, meaning: "Obtain information from a source." },
+  { forms: "receive", role: VERB, meaning: "Take in information that another participant sends." },
+  { forms: "record", role: VERB, meaning: "Store information for later use." },
+  { forms: "refuse", role: VERB, meaning: "Decline a request." },
+  { forms: "remove", role: VERB, meaning: "Take an item out of its current location." },
+  { forms: "repeat", role: VERB, meaning: "Perform an action another time." },
+  { forms: "replace", role: VERB, meaning: "Put new content in place of existing content." },
+  { forms: "report", role: VERB, meaning: "Give the result of an operation." },
+  { forms: "request", role: VERB, meaning: "Ask a system to perform an operation." },
+  { forms: "require", role: VERB, meaning: "Make an item necessary." },
+  { forms: "restore", role: VERB, meaning: "Return an item to a previous state." },
+  { forms: "resume", role: VERB, meaning: "Continue an interrupted activity." },
+  { forms: "retry retries retried retried", role: VERB, meaning: "Try a failed operation again." },
+  { forms: "return", role: VERB, meaning: "Give a result to the caller." },
+  { forms: "run runs ran run", role: VERB, meaning: "Execute a program or task." },
+  { forms: "save", role: VERB, meaning: "Write data to persistent storage." },
+  { forms: "search searches searched searched", role: VERB, meaning: "Look for items that satisfy a condition." },
+  { forms: "select", role: VERB, meaning: "Choose a member of a set." },
+  { forms: "send sends sent sent", role: VERB, meaning: "Transfer information to a recipient." },
+  { forms: "set sets set set", role: VERB, meaning: "Assign a specified value." },
+  { forms: "show shows showed shown", role: VERB, meaning: "Present information to the reader." },
+  { forms: "skip skips skipped skipped", role: VERB, meaning: "Continue without processing this item." },
+  { forms: "specify specifies specified specified", role: VERB, meaning: "State an exact requirement." },
+  { forms: "start", role: VERB, meaning: "Begin an operation." },
+  { forms: "stay", role: VERB, meaning: "Remain in the current state." },
+  { forms: "stop stops stopped stopped", role: VERB, meaning: "End a running activity." },
+  { forms: "store", role: VERB, meaning: "Keep data for later use." },
+  { forms: "support", role: VERB, meaning: "Provide a specified capability." },
+  { forms: "take takes took taken", role: VERB, meaning: "Accept a specified input." },
+  { forms: "tell tells told told", role: VERB, meaning: "Give information to a person or agent." },
+  { forms: "treat", role: VERB, meaning: "Handle an item in the specified manner." },
+  { forms: "try tries tried tried", role: VERB, meaning: "Attempt to perform an operation." },
+  { forms: "update", role: VERB, meaning: "Change data to its current value." },
+  { forms: "use", role: VERB, meaning: "Perform an operation with a specified resource." },
+  { forms: "verify verifies verified verified", role: VERB, meaning: "Determine whether a claim is true." },
+  { forms: "wait", role: VERB, meaning: "Pause until the specified event." },
+  { forms: "wake wakes woke woken", role: VERB, meaning: "Resume an inactive agent." },
+  { forms: "watch watches watched watched", role: VERB, meaning: "Observe changes over time." },
+  { forms: "win wins won won", role: VERB, meaning: "Take precedence over another choice." },
+  { forms: "work", role: VERB, meaning: "Operate as intended." },
+  { forms: "write writes wrote written", role: VERB, meaning: "Put data into a destination." },
+  { forms: "action", role: NOUN, meaning: "A single operation that a tool can perform." },
+  { forms: "address", role: NOUN, meaning: "A value that identifies a destination." },
+  { forms: "agent", role: NOUN, meaning: "A model that performs work in a session." },
+  { forms: "alias aliases", role: NOUN, meaning: "An alternative name for an item." },
+  { forms: "anchor", role: NOUN, meaning: "An identifier for a particular version of content." },
+  { forms: "answer", role: NOUN, meaning: "A response to a question." },
+  { forms: "approval", role: NOUN, meaning: "Permission for an operation to proceed." },
+  { forms: "argument", role: NOUN, meaning: "A value supplied to a command or function." },
+  { forms: "artifact", role: NOUN, meaning: "A file produced by an operation." },
+  { forms: "background", role: NOUN, meaning: "The execution context outside the active interaction." },
+  { forms: "base", role: NOUN, meaning: "The starting point for a comparison." },
+  { forms: "batch batches", role: NOUN, meaning: "A group of operations submitted together." },
+  { forms: "board", role: NOUN, meaning: "A shared channel for crew messages." },
+  { forms: "body bodies", role: NOUN, meaning: "The main content of a message." },
+  { forms: "boundary boundaries", role: NOUN, meaning: "A limit between two regions." },
+  { forms: "branch branches", role: NOUN, meaning: "An independent line of changes." },
+  { forms: "budget", role: NOUN, meaning: "The amount available for an operation." },
+  { forms: "button", role: NOUN, meaning: "A control that initiates an action." },
+  { forms: "byte", role: NOUN, meaning: "A unit of eight bits." },
+  { forms: "caller", role: NOUN, meaning: "The participant that invokes an operation." },
+  { forms: "captain", role: NOUN, meaning: "The agent responsible for a team." },
+  { forms: "case", role: NOUN, meaning: "A particular situation to which a rule applies." },
+  { forms: "cell", role: NOUN, meaning: "A unit of executable notebook content." },
+  { forms: "change", role: NOUN, meaning: "A difference between two states." },
+  { forms: "character", role: NOUN, meaning: "A single element of text." },
+  { forms: "check", role: NOUN, meaning: "An operation that verifies a condition." },
+  { forms: "choice", role: NOUN, meaning: "An available alternative." },
+  { forms: "claim", role: NOUN, meaning: "A statement that requires evidence." },
+  { forms: "code", role: NOUN, meaning: "Instructions written in a programming language." },
+  { forms: "column", role: NOUN, meaning: "A horizontal position in a line or table." },
+  { forms: "command", role: NOUN, meaning: "An instruction for a program to execute." },
+  { forms: "comment", role: NOUN, meaning: "An annotation attached to content." },
+  { forms: "commit", role: NOUN, meaning: "A recorded group of changes in version control." },
+  { forms: "completion", role: NOUN, meaning: "The end of an operation." },
+  { forms: "condition", role: NOUN, meaning: "A requirement for an action to occur." },
+  { forms: "connection", role: NOUN, meaning: "A channel between two endpoints." },
+  { forms: "content", role: NOUN, meaning: "The information that an item contains." },
+  { forms: "context", role: NOUN, meaning: "The information available to the model for a turn." },
+  { forms: "control", role: NOUN, meaning: "An interface element for an action." },
+  { forms: "conversation", role: NOUN, meaning: "The messages exchanged in a session." },
+  { forms: "crew", role: NOUN, meaning: "The agents that work together on an assignment." },
+  { forms: "crewmate", role: NOUN, meaning: "An agent assigned part of a larger task." },
+  { forms: "daemon", role: NOUN, meaning: "A background process that hosts sessions." },
+  { forms: "data", role: NOUN, meaning: "Information in a form a program can process." },
+  { forms: "default", role: NOUN, meaning: "The value used when the caller omits an input." },
+  { forms: "definition", role: NOUN, meaning: "A declaration that gives a symbol its meaning." },
+  { forms: "description", role: NOUN, meaning: "Text that explains an item." },
+  { forms: "diff", role: NOUN, meaning: "A view of the differences between two versions." },
+  { forms: "directory directories", role: NOUN, meaning: "A container for files and other directories." },
+  { forms: "document", role: NOUN, meaning: "A file that presents information to a reader." },
+  { forms: "effort", role: NOUN, meaning: "The amount of reasoning requested from a model." },
+  { forms: "engine", role: NOUN, meaning: "A component that performs a specialized operation." },
+  { forms: "entry entries", role: NOUN, meaning: "One item in a collection." },
+  { forms: "environment", role: NOUN, meaning: "The settings and resources available to a process." },
+  { forms: "error", role: NOUN, meaning: "A condition that prevents the requested outcome." },
+  { forms: "event", role: NOUN, meaning: "An occurrence recorded by the system." },
+  { forms: "evidence", role: NOUN, meaning: "Information that supports or contradicts a claim." },
+  { forms: "example", role: NOUN, meaning: "A specific instance that illustrates a rule." },
+  { forms: "exit", role: NOUN, meaning: "The termination of a process." },
+  { forms: "expression", role: NOUN, meaning: "Code that computes a value." },
+  { forms: "extension", role: NOUN, meaning: "An optional component that adds a capability." },
+  { forms: "family families", role: NOUN, meaning: "A group of related models." },
+  { forms: "field", role: NOUN, meaning: "One named part of a record." },
+  { forms: "file", role: NOUN, meaning: "A named collection of data in storage." },
+  { forms: "folder", role: NOUN, meaning: "A directory shown in a file interface." },
+  { forms: "format", role: NOUN, meaning: "The rules for representing data." },
+  { forms: "function", role: NOUN, meaning: "A named operation in a program." },
+  { forms: "hint", role: NOUN, meaning: "A short description that helps the reader choose." },
+  { forms: "hook", role: NOUN, meaning: "An action triggered by a specific event." },
+  { forms: "hunk", role: NOUN, meaning: "A group of neighboring lines in a diff." },
+  { forms: "identifier", role: NOUN, meaning: "A value that distinguishes one item from another." },
+  { forms: "image", role: NOUN, meaning: "A visual representation stored as data." },
+  { forms: "index indexes", role: NOUN, meaning: "A position in an ordered sequence." },
+  { forms: "input", role: NOUN, meaning: "Data supplied to an operation." },
+  { forms: "instruction", role: NOUN, meaning: "A statement that directs the reader to act." },
+  { forms: "item", role: NOUN, meaning: "One member of a collection." },
+  { forms: "job", role: NOUN, meaning: "An independently scheduled unit of work." },
+  { forms: "key", role: NOUN, meaning: "A name used to retrieve a value." },
+  { forms: "keyword", role: NOUN, meaning: "A word that has a special function in a language." },
+  { forms: "label", role: NOUN, meaning: "Text that identifies an item on the screen." },
+  { forms: "language", role: NOUN, meaning: "A system of rules for writing instructions or information." },
+  { forms: "lead", role: NOUN, meaning: "The agent responsible for the session." },
+  { forms: "line", role: NOUN, meaning: "A sequence of characters between line breaks." },
+  { forms: "location", role: NOUN, meaning: "A position within a resource." },
+  { forms: "log", role: NOUN, meaning: "A time-ordered record of events." },
+  { forms: "loop", role: NOUN, meaning: "A sequence of operations that repeats." },
+  { forms: "manual", role: NOUN, meaning: "A document that explains how to use a product." },
+  { forms: "memory memories", role: NOUN, meaning: "Information retained between turns." },
+  { forms: "message", role: NOUN, meaning: "An item sent from one participant to another." },
+  { forms: "method", role: NOUN, meaning: "An operation associated with a type." },
+  { forms: "mode", role: NOUN, meaning: "A set of rules that controls how a feature operates." },
+  { forms: "model", role: NOUN, meaning: "A system that generates a response from input." },
+  { forms: "name", role: NOUN, meaning: "Text that identifies an item." },
+  { forms: "note", role: NOUN, meaning: "An additional explanation for the reader." },
+  { forms: "number", role: NOUN, meaning: "A value that expresses a quantity." },
+  { forms: "object", role: NOUN, meaning: "A collection of named values." },
+  { forms: "operation", role: NOUN, meaning: "An action performed by a program." },
+  { forms: "operator", role: NOUN, meaning: "The person who controls the session." },
+  { forms: "option", role: NOUN, meaning: "An input that changes how an operation runs." },
+  { forms: "order", role: NOUN, meaning: "The sequence of items." },
+  { forms: "output", role: NOUN, meaning: "Data produced by an operation." },
+  { forms: "page", role: NOUN, meaning: "One division of a document." },
+  { forms: "parameter", role: NOUN, meaning: "A named input to an operation." },
+  { forms: "part", role: NOUN, meaning: "A component of a larger item." },
+  { forms: "path", role: NOUN, meaning: "The location of a file or directory." },
+  { forms: "pattern", role: NOUN, meaning: "A specification of what to find." },
+  { forms: "permission", role: NOUN, meaning: "Authority to perform an operation." },
+  { forms: "picture", role: NOUN, meaning: "An image the reader can see." },
+  { forms: "plan", role: NOUN, meaning: "A proposed set of changes." },
+  { forms: "position", role: NOUN, meaning: "A location in a sequence." },
+  { forms: "prefix prefixes", role: NOUN, meaning: "Text at the start of a value." },
+  { forms: "preview", role: NOUN, meaning: "A view of a proposed change before it takes effect." },
+  { forms: "process processes", role: NOUN, meaning: "An instance of a running program." },
+  { forms: "profile", role: NOUN, meaning: "The settings for a particular environment." },
+  { forms: "program", role: NOUN, meaning: "An executable set of instructions." },
+  { forms: "project", role: NOUN, meaning: "The files and settings for a unit of work." },
+  { forms: "prompt", role: NOUN, meaning: "The input that starts a model turn." },
+  { forms: "provider", role: NOUN, meaning: "A service that supplies access to a model." },
+  { forms: "question", role: NOUN, meaning: "A request for information." },
+  { forms: "range", role: NOUN, meaning: "A continuous part of an ordered set." },
+  { forms: "receipt", role: NOUN, meaning: "A record of the result of an operation." },
+  { forms: "reference", role: NOUN, meaning: "A use of a symbol defined elsewhere." },
+  { forms: "refusal", role: NOUN, meaning: "A response that rejects an operation." },
+  { forms: "replacement", role: NOUN, meaning: "The new content for a change." },
+  { forms: "reply replies", role: NOUN, meaning: "A message in response to an earlier message." },
+  { forms: "repository repositories", role: NOUN, meaning: "A versioned collection of project files." },
+  { forms: "result", role: NOUN, meaning: "The outcome of an operation." },
+  { forms: "role", role: NOUN, meaning: "A responsibility assigned to a participant." },
+  { forms: "row", role: NOUN, meaning: "One horizontal group of values in a table." },
+  { forms: "rule", role: NOUN, meaning: "A requirement that applies to a particular case." },
+  { forms: "runtime", role: NOUN, meaning: "The program that executes code for a language." },
+  { forms: "sample", role: NOUN, meaning: "An example the user can open." },
+  { forms: "schema", role: NOUN, meaning: "The required structure of data." },
+  { forms: "scope", role: NOUN, meaning: "The set of items an operation can affect." },
+  { forms: "screen", role: NOUN, meaning: "The visible area of an interface." },
+  { forms: "script", role: NOUN, meaning: "A sequence of commands stored as text." },
+  { forms: "seat", role: NOUN, meaning: "An identified participant in a crew." },
+  { forms: "section", role: NOUN, meaning: "A named division of a document." },
+  { forms: "sequence", role: NOUN, meaning: "Items arranged in a specific order." },
+  { forms: "server", role: NOUN, meaning: "A program that answers requests from clients." },
+  { forms: "service", role: NOUN, meaning: "A program that remains available for later operations." },
+  { forms: "session", role: NOUN, meaning: "A conversation and its associated state." },
+  { forms: "setting", role: NOUN, meaning: "A saved value that controls behavior." },
+  { forms: "shell", role: NOUN, meaning: "A program that interprets commands." },
+  { forms: "size", role: NOUN, meaning: "The quantity of space an item occupies." },
+  { forms: "skill", role: NOUN, meaning: "A reusable set of instructions for an agent." },
+  { forms: "snapshot", role: NOUN, meaning: "The state of a resource at one point in time." },
+  { forms: "source", role: NOUN, meaning: "The origin of data." },
+  { forms: "state", role: NOUN, meaning: "The current values that describe a system." },
+  { forms: "status", role: NOUN, meaning: "A description of the current state." },
+  { forms: "step", role: NOUN, meaning: "One action in a procedure." },
+  { forms: "string", role: NOUN, meaning: "An ordered sequence of characters." },
+  { forms: "symbol", role: NOUN, meaning: "A name with a specific meaning in code." },
+  { forms: "syntax", role: NOUN, meaning: "The rules for arranging language elements." },
+  { forms: "system", role: NOUN, meaning: "A set of components that work together." },
+  { forms: "table", role: NOUN, meaning: "A set of values arranged in rows and columns." },
+  { forms: "target", role: NOUN, meaning: "The item an operation acts on." },
+  { forms: "task", role: NOUN, meaning: "A unit of work assigned to a participant." },
+  { forms: "team", role: NOUN, meaning: "A group of participants with a shared goal." },
+  { forms: "test", role: NOUN, meaning: "A procedure that checks a program against an expected result." },
+  { forms: "text", role: NOUN, meaning: "Information written as characters." },
+  { forms: "thread", role: NOUN, meaning: "A group of related messages." },
+  { forms: "time", role: NOUN, meaning: "A point or duration on a clock." },
+  { forms: "token", role: NOUN, meaning: "A unit of text that a model processes." },
+  { forms: "tool", role: NOUN, meaning: "An operation that a model can invoke." },
+  { forms: "turn", role: NOUN, meaning: "One cycle of input and response." },
+  { forms: "type", role: NOUN, meaning: "A category of values with common properties." },
+  { forms: "unit", role: NOUN, meaning: "A standard quantity used for measurement." },
+  { forms: "user", role: NOUN, meaning: "The person who requests the work." },
+  { forms: "value", role: NOUN, meaning: "The information held by a variable or field." },
+  { forms: "variable", role: NOUN, meaning: "A named place for a value." },
+  { forms: "version", role: NOUN, meaning: "An identified state of a resource." },
+  { forms: "warning", role: NOUN, meaning: "A notice of a possible problem." },
+  { forms: "window", role: NOUN, meaning: "A visible region of an application." },
+  { forms: "word", role: NOUN, meaning: "A unit of natural language text." },
+]
 
-door function install(data: Lexicon) {
-  loaded = data
+type Vocabulary = { roles: Map<string, int>, definitions: Map<string, string> }
+
+function define(mut vocab: Vocabulary, word: string, role: int, meaning: string) {
+  vocab.roles.set(word, (vocab.roles.get(word) ?? 0) | role)
+  vocab.definitions.set(word, meaning)
 }
 
-door function ready(): bool {
-  return loaded.entries > 0
+function compileVocabulary(): Vocabulary {
+  let vocab: Vocabulary = { roles: new Map(), definitions: new Map() }
+  for (const entry of DICTIONARY) {
+    const forms = entry.forms.split(" ")
+    const word = forms[0]
+    define(vocab, word, entry.role, entry.meaning)
+    if (entry.role == VERB) {
+      if (forms.length == 1 && ["must", "will", "can", "cannot"].includes(word)) continue
+      const past = forms.at(2) ?? word + (word.endsWith("e") ? "d" : "ed")
+      define(vocab, forms.at(1) ?? word + "s", THIRD, entry.meaning)
+      define(vocab, past, PAST, entry.meaning)
+      define(vocab, forms.at(3) ?? past, PARTICIPLE, entry.meaning)
+    } else if (entry.role == NOUN) {
+      define(vocab, forms.at(1) ?? word + (word.endsWith("ch") || word.endsWith("s") ? "es" : "s"), NOUN, entry.meaning)
+    } else {
+      for (const form of forms.slice(1)) define(vocab, form, entry.role, entry.meaning)
+    }
+  }
+  return vocab
 }
+
+let dictionary: Vocabulary = compileVocabulary()
 
 door function lookup(word: string): int {
-  return loaded.words.get(word) ?? 0
+  return dictionary.roles.get(word) ?? 0
 }
 
-door function sense(pair: string): string {
-  return loaded.senses.get(pair) ?? ""
-}
-
-function role(tag: string): int {
-  return match (tag) {
-    "n" => NOUN,
-    "v" => VERB,
-    "adj" => ADJECTIVE,
-    "adv" => ADVERB,
-    "pron" => PRONOUN,
-    "art" => ARTICLE,
-    "prep" => PREPOSITION,
-    "conj" => CONJUNCTION,
-    _ => 0
-  }
-}
-
-function add(mut words: Map<string, int>, term: string, flags: int) {
-  const key = term.toLowerCase()
-  if (key != "") {
-    words.set(key, (words.get(key) ?? 0) | flags)
-  }
-}
-
-function column(line: string): string {
-  const end = line.indexOf("  ")
-  return (end < 0 ? line : line.slice(0, end)).trim()
+door function meaning(word: string): string {
+  return dictionary.definitions.get(word) ?? ""
 }
 
 function letters(text: string): bool {
   for (let i = 0; i < text.length; i += 1) {
     const c = text[i]
-    if (c >= "a" && c <= "z" || c >= "A" && c <= "Z") {
-      return true
-    }
+    if (c >= "a" && c <= "z" || c >= "A" && c <= "Z") return true
   }
   return false
-}
-
-function sensePairs(mut data: Lexicon, text: string, rule: string, good: bool) {
-  let words: string[] = []
-  let word = ""
-  const line = text.toLowerCase()
-  for (let i = 0; i <= line.length; i += 1) {
-    const ch = line.charAt(i)
-    if (ch >= "a" && ch <= "z") {
-      word += ch
-    } else if (word != "") {
-      if (!["a", "an", "the", "this", "that", "these", "your", "its"].includes(word)) {
-        words.push(word)
-      }
-      word = ""
-    }
-  }
-  for (let i = 0; i + 1 < words.length; i += 1) {
-    const head = words[i]
-    const classes = data.words.get(head) ?? 0
-    if ((classes & ACTION) == 0) {
-      continue
-    }
-    const key = `${head} ${words[i + 1]}`
-    if (good) {
-      data.senses.delete(key)
-    } else {
-      data.senses.set(key, rule)
-    }
-  }
-}
-
-function parse(source: string): Lexicon {
-  let data: Lexicon = { entries: 0, words: new Map(), senses: new Map() }
-  const lines = source.split("\n")
-  let started = false
-  let forms = 0
-  let before = ""
-  let degree = false
-  for (const raw of lines) {
-    const line = raw.trimEnd()
-    if (!started) {
-      started = line.startsWith("(part of speech)") && line.includes("ALTERNATIVES") && line.includes("STE EXAMPLE")
-      continue
-    }
-    const open = line.indexOf("(")
-    const close = line.indexOf(")")
-    const tag = open >= 0 && open <= 18 && close > open && close < 23 ? role(line.slice(open + 1, close)) : 0
-    const first = column(line)
-    if (tag != 0) {
-      forms = 0
-      degree = false
-      const term = open == 0 ? before : line.slice(0, open).trim()
-      if (term.length <= 23 && letters(term) && term == term.toUpperCase() && !term.includes("  ")) {
-        data.entries += 1
-        add(data.words, term, tag)
-        forms = tag == VERB && line.charAt(close + 1) == "," ? 1 : 0
-        degree = tag == ADJECTIVE
-      }
-    } else if (first != "" && first == first.toUpperCase() && letters(first)) {
-      if (forms > 0) {
-        for (const piece of first.split(",")) {
-          const term = piece.trim()
-          if (term != "" && forms <= 3) {
-            add(data.words, term, forms == 1 ? THIRD : forms == 2 ? PAST : PARTICIPLE)
-            forms += 1
-          }
-        }
-        if (!first.endsWith(",") || forms > 3) {
-          forms = 0
-        }
-      } else if (degree && (first.startsWith("(") || first.endsWith(")"))) {
-        for (const part of first.replaceAll("(", "").replaceAll(")", "").split(",")) {
-          add(data.words, part.trim(), ADJECTIVE)
-        }
-        degree = first.endsWith(",")
-      }
-    }
-    before = first
-  }
-  let rule = ""
-  for (const raw of lines) {
-    const line = raw.trim()
-    if (line.startsWith("Rule ")) {
-      rule = line.slice(5).split(" ")[0]
-    }
-    if (["1.3", "9.2", "9.3"].includes(rule)) {
-      if (line.startsWith("Non-STE:")) {
-        sensePairs(data, line.slice(8), rule, false)
-      } else if (line.startsWith("STE:")) {
-        sensePairs(data, line.slice(4), rule, true)
-      }
-    }
-  }
-  return data
-}
-
-function makeFolder(path: string) uses files fails files.NotFound | files.Denied {
-  if (path == "") {
-    return
-  }
-  const stat = files.stat(path) catch {
-    const cut = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
-    if (cut > 0) {
-      makeFolder(path.slice(0, cut))
-    }
-    files.mkdir(path)
-    return
-  }
-  if (stat.kind != "folder") {
-    fail files.Denied { path }
-  }
-}
-
-function load(given: string): string uses files, shell {
-  const home = shell.env("QUICKSILVER_HOME") ?? `${shell.env("HOME") ?? shell.env("USERPROFILE") ?? ""}/.quicksilver`
-  const dir = `${home}/ste100`
-  const setting = files.read(`${dir}/standard`) catch { "" }
-  const path = given != "" ? given : shell.env("QUICKSILVER_STE_STANDARD") ?? setting.trim()
-  const missing = "STE word check did not run: "
-  install({ entries: 0, words: new Map(), senses: new Map() })
-  if (path == "") {
-    return missing + "set QUICKSILVER_STE_STANDARD or use --standard with a local Issue 9 PDF or layout text."
-  }
-  const hash = files.digest(path) catch { return `${missing}cannot read ${path}.` }
-  const cache = `${dir}/v1-${hash}.json`
-  const saved = files.read(cache) catch { "" }
-  if (saved != "") {
-    const found = catch json.parse<Lexicon>(saved)
-    if (found.ok && found.value.entries == 875) {
-      install(found.value)
-      return ""
-    }
-  }
-  let text = ""
-  if (path.toLowerCase().endsWith(".pdf")) {
-    const read = shell.run(["pdftotext", "-layout", "-enc", "UTF-8", path, "-"]) catch {
-      return missing + "install pdftotext or give the output of pdftotext -layout."
-    }
-    if (read.code != 0) {
-      return `${missing}${read.stderr.trim()}`
-    }
-    text = read.stdout
-  } else {
-    text = files.read(path) catch { return `${missing}cannot read ${path}.` }
-  }
-  if (!text.toUpperCase().includes("ISSUE 9") || !text.includes("ASD-STE100")) {
-    return missing + "expected ASD-STE100 Issue 9."
-  }
-  const data = parse(text)
-  if (data.entries != 875) {
-    return `${missing}read ${data.entries} of 875 entries. Use the Issue 9 PDF or pdftotext -layout.`
-  }
-  install(data)
-  const temp = `${cache}.${shell.self()}`
-  try {
-    makeFolder(dir)
-    files.write(temp, json.stringify(data))
-    files.chmod(temp, 0o600)
-    files.rename(temp, cache)
-  } catch (e: files.NotFound | files.Denied) {
-    files.remove(temp) catch {}
-    return "STE: read 875 entries. Could not save the local cache."
-  }
-  return `STE: cached 875 entries from Issue 9 in ${cache}.`
 }
