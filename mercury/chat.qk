@@ -20,6 +20,10 @@ let app: Screen | null = null
 
 let hop = ""
 
+let born = 0
+
+let dressedUp = false
+
 let chatTarget: route.Target | null = null
 
 function entered(keyboard: capabilities.KeyboardModes, capture: bool, system: string): string {
@@ -32,12 +36,19 @@ door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: 
   }
   screen.write(entered(keyboard, capture, system))
   app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, used: [], imaging: null, clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
+  born += 1
+  dressedUp = false
   return true
+}
+
+door function generation(): int {
+  return born
 }
 
 door function dressed(state: AppStateStore.AppState, now: int) uses screen, clock, files, shell {
   if (app != null) {
     app.state = state
+    dressedUp = true
     const print = pendingInput.fingerprint(state.composer)
     app.draft = { seen: print, changedAt: now, saved: print }
     renderer.paint(app, now)
@@ -756,6 +767,9 @@ door function pass(bytes: string | null, now: int): int uses files, shell, scree
     app.closing = true
     app.stopping = true
     return -1
+  }
+  if (hop != "" || !dressedUp) {
+    return ChatKeys.leaving(app, bytes)
   }
   const wait = ChatKeys.advance(app, bytes, now)
   const length = app.state.history.length

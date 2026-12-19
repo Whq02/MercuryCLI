@@ -1994,9 +1994,9 @@ function start(now: int, held: contracts.ConcourseSnapshotV1 | null): Board uses
     doorNoteAt: 0,
     doorCtx: "",
     snapshot,
-    builtAt: now,
+    builtAt: held == null ? now : 0,
     stamp: stampOf(),
-    stampAt: now,
+    stampAt: held == null ? now : 0,
     failing: false,
     peek: "",
     region: carriedRegion(carried),
@@ -2106,15 +2106,14 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
   let b = start(clock.now(), held)
   b.chatPresent = chatPresent
   reopenedPicker(b)
-  if (held != null) {
-    paint(b, clock.now())
-    rebuild(b, clock.now())
+  if (held == null) {
+    pumped(b, clock.now())
   }
-  pumped(b, clock.now())
   paint(b, clock.now())
   while (b.landing == null) {
     const now = clock.now()
-    const wait = b.reader.pending != "" ? HELD : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : TICK * 6
+    const ahead = keyCarry.take()
+    const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" ? HELD : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : TICK * 6
     const bytes = screen.keys(wait)
     if (bytes == null) {
       b.landing = { kind: "quit", record: "", dir: "" }
@@ -2129,18 +2128,20 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       found = keys.flush(reader)
     }
     b.reader = reader
+    found = ahead.concat(found)
     if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {
       b.previous = compositor.start()
       paint(b, clock.now())
     }
-    for (const key of found) {
+    for (let i = 0; i < found.length; i += 1) {
       const draftBefore = b.liveDraft.text
       const marksBefore = b.markedIds.join("\n")
-      press(b, key, clock.now())
+      press(b, found[i], clock.now())
       if (b.liveDraft.text != draftBefore || b.markedIds.join("\n") != marksBefore) {
         b.broadcastArmed = false
       }
       if (b.landing != null) {
+        keyCarry.keep(found.slice(i + 1))
         break
       }
     }
