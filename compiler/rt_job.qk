@@ -36,6 +36,7 @@ const WORDS = 712
 const DROPPED_READS = 720
 const STDOUT = 728
 const STDERR = 744
+const EMPTY_TICK = STDERR + 16
 const INSIDE = 0x100000000
 
 const SERIAL = 8
@@ -269,7 +270,8 @@ function begin(h: int, args: int, program: int, code: int, words: int, namedRoot
   if (namedRoots == 0 || first != 0 && load(first + layout.LENGTH) == 8 && load(first + layout.TEXT) == 0x64726f6365722d2d) {
     input = rt_journal.begin(h, args, program)
   }
-  const state = rt_heap.alloc(h, STDERR + 16)
+  const state = rt_heap.alloc(h, EMPTY_TICK + 8)
+  store(state + EMPTY_TICK, -1)
   store(h + STATE, state)
   store(state + SIGNALS, rt_map.make(h, 0, 0))
   store(state + NEXT_SIGNAL, 0)
@@ -302,6 +304,7 @@ function again(h: int, f: int, pc: int): int {
     const list = state + (load(load(task + PARK) + KIND) == TAPE ? TAPED : PARKED)
     store(task + NEXT, load(list))
     store(list, task)
+    store(state + EMPTY_TICK, -1)
     return 0
   }
   return ready(state, task)
@@ -608,7 +611,11 @@ function next(h: int): int {
     const turns = load(state + TURNS) + 1
     store(state + TURNS, turns < ROUSE ? turns : 0)
     if (turns >= ROUSE) {
-      rouse(h, state)
+      const tick = rt_os.steady(h) / 1000000
+      if (load(state + EMPTY_TICK) != tick) {
+        store(state + EMPTY_TICK, tick)
+        rouse(h, state)
+      }
     }
   }
   let task = pick(state)
@@ -850,6 +857,7 @@ function rouse(h: int, state: int): int {
     const rest = load(task + NEXT)
     const record = load(task + PARK)
     const key = load(record + KIND) == INPUT && !reads(task)
+    if (key) { store(state + EMPTY_TICK, -1) }
     const pressed = key && rt_screen.inputReady(h, record + SCRATCH, load(record + HANDLE), 0)
     let ready = false
     if (group != 0 && batched(record)) {
@@ -876,6 +884,7 @@ function rouse(h: int, state: int): int {
     }
     task = rest
   }
+  if (woke != 0) { store(state + EMPTY_TICK, -1) }
   if (group != 0) { rt_heap.free(h, group) }
   return woke
 }
