@@ -59,7 +59,16 @@ function pickTranscriber(local: LocalTranscriberRead): TranscriberResolution {
 }
 
 function localTranscriberRead(): LocalTranscriberRead uses files, shell {
+  return readWithModel(whisperModels.checkWhisperModel(whisperModels.resolveWhisperModelPin(), null, false))
+}
+
+function canTranscribeClip(): bool uses files, shell {
   const model = whisperModels.checkWhisperModel(whisperModels.resolveWhisperModelPin(), null, false)
+  if (model.state != "present") return false
+  return readWithModel(model).state == "ok"
+}
+
+function readWithModel(model: whisperModels.WhisperModelCheck): LocalTranscriberRead uses files, shell {
   match (model) {
     { state: "present", path, name, language } => {
       if (tensor.accepts(path)) {
