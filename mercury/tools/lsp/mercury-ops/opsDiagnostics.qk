@@ -15,17 +15,17 @@ function opDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsT
   }
   if (got.kind == "no-claimant") {
     const extension = lspServerManager.extensionOf(env.absolutePath)
-    return opsTypes.out(prompts.lspNotCheckedUnclaimed(display, extension, opsPull.remedyForUnclaimedExtension(extension, env.cwd)), 0, 0, "failed", `no language server claims '${extension}'`)
+    return opsTypes.paired(ideLspText.lspNotCheckedUnclaimed(display, extension, opsPull.remedyForUnclaimedExtension(extension, env.cwd)), 0, 0, "failed", `no language server claims '${extension}'`)
   }
   if (got.kind == "unavailable") {
     const words = opsPull.unavailableWords(w, got.failed, env.absolutePath, env.cwd)
-    return opsTypes.out(prompts.lspNotChecked(display, words.what, words.remedy), 0, 0, "failed", words.what)
+    return opsTypes.paired(ideLspText.lspNotChecked(display, words.what, words.remedy), 0, 0, "failed", words.what)
   }
   if (got.kind == "unsupported") {
-    return opsTypes.out(prompts.lspNotCheckedPushOnly(display, got.pushOnly.join(", "), got.pushOnly.length == 1), 0, 0, "indeterminate", "no pull capability and no published report")
+    return opsTypes.paired(ideLspText.lspNotCheckedPushOnly(display, got.pushOnly.join(", "), got.pushOnly.length == 1), 0, 0, "indeterminate", "no pull capability and no published report")
   }
   if (got.kind == "protocol-violation") {
-    return opsTypes.out(prompts.lspDiagnosticsIndeterminate(display, got.detail), 0, 0, "indeterminate", "diagnostic protocol violation \u{2014} indeterminate")
+    return opsTypes.paired(ideLspText.lspDiagnosticsIndeterminate(display, got.detail), 0, 0, "indeterminate", "diagnostic protocol violation \u{2014} indeterminate")
   }
   let notes: string[] = []
   if (got.pulledFrom.length > 0) {
@@ -44,7 +44,7 @@ function opDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsT
   const partly = got.failed.length > 0 || got.unheard.length > 0
   const provenance = prompts.lspProvenance(got.kind == "fresh", got.docVersion, sourceNote)
   if (got.items.length == 0) {
-    return opsTypes.out(partly ? prompts.lspNoDiagnosticsPartly(display, provenance) : prompts.lspClean(display, provenance), 0, 0, partly ? "indeterminate" : "succeeded", `${partly ? "no diagnostics, partly checked" : "clean"} ${provenance}`)
+    return opsTypes.paired(partly ? ideLspText.lspNoDiagnosticsPartly(display, provenance) : ideLspText.lspClean(display, provenance), 0, 0, partly ? "indeterminate" : "succeeded", `${partly ? "no diagnostics, partly checked" : "clean"} ${provenance}`)
   }
   const sorted = opsShared.sortDiagnostics(got.items)
   let lines: string[] = []

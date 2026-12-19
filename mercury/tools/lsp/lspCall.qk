@@ -7,12 +7,12 @@ const EVIDENCE_MAX_CHARS = 160
 
 type Letter = { tool: string, input: json.Value, seat: string, cwd: string, id: string }
 
-type Answer = { result: string, outcome: string, output: json.Value, operation: string, evidence: string, changedPaths: string[], details: json.Value }
+type Answer = { result: string, modelText?: string, outcome: string, output: json.Value, operation: string, evidence: string, changedPaths: string[], details: json.Value }
 
-type Ran = { output: Map<string, json.Value>, evidence: string | null, changedPaths: string[], details: json.Value }
+type Ran = { modelText?: string, output: Map<string, json.Value>, evidence: string | null, changedPaths: string[], details: json.Value }
 
-function plain(output: Map<string, json.Value>): Ran {
-  return { output, evidence: null, changedPaths: [], details: null }
+function plain(output: Map<string, json.Value>, modelText?: string): Ran {
+  return { output, modelText, evidence: null, changedPaths: [], details: null }
 }
 
 let notedInvalid = ""
@@ -30,10 +30,10 @@ door function consumeInvalidLspServersNote(): string uses shell, network {
   return ` ${note}`
 }
 
-function settled(operation: string, result: string, filePath: string, outcome: string, resultCount: int, fileCount: int): Map<string, json.Value> {
+function settled(operation: string, result: ideResult.Note, filePath: string, outcome: string, resultCount: int, fileCount: int): Ran {
   let out: Map<string, json.Value> = new Map()
   out.set("operation", operation)
-  out.set("result", result)
+  out.set("result", result.today)
   out.set("filePath", filePath)
   if (resultCount >= 0) {
     out.set("resultCount", resultCount)
@@ -42,10 +42,10 @@ function settled(operation: string, result: string, filePath: string, outcome: s
     out.set("fileCount", fileCount)
   }
   out.set("outcome", outcome)
-  return out
+  return plain(out, resultText.changed(result.today, result.text))
 }
 
-function failed(operation: string, result: string, filePath: string): Map<string, json.Value> {
+function failed(operation: string, result: ideResult.Note, filePath: string): Ran {
   return settled(operation, result, filePath, "failed", -1, -1)
 }
 
@@ -68,9 +68,9 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
   if (letter.tool == "LspRead" && readOp == "impact") {
     try {
       const impact = workspaceImpact.projectImpact(w, own, lspTools.callTargets(own, letter.seat), letter.cwd, letter.seat)
-      ran.output = settled(readOp, impact.result, own.filePath ?? "", impact.outcome, impact.resultCount, impact.fileCount)
+      ran = settled(readOp, ideResult.verbatim(impact.result), own.filePath ?? "", impact.outcome, impact.resultCount, impact.fileCount)
     } catch (e: ideTransaction.TxFault) {
-      ran.output = failed(readOp, e.message, own.filePath ?? "")
+      ran = failed(readOp, ideResult.verbatim(e.message), own.filePath ?? "")
     }
   } else {
     const operation = metaLsp.lspEngineOperation(letter.tool, own.operation ?? "", own.paths, own.line, own.organizeImports)
@@ -89,7 +89,7 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
   const result = output.get("result") ?? null
   const outcome = output.get("outcome") ?? null
   const said = result != null && result.kind == "string" ? result : ""
-  const answer: Answer = { result: said, outcome: outcome != null && outcome.kind == "string" ? outcome : "", output, operation: effectOperation, evidence: (ran.evidence ?? said.split("\n")[0]).slice(0, EVIDENCE_MAX_CHARS), changedPaths: ran.changedPaths, details: ran.details }
+  const answer: Answer = { result: said, modelText: ran.modelText, outcome: outcome != null && outcome.kind == "string" ? outcome : "", output, operation: effectOperation, evidence: (ran.evidence ?? said.split("\n")[0]).slice(0, EVIDENCE_MAX_CHARS), changedPaths: ran.changedPaths, details: ran.details }
   return json.stringify(answer)
 }
 
@@ -109,7 +109,7 @@ function endLineUnits(path: string, endLine: int): int uses files {
   return workspaceEditApply.bytesToUnits(own, 0, own.length)
 }
 
-function startFailure(w: lspServerManager.World, e: lspServerManager.LspError, operation: string, filePath: string, path: string, cwd: string): Map<string, json.Value> | null uses files {
+function startFailure(w: lspServerManager.World, e: lspServerManager.LspError, operation: string, filePath: string, path: string, cwd: string): Ran | null uses files {
   if (!e.start) {
     return null
   }
@@ -120,24 +120,24 @@ function startFailure(w: lspServerManager.World, e: lspServerManager.LspError, o
     title = failureWords.serverTitle(w.servers[i], path)
     remedy = failureWords.remedyForLanguageServer(w.servers[i], path, e.cause, cwd)
   }
-  return failed(operation, prompts.lspStartFailed(operation, title, e.cause, remedy), filePath)
+  return failed(operation, ideLspText.lspStartFailed(operation, title, e.cause, remedy), filePath)
 }
 
-function operationFailure(w: lspServerManager.World, e: lspServerManager.LspError, operation: string, filePath: string, absolutePath: string, cwd: string): Map<string, json.Value> uses files {
+function operationFailure(w: lspServerManager.World, e: lspServerManager.LspError, operation: string, filePath: string, absolutePath: string, cwd: string): Ran uses files {
   const start = startFailure(w, e, operation, filePath, absolutePath, cwd)
   if (start != null) {
     return start
   }
-  return failed(operation, prompts.lspOperationFailed(operation, e.message), filePath)
+  return failed(operation, ideLspText.lspOperationFailed(operation, e.message), filePath)
 }
 
-function unclaimedFileResult(operation: string, filePath: string, absolutePath: string, cwd: string): Map<string, json.Value> uses files, shell, network {
+function unclaimedFileResult(operation: string, filePath: string, absolutePath: string, cwd: string): Ran uses files, shell, network {
   let ext = lspServerManager.extensionOf(absolutePath)
   if (ext == "") {
     ext = paths.basename(filesPath.style(), absolutePath)
   }
   const unclaimed = failureWords.unclaimedCause(ext, cwd)
-  return failed(operation, prompts.lspUnclaimed(operation, ext, unclaimed.cause, unclaimed.remedy, consumeInvalidLspServersNote()), filePath)
+  return failed(operation, ideLspText.lspUnclaimed(operation, ext, unclaimed.cause, unclaimed.remedy, consumeInvalidLspServersNote()), filePath)
 }
 
 function gitignoredPathSet(candidates: string[], cwd: string): string[] uses files, shell, network {
@@ -222,7 +222,7 @@ function countTree(nodes: json.Value[]): int {
   return total
 }
 
-function runWorkspaceSymbolOp(mut w: lspServerManager.World, input: lspSchemas.Input, filePath: string, absolutePath: string, cwd: string): Map<string, json.Value> uses files, shell, network, clock {
+function runWorkspaceSymbolOp(mut w: lspServerManager.World, input: lspSchemas.Input, filePath: string, absolutePath: string, cwd: string): Ran uses files, shell, network, clock {
   const query = input.query ?? ""
   let server = -1
   let target = ""
@@ -235,7 +235,7 @@ function runWorkspaceSymbolOp(mut w: lspServerManager.World, input: lspSchemas.I
   } else {
     const chosen = firstCallServer.workspaceSymbolServer(w, query, cwd)
     if (chosen == null) {
-      return failed("workspaceSymbol", prompts.lspNoServerConfigured(consumeInvalidLspServersNote()), filePath)
+      return failed("workspaceSymbol", ideLspText.lspNoServerConfigured(consumeInvalidLspServersNote()), filePath)
     }
     server = chosen.server
     target = chosen.path
@@ -262,20 +262,20 @@ function runWorkspaceSymbolOp(mut w: lspServerManager.World, input: lspSchemas.I
       }
     }
     if (raw == null) {
-      return settled("workspaceSymbol", prompts.lspNoSymbolsFor(query), filePath, "no-change", 0, 0)
+      return settled("workspaceSymbol", ideLspText.lspNoSymbolsFor(query), filePath, "no-change", 0, 0)
     }
     const incomplete = wirecore.at(response, "incompleteError")
     const filtered = filterGitignored(raw, cwd, true)
     const limit = math.min(input.limit ?? WORKSPACE_SYMBOL_DEFAULT_LIMIT, WORKSPACE_SYMBOL_MAX_LIMIT)
     const bounded = lspFormatters.boundWorkspaceSymbols(filtered, limit)
-    let notes: string[] = [lspFormatters.formatWorkspaceSymbolResult(bounded.shown, cwd)]
+    let notes: ideResult.Note[] = [lspFormatters.formatWorkspaceSymbolResult(bounded.shown, cwd)]
     if (bounded.truncated) {
-      notes.push(prompts.lspShowingSymbols(bounded.shown.length, bounded.total, WORKSPACE_SYMBOL_MAX_LIMIT))
+      notes.push(ideLspText.lspShowingSymbols(bounded.shown.length, bounded.total, WORKSPACE_SYMBOL_MAX_LIMIT))
     }
     if (incomplete != null && incomplete.kind == "string") {
-      notes.push(prompts.lspSymbolsIncomplete(incomplete))
+      notes.push(ideLspText.lspSymbolsIncomplete(incomplete))
     }
-    const formatted = notes.join("\n\n")
+    const formatted: ideResult.Note = { today: notes.map(n => n.today).join("\n\n"), text: notes.map(n => n.text).join("\n\n") }
     if (filtered.length == 0) {
       return settled("workspaceSymbol", formatted, filePath, "no-change", 0, 0)
     }
@@ -290,7 +290,7 @@ function runWorkspaceSymbolOp(mut w: lspServerManager.World, input: lspSchemas.I
     if (start != null) {
       return start
     }
-    return failed("workspaceSymbol", prompts.lspWorkspaceSymbolFailed(query, e.message), filePath)
+    return failed("workspaceSymbol", ideLspText.lspWorkspaceSymbolFailed(query, e.message), filePath)
   }
 }
 
@@ -300,7 +300,7 @@ function positionParams(uri: string, input: lspSchemas.Input): string {
 
 function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string, filePath: string, absolutePath: string, cwd: string): Ran uses files, network, clock, shell, screen, random {
   if (!mercuryLsp.mercuryLspEnabled()) {
-    return plain(failed(operation, prompts.lspBridgeDisabled(letter.tool), filePath))
+    return failed(operation, ideLspText.lspBridgeDisabled(letter.tool), filePath)
   }
   const env: opsTypes.OpEnv = { input, operation, filePath, line: input.line ?? 1, character: input.character ?? 1, absolutePath, cwd, seat: letter.seat, allowed: true }
   let oldName: string | null = null
@@ -312,7 +312,9 @@ function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchema
   try {
     const op = mercuryOps.runMercuryLspOp(w, env, letter.id)
     const lower = op.result.toLowerCase()
-    const resultText = op.outcome == "failed" && lower.includes("no language server") ? `${op.result}${consumeInvalidLspServersNote()}` : op.result
+    const suffix = op.outcome == "failed" && lower.includes("no language server") ? consumeInvalidLspServersNote() : ""
+    const resultText = op.result + suffix
+    const model = op.modelText
     let out: Map<string, json.Value> = new Map()
     out.set("operation", operation)
     out.set("result", resultText)
@@ -342,9 +344,9 @@ function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchema
     if (op.plan != "") {
       out.set("plan", op.plan)
     }
-    return { output: out, evidence: op.evidence, changedPaths: op.written, details: op.details }
+    return { output: out, modelText: model == null ? null : model + suffix, evidence: op.evidence, changedPaths: op.written, details: op.details }
   } catch (e: lspServerManager.LspError) {
-    return plain(operationFailure(w, e, operation, filePath, absolutePath, cwd))
+    return operationFailure(w, e, operation, filePath, absolutePath, cwd)
   }
 }
 
@@ -355,10 +357,10 @@ function runLspOperation(mut w: lspServerManager.World, letter: Letter, input: l
   if (mercuryOps.BRIDGE_OPERATIONS.includes(operation)) {
     return bridged(w, letter, input, operation, filePath, absolutePath, cwd)
   }
-  return plain(readOperation(w, letter.seat, input, operation, filePath, absolutePath, cwd))
+  return readOperation(w, letter.seat, input, operation, filePath, absolutePath, cwd)
 }
 
-function readOperation(mut w: lspServerManager.World, seat: string, input: lspSchemas.Input, operation: string, filePath: string, absolutePath: string, cwd: string): Map<string, json.Value> uses files, shell, network, clock, random {
+function readOperation(mut w: lspServerManager.World, seat: string, input: lspSchemas.Input, operation: string, filePath: string, absolutePath: string, cwd: string): Ran uses files, shell, network, clock, random {
   lspServerManager.revalidateOpenDocuments(w)
   if (operation == "workspaceSymbol") {
     return runWorkspaceSymbolOp(w, input, filePath, absolutePath, cwd)
@@ -370,13 +372,13 @@ function readOperation(mut w: lspServerManager.World, seat: string, input: lspSc
         const info = files.stat(absolutePath)
         if (info.size > MAX_ANALYZABLE_FILE_BYTES) {
           const tenths = (info.size + 50000) / 100000
-          return failed(operation, prompts.lspFileTooLarge(`${tenths / 10}.${tenths % 10}`), filePath)
+          return failed(operation, ideLspText.lspFileTooLarge(`${tenths / 10}.${tenths % 10}`), filePath)
         }
         content = files.read(absolutePath)
       } catch (e: NotFound) {
-        return failed(operation, prompts.lspOperationFailed(operation, prompts.lspNoSuchFile("open", absolutePath)), filePath)
+        return failed(operation, ideLspText.lspOperationFailed(operation, prompts.lspNoSuchFile("open", absolutePath)), filePath)
       } catch (e: Denied) {
-        return failed(operation, prompts.lspOperationFailed(operation, prompts.lspNoAccess("open", absolutePath)), filePath)
+        return failed(operation, ideLspText.lspOperationFailed(operation, prompts.lspNoAccess("open", absolutePath)), filePath)
       }
       lspDiagnosticRegistry.claimDiagnosticsLook(w, absolutePath, seat)
       lspServerManager.openFile(w, absolutePath, content)
@@ -399,7 +401,7 @@ function readOperation(mut w: lspServerManager.World, seat: string, input: lspSc
     } else if (operation == "incomingCalls" || operation == "outgoingCalls") {
       method = "textDocument/prepareCallHierarchy"
     } else {
-      return failed(operation, prompts.lspOperationFailed(operation, prompts.lspNoBaseMapping(operation)), filePath)
+      return failed(operation, ideLspText.lspOperationFailed(operation, ideLspText.lspNoBaseMapping(operation).today), filePath)
     }
     const answer = lspServerManager.sendRequest(w, absolutePath, method, params)
     if (!answer.claimed) {
@@ -414,7 +416,7 @@ function readOperation(mut w: lspServerManager.World, seat: string, input: lspSc
         prepared = [response]
       }
       if (prepared.length == 0) {
-        return settled(operation, prompts.LSP_NO_CALL_HIERARCHY_ITEM, filePath, "no-change", 0, 0)
+        return settled(operation, ideResultWords.LSP_NO_CALL_HIERARCHY_ITEM, filePath, "no-change", 0, 0)
       }
       const callMethod = operation == "incomingCalls" ? "callHierarchy/incomingCalls" : "callHierarchy/outgoingCalls"
       const calls = lspServerManager.sendRequest(w, absolutePath, callMethod, `{"item":${json.stringify(prepared[0])}}`).value
@@ -449,7 +451,7 @@ function readOperation(mut w: lspServerManager.World, seat: string, input: lspSc
     }
     if (operation == "hover") {
       const result = lspFormatters.formatHoverResult(response)
-      const has = result != prompts.LSP_NO_HOVER
+      const has = result.today != ideResultWords.LSP_NO_HOVER.today
       return settled(operation, result, filePath, "succeeded", has ? 1 : 0, has ? 1 : 0)
     }
     let symbols: json.Value[] | null = null

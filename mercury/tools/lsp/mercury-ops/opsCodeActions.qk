@@ -130,14 +130,14 @@ function formatActionRows(actions: json.Value[]): string {
   return rows.join("\n")
 }
 
-function refuse(reason: string): opsTypes.OpOutput {
-  let out = opsTypes.out(prompts.lspRefactorRefused(reason), 0, 0, "failed", reason)
+function refuse(reason: ideResult.Note): opsTypes.OpOutput {
+  let out = opsTypes.paired(ideLspText.lspRefactorRefused(reason), 0, 0, "failed", reason.today)
   out.applied = 0
   return out
 }
 
-function failedApply(result: string, evidence: string): opsTypes.OpOutput {
-  let out = opsTypes.out(result, 0, 0, "failed", evidence)
+function failedApply(result: ideResult.Note, evidence: string): opsTypes.OpOutput {
+  let out = opsTypes.paired(result, 0, 0, "failed", evidence)
   out.applied = 0
   return out
 }
@@ -258,42 +258,42 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
     }
   }
   if (language == "" && intent != "") {
-    return refuse(opsPull.remedyForUnclaimedExtension(extension, env.cwd))
+    return refuse(ideResult.verbatim(opsPull.remedyForUnclaimedExtension(extension, env.cwd)))
   }
   if (intent == "" && (input.newName != null || input.value != null)) {
-    return refuse(prompts.LSP_REFACTOR_NEEDS_NAMED)
+    return refuse(ideLspWords.LSP_REFACTOR_NEEDS_NAMED)
   }
   const native = tsRefactors.native(w, primary)
   const clang = language == "cpp" || language == "c"
   const newName = input.newName ?? ""
   if (intent != "") {
     if (input.kind != null || input.actionId != null || input.actionIndex != null) {
-      return refuse(prompts.LSP_REFACTOR_OR_SELECTOR)
+      return refuse(ideLspWords.LSP_REFACTOR_OR_SELECTOR)
     }
     if (target == "" && intent == "moveSymbol") {
-      return refuse(prompts.LSP_REFACTOR_USE_MOVE_SYMBOL)
+      return refuse(ideLspWords.LSP_REFACTOR_USE_MOVE_SYMBOL)
     }
     if (clang && !["extractFunction", "extractVariable", "moveSymbol"].includes(intent)) {
-      return refuse(prompts.LSP_REFACTOR_CLANGD_LIMITS)
+      return refuse(ideLspWords.LSP_REFACTOR_CLANGD_LIMITS)
     }
     if (!clang && !native && language != "rust" && language != "go" && language != "python") {
-      return refuse(prompts.LSP_REFACTOR_NOT_HERE)
+      return refuse(ideLspWords.LSP_REFACTOR_NOT_HERE)
     }
     const adding = language == "python" && intent == "addParameter"
     if (!adding && (input.value != null || input.newName != null && !intent.startsWith("extract"))) {
-      return refuse(prompts.LSP_REFACTOR_NEW_NAME_ONLY)
+      return refuse(ideLspWords.LSP_REFACTOR_NEW_NAME_ONLY)
     }
     if (adding && ((input.value ?? "").trim() == "" || newName == "")) {
-      return refuse(prompts.LSP_REFACTOR_PYTHON_ADD_PARAMETER)
+      return refuse(ideLspWords.LSP_REFACTOR_PYTHON_ADD_PARAMETER)
     }
     if (language == "rust" && intent.endsWith("Parameter")) {
-      return refuse(prompts.LSP_REFACTOR_RUST_SIGNATURE)
+      return refuse(ideLspWords.LSP_REFACTOR_RUST_SIGNATURE)
     }
     if (language == "go" && intent == "addParameter") {
-      return refuse(prompts.LSP_REFACTOR_GO_ADD_PARAMETER)
+      return refuse(ideLspWords.LSP_REFACTOR_GO_ADD_PARAMETER)
     }
     if (input.newName != null && !identifier(newName)) {
-      return refuse(prompts.LSP_REFACTOR_IDENTIFIER)
+      return refuse(ideLspWords.LSP_REFACTOR_IDENTIFIER)
     }
   }
   const source = opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
@@ -301,7 +301,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   if (intent != "" && language == "python") {
     const prepared = pythonRefactor.preparePython(w, env, source, intent, range, target)
     if (!prepared.ok) {
-      return refuse(prepared.reason)
+      return refuse(ideResult.verbatim(prepared.reason))
     }
     const operation = target != "" ? "moveSymbol" : "codeActions"
     if (input.apply != true) {
@@ -313,11 +313,11 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
     const moved = goRefactor.prepareGoMove(w, env, source, target, range.start)
     const prepared = moved.prepared
     if (!prepared.ok) {
-      return refuse(prepared.reason)
+      return refuse(ideResult.verbatim(prepared.reason))
     }
     let output = input.apply != true ? opsPreview.previewOf(env, "moveSymbol", prepared.files, prepared.snapshots, prompts.LSP_PURPOSE_GO) : opsApply.applyPrepared(w, env, "moveSymbol", prepared.files, prepared.snapshots, prompts.LSP_GO_PREFIX, useId)
     if (moved.leftover != "") {
-      output.result = `${output.result}\n${moved.leftover}`
+      opsTypes.decorate(output, ideResult.verbatim(""), ideResult.verbatim(`\n${moved.leftover}`))
     }
     return output
   }
@@ -367,17 +367,19 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
       }
     }
     if (matches.length != 1) {
-      const reason = matches.length > 0 ? prompts.LSP_REFACTOR_MANY_MATCH : clang ? prompts.LSP_REFACTOR_CLANGD_NO_TWEAK : prompts.LSP_REFACTOR_NO_MATCH
-      return refuse(`${intent} at ${where}: ${reason}${actions.length > 0 ? `\n${formatActionRows(actions)}` : ""}`)
+      const reason = matches.length > 0 ? ideLspWords.LSP_REFACTOR_MANY_MATCH : clang ? ideLspWords.LSP_REFACTOR_CLANGD_NO_TWEAK : ideLspWords.LSP_REFACTOR_NO_MATCH
+      const head = ideResult.verbatim(`${intent} at ${where}: `)
+      const list = ideResult.verbatim(actions.length > 0 ? `\n${formatActionRows(actions)}` : "")
+      return refuse(ideResult.join(ideResult.join(head, "", reason), "", list))
     }
     named = matches[0]
   }
   if (actions.length == 0) {
-    return opsTypes.out(prompts.lspNoCodeActions(where), 0, 0, "no-change", "no actions offered")
+    return opsTypes.paired(ideLspText.lspNoCodeActions(where), 0, 0, "no-change", "no actions offered")
   }
   const selecting = named != null || input.apply == true || input.actionId != null || input.actionIndex != null
   if (!selecting) {
-    let listed = opsTypes.out(prompts.lspCodeActionsListed(actions.length, where, formatActionRows(actions)), actions.length, 1, "succeeded", `${actions.length} action(s) listed`)
+    let listed = opsTypes.paired(ideLspText.lspCodeActionsListed(actions.length, where, formatActionRows(actions)), actions.length, 1, "succeeded", `${actions.length} action(s) listed`)
     listed.details = opsTypes.detail([["preview", true]])
     return listed
   }
@@ -396,20 +398,20 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
       }
     }
     if (matches.length == 0) {
-      return failedApply(prompts.lspActionIdVanished(actionId, formatActionRows(actions)), "actionId vanished \u{2014} list changed")
+      return failedApply(ideLspText.lspActionIdVanished(actionId, formatActionRows(actions)), "actionId vanished \u{2014} list changed")
     }
     if (matches.length > 1) {
-      return failedApply(prompts.lspActionIdAmbiguous(actionId, matches.length), "ambiguous actionId")
+      return failedApply(ideLspText.lspActionIdAmbiguous(actionId, matches.length), "ambiguous actionId")
     }
     selected = matches[0]
     if (actionIndex != null) {
       if (actionIndex < 0 || actionIndex >= actions.length || actionIdentity(actions[actionIndex]) != actionId) {
-        return failedApply(prompts.lspActionSelectorsDisagree(actionId, actionIndex), "actionId/actionIndex disagree")
+        return failedApply(ideLspText.lspActionSelectorsDisagree(actionId, actionIndex), "actionId/actionIndex disagree")
       }
     }
   } else {
     if (actionIndex == null || actionIndex < 0 || actionIndex >= actions.length) {
-      return failedApply(prompts.lspActionNeedsSelector(actions.length - 1, kind, actions.length, formatActionRows(actions)), "no valid selector")
+      return failedApply(ideLspText.lspActionNeedsSelector(actions.length - 1, kind, actions.length, formatActionRows(actions)), "no valid selector")
     }
     selected = actions[actionIndex]
   }
@@ -421,7 +423,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   } else {
     const resolution = resolveActionEdit(w, env, selected, "")
     if (resolution.resolveFailure != "") {
-      return failedApply(prompts.lspActionResolveFailed(title, resolution.resolveFailure), "edit resolution failed \u{2014} nothing written")
+      return failedApply(ideLspText.lspActionResolveFailed(title, resolution.resolveFailure), "edit resolution failed \u{2014} nothing written")
     }
     const disabled = wirecore.at(selected, "disabled")
     if (disabled != null) {
@@ -440,7 +442,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
     }
   }
   if (!prepared.ok) {
-    return failedApply(prompts.lspActionPrepareFailed(input.apply == true, title, prepared.reason), "code-action preparation failed \u{2014} nothing written")
+    return failedApply(ideLspText.lspActionPrepareFailed(input.apply == true, title, prepared.reason), "code-action preparation failed \u{2014} nothing written")
   }
   if (target != "" && clang) {
     let hit = false
@@ -448,24 +450,24 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
       hit = hit || opsShared.uriToFilePath(file.uri) == target
     }
     if (!hit) {
-      return refuse(prompts.LSP_REFACTOR_CLANGD_TARGET)
+      return refuse(ideLspWords.LSP_REFACTOR_CLANGD_TARGET)
     }
   }
   const operation = target != "" ? "moveSymbol" : "codeActions"
   const newName = input.newName
   if (!native && named != null && newName != null) {
     if (prepared.files.length != 1 || opsShared.uriToFilePath(prepared.files[0].uri) != env.absolutePath) {
-      return refuse(prompts.LSP_EXTRACTION_ONLY_SOURCE)
+      return refuse(ideLspWords.LSP_EXTRACTION_ONLY_SOURCE)
     }
     try {
       prepared.files[0] = refactorSyntax.nameExtraction(language, source, prepared.files[0], newName)
     } catch (e: refactorSyntax.SyntaxRefused) {
-      return refuse(e.message)
+      return refuse(ideResult.verbatim(e.message))
     }
   }
   if (input.apply != true) {
     let preview = opsPreview.previewOf(env, operation, prepared.files, prepared.snapshots, named != null ? prompts.LSP_PURPOSE_SAME_REFACTOR : prompts.lspPurposeActionId(identity))
-    preview.result = `${prompts.lspActionHeading(title, identity)}\n${preview.result}`
+    opsTypes.decorate(preview, ideResult.verbatim(prompts.lspActionHeading(title, identity) + "\n"), ideResult.verbatim(""))
     return preview
   }
   return opsApply.applyPrepared(w, env, operation, prepared.files, prepared.snapshots, `${prompts.lspActionHeading(title, identity)}\n`, useId)

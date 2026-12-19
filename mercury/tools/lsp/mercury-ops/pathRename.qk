@@ -1,13 +1,13 @@
 const PATH_RENAME_FILE_CAP = 100
 
-function moveFailed(result: string, evidence: string): opsTypes.OpOutput {
-  return opsTypes.out(result, 0, 0, "failed", evidence)
+function moveFailed(result: ideResult.Note, evidence: string): opsTypes.OpOutput {
+  return opsTypes.paired(result, 0, 0, "failed", evidence)
 }
 
 function pathRenamePreviewOf(env: opsTypes.OpEnv, given: workspaceEditApply.FileEdits[], snapshots: Map<string, string>, display: string, newDisplay: string, supportNote: string, notesBlock: string): opsTypes.OpOutput uses files {
   const set = opsPreview.planFiles(given, snapshots)
   if (!set.ok) {
-    let failed = moveFailed(prompts.lspMoveFilePlanFailed(set.reason), "edit set ambiguous \u{2014} nothing moved")
+    let failed = moveFailed(ideLspText.lspMoveFilePlanFailed(set.reason), "edit set ambiguous \u{2014} nothing moved")
     failed.applied = 0
     return failed
   }
@@ -17,7 +17,7 @@ function pathRenamePreviewOf(env: opsTypes.OpEnv, given: workspaceEditApply.File
   for (const file of given) {
     totalEdits += file.edits.length
   }
-  let output = opsTypes.out(prompts.lspMoveFilePreview(display, newDisplay, supportNote, notesBlock, editPreview, token != "" ? prompts.lspMoveFileRerunPlan(token) : prompts.LSP_MOVE_FILE_RERUN), totalEdits, given.length, "succeeded", "move previewed, nothing written")
+  let output = opsTypes.paired(ideLspText.lspMoveFilePreview(display, newDisplay, supportNote, notesBlock, editPreview, token != "" ? ideLspText.lspMoveFileRerunPlan(token) : ideLspWords.LSP_MOVE_FILE_RERUN), totalEdits, given.length, "succeeded", "move previewed, nothing written")
   output.details = opsTypes.detail(token != "" ? [["preview", true], ["plan", token]] : [["preview", true]])
   output.applied = 0
   if (given.length > 0) {
@@ -88,23 +88,23 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
   const givenNew = input.newPath ?? ""
   const newPath = givenNew == "" ? "" : filesPath.expandPath(givenNew, env.cwd)
   if (newPath == "" || newPath == oldPath) {
-    return moveFailed(prompts.LSP_MOVE_FILE_NEEDS_NEW_PATH, "invalid newPath")
+    return moveFailed(ideLspWords.LSP_MOVE_FILE_NEEDS_NEW_PATH, "invalid newPath")
   }
   const newDisplay = opsShared.displayPathFor(env.cwd, newPath)
   let isDirectory = false
   try {
     isDirectory = files.stat(oldPath).kind == "folder"
   } catch (e: NotFound) {
-    return moveFailed(prompts.lspMoveFileSourceMissing(display), "source missing")
+    return moveFailed(ideLspText.lspMoveFileSourceMissing(display), "source missing")
   } catch (e: Denied) {
-    return moveFailed(prompts.lspMoveFileSourceUnchecked(display, prompts.lspNoAccess("stat", oldPath)), "source unchecked \u{2014} nothing moved")
+    return moveFailed(ideLspText.lspMoveFileSourceUnchecked(display, prompts.lspNoAccess("stat", oldPath)), "source unchecked \u{2014} nothing moved")
   }
   try {
     files.stat(newPath)
-    return moveFailed(prompts.lspMoveFileTargetExists(newDisplay), "target exists \u{2014} nothing moved")
+    return moveFailed(ideLspText.lspMoveFileTargetExists(newDisplay), "target exists \u{2014} nothing moved")
   } catch (e: NotFound) {
   } catch (e: Denied) {
-    return moveFailed(prompts.lspMoveFileTargetUnchecked(newDisplay, prompts.lspNoAccess("stat", newPath)), "target unchecked \u{2014} nothing moved")
+    return moveFailed(ideLspText.lspMoveFileTargetUnchecked(newDisplay, prompts.lspNoAccess("stat", newPath)), "target unchecked \u{2014} nothing moved")
   }
   const claimants = pathRenameFanOut.pathRenameClaimants(w, oldPath, newPath, isDirectory)
   let fanOutNotes: string[] = []
@@ -144,7 +144,7 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     }
     const fan = pathRenameFanOut.prepareApplyFanOut(w, env, askable, renamed)
     if (!fan.ok) {
-      return moveFailed(prompts.lspMoveFilePrepareFailed(fan.reason), "import-edit preparation failed \u{2014} all files unchanged")
+      return moveFailed(ideLspText.lspMoveFilePrepareFailed(fan.reason), "import-edit preparation failed \u{2014} all files unchanged")
     }
     fanOutNotes = fanOutNotes.concat(fan.notes)
     let editCount = 0
@@ -152,7 +152,7 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
       editCount += file.edits.length
     }
     if (fan.files.length > PATH_RENAME_FILE_CAP) {
-      return moveFailed(prompts.lspMoveFileCap(fan.files.length, PATH_RENAME_FILE_CAP), `file cap exceeded (${fan.files.length})`)
+      return moveFailed(ideLspText.lspMoveFileCap(fan.files.length, PATH_RENAME_FILE_CAP), `file cap exceeded (${fan.files.length})`)
     }
     given = fan.files
     snapshots = fan.snapshots
@@ -173,25 +173,26 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
   for (const endpoint of [oldPath, newPath]) {
     const decision = filesystem.checkWritePermissionForTool({ name: "LspMoveFile", path: endpoint, seat: env.seat }, null, permissionDoor.toolPermissionContext(), null)
     if (decision.behavior == "deny") {
-      return moveFailed(filesystem.isLeaseDenial(decision) ? `LspMoveFile refused: ${decision.message} Nothing moved.` : prompts.lspMoveFileDenied(opsShared.displayPathFor(env.cwd, endpoint)), "endpoint denied \u{2014} nothing moved")
+      return moveFailed(filesystem.isLeaseDenial(decision) ? ideResult.verbatim(`LspMoveFile refused: ${decision.message} Nothing moved.`) : ideLspText.lspMoveFileDenied(opsShared.displayPathFor(env.cwd, endpoint)), "endpoint denied \u{2014} nothing moved")
     }
   }
   let editedPaths: string[] = []
   if (given.length > 0) {
     let applied = opsApply.applyPrepared(w, env, "pathRename", given, snapshots, "", useId)
     if (applied.outcome == "failed") {
-      applied.result = `${applied.result}\n${prompts.LSP_MOVE_FILE_NOT_MOVED}`
+      opsTypes.decorate(applied, ideResult.verbatim(""), ideResult.join(ideResult.verbatim(""), "\n", ideLspWords.LSP_MOVE_FILE_NOT_MOVED))
       return applied
     }
     if (applied.outcome == "indeterminate") {
-      applied.result = `${applied.result}\n${applied.applied == 1 ? prompts.LSP_MOVE_FILE_NOT_MOVED_SETTLE : prompts.LSP_MOVE_FILE_NOT_MOVED_DIVERGED}`
+      const stopped = applied.applied == 1 ? ideLspWords.LSP_MOVE_FILE_NOT_MOVED_SETTLE : ideLspWords.LSP_MOVE_FILE_NOT_MOVED_DIVERGED
+      opsTypes.decorate(applied, ideResult.verbatim(""), ideResult.join(ideResult.verbatim(""), "\n", stopped))
       return applied
     }
     editedPaths = applied.written
   }
   const moveFault = movePath(oldPath, newPath, isDirectory)
   if (moveFault != "") {
-    let stuck = opsTypes.out(prompts.lspMoveFileIndeterminate(moveFault, display), editedPaths.length, editedPaths.length, "indeterminate", "edits landed; move failed")
+    let stuck = opsTypes.paired(ideLspText.lspMoveFileIndeterminate(moveFault, display), editedPaths.length, editedPaths.length, "indeterminate", "edits landed; move failed")
     stuck.applied = 1
     stuck.written = editedPaths
     return stuck
@@ -220,10 +221,10 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
     }
   }
   followReads(env.seat, oldPath, newPath, isDirectory, movedText)
-  let postMoveNote = prompts.LSP_MOVE_FILE_DIRECTORY_MOVED
+  let postMoveNote = ideLspWords.LSP_MOVE_FILE_DIRECTORY_MOVED
   if (!isDirectory) {
     const settled = afterWrite.awaitDiagnosticStabilization(w, newPath)
-    postMoveNote = settled.state == "fresh" || settled.state == "unchanged" ? prompts.lspMoveFileDiagnostics(settled.errors, settled.warnings) : prompts.lspMoveFileDiagnosticsState(settled.state)
+    postMoveNote = ideResult.verbatim(settled.state == "fresh" || settled.state == "unchanged" ? prompts.lspMoveFileDiagnostics(settled.errors, settled.warnings) : prompts.lspMoveFileDiagnosticsState(settled.state))
   }
   let editedShown: string[] = []
   for (const p of editedPaths) {
@@ -235,8 +236,8 @@ function opPathRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId:
       changedPaths.push(p)
     }
   }
-  let moved = opsTypes.out(prompts.lspMoveFileMoved(display, newDisplay, supportNote, notesBlock, editedShown.length > 0 ? `\nEdited: ${editedShown.join(", ")}` : "", postMoveNote), changedPaths.length, changedPaths.length, "succeeded", `moved + ${editedPaths.length} file(s) edited`)
-  moved.details = opsTypes.detail([["postMove", postMoveNote]])
+  let moved = opsTypes.paired(ideLspText.moved(display, newDisplay, supportNote, notesBlock, editedShown.length > 0 ? `\nEdited: ${editedShown.join(", ")}` : "", postMoveNote), changedPaths.length, changedPaths.length, "succeeded", `moved + ${editedPaths.length} file(s) edited`)
+  moved.details = opsTypes.detail([["postMove", postMoveNote.today]])
   moved.applied = 1
   moved.written = changedPaths
   return moved

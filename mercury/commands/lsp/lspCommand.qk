@@ -19,7 +19,7 @@ function rosterOf(w: lspServerManager.World): string[] {
 
 function statusText(w: lspServerManager.World): string uses files, shell, network {
   const lines = serverStatus.serverStatusLines(w, "", w.cwd)
-  return lines.length == 0 ? prompts.NO_LSP_SERVERS_CONFIGURED : lines.join("\n")
+  return lines.length == 0 ? ideLspWords.NO_LSP_SERVERS_CONFIGURED.today : lines.join("\n")
 }
 
 function restarted(mut w: lspServerManager.World, target: string): string uses files, shell, network, clock {
@@ -37,7 +37,7 @@ function restarted(mut w: lspServerManager.World, target: string): string uses f
       return `Language services restarted \u{2014} ${outcomes.join("; ")}. Servers start on the next request.`
     }
     const names = rosterOf(w)
-    const roster = names.length == 0 ? prompts.NO_LSP_SERVERS_CONFIGURED : `${names.length} configured \u{2014} ${names.join(", ")} \u{2014} each starts on the first file it claims.`
+    const roster = names.length == 0 ? ideLspWords.NO_LSP_SERVERS_CONFIGURED.today : `${names.length} configured \u{2014} ${names.join(", ")} \u{2014} each starts on the first file it claims.`
     return `Restarted the language servers of this workspace: ${roster}`
   }
   const i = lspServerManager.find(w, target)

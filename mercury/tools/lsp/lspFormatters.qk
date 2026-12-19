@@ -163,15 +163,15 @@ function utf16Slice(text: string, units: int): string {
   return text.slice(0, workspaceEditApply.unitsToBytes(text, 0, text.length, units))
 }
 
-function formatGoToDefinitionResult(locations: json.Value[], cwd: string, snippets: Map<int, string>): string uses files {
+function formatGoToDefinitionResult(locations: json.Value[], cwd: string, snippets: Map<int, string>): ideResult.Note uses files {
   const valid = validLocations(locations)
   if (valid.length == 0) {
-    return prompts.LSP_NO_DEFINITION
+    return ideResultWords.LSP_NO_DEFINITION
   }
   if (valid.length == 1) {
     const i = valid[0]
     const snippet = snippets.get(i) ?? ""
-    return `${prompts.lspDefinedIn(formatLocation(locations[i], cwd))}${snippet != "" ? `\n    ${snippet}` : ""}`
+    return ideResult.verbatim(`${prompts.lspDefinedIn(formatLocation(locations[i], cwd))}${snippet != "" ? `\n    ${snippet}` : ""}`)
   }
   let lines = [prompts.lspFoundDefinitions(valid.length)]
   for (const i of valid.slice(0, MAX_DISPLAY_ENTRIES)) {
@@ -184,18 +184,18 @@ function formatGoToDefinitionResult(locations: json.Value[], cwd: string, snippe
   if (valid.length > MAX_DISPLAY_ENTRIES) {
     lines.push(prompts.lspMoreDefinitions(valid.length - MAX_DISPLAY_ENTRIES))
   }
-  return lines.join("\n")
+  return ideResult.verbatim(lines.join("\n"))
 }
 
-function formatFindReferencesResult(locations: json.Value[], cwd: string, snippets: Map<int, string>): string uses files {
+function formatFindReferencesResult(locations: json.Value[], cwd: string, snippets: Map<int, string>): ideResult.Note uses files {
   const valid = validLocations(locations)
   if (valid.length == 0) {
-    return prompts.LSP_NO_REFERENCES
+    return ideResultWords.LSP_NO_REFERENCES
   }
   if (valid.length == 1) {
     const i = valid[0]
     const snippet = snippets.get(i) ?? ""
-    return `${prompts.LSP_FOUND_ONE_REFERENCE}\n  ${formatLocation(locations[i], cwd)}${snippet != "" ? `\n    ${snippet}` : ""}`
+    return ideResult.verbatim(`${prompts.LSP_FOUND_ONE_REFERENCE}\n  ${formatLocation(locations[i], cwd)}${snippet != "" ? `\n    ${snippet}` : ""}`)
   }
   let uniqueFiles: string[] = []
   for (const i of valid) {
@@ -229,7 +229,7 @@ function formatFindReferencesResult(locations: json.Value[], cwd: string, snippe
   if (valid.length > MAX_DISPLAY_ENTRIES) {
     lines.push(prompts.lspMoreReferences(valid.length - MAX_DISPLAY_ENTRIES))
   }
-  return lines.join("\n")
+  return ideResult.verbatim(lines.join("\n"))
 }
 
 function markedText(item: json.Value): string {
@@ -256,16 +256,16 @@ function extractHoverContents(contents: json.Value): string {
   return wirecore.text(contents, "value").trim()
 }
 
-function formatHoverResult(result: json.Value): string {
+function formatHoverResult(result: json.Value): ideResult.Note {
   const text = result != null && result.kind == "map" ? extractHoverContents(wirecore.at(result, "contents")) : ""
   if (result == null || result.kind != "map" || text == "") {
-    return prompts.LSP_NO_HOVER
+    return ideResultWords.LSP_NO_HOVER
   }
   const range = wirecore.at(result, "range")
   if (range != null) {
-    return prompts.lspHoverAt(startLine(range) + 1, startCharacter(range) + 1, text)
+    return ideResult.verbatim(prompts.lspHoverAt(startLine(range) + 1, startCharacter(range) + 1, text))
   }
-  return text
+  return ideResult.verbatim(text)
 }
 
 function appendTree(nodes: json.Value[], depth: int, mut lines: string[]) {
@@ -285,19 +285,19 @@ function appendTree(nodes: json.Value[], depth: int, mut lines: string[]) {
   }
 }
 
-function formatDocumentSymbolResult(result: json.Value[] | null, cwd: string): string uses files {
+function formatDocumentSymbolResult(result: json.Value[] | null, cwd: string): ideResult.Note uses files {
   if (result == null || result.length == 0) {
-    return prompts.LSP_NO_DOCUMENT_SYMBOLS
+    return ideResultWords.LSP_NO_DOCUMENT_SYMBOLS
   }
   if (wirecore.at(result[0], "location") != null) {
     return formatWorkspaceSymbolResult(result, cwd)
   }
   let lines = [prompts.LSP_DOCUMENT_SYMBOLS_HEAD]
   appendTree(result, 1, lines)
-  return lines.join("\n")
+  return ideResult.verbatim(lines.join("\n"))
 }
 
-function formatWorkspaceSymbolResult(result: json.Value[], cwd: string): string uses files {
+function formatWorkspaceSymbolResult(result: json.Value[], cwd: string): ideResult.Note uses files {
   let valid: json.Value[] = []
   for (const sym of result) {
     if (wirecore.text(wirecore.at(sym, "location"), "uri") != "") {
@@ -305,7 +305,7 @@ function formatWorkspaceSymbolResult(result: json.Value[], cwd: string): string 
     }
   }
   if (valid.length == 0) {
-    return prompts.LSP_NO_WORKSPACE_SYMBOLS
+    return ideResultWords.LSP_NO_WORKSPACE_SYMBOLS
   }
   let order: string[] = []
   let grouped: Map<string, json.Value[]> = new Map()
@@ -326,10 +326,10 @@ function formatWorkspaceSymbolResult(result: json.Value[], cwd: string): string 
       lines.push(`  ${prompts.lspSymbolRow(wirecore.text(sym, "name"), symbolKindName(wirecore.at(sym, "kind")), container != "" ? ` in ${container}` : "", line)}`)
     }
   }
-  return lines.join("\n")
+  return ideResult.verbatim(lines.join("\n"))
 }
 
-function formatCallList(calls: json.Value[], emptyMessage: string, singular: string, plural: string, rangePrefix: string, cwd: string): string uses files {
+function formatCallList(calls: json.Value[], emptyMessage: ideResult.Note, singular: string, plural: string, rangePrefix: string, cwd: string): ideResult.Note uses files {
   let items: json.Value[] = []
   let ranges: json.Value[] = []
   for (const call of calls) {
@@ -373,13 +373,13 @@ function formatCallList(calls: json.Value[], emptyMessage: string, singular: str
       lines.push(`  ${prompts.lspSymbolRow(wirecore.text(item, "name"), symbolKindName(wirecore.at(item, "kind")), "", line)}${callSites}`)
     }
   }
-  return lines.join("\n")
+  return ideResult.verbatim(lines.join("\n"))
 }
 
-function formatIncomingCallsResult(calls: json.Value[], cwd: string): string uses files {
-  return formatCallList(calls, prompts.LSP_NO_INCOMING_CALLS, "caller", "callers", "calls at", cwd)
+function formatIncomingCallsResult(calls: json.Value[], cwd: string): ideResult.Note uses files {
+  return formatCallList(calls, ideResultWords.LSP_NO_INCOMING_CALLS, "caller", "callers", "calls at", cwd)
 }
 
-function formatOutgoingCallsResult(calls: json.Value[], cwd: string): string uses files {
-  return formatCallList(calls, prompts.LSP_NO_OUTGOING_CALLS, "callee", "callees", "called from", cwd)
+function formatOutgoingCallsResult(calls: json.Value[], cwd: string): ideResult.Note uses files {
+  return formatCallList(calls, ideResultWords.LSP_NO_OUTGOING_CALLS, "callee", "callees", "called from", cwd)
 }
