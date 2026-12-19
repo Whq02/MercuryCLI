@@ -118,7 +118,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   const leadModel = crew.leadSelector()
   const typedModel = input.model ?? ""
-  let asked = ""
+  let asked: engineDispatch.Dispatch = { model: "" }
   if (typedModel.trim() != "") {
     asked = crewmateModelWord.crewmateModelOverride(typedModel, leadModel) catch (e: crewmateModelWord.ModelWordRefused) {
       fail tools.Refused { why: e.message }
@@ -126,7 +126,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   const own = definition.model ?? crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
   const wanted = input.effort ?? definition.effort ?? crewmateDefaults.defaultCrewmateEffort()
-  const on = callModelRouter.open(asked != "" ? asked : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : target.family == "local" ? localfamily.name(target) : leadModel, wanted) catch (e: callModelRouter.Refused) {
+  const on = callModelRouter.open(asked.model != "" ? asked.model : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : target.family == "local" ? localfamily.name(target) : leadModel, wanted) catch (e: callModelRouter.Refused) {
     fail tools.Refused { why: callModelRouter.words(e) }
   }
   const agentId = taskBase.generateTaskId("a")
@@ -204,7 +204,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   crew.begin(name, prompt)
   boardSeam.saved()
   const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.effort == "" ? { model: on.selector, name: shown, asked: on.adjustedFrom } : { model: on.selector, name: shown, asked: on.adjustedFrom, sent: on.effort })
-  const note = [prompts.crewmateEngineNote(routeLaw.providerDisplayName(on.target.family), on.selector), stepped].filter(line => line != "").join("\n")
+  const note = [prompts.crewmateEngineNote(routeLaw.providerDisplayName(on.target.family), on.selector) + (asked.note != null ? ` — ${asked.note}` : ""), stepped].filter(line => line != "").join("\n")
   if (foreground) {
     return { text: note, failed: false, agentId, wait: true, prompt: input.prompt, output: null }
   }

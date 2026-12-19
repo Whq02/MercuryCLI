@@ -212,15 +212,16 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (input.model != null || input.effort != null) {
     const kept = crew.current(name)
     if (kept != null) {
+      let resolved: engineDispatch.Dispatch = { model: kept.on.selector }
       const modelWord = input.model
       if (modelWord != null) {
-        crewmateModelWord.crewmateModelOverride(modelWord, crew.leadSelector()) catch (e: crewmateModelWord.ModelWordRefused) {
+        resolved = crewmateModelWord.crewmateModelOverride(modelWord, crew.leadSelector()) catch (e: crewmateModelWord.ModelWordRefused) {
           return answer(use, false, prompts.resumeUnresumed(named, endedWords(agent.id), e.message, true))
         }
       }
       const level = input.effort
       if (level != null && level != "max") {
-        const wanted = callModelRouter.resolve(input.model ?? kept.on.selector, "") catch (e: callModelRouter.Refused) {
+        const wanted = callModelRouter.resolve(resolved.model, "") catch (e: callModelRouter.Refused) {
           return answer(use, false, prompts.resumeUnresumed(named, endedWords(agent.id), callModelRouter.words(e), true))
         }
         const selectable = modelEffort.resolveEffortTruthIn(wanted.target, level, { thinkingEnabled: true }).selectable
@@ -228,7 +229,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
           return answer(use, false, prompts.resumeUnresumed(named, endedWords(agent.id), prompts.resumeEffortUnserved(level, wanted.selector, selectable.length > 0 ? selectable.join(" | ") : "no effort control", effortLadder.EFFORT_LEVELS.join(" | ")), true))
         }
       }
-      const on = callModelRouter.open(input.model ?? kept.on.selector, input.effort ?? kept.wanted) catch (e: callModelRouter.Refused) {
+      const on = callModelRouter.open(resolved.model, input.effort ?? kept.wanted) catch (e: callModelRouter.Refused) {
         return answer(use, false, prompts.resumeUnresumed(named, endedWords(agent.id), callModelRouter.words(e), true))
       }
       crew.switched(name, on, input.effort ?? kept.wanted)
