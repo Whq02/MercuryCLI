@@ -143,11 +143,11 @@ function post(p: boardStore.Principal, input: boardStore.Post, mirror: bool): bo
   return receipt
 }
 
-function notice(agent: string, name: string, kind: "launched" | "joined" | "parked" | "done", text: string, event: string, result: string) uses random, clock {
+function notice(agent: string, name: string, kind: "launched" | "joined" | "parked" | "done", text: string, event: string, result: string, wait: string = "") uses random, clock {
   opened()
   const now = clock.now()
   try {
-    boardStore.post({ agent, name }, { ...emptyPost(`lifecycle:${kind}:${uuid()}`, "notice", text), lifecycle: { kind, event, result } }, uuid(), uuid(), now, dates.iso(now), true)
+    boardStore.post({ agent, name }, { ...emptyPost(`lifecycle:${kind}:${uuid()}`, "notice", text), lifecycle: wait == "" ? { kind, event, result } : { kind, event, result, wait } }, uuid(), uuid(), now, dates.iso(now), true)
   } catch (e: tools.Refused) {
     return
   }
@@ -263,7 +263,9 @@ function running(agent: string, name: string) uses random, clock {
 function settled(agent: string, name: string, status: string, report: string) uses random, clock {
   opened()
   boardStore.settle(agent, status == "stopped" ? "stopped" : status)
-  notice(agent, name, "parked", report, status, report)
+  const seat = boardStore.seats().find(one => one.agent == agent)
+  const wait = status == "completed" ? seat?.wait : null
+  notice(agent, name, "parked", report, status, report, wait == null ? "" : boardStore.waitWords(wait.predicate))
 }
 
 function leadWakeFree(): systemNotice.Notice[] {
