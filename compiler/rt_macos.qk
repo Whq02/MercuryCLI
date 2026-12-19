@@ -2011,19 +2011,31 @@ function watchOpen(h: int, path: int, recursive: int): int {
   store(entry + 32, 0)
   store8(entry + 40, 0)
   store(table + root * 8, entry)
-  watchArm(h, queue, root, 0x6f)
+  const armed = watchArm(h, queue, root, 0x6f)
+  if (armed < 0) {
+    watchClose(h, state)
+    return linux(armed)
+  }
   watchScan(h, state, root, true)
   return state
 }
 
-function watchArm(h: int, queue: int, fd: int, notes: int) {
+function watchArm(h: int, queue: int, fd: int, notes: int): int {
   const change = rt_heap.alloc(h, 32)
   store(change, fd)
   store(change + 8, 0xfffc | 0x21 << 16 | notes << 32)
   store(change + 16, 0)
   store(change + 24, 0)
-  syscall(363, queue, change, 1, 0, 0, 0)
-  rt_heap.free(h, change)
+  const armed = syscall(363, queue, change, 1, 0, 0, 0)
+  return rt_heap.freed(h, change, armed)
+}
+
+function watchBound(h: int, root: int, path: int, fd: int, inode: int): bool {
+  const facts = rt_heap.alloc(h, 144)
+  const opened = retry(339, fd, facts, 0) == 0 && load(facts + 8) == inode
+  const named = opened && syscall(470, root, path, facts, 0x20, 0, 0) == 0 && load(facts + 8) == inode
+  rt_heap.free(h, facts)
+  return named
 }
 
 function watchAdd(h: int, state: int, parent: int, name: int, size: int, inode: int, kind: int): int {
@@ -2040,6 +2052,11 @@ function watchAdd(h: int, state: int, parent: int, name: int, size: int, inode: 
   const fd = lift(syscall(463, load(state + 32), entry + 40, 0x1208000, 0, 0, 0))
   if (fd < 0) {
     return rt_heap.freed(h, entry, fd)
+  }
+  const armed = watchArm(h, load(state), fd, kind == 2 ? 0x61 : 0x6f)
+  if (armed < 0 || !watchBound(h, load(state + 32), entry + 40, fd, inode)) {
+    close(fd)
+    return rt_heap.freed(h, entry, armed < 0 ? armed : -2)
   }
   const room = load(state + 24)
   if (fd >= room) {
@@ -2058,7 +2075,6 @@ function watchAdd(h: int, state: int, parent: int, name: int, size: int, inode: 
   store(entry + 24, length)
   store(entry + 32, 0)
   store(load(state + 16) + fd * 8, entry)
-  watchArm(h, load(state), fd, kind == 2 ? 0x61 : 0x6f)
   return fd
 }
 
