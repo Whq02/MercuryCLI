@@ -14,7 +14,7 @@ type Drafted = { seen: string, changedAt: int, saved: string }
 
 type Imaging = { kind: "chord" | "empty" | "paths", text: string, at: int, prefix: string }
 
-type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string, pastedContents?: Map<int, configSchema.PastedContent>, parts?: string[] }
+type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string, pastedContents?: Map<int, configSchema.PastedContent>, notices?: systemNotice.Notice[] }
 
 let app: Screen | null = null
 
@@ -1392,7 +1392,7 @@ door function finished(result: dialog.Part) {
 
 door function began(line: string, woke: bool, now: int) {
   if (app != null) {
-    app.state.history.push({ role: "user", parts: [dialog.text(line)], at: now })
+    if (!woke) app.state.history.push({ role: "user", parts: [dialog.text(line)], at: now })
     const held = app.state.live
     app.state.live = woke && app.state.busy ? { ...streamToScreen.start(held.began), received: held.received, thinking: held.thinking, outputTokens: held.outputTokens, spentTokens: held.outputTokens, tip: held.tip } : streamToScreen.start(now)
     app.state.status = ""

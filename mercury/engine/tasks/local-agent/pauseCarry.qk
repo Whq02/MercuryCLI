@@ -21,7 +21,7 @@ function clear(name: string) uses files, clock {
     } catch (e: NotFound) {
       return
     } catch (e: Denied) {
-      crew.notify(`Crewmate "${name}": its pause record ${path(record, name)} could not be removed (${e}) — it will resume on its own after a restart`, clock.now())
+      crew.notify(systemNotice.reminder(`Crewmate "${name}": its pause record ${path(record, name)} could not be removed (${e}) — it will resume on its own after a restart`), clock.now())
     }
   }
 }

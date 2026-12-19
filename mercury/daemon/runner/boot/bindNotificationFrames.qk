@@ -20,7 +20,8 @@ function emit(body: string, now: int) {
   runnerRows.notification(fields, now)
 }
 
-function drained(text: string, now: int) {
+function drained(notice: systemNotice.Notice, now: int) {
+  const text = notice.text
   if (!runnerRows.isArmed()) return
   const start = "<task-notification>"
   const stop = "</task-notification>"

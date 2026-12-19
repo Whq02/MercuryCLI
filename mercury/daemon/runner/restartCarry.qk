@@ -75,12 +75,12 @@ function requeueUndeliveredLines(rows: Queued[], carry: bool, now: int): string[
 const LANDED_WRITES = regex.compile("[0-9]+ file writes? landed: [^—]+", "")
 const CREWMATE_RELAUNCH_NOTE = "The session's runner restarted while you were working, and you were relaunched from your transcript. Continue from where your transcript ends — the work before the restart stands on disk; do not redo it. Read your own diff (git diff) and read a file again before you edit it: the restart emptied the record of what you had read, so an edit without a fresh read is refused."
 
-function rememberCompletion(value: string, at: int) uses files, shell, screen, clock, random {
+function rememberCompletion(notice: systemNotice.Notice, at: int) uses files, shell, screen, clock, random {
   if (!runnerPorts.state().wire || !watchBuildBehind.concourseWorker()) {
-    crew.notify(value, at)
+    crew.notify(notice, at)
     return
   }
-  commandQueue.enqueuePendingNotification({ mode: "task-notification", value, uuid: uuid.randomUUID(), priority: "next", sentAt: at, ridesNextWords: true }, at)
+  commandQueue.enqueuePendingNotification({ mode: "task-notification", value: notice.text, uuid: uuid.randomUUID(), priority: "next", sentAt: at, ridesNextWords: true }, at)
   turnDriver.queueRows()
 }
 

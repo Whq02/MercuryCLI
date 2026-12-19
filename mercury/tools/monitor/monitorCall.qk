@@ -108,7 +108,7 @@ door function begin(w: Watch): int uses files, shell, clock, random, screen {
 
 function deliver(w: Watch, ds: watchMailbox.Delivery[]) {
   for (const d of ds) {
-    shellTaskState.queue(w.seat, monitorNoticeBlock(w.id, w.description, d.text, d.count, d.last))
+    shellTaskState.queue(w.seat, systemNotice.monitor(monitorNoticeBlock(w.id, w.description, d.text, d.count, d.last)))
   }
 }
 
@@ -241,5 +241,5 @@ function ended(id: string) uses files, shell, clock, random, screen {
   const command = cutOutput.cutLine(shellTask.flat(task.command), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
   const label = task.description.trim() == "" || task.description.trim() == task.command.trim() ? "" : cutOutput.cutLine(shellTask.flat(task.description), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
   const summary = prompts.backgroundSummary(label, status, task.code)
-  shellTaskState.queue(task.seat, prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile, { bytes: 0 }), status, task.code, summary, ""))
+  shellTaskState.queue(task.seat, systemNotice.monitor(prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile, { bytes: 0 }), status, task.code, summary, "")))
 }

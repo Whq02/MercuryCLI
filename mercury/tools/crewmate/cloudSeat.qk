@@ -274,7 +274,7 @@ function settle(run: SeatRun, status: "completed" | "failed" | "stopped", report
   }
   const told: crewmateTask.Notification = { taskId: run.agentId, description: label, status, error, finalMessage: notice, usage: { totalTokens: p.tokens, toolUses: p.toolUses, durationMs: now - began }, toolUseId: run.callId, outputFile: crew.outputFile(name), worktreePath: "", worktreeBranch: "", envelopeBlock: "", structuredBlock: "", stopReason: status == "stopped" ? "stopped" : "", statusWord: "", lastCalls: [] }
   runnerRows.taskEnded(run.agentId, crew.parentCall(name), p.tokens, p.toolUses, now - began, crewmateTask.summaryOf(told), status, crew.outputFile(name), now)
-  restartCarry.rememberCompletion(crewmateTask.crewmateNotification(told), now)
+  restartCarry.rememberCompletion(systemNotice.task(crewmateTask.crewmateNotification(told)), now)
 }
 
 function following(run: SeatRun, live: Live): int uses files, shell, screen, network, clock, random, secrets {
