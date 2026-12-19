@@ -265,7 +265,10 @@ const MATRIX_WORDS = 112
 function matrix(h: int, a: int, b: int, out: int, rows: int, cols: int, depth: int, left: int, right: int, stride: int, transposed: int, scale: int, entry: int): int {
   if (rows <= 0 || cols <= 0 || depth < 0) { return 0 }
   const group = rt_heap.alloc(h, 24)
-  const tiles = (rows + 3) / 4
+  const columns = rows < 4 && transposed != 0
+  const span = columns ? cols : rows
+  const tile = columns ? 16 : 4
+  const tiles = (span + tile - 1) / tile
   const work = rows * cols * depth / 1048576
   const cores = tiles > 1 && work > 1 ? rt_os.matrixCores(h, group) : 1
   const many = work < tiles ? work : tiles
@@ -274,13 +277,15 @@ function matrix(h: int, a: int, b: int, out: int, rows: int, cols: int, depth: i
   let base = 0
   for (let i = 0; i < count; i += 1) {
     const data = records + i * MATRIX_WORDS
-    const end = i + 1 == count ? rows : (i + 1) * tiles / count * 4
+    const end = i + 1 == count ? span : (i + 1) * tiles / count * tile
+    const row = columns ? 0 : base
+    const col = columns ? base : 0
     store(data, 0)
-    store(data + 8, a + base * left * 4)
-    store(data + 16, b)
-    store(data + 24, out + base * stride * 4)
-    store(data + 32, end - base)
-    store(data + 40, cols)
+    store(data + 8, a + row * left * 4)
+    store(data + 16, b + col * right * 4)
+    store(data + 24, out + (row * stride + col) * 4)
+    store(data + 32, columns ? rows : end - base)
+    store(data + 40, columns ? end - base : cols)
     store(data + 48, depth)
     store(data + 56, left)
     store(data + 64, right)
