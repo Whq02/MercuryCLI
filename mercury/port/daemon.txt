@@ -149,8 +149,8 @@ src/daemon/phone-door/wire/pairing.ts -> mercury/daemon/phone-door/wire/wirePair
 src/daemon/phone-door/wire/reach.ts -> mercury/daemon/phone-door/wire/wireReach.qk
 src/daemon/phone-door/wire/directory.ts -> mercury/daemon/phone-door/wire/wireDirectory.qk (the directory is built in directory.qk)
 src/daemon/phone-door/wire/SOURCE.md -> not needed: the wire files are ported, not copied
-src/daemon/phone-door/record.ts -> mercury/daemon/phone-door/record.qk (one home: the family of profiles waits for the user's answer on profiles)
-src/daemon/phone-door/place.ts -> mercury/daemon/phone-door/doorPlace.qk (one home: phone.app is read from this home's settings only)
+src/daemon/phone-door/record.ts -> mercury/daemon/phone-door/record.qk (one door record for the profile family)
+src/daemon/phone-door/place.ts -> mercury/daemon/phone-door/doorPlace.qk (the active profile supplies the app path and port)
 src/daemon/tcp-bridge/entry.ts -> not needed: nothing in this port reaches an editor's loopback listener through a bridge
 src/daemon/runner/sdkEventQueue.ts -> mercury/daemon/runner/runnerRows.qk (folded: the task rows of a crewmate: started, progress, ended)
 src/daemon/runner/boot/watchCrew.ts -> mercury/daemon/runner/turnDriver.qk (folded: the lead woken by the board and by crewmate notices; the party feed and the board's own resumes wait for crew/board)
@@ -164,15 +164,15 @@ src/daemon/phone-door/machine.ts -> mercury/daemon/phone-door/machine.qk (the we
 src/daemon/phone-door/seam.ts -> mercury/daemon/phone-door/chat/chatWatch.qk (folded)
 src/daemon/phone-door/turns.ts -> mercury/daemon/phone-door/chat/chatPart.qk (folded)
 src/daemon/phone-door/phoneApp.ts -> mercury/daemon/phone-door/phoneApp.qk (the app's brotli is decoded by library/brotli.qk)
-src/daemon/phone-door/phoneApp.json -> mercury/daemon/phone-door/phoneApp.json
+src/daemon/phone-door/phoneApp.json -> mercury/daemon/phone-door/phoneApp.json (the app, install page, icons and notification worker)
 src/daemon/phone-door/glance.ts -> mercury/daemon/phone-door/phoneDoorGlance.qk
-src/daemon/phone-door/directory.ts -> mercury/daemon/phone-door/directory.qk (one home: the profile listed is this home's)
+src/daemon/phone-door/directory.ts -> mercury/daemon/phone-door/directory.qk (chats, open requests and completed turns from the listed profiles)
 src/daemon/phone-door/logins.ts -> mercury/daemon/phone-door/logins.qk
 src/daemon/phone-door/accounts.ts -> mercury/daemon/phone-door/accounts.qk
 src/daemon/phone-door/usage.ts -> mercury/daemon/phone-door/phoneUsage.qk
 src/daemon/phone-door/sound.ts -> mercury/daemon/phone-door/sound.qk
 src/daemon/phone-door/hold.ts -> mercury/daemon/phone-door/hold.qk
-src/daemon/phone-door/keeper.ts -> mercury/daemon/phone-door/keeper.qk
+src/daemon/phone-door/keeper.ts -> mercury/daemon/phone-door/keeper.qk (the listening process, its profile and its response to a status request)
 src/daemon/phone-door/otherEnd.ts -> mercury/daemon/phone-door/otherEnd.qk (Windows TCP table; peerProcess.ran bounds process reads at 3000 ms)
 src/daemon/phone-door/fence.ts -> mercury/daemon/phone-door/doorFence.qk
 src/daemon/phone-door/away/state.ts -> mercury/daemon/phone-door/away/phoneState.qk
@@ -182,7 +182,7 @@ src/daemon/phone-door/away/siblingPairing.ts -> mercury/daemon/phone-door/away/s
 src/daemon/phone-door/away/machines.ts -> mercury/daemon/phone-door/away/machines.qk
 src/daemon/phone-door/away/pairing.ts -> mercury/daemon/phone-door/away/pairing.qk
 src/daemon/phone-door/away/webPush.ts -> mercury/daemon/phone-door/away/webPush.qk (VAPID's ES256 and aes128gcm in Quicksilver, on secure/p256)
-src/daemon/phone-door/away/notices.ts -> mercury/daemon/phone-door/away/notices.qk
+src/daemon/phone-door/away/notices.ts -> mercury/daemon/phone-door/away/notices.qk (mute applies to each phone and chat; requests and completed turns use Web Push)
 src/daemon/phone-door/chat/index.ts -> mercury/daemon/phone-door/chat/chatPart.qk
 src/daemon/phone-door/chat/journal.ts -> mercury/daemon/phone-door/chat/chatJournal.qk
 src/daemon/phone-door/chat/records.ts -> mercury/daemon/phone-door/chat/chatRecords.qk
@@ -195,7 +195,7 @@ src/daemon/phone-door/chat/watch.ts -> mercury/daemon/phone-door/chat/chatWatch.
 src/daemon/phone-door/chat/acts.ts -> mercury/daemon/phone-door/chat/chatActs.qk
 src/daemon/phone-door/chat/answers.ts -> mercury/daemon/phone-door/chat/chatAnswers.qk
 src/daemon/phone-door/chat/archive.ts -> mercury/daemon/phone-door/chat/chatArchive.qk
-src/daemon/run/phoneDoor.ts -> mercury/daemon/run/phoneDoor.qk (one home: no other profile's daemon keeps the door, so nothing is handed to a keeper elsewhere)
+src/daemon/run/phoneDoor.ts -> mercury/daemon/run/phoneDoor.qk (one profile keeps the door open; another running profile can take over without pairing again)
 src/daemon/process-sweep/processSweepRun.ts -> mercury/daemon/process-sweep/processSweepRun.qk
 src/daemon/process-sweep/processSweepPosix.ts -> mercury/daemon/process-sweep/processSweepPosix.qk
 src/daemon/process-sweep/processSweepWindows.ts -> mercury/daemon/process-sweep/processSweepWindows.qk (the reader runs from a script file beside the census, since a command line through cmd holds 8191 characters)
@@ -288,5 +288,5 @@ src/daemon/concourse-workers/workerParentWatch.ts -> mercury/daemon/control/host
 src/daemon/session-seat/signInView.ts -> mercury/daemon/session-seat/signInView.qk (the store named is the secrets door's folder; no read is memoized here, so a refresh only stamps the view; no family carries a process presence, which ours' presences do not read)
 src/daemon/control/otherBuilds.ts -> missing: another build alive read from the process table (the sealed store's start asks it)
 src/daemon/phone-door/voice.ts -> mercury/daemon/phone-door/phoneVoice.qk (the phone's transcribe and cancel on integrations/voice/clip.qk; the welcome offers voice only when the transcriber is ready)
-src/daemon/phone-door/keeperDispatch.ts -> missing: held for the user: one home's door, or a door shared by a family of profiles
-src/daemon/phone-door/keeperInstallation.ts -> missing: held for the user: one home's door, or a door shared by a family of profiles
+src/daemon/phone-door/keeperDispatch.ts -> mercury/daemon/phone-door/chat/chatActs.qk and mercury/daemon/control/controlSocket.qk (requests use the destination profile's published control socket; separate keeper identity checks not verified)
+src/daemon/phone-door/keeperInstallation.ts -> missing: independent verification of the keeper's installation
