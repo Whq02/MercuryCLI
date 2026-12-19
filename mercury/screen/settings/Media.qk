@@ -51,8 +51,6 @@ function loaded(given: mediaSettings.MediaSettings): Loaded uses files, shell {
     return { catalogue: mediaCatalogue.readMediaCatalogue(given), config: mediaSettings.readMediaConfigFor(given), error: "" }
   } catch (e: mediaSettings.MediaFailed) {
     return { catalogue: null, config: null, error: e.message }
-  } catch (e: mediaHost.NotYet) {
-    return { catalogue: null, config: null, error: e.asked }
   }
 }
 
@@ -236,8 +234,6 @@ function answer(asked: Asked): MediaAnswer uses files, shell, network, clock, ra
         mediaSettings.saveMediaSettings(asked.draft)
       } catch (e: mediaSettings.MediaFailed) {
         return { kind: "failed", error: e.message }
-      } catch (e: mediaHost.NotYet) {
-        return { kind: "failed", error: e.asked }
       }
       if (reconnects(asked.initial, asked.draft)) {
         extensionReload.reloadExtensions(filesCwd.getOriginalCwd())

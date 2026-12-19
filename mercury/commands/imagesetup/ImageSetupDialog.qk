@@ -6,7 +6,7 @@ const ORDER = "imagesetup:"
 
 type Place = { id: string, words: string }
 
-type Work = () => int uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | mediaSetup.SetupPaused | mediaHost.NotYet | files.Denied | files.NotFound | shell.NotStarted | Fault
+type Work = () => int uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | mediaSetup.SetupPaused | files.Denied | files.NotFound | shell.NotStarted | Fault
 
 type DialogState = {
   snapshot: mediaSetup.MediaSnapshot | null,
@@ -136,7 +136,7 @@ function refresh() uses files, shell, network, clock, random, screen, secrets {
   }
 }
 
-function pulled(args: string[], onProgress: (event: mediaSetup.MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen, given: mediaSettings.MediaSettings) uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | mediaSetup.SetupPaused | mediaHost.NotYet {
+function pulled(args: string[], onProgress: (event: mediaSetup.MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen, given: mediaSettings.MediaSettings) uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | mediaSetup.SetupPaused {
   mediaSetup.runMediaSetup(args, onProgress, stopped, given)
   const first = args.length > 0 ? args[0] : ""
   const newlyEnabled = (first == "pull-model" || first == "add-model") && !(mediaSettings.readMediaSettings().enabled ?? false)
@@ -148,7 +148,7 @@ function pulled(args: string[], onProgress: (event: mediaSetup.MediaProgress) =>
   }
 }
 
-function runWith(given: mediaSettings.MediaSettings): (args: string[], onProgress: (event: mediaSetup.MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen) => void uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | mediaSetup.SetupPaused | mediaHost.NotYet | files.Denied | files.NotFound | shell.NotStarted | Fault {
+function runWith(given: mediaSettings.MediaSettings): (args: string[], onProgress: (event: mediaSetup.MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen) => void uses files, shell, network, clock, random, screen, secrets fails mediaSettings.MediaFailed | mediaSetup.SetupPaused | files.Denied | files.NotFound | shell.NotStarted | Fault {
   return (args, onProgress, stopped) => pulled(args, onProgress, stopped, given)
 }
 
@@ -188,7 +188,7 @@ function defaultWorkOf(kind: string, model: string): Work {
   }
 }
 
-function reload() uses files, shell, clock fails mediaSettings.MediaFailed | mediaHost.NotYet {
+function reload() uses files, shell, clock fails mediaSettings.MediaFailed {
   loaded(mediaSetup.readMediaSnapshot())
 }
 
@@ -206,13 +206,9 @@ function settled(work: Work): int uses files, shell, network, clock, random, scr
       reload()
     } catch (e: mediaSettings.MediaFailed) {
       failedWith(e.message)
-    } catch (e: mediaHost.NotYet) {
-      failedWith(prompts.notBuiltYet(e.asked))
     }
   } catch (e: mediaSettings.MediaFailed) {
     failedWith(e.message)
-  } catch (e: mediaHost.NotYet) {
-    failedWith(prompts.notBuiltYet(e.asked))
   } catch (e: files.NotFound) {
     failedWith(openFailed("ENOENT: no such file or directory", e.path))
   } catch (e: files.Denied) {
@@ -241,9 +237,6 @@ function firstLoad(): int uses files, shell, network, clock, random, screen, sec
     reload()
   } catch (e: mediaSettings.MediaFailed) {
     failedWith(e.message)
-    return 0
-  } catch (e: mediaHost.NotYet) {
-    failedWith(prompts.notBuiltYet(e.asked))
     return 0
   }
   const state = current()

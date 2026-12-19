@@ -94,7 +94,7 @@ function mediaGenerationDetails(kind: mediaSettings.MediaKind, input: json.Value
   return lines.join("\n")
 }
 
-function readMediaGenerationDetails(kind: mediaSettings.MediaKind, input: json.Value, cwd: string): string uses files, shell fails mediaSettings.MediaFailed | mediaHost.NotYet {
+function readMediaGenerationDetails(kind: mediaSettings.MediaKind, input: json.Value, cwd: string): string uses files, shell fails mediaSettings.MediaFailed {
   const chosen = mediaSettings.readMediaSettings()
   let catalogue: mediaCatalogue.MediaCatalogue | null = null
   let config: mediaConfig.MediaConfig | null = null

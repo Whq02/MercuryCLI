@@ -28,7 +28,16 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
         config.type = "stdio"
         config.command = installed ?? ""
         const local = chosen ?? paths.join(filesPath.style(), paths.join(filesPath.style(), ext.root, "server"), "server.js")
-        config.args = media.host == null ? [local] : [paths.join(filesPath.style(), paths.dirname(filesPath.style(), local), "remote-client.js")]
+        if (media.host == null) {
+          config.args = [local]
+        } else {
+          const ready = catch mediaHost.remoteArgs(media, "serve", null)
+          if (!ready.ok) {
+            warnings.push(`${name}: its media server was not loaded (${ready.failure.message})`)
+            continue
+          }
+          config.args = ready.value
+        }
         let env = environment.value
         const libraries = optionalAdapters.nodeLibraryPath()
         if (libraries != null) {
