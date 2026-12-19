@@ -583,7 +583,7 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
       } else {
         parts.push({ kind: "text", id: listed(qk, "ids", i), text: rowGraph.str(b.get("text")) })
       }
-    } else if (assistant && (kind == "thinking" || kind == "redacted_thinking" || kind == "reasoning")) {
+    } else if (assistant && (kind == "thinking" || kind == "redacted_thinking" || kind == "reasoning" || listed(qk, "bindings", i) != "")) {
       const binding = listed(qk, "bindings", i)
       const id = listed(qk, "ids", i)
       const bare = kind == "thinking" && !b.has("signature")
