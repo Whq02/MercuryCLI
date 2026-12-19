@@ -3,3 +3,4 @@ mercury/integrations/lsp/web-sidecar/sidecar.mjs linguist-generated linguist-ven
 build linguist-vendored linguist-detectable=false
 build.cmd linguist-vendored linguist-detectable=false
 editor/langserver/neovim.lua linguist-vendored linguist-detectable=false
+*.qk text eol=lf
