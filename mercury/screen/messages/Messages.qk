@@ -338,7 +338,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
                 w.rows[i] = { ...row, drained: true }
               }
             }
-          } else if (part.attachment != null && fields != null && !AttachmentMessage.isNullRendering(part.attachment, fields, verbose)) {
+          } else if (part.attachment != null && fields != null && !AttachmentMessage.isNullRendering(part.attachment)) {
             attached.push({ kind: "attachment", attachment: part.attachment, fields })
           }
           continue

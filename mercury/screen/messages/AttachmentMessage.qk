@@ -71,22 +71,10 @@ function AttachmentMessage(tok: mercuryTokens.Tokens, attachment: string, fields
   return []
 }
 
-function isNullRendering(attachment: string, fields: json.Value, isTranscriptMode: bool): bool {
+function isNullRendering(attachment: string): bool {
   switch (attachment) {
-    case "directory", "file", "already_read_file", "compact_file_reference", "pdf_reference", "dropped_image_file", "nested_memory", "dynamic_skill", "mcp_resource", "bypassed_ask":
+    case "directory", "file", "already_read_file", "compact_file_reference", "pdf_reference", "dropped_image_file", "nested_memory", "dynamic_skill", "mcp_resource", "bypassed_ask", "skill_listing", "invoked_skills", "diagnostics", "hook":
       return false
-    case "skill_listing": {
-      const initial = wirecore.at(fields, "isInitial")
-      return initial != null && initial.kind == "bool" && initial.bool
-    }
-    case "invoked_skills":
-      return wirecore.list(fields, "skills").length == 0
-    case "diagnostics":
-      return wirecore.list(fields, "files").length == 0
-    case "hook": {
-      const outcome = wirecore.text(fields, "outcome")
-      return outcome == "context" || outcome == "text" ? !isTranscriptMode : outcome != "block" && outcome != "stop" && outcome != "failed" && outcome != "notice"
-    }
   }
   return true
 }
