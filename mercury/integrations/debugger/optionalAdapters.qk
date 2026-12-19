@@ -5,8 +5,14 @@ const DOWNLOAD_TIMEOUT_MS = 600000
 const UNSAFE_NAME = regex.compile("[\\x00-\\x1f\\\\:]", "")
 const UNSAFE_PART = regex.compile("[. ]$", "")
 const DEVICE_NAME = regex.compile("^(con|prn|aux|nul|com\\d|lpt\\d)(\\.|$)", "i")
+const CARRIED = ["node", "typescript", "languageservices", "js", "debugpy", "pyright", "rope"]
+const NODE_HOSTS = ["nodejs.org"]
+const NODE_MEMBERS = ["bin/node", "LICENSE"]
+const NODE_MEMBERS_WINDOWS = ["node.exe", "LICENSE"]
+const INSTALL_LOCK_STALE_MS = 900000
+const INSTALL_WAIT_STEP_MS = 200
 
-type Asset = { platform: string, archive: string, url: string, bytes: int, sha256: string, sha512: string, unpack: string, strip: int }
+type Asset = { platform: string, archive: string, url: string, bytes: int, sha256: string, sha512: string, unpack: string, strip: int, into?: string, only?: string[] }
 
 type Pin = { key: string, title: string, version: string, repository: string, license: string, licenseFiles: string[], licenseText: string | null, hosts: string[], entry: string, assets: Asset[] }
 
@@ -23,6 +29,45 @@ type ZipEntry = { path: string, mode: int, size: int, directory: bool, compresse
 failure AdapterInstall { message: string }
 
 const PINS: Pin[] = [
+  { key: "node", title: "Node.js", version: "26.14.0", repository: "https://github.com/nodejs/node", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: NODE_HOSTS, entry: "bin/node", assets: [
+    { platform: "darwin-arm64", archive: "node-v26.14.0-darwin-arm64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz", bytes: 58318372, sha256: "1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
+    { platform: "darwin-x64", archive: "node-v26.14.0-darwin-x64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-x64.tar.gz", bytes: 59814130, sha256: "beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
+    { platform: "linux-x64", archive: "node-v26.14.0-linux-x64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz", bytes: 63855950, sha256: "a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
+    { platform: "linux-arm64", archive: "node-v26.14.0-linux-arm64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-arm64.tar.gz", bytes: 63136600, sha256: "206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
+    { platform: "win32-x64", archive: "node-v26.14.0-win-x64.zip", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-x64.zip", bytes: 41097160, sha256: "3a86e25cddbf8d669289f91130c59ba6b0d4a0f4726a5a1d85f26ea50806920c", sha512: "", unpack: "zip", strip: 1, only: NODE_MEMBERS_WINDOWS },
+    { platform: "win32-arm64", archive: "node-v26.14.0-win-arm64.zip", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-win-arm64.zip", bytes: 36824372, sha256: "0ac064b041fe012ca8f95ee97f021f1d9538bb01b891d069a26a1874d1a17c20", sha512: "", unpack: "zip", strip: 1, only: NODE_MEMBERS_WINDOWS }
+  ] },
+  { key: "typescript", title: "TypeScript", version: "6.0.3", repository: "https://github.com/microsoft/TypeScript", license: "Apache-2.0", licenseFiles: ["LICENSE.txt", "ThirdPartyNoticeText.txt"], licenseText: null, hosts: ["registry.npmjs.org"], entry: "lib/typescript.js", assets: [
+    { platform: "any", archive: "typescript-6.0.3.tgz", url: "https://registry.npmjs.org/typescript/-/typescript-6.0.3.tgz", bytes: 4515854, sha256: "33cd0ee1beaa8c9e9d15a9da836c62ddea4c34a42d7c2d349dbc80d94165d22a", sha512: "cb64efbb14993c3c906a490544f6472859be28a56a222b1d83dfc26709bd7edbca5cb3fc3515a3dfcfce0e335baf8dd2b285ea36e022b047f519d0b1a9671d07", unpack: "tgz", strip: 1, only: ["lib/typescript.js", "lib/lib.", "LICENSE.txt", "ThirdPartyNoticeText.txt", "package.json"] }
+  ] },
+  { key: "languageservices", title: "language services", version: "1.24.0", repository: "https://www.npmjs.com", license: "BSD-3-Clause AND ISC AND MIT", licenseFiles: ["node_modules/@vscode/l10n/LICENSE", "node_modules/ajv/LICENSE","node_modules/ajv-draft-04/LICENSE","node_modules/ajv-i18n/LICENSE","node_modules/fast-deep-equal/LICENSE","node_modules/fast-uri/LICENSE","node_modules/json-schema-traverse/LICENSE","node_modules/jsonc-parser/LICENSE.md","node_modules/picomatch/LICENSE","node_modules/prettier/LICENSE","node_modules/request-light/LICENSE.md","node_modules/require-from-string/license","node_modules/vscode-css-languageservice/LICENSE.md","node_modules/vscode-html-languageservice/LICENSE.md","node_modules/vscode-json-languageservice/LICENSE.md","node_modules/vscode-jsonrpc/License.txt","node_modules/vscode-languageserver/License.txt","node_modules/vscode-languageserver-protocol/License.txt","node_modules/vscode-languageserver-protocol/node_modules/vscode-languageserver-types/License.txt","node_modules/vscode-languageserver-textdocument/License.txt","node_modules/vscode-languageserver-types/License.txt","node_modules/vscode-languageserver/node_modules/vscode-languageserver-protocol/License.txt","node_modules/vscode-languageserver/node_modules/vscode-languageserver-protocol/node_modules/vscode-jsonrpc/License.txt","node_modules/vscode-uri/LICENSE.md","node_modules/yaml-language-server/LICENSE","node_modules/yaml-language-server/node_modules/yaml/LICENSE"], licenseText: "    MIT License\n\n    Copyright (c) Microsoft Corporation.\n\n    Permission is hereby granted, free of charge, to any person obtaining a copy\n    of this software and associated documentation files (the \"Software\"), to deal\n    in the Software without restriction, including without limitation the rights\n    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n    copies of the Software, and to permit persons to whom the Software is\n    furnished to do so, subject to the following conditions:\n\n    The above copyright notice and this permission notice shall be included in all\n    copies or substantial portions of the Software.\n\n    THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n    SOFTWARE\n", hosts: ["registry.npmjs.org"], entry: "node_modules/yaml-language-server/package.json", assets: [
+    { platform: "any", archive: "@vscode__l10n-0.0.18.tgz", url: "https://registry.npmjs.org/@vscode/l10n/-/l10n-0.0.18.tgz", bytes: 4548, sha256: "f1c2dc897488595f6bb42121869f525c6c6a5f7c8dca550754199c3251ed7c5c", sha512: "2984881d59ac9646820f2c34d77a69858f9def1d6a57c219ba961f7887f3340fa7b1a5876e7e6e3ee411bdd445b1af7317319eb9d3eea06a19d4ea788eb25721", unpack: "tgz", strip: 1, into: "node_modules/@vscode/l10n" },
+    { platform: "any", archive: "ajv-8.20.0.tgz", url: "https://registry.npmjs.org/ajv/-/ajv-8.20.0.tgz", bytes: 217611, sha256: "b2f0b3a893bbb8cc5efb6814f08b1499e19e31d5dd73683f5893382f48f6e7b3", sha512: "4e16e58be3a53a3fa230f60505505f2773a60809da4b2367e0cd6fcfd4fa1a46b926df5b6bf1c8479ea3a32eb9b58ea4c7f142179557341f35f58eff194ac118", unpack: "tgz", strip: 1, into: "node_modules/ajv" },
+    { platform: "any", archive: "ajv-draft-04-1.0.0.tgz", url: "https://registry.npmjs.org/ajv-draft-04/-/ajv-draft-04-1.0.0.tgz", bytes: 8735, sha256: "b2328acf9b3a5b1b3a098789770c2dd34ed86b5913c904c056091ec10319c2e7", sha512: "9afd344deea79986d1a790c2c1c971b6def257f8e85c93c64bb9ccfbdec6771beeb6d08e7e02372b8536e736e8c9e5f43be9b223c11196ec507b9c258cc99523", unpack: "tgz", strip: 1, into: "node_modules/ajv-draft-04" },
+    { platform: "any", archive: "ajv-i18n-4.2.0.tgz", url: "https://registry.npmjs.org/ajv-i18n/-/ajv-i18n-4.2.0.tgz", bytes: 25980, sha256: "b84c90f14594a447bf59badc6a9b01e75049400186adec9c85b52e1709867239", sha512: "bff7a2d9490211eb8a35787c453a2216c51c96653e1b9ecb3b53a8db639a80d304348c3e61bf1e330bc7bbb567f5f9a48c9cafe97725849f136ee8a04a094f92", unpack: "tgz", strip: 1, into: "node_modules/ajv-i18n" },
+    { platform: "any", archive: "fast-deep-equal-3.1.3.tgz", url: "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz", bytes: 3656, sha256: "b019a0980f27638dc3f85836b0e478f188e00d7a6e5852c0819fa86f56e47b8f", sha512: "7f7a90f68432f63d808417bf1fd542f75c0b98a042094fe00ce9ca340606e61b303bb04b2a3d3d1dce4760dcfd70623efb19690c22200da8ad56cd3701347ce1", unpack: "tgz", strip: 1, into: "node_modules/fast-deep-equal" },
+    { platform: "any", archive: "fast-uri-3.1.9.tgz", url: "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz", bytes: 50086, sha256: "4f5a67f7b61110aae7b3ad38e806627f5712f4c150bd38eb804a562e69a9ee5e", sha512: "852ff45addd86b4e37a0a5ecd2c231acca4a4084d784c2c8ad500a2978b8828cc60bdbfb6115959d7219ce334f4ced3633d05dc4b096a8ad7245780dce257225", unpack: "tgz", strip: 1, into: "node_modules/fast-uri" },
+    { platform: "any", archive: "json-schema-traverse-1.0.0.tgz", url: "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-1.0.0.tgz", bytes: 6074, sha256: "023222622df29fc274bde5d3590e47aa1d4a8e3c1d6e2aba029948ed79799b21", sha512: "34cf3f3fd9f75e35e12199f594b86415a0024ce5114178d6855e0103f4673aff31be0aadaa9017f483b89914314b1d51968e2dab37aa6f4b0e96bb9a3b2dddba", unpack: "tgz", strip: 1, into: "node_modules/json-schema-traverse" },
+    { platform: "any", archive: "jsonc-parser-3.3.1.tgz", url: "https://registry.npmjs.org/jsonc-parser/-/jsonc-parser-3.3.1.tgz", bytes: 27354, sha256: "4a0315b8671e7463bae7af7c142cdf19e9aa7ba39eb36dc2df383b8648e3cbc9", sha512: "1d4807eb92b27a3ad414fbc714f6ea398d2bb058a9dc1a39c1be2782f762d44a426165100c2e55f98ee6670b3e0cb92be0cfffcd02686a7bb548ffbcec3bf5a1", unpack: "tgz", strip: 1, into: "node_modules/jsonc-parser" },
+    { platform: "any", archive: "picomatch-4.0.7.tgz", url: "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz", bytes: 24326, sha256: "697b463be3cdbd9ffc8f4194fd5019a69ddf95875fb703d78b2b115cc9e740a8", sha512: "a9c26ef3c436216a89b030f9dbd24a31dc069bf76f2275b81ef427470887f49b62849bf318eb1c0ed1c4df1d6904a794393cac43c91598b9c9da426eef285c18", unpack: "tgz", strip: 1, into: "node_modules/picomatch" },
+    { platform: "any", archive: "prettier-3.9.10.tgz", url: "https://registry.npmjs.org/prettier/-/prettier-3.9.10.tgz", bytes: 2801570, sha256: "9dc72045591793dff972432fb78722f7ab91aaa90a7fa8c1261ede55969246b7", sha512: "b241874c7d586fd42f6930b88569d14f3118b42a40a45d143013f3fadff464fccff2285e7e8fdbb4a77e400ee9504d1f13003549b4bf36687211cb2d75738874", unpack: "tgz", strip: 1, into: "node_modules/prettier" },
+    { platform: "any", archive: "request-light-0.5.8.tgz", url: "https://registry.npmjs.org/request-light/-/request-light-0.5.8.tgz", bytes: 10534, sha256: "4b6d4b48fa05056435b300a4a5f904bacbe0e6ddfa28bb44b729eb64f24375b9", sha512: "dd98e087ef1be5f851241419a32fb36d52a901018bca46b430f816df3aee4c5e1d14527c16a71fbbd62c02f8bfaef75c6937961b73246d9bf858ac409fff382e", unpack: "tgz", strip: 1, into: "node_modules/request-light" },
+    { platform: "any", archive: "require-from-string-2.0.2.tgz", url: "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz", bytes: 1816, sha256: "cb694a4965908f7775a0c757f00cf4e624d193cd71d77988fbcca0f597b88d82", sha512: "5dfd2759ee91b1ece214cbbe029f5b8a251b9a996ae92f7fa7eef0ed85cffc904786b5030d48706bebc0372b9bbaa7d9593bde53ffc36151ac0c6ed128bfef13", unpack: "tgz", strip: 1, into: "node_modules/require-from-string" },
+    { platform: "any", archive: "vscode-css-languageservice-6.3.10.tgz", url: "https://registry.npmjs.org/vscode-css-languageservice/-/vscode-css-languageservice-6.3.10.tgz", bytes: 451792, sha256: "75dfff4a7b2a9b8df08c17d5444a8224a3701e29fc30c2539db12a7a9ffc9448", sha512: "7aae4df44af77c2e2f03dcddf44161c811bdd30b420ae5e0452a409dd68e817321d5681ea7994181121e0e08d9056f696bedf7db20bdfb8f5c64c5bc8dc2f730", unpack: "tgz", strip: 1, into: "node_modules/vscode-css-languageservice" },
+    { platform: "any", archive: "vscode-html-languageservice-5.6.2.tgz", url: "https://registry.npmjs.org/vscode-html-languageservice/-/vscode-html-languageservice-5.6.2.tgz", bytes: 279402, sha256: "a519e4029da8cf4d7d4cf6d882307038635f203c505862a4ef68f18fa194322a", sha512: "ba50ab4a71677d0d7a633bf09d852011b50497f646eeed9e576ed886f2ce6d21ca91bf1fc3567d720b275308d311e0c87490e84c34c3a71ba1430a1e9e82cd32", unpack: "tgz", strip: 1, into: "node_modules/vscode-html-languageservice" },
+    { platform: "any", archive: "vscode-json-languageservice-5.7.2.tgz", url: "https://registry.npmjs.org/vscode-json-languageservice/-/vscode-json-languageservice-5.7.2.tgz", bytes: 84771, sha256: "18dc41edc48bdcab2da866a5b5f53956ee722b66fffe9d89740d04ba7f505459", sha512: "5ad2910ed25f14498bae0b6ef8e0dec4e1e6ffafe4ad117493ab7ebaf90a20a5b5261f59232c59430249c01dea86b120bc0c5adfbcdb520faf9fe53250afd4db", unpack: "tgz", strip: 1, into: "node_modules/vscode-json-languageservice" },
+    { platform: "any", archive: "vscode-jsonrpc-9.0.2.tgz", url: "https://registry.npmjs.org/vscode-jsonrpc/-/vscode-jsonrpc-9.0.2.tgz", bytes: 37461, sha256: "146324fd6311a6b791f57d99906033778ea1d64cada1f5f71707df677e9f04dd", sha512: "49b41257dc917a6011c5e5f0e8b539b12e99ab47bdfc3802097e727a51f6eb76505ae91b4e4f0417c7e34ebaf577389ab1fe06c2525bbd3c059d3ae74055995d", unpack: "tgz", strip: 1, into: "node_modules/vscode-jsonrpc" },
+    { platform: "any", archive: "vscode-languageserver-9.0.1.tgz", url: "https://registry.npmjs.org/vscode-languageserver/-/vscode-languageserver-9.0.1.tgz", bytes: 32720, sha256: "6cd7f463ae7872e588a4dd5ed5149475fe32e53517509a81e715eb0540602412", sha512: "c280721773c3a641c552b7946bb1e8b3bfa951675e58c5d1776ebe657d80f1c171eaffc93d3b5de3fb8dd3f8c1e9740761a3a51db8a8d373531c2aab806e67ee", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver" },
+    { platform: "any", archive: "vscode-languageserver-protocol-3.18.3.tgz", url: "https://registry.npmjs.org/vscode-languageserver-protocol/-/vscode-languageserver-protocol-3.18.3.tgz", bytes: 64408, sha256: "7ea23f403fcd2678d8c220b749d225e59c03a14cd9269ce947304b5179e1769f", sha512: "0c5e3df96795e69cb8ccee618686e9eb48e3b0348ad2502a0343ae2812c1be9e36dc73d641c09b859cf7260c9f21ec2c133d9ff14f97ef9c4d2051dd897666db", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver-protocol" },
+    { platform: "any", archive: "vscode-languageserver-types-3.18.3.tgz", url: "https://registry.npmjs.org/vscode-languageserver-types/-/vscode-languageserver-types-3.18.3.tgz", bytes: 79475, sha256: "8f61029dba7382ef8edeb75022f085daba1e456602aec84899279dc01a26c1cf", sha512: "5c897327b429fe3cd223576ceff1703c05ab3de4d903ba40b655b885d27527ac575892fa751f506270e124e74bcdd2a1510e4c9ba9af50cc3edc370e4106ac3f", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver-protocol/node_modules/vscode-languageserver-types" },
+    { platform: "any", archive: "vscode-languageserver-textdocument-1.0.14.tgz", url: "https://registry.npmjs.org/vscode-languageserver-textdocument/-/vscode-languageserver-textdocument-1.0.14.tgz", bytes: 8425, sha256: "7d060cfb6ecada7632b8f408bc2ed3dcae16713a0c99ca396cbe4fedbd91092b", sha512: "110caa24c8b9e761386537f8ea2cd0e058fa5eabaac42c924772796520f54a2b0c7fa45fa5e3961f118113c1abe95d3fdc61c819d0330e7f05f3ed674c60a7a1", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver-textdocument" },
+    { platform: "any", archive: "vscode-languageserver-types-3.17.5.tgz", url: "https://registry.npmjs.org/vscode-languageserver-types/-/vscode-languageserver-types-3.17.5.tgz", bytes: 71382, sha256: "d673f9e7f8bbe51351be51c58f32d4dcfa97a670ebb86bc633368394c609cac0", sha512: "2ddd557a536e5fda5d177f61d8781a79be611193366778d4aeb32059002ef368ccb59a7ba77bc94f70734e82ad648ecd810b2c6637b9a34cebc8eae142fcd002", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver-types" },
+    { platform: "any", archive: "vscode-languageserver-protocol-3.17.5.tgz", url: "https://registry.npmjs.org/vscode-languageserver-protocol/-/vscode-languageserver-protocol-3.17.5.tgz", bytes: 59008, sha256: "7473eb2d2163f3f8bea09644f9d803789a195e596b65d3946c4157e583e3ccc8", sha512: "99bd5bbd124df125739c00d219633dbbf6f4ec7ec4720d08dce8170ee2dd9f7d3bae5fc9dc0f580fafde60eb2caa179c2f6ee12b520f640b1aaa1d348bf2658e", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver/node_modules/vscode-languageserver-protocol" },
+    { platform: "any", archive: "vscode-jsonrpc-8.2.0.tgz", url: "https://registry.npmjs.org/vscode-jsonrpc/-/vscode-jsonrpc-8.2.0.tgz", bytes: 35427, sha256: "3da44531c398f1545074cb728e359a822f35b9f8ac7171c847f42f0728b9c7cb", sha512: "0beaf478a25421f88321fc0986b89adf4f936163edb872571ed23b2746253a6280a3ba20c4fdb44f4cf107b1d9408161232be804fc16b248f1aef02d7e3c997c", unpack: "tgz", strip: 1, into: "node_modules/vscode-languageserver/node_modules/vscode-languageserver-protocol/node_modules/vscode-jsonrpc" },
+    { platform: "any", archive: "vscode-uri-3.2.0.tgz", url: "https://registry.npmjs.org/vscode-uri/-/vscode-uri-3.2.0.tgz", bytes: 59281, sha256: "12fa4a47728ca404c3a679e351eda6c54030c8ed3dd9bc6762ab0be1bf04014b", sha512: "9b6817a376e7d06d644fd227ccc7f4edf4dba8c6c6b727248f76c7e64b4b3bed52b2ffb28804d9e1d870690bfd5195b1261e84f481469d0ca3816543595043ae", unpack: "tgz", strip: 1, into: "node_modules/vscode-uri" },
+    { platform: "any", archive: "yaml-language-server-1.24.0.tgz", url: "https://registry.npmjs.org/yaml-language-server/-/yaml-language-server-1.24.0.tgz", bytes: 646765, sha256: "11a321032012131f2ccdf7952dc347ce05291c66931a5de2f449b2dfc81f24b2", sha512: "f8719cc2ee0cec80be503843652713651f2ab25d8c323fd7d44e5ef3741c5b35a7da972d8f47eff071ddac71dc6dcd4a0770ae44f27881cd4d9b7e83d220aed2", unpack: "tgz", strip: 1, into: "node_modules/yaml-language-server" },
+    { platform: "any", archive: "yaml-2.8.3.tgz", url: "https://registry.npmjs.org/yaml/-/yaml-2.8.3.tgz", bytes: 111837, sha256: "9539805d7447def2bed5c5b4acacc283362c5e80abc5d93472b2f35f0cbf85ad", sha512: "02f6da08b38ed8eb70fe55b96e687d77f58475c0c5750a766766541f7a57f54da2872518d27bcbbfb27a4eb5a8c2495118f61b07f22e20c7d88316823e0e41a6", unpack: "tgz", strip: 1, into: "node_modules/yaml-language-server/node_modules/yaml" }
+  ] },
   { key: "js", title: "js-debug", version: "1.140.0", repository: "https://github.com/microsoft/vscode-js-debug", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: RELEASE_HOSTS, entry: "src/dapDebugServer.js", assets: [
     { platform: "any", archive: "js-debug-dap-v1.140.0.tar.gz", url: "https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.0/js-debug-dap-v1.140.0.tar.gz", bytes: 1249709, sha256: "27dab92937ec1ab35821ae955aac867544fe06a1b6307229049f2d789af10968", sha512: "5edaf428da22fa7fdc50b68d71776da52b4e110ada6e39a9d9becae9ff8d9c905c8388c02a0657a6c0c941a5624a3a17da1bf59e2884fc0ae8a3e6d4131c8452", unpack: "tgz", strip: 1 }
   ] },
@@ -80,9 +125,10 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
       bytes += a.bytes
       digests.push(a.sha256)
     }
-    const entry = files.system() == "windows" && key == "codelldb" ? `${pin.entry}.exe` : pin.entry
+    const windows = files.system() == "windows"
+    const entry = windows && key == "codelldb" ? `${pin.entry}.exe` : windows && key == "node" ? "node.exe" : pin.entry
     const style = filesPath.style()
-    return { key, title: pin.title, version: pin.version, licenseFiles: pin.licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, "adapters"), key), `${pin.version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
+    return { key, title: pin.title, version: pin.version, licenseFiles: pin.licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, CARRIED.includes(key) ? "vendor" : "adapters"), key), `${pin.version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
   }
   return null
 }
@@ -173,10 +219,10 @@ function treeWalk(root: string, dir: string, mut entries: TreeEntry[]) uses file
     } else if (seen.kind == "folder") {
       treeWalk(root, path, entries)
     } else if (seen.kind == "file") {
-      const bytes = files.read(path) catch {
+      const sha256 = files.digest(path) catch {
         fail AdapterInstall { message: prompts.adapterUnreadableTree(rel) }
       }
-      entries.push({ path: rel, kind: "file", sha256: hash.sha256Hex(bytes), mode: seen.mode & 0o777 })
+      entries.push({ path: rel, kind: "file", sha256, mode: seen.mode & 0o777 })
     } else {
       fail AdapterInstall { message: prompts.adapterUnsupportedType(rel) }
     }
@@ -250,10 +296,27 @@ function zipEntries(bytes: string): ZipEntry[] fails AdapterInstall {
   return entries
 }
 
-function extractZip(bytes: string, destination: string) uses files fails AdapterInstall {
+function kept(path: string, asset: Asset): string {
+  const rel = stripped(path, asset.strip)
+  if (rel == "" || rel == "/") {
+    return ""
+  }
+  const only = asset.only
+  if (only != null && !only.some(head => rel.startsWith(head))) {
+    return ""
+  }
+  const into = asset.into
+  return into != null ? `${into}/${rel}` : rel
+}
+
+function extractZip(bytes: string, destination: string, asset: Asset) uses files fails AdapterInstall {
   const style = filesPath.style()
   for (const entry of zipEntries(bytes)) {
-    const path = paths.join(style, destination, entry.path)
+    const rel = kept(entry.path, asset)
+    if (rel == "") {
+      continue
+    }
+    const path = paths.join(style, destination, rel)
     if (entry.directory) {
       folders.make(path) catch {}
       continue
@@ -294,7 +357,7 @@ function stripped(path: string, strip: int): string {
   return parts.length > strip ? parts.slice(strip).join("/") : ""
 }
 
-function extractTarGz(bytes: string, destination: string, strip: int) uses files fails AdapterInstall {
+function extractTarGz(bytes: string, destination: string, asset: Asset) uses files fails AdapterInstall {
   const data = zlib.gunzip(bytes) catch {
     fail AdapterInstall { message: prompts.ADAPTER_ARCHIVE_UNSUPPORTED }
   }
@@ -327,13 +390,13 @@ function extractTarGz(bytes: string, destination: string, strip: int) uses files
     const name = tarText(data, at, at + 100)
     const path = safeMember(longName ?? (prefix != "" ? `${prefix}/${name}` : name))
     longName = null
-    if ((type != 0 && type != 48 && type != 53) || names.includes(path.toLowerCase())) {
+    const rel = kept(path, asset)
+    if (rel != "" && (type != 0 && type != 48 && type != 53) || names.includes(path.toLowerCase())) {
       fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
     }
     names.push(path.toLowerCase())
-    const kept = stripped(path, strip)
-    if (kept != "" && kept != "/") {
-      const target = paths.join(style, destination, kept)
+    if (rel != "") {
+      const target = paths.join(style, destination, rel)
       if (type == 53) {
         folders.make(target) catch {}
       } else {
@@ -372,7 +435,7 @@ function headerValue(headers: Map<string, string>, name: string): string {
   return ""
 }
 
-function downloadPinned(asset: Asset, hosts: string[], destination: string) uses files, shell, network fails AdapterInstall {
+function downloadPinned(asset: Asset, hosts: string[], destination: string): string uses files, shell, network fails AdapterInstall {
   let url = asset.url
   for (let hop = 0; hop <= MOST_REDIRECTS; hop += 1) {
     const got = catch network.request({ method: "GET", url, headers: { "user-agent": requestHeaders.getMercuryUserAgent() }, timeoutMs: DOWNLOAD_TIMEOUT_MS })
@@ -398,15 +461,15 @@ function downloadPinned(asset: Asset, hosts: string[], destination: string) uses
     if (body.length > asset.bytes) {
       fail AdapterInstall { message: prompts.adapterDownloadTooBig(asset.archive) }
     }
-    if (body.length != asset.bytes || hash.sha256Hex(body) != asset.sha256 || (asset.sha512 != "" && hash.sha512Hex(body) != asset.sha512)) {
-      fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
-    }
-    if (folders.exists(destination)) {
+    if (body.length != asset.bytes || folders.exists(destination)) {
       fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
     }
     files.write(destination, body)
     files.chmod(destination, 0o600)
-    return
+    if (files.digest(destination) != asset.sha256 || (asset.sha512 != "" && hash.sha512Hex(body) != asset.sha512)) {
+      fail AdapterInstall { message: prompts.adapterDownloadMismatch(asset.archive) }
+    }
+    return body
   }
   fail AdapterInstall { message: prompts.ADAPTER_FETCH_FAILED }
 }
@@ -420,7 +483,7 @@ function stageName(parent: string): string uses files, random {
   return paths.join(filesPath.style(), parent, `.stage-${tail}`)
 }
 
-function installOptionalAdapter(plan: OptionalAdapterPlan, authorize: (plan: OptionalAdapterPlan) => bool uses files, shell, screen, network, clock, random, secrets): string | null uses files, shell, screen, network, clock, random, secrets fails AdapterInstall {
+function settledInstall(plan: OptionalAdapterPlan): string | null uses files, shell fails AdapterInstall {
   const current = optionalAdapterPlan(plan.key)
   if (current == null || json.stringify(current) != json.stringify(plan)) {
     fail AdapterInstall { message: prompts.ADAPTER_RELEASE_MISMATCH }
@@ -438,9 +501,52 @@ function installOptionalAdapter(plan: OptionalAdapterPlan, authorize: (plan: Opt
     }
     return paths.join(style, plan.destination, plan.entry)
   }
+  return null
+}
+
+function installOptionalAdapter(plan: OptionalAdapterPlan, authorize: (plan: OptionalAdapterPlan) => bool uses files, shell, screen, network, clock, random, secrets): string | null uses files, shell, screen, network, clock, random, secrets fails AdapterInstall {
+  const settled = settledInstall(plan)
+  if (settled != null) {
+    return settled
+  }
   if (!authorize(plan)) {
     return null
   }
+  return fetchInstall(plan, stageName(paths.dirname(filesPath.style(), plan.destination)))
+}
+
+function ensureCarried(key: string): string uses files, shell, network, clock fails AdapterInstall {
+  const plan = optionalAdapterPlan(key)
+  if (plan == null || !CARRIED.includes(key)) {
+    fail AdapterInstall { message: prompts.adapterNoPack(key, hostPlatform()) }
+  }
+  const style = filesPath.style()
+  const parent = paths.dirname(style, plan.destination)
+  const lockPath = paths.join(style, parent, ".install-lock")
+  for (;;) {
+    const ready = installedOptionalAdapter(key)
+    if (ready != null) {
+      return ready
+    }
+    const held = files.lstat(lockPath) catch {
+      break
+    }
+    if (clock.now() - held.modified / 1000000 > INSTALL_LOCK_STALE_MS) {
+      files.remove(lockPath) catch {}
+      break
+    }
+    clock.sleep(INSTALL_WAIT_STEP_MS)
+  }
+  const settled = settledInstall(plan)
+  if (settled != null) {
+    return settled
+  }
+  return fetchInstall(plan, paths.join(style, parent, `.stage-${hash.sha256Hex(`${clock.now()} ${plan.sha256}`).slice(0, 12)}`))
+}
+
+function fetchInstall(plan: OptionalAdapterPlan, stage: string): string uses files, shell, network fails AdapterInstall {
+  const style = filesPath.style()
+  const parent = paths.dirname(style, plan.destination)
   realDirectory(paths.dirname(style, parent))
   realDirectory(parent)
   folders.make(parent) catch {}
@@ -452,21 +558,19 @@ function installOptionalAdapter(plan: OptionalAdapterPlan, authorize: (plan: Opt
   }
   files.write(lockPath, "")
   files.chmod(lockPath, 0o600)
-  const stage = stageName(parent)
   try {
     files.mkdir(stage)
     const unpack = paths.join(style, stage, "unpack")
     files.mkdir(unpack)
     for (const asset of plan.assets) {
       const archive = paths.join(style, stage, asset.archive)
-      downloadPinned(asset, plan.hosts, archive)
-      const bytes = files.read(archive)
+      const bytes = downloadPinned(asset, plan.hosts, archive)
       if (asset.unpack == "tgz") {
-        extractTarGz(bytes, unpack, asset.strip)
+        extractTarGz(bytes, unpack, asset)
       } else if (asset.unpack == "keep") {
         files.write(paths.join(style, unpack, asset.archive), bytes)
       } else {
-        extractZip(bytes, unpack)
+        extractZip(bytes, unpack, asset)
       }
     }
     treeRecord(unpack)

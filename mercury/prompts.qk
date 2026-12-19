@@ -1890,7 +1890,6 @@ function lspNoServerConfigured(note: string): string { return `No language serve
 function lspNoServerCovers(extension: string): string { return `No built-in or catalogued server covers '${extension}' — add one via MERCURY_LSP_SERVERS or an extension that contributes a language server.` }
 function lspNoSuchFile(syscall: string, path: string): string { return `ENOENT: no such file or directory, ${syscall} '${path}'` }
 function lspNoSymbolsFor(query: string): string { return `No symbols found for "${query}" (the server returned no result).` }
-function lspNotBuiltYet(operation: string, waits: string): string { return `${operation} is not built yet — waits for ${waits}` }
 const LSP_WORKSPACE_ALL_CLEAN = " — all clean."
 const LSP_WORKSPACE_NO_PATHS = "no paths were given"
 const LSP_WORKSPACE_NONE_FOUND = " — no diagnostics in the files checked."
@@ -2010,7 +2009,7 @@ function lspUnchangedWithoutBaseline(server: string): string { return `${server}
 function lspUnclaimed(operation: string, ext: string, cause: string, remedy: string, note: string): string { return `The ${operation} operation was not run: no language server claims '${ext}' files in this session — ${cause}.${remedy != "" ? ` What helps: ${remedy}.` : ""}${note}` }
 function lspWorkspaceSymbolFailed(query: string, message: string): string { return `The workspaceSymbol search for "${query}" failed: ${message}` }
 function lspWritesDisabled(tool: string): string { return `${tool} writes are disabled (MERCURY_LSP is off).` }
-const LSP_NO_PYRIGHT = "no bundled pyright (allow the pinned Pyright download at its first use) and no pyright-langserver on PATH (npm i -g pyright)"
+const LSP_NO_PYRIGHT = "no bundled pyright for this system and no pyright-langserver on PATH (npm i -g pyright)"
 const LSP_OPERATION_ABORTED = "The operation was aborted"
 const LSP_PENDING_REJECTED = "Pending response rejected since connection got disposed"
 const LSP_REMEDY_RUST_COMPONENT = "install the Rust component with rustup component add rust-analyzer"
@@ -2029,6 +2028,12 @@ function lspNotificationFailed(method: string, name: string, message: string): s
 function lspNotificationUnhealthy(method: string, name: string): string { return `Cannot send notification ${method}: LSP server ${name} is not healthy` }
 function lspNotInitialized(name: string): string { return `LSP server ${name} not initialized` }
 function lspNotStarted(name: string): string { return `LSP server ${name} not started` }
+const LSP_NO_SIDECAR_HOME = "no home folder to lay the language sidecars out in"
+function lspSidecarNotWritten(path: string): string { return `${path} could not be written` }
+function lspNoRuntimePack(platform: string): string { return `no Node.js pack exists for ${platform}` }
+function lspPackNotFetched(pack: string, cause: string): string { return `the ${pack} pack could not be fetched: ${cause}` }
+function lspProjectCompilerAnswers(answers: string, project: string): string { return `typescript@${answers} \u{b7} diagnostics by the project's typescript@${project}` }
+function lspProjectCompilerNoExecutable(project: string, platform: string, answers: string): string { return `the project's typescript@${project} has no executable for ${platform}, so ${answers} answers; run the project's install on this machine` }
 function lspNoTypescript(cwd: string): string { return `no resolvable 'typescript' package from ${cwd} and no packaged compiler beside the artifact` }
 function lspRemedyInstallTypescript(typecheck: string): string { return `install typescript in the project (npm install -D typescript), or check the files with ${typecheck}` }
 function lspRemedyOwnTooling(language: string): string { return `check the files with the project's own ${language} tooling; LspRead serverStatus shows the server's state` }
@@ -4408,6 +4413,7 @@ function adapterDownloadTooBig(archive: string): string { return `Download excee
 function adapterDownloadMismatch(archive: string): string { return `Size or SHA-256 mismatch: ${archive}` }
 const ADAPTER_RELEASE_MISMATCH = "Installed release does not match the requested version"
 const ADAPTER_FILES_CHANGED = "Installed files have changed"
+function adapterNoPack(key: string, platform: string): string { return `no ${key} pack exists for ${platform}` }
 function adapterLocked(path: string): string { return `EEXIST: file already exists, open '${path}'` }
 function adapterMissingEntry(file: string): string { return `Missing licence or adapter entry: ${file}` }
 function adapterInstallAsk(title: string, version: string, bytes: string, destination: string): string { return `Install ${title} ${version} (${bytes} bytes) to ${destination}?` }

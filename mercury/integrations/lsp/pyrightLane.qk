@@ -55,9 +55,9 @@ function probeBuiltinPyright(cwd: string): PyrightProbe uses files, shell {
   if (workspace != null) {
     return workspace
   }
-  const fetched = optionalAdapters.installedOptionalAdapter("pyright")
-  if (fetched != null) {
-    return { available: true, source: "bundled", entry: fetched, version: optionalAdapters.optionalAdapterPlan("pyright")?.version ?? "", reason: "" }
+  const carried = builtinServers.carriedPack("pyright")
+  if (carried != null && builtinServers.carriedPack("node") != null) {
+    return { available: true, source: "bundled", entry: carried.entry, version: carried.version, reason: "" }
   }
   const onPath = programs.resolveProgramInPath("pyright-langserver", shell.env("PATH") ?? "", files.system())
   if (onPath != null) {
@@ -86,13 +86,14 @@ function builtinPyrightServer(cwd: string): builtinServers.Named[] uses files, s
   if (!probe.available) {
     return []
   }
-  const node = programs.resolveProgramInPath("node", shell.env("PATH") ?? "", files.system())
+  const node = builtinServers.carriedPack("node")
   if (probe.source != "path" && node == null) {
     return []
   }
-  const command = probe.source == "path" ? probe.entry : node ?? "node"
+  const command = probe.source == "path" || node == null ? probe.entry : node.entry
   const args = probe.source == "path" ? ["--stdio"] : [probe.entry, "--stdio"]
   let config = lspTypes.blank(command, args, { ".py": "python", ".pyi": "python" }, "mercury-builtin")
+  config.packs = probe.source == "bundled" ? ["node", "pyright"] : probe.source == "project-local" ? ["node"] : []
   config.workspaceFolder = findPythonProjectRoot(cwd)
   config.startupTimeout = 30000
   config.maxRestarts = 2

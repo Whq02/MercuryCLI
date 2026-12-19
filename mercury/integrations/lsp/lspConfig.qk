@@ -4,7 +4,7 @@ let memo: Row[] = []
 let memoKey = ""
 
 function sourceKey(cwd: string): string uses files, shell {
-  return `${cwd}\n${optionalAdapters.installedOptionalAdapter("pyright") ?? ""}\n${shell.env("PATH") ?? ""}\n${mercuryLsp.mercuryLspServersEnv() ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_CPP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_PYTHON") ?? ""}\n${extensionLanguage.languageStamp()}`
+  return `${cwd}\n${builtinServers.resolveWorkspaceTypescript(cwd)}\n${shell.env("PATH") ?? ""}\n${mercuryLsp.mercuryLspServersEnv() ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_CPP") ?? ""}\n${flagRegistry.flagEnv("MERCURY_LSP_PYTHON") ?? ""}\n${extensionLanguage.languageStamp()}`
 }
 
 function gather(cwd: string): Row[] uses files, shell {

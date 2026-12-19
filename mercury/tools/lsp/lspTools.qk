@@ -102,7 +102,7 @@ function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part use
   if (name == "LspRead" && input.operation == "check") {
     return projectChecked(lspSchemas.scoped(name, input), cwd, use, startedAt)
   }
-  const provisioned = provisionPython(name, input, given, use, cwd)
+  const provisioned = provisionPython(name, input)
   if (provisioned != "") {
     return tool.failed(use, provisioned)
   }
@@ -129,15 +129,6 @@ function projectChecked(input: lspSchemas.Input, cwd: string, use: tool.Use, sta
   return { kind: "result", id: use.id, text: checked.result, failed: checked.outcome == "failed", toolUseResult: output, effect }
 }
 
-function recordOf(name: string): tool.Tool {
-  for (const t of [LSP_READ, LSP_RENAME, LSP_MOVE_SYMBOL, LSP_MOVE_FILE, LSP_CODE_ACTION, LSP_FORMAT, LSP_REQUEST]) {
-    if (t.name == name) {
-      return t
-    }
-  }
-  return LSP_READ
-}
-
 function touchesPython(input: lspSchemas.Input): bool {
   if ((input.filePath ?? "").endsWith(".py")) {
     return true
@@ -150,22 +141,14 @@ function touchesPython(input: lspSchemas.Input): bool {
   return false
 }
 
-function provisionPython(name: string, input: lspSchemas.Input, given: json.Value, use: tool.Use, cwd: string): string uses files, shell, screen, network, clock, random, secrets {
+function provisionPython(name: string, input: lspSchemas.Input): string uses files, shell, network, clock {
   if (!touchesPython(input)) {
     return ""
   }
-  try {
-    if (pyrightLane.mercuryLspPythonEnabled() && !pyrightLane.probeBuiltinPyright(cwd).available && which.whichSync("node") != null && optionalAdapters.installedOptionalAdapter("pyright") == null) {
-      adapterInstallConsent.provisionDebugAdapter("pyright", recordOf(name), given, use)
-      if (optionalAdapters.installedOptionalAdapter("pyright") != null) {
-        lspActor.reload()
-      }
+  if (name == "LspCodeAction" && input.refactor != null) {
+    optionalAdapters.ensureCarried("rope") catch (e: optionalAdapters.AdapterInstall) {
+      return e.message
     }
-    if (name == "LspCodeAction" && input.refactor != null && optionalAdapters.installedOptionalAdapter("rope") == null) {
-      adapterInstallConsent.provisionDebugAdapter("rope", recordOf(name), given, use)
-    }
-  } catch (e: optionalAdapters.AdapterInstall) {
-    return e.message
   }
   return ""
 }

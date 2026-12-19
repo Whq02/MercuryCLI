@@ -19,7 +19,8 @@ type ServerConfig = {
   idleTimeoutMs: int,
   rootMarkers: string[],
   source: string,
-  pullIsPush: bool
+  pullIsPush: bool,
+  packs: string[]
 }
 
 function blank(command: string, args: string[], extensionToLanguage: Map<string, string>, source: string): ServerConfig {
@@ -42,7 +43,8 @@ function blank(command: string, args: string[], extensionToLanguage: Map<string,
     idleTimeoutMs: 0,
     rootMarkers: [],
     source,
-    pullIsPush: false
+    pullIsPush: false,
+    packs: []
   }
 }
 

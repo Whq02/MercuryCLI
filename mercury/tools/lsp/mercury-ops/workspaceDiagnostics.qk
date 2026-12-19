@@ -219,7 +219,10 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
         wanted.push(json.stringify(f))
       }
       try {
-        batch = wirecore.list(lspServerManager.sendRequest(w, included[next], "mercury/batchDiagnostics", `{"files":[${wanted.join(",")}]}`).value, "")
+        const answer = lspServerManager.sendRequest(w, included[next], "mercury/batchDiagnostics", `{"files":[${wanted.join(",")}]}`).value
+        if (answer != null && answer.kind == "list") {
+          batch = answer.list
+        }
       } catch (e: lspServerManager.LspError) {
         if (e.aborted) {
           fail e

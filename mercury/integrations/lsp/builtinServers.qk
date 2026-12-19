@@ -1,11 +1,24 @@
 const MERCURY_TS_SERVER_NAME = "mercury-ts"
 const MERCURY_WEB_SERVER_NAME = "mercury-web"
 
+const TS_IDLE_STOP_MS = 600000
+const TS_EXTENSION_TO_LANGUAGE: Map<string, string> = { ".ts": "typescript", ".tsx": "typescriptreact", ".mts": "typescript", ".cts": "typescript", ".js": "javascript", ".jsx": "javascriptreact", ".mjs": "javascript", ".cjs": "javascript" }
+const WEB_EXTENSION_TO_LANGUAGE: Map<string, string> = { ".html": "html", ".htm": "html", ".css": "css", ".scss": "scss", ".less": "less", ".json": "json", ".jsonc": "jsonc", ".yaml": "yaml", ".yml": "yaml" }
+
 type Named = { name: string, config: lspTypes.ServerConfig }
 
-type TsProbe = { available: bool, typescriptPath: string, reason: string }
+type ProjectCompiler = { version: string, executable: bool }
+
+type TsProbe = { available: bool, typescriptPath: string, typescriptSource: string, typescriptVersion: string, projectCompiler: ProjectCompiler | null, entryScript: string, node: string, modules: string, reason: string }
 
 type Implementation = { source: string, version: string }
+
+type Pack = { entry: string, root: string, version: string }
+
+function carriedPack(key: string): Pack | null uses files, shell {
+  const plan = optionalAdapters.optionalAdapterPlan(key)
+  return plan == null ? null : { entry: paths.join(filesPath.style(), plan.destination, plan.entry), root: plan.destination, version: plan.version }
+}
 
 function resolveWorkspaceTypescript(root: string): string uses files {
   const system = filesPath.style()
@@ -24,15 +37,159 @@ function resolveWorkspaceTypescript(root: string): string uses files {
   return ""
 }
 
-function probeBuiltinTsServer(cwd: string): TsProbe uses files {
-  const found = resolveWorkspaceTypescript(cwd)
-  if (found == "") {
-    return { available: false, typescriptPath: "", reason: prompts.lspNoTypescript(cwd) }
+function manifestText(home: string, field: string): string uses files {
+  try {
+    return wirecore.text(json.parse(files.read(paths.join(filesPath.style(), home, "package.json"))), field)
+  } catch (e: json.BadJson | FileError) {
+    return ""
   }
-  return { available: false, typescriptPath: found, reason: prompts.lspNotBuiltYet("mercury-ts", "integrations/lsp/ts-sidecar") }
+}
+
+function nativeVersionAt(home: string): string uses files {
+  if (manifestText(home, "name") != "typescript") {
+    return ""
+  }
+  const version = manifestText(home, "version")
+  return (int(version.split(".")[0], 10) ?? 0) >= 7 ? version : ""
+}
+
+function nativeExecutable(home: string): bool uses files, shell {
+  const system = filesPath.style()
+  let dir = files.realpath(home) catch {
+    return false
+  }
+  const platform = optionalAdapters.hostPlatform()
+  for (let i = 0; i < 40; i += 1) {
+    const pack = paths.join(system, dir, `node_modules/@typescript/typescript-${platform}`)
+    if (folders.exists(paths.join(system, pack, "package.json"))) {
+      return folders.exists(paths.join(system, paths.join(system, pack, "lib"), files.system() == "windows" ? "tsc.exe" : "tsc"))
+    }
+    const parent = paths.dirname(system, dir)
+    if (parent == dir) {
+      return false
+    }
+    dir = parent
+  }
+  return false
+}
+
+function resolveWorkspaceCompiler(root: string): ProjectCompiler | null uses files, shell {
+  const system = filesPath.style()
+  let dir = paths.normalize(system, root)
+  for (let i = 0; i < 40; i += 1) {
+    const home = paths.join(system, dir, "node_modules/typescript")
+    if (folders.exists(paths.join(system, home, "lib/typescript.js"))) {
+      return null
+    }
+    const version = nativeVersionAt(home)
+    if (version != "") {
+      return { version, executable: nativeExecutable(home) }
+    }
+    const parent = paths.dirname(system, dir)
+    if (parent == dir) {
+      return null
+    }
+    dir = parent
+  }
+  return null
+}
+
+function probeBuiltinTsServer(cwd: string): TsProbe uses files, shell {
+  let probe: TsProbe = { available: false, typescriptPath: resolveWorkspaceTypescript(cwd), typescriptSource: "", typescriptVersion: "", projectCompiler: null, entryScript: "", node: "", modules: "", reason: "" }
+  const system = filesPath.style()
+  if (probe.typescriptPath != "") {
+    probe.typescriptSource = "project-local"
+    probe.typescriptVersion = manifestText(paths.dirname(system, paths.dirname(system, probe.typescriptPath)), "version")
+  } else {
+    const packaged = carriedPack("typescript")
+    if (packaged != null) {
+      probe.typescriptPath = packaged.entry
+      probe.typescriptSource = "packaged"
+      probe.typescriptVersion = packaged.version
+    }
+  }
+  if (probe.typescriptPath == "") {
+    probe.reason = prompts.lspNoTypescript(cwd)
+    return probe
+  }
+  const node = carriedPack("node")
+  const modules = carriedPack("languageservices")
+  if (node == null || modules == null) {
+    probe.reason = prompts.lspNoRuntimePack(optionalAdapters.hostPlatform())
+    return probe
+  }
+  const entry = respawnEntry.tsSidecarEntry()
+  if (entry.script == "") {
+    probe.reason = entry.reason
+    return probe
+  }
+  probe.available = true
+  probe.entryScript = entry.script
+  probe.node = node.entry
+  probe.modules = modules.root
+  probe.projectCompiler = resolveWorkspaceCompiler(cwd)
+  return probe
+}
+
+function projectCompilerEvidence(probe: TsProbe): string | null uses files {
+  const project = probe.projectCompiler
+  if (project == null) {
+    return null
+  }
+  const answers = probe.typescriptVersion != "" ? probe.typescriptVersion : "?"
+  return project.executable ? prompts.lspProjectCompilerAnswers(answers, project.version) : prompts.lspProjectCompilerNoExecutable(project.version, optionalAdapters.hostPlatform(), answers)
+}
+
+function builtinTsServer(cwd: string): Named[] uses files, shell {
+  const probe = probeBuiltinTsServer(cwd)
+  if (!probe.available) {
+    return []
+  }
+  let config = lspTypes.blank(probe.node, [probe.entryScript, "--lsp-ts-sidecar"], TS_EXTENSION_TO_LANGUAGE, "mercury-builtin")
+  let options: Map<string, json.Value> = new Map()
+  options.set("typescriptPath", probe.typescriptPath)
+  config.initializationOptions = options
+  config.env.set("MERCURY_LSP_MODULES", probe.modules)
+  config.workspaceFolder = cwd
+  config.startupTimeout = 30000
+  config.maxRestarts = 2
+  config.idleTimeoutMs = TS_IDLE_STOP_MS
+  config.pullIsPush = true
+  config.packs = probe.typescriptSource == "packaged" ? ["node", "languageservices", "typescript"] : ["node", "languageservices"]
+  return [{ name: MERCURY_TS_SERVER_NAME, config }]
+}
+
+function mercuryLspWebEnabled(): bool uses shell {
+  return mercuryLsp.mercuryLspEnabled() && flagRegistry.flagEnabled("MERCURY_LSP_WEB")
+}
+
+function builtinWebServer(cwd: string): Named[] uses files, shell {
+  if (!mercuryLspWebEnabled()) {
+    return []
+  }
+  const node = carriedPack("node")
+  const modules = carriedPack("languageservices")
+  if (node == null || modules == null) {
+    return []
+  }
+  const entry = respawnEntry.webSidecarEntry()
+  if (entry.script == "") {
+    return []
+  }
+  let config = lspTypes.blank(node.entry, [entry.script, "--lsp-web-sidecar"], WEB_EXTENSION_TO_LANGUAGE, "mercury-builtin")
+  config.env.set("MERCURY_LSP_MODULES", modules.root)
+  config.workspaceFolder = cwd
+  config.startupTimeout = 30000
+  config.maxRestarts = 2
+  config.packs = ["node", "languageservices"]
+  return [{ name: MERCURY_WEB_SERVER_NAME, config }]
 }
 
 function builtinImplementationInfo(name: string, cwd: string): Implementation | null uses files, shell {
+  if (name == MERCURY_TS_SERVER_NAME) {
+    const p = probeBuiltinTsServer(cwd)
+    return p.available && p.typescriptSource != "" ? { source: p.typescriptSource, version: p.typescriptVersion } : null
+  }
   if (name == pyrightLane.MERCURY_PYRIGHT_SERVER_NAME) {
     const p = pyrightLane.probeBuiltinPyright(cwd)
     return p.available && p.source != "" ? { source: p.source, version: p.version } : null
@@ -43,6 +200,9 @@ function builtinImplementationInfo(name: string, cwd: string): Implementation | 
   }
   if (name == clangdLane.MERCURY_CLANGD_SERVER_NAME) {
     return clangdLane.probeBuiltinClangd().available ? { source: "path", version: "" } : null
+  }
+  if (name == MERCURY_WEB_SERVER_NAME) {
+    return { source: "packaged", version: "" }
   }
   return null
 }
@@ -88,7 +248,7 @@ function builtin(cwd: string): Named[] uses files, shell {
   if (!mercuryLsp.mercuryLspEnabled()) {
     return []
   }
-  let out: Named[] = []
+  let out: Named[] = builtinTsServer(cwd)
   for (const row of clangdLane.builtinClangdServer(cwd)) {
     out.push(row)
   }
@@ -96,6 +256,9 @@ function builtin(cwd: string): Named[] uses files, shell {
     out.push(row)
   }
   for (const row of ruffLane.builtinRuffServer(cwd)) {
+    out.push(row)
+  }
+  for (const row of builtinWebServer(cwd)) {
     out.push(row)
   }
   return out
