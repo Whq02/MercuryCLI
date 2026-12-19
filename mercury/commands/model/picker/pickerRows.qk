@@ -120,6 +120,16 @@ function orderedModelChoices(models: modelPickerChoice.ModelChoice[], currentRow
   return liveModelName.normalizePickerRows(modelPickerGroups.orderPickerRows(models, { top: seatGroupOf(models, currentRowId), recentAt: recentOf(ledger) }), id => modelOptions.namedByTheUser(id))
 }
 
+function pickerNames(options: modelOptions.ModelOption[]): Map<string, string> uses files, shell {
+  let names: Map<string, string> = new Map()
+  for (const row of orderedModelChoices(options.map(opt => modelChoiceOf(opt, false)), "", new Map())) {
+    if (!names.has(row.id)) {
+      names.set(row.id, row.name)
+    }
+  }
+  return names
+}
+
 function noteModelUse(setting: string, door: string | null, now: int) uses files, shell {
   const family = modelTransition.providerFamilyOfSetting(setting)
   if (family == "unrecognised") {

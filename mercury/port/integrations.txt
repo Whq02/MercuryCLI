@@ -226,7 +226,7 @@ src/integrations/resources/adapters/git.ts -> mercury/integrations/resources/ada
 src/integrations/resources/adapters/ide.ts -> mercury/integrations/resources/adapters/ideAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/journey.ts -> mercury/integrations/resources/adapters/journeyAdapter.qk
 src/integrations/resources/adapters/mission.ts -> mercury/integrations/resources/adapters/missionAdapter.qk
-src/integrations/resources/adapters/models.ts -> mercury/integrations/resources/adapters/modelsAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/models.ts -> mercury/integrations/resources/adapters/modelsAdapter.qk (mercury://models live and /known; each route's list facts are its catalogue reader's)
 src/integrations/resources/adapters/owner.ts -> mercury/integrations/resources/adapters/ownerAdapter.qk
 src/integrations/resources/adapters/project.ts -> mercury/integrations/resources/adapters/projectAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/receipt.ts -> mercury/integrations/resources/adapters/receiptAdapter.qk
