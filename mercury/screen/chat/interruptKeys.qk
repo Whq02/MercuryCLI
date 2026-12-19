@@ -27,8 +27,16 @@ function shellRunning(state: AppStateStore.AppState): bool {
   return false
 }
 
+function backgroundKeyOn(): bool uses files, shell {
+  const read = settings.getInitialSettings() catch {
+    return true
+  }
+  const set = wirecore.at(wirecore.at(read, "view"), "backgroundKey")
+  return set == null || set.kind != "bool" || set.bool
+}
+
 function backgroundHintChord(state: AppStateStore.AppState): string | null {
-  if (state.seat == null) {
+  if (state.seat == null || !state.backgroundKey) {
     return null
   }
   const found = atlas.actionAffordance("chat:backgroundShell", "Chat", KeybindingProviderSetup.bindings(state.system), shortcutFormat.platformOf(state.system))

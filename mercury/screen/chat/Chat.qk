@@ -540,6 +540,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.shiftEnter = composerConfig.supportsShiftEnter()
   state.commands = commands.getCommands(filesCwd.getOriginalCwd())
   state.prFooter = globalConfig.getGlobalConfig().prStatusFooterEnabled != false
+  state.backgroundKey = interruptKeys.backgroundKeyOn()
   state.advise = adviseWords()
   state.depth = compositor.depth()
   messagesMarkdown.detect()

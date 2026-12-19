@@ -44,5 +44,6 @@ function useSettingsChange(target: route.Target) uses files, shell, clock, rando
   settingsSettled(changeDetector.currentGeneration(), effort, chosen)
   const context = permissionDoor.toolPermissionContext()
   const truth = chosen == null ? null : modelEffort.resolveEffortTruth(target, chosen)
-  chat.setAppState(state => ({ ...state, permissionMode: context.mode, sovereignAvailable: context.isBypassPermissionsModeAvailable, effort: truth == null ? state.effort : truth.supportsEffort ? truth.label : "" }))
+  const backgroundKey = interruptKeys.backgroundKeyOn()
+  chat.setAppState(state => ({ ...state, permissionMode: context.mode, sovereignAvailable: context.isBypassPermissionsModeAvailable, effort: truth == null ? state.effort : truth.supportsEffort ? truth.label : "", backgroundKey }))
 }
