@@ -502,15 +502,30 @@ function hashFile(path: string, git: bool): BankHashed uses files fails hostStor
   if (before.kind != "file") {
     fail hostStore.HostFailed { message: `Not a regular file: ${path}` }
   }
-  const strong = files.digest(path) catch {
-    fail hostStore.HostFailed { message: `Not a regular file: ${path}` }
-  }
+  let strong = ""
   let blob = ""
   if (git) {
-    const data = files.read(path) catch {
+    let sums = shash256.fresh()
+    let object = hash.sha1Absorb(hash.sha1Start(), `blob ${before.size}\u{0}`.bytes())
+    let at = 0
+    while (at < before.size) {
+      const data = files.part(path, at, min(65536, before.size - at)) catch {
+        fail hostStore.HostFailed { message: `Not a regular file: ${path}` }
+      }
+      if (data == "") {
+        fail hostStore.HostFailed { message: `The file changed while it was being hashed: ${path}` }
+      }
+      const bytes = data.bytes()
+      sums = shash256.absorb(sums, bytes)
+      object = hash.sha1Absorb(object, bytes)
+      at += data.length
+    }
+    strong = hash.hexOf(shash256.finish(sums))
+    blob = hash.hexOf(hash.sha1Finish(object))
+  } else {
+    strong = files.digest(path) catch {
       fail hostStore.HostFailed { message: `Not a regular file: ${path}` }
     }
-    blob = hash.sha1Hex(`blob ${before.size}\u{0}${data}`)
   }
   const after = files.lstat(path) catch {
     fail hostStore.HostFailed { message: `The file changed while it was being hashed: ${path}` }
