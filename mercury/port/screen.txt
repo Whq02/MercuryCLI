@@ -18,7 +18,7 @@ src/screen/cockpit/helmFocus.ts -> mercury/screen/cockpit/helmFocus.qk
 src/screen/cockpit/liveGlyphs.ts -> mercury/screen/cockpit/liveGlyphs.qk
 src/screen/cockpit/motionGovernor.ts -> mercury/screen/cockpit/motionGovernor.qk (NotYet inside)
 src/screen/cockpit/motionSetting.ts -> mercury/screen/cockpit/motionSetting.qk
-src/screen/cockpit/promptProvenance.ts -> mercury/screen/cockpit/promptProvenance.qk (a section's chars are counted in UTF-16 units, as today's string length counts them)
+src/screen/cockpit/promptProvenance.ts -> mercury/screen/cockpit/promptProvenance.qk
 src/screen/cockpit/recessBackdrop.ts -> mercury/screen/cockpit/recessBackdrop.qk
 src/screen/cockpit/settingsPopup.ts -> mercury/screen/cockpit/settingsPopup.qk
 src/screen/cockpit/turnReceipt.ts -> mercury/screen/cockpit/turnReceipt.qk

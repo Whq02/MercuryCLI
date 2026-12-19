@@ -8,7 +8,7 @@ function settingsChecks(): healthReport.CheckSpec[] {
     { id: "frontier", label: "Default model", run: () => defaultModel() },
     { id: "instruction-profile", label: "Instruction profile", run: () => instructionProfile() },
     { id: "hidden-characters", label: "Hidden characters", run: () => hiddenCharacters() },
-    healthReport.waitsFor("request-context", "Request context", "engine/requests/requestContext.ts"),
+    { id: "request-context", label: "Request context", run: () => requestContextRow() },
     { id: "flags", label: "Env overrides", run: () => envOverrides() },
     healthReport.waitsFor("kills", "Killed tools", "tools/kit/capabilityGate.ts"),
     { id: "rule-tools", label: "Permission rules", run: () => ruleTools() },
@@ -40,6 +40,42 @@ function instructionProfile(): healthReport.CheckResult uses files, shell {
     status: actionable.length > 0 ? "warn" : "info",
     evidence: `requested ${requested} \u{2192} resolved ${resolution.resolved} (${state.adapterId} adapter) \u{b7} ${bundle.entries.length} source(s)${nativeCount > 0 ? ` (${nativeCount} native)` : ""} \u{b7} digest ${bundle.bundleDigest.slice(0, 12)} \u{b7} last reload: ${state.loadReason}${notes.length > 0 ? ` \u{b7} ${notes.join(" \u{b7} ")}` : ""}`,
     link: "/memory",
+  }
+}
+
+const OVERSIZED_SECTION_CHARS = 20000
+
+function requestContextRow(): healthReport.CheckResult uses files, shell {
+  const provenance = promptProvenance.readPromptProvenance()
+  const bundle = instructionFiles.getInstructionBundle()
+  let instructionChars = 0
+  for (const entry of bundle.entries) {
+    instructionChars += entry.contentLength
+  }
+  if (provenance == null) {
+    return { status: "info", evidence: `no composition recorded yet this session \u{b7} instructions ${bundle.entries.length} source(s) \u{b7} ${instructionChars} chars` }
+  }
+  const oversized = provenance.sections.filter(se => se.cacheClass != "turn" && se.chars > OVERSIZED_SECTION_CHARS)
+  let names: string[] = []
+  let counts: Map<string, int> = new Map()
+  for (const se of provenance.sections) {
+    if (!counts.has(se.name)) {
+      names.push(se.name)
+    }
+    counts.set(se.name, (counts.get(se.name) ?? 0) + 1)
+  }
+  const duplicated = names.filter(name => (counts.get(name) ?? 0) > 1)
+  const top = provenance.sections.sorted((a, b) => b.chars - a.chars).slice(0, 3).map(se => `${se.name} ${se.chars}`).join(" \u{b7} ")
+  let notes: string[] = oversized.map(se => `oversized always-loaded section ${se.name} (${se.chars} chars \u{2014} owner ${se.owner})`)
+  for (const name of duplicated) {
+    notes.push(`duplicate section name ${name} \u{d7}${counts.get(name) ?? 0}`)
+  }
+  if (provenance.absent.length > 0) {
+    notes.push(`${provenance.absent.length} registry section(s) absent (composed away)`)
+  }
+  return {
+    status: oversized.length > 0 || duplicated.length > 0 ? "warn" : "info",
+    evidence: `system prompt ${provenance.totalChars} chars / ${provenance.segmentCount} segments (digest ${provenance.digest}) \u{b7} instructions ${instructionChars} chars / ${bundle.entries.length} source(s) \u{b7} top: ${top}${notes.length > 0 ? ` \u{b7} ${notes.join(" \u{b7} ")}` : ""}`,
   }
 }
 
