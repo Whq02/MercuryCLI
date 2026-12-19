@@ -6,7 +6,7 @@ function call(): processSlashCommand.Answer uses files, shell, screen {
   return "done"
 }
 
-function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock {
+function obey(order: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
   DiffDialog.obey(order)
   return "done"
 }

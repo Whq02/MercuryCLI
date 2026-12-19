@@ -20,7 +20,7 @@ door function closing() {
   editorSessionActive = false
 }
 
-function editFileInEditor(filePath: string): EditorResult uses files, shell, screen, clock {
+function editFileInEditor(filePath: string): EditorResult uses files, shell, screen, clock, random {
   if (!opening()) {
     return { content: null, error: "An editor session is already open. Close it before starting another." }
   }
@@ -29,7 +29,7 @@ function editFileInEditor(filePath: string): EditorResult uses files, shell, scr
   return result
 }
 
-function inTerminal(launch: Launch, gui: bool): Ran uses files, shell, screen, clock {
+function inTerminal(launch: Launch, gui: bool): Ran uses files, shell, screen, clock, random {
   if (!chat.hold(true)) {
     return { started: false, code: -1, error: "Cannot pause rendering: no renderer instance is attached to stdout" }
   }
@@ -48,12 +48,13 @@ function inTerminal(launch: Launch, gui: bool): Ran uses files, shell, screen, c
   } catch (e: shell.NotStarted) {
     ran = { started: false, code: e.code, error: `spawn ${e.command} failed (${e.code})` }
   }
+  terminalHandback.reclaimTerminalAfterChild(gui ? "prompt editor (gui)" : "prompt editor")
   chat.resume()
   chat.hold(false)
   return ran
 }
 
-function editFileInEditorInner(filePath: string): EditorResult uses files, shell, screen, clock {
+function editFileInEditorInner(filePath: string): EditorResult uses files, shell, screen, clock, random {
   const resolved = externalEditor.resolveExternalEditor()
   if (!resolved.ok) {
     if (resolved.reason == "none") {

@@ -216,7 +216,7 @@ function openMemoryFolder(dir: string): string | null uses files, shell {
   return null
 }
 
-function openInstructionFile(path: string): string uses files, shell, screen, clock {
+function openInstructionFile(path: string): string uses files, shell, screen, clock, random {
   const home = envUtils.getMercuryHome()
   if (home != null && path.includes(home)) {
     folders.make(home) catch {}
