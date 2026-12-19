@@ -178,16 +178,16 @@ function checkSeatIdentity(agent: string, name: string) fails CloudDoorRefused {
     fail refusal("A seat needs a valid name.")
   }
   if (regex.test(SEAT_FORBIDDEN_CHARS, name.trim())) {
-    fail refusal(prompts.BOARD_NAME_CHARS)
+    fail refusal(crewResultWords.BOARD_NAME_CHARS.today)
   }
   if (agentKey == "owner" || nameKey == "owner") {
-    fail refusal(prompts.BOARD_OWNER_RESERVED)
+    fail refusal(crewResultWords.BOARD_OWNER_RESERVED.today)
   }
   if (agent != LEAD && nameKey == LEAD) {
-    fail refusal(prompts.BOARD_MAIN_RESERVED)
+    fail refusal(crewResultWords.BOARD_MAIN_RESERVED.today)
   }
   if (agentKey == "all" || nameKey == "all") {
-    fail refusal(prompts.BOARD_ALL_RESERVED)
+    fail refusal(crewResultWords.BOARD_ALL_RESERVED.today)
   }
 }
 
@@ -846,7 +846,7 @@ function openCloudDoor(options: CloudDoorOptions): CloudDoor uses files, shell, 
   }
   checkSeatIdentity(agent, name)
   if (seatKey(agent) == LEAD) {
-    fail refusal(prompts.BOARD_MAIN_RESERVED)
+    fail refusal(crewResultWords.BOARD_MAIN_RESERVED.today)
   }
   if (team != null && !boardStore.validTeam(team)) {
     fail refusal(crewResultWords.BOARD_TEAM_LABEL.today)

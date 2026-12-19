@@ -205,7 +205,7 @@ function brief(agent: string, name: string, short: bool): string uses random {
 
 function boardResumeRefusal(agentId: string, seat: string): string | null {
   if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(seat)) {
-    return prompts.PAUSE_IN_FORCE
+    return crewResultWords.PAUSE_IN_FORCE.today
   }
   if (crew.busy(seat)) {
     return `Crewmate ${agentId} is running in this session \u{2014} a running crewmate reads a CrewBoard post that names it at its next tool round; a second run is never started beside it.`
