@@ -759,7 +759,7 @@ function whole(c: Call): string {
 }
 
 function finish(state: Stream): dialog.Reply {
-  let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
+  let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault, wireModel: state.served == "" ? null : state.served }
   if (!state.done && (state.requireDone || state.stop == "")) {
     reply.fault = wirecore.fault("cut_off", CUT)
   }

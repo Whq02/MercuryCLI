@@ -192,6 +192,7 @@ type Reply = {
   transformations?: InputTransformation[],
   ended?: Ending,
   ingestMs?: int,
+  wireModel?: string,
 }
 
 function instructions(r: Request): string {

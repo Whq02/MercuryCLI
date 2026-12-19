@@ -181,6 +181,10 @@ function observed(target: route.Target, reply: dialog.Reply, now: int, tools: di
     return reply
   }
   const fault = reply.fault
+  const served = reply.wireModel
+  if (fault == null && served != null && target.family == "moonshot") {
+    moonshotAccounts.recordMoonshotServedModel(target.model, served, now)
+  }
   const headers = fault?.headers ?? reply.headers ?? new Map()
   const seen = lane.seen
   const key = compatRoadAccounts.resolveApiKey(target.family)
