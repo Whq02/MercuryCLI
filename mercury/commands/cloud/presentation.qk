@@ -1620,6 +1620,9 @@ function createCloudSession(action: string | null, rest: string[], out: CloudStr
   if (action == "agent") {
     return sessionOf("agent", terminalOf(out, false), null, agentOf(rest, out, told, null, false), null)
   }
+  if (action == "attach") {
+    return attachOf(rest, out, told)
+  }
   if (action == "ls" || action == "logs" || action == "mode") {
     return sessionOf(action ?? "", terminalOf(out, false), null, null, rest[0] ?? null)
   }
@@ -1633,6 +1636,25 @@ function createCloudSession(action: string | null, rest: string[], out: CloudStr
     return sessionOf(action ?? "", terminalOf(out, false), null, null, null)
   }
   return null
+}
+
+function attachOf(rest: string[], out: CloudStream, tell: Tell): CloudSession uses shell, files, clock {
+  const id = rest[0]
+  const ci = id != null && cloudCi.hasCloudCiRecord(id)
+  let ciView: CiView | null = ci ? ciOf([], out, tell, null, true) : null
+  let agentView: AgentView | null = ci ? null : agentOf([], out, tell, null, true)
+  if (id != null && regex.test(RUNNER_ID_RE, id)) {
+    const record: runnerLease.RunnerRecord | null = runnerLease.readRunnerRecord(id) catch { null }
+    if (record != null) {
+      const seed = seedOf(record, resolveTarget(record, hostBoxes.listBoxes()), id)
+      if (ciView != null) {
+        ciSeedAttach(ciView, seed)
+      } else if (agentView != null) {
+        agentSeedAttach(agentView, seed, readRelayLedger(id)?.maxUsd)
+      }
+    }
+  }
+  return sessionOf("attach", terminalOf(out, false), ciView, agentView, null)
 }
 
 function write(mut s: CloudSession, line: string) uses screen, files, shell, clock fails json.BadJson | json.Mismatch {
