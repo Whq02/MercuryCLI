@@ -5,7 +5,15 @@ const BING_READY = "#b_results .b_algo h2 a[href], #b_results .b_no, #b_captcha,
 
 type Engine = "google" | "bing"
 
-const RESULTS = `function results(engine) {
+const RESULTS = `async function results(engine, ready, until) {
+  if (!document.querySelector(ready)) {
+    await new Promise(resolve => {
+      const watcher = new MutationObserver(() => { if (document.querySelector(ready)) finish(); });
+      const timer = setTimeout(finish, Math.max(0, until - Date.now()));
+      function finish() { watcher.disconnect(); clearTimeout(timer); resolve(); }
+      watcher.observe(document, { childList:true, subtree:true, attributes:true, attributeFilter:['href'] });
+    });
+  }
   const google = engine === 'google';
   const site = google ? 'www.google.com' : 'www.bing.com';
   if (location.hostname !== site || location.pathname !== '/search' || document.querySelector('#captcha-form, #b_captcha, #b_challenge, #challenge-form, form[action*=sorry]')) return {refused:true};
@@ -85,10 +93,9 @@ function readResults(mut w: sessionShapes.World, tab: int, engine: Engine, reque
     return refused(engine)
   }
   const frame = cdpPage.mainFrame(w, at.h, at.p)
-  cdpQuery.waitForSelector(w, at.h, at.target, frame, google ? GOOGLE_READY : BING_READY, "attached", until - clock.now()) catch (e: cdpQuery.WaitTimeout) {
-    return searchContract.searchFailure("network", engine, "the results did not load")
-  }
-  const got = cdpPage.evaluate(w, at.h, at.target, frame, "utility", RESULTS, [cdpPage.value(cdp.quote(engine))], true, clock.now() + 3000)
+  const selector = google ? GOOGLE_READY : BING_READY
+  const args = [cdpPage.value(cdp.quote(engine)), cdpPage.value(cdp.quote(selector)), cdpPage.value(`${until}`)]
+  const got = cdpPage.evaluate(w, at.h, at.target, frame, "utility", RESULTS, args, true, until + 1000)
   const data = cdp.field(got, "value")
   if (cdp.flag(data, "refused")) {
     return refused(engine)
