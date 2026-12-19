@@ -294,6 +294,9 @@ function scheduled(rest: string[], given: Map<string, string[]>): int uses files
 }
 
 function ended(status: int): int uses files, clock, shell, screen, network, random, secrets {
+  if (chat.alive()) {
+    chat.end()
+  }
   cleanupRegistry.runCleanupFunctions()
   return status
 }

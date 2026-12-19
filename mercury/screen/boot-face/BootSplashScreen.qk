@@ -499,6 +499,7 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
   ensureDaemon.ensureAtBoot()
   let f = start(clock.now(), false)
+  let window = Chat.windowDefaults()
   const landing = faceLoop(f)
   if (landing.kind == "quit") {
     oasisBg.exitOasisBg()
@@ -506,6 +507,9 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   } else {
     screen.write(keys.mouseOff() + paste.off())
     chat.inheritSurface()
+    if (landing.kind == "new") {
+      Chat.presentRoot(window)
+    }
   }
   return landing
 }
