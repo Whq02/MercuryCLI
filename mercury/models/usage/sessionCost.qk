@@ -93,20 +93,13 @@ function billedPrice(credential: string | null, model: string, usage: modelCost.
   return modelCost.priceRequest(model, usage, stated)
 }
 
-function replyPrice(requested: string, reply: dialog.Reply, startedAtMs: int): modelCost.Priced | null uses files, shell, screen, clock, random, secrets {
-  const usage = replyUsage(reply.usage, startedAtMs)
-  if (!replyCounted(usage)) {
-    return null
-  }
-  const price = catch billedPrice(reply.sentOn ?? null, pricingModel(requested, reply.served), usage, statedCostUSD(reply.usage.statedCost ?? ""))
-  return price.ok ? price.value : null
-}
+type ReplyCharge = { sentOn: string | null, price: dialog.ReplyPrice | null }
 
-function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null): string | null uses files, shell, screen, clock, random, secrets {
+function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, workload: string | null): ReplyCharge uses files, shell, screen, clock, random, secrets {
   const told = reply.usage
   const usage = replyUsage(told, startedAtMs)
   if (!replyCounted(usage)) {
-    return null
+    return { sentOn: null, price: null }
   }
   const credential = reply.sentOn ?? null
   const pricedAs = pricingModel(requested, reply.served)
@@ -115,11 +108,11 @@ function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int, w
   if (price.ok) {
     const settled = catch addToTotalSessionCost(price.value.costUSD, usage, model, price.value.basis, credential, workload)
     if (settled.ok) {
-      return credential
+      return { sentOn: credential, price: { costUSD: settled.value, unpriced: price.value.basis == "unpriced" } }
     }
   }
   addToTotalSessionCost(0.0, usage, model, "unpriced", credential, workload) catch {}
-  return credential
+  return { sentOn: credential, price: null }
 }
 
 function sessionSawUsage(): bool {

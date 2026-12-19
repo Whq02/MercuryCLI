@@ -1,10 +1,11 @@
 type Source = { provider: string, sentOn: string, costUSD: float, totalTokens: int, unpricedTurns: int }
 
-function reply(requested: string, received: dialog.Reply, price: modelCost.Priced | null): Source {
+function reply(requested: string, received: dialog.Reply): Source {
+  const price = received.settledPrice
   const provider = routeLaw.declaredRouteOf(requested) ?? ""
   const sentOn = spendCredential.recordedCredential(received.sentOn ?? null) ?? ""
   const metered = sentOn.startsWith("key:")
-  return { provider, sentOn, costUSD: metered ? price?.costUSD ?? 0.0 : 0.0, totalTokens: dialog.inputTokens(received.usage) + max(0, received.usage.output), unpricedTurns: metered && (price == null || price.basis == "unpriced") ? 1 : 0 }
+  return { provider, sentOn, costUSD: metered ? price?.costUSD ?? 0.0 : 0.0, totalTokens: dialog.inputTokens(received.usage) + max(0, received.usage.output), unpricedTurns: metered && (price == null || price.unpriced) ? 1 : 0 }
 }
 
 function add(mut rows: Source[], row: Source) {

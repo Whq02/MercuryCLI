@@ -228,6 +228,8 @@ type Event = {
   retry?: Retry,
 }
 
+type ReplyPrice = { costUSD: float, unpriced: bool }
+
 type Reply = {
   recoveryLine?: string,
   recoveryDetail?: string,
@@ -246,6 +248,7 @@ type Reply = {
   ingestMs?: int,
   wireModel?: string,
   sentOn?: string,
+  settledPrice?: ReplyPrice,
 }
 
 function instructions(r: Request): string {
