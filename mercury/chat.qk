@@ -26,7 +26,7 @@ function entered(keyboard: capabilities.KeyboardModes, capture: bool, system: st
   return compositor.enter() + paste.on() + keys.focusOn() + keyboard.on + mouseCapture.armScrollInput(capture, system)
 }
 
-door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen {
+door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen, shell {
   if (!screen.isTerminal() || !screen.raw(pointer.POINTER_SHAPE_RESET + keyboard.off + shutdownRestoration.cleanupTerminalModes() + terminalWrite.tabRingLeave() + (terminalExperience.titles() ? osc.CLEAR_TERMINAL_TITLE : ""))) {
     return false
   }
@@ -101,7 +101,7 @@ door function suspend(): bool uses screen {
   return true
 }
 
-door function resume() uses screen {
+door function resume() uses screen, shell {
   if (app != null && screen.raw(pointer.POINTER_SHAPE_RESET + app.keyboard.off + shutdownRestoration.cleanupTerminalModes() + terminalWrite.tabRingLeave() + (terminalExperience.titles() ? osc.CLEAR_TERMINAL_TITLE : ""))) {
     screen.write(entered(app.keyboard, app.capture, app.system))
     app.previous = compositor.start()

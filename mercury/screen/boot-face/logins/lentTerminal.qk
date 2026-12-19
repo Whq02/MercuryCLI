@@ -4,7 +4,7 @@ const LEAVE_ALTERNATE = "\u{1b}[?1049l"
 const ERASE_SCREEN = "\u{1b}[2J"
 const CURSOR_HOME = "\u{1b}[H"
 
-function showSignInAddressLine(address: string): bool uses screen {
+function showSignInAddressLine(address: string): bool uses screen, shell {
   if (!screen.isTerminal("in") || !screen.isTerminal("out") || !chat.hold(true)) {
     return false
   }
