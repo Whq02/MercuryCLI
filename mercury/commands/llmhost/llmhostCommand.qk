@@ -1,5 +1,5 @@
-function running() uses files, shell, network, clock, random, screen, secrets {
-  const result = hostRoad.runHostedModel(LlmHostDialog.ask, LlmHostDialog.emit) catch (e) {
+function running(title: string | null) uses files, shell, network, clock, random, screen, secrets {
+  const result = hostDoor.runModelDoor(LlmHostDialog.ask, LlmHostDialog.emit, title) catch (e) {
     LlmHostDialog.finished({ ok: false, words: `${e}` })
     chat.repaint(clock.now())
     return
@@ -8,17 +8,23 @@ function running() uses files, shell, network, clock, random, screen, secrets {
   chat.repaint(clock.now())
 }
 
-function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+function opened(title: string | null): bool uses files, shell, screen, network, clock, random, secrets {
   LlmHostDialog.begin(LlmHostDialog.llmHostFace())
   if (!chat.popup({ ...settingsPopup.request("llmhost", llmhostWords.word("opening"), llmhostWords.word("hint"), 1000, 33), bodyOwnsEscape: true })) {
+    return false
+  }
+  started(title)
+  return true
+}
+
+function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (!opened(null)) {
     chatting.status = 1
     chat.note(processSlashCommand.unavailableCommandLine(command))
-    return "done"
   }
-  started()
   return "done"
 }
 
-door function started(): int uses files, shell, network, clock, random, screen, secrets {
-  return jobs.kept(spawn running())
+door function started(title: string | null): int uses files, shell, network, clock, random, screen, secrets {
+  return jobs.kept(spawn running(title))
 }
