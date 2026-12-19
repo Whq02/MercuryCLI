@@ -108,7 +108,7 @@ src/daemon/control/reconcileRecords.ts -> mercury/daemon/control/reconcileRecord
 src/daemon/control/idleRetirement.ts -> mercury/daemon/control/idleRetirement.qk (missing: a session's pending dispatches, waits for concourseDispatch)
 src/daemon/run/roster.ts -> mercury/daemon/run/daemonRoster.qk
 src/daemon/session-seat/facts.ts -> mercury/daemon/session-seat/seatFacts.qk
-src/daemon/switchboard/hopIntoSession.ts -> mercury/daemon/switchboard/hopIntoSession.qk (the admit is answered before the chat is pointed at the session, where today's paints first; missing: launch words on a live hop, the resume recap, the retained-schedules warning on a reactivation, /clear into a fresh session)
+src/daemon/switchboard/hopIntoSession.ts -> mercury/daemon/switchboard/hopIntoSession.qk (the admit is answered before the chat is pointed at the session, where today's paints first; missing: launch words on a live hop and the recap's rows for them, the retained-schedules warning on a reactivation, /clear into a fresh session; the recap counts the work the chat shows, not a fold's carried work)
 src/daemon/session-seat/stream.ts -> mercury/daemon/session-seat/seatStream.qk
 src/daemon/session-seat/rows.ts -> mercury/daemon/session-seat/seatRows.qk
 src/daemon/session-seat/lifecycle.ts -> mercury/daemon/session-seat/seatRows.qk (folded)

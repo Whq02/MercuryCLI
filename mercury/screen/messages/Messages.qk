@@ -3,7 +3,7 @@ const TOP = 1000000000
 
 type State = { scroll: int, expanded: bool, cursor: string }
 
-type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, advisor?: noticeRows.AdvisorOrigin }
+type Notice = { at: int, level: "info" | "warning" | "error" | "suggestion", text: string, advisor?: noticeRows.AdvisorOrigin, system?: SystemTextMessage.SystemNote }
 
 type Row =
   | { kind: "prompt", at: int | null, text: string, drained?: bool }
@@ -29,6 +29,7 @@ type Row =
   | { kind: "resource-update", text: string }
   | { kind: "image" }
   | { kind: "notice", level: "info" | "warning" | "error" | "suggestion", text: string }
+  | { kind: "system", level: "info" | "warning" | "error" | "suggestion", text: string, note: SystemTextMessage.SystemNote }
   | { kind: "folding", status: foldStatus.FoldStatus }
   | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool }
   | { kind: "task", at: int | null, delivered: int | null, block: noticeRows.TaskNotice, attached?: bool }
@@ -180,7 +181,7 @@ function actionsBar(state: AppStateStore.AppState, width: int): string[] {
 function rows(state: AppStateStore.AppState): Row[] {
   const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text" || block.round < state.live.round) } : state.live
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
-  let list = compose(history, live, state.notices, state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded, focusedConnector.hasFocusedSession() ? state.swarmLaunchedAt : boardStore.launchedAt(), state.fold)
+  let list = compose(history, live, noticesOf(state), state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded, focusedConnector.hasFocusedSession() ? state.swarmLaunchedAt : boardStore.launchedAt(), state.fold)
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
@@ -311,7 +312,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   for (let at = 0; at < history.length; at += 1) {
     const turn = history[at]
     while (noticed < notices.length && notices[noticed].at <= at) {
-      w.rows.push(noticeRow(notices[noticed]))
+      placeNotice(w, tally, notices[noticed])
       noticed += 1
     }
     if (turn.role == "user") {
@@ -465,7 +466,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       enlistRound = block.round
     }
     while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
-      w.rows.push(noticeRow(notices[noticed]))
+      placeNotice(w, tally, notices[noticed])
       noticed += 1
     }
     if (block.kind == "thinking") {
@@ -508,7 +509,11 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     w.rows.push({ kind: "retry", retry })
   }
   for (let rest = noticed; rest < notices.length; rest += 1) {
-    w.rows.push({ kind: "notice", level: notices[rest].level, text: notices[rest].text })
+    if (notices[rest].system != null) {
+      placeNotice(w, tally, notices[rest])
+    } else {
+      w.rows.push({ kind: "notice", level: notices[rest].level, text: notices[rest].text })
+    }
   }
   if (live.view != "") {
     w.rows.push({ kind: "view", text: live.view })
@@ -628,7 +633,59 @@ function foldShellNotices(list: Row[]): Row[] {
   return out
 }
 
+function shownNotice(shown: daemonTranscript.Shown): Notice {
+  const row = shown.row
+  let level: "info" | "warning" | "error" | "suggestion" = "info"
+  if (row.level == "warning") {
+    level = "warning"
+  } else if (row.level == "error") {
+    level = "error"
+  }
+  let subtype: "seat_receipt" | "model_transition" | "away_summary" = "seat_receipt"
+  if (row.kind == "model_transition") {
+    subtype = "model_transition"
+  } else if (row.kind == "away_summary") {
+    subtype = "away_summary"
+  }
+  return { at: shown.at, level, text: row.content, system: { subtype, previous: row.previous, applied: row.applied, recap: row.recap ?? null } }
+}
+
+function noticesOf(state: AppStateStore.AppState): Notice[] {
+  if (state.shown.length == 0) {
+    return state.notices
+  }
+  let out: Notice[] = []
+  let i = 0
+  for (const shown of state.shown) {
+    while (i < state.notices.length && state.notices[i].at <= shown.at) {
+      out.push(state.notices[i])
+      i += 1
+    }
+    out.push(shownNotice(shown))
+  }
+  return out.concat(state.notices.slice(i))
+}
+
+function placeNotice(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts, notice: Notice) {
+  if (notice.system?.subtype == "away_summary") {
+    settle(w, tally)
+    w.anchored = false
+    if (w.previousPrompt < 0) {
+      w.baselineUnknown = true
+    }
+  }
+  w.rows.push(noticeRow(notice))
+}
+
+function bare(row: Row): bool {
+  return row.kind == "system" && row.note.subtype != "away_summary"
+}
+
 function noticeRow(notice: Notice): Row {
+  const system = notice.system
+  if (system != null) {
+    return { kind: "system", level: notice.level, text: notice.text, note: system }
+  }
   const advisor = notice.advisor
   if (advisor == null) {
     return { kind: "notice", level: notice.level, text: notice.text }
@@ -938,7 +995,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" ? !answeredByUser(list[index - 1]) : attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && (list[index - 1].kind != "command" || answeredByUser(list[index - 1]))))
+  const addMargin = index > 0 && !bare(row) && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" ? !answeredByUser(list[index - 1]) : attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && (list[index - 1].kind != "command" || answeredByUser(list[index - 1]))))
   const transcriptScreen = state.transcript.frozen >= 0
   const plated = !transcriptScreen && !isAssistantContinuationRow(list, index)
   let body: string[] = []
@@ -1041,6 +1098,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = SystemAPIErrorMessage.SystemAPIErrorMessage(tok, theme, row.retry, now, verbose, width)
     case "notice":
       body = SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, state.messages.expanded, width)
+    case "system":
+      body = SystemTextMessage.SystemTextMessage(tok, row.note, row.level, row.text, width)
     case "folding":
       body = FoldStatusRow.FoldStatusRow(tok, row.status, now, width)
     case "crew": {
