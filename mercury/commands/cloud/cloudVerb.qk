@@ -1,0 +1,169 @@
+type CloudOptions = { cwd: string | null, mode: string | null, stopped: (() => bool) | null, print: ((text: string) => void uses files, shell, clock, screen) | null, write: ((line: string) => void uses files, shell, clock, screen) | null, confirm: ((question: string) => bool uses files, shell, clock, screen) | null, out: presentation.CloudStream | null, tell: presentation.Tell | null }
+
+failure CloudRefused { message: string }
+
+const WAITS = "waits for models/hosting/compute/ci and models/agent-host/local/cloudAgent, which are not built yet"
+
+function options(): CloudOptions {
+  return { cwd: null, mode: null, stopped: null, print: null, write: null, confirm: null, out: null, tell: null }
+}
+
+function userMode(): string uses files, shell {
+  const mode = wirecore.at(wirecore.at(settings.getSettingsForSource("userSettings"), "cloudRunners"), "mode")
+  return mode != null && mode.kind == "string" ? mode.string : cloudRunnerModes.CLOUD_RUNNER_MODE_DEFAULT
+}
+
+function ownTerminal(inside: string): string {
+  return `This needs your own yes: ${inside}. Run it in a terminal of your own, outside a Mercury session.`
+}
+
+function one(rest: string[], most: int = 1): string fails CloudRefused {
+  if (rest.length < 1 || rest.length > most) {
+    fail CloudRefused { message: presentation.CLOUD_HELP_TEXT }
+  }
+  if (!regex.test(presentation.RUNNER_ID_RE, rest[0])) {
+    fail CloudRefused { message: "Give the runner id from cloud ls." }
+  }
+  return rest[0]
+}
+
+function cloudCommand(given: string[], o: CloudOptions): int uses files, shell, network, clock, random, secrets, screen {
+  const output = presentation.cloudOutputArgs(given, o.write == null && o.print == null && screen.isTerminal())
+  const args = output.args
+  const out = o.out
+  let ui: presentation.CloudSession | null = out != null ? presentation.createCloudSession(args[0] ?? null, args.slice(1), out, o.tell) : output.readable ? presentation.createCloudSession(args[0] ?? null, args.slice(1), presentation.stdoutStream(), null) : null
+  const say = (text: string) => {
+    if (ui != null) {
+      presentation.print(ui, text) catch { }
+    } else if (o.print != null) {
+      o.print(text)
+    } else {
+      screen.print(text)
+    }
+  }
+  const put = (line: string) => {
+    if (o.write != null) {
+      o.write(line)
+    }
+    if (ui != null) {
+      presentation.write(ui, line) catch { }
+    } else if (o.write == null) {
+      const text = machineJson.machineJsonFromText(line) catch { line }
+      screen.write(text)
+    }
+  }
+  const code = run(args, o, ui, say, put) catch (e) {
+    say(e.message)
+    1
+  }
+  if (ui != null) {
+    presentation.close(ui)
+  }
+  return code
+}
+
+function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession | null, say: (text: string) => void uses files, shell, clock, screen, put: (line: string) => void uses files, shell, clock, screen): int uses files, shell, network, clock, random, secrets, screen fails CloudRefused {
+  const action = args[0] ?? ""
+  const rest = args.slice(1)
+  if (action == "" || action == "--help" || action == "-h") {
+    say(presentation.CLOUD_HELP_TEXT)
+    return 0
+  }
+  if (action == "mode") {
+    if (rest.length == 0) {
+      say(userMode())
+      return 0
+    }
+    const mode = rest[0]
+    if (rest.length != 1 || (mode != "off" && mode != "ask" && mode != "auto")) {
+      fail CloudRefused { message: "Usage: mercury cloud mode [off|ask|auto]" }
+    }
+    if (mode != "off") {
+      const inside = operatorCaller.callerInsideMercury()
+      if (inside != null) {
+        fail CloudRefused { message: ownTerminal(inside) }
+      }
+      const confirm = o.confirm
+      if (confirm == null) {
+        fail CloudRefused { message: "Turning on cloud runners needs your confirmation. Run mercury cloud mode " + mode + " at your terminal." }
+      }
+      const question = mode == "ask" ? "Turn cloud runners on? Mercury will ask before each start. A start sends your work to another machine and can bill your accounts." : "Turn cloud runners on without asking? Any cloud start, including one an agent requests, can then send your work to another machine and bill your accounts."
+      if (!confirm(question)) {
+        say("Cloud runner mode unchanged.")
+        return 0
+      }
+    }
+    const trouble = settings.updateSettingsForSource("userSettings", { cloudRunners: { mode } })
+    if (trouble != "") {
+      fail CloudRefused { message: trouble }
+    }
+    say(mode)
+    return 0
+  }
+  if (action == "ls") {
+    if (rest.length > 0) {
+      fail CloudRefused { message: presentation.CLOUD_HELP_TEXT }
+    }
+    const records = runnerLease.listRunnerRecords() catch (e) {
+      fail CloudRefused { message: e.message }
+    }
+    const sorted = records.sorted((a, b) => a.startedAt.localeCompare(b.startedAt))
+    if (ui != null) {
+      presentation.renderLs(ui, sorted)
+      return 0
+    }
+    const now = clock.now()
+    for (const record of sorted) {
+      const expired = (presentation.parsedMs(record.expiresAt) ?? now + 1) <= now
+      const state = record.status == "running" && expired ? "past its time limit" : record.status
+      const reason = record.reason
+      say(`${record.id} \u{b7} ${record.vendor} \u{b7} ${state}${reason != null && reason != "" ? ` (${reason})` : ""} \u{b7} started ${record.startedAt} \u{b7} ends ${record.expiresAt}`)
+    }
+    return 0
+  }
+  if (action == "logs") {
+    const id = one(rest, 3)
+    if (rest.length == 2 || (rest.length == 3 && rest[1] != "--from")) {
+      fail CloudRefused { message: presentation.CLOUD_HELP_TEXT }
+    }
+    const tail = runnerEvents.readRunnerEvents(id, rest.length == 3 ? parseInt(rest[2]) ?? 0 : 0) catch (e) {
+      fail CloudRefused { message: e.message }
+    }
+    if (ui != null) {
+      presentation.beginLogs(ui, id) catch (e) {
+        fail CloudRefused { message: e.message }
+      }
+    }
+    for (const line of tail.lines) {
+      put(line + "\n")
+    }
+    put(json.stringify({ runner: id, type: "cursor", next: tail.next }) + "\n")
+    return 0
+  }
+  if (action == "down") {
+    const id = one(rest)
+    const release = () => {
+      runnerLease.markRunnerStopping(id, "operator") catch (e) {
+        fail presentation.DownFailed { message: e.message }
+      }
+      runnerFollow.stopRunnerFollower(id)
+      runnerLease.releaseRunnerRecord(id, "operator") catch (e) {
+        fail presentation.DownFailed { message: e.message }
+      }
+    }
+    if (ui != null) {
+      return presentation.runDown(ui, id, release, () => {}) catch (e) {
+        fail CloudRefused { message: e.message }
+      }
+    }
+    release() catch (e) {
+      fail CloudRefused { message: e.message }
+    }
+    say(`Runner ${id} is down.`)
+    return 0
+  }
+  if (action == "ci" || action == "agent" || action == "attach" || action == "profile") {
+    fail CloudRefused { message: `mercury cloud ${action} ${WAITS}.` }
+  }
+  fail CloudRefused { message: presentation.CLOUD_HELP_TEXT }
+}
