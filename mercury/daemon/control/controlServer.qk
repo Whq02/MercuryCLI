@@ -94,6 +94,11 @@ function sweepDeadPidSockets(own: string) uses files, shell fails controlSocket.
 }
 
 function startControlServer(): int uses files, shell, network, clock, random, screen fails controlSocket.ControlFolder | network.Taken | network.Untrusted | files.NotFound | files.Denied {
+  const listeningNow = listenerNow()
+  if (listeningNow >= 0) {
+    publishSocket(boundAt())
+    return listeningNow
+  }
   const own = controlSocket.ownControlSockPath()
   sweepDeadPidSockets(own)
   const listener = network.listen(own)

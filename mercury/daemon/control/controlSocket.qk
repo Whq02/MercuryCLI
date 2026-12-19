@@ -1,6 +1,6 @@
 const SUN_PATH_SAFE_MAX = 100
 
-failure ControlFolder { words: string }
+failure ControlFolder { words: string, retry?: bool }
 
 type RpcOptions = { profileDir?: string, timeoutMs?: int, path?: string, protoRetry?: bool, probe?: bool, knowHost?: bool, host?: operatorCaller.PeerProcess }
 
@@ -36,13 +36,13 @@ function controlTempFolder(): string uses files, shell fails ControlFolder {
       files.mkdir(folder)
       files.chmod(folder, 0o700)
     } catch (e: NotFound | Denied) {
-      fail ControlFolder { words: `Cannot prepare the control socket folder ${folder}: it could not be made` }
+      fail ControlFolder { retry: true, words: `Cannot prepare the control socket folder ${folder}: it could not be made` }
     }
   } catch (e: Denied) {
-    fail ControlFolder { words: `Cannot prepare the control socket folder ${folder}: EACCES` }
+    fail ControlFolder { retry: true, words: `Cannot prepare the control socket folder ${folder}: EACCES` }
   }
   const entry = files.lstat(folder) catch {
-    fail ControlFolder { words: `Cannot prepare the control socket folder ${folder}: it could not be read` }
+    fail ControlFolder { retry: true, words: `Cannot prepare the control socket folder ${folder}: it could not be read` }
   }
   if (entry.kind != "folder") {
     fail ControlFolder { words: `Cannot use the control socket folder ${folder}: it must be a real directory, not a link or a file.` }
@@ -178,10 +178,8 @@ function recordText(state: daemonHome.DaemonState): string {
   return json.stringify(written, 2)
 }
 
-function writeDaemonState(state: daemonHome.DaemonState) uses files, shell {
-  if (daemonHome.daemonHomeStands("the daemon record")) {
-    daemonHome.publishInDaemonHome("the daemon record", daemonStatePath(), recordText(state))
-  }
+function writeDaemonState(state: daemonHome.DaemonState): bool uses files, shell {
+  return daemonHome.publishInDaemonHome("the daemon record", daemonStatePath(), recordText(state))
 }
 
 function ownsControlPlaneSync(): bool uses files, shell {
@@ -214,11 +212,18 @@ function clearDeadDaemonRecords() uses files, shell {
   daemonHome.removed(controlKeyPath())
 }
 
-function mintControlKey(): string uses files, shell, random {
+function startControlKey(handover: bool): string | null uses files, shell, random {
+  if (handover) {
+    try {
+      const key = files.read(controlKeyPath()).trim()
+      if (key != "") return key
+    } catch (e: Denied) {
+      return null
+    } catch (e: NotFound) {
+    }
+  }
   const key = numerals.hex(random.bytes(32))
-  daemonHome.ensureDaemonHomeDir(daemonDir())
-  daemonHome.publishInDaemonHome("the control key", controlKeyPath(), key)
-  return key
+  return daemonHome.publishInDaemonHome("the control key", controlKeyPath(), key) ? key : null
 }
 
 function reassertControlKey(key: string) uses files, shell {
@@ -476,9 +481,11 @@ function restartDaemonWords(): string {
   return `restart the daemon: \`${product.binaryName()} daemon restart\``
 }
 
-function acquireDaemonLock(now: int): int | null uses files, shell, random {
-  daemonHome.ensureDaemonHomeDir(daemonDir())
-  const held = files.lock(daemonLockPath()) catch {
+function acquireDaemonLock(now: int): int | null uses files, shell, random fails files.NotFound | files.Denied {
+  let held = -1
+  try {
+    held = files.lock(daemonLockPath())
+  } catch (e: files.Locked) {
     return null
   }
   const owner = `hermes-daemon-${oauthLifecycle.uuid(random.bytes(16))}`
@@ -488,7 +495,7 @@ function acquireDaemonLock(now: int): int | null uses files, shell, random {
     files.chmod(daemonLockPath(), daemonHome.DAEMON_FILE_MODE)
   } catch (e: NotFound | Denied) {
     files.unlock(held)
-    return null
+    fail e
   }
   return held
 }

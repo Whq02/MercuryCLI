@@ -149,6 +149,31 @@ function handoverPid(name: string): int | null uses shell {
   return pid
 }
 
+type BootWait = { where: string, missing: bool }
+
+function waitForFiles(mut wait: BootWait, home: string, where: string): bool uses files, shell, screen, clock {
+  const missing = daemonHome.observe(home) == "absent"
+  if (missing && wait.missing && wait.where == where) {
+    daemonLogStamp.say(`[daemon] home-gone: the daemon directory ${home} is gone, noticed at ${where}`)
+    return false
+  }
+  if (wait.where != where) {
+    daemonLogStamp.say(`[daemon] file access refused at ${where}; waiting for file access to return`)
+    wait.where = where
+  }
+  wait.missing = missing
+  clock.sleep(HOME_BEAT_MS)
+  return shell.asked() == null
+}
+
+function publishAtBoot(home: string): bool uses files, shell, screen, clock {
+  let wait: BootWait = { where: "", missing: false }
+  while (!persistDaemonRecord()) {
+    if (!waitForFiles(wait, home, "the daemon record")) return false
+  }
+  return true
+}
+
 function daemonRun(args: string[]): int uses files, shell, screen, network, clock, random, secrets {
   const named = args.find(each => !each.startsWith("-"))
   let dir = shell.env("PWD") ?? "."
@@ -186,10 +211,19 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   let lock: int | null = null
   let handoverPredecessor: int | null = null
   let waitingFor = ""
+  let wait: BootWait = { where: "", missing: false }
+  daemonHome.armDaemonHomeWatch(home)
   while (true) {
     let decision = planeBoot.decidePlaneBoot(planeBootFacts(successorOf, handoverFrom))
+    if (decision.road == "serve" || decision.road == "handover") {
+      try {
+        lock = controlSocket.acquireDaemonLock(startedAt)
+      } catch (e: files.NotFound | files.Denied) {
+        if (!waitForFiles(wait, home, "the daemon lock")) return 1
+        continue
+      }
+    }
     if (decision.road == "serve") {
-      lock = controlSocket.acquireDaemonLock(startedAt)
       if (lock != null) {
         break
       }
@@ -204,7 +238,6 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     }
     if (decision.road == "handover") {
       handoverPredecessor = decision.from
-      lock = controlSocket.acquireDaemonLock(startedAt)
       daemonLogStamp.say(`[daemon] ${stamp}: ${decision.why} \u{2014} taking the plane${lock != null ? "" : "; the daemon lock is taken when its holder leaves"}`)
       break
     }
@@ -226,13 +259,20 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   daemonRunState.atBootStep("the roster")
   daemonRoster.makeDaemonRoster(dir, MAX_INFLIGHT)
   daemonRunState.atBootStep("the control key")
-  daemonRunState.keyed(handoverPredecessor == null ? controlSocket.mintControlKey() : controlSocket.readLiveControlKey() ?? controlSocket.mintControlKey())
+  while (true) {
+    const key = controlSocket.startControlKey(handoverPredecessor != null)
+    if (key != null) {
+      daemonRunState.keyed(key)
+      break
+    }
+    if (!waitForFiles(wait, home, "the control key")) return 1
+  }
   daemonRunState.atBootStep("the start token")
   daemonRunState.keepStartToken(ownerWatch.getProcessStartToken(shell.self()))
   if (handoverPredecessor != null) {
     daemonRunState.atBootStep("the handover take")
     handover.adopt(handoverPredecessor, handover.readHandoverHosts(handoverPredecessor, daemonRunState.key()))
-    persistDaemonRecord()
+    if (!publishAtBoot(home)) return 1
     const moved = handover.renameSocketForPredecessor(handoverPredecessor)
     handover.notePlaneMoved(clock.now())
     const held = handover.heldRunners(handoverPredecessor).length
@@ -256,20 +296,24 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   }
   daemonRunState.atBootStep("the control server")
   let plane = ""
-  try {
-    plane = controlSocket.controlSockPath()
-    controlServer.startControlServer()
-  } catch (e: controlSocket.ControlFolder) {
-    return giveHomeBack(e.words)
-  } catch (e: network.Taken | network.Untrusted | files.NotFound | files.Denied) {
-    controlServer.unpublishOwnPlane()
-    return giveHomeBack(`the control socket ${plane} could not be opened`)
+  while (true) {
+    try {
+      plane = controlSocket.controlSockPath()
+      controlServer.startControlServer()
+      break
+    } catch (e: controlSocket.ControlFolder) {
+      if (e.retry != true) return giveHomeBack(e.words)
+    } catch (e: network.Taken | network.Untrusted) {
+      controlServer.unpublishOwnPlane()
+      return giveHomeBack(`the control socket ${plane} could not be opened`)
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    if (!waitForFiles(wait, home, "the control socket")) return 1
   }
   daemonRunState.atBootStep("the daemon record")
-  persistDaemonRecord()
+  if (!publishAtBoot(home)) return 1
   heal.armPlaneHeal(clock.now())
   handoverBeats.armHandoverBeats(clock.now(), handoverPredecessor != null && lock == null)
-  daemonHome.armDaemonHomeWatch(home)
   sweep.bootReconcile()
   daemonRunState.atBootStep("the host job sweep")
   hostJobs.startHostJobSweep()
@@ -370,12 +414,12 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   return 0
 }
 
-function persistDaemonRecord() uses files, shell {
+function persistDaemonRecord(): bool uses files, shell {
   const boot = daemonRunState.facts()
   const plane = controlSocket.controlSockPath() catch {
-    return
+    return false
   }
-  controlSocket.writeDaemonState({ pid: shell.self(), version: controlSocket.currentVersion(), origin: "transient", startedAt: boot.startedAt, dir: boot.dir, controlSock: plane, proto: protocol.MERCURY_DAEMON_PROTO, buildTree: boot.bootBuildTree, script: daemonBuild.invokedScriptPath(), ownerPid: daemonRunState.ownerPid(), foreground: boot.foreground, startToken: daemonRunState.bootStartToken(), persist: boot.persist })
+  return controlSocket.writeDaemonState({ pid: shell.self(), version: controlSocket.currentVersion(), origin: "transient", startedAt: boot.startedAt, dir: boot.dir, controlSock: plane, proto: protocol.MERCURY_DAEMON_PROTO, buildTree: boot.bootBuildTree, script: daemonBuild.invokedScriptPath(), ownerPid: daemonRunState.ownerPid(), foreground: boot.foreground, startToken: daemonRunState.bootStartToken(), persist: boot.persist })
 }
 
 function giveHomeBack(why: string): int uses files, shell, screen, clock {
