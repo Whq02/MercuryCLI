@@ -24,50 +24,69 @@ function queueLogRows(record: string): Queued[] uses files {
   return rows
 }
 
+type Accepted = { kind: "started" } | { kind: "carried", index: int }
+
 function pendingQueueLogRows(rows: Queued[]): Queued[] {
   let pending: Map<int, Queued> = new Map()
-  let ids: Map<string, int> = new Map()
+  let ids: Map<string, Accepted> = new Map()
   let head = 0
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i]
     if (row.operation == "enqueue") {
       if (row.id != "" && ids.has(row.id)) continue
-      if (row.id != "") ids.set(row.id, i)
+      if (row.id != "") ids.set(row.id, { kind: "carried", index: i })
       pending.set(i, row)
     } else if (row.operation == "popAll") {
       pending = new Map()
       ids = new Map()
       head = i + 1
     } else if (row.operation == "remove" || row.operation == "pop" || row.operation == "dequeue") {
-      while (head < i && !pending.has(head)) head += 1
-      const taken = ids.get(row.id) ?? head
+      let taken = head
+      if (row.id != "") {
+        const line = ids.get(row.id)
+        if (line == null || line.kind == "started") continue
+        taken = line.index
+      } else {
+        while (head < i && !pending.has(head)) head += 1
+        taken = head
+      }
       const was = pending.get(taken)
-      if (was != null) {
+      if (was == null) continue
+      pending.delete(taken)
+      if (was.id == "") continue
+      if (row.operation == "pop" || was.mode == "task-notification") {
         ids.delete(was.id)
-        pending.delete(taken)
+      } else {
+        ids.set(was.id, { kind: "started" })
       }
     }
   }
-  return pending.values()
+  let ordered: Queued[] = []
+  for (let i = head; i < rows.length; i += 1) {
+    const line = pending.get(i)
+    if (line != null) ordered.push(line)
+  }
+  return ordered
 }
 
-function carries(reason: launchReceipts.RunnerRestartReason | null): bool {
+function carriesCrew(reason: launchReceipts.RunnerRestartReason | null): bool {
   return reason == "crash" || reason == "stop" || reason == "update" || reason == "ended"
 }
 
-function requeueUndeliveredLines(rows: Queued[], carry: bool, now: int): string[] uses random from resumeHydration {
+function requeueUndeliveredLines(pending: Queued[], reason: launchReceipts.RunnerRestartReason | null, now: int): string[] uses random from resumeHydration {
   let recovered: string[] = []
-  for (const row of pendingQueueLogRows(rows)) {
+  for (const row of pending) {
     if ((row.mode != "prompt" && row.mode != "bash") || row.meta || row.value.trim() == "") continue
     const id = row.id == "" ? uuid.randomUUID() : row.id
     if (!runnerPorts.fresh(id)) continue
-    const cmd: commandQueue.OperatorCommand = { value: operatorInput.row(row.value, row.mode == "bash" ? "bash" : "prompt"), priority: "next", uuid: id, sentAt: row.sentAt ?? now, origin: row.origin == "" ? null : row.origin }
-    if (carry) {
-      commandQueue.enqueueCarried(cmd, now)
-      recovered.push(id)
-    } else {
+    const input = operatorInput.row(row.value, row.mode == "bash" ? "bash" : "prompt")
+    const cmd: commandQueue.OperatorCommand = { value: input, priority: "next", uuid: id, sentAt: row.sentAt ?? now, origin: row.origin == "" ? null : row.origin, localCommand: input.mode == "bash" || input.text.trim().startsWith("/") }
+    if (reason == null || reason == "settings") {
       commandQueue.logOperation("pop", cmd, now, "lost")
+      continue
     }
+    commandQueue.enqueueCarried(cmd, now)
+    recovered.push(id)
   }
   return recovered
 }
@@ -103,9 +122,9 @@ function relaunch(meta: crew.SeatMeta, allowed: bool, held: Queued | null): bool
   return crew.resume(name, words) == ""
 }
 
-function carryCrew(live: runnerPorts.Live, rows: Queued[], reason: launchReceipts.RunnerRestartReason | null, now: int) uses files, shell, screen, network, clock, random, secrets {
+function carryCrew(live: runnerPorts.Live, pending: Queued[], reason: launchReceipts.RunnerRestartReason | null, now: int) uses files, shell, screen, network, clock, random, secrets {
   let held: Map<string, Queued> = new Map()
-  for (const row of pendingQueueLogRows(rows)) {
+  for (const row of pending) {
     if (row.mode != "task-notification") continue
     const id = text.extractTag(row.value, "task-id") ?? ""
     const status = text.extractTag(row.value, "status") ?? ""

@@ -271,6 +271,20 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
     if (!covered && key.name == "up" && !key.shift && !key.ctrl && !key.alt && (s.lines.length > 0 || s.state.queued.length > 0) && s.state.composer.input.text == "" && s.state.composer.recall.historyIndex == 0 && !s.state.composer.search.searching) {
       let taken: commandQueue.OperatorCommand | null = null
       if (s.lines.length == 0) {
+        const sessionId = focusedConnector.focusedSessionId()
+        const queued = sessionId == "" ? null : daemonConnector.recallableSend(sessionId)
+        if (queued != null) {
+          const receipt = focusedConnector.withdrawSend(queued.clientMessageId)
+          if (receipt.withdrawn) {
+            const text = receipt.text ?? queued.text
+            const line = receipt.mode == "bash" ? `!${text}` : text
+            s.state.queued = daemonConnector.queuedWords(sessionId)
+            s.state.composer = useComposerHistory.recallQueuedSend(s.state.composer, { text: line, pastedContents: receipt.pastedContents ?? new Map() })
+          } else {
+            s.state.composer.notifications = notificationQueue.enqueueNotification(s.state.composer.notifications, { key: "recall-send", text: receipt.detail ?? daemonConnector.RECALL_UNKNOWN_LINE, priority: "immediate", timeoutMs: receipt.retired == true ? 8000 : 4000 }, now)
+          }
+          continue
+        }
         taken = commandQueue.popLastEditable(s.state.now)
       }
       if (taken != null) {
