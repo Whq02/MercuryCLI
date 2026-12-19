@@ -1396,6 +1396,7 @@ function threadApi(h: int, group: int): bool {
 
 function matrixCores(h: int, group: int): int {
   if (!threadApi(h, group)) { return 1 }
+  store(group + 16, 0)
   const mask = rt_heap.alloc(h, 128)
   const bytes = syscall(0x7b00cc, 0, 128, mask, 0, 0, 0)
   let cores = 0
@@ -1409,12 +1410,42 @@ function matrixCores(h: int, group: int): int {
   return rt_heap.freed(h, mask, cores)
 }
 
+function matrixRelay(entry: int, lane: int, data: int): int {
+  return 0
+}
+
+function matrixSubmit(h: int, group: int, worker: int, entry: int, data: int): int {
+  let link = load(group + 16)
+  if (link == 0) {
+    link = h + rt_heap.MATRIX_TEAM
+    if (load(link) != 0 && load(load(link) + 32) != self(h)) { store(link, 0) }
+    store(group + 8, 0)
+  }
+  let lane = load(link)
+  if (lane == 0) {
+    lane = reserve(64)
+    if (lane == 0) { return 0 }
+    store(lane + 32, self(h))
+    const status = rt_native.direct4(h, load(group), lane + 24, 0, worker, lane)
+    if ((status & 0xffffffff) != 0) {
+      unreserve(lane, 64)
+      return 0
+    }
+    store(link, lane)
+  }
+  store(group + 16, lane + 40)
+  return matrixRelay(entry, lane, data)
+}
+
 function matrixStart(h: int, group: int, entry: int, data: int): int {
+  const worker = load(h + rt_arena.TEAM) == 0 ? matrixRelay(entry, 0, 0) : 0
+  if (worker != 0) { return matrixSubmit(h, group, worker, entry, data) }
   const status = rt_native.direct4(h, load(group), group + 16, 0, entry, data)
   return (status & 0xffffffff) == 0 ? load(group + 16) : 0
 }
 
 function matrixJoin(h: int, group: int, thread: int): int {
+  if (load(group + 8) == 0) { return matrixRelay(0, thread, 0) }
   return rt_native.direct(h, load(group + 8), thread, 0, 0)
 }
 

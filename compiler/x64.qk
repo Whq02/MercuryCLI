@@ -64,7 +64,11 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   let specs: string[] = []
   places.reserve(a)
   for (const f of program.functions) {
-    piece(a, f, target, specs)
+    if (target.system == "linux" && f.name == "rt_os.matrixRelay") {
+      x64avx.relay(a, program)
+    } else {
+      piece(a, f, target, specs)
+    }
   }
   x64call.shared(a, specs)
   if (target.slots > 0) { bind(a, target) }
