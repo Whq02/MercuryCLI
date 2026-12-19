@@ -3,13 +3,16 @@ const NEVER = 0x7fffffff
 const WATCHING = 64
 const RESUMED = 72
 const CONSOLE_BUFFER = 80
+const VIEWPORT = 88
+const FRAME_MS = 16
 
 function state(h: int): int {
   let current = load(h + layout.SCREEN)
   if (current == 0) {
-    current = rt_heap.alloc(h, CONSOLE_BUFFER + 8)
+    current = rt_heap.alloc(h, VIEWPORT + 8)
     store(current + RESUMED, 0)
     store(current + CONSOLE_BUFFER, 0)
+    store(current + VIEWPORT, 0)
     store(h + layout.SCREEN, current)
   }
   return current
@@ -329,21 +332,44 @@ function keys(h: int, limit: int): int {
       return rt_text.from(h, mark + layout.TEXT, load(mark + layout.LENGTH))
     }
     const left = until - rt_os.steady(h) / 1000000
-    if (left <= 0) {
+    if (left <= 0 || sizeChanged(h, state)) {
       return rt_text.from(h, data, 0)
     }
-    waiting = rt_os.awaited(h, rt_job.slice(h, load(state + WATCHING) != 0 && left > 100 ? 100 : left))
+    const span = load(state + VIEWPORT) != 0 ? FRAME_MS : load(state + WATCHING) != 0 ? 100 : left
+    waiting = rt_os.awaited(h, rt_job.slice(h, left > span ? span : left))
   }
   const got = rt_os.read(0, data, CHUNK)
   return got <= 0 ? 0 : rt_text.from(h, data, got)
 }
 
+function viewport(h: int, field: int): int {
+  const current = rt_os.window(h) & 0xffffffff
+  const screen = state(h)
+  const previous = load(screen + VIEWPORT)
+  store(screen + VIEWPORT, (previous & (0xffffffff ^ field)) | (current & field))
+  return current
+}
+
+function sizeChanged(h: int, screen: int): bool {
+  const previous = load(screen + VIEWPORT)
+  if (previous == 0) {
+    return false
+  }
+  const mask = ((previous & 0xffff) == 0 ? 0 : 0xffff) | ((previous >> 16) == 0 ? 0 : 0xffff0000)
+  const current = rt_os.window(h) & mask
+  if (current == 0 || previous == current) {
+    return false
+  }
+  store(screen + VIEWPORT, current)
+  return true
+}
+
 function columns(h: int): int {
-  return rt_os.window(h) >> 16 & 0xffff
+  return viewport(h, 0xffff0000) >> 16 & 0xffff
 }
 
 function rows(h: int): int {
-  return rt_os.window(h) & 0xffff
+  return viewport(h, 0xffff) & 0xffff
 }
 
 function stream(h: int, name: int): int {
