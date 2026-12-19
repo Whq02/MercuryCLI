@@ -47,6 +47,7 @@ function put(mut c: Cut, text: string): bool {
 
 function take(mut c: Cut): string | null
   requires c.at >= 0 && c.at <= c.text.length
+  ensures c.at >= 0 && c.at <= c.text.length
 {
   if (c.open) {
     if (c.at == c.text.length) {
