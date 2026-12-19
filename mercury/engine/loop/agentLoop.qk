@@ -89,6 +89,10 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       thinkingRound.settled(target, request, received)
       modelSeat.giveBack(permit)
       const fault = received.fault
+      if (fault?.kind == "time_limit" && budgetGuard.reachedLimit()?.status == "time_limit") {
+        ended.reason = "time_limit"
+        return 1
+      }
       if (fault != null) {
         const backup = failover.taken(received, fault, backups, request, session)
         if (backup != null) {
