@@ -183,13 +183,11 @@ function sent(record: string): string[] uses files {
   return lines
 }
 
-function past(record: string): Past uses files {
+function readPast(record: string): Past uses files fails files.NotFound | files.Denied {
   const view = resumeSnapshot.read(record, false)
   if (view != null) return view.result
   const empty = empty()
-  const text = files.notes(record) catch (e) {
-    return empty
-  }
+  const text = files.notes(record)
   if (text == null) {
     return empty
   }
@@ -197,6 +195,10 @@ function past(record: string): Past uses files {
     return empty
   }
   return found
+}
+
+function past(record: string): Past uses files {
+  return readPast(record) catch { return empty() }
 }
 
 function readTranscriptTailSync(path: string, bytes: int): string uses files {
