@@ -55,8 +55,8 @@ function probeBuiltinPyright(cwd: string): PyrightProbe uses files, shell {
   if (workspace != null) {
     return workspace
   }
-  const carried = builtinServers.carriedPack("pyright")
-  if (carried != null && builtinServers.carriedPack("node") != null) {
+  const carried = optionalAdapters.carriedPack("pyright")
+  if (carried != null && optionalAdapters.carriedPack("node") != null) {
     return { available: true, source: "bundled", entry: carried.entry, version: carried.version, reason: "" }
   }
   const onPath = programs.resolveProgramInPath("pyright-langserver", shell.env("PATH") ?? "", files.system())
@@ -86,7 +86,7 @@ function builtinPyrightServer(cwd: string): builtinServers.Named[] uses files, s
   if (!probe.available) {
     return []
   }
-  const node = builtinServers.carriedPack("node")
+  const node = optionalAdapters.carriedPack("node")
   if (probe.source != "path" && node == null) {
     return []
   }

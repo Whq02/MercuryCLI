@@ -86,6 +86,27 @@ function pump(mut c: Channel, limitMs: int): Pumped uses shell, network {
   return out
 }
 
+function unconnected(mut c: Channel, limitMs: int): Pumped uses shell {
+  let out: Pumped = { frames: [], stderr: "", stdout: "" }
+  if (c.ended) {
+    return out
+  }
+  try {
+    const got = shell.read(c.child, limitMs < 1 ? 1 : limitMs)
+    if (got.code >= 0) {
+      end(c, got.code, "")
+    } else {
+      keep(c, got.stderr)
+      out.stderr = got.stderr
+      out.stdout = got.stdout
+    }
+  } catch (e: shell.TimedOut) {
+  } catch (e: shell.Closed) {
+    end(c, -1, "")
+  }
+  return out
+}
+
 function side(mut c: Channel, mut out: Pumped, wait: int) uses shell {
   try {
     const got = shell.read(c.child, wait)

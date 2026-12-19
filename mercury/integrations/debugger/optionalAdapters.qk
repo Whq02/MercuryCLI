@@ -24,6 +24,8 @@ type TreeRecord = { entries: TreeEntry[], fileCount: int, treeDigest: string }
 
 type VendorManifest = { version: string, sha256: string, treeDigest: string, fileCount: int }
 
+type Pack = { entry: string, root: string, version: string }
+
 type ZipEntry = { path: string, mode: int, size: int, directory: bool, compressed: string, method: int }
 
 failure AdapterInstall { message: string }
@@ -131,6 +133,11 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
     return { key, title: pin.title, version: pin.version, licenseFiles: pin.licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, CARRIED.includes(key) ? "vendor" : "adapters"), key), `${pin.version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
   }
   return null
+}
+
+function carriedPack(key: string): Pack | null uses files, shell {
+  const plan = CARRIED.includes(key) ? optionalAdapterPlan(key) : null
+  return plan == null ? null : { entry: paths.join(filesPath.style(), plan.destination, plan.entry), root: plan.destination, version: plan.version }
 }
 
 function isFile(path: string): bool uses files {
