@@ -45,7 +45,9 @@ function put(mut c: Cut, text: string): bool {
   return true
 }
 
-function take(mut c: Cut): string | null {
+function take(mut c: Cut): string | null
+  requires c.at >= 0 && c.at <= c.text.length
+{
   if (c.open) {
     if (c.at == c.text.length) {
       return null
@@ -78,7 +80,9 @@ function rest(mut c: Cut): string | null {
   return last
 }
 
-function piece(mut c: Cut, end: int): string {
+function piece(mut c: Cut, end: int): string
+  requires end >= c.at && end <= c.text.length
+{
   const part = c.text.slice(c.at, end)
   c.at = end
   if (c.parts.length == 0) {
