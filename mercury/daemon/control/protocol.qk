@@ -4,7 +4,7 @@ const MIN_PROTO = 1
 
 const CONTROL_FRAME_CAP = 1048576
 
-type DaemonReply = { ok: bool, code: string, error: string, fields: Map<string, json.Value>, frameWritten: bool }
+type DaemonReply = { ok: bool, code: string, error: string, fields: Map<string, json.Value>, frameWritten: bool, answeredBy?: operatorCaller.PeerProcess }
 
 function verbBornAt(op: string, action: string): int {
   return sessionVerbs.DAEMON_VERB_BORN_AT.get(action == "" ? op : `${op}/${action}`) ?? sessionVerbs.DAEMON_VERB_BORN_AT.get(op) ?? MIN_PROTO

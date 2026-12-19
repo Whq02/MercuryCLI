@@ -456,6 +456,17 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
       return protocol.refusal("EUNKNOWN", `daemon error \u{2014} ${e.words}`)
     }
   }
+  if (op == "process-session") {
+    const pid = protocol.number(raw, "pid")
+    const startedAtMs = protocol.number(raw, "startedAtMs")
+    if (pid == null || startedAtMs == null) {
+      return protocol.refusal("EUNKNOWN", "process-session needs the pid and start time of the process to place")
+    }
+    const sessions = controlGate.runnerSessions()
+    const judged = operatorCaller.judgePeer({ pid, startedAtMs }, runner => sessions.get(runner))
+    const result: { ok: bool, op: string, session: string | null } = { ok: true, op, session: judged.session }
+    return json.stringify(result)
+  }
   if (op == "sessionControl") {
     return controlled(raw)
   }
