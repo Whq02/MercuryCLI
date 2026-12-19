@@ -184,32 +184,71 @@ function encode(width: int, height: int, rgba: string): string {
   let lines = repeat(0, line * 2)
   let row = repeat(0, line + 1)
   let rows: string[] = []
+  let now = 0
+  let last = ""
+  let black = true
+  const zero = "\x00".repeat(line)
+  const blank = "\x00" + zero
+  const unchanged = "\x02" + zero
   for (let y = 0; y < height; y += 1) {
-    const now = (y & 1) * line
+    const source = rgba.slice(y * width * 4, (y + 1) * width * 4)
+    if (y > 0 && source == last) {
+      rows.push(black ? blank : unchanged)
+      continue
+    }
+    last = source
     const before = line - now
     for (let x = 0; x < width; x += 1) {
-      for (let c = 0; c < step; c += 1) {
-        lines[now + x * step + c] = rgba.charCodeAt((y * width + x) * 4 + c)
+      const at = now + x * step
+      lines[at] = source.charCodeAt(4 * x)
+      lines[at + 1] = source.charCodeAt(4 * x + 1)
+      lines[at + 2] = source.charCodeAt(4 * x + 2)
+      if (!opaque) {
+        lines[at + 3] = source.charCodeAt(4 * x + 3)
       }
     }
-    let best = 0
-    let least = -1
-    for (let filter = 0; filter < 5; filter += 1) {
-      let sum = 0
-      for (let i = 0; i < line && (least < 0 || sum < least); i += 1) {
-        const v = filtered(filter, lines, now, before, i, step)
-        sum += v < 128 ? v : 256 - v
-      }
-      if (least < 0 || sum < least) {
-        least = sum
-        best = filter
-      }
-    }
-    row[0] = best
+    let raw = 0
+    let sub = 0
+    let above = 0
+    let average = 0
+    let paeth = 0
     for (let i = 0; i < line; i += 1) {
-      row[i + 1] = filtered(best, lines, now, before, i, step)
+      const value = lines[now + i]
+      const left = i < step ? 0 : lines[now + i - step]
+      const up = lines[before + i]
+      raw += value < 128 ? value : 256 - value
+      if (value == left && value == up) {
+        row[i + 1] = 0
+        continue
+      }
+      const corner = i < step ? 0 : lines[before + i - step]
+      const a = (value - left) & 255
+      const b = (value - up) & 255
+      const c = (value - ((left + up) >> 1)) & 255
+      const d = (value - nearest(left, up, corner)) & 255
+      row[i + 1] = d
+      sub += a < 128 ? a : 256 - a
+      above += b < 128 ? b : 256 - b
+      average += c < 128 ? c : 256 - c
+      paeth += d < 128 ? d : 256 - d
+    }
+    black = raw == 0
+    const least = min(min(raw, sub), min(above, min(average, paeth)))
+    const best = least == raw ? 0 : least == sub ? 1 : least == above ? 2 : least == average ? 3 : 4
+    row[0] = best
+    if (best == 2) {
+      for (let i = 0; i < line; i += 1) {
+        row[i + 1] = (lines[now + i] - lines[before + i]) & 255
+      }
+    } else if (best != 4) {
+      for (let i = 0; i < line; i += 1) {
+        const left = i < step ? 0 : lines[now + i - step]
+        const guess = best == 0 ? 0 : best == 1 ? left : (left + lines[before + i]) >> 1
+        row[i + 1] = (lines[now + i] - guess) & 255
+      }
     }
     rows.push(String.fromCharCode(...row))
+    now = before
   }
   let head: int[] = []
   zlib.four(head, width, true)
@@ -224,22 +263,6 @@ function encode(width: int, height: int, rgba: string): string {
   chunk(parts, "IDAT", zlib.deflate(rows.join("")))
   chunk(parts, "IEND", "")
   return parts.join("")
-}
-
-function filtered(filter: int, lines: int[], now: int, before: int, i: int, step: int): int {
-  const left = i >= step ? lines[now + i - step] : 0
-  const up = lines[before + i]
-  let guess = 0
-  if (filter == 1) {
-    guess = left
-  } else if (filter == 2) {
-    guess = up
-  } else if (filter == 3) {
-    guess = (left + up) >> 1
-  } else if (filter == 4) {
-    guess = nearest(left, up, i >= step ? lines[before + i - step] : 0)
-  }
-  return (lines[now + i] - guess) & 255
 }
 
 function chunk(mut parts: string[], name: string, body: string) {
