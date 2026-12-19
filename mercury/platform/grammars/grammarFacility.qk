@@ -1,6 +1,6 @@
 type Unavailable = { note: string }
 
-type LoadedEngine = { channel: rpcChild.Channel, languages: Map<string, grammarHost.Language> }
+type LoadedEngine = { node: string, script: string }
 
 type ParseErrorRegion = { type: string, missing: bool, startIndex: int, endIndex: int, line: int, column: int, endLine: int, endColumn: int }
 

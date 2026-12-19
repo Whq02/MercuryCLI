@@ -4,6 +4,27 @@ const RUNTIME = carried("vendor/treesitter/tree-sitter.wasm")
 
 type Language = { name: string, types: string[], fields: string[] }
 
+type Worker = { engine: grammarFacility.LoadedEngine, confined: bool, channel: rpcChild.Channel, languages: Map<string, Language> }
+
+let idle: Worker | null = null
+
+door function checkout(engine: grammarFacility.LoadedEngine, confined: bool): Worker | null {
+  const current = idle
+  if (current == null || current.confined != confined || current.engine.node != engine.node || current.engine.script != engine.script) {
+    return null
+  }
+  idle = null
+  return current
+}
+
+door function release(worker: Worker) uses shell, network {
+  let spare = idle
+  idle = worker
+  if (spare != null) {
+    rpcChild.close(spare.channel)
+  }
+}
+
 function open(): grammarFacility.LoadedEngine uses files, shell, network, clock fails grammarFacility.Unavailable {
   const node = optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
     fail grammarFacility.Unavailable { note: prompts.lspPackNotFetched("node", e.message) }
@@ -12,18 +33,22 @@ function open(): grammarFacility.LoadedEngine uses files, shell, network, clock 
   if (entry.script == "") {
     fail grammarFacility.Unavailable { note: entry.reason }
   }
+  return { node, script: entry.script }
+}
+
+function start(engine: grammarFacility.LoadedEngine, confined: bool): Worker uses files, shell fails grammarFacility.Unavailable {
+  const node = engine.node
   let channel = rpcChild.closed("length")
   let env = subprocessEnv.languageServerEnv()
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) {
     env.set("LD_LIBRARY_PATH", libraries)
   }
-  const confined = toolExecution.confined()
-  channel.child = shell.start([node, entry.script], { env: env, confine: confined }) catch (e: shell.NotStarted) {
+  channel.child = shell.start([node, engine.script], { env: env, confine: confined }) catch (e: shell.NotStarted) {
     fail grammarFacility.Unavailable { note: prompts.lspSpawnFailed(node, `failed (${e.code})`) }
   }
   channel.ended = false
-  return { channel, languages: new Map() }
+  return { engine, confined, channel, languages: new Map() }
 }
 
 function word(data: string, at: int): int {
@@ -50,10 +75,23 @@ function decode(text: string, data: string, at: int, table: Language): treesitte
   return { text, nodes }
 }
 
-function parse(mut session: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, source: string, candidates: string[]): treesitter.Tree uses files, shell, network, clock fails grammarFacility.Unavailable {
-  if (session.channel.ended) {
-    session = open()
+function parse(engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, source: string, candidates: string[]): treesitter.Tree uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const confined = toolExecution.confined()
+  let session = checkout(engine, confined) ?? start(engine, confined)
+  try {
+    const tree = request(session, lang, source, candidates)
+    release(session)
+    return tree
+  } catch (e: grammarFacility.Unavailable) {
+    rpcChild.close(session.channel)
+    fail e
+  } catch (e: ShellError | NetError | FileError) {
+    rpcChild.close(session.channel)
+    fail grammarFacility.Unavailable { note: `the ${lang.name} grammar failed at parse time (runtime/ABI mismatch): ${e}` }
   }
+}
+
+function request(mut session: Worker, lang: grammarRegistry.GrammarRegistryEntry, source: string, candidates: string[]): treesitter.Tree uses files, shell, network, clock fails grammarFacility.Unavailable {
   const name = lang.name
   const runtime = session.languages.size == 0 ? RUNTIME : ""
   const grammar = session.languages.has(name) ? "" : grammarFacility.grammarBytes(lang.wasm)
@@ -83,7 +121,5 @@ function parse(mut session: grammarFacility.LoadedEngine, lang: grammarRegistry.
     }
   }
   const reason = session.channel.errors.trim()
-  rpcChild.close(session.channel)
-  session.channel.ended = true
   fail grammarFacility.Unavailable { note: `the ${name} grammar failed at parse time (runtime/ABI mismatch): ${reason != "" ? reason : "the parser gave no tree"}` }
 }
