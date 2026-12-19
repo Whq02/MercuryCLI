@@ -23,8 +23,8 @@ type Input = {
 
 const TOOL: tool.Tool = {
   name: namesStructure.STRUCTURE_TOOL_NAME,
-  description: prompts.STRUCTURE_DESCRIPTION,
-  schema: prompts.STRUCTURE_SCHEMA,
+  description: deferredPrompts.STRUCTURE_DESCRIPTION, modelDescription: structureWords.DESCRIPTION.text,
+  schema: deferredPrompts.STRUCTURE_SCHEMA,
   enabled: structureContracts.structureEnabled,
   deferred: true,
   searchHint: deferredWords.STRUCTURE,

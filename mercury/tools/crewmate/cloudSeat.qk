@@ -92,7 +92,7 @@ function cloudRunnersMode(): cloudRunnerModes.CloudRunnerMode uses files, shell 
 }
 
 function inputSchema(): string uses files, shell {
-  return cloudRunnersMode() == "off" ? prompts.CREWMATE_SCHEMA : prompts.crewmateCloudSchema()
+  return cloudRunnersMode() == "off" ? deferredPrompts.CREWMATE_SCHEMA : deferredPrompts.crewmateCloudSchema()
 }
 
 function amountAt(v: json.Value, key: string): float | null {

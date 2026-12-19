@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput: validated, name: "TaskStop", aliases: ["KillShell"], maxResultSizeChars: 100000, description: prompts.TASK_STOP_DESCRIPTION, schema: prompts.TASK_STOP_SCHEMA, deferred: true, searchHint: deferredWords.TASK_STOP, call: (given, use) => tool.answer(use, tools.cut(taskStopCall(given, use.seat))) }
+const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput: validated, name: "TaskStop", aliases: ["KillShell"], maxResultSizeChars: 100000, description: deferredPrompts.TASK_STOP_DESCRIPTION, modelDescription: taskStopWords.DESCRIPTION.text, schema: deferredPrompts.TASK_STOP_SCHEMA, deferred: true, searchHint: deferredWords.TASK_STOP, call: (given, use) => tool.answer(use, tools.cut(taskStopCall(given, use.seat))) }
 
 function validated(given: json.Value, _use: tool.Use): string {
   const args = given != null && given.kind == "map" ? given.map : new Map()

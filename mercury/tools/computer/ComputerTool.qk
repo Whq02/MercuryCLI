@@ -2,7 +2,7 @@ const TOOL: tool.Tool = {
   name: namesComputer.COMPUTER_TOOL_NAME,
   description: prompts.COMPUTER_DESCRIPTION,
   prompt: computerPrompt,
-  schema: prompts.COMPUTER_SCHEMA,
+  schema: deferredPrompts.COMPUTER_SCHEMA,
   parseSchema: prompts.COMPUTER_PARSE_SCHEMA,
   call,
   enabled: computerSchema.computerToolEnabled,
@@ -44,7 +44,7 @@ function asksFirst(_given: json.Value): bool uses shell {
 }
 
 function computerPrompt(): string {
-  return prompts.COMPUTER_PROMPT
+  return deferredPrompts.COMPUTER_PROMPT
 }
 
 function denied(message: string, reason: string): permissions.PermissionResult {

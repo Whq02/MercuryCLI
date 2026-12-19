@@ -1,25 +1,25 @@
-const RETAIN: tool.Tool = { name: namesMemory.RETAIN_TOOL_NAME, description: prompts.RETAIN_DESCRIPTION, schema: prompts.RETAIN_SCHEMA, prompt: retainPrompt, enabled: memoryOn, call: retainCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: deferredWords.RETAIN, searchKeywords: ["durable"] }
+const RETAIN: tool.Tool = { name: namesMemory.RETAIN_TOOL_NAME, description: prompts.RETAIN_DESCRIPTION, schema: deferredPrompts.RETAIN_SCHEMA, prompt: retainPrompt, enabled: memoryOn, call: retainCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: deferredWords.RETAIN, searchKeywords: ["durable"] }
 
-const RECALL: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesMemory.RECALL_TOOL_NAME, description: prompts.RECALL_DESCRIPTION, schema: prompts.RECALL_SCHEMA, prompt: recallPrompt, enabled: memoryOn, call: recallCall, deferred: true, searchHint: deferredWords.RECALL }
+const RECALL: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesMemory.RECALL_TOOL_NAME, description: prompts.RECALL_DESCRIPTION, schema: deferredPrompts.RECALL_SCHEMA, prompt: recallPrompt, enabled: memoryOn, call: recallCall, deferred: true, searchHint: deferredWords.RECALL }
 
-const CORRECT: tool.Tool = { name: namesMemory.CORRECT_TOOL_NAME, description: prompts.CORRECT_DESCRIPTION, schema: prompts.CORRECT_SCHEMA, prompt: correctPrompt, enabled: memoryOn, call: correctCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: deferredWords.CORRECT, searchKeywords: ["correct", "supersede", "amend", "retract", "memory"] }
+const CORRECT: tool.Tool = { name: namesMemory.CORRECT_TOOL_NAME, description: prompts.CORRECT_DESCRIPTION, schema: deferredPrompts.CORRECT_SCHEMA, prompt: correctPrompt, enabled: memoryOn, call: correctCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: deferredWords.CORRECT, searchKeywords: ["correct", "supersede", "amend", "retract", "memory"] }
 
-const REFLECT: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesMemory.REFLECT_TOOL_NAME, description: prompts.REFLECT_DESCRIPTION, schema: prompts.REFLECT_SCHEMA, prompt: reflectPrompt, enabled: memoryOn, call: reflectCall, deferred: true, searchHint: deferredWords.REFLECT }
+const REFLECT: tool.Tool = { isReadOnly: (_given, _seat) => true, checkPermissions: tool.allows, name: namesMemory.REFLECT_TOOL_NAME, description: prompts.REFLECT_DESCRIPTION, schema: deferredPrompts.REFLECT_SCHEMA, prompt: reflectPrompt, enabled: memoryOn, call: reflectCall, deferred: true, searchHint: deferredWords.REFLECT }
 
 function reflectPrompt(): string {
-  return prompts.REFLECT_PROMPT
+  return deferredPrompts.REFLECT_PROMPT
 }
 
 function correctPrompt(): string {
-  return prompts.CORRECT_PROMPT
+  return deferredPrompts.CORRECT_PROMPT
 }
 
 function retainPrompt(): string {
-  return prompts.RETAIN_PROMPT
+  return deferredPrompts.RETAIN_PROMPT
 }
 
 function recallPrompt(): string {
-  return prompts.RECALL_PROMPT
+  return deferredPrompts.RECALL_PROMPT
 }
 
 function memoryOn(): bool uses files, shell {
