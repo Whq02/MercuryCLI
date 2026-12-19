@@ -17,9 +17,23 @@ function uuid(): string uses random {
   return out
 }
 
-function boardFile(): string {
-  const record = crew.attached()
+function boardFileOf(record: string): string {
   return record == "" ? "" : `${record}.board.json`
+}
+
+function boardFile(): string {
+  return boardFileOf(crew.attached())
+}
+
+function launchedIn(record: string): int uses files {
+  const path = boardFileOf(record)
+  if (path == "") {
+    return 0
+  }
+  const text = files.read(path) catch {
+    return 0
+  }
+  return boardStore.launchedAtOf(text)
 }
 
 function saved() uses files {

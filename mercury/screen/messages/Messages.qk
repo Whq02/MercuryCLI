@@ -54,7 +54,8 @@ type Walk = {
   described: Map<string, string>,
   joined: Map<string, int>,
   slots: Map<string, int>,
-  thoughts: int
+  thoughts: int,
+  launchedAt: int
 }
 
 function start(): State {
@@ -179,7 +180,7 @@ function actionsBar(state: AppStateStore.AppState, width: int): string[] {
 function rows(state: AppStateStore.AppState): Row[] {
   const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text" || block.round < state.live.round) } : state.live
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
-  let list = compose(history, live, state.notices, state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded)
+  let list = compose(history, live, state.notices, state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded, focusedConnector.hasFocusedSession() ? state.swarmLaunchedAt : boardStore.launchedAt())
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
@@ -286,7 +287,7 @@ function landing(history: dialog.Turn[]): int {
   return -1
 }
 
-function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool): Row[] {
+function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool, launchedAt: int): Row[] {
   let results: Map<string, dialog.Part> = new Map()
   for (const turn of history) {
     if (turn.role == "user") {
@@ -303,7 +304,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   let calls: Map<string, dialog.Part> = new Map()
-  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots: new Map(), thoughts: 0 }
+  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots: new Map(), thoughts: 0, launchedAt }
   let tally = turnReceipt.emptyCounts()
   let noticed = 0
   let called: string[] = []
@@ -711,7 +712,7 @@ function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, a
     return
   }
   w.described.set(name, description == "" ? name : description)
-  if (w.slots.size == 0 && boardStore.launchedAt() > 0 && boardStore.launchedAt() >= (at ?? 0)) {
+  if (w.slots.size == 0 && w.launchedAt > 0 && w.launchedAt >= (at ?? 0)) {
     w.rows.push({ kind: "crew", at, name: crew.LEAD, slot: null, words: party.SWARM_LAUNCHED, seat: "", blocker: false })
   }
   if (!w.slots.has(name)) {
