@@ -4,7 +4,6 @@ const PERSISTED_OUTPUT_CLOSING_TAG = "</persisted-output>"
 const TOOL_RESULT_CLEARED_MESSAGE = "[stale tool result pruned \u{2014} content cleared]"
 const PREVIEW_SIZE_CHARS = 4000
 const UNBOUNDED = -1
-const STORAGE_ID_UNSAFE = regex.compile("[/\\\\\u{0000}]", "")
 
 type PersistedToolResult = { filepath: string, originalSize: int, isJson: bool, preview: string, hasMore: bool }
 
@@ -185,7 +184,7 @@ function hasImageBlock(part: dialog.Part): bool {
 }
 
 function isStorageId(id: string): bool {
-  return id != "" && id != "." && id != ".." && !regex.test(STORAGE_ID_UNSAFE, id)
+  return id != "" && id != "." && id != ".." && !id.includes("/") && !id.includes("\\") && !id.includes("\0")
 }
 
 function replaced(part: dialog.Part, replacement: string): dialog.Part {
