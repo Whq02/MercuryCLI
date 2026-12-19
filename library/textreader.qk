@@ -1,6 +1,6 @@
 type Failed = { reason: string }
 
-const HELPER = carried("vendor/ocr/{target}/ocr", "macos-arm64 macos-x86-64")
+const HELPER = carried("vendor/ocr/{target}/ocr", "macos-arm64 macos-x86-64 windows-arm64 windows-x86-64")
 
 function name(): string uses files {
   return HELPER == null ? "" : files.system() == "windows" ? "Windows OCR" : "macOS Vision"
