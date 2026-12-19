@@ -23,7 +23,7 @@ function gathered(): panelParts.Facts uses files, shell, random {
     zone: localtime.load(),
     folder: folder != "" ? folder : ws.cwd,
     session: focused != "" ? focused : processState.getSessionId(),
-    boardOn: boardSeam.swarmMasterEnabled(),
+    boardOn: boardSeam.swarmSessionEnabled(),
     board: chat.boardRows(),
     signature: chat.recordsSignature()
   }

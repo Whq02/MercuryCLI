@@ -42,7 +42,8 @@ function seated(s: State, section: panelParts.SectionId): State {
 }
 
 function opened(facts: panelParts.Facts, section: panelParts.SectionId): State {
-  return seated({ facts, section, panes: { nav: useNavigablePanes.useNavigablePanes(0, 0), selKey: null, top: 0, landedAt: 0 }, editor: null, confirmDelete: "", note: null, pending: null, board: boardImplementation.start() }, section)
+  const fresh: State = { facts, section, panes: { nav: useNavigablePanes.useNavigablePanes(0, 0), selKey: null, top: 0, landedAt: 0 }, editor: null, confirmDelete: "", note: null, pending: null, board: boardImplementation.start() }
+  return section == "crew" && facts.boardOn ? fresh : seated(fresh, section)
 }
 
 function refreshed(s: State, facts: panelParts.Facts): State {

@@ -1,19 +1,21 @@
 const USAGE = "usage: /swarm on|off|status \u{2014} /swarm opens Crew chat"
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random fails command.NotYet {
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const op = args.trim().toLowerCase()
   if (op != "" && op != "on" && op != "off" && op != "status") {
     chat.note(USAGE)
     return "done"
   }
-  if (op == "" && boardStore.wave() != "") {
-    fail command.NotYet { asked: "screen/prompts-panel/PromptsPanel" }
+  if (op == "" && boardSeam.swarmSessionEnabled() && chat.modal({ kind: "workbench", workbench: PromptsPanel.opened(workbenchCommand.gathered(), "crew") })) {
+    return "done"
   }
   if (op == "on" || op == "off") {
     boardSeam.saveSwarmSwitch(chatting.kept.record, op == "on")
   }
-  chat.note(statusWords())
-  return "done"
+  if (op == "on" && boardSeam.swarmMasterEnabled()) {
+    boardSeam.opened()
+  }
+  return processSlashCommand.answered("swarm", args, statusWords(), chatting)
 }
 
 function statusWords(): string uses files, shell {
