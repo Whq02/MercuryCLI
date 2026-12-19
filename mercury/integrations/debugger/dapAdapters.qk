@@ -348,6 +348,9 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       a.fileTypes = JS_FILE_TYPES
       a.rootMarkers = ["package.json"]
       a.launchDefaults.set("type", "pwa-node")
+      if (find("node") == "") {
+        a.launchDefaults.set("runtimeExecutable", node)
+      }
       a.attachDefaults.set("type", "pwa-node")
       a.installHint = prompts.dapJsDebugVia(jsDebugResolver.jsDebugSourceLabel(server.source), server.path)
       return a

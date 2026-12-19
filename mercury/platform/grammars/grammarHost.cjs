@@ -1,0 +1,116 @@
+;(() => {
+  const { Parser, Language } = module.exports
+  const { zstdDecompressSync } = require('node:zlib')
+  const { once } = require('node:events')
+  const languages = new Map()
+  let parser
+
+  function encode(tree, text, language, fresh) {
+    const root = tree.rootNode
+    const check = root.hasError
+    const words = new Uint32Array(root.descendantCount * 8)
+    let offsets
+    if (Buffer.byteLength(text) !== text.length) {
+      offsets = new Uint32Array(text.length + 1)
+      let at = 0
+      for (let i = 0; i < text.length; i++) {
+        const scalar = text.codePointAt(i)
+        offsets[i] = at
+        if (scalar > 65535) offsets[++i] = at
+        at += scalar < 128 ? 1 : scalar < 2048 ? 2 : scalar <= 65535 ? 3 : 4
+      }
+      offsets[text.length] = at
+    }
+    const cursor = tree.walk()
+    let parent = 0
+    let p = 0
+    try {
+      walk: for (;;) {
+        const field = cursor.currentFieldId
+        const node = cursor.currentNode
+        const start = node.startIndex
+        const end = node.endIndex
+        const finish = node.endPosition
+        words[p++] = node.typeId | (field << 16)
+        words[p++] = (parent << 4) | node.isNamed | (node.isExtra << 1) | (start === end && node.isMissing ? 4 : 0) | (check && node.hasError ? 8 : 0)
+        words[p++] = offsets ? offsets[start] : start
+        words[p++] = offsets ? offsets[end] : end
+        words[p++] = node.startPosition.row
+        words[p++] = node.startPosition.column
+        words[p++] = finish.row
+        words[p++] = finish.column
+        if (cursor.gotoFirstChild()) {
+          parent = p / 8
+          continue
+        }
+        while (!cursor.gotoNextSibling()) {
+          if (!cursor.gotoParent()) break walk
+          parent = words[(parent - 1) * 8 + 1] >>> 4
+        }
+      }
+    } finally {
+      cursor.delete()
+    }
+    const table = fresh ? { name: language.name || '', types: Array.from(language.types, t => t || 'ERROR'), fields: language.fields.map(f => f || '') } : {}
+    return [Buffer.from(JSON.stringify(table) + '\n'), Buffer.from(words.buffer, 0, p * 4)]
+  }
+
+  async function parse(packet) {
+    const eol = packet.indexOf(10)
+    const [name, runtime, grammar] = JSON.parse(packet.toString('utf8', 0, eol))
+    const start = eol + 1
+    if (!parser) {
+      await Parser.init({ wasmBinary: packet.subarray(start, start + runtime) })
+      parser = new Parser()
+    }
+    let lang = languages.get(name)
+    if (!lang) {
+      const bytes = packet.subarray(start + runtime, start + runtime + grammar)
+      lang = await Language.load(bytes.readUInt32LE(0) === 0xfd2fb528 ? zstdDecompressSync(bytes) : bytes)
+      languages.set(name, lang)
+    }
+    const text = packet.toString('utf8', start + runtime + grammar)
+    parser.setLanguage(lang)
+    const tree = parser.parse(text)
+    try {
+      return encode(tree, text, lang, grammar !== 0)
+    } finally {
+      tree.delete()
+    }
+  }
+
+  async function run() {
+    const stream = process.stdin[Symbol.asyncIterator]()
+    let data = Buffer.alloc(0)
+    for (;;) {
+      let end
+      while ((end = data.indexOf('\r\n\r\n')) < 0) {
+        const more = await stream.next()
+        if (more.done) return
+        data = data.length ? Buffer.concat([data, more.value]) : more.value
+      }
+      const size = Number(data.toString('ascii', 16, end))
+      data = data.subarray(end + 4)
+      if (data.length < size) {
+        const parts = [data]
+        let n = data.length
+        while (n < size) {
+          const more = await stream.next()
+          if (more.done) return
+          parts.push(more.value)
+          n += more.value.length
+        }
+        data = Buffer.concat(parts, n)
+      }
+      const [head, body] = await parse(data.subarray(0, size))
+      data = data.subarray(size)
+      process.stdout.write(`Content-Length: ${head.length + body.length}\r\n\r\n`)
+      process.stdout.write(head)
+      if (!process.stdout.write(body)) await once(process.stdout, 'drain')
+    }
+  }
+  run().catch(error => {
+    process.stderr.write(String(error.message || error) + '\n')
+    process.exit(1)
+  })
+})()

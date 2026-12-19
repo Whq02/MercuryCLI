@@ -1,0 +1,88 @@
+const HOST = carried("vendor/treesitter/tree-sitter.cjs") + "\n" + carried("mercury/platform/grammars/grammarHost.cjs")
+const HOST_HASH = hash.sha256Hex(HOST)
+const RUNTIME = carried("vendor/treesitter/tree-sitter.wasm")
+
+type Language = { name: string, types: string[], fields: string[] }
+type Session = { channel: rpcChild.Channel, tables: Map<string, Language> }
+
+function open(): Session uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const node = optionalAdapters.ensureCarried("node") catch (e: optionalAdapters.AdapterInstall) {
+    fail grammarFacility.Unavailable { note: prompts.lspPackNotFetched("node", e.message) }
+  }
+  const entry = respawnEntry.laidOut("grammar-host.cjs", HOST, HOST_HASH)
+  if (entry.script == "") {
+    fail grammarFacility.Unavailable { note: entry.reason }
+  }
+  let channel = rpcChild.closed("length")
+  let env = subprocessEnv.languageServerEnv()
+  const libraries = optionalAdapters.nodeLibraryPath()
+  if (libraries != null) {
+    env.set("LD_LIBRARY_PATH", libraries)
+  }
+  const confined = toolExecution.confined()
+  channel.child = shell.start([node, entry.script], { env: env, confine: confined }) catch (e: shell.NotStarted) {
+    fail grammarFacility.Unavailable { note: prompts.lspSpawnFailed(node, `failed (${e.code})`) }
+  }
+  channel.ended = false
+  return { channel, tables: new Map() }
+}
+
+function word(data: string, at: int): int {
+  return data.charCodeAt(at) | data.charCodeAt(at + 1) << 8 | data.charCodeAt(at + 2) << 16 | data.charCodeAt(at + 3) << 24
+}
+
+function decode(text: string, data: string, at: int, table: Language): treesitter.Tree fails grammarFacility.Unavailable {
+  if (at >= data.length || (data.length - at) % 32 != 0) {
+    fail grammarFacility.Unavailable { note: "the parser gave no tree" }
+  }
+  let nodes: treesitter.Node[] = []
+  for (let p = at; p < data.length; p += 32) {
+    const ids = word(data, p)
+    const flags = word(data, p + 4)
+    const parent = (flags >> 4) - 1
+    const symbol = ids & 65535
+    const field = ids >> 16
+    const index = nodes.length
+    nodes.push({ type: symbol < table.types.length ? table.types[symbol] : "ERROR", named: (flags & 1) != 0, extra: (flags & 2) != 0, missing: (flags & 4) != 0, error: (flags & 8) != 0, start: word(data, p + 8), end: word(data, p + 12), startRow: word(data, p + 16), startColumn: word(data, p + 20), endRow: word(data, p + 24), endColumn: word(data, p + 28), parent, children: [], field: field < table.fields.length ? table.fields[field] : "" })
+    if (parent >= 0) {
+      nodes[parent].children.push(index)
+    }
+  }
+  return { text, nodes }
+}
+
+function parse(mut session: Session, lang: grammarRegistry.GrammarRegistryEntry, source: string): treesitter.Tree uses files, shell, network, clock fails grammarFacility.Unavailable {
+  if (session.channel.ended) {
+    session = open()
+  }
+  const name = lang.name
+  const runtime = session.tables.size == 0 ? RUNTIME : ""
+  const grammar = session.tables.has(name) ? "" : grammarFacility.grammarBytes(lang.wasm)
+  if (grammar == null) {
+    fail grammarFacility.Unavailable { note: `grammar '${name}' missing (${lang.wasm} not in vendor/treesitter)` }
+  }
+  const header = `[${json.stringify(name)},${runtime.length},${grammar.length}]\n`
+  if (rpcChild.send(session.channel, `${header}${runtime}${grammar}${source}`)) {
+    while (!session.channel.ended) {
+      const read = rpcChild.pump(session.channel, 1000)
+      if (read.frames.length == 0) continue
+      const data = read.frames[0]
+      const end = data.indexOf("\n")
+      if (end < 0) break
+      if (!session.tables.has(name)) {
+        const table = json.parse<Language>(data.slice(0, end)) catch {
+          break
+        }
+        if (table.name != "" && grammarFacility.fold(table.name) != grammarFacility.fold(lang.declares ?? name)) {
+          fail grammarFacility.Unavailable { note: `grammar '${name}' rejected: the wasm at ${lang.wasm} declares itself '${table.name}' — wrong grammar at the expected filename` }
+        }
+        session.tables.set(name, table)
+      }
+      return decode(source, data, end + 1, session.tables[name])
+    }
+  }
+  const reason = session.channel.errors.trim()
+  rpcChild.close(session.channel)
+  session.channel.ended = true
+  fail grammarFacility.Unavailable { note: `the ${name} grammar failed at parse time (runtime/ABI mismatch): ${reason != "" ? reason : "the parser gave no tree"}` }
+}
