@@ -221,8 +221,23 @@ function withoutBoundPrefixRows(history: dialog.Turn[]): dialog.Turn[] {
   return out
 }
 
+function withoutVirtualParts(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of history) {
+    if (!turn.parts.some(part => part.kind == "text" && part.virtual == true)) {
+      out.push(turn)
+      continue
+    }
+    const kept = turn.parts.filter(part => part.kind != "text" || part.virtual != true)
+    if (kept.length > 0) {
+      out.push({ ...turn, parts: kept })
+    }
+  }
+  return out
+}
+
 function planned(history: dialog.Turn[]): dialog.Turn[] {
-  return reorderAttachmentsForAPI(apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(withoutBoundPrefixRows(history).filter(turn => turn.apiError != true)))).map(withHookNotices))
+  return reorderAttachmentsForAPI(apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(withoutVirtualParts(withoutBoundPrefixRows(history)).filter(turn => turn.apiError != true)))).map(withHookNotices))
 }
 
 function projectForAnthropic(history: dialog.Turn[]): dialog.Turn[] {

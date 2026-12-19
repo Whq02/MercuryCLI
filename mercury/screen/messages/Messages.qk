@@ -942,7 +942,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" ? !answeredByUser(list[index - 1]) : attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && list[index - 1].kind != "command"))
+  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" ? !answeredByUser(list[index - 1]) : attachmentBorn(row) || attachmentBorn(list[index - 1]) || !(userSide(row) && userSide(list[index - 1]) && (list[index - 1].kind != "command" || answeredByUser(list[index - 1]))))
   const transcriptScreen = state.transcript.frozen >= 0
   const plated = !transcriptScreen && !isAssistantContinuationRow(list, index)
   let body: string[] = []

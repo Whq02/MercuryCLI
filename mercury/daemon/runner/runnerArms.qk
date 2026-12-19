@@ -95,12 +95,14 @@ function setModel(params: json.Value): json.Value uses files, shell, screen, net
     const refusal = wireErrors.refused(callModelRouter.words(e), "model", new Map())
     fail refusal
   }
+  const words = wirecore.text(params, "words").trim()
+  const replacedDefault = wirecore.text(params, "replaced_default").trim()
   if (runnerPorts.state().inFlight) {
-    runnerPorts.holdModel(opened.selector)
+    runnerPorts.holdModel(opened.selector, words, replacedDefault)
     commandQueue.holdQueuedWordsForTurnEnd(true)
     return { kind: "map", map: { model: jsonvalue.text(opened.selector), at: jsonvalue.text(seatVerbAt(true)) } }
   }
-  runnerModel.applySeatModel(opened.selector)
+  runnerModel.applySeatModel(opened.selector, words == "" ? null : words, replacedDefault == "" ? null : replacedDefault)
   return { kind: "map", map: { model: jsonvalue.text(opened.selector), at: jsonvalue.text(seatVerbAt(false)) } }
 }
 

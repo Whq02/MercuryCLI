@@ -11,3 +11,29 @@ function formatCommandInputTags(commandName: string, args: string): string {
 }
 
 const SYNTHETIC_MODEL = "<synthetic>"
+
+type ModelSwitchFacts = { previousModel: string, previousDisplay: string, savedAsDefault: bool, replacedDefaultModel?: string, replacedDefaultDisplay?: string, model?: string, words?: string, at?: string }
+
+function switchClockWords(ms: int): string uses files, shell {
+  const p = createTime.parts(ms)
+  return `${p.hour}:${p.minute} ${p.zone}`.trim()
+}
+
+function modelSwitchStdoutText(resolvedDisplay: string, facts: ModelSwitchFacts | null): string {
+  if (facts == null) {
+    return `Model now: ${resolvedDisplay}`
+  }
+  const was = facts.replacedDefaultModel
+  const wasDisplay = facts.replacedDefaultDisplay ?? ""
+  const replaced = facts.savedAsDefault && was != null && was != facts.previousModel && was != facts.model && wasDisplay != ""
+  const standing = facts.savedAsDefault ? replaced ? `saved as your default for new sessions (it was ${wasDisplay})` : "saved as your default for new sessions" : "for this chat only"
+  const words = facts.words
+  const model = facts.model
+  const lead = words != null && model != null && words != model ? `${words} \u{2192} ${model}` : `Model now: ${resolvedDisplay}`
+  const at = facts.at
+  const when = at == null ? "" : ` \u{b7} ${at}`
+  if (chooseAModel.isChooseAModel(facts.previousModel)) {
+    return `${lead}${when} \u{b7} ${standing}`
+  }
+  return `${lead}${when} \u{b7} ${standing} \u{2014} /model ${facts.previousModel} ${replaced ? "switches this session back to" : "switches back to"} ${facts.previousDisplay}`
+}

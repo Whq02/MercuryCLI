@@ -268,7 +268,7 @@ src/engine/rows/turn/steps.ts -> mercury/daemon/runner/runnerRows.qk (folded: a 
 src/engine/rows/turn/turnRows.ts -> mercury/daemon/runner/runnerRows.qk (folded: began, relay, replied, running, finished, settled are the turn's rows in order)
 src/engine/message-shapes/batchedContent.ts -> not needed: a turn's parts are a list; engine/messages/apiPlan.joined puts rows together
 src/engine/message-shapes/deepImmutable.ts -> not needed: a TypeScript type; quicksilver values are not changed through another holder
-src/engine/message-shapes/factories.ts -> mercury/engine/message-shapes/factories.qk (folded: a message is a dialog.Turn written where it is made; SYNTHETIC_MODEL and formatCommandInputTags live here; the model-switch breadcrumbs wait on daemon/runner/boot/bindSeatVerbs)
+src/engine/message-shapes/factories.ts -> mercury/engine/message-shapes/factories.qk (folded: a message is a dialog.Turn written where it is made; SYNTHETIC_MODEL, formatCommandInputTags, the model-switch words and the switch clock live here; the breadcrumbs are a virtual command note the runner writes)
 src/engine/message-shapes/identity.ts -> missing: deriveUUID, with the transcript rows that derive their ids from it (screen/messages-list, crew/crewmates/crewmateTranscriptReader)
 src/engine/message-shapes/message.ts -> mercury/dialog.qk (folded: Turn, Part, Fault and Reply are the message shapes)
 src/engine/message-shapes/messagePredicates.ts -> missing: isHumanTurn, with its readers (screen/chat/useChatScroll, computerPilot, integrations/desktop/desktopSession)

@@ -1,5 +1,6 @@
-function applySeatModel(selector: string) uses files, shell, screen, network, clock, random, secrets {
+function applySeatModel(selector: string, words: string | null, replacedDefault: string | null) uses files, shell, screen, network, clock, random, secrets {
   const live = runnerPorts.state()
+  const previous = live.selector
   const opened = callModelRouter.resolve(selector, live.effort) catch (e: callModelRouter.Refused) {
     runnerRows.noticed("error", callModelRouter.words(e), "", clock.now())
     return
@@ -9,6 +10,29 @@ function applySeatModel(selector: string) uses files, shell, screen, network, cl
   localWarm.switched()
   shell.setenv("MERCURY_MODEL", opened.selector)
   processState.setModelChoice(opened.selector, providerUsage.choiceSignOuts(opened.selector))
+  if (opened.selector != previous && live.record != "") {
+    switchBreadcrumbs(live.record, opened.selector, previous, words, replacedDefault)
+  }
+}
+
+function savedDefaultModel(): string | null uses files, shell {
+  const stored = wirecore.text(wirecore.at(settings.getSettingsForSource("userSettings"), "engine"), "model")
+  return stored == "" ? null : engineModel.parseUserSpecifiedModel(stored)
+}
+
+function switchBreadcrumbs(record: string, toModel: string, fromModel: string, words: string | null, replacedDefault: string | null) uses files, shell, screen, clock, random {
+  const saved = savedDefaultModel() == toModel
+  let facts: factories.ModelSwitchFacts = { previousModel: fromModel, previousDisplay: engineModel.renderModelName(fromModel), savedAsDefault: saved, model: toModel, at: factories.switchClockWords(clock.now()) }
+  if (saved && replacedDefault != null && replacedDefault != fromModel && replacedDefault != toModel) {
+    facts.replacedDefaultModel = replacedDefault
+    facts.replacedDefaultDisplay = engineModel.renderModelName(replacedDefault)
+  }
+  if (words != null) {
+    facts.words = words
+  }
+  const text = factories.modelSwitchStdoutText(engineModel.renderModelName(toModel), facts)
+  const note: transcriptEntries.Note = { kind: "command", at: clock.now(), echo: factories.formatCommandInputTags("model", words ?? toModel), echoed: "user", said: processSlashCommand.stdoutWrapped(text), answered: "user", caveat: true, asWritten: true, virtual: true }
+  transcriptsWriter.keep(record, json.stringify(note))
 }
 
 function applySeatEffort(level: string) uses files, shell, screen, network, clock, random, secrets {
@@ -24,7 +48,7 @@ function applySeatEffort(level: string) uses files, shell, screen, network, cloc
 function applyHeld() uses files, shell, screen, network, clock, random, secrets {
   const held = runnerPorts.takeHeld()
   if (held.heldModel != "") {
-    applySeatModel(held.heldModel)
+    applySeatModel(held.heldModel, held.heldWords == "" ? null : held.heldWords, held.heldReplaced == "" ? null : held.heldReplaced)
   }
   if (held.heldEffort != "") {
     applySeatEffort(held.heldEffort)

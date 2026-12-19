@@ -326,7 +326,7 @@ function systemEntry(mut chain: Chain, at: int | null, content: string, asWritte
   return entry
 }
 
-function commandEntries(mut chain: Chain, at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool, id: string | null): Map<string, json.Value>[] uses random {
+function commandEntries(mut chain: Chain, at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool, id: string | null, virtual: bool): Map<string, json.Value>[] uses random {
   let out: Map<string, json.Value>[] = []
   if (caveat) {
     out.push(metaEntry(chain, at, factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), "", null))
@@ -340,6 +340,11 @@ function commandEntries(mut chain: Chain, at: int, echo: string, echoed: "user" 
       extra.set("asWritten", true)
     }
     out.push(userEntry(chain, at, said, extra, null))
+  }
+  if (virtual) {
+    for (let i = 0; i < out.length; i += 1) {
+      out[i].set("isVirtual", true)
+    }
   }
   return out
 }
@@ -732,6 +737,9 @@ function marked(parts: dialog.Part[], row: Map<string, json.Value>): dialog.Part
     let each = part
     if (each.kind == "text" && entryCodec.yes(row.get("asWritten"))) {
       each.asWritten = true
+    }
+    if (each.kind == "text" && entryCodec.yes(row.get("isVirtual"))) {
+      each.virtual = true
     }
     if (each.kind == "text" && meta) {
       each.meta = true
