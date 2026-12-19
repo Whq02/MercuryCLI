@@ -2,7 +2,7 @@ function durabilityChecks(): healthReport.CheckSpec[] {
   return [
     { id: "durable-journals", label: "Operation journals", run: () => durableJournals() },
     { id: "store-quarantines", label: "Store quarantines", run: () => storeQuarantines() },
-    healthReport.waitsFor("interview-persistence", "Interview settlement", "tools/engines/interview/interviewStore.ts"),
+    { id: "interview-persistence", label: "Interview settlement", run: () => interviewSettlement() },
     { id: "publish-retry-budget", label: "Publish retry budget", run: () => publishRetryBudget() },
     { id: "orphan-temps", label: "Orphan publish temps", run: () => orphanTemps() },
     { id: "boot-recovery", label: "Boot reconciliation", run: () => bootRecovery() },
@@ -127,4 +127,20 @@ function bootRecovery(): healthReport.CheckResult {
     status: line?.tone == "warn" ? "warn" : "ok",
     evidence: line != null ? `${line.text} (${r.durationMs}ms)${notes}` : `clean boot \u{2014} nothing to reconcile (${r.orphanTemps.dirsSwept} dir(s) swept, ${r.changeSetJournal?.scanned ?? 0} journal op(s) scanned, ${r.durationMs}ms)${notes}`
   }
+}
+
+function interviewSettlement(): healthReport.CheckResult {
+  const h = interviewStore.interviewPersistenceHealth()
+  const last = h.lastDegraded
+  if (h.degradedIdentities > 0 && last != null) {
+    return {
+      status: "warn",
+      evidence: `${h.degradedIdentities} identit${h.degradedIdentities == 1 ? "y" : "ies"} with a DEGRADED last settlement (retained for retry) \u{2014} latest ${last.sessionId}@g${last.generation}: ${last.error ?? ""}`,
+      fix: "A durable write failed and is retained for retry. Recurring failures point at the config-home filesystem.",
+    }
+  }
+  if (h.pendingIdentities > 0) {
+    return { status: "info", evidence: `${h.pendingIdentities} identit${h.pendingIdentities == 1 ? "y has" : "ies have"} a pending debounced write (\u{2264}150 ms tail \u{2014} normal during activity)` }
+  }
+  return { status: "ok", evidence: "every interview identity settled (no pending, no degraded)" }
 }
