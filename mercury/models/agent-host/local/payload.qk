@@ -1,0 +1,169 @@
+type RunnerPayload = { program: string, uploaded: string[], uploadedBytes: int }
+
+const RUNNER_BUILD_FLAG = "--mercury-runner-build"
+
+const BUILD_RUNNER_FLAG = "--mercury-build-runner"
+
+const NO_INPUT: computeTransport.RunInput = { cwd: null, inputFile: null, outputFile: null }
+
+function linuxTargetOf(machine: string): string fails computeTransport.ComputeFailed {
+  if (machine == "x86_64") {
+    return "linux-x86-64"
+  }
+  if (machine == "aarch64" || machine == "arm64") {
+    return "linux-arm64"
+  }
+  fail computeTransport.ComputeFailed { message: `The runner is ${machine}; Mercury builds its Linux runner for x86_64 and aarch64 only. Nothing was sent.` }
+}
+
+function isFile(path: string): bool uses files {
+  const found = files.lstat(path) catch {
+    return false
+  }
+  return found.kind == "file"
+}
+
+function walk(folder: string, mut found: string[]) uses files fails NotFound | Denied {
+  for (const entry of files.list(folder)) {
+    const path = `${folder}/${entry.name}`
+    if (entry.kind == "folder") {
+      walk(path, found)
+    } else if (entry.kind == "file" && entry.name.endsWith(".qk")) {
+      found.push(path)
+    }
+  }
+}
+
+function listed(folder: string, left: string): string[] uses files fails NotFound | Denied {
+  return files.list(folder).filter(entry => entry.kind == "file" && entry.name.endsWith(".qk") && !entry.name.startsWith(".") && (left == "" || !entry.name.startsWith(left))).map(entry => `${folder}/${entry.name}`)
+}
+
+function runnerSources(): string[] uses files fails NotFound | Denied {
+  let found: string[] = []
+  walk("mercury", found)
+  walk("secure", found)
+  found.sort()
+  return found.concat(listed("library", "download").filter(path => path != "library/models.qk" && path != "library/builder.qk" && path != "library/seedstop.qk"), listed("compiler", "").filter(path => path != "compiler/main.qk"))
+}
+
+function buildRunner(args: string[]): int uses files, screen, clock {
+  const target = targets.choose(args.at(0) ?? "")
+  const out = args.at(1) ?? ""
+  if (target == null || out == "") {
+    screen.error(`usage: ${BUILD_RUNNER_FLAG} TARGET OUTPUT, in Mercury\u{2019}s source tree`)
+    return 2
+  }
+  try {
+    const built = build.program(runnerSources(), new Map(), target, files.catalog(), true, false, false, false, times.start(false))
+    if (built.error != "") {
+      screen.error(built.error)
+      return 1
+    }
+    const image = targets.build(built.program, target)
+    if (image.error != "") {
+      screen.error(image.error)
+      return 1
+    }
+    files.image(out, image.words, image.size)
+  } catch (e: NotFound | Denied) {
+    screen.error(`${e.path} could not be read or written`)
+    return 1
+  }
+  return 0
+}
+
+function runnerProgram(name: string, stopped: () => bool): string uses files, shell, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const own = files.realpath(shell.program()) catch {
+    shell.program()
+  }
+  if (files.target() == name) {
+    return own
+  }
+  const style = filesPath.style()
+  const beside = paths.join(style, paths.dirname(style, own), `quicksilver-${name}`)
+  if (isFile(beside)) {
+    return beside
+  }
+  const folder = paths.join(style, hostStore.hostDirectory(), "runner-runtime")
+  const path = paths.join(style, folder, `quicksilver-${name}-${files.build()}`)
+  if (isFile(path)) {
+    return path
+  }
+  const tree = paths.dirname(style, paths.dirname(style, paths.dirname(style, own)))
+  if (!isFile(paths.join(style, tree, "mercury/main.qk")) || !isFile(paths.join(style, tree, "compiler/build.qk"))) {
+    fail computeTransport.ComputeFailed { message: "mercury cloud agent builds the runner\u{2019}s Mercury on this computer from the source tree this Mercury was built in, and this process does not run from one. Run the Mercury its build made there. Nothing was sent." }
+  }
+  const part = `${path}.${hash.hexOf(random.bytes(6))}.part`
+  try {
+    folders.make(folder)
+    files.chmod(folder, 0o700)
+    const ran = computeTransport.execute(own, [BUILD_RUNNER_FLAG, name, part], { cwd: tree, inputFile: null, outputFile: null }, stopped)
+    if (ran.code != 0) {
+      const said = computeTransport.stripTerminalControls(ran.stderr != "" ? ran.stderr : ran.stdout)
+      fail computeTransport.ComputeFailed { message: `This computer could not build Mercury for ${name}: ${said != "" ? said : `exit ${ran.code}`}. Nothing was sent.` }
+    }
+    files.rename(part, path)
+  } catch (e: NotFound | Denied) {
+    fail computeTransport.ComputeFailed { message: `This computer could not keep the Mercury it built for ${name} at ${path}. Nothing was sent.` }
+  } finally {
+    files.remove(part) catch {
+    }
+  }
+  return path
+}
+
+function startRefusal(output: string): string {
+  const line = output.split("\n").map(row => computeTransport.stripTerminalControls(row)).find(row => row != "") ?? "exit non-zero"
+  return `Mercury will not start on that machine: ${line}. Nothing was started.`
+}
+
+function runnerStarts(target: hostSsh.SshTarget, program: string, local: string, stopped: () => bool) uses files, shell fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const q = boxExecution.shQuote
+  const probe = computeTransport.execute("ssh", [...computeTransport.runnerSshArgs(target), `out=$(${q(program)} ${RUNNER_BUILD_FLAG} 2>&1) && { printf '%s\\n' "$out"; exit 0; }\nprintf '%s\\n' "$out"; exit 1`], NO_INPUT, stopped)
+  const said = probe.stdout.trim()
+  if (probe.code != 0) {
+    fail computeTransport.ComputeFailed { message: startRefusal(said != "" ? said : probe.stderr.trim() != "" ? probe.stderr : `exit ${probe.code}`) }
+  }
+  if (said != files.build()) {
+    if (local.endsWith(`-${files.build()}`)) {
+      files.remove(local) catch {
+      }
+    }
+    fail computeTransport.ComputeFailed { message: `The Mercury sent to the runner is build ${said} and this computer runs build ${files.build()}: this computer\u{2019}s sources changed since its Mercury was built. Build it again, restart Mercury and start again. Nothing was started.` }
+  }
+}
+
+function stageRunnerPayload(target: hostSsh.SshTarget, cacheRoot: string | null, stopped: () => bool): RunnerPayload uses files, shell, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped {
+  const q = boxExecution.shQuote
+  const rootOf = cacheRoot == null ? "root=\"$HOME/.cache/mercury-runner\"" : `root=${q(cacheRoot)}`
+  const named = computeTransport.remote(target, `set -eu; umask 077; ${rootOf}; mkdir -p "$root"; uname -m; echo "$root"`, NO_INPUT, stopped).split("\n")
+  const name = linuxTargetOf(named.at(0) ?? "")
+  const root = named.at(1) ?? ""
+  if (!root.startsWith("/")) {
+    fail computeTransport.ComputeFailed { message: "The runner did not name its cache folder." }
+  }
+  const local = runnerProgram(name, stopped)
+  let sha = ""
+  let bytes = 0
+  try {
+    sha = files.digest(local)
+    bytes = files.stat(local).size
+  } catch (e: NotFound | Denied) {
+    fail computeTransport.ComputeFailed { message: `This computer could not read the Mercury it sends to the runner, ${local}. Nothing was sent.` }
+  }
+  const build = `build-${sha.slice(0, 24)}`
+  const program = `${root}/${build}/quicksilver`
+  const held = `[ -d "$root/${build}" ] && [ ! -L "$root/${build}" ] && [ -z "$(find "$root/${build}" -type l 2>/dev/null)" ] && [ "$(find "$root/${build}" -type f 2>/dev/null | wc -l)" -eq 1 ] && printf '%s  %s\\n' ${sha} "$root/${build}/quicksilver" | sha256sum -c - >/dev/null 2>&1`
+  const state = computeTransport.remote(target, `set -eu; umask 077; root=${q(root)}\nif ${held}; then echo build-ok; else echo build-bad; fi`, NO_INPUT, stopped)
+  let uploaded: string[] = []
+  if (state != "build-ok") {
+    computeTransport.checked("ssh", ["-o", "Compression=yes", ...computeTransport.runnerSshArgs(target), `set -eu; umask 077; root=${q(root)}; t=$(mktemp -d "$root/.stage.XXXXXX"); trap 'rm -rf "$t"' EXIT
+mkdir "$t/build"; cat > "$t/build/quicksilver"; chmod 700 "$t/build/quicksilver"
+printf '%s  %s\\n' ${sha} "$t/build/quicksilver" | sha256sum -c - >/dev/null
+rm -rf -- "$root/${build}"
+mv -T "$t/build" "$root/${build}" 2>/dev/null || (${held})`], { cwd: null, inputFile: local, outputFile: null }, stopped)
+    uploaded = ["build"]
+  }
+  runnerStarts(target, program, local, stopped)
+  return { program, uploaded, uploadedBytes: uploaded.length == 0 ? 0 : bytes }
+}
