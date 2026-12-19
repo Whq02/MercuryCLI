@@ -94,6 +94,7 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
         return
       }
       try {
+        concourseDispatch.resumeWaiting(short)
         seatFacts.publishSeatFacts(short)
         seatFacts.requestSessionFacts(short, true)
       } catch (e: shell.NotStarted | FileError | JsonError) {

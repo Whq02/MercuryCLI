@@ -67,6 +67,7 @@ type ConcourseDispatchResult = {
 
 const UNCONFIRMED_WORDS = "The runner has not confirmed this message."
 const DISPATCH_LEDGER = "the dispatch ledger"
+const WAITING_FOR_RUNNER = "session-restarting"
 
 function concourseDispatchesPath(): string uses files, shell {
   return `${controlSocket.daemonDir()}/concourse-dispatches.json`
@@ -79,7 +80,7 @@ function normalizeHoldReason(raw: string | null): string | null {
   if (raw == "workspace-collision" || raw == "repo-held") {
     return "repo-held"
   }
-  if (raw == "session-paused" || raw == "session-with-you" || raw == "session-retiring" || raw == "no-repository" || raw == "git-unavailable" || raw == "unborn-head") {
+  if (raw == WAITING_FOR_RUNNER || raw == "session-paused" || raw == "session-with-you" || raw == "session-retiring" || raw == "no-repository" || raw == "git-unavailable" || raw == "unborn-head") {
     return raw
   }
   return "seat"
@@ -142,13 +143,13 @@ function failedWith(rec: ConcourseDispatchRecordV1, reason: string): ConcourseDi
   return moved == null ? { ...rec, heldReason: null, heldOp: null } : { ...moved, reason }
 }
 
-function withdrawConcourseDispatch(clientMessageId: string): bool uses files, shell, clock fails storeLock.LockBusy {
+function withdrawConcourseDispatch(clientMessageId: string, target: string | null = null): bool uses files, shell, clock fails storeLock.LockBusy {
   let withdrawn = false
   let pictures: stagedImages.StagedImageBlock[] = []
   updateDispatches(clientMessageId, held => {
     let dispatches = held
     const rec = dispatches.get(clientMessageId)
-    if (rec == null || rec.sessionId != null || (rec.state != "queued" && rec.heldReason == null)) {
+    if (rec == null || rec.sessionId != target || (target != null && rec.heldReason != WAITING_FOR_RUNNER) || (rec.state != "queued" && rec.heldReason == null)) {
       return dispatches
     }
     dispatches.set(clientMessageId, { ...rec, state: "failed", heldReason: null, heldOp: null, reason: "withdrawn by the operator (x on the queued row)" })
@@ -416,6 +417,12 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
   const reached = living
   if (reached == null || !workerIdentity.workerPidAlive(reached)) {
     const stopped = reached?.stoppedAt != null
+    if (reached != null && !stopped && operatorSpoke && reviveRefusal == "" && rec.state == "queued" && roster.has(reached.runnerId).alive) {
+      if (rec.heldReason == WAITING_FOR_RUNNER) return answered(rec, true)
+      const waiting = saved({ ...rec, heldReason: WAITING_FOR_RUNNER, heldOp: heldOpOf(req), sessionId: target, workerId: reached.runnerId })
+      resumeWaiting(reached.runnerId)
+      return answered(waiting, true)
+    }
     const why = stopped ? "stopped \u{2014} the session was stopped on purpose; resume it to bring it back" : reviveRefusal != "" ? `the session could not be revived: ${reviveRefusal}` : "the session has no live runner \u{2014} a replay revives it and delivers into the same chat"
     const move: concourseAdmission.ConcourseMoveV1 = stopped ? { verb: "revive", label: "resume the session \u{2014} it comes back around its untouched chat" } : reviveRefusal != "" ? (revivePermanent ? { verb: "queue", label: "start a new session \u{2014} this one cannot come back" } : { verb: "retry", label: "\u{21b5} again retries \u{2014} the refusal above is temporary; it revives and delivers once it clears" }) : { verb: "revive", label: "\u{21b5} replays \u{2014} it revives the runner and delivers" }
     rec = saved(failedWith(rec, why))
@@ -431,7 +438,25 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
     rec = saved({ ...rec, heldReason: null, heldOp: null })
     return { ...answered(rec, false), error: `replay refused: the message already settled '${rec.state}' \u{2014} a terminal row never re-delivers` }
   }
-  rec = saved({ ...starting, workerId: reached.runnerId, sessionId: target })
+  if (rec.heldReason == WAITING_FOR_RUNNER) {
+    const id = rec.clientMessageId
+    const revision = rec.stateRevision
+    let claimed = false
+    const savedRows = updateDispatches(id, rows => {
+      let dispatches = rows
+      const current = dispatches.get(id)
+      if (current != null && current.sessionId == target && current.heldReason == WAITING_FOR_RUNNER && current.state == "queued" && current.stateRevision == revision && current.deliveredAt == null) {
+        claimed = true
+        dispatches.set(id, { ...starting, workerId: reached.runnerId, sessionId: target })
+      }
+      return dispatches
+    })
+    const fresh = savedRows.get(id)
+    if (!claimed || fresh == null) return answered(fresh ?? rec, fresh != null && fresh.state != "failed")
+    rec = fresh
+  } else {
+    rec = saved({ ...starting, workerId: reached.runnerId, sessionId: target })
+  }
   if (operatorSpoke) {
     park.operatorTookSessionBack(target)
   }
@@ -695,13 +720,28 @@ function requestOfHeld(rec: ConcourseDispatchRecordV1): ConcourseDispatchRequest
   const verdict = carried == null ? null : sessionKit.validateSessionKit(carried)
   const seatsMax = protocol.number(fields, "seatsMax")
   return {
-    clientMessageId: rec.clientMessageId, prompt: protocol.text(fields, "prompt"), workspaceDir: protocol.text(fields, "workspaceDir"), targetSessionId: null, by: named("by"), title: named("title"), mode: named("mode"),
+    clientMessageId: rec.clientMessageId, prompt: protocol.text(fields, "prompt"), workspaceDir: protocol.text(fields, "workspaceDir"), targetSessionId: rec.sessionId ?? null, by: rec.by ?? named("by"), title: named("title"), mode: named("mode"),
     agentId: named("agentId"), priority: named("priority"), content: content != null && content.kind == "list" ? content.list : null, sentAt: named("sentAt"), origin: fields.get("origin"),
     launch: {
       workspaceDir: protocol.text(fields, "workspaceDir"), isolation, modelKey: named("modelKey"), effort: named("effort"), title: named("title"), agentName: named("agentName"), seatsMax, resumeSessionId: named("resumeSessionId"),
       permissionMode: named("permissionMode"), permissionModeTyped: false, runnerArgv, bornBlank: protocol.flag(fields, "bornBlank"), resumedAtRest: false, vacatingSessionId: null, birthKey: named("birthKey"),
       kit: verdict != null && verdict.ok ? verdict.kit : null, kitPreset: named("kitPreset"), bypassConsent: false, by: named("by")
     }
+  }
+}
+
+function resumeWaiting(short: string) uses files, shell, screen, network, clock, random, secrets {
+  const seat = roster.seatOf(short)
+  if (seat == null || seat.ready != true || !seat.connected || seat.intentionalStop) return
+  const pending = readConcourseDispatches().values().filter(rec => rec.workerId == short && rec.heldReason == WAITING_FOR_RUNNER && rec.state == "queued" && rec.deliveredAt == null)
+  if (pending.length == 0) return
+  const worker = seatState.liveRecordByShort(short)
+  if (worker == null || worker.stoppedAt != null || !workerIdentity.workerPidAlive(worker)) return
+  pending.sort((left, right) => left.acceptedAt - right.acceptedAt)
+  for (const item of pending) {
+    if (item.sessionId != worker.sessionId) continue
+    const replay = replayHeldRecord(item)
+    if (!replay.ok) break
   }
 }
 

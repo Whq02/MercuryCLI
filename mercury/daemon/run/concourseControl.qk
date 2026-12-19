@@ -333,6 +333,12 @@ function concourseControl(action: string, sessionId: string, by: string, raw: Ma
     if (clientMessageId == "") {
       return { outcome: "refused", detail: `${action} requires clientMessageId` }
     }
+    const waiting = concourseDispatch.readConcourseDispatches().get(clientMessageId)
+    if (waiting?.heldReason == concourseDispatch.WAITING_FOR_RUNNER && concourseDispatch.withdrawConcourseDispatch(clientMessageId, sessionId)) {
+      let more: Map<string, json.Value> = new Map()
+      more.set("withdrawn", { kind: "bool", bool: true })
+      return { outcome: "applied", detail: "", more }
+    }
     return seated(seatVerbs.withdrawSessionSend(sessionId, clientMessageId))
   }
   if (seatVerbs.isGenericSeatVerb(action)) {
