@@ -138,54 +138,115 @@ door function noteProgress(turn: int, id: string, title: string, check: healthCe
   pending.current = check.label
 }
 
+const HEALTH_CONCURRENCY = 8
+
+type QueueCursor = { next: int, done: int }
+
+let checkTicket = 0
+let checkCursors: Map<string, QueueCursor> = new Map()
+
+door function beginChecks(completed: int): string {
+  checkTicket += 1
+  const key = `${checkTicket}`
+  checkCursors.set(key, { next: 0, done: completed })
+  return key
+}
+
+door function takeCheck(key: string): int {
+  const cursor = checkCursors.get(key)
+  if (cursor == null) {
+    return -1
+  }
+  checkCursors.set(key, { ...cursor, next: cursor.next + 1 })
+  return cursor.next
+}
+
+door function recordCheck(key: string): int {
+  const cursor = checkCursors.get(key)
+  if (cursor == null) {
+    return 0
+  }
+  checkCursors.set(key, { ...cursor, done: cursor.done + 1 })
+  return cursor.done + 1
+}
+
+door function endChecks(key: string) {
+  checkCursors.delete(key)
+}
+
+type Watch = { id: string, title: string, spec: CheckSpec }
+
+function checksWorker(key: string, queue: Watch[], turn: int, report: bool, total: int): healthCertCore.HealthCheck[] uses files, clock, shell, screen, random, secrets, network {
+  let results: healthCertCore.HealthCheck[] = []
+  while (true) {
+    const i = takeCheck(key)
+    if (i < 0 || i >= queue.length) {
+      return results
+    }
+    const item = queue[i]
+    const check = ran(item.spec, clock.now())
+    results.push(check)
+    const done = recordCheck(key)
+    if (turn != 0) {
+      noteProgress(turn, item.id, item.title, check, done, total)
+    }
+    if (report) {
+      screen.error(`[health] ${done}/${total} ${check.id}: ${check.status}`)
+    }
+  }
+  return results
+}
+
 function runHealthReport(depth: string, report: bool, turn: int = 0): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets, network {
   const t0 = clock.now()
   const context = healthContext()
   let specs: HealthSectionRows[] = []
   let lists: CheckSpec[][] = []
-  let homes: Map<string, int> = new Map()
+  let total = 0
   for (const section of healthSections.HEALTH_SECTIONS) {
     specs.push(section)
     const checks = section.checks()
-    if (turn != 0) {
-      for (const spec of checks) {
-        homes.set(spec.id, lists.length)
+    lists.push(checks)
+    for (const check of checks) {
+      if (depth == "deep" || (check.depth ?? "fast") == "fast") {
+        total += 1
       }
     }
-    lists.push(checks)
   }
-  let order: CheckSpec[] = []
+  let results: Map<string, healthCertCore.HealthCheck> = new Map()
   for (const rowsDepth of ["fast", "deep"]) {
-    let early: CheckSpec[] = []
-    let later: CheckSpec[] = []
-    for (const checks of lists) {
-      for (const spec of checks) {
+    let early: Watch[] = []
+    let later: Watch[] = []
+    for (let i = 0; i < lists.length; i += 1) {
+      for (const spec of lists[i]) {
         const own = spec.depth ?? "fast"
         if (own != rowsDepth || (own == "deep" && depth != "deep")) {
           continue
         }
-        if (rowsDepth == "fast" && EARLY_FAST_CHECKS.includes(spec.id)) {
-          early.push(spec)
+        const item: Watch = { id: specs[i].id, title: specs[i].title, spec }
+        if (own == "fast" && EARLY_FAST_CHECKS.includes(spec.id)) {
+          early.push(item)
         } else {
-          later.push(spec)
+          later.push(item)
         }
       }
     }
-    order = order.concat(early, later)
-  }
-  let results: Map<string, healthCertCore.HealthCheck> = new Map()
-  let done = 0
-  for (const spec of order) {
-    const check = ran(spec, clock.now())
-    results.set(check.id, check)
-    done += 1
-    const home = homes.get(spec.id)
-    if (home != null) {
-      noteProgress(turn, specs[home].id, specs[home].title, check, done, order.length)
+    const queue = early.concat(later)
+    if (queue.length == 0) {
+      continue
     }
-    if (report) {
-      screen.error(`[health] ${done}/${order.length} ${check.id}: ${check.status}`)
+    const key = beginChecks(results.size)
+    let workers: Job<healthCertCore.HealthCheck[] fails files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
+    for (let i = 0; i < min(HEALTH_CONCURRENCY, queue.length); i += 1) {
+      workers.push(spawn checksWorker(key, queue, turn, report, total))
     }
+    for (const worker of workers) {
+      const done = await worker
+      for (const check of done) {
+        results.set(check.id, check)
+      }
+    }
+    endChecks(key)
   }
   let sections: healthCertCore.HealthSection[] = []
   for (let i = 0; i < specs.length; i += 1) {

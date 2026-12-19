@@ -341,3 +341,8 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Read a PDF larger than the room left in the window, then continue where the previous call stopped · Read · engine/run/resultRoom.qk, tools/read/call/readWindow.qk · equal 88b7fd140 (600 pages, lines 1-509 then 510-1018)
 - Search the text in PDF and Office files with page and sheet labels · Grep · tools/grep/documentSearch.qk · equal 8d8e3f1b2 (content, count, paths, context and glob)
 - Read a scan or a cropped picture as text on macOS · Read · tools/kit/ocr.qk · equal 6698e9f1b (Vision on arm64)
+- the working mark and the reduced-motion breath · enter a long prompt · screen/spinner/Spinner.qk and screen/cockpit/motionGovernor.qk · frame deadlines and frame-cost recovery (425815f0f)
+- an immediate receipt on the session board · p pauses or resumes, i interrupts · screen/concourse/route/rowControls.qk · the pending row paints before the reply (425815f0f)
+- the focused runner’s context percentage · open a session and send a prompt · screen/cockpit-gauges/contextUsageLive.qk · no hourly activity strip; measured usage precedes estimates (8918d017f, 425815f0f)
+- session board without a loading card · ⇧← from chat, ⇧→ from the first screen · screen/concourse/ConcourseScreen.qk · warm model and runner facts, refresh after the key (6f7477268, ddad692f7)
+- health checks arrive one at a time · /health · commands/health/healthCommand.qk · partial list and running count (697d2e217)
