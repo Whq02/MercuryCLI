@@ -102,7 +102,7 @@ function extended(prior: Cursor, at: string, entries: Map<string, json.Value>[])
       tip = next
       chain.push(entry)
       lastId = kind == "assistant" ? rowGraph.messageIdOf(entry) : ""
-    } else if (kind != "turn-part" && kind != "turn-start" && kind != "turn-end" && kind != "last-prompt" && kind != "custom-title") {
+    } else if (kind != "turn-part" && kind != "turn-start" && kind != "turn-end" && kind != "last-prompt" && kind != "custom-title" && kind != "queue-operation") {
       return null
     }
     transcriptsFold.step(state, entry)
