@@ -108,6 +108,17 @@ function content(mut lines: string[], rows: string[], path: string, text: string
   }
 }
 
+function discover(listed: string[], root: string, directory: bool, rules: permissions.ToolPermissionContext): string[] uses files, shell {
+  const base = directory ? root : paths.dirname(filesPath.style(), root)
+  const denial = filesystem.readDenial(rules, root)
+  let found: string[] = []
+  for (const item of listed) {
+    const path = paths.isAbsolute(filesPath.style(), item) ? item : paths.join(filesPath.style(), base, item)
+    if (!directory || !filesystem.readDeniedBy(denial, path)) found.push(path)
+  }
+  return found
+}
+
 function searchDocuments(root: string, args: string[], pattern: string, directory: bool, seat: string, mode: string, rules: permissions.ToolPermissionContext): Found uses files, shell, clock, random, network fails ripgrep.RipgrepUsageError | tools.Refused {
   const discovery = discoveryArgs(args, pattern)
   if (directory ? !listsDocuments(discovery) : !documentText.isSearchableDocument(root)) {
@@ -119,13 +130,7 @@ function searchDocuments(root: string, args: string[], pattern: string, director
   } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
     listed = { lines: [], complete: false, reason: null }
   }
-  let candidates: string[] = []
-  for (const path of listed.lines) {
-    if (documentText.isSearchableDocument(path)) {
-      candidates.push(path)
-    }
-  }
-  candidates.sort()
+  const candidates = discover(listed.lines, root, directory, rules).filter(path => documentText.isSearchableDocument(path)).sorted()
   const search = textArgs(args, pattern)
   let lines: string[] = []
   let skipped = 0
