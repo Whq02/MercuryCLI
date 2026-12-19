@@ -814,7 +814,7 @@ function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | n
     if (origin.via == crew.VIA_REPLY || line.kind == crew.INTERRUPTED || line.kind == "stopped") {
       w.rows.push({ kind: "task", at, delivered, block: noticeRows.taskNoticeBlock(w.described.get(line.from) ?? line.described ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) })
     } else {
-      w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: party.addressedWords(line.text, origin.to), seat: "", blocker: line.kind == "blocker", owner: origin.owner == true, cloud: origin.cloud })
+      w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: origin.owner == true && origin.to.length > 0 ? `@${origin.to[0]} ${line.text}` : party.addressedWords(line.text, origin.to), seat: "", blocker: line.kind == "blocker", owner: origin.owner == true, cloud: origin.cloud })
     }
   }
 }
