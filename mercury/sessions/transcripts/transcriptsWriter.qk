@@ -319,7 +319,7 @@ function recordsOf(mut tail: Tail, text: string, line: string): string[] uses fi
     case "recovered":
       messagesOf(tail, note.turns, now, out)
     case "lost":
-      messagesOf(tail, [{ role: "user", parts: [dialog.text(prompts.lost(note.line))], at: now }], now, out)
+      messagesOf(tail, [{ role: "user", parts: attachmentDrain.noticeParts([systemNotice.reminder(prompts.lost(note.line))], now), at: now }], now, out)
       out.push(encoded(tail, turnEnd(tail, note.turn, 1, -1, -1, note.line, standingAsks(text, tail.sessionId).length == 0), now))
     case "prune":
       let fields: Map<string, json.Value> = new Map()

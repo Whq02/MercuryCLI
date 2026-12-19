@@ -37,8 +37,8 @@ function crewmateSummary(description: string, status: string, said: string): str
   return `Crewmate "${description}" was ${crewFacts.CREW_INTERRUPTED_BY_OPERATOR_WORDS}`
 }
 
-function taskNoticeBlock(description: string, status: string, result: string): TaskNotice {
-  const lines = noticeLines(result)
+function taskNoticeBlock(description: string, status: string, result: string, details: string = ""): TaskNotice {
+  const lines = noticeLines(result != "" ? result : details)
   const kept = (status == "failed" || status == "killed") && result != "" ? [`partial result kept (${utf8.count(result)} chars) \u{2014} send it a message to resume`] : []
   return { plate: `[Crewmate] ${description}`, outcome: status == "killed" ? "stopped" : status, status, lines: kept.concat(lines), count: kept.length + lines.length, last: "", detail: "", folded: false }
 }
@@ -76,7 +76,7 @@ function taskNoticeBlocks(text: string): TaskNotice[] {
     const said = named < 0 ? "" : summary.slice(named + 1).trim()
     const result = tagged(piece, "result") != "" ? tagged(piece, "result") : tagged(piece, "message")
     if (named >= 0 && head != "Background command \"") {
-      found.push(taskNoticeBlock(summary.slice(head.length, named), status, result != "" ? result : details.join("\n")))
+      found.push(taskNoticeBlock(summary.slice(head.length, named), status, result, details.join("\n")))
       continue
     }
     const lines = noticeLines(result != "" ? result : details.join("\n"))
