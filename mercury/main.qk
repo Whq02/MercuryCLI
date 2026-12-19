@@ -400,20 +400,24 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
   return converse(target, selector, args[1], `${args[0]} ${args.slice(2, args.length).join(" ")}`, request)
 }
 
+function armInteractiveWindow() uses files, shell, network, clock, random, screen, secrets, memory {
+  recoveryOrchestrator.runBootRecovery("session")
+  mcpClient.startConnecting()
+  lspActor.request()
+  deferredPrefetches.startDeferredPrefetches()
+  processSweepRun.startCockpitRegistry()
+  startupProfiler.profileCheckpoint("before_chat_opens")
+  startupProfiler.profileReport()
+  bootBeacon.clearBootAttempts()
+}
+
 function converse(target: route.Target, selector: string, record: string, setting: string, request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
   receipts.installChangeReceiptObserver()
   txAutoCapture.installTxAutoCapture()
   factsCapabilities.noteStatedContextWindow(selector)
   const message = request.message
-  if (message == null) {
-    recoveryOrchestrator.runBootRecovery("session")
-    mcpClient.startConnecting()
-    lspActor.request()
-    deferredPrefetches.startDeferredPrefetches()
-    processSweepRun.startCockpitRegistry()
-    startupProfiler.profileCheckpoint("before_chat_opens")
-    startupProfiler.profileReport()
-    bootBeacon.clearBootAttempts()
+  if (message == null && !bornSession.firstBirthPending()) {
+    armInteractiveWindow()
   }
   if (message != null) {
     requestHeaders.setEntrypoint("headless")

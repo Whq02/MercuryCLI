@@ -39,13 +39,10 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   }
   if (chat.begin(mouseCapture.isMouseCaptureEnabled(), flagRegistry.flagEnabled("MERCURY_POINTER_SHAPE"), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())) {
     processState.setIsInteractive(true)
-    concurrentSessions.registerSession("interactive")
-    windowLeaves.armWindowLeaves()
-    sessionScheduleBridge.registerLocalWakeSink()
-    ensureDaemon.ensureAtBoot()
-    useExtensions.useExtensions()
-    useComputerPilot.useComputerPilot()
-    elicitationHandler.attachAnswerer()
+    const landing = bornSession.firstBirthPending()
+    if (!landing) {
+      registerInteractiveWindow()
+    }
     const receipts = useSeatReceipts.useSeatReceipts()
     const status = shown(allowCommands, chatting, opening)
     seatReceipts.unsubscribeSeatReceipts(receipts)
@@ -95,6 +92,16 @@ function lined(allowCommands: bool, mut chatting: chat.Chatting): int uses files
   }
 }
 
+function registerInteractiveWindow() uses files, shell, network, clock, random, screen, secrets, memory {
+  concurrentSessions.registerSession("interactive")
+  windowLeaves.armWindowLeaves()
+  sessionScheduleBridge.registerLocalWakeSink()
+  ensureDaemon.ensureAtBoot()
+  useExtensions.useExtensions()
+  useComputerPilot.useComputerPilot()
+  elicitationHandler.attachAnswerer()
+}
+
 function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   useMercuryTokens.loadTheme()
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
@@ -104,9 +111,20 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   const switchedOff = processState.getIsRemoteMode() ? null : sovereignKillswitch.checkAndDisableSovereignIfNeeded()
-  const made = fresh(chatting)
+  const landing = bornSession.firstBirthPending()
+  const made = fresh(chatting, landing)
   chat.hold(false)
   chat.dressed(made, clock.now())
+  if (landing) {
+    main.armInteractiveWindow()
+    registerInteractiveWindow()
+    const commandsNow = commands.getCommands(filesCwd.getOriginalCwd())
+    const statusNoticesNow = StatusNotices.read(chatting.selector)
+    const faultFactsNow = AssistantTextMessage.readFacts()
+    const turnEndPingNow = useTurnEndPing.pingBytes()
+    chat.setAppState(state => ({ ...state, commands: commandsNow, statusNotices: statusNoticesNow, faultFacts: faultFactsNow, turnEndPing: turnEndPingNow }))
+    chat.repaint(clock.now())
+  }
   useSkillsChange.start(filesCwd.getOriginalCwd(), chat.generation())
   const unresumed = hopIntoSession.resumeDueLanded()
   if (unresumed != "") {
@@ -595,7 +613,7 @@ function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[]
   return parts
 }
 
-function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shell, secrets, clock, random, screen, network {
+function fresh(chatting: chat.Chatting, landing: bool): AppStateStore.AppState uses files, shell, secrets, clock, random, screen, network {
   const selector = chatting.selector
   const record = chatting.kept.record
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
@@ -611,7 +629,9 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.system = files.system()
   state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
   state.shiftEnter = composerConfig.supportsShiftEnter()
-  state.commands = commands.getCommands(filesCwd.getOriginalCwd())
+  if (!landing) {
+    state.commands = commands.getCommands(filesCwd.getOriginalCwd())
+  }
   state.prFooter = globalConfig.getGlobalConfig().prStatusFooterEnabled != false
   state.backgroundKey = interruptKeys.backgroundKeyOn()
   state.advise = adviseWords()
@@ -626,9 +646,15 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.branch = branch()
   state.homeFacts = MercuryHome.homeFacts(selector, shell.env("PWD") ?? "")
   useApiKeyVerification.startReverify(false)
-  state.statusNotices = StatusNotices.read(selector)
-  state.faultFacts = AssistantTextMessage.readFacts()
-  state.turnEndPing = useTurnEndPing.pingBytes()
+  if (!landing) {
+    state.statusNotices = StatusNotices.read(selector)
+  }
+  if (!landing) {
+    state.faultFacts = AssistantTextMessage.readFacts()
+  }
+  if (!landing) {
+    state.turnEndPing = useTurnEndPing.pingBytes()
+  }
   const permissionContext = permissionDoor.toolPermissionContext()
   state.permissionMode = permissionContext.mode
   state.sovereignAvailable = permissionContext.isBypassPermissionsModeAvailable
