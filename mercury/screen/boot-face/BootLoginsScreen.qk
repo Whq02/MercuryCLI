@@ -80,6 +80,9 @@ function showKeyLeg(mut l: Logins, leg: string) uses files, shell {
   if (pageId != null && keyPage.askKeyPage(pageId)) {
     l.flow = loginsFlowLines.keyFlow(leg, null, false, "opened")
   }
+  if (leg == "anthropic-key") {
+    authCodeListener.openBrowser(`https://${AssistantTextMessage.ANTHROPIC_BILLING_PAGE}`)
+  }
 }
 
 function startSignIn(mut l: Logins, id: string) uses files, shell, screen, network, random, clock, secrets {
