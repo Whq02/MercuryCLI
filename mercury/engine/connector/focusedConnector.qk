@@ -104,9 +104,9 @@ function identity(): connectorTypes.SeatIdentityV1 {
   return id == "" ? noSessionConnector.NO_IDENTITY : daemonConnector.identity(id)
 }
 
-function answerAsk(askId: string, answer: connectorTypes.AskAnswerV1, now: int): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+function answerAsk(askId: string, answer: connectorTypes.AskAnswerV1): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const id = focusedSessionId()
-  return id == "" ? noSessionConnector.answerAsk() : daemonConnector.answerAsk(id, askId, answer, now)
+  return id == "" ? noSessionConnector.answerAsk() : daemonConnector.answerAsk(id, askId, answer)
 }
 
 function withdrawSend(clientMessageId: string): connectorTypes.WithdrawReceiptV1 uses files, shell, network, clock {

@@ -131,7 +131,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
       const given = asks.find(ask => ask.id == done.id)?.ask?.input ?? null
       const answer = QuestionPermissionRequest.settle(done.answer, given)
       const feedback = answer.feedback == "" ? null : answer.feedback
-      daemonConnector.answerAsk(id, done.id, answer.outcome == "deny" ? { kind: "deny", feedback } : { kind: "allow", feedback, updatedInput: answer.input, permissionUpdates: answer.rules }, clock.now())
+      daemonConnector.answerAsk(id, done.id, answer.outcome == "deny" ? { kind: "deny", feedback } : { kind: "allow", feedback, updatedInput: answer.input, permissionUpdates: answer.rules })
     }
     moved = projectionMoved(watched, NAP)
   }

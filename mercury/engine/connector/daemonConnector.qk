@@ -48,9 +48,13 @@ type Begun = { clientMessageId: string, provisionalId: string, sentAtMs: int }
 
 type Interrupted = { pressed: bool, hard: bool, sent: bool }
 
+type AnswerSent = { id: string, askId: string, answer: connectorTypes.AskAnswerV1 }
+
 let seats: Map<string, Seat> = new Map()
 let latestHop = -1
 let latestHopSession = ""
+let answerChain: AnswerSent[] = []
+let answerChaining = false
 
 function quoteWords(words: string): string {
   let folded = ""
@@ -1219,21 +1223,52 @@ function interrupt(id: string, now: int): bool uses files, shell, network, clock
   return true
 }
 
-function answerAsk(id: string, askId: string, answer: connectorTypes.AskAnswerV1, now: int): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen, secrets {
+function answerAsk(id: string, askId: string, answer: connectorTypes.AskAnswerV1): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   if (!askPending(id, askId)) {
     return { ok: false, detail: "no pending ask carries that id" }
   }
   askSettled(id, askId)
+  answerChained({ id, askId, answer })
+  return { ok: true }
+}
+
+door function answerChained(next: AnswerSent) uses files, shell, network, clock, random, screen, secrets {
+  answerChain.push(next)
+  if (!answerChaining) {
+    answerChaining = true
+    jobs.kept(spawn answersSent())
+  }
+}
+
+door function answerNext(): AnswerSent | null {
+  if (answerChain.length == 0) {
+    answerChaining = false
+    return null
+  }
+  const next = answerChain[0]
+  answerChain = answerChain.slice(1)
+  return next
+}
+
+function answersSent() uses files, shell, network, clock, random, screen, secrets {
+  let next = answerNext()
+  while (next != null) {
+    answerSent(next.id, next.askId, next.answer)
+    next = answerNext()
+  }
+}
+
+function answerSent(id: string, askId: string, answer: connectorTypes.AskAnswerV1) uses files, shell, network, clock, random, screen, secrets {
   const reply = controlCarrier.carrierRpc(controlCarrier.controlFrame("answerAsk", id, daemonAsks.answerFields(askId, answer)), controlCarrier.RPC_TIMEOUT_MS)
   if (!(reply.ok && controlCarrier.said(reply, "outcome") == "applied")) {
-    return { ok: false, detail: controlCarrier.saidOr(reply, "detail", controlCarrier.errorOr(reply, "the ask was already answered")) }
+    debugLog.logForDebugging(`[engine-connector] answer ${askId} not applied: ${controlCarrier.saidOr(reply, "detail", controlCarrier.errorOr(reply, "the ask was already answered"))}`, "debug")
+    return
   }
   const feedback = daemonAsks.feedbackOf(answer)
   const blocks = daemonAsks.blocksOf(answer)
   if ((answer.kind == "allow" && feedback != "") || blocks.length > 0) {
-    daemonDelivery.deliver(id, feedback, { blocks, mode: "prompt", meta: null, named: null, notes: false }, now)
+    daemonDelivery.deliver(id, feedback, { blocks, mode: "prompt", meta: null, named: null, notes: false }, clock.now())
   }
-  return { ok: true }
 }
 
 function sendWords(id: string, text: string, opts: connectorTypes.SendWordsOptions, now: int): connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets {
