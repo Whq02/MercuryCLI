@@ -117,6 +117,9 @@ function reconcileQueuedSends(mut s: State, facts: seatProjections.SessionFactsV
       if (send.state != "queued") {
         dressSend(s, send.clientMessageId, "queued", folding, now, out)
       }
+    } else if (recovered.includes(send.clientMessageId)) {
+      drop(s, send.clientMessageId)
+      out.painted = true
     } else if (send.state == "queued" || (send.state == "delivered" && facts.atMs >= send.sentAtMs)) {
       dressSend(s, send.clientMessageId, "taken", folding, facts.atMs, out)
     }
