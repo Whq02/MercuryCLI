@@ -32,7 +32,8 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     if (ready) {
       again = `${again} ready ${quote(host, args[1])} ${quote(host, args[2])}`
     }
-    if (checking) { again += watch ? " check --watch" : " check" }
+    if (watch) { return 75 }
+    if (checking) { again += " check" }
     return said(shell.run(again))
   }
   if (checking) { return checked(runtime, host, watch) }
