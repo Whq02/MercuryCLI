@@ -4,7 +4,7 @@ type Mark = { mark: string, number: int, end: int }
 
 type Links = "source" | "hyperlink" | "url"
 
-type Look = { text: style.Style, code: style.Style, block: style.Style, bullets: string[], bar: string, fences: bool, rule: string, soft: bool, links: Links, headingGap: int, hang: bool, strike: bool, grid: style.Style, cells: style.Style }
+type Look = { highlight?: (language: string, code: string) => string, text: style.Style, code: style.Style, block: style.Style, bullets: string[], bar: string, fences: bool, rule: string, soft: bool, links: Links, headingGap: int, hang: bool, strike: bool, grid: style.Style, cells: style.Style }
 
 type Stream = { width: int, look: Look, lead: string, parts: string[], boxes: Box[], leaf: string, lines: string[], fence: fence.Fence | null, aligns: string[], held: int, blank: bool, extra: int, under: int[], said: bool, ids: int, out: string[], fed: int, seen: int, wide: int, kept: string[] }
 
@@ -110,13 +110,20 @@ function line(mut s: Stream, raw: string, partial: bool) {
     if (f != null) {
       const rest = text.slice(pos, text.length)
       if (fence.closes(f, rest)) {
+        fencedCode(s, f, s.lines)
+        s.lines = []
         if (s.look.fences) {
           show(s, fence.foot(f))
         }
         s.leaf = ""
         s.fence = null
       } else if (!partial || !fence.closing(f, rest)) {
-        show(s, style.paint(fence.strip(f, rest), s.look.block))
+        const code = fence.strip(f, rest)
+        if (s.look.highlight == null) {
+          show(s, style.paint(code, s.look.block))
+        } else {
+          s.lines.push(code)
+        }
       }
     }
     return
@@ -240,6 +247,17 @@ function line(mut s: Stream, raw: string, partial: bool) {
   s.lines.push(strip(text, pos))
 }
 
+function fencedCode(mut s: Stream, f: fence.Fence, lines: string[]) {
+  const highlight = s.look.highlight
+  if (highlight != null && lines.length != 0) {
+    const text = lines.join("\n")
+    const painted = highlight(f.info, text)
+    for (const row of painted.split("\n")) {
+      show(s, style.paint(row, s.look.block))
+    }
+  }
+}
+
 function shut(mut s: Stream, depth: int) {
   const leaf = s.leaf
   const lines = s.lines
@@ -251,6 +269,9 @@ function shut(mut s: Stream, depth: int) {
     table(s, lines)
   } else if (leaf == "fence") {
     const f = s.fence
+    if (f != null) {
+      fencedCode(s, f, lines)
+    }
     if (f != null && s.look.fences) {
       show(s, fence.foot(f))
     }
