@@ -145,11 +145,11 @@ function pythonCandidates(cwd: string): string[] uses files, shell {
   return out
 }
 
-function debugpyProbe(interpreter: string, vendor: string): string uses shell {
+function debugpyProbe(interpreter: string, vendor: string, timeoutMs: int): string uses shell {
   const insert = vendor == "" ? "" : `sys.path.insert(0, ${json.stringify(vendor)})\n`
   const script = `import sys\nassert sys.version_info >= (3, 10), "python %d.%d < 3.10" % sys.version_info[:2]\n${insert}import debugpy\nimport debugpy._vendored.force_pydevd\nprint("%d.%d.%d" % sys.version_info[:3], debugpy.__version__)\n`
   try {
-    const out = shell.run([interpreter, "-B", "-c", script], PROBE_TIMEOUT_MS)
+    const out = shell.run([interpreter, "-B", "-c", script], timeoutMs)
     if (out.code == 0) {
       return ""
     }
@@ -208,11 +208,11 @@ function probedPython(cwd: string, memoed: bool): Python uses files, shell {
   let failures: string[] = []
   let result: Python | null = null
   if (bundled != null) {
-    const failure = debugpyProbe(bundled, vendor)
+    const failure = debugpyProbe(bundled, vendor, dapClient.START_TIMEOUT_MS)
     if (failure == "") {
       let target = pin == "" ? bundled : ""
       for (const interpreter of candidates) {
-        if (debugpyProbe(interpreter, vendor) == "") {
+        if (debugpyProbe(interpreter, vendor, PROBE_TIMEOUT_MS) == "") {
           target = interpreter
           break
         }
@@ -229,7 +229,7 @@ function probedPython(cwd: string, memoed: bool): Python uses files, shell {
       break
     }
     if (result == null && vendor != "") {
-      const failed = debugpyProbe(interpreter, vendor)
+      const failed = debugpyProbe(interpreter, vendor, PROBE_TIMEOUT_MS)
       if (failed == "") {
         result = { ok: true, command: interpreter, args: [`${vendor}/debugpy/adapter`], debuggee: interpreter, hint: prompts.dapBundledDebugpy(interpreter), reason: "", remedy: "" }
       } else {
@@ -237,7 +237,7 @@ function probedPython(cwd: string, memoed: bool): Python uses files, shell {
       }
     }
     if (result == null) {
-      const failed = debugpyProbe(interpreter, "")
+      const failed = debugpyProbe(interpreter, "", PROBE_TIMEOUT_MS)
       if (failed == "") {
         result = { ok: true, command: interpreter, args: ["-m", "debugpy.adapter"], debuggee: interpreter, hint: prompts.DAP_PIP_DEBUGPY, reason: "", remedy: "" }
       } else if (vendor == "") {
