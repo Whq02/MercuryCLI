@@ -21,6 +21,9 @@ function seatTurn(name: string, first: crew.SeatTurn): int uses files, shell, sc
       boardSeam.dispatchWakes()
       return status
     }
+    if (agent != null) {
+      boardSeam.running(agent.id, name)
+    }
     input = next
   }
   return status
@@ -150,7 +153,6 @@ function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): in
   const toolsBefore = facts == null ? 0 : facts.tools
   const costBefore = facts == null ? 0.0 : facts.costUSD
   const unpricedBefore = facts == null ? 0 : facts.unpriced
-  boardSeam.running(agent.id, name)
   crew.writeSeatMeta(name, true, "running")
   const ungranted = leaseDoor.takeLaunchLeases(agent.id, agent.worktreePath != "" ? agent.worktreePath : filesCwd.getCwd(name), agent.leases, agent.strictLeases, name, laneSettle.untilSettled(agent))
   if (ungranted != "") {
@@ -364,8 +366,8 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   } else {
     crew.writeSeatMeta(name, false, settledOutcome.status)
   }
-  boardSeam.saved()
   boardSeam.settled(agent.id, name, settledOutcome.status, report)
+  boardSeam.saved()
   leaseDoor.finished(agent.id, status == 130)
   const hushed = crew.hushedFor(name)
   if (status == 130 && crew.queuedFor(name)) {
