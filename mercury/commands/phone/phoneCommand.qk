@@ -548,7 +548,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     return processSlashCommand.painted("phone", args, answered.words, chatting)
   }
   card(args)
-  if (chat.popup(settingsPopup.inputCard(VIEW))) {
+  if (chat.popup({ ...settingsPopup.inputCard(VIEW), bodyOwnsEscape: true })) {
     return "done"
   }
   return processSlashCommand.painted("phone", args, LEFT_OFF, chatting)
