@@ -1,29 +1,9 @@
-const USAGE = "usage: /swarm on|off|status \u{2014} /swarm opens Crew chat"
-
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
-  const op = args.trim().toLowerCase()
-  if (op != "" && op != "on" && op != "off" && op != "status") {
-    chat.note(USAGE)
+function call(args: string): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (args.trim() != "") {
+    chat.note("usage: /swarm")
     return "done"
   }
-  if (op == "" && boardSeam.swarmSessionEnabled() && chat.modal({ kind: "workbench", workbench: PromptsPanel.opened(workbenchCommand.gathered(), "crew") })) {
-    return "done"
-  }
-  if (op == "on" || op == "off") {
-    boardSeam.saveSwarmSwitch(chatting.kept.record, op == "on")
-  }
-  if (op == "on" && boardSeam.swarmMasterEnabled()) {
-    boardSeam.opened()
-  }
-  return processSlashCommand.answered("swarm", args, statusWords(), chatting)
-}
-
-function statusWords(): string uses files, shell {
-  if (!boardSeam.swarmMasterEnabled()) {
-    return "Crew chat messages are off in /config (the Swarm row); turn it on to show them."
-  }
-  if (!boardSeam.swarmSessionEnabled()) {
-    return "Crew chat messages hidden for this session; the board stays on. /swarm on shows them."
-  }
-  return boardStore.chat().on ? "Crew chat messages shown for this session." : "Crew chat messages are on for this session \u{2014} hidden while Swarm chat is off; /swarmchat on shows them."
+  boardSeam.opened()
+  chat.modal({ kind: "workbench", workbench: PromptsPanel.opened(workbenchCommand.gathered(), "crew") })
+  return "done"
 }

@@ -9,7 +9,7 @@ const VIA_LAUNCH = "launch"
 const VIA_REPLY = "reply"
 const VIA_MESSAGE = "message"
 
-type Line = { from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string }
+type Line = { eventId?: string, filtered?: bool, from: string, to: string[], kind: string, text: string, at: int, via: string, described?: string, cloud?: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { pause?: crewmatePause.Pause, state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
@@ -1047,15 +1047,12 @@ function asked(selector: string, name: string, effort: string): dialog.Request u
 }
 
 function boardLines(): Line[] uses files, shell {
-  const shown = boardSeam.swarmSessionEnabled()
   const chat = boardStore.chat()
   let out: Line[] = []
   for (const event of boardStore.events()) {
     const parked = event.post.lifecycle.kind == "parked"
-    if (!parked && event.authorRole != "owner" && !(shown && chat.on && party.partyAdmits(event, chat))) {
-      continue
-    }
-    let line: Line = { from: event.authorName, to: event.addresses, kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "" }
+    const filtered = !parked && event.authorRole != "owner" && !party.partyAdmits(event, chat)
+    let line: Line = { eventId: event.eventId, filtered, from: event.authorName, to: event.addresses, kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "" }
     if (event.authorRole == "cloud") {
       line.cloud = event.target ?? ""
     }
@@ -1108,12 +1105,12 @@ function hearing(text: string): Line[] {
     const stop = next >= 0 && (close < 0 || next < close) ? next : close < 0 ? text.length : close
     if (envelopeEnd > 0 && envelopeEnd < stop) {
       const body = text.slice(envelopeEnd + 1, stop)
-      const kindAt = body.indexOf("] [")
       const colon = body.indexOf("]: ")
       if (body.startsWith("[") && colon > 0) {
         const name = body.slice(1, body.indexOf("]"))
-        let kind = body.slice(body.lastIndexOf("[", colon) + 1, colon)
-        found.push({ from: name.startsWith("captain ") ? name.slice(8) : name, to: [LEAD], kind: kindAt < 0 ? kind : kind, text: body.slice(colon + 3), at: 0, via: "" })
+        const eventId = text.slice(head + "crew-board-event:".length, lineEnd).trim()
+        const kind = body.slice(body.lastIndexOf("[", colon) + 1, colon)
+        found.push({ eventId, from: name.startsWith("captain ") ? name.slice(8) : name, to: [], kind, text: body.slice(colon + 3), at: 0, via: "" })
       }
     }
     head = next < 0 ? -1 : next + 1
@@ -1124,8 +1121,8 @@ function hearing(text: string): Line[] {
 function origin(board: Line[], heard: Line): Line {
   for (let i = board.length - 1; i >= 0; i -= 1) {
     const row = board[i]
-    if (row.from == heard.from && row.text == heard.text) {
-      return { ...heard, at: row.at, to: row.to }
+    if (heard.eventId != null ? row.eventId == heard.eventId : row.from == heard.from && row.text == heard.text) {
+      return { ...heard, at: row.at, to: row.to, filtered: row.filtered, cloud: row.cloud }
     }
   }
   return heard

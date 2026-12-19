@@ -112,7 +112,7 @@ function tipContent(tip: Tip): string uses files, shell, screen {
     case "pr-review":
       return "/review has Mercury review a pull request \u{2014} bare, it picks from the open ones."
     case "swarm-crew-chat":
-      return "/swarm opens Crew chat; /swarm off hides board messages in the chat for this session."
+      return "/swarm opens Crew chat."
     case "swarmchat-channel":
       return "/swarmchat shows board posts in the chat \u{2014} all, one team, or only those that name main."
     case "team-post":
@@ -175,8 +175,6 @@ function isRelevant(id: string): bool uses files, shell, secrets {
       return wirecore.at(wirecore.at(settings.getSettingsForSource("policySettings"), "engine"), "effort") == null
     case "rails-tab":
       return !isTrue(wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "zen"))
-    case "swarmchat-channel":
-      return !isFalse(wirecore.at(wirecore.at(settings.getInitialSettings(), "swarm"), "enabled"))
     case "localsetup-sources":
       return !isLocalModelActive() && localServerCount() == 0
     case "local-discovery-picker":

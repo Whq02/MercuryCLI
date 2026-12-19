@@ -1,8 +1,6 @@
 const SETTINGS: schemaOutput.SettingKey[] = [
   { path: "", shape: "{\"\$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":{}}" },
   { path: "\$schema", shape: "{\"type\":\"string\"}" },
-  { path: "swarm", shape: "{\"description\":\"Shows crew board messages in the chat; user settings only, on by default\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}" },
-  { path: "swarm.enabled", shape: "{\"description\":\"On unless false; the Swarm row in /config writes it\",\"type\":\"boolean\"}" },
   { path: "cloudRunners", shape: "{\"description\":\"Who may start work on a computer you rent or own; user settings only, off by default\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}" },
   { path: "cloudRunners.mode", shape: "{\"description\":\"off refuses mercury cloud ci and mercury cloud agent, ask starts one only after your yes at a terminal, auto starts without asking\",\"type\":\"string\",\"enum\":[\"off\",\"ask\",\"auto\"]}" },
   { path: "cloudRunners.seat", shape: "{\"description\":\"Operator-set ceilings for cloud crewmates started in auto mode; user settings only\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":false,\"x-strict\":true}" },

@@ -696,10 +696,10 @@ function saveSwitch(record: string, name: string, on: bool): bool uses files, sh
   return kept(record, `{"kind":"switch","name":"${name}","on":${on ? "true" : "false"}}`)
 }
 
-type SessionFacts = { brief: string | null, briefAdd: string | null, codeMode: bool | null, advisor: bool | null, swarm: bool | null }
+type SessionFacts = { brief: string | null, briefAdd: string | null, codeMode: bool | null, advisor: bool | null }
 
 function sessionFacts(record: string): SessionFacts uses files {
-  let facts: SessionFacts = { brief: null, briefAdd: null, codeMode: null, advisor: null, swarm: null }
+  let facts: SessionFacts = { brief: null, briefAdd: null, codeMode: null, advisor: null }
   if (record == "") {
     return facts
   }
@@ -738,9 +738,6 @@ function sessionFacts(record: string): SessionFacts uses files {
     } else if (metaKind == "advisor-switch") {
       const value = fields.get("on")
       facts.advisor = value != null && value.kind == "bool" ? value.bool : null
-    } else if (metaKind == "swarm-switch") {
-      const value = fields.get("on")
-      facts.swarm = value != null && value.kind == "bool" ? value.bool : null
     }
   }
   return facts

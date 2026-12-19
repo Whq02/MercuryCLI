@@ -1,4 +1,4 @@
-const STICKY = ["summary", "custom-title", "ai-title", "last-prompt", "tag", "agent-name", "agent-color", "agent-setting", "session-brief", "session-brief-add", "mode", "advisor-switch", "swarm-switch", "code-mode", "model", "worktree-state", "pr-link"]
+const STICKY = ["summary", "custom-title", "ai-title", "last-prompt", "tag", "agent-name", "agent-color", "agent-setting", "session-brief", "session-brief-add", "mode", "advisor-switch", "code-mode", "model", "worktree-state", "pr-link"]
 
 type Range = { at: int, len: int }
 

@@ -309,10 +309,7 @@ function wordingOf(found: Issue, path: string): ValidationError {
     case "too_small":
       return { path, message: `Value must be at least ${found.bound == "" ? "0" : found.bound}`, expected: found.bound == "" ? "0" : found.bound }
     case "too_big": {
-      if (!path.startsWith("swarm.")) {
-        return { path, message: found.message }
-      }
-      return { path, message: `Value must be at most ${found.bound}`, expected: found.bound }
+      return { path, message: found.message }
     }
     case "invalid_union": {
       let values: json.Value[] = []

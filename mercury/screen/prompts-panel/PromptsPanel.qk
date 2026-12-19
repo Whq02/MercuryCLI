@@ -43,7 +43,7 @@ function seated(s: State, section: panelParts.SectionId): State {
 
 function opened(facts: panelParts.Facts, section: panelParts.SectionId): State {
   const fresh: State = { facts, section, panes: { nav: useNavigablePanes.useNavigablePanes(0, 0), selKey: null, top: 0, landedAt: 0 }, editor: null, confirmDelete: "", note: null, pending: null, board: boardImplementation.start() }
-  return section == "crew" && facts.boardOn ? fresh : seated(fresh, section)
+  return section == "crew" ? fresh : seated(fresh, section)
 }
 
 function refreshed(s: State, facts: panelParts.Facts): State {
@@ -192,7 +192,7 @@ function crewPressed(s: State, key: keys.Key, size: Placed): Pressed {
 
 function press(s: State, key: keys.Key, now: int): Pressed {
   const size = placedNow()
-  if (s.section == "crew" && s.facts.boardOn) {
+  if (s.section == "crew") {
     return crewPressed(s, key, size)
   }
   if (s.editor == null && s.section == "saved" && key.name == "text" && key.text == "a" && !key.ctrl && !key.alt) {
@@ -203,7 +203,7 @@ function press(s: State, key: keys.Key, now: int): Pressed {
 
 function clicked(s: State, verb: string, index: int, now: int): Pressed {
   const size = placedNow()
-  if (s.section == "crew" && s.facts.boardOn) {
+  if (s.section == "crew") {
     return kept(s)
   }
   return landed(s, NavigablePanes.clicked(propsOf(s, size.width), s.panes, verb, index, size.width, size.rows, now), null, size.width)
@@ -211,7 +211,7 @@ function clicked(s: State, verb: string, index: int, now: int): Pressed {
 
 function PromptsPanel(s: State, columns: int, termRows: int, compact: bool, g: LiveGlyphs.Glyphs): string[] {
   place(columns, termRows)
-  if (s.section == "crew" && s.facts.boardOn) {
+  if (s.section == "crew") {
     return CrewChatPanel.CrewChatPanel(s.facts.board, s.board, columns, termRows, compact, useMercuryTokens.tokens())
   }
   return NavigablePanes.NavigablePanes(propsOf(s, columns), s.panes, columns, termRows, compact, g)

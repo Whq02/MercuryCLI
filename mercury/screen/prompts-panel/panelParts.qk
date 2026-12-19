@@ -20,7 +20,6 @@ type Facts = {
   zone: localtime.Zone,
   folder: string,
   session: string,
-  boardOn: bool,
   board: boardChat.ChatRow[],
   signature: string
 }
@@ -257,7 +256,7 @@ function sectionsOf(f: Facts): NavigablePanes.SectionDef<Row>[] {
   const problem = f.problem
   return [
     { id: "prompts", label: "PROMPTS", count: null, rows: f.prompts.map(row => { const r: Row = row; return r }), emptyHint: "no prompts sent in this chat yet \u{2014} the roll fills as you send" },
-    { id: "crew", label: f.boardOn ? "Crew chat" : "CREW TRAFFIC", count: crewCount, rows: f.crew, emptyHint: "no crewmate traffic this session" },
+    { id: "crew", label: "Crew chat", count: crewCount, rows: f.crew, emptyHint: "no crewmate traffic this session" },
     { id: "saved", label: "SAVED PROMPTS", count: null, rows: f.saved.map(row => { const r: Row = row; return r }), emptyHint: problem != null ? `the saved-prompts file could not be read (${glyphs.truncateToWidth(problem, 40)}) \u{2014} a writes a fresh list; the damaged copy is kept beside it` : "no saved prompts yet \u{2014} a writes one" }
   ]
 }

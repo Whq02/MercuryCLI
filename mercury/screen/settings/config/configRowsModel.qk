@@ -18,8 +18,6 @@ function configModelRows(kit: configItems.ConfigRowKit): configItems.SettingsIte
   for (const row of kit.facts.providers) {
     items.push(configItems.item(row.id, row.label, `${row.label} provider signed in`, "info", color.paint(row.valueText, row.credentialed ? tokens.success : tokens.textSecondary)))
   }
-  const swarmOn = !configItems.isFalse(kit.config, ["swarm", "enabled"])
-  items.push({ ...configItems.item("swarm", "Swarm", "swarm live crew board", "boolean", configItems.boolValue(swarmOn, tokens)), warning: "Show crew board messages in the chat. /swarm off hides them for one session. A crewmate starting, parking or finishing always shows.", setByYou: configItems.isSet(kit.config, ["swarm", "enabled"]) })
   return items.concat(Advisor.advisorConfigItems(kit))
 }
 
@@ -104,11 +102,6 @@ function changeModel(id: string, direction: int, mut s: Config.ConfigState): boo
       const was = helperModel.settingOf(settings.valueAt(s.config, ["helperModel"]))
       useConfigWrites.writeGlobal(s, "helperModel", helperValue(was.size, !was.compaction))
       useConfigWrites.recordToggle(s, "helperModelCompaction", `set the helper model for compaction to ${was.compaction ? "off" : "on"}`)
-      return true
-    case "swarm":
-      const swarmOn = !configItems.isFalse(s.config, ["swarm", "enabled"])
-      useConfigWrites.writeSource(s, "userSettings", ["swarm", "enabled"], !swarmOn)
-      useConfigWrites.recordToggle(s, "swarm", `Swarm ${swarmOn ? "off" : "on"}`)
       return true
     case "customApiKey":
       const tail = s.facts.apiKeyTail

@@ -105,8 +105,8 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
   let prepared = ""
   let presented: string[] = []
   let chosen = chat.shownPermissionMode()
-  let launched = 0
-  let launchedFor = ""
+  let boardStamp = ""
+  let boardFor = ""
   let seat = NO_SEAT_VIEW
   while (chat.alive() && following(mine)) {
     const id = focusedConnector.focusedSessionId()
@@ -128,6 +128,10 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
     hopIntoSession.resumeRecapTick(id)
     chat.seatSeen(displayedLive(id), daemonConnector.status(id, now))
     const version = daemonConnector.versionOf(id)
+    if (version != shown || boardFor != id || beatAt == now) {
+      boardStamp = boardSeam.follow(daemonConnector.recordPathOf(id), boardStamp, boardFor != id)
+      boardFor = id
+    }
     if (version != shown || chat.stopped()) {
       shown = version
       const facts = daemonConnector.modelFacts(id)
@@ -136,11 +140,6 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
         chosen = seatedMode
       }
       chat.rostered(crewFacts.hostedSeats(daemonConnector.workRoster(id).rows))
-      if (launchedFor != id || launched == 0) {
-        launchedFor = id
-        launched = boardSeam.launchedIn(daemonConnector.recordPathOf(id))
-        chat.swarmLaunched(launched)
-      }
       if (chat.mirrored(daemonConnector.records(id), daemonConnector.shownRows(id), daemonConnector.foldFacts(id), daemonConnector.tailText(id) ?? "", displayedLive(id), daemonConnector.queuedWords(id), daemonConnector.turnFacts(id), now)) {
         daemonConnector.interrupt(id, now)
       }

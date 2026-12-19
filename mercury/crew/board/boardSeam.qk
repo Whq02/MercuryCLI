@@ -1,7 +1,5 @@
 const LEAD = "main"
 
-let sessionSwarm: bool | null = null
-
 function uuid(): string uses random {
   const digits = "0123456789abcdef"
   const bytes = random.bytes(16)
@@ -36,6 +34,29 @@ function launchedIn(record: string): int uses files {
   return boardStore.launchedAtOf(text)
 }
 
+function follow(record: string, previous: string, changedSession: bool): string uses files, shell {
+  const path = boardFileOf(record)
+  const stat = files.stat(path) catch {
+    if (changedSession && boardStore.follow("", true)) {
+      chat.boarded([])
+      chat.swarmLaunched(0)
+    }
+    return ""
+  }
+  const stamp = `${path}:${stat.size}:${stat.modified}`
+  if (stamp != previous || changedSession) {
+    const text = files.read(path) catch {
+      return ""
+    }
+    if (!boardStore.follow(text, changedSession)) {
+      return ""
+    }
+    chat.boarded(crew.boardLines())
+    chat.swarmLaunched(boardStore.launchedAt())
+  }
+  return stamp
+}
+
 function saved() uses files {
   const path = boardFile()
   if (path == "" || boardStore.wave() == "") {
@@ -60,30 +81,6 @@ function kept(): bool uses files {
 function opened() uses random {
   if (boardStore.wave() == "") {
     boardStore.open(processState.getSessionId(), uuid())
-  }
-}
-
-function swarmMasterEnabled(): bool uses files, shell {
-  const enabled = wirecore.at(wirecore.at(settings.getSettingsForSource("userSettings"), "swarm"), "enabled")
-  return enabled == null || enabled.kind != "bool" || enabled.bool
-}
-
-function swarmSessionEnabled(): bool uses files, shell {
-  return swarmMasterEnabled() && swarmSwitchOfSession()
-}
-
-door function swarmSwitchOfSession(): bool {
-  return sessionSwarm != false
-}
-
-door function swarmSwitchLoaded(on: bool | null) {
-  sessionSwarm = on
-}
-
-function saveSwarmSwitch(record: string, on: bool) uses files, shell, clock, random {
-  swarmSwitchLoaded(on)
-  if (record != "") {
-    transcriptsWriter.saveSwitch(record, "swarm-switch", on)
   }
 }
 
@@ -250,9 +247,7 @@ function leadWakeFree(): string[] {
 }
 
 function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt uses random, clock {
-  if (boardStore.wave() == "") {
-    return boardStore.ownerRefused(prompts.BOARD_OWNER_NO_WAVE, [])
-  }
+  opened()
   const now = clock.now()
   const receipt = boardStore.postOwner(input, uuid(), uuid(), now, dates.iso(now))
   if (receipt.ok && !receipt.replay) {

@@ -773,7 +773,7 @@ function groupedCrewCalls(calls: dialog.Part[], results: Map<string, dialog.Part
 function leadPosted(mut w: Walk, board: crew.Line[], input: string) {
   const text = toolViewsRegistry.field(toolViewsRegistry.parsed(input), "text")
   const origin = crew.origin(board, { from: crew.LEAD, to: [], kind: "", text, at: 0, via: "" })
-  if (text != "" && origin.at > 0) {
+  if (text != "" && origin.at > 0 && origin.filtered != true) {
     w.rows.push({ kind: "crew", at: origin.at, name: crew.LEAD, slot: null, words: party.addressedWords(text, origin.to), seat: "", blocker: false })
   }
 }
@@ -806,6 +806,9 @@ function enlisted(mut w: Walk, input: string, at: int | null, launching: bool, a
 function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | null) {
   for (const line of crew.hearing(text)) {
     const origin = crew.origin(board, line)
+    if (origin.filtered == true) {
+      continue
+    }
     const at: int | null = origin.at > 0 ? origin.at : delivered
     if (origin.via == crew.VIA_REPLY || line.kind == crew.INTERRUPTED || line.kind == "stopped") {
       w.rows.push({ kind: "task", at, delivered, block: noticeRows.taskNoticeBlock(w.described.get(line.from) ?? line.described ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) })
