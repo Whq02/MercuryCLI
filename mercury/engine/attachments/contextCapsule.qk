@@ -279,6 +279,16 @@ function quotedList(items: string[]): string {
   return `[${items.map(item => quoted(item)).join(",")}]`
 }
 
+function readOpeningProject(workspace: string) uses files, shell, clock, random, screen {
+  projectSnapshot.getProjectSnapshot(workspace, SNAPSHOT_FRESH_MS)
+}
+
+door function prepareOpeningProject() uses files, shell, clock, random, screen {
+  if (projectIntelContracts.projectIntelEnabled()) {
+    jobs.kept(spawn readOpeningProject(processState.getOriginalCwd()))
+  }
+}
+
 function getContextCapsuleAttachment(input: string | null, history: dialog.Turn[], seat: string): Raw[] uses files, shell, clock, random, screen {
   if (!projectIntelContracts.projectIntelEnabled()) {
     return []
