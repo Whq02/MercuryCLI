@@ -329,7 +329,7 @@ function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: 
   }
   if (top) {
     ilist.heap(p)
-    ilist.number(p, doortable.find(t.doors, "screen.error").word)
+    ilist.number(p, leaves ? 2 : doortable.find(t.doors, "screen.error").word)
   }
   let text = top ? t.nodes[decl].text : pair ? "[" : "{"
   let kinds = ""
@@ -358,8 +358,12 @@ function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: 
   }
   if (top) {
     holds.made(p)
-    ilist.number(p, 0)
-    ilist.call(p, "rt_door.call", 4)
+    if (leaves) {
+      ilist.call(p, "rt_stream.line", 3)
+    } else {
+      ilist.number(p, 0)
+      ilist.call(p, "rt_door.call", 4)
+    }
     ilist.drop(p)
     ilist.number(p, 1)
   }
