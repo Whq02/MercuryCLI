@@ -164,6 +164,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   let sender = connectwire.empty()
   let bound = target
   let slot: driver.Shaping | null = null
+  let workflow: slotRoad.Shape | null = null
   const way = roadList.way(road.kind)
   if (target.wire == "anthropic") {
     headers = anthropicClientFactory.defaultHeaders(road, request.betas ?? "")
@@ -183,10 +184,9 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
       headers.set("authorization", `Bearer ${key}`)
     }
     const shape = target.family == "openai-compat" ? compatCallModel.signInShape(target) : null
-    if (target.wire == "duowire" && shape != null) {
-      return { stream: gitlabDuoAgentWorkflow.turn(shape, target, request, streamWindows(target, request)), sentOn: "sign-in" }
-    }
-    if (shape != null) {
+    if (target.wire == "duowire") {
+      workflow = shape
+    } else if (shape != null) {
       sentOn = spendCredential.familySpendCredential(target.family) ?? sentOn
       slot = (method: string, url: string, body: string): driver.Shaped => slotRoad.shapedFor(shape, method, url, body)
     }
@@ -220,6 +220,9 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   const forced = forcedTool(request, target)
   const planned = { ...request, tools: plan == null ? request.tools : plan.tools, deferral: plan == null ? request.deferral ?? "" : plan.form, foldReloadNames: plan?.foldReloadNames, toolChoice: forced?.name, toolChoiceWire: forced == null ? null : spelt(target.wire, forced) }
   const bases = route.bases()
+  if (workflow != null) {
+    return { stream: gitlabDuoAgentWorkflow.turn(workflow, target, planned, streamWindows(target, planned)), sentOn: "sign-in" }
+  }
   const contract = behaviourContract.resolveBehaviourContract(planned.systemPrompt.filter(segment => segment != ""))
   if (target.family == "openai") {
     const apiKey = road.kind != "chatgpt"
