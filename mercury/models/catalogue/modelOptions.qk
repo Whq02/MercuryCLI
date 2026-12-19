@@ -708,6 +708,9 @@ function getModelOptions(): ModelOption[] {
   for (const row of nousCatalogue.getNousModelOptions(accountSlots.credentialed("nous"))) {
     pushIfAbsent(options, row)
   }
+  for (const row of agyModel.cachedAgyModelOptions()) {
+    pushIfAbsent(options, row)
+  }
   options = applyModelAllowlist(options)
   if (!isProviderDisabled("anthropic") && !accountSlots.credentialed("anthropic")) {
     const reason = anthropicNotSignedInReason()

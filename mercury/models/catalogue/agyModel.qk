@@ -4,6 +4,20 @@ const OFFER_FILE_MODE = 384
 
 type AgyOffer = { version: string, models: agyClient.AgyChoice[] }
 
+let offered: modelOptions.ModelOption[] = []
+
+door function keepAgyModelOptions(rows: modelOptions.ModelOption[]) {
+  offered = rows
+}
+
+door function cachedAgyModelOptions(): modelOptions.ModelOption[] {
+  return offered
+}
+
+function refreshAgyModelOptions() uses files, shell {
+  keepAgyModelOptions(getAgyModelOptions())
+}
+
 function isAgyModel(model: string): bool {
   return model == AGY_MODEL || model.startsWith(`${AGY_MODEL}/`)
 }
