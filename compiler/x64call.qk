@@ -1,4 +1,5 @@
 function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): bool {
+  if (parallel.guarded(a, text)) { return false }
   const count = s.cells.length
   if (text == "rt_share.mark" && n == 1 && count >= 1) {
     const r = x64.own(a, s, x64.take(a, s))

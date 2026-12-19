@@ -1,12 +1,12 @@
 function mark(ptr: int): int {
-  if (ptr != 0 && load(ptr + layout.SHAPE) == 0 && load(ptr + layout.SHARED) == 0) {
+  if (ptr != 0 && load(ptr + layout.SHAPE) == 0 && load(ptr + layout.SHARED) == 0 && !rt_arena.borrowed(heap(), ptr)) {
     store(ptr + layout.SHAPE, heap() + layout.STRING_SHAPE)
   }
   return ptr
 }
 
 function gain(ptr: int): int {
-  if (ptr != 0) {
+  if (ptr != 0 && !rt_arena.borrowed(heap(), ptr)) {
     const held = load(ptr + layout.SHARED)
     if (held >= 0) {
       store(ptr + layout.SHARED, held + 1)
@@ -111,7 +111,7 @@ function kind(ptr: int): int {
 
 function unique(h: int, ptr: int): int {
   if (ptr != 0) {
-    if (load(ptr + layout.SHARED) != 0) {
+    if (load(ptr + layout.SHARED) != 0 || rt_arena.borrowed(h, ptr)) {
       const kind = load(load(ptr + layout.SHAPE))
       const copy = kind >= 0 ? rt_record.copy(h, ptr) : kind == layout.INTS_TAG || kind == layout.REFS_TAG ? rt_list.copy(h, ptr) : rt_map.copy(h, ptr)
       lose(h, ptr)

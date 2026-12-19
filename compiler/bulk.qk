@@ -32,6 +32,7 @@ function dot(t: schema.Tree, mut p: schema.Piece, loop: int[], pair: int[]): boo
 }
 
 function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bool {
+  if (t.nodes[id].tag == tag.FOR_OF && parallel.map(t, b, p, id)) { return true }
   const each = t.nodes[id].tag == tag.FOR_OF
   const kids = t.nodes[id].kids
   if (each && closures.shared(t, id)) { return false }

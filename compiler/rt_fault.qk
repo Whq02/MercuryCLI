@@ -41,6 +41,12 @@ function raise(h: int, what: int, pc: int, sp: int): int {
 }
 
 function thrown(h: int, what: int, at: int): int {
+  const task = load(h + rt_arena.TEAM)
+  if (task > 0) {
+    store(task + rt_arena.FAILURE, what)
+    store(task + rt_arena.PLACE, at)
+    return land(task + rt_arena.ESCAPE, 1)
+  }
   const state = load(h + rt_job.STATE)
   const buf = state == 0 ? 0 : load(state + rt_job.LAND)
   if (buf == 0 || able() == 0 || load(state + rt_job.FAULTS) == 0 || load(state + rt_job.CURRENT) == load(state + rt_job.ROOT)) {
