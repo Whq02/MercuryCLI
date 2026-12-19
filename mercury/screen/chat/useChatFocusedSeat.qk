@@ -1,5 +1,9 @@
 const NAP = 100
 
+type SeatView = { agent: string, file: string, stamp: string }
+
+const NO_SEAT_VIEW: SeatView = { agent: "", file: "", stamp: "" }
+
 function getFocusedSeatLive(): seatLive.SessionLiveV1 {
   const id = focusedConnector.focusedSessionId()
   return id == "" ? seatLive.IDLE_LIVE : daemonConnector.sessionLive(id)
@@ -36,6 +40,33 @@ function projectionMoved(mut watched: watchRoot.WatchedRoot | null, limitMs: int
   return read.changes.some(change => PROJECTION_FOLDERS.some(folder => change.name.split("\\").join("/").startsWith(folder)))
 }
 
+function seatViewed(id: string, viewing: string | null, was: SeatView): SeatView uses files, shell {
+  if (viewing == null) {
+    return NO_SEAT_VIEW
+  }
+  let file = was.agent == viewing ? was.file : ""
+  if (file == "") {
+    const record = daemonConnector.recordPathOf(id)
+    const meta = crew.seatMetas(record).find(seat => seat.agentId == viewing)
+    if (meta == null) {
+      return { agent: viewing, file: "", stamp: "" }
+    }
+    file = crewmateTranscriptReader.crewmateTranscriptFileIn(record, meta.name)
+  }
+  const stat = files.stat(file) catch {
+    if (was.agent != viewing || was.stamp != "absent") {
+      chat.talked(viewing, [])
+    }
+    return { agent: viewing, file, stamp: "absent" }
+  }
+  const stamp = `${stat.size}:${stat.modified}`
+  if (was.agent == viewing && was.stamp == stamp) {
+    return was
+  }
+  chat.talked(viewing, crewmateTranscriptReader.readCrewmateTranscriptFile(file))
+  return { agent: viewing, file, stamp }
+}
+
 function mirroring(): int uses files, shell, network, clock, random, screen, secrets {
   let watched = projectionsWatch()
   let moved = false
@@ -45,6 +76,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
   let chosen = chat.shownPermissionMode()
   let launched = 0
   let launchedFor = ""
+  let seat = NO_SEAT_VIEW
   while (chat.alive()) {
     const id = focusedConnector.focusedSessionId()
     if (id == "") {
@@ -83,6 +115,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
         chat.surface(CostThresholdDialog.opened())
       }
     }
+    seat = seatViewed(id, chat.viewingCrewmate(), seat)
     const asks = daemonConnector.asks(id)
     for (const ask of asks) {
       if (ask.toolName == QuestionPermissionRequest.ASK_USER_QUESTION && !presented.includes(ask.id)) {

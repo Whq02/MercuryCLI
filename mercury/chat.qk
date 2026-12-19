@@ -1241,6 +1241,10 @@ door function addressed(): string {
   return app == null ? "" : (selectors.pickerAddress(app.state) ?? "")
 }
 
+door function viewingCrewmate(): string | null {
+  return app == null ? null : app.state.viewingCrewmateTaskId
+}
+
 door function crewViewed(): bool {
   if (app == null) {
     return false
