@@ -1,6 +1,6 @@
 function hostModelEfforts(wireModel: string, dialect: string, reported: string[] | null): string[] {
   if (reported != null) {
-    return reported.filter(gptPins.isRankedWireEffort)
+    return reported
   }
   if (dialect == "lmstudio" || dialect == "responses" || dialect == "ollama") {
     return []
