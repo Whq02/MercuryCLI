@@ -270,6 +270,12 @@ function missionStatus(history: dialog.Turn[], opening: bool): contextCapsule.Ra
   return [{ type: "mission_status", text: attachmentText.reminder(words), fields: wirecore.parse(fields) }]
 }
 
+function temporaryNotice(each: contextCapsule.Raw): bool {
+  if (each.type == "task_reminder") return wirecore.list(each.fields, "content").length == 0
+  if (each.type == "mission_status") return wirecore.text(each.fields, "state") == "armed" && wirecore.text(each.fields, "verdict") == ""
+  return each.type == "budget_usd" || each.type == "usage_limit_notice"
+}
+
 function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
   const opens = opening(request.history)
   let context: contextCapsule.Raw[] = []
@@ -288,9 +294,19 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
     collected = collected.concat(sessionNotices.getUsageLimitNoticeAttachment(request.model, request.history))
     collected = collected.concat(missionStatus(request.history, input != null))
   }
+  let temporary: contextCapsule.Raw[] = []
+  if (collected.some(temporaryNotice) && factsCapabilities.modelSupportsMidConversationSystem(request.model)) {
+    temporary = collected.filter(temporaryNotice)
+    collected = collected.filter(each => !temporaryNotice(each))
+  }
   let parts: dialog.Part[] = []
   for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history, input)) {
     parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: each.fields })
+  }
+  for (const each of temporary) {
+    let fields = entryCodec.object(each.fields) ?? new Map()
+    fields.set("lifetime", "step")
+    parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: entryCodec.value(fields) })
   }
   return parts.concat(advisorRoads.advisorNoteParts(request))
 }

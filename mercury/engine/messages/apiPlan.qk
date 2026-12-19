@@ -130,12 +130,41 @@ function smooshed(result: dialog.Part, texts: string[]): dialog.Part | null {
   return { ...result, text: run.join("\n\n") }
 }
 
-function joined(content: dialog.Part[], row: Row): dialog.Part[] {
+sealed type TurnReminder = { after: int, text: string }
+
+type ScopedMessages = { turns: dialog.Turn[], reminders: TurnReminder[] }
+
+function scopedReminder(part: dialog.Part): bool {
+  if (part.kind != "text" || part.meta != true || part.text == "" || part.fields == null || wirecore.text(part.fields, "lifetime") != "step") return false
+  return part.attachment == "budget_usd" || part.attachment == "usage_limit_notice" || part.attachment == "mission_status" || part.attachment == "task_reminder"
+}
+
+function scopeMessages(history: dialog.Turn[], enabled: bool): ScopedMessages {
+  let reminders: TurnReminder[] = []
+  if (!enabled) return { turns: history, reminders }
+  let turns = history
+  for (let i = 0; i < history.length; i += 1) {
+    const turn = history[i]
+    if (turn.role != "user" || !turn.parts.some(scopedReminder)) continue
+    let next = i + 1
+    while (next < history.length && history[next].parts.length == 0) next += 1
+    if (next < history.length && history[next].role != "assistant") continue
+    const kept = turn.parts.filter(part => !scopedReminder(part))
+    if (kept.length == 0) continue
+    for (const part of turn.parts) {
+      if (part.kind == "text" && scopedReminder(part)) reminders.push({ after: i, text: part.text })
+    }
+    turns[i] = { ...turn, parts: kept }
+  }
+  return { turns, reminders }
+}
+
+function joined(content: dialog.Part[], row: Row, scoped: bool): dialog.Part[] {
   if (content.length == 0) {
     return row.parts
   }
   const last = content[content.length - 1]
-  if (row.kind == "attachment" && last.kind == "result" && !row.parts.some(part => part.kind == "text" && part.attachment == "queued_command")) {
+  if (row.kind == "attachment" && last.kind == "result" && !row.parts.some(part => part.kind == "text" && (part.attachment == "queued_command" || (scoped && scopedReminder(part))))) {
     let texts: string[] = []
     for (const part of row.parts) {
       if (part.kind == "text") {
@@ -148,7 +177,7 @@ function joined(content: dialog.Part[], row: Row): dialog.Part[] {
     }
   }
   const first = row.parts[0]
-  if ((row.kind == "plain" || row.kind == "result") && last.kind == "text" && first.kind == "text") {
+  if ((row.kind == "plain" || row.kind == "result") && last.kind == "text" && first.kind == "text" && !(scoped && scopedReminder(last))) {
     return resultsFirst([...content.slice(0, content.length - 1), { ...last, text: `${last.text}\n` }, ...row.parts])
   }
   return resultsFirst([...content, ...row.parts])
@@ -261,7 +290,7 @@ function planned(history: dialog.Turn[]): dialog.Turn[] {
   return reorderAttachmentsForAPI(apiFilters.withoutOrphanCaveats(apiFilters.withoutRefusedTurns(apiFilters.markRepliesCutWhileThinking(withoutVirtualParts(withoutBoundPrefixRows(history)).filter(turn => turn.apiError != true)))).map(modelTurn))
 }
 
-function projectForAnthropic(history: dialog.Turn[]): dialog.Turn[] {
+function projectForAnthropic(history: dialog.Turn[], scoped: bool): dialog.Turn[] {
   let out: dialog.Turn[] = []
   for (const turn of history) {
     if (turn.parts.length == 0) {
@@ -273,13 +302,13 @@ function projectForAnthropic(history: dialog.Turn[]): dialog.Turn[] {
     } else if (last >= 0 && out[last].role == "user") {
       let content = out[last].parts
       for (const row of rowsOf(turn.parts)) {
-        content = joined(content, row)
+        content = joined(content, row, scoped)
       }
       out[last] = { ...out[last], parts: content }
     } else {
       let content: dialog.Part[] = []
       for (const row of rowsOf(turn.parts)) {
-        content = joined(content, row)
+        content = joined(content, row, scoped)
       }
       out.push({ ...turn, parts: content })
     }
@@ -291,8 +320,8 @@ function finishApiContent(history: dialog.Turn[]): dialog.Turn[] {
   return apiFilters.sanitizeErrorToolResultContent(apiFilters.ensureNonEmptyAssistantContent(apiFilters.filterWhitespaceOnlyAssistantMessages(apiFilters.filterTrailingThinkingFromLastAssistant(apiFilters.filterOrphanedThinkingOnlyMessages(history.map(dropEmptyTextBlocks))))))
 }
 
-function requestConversationPlan(history: dialog.Turn[]): dialog.Turn[] {
-  return resultPairing.pairConversationMessages(finishApiContent(projectForAnthropic(planned(history))))
+function requestConversationPlan(history: dialog.Turn[], scoped: bool = false): dialog.Turn[] {
+  return resultPairing.pairConversationMessages(finishApiContent(projectForAnthropic(planned(history), scoped)))
 }
 
 function pureKindOf(turn: dialog.Turn): string {

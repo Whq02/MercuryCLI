@@ -112,6 +112,7 @@ type Request = {
   strictTool?: StrictAsk,
   outputFormat?: string,
   effortSteps?: MessageEffortStep[],
+  turnScope?: bool,
   toolChoice?: string,
   pdfSupported?: bool,
   toolChoiceWire?: string,

@@ -54,7 +54,10 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
   let gap = ""
   let sent = 0
   const steps = r.effortSteps ?? []
-  const turns = normalizeAnthropicToolIds(r.history)
+  const scoped = apiPlan.scopeMessages(r.history, r.turnScope == true)
+  const reminders = scoped.reminders
+  let pending = 0
+  const turns = normalizeAnthropicToolIds(scoped.turns)
   for (let at = 0; at < turns.length; at += 1) {
     const turn = turns[at]
     if (turn.parts.length > 0) {
@@ -69,6 +72,12 @@ function body(r: dialog.Request, road: anthropicClient.Road): string fails dialo
       }
       out.push("]}")
       sent += 1
+    }
+    while (pending < reminders.length && reminders[pending].after == at) {
+      out.push(",{\"role\":\"system\",\"clear_at\":\"next_user_message\",\"content\":[{\"type\":\"text\",\"text\":")
+      json.quote(reminders[pending].text, out)
+      out.push("}]}")
+      pending += 1
     }
     for (const step of steps) {
       if (step.after == at) {
