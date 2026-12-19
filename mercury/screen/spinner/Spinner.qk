@@ -11,6 +11,7 @@ const SHIMMER_BAND_RADIUS = 4
 const QUICKSILVER_SWING = [0, 0, 1, 2, 2, 3, 4, 5]
 const MID_STREAM_STILL_WAITING_MS = 10000
 const STILL_WAITING_MAX_INTENSITY = 50
+const VERB_CLICK = "berth"
 
 function glyphAt(frame: int, quicksilver: bool): string {
   const index = quicksilver ? (frame / QUICKSILVER_SWING.length) * 6 + QUICKSILVER_SWING[frame % QUICKSILVER_SWING.length] : frame
@@ -132,7 +133,7 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
     const rate = plan.showOtps ? ThemedText.dimColor(plan.ordered.length > 0 ? " \u{b7} " : "") + color.paint(plan.otpsText, useMercuryTokens.tokens().textSecondary) : ""
     figures = ThemedText.dimColor(`(${shown}`) + rate + ThemedText.dimColor(")")
   }
-  const head = glyph + painted + " "
+  const head = (sessionAccentState.isCritterShown() ? glyph + painted : click.bare(glyph + painted, VERB_CLICK)) + " "
   let rows: string[] = inWorkCapsule ? [] : [""]
   if (plan.secondRow) {
     rows.push(wrap.clip(head, columns, "\u{2026}"), plan.segBVisible ? wrap.clip(figures, columns, "\u{2026}") : "")
