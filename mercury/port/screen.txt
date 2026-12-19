@@ -962,7 +962,7 @@ src/screen/workbench/attentionBridge.ts -> mercury/screen/workbench/attentionBri
 src/screen/workbench/currentWork.ts -> mercury/screen/workbench/currentWork.qk (gatherCurrentWork takes the window's effort word)
 src/screen/theme/Ratchet.tsx -> mercury/screen/messages/Messages.qk (folded: ours lays the transcript out from its newest row up, so a row above the view that shrinks moves nothing; a row below the view while scrolled up is not held at its tallest)
 src/screen/concourse-model/boardControl.ts -> mercury/screen/concourse-model/boardControl.qk
-src/screen/chat/useChatTitle.tsx -> mercury/screen/chat/useChatTitle.qk (the renderer writes the title with its mark; the mark turns only while the terminal has focus, stands still as ✻ when no turn runs or a card or dialog holds the window, and the machine is kept awake from the window's tick while it turns)
+src/screen/chat/useChatTitle.tsx -> mercury/screen/chat/useChatTitle.qk (the renderer writes the title with its mark; the mark turns only while the terminal has focus, stands still as the glyph table's lead mark ◆, where today's stands ✻, when no turn runs or a card or dialog holds the window, and the machine is kept awake from the window's tick while it turns)
 src/screen/chat/useFinishMarks.ts -> mercury/screen/chat/useFinishMarks.qk (the window's tick marks the focused session seen as it changes, and when the window ends)
 src/screen/chat/useSovereignKillswitch.ts -> mercury/screen/chat/Chat.qk (folded: shown runs the check once at start, not in remote mode)
 src/screen/chat/useSessionTitleMint.ts -> mercury/screen/chat/Chat.qk (waits for screen/concourse-model/sessionTitleMint.ts, whose watch the window starts at open)

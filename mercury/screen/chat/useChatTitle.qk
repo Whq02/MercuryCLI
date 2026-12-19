@@ -1,7 +1,5 @@
 type TitleFrame = { frame: int, at: int, animating: bool }
 
-const TITLE_STATIC_MARK = "\u{273b}"
-
 let held: TitleFrame = { frame: 0, at: 0, animating: false }
 let awake = false
 
@@ -26,7 +24,7 @@ door function titleMark(animating: bool, focused: bool, now: int): string {
   } else if (now - held.at >= osc.TITLE_INTERVAL_MS) {
     held = { ...held, frame: (held.frame + 1) % osc.TITLE_FRAMES.length, at: now }
   }
-  return animating ? osc.TITLE_FRAMES[held.frame] : TITLE_STATIC_MARK
+  return animating ? osc.TITLE_FRAMES[held.frame] : glyphs.GLYPH.spark
 }
 
 door function keptAwake() uses files, shell, clock {
