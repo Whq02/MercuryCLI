@@ -41,12 +41,22 @@ function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool)
     while (a.size % FILE != 0) { bytebuf.byte(a, 0) }
     image += bytebuf.align(length, PAGE)
   }
+  const callbacks = a.names.has(callbackAbi.ROOT)
+  if (callbacks) {
+    const head = nt + 280 + 40 * sections.length
+    text(out, head, ".bss")
+    put(out, head + 8, 4, 16)
+    put(out, head + 12, 4, image)
+    put(out, head + 36, 4, 0xc0000080)
+    callbackAbi.bind(a, target, image - PAGE + FILE)
+    image += PAGE
+  }
   const symbols = target.debug ? a.size : 0
   if (target.debug) {
     bytebuf.put32(names, 0, names.length)
     for (const value of names) { bytebuf.byte(a, value) }
   }
-  const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1 + sections.length, 12, 4, symbols, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, raw, 40, 4, target.start, 44, 4, direct ? PAGE : NT, 48, 8, BASE, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, image, 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, 0x800000, 104, 8, 0x800000, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, raw, 260, 4, FILE, 276, 4, 0x60000020]
+  const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1 + sections.length + (callbacks ? 1 : 0), 12, 4, symbols, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, raw, 40, 4, target.start, 44, 4, direct ? PAGE : NT, 48, 8, BASE, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, image, 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, 0x800000, 104, 8, 0x800000, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, raw, 260, 4, FILE, 276, 4, 0x60000020]
   text(out, 0, "MZ")
   put(out, 60, 4, nt)
   text(out, nt, "PE")
@@ -85,7 +95,7 @@ function plan(program: schema.Program, direct: bool, writing: bool, debug: bool)
       runs.push(k)
     }
   }
-  let ends = [direct || debug ? FILE : NT + 280, FILE]
+  let ends = [direct || debug ? FILE : NT + 280 + (callbackAbi.present(program) ? 40 : 0), FILE]
   let out: int[] = []
   const iat = spot(ends, (lazy ? 16 : 8) * slots)
   const lookup = direct ? spot(ends, 8 * slots) : iat

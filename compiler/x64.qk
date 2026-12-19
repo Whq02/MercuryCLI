@@ -24,6 +24,7 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   if (target.slots > 0) { lazy(a, target) }
   x64call.direct(a, "rt_heap.begin")
   out(a, 0x1c78949)
+  if (callbackAbi.present(program)) { callbackAbi.xBind(a, target) }
   move(a, 0x189, RSP, HEAP, layout.FLOOR)
   if (target.system == "macos") {
     out(a, 0x15741)
@@ -185,6 +186,10 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     s.depths.push(-1)
   }
   assembly.enter(a, f.name, f.labels)
+  if (f.name.startsWith(callbackAbi.PREFIX)) {
+    callbackAbi.xEntry(a, target, f)
+    return s
+  }
   if (f.name.startsWith("rt_fault.") && fault(a, f, target)) { return s }
   if (f.name == "rt_native.image" && f.argc == 0 && target.system == "macos") {
     out(a, 0x1058d48)

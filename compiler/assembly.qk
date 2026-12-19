@@ -136,27 +136,33 @@ function link(mut a: schema.Code, target: schema.Target) {
   if (target.system == "windows") {
     a.labels[IMPORTS] = target.iat - shift
   }
+  const context = a.names.get(callbackAbi.ROOT)
+  const deferred = context == null ? -1 : context
   for (const p of a.patches) {
-    const kind = p & 7
-    const at = p >> 32
-    const to = a.labels[p >> 3 & 0x1fffffff]
-    if (to == -1) {
-      if (a.error == "") {
-        a.error = `undefined label ${name(a, p >> 3 & 0x1fffffff)}`
-      }
-    } else if (kind == REL32) {
-      put(a, at, reach(a, at, to - at - 4, 31))
-    } else if (kind == REL8) {
-      bytebuf.set(a, at, reach(a, at, to - at - 1, 7) & 255)
-    } else if (kind == BRANCH26) {
-      put(a, at, fetch(a, at) | (reach(a, at, (to - at) >> 2, 25) & 0x3ffffff))
-    } else if (kind == BRANCH19) {
-      put(a, at, fetch(a, at) | ((reach(a, at, (to - at) >> 2, 18) & 0x7ffff) << 5))
-    } else {
-      const page = reach(a, at, ((shift + to) >> 12) - ((shift + at) >> 12), 20)
-      put(a, at, fetch(a, at) | ((page & 3) << 29) | (((page >> 2) & 0x7ffff) << 5))
-      put(a, at + 4, fetch(a, at + 4) | (((shift + to) & 0xfff) << 10))
+    if ((p >> 3 & 0x1fffffff) != deferred) { resolvePatch(a, p, shift) }
+  }
+}
+
+function resolvePatch(mut a: schema.Code, p: int, shift: int) {
+  const kind = p & 7
+  const at = p >> 32
+  const to = a.labels[p >> 3 & 0x1fffffff]
+  if (to == -1) {
+    if (a.error == "") {
+      a.error = `undefined label ${name(a, p >> 3 & 0x1fffffff)}`
     }
+  } else if (kind == REL32) {
+    put(a, at, reach(a, at, to - at - 4, 31))
+  } else if (kind == REL8) {
+    bytebuf.set(a, at, reach(a, at, to - at - 1, 7) & 255)
+  } else if (kind == BRANCH26) {
+    put(a, at, fetch(a, at) | (reach(a, at, (to - at) >> 2, 25) & 0x3ffffff))
+  } else if (kind == BRANCH19) {
+    put(a, at, fetch(a, at) | ((reach(a, at, (to - at) >> 2, 18) & 0x7ffff) << 5))
+  } else {
+    const page = reach(a, at, ((shift + to) >> 12) - ((shift + at) >> 12), 20)
+    put(a, at, fetch(a, at) | ((page & 3) << 29) | (((page >> 2) & 0x7ffff) << 5))
+    put(a, at + 4, fetch(a, at + 4) | (((shift + to) & 0xfff) << 10))
   }
 }
 

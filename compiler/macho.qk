@@ -12,6 +12,7 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
     span += section.bytes.length
   }
   const data = text + bytebuf.align(span, PAGE)
+  callbackAbi.bind(a, target, data + 16)
   const edit = data + PAGE
   const signature = signing.size(edit + BOUND)
   let out: int[] = []
@@ -40,7 +41,7 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
   name(out, "__data")
   name(out, "__DATA")
   bytebuf.u64(out, BASE + data)
-  bytebuf.u64(out, 16)
+  bytebuf.u64(out, a.names.has(callbackAbi.ROOT) ? 32 : 16)
   words(out, [data, 3, 0, 0, 0, 0, 0, 0])
   segment(out, "__LINKEDIT", 0, BASE + edit, bytebuf.align(BOUND + signature, PAGE), edit, BOUND + signature, 1)
   command(out, 0x80000022, 48, [0, 0, edit, BOUND, 0, 0, 0, 0, 0, 0], "")
