@@ -12,6 +12,28 @@ function vendorKeyRows(): llmHost.LlmHostRow[] uses files, shell, secrets {
   return rows
 }
 
+function setupStopped(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, words: string, willRun: string): bool uses files, shell, clock, screen {
+  ask({ step: vendor + "-setup", title: hostVendors.vendorLabel(vendor), found: words, willRun, rows: [{ value: "back", label: "Back" }] })
+  return false
+}
+
+function setupVendorTool(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): bool uses files, shell, clock, random, network, screen, secrets {
+  if (vendor != "modal" || modalCli.installed()) {
+    return true
+  }
+  const python = modalCli.python() catch (e) {
+    return setupStopped(vendor, ask, e.message, "Nothing was installed.")
+  }
+  const choice = ask({ step: vendor + "-setup", title: hostVendors.vendorLabel(vendor) + " \u{b7} its tool", found: modalCli.wordsOf(python), willRun: "Nothing is installed until you choose Install.", rows: [{ value: "install", label: "Install" }, { value: "cancel", label: "Cancel" }] })
+  if (choice != "install") {
+    return false
+  }
+  modalCli.install(python, emit) catch (e) {
+    return setupStopped(vendor, ask, e.message, "No " + hostVendor.vendorInfo(vendor).keyWord + " was asked for.")
+  }
+  return true
+}
+
 function checkVendorKey(vendor: hostVendors.HostVendorId, key: string): Checked uses files, shell, clock, network, secrets, random {
   const client = catch hostVendors.vendorClient(vendor, key, null)
   if (!client.ok) {
