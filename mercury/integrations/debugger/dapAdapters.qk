@@ -26,10 +26,7 @@ type ProbeMemo = { key: string, verdict: string }
 
 type Python = { ok: bool, command: string, args: string[], debuggee: string, hint: string, reason: string, remedy: string }
 
-let located: Map<string, string> = new Map()
-let searched = ""
-let xcrunLldb = ""
-let xcrunAsked = false
+let xcrunLldb: string | null = null
 let gdbMemo: Gdb | null = null
 let gdbKey = ""
 let pythonMemo: Python | null = null
@@ -40,59 +37,61 @@ function row(command: string, args: string[]): Adapter {
   return { command, args, installHint: "", preflightError: "", connect: "stdio", fileTypes: [], rootMarkers: [], launchDefaults: new Map(), attachDefaults: new Map(), attachShape: "", startRequest: "", envShape: "" }
 }
 
-door function find(name: string): string uses shell {
-  const path = shell.env("PATH") ?? ""
-  if (path != searched) {
-    located = new Map()
-    searched = path
-  }
-  const had = located.get(name)
-  if (had != null) {
-    return had
-  }
-  let found = ""
-  try {
-    const out = shell.run(`command -v ${shellQuote.quote([name])}`, 5000)
-    const first = out.stdout.split("\n")[0].trim()
-    found = out.code == 0 && first.startsWith("/") ? first : ""
-  } catch (e: shell.TimedOut) {
-    found = ""
-  }
-  located.set(name, found)
-  return found
+function find(name: string): string uses files, shell {
+  return which.whichSync(name) ?? ""
 }
 
-door function lldbDap(): string uses files, shell {
-  const onPath = find("lldb-dap")
-  if (onPath != "") {
-    return onPath
-  }
-  if (!xcrunAsked && files.system() == "macos") {
-    xcrunAsked = true
-    try {
-      const out = shell.run("xcrun -f lldb-dap", 5000)
-      const found = out.stdout.trim()
-      if (out.code == 0 && found != "") {
-        files.stat(found)
-        xcrunLldb = found
-      }
-    } catch {
-      xcrunLldb = ""
-    }
-  }
+door function lldbPath(): string | null {
   return xcrunLldb
 }
 
-door function probeGdbDap(): Gdb uses shell {
+door function keepLldb(path: string): string {
+  xcrunLldb = path
+  return path
+}
+
+function lldbDap(): string uses files, shell {
+  const onPath = find("lldb-dap")
+  if (onPath != "" || files.system() != "macos") {
+    return onPath
+  }
+  const memo = lldbPath()
+  if (memo != null) {
+    return memo
+  }
+  try {
+    const out = shell.run(["xcrun", "-f", "lldb-dap"], 5000)
+    const found = out.stdout.trim()
+    if (out.code == 0 && found != "") {
+      files.stat(found)
+      return keepLldb(found)
+    }
+  } catch {
+    return keepLldb("")
+  }
+  return keepLldb("")
+}
+
+door function knownGdb(bin: string): Gdb | null {
+  return gdbKey == bin ? gdbMemo : null
+}
+
+door function keepGdb(bin: string, result: Gdb): Gdb {
+  gdbMemo = result
+  gdbKey = bin
+  return result
+}
+
+function probeGdbDap(): Gdb uses files, shell {
   const bin = find("gdb")
-  const memo = gdbMemo
-  if (memo != null && memo.viable && gdbKey == bin) {
+  const memo = knownGdb(bin)
+  if (memo != null && memo.viable) {
     return memo
   }
   let result: Gdb = { viable: false, version: "", reason: prompts.DAP_NO_GDB }
   if (bin != "") {
     try {
-      const out = shell.run(`${shellQuote.quote([bin])} --version`, 5000)
+      const out = shell.run([bin, "--version"], 5000)
       const first = out.stdout.split("\n")[0]
       let at = 0
       while (at < first.length && !(first[at] >= "0" && first[at] <= "9")) {
@@ -117,9 +116,7 @@ door function probeGdbDap(): Gdb uses shell {
       result = { viable: false, version: "", reason: prompts.DAP_GDB_HANGS }
     }
   }
-  gdbMemo = result
-  gdbKey = bin
-  return result
+  return keepGdb(bin, result)
 }
 
 function pythonCandidates(cwd: string): string[] uses files, shell {
@@ -187,15 +184,25 @@ function python(cwd: string): Python uses files, shell {
   return probedPython(cwd, false)
 }
 
-door function probedPython(cwd: string, memoed: bool): Python uses files, shell {
+door function knownPython(key: string): Python | null {
+  return pythonKey == key ? pythonMemo : null
+}
+
+door function keepPython(key: string, value: Python): Python {
+  pythonMemo = value
+  pythonKey = key
+  return value
+}
+
+function probedPython(cwd: string, memoed: bool): Python uses files, shell {
   const pin = flagRegistry.flagEnv("MERCURY_PYTHON") ?? ""
   const vendorPin = flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? ""
   const candidates = pythonCandidates(cwd)
   const vendor = debugpyVendorRoot() ?? ""
   const bundled = vendor == "" ? null : optionalAdapters.installedOptionalAdapter("python")
   const key = `${pin}\t${vendorPin}\t${vendor}\t${bundled}\t${candidates.join(",")}`
-  const memo = pythonMemo
-  if (memo != null && (memo.ok || memoed) && key == pythonKey) {
+  const memo = knownPython(key)
+  if (memo != null && (memo.ok || memoed)) {
     return memo
   }
   let failures: string[] = []
@@ -243,9 +250,7 @@ door function probedPython(cwd: string, memoed: bool): Python uses files, shell 
     const remedy = vendorPin != "" && vendor == "" ? prompts.dapDebugpyPinBroken(vendorPin) : prompts.DAP_DEBUGPY_REMEDY
     result = { ok: false, command: "python3", args: ["-m", "debugpy.adapter"], debuggee: "python3", hint: remedy, reason, remedy }
   }
-  pythonMemo = result
-  pythonKey = key
-  return result
+  return keepPython(key, result)
 }
 
 function builtin(key: string, cwd: string): Adapter | null uses files, shell {
@@ -654,15 +659,37 @@ function isDapToolCatalogEnabled(cwd: string): bool uses files, shell {
   if (optionalAdapters.carriedPack("python") != null && optionalAdapters.carriedPack("debugpy") != null) {
     return true
   }
-  if (lldbDap() != "" || fileTable().rows.size > 0 || envTable().rows.size > 0) {
+  if (fileTable().rows.size > 0 || envTable().rows.size > 0 || find("lldb-dap") != "") {
     return true
   }
-  for (const key of BUILTIN_KEYS) {
-    if (key != "python" && key != "lldb" && present(key, cwd)) {
-      return true
-    }
+  return availableOrProbing(cwd, shell.env("PATH") ?? "")
+}
+
+let probing: Map<string, bool> = new Map()
+let inventory: Map<string, bool> = new Map()
+
+door function availableOrProbing(cwd: string, path: string): bool uses files, shell {
+  const key = `${cwd}\x00${path}`
+  const ready = inventory.get(key)
+  if (ready != null) {
+    return ready
   }
-  return probedPython(cwd, true).ok
+  if (!probing.has(key)) {
+    probing.set(key, true)
+    jobs.kept(spawn discoverAdapters(cwd, key))
+  }
+  return true
+}
+
+door function discovered(key: string, available: bool) {
+  probing.delete(key)
+  inventory.set(key, available)
+}
+
+function discoverAdapters(cwd: string, key: string): int uses files, shell {
+  const available = reachableDapAdapterKeys(cwd).length > 0 catch { false }
+  discovered(key, available)
+  return 0
 }
 
 function projectFile(program: string, marker: string): string uses files {
@@ -816,24 +843,33 @@ function phpDebugPreflight(): string uses files, shell {
   if (php == "") {
     return prompts.DAP_NO_PHP
   }
-  const probe = catch shell.run(shellQuote.quote([php, "-m"]), { timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
+  const probe = catch shell.run([php, "-m"], { timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
   return probe.ok && probe.value.code == 0 && regex.test(XDEBUG_MODULE, probe.value.stdout) ? "" : prompts.DAP_PHP_NEEDS_XDEBUG
 }
 
-door function bashCompatible(bash: string): bool uses files, shell {
-  const key = `${bash}|${programStamp(bash)}`
+door function knownBash(key: string): bool | null {
   const memo = bashVersionMemo
-  if (memo != null && memo.key == key) {
-    return memo.verdict == "yes"
+  return memo != null && memo.key == key ? memo.verdict == "yes" : null
+}
+
+door function keepBash(key: string, compatible: bool): bool {
+  bashVersionMemo = { key, verdict: compatible ? "yes" : "no" }
+  return compatible
+}
+
+function bashCompatible(bash: string): bool uses files, shell {
+  const key = `${bash}|${programStamp(bash)}`
+  const memo = knownBash(key)
+  if (memo != null) {
+    return memo
   }
-  const probe = catch shell.run(shellQuote.quote([bash, "--version"]), { timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
+  const probe = catch shell.run([bash, "--version"], { timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
   let compatible = false
   if (probe.ok && probe.value.code == 0) {
     const m = regex.find(BASH_VERSION, probe.value.stdout, 0)
     compatible = m != null && (int(regex.group(m, probe.value.stdout, 1) ?? "0") ?? 0) >= 4
   }
-  bashVersionMemo = { key, verdict: compatible ? "yes" : "no" }
-  return compatible
+  return keepBash(key, compatible)
 }
 
 function bashDebugSpec(command: string, args: string[], bash: string, bashdb: string): Adapter uses files, shell {
