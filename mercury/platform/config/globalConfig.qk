@@ -60,8 +60,7 @@ function createDefaultGlobalConfig(): Map<string, json.Value> {
   return out
 }
 
-function getGlobalMercuryFile(): string uses files, shell {
-  const home = settings.home() ?? "."
+function globalConfigFileIn(home: string): string uses files {
   const style = filesPath.style()
   const older = paths.join(style, home, ".config.json")
   try {
@@ -70,6 +69,10 @@ function getGlobalMercuryFile(): string uses files, shell {
   } catch {
     return paths.join(style, home, ".mercury.json")
   }
+}
+
+function getGlobalMercuryFile(): string uses files, shell {
+  return globalConfigFileIn(settings.home() ?? ".")
 }
 
 function getConfigBackupDir(): string uses files, shell {
