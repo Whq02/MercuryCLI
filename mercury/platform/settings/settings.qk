@@ -9,7 +9,22 @@ type Stamp = { path: string, seen: string }
 let mergedCache: Parsed | null = null
 let mergedStamps: Stamp[] = []
 
+function homePin(): string | null uses shell {
+  const pin = shell.env("QUICKSILVER_CONFIG_DIR") ?? ""
+  return pin == "" ? null : pin
+}
+
 function home(): string | null uses files, shell {
+  const first = primaryHome()
+  const pin = homePin()
+  if (first == null || pin == null || pin == first) return first
+  if (!pin.startsWith(first)) return first
+  const suffix = pin.slice(first.length)
+  const id = int(suffix)
+  return id != null && id >= 2 && String(id) == suffix ? pin : first
+}
+
+function primaryHome(): string | null uses files, shell {
   const user = filesPath.homedir()
   if (files.system() == "windows") {
     const local = shell.env("LOCALAPPDATA") ?? ""

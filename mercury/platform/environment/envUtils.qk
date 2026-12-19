@@ -42,9 +42,8 @@ door function clearAuthScope() {
 }
 
 function rawConfigHomePinSpelling(): string | null uses shell {
-  const named = flagRegistry.flagEnv("MERCURY_CONFIG_DIR") ?? ""
-  const raw = named != "" ? named : (flagRegistry.flagEnv("MERCURY_HOME") ?? "")
-  return raw == "" ? null : unicodeNormalize.normalize(raw, "NFC")
+  const pin = settings.homePin()
+  return pin == null ? null : unicodeNormalize.normalize(pin, "NFC")
 }
 
 function getAuthConfigHomeDir(): string uses files, shell {

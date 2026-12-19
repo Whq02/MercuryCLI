@@ -145,6 +145,28 @@ type Listed = { ok: bool, profiles: ProfileRow[], reason: string }
 
 failure ProfileRefused { reason: string }
 
+type Member = { id: int, name: string, home: string, own: bool, offTheList: bool }
+
+function familyHomes(): Member[] uses files, shell {
+  const current = standsAs()
+  let labels: Label[] = []
+  let listed = true
+  try {
+    labels = labelsOf(current.first)
+    listed = current.id == 1 || labels.some(row => row.id == current.id)
+  } catch (e: ProfileRefused) {
+    labels = []
+  }
+  let members: Member[] = []
+  for (const id of [current.id, 1, ...labels.map(row => row.id)]) {
+    if (members.some(member => member.id == id)) continue
+    const own = id == current.id
+    const home = own ? settings.home() ?? "" : homeOf(current.first, id)
+    members.push({ id, name: labelOf(labels, id), home, own, offTheList: own && !listed })
+  }
+  return members
+}
+
 function labelOf(labels: Label[], id: int): string {
   return labels.find(row => row.id == id)?.name ?? `Profile ${id}`
 }
