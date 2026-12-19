@@ -168,6 +168,36 @@ function spill(block: int, value: int) {
   store(block + 136, count + 1)
 }
 
+function rounded(part: int, shift: int): int {
+  if (shift > 53) { return 0 }
+  return (part + (1 << (shift - 1)) - 1 + (part >> shift & 1)) >> shift
+}
+
+function narrowHalf(bits: int): int {
+  const sign = (bits >> 63 & 1) << 15
+  const power = bits >> 52 & 0x7ff
+  const part = bits & 0xfffffffffffff
+  const e = power - 1008
+  if (e >= 31) { return sign | 0x7c00 | (power == 0x7ff && part != 0 ? 0x200 : 0) }
+  if (e <= 0) { return sign | rounded(part | 0x10000000000000, 43 - e) }
+  return sign | ((e << 10) + rounded(part, 42))
+}
+
+function widenHalf(bits: int): int {
+  const sign = (bits >> 15 & 1) << 63
+  const power = bits >> 10 & 31
+  let part = bits & 1023
+  if (power == 31) { return sign | 0x7ff << 52 | part << 42 }
+  if (power != 0) { return sign | (power + 1008) << 52 | part << 42 }
+  if (part == 0) { return sign }
+  let e = 1009
+  while ((part & 1024) == 0) {
+    part = part << 1
+    e -= 1
+  }
+  return sign | e << 52 | (part & 1023) << 42
+}
+
 function narrow(bits: int): int {
   const sign = (bits >> 63 & 1) << 31
   const power = bits >> 52 & 0x7ff
@@ -181,11 +211,9 @@ function narrow(bits: int): int {
   }
   if (e <= 0) {
     const shift = 30 - e
-    return power == 0 || shift > 54 ? sign : sign | ((part | 0x10000000000000) + (1 << (shift - 1))) >> shift
+    return sign | rounded(part | 0x10000000000000, shift)
   }
-  const rest = part & 0x1fffffff
-  const up = rest > 0x10000000 || rest == 0x10000000 && (part >> 29 & 1) == 1 ? 1 : 0
-  return sign | ((e << 23) + (part >> 29) + up)
+  return sign | ((e << 23) + rounded(part, 29))
 }
 
 function widen(bits: int): int {
@@ -242,10 +270,12 @@ function setWord(h: int, address: int, size: int, value: int): int {
 }
 
 function real(h: int, address: int, size: int): int {
+  if (size == 2) { return widenHalf(word(h, address, 2)) }
   return size == 4 ? widen(word(h, address, 4)) : load(address)
 }
 
 function setReal(h: int, address: int, size: int, bits: int): int {
+  if (size == 2) { return setWord(h, address, 2, narrowHalf(bits)) }
   return setWord(h, address, size == 4 ? 4 : 8, size == 4 ? narrow(bits) : bits)
 }
 
