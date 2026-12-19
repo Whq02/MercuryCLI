@@ -2,6 +2,8 @@
   const { Parser, Language } = module.exports
   const { zstdDecompressSync } = require('node:zlib')
   const { once } = require('node:events')
+  const { setFlagsFromString } = require('node:v8')
+  const canHold = ![...process.execArgv, process.env.NODE_OPTIONS || ''].some(arg => /liftoff|wasm[-_](?:tier[-_]up|dynamic[-_]tiering)/.test(arg))
   const languages = new Map()
   let parser
 
@@ -68,9 +70,23 @@
     return [Buffer.from(JSON.stringify(table) + '\n'), Buffer.from(words.buffer, 0, p * 4)]
   }
 
+  function load(bytes) {
+    return Language.load(bytes.readUInt32LE(0) === 0xfd2fb528 ? zstdDecompressSync(bytes) : bytes)
+  }
+
+  function parseText(lang, text, held) {
+    try {
+      if (held) setFlagsFromString('--no-wasm-tier-up --no-wasm-dynamic-tiering')
+      parser.setLanguage(lang)
+      return parser.parse(text)
+    } finally {
+      if (held) setFlagsFromString('--wasm-tier-up --wasm-dynamic-tiering')
+    }
+  }
+
   async function parse(packet) {
     const eol = packet.indexOf(10)
-    const [name, runtime, grammar, types] = JSON.parse(packet.toString('utf8', 0, eol))
+    const [name, runtime, grammar, types, baseline, warmup] = JSON.parse(packet.toString('utf8', 0, eol))
     const start = eol + 1
     if (!parser) {
       await Parser.init({ wasmBinary: packet.subarray(start, start + runtime) })
@@ -79,12 +95,18 @@
     let lang = languages.get(name)
     if (!lang) {
       const bytes = packet.subarray(start + runtime, start + runtime + grammar)
-      lang = await Language.load(bytes.readUInt32LE(0) === 0xfd2fb528 ? zstdDecompressSync(bytes) : bytes)
+      lang = await load(bytes)
       languages.set(name, lang)
     }
-    const text = packet.toString('utf8', start + runtime + grammar)
-    parser.setLanguage(lang)
-    const tree = parser.parse(text)
+    const offset = start + runtime + grammar
+    const held = baseline && canHold
+    if (held && warmup) {
+      const python = await load(packet.subarray(offset, offset + warmup))
+      languages.set('python', python)
+      parseText(python, 'def warm(a):\n    return [a, "s", 1.5]\n\nwarm(\n', false).delete()
+    }
+    const text = packet.toString('utf8', offset + warmup)
+    const tree = parseText(lang, text, held)
     try {
       return encode(tree, text, lang, grammar !== 0, types)
     } finally {

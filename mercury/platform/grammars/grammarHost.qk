@@ -60,8 +60,10 @@ function parse(mut session: grammarFacility.LoadedEngine, lang: grammarRegistry.
   if (grammar == null) {
     fail grammarFacility.Unavailable { note: `grammar '${name}' missing (${lang.wasm} not in vendor/treesitter)` }
   }
-  const header = `[${json.stringify(name)},${runtime.length},${grammar.length},${json.stringify(candidates)}]\n`
-  if (rpcChild.send(session.channel, `${header}${runtime}${grammar}${source}`)) {
+  const baseline = lang.baseline == true && flagRegistry.flagEnabled("MERCURY_GRAMMAR_BASELINE")
+  const warmup = baseline && session.languages.size == 0 ? grammarFacility.grammarBytes("tree-sitter-python.wasm") ?? "" : ""
+  const header = `[${json.stringify(name)},${runtime.length},${grammar.length},${json.stringify(candidates)},${baseline},${warmup.length}]\n`
+  if (rpcChild.send(session.channel, `${header}${runtime}${grammar}${warmup}${source}`)) {
     while (!session.channel.ended) {
       const read = rpcChild.pump(session.channel, 1000)
       if (read.frames.length == 0) continue
