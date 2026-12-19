@@ -165,18 +165,21 @@ function repositoryOf(folder: string): Repository uses files {
   return { key: canonical(start), top: start }
 }
 
-function placeOf(path: string): Place | null uses files, shell {
+function placeOf(path: string, scope: "held" | "all"): Place | null uses files, shell {
   const file = consentFileOf(path)
   if (file == null) {
     return null
   }
-  const repository = repositoryOf(paths.dirname(style(), paths.dirname(style(), path)))
+  const root = paths.dirname(style(), paths.dirname(style(), path))
+  if (scope == "held" && !heldUnderConsent(root)) {
+    return null
+  }
+  const repository = repositoryOf(root)
   const rel = paths.relative(style(), repository.top, resolve(path)) ?? resolve(path)
   return { path, file, repository, at: fold(rel.split("\\").join("/")) }
 }
 
-function heldUnderConsent(place: Place): bool uses files, shell {
-  const root = paths.dirname(style(), paths.dirname(style(), place.path))
+function heldUnderConsent(root: string): bool uses files, shell {
   if (trust.isPathTrusted(root)) {
     return true
   }
@@ -468,7 +471,7 @@ function sealedRecord(repository: Repository, listed: string[]): RepositoryConse
       continue
     }
     seen.push(path)
-    const place = placeOf(path)
+    const place = placeOf(path, "all")
     if (place == null || place.repository.key != repository.key || record.paths.has(place.at)) {
       continue
     }
@@ -496,8 +499,8 @@ function recordOf(place: Place): RepositoryConsent uses files, shell {
 }
 
 function consentedText(path: string, text: string | null): string | null uses files, shell {
-  const place = placeOf(path)
-  if (place == null || !heldUnderConsent(place)) {
+  const place = placeOf(path, "held")
+  if (place == null) {
     return text
   }
   return appliedAt(place, text)
@@ -583,8 +586,8 @@ function replayed(before: json.Value, after: json.Value, onto: json.Value): json
 }
 
 function recordOperatorWrite(path: string, before: string | null, after: string) uses files, shell, clock, random, screen {
-  const place = placeOf(path)
-  if (place == null || !heldUnderConsent(place)) {
+  const place = placeOf(path, "held")
+  if (place == null) {
     return
   }
   if (operatorCaller.callerInsideMercury() != null) {
@@ -619,8 +622,8 @@ function readPlaces(cwd: string): string[] uses files {
 function pendingProjectChanges(cwd: string): ConsentChange[] uses files, shell {
   let changes: ConsentChange[] = []
   for (const path of readPlaces(cwd)) {
-    const place = placeOf(path)
-    if (place == null || !heldUnderConsent(place)) {
+    const place = placeOf(path, "held")
+    if (place == null) {
       continue
     }
     const text = readText(path)
@@ -636,7 +639,7 @@ function pendingProjectChanges(cwd: string): ConsentChange[] uses files, shell {
 function lastProjectApproval(cwd: string): int | null uses files, shell {
   let latest: int | null = null
   for (const path of readPlaces(cwd)) {
-    const place = placeOf(path)
+    const place = placeOf(path, "all")
     if (place == null) {
       continue
     }
@@ -652,7 +655,7 @@ function lastProjectApproval(cwd: string): int | null uses files, shell {
 function approveProjectChanges(changes: ConsentChange[]): ConsentChange[] uses files, shell, clock, random, screen {
   let approved: ConsentChange[] = []
   for (const change of changes) {
-    const place = placeOf(change.path)
+    const place = placeOf(change.path, "all")
     if (place == null) {
       continue
     }
