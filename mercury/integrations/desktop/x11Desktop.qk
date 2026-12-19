@@ -6,7 +6,7 @@ type X11Display = { id: string, x: float, y: float, width: float, height: float,
 
 type X11Image = { width: int, height: int, rgba: string }
 
-type X11Window = { identity: string, title: string | null, pid: int | null, bounds: desktopDriver.DesktopBounds | null }
+type X11Window = { windowId: string, identity: string, title: string | null, pid: int | null, bounds: desktopDriver.DesktopBounds | null }
 
 type Keymap = { min: int, per: int, syms: int[] }
 
@@ -445,6 +445,18 @@ function frontmost(): X11Window uses files, shell, network fails X11Fault {
     returned(x)
     fail X11Fault { note: "no frontmost application" }
   }
+  return windowInfo(x, window)
+}
+
+function ownWindow(id: int): X11Window uses files, shell, network fails X11Fault {
+  if (id <= 0 || id > 4294967295) {
+    fail X11Fault { note: nativeHost.NO_TERMINAL_IDENTITY }
+  }
+  let x = connect()
+  return windowInfo(x, id)
+}
+
+function windowInfo(mut x: X11, window: int): X11Window uses network fails X11Fault {
   const classBytes = property(x, window, ATOM_WM_CLASS, ATOM_STRING, 4096)
   let parts: string[] = []
   let start = 0
@@ -469,7 +481,7 @@ function frontmost(): X11Window uses files, shell, network fails X11Fault {
   const pidBytes = property(x, window, atom(x, "_NET_WM_PID"), ATOM_CARDINAL, 1)
   const bounds = windowBounds(x, window)
   returned(x)
-  return { identity, title: titleBytes.length == 0 ? null : textOf(titleBytes), pid: pidBytes.length >= 4 ? u32(pidBytes, 0) : null, bounds }
+  return { windowId: `${window}`, identity, title: titleBytes.length == 0 ? null : textOf(titleBytes), pid: pidBytes.length >= 4 ? u32(pidBytes, 0) : null, bounds }
 }
 
 function cursor(): desktopDriver.DesktopPoint uses files, shell, network fails X11Fault {

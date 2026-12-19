@@ -523,10 +523,21 @@ function nativeOwnTerminalApplication(front: desktopDriver.DesktopApplication | 
     if (record == null || record.focusedAt == null || pid == null || pid <= 1 || !ownerWatch.isProcessAlive(pid) || attached == null || attached.identity == "" || attached.name == "") {
       return { state: "ok", value: null }
     }
-    terminal = { identity: attached.identity, name: attached.name, pid: null, title: null, bounds: null, windowId: null, tty: attached.tty ?? null }
+    terminal = { identity: attached.identity, name: attached.name, pid: null, title: null, bounds: null, windowId: attached.windowId ?? null, tty: attached.tty ?? null }
     owner = record
     ownerApp = attached
     ownerPid = pid
+  } else if (files.system() == "linux") {
+    const window = parseInt(shell.env("WINDOWID") ?? "")
+    if (window != null && window > 0) {
+      let ask = hostAsk("ownTerminal")
+      ask.front = window
+      const answer = hostCall(ask, ownerTimeout())
+      const found = answer.kind == "answered" ? terminalWindow(answer.text) : null
+      if (found != null && found.windowId == `${window}`) {
+        terminal = application(found)
+      }
+    }
   } else {
     try {
       const raw = nativeHost.backendOwnTerminal("", "", null)
@@ -546,6 +557,9 @@ function nativeOwnTerminalApplication(front: desktopDriver.DesktopApplication | 
   }
   if (terminal == null) {
     return { state: "ok", value: null }
+  }
+  if (files.system() == "linux") {
+    return { state: "ok", value: terminal }
   }
   terminal.windowId = null
   const tty = terminal.tty ?? ""
