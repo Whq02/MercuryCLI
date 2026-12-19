@@ -32,6 +32,16 @@ const STATUS_OF_CONNECT: Map<string, int> = {
   unauthenticated: 401
 }
 
+function httpFailure(fault: dialog.Fault, body: string): dialog.Fault {
+  const status = fault.status ?? 0
+  const error = wirecore.at(wirecore.parse(body), "error")
+  const nested = wirecore.at(error, "message")
+  const raw = body.trim()
+  const detail = nested != null && nested.kind == "string" ? nested.string : raw.length <= 300 ? raw : raw.slice(0, utf8.start(raw, 300))
+  const said = `Cursor answered HTTP ${status}${detail == "" ? "" : `: ${detail}`}`
+  return { ...fault, code: `http-${status}`, said, retryable: status == 408 || status == 429 || status >= 500 }
+}
+
 function statusOfCode(code: int): int | null {
   for (const row of STATUS_OF_CODE) {
     if (row.slice(1).includes(code)) {

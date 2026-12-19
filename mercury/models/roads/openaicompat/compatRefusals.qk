@@ -37,7 +37,7 @@ function engineName(dialect: string): string | null {
       return "Ollama"
     case "lmstudio":
       return "LM Studio"
-    case "chat-completions":
+    case "chat-completions", "generatecontent", "cursor", "kiro", "duowire":
       return "OpenAI-compatible server"
     case "responses":
       return "Responses server"
