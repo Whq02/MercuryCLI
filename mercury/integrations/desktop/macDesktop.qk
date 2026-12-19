@@ -575,6 +575,11 @@ door function focusedWindowFacts(pid: int, budgetMs: int): MacWindow uses shell 
   return { ...shown, title }
 }
 
+door function activeApplication(workspace: int): int uses shell fails system.Missing {
+  system.call(cf("CFRunLoopRunInMode"), "pdp>i", [desktopObserver.runMode(), 0], [0.0])
+  return send(workspace, "frontmostApplication")
+}
+
 door function frontmostApplication(budgetMs: int): nativeHost.HostApp uses shell fails system.Missing | MacFault {
   const pool = poolPush()
   const workspaceClass = classNamed("NSWorkspace")
@@ -587,7 +592,7 @@ door function frontmostApplication(budgetMs: int): nativeHost.HostApp uses shell
     poolPop(pool)
     fail MacFault { note: "the shared workspace is not available" }
   }
-  const app = send(workspace, "frontmostApplication")
+  const app = activeApplication(workspace)
   if (app == 0) {
     poolPop(pool)
     fail MacFault { note: "no frontmost application" }
@@ -1574,7 +1579,7 @@ door function frontmostPid(): int | null uses shell fails system.Missing {
     poolPop(pool)
     return null
   }
-  const app = send(workspace, "frontmostApplication")
+  const app = activeApplication(workspace)
   const pid = app == 0 ? null : system.call(objc("objc_msgSend"), "pp>i", [app, selector("processIdentifier")])
   poolPop(pool)
   return pid
