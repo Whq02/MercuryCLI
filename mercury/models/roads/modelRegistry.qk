@@ -4,9 +4,35 @@ type ProviderAccount = { kind: "none" | "oauth" | "subscription" | "api-key" | "
 
 type ProviderRow = { id: string, available: bool, reason?: string, account: ProviderAccount, identity?: string }
 
+const ABSENT_ACCOUNT_LABELS: Map<string, string> = {
+  openai: "no OpenAI account source connected",
+  zai: "no Z.AI API key detected",
+  openrouter: "no OpenRouter credential detected",
+  gemini: "no Gemini credential detected",
+  moonshot: "no Kimi sign-in or Moonshot API key detected",
+  deepseek: "no DeepSeek API key detected",
+  xai: "no Grok sign-in or xAI API key detected",
+  meta: "no Meta Model API key detected",
+  huggingface: "no Hugging Face credential detected",
+  mistral: "no Mistral API key detected",
+  nous: "no Nous Portal API key detected",
+  zen: "no OpenCode Zen API key detected",
+  minimax: "no MiniMax API key detected",
+  together: "no Together AI API key detected",
+  cohere: "no Cohere API key detected",
+  groq: "no Groq API key detected",
+  melious: "no Melious AI API key detected",
+  orcarouter: "no OrcaRouter API key detected",
+  cerebras: "no Cerebras API key detected",
+  fireworks: "no Fireworks API key detected",
+  qwen: "no QwenCloud or Model Studio API key detected",
+  devin: "no Devin sign-in or API key detected",
+  bedrock: "no Amazon Bedrock API key detected",
+}
+
 function accountOf(family: string, slot: accountSlots.AccountSlot | null): ProviderAccount uses secrets {
   if (slot == null) {
-    return { kind: "none", label: route.lane(family)?.credentialHint ?? `no ${routeLaw.providerDisplayName(family)} account detected` }
+    return { kind: "none", label: ABSENT_ACCOUNT_LABELS.get(family) ?? `no ${routeLaw.providerDisplayName(family)} account detected` }
   }
   if (family == "anthropic") {
     const plan = accountSlots.claudePlan()
