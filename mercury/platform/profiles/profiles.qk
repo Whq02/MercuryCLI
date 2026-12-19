@@ -133,8 +133,6 @@ function currentProfileId(): int uses files, shell {
   return standsAs().id
 }
 
-const PROFILES_NOT_YET = "waits for a profile's home pinned by its own command, and that command written beside quicksilver on the PATH"
-
 type Label = { id: int, name: string | null }
 
 type ProfileRow = { id: int, name: string, home: string, command: string | null, offPath: string | null, current: bool, unlisted: bool }
@@ -241,8 +239,64 @@ function save(first: string, labels: Label[]) uses files, shell, clock, random f
   }
 }
 
-function rowOf(known: Family, id: int): ProfileRow {
-  return { id, name: labelOf(known.labels, id), home: homeOf(known.first, id), command: null, offPath: null, current: id == known.currentId, unlisted: id == known.currentId && !known.listed }
+const NOT_INSTALLED = "Profiles need Mercury started through its installed `quicksilver` command, and this session was not: start it that way, then try again."
+
+type CommandFile = { path: string, pin: string, marker: string, text: string }
+
+function wordOf(id: int): string {
+  return id == 1 ? "quicksilver" : `quicksilver${id}`
+}
+
+function installed(): installLayout.LayoutRoots | null uses files, shell {
+  const roots = installLayout.resolveLayoutRoots()
+  return installProvenance.resolveInstallProvenance().kind == "managed" && installLayout.shimStatus(roots) == "managed" ? roots : null
+}
+
+function rowOf(known: Family, id: int, roots: installLayout.LayoutRoots | null): ProfileRow uses files, shell {
+  const home = homeOf(known.first, id)
+  const word = wordOf(id)
+  let command: string | null = null
+  let offPath: string | null = null
+  if (roots != null) {
+    const path = join(roots.binDir, word)
+    const file = roots.isWindows ? `${path}.cmd` : path
+    if (folders.exists(file)) {
+      command = word
+      const found = which.whichSync(word)
+      if (id != 1 && (found == null || !installPath.sameFile(file, found, roots.isWindows))) offPath = path
+    }
+  }
+  return { id, name: labelOf(known.labels, id), home, command, offPath, current: id == known.currentId, unlisted: id == known.currentId && !known.listed }
+}
+
+function commandFiles(roots: installLayout.LayoutRoots, id: int, home: string): CommandFile[] {
+  const path = join(roots.binDir, wordOf(id))
+  const marker = `quicksilver-managed-profile ${id}`
+  const pin = `QUICKSILVER_CONFIG_DIR=${shellRecord.quoted(home)}`
+  const sh = `#!/bin/sh\n# ${marker}\n${pin} exec ${shellRecord.quoted(roots.shimPath)} "$@"\n`
+  if (!roots.isWindows) return [{ path, pin, marker: `# ${marker}`, text: sh }]
+  const batch = home.split("%").join("%%")
+  const set = `set "QUICKSILVER_CONFIG_DIR=${batch}"`
+  const point = `$env:QUICKSILVER_CONFIG_DIR = '${home.split("'").join("''")}'`
+  return [
+    { path: `${path}.cmd`, pin: set, marker: `rem ${marker}`, text: `@echo off\r\nrem ${marker}\r\nsetlocal DisableDelayedExpansion\r\n${set}\r\n"%~dp0quicksilver.cmd" %*\r\n` },
+    { path, pin, marker: `# ${marker}`, text: `#!/bin/sh\n# ${marker}\n${pin} exec "$(dirname "$0")/quicksilver.cmd" "$@"\n` },
+    { path: `${path}.ps1`, pin: point, marker: `# ${marker}`, text: `\u{feff}# ${marker}\r\n$prior = $env:QUICKSILVER_CONFIG_DIR\r\ntry {\r\n  ${point}\r\n  & (Join-Path $PSScriptRoot 'quicksilver.cmd') @args\r\n  exit $LASTEXITCODE\r\n} finally { $env:QUICKSILVER_CONFIG_DIR = $prior }\r\n` }
+  ]
+}
+
+function carries(command: CommandFile): bool uses files {
+  const text = files.read(command.path) catch {
+    return false
+  }
+  const body = text.startsWith("\u{feff}") ? text.slice("\u{feff}".length) : text
+  return body.includes(command.pin) && body.split("\n").some(line => line.trim() == command.marker)
+}
+
+function publish(path: string, text: string, mode: int) uses files, shell, clock, random fails ProfileRefused {
+  fileStore.publishAtomicSync(path, text, { mode }) catch (e: durablePublish.DurablePublishError) {
+    fail ProfileRefused { reason: e.message }
+  }
 }
 
 type FamilyRead = { family: Family | null, reason: string }
@@ -269,7 +323,8 @@ function listProfiles(): Listed uses files, shell, clock, random {
       ids.push(id)
     }
   }
-  return { ok: true, profiles: ids.sorted((a, b) => a - b).map(id => rowOf(known, id)), reason: "" }
+  const roots = installed()
+  return { ok: true, profiles: ids.sorted((a, b) => a - b).map(id => rowOf(known, id, roots)), reason: "" }
 }
 
 function renameProfile(id: int, name: string): string uses files, shell, clock, random {
@@ -295,10 +350,95 @@ function renameProfile(id: int, name: string): string uses files, shell, clock, 
   return ""
 }
 
-function createProfile(): string {
-  return `A new profile is not built yet \u{2014} ${PROFILES_NOT_YET}.`
+type Created = { profile: ProfileRow | null, reason: string }
+
+function inheritSavedMode(first: string, home: string) uses files, shell, clock, random fails ProfileRefused {
+  const choices = startupMenu.readBootEnvChoicesStrict(join(first, "boot-env.json"))
+  const saved = choices.env.get("MERCURY_SKIP_PERMISSIONS") ?? null
+  if (saved != null) startupMenu.writeBootEnvChoice("MERCURY_SKIP_PERMISSIONS", saved, join(home, "boot-env.json"))
+  const mode = wirecore.at(wirecore.at(storedJson(join(first, "settings.json")), "guardrails"), "mode")
+  if (mode != null && mode.kind == "string") {
+    const record: json.Value = { kind: "map", map: { guardrails: { kind: "map", map: { mode } } } }
+    publish(join(home, "settings.json"), `${json.stringify(record, null, 2)}\n`, 0o600)
+  }
 }
 
-function removeProfile(): string {
-  return `Removing a profile is not built yet \u{2014} ${PROFILES_NOT_YET}.`
+function createProfile(): Created uses files, shell, clock, random {
+  const read = familyOrReason()
+  const known = read.family
+  if (known == null) return { profile: null, reason: read.reason }
+  const roots = installed()
+  if (roots == null) return { profile: null, reason: NOT_INSTALLED }
+  let id = known.listed ? 2 : known.currentId
+  const ids = known.labels.map(row => row.id)
+  while (ids.includes(id)) id += 1
+  const home = homeOf(known.first, id)
+  const commands = commandFiles(roots, id, home)
+  for (const command of commands) {
+    if (folders.exists(command.path) && !carries(command)) return { profile: null, reason: `The file ${command.path} is already there and is not this profile's command: move it away, then create the profile again.` }
+  }
+  const fresh = !folders.exists(home)
+  let made: string[] = []
+  try {
+    if (fresh) {
+      folders.make(home) catch {
+        fail ProfileRefused { reason: `could not create ${home}` }
+      }
+      files.chmod(home, 0o700) catch {
+        fail ProfileRefused { reason: `could not protect ${home}` }
+      }
+      inheritSavedMode(known.first, home)
+    }
+    mark(home, { first: known.first, id })
+    for (const command of commands) {
+      const newFile = !folders.exists(command.path)
+      publish(command.path, command.text, 0o755)
+      if (newFile) made.push(command.path)
+    }
+    const labels: Label[] = [...known.labels, { id, name: null }]
+    save(known.first, labels)
+    return { profile: rowOf({ first: known.first, currentId: known.currentId, labels, listed: true }, id, roots), reason: "" }
+  } catch (e: ProfileRefused) {
+    for (const path of made) {
+      files.remove(path) catch {}
+    }
+    if (fresh) {
+      for (const name of [HOME_MARKER, "boot-env.json", "settings.json"]) {
+        files.remove(join(home, name)) catch {}
+      }
+      files.remove(home) catch {}
+    }
+    return { profile: null, reason: `The profile was not created (${e.reason}): mend that, then create it again.` }
+  }
+}
+
+function removeProfile(profile: ProfileRow): string uses files, shell, clock, random {
+  const read = familyOrReason()
+  const known = read.family
+  if (known == null) return read.reason
+  const id = profile.id
+  if (id == 1) return "Profile 1 is the home Mercury starts in by default and is never removed: remove a profile you added."
+  if (id == known.currentId) return `This session runs in profile ${id}: start Mercury with \`quicksilver\` and remove it there.`
+  if (!known.labels.some(row => row.id == id)) return `There is no profile ${id}: pick one from the list.`
+  const roots = installed()
+  if (roots == null) return NOT_INSTALLED
+  const home = homeOf(known.first, id)
+  let kept: string[] = []
+  try {
+    for (const command of commandFiles(roots, id, home)) {
+      if (!folders.exists(command.path)) continue
+      if (!carries(command)) {
+        kept.push(command.path)
+        continue
+      }
+      files.remove(command.path) catch {
+        fail ProfileRefused { reason: `could not remove ${command.path}` }
+      }
+    }
+    save(known.first, known.labels.filter(row => row.id != id))
+  } catch (e: ProfileRefused) {
+    return `The profile was not removed (${e.reason}): mend that, then remove it again.`
+  }
+  const left = kept.length > 0 ? `;\nleft in place, not its command: ${kept.join(", ")}` : ""
+  return `${profile.name} removed: its folder stays at ${home}${left}`
 }
