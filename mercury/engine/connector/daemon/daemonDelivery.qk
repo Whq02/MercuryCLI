@@ -102,6 +102,7 @@ function deliver(id: string, input: operatorInput.Input, opts: Options, now: int
   if (!ensured.ok) {
     return settle(id, begun, draftKey, "failed", `${ensured.reason} \u{2014} \u{21b5} again retries`, opts.notes, clock.now())
   }
+  daemonConnector.postSeatNotice("focus", id)
   if (answering != null) {
     const content: json.Value[] = images.length > 0 ? (expanded != "" ? [textBlock(expanded)].concat(images) : images) : []
     const receipt = boardControl.executeBoardControl({ verb: "obligation.answer", obligationId: answering, sessionId: id, clientMessageId: begun.clientMessageId, answer: expanded, content, by: "operator" })
@@ -110,7 +111,6 @@ function deliver(id: string, input: operatorInput.Input, opts: Options, now: int
     }
     return settle(id, begun, draftKey, receipt.outcome == "failed" ? "held" : "refused", receipt.detail, opts.notes, clock.now())
   }
-  daemonConnector.seatVerb("focus", id)
   let request: Map<string, json.Value> = new Map()
   request.set("op", sessionVerbs.daemonOp("sendWords"))
   request.set("clientMessageId", begun.clientMessageId)

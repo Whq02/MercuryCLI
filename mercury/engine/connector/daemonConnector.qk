@@ -281,7 +281,7 @@ function focusTerminal(): json.Value uses files, shell, clock, random, screen {
   return json.parse(json.stringify(stamp)) catch { return null }
 }
 
-function seatVerb(action: string, sessionId: string) uses files, shell, network, clock, random, screen {
+function seatVerb(action: "focus" | "blur", sessionId: string) uses files, shell, network, clock, random, screen from daemonConnector {
   let frame: Map<string, json.Value> = new Map()
   frame.set("op", sessionVerbs.daemonOp("sessionControl"))
   frame.set("action", action)
@@ -308,7 +308,9 @@ function attach(sessionId: string, now: int) uses files, shell, network, clock, 
   beat(sessionId, now)
 }
 
-type SeatNotice = { action: string, sessionId: string }
+type SeatAction = "attach" | "focus" | "blur"
+
+type SeatNotice = { action: SeatAction, sessionId: string }
 
 let seatNotices: SeatNotice[] = []
 let sendingSeatNotices = false
@@ -329,15 +331,18 @@ function sendSeatNotices(): int uses files, shell, network, clock, random, scree
     if (notice == null) {
       return 0
     }
-    if (notice.action == "focus") {
+    if (notice.action == "attach") {
       requestSeatFacts(notice.sessionId)
     }
-    seatVerb(notice.action, notice.sessionId)
+    seatVerb(notice.action == "blur" ? "blur" : "focus", notice.sessionId)
   }
   return 0
 }
 
-door function postSeatNotice(action: string, sessionId: string) uses files, shell, network, clock, random, screen {
+door function postSeatNotice(action: SeatAction, sessionId: string) uses files, shell, network, clock, random, screen from daemonConnector, daemonDelivery {
+  if (action == "focus" && seats.get(sessionId)?.attached != true) {
+    return
+  }
   seatNotices.push({ action, sessionId })
   if (!sendingSeatNotices) {
     sendingSeatNotices = true
@@ -355,7 +360,7 @@ function requestSeatFacts(sessionId: string) uses files, shell, network, clock, 
 }
 
 function announce(sessionId: string) uses files, shell, network, clock, random, screen {
-  postSeatNotice("focus", sessionId)
+  postSeatNotice("attach", sessionId)
 }
 
 function detach(sessionId: string, now: int) uses files, shell, network, clock, random, screen {
