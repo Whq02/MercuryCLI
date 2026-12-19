@@ -236,7 +236,7 @@ door function completeQueuedFold(owner: string, ids: string[], now: int): FoldTa
   }
   queue = split.remaining
   for (const cmd of split.matched) {
-    logOperation("dequeue", null, cmd, now)
+    logOperation("dequeue", cmd, now)
   }
   takenUuids = takenAfter(takenUuids, split.matched)
   unreadLedger.retireNotices(noticeKeysOf(split.matched), "discarded when its crewmate was stopped", now)
@@ -269,10 +269,10 @@ door function rekeyCommandQueueToSession(sessionId: string | null, landing: bool
   }
 }
 
-door function logOperation(operation: messageQueueTypes.QueueOperation, value: string | null, cmd: QueuedCommand, now: int, reason?: "lost") {
+door function logOperation(operation: messageQueueTypes.QueueOperation, cmd: QueuedCommand, now: int, reason?: "lost") from restartCarry {
   let entry: messageQueueTypes.QueueOperationMessage = { operation, timestamp: dates.iso(now), sessionId: processState.sessionIdSoFar() }
-  if (value != null) {
-    entry.content = value
+  if (operation == "enqueue" || operation == "pop" && reason == null) {
+    entry.content = cmd.value.text
   }
   const uuid = cmd.uuid
   if (uuid != null) {
@@ -317,7 +317,7 @@ door function enqueue(command: OperatorCommand, now: int): QueuedCommand {
   }
   queue.push(stamped)
   unreadLedger.recordQueuedNotice(noticeOf(stamped), now)
-  logOperation("enqueue", command.value.text, stamped, now)
+  logOperation("enqueue", stamped, now)
   return stamped
 }
 
@@ -337,7 +337,7 @@ door function enqueuePendingNotification(command: NoticeCommand, now: int) {
   const stamped: QueuedCommand = { ...command, priority: command.priority ?? "later", queueId: `q${queueIdSeq}`, sentAt: command.sentAt ?? now }
   queue.push(stamped)
   unreadLedger.recordQueuedNotice(noticeOf(stamped), now)
-  logOperation("enqueue", command.value.text, stamped, now)
+  logOperation("enqueue", stamped, now)
 }
 
 door function endNoticeOf(owner: EndNoticeOwner): EndNotice {
@@ -359,7 +359,7 @@ door function queueEndNotice(notice: EndNotice, command: NoticeCommand, now: int
   }
   queue.push(stamped)
   unreadLedger.recordQueuedNotice(noticeOf(stamped), now)
-  logOperation("enqueue", command.value.text, stamped, now)
+  logOperation("enqueue", stamped, now)
 }
 
 door function dropEndNotice(notice: EndNotice) {
@@ -382,7 +382,7 @@ door function dequeue(now: int): QueuedCommand | null {
   }
   const cmd = queue[idx]
   queue = [...queue.slice(0, idx), ...queue.slice(idx + 1)]
-  logOperation("dequeue", null, cmd, now)
+  logOperation("dequeue", cmd, now)
   takenUuids = takenAfter(takenUuids, [cmd])
   unreadLedger.consumeNotices(noticeKeysOf([cmd]), now)
   return cmd
@@ -394,7 +394,7 @@ door function dequeueOperatorLine(now: int): OperatorCommand | null {
     const line = asOperator(cmd)
     if (line != null && !(wordsWaitForTurnEnd && cmd.waitsForTurnEnd == true)) {
       queue = [...queue.slice(0, i), ...queue.slice(i + 1)]
-      logOperation("dequeue", null, cmd, now)
+      logOperation("dequeue", cmd, now)
       takenUuids = takenAfter(takenUuids, [cmd])
       unreadLedger.consumeNotices(noticeKeysOf([cmd]), now)
       return line
@@ -409,7 +409,7 @@ door function takeWake(now: int): systemNotice.Notice | null {
     const value = cmd.value
     if (value.kind == "notice" && (value.source == "wake" || value.source == "hook" && cmd.origin == "hook" && cmd.ridesNextWords != true) && cmd.agentId == null) {
       queue = [...queue.slice(0, i), ...queue.slice(i + 1)]
-      logOperation("dequeue", null, cmd, now)
+      logOperation("dequeue", cmd, now)
       takenUuids = takenAfter(takenUuids, [cmd])
       unreadLedger.consumeNotices(noticeKeysOf([cmd]), now)
       return value
@@ -425,7 +425,7 @@ door function dequeueAll(now: int): QueuedCommand[] {
   const commands = queue
   queue = []
   for (const cmd of commands) {
-    logOperation("dequeue", null, cmd, now)
+    logOperation("dequeue", cmd, now)
   }
   takenUuids = takenAfter(takenUuids, commands)
   unreadLedger.consumeNotices(noticeKeysOf(commands), now)
@@ -456,7 +456,7 @@ door function takeDrainable(seat: string, sleepBoundary: bool, now: int): Queued
   }
   queue = without(queue, idsOf(taken))
   for (const cmd of taken) {
-    logOperation("remove", null, cmd, now)
+    logOperation("remove", cmd, now)
   }
   takenUuids = takenAfter(takenUuids, taken)
   unreadLedger.consumeNotices(noticeKeysOf(taken), now)
@@ -475,7 +475,7 @@ door function takeRidingNotices(now: int): QueuedCommand[] {
   }
   queue = without(queue, idsOf(taken))
   for (const cmd of taken) {
-    logOperation("remove", null, cmd, now)
+    logOperation("remove", cmd, now)
   }
   takenUuids = takenAfter(takenUuids, taken)
   unreadLedger.consumeNotices(noticeKeysOf(taken), now)
@@ -504,7 +504,7 @@ door function remove(commands: QueuedCommand[], now: int) {
     return
   }
   for (const cmd of removed) {
-    logOperation("remove", null, cmd, now)
+    logOperation("remove", cmd, now)
   }
   takenUuids = takenAfter(takenUuids, removed)
   unreadLedger.consumeNotices(noticeKeysOf(removed), now)
@@ -520,7 +520,7 @@ door function popById(uuid: string, now: int): PopReceipt {
       continue
     }
     queue = [...queue.slice(0, i), ...queue.slice(i + 1)]
-    logOperation("pop", cmd.value.text, cmd, now)
+    logOperation("pop", cmd, now)
     unreadLedger.retireNotices(noticeKeysOf([cmd]), "taken back before a turn read it", now)
     return { popped: true, command: cmd, text: cmd.value.text, reason: "" }
   }
@@ -533,7 +533,7 @@ door function popLastEditable(now: int): OperatorCommand | null {
     const line = asOperator(cmd)
     if (line != null) {
       queue = [...queue.slice(0, i), ...queue.slice(i + 1)]
-      logOperation("remove", null, cmd, now)
+      logOperation("remove", cmd, now)
       unreadLedger.retireNotices(noticeKeysOf([cmd]), "taken back before a turn read it", now)
       return line
     }

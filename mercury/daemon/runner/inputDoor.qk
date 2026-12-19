@@ -77,14 +77,14 @@ function accepted(ok: bool): json.Value {
   return { kind: "map", map: { accepted: { kind: "bool", bool: false }, reason: { kind: "string", string: "duplicate" } } }
 }
 
-function acceptWords(row: json.Value, value: string, mode: "bash" | "prompt", parts: dialog.Part[], now: int): json.Value uses files, screen, shell, clock, random {
+function acceptWords(row: json.Value, input: operatorInput.Input, parts: dialog.Part[], now: int): json.Value uses files, screen, shell, clock, random {
   const id = wirecore.text(row, "id")
   if (!runnerPorts.fresh(id)) return accepted(false)
   const priority = wirecore.text(row, "priority")
   const when = restartCarry.sentTime(wirecore.text(row, "sent_at"))
   const origin = wirecore.text(wirecore.at(row, "origin"), "kind")
-  const local = mode == "bash" || value.trim().startsWith("/")
-  commandQueue.enqueue({ value: operatorInput.row(value, mode), priority: priority == "now" || priority == "later" ? priority : "next", uuid: id == "" ? uuid.randomUUID() : id, sentAt: when ?? now, origin: origin == "" ? null : origin, localCommand: local, pastedContents: pastedImages(parts) }, now)
+  const local = input.mode == "bash" || input.text.trim().startsWith("/")
+  commandQueue.enqueue({ value: input, priority: priority == "now" || priority == "later" ? priority : "next", uuid: id == "" ? uuid.randomUUID() : id, sentAt: when ?? now, origin: origin == "" ? null : origin, localCommand: local, pastedContents: pastedImages(parts) }, now)
   turnDriver.queueRows()
   if (!local && runnerPorts.state().inFlight && priority != "later" && !commandQueue.queuedWordsWaitForTurnEnd()) {
     crew.handOverForegroundCrewmatesToQueuedMessage()
@@ -92,7 +92,7 @@ function acceptWords(row: json.Value, value: string, mode: "bash" | "prompt", pa
   return accepted(true)
 }
 
-function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError from runnerArms, structuredIO {
   const kind = wirecore.text(row, "type")
   const id = wirecore.text(row, "id")
   const priority = wirecore.text(row, "priority")
@@ -121,10 +121,10 @@ function acceptInputRow(row: json.Value): json.Value uses files, shell, screen, 
       const directive = mission.setActiveMission(sessionId, goal, now, target, live.selector)
       return accepted(runnerPorts.enqueueNotice({ id, kind: "notification", notices: [systemNotice.reminder(directive)], parts: [{ kind: "text", id: "", text: directive, meta: true }], priority, at: now }))
     }
-    return acceptWords(row, text, "prompt", parts, now)
+    return acceptWords(row, operatorInput.row(text, "prompt"), parts, now)
   }
   if (kind == "shell") {
-    return acceptWords(row, wirecore.text(row, "command"), "bash", [], now)
+    return acceptWords(row, operatorInput.row(wirecore.text(row, "command"), "bash"), [], now)
   }
   if (kind == "outside-report") {
     if (!runnerPorts.fresh(id)) {
