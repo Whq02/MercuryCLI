@@ -354,7 +354,7 @@ door function outcomeOf(token: int): Drained | null uses files, shell, clock, ra
   return await job
 }
 
-function runMediaSetup(args: string[], onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen, given: mediaSettings.MediaSettings) uses files, shell, clock, random, screen fails mediaSettings.MediaFailed | SetupPaused {
+function runMediaSetup(args: string[], onProgress: (event: MediaProgress) => void uses files, shell, clock, random, screen, stopped: () => bool uses files, shell, clock, random, screen, given: mediaSettings.MediaSettings) uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed | SetupPaused {
   if (stopped()) {
     fail failed(prompts.MEDIA_SETUP_ABORTED)
   }
@@ -368,7 +368,7 @@ function runMediaSetup(args: string[], onProgress: (event: MediaProgress) => voi
   for (const [key, value] of mediaSettings.mediaEnvironment(given)) {
     env.set(key, value)
   }
-  const node = mediaBundle.nodeForMedia()
+  const node = mediaBundle.ensureMediaNode()
   const style = filesPath.style()
   const setup = paths.join(style, paths.dirname(style, mediaBundle.mediaServerPath(given)), "setup.js")
   const libraries = optionalAdapters.nodeLibraryPath()
@@ -430,7 +430,7 @@ function runMediaSetup(args: string[], onProgress: (event: MediaProgress) => voi
   fail failed(words != "" ? words : prompts.mediaSetupExited(state.code))
 }
 
-function mediaAddPlan(source: string, root: string, given: mediaSettings.MediaSettings, stopped: () => bool uses files, shell, clock, random, screen): MediaAddPlan uses files, shell, clock, random, screen fails mediaSettings.MediaFailed | SetupPaused {
+function mediaAddPlan(source: string, root: string, given: mediaSettings.MediaSettings, stopped: () => bool uses files, shell, clock, random, screen): MediaAddPlan uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed | SetupPaused {
   let info: { name: string, bytes: int, remote: bool } | null = null
   function heard(event: MediaProgress) uses files, shell, clock, random, screen {
     const model = wirecore.at(event.row, "model")
