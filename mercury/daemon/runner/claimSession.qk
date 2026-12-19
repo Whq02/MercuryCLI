@@ -46,11 +46,23 @@ function recordedModelOf(history: dialog.Turn[]): string {
   return ""
 }
 
-function recordExists(record: string): bool uses files {
-  const found = files.stat(record) catch {
-    return false
+function recordExists(record: string): bool uses files, shell, screen, clock {
+  let waiting = false
+  while (true) {
+    try {
+      const found = files.stat(record)
+      if (waiting) screen.error(`[runner] file access to ${record} returned`)
+      return found.kind == "file"
+    } catch (e: files.NotFound) {
+      return false
+    } catch (e: files.Denied) {
+      if (!waiting) screen.error(`[runner] the session record ${record} could not be checked; waiting for file access to return`)
+      waiting = true
+      if (runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null) return false
+      clock.sleep(250)
+    }
   }
-  return found.kind == "file"
+  return false
 }
 
 door function reserveIdentity(): bool {
@@ -141,6 +153,28 @@ function endAsColdRunnerWould(message: string) uses screen {
   runnerPorts.endWith(1)
 }
 
+function readHistory(record: string): transcriptReader.Past uses files, shell, screen, clock {
+  let waiting = false
+  let missing = false
+  while (true) {
+    try {
+      const history = transcriptReader.readPast(record)
+      if (waiting) screen.error(`[runner] file access to ${record} returned`)
+      return history
+    } catch (e: files.NotFound) {
+      if (missing) return transcriptReader.empty()
+      missing = true
+    } catch (e: files.Denied) {
+      missing = false
+    }
+    if (!waiting) screen.error(`[runner] the session record ${record} could not be read; waiting for file access to return`)
+    waiting = true
+    if (runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null) return transcriptReader.empty()
+    clock.sleep(250)
+  }
+  return transcriptReader.empty()
+}
+
 function settle(claimed: Claimed): int uses files, shell, screen, network, clock, random, secrets {
   const live = runnerPorts.state()
   let target = claimed.target
@@ -150,7 +184,7 @@ function settle(claimed: Claimed): int uses files, shell, screen, network, clock
   systemPromptSections.clearSystemPromptSections()
   if (claimed.resume) {
     resumeSnapshot.prime(claimed.record)
-    const resumed = transcriptReader.past(claimed.record)
+    const resumed = readHistory(claimed.record)
     if (resumed.history.length == 0) {
       endAsColdRunnerWould(`No conversation found for session id ${claimed.sid}`)
       runnerPorts.settlingAs(false)

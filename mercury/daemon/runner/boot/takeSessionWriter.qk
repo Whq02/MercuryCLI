@@ -1,16 +1,24 @@
-function take(record: string): string | null uses files, clock {
+function take(record: string): string | null uses files, clock, shell, screen {
   if (processState.isSessionPersistenceDisabled()) return null
-  try {
-    sessionWriter.claimSessionWriter(record)
-    return null
-  } catch (e: sessionWriter.AlreadyOpen | storeHealth.StoreUnwritable) {
-    return e.words
-  } catch (e: files.NotFound | files.Denied) {
-    return storeHealth.describeTranscriptStoreFailure(record, `${e}`)
+  let waiting = false
+  while (true) {
+    try {
+      sessionWriter.claimSessionWriter(record)
+      if (waiting) screen.error(`[runner] file access to ${record} returned`)
+      return null
+    } catch (e: sessionWriter.AlreadyOpen) {
+      return e.words
+    } catch (e: storeHealth.StoreUnwritable | files.NotFound | files.Denied) {
+      if (!waiting) screen.error(`[runner] the session writer for ${record} could not be opened; waiting for file access to return`)
+      waiting = true
+      if (runnerPorts.state().inputClosed || ownSignals.signalled() != 0 || shell.asked() != null) return `could not open ${record}`
+      clock.sleep(250)
+    }
   }
+  return null
 }
 
-function atBoot(record: string, resuming: bool): bool uses files, clock, screen {
+function atBoot(record: string, resuming: bool): bool uses files, clock, shell, screen {
   const reason = take(record)
   if (reason == null) return true
   screen.error(resuming ? `Failed to resume session: ${reason}` : reason)
