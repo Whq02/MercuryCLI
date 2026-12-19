@@ -41,8 +41,24 @@ function covers(path: string, snap: Snapshot, head: historyParts.HistoryExtent):
 }
 
 function readSaved(path: string): Snapshot | null uses files {
-  return json.parse<Snapshot>(files.read(snapshotPathFor(path))) catch {
-    return null
+  const text = files.read(snapshotPathFor(path)) catch { return null }
+  return json.parse<Snapshot>(text) catch {
+    const raw = json.parse(text) catch { return null }
+    if (raw == null || raw.kind != "map") return null
+    const fold = entryCodec.object(raw.map.get("fold"))
+    if (fold == null) return null
+    const past = entryCodec.object(fold.get("past"))
+    if (past == null) return null
+    const history = past.get("history")
+    if (history == null || history.kind != "list") return null
+    let restored = past
+    restored.set("history", entryCodec.list(history.list.map(transcriptUsage.turnValue)))
+    let state = fold
+    state.set("past", entryCodec.value(restored))
+    let updated = raw.map
+    updated.set("fold", entryCodec.value(state))
+    const converted = entryCodec.value(updated)
+    return converted is Snapshot ? converted : null
   }
 }
 

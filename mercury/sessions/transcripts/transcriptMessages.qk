@@ -478,17 +478,8 @@ function number(v: json.Value): int {
 
 function usageOf(row: Map<string, json.Value>): dialog.Usage | null {
   const qk = entryCodec.object(row.get("quicksilver"))
-  const kept: Map<string, json.Value> | null = qk == null ? null : entryCodec.object(qk.get("usage"))
-  if (kept != null) {
-    let usage: dialog.Usage = { fresh: dialog.freshTokens(number(kept.get("input")), number(kept.get("cached")), number(kept.get("written"))), output: number(kept.get("output")), cached: number(kept.get("cached")), reasoning: number(kept.get("reasoning")), total: number(kept.get("total")), written: number(kept.get("written")) }
-    if (kept.has("written5m")) {
-      usage.written5m = number(kept.get("written5m"))
-    }
-    if (kept.has("written1h")) {
-      usage.written1h = number(kept.get("written1h"))
-    }
-    return usage
-  }
+  const kept = qk == null ? null : transcriptUsage.usage(qk.get("usage"))
+  if (kept != null) return kept
   const u = entryCodec.object(rowGraph.messageOf(row).get("usage"))
   if (u == null) {
     return null
