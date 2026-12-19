@@ -124,9 +124,9 @@ function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part use
 
 function projectChecked(input: lspSchemas.Input, cwd: string, use: tool.Use, startedAt: int): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const checked = workspaceCheck.projectCheck(callTargets(input, use.seat), cwd, use)
-  const checkedCall = lspCall.settled("check", ideResult.verbatim(checked.result), "", checked.outcome, checked.resultCount, checked.fileCount)
-  const effect: dialog.ToolEffect = { outcome: checked.outcome == "failed" ? "failed" : checked.outcome == "indeterminate" ? "indeterminate" : "succeeded", operation: "lsp.check", changedPaths: [], evidence: checked.result.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() }
-  return { kind: "result", id: use.id, text: checked.result, failed: checked.outcome == "failed", toolUseResult: checkedCall.output, effect }
+  const checkedCall = lspCall.settled("check", checked.result, "", checked.outcome, checked.resultCount, checked.fileCount)
+  const effect: dialog.ToolEffect = { outcome: checked.outcome == "failed" ? "failed" : checked.outcome == "indeterminate" ? "indeterminate" : "succeeded", operation: "lsp.check", changedPaths: [], evidence: checked.result.today.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() }
+  return { kind: "result", id: use.id, text: checked.result.today, modelText: checkedCall.modelText, failed: checked.outcome == "failed", toolUseResult: checkedCall.output, effect }
 }
 
 function touchesPython(input: lspSchemas.Input): bool {

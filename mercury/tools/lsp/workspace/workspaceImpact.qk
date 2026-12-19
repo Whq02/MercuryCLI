@@ -1,6 +1,6 @@
-type Changes = { message: string, root: string, paths: string[], gaps: string[], checked: bool }
+type Changes = { message: ideResult.Note, root: string, paths: string[], gaps: ideResult.Note[], checked: bool }
 
-type Impact = { result: string, outcome: string, resultCount: int, fileCount: int }
+type Impact = { result: ideResult.Note, outcome: string, resultCount: int, fileCount: int }
 
 function testLines(found: affected.Affected): string[] {
   let lines: string[] = []
@@ -26,11 +26,11 @@ function runFrom(cwd: string, root: string, command: affected.TestCommand): stri
 
 function transactionChanges(cwd: string): Changes uses files, shell, clock, random, screen fails ideTransaction.TxFault {
   if (!txAutoCapture.txAutoCaptureEnabled()) {
-    return { message: prompts.IMPACT_TX_DISABLED, root: "", paths: [], gaps: [], checked: false }
+    return { message: ideWorkspaceWords.IMPACT_TX_DISABLED, root: "", paths: [], gaps: [], checked: false }
   }
   const record = txAutoCapture.currentTx(cwd)
   if (record == null || record.verdict != "open") {
-    return { message: prompts.IMPACT_NO_OPEN_TX, root: "", paths: [], gaps: [], checked: false }
+    return { message: ideWorkspaceWords.IMPACT_NO_OPEN_TX, root: "", paths: [], gaps: [], checked: false }
   }
   let last = -1
   for (let i = 0; i < record.steps.length; i += 1) {
@@ -39,20 +39,20 @@ function transactionChanges(cwd: string): Changes uses files, shell, clock, rand
     }
   }
   const changes = record.steps.slice(last + 1).filter(step => step.kind == "apply" && step.outcome == "ok")
-  let gaps: string[] = []
+  let gaps: ideResult.Note[] = []
   const elided = record.elided ?? 0
   if (last < 0 && elided > 0) {
-    gaps.push(prompts.impactTxStepsDropped(elided))
+    gaps.push(ideWorkspaceText.impactTxStepsDropped(elided))
   }
   const missing = changes.filter(step => (step.paths ?? []).length == 0).length
   if (missing > 0) {
-    gaps.push(prompts.impactTxNoPaths(missing))
+    gaps.push(ideWorkspaceText.impactTxNoPaths(missing))
   }
   let found: string[] = []
   for (const step of changes) {
     found = found.concat(step.paths ?? [])
   }
-  return { message: "", root: ideTransaction.resolveRoot(cwd), paths: importReach.unique(found), gaps, checked: last >= 0 }
+  return { message: ideResult.verbatim(""), root: ideTransaction.resolveRoot(cwd), paths: importReach.unique(found), gaps, checked: last >= 0 }
 }
 
 function projectImpact(mut w: lspServerManager.World, input: lspSchemas.Input, explicit: string[], cwd: string, seat: string): Impact uses files, shell, network, clock, random, screen fails ideTransaction.TxFault {
@@ -61,8 +61,8 @@ function projectImpact(mut w: lspServerManager.World, input: lspSchemas.Input, e
   let changes: Changes | null = null
   if (explicit.length == 0) {
     const recorded = transactionChanges(cwd)
-    if (recorded.message != "") {
-      return { result: prompts.impactNoChanges(recorded.message), outcome: "no-change", resultCount: 0, fileCount: 0 }
+    if (recorded.message.today != "") {
+      return { result: ideWorkspaceText.impactNoChanges(recorded.message), outcome: "no-change", resultCount: 0, fileCount: 0 }
     }
     changes = recorded
   }
@@ -83,17 +83,12 @@ function projectImpact(mut w: lspServerManager.World, input: lspSchemas.Input, e
     investigated = explicit
   }
   const total = changes != null ? changes.paths.length : investigated.length
-  let gaps: string[] = changes != null ? changes.gaps.slice() : []
-  function addGap(line: string) {
-    if (!gaps.includes(line)) {
-      gaps.push(line)
-    }
-  }
+  let gaps: ideResult.Note[] = changes != null ? changes.gaps.slice() : []
   if (total > investigated.length) {
-    addGap(prompts.impactRecordedOutside(total - investigated.length))
+    ideResult.includeOnce(gaps, ideWorkspaceText.impactRecordedOutside(total - investigated.length))
   }
   if (investigated.length == 0) {
-    const result = gaps.length > 0 ? prompts.impactPartialNoneRead(total, gaps.join("; ")) : changes != null && changes.checked ? prompts.IMPACT_NO_CHANGES_SINCE_CHECK : prompts.IMPACT_NO_CHANGES_RECORDED
+    const result = gaps.length > 0 ? ideWorkspaceText.impactPartialNoneRead(total, gaps) : changes != null && changes.checked ? ideWorkspaceWords.IMPACT_NO_CHANGES_SINCE_CHECK : ideWorkspaceWords.IMPACT_NO_CHANGES_RECORDED
     return { result, outcome: gaps.length > 0 ? "indeterminate" : "no-change", resultCount: 0, fileCount: 0 }
   }
   const display = (file: string): string => {
@@ -117,16 +112,16 @@ function projectImpact(mut w: lspServerManager.World, input: lspSchemas.Input, e
   }
   const dependent = workspaceGraph.dependants(graph, owners).filter(unit => !owners.includes(unit))
   const page = semanticReach.page(w, semantic, input.limit ?? 100)
-  for (const gap of page.gaps.concat(found.limitations)) {
-    addGap(gap)
+  for (const gap of page.gaps.concat(found.limitations.map(value => ideResult.verbatim(value)))) {
+    ideResult.includeOnce(gaps, gap)
   }
   const witnessed = workspaceGraph.ownersOfAll(graph, used)
   const unread = dependent.filter(unit => !witnessed.includes(unit)).map(unit => graph.units[unit].name).sorted()
   if (unread.length > 0) {
-    addGap(prompts.impactDependenciesOnly(unread.join(", ")))
+    ideResult.includeOnce(gaps, ideWorkspaceText.impactDependenciesOnly(unread.join(", ")))
   }
   if (repo != null && repo != "" && repo != root) {
-    addGap(prompts.IMPACT_REPOSITORY_OUTSIDE)
+    ideResult.includeOnce(gaps, ideWorkspaceWords.IMPACT_REPOSITORY_OUTSIDE)
   }
   let byPackage: Map<string, string[]> = new Map()
   for (const row of page.shown) {
@@ -164,15 +159,14 @@ function projectImpact(mut w: lspServerManager.World, input: lspSchemas.Input, e
     lines = lines.concat(page.projects.map(row => `  ${row}`))
   }
   lines = lines.concat(testLines(found))
+  let body = ideResult.verbatim(lines.join("\n"))
   if (found.commands.length > 0) {
-    lines.push(prompts.IMPACT_SUGGESTED_COMMANDS)
-    for (const command of found.commands) {
-      lines.push(`  ${runFrom(cwd, root, command)}`)
-    }
+    const commands = found.commands.map(command => `  ${runFrom(cwd, root, command)}`)
+    const recommendations = ideResult.join(ideWorkspaceWords.IMPACT_SUGGESTED_COMMANDS, "\n", ideResult.verbatim(commands.join("\n")))
+    body = ideResult.join(body, "\n", recommendations)
   }
   if (gaps.length > 0) {
-    lines.push("Limits:")
-    lines = lines.concat(gaps.map(gap => `  ${gap}`))
+    body = ideResult.join(body, "\nLimits:\n  ", ideResult.sequence(gaps, "\n  "))
   }
-  return { result: lines.join("\n"), resultCount: uses.length, fileCount: used.length, outcome: gaps.length > 0 ? "indeterminate" : "succeeded" }
+  return { result: body, resultCount: uses.length, fileCount: used.length, outcome: gaps.length > 0 ? "indeterminate" : "succeeded" }
 }

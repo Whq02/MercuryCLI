@@ -150,7 +150,7 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
   const unclaimed = walk.unclaimed
   const unreadable = walk.unreadable
   if (walk.included.length == 0) {
-    let reasons: string[] = []
+    let reasons: ideResult.Note[] = []
     if (unclaimed.length > 0) {
       let order: string[] = []
       let byExtension: Map<string, string[]> = new Map()
@@ -163,16 +163,16 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
         byExtension.set(key, (byExtension.get(key) ?? []).concat([p]))
       }
       for (const ext of order) {
-        reasons.push(prompts.lspWorkspaceUnclaimed(ext, listed(env.cwd, byExtension.get(ext) ?? []), opsPull.remedyForUnclaimedExtension(ext, env.cwd)))
+        reasons.push(ideWorkspaceText.lspWorkspaceUnclaimed(ext, listed(env.cwd, byExtension.get(ext) ?? []), opsPull.remedyForUnclaimedExtension(ext, env.cwd)))
       }
     }
     if (unreadable.length > 0) {
-      reasons.push(prompts.lspWorkspaceUnreadable(listed(env.cwd, unreadable)))
+      reasons.push(ideWorkspaceText.lspWorkspaceUnreadable(listed(env.cwd, unreadable)))
     }
     if (reasons.length == 0) {
-      reasons.push(prompts.LSP_WORKSPACE_NO_PATHS)
+      reasons.push(ideWorkspaceWords.LSP_WORKSPACE_NO_PATHS)
     }
-    let nothing = opsTypes.out(prompts.lspWorkspaceNothingChecked(unclaimed.length + unreadable.length, reasons.join("; ")), 0, 0, "failed", strings.collapseAndClip(reasons[0], failureWords.LSP_ONE_LINE_MAX))
+    let nothing = opsTypes.paired(ideWorkspaceText.lspWorkspaceNothingChecked(unclaimed.length + unreadable.length, reasons), 0, 0, "failed", strings.collapseAndClip(reasons[0].today, failureWords.LSP_ONE_LINE_MAX))
     nothing.details = opsTypes.detail([["checked", 0], ["unclaimed", unclaimed.length], ["unreadable", unreadable.length]])
     return nothing
   }
@@ -182,8 +182,8 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
   const cursor = env.input.cursor ?? ""
   const start = cursor != "" ? parseInt(cursor.split(":")[0]) ?? -1 : 0
   if (cursor != "" && (start < 1 || start >= included.length || `${start}:${fingerprint}` != cursor)) {
-    const invalid = prompts.lspWorkspaceCursorInvalid(included.length + unclaimed.length + unreadable.length)
-    return opsTypes.out(invalid, 0, 0, "failed", invalid)
+    const invalid = ideWorkspaceText.lspWorkspaceCursorInvalid(included.length + unclaimed.length + unreadable.length)
+    return opsTypes.paired(invalid, 0, 0, "failed", invalid.today)
   }
   let errors = 0
   let warnings = 0
@@ -193,7 +193,7 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
   let partly = 0
   let indeterminate = 0
   let remedies: string[] = []
-  let lines: string[] = []
+  let lines: ideResult.Note[] = []
   const until = clock.now() + WORKSPACE_SLICE_MS
   const stop = math.min(included.length, start + (env.input.limit ?? included.length))
   let next = start
@@ -209,7 +209,7 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
       const display = opsShared.displayPathFor(env.cwd, report.abs)
       const pulled = report.pulled
       if (pulled == null) {
-        lines.push(`  ${prompts.lspWorkspaceRowNotChecked(display, report.what)}`)
+        lines.push(ideWorkspaceText.lspWorkspaceRowNotChecked(display, report.what))
         if (report.remedy != "" && !remedies.includes(report.remedy)) {
           remedies.push(report.remedy)
         }
@@ -223,33 +223,33 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
           warnings += opsShared.countWarnings(pulled.items)
           totalDiagnostics += pulled.items.length
           for (const item of opsShared.sortDiagnostics(pulled.items)) {
-            lines.push(`  ${opsShared.formatDiagnosticLine(display, item)}`)
+            lines.push(ideResult.verbatim(opsShared.formatDiagnosticLine(display, item)))
           }
         }
         if (pulled.failed.length > 0) {
-          lines.push(`  ${prompts.lspWorkspaceRowPartly(display, opsPull.unavailableWords(w, pulled.failed, report.abs, env.cwd).what)}`)
+          lines.push(ideWorkspaceText.lspWorkspaceRowPartly(display, opsPull.unavailableWords(w, pulled.failed, report.abs, env.cwd).what))
         }
         if (pulled.unheard.length > 0) {
-          lines.push(`  ${prompts.lspWorkspaceRowPartly(display, prompts.lspWorkspaceNoReportFrom(pulled.unheard.join(", ")))}`)
+          lines.push(ideWorkspaceText.lspWorkspaceRowPartly(display, prompts.lspWorkspaceNoReportFrom(pulled.unheard.join(", "))))
         }
         if (pulled.failed.length > 0 || pulled.unheard.length > 0) {
           partly += 1
         }
       } else if (pulled.kind == "unavailable") {
         const words = opsPull.unavailableWords(w, pulled.failed, report.abs, env.cwd)
-        lines.push(`  ${prompts.lspWorkspaceRowNotChecked(display, words.what)}`)
+        lines.push(ideWorkspaceText.lspWorkspaceRowNotChecked(display, words.what))
         if (words.remedy != "" && !remedies.includes(words.remedy)) {
           remedies.push(words.remedy)
         }
       } else if (pulled.kind == "unsupported") {
         indeterminate += 1
-        lines.push(`  ${prompts.lspWorkspaceRowPushOnly(display, pulled.pushOnly)}`)
+        lines.push(ideWorkspaceText.lspWorkspaceRowPushOnly(display, pulled.pushOnly))
       } else if (pulled.kind == "no-claimant") {
         indeterminate += 1
-        lines.push(`  ${prompts.lspWorkspaceRowNoClaimant(display)}`)
+        lines.push(ideWorkspaceText.lspWorkspaceRowNoClaimant(display))
       } else {
         indeterminate += 1
-        lines.push(`  ${prompts.lspWorkspaceRowIndeterminate(display, pulled.detail)}`)
+        lines.push(ideWorkspaceText.lspWorkspaceRowIndeterminate(display, pulled.detail))
       }
     }
     if (!(next < stop && (included.length <= 500 || clock.now() < until))) {
@@ -261,27 +261,35 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
   const remaining = included.length - next
   const notSeen = remaining + attempted - answered + unclaimed.length + unreadable.length
   const failedFiles = attempted - answered - indeterminate
-  let leftOut: string[] = []
+  let leftOut: ideResult.Note[] = []
   if (truncated) {
-    leftOut.push(prompts.lspWorkspaceLeft(remaining, `${next}:${fingerprint}`))
+    leftOut.push(ideWorkspaceText.lspWorkspaceLeft(remaining, `${next}:${fingerprint}`))
   }
   if (unclaimed.length > 0) {
-    leftOut.push(prompts.lspWorkspaceNotClaimed(unclaimed.length, listed(env.cwd, unclaimed)))
+    leftOut.push(ideWorkspaceText.lspWorkspaceNotClaimed(unclaimed.length, listed(env.cwd, unclaimed)))
   }
   if (unreadable.length > 0) {
-    leftOut.push(prompts.lspWorkspaceNotReadable(unreadable.length, listed(env.cwd, unreadable)))
+    leftOut.push(ideWorkspaceText.lspWorkspaceNotReadable(unreadable.length, listed(env.cwd, unreadable)))
   }
   const complete = notSeen == 0 && partly == 0 && start == 0
   let summary = prompts.lspWorkspaceSummary(complete, answered, partly, notSeen, start, attempted, errors, warnings, filesWithFindings, indeterminate, failedFiles)
   if (lines.length == 0) {
     summary += complete ? prompts.LSP_WORKSPACE_ALL_CLEAN : prompts.LSP_WORKSPACE_NONE_FOUND
   }
+  let body = ideResult.verbatim(summary)
   if (leftOut.length > 0) {
-    summary += `\n${prompts.lspWorkspaceNotChecked(leftOut.join("; "))}`
+    const list = ideResult.sequence(leftOut, "; ")
+    const omitted: ideResult.Note = { today: prompts.lspWorkspaceNotChecked(list.today), text: prompts.lspWorkspaceNotChecked(list.text) }
+    body = ideResult.join(body, "\n", omitted)
   }
-  const helps = remedies.length > 0 ? `\n${prompts.lspWorkspaceWhatHelps(remedies.join("; "))}` : ""
+  if (lines.length > 0) {
+    body = ideResult.join(body, "\n  ", ideResult.sequence(lines, "\n  "))
+  }
+  if (remedies.length > 0) {
+    body = ideResult.join(body, "\n", ideWorkspaceText.lspWorkspaceWhatHelps(remedies.join("; ")))
+  }
   const noneAnswered = answered == 0 && failedFiles > 0
-  let checked = opsTypes.out(`${lines.length > 0 ? `${summary}\n${lines.join("\n")}` : summary}${helps}`, totalDiagnostics, attempted, noneAnswered ? "failed" : complete ? "succeeded" : "indeterminate", noneAnswered ? (lines.length > 0 ? lines[0] : "no file answered").trim() : `${errors} error(s), ${warnings} warning(s) across ${answered} of ${attempted} file(s), ${notSeen} not checked`)
+  let checked = opsTypes.paired(body, totalDiagnostics, attempted, noneAnswered ? "failed" : complete ? "succeeded" : "indeterminate", noneAnswered ? (lines.length > 0 ? lines[0].today : "no file answered").trim() : `${errors} error(s), ${warnings} warning(s) across ${answered} of ${attempted} file(s), ${notSeen} not checked`)
   checked.details = opsTypes.detail([["truncated", truncated], ["remaining", remaining], ["checked", answered], ["partly", partly], ["unclaimed", unclaimed.length], ["unreadable", unreadable.length], ["indeterminate", indeterminate], ["notChecked", failedFiles]])
   return checked
 }

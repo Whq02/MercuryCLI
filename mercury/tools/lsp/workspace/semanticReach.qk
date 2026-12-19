@@ -9,7 +9,7 @@ type Use = { file: string, line: int, character: int, caller: string }
 
 type Found = { file: string, line: int, character: int, caller: string }
 
-type Refs = { found: Found[], outside: int, gaps: string[], answered: bool }
+type Refs = { found: Found[], outside: int, gaps: ideResult.Note[], answered: bool }
 
 type Chunks = { reused: int, read: int, left: int, earlier: int, capped: int }
 
@@ -24,7 +24,7 @@ type Read = { value: string, complete: bool, cited: string[], withheld: bool, cu
 type Reach = {
   root: string,
   uses: Map<string, Use>,
-  gaps: string[],
+  gaps: ideResult.Note[],
   projects: Project[],
   checked: int,
   symbols: int,
@@ -36,7 +36,7 @@ type Reach = {
   pass: impactEvidence.Pass
 }
 
-type Page = { shown: Use[], continuing: bool, gaps: string[], projects: string[] }
+type Page = { shown: Use[], continuing: bool, gaps: ideResult.Note[], projects: string[] }
 
 function missed(kind: string): string {
   return match (kind) {
@@ -46,10 +46,8 @@ function missed(kind: string): string {
   }
 }
 
-function gap(mut st: Reach, line: string) {
-  if (!st.gaps.includes(line)) {
-    st.gaps.push(line)
-  }
+function gap(mut st: Reach, line: ideResult.Note) {
+  ideResult.includeOnce(st.gaps, line)
 }
 
 function truthy(v: json.Value): bool {
@@ -146,7 +144,7 @@ function prepare(mut w: lspServerManager.World, mut st: Reach, mut prep: Prep, f
         prep.fault = e.message
         return
       }
-      gap(st, prompts.impactStillIndexing(name, serverName))
+      gap(st, ideWorkspaceText.impactStillIndexing(name, serverName))
       prep.state = 2
       return
     }
@@ -185,7 +183,7 @@ function readOutline(mut w: lspServerManager.World, file: string): Read uses fil
 function readRefs(mut w: lspServerManager.World, mut st: Reach, mut scope: workspaceScope.ReadScope, file: string, name: string, serverName: string, at: Position): Read uses files, shell, network, clock, random {
   st.symbolsLeft -= 1
   let found: Found[] = []
-  let notes: string[] = []
+  let notes: ideResult.Note[] = []
   let complete = true
   let reported = false
   let withheld = false
@@ -205,7 +203,7 @@ function readRefs(mut w: lspServerManager.World, mut st: Reach, mut scope: works
     const rows = answer.value
     if (rows == null || rows.kind != "list") {
       complete = false
-      notes.push(prompts.impactNoReferenceReport(name))
+      notes.push(ideWorkspaceText.impactNoReferenceReport(name))
     } else {
       reported = true
       for (const ref of rows.list) {
@@ -217,11 +215,11 @@ function readRefs(mut w: lspServerManager.World, mut st: Reach, mut scope: works
       return { value: "", complete: false, cited: [], withheld: false, cut: true, fault: "" }
     }
     complete = false
-    notes.push(prompts.impactReferencesFailed(name, detail(w, e)))
+    notes.push(ideWorkspaceText.impactReferencesFailed(name, detail(w, e)))
   }
   const i = lspServerManager.find(w, serverName)
   if (i < 0 || !truthy(wirecore.at(w.servers[i].capabilities, "callHierarchyProvider"))) {
-    notes.push(prompts.impactNoCallers(name, serverName))
+    notes.push(ideWorkspaceText.impactNoCallers(name, serverName))
   } else {
     try {
       const items = lspServerManager.sendRequest(w, file, "textDocument/prepareCallHierarchy", `{${params}}`).value
@@ -245,7 +243,7 @@ function readRefs(mut w: lspServerManager.World, mut st: Reach, mut scope: works
         return { value: "", complete: false, cited: [], withheld: false, cut: true, fault: "" }
       }
       complete = false
-      notes.push(prompts.impactCallersFailed(name, detail(w, e)))
+      notes.push(ideWorkspaceText.impactCallersFailed(name, detail(w, e)))
     }
   }
   const refs: Refs = { found, outside, gaps: notes, answered: reported }
@@ -327,12 +325,12 @@ function include(mut st: Reach, id: string, refs: Refs, source: string, declared
 function readFile(mut w: lspServerManager.World, mut st: Reach, graph: workspaceGraph.Graph, mut measure: impactEvidence.Measure, mut scope: workspaceScope.ReadScope, file: string, name: string, position: Position | null): string uses files, shell, network, clock, random {
   const fallback = prompts.IMPACT_NO_PROJECT_REPORT
   if (!workspaceFiles.inside(graph.root, file) || !workspaceScope.allowed(scope, file)) {
-    gap(st, `${name}: ${prompts.IMPACT_NOT_READABLE_FILE}`)
+    gap(st, ideResult.join(ideResult.verbatim(name), ": ", ideWorkspaceWords.IMPACT_NOT_READABLE_FILE))
     return fallback
   }
   const server = lspServerManager.getServerForFile(w, file)
   if (server < 0) {
-    gap(st, `${name}: ${opsPull.remedyForUnclaimedExtension(paths.extname(filesPath.style(), file), graph.root)}`)
+    gap(st, ideResult.verbatim(`${name}: ${opsPull.remedyForUnclaimedExtension(paths.extname(filesPath.style(), file), graph.root)}`))
     return fallback
   }
   const serverName = w.servers[server].name
@@ -343,7 +341,7 @@ function readFile(mut w: lspServerManager.World, mut st: Reach, graph: workspace
   } else {
     const took = take(w, st, measure, scope, prep, `outline\x00${file}`, [impactEvidence.source(measure, file)], false, file, name, serverName, null)
     if (took.fault != "") {
-      gap(st, `${name}: ${took.fault}`)
+      gap(st, ideResult.verbatim(`${name}: ${took.fault}`))
       return fallback
     }
     if (took.miss != "") {
@@ -354,7 +352,7 @@ function readFile(mut w: lspServerManager.World, mut st: Reach, graph: workspace
     }
   }
   if (outline.length == 0) {
-    gap(st, `${name}: ${prompts.IMPACT_NO_DECLARATIONS}`)
+    gap(st, ideResult.join(ideResult.verbatim(name), ": ", ideWorkspaceWords.IMPACT_NO_DECLARATIONS))
     return fallback
   }
   const declared = outline.map(at => `${at.line}:${at.character}`)
@@ -364,7 +362,7 @@ function readFile(mut w: lspServerManager.World, mut st: Reach, graph: workspace
     const id = `refs\x00${graph.root}\x00${file}\x00${at.line}:${at.character}`
     const took = take(w, st, measure, scope, prep, id, refsInputs, true, file, name, serverName, at)
     if (took.fault != "") {
-      gap(st, `${name}: ${took.fault}`)
+      gap(st, ideResult.verbatim(`${name}: ${took.fault}`))
       return fallback
     }
     if (took.miss != "") {
@@ -417,26 +415,26 @@ function semanticReach(mut w: lspServerManager.World, graph: workspaceGraph.Grap
       if (graph.units[unit].configs.length == 0) {
         st.unread += 1
         st.projects.push({ label, state: prompts.IMPACT_NO_TYPESCRIPT_CONFIG })
-        gap(st, prompts.IMPACT_PROGRAMS_UNREAD)
+        gap(st, ideWorkspaceWords.IMPACT_PROGRAMS_UNREAD)
       }
       for (const config of graph.units[unit].configs) {
         st.projects.push({ label: `${label} (${workspaceFiles.relativeKey(graph.root, config)})`, state: fallback })
         st.unread += 1
         if (fallback != prompts.IMPACT_SHOWN_EARLIER) {
-          gap(st, prompts.IMPACT_PROGRAMS_UNREAD)
+          gap(st, ideWorkspaceWords.IMPACT_PROGRAMS_UNREAD)
         }
       }
     }
   }
   w.cutoff = 0
   if (st.chunks.earlier > 0) {
-    gap(st, prompts.impactEarlierChunks(st.chunks.earlier))
+    gap(st, ideWorkspaceText.impactEarlierChunks(st.chunks.earlier))
   }
   if (st.chunks.capped > 0) {
-    gap(st, prompts.impactCappedChunks(st.chunks.capped, CAP))
+    gap(st, ideWorkspaceText.impactCappedChunks(st.chunks.capped, CAP))
   }
   if (st.outside > 0) {
-    gap(st, prompts.impactOutsideLocations(st.outside))
+    gap(st, ideWorkspaceText.impactOutsideLocations(st.outside))
   }
   return st
 }
@@ -457,15 +455,15 @@ function page(mut w: lspServerManager.World, mut st: Reach, limit: int): Page {
     texts.set(key, useJson(use))
   }
   const closed = impactEvidence.close(w.evidence, st.pass, ordered, texts, limit, st.chunks.left > 0)
-  const next = closed.continuing ? prompts.IMPACT_REPEAT_CONTINUES : prompts.IMPACT_REPEAT_MAY_NOT_ADVANCE
+  const next = closed.continuing ? ideWorkspaceWords.IMPACT_REPEAT_CONTINUES : ideWorkspaceWords.IMPACT_REPEAT_MAY_NOT_ADVANCE
   if (st.chunks.left > 0) {
-    gap(st, prompts.impactChunksLeft(st.chunks.left, SYMBOLS, PROGRAMS, next))
+    gap(st, ideWorkspaceText.impactChunksLeft(st.chunks.left, SYMBOLS, PROGRAMS, next))
   }
   if (closed.previous > 0) {
-    gap(st, prompts.impactShownEarlier(closed.previous))
+    gap(st, ideWorkspaceText.impactShownEarlier(closed.previous))
   }
   if (closed.remaining > 0) {
-    gap(st, prompts.impactMoreLocations(closed.remaining, next))
+    gap(st, ideWorkspaceText.impactMoreLocations(closed.remaining, next))
   }
   let shown: Use[] = []
   for (const key of closed.shown) {

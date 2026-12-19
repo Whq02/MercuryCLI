@@ -182,7 +182,7 @@ const lspActionPrepareFailed: resultText.Pair = { today: "{action} failed for \"
 
 const RAW: resultText.Pair = { today: "Raw protocol response — nothing was applied. Edit-returning behaviour lives in the typed operations.", text: "Raw protocol response. Nothing applied. Use typed operations for edits." }
 
-const RAW_REFUSED: resultText.Pair = { today: "LspRequest refused: '{method}' is an edit-class method — ", text: "LspRequest refused: '{method}' is an edit method. " }
+const RAW_REFUSED: resultText.Pair = { today: "LspRequest refused: '{method}' is an edit-class method — ", text: "LspRequest refused: '{method}' is an edit method: " }
 
 const RAW_END: resultText.Pair = { today: ". Nothing was sent.", text: ". Nothing sent." }
 

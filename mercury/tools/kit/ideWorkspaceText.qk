@@ -1,0 +1,148 @@
+function checkGoWorkMember(name: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.checkGoWorkMember, { name: name })
+}
+
+function checkGoWorkEmpty(cwd: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.checkGoWorkEmpty, { cwd: cwd })
+}
+
+function checkManyCmakeBuilds(dirs: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.checkManyCmakeBuilds, { dirs: dirs })
+}
+
+function checkNoCmakeBuild(cwd: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.checkNoCmakeBuild, { cwd: cwd })
+}
+
+function checkNoChecker(path: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.checkNoChecker, { path: path })
+}
+
+function checkFailedSilently(label: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.checkFailedSilently, { label: label })
+}
+
+function checkNoCargoRoot(label: string, error: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.checkNoCargoRoot, { label: label, error: error })
+}
+
+function lspWorkspaceUnclaimed(extension: string, list: string, remedy: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceUnclaimed, { extension: extension, list: list, remedy: remedy })
+}
+
+function lspWorkspaceUnreadable(list: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceUnreadable, { list: list })
+}
+
+function lspWorkspaceCursorInvalid(count: int): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceCursorInvalid, { count: `${count}` })
+}
+
+function lspWorkspaceLeft(remaining: int, cursor: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceLeft, { remaining: `${remaining}`, cursor: cursor })
+}
+
+function lspWorkspaceNotClaimed(count: int, list: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceNotClaimed, { count: `${count}`, list: list })
+}
+
+function lspWorkspaceNotReadable(count: int, list: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceNotReadable, { count: `${count}`, list: list })
+}
+
+function lspWorkspaceRowNoClaimant(display: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceRowNoClaimant, { display: display })
+}
+
+function lspWorkspaceRowIndeterminate(display: string, detail: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceRowIndeterminate, { display: display, detail: detail })
+}
+
+function lspWorkspaceRowNotChecked(display: string, what: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceRowNotChecked, { display: display, what: what })
+}
+
+function lspWorkspaceRowPartly(display: string, what: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceRowPartly, { display: display, what: what })
+}
+
+function lspWorkspaceWhatHelps(remedies: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceWhatHelps, { remedies: remedies })
+}
+
+function impactTxStepsDropped(count: int): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactTxStepsDropped, { count: `${count}` })
+}
+
+function impactTxNoPaths(count: int): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactTxNoPaths, { count: `${count}` })
+}
+
+function impactRecordedOutside(count: int): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactRecordedOutside, { count: `${count}` })
+}
+
+function impactDependenciesOnly(list: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactDependenciesOnly, { list: list })
+}
+
+function impactStillIndexing(name: string, server: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactStillIndexing, { name: name, server: server })
+}
+
+function impactNoReferenceReport(name: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactNoReferenceReport, { name: name })
+}
+
+function impactReferencesFailed(name: string, detail: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactReferencesFailed, { name: name, detail: detail })
+}
+
+function impactNoCallers(name: string, server: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactNoCallers, { name: name, server: server })
+}
+
+function impactCallersFailed(name: string, detail: string): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactCallersFailed, { name: name, detail: detail })
+}
+
+function impactEarlierChunks(count: int): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactEarlierChunks, { count: `${count}` })
+}
+
+function impactCappedChunks(count: int, cap: int): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactCappedChunks, { count: `${count}`, cap: `${cap}` })
+}
+
+function impactOutsideLocations(count: int): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactOutsideLocations, { count: `${count}` })
+}
+
+function impactShownEarlier(count: int): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.impactShownEarlier, { count: `${count}` })
+}
+
+function impactNoChanges(message: ideResult.Note): ideResult.Note {
+  return ideResult.join(message, " ", ideWorkspaceWords.impactNoChanges)
+}
+
+function impactPartialNoneRead(total: int, gaps: ideResult.Note[]): ideResult.Note {
+  return ideResult.nested(ideWorkspaceWords.impactPartialNoneRead, [["total", `${total}`]], "gaps", ideResult.sequence(gaps, "; "))
+}
+
+function impactChunksLeft(count: int, symbols: int, programs: int, next: ideResult.Note): ideResult.Note {
+  return ideResult.nested(ideWorkspaceWords.impactChunksLeft, [["count", `${count}`], ["symbols", `${symbols}`], ["programs", `${programs}`]], "next", next)
+}
+
+function impactMoreLocations(count: int, next: ideResult.Note): ideResult.Note {
+  return ideResult.nested(ideWorkspaceWords.impactMoreLocations, [["count", `${count}`]], "next", next)
+}
+
+function lspWorkspaceRowPushOnly(display: string, names: string[]): ideResult.Note {
+  return ideResult.fill(ideWorkspaceWords.lspWorkspaceRowPushOnly, { display: display, names: names.join(", "), publish: names.length == 1 ? "publishes" : "publish" })
+}
+
+function lspWorkspaceNothingChecked(count: int, reasons: ideResult.Note[]): ideResult.Note {
+  const header = ideResult.fill(ideWorkspaceWords.lspWorkspaceNothingChecked, { count: `${count}` })
+  return ideResult.join(header, " ", ideResult.sequence(reasons, "; "))
+}

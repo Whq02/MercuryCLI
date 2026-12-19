@@ -68,7 +68,7 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
   if (letter.tool == "LspRead" && readOp == "impact") {
     try {
       const impact = workspaceImpact.projectImpact(w, own, lspTools.callTargets(own, letter.seat), letter.cwd, letter.seat)
-      ran = settled(readOp, ideResult.verbatim(impact.result), own.filePath ?? "", impact.outcome, impact.resultCount, impact.fileCount)
+      ran = settled(readOp, impact.result, own.filePath ?? "", impact.outcome, impact.resultCount, impact.fileCount)
     } catch (e: ideTransaction.TxFault) {
       ran = failed(readOp, ideResult.verbatim(e.message), own.filePath ?? "")
     }
@@ -275,7 +275,7 @@ function runWorkspaceSymbolOp(mut w: lspServerManager.World, input: lspSchemas.I
     if (incomplete != null && incomplete.kind == "string") {
       notes.push(ideLspText.lspSymbolsIncomplete(incomplete))
     }
-    const formatted: ideResult.Note = { today: notes.map(n => n.today).join("\n\n"), text: notes.map(n => n.text).join("\n\n") }
+    const formatted = ideResult.sequence(notes, "\n\n")
     if (filtered.length == 0) {
       return settled("workspaceSymbol", formatted, filePath, "no-change", 0, 0)
     }
