@@ -286,12 +286,10 @@ door function waited(now: int) {
   }
 }
 
-door function running(parent: string, call: dialog.Part, now: int)
-  requires call.kind == "call"
-{
+door function running(parent: string, callId: string, now: int) {
   const f = flight
   if (armed && f != null && parent == "") {
-    rows.push(project.stamp(project.toolStartRow(scopeOf(session, f.turn), call.id), now))
+    rows.push(project.stamp(project.toolStartRow(scopeOf(session, f.turn), callId), now))
   }
 }
 
