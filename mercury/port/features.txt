@@ -365,3 +365,4 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - Search the web in Chromium and read the page text without menus or cookie banners · WebSearch · tools/engines/web-search · Google, then Bing if Google refuses, then the configured sources and keyless DuckDuckGo (276112040, 37f801f30).
 - Computer Pilot · /computerpilot off and /computerpilot · native/companion · equal, 54c37c8f0 (same command replies and same bar pixels on macOS)
 - Computer · mark the action point · native/companion/pilotOverlay · d932f1fdc
+- Ten crewmates start from one reply. The limit applies to the tasks already running before that reply. · tools/crewmate/call/crewmateCall.qk · equal: 10 of 10 at the default, 2 of 2 with MERCURY_AGENT_FANOUT_CAP=1, b7e500769

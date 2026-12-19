@@ -590,6 +590,17 @@ function crewmateNamed(call: dialog.Part): bool {
   return toolViewsRegistry.field(given, "name") != "" || toolViewsRegistry.field(given, "description") != ""
 }
 
+function crewByCall(seats: helmLanesModelTypes.CrewSeat[]): Map<string, crewFacts.CrewmateFacts> {
+  let byCall: Map<string, crewFacts.CrewmateFacts> = new Map()
+  for (const seat of seats) {
+    const id = seat.toolUseId ?? crew.agentNamed(seat.name)?.toolUseId ?? ""
+    if (id != "") {
+      byCall.set(id, crewFacts.crewmateFactsOf(seat))
+    }
+  }
+  return byCall
+}
+
 function crewmateOfCall(state: AppStateStore.AppState, callId: string): crewFacts.CrewmateFacts | null {
   const seat = crew.seatOfCall(callId)
   const agents = crewFacts.crewmatesOf(state.crew)
@@ -1052,7 +1063,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     }
     case "crewgroup": {
       const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
-      body = GroupedToolUseContent.GroupedToolUseContent(tok, theme, row.members.map(member => ({ call: member.call, result: member.result, facts: crewmateOfCall(state, dialog.idOf(member.call)), enlisted: state.crewmatePlate == null && crewmateNamed(member.call) })), plate, now, width)
+      const byCall = crewByCall(state.crew)
+      body = GroupedToolUseContent.GroupedToolUseContent(tok, theme, row.members.map(member => ({ call: member.call, result: member.result, facts: byCall.get(dialog.idOf(member.call)), enlisted: state.crewmatePlate == null && crewmateNamed(member.call) })), plate, now, width)
     }
     case "group": {
       const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
