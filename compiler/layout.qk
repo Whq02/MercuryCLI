@@ -243,6 +243,8 @@ function direct(): string[] {
     "0 system.write(int, string): void call rt_native.write",
     "0 system.word(int, int): int call rt_native.word",
     "0 system.setWord(int, int, int): void call rt_native.setWord",
+    "0 system.gemm(int, int, int, int, int, int, int, int, int, bool, float): void call rt_vector.gemm",
+    "0 system.dot(int, int, int): float call rt_vector.dot32",
     "0 system.real(int, int): float call rt_native.real",
     "0 system.setReal(int, int, float): void call rt_native.setReal",
     "0 system.text(int): string call rt_native.text"
