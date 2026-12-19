@@ -6,7 +6,7 @@ type SplitCaps = { omissions: string[] }
 
 type WorkSplitSuggestion = { advisory: bool, generation: projectIntelContracts.SnapshotGeneration, perTask: TaskSplit[], contested: Contested[], caps: SplitCaps }
 
-function suggestWorkSplit(workspace: string, tasks: string[]): WorkSplitSuggestion | null uses files, shell, clock, random, screen {
+function suggestWorkSplit(workspace: string, tasks: string[]): WorkSplitSuggestion | null uses files, shell, clock, random, screen, network {
   if (!projectIntelContracts.projectIntelEnabled()) {
     return null
   }

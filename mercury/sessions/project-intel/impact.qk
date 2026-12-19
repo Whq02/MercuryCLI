@@ -25,7 +25,7 @@ function changeStats(workspace: string, target: string): ChangeStats | null uses
   return any ? { added, deleted } : null
 }
 
-function projectImpact(workspace: string, named: string): ImpactProjection | null uses files, shell, clock, random, screen {
+function projectImpact(workspace: string, named: string): ImpactProjection | null uses files, shell, clock, random, screen, network {
   if (!projectIntelContracts.projectIntelEnabled()) {
     return null
   }
@@ -75,7 +75,7 @@ function projectImpact(workspace: string, named: string): ImpactProjection | nul
   return {
     target,
     generation: read.snapshot.generation,
-    established: { imports, importedBy: callers, tests: importedBy.filter(f => capsule.isTestPath(f)), change: changeStats(workspace, target), diagnostics: { pendingCount: 0, note: "LSP registry unavailable \u{2014} diagnostics resolve live via LspRead when connected" } },
+    established: { imports, importedBy: callers, tests: importedBy.filter(f => capsule.isTestPath(f)), change: changeStats(workspace, target), diagnostics: { pendingCount: lspActor.pendingCount(), note: "live diagnostics are LspRead diagnostics \u{2014} resolve there; this count is the undelivered stream" } },
     inferences,
     caps: { scannedFiles: scan.files.length, capped: scan.capped, omissions },
   }
