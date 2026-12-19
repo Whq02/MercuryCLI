@@ -448,7 +448,10 @@ function geminiPlanListedModel(model: string): GeminiLiveModel | null uses files
 }
 
 function geminiPlanOutputTokenLimitFor(model: string): int | null uses files, shell, secrets {
-  const listed = geminiPlanListedModel(model)
+  return listedOutputLimit(geminiPlanListedModel(model))
+}
+
+function listedOutputLimit(listed: GeminiLiveModel | null): int | null {
   if (listed == null) {
     return null
   }
@@ -500,10 +503,11 @@ function geminiListedModel(model: string): GeminiLiveModel | null uses files, sh
   return routed ?? snapshot.models.find(row => row.id.toLowerCase() == id && !makesNoChat(row))
 }
 
-function geminiContextWindowFor(model: string): int | null uses files, shell, clock, secrets {
+function geminiLimitsFor(model: string): factsCapabilities.StatedLimits uses files, shell, clock, secrets {
   if (geminiAccounts.resolveGeminiAccount()?.kind == "ai-plan") {
-    return geminiAiPlanModels.geminiAiPlanModel(model) == null ? null : geminiAiPlanModels.GEMINI_AI_PLAN_CONTEXT_TOKENS
+    return { contextWindow: geminiAiPlanModels.geminiAiPlanModel(model) == null ? null : geminiAiPlanModels.GEMINI_AI_PLAN_CONTEXT_TOKENS }
   }
-  const limit = geminiListedModel(model)?.inputTokenLimit
-  return limit != null && limit > 0 ? limit : null
+  const listed = geminiListedModel(model)
+  const limit = listed?.inputTokenLimit
+  return { contextWindow: limit != null && limit > 0 ? limit : null, outputMax: listedOutputLimit(listed) }
 }

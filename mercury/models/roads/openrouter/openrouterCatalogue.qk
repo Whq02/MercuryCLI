@@ -348,7 +348,8 @@ function openrouterListedModel(model: string): OpenrouterLiveModel | null uses f
   return snapshot.models.find(row => row.id.toLowerCase() == slug)
 }
 
-function openrouterContextWindowFor(model: string): int | null uses files, shell, secrets {
-  const length = openrouterListedModel(model)?.contextLength
-  return length != null && length > 0 ? length : null
+function openrouterLimitsFor(model: string): factsCapabilities.StatedLimits uses files, shell, secrets {
+  const listed = openrouterListedModel(model)
+  const length = listed?.contextLength
+  return { contextWindow: length != null && length > 0 ? length : null, outputMax: listed?.maxCompletionTokens }
 }
