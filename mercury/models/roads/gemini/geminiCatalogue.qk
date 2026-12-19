@@ -9,7 +9,7 @@ const GEMINI_CATALOGUE_TTL_MS = 300000
 const GEMINI_PLAN_DISABLED_SUFFIX = "-disabled"
 const ANTIGRAVITY_PLAN_TABLE = "antigravity.google/docs/models"
 const GEMINI_PLAN_ROSTER_PREFIX = "google/"
-const GEMINI_TIER_SUFFIXES = ["low", "medium", "high", "xhigh"]
+const GEMINI_TIER_SUFFIXES = cataloguePins.GEMINI_TIER_SUFFIXES.value
 const KEY_REFUSALS = ["API_KEY_INVALID", "API key not valid", "API key expired", "API_KEY_SERVICE_BLOCKED", "REFERRER_BLOCKED"]
 const NO_CHAT_WORDS = ["image", "imagen", "veo", "tts", "transcribe", "decision"]
 
@@ -409,7 +409,7 @@ function geminiPlanEffortSuffix(effort: string | null): string {
 }
 
 function geminiPlanEffortOrder(want: string): string[] {
-  return want == "low" ? ["low", "medium", "high"] : want == "medium" ? ["medium", "high", "low"] : want == "xhigh" ? ["xhigh", "high", "medium", "low"] : ["high", "medium", "low"]
+  return want == "low" ? familyPins.LEVELS_LOW_MEDIUM_HIGH.value : want == "medium" ? familyPins.LEVELS_MEDIUM_HIGH_LOW.value : want == "xhigh" ? familyPins.LEVELS_XHIGH_HIGH_MEDIUM_LOW.value : familyPins.LEVELS_HIGH_MEDIUM_LOW.value
 }
 
 function geminiPlanEffortRow(model: string, effort: string | null): GeminiLiveModel | null uses files, shell, secrets {
@@ -465,7 +465,7 @@ function geminiPlanEffortVocabularyFor(model: string): string[] uses files, shel
   }
   const id = bareId(model)
   const reaches = listed.id.toLowerCase() == id ? id.endsWith("-xhigh") : geminiPlanEffortRow(id, "xhigh")?.id.toLowerCase() == `${id}-xhigh`
-  return reaches ? ["low", "medium", "high", "xhigh"] : ["low", "medium", "high"]
+  return reaches ? familyPins.LEVELS_LOW_MEDIUM_HIGH_XHIGH.value : familyPins.LEVELS_LOW_MEDIUM_HIGH.value
 }
 
 function geminiPlanRideWords(model: string, effort: string | null): string | null uses files, shell, secrets {

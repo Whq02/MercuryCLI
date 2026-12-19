@@ -10,7 +10,7 @@ type RentalDecor = { willRun?: string, lines?: string[], confirmLabel?: string, 
 
 failure TuneRefused { message: string }
 
-const THINKING_RANK = ["max", "xhigh", "high", "medium", "low"]
+const THINKING_RANK = checkpointPins.THINKING_RANK.value
 const ENGINE_ALLOWANCE_GB = 12.0
 const GIGA = 1000000000.0
 const MEBI = 1048576

@@ -1,11 +1,6 @@
 const ORCAROUTER_OBSERVED_AT = "2026-10-24"
-const ORCAROUTER_DISPLAY_PINS = [
-  ["orcarouter/auto", "OrcaRouter Auto"],
-  ["openai/gpt-4o-mini", "openai/gpt-4o-mini"],
-  ["anthropic/claude-sonnet-4.6", "anthropic/claude-sonnet-4.6"],
-  ["google/gemini-2.5-flash", "google/gemini-2.5-flash"]
-]
-const ORCAROUTER_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"]
+const ORCAROUTER_DISPLAY_PINS = cataloguePins.ORCAROUTER_DISPLAY_PINS.value
+const ORCAROUTER_EFFORTS = cataloguePins.ORCAROUTER_EFFORTS.value
 const ORCAROUTER_ENDPOINTS = ["openai", "anthropic", "gemini"]
 
 function isOrcarouterModelId(model: string): bool {

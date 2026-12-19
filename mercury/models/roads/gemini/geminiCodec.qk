@@ -6,7 +6,7 @@ const GEMINI_SCHEMA_SUBSCHEMA_KEYS = ["items", "additionalProperties"]
 const GEMINI_SCHEMA_SUBSCHEMA_LIST_KEYS = ["anyOf", "oneOf"]
 
 function geminiValidatesSignatures(model: string): bool {
-  return model.startsWith("gemini-") && !model.startsWith("gemini-1.") && !model.startsWith("gemini-2.")
+  return model.startsWith("gemini-") && !model.startsWith(modelIds.GEMINI_1.value) && !model.startsWith(modelIds.GEMINI_2.value)
 }
 
 function geminiPlanServesClaude(wireModel: string): bool {

@@ -22,50 +22,13 @@ type Asked = { model: string, promptTokens: int | null, startedAtMs: int | null,
 
 type PricingOwner = { route: string, price: (asked: Asked) => ResolvedModelPricing | null uses files, shell fails NotYet }
 
-const WEB_SEARCH_PER_REQUEST = 0.01
-const OPENAI_WEB_SEARCH_TOOL_PER_CALL = 0.01
-const OPENAI_12H_WRITE_PER_INPUT = 2.5
-
-function tierFromInputOutput(input: float, output: float): ModelCosts {
-  return { inputTokens: input, outputTokens: output, promptCacheWriteTokens: input * 1.25, promptCacheReadTokens: input * 0.1, webSearchRequests: WEB_SEARCH_PER_REQUEST }
-}
-
-function readAt(costs: ModelCosts, read: float): ModelCosts {
-  return { ...costs, promptCacheReadTokens: read }
-}
-
-const COST_TIER_2_10 = tierFromInputOutput(2.0, 10.0)
-const COST_TIER_3_15 = tierFromInputOutput(3.0, 15.0)
-const COST_TIER_15_75 = tierFromInputOutput(15.0, 75.0)
-const COST_TIER_5_25 = tierFromInputOutput(5.0, 25.0)
-const COST_TIER_10_50 = tierFromInputOutput(10.0, 50.0)
-const COST_FABLE_5_1 = readAt(COST_TIER_10_50, 0.25)
-const COST_FABLE_5_2 = readAt(tierFromInputOutput(8.0, 40.0), 0.2)
-const COST_OPUS_5_5 = readAt(tierFromInputOutput(4.0, 20.0), 0.2)
-const COST_SONNET_5_5 = readAt(COST_TIER_2_10, 0.1)
-const COST_HAIKU_45 = tierFromInputOutput(1.0, 5.0)
-const COST_HAIKU_55 = tierFromInputOutput(0.1, 0.5)
-const COST_HAIKU_55_LONG = tierFromInputOutput(0.5, 2.5)
-const COST_LOCAL_SERVER: ModelCosts = { inputTokens: 0.0, outputTokens: 0.0, promptCacheWriteTokens: 0.0, promptCacheReadTokens: 0.0, webSearchRequests: 0.0 }
-const COST_UNPRICED = COST_LOCAL_SERVER
-const FIRST_PARTY_FALLBACK_TIER = COST_TIER_5_25
-
-const MODEL_COSTS: Map<string, ModelCosts> = {
-  "claude-haiku-4-5": COST_HAIKU_45,
-  "claude-haiku-5-5": COST_HAIKU_55,
-  "claude-sonnet-4-5": COST_TIER_3_15,
-  "claude-sonnet-4-6": COST_TIER_3_15,
-  "claude-sonnet-5": COST_TIER_2_10,
-  "claude-sonnet-5-5": COST_SONNET_5_5,
-  "claude-opus-4-1": COST_TIER_15_75,
-  "claude-opus-4-5": COST_TIER_5_25,
-  "claude-opus-4-6": COST_TIER_5_25,
-  "claude-opus-5": COST_TIER_5_25,
-  "claude-opus-5-5": COST_OPUS_5_5,
-  "claude-fable-5": COST_TIER_10_50,
-  "claude-fable-5-1": COST_FABLE_5_1,
-  "claude-fable-5-2": COST_FABLE_5_2
-}
+const OPENAI_WEB_SEARCH_TOOL_PER_CALL = pricePins.OPENAI_WEB_SEARCH_TOOL_PER_CALL
+const OPENAI_12H_WRITE_PER_INPUT = pricePins.OPENAI_12H_WRITE_PER_INPUT
+const COST_HAIKU_55_LONG = pricePins.COST_HAIKU_55_LONG
+const COST_LOCAL_SERVER = pricePins.COST_LOCAL_SERVER
+const COST_UNPRICED = pricePins.COST_UNPRICED
+const FIRST_PARTY_FALLBACK_TIER = pricePins.FIRST_PARTY_FALLBACK_TIER
+const MODEL_COSTS = pricePins.MODEL_COSTS
 
 const PRICING_OWNERS: PricingOwner[] = [
   { route: "anthropic", price: firstPartyPricing },
@@ -109,7 +72,7 @@ function over(promptTokens: int | null, threshold: int | null): bool {
 }
 
 function firstPartyCosts(canonical: string, promptTokens: int | null): ModelCosts | null {
-  if (canonical == "claude-haiku-5-5" && promptTokens != null && promptTokens > 100000) {
+  if (canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value && promptTokens != null && promptTokens > 100000) {
     return COST_HAIKU_55_LONG
   }
   return MODEL_COSTS.get(canonical)

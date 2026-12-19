@@ -1,8 +1,8 @@
-const GEMINI_REASONING_EFFORTS = ["low", "medium", "high"]
+const GEMINI_REASONING_EFFORTS = cataloguePins.GEMINI_REASONING_EFFORTS.value
 const GEMINI_PLAN_CREDENTIAL_HINT = "no Google sign-in for Gemini \u{2014} /logins \u{2192} Sign in with Google."
 const HEX = "0123456789abcdef"
 const GEMINI_PLAN_BARE_INVALID_ARGUMENT = "Request contains an invalid argument."
-const GEMINI_KEY_INTERACTIONS_MODELS = ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"]
+const GEMINI_KEY_INTERACTIONS_MODELS = routePins.GEMINI_KEY_INTERACTIONS_MODELS.value
 
 let routedModelsTold: string[] = []
 let planLastGoodBase: Map<string, string> = new Map()
@@ -223,7 +223,7 @@ function geminiThinkingConfig(model: string, effort: string): string | null {
   if (geminiCodec.geminiPlanServesClaude(model)) {
     return `{"includeThoughts":true,"thinkingBudget":${budget}}`
   }
-  return model.startsWith("gemini-2.5") ? `{"thinkingBudget":${budget}}` : `{"thinkingLevel":${json.stringify(effort.toUpperCase())}}`
+  return model.startsWith(modelIds.GEMINI_2_5.value) ? `{"thinkingBudget":${budget}}` : `{"thinkingLevel":${json.stringify(effort.toUpperCase())}}`
 }
 
 function geminiMaxOutput(model: string, requested: int): int {

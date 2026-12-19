@@ -1,7 +1,7 @@
 type KiroProfile = { arn: string, name?: string }
 
-const ANTHROPIC_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
-const REASONING_EFFORTS = ["none", "low", "medium", "high", "xhigh", "max"]
+const ANTHROPIC_EFFORTS = cataloguePins.ANTHROPIC_EFFORTS.value
+const REASONING_EFFORTS = cataloguePins.REASONING_EFFORTS.value
 
 function call(run: slotSignIn.Run, region: string, token: string, operation: string, body: string): json.Value uses files, random, network fails slotSignIn.Failed | slotSignIn.Stopped {
   const answer = slotIo.fetch(run, "POST", kiroAddresses.managementUrl(region), kiroIdentity.serviceHeaders(operation, token), body)

@@ -42,7 +42,7 @@ function modelSupportsToolReference(model: string): bool uses files, shell {
 
 function haikuTakesToolReferences(model: string): bool uses files, shell {
   const canonical = modelNames.getCanonicalName(model)
-  return canonical == "claude-haiku-5-5" || canonical.includes("claude-haiku-4-5")
+  return canonical == firstPartyIds.CLAUDE_HAIKU_5_5.value || canonical.includes(firstPartyIds.CLAUDE_HAIKU_4_5.value)
 }
 
 function isToolSearchEnabledOptimistic(): bool uses shell {

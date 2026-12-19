@@ -1,8 +1,7 @@
 const FIRST_PARTY_DEFAULT_LEVEL = "high"
 const EXTERNAL_DEFAULT_LABEL = "default"
 const NO_EFFORT_CONTROL_LABEL = "no effort control"
-const WIRE_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-const GPT_MEDIUM = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]
+const WIRE_EFFORTS = gptPins.WIRE_EFFORT_WORDS
 
 type EffortVocabularyView = { kind: "none" | "provider" | "ladder", vocabulary: string[], thinkingGated: bool, thinkingOffWire: string | null, steps: Map<string, string> }
 
@@ -51,14 +50,7 @@ const LAUNCH_FAMILIES: LaunchFamily[] = [
 
 const LAUNCH_FLAGS = ["opus47", "opus48", "fable5", "fable51", "fable52", "sonnet55", "sonnet5", "opus55", "opus5"]
 
-const FAMILY_PROBES: FamilyProbe[] = [
-  { display: "Opus 4.5+", probes: ["claude-opus-4-5"] },
-  { display: "Opus 4.7+", probes: ["claude-opus-4-7"] },
-  { display: "Sonnet 4.6+", probes: ["claude-sonnet-4-6"] },
-  { display: "Sonnet 5", probes: ["claude-sonnet-5"] },
-  { display: "Fable", probes: ["claude-fable-5", "claude-fable-5-1", "claude-fable-5-2"] },
-  { display: "GPT", probes: ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"] }
-]
+const FAMILY_PROBES: FamilyProbe[] = cataloguePins.FAMILY_PROBES.value
 
 let noted: SessionEffortFacts | null = null
 
@@ -167,7 +159,7 @@ function modelSupportsXHighEffort(modelId: string): bool {
 }
 
 function gptListDefault(model: string): string | null {
-  return GPT_MEDIUM.includes(model) ? "medium" : model == "gpt-5.2" ? "none" : null
+  return gptPins.gptDisplayPin(model)?.defaultReasoningEffort ?? null
 }
 
 function unpinned(unpins: json.Value, flag: string): bool {

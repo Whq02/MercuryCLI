@@ -1,39 +1,9 @@
 function choose(model: string): route.Target | null {
-  let variant = ""
-  switch (model) {
-    case "claude-fable-5-2":
-    case "claude-mythos-5-2":
-    case "claude-haiku-5-5":
-    case "claude-sonnet-5-5":
-    case "claude-fable-5-1":
-    case "claude-opus-5-5":
-    case "claude-mythos-5-1":
-    case "claude-sonnet-5":
-    case "claude-fable-5":
-    case "claude-mythos-5":
-    case "claude-opus-5":
-    case "claude-opus-4-8":
-    case "claude-opus-4-7":
-      variant = "messages+low+medium+high+xhigh+max"
-    case "claude-opus-4-6":
-    case "claude-sonnet-4-6":
-    case "claude-opus-4-5":
-    case "claude-opus-4-5-20251101":
-      variant = "messages+low+medium+high+max"
-    case "claude-haiku-4-5":
-    case "claude-haiku-4-5-20251001":
-      variant = "messages+noeffort"
-    default:
-      return model.includes("/") ? null : homeLane(model)
-  }
-  return { family: "anthropic", wire: "anthropic", host: "api.anthropic.com", port: 443, path: "/v1/messages", model: model, auth: "x-api-key", variant: variant }
+  return model.includes("/") ? null : homeLane(model)
 }
 
 function homeLane(model: string): route.Target {
   const m = builtInModelTable.familyDefaultsModel(model).toLowerCase()
-  const full = m.includes("haiku-5-5") || m.includes("sonnet-5") || m.includes("opus-5") || m.includes("opus-4-7") || m.includes("opus-4-8") || m.includes("fable") || m.includes("mythos")
-  const toMax = m.includes("opus-4-5") || m.includes("opus-4-6") || m.includes("sonnet-4-6")
-  const legacy = m.includes("haiku") || m.includes("sonnet") || m.includes("opus")
-  const variant = full ? "messages+low+medium+high+xhigh+max" : toMax ? "messages+low+medium+high+max" : legacy ? "messages+noeffort" : "messages+low+medium+high"
+  const variant = familyPins.messagesVariant(m)
   return { family: "anthropic", wire: "anthropic", host: "api.anthropic.com", port: 443, path: "/v1/messages", model: model, auth: "x-api-key", variant: variant }
 }

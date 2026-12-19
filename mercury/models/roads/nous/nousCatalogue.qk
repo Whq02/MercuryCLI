@@ -3,7 +3,7 @@ const NOUS_MODEL_GROUP = "Mercury \u{2014} Nous Portal models"
 const NOUS_CONNECT_OPTION_VALUE = "__mercury_nous_connect__"
 const NOUS_EXPAND_OPTION_VALUE = "__mercury_nous_expand__"
 const NOUS_PICKER_ROW_BOUND = 24
-const NOUS_PORTAL_RECOMMENDED = ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-astra", "openai/gpt-6.2-sol", "google/gemini-4-argon", "deepseek/deepseek-v4.1-flash-1017"]
+const NOUS_PORTAL_RECOMMENDED = cataloguePins.NOUS_PORTAL_RECOMMENDED.value
 
 type Availability = { ready: bool, why: string, reason: string, modelCount: int, source: string }
 

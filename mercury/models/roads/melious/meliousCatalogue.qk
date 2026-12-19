@@ -1,5 +1,5 @@
 const MELIOUS_FLAVORS = ["balanced", "speed", "price", "eco", "batch", "free"]
-const MELIOUS_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+const MELIOUS_EFFORTS = cataloguePins.MELIOUS_EFFORTS.value
 
 function isMeliousModelId(id: string): bool {
   return id.trim().toLowerCase().startsWith("melious/")

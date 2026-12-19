@@ -117,7 +117,7 @@ function windowOf(ref: string): int {
   if (lower.includes("opus") || lower.includes("sonnet") || lower.includes("gemini")) {
     return 1000000
   }
-  return lower.startsWith("gpt_5") || lower.startsWith("gpt-5") ? 400000 : 200000
+  return lower.startsWith("gpt_5") || lower.startsWith(modelIds.GPT_5.value) ? 400000 : 200000
 }
 
 function duoModels(run: slotSignIn.Run, token: string): slotSignIn.SignInModel[] uses shell, network fails slotSignIn.Failed | slotSignIn.Stopped {

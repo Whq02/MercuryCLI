@@ -144,7 +144,7 @@ function helperModelChoicesFor(session: localDiscovery.LocalModelRecord | null):
   const has4b = banked4b() != null
   const twoBOnDisk = readHelper2bOnDisk()
   const engine = heldHelperEngine()
-  const four = localEngineModels.engineCheckpointOf("qwen3.5-4b") ?? localEngineModels.QWEN_2B_GGUF
+  const four = localEngineModels.engineCheckpointOf(modelIds.QWEN3_5_4B.value) ?? localEngineModels.QWEN_2B_GGUF
   const twoBResult = helperCheckpointFit(localEngineModels.QWEN_2B_GGUF, HELPER_2B_WINDOW, machine, reserved)
   const fourBResult = helperCheckpointFit(four, HELPER_4B_WINDOW, machine, reserved)
   const twoBFit = fitWords(twoBResult)

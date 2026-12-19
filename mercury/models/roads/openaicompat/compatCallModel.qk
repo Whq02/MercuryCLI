@@ -68,7 +68,7 @@ function keyOf(road: Road): Key uses files, shell, network, clock, random, scree
 
 function preservedReasoning(road: Road): bool uses files, shell, secrets {
   const id = road.wireId.toLowerCase()
-  return road.dialect == "vllm" || road.dialect == "sglang" || road.dialect == "llamacpp" || id == "kimi-k3" || id == "moonshotai/kimi-k3" || hostRequest.hostNeedsReasoningBack(hostRequest.hostRequestFacts(road.endpoint), road.wireId)
+  return road.dialect == "vllm" || road.dialect == "sglang" || road.dialect == "llamacpp" || id == modelIds.KIMI_K3.value || id == modelIds.MOONSHOTAI_KIMI_K3.value || hostRequest.hostNeedsReasoningBack(hostRequest.hostRequestFacts(road.endpoint), road.wireId)
 }
 
 function imagesSupported(model: string): bool uses files, shell, secrets {
@@ -190,7 +190,7 @@ function extras(road: Road, args: compatWire.LaneExtrasArgs, model: string, idSl
         kimi.set("id_slot", idSlot)
       }
     }
-    const effort = kimiPins.kimiWireEffort("kimi-k3", args.effortValue ?? "max") ?? gptPins.nearestSupportedWireEffort(args.effortValue ?? "max", kimiPins.kimiEffortsFor("kimi-k3"))
+    const effort = kimiPins.kimiWireEffort(modelIds.KIMI_K3.value, args.effortValue ?? "max") ?? gptPins.nearestSupportedWireEffort(args.effortValue ?? "max", kimiPins.kimiEffortsFor(modelIds.KIMI_K3.value))
     if (effort != null) {
       kimi.set("reasoning_effort", effort)
     }
@@ -234,7 +234,13 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
     headers.set(affinity, processState.getSessionId())
   }
   const selected = built.get("reasoning_effort")
-  const effort = road.dialect == "responses" ? selected != null && selected.kind == "string" ? selected.string : "" : road.dialect == "generatecontent" && !(compatCatalogue.cachedCompatCatalogue(road.endpoint)?.efforts.get(road.wireId) ?? []).includes(request.effort) ? "" : request.effort
+  const effort = road.dialect == "responses" ? selected != null && selected.kind == "string" ? selected.string : "" : request.effort
+  if (road.dialect == "generatecontent") {
+    const generation = geminiCallModel.generationConfig(road.wireId, request.maxOutput, effort)
+    if (generation != null) {
+      built.set("generationConfig", wirecore.parse(generation))
+    }
+  }
   return { ...request, effort, extra: json.stringify(built), extraHeaders: headers.size == 0 ? null : headers }
 }
 

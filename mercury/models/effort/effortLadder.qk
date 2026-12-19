@@ -1,4 +1,4 @@
-const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"]
+const EFFORT_LEVELS = familyPins.DEFAULT_LEVELS.value
 
 function isEffortLevel(v: string): bool {
   return EFFORT_LEVELS.includes(v)

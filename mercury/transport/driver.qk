@@ -1,7 +1,5 @@
 const VERSION = "2023-06-01"
 const SSE = "text/event-stream"
-const FINITE = 16777216
-const REFUSAL = 65536
 const RELAY_GLANCE_MS = 100
 const TOTAL_TIMEOUT_MS = 50 * 60000
 
@@ -33,7 +31,7 @@ type Stream = {
   head: bool,
   headers: Map<string, string>,
   whole: string[],
-  size: int,
+  collectWhole: bool,
   fault: dialog.Fault | null,
   quietMs: int,
   idleMs: int,
@@ -105,7 +103,7 @@ function blank(r: dialog.Request, target: route.Target, wait: Windows): Stream u
     head: false,
     headers: new Map(),
     whole: [],
-    size: -1,
+    collectWhole: false,
     fault: null,
     quietMs: wait.quietMs,
     idleMs: wait.idleMs,
@@ -523,11 +521,11 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
       return stop(s, refused)
     }
     if (p.code == 200 && p.media == "application/json" && p.framed && (s.target.wire == "completions" || s.target.wire == "anthropic")) {
-      s.size = 0
+      s.collectWhole = true
     } else if (p.code != 200 || p.media != media(s.target.wire)) {
       return stop(s, { kind: "protocol", message: "the provider answered in a format this wire does not read", retryMs: -1 })
     }
-    if (s.size < 0) {
+    if (!s.collectWhole) {
       quieten(s, s.quietMs > 0 ? s.quietMs : s.idleMs)
     }
   }
@@ -536,7 +534,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
     s.tally.bytes += p.body.length
     s.tally.lastByteAtMs = clock.now()
   }
-  if (s.head && !s.heard && s.size < 0 && (p.body.length > 0 || p.messages.length > 0)) {
+  if (s.head && !s.heard && !s.collectWhole && (p.body.length > 0 || p.messages.length > 0)) {
     s.heard = true
     quieten(s, s.idleMs)
   }
@@ -592,12 +590,10 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
 
 function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault uses clock, network {
   let parts: string[] = [String.fromCharCode(...first.body)]
-  let size = first.body.length
   let done = first.done
-  while (!done && size < REFUSAL) {
+  while (!done) {
     const p = pull(s, 0)
     parts.push(String.fromCharCode(...p.body))
-    size += p.body.length
     done = p.done
   }
   const follow = s.follow
@@ -733,30 +729,28 @@ function fellBack(mut s: Stream, riding: openaiSocketTransport.Riding, why: stri
 }
 
 function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, random {
-  if (s.size >= 0) {
-    s.size += p.body.length
-    if (s.size > FINITE) {
-      return stop(s, { kind: "protocol", message: "the provider's reply was longer than 16 MiB", retryMs: -1 })
-    }
+  if (s.collectWhole) {
     if (p.body.length > 0) {
       s.whole.push(String.fromCharCode(...p.body))
     }
     if (!p.done || p.error != "") {
       return []
     }
+    const body = s.whole.join("")
+    s.whole = []
     let whole = s.dump
     if (whole != null) {
-      wireDumpReader.takeWhole(whole, s.whole.join(""))
+      wireDumpReader.takeWhole(whole, body)
       s.dump = whole
     }
     if (s.target.wire == "anthropic") {
       let a = s.anthropic
-      const answered = anthropic.finite(a, s.whole.join(""))
+      const answered = anthropic.finite(a, body)
       s.anthropic = a
       return answered
     }
     let c = s.completions
-    const said = completions.finite(c, s.whole.join(""))
+    const said = completions.finite(c, body)
     s.completions = c
     return said
   }

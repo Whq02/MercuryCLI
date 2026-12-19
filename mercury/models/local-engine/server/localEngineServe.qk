@@ -47,7 +47,7 @@ type Asked = { ok: bool, method: string, path: string, headers: Map<string, stri
 
 type Upstream = { status: int, headers: Map<string, string> }
 
-const ENGINE_EFFORTS = ["max", "xhigh", "high", "medium", "low", "minimal", "none"]
+const ENGINE_EFFORTS = checkpointPins.ENGINE_EFFORTS.value
 const DEFAULT_DRAIN_SECONDS = 20
 const REQUEST_BODY_MAX_BYTES = 67108864
 const HEAD_MAX_BYTES = 65536

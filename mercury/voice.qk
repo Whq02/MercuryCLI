@@ -1,5 +1,5 @@
 const PIECE = 65536
-const VOXTRAL = "voxtral-mini-tts-3-0"
+const VOXTRAL = modelIds.VOXTRAL_MINI_TTS_3_0.value
 const WAIT = 300000
 const SPOKEN = 67108864
 
@@ -13,7 +13,7 @@ function road(chat: route.Target): Road | null {
     return null
   }
   if (chat.family == "openai" && chat.host == "api.openai.com") {
-    return { prefix: "/v1/audio/", speaker: "gpt-4o-mini-tts", voice: "alloy", formats: ["mp3", "wav", "opus", "aac", "flac", "pcm"], longest: 4096 }
+    return { prefix: "/v1/audio/", speaker: modelIds.GPT_4O_MINI_TTS.value, voice: "alloy", formats: ["mp3", "wav", "opus", "aac", "flac", "pcm"], longest: 4096 }
   }
   if (chat.family == "groq" && chat.host == "api.groq.com") {
     return { prefix: "/openai/v1/audio/", speaker: "canopylabs/orpheus-v1-english", voice: "troy", formats: ["mp3", "wav", "flac", "ogg"], longest: 0 }

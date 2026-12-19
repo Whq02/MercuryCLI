@@ -1,4 +1,4 @@
-const EFFORT_SUFFIX_ORDER = ["low", "medium", "high", "xhigh", "max"]
+const EFFORT_SUFFIX_ORDER = cataloguePins.EFFORT_SUFFIX_ORDER.value
 
 const CARRIERS = ["google", "openrouter", "nous", "orcarouter", "melious", "groq", "cerebras", "fireworks", "zen", "together", "local", "hf", "devin", "bedrock", "models"]
 

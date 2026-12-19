@@ -82,16 +82,16 @@ function hostDownloadWords(recipe: recipes.HostRecipe): string {
 }
 
 function perTokenVendor(model: string): string[] | null {
-  if (model == "moonshotai/Kimi-K3") {
+  if (model == modelIds.MOONSHOTAI_KIMI_K3_WEIGHTS.value) {
     return ["Kimi", "https://platform.kimi.ai"]
   }
-  if (model.startsWith("Qwen/Qwen3.8-2.4T-A95B") || model.startsWith("RadixArk/Qwen3.8-2.4T-A95B")) {
+  if (model.startsWith(modelIds.QWEN_QWEN3_8_2_4T_A95B.value) || model.startsWith(modelIds.RADIXARK_QWEN3_8_2_4T_A95B.value)) {
     return ["Qwen Cloud", "https://www.qwencloud.com"]
   }
-  if (model.startsWith("zai-org/GLM-5.3")) {
+  if (model.startsWith(modelIds.ZAI_ORG_GLM_5_3.value)) {
     return ["Z.AI", "https://z.ai"]
   }
-  if (model.startsWith("deepseek-ai/DeepSeek-V4-Pro")) {
+  if (model.startsWith(modelIds.DEEPSEEK_AI_DEEPSEEK_V4_PRO.value)) {
     return ["DeepSeek", "https://www.deepseek.com/"]
   }
   if (model.startsWith("XiaomiMiMo/MiMo-V2.6")) {

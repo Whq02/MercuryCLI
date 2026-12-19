@@ -34,7 +34,7 @@ function includeUsage(): json.Value {
   return usage
 }
 
-const OPENROUTER_REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+const OPENROUTER_REASONING_EFFORTS = gptPins.WIRE_EFFORT_WORDS
 
 function openrouterExtras(args: LaneExtrasArgs, vocabulary: string[]): Map<string, json.Value> {
   const asked = args.effortValue
@@ -69,15 +69,7 @@ function buildCompatSlotExtras(args: LaneExtrasArgs): Map<string, json.Value> {
 }
 
 function localServerEfforts(server: string): string[] {
-  switch (server) {
-    case "ollama":
-      return ["none", "low", "medium", "high", "max"]
-    case "vllm", "sglang", "llamacpp":
-      return ["minimal", "low", "medium", "high", "xhigh", "max"]
-    case "mercury":
-      return ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-  }
-  return []
+  return familyPins.localServerEfforts(server)
 }
 
 function localServerStatesThinking(server: string): bool {

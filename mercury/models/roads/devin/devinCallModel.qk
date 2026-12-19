@@ -1,4 +1,4 @@
-const DEVIN_OUTPUT_TOKENS = 64000
+const DEVIN_OUTPUT_TOKENS = cataloguePins.DEVIN_OUTPUT_TOKENS.value
 
 const DEVIN_AUTH_REMEDY = "sign in again with /logins devin, or set a valid WINDSURF_API_KEY."
 
