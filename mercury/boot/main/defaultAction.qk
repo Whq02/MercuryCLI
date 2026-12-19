@@ -265,9 +265,9 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   if (request.message == null && (interactive || prompt == null)) {
     const resumedId = chosen == "" ? null : transcriptsPaths.sessionIdOf(chosen)
     if (resumedId != null) {
-      const back = hopIntoSession.focusResumedSession(resumedId, chosen, { title: title == "" ? null : title, permissionMode: null, model: null, effort: null, restart: false })
+      const back = hopIntoSession.openResumedSession(resumedId, chosen, { title: title == "" ? null : title, permissionMode: null, model: null, effort: null, restart: false })
       if (!back.ok) {
-        screen.error(`Failed to resume session ${resumedId}: ${back.reason}`)
+        screen.error(hopIntoSession.resumeFailedLine(resumedId, back.reason))
         return 1
       }
     } else {

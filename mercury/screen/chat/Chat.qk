@@ -59,6 +59,10 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     }
     return status
   }
+  const unresumed = hopIntoSession.resumeDueLanded()
+  if (unresumed != "") {
+    screen.error(unresumed)
+  }
   const status = lined(allowCommands, chatting)
   crew.close()
   useChatAsks.seatAsksLeft()
@@ -103,6 +107,10 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   const made = fresh(chatting)
   chat.hold(false)
   chat.dressed(made, clock.now())
+  const unresumed = hopIntoSession.resumeDueLanded()
+  if (unresumed != "") {
+    chat.warned(unresumed, clock.now())
+  }
   tipScheduler.tipPacing(clock.now())
   if (switchedOff != null) {
     chat.toast(switchedOff, clock.now())
@@ -330,6 +338,11 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     workbenchCommand.tick()
     workbenchProjection.tick(clock.now())
     useChatTitle.keptAwake()
+    const home = MercuryHome.takeLanded()
+    if (home != null) {
+      chat.setAppState(state => ({ ...state, homeFacts: home }))
+      chat.repaint(clock.now())
+    }
     if (chat.backgroundAsked()) {
       const receipt = focusedConnector.backgroundShell()
       if (receipt.outcome != "applied") {
