@@ -44,13 +44,13 @@ function seatInitialPermissionMode(override: string | null): string uses files, 
   }
   const saved = permissionSetup.resolveSavedPermissionMode()
   if (saved == null) {
-    return "flow"
+    return permissionSetup.sessionStartMode()
   }
   const notification = saved.notification
   if (notification != null) {
     debugLog.logForDebugging(`[daemon] ${notification}`, "debug")
   }
-  return asHeadless(saved.mode) ?? "flow"
+  return asHeadless(saved.mode) ?? permissionSetup.sessionStartMode()
 }
 
 function buildConcourseWorkerSpec(args: SpecArgs): headlessRun.RunnerChildSpec uses files, shell, clock, random, screen, secrets {

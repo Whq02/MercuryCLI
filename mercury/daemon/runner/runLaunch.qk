@@ -2,7 +2,8 @@ function booted(given: Map<string, string[]>): int uses files, shell, screen, ne
   const switchedOff = sovereignKillswitch.checkAndDisableSovereignIfNeeded() != null
   const sovereign = commandLine.on(given, "sovereign") && !switchedOff
   budgetGuard.armedBy(given, clock.now())
-  const asking = permissionMode.permissionModeFromString(commandLine.text(given, "mode") ?? "flow")
+  const typedMode = permissionMode.permissionModeFromString(commandLine.text(given, "mode") ?? permissionSetup.sessionStartMode())
+  const asking = typedMode == "flow" ? permissionSetup.sessionStartMode() : typedMode
   const mode = sovereign ? "sovereign" : switchedOff && asking == "sovereign" ? "default" : asking
   const allowed = sovereign || mode == "dontAsk"
   const asked = commandLine.text(given, "model") ?? engineModel.getEngineModel()

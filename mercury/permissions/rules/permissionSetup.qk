@@ -223,6 +223,10 @@ function isFlowGateEnabled(): bool uses files, shell {
   return !guardrailsFlag("disableFlowMode")
 }
 
+function sessionStartMode(): permissionMode.PermissionMode uses files, shell {
+  return isFlowGateEnabled() ? "flow" : "default"
+}
+
 function isSovereignDisabled(): bool uses files, shell {
   return guardrailsFlag("disableSovereignMode")
 }
@@ -323,7 +327,7 @@ function resolveSessionPermissionMode(permissionModeCli: string | null, dangerou
 function resolvePermissionModeCandidates(candidates: permissionMode.PermissionMode[], dangerouslySkipPermissions: bool): ResolvedMode uses files, shell {
   const sovereignDisabled = isSovereignDisabled()
   let notification: string | null = null
-  let resolvedMode: permissionMode.PermissionMode = isFlowGateEnabled() ? "flow" : "default"
+  let resolvedMode = sessionStartMode()
   for (const candidate of candidates) {
     if (candidate == "sovereign") {
       if (sovereignDisabled) {
