@@ -141,7 +141,7 @@ function draw(previous: Frame, next: Frame, measured: Measured | null = null): s
 function compose(previous: Frame, next: Frame, measured: Measured | null = null): string {
   const whole = previous.width != next.width || previous.height != next.height
   let body: string[] = []
-  if (whole) {
+  if (whole && previous.width > 0 && previous.height > 0) {
     body.push(CLEAR)
   }
   for (let i = 0; i < next.rows.length; i += 1) {
