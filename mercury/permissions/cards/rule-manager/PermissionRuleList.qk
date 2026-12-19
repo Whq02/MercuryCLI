@@ -166,7 +166,7 @@ function press(s: State, key: keys.Key, columns: int): Pressed {
     return { state: switched(s, key.name == "left" || key.shift ? -1 : 1), order: "" }
   }
   if (s.headerFocused) {
-    if (key.name == "down" || key.name == "enter") {
+    if (key.name == "down") {
       return { state: { ...s, headerFocused: false }, order: "" }
     }
     return { state: s, order: "" }
