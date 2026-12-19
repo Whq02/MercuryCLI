@@ -8,7 +8,7 @@ function place(t: schema.Tree, b: schema.Table, id: int, expected: int): int {
     const source = origin(t, id)
     return source < 0 ? -1 : declared(t, source, t.types[actual], back)
   }
-  const union = actual == typekey.FLOAT ? b.symbols.get(t.types[typekey.base(t, expected)]) : null
+  const union = typekey.real(actual) ? b.symbols.get(t.types[typekey.base(t, expected)]) : null
   if (union == null) {
     return into(t, id, t.types[expected], t.types[actual])
   }
@@ -157,7 +157,11 @@ function slot(expected: string, actual: string): int {
   while (i < expected.length && i < actual.length && expected.charCodeAt(i) == actual.charCodeAt(i)) {
     i += 1
   }
-  if (i + 3 > expected.length || i + 5 > actual.length || expected.slice(i, i + 3) != syntax.INT || actual.slice(i, i + 5) != syntax.FLOAT || !bounded(expected, i)) {
+  if (i + 3 > expected.length || expected.slice(i, i + 3) != syntax.INT || !bounded(expected, i)) {
+    return -1
+  }
+  const fixed = i + 3 <= actual.length && (actual.slice(i, i + 3) == syntax.HALF || actual.slice(i, i + 3) == syntax.SINGLE) && bounded(actual, i)
+  if (!fixed && (i + 5 > actual.length || actual.slice(i, i + 5) != syntax.FLOAT)) {
     return -1
   }
   return ints(expected.slice(0, i))
