@@ -133,11 +133,15 @@ function predecessorSockPidOf(entry: string, plane: string): int | null uses fil
 }
 
 function controlConnectPath(): string uses files, shell fails ControlFolder {
-  const state = readDaemonState()
+  return controlConnectPathIn(daemonDir())
+}
+
+function controlConnectPathIn(dir: string): string uses files, shell fails ControlFolder {
+  const state = daemonHome.readDaemonStateIn(dir)
   if (state != null && paths.isAbsolute(filesPath.style(), state.controlSock) && state.pid > 0 && shell.alive(state.pid)) {
     return state.controlSock
   }
-  return controlSockPath()
+  return controlPathIn(dir)
 }
 
 function controlKeyPath(): string uses files, shell {
@@ -404,7 +408,7 @@ function rpcOnce(line: string, timeoutMs: int, path: string, opts: RpcOptions): 
 function forMember(member: profiles.Member, asked: Map<string, json.Value>, timeoutMs: int): protocol.DaemonReply uses files, shell, network, clock {
   if (member.own) return daemonControlRpc(asked, { timeoutMs })
   const dir = paths.join(filesPath.style(), member.home, "daemon")
-  const sock = controlPathIn(dir) catch (e: ControlFolder) {
+  const sock = controlConnectPathIn(dir) catch (e: ControlFolder) {
     return protocol.refused("ENOCONN", e.words)
   }
   return daemonControlRpc(asked, { timeoutMs, path: sock, profileDir: dir, knowHost: false })
