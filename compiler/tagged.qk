@@ -170,6 +170,7 @@ function refine(t: schema.Tree, b: schema.Table, mut s: schema.Scope, subject: i
 }
 
 function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: int, label: int, positive: bool) {
+  if (label < 0) { return }
   if (t.nodes[member].target == builtin.TYPEOF && t.nodes[label].tag == tag.STRING_LIT) {
     const kids = t.nodes[member].kids
     refine(t, b, s, kids[kids.length - 1], t.nodes[label].text, positive)
