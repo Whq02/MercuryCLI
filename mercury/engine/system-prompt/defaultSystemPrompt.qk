@@ -210,10 +210,14 @@ function wrapperSectionsOf(frozen: string | null): systemPromptComposer.NamedSec
   return sections
 }
 
+function contractSection(): systemPromptSections.SystemPromptSection {
+  return systemPromptSections.systemPromptSection("mercury-contract", () => json.stringify(mercuryContract.getMercuryContractSections()), "product")
+}
+
 function composed(law: string, liveHead: string, frozenHead: string | null, dynamicSpecs: systemPromptSections.SystemPromptSection[]): string[] uses shell, files, clock, screen, random {
   const dynamicResolved = systemPromptSections.resolveSystemPromptSections(dynamicSpecs)
   const closing = systemPromptSections.resolveSystemPromptSections([
-    systemPromptSections.systemPromptSection("mercury-contract", () => json.stringify(mercuryContract.getMercuryContractSections()), "product"),
+    contractSection(),
     systemPromptSections.systemPromptSection("anti-sycophancy", () => {
       const arm = antiSycophancy.getAntiSycophancyAlwaysOnSection()
       return arm.length > 0 ? arm.join("\n\n") : null
@@ -252,7 +256,7 @@ function environmentSection(model: string, local: bool): systemPromptSections.Sy
 function prepareForRunner(model: string) uses files, shell, clock, random, screen {
   if (model == "" || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE")) || turnPrompt.briefs().custom != null) return
   const local = localPromptProfile.localPromptProfileApplies(model)
-  systemPromptSections.resolveSystemPromptSections([languageSpec(), memorySection(), environmentSection(model, local)])
+  systemPromptSections.resolveSystemPromptSections([languageSpec(), memorySection(), environmentSection(model, local), contractSection()])
 }
 
 door function prepareRunnerSections(model: string) uses files, shell, clock, random, screen {
