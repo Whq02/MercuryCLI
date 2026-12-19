@@ -16,7 +16,8 @@ function unread(): LiveContextUsage {
 
 function getLiveContextUsage(history: dialog.Turn[], model: string): LiveContextUsage uses files, shell {
   const observed = focusedConnector.usage().context
-  if (observed != null && observed.window > 0 && observed.usedPct != null) {
+  const fill = messageContextFill.messageContextFill(history)
+  if (observed != null && observed.window > 0 && observed.usedPct != null && (observed.fillSource == "usage" || fill.source != "usage")) {
     const focused = useDisplayedSessionModel.contextFillOf(observed)
     return {
       usedPct: focused.usedPct,
@@ -33,7 +34,6 @@ function getLiveContextUsage(history: dialog.Turn[], model: string): LiveContext
   }
   const resolution = factsCapabilities.resolveContextWindow(model)
   const window = resolution.effectiveWindow
-  const fill = messageContextFill.messageContextFill(history)
   const hasResponse = history.some(turn => realConversation.modelReply(turn))
   if (fill.source != "usage" && !hasResponse) {
     return { ...unread(), window, windowSource: resolution.source, windowPinned: resolution.source == "static-pin" && resolution.pinAwaitingLive }

@@ -11,7 +11,19 @@ function advance(mut s: chat.Screen, bytes: string, now: int): int uses files, s
   useTurnEndPing.fire(s, now)
   renderer.paint(s, now)
   const pasteWait = usePasteHandler.pendingFor(s.state.composer, now)
-  return min(min(useBlink.wait(now), pasteWait < 0 ? IDLE : pasteWait), s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, useComposerState.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE)
+  const active = s.state.busy || s.lines.length > 0 || s.opening != "" || s.state.crewOrders.length > 0 || pointer.drifting(s.state.pointer, s.pane) != 0
+  const crew = s.state.crew.some(seat => seat.state == "running")
+  const ready = composer.breathing(s.state.composer, useComposerState.facts(s.state))
+  let wait = min(useBlink.wait(now), pasteWait < 0 ? IDLE : pasteWait)
+  if (s.reader.pending != "") {
+    wait = min(wait, HELD)
+  }
+  if (active) {
+    const frame = s.state.live.mode == "requesting" ? liveGlyphs.FOCAL_TICK_MS : liveGlyphs.WORK_TICK_MS
+    return min(wait, min(TICK, motionGovernor.frameWait(now, frame)))
+  }
+  const tick = crew ? liveGlyphs.WORK_TICK_MS : ready ? liveGlyphs.READY_TICK_MS : liveGlyphs.DECOR_TICK_MS
+  return motionGovernor.nextIdleFrame(s.state.motion, s.state.pointer.focused, now, tick, crew ? min(wait, CREW) : wait)
 }
 
 function leaving(mut s: chat.Screen, bytes: string): int {

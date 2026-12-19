@@ -16,7 +16,7 @@ src/screen/cockpit/crewView.ts -> mercury/screen/cockpit/crewView.qk
 src/screen/cockpit/crewmateWords.ts -> mercury/screen/cockpit/crewmateWords.qk
 src/screen/cockpit/helmFocus.ts -> mercury/screen/cockpit/helmFocus.qk
 src/screen/cockpit/liveGlyphs.ts -> mercury/screen/cockpit/liveGlyphs.qk
-src/screen/cockpit/motionGovernor.ts -> mercury/screen/cockpit/motionGovernor.qk (NotYet inside)
+src/screen/cockpit/motionGovernor.ts -> mercury/screen/cockpit/motionGovernor.qk
 src/screen/cockpit/motionSetting.ts -> mercury/screen/cockpit/motionSetting.qk
 src/screen/cockpit/promptProvenance.ts -> mercury/screen/cockpit/promptProvenance.qk
 src/screen/cockpit/recessBackdrop.ts -> mercury/screen/cockpit/recessBackdrop.qk
@@ -740,7 +740,7 @@ src/screen/spinner/seatClock.ts -> mercury/chat.qk (folded: a turn woken from wa
 src/screen/spinner/ShimmerChar.tsx -> mercury/screen/spinner/Spinner.qk (folded: shimmer)
 src/screen/spinner/ShimmerMessage.tsx -> mercury/screen/spinner/Spinner.qk (folded: shimmer, the tool-use flash)
 src/screen/spinner/SpinnerAnimationRow.tsx -> mercury/screen/spinner/Spinner.qk (folded: SpinnerWithVerb; a hook's waiting suffix and the turn's promise words wait for the live turn facts that carry them)
-src/screen/spinner/SpinnerGlyph.tsx -> mercury/screen/spinner/Spinner.qk (folded: glyphAt and the attention tint)
+src/screen/spinner/SpinnerGlyph.tsx -> mercury/screen/spinner/Spinner.qk (folded: glyphAt, attention tint and reduced-motion breath)
 src/screen/spinner/StreamingHoldRow.tsx -> mercury/screen/spinner/Spinner.qk (folded)
 src/screen/spinner/glyphsAndColors.ts -> mercury/screen/spinner/Spinner.qk (folded: the frames are the glyph table's braille orbit ⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏ where today's turns a star; colours mix through themeTheme.lerpHex)
 src/screen/spinner/spinnerHud.ts -> mercury/screen/spinner/spinnerHud.qk

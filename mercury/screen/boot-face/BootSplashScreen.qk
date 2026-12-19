@@ -1,4 +1,3 @@
-const TICK = 80
 const IDLE = 500
 const HELD = 30
 const PASTE = 1048576
@@ -512,7 +511,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     }
     const shimmering = f.motion && !splashCore.glowSettled(now - f.began)
     const ahead = keyCarry.take()
-    const wait = ahead.length > 0 ? 0 : f.reader.pending != "" ? HELD : shimmering ? TICK : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
+    const wait = ahead.length > 0 ? 0 : f.reader.pending != "" ? HELD : shimmering ? motionGovernor.frameWait(now - f.began, greetingShimmer.SHIMMER_TICK_MS) : f.exitUntil > now ? min(IDLE, f.exitUntil - now + 1) : IDLE
     const bytes = screen.keys(wait)
     if (bytes == null) {
       f.landing = { kind: "quit", record: "", dir: "" }
