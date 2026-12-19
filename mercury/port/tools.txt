@@ -480,7 +480,7 @@ src/tools/kit/meta/launch.ts -> mercury/tools/kit/meta/metaLaunch.qk
 src/tools/task-stop/call.ts -> mercury/tools/task-stop/TaskStopTool.qk (folded: a background command and a crewmate by id or name; a paused crewmate and a finished one known only from disk not ported)
 src/tools/lsp/workspace/check.ts -> mercury/tools/lsp/workspace/workspaceCheck.qk
 src/tools/lsp/workspace/checkCommand.ts -> mercury/tools/lsp/workspace/checkCommand.qk (the checker runs through the Bash tool, hooks and the ask included; a command changed on the way is refused before it starts)
-src/tools/lsp/workspace/checkPlans.ts -> mercury/tools/lsp/workspace/checkPlans.qk (a project's own pyright runs under the node on PATH)
+src/tools/lsp/workspace/checkPlans.ts -> mercury/tools/lsp/workspace/checkPlans.qk (workspace Pyright or the bundled one, both on the bundled Node)
 src/tools/lsp/workspace/compilerOutput.ts -> mercury/tools/lsp/workspace/compilerOutput.qk
 src/tools/lsp/workspace/scope.ts -> mercury/tools/lsp/workspace/workspaceScope.qk
 src/tools/lsp/workspace/files.ts -> mercury/tools/lsp/workspace/workspaceFiles.qk

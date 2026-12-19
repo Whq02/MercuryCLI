@@ -58,6 +58,11 @@ function projectCheck(given: string[], root: string, use: tool.Use): CheckOutcom
       skipped.push(`${label} \u{2014} ${missingTool}`)
       continue
     }
+    const fault = lspTools.provisionPacks(plan.packs ?? [])
+    if (fault != "") {
+      skipped.push(`${label} \u{2014} ${fault}`)
+      continue
+    }
     const result = checkCommand.checkCommand(command, plan.cwd, use)
     const code = result.code
     if (code == null) {

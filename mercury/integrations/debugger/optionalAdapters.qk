@@ -5,7 +5,7 @@ const DOWNLOAD_TIMEOUT_MS = 600000
 const UNSAFE_NAME = regex.compile("[\\x00-\\x1f\\\\:]", "")
 const UNSAFE_PART = regex.compile("[. ]$", "")
 const DEVICE_NAME = regex.compile("^(con|prn|aux|nul|com\\d|lpt\\d)(\\.|$)", "i")
-const CARRIED = ["bge-base-en", "node", "typescript", "languageservices", "js", "debugpy", "pyright", "rope"]
+const CARRIED = ["bge-base-en", "node", "typescript", "languageservices", "js", "python", "debugpy", "pyright", "rope"]
 const NODE_HOSTS = ["nodejs.org", "launchpad.net", "launchpadlibrarian.net", "raw.githubusercontent.com"]
 const NODE_LIBRARY_LICENSES = ["lib/COPYING3", "lib/COPYING.RUNTIME"]
 const NODE_MEMBERS = ["bin/node", "LICENSE"]
@@ -39,6 +39,7 @@ const PINS: Pin[] = [
   { key: "bge-base-en", title: "BGE base English", version: "1.5-q8_0", repository: "https://huggingface.co/BAAI/bge-base-en-v1.5", license: "MIT", licenseFiles: [], licenseText: null, hosts: ["huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs.hf.co", "cas-bridge.xethub.hf.co", "us.aws.cdn.hf.co", "us-east-1.aws.cdn.hf.co", "us-west-2.aws.cdn.hf.co", "eu.aws.cdn.hf.co"], entry: "bge-base-en-v1.5-q8_0.gguf", assets: [
     { platform: "any", archive: "bge-base-en-v1.5-q8_0.gguf", url: "https://huggingface.co/CompendiumLabs/bge-base-en-v1.5-gguf/resolve/main/bge-base-en-v1.5-q8_0.gguf", bytes: 117974304, sha256: "ad1afe72cd6654a558667a3db10878b049a75bfd72912e1dabb91310d671173c", sha512: "", unpack: "keep", strip: 0 },
   ] },
+  vendoredPython.PACK,
   { key: "node", title: "Node.js", version: "26.14.0", repository: "https://github.com/nodejs/node", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: NODE_HOSTS, entry: "bin/node", assets: [
     { platform: "darwin-arm64", archive: "node-v26.14.0-darwin-arm64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz", bytes: 58318372, sha256: "1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
     { platform: "darwin-x64", archive: "node-v26.14.0-darwin-x64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-x64.tar.gz", bytes: 59814130, sha256: "beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
@@ -147,7 +148,7 @@ function optionalAdapterPlan(key: string): OptionalAdapterPlan | null uses files
       digests.push(a.sha256)
     }
     const windows = files.system() == "windows"
-    const entry = windows && (key == "codelldb" || key == "typescript") ? `${pin.entry}.exe` : windows && key == "node" ? "node.exe" : pin.entry
+    const entry = windows && (key == "codelldb" || key == "typescript") ? `${pin.entry}.exe` : windows && key == "node" ? "node.exe" : windows && key == "python" ? "python.exe" : pin.entry
     const style = filesPath.style()
     const licenseFiles = key == "node" && platform.startsWith("linux-") ? pin.licenseFiles.concat(NODE_LIBRARY_LICENSES) : pin.licenseFiles
     return { key, title: pin.title, version: pin.version, licenseFiles, licenseText: pin.licenseText, home, platform, destination: paths.join(style, paths.join(style, paths.join(style, home, CARRIED.includes(key) ? "vendor" : "adapters"), key), `${pin.version}-${platform}`), entry, hosts: pin.hosts, bytes, sha256: digests.length == 1 ? digests[0] : hash.sha256Hex(digests.join("\n")), assets }
@@ -333,6 +334,9 @@ function kept(path: string, asset: Asset): string {
   if (rel == "" || rel == "/") {
     return ""
   }
+  if (asset.unpack == "python") {
+    return vendoredPython.member(rel, asset.platform.startsWith("win32-"))
+  }
   const only = asset.only
   if (only != null && !only.some(head => rel.startsWith(head))) {
     return ""
@@ -394,7 +398,7 @@ function extractTarGz(bytes: string, destination: string, asset: Asset) uses fil
     fail AdapterInstall { message: prompts.ADAPTER_ARCHIVE_UNSUPPORTED }
   }
   const style = filesPath.style()
-  let names: string[] = []
+  let names = new Set<string>()
   let longName: string | null = null
   let at = 0
   while (at + 512 <= data.length) {
@@ -427,10 +431,10 @@ function extractTarGz(bytes: string, destination: string, asset: Asset) uses fil
       continue
     }
     const path = safeMember(raw)
-    if ((type != 0 && type != 48 && type != 53) || names.includes(path.toLowerCase())) {
+    if ((type != 0 && type != 48 && type != 53) || names.has(path.toLowerCase())) {
       fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
     }
-    names.push(path.toLowerCase())
+    names.add(path.toLowerCase())
     const rel = kept(path, asset)
     if (rel != "") {
       const target = paths.join(style, destination, rel)
@@ -761,7 +765,7 @@ function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source):
     for (const asset of plan.assets) {
       const archive = paths.join(style, stage, asset.archive)
       const bytes = archived(asset, plan.hosts, archive, source)
-      if (asset.unpack == "tgz") {
+      if (asset.unpack == "tgz" || asset.unpack == "python") {
         extractTarGz(bytes, unpack, asset)
       } else if (asset.unpack == "keep") {
         const kept = paths.join(style, unpack, asset.into != null ? `${asset.into}/${asset.archive}` : asset.archive)
@@ -773,7 +777,9 @@ function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source):
         extractZip(bytes, unpack, asset)
       }
     }
-    treeRecord(unpack)
+    if (plan.key == "python") {
+      vendoredPython.writeLicences(unpack)
+    }
     const licenseText = plan.licenseText
     if (licenseText != null && plan.licenseFiles.length > 0) {
       const target = paths.join(style, unpack, plan.licenseFiles[0])

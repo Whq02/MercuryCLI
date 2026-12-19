@@ -54,8 +54,15 @@ function probeBuiltinTsServer(cwd: string): TsProbe uses files, shell {
   let dir = paths.normalize(system, cwd)
   for (let i = 0; i < 40 && probe.projectVersion == ""; i += 1) {
     const home = paths.join(system, dir, "node_modules/typescript")
-    if (folders.exists(paths.join(system, home, "lib/typescript.js"))) {
-      break
+    const script = paths.join(system, home, "lib/typescript.js")
+    if (folders.exists(script) && manifestText(home, "name") == "typescript") {
+      const version = manifestText(home, "version")
+      const major = version.split(".")[0]
+      if (major == "5" || major == "6") {
+        probe.projectVersion = version
+        probe.typescriptPath = script
+        break
+      }
     }
     probe.projectVersion = nativeVersionAt(home)
     if (probe.projectVersion != "") {
@@ -94,6 +101,9 @@ function builtinTsServer(cwd: string): Named[] uses files, shell {
   if (!probe.available) {
     return []
   }
+  if (probe.typescriptPath.endsWith(".js")) {
+    return sidecar(cwd, probe.typescriptPath)
+  }
   let config = lspTypes.blank(probe.typescriptPath, ["--lsp", "-stdio"], TS_EXTENSION_TO_LANGUAGE, "mercury-builtin")
   config.workspaceFolder = cwd
   config.startupTimeout = 30000
@@ -110,19 +120,28 @@ function mercuryLspWebEnabled(): bool uses shell {
 }
 
 function builtinWebServer(cwd: string): Named[] uses files, shell {
-  if (!mercuryLspWebEnabled()) {
-    return []
-  }
+  return mercuryLspWebEnabled() ? sidecar(cwd, "") : []
+}
+
+function sidecar(cwd: string, typescriptPath: string): Named[] uses files, shell {
+  const ts = typescriptPath != ""
   const node = optionalAdapters.carriedPack("node")
   const modules = optionalAdapters.carriedPack("languageservices")
   if (node == null || modules == null) {
     return []
   }
-  const entry = respawnEntry.webSidecarEntry()
+  const entry = ts ? respawnEntry.tsSidecarEntry() : respawnEntry.webSidecarEntry()
   if (entry.script == "") {
     return []
   }
-  let config = lspTypes.blank(node.entry, [entry.script, "--lsp-web-sidecar"], WEB_EXTENSION_TO_LANGUAGE, "mercury-builtin")
+  const args = [entry.script, ts ? "--lsp-ts-sidecar" : "--lsp-web-sidecar"]
+  let config = lspTypes.blank(node.entry, args, ts ? TS_EXTENSION_TO_LANGUAGE : WEB_EXTENSION_TO_LANGUAGE, "mercury-builtin")
+  if (ts) {
+    let options: Map<string, json.Value> = new Map()
+    options.set("typescriptPath", typescriptPath)
+    config.initializationOptions = options
+    config.idleTimeoutMs = TS_IDLE_STOP_MS
+  }
   config.env.set("MERCURY_LSP_MODULES", modules.root)
   const libraries = optionalAdapters.nodeLibraryPath()
   if (libraries != null) {
@@ -132,7 +151,7 @@ function builtinWebServer(cwd: string): Named[] uses files, shell {
   config.startupTimeout = 30000
   config.maxRestarts = 2
   config.packs = ["node", "languageservices"]
-  return [{ name: MERCURY_WEB_SERVER_NAME, config }]
+  return [{ name: ts ? MERCURY_TS_SERVER_NAME : MERCURY_WEB_SERVER_NAME, config }]
 }
 
 function builtinImplementationInfo(name: string, cwd: string): Implementation | null uses files, shell {

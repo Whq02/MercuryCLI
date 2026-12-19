@@ -10,7 +10,14 @@ function opRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: str
   opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
   const uri = hostPaths.documentUri(env.absolutePath)
   const params = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${env.line - 1},"character":${env.character - 1}},"newName":${json.stringify(newName)}}`
-  const prepared = opsPrepare.prepareApply(w, env, opsPrepare.managerRequest("textDocument/rename", params), false, "")
+  let prepared = opsPrepare.prepareApply(w, env, opsPrepare.managerRequest("textDocument/rename", params), false, "")
+  const i = lspServerManager.getServerForFile(w, env.absolutePath)
+  if (prepared.ok && i >= 0 && w.servers[i].name == builtinServers.MERCURY_TS_SERVER_NAME && w.servers[i].config.pullIsPush) {
+    const problem = renameSafety.check(w, i, prepared, newName)
+    if (problem != "") {
+      prepared = opsPrepare.refusedPrepare(prompts.lspRequestFailed("textDocument/rename", builtinServers.MERCURY_TS_SERVER_NAME, problem))
+    }
+  }
   if (!prepared.ok) {
     let failed = opsTypes.out(prompts.lspRenameFailed(prepared.reason), 0, 0, "failed", "rename preparation failed \u{2014} nothing written")
     failed.applied = 0

@@ -152,13 +152,15 @@ function debugpyProbe(interpreter: string, vendor: string): string uses shell {
   const insert = vendor == "" ? "" : `sys.path.insert(0, ${json.stringify(vendor)})\n`
   const script = `import sys\nassert sys.version_info >= (3, 10), "python %d.%d < 3.10" % sys.version_info[:2]\n${insert}import debugpy\nimport debugpy._vendored.force_pydevd\nprint("%d.%d.%d" % sys.version_info[:3], debugpy.__version__)\n`
   try {
-    const out = shell.run(`${shellQuote.quote([interpreter, "-c", script])}`, PROBE_TIMEOUT_MS)
+    const out = shell.run([interpreter, "-B", "-c", script], PROBE_TIMEOUT_MS)
     if (out.code == 0) {
       return ""
     }
     const lines = out.stderr.trim().split("\n")
     const tail = lines.slice(lines.length > 2 ? lines.length - 2 : 0).join(" · ")
     return `${interpreter}: ${tail != "" ? tail.slice(0, 220) : `probe exited ${out.code}`}`
+  } catch (e: shell.NotStarted) {
+    return `${interpreter}: spawnSync ${interpreter} ENOENT`
   } catch (e: shell.TimedOut) {
     return `${interpreter}: ${prompts.dapProbeTimedOut(interpreter)}`
   }
@@ -190,14 +192,35 @@ door function probedPython(cwd: string, memoed: bool): Python uses files, shell 
   const vendorPin = flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? ""
   const candidates = pythonCandidates(cwd)
   const vendor = debugpyVendorRoot() ?? ""
-  const key = `${pin}\t${vendorPin}\t${vendor}\t${candidates.join(",")}`
+  const bundled = vendor == "" ? null : optionalAdapters.installedOptionalAdapter("python")
+  const key = `${pin}\t${vendorPin}\t${vendor}\t${bundled}\t${candidates.join(",")}`
   const memo = pythonMemo
   if (memo != null && (memo.ok || memoed) && key == pythonKey) {
     return memo
   }
   let failures: string[] = []
   let result: Python | null = null
+  if (bundled != null) {
+    const failure = debugpyProbe(bundled, vendor)
+    if (failure == "") {
+      let target = pin == "" ? bundled : ""
+      for (const interpreter of candidates) {
+        if (debugpyProbe(interpreter, vendor) == "") {
+          target = interpreter
+          break
+        }
+      }
+      if (target != "") {
+        result = { ok: true, command: bundled, args: [paths.join(filesPath.style(), vendor, "debugpy/adapter")], debuggee: target, hint: prompts.dapBundledDebugpy(bundled), reason: "", remedy: "" }
+      }
+    } else {
+      failures.push(failure)
+    }
+  }
   for (const interpreter of candidates) {
+    if (result != null) {
+      break
+    }
     if (result == null && vendor != "") {
       const failed = debugpyProbe(interpreter, vendor)
       if (failed == "") {
@@ -233,6 +256,9 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       a.attachShape = "connect"
       a.fileTypes = [".py"]
       a.installHint = p.hint
+      if (p.debuggee != p.command) {
+        a.launchDefaults.set("python", [p.debuggee])
+      }
       if (!p.ok) {
         a.preflightError = p.reason
       }
@@ -618,6 +644,9 @@ function isDapToolCatalogEnabled(cwd: string): bool uses files, shell {
   if (!mercuryDapEnabled()) {
     return false
   }
+  if (optionalAdapters.carriedPack("python") != null && optionalAdapters.carriedPack("debugpy") != null) {
+    return true
+  }
   if (lldbDap() != "" || fileTable().rows.size > 0 || envTable().rows.size > 0) {
     return true
   }
@@ -845,7 +874,7 @@ function carriedPacks(key: string): string[] uses shell {
     case "js":
       return (flagRegistry.flagEnv("MERCURY_JS_DEBUG_DAP") ?? "") == "" ? ["node", "js"] : ["node"]
     case "python":
-      return (flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? "") == "" ? ["debugpy"] : []
+      return (flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? "") == "" ? ["python", "debugpy"] : ["python"]
     case "php", "bash":
       return ["node"]
     default:

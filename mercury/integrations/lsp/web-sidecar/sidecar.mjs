@@ -1,10 +1,10 @@
-import { createRequire } from "node:module";
+import {createRequire as createPackRequire} from 'node:module';
+import {join as packPath} from 'node:path';
+const packRequire = createPackRequire(packPath(process.env.MERCURY_LSP_MODULES, 'package.json'));
 
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-const packRequire = createRequire(pathToFileURL(path.join(process.env.MERCURY_LSP_MODULES, "package.json")));
-const { TextDocument } = packRequire("vscode-languageserver-textdocument");
 
 var RPC_PARSE_ERROR = -32700;
 var RPC_METHOD_NOT_FOUND = -32601;
@@ -21,9 +21,7 @@ function createFrameWriter(output) {
 }
 var MAX_HEADER_BYTES = 16 * 1024;
 var MAX_BODY_BYTES = 64 * 1024 * 1024;
-var HEADER_END = `\r
-\r
-`;
+var HEADER_END = "\r\n\r\n";
 function createFrameReader(onMessage, onProtocolError) {
   let queue = [];
   let queued = 0;
@@ -54,13 +52,12 @@ function createFrameReader(onMessage, onProtocolError) {
   return (chunk) => {
     queue.push(chunk);
     queued += chunk.length;
-    for (;; ) {
+    for (; ; ) {
       if (expected === null) {
         const head = queue.length === 1 ? queue[0] : Buffer.concat(queue, Math.min(queued, MAX_HEADER_BYTES + HEADER_END.length));
         const headerEnd = head.indexOf(HEADER_END);
         if (headerEnd === -1 || headerEnd > MAX_HEADER_BYTES) {
-          if (queued >= MAX_HEADER_BYTES + HEADER_END.length)
-            refuse(`no end of header within ${MAX_HEADER_BYTES} bytes`);
+          if (queued >= MAX_HEADER_BYTES + HEADER_END.length) refuse(`no end of header within ${MAX_HEADER_BYTES} bytes`);
           return;
         }
         const header = head.subarray(0, headerEnd).toString("ascii");
@@ -77,8 +74,7 @@ function createFrameReader(onMessage, onProtocolError) {
         take(headerEnd + HEADER_END.length);
         expected = length;
       }
-      if (queued < expected)
-        return;
+      if (queued < expected) return;
       const body = take(expected).toString("utf8");
       expected = null;
       let parsed;
@@ -98,7 +94,7 @@ function createFrameReader(onMessage, onProtocolError) {
 }
 
 var LONGEST_TIMER_MS = 2147483647;
-var heldDelay = (delay) => delay === undefined ? undefined : Math.min(delay, LONGEST_TIMER_MS);
+var heldDelay = (delay) => delay === void 0 ? void 0 : Math.min(delay, LONGEST_TIMER_MS);
 function startTimeout(callback, delay, ...args) {
   return setTimeout(callback, heldDelay(delay), ...args);
 }
@@ -106,6 +102,7 @@ function stopTimeout(timeout) {
   clearTimeout(timeout);
 }
 
+var { TextDocument } = packRequire("vscode-languageserver-textdocument");
 var EXT_TO_LANGUAGE = {
   ".html": "html",
   ".htm": "html",
@@ -128,18 +125,22 @@ var JSONC_BASENAME_PATTERNS = [
 function webLanguageForUri(uri) {
   const p = uri.startsWith("file://") ? fileURLToPath(uri) : uri;
   const base = path.basename(p);
-  if (JSONC_BASENAME_PATTERNS.some((re) => re.test(base)))
-    return "jsonc";
+  if (JSONC_BASENAME_PATTERNS.some((re) => re.test(base))) return "jsonc";
   return EXT_TO_LANGUAGE[path.extname(p).toLowerCase()] ?? null;
 }
 async function schemaRequest(uri) {
   if (uri.startsWith("file://")) {
     return fsp.readFile(fileURLToPath(uri), "utf8");
   }
-  return Promise.reject(new Error(`mercury-web does not fetch remote schemas (${uri.slice(0, 80)}) — downloads are never implicit; vendor the schema into the project and reference it by file path`));
+  return Promise.reject(
+    new Error(
+      `mercury-web does not fetch remote schemas (${uri.slice(0, 80)}) — downloads are never implicit; vendor the schema into the project and reference it by file path`
+    )
+  );
 }
 async function runWebLspSidecar(input, output, opts = {}) {
-  const log = opts.log ?? (() => {});
+  const log = opts.log ?? (() => {
+  });
   const css = packRequire("vscode-css-languageservice");
   const html = packRequire("vscode-html-languageservice");
   const json = packRequire("vscode-json-languageservice");
@@ -153,15 +154,14 @@ async function runWebLspSidecar(input, output, opts = {}) {
     resolveRelativePath: (relative, resource) => pathToFileURL(path.resolve(path.dirname(fileURLToPath(resource)), relative)).toString()
   });
   yamlService.configure({ validate: true, hover: true, completion: false, format: true });
-  const docs = new Map;
+  const docs = new Map();
   let initialized = false;
   let shutdownRequested = false;
   const write = createFrameWriter(output);
   return new Promise((resolvePromise) => {
     let finished = false;
     function finish(code) {
-      if (finished)
-        return;
+      if (finished) return;
       finished = true;
       resolvePromise(code);
     }
@@ -215,18 +215,19 @@ async function runWebLspSidecar(input, output, opts = {}) {
           return [];
       }
     }
-    const publishTimers = new Map;
+    const publishTimers = new Map();
     function schedulePublish(uri) {
       const existing = publishTimers.get(uri);
-      if (existing)
-        stopTimeout(existing);
-      publishTimers.set(uri, startTimeout(() => {
-        publishTimers.delete(uri);
-        const doc = docs.get(uri);
-        if (!doc)
-          return;
-        computeDiagnostics(doc).then((diagnostics) => notify("textDocument/publishDiagnostics", { uri, diagnostics })).catch((e) => log(`publish failed for ${uri}: ${String(e)}`));
-      }, 150));
+      if (existing) stopTimeout(existing);
+      publishTimers.set(
+        uri,
+        startTimeout(() => {
+          publishTimers.delete(uri);
+          const doc = docs.get(uri);
+          if (!doc) return;
+          void computeDiagnostics(doc).then((diagnostics) => notify("textDocument/publishDiagnostics", { uri, diagnostics })).catch((e) => log(`publish failed for ${uri}: ${String(e)}`));
+        }, 150)
+      );
     }
     function formatOptionsOf(params) {
       return {
@@ -246,8 +247,7 @@ async function runWebLspSidecar(input, output, opts = {}) {
             tabSize: options.tabSize,
             insertSpaces: options.insertSpaces,
             wrapLineLength: 120,
-            endWithNewline: doc.getText().endsWith(`
-`)
+            endWithNewline: doc.getText().endsWith("\n")
           });
         case "css":
         case "scss":
@@ -302,7 +302,7 @@ async function runWebLspSidecar(input, output, opts = {}) {
         case "textDocument/formatting": {
           const p = params;
           const doc = requireDoc(p.textDocument.uri);
-          return formatEdits(doc, undefined, formatOptionsOf(p));
+          return formatEdits(doc, void 0, formatOptionsOf(p));
         }
         case "textDocument/rangeFormatting":
           return rangeFormattingRequest(params, requireDoc, formatEdits, formatOptionsOf);
@@ -327,9 +327,11 @@ async function runWebLspSidecar(input, output, opts = {}) {
         case "textDocument/didOpen": {
           const p = params;
           const lang = webLanguageForUri(p.textDocument.uri);
-          if (!lang)
-            return;
-          docs.set(p.textDocument.uri, TextDocument.create(p.textDocument.uri, lang, p.textDocument.version ?? 1, p.textDocument.text));
+          if (!lang) return;
+          docs.set(
+            p.textDocument.uri,
+            TextDocument.create(p.textDocument.uri, lang, p.textDocument.version ?? 1, p.textDocument.text)
+          );
           schedulePublish(p.textDocument.uri);
           return;
         }
@@ -337,9 +339,11 @@ async function runWebLspSidecar(input, output, opts = {}) {
           const p = params;
           const existing = docs.get(p.textDocument.uri);
           const last = p.contentChanges[p.contentChanges.length - 1];
-          if (!existing || !last)
-            return;
-          docs.set(p.textDocument.uri, TextDocument.create(existing.uri, existing.languageId, p.textDocument.version ?? existing.version + 1, last.text));
+          if (!existing || !last) return;
+          docs.set(
+            p.textDocument.uri,
+            TextDocument.create(existing.uri, existing.languageId, p.textDocument.version ?? existing.version + 1, last.text)
+          );
           schedulePublish(p.textDocument.uri);
           return;
         }
@@ -349,8 +353,7 @@ async function runWebLspSidecar(input, output, opts = {}) {
           const p = params;
           docs.delete(p.textDocument.uri);
           const timer = publishTimers.get(p.textDocument.uri);
-          if (timer)
-            stopTimeout(timer);
+          if (timer) stopTimeout(timer);
           publishTimers.delete(p.textDocument.uri);
           return;
         }
@@ -358,26 +361,29 @@ async function runWebLspSidecar(input, output, opts = {}) {
           return;
       }
     }
-    const readChunk = createFrameReader((msg) => {
-      if (msg.method !== undefined) {
-        if (msg.id !== undefined && msg.id !== null) {
-          const id = msg.id;
-          handleRequest(msg.method, msg.params).then((result) => respond(id, result)).catch((e) => {
-            const rpcCode = e.rpcCode ?? RPC_INTERNAL_ERROR;
-            respondError(id, rpcCode, e instanceof Error ? e.message : String(e));
-          });
-        } else {
-          try {
-            handleNotification(msg.method, msg.params);
-          } catch (e) {
-            log(`notification ${msg.method} failed: ${String(e)}`);
+    const readChunk = createFrameReader(
+      (msg) => {
+        if (msg.method !== void 0) {
+          if (msg.id !== void 0 && msg.id !== null) {
+            const id = msg.id;
+            void handleRequest(msg.method, msg.params).then((result) => respond(id, result)).catch((e) => {
+              const rpcCode = e.rpcCode ?? RPC_INTERNAL_ERROR;
+              respondError(id, rpcCode, e instanceof Error ? e.message : String(e));
+            });
+          } else {
+            try {
+              handleNotification(msg.method, msg.params);
+            } catch (e) {
+              log(`notification ${msg.method} failed: ${String(e)}`);
+            }
           }
         }
+      },
+      (err) => {
+        log(`protocol error: ${err.message}`);
+        write({ jsonrpc: "2.0", id: null, error: { code: RPC_PARSE_ERROR, message: err.message } });
       }
-    }, (err) => {
-      log(`protocol error: ${err.message}`);
-      write({ jsonrpc: "2.0", id: null, error: { code: RPC_PARSE_ERROR, message: err.message } });
-    });
+    );
     input.on("data", (chunk) => {
       try {
         readChunk(chunk);
@@ -445,8 +451,9 @@ async function runWebLspSidecarEntry() {
   const debug = flagEnv("MERCURY_LSP_DEBUG") === "1" || flagEnv("MERCURY_LSP_DEBUG") === "true";
   const code = await runWebLspSidecar(process.stdin, process.stdout, {
     log: debug ? (line) => process.stderr.write(`[mercury-web] ${line}
-`) : undefined
+`) : void 0
   });
   process.exit(code);
 }
+
 await runWebLspSidecarEntry();

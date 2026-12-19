@@ -54,7 +54,7 @@ src/integrations/debugger/dapTerminal.ts -> mercury/integrations/debugger/dapTer
 src/integrations/debugger/client/adapters.ts -> mercury/integrations/debugger/dapAdapters.qk
 src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the php and bash adapters run under the node on PATH)
 src/integrations/debugger/client/probes.ts -> mercury/integrations/debugger/dapAdapters.qk (folded)
-src/integrations/debugger/debugpyResolver.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the bundled debugpy is today's pinned release, fetched with an install card at the first Debug launch that needs it)
+src/integrations/debugger/debugpyResolver.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; the adapter runs on the carried Python and the program on a viable project interpreter or that same Python)
 src/integrations/debugger/jsDebugResolver.ts -> mercury/integrations/debugger/jsDebugResolver.qk (the vendored js-debug is today's pinned release, fetched with an install card at the first Debug launch that needs it)
 src/integrations/skill-watch/skillChangeDetector.ts -> mercury/integrations/skill-watch/skillChangeDetector.qk
 src/integrations/skill-watch/useSkillsChange.ts -> mercury/integrations/skill-watch/useSkillsChange.qk
@@ -154,7 +154,7 @@ src/integrations/lsp/serverManagerLifecycle.ts -> mercury/integrations/lsp/lspAc
 src/integrations/lsp/types.ts -> mercury/integrations/lsp/lspTypes.qk
 src/integrations/lsp/lspServerConfigSchema.ts -> mercury/integrations/lsp/lspTypes.qk (folded)
 src/integrations/lsp/config.ts -> mercury/integrations/lsp/lspConfig.qk
-src/integrations/lsp/builtinServers.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: mercury-ts waits for integrations/lsp/ts-sidecar, mercury-web for integrations/lsp/web-sidecar)
+src/integrations/lsp/builtinServers.ts -> mercury/integrations/lsp/builtinServers.qk (native TypeScript, project TypeScript 5/6 and web sidecars, Pyright, Ruff and clangd)
 src/integrations/lsp/serverCatalogue.ts -> mercury/integrations/lsp/serverCatalogue.qk
 src/integrations/lsp/clangdLane.ts -> mercury/integrations/lsp/clangdLane.qk
 src/integrations/lsp/pyrightLane.ts -> mercury/integrations/lsp/pyrightLane.qk
@@ -223,7 +223,7 @@ src/integrations/resources/adapters/artifact.ts -> mercury/integrations/resource
 src/integrations/resources/adapters/evidence.ts -> mercury/integrations/resources/adapters/evidenceAdapter.qk
 src/integrations/resources/adapters/execution.ts -> mercury/integrations/resources/adapters/executionAdapter.qk (a debug adapter's child sessions are not listed: they live in the debug actor)
 src/integrations/resources/adapters/git.ts -> mercury/integrations/resources/adapters/gitAdapter.qk (paths a permission rule denies reading are left out of tree and conflict lists by the session's permission rules)
-src/integrations/resources/adapters/ide.ts -> mercury/integrations/resources/adapters/ideAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/ide.ts -> mercury/integrations/resources/adapters/ideAdapter.qk (project, launch and transaction resources)
 src/integrations/resources/adapters/journey.ts -> mercury/integrations/resources/adapters/journeyAdapter.qk
 src/integrations/resources/adapters/mission.ts -> mercury/integrations/resources/adapters/missionAdapter.qk
 src/integrations/resources/adapters/models.ts -> mercury/integrations/resources/adapters/modelsAdapter.qk (mercury://models live and /known; each route's list facts are its catalogue reader's)
@@ -282,7 +282,6 @@ src/integrations/mcp/mcpServer.ts -> mercury/integrations/mcp/mcpServer.qk (mcp 
 src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session)
 src/integrations/mcp/client/needsAuth.ts -> mercury/integrations/mcp/mcpAuth.qk (the needs-auth cache under the quicksilver home)
 src/integrations/mcp/serverConfigs.ts -> mercury/integrations/mcp/serverConfigs.qk (a server added is stored as written, less its scope)
-src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session)
 src/integrations/mcp/elicitationHandler.ts -> mercury/integrations/mcp/elicitationHandler.qk (the queue a chat screen or the runner answers: attachAnswerer, pending, respond, completed; with none attached a server's elicitation/create is answered cancel, as today's default handler and a host without elicitation answer it; elicitationPausedClock waits for the MCP call idle watchdog)
 src/integrations/mcp/elicitationValidation.ts -> mercury/integrations/mcp/elicitationValidation.qk (the natural-language date retry runs on the model target its caller gives)
 src/integrations/mcp/dateTimeParser.ts -> mercury/integrations/mcp/dateTimeParser.qk (asks the caller's model target through oneShotCompletion; today's asks the utility model, which waits for models/catalogue/utilityModel)
@@ -298,12 +297,11 @@ src/integrations/mcp/InProcessTransport.ts -> mercury/integrations/mcp/mercurySe
 src/integrations/mcp/client/forTools.ts -> mercury/integrations/mcp/mcpClient.qk (folded: the tools call mcpClient directly)
 src/integrations/mcp/sessionKitPin.ts -> mercury/integrations/mcp/sessionKitPin.qk (the pin is consumed where the command line's MCP configs are resolved)
 src/integrations/mcp/client/bulkParts.ts -> mercury/integrations/mcp/client/bulkParts.qk
-src/integrations/mcp/membership.ts -> mercury/integrations/mcp/membership.qk
 src/integrations/mcp/utils.ts -> mercury/integrations/mcp/mcpUtils.qk (filterToolsByServer and the exclude helpers are folded: tools, prompts and resources are kept per server; describeMcpConfigIssues is serverConfigs' configProblem)
 src/integrations/mcp/protocolRevision.ts -> mercury/integrations/mcp/protocolRevision.qk
 src/integrations/mcp/clientsChange.ts -> mercury/integrations/mcp/mcpClient.qk (folded: clientsGeneration counts each change of a connection, read where today's subscribes)
 src/integrations/extensions/load/agents.ts -> mercury/integrations/extensions/load/extensionAgents.qk (the memory prompt is joined where an agent's prompt is read, as for a file's agent)
-src/integrations/lsp/ropeLane.ts -> mercury/integrations/lsp/ropeLane.qk (the Rope pack is today's pinned wheels, fetched with the install card at the first Python refactor, run under the project's Python)
+src/integrations/lsp/ropeLane.ts -> mercury/integrations/lsp/ropeLane.qk (the pinned wheels on the project interpreter or the carried Python)
 src/integrations/lsp/ropeRequest.py -> mercury/integrations/lsp/ropeLane.qk (folded: the script is carried as text and written beside the copied sources for each run)
 src/integrations/acp/server/attach.ts -> mercury/integrations/acp/server/attach.qk (editorDoors is folded into the one dispatcher that forwards fs/* and terminal/* to the editor)
 src/integrations/acp/server/toolWire.ts -> mercury/integrations/acp/server/toolWire.qk
@@ -318,27 +316,27 @@ src/integrations/mcp/automationGateway.ts -> mercury/integrations/mcp/automation
 src/integrations/mcp/automationAccess.ts -> mercury/integrations/mcp/automationAccess.qk (the launching session is looked up only when a client sends to lead)
 src/integrations/mcp/automationBridge.ts -> mercury/integrations/mcp/automationBridge.qk (the SDK runner session it stands on is written here on runner-wire/peer; a cancelled MCP request does not interrupt the client's turn yet)
 src/integrations/mcp/automationServer.ts -> mercury/integrations/mcp/automationServer.qk (the SDK's tool list, input checks, resource template and both protocol eras written out)
-src/integrations/lsp/ts-sidecar/entry.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/convert.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/diagnostics.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/lsp.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/needs.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/notifications.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/renameSafety.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/requests/callHierarchy.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/requests/codeActions.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/requests/diagnostic.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/requests/formatting.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/requests/moveToFile.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/requests/navigation.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/requests/rename.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/state.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/ts-sidecar/sidecar/workspaceCompiler.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/web-sidecar/entry.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/web-sidecar/sidecar.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/sidecarFraming.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
-src/integrations/lsp/respawnEntry.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: held for the user, the built-in TypeScript and web servers need a JavaScript engine)
+src/integrations/lsp/ts-sidecar/entry.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/convert.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/diagnostics.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/lsp.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/needs.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/notifications.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/renameSafety.ts -> mercury/integrations/lsp/ts-sidecar/sidecar/renameSafety.qk (native TypeScript) and ts-sidecar/sidecar.mjs (project TypeScript 5 and 6)
+src/integrations/lsp/ts-sidecar/sidecar/requests/callHierarchy.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/requests/codeActions.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/requests/diagnostic.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/requests/formatting.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/requests/moveToFile.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/requests/navigation.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/requests/rename.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/state.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/ts-sidecar/sidecar/workspaceCompiler.ts -> mercury/integrations/lsp/ts-sidecar/sidecar.mjs (project TypeScript 5 and 6; native server otherwise)
+src/integrations/lsp/web-sidecar/entry.ts -> mercury/integrations/lsp/web-sidecar/sidecar.mjs (carried Node and language services)
+src/integrations/lsp/web-sidecar/sidecar.ts -> mercury/integrations/lsp/web-sidecar/sidecar.mjs (carried Node and language services)
+src/integrations/lsp/sidecarFraming.ts -> mercury/integrations/lsp/{ts,web}-sidecar/sidecar.mjs
+src/integrations/lsp/respawnEntry.ts -> mercury/integrations/lsp/respawnEntry.qk
 src/integrations/desktop/desktopSession.ts -> mercury/integrations/desktop/desktopSession.qk (an owner's state stays when its run ends, as today's, whose ownerLifecycle disposes only live stores at a crewmate's end; the turn key reads the conversation, ours has no tool call chain)
 src/integrations/media/settings.ts -> mercury/integrations/media/mediaSettings.qk (media.serverPath named today's node server file and the folder its catalog.json sat in; ours has no node server, so it is read and kept but leads nowhere; the media folder defaults to media under ~/.quicksilver; mediaConfigModule is readMediaConfigFor/writeMediaConfigFor; mediaEnvironment is folded into the in-process engine)
 src/integrations/media/catalogue.ts -> mercury/integrations/media/mediaCatalogue.qk (a catalogue that does not read is named by its paths and problems, where today's prints zod's list of issues)

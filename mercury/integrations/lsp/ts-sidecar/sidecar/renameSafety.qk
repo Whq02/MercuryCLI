@@ -1,0 +1,200 @@
+const IDENTIFIER = regex.compile("^[$_\\p{ID_Start}][$\\p{ID_Continue}\u{200c}\u{200d}]*$", "u")
+const PART = regex.compile("^[$\\p{ID_Continue}\u{200c}\u{200d}]$", "u")
+const RESERVED = "break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with".split(" ")
+
+type File = { path: string, uri: string, edits: workspaceEditApply.TextEdit[], before: string, after: string, occurrences: workspaceEditApply.Position[], errors: Map<string, int> }
+type Probe = { uri: string, to: workspaceEditApply.Position, renamed: bool, expected: string[] }
+
+function part(text: string, at: int): bool {
+  if (at < 0 || at >= text.length) {
+    return false
+  }
+  while (at > 0 && (text.charCodeAt(at) & 192) == 128) {
+    at -= 1
+  }
+  return regex.test(PART, String.fromCodePoint(text.codePointAt(at)))
+}
+
+function occurrences(text: string, name: string): workspaceEditApply.Position[] {
+  let out: workspaceEditApply.Position[] = []
+  let from = 0
+  while (from < text.length) {
+    const at = text.indexOf(name, from)
+    if (at < 0) {
+      break
+    }
+    if (!part(text, at - 1) && !part(text, at + name.length)) {
+      out.push(rustModule.positionAt(text, at))
+    }
+    from = at + 1
+  }
+  return out
+}
+
+function mapped(pos: workspaceEditApply.Position, edits: workspaceEditApply.TextEdit[]): workspaceEditApply.Position {
+  let next = pos
+  for (const edit of edits) {
+    const range = edit.range
+    if (range.end.line == pos.line && range.end.character <= pos.character) {
+      next.character += workspaceEditApply.bytesToUnits(edit.newText, 0, edit.newText.length) - (range.end.character - range.start.character)
+    }
+  }
+  return next
+}
+
+function label(root: string, path: string, pos: workspaceEditApply.Position): string uses files {
+  return `${opsShared.displayPathFor(root, path)}:${pos.line + 1}:${pos.character + 1}`
+}
+
+function definitions(mut w: lspServerManager.World, i: int, uri: string, position: workspaceEditApply.Position, edits: Map<string, workspaceEditApply.TextEdit[]>): string[] uses files, shell, network, clock fails lspServerManager.LspError {
+  const value = lspServerInstance.sendRequest(w, i, "textDocument/definition", `{"textDocument":{"uri":${json.stringify(uri)}},"position":${json.stringify(position)}}`)
+  let locations: json.Value[] = []
+  if (value != null && value.kind == "list") {
+    locations = value.list
+  } else if (value != null) {
+    locations.push(value)
+  }
+  let out: string[] = []
+  for (const loc of locations) {
+    const target = wirecore.text(loc, "targetUri")
+    const remote = target != "" ? target : wirecore.text(loc, "uri")
+    const span = wirecore.at(loc, target != "" ? "targetSelectionRange" : "range")
+    const start = workspaceEditApply.position(wirecore.at(span, "start"))
+    const next = mapped(start, edits.get(remote) ?? [])
+    out.push(`${remote}:${next.line}:${next.character}`)
+  }
+  return out.sort()
+}
+
+function errors(mut w: lspServerManager.World, i: int, uri: string): json.Value[] uses files, shell, network, clock fails lspServerManager.LspError {
+  const report = lspServerInstance.sendRequest(w, i, "textDocument/diagnostic", `{"textDocument":{"uri":${json.stringify(uri)}}}`)
+  return wirecore.list(report, "items").filter(d => opsShared.severityOf(d) == 1)
+}
+
+function errorKey(d: json.Value): string {
+  return `${json.stringify(wirecore.at(d, "code"))}|${wirecore.text(d, "message")}`
+}
+
+function inspectOverlay(mut w: lspServerManager.World, i: int, filesToEdit: File[], probes: Probe[], renamed: Set<string>, old: string, name: string): string uses files, shell, network, clock fails lspServerManager.LspError {
+  for (const file of filesToEdit) {
+    lspServerManager.act(w, i, file.path, "change", file.after)
+  }
+  const reason = `renaming '${old}' to '${name}' would`
+  for (const file of filesToEdit) {
+    let budget = file.errors
+    for (const d of errors(w, i, file.uri)) {
+      const key = errorKey(d)
+      const left = budget.get(key) ?? 0
+      if (left > 0) {
+        budget.set(key, left - 1)
+        continue
+      }
+      const code = wirecore.number(d, "code")
+      if (file.occurrences.length == 0 && (code < 1000 || code >= 2000)) {
+        continue
+      }
+      const pos = workspaceEditApply.position(wirecore.at(wirecore.at(d, "range"), "start"))
+      const message = wirecore.text(d, "message").split("\n").map(line => line.trim()).join(" ")
+      return `${reason} collide — ${label(w.cwd, file.path, pos)}: ${message}`
+    }
+  }
+  for (const probe of probes) {
+    const after = definitions(w, i, probe.uri, probe.to, new Map())
+    const where = label(w.cwd, opsShared.uriToFilePath(probe.uri), probe.to)
+    if (probe.renamed) {
+      if (after.length > 0 && !after.some(key => renamed.has(key))) {
+        return `${reason} leave the occurrence at ${where} bound to another '${name}'`
+      }
+    } else if (after != probe.expected) {
+      return `${reason} change what '${name}' at ${where} refers to`
+    }
+  }
+  return ""
+}
+
+function check(mut w: lspServerManager.World, i: int, prepared: opsPrepare.Prepared, name: string): string uses files, shell, network, clock fails lspServerManager.LspError {
+  let filesToEdit: File[] = []
+  let changes: Map<string, workspaceEditApply.TextEdit[]> = new Map()
+  let old = ""
+  for (const file of prepared.files) {
+    const path = opsShared.uriToFilePath(file.uri)
+    const before = prepared.snapshots.get(path) ?? ""
+    if (file.edits.length == 0) {
+      continue
+    }
+    if (old == "") {
+      const range = file.edits[0].range
+      old = before.slice(workspaceEditApply.offsetAtPosition(before, range.start), workspaceEditApply.offsetAtPosition(before, range.end))
+      if (old == name) {
+        return `'${name}' is already the symbol's name`
+      }
+      if (regex.test(IDENTIFIER, old)) {
+        if (RESERVED.includes(name)) {
+          return `'${name}' is a reserved word and cannot name a symbol`
+        }
+        if (!regex.test(IDENTIFIER, name)) {
+          return `'${name}' is not a valid identifier`
+        }
+      }
+    }
+    const applied = workspaceEditApply.applyEditsToText(before, file.edits)
+    if (!applied.ok) {
+      return applied.reason
+    }
+    const hits = occurrences(before, name)
+    let prior: Map<string, int> = new Map()
+    for (const d of errors(w, i, file.uri)) {
+      const key = errorKey(d)
+      prior.set(key, (prior.get(key) ?? 0) + 1)
+    }
+    changes.set(file.uri, file.edits)
+    filesToEdit.push({ path, uri: file.uri, edits: file.edits, before, after: applied.text, occurrences: hits, errors: prior })
+  }
+  let probes: Probe[] = []
+  let renamed = new Set<string>()
+  for (const file of filesToEdit) {
+    if (file.occurrences.length == 0) {
+      continue
+    }
+    for (const edit of file.edits) {
+      const from = edit.range.start
+      let to = mapped(from, file.edits)
+      if (edit.newText != name) {
+        if (!edit.newText.endsWith(`: ${name}`)) {
+          continue
+        }
+        to.character += workspaceEditApply.bytesToUnits(edit.newText, 0, edit.newText.length - name.length)
+      }
+      const expected = definitions(w, i, file.uri, from, changes)
+      for (const key of expected) {
+        renamed.add(key)
+      }
+      probes.push({ uri: file.uri, to, renamed: true, expected })
+    }
+  }
+  for (const file of filesToEdit) {
+    for (const from of file.occurrences) {
+      if (!file.edits.some(edit => edit.range.start == from)) {
+        probes.push({ uri: file.uri, to: mapped(from, file.edits), renamed: false, expected: definitions(w, i, file.uri, from, changes) })
+      }
+    }
+  }
+  let issue = ""
+  let pending: lspServerManager.LspError | null = null
+  try {
+    issue = inspectOverlay(w, i, filesToEdit, probes, renamed, old, name)
+  } catch (e: lspServerManager.LspError) {
+    pending = e
+  }
+  for (const file of filesToEdit) {
+    try {
+      lspServerManager.act(w, i, file.path, "change", file.before)
+    } catch (e: lspServerManager.LspError) {
+      pending = e
+    }
+  }
+  if (pending != null) {
+    fail pending
+  }
+  return issue
+}

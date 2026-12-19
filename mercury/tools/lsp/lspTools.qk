@@ -160,14 +160,18 @@ function needed(name: string, input: lspSchemas.Input, cwd: string): string[] us
       }
     }
   }
-  if (name == "LspCodeAction" && input.refactor != null && touchesPython(input)) {
-    packs.push("rope")
+  if ((name == "LspCodeAction" && input.refactor != null || name == "LspMoveSymbol") && touchesPython(input)) {
+    packs.push("python", "rope")
   }
   return packs
 }
 
 function provisioned(name: string, input: lspSchemas.Input, cwd: string): string uses files, shell, network, clock, screen {
-  for (const pack of needed(name, input, cwd)) {
+  return provisionPacks(needed(name, input, cwd))
+}
+
+function provisionPacks(packs: string[]): string uses files, shell, network, clock, screen {
+  for (const pack of packs) {
     const line = optionalAdapters.fetchLine(pack)
     if (line != null) {
       chat.say(line)

@@ -189,7 +189,8 @@ function probeInterpreter(command: string): InterpreterProbe uses files, shell {
     return { ok: false, detail: `${command}: spawnSync ${command} ENOENT` }
   }
   try {
-    const out = shell.run(shellQuote.quote([program, "-c", INTERPRETER_PROBE_SCRIPT]), { timeout: PROBE_TIMEOUT_MS, env })
+    const args = [program, "-c", INTERPRETER_PROBE_SCRIPT]
+    const out = behindShim ? shell.run(shellQuote.quote(args), { timeout: PROBE_TIMEOUT_MS, env }) : shell.run(args, { timeout: PROBE_TIMEOUT_MS, env })
     return parseInterpreterProbe(command, behindShim, out.code == 0, out.stdout, out.stderr, out.code)
   } catch (e: shell.TimedOut) {
     return { ok: false, detail: `${command}: spawnSync ${command} ETIMEDOUT` }
@@ -198,8 +199,8 @@ function probeInterpreter(command: string): InterpreterProbe uses files, shell {
   }
 }
 
-function selectionKey(root: string): string uses shell {
-  return [root, flagRegistry.flagEnv("MERCURY_PYTHON") ?? "", shell.env("VIRTUAL_ENV") ?? "", shell.env("CONDA_PREFIX") ?? "", shell.env("PATH") ?? ""].join("\x00")
+function selectionKey(root: string): string uses files, shell {
+  return [root, optionalAdapters.installedOptionalAdapter("python") ?? "", flagRegistry.flagEnv("MERCURY_PYTHON") ?? "", shell.env("VIRTUAL_ENV") ?? "", shell.env("CONDA_PREFIX") ?? "", shell.env("PATH") ?? ""].join("\x00")
 }
 
 function pythonEnvironmentInterpreters(root: string): InterpreterCandidate[] uses files, shell {
@@ -225,7 +226,14 @@ function interpreterCandidatesFor(root: string, pin: string): InterpreterCandida
   if (pin != "") {
     return [{ command: pin, envKind: "explicit", source: "MERCURY_PYTHON pin" }]
   }
-  return [...pythonEnvironmentInterpreters(root), { command: "python3", envKind: "system", source: "python3 on PATH" }, { command: "python", envKind: "system", source: "python on PATH" }]
+  let candidates = pythonEnvironmentInterpreters(root)
+  candidates.push({ command: "python3", envKind: "system", source: "python3 on PATH" })
+  candidates.push({ command: "python", envKind: "system", source: "python on PATH" })
+  const bundled = optionalAdapters.installedOptionalAdapter("python")
+  if (bundled != null) {
+    candidates.push({ command: bundled, envKind: "bundled", source: "the Python Mercury ships" })
+  }
+  return candidates
 }
 
 function unavailableInterpreter(pin: string, failures: string[]): PythonInterpreterResult {
@@ -269,18 +277,22 @@ function projectPythonDebugAdapter(from: string): dapAdapters.Python uses files,
 function projectPythonDebuggerProvenance(from: string): PythonDebuggerProvenance uses files, shell, clock {
   const adapter = projectPythonDebugAdapter(from)
   const selection = selectPythonInterpreter(from)
-  const vendored = (flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? "") != ""
+  const vendor = dapAdapters.debugpyVendorRoot()
   if (!adapter.ok) {
-    return { adapterSource: "none", bundleState: vendored ? "vendored" : "absent", lastProbe: adapter.reason }
+    return { adapterSource: "none", bundleState: vendor != null ? "vendored" : "absent", lastProbe: adapter.reason }
   }
   const bundled = adapter.args.length > 0 && adapter.args[0] != "-m"
+  const python = optionalAdapters.carriedPack("python")
+  const version = python != null && adapter.command == python.entry ? python.version : selection.state == "ok" && adapter.command == selection.command ? selection.version : probeInterpreter(adapter.command).version
+  const debugpy = optionalAdapters.carriedPack("debugpy")
   return {
-    interpreter: adapter.debuggee,
-    interpreterVersion: selection.state == "ok" && selection.command == adapter.debuggee ? selection.version : null,
+    interpreter: adapter.command,
+    interpreterVersion: version,
     adapterSource: bundled ? "bundled" : "environment",
-    adapterPath: bundled ? adapter.args[0] : null,
-    bundleState: vendored ? "vendored" : "absent",
-    lastProbe: adapter.hint
+    debugpyVersion: bundled && debugpy != null && vendor == debugpy.root ? debugpy.version : null,
+    adapterPath: bundled ? vendor : null,
+    bundleState: vendor != null ? "vendored" : "absent",
+    lastProbe: `pydevd import chain OK via ${adapter.command}${bundled ? " (vendored tree)" : " (installed module)"}`
   }
 }
 

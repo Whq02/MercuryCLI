@@ -1,6 +1,6 @@
 type CheckSource = "tsc" | "cargo" | "go build" | "go vet" | "pyright" | "cmake"
 
-type ProjectCheck = { cwd: string, source: CheckSource, argv: string[], missing?: string }
+type ProjectCheck = { cwd: string, source: CheckSource, argv: string[], missing?: string, packs?: string[] }
 
 failure PlanFault { message: string }
 
@@ -53,15 +53,20 @@ function cargoDiagnosticRoot(cwd: string, mut scope: workspaceScope.ReadScope): 
 
 function pyright(cwd: string): ProjectCheck uses files, shell {
   const style = filesPath.style()
-  const node = which.whichSync("node")
-  if (node != null && exists(paths.join(style, cwd, "node_modules/pyright/index.js"))) {
-    return { cwd, source: "pyright", argv: [hostPaths.nativePathToShell(node), "./node_modules/pyright/index.js", "--outputjson"] }
-  }
-  const probe = pyrightLane.probeBuiltinPyright(cwd)
-  if (node != null && probe.available && probe.source != "path") {
-    const entry = paths.join(style, paths.dirname(style, probe.entry), "index.js")
-    if (exists(entry)) {
-      return { cwd, source: "pyright", argv: [hostPaths.nativePathToShell(node), hostPaths.nativePathToShell(entry), "--outputjson"] }
+  const node = optionalAdapters.carriedPack("node")
+  if (node != null) {
+    const libraries = optionalAdapters.nodeLibraryPath()
+    const prefix: string[] = libraries != null ? ["env", `LD_LIBRARY_PATH=${libraries}`] : []
+    const program = hostPaths.nativePathToShell(node.entry)
+    if (exists(paths.join(style, cwd, "node_modules/pyright/index.js"))) {
+      return { cwd, source: "pyright", argv: [...prefix, program, "./node_modules/pyright/index.js", "--outputjson"], packs: ["node"] }
+    }
+    const probe = pyrightLane.probeBuiltinPyright(cwd)
+    if (probe.available && probe.source != "path") {
+      const entry = paths.join(style, paths.dirname(style, probe.entry), "index.js")
+      if (probe.source == "bundled" || exists(entry)) {
+        return { cwd, source: "pyright", argv: [...prefix, program, hostPaths.nativePathToShell(entry), "--outputjson"], packs: probe.source == "bundled" ? ["node", "pyright"] : ["node"] }
+      }
     }
   }
   return { cwd, source: "pyright", argv: ["pyright", "--outputjson"], missing: which.whichSync("pyright") == null ? prompts.CHECK_NO_PYRIGHT : null }
