@@ -8,17 +8,46 @@ type LiveTileNow = { kind: "streaming" | "tool" | "phase" | "settled" | "still",
 
 type Held = { at: int, now: LiveTileNow }
 
-let tiles: Map<string, Held> = new Map()
+type Tile = { stamp: string, at: int, now: LiveTileNow }
+
+let tiles: Map<string, Tile> = new Map()
+
+let previous: Map<string, Tile> = new Map()
 
 let chips: Map<string, Held> = new Map()
 
-door function heldTile(key: string, now: int): LiveTileNow | null {
-  const held = tiles.get(key)
-  return held != null && now - held.at < HEARTBEAT_MS ? held.now : null
+door function beginFrame() {
+  previous = tiles
+  tiles = new Map()
 }
 
-door function keepTile(key: string, at: int, now: LiveTileNow) {
-  tiles.set(key, { at, now })
+function tailStamp(path: string): string uses files {
+  const st = catch files.stat(path)
+  return st.ok ? `${st.value.modified}:${st.value.size}` : "-"
+}
+
+door function visible(): bool {
+  return tiles.size > 0
+}
+
+door function changed(): bool uses files {
+  for (const [path, tile] of tiles) {
+    if (tailStamp(path) != tile.stamp) return true
+  }
+  return false
+}
+
+door function heldTile(path: string, stamp: string, now: int): LiveTileNow | null {
+  const shown = tiles.get(path)
+  if (shown != null) return shown.now
+  const held = previous.get(path)
+  if (held == null || held.stamp != stamp || now - held.at >= HEARTBEAT_MS) return null
+  tiles.set(path, held)
+  return held.now
+}
+
+door function keepTile(path: string, stamp: string, at: int, now: LiveTileNow) {
+  tiles.set(path, { stamp, at, now })
 }
 
 door function heldChip(key: string, now: int): LiveTileNow | null {
@@ -107,12 +136,14 @@ function useLiveTile(sessionId: string, workspaceId: string | null, live: bool, 
   if (!live || workspaceId == null || sessionId.startsWith("dispatch:")) {
     return still()
   }
-  const held = heldTile(sessionId, now)
+  const path = seatProjections.sessionTailPath(sessionId, null)
+  const stamp = tailStamp(path)
+  const held = heldTile(path, stamp, now)
   if (held != null) {
     return held
   }
   const read = readLiveTile(sessionId, workspaceId, now)
-  keepTile(sessionId, now, read)
+  keepTile(path, stamp, now, read)
   return read
 }
 

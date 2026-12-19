@@ -646,6 +646,7 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
 }
 
 function paint(mut b: Board, now: int) uses files, shell, screen, clock, random {
+  liveTiles.beginFrame()
   const termRows = screen.rows()
   if (screen.columns() < 1 || termRows < 1) {
     return
@@ -2299,6 +2300,18 @@ door function homeIfReady(token: int, returning: bool): bootCardFacts.BootCardFa
   return null
 }
 
+function boardKeys(wait: int): string | null uses files, screen, clock {
+  if (wait <= TICK || !liveTiles.visible()) return screen.keys(wait)
+  const until = clock.now() + wait
+  let left = wait
+  while (left > TICK) {
+    const bytes = screen.keys(TICK)
+    if (bytes != "" || liveTiles.changed()) return bytes
+    left = until - clock.now()
+  }
+  return screen.keys(max(0, left))
+}
+
 function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, network, clock, random, secrets {
   let b = start(clock.now(), takeSnapshot())
   b.chatPresent = chatPresent
@@ -2322,7 +2335,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
     const ahead = keyCarry.take()
     const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || b.reading != 0 || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
     ownedDaemon.pokeChanges()
-    const bytes = screen.keys(wait)
+    const bytes = boardKeys(wait)
     if (bytes == null) {
       b.landing = { kind: "quit", record: "", dir: "" }
       break
