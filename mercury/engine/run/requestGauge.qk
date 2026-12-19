@@ -23,7 +23,7 @@ type RequestGaugeView = {
   anchorTokens: int
 }
 
-type Binding = { key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool }
+type Binding = { digest: string, key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool }
 
 type Anchored = { index: int, anchor: RequestGaugeAnchor }
 
@@ -133,8 +133,8 @@ function modelOfKey(key: string): string {
   return colon < 0 || tail <= colon ? "" : key.slice(colon + 1, tail)
 }
 
-door function bindRequestGauge(turns: dialog.Turn[], key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool): RequestGaugeView {
-  bindings.set(requestGaugeDigest(turns), { key, epoch, fixed, rebase })
+door function bindRequestGauge(seat: string, turns: dialog.Turn[], key: string, epoch: int, fixed: RequestGaugeFixed, rebase: bool): RequestGaugeView {
+  bindings.set(seat, { digest: requestGaugeDigest(turns), key, epoch, fixed, rebase })
   return requestGaugeView(turns, key, epoch, fixed, rebase)
 }
 
@@ -166,7 +166,12 @@ function requestGaugeView(given: dialog.Turn[], key: string, epoch: int, fixed: 
 }
 
 door function boundTo(digest: string): Binding | null {
-  return bindings.get(digest)
+  for (const binding of bindings.values()) {
+    if (binding.digest == digest) {
+      return binding
+    }
+  }
+  return null
 }
 
 function readRequestGauge(given: dialog.Turn[], model: string): RequestGaugeView | null {
