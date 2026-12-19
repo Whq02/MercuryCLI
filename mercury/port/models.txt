@@ -803,3 +803,4 @@ src/models/local-setup/ggufRoad.ts -> mercury/models/local-setup/ggufRoad.qk (th
 src/models/local-setup/index.ts -> not needed: re-exports
 src/models/sign-in/slot/keeper.ts -> mercury/models/sign-in/slot/slotKeeper.qk (a typed Keeper<T> per kind of value; daemon/phone-door holds the name keeper)
 src/models/roads/streamIdleBudget.ts -> mercury/models/roads/streamIdleBudget.qk (the idle watchdog and the stream activity relay are transport/driver.qk's Windows and its event loop; firstByteTimeoutLine takes the wait's fields; retryNoticeWait is withRetry.notice's; the status row's request-wait line is not joined yet: chat's live state carries no first-byte wait and screen/chat/SwitchboardTagBar.qk draws none)
+src/models/sign-in/slot/cursor/dispatch.ts -> mercury/models/sign-in/slot/cursor/cursorDispatch.qk (a Reader whose client messages queue in writes, for the turn to post)
