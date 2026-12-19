@@ -25,6 +25,7 @@ const AX_VALUE_SIZE = 2
 const AX_VALUE_RANGE = 4
 const AX_CANNOT_COMPLETE = -25204
 const WINDOW_LIST_OPTION_ON_SCREEN_ONLY = 1
+const WINDOW_LIST_INCLUDE_WINDOW = 8
 const WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS = 16
 const BITMAP_BYTE_ORDER_MASK = 0x7000
 const BITMAP_BYTE_ORDER_32_LITTLE = 0x2000
@@ -176,10 +177,19 @@ door function dictionaryValue(dict: int, key: string): int uses shell fails syst
   return value
 }
 
-door function permissions(request: bool): desktopDriver.DesktopPermissions uses shell fails system.Missing {
+door function desktopSessionPresent(): bool uses shell fails system.Missing {
   const session = system.call(cg("CGSessionCopyCurrentDictionary"), ">p", [])
   const hasSession = session != 0
   release(session)
+  return hasSession
+}
+
+door function gateAllowed(gate: nativeHost.Gate): bool uses shell fails system.Missing {
+  return desktopSessionPresent() && (gate == "session" || (gate == "input" && trusted()))
+}
+
+door function permissions(request: bool): desktopDriver.DesktopPermissions uses shell fails system.Missing {
+  const hasSession = desktopSessionPresent()
   const screen = system.call(cg(request ? "CGRequestScreenCaptureAccess" : "CGPreflightScreenCaptureAccess"), ">b", []) != 0
   let input = false
   if (request) {
@@ -402,8 +412,8 @@ door function rectFromDictionary(dict: int): desktopDriver.DesktopBounds | null 
 }
 
 door function windowFacts(pid: int, wanted: int | null, exact: desktopDriver.DesktopBounds | null): MacWindow uses shell fails system.Missing {
-  const options = wanted != null ? WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS : WINDOW_LIST_OPTION_ON_SCREEN_ONLY | WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS
-  const list = system.call(cg("CGWindowListCopyWindowInfo"), "pp>p", [options, 0])
+  const options = (wanted != null ? WINDOW_LIST_INCLUDE_WINDOW : WINDOW_LIST_OPTION_ON_SCREEN_ONLY) | WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS
+  const list = system.call(cg("CGWindowListCopyWindowInfo"), "pp>p", [options, wanted ?? 0])
   if (list == 0) {
     return { windowId: null, bounds: null, title: null }
   }
@@ -483,9 +493,23 @@ door function axString(element: int, name: string): string | null uses shell fai
 door function axFrame(element: int): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
   const position = axAttribute(element, "AXPosition")
   const size = axAttribute(element, "AXSize")
+  const frame = frameFromValues(position, size)
+  release(position)
+  release(size)
+  return frame
+}
+
+door function frameFromValues(position: int, size: int): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
+  if (position == 0 || size == 0) {
+    return null
+  }
+  const id = system.call(ax("AXValueGetTypeID"), ">p", [])
+  if (typeOf(position) != id || typeOf(size) != id) {
+    return null
+  }
   const out = system.memory(16)
   let frame: desktopDriver.DesktopBounds | null = null
-  if (position != 0 && size != 0 && system.call(ax("AXValueGetValue"), "ppp>b", [position, AX_VALUE_POINT, out]) != 0) {
+  if (system.call(ax("AXValueGetValue"), "ppp>b", [position, AX_VALUE_POINT, out]) != 0) {
     const x = system.real(out, 8)
     const y = system.real(out + 8, 8)
     if (system.call(ax("AXValueGetValue"), "ppp>b", [size, AX_VALUE_SIZE, out]) != 0) {
@@ -493,8 +517,6 @@ door function axFrame(element: int): desktopDriver.DesktopBounds | null uses she
     }
   }
   system.release(out)
-  release(position)
-  release(size)
   return frame
 }
 
@@ -539,19 +561,18 @@ door function focusedWindowFacts(pid: int, budgetMs: int): MacWindow uses shell 
   const privateId = axWindowNumber(focused)
   const geometry = axFrame(focused)
   release(focused)
+  const exact = privateId == null ? null : windowFacts(pid, privateId, null)
+  if (exact != null && exact.windowId != null && (geometry == null || exact.bounds == geometry)) {
+    return { ...exact, title }
+  }
   const shown: MacWindow = geometry == null ? { windowId: null, bounds: null, title: null } : windowFacts(pid, null, geometry)
-  if (privateId != null) {
-    const hidden = windowFacts(pid, privateId, null)
-    const a = hidden.windowId
-    const b = shown.windowId
-    if (a != null && b != null && a != b) {
+  if (exact != null && exact.windowId != null) {
+    if (shown.windowId != null && shown.windowId != exact.windowId) {
       return { windowId: null, bounds: null, title }
     }
-    if (a != null) {
-      return { windowId: a, bounds: hidden.bounds, title }
-    }
+    return { ...exact, title }
   }
-  return { windowId: shown.windowId, bounds: shown.bounds, title }
+  return { ...shown, title }
 }
 
 door function frontmostApplication(budgetMs: int): nativeHost.HostApp uses shell fails system.Missing | MacFault {
@@ -594,15 +615,58 @@ function clipped(text: string, cap: int): string {
   return text
 }
 
+let elementKeys = 0
+const ELEMENT_ATTRIBUTES = ["AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXPosition", "AXSize"]
+
+door function readElementValues(element: int): int uses shell fails system.Missing {
+  if (elementKeys == 0) {
+    const words = system.memory(8 * ELEMENT_ATTRIBUTES.length)
+    for (let i = 0; i < ELEMENT_ATTRIBUTES.length; i += 1) {
+      system.setWord(words + i * 8, 8, cfString(ELEMENT_ATTRIBUTES[i]))
+    }
+    elementKeys = system.call(cf("CFArrayCreate"), "pppp>p", [0, words, ELEMENT_ATTRIBUTES.length, cf("kCFTypeArrayCallBacks")])
+    for (let i = 0; i < ELEMENT_ATTRIBUTES.length; i += 1) {
+      release(system.word(words + i * 8, 8))
+    }
+    system.release(words)
+  }
+  const out = system.memory(8)
+  const status = system.call(ax("AXUIElementCopyMultipleAttributeValues"), "pppp>i", [element, elementKeys, 0, out])
+  const values = system.word(out, 8)
+  system.release(out)
+  if (status != 0 || values == 0) {
+    return 0
+  }
+  if (system.call(cf("CFArrayGetCount"), "p>p", [values]) != ELEMENT_ATTRIBUTES.length) {
+    release(values)
+    return 0
+  }
+  return values
+}
+
+door function elementAt(values: int, index: int): int uses shell fails system.Missing {
+  return system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [values, index])
+}
+
 door function treeElement(element: int, depth: int, focused: int): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
-  let role = axString(element, "AXRole") ?? "AXUnknown"
-  const subrole = axString(element, "AXSubrole")
+  const values = readElementValues(element)
+  if (values != 0) {
+    const role = axText(elementAt(values, 0))
+    if (role != null) {
+      const made = describeElement(element, depth, focused, role, axText(elementAt(values, 1)), axText(elementAt(values, 2)) ?? axText(elementAt(values, 3)), axText(elementAt(values, 4)), frameFromValues(elementAt(values, 5), elementAt(values, 6)))
+      release(values)
+      return made
+    }
+    release(values)
+  }
+  return describeElement(element, depth, focused, axString(element, "AXRole") ?? "AXUnknown", axString(element, "AXSubrole"), axString(element, "AXTitle") ?? axString(element, "AXDescription"), axString(element, "AXValue"), axFrame(element))
+}
+
+door function describeElement(element: int, depth: int, focused: int, role: string, subrole: string | null, titled: string | null, valued: string | null, frame: desktopDriver.DesktopBounds | null): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
   if (subrole != null) {
     role = `${role} (${subrole})`
   }
-  const titled = axString(element, "AXTitle") ?? axString(element, "AXDescription")
-  const valued = axString(element, "AXValue")
-  let made: desktopDriver.DesktopTreeElement = { depth, role, title: titled == null ? null : clipped(titled, TREE_VALUE_CHARS), value: valued == null ? null : clipped(valued, TREE_VALUE_CHARS), frame: axFrame(element) }
+  let made: desktopDriver.DesktopTreeElement = { depth, role, title: titled == null ? null : clipped(titled, TREE_VALUE_CHARS), value: valued == null ? null : clipped(valued, TREE_VALUE_CHARS), frame }
   if (focused != 0) {
     made.focused = system.call(cf("CFEqual"), "pp>b", [element, focused]) != 0
   }
