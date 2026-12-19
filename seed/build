@@ -1,8 +1,11 @@
 #!/bin/sh
-set -euo pipefail
+set -eu
 cd "${0%/*}/.."
 d=.mercury/seed
 p=$d/climb.$$
+a=$p.first
+b=$p.second
+trap 'rm -f "$p" "$a" "$b"' EXIT
 mode=${1:-}
 
 host=$(uname -sm)
@@ -13,11 +16,16 @@ case $host in
         s=seed/zero/seed
         h=seed/core
         "$s" -d
-        "$s" < seed/zero/resolve.hex | "$s" -s > "$p"
+        "$s" < seed/zero/resolve.hex > "$a"
+        "$s" -s < "$a" > "$p"
         "$s" "$p" "$d/resolve"
-        "$s" + seed/forge/forge.arm seed/zero/image.arm | "$d/resolve" | "$s" -s > "$p"
+        "$s" + seed/forge/forge.arm seed/zero/image.arm > "$a"
+        "$d/resolve" < "$a" > "$b"
+        "$s" -s < "$b" > "$p"
         "$s" "$p" "$d/forge"
-        "$s" + "$h/host.forge" seed/core/io.forge seed/core/seal.forge seed/core/sign.forge | "$d/forge" | "$s" -s > "$p"
+        "$s" + "$h/host.forge" seed/core/io.forge seed/core/seal.forge seed/core/sign.forge > "$a"
+        "$d/forge" < "$a" > "$b"
+        "$s" -s < "$b" > "$p"
         "$s" "$p" "$d/sign"
         set -- seed/core/macho.forge seed/core/seal.forge
         ;;
@@ -35,7 +43,8 @@ case $host in
         "$s" -d
         "$s" < "$h/resolve.hex" > "$p"
         "$s" "$p" "$d/resolve"
-        "$s" + "$h/forge.$isa" "$h/image.$isa" | "$d/resolve" > "$p"
+        "$s" + "$h/forge.$isa" "$h/image.$isa" > "$a"
+        "$d/resolve" < "$a" > "$p"
         "$s" "$p" "$d/forge"
         set -- "$h/elf.forge"
         ;;
@@ -46,9 +55,12 @@ set -- seed/core/runtime.forge "$h/host.forge" seed/syntax/values.forge seed/cor
     seed/core/io.forge seed/core/store.forge "$site" seed/core/scan.forge seed/core/names.forge \
     seed/core/expressions.forge seed/core/statements.forge "$metal/metal.forge" seed/core/binary.forge
 if [ "$h" = seed/core ]; then
-    "$s" + "$@" | "$d/forge" | "$d/sign" > "$p"
+    "$s" + "$@" > "$a"
+    "$d/forge" < "$a" > "$b"
+    "$d/sign" < "$b" > "$p"
 else
-    "$s" + "$@" | "$d/forge" > "$p"
+    "$s" + "$@" > "$a"
+    "$d/forge" < "$a" > "$p"
 fi
 "$s" "$p" "$d/core"
 
