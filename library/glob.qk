@@ -134,7 +134,9 @@ function root(lead: int): int {
   return 1
 }
 
-function loose(p: Pattern, path: string, s: int, e: int): bool {
+function loose(p: Pattern, path: string, s: int, e: int): bool
+  requires s >= 0 && s < path.length
+{
   if (path.charCodeAt(s) != 46) {
     return true
   }
