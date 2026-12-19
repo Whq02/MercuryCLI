@@ -27,7 +27,12 @@ type Binding = { digest: string, key: string, epoch: int, fixed: RequestGaugeFix
 
 type Anchored = { index: int, anchor: RequestGaugeAnchor }
 
+type Digested = { turns: dialog.Turn[], digest: string }
+
+const DIGESTS_HELD = 16
+
 let bindings: Map<string, Binding> = new Map()
+let digested: Digested[] = []
 
 function freshDensity(): RequestGaugeDensity {
   return { ratio: 1.0, samples: 0, residuals: [] }
@@ -90,7 +95,42 @@ function partJson(part: dialog.Part): string {
   }
 }
 
+function sameFeed(a: dialog.Turn[], b: dialog.Turn[]): bool {
+  if (a.length != b.length) {
+    return false
+  }
+  for (let at = a.length - 1; at >= 0; at -= 1) {
+    if ((a[at].role == "assistant") != (b[at].role == "assistant") || a[at].parts != b[at].parts) {
+      return false
+    }
+  }
+  return true
+}
+
+door function heldDigest(turns: dialog.Turn[]): string | null {
+  for (const held of digested) {
+    if (sameFeed(held.turns, turns)) {
+      return held.digest
+    }
+  }
+  return null
+}
+
+door function holdDigest(turns: dialog.Turn[], digest: string) {
+  digested = [{ turns, digest }, ...digested.slice(0, DIGESTS_HELD - 1)]
+}
+
 function requestGaugeDigest(turns: dialog.Turn[]): string {
+  const held = heldDigest(turns)
+  if (held != null) {
+    return held
+  }
+  const digest = turnsDigest(turns)
+  holdDigest(turns, digest)
+  return digest
+}
+
+function turnsDigest(turns: dialog.Turn[]): string {
   let feed = ""
   for (const turn of turns) {
     let parts: string[] = []
