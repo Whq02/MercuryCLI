@@ -2,10 +2,11 @@ failure NotYet { asked: string }
 
 let extracted: Map<string, string> = new Map()
 
-function blank(name: string, description: string): loadSkillsDir.Skill {
+function blank(name: string, description: string, modelDescription: string): loadSkillsDir.Skill {
   return {
     name,
     description,
+    modelDescription,
     hasUserSpecifiedDescription: true,
     displayName: null,
     aliases: [],
@@ -44,10 +45,10 @@ function flagText(frontmatter: Map<string, json.Value>, key: string): string {
   return value == null ? "" : frontmatterParser.valueText(value).toLowerCase()
 }
 
-function fromSkillMd(name: string, skillMd: string): loadSkillsDir.Skill {
+function fromSkillMd(name: string, description: string, modelDescription: string, skillMd: string): loadSkillsDir.Skill {
   const parsed = frontmatterParser.parseFrontmatter(skillMd)
   const frontmatter = parsed.frontmatter
-  let skill = blank(name, textField(frontmatter, "description") ?? prompts.bundledSkillFallbackDescription(name))
+  let skill = blank(name, description, modelDescription)
   skill.whenToUse = textField(frontmatter, "when-to-use")
   skill.argumentHint = textField(frontmatter, "argument-hint")
   skill.disableModelInvocation = flagText(frontmatter, "disable-model-invocation") == "true"
@@ -65,18 +66,18 @@ function getBundledSkills(): loadSkillsDir.Skill[] uses files, shell {
   skills.push(debugSkill.skill())
   skills.push(skillify.skill())
   skills.push(mercuryDocs.skill())
-  skills.push(fromSkillMd("code-review", "---\nname: code-review\ndescription: " + json.stringify(skillCodeReviewWords.DESCRIPTION.text) + "\nargument-hint: \"[target]\"\n---\n" + skillCodeReviewWords.BODY.text))
-  skills.push(fromSkillMd("deep-research", "---\nname: deep-research\ndescription: " + json.stringify(skillDeepResearchWords.DESCRIPTION.text) + "\nargument-hint: \"<question>\"\n---\n" + skillDeepResearchWords.BODY.text))
-  skills.push(fromSkillMd("extension-maker", "---\nname: extension-maker\ndescription: " + json.stringify(skillExtensionMakerWords.DESCRIPTION.text) + "\n---\n" + skillExtensionMakerWords.BODY.text))
-  skills.push(fromSkillMd("image-generation", "---\nname: image-generation\ndescription: " + json.stringify(skillImageGenerationWords.DESCRIPTION.text) + "\nargument-hint: \"<image to make or edit>\"\n---\n" + skillImageGenerationWords.BODY.text))
-  skills.push(fromSkillMd("mcp-smithy", "---\nname: mcp-smithy\ndescription: " + json.stringify(skillMcpSmithyWords.DESCRIPTION.text) + "\nargument-hint: \"<purpose> [stdio|http] [python]\"\n---\n" + skillMcpSmithyWords.BODY.text))
-  skills.push(fromSkillMd("provider-apis", "---\nname: provider-apis\ndescription: " + json.stringify(skillProviderApisWords.DESCRIPTION.text) + "\nargument-hint: \"[provider road or task]\"\n---\n" + skillProviderApisWords.BODY.text))
-  skills.push(fromSkillMd("skill-forge", "---\nname: skill-forge\ndescription: " + json.stringify(skillSkillForgeWords.DESCRIPTION.text) + "\nargument-hint: \"<skill name or path> [purpose]\"\n---\n" + skillSkillForgeWords.BODY.text))
+  skills.push(fromSkillMd("code-review", skillCodeReviewWords.DESCRIPTION.today, skillCodeReviewWords.DESCRIPTION.text, "---\nname: code-review\nargument-hint: \"[target]\"\n---\n" + skillCodeReviewWords.BODY.text))
+  skills.push(fromSkillMd("deep-research", skillDeepResearchWords.DESCRIPTION.today, skillDeepResearchWords.DESCRIPTION.text, "---\nname: deep-research\nargument-hint: \"<question>\"\n---\n" + skillDeepResearchWords.BODY.text))
+  skills.push(fromSkillMd("extension-maker", skillExtensionMakerWords.DESCRIPTION.today, skillExtensionMakerWords.DESCRIPTION.text, "---\nname: extension-maker\n---\n" + skillExtensionMakerWords.BODY.text))
+  skills.push(fromSkillMd("image-generation", skillImageGenerationWords.DESCRIPTION.today, skillImageGenerationWords.DESCRIPTION.text, "---\nname: image-generation\nargument-hint: \"<image to make or edit>\"\n---\n" + skillImageGenerationWords.BODY.text))
+  skills.push(fromSkillMd("mcp-smithy", skillMcpSmithyWords.DESCRIPTION.today, skillMcpSmithyWords.DESCRIPTION.text, "---\nname: mcp-smithy\nargument-hint: \"<purpose> [stdio|http] [python]\"\n---\n" + skillMcpSmithyWords.BODY.text))
+  skills.push(fromSkillMd("provider-apis", skillProviderApisWords.DESCRIPTION.today, skillProviderApisWords.DESCRIPTION.text, "---\nname: provider-apis\nargument-hint: \"[provider road or task]\"\n---\n" + skillProviderApisWords.BODY.text))
+  skills.push(fromSkillMd("skill-forge", skillSkillForgeWords.DESCRIPTION.today, skillSkillForgeWords.DESCRIPTION.text, "---\nname: skill-forge\nargument-hint: \"<skill name or path> [purpose]\"\n---\n" + skillSkillForgeWords.BODY.text))
   if (namesCron.isSaturnSchedulingEnabled()) {
     skills.push(loop.skill())
     skills.push(scheduleSkill.skill())
   }
-  skills.push(fromSkillMd("research", "---\ndescription: " + json.stringify(skillResearchWords.DESCRIPTION.text) + "\nargument-hint: \"[question or corpus]\"\nuser-invocable: false\n---\n" + skillResearchWords.BODY.text))
+  skills.push(fromSkillMd("research", skillResearchWords.DESCRIPTION.today, skillResearchWords.DESCRIPTION.text, "---\nargument-hint: \"[question or corpus]\"\nuser-invocable: false\n---\n" + skillResearchWords.BODY.text))
   return skills
 }
 

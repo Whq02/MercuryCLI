@@ -1,6 +1,6 @@
 const DEBUG_LOG_MISSING = { today: "Debug log file does not exist yet (logging was just enabled).", text: "Debug log file does not exist yet (logging was just enabled)." }
 
-const DESCRIPTION = { today: "Turns on debug logging for the rest of this session and reads the log to diagnose the issue you describe", text: "Turns on debug logging for the rest of this session and reads the log to diagnose the issue you describe" }
+const DESCRIPTION = { today: "Turns on debug logging for the rest of this session and reads the log to diagnose the issue you describe", text: "Enable debug logging until this session ends. Use the log to explain the reported issue." }
 
 const DEBUG_SKILL_PROMPT = { today: "Diagnose an issue in the current Mercury session (not user application code, which uses the \`Debug\` tool).\n", text: "Diagnose an issue in the current Mercury session (not user application code, which uses the \`Debug\` tool).\n" }
 

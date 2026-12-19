@@ -1,6 +1,6 @@
 const SCHEDULE_DAEMON_UNKNOWN = { today: "Daemon: status unknown. Background firing requires a running daemon.", text: "Daemon: status unknown. Background firing requires a running daemon." }
 
-const DESCRIPTION = { today: "Use when creating, listing, updating, or running daemon-scheduled local agents (cron routines, recurring background tasks, or a one-time future run like \"at 3pm\"). Not for in-session cadence polling (/loop).", text: "Use when creating, listing, updating, or running daemon-scheduled local agents (cron routines, recurring background tasks, or a one-time future run like \"at 3pm\"). Not for in-session cadence polling (/loop)." }
+const DESCRIPTION = { today: "Use when creating, listing, updating, or running daemon-scheduled local agents (cron routines, recurring background tasks, or a one-time future run like \"at 3pm\"). Not for in-session cadence polling (/loop).", text: "Use to create, list, update or run local agents through the daemon. This includes cron routines, repeated background tasks and one future run like \"at 3pm\". Use \`/loop\` for repeated checks in this session." }
 
 const SCHEDULE_DAEMON_RUNNING = { today: "Daemon: RUNNING — pid ", text: "Daemon: RUNNING — pid " }
 

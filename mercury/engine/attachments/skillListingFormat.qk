@@ -64,7 +64,8 @@ function clipDescription(description: string, limit: int, width: bool): string {
 
 function entryDescription(skill: loadSkillsDir.Skill): string {
   const whenToUse = skill.whenToUse
-  const joined = whenToUse != null && whenToUse != "" ? `${skill.description} - ${whenToUse}` : skill.description
+  const description = skill.modelDescription ?? skill.description
+  const joined = whenToUse != null && whenToUse != "" ? `${description} - ${whenToUse}` : description
   return clipDescription(joined, MAX_LISTING_DESC_CHARS, false)
 }
 

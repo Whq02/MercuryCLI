@@ -24,5 +24,11 @@ const TERMS = [
   "noun:bibliography", "noun:artifact", "noun:model ID", "noun:fork", "noun:manifest",
   "noun:extension", "noun:vendor", "noun:metadata", "noun:transcript", "verb:merge",
   "verb:commit", "verb:rebind", "verb:parse", "verb:render", "verb:validate",
-  "verb:retry", "verb:invoke", "verb:deploy"
+  "verb:retry", "verb:invoke", "verb:deploy", "noun:model family", "noun:defect finder",
+  "noun:debug logging", "noun:image pipeline", "noun:image pipelines", "noun:upscaling", "noun:Mercury setup",
+  "noun:build queue", "noun:task queue", "noun:model hosting", "noun:voice", "noun:Mercury documentation",
+  "noun:Vast.ai", "noun:Modal", "noun:provider road", "noun:streams", "noun:stream",
+  "noun:cache", "noun:usage reader", "noun:skill discovery", "noun:clock time", "noun:code changes",
+  "noun:lookups", "noun:existing server", "noun:compute costs", "noun:debug session", "noun:skill discovery rules",
+  "noun:build output", "noun:MCP server configuration"
 ]

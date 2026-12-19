@@ -9,6 +9,7 @@ const HEX = "0123456789abcdef"
 type Skill = {
   name: string,
   description: string,
+  modelDescription?: string,
   hasUserSpecifiedDescription: bool,
   displayName: string | null,
   aliases: string[],

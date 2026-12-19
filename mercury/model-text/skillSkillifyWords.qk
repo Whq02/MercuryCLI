@@ -2,7 +2,7 @@ const SKILLIFY_NO_MEMORY = { today: "No session memory summary is available — 
 
 const SKILLIFY_NO_MESSAGES = { today: "(no user messages found after the last compaction)", text: "(no user messages found after the last compaction)" }
 
-const DESCRIPTION = { today: "Capture this session's repeatable process as a reusable skill", text: "Capture this session's repeatable process as a reusable skill" }
+const DESCRIPTION = { today: "Capture this session's repeatable process as a reusable skill", text: "Save the process from this session as a skill for later use." }
 
 const SKILLIFY_PROMPT = { today: "Capture this session's repeatable process as a reusable skill.", text: "Capture this session's repeatable process as a reusable skill." }
 
