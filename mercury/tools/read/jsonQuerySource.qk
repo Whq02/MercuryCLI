@@ -1,8 +1,4 @@
-<<<<<<< Updated upstream
 type JsonQuerySource = { path: string, name: string, identity: string | null, generated: bool, far?: string, before?: string }
-=======
-type JsonQuerySource = { path: string, name: string, identity: string | null, generated: bool, remote?: { file: target.RemoteTarget, generation: string | null } }
->>>>>>> Stashed changes
 
 type Asked = { source: string, directory: string, cwd: string, seat: string, model: string, use?: tool.Use }
 
@@ -27,44 +23,8 @@ function here(asked: Asked, path: string, name: string, identity: string | null)
   return { path, name, identity, generated: false }
 }
 
-function remoteSource(asked: Asked): JsonQuerySource uses files, shell, clock, random, screen, network, secrets fails readJson.QueryFailed {
-  const source = asked.source
-  const rich = remoteRead.richOf(source)
-  const written = rich != null && rich.subtarget != "" ? rich.containerPath : source
-  const copy = paths.join(filesPath.style(), asked.directory, "remote")
-  try {
-    const far = bridge.remoteReadTarget(written, null, permissionDoor.toolPermissionContext(), remoteRead.remoteAsk({ file_path: source }, asked.use), false)
-    const file = target.parseRemotePath(far.path)
-    if (far.kind != "file" || file == null) {
-      const note = resultText.format(readResultWords.JSON_QUERY_NOT_FILE, [["source", source]])
-      fail readJson.QueryFailed { message: note.today, modelMessage: note.text }
-    }
-    const generation = ops.generationOf(ops.remoteFetch(file, copy))
-    const name = source.slice(source.indexOf("/", source.indexOf("://") + 3))
-    const input = here(asked, copy, name, generation)
-    return { ...input, remote: { file, generation } }
-  } catch (e: bridge.RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError) {
-    fail readJson.QueryFailed { message: e.message.replaceAll(copy, source) }
-  }
-}
-
-function checkRemote(input: JsonQuerySource, source: string) uses files, shell, clock, random fails readJson.QueryFailed {
-  const remote = input.remote
-  if (remote == null) return
-  try {
-    const after = ops.page(remote.file, 1, 0, 0)
-    if (ops.generationOf(after.head) != remote.generation) {
-      const note = resultText.format(readResultWords.JSON_QUERY_REMOTE_CHANGED, [["source", source]])
-      fail readJson.QueryFailed { message: note.today, modelMessage: note.text }
-    }
-  } catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
-    fail readJson.QueryFailed { message: e.message }
-  }
-}
-
 function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, clock, random, screen, network, secrets fails readJson.QueryFailed {
   const source = asked.source
-<<<<<<< Updated upstream
   if (target.isRemotePath(source)) {
     const rich = remoteRead.richOf(source)
     const copy = readViewSource.remoteCopy(rich == null ? source : rich.containerPath, asked.use)
@@ -73,14 +33,11 @@ function withJsonQuerySource(asked: Asked): JsonQuerySource uses files, shell, c
       if (read.generated) return { ...read, far: copy.far, before: copy.before }
       const path = paths.join(filesPath.style(), asked.directory, "input.json")
       files.rename(copy.file, path)
-      return { ...read, path, generated: true, far: copy.far, before: copy.before }
+      return { ...read, path, far: copy.far, before: copy.before }
     } finally {
       bridge.remoteCopyDone(copy.file)
     }
   }
-=======
-  if (target.isRemotePath(source)) return remoteSource(asked)
->>>>>>> Stashed changes
   const ref = resourceContracts.parseMercuryRef(source.trim())
   if (ref != null && ref.kind == "file" && !source.includes("?")) {
     const candidates = referencePaths.fileReferenceCandidates(ref.id, asked.cwd)
