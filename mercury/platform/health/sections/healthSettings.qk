@@ -6,7 +6,7 @@ function settingsChecks(): healthReport.CheckSpec[] {
     { id: "keybindings", label: "Keybindings", run: () => keybindings() },
     { id: "model", label: "Model pins", run: () => modelPins() },
     { id: "frontier", label: "Default model", run: () => defaultModel() },
-    healthReport.waitsFor("instruction-profile", "Instruction profile", "sessions/instruction-profile/instructionProfile.ts"),
+    { id: "instruction-profile", label: "Instruction profile", run: () => instructionProfile() },
     { id: "hidden-characters", label: "Hidden characters", run: () => hiddenCharacters() },
     healthReport.waitsFor("request-context", "Request context", "engine/requests/requestContext.ts"),
     { id: "flags", label: "Env overrides", run: () => envOverrides() },
@@ -15,6 +15,32 @@ function settingsChecks(): healthReport.CheckSpec[] {
     { id: "wards", label: "Content wards", run: () => contentWards() },
     { id: "memory-lifecycle", label: "Memory lifecycle", run: () => memoryLifecycle() },
   ]
+}
+
+function instructionProfile(): healthReport.CheckResult uses files, shell {
+  const bundle = instructionFiles.getInstructionBundle()
+  const state = instructionFiles.getInstructionCompositionState()
+  const resolution = state.resolution
+  const requested = `${resolution.requested}${resolution.requestedOrigin == "default" ? "" : ` (${resolution.requestedOrigin})`}`
+  const nativeCount = bundle.entries.filter(e => e.family == "native").length
+  const actionable = state.diagnostics.filter(d => d.kind != "duplicate-content")
+  let notes: string[] = []
+  const shared = listing.sharedSourcesNote(bundle.entries)
+  if (shared != null && shared != "") {
+    notes.push(shared)
+  }
+  if (state.skippedDuplicates.length > 0) {
+    notes.push(`${state.skippedDuplicates.length} identical-content duplicate(s) skipped`)
+  }
+  for (const d of actionable) {
+    const parent = d.parent
+    notes.push(`${d.kind}: ${d.path}${parent != null && parent != "" ? ` (from ${parent})` : ""}`)
+  }
+  return {
+    status: actionable.length > 0 ? "warn" : "info",
+    evidence: `requested ${requested} \u{2192} resolved ${resolution.resolved} (${state.adapterId} adapter) \u{b7} ${bundle.entries.length} source(s)${nativeCount > 0 ? ` (${nativeCount} native)` : ""} \u{b7} digest ${bundle.bundleDigest.slice(0, 12)} \u{b7} last reload: ${state.loadReason}${notes.length > 0 ? ` \u{b7} ${notes.join(" \u{b7} ")}` : ""}`,
+    link: "/memory",
+  }
 }
 
 function memoryLifecycle(): healthReport.CheckResult uses files, shell, clock {
