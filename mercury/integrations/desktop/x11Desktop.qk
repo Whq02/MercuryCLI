@@ -18,6 +18,7 @@ failure X11Fault { note: string }
 
 const CONNECT_MS = 3000
 const REPLY_MS = 5000
+const WIRE_CHUNK = 65536
 const KEY_PRESS_EVENT = 2
 const KEY_RELEASE_EVENT = 3
 const BUTTON_PRESS_EVENT = 4
@@ -143,7 +144,7 @@ function cookie(number: string): XAuth uses files, shell {
 
 function receiveExactly(fd: int, mut pending: int[], size: int): int[] uses network fails X11Fault {
   while (pending.length < size) {
-    const chunk = network.receive(fd, max(65536, size - pending.length), REPLY_MS) catch {
+    const chunk = network.receive(fd, max(WIRE_CHUNK, size - pending.length), REPLY_MS) catch {
       fail X11Fault { note: "the X server stopped answering" }
     }
     if (chunk.length == 0) {
@@ -264,21 +265,34 @@ function send(mut x: X11, request: int[]) uses network fails X11Fault {
   }
 }
 
-function reply(mut x: X11, request: int[]): X11Reply uses network fails X11Fault {
+function skipBody(mut x: X11, size: int) uses network fails X11Fault {
+  while (size > 0) {
+    const count = min(WIRE_CHUNK, size)
+    receiveExactly(x.fd, x.pending, count)
+    size -= count
+  }
+}
+
+function replyHead(mut x: X11, request: int[]): int[] uses network fails X11Fault {
   send(x, request)
   const wanted = x.sequence
   while (true) {
     const head = receiveExactly(x.fd, x.pending, 32)
     if (head[0] == 1) {
-      const body = receiveExactly(x.fd, x.pending, u32(head, 4) * 4)
       if (u16(head, 2) == wanted) {
-        return { head, body }
+        return head
       }
+      skipBody(x, u32(head, 4) * 4)
     } else if (head[0] == 0 && u16(head, 2) == wanted) {
       fail X11Fault { note: `the X server refused request ${request[0]} (error ${head[1]})` }
     }
   }
   fail X11Fault { note: "the X server stopped answering" }
+}
+
+function reply(mut x: X11, request: int[]): X11Reply uses network fails X11Fault {
+  const head = replyHead(x, request)
+  return { head, body: receiveExactly(x.fd, x.pending, u32(head, 4) * 4) }
 }
 
 function request(opcode: int, data: int, payload: int[]): int[] {
@@ -394,25 +408,38 @@ function capture(display: X11Display, index: int): X11Image uses files, shell, n
   put16(payload, width)
   put16(payload, height)
   put32(payload, 0xffffffff)
-  const got = reply(x, request(73, 2, payload))
-  returned(x)
-  const depth = got.head[1]
-  if (depth != 24 && depth != 32) {
-    fail X11Fault { note: `the root window has depth ${depth}; 24 or 32 expected` }
-  }
-  const pixels = width * height
-  if (got.body.length < pixels * 4) {
-    fail X11Fault { note: `the image carries ${got.body.length} bytes; ${pixels * 4} expected` }
+  const head = replyHead(x, request(73, 2, payload))
+  const depth = head[1]
+  const size = u32(head, 4) * 4
+  const expected = width * height * 4
+  if ((depth != 24 && depth != 32) || size < expected) {
+    skipBody(x, size)
+    returned(x)
+    if (depth != 24 && depth != 32) {
+      fail X11Fault { note: `the root window has depth ${depth}; 24 or 32 expected` }
+    }
+    fail X11Fault { note: `the image carries ${size} bytes; ${expected} expected` }
   }
   const r = x.lsbFirst ? 2 : 1
   const g = x.lsbFirst ? 1 : 2
   const b = x.lsbFirst ? 0 : 3
-  let bytes: int[] = []
-  for (let i = 0; i < pixels; i += 1) {
-    const at = i * 4
-    bytes.push(got.body[at + r], got.body[at + g], got.body[at + b], 255)
+  let parts: string[] = []
+  for (let offset = 0; offset < expected; offset += WIRE_CHUNK) {
+    let bytes = receiveExactly(x.fd, x.pending, min(WIRE_CHUNK, expected - offset))
+    for (let at = 0; at < bytes.length; at += 4) {
+      const red = bytes[at + r]
+      const green = bytes[at + g]
+      const blue = bytes[at + b]
+      bytes[at] = red
+      bytes[at + 1] = green
+      bytes[at + 2] = blue
+      bytes[at + 3] = 255
+    }
+    parts.push(String.fromCharCode(...bytes))
   }
-  return { width, height, rgba: String.fromCharCode(...bytes) }
+  skipBody(x, size - expected)
+  returned(x)
+  return { width, height, rgba: parts.join("") }
 }
 
 function windowBounds(mut x: X11, window: int): desktopDriver.DesktopBounds | null uses network {
