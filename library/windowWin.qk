@@ -54,9 +54,11 @@ door function screenAt(hint: canvas.Point | null): window.Display uses shell fai
 door function open(options: window.Options): window.Win uses shell fails system.Missing {
   system.call(user("SetThreadDpiAwarenessContext"), "p>p", [-4])
   const display = screenAt(options.work ?? null)
-  const name = windowNative.wide("STATIC")
+  const name = windowNative.wide("QuicksilverWindow")
+  const instance = system.call(windowNative.symbol("kernel32.dll", "GetModuleHandleW"), "p>p", [0])
+  register(name, instance)
   const flags = 0x08000080 | (options.input == true ? 0 : 32) | (options.above == false ? 0 : 8)
-  const handle = system.call(user("CreateWindowExW"), "pppppppppppp>p", [flags, name, 0, 0x80000000, Math.round(display.x), Math.round(display.y), 1, 1, 0, 0, 0, 0])
+  const handle = system.call(user("CreateWindowExW"), "pppppppppppp>p", [flags, name, 0, 0x80000000, Math.round(display.x), Math.round(display.y), 1, 1, 0, 0, instance, 0])
   system.release(name)
   if (handle == 0) { fail system.Missing { name: "window" } }
   if (options.private == true && system.call(user("SetWindowDisplayAffinity"), "pp>i", [handle, 17]) == 0) {
@@ -95,4 +97,55 @@ door function wait(ms: int) uses shell fails system.Missing {
 
 door function close(pane: window.Win) uses shell fails system.Missing {
   system.call(user("DestroyWindow"), "p>i", [pane.handle])
+}
+
+let generation = 0
+
+door function changed() {
+  generation += 1
+}
+
+door function displayGeneration(): int {
+  return generation
+}
+
+door function procedure(handle: int, message: int, w: int, l: int): int uses shell {
+  const kind = message & 0xffffffff
+  if (kind == 126 || kind == 736 || kind == 26 && w == 47 || kind == 536 && (w == 4 || w == 7 || w == 18)) { changed() }
+  if (kind == 33) { return 3 }
+  const proc = user("DefWindowProcW") catch { return 0 }
+  return system.call(proc, "pppp>p", [handle, message, w, l])
+}
+
+door function register(name: int, instance: int) uses shell fails system.Missing {
+  const info = system.memory(72)
+  system.setWord(info + 8, 8, system.callback(procedure))
+  system.setWord(info + 24, 8, instance)
+  system.setWord(info + 64, 8, name)
+  system.call(user("RegisterClassW"), "p>h", [info])
+  system.release(info)
+}
+
+door function next(pane: window.Win): window.Event | null uses shell fails system.Missing {
+  const msg = system.memory(48)
+  if (system.call(user("PeekMessageW"), "ppppp>i", [msg, pane.handle, 0, 0, 1]) == 0) {
+    system.release(msg)
+    return null
+  }
+  const kind = system.word(msg + 8, 4)
+  const w = system.word(msg + 16, 8)
+  const l = system.word(msg + 24, 8)
+  if (kind != 16) {
+    system.call(user("TranslateMessage"), "p>i", [msg])
+    system.call(user("DispatchMessageW"), "p>p", [msg])
+  }
+  system.release(msg)
+  if (kind == 16 || kind == 18) { return { kind: "close" } }
+  if (kind == 256 || kind == 257 || kind == 260 || kind == 261) { return { kind: "key", code: w, down: kind == 256 || kind == 260 } }
+  if (kind >= 512 && kind <= 521) {
+    const x = (((l & 65535) ^ 32768) - 32768) / pane.display.unit
+    const y = ((((l >> 16) & 65535) ^ 32768) - 32768) / pane.display.unit
+    return { kind: "pointer", action: kind == 512 ? "move" : (kind - 513) % 3 == 1 ? "up" : "down", x, y, button: kind == 512 ? 0 : (kind - 513) / 3 + 1 }
+  }
+  return { kind: "redraw" }
 }

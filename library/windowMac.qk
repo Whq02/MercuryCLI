@@ -158,7 +158,8 @@ door function open(options: window.Options): window.Mac uses files, shell fails 
   set(panel, "setContentView:", view)
   set(panel, "setReleasedWhenClosed:", 0)
   set(panel, "setHidesOnDeactivate:", 0)
-  set(panel, "setBecomesKeyOnlyIfNeeded:", 1)
+  set(panel, "setBecomesKeyOnlyIfNeeded:", options.input == true ? 0 : 1)
+  set(panel, "setAcceptsMouseMovedEvents:", options.input == true ? 1 : 0)
   set(panel, "setAnimationBehavior:", 2)
   set(panel, "setOpaque:", 0)
   set(panel, "setHasShadow:", 0)
@@ -217,4 +218,32 @@ door function close(pane: window.Mac) uses shell fails system.Missing {
   act(pane.handle, "release")
   release(pane.space)
   drain(token)
+}
+
+door function poll(pane: window.Mac): window.Event | null uses files, shell fails system.Missing {
+  const app = get(cls("NSApplication"), "sharedApplication")
+  const mode = system.word(cf("kCFRunLoopDefaultMode"), 8)
+  const event = system.call(send(), "pppppp>p", [app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), -1, 0, mode, 1])
+  if (event == 0) { return null }
+  const kind = get(event, "type")
+  if (get(event, "window") == pane.handle) {
+    if (kind == 10 || kind == 11) {
+      return { kind: "key", code: get(event, "keyCode") & 0xffff, down: kind == 10 }
+    }
+    if (kind >= 1 && kind <= 7 || kind >= 25 && kind <= 27) {
+      const point = system.reals(send(), "pp>2", [event, sel("locationInWindow")], [])
+      const height = rect(pane.view, "bounds")[3]
+      const button = kind == 5 ? 0 : get(event, "buttonNumber") + 1
+      return { kind: "pointer", action: kind == 1 || kind == 3 || kind == 25 ? "down" : kind == 2 || kind == 4 || kind == 26 ? "up" : "move", x: point[0], y: height - point[1], button }
+    }
+  }
+  set(app, "sendEvent:", event)
+  return { kind: "redraw" }
+}
+
+door function next(pane: window.Mac): window.Event | null uses files, shell fails system.Missing {
+  const token = pool()
+  const event = poll(pane)
+  drain(token)
+  return event
 }

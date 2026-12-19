@@ -24,7 +24,7 @@ door function open(options: window.Options): window.X11 uses shell fails system.
   system.release(info)
   const colormap = system.call(x("XCreateColormap"), "pppp>p", [server, root, visual, 0])
   const attrs = system.memory(112)
-  system.setWord(attrs + 72, 8, options.input == true ? 0x2004f : 0x20000)
+  system.setWord(attrs + 72, 8, options.input == true ? 0x2804f : 0x20000)
   system.setWord(attrs + 88, 4, 1)
   system.setWord(attrs + 96, 8, colormap)
   const handle = system.call(x("XCreateWindow"), "pppppppppppp>p", [server, root, 0, 0, 1, 1, 0, depth, 1, visual, 0x2a0a, attrs])
@@ -70,4 +70,21 @@ door function close(pane: window.X11) uses shell fails system.Missing {
   system.call(x("XDestroyWindow"), "pp>i", [pane.server, pane.handle])
   system.call(x("XFreeColormap"), "pp>i", [pane.server, pane.colormap])
   system.call(x("XCloseDisplay"), "p>i", [pane.server])
+}
+
+door function next(pane: window.X11): window.Event | null uses shell fails system.Missing {
+  if (system.call(x("XPending"), "p>i", [pane.server]) == 0) { return null }
+  const event = system.memory(192)
+  system.call(x("XNextEvent"), "pp>i", [pane.server, event])
+  const kind = system.word(event, 4)
+  const code = system.word(event + 84, 4)
+  const left = windowNative.signed(event + 64)
+  const top = windowNative.signed(event + 68)
+  system.release(event)
+  if (kind == 2 || kind == 3) { return { kind: "key", code, down: kind == 2 } }
+  if (kind == 4 || kind == 5 || kind == 6) {
+    return { kind: "pointer", action: kind == 4 ? "down" : kind == 5 ? "up" : "move", x: left, y: top, button: kind == 6 ? 0 : code == 2 ? 3 : code == 3 ? 2 : code }
+  }
+  if (kind == 17) { return { kind: "close" } }
+  return { kind: "redraw" }
 }

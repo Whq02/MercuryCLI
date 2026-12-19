@@ -55,3 +55,13 @@ door function text(pane: Pane, frame: canvas.Frame, label: canvas.Label) uses sh
     case "linux": windowTextX11.paint(frame, label.text, label.font, label)
   }
 }
+
+type Event = { kind: "pointer", action: "down" | "up" | "move", x: float, y: float, button: int } | { kind: "key", code: int, down: bool } | { kind: "redraw" } | { kind: "close" }
+
+door function next(pane: Pane): Event | null uses files, shell fails system.Missing {
+  switch (pane.platform) {
+    case "macos": return windowMac.next(pane)
+    case "windows": return windowWin.next(pane)
+    case "linux": return windowX11.next(pane)
+  }
+}

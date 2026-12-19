@@ -49,9 +49,10 @@ function live(pane: window.Pane, hello: Hello, access: bool, mut state: Feedback
   send({ type: "ready", input: access, x, y })
   pilotInput.start()
   let due: float | null = 0.0
+  const displayGeneration = windowWin.displayGeneration()
   while (true) {
     const monitor = state.monitor
-    if (monitor != null && pilotMonitor.changed(monitor)) { send({ type: "invalidated" }); return }
+    if (monitor != null && pilotMonitor.changed(monitor) || pane.platform == "windows" && displayGeneration != windowWin.displayGeneration()) { send({ type: "invalidated" }); return }
     if (scene.consumed) {
       scene.consumed = false
       desktopHandoff.pilotInput()
