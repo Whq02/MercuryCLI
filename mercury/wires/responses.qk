@@ -1,5 +1,4 @@
 const MALFORMED = "The provider sent a stream this client cannot follow."
-const EFFORTS = "+none+minimal+low+medium+high+xhigh+max+"
 const MEDIA = "+image/png+image/jpeg+image/gif+image/webp+"
 const USER = "{\"type\":\"message\",\"role\":\"user\",\"content\":["
 
@@ -14,25 +13,7 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   const search = router && completions.has(variant, "toolsearch")
   const proxy = family == "zen" || family == "openai-compat"
   const grok = family == "xai"
-  if (!first && !router && !proxy && !grok && family != "local") {
-    return null
-  }
-  let ladder = false
-  let named = false
-  let blind = false
-  for (const word of variant.split("+")) {
-    if (EFFORTS.indexOf(`+${word}+`) >= 0) {
-      ladder = true
-      named = named || word == r.effort
-    } else if (word == "noimage") {
-      blind = true
-    } else if (word == "noeffort" ? r.effort != "" : word != "local" && word != "toolsearch" && word != "replay" && word != "details" && word != "socket" && variant != "") {
-      return null
-    }
-  }
-  if (r.effort != "" && ladder && !named) {
-    return null
-  }
+  const blind = completions.has(variant, "noimage")
   let out: string[] = []
   put(out, "{\"model\":", r.model)
   const routed = router ? wirecore.parse(r.extra ?? "") : null

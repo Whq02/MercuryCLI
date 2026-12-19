@@ -184,7 +184,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     case "anthropic":
       wired.set("anthropic-version", VERSION)
       wired.set("anthropic-dangerous-direct-browser-access", "true")
-      body = permits(target, request.effort) ? anthropic.body(request, road) : null
+      body = anthropic.body(request, road)
     case "responses":
       openaiClient.headers(road, wired)
       body = responses.encode(request, target.variant, target.family)
@@ -192,9 +192,9 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       const chat = completions.encode(request, target.variant, target.family, request.extra)
       body = chat != null && (target.family == "openrouter" || (target.family == "orcarouter" && request.model.startsWith("anthropic/"))) ? openrouterCache.openrouterChatCache(chat, request.model, request.chatSystem?.system ?? "") : chat
     case "generatecontent":
-      body = permits(target, request.effort) ? generatecontent.body(request) : null
+      body = generatecontent.body(request)
     case "interactions":
-      body = permits(target, request.effort) ? interactions.body(request) : null
+      body = interactions.body(request)
     case "ollamachat":
       body = target.plain == null ? ollamachat.body(request) : ollamachat.fromChat(completions.encode(request, target.variant, target.family, "{}"), request.extra ?? "{}")
     case "connectwire":
@@ -359,10 +359,6 @@ function kept(history: dialog.Turn[], target: route.Target): dialog.Turn[] {
     turns.push({ ...turn, parts: parts })
   }
   return turns
-}
-
-function permits(target: route.Target, effort: string): bool {
-  return effort == "" || (completions.known(completions.EFFORTS, effort) && completions.has(target.variant, effort))
 }
 
 function binding(t: route.Target): string {
