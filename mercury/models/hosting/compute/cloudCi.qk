@@ -293,74 +293,30 @@ function forgetCloudCi(id: string) uses files, shell {
   dropCi(id)
 }
 
-function emit(sink: Sink, fields: Fields) uses files, shell, screen, clock, random {
-  for (const words of warningsTaken(sink.token)) {
-    let warning: Fields = new Map()
-    warning.set("type", jsonText("warning"))
-    warning.set("words", jsonText(words))
-    written(sink, warning)
-  }
-  written(sink, fields)
+function emit(sink: Sink, row: string) uses files, shell, screen, clock, random {
+  for (const words of warningsTaken(sink.token)) written(sink, json.stringify({ type: "warning", words }))
+  written(sink, row)
 }
 
-function written(sink: Sink, fields: Fields) uses files, shell, screen, clock, random {
-  let row: Fields = new Map()
-  row.set("runner", jsonText(sink.runner))
-  for (const [key, value] of fields) row.set(key, value)
-  const line = json.stringify({ kind: "map", map: row })
+function written(sink: Sink, row: string) uses files, shell, screen, clock, random {
+  const line = `{"runner":${json.stringify(sink.runner)},${row.slice(1)}`
   runnerEvents.append(sink.runner, line) catch {
   }
   const write = sink.write
   write(`${line}\n`)
 }
 
-function typed(type: string): Fields {
-  let fields: Fields = new Map()
-  fields.set("type", jsonText(type))
-  return fields
-}
+function failedRow(words: string): string { return json.stringify({ type: "failed", words }) }
 
-function failedFields(words: string): Fields {
-  let fields = typed("failed")
-  fields.set("words", jsonText(words))
-  return fields
-}
+function wallMs(startedAtMs: int | null): int uses clock { return Math.max(0, clock.now() - (startedAtMs ?? clock.now())) }
 
-function waitingFields(type: string, step: string | null, shard: int | null): Fields {
-  let fields = typed(type)
-  if (shard != null) fields.set("shard", jsonInt(shard))
-  if (step != null) fields.set("step", jsonText(step))
-  return fields
-}
-
-function streamFields(type: string, shard: int | null, stream: string, text: string): Fields {
-  let fields = typed(type)
-  if (shard != null) fields.set("shard", jsonInt(shard))
-  fields.set("stream", jsonText(stream))
-  fields.set("text", jsonText(text))
-  return fields
-}
-
-function verdictFields(type: string, shard: int | null, code: int, startedAtMs: int | null): Fields uses clock {
-  let fields = typed(type)
-  if (shard != null) fields.set("shard", jsonInt(shard))
-  fields.set("code", jsonInt(code))
-  fields.set("wallMs", jsonInt(Math.max(0, clock.now() - (startedAtMs ?? clock.now()))))
-  return fields
-}
-
-function finishedFields(reason: string, startedAt: string, vendor: string, pricePerHour: float | null, providerSeconds: int | null): Fields uses clock {
+function finishedRow(reason: string, startedAt: string, vendor: string, pricePerHour: float | null, providerSeconds: int | null): string uses clock {
   const started = dates.parse(startedAt) catch {
     clock.now()
   }
   const elapsedMs = clock.now() - started
-  let fields = typed("finished")
-  fields.set("reason", jsonText(reason))
-  fields.set("elapsedMs", jsonInt(elapsedMs))
-  const price = pricePerHour ?? 0.0
   const billed = Math.min(0.0 + (providerSeconds ?? 0), (0.0 + elapsedMs) / 1000.0)
-  fields.set("estimatedComputeUsd", vendor == "box" ? jsonInt(0) : jsonFloat(price * billed / 3600.0))
-  return fields
+  return json.stringify({ type: "finished", reason, elapsedMs, estimatedComputeUsd: vendor == "box" ? 0.0 : (pricePerHour ?? 0.0) * billed / 3600.0 })
 }
 
 function stepEnsureStarted(runner: CiRunner, stepName: string, inner: string, envSetup: EnvSetup | null): string uses clock {
@@ -393,10 +349,9 @@ function operatorStopped(id: string) uses files, shell fails computeTransport.Co
   if (runnerLease.stoppedByOperator(id)) fail failed("operator")
 }
 
-function followStep(runner: CiRunner, sink: Sink, stepName: string, ensure: string, shard: int | null, step: string | null, stopped: () => bool): int uses files, shell, screen, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | runnerFollow.RunnerLost | runnerFollow.FollowBroken {
+function followStep(runner: CiRunner, sink: Sink, stepName: string, ensure: string, meta: string, output: (stream: string, text: string) => void uses files, shell, screen, clock, random, stopped: () => bool): int uses files, shell, screen, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | runnerFollow.RunnerLost | runnerFollow.FollowBroken {
   const id = runner.id
   const stepDir = `step-${stepName}`
-  const type = step ?? "log"
   let code = -1
   try {
     code = runnerFollow.followRemoteLog({
@@ -413,7 +368,7 @@ function followStep(runner: CiRunner, sink: Sink, stepName: string, ensure: stri
       offsets: () => offsetsOf(id, stepName),
       onData: (stream, text, bytes) => {
         advanced(id, stepName, stream, bytes)
-        emit(sink, streamFields(type, shard, stream, text))
+        output(stream, text)
         received(id)
       }
     },
@@ -421,13 +376,8 @@ function followStep(runner: CiRunner, sink: Sink, stepName: string, ensure: stri
     prepare: null,
     onAttemptError: null
   }, {
-    waiting: (words, waitMs) => {
-      let fields = waitingFields("reconnecting", step, shard)
-      fields.set("words", jsonText(words))
-      fields.set("waitMs", jsonInt(waitMs))
-      emit(sink, fields)
-    },
-    connected: () => emit(sink, waitingFields("reconnected", step, shard)),
+    waiting: (words, waitMs) => emit(sink, `{"type":"reconnecting",${meta},"words":${json.stringify(words)},"waitMs":${waitMs}}`),
+    connected: () => emit(sink, `{"type":"reconnected",${meta}}`),
     active: () => stillRunning(id)
   }, stopped)
   } catch (e: runnerFollow.RunnerLost) {
@@ -471,18 +421,16 @@ function runShard(runner: CiRunner, sink: Sink, record: CiRecord, shard: int, st
   if (stepOf(id, name).started != true) {
     operatorStopped(id)
     startStep(id, name)
-    let fields = typed("start")
-    fields.set("shard", jsonInt(shard))
-    emit(sink, fields)
+    emit(sink, json.stringify({ type: "start", shard }))
   }
   const state = stepOf(id, name)
   const dir = `${runner.workdir}/shard-${shard}`
   const launch = computeRuntime.launchCommand(record.mode, id, shard, record.shards, record.selected, record.command)
   const ensure = stepEnsureStarted(runner, name, `cp -a ${q(record.worktree)} ${q(dir)}; cd ${q(dir)}; unset MERCURY_RUNNER_ID; ${launch}`, { cachedir: record.cachedir, homeSubdir: `home-${shard}` })
-  const code = followStep(runner, sink, name, ensure, shard, null, stopped)
+  const code = followStep(runner, sink, name, ensure, `"shard":${shard}`, (stream, text) => emit(sink, json.stringify({ type: "log", shard, stream, text })), stopped)
   settledStep(id, name, code)
   operatorStopped(id)
-  emit(sink, verdictFields("verdict", shard, code, state.startedAtMs))
+  emit(sink, json.stringify({ type: "verdict", shard, code, wallMs: wallMs(state.startedAtMs) }))
 }
 
 function shardWorker(runner: CiRunner, sink: Sink, record: CiRecord, queue: int[], stopped: () => bool): int uses files, shell, screen, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | runnerFollow.RunnerLost | runnerFollow.FollowBroken {
@@ -503,7 +451,7 @@ function runCiSteps(runner: CiRunner, sink: Sink, record: CiRecord, outer: () =>
     operatorStopped(id)
     startStep(id, "build")
     const ensure = stepEnsureStarted(runner, "build", `unset MERCURY_RUNNER_ID; ${computeRuntime.buildImage(record.worktree, id, record.selected)}`, null)
-    const code = followStep(runner, sink, "build", ensure, null, "build", stopped)
+    const code = followStep(runner, sink, "build", ensure, `"step":"build"`, (stream, text) => emit(sink, json.stringify({ type: "build", stream, text })), stopped)
     settledStep(id, "build", code)
     operatorStopped(id)
     if (code != 0) fail failed(`Docker image build exited ${code}`)
@@ -513,14 +461,14 @@ function runCiSteps(runner: CiRunner, sink: Sink, record: CiRecord, outer: () =>
     if (stepOf(id, "setup").started != true) {
       operatorStopped(id)
       startStep(id, "setup")
-      emit(sink, typed("setup-start"))
+      emit(sink, json.stringify({ type: "setup-start" }))
     }
     const launch = computeRuntime.launchSetup(record.mode, id, record.selected, setup)
     const ensure = stepEnsureStarted(runner, "setup", `cd ${q(record.worktree)}; unset MERCURY_RUNNER_ID; ${launch}`, { cachedir: record.cachedir, homeSubdir: "home-setup" })
-    const code = followStep(runner, sink, "setup", ensure, null, "setup", stopped)
+    const code = followStep(runner, sink, "setup", ensure, `"step":"setup"`, (stream, text) => emit(sink, json.stringify({ type: "setup", stream, text })), stopped)
     settledStep(id, "setup", code)
     operatorStopped(id)
-    emit(sink, verdictFields("setup-verdict", null, code, stepOf(id, "setup").startedAtMs))
+    emit(sink, json.stringify({ type: "setup-verdict", code, wallMs: wallMs(stepOf(id, "setup").startedAtMs) }))
     if (code != 0) return 1
   }
   let inFlight: int[] = []
@@ -552,8 +500,9 @@ function runCiSteps(runner: CiRunner, sink: Sink, record: CiRecord, outer: () =>
   return 0
 }
 
-function leaseFields(lease: runnerLease.RunnerLease): Fields {
-  let fields = typed("lease")
+function leaseRow(lease: runnerLease.RunnerLease): string {
+  let fields: Fields = new Map()
+  fields.set("type", jsonText("lease"))
   fields.set("vendor", jsonText(lease.vendor))
   const price = lease.pricePerHour
   if (lease.vendor != "box" && price != null) fields.set("pricePerHour", jsonFloat(price))
@@ -576,7 +525,7 @@ function leaseFields(lease: runnerLease.RunnerLease): Fields {
     key.set("key", jsonText(saved.key))
     fields.set("hostKeySaved", { kind: "map", map: key })
   }
-  return fields
+  return json.stringify({ kind: "map", map: fields })
 }
 
 function leaseRun(opened: OpenedCi, sink: Sink): int uses files, shell, screen, network, clock, random fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | runnerFollow.RunnerLost | runnerFollow.FollowBroken {
@@ -585,18 +534,13 @@ function leaseRun(opened: OpenedCi, sink: Sink): int uses files, shell, screen, 
   const id = lease.id
   const stopped = () => runnerLease.stopped(id)
   runnerEvents.runnerEventWriter(id)
-  emit(sink, leaseFields(lease))
+  emit(sink, leaseRow(lease))
   const synced = runnerSync.syncCommit(lease.target, lease.workdir, { repo: opened.cwd, commit: "HEAD", trackedPatch: true }, stopped)
   operatorStopped(id)
   const said = parsed.requested == "bare-ssh" || lease.vendor == "vast" ? "bare-ssh" : computeTransport.remote(lease.target, computeRuntime.detectRuntime(synced.worktree, parsed.image ?? ""), { cwd: null, inputFile: null, outputFile: null }, stopped)
   if (!(said is computeRuntime.Runtime)) fail failed(`Unknown runner runtime: ${said}`)
   const mode: computeRuntime.Runtime = said
-  let fields = typed("runtime")
-  fields.set("mode", jsonText(mode))
-  fields.set("commit", jsonText(synced.commit))
-  fields.set("shards", jsonInt(parsed.shards))
-  fields.set("parallel", jsonInt(parsed.parallel))
-  emit(sink, fields)
+  emit(sink, json.stringify({ type: "runtime", mode, commit: synced.commit, shards: parsed.shards, parallel: parsed.parallel }))
   let selected = parsed.image ?? "debian:bookworm-slim"
   if (mode != "bare-ssh") {
     operatorStopped(id)
@@ -614,7 +558,7 @@ function leaseRun(opened: OpenedCi, sink: Sink): int uses files, shell, screen, 
   return runCiSteps({ id, target: { ...lease.target, strictHostKey: true }, workdir: lease.workdir, expiresAtMs: expires }, sink, record, stopped)
 }
 
-function failedLine(words: string): string { return `${json.stringify({ type: "failed", words })}\n` }
+function failedLine(words: string): string { return `${failedRow(words)}\n` }
 
 function runCloudCi(args: string[], io: CiIo): int uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | vastNetworkWatch.NetworkLimitError {
   const write = io.write
@@ -676,7 +620,7 @@ function runCloudCi(args: string[], io: CiIo): int uses files, shell, network, c
       if (lostWords != null) {
         gone = lostWords
       } else {
-        emit(sink, failedFields(failure))
+        emit(sink, failedRow(failure))
         thrown = failure
       }
     }
@@ -688,18 +632,15 @@ function runCloudCi(args: string[], io: CiIo): int uses files, shell, network, c
     const released = catch runnerLease.release(id, down ? "operator" : networkError != null ? "network-limit" : reason)
     if (released.ok) {
       forgetCloudCi(id)
-      if (networkError != null) emit(sink, failedFields(networkError.message))
+      if (networkError != null) emit(sink, failedRow(networkError.message))
       const finishedReason = down ? "operator" : networkError != null ? "network-limit" : runnerLease.stopReason(id) ?? reason
-      emit(sink, finishedFields(finishedReason, lease.startedAt, lease.vendor, lease.pricePerHour, lease.providerSeconds))
+      emit(sink, finishedRow(finishedReason, lease.startedAt, lease.vendor, lease.pricePerHour, lease.providerSeconds))
     } else {
       releaseFailure = released.failure.message
     }
   } else {
     runnerLease.detach(id)
-    let fields = typed("detached")
-    fields.set("words", jsonText(runnerFollow.detachedWords(lease.vendor, id, gone, null)))
-    fields.set("expiresAt", jsonText(lease.expiresAt))
-    emit(sink, fields)
+    emit(sink, json.stringify({ type: "detached", words: runnerFollow.detachedWords(lease.vendor, id, gone, null), expiresAt: lease.expiresAt }))
   }
   if (owner != null) runnerFollow.releaseRunnerFollower(id, owner)
   runnerEvents.close(id)
@@ -710,7 +651,7 @@ function runCloudCi(args: string[], io: CiIo): int uses files, shell, network, c
   return code
 }
 
-function attachedFields(record: CiRecord): Fields {
+function attachedRow(record: CiRecord): string {
   let completed = 0
   let passed = 0
   for (let s = 0; s < record.shards; s += 1) {
@@ -722,12 +663,7 @@ function attachedFields(record: CiRecord): Fields {
   for (const [, step] of record.shardSteps) {
     if (step.started == true && step.code == null) running += 1
   }
-  let fields = typed("attached")
-  fields.set("shards", jsonInt(record.shards))
-  fields.set("completed", jsonInt(completed))
-  fields.set("passed", jsonInt(passed))
-  fields.set("running", jsonInt(running))
-  return fields
+  return json.stringify({ type: "attached", shards: record.shards, completed, passed, running })
 }
 
 function attachCloudCi(id: string, stopped: () => bool, write: CiWrite): int uses files, shell, network, clock, random, secrets, screen fails computeTransport.ComputeFailed | computeTransport.ComputeStopped | runnerFollow.FollowBroken {
@@ -761,9 +697,9 @@ function attached(id: string, halted: () => bool, write: CiWrite): int uses file
   const sink: Sink = { runner: id, token: 0, write }
   const finished = (reason: string) => {
     forgetCloudCi(id)
-    emit(sink, finishedFields(reason, lease.startedAt, lease.vendor, lease.pricePerHour, lease.providerSeconds))
+    emit(sink, finishedRow(reason, lease.startedAt, lease.vendor, lease.pricePerHour, lease.providerSeconds))
   }
-  emit(sink, attachedFields(record))
+  emit(sink, attachedRow(record))
   const expires = dates.parse(lease.expiresAt) catch {
     clock.now()
   }
@@ -793,14 +729,11 @@ function attached(id: string, halted: () => bool, write: CiWrite): int uses file
       fail computeTransport.ComputeStopped { reason: failure }
     }
     if (lostWords != null) {
-      let fields = typed("detached")
-      fields.set("words", jsonText(runnerFollow.detachedWords(lease.vendor, id, lostWords, null)))
-      fields.set("expiresAt", jsonText(lease.expiresAt))
-      emit(sink, fields)
+      emit(sink, json.stringify({ type: "detached", words: runnerFollow.detachedWords(lease.vendor, id, lostWords, null), expiresAt: lease.expiresAt }))
       runnerEvents.close(id)
       return 1
     }
-    emit(sink, failedFields(failure))
+    emit(sink, failedRow(failure))
     runnerLease.releaseRunnerRecord(id, "failed") catch {
     }
     finished("failed")
