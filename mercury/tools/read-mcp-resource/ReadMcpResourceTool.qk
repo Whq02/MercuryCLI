@@ -45,11 +45,12 @@ function projectEntry(entry: json.Value, index: int, server: string, requestedUr
 function readMcpResourceCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const server = wirecore.text(given, "server")
   const uri = wirecore.text(given, "uri")
-  const found = mcpClient.connection(server)
+  const transport = crewmateMcp.named(use.seat, server)
+  const found = mcpClient.connections(use.seat).find(conn => conn.name == transport)
   if (found == null) {
     let names: string[] = []
-    for (const conn of mcpClient.connections()) {
-      names.push(conn.name)
+    for (const conn of mcpClient.connections(use.seat)) {
+      names.push(crewmateMcp.label(conn.name))
     }
     fail tools.Refused { why: prompts.mcpServerNotFound(server, names.join(", ")) }
   }
@@ -60,10 +61,10 @@ function readMcpResourceCall(given: json.Value, use: tool.Use): dialog.Part uses
     fail tools.Refused { why: prompts.mcpServerNoResources(server) }
   }
   try {
-    mcpClient.ensureConnectedClient(server, found.config)
+    mcpClient.ensureConnectedClient(transport, found.config)
     let params: Map<string, json.Value> = new Map()
     params.set("uri", { kind: "string", string: uri })
-    const response = mcpClient.request(server, "resources/read", { kind: "map", map: params }, mcpLimits.toolTimeoutMs(), use.seat)
+    const response = mcpClient.request(transport, "resources/read", { kind: "map", map: params }, mcpLimits.toolTimeoutMs(), use.seat)
     let contents: json.Value[] = []
     let index = 0
     for (const entry of wirecore.list(response, "contents")) {

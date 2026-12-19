@@ -108,7 +108,7 @@ function extractDiscoveredToolNames(history: dialog.Turn[]): string[] {
   return discovered
 }
 
-function getDeferredToolsDelta(offered: dialog.Tool[], history: dialog.Turn[], model: string, announced: string[], unattended: bool): DeferredToolsDelta | null uses shell {
+function getDeferredToolsDelta(offered: dialog.Tool[], history: dialog.Turn[], model: string, announced: string[], unattended: bool, seat: string): DeferredToolsDelta | null uses shell {
   let loaded = extractDiscoveredToolNames(history)
   for (const turn of history) {
     for (const part of turn.parts) {
@@ -127,7 +127,7 @@ function getDeferredToolsDelta(offered: dialog.Tool[], history: dialog.Turn[], m
   }
   let addedNames: string[] = []
   let addedLines: string[] = []
-  for (const t of tools.records(selected)) {
+  for (const t of tools.records(selected, seat)) {
     if (!announced.includes(t.name)) {
       addedNames.push(t.name)
       addedLines.push(toolSearchPrompt.formatDeferredToolLine(t, unattended, model))

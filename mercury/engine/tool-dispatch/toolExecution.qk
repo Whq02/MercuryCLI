@@ -89,9 +89,9 @@ door function confined(): bool {
   return confining
 }
 
-function unknownToolWords(requestedName: string, offered: dialog.Tool[], history: dialog.Turn[]): resultText.Pair uses files, shell, clock, secrets {
+function unknownToolWords(requestedName: string, offered: dialog.Tool[], history: dialog.Turn[], seat: string): resultText.Pair uses files, shell, clock, secrets {
   const context = permissionDoor.toolPermissionContext()
-  const named = tool.findToolByName(tools.all(), requestedName)
+  const named = tool.findToolByName(tools.all(seat), requestedName)
   let covering: permissions.PermissionRule[] = []
   if (named != null) {
     covering = ruleReason.wholeToolDenyRulesCovering(context, named.name, named.mcpInfo ?? null)
@@ -103,7 +103,7 @@ function unknownToolWords(requestedName: string, offered: dialog.Tool[], history
   }
   const names = offered.map(each => each.name)
   const shownName = toolNameDisplay.displayToolName(requestedName)
-  const near = tool.closestToolByName(tools.records(names), requestedName)
+  const near = tool.closestToolByName(tools.records(names, seat), requestedName)
   if (near == null) {
     return resultText.format(discoveryWords.UNKNOWN, [["shownName", shownName], ["offeredNames", tool.offeredToolNamesClause(names)]])
   }
@@ -121,9 +121,9 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   for (const tool of offered) {
     names.push(tool.name)
   }
-  const named = tool.findToolByName(tools.records(names), part.name)
+  const named = tool.findToolByName(tools.records(names, seat), part.name)
   if (named == null) {
-    const message = unknownToolWords(part.name, offered, history)
+    const message = unknownToolWords(part.name, offered, history, seat)
     return dialog.result(part.id, prompts.toolUseError(message.today), true, prompts.toolUseError(message.text))
   }
   const owner = resolveOwner.processOwnerForLane(seat)

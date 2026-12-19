@@ -264,7 +264,7 @@ function routeLine(p: launchProfiles.LaunchProfile, route: Route, replaced: bool
     line += `; ${test.selection.length - 1} more failing test(s) \u{2014} Test ${json.stringify(fields([["op", "debug"], ["node", test.selection[1]]]))} debugs another`
   }
   const next = route.tool == "Debug" || debugging ? "Debug" : "Test"
-  for (const t of tools.records(use.offered)) {
+  for (const t of tools.records(use.offered, use.seat)) {
     if (t.name == next && schemaNotSentHint.buildSchemaNotSentHint(t, use.history, use.offered, use.model) != null) {
       line += `; load ${next} first: ToolSearch "select:${next}"`
     }

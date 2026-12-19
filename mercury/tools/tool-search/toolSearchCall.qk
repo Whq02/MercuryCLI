@@ -266,7 +266,7 @@ function runSearch(given: json.Value, use: tool.Use): ToolSearchTool.Output uses
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const queryValue = args.get("query")
   const query = queryValue != null && queryValue.kind == "string" ? queryValue.string : ""
-  const all = tools.records(use.offered)
+  const all = tools.records(use.offered, use.seat)
   const form = deferralWire.deferralWireFormFor(use.model).form
   const native = form == "openai-native"
   let deferred: tool.Tool[] = []

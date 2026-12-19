@@ -124,7 +124,6 @@ const FAILED: resultText.Pair = { today: "Crewmate execution failed: {error}", t
 
 const ENGINE: resultText.Pair = { today: "engine: {provider} ({model}) via the native in-process transport", text: "engine: {provider} ({model}), native in-process transport" }
 
-const TYPE_WAIT: resultText.Pair = { today: "crewmate type '{kind}' declares {field}: not built yet — waits for tools/crewmate/run/prepare agent MCP servers", text: "Crewmate type '{kind}' declares {field}. Not built. Needs tools/crewmate/run/prepare agent MCP servers." }
 
 const NO_TYPE: resultText.Pair = { today: "No crewmate type named '{kind}'; this session offers: {offered}", text: "No crewmate type '{kind}'. Available in this session: {offered}" }
 

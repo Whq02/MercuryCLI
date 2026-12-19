@@ -103,7 +103,7 @@ function reentered(use: tool.Use, name: string, input: json.Value, raw?: bool): 
   const part = dialog.call(id, name, rawInput)
   runnerRows.nestedCall(use.id, part, began)
   bridgeProgress.called(use.id, id, name, target, began)
-  const t = tool.findToolByName(tools.records(use.offered), name)
+  const t = tool.findToolByName(tools.records(use.offered, use.seat), name)
   const result = t == null ? dialog.result(id, prompts.UNKNOWN_TOOL, true) : tools.invokeWith(dialog.call(id, t.name, rawInput), use.seat, use.allowed, use.target, use.model, use.offered, use.history, null, "", { parent: use.id, raw })
   const now = clock.now()
   runnerRows.finished(use.id, result, now)

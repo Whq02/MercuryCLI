@@ -14,6 +14,7 @@ function seatTurn(name: string, first: crew.SeatTurn): int uses files, shell, sc
     try {
       status = await turn
     } catch (e: Fault) {
+      crewmateMcp.disconnect(name)
       status = faulted(name, `${e.what} at ${e.at}`)
     }
     const next = crew.nextOrEnd(name)
@@ -142,6 +143,18 @@ function faulted(name: string, what: string): int uses files, shell, screen, net
 }
 
 function oneTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): int uses files, shell, screen, network, clock, random, secrets {
+  const definition = crew.definitionOf(name)
+  try {
+    if (definition != null) {
+      crewmateMcp.connect(name, definition)
+    }
+    return connectedTurn(name, input, opening)
+  } finally {
+    crewmateMcp.disconnect(name)
+  }
+}
+
+function connectedTurn(name: string, input: crew.SeatTurn, opening: dialog.Part[]): int uses files, shell, screen, network, clock, random, secrets {
   const first = crew.current(name)
   const agent = crew.agentNamed(name)
   if (first == null || agent == null) {

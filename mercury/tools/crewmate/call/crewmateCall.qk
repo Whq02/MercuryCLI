@@ -65,13 +65,6 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, prior
   return false
 }
 
-function definitionWaits(definition: agentDefinition.AgentDefinition): string {
-  if ((definition.mcpServers ?? []).length > 0 || (definition.requiredMcpServers ?? []).length > 0) {
-    return "mcpServers"
-  }
-  return ""
-}
-
 function launch(callId: string, given: json.Value, target: route.Target, allowed: bool, prior?: int, batch?: int): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail crewResult.refusal(grepResultWords.FIELDS)
@@ -92,10 +85,6 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
       fail tools.Refused { why: ruleReason.refusalWithReason(ruleReason.ruleSentence(`The ${kind} crewmate`, "deny", denied), ruleReason.reasonForRule(standing, denied)) }
     }
     fail crewResult.refusal(resultText.format(crewResultWords.NO_TYPE, [["kind", kind], ["offered", offered.map(agent => agent.agentType).join(", ")]]))
-  }
-  const waits = definitionWaits(definition)
-  if (waits != "") {
-    fail crewResult.refusal(resultText.format(crewResultWords.TYPE_WAIT, [["kind", kind], ["field", waits]]))
   }
   const outputSchema = input.output_schema == null ? "" : json.stringify(input.output_schema)
   const declared = definition.outputSchema

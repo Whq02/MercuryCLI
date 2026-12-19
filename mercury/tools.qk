@@ -46,7 +46,7 @@ function selection(model: string, seat: string): Selection uses files, shell, cl
   const context = permissionDoor.toolPermissionContext()
   const candidates = rules.getDenyRules(context)
   const bare = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))
-  for (const t of all()) {
+  for (const t of all(seat)) {
     const rule = denied(t, candidates)
     if (rule != null) {
       withheld.push({ tool: t.name, rule })
@@ -93,10 +93,10 @@ function toolSearchOn(model: string, pool: tool.Tool[], form: string): bool uses
   return enabled
 }
 
-function all(): tool.Tool[] {
+function all(seat?: string): tool.Tool[] {
   let pool: tool.Tool[] = []
   let taken: string[] = []
-  const servers = MCPTool.tools()
+  const servers = MCPTool.tools(seat)
   for (const t of toolList.TOOLS.sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))) {
     if (t.name == ReadMcpResourceTool.TOOL.name) {
       join(pool, taken, servers)
@@ -125,9 +125,9 @@ function localeOrder(a: string, b: string): int {
   return a == b ? 0 : a < b ? 1 : -1
 }
 
-function records(names: string[]): tool.Tool[] {
+function records(names: string[], seat?: string): tool.Tool[] {
   let found: tool.Tool[] = []
-  for (const t of all()) {
+  for (const t of all(seat)) {
     if (names.includes(t.name)) {
       found.push(t)
     }
@@ -144,7 +144,7 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
 function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string, program?: tool.ProgramCall): dialog.Part uses files, shell, screen, network, clock, random, secrets
   requires part.kind == "call"
 {
-  for (const t of all()) {
+  for (const t of all(seat)) {
     if (t.name == part.name) {
       try {
         const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.parsing(t), json.parse(part.text))

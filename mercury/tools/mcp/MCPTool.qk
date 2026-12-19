@@ -1,8 +1,8 @@
 const LOOSE_OBJECT = "{\"type\":\"object\"}"
 
-function tools(): tool.Tool[] {
+function tools(seat?: string): tool.Tool[] {
   let out: tool.Tool[] = []
-  for (const def of mcpClient.allTools()) {
+  for (const def of mcpClient.allTools(seat)) {
     if (def.ceiling != "blocked") {
       out.push(record(def))
     }
@@ -24,7 +24,8 @@ function record(def: mcpClient.ToolDef): tool.Tool {
 }
 
 function call(server: string, toolName: string, schema: json.Value, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
-  const def = defOf(server, toolName)
+  const transport = crewmateMcp.named(use.seat, server)
+  const def = defOf(transport, toolName)
   if (def != null && !toolPolicy.mcpToolAllowed(server, def.annotations)) {
     fail tools.Refused { why: toolPolicy.mcpPolicyDenyReason(server, toolName, def.annotations) }
   }
@@ -36,7 +37,7 @@ function call(server: string, toolName: string, schema: json.Value, given: json.
     }
   }
   try {
-    const result = mcpClient.callTool(server, toolName, restored, use.id, schema, use.seat)
+    const result = mcpClient.callTool(transport, toolName, restored, use.id, schema, use.seat)
     return answered(use, result)
   } catch (e: mcpClient.Failed) {
     fail tools.Refused { why: e.message }

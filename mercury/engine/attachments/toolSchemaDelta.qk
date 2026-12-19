@@ -96,7 +96,7 @@ function getToolSchemaDeltaAttachment(request: dialog.Request): contextCapsule.R
   }
   const referenced = referencedNamesOf(request.history)
   const announced = announcedDigests(request.history)
-  const records = tools.records(request.tools.map(tool => tool.name))
+  const records = tools.records(request.tools.map(tool => tool.name), request.seat)
   let changes: Change[] = []
   for (const tool of request.tools) {
     const sent = recorded.get(tool.name)
