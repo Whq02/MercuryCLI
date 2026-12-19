@@ -6,7 +6,7 @@ function takeCells(text: string, room: int, tail: bool): string {
   while (tail ? at > 0 : at < text.length) {
     const start = tail ? grapheme.previous(text, at) : at
     const end = tail ? at : grapheme.next(text, at)
-    const width = cells.columns(text, start, end)
+    const width = cells.columns(text, start, end, wrap.joinerCells())
     if (width > left) {
       break
     }

@@ -126,7 +126,7 @@ function sliceAnsi(str: string, start: int, end: int | null): string {
       }
       continue
     }
-    const width = cells.width(token.value)
+    const width = cells.width(token.value, wrap.joinerCells())
     const from = taken
     taken += width
     if (end != null && taken > end) {

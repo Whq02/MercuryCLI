@@ -17,7 +17,7 @@ const ERASE_BELOW = "\x1b[J"
 function layout(text: string, at: int, width: int, look: Look): Layout {
   const shown = safe(text)
   const cursor = at < 0 ? 0 : (at > shown.length ? shown.length : at)
-  let margin = larger(cells.width(safe(look.prompt)), cells.width(safe(look.indent)))
+  let margin = larger(cells.width(safe(look.prompt), wrap.joinerCells()), cells.width(safe(look.indent), wrap.joinerCells()))
   if (width - margin - 1 < 1) {
     margin = 0
   }
@@ -49,7 +49,7 @@ function layout(text: string, at: int, width: int, look: Look): Layout {
         row += 1
       }
       const r = rows[row]
-      column = cursor - r.start <= r.lead ? 0 : cells.columns(shown, r.start + r.lead, cursor)
+      column = cursor - r.start <= r.lead ? 0 : cells.columns(shown, r.start + r.lead, cursor, wrap.joinerCells())
     }
     start = stop + 1
     line += 1
@@ -60,7 +60,7 @@ function layout(text: string, at: int, width: int, look: Look): Layout {
 function offset(l: Layout, row: int, column: int): int {
   const k = row < 0 ? 0 : (row >= l.rows.length ? l.rows.length - 1 : row)
   const r = l.rows[k]
-  const at = cells.fit(l.shown, r.start + r.lead, r.end, column < 0 ? 0 : column)
+  const at = cells.fit(l.shown, r.start + r.lead, r.end, column < 0 ? 0 : column, wrap.joinerCells())
   if (at == r.end && at > r.start + r.lead && k + 1 < l.rows.length && l.rows[k + 1].line == r.line) {
     return grapheme.previous(l.shown, at)
   }
@@ -79,19 +79,19 @@ function frame(l: Layout, look: Look, previous: Frame): Frame {
   for (let i = 0; i < count; i += 1) {
     const k = top + i
     const r = l.rows[k]
-    const drawn = cells.columns(l.shown, r.start + r.lead, r.end)
+    const drawn = cells.columns(l.shown, r.start + r.lead, r.end, wrap.joinerCells())
     let painted = k == 0 ? prompt : indent
     let used = l.margin + drawn
     if (l.shown.length == 0) {
       const placeholder = wrap.clip(safe(look.placeholder), l.room, "\u{2026}")
       painted += style.paint(placeholder, look.quiet)
-      used += cells.width(placeholder)
+      used += cells.width(placeholder, wrap.joinerCells())
     } else {
       painted += style.paint(l.shown.slice(r.start + r.lead, r.end), look.ink)
       if (k + 1 == total && l.at == l.shown.length && look.hint != "" && drawn < l.room) {
         const hint = wrap.clip(safe(look.hint), l.room - drawn, "")
         painted += style.paint(hint, look.quiet)
-        used += cells.width(hint)
+        used += cells.width(hint, wrap.joinerCells())
       }
     }
     rows.push(painted)
@@ -199,7 +199,7 @@ function place(column: int): string {
 
 function pad(prefix: string, accent: style.Style, margin: int): string {
   let parts = [style.paint(prefix, accent)]
-  for (let n = cells.width(prefix); n < margin; n += 1) {
+  for (let n = cells.width(prefix, wrap.joinerCells()); n < margin; n += 1) {
     parts.push(" ")
   }
   return parts.join("")

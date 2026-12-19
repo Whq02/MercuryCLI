@@ -117,7 +117,7 @@ const WORKING = ["\u{25d0}", "\u{25d3}", "\u{25d1}", "\u{25d2}"]
 const SPARK = ["\u{2581}", "\u{2582}", "\u{2583}", "\u{2584}", "\u{2585}", "\u{2586}", "\u{2587}", "\u{2588}"]
 
 function charWidth(ch: string): int {
-  return cells.width(ch)
+  return cells.width(ch, wrap.joinerCells())
 }
 
 function displayWidth(s: string): int {

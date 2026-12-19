@@ -57,7 +57,7 @@ function shimmer(message: string, base: int, accent: int, centre: int): string {
   while (at < message.length) {
     const end = grapheme.next(message, at)
     const cell = message.slice(at, end)
-    const w = cells.cluster(message, at, end)
+    const w = cells.cluster(message, at, end, wrap.joinerCells())
     const dist = column > centre ? column - centre : centre - column
     if (dist < SHIMMER_BAND_RADIUS) {
       const near = SHIMMER_BAND_RADIUS - dist

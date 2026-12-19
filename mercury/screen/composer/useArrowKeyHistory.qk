@@ -25,7 +25,7 @@ function loadHistoryEntries(filter: textInput.InputMode | null): configSchema.Hi
 function applyEntry(entry: configSchema.HistoryEntry, forceEndCursor: bool, maxOneRowWidth: int): Recalled {
   const mode = entryMode(entry)
   const value = mode == "bash" ? inputModes.getValueFromInput(entry.display) : entry.display
-  const fits = !value.includes("\n") && cells.width(value) <= maxOneRowWidth
+  const fits = !value.includes("\n") && cells.width(value, wrap.joinerCells()) <= maxOneRowWidth
   return { value, mode, pastedContents: entry.pastedContents, cursor: forceEndCursor || fits ? value.length : 0 }
 }
 

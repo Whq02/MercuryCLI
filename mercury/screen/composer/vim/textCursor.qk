@@ -153,7 +153,7 @@ function displayWidthToStringIndex(text: string, targetWidth: int): int {
   let at = 0
   while (at < text.length) {
     const end = grapheme.next(text, at)
-    const w = cells.width(text.slice(at, end))
+    const w = cells.width(text.slice(at, end), wrap.joinerCells())
     if (width + w > targetWidth) {
       return at
     }
@@ -177,18 +177,18 @@ function getPositionFromOffset(c: Cursor, offset: int): Position {
       }
       const display = displayTextOf(line)
       if (isLast && clamped > line.startOffset + line.text.length) {
-        return { line: i, column: cells.width(display) }
+        return { line: i, column: cells.width(display, wrap.joinerCells()) }
       }
       const rel = min(clamped - line.startOffset, line.text.length)
       const trim = trimCountOf(line)
       if (rel <= trim) {
         return { line: i, column: 0 }
       }
-      return { line: i, column: cells.width(display.slice(0, rel - trim)) }
+      return { line: i, column: cells.width(display.slice(0, rel - trim), wrap.joinerCells()) }
     }
   }
   const last = lines.length - 1
-  return { line: last, column: cells.width(displayTextOf(lines[last])) }
+  return { line: last, column: cells.width(displayTextOf(lines[last]), wrap.joinerCells()) }
 }
 
 function getOffsetFromPosition(c: Cursor, position: Position): int {
@@ -271,7 +271,7 @@ function firstNonBlankInLogicalLine(c: Cursor): Cursor {
 }
 
 function atLogicalColumn(c: Cursor, start: int, from: int, to: int): Cursor {
-  const column = cells.width(c.text.slice(start, c.offset))
+  const column = cells.width(c.text.slice(start, c.offset), wrap.joinerCells())
   return moved(c, from + displayWidthToStringIndex(c.text.slice(from, to), column))
 }
 
@@ -507,7 +507,7 @@ function findCharacter(c: Cursor, char: string, kind: string, count: int): int {
 
 function getLineLength(c: Cursor, line: int): int {
   const lines = wrappedLines(c)
-  return cells.width(displayTextOf(lines[max(0, min(line, lines.length - 1))]))
+  return cells.width(displayTextOf(lines[max(0, min(line, lines.length - 1))]), wrap.joinerCells())
 }
 
 function endOfLine(c: Cursor): Cursor {

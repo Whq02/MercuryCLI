@@ -28,7 +28,7 @@ function rampSegments(text: string, stops: int[], offsetCells: int, totalCells: 
   if (stops.length == 1) {
     return [{ text, color: stops[0] }]
   }
-  const total = cells.width(text)
+  const total = cells.width(text, wrap.joinerCells())
   if (total == 0) {
     return [{ text, color: stops[0] }]
   }
@@ -38,7 +38,7 @@ function rampSegments(text: string, stops: int[], offsetCells: int, totalCells: 
   let at = 0
   while (at < text.length) {
     const end = grapheme.next(text, at)
-    const w = cells.cluster(text, at, end)
+    const w = cells.cluster(text, at, end, wrap.joinerCells())
     const color = sampleAt(stops, (2 * (offsetCells + col) + w) * (stops.length - 1), 2 * span)
     const piece = text.slice(at, end)
     if (segments.length > 0 && segments[segments.length - 1].color == color) {

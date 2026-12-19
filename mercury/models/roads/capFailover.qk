@@ -103,10 +103,10 @@ function capLaneLineWords(facts: CapLaneLineFacts): string {
 }
 
 function capLaneLineCut(words: string, columns: int): CapLaneLineCut | null {
-  if (!words.endsWith(CAP_LANE_LINE_TAIL) || cells.width(words) <= columns) {
+  if (!words.endsWith(CAP_LANE_LINE_TAIL) || cells.width(words, wrap.joinerCells()) <= columns) {
     return null
   }
-  return { body: words.slice(0, words.length - CAP_LANE_LINE_TAIL.length), bodyColumns: max(1, columns - cells.width(CAP_LANE_LINE_TAIL)), tail: CAP_LANE_LINE_TAIL }
+  return { body: words.slice(0, words.length - CAP_LANE_LINE_TAIL.length), bodyColumns: max(1, columns - cells.width(CAP_LANE_LINE_TAIL, wrap.joinerCells())), tail: CAP_LANE_LINE_TAIL }
 }
 
 function capLaneLineKey(facts: CapLaneLineFacts): string {

@@ -67,7 +67,7 @@ function wrapCells(text: string, width: int): string[] {
   for (const word of text.split(" ")) {
     let rest = word
     while (wrap.width(rest) > width) {
-      const fitted = cells.fit(rest, 0, rest.length, width)
+      const fitted = cells.fit(rest, 0, rest.length, width, wrap.joinerCells())
       const cut = fitted > 0 ? fitted : grapheme.next(rest, 0)
       words.push(rest.slice(0, cut))
       rest = rest.slice(cut)

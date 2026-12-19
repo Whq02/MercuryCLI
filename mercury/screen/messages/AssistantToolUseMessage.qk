@@ -101,12 +101,12 @@ function truncateMiddle(text: string, room: int): string {
   const plain = wrap.plain(text)
   const keepHead = (room - 1 + 1) / 2
   const keepTail = room - 1 - keepHead
-  const headEnd = cells.fit(plain, 0, plain.length, keepHead)
+  const headEnd = cells.fit(plain, 0, plain.length, keepHead, wrap.joinerCells())
   let tailStart = plain.length
   let used = 0
   while (tailStart > headEnd) {
     const before = grapheme.previous(plain, tailStart)
-    const w = cells.cluster(plain, before, tailStart)
+    const w = cells.cluster(plain, before, tailStart, wrap.joinerCells())
     if (used + w > keepTail) {
       break
     }

@@ -39,7 +39,7 @@ function hyperlink(row: string, column: int): string {
 }
 
 function plainTextUrl(text: string, column: int): string {
-  const clicked = cells.fit(text, 0, text.length, column)
+  const clicked = cells.fit(text, 0, text.length, column, wrap.joinerCells())
   if (clicked >= text.length || !urlByte(text.charCodeAt(clicked))) {
     return ""
   }

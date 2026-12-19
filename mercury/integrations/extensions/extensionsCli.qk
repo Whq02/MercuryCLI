@@ -4,7 +4,7 @@ type Parsed = { verb: string, words: string[], json: bool, project: bool, source
 
 function pad(text: string, width: int): string {
   let out = text
-  while (cells.width(out) < width) {
+  while (cells.width(out, wrap.joinerCells()) < width) {
     out += " "
   }
   return out
