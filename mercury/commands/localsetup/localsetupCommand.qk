@@ -205,7 +205,7 @@ function listBody(geometry: settingsPopup.SettingsPopupGeometry, tokens: mercury
 function inputBody(act: "folder" | "address", field: SetupInput.Field, geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): settingsPopup.Body uses files, shell {
   const out = takeSubmitted()
   if (out == null) {
-    return { ...SetupInput.SetupInput(field, max(1, geometry.inner), tokens), line: lineNow() }
+    return { ...SetupInput.SetupInput(field, max(1, geometry.inner), tokens), line: inputLine() }
   }
   const refused = out.refused
   if (refused == null) {
@@ -218,7 +218,12 @@ function inputBody(act: "folder" | "address", field: SetupInput.Field, geometry:
   }
   const shown = SetupInput.answered(field, refused)
   entered({ kind: "input", act, field: shown })
-  return { ...SetupInput.SetupInput(shown, max(1, geometry.inner), tokens), line: lineNow() }
+  return { ...SetupInput.SetupInput(shown, max(1, geometry.inner), tokens), line: inputLine() }
+}
+
+function inputLine(): string {
+  const kept = lineNow()
+  return kept != "" ? kept : SetupList.line()
 }
 
 function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
