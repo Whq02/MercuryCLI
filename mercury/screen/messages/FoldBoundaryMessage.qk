@@ -20,7 +20,7 @@ function roundWords(fold: foldResult.Fold): string {
   return `last ${fold.rounds} round${fold.rounds == 1 ? "" : "s"}${fold.turnAsk ? " and the turn's opening message" : ""} ${whole} (${why})`
 }
 
-function foldReceiptWords(fold: foldResult.Fold, landing: int): string[] {
+function foldReceiptWords(fold: foldResult.Fold): string[] {
   if (fold.reason == "") {
     return []
   }
@@ -31,9 +31,7 @@ function foldReceiptWords(fold: foldResult.Fold, landing: int): string[] {
   }
   words.push("nothing pruned")
   if (fold.before > 0) {
-    if (landing > 0) {
-      words.push(`${textFormat.formatTokens(fold.before)} \u{2192} ${textFormat.formatTokens(landing)} tokens (provider)`)
-    } else if (fold.after >= 0) {
+    if (fold.after >= 0) {
       words.push(`${textFormat.formatTokens(fold.before)} \u{2192} ${textFormat.formatTokens(fold.after)} tokens (estimate)`)
     } else {
       words.push(`folded ${textFormat.formatTokens(fold.before)} tokens of history`)
@@ -42,11 +40,11 @@ function foldReceiptWords(fold: foldResult.Fold, landing: int): string[] {
   return words
 }
 
-function FoldBoundaryMessage(fold: foldResult.Fold | null, landing: int, width: int): string[] {
+function FoldBoundaryMessage(fold: foldResult.Fold | null, width: int): string[] {
   const dim = ThemedText.dim()
   let words: string[] = []
   if (fold != null) {
-    words = foldReceiptWords(fold, landing)
+    words = foldReceiptWords(fold)
   }
   const facts = words.length > 0 ? ` \u{2014} ${words.join(" \u{b7} ")}` : ""
   let head = "Conversation compacted"
