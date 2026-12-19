@@ -83,8 +83,13 @@ function yesNo(): optionMap.SelectOption[] {
 }
 
 function switched(s: State, step: int): State {
-  const next = { ...s, tab: Tabs.wrapped(s.tab + step, BEHAVIORS.length) }
+  const next = { ...s, tab: Tabs.wrapped(s.tab + step, BEHAVIORS.length), headerFocused: true }
   return { ...next, list: listFor(next, null) }
+}
+
+function back(s: State): State {
+  const closed = { ...s, sub: null, headerFocused: true }
+  return { ...closed, list: listFor(closed, null) }
 }
 
 function typedChar(key: keys.Key): bool {
@@ -113,11 +118,11 @@ function pressSub(s: State, sub: Sub, key: keys.Key, columns: int): Pressed {
   switch (sub.kind) {
     case "detail": {
       if (sub.rule.source == "policySettings") {
-        return { state: key.name == "escape" ? { ...s, sub: null, headerFocused: true } : s, order: "" }
+        return { state: key.name == "escape" ? back(s) : s, order: "" }
       }
       const out = Select.press(sub.choice, Select.props(yesNo()), key, columns)
       if (out.event == "cancel" || out.event == "change" && out.value == "no") {
-        return { state: { ...s, sub: null, headerFocused: true }, order: "" }
+        return { state: back(s), order: "" }
       }
       if (out.event == "change" && out.value == "yes") {
         return { state: { ...s, sub: { ...sub, choice: out.state } }, order: `${ORDER}delete` }
@@ -128,7 +133,7 @@ function pressSub(s: State, sub: Sub, key: keys.Key, columns: int): Pressed {
       const out = PermissionRuleInput.press(sub.field, key, columns)
       const ruleValue = out.ruleValue
       if (out.done == "cancel") {
-        return { state: { ...s, sub: null, headerFocused: true }, order: "" }
+        return { state: back(s), order: "" }
       }
       if (out.done == "submit" && ruleValue != null) {
         return { state: { ...s, sub: { kind: "add-destination", ruleValues: [ruleValue], behavior: sub.behavior, choice: Select.start(s.destinations, 5, null, null) } }, order: "" }
@@ -138,7 +143,7 @@ function pressSub(s: State, sub: Sub, key: keys.Key, columns: int): Pressed {
     case "add-destination": {
       const out = Select.press(sub.choice, Select.props(s.destinations), key, columns)
       if (out.event == "cancel") {
-        return { state: { ...s, sub: null, headerFocused: true }, order: "" }
+        return { state: back(s), order: "" }
       }
       if (out.event == "change") {
         return { state: { ...s, sub: { ...sub, choice: out.state } }, order: `${ORDER}add:${out.value}` }
