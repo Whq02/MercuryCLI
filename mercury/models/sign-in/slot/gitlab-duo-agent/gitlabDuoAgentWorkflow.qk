@@ -304,3 +304,51 @@ function workflow(id: string, place: Rooted, model: string, link: Link, group: s
   const path = link.at.path + "&" + percent.query([["user_selected_model_identifier", model], ["workflow_definition", "ambient"]])
   return { id, root: place.root, projectId: place.project?.id ?? "", model, link: { at: { ...link.at, path }, headers: link.headers }, group }
 }
+
+function stop(run: slotSignIn.Run, token: string, id: string): bool uses network {
+  stopWorkflow(run, token, id)
+  return true
+}
+
+door function turn(shape: slotRoad.Shape, target: route.Target, request: dialog.Request, wait: driver.Windows): driver.Stream uses files, shell, network, clock, random, secrets {
+  let stream = driver.blank(request, target, wait)
+  const login = shape.login
+  const token = login.accessToken
+  const key = [credentialIdentity.credentialFingerprint(token), target.model, request.seat ?? ""].join(":")
+  const prior = duowire.take(key)
+  if (prior != null) {
+    const answer = duowire.answer(prior.requestId, request.history)
+    let socket = prior.socket
+    if (answer != null && !socket.done) {
+      websocket.send(socket, answer)
+      if (!socket.done) {
+        stream.socket = socket
+        stream.duoLive = prior.live
+        stream.duowire = { ...stream.duowire, seen: prior.seen, said: prior.said }
+        return stream
+      }
+    }
+    websocket.close(socket)
+    prior.live.discard()
+  }
+  const prompt = duowire.transcript(request)
+  const bytes = prompt.goal.bytes().length
+  if (bytes > 2000000) {
+    stream.fault = duowire.overflow(bytes)
+    stream.done = true
+    return stream
+  }
+  const run: slotSignIn.Run = { id: shape.id, label: "GitLab Duo Agent", card: false, fields: login.fields ?? new Map() }
+  const flow = begin(run, login, target.model) catch (e) {
+    stream.fault = wirecore.fault("bad_request", e.kind == "Failed" ? e.message : "cancelled before response")
+    stream.done = true
+    return stream
+  }
+  const spec: duowire.Model = { id: flow.id, projectId: flow.projectId, model: flow.model, root: flow.root }
+  const start = duowire.startRequest(request, spec, prompt)
+  const id = flow.id
+  const live: duowire.Live = { key, start, at: flow.link.at, headers: flow.link.headers, timeout: wait.idleMs > 0 ? wait.idleMs : 90000, approvals: 0, goalBytes: bytes, discard: () => stop(run, token, id) }
+  stream.socket = driver.dialWorkflow(live, start)
+  stream.duoLive = live
+  return stream
+}

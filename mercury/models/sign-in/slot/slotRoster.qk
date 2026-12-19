@@ -32,7 +32,7 @@ function flowsOf(id: string): Flows {
     case "gitlab-duo":
       return { hosts: gitlabDuoSignIn.hosts, start: gitlabDuoSignIn.start, refresh: gitlabDuoSignIn.refresh, wire: gitlabDuoSignIn.wire, route: gitlabDuoSignIn.route }
     case "gitlab-duo-agent":
-      return { hosts: gitlabDuoAgentSignIn.hosts, start: gitlabDuoAgentSignIn.start, refresh: gitlabDuoAgentSignIn.refresh, wire: gitlabDuoAgentSignIn.wire, list: gitlabDuoAgentSignIn.list, shape: gitlabDuoAgentSignIn.shape }
+      return { hosts: gitlabDuoAgentSignIn.hosts, start: gitlabDuoAgentSignIn.start, refresh: gitlabDuoAgentSignIn.refresh, wire: gitlabDuoAgentSignIn.wire, list: gitlabDuoAgentSignIn.list, route: gitlabDuoAgentSignIn.route }
     case "google-vertex":
       return { hosts: googleVertexSignIn.hosts, start: googleVertexSignIn.start, refresh: googleVertexSignIn.refresh, wire: googleVertexSignIn.wire, ambient: googleVertexSignIn.ambient, paths: googleVertexSignIn.adcPaths, route: googleVertexSignIn.route, shape: googleVertexSignIn.shape }
     case "kilo":

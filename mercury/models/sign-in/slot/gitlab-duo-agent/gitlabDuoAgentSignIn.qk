@@ -41,6 +41,6 @@ function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInMo
   return gitlabDuoAgentWorkflow.duoModels(run, login.accessToken)
 }
 
-function shape(_login: slotSignIn.Login, _sent: slotSignIn.Sent): slotSignIn.Shaped fails slotSignIn.Failed {
-  fail slotSignIn.Failed { message: "GitLab Duo Agent's turn is not ported yet: it waits for gitlab-duo-agent/workflow.ts's workflow socket." }
+function route(_login: slotSignIn.Login, _model: string): slotSignIn.Route | null {
+  return { dialect: "duowire", bearer: false }
 }

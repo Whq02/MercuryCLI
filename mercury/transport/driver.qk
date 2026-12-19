@@ -50,6 +50,7 @@ type Stream = {
   connectwire: connectwire.Stream,
   kirowire: kirowire.Stream,
   duowire: duowire.Stream,
+  duoLive?: duowire.Live,
   cursor: cursorTurn.Turn | null,
   dump: wireDumpReader.WireReader | null,
   rejection?: wireDumpReader.Rejected,
@@ -454,11 +455,11 @@ function accepts(wire: string, format: string): bool {
   return false
 }
 
-function next(mut s: Stream): dialog.Event[] uses clock, network, random {
+function next(mut s: Stream): dialog.Event[] uses clock, network, random, secrets {
   return within(s, 0)
 }
 
-function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, random {
+function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, random, secrets {
   if (s.done) {
     return []
   }
@@ -627,7 +628,16 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
   return s.target.wire == "completions" || s.target.family == "gemini" ? wirefault.compat(worded, body, route.lane(s.target.family)?.codes ?? "") : worded
 }
 
-function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses clock, network, random {
+function dialWorkflow(live: duowire.Live, packet: string): websocket.Socket uses clock, network, random, secrets {
+  const at = live.at
+  let socket = websocket.dial(true, at.host, at.port, at.path, live.headers, "", live.timeout)
+  if (!socket.done && socket.status == 101) {
+    websocket.send(socket, packet)
+  }
+  return socket
+}
+
+function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses clock, network, random, secrets {
   let socket = opened
   if (!s.head) {
     s.head = true
@@ -644,7 +654,27 @@ function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses cl
     s.duowire = d
   }
   s.socket = socket
+  const live = s.duoLive
+  if (s.duowire.approval) {
+    if (live == null || live.approvals >= 3) {
+      return stop(s, { kind: "bad_request", code: "workflow-approval", message: "GitLab Duo Agent kept asking for an approval after Mercury gave it.", retryable: false, retryMs: -1 })
+    }
+    websocket.close(socket)
+    s.duoLive = { ...live, approvals: live.approvals + 1 }
+    s.duowire.approval = false
+    s.socket = dialWorkflow(live, duowire.approval(live.start))
+    s.head = false
+    return out
+  }
   if (s.duowire.done) {
+    if (live != null && s.duowire.fault == null) {
+      const call = s.duowire.call
+      if (call != null && call.kind == "call") {
+        duowire.park(live, socket, call.id, s.duowire)
+        s.socket = null
+      }
+      s.duoLive = null
+    }
     shut(s)
     s.done = true
   } else if (socket.done) {
@@ -1224,6 +1254,11 @@ function close(mut s: Stream) uses clock, network, random {
 }
 
 function shut(mut s: Stream) uses clock, network, random {
+  const live = s.duoLive
+  if (live != null) {
+    s.duoLive = null
+    live.discard()
+  }
   const relay = s.relay
   if (relay != null) {
     let reading = relay
