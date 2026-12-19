@@ -401,6 +401,52 @@ function lanczosResize(p: Pixels, width: int, height: int): Pixels {
   return { width, height, rgba: out }
 }
 
+function cropPixels(p: Pixels, left: int, top: int, width: int, height: int): Pixels {
+  let rgba: int[] = []
+  for (let row = top; row < top + height; row += 1) {
+    const from = (row * p.width + left) * 4
+    for (let i = from; i < from + width * 4; i += 1) {
+      rgba.push(p.rgba[i])
+    }
+  }
+  return { width, height, rgba }
+}
+
+function cropAndScale(buffer: string, box: int[], scale: float): string fails ProcessorFault {
+  const image = decodeImage(buffer)
+  if (box.length != 4 || box[0] < 0 || box[1] < 0 || box[0] >= box[2] || box[1] >= box[3] || box[2] > image.width || box[3] > image.height) {
+    fail ProcessorFault { message: prompts.cropOutside(`${box}`, image.width, image.height) }
+  }
+  if (!Number.isFinite(scale) || scale < 1.0) {
+    fail ProcessorFault { message: prompts.SCALE_AT_LEAST_ONE }
+  }
+  const cut = cropPixels(image, box[0], box[1], box[2] - box[0], box[3] - box[1])
+  if (scale == 1.0) {
+    return encodePng(cut, false)
+  }
+  const width = Math.round(cut.width * scale)
+  const height = Math.round(cut.height * scale)
+  if (scale != Math.trunc(scale)) {
+    return encodePng(lanczosResize(cut, width, height), false)
+  }
+  const n = Math.trunc(scale)
+  let rows: string[] = []
+  for (let y = 0; y < cut.height; y += 1) {
+    let row: int[] = []
+    for (let x = 0; x < cut.width; x += 1) {
+      const i = (y * cut.width + x) * 4
+      for (let k = 0; k < n; k += 1) {
+        row.push(cut.rgba[i], cut.rgba[i + 1], cut.rgba[i + 2], cut.rgba[i + 3])
+      }
+    }
+    const bytes = String.fromCharCode(...row)
+    for (let k = 0; k < n; k += 1) {
+      rows.push(bytes)
+    }
+  }
+  return png.encode(width, height, rows.join(""))
+}
+
 function resizeInside(p: Pixels, boxWidth: int, boxHeight: int): Pixels {
   const size = insideSize(p.width, p.height, boxWidth, boxHeight)
   if (size == null) {
