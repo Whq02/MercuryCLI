@@ -217,6 +217,6 @@ function handle(r: listener.Request, token: string): listener.Answer uses files,
 }
 
 function deliverOperatorMessage(text: string): bool uses clock, random {
-  commandQueue.enqueue({ value: text, mode: "prompt", uuid: oauthLifecycle.uuid(random.bytes(16)) }, clock.now())
+  commandQueue.enqueue({ value: operatorInput.prompt(text), uuid: oauthLifecycle.uuid(random.bytes(16)) }, clock.now())
   return true
 }

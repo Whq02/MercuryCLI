@@ -90,7 +90,7 @@ function delivered(path: string): bool uses files {
 }
 
 function deliverHostNotices(sessionId: string, now: int) uses files, shell, clock, random, screen {
-  const waiting = commandQueue.getCommandQueueSnapshot().map(command => command.value)
+  const waiting = commandQueue.getCommandQueueSnapshot().map(command => command.value.text)
   let still: Queued[] = []
   for (const row of queuedNotices()) {
     if (waiting.includes(row.words)) {
@@ -120,7 +120,7 @@ function deliverHostNotices(sessionId: string, now: int) uses files, shell, cloc
       continue
     }
     still.push({ path, words: row.words })
-    commandQueue.enqueuePendingNotification({ value: row.words, mode: "task-notification", priority: "next" }, now)
+    commandQueue.enqueuePendingNotification({ value: systemNotice.task(row.words), priority: "next" }, now)
   }
   keepQueued(still)
 }

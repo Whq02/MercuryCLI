@@ -95,7 +95,7 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   runnerPorts.opened(p)
   const input = commandLine.text(given, "input") == "rows"
   if (prompt != null && prompt.trim() != "") {
-    runnerPorts.enqueue({ id: "", kind: "prompt", text: prompt, parts: [dialog.text(prompt)], priority: "", at: clock.now() })
+    runnerPorts.enqueue({ id: "", kind: "input", input: operatorInput.prompt(prompt), parts: [dialog.text(prompt)], priority: "", at: clock.now() })
   }
   if (!input) {
     runnerPorts.closeInput()
