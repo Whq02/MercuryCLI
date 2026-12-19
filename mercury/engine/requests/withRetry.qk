@@ -247,7 +247,7 @@ function settledLane(target: route.Target, reply: dialog.Reply, signInAsked: sig
     }
     return
   }
-  if (fault.kind == "auth") {
+  if (fault.kind == "auth" && fault.offMachine == null) {
     signInRefusal.observeSignInResponse(signInAsked, fault.status, fault.said ?? fault.message)
   }
   if (fault.kind == "billing" && target.family != "openai" && target.wire != "anthropic") {

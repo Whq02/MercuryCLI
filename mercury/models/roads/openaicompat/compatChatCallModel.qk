@@ -247,7 +247,7 @@ type Recovered = { attempted: bool, fresh: bool }
 
 function credentialRefused(target: route.Target, reply: dialog.Reply): bool {
   const fault = reply.fault
-  return fault != null && reply.parts.length == 0 && (target.family == "devin" || target.family == "moonshot") && compatFaults.compatFaultToTypedError(fault) == "authentication_failed"
+  return fault != null && fault.offMachine == null && reply.parts.length == 0 && (target.family == "devin" || target.family == "moonshot") && compatFaults.compatFaultToTypedError(fault) == "authentication_failed"
 }
 
 function recoverCredential(target: route.Target, now: int): Recovered uses files, shell, network, clock, random, screen, secrets {
@@ -376,6 +376,10 @@ function endpointHost(target: route.Target): string {
 }
 
 function transported(target: route.Target, fault: dialog.Fault, label: string): dialog.Fault | null {
+  const away = fault.offMachine
+  if (away != null) {
+    return { ...fault, kind: compatFaults.faultKindOf(compatFaults.compatFaultToTypedError(fault), fault), message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${away}` }
+  }
   const reason = fault.reason
   if (fault.kind != "transport" || fault.code != null || reason == null) {
     return null
