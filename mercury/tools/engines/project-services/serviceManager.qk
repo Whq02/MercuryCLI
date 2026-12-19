@@ -230,13 +230,15 @@ function listRecords(cwd: string): serviceContracts.ServiceRecord[] uses files, 
   return records.sorted((a, b) => a.spec.name < b.spec.name ? -1 : a.spec.name > b.spec.name ? 1 : 0)
 }
 
-function getProcessStartToken(pid: int): string | null uses shell {
-  try {
-    const done = shell.run(`ps -o lstart= -p ${pid}`, { timeout: 2000 })
-    return done.stdout.trim()
-  } catch (e: shell.TimedOut | shell.NotStarted) {
-    return null
+function getProcessStartToken(pid: int, previous: string | null): string | null uses shell {
+  if (previous != null && previous != "" && !previous.startsWith("started:")) {
+    const ran = shell.run(["ps", "-o", "lstart=", "-p", `${pid}`], { timeout: 2000 }) catch {
+      return null
+    }
+    return ran.code == 0 ? ran.stdout.trim() : null
   }
+  const usage = shell.usage(pid)
+  return usage != null && usage.started > 0 ? `started:${usage.started}` : null
 }
 
 function processAlive(pid: int | null, startToken: string | null): bool uses shell {
@@ -244,7 +246,7 @@ function processAlive(pid: int | null, startToken: string | null): bool uses she
     return false
   }
   if (startToken != null) {
-    const current = getProcessStartToken(pid)
+    const current = getProcessStartToken(pid, startToken)
     if (current != null && current != startToken) {
       return false
     }
@@ -602,15 +604,29 @@ function frameOf(spec: serviceContracts.ServiceSpec, logFile: string, inputFile:
   return lines.join("\n")
 }
 
-door function launch(key: string, frame: string, terminalLog: string): int uses files, shell, clock {
-  return jobs.kept(spawn watched(key, frame, terminalLog))
+door function launch(key: string, spec: serviceContracts.ServiceSpec, logFile: string): int uses files, shell, clock {
+  return jobs.kept(spawn watched(key, spec, logFile))
 }
 
-function watched(key: string, frame: string, terminalLog: string): int uses files, shell, clock {
-  const pty = terminalLog != ""
+function watched(key: string, spec: serviceContracts.ServiceSpec, logFile: string): int uses files, shell, clock {
+  const pty = spec.pty == true
+  const command = [spec.command, ...spec.args]
+  let env = subprocessEnv.subprocessEnv(false)
+  const extra = spec.env
+  if (extra != null) {
+    for (const [name, value] of extra) {
+      if (files.system() == "windows") {
+        const old = env.keys().find(k => k.toUpperCase() == name.toUpperCase())
+        if (old != null) {
+          env.delete(old)
+        }
+      }
+      env.set(name, value)
+    }
+  }
   let handle = -1
   try {
-    handle = pty ? shell.start(frame, { pty: { cols: PTY_COLS, rows: PTY_ROWS } }) : shell.start(frame)
+    handle = pty ? shell.start(command, { cwd: spec.cwd, env, pty: { cols: PTY_COLS, rows: PTY_ROWS } }) : shell.start(command, { cwd: spec.cwd, env })
   } catch (e: shell.NotStarted) {
     unstarted(key)
     return 0
@@ -658,9 +674,9 @@ function watched(key: string, frame: string, terminalLog: string): int uses file
     }
     try {
       const seen = shell.read(handle, GLANCE)
-      if (pty && seen.stdout != "") {
+      if (seen.stdout != "" || seen.stderr != "") {
         try {
-          files.append(terminalLog, seen.stdout)
+          files.append(logFile, seen.stdout + seen.stderr)
         } catch (e: files.NotFound | files.Denied) {
         }
       }
@@ -726,7 +742,7 @@ function startService(spec: serviceContracts.ServiceSpec, sessionId: string, own
     }
   } else {
     enrol(key, sessionId, owner ?? "", false)
-    launch(key, frameOf(spec, logFile, ""), spec.pty == true ? logFile : "")
+    launch(key, spec, logFile)
     while (pid == 0) {
       const c = child(key)
       if (c == null || c.failed) {
@@ -745,7 +761,7 @@ function startService(spec: serviceContracts.ServiceSpec, sessionId: string, own
     spec,
     state: "starting",
     pid,
-    startToken: getProcessStartToken(pid),
+    startToken: getProcessStartToken(pid, null),
     startedAt,
     stoppedAt: null,
     lastExitCode: null,
@@ -882,7 +898,7 @@ function stopService(cwd: string, name: string): Stopped uses files, shell, cloc
   const owned = ownedLiveChild(cwd, name, pid)
   let live: string | null = null
   if (!owned) {
-    live = getProcessStartToken(pid)
+    live = getProcessStartToken(pid, record.startToken)
   }
   const verdict = decideServiceStrike(pid, record.startToken, live, owned)
   if (verdict == "no-process") {
@@ -901,7 +917,7 @@ function stopService(cwd: string, name: string): Stopped uses files, shell, cloc
     const stillOwned = ownedLiveChild(cwd, name, pid)
     let current: string | null = null
     if (!stillOwned) {
-      current = getProcessStartToken(pid)
+      current = getProcessStartToken(pid, record.startToken)
     }
     const stillOurs = decideServiceStrike(pid, record.startToken, current, stillOwned)
     if (stillOurs == "strike") {
