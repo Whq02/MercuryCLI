@@ -74,6 +74,7 @@ const SQLITE_IDENTIFIER = regex.compile("^[A-Za-z_][A-Za-z0-9_]*$", "")
 const SQL_LIKE = regex.compile("[;'\"`\\u0000-\\u001f]|--|/\\*|\\s+(?:OR|AND|UNION|SELECT|INSERT|UPDATE|DELETE|DROP|WHERE)\\b", "i")
 const COLUMN_SQL = regex.compile("\\s|--|/\\*|;", "")
 const KEY_INTEGER = regex.compile("^(?:0|-?[1-9]\\d{0,19})$", "")
+const DELETE_ON = regex.compile("\\bDELETE\\s+ON\\b", "")
 
 type SqliteRowSelector = { column: string | null, value: string }
 
@@ -237,6 +238,181 @@ function renderSqliteRow(names: string[], cells: sqliteFile.Cell[]): string {
     fields.push(`  ${json.stringify(names[i])}: ${renderSqliteValue(cells[i])}`)
   }
   return `{\n${fields.join(",\n")}\n}\n`
+}
+
+type RowView = { names: string[], cells: sqliteFile.Cell[] }
+
+type SqliteRowState = { schema: string, identity: string | null, shape: sqliteSchema.Table, address: SqliteRowAddress, matchColumn: string, found: bool, rowid: int, names: string[], cells: sqliteFile.Cell[], text: string }
+
+type SqliteDeletionPreview = { path: string, exists: bool, content: string, schema: string, identity: string | null, reach: string }
+
+function rowView(shape: sqliteSchema.Table, address: SqliteRowAddress, rowid: int, values: sqliteFile.Cell[]): RowView fails ContainerRefusal {
+  let names: string[] = []
+  let cells: sqliteFile.Cell[] = []
+  if (address.kind == "rowid") {
+    names.push(address.column)
+    cells.push(sqliteFile.whole(rowid))
+  }
+  for (let i = 0; i < shape.columns.length; i += 1) {
+    if (shape.columns[i].hidden == 2) {
+      fail ContainerRefusal { message: prompts.notBuiltYet(`a generated column's value (${shape.columns[i].name}: a SQL engine)`) }
+    }
+    names.push(shape.columns[i].name)
+    cells.push(values[i])
+  }
+  return { names, cells }
+}
+
+function sqliteRowIdentity(view: RowView): string {
+  let data = ""
+  for (let i = 0; i < view.names.length && i < view.cells.length; i += 1) {
+    const name = view.names[i]
+    const v = view.cells[i]
+    data += `${name.length}:${name}`
+    if (v.kind == "null") {
+      data += "null;"
+    } else if (v.kind == "blob") {
+      data += `blob:${v.text.length}:${v.text}`
+    } else if (v.kind == "int") {
+      data += `integer:${v.int};`
+    } else if (v.kind == "real") {
+      const bits = float.bits(v.real)
+      data += "real:"
+      for (let k = 7; k >= 0; k -= 1) {
+        data += String.fromCharCode((bits >> (8 * k)) & 0xff)
+      }
+    } else {
+      data += `string:${v.text.length}:${v.text}`
+    }
+  }
+  return hash.sha256Hex(data)
+}
+
+function tableObject(db: sqliteFile.Db, hostPath: string, table: string): sqliteFile.Object uses files fails ContainerRefusal | sqliteFile.Malformed {
+  for (const o of sqliteFile.objects(db)) {
+    if (o.name == table && (o.kind == "table" || o.kind == "view")) {
+      if (o.kind == "view") {
+        fail ContainerRefusal { message: prompts.sqliteViewNotWritable(table, hostPath) }
+      }
+      if (sqliteSchema.tableOf(o.sql).virtual) {
+        fail ContainerRefusal { message: prompts.sqliteVirtualNotWritable(table, hostPath) }
+      }
+      return o
+    }
+  }
+  fail ContainerRefusal { message: prompts.sqliteTableNotFound(table, hostPath) }
+}
+
+function stateOf(db: sqliteFile.Db, object: sqliteFile.Object, shape: sqliteSchema.Table, address: SqliteRowAddress, matchColumn: string, row: sqliteFile.Row | null): SqliteRowState uses files fails ContainerRefusal | sqliteFile.Malformed {
+  const schema = `${object.sql}\u{0}${sqliteFile.u32(sqliteFile.page(db, 1), 40)}`
+  if (row == null) {
+    return { schema, identity: null, shape, address, matchColumn, found: false, rowid: 0, names: [], cells: [], text: "" }
+  }
+  const view = rowView(shape, address, row.rowid, row.cells)
+  return { schema, identity: sqliteRowIdentity(view), shape, address, matchColumn, found: true, rowid: row.rowid, names: view.names, cells: view.cells, text: renderSqliteRow(view.names, view.cells) }
+}
+
+function readSqliteRowState(db: sqliteFile.Db, hostPath: string, table: string, selector: SqliteRowSelector): SqliteRowState uses files fails ContainerRefusal | sqliteFile.Malformed {
+  const object = tableObject(db, hostPath, table)
+  const shape = sqliteSchema.tableOf(object.sql)
+  const address = sqliteTableShape(shape, table)
+  const picked = selectSqliteRows(db, object, shape, address, selector)
+  if (picked.rows.length > 1) {
+    fail ContainerRefusal { message: prompts.sqliteRowAmbiguous(table, picked.matchColumn, selector.value) }
+  }
+  return stateOf(db, object, shape, address, picked.matchColumn, picked.rows.length == 0 ? null : picked.rows[0])
+}
+
+function sqliteRowStateAt(db: sqliteFile.Db, hostPath: string, table: string, matchColumn: string, rowid: int): SqliteRowState uses files fails ContainerRefusal | sqliteFile.Malformed {
+  const object = tableObject(db, hostPath, table)
+  const shape = sqliteSchema.tableOf(object.sql)
+  const address = sqliteTableShape(shape, table)
+  const row = sqliteFile.seek(db, object.root, rowid)
+  return stateOf(db, object, shape, address, matchColumn, row == null ? null : { rowid, cells: sqliteSchema.values(shape, row) })
+}
+
+function cellNamed(state: SqliteRowState, name: string): sqliteFile.Cell | null {
+  for (let i = 0; i < state.names.length; i += 1) {
+    if (state.names[i] == name) {
+      return state.cells[i]
+    }
+  }
+  return null
+}
+
+function namedList(names: string[]): string {
+  if (names.length > 3) {
+    return `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
+  }
+  if (names.length > 1) {
+    return `${names.slice(0, names.length - 1).join(", ")} and ${names[names.length - 1]}`
+  }
+  return names.length == 1 ? names[0] : ""
+}
+
+function sqliteDeletionReach(hostPath: string, table: string): string uses files fails sqliteFile.Malformed {
+  const cat = sqlCatalog.open(hostPath) catch (e: sqlLex.SqlError) {
+    fail sqliteFile.Malformed { message: e.message }
+  }
+  let tables: string[] = []
+  let emptied = [table.toLowerCase()]
+  for (let at = 0; at < emptied.length; at += 1) {
+    for (const t of cat.tables) {
+      if (t.kind != "table") {
+        continue
+      }
+      for (const key of sqlPragma.foreignKeys(t)) {
+        const action = key.onDelete.toUpperCase()
+        if (key.table.toLowerCase() != emptied[at] || (action != "CASCADE" && action != "SET NULL" && action != "SET DEFAULT")) {
+          continue
+        }
+        if (!tables.includes(t.name)) {
+          tables.push(t.name)
+        }
+        if (action == "CASCADE" && !emptied.includes(t.name.toLowerCase())) {
+          emptied.push(t.name.toLowerCase())
+        }
+      }
+    }
+  }
+  let triggers: string[] = []
+  for (const row of cat.schema) {
+    if (row[0].text != "trigger" || !emptied.includes(row[2].text.toLowerCase())) {
+      continue
+    }
+    const sql = row[4].kind == "text" ? row[4].text : ""
+    const upper = sql.toUpperCase()
+    const begin = upper.indexOf("BEGIN")
+    const head = begin < 0 ? upper : upper.slice(0, begin)
+    if (regex.test(DELETE_ON, head)) {
+      triggers.push(row[1].text)
+    }
+  }
+  let parts: string[] = []
+  if (tables.length > 0) {
+    parts.push(`foreign keys in ${namedList(tables)}`)
+  }
+  if (triggers.length > 0) {
+    parts.push(`${triggers.length == 1 ? "trigger" : "triggers"} ${namedList(triggers)}`)
+  }
+  return parts.length > 0 ? prompts.sqliteDeletionReach(parts.join("; ")) : ""
+}
+
+function previewSqliteDeletion(rawPath: string, cwd: string): SqliteDeletionPreview uses files, shell fails ContainerRefusal {
+  const target = parseStructuredWriteTarget(rawPath, cwd)
+  if (target == null || target.kind != "sqlite-row" || !target.deleting) {
+    fail ContainerRefusal { message: prompts.SQLITE_DELETION_ONE_ROW }
+  }
+  try {
+    const db = sqliteFile.open(target.hostPath)
+    if (db == null) {
+      fail ContainerRefusal { message: "file is not a database" }
+    }
+    const state = readSqliteRowState(db, target.hostPath, target.table, target.selector)
+    return { path: target.canonicalPath.slice(0, target.canonicalPath.length - 7), exists: state.found, content: state.text, schema: state.schema, identity: state.identity, reach: state.found ? sqliteDeletionReach(target.hostPath, target.table) : "" }
+  } catch (e: sqliteFile.Malformed) {
+    fail ContainerRefusal { message: e.message }
+  }
 }
 
 const EMPTY_SUBTARGET = regex.compile("^(.+?\\.(?:tar\\.gz|zip|tar|tgz|sqlite3|sqlite|db))(?:::|!\\/|!|:)\\s*$", "i")

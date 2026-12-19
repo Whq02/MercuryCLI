@@ -3582,7 +3582,20 @@ function zipBinaryEntry(path: string, name: string): string { return `"${name}" 
 function entryContentTooLarge(size: string, most: string): string { return `The entry content (${size}) exceeds the maximum allowed entry size (${most}).` }
 function noEntryOrRow(rawPath: string, zip: bool): string { return `There is no ${zip ? "entry" : "row"} at ${rawPath}.` }
 function unreadStructuredEdit(path: string): string { return `Read the file before editing it \u{2014} ${UNREAD_EXISTING_FILE_NOTE}; the edit needs a prior read of the current content (a Read of the lines it touches, or expected_anchor from a full Read of the file as it stands). No lines of ${path} were read this session \u{2014} a Read of the file shows what stands.` }
-function sqliteRowWriteNotYet(path: string): string { return `Writing a row at ${path}: not built yet \u{2014} waits for a SQLite page writer (positioned writes and SQLite's byte-range locks)` }
+const SQLITE_ROW_ONE_OBJECT = "A SQLite row is written as one JSON object of column values (one row per target)."
+function sqliteRowNotJson(message: string): string { return `A SQLite row is written as one JSON object of column values; the content does not parse: ${message}` }
+function sqliteBinaryColumn(column: string, table: string): string { return `Column "${column}" of table "${table}" holds binary data; the text road does not overwrite it.` }
+function sqliteBlobPlaceholder(column: string, table: string): string { return `Column "${column}" of table "${table}" cannot be written with the "<BLOB \u{2026}>" placeholder; the text road does not write binary data.` }
+function sqliteTableNotFound(table: string, hostPath: string): string { return `SQLite table "${table}" not found in ${hostPath}.` }
+function sqliteViewNotWritable(table: string, hostPath: string): string { return `"${table}" is a view of ${hostPath}: a view has no writable rows.` }
+function sqliteVirtualNotWritable(table: string, hostPath: string): string { return `"${table}" is a virtual table of ${hostPath}: a virtual table has no writable rows.` }
+function sqliteReadBackMissing(table: string): string { return `The row of "${table}" could not be read back after the write.` }
+function sqliteStillPresent(table: string): string { return `The row of "${table}" is still present after deletion; rolled back.` }
+const SQLITE_DELETE_CONTENT = "SQLite row deletion requires content \"DELETE\"; empty content never deletes a row."
+const SQLITE_DELETION_ONE_ROW = "A SQLite deletion names one row followed by #delete."
+function sqliteDeletionReach(parts: string): string { return `Other rows may change with it: ${parts}.` }
+function sqliteRowDeleted(path: string): string { return `Deleted one SQLite row at ${path}; the row is absent on read-back.` }
+function sqliteRowNotDeleted(path: string): string { return `Row not found at ${path}; nothing was deleted.` }
 function feedbackTitleSystem(formName: string): string { return `Generate a concise, technical issue title (max 80 chars) for this ${formName} about Mercury, a terminal software-development harness.\nNo prefix, no brackets, no trailing period \u{2014} the title starts with the subject.\nBe specific and use technical vocabulary. For long error messages, extract the key error. Be direct \u{2014} no filler.\nIf the issue cannot be determined, answer exactly: Report needs triage.\nAny model API errors mentioned come from the configured provider.\nYour response is used directly as the title with no commentary.\nExamples:\nScroll position resets when a background task completes\nTypeError in transcript renderer on empty tool result\nStartup takes 8s with large session index` }
 function archiveEntryTooLargeUncompressed(name: string, size: string, most: string): string { return `Archive entry "${name}" (${size} uncompressed) exceeds the maximum allowed entry size (${most}).` }
 function archiveEntryTooLarge(name: string, size: string, most: string): string { return `Archive entry "${name}" (${size}) exceeds the maximum allowed entry size (${most}).` }

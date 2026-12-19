@@ -45,7 +45,7 @@ function readPdfLane(resolvedPath: string, keyPath: string, input: readSchema.In
       }
     }
     if (readable) {
-      return richFormatLane.readRichFormatLane(resolvedPath, "", input, parsedRanges, seat, declared, { text: pdfText.renderPdfText({ ...document, pages: selected }, 1, document.pageCount), ownBytes: false })
+      return richFormatLane.readRichFormatLane(resolvedPath, "", input, parsedRanges, seat, declared, { text: pdfText.renderPdfText({ ...document, pages: selected }, 1, document.pageCount), ownBytes: false, identity: null })
     }
     if (!media.pdf && ocrFailure != "") {
       let images = false

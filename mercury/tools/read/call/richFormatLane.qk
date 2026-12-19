@@ -1,4 +1,4 @@
-type RichRender = { text: string, ownBytes: bool }
+type RichRender = { text: string, ownBytes: bool, identity: string | null }
 
 function overBudget(tokens: int, maxTokens: int, totalLines: int, offset: int, limit: int): string {
   return prompts.maxTokensExceeded(tokens, maxTokens, prompts.noLinesReturned(totalLines, prompts.overCapNextWords(false, offset, limit), false))
@@ -58,7 +58,7 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
     let file = readSchema.textFile(displayPath, joinedContent != "" ? joinedContent : blocks.join("\n"), totalShownLines, firstStartLine, totalLines)
     file.overCap = overCap
     if (records) {
-      fileStateCache.set(seat, displayPath, fileStateCache.held(joinedContent, mtimeMs, firstStartLine, totalShownLines, parsedRanges.length > 1, false))
+      fileStateCache.set(seat, displayPath, { ...fileStateCache.held(joinedContent, mtimeMs, firstStartLine, totalShownLines, parsedRanges.length > 1, false), sqliteRowIdentity: rendering.identity })
     }
     return { type: "text", file, shown: { ...readSchema.plain(), lineAnchors: anchored && totalShownLines > 0, preRendered: combinedRendered } }
   }
@@ -88,7 +88,7 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
   file.overCap = overCap
   if (records) {
     const covered = lineOffset == 0 && range.lineCount == range.totalLines
-    fileStateCache.set(seat, displayPath, fileStateCache.held(range.content, mtimeMs, covered ? 0 : lineOffset + 1, covered ? null : range.lineCount, false, false))
+    fileStateCache.set(seat, displayPath, { ...fileStateCache.held(range.content, mtimeMs, covered ? 0 : lineOffset + 1, covered ? null : range.lineCount, false, false), sqliteRowIdentity: rendering.identity })
   }
   return { type: "text", file, shown: { ...readSchema.plain(), lineAnchors: anchored && range.content.length > 0 } }
 }
@@ -109,7 +109,7 @@ function renderTarget(resolvedContainerPath: string, rich: sqliteTargetPreview.P
     }
   }
   try {
-    return { text: documentText.extractDocumentText(resolvedContainerPath), ownBytes: false }
+    return { text: documentText.extractDocumentText(resolvedContainerPath), ownBytes: false, identity: null }
   } catch (e: documentText.DocumentRefusal) {
     fail textLane.Failed { message: e.message }
   }

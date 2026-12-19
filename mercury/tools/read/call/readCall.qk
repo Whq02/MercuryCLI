@@ -213,7 +213,7 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
     const text = fileTranscript.extractMediaTranscript(resolvedPath, media, () => false) catch (e: fileTranscript.MediaTranscriptFailed) {
       fail textLane.Failed { message: e.message }
     }
-    return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text, ownBytes: false })
+    return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text, ownBytes: false, identity: null })
   }
   const image = readCallTarget.IMAGE_EXTENSIONS.includes(ext) || (ext == "" && readCallTarget.hasImageSignature(resolvedPath))
   if (ext != "" && binaryExtensions.hasBinaryExtension(richTarget != null ? richTarget.containerPath : rawPath) && ext != "pdf" && !image && sqliteTargetPreview.parseRichFormatTarget(rawPath) == null) {
@@ -233,7 +233,7 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
       if (!recognised.ok) {
         fail textLane.Failed { message: recognised.message }
       }
-      return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text: ocr.renderOcr(recognised), ownBytes: false })
+      return richFormatLane.readRichFormatLane(resolvedPath, "", request, parsedRanges, seat, declared, { text: ocr.renderOcr(recognised), ownBytes: false, identity: null })
     }
     return readImage.readImageLane(resolvedPath, request, declared, model)
   }

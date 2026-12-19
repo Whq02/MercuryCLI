@@ -344,7 +344,7 @@ function recordWritten(seat: string, target: sqliteTargetPreview.StructuredWrite
   fileStateCache.set(seat, target.canonicalPath, fileStateCache.held(normalizeNewlines(text), files.stat(target.hostPath).modified / 1000000, null, null, false, false))
 }
 
-function validateWrite(filePath: string, target: sqliteTargetPreview.StructuredWriteTarget, given: json.Value, seat: string) uses files, shell, random, clock, screen fails Refusal {
+function validateWrite(filePath: string, target: sqliteTargetPreview.StructuredWriteTarget, given: json.Value, seat: string, preparing: bool) uses files, shell, random, clock, screen fails Refusal {
   const pathRefusal = filesPath.controlCharacterPathRefusal(filePath)
   if (pathRefusal != null) {
     fail Refusal { message: pathRefusal }
@@ -372,15 +372,21 @@ function validateWrite(filePath: string, target: sqliteTargetPreview.StructuredW
   if (refusal != null) {
     fail Refusal { message: refusal }
   }
-  if (target.kind == "sqlite-row") {
-    fail Refusal { message: prompts.sqliteRowWriteNotYet(target.rawPath) }
+  if (preparing && target.kind == "sqlite-row" && target.deleting) {
+    prepareSqliteDeletion(target, wirecore.text(given, "content"), seat)
   }
 }
 
 function write(filePath: string, target: sqliteTargetPreview.StructuredWriteTarget, content: string, given: json.Value, use: tool.Use, startedAt: int): writeCall.Written uses files, shell, clock, random, screen fails Refusal {
   const seat = use.seat
-  validateWrite(filePath, target, given, seat)
+  validateWrite(filePath, target, given, seat, false)
   tools.parents(paths.dirname(filesPath.style(), target.hostPath))
+  if (target.kind == "sqlite-row") {
+    if (fileHistory.fileHistoryEnabled()) {
+      lineage.noteFileTouched(target.hostPath)
+    }
+    return writeRow(target, content, seat, startedAt)
+  }
   fileHistory.fileHistoryTrackEdit(target.hostPath, use.id)
   const path = target.canonicalPath
   const state = readZipEntryState(target.hostPath, target.entryName)
@@ -458,7 +464,7 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
     fail Refusal { message: prompts.IDENTICAL_EDIT_MESSAGE }
   }
   if (target.kind == "sqlite-row") {
-    fail Refusal { message: prompts.sqliteRowWriteNotYet(target.rawPath) }
+    return editRow(given, target, use, checking, startedAt, askedOld, askedNew)
   }
   const state = readZipEntryState(target.hostPath, target.entryName)
   const fresh = state.exists ? state.text : ""
@@ -499,4 +505,473 @@ function edit(given: editCall.Input, target: sqliteTargetPreview.StructuredWrite
   const built = editResult.buildEditedLines(plan.updatedFile, plan.patch, what, plan.occurrences, path, null, "", plan.updatedFile)
   const planned: editCall.Planned = editCall.planned(plan.updatedFile, plan.patch, askedOld, askedNew, what)
   return { text: editCall.answer(path, planned, fresh, built.editedLines, parseError), result: editOutput(path, askedOld, askedNew, fresh, diff.hunksJson(plan.patch), given.replace_all, false, parseError), effect: { outcome: "succeeded", operation: "file.edit", changedPaths: [target.hostPath], evidence: `${state.exists ? "edited" : "created"} zip entry ${target.entryName} in ${target.hostPath} (${bytes} bytes)`, startedAt, completedAt: clock.now(), details: editCall.editDetails(plan.updatedFile, false) } }
+}
+
+type RowChange = { column: string, value: sqliteFile.Cell }
+
+type Applied = { inserted: bool, rowid: int }
+
+type Settled = { afterText: string, evidence: string, inserted: bool, resultPath: string }
+
+type Address = { keys: string[], resultPath: string, moved: string }
+
+const BLOB_PLACEHOLDER = regex.compile("^<BLOB \\d+B>$", "")
+const BIG_INTEGER = regex.compile("^-?\\d{16,20}$", "")
+
+let deletionPreviews: Map<string, sqliteTargetPreview.SqliteDeletionPreview> = new Map()
+
+door function holdPreview(key: string, preview: sqliteTargetPreview.SqliteDeletionPreview) {
+  deletionPreviews.set(key, preview)
+}
+
+door function heldPreview(key: string): sqliteTargetPreview.SqliteDeletionPreview | null {
+  return deletionPreviews.get(key)
+}
+
+door function dropPreview(key: string) {
+  deletionPreviews.delete(key)
+}
+
+function previewKey(seat: string, path: string): string {
+  return `${seat}\u{0}${path}`
+}
+
+function prepareSqliteDeletion(target: sqliteTargetPreview.StructuredWriteTarget, content: string, seat: string) uses files, shell fails Refusal {
+  if (content != "DELETE") {
+    fail Refusal { message: prompts.SQLITE_DELETE_CONTENT }
+  }
+  const preview = sqliteTargetPreview.previewSqliteDeletion(target.rawPath, filesCwd.getCwd(seat)) catch (e: sqliteTargetPreview.ContainerRefusal) {
+    fail Refusal { message: e.message }
+  }
+  holdPreview(previewKey(seat, target.canonicalPath), preview)
+}
+
+function openRow(hostPath: string): sqliteWrite.Session uses files, random fails Refusal {
+  return sqliteWrite.begin(hostPath) catch (e: sqliteWrite.WriteRefused) {
+    fail Refusal { message: e.message }
+  }
+}
+
+function rowState(db: sqliteFile.Db, target: sqliteTargetPreview.StructuredWriteTarget): sqliteTargetPreview.SqliteRowState uses files fails Refusal {
+  try {
+    return sqliteTargetPreview.readSqliteRowState(db, target.hostPath, target.table, target.selector)
+  } catch (e: sqliteTargetPreview.ContainerRefusal | sqliteFile.Malformed) {
+    fail Refusal { message: e.message }
+  }
+}
+
+function currentRow(target: sqliteTargetPreview.StructuredWriteTarget): sqliteTargetPreview.SqliteRowState uses files fails Refusal {
+  try {
+    const db = sqliteFile.open(target.hostPath)
+    if (db == null) {
+      fail Refusal { message: prompts.sqliteTableNotFound(target.table, target.hostPath) }
+    }
+    return sqliteTargetPreview.readSqliteRowState(db, target.hostPath, target.table, target.selector)
+  } catch (e: sqliteTargetPreview.ContainerRefusal | sqliteFile.Malformed) {
+    fail Refusal { message: e.message }
+  }
+}
+
+function parseRowObject(text: string): Map<string, json.Value> fails Refusal {
+  const parsed = json.parse(text) catch {
+    fail Refusal { message: prompts.sqliteRowNotJson(jsonfault.message(text) ?? "") }
+  }
+  if (parsed == null || parsed.kind != "map") {
+    fail Refusal { message: prompts.SQLITE_ROW_ONE_OBJECT }
+  }
+  return parsed.map
+}
+
+function jsString(v: json.Value): string {
+  if (v == null) {
+    return ""
+  }
+  if (v.kind == "map") {
+    return "[object Object]"
+  }
+  if (v.kind == "list") {
+    return v.list.map(item => jsString(item)).join(",")
+  }
+  if (v.kind == "string") {
+    return v.string
+  }
+  if (v.kind == "bool") {
+    return v.bool ? "true" : "false"
+  }
+  if (v.kind == "int") {
+    return `${v.int}`
+  }
+  return v.kind == "decimal" ? json.stringify(parseFloat(v.literal)) : ""
+}
+
+function renderWanted(v: json.Value): string {
+  if (v == null) {
+    return "null"
+  }
+  if (v.kind == "int") {
+    return v.int >= -9007199254740991 && v.int <= 9007199254740991 ? `${v.int}` : json.stringify(`${v.int}`)
+  }
+  if (v.kind == "decimal") {
+    return json.stringify(parseFloat(v.literal))
+  }
+  if (v.kind == "string") {
+    return json.stringify(v.string)
+  }
+  if (v.kind == "bool") {
+    return v.bool ? "true" : "false"
+  }
+  return json.stringify(jsString(v))
+}
+
+function bound(v: json.Value, integerColumn: bool): sqliteFile.Cell {
+  if (v == null) {
+    return sqliteFile.NULL
+  }
+  if (v.kind == "int") {
+    return sqliteFile.whole(v.int)
+  }
+  if (v.kind == "decimal") {
+    return sqliteFile.real(parseFloat(v.literal))
+  }
+  if (v.kind == "string") {
+    if (integerColumn && regex.test(BIG_INTEGER, v.string)) {
+      const whole = parseInt(v.string)
+      if (whole != null) {
+        return sqliteFile.whole(whole)
+      }
+    }
+    return sqliteFile.text(v.string)
+  }
+  if (v.kind == "bool") {
+    return sqliteFile.whole(v.bool ? 1 : 0)
+  }
+  return sqliteFile.text(json.stringify(v))
+}
+
+function plannedRowChanges(state: sqliteTargetPreview.SqliteRowState, table: string, wanted: Map<string, json.Value>): RowChange[] fails Refusal {
+  const columnNames = state.shape.columns.map(c => c.name)
+  let changes: RowChange[] = []
+  for (const [column, next] of wanted) {
+    if (!columnNames.includes(column) && !(state.address.kind == "rowid" && column == state.address.column)) {
+      fail Refusal { message: prompts.sqliteNoColumn(table, column, columnNames.join(", ")) }
+    }
+    const current = state.found ? sqliteTargetPreview.cellNamed(state, column) : null
+    if (current != null) {
+      if (renderWanted(next) == sqliteTargetPreview.renderSqliteValue(current)) {
+        continue
+      }
+      if (current.kind == "blob") {
+        fail Refusal { message: prompts.sqliteBinaryColumn(column, table) }
+      }
+    }
+    if (next != null && next.kind == "string" && regex.test(BLOB_PLACEHOLDER, next.string)) {
+      fail Refusal { message: prompts.sqliteBlobPlaceholder(column, table) }
+    }
+    const at = columnNames.indexOf(column)
+    const integerColumn = (current != null && current.kind == "int") || column == "rowid" || (at >= 0 && state.shape.columns[at].declared.toLowerCase().includes("int"))
+    changes.push({ column, value: bound(next, integerColumn) })
+  }
+  return changes
+}
+
+function columnAt(state: sqliteTargetPreview.SqliteRowState, name: string): int {
+  for (let i = 0; i < state.shape.columns.length; i += 1) {
+    if (state.shape.columns[i].name == name) {
+      return i
+    }
+  }
+  return -1
+}
+
+function applyRowChanges(mut session: sqliteWrite.Session, target: sqliteTargetPreview.StructuredWriteTarget, state: sqliteTargetPreview.SqliteRowState, changes: RowChange[]): Applied uses files, shell, clock, random fails Refusal {
+  try {
+    const t = sqliteWrite.target(session, target.table)
+    let given: sqliteWrite.Change[] = []
+    for (const change of changes) {
+      given.push({ column: columnAt(state, change.column), value: change.value })
+    }
+    if (state.found) {
+      return { inserted: false, rowid: sqliteWrite.updateRow(session, t, state.rowid, given) }
+    }
+    const addressed = target.selector.column ?? state.matchColumn
+    if (!changes.some(c => c.column == addressed)) {
+      const key = sqliteTargetPreview.sqliteKeyBinding(target.selector.value)
+      given.push({ column: columnAt(state, addressed), value: key.whole ? sqliteFile.whole(key.int) : sqliteFile.text(key.text) })
+    }
+    return { inserted: true, rowid: sqliteWrite.insertRow(session, t, given) }
+  } catch (e: sqliteWrite.WriteRefused) {
+    fail Refusal { message: e.message }
+  }
+}
+
+function commitRow(mut session: sqliteWrite.Session) uses files, random fails Refusal {
+  try {
+    sqliteWrite.commit(session)
+  } catch (e: sqliteWrite.WriteRefused) {
+    fail Refusal { message: e.message }
+  }
+}
+
+function readAfter(target: sqliteTargetPreview.StructuredWriteTarget, matchColumn: string, rowid: int): sqliteTargetPreview.SqliteRowState uses files fails Refusal {
+  try {
+    const db = sqliteFile.open(target.hostPath)
+    if (db != null) {
+      const after = sqliteTargetPreview.sqliteRowStateAt(db, target.hostPath, target.table, matchColumn, rowid)
+      if (after.found) {
+        return after
+      }
+    }
+  } catch (e: sqliteTargetPreview.ContainerRefusal | sqliteFile.Malformed) {
+    fail Refusal { message: e.message }
+  }
+  fail Refusal { message: prompts.sqliteReadBackMissing(target.table) }
+}
+
+function jsText(c: sqliteFile.Cell | null): string {
+  if (c == null) {
+    return "undefined"
+  }
+  if (c.kind == "null") {
+    return "null"
+  }
+  if (c.kind == "int") {
+    return `${c.int}`
+  }
+  if (c.kind == "real") {
+    if (c.real != c.real) {
+      return "NaN"
+    }
+    const shown = json.stringify(c.real)
+    return shown != "null" ? shown : c.real > 0.0 ? "Infinity" : "-Infinity"
+  }
+  if (c.kind == "blob") {
+    let bytes: string[] = []
+    for (let i = 0; i < c.text.length; i += 1) {
+      bytes.push(`${c.text.charCodeAt(i)}`)
+    }
+    return bytes.join(",")
+  }
+  return c.text
+}
+
+function rowAddressAfter(target: sqliteTargetPreview.StructuredWriteTarget, matchColumn: string, after: sqliteTargetPreview.SqliteRowState): Address {
+  const table = target.table
+  const host = target.hostPath
+  const keyVal = jsText(sqliteTargetPreview.cellNamed(after, matchColumn))
+  const moved = `${table}/${matchColumn}=${keyVal}`
+  const at = `${host}:${moved}`
+  const bare = `${host}:${table}/${keyVal}`
+  if (jsText(sqliteTargetPreview.cellNamed(after, target.selector.column ?? matchColumn)) == target.selector.value) {
+    return { keys: [target.canonicalPath, at, bare], resultPath: target.canonicalPath, moved: "" }
+  }
+  return { keys: [at, bare], resultPath: at, moved }
+}
+
+function recordRow(seat: string, keys: string[], text: string, identity: string | null, hostPath: string) uses files {
+  const state: fileStateCache.FileState = { ...fileStateCache.held(normalizeNewlines(text), files.stat(hostPath).modified / 1000000, null, null, false, false), sqliteRowIdentity: identity }
+  for (const key of keys) {
+    fileStateCache.set(seat, key, state)
+  }
+}
+
+function keptValue(c: sqliteFile.Cell): string {
+  if (c.kind == "int") {
+    return `${c.int}`
+  }
+  if (c.kind == "blob") {
+    let bytes: int[] = []
+    for (let i = 0; i < c.text.length; i += 1) {
+      bytes.push(c.text.charCodeAt(i))
+    }
+    return `{"blob":${json.stringify(wirebase64.encode(bytes))},"bytes":${c.text.length}}`
+  }
+  if (c.kind == "real") {
+    const shown = json.stringify(c.real)
+    return shown == "null" ? `{"float":${json.stringify(jsText(c))}}` : shown
+  }
+  return c.kind == "text" ? json.stringify(c.text) : "null"
+}
+
+function keepPreviousRow(state: sqliteTargetPreview.SqliteRowState) uses files, shell {
+  if (!state.found || (state.text.length <= rowRewind.PREVIOUS_ROW_INLINE_CHARS && !state.cells.some(c => c.kind == "blob"))) {
+    return
+  }
+  const file = rowRewind.previousRowArtifact(state.text)
+  tools.parents(paths.dirname(filesPath.style(), file))
+  let fields: string[] = []
+  for (let i = 0; i < state.names.length && i < state.cells.length; i += 1) {
+    fields.push(`${json.stringify(state.names[i])}:${keptValue(state.cells[i])}`)
+  }
+  files.write(file, `{${fields.join(",")}}\n`)
+  files.chmod(file, 384)
+}
+
+function settleRow(mut session: sqliteWrite.Session, seat: string, target: sqliteTargetPreview.StructuredWriteTarget, state: sqliteTargetPreview.SqliteRowState, changes: RowChange[]): Settled uses files, shell, clock, random fails Refusal {
+  keepPreviousRow(state)
+  const applied = applyRowChanges(session, target, state, changes)
+  commitRow(session)
+  const after = readAfter(target, state.matchColumn, applied.rowid)
+  const address = rowAddressAfter(target, state.matchColumn, after)
+  recordRow(seat, address.keys, after.text, after.identity, target.hostPath)
+  const table = target.table
+  const host = target.hostPath
+  const count = changes.length
+  const evidence = applied.inserted ? `inserted one row into ${table} of ${host}` : `updated ${count} column${count == 1 ? "" : "s"} of one row in ${table} of ${host}${address.moved == "" ? "" : ` (the row is now ${address.moved})`}`
+  return { afterText: after.text, evidence, inserted: applied.inserted, resultPath: address.resultPath }
+}
+
+function writeRow(target: sqliteTargetPreview.StructuredWriteTarget, content: string, seat: string, startedAt: int): writeCall.Written uses files, shell, clock, random, screen fails Refusal {
+  if (target.deleting) {
+    return deleteRow(target, content, seat, startedAt)
+  }
+  const wanted = parseRowObject(content)
+  let session = openRow(target.hostPath)
+  try {
+    const state = rowState(session.cat.db, target)
+    const changes = plannedRowChanges(state, target.table, wanted)
+    const path = target.canonicalPath
+    if (state.found && changes.length == 0) {
+      const unchanged: dialog.ToolEffect = { outcome: "no-change", operation: "file.write", changedPaths: [], evidence: "the row already holds these column values; nothing was written", startedAt, completedAt: clock.now() }
+      return { text: prompts.writeNoChange(path), result: writeCall.output("no-change", path, content, "[]", writeCall.quoted(state.text), null), effect: unchanged }
+    }
+    if (state.found) {
+      const evidence = structuredReadEvidence(seat, target, state.text, null, "write", "")
+      if (evidence != "known") {
+        fail Refusal { message: evidence == "stale" ? otherSession.modifiedSinceReadMessage() : otherSession.unreadExistingWriteMessage() }
+      }
+    }
+    const settled = settleRow(session, seat, target, state, changes)
+    const after = settled.afterText
+    const head = state.found ? prompts.writeUpdated(settled.resultPath) : prompts.writeCreated(settled.resultPath)
+    const text = `${head} ${rowRewind.sqliteRowRewindNote(state.found ? state.text : null)}\n(anchor: ${snapshotAnchor.mintFileAnchor(after)})`
+    const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.write", changedPaths: [target.hostPath], evidence: settled.evidence, startedAt, completedAt: clock.now(), details: writeCall.details(after) }
+    if (!state.found) {
+      return { text, result: writeCall.output("create", settled.resultPath, after, "[]", "null", null), effect }
+    }
+    const patch = diff.getPatchForDisplay(settled.resultPath, state.text, [{ old_string: state.text, new_string: after, replace_all: false }])
+    return { text, result: writeCall.output("update", settled.resultPath, after, diff.hunksJson(patch), writeCall.quoted(state.text), null), effect }
+  } finally {
+    sqliteWrite.end(session)
+  }
+}
+
+function deleteRow(target: sqliteTargetPreview.StructuredWriteTarget, content: string, seat: string, startedAt: int): writeCall.Written uses files, shell, clock, random, screen fails Refusal {
+  if (content != "DELETE") {
+    fail Refusal { message: prompts.SQLITE_DELETE_CONTENT }
+  }
+  const rowPath = target.canonicalPath.slice(0, target.canonicalPath.length - 7)
+  const key = previewKey(seat, target.canonicalPath)
+  const expected = heldPreview(key)
+  let fresh: sqliteTargetPreview.SqliteRowState | null = null
+  try {
+    let session = openRow(target.hostPath)
+    try {
+      const state = rowState(session.cat.db, target)
+      fresh = state
+      if (expected != null && (state.schema != expected.schema || state.identity != expected.identity)) {
+        fail Refusal { message: otherSession.modifiedSinceReadMessage() }
+      }
+      if (state.found) {
+        const read = fileStateCache.get(seat, rowPath)
+        const readIdentity = read == null ? null : read.sqliteRowIdentity
+        if (readIdentity == null) {
+          fail Refusal { message: otherSession.unreadExistingWriteMessage() }
+        }
+        if (readIdentity != state.identity) {
+          fail Refusal { message: otherSession.modifiedSinceReadMessage() }
+        }
+        const evidence = structuredReadEvidence(seat, { ...target, canonicalPath: rowPath }, state.text, null, "write", "")
+        if (evidence != "known") {
+          fail Refusal { message: evidence == "stale" ? otherSession.modifiedSinceReadMessage() : otherSession.unreadExistingWriteMessage() }
+        }
+        keepPreviousRow(state)
+        try {
+          const t = sqliteWrite.target(session, target.table)
+          sqliteWrite.deleteRow(session, t, state.rowid)
+          if (sqliteWrite.rowAt(session.pager, t, state.rowid) != null) {
+            fail Refusal { message: prompts.sqliteStillPresent(target.table) }
+          }
+        } catch (e: sqliteWrite.WriteRefused) {
+          fail Refusal { message: e.message }
+        }
+        commitRow(session)
+      }
+    } finally {
+      sqliteWrite.end(session)
+    }
+  } finally {
+    dropPreview(key)
+  }
+  const state = fresh
+  if (state == null || !state.found) {
+    return { text: prompts.sqliteRowNotDeleted(rowPath), result: writeCall.output("not-found", rowPath, "", "[]", "null", null), effect: { outcome: "no-change", operation: "file.write", changedPaths: [], evidence: `no row at ${rowPath}; nothing was deleted`, startedAt, completedAt: clock.now() } }
+  }
+  const prefix = `${target.hostPath}:${target.table}/`
+  for (const cached of fileStateCache.keys(seat)) {
+    if (cached == rowPath) {
+      fileStateCache.delete(seat, cached)
+    } else if (cached.startsWith(prefix)) {
+      const entry = fileStateCache.get(seat, cached)
+      if (entry != null && entry.content == state.text) {
+        fileStateCache.delete(seat, cached)
+      }
+    }
+  }
+  const patch = diff.getPatchForDisplay(rowPath, state.text, [{ old_string: state.text, new_string: "", replace_all: false }])
+  const table = target.table
+  const host = target.hostPath
+  return { text: `${prompts.sqliteRowDeleted(rowPath)} ${rowRewind.sqliteRowRewindNote(state.text)}`, result: writeCall.output("delete", rowPath, "", diff.hunksJson(patch), writeCall.quoted(state.text), null), effect: { outcome: "succeeded", operation: "file.write", changedPaths: [host], evidence: `deleted one row from ${table} of ${host}; read-back found no row`, startedAt, completedAt: clock.now() } }
+}
+
+function editRow(given: editCall.Input, target: sqliteTargetPreview.StructuredWriteTarget, use: tool.Use, checking: bool, startedAt: int, askedOld: string, askedNew: string): editCall.Edited uses files, shell, clock, random, screen fails Refusal {
+  const seat = use.seat
+  const current = currentRow(target)
+  if (!current.found && askedOld != "") {
+    fail Refusal { message: prompts.noEntryOrRow(target.rawPath, false) }
+  }
+  if (current.found) {
+    if (askedOld == "") {
+      fail Refusal { message: prompts.CANNOT_CREATE_EXISTING }
+    }
+    const located = editMatching.locateActualString(current.text, askedOld)
+    if (located.kind == "none") {
+      fail Refusal { message: prompts.oldStringNotFound("", "", askedOld) }
+    }
+    const touched = located.kind == "found" ? lineSpanOf(current.text, located.actual) : null
+    const evidence = structuredReadEvidence(seat, target, current.text, touched, "edit", given.expected_anchor)
+    if (evidence != "known") {
+      fail Refusal { message: evidence == "stale" ? otherSession.modifiedSinceReadMessage() : prompts.unreadStructuredEdit(target.rawPath) }
+    }
+    const notUnique = exactMatch.notUniqueRefusal(current.text, askedOld, given.replace_all, located)
+    if (notUnique != "") {
+      fail Refusal { message: notUnique }
+    }
+  }
+  if (checking) {
+    return { text: "", result: null, effect: tool.effect("no-change", "file.edit", [], "", startedAt) }
+  }
+  if (fileHistory.fileHistoryEnabled()) {
+    lineage.noteFileTouched(target.hostPath)
+  }
+  let session = openRow(target.hostPath)
+  try {
+    const state = rowState(session.cat.db, target)
+    const plan = planEdit(target, state.text, askedOld, askedNew, given.replace_all)
+    const changes = plannedRowChanges(state, target.table, parseRowObject(plan.updatedFile))
+    const path = target.canonicalPath
+    if (state.found && changes.length == 0) {
+      const unchanged: dialog.ToolEffect = { outcome: "no-change", operation: "file.edit", changedPaths: [], evidence: "exact-string mode: the edited text changes no column value of the row", startedAt, completedAt: clock.now(), details: editCall.editDetails(state.text, false) }
+      return { text: prompts.editNoChange(path), result: editOutput(path, askedOld, askedNew, state.text, "[]", given.replace_all, true, null), effect: unchanged }
+    }
+    const settled = settleRow(session, seat, target, state, changes)
+    const what = state.found ? `${plan.occurrences} occurrence${plan.occurrences == 1 ? "" : "s"} replaced` : "file created"
+    const built = editResult.buildEditedLines(settled.afterText, plan.patch, what, plan.occurrences, settled.resultPath, null, "", settled.afterText)
+    const planned: editCall.Planned = editCall.planned(settled.afterText, plan.patch, askedOld, askedNew, what)
+    const answer = editCall.answer(settled.resultPath, planned, state.text, built.editedLines, null)
+    const effect: dialog.ToolEffect = { outcome: "succeeded", operation: "file.edit", changedPaths: [target.hostPath], evidence: settled.evidence, startedAt, completedAt: clock.now(), details: editCall.editDetails(settled.afterText, false) }
+    const edited: editCall.Edited = { text: `${answer}\n${rowRewind.sqliteRowRewindNote(state.text)}`, result: editOutput(settled.resultPath, askedOld, askedNew, state.text, diff.hunksJson(plan.patch), given.replace_all, false, null), effect }
+    return edited
+  } finally {
+    sqliteWrite.end(session)
+  }
 }

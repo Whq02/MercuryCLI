@@ -1,0 +1,1721 @@
+type WriteRefused = { message: string }
+
+const PENDING_BYTE = 1073741824
+const RESERVED_BYTE = 1073741825
+const SHARED_FIRST = 1073741826
+const SHARED_SIZE = 510
+const SHM_DMS = 128
+const SECTOR = 512
+const WAL_HEADER = 32
+const FRAME_HEADER = 24
+const WAL_VERSION = 3007000
+const MAX_DEPTH = 64
+const LARGEST = 9223372036854775807
+const LOCKED = "database is locked"
+const MALFORMED = "database disk image is malformed"
+const OPEN_FAILED = "unable to open database file"
+const FOREIGN_KEY = "FOREIGN KEY constraint failed"
+
+type Pager = { db: sqliteFile.Db, path: string, pageSize: int, usable: int, pages: int, original: int, dirty: Map<int, string>, saved: Map<int, string>, format: int, encoding: int }
+
+type Node = { number: int, kind: int, cells: string[], right: int }
+
+type Step = { number: int, at: int }
+
+type Found = { path: Step[], node: Node, at: int, hit: bool }
+
+type Locks = { path: string, shared: int, held: int[] }
+
+type Wal = { path: string, fresh: bool, magic: int, salt1: int, salt2: int, sums: int[], end: int, checkpoint: int }
+
+type Tail = { wal: Wal, pages: int }
+
+type Session = { locks: Locks, cat: sqlCatalog.Catalog, pager: Pager, wal: Wal | null }
+
+type Check = { name: string, expr: string }
+
+type Target = { table: sqlCatalog.Table, indexes: sqlCatalog.Index[], strict: bool, checks: Check[], autoincrement: bool }
+
+type Change = { column: int, value: sqliteFile.Cell }
+
+function refuse(message: string): WriteRefused {
+  return { message }
+}
+
+function chr(b: int): string {
+  return String.fromCharCode(b & 0xff)
+}
+
+function be16(v: int): string {
+  return chr(v >> 8) + chr(v)
+}
+
+function be32(v: int): string {
+  return chr(v >> 24) + chr(v >> 16) + chr(v >> 8) + chr(v)
+}
+
+function setAt(s: string, at: int, piece: string): string {
+  return s.slice(0, at) + piece + s.slice(at + piece.length)
+}
+
+function zeros(n: int): string {
+  return chr(0).repeat(max(0, n))
+}
+
+function journalMagic(): string {
+  return chr(0xd9) + chr(0xd5) + chr(0x05) + chr(0xf9) + chr(0x20) + chr(0xa1) + chr(0x63) + chr(0xd7)
+}
+
+function randomU32(): int uses random {
+  const b = random.bytes(4)
+  return ((b[0] & 0xff) << 24) | ((b[1] & 0xff) << 16) | ((b[2] & 0xff) << 8) | (b[3] & 0xff)
+}
+
+function putVarint(v: int): string {
+  if (v >= 0 && v < 0x80) {
+    return chr(v)
+  }
+  if (v < 0 || v >= 0x100000000000000) {
+    const high = (v >> 8) & 0x00ffffffffffffff
+    let out = ""
+    for (let k = 0; k < 8; k += 1) {
+      out += chr(((high >> (7 * (7 - k))) & 0x7f) | 0x80)
+    }
+    return out + chr(v)
+  }
+  let groups: int[] = []
+  let x = v
+  while (x > 0) {
+    groups.push(x & 0x7f)
+    x = x >> 7
+  }
+  let out = ""
+  for (let k = groups.length - 1; k >= 0; k -= 1) {
+    out += chr(k > 0 ? groups[k] | 0x80 : groups[k])
+  }
+  return out
+}
+
+function base(number: int): int {
+  return number == 1 ? 100 : 0
+}
+
+function interior(kind: int): bool {
+  return kind == 2 || kind == 5
+}
+
+function get(p: Pager, number: int): string uses files fails WriteRefused {
+  const held = p.dirty.get(number)
+  if (held != null) {
+    return held
+  }
+  if (number > p.original || number < 1) {
+    return zeros(p.pageSize)
+  }
+  try {
+    return sqliteFile.page(p.db, number)
+  } catch (e: sqliteFile.Malformed) {
+    fail refuse(e.message)
+  }
+}
+
+function put(mut p: Pager, number: int, bytes: string) uses files fails WriteRefused {
+  if (number <= p.original && !p.saved.has(number)) {
+    p.saved.set(number, get(p, number))
+  }
+  p.dirty.set(number, bytes)
+}
+
+function headerField(p: Pager, at: int): int uses files fails WriteRefused {
+  return sqliteFile.u32(get(p, 1), at)
+}
+
+function setHeaderField(mut p: Pager, at: int, value: int) uses files fails WriteRefused {
+  put(p, 1, setAt(get(p, 1), at, be32(value)))
+}
+
+function lockPage(p: Pager): int {
+  return PENDING_BYTE / p.pageSize + 1
+}
+
+function allocate(mut p: Pager): int uses files fails WriteRefused {
+  const trunk = headerField(p, 32)
+  const free = headerField(p, 36)
+  if (trunk != 0 && free > 0) {
+    const t = get(p, trunk)
+    const leaves = sqliteFile.u32(t, 4)
+    if (leaves > 0) {
+      const leaf = sqliteFile.u32(t, 8 + 4 * (leaves - 1))
+      put(p, trunk, setAt(t, 4, be32(leaves - 1)))
+      setHeaderField(p, 36, free - 1)
+      put(p, leaf, zeros(p.pageSize))
+      return leaf
+    }
+    setHeaderField(p, 32, sqliteFile.u32(t, 0))
+    setHeaderField(p, 36, free - 1)
+    put(p, trunk, zeros(p.pageSize))
+    return trunk
+  }
+  p.pages += 1
+  if (p.pages == lockPage(p)) {
+    p.pages += 1
+  }
+  put(p, p.pages, zeros(p.pageSize))
+  return p.pages
+}
+
+function release(mut p: Pager, number: int) uses files fails WriteRefused {
+  const trunk = headerField(p, 32)
+  const free = headerField(p, 36)
+  if (trunk != 0) {
+    const t = get(p, trunk)
+    const leaves = sqliteFile.u32(t, 4)
+    if (leaves < p.usable / 4 - 8) {
+      put(p, trunk, setAt(setAt(t, 4, be32(leaves + 1)), 8 + 4 * leaves, be32(number)))
+      setHeaderField(p, 36, free + 1)
+      return
+    }
+  }
+  put(p, number, be32(trunk) + be32(0) + zeros(p.pageSize - 8))
+  setHeaderField(p, 32, number)
+  setHeaderField(p, 36, free + 1)
+}
+
+function localSize(p: Pager, size: int, table: bool): int {
+  const maxLocal = table ? p.usable - 35 : (p.usable - 12) * 64 / 255 - 23
+  if (size <= maxLocal) {
+    return size
+  }
+  const minLocal = (p.usable - 12) * 32 / 255 - 23
+  const fitted = minLocal + (size - minLocal) % (p.usable - 4)
+  return fitted <= maxLocal ? fitted : minLocal
+}
+
+function cellSize(p: Pager, b: string, off: int, kind: int): int {
+  if (kind == 5) {
+    return sqliteFile.varint(b, off + 4).next - off
+  }
+  let at = off + (kind == 2 ? 4 : 0)
+  const size = sqliteFile.varint(b, at)
+  at = size.next
+  if (kind == 13) {
+    at = sqliteFile.varint(b, at).next
+  }
+  const local = localSize(p, size.value, kind == 13)
+  return at - off + local + (local < size.value ? 4 : 0)
+}
+
+function readNode(p: Pager, number: int): Node uses files fails WriteRefused {
+  const b = get(p, number)
+  const at = base(number)
+  const kind = sqliteFile.byte(b, at)
+  if (kind != 2 && kind != 5 && kind != 10 && kind != 13) {
+    fail refuse(MALFORMED)
+  }
+  const count = sqliteFile.u16(b, at + 3)
+  const pointers = at + (interior(kind) ? 12 : 8)
+  let cells: string[] = []
+  for (let i = 0; i < count; i += 1) {
+    const off = sqliteFile.u16(b, pointers + 2 * i)
+    cells.push(b.slice(off, off + cellSize(p, b, off, kind)))
+  }
+  return { number, kind, cells, right: interior(kind) ? sqliteFile.u32(b, at + 8) : 0 }
+}
+
+function padded(cell: string): string {
+  return cell.length < 4 ? cell + zeros(4 - cell.length) : cell
+}
+
+function room(p: Pager, node: Node): int {
+  let used = base(node.number) + (interior(node.kind) ? 12 : 8) + 2 * node.cells.length
+  for (const c of node.cells) {
+    used += padded(c).length
+  }
+  return p.usable - used
+}
+
+function writeNode(mut p: Pager, node: Node) uses files fails WriteRefused {
+  const old = get(p, node.number)
+  const at = base(node.number)
+  let content = p.usable
+  let offsets: int[] = []
+  let area = ""
+  for (const c of node.cells) {
+    const cell = padded(c)
+    content -= cell.length
+    offsets.push(content)
+    area = cell + area
+  }
+  let head = chr(node.kind) + be16(0) + be16(node.cells.length) + be16(content == 65536 ? 0 : content) + chr(0)
+  if (interior(node.kind)) {
+    head += be32(node.right)
+  }
+  for (const off of offsets) {
+    head += be16(off)
+  }
+  const prefix = (at == 100 ? old.slice(0, 100) : "") + head
+  put(p, node.number, prefix + zeros(content - prefix.length) + area + old.slice(p.usable, p.pageSize))
+}
+
+function payloadOf(p: Pager, cell: string, kind: int): string uses files fails WriteRefused {
+  let at = kind == 2 ? 4 : 0
+  const size = sqliteFile.varint(cell, at)
+  at = size.next
+  if (kind == 13) {
+    at = sqliteFile.varint(cell, at).next
+  }
+  const local = localSize(p, size.value, kind == 13)
+  let out = cell.slice(at, at + local)
+  let next = local < size.value ? sqliteFile.u32(cell, at + local) : 0
+  let hops = 0
+  while (next != 0 && out.length < size.value) {
+    const page = get(p, next)
+    out += page.slice(4, 4 + min(p.usable - 4, size.value - out.length))
+    next = sqliteFile.u32(page, 0)
+    hops += 1
+    if (hops > 1048576) {
+      fail refuse(MALFORMED)
+    }
+  }
+  return out
+}
+
+function freeOverflow(mut p: Pager, cell: string, kind: int) uses files fails WriteRefused {
+  if (kind == 5) {
+    return
+  }
+  let at = kind == 2 ? 4 : 0
+  const size = sqliteFile.varint(cell, at)
+  at = size.next
+  if (kind == 13) {
+    at = sqliteFile.varint(cell, at).next
+  }
+  const local = localSize(p, size.value, kind == 13)
+  if (local >= size.value) {
+    return
+  }
+  let next = sqliteFile.u32(cell, at + local)
+  let left = size.value - local
+  while (next != 0 && left > 0) {
+    const after = sqliteFile.u32(get(p, next), 0)
+    release(p, next)
+    left -= p.usable - 4
+    next = after
+  }
+}
+
+function spill(mut p: Pager, payload: string, table: bool): string uses files fails WriteRefused {
+  const local = localSize(p, payload.length, table)
+  if (local >= payload.length) {
+    return payload
+  }
+  let chunks: string[] = []
+  let at = local
+  while (at < payload.length) {
+    chunks.push(payload.slice(at, at + p.usable - 4))
+    at += p.usable - 4
+  }
+  let numbers: int[] = []
+  for (let i = 0; i < chunks.length; i += 1) {
+    numbers.push(allocate(p))
+  }
+  for (let i = 0; i < chunks.length; i += 1) {
+    const next = i + 1 < chunks.length ? numbers[i + 1] : 0
+    put(p, numbers[i], be32(next) + chunks[i] + zeros(p.pageSize - 4 - chunks[i].length))
+  }
+  return payload.slice(0, local) + be32(numbers[0])
+}
+
+function cellRowid(cell: string, kind: int): int {
+  if (kind == 5) {
+    return sqliteFile.varint(cell, 4).value
+  }
+  return sqliteFile.varint(cell, sqliteFile.varint(cell, 0).next).value
+}
+
+function childOf(node: Node, at: int): int {
+  return at < node.cells.length ? sqliteFile.u32(node.cells[at], 0) : node.right
+}
+
+function seekRowid(p: Pager, root: int, rowid: int): Found uses files fails WriteRefused {
+  let path: Step[] = []
+  let number = root
+  for (let depth = 0; depth <= MAX_DEPTH; depth += 1) {
+    const node = readNode(p, number)
+    if (node.kind == 13) {
+      let at = 0
+      while (at < node.cells.length && cellRowid(node.cells[at], 13) < rowid) {
+        at += 1
+      }
+      return { path, node, at, hit: at < node.cells.length && cellRowid(node.cells[at], 13) == rowid }
+    }
+    if (node.kind != 5) {
+      fail refuse(MALFORMED)
+    }
+    let at = 0
+    while (at < node.cells.length && cellRowid(node.cells[at], 5) < rowid) {
+      at += 1
+    }
+    path.push({ number, at })
+    number = childOf(node, at)
+  }
+  fail refuse(MALFORMED)
+}
+
+function lastRowid(p: Pager, root: int): int uses files fails WriteRefused {
+  let number = root
+  for (let depth = 0; depth <= MAX_DEPTH; depth += 1) {
+    const node = readNode(p, number)
+    if (node.kind == 13) {
+      return node.cells.length == 0 ? 0 : cellRowid(node.cells[node.cells.length - 1], 13)
+    }
+    number = node.right
+  }
+  fail refuse(MALFORMED)
+}
+
+function encodeText(text: string, encoding: int): string {
+  if (encoding == 1) {
+    return text
+  }
+  let out = ""
+  for (const ch of text) {
+    let point = ch.codePointAt(0)
+    let units: int[] = [point]
+    if (point >= 0x10000) {
+      point -= 0x10000
+      units = [0xd800 + (point >> 10), 0xdc00 + (point & 0x3ff)]
+    }
+    for (const u of units) {
+      out += encoding == 2 ? chr(u) + chr(u >> 8) : chr(u >> 8) + chr(u)
+    }
+  }
+  return out
+}
+
+function encodeRecord(cells: sqliteFile.Cell[], format: int, encoding: int): string {
+  let types = ""
+  let body = ""
+  for (const c of cells) {
+    if (c.kind == "int") {
+      const v = c.int
+      if (format >= 4 && (v == 0 || v == 1)) {
+        types += putVarint(8 + v)
+      } else if (v >= -128 && v <= 127) {
+        types += putVarint(1)
+        body += chr(v)
+      } else if (v >= -32768 && v <= 32767) {
+        types += putVarint(2)
+        body += be16(v)
+      } else if (v >= -8388608 && v <= 8388607) {
+        types += putVarint(3)
+        body += chr(v >> 16) + be16(v)
+      } else if (v >= -2147483648 && v <= 2147483647) {
+        types += putVarint(4)
+        body += be32(v)
+      } else if (v >= -140737488355328 && v <= 140737488355327) {
+        types += putVarint(5)
+        body += be16(v >> 32) + be32(v)
+      } else {
+        types += putVarint(6)
+        body += be32(v >> 32) + be32(v)
+      }
+    } else if (c.kind == "real") {
+      const bits = float.bits(c.real)
+      types += putVarint(7)
+      body += be32(bits >> 32) + be32(bits)
+    } else if (c.kind == "text") {
+      const bytes = encodeText(c.text, encoding)
+      types += putVarint(2 * bytes.length + 13)
+      body += bytes
+    } else if (c.kind == "blob") {
+      types += putVarint(2 * c.text.length + 12)
+      body += c.text
+    } else {
+      types += putVarint(0)
+    }
+  }
+  let size = types.length + 1
+  while (putVarint(size).length + types.length != size) {
+    size = putVarint(size).length + types.length
+  }
+  return putVarint(size) + types + body
+}
+
+function typeRank(c: sqliteFile.Cell): int {
+  if (c.kind == "null") {
+    return 0
+  }
+  if (c.kind == "int" || c.kind == "real") {
+    return 1
+  }
+  return c.kind == "text" ? 2 : 3
+}
+
+function folded(text: string, collation: string): string {
+  if (collation == "nocase") {
+    let out = ""
+    for (let i = 0; i < text.length; i += 1) {
+      const b = text.charCodeAt(i)
+      out += b >= 65 && b <= 90 ? chr(b + 32) : text[i]
+    }
+    return out
+  }
+  if (collation == "rtrim") {
+    let end = text.length
+    while (end > 0 && text[end - 1] == " ") {
+      end -= 1
+    }
+    return text.slice(0, end)
+  }
+  return text
+}
+
+function compareCell(a: sqliteFile.Cell, b: sqliteFile.Cell, collation: string): int {
+  const ra = typeRank(a)
+  const rb = typeRank(b)
+  if (ra != rb) {
+    return ra < rb ? -1 : 1
+  }
+  if (ra == 0) {
+    return 0
+  }
+  if (ra == 1) {
+    if (a.kind == "int" && b.kind == "int") {
+      return a.int < b.int ? -1 : a.int > b.int ? 1 : 0
+    }
+    const x: float = a.kind == "int" ? 0.0 + a.int : a.real
+    const y: float = b.kind == "int" ? 0.0 + b.int : b.real
+    return x < y ? -1 : x > y ? 1 : 0
+  }
+  const x = ra == 2 ? folded(a.text, collation) : a.text
+  const y = ra == 2 ? folded(b.text, collation) : b.text
+  return x < y ? -1 : x > y ? 1 : 0
+}
+
+function compareKeys(a: sqliteFile.Cell[], b: sqliteFile.Cell[], collations: string[], desc: bool[]): int {
+  const n = min(a.length, b.length)
+  for (let i = 0; i < n; i += 1) {
+    const r = compareCell(a[i], b[i], i < collations.length ? collations[i] : "binary")
+    if (r != 0) {
+      return i < desc.length && desc[i] ? -r : r
+    }
+  }
+  return a.length < b.length ? -1 : a.length > b.length ? 1 : 0
+}
+
+function entryOf(p: Pager, cell: string, kind: int): sqliteFile.Cell[] uses files fails WriteRefused {
+  return sqliteFile.record(p.db, payloadOf(p, cell, kind))
+}
+
+function seekKey(p: Pager, root: int, key: sqliteFile.Cell[], collations: string[], desc: bool[]): Found uses files fails WriteRefused {
+  let path: Step[] = []
+  let number = root
+  for (let depth = 0; depth <= MAX_DEPTH; depth += 1) {
+    const node = readNode(p, number)
+    if (node.kind != 10 && node.kind != 2) {
+      fail refuse(MALFORMED)
+    }
+    let at = 0
+    let hit = false
+    while (at < node.cells.length) {
+      const r = compareKeys(entryOf(p, node.cells[at], node.kind), key, collations, desc)
+      if (r >= 0) {
+        hit = r == 0
+        break
+      }
+      at += 1
+    }
+    if (node.kind == 10 || hit) {
+      return { path, node, at, hit }
+    }
+    path.push({ number, at })
+    number = childOf(node, at)
+  }
+  fail refuse(MALFORMED)
+}
+
+function firstAtLeast(p: Pager, root: int, key: sqliteFile.Cell[], collations: string[], desc: bool[]): sqliteFile.Cell[] | null uses files fails WriteRefused {
+  let candidate: sqliteFile.Cell[] | null = null
+  let number = root
+  for (let depth = 0; depth <= MAX_DEPTH; depth += 1) {
+    const node = readNode(p, number)
+    let at = 0
+    let found: sqliteFile.Cell[] | null = null
+    while (at < node.cells.length && found == null) {
+      const entry = entryOf(p, node.cells[at], node.kind)
+      if (compareKeys(entry, key, collations, desc) >= 0) {
+        found = entry
+      } else {
+        at += 1
+      }
+    }
+    if (node.kind == 10) {
+      return found ?? candidate
+    }
+    if (found != null) {
+      candidate = found
+    }
+    number = childOf(node, at)
+  }
+  fail refuse(MALFORMED)
+}
+
+function parentRewrite(node: Node, at: int, replaced: string[], last: int): Node {
+  let cells = node.cells.slice(0, at)
+  for (const c of replaced) {
+    cells.push(c)
+  }
+  let right = node.right
+  if (at < node.cells.length) {
+    cells.push(be32(last) + node.cells[at].slice(4))
+    for (const c of node.cells.slice(at + 1)) {
+      cells.push(c)
+    }
+  } else {
+    right = last
+  }
+  return { ...node, cells, right }
+}
+
+function groups(p: Pager, node: Node): string[][] {
+  let out: string[][] = []
+  let one: string[] = []
+  const limit = p.usable - (interior(node.kind) ? 12 : 8)
+  let used = 0
+  for (const c of node.cells) {
+    const size = padded(c).length + 2
+    if (one.length > 0 && used + size > limit) {
+      out.push(one)
+      one = []
+      used = 0
+    }
+    one.push(c)
+    used += size
+  }
+  out.push(one)
+  return out
+}
+
+function place(mut p: Pager, path: Step[], node: Node) uses files fails WriteRefused {
+  if (room(p, node) >= 0) {
+    writeNode(p, node)
+    return
+  }
+  const parts = groups(p, node)
+  let pieces: Node[] = []
+  let dividers: string[] = []
+  for (let g = 0; g < parts.length; g += 1) {
+    let cells = parts[g]
+    let right = node.right
+    if (g + 1 < parts.length) {
+      const tail = cells[cells.length - 1]
+      if (node.kind == 13) {
+        dividers.push(putVarint(cellRowid(tail, 13)))
+      } else if (node.kind == 10) {
+        cells = cells.slice(0, cells.length - 1)
+        dividers.push(tail)
+      } else {
+        cells = cells.slice(0, cells.length - 1)
+        right = sqliteFile.u32(tail, 0)
+        dividers.push(tail.slice(4))
+      }
+    }
+    pieces.push({ number: 0, kind: node.kind, cells, right: interior(node.kind) ? right : 0 })
+  }
+  if (path.length == 0) {
+    let numbers: int[] = []
+    for (let g = 0; g < pieces.length; g += 1) {
+      numbers.push(allocate(p))
+    }
+    let cells: string[] = []
+    for (let g = 0; g < pieces.length; g += 1) {
+      writeNode(p, { ...pieces[g], number: numbers[g] })
+      if (g + 1 < pieces.length) {
+        cells.push(be32(numbers[g]) + dividers[g])
+      }
+    }
+    place(p, [], { number: node.number, kind: node.kind == 13 || node.kind == 5 ? 5 : 2, cells, right: numbers[numbers.length - 1] })
+    return
+  }
+  let numbers: int[] = []
+  for (let g = 0; g + 1 < pieces.length; g += 1) {
+    numbers.push(allocate(p))
+  }
+  numbers.push(node.number)
+  let replaced: string[] = []
+  for (let g = 0; g < pieces.length; g += 1) {
+    writeNode(p, { ...pieces[g], number: numbers[g] })
+    if (g + 1 < pieces.length) {
+      replaced.push(be32(numbers[g]) + dividers[g])
+    }
+  }
+  const step = path[path.length - 1]
+  place(p, path.slice(0, path.length - 1), parentRewrite(readNode(p, step.number), step.at, replaced, node.number))
+}
+
+function gather(p: Pager, number: int, root: int, mut cells: string[], mut pages: int[], depth: int) uses files fails WriteRefused {
+  if (depth > MAX_DEPTH) {
+    fail refuse(MALFORMED)
+  }
+  const node = readNode(p, number)
+  if (number != root) {
+    pages.push(number)
+  }
+  if (!interior(node.kind)) {
+    for (const c of node.cells) {
+      cells.push(c)
+    }
+    return
+  }
+  for (const c of node.cells) {
+    gather(p, sqliteFile.u32(c, 0), root, cells, pages, depth + 1)
+    if (node.kind == 2) {
+      cells.push(c.slice(4))
+    }
+  }
+  gather(p, node.right, root, cells, pages, depth + 1)
+}
+
+function rebuild(mut p: Pager, root: int, skip: sqliteFile.Cell[] | null, collations: string[], desc: bool[]) uses files fails WriteRefused {
+  const top = readNode(p, root)
+  const leaf = top.kind == 5 || top.kind == 13 ? 13 : 10
+  let cells: string[] = []
+  let pages: int[] = []
+  gather(p, root, root, cells, pages, 0)
+  let kept: string[] = []
+  for (const c of cells) {
+    if (skip != null && compareKeys(entryOf(p, c, 10), skip, collations, desc) == 0) {
+      freeOverflow(p, c, 10)
+    } else {
+      kept.push(c)
+    }
+  }
+  for (const n of pages) {
+    release(p, n)
+  }
+  place(p, [], { number: root, kind: leaf, cells: kept, right: 0 })
+}
+
+function detachTable(mut p: Pager, root: int, path: Step[], node: Node) uses files fails WriteRefused {
+  if (path.length == 0 || node.cells.length > 0) {
+    place(p, path, node)
+    return
+  }
+  const step = path[path.length - 1]
+  const parent = readNode(p, step.number)
+  if (parent.cells.length < 2 && path.length > 1) {
+    writeNode(p, node)
+    rebuild(p, root, null, [], [])
+    return
+  }
+  release(p, node.number)
+  let cells = parent.cells
+  let right = parent.right
+  if (step.at < cells.length) {
+    cells = cells.slice(0, step.at).concat(cells.slice(step.at + 1))
+  } else {
+    right = sqliteFile.u32(cells[cells.length - 1], 0)
+    cells = cells.slice(0, cells.length - 1)
+  }
+  if (cells.length > 0) {
+    place(p, path.slice(0, path.length - 1), { ...parent, cells, right })
+    return
+  }
+  const only = readNode(p, right)
+  release(p, right)
+  place(p, [], { ...only, number: parent.number })
+}
+
+function insertTable(mut p: Pager, root: int, rowid: int, payload: string) uses files fails WriteRefused {
+  const found = seekRowid(p, root, rowid)
+  if (found.hit) {
+    fail refuse(MALFORMED)
+  }
+  let node = found.node
+  const cell = putVarint(payload.length) + putVarint(rowid) + spill(p, payload, true)
+  node.cells = node.cells.slice(0, found.at).concat([cell], node.cells.slice(found.at))
+  place(p, found.path, node)
+}
+
+function replaceTable(mut p: Pager, root: int, rowid: int, payload: string) uses files fails WriteRefused {
+  const found = seekRowid(p, root, rowid)
+  if (!found.hit) {
+    fail refuse(MALFORMED)
+  }
+  let node = found.node
+  freeOverflow(p, node.cells[found.at], 13)
+  node.cells[found.at] = putVarint(payload.length) + putVarint(rowid) + spill(p, payload, true)
+  place(p, found.path, node)
+}
+
+function deleteTable(mut p: Pager, root: int, rowid: int) uses files fails WriteRefused {
+  const found = seekRowid(p, root, rowid)
+  if (!found.hit) {
+    fail refuse(MALFORMED)
+  }
+  let node = found.node
+  freeOverflow(p, node.cells[found.at], 13)
+  node.cells = node.cells.slice(0, found.at).concat(node.cells.slice(found.at + 1))
+  detachTable(p, root, found.path, node)
+}
+
+function insertIndex(mut p: Pager, index: sqlCatalog.Index, key: sqliteFile.Cell[]) uses files fails WriteRefused {
+  const found = seekKey(p, index.root, key, index.collations, index.desc)
+  if (found.hit) {
+    fail refuse(MALFORMED)
+  }
+  const payload = encodeRecord(key, p.format, p.encoding)
+  let node = found.node
+  node.cells = node.cells.slice(0, found.at).concat([putVarint(payload.length) + spill(p, payload, false)], node.cells.slice(found.at))
+  place(p, found.path, node)
+}
+
+function deleteIndex(mut p: Pager, index: sqlCatalog.Index, key: sqliteFile.Cell[]) uses files fails WriteRefused {
+  const found = seekKey(p, index.root, key, index.collations, index.desc)
+  if (!found.hit) {
+    fail refuse(MALFORMED)
+  }
+  let node = found.node
+  if (node.kind == 10) {
+    if (node.cells.length < 2 && found.path.length > 0) {
+      rebuild(p, index.root, key, index.collations, index.desc)
+      return
+    }
+    freeOverflow(p, node.cells[found.at], 10)
+    node.cells = node.cells.slice(0, found.at).concat(node.cells.slice(found.at + 1))
+    writeNode(p, node)
+    return
+  }
+  let number = sqliteFile.u32(node.cells[found.at], 0)
+  for (let depth = 0; depth <= MAX_DEPTH; depth += 1) {
+    const below = readNode(p, number)
+    if (below.kind == 10) {
+      if (below.cells.length < 2) {
+        rebuild(p, index.root, key, index.collations, index.desc)
+        return
+      }
+      const last = below.cells[below.cells.length - 1]
+      writeNode(p, { ...below, cells: below.cells.slice(0, below.cells.length - 1) })
+      freeOverflow(p, node.cells[found.at], 2)
+      node.cells[found.at] = node.cells[found.at].slice(0, 4) + last
+      place(p, found.path, node)
+      return
+    }
+    number = below.right
+  }
+  fail refuse(MALFORMED)
+}
+
+function lockAt(path: string, at: int, size: int, exclusive: bool): int uses files fails WriteRefused {
+  try {
+    return files.lockRange(path, at, size, exclusive)
+  } catch (e: files.Locked) {
+    fail refuse(LOCKED)
+  } catch (e: files.NotFound | files.Denied) {
+    fail refuse(OPEN_FAILED)
+  }
+}
+
+function unlockAll(mut locks: Locks) uses files {
+  if (locks.shared >= 0) {
+    files.unlockRange(locks.shared)
+    locks.shared = -1
+  }
+  for (const lock of locks.held) {
+    files.unlockRange(lock)
+  }
+  locks.held = []
+}
+
+function shareLock(mut locks: Locks) uses files fails WriteRefused {
+  const pending = lockAt(locks.path, PENDING_BYTE, 1, false)
+  try {
+    locks.shared = lockAt(locks.path, SHARED_FIRST, SHARED_SIZE, false)
+  } finally {
+    files.unlockRange(pending)
+  }
+}
+
+function exclusive(mut locks: Locks) uses files fails WriteRefused {
+  locks.held.push(lockAt(locks.path, PENDING_BYTE, 1, true))
+  if (locks.shared >= 0) {
+    files.unlockRange(locks.shared)
+    locks.shared = -1
+  }
+  locks.held.push(lockAt(locks.path, SHARED_FIRST, SHARED_SIZE, true))
+}
+
+function shmClosed(mut locks: Locks) uses files fails WriteRefused {
+  const shm = `${locks.path}-shm`
+  try {
+    files.stat(shm)
+  } catch (e: files.NotFound) {
+    return
+  }
+  locks.held.push(lockAt(shm, SHM_DMS, 1, true))
+}
+
+function begin(path: string): Session uses files, random fails WriteRefused {
+  let locks: Locks = { path, shared: -1, held: [] }
+  let made = false
+  try {
+    shareLock(locks)
+    const head = files.part(path, 0, 100)
+    if (head.length == 100 && sqliteFile.byte(head, 18) == 2) {
+      exclusive(locks)
+      shmClosed(locks)
+    }
+    const s = opened(locks)
+    made = true
+    return s
+  } finally {
+    if (!made) {
+      unlockAll(locks)
+    }
+  }
+}
+
+function opened(locks: Locks): Session uses files, random fails WriteRefused {
+  const path = locks.path
+  const cat = sqlCatalog.open(path) catch (e: sqlLex.SqlError) {
+    fail refuse(e.message)
+  }
+  const db = cat.db
+  const head = sqliteFile.page(db, 1) catch (e: sqliteFile.Malformed) {
+    fail refuse(e.message)
+  }
+  if (sqliteFile.byte(head, 18) > 2) {
+    fail refuse("attempt to write a readonly database")
+  }
+  if (sqliteFile.u32(head, 52) != 0) {
+    fail refuse(prompts.notBuiltYet("writing a row into an auto-vacuum database (its pointer map)"))
+  }
+  let pages = files.stat(path).size / db.pageSize
+  if (sqliteFile.u32(head, 92) == sqliteFile.u32(head, 24) && sqliteFile.u32(head, 28) > 0) {
+    pages = sqliteFile.u32(head, 28)
+  }
+  let wal: Wal | null = null
+  if (sqliteFile.byte(head, 18) == 2) {
+    const tail = walTail(db.walPath, db.pageSize)
+    if (tail.pages > 0) {
+      pages = tail.pages
+    }
+    wal = tail.wal
+  } else {
+    hotJournal(path)
+  }
+  const pager: Pager = { db, path, pageSize: db.pageSize, usable: db.usable, pages, original: pages, dirty: new Map(), saved: new Map(), format: max(1, sqliteFile.byte(head, 44)), encoding: db.encoding }
+  return { locks, cat, pager, wal }
+}
+
+function hotJournal(path: string) uses files fails WriteRefused {
+  const journal = `${path}-journal`
+  try {
+    if (files.stat(journal).size == 0) {
+      return
+    }
+  } catch (e: files.NotFound) {
+    return
+  }
+  if (files.part(journal, 0, 8) != journalMagic()) {
+    return
+  }
+  const reserved = lockAt(path, RESERVED_BYTE, 1, true)
+  files.unlockRange(reserved)
+  fail refuse(prompts.notBuiltYet(`rolling back the hot journal ${journal} a crashed writer left (SQLite does it on its next open)`))
+}
+
+function walTail(walPath: string, pageSize: int): Tail uses files, random {
+  const fresh: Tail = { wal: { path: walPath, fresh: true, magic: 0x377f0682, salt1: randomU32(), salt2: randomU32(), sums: [0, 0], end: WAL_HEADER, checkpoint: 0 }, pages: 0 }
+  let head = ""
+  try {
+    head = files.part(walPath, 0, WAL_HEADER)
+  } catch (e: files.NotFound | files.Denied) {
+    return fresh
+  }
+  if (head.length < WAL_HEADER) {
+    return fresh
+  }
+  const magic = sqliteFile.u32(head, 0)
+  if ((magic != 0x377f0682 && magic != 0x377f0683) || sqliteFile.u32(head, 8) != pageSize) {
+    return fresh
+  }
+  const big = (magic & 1) == 1
+  let sums = sqliteFile.checksum(head, 0, 24, big, [0, 0])
+  if (sums[0] != sqliteFile.u32(head, 24) || sums[1] != sqliteFile.u32(head, 28)) {
+    return fresh
+  }
+  const salt1 = sqliteFile.u32(head, 16)
+  const salt2 = sqliteFile.u32(head, 20)
+  let committed = sums
+  let end = WAL_HEADER
+  let pages = 0
+  let at = WAL_HEADER
+  while (true) {
+    let frame = ""
+    try {
+      frame = files.part(walPath, at, FRAME_HEADER + pageSize)
+    } catch (e: files.NotFound | files.Denied) {
+      break
+    }
+    if (frame.length < FRAME_HEADER + pageSize || sqliteFile.u32(frame, 8) != salt1 || sqliteFile.u32(frame, 12) != salt2) {
+      break
+    }
+    sums = sqliteFile.checksum(frame, 0, 8, big, sums)
+    sums = sqliteFile.checksum(frame, FRAME_HEADER, pageSize, big, sums)
+    if (sums[0] != sqliteFile.u32(frame, 16) || sums[1] != sqliteFile.u32(frame, 20)) {
+      break
+    }
+    at += FRAME_HEADER + pageSize
+    if (sqliteFile.u32(frame, 4) != 0) {
+      end = at
+      committed = sums
+      pages = sqliteFile.u32(frame, 4)
+    }
+  }
+  return { wal: { path: walPath, fresh: false, magic, salt1, salt2, sums: committed, end, checkpoint: sqliteFile.u32(head, 12) }, pages }
+}
+
+function journalSum(nonce: int, page: string, pageSize: int): int {
+  let sum = nonce
+  let i = pageSize - 200
+  while (i > 0) {
+    sum = (sum + sqliteFile.byte(page, i)) & 0xffffffff
+    i -= 200
+  }
+  return sum
+}
+
+function dirtyPages(p: Pager): int[] {
+  let numbers: int[] = []
+  for (const number of p.dirty.keys()) {
+    numbers.push(number)
+  }
+  return numbers.sorted((a, b) => a - b)
+}
+
+function commit(mut s: Session) uses files, random fails WriteRefused {
+  if (s.pager.dirty.size == 0) {
+    return
+  }
+  const wal = s.wal
+  if (wal != null) {
+    commitWal(s, wal)
+    return
+  }
+  commitJournal(s)
+}
+
+function commitJournal(mut s: Session) uses files, random fails WriteRefused {
+  const path = s.locks.path
+  s.locks.held.push(lockAt(path, RESERVED_BYTE, 1, true))
+  const counter = (headerField(s.pager, 24) + 1) & 0xffffffff
+  setHeaderField(s.pager, 24, counter)
+  setHeaderField(s.pager, 92, counter)
+  setHeaderField(s.pager, 28, s.pager.pages)
+  const nonce = randomU32()
+  let saved: int[] = []
+  for (const number of s.pager.saved.keys()) {
+    saved.push(number)
+  }
+  let journal = journalMagic() + be32(saved.length) + be32(nonce) + be32(s.pager.original) + be32(SECTOR) + be32(s.pager.pageSize)
+  journal += zeros(SECTOR - journal.length)
+  for (const number of saved.sorted((a, b) => a - b)) {
+    const page = s.pager.saved.get(number) ?? ""
+    journal += be32(number) + page + be32(journalSum(nonce, page, s.pager.pageSize))
+  }
+  const journalPath = `${path}-journal`
+  files.write(journalPath, journal)
+  files.sync(journalPath)
+  files.sync(paths.dirname(filesPath.style(), path))
+  exclusive(s.locks)
+  for (const number of dirtyPages(s.pager)) {
+    files.writeAt(path, (number - 1) * s.pager.pageSize, s.pager.dirty.get(number) ?? "")
+  }
+  files.sync(path)
+  files.remove(journalPath)
+}
+
+function commitWal(mut s: Session, wal: Wal) uses files, random fails WriteRefused {
+  if (s.pager.dirty.has(1) || headerField(s.pager, 28) != s.pager.pages) {
+    const counter = (headerField(s.pager, 24) + 1) & 0xffffffff
+    setHeaderField(s.pager, 24, counter)
+    setHeaderField(s.pager, 92, counter)
+    setHeaderField(s.pager, 28, s.pager.pages)
+  }
+  const big = (wal.magic & 1) == 1
+  let out = ""
+  let sums = wal.sums
+  if (wal.fresh) {
+    const header = be32(wal.magic) + be32(WAL_VERSION) + be32(s.pager.pageSize) + be32(wal.checkpoint) + be32(wal.salt1) + be32(wal.salt2)
+    sums = sqliteFile.checksum(header, 0, 24, big, [0, 0])
+    out = header + be32(sums[0]) + be32(sums[1])
+  }
+  const numbers = dirtyPages(s.pager)
+  for (let i = 0; i < numbers.length; i += 1) {
+    const page = s.pager.dirty.get(numbers[i]) ?? ""
+    const head = be32(numbers[i]) + be32(i + 1 == numbers.length ? s.pager.pages : 0)
+    sums = sqliteFile.checksum(head, 0, 8, big, sums)
+    sums = sqliteFile.checksum(page, 0, s.pager.pageSize, big, sums)
+    out += head + be32(wal.salt1) + be32(wal.salt2) + be32(sums[0]) + be32(sums[1]) + page
+  }
+  if (wal.fresh) {
+    files.write(wal.path, out)
+  } else {
+    files.writeAt(wal.path, wal.end, out)
+  }
+  files.sync(wal.path)
+}
+
+function end(mut s: Session) uses files {
+  unlockAll(s.locks)
+}
+
+function knownCollation(name: string): bool {
+  return name == "binary" || name == "nocase" || name == "rtrim"
+}
+
+function checksOf(sql: string): Check[] {
+  let found: Check[] = []
+  const toks = sqlLex.tokens(sql) catch {
+    return found
+  }
+  for (let i = 0; i + 1 < toks.length; i += 1) {
+    if (toks[i].kind == "id" && toks[i].text.toUpperCase() == "CHECK" && toks[i + 1].kind == "op" && toks[i + 1].text == "(") {
+      const close = sqlCatalog.closing(toks, i + 1)
+      const named = i >= 2 && toks[i - 2].kind == "id" && toks[i - 2].text.toUpperCase() == "CONSTRAINT"
+      found.push({ name: named ? toks[i - 1].text : "", expr: sql.slice(toks[i + 1].end, toks[close].at).trim() })
+    }
+  }
+  return found
+}
+
+function hasWord(sql: string, word: string): bool {
+  const toks = sqlLex.tokens(sql) catch {
+    return false
+  }
+  return toks.some(t => t.kind == "id" && t.text.toUpperCase() == word)
+}
+
+function target(s: Session, name: string): Target uses files fails WriteRefused {
+  const t = sqlCatalog.table(s.cat, name)
+  if (t == null || t.kind != "table") {
+    fail refuse(`no such table: ${name}`)
+  }
+  if (t.withoutRowid) {
+    fail refuse(prompts.notBuiltYet(`writing a row of ${t.name}, a WITHOUT ROWID table`))
+  }
+  for (const c of t.columns) {
+    if (c.hidden != 0) {
+      fail refuse(prompts.notBuiltYet(`writing a row of ${t.name}, whose column ${c.name} is generated`))
+    }
+    if (!knownCollation(c.collation)) {
+      fail refuse(`no such collation sequence: ${c.collation}`)
+    }
+  }
+  const indexes = sqlCatalog.indexesOf(s.cat, t.name)
+  for (const index of indexes) {
+    if (index.partial) {
+      fail refuse(prompts.notBuiltYet(`writing a row of ${t.name}, which the partial index ${index.name} covers`))
+    }
+    if (index.cids.includes(-2)) {
+      fail refuse(prompts.notBuiltYet(`writing a row of ${t.name}, which the index on an expression ${index.name} covers`))
+    }
+    for (const c of index.collations) {
+      if (!knownCollation(c)) {
+        fail refuse(`no such collation sequence: ${c}`)
+      }
+    }
+  }
+  return { table: t, indexes, strict: sqlPragma.strict(t), checks: checksOf(t.sql), autoincrement: hasWord(t.sql, "AUTOINCREMENT") }
+}
+
+function affinityOf(t: Target, i: int): string {
+  if (!t.strict) {
+    return t.table.columns[i].affinity
+  }
+  const declared = t.table.columns[i].declared.toUpperCase()
+  if (declared == "INT" || declared == "INTEGER") {
+    return "INTEGER"
+  }
+  return declared == "REAL" || declared == "TEXT" ? declared : "BLOB"
+}
+
+function realText(r: float): string {
+  if (r != r) {
+    return "NaN"
+  }
+  const shown = json.stringify(r)
+  if (shown == "null") {
+    return r > 0.0 ? "Inf" : "-Inf"
+  }
+  const e = shown.indexOf("e")
+  if (e >= 0) {
+    const head = shown.slice(0, e)
+    return `${head.includes(".") ? head : `${head}.0`}${shown.slice(e)}`
+  }
+  return shown.includes(".") ? shown : `${shown}.0`
+}
+
+function affined(c: sqliteFile.Cell, affinity: string): sqliteFile.Cell {
+  if (affinity == "TEXT") {
+    if (c.kind == "int") {
+      return sqliteFile.text(`${c.int}`)
+    }
+    return c.kind == "real" ? sqliteFile.text(realText(c.real)) : c
+  }
+  if (affinity == "BLOB") {
+    return c
+  }
+  let v = c
+  if (v.kind == "text") {
+    const n = sqliteSchema.number(v.text)
+    if (n == null) {
+      return c
+    }
+    v = n
+  }
+  if (affinity == "REAL" || v.kind != "real") {
+    return v
+  }
+  const r = v.real
+  if (r >= -9223372036854775808.0 && r < 9223372036854775808.0) {
+    const whole: int = Math.trunc(r)
+    const back: float = whole
+    if (back == r) {
+      return sqliteFile.whole(whole)
+    }
+  }
+  return v
+}
+
+function literal(c: sqliteFile.Cell): string {
+  if (c.kind == "int") {
+    return c.int == -9223372036854775807 - 1 ? "(-9223372036854775807 - 1)" : `${c.int}`
+  }
+  if (c.kind == "real") {
+    if (c.real != c.real) {
+      return "NULL"
+    }
+    const shown = realText(c.real)
+    return shown == "Inf" ? "9e999" : shown == "-Inf" ? "-9e999" : shown
+  }
+  if (c.kind == "text") {
+    return `'${c.text.split("'").join("''")}'`
+  }
+  if (c.kind == "blob") {
+    let hex = ""
+    for (let i = 0; i < c.text.length; i += 1) {
+      const b = c.text.charCodeAt(i)
+      hex += "0123456789ABCDEF"[b >> 4] + "0123456789ABCDEF"[b & 15]
+    }
+    return `X'${hex}'`
+  }
+  return "NULL"
+}
+
+function quoted(name: string): string {
+  return `"${name.split("\"").join("\"\"")}"`
+}
+
+function evaluate(s: Session, sql: string): sqliteFile.Cell[] uses files, shell, clock, random fails WriteRefused {
+  try {
+    const statement = sqlParse.parse(sql)
+    let ctx = sqlRun.context(s.cat, clock.now())
+    const result = sqlRun.runSelect(statement.select[0], ctx, false, 1)
+    return result.rows.length > 0 ? result.rows[0] : []
+  } catch (e: sqlLex.SqlError) {
+    fail refuse(e.message)
+  }
+}
+
+function falsy(c: sqliteFile.Cell): bool {
+  if (c.kind == "null") {
+    return false
+  }
+  if (c.kind == "int") {
+    return c.int == 0
+  }
+  if (c.kind == "real") {
+    return c.real == 0.0
+  }
+  const n = parseFloat(c.text)
+  return n != n || n == 0.0
+}
+
+function defaults(s: Session, t: Target, mut values: sqliteFile.Cell[], set: bool[]) uses files, shell, clock, random fails WriteRefused {
+  let wanted: int[] = []
+  for (let i = 0; i < t.table.columns.length; i += 1) {
+    if (!set[i] && t.table.columns[i].hasDflt && i != t.table.alias) {
+      wanted.push(i)
+    }
+  }
+  if (wanted.length == 0) {
+    return
+  }
+  const row = evaluate(s, `SELECT ${wanted.map(i => `(${t.table.columns[i].dflt})`).join(", ")}`)
+  for (let k = 0; k < wanted.length && k < row.length; k += 1) {
+    values[wanted[k]] = row[k]
+  }
+}
+
+function checked(s: Session, t: Target, values: sqliteFile.Cell[]) uses files, shell, clock, random fails WriteRefused {
+  for (let i = 0; i < t.table.columns.length; i += 1) {
+    if (t.table.columns[i].notnull && values[i].kind == "null") {
+      fail refuse(`NOT NULL constraint failed: ${t.table.name}.${t.table.columns[i].name}`)
+    }
+  }
+  if (t.strict) {
+    for (let i = 0; i < t.table.columns.length; i += 1) {
+      const v = values[i]
+      const declared = t.table.columns[i].declared.toUpperCase()
+      const kind = v.kind == "int" ? "INT" : v.kind.toUpperCase()
+      const fits = v.kind == "null" || i == t.table.alias || declared == "ANY" || ((declared == "INT" || declared == "INTEGER") && v.kind == "int") || (declared == "REAL" && (v.kind == "real" || v.kind == "int")) || (declared == "TEXT" && v.kind == "text") || (declared == "BLOB" && v.kind == "blob")
+      if (!fits) {
+        fail refuse(`cannot store ${kind} value in ${declared} column ${t.table.name}.${t.table.columns[i].name}`)
+      }
+    }
+  }
+  if (t.checks.length == 0) {
+    return
+  }
+  let columns: string[] = []
+  for (let i = 0; i < t.table.columns.length; i += 1) {
+    columns.push(`${literal(values[i])} AS ${quoted(t.table.columns[i].name)}`)
+  }
+  const row = evaluate(s, `SELECT ${t.checks.map(c => `(${c.expr})`).join(", ")} FROM (SELECT ${columns.join(", ")}) AS ${quoted(t.table.name)}`)
+  for (let k = 0; k < t.checks.length && k < row.length; k += 1) {
+    if (falsy(row[k])) {
+      fail refuse(`CHECK constraint failed: ${t.checks[k].name != "" ? t.checks[k].name : t.checks[k].expr}`)
+    }
+  }
+}
+
+function triggers(s: Session, t: Target, event: string, changed: string[]) uses files fails WriteRefused {
+  for (const row of s.cat.schema) {
+    if (row[0].text != "trigger" || row[2].text.toLowerCase() != t.table.name.toLowerCase()) {
+      continue
+    }
+    const toks = sqlLex.tokens(row[4].kind == "text" ? row[4].text : "") catch {
+      continue
+    }
+    let fires = false
+    for (let i = 0; i < toks.length; i += 1) {
+      const w = toks[i].kind == "id" ? toks[i].text.toUpperCase() : ""
+      if (w == "ON") {
+        break
+      }
+      if (w == event) {
+        fires = true
+        if (event == "UPDATE" && i + 1 < toks.length && toks[i + 1].text.toUpperCase() == "OF") {
+          fires = false
+          for (let j = i + 2; j < toks.length && toks[j].text.toUpperCase() != "ON"; j += 1) {
+            if (changed.some(c => c.toLowerCase() == toks[j].text.toLowerCase())) {
+              fires = true
+            }
+          }
+        }
+        break
+      }
+    }
+    if (fires) {
+      fail refuse(prompts.notBuiltYet(`running ${row[1].text}, the ${event} trigger of ${t.table.name}`))
+    }
+  }
+}
+
+function storedCells(t: Target, values: sqliteFile.Cell[]): sqliteFile.Cell[] {
+  let out: sqliteFile.Cell[] = []
+  for (const i of sqliteSchema.stored(t.table.shape)) {
+    out.push(i == t.table.alias ? sqliteFile.NULL : values[i])
+  }
+  return out
+}
+
+function keyOf(index: sqlCatalog.Index, values: sqliteFile.Cell[], rowid: int): sqliteFile.Cell[] {
+  let key: sqliteFile.Cell[] = []
+  for (const cid of index.cids) {
+    key.push(values[cid])
+  }
+  key.push(sqliteFile.whole(rowid))
+  return key
+}
+
+function sameCell(a: sqliteFile.Cell, b: sqliteFile.Cell): bool {
+  return a.kind == b.kind && a.int == b.int && a.text == b.text && (a.kind != "real" || float.bits(a.real) == float.bits(b.real))
+}
+
+function sameKey(a: sqliteFile.Cell[], b: sqliteFile.Cell[]): bool {
+  if (a.length != b.length) {
+    return false
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (!sameCell(a[i], b[i])) {
+      return false
+    }
+  }
+  return true
+}
+
+function clash(p: Pager, index: sqlCatalog.Index, key: sqliteFile.Cell[], rowid: int): bool uses files fails WriteRefused {
+  const n = key.length - 1
+  const prefix = key.slice(0, n)
+  if (prefix.some(c => c.kind == "null")) {
+    return false
+  }
+  let probe = prefix
+  for (let round = 0; round < 2; round += 1) {
+    const found = firstAtLeast(p, index.root, probe, index.collations, index.desc)
+    if (found == null || found.length <= n || compareKeys(found.slice(0, n), prefix, index.collations, index.desc) != 0) {
+      return false
+    }
+    const other = found[n]
+    if (other.kind != "int" || other.int != rowid) {
+      return true
+    }
+    if (rowid == LARGEST) {
+      return false
+    }
+    probe = prefix.concat([sqliteFile.whole(rowid + 1)])
+  }
+  return false
+}
+
+function uniqueFailed(t: Target, index: sqlCatalog.Index): WriteRefused {
+  return refuse(`UNIQUE constraint failed: ${index.columns.map(c => `${t.table.name}.${c}`).join(", ")}`)
+}
+
+function rowidFailed(t: Target): WriteRefused {
+  return refuse(`UNIQUE constraint failed: ${t.table.name}.${t.table.alias >= 0 ? t.table.columns[t.table.alias].name : "rowid"}`)
+}
+
+function rowAt(p: Pager, t: Target, rowid: int): sqliteFile.Cell[] | null uses files fails WriteRefused {
+  const found = seekRowid(p, t.table.root, rowid)
+  if (!found.hit) {
+    return null
+  }
+  return sqliteSchema.values(t.table.shape, { rowid, cells: entryOf(p, found.node.cells[found.at], 13) })
+}
+
+function scanRows(p: Pager, number: int, mut out: sqliteFile.Row[], depth: int) uses files fails WriteRefused {
+  if (depth > MAX_DEPTH) {
+    fail refuse(MALFORMED)
+  }
+  const node = readNode(p, number)
+  if (node.kind == 13) {
+    for (const c of node.cells) {
+      out.push({ rowid: cellRowid(c, 13), cells: entryOf(p, c, 13) })
+    }
+    return
+  }
+  for (const c of node.cells) {
+    scanRows(p, sqliteFile.u32(c, 0), out, depth + 1)
+  }
+  scanRows(p, node.right, out, depth + 1)
+}
+
+function parentColumns(parent: sqlCatalog.Table, to: string[]): int[] {
+  let cols: int[] = []
+  if (to.length == 0) {
+    for (let k = 1; k <= parent.columns.length; k += 1) {
+      for (let i = 0; i < parent.columns.length; i += 1) {
+        if (parent.columns[i].pk == k) {
+          cols.push(i)
+        }
+      }
+    }
+    return cols
+  }
+  for (const name of to) {
+    const i = sqlPragma.columnIndex(parent, name)
+    if (i < 0) {
+      return []
+    }
+    cols.push(i)
+  }
+  return cols
+}
+
+function mismatch(child: string, parent: string): WriteRefused {
+  return refuse(`foreign key mismatch - "${child}" referencing "${parent}"`)
+}
+
+function hasParent(s: Session, child: string, parent: sqlCatalog.Table, cols: int[], key: sqliteFile.Cell[]): bool uses files fails WriteRefused {
+  if (cols.length == 1 && cols[0] == parent.alias) {
+    const v = affined(key[0], "INTEGER")
+    return v.kind == "int" && seekRowid(s.pager, parent.root, v.int).hit
+  }
+  for (const index of sqlCatalog.indexesOf(s.cat, parent.name)) {
+    if (!index.unique || index.partial || index.cids.length != cols.length || !cols.every(c => index.cids.includes(c))) {
+      continue
+    }
+    let prefix: sqliteFile.Cell[] = []
+    for (const cid of index.cids) {
+      prefix.push(affined(key[cols.indexOf(cid)], parent.columns[cid].affinity))
+    }
+    const found = firstAtLeast(s.pager, index.root, prefix, index.collations, index.desc)
+    return found != null && found.length > prefix.length && compareKeys(found.slice(0, prefix.length), prefix, index.collations, index.desc) == 0
+  }
+  fail mismatch(child, parent.name)
+}
+
+function childKeys(s: Session, t: Target, values: sqliteFile.Cell[], changed: int[] | null) uses files fails WriteRefused {
+  for (const fk of sqlPragma.foreignKeys(t.table)) {
+    const from = fk.from.map(name => sqlPragma.columnIndex(t.table, name))
+    if (changed != null && !from.some(i => changed.includes(i))) {
+      continue
+    }
+    let key: sqliteFile.Cell[] = []
+    for (const i of from) {
+      if (i < 0) {
+        fail mismatch(t.table.name, fk.table)
+      }
+      key.push(values[i])
+    }
+    if (key.some(c => c.kind == "null")) {
+      continue
+    }
+    const parent = sqlCatalog.table(s.cat, fk.table)
+    if (parent == null || parent.kind != "table") {
+      fail refuse(`no such table: main.${fk.table}`)
+    }
+    const cols = parentColumns(parent, fk.to)
+    if (cols.length != from.length) {
+      fail mismatch(t.table.name, parent.name)
+    }
+    if (!hasParent(s, t.table.name, parent, cols, key)) {
+      fail refuse(FOREIGN_KEY)
+    }
+  }
+}
+
+function referenced(s: Session, child: sqlCatalog.Table, from: int[], key: sqliteFile.Cell[], self: int): bool uses files fails WriteRefused {
+  let rows: sqliteFile.Row[] = []
+  scanRows(s.pager, child.root, rows, 0)
+  for (const row of rows) {
+    if (row.rowid == self) {
+      continue
+    }
+    const values = sqliteSchema.values(child.shape, row)
+    let all = true
+    for (let k = 0; k < from.length; k += 1) {
+      if (compareCell(values[from[k]], key[k], child.columns[from[k]].collation) != 0) {
+        all = false
+      }
+    }
+    if (all) {
+      return true
+    }
+  }
+  return false
+}
+
+function parentKeys(s: Session, t: Target, old: sqliteFile.Cell[], values: sqliteFile.Cell[] | null, rowid: int) uses files fails WriteRefused {
+  for (const child of s.cat.tables) {
+    if (child.kind != "table") {
+      continue
+    }
+    for (const fk of sqlPragma.foreignKeys(child)) {
+      if (fk.table.toLowerCase() != t.table.name.toLowerCase()) {
+        continue
+      }
+      const cols = parentColumns(t.table, fk.to)
+      const from = fk.from.map(name => sqlPragma.columnIndex(child, name))
+      if (cols.length == 0 || cols.length != from.length || from.includes(-1)) {
+        fail mismatch(child.name, t.table.name)
+      }
+      if (values != null && cols.every(i => sameCell(old[i], values[i]))) {
+        continue
+      }
+      const key = cols.map(i => old[i])
+      if (key.some(c => c.kind == "null")) {
+        continue
+      }
+      if (!referenced(s, child, from, key, child.name.toLowerCase() == t.table.name.toLowerCase() ? rowid : LARGEST)) {
+        continue
+      }
+      const action = values == null ? fk.onDelete : fk.onUpdate
+      if (action == "NO ACTION" || action == "RESTRICT" || action == "") {
+        fail refuse(FOREIGN_KEY)
+      }
+      fail refuse(prompts.notBuiltYet(`ON ${values == null ? "DELETE" : "UPDATE"} ${action} on the rows of ${child.name} that point at this row`))
+    }
+  }
+}
+
+function sequenced(mut s: Session, name: string, rowid: int) uses files fails WriteRefused {
+  const sequence = sqlCatalog.table(s.cat, "sqlite_sequence")
+  if (sequence == null || sequence.kind != "table") {
+    return
+  }
+  let rows: sqliteFile.Row[] = []
+  scanRows(s.pager, sequence.root, rows, 0)
+  for (const row of rows) {
+    if (row.cells.length > 1 && row.cells[0].kind == "text" && row.cells[0].text == name) {
+      if (row.cells[1].kind != "int" || row.cells[1].int < rowid) {
+        replaceTable(s.pager, sequence.root, row.rowid, encodeRecord([sqliteFile.text(name), sqliteFile.whole(rowid)], s.pager.format, s.pager.encoding))
+      }
+      return
+    }
+  }
+  insertTable(s.pager, sequence.root, lastRowid(s.pager, sequence.root) + 1, encodeRecord([sqliteFile.text(name), sqliteFile.whole(rowid)], s.pager.format, s.pager.encoding))
+}
+
+function sequenceOf(s: Session, name: string): int uses files fails WriteRefused {
+  const sequence = sqlCatalog.table(s.cat, "sqlite_sequence")
+  if (sequence == null || sequence.kind != "table") {
+    return 0
+  }
+  let rows: sqliteFile.Row[] = []
+  scanRows(s.pager, sequence.root, rows, 0)
+  for (const row of rows) {
+    if (row.cells.length > 1 && row.cells[0].kind == "text" && row.cells[0].text == name && row.cells[1].kind == "int") {
+      return row.cells[1].int
+    }
+  }
+  return 0
+}
+
+function rowidOf(c: sqliteFile.Cell): int fails WriteRefused {
+  const v = affined(c, "INTEGER")
+  if (v.kind != "int") {
+    fail refuse("datatype mismatch")
+  }
+  return v.int
+}
+
+function insertRow(mut s: Session, t: Target, given: Change[]): int uses files, shell, clock, random fails WriteRefused {
+  const table = t.table
+  triggers(s, t, "INSERT", [])
+  let values: sqliteFile.Cell[] = []
+  let set: bool[] = []
+  for (let i = 0; i < table.columns.length; i += 1) {
+    values.push(sqliteFile.NULL)
+    set.push(false)
+  }
+  let rowid = 0
+  let chosen = false
+  for (const change of given) {
+    if (change.column < 0) {
+      rowid = rowidOf(change.value)
+      chosen = true
+    } else {
+      values[change.column] = change.value
+      set[change.column] = true
+    }
+  }
+  defaults(s, t, values, set)
+  for (let i = 0; i < values.length; i += 1) {
+    values[i] = affined(values[i], affinityOf(t, i))
+  }
+  if (table.alias >= 0 && values[table.alias].kind != "null") {
+    rowid = rowidOf(values[table.alias])
+    chosen = true
+  }
+  if (!chosen) {
+    let last = lastRowid(s.pager, table.root)
+    if (t.autoincrement) {
+      last = max(last, sequenceOf(s, table.name))
+    }
+    if (last == LARGEST) {
+      fail refuse(prompts.notBuiltYet(`a free rowid in ${table.name} past the largest one (SQLite tries random ones)`))
+    }
+    rowid = last + 1
+  }
+  if (table.alias >= 0) {
+    values[table.alias] = sqliteFile.whole(rowid)
+  }
+  checked(s, t, values)
+  if (seekRowid(s.pager, table.root, rowid).hit) {
+    fail rowidFailed(t)
+  }
+  for (const index of t.indexes) {
+    if (index.unique && clash(s.pager, index, keyOf(index, values, rowid), rowid)) {
+      fail uniqueFailed(t, index)
+    }
+  }
+  insertTable(s.pager, table.root, rowid, encodeRecord(storedCells(t, values), s.pager.format, s.pager.encoding))
+  for (const index of t.indexes) {
+    insertIndex(s.pager, index, keyOf(index, values, rowid))
+  }
+  if (t.autoincrement) {
+    sequenced(s, table.name, rowid)
+  }
+  childKeys(s, t, values, null)
+  return rowid
+}
+
+function updateRow(mut s: Session, t: Target, rowid: int, changes: Change[]): int uses files, shell, clock, random fails WriteRefused {
+  const table = t.table
+  const old = rowAt(s.pager, t, rowid)
+  if (old == null) {
+    fail refuse(MALFORMED)
+  }
+  let values = old.slice(0, old.length)
+  let newRowid = rowid
+  let changed: int[] = []
+  let names: string[] = []
+  for (const change of changes) {
+    if (change.column < 0) {
+      newRowid = rowidOf(change.value)
+      names.push("rowid")
+    } else {
+      values[change.column] = affined(change.value, affinityOf(t, change.column))
+      changed.push(change.column)
+      names.push(table.columns[change.column].name)
+    }
+  }
+  if (table.alias >= 0 && changed.includes(table.alias)) {
+    newRowid = rowidOf(values[table.alias])
+  }
+  if (table.alias >= 0) {
+    values[table.alias] = sqliteFile.whole(newRowid)
+  }
+  triggers(s, t, "UPDATE", names)
+  checked(s, t, values)
+  if (newRowid != rowid && seekRowid(s.pager, table.root, newRowid).hit) {
+    fail rowidFailed(t)
+  }
+  for (const index of t.indexes) {
+    const key = keyOf(index, values, newRowid)
+    if (index.unique && !sameKey(keyOf(index, old, rowid), key) && clash(s.pager, index, key, rowid)) {
+      fail uniqueFailed(t, index)
+    }
+  }
+  parentKeys(s, t, old, values, rowid)
+  for (const index of t.indexes) {
+    const before = keyOf(index, old, rowid)
+    const after = keyOf(index, values, newRowid)
+    if (!sameKey(before, after)) {
+      deleteIndex(s.pager, index, before)
+      insertIndex(s.pager, index, after)
+    }
+  }
+  const record = encodeRecord(storedCells(t, values), s.pager.format, s.pager.encoding)
+  if (newRowid == rowid) {
+    replaceTable(s.pager, table.root, rowid, record)
+  } else {
+    deleteTable(s.pager, table.root, rowid)
+    insertTable(s.pager, table.root, newRowid, record)
+  }
+  if (newRowid != rowid) {
+    changed.push(-1)
+  }
+  childKeys(s, t, values, changed)
+  return newRowid
+}
+
+function deleteRow(mut s: Session, t: Target, rowid: int) uses files fails WriteRefused {
+  const table = t.table
+  triggers(s, t, "DELETE", [])
+  const old = rowAt(s.pager, t, rowid)
+  if (old == null) {
+    fail refuse(MALFORMED)
+  }
+  parentKeys(s, t, old, null, rowid)
+  for (const index of t.indexes) {
+    deleteIndex(s.pager, index, keyOf(index, old, rowid))
+  }
+  deleteTable(s.pager, table.root, rowid)
+}
