@@ -2094,8 +2094,23 @@ function signal(h: int, pid: int, number: int): int {
   return ended == 0 ? 0 : 1
 }
 
+const SET_CONSOLE_CTRL_HANDLER = 163
+
 function signalled(h: int): int {
-  return 0
+  const event = rt_epoch.console(h)
+  const seen = load(h + layout.ASKED)
+  const count = load(event.counter)
+  if (seen == 0) {
+    if ((syscall(SET_CONSOLE_CTRL_HANDLER, event.callback, 1, 0, 0, 0, 0) & 0xffffffff) != 0) {
+      store(h + layout.ASKED, count + 1)
+    }
+    return 0
+  }
+  if (seen == count + 1) {
+    return 0
+  }
+  store(h + layout.ASKED, count + 1)
+  return load(event.argument) == 1 ? 21 : 2
 }
 
 function detach(h: int, command: int, env: int, parts: int, folder: int): int {
@@ -2214,6 +2229,12 @@ function sync(h: int, path: int): int {
 }
 
 function unwatch(h: int) {
+  if (load(h + layout.ASKED) != 0) {
+    const event = rt_epoch.console(h)
+    if ((syscall(SET_CONSOLE_CTRL_HANDLER, event.callback, 0, 0, 0, 0, 0) & 0xffffffff) != 0) {
+      store(h + layout.ASKED, 0)
+    }
+  }
 }
 
 function adopt(h: int): int {

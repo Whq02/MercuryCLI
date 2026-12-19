@@ -16,6 +16,9 @@ function codeOf(signal: string): int {
   if (signal == "INT") {
     return 130
   }
+  if (signal == "BREAK") {
+    return 149
+  }
   if (signal == "HUP") {
     return 129
   }

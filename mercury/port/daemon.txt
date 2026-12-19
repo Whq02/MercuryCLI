@@ -242,7 +242,7 @@ src/daemon/runner/boot/refuseBadOptions.ts -> missing: --replay-to and --restore
 src/daemon/runner/boot/restoreFilesAlone.ts -> missing: --restore-files as a standalone run
 src/daemon/runner/boot/refuseClaimlessRowsDoor.ts -> missing: a rows-door run as a session worker with no session named is not refused
 src/daemon/runner/boot/takeSessionWriter.ts -> missing: the runner does not take sessions/transcripts/sessionWriter's writer claim
-src/daemon/runner/boot/ownSignals.ts -> mercury/daemon/runner/boot/ownSignals.qk (TERM, INT and HUP stop the turn in flight and the runner leaves with 143, 130 or 129 once it has settled; missing: the five-second limit on that settle and the session costs saved at exit)
+src/daemon/runner/boot/ownSignals.ts -> mercury/daemon/runner/boot/ownSignals.qk (TERM, INT, HUP and Windows BREAK stop the turn in flight and the runner leaves with 143, 130, 129 or 149 once it has settled; missing: the five-second limit on that settle and the session costs saved at exit)
 src/daemon/runner/hostCut.ts -> mercury/daemon/runner/hostCut.qk
 src/daemon/runner/boot/watchMode.ts -> mercury/daemon/runner/runnerRows.qk (folded: moded, the mode row on a permission-mode change) + mercury/engine/posture/runtimePosture.qk (noteOperatorMode, takeModeNotice)
 src/daemon/runner/boot/watchRateLimits.ts -> missing: the rate-limit row
