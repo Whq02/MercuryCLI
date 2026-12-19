@@ -37,10 +37,10 @@ function busyStalled(s: State, now: int): bool {
 }
 
 function carrierVerdict(mut s: State): Verdict uses files, shell {
-  const state = controlSocket.readDaemonState()
-  if (state == null) {
-    return s.seen ? "gone" : "unknown"
-  }
+  const observation = daemonHome.observeState(daemonHome.daemonDir())
+  if (observation.kind == "refused") return "unknown"
+  if (observation.kind == "absent") return s.seen ? "gone" : "unknown"
+  const state = observation.state
   if (state.state == "stopping" || !ownerWatch.isProcessAlive(state.pid)) {
     return "gone"
   }

@@ -149,14 +149,27 @@ function readDaemonState(): DaemonState | null uses files, shell {
   return readDaemonStateIn(daemonDir())
 }
 
+type StateObservation = { kind: "present", state: DaemonState } | { kind: "absent" } | { kind: "refused" }
+
+function observeState(dir: string): StateObservation uses files {
+  const path = paths.join(filesPath.style(), dir, "daemon.json")
+  try {
+    const text = files.read(path)
+    const state = json.parse<DaemonState>(text) catch {
+      return { kind: "refused" }
+    }
+    return { kind: "present", state }
+  } catch (e: NotFound) {
+    if (confirmMissing(path) == "absent") return { kind: "absent" }
+    return { kind: "refused" }
+  } catch (e: Denied) {
+    return { kind: "refused" }
+  }
+}
+
 function readDaemonStateIn(dir: string): DaemonState | null uses files, shell {
-  const text = files.read(paths.join(filesPath.style(), dir, "daemon.json")) catch {
-    return null
-  }
-  const state = json.parse<DaemonState>(text) catch {
-    return null
-  }
-  return state
+  const observation = observeState(dir)
+  return observation.kind == "present" ? observation.state : null
 }
 
 function removed(path: string) uses files {
