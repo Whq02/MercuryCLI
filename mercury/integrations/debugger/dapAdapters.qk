@@ -321,7 +321,6 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       let a = row(found, [])
       a.rootMarkers = ["Cargo.toml"]
       a.launchDefaults.set("terminal", "console")
-      a.installHint = codelldbInstallHint()
       return a
     }
     case "go": {
@@ -334,7 +333,6 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       a.connect = "tcp"
       a.fileTypes = [".go"]
       a.rootMarkers = ["go.mod"]
-      a.installHint = prompts.DAP_GO_HINT
       return a
     }
     case "js": {
@@ -364,7 +362,6 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       let a = row(command, ["--interpreter=vscode"])
       a.fileTypes = [".cs"]
       a.rootMarkers = ["*.csproj", "*.sln"]
-      a.installHint = netcoredbgInstallHint()
       return a
     }
     case "ruby": {
@@ -626,7 +623,7 @@ function dormantBuiltinAdapterHints(cwd: string): string[] uses files, shell {
     out.push(`php — ${prompts.DAP_PHP_HINT}`)
   }
   if (!keys.includes("codelldb")) {
-    out.push(`codelldb — ${codelldbInstallHint()}`)
+    out.push(`codelldb — ${prompts.DAP_CODELLDB_HINT}`)
   }
   if (!keys.includes("go")) {
     out.push(`go — ${prompts.DAP_GO_HINT}`)
@@ -830,10 +827,6 @@ function adapterSilenceMessage(base: string, adapterKey: string): string uses fi
   return hint == null ? base : `${base} — ${hint}`
 }
 
-function codelldbInstallHint(): string uses files, shell {
-  return `${prompts.DAP_CODELLDB_HINT}${optionalAdapters.optionalAdapterPlan("codelldb") != null ? prompts.DAP_CODELLDB_DOWNLOAD : ""}`
-}
-
 function programStamp(path: string): string uses files {
   const seen = files.stat(path) catch {
     return ""
@@ -891,7 +884,6 @@ function bashDebugSpec(command: string, args: string[], bash: string, bashdb: st
   }
   let a = row(command, args)
   a.fileTypes = [".sh", ".bash"]
-  a.installHint = prompts.DAP_BASH_HINT
   a.preflightError = !bashCompatible(bash) ? prompts.DAP_BASH_TOO_OLD : library == "" ? prompts.DAP_NO_BASHDB_LIBRARY : ""
   const cat = find("cat")
   const mkfifo = find("mkfifo")
