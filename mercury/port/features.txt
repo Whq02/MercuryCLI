@@ -41,10 +41,11 @@ Use the user's own words for the name where there are some. Add a line when a pi
 
 ## Side cards and pop-ups
 
-- the workbench card (the last prompt) · the lanes rail, after a prompt or a command · screen/fullscreen-layout/HelmLanesRail · equal: read from the session's records as today's, so /clear empties it and a command sent to the session shows
+- the workbench card (the last prompt) · the lanes rail, after a prompt or a command · screen/fullscreen-layout/HelmLanesRail · equal: read from the session's records as today's, so /clear empties it and a command sent to the session shows; a long prompt is cut with … at the card's edge, no row wraps (seen hosted)
 - the files card (hover lights it, click opens Mercury · files) · left rail · screen/fullscreen-layout · equal (7e0bbdec)
+- the crew card and the runs card (`⦿ crew 2`, `›` on the lead or the viewed crewmate, `⤳ runs 1` for a background command, never a foreground one) · left rail, background crewmates or a background Bash in a hosted session; tab, ↑ and ↵ view a crewmate · screen/fullscreen-layout/HelmLanesRail, tasks/shell/shellTaskState · equal (7680d56f3, 1490c388e): a long name or command is cut with … at the card's edge, no row wraps
 - the usage card · right rail · screen/cockpit-gauges/helmVitalsModel · differs by design: every bar starts in one column, four cells of the thin line ━ in the gauge's ink then the muted ink, mid-row; the account row is the email alone, cut with … at the card's edge, as today's; seen on a real sign-in at 181x33 and 120x40
-- the model picker · /model · commands/model/picker · equal (lane check)
+- the model picker · /model, ↑↓ pgup/pgdn ←→ ↵ esc · commands/model/picker, screen/local-engine/engineRows · equal (5a477ae00, 1e9d8960b): every group, row and lit row's line paged through; RUN A MODEL's rows open /llmhost on that model; the engine's LOCAL MODELS rows (install llama.cpp, each model's download, window, memory and card), ←→ steps the window, ↵ on install installs and the rows follow; differs: the engine's commands read `quicksilver --local-engine`; not seen: ↵ pull, serve and switch, s stop; a hosted endpoint's retry and remove rows are missing
 - the model picker in a hosted session (Enter switches and closes, the keys come back, the session's model is 'current', ctrl+e sets the session's effort, the '❯ /model …' and '└ Model now: …' rows) · /model in a session the daemon hosts · commands/model/mercuryModel.qk, daemon/runner/runnerModel.qk · equal (c481b847c, 983636064, da7fb0f15, anthropic road beside today's); differs: two seconds after ctrl+e the status row drops '· xhigh' (the runner's facts carry no effort)
 - a pop-up's ways out (Esc closes or clears its search first, a press outside closes it whole, Enter acts and closes, what follows a save) · /model /effort /logins /appearance /config /permissions /mcp /resume /usage /trace /memory /feedback /caching /copyedit /llmhost /cloud /localsetup /imagesetup /agents /exit in a hosted session · screen/chat/ChatKeys, screen/settings · equal (walked beside today's with a real SGR press, 19 dec)
 - /mcp · /mcp · commands/mcp · on main (be5f5349)
@@ -64,7 +65,8 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /help · /help, tab ↑↓ → esc · screen/help, screen/composer/ComposerHelpMenu · equal (d15759b1): strip hint, ctrl+t, ctrl+x s, ctrl+z, deck chips; the commands tab and the slash menu list only the commands enabled here, as today's isEnabled (/samples hidden without MERCURY_SAMPLES)
 - /diff · /diff · commands/diff, screen/diff · equal (d15759b1)
 - /runs · /runs · commands/runs · equal (cbc21932)
-- /memory, /agents, /mcp, /palette, /browse, /sessions, /copy, /title · each typed alone · commands/* · equal (405c0012)
+- /memory, /agents, /mcp, /browse, /sessions, /copy, /title · each typed alone · commands/* · equal (405c0012)
+- /palette · /palette, typing, ↑↓ ↵ esc · commands/palette, screen/widgets/PaletteView, screen/overlays/picker · equal (4f7a03684): the whole roster with skills, today's ranking as you type, the lit row kept while typing; but for skills of apps not in this port
 - /team, /kill, /mouse, /goal · typed with no words · commands/* · equal (405c0012): echo row, the home banner stays, next card shows the command
 - /samples · /samples without MERCURY_SAMPLES · commands/samples · equal (405c0012)
 - the samples list · /samples with MERCURY_SAMPLES=1 · screen/samples · equal with no samples (bbaa17598); not seen with samples in it
@@ -82,8 +84,14 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /clear · /clear after a turn · commands/clear · equal: the transcript and the workbench card empty again, the next request carries only the new prompt; a hosted window's /clear starts a fresh session and /sessions' full history lists the old one as cleared
 - /handoff · /handoff in a chat, before and after a prompt · commands/handoff · equal: the window sends it to the session, which answers in the conversation (nothing asked yet, the note refused or kept), and a kept note starts a fresh session
 - /crewmates · /crewmates in a chat with crewmates, ↑↓ tab esc · screen/widgets/faces/CrewView · equal: the session's crewmates listed by name with model, state, context and tokens, the Board tab ending `project · esc close`; the lanes rail's crew card as today's
-- /keys, /export · /keys, /export · commands/keys, export · equal (4456212d7): the bottom pane under the ▔ line, the cursor in the field
-- /config · /config · screen/settings/Config, settings/config · differs: engine, crewmate, language, crewmate-model, local model window and helper rows equal (572d6619e); the memory rows are held; the local server rows and the media rows missing
+- /keys, /export · /keys, /export · commands/keys, export · equal (4456212d7): the bottom pane under the ▔ line, the cursor in the field; /export keeps only what was said under the bare session id and esc steps back to the first choice (446dba806)
+- /permissions · /permissions, tab ↓ ↵, a rule typed, esc ← · permissions/cards/rule-manager/PermissionRuleList · equal (1669e4523): tab from the list lights the tab row, a cancelled add leaves no ✓
+- /context · /context in a chat · commands/context · equal (befa256b1): in a hosted window the plan says `? contentReplacementState absent — no budget transform in this lane` as today's; differs: today's Skills row counts extensions not in this port, and System tools counts the tool set each side sends
+- /effort · /effort, ↑↓ ↵ esc · commands/effort · equal on the Anthropic road: the panel, its rows, ↵ on the current level
+- /keybindings · /keybindings · commands/keybindings · differs by design: no meta+t, and ctrl+x ctrl+s sends now
+- /exit · /exit · commands/exit · equal: leaves the alternate screen and prints `Session saved. Reopen it any time with /sessions.`
+- /rules · /rules · commands/rules · ours only, not in today's
+- /config · /config · screen/settings/Config, settings/config · differs: engine, crewmate, language, crewmate-model, local model window and helper rows equal (572d6619e), the account row's words (e7dc53e7a); the memory rows are held; the local server rows and the media rows missing
 
 ## Sessions, daemon, crew
 - a turn's rows stay on the hosted screen while it runs (thinking, each tool call, the reply, a queued message in its place), through a queued message and a new build at the installed path · `quicksilver`, Enter, a long turn; type while it runs · engine/loop/turn/makeRequest.qk, sessions/transcripts/transcriptsWriter.qk, engine/connector/daemon/daemonTranscript.qk · equal on the last screen beside today's (5e5936ba1, drive f-rows-20: twenty calls, a queued message, two builds; one real haiku turn)
