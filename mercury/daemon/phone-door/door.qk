@@ -29,6 +29,7 @@ let lastHoldsLook = 0
 let serving: Map<int, int> = new Map()
 let finished: int[] = []
 let served = 0
+let checkingVoice = false
 let lost = ""
 
 door function begin(at: string, recordId: string, machineName: string, listening: int, onPort: int, now: int) {
@@ -47,6 +48,7 @@ door function begin(at: string, recordId: string, machineName: string, listening
   lastHoldsLook = now
   serving = new Map()
   finished = []
+  checkingVoice = false
   lost = ""
 }
 
@@ -174,6 +176,25 @@ door function holdsDue(now: int): bool {
 door function spawnConnection(fd: int, doorPort: int) uses files, shell, screen, network, clock, random, secrets {
   served += 1
   serving.set(served, jobs.kept(spawn connection(fd, doorPort, served)))
+}
+
+door function refreshVoice() uses files, shell {
+  if (!isOpen() || checkingVoice) return
+  checkingVoice = true
+  served += 1
+  serving.set(served, jobs.kept(spawn checkVoice(served)))
+}
+
+function checkVoice(serial: int): int uses files, shell {
+  const available = phoneVoice.offer()
+  voiceChecked(serial)
+  if (isOpen()) machine.offerChanged(available)
+  return serial
+}
+
+door function voiceChecked(serial: int) {
+  checkingVoice = false
+  settle(serial)
 }
 
 door function spawnBeat() uses files, shell, screen, network, clock, random, secrets {
@@ -388,6 +409,7 @@ function opened(held: record.HeldDoorLock, recordId: string, doorPort: int, app:
   reach.startReach(at, originOf(), 443)
   spawnAccept(listening)
   spawnBeat()
+  refreshVoice()
   return { kind: "opened", port: doorPort }
 }
 
