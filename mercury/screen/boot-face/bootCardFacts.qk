@@ -5,6 +5,7 @@ const PARKED_CAP = 10
 const PARKED_WEEK_MS = 604800000
 const BOOT_SCAN_DIR_CAP = 128
 const CURRENT_PROJECT_TTL_MS = 2000
+const CATALOGED_GROUND_TTL_MS = 2000
 
 type BootProjectFact = {
   dir: string,
@@ -19,6 +20,8 @@ type BootProjectFact = {
 type BootCardFacts = { cwdProject: BootProjectFact | null, recentLast: BootProjectFact | null, pickerProjects: BootProjectFact[] }
 
 type NewestChat = { sessionId: string, transcriptPath: string, ageMs: int }
+
+type GroundAnswer = { at: int, answer: bool }
 
 type ProjectIdentity = { dir: string, name: string, key: string, catalogued: bool, firstChatAt: int | null, newestChat: NewestChat | null }
 
@@ -39,6 +42,7 @@ type Ranked = { file: string, mtime: int, lastUsedMs: int | null, sessionId: str
 type Current = { cwd: string, at: int, identity: ProjectIdentity }
 
 let currentCache: Current | null = null
+let groundCache: Map<string, GroundAnswer> = new Map()
 
 function isSessionFileName(name: string): bool {
   return name.endsWith(".jsonl") && sessionStoragePortable.validateUuid(name.slice(0, name.length - 6)) != null
@@ -456,6 +460,16 @@ door function keepProject(cwd: string, nowMs: int, identity: ProjectIdentity) {
 
 door function forgetProject() {
   currentCache = null
+  groundCache = new Map()
+}
+
+door function cachedGround(dir: string, nowMs: int): bool | null {
+  const hit = groundCache.get(dir)
+  return hit != null && nowMs - hit.at < CATALOGED_GROUND_TTL_MS ? hit.answer : null
+}
+
+door function keepGround(dir: string, nowMs: int, answer: bool) {
+  groundCache.set(dir, { at: nowMs, answer })
 }
 
 function currentProject(nowMs: int): ProjectIdentity uses files, shell {
@@ -511,8 +525,14 @@ function canonicalGroundSpelling(dir: string): string uses files {
 }
 
 function isCatalogedGround(canonicalDir: string, nowMs: int): bool uses files, shell {
+  const hit = cachedGround(canonicalDir, nowMs)
+  if (hit != null) {
+    return hit
+  }
   const store = sessionStoragePortable.getProjectDir(canonicalDir)
-  return store != null && readStoreDirFacts(store, "", false, null, false, [], nowMs) != null
+  const answer = store != null && readStoreDirFacts(store, "", false, null, false, [], nowMs) != null
+  keepGround(canonicalDir, nowMs, answer)
+  return answer
 }
 
 function workspaceRecognizedByGround(groundDir: string, workspaceDir: string, nowMs: int): bool uses files, shell {
