@@ -236,7 +236,9 @@ function leadWakeFree(): string[] {
 }
 
 function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt uses random, clock {
-  opened()
+  if (boardStore.wave() == "") {
+    return boardStore.ownerRefused(prompts.BOARD_OWNER_NO_WAVE, [])
+  }
   const now = clock.now()
   const receipt = boardStore.postOwner(input, uuid(), uuid(), now, dates.iso(now))
   if (receipt.ok && !receipt.replay) {
