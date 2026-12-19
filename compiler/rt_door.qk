@@ -221,6 +221,8 @@ function done(h: int, operation: int, a: int, b: int): int {
       return rt_fileops.truncate(h, a, load(b))
     case 101:
       return rt_fileops.writeAt(h, a, rt_heap.unbox(rt_list.get(b, 1)), rt_list.get(b, 0))
+    case 102:
+      return rt_fileops.listUnsorted(h, a)
     case 89:
       return rt_fileops.fresh(h, a, rt_list.get(b, 0), rt_heap.unbox(rt_list.get(b, 1)))
   }

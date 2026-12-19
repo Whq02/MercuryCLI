@@ -10,7 +10,15 @@ function list(h: int, path: int): int {
   return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : gather(h, path + layout.TEXT, rt_heap.scratch(h, STATE))
 }
 
+function listUnsorted(h: int, path: int): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : found(h, path + layout.TEXT, rt_heap.scratch(h, STATE), false)
+}
+
 function gather(h: int, path: int, state: int): int {
+  return found(h, path, state, true)
+}
+
+function found(h: int, path: int, state: int, sorted: bool): int {
   const items = rt_list.make(h, 1, 8)
   let size = 0
   let name = rt_os.entry(path, state)
@@ -25,15 +33,19 @@ function gather(h: int, path: int, state: int): int {
     }
     name = rt_os.entry(path, state)
   }
-  const packed = name < 0 ? name : pack(h, items, size)
+  const packed = name < 0 ? name : sorted ? pack(h, items, size) : laid(h, items, size)
   rt_share.lose(h, items)
   return packed
 }
 
 function pack(h: int, items: int, size: int): int {
+  rt_sequence.order(h, load(items + layout.DATA), load(items + layout.LENGTH), 0, 1)
+  return laid(h, items, size)
+}
+
+function laid(h: int, items: int, size: int): int {
   const count = load(items + layout.LENGTH)
   const data = load(items + layout.DATA)
-  rt_sequence.order(h, data, count, 0, 1)
   const packed = rt_text.make(h, size)
   let at = packed + layout.TEXT
   for (let i = 0; i < count; i += 1) {
