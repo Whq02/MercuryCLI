@@ -108,9 +108,15 @@ function functionDecl(mut t: schema.Tree): int {
   if (syntax.eat(t, lex.FAILS)) {
     failures(t, children)
   }
-  const skimmed = t.skimming && typeParams.length == 0
+  let found: vows.Vow[] = []
+  vows.read(t, at, params, found)
+  const vowed = found.length > 0
+  const skimmed = t.skimming && typeParams.length == 0 && !vowed
   const open = t.cursor
   children[3] = skimmed ? skip(t) : stmtparse.block(t)
+  if (vowed && t.error == "") {
+    vows.bind(t, at, children[3], result, found)
+  }
   const id = ast.word(t, tag.FN, at, children)
   if (skimmed && children[3] < 0 && t.error == "") {
     t.bodies.push(id)

@@ -21,6 +21,19 @@ function at(t: schema.Tree, tok: int, fix: string): string {
   return flat(t.files[file].path + ":" + String(line) + ":" + String(offset - start + 1) + ": " + spoken(t, fix))
 }
 
+function where(t: schema.Tree, tok: int): string {
+  const file = syntax.unit(t, tok)
+  const offset = (tok >> 3) - t.starts[file]
+  const src = t.files[file].text
+  let line = 1
+  for (let i = 0; i < offset && i < src.length; i += 1) {
+    if (src.charCodeAt(i) == 10) {
+      line += 1
+    }
+  }
+  return t.files[file].path + ":" + String(line)
+}
+
 function spoken(t: schema.Tree, text: string): string {
   let out = ""
   let start = 0
