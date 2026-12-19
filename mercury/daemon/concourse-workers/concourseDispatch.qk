@@ -188,7 +188,7 @@ function reconcileWorkingDispatches(): int uses files, shell, clock fails storeL
 }
 
 function digestOf(words: string): string {
-  return controlSocket.hex(shash256.digest(words.bytes()))
+  return numerals.hex(shash256.digest(words.bytes()))
 }
 
 function str(words: string): json.Value {

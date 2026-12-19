@@ -362,7 +362,7 @@ function editFormRow(mut a: Agents, id: string) uses files, shell, clock, random
       } else if (id == "background") {
         committed(a, e, studioEditorModel.setOne("background", e.doc.fields.background ?? false ? null : { kind: "bool", bool: true }))
       } else {
-        committed(a, e, studioEditorModel.setOne("isolation", (e.doc.fields.isolation ?? "") != "" ? null : studioEditorModel.str("worktree")))
+        committed(a, e, studioEditorModel.setOne("isolation", (e.doc.fields.isolation ?? "") != "" ? null : jsonvalue.text("worktree")))
       }
     case "text":
       a.form = { ...e, textBuffer: studioEditorModel.advancedFieldSeed(e.doc, id) }
@@ -420,13 +420,13 @@ function pickInForm(mut a: Agents) uses files, shell, clock, random {
         return
       }
       const model = outcome.model
-      committed(a, e, studioEditorModel.setOne("model", model == null ? null : studioEditorModel.str(model)))
+      committed(a, e, studioEditorModel.setOne("model", model == null ? null : jsonvalue.text(model)))
       a.formPick = null
       return
     }
   }
   if (pick.field != "maxTurns") {
-    committed(a, e, studioEditorModel.setOne(pick.field, cleared ? null : studioEditorModel.str(value)))
+    committed(a, e, studioEditorModel.setOne(pick.field, cleared ? null : jsonvalue.text(value)))
   }
   a.formPick = null
 }

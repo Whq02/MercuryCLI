@@ -129,22 +129,18 @@ function randomId(): int uses random {
   return ((bytes[0] << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3]) & 2147483647) % 1000000 + 1
 }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function initializeLine(id: int): string uses random {
   let clientInfo: Map<string, json.Value> = new Map()
-  clientInfo.set("name", str("mercury"))
-  clientInfo.set("title", str("Mercury"))
-  clientInfo.set("version", str("1.0"))
+  clientInfo.set("name", jsonvalue.text("mercury"))
+  clientInfo.set("title", jsonvalue.text("Mercury"))
+  clientInfo.set("version", jsonvalue.text("1.0"))
   let params: Map<string, json.Value> = new Map()
   params.set("clientInfo", { kind: "map", map: clientInfo })
-  params.set("requestId", str(uuid.randomUUID()))
+  params.set("requestId", jsonvalue.text(uuid.randomUUID()))
   let frame: Map<string, json.Value> = new Map()
-  frame.set("jsonrpc", str("2.0"))
+  frame.set("jsonrpc", jsonvalue.text("2.0"))
   frame.set("id", { kind: "int", int: id })
-  frame.set("method", str("initialize"))
+  frame.set("method", jsonvalue.text("initialize"))
   frame.set("params", { kind: "map", map: params })
   return json.stringify({ kind: "map", map: frame })
 }
@@ -166,7 +162,7 @@ function handshake(cid: int): seatBridge.SeatHandshakeResult uses files, shell, 
   const userAgent = agent != null && agent.kind == "string" ? agent.string : null
   let raw: Map<string, json.Value> = new Map()
   if (userAgent != null) {
-    raw.set("userAgent", str(userAgent))
+    raw.set("userAgent", jsonvalue.text(userAgent))
   }
   return { protocol: "codex-app-server@jsonrpc-initialize", revision: userAgent ?? "unknown-revision", declared: codexDeclaredCapabilities(), raw: { kind: "map", map: raw } }
 }

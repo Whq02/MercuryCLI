@@ -61,23 +61,13 @@ function disconnectedCopyeditBank(): string | null uses files, shell {
   return folder != null && folder != "" && !present(folder ?? "") ? folder : null
 }
 
-function hexOf(bytes: int[]): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (const b of bytes) {
-    out += digits[(b >> 4) & 15]
-    out += digits[b & 15]
-  }
-  return out
-}
-
 function hostRecipeOf(row: copyeditEngine.CopyeditEngineRow): recipes.HostRecipe {
   const template = recipes.HOST_RECIPES.find(recipe => recipe.engine == "llamacpp")
   const source = `https://huggingface.co/${row.repo}`
   const gb: float = 1000000000
   const weightsGb = row.bytes / gb
   let recipe: recipes.HostRecipe = {
-    id: `local-${hexOf(shash256.digest(`${row.repo}/${row.file}`.bytes())).slice(0, 20)}`,
+    id: `local-${numerals.hex(shash256.digest(`${row.repo}/${row.file}`.bytes())).slice(0, 20)}`,
     label: row.label,
     model: row.repo,
     gpu: "local",

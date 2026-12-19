@@ -438,16 +438,6 @@ function merged<T>(base: T[], extra: T[], key: (row: T) => string): T[] {
   return order.map(id => rows[id])
 }
 
-function unique(items: string[]): string[] {
-  let out: string[] = []
-  for (const item of items) {
-    if (!out.includes(item)) {
-      out.push(item)
-    }
-  }
-  return out
-}
-
 function parseMediaCatalogue(bundled: json.Value, custom: json.Value): MediaCatalogue uses files, shell fails mediaSettings.MediaFailed {
   let r: Reading = { issues: [] }
   if (bundled == null || bundled.kind != "map") {
@@ -520,8 +510,8 @@ function parseMediaCatalogue(bundled: json.Value, custom: json.Value): MediaCata
     base.models = merged(base.models, extraModels, row => row.id)
     base.files = merged(base.files, extraFiles, row => row.path)
     base.recipes = merged(base.recipes, extraRecipes, row => row.id)
-    base.runtime.families = unique(base.runtime.families.concat(families).concat(componentFamilies))
-    base.runtime.componentFamilies = unique(base.runtime.componentFamilies.concat(componentFamilies))
+    base.runtime.families = [...new Set(base.runtime.families.concat(families).concat(componentFamilies))]
+    base.runtime.componentFamilies = [...new Set(base.runtime.componentFamilies.concat(componentFamilies))]
   }
   const style = filesPath.style()
   const anywhere = paths.join(style, filesCwd.getOriginalCwd(), "media")
@@ -556,7 +546,7 @@ function readMediaCatalogue(given: mediaSettings.MediaSettings): MediaCatalogue 
 
 function mediaModelFiles(catalogue: MediaCatalogue, model: MediaModel): MediaFile[] fails mediaSettings.MediaFailed {
   let out: MediaFile[] = []
-  for (const path of unique(model.slots.values())) {
+  for (const path of [...new Set(model.slots.values())]) {
     const file = catalogue.files.find(row => row.path == path)
     if (file == null) {
       fail mediaSettings.MediaFailed { message: `Missing component in catalogue: ${path}` }

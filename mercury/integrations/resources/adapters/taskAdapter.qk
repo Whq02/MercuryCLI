@@ -36,8 +36,8 @@ function resolveTask(ref: resourceContracts.ParsedRef): resourceContracts.Resour
   lines.push("")
   lines.push(task.description)
   let structured: Map<string, json.Value> = new Map()
-  structured.set("id", tasks.words(task.id))
-  structured.set("status", tasks.words(task.status))
-  structured.set("subject", tasks.words(task.subject))
+  structured.set("id", jsonvalue.text(task.id))
+  structured.set("status", jsonvalue.text(task.status))
+  structured.set("subject", jsonvalue.text(task.subject))
   return resourceContracts.found({ ref: ref.canonical, kind: "task", title: `#${task.id} ${task.subject}`, summary: `${task.status}${owner != "" ? ` \u{b7} owner ${owner}` : ""}`, version: task.status, mutable: true, text: lines.join("\n"), structured: { kind: "map", map: structured } })
 }

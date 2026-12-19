@@ -327,16 +327,6 @@ function contentStemsSkipping(words: string[], skip: string[]): string[] {
   return contentStems(words.filter(word => !skip.includes(word)))
 }
 
-function distinct(items: string[]): string[] {
-  let out: string[] = []
-  for (const item of items) {
-    if (!out.includes(item)) {
-      out.push(item)
-    }
-  }
-  return out
-}
-
 function jaccard(a: string[], b: string[]): float {
   if (a.length == 0 || b.length == 0) {
     return ZERO

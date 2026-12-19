@@ -1,9 +1,5 @@
 let foldStartedAt: Map<string, int> = new Map()
 
-function int(n: int): json.Value {
-  return { kind: "int", int: n }
-}
-
 function str(words: string): json.Value {
   return { kind: "string", string: words }
 }
@@ -18,11 +14,11 @@ function seatWaitOf(row: json.Value): json.Value {
   if (state == "first_byte" || state == "loading") {
     wait.set("kind", str("first-byte"))
     wait.set("cold", { kind: "bool", bool: seatStream.flag(row, "cold") })
-    wait.set("promptTokens", int(seatStream.number(row, "prompt_tokens_estimate") ?? 0))
+    wait.set("promptTokens", jsonvalue.number(seatStream.number(row, "prompt_tokens_estimate") ?? 0))
     wait.set("model", str(seatStream.text(row, "model") ?? ""))
-    wait.set("budgetMs", int(seatStream.number(row, "budget_ms") ?? 0))
-    wait.set("sinceMs", int(seatStream.number(row, "since_ms") ?? 0))
-    wait.set("attempt", int(seatStream.number(row, "attempt") ?? 1))
+    wait.set("budgetMs", jsonvalue.number(seatStream.number(row, "budget_ms") ?? 0))
+    wait.set("sinceMs", jsonvalue.number(seatStream.number(row, "since_ms") ?? 0))
+    wait.set("attempt", jsonvalue.number(seatStream.number(row, "attempt") ?? 1))
     if (seatStream.flag(row, "promise")) {
       wait.set("promise", yes())
     }
@@ -35,28 +31,28 @@ function seatWaitOf(row: json.Value): json.Value {
     }
     const checkedMs = seatStream.number(row, "checked_ms")
     if (checkedMs != null) {
-      wait.set("checkedMs", int(checkedMs))
+      wait.set("checkedMs", jsonvalue.number(checkedMs))
     }
     return { kind: "map", map: wait }
   }
   if (state == "retry") {
     wait.set("kind", str("retry"))
-    wait.set("attempt", int(seatStream.number(row, "attempt") ?? 1))
-    wait.set("of", int(seatStream.number(row, "of") ?? 1))
+    wait.set("attempt", jsonvalue.number(seatStream.number(row, "attempt") ?? 1))
+    wait.set("of", jsonvalue.number(seatStream.number(row, "of") ?? 1))
     wait.set("reason", str(seatStream.text(row, "reason") ?? ""))
-    wait.set("delayMs", int(seatStream.number(row, "delay_ms") ?? 0))
-    wait.set("sinceMs", int(seatStream.number(row, "since_ms") ?? 0))
+    wait.set("delayMs", jsonvalue.number(seatStream.number(row, "delay_ms") ?? 0))
+    wait.set("sinceMs", jsonvalue.number(seatStream.number(row, "since_ms") ?? 0))
     return { kind: "map", map: wait }
   }
   if (state == "silence") {
     wait.set("kind", str("silence"))
     wait.set("model", str(seatStream.text(row, "model") ?? ""))
-    wait.set("silentMs", int(seatStream.number(row, "silent_ms") ?? 0))
-    wait.set("sinceMs", int(seatStream.number(row, "since_ms") ?? 0))
+    wait.set("silentMs", jsonvalue.number(seatStream.number(row, "silent_ms") ?? 0))
+    wait.set("sinceMs", jsonvalue.number(seatStream.number(row, "since_ms") ?? 0))
     wait.set("answered", { kind: "bool", bool: seatStream.flag(row, "answered") })
     const askAtMs = seatStream.number(row, "ask_at_ms")
     if (askAtMs != null) {
-      wait.set("askAtMs", int(askAtMs))
+      wait.set("askAtMs", jsonvalue.number(askAtMs))
     }
     return { kind: "map", map: wait }
   }
@@ -69,21 +65,21 @@ function seatFoldOf(row: json.Value, startedAtMs: int, now: int): json.Value {
     return null
   }
   let fold: Map<string, json.Value> = new Map()
-  fold.set("schema", int(1))
+  fold.set("schema", jsonvalue.number(1))
   fold.set("trigger", str(seatStream.text(row, "trigger") == "manual" ? "manual" : "auto"))
-  fold.set("startedAtMs", int(startedAtMs))
+  fold.set("startedAtMs", jsonvalue.number(startedAtMs))
   fold.set("stages", stages)
   const stage = seatStream.text(row, "stage")
   fold.set("stage", stage == null ? null : str(stage))
   const fill = row.kind == "map" ? row.map.get("fill") : null
   fold.set("fill", fill != null && (fill.kind == "int" || fill.kind == "decimal") ? fill : null)
-  fold.set("summaryTokens", int(seatStream.number(row, "summary_tokens") ?? 0))
-  fold.set("summaryCapTokens", int(seatStream.number(row, "summary_cap_tokens") ?? 0))
-  fold.set("attempt", int(seatStream.number(row, "attempt") ?? 1))
+  fold.set("summaryTokens", jsonvalue.number(seatStream.number(row, "summary_tokens") ?? 0))
+  fold.set("summaryCapTokens", jsonvalue.number(seatStream.number(row, "summary_cap_tokens") ?? 0))
+  fold.set("attempt", jsonvalue.number(seatStream.number(row, "attempt") ?? 1))
   const exit = seatStream.text(row, "exit")
   if (exit != null) {
     fold.set("exit", str(exit))
-    fold.set("endedAtMs", int(now))
+    fold.set("endedAtMs", jsonvalue.number(now))
   }
   return { kind: "map", map: fold }
 }

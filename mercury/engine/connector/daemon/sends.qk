@@ -23,22 +23,12 @@ function fresh(): State {
   return { echoRows: {}, deliveredNotices: {}, sends: [], sendSeq: {}, textRetiredRowUuids: [], runnerGeneration: null, queueReady: false, lostLine: null }
 }
 
-function hex(bytes: int[]): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (const b of bytes) {
-    out += digits[b >> 4]
-    out += digits[b & 15]
-  }
-  return out
-}
-
 function isNoticeFact(entry: seatProjections.QueuedFactV1): bool {
   return entry.mode == "task-notification" && entry.isMeta != true
 }
 
 function noticeKeyOf(value: string): string {
-  return `${NOTICE_KEY_PREFIX}${hex(shash256.digest(value.bytes())).slice(0, 16)}`
+  return `${NOTICE_KEY_PREFIX}${numerals.hex(shash256.digest(value.bytes())).slice(0, 16)}`
 }
 
 function isNoticeKey(key: string): bool {

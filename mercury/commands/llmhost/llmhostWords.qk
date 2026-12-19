@@ -109,20 +109,8 @@ function hostHuggingfaceScopeWords(knownScope: bool): string {
   return knownScope ? "Hugging Face: this sign-in lacks Inference Endpoints management (HTTP 403) \u{b7} sign in again with /logins huggingface." : "Hugging Face: sign in again with /logins huggingface to grant Inference Endpoints management (HTTP 403)."
 }
 
-function grouped(n: int): string {
-  const digits = `${n}`
-  let out = ""
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      out += ","
-    }
-    out += digits[i]
-  }
-  return out
-}
-
 function hostWindowWords(window: int | null): string {
-  return window == null ? "window not stated by server" : `${grouped(window)} tokens \u{b7} served window`
+  return window == null ? "window not stated by server" : `${numerals.grouped(window)} tokens \u{b7} served window`
 }
 
 function fixed(value: float, places: int): string {

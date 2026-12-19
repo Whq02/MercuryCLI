@@ -40,7 +40,7 @@ function draftKeyOf(text: string, opts: Options): string {
   const command = opts.meta
   const meta: json.Value = command == null ? null : command
   const shape: json.Value[] = [text, opts.mode, entryCodec.value(pastes), entryCodec.list(opts.blocks), meta]
-  return sends.hex(shash256.digest(json.stringify(shape).bytes()))
+  return numerals.hex(shash256.digest(json.stringify(shape).bytes()))
 }
 
 function textBlock(text: string): json.Value {

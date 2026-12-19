@@ -18,16 +18,6 @@ function trimNonWordEnd(word: string): string {
   return word.slice(0, end)
 }
 
-function unique(items: string[]): string[] {
-  let out: string[] = []
-  for (const item of items) {
-    if (!out.includes(item)) {
-      out.push(item)
-    }
-  }
-  return out
-}
-
 function atStarts(content: string): int[] {
   let starts: int[] = []
   for (let i = 0; i < content.length; i += 1) {
@@ -92,7 +82,7 @@ function parseMentions(content: string): ParsedMentions {
     }
   }
   const resources = words.filter(word => word.indexOf(":") > 0 && word.indexOf(":") < word.length - 1)
-  return { files: unique([...quotedFiles, ...plainFiles]), agents: unique([...quotedAgents, ...plainAgents]), resources: unique(resources) }
+  return { files: [...new Set([...quotedFiles, ...plainFiles])], agents: [...new Set([...quotedAgents, ...plainAgents])], resources: [...new Set(resources)] }
 }
 
 function extractAtMentionedFiles(content: string): string[] {

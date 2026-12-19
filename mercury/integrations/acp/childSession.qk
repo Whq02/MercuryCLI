@@ -60,10 +60,6 @@ door function forget(key: string) {
   children.delete(key)
 }
 
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function toolResultText(content: json.Value): string | null {
   if (content != null && content.kind == "string") {
     return content.string
@@ -88,7 +84,7 @@ function inputBlocksOf(blocks: json.Value[]): json.Value {
     const value = wirecore.at(block, "text")
     if (kind == "text" && value != null && value.kind == "string") {
       let row: Map<string, json.Value> = new Map()
-      row.set("type", str("text"))
+      row.set("type", jsonvalue.text("text"))
       row.set("text", value)
       out.push({ kind: "map", map: row })
     } else if (kind == "image") {
@@ -97,7 +93,7 @@ function inputBlocksOf(blocks: json.Value[]): json.Value {
       const data = wirecore.at(source, "data") ?? wirecore.at(block, "data")
       if (media != null && media.kind == "string" && data != null && data.kind == "string") {
         let row: Map<string, json.Value> = new Map()
-        row.set("type", str("image"))
+        row.set("type", jsonvalue.text("image"))
         row.set("media_type", media)
         row.set("data", data)
         out.push({ kind: "map", map: row })
@@ -106,8 +102,8 @@ function inputBlocksOf(blocks: json.Value[]): json.Value {
   }
   if (out.length == 0) {
     let row: Map<string, json.Value> = new Map()
-    row.set("type", str("text"))
-    row.set("text", str(""))
+    row.set("type", jsonvalue.text("text"))
+    row.set("text", jsonvalue.text(""))
     out.push({ kind: "map", map: row })
   }
   return { kind: "list", list: out }
@@ -189,8 +185,8 @@ door function started(key: string, p: int, command: string, env: Map<string, str
 
 function initialize(key: string, p: int, capabilities: json.Value): int uses files, shell, screen, network, clock, random, secrets {
   let host: Map<string, json.Value> = new Map()
-  host.set("name", str("mercury-acp"))
-  host.set("version", str(product.MERCURY_VERSION))
+  host.set("name", jsonvalue.text("mercury-acp"))
+  host.set("version", jsonvalue.text(product.MERCURY_VERSION))
   let params: Map<string, json.Value> = new Map()
   params.set("protocol", { kind: "int", int: 1 })
   params.set("host", { kind: "map", map: host })
@@ -531,9 +527,9 @@ function writeUserPrompt(key: string, content: json.Value[], cancelled: () => bo
   queued.queuedPromptId = id
   keep(queued)
   let params: Map<string, json.Value> = new Map()
-  params.set("type", str("prompt"))
+  params.set("type", jsonvalue.text("prompt"))
   params.set("content", inputBlocksOf(content))
-  params.set("id", str(id))
+  params.set("id", jsonvalue.text(id))
   try {
     const answer = peer.request(after.peer, "queue/add", { kind: "map", map: params }, QUEUE_DEADLINE_MS)
     const accepted = wirecore.at(answer, "accepted")
@@ -583,7 +579,7 @@ door function withdrawing(key: string, p: int, queued: string) uses files, shell
 
 function withdraw(key: string, p: int, queued: string): int uses files, shell, screen, network, clock, random, secrets {
   let params: Map<string, json.Value> = new Map()
-  params.set("id", str(queued))
+  params.set("id", jsonvalue.text(queued))
   try {
     const answer = peer.request(p, "queue/withdraw", { kind: "map", map: params }, null)
     const withdrawn = wirecore.at(answer, "withdrawn")
@@ -661,7 +657,7 @@ function ready(key: string, lost: string): int uses clock fails ChildGone {
 function setPermissionMode(key: string, mode: string) uses clock fails ChildGone {
   const p = ready(key, "the mode was not changed")
   let params: Map<string, json.Value> = new Map()
-  params.set("mode", str(mode))
+  params.set("mode", jsonvalue.text(mode))
   try {
     peer.request(p, "session/set_mode", { kind: "map", map: params }, wireMethods.deadlineOf("session/set_mode"))
   } catch (e: peer.PeerClosed | peer.PeerDeadline) {
@@ -674,7 +670,7 @@ function setPermissionMode(key: string, mode: string) uses clock fails ChildGone
 function setModel(key: string, model: string): string uses clock fails ChildGone {
   const p = ready(key, "the model was not changed")
   let params: Map<string, json.Value> = new Map()
-  params.set("model", str(model))
+  params.set("model", jsonvalue.text(model))
   try {
     const answer = peer.request(p, "session/set_model", { kind: "map", map: params }, wireMethods.deadlineOf("session/set_model"))
     return wirecore.text(answer, "model")

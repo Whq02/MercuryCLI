@@ -69,7 +69,7 @@ function ctx(count: int | null): string {
 }
 
 function tokens(count: int | null): string[] {
-  return count != null && count != 0 ? [`${llmhostWords.grouped(count)} tokens`] : []
+  return count != null && count != 0 ? [`${numerals.grouped(count)} tokens`] : []
 }
 
 function seconds(ms: int): string {

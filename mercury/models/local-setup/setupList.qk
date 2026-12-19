@@ -273,7 +273,7 @@ function searchSetupHub(query: string, setup: SetupMachine): SetupGroupRead uses
     if ((pipeline != null && !HUB_CHAT_PIPELINES.includes(pipeline)) || !(model.files.some(file => regex.test(GGUF_NAMED, file)) || regex.test(GGUF_WORD, model.id))) {
       continue
     }
-    rows.push({ id: `repo:${model.id}`, group: "hub", name: model.id, size: "", state: `${imageResizer.grouped(model.downloads)} downloads`, ctx: "", enter: "list", dim: false, tag: `${model.id} \u{b7} \u{21b5} lists its GGUF files`, act: { kind: "repo", repo: model.id }, foundBy: text })
+    rows.push({ id: `repo:${model.id}`, group: "hub", name: model.id, size: "", state: `${numerals.grouped(model.downloads)} downloads`, ctx: "", enter: "list", dim: false, tag: `${model.id} \u{b7} \u{21b5} lists its GGUF files`, act: { kind: "repo", repo: model.id }, foundBy: text })
   }
   return { heading: { group: "hub", status: `${rows.length} ${plural(rows.length, "repository", "repositories")} for "${text}"` }, rows: rows.length > 0 ? rows : [searched] }
 }

@@ -6,10 +6,6 @@ type Field = { key: string, question: Question, choices: string[], other: string
 
 type QuestionForm = { request: json.Value, fields: Field[], keys: string[], input: json.Value }
 
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function optional(v: json.Value, key: string): string | null {
   const value = wirecore.at(v, key)
   return value != null && value.kind == "string" ? value.string : null
@@ -44,9 +40,9 @@ function questionsOf(input: json.Value): Question[] | null {
 
 function choice(id: string, title: string, description: string, meta: json.Value): json.Value {
   let row: Map<string, json.Value> = new Map()
-  row.set("const", str(id))
-  row.set("title", str(title))
-  row.set("description", str(description))
+  row.set("const", jsonvalue.text(id))
+  row.set("title", jsonvalue.text(title))
+  row.set("description", jsonvalue.text(description))
   if (meta != null) {
     let wrapped: Map<string, json.Value> = new Map()
     wrapped.set("mercury/option", meta)
@@ -108,41 +104,41 @@ function questionFormOf(toolUseId: string, input: json.Value, sessionId: string)
     let meta: Map<string, json.Value> = new Map()
     meta.set("mercury/question", field.question.raw)
     let property: Map<string, json.Value> = new Map()
-    property.set("title", str(field.question.question))
+    property.set("title", jsonvalue.text(field.question.question))
     property.set("_meta", { kind: "map", map: meta })
     if (field.question.multiSelect) {
       let items: Map<string, json.Value> = new Map()
       items.set("anyOf", { kind: "list", list: offered })
-      property.set("type", str("array"))
+      property.set("type", jsonvalue.text("array"))
       property.set("minItems", { kind: "int", int: 1 })
       property.set("maxItems", { kind: "int", int: offered.length })
       property.set("items", { kind: "map", map: items })
     } else {
-      property.set("type", str("string"))
+      property.set("type", jsonvalue.text("string"))
       property.set("oneOf", { kind: "list", list: offered })
     }
     properties.set(field.key, { kind: "map", map: property })
     let customProperty: Map<string, json.Value> = new Map()
-    customProperty.set("type", str("string"))
-    customProperty.set("title", str(`${field.question.header}: other answer`))
+    customProperty.set("type", jsonvalue.text("string"))
+    customProperty.set("title", jsonvalue.text(`${field.question.header}: other answer`))
     properties.set(field.custom, { kind: "map", map: customProperty })
   }
   let required: json.Value[] = []
   for (const key of keys) {
-    required.push(str(key))
+    required.push(jsonvalue.text(key))
   }
   let schema: Map<string, json.Value> = new Map()
-  schema.set("type", str("object"))
-  schema.set("title", str("Answer Mercury's questions"))
+  schema.set("type", jsonvalue.text("object"))
+  schema.set("title", jsonvalue.text("Answer Mercury's questions"))
   schema.set("properties", { kind: "map", map: properties })
   schema.set("required", { kind: "list", list: required })
   let meta: Map<string, json.Value> = new Map()
   meta.set("mercury/input", input)
   let request: Map<string, json.Value> = new Map()
-  request.set("sessionId", str(sessionId))
-  request.set("toolCallId", str(toolUseId))
-  request.set("mode", str("form"))
-  request.set("message", str("Answer Mercury's questions"))
+  request.set("sessionId", jsonvalue.text(sessionId))
+  request.set("toolCallId", jsonvalue.text(toolUseId))
+  request.set("mode", jsonvalue.text("form"))
+  request.set("message", jsonvalue.text("Answer Mercury's questions"))
   request.set("requestedSchema", { kind: "map", map: schema })
   request.set("_meta", { kind: "map", map: meta })
   return { request: { kind: "map", map: request }, fields, keys, input }
@@ -150,8 +146,8 @@ function questionFormOf(toolUseId: string, input: json.Value, sessionId: string)
 
 function denied(): json.Value {
   let out: Map<string, json.Value> = new Map()
-  out.set("outcome", str("deny"))
-  out.set("message", str("The editor did not submit a complete answer to the questions."))
+  out.set("outcome", jsonvalue.text("deny"))
+  out.set("message", jsonvalue.text("The editor did not submit a complete answer to the questions."))
   return { kind: "map", map: out }
 }
 
@@ -216,7 +212,7 @@ function answerOf(form: QuestionForm, result: json.Value): json.Value {
         }
       }
     }
-    answers.set(field.key, str(labels.join(", ")))
+    answers.set(field.key, jsonvalue.text(labels.join(", ")))
     let annotation: Map<string, json.Value> = new Map()
     const before = annotations.get(field.key)
     if (before != null && before.kind == "map") {
@@ -227,7 +223,7 @@ function answerOf(form: QuestionForm, result: json.Value): json.Value {
       }
     }
     if (previews.length > 0) {
-      annotation.set("preview", str(previews.join("\n\n")))
+      annotation.set("preview", jsonvalue.text(previews.join("\n\n")))
     }
     if (annotation.size > 0) {
       annotations.set(field.key, { kind: "map", map: annotation })
@@ -242,12 +238,12 @@ function answerOf(form: QuestionForm, result: json.Value): json.Value {
     }
   }
   let outcome: Map<string, json.Value> = new Map()
-  outcome.set("kind", str("answers-submitted"))
+  outcome.set("kind", jsonvalue.text("answers-submitted"))
   input.set("answers", { kind: "map", map: answers })
   input.set("annotations", { kind: "map", map: annotations })
   input.set("outcome", { kind: "map", map: outcome })
   let out: Map<string, json.Value> = new Map()
-  out.set("outcome", str("allow"))
+  out.set("outcome", jsonvalue.text("allow"))
   out.set("input", { kind: "map", map: input })
   return { kind: "map", map: out }
 }

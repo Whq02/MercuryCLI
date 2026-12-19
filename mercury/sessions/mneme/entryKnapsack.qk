@@ -120,7 +120,7 @@ function taskChannel(text: string, pool: mnemeLookup.LookupCandidate[], now: int
 
 function channelScores(chunks: string[], pool: mnemeLookup.LookupCandidate[], now: int): Map<string, float> {
   let words: Map<string, float> = new Map()
-  for (const chunk of mnemeText.distinct(chunks)) {
+  for (const chunk of [...new Set(chunks)]) {
     let lexical = mnemeLookup.scoreCandidates(chunk, pool, now).filter(row => row.score > ZERO)
     lexical.sort((a, b) => a.score > b.score ? -1 : a.score < b.score ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     for (let rank = 0; rank < lexical.length; rank += 1) {

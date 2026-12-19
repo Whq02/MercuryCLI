@@ -89,7 +89,7 @@ function setMute(from: machine.Conn, op: string, chat: string, muted: bool) uses
     machine.receipt(from.id, op, { kind: "map", map: { to: str("refused"), why: str("no_such_chat") } })
     return
   }
-  const id = phoneApp.hex(shash256.digest(op.bytes()))
+  const id = numerals.hex(shash256.digest(op.bytes()))
   const requests = phone.muteRequests?.list ?? []
   const prior = requests.find(item => wirecore.text(item, "id") == id)
   if (prior != null && (wirecore.text(prior, "chat") != chat || (wirecore.at(prior, "muted")?.bool ?? false) != muted)) {

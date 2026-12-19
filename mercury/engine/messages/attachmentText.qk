@@ -54,18 +54,6 @@ function capsule(markdown: string, digest: string, delta: string, workingSet: Wo
   return `${out}\n</system-reminder>`
 }
 
-function strings(value: json.Value): string[] {
-  let out: string[] = []
-  if (value != null && value.kind == "list") {
-    for (const item of value.list) {
-      if (item != null && item.kind == "string") {
-        out.push(item.string)
-      }
-    }
-  }
-  return out
-}
-
 function workingSetOf(value: json.Value): WorkingRef[] {
   let out: WorkingRef[] = []
   for (const each of wirecore.list(value, "workingSet")) {
@@ -83,7 +71,7 @@ function sectionsOf(value: json.Value): Section[] {
         content.push(wirecore.text(block, "text"))
       }
     }
-    out.push({ name: wirecore.text(each, "name"), kinds: strings(wirecore.at(each, "kinds")), content })
+    out.push({ name: wirecore.text(each, "name"), kinds: jsonvalue.strings(wirecore.at(each, "kinds")), content })
   }
   return out
 }
@@ -98,13 +86,13 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       return body == "" ? null : body
     case "skill_listing":
       const truncation = wirecore.at(fields, "truncation")
-      const listed = prompts.skillListing(wirecore.text(fields, "content"), wirecore.number(truncation, "nameOnly"), wirecore.number(truncation, "withheld"), strings(wirecore.at(fields, "removedNames")))
+      const listed = prompts.skillListing(wirecore.text(fields, "content"), wirecore.number(truncation, "nameOnly"), wirecore.number(truncation, "withheld"), jsonvalue.strings(wirecore.at(fields, "removedNames")))
       return listed == "" ? null : reminder(listed)
     case "deferred_tools_delta":
       const given = wirecore.text(fields, "body")
-      return given != "" ? reminder(given) : deferredToolsDelta(strings(wirecore.at(fields, "addedLines")), strings(wirecore.at(fields, "removedNames")))
+      return given != "" ? reminder(given) : deferredToolsDelta(jsonvalue.strings(wirecore.at(fields, "addedLines")), jsonvalue.strings(wirecore.at(fields, "removedNames")))
     case "mcp_instructions_delta":
-      return mcpInstructionsDelta(strings(wirecore.at(fields, "addedBlocks")), strings(wirecore.at(fields, "removedNames")))
+      return mcpInstructionsDelta(jsonvalue.strings(wirecore.at(fields, "addedBlocks")), jsonvalue.strings(wirecore.at(fields, "removedNames")))
     case "context_capsule":
       if (wirecore.at(fields, "sections") == null) {
         const delta = wirecore.text(fields, "delta")
@@ -126,7 +114,7 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       }
       return outcome == "block" && event == "tool.after" ? prompts.hookObjected(wirecore.text(fields, "name"), event, wirecore.text(fields, "words")) : null
     case "harness_map_delta":
-      return harnessMapDelta(strings(wirecore.at(fields, "added")), strings(wirecore.at(fields, "removed")))
+      return harnessMapDelta(jsonvalue.strings(wirecore.at(fields, "added")), jsonvalue.strings(wirecore.at(fields, "removed")))
     case "mcp_servers_failed":
       return reminder(wirecore.text(fields, "body"))
     case "date_change":

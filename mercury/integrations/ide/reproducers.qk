@@ -22,12 +22,8 @@ type Proposal = { content: string, refused: string }
 
 type PythonImport = { root: string, dotted: string }
 
-function style(): paths.Style uses files {
-  return filesPath.style()
-}
-
 function extname(module: string): string uses files {
-  return paths.extname(style(), module).toLowerCase()
+  return paths.extname(filesPath.style(), module).toLowerCase()
 }
 
 function sourceKind(module: string): SourceKind | null uses files {
@@ -105,7 +101,7 @@ function wordsOf(name: string): string[] {
 }
 
 function defaultReproducerName(example: BehaviourExample): string uses files {
-  const subject = example.call == "default" ? paths.basename(style(), example.module).slice(0, paths.basename(style(), example.module).length - paths.extname(style(), example.module).length) : example.call.split(".").join(" ")
+  const subject = example.call == "default" ? paths.basename(filesPath.style(), example.module).slice(0, paths.basename(filesPath.style(), example.module).length - paths.extname(filesPath.style(), example.module).length) : example.call.split(".").join(" ")
   return `${subject} regression`
 }
 
@@ -196,21 +192,21 @@ function pythonWord(part: string): bool {
 }
 
 function pythonImport(module: string): PythonImport | null uses files {
-  const base = paths.basename(style(), module)
+  const base = paths.basename(filesPath.style(), module)
   let parts = [base.endsWith(".py") ? base.slice(0, base.length - 3) : base]
   if (parts[0] == "__init__") {
     parts = []
   }
-  let dir = paths.dirname(style(), module)
-  while (pythonProject.stands(dir, "__init__.py") && paths.dirname(style(), dir) != dir) {
-    parts = [paths.basename(style(), dir), ...parts]
-    dir = paths.dirname(style(), dir)
+  let dir = paths.dirname(filesPath.style(), module)
+  while (pythonProject.stands(dir, "__init__.py") && paths.dirname(filesPath.style(), dir) != dir) {
+    parts = [paths.basename(filesPath.style(), dir), ...parts]
+    dir = paths.dirname(filesPath.style(), dir)
   }
   return parts.length > 0 && parts.every(pythonWord) ? { root: dir, dotted: parts.join(".") } : null
 }
 
 function posixRelative(from: string, to: string): string uses files {
-  return (paths.relative(style(), from, to) ?? to).split("\\").join("/")
+  return (paths.relative(filesPath.style(), from, to) ?? to).split("\\").join("/")
 }
 
 function pythonPair(seen: Seen): string {
@@ -227,11 +223,11 @@ function pythonReproducer(spec: ReproducerSpec, expected: Seen, reported: Seen |
   }
   const imported = pythonImport(spec.module)
   if (imported == null) {
-    return { content: "", refused: `${paths.basename(style(), spec.module)} is not importable by name (its file or a package folder above it is not a Python name)` }
+    return { content: "", refused: `${paths.basename(filesPath.style(), spec.module)} is not importable by name (its file or a package folder above it is not a Python name)` }
   }
   const words = wordsOf(spec.name)
   const title = words.map(word => word[0].toUpperCase() + word.slice(1)).join("")
-  const hop = posixRelative(paths.dirname(style(), spec.file), imported.root)
+  const hop = posixRelative(paths.dirname(filesPath.style(), spec.file), imported.root)
   const pyList = (values: json.Value[] | null): string => (values ?? []).map(pythonLiteral).join(", ")
   const rest = segments.slice(1).map(segment => `.${segment}`).join("")
   const call = `importlib.import_module(${pythonString(imported.dotted)}).${segments[0]}${example.construct != null ? `(${pyList(example.construct)})` : ""}${rest}`
@@ -277,7 +273,7 @@ function scriptReproducer(spec: ReproducerSpec, expected: Seen, reported: Seen |
   const example = spec.example
   const writer = spec.writer
   const extension = extname(spec.module)
-  const source = paths.basename(style(), spec.module)
+  const source = paths.basename(filesPath.style(), spec.module)
   if (writer == "jest" && (extension == ".mts" || extension == ".cts")) {
     return { content: "", refused: `how a jest test imports a ${extension} source depends on the project's transform and module mapping, so reproduce writes none for ${source}: write this test by hand` }
   }
@@ -287,7 +283,7 @@ function scriptReproducer(spec: ReproducerSpec, expected: Seen, reported: Seen |
   const framework = writer != "node-test"
   const requires = writer == "jest" && spec.esm != true && !TYPED_SOURCES.includes(extension)
   const typed = reproducerExtension(writer, spec.module) == ".ts"
-  const hop = posixRelative(paths.dirname(style(), spec.file), spec.module)
+  const hop = posixRelative(paths.dirname(filesPath.style(), spec.file), spec.module)
   const pointed = hop.startsWith(".") ? hop : `./${hop}`
   const specifier = framework && extension == ".ts" ? pointed.slice(0, pointed.length - extension.length) : pointed
   const jsList = (values: json.Value[] | null): string => (values ?? []).map(nodeData).join(", ")

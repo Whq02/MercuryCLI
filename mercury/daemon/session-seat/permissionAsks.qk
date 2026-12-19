@@ -537,7 +537,7 @@ function mintGitInitAsk(folder: string): GitInitMint uses files, shell, clock, r
       return { requestId: a.requestId, refused: null }
     }
   }
-  const requestId = `git-init:${controlSocket.hex(shaone.digest(folder.bytes())).slice(0, 12)}`
+  const requestId = `git-init:${numerals.hex(shaone.digest(folder.bytes())).slice(0, 12)}`
   const sidecar = readGitInitAsksToRewrite()
   if (sidecar != null) {
     let next = sidecar

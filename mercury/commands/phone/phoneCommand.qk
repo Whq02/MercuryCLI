@@ -43,10 +43,6 @@ door function isTurning(): bool {
   return turning
 }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function said(words: string): Said {
   return { words, askFirst: false }
 }
@@ -57,8 +53,8 @@ function folder(): string uses files, shell {
 
 function doorAsk(what: string): Map<string, json.Value> {
   let m: Map<string, json.Value> = new Map()
-  m.set("op", str(sessionVerbs.daemonOp("phoneDoor")))
-  m.set("do", str(what))
+  m.set("op", jsonvalue.text(sessionVerbs.daemonOp("phoneDoor")))
+  m.set("do", jsonvalue.text(what))
   return m
 }
 
@@ -203,10 +199,6 @@ function britishTime(): bool uses shell {
   return false
 }
 
-function two(n: int): string {
-  return n < 10 ? `0${n}` : `${n}`
-}
-
 function when(at: string): string uses files, shell {
   const ms = siblingPairing.instantMs(at)
   const c = ms == null ? null : dates.civil(localtime.local(localtime.load(), ms))
@@ -214,9 +206,9 @@ function when(at: string): string uses files, shell {
     return "Invalid Date"
   }
   if (britishTime()) {
-    return `${c.day} ${MONTHS[c.month - 1]} ${c.year}, ${two(c.hour)}:${two(c.minute)}`
+    return `${c.day} ${MONTHS[c.month - 1]} ${c.year}, ${numerals.two(c.hour)}:${numerals.two(c.minute)}`
   }
-  return `${MONTHS[c.month - 1]} ${c.day}, ${c.year}, ${c.hour % 12 == 0 ? 12 : c.hour % 12}:${two(c.minute)} ${c.hour < 12 ? "AM" : "PM"}`
+  return `${MONTHS[c.month - 1]} ${c.day}, ${c.year}, ${c.hour % 12 == 0 ? 12 : c.hour % 12}:${numerals.two(c.minute)} ${c.hour < 12 ? "AM" : "PM"}`
 }
 
 function timeOfDay(at: string): string uses files, shell {
@@ -226,9 +218,9 @@ function timeOfDay(at: string): string uses files, shell {
     return "Invalid Date"
   }
   if (britishTime()) {
-    return `${two(c.hour)}:${two(c.minute)}:${two(c.second)}`
+    return `${numerals.two(c.hour)}:${numerals.two(c.minute)}:${numerals.two(c.second)}`
   }
-  return `${c.hour % 12 == 0 ? 12 : c.hour % 12}:${two(c.minute)}:${two(c.second)} ${c.hour < 12 ? "AM" : "PM"}`
+  return `${c.hour % 12 == 0 ? 12 : c.hour % 12}:${numerals.two(c.minute)}:${numerals.two(c.second)} ${c.hour < 12 ? "AM" : "PM"}`
 }
 
 function phonesWords(phones: pairing.PairedPhone[]): string uses files, shell {
@@ -310,7 +302,7 @@ function turnedOn(agreed: bool): Said uses files, shell, network, clock, random,
   let ask = doorAsk("open")
   ask.set("agreed", { kind: "bool", bool: agreed })
   const app = settings.app
-  if (app != null) ask.set("app", str(app))
+  if (app != null) ask.set("app", jsonvalue.text(app))
   const port = settings.port
   if (port != null) ask.set("port", { kind: "int", int: port })
   const reply = askTheDoor(ask, true)
@@ -436,7 +428,7 @@ function unpaired(device: string): string uses files, shell, network, clock, ran
     return `No phone named \u{201c}${device}\u{201d} is paired. ${phonesWords(phones)}`
   }
   let ask = doorAsk("unpair")
-  ask.set("device", str(selected.device))
+  ask.set("device", jsonvalue.text(selected.device))
   const reply = askTheDoor(ask, true)
   if (!reply.ok) {
     return refusedSaying(reply)

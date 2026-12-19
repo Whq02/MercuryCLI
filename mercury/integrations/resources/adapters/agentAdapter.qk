@@ -80,10 +80,6 @@ function kilobytes(bytes: int): int {
   return (bytes + 512) / 1024
 }
 
-function words(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function typedResultField(agentId: string, pointer: string, ref: resourceContracts.ParsedRef, file: Map<string, json.Value> | null, task: TaskRow | null): resourceContracts.ResourceResult {
   const prose = `its prose report is at mercury://agent/${agentId}?child=report`
   if (file == null) {
@@ -109,9 +105,9 @@ function typedResultField(agentId: string, pointer: string, ref: resourceContrac
   const yielded = wirecore.text(run, "yielded")
   const source = wirecore.text(file.get("contract") ?? null, "source")
   let structured: Map<string, json.Value> = new Map()
-  structured.set("id", words(agentId))
-  structured.set("pointer", words(pointer))
-  structured.set("status", words(status))
+  structured.set("id", jsonvalue.text(agentId))
+  structured.set("pointer", jsonvalue.text(pointer))
+  structured.set("status", jsonvalue.text(status))
   structured.set("value", value)
   return resourceContracts.found({
     ref: ref.canonical, kind: "agent", title: `${agentId} \u{2014} ${pointer == "" ? "checked result" : pointer}`,
@@ -156,15 +152,15 @@ function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.Resou
     const running = task != null && task.status == "running"
     const status = task != null ? agentStatusWord.agentStatusWord(task.status) : crewmateTranscriptReader.transcriptEndWords(view.end)
     let structured: Map<string, json.Value> = new Map()
-    structured.set("id", words(agentId))
-    structured.set("status", words(status))
+    structured.set("id", jsonvalue.text(agentId))
+    structured.set("status", jsonvalue.text(status))
     structured.set("running", { kind: "bool", bool: running })
     structured.set("hasFinalText", { kind: "bool", bool: view.finalText != null })
     structured.set("truncatedRead", { kind: "bool", bool: false })
     structured.set("toolCallsTotal", { kind: "int", int: view.toolCallsTotal })
     const model = view.model
     if (model != null) {
-      structured.set("model", words(model))
+      structured.set("model", jsonvalue.text(model))
     }
     return resourceContracts.found({
       ref: `${ref.canonical}?child=report`, kind: "agent", title: prompts.resourceAgentReportTitle(agentId), summary: prompts.resourceAgentReportSummary(status, running, view.toolCallsTotal, view.entryCount),
@@ -202,9 +198,9 @@ function resolveAgent(ref: resourceContracts.ParsedRef): resourceContracts.Resou
     checked = { ref: `${ref.canonical}/`, title: "checked result", summary: data == null ? said : `${said} \u{b7} fields ${jsonPointer.fieldsOf(data).join(", ")} \u{b7} one field via ${ref.canonical}/<field>` }
   }
   let structured: Map<string, json.Value> = new Map()
-  structured.set("id", words(agentId))
-  structured.set("type", words(task != null ? task.type : "agent"))
-  structured.set("status", words(status))
+  structured.set("id", jsonvalue.text(agentId))
+  structured.set("type", jsonvalue.text(task != null ? task.type : "agent"))
+  structured.set("status", jsonvalue.text(status))
   let summary = status
   let version = `${status}-${page == null ? 0 : page.total ?? 0}`
   if (task != null) {

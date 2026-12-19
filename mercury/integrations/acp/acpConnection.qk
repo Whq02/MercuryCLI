@@ -29,14 +29,10 @@ door function closed(): bool {
   return closedNow
 }
 
-function text(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function errorBody(e: RequestError): string {
   let body: Map<string, json.Value> = new Map()
   body.set("code", { kind: "int", int: e.code })
-  body.set("message", text(e.message))
+  body.set("message", jsonvalue.text(e.message))
   if (e.data != null) {
     body.set("data", e.data)
   }
@@ -65,7 +61,7 @@ function invalidRequest(data: json.Value): RequestError {
 
 function methodNotFound(method: string): RequestError {
   let data: Map<string, json.Value> = new Map()
-  data.set("method", text(method))
+  data.set("method", jsonvalue.text(method))
   return { code: -32601, message: `"Method not found": ${method}`, data: { kind: "map", map: data } }
 }
 
@@ -76,7 +72,7 @@ function invalidParams(sentence: string): RequestError {
 function details(message: string): json.Value {
   let data: Map<string, json.Value> = new Map()
   if (message != "") {
-    data.set("details", text(message))
+    data.set("details", jsonvalue.text(message))
   }
   return { kind: "map", map: data }
 }

@@ -306,7 +306,7 @@ function healed(allowRetry: bool, limitMs: int, reentered: bool): EnsureDaemonOu
   }
   daemonHome.ensureDaemonHomeDir(controlSocket.daemonDir())
   const sPath = startLockPath()
-  const ownerName = `start-${shell.self()}-${controlSocket.hex(random.bytes(4))}`
+  const ownerName = `start-${shell.self()}-${numerals.hex(random.bytes(4))}`
   const lock = files.lock(sPath) catch {
     const waited = awaitUsableOrGone(limitMs)
     if (waited.outcome == "usable") {

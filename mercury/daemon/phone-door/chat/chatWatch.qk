@@ -43,10 +43,6 @@ function chatNameOf(chat: string): ChatName | null {
   return { profile, session: chat.slice(dot + 1) }
 }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function frame(fields: Map<string, json.Value>): json.Value {
   return { kind: "map", map: fields }
 }
@@ -97,10 +93,10 @@ function coveredTo(mut chat: OpenChat, n: int) uses files, shell, clock, random 
 function tellEntry(mut chat: OpenChat, mut sights: Map<string, Sight>, from: int, device: string, logged: chatLog.Logged) uses files, shell {
   const entry = chatLines.dressed(logged.entry)
   let out: Map<string, json.Value> = new Map()
-  out.set("kind", str("entry"))
-  out.set("chat", str(chat.id))
+  out.set("kind", jsonvalue.text("entry"))
+  out.set("chat", jsonvalue.text(chat.id))
   out.set("n", { kind: "int", int: logged.n })
-  out.set("at", str(logged.at))
+  out.set("at", jsonvalue.text(logged.at))
   out.set("entry", entry)
   const request = wirecore.at(entry, "request")
   const agent = wirecore.at(request, "agent_id")
@@ -122,7 +118,7 @@ function tellEntry(mut chat: OpenChat, mut sights: Map<string, Sight>, from: int
     } else {
       const input = heldInput(chat, id, agent.kind == "string" ? agent.string : "", wirecore.text(request, "tool_use_id"), wirecore.text(request, "tool_name"))
       if (input != null) {
-        sight.full = { kind: "map", map: { kind: str("tool"), agent_id: agent, tool_name: wirecore.at(request, "tool_name"), tool_use_id: wirecore.at(request, "tool_use_id"), input } }
+        sight.full = { kind: "map", map: { kind: jsonvalue.text("tool"), agent_id: agent, tool_name: wirecore.at(request, "tool_name"), tool_use_id: wirecore.at(request, "tool_use_id"), input } }
       }
     }
   }
@@ -156,14 +152,14 @@ function stream(mut chat: OpenChat, mut watcher: Watcher) uses files, shell {
   const retraction = chatTail.retractionOf(chat.name.session, watcher.live, chat.tail, chat.partials)
   if (retraction != null) {
     chat.partials += 1
-    machine.tell(watcher.from, frame({ kind: str("partial"), chat: str(chat.id), offset: { kind: "int", int: retraction.offset }, row: retraction.row }))
+    machine.tell(watcher.from, frame({ kind: jsonvalue.text("partial"), chat: jsonvalue.text(chat.id), offset: { kind: "int", int: retraction.offset }, row: retraction.row }))
   }
   const text = chatTail.liveTextOf(chat.tail)
   const shown = text != null && chatLog.holdsText(chat.log, text.message, text.block) ? null : text
   const next = chatTail.partialsOf(chat.name.session, retraction == null ? watcher.live : null, shown, chat.partials)
   for (const partial of next.partials) {
     chat.partials += 1
-    machine.tell(watcher.from, frame({ kind: str("partial"), chat: str(chat.id), offset: { kind: "int", int: partial.offset }, row: partial.row }))
+    machine.tell(watcher.from, frame({ kind: jsonvalue.text("partial"), chat: jsonvalue.text(chat.id), offset: { kind: "int", int: partial.offset }, row: partial.row }))
   }
   watcher.live = next.told
 }
@@ -187,7 +183,7 @@ function windowFields(start: chatLog.WindowStart, mut out: Map<string, json.Valu
   out.set("first", { kind: "int", int: start.first })
   const within = start.within
   if (within != null) {
-    out.set("within", { kind: "map", map: { turn: str(within.turn), n: { kind: "int", int: within.n }, at: str(within.at) } })
+    out.set("within", { kind: "map", map: { turn: jsonvalue.text(within.turn), n: { kind: "int", int: within.n }, at: jsonvalue.text(within.at) } })
   }
 }
 
@@ -202,8 +198,8 @@ function pumpOne(mut chat: OpenChat, mut sights: Map<string, Sight>, mut watcher
       }
       watcher.told = true
       let out: Map<string, json.Value> = new Map()
-      out.set("kind", str("watching"))
-      out.set("chat", str(chat.id))
+      out.set("kind", jsonvalue.text("watching"))
+      out.set("chat", jsonvalue.text(chat.id))
       out.set("head", { kind: "int", int: chat.log.count })
       windowFields(watcher.start, out)
       machine.tell(watcher.from, frame(out))
@@ -221,8 +217,8 @@ function pumpOne(mut chat: OpenChat, mut sights: Map<string, Sight>, mut watcher
       if (paged.next > paged.last) {
         watcher.pages = watcher.pages.slice(1)
         let out: Map<string, json.Value> = new Map()
-        out.set("kind", str("page"))
-        out.set("chat", str(chat.id))
+        out.set("kind", jsonvalue.text("page"))
+        out.set("chat", jsonvalue.text(chat.id))
         out.set("before", { kind: "int", int: paged.before })
         windowFields(paged.start, out)
         machine.tell(watcher.from, frame(out))
@@ -286,13 +282,13 @@ door function watch(from: int, device: string, chat: string, after: int, least: 
   const name = chatNameOf(chat)
   const place = name == null ? null : directory.place(chat)
   if (name == null || place == null) {
-    machine.tell(from, frame({ kind: str("gone"), chat: str(chat) }))
+    machine.tell(from, frame({ kind: jsonvalue.text("gone"), chat: jsonvalue.text(chat) }))
     return
   }
   const id = chatIdOf(name)
   let open = opened(chats.get(id), folder, id, name, place.transcript, true, place.daemonDir, clock.now())
   if (after > open.log.count) {
-    machine.tell(from, frame({ kind: str("gone"), chat: str(chat) }))
+    machine.tell(from, frame({ kind: jsonvalue.text("gone"), chat: jsonvalue.text(chat) }))
     return
   }
   const start: chatLog.WindowStart = after > 0 || least == null ? { first: after + 1, within: null } : chatLog.windowOf(open.log, least ?? 0, waitingIn(open))
@@ -324,7 +320,7 @@ door function earlier(from: int, chat: string, before: int, least: int) uses fil
   const watcher = held?.watchers.get(from) ?? null
   const named = chatNameOf(chat)
   if (held == null || watcher == null || named == null || chatIdOf(named) != held.id || before > held.log.count + 1) {
-    machine.tell(from, frame({ kind: str("gone"), chat: str(chat) }))
+    machine.tell(from, frame({ kind: jsonvalue.text("gone"), chat: jsonvalue.text(chat) }))
     return
   }
   let open: OpenChat = held
@@ -515,6 +511,6 @@ door function left(chat: string) uses files, shell, clock, random {
   chatKnown.drop(chat)
   for (const from of held.watchers.keys()) {
     watching.delete(from)
-    machine.tell(from, frame({ kind: str("gone"), chat: str(chat) }))
+    machine.tell(from, frame({ kind: jsonvalue.text("gone"), chat: jsonvalue.text(chat) }))
   }
 }

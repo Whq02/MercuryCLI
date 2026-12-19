@@ -93,10 +93,6 @@ function sessionSawUsage(): bool {
   return processState.getTotalCostUSD() > 0.0 || processState.getTotalAPIDuration() > 0 || processState.getTotalInputTokens() > 0 || processState.getTotalOutputTokens() > 0 || processState.getModelUsage().size > 0
 }
 
-function whole(n: int): json.Value {
-  return { kind: "int", int: n }
-}
-
 function amount(x: float): json.Value {
   const floor = Math.floor(x)
   const exact: float = floor
@@ -108,11 +104,11 @@ function amount(x: float): json.Value {
 
 function usageJson(usage: processState.ModelUsage): json.Value {
   let fields: Map<string, json.Value> = new Map()
-  fields.set("inputTokens", whole(usage.inputTokens))
-  fields.set("outputTokens", whole(usage.outputTokens))
-  fields.set("cacheReadInputTokens", whole(usage.cacheReadInputTokens))
-  fields.set("cacheCreationInputTokens", whole(usage.cacheCreationInputTokens))
-  fields.set("webSearchRequests", whole(usage.webSearchRequests))
+  fields.set("inputTokens", jsonvalue.number(usage.inputTokens))
+  fields.set("outputTokens", jsonvalue.number(usage.outputTokens))
+  fields.set("cacheReadInputTokens", jsonvalue.number(usage.cacheReadInputTokens))
+  fields.set("cacheCreationInputTokens", jsonvalue.number(usage.cacheCreationInputTokens))
+  fields.set("webSearchRequests", jsonvalue.number(usage.webSearchRequests))
   fields.set("costUSD", amount(usage.costUSD))
   return { kind: "map", map: fields }
 }
@@ -131,7 +127,7 @@ function usagesJson(byModel: Map<string, processState.ModelUsage>): json.Value {
 function turnsJson(byModel: Map<string, int>): json.Value {
   let out: Map<string, json.Value> = new Map()
   for (const model of byModel.keys()) {
-    out.set(model, whole(byModel.get(model) ?? 0))
+    out.set(model, jsonvalue.number(byModel.get(model) ?? 0))
   }
   return { kind: "map", map: out }
 }
@@ -168,21 +164,21 @@ function saveCurrentSessionCosts() uses files, shell, clock, random {
   let window: Map<string, json.Value> = new Map()
   window.set("kind", { kind: "string", string: "session-cumulative" })
   window.set("sessionId", { kind: "string", string: sessionId })
-  window.set("savedAtMs", whole(clock.now()))
+  window.set("savedAtMs", jsonvalue.number(clock.now()))
   let fields: Map<string, json.Value> = new Map()
   fields.set("lastCostWindow", { kind: "map", map: window })
   fields.set("lastCost", amount(processState.getTotalCostUSD()))
-  fields.set("lastAPIDuration", whole(processState.getTotalAPIDuration()))
-  fields.set("lastAPIDurationWithoutRetries", whole(processState.getTotalAPIDurationWithoutRetries()))
-  fields.set("lastToolDuration", whole(processState.getTotalToolDuration()))
-  fields.set("lastDuration", whole(processState.getTotalDuration()))
-  fields.set("lastLinesAdded", whole(processState.getTotalLinesAdded()))
-  fields.set("lastLinesRemoved", whole(processState.getTotalLinesRemoved()))
-  fields.set("lastTotalInputTokens", whole(processState.getTotalInputTokens()))
-  fields.set("lastTotalOutputTokens", whole(processState.getTotalOutputTokens()))
-  fields.set("lastTotalCacheCreationInputTokens", whole(processState.getTotalCacheCreationInputTokens()))
-  fields.set("lastTotalCacheReadInputTokens", whole(processState.getTotalCacheReadInputTokens()))
-  fields.set("lastTotalWebSearchRequests", whole(processState.getTotalWebSearchRequests()))
+  fields.set("lastAPIDuration", jsonvalue.number(processState.getTotalAPIDuration()))
+  fields.set("lastAPIDurationWithoutRetries", jsonvalue.number(processState.getTotalAPIDurationWithoutRetries()))
+  fields.set("lastToolDuration", jsonvalue.number(processState.getTotalToolDuration()))
+  fields.set("lastDuration", jsonvalue.number(processState.getTotalDuration()))
+  fields.set("lastLinesAdded", jsonvalue.number(processState.getTotalLinesAdded()))
+  fields.set("lastLinesRemoved", jsonvalue.number(processState.getTotalLinesRemoved()))
+  fields.set("lastTotalInputTokens", jsonvalue.number(processState.getTotalInputTokens()))
+  fields.set("lastTotalOutputTokens", jsonvalue.number(processState.getTotalOutputTokens()))
+  fields.set("lastTotalCacheCreationInputTokens", jsonvalue.number(processState.getTotalCacheCreationInputTokens()))
+  fields.set("lastTotalCacheReadInputTokens", jsonvalue.number(processState.getTotalCacheReadInputTokens()))
+  fields.set("lastTotalWebSearchRequests", jsonvalue.number(processState.getTotalWebSearchRequests()))
   const fps = fpsTracker.getMetrics()
   if (fps != null) {
     fields.set("lastFpsAverage", amount(fps.averageFps))

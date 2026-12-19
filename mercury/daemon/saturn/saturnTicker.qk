@@ -323,10 +323,10 @@ function replayHeld(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWo
       if (banked == "held") {
         report.held += 1
         let d = details()
-        d.set("reason", saturn.str("parked-queued"))
-        d.set("scheduleId", saturn.str(h.scheduleId))
+        d.set("reason", jsonvalue.text("parked-queued"))
+        d.set("scheduleId", jsonvalue.text(h.scheduleId))
         d.set("dueAt", saturn.num(h.dueAt))
-        d.set("releasedFrom", saturn.str(h.reason))
+        d.set("releasedFrom", jsonvalue.text(h.reason))
         saturn.rowSaturnTickReceipt(home, by, "schedule-held", heldLine("parked-queued", 1, null), d)
       }
       continue
@@ -341,15 +341,15 @@ function replayHeld(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWo
       report.replayed += 1
       saturn.markSaturnFired(sessionId, h.scheduleId, now)
       let d = details()
-      d.set("outcome", saturn.str("fired-late"))
-      d.set("scheduleId", saturn.str(h.scheduleId))
+      d.set("outcome", jsonvalue.text("fired-late"))
+      d.set("scheduleId", jsonvalue.text(h.scheduleId))
       d.set("dueAt", saturn.num(h.dueAt))
       d.set("firedAt", saturn.num(now))
       d.set("heldMs", saturn.num(now - h.heldAt))
-      d.set("releasedFrom", saturn.str(h.reason))
+      d.set("releasedFrom", jsonvalue.text(h.reason))
       const note: string | null = heldSchedule == null ? null : heldSchedule.note
       if (note != null) {
-        d.set("note", saturn.str(note))
+        d.set("note", jsonvalue.text(note))
       }
       saturn.rowSaturnTickReceipt(home, by, "schedule-fire", `fired late — held since ${dates.iso(h.heldAt)} (${h.reason})${reasonClause(heldSchedule)}`, d)
     } else {
@@ -396,8 +396,8 @@ function fireDue(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorke
       const marked = saturn.markSaturnFired(sessionId, schedule.id, now)
       report.missed += 1
       let d = details()
-      d.set("outcome", saturn.str("missed-expired"))
-      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("outcome", jsonvalue.text("missed-expired"))
+      d.set("scheduleId", jsonvalue.text(schedule.id))
       d.set("dueAt", saturn.num(dueAt))
       d.set("lateMs", saturn.num(lateMs))
       d.set("windowMs", saturn.num(windowMs))
@@ -408,29 +408,29 @@ function fireDue(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorke
     if (resolved.kind == "no-credential") {
       const missReason: saturn.HeldReason = resolved.code == "unreachable" ? "unreachable" : "signed-out"
       let d = details()
-      d.set("reason", saturn.str(missReason))
-      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("reason", jsonvalue.text(missReason))
+      d.set("scheduleId", jsonvalue.text(schedule.id))
       d.set("dueAt", saturn.num(dueAt))
-      d.set("family", saturn.str(schedule.account.family))
-      d.set("source", saturn.str(schedule.account.source))
-      d.set("derivationRefusal", saturn.str(resolved.reason))
+      d.set("family", jsonvalue.text(schedule.account.family))
+      d.set("source", jsonvalue.text(schedule.account.source))
+      d.set("derivationRefusal", jsonvalue.text(resolved.reason))
       holdDue(rec, { scheduleId: schedule.id, dueAt, reason: missReason, envelope: envelopeOf(schedule, dueAt), heldAt: now }, `${heldLine(missReason, heldNowCount + 1, null)} — ${resolved.reason}`, d, report, heldNowCount)
       continue
     }
     const fireAccount = resolved.account
     if (resolved.identityMismatch) {
       let d = details()
-      d.set("reason", saturn.str("account-mismatch"))
-      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("reason", jsonvalue.text("account-mismatch"))
+      d.set("scheduleId", jsonvalue.text(schedule.id))
       d.set("dueAt", saturn.num(dueAt))
-      d.set("family", saturn.str(fireAccount.family))
+      d.set("family", jsonvalue.text(fireAccount.family))
       const captured = identityLabelOf(schedule.account)
       if (captured != null) {
-        d.set("capturedIdentity", saturn.str(captured))
+        d.set("capturedIdentity", jsonvalue.text(captured))
       }
       const live = identityLabelOf(fireAccount)
       if (live != null) {
-        d.set("liveIdentity", saturn.str(live))
+        d.set("liveIdentity", jsonvalue.text(live))
       }
       holdDue(rec, { scheduleId: schedule.id, dueAt, reason: "account-mismatch", envelope: envelopeOf(schedule, dueAt), heldAt: now, mismatchIdentity: live }, heldLine("account-mismatch", heldNowCount + 1, fireAccount.family), d, report, heldNowCount)
       continue
@@ -441,11 +441,11 @@ function fireDue(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorke
       const reason = heldReasonOf(holdState)
       const held: saturn.HeldFireV1 = { scheduleId: schedule.id, dueAt, reason, envelope: envelopeOf(schedule, dueAt), heldAt: now }
       let d = details()
-      d.set("reason", saturn.str(reason))
-      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("reason", jsonvalue.text(reason))
+      d.set("scheduleId", jsonvalue.text(schedule.id))
       d.set("dueAt", saturn.num(dueAt))
-      d.set("family", saturn.str(fireAccount.family))
-      d.set("source", saturn.str(fireAccount.source))
+      d.set("family", jsonvalue.text(fireAccount.family))
+      d.set("source", jsonvalue.text(fireAccount.source))
       if (verdict.state == "rate-limited") {
         const retryAt = verdict.retryAt
         if (retryAt != null) {
@@ -459,8 +459,8 @@ function fireDue(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorke
         saturn.rowSaturnTickReceipt(home, by, "schedule-held", heldLine(reason, heldNowCount, null), d)
       } else if (outcome == "cap") {
         let c = details()
-        c.set("reason", saturn.str(reason))
-        c.set("scheduleId", saturn.str(schedule.id))
+        c.set("reason", jsonvalue.text(reason))
+        c.set("scheduleId", jsonvalue.text(schedule.id))
         c.set("dueAt", saturn.num(dueAt))
         c.set("cap", { kind: "bool", bool: true })
         saturn.rowSaturnTickReceipt(home, by, "schedule-held", `held-fire cap reached — the due fire of '${schedule.id}' could not be banked (release held fires first)`, c)
@@ -469,8 +469,8 @@ function fireDue(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWorke
     }
     if (action.kind == "fire" && parked && (action.onParked ?? "wake") == "queue") {
       let d = details()
-      d.set("reason", saturn.str("parked-queued"))
-      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("reason", jsonvalue.text("parked-queued"))
+      d.set("scheduleId", jsonvalue.text(schedule.id))
       d.set("dueAt", saturn.num(dueAt))
       holdDue(rec, { scheduleId: schedule.id, dueAt, reason: "parked-queued", envelope: envelopeOf(schedule, dueAt), heldAt: now }, heldLine("parked-queued", 1, null), d, report, heldNowCount)
       continue
@@ -493,23 +493,23 @@ function settleSessionFire(rec: concourseRecord.ConcourseWorkerRecordV1, schedul
       saturn.refreshSaturnScheduleAccount(rec.sessionId, schedule.id, fireAccount, schedule.action.kind == "fire" ? fireModelKey : null)
     }
     let d = details()
-    d.set("outcome", saturn.str(lateMs > 60000 ? "fired-late" : "fired"))
-    d.set("scheduleId", saturn.str(schedule.id))
+    d.set("outcome", jsonvalue.text(lateMs > 60000 ? "fired-late" : "fired"))
+    d.set("scheduleId", jsonvalue.text(schedule.id))
     d.set("dueAt", saturn.num(dueAt))
     d.set("firedAt", saturn.num(now))
     d.set("lateMs", saturn.num(lateMs))
-    d.set("kind", saturn.str(schedule.action.kind))
+    d.set("kind", jsonvalue.text(schedule.action.kind))
     const note = schedule.note
     if (note != null) {
-      d.set("note", saturn.str(note))
+      d.set("note", jsonvalue.text(note))
     }
     if (movedFromFamily != null) {
-      d.set("firedOnFamily", saturn.str(fireAccount.family))
-      d.set("movedFromFamily", saturn.str(movedFromFamily))
+      d.set("firedOnFamily", jsonvalue.text(fireAccount.family))
+      d.set("movedFromFamily", jsonvalue.text(movedFromFamily))
     }
     const born = effect.sessionId
     if (born != null) {
-      d.set("bornSessionId", saturn.str(born))
+      d.set("bornSessionId", jsonvalue.text(born))
     }
     const head = lateMs > 60000 ? `fired ~${saturn.roundDiv(lateMs, 60000)}m late (${saturn.describeWhen(schedule.when)})` : `fired (${saturn.describeWhen(schedule.when)})`
     saturn.rowSaturnTickReceipt(home, by, "schedule-fire", head + reasonClause(schedule) + movedClause, d)
@@ -521,19 +521,19 @@ function settleSessionFire(rec: concourseRecord.ConcourseWorkerRecordV1, schedul
     if (held == "held") {
       report.held += 1
       let d = details()
-      d.set("reason", saturn.str("admission-refused"))
-      d.set("scheduleId", saturn.str(schedule.id))
+      d.set("reason", jsonvalue.text("admission-refused"))
+      d.set("scheduleId", jsonvalue.text(schedule.id))
       d.set("dueAt", saturn.num(dueAt))
-      d.set("detail", detail == null ? null : saturn.str(detail))
+      d.set("detail", detail == null ? null : jsonvalue.text(detail))
       saturn.rowSaturnTickReceipt(home, by, "schedule-held", `held: the admission refused — ${detail ?? "no detail"}`, d)
     }
     return
   }
   let d = details()
-  d.set("outcome", saturn.str("failed"))
-  d.set("scheduleId", saturn.str(schedule.id))
+  d.set("outcome", jsonvalue.text("failed"))
+  d.set("scheduleId", jsonvalue.text(schedule.id))
   d.set("dueAt", saturn.num(dueAt))
-  d.set("detail", detail == null ? null : saturn.str(detail))
+  d.set("detail", detail == null ? null : jsonvalue.text(detail))
   saturn.rowSaturnTickReceipt(home, by, "schedule-fire", `fire failed — ${detail ?? "no detail"}`, d)
 }
 

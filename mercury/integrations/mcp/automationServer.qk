@@ -51,20 +51,16 @@ function toolSpecs(): ToolSpec[] {
   ]
 }
 
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function object(fields: Map<string, json.Value>): json.Value {
   return { kind: "map", map: fields }
 }
 
 function serverInfo(): json.Value {
   let info: Map<string, json.Value> = new Map()
-  info.set("name", str("mercury"))
-  info.set("title", str("Mercury CLI"))
-  info.set("version", str(product.MERCURY_VERSION))
-  info.set("websiteUrl", str("https://mercury-cli.ai"))
+  info.set("name", jsonvalue.text("mercury"))
+  info.set("title", jsonvalue.text("Mercury CLI"))
+  info.set("version", jsonvalue.text(product.MERCURY_VERSION))
+  info.set("websiteUrl", jsonvalue.text("https://mercury-cli.ai"))
   return object(info)
 }
 
@@ -96,7 +92,7 @@ function fieldIssue(field: Field, value: json.Value): string {
     if (value != null && value.kind == "string" && MODES.includes(value.string)) {
       return ""
     }
-    return `Invalid option: expected one of ${MODES.map(m => json.stringify(str(m))).join("|")}`
+    return `Invalid option: expected one of ${MODES.map(m => json.stringify(jsonvalue.text(m))).join("|")}`
   }
   if (field.kind == "int") {
     if (value == null || value.kind != "int" && value.kind != "decimal") {
@@ -145,7 +141,7 @@ function validate(spec: ToolSpec, args: Map<string, json.Value>): string {
   let extra: string[] = []
   for (const key of args.keys()) {
     if (!spec.fields.some(field => field.name == key)) {
-      extra.push(json.stringify(str(key)))
+      extra.push(json.stringify(jsonvalue.text(key)))
     }
   }
   if (extra.length > 0) {
@@ -158,8 +154,8 @@ function listed(): json.Value {
   let rows: json.Value[] = []
   for (const spec of toolSpecs()) {
     let row: Map<string, json.Value> = new Map()
-    row.set("name", str(spec.name))
-    row.set("description", str(spec.description))
+    row.set("name", jsonvalue.text(spec.name))
+    row.set("description", jsonvalue.text(spec.description))
     row.set("inputSchema", wirecore.parse(spec.schema))
     row.set("annotations", wirecore.parse(spec.annotations))
     rows.push(object(row))
@@ -171,10 +167,10 @@ function listed(): json.Value {
 
 function templates(): json.Value {
   let row: Map<string, json.Value> = new Map()
-  row.set("name", str("project-records"))
-  row.set("uriTemplate", str(TEMPLATE))
-  row.set("description", str("Read-only Mercury project records, using the same references as Inspect."))
-  row.set("mimeType", str("application/json"))
+  row.set("name", jsonvalue.text("project-records"))
+  row.set("uriTemplate", jsonvalue.text(TEMPLATE))
+  row.set("description", jsonvalue.text("Read-only Mercury project records, using the same references as Inspect."))
+  row.set("mimeType", jsonvalue.text("application/json"))
   let result: Map<string, json.Value> = new Map()
   result.set("resourceTemplates", { kind: "list", list: [object(row)] })
   return object(result)
@@ -183,7 +179,7 @@ function templates(): json.Value {
 function errorOf(code: int, message: string, data: json.Value, status: int): Served {
   let error: Map<string, json.Value> = new Map()
   error.set("code", { kind: "int", int: code })
-  error.set("message", str(message))
+  error.set("message", jsonvalue.text(message))
   if (data != null) {
     error.set("data", data)
   }
@@ -196,8 +192,8 @@ function answered(result: json.Value): Served {
 
 function toolText(text: string, structured: json.Value, isError: bool): Served {
   let block: Map<string, json.Value> = new Map()
-  block.set("type", str("text"))
-  block.set("text", str(text))
+  block.set("type", jsonvalue.text("text"))
+  block.set("text", jsonvalue.text(text))
   let result: Map<string, json.Value> = new Map()
   result.set("content", { kind: "list", list: [object(block)] })
   if (structured != null) {
@@ -215,14 +211,14 @@ function wordsOf(e: automationBridge.Failed): string {
 
 function refusal(message: string): Served {
   let structured: Map<string, json.Value> = new Map()
-  structured.set("code", str("permission_denied"))
-  structured.set("message", str(message))
+  structured.set("code", jsonvalue.text("permission_denied"))
+  structured.set("message", jsonvalue.text(message))
   return toolText(message, object(structured), true)
 }
 
 function withOp(op: string, args: Map<string, json.Value>): Map<string, json.Value> {
   let input: Map<string, json.Value> = new Map()
-  input.set("op", str(op))
+  input.set("op", jsonvalue.text(op))
   for (const [key, value] of args) {
     input.set(key, value)
   }
@@ -243,10 +239,10 @@ function call(s: Server, params: json.Value, callKey: string): Served uses files
   const raw = wirecore.at(params, "arguments")
   if (raw != null && raw.kind != "map") {
     let issue: Map<string, json.Value> = new Map()
-    issue.set("expected", str("record"))
-    issue.set("code", str("invalid_type"))
-    issue.set("path", { kind: "list", list: [str("params"), str("arguments")] })
-    issue.set("message", str(`Invalid input: expected record, received ${typeName(raw)}`))
+    issue.set("expected", jsonvalue.text("record"))
+    issue.set("code", jsonvalue.text("invalid_type"))
+    issue.set("path", { kind: "list", list: [jsonvalue.text("params"), jsonvalue.text("arguments")] })
+    issue.set("message", jsonvalue.text(`Invalid input: expected record, received ${typeName(raw)}`))
     return errorOf(-32602, `Invalid tools/call request: ${json.stringify({ kind: "list", list: [object(issue)] }, 2)}`, null, 200)
   }
   const args: Map<string, json.Value> = raw == null ? new Map() : raw.map
@@ -273,14 +269,14 @@ function call(s: Server, params: json.Value, callKey: string): Served uses files
 
 function resourcesListed(s: Server): Served uses files, shell, screen, network, clock, random, secrets {
   let ask: Map<string, json.Value> = new Map()
-  ask.set("op", str("resources"))
+  ask.set("op", jsonvalue.text("resources"))
   try {
     const result = automationBridge.query(s.options, s.reach, ask)
     let rows: json.Value[] = []
     for (const row of wirecore.list(result, "resources")) {
       let fields: Map<string, json.Value> = new Map()
-      fields.set("description", wirecore.at(row, "description") ?? str("Read-only Mercury project records, using the same references as Inspect."))
-      fields.set("mimeType", wirecore.at(row, "mimeType") ?? str("application/json"))
+      fields.set("description", wirecore.at(row, "description") ?? jsonvalue.text("Read-only Mercury project records, using the same references as Inspect."))
+      fields.set("mimeType", wirecore.at(row, "mimeType") ?? jsonvalue.text("application/json"))
       if (row != null && row.kind == "map") {
         for (const [key, value] of row.map) {
           fields.set(key, value)
@@ -302,18 +298,18 @@ function resourceRead(s: Server, params: json.Value): Served uses files, shell, 
   const uri = wirecore.text(params, "uri")
   if (!uri.startsWith("mercury://")) {
     let data: Map<string, json.Value> = new Map()
-    data.set("uri", str(uri))
+    data.set("uri", jsonvalue.text(uri))
     return errorOf(-32602, `Resource not found: ${uri}`, object(data), 200)
   }
   let ask: Map<string, json.Value> = new Map()
-  ask.set("op", str("resource"))
-  ask.set("ref", str(uri))
+  ask.set("op", jsonvalue.text("resource"))
+  ask.set("ref", jsonvalue.text(uri))
   try {
     const result = automationBridge.query(s.options, s.reach, ask)
     let content: Map<string, json.Value> = new Map()
-    content.set("uri", str(uri))
-    content.set("mimeType", str("application/json"))
-    content.set("text", str(json.stringify(result)))
+    content.set("uri", jsonvalue.text(uri))
+    content.set("mimeType", jsonvalue.text("application/json"))
+    content.set("text", jsonvalue.text(json.stringify(result)))
     let out: Map<string, json.Value> = new Map()
     out.set("contents", { kind: "list", list: [object(content)] })
     return answered(object(out))
@@ -335,15 +331,15 @@ function envelopeIssue(params: json.Value): Served | null {
   const version = claimedVersion(params) ?? "unknown"
   if (version != protocolClient.MODERN_PROTOCOL_VERSION) {
     let data: Map<string, json.Value> = new Map()
-    data.set("supported", { kind: "list", list: [str(protocolClient.MODERN_PROTOCOL_VERSION)] })
-    data.set("requested", str(version))
+    data.set("supported", { kind: "list", list: [jsonvalue.text(protocolClient.MODERN_PROTOCOL_VERSION)] })
+    data.set("requested", jsonvalue.text(version))
     return errorOf(-32602, `Unsupported protocol version: ${version} (supported versions: ${protocolClient.MODERN_PROTOCOL_VERSION})`, object(data), 400)
   }
   const capabilitiesKey = "io.modelcontextprotocol/clientCapabilities"
   if (wirecore.at(meta, capabilitiesKey) == null) {
     let issue: Map<string, json.Value> = new Map()
-    issue.set("key", str(capabilitiesKey))
-    issue.set("problem", str("missing"))
+    issue.set("key", jsonvalue.text(capabilitiesKey))
+    issue.set("problem", jsonvalue.text("missing"))
     let data: Map<string, json.Value> = new Map()
     data.set("envelope", object(issue))
     return errorOf(-32602, `Invalid _meta envelope for protocol revision ${protocolClient.MODERN_PROTOCOL_VERSION}: ${capabilitiesKey}: missing`, object(data), 400)
@@ -359,10 +355,10 @@ function stamped(served: Served, method: string): Served {
     return served
   }
   let fields = result.map
-  fields.set("resultType", str("complete"))
+  fields.set("resultType", jsonvalue.text("complete"))
   if (CACHEABLE.includes(method)) {
     fields.set("ttlMs", { kind: "int", int: 0 })
-    fields.set("cacheScope", str("private"))
+    fields.set("cacheScope", jsonvalue.text("private"))
   }
   let meta: Map<string, json.Value> = new Map()
   meta.set(mcpServer.SERVER_INFO_META_KEY, serverInfo())
@@ -373,7 +369,7 @@ function stamped(served: Served, method: string): Served {
 function initialized(params: json.Value): json.Value {
   const asked = wirecore.text(params, "protocolVersion")
   let result: Map<string, json.Value> = new Map()
-  result.set("protocolVersion", str(protocolClient.SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : protocolClient.LATEST_PROTOCOL_VERSION))
+  result.set("protocolVersion", jsonvalue.text(protocolClient.SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : protocolClient.LATEST_PROTOCOL_VERSION))
   result.set("capabilities", capabilities())
   result.set("serverInfo", serverInfo())
   return object(result)
@@ -381,7 +377,7 @@ function initialized(params: json.Value): json.Value {
 
 function discovered(): json.Value {
   let result: Map<string, json.Value> = new Map()
-  result.set("supportedVersions", { kind: "list", list: [str(protocolClient.MODERN_PROTOCOL_VERSION)] })
+  result.set("supportedVersions", { kind: "list", list: [jsonvalue.text(protocolClient.MODERN_PROTOCOL_VERSION)] })
   result.set("capabilities", capabilities())
   return object(result)
 }
@@ -420,12 +416,12 @@ function serve(s: Server, method: string, params: json.Value, callKey: string = 
 function reply(id: json.Value, out: Served): string {
   let line: Map<string, json.Value> = new Map()
   if (out.error != null) {
-    line.set("jsonrpc", str("2.0"))
+    line.set("jsonrpc", jsonvalue.text("2.0"))
     line.set("id", id)
     line.set("error", out.error)
   } else {
     line.set("result", out.result)
-    line.set("jsonrpc", str("2.0"))
+    line.set("jsonrpc", jsonvalue.text("2.0"))
     line.set("id", id)
   }
   return json.stringify(object(line))

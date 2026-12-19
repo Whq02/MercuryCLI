@@ -804,7 +804,7 @@ function treeDenial(reach: Reach, roots: string[], stand: commandViews.Stand, wa
   const budget = scanCeiling.scanCeiling()
   let visited = 0
   let queue: string[] = []
-  for (const folder of commandViews.unique(stand.cwds.concat(stand.left))) {
+  for (const folder of [...new Set(stand.cwds.concat(stand.left))]) {
     for (const root of roots) {
       const place = commandViews.placedPath(root, stand)
       if (place.folders.includes(folder)) {

@@ -20,31 +20,27 @@ type Token = { start: int, end: int, text: string }
 
 failure SnapshotFailed { message: string }
 
-function style(): paths.Style uses files {
-  return filesPath.style()
-}
-
 function standsInside(outer: string, inner: string): bool uses files {
-  return outer != inner && paths.within(style(), outer, inner)
+  return outer != inner && paths.within(filesPath.style(), outer, inner)
 }
 
 function goWorkspace(source: string, gowork: string): Workspace uses files fails SnapshotFailed {
   if (gowork != "" && gowork != "off") {
-    if (!paths.isAbsolute(style(), gowork) || !standsInside(paths.dirname(style(), gowork), source)) {
+    if (!paths.isAbsolute(filesPath.style(), gowork) || !standsInside(paths.dirname(filesPath.style(), gowork), source)) {
       fail SnapshotFailed { message: prompts.goWorkElsewhere(gowork) }
     }
-    return { real: paths.dirname(style(), gowork), work: gowork }
+    return { real: paths.dirname(filesPath.style(), gowork), work: gowork }
   }
   let module = ""
-  let dir = paths.dirname(style(), source)
+  let dir = paths.dirname(filesPath.style(), source)
   while (true) {
-    if (module == "" && folders.exists(paths.join(style(), dir, "go.mod"))) {
+    if (module == "" && folders.exists(paths.join(filesPath.style(), dir, "go.mod"))) {
       module = dir
     }
-    if (gowork != "off" && folders.exists(paths.join(style(), dir, "go.work"))) {
-      return { real: dir, work: paths.join(style(), dir, "go.work") }
+    if (gowork != "off" && folders.exists(paths.join(filesPath.style(), dir, "go.work"))) {
+      return { real: dir, work: paths.join(filesPath.style(), dir, "go.work") }
     }
-    const parent = paths.dirname(style(), dir)
+    const parent = paths.dirname(filesPath.style(), dir)
     if (parent == dir) {
       break
     }
@@ -102,7 +98,7 @@ function localPaths(text: string): LocalPath[] uses files {
     } else if (verb == "replace" && arrow > 0 && entry.length == arrow + 2) {
       path = entry[arrow + 1]
     }
-    if (path != null && (verb == "use" || regex.test(LOCAL_PATH, path.text) || paths.isAbsolute(style(), path.text))) {
+    if (path != null && (verb == "use" || regex.test(LOCAL_PATH, path.text) || paths.isAbsolute(filesPath.style(), path.text))) {
       found.push({ start: path.start, end: path.end, path: path.text })
     }
   }
@@ -110,7 +106,7 @@ function localPaths(text: string): LocalPath[] uses files {
 }
 
 function copyOf(s: GoSnapshot, path: string): string uses files {
-  return paths.join(style(), s.root, paths.relative(style(), s.real, path) ?? "")
+  return paths.join(filesPath.style(), s.root, paths.relative(filesPath.style(), s.real, path) ?? "")
 }
 
 function fileOf(s: GoSnapshot, copy: string): CopiedFile | null uses files {
@@ -120,13 +116,13 @@ function fileOf(s: GoSnapshot, copy: string): CopiedFile | null uses files {
 function importPath(s: GoSnapshot, dir: string): string | null uses files {
   let at = dir
   while (at == s.root || standsInside(s.root, at)) {
-    const module = fileOf(s, paths.join(style(), at, "go.mod"))
+    const module = fileOf(s, paths.join(filesPath.style(), at, "go.mod"))
     if (module != null) {
       const m = regex.find(MODULE_LINE, module.text, 0)
       if (m != null) {
         const name = regex.group(m, module.text, 1) ?? regex.group(m, module.text, 2) ?? ""
         let parts = [name]
-        for (const part of (paths.relative(style(), at, dir) ?? "").split("\\").join("/").split("/")) {
+        for (const part of (paths.relative(filesPath.style(), at, dir) ?? "").split("\\").join("/").split("/")) {
           if (part != "") {
             parts.push(part)
           }
@@ -134,7 +130,7 @@ function importPath(s: GoSnapshot, dir: string): string | null uses files {
         return parts.join("/")
       }
     }
-    const parent = paths.dirname(style(), at)
+    const parent = paths.dirname(filesPath.style(), at)
     if (parent == at) {
       break
     }
@@ -161,7 +157,7 @@ function dispose(s: GoSnapshot): string | null uses files {
 }
 
 function wantedName(name: string, dir: string): bool uses files {
-  return name.endsWith(".go") || MODULE_FILES.includes(name) || (name == "modules.txt" && paths.basename(style(), dir) == "vendor")
+  return name.endsWith(".go") || MODULE_FILES.includes(name) || (name == "modules.txt" && paths.basename(filesPath.style(), dir) == "vendor")
 }
 
 function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths: string[]) => string uses files, shell, random fails files.Denied | shell.NotStarted, gowork: string): GoSnapshot uses files, shell, random fails SnapshotFailed {
@@ -177,7 +173,7 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
       fail SnapshotFailed { message: `ENOENT: no such file or directory, scandir '${dir}'` }
     }
     for (const entry of entries) {
-      const path = paths.join(style(), dir, entry.name)
+      const path = paths.join(filesPath.style(), dir, entry.name)
       if (regex.test(SKIPPED_NAME, entry.name) || entry.name == "testdata" || entry.name == "node_modules") {
         continue
       }
@@ -224,7 +220,7 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
   if (denied != "") {
     fail SnapshotFailed { message: prompts.goNeedsRead(real, denied) }
   }
-  let base = paths.join(style(), filesPath.tmpdir(), `go-move-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 6)}`)
+  let base = paths.join(filesPath.style(), filesPath.tmpdir(), `go-move-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 6)}`)
   try {
     files.mkdir(base)
     base = files.realpath(base)
@@ -232,17 +228,17 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
     fail SnapshotFailed { message: `ENOENT: no such file or directory, mkdtemp '${base}'` }
   }
   const folder = base
-  const root = paths.join(style(), folder, "workspace")
-  const scratch = paths.join(style(), folder, "worker")
+  const root = paths.join(filesPath.style(), folder, "workspace")
+  const scratch = paths.join(filesPath.style(), folder, "worker")
   try {
     files.mkdir(scratch)
     let copied: Map<string, CopiedFile> = new Map()
     let writes: CopiedFile[] = []
     let contents: string[] = []
     for (const path of planned) {
-      const copy = paths.join(style(), root, paths.relative(style(), real, path) ?? "")
+      const copy = paths.join(filesPath.style(), root, paths.relative(filesPath.style(), real, path) ?? "")
       if (files.system() == "windows" && copy.length >= WINDOWS_MAX_PATH) {
-        fail SnapshotFailed { message: prompts.goWindowsPath((paths.relative(style(), real, path) ?? "").split("\\").join("/"), copy.length, WINDOWS_MAX_PATH - 1) }
+        fail SnapshotFailed { message: prompts.goWindowsPath((paths.relative(filesPath.style(), real, path) ?? "").split("\\").join("/"), copy.length, WINDOWS_MAX_PATH - 1) }
       }
       let raw = sourceText
       if (hostPaths.foldCaseInsensitivePath(path) != sourceKey) {
@@ -254,17 +250,17 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
         fail SnapshotFailed { message: prompts.goNotUtf8(path) }
       }
       let content = raw
-      const name = paths.basename(style(), path)
+      const name = paths.basename(filesPath.style(), path)
       if (name == "go.mod" || name == "go.work") {
         const locals = localPaths(raw)
         for (let i = locals.length - 1; i >= 0; i -= 1) {
           const local = locals[i]
-          const target = paths.isAbsolute(style(), local.path) ? local.path : paths.join(style(), paths.dirname(style(), path), local.path)
+          const target = paths.isAbsolute(filesPath.style(), local.path) ? local.path : paths.join(filesPath.style(), paths.dirname(filesPath.style(), path), local.path)
           if (hostPaths.foldCaseInsensitivePath(target) != hostPaths.foldCaseInsensitivePath(real) && !standsInside(real, target)) {
             fail SnapshotFailed { message: prompts.goPointsOutside(path, local.path, real) }
           }
-          if (paths.isAbsolute(style(), local.path)) {
-            content = `${content.slice(0, local.start)}${json.stringify(paths.join(style(), root, paths.relative(style(), real, target) ?? ""))}${content.slice(local.end)}`
+          if (paths.isAbsolute(filesPath.style(), local.path)) {
+            content = `${content.slice(0, local.start)}${json.stringify(paths.join(filesPath.style(), root, paths.relative(filesPath.style(), real, target) ?? ""))}${content.slice(local.end)}`
           }
         }
       }
@@ -272,7 +268,7 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
       contents.push(content)
     }
     for (let i = 0; i < writes.length; i += 1) {
-      folders.make(paths.dirname(style(), writes[i].copy)) catch {}
+      folders.make(paths.dirname(filesPath.style(), writes[i].copy)) catch {}
       if (folders.exists(writes[i].copy)) {
         fail SnapshotFailed { message: `EEXIST: file already exists, open '${writes[i].copy}'` }
       }
@@ -281,7 +277,7 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
     }
     let env: Map<string, string> = new Map()
     env.set("GOPROXY", "off")
-    env.set("GOWORK", workspace.work != "" ? paths.join(style(), root, paths.relative(style(), real, workspace.work) ?? "") : "off")
+    env.set("GOWORK", workspace.work != "" ? paths.join(filesPath.style(), root, paths.relative(filesPath.style(), real, workspace.work) ?? "") : "off")
     return { real, root, scratch, env, folder, copied }
   } catch (e: SnapshotFailed) {
     folders.remove(folder) catch {}

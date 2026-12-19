@@ -4,21 +4,9 @@ type OversizedImage = { index: int, size: int, width: int, height: int, patches:
 
 type Found = { rule: ImageRule, limit: int, oversized: OversizedImage[] }
 
-function grouped(n: int): string {
-  const digits = `${n}`
-  let out = ""
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      out += ","
-    }
-    out += digits[i]
-  }
-  return out
-}
-
 function limitPhrase(limit: int, family: string | null, rule: ImageRule): string {
   if (rule == "patches") {
-    return `${family ?? "the provider"}'s ${grouped(limit)}-patch per-image limit`
+    return `${family ?? "the provider"}'s ${numerals.grouped(limit)}-patch per-image limit`
   }
   if (rule == "request") {
     return `${family ?? "the provider"}'s ${textFormat.formatFileSize(limit)} per-request limit`
@@ -28,7 +16,7 @@ function limitPhrase(limit: int, family: string | null, rule: ImageRule): string
 
 function sizeOf(image: OversizedImage, rule: ImageRule): string {
   if (rule == "patches") {
-    return `${image.width}x${image.height} px (${grouped(image.patches)} patches of ${image.patchPx} px)`
+    return `${image.width}x${image.height} px (${numerals.grouped(image.patches)} patches of ${image.patchPx} px)`
   }
   return `${textFormat.formatFileSize(image.size)}${rule == "bytes" ? " as base64" : ""}`
 }

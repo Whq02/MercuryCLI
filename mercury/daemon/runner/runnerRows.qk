@@ -89,17 +89,17 @@ function crewScope(id: string, f: Flight | null, parent: string): project.RowSco
 
 function taskFields(state: string, taskId: string, callId: string): Map<string, json.Value> {
   let fields: Map<string, json.Value> = new Map()
-  fields.set("type", project.str("task"))
-  fields.set("state", project.str(state))
-  fields.set("task_id", project.str(taskId))
+  fields.set("type", jsonvalue.text("task"))
+  fields.set("state", jsonvalue.text(state))
+  fields.set("task_id", jsonvalue.text(taskId))
   if (callId != "") {
-    fields.set("call_id", project.str(callId))
+    fields.set("call_id", jsonvalue.text(callId))
   }
   return fields
 }
 
 function taskUsage(tokens: int, toolUses: int, durationMs: int): json.Value {
-  return { kind: "map", map: { tokens: project.int(tokens), tool_uses: project.int(toolUses), duration_ms: project.int(durationMs) } }
+  return { kind: "map", map: { tokens: jsonvalue.number(tokens), tool_uses: jsonvalue.number(toolUses), duration_ms: jsonvalue.number(durationMs) } }
 }
 
 door function taskStarted(taskId: string, callId: string, description: string, prompt: string, now: int) {
@@ -107,9 +107,9 @@ door function taskStarted(taskId: string, callId: string, description: string, p
     return
   }
   let fields = taskFields("started", taskId, callId)
-  fields.set("task_type", project.str("local_agent"))
-  fields.set("description", project.str(description))
-  fields.set("prompt", project.str(prompt))
+  fields.set("task_type", jsonvalue.text("local_agent"))
+  fields.set("description", jsonvalue.text(description))
+  fields.set("prompt", jsonvalue.text(prompt))
   rows.push(project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
 }
 
@@ -118,9 +118,9 @@ door function taskProgress(taskId: string, callId: string, description: string, 
     return
   }
   let fields = taskFields("progress", taskId, callId)
-  fields.set("description", project.str(description))
+  fields.set("description", jsonvalue.text(description))
   fields.set("usage", taskUsage(tokens, toolUses, durationMs))
-  fields.set("last_tool", project.str(lastTool))
+  fields.set("last_tool", jsonvalue.text(lastTool))
   rows.push(project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
 }
 
@@ -129,7 +129,7 @@ door function taskNote(taskId: string, callId: string, summary: string, now: int
     return
   }
   let fields = taskFields("progress", taskId, callId)
-  fields.set("summary", project.str(summary))
+  fields.set("summary", jsonvalue.text(summary))
   rows.push(project.stamp(project.scoped(crewScope(session, flight, ""), fields), now))
 }
 
@@ -141,10 +141,10 @@ door function taskEnded(taskId: string, callId: string, tokens: int, toolUses: i
   if (durationMs >= 0) {
     fields.set("usage", taskUsage(tokens, toolUses, durationMs))
   }
-  fields.set("summary", project.str(summary))
-  fields.set("status", project.str(status))
+  fields.set("summary", jsonvalue.text(summary))
+  fields.set("status", jsonvalue.text(status))
   if (outputFile != "") {
-    fields.set("output_file", project.str(outputFile))
+    fields.set("output_file", jsonvalue.text(outputFile))
   }
   const row = project.stamp(project.scoped(crewScope(session, flight, ""), fields), now)
   if (flight == null) {

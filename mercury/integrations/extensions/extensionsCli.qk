@@ -666,10 +666,6 @@ function fillReadmeTemplate(name: string, url: string, extensions: string[], wan
     .split("{{LICENSE}}").join(license)
 }
 
-function quoted(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function writeExtensionScaffold(root: string, name: string, description: string) uses files {
   const style = filesPath.style()
   extensionRecords.makeFolder(paths.join(style, paths.join(style, root, "skills"), name))
@@ -678,7 +674,7 @@ function writeExtensionScaffold(root: string, name: string, description: string)
   manifest.set("version", "0.1.0")
   manifest.set("description", description)
   let contributes: Map<string, json.Value> = new Map()
-  contributes.set("skills", { kind: "list", list: [quoted("./skills")] })
+  contributes.set("skills", { kind: "list", list: [jsonvalue.text("./skills")] })
   manifest.set("contributes", { kind: "map", map: contributes })
   let wanted: Map<string, json.Value> = new Map()
   wanted.set("binaries", { kind: "list", list: [] })

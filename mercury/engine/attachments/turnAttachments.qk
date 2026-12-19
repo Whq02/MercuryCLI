@@ -2,29 +2,17 @@ function opening(history: dialog.Turn[]): bool {
   return !history.some(turn => turn.role == "assistant" || systemMessages.isFoldBoundaryMessage(turn))
 }
 
-function namesOf(value: json.Value): string[] {
-  let out: string[] = []
-  if (value != null && value.kind == "list") {
-    for (const item of value.list) {
-      if (item != null && item.kind == "string") {
-        out.push(item.string)
-      }
-    }
-  }
-  return out
-}
-
 function told(history: dialog.Turn[], kind: string): string[] {
   let names: string[] = []
   for (const turn of history) {
     for (const part of turn.parts) {
       if (part.kind == "text" && part.attachment == kind && part.fields != null) {
-        for (const name of namesOf(wirecore.at(part.fields, "addedNames"))) {
+        for (const name of jsonvalue.strings(wirecore.at(part.fields, "addedNames"))) {
           if (!names.includes(name)) {
             names.push(name)
           }
         }
-        const removed = namesOf(wirecore.at(part.fields, "removedNames"))
+        const removed = jsonvalue.strings(wirecore.at(part.fields, "removedNames"))
         names = names.filter(name => !removed.includes(name))
       }
     }

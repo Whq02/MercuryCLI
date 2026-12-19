@@ -29,12 +29,12 @@ function recordConventionCall(given: json.Value, use: tool.Use): dialog.Part use
   }
   const detail = projectInstructionWriter.describeCaptureResult(result)
   let out: Map<string, json.Value> = new Map()
-  out.set("action", tasks.words(result.action))
+  out.set("action", jsonvalue.text(result.action))
   const path = pathOf(result)
   if (path != "") {
-    out.set("path", tasks.words(path))
+    out.set("path", jsonvalue.text(path))
   }
-  out.set("detail", tasks.words(detail))
+  out.set("detail", jsonvalue.text(detail))
   const wrote = result.action == "recorded" || result.action == "updated"
   return { kind: "result", id: use.id, text: detail, failed: false, toolUseResult: { kind: "map", map: out }, effect: { outcome: wrote ? "succeeded" : "no-change", operation: "file.convention", changedPaths: wrote && path != "" ? [path] : [], evidence: detail, startedAt, completedAt: clock.now() } }
 }

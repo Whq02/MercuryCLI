@@ -5,10 +5,6 @@ const ACP_DEVICE_FAMILIES = ["moonshot", "huggingface", "xai", "meta", "nous", "
 
 type AcpClientAuthFacts = { terminalAuth: bool, urlElicitation: bool }
 
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function acpClientAuthFacts(clientCapabilities: json.Value): AcpClientAuthFacts {
   const terminal = wirecore.at(wirecore.at(clientCapabilities, "auth"), "terminal")
   const meta = wirecore.at(wirecore.at(clientCapabilities, "_meta"), "terminal-auth")
@@ -18,9 +14,9 @@ function acpClientAuthFacts(clientCapabilities: json.Value): AcpClientAuthFacts 
 
 function method(id: string, name: string, description: string): Map<string, json.Value> {
   let row: Map<string, json.Value> = new Map()
-  row.set("id", str(id))
-  row.set("name", str(name))
-  row.set("description", str(description))
+  row.set("id", jsonvalue.text(id))
+  row.set("name", jsonvalue.text(name))
+  row.set("description", jsonvalue.text(description))
   return row
 }
 
@@ -28,8 +24,8 @@ function acpAuthMethods(facts: AcpClientAuthFacts): json.Value {
   let out: json.Value[] = []
   if (facts.terminalAuth) {
     let row = method(ACP_TERMINAL_METHOD_ID, "Sign in from a terminal", "Mercury opens its sign-in screen in a terminal: pick a provider and finish there.")
-    row.set("type", str("terminal"))
-    row.set("args", { kind: "list", list: [str(ACP_LOGIN_FLAG)] })
+    row.set("type", jsonvalue.text("terminal"))
+    row.set("args", { kind: "list", list: [jsonvalue.text(ACP_LOGIN_FLAG)] })
     out.push({ kind: "map", map: row })
   }
   out.push({ kind: "map", map: method(ACP_CLAUDE_METHOD_ID, "Claude subscription", "Opens the sign-in page in your browser.") })
@@ -99,7 +95,7 @@ function acpAuthRequiredError(facts: AcpClientAuthFacts): acpConnection.RequestE
   const ids = acpAuthMethodIds(facts)
   let list: json.Value[] = []
   for (const id of ids) {
-    list.push(str(id))
+    list.push(jsonvalue.text(id))
   }
   let data: Map<string, json.Value> = new Map()
   data.set("authMethods", { kind: "list", list })
@@ -110,7 +106,7 @@ function acpAuthenticate(params: json.Value, facts: AcpClientAuthFacts) fails ac
   const methodId = wirecore.text(params, "methodId")
   const ids = acpAuthMethodIds(facts)
   let data: Map<string, json.Value> = new Map()
-  data.set("methodId", str(methodId))
+  data.set("methodId", jsonvalue.text(methodId))
   if (methodId == ACP_TERMINAL_METHOD_ID && facts.terminalAuth) {
     fail acpConnection.RequestError { code: -32602, message: `Invalid params: the terminal method is not called through authenticate — start \`mercury acp ${ACP_LOGIN_FLAG}\` in a terminal`, data: { kind: "map", map: data } }
   }

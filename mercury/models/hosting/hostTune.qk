@@ -434,7 +434,7 @@ function confirmTunedRental(initial: runpod.HostOffer, offers: runpod.HostOffer[
     const decor = decorate(offer)
     const kind = offer.hostingType
     const found = `${recipe.label} \u{b7} ${hostCluster.hostShape(recipe)} \u{b7} ${rate(offer.price)}${offer.dataCenter != null ? ` \u{b7} ${offer.dataCenter ?? ""}` : ""}${kind != null ? ` \u{b7} ${kind}` : ""}${budget != null ? ` \u{b7} ~${spendSpelling.fixed(budget / offer.price, 1)}h for $${plain(budget)}` : ""}`
-    const willRun = refusal != "" ? refusal : decor.willRun ?? `${window != null ? `${llmhostWords.grouped(window)} context \u{b7} ` : ""}${recipe.diskGb} GB disk (extra). Billing starts now.`
+    const willRun = refusal != "" ? refusal : decor.willRun ?? `${window != null ? `${numerals.grouped(window)} context \u{b7} ` : ""}${recipe.diskGb} GB disk (extra). Billing starts now.`
     let rows: llmHost.LlmHostRow[] = [{ value: "tune", label: `Tune: ${tuneSummary(prefs, recipe)} \u{2014} change` }, ...(decor.rows ?? [])]
     if (refusal == "") {
       rows.push({ value: "rent", label: decor.confirmLabel ?? `Confirm ${rate(offer.price)} + storage \u{b7} create this pod` })

@@ -194,7 +194,7 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[], 
   const markdown = wirecore.text(base, "markdown")
   const delta = wirecore.text(base, "delta")
   const semDigest = base != null ? wirecore.text(base, "semDigest") : prior == null ? "" : prior.semDigest ?? ""
-  let refs: string[] = base != null ? namesOf(wirecore.at(base, "refs")) : prior == null ? [] : prior.refs
+  let refs: string[] = base != null ? jsonvalue.strings(wirecore.at(base, "refs")) : prior == null ? [] : prior.refs
   for (const item of workingSet) {
     if (!refs.includes(item.ref)) {
       refs.push(item.ref)
@@ -218,18 +218,6 @@ function withReceipt(fields: json.Value, digest: string): json.Value {
     out.set(key, value)
   }
   out.set("capsuleReceipt", digest)
-  return out
-}
-
-function namesOf(value: json.Value): string[] {
-  let out: string[] = []
-  if (value != null && value.kind == "list") {
-    for (const item of value.list) {
-      if (item != null && item.kind == "string") {
-        out.push(item.string)
-      }
-    }
-  }
   return out
 }
 

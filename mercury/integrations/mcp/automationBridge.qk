@@ -27,10 +27,6 @@ let resuming: Map<string, bool> = new Map()
 let closed = false
 let minted = 0
 
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function object(fields: Map<string, json.Value>): json.Value {
   return { kind: "map", map: fields }
 }
@@ -175,8 +171,8 @@ function open(o: Options, opening: Opening) : string uses files, shell, screen, 
   const command = `cd ${shellQuote.quote([o.cwd])} && exec ${shellQuote.quote(argvOf(o, opening))}`
   started(key, p, command, hostEnv.hostEnv())
   let host: Map<string, json.Value> = new Map()
-  host.set("name", str(opening.host))
-  host.set("version", str("1"))
+  host.set("name", jsonvalue.text(opening.host))
+  host.set("version", jsonvalue.text("1"))
   let params: Map<string, json.Value> = new Map()
   params.set("protocol", { kind: "int", int: 1 })
   params.set("host", object(host))
@@ -202,8 +198,8 @@ function open(o: Options, opening: Opening) : string uses files, shell, screen, 
 
 function denied(): json.Value {
   let out: Map<string, json.Value> = new Map()
-  out.set("outcome", str("deny"))
-  out.set("message", str("An outside client cannot answer permission requests as the operator"))
+  out.set("outcome", jsonvalue.text("deny"))
+  out.set("message", jsonvalue.text("An outside client cannot answer permission requests as the operator"))
   return object(out)
 }
 
@@ -435,9 +431,9 @@ function prompt(key: string, text: string, call: string): json.Value uses clock,
   const id = oauthLifecycle.uuid(random.bytes(16))
   expect(key, id)
   let row: Map<string, json.Value> = new Map()
-  row.set("type", str("prompt"))
-  row.set("id", str(id))
-  row.set("content", str(text))
+  row.set("type", jsonvalue.text("prompt"))
+  row.set("id", jsonvalue.text(id))
+  row.set("content", jsonvalue.text(text))
   const receipt = request(key, "queue/add", object(row)) catch (e: Failed) {
     forgetPrompt(key, id)
     fail e
@@ -569,16 +565,16 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
     const held = liveOf(sid)
     if (held != null) {
       let report: Map<string, json.Value> = new Map()
-      report.set("type", str("outside-report"))
-      report.set("sender", str(reach.name))
-      report.set("content", str(text(input, "message")))
+      report.set("type", jsonvalue.text("outside-report"))
+      report.set("sender", jsonvalue.text(reach.name))
+      report.set("content", jsonvalue.text(text(input, "message")))
       if (text(input, "message_id") != "") {
-        report.set("id", str(text(input, "message_id")))
+        report.set("id", jsonvalue.text(text(input, "message_id")))
       }
       const accepted = request(held.key, "queue/add", object(report))
       let out: Map<string, json.Value> = accepted != null && accepted.kind == "map" ? accepted.map : new Map()
-      out.set("session_id", str(sid))
-      out.set("kind", str("outside-report"))
+      out.set("session_id", jsonvalue.text(sid))
+      out.set("kind", jsonvalue.text("outside-report"))
       return object(out)
     }
   }
@@ -590,11 +586,11 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
     if (held != null) {
       const rows = rowsOf(held.key)
       let out: Map<string, json.Value> = new Map()
-      out.set("session_id", str(sid))
+      out.set("session_id", jsonvalue.text(sid))
       for (const [k, v] of boundedRows(rows, number(input, "limit", 50), number(input, "before", rows.length))) {
         out.set(k, v)
       }
-      out.set("source", str("stream"))
+      out.set("source", jsonvalue.text("stream"))
       return object(out)
     }
   }
@@ -623,7 +619,7 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
     } else if (given == null) {
       out.delete("next_before")
     }
-    out.set("source", str("transcript"))
+    out.set("source", jsonvalue.text("transcript"))
     return object(out)
   }
   const listed = wirecore.at(result, "sessions")
@@ -636,12 +632,12 @@ function query(o: Options, reach: automationAccess.Reach, input: Map<string, jso
       }
       let fields = row.map
       if (owns(o, reach, id)) {
-        fields.set("client", str(reach.name))
+        fields.set("client", jsonvalue.text(reach.name))
       }
       const held = liveOf(id)
       if (held != null) {
         fields.set("live", { kind: "bool", bool: true })
-        fields.set("mode", str(held.mode))
+        fields.set("mode", jsonvalue.text(held.mode))
       }
       kept.push(object(fields))
     }
@@ -703,7 +699,7 @@ function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.
     if (current == null) {
       if (sid != "") {
         let ask: Map<string, json.Value> = new Map()
-        ask.set("op", str("sessions"))
+        ask.set("op", jsonvalue.text("sessions"))
         const saved = query(o, reach, ask)
         let found = false
         let already = false
@@ -719,7 +715,7 @@ function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.
         }
       }
       const title = text(input, "title")
-      key = open(o, { ephemeral: false, mode, host: "mercury-mcp", resume: sid, title: title != "" ? `${reach.name}: ${title}` : reach.name, model: text(input, "model"), briefAdd: `This session belongs to the outside MCP client ${json.stringify(str(reach.name))}, not the operator. ${outsideReport.OUTSIDE_REPORT_RULE}`, asks: true })
+      key = open(o, { ephemeral: false, mode, host: "mercury-mcp", resume: sid, title: title != "" ? `${reach.name}: ${title}` : reach.name, model: text(input, "model"), briefAdd: `This session belongs to the outside MCP client ${json.stringify(jsonvalue.text(reach.name))}, not the operator. ${outsideReport.OUTSIDE_REPORT_RULE}`, asks: true })
       const c = childOf(key)
       id = c == null ? "" : c.sessionId
       if (sid == "") {
@@ -736,25 +732,25 @@ function run(o: Options, reach: automationAccess.Reach, input: Map<string, json.
       takeTurn(sid)
       if (text(input, "model") != "") {
         let change: Map<string, json.Value> = new Map()
-        change.set("model", str(text(input, "model")))
+        change.set("model", jsonvalue.text(text(input, "model")))
         request(key, "session/set_model", object(change))
       }
     }
     let report: Map<string, json.Value> = new Map()
-    report.set("type", str("outside-report"))
-    report.set("sender", str(reach.name))
-    report.set("content", str(text(input, "prompt")))
+    report.set("type", jsonvalue.text("outside-report"))
+    report.set("sender", jsonvalue.text(reach.name))
+    report.set("content", jsonvalue.text(text(input, "prompt")))
     request(key, "queue/add", object(report))
     const outcome = prompt(key, ACKNOWLEDGE, call)
     const rows = rowsOf(key)
     let out: Map<string, json.Value> = new Map()
-    out.set("session_id", str(id))
-    out.set("client", str(reach.name))
+    out.set("session_id", jsonvalue.text(id))
+    out.set("client", jsonvalue.text(reach.name))
     for (const [k, v] of boundedRows(rows, rows.length, rows.length)) {
       out.set(k, v)
     }
-    out.set("status", str(wirecore.text(outcome, "status")))
-    out.set("source", str("stream"))
+    out.set("status", jsonvalue.text(wirecore.text(outcome, "status")))
+    out.set("source", jsonvalue.text("stream"))
     settled(sid, id)
     return object(out)
   } catch (e: Failed | automationAccess.Refusal) {

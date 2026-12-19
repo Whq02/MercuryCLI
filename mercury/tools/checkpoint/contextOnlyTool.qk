@@ -3,10 +3,6 @@ function confirmed(use: tool.Use, out: Map<string, json.Value>): dialog.Part {
   return { kind: "result", id: use.id, text: json.stringify(value), failed: false, toolUseResult: value }
 }
 
-function words(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function whole(value: int): json.Value {
   return { kind: "int", int: value }
 }

@@ -144,18 +144,14 @@ function field(value: json.Value, name: string): json.Value {
   return fields == null ? null : fields.get(name) ?? null
 }
 
-function text(value: json.Value): string | null {
-  return value != null && value.kind == "string" ? value.string : null
-}
-
 function isStoredImageRef(block: json.Value): bool {
   const source = field(block, "source")
-  return text(field(block, "type")) == "image" && text(field(source, "type")) == STORED_IMAGE_SOURCE_TYPE && text(field(source, "path")) != null && text(field(source, "sha256")) != null && text(field(source, "media_type")) != null
+  return jsonvalue.textOf(field(block, "type")) == "image" && jsonvalue.textOf(field(source, "type")) == STORED_IMAGE_SOURCE_TYPE && jsonvalue.textOf(field(source, "path")) != null && jsonvalue.textOf(field(source, "sha256")) != null && jsonvalue.textOf(field(source, "media_type")) != null
 }
 
 function readStoredImageRef(block: json.Value): StoredImageRead uses files, shell {
   const source = field(block, "source")
-  const path = text(field(source, "path")) ?? ""
+  const path = jsonvalue.textOf(field(source, "path")) ?? ""
   const id = field(source, "imageId")
   const imageId = id != null && id.kind == "int" ? id.int : 0
   if (!paths.isAbsolute(filesPath.style(), path) || !paths.within(filesPath.style(), imageCacheDir(cacheHome()), path)) {
@@ -164,7 +160,7 @@ function readStoredImageRef(block: json.Value): StoredImageRead uses files, shel
   const bytes = files.read(path) catch {
     return { kind: "missing", block: null, words: missingStoredImageWords(imageId, path) }
   }
-  if (hash.sha256Hex(bytes) != text(field(source, "sha256"))) {
+  if (hash.sha256Hex(bytes) != jsonvalue.textOf(field(source, "sha256"))) {
     return { kind: "missing", block: null, words: `[Image #${imageId}] file changed since it was pasted: ${path} — paste the image again` }
   }
   let base64: Map<string, json.Value> = new Map()

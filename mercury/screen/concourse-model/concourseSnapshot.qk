@@ -25,13 +25,9 @@ function ageLabelOf(nowMs: int, sinceMs: int): string {
   return hours < 24 ? `${hours}h` : `${hours / 24}d`
 }
 
-function two(n: int): string {
-  return n < 10 ? `0${n}` : `${n}`
-}
-
 function clockOf(zone: localtime.Zone, ms: int): string {
   const c = dates.civil(localtime.local(zone, ms))
-  return c == null ? "" : `${two(c.hour)}:${two(c.minute)}:${two(c.second)}`
+  return c == null ? "" : `${numerals.two(c.hour)}:${numerals.two(c.minute)}:${numerals.two(c.second)}`
 }
 
 function retiredNowLabel(idleMs: int): string {

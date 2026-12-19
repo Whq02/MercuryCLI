@@ -121,7 +121,7 @@ function fieldPress(e: studioEditorModel.Editor, field: string, key: keys.Key, c
       return stay({ ...e, notice: picked.text, focus: picked.focus })
     }
     if (picked.kind == "chosen") {
-      const done = studioEditorModel.commit(e, studioEditorModel.setOne("model", picked.text == "inherit" ? null : studioEditorModel.str(picked.text)))
+      const done = studioEditorModel.commit(e, studioEditorModel.setOne("model", picked.text == "inherit" ? null : jsonvalue.text(picked.text)))
       return committed({ ...done, editor: done.ok ? closeField(done.editor) : done.editor })
     }
     return stay({ ...e, focus: picked.focus })
@@ -133,7 +133,7 @@ function fieldPress(e: studioEditorModel.Editor, field: string, key: keys.Key, c
     }
     if (picked.kind == "done") {
       const chosen = picked.color
-      const done = studioEditorModel.commit(e, studioEditorModel.setOne("color", chosen == null ? null : studioEditorModel.str(chosen)))
+      const done = studioEditorModel.commit(e, studioEditorModel.setOne("color", chosen == null ? null : jsonvalue.text(chosen)))
       return committed({ ...done, editor: done.ok ? closeField(done.editor) : done.editor })
     }
     return stay({ ...e, focus: picked.focus })
@@ -145,7 +145,7 @@ function fieldPress(e: studioEditorModel.Editor, field: string, key: keys.Key, c
   const chosen = choiceKey(key, e.focus, options.length)
   if (chosen >= 0) {
     const value = options[chosen]
-    const done = studioEditorModel.commit(e, studioEditorModel.setOne(field, value == CLEAR ? null : studioEditorModel.str(value)))
+    const done = studioEditorModel.commit(e, studioEditorModel.setOne(field, value == CLEAR ? null : jsonvalue.text(value)))
     return committed({ ...done, editor: done.ok ? closeField(done.editor) : done.editor })
   }
   return stay({ ...e, focus: choiceMoved(key, e.focus, options.length) })
@@ -175,7 +175,7 @@ function advancedPress(e: studioEditorModel.Editor, cursor: int, key: keys.Key, 
         return committed(studioEditorModel.commit(e, studioEditorModel.setOne("background", e.doc.fields.background ?? false ? null : { kind: "bool", bool: true })))
       }
       if (field == "isolation") {
-        return committed(studioEditorModel.commit(e, studioEditorModel.setOne("isolation", e.doc.fields.isolation != null ? null : studioEditorModel.str("worktree"))))
+        return committed(studioEditorModel.commit(e, studioEditorModel.setOne("isolation", e.doc.fields.isolation != null ? null : jsonvalue.text("worktree"))))
       }
       return stay(openFieldEditor(e, field, ctx))
     }
@@ -217,7 +217,7 @@ function guidedPress(e: studioEditorModel.Editor, step: string, key: keys.Key, c
       if (err != null) {
         return stay(studioEditorModel.noted(e, err, mercuryPalette.AMBER))
       }
-      const done = studioEditorModel.commit(e, studioEditorModel.setOne("name", studioEditorModel.str(name)))
+      const done = studioEditorModel.commit(e, studioEditorModel.setOne("name", jsonvalue.text(name)))
       return committed({ ...done, editor: done.ok ? goNext(done.editor, "identity") : done.editor })
     }
     case "prompt": {
@@ -237,7 +237,7 @@ function guidedPress(e: studioEditorModel.Editor, step: string, key: keys.Key, c
       if (e.textBuffer.trim() == "") {
         return stay(studioEditorModel.noted(e, "description is required \u{2014} it tells Mercury when to delegate", mercuryPalette.AMBER))
       }
-      const done = studioEditorModel.commit(e, studioEditorModel.setOne("description", studioEditorModel.str(e.textBuffer.trim())))
+      const done = studioEditorModel.commit(e, studioEditorModel.setOne("description", jsonvalue.text(e.textBuffer.trim())))
       return committed({ ...done, editor: done.ok ? { ...goNext(done.editor, "description"), picks: ToolSelector.initialPicks(ctx.tools, done.editor.doc.fields.tools ?? null), advancedTools: false } : done.editor })
     }
     case "tools": {
@@ -261,7 +261,7 @@ function guidedPress(e: studioEditorModel.Editor, step: string, key: keys.Key, c
         return stay({ ...e, notice: picked.text, focus: picked.focus })
       }
       if (picked.kind == "chosen") {
-        const done = studioEditorModel.commit(e, studioEditorModel.setOne("model", picked.text == "inherit" ? null : studioEditorModel.str(picked.text)))
+        const done = studioEditorModel.commit(e, studioEditorModel.setOne("model", picked.text == "inherit" ? null : jsonvalue.text(picked.text)))
         return committed({ ...done, editor: done.ok ? { ...done.editor, view: { kind: "review" } } : done.editor })
       }
       return stay({ ...e, focus: picked.focus })

@@ -122,10 +122,6 @@ function flushSplitter(mut s: LineSplitter): Line[] {
   return [{ kind: "line", text }]
 }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function num(value: int): json.Value {
   return { kind: "int", int: value }
 }
@@ -135,19 +131,19 @@ function idValue(id: int): json.Value {
 }
 
 function requestLine(id: int, method: string, params: json.Value): string {
-  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: str("2.0"), id: num(id), method: str(method), params } })
+  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: jsonvalue.text("2.0"), id: num(id), method: jsonvalue.text(method), params } })
 }
 
 function notificationLine(method: string, params: json.Value): string {
-  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: str("2.0"), method: str(method), params } })
+  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: jsonvalue.text("2.0"), method: jsonvalue.text(method), params } })
 }
 
 function resultLine(id: int, result: json.Value): string {
-  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: str("2.0"), id: idValue(id), result: result == null ? { kind: "map", map: new Map() } : result } })
+  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: jsonvalue.text("2.0"), id: idValue(id), result: result == null ? { kind: "map", map: new Map() } : result } })
 }
 
 function errorLine(id: int, error: wireErrors.RpcErrorShape): string {
-  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: str("2.0"), id: idValue(id), error: wireErrors.written(error) } })
+  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: jsonvalue.text("2.0"), id: idValue(id), error: wireErrors.written(error) } })
 }
 
 function plainError(id: int, code: int, message: string): string {
@@ -398,7 +394,7 @@ door function expire(p: int, id: int, trackWrite: bool): string {
   }
   s.pending.delete(id)
   if (!withdrawn) {
-    put(s, notificationLine("$/cancel_request", { kind: "map", map: { request_id: num(id), reason: str("deadline") } }), 0, false)
+    put(s, notificationLine("$/cancel_request", { kind: "map", map: { request_id: num(id), reason: jsonvalue.text("deadline") } }), 0, false)
   }
   peers.set(p, s)
   return "expired"
@@ -418,7 +414,7 @@ door function cancel(p: int, id: int, reason: string | null): bool {
     let params: Map<string, json.Value> = new Map()
     params.set("request_id", num(id))
     if (reason != null) {
-      params.set("reason", str(reason))
+      params.set("reason", jsonvalue.text(reason))
     }
     put(s, notificationLine("$/cancel_request", { kind: "map", map: params }), 0, false)
   }
@@ -851,7 +847,7 @@ function onResponseLine(mut s: PeerState, value: json.Value) {
   if (wireMethods.isMethodName(entry.method) && !wireMethods.resultFits(entry.method, result)) {
     s.log.push(`runner wire: the answer to ${entry.method} (${id}) is not the shape the table declares`)
     entry.settled = { result: null, error: wireErrors.shapeOf(wireErrors.invalidParams(entry.method, { kind: "list", list: [] })), closed: "", frameWritten: false }
-    entry.settled.error = { code: wireErrors.RPC_INVALID_PARAMS, message: `the answer to ${entry.method} is not the shape the table declares`, data: { kind: "map", map: { method: str(entry.method) } } }
+    entry.settled.error = { code: wireErrors.RPC_INVALID_PARAMS, message: `the answer to ${entry.method} is not the shape the table declares`, data: { kind: "map", map: { method: jsonvalue.text(entry.method) } } }
     s.pending.set(id, entry)
     return
   }

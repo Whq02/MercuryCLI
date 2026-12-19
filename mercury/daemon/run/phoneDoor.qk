@@ -19,10 +19,6 @@ let standbyHeardPid = 0
 let standbyReached = false
 let standbyWords = ""
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function refused(words: string): Answer {
   return { refused: words, elsewhere: false, door: null, result: null }
 }
@@ -153,9 +149,9 @@ door function standbyTaken(): StandbyHeard | null {
 
 function standbyFrame(key: string): string {
   let frame: Map<string, json.Value> = new Map()
-  frame.set("op", str(sessionVerbs.daemonOp("phoneDoorStandby")))
+  frame.set("op", jsonvalue.text(sessionVerbs.daemonOp("phoneDoorStandby")))
   frame.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
-  frame.set("auth", str(key))
+  frame.set("auth", jsonvalue.text(key))
   return `${json.stringify({ kind: "map", map: frame })}\n`
 }
 
@@ -248,10 +244,10 @@ function servesThePlane(): bool uses files, shell, clock {
 
 function openAt(): Map<string, json.Value> uses files, shell {
   let m: Map<string, json.Value> = new Map()
-  m.set("state", str("open"))
-  m.set("address", str(door.originOf()))
+  m.set("state", jsonvalue.text("open"))
+  m.set("address", jsonvalue.text(door.originOf()))
   const taken = knownRecord()?.appTakenAt ?? null
-  m.set("appTakenAt", taken == null ? null : str(taken))
+  m.set("appTakenAt", taken == null ? null : jsonvalue.text(taken))
   return m
 }
 
@@ -260,10 +256,10 @@ function standing(): Map<string, json.Value> uses files, shell {
     return openAt()
   }
   let m: Map<string, json.Value> = new Map()
-  m.set("state", str("closed"))
+  m.set("state", jsonvalue.text("closed"))
   const why = unopenedNow()
   if (why != "") {
-    m.set("unopenedWhy", str(why))
+    m.set("unopenedWhy", jsonvalue.text(why))
   }
   return m
 }
@@ -277,16 +273,16 @@ function thisVersion(m: Map<string, json.Value>): json.Value {
 
 function lackOf(reach: reach.Status | null, why: string): json.Value {
   if (reach != null && reach.state == "consent" && reach.consent != "") {
-    return { kind: "map", map: { lacks: str("consent"), link: str(reach.consent) } }
+    return { kind: "map", map: { lacks: jsonvalue.text("consent"), link: jsonvalue.text(reach.consent) } }
   }
   const words = reach != null && reach.reason != "" ? reach.reason : why != "" ? why : TAILSCALE_SAID_NOTHING
   if (reach != null && reach.state == "lacking" && ["app", "running", "sign-in", "approval", "names"].includes(reach.lacks)) {
-    return { kind: "map", map: { lacks: str(reach.lacks), why: str(words) } }
+    return { kind: "map", map: { lacks: jsonvalue.text(reach.lacks), why: jsonvalue.text(words) } }
   }
   if (reach != null && reach.state == "busy") {
-    return { kind: "map", map: { lacks: str("busy"), why: str(words) } }
+    return { kind: "map", map: { lacks: jsonvalue.text("busy"), why: jsonvalue.text(words) } }
   }
-  return { kind: "map", map: { lacks: str("unpublished"), why: str(words) } }
+  return { kind: "map", map: { lacks: jsonvalue.text("unpublished"), why: jsonvalue.text(words) } }
 }
 
 function start(rec: record.DoorRecord, held: record.HeldDoorLock): string | null uses files, shell, screen, network, clock, random, secrets {
@@ -416,17 +412,17 @@ function opened(held: record.HeldDoorLock, agreed: bool, app: string | null, por
     }
     const left = stop("off", held)
     let m: Map<string, json.Value> = new Map()
-    m.set("state", str("closed"))
+    m.set("state", jsonvalue.text("closed"))
     m.set("unreachable", lack)
-    if (left.length > 0) m.set("leftBehind", { kind: "list", list: left.map(sentence => str(sentence)) })
+    if (left.length > 0) m.set("leftBehind", { kind: "list", list: left.map(sentence => jsonvalue.text(sentence)) })
     return answered({ kind: "map", map: m }, null)
   }
   record.writeDoorRecord(held, { on: "on" })
   wantLogins()
   let m = openAt()
-  m.set("reach", str(looked.address))
-  m.set("setUp", str(door.setUpAddress()))
-  return answered({ kind: "map", map: m }, looked.reason != "" ? str(looked.reason) : null)
+  m.set("reach", jsonvalue.text(looked.address))
+  m.set("setUp", jsonvalue.text(door.setUpAddress()))
+  return answered({ kind: "map", map: m }, looked.reason != "" ? jsonvalue.text(looked.reason) : null)
 }
 
 function open(agreed: bool, app: string | null, port: int | null): Answer uses files, shell, screen, network, clock, random, secrets {
@@ -490,10 +486,10 @@ function close(): Answer uses files, shell, screen, network, clock, random, secr
   }
   const leftBehind = heldHere ? left : notEmpty(reach.closePhoneReach(folder(), port))
   let m: Map<string, json.Value> = new Map()
-  m.set("state", str("closed"))
-  if (leftBehind.length > 0) m.set("leftBehind", { kind: "list", list: leftBehind.map(sentence => str(sentence)) })
-  if (released.stopped.length > 0) m.set("stopped", { kind: "list", list: released.stopped.map(title => str(title)) })
-  if (released.unanswered.length > 0) m.set("unanswered", { kind: "list", list: released.unanswered.map(title => str(title)) })
+  m.set("state", jsonvalue.text("closed"))
+  if (leftBehind.length > 0) m.set("leftBehind", { kind: "list", list: leftBehind.map(sentence => jsonvalue.text(sentence)) })
+  if (released.stopped.length > 0) m.set("stopped", { kind: "list", list: released.stopped.map(title => jsonvalue.text(title)) })
+  if (released.unanswered.length > 0) m.set("unanswered", { kind: "list", list: released.unanswered.map(title => jsonvalue.text(title)) })
   if (released.heldElsewhere > 0) m.set("heldElsewhere", { kind: "int", int: released.heldElsewhere })
   return answered({ kind: "map", map: m }, null)
 }
@@ -510,7 +506,7 @@ function act(name: string, params: json.Value): json.Value uses files, shell, sc
   if (name == "serve-off") return statusJson(reach.request("off"))
   if (name == "serve-glance") {
     const seen = reach.glance()
-    return seen == null ? null : { kind: "map", map: { at: { kind: "int", int: seen.at }, reach: str(seen.reach) } }
+    return seen == null ? null : { kind: "map", map: { at: { kind: "int", int: seen.at }, reach: jsonvalue.text(seen.reach) } }
   }
   return null
 }
@@ -521,11 +517,11 @@ function knownAct(name: string): bool {
 
 function statusJson(s: reach.Status): json.Value {
   let m: Map<string, json.Value> = new Map()
-  m.set("state", str(s.state))
-  if (s.address != "") m.set("address", str(s.address))
-  if (s.reason != "") m.set("reason", str(s.reason))
-  if (s.consent != "") m.set("consent", str(s.consent))
-  if (s.lacks != "") m.set("lacks", str(s.lacks))
+  m.set("state", jsonvalue.text(s.state))
+  if (s.address != "") m.set("address", jsonvalue.text(s.address))
+  if (s.reason != "") m.set("reason", jsonvalue.text(s.reason))
+  if (s.consent != "") m.set("consent", jsonvalue.text(s.consent))
+  if (s.lacks != "") m.set("lacks", jsonvalue.text(s.lacks))
   return { kind: "map", map: m }
 }
 
@@ -558,7 +554,7 @@ function ask(raw: Map<string, json.Value>): Answer uses files, shell, screen, ne
       return refused(knownRecord()?.on == true && why != "" ? why : DOOR_IS_CLOSED)
     }
     let m = openAt()
-    m.set("setUp", str(door.setUpAddress()))
+    m.set("setUp", jsonvalue.text(door.setUpAddress()))
     return answered({ kind: "map", map: m }, null)
   }
   if (what == "unpair") {
@@ -588,7 +584,7 @@ function ask(raw: Map<string, json.Value>): Answer uses files, shell, screen, ne
     return answered(thisVersion(m), null)
   }
   if (looked.state == "on" && looked.address != "") {
-    m.set("reach", str(looked.address))
+    m.set("reach", jsonvalue.text(looked.address))
   } else {
     m.set("unreachable", lackOf(looked, ""))
   }
@@ -606,7 +602,7 @@ function answer(raw: Map<string, json.Value>): string uses files, shell, screen,
   }
   let m: Map<string, json.Value> = new Map()
   m.set("ok", { kind: "bool", bool: true })
-  m.set("op", str(sessionVerbs.daemonOp("phoneDoor")))
+  m.set("op", jsonvalue.text(sessionVerbs.daemonOp("phoneDoor")))
   m.set("door", done.door)
   if (done.result != null) {
     m.set("result", done.result)

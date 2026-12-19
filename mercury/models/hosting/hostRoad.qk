@@ -457,18 +457,8 @@ function paidPods(): PaidRead uses files, shell, network, clock, random, screen,
   return { pods, complete, errors }
 }
 
-function unique(items: string[]): string[] {
-  let out: string[] = []
-  for (const item of items) {
-    if (!out.includes(item)) {
-      out.push(item)
-    }
-  }
-  return out
-}
-
 function paidCount(read: PaidRead): string {
-  return `${read.pods.length}${read.complete ? "" : `+? \u{b7} ${unique(read.errors).map(label => `${label} unread`).join(" \u{b7} ")}`}`
+  return `${read.pods.length}${read.complete ? "" : `+? \u{b7} ${[...new Set(read.errors)].map(label => `${label} unread`).join(" \u{b7} ")}`}`
 }
 
 function paidSummary(read: PaidRead): string uses files, shell, secrets {
@@ -600,10 +590,10 @@ function budgetWords(budget: float | null, amount: float): string {
 function modelGroups(offers: runpod.HostOffer[], budget: float | null): ModelGroup[] uses files, shell, clock, random, screen {
   const table = recipesFile.currentHostRecipes()
   let groups: ModelGroup[] = []
-  for (const name of unique(table.map(row => hostDoor.modelTitle(row)))) {
+  for (const name of [...new Set(table.map(row => hostDoor.modelTitle(row)))]) {
     const rows = table.filter(row => hostDoor.modelTitle(row) == name).sort((a, b) => verifiedRank(a) - verifiedRank(b) != 0 ? verifiedRank(a) - verifiedRank(b) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     const cheapest = offers.filter(row => hostDoor.modelTitle(row.recipe) == name).sort(stockFirst).at(0)
-    const variants = unique(rows.map(row => row.label.split(" \u{b7} ").slice(1).join(" \u{b7} ")).filter(text => text != "")).join(" / ")
+    const variants = [...new Set(rows.map(row => row.label.split(" \u{b7} ").slice(1).join(" \u{b7} ")).filter(text => text != ""))].join(" / ")
     const lead = cheapest?.recipe ?? rows[0]
     const heavy = hostCosts.heavyWeights(lead)
     const stockText = cheapest != null ? `${heavy ? `${hostCluster.hostShape(lead)} \u{b7} ` : ""}${price(cheapest.price)}${budgetWords(budget, cheapest.price)}` : "no stock now"

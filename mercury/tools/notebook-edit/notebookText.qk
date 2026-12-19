@@ -8,23 +8,19 @@ type NotebookEditPlan = { mode: "replace" | "insert" | "delete", index: int }
 
 type Edit = { start: int, end: int, text: string }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function sourceInCellShape(text: string, shape: json.Value): json.Value {
   if (shape == null || shape.kind != "list") {
-    return str(text)
+    return jsonvalue.text(text)
   }
   let lines: json.Value[] = []
   let at = 0
   while (at < text.length) {
     const nl = text.indexOf("\n", at)
     if (nl == -1) {
-      lines.push(str(text.slice(at)))
+      lines.push(jsonvalue.text(text.slice(at)))
       break
     }
-    lines.push(str(text.slice(at, nl + 1)))
+    lines.push(jsonvalue.text(text.slice(at, nl + 1)))
     at = nl + 1
   }
   return { kind: "list", list: lines }
@@ -151,7 +147,7 @@ function compact(value: json.Value, kv: string, sep: string): string {
   if (value != null && value.kind == "map") {
     let parts: string[] = []
     for (const [key, item] of value.map) {
-      parts.push(`${json.stringify(str(key))}${kv}${compact(item, kv, sep)}`)
+      parts.push(`${json.stringify(jsonvalue.text(key))}${kv}${compact(item, kv, sep)}`)
     }
     return `{${parts.join(sep)}}`
   }

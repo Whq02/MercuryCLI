@@ -87,10 +87,10 @@ function ownEngineWords(short: localEngineIdentity.LlamaGlibcShort | null): stri
 function windowChoiceWords(model: ggufModels.GgufModel, choice: ggufModels.GgufChoice): ChoiceWords {
   match (choice) {
     { kind: "derived", option } => {
-      return { words: `${imageResizer.grouped(option.window)} tokens ${ggufFit.ggufOptionCacheWords(option)}`, short: ggufFit.ggufOptionWords(option) }
+      return { words: `${numerals.grouped(option.window)} tokens ${ggufFit.ggufOptionCacheWords(option)}`, short: ggufFit.ggufOptionWords(option) }
     },
     { kind: "today" } => {
-      const window = imageResizer.grouped(model.fit?.window ?? 0)
+      const window = numerals.grouped(model.fit?.window ?? 0)
       const head = ggufModels.ggufCarriesDraftHead(model) ? " with the draft head" : ""
       const full = ggufFit.ggufCacheWords("f16")
       if (!ggufModels.ggufLargestFirst(model)) {

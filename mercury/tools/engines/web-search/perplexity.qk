@@ -15,10 +15,6 @@ function listOf(value: json.Value): json.Value[] {
   return value != null && value.kind == "list" ? value.list : []
 }
 
-function textOf(value: json.Value): string | null {
-  return value != null && value.kind == "string" ? value.string : null
-}
-
 function doorWords(): string {
   return slotWords.signInDoor("perplexity")
 }
@@ -26,14 +22,14 @@ function doorWords(): string {
 function mergeBlocks(existing: json.Value[], incoming: json.Value[]): json.Value[] {
   let byUse: Map<string, Map<string, json.Value>> = new Map()
   for (const block of existing) {
-    const use = textOf(mapOf(block).get("intended_usage"))
+    const use = jsonvalue.textOf(mapOf(block).get("intended_usage"))
     if (use != null && use != "") {
       byUse.set(use, mapOf(block))
     }
   }
   for (const block of incoming) {
     const given = mapOf(block)
-    const use = textOf(given.get("intended_usage"))
+    const use = jsonvalue.textOf(given.get("intended_usage"))
     if (use == null || use == "") {
       continue
     }
@@ -82,13 +78,13 @@ function answerOf(snapshot: Map<string, json.Value>): string {
   const blocks = listOf(snapshot.get("blocks"))
   let markdown: Map<string, json.Value> | null = null
   for (const block of blocks) {
-    const use = textOf(mapOf(block).get("intended_usage")) ?? ""
+    const use = jsonvalue.textOf(mapOf(block).get("intended_usage")) ?? ""
     if (markdown == null && use.includes("markdown") && mapOf(block).get("markdown_block") != null) {
       markdown = mapOf(mapOf(block).get("markdown_block"))
     }
   }
   for (const block of blocks) {
-    if (markdown == null && textOf(mapOf(block).get("intended_usage")) == "ask_text" && mapOf(block).get("markdown_block") != null) {
+    if (markdown == null && jsonvalue.textOf(mapOf(block).get("intended_usage")) == "ask_text" && mapOf(block).get("markdown_block") != null) {
       markdown = mapOf(mapOf(block).get("markdown_block"))
     }
   }
@@ -97,25 +93,25 @@ function answerOf(snapshot: Map<string, json.Value>): string {
   }
   const chunks = listOf(markdown.get("chunks"))
   if (chunks.length > 0) {
-    return chunks.map(chunk => textOf(chunk) ?? "").join("")
+    return chunks.map(chunk => jsonvalue.textOf(chunk) ?? "").join("")
   }
-  return textOf(markdown.get("answer")) ?? ""
+  return jsonvalue.textOf(markdown.get("answer")) ?? ""
 }
 
 function hitsOf(snapshot: Map<string, json.Value>): searchContract.SearchHit[] {
   let results: json.Value[] = []
   for (const block of listOf(snapshot.get("blocks"))) {
-    if (results.length == 0 && textOf(mapOf(block).get("intended_usage")) == "web_results") {
+    if (results.length == 0 && jsonvalue.textOf(mapOf(block).get("intended_usage")) == "web_results") {
       results = listOf(mapOf(mapOf(block).get("web_result_block")).get("web_results"))
     }
   }
   let hits: searchContract.SearchHit[] = []
   for (const result of results) {
-    hits.push({ title: textOf(mapOf(result).get("name")) ?? "", url: textOf(mapOf(result).get("url")) ?? "", snippet: textOf(mapOf(result).get("snippet")) ?? "", source_type: "perplexity" })
+    hits.push({ title: jsonvalue.textOf(mapOf(result).get("name")) ?? "", url: jsonvalue.textOf(mapOf(result).get("url")) ?? "", snippet: jsonvalue.textOf(mapOf(result).get("snippet")) ?? "", source_type: "perplexity" })
   }
   if (results.length == 0) {
     for (const source of listOf(snapshot.get("sources_list"))) {
-      hits.push({ title: textOf(mapOf(source).get("title")) ?? "", url: textOf(mapOf(source).get("url")) ?? "", snippet: textOf(mapOf(source).get("snippet")) ?? "", source_type: "perplexity" })
+      hits.push({ title: jsonvalue.textOf(mapOf(source).get("title")) ?? "", url: jsonvalue.textOf(mapOf(source).get("url")) ?? "", snippet: jsonvalue.textOf(mapOf(source).get("snippet")) ?? "", source_type: "perplexity" })
     }
   }
   return hits.filter(hit => hit.url != "")
@@ -187,7 +183,7 @@ function searchWithKey(request: searchContract.SearchRequest, feed: slotFeed.Fee
     return searchContract.searchFailure("parse-failed", "perplexity", `the body is not JSON (${e.at})`)
   }
   if (response.status != 200) {
-    const message = textOf(mapOf(mapOf(parsed).get("error")).get("message"))
+    const message = jsonvalue.textOf(mapOf(mapOf(parsed).get("error")).get("message"))
     return searchContract.searchFailure("provider-refused", "perplexity", slotScrub.clean(`HTTP ${response.status}${message != null ? ` \u{2014} ${message}` : ""}`))
   }
   const results = mapOf(parsed).get("results")
@@ -196,10 +192,10 @@ function searchWithKey(request: searchContract.SearchRequest, feed: slotFeed.Fee
   }
   let hits: searchContract.SearchHit[] = []
   for (const row of results.list) {
-    const url = textOf(mapOf(row).get("url"))
-    const title = textOf(mapOf(row).get("title"))
+    const url = jsonvalue.textOf(mapOf(row).get("url"))
+    const title = jsonvalue.textOf(mapOf(row).get("title"))
     if (url != null && title != null) {
-      hits.push({ title, url, snippet: textOf(mapOf(row).get("snippet")) ?? "", source_type: "perplexity" })
+      hits.push({ title, url, snippet: jsonvalue.textOf(mapOf(row).get("snippet")) ?? "", source_type: "perplexity" })
     }
   }
   return searchContract.searchSuccess("perplexity", "keyed", searchContract.normaliseHits(searchContract.filterHitsByDomain(hits, request.allowedDomains ?? [], request.blockedDomains ?? []), request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)
@@ -301,11 +297,11 @@ function askSignedIn(request: searchContract.SearchRequest, feed: slotFeed.Feed)
   for (const event of events(response.body)) {
     const code = event.get("error_code")
     if (code != null) {
-      return searchContract.searchFailure("provider-refused", "perplexity", slotScrub.clean(`Perplexity answered ${textOf(event.get("error_message")) ?? textOf(code) ?? ""}`))
+      return searchContract.searchFailure("provider-refused", "perplexity", slotScrub.clean(`Perplexity answered ${jsonvalue.textOf(event.get("error_message")) ?? jsonvalue.textOf(code) ?? ""}`))
     }
     snapshot = merged(snapshot, event)
     const final = snapshot.get("final")
-    if ((final != null && final.kind == "bool" && final.bool) || textOf(snapshot.get("status")) == "COMPLETED") {
+    if ((final != null && final.kind == "bool" && final.bool) || jsonvalue.textOf(snapshot.get("status")) == "COMPLETED") {
       break
     }
   }

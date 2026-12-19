@@ -130,11 +130,7 @@ function localClock(at: int): string uses files, shell {
   if (civil == null) {
     return ""
   }
-  return `${two(civil.hour)}:${two(civil.minute)}:${two(civil.second)}.${three(civil.milli)}`
-}
-
-function two(n: int): string {
-  return n < 10 ? `0${n}` : `${n}`
+  return `${numerals.two(civil.hour)}:${numerals.two(civil.minute)}:${numerals.two(civil.second)}.${three(civil.milli)}`
 }
 
 function three(n: int): string {

@@ -14,10 +14,6 @@ function said(result: string, outcome: dialog.ToolEffectOutcome): OpResult {
   return { result, outcome, route: null, details: null, check: null }
 }
 
-function style(): paths.Style uses files {
-  return filesPath.style()
-}
-
 function fields(pairs: [string, json.Value][]): json.Value {
   let out: Map<string, json.Value> = new Map()
   for (const pair of pairs) {
@@ -183,7 +179,7 @@ function describeTask(task: launchTasks.PreLaunchTask): string {
 }
 
 function differs(path: string, here: string): bool uses files {
-  return paths.normalize(style(), paths.join(style(), here, path)) != paths.normalize(style(), here)
+  return paths.normalize(filesPath.style(), paths.join(filesPath.style(), here, path)) != paths.normalize(filesPath.style(), here)
 }
 
 function describeProfile(p: launchProfiles.LaunchProfile, here: string): string uses files {

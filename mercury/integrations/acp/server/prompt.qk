@@ -4,10 +4,6 @@ type Image = { mimeType: string, data: string }
 
 type AcpPromptMaterial = { doc: composerDocument.ComposerDocument, bodies: Map<string, string>, images: Map<string, Image>, layout: Layout[] }
 
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function kilobytes(bytes: int): string {
   const tenths = (bytes * 20 + 1024) / 2048
   return `${tenths / 10}.${tenths % 10}`
@@ -72,8 +68,8 @@ function acpPromptToComposerDocument(content: json.Value[]): AcpPromptMaterial u
 
 function textBlock(value: string): json.Value {
   let row: Map<string, json.Value> = new Map()
-  row.set("type", str("text"))
-  row.set("text", str(value))
+  row.set("type", jsonvalue.text("text"))
+  row.set("text", jsonvalue.text(value))
   return { kind: "map", map: row }
 }
 
@@ -103,11 +99,11 @@ function composerDocumentBlocks(m: AcpPromptMaterial): json.Value[] {
       const image = m.images.get(item.id)
       if (image != null) {
         let source: Map<string, json.Value> = new Map()
-        source.set("type", str("base64"))
-        source.set("media_type", str(image.mimeType))
-        source.set("data", str(image.data))
+        source.set("type", jsonvalue.text("base64"))
+        source.set("media_type", jsonvalue.text(image.mimeType))
+        source.set("data", jsonvalue.text(image.data))
         let row: Map<string, json.Value> = new Map()
-        row.set("type", str("image"))
+        row.set("type", jsonvalue.text("image"))
         row.set("source", { kind: "map", map: source })
         blocks.push({ kind: "map", map: row })
       }

@@ -45,16 +45,6 @@ function questionsOf(ask: UnansweredAsk): string[] {
   return found
 }
 
-function distinct(items: string[]): string[] {
-  let out: string[] = []
-  for (const item of items) {
-    if (!out.includes(item)) {
-      out.push(item)
-    }
-  }
-  return out
-}
-
 function unansweredAsksBlocker(asks: UnansweredAsk[]): Blocker {
   let asked: string[] = []
   let tooled: string[] = []
@@ -65,8 +55,8 @@ function unansweredAsksBlocker(asks: UnansweredAsk[]): Blocker {
       tooled.push(ask.tool)
     }
   }
-  const questions = distinct(asked)
-  const tools = distinct(tooled)
+  const questions = [...new Set(asked)]
+  const tools = [...new Set(tooled)]
   let parts: string[] = []
   let detail: string[] = []
   if (questions.length > 0) {

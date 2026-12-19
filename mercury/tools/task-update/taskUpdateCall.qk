@@ -41,22 +41,22 @@ function update(args: Map<string, json.Value>, seat: string): Outcome uses files
   let updatedFields: string[] = []
   const subject = optional(args, "subject")
   if (subject != null && subject != existing.subject) {
-    updates.set("subject", tasks.words(subject))
+    updates.set("subject", jsonvalue.text(subject))
     updatedFields.push("subject")
   }
   const description = optional(args, "description")
   if (description != null && description != existing.description) {
-    updates.set("description", tasks.words(description))
+    updates.set("description", jsonvalue.text(description))
     updatedFields.push("description")
   }
   const activeForm = optional(args, "activeForm")
   if (activeForm != null && activeForm != (existing.activeForm ?? null)) {
-    updates.set("activeForm", tasks.words(activeForm))
+    updates.set("activeForm", jsonvalue.text(activeForm))
     updatedFields.push("activeForm")
   }
   const owner = optional(args, "owner")
   if (owner != null && owner != (existing.owner ?? null)) {
-    updates.set("owner", tasks.words(owner))
+    updates.set("owner", jsonvalue.text(owner))
     updatedFields.push("owner")
   }
   const metadata = args.get("metadata")
@@ -78,7 +78,7 @@ function update(args: Map<string, json.Value>, seat: string): Outcome uses files
   let from = ""
   let to = ""
   if (status != null && status != existing.status) {
-    updates.set("status", tasks.words(status))
+    updates.set("status", jsonvalue.text(status))
     updatedFields.push("status")
     from = existing.status
     to = status
@@ -132,16 +132,16 @@ function taskUpdateCall(given: json.Value, use: tool.Use): dialog.Part uses file
   }
   let out: Map<string, json.Value> = new Map()
   out.set("success", { kind: "bool", bool: outcome.success })
-  out.set("taskId", tasks.words(outcome.taskId))
+  out.set("taskId", jsonvalue.text(outcome.taskId))
   out.set("updatedFields", tasks.wordList(outcome.updatedFields))
   if (!outcome.success) {
-    out.set("error", tasks.words(outcome.error))
+    out.set("error", jsonvalue.text(outcome.error))
     return { kind: "result", id: use.id, text: outcome.error, failed: false, toolUseResult: { kind: "map", map: out } }
   }
   if (outcome.to != "") {
     let change: Map<string, json.Value> = new Map()
-    change.set("from", tasks.words(outcome.from))
-    change.set("to", tasks.words(outcome.to))
+    change.set("from", jsonvalue.text(outcome.from))
+    change.set("to", jsonvalue.text(outcome.to))
     out.set("statusChange", { kind: "map", map: change })
   }
   out.set("verificationNudgeNeeded", { kind: "bool", bool: outcome.verificationNudgeNeeded })

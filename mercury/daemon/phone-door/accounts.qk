@@ -24,12 +24,12 @@ function secretIn(daemonDir: string): string | null uses files, shell, random {
   if (kept != null && regex.test(SECRET, kept)) {
     return kept
   }
-  const made = phoneApp.hex(random.bytes(32))
+  const made = numerals.hex(random.bytes(32))
   return daemonHome.publishInDaemonHome("the secret of this profile\u{2019}s account ids for the phone", path, `${made}\n`) ? made : null
 }
 
 function accountIdOf(secret: string, family: string, identity: string): string {
-  return phoneApp.hex(shmac.mac(256, secret.bytes(), `${family}\0${identity}`.bytes())).slice(0, 20)
+  return numerals.hex(shmac.mac(256, secret.bytes(), `${family}\0${identity}`.bytes())).slice(0, 20)
 }
 
 function signedInAs(family: string, stated: string | null): string | null uses files, shell, secrets {

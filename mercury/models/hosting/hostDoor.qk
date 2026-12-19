@@ -263,7 +263,7 @@ function windowOf(recipe: recipes.HostRecipe): int | null {
 }
 
 function tokenWords(count: int | null): string {
-  return count == null ? "engine default" : `${llmhostWords.grouped(count)} tokens`
+  return count == null ? "engine default" : `${numerals.grouped(count)} tokens`
 }
 
 function conversationWords(recipe: recipes.HostRecipe): string {

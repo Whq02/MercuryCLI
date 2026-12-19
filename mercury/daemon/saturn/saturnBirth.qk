@@ -58,13 +58,13 @@ function birth(doors: SaturnBirthDoorsV1, spec: saturn.SaturnBirthSpecV1, opts: 
     workspaceId = r.workspaceId
   }
   let details: Map<string, json.Value> = new Map()
-  details.set("outcome", saturn.str("born"))
-  details.set("scheduleId", saturn.str(opts.scheduleId))
-  details.set("mode", saturn.str(opening != null ? "born-working" : "born-waiting"))
-  details.set("presence", saturn.str(spec.presence))
+  details.set("outcome", jsonvalue.text("born"))
+  details.set("scheduleId", jsonvalue.text(opts.scheduleId))
+  details.set("mode", jsonvalue.text(opening != null ? "born-working" : "born-waiting"))
+  details.set("presence", jsonvalue.text(spec.presence))
   const preset = spec.kitPreset
   if (preset != null) {
-    details.set("kitPreset", saturn.str(preset))
+    details.set("kitPreset", jsonvalue.text(preset))
   }
   saturn.rowSaturnTickReceipt({ workspaceId, sessionId }, opts.by, "schedule-fire", `born by schedule '${opts.scheduleId}'${opening != null ? " — working its opening mission" : " — waiting"}`, details)
   return { ok: true, sessionId }

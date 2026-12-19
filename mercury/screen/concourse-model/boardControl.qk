@@ -27,21 +27,17 @@ function lost(reply: protocol.DaemonReply): bool {
   return reply.code == "ETIMEOUT" || reply.code == "ENOCONN"
 }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function sessionControl(verb: string, sessionId: string, action: string, by: string, reason: string | null, clientOpId: string | null): BoardControlOutcomeV1 uses files, shell, network, clock {
   let asked: Map<string, json.Value> = new Map()
-  asked.set("op", str("sessionControl"))
-  asked.set("action", str(action))
-  asked.set("sessionId", str(sessionId))
-  asked.set("by", str(by))
+  asked.set("op", jsonvalue.text("sessionControl"))
+  asked.set("action", jsonvalue.text(action))
+  asked.set("sessionId", jsonvalue.text(sessionId))
+  asked.set("by", jsonvalue.text(by))
   if (reason != null) {
-    asked.set("reason", str(reason))
+    asked.set("reason", jsonvalue.text(reason))
   }
   if (clientOpId != null) {
-    asked.set("clientOpId", str(clientOpId))
+    asked.set("clientOpId", jsonvalue.text(clientOpId))
   }
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
   const outcome = said(reply, "outcome")
@@ -55,12 +51,12 @@ function sessionControl(verb: string, sessionId: string, action: string, by: str
 
 function redirect(sessionId: string, clientMessageId: string, instruction: string, by: string): BoardControlOutcomeV1 uses files, shell, network, clock {
   let asked: Map<string, json.Value> = new Map()
-  asked.set("op", str("sessionDispatch"))
-  asked.set("clientMessageId", str(clientMessageId))
-  asked.set("prompt", str(instruction))
-  asked.set("workspaceDir", str(""))
-  asked.set("targetSessionId", str(sessionId))
-  asked.set("by", str(by))
+  asked.set("op", jsonvalue.text("sessionDispatch"))
+  asked.set("clientMessageId", jsonvalue.text(clientMessageId))
+  asked.set("prompt", jsonvalue.text(instruction))
+  asked.set("workspaceDir", jsonvalue.text(""))
+  asked.set("targetSessionId", jsonvalue.text(sessionId))
+  asked.set("by", jsonvalue.text(by))
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
   const gone = !reply.ok && lost(reply)
   const heldReason = said(reply, "heldReason")
@@ -82,12 +78,12 @@ function answer(obligationId: string, sessionId: string, firstId: string, words:
   let detail = ""
   for (let hop = 0; hop < 5; hop += 1) {
     let asked: Map<string, json.Value> = new Map()
-    asked.set("op", str("sessionDispatch"))
-    asked.set("clientMessageId", str(clientMessageId))
-    asked.set("prompt", str(words))
-    asked.set("workspaceDir", str(""))
-    asked.set("targetSessionId", str(sessionId))
-    asked.set("by", str(by))
+    asked.set("op", jsonvalue.text("sessionDispatch"))
+    asked.set("clientMessageId", jsonvalue.text(clientMessageId))
+    asked.set("prompt", jsonvalue.text(words))
+    asked.set("workspaceDir", jsonvalue.text(""))
+    asked.set("targetSessionId", jsonvalue.text(sessionId))
+    asked.set("by", jsonvalue.text(by))
     if (content.length > 0) {
       asked.set("content", { kind: "list", list: content })
     }
@@ -173,12 +169,12 @@ door function noteBoardControl(outcome: BoardControlOutcomeV1, opId: string | nu
   }
   const atMs = clock.now()
   let payload: Map<string, json.Value> = new Map()
-  payload.set("verb", str(outcome.verb))
-  payload.set("objectRef", str(outcome.objectRef))
-  payload.set("outcome", str(outcome.outcome))
+  payload.set("verb", jsonvalue.text(outcome.verb))
+  payload.set("objectRef", jsonvalue.text(outcome.objectRef))
+  payload.set("outcome", jsonvalue.text(outcome.outcome))
   const detail = outcome.detail
   if (detail != null) {
-    payload.set("detail", str(detail))
+    payload.set("detail", jsonvalue.text(detail))
   }
   const seq = noteSeq
   noteSeq += 1

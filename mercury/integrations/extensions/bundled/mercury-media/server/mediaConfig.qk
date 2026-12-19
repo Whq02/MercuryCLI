@@ -7,12 +7,8 @@ type MediaPorts = { image: int, video: int }
 
 type MediaConfig = { imageModel: string, videoModel: string, outputs?: string, logs: string, jobCap: int, deadlines: Map<string, int>, ports: MediaPorts, nice: int }
 
-function style(): paths.Style uses files {
-  return filesPath.style()
-}
-
 function joined(base: string, name: string): string uses files {
-  return paths.join(style(), base, name)
+  return paths.join(filesPath.style(), base, name)
 }
 
 function readJson(path: string): json.Value uses files fails mediaSettings.MediaFailed {
@@ -217,8 +213,8 @@ function readMediaConfig(root: string): MediaConfig uses files, shell fails medi
   return {
     imageModel: variable("MEDIA_IMAGE_MODEL") ?? (imageModel != null && imageModel.kind == "string" ? imageModel.string : ""),
     videoModel: variable("MEDIA_VIDEO_MODEL") ?? (videoModel != null && videoModel.kind == "string" ? videoModel.string : ""),
-    outputs: variable("MEDIA_OUTPUT_DIR") ?? (outputs != null && outputs.kind == "string" ? paths.join(style(), root, outputs.string) : null),
-    logs: paths.join(style(), root, logs != null && logs.kind == "string" ? logs.string : "logs"),
+    outputs: variable("MEDIA_OUTPUT_DIR") ?? (outputs != null && outputs.kind == "string" ? paths.join(filesPath.style(), root, outputs.string) : null),
+    logs: paths.join(filesPath.style(), root, logs != null && logs.kind == "string" ? logs.string : "logs"),
     jobCap: intOf(config, "jobCap"),
     deadlines,
     ports: { image: intOf(portMap, "image"), video: intOf(portMap, "video") },

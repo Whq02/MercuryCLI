@@ -1,26 +1,22 @@
 const TASK_PLAN_TOOLS = ["TaskCreate", "TaskUpdate"]
 
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function map(entries: Map<string, json.Value>): json.Value {
   return { kind: "map", map: entries }
 }
 
 function sessionUpdate(acpSessionId: string, update: json.Value) uses screen {
   let params: Map<string, json.Value> = new Map()
-  params.set("sessionId", str(acpSessionId))
+  params.set("sessionId", jsonvalue.text(acpSessionId))
   params.set("update", update)
   acpConnection.notify("session/update", map(params))
 }
 
 function textChunk(kind: string, words: string): json.Value {
   let content: Map<string, json.Value> = new Map()
-  content.set("type", str("text"))
-  content.set("text", str(words))
+  content.set("type", jsonvalue.text("text"))
+  content.set("text", jsonvalue.text(words))
   let update: Map<string, json.Value> = new Map()
-  update.set("sessionUpdate", str(kind))
+  update.set("sessionUpdate", jsonvalue.text(kind))
   update.set("content", map(content))
   return map(update)
 }
@@ -67,11 +63,11 @@ function onToolUse(key: string, toolUseId: string, name: string, input: json.Val
   state.rememberTool(key, toolUseId, name)
   const diffs = toolWire.toolDiffsOf(name, input)
   let update: Map<string, json.Value> = new Map()
-  update.set("sessionUpdate", str("tool_call"))
-  update.set("toolCallId", str(toolUseId))
-  update.set("title", str(name))
-  update.set("kind", str(toolWire.toolKindOf(name)))
-  update.set("status", str("in_progress"))
+  update.set("sessionUpdate", jsonvalue.text("tool_call"))
+  update.set("toolCallId", jsonvalue.text(toolUseId))
+  update.set("title", jsonvalue.text(name))
+  update.set("kind", jsonvalue.text(toolWire.toolKindOf(name)))
+  update.set("status", jsonvalue.text("in_progress"))
   update.set("rawInput", input ?? map(new Map()))
   update.set("locations", toolWire.toolLocationsOf(name, input))
   if (diffs.length > 0) {
@@ -82,23 +78,23 @@ function onToolUse(key: string, toolUseId: string, name: string, input: json.Val
 
 function onToolProgress(key: string, parentToolUseId: string, words: string) uses screen {
   let inner: Map<string, json.Value> = new Map()
-  inner.set("type", str("text"))
-  inner.set("text", str(words))
+  inner.set("type", jsonvalue.text("text"))
+  inner.set("text", jsonvalue.text(words))
   let row: Map<string, json.Value> = new Map()
-  row.set("type", str("content"))
+  row.set("type", jsonvalue.text("content"))
   row.set("content", map(inner))
   let update: Map<string, json.Value> = new Map()
-  update.set("sessionUpdate", str("tool_call_update"))
-  update.set("toolCallId", str(parentToolUseId))
-  update.set("status", str("in_progress"))
+  update.set("sessionUpdate", jsonvalue.text("tool_call_update"))
+  update.set("toolCallId", jsonvalue.text(parentToolUseId))
+  update.set("status", jsonvalue.text("in_progress"))
   update.set("content", { kind: "list", list: [map(row)] })
   sessionUpdate(key, map(update))
 }
 
 function onMode(key: string, modeId: string) uses screen {
   let update: Map<string, json.Value> = new Map()
-  update.set("sessionUpdate", str("current_mode_update"))
-  update.set("currentModeId", str(modeId))
+  update.set("sessionUpdate", jsonvalue.text("current_mode_update"))
+  update.set("currentModeId", jsonvalue.text(modeId))
   sessionUpdate(key, map(update))
 }
 
@@ -120,7 +116,7 @@ function emitPlan(key: string) uses files, shell, screen {
   }
   state.notePlanSent(key)
   let update: Map<string, json.Value> = new Map()
-  update.set("sessionUpdate", str("plan"))
+  update.set("sessionUpdate", jsonvalue.text("plan"))
   update.set("entries", { kind: "list", list: entries })
   sessionUpdate(key, map(update))
 }
@@ -128,9 +124,9 @@ function emitPlan(key: string) uses files, shell, screen {
 function onToolResult(key: string, toolUseId: string, isError: bool, output: string) uses files, shell, screen {
   const content = toolWire.toolOutputContentOf(output)
   let update: Map<string, json.Value> = new Map()
-  update.set("sessionUpdate", str("tool_call_update"))
-  update.set("toolCallId", str(toolUseId))
-  update.set("status", str(isError ? "failed" : "completed"))
+  update.set("sessionUpdate", jsonvalue.text("tool_call_update"))
+  update.set("toolCallId", jsonvalue.text(toolUseId))
+  update.set("status", jsonvalue.text(isError ? "failed" : "completed"))
   if (content != null) {
     update.set("content", content)
   }
@@ -152,14 +148,14 @@ function onUsage(key: string, lastRoundTrip: json.Value, model: string, turnCost
     total = state.addCost(key, 0.0)
   }
   let update: Map<string, json.Value> = new Map()
-  update.set("sessionUpdate", str("usage_update"))
+  update.set("sessionUpdate", jsonvalue.text("usage_update"))
   for (const [field, value] of toolWire.usageWireOf(lastRoundTrip, model)) {
     update.set(field, value)
   }
   if (total > 0.0) {
     let cost: Map<string, json.Value> = new Map()
     cost.set("amount", { kind: "decimal", literal: `${total}` })
-    cost.set("currency", str("USD"))
+    cost.set("currency", jsonvalue.text("USD"))
     update.set("cost", map(cost))
   }
   sessionUpdate(key, map(update))
@@ -175,8 +171,8 @@ function askWords(e: acpConnection.RequestError): string {
 
 function deny(message: string): json.Value {
   let out: Map<string, json.Value> = new Map()
-  out.set("outcome", str("deny"))
-  out.set("message", str(message))
+  out.set("outcome", jsonvalue.text("deny"))
+  out.set("message", jsonvalue.text(message))
   return map(out)
 }
 
@@ -210,7 +206,7 @@ function onPermissionAsk(key: string, p: int, requestId: int, params: json.Value
 
 function cancelAction(): json.Value {
   let out: Map<string, json.Value> = new Map()
-  out.set("action", str("cancel"))
+  out.set("action", jsonvalue.text("cancel"))
   return map(out)
 }
 
@@ -229,8 +225,8 @@ function onElicitation(key: string, p: int, requestId: int, params: json.Value):
 
 function onElicitationComplete(key: string, _server: string, elicitationId: string) uses screen {
   let params: Map<string, json.Value> = new Map()
-  params.set("sessionId", str(key))
-  params.set("elicitationId", str(elicitationId))
+  params.set("sessionId", jsonvalue.text(key))
+  params.set("elicitationId", jsonvalue.text(elicitationId))
   acpConnection.notify("elicitation/complete", map(params))
 }
 
@@ -254,7 +250,7 @@ function onEditorDoor(key: string, p: int, requestId: int, method: string, param
     fail wireErrors.RpcError { code: wireErrors.RPC_INTERNAL_ERROR, message: "terminal was not advertised by this ACP client", data: null }
   }
   let ask: Map<string, json.Value> = new Map()
-  ask.set("sessionId", str(key))
+  ask.set("sessionId", jsonvalue.text(key))
   if (method == "fs/read_text_file") {
     copied(params, "path", "path", ask)
     copied(params, "line", "line", ask)
@@ -281,11 +277,11 @@ function onEditorDoor(key: string, p: int, requestId: int, method: string, param
   }
   let out: Map<string, json.Value> = new Map()
   if (method == "fs/read_text_file") {
-    out.set("content", str(wirecore.text(result, "content")))
+    out.set("content", jsonvalue.text(wirecore.text(result, "content")))
   } else if (method == "terminal/create") {
-    out.set("terminal_id", str(wirecore.text(result, "terminalId")))
+    out.set("terminal_id", jsonvalue.text(wirecore.text(result, "terminalId")))
   } else if (method == "terminal/output") {
-    out.set("output", str(wirecore.text(result, "output")))
+    out.set("output", jsonvalue.text(wirecore.text(result, "output")))
     out.set("truncated", wirecore.at(result, "truncated") ?? { kind: "bool", bool: false })
     const status = wirecore.at(result, "exitStatus")
     if (status != null && status.kind == "map") {

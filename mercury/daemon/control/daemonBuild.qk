@@ -47,7 +47,7 @@ function buildTreeOf(script: string): string | null uses files {
   if (found.kind != "file") {
     return null
   }
-  return controlSocket.hex(shaone.digest(`${found.device}:${found.inode}:${found.size}:${found.modified}`.bytes())).slice(0, 12)
+  return numerals.hex(shaone.digest(`${found.device}:${found.inode}:${found.size}:${found.modified}`.bytes())).slice(0, 12)
 }
 
 door function treeKept(): bool {

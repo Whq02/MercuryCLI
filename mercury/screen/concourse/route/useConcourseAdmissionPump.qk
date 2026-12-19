@@ -2,10 +2,6 @@ type Drain = { dispatchId: string, sessionId: string }
 
 type Pumped = { note: contracts.ControlNote | null, refresh: bool, drains: Drain[] }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function handedBack(): int uses files, shell, screen, network, clock, random, secrets {
   let count = 0
   const marker = concourseSnapshot.readConcoursePendingHandback()
@@ -34,12 +30,12 @@ function deliverHeld(now: int): bool uses files, shell, network, clock {
       continue
     }
     let asked: Map<string, json.Value> = new Map()
-    asked.set("op", str("concourseDispatch"))
-    asked.set("clientMessageId", str(held.clientMessageId))
-    asked.set("prompt", str(held.text))
-    asked.set("workspaceDir", str(""))
-    asked.set("targetSessionId", str(sessionId))
-    asked.set("by", str("operator"))
+    asked.set("op", jsonvalue.text("concourseDispatch"))
+    asked.set("clientMessageId", jsonvalue.text(held.clientMessageId))
+    asked.set("prompt", jsonvalue.text(held.text))
+    asked.set("workspaceDir", jsonvalue.text(""))
+    asked.set("targetSessionId", jsonvalue.text(sessionId))
+    asked.set("by", jsonvalue.text("operator"))
     const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 15000 })
     if (reply.ok || protocol.text(reply.fields, "heldReason") == "") {
       concourseSnapshot.writeConcourseHeldDelivery(sessionId, null, now)
@@ -121,10 +117,10 @@ function admitHeld(snap: contracts.ConcourseSnapshotV1, now: int, mut out: Pumpe
     return
   }
   let asked: Map<string, json.Value> = new Map()
-  asked.set("op", str("concourseDispatch"))
-  asked.set("clientMessageId", str(held.clientMessageId))
-  asked.set("by", str("operator"))
-  asked.set("prompt", str(prompt))
+  asked.set("op", jsonvalue.text("concourseDispatch"))
+  asked.set("clientMessageId", jsonvalue.text(held.clientMessageId))
+  asked.set("by", jsonvalue.text("operator"))
+  asked.set("prompt", jsonvalue.text(prompt))
   for (const [key, value] of held.op) {
     asked.set(key, value)
   }

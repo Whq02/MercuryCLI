@@ -90,16 +90,6 @@ function placedPath(path: string, stand: Stand): Placed {
   return { path: `.${path.slice(2)}`, folders: sign == "+" ? stand.cwds : stand.left }
 }
 
-function unique(items: string[]): string[] {
-  let out: string[] = []
-  for (const item of items) {
-    if (!out.includes(item)) {
-      out.push(item)
-    }
-  }
-  return out
-}
-
 function nameOf(node: bashParser.TsNode): string | null {
   return literalOf(childOfType(node, "command_name") ?? node)
 }
@@ -231,14 +221,14 @@ function walkCommand(mut walked: Views, node: bashParser.TsNode, mut scope: Scop
       return
     }
     const place = placedPath(target, { cwds: scope.cwds, left: scope.left })
-    const entered = unique(place.folders.map(folder => enter(folder, place.path)))
-    const next = unique(scope.cwds.concat(entered))
+    const entered = [...new Set(place.folders.map(folder => enter(folder, place.path)))]
+    const next = [...new Set(scope.cwds.concat(entered))]
     if (next.length > MAX_FOLDERS) {
       scope.cwdKnown = false
       return
     }
     scope.entered = { folders: entered, from: scope.cwds }
-    scope.left = unique(scope.left.concat(scope.cwds))
+    scope.left = [...new Set(scope.left.concat(scope.cwds))]
     scope.cwds = next
   } else if (name == "popd") {
     scope.cwdKnown = false

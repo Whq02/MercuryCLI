@@ -744,9 +744,9 @@ function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, cloc
     answer = runOp(op, args, folder, use.seat == "" ? "main" : use.seat)
   }
   let out: Map<string, json.Value> = new Map()
-  out.set("op", tasks.words(op))
-  out.set("result", tasks.words(answer.result))
-  out.set("outcome", tasks.words(answer.outcome))
+  out.set("op", jsonvalue.text(op))
+  out.set("result", jsonvalue.text(answer.result))
+  out.set("outcome", jsonvalue.text(answer.outcome))
   const operation = op == "apply" ? "git.commit" : `git.${op}`
   const outcome: dialog.ToolEffectOutcome = answer.outcome == "failed" ? "failed" : answer.outcome == "succeeded" ? "succeeded" : answer.outcome == "indeterminate" ? "indeterminate" : "no-change"
   return { kind: "result", id: use.id, text: answer.result, failed: outcome == "failed", toolUseResult: { kind: "map", map: out }, effect: { outcome, operation, changedPaths: [], evidence: answer.result.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() } }

@@ -34,7 +34,7 @@ function resetLineOf(resetsAtMs: int | null, zone: localtime.Zone): string | nul
     return null
   }
   const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
-  return `resets ${MONTHS[at.month - 1]} ${at.day}, ${at.year}, ${hour}:${two(at.minute)} ${at.hour < 12 ? "AM" : "PM"}`
+  return `resets ${MONTHS[at.month - 1]} ${at.day}, ${at.year}, ${hour}:${numerals.two(at.minute)} ${at.hour < 12 ? "AM" : "PM"}`
 }
 
 function Meter(title: string, usedPct: float, resetsAtMs: int | null, subtext: string | null, look: Look): string[] {
@@ -149,17 +149,13 @@ function carryTail(usage: providerUsage.ActiveSourceUsage, now: int): string {
   return ` \u{b7} ${carry.display}${age != null ? ` \u{b7} ${age}` : ""}`
 }
 
-function two(n: int): string {
-  return n < 10 ? `0${n}` : `${n}`
-}
-
 function localeString(ms: int, zone: localtime.Zone): string {
   const at = dates.civil(localtime.local(zone, ms))
   if (at == null) {
     return ""
   }
   const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
-  return `${at.month}/${at.day}/${at.year}, ${hour}:${two(at.minute)}:${two(at.second)} ${at.hour < 12 ? "AM" : "PM"}`
+  return `${at.month}/${at.day}/${at.year}, ${hour}:${numerals.two(at.minute)}:${numerals.two(at.second)} ${at.hour < 12 ? "AM" : "PM"}`
 }
 
 function localeDate(ms: int, zone: localtime.Zone): string {
@@ -173,7 +169,7 @@ function localeTime(ms: int, zone: localtime.Zone): string {
     return ""
   }
   const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
-  return `${hour}:${two(at.minute)}:${two(at.second)} ${at.hour < 12 ? "AM" : "PM"}`
+  return `${hour}:${numerals.two(at.minute)}:${numerals.two(at.second)} ${at.hour < 12 ? "AM" : "PM"}`
 }
 
 function fullWindowLine(usage: providerUsage.ActiveSourceUsage, look: Look): string | null {

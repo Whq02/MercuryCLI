@@ -173,18 +173,6 @@ function labelOf(plan: modelTransition.TransitionPlan): string {
   return to == null ? "the new model" : engineModel.renderModelName(to)
 }
 
-function grouped(n: int): string {
-  const digits = `${n}`
-  let out = ""
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      out += ","
-    }
-    out += digits[i]
-  }
-  return out
-}
-
 function transitionPlanSummary(plan: modelTransition.TransitionPlan): string {
   if (!plan.needsChoice) {
     return ""
@@ -192,7 +180,7 @@ function transitionPlanSummary(plan: modelTransition.TransitionPlan): string {
   let parts = transitionLossRows(plan, labelOf(plan)).map(row => `${row.n} ${row.words}`)
   const window = plan.window
   if (window != null && !window.fits) {
-    parts.push(`about ${grouped(window.count)} tokens by Mercury's count against the ${grouped(window.window)}-token ${(window.inputLimit ?? false) ? "input limit" : "window"} \u{2014} the conversation folds before the first request`)
+    parts.push(`about ${numerals.grouped(window.count)} tokens by Mercury's count against the ${numerals.grouped(window.window)}-token ${(window.inputLimit ?? false) ? "input limit" : "window"} \u{2014} the conversation folds before the first request`)
   }
   return ` \u{b7} this switch: ${parts.join(" \u{b7} ")} \u{2014} ${TRANSITION_CARRIED_WORDS}`
 }

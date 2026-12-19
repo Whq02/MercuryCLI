@@ -68,10 +68,6 @@ function appendReceipt(record: Map<string, json.Value>) uses files, shell, clock
   }
 }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function publish(path: string, contents: string) uses files, shell, clock, random fails AgentStoreError {
   fileStore.publishAtomic(path, contents) catch (e: durablePublish.DurablePublishError) {
     fail AgentStoreError { code: "io", message: `Failed to write ${path}: ${e.message}`, path }
@@ -119,15 +115,15 @@ function saveAgentDocument(target: AgentSaveTarget, document: agentContracts.Age
   const at = dates.iso(clock.now())
   const receipt: AgentSaveReceipt = { path, beforeRevision, afterRevision: agentContracts.revisionDigest(document.raw), semanticChanges: fieldChanges(beforeFields, document.fields, beforeBody == null || beforeBody != document.body), bytes: document.raw.bytes().length, at }
   let record: Map<string, json.Value> = new Map()
-  record.set("kind", str("save"))
-  record.set("path", str(path))
+  record.set("kind", jsonvalue.text("save"))
+  record.set("path", jsonvalue.text(path))
   if (beforeRevision != "") {
-    record.set("beforeRevision", str(beforeRevision))
+    record.set("beforeRevision", jsonvalue.text(beforeRevision))
   }
-  record.set("afterRevision", str(receipt.afterRevision))
-  record.set("semanticChanges", { kind: "list", list: receipt.semanticChanges.map(change => str(change)) })
+  record.set("afterRevision", jsonvalue.text(receipt.afterRevision))
+  record.set("semanticChanges", { kind: "list", list: receipt.semanticChanges.map(change => jsonvalue.text(change)) })
   record.set("bytes", { kind: "int", int: receipt.bytes })
-  record.set("at", str(at))
+  record.set("at", jsonvalue.text(at))
   appendReceipt(record)
   return receipt
 }
@@ -147,12 +143,12 @@ function entryOf(value: json.Value): AgentTrashEntry | null {
 
 function entryJson(entry: AgentTrashEntry): json.Value {
   let map: Map<string, json.Value> = new Map()
-  map.set("id", str(entry.id))
-  map.set("agentType", str(entry.agentType))
-  map.set("source", str(entry.source))
-  map.set("originalPath", str(entry.originalPath))
-  map.set("revision", str(entry.revision))
-  map.set("deletedAt", str(entry.deletedAt))
+  map.set("id", jsonvalue.text(entry.id))
+  map.set("agentType", jsonvalue.text(entry.agentType))
+  map.set("source", jsonvalue.text(entry.source))
+  map.set("originalPath", jsonvalue.text(entry.originalPath))
+  map.set("revision", jsonvalue.text(entry.revision))
+  map.set("deletedAt", jsonvalue.text(entry.deletedAt))
   return { kind: "map", map }
 }
 
@@ -209,11 +205,11 @@ function deleteAgentToTrash(identity: agentContracts.AgentFileIdentity, agentTyp
   }
   agentWatch.noteSelfWrite(identity.filePath)
   let record: Map<string, json.Value> = new Map()
-  record.set("kind", str("delete"))
-  record.set("path", str(identity.filePath))
-  record.set("beforeRevision", str(currentRevision))
-  record.set("trashId", str(id))
-  record.set("at", str(deletedAt))
+  record.set("kind", jsonvalue.text("delete"))
+  record.set("path", jsonvalue.text(identity.filePath))
+  record.set("beforeRevision", jsonvalue.text(currentRevision))
+  record.set("trashId", jsonvalue.text(id))
+  record.set("at", jsonvalue.text(deletedAt))
   appendReceipt(record)
   for (const stale of listTrashSidecars().slice(TRASH_KEEP)) {
     files.remove(stale.path) catch {
@@ -249,11 +245,11 @@ function restoreAgentFromTrash(id: string, toPath: string, overwrite: bool): Res
   files.remove(found.path) catch {}
   files.remove(bytesPath) catch {}
   let record: Map<string, json.Value> = new Map()
-  record.set("kind", str("restore"))
-  record.set("path", str(dest))
-  record.set("afterRevision", str(agentContracts.revisionDigest(raw)))
-  record.set("trashId", str(id))
-  record.set("at", str(dates.iso(clock.now())))
+  record.set("kind", jsonvalue.text("restore"))
+  record.set("path", jsonvalue.text(dest))
+  record.set("afterRevision", jsonvalue.text(agentContracts.revisionDigest(raw)))
+  record.set("trashId", jsonvalue.text(id))
+  record.set("at", jsonvalue.text(dates.iso(clock.now())))
   appendReceipt(record)
   return { path: dest, revision: agentContracts.revisionDigest(raw) }
 }
@@ -269,20 +265,20 @@ function draftKey(baseIdentity: agentContracts.AgentFileIdentity | null): string
 function draftJson(draft: AgentDraft): json.Value {
   let map: Map<string, json.Value> = new Map()
   map.set("version", { kind: "int", int: 1 })
-  map.set("savedAt", str(draft.savedAt))
+  map.set("savedAt", jsonvalue.text(draft.savedAt))
   const base = draft.baseIdentity
   if (base != null) {
     let identity: Map<string, json.Value> = new Map()
-    identity.set("filePath", str(base.filePath))
-    identity.set("revision", str(base.revision))
+    identity.set("filePath", jsonvalue.text(base.filePath))
+    identity.set("revision", jsonvalue.text(base.revision))
     map.set("baseIdentity", { kind: "map", map: identity })
   } else if (draft.newScope != "") {
     let target: Map<string, json.Value> = new Map()
-    target.set("scope", str(draft.newScope))
-    target.set("cwd", str(draft.newCwd))
+    target.set("scope", jsonvalue.text(draft.newScope))
+    target.set("cwd", jsonvalue.text(draft.newCwd))
     map.set("newTarget", { kind: "map", map: target })
   }
-  map.set("raw", str(draft.raw))
+  map.set("raw", jsonvalue.text(draft.raw))
   return { kind: "map", map }
 }
 

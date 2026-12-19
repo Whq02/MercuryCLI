@@ -60,10 +60,6 @@ function flag(value: json.Value): bool | null {
   return value != null && value.kind == "bool" ? value.bool : null
 }
 
-function word(value: json.Value): string | null {
-  return value != null && value.kind == "string" ? value.string : null
-}
-
 function endpointBand(raw: json.Value, observedAtMs: int): Band {
   if (raw == null) {
     return { stated: false, valid: true, window: null }
@@ -132,7 +128,7 @@ function recordOpenaiUsageResponse(text: string, observedAtMs: int): bool {
   }
   const stated = body.map.has("rate_limit")
   const raw = wirecore.at(body, "credits")
-  const credits = decodeOpenaiCredits(flag(wirecore.at(raw, "has_credits")), flag(wirecore.at(raw, "unlimited")), word(wirecore.at(raw, "balance")), observedAtMs, "endpoint")
+  const credits = decodeOpenaiCredits(flag(wirecore.at(raw, "has_credits")), flag(wirecore.at(raw, "unlimited")), jsonvalue.textOf(wirecore.at(raw, "balance")), observedAtMs, "endpoint")
   const limits = wirecore.at(body, "rate_limit")
   if ((!stated && credits == null) || (limits != null && limits.kind != "map")) {
     return false

@@ -2,18 +2,8 @@ type SlotHolder = { owner: string, slot: int, pid: int, start?: string, crewmate
 
 const OWNER_HEX = regex.compile("^[a-f0-9]{64}$", "")
 
-function hexOf(bytes: int[]): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (const b of bytes) {
-    out += digits[(b >> 4) & 15]
-    out += digits[b & 15]
-  }
-  return out
-}
-
 function sha256Hex(text: string): string {
-  return hexOf(shash256.digest(text.bytes()))
+  return numerals.hex(shash256.digest(text.bytes()))
 }
 
 function compatEndpointDigest(baseUrl: string): string {
@@ -86,7 +76,7 @@ function assignLlamacppSlot(baseUrl: string, sessionOwner: string, totalSlots: i
   const path = paths.join(filesPath.style(), directory, `${compatEndpointDigest(baseUrl)}.json`)
   const owner = sha256Hex(sessionOwner)
   const start = ownerWatch.getProcessStartToken(shell.self())
-  const lockOwner = hexOf(random.bytes(16))
+  const lockOwner = numerals.hex(random.bytes(16))
   try {
     pidLock.acquirePidLockWithRetry(`${path}.lock`, lockOwner, "assume-alive")
   } catch (e: pidLock.PidLockBusyError) {

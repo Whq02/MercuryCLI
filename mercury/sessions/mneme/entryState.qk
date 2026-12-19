@@ -53,7 +53,7 @@ function stateQueryChunks(units: string[], chunkStems: int): string[] {
   let open: string[] = []
   let openStems = 0
   for (const unit of units) {
-    const fresh = mnemeText.distinct(mnemeLookup.lookupTerms(unit).filter(stem => !seen.includes(stem)))
+    const fresh = [...new Set(mnemeLookup.lookupTerms(unit).filter(stem => !seen.includes(stem)))]
     if (fresh.length == 0) {
       continue
     }
@@ -137,5 +137,5 @@ function ledgerFilesOf(previous: ledger.Entry[]): string[] {
 }
 
 function readProjectState(previous: ledger.Entry[], root: string, now: int): ProjectState uses files, shell {
-  return { branch: readBranch(root), files: mnemeText.distinct(readModifiedFiles(root).concat(ledgerFilesOf(previous)).filter(path => path != "")).slice(0, STATE_FILES_CAP), note: lastNoteOf(previous), at: now }
+  return { branch: readBranch(root), files: [...new Set(readModifiedFiles(root).concat(ledgerFilesOf(previous)).filter(path => path != ""))].slice(0, STATE_FILES_CAP), note: lastNoteOf(previous), at: now }
 }

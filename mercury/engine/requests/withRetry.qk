@@ -222,19 +222,7 @@ function statedWindow(model: string, fault: dialog.Fault, target: route.Target) 
   if (!providerStatedWindow.noteProviderStatedWindow(model, limit) || limit >= assumed || processState.getIsNonInteractiveSession()) {
     return
   }
-  chat.noticed("warning", `The provider refused this request for length and stated a limit of ${thousands(limit)} tokens for ${engineModel.renderModelName(model)}, where ${thousands(assumed)} was assumed. Mercury works within ${thousands(limit)} tokens on this model and credential until it restarts; a higher plan at the provider raises it.`)
-}
-
-function thousands(n: int): string {
-  const digits = `${n}`
-  let out = ""
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      out += ","
-    }
-    out += digits[i]
-  }
-  return out
+  chat.noticed("warning", `The provider refused this request for length and stated a limit of ${numerals.grouped(limit)} tokens for ${engineModel.renderModelName(model)}, where ${numerals.grouped(assumed)} was assumed. Mercury works within ${numerals.grouped(limit)} tokens on this model and credential until it restarts; a higher plan at the provider raises it.`)
 }
 
 function settledLane(target: route.Target, reply: dialog.Reply, signInAsked: signInRefusal.Observation | null, road: anthropicClient.Road) uses files, shell, clock, random, screen, secrets {

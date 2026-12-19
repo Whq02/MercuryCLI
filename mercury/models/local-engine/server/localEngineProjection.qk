@@ -139,16 +139,6 @@ function keepLlamaProjection(file: string, key: string, projection: LlamaProject
   }
 }
 
-function hexOf(bytes: int[]): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (const b of bytes) {
-    out += digits[(b >> 4) & 15]
-    out += digits[b & 15]
-  }
-  return out
-}
-
 function projectionStat(path: string): json.Value uses files {
   try {
     const seen = files.stat(path)
@@ -167,7 +157,7 @@ function llamaProjectionKeyOf(server: ProjectionServer, deviceBytes: int, stats:
     return null
   }
   const key = `[${json.stringify(PROJECTION_READING)},${json.stringify(server.path)},${json.stringify(server.build ?? "")},${json.stringify(server.commit ?? "")},${deviceBytes},[${stats.map(row => json.stringify(row)).join(",")}],[${args.map(arg => json.stringify(arg)).join(",")}]]`
-  return hexOf(shash256.digest(key.bytes()))
+  return numerals.hex(shash256.digest(key.bytes()))
 }
 
 function freePort(): int | null uses network, random {

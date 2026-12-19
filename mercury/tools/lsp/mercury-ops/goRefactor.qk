@@ -21,16 +21,12 @@ type Located = { line: int, message: string }
 
 failure GoRefused { message: string }
 
-function style(): paths.Style uses files {
-  return filesPath.style()
-}
-
 function key(path: string): string uses files {
   return changeSetPlan.canonicalPathKey(path)
 }
 
 function posix(root: string, path: string): string uses files {
-  return (paths.relative(style(), root, path) ?? path).split("\\").join("/")
+  return (paths.relative(filesPath.style(), root, path) ?? path).split("\\").join("/")
 }
 
 function entries(table: regex.Regex, source: string): string[] {
@@ -56,16 +52,16 @@ function platformNames(): PlatformNames | null uses files, shell {
     const real = files.realpath(go) catch {
       return null
     }
-    root = paths.dirname(style(), paths.dirname(style(), real))
+    root = paths.dirname(filesPath.style(), paths.dirname(filesPath.style(), real))
   }
-  if (!paths.isAbsolute(style(), root)) {
+  if (!paths.isAbsolute(filesPath.style(), root)) {
     return null
   }
   let source = ""
   try {
-    source = files.read(paths.join(style(), root, "src/internal/syslist/syslist.go"))
+    source = files.read(paths.join(filesPath.style(), root, "src/internal/syslist/syslist.go"))
   } catch {
-    source = files.read(paths.join(style(), root, "src/go/build/syslist.go")) catch {
+    source = files.read(paths.join(filesPath.style(), root, "src/go/build/syslist.go")) catch {
       return null
     }
   }
@@ -75,7 +71,7 @@ function platformNames(): PlatformNames | null uses files, shell {
 }
 
 function filenameSuffix(path: string, names: PlatformNames | null): string uses files {
-  let stem = paths.basename(style(), path).split(".")[0]
+  let stem = paths.basename(filesPath.style(), path).split(".")[0]
   if (stem.endsWith("_test")) {
     stem = stem.slice(0, stem.length - 5)
   }
@@ -141,20 +137,20 @@ function symbolsOf(mut w: lspServerManager.World, name: string, path: string): s
 }
 
 function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.GoSnapshot, changed: Map<string, Changed>, from: string, to: string): MoveCheck uses files, shell, network, clock fails GoRefused | lspServerManager.LspError {
-  const source = goSnapshot.importPath(s, paths.dirname(style(), from))
+  const source = goSnapshot.importPath(s, paths.dirname(filesPath.style(), from))
   let imports: string[] = []
-  for (const path of [source, goSnapshot.importPath(s, paths.dirname(style(), to))]) {
+  for (const path of [source, goSnapshot.importPath(s, paths.dirname(filesPath.style(), to))]) {
     if (path != null) {
       imports.push(`"${path}"`)
     }
   }
   let folders: string[] = []
   for (const file of changed.values()) {
-    folders.push(key(paths.dirname(style(), file.path)))
+    folders.push(key(paths.dirname(filesPath.style(), file.path)))
   }
   let watched: goSnapshot.CopiedFile[] = []
   for (const file of s.copied.values()) {
-    if (file.copy.endsWith(".go") && (folders.includes(key(paths.dirname(style(), file.copy))) || imports.some(path => file.text.includes(path)))) {
+    if (file.copy.endsWith(".go") && (folders.includes(key(paths.dirname(filesPath.style(), file.copy))) || imports.some(path => file.text.includes(path)))) {
       watched.push(file)
     }
   }
@@ -208,13 +204,13 @@ function checkMove(mut w: lspServerManager.World, name: string, s: goSnapshot.Go
   const origin = goSnapshot.fileOf(s, from)
   const home = packageOf(origin != null ? origin.text : "")
   const platforms = platformNames()
-  if (key(paths.dirname(style(), from)) != key(paths.dirname(style(), to))) {
+  if (key(paths.dirname(filesPath.style(), from)) != key(paths.dirname(filesPath.style(), to))) {
     for (const file of watched) {
       if (changed.has(key(file.copy)) || (filenameSuffix(file.copy, platforms) == "" && buildConstraint(file.text) == prompts.GO_NO_CONSTRAINT)) {
         continue
       }
       const code = regex.replace(GO_COMMENTS, file.text, "")
-      const local = key(paths.dirname(style(), file.copy)) == key(paths.dirname(style(), from)) && packageOf(code) == home
+      const local = key(paths.dirname(filesPath.style(), file.copy)) == key(paths.dirname(filesPath.style(), from)) && packageOf(code) == home
       let alias: string | null = null
       let named = false
       if (source != null) {
@@ -329,7 +325,7 @@ function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
     if (server < 0) {
       fail GoRefused { message: prompts.GO_NO_SERVER }
     }
-    if (!regex.test(GO_TARGET_NAME, paths.basename(style(), target))) {
+    if (!regex.test(GO_TARGET_NAME, paths.basename(filesPath.style(), target))) {
       fail GoRefused { message: prompts.GO_TARGET_IGNORED }
     }
     const names = filenameSuffix(env.absolutePath, null) == filenameSuffix(target, null) ? null : platformNames()
@@ -357,7 +353,7 @@ function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
     }
     const from = goSnapshot.copyOf(copy, env.absolutePath)
     const to = goSnapshot.copyOf(copy, target)
-    const extraction = key(paths.dirname(style(), from)) == key(paths.dirname(style(), to)) && goSnapshot.fileOf(copy, to) == null && from.endsWith("_test.go") == to.endsWith("_test.go")
+    const extraction = key(paths.dirname(filesPath.style(), from)) == key(paths.dirname(filesPath.style(), to)) && goSnapshot.fileOf(copy, to) == null && from.endsWith("_test.go") == to.endsWith("_test.go")
     const session = confinedCodeAction.openSnapshotSession(w, w.servers[server].name, copy)
     let files: workspaceEditApply.FileEdits[] = []
     let moving: Changed | null = null
@@ -369,7 +365,7 @@ function prepareGoMove(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
         fail GoRefused { message: normalized.reason }
       }
       const created = normalized.files.filter(file => file.create)
-      if (extraction && (created.length != 1 || key(paths.dirname(style(), opsShared.uriToFilePath(created[0].uri))) != key(paths.dirname(style(), from)))) {
+      if (extraction && (created.length != 1 || key(paths.dirname(filesPath.style(), opsShared.uriToFilePath(created[0].uri))) != key(paths.dirname(filesPath.style(), from)))) {
         fail GoRefused { message: prompts.GOPLS_NOT_ONE_NEW_FILE }
       }
       for (const file of normalized.files) {

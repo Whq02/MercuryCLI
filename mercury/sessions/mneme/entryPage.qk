@@ -1,10 +1,6 @@
 const TITLE_CAP = 80
 const REQUEST_LABEL_CAP = 200
 
-function pad(n: int): string {
-  return n < 10 ? `0${n}` : `${n}`
-}
-
 function stampLocal(zone: localtime.Zone, ms: int): string {
   const offset = localtime.offset(zone, ms) / 60
   const c = dates.civil(localtime.local(zone, ms))
@@ -12,7 +8,7 @@ function stampLocal(zone: localtime.Zone, ms: int): string {
     return `${ms}`
   }
   const abs = offset < 0 ? -offset : offset
-  return `${c.year}-${pad(c.month)}-${pad(c.day)} ${pad(c.hour)}:${pad(c.minute)} (UTC${offset >= 0 ? "+" : "-"}${pad(abs / 60)}:${pad(abs % 60)})`
+  return `${c.year}-${numerals.two(c.month)}-${numerals.two(c.day)} ${numerals.two(c.hour)}:${numerals.two(c.minute)} (UTC${offset >= 0 ? "+" : "-"}${numerals.two(abs / 60)}:${numerals.two(abs % 60)})`
 }
 
 function stampToday(zone: localtime.Zone, ms: int, now: int): string {
@@ -21,8 +17,8 @@ function stampToday(zone: localtime.Zone, ms: int, now: int): string {
   if (c == null || today == null) {
     return `${ms}`
   }
-  const time = `${pad(c.hour)}:${pad(c.minute)}`
-  return c.year == today.year && c.month == today.month && c.day == today.day ? time : `${c.year}-${pad(c.month)}-${pad(c.day)} ${time}`
+  const time = `${numerals.two(c.hour)}:${numerals.two(c.minute)}`
+  return c.year == today.year && c.month == today.month && c.day == today.day ? time : `${c.year}-${numerals.two(c.month)}-${numerals.two(c.day)} ${time}`
 }
 
 function msOf(iso: string): int | null {

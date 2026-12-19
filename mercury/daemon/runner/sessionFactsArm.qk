@@ -1,11 +1,3 @@
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
-function num(n: int): json.Value {
-  return { kind: "int", int: n }
-}
-
 function valueOf(text: string): json.Value {
   try {
     return json.parse(text)
@@ -17,7 +9,7 @@ function valueOf(text: string): json.Value {
 function usageFacts(history: dialog.Turn[], model: string): json.Value uses files, shell, clock, secrets {
   const fill = contextWindowContextFill.contextFillView(history, model)
   let context: Map<string, json.Value> = new Map()
-  context.set("model", str(model))
+  context.set("model", jsonvalue.text(model))
   const filled = valueOf(json.stringify(fill))
   if (filled != null && filled.kind == "map") {
     for (const [key, value] of filled.map) {
@@ -26,16 +18,16 @@ function usageFacts(history: dialog.Turn[], model: string): json.Value uses file
   }
   let out: Map<string, json.Value> = new Map()
   out.set("totalCostUSD", valueOf(`${processState.getTotalCostUSD()}`))
-  out.set("totalAPIDurationMs", num(processState.getTotalAPIDuration()))
-  out.set("totalDurationMs", num(processState.getTotalDuration()))
-  out.set("totalLinesAdded", num(processState.getTotalLinesAdded()))
-  out.set("totalLinesRemoved", num(processState.getTotalLinesRemoved()))
-  out.set("totalInputTokens", num(processState.getTotalInputTokens()))
-  out.set("totalOutputTokens", num(processState.getTotalOutputTokens()))
-  out.set("totalCacheReadInputTokens", num(processState.getTotalCacheReadInputTokens()))
-  out.set("totalCacheCreationInputTokens", num(processState.getTotalCacheCreationInputTokens()))
+  out.set("totalAPIDurationMs", jsonvalue.number(processState.getTotalAPIDuration()))
+  out.set("totalDurationMs", jsonvalue.number(processState.getTotalDuration()))
+  out.set("totalLinesAdded", jsonvalue.number(processState.getTotalLinesAdded()))
+  out.set("totalLinesRemoved", jsonvalue.number(processState.getTotalLinesRemoved()))
+  out.set("totalInputTokens", jsonvalue.number(processState.getTotalInputTokens()))
+  out.set("totalOutputTokens", jsonvalue.number(processState.getTotalOutputTokens()))
+  out.set("totalCacheReadInputTokens", jsonvalue.number(processState.getTotalCacheReadInputTokens()))
+  out.set("totalCacheCreationInputTokens", jsonvalue.number(processState.getTotalCacheCreationInputTokens()))
   out.set("hasUnknownModelCost", { kind: "bool", bool: processState.hasUnknownModelCost() })
-  out.set("unpricedTurns", num(processState.getTotalUnpricedTurns()))
+  out.set("unpricedTurns", jsonvalue.number(processState.getTotalUnpricedTurns()))
   out.set("modelSpend", valueOf(json.stringify(modelSpendFacts.sessionModelSpendRows())))
   out.set("context", { kind: "map", map: context })
   const now = clock.now()
@@ -67,18 +59,18 @@ function missionFacts(): json.Value uses files, shell, random, clock {
   let rows: json.Value[] = []
   for (const task of listed) {
     let row: Map<string, json.Value> = new Map()
-    row.set("id", str(task.id))
-    row.set("subject", str(textSegments.sliceHeadAtGrapheme(task.subject, 120)))
+    row.set("id", jsonvalue.text(task.id))
+    row.set("subject", jsonvalue.text(textSegments.sliceHeadAtGrapheme(task.subject, 120)))
     const active = task.activeForm
     if (active != null) {
-      row.set("activeForm", str(textSegments.sliceHeadAtGrapheme(active, 120)))
+      row.set("activeForm", jsonvalue.text(textSegments.sliceHeadAtGrapheme(active, 120)))
     }
-    row.set("status", str(task.status))
+    row.set("status", jsonvalue.text(task.status))
     if (task.blocks.length > 0) {
-      row.set("blocks", { kind: "list", list: task.blocks.map(id => str(id)) })
+      row.set("blocks", { kind: "list", list: task.blocks.map(id => jsonvalue.text(id)) })
     }
     if (task.blockedBy.length > 0) {
-      row.set("blockedBy", { kind: "list", list: task.blockedBy.map(id => str(id)) })
+      row.set("blockedBy", { kind: "list", list: task.blockedBy.map(id => jsonvalue.text(id)) })
     }
     rows.push({ kind: "map", map: row })
   }
@@ -106,7 +98,7 @@ function identityFacts(): json.Value uses files, shell, secrets {
   const plan = oauthLifecycle.subscriptionType()
   const claudeAiBilling = subscribed && (plan == "max" || plan == "pro" || organization == "admin" || organization == "billing" || organization == "owner" || organization == "primary_owner")
   const email = subscribed ? wirecore.text(account, "emailAddress").trim() : ""
-  return { kind: "map", map: { firstPartyApi: truth(!subscribed), consoleBilling: truth(consoleBilling), claudeAiBilling: truth(claudeAiBilling), accountEmail: email == "" ? null : str(email) } }
+  return { kind: "map", map: { firstPartyApi: truth(!subscribed), consoleBilling: truth(consoleBilling), claudeAiBilling: truth(claudeAiBilling), accountEmail: email == "" ? null : jsonvalue.text(email) } }
 }
 
 function mcpRoster(): json.Value[] {
@@ -118,13 +110,13 @@ function mcpRoster(): json.Value[] {
     }
     seen.push(conn.name)
     let row: Map<string, json.Value> = new Map()
-    row.set("name", str(conn.name))
-    row.set("type", str(conn.type))
+    row.set("name", jsonvalue.text(conn.name))
+    row.set("type", jsonvalue.text(conn.type))
     const error = conn.error
     if (conn.type == "failed" && error != null && error != "") {
-      row.set("error", str(error))
+      row.set("error", jsonvalue.text(error))
     }
-    row.set("toolCount", num(mcpClient.toolsOf(conn.name).length))
+    row.set("toolCount", jsonvalue.number(mcpClient.toolsOf(conn.name).length))
     rows.push({ kind: "map", map: row })
   }
   return rows
@@ -139,12 +131,12 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   for (const item of live.queue) {
     let row: Map<string, json.Value> = new Map()
     if (item.id != "") {
-      row.set("uuid", str(item.id))
+      row.set("uuid", jsonvalue.text(item.id))
     }
-    row.set("value", str(item.kind == "shell" ? item.text.slice(1) : item.text))
-    row.set("mode", str(item.kind == "shell" ? "bash" : "prompt"))
+    row.set("value", jsonvalue.text(item.kind == "shell" ? item.text.slice(1) : item.text))
+    row.set("mode", jsonvalue.text(item.kind == "shell" ? "bash" : "prompt"))
     if (item.priority != "") {
-      row.set("priority", str(item.priority))
+      row.set("priority", jsonvalue.text(item.priority))
     }
     queue.push({ kind: "map", map: row })
   }
@@ -152,34 +144,34 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
     let row: Map<string, json.Value> = new Map()
     const uuid = cmd.uuid
     if (uuid != null) {
-      row.set("uuid", str(uuid))
+      row.set("uuid", jsonvalue.text(uuid))
     }
-    row.set("value", str(cmd.value))
-    row.set("mode", str(cmd.mode))
-    row.set("priority", str(cmd.priority ?? "next"))
+    row.set("value", jsonvalue.text(cmd.value))
+    row.set("mode", jsonvalue.text(cmd.mode))
+    row.set("priority", jsonvalue.text(cmd.priority ?? "next"))
     queue.push({ kind: "map", map: row })
   }
   const history: dialog.Turn[] = live.record == "" ? [] : transcriptReader.history(live.record)
   const override = processState.getEngineModelOverride()
   let out: Map<string, json.Value> = new Map()
-  out.set("model", { kind: "map", map: { effective: str(live.selector), setting: override == null ? null : str(override) } })
+  out.set("model", { kind: "map", map: { effective: jsonvalue.text(live.selector), setting: override == null ? null : jsonvalue.text(override) } })
   out.set("usage", usageFacts(history, live.selector))
   out.set("identity", identityFacts())
   out.set("skills", { kind: "list", list: loadSkillsDir.skillsRosterOf(filesCwd.getOriginalCwd()) })
   out.set("mcp", { kind: "list", list: mcpRoster() })
-  out.set("permissionMode", str(live.mode))
+  out.set("permissionMode", jsonvalue.text(live.mode))
   const target = live.target
   if (target != null) {
     const sent = seatProjections.effortSentOf(modelEffort.resolveEffortTruth(target, live.effort))
-    out.set("effortSent", sent == null ? null : str(sent))
+    out.set("effortSent", sent == null ? null : jsonvalue.text(sent))
   }
   out.set("spawnSwitches", valueOf(json.stringify(spawnSwitches.spawnSwitchFacts())))
   out.set("box", valueOf(json.stringify(boxLock.boxReading())))
   const cwd = processState.getOriginalCwd()
-  out.set("workspace", { kind: "map", map: { cwd: str(filesCwd.getCwd("")), originalCwd: str(cwd), projectRoot: str(cwd) } })
+  out.set("workspace", { kind: "map", map: { cwd: jsonvalue.text(filesCwd.getCwd("")), originalCwd: jsonvalue.text(cwd), projectRoot: jsonvalue.text(cwd) } })
   out.set("queue", { kind: "list", list: queue })
   out.set("work", valueOf(json.stringify(workRoster.projectWorkRoster())))
-  out.set("pauseGate", { kind: "map", map: { paused: { kind: "bool", bool: false }, parked: num(0) } })
+  out.set("pauseGate", { kind: "map", map: { paused: { kind: "bool", bool: false }, parked: jsonvalue.number(0) } })
   out.set("notices", valueOf(json.stringify(unreadLedger.noticeRows())))
   out.set("mission", missionFacts())
   const kit = sessionKitPin.sessionKitOf()
@@ -190,25 +182,25 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   if (edits.length > 0) {
     out.set("pendingScheduleEdits", valueOf(json.stringify(edits)))
   }
-  out.set("streamIdleTimeoutMs", num(streamIdleBudget.streamIdleTimeoutMsForRoute(routeLaw.declaredRouteOf(live.selector), null)))
+  out.set("streamIdleTimeoutMs", jsonvalue.number(streamIdleBudget.streamIdleTimeoutMsForRoute(routeLaw.declaredRouteOf(live.selector), null)))
   const checkpoints = fileHistory.fileHistoryState()
   let fileCheckpoints: Map<string, json.Value> = new Map()
   fileCheckpoints.set("capture", { kind: "bool", bool: fileHistory.fileHistoryEnabled() })
-  fileCheckpoints.set("source", str(fileHistory.fileCheckpointSource()))
-  fileCheckpoints.set("restorable", { kind: "list", list: checkpoints.snapshots.map(snapshot => str(snapshot.messageId)) })
-  fileCheckpoints.set("files", { kind: "list", list: checkpoints.trackedFiles.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0).map(path => str(path)) })
+  fileCheckpoints.set("source", jsonvalue.text(fileHistory.fileCheckpointSource()))
+  fileCheckpoints.set("restorable", { kind: "list", list: checkpoints.snapshots.map(snapshot => jsonvalue.text(snapshot.messageId)) })
+  fileCheckpoints.set("files", { kind: "list", list: checkpoints.trackedFiles.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0).map(path => jsonvalue.text(path)) })
   const undo = checkpoints.rewindUndo
   if (undo != null) {
-    fileCheckpoints.set("undo", str(undo.messageId))
+    fileCheckpoints.set("undo", jsonvalue.text(undo.messageId))
   }
   out.set("fileCheckpoints", { kind: "map", map: fileCheckpoints })
   const store = storeHealth.transcriptStoreHealth()
   if (store.failing) {
-    out.set("transcriptStoreFailing", str(store.sentence ?? ""))
+    out.set("transcriptStoreFailing", jsonvalue.text(store.sentence ?? ""))
   }
   const tree = artifactIdentity.runningBuildTree()
   if (tree != null) {
-    out.set("buildTree", str(tree))
+    out.set("buildTree", jsonvalue.text(tree))
   }
   sessionScheduleBridge.markScheduleSeatObserved()
   return seatWire.sessionFactsToWire({ kind: "map", map: out })

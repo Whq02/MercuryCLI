@@ -11,15 +11,11 @@ function looksLikeISO8601(input: string): bool {
   return regex.test(ISO_PREFIX_PATTERN, input.trim())
 }
 
-function twoDigits(n: int): string {
-  return n < 10 ? `0${n}` : `${n}`
-}
-
 function formatTimezoneOffset(offsetSeconds: int): string {
   const minutes = offsetSeconds / 60
   const sign = minutes >= 0 ? "+" : "-"
   const abs = minutes < 0 ? 0 - minutes : minutes
-  return `${sign}${twoDigits(abs / 60)}:${twoDigits(abs % 60)}`
+  return `${sign}${numerals.two(abs / 60)}:${numerals.two(abs % 60)}`
 }
 
 function parseNaturalLanguageDateTime(input: string, format: string, target: route.Target): DateTimeParseResult uses files, shell, screen, network, clock, random, secrets {

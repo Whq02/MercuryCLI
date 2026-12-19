@@ -1,18 +1,10 @@
 const FACTS_DEBOUNCE_MS = 250
 const WORK_POLL_MS = 1000
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
-function num(n: int): json.Value {
-  return { kind: "int", int: n }
-}
-
 function zeroUsage(): json.Value {
   let out: Map<string, json.Value> = new Map()
   for (const key of ["totalCostUSD", "totalAPIDurationMs", "totalDurationMs", "totalLinesAdded", "totalLinesRemoved", "totalInputTokens", "totalOutputTokens", "totalCacheReadInputTokens", "totalCacheCreationInputTokens"]) {
-    out.set(key, num(0))
+    out.set(key, jsonvalue.number(0))
   }
   out.set("hasUnknownModelCost", { kind: "bool", bool: false })
   return { kind: "map", map: out }
@@ -21,16 +13,16 @@ function zeroUsage(): json.Value {
 function skeletonAnswer(rec: concourseRecord.ConcourseWorkerRecordV1): json.Value {
   const cwd = rec.worktreePath ?? rec.workspaceId
   let out: Map<string, json.Value> = new Map()
-  out.set("model", { kind: "map", map: { effective: str(rec.modelKey), setting: str(rec.modelKey) } })
+  out.set("model", { kind: "map", map: { effective: jsonvalue.text(rec.modelKey), setting: jsonvalue.text(rec.modelKey) } })
   out.set("usage", zeroUsage())
   out.set("identity", { kind: "map", map: { firstPartyApi: { kind: "bool", bool: false }, consoleBilling: { kind: "bool", bool: false }, claudeAiBilling: { kind: "bool", bool: false }, accountEmail: null } })
   out.set("skills", { kind: "list", list: [] })
   out.set("mcp", { kind: "list", list: [] })
   const mode = rec.permissionMode
   if (mode != null) {
-    out.set("permissionMode", str(mode))
+    out.set("permissionMode", jsonvalue.text(mode))
   }
-  out.set("workspace", { kind: "map", map: { cwd: str(cwd), originalCwd: str(cwd), projectRoot: str(rec.workspaceId) } })
+  out.set("workspace", { kind: "map", map: { cwd: jsonvalue.text(cwd), originalCwd: jsonvalue.text(cwd), projectRoot: jsonvalue.text(rec.workspaceId) } })
   out.set("queue", { kind: "list", list: [] })
   return { kind: "map", map: out }
 }
@@ -44,7 +36,7 @@ function jsonOf(text: string): json.Value {
 }
 
 function switchStateJson(state: spawnSwitches.SpawnSwitchState): json.Value {
-  return { kind: "map", map: { on: { kind: "bool", bool: state.on }, source: str(state.source) } }
+  return { kind: "map", map: { on: { kind: "bool", bool: state.on }, source: jsonvalue.text(state.source) } }
 }
 
 function runnerEntryOf(row: rosterTypes.WireRosterEntry | null): seatProjections.RunnerEntryV1 | null {
@@ -66,9 +58,9 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   const answer: json.Value = answered != null && answered.kind == "map" ? answered : skeletonAnswer(rec)
   const now = clock.now()
   let facts: Map<string, json.Value> = new Map()
-  facts.set("schema", num(1))
-  facts.set("sessionId", str(rec.sessionId))
-  facts.set("atMs", num(0))
+  facts.set("schema", jsonvalue.number(1))
+  facts.set("sessionId", jsonvalue.text(rec.sessionId))
+  facts.set("atMs", jsonvalue.number(0))
   let box: json.Value = null
   if (answer != null && answer.kind == "map") {
     for (const [key, value] of answer.map) {
@@ -80,38 +72,38 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
     }
   }
   if (seat.generation > 0) {
-    facts.set("runnerGeneration", num(seat.generation))
+    facts.set("runnerGeneration", jsonvalue.number(seat.generation))
   }
   facts.set("queueReady", { kind: "bool", bool: seat.lastAnswer != null })
   const effective = wirecore.text(wirecore.at(seat.lastAnswer, "model"), "effective")
   const setting = wirecore.text(wirecore.at(seat.lastAnswer, "model"), "setting")
-  facts.set("model", { kind: "map", map: { effective: str(effective != "" ? effective : rec.modelKey), setting: str(setting != "" ? setting : rec.modelKey) } })
+  facts.set("model", { kind: "map", map: { effective: jsonvalue.text(effective != "" ? effective : rec.modelKey), setting: jsonvalue.text(setting != "" ? setting : rec.modelKey) } })
   const pending = rec.pendingModelKey
-  facts.set("pendingModel", pending == null ? null : str(pending))
+  facts.set("pendingModel", pending == null ? null : jsonvalue.text(pending))
   const effort = rec.effort
   if (effort != null) {
-    facts.set("effort", str(effort))
+    facts.set("effort", jsonvalue.text(effort))
   }
   const switches = spawnSwitches.spawnSwitchFactsOfRecord(rec)
   facts.set("spawnSwitches", { kind: "map", map: { subagents: switchStateJson(switches.subagents), workflows: switchStateJson(switches.workflows) } })
   const pendingSwitches = rec.pendingSpawnSwitches ?? []
   if (pendingSwitches.length > 0) {
-    facts.set("pendingSpawnSwitches", { kind: "list", list: pendingSwitches.map(p => ({ kind: "map", map: { kind: str(p.kind), on: { kind: "bool", bool: p.on } } })) })
+    facts.set("pendingSpawnSwitches", { kind: "list", list: pendingSwitches.map(p => ({ kind: "map", map: { kind: jsonvalue.text(p.kind), on: { kind: "bool", bool: p.on } } })) })
   }
   const settle = seat.lastModelSettle
   if (settle != null) {
-    facts.set("modelSettled", { kind: "map", map: { from: str(settle.from), to: str(settle.to), atMs: num(settle.atMs) } })
+    facts.set("modelSettled", { kind: "map", map: { from: jsonvalue.text(settle.from), to: jsonvalue.text(settle.to), atMs: jsonvalue.number(settle.atMs) } })
   }
   const busy = seatState.seatTurnOpen(entry)
   facts.set("busy", { kind: "bool", bool: busy })
   if (entry != null) {
     const startedAt = entry.turnStartedAt
     if (startedAt != null) {
-      facts.set("turnStartedAt", num(startedAt))
+      facts.set("turnStartedAt", jsonvalue.number(startedAt))
     }
     const openedAt = entry.turnOpenedAt
     if (openedAt != null) {
-      facts.set("turnOpenedAt", num(openedAt))
+      facts.set("turnOpenedAt", jsonvalue.number(openedAt))
     }
   }
   const schedules = saturnFacts.schedules
@@ -120,7 +112,7 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   }
   const held = saturnFacts.heldFireCount
   if (held != null) {
-    facts.set("heldFireCount", num(held))
+    facts.set("heldFireCount", jsonvalue.number(held))
   }
   if (box != null) {
     facts.set("box", box)
@@ -130,7 +122,7 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
     facts.set("runner", jsonOf(json.stringify(runnerFact)))
   }
   const atMs = seatState.factsStamped(short, now, busy)
-  facts.set("atMs", num(atMs))
+  facts.set("atMs", jsonvalue.number(atMs))
   seatState.publishActivity(short, null)
   seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(rec.sessionId, null), json.stringify({ kind: "map", map: facts }))
   phoneDoor.factsPublished(rec.sessionId)
@@ -334,15 +326,15 @@ function scheduleOp(raw: json.Value): string {
 
 function preflightJson(verdict: saturn.ScheduleAccountVerdictV1): json.Value {
   let out: Map<string, json.Value> = new Map()
-  out.set("state", str(verdict.state))
+  out.set("state", jsonvalue.text(verdict.state))
   if (verdict.state == "expiring") {
-    out.set("expires_at", num(verdict.expiresAt))
+    out.set("expires_at", jsonvalue.number(verdict.expiresAt))
     out.set("before_fire", { kind: "bool", bool: verdict.beforeFire })
   }
   if (verdict.state == "rate-limited") {
     const retryAt = verdict.retryAt
     if (retryAt != null) {
-      out.set("retry_at", num(retryAt))
+      out.set("retry_at", jsonvalue.number(retryAt))
     }
   }
   return { kind: "map", map: out }
@@ -364,12 +356,12 @@ function applyScheduleOp(sessionId: string, raw: json.Value, by: string): saturn
 function answerSeatScheduleEdit(short: string, params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
   const rec = seatState.liveRecordByShort(short)
   if (rec == null) {
-    return { kind: "map", map: { outcome: str("refused"), detail: str("unknown-session: no live worker record owns this session") } }
+    return { kind: "map", map: { outcome: jsonvalue.text("refused"), detail: jsonvalue.text("unknown-session: no live worker record owns this session") } }
   }
   const raw = seatWire.scheduleEditFromWire(wirecore.at(params, "edit"))
   const op = scheduleOp(raw)
   if (op == "") {
-    return { kind: "map", map: { outcome: str("refused"), detail: str("schedule refused — op must be add|remove|pause|resume") } }
+    return { kind: "map", map: { outcome: jsonvalue.text("refused"), detail: jsonvalue.text("schedule refused — op must be add|remove|pause|resume") } }
   }
   const out = applyScheduleOp(rec.sessionId, raw, `model:${rec.sessionId}`)
   const detail = out.detail
@@ -377,23 +369,23 @@ function answerSeatScheduleEdit(short: string, params: json.Value): json.Value u
   pushScheduleRoster(short)
   requestSessionFacts(short, true)
   let answer: Map<string, json.Value> = new Map()
-  answer.set("outcome", str(out.outcome))
+  answer.set("outcome", jsonvalue.text(out.outcome))
   if (detail != null) {
-    answer.set("detail", str(detail))
+    answer.set("detail", jsonvalue.text(detail))
   }
   const scheduleId = out.scheduleId
   if (scheduleId != null) {
-    answer.set("schedule_id", str(scheduleId))
+    answer.set("schedule_id", jsonvalue.text(scheduleId))
   }
   const next = out.nextFireMs
   if (next != null) {
-    answer.set("next_fire_ms", num(next))
+    answer.set("next_fire_ms", jsonvalue.number(next))
   }
   const family = out.family
   if (family != null) {
-    answer.set("family", str(family))
+    answer.set("family", jsonvalue.text(family))
   }
-  answer.set("time_zone", str(cron.timeZone()))
+  answer.set("time_zone", jsonvalue.text(cron.timeZone()))
   const preflight = out.preflight
   if (preflight != null) {
     answer.set("preflight", preflightJson(preflight))

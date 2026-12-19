@@ -518,23 +518,19 @@ function limitsLine(limits: RecordLimits, promptCount: int, zone: localtime.Zone
   return parts.join(" \u{b7} ") + queued
 }
 
-function two(n: int): string {
-  return n < 10 ? `0${n}` : `${n}`
-}
-
 function clockOf(zone: localtime.Zone, at: int): string {
   if (at < 0) {
     return "--:--"
   }
   const minutes = localtime.local(zone, at) / 60000
-  return `${two((minutes / 60) % 24)}:${two(minutes % 60)}`
+  return `${numerals.two((minutes / 60) % 24)}:${numerals.two(minutes % 60)}`
 }
 
 function clockSecondsOf(zone: localtime.Zone, at: int): string {
   if (at < 0) {
     return "--:--:--"
   }
-  return `${clockOf(zone, at)}:${two((localtime.local(zone, at) / 1000) % 60)}`
+  return `${clockOf(zone, at)}:${numerals.two((localtime.local(zone, at) / 1000) % 60)}`
 }
 
 type CrewTrafficRow = CrewThreadRow | CrewRow

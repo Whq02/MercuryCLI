@@ -1,9 +1,5 @@
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function refusedRewind(mode: string, refusal: string, detail: string): json.Value {
-  return { kind: "map", map: { outcome: str("refused"), mode: str(mode), refusal: str(refusal), detail: str(detail) } }
+  return { kind: "map", map: { outcome: jsonvalue.text("refused"), mode: jsonvalue.text(mode), refusal: jsonvalue.text(refusal), detail: jsonvalue.text(detail) } }
 }
 
 function operatorTurnAt(history: dialog.Turn[], messageId: string): int {
@@ -22,7 +18,7 @@ function flagged(params: json.Value, key: string): bool {
 }
 
 function codeOf(result: fileHistory.RestoreResult): json.Value {
-  return { kind: "map", map: { files_changed: { kind: "list", list: result.changed.map(p => str(p)) }, insertions: { kind: "int", int: result.insertions }, deletions: { kind: "int", int: result.deletions } } }
+  return { kind: "map", map: { files_changed: { kind: "list", list: result.changed.map(p => jsonvalue.text(p)) }, insertions: { kind: "int", int: result.insertions }, deletions: { kind: "int", int: result.deletions } } }
 }
 
 function handleRewindSession(params: json.Value): json.Value uses files, shell, clock, random {
@@ -47,8 +43,8 @@ function handleRewindSession(params: json.Value): json.Value uses files, shell, 
     }
   }
   let receipt: Map<string, json.Value> = new Map()
-  receipt.set("outcome", str("applied"))
-  receipt.set("mode", str(mode))
+  receipt.set("outcome", jsonvalue.text("applied"))
+  receipt.set("mode", jsonvalue.text(mode))
   if (dryRun) {
     receipt.set("dry_run", { kind: "bool", bool: true })
   }
@@ -68,18 +64,18 @@ function handleRewindSession(params: json.Value): json.Value uses files, shell, 
     receipt.set("code", codeOf(restored))
     restoredFiles = restored.changed.length
     if (!wantsConversation && restoredFiles == 0) {
-      receipt.set("outcome", str("noop"))
-      receipt.set("detail", str("the files already match this point \u{2014} nothing to restore"))
+      receipt.set("outcome", jsonvalue.text("noop"))
+      receipt.set("detail", jsonvalue.text("the files already match this point \u{2014} nothing to restore"))
       return { kind: "map", map: receipt }
     }
   }
   if (wantsConversation) {
     const removed = history.length - turnIndex
-    const conversation: json.Value = { kind: "map", map: { turn_uuid: str(id), removed: { kind: "int", int: removed } } }
+    const conversation: json.Value = { kind: "map", map: { turn_uuid: jsonvalue.text(id), removed: { kind: "int", int: removed } } }
     if (!dryRun && !transcriptsWriter.kept(live.record, transcriptsWriter.rewound(id, [checkpointRewind.createOperatorRewindRecordMessage(id, removed, clock.now())]))) {
-      receipt.set("outcome", str("refused"))
-      receipt.set("refusal", str("restore-failed"))
-      receipt.set("detail", str(`${restoredFiles < 0 ? "" : `the files were restored (${restoredFiles}); `}the conversation boundary could not be written to the transcript \u{2014} try again`))
+      receipt.set("outcome", jsonvalue.text("refused"))
+      receipt.set("refusal", jsonvalue.text("restore-failed"))
+      receipt.set("detail", jsonvalue.text(`${restoredFiles < 0 ? "" : `the files were restored (${restoredFiles}); `}the conversation boundary could not be written to the transcript \u{2014} try again`))
       return { kind: "map", map: receipt }
     }
     receipt.set("conversation", conversation)
@@ -111,8 +107,8 @@ function handleFileRestoreSession(params: json.Value): json.Value uses files, sh
     return refusedRewind("code", result.kind == "" ? "restore-failed" : result.kind, result.detail)
   }
   let out: Map<string, json.Value> = new Map()
-  out.set("outcome", str(result.changed.length == 0 ? "noop" : "applied"))
-  out.set("mode", str("code"))
+  out.set("outcome", jsonvalue.text(result.changed.length == 0 ? "noop" : "applied"))
+  out.set("mode", jsonvalue.text("code"))
   if (result.dryRun) {
     out.set("dry_run", { kind: "bool", bool: true })
   }

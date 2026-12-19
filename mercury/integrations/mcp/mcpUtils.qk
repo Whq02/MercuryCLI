@@ -177,24 +177,20 @@ function mcpVariableCarriesCode(name: string): bool {
   return true
 }
 
-function text(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function projectMcpServerDefinitionDigest(config: mcpServerRecords.ServerConfig): string uses files, shell {
   const written = mcpConfigAsWritten(config)
   let definition: Map<string, json.Value> = new Map()
   const transport = mcpServerRecords.transportOf(config)
   if (transport == "stdio") {
-    definition.set("command", text(written.command))
+    definition.set("command", jsonvalue.text(written.command))
   }
   let args: json.Value[] = []
   for (const arg of written.args) {
-    args.push(text(arg))
+    args.push(jsonvalue.text(arg))
   }
   definition.set("args", { kind: "list", list: args })
   if (transport != "stdio") {
-    definition.set("url", text(written.url))
+    definition.set("url", jsonvalue.text(written.url))
   }
   let names: json.Value[] = []
   let code: Map<string, json.Value> = new Map()
@@ -203,7 +199,7 @@ function projectMcpServerDefinitionDigest(config: mcpServerRecords.ServerConfig)
     let keys = env.keys()
     keys.sort()
     for (const key of keys) {
-      names.push(text(key))
+      names.push(jsonvalue.text(key))
     }
     let writtenEnv: Map<string, string> = new Map()
     const unexpanded = config.unexpanded
@@ -215,7 +211,7 @@ function projectMcpServerDefinitionDigest(config: mcpServerRecords.ServerConfig)
     }
     for (const [key, value] of env) {
       if (mcpVariableCarriesCode(key)) {
-        code.set(key, text(writtenEnv.get(key) ?? value))
+        code.set(key, jsonvalue.text(writtenEnv.get(key) ?? value))
       }
     }
   }
@@ -225,10 +221,10 @@ function projectMcpServerDefinitionDigest(config: mcpServerRecords.ServerConfig)
   }
   const helper = config.headersHelper
   if (helper != null) {
-    definition.set("headersHelper", text(helper))
+    definition.set("headersHelper", jsonvalue.text(helper))
   }
   if (transport == "stdio") {
-    definition.set("cwd", text(filesCwd.getOriginalCwd()))
+    definition.set("cwd", jsonvalue.text(filesCwd.getOriginalCwd()))
   }
   return hash.sha256Hex(json.stringify(hash.sortKeysDeep({ kind: "map", map: definition }))).slice(0, 16)
 }

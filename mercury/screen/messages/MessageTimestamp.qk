@@ -6,5 +6,5 @@ function MessageTimestamp(zone: localtime.Zone, at: int | null): string {
   if (c == null) {
     return ""
   }
-  return `${TranscriptNameplate.pad2(c.hour)}:${TranscriptNameplate.pad2(c.minute)}`
+  return `${numerals.two(c.hour)}:${numerals.two(c.minute)}`
 }

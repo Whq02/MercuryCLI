@@ -12,8 +12,8 @@ function rewindCall(given: json.Value, use: tool.Use): dialog.Part fails tools.R
   }
   const abandoned = max(0, contextOnlyTool.messageUnits(history) - contextOnlyTool.unitsThrough(history, active.boundaryIndex, active.id))
   let out: Map<string, json.Value> = new Map()
-  out.set("message", contextOnlyTool.words(prompts.rewindAccepted(abandoned)))
-  out.set("goal", contextOnlyTool.words(active.goal))
+  out.set("message", jsonvalue.text(prompts.rewindAccepted(abandoned)))
+  out.set("goal", jsonvalue.text(active.goal))
   out.set("abandonedMessages", contextOnlyTool.whole(abandoned))
   return contextOnlyTool.confirmed(use, out)
 }

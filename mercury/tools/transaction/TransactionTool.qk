@@ -165,8 +165,8 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     output = { op, outcome: "failed", result: prompts.transactionOpFailed(op, e.message) }
   }
   let out: Map<string, json.Value> = new Map()
-  out.set("op", tasks.words(output.op))
-  out.set("result", tasks.words(output.result))
-  out.set("outcome", tasks.words(output.outcome))
+  out.set("op", jsonvalue.text(output.op))
+  out.set("result", jsonvalue.text(output.result))
+  out.set("outcome", jsonvalue.text(output.outcome))
   return { kind: "result", id: use.id, text: output.result, failed: output.outcome == "failed", toolUseResult: { kind: "map", map: out }, effect: { outcome: output.outcome, operation: `transaction.${op}`, changedPaths: [], evidence: output.result.split("\n")[0].slice(0, 200), startedAt, completedAt: clock.now() } }
 }

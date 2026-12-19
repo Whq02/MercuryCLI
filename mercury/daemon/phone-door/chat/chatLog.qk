@@ -70,10 +70,6 @@ type ChatLog = {
   unwaited: string[],
 }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function openChatLog(chat: string, session: string, transcript: string, order: string, daemonDir: string, whole: bool, since: string, known: chatKnown.Known | null): ChatLog {
   return {
     session, chat, transcript, order, daemonDir, whole, since: siblingPairing.instantMs(since) ?? 0, known,
@@ -98,7 +94,7 @@ function sameStat(one: Stat | null, other: Stat | null): bool {
 }
 
 function lastLine(from: string, text: string, at: string): json.Value {
-  return { kind: "map", map: { from: str(from), text: str(text), at: str(at) } }
+  return { kind: "map", map: { from: jsonvalue.text(from), text: jsonvalue.text(text), at: jsonvalue.text(at) } }
 }
 
 function youSaid(prompt: json.Value, said: chatEntries.Said): Spoken {
@@ -173,21 +169,21 @@ function settledEntry(ask: string, how: seatProjections.SessionAskSettlementV1 |
   const said: string = how == null ? "" : how.how
   const who = how?.by ?? ""
   const device = said == "answered" && who.startsWith(BY_PHONE) ? who.slice(BY_PHONE.length) : ""
-  let by: json.Value = { kind: "map", map: { kind: str("terminal") } }
+  let by: json.Value = { kind: "map", map: { kind: jsonvalue.text("terminal") } }
   if (how == null || said == "withdrawn") {
-    by = { kind: "map", map: { kind: str("turn_end") } }
+    by = { kind: "map", map: { kind: jsonvalue.text("turn_end") } }
   } else if (said == "expired") {
-    by = { kind: "map", map: { kind: str("timeout") } }
+    by = { kind: "map", map: { kind: jsonvalue.text("timeout") } }
   } else if (device != "") {
-    by = { kind: "map", map: { kind: str("phone"), device: str(device) } }
+    by = { kind: "map", map: { kind: jsonvalue.text("phone"), device: jsonvalue.text(device) } }
   }
   let answer: Map<string, json.Value> = new Map()
-  answer.set("outcome", str(how?.allow == true ? "allow" : "deny"))
+  answer.set("outcome", jsonvalue.text(how?.allow == true ? "allow" : "deny"))
   const message = how?.message ?? null
   if (how?.allow != true && message != null) {
-    answer.set("message", str(message))
+    answer.set("message", jsonvalue.text(message))
   }
-  return { kind: "map", map: { is: str("settled"), ask: str(ask), by, answer: { kind: "map", map: answer } } }
+  return { kind: "map", map: { is: jsonvalue.text("settled"), ask: jsonvalue.text(ask), by, answer: { kind: "map", map: answer } } }
 }
 
 function shaped(entry: json.Value): json.Value {
@@ -290,24 +286,24 @@ function jsonOf(text: string): json.Value {
 
 function liveAskOf(chat: string, ask: seatProjections.SessionAskProjectionV1): LiveAsk {
   let request: Map<string, json.Value> = new Map()
-  request.set("kind", str("tool"))
-  request.set("tool_use_id", str(ask.toolUseId))
-  request.set("tool_name", str(ask.toolName))
+  request.set("kind", jsonvalue.text("tool"))
+  request.set("tool_use_id", jsonvalue.text(ask.toolUseId))
+  request.set("tool_name", jsonvalue.text(ask.toolName))
   request.set("input", ask.input)
   const description = ask.description
-  if (description != null) request.set("description", str(description))
+  if (description != null) request.set("description", jsonvalue.text(description))
   const suggestions = ask.suggestions
   if (suggestions != null) request.set("suggestions", jsonOf(json.stringify(suggestions)))
   const blocked = ask.blockedPath
-  if (blocked != null) request.set("blocked_path", str(blocked))
+  if (blocked != null) request.set("blocked_path", jsonvalue.text(blocked))
   const cwd = ask.cwd
-  if (cwd != null) request.set("cwd", str(cwd))
+  if (cwd != null) request.set("cwd", jsonvalue.text(cwd))
   const reason = ask.decisionReason
-  if (reason != null) request.set("reason", str(reason))
+  if (reason != null) request.set("reason", jsonvalue.text(reason))
   const detail = ask.decisionReasonDetail
   if (detail != null) request.set("reason_detail", detail)
   const agent = ask.agentId
-  if (agent != null) request.set("agent_id", str(agent))
+  if (agent != null) request.set("agent_id", jsonvalue.text(agent))
   const limit = ask.limitMs
   return { chat, id: ask.requestId, since: dates.format(ask.askedAt) ?? "", expires: limit == null ? null : dates.format(ask.askedAt + limit), request: { kind: "map", map: request } }
 }
@@ -365,7 +361,7 @@ function fromTheOwner(mut log: ChatLog, entry: json.Value): json.Value uses file
   log.inputMissing.set(id, wirecore.text(request, "tool_name"))
   if (request != null && request.kind == "map") {
     let r = request.map
-    r.set("description", str(chatEntries.MISSING_INPUT))
+    r.set("description", jsonvalue.text(chatEntries.MISSING_INPUT))
     m.set("request", { kind: "map", map: r })
   }
   return { kind: "map", map: m }
@@ -391,7 +387,7 @@ function place(mut log: ChatLog) uses files, shell {
 }
 
 function write(mut log: ChatLog, entry: json.Value, now: int): bool uses files, shell {
-  const text = json.stringify({ kind: "map", map: { after: { kind: "int", int: log.fromTranscript }, at: str(dates.format(now) ?? ""), entry: keptOnDisk(entry) } })
+  const text = json.stringify({ kind: "map", map: { after: { kind: "int", int: log.fromTranscript }, at: jsonvalue.text(dates.format(now) ?? ""), entry: keptOnDisk(entry) } })
   const read = placedOf(text)
   if (read == null) {
     return false
@@ -414,7 +410,7 @@ function admit(mut log: ChatLog, now: int) uses files, shell {
       continue
     }
     log.waiting.delete(id)
-    write(log, { kind: "map", map: { is: str("ask"), id: str(ask.id), expires: ask.expires == null ? null : str(ask.expires ?? ""), request: ask.request } }, now)
+    write(log, { kind: "map", map: { is: jsonvalue.text("ask"), id: jsonvalue.text(ask.id), expires: ask.expires == null ? null : jsonvalue.text(ask.expires ?? ""), request: ask.request } }, now)
   }
 }
 
@@ -438,7 +434,7 @@ function asked(mut log: ChatLog, heard: AsksHeard, now: int): int uses files, sh
     }
     log.waiting.delete(id)
     const told = heard.settled.find(one => one.requestId == id)
-    if (told != null && write(log, { kind: "map", map: { is: str("ask"), id: str(ask.id), expires: ask.expires == null ? null : str(ask.expires ?? ""), request: ask.request } }, now)) {
+    if (told != null && write(log, { kind: "map", map: { is: jsonvalue.text("ask"), id: jsonvalue.text(ask.id), expires: ask.expires == null ? null : jsonvalue.text(ask.expires ?? ""), request: ask.request } }, now)) {
       write(log, settledEntry(id, told), now)
     }
   }

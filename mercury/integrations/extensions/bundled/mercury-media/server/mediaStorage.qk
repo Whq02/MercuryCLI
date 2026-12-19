@@ -74,30 +74,8 @@ function list(row: json.Value, key: string): json.Value[] {
   return value != null && value.kind == "list" ? value.list : []
 }
 
-function strings(value: json.Value): string[] {
-  let out: string[] = []
-  if (value != null && value.kind == "list") {
-    for (const item of value.list) {
-      if (item != null && item.kind == "string") {
-        out.push(item.string)
-      }
-    }
-  }
-  return out
-}
-
 function stringList(items: string[]): json.Value {
   return { kind: "list", list: items.map(item => item) }
-}
-
-function unique(items: string[]): string[] {
-  let out: string[] = []
-  for (const item of items) {
-    if (!out.includes(item)) {
-      out.push(item)
-    }
-  }
-  return out
 }
 
 function validateRecipe(recipe: json.Value): json.Value fails mediaSettings.MediaFailed {
@@ -176,7 +154,7 @@ function familyList(value: json.Value, name: string): string[] fails mediaSettin
   if (value.kind != "list" || value.list.some(id => id == null || id.kind != "string" || !regex.test(RECIPE_ID, id.string))) {
     fail failed(prompts.mediaRuntimeFamilies(name))
   }
-  return unique(strings(value))
+  return [...new Set(jsonvalue.strings(value))]
 }
 
 function runtimeTable(value: json.Value): json.Value fails mediaSettings.MediaFailed {
@@ -386,7 +364,7 @@ function checkModel(model: json.Value, files: json.Value[], recipes: json.Value[
       fail failed(prompts.mediaRecipeFit(id, familyId, problems.join(", ")))
     }
     for (const group of list(family, "required_any")) {
-      const ids = strings(group)
+      const ids = jsonvalue.strings(group)
       if (!ids.some(slot => text(slots, slot) != null)) {
         fail failed(prompts.mediaRequiredAny(id, ids.join(", "), familyId))
       }
@@ -464,8 +442,8 @@ function loadCatalog(root: string): mediaCatalogue.MediaCatalogue uses files, sh
       runtimeRow.set(key, value)
     }
   }
-  runtimeRow.set("families", stringList(unique(strings(at(bundledRuntime, "families")).concat(localFamilies).concat(localComponents))))
-  runtimeRow.set("componentFamilies", stringList(unique(strings(at(bundledRuntime, "componentFamilies")).concat(localComponents))))
+  runtimeRow.set("families", stringList([...new Set(jsonvalue.strings(at(bundledRuntime, "families")).concat(localFamilies).concat(localComponents))]))
+  runtimeRow.set("componentFamilies", stringList([...new Set(jsonvalue.strings(at(bundledRuntime, "componentFamilies")).concat(localComponents))]))
   const runtime = runtimeTable({ kind: "map", map: runtimeRow })
   const bundledModels = list(bundled, "models")
   const models = mergedRows(bundledModels, list(local, "models"), "id")
@@ -647,7 +625,7 @@ function models(root: string): json.Value uses files, shell fails mediaSettings.
     total += checkpoint == null ? 0 : intAt(checkpoint, "bytes") ?? 0
     let parts: json.Value[] = []
     for (const file of data.files) {
-      if (unique(model.slots.values()).includes(file.path)) {
+      if ([...new Set(model.slots.values())].includes(file.path)) {
         parts.push(entries.get(file.path))
       }
     }

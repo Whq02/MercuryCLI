@@ -143,10 +143,6 @@ function reasonOf(words: string): string {
   return reason
 }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function frame(fields: Map<string, json.Value>): json.Value {
   return { kind: "map", map: fields }
 }
@@ -192,7 +188,7 @@ function forPhone(socket: Socket, out: json.Value): json.Value uses files, shell
   }
   let d = directory.map
   d.set("profiles", { kind: "list", list: profiles })
-  return frame({ kind: str("directory"), directory: { kind: "map", map: d } })
+  return frame({ kind: jsonvalue.text("directory"), directory: { kind: "map", map: d } })
 }
 
 function inItsOwnName(socket: Socket, out: json.Value): json.Value {
@@ -202,7 +198,7 @@ function inItsOwnName(socket: Socket, out: json.Value): json.Value {
     return out
   }
   const entry = wirecore.at(out, "entry")
-  const itself: json.Value = { kind: "map", map: { kind: str("phone"), device: str(hello) } }
+  const itself: json.Value = { kind: "map", map: { kind: jsonvalue.text("phone"), device: jsonvalue.text(hello) } }
   const is = wirecore.text(entry, "is")
   if (entry == null || entry.kind != "map" || out == null || out.kind != "map") {
     return out
@@ -289,7 +285,7 @@ function features(paired: string | null): json.Value uses files, shell {
   let m: Map<string, json.Value> = new Map()
   m.set("archive", { kind: "bool", bool: true })
   m.set("mute", { kind: "bool", bool: paired != null })
-  m.set("images", { kind: "map", map: { count: { kind: "int", int: phoneImages.PHONE_IMAGES.count }, bytes: { kind: "int", int: phoneImages.PHONE_IMAGES.bytes }, side: { kind: "int", int: phoneImages.PHONE_IMAGES.side }, types: { kind: "list", list: phoneImages.PHONE_IMAGES.types.map(type => str(type)) } } })
+  m.set("images", { kind: "map", map: { count: { kind: "int", int: phoneImages.PHONE_IMAGES.count }, bytes: { kind: "int", int: phoneImages.PHONE_IMAGES.bytes }, side: { kind: "int", int: phoneImages.PHONE_IMAGES.side }, types: { kind: "list", list: phoneImages.PHONE_IMAGES.types.map(type => jsonvalue.text(type)) } } })
   const voice = phoneVoice.offer()
   if (voice != null) {
     m.set("voice", voice)
@@ -300,9 +296,9 @@ function features(paired: string | null): json.Value uses files, shell {
 function welcome(id: int, plain: bool) uses files, shell {
   const socket = socketOf(id)
   let m: Map<string, json.Value> = new Map()
-  m.set("kind", str("welcome"))
+  m.set("kind", jsonvalue.text("welcome"))
   m.set("wire", { kind: "int", int: wireFrames.WIRE })
-  m.set("epoch", str(door.epoch()))
+  m.set("epoch", jsonvalue.text(door.epoch()))
   if (!plain && socket != null) {
     m.set("features", features(socket.paired))
   }
@@ -344,7 +340,7 @@ function connOf(id: int): Conn | null {
 }
 
 function receipt(id: int, op: string, receipt: json.Value) uses files, shell {
-  tell(id, frame({ kind: str("receipt"), op: str(op), receipt }))
+  tell(id, frame({ kind: jsonvalue.text("receipt"), op: jsonvalue.text(op), receipt }))
 }
 
 function heard(id: int, data: string) uses files, shell, screen, network, clock, random, secrets {
@@ -372,7 +368,7 @@ function heard(id: int, data: string) uses files, shell, screen, network, clock,
     return
   }
   if (kind == "ping") {
-    tell(id, frame({ kind: str("pong"), n: wirecore.at(got, "n"), at: str(dates.format(clock.now()) ?? "") }))
+    tell(id, frame({ kind: jsonvalue.text("pong"), n: wirecore.at(got, "n"), at: jsonvalue.text(dates.format(clock.now()) ?? "") }))
     return
   }
   const conn = connOf(id)
@@ -390,10 +386,10 @@ function heard(id: int, data: string) uses files, shell, screen, network, clock,
 
 function unheard(conn: Conn, kind: string, got: json.Value) uses files, shell, clock {
   if (kind == "watch" || kind == "earlier") {
-    tell(conn.id, frame({ kind: str("gone"), chat: wirecore.at(got, "chat") }))
+    tell(conn.id, frame({ kind: jsonvalue.text("gone"), chat: wirecore.at(got, "chat") }))
   } else if (phoneVoice.heard(conn, kind, got)) {
   } else if (kind != "unwatch") {
-    receipt(conn.id, wirecore.text(got, "op"), frame({ to: str("refused"), why: str(kind == "start" ? "no_such_folder" : "no_such_chat") }))
+    receipt(conn.id, wirecore.text(got, "op"), frame({ to: jsonvalue.text("refused"), why: jsonvalue.text(kind == "start" ? "no_such_folder" : "no_such_chat") }))
   }
 }
 

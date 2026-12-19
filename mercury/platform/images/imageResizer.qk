@@ -192,18 +192,6 @@ function readDimensions(buffer: string): Size | null {
   return header == null ? null : { width: header.width, height: header.height }
 }
 
-function grouped(n: int): string {
-  const digits = `${n}`
-  let out = ""
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      out += ","
-    }
-    out += digits[i]
-  }
-  return out
-}
-
 function limitWords(caps: Caps, role: ImageRole): string {
   let parts: string[] = []
   const side = caps.sidePx
@@ -216,7 +204,7 @@ function limitWords(caps: Caps, role: ImageRole): string {
   }
   const patches = caps.patches
   if (patches != null) {
-    parts.push(prompts.imagePatchLimit(grouped(patches.count), patches.patchPx))
+    parts.push(prompts.imagePatchLimit(numerals.grouped(patches.count), patches.patchPx))
   }
   const perImage = caps.limits.maxBase64Bytes
   parts.push(perImage == null ? prompts.imageRequestBytesLimit(textFormat.formatFileSize(caps.limits.maxRequestBytes)) : prompts.imageBytesLimit(textFormat.formatFileSize(perImage)))

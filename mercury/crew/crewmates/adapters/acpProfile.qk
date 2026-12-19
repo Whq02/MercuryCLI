@@ -54,10 +54,6 @@ let connsMade = 0
 let transports: Map<int, AcpClientState> = new Map()
 let transportsMade = 0
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function num(value: int): json.Value {
   return { kind: "int", int: value }
 }
@@ -84,10 +80,6 @@ function isRecord(value: json.Value): bool {
 
 function has(value: json.Value, key: string): bool {
   return isRecord(value) && value.map.has(key)
-}
-
-function textOf(value: json.Value): string | null {
-  return value != null && value.kind == "string" ? value.string : null
 }
 
 function shownLikeJs(value: json.Value): string {
@@ -170,7 +162,7 @@ function connClosed(conn: int): string | null {
 }
 
 function wireLine(pairs: [string, json.Value][]): string {
-  let all: [string, json.Value][] = [["jsonrpc", str("2.0")]]
+  let all: [string, json.Value][] = [["jsonrpc", jsonvalue.text("2.0")]]
   for (const pair of pairs) {
     all.push(pair)
   }
@@ -196,7 +188,7 @@ function connLine(conn: int, line: string) uses files, shell, screen, network, c
     note(`[crew/acpProfile] unparseable frame: ${line.slice(0, 200)}`)
     return
   }
-  const method = textOf(wirecore.at(value, "method"))
+  const method = jsonvalue.textOf(wirecore.at(value, "method"))
   const id = wirecore.at(value, "id")
   if (method != null) {
     if (has(value, "id")) {
@@ -225,7 +217,7 @@ function answerIncoming(conn: int, id: json.Value, method: string, params: json.
     return 0
   }
   if (result == null) {
-    ndjsonChild.write(found.child, wireLine([["id", id], ["error", obj([["code", num(-32601)], ["message", str("Method not found")], ["data", obj([["method", str(method)]])]])]]))
+    ndjsonChild.write(found.child, wireLine([["id", id], ["error", obj([["code", num(-32601)], ["message", jsonvalue.text("Method not found")], ["data", obj([["method", jsonvalue.text(method)]])]])]]))
   } else {
     ndjsonChild.write(found.child, wireLine([["id", id], ["result", result]]))
   }
@@ -238,7 +230,7 @@ function request(conn: int, method: string, params: json.Value, deadlineMs: int 
   if (found == null || id < 0) {
     fail AcpFailed { message: connClosed(conn) ?? "ACP connection closed", rpc: null }
   }
-  if (!ndjsonChild.write(found.child, wireLine([["id", num(id)], ["method", str(method)], ["params", params]]))) {
+  if (!ndjsonChild.write(found.child, wireLine([["id", num(id)], ["method", jsonvalue.text(method)], ["params", params]]))) {
     ndjsonChild.kill(found.child)
   }
   const until = deadlineMs == null ? -1 : clock.now() + deadlineMs
@@ -247,7 +239,7 @@ function request(conn: int, method: string, params: json.Value, deadlineMs: int 
     if (answer != null) {
       const error = wirecore.at(answer, "error")
       if (error != null) {
-        fail AcpFailed { message: textOf(wirecore.at(error, "message")) ?? "", rpc: error }
+        fail AcpFailed { message: jsonvalue.textOf(wirecore.at(error, "message")) ?? "", rpc: error }
       }
       return wirecore.at(answer, "result")
     }
@@ -274,13 +266,13 @@ function notify(conn: int, method: string, params: json.Value) uses files, shell
   if (found == null || closed != null) {
     fail AcpFailed { message: closed ?? "ACP connection closed", rpc: null }
   }
-  if (!ndjsonChild.write(found.child, wireLine([["method", str(method)], ["params", params]]))) {
+  if (!ndjsonChild.write(found.child, wireLine([["method", jsonvalue.text(method)], ["params", params]]))) {
     fail AcpFailed { message: "ACP connection closed", rpc: null }
   }
 }
 
 function isValidStopReason(value: json.Value): bool {
-  const reason = textOf(value)
+  const reason = jsonvalue.textOf(value)
   return reason == "end_turn" || reason == "max_tokens" || reason == "max_turn_requests" || reason == "refusal" || reason == "cancelled"
 }
 
@@ -318,27 +310,27 @@ function parsePermissionOptions(raw: json.Value): externalSeatAsk.ExternalPermis
     return out
   }
   for (const item of raw.list) {
-    const optionId = textOf(wirecore.at(item, "optionId"))
+    const optionId = jsonvalue.textOf(wirecore.at(item, "optionId"))
     if (optionId == null || optionId.trim() == "") {
       continue
     }
-    const kind = externalSeatAsk.externalPermissionOptionKindOf(textOf(wirecore.at(item, "kind")) ?? "")
+    const kind = externalSeatAsk.externalPermissionOptionKindOf(jsonvalue.textOf(wirecore.at(item, "kind")) ?? "")
     if (kind == null || seen.includes(optionId)) {
       continue
     }
     seen.push(optionId)
-    const name = externalSeatAsk.sanitizeExternalCardText(textOf(wirecore.at(item, "name")) ?? shownLikeJs(wirecore.at(item, "name")), 80)
+    const name = externalSeatAsk.sanitizeExternalCardText(jsonvalue.textOf(wirecore.at(item, "name")) ?? shownLikeJs(wirecore.at(item, "name")), 80)
     out.push({ optionId, name: name != "" ? name : kind, kind })
   }
   return out
 }
 
 function cancelledResponse(): json.Value {
-  return obj([["outcome", obj([["outcome", str("cancelled")]])]])
+  return obj([["outcome", obj([["outcome", jsonvalue.text("cancelled")]])]])
 }
 
 function selectedResponse(optionId: string): json.Value {
-  return obj([["outcome", obj([["outcome", str("selected")], ["optionId", str(optionId)]])]])
+  return obj([["outcome", obj([["outcome", jsonvalue.text("selected")], ["optionId", jsonvalue.text(optionId)]])]])
 }
 
 function failClosedResponse(options: externalSeatAsk.ExternalPermissionOption[]): json.Value {
@@ -354,7 +346,7 @@ function failClosedResponse(options: externalSeatAsk.ExternalPermissionOption[])
 }
 
 function pushPath(mut out: string[], value: json.Value) {
-  const text = textOf(value)
+  const text = jsonvalue.textOf(value)
   if (text == null) {
     return
   }
@@ -370,7 +362,7 @@ function extractConcretePaths(toolCall: json.Value): string[] {
     pushPath(out, wirecore.at(loc, "path"))
   }
   for (const item of wirecore.list(toolCall, "content")) {
-    if (textOf(wirecore.at(item, "type")) == "diff") {
+    if (jsonvalue.textOf(wirecore.at(item, "type")) == "diff") {
       pushPath(out, wirecore.at(item, "path"))
     }
   }
@@ -454,7 +446,7 @@ function sanitizeRawInputDetail(rawInput: json.Value): string | null {
 }
 
 function buildPromptBlocks(req: seatBridge.SeatDeliveryRequest, seatCwd: string): PromptBlocks uses files, shell {
-  let prompt: json.Value[] = [obj([["type", str("text")], ["text", str(req.instruction)]])]
+  let prompt: json.Value[] = [obj([["type", jsonvalue.text("text")], ["text", jsonvalue.text(req.instruction)]])]
   let attachments: seatBridge.SeatAttachmentOutcome[] = []
   for (const att of req.attachments) {
     if (att.kind == "file") {
@@ -464,10 +456,10 @@ function buildPromptBlocks(req: seatBridge.SeatDeliveryRequest, seatCwd: string)
         continue
       }
       const uri = regex.test(URI_SCHEME, ref) ? ref : hostPaths.pathToFileURL(paths.isAbsolute(style(), ref) ? ref : paths.join(style(), seatCwd, ref))
-      prompt.push(obj([["type", str("resource_link")], ["uri", str(uri)], ["name", str(att.label != "" ? att.label : paths.basename(style(), ref))]]))
+      prompt.push(obj([["type", jsonvalue.text("resource_link")], ["uri", jsonvalue.text(uri)], ["name", jsonvalue.text(att.label != "" ? att.label : paths.basename(style(), ref))]]))
       attachments.push({ attachmentId: att.attachmentId, outcome: "accepted" })
     } else if (att.kind == "selection") {
-      prompt.push(obj([["type", str("resource")], ["resource", obj([["uri", str(`mercury://selection/${att.attachmentId}`)], ["text", str(att.ref)]])]]))
+      prompt.push(obj([["type", jsonvalue.text("resource")], ["resource", obj([["uri", jsonvalue.text(`mercury://selection/${att.attachmentId}`)], ["text", jsonvalue.text(att.ref)]])]]))
       attachments.push({ attachmentId: att.attachmentId, outcome: "accepted" })
     } else {
       attachments.push({ attachmentId: att.attachmentId, outcome: "rejected", reason: `acp transport does not encode '${att.kind}' attachments` })
@@ -487,8 +479,8 @@ function validateInitialize(displayName: string, result: json.Value): Validated 
     return { ok: false, init: null, revision: "", reason: `${displayName} ACP handshake refused: unsupported protocolVersion ${got} (Mercury requires numeric ACP v1)` }
   }
   const info = wirecore.at(result, "agentInfo")
-  const named = isRecord(info) ? textOf(wirecore.at(info, "name")) : null
-  const versioned = isRecord(info) ? textOf(wirecore.at(info, "version")) : null
+  const named = isRecord(info) ? jsonvalue.textOf(wirecore.at(info, "name")) : null
+  const versioned = isRecord(info) ? jsonvalue.textOf(wirecore.at(info, "version")) : null
   const name = named != null && named.trim() != "" ? named.trim() : displayName
   const ver = versioned != null && versioned.trim() != "" ? versioned.trim() : "unknown"
   return { ok: true, init: result, revision: `${name}/${ver}`, reason: "" }
@@ -783,13 +775,13 @@ function boundTurnLive(tid: int, child: int, gen: int, turnId: int, sessionId: s
 function handlePermissionRequest(tid: int, child: int, gen: int, reqId: json.Value, params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
   const options = parsePermissionOptions(wirecore.at(params, "options"))
   const state = stateOf(tid)
-  const sessionId = textOf(wirecore.at(params, "sessionId")) ?? ""
+  const sessionId = jsonvalue.textOf(wirecore.at(params, "sessionId")) ?? ""
   const boundTurn = state?.activeTurn
   if (state == null || boundTurn == null || gen != state.childGen || state.child != child || state.sessionId == null || sessionId != state.sessionId || boundTurn.settled || boundTurn.gen != gen || boundTurn.sessionId != sessionId) {
     return cancelledResponse()
   }
   const toolCall = wirecore.at(params, "toolCall")
-  const kindText = textOf(wirecore.at(toolCall, "kind"))
+  const kindText = jsonvalue.textOf(wirecore.at(toolCall, "kind"))
   const toolKind = kindText != null ? externalSeatAsk.sanitizeExternalCardText(kindText, 40) : null
   const concretePaths = extractConcretePaths(toolCall)
   const permContext = readLivePermissionContext(state.getPermissionContext)
@@ -803,12 +795,12 @@ function handlePermissionRequest(tid: int, child: int, gen: int, reqId: json.Val
   if (seatId == null || !seatBridge.hasAskConsumer()) {
     return failClosedResponse(options)
   }
-  const titled = textOf(wirecore.at(toolCall, "title"))
-  const named = textOf(wirecore.at(toolCall, "name"))
+  const titled = jsonvalue.textOf(wirecore.at(toolCall, "title"))
+  const named = jsonvalue.textOf(wirecore.at(toolCall, "name"))
   const rawTitle = titled != null && titled.trim() != "" ? titled : named != null && named.trim() != "" ? named : "External agent action"
   const sanitizedTitle = externalSeatAsk.sanitizeExternalCardText(rawTitle, 160)
   const title = sanitizedTitle != "" ? sanitizedTitle : "External agent action"
-  const givenCallId = textOf(wirecore.at(toolCall, "toolCallId"))
+  const givenCallId = jsonvalue.textOf(wirecore.at(toolCall, "toolCallId"))
   const toolCallId = givenCallId != null && givenCallId.trim() != "" ? givenCallId : `acp-call-${reqId != null ? idWords(reqId) : `${state.askSeq}`}`
   const targets = concretePaths.slice(0, 6).map(p => externalSeatAsk.sanitizeExternalCardText(p, 160))
   const detail = sanitizeRawInputDetail(wirecore.at(toolCall, "rawInput"))
@@ -863,15 +855,15 @@ function onUpdate(tid: int, child: int, gen: int, params: json.Value) uses files
   if (state == null || gen != state.childGen || state.child != child) {
     return
   }
-  const sid = textOf(wirecore.at(params, "sessionId")) ?? ""
+  const sid = jsonvalue.textOf(wirecore.at(params, "sessionId")) ?? ""
   if (state.sessionId != null && sid != state.sessionId) {
     return
   }
   const update = wirecore.at(params, "update")
   const content = wirecore.at(update, "content")
   const turn = state.activeTurn
-  if (textOf(wirecore.at(update, "sessionUpdate")) == "agent_message_chunk" && textOf(wirecore.at(content, "type")) == "text" && turn != null && !turn.settled && turn.gen == gen && turn.sessionId == sid) {
-    const clean = strings.stripTerminalControls(textOf(wirecore.at(content, "text")) ?? "").replaceAll("\r\n", "\n").replaceAll("\r", "\n")
+  if (jsonvalue.textOf(wirecore.at(update, "sessionUpdate")) == "agent_message_chunk" && jsonvalue.textOf(wirecore.at(content, "type")) == "text" && turn != null && !turn.settled && turn.gen == gen && turn.sessionId == sid) {
+    const clean = strings.stripTerminalControls(jsonvalue.textOf(wirecore.at(content, "text")) ?? "").replaceAll("\r\n", "\n").replaceAll("\r", "\n")
     if (clean != "") {
       replyHeard(tid, turn.turnId, clean)
     }
@@ -931,10 +923,10 @@ function ensureSession(tid: int, child: int, conn: int, gen: int): SessionOpened
   if (held != null && gen == state.childGen) {
     return { ok: true, sessionId: held, reason: "" }
   }
-  const res = request(conn, "session/new", obj([["cwd", str(state.seatCwd)], ["mcpServers", listOf([])]]), SESSION_NEW_TIMEOUT_MS, `no response to session/new within ${SESSION_NEW_TIMEOUT_MS}ms`, null) catch (e: AcpFailed) {
+  const res = request(conn, "session/new", obj([["cwd", jsonvalue.text(state.seatCwd)], ["mcpServers", listOf([])]]), SESSION_NEW_TIMEOUT_MS, `no response to session/new within ${SESSION_NEW_TIMEOUT_MS}ms`, null) catch (e: AcpFailed) {
     return { ok: false, sessionId: "", reason: e.message }
   }
-  const sid = isRecord(res) ? (textOf(wirecore.at(res, "sessionId")) ?? "").trim() : ""
+  const sid = isRecord(res) ? (jsonvalue.textOf(wirecore.at(res, "sessionId")) ?? "").trim() : ""
   if (sid == "") {
     return { ok: false, sessionId: "", reason: `${state.displayName} returned no sessionId from session/new` }
   }
@@ -956,7 +948,7 @@ function initializeParams(): json.Value {
   return obj([
     ["protocolVersion", num(1)],
     ["clientCapabilities", obj([["fs", obj([["readTextFile", flag(false)], ["writeTextFile", flag(false)]])], ["terminal", flag(false)]])],
-    ["clientInfo", obj([["name", str("mercury")], ["version", str("1.0")]])]
+    ["clientInfo", obj([["name", jsonvalue.text("mercury")], ["version", jsonvalue.text("1.0")]])]
   ])
 }
 
@@ -988,7 +980,7 @@ door function prompting(tid: int, turnId: int, conn: int, sessionId: string, pro
 }
 
 function promptRun(tid: int, turnId: int, conn: int, sessionId: string, prompt: json.Value[], displayName: string): int uses files, shell, screen, network, clock, random, secrets {
-  const result = request(conn, "session/prompt", obj([["sessionId", str(sessionId)], ["prompt", listOf(prompt)]]), null, "", null) catch (e: AcpFailed) {
+  const result = request(conn, "session/prompt", obj([["sessionId", jsonvalue.text(sessionId)], ["prompt", listOf(prompt)]]), null, "", null) catch (e: AcpFailed) {
     settleTurn(tid, turnId, "failed", null, e.message)
     return 0
   }
@@ -997,7 +989,7 @@ function promptRun(tid: int, turnId: int, conn: int, sessionId: string, prompt: 
     settleTurn(tid, turnId, "failed", null, `${displayName} returned missing or invalid stopReason from session/prompt`)
     return 0
   }
-  const reason = textOf(stopReason) ?? ""
+  const reason = jsonvalue.textOf(stopReason) ?? ""
   settleTurn(tid, turnId, reason == "cancelled" ? "cancelled" : "completed", reason, null)
   return 0
 }
@@ -1049,7 +1041,7 @@ function cancelTurn(tid: int): seatBridge.SeatDeliveryOutcome uses files, shell,
     return { result: "rejected", reason: `no active ${state?.displayName ?? "ACP"} turn in flight` }
   }
   clearPendingAsks(tid)
-  notify(state.conn, "session/cancel", obj([["sessionId", str(turn.sessionId ?? "")]])) catch (e: AcpFailed) {
+  notify(state.conn, "session/cancel", obj([["sessionId", jsonvalue.text(turn.sessionId ?? "")]])) catch (e: AcpFailed) {
     return { result: "unknown", reason: `${state.displayName} cancel notification failed (${e.message})` }
   }
   return { result: "accepted", disposition: "steered-current", attachments: [], adapterOutcome: "acp:session/cancel" }
@@ -1063,7 +1055,7 @@ function detach(tid: int) uses files, shell, screen, network, clock, random, sec
   const turn = state.activeTurn
   if (state.child != 0 && state.conn != 0 && turn != null && turn.gen == state.childGen && !turn.settled && turn.sessionId != null) {
     clearPendingAsks(tid)
-    notify(state.conn, "session/cancel", obj([["sessionId", str(turn.sessionId ?? "")]])) catch (e: AcpFailed) {
+    notify(state.conn, "session/cancel", obj([["sessionId", jsonvalue.text(turn.sessionId ?? "")]])) catch (e: AcpFailed) {
       note(`[crew/acpProfile] ${e.message}`)
     }
   }

@@ -4,10 +4,6 @@ const UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234567
 
 type ModeOffer = { id: permissionMode.PermissionMode, name: string, description: string }
 
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 
 function gloss(mode: string): string {
   for (const pair of validationTips.MODE_GLOSS) {
@@ -77,7 +73,7 @@ function readSavedMode(cwd: string, sessionId: string): string | null uses files
 
 function writeSavedMode(path: string, mode: string) uses files, shell {
   let body: Map<string, json.Value> = new Map()
-  body.set("permissionMode", str(mode))
+  body.set("permissionMode", jsonvalue.text(mode))
   body.set("_v", { kind: "int", int: SAVED_MODE_VERSION })
   try {
     files.mkdir(paths.dirname(filesPath.style(), path))
@@ -93,13 +89,13 @@ function modesFor(modeId: string): json.Value uses files, shell {
   let available: json.Value[] = []
   for (const m of permissionModesOffered()) {
     let row: Map<string, json.Value> = new Map()
-    row.set("id", str(m.id))
-    row.set("name", str(m.name))
-    row.set("description", str(m.description))
+    row.set("id", jsonvalue.text(m.id))
+    row.set("name", jsonvalue.text(m.name))
+    row.set("description", jsonvalue.text(m.description))
     available.push({ kind: "map", map: row })
   }
   let out: Map<string, json.Value> = new Map()
-  out.set("currentModeId", str(modeId))
+  out.set("currentModeId", jsonvalue.text(modeId))
   out.set("availableModes", { kind: "list", list: available })
   return { kind: "map", map: out }
 }
@@ -118,35 +114,35 @@ function configOptionsFor(modeId: string, offer: childSession.ModelOffer | null)
   let modeOptions: json.Value[] = []
   for (const m of permissionModesOffered()) {
     let row: Map<string, json.Value> = new Map()
-    row.set("value", str(m.id))
-    row.set("name", str(m.name))
-    row.set("description", str(m.description))
+    row.set("value", jsonvalue.text(m.id))
+    row.set("name", jsonvalue.text(m.name))
+    row.set("description", jsonvalue.text(m.description))
     modeOptions.push({ kind: "map", map: row })
   }
   let mode: Map<string, json.Value> = new Map()
-  mode.set("id", str("permission-mode"))
-  mode.set("name", str("Permission mode"))
-  mode.set("description", str("The Mercury permission ladder for this session"))
-  mode.set("category", str("mode"))
-  mode.set("type", str("select"))
-  mode.set("currentValue", str(modeId))
+  mode.set("id", jsonvalue.text("permission-mode"))
+  mode.set("name", jsonvalue.text("Permission mode"))
+  mode.set("description", jsonvalue.text("The Mercury permission ladder for this session"))
+  mode.set("category", jsonvalue.text("mode"))
+  mode.set("type", jsonvalue.text("select"))
+  mode.set("currentValue", jsonvalue.text(modeId))
   mode.set("options", { kind: "list", list: modeOptions })
   let out: json.Value[] = [{ kind: "map", map: mode }]
   if (offer != null) {
     let models: json.Value[] = []
     for (const row of modelRowsOf(offer)) {
       let item: Map<string, json.Value> = new Map()
-      item.set("value", str(row.value))
-      item.set("name", str(row.name))
+      item.set("value", jsonvalue.text(row.value))
+      item.set("name", jsonvalue.text(row.name))
       models.push({ kind: "map", map: item })
     }
     let model: Map<string, json.Value> = new Map()
-    model.set("id", str("model"))
-    model.set("name", str("Model"))
-    model.set("description", str("The model this session runs"))
-    model.set("category", str("model"))
-    model.set("type", str("select"))
-    model.set("currentValue", str(offer.model))
+    model.set("id", jsonvalue.text("model"))
+    model.set("name", jsonvalue.text("Model"))
+    model.set("description", jsonvalue.text("The model this session runs"))
+    model.set("category", jsonvalue.text("model"))
+    model.set("type", jsonvalue.text("select"))
+    model.set("currentValue", jsonvalue.text(offer.model))
     model.set("options", { kind: "list", list: models })
     out.push({ kind: "map", map: model })
   }
@@ -166,7 +162,7 @@ function configOptionIds(modeId: string, offer: childSession.ModelOffer | null):
 
 function notifyConfigOptions(sessionId: string, modeId: string, offer: childSession.ModelOffer | null) uses files, shell, screen {
   let update: Map<string, json.Value> = new Map()
-  update.set("sessionUpdate", str("config_option_update"))
+  update.set("sessionUpdate", jsonvalue.text("config_option_update"))
   update.set("configOptions", configOptionsFor(modeId, offer))
   attach.sessionUpdate(sessionId, { kind: "map", map: update })
 }
@@ -261,8 +257,8 @@ function setSessionMode(sessionId: string, modeId: string) uses files, shell, sc
   }
   if (modeId == "sovereign") {
     let input: Map<string, json.Value> = new Map()
-    input.set("mode", str("sovereign"))
-    input.set("effect", str("every tool call auto-approved for this session"))
+    input.set("mode", jsonvalue.text("sovereign"))
+    input.set("effect", jsonvalue.text("every tool call auto-approved for this session"))
     let consent: json.Value = null
     try {
       consent = acpConnection.request("session/request_permission", asks.permissionAskWire("", "Sovereign Mode", { kind: "map", map: input }, "", "", null, "sovereign-consent", sessionId), () => false)
@@ -280,8 +276,8 @@ function setSessionMode(sessionId: string, modeId: string) uses files, shell, sc
   }
   state.setMode(sessionId, modeId)
   let update: Map<string, json.Value> = new Map()
-  update.set("sessionUpdate", str("current_mode_update"))
-  update.set("currentModeId", str(modeId))
+  update.set("sessionUpdate", jsonvalue.text("current_mode_update"))
+  update.set("currentModeId", jsonvalue.text(modeId))
   attach.sessionUpdate(sessionId, { kind: "map", map: update })
   notifyConfigOptions(sessionId, modeId, session.offer)
   writeSavedMode(session.modePath, modeId == "sovereign" ? "default" : modeId)

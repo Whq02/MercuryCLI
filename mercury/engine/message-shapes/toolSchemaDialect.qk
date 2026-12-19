@@ -33,10 +33,6 @@ function joined(path: string, key: string): string {
   return path == "" ? key : `${path}.${key}`
 }
 
-function worded(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function holds(list: json.Value[], word: string): bool {
   return list.some(item => item != null && item.kind == "string" && item.string == word)
 }
@@ -72,7 +68,7 @@ function nullable(node: Map<string, json.Value>): Map<string, json.Value> {
   if (kind != null && kind.kind == "string" && PRIMITIVE_TYPES.includes(kind.string) && node.keys().every(key => key == "type" || OPENAI_STRICT_ANNOTATIONS.includes(key))) {
     let widened: Map<string, json.Value> = new Map()
     for (const [key, value] of node) {
-      widened.set(key, key == "type" ? { kind: "list", list: [kind, worded("null")] } : value)
+      widened.set(key, key == "type" ? { kind: "list", list: [kind, jsonvalue.text("null")] } : value)
     }
     return widened
   }
@@ -86,7 +82,7 @@ function nullable(node: Map<string, json.Value>): Map<string, json.Value> {
     }
   }
   let nothing: Map<string, json.Value> = new Map()
-  nothing.set("type", worded("null"))
+  nothing.set("type", jsonvalue.text("null"))
   hoisted.set("anyOf", { kind: "list", list: [{ kind: "map", map: inner }, { kind: "map", map: nothing }] })
   return hoisted
 }
@@ -223,7 +219,7 @@ function convert(raw: json.Value, path: string, depth: int, mut budget: Budget, 
       budget.chars += key.length
       const walked = convert(child, joined(path, key), depth + 1, budget, relaxed)
       props.set(key, { kind: "map", map: holds(original, key) ? walked : nullable(walked) })
-      names.push(worded(key))
+      names.push(jsonvalue.text(key))
     }
     out.set("properties", { kind: "map", map: props })
     out.set("required", { kind: "list", list: names })
@@ -233,7 +229,7 @@ function convert(raw: json.Value, path: string, depth: int, mut budget: Budget, 
       fail StrictViolation { why: violation("G4", "an object open to extra keys (additionalProperties is not false) cannot be sent strict", path) }
     }
     if (!out.has("type")) {
-      out.set("type", worded("object"))
+      out.set("type", jsonvalue.text("object"))
     }
   } else if (hasObjectShape(out)) {
     if (!closed(out)) {

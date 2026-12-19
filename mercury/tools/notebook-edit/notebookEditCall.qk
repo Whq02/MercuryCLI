@@ -164,23 +164,19 @@ function randomCellId(): string uses random {
   return out
 }
 
-function quoted(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function output(given: Input, cellId: string | null, language: string, editMode: string, error: string, resolvedPath: string, original: string, updated: string): json.Value {
   let out: Map<string, json.Value> = new Map()
-  out.set("new_source", quoted(given.new_source))
+  out.set("new_source", jsonvalue.text(given.new_source))
   if (cellId != null) {
-    out.set("cell_id", quoted(cellId))
+    out.set("cell_id", jsonvalue.text(cellId))
   }
-  out.set("cell_type", quoted(given.cell_type ?? "code"))
-  out.set("language", quoted(language))
-  out.set("edit_mode", quoted(editMode))
-  out.set("error", quoted(error))
-  out.set("notebook_path", quoted(resolvedPath))
-  out.set("original_file", quoted(original))
-  out.set("updated_file", quoted(updated))
+  out.set("cell_type", jsonvalue.text(given.cell_type ?? "code"))
+  out.set("language", jsonvalue.text(language))
+  out.set("edit_mode", jsonvalue.text(editMode))
+  out.set("error", jsonvalue.text(error))
+  out.set("notebook_path", jsonvalue.text(resolvedPath))
+  out.set("original_file", jsonvalue.text(original))
+  out.set("updated_file", jsonvalue.text(updated))
   return { kind: "map", map: out }
 }
 
@@ -214,7 +210,7 @@ function replaced(target: Map<string, json.Value>, given: Input): Map<string, js
   cell.set("source", notebookText.sourceInCellShape(given.new_source, entry(target, "source")))
   const cellType = given.cell_type
   if (cellType != null) {
-    cell.set("cell_type", quoted(cellType))
+    cell.set("cell_type", jsonvalue.text(cellType))
   }
   const kind = entry(cell, "cell_type")
   if (kind != null && kind.kind == "string" && kind.string == "code") {
@@ -291,9 +287,9 @@ function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, cl
     }
     const cellType = given.cell_type ?? "code"
     let cell: Map<string, json.Value> = new Map()
-    cell.set("cell_type", quoted(cellType))
+    cell.set("cell_type", jsonvalue.text(cellType))
     if (resultCellId != null) {
-      cell.set("id", quoted(resultCellId))
+      cell.set("id", jsonvalue.text(resultCellId))
     }
     cell.set("source", notebookText.sourceInCellShape(given.new_source, shape))
     cell.set("metadata", { kind: "map", map: new Map() })

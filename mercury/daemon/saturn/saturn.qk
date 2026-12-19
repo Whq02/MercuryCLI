@@ -357,19 +357,9 @@ function saturnNextFireMs(when: SaturnWhenV1, fromMs: int): int | null uses file
   return cron.computeNextCronRun(fields, fromMs)
 }
 
-function hex(bytes: int[]): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (const b of bytes) {
-    out += digits[b >> 4]
-    out += digits[b & 15]
-  }
-  return out
-}
-
 function mintUnusedId(standing: SaturnScheduleV1[]): string | null uses random {
   for (let i = 0; i < 32; i += 1) {
-    const id = hex(random.bytes(4))
+    const id = numerals.hex(random.bytes(4))
     if (!standing.some(s => s.id == id)) {
       return id
     }
@@ -421,10 +411,6 @@ function rowReceipt(where: ReceiptHome, by: string, kind: string, summary: strin
   } catch (e: NotFound | Denied) {
     screen.error(`[daemon] session ${where.sessionId}: a ${kind} receipt was not written to its session record: ${e.path} could not be written`)
   }
-}
-
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
 }
 
 function num(value: int): json.Value {
@@ -513,15 +499,15 @@ function applyConcourseScheduleOp(sessionId: string, req: ScheduleOpRequestV1, b
       }
       next.set(key, withSchedules(rec, standing.concat([schedule])))
       let details: Map<string, json.Value> = new Map()
-      details.set("op", str("add"))
-      details.set("id", str(id))
-      details.set("when", str(describeWhen(sub.when)))
-      details.set("kind", str(action.kind))
-      details.set("family", str(derived.account.family))
-      details.set("source", str(derived.account.source))
+      details.set("op", jsonvalue.text("add"))
+      details.set("id", jsonvalue.text(id))
+      details.set("when", jsonvalue.text(describeWhen(sub.when)))
+      details.set("kind", jsonvalue.text(action.kind))
+      details.set("family", jsonvalue.text(derived.account.family))
+      details.set("source", jsonvalue.text(derived.account.source))
       const verdict = schedule.preflightAtWrite
       if (verdict != null) {
-        details.set("preflight", str(verdict.state))
+        details.set("preflight", jsonvalue.text(verdict.state))
       }
       rowScheduleReceipt(rec, by, `schedule '${id}' set — ${describeWhen(sub.when)} (${action.kind}) on ${derived.account.family}/${derived.account.source}`, details)
       out = { outcome: "applied", detail: `scheduled — ${describeWhen(sub.when)}`, scheduleId: id, nextFireMs: sub.when.kind == "at" ? sub.when.atMs : nextFire, family: derived.account.family, preflight: verdict }
@@ -541,8 +527,8 @@ function applyConcourseScheduleOp(sessionId: string, req: ScheduleOpRequestV1, b
       const cleared = withSchedules(rec, remaining)
       next.set(key, droppedHolds > 0 ? withHolds(cleared, keptHolds) : cleared)
       let details: Map<string, json.Value> = new Map()
-      details.set("op", str("remove"))
-      details.set("id", str(schedule.id))
+      details.set("op", jsonvalue.text("remove"))
+      details.set("id", jsonvalue.text(schedule.id))
       if (droppedHolds > 0) {
         details.set("droppedHolds", num(droppedHolds))
       }
@@ -557,8 +543,8 @@ function applyConcourseScheduleOp(sessionId: string, req: ScheduleOpRequestV1, b
     }
     next.set(key, withSchedules(rec, replaced(standing, { ...schedule, paused: pausing ? true : null })))
     let details: Map<string, json.Value> = new Map()
-    details.set("op", str(req.op))
-    details.set("id", str(schedule.id))
+    details.set("op", jsonvalue.text(req.op))
+    details.set("id", jsonvalue.text(schedule.id))
     rowScheduleReceipt(rec, by, `schedule '${schedule.id}' ${pausing ? "paused" : "resumed"}`, details)
     out = { outcome: "applied", detail: pausing ? "schedule paused" : "schedule resumed", scheduleId: schedule.id }
     return next
@@ -712,10 +698,10 @@ function dropSaturnSelfWakes(sessionId: string, by: string, why: SaturnSelfWakeD
       out.dropped.push(s.id)
       out.droppedHolds += droppedHolds
       let details: Map<string, json.Value> = new Map()
-      details.set("op", str("remove"))
-      details.set("id", str(s.id))
+      details.set("op", jsonvalue.text("remove"))
+      details.set("id", jsonvalue.text(s.id))
       details.set("selfWake", { kind: "bool", bool: true })
-      details.set("why", str(why))
+      details.set("why", jsonvalue.text(why))
       if (droppedHolds > 0) {
         details.set("droppedHolds", num(droppedHolds))
       }

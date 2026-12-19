@@ -86,10 +86,6 @@ function flattenResponsesUsage(usage: json.Value): Map<string, json.Value> {
   return out
 }
 
-function textOf(value: json.Value): string | null {
-  return value != null && value.kind == "string" ? value.string : null
-}
-
 function keep(mut r: WireReader, more: string) {
   if (r.text.length < REPLY_TEXT_KEEP) {
     r.text = `${r.text}${more}`
@@ -101,7 +97,7 @@ function takeResponse(mut r: WireReader, kind: string, response: json.Value) {
   if (usage != null && usage.kind == "map") {
     r.usage = flattenResponsesUsage(usage)
   }
-  const model = textOf(wirecore.at(response, "model"))
+  const model = jsonvalue.textOf(wirecore.at(response, "model"))
   if (model != null) {
     r.model = model
   }
@@ -113,7 +109,7 @@ function takeResponse(mut r: WireReader, kind: string, response: json.Value) {
     r.stop = `incomplete${reason != "" ? `:${reason}` : ""}`
     r.stopSeen = true
   } else {
-    r.error = textOf(wirecore.at(wirecore.at(response, "error"), "message")) ?? "failed"
+    r.error = jsonvalue.textOf(wirecore.at(wirecore.at(response, "error"), "message")) ?? "failed"
   }
 }
 
@@ -131,18 +127,18 @@ function takeEvent(mut r: WireReader, data: string) {
     if (transformations != null && transformations.kind == "list") {
       r.transformations = transformations.list
     }
-    const model = textOf(wirecore.at(message, "model"))
+    const model = jsonvalue.textOf(wirecore.at(message, "model"))
     if (model != null) {
       r.model = model
     }
   } else if (kind == "message_delta") {
     r.usage = merged(r.usage, wirecore.at(event, "usage"))
     if (delta != null && delta.kind == "map" && delta.map.has("stop_reason")) {
-      r.stop = textOf(wirecore.at(delta, "stop_reason"))
+      r.stop = jsonvalue.textOf(wirecore.at(delta, "stop_reason"))
       r.stopSeen = true
     }
   } else if (kind == "content_block_delta" && wirecore.text(delta, "type") == "text_delta") {
-    const said = textOf(wirecore.at(delta, "text"))
+    const said = jsonvalue.textOf(wirecore.at(delta, "text"))
     if (said != null) {
       keep(r, said)
     }
@@ -151,23 +147,23 @@ function takeEvent(mut r: WireReader, data: string) {
   } else if ((kind == "response.completed" || kind == "response.incomplete" || kind == "response.failed") && wirecore.at(event, "response") != null) {
     takeResponse(r, kind, wirecore.at(event, "response"))
   } else if (kind == "error") {
-    r.error = textOf(wirecore.at(wirecore.at(event, "error"), "message")) ?? textOf(message) ?? "error"
+    r.error = jsonvalue.textOf(wirecore.at(wirecore.at(event, "error"), "message")) ?? jsonvalue.textOf(message) ?? "error"
   } else {
     const choices = wirecore.at(event, "choices")
     if (choices != null && choices.kind == "list") {
       for (const choice of choices.list) {
-        const content = textOf(wirecore.at(wirecore.at(choice, "delta"), "content"))
+        const content = jsonvalue.textOf(wirecore.at(wirecore.at(choice, "delta"), "content"))
         if (content != null) {
           keep(r, content)
         }
-        const finish = textOf(wirecore.at(choice, "finish_reason"))
+        const finish = jsonvalue.textOf(wirecore.at(choice, "finish_reason"))
         if (finish != null) {
           r.stop = finish
           r.stopSeen = true
         }
       }
       r.usage = merged(r.usage, wirecore.at(event, "usage"))
-      const model = textOf(wirecore.at(event, "model"))
+      const model = jsonvalue.textOf(wirecore.at(event, "model"))
       if (model != null) {
         r.model = model
       }
@@ -182,18 +178,18 @@ function takeWhole(mut r: WireReader, body: string) {
   }
   const error = wirecore.at(parsed, "error")
   if (wirecore.text(parsed, "type") == "error" || (error != null && error.kind == "map")) {
-    r.error = textOf(wirecore.at(error, "message")) ?? "error"
+    r.error = jsonvalue.textOf(wirecore.at(error, "message")) ?? "error"
   }
   const usage = wirecore.at(parsed, "usage")
   if (usage != null && usage.kind == "map") {
     r.usage = wirecore.text(parsed, "object") == "response" ? flattenResponsesUsage(usage) : usage.map
   }
-  const model = textOf(wirecore.at(parsed, "model"))
+  const model = jsonvalue.textOf(wirecore.at(parsed, "model"))
   if (model != null) {
     r.model = model
   }
   if (parsed.map.has("stop_reason")) {
-    r.stop = textOf(wirecore.at(parsed, "stop_reason"))
+    r.stop = jsonvalue.textOf(wirecore.at(parsed, "stop_reason"))
     r.stopSeen = true
   }
 }

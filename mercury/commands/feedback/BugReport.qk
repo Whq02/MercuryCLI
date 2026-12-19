@@ -169,10 +169,6 @@ function kindOf(value: string): issueForms.IssueKind | null {
   return null
 }
 
-function text(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function gatherReport(description: string, turns: dialog.Turn[]): Gathered uses files, shell, screen, clock, random, secrets {
   let errors: issueForms.RecentError[] = []
   for (const entry of errorLog.getInMemoryErrors()) {
@@ -196,28 +192,28 @@ function gatherReport(description: string, turns: dialog.Turn[]): Gathered uses 
   }
   const [family, model] = modelFacts()
   let modelMap: Map<string, json.Value> = new Map()
-  modelMap.set("family", text(family))
-  modelMap.set("model", text(model))
+  modelMap.set("family", jsonvalue.text(family))
+  modelMap.set("model", jsonvalue.text(model))
   let errorRows: json.Value[] = []
   for (const e of errors) {
     let row: Map<string, json.Value> = new Map()
-    row.set("error", text(e.error))
-    row.set("timestamp", text(e.timestamp))
+    row.set("error", jsonvalue.text(e.error))
+    row.set("timestamp", jsonvalue.text(e.timestamp))
     errorRows.push({ kind: "map", map: row })
   }
   const lastRequest = processState.getLastMainRequestId()
   let report: Map<string, json.Value> = new Map()
   report.set("message_count", { kind: "int", int: turns.length })
-  report.set("datetime", text(dates.iso(clock.now())))
-  report.set("description", text(redactSensitiveInfo(description)))
-  report.set("version", text(product.MERCURY_VERSION))
-  report.set("platform", text(redactSensitiveInfo(platformLine())))
-  report.set("install", text(redactSensitiveInfo(installLine())))
+  report.set("datetime", jsonvalue.text(dates.iso(clock.now())))
+  report.set("description", jsonvalue.text(redactSensitiveInfo(description)))
+  report.set("version", jsonvalue.text(product.MERCURY_VERSION))
+  report.set("platform", jsonvalue.text(redactSensitiveInfo(platformLine())))
+  report.set("install", jsonvalue.text(redactSensitiveInfo(installLine())))
   report.set("model", { kind: "map", map: modelMap })
   report.set("is_git", { kind: "bool", bool: isGit })
-  report.set("terminal", text(environmentEnv.terminalName() ?? "unknown"))
-  report.set("session_id", text(sessionId))
-  report.set("last_request_id", lastRequest == null ? null : text(lastRequest))
+  report.set("terminal", jsonvalue.text(environmentEnv.terminalName() ?? "unknown"))
+  report.set("session_id", jsonvalue.text(sessionId))
+  report.set("last_request_id", lastRequest == null ? null : jsonvalue.text(lastRequest))
   report.set("last_api_request", processState.getLastAPIRequest())
   report.set("errors", { kind: "list", list: errorRows })
   const transcript = json.parse(json.stringify(apiPlan.planned(turns))) catch {
@@ -225,7 +221,7 @@ function gatherReport(description: string, turns: dialog.Turn[]): Gathered uses 
   }
   report.set("transcript", transcript)
   if (rawTranscript != null) {
-    report.set("raw_transcript", text(rawTranscript))
+    report.set("raw_transcript", jsonvalue.text(rawTranscript))
   }
   return { report, errors }
 }
@@ -418,12 +414,12 @@ function prepare(at: int, active: issueForms.IssueForm, finalAnswers: Map<string
   }
   const prefilledUrl = accessResult.state != "ok" ? buildPrefilledUrl(active, slug, finalTitle, values, outPaths.body) : null
   let draftRecord = gathered.report
-  draftRecord.set("kind", text(active.kind))
-  draftRecord.set("title", text(finalTitle))
-  draftRecord.set("issue_repo", text(slug))
-  draftRecord.set("body_path", text(outPaths.body))
+  draftRecord.set("kind", jsonvalue.text(active.kind))
+  draftRecord.set("title", jsonvalue.text(finalTitle))
+  draftRecord.set("issue_repo", jsonvalue.text(slug))
+  draftRecord.set("body_path", jsonvalue.text(outPaths.body))
   if (prefilledUrl != null) {
-    draftRecord.set("issue_form_url", text(prefilledUrl))
+    draftRecord.set("issue_form_url", jsonvalue.text(prefilledUrl))
   }
   const wroteBody = writeDraftFile(outPaths.body, finalBody)
   const wroteJson = writeDraftFile(outPaths.json, draftJson(draftRecord))
@@ -443,7 +439,7 @@ function fileIt(at: int, active: issueForms.IssueForm, filedTitle: string, draft
   if (result.state == "filed") {
     let next = kept
     if (next != null) {
-      next.set("issue_url", text(result.url))
+      next.set("issue_url", jsonvalue.text(result.url))
       writeDraftFile(drafted.json, draftJson(next))
     }
     filed(at, result.url, `${active.name} filed at ${result.url} \u{2014} the local draft is at ${drafted.json}`, next)

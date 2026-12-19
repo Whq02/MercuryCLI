@@ -98,10 +98,6 @@ door function nextRunSeq(): int {
   return runSeq
 }
 
-function style(): paths.Style uses files {
-  return filesPath.style()
-}
-
 function profileId(parts: string[]): string {
   return `rp-${hash.sha256Hex(parts.join(" ")).slice(0, 12)}`
 }
@@ -131,16 +127,16 @@ function pathExtensionsForName(name: string, platform: string): string[] uses sh
 
 function resolveRunnerBinary(bin: string): string | null uses files, shell {
   const platform = files.system()
-  const explicit = paths.isAbsolute(style(), bin) || bin.includes("/") || bin.includes("\\")
-  const dirs = explicit ? [paths.dirname(style(), bin)] : (shell.env("PATH") ?? "").split(programs.pathDelimiter(platform))
-  const name = explicit ? paths.basename(style(), bin) : bin
+  const explicit = paths.isAbsolute(filesPath.style(), bin) || bin.includes("/") || bin.includes("\\")
+  const dirs = explicit ? [paths.dirname(filesPath.style(), bin)] : (shell.env("PATH") ?? "").split(programs.pathDelimiter(platform))
+  const name = explicit ? paths.basename(filesPath.style(), bin) : bin
   const exts = pathExtensionsForName(name, platform)
   for (const p of dirs) {
     if (p == "") {
       continue
     }
     for (const ext of exts) {
-      const full = paths.join(style(), p, name + ext)
+      const full = paths.join(filesPath.style(), p, name + ext)
       if (folders.exists(full)) {
         return full
       }
@@ -152,10 +148,10 @@ function resolveRunnerBinary(bin: string): string | null uses files, shell {
 function findRunnerRoot(from: string): string | null uses files, shell {
   let dir = filesPath.expandPath(from, filesCwd.getCwd(""))
   for (let i = 0; i < 24; i += 1) {
-    if (folders.exists(paths.join(style(), dir, "package.json")) || folders.exists(paths.join(style(), dir, "Cargo.toml")) || folders.exists(paths.join(style(), dir, "go.mod"))) {
+    if (folders.exists(paths.join(filesPath.style(), dir, "package.json")) || folders.exists(paths.join(filesPath.style(), dir, "Cargo.toml")) || folders.exists(paths.join(filesPath.style(), dir, "go.mod"))) {
       return dir
     }
-    const parent = paths.dirname(style(), dir)
+    const parent = paths.dirname(filesPath.style(), dir)
     if (parent == dir) {
       return null
     }
@@ -165,20 +161,20 @@ function findRunnerRoot(from: string): string | null uses files, shell {
 }
 
 function detectPackageManager(root: string): PackageManager uses files {
-  if (folders.exists(paths.join(style(), root, "bun.lock")) || folders.exists(paths.join(style(), root, "bun.lockb"))) {
+  if (folders.exists(paths.join(filesPath.style(), root, "bun.lock")) || folders.exists(paths.join(filesPath.style(), root, "bun.lockb"))) {
     return { bin: "bun", missing: "" }
   }
-  if (folders.exists(paths.join(style(), root, "pnpm-lock.yaml"))) {
+  if (folders.exists(paths.join(filesPath.style(), root, "pnpm-lock.yaml"))) {
     return { bin: "pnpm", missing: "" }
   }
-  if (folders.exists(paths.join(style(), root, "yarn.lock"))) {
+  if (folders.exists(paths.join(filesPath.style(), root, "yarn.lock"))) {
     return { bin: "yarn", missing: "" }
   }
-  if (folders.exists(paths.join(style(), root, "package-lock.json"))) {
+  if (folders.exists(paths.join(filesPath.style(), root, "package-lock.json"))) {
     return { bin: "npm", missing: "" }
   }
   try {
-    const raw = files.read(paths.join(style(), root, "package.json"))
+    const raw = files.read(paths.join(filesPath.style(), root, "package.json"))
     try {
       const pkg = json.parse<PackageJson>(raw)
       const pm = (pkg.packageManager ?? "").split("@")[0]
@@ -189,7 +185,7 @@ function detectPackageManager(root: string): PackageManager uses files {
       return { bin: "", missing: `package.json could not be read (${jsonfault.message(raw) ?? "Unexpected end of JSON input"}) \u{2014} fix it or declare a lockfile` }
     }
   } catch (e: files.Denied) {
-    return { bin: "", missing: `package.json could not be read (EACCES: permission denied, open '${paths.join(style(), root, "package.json")}') \u{2014} fix it or declare a lockfile` }
+    return { bin: "", missing: `package.json could not be read (EACCES: permission denied, open '${paths.join(filesPath.style(), root, "package.json")}') \u{2014} fix it or declare a lockfile` }
   } catch (e: files.NotFound) {
   }
   return { bin: "", missing: "no lockfile and no packageManager field \u{2014} declare one; Mercury never guesses a package manager" }
@@ -214,7 +210,7 @@ function hasTestFiles(root: string, pattern: regex.Regex, dirs: string[]): bool 
         return true
       }
       if (e.kind == "folder" && depth > 0 && !e.name.startsWith(".") && e.name != "node_modules") {
-        if (scan(paths.join(style(), dir, e.name), depth - 1)) {
+        if (scan(paths.join(filesPath.style(), dir, e.name), depth - 1)) {
           return true
         }
       }
@@ -222,7 +218,7 @@ function hasTestFiles(root: string, pattern: regex.Regex, dirs: string[]): bool 
     return false
   }
   for (const d of dirs) {
-    const p = d == "." ? root : paths.join(style(), root, d)
+    const p = d == "." ? root : paths.join(filesPath.style(), root, d)
     if (folders.exists(p) && scan(p, 2)) {
       return true
     }
@@ -235,7 +231,7 @@ function missingProfileTools(declared: string): Availability {
 }
 
 function jsProfiles(root: string): JsProfiles uses files, shell {
-  const pkgPath = paths.join(style(), root, "package.json")
+  const pkgPath = paths.join(filesPath.style(), root, "package.json")
   const raw = files.read(pkgPath) catch {
     NotFound => {
       return { profiles: [] }
@@ -251,11 +247,11 @@ function jsProfiles(root: string): JsProfiles uses files, shell {
   const declared = (name: string): bool => (pkg.dependencies?.has(name) ?? false) || (pkg.devDependencies?.has(name) ?? false)
   const testScript = pkg.scripts?.get("test") ?? ""
   if (declared("vitest")) {
-    const bin = paths.join(style(), root, "node_modules/.bin/vitest")
+    const bin = paths.join(filesPath.style(), root, "node_modules/.bin/vitest")
     const resolved = resolveRunnerBinary(bin)
     profiles.push({ id: profileId([pkgPath, "vitest", "test"]), runner: "vitest", kind: "test", title: "vitest (declared)", source: "package.json", root, command: [resolved ?? bin, "run", ...VITEST_REPORTERS], selection: "file", availability: resolved != null ? { state: "ok" } : missingProfileTools("vitest") })
   } else if (declared("jest")) {
-    const bin = paths.join(style(), root, "node_modules/.bin/jest")
+    const bin = paths.join(filesPath.style(), root, "node_modules/.bin/jest")
     const resolved = resolveRunnerBinary(bin)
     profiles.push({ id: profileId([pkgPath, "jest", "test"]), runner: "jest", kind: "test", title: "jest (declared)", source: "package.json", root, command: [resolved ?? bin, "--json"], selection: "file", availability: resolved != null ? { state: "ok" } : missingProfileTools("jest") })
   } else if (regex.test(NODE_TEST_SCRIPT, testScript) || hasTestFiles(root, NODE_TEST_FILE, ["test", "tests", "src", "."])) {
@@ -274,7 +270,7 @@ function jsProfiles(root: string): JsProfiles uses files, shell {
 }
 
 function cargoProfiles(root: string): RunnerProfile[] uses files, shell {
-  const manifest = paths.join(style(), root, "Cargo.toml")
+  const manifest = paths.join(filesPath.style(), root, "Cargo.toml")
   if (!folders.exists(manifest)) {
     return []
   }
@@ -287,7 +283,7 @@ function cargoProfiles(root: string): RunnerProfile[] uses files, shell {
 }
 
 function goProfiles(root: string): RunnerProfile[] uses files, shell {
-  const manifest = paths.join(style(), root, "go.mod")
+  const manifest = paths.join(filesPath.style(), root, "go.mod")
   if (!folders.exists(manifest)) {
     return []
   }
@@ -319,8 +315,8 @@ function discoverSubPackages(root: string): SubPackage[] uses files, shell {
     if (e.kind != "folder" || e.name.startsWith(".") || SUB_PACKAGE_SKIP.includes(e.name)) {
       continue
     }
-    const dir = paths.join(style(), root, e.name)
-    const manifests = RUNNER_MANIFESTS.filter(m => folders.exists(paths.join(style(), dir, m)))
+    const dir = paths.join(filesPath.style(), root, e.name)
+    const manifests = RUNNER_MANIFESTS.filter(m => folders.exists(paths.join(filesPath.style(), dir, m)))
     if (manifests.length == 0) {
       continue
     }
@@ -469,17 +465,17 @@ function readReporter(profile: RunnerProfile, reporterFile: string | null, combi
 }
 
 function relIfUnder(root: string, p: string): string uses files {
-  if (!paths.isAbsolute(style(), p)) {
+  if (!paths.isAbsolute(filesPath.style(), p)) {
     return p
   }
-  const rel = paths.relative(style(), root, p)
+  const rel = paths.relative(filesPath.style(), root, p)
   if (rel != null && !rel.startsWith("..")) {
     return rel
   }
   const real = files.realpath(root) catch {
     return p
   }
-  const realRel = paths.relative(style(), real, p)
+  const realRel = paths.relative(filesPath.style(), real, p)
   return realRel != null && !realRel.startsWith("..") ? realRel : p
 }
 
@@ -729,7 +725,7 @@ function changedRunnerSelection(profile: RunnerProfile): ChangedSelection uses f
   if (status == null) {
     return { state: "unavailable", reason: s.unavailable?.note ?? "not a git repository", remedy: "changed-file selection needs a git repository" }
   }
-  const changed = status.files.map(f => f.path).filter(p => folders.exists(paths.join(style(), profile.root, p)))
+  const changed = status.files.map(f => f.path).filter(p => folders.exists(paths.join(filesPath.style(), profile.root, p)))
   if (changed.length == 0) {
     return { state: "unavailable", reason: "the working tree is clean \u{2014} no changed files to focus on", remedy: "run the full profile instead" }
   }
@@ -832,7 +828,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
               return { state: "unavailable", reason: `node '${asked}' names no test`, remedy: "spell the node as TestName, TestName/subtest, or dir::TestName" }
             }
             const rawDir = asked.slice(0, sep).trim()
-            const relDir = rawDir == "" || rawDir == "." ? "." : paths.isAbsolute(style(), rawDir) ? paths.relative(style(), profile.root, rawDir) ?? rawDir : rawDir
+            const relDir = rawDir == "" || rawDir == "." ? "." : paths.isAbsolute(filesPath.style(), rawDir) ? paths.relative(filesPath.style(), profile.root, rawDir) ?? rawDir : rawDir
             const posixDir = regex.replace(TRAILING_SLASHES, regex.replace(LEADING_DOT_SLASH, relDir.split("\\").join("/"), ""), "")
             argv[argv.length - 1] = posixDir == "" || posixDir == "." ? "." : posixDir.startsWith("..") ? posixDir : `./${posixDir}`
           }
@@ -847,7 +843,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
   }
   const nodeCases = profile.runner == "node-test" && opts.provenance != null && argv.includes("--test-reporter")
   const reporterDir = profile.kind == "test" && (nodeCases || reporterFileFlag(profile.runner) != null) ? childSettle.scratchFolder("mercury-runner-report-") : null
-  const reporterFile = reporterDir != null ? paths.join(style(), reporterDir, "report.json") : null
+  const reporterFile = reporterDir != null ? paths.join(filesPath.style(), reporterDir, "report.json") : null
   if (reporterFile != null && !nodeCases) {
     argv.push(`${reporterFileFlag(profile.runner) ?? ""}${reporterFile}`)
   }
@@ -958,7 +954,7 @@ function runRunnerProfile(profileIdOrProfile: string, given: RunnerProfile | nul
 function hasPythonSignal(from: string, skipDirs: string[]): bool uses files, shell {
   const root = findRunnerRoot(from) ?? filesPath.expandPath(from, filesCwd.getCwd(""))
   for (const f of ["pyproject.toml", "setup.py", "setup.cfg", "conftest.py"]) {
-    if (folders.exists(paths.join(style(), root, f))) {
+    if (folders.exists(paths.join(filesPath.style(), root, f))) {
       return true
     }
   }
@@ -1107,7 +1103,7 @@ function buildNodeTestDebugShim(nodeId: string, from: string): NodeTestDebugShim
   if (file == null) {
     return { state: "unavailable", reason: `no file for test '${name}' \u{2014} the latest run's case rows do not place it`, remedy: "spell the node as file::name, or op:\"run\" first so the failing case rows carry files" }
   }
-  const program = paths.isAbsolute(style(), file) ? file : paths.join(style(), root, file)
+  const program = paths.isAbsolute(filesPath.style(), file) ? file : paths.join(filesPath.style(), root, file)
   if (!folders.exists(program)) {
     return { state: "unavailable", reason: `test file not found: ${program}`, remedy: "spell the node as file::name with a real file" }
   }
@@ -1117,6 +1113,6 @@ function buildNodeTestDebugShim(nodeId: string, from: string): NodeTestDebugShim
     program,
     runtimeArgs: [`--test-name-pattern=^${strings.escapeRegExp(name)}$`],
     cwd: root,
-    note: `debug shim for '${name}' (node-test) \u{2014} node runs ${paths.basename(style(), program)} directly under js-debug with the anchored name filter; breakpoints bind in the real files`
+    note: `debug shim for '${name}' (node-test) \u{2014} node runs ${paths.basename(filesPath.style(), program)} directly under js-debug with the anchored name filter; breakpoints bind in the real files`
   }
 }

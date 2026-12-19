@@ -1,5 +1,5 @@
 function fmtTokens(n: int): string {
-  return transitionPreview.grouped(n)
+  return numerals.grouped(n)
 }
 
 function windowSourceWords(plan: modelTransition.TransitionPlan): string {

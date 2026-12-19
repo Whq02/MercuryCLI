@@ -374,7 +374,7 @@ function closePhoneReach(at: string, vacantPort: int): string uses files, shell,
 }
 
 function loginDigest(login: string): string {
-  return phoneApp.hex(shash256.digest(login.bytes()))
+  return numerals.hex(shash256.digest(login.bytes()))
 }
 
 door function begin(at: string, origin: string, port: int) {

@@ -27,14 +27,6 @@ let sent: Map<string, Listed> = new Map()
 let seenAsks: string[] = []
 let lastLook = 0
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
-function num(n: int): json.Value {
-  return { kind: "int", int: n }
-}
-
 door function started(floor: int, through: int, now: int) {
   running = true
   attendedNow = false
@@ -57,14 +49,14 @@ door function stop() {
 
 door function frame(): json.Value {
   const parsed = json.parse(body) catch {
-    return { kind: "map", map: { kind: str("directory"), directory: { kind: "map", map: { rev: num(rev), profiles: { kind: "list", list: [] } } } } }
+    return { kind: "map", map: { kind: jsonvalue.text("directory"), directory: { kind: "map", map: { rev: jsonvalue.number(rev), profiles: { kind: "list", list: [] } } } } }
   }
   let m: Map<string, json.Value> = new Map()
-  m.set("rev", num(rev))
+  m.set("rev", jsonvalue.number(rev))
   if (parsed != null && parsed.kind == "map") {
     for (const [key, value] of parsed.map) m.set(key, value)
   }
-  return { kind: "map", map: { kind: str("directory"), directory: { kind: "map", map: m } } }
+  return { kind: "map", map: { kind: jsonvalue.text("directory"), directory: { kind: "map", map: m } } }
 }
 
 door function place(chat: string): Place | null {
@@ -171,7 +163,7 @@ door function commit(built: string, next: Map<string, Listed>, now: int): Commit
 }
 
 function folderIdOf(profile: int, workspace: string): string {
-  return `${profile}.${phoneApp.hex(shash256.digest(workspace.bytes())).slice(0, 12)}`
+  return `${profile}.${numerals.hex(shash256.digest(workspace.bytes())).slice(0, 12)}`
 }
 
 function folderNameOf(workspace: string): string uses files {
@@ -286,12 +278,12 @@ function waitingOf(ask: chatLog.LiveAsk): json.Value {
   const tool = wirecore.text(request, "tool_name")
   if (tool != "AskUserQuestion") {
     const description = wirecore.at(request, "description")
-    return { kind: "map", map: { kind: str("permission"), tool: str(tool), summary: str(clipped(description != null && description.kind == "string" ? description.string : `Wants to use ${tool}`)) } }
+    return { kind: "map", map: { kind: jsonvalue.text("permission"), tool: jsonvalue.text(tool), summary: jsonvalue.text(clipped(description != null && description.kind == "string" ? description.string : `Wants to use ${tool}`)) } }
   }
   const questions = wirecore.at(wirecore.at(request, "input"), "questions")
   const first = questions != null && questions.kind == "list" && questions.list.length > 0 ? questions.list[0] : null
   const question = wirecore.at(first, "question")
-  return { kind: "map", map: { kind: str("question"), summary: str(clipped(question != null && question.kind == "string" ? question.string : "Has a question")) } }
+  return { kind: "map", map: { kind: jsonvalue.text("question"), summary: jsonvalue.text(clipped(question != null && question.kind == "string" ? question.string : "Has a question")) } }
 }
 
 function activityOf(chat: Listed): json.Value {
@@ -299,12 +291,12 @@ function activityOf(chat: Listed): json.Value {
   const facts = chat.facts
   if (chat.asks.length > 0) {
     const ask = chat.asks[0]
-    return { kind: "map", map: { state: str("needs_you"), since: str(ask.since), waiting: waitingOf(ask), ask: str(ask.id), expires: ask.expires == null ? null : str(ask.expires ?? ""), request: ask.request } }
+    return { kind: "map", map: { state: jsonvalue.text("needs_you"), since: jsonvalue.text(ask.since), waiting: waitingOf(ask), ask: jsonvalue.text(ask.id), expires: ask.expires == null ? null : jsonvalue.text(ask.expires ?? ""), request: ask.request } }
   }
   if (facts != null && facts.busy && rec.parkedAt == null && rec.stoppedAt == null) {
-    return { kind: "map", map: { state: str("working"), since: str(dates.iso(facts.turnStartedAt ?? facts.turnOpenedAt ?? facts.atMs)), doing: str(rec.activity?.description ?? "working") } }
+    return { kind: "map", map: { state: jsonvalue.text("working"), since: jsonvalue.text(dates.iso(facts.turnStartedAt ?? facts.turnOpenedAt ?? facts.atMs)), doing: jsonvalue.text(rec.activity?.description ?? "working") } }
   }
-  return { kind: "map", map: { state: str("idle"), since: str(dates.iso(rec.lastTurnSettledAt ?? rec.parkedAt ?? rec.stoppedAt ?? rec.lastLiveAt)), turn: null } }
+  return { kind: "map", map: { state: jsonvalue.text("idle"), since: jsonvalue.text(dates.iso(rec.lastTurnSettledAt ?? rec.parkedAt ?? rec.stoppedAt ?? rec.lastLiveAt)), turn: null } }
 }
 
 function chatTitleOf(rec: concourseRecord.ConcourseWorkerRecordV1): string uses files, shell {
@@ -323,21 +315,21 @@ function crewOf(facts: seatProjections.SessionFactsV1 | null, offered: logins.Of
     const served = account == null ? null : offered.logins.find(each => wirecore.text(each, "id") == family && wirecore.text(each, "account_id") == account)
     const binding = served == null || model == null ? null : phoneUsage.bindingOf(served, model)
     let m: Map<string, json.Value> = new Map()
-    m.set("id", str(row.id))
-    m.set("name", str(row.name))
-    m.set("model", str(model ?? ""))
-    if (family != null) m.set("login", str(family))
-    if (account != null) m.set("account_id", str(account))
-    if (binding != null) m.set("binding", str(binding))
+    m.set("id", jsonvalue.text(row.id))
+    m.set("name", jsonvalue.text(row.name))
+    m.set("model", jsonvalue.text(model ?? ""))
+    if (family != null) m.set("login", jsonvalue.text(family))
+    if (account != null) m.set("account_id", jsonvalue.text(account))
+    if (binding != null) m.set("binding", jsonvalue.text(binding))
     const contextTokens = row.contextTokens ?? -1
     const contextWindow = row.contextWindow ?? -1
-    if (contextTokens >= 0 && contextWindow > 0) m.set("context", { kind: "map", map: { used: num(contextTokens), window: num(contextWindow) } })
+    if (contextTokens >= 0 && contextWindow > 0) m.set("context", { kind: "map", map: { used: jsonvalue.number(contextTokens), window: jsonvalue.number(contextWindow) } })
     const cost = row.costUSD ?? -1.0
     if (served != null && wirecore.text(served, "billing") == "metered" && cost >= 0.0 && (row.unpricedTurns ?? 0) == 0) m.set("spent_usd", sessionCost.amount(cost))
     const tokens = row.totalTokens ?? -1
-    if (tokens >= 0) m.set("tokens", num(tokens))
-    m.set("status", str(status))
-    m.set("doing", str(row.activity ?? row.description ?? ""))
+    if (tokens >= 0) m.set("tokens", jsonvalue.number(tokens))
+    m.set("status", jsonvalue.text(status))
+    m.set("doing", jsonvalue.text(row.activity ?? row.description ?? ""))
     crew.push({ kind: "map", map: m })
   }
   return crew
@@ -346,7 +338,7 @@ function crewOf(facts: seatProjections.SessionFactsV1 | null, offered: logins.Of
 function runsOf(chat: Listed): { model: string, login: string, next: json.Value } {
   const model = chat.facts?.model.effective ?? chat.record.modelKey
   const pending = chat.facts?.pendingModel ?? chat.record.pendingModelKey ?? null
-  const next: json.Value = pending == null || pending == model ? null : { kind: "map", map: { model: str(pending), login: str(modelTransition.providerFamilyOfSetting(pending)) } }
+  const next: json.Value = pending == null || pending == model ? null : { kind: "map", map: { model: jsonvalue.text(pending), login: jsonvalue.text(modelTransition.providerFamilyOfSetting(pending)) } }
   return { model, login: modelTransition.providerFamilyOfSetting(model), next }
 }
 
@@ -360,26 +352,26 @@ function chatOf(chat: Listed, offered: logins.Offered): json.Value uses files, s
   const used = context?.usedTokens ?? null
   const log = chatWatch.facts(chat.chat)
   let m: Map<string, json.Value> = new Map()
-  m.set("id", str(chat.chat))
-  m.set("title", str(chatTitleOf(chat.record)))
-  m.set("face", str(chat.face))
+  m.set("id", jsonvalue.text(chat.chat))
+  m.set("title", jsonvalue.text(chatTitleOf(chat.record)))
+  m.set("face", jsonvalue.text(chat.face))
   const recorded = chat.record.permissionMode
   const stated = facts?.permissionMode ?? null
   const mode: string = stated != null ? stated : recorded != null ? recorded : "default"
-  m.set("mode", str(mode))
-  m.set("model", str(runs.model))
-  m.set("login", str(runs.login))
-  if (account != null) m.set("account_id", str(account))
-  if (binding != null) m.set("binding", str(binding))
+  m.set("mode", jsonvalue.text(mode))
+  m.set("model", jsonvalue.text(runs.model))
+  m.set("login", jsonvalue.text(runs.login))
+  if (account != null) m.set("account_id", jsonvalue.text(account))
+  if (binding != null) m.set("binding", jsonvalue.text(binding))
   m.set("next", runs.next)
-  m.set("context", context == null || used == null ? null : { kind: "map", map: { used: num(max(0, used)), window: num(max(0, context?.window ?? 0)) } })
+  m.set("context", context == null || used == null ? null : { kind: "map", map: { used: jsonvalue.number(max(0, used)), window: jsonvalue.number(max(0, context?.window ?? 0)) } })
   const metered = served != null && wirecore.text(served, "billing") == "metered"
   const unknownFree = facts != null && facts.usage.hasUnknownModelCost && facts.usage.totalCostUSD == 0.0
   m.set("spent_usd", !metered || facts == null || unknownFree ? null : sessionCost.amount(Math.max(0.0, facts.usage.totalCostUSD)))
   m.set("activity", activityOf(chat))
   m.set("last", log?.last ?? null)
-  m.set("head", num(log?.head ?? 0))
-  m.set("unread", num(log?.unread ?? 0))
+  m.set("head", jsonvalue.number(log?.head ?? 0))
+  m.set("unread", jsonvalue.number(log?.unread ?? 0))
   m.set("crew", { kind: "list", list: crewOf(facts, offered) })
   return { kind: "map", map: m }
 }
@@ -397,11 +389,11 @@ function directoryOf(profile: Profile, chats: Listed[], now: int): json.Value us
   }
   let folderRows: json.Value[] = []
   for (const [workspace, held] of folders) {
-    folderRows.push({ kind: "map", map: { id: str(folderIdOf(profile.id, workspace)), name: str(folderNameOf(workspace)), chats: { kind: "list", list: held } } })
+    folderRows.push({ kind: "map", map: { id: jsonvalue.text(folderIdOf(profile.id, workspace)), name: jsonvalue.text(folderNameOf(workspace)), chats: { kind: "list", list: held } } })
   }
   let p: Map<string, json.Value> = new Map()
-  p.set("id", str(String(profile.id)))
-  p.set("name", str(profile.name))
+  p.set("id", jsonvalue.text(String(profile.id)))
+  p.set("name", jsonvalue.text(profile.name))
   p.set("logins", { kind: "list", list: offered.logins })
   p.set("folders", { kind: "list", list: folderRows })
   return { kind: "map", map: { profiles: { kind: "list", list: [{ kind: "map", map: p }] } } }

@@ -25,10 +25,6 @@ type Proposal = { content: string, refused: string }
 
 type Subject = { subject: string, refused: string }
 
-function style(): paths.Style uses files {
-  return filesPath.style()
-}
-
 function words(name: string): string[] {
   return regex.all(WORD, name).map(m => name.slice(m.start, m.end))
 }
@@ -50,7 +46,7 @@ function nativeReproducerFile(runner: NativeRunner, name: string, module: string
   if (stem == "") {
     return null
   }
-  return runner == "go" ? paths.join(style(), paths.dirname(style(), module), stem + "_test.go") : paths.join(style(), root, `tests/${stem}.rs`)
+  return runner == "go" ? paths.join(filesPath.style(), paths.dirname(filesPath.style(), module), stem + "_test.go") : paths.join(filesPath.style(), root, `tests/${stem}.rs`)
 }
 
 function goString(text: string): string {
@@ -64,7 +60,7 @@ function goMatch(behaviour: reproducers.Behaviour): string {
 
 function goTest(input: NativeReproducerInput, test: string): Proposal uses files {
   const example = input.example
-  if (paths.dirname(style(), input.file) != paths.dirname(style(), input.module) || !regex.test(GO_TEST_FILE, paths.basename(style(), input.file))) {
+  if (paths.dirname(filesPath.style(), input.file) != paths.dirname(filesPath.style(), input.module) || !regex.test(GO_TEST_FILE, paths.basename(filesPath.style(), input.file))) {
     return { content: "", refused: "go test needs a *_test.go file beside the source file" }
   }
   const header = regex.replace(GO_COMMENTS, input.source, " ").trimStart()
@@ -269,10 +265,10 @@ function cargoLibrary(input: NativeReproducerInput): Subject uses files {
   if (name == null || name == "" || !regex.test(IDENTIFIER, name)) {
     return { subject: "", refused: "cannot determine the Rust library name from Cargo.toml" }
   }
-  const lib = paths.join(style(), input.root, fields.get("lib.path") ?? "src/lib.rs")
+  const lib = paths.join(filesPath.style(), input.root, fields.get("lib.path") ?? "src/lib.rs")
   let nested: string[] = []
   if (input.module != lib) {
-    nested = (paths.relative(style(), paths.dirname(style(), lib), input.module) ?? input.module).split("/")
+    nested = (paths.relative(filesPath.style(), paths.dirname(filesPath.style(), lib), input.module) ?? input.module).split("/")
     const last = nested.pop() ?? ""
     if (last != "mod.rs") {
       nested.push(last.endsWith(".rs") ? last.slice(0, last.length - 3) : last)
@@ -290,7 +286,7 @@ function rustMatch(behaviour: reproducers.Behaviour, type: string): string | nul
 }
 
 function cargoTest(input: NativeReproducerInput, test: string): Proposal uses files {
-  if (paths.dirname(style(), input.file) != paths.join(style(), input.root, "tests") || !regex.test(RUST_TEST_FILE, paths.basename(style(), input.file))) {
+  if (paths.dirname(filesPath.style(), input.file) != paths.join(filesPath.style(), input.root, "tests") || !regex.test(RUST_TEST_FILE, paths.basename(filesPath.style(), input.file))) {
     return { content: "", refused: "cargo test needs a .rs file directly under the package\u{2019}s tests folder" }
   }
   const library = cargoLibrary(input)

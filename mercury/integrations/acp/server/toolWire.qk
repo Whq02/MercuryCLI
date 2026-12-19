@@ -33,10 +33,6 @@ const TOOL_KINDS: Map<string, string> = {
 
 type StopVerdict = { stopReason: string, error: string }
 
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function toolKindOf(name: string): string {
   return TOOL_KINDS.get(name) ?? "other"
 }
@@ -71,7 +67,7 @@ function toolLocationsOf(name: string, input: json.Value): json.Value {
 
 function diff(path: json.Value, oldText: json.Value, newText: json.Value): json.Value {
   let row: Map<string, json.Value> = new Map()
-  row.set("type", str("diff"))
+  row.set("type", jsonvalue.text("diff"))
   row.set("path", path)
   row.set("oldText", oldText)
   row.set("newText", newText)
@@ -98,7 +94,7 @@ function toolDiffsOf(name: string, input: json.Value): json.Value[] uses files {
     }
     let before: json.Value = null
     try {
-      before = str(files.read(path.string))
+      before = jsonvalue.text(files.read(path.string))
     } catch {
       before = null
     }
@@ -122,10 +118,10 @@ function toolOutputContentOf(output: string): json.Value {
     return null
   }
   let inner: Map<string, json.Value> = new Map()
-  inner.set("type", str("text"))
-  inner.set("text", str(boundedToolText(output)))
+  inner.set("type", jsonvalue.text("text"))
+  inner.set("text", jsonvalue.text(boundedToolText(output)))
   let row: Map<string, json.Value> = new Map()
-  row.set("type", str("content"))
+  row.set("type", jsonvalue.text("content"))
   row.set("content", { kind: "map", map: inner })
   return { kind: "list", list: [{ kind: "map", map: row }] }
 }
@@ -196,7 +192,7 @@ function acpMcpServersToConfig(servers: json.Value): McpCarry | null {
     const command = wirecore.at(raw, "command")
     if ((transport == "http" || transport == "sse") && url != null && url.kind == "string") {
       let entry: Map<string, json.Value> = new Map()
-      entry.set("type", str(transport))
+      entry.set("type", jsonvalue.text(transport))
       entry.set("url", url)
       entry.set("headers", { kind: "map", map: pairs(wirecore.at(raw, "headers")) })
       if (!names.includes(name)) {

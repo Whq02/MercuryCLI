@@ -6,18 +6,8 @@ type BuiltFile = { path: string, bytes: string, size: int, tag: string }
 let opened: Map<string, BuiltFile> = new Map()
 let parsed: json.Value = null
 
-function hex(bytes: int[]): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (const b of bytes) {
-    out += digits[b >> 4]
-    out += digits[b & 15]
-  }
-  return out
-}
-
 function built(path: string, bytes: string): BuiltFile {
-  return { path, bytes, size: bytes.length, tag: `"${hex(shash256.digest(bytes.bytes()))}"` }
+  return { path, bytes, size: bytes.length, tag: `"${numerals.hex(shash256.digest(bytes.bytes()))}"` }
 }
 
 door function bundledPhoneFile(path: string): BuiltFile | null {

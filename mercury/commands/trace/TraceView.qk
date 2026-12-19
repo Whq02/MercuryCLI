@@ -49,18 +49,6 @@ function fmtIdle(sec: int): string {
   return m > 0 ? `${h}h${m}m` : `${h}h`
 }
 
-function thousands(n: int): string {
-  const digits = `${n}`
-  let out = ""
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      out += ","
-    }
-    out += digits[i]
-  }
-  return out
-}
-
 function pad(text: string, width: int): string {
   return text.length >= width ? text : text + repeat(" ", width - text.length).join("")
 }
@@ -198,9 +186,9 @@ function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPop
   }
   const compaction = data.compaction
   if (compaction.total > 0) {
-    rows = [...rows, ...header(`Compaction (${compaction.total} event${compaction.total == 1 ? "" : "s"}${compaction.totalTokensFreed > 0 ? ` \u{b7} ~${thousands(compaction.totalTokensFreed)} tok freed` : ""})`, width, t)]
+    rows = [...rows, ...header(`Compaction (${compaction.total} event${compaction.total == 1 ? "" : "s"}${compaction.totalTokensFreed > 0 ? ` \u{b7} ~${numerals.grouped(compaction.totalTokensFreed)} tok freed` : ""})`, width, t)]
     for (const e of compaction.byEvent) {
-      rows.push(color.paint(pad(e.event, 20), mercuryPalette.IVORY) + color.paint(`${padLeft(`${e.count}`, 4)}x`, mercuryPalette.TEAL) + color.paint(e.tokensFreed > 0 ? `   ~${thousands(e.tokensFreed)} tok` : "", mercuryPalette.FAINT))
+      rows.push(color.paint(pad(e.event, 20), mercuryPalette.IVORY) + color.paint(`${padLeft(`${e.count}`, 4)}x`, mercuryPalette.TEAL) + color.paint(e.tokensFreed > 0 ? `   ~${numerals.grouped(e.tokensFreed)} tok` : "", mercuryPalette.FAINT))
     }
   }
   rows = [...rows, ...header(`Recent (last ${Math.min(total, MAX_ROWS)})`, width, t)]

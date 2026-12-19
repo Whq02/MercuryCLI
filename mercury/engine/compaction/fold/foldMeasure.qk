@@ -55,7 +55,7 @@ function withoutSkillsList(rows: dialog.Turn[]): dialog.Turn[] {
       const sections = fields == null ? null : fields.get("sections")
       if (part.kind == "text" && fields != null && sections != null && sections.kind == "list") {
         let next: Map<string, json.Value> = fields
-        next.set("sections", { kind: "list", list: sections.list.filter(section => !attachmentText.strings(wirecore.at(section, "kinds")).includes("skill_listing")) })
+        next.set("sections", { kind: "list", list: sections.list.filter(section => !jsonvalue.strings(wirecore.at(section, "kinds")).includes("skill_listing")) })
         const without = entryCodec.value(next)
         parts.push({ ...part, text: attachmentText.attachmentPart("context_capsule", without) ?? "", fields: without })
         continue

@@ -275,16 +275,6 @@ function label(target: route.Target): string {
   return server == null ? "Local models" : localCatalogue.serverName(server) ?? server
 }
 
-function hex(bytes: int[]): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (const b of bytes) {
-    out += digits[(b >> 4) & 15]
-    out += digits[b & 15]
-  }
-  return out
-}
-
 function observed(target: route.Target, reply: dialog.Reply, tools: dialog.Tool[], now: int): dialog.Reply uses network, random {
   const record = recordOf(target)
   if (record != null && confirmed(`${record.server}@${record.baseUrl}/${record.id}`)) {
@@ -316,7 +306,7 @@ function markedCalls(reply: dialog.Reply, tools: dialog.Tool[]): dialog.Reply us
       parts.push({ ...last, text: extracted.text })
     }
   }
-  const stem = hex(random.bytes(4))
+  const stem = numerals.hex(random.bytes(4))
   for (let i = 0; i < extracted.calls.length; i += 1) {
     parts.push({ kind: "call", id: `markup_${stem}_${i}`, name: extracted.calls[i].name, text: extracted.calls[i].argumentsRaw })
   }

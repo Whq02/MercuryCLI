@@ -1,7 +1,3 @@
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function flag(on: bool): json.Value {
   return { kind: "bool", bool: on }
 }
@@ -30,7 +26,7 @@ function initialize(params: json.Value): json.Value uses files, shell, screen, n
     return answer
   }
   let fields: Map<string, json.Value> = answer.map
-  fields.set("model", str(live.selector != "" ? live.selector : engineModel.getEngineModel()))
+  fields.set("model", jsonvalue.text(live.selector != "" ? live.selector : engineModel.getEngineModel()))
   fields.set("models", catalogueModels.runnableModels(catalogueModels.buildModelCatalogue()))
   return { kind: "map", map: fields }
 }
@@ -52,11 +48,11 @@ function queueWithdraw(params: json.Value): json.Value uses files, shell, screen
   if (popped == null) {
     const riding = commandQueue.popById(wirecore.text(params, "id"), clock.now())
     if (riding.popped) {
-      return { kind: "map", map: { withdrawn: flag(true), text: str(riding.text) } }
+      return { kind: "map", map: { withdrawn: flag(true), text: jsonvalue.text(riding.text) } }
     }
-    return { kind: "map", map: { withdrawn: flag(false), reason: str(riding.reason == "taken" ? "taken" : "unknown") } }
+    return { kind: "map", map: { withdrawn: flag(false), reason: jsonvalue.text(riding.reason == "taken" ? "taken" : "unknown") } }
   }
-  return { kind: "map", map: { withdrawn: flag(true), text: str(popped.text) } }
+  return { kind: "map", map: { withdrawn: flag(true), text: jsonvalue.text(popped.text) } }
 }
 
 function interrupt(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
@@ -102,10 +98,10 @@ function setModel(params: json.Value): json.Value uses files, shell, screen, net
   if (runnerPorts.state().inFlight) {
     runnerPorts.holdModel(opened.selector)
     commandQueue.holdQueuedWordsForTurnEnd(true)
-    return { kind: "map", map: { model: str(opened.selector), at: str(seatVerbAt(true)) } }
+    return { kind: "map", map: { model: jsonvalue.text(opened.selector), at: jsonvalue.text(seatVerbAt(true)) } }
   }
   runnerModel.applySeatModel(opened.selector)
-  return { kind: "map", map: { model: str(opened.selector), at: str(seatVerbAt(false)) } }
+  return { kind: "map", map: { model: jsonvalue.text(opened.selector), at: jsonvalue.text(seatVerbAt(false)) } }
 }
 
 function setEffort(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
@@ -117,10 +113,10 @@ function setEffort(params: json.Value): json.Value uses files, shell, screen, ne
   if (runnerPorts.state().inFlight) {
     runnerPorts.holdEffort(requested)
     commandQueue.holdQueuedWordsForTurnEnd(true)
-    return { kind: "map", map: { effort: str(requested), at: str(seatVerbAt(true)) } }
+    return { kind: "map", map: { effort: jsonvalue.text(requested), at: jsonvalue.text(seatVerbAt(true)) } }
   }
   runnerModel.applySeatEffort(requested)
-  return { kind: "map", map: { effort: str(requested), at: str(seatVerbAt(false)) } }
+  return { kind: "map", map: { effort: jsonvalue.text(requested), at: jsonvalue.text(seatVerbAt(false)) } }
 }
 
 function setMode(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
@@ -135,17 +131,13 @@ function setMode(params: json.Value): json.Value uses files, shell, screen, netw
   runtimePosture.noteOperatorMode(mode)
   runnerRows.moded(mode, clock.now())
   runnerPorts.chose(live.target, live.selector, live.effort, mode, mode == "sovereign" || mode == "dontAsk")
-  return { kind: "map", map: { mode: str(mode) } }
-}
-
-function count(n: int): json.Value {
-  return { kind: "int", int: n }
+  return { kind: "map", map: { mode: jsonvalue.text(mode) } }
 }
 
 function backgroundShell(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const taken = backgroundRequest.requestShellBackground()
   if (taken > 0) {
-    return { kind: "map", map: { taken: count(taken) } }
+    return { kind: "map", map: { taken: jsonvalue.number(taken) } }
   }
   const refusal = wireErrors.refused("no shell command is running in the main conversation", "no-shell", new Map())
   fail refusal
@@ -153,16 +145,16 @@ function backgroundShell(): json.Value uses files, shell, screen, network, clock
 
 function sendNowArm(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const receipt = runnerPorts.state().inFlight ? sendNow.sendQueuedWordsNow() : sendNow.SEND_NOW_NOTHING_QUEUED
-  return { kind: "map", map: { queued: count(receipt.queued), released: count(receipt.released), crewmates: count(receipt.crewmates), shells: count(receipt.shells) } }
+  return { kind: "map", map: { queued: jsonvalue.number(receipt.queued), released: jsonvalue.number(receipt.released), crewmates: jsonvalue.number(receipt.crewmates), shells: jsonvalue.number(receipt.shells) } }
 }
 
 function leave(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const live = runnerPorts.state()
   if (live.inFlight || live.record == "") {
-    return { kind: "map", map: { ledger: str("absent"), note: str("none") } }
+    return { kind: "map", map: { ledger: jsonvalue.text("absent"), note: jsonvalue.text("none") } }
   }
   lineage.close(0, transcriptReader.past(live.record).title, clock.now())
-  return { kind: "map", map: { ledger: str("closed"), note: str("none") } }
+  return { kind: "map", map: { ledger: jsonvalue.text("closed"), note: jsonvalue.text("none") } }
 }
 
 function quiesce(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
@@ -174,7 +166,7 @@ function quiesce(params: json.Value): json.Value uses files, shell, screen, netw
   if (answer.phase == "committed") {
     runnerPorts.endWith(0)
   }
-  return { kind: "map", map: { token: str(answer.token), phase: str(answer.phase) } }
+  return { kind: "map", map: { token: jsonvalue.text(answer.token), phase: jsonvalue.text(answer.phase) } }
 }
 
 function arm(method: string, asked: peer.Asked): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {

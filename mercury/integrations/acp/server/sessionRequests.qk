@@ -1,9 +1,5 @@
 const PROTOCOL_VERSION = 1
 
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function bool(value: bool): json.Value {
   return { kind: "bool", bool: value }
 }
@@ -14,7 +10,7 @@ function map(entries: Map<string, json.Value>): json.Value {
 
 function methodData(method: string): Map<string, json.Value> {
   let data: Map<string, json.Value> = new Map()
-  data.set("method", str(method))
+  data.set("method", jsonvalue.text(method))
   return data
 }
 
@@ -88,9 +84,9 @@ function initialize(params: json.Value): json.Value {
   agentCaps.set("mcpCapabilities", map(mcp))
   agentCaps.set("sessionCapabilities", map(sessionCaps))
   let info: Map<string, json.Value> = new Map()
-  info.set("name", str("mercury"))
-  info.set("title", str("Mercury"))
-  info.set("version", str(product.MERCURY_VERSION))
+  info.set("name", jsonvalue.text("mercury"))
+  info.set("title", jsonvalue.text("Mercury"))
+  info.set("version", jsonvalue.text(product.MERCURY_VERSION))
   let out: Map<string, json.Value> = new Map()
   out.set("protocolVersion", { kind: "int", int: PROTOCOL_VERSION })
   out.set("agentCapabilities", map(agentCaps))
@@ -140,7 +136,7 @@ function sessionNew(params: json.Value): json.Value uses files, shell, screen, n
   settleModelOffer(sessionId, true)
   const s = state.sessionOf(sessionId)
   let out: Map<string, json.Value> = new Map()
-  out.set("sessionId", str(sessionId))
+  out.set("sessionId", jsonvalue.text(sessionId))
   out.set("modes", modes.modesFor("default"))
   out.set("configOptions", modes.configOptionsFor("default", s == null ? null : s.offer))
   return map(out)
@@ -246,7 +242,7 @@ function sessionPrompt(params: json.Value): json.Value uses files, shell, screen
         fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details(verdict.error) }
       }
       let out: Map<string, json.Value> = new Map()
-      out.set("stopReason", str(verdict.stopReason))
+      out.set("stopReason", jsonvalue.text(verdict.stopReason))
       return map(out)
     }
     if (state.closedTransport()) {
@@ -332,18 +328,18 @@ function sessionList(params: json.Value): json.Value uses files, shell, clock fa
       continue
     }
     let row: Map<string, json.Value> = new Map()
-    row.set("sessionId", str(sessionId))
-    row.set("cwd", str(log.projectPath ?? ""))
+    row.set("sessionId", jsonvalue.text(sessionId))
+    row.set("cwd", jsonvalue.text(log.projectPath ?? ""))
     const title = listedSessions.listedSessionName(log, "")
     if (title != null) {
-      row.set("title", str(title))
+      row.set("title", jsonvalue.text(title))
     }
     sessions.push(map(row))
   }
   let result: Map<string, json.Value> = new Map()
   result.set("sessions", sessions)
   if (all.length > cursor + limit) {
-    result.set("nextCursor", str(`${cursor + limit}`))
+    result.set("nextCursor", jsonvalue.text(`${cursor + limit}`))
   }
   return map(result)
 }

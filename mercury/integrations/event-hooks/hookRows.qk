@@ -1,18 +1,18 @@
 function hookTaskRow(scope: project.RowScope, event: hookEvents.HookExecutionEvent): json.Value {
   let fields: Map<string, json.Value> = new Map()
-  fields.set("type", project.str("task"))
-  fields.set("state", project.str(event.type == "started" ? "started" : event.type == "progress" ? "progress" : "ended"))
-  fields.set("task_id", project.str(event.hookId))
+  fields.set("type", jsonvalue.text("task"))
+  fields.set("state", jsonvalue.text(event.type == "started" ? "started" : event.type == "progress" ? "progress" : "ended"))
+  fields.set("task_id", jsonvalue.text(event.hookId))
   if (scope.parent_call_id != "") {
-    fields.set("call_id", project.str(scope.parent_call_id))
+    fields.set("call_id", jsonvalue.text(scope.parent_call_id))
   }
-  fields.set("task_type", project.str("hook"))
-  fields.set("description", project.str(event.hookName))
+  fields.set("task_type", jsonvalue.text("hook"))
+  fields.set("description", jsonvalue.text(event.hookName))
   if (event.type != "started") {
-    fields.set("summary", project.str(event.output))
+    fields.set("summary", jsonvalue.text(event.output))
   }
   if (event.type == "response") {
-    fields.set("status", project.str(event.outcome == "success" ? "completed" : event.outcome == "cancelled" ? "stopped" : "failed"))
+    fields.set("status", jsonvalue.text(event.outcome == "success" ? "completed" : event.outcome == "cancelled" ? "stopped" : "failed"))
   }
   return project.scoped(scope, fields)
 }

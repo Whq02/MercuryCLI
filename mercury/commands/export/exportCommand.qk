@@ -214,13 +214,9 @@ function sanitizeFilename(text: string): string {
   return name
 }
 
-function two(n: int): string {
-  return n < 10 ? `0${n}` : `${n}`
-}
-
 function defaultFilename(history: dialog.Turn[], local: int): string fails regexparse.BadPattern | regexprog.TooBig {
   const c = dates.civil(local)
-  const timestamp = c == null ? "" : `${c.year}-${two(c.month)}-${two(c.day)}-${two(c.hour)}${two(c.minute)}${two(c.second)}`
+  const timestamp = c == null ? "" : `${c.year}-${numerals.two(c.month)}-${numerals.two(c.day)}-${numerals.two(c.hour)}${numerals.two(c.minute)}${numerals.two(c.second)}`
   const slug = sanitizeFilename(extractFirstPrompt(history))
   return slug != "" ? `${timestamp}-${slug}.txt` : `conversation-${timestamp}.txt`
 }

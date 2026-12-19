@@ -40,19 +40,15 @@ door function keepProfile(key: string, now: int, profile: CppProjectProfile) {
   profileCache = { at: now, key, profile }
 }
 
-function style(): paths.Style uses files {
-  return filesPath.style()
-}
-
 function findCppProjectRoot(from: string): CppRoot uses files, shell {
   const start = filesPath.expandPath(from, filesCwd.getCwd(""))
   let dir = start
   for (let depth = 0; depth < ROOT_WALK_LIMIT; depth += 1) {
-    const markers = CPP_PROJECT_MARKERS.filter(m => folders.exists(paths.join(style(), dir, m)))
+    const markers = CPP_PROJECT_MARKERS.filter(m => folders.exists(paths.join(filesPath.style(), dir, m)))
     if (markers.length > 0) {
       return { root: dir, markers }
     }
-    const parent = paths.dirname(style(), dir)
+    const parent = paths.dirname(filesPath.style(), dir)
     if (parent == dir) {
       break
     }
@@ -62,14 +58,14 @@ function findCppProjectRoot(from: string): CppRoot uses files, shell {
 }
 
 function classifyCompileDb(dbPath: string): CompileDbSource uses files {
-  const base = paths.basename(style(), dbPath)
+  const base = paths.basename(filesPath.style(), dbPath)
   if (base == "compile_flags.txt") {
     return "compile-flags"
   }
   if (base == ".clangd") {
     return "clangd-config"
   }
-  return paths.basename(style(), paths.dirname(style(), dbPath)) == "build" ? "build-dir" : "root"
+  return paths.basename(filesPath.style(), paths.dirname(filesPath.style(), dbPath)) == "build" ? "build-dir" : "root"
 }
 
 function cppCompileDbVerdict(from: string): CppCompileDb uses files, shell {
@@ -86,7 +82,7 @@ function expandPresetMacros(value: string, root: string, presetName: string): st
 }
 
 function readPresetFile(file: string, root: string): PresetFileRead uses files {
-  const base = paths.basename(style(), file)
+  const base = paths.basename(filesPath.style(), file)
   const seen = files.stat(file) catch {
     return { configure: [], build: [], error: `${base}: ENOENT: no such file or directory, stat '${file}'` }
   }
@@ -133,7 +129,7 @@ function parseCMakePresets(root: string): Presets uses files {
   let presetsFile: string | null = null
   let presetsError: string | null = null
   for (const name of ["CMakePresets.json", "CMakeUserPresets.json"]) {
-    const file = paths.join(style(), root, name)
+    const file = paths.join(filesPath.style(), root, name)
     if (!folders.exists(file)) {
       continue
     }
@@ -158,9 +154,9 @@ function parseCMakePresets(root: string): Presets uses files {
 }
 
 function buildDirInfo(dir: string): CppBuildDirInfo uses files {
-  const ninja = folders.exists(paths.join(style(), dir, "build.ninja"))
-  const make = folders.exists(paths.join(style(), dir, "Makefile"))
-  return { path: dir, configured: folders.exists(paths.join(style(), dir, "CMakeCache.txt")), compileDb: folders.exists(paths.join(style(), dir, "compile_commands.json")), generator: ninja ? "ninja" : make ? "make" : null }
+  const ninja = folders.exists(paths.join(filesPath.style(), dir, "build.ninja"))
+  const make = folders.exists(paths.join(filesPath.style(), dir, "Makefile"))
+  return { path: dir, configured: folders.exists(paths.join(filesPath.style(), dir, "CMakeCache.txt")), compileDb: folders.exists(paths.join(filesPath.style(), dir, "compile_commands.json")), generator: ninja ? "ninja" : make ? "make" : null }
 }
 
 function findCppBuildDirs(root: string, presets: CppCmakePreset[]): CppBuildDirInfo[] uses files, shell {
@@ -182,7 +178,7 @@ function findCppBuildDirs(root: string, presets: CppCmakePreset[]): CppBuildDirI
   }
   for (const entry of entries) {
     if (entry.kind == "folder" && regex.test(BUILD_DIR_NAME, entry.name)) {
-      push(paths.join(style(), root, entry.name))
+      push(paths.join(filesPath.style(), root, entry.name))
     }
   }
   for (const p of presets) {
@@ -212,7 +208,7 @@ function buildCppProjectProfile(from: string): CppProjectProfile uses files, she
   }
   const compileDb = cppCompileDbVerdict(from)
   const walk = clangdLane.probeCompileDb(from)
-  const listsHere = paths.join(style(), root, "CMakeLists.txt")
+  const listsHere = paths.join(filesPath.style(), root, "CMakeLists.txt")
   const lists = folders.exists(listsHere) ? listsHere : walk.cmakeLists
   const presetInfo = parseCMakePresets(root)
   const buildDirs = findCppBuildDirs(root, presetInfo.presets)
@@ -220,12 +216,12 @@ function buildCppProjectProfile(from: string): CppProjectProfile uses files, she
     projectRoot: root,
     markers: found.markers,
     compileDb,
-    clangd: evidenceOf(paths.join(style(), root, ".clangd"), ".clangd"),
-    clangTidy: evidenceOf(paths.join(style(), root, ".clang-tidy"), ".clang-tidy"),
-    clangFormat: evidenceOf(paths.join(style(), root, ".clang-format"), ".clang-format"),
+    clangd: evidenceOf(paths.join(filesPath.style(), root, ".clangd"), ".clangd"),
+    clangTidy: evidenceOf(paths.join(filesPath.style(), root, ".clang-tidy"), ".clang-tidy"),
+    clangFormat: evidenceOf(paths.join(filesPath.style(), root, ".clang-format"), ".clang-format"),
     cmake: { lists, presetsFile: presetInfo.presetsFile, presets: presetInfo.presets, buildPresets: presetInfo.buildPresets, presetsError: presetInfo.presetsError },
     buildDirs,
-    buildSystem: { ninja: buildDirs.some(d => d.generator == "ninja"), make: buildDirs.some(d => d.generator == "make") || folders.exists(paths.join(style(), root, "Makefile")) },
+    buildSystem: { ninja: buildDirs.some(d => d.generator == "ninja"), make: buildDirs.some(d => d.generator == "make") || folders.exists(paths.join(filesPath.style(), root, "Makefile")) },
     collectedAt: clock.now()
   }
   keepProfile(key, clock.now(), profile)

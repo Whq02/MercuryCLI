@@ -2,16 +2,12 @@ const DAEMON_REFUSALS = ["EREFUSED", "EOPERATOR"]
 const DAEMON_REFUSED_THE_SIZE = "ETOOLARGE"
 const SEND_DEADLINE_MS = 15000
 
-function str(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function badParameter(message: string, at: string[]): wireErrors.RpcError {
   let issues: json.Value[] = []
   for (const path of at) {
     let issue: Map<string, json.Value> = new Map()
-    issue.set("path", str(path))
-    issue.set("message", str(message))
+    issue.set("path", jsonvalue.text(path))
+    issue.set("message", jsonvalue.text(message))
     issues.push({ kind: "map", map: issue })
   }
   return wireErrors.invalidParams("project/query", { kind: "list", list: issues })
@@ -56,9 +52,9 @@ function sessions(cwd: string): json.Value uses files, shell {
   for (const listing of listings) {
     const id = listing.sessionId ?? paths.basename(gitRoot.style(), listing.fullPath).replace(".jsonl", "")
     let row: Map<string, json.Value> = new Map()
-    row.set("session_id", str(id))
-    row.set("modified", str(dates.iso(listing.modified)))
-    row.set("title", str(listing.customTitle ?? listing.summary ?? listing.firstPrompt))
+    row.set("session_id", jsonvalue.text(id))
+    row.set("modified", jsonvalue.text(dates.iso(listing.modified)))
+    row.set("title", jsonvalue.text(listing.customTitle ?? listing.summary ?? listing.firstPrompt))
     let live = false
     let mode: string | null = null
     for (const worker of workers) {
@@ -71,7 +67,7 @@ function sessions(cwd: string): json.Value uses files, shell {
     }
     row.set("live", { kind: "bool", bool: live })
     if (mode != null) {
-      row.set("mode", str(mode))
+      row.set("mode", jsonvalue.text(mode))
     }
     out.push({ kind: "map", map: row })
   }
@@ -109,20 +105,20 @@ function sent(cwd: string, params: json.Value): json.Value uses files, shell, ne
     fail wireErrors.refused("The session belongs to another project", "project", new Map())
   }
   let origin: Map<string, json.Value> = new Map()
-  origin.set("kind", str("outside-report"))
-  origin.set("sender", str(sender))
-  origin.set("via", str("mcp-server"))
+  origin.set("kind", jsonvalue.text("outside-report"))
+  origin.set("sender", jsonvalue.text(sender))
+  origin.set("via", jsonvalue.text("mcp-server"))
   let asked: Map<string, json.Value> = new Map()
-  asked.set("op", str(sessionVerbs.daemonOp("sendWords")))
+  asked.set("op", jsonvalue.text(sessionVerbs.daemonOp("sendWords")))
   asked.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
   const given = wirecore.text(params, "message_id")
-  asked.set("clientMessageId", str(given != "" ? given : boardSeam.uuid()))
-  asked.set("targetSessionId", str(id))
-  asked.set("workspaceDir", str(cwd))
-  asked.set("prompt", str(message))
+  asked.set("clientMessageId", jsonvalue.text(given != "" ? given : boardSeam.uuid()))
+  asked.set("targetSessionId", jsonvalue.text(id))
+  asked.set("workspaceDir", jsonvalue.text(cwd))
+  asked.set("prompt", jsonvalue.text(message))
   asked.set("origin", { kind: "map", map: origin })
-  asked.set("by", str(`mcp:${sender}`))
-  asked.set("sentAt", str(dates.iso(clock.now())))
+  asked.set("by", jsonvalue.text(`mcp:${sender}`))
+  asked.set("sentAt", jsonvalue.text(dates.iso(clock.now())))
   const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: SEND_DEADLINE_MS })
   if (!reply.ok) {
     const words = reply.error != "" ? reply.error : "The session did not take the message"
@@ -160,10 +156,10 @@ function resources(): json.Value {
   let rows: json.Value[] = []
   for (const line of resourceRegistry.resourceAdapterKinds()) {
     let row: Map<string, json.Value> = new Map()
-    row.set("uri", str(`mercury://${line.kind}`))
-    row.set("name", str(line.kind))
-    row.set("description", str(line.describe))
-    row.set("mimeType", str("application/json"))
+    row.set("uri", jsonvalue.text(`mercury://${line.kind}`))
+    row.set("name", jsonvalue.text(line.kind))
+    row.set("description", jsonvalue.text(line.describe))
+    row.set("mimeType", jsonvalue.text("application/json"))
     rows.push({ kind: "map", map: row })
   }
   let out: Map<string, json.Value> = new Map()
@@ -185,7 +181,7 @@ function resource(cwd: string, params: json.Value, context: permissions.ToolPerm
   if (parsed.kind == "file" && parsed.id != "") {
     const target = paths.isAbsolute(gitRoot.style(), parsed.id) ? paths.normalize(gitRoot.style(), parsed.id) : paths.join(gitRoot.style(), cwd, parsed.id)
     let input: Map<string, json.Value> = new Map()
-    input.set("ref", str(raw))
+    input.set("ref", jsonvalue.text(raw))
     const decision = filesystem.checkReadPermissionForTool({ name: "Inspect", path: target }, { kind: "map", map: input }, context)
     if (decision.behavior != "allow") {
       fail wireErrors.refused(decision.message, "project", new Map())
@@ -202,12 +198,12 @@ function resource(cwd: string, params: json.Value, context: permissions.ToolPerm
   }
   const resolved = resourceRegistry.resolveResource(raw, { owner: resolveOwner.processMainOwner(), cwd, engineModel: null, seat: "" })
   let out: Map<string, json.Value> = new Map()
-  out.set("state", str(resolved.result.state))
+  out.set("state", jsonvalue.text(resolved.result.state))
   const found = resolved.result.resource
   if (found != null) {
     out.set("resource", wirecore.parse(json.stringify(found)))
   } else {
-    out.set("note", str(resolved.result.note))
+    out.set("note", jsonvalue.text(resolved.result.note))
   }
   if (resolved.parsed != null) {
     out.set("parsed", wirecore.parse(json.stringify(resolved.parsed)))

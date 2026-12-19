@@ -194,7 +194,7 @@ function ggufRoomWords(option: GgufFitOption): string {
 }
 
 function ggufOptionWords(option: GgufFitOption): string {
-  return `${imageResizer.grouped(option.window)} ${ggufOptionCacheWords(option)}`
+  return `${numerals.grouped(option.window)} ${ggufOptionCacheWords(option)}`
 }
 
 function ggufFitRowWords(fit: GgufFit): string {

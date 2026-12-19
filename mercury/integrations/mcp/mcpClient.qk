@@ -199,10 +199,6 @@ function letter(fields: Map<string, json.Value>): string {
   return json.stringify({ kind: "map", map: fields })
 }
 
-function text(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function awaited(serial: int, deadline: int, seat: string, watchKey: string): string | null uses clock {
   while (true) {
     const reply = rpcMail.collect(serial)
@@ -257,17 +253,17 @@ function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: s
   const deadline = clock.now() + limitMs
   if (mcpServerRecords.transportOf(conn.config) == "stdio") {
     let fields: Map<string, json.Value> = new Map()
-    fields.set("op", text("send"))
-    fields.set("server", text(conn.name))
-    fields.set("message", text(message))
-    fields.set("id", text(id))
+    fields.set("op", jsonvalue.text("send"))
+    fields.set("server", jsonvalue.text(conn.name))
+    fields.set("message", jsonvalue.text(message))
+    fields.set("id", jsonvalue.text(id))
     mcpActor.ensure()
     const answer = answerOf(awaited(rpcMail.post(mcpActor.ACTOR, conn.name, letter(fields)), deadline, seat, id == "" ? "" : `${conn.name}\t${id}`))
     if (answer.kind == "timeout" || answer.kind == "interrupted" || answer.kind == "idle") {
       let drop: Map<string, json.Value> = new Map()
-      drop.set("op", text("drop"))
-      drop.set("server", text(conn.name))
-      drop.set("id", text(id))
+      drop.set("op", jsonvalue.text("drop"))
+      drop.set("server", jsonvalue.text(conn.name))
+      drop.set("id", jsonvalue.text(id))
       actorCall(drop, conn.name, clock.now() + 1000, "")
     }
     return answer
@@ -352,9 +348,9 @@ function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadlin
     fail Failed { message: `spawn ${config.command} ${refused}` }
   }
   let fields: Map<string, json.Value> = new Map()
-  fields.set("op", text("start"))
-  fields.set("server", text(name))
-  fields.set("line", text(stdioLine(config)))
+  fields.set("op", jsonvalue.text("start"))
+  fields.set("server", jsonvalue.text(name))
+  fields.set("line", jsonvalue.text(stdioLine(config)))
   fields.set("max", { kind: "int", int: mcpLimits.mcpStdioMaxMessageBytes() })
   const reply = actorCall(fields, name, deadline, "")
   const error = wirecore.text(wirecore.parse(reply ?? "{}"), "error")
@@ -365,15 +361,15 @@ function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadlin
 
 function stopStdio(name: string): json.Value uses files, network, shell, clock, random, screen {
   let fields: Map<string, json.Value> = new Map()
-  fields.set("op", text("stop"))
-  fields.set("server", text(name))
+  fields.set("op", jsonvalue.text("stop"))
+  fields.set("server", jsonvalue.text(name))
   return wirecore.parse(actorCall(fields, name, clock.now() + 5000, "") ?? "{}")
 }
 
 function stderrOf(name: string): json.Value uses files, network, shell, clock, random, screen {
   let fields: Map<string, json.Value> = new Map()
-  fields.set("op", text("stderr"))
-  fields.set("server", text(name))
+  fields.set("op", jsonvalue.text("stderr"))
+  fields.set("server", jsonvalue.text(name))
   return wirecore.parse(actorCall(fields, name, clock.now() + 2000, "") ?? "{}")
 }
 
@@ -503,7 +499,7 @@ function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses 
     startStdio(name, config, deadline)
     if (!prior) {
       const probeLimit = math.max(1000, timeoutMs / 3)
-      const probe = exchange(conn, protocolClient.probeRequest(PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify(text(PROBE_ID)), math.min(probeLimit, math.max(1, deadline - clock.now())), "")
+      const probe = exchange(conn, protocolClient.probeRequest(PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify(jsonvalue.text(PROBE_ID)), math.min(probeLimit, math.max(1, deadline - clock.now())), "")
       if (probe.kind == "frame" && modernResult(wirecore.at(probe.frame, "result"))) {
         conn.era = "modern"
         conn.version = protocolClient.MODERN_PROTOCOL_VERSION
@@ -835,12 +831,12 @@ function configOf(name: string): mcpServerRecords.ServerConfig | null {
 function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed | McpSessionExpired | UrlElicitationRequired {
   const timeoutMs = mcpLimits.toolTimeoutMs()
   let params: Map<string, json.Value> = new Map()
-  params.set("name", text(tool))
+  params.set("name", jsonvalue.text(tool))
   params.set("arguments", nullOptionals.withoutNullOptionals(args, inputSchema))
   if (toolUseId != "") {
     let meta: Map<string, json.Value> = new Map()
-    meta.set(mcpLimits.MCP_TOOL_USE_ID_META_KEY, text(toolUseId))
-    meta.set("progressToken", text(toolUseId))
+    meta.set(mcpLimits.MCP_TOOL_USE_ID_META_KEY, jsonvalue.text(toolUseId))
+    meta.set("progressToken", jsonvalue.text(toolUseId))
     params.set("_meta", { kind: "map", map: meta })
   }
   const id = nextId(conn.name)

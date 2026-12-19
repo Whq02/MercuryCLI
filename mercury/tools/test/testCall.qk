@@ -11,13 +11,9 @@ type Input = { op: string, framework?: string, path?: string, node?: string, cha
 const PATH_SHAPED = regex.compile("\\A(?:[A-Za-z]:)?[\\\\/]|\\A\\.\\.?[\\\\/]|\\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|cs)\\z", "")
 const PYTHON_TEST_FILE = regex.compile("(\\A|/)(test_[^/]*|[^/]*_test)\\.py\\z", "")
 
-function style(): paths.Style uses files {
-  return filesPath.style()
-}
-
 function isUnder(target: string, root: string): bool uses files {
-  const rel = paths.relative(style(), paths.normalize(style(), root), paths.normalize(style(), target))
-  return rel != null && (rel == "" || (!rel.startsWith("..") && !paths.isAbsolute(style(), rel)))
+  const rel = paths.relative(filesPath.style(), paths.normalize(filesPath.style(), root), paths.normalize(filesPath.style(), target))
+  return rel != null && (rel == "" || (!rel.startsWith("..") && !paths.isAbsolute(filesPath.style(), rel)))
 }
 
 function projectRootOf(dir: string): string uses files, shell {
@@ -41,9 +37,9 @@ function anchorOf(path: string | null, here: string): Anchor uses files, shell {
   if (isUnder(target, here) || isUnder(target, sessionRoot)) {
     return { from: here, root: sessionRoot, selection: target, outside: false }
   }
-  const dir = folder(target) ? target : paths.dirname(style(), target)
+  const dir = folder(target) ? target : paths.dirname(filesPath.style(), target)
   const root = projectRootOf(dir)
-  return { from: dir, root, selection: paths.normalize(style(), target) == paths.normalize(style(), root) ? null : target, outside: true }
+  return { from: dir, root, selection: paths.normalize(filesPath.style(), target) == paths.normalize(filesPath.style(), root) ? null : target, outside: true }
 }
 
 function projectNoun(anchor: Anchor): string {
@@ -51,12 +47,12 @@ function projectNoun(anchor: Anchor): string {
 }
 
 function ranIn(record: pythonTests.TestRunRecord, here: string): string uses files {
-  const there = paths.normalize(style(), record.cwd)
-  if (there == paths.normalize(style(), here)) {
+  const there = paths.normalize(filesPath.style(), record.cwd)
+  if (there == paths.normalize(filesPath.style(), here)) {
     return ""
   }
-  const rel = paths.relative(style(), here, there)
-  return rel == null || rel.startsWith("..") || paths.isAbsolute(style(), rel) ? ` (in ${there})` : ` (in ${rel.split("\\").join("/")}/)`
+  const rel = paths.relative(filesPath.style(), here, there)
+  return rel == null || rel.startsWith("..") || paths.isAbsolute(filesPath.style(), rel) ? ` (in ${there})` : ` (in ${rel.split("\\").join("/")}/)`
 }
 
 function summarize(record: pythonTests.TestRunRecord, here: string): string uses files {
@@ -144,7 +140,7 @@ function latestRunHere(from: string): pythonTests.TestRunRecord | null uses file
   }
   let newest: pythonTests.TestRunRecord | null = null
   for (const sub of projectRunners.discoverSubPackages(from)) {
-    const record = pythonTests.latestRun(paths.join(style(), from, sub.dir))
+    const record = pythonTests.latestRun(paths.join(filesPath.style(), from, sub.dir))
     if (record != null && (newest == null || record.startedAt > newest.startedAt)) {
       newest = record
     }
@@ -158,7 +154,7 @@ function runHere(id: string, from: string): pythonTests.TestRunRecord | null use
     return own
   }
   for (const sub of projectRunners.discoverSubPackages(from)) {
-    const record = pythonTests.getRun(id, paths.join(style(), from, sub.dir))
+    const record = pythonTests.getRun(id, paths.join(filesPath.style(), from, sub.dir))
     if (record != null) {
       return record
     }
@@ -182,11 +178,11 @@ function pinned(input: Input, anchor: Anchor, root: string): Map<string, string>
     return out
   }
   try {
-    const file = paths.isAbsolute(style(), named) ? named : paths.join(style(), anchor.root, named)
+    const file = paths.isAbsolute(filesPath.style(), named) ? named : paths.join(filesPath.style(), anchor.root, named)
     if (files.stat(file).kind != "file") {
       return out
     }
-    const rel = paths.relative(style(), root, file) ?? file
+    const rel = paths.relative(filesPath.style(), root, file) ?? file
     out.set(rel.split("\\").join("/"), hash.sha256Hex(files.read(file)))
   } catch (e: files.NotFound | files.Denied) {
   }
@@ -239,9 +235,9 @@ function runnerOutcome(out: projectRunners.RunnerRunOutcome, here: string, label
 
 function runRunnerOp(input: Input, anchor: Anchor, profile: projectRunners.RunnerProfile, provenance: pythonTests.TestRunProvenance, here: string): Operation uses files, shell, clock, random, screen, network {
   if (input.op == "discover") {
-    const rel = paths.relative(style(), paths.normalize(style(), anchor.from), paths.normalize(style(), profile.root)) ?? ""
-    const below = rel != "" && rel != "." && !rel.startsWith("..") && !paths.isAbsolute(style(), rel) ? `${rel.split("\\").join("/")}/` : null
-    const where = anchor.outside ? paths.normalize(style(), profile.root) : below
+    const rel = paths.relative(filesPath.style(), paths.normalize(filesPath.style(), anchor.from), paths.normalize(filesPath.style(), profile.root)) ?? ""
+    const below = rel != "" && rel != "." && !rel.startsWith("..") && !paths.isAbsolute(filesPath.style(), rel) ? `${rel.split("\\").join("/")}/` : null
+    const where = anchor.outside ? paths.normalize(filesPath.style(), profile.root) : below
     const found = projectRunners.discoverRunnerProfiles(below == null ? anchor.from : profile.root)
     const lines = found.profiles.map(p => {
       const availability = p.availability
@@ -332,7 +328,7 @@ function runOp(input: Input, here: string, seat: string, cases: Cases): Operatio
   let pythonRecordBelow: string | null = null
   if (input.op == "rerunFailed") {
     const latest = latestRunHere(anchor.from)
-    if (latest != null && (latest.framework == "pytest" || latest.framework == "unittest") && paths.normalize(style(), latest.cwd) != paths.normalize(style(), anchor.from)) {
+    if (latest != null && (latest.framework == "pytest" || latest.framework == "unittest") && paths.normalize(filesPath.style(), latest.cwd) != paths.normalize(filesPath.style(), anchor.from)) {
       pythonRecordBelow = latest.cwd
     }
     if (latest != null && latest.framework != "pytest" && latest.framework != "unittest") {
@@ -667,8 +663,8 @@ function writerLane(writer: reproducers.ReproducerWriter): string {
 }
 
 function shownPath(file: string, here: string): string uses files {
-  const local = paths.relative(style(), paths.normalize(style(), here), file)
-  return local == null || local == "" || local.startsWith("..") || paths.isAbsolute(style(), local) ? file : local.split("\\").join("/")
+  const local = paths.relative(filesPath.style(), paths.normalize(filesPath.style(), here), file)
+  return local == null || local == "" || local.startsWith("..") || paths.isAbsolute(filesPath.style(), local) ? file : local.split("\\").join("/")
 }
 
 function reproducerRoad(kind: reproducers.SourceKind, anchor: Anchor, framework: string | null, here: string): Road uses files, shell {
@@ -715,7 +711,7 @@ function reproducerRoad(kind: reproducers.SourceKind, anchor: Anchor, framework:
   }
   const manifest = manifestOf(kind)
   const root = projectRunners.findRunnerRoot(anchor.from)
-  if (root == null || !folders.exists(paths.join(style(), root, manifest))) {
+  if (root == null || !folders.exists(paths.join(filesPath.style(), root, manifest))) {
     return { kind: "refused", words: `no ${manifest} at or above ${shownPath(anchor.from, here)}: the Test tool runs ${manifestRuns(kind)}` }
   }
   if (lane.lane == "runner") {
@@ -727,10 +723,10 @@ function reproducerRoad(kind: reproducers.SourceKind, anchor: Anchor, framework:
 function nearestHolding(from: string, name: string): string | null uses files {
   let dir = from
   while (true) {
-    if (folders.exists(paths.join(style(), dir, name))) {
+    if (folders.exists(paths.join(filesPath.style(), dir, name))) {
       return dir
     }
-    const up = paths.dirname(style(), dir)
+    const up = paths.dirname(filesPath.style(), dir)
     if (up == dir) {
       return null
     }
@@ -739,11 +735,11 @@ function nearestHolding(from: string, name: string): string | null uses files {
 }
 
 function jestSpec(spec: reproducers.ReproducerSpec, module: string): reproducers.ReproducerSpec uses files {
-  const dir = nearestHolding(paths.dirname(style(), module), "package.json")
+  const dir = nearestHolding(paths.dirname(filesPath.style(), module), "package.json")
   if (dir == null) {
     return spec
   }
-  const text = files.read(paths.join(style(), dir, "package.json")) catch (e: files.NotFound | files.Denied) {
+  const text = files.read(paths.join(filesPath.style(), dir, "package.json")) catch (e: files.NotFound | files.Denied) {
     return spec
   }
   const pkg = wirecore.parse(text)
@@ -770,7 +766,7 @@ function folderAt(path: string): bool uses files {
 
 function keptFolder(root: string, dirs: string[]): string | null uses files {
   for (const dir of dirs) {
-    const path = paths.join(style(), root, dir)
+    const path = paths.join(filesPath.style(), root, dir)
     if (folderAt(path)) {
       return path
     }
@@ -788,13 +784,13 @@ function writerDraft(writer: reproducers.ReproducerWriter, input: Input, module:
     return refusedDraft(namelessWords(title))
   }
   const root = anchorOf(module, here).root
-  const beside = paths.dirname(style(), module)
+  const beside = paths.dirname(filesPath.style(), module)
   const framed = writer == "vitest" || writer == "jest"
   let home = ""
   if (!framed) {
-    home = keptFolder(root, ["tests", "test"]) ?? paths.join(style(), root, writer == "unittest" ? "tests" : "test")
-  } else if (folderAt(paths.join(style(), beside, "__tests__"))) {
-    home = paths.join(style(), beside, "__tests__")
+    home = keptFolder(root, ["tests", "test"]) ?? paths.join(filesPath.style(), root, writer == "unittest" ? "tests" : "test")
+  } else if (folderAt(paths.join(filesPath.style(), beside, "__tests__"))) {
+    home = paths.join(filesPath.style(), beside, "__tests__")
   } else {
     let named = false
     try {
@@ -804,10 +800,10 @@ function writerDraft(writer: reproducers.ReproducerWriter, input: Input, module:
     home = named ? beside : keptFolder(root, ["tests", "test", "__tests__"]) ?? beside
   }
   const path = input.path
-  const file = path != null ? filesPath.expandPath(path, here) : paths.join(style(), home, fileName)
+  const file = path != null ? filesPath.expandPath(path, here) : paths.join(filesPath.style(), home, fileName)
   const extension = reproducers.reproducerExtension(writer, module)
   if (!file.endsWith(extension)) {
-    return refusedDraft(`${shownPath(file, here)} cannot hold it: reproduce writes ${writerHolds(writer)}${framed ? ` of ${paths.basename(style(), module)}` : ""}, a ${extension} file`)
+    return refusedDraft(`${shownPath(file, here)} cannot hold it: reproduce writes ${writerHolds(writer)}${framed ? ` of ${paths.basename(filesPath.style(), module)}` : ""}, a ${extension} file`)
   }
   return { file, lane: writerLane(writer), writer, runner: null, root: "", roadRoot: "", test: "", manifest: "", refused: "" }
 }
@@ -816,18 +812,18 @@ function nativeDraft(runner: nativeReproducers.NativeRunner, roadRoot: string, i
   const manifest = runner == "go" ? "go.mod" : "Cargo.toml"
   const command = runner == "go" ? "go test" : "cargo test"
   const holder = runner == "go" ? "module" : "package"
-  const root = nearestHolding(paths.dirname(style(), module), manifest)
+  const root = nearestHolding(paths.dirname(filesPath.style(), module), manifest)
   if (root == null) {
     return refusedDraft(`no ${manifest} at or above ${shownPath(module, here)}: ${command} runs from a ${holder}`)
   }
   let workspace = false
   if (runner == "cargo" && isUnder(root, roadRoot)) {
-    const text = files.read(paths.join(style(), roadRoot, manifest)) catch (e: files.NotFound | files.Denied) {
+    const text = files.read(paths.join(filesPath.style(), roadRoot, manifest)) catch (e: files.NotFound | files.Denied) {
       return refusedDraft(`no ${manifest} at or above ${shownPath(module, here)}: ${command} runs from a ${holder}`)
     }
     workspace = !regex.test(PACKAGE_LINE, text)
   }
-  if (paths.normalize(style(), root) != paths.normalize(style(), roadRoot) && !workspace) {
+  if (paths.normalize(filesPath.style(), root) != paths.normalize(filesPath.style(), roadRoot) && !workspace) {
     return refusedDraft(`${shownPath(module, here)} is in the ${holder} at ${shownPath(root, here)}, which ${command} from ${shownPath(roadRoot, here)} does not reach: run from that ${holder}`)
   }
   const test = nativeReproducers.nativeTestName(runner, title)
@@ -899,8 +895,8 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
     const source = files.read(module) catch (e: files.NotFound | files.Denied) {
       fail tools.Refused { why: `ENOENT: no such file or directory, open '${module}'` }
     }
-    const manifestText = files.read(paths.join(style(), draft.root, draft.manifest)) catch (e: files.NotFound | files.Denied) {
-      fail tools.Refused { why: `ENOENT: no such file or directory, open '${paths.join(style(), draft.root, draft.manifest)}'` }
+    const manifestText = files.read(paths.join(filesPath.style(), draft.root, draft.manifest)) catch (e: files.NotFound | files.Denied) {
+      fail tools.Refused { why: `ENOENT: no such file or directory, open '${paths.join(filesPath.style(), draft.root, draft.manifest)}'` }
     }
     const made = nativeReproducers.nativeReproducer({ runner, example, name: title, module, source, root: draft.root, manifest: manifestText, file: draft.file })
     proposal = { content: made.content, refused: made.refused }
@@ -937,7 +933,7 @@ function reproduceCall(input: Input, use: tool.Use, here: string, startedAt: int
     if (anchor.outside) {
       selector.push(["path", draft.roadRoot])
     }
-    const rel = paths.relative(style(), draft.roadRoot, paths.dirname(style(), draft.file)) ?? ""
+    const rel = paths.relative(filesPath.style(), draft.roadRoot, paths.dirname(filesPath.style(), draft.file)) ?? ""
     selector.push(["node", runner == "go" ? `${rel == "" || rel == "." ? "." : rel.split("\\").join("/")}::${draft.test}` : draft.test])
   }
   let callFields: Map<string, json.Value> = new Map()
@@ -994,18 +990,8 @@ function selectionFiles(cwd: string, framework: string, named: string[]): string
       continue
     }
     seen.push(file)
-    const rel = paths.relative(style(), cwd, paths.join(style(), cwd, file)) ?? file
+    const rel = paths.relative(filesPath.style(), cwd, paths.join(filesPath.style(), cwd, file)) ?? file
     out.push(selectionCall(framework, "path", (rel == "" ? "." : rel).split("\\").join("/")))
-  }
-  return out
-}
-
-function unique(items: string[]): string[] {
-  let out: string[] = []
-  for (const item of items) {
-    if (!out.includes(item)) {
-      out.push(item)
-    }
   }
   return out
 }
@@ -1021,8 +1007,8 @@ function concreteSelections(input: Input, record: pythonTests.TestRunRecord, pas
     const node = input.node ?? ""
     if (node != "") {
       const parts = node.split("::")
-      if (parts[0] != "" && paths.isAbsolute(style(), parts[0])) {
-        return [selectionCall(framework, "node", [paths.relative(style(), cwd, parts[0]) ?? parts[0], ...parts.slice(1, parts.length)].join("::"))]
+      if (parts[0] != "" && paths.isAbsolute(filesPath.style(), parts[0])) {
+        return [selectionCall(framework, "node", [paths.relative(filesPath.style(), cwd, parts[0]) ?? parts[0], ...parts.slice(1, parts.length)].join("::"))]
       }
       return [selectionCall(framework, "node", node)]
     }
@@ -1057,9 +1043,9 @@ function concreteSelections(input: Input, record: pythonTests.TestRunRecord, pas
       const dir = found ?? (dirs.includes(".") ? "." : "")
       out.push(selectionCall(framework, "node", dir != "" && test != null && test != "" ? `${dir}::${test}` : test ?? id))
     }
-    return unique(out)
+    return [...new Set(out)]
   }
-  return unique(passed.map(node => selectionCall(framework, "node", node)))
+  return [...new Set(passed.map(node => selectionCall(framework, "node", node)))]
 }
 
 function checkOf(input: Input, op: Operation, names: pythonTests.CaseIdentities | null, here: string): json.Value uses files, shell {
@@ -1136,7 +1122,7 @@ function isPathShapedNode(node: string, here: string): bool uses files {
     return false
   }
   try {
-    files.stat(paths.join(style(), here, node))
+    files.stat(paths.join(filesPath.style(), here, node))
     return true
   } catch (e: files.NotFound | files.Denied) {
     return false
@@ -1189,7 +1175,7 @@ function checkPermissions(given: json.Value, _context: permissions.ToolPermissio
     } else if (lane != null && lane.lane == "runner") {
       profile = lane.profile
     }
-    const where = anchor.outside ? ` (in ${profile != null ? paths.normalize(style(), profile.root) : anchor.root})` : ""
+    const where = anchor.outside ? ` (in ${profile != null ? paths.normalize(filesPath.style(), profile.root) : anchor.root})` : ""
     if (lane != null && lane.lane != "runner" && lane.lane != "python") {
       resolved = ` (no single test runner at ${anchor.outside ? anchor.root : "this root"} \u{2014} the call names the options and runs nothing)`
     } else if (profile != null) {

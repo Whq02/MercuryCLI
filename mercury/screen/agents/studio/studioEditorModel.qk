@@ -257,12 +257,8 @@ function setOne(field: string, value: json.Value): agentContracts.AgentDocumentE
   return { set: [{ field, value }], remove: [], body: null }
 }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function strings(items: string[]): json.Value {
-  return { kind: "list", list: items.map(item => str(item)) }
+  return { kind: "list", list: items.map(item => jsonvalue.text(item)) }
 }
 
 function goStep(e: Editor, from: string, to: string): Editor {
@@ -289,9 +285,9 @@ function textCommitted(e: Editor, field: string, raw: string): Editor {
   let done: Committed = { editor: e, ok: false }
   switch (field) {
     case "name":
-      done = commit(e, setOne("name", str(value)))
+      done = commit(e, setOne("name", jsonvalue.text(value)))
     case "description":
-      done = commit(e, setOne("description", str(value)))
+      done = commit(e, setOne("description", jsonvalue.text(value)))
     case "skills":
       done = commit(e, setOne("skills", value == "" ? null : strings(value.split(",").map(part => part.trim()).filter(part => part != ""))))
     case "maxTurns": {
@@ -306,7 +302,7 @@ function textCommitted(e: Editor, field: string, raw: string): Editor {
       }
     }
     case "initialPrompt":
-      done = commit(e, setOne("initialPrompt", value == "" ? null : str(value)))
+      done = commit(e, setOne("initialPrompt", value == "" ? null : jsonvalue.text(value)))
   }
   const view = done.editor.view
   if (done.ok && view.kind == "advanced") {
@@ -376,7 +372,7 @@ function reviewEscape(e: Editor): Editor {
 }
 
 function generated(e: Editor, identifier: string, whenToUse: string, systemPrompt: string): Editor {
-  const next = agentCodec.patchAgentDocument(e.doc, { set: [{ field: "name", value: str(identifier) }, { field: "description", value: str(whenToUse) }], remove: [], body: `${systemPrompt.trim()}\n` }) catch (err: agentContracts.AgentCodecPatchError) {
+  const next = agentCodec.patchAgentDocument(e.doc, { set: [{ field: "name", value: jsonvalue.text(identifier) }, { field: "description", value: jsonvalue.text(whenToUse) }], remove: [], body: `${systemPrompt.trim()}\n` }) catch (err: agentContracts.AgentCodecPatchError) {
     return { ...e, busy: false, note: { text: `generation failed: ${err.message} \u{2014} edit the description and \u{21b5} retries`, tone: mercuryPalette.CRIMSON } }
   }
   return { ...e, doc: next, busy: false, note: { text: `generated "${identifier}" \u{2014} review it below`, tone: mercuryPalette.TEAL }, view: { kind: "review" } }

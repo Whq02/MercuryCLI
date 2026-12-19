@@ -10,10 +10,6 @@ type Picture = { blocks: json.Value[], words: string, why: string, image: int, a
 
 type Staged = { content: json.Value[] | null, made: stagedImages.StagedImageBlock[], words: string }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function rpc(op: string, raw: Map<string, json.Value>): Reply uses files, shell, screen, network, clock, random, secrets {
   let line = ""
   try {
@@ -38,11 +34,11 @@ function receipt(from: machine.Conn, op: string, told: json.Value) uses files, s
 }
 
 function refused(why: string): json.Value {
-  return { kind: "map", map: { to: str("refused"), why: str(why) } }
+  return { kind: "map", map: { to: jsonvalue.text("refused"), why: jsonvalue.text(why) } }
 }
 
 function notDelivered(words: string): json.Value {
-  return { kind: "map", map: { to: str("not_delivered"), words: str(words) } }
+  return { kind: "map", map: { to: jsonvalue.text("not_delivered"), words: jsonvalue.text(words) } }
 }
 
 function by(from: machine.Conn): string {
@@ -50,7 +46,7 @@ function by(from: machine.Conn): string {
 }
 
 function once(from: machine.Conn, op: string): string {
-  return phoneApp.hex(shash256.digest(`${from.device}\n${op}`.bytes()))
+  return numerals.hex(shash256.digest(`${from.device}\n${op}`.bytes()))
 }
 
 function nothingReached(reply: Reply): string | null {
@@ -106,7 +102,7 @@ function admission(from: machine.Conn, op: string, prompt: json.Value): phoneIma
   }
   const pictures = phoneImages.admitPhoneImages(picturesOf(prompt))
   if (!pictures.admitted) {
-    receipt(from, op, { kind: "map", map: { to: str("not_delivered"), words: str(pictures.words), why: str(pictures.why), image: { kind: "int", int: pictures.image } } })
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_delivered"), words: jsonvalue.text(pictures.words), why: jsonvalue.text(pictures.why), image: { kind: "int", int: pictures.image } } })
     return null
   }
   return pictures
@@ -130,7 +126,7 @@ function staged(home: string, prompt: json.Value, images: phoneImages.PhoneImage
     next += 1
     try {
       const kept = stagedImages.stageImage(home, id, { type: picture.type, bytes: picture.bytes })
-      blocks.push({ kind: "map", map: { type: str(kept.block.type), source: { kind: "map", map: { type: str(kept.block.source.type), media_type: str(kept.block.source.media_type), sha256: str(kept.block.source.sha256) } } } })
+      blocks.push({ kind: "map", map: { type: jsonvalue.text(kept.block.type), source: { kind: "map", map: { type: jsonvalue.text(kept.block.source.type), media_type: jsonvalue.text(kept.block.source.media_type), sha256: jsonvalue.text(kept.block.source.sha256) } } } })
       if (kept.made) made.push(kept.block)
     } catch (e: files.NotFound | files.Denied) {
       stagedImages.dropStagedImages(home, id, made)
@@ -145,12 +141,12 @@ function dispatched(from: machine.Conn, home: string, prompt: json.Value, kept: 
   const id = wirecore.text(prompt, "id")
   chatLines.said(id, from.device, proved)
   let raw: Map<string, json.Value> = new Map()
-  raw.set("op", str(sessionVerbs.daemonOp("sendWords")))
-  raw.set("clientMessageId", str(id))
-  raw.set("prompt", str(words == "" ? "(attachment)" : words))
-  raw.set("workspaceDir", str(""))
+  raw.set("op", jsonvalue.text(sessionVerbs.daemonOp("sendWords")))
+  raw.set("clientMessageId", jsonvalue.text(id))
+  raw.set("prompt", jsonvalue.text(words == "" ? "(attachment)" : words))
+  raw.set("workspaceDir", jsonvalue.text(""))
   for (const [key, value] of target) raw.set(key, value)
-  raw.set("by", str(`operator:${by(from)}`))
+  raw.set("by", jsonvalue.text(`operator:${by(from)}`))
   raw.set("sentAt", wirecore.at(prompt, "sent_at"))
   const content = kept.content
   if (content != null) raw.set("content", { kind: "list", list: content })
@@ -195,7 +191,7 @@ function startAct(from: machine.Conn, op: string, profile: string, folder: strin
   const id = wirecore.text(prompt, "id")
   const begunBefore = chatWatch.begunBy(placed.profile, id)
   if (begunBefore != null) {
-    receipt(from, op, { kind: "map", map: { to: str("start"), chat: str(begunBefore) } })
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("start"), chat: jsonvalue.text(begunBefore) } })
     return
   }
   const kept = staged(own.home, prompt, pictures.images)
@@ -204,7 +200,7 @@ function startAct(from: machine.Conn, op: string, profile: string, folder: strin
     return
   }
   const begun = hold.begin()
-  const reply = dispatched(from, own.home, prompt, kept, { workspaceDir: str(placed.workspace) }, null)
+  const reply = dispatched(from, own.home, prompt, kept, { workspaceDir: jsonvalue.text(placed.workspace) }, null)
   const session = text(reply, "sessionId")
   if (reply.ok && session != "") {
     if (!reply.fields.has("replay")) {
@@ -237,7 +233,7 @@ function startAct(from: machine.Conn, op: string, profile: string, folder: strin
     return
   }
   if (reply.fields.has("heldReason")) {
-    const back = rpc(sessionVerbs.daemonOp("concourseWithdraw"), { op: str(sessionVerbs.daemonOp("concourseWithdraw")), clientMessageId: str(id) })
+    const back = rpc(sessionVerbs.daemonOp("concourseWithdraw"), { op: jsonvalue.text(sessionVerbs.daemonOp("concourseWithdraw")), clientMessageId: jsonvalue.text(id) })
     const withdrawn = back.fields.get("withdrawn") ?? null
     if (!back.ok || withdrawn == null || withdrawn.kind != "bool" || !withdrawn.bool) {
       debugLog.logForDebugging(`[phone-door] a chat begun in ${placed.workspace} is held and was not taken back: ${reply.error}`, "debug")
@@ -251,7 +247,7 @@ function shown(from: machine.Conn, op: string, profile: int, session: string) us
   const chat = `${profile}.${session}`
   directory.chatChanged()
   if (listed(chat)) {
-    receipt(from, op, { kind: "map", map: { to: str("start"), chat: str(chat) } })
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("start"), chat: jsonvalue.text(chat) } })
     return
   }
   debugLog.logForDebugging(`[phone-door] the chat begun is ${session} and the list does not hold it yet: no receipt`, "debug")
@@ -292,14 +288,14 @@ function sayAct(from: machine.Conn, op: string, chat: string, prompt: json.Value
     return
   }
   const line = hold.line(name.session)
-  const reply = dispatched(from, own.home, prompt, kept, { targetSessionId: str(name.session) }, proved)
+  const reply = dispatched(from, own.home, prompt, kept, { targetSessionId: jsonvalue.text(name.session) }, proved)
   if (reply.ok ? !reply.fields.has("replay") : reply.code == "EUNCONFIRMED") {
     hold.taken(line)
   } else {
     hold.dropped(line)
   }
   if (reply.ok) {
-    receipt(from, op, reply.fields.has("replay") ? saidBefore() : { kind: "map", map: { to: str("say"), result: { kind: "map", map: { accepted: { kind: "bool", bool: true } } } } })
+    receipt(from, op, reply.fields.has("replay") ? saidBefore() : { kind: "map", map: { to: jsonvalue.text("say"), result: { kind: "map", map: { accepted: { kind: "bool", bool: true } } } } })
     return
   }
   const unreached = failedSend(reply, own.name, "say", pictures.images.length)
@@ -319,7 +315,7 @@ function sayAct(from: machine.Conn, op: string, chat: string, prompt: json.Value
 }
 
 function saidBefore(): json.Value {
-  return { kind: "map", map: { to: str("say"), result: { kind: "map", map: { accepted: { kind: "bool", bool: false }, reason: str("duplicate") } } } }
+  return { kind: "map", map: { to: jsonvalue.text("say"), result: { kind: "map", map: { accepted: { kind: "bool", bool: false }, reason: jsonvalue.text("duplicate") } } } }
 }
 
 function stopped(session: string): bool uses files, shell {
@@ -328,10 +324,10 @@ function stopped(session: string): bool uses files, shell {
 
 function control(from: machine.Conn, action: string, session: string, more: Map<string, json.Value>): Reply uses files, shell, screen, network, clock, random, secrets {
   let raw: Map<string, json.Value> = new Map()
-  raw.set("op", str("sessionControl"))
-  raw.set("action", str(action))
-  raw.set("sessionId", str(session))
-  raw.set("by", str(by(from)))
+  raw.set("op", jsonvalue.text("sessionControl"))
+  raw.set("action", jsonvalue.text(action))
+  raw.set("sessionId", jsonvalue.text(session))
+  raw.set("by", jsonvalue.text(by(from)))
   for (const [key, value] of more) raw.set(key, value)
   return rpc("sessionControl", raw)
 }
@@ -349,21 +345,21 @@ function withdrawAct(from: machine.Conn, op: string, chat: string, id: string) u
   }
   const spoke = chatWatch.spoke(chat, id)?.held ?? null
   if (spoke != null && spoke.fate == "taken_back") {
-    receipt(from, op, { kind: "map", map: { to: str("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: true }, text: str(spoke.text) } } } })
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: true }, text: jsonvalue.text(spoke.text) } } } })
     return
   }
   if (spoke != null && spoke.fate == "taken") {
-    receipt(from, op, { kind: "map", map: { to: str("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: false }, reason: str("taken") } } } })
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: false }, reason: jsonvalue.text("taken") } } } })
     return
   }
-  const reply = control(from, sessionVerbs.daemonAction("withdrawSend"), name.session, { clientMessageId: str(id) })
+  const reply = control(from, sessionVerbs.daemonAction("withdrawSend"), name.session, { clientMessageId: jsonvalue.text(id) })
   const withdrawn = reply.fields.get("withdrawn") ?? null
   if (reply.ok && withdrawn != null && withdrawn.kind == "bool" && withdrawn.bool) {
-    receipt(from, op, { kind: "map", map: { to: str("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: true }, text: str(text(reply, "text")) } } } })
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: true }, text: jsonvalue.text(text(reply, "text")) } } } })
     return
   }
   if (reply.ok && withdrawn != null && withdrawn.kind == "bool" && !withdrawn.bool && reply.fields.has("reason")) {
-    receipt(from, op, { kind: "map", map: { to: str("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: false }, reason: reply.fields.get("reason") ?? null } } } })
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("withdraw"), result: { kind: "map", map: { withdrawn: { kind: "bool", bool: false }, reason: reply.fields.get("reason") ?? null } } } })
     return
   }
   const unreached = nothingReached(reply)
@@ -381,10 +377,10 @@ function interruptAct(from: machine.Conn, op: string, chat: string, turn: string
     return
   }
   const action = sessionVerbs.daemonAction("interrupt")
-  const reply = control(from, action, name.session, { turnId: str(turn), clientOpId: str(once(from, op)) })
+  const reply = control(from, action, name.session, { turnId: jsonvalue.text(turn), clientOpId: jsonvalue.text(once(from, op)) })
   const done = reply.ok ? null : doneBefore(name.session, action, once(from, op))
   const outcome: string = reply.ok ? text(reply, "outcome") : done == null ? "" : done.outcome
-  receipt(from, op, { kind: "map", map: { to: str("interrupt"), result: { kind: "map", map: { interrupted: { kind: "bool", bool: outcome == "applied" } } } } })
+  receipt(from, op, { kind: "map", map: { to: jsonvalue.text("interrupt"), result: { kind: "map", map: { interrupted: { kind: "bool", bool: outcome == "applied" } } } } })
 }
 
 function answerAct(from: machine.Conn, op: string, chat: string, ask: string, answer: json.Value) uses files, shell, screen, network, clock, random, secrets {
@@ -397,14 +393,14 @@ function answerAct(from: machine.Conn, op: string, chat: string, ask: string, an
   chatWatch.readFromItsTranscript(chat)
   const missing = chatWatch.missingInput(chat, ask)
   if (missing != null && outcome == "allow") {
-    receipt(from, op, { kind: "map", map: { to: str("not_answered"), words: str(chatEntries.MISSING_INPUT) } })
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_answered"), words: jsonvalue.text(chatEntries.MISSING_INPUT) } })
     return
   }
   const action = sessionVerbs.daemonAction("answerAsk")
   const read = seatProjections.readSessionAsks(name.session, null)
   const standing = read?.asks.find(one => one.requestId == ask) ?? null
   if (missing == null && standing == null) {
-    receipt(from, op, { kind: "map", map: { to: str("answer"), taken: { kind: "bool", bool: doneBefore(name.session, action, once(from, op))?.outcome == "applied" } } })
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("answer"), taken: { kind: "bool", bool: doneBefore(name.session, action, once(from, op))?.outcome == "applied" } } })
     return
   }
   const toolName = missing ?? standing?.toolName ?? ""
@@ -412,23 +408,23 @@ function answerAct(from: machine.Conn, op: string, chat: string, ask: string, an
   if (outcome == "allow" && missing == null && standing != null && standing.named == true && standing.agentId != null) {
     const seen = chatWatch.shownChildCall(from.id, from.device, chat, ask)
     if (seen == null || wirecore.text(seen, "agent_id") != (standing.agentId ?? "") || wirecore.text(seen, "tool_use_id") != standing.toolUseId || wirecore.text(seen, "tool_name") != standing.toolName || json.stringify(wirecore.at(seen, "input")) != json.stringify(standing.input)) {
-      receipt(from, op, { kind: "map", map: { to: str("not_answered"), words: str("This request cannot be allowed from the phone. Answer it at the computer or deny it here.") } })
+      receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_answered"), words: jsonvalue.text("This request cannot be allowed from the phone. Answer it at the computer or deny it here.") } })
       return
     }
   }
   const built = chatAnswers.answerFor(toolName, shownInput, standing?.suggestions ?? [], answer)
   if (!built.ok) {
-    receipt(from, op, { kind: "map", map: { to: str("not_answered"), words: str(built.words) } })
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_answered"), words: jsonvalue.text(built.words) } })
     return
   }
-  const reply = control(from, action, name.session, { requestId: str(ask), allow: { kind: "bool", bool: outcome == "allow" }, answer: built.answer, clientOpId: str(once(from, op)) })
+  const reply = control(from, action, name.session, { requestId: jsonvalue.text(ask), allow: { kind: "bool", bool: outcome == "allow" }, answer: built.answer, clientOpId: jsonvalue.text(once(from, op)) })
   const done = reply.ok ? null : doneBefore(name.session, action, once(from, op))
   const taken: string = reply.ok ? text(reply, "outcome") : done == null ? "" : done.outcome
   if (taken != "") {
-    receipt(from, op, { kind: "map", map: { to: str("answer"), taken: { kind: "bool", bool: taken == "applied" } } })
+    receipt(from, op, { kind: "map", map: { to: jsonvalue.text("answer"), taken: { kind: "bool", bool: taken == "applied" } } })
     return
   }
-  receipt(from, op, { kind: "map", map: { to: str("not_answered"), words: str(nothingReached(reply) ?? "Mercury did not say whether it took this answer. The chat shows the request as answered once it has.") } })
+  receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_answered"), words: jsonvalue.text(nothingReached(reply) ?? "Mercury did not say whether it took this answer. The chat shows the request as answered once it has.") } })
 }
 
 function setModelAct(from: machine.Conn, op: string, chat: string, model: string) uses files, shell, screen, network, clock, random, secrets {
@@ -439,25 +435,25 @@ function setModelAct(from: machine.Conn, op: string, chat: string, model: string
   }
   const action = sessionVerbs.daemonAction("setModel")
   const id = once(from, op)
-  const switched = (at: string): json.Value => ({ kind: "map", map: { to: str("set_model"), result: { kind: "map", map: { model: str(model), at: str(at) } } } })
+  const switched = (at: string): json.Value => ({ kind: "map", map: { to: jsonvalue.text("set_model"), result: { kind: "map", map: { model: jsonvalue.text(model), at: jsonvalue.text(at) } } } })
   const before = chatLines.switchedBefore(id, chat, model)
   if (before != null) {
     receipt(from, op, switched(before))
     return
   }
-  const reply = control(from, action, name.session, { model: str(model), clientOpId: str(id) })
+  const reply = control(from, action, name.session, { model: jsonvalue.text(model), clientOpId: jsonvalue.text(id) })
   const done = reply.ok ? null : doneBefore(name.session, action, id)
   let outcome = ""
   if (done != null) {
     if (done.outcome == "refused") {
-      receipt(from, op, { kind: "map", map: { to: str("not_switched"), words: str(done.detail ?? "") } })
+      receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_switched"), words: jsonvalue.text(done.detail ?? "") } })
       return
     }
     outcome = done.outcome
   } else {
     const unreached = nothingReached(reply)
     if (unreached != null) {
-      receipt(from, op, { kind: "map", map: { to: str("not_switched"), words: str(unreached) } })
+      receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_switched"), words: jsonvalue.text(unreached) } })
       return
     }
     if (!reply.ok) {
@@ -465,7 +461,7 @@ function setModelAct(from: machine.Conn, op: string, chat: string, model: string
       return
     }
     if (text(reply, "outcome") == "refused") {
-      receipt(from, op, { kind: "map", map: { to: str("not_switched"), words: str(text(reply, "detail")) } })
+      receipt(from, op, { kind: "map", map: { to: jsonvalue.text("not_switched"), words: jsonvalue.text(text(reply, "detail")) } })
       return
     }
     outcome = text(reply, "outcome")

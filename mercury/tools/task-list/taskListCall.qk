@@ -38,12 +38,12 @@ function taskListCall(use: tool.Use): dialog.Part uses files, shell, random fail
     const row: Row = { id: task.id, subject: task.subject, status: task.status, owner: task.owner ?? null, blockedBy: task.blockedBy.filter(id => !completed.includes(id)) }
     rows.push(row)
     let value: Map<string, json.Value> = new Map()
-    value.set("id", tasks.words(row.id))
-    value.set("subject", tasks.words(row.subject))
-    value.set("status", tasks.words(row.status))
+    value.set("id", jsonvalue.text(row.id))
+    value.set("subject", jsonvalue.text(row.subject))
+    value.set("status", jsonvalue.text(row.status))
     const owner = row.owner
     if (owner != null) {
-      value.set("owner", tasks.words(owner))
+      value.set("owner", jsonvalue.text(owner))
     }
     value.set("blockedBy", tasks.wordList(row.blockedBy))
     values.push({ kind: "map", map: value })

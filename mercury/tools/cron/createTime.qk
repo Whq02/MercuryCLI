@@ -24,10 +24,6 @@ type CreateTime = { refusal: string, when: json.Value, recurring: bool, humanSch
 
 type Parts = { weekday: string, day: string, month: string, year: string, hour: string, minute: string, zone: string }
 
-function two(n: int): string {
-  return n < 10 ? `0${n}` : `${n}`
-}
-
 function offsetAt(ms: int): int uses files, shell {
   return cron.localWall(ms) - ms
 }
@@ -52,7 +48,7 @@ function zoneWords(zone: string, ms: int): string uses files, shell {
   }
   const minutes = (offset < 0 ? -offset : offset) / MINUTE
   const sign = offset < 0 ? "-" : "+"
-  return minutes % 60 == 0 ? `GMT${sign}${minutes / 60}` : `GMT${sign}${minutes / 60}:${two(minutes % 60)}`
+  return minutes % 60 == 0 ? `GMT${sign}${minutes / 60}` : `GMT${sign}${minutes / 60}:${numerals.two(minutes % 60)}`
 }
 
 function parts(ms: int): Parts uses files, shell {
@@ -61,7 +57,7 @@ function parts(ms: int): Parts uses files, shell {
   if (wall == null) {
     return { weekday: "", day: "", month: "", year: "", hour: "", minute: "", zone: "" }
   }
-  return { weekday: WEEKDAYS[dates.weekday(wallMs)], day: `${wall.day}`, month: MONTHS[wall.month - 1], year: `${wall.year}`, hour: two(wall.hour), minute: two(wall.minute), zone: zoneWords(cron.timeZone(), ms) }
+  return { weekday: WEEKDAYS[dates.weekday(wallMs)], day: `${wall.day}`, month: MONTHS[wall.month - 1], year: `${wall.year}`, hour: numerals.two(wall.hour), minute: numerals.two(wall.minute), zone: zoneWords(cron.timeZone(), ms) }
 }
 
 function createLocalTime(ms: int): string uses files, shell {
@@ -85,7 +81,7 @@ function localDate(ms: int): string uses files, shell {
     return ""
   }
   const year = `${wall.year}`
-  return `${repeat("0", 4 - year.length).join("")}${year}-${two(wall.month)}-${two(wall.day)}`
+  return `${repeat("0", 4 - year.length).join("")}${year}-${numerals.two(wall.month)}-${numerals.two(wall.day)}`
 }
 
 function amount(n: int, unit: string): string {

@@ -8,10 +8,6 @@ type Offered = { logins: json.Value[], accounts: accounts.KeptAccounts }
 let held: Offered | null = null
 let heldAt = 0
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function ofLocalEngines(family: string): bool {
   return family == LOCAL_ENGINES
 }
@@ -33,12 +29,12 @@ function withLocalModelsInUse(logins: json.Value[], runs: Runs[]): json.Value[] 
   }
   let models: json.Value[] = []
   for (const model of inUse) {
-    models.push({ kind: "map", map: { id: str(model), name: str(engineModel.renderModelName(model)) } })
+    models.push({ kind: "map", map: { id: jsonvalue.text(model), name: jsonvalue.text(engineModel.renderModelName(model)) } })
   }
   let local: Map<string, json.Value> = new Map()
-  local.set("id", str(LOCAL_ENGINES))
-  local.set("provider", str(routeLaw.providerDisplayName(LOCAL_ENGINES)))
-  local.set("by", str("api_key"))
+  local.set("id", jsonvalue.text(LOCAL_ENGINES))
+  local.set("provider", jsonvalue.text(routeLaw.providerDisplayName(LOCAL_ENGINES)))
+  local.set("by", jsonvalue.text("api_key"))
   local.set("local", { kind: "bool", bool: true })
   local.set("windows", { kind: "list", list: [] })
   if (known != null && known.kind == "map") {
@@ -77,15 +73,15 @@ function offeredByThisHome(daemonDir: string, now: int): Offered uses files, scr
     const read = phoneUsage.readingsOfThisHome({ family, by, source, accounts: kept, account, since }, all, now)
     const billing = source == null ? null : phoneUsage.billingOf(source, read.meters.some(meter => wirecore.text(wirecore.at(meter, "value"), "kind") == "percent"))
     let m: Map<string, json.Value> = new Map()
-    m.set("id", str(family))
-    m.set("provider", str(routeLaw.providerDisplayName(family)))
-    m.set("by", str(by))
-    if (identity.kind == "account") m.set("account", str(identity.text))
-    if (account != null) m.set("account_id", str(account))
-    if (billing != null) m.set("billing", str(billing))
+    m.set("id", jsonvalue.text(family))
+    m.set("provider", jsonvalue.text(routeLaw.providerDisplayName(family)))
+    m.set("by", jsonvalue.text(by))
+    if (identity.kind == "account") m.set("account", jsonvalue.text(identity.text))
+    if (account != null) m.set("account_id", jsonvalue.text(account))
+    if (billing != null) m.set("billing", jsonvalue.text(billing))
     if (ofLocalEngines(family)) m.set("local", { kind: "bool", bool: true })
     const limited = read.limitedUntil
-    if (limited != null) m.set("limited_until", str(limited))
+    if (limited != null) m.set("limited_until", jsonvalue.text(limited))
     if (read.meters.length > 0) m.set("meters", { kind: "list", list: read.meters })
     m.set("windows", { kind: "list", list: [] })
     m.set("models", { kind: "list", list: [] })

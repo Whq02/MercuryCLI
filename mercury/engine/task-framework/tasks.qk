@@ -243,12 +243,8 @@ function sweepDeadEpochTasks(taskListId: string): int uses files, shell fails Ta
   return removed
 }
 
-function words(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function wordList(values: string[]): json.Value {
-  return { kind: "list", list: values.map(words) }
+  return { kind: "list", list: values.map(jsonvalue.text) }
 }
 
 function stringsOf(value: json.Value | null): string[] | null {
@@ -321,18 +317,18 @@ function taskOf(parsed: json.Value): Task | null {
 
 function storedFields(task: Task): Map<string, json.Value> {
   let fields: Map<string, json.Value> = new Map()
-  fields.set("id", words(task.id))
-  fields.set("subject", words(task.subject))
-  fields.set("description", words(task.description))
+  fields.set("id", jsonvalue.text(task.id))
+  fields.set("subject", jsonvalue.text(task.subject))
+  fields.set("description", jsonvalue.text(task.description))
   const activeForm = task.activeForm
   if (activeForm != null) {
-    fields.set("activeForm", words(activeForm))
+    fields.set("activeForm", jsonvalue.text(activeForm))
   }
   const owner = task.owner
   if (owner != null) {
-    fields.set("owner", words(owner))
+    fields.set("owner", jsonvalue.text(owner))
   }
-  fields.set("status", words(task.status))
+  fields.set("status", jsonvalue.text(task.status))
   fields.set("blocks", wordList(task.blocks))
   fields.set("blockedBy", wordList(task.blockedBy))
   const metadata = task.metadata
@@ -361,7 +357,7 @@ function createTask(taskListId: string, taskData: Map<string, json.Value>): stri
     for (const [key, value] of taskData) {
       body.set(key, value)
     }
-    body.set("id", words(id))
+    body.set("id", jsonvalue.text(id))
     if (epoch > 0) {
       body.set("epoch", { kind: "int", int: epoch })
     }
@@ -420,7 +416,7 @@ function updateTaskUnlocked(taskListId: string, taskId: string, updates: Map<str
   for (const [key, value] of updates) {
     fields.set(key, value)
   }
-  fields.set("id", words(existing.id))
+  fields.set("id", jsonvalue.text(existing.id))
   files.write(getTaskPath(taskListId, taskId), bodyText(fields)) catch (e: NotFound | Denied) {
     fail TaskStoreFault { message: `could not write ${e.path}` }
   }

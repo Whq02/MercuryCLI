@@ -38,7 +38,7 @@ door function remember(p: InstallProvenanceV1) {
 }
 
 function classifyInstallProvenance(f: InstallProbeFacts): InstallProvenanceV1 uses files {
-  const dirOf = paths.dirname(style(), f.invokedPath)
+  const dirOf = paths.dirname(filesPath.style(), f.invokedPath)
   const versionDir = f.entryVersionDir
   if (versionDir != null) {
     if (!f.entryManifestPresent) {
@@ -69,10 +69,6 @@ function classifyInstallProvenance(f: InstallProbeFacts): InstallProvenanceV1 us
   return { kind: "unknown", version: f.version, activeRoot: f.invokedPath != "" ? dirOf : "", invokedPath: f.invokedPath, updateOwner: "none-known", evidence: [f.invokedPath != "" ? "no managed layout, no dev markers, no complete release payload beside the entry" : "no entry path to classify"], disagreements: [], managedCoResident: f.managedCoResident }
 }
 
-function style(): paths.Style uses files {
-  return filesPath.style()
-}
-
 function realpathSafe(path: string): string uses files {
   return files.realpath(path) catch {
     return path
@@ -91,7 +87,7 @@ function readPointer(path: string): Pointer uses files {
 }
 
 function gatherInstallProbeFacts(): InstallProbeFacts uses files, shell {
-  const s = style()
+  const s = filesPath.style()
   const strip = (p: string) => windowsPaths.stripExtendedLengthPrefix(p)
   const invokedPath = strip(realpathSafe(strip(shell.program())))
   const entryDir = invokedPath != "" ? paths.dirname(s, invokedPath) : ""

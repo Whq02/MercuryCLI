@@ -34,7 +34,7 @@ function cookieName(via: string): string {
 }
 
 function hash(value: string): string {
-  return phoneApp.hex(shash256.digest(value.bytes()))
+  return numerals.hex(shash256.digest(value.bytes()))
 }
 
 function nodeOf(id: string): string {
@@ -50,10 +50,6 @@ function sameText(one: string, other: string): bool {
     diff |= one.charCodeAt(i) ^ other.charCodeAt(i)
   }
   return diff == 0
-}
-
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
 }
 
 function phoneOf(value: json.Value): Phone | null {
@@ -93,33 +89,33 @@ function phoneJson(phone: Phone): json.Value {
       m.set(key, value)
     }
   }
-  m.set("device", str(phone.device))
+  m.set("device", jsonvalue.text(phone.device))
   if (!m.has("origin")) {
-    m.set("origin", str(phone.origin))
-    m.set("login", phone.login == null ? null : str(phone.login))
+    m.set("origin", jsonvalue.text(phone.origin))
+    m.set("login", phone.login == null ? null : jsonvalue.text(phone.login))
     const node = phone.node
     if (node != null) {
-      m.set("node", { kind: "map", map: { id: str(node.id), name: str(node.name) } })
+      m.set("node", { kind: "map", map: { id: jsonvalue.text(node.id), name: jsonvalue.text(node.name) } })
     }
   } else {
-    m.set("origin", str(phone.origin))
-    m.set("login", phone.login == null ? null : str(phone.login))
+    m.set("origin", jsonvalue.text(phone.origin))
+    m.set("login", phone.login == null ? null : jsonvalue.text(phone.login))
     const node = phone.node
     if (node != null) {
-      m.set("node", { kind: "map", map: { id: str(node.id), name: str(node.name) } })
+      m.set("node", { kind: "map", map: { id: jsonvalue.text(node.id), name: jsonvalue.text(node.name) } })
     } else {
       m.delete("node")
     }
   }
-  m.set("pairedAt", str(phone.pairedAt))
-  m.set("digest", str(phone.digest))
+  m.set("pairedAt", jsonvalue.text(phone.pairedAt))
+  m.set("digest", jsonvalue.text(phone.digest))
   if (phone.push != null) {
     m.set("push", phone.push)
   } else {
     m.delete("push")
   }
   if (phone.muted.length > 0 || m.has("muted")) {
-    m.set("muted", { kind: "list", list: phone.muted.map(id => str(id)) })
+    m.set("muted", { kind: "list", list: phone.muted.map(id => jsonvalue.text(id)) })
   }
   if (phone.muteRequests != null) {
     m.set("muteRequests", phone.muteRequests)
@@ -337,7 +333,7 @@ function setupRoute(asked: requests.Asked, body: string): listener.Answer uses f
   if (seen == null) {
     return requests.sent(503, null, [["Retry-After", "1"]])
   }
-  return requests.sent(200, { kind: "map", map: { reach: str(seen), paired: { kind: "bool", bool: current.paired }, expires: str(dates.iso(current.expires)) } }, [])
+  return requests.sent(200, { kind: "map", map: { reach: jsonvalue.text(seen), paired: { kind: "bool", bool: current.paired }, expires: jsonvalue.text(dates.iso(current.expires)) } }, [])
 }
 
 function callerOf(asked: requests.Asked): Identity | null uses files, shell, clock, random, network {
@@ -392,7 +388,7 @@ function pairedNode(who: Identity): Phone | null {
 }
 
 function challenge(pair: string): listener.Answer {
-  return requests.sent(401, { kind: "map", map: { pair: str(pair) } }, [])
+  return requests.sent(401, { kind: "map", map: { pair: jsonvalue.text(pair) } }, [])
 }
 
 function missing(now: int): listener.Answer {
@@ -545,7 +541,7 @@ function standingOf(node: string, vouch: siblingPairing.Vouch | null): Standing 
 
 function adopt(who: Identity, vouched: Standing): Phone uses files, shell, random {
   const taken = saved().some(phone => phone.device == vouched.device)
-  const phone: Phone = { device: taken ? oauthLifecycle.uuid(random.bytes(16)) : vouched.device, pairedAt: vouched.pairedAt, origin: who.origin, login: who.login, node: who.node, digest: phoneApp.hex(random.bytes(32)), push: null, muted: [], muteRequests: null, held: null }
+  const phone: Phone = { device: taken ? oauthLifecycle.uuid(random.bytes(16)) : vouched.device, pairedAt: vouched.pairedAt, origin: who.origin, login: who.login, node: who.node, digest: numerals.hex(random.bytes(32)), push: null, muted: [], muteRequests: null, held: null }
   try {
     store(door.folderOf(), saved().concat([phone]))
   } catch (e: phoneState.Unwritten) {
@@ -673,10 +669,10 @@ function vouchRoute(asked: requests.Asked, body: string): listener.Answer uses f
   }
   const known = nodePhone(from.address, from.login, node)
   if (known != null) {
-    return requests.sent(200, { kind: "map", map: { device: str(known.device), pairedAt: str(known.pairedAt) } }, [])
+    return requests.sent(200, { kind: "map", map: { device: jsonvalue.text(known.device), pairedAt: jsonvalue.text(known.pairedAt) } }, [])
   }
   const at = siblingPairing.unpairedAt(door.folderOf(), node)
-  return requests.sent(200, { kind: "map", map: { device: null, unpaired: at == null ? null : str(at) } }, [])
+  return requests.sent(200, { kind: "map", map: { device: null, unpaired: at == null ? null : jsonvalue.text(at) } }, [])
 }
 
 function unpairRoute(asked: requests.Asked, body: string): listener.Answer uses files, shell, clock, random, network {
@@ -706,10 +702,10 @@ function reachRoute(asked: requests.Asked): listener.Answer uses files, shell, c
   let addresses: json.Value[] = []
   const serve = reach.current()
   if (serve != null) {
-    addresses.push(str(serve.address))
+    addresses.push(jsonvalue.text(serve.address))
   }
   if (asked.via == "local") {
-    addresses.push(str(requests.local().origin))
+    addresses.push(jsonvalue.text(requests.local().origin))
   }
   return requests.sent(200, { kind: "map", map: { addresses: { kind: "list", list: addresses } } }, [])
 }
@@ -718,10 +714,10 @@ function phonesAct(): json.Value uses files {
   let list: json.Value[] = []
   for (const phone of listed(saved())) {
     let m: Map<string, json.Value> = new Map()
-    m.set("device", str(phone.device))
-    m.set("name", str(phone.name))
-    m.set("pairedAt", str(phone.pairedAt))
-    m.set("by", str(phone.by))
+    m.set("device", jsonvalue.text(phone.device))
+    m.set("name", jsonvalue.text(phone.name))
+    m.set("pairedAt", jsonvalue.text(phone.pairedAt))
+    m.set("by", jsonvalue.text(phone.by))
     if (phone.earlierBrowser) {
       m.set("earlierBrowser", { kind: "bool", bool: true })
     }
@@ -757,8 +753,8 @@ function unpairedJson(result: Unpaired): json.Value {
   let m: Map<string, json.Value> = new Map()
   m.set("removed", { kind: "bool", bool: result.removed })
   if (result.tellable) {
-    m.set("told", { kind: "list", list: result.told.map(name => str(name)) })
-    m.set("missed", { kind: "list", list: result.missed.map(name => str(name)) })
+    m.set("told", { kind: "list", list: result.told.map(name => jsonvalue.text(name)) })
+    m.set("missed", { kind: "list", list: result.missed.map(name => jsonvalue.text(name)) })
   }
   return { kind: "map", map: m }
 }

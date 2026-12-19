@@ -48,10 +48,6 @@ failure AgyError { message: string }
 let clients: Map<int, ClientState> = new Map()
 let made = 0
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function obj(pairs: [string, json.Value][]): json.Value {
   let map: Map<string, json.Value> = new Map()
   for (const [key, value] of pairs) {
@@ -62,10 +58,6 @@ function obj(pairs: [string, json.Value][]): json.Value {
 
 function isRecord(value: json.Value): bool {
   return value != null && value.kind == "map"
-}
-
-function textOf(value: json.Value): string | null {
-  return value != null && value.kind == "string" ? value.string : null
 }
 
 function note(words: string) uses files, shell, clock, random, screen {
@@ -166,11 +158,11 @@ function askStopper(aid: int, ask: int): () => bool {
 }
 
 function agyArgs(mcpServers: json.Value[]): string[] {
-  return mcpServers.some(server => textOf(wirecore.at(server, "type")) == "http") ? ["acp", "--process-per-session"] : ["acp"]
+  return mcpServers.some(server => jsonvalue.textOf(wirecore.at(server, "type")) == "http") ? ["acp", "--process-per-session"] : ["acp"]
 }
 
 function agyClientInfo(): json.Value {
-  return obj([["name", str("mercury")], ["title", str("Mercury")], ["version", str(product.MERCURY_VERSION)]])
+  return obj([["name", jsonvalue.text("mercury")], ["title", jsonvalue.text("Mercury")], ["version", jsonvalue.text(product.MERCURY_VERSION)]])
 }
 
 function choicesOf(option: json.Value): Choices {
@@ -187,15 +179,15 @@ function choicesOf(option: json.Value): Choices {
       choices.push({ value: wirecore.text(entry, "value"), name: wirecore.text(entry, "name") })
     }
   }
-  return { choices, current: textOf(wirecore.at(option, "currentValue")) }
+  return { choices, current: jsonvalue.textOf(wirecore.at(option, "currentValue")) }
 }
 
 function agyConfigOf(options: json.Value): AgyConfig {
   let model: json.Value = null
   let thought: json.Value = null
   if (options != null && options.kind == "list") {
-    model = options.list.find(o => textOf(wirecore.at(o, "id")) == "model")
-    thought = options.list.find(o => textOf(wirecore.at(o, "id")) == "thought_level")
+    model = options.list.find(o => jsonvalue.textOf(wirecore.at(o, "id")) == "model")
+    thought = options.list.find(o => jsonvalue.textOf(wirecore.at(o, "id")) == "thought_level")
   }
   const models = choicesOf(model)
   const levels = choicesOf(thought)
@@ -360,7 +352,7 @@ function startAgy(opts: AgyStartOptions): AgyClient uses files, shell, screen, n
   const loads = wirecore.at(caps, "loadSession")
   return {
     id: aid,
-    agent: { name: textOf(wirecore.at(info, "name")) ?? "agy", version: textOf(wirecore.at(info, "version")) ?? "unknown" },
+    agent: { name: jsonvalue.textOf(wirecore.at(info, "name")) ?? "agy", version: jsonvalue.textOf(wirecore.at(info, "version")) ?? "unknown" },
     init,
     canLoad: loads != null && loads.kind == "bool" && loads.bool,
     canResume: isRecord(wirecore.at(sessionCaps, "resume"))
@@ -383,7 +375,7 @@ function open(client: AgyClient, sessionId: string | null, method: string, param
     failureOf(e)
     return { sessionId: "", config: { models: [], thoughtLevels: [] } }
   }
-  const sid = sessionId ?? (isRecord(res) ? (textOf(wirecore.at(res, "sessionId")) ?? "").trim() : "")
+  const sid = sessionId ?? (isRecord(res) ? (jsonvalue.textOf(wirecore.at(res, "sessionId")) ?? "").trim() : "")
   if (sid == "") {
     fail AgyError { message: "agy returned no sessionId from session/new" }
   }
@@ -395,9 +387,9 @@ function sessionParams(client: AgyClient, sessionId: string | null): json.Value 
   const state = stateOf(client.id)
   let pairs: [string, json.Value][] = []
   if (sessionId != null) {
-    pairs.push(["sessionId", str(sessionId)])
+    pairs.push(["sessionId", jsonvalue.text(sessionId)])
   }
-  pairs.push(["cwd", str(state?.cwd ?? "")])
+  pairs.push(["cwd", jsonvalue.text(state?.cwd ?? "")])
   pairs.push(["mcpServers", { kind: "list", list: state?.mcpServers ?? [] }])
   return obj(pairs)
 }
@@ -416,7 +408,7 @@ function resumeSession(client: AgyClient, sessionId: string): AgySessionOpened u
 
 function setConfig(client: AgyClient, sessionId: string, configId: "model" | "thought_level", value: string): AgyConfig uses files, shell, screen, network, clock, random, secrets fails AgyError | agyFailures.AgyFailureError {
   refuseWhenSuspended()
-  const res = acpProfile.request(connOf(client), "session/set_config_option", obj([["sessionId", str(sessionId)], ["configId", str(configId)], ["value", str(value)]]), CONFIG_TIMEOUT_MS, deadlineWords("session/set_config_option", CONFIG_TIMEOUT_MS), null) catch (e: acpProfile.AcpFailed) {
+  const res = acpProfile.request(connOf(client), "session/set_config_option", obj([["sessionId", jsonvalue.text(sessionId)], ["configId", jsonvalue.text(configId)], ["value", jsonvalue.text(value)]]), CONFIG_TIMEOUT_MS, deadlineWords("session/set_config_option", CONFIG_TIMEOUT_MS), null) catch (e: acpProfile.AcpFailed) {
     failureOf(e)
     return { models: [], thoughtLevels: [] }
   }
@@ -433,7 +425,7 @@ function prompt(client: AgyClient, sessionId: string, blocks: json.Value[]): Agy
     fail AgyError { message: `agy has not opened session ${sessionId}` }
   }
   turnTextSet(client.id, sessionId, "")
-  const res = acpProfile.request(connOf(client), "session/prompt", obj([["sessionId", str(sessionId)], ["prompt", { kind: "list", list: blocks }]]), null, "", null) catch (e: acpProfile.AcpFailed) {
+  const res = acpProfile.request(connOf(client), "session/prompt", obj([["sessionId", jsonvalue.text(sessionId)], ["prompt", { kind: "list", list: blocks }]]), null, "", null) catch (e: acpProfile.AcpFailed) {
     turnTextSet(client.id, sessionId, null)
     abortAsks(client.id, sessionId)
     const failure = agyFailures.classifyAgyRpcError(e.rpc)
@@ -446,7 +438,7 @@ function prompt(client: AgyClient, sessionId: string, blocks: json.Value[]): Agy
   const text = stateOf(client.id)?.turnText.get(sessionId) ?? ""
   turnTextSet(client.id, sessionId, null)
   abortAsks(client.id, sessionId)
-  const stopReason = isRecord(res) && acpProfile.isValidStopReason(wirecore.at(res, "stopReason")) ? textOf(wirecore.at(res, "stopReason")) : null
+  const stopReason = isRecord(res) && acpProfile.isValidStopReason(wirecore.at(res, "stopReason")) ? jsonvalue.textOf(wirecore.at(res, "stopReason")) : null
   if (stopReason == null) {
     fail AgyError { message: "agy returned no stopReason from session/prompt" }
   }
@@ -463,7 +455,7 @@ function cancel(client: AgyClient, sessionId: string) uses files, shell, screen,
   if (state == null || state.exited || !state.sessions.includes(sessionId)) {
     return
   }
-  acpProfile.notify(state.conn, "session/cancel", obj([["sessionId", str(sessionId)]])) catch (e: acpProfile.AcpFailed) {
+  acpProfile.notify(state.conn, "session/cancel", obj([["sessionId", jsonvalue.text(sessionId)]])) catch (e: acpProfile.AcpFailed) {
     fail AgyError { message: e.message }
   }
 }
@@ -474,7 +466,7 @@ function authenticate(client: AgyClient, stopped: (() => bool) | null) uses file
   if (stopped != null && stopped()) {
     fail AgyError { message: acpProfile.ABORTED }
   }
-  acpProfile.request(connOf(client), "authenticate", obj([["methodId", str("oauth-personal")]]), AUTH_TIMEOUT_MS, late, stopped) catch (e: acpProfile.AcpFailed) {
+  acpProfile.request(connOf(client), "authenticate", obj([["methodId", jsonvalue.text("oauth-personal")]]), AUTH_TIMEOUT_MS, late, stopped) catch (e: acpProfile.AcpFailed) {
     if ((stopped != null && stopped()) || e.message == late) {
       stop(client.id)
     }

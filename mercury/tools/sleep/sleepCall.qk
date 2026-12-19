@@ -88,11 +88,11 @@ function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, cl
   const sleptSeconds = Math.round(elapsedFloat / 1000.0)
   const settledEarly = armed && !interrupted && elapsed < ms - TRACKED_SETTLE_POLL_MS
   let out: Map<string, json.Value> = new Map()
-  out.set("message", contextOnlyTool.words(interrupted ? newInput ? prompts.sleepInterruptedBy(sleptSeconds, prompts.SLEEP_NEW_INPUT_REASON) : prompts.sleepInterrupted(sleptSeconds) : settledEarly ? prompts.sleepSettledEarly(sleptSeconds) : prompts.sleptFor(sleptSeconds)))
+  out.set("message", jsonvalue.text(interrupted ? newInput ? prompts.sleepInterruptedBy(sleptSeconds, prompts.SLEEP_NEW_INPUT_REASON) : prompts.sleepInterrupted(sleptSeconds) : settledEarly ? prompts.sleepSettledEarly(sleptSeconds) : prompts.sleptFor(sleptSeconds)))
   out.set("slept_seconds", contextOnlyTool.whole(sleptSeconds))
   out.set("interrupted", { kind: "bool", bool: interrupted })
   if (clamped != "") {
-    out.set("clamped", contextOnlyTool.words(clamped))
+    out.set("clamped", jsonvalue.text(clamped))
   }
   return contextOnlyTool.confirmed(use, out)
 }

@@ -15,9 +15,9 @@ function inspectCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   const r = result.resource
   if (r == null) {
     const text = `${result.state.toUpperCase()}: ${result.note}`
-    out.set("ref", tasks.words(raw))
-    out.set("state", tasks.words(result.state))
-    out.set("result", tasks.words(text))
+    out.set("ref", jsonvalue.text(raw))
+    out.set("state", jsonvalue.text(result.state))
+    out.set("result", jsonvalue.text(text))
     return { kind: "result", id: use.id, text, failed: false, toolUseResult: { kind: "map", map: out }, effect: { outcome: "no-change", operation: "inspect.read", changedPaths: [], evidence: `${result.state}: ${raw}`, startedAt, completedAt: clock.now() } }
   }
   const v = r.version ?? ""
@@ -42,13 +42,13 @@ function inspectCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
     lines.push(prompts.inspectPage(page.cursor, total == null ? "" : ` of ${total} lines`, page.hasMore ? ` \u{2014} more available: ?cursor=${page.cursor + (text == "" ? 0 : text.split("\n").length)}` : " \u{2014} end"))
   }
   const answer = lines.join("\n")
-  out.set("ref", tasks.words(r.ref))
-  out.set("state", tasks.words("ok"))
-  out.set("result", tasks.words(answer))
-  out.set("kind", tasks.words(r.kind))
-  out.set("title", tasks.words(r.title))
+  out.set("ref", jsonvalue.text(r.ref))
+  out.set("state", jsonvalue.text("ok"))
+  out.set("result", jsonvalue.text(answer))
+  out.set("kind", jsonvalue.text(r.kind))
+  out.set("title", jsonvalue.text(r.title))
   if (v != "") {
-    out.set("version", tasks.words(v))
+    out.set("version", jsonvalue.text(v))
   }
   return { kind: "result", id: use.id, text: answer, failed: false, toolUseResult: { kind: "map", map: out }, effect: { outcome: "succeeded", operation: "inspect.read", changedPaths: [], evidence: `resolved ${raw}`, startedAt, completedAt: clock.now() } }
 }

@@ -1,9 +1,5 @@
 const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput: validated, name: "TaskStop", aliases: ["KillShell"], maxResultSizeChars: 100000, description: prompts.TASK_STOP_DESCRIPTION, schema: prompts.TASK_STOP_SCHEMA, deferred: true, searchHint: prompts.TASK_STOP_SEARCH_HINT, call: (given, use) => tool.answer(use, tools.cut(taskStopCall(given, use.seat))) }
 
-function text(value: string): json.Value {
-  return { kind: "string", string: value }
-}
-
 function validated(given: json.Value, _use: tool.Use): string {
   const args = given != null && given.kind == "map" ? given.map : new Map()
   const named = wirecore.text(given, args.has("task_id") ? "task_id" : "shell_id")
@@ -18,22 +14,22 @@ function crewmateStop(name: string, seat: string): string fails tools.Refused {
   let out: Map<string, json.Value> = new Map()
   if (crew.held(name)) {
     crew.halt(name)
-    out.set("message", text(prompts.stoppedTask(agent.id, agent.description)))
-    out.set("task_id", text(agent.id))
-    out.set("task_type", text("local_agent"))
-    out.set("command", text(agent.description))
+    out.set("message", jsonvalue.text(prompts.stoppedTask(agent.id, agent.description)))
+    out.set("task_id", jsonvalue.text(agent.id))
+    out.set("task_type", jsonvalue.text("local_agent"))
+    out.set("command", jsonvalue.text(agent.description))
     return json.stringify({ kind: "map", map: out })
   }
   const facts = crew.seatFacts(name)
   const ended = agent.status == "stopped" ? "been stopped" : agent.status == "failed" ? "failed" : "completed"
   const at = dates.format(facts == null || facts.ended == 0 ? agent.began : facts.ended) ?? ""
-  out.set("message", text(prompts.finishedCrewmate(agent.id, agent.description, ended, at, crew.outputFile(name))))
-  out.set("task_id", text(agent.id))
-  out.set("task_type", text("local_agent"))
-  out.set("command", text(agent.description))
-  out.set("already_finished", text(ended))
-  out.set("finished_at", text(at))
-  out.set("output_path", text(crew.outputFile(name)))
+  out.set("message", jsonvalue.text(prompts.finishedCrewmate(agent.id, agent.description, ended, at, crew.outputFile(name))))
+  out.set("task_id", jsonvalue.text(agent.id))
+  out.set("task_type", jsonvalue.text("local_agent"))
+  out.set("command", jsonvalue.text(agent.description))
+  out.set("already_finished", jsonvalue.text(ended))
+  out.set("finished_at", jsonvalue.text(at))
+  out.set("output_path", jsonvalue.text(crew.outputFile(name)))
   return json.stringify({ kind: "map", map: out })
 }
 
@@ -64,13 +60,13 @@ function taskStopCall(given: json.Value, seat: string): string uses files, shell
   }
   let out: Map<string, json.Value> = new Map()
   if (taskBase.isTerminalTaskStatus(task.status)) {
-    out.set("message", text(stopTask.finishedShellWords(task)))
-    out.set("task_id", text(task.id))
-    out.set("task_type", text("local_bash"))
-    out.set("command", text(task.command))
-    out.set("already_finished", text(stopTask.endedWord(task)))
-    out.set("finished_at", text(dates.format(task.endTime > 0 ? task.endTime : task.startTime) ?? ""))
-    out.set("output_path", text(task.outputFile))
+    out.set("message", jsonvalue.text(stopTask.finishedShellWords(task)))
+    out.set("task_id", jsonvalue.text(task.id))
+    out.set("task_type", jsonvalue.text("local_bash"))
+    out.set("command", jsonvalue.text(task.command))
+    out.set("already_finished", jsonvalue.text(stopTask.endedWord(task)))
+    out.set("finished_at", jsonvalue.text(dates.format(task.endTime > 0 ? task.endTime : task.startTime) ?? ""))
+    out.set("output_path", jsonvalue.text(task.outputFile))
     out.set("exit_code", { kind: "int", int: task.code })
     return json.stringify({ kind: "map", map: out })
   }
@@ -84,10 +80,10 @@ function taskStopCall(given: json.Value, seat: string): string uses files, shell
   } else {
     message += prompts.STOP_UNSETTLED
   }
-  out.set("message", text(message))
-  out.set("task_id", text(task.id))
-  out.set("task_type", text("local_bash"))
-  out.set("command", text(task.command))
+  out.set("message", jsonvalue.text(message))
+  out.set("task_id", jsonvalue.text(task.id))
+  out.set("task_type", jsonvalue.text("local_bash"))
+  out.set("command", jsonvalue.text(task.command))
   out.set("settled", { kind: "bool", bool: settlement.settled })
   if (settlement.settled) {
     out.set("exit_code", { kind: "int", int: settlement.exitCode })

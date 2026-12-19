@@ -21,10 +21,6 @@ function iso(ms: int | null): string | null {
   return ms == null ? null : dates.format(ms)
 }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function sourceOf(family: string): providerUsage.ActiveSourceUsage | null uses files, screen, shell, clock, random, secrets {
   return providerUsage.usageForProvider(family, "")
 }
@@ -200,16 +196,16 @@ function freshUntil(family: string, at: int, source: string | null, resetsAtMs: 
 
 function meterOf(family: string, seen: Seen): json.Value {
   let m: Map<string, json.Value> = new Map()
-  m.set("key", str(`${seen.group == "pool" ? POOL : WINDOW}${seen.key}`))
-  m.set("label", str(labelOf(seen.key)))
+  m.set("key", jsonvalue.text(`${seen.group == "pool" ? POOL : WINDOW}${seen.key}`))
+  m.set("label", jsonvalue.text(labelOf(seen.key)))
   const used = seen.usedPct
-  m.set("value", used == null ? { kind: "map", map: { kind: str("unknown") } } : { kind: "map", map: { kind: str("percent"), used_pct: sessionCost.amount(used) } })
+  m.set("value", used == null ? { kind: "map", map: { kind: jsonvalue.text("unknown") } } : { kind: "map", map: { kind: jsonvalue.text("percent"), used_pct: sessionCost.amount(used) } })
   const resets = iso(seen.resetsAtMs)
-  if (resets != null) m.set("resets", str(resets))
+  if (resets != null) m.set("resets", jsonvalue.text(resets))
   const until = freshUntil(family, seen.observedAtMs, seen.source, seen.resetsAtMs)
-  if (until != null) m.set("fresh_until", str(until))
+  if (until != null) m.set("fresh_until", jsonvalue.text(until))
   const asOf = iso(seen.observedAtMs)
-  if (asOf != null) m.set("as_of", str(asOf))
+  if (asOf != null) m.set("as_of", jsonvalue.text(asOf))
   return { kind: "map", map: m }
 }
 
@@ -229,14 +225,14 @@ function creditsOf(counting: connectorTypes.UsageFactsV1[]): json.Value[] {
     return []
   }
   let m: Map<string, json.Value> = new Map()
-  m.set("key", str("credits"))
-  m.set("label", str("Credits"))
-  m.set("value", { kind: "map", map: { kind: str("figure"), display: str(display) } })
+  m.set("key", jsonvalue.text("credits"))
+  m.set("label", jsonvalue.text("Credits"))
+  m.set("value", { kind: "map", map: { kind: jsonvalue.text("figure"), display: jsonvalue.text(display) } })
   const freshFor = credits.freshForMs
   const until = freshFor == null ? null : iso(observed + freshFor)
-  if (until != null) m.set("fresh_until", str(until))
+  if (until != null) m.set("fresh_until", jsonvalue.text(until))
   const asOf = iso(observed)
-  if (asOf != null) m.set("as_of", str(asOf))
+  if (asOf != null) m.set("as_of", jsonvalue.text(asOf))
   return [{ kind: "map", map: m }]
 }
 
@@ -325,7 +321,7 @@ function meterNow(meter: json.Value, now: int): json.Value {
   let m: Map<string, json.Value> = new Map()
   m.set("key", wirecore.at(meter, "key"))
   m.set("label", wirecore.at(meter, "label"))
-  m.set("value", over ? { kind: "map", map: { kind: str("unknown") } } : wirecore.at(meter, "value"))
+  m.set("value", over ? { kind: "map", map: { kind: jsonvalue.text("unknown") } } : wirecore.at(meter, "value"))
   if (!over && resets != null) m.set("resets", resets)
   if (fresh != null) m.set("fresh_until", fresh)
   if (stale) m.set("stale", { kind: "bool", bool: true })

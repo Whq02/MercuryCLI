@@ -114,16 +114,12 @@ function instructionFileListLayout(options: FileOption[], width: int, rowBudget:
   return { layout: vertical ? "compact-vertical" : "compact", visibleOptionCount: max(1, count) }
 }
 
-function two(n: int): string {
-  return n < 10 ? `0${n}` : `${n}`
-}
-
 function humanStampMs(zone: localtime.Zone, ms: int): string {
   const civil = dates.civil(localtime.local(zone, ms))
   if (civil == null) {
     return NO_DATE
   }
-  return `${two(civil.day)} ${MONTHS[civil.month - 1]} ${two(civil.hour)}:${two(civil.minute)}`
+  return `${numerals.two(civil.day)} ${MONTHS[civil.month - 1]} ${numerals.two(civil.hour)}:${numerals.two(civil.minute)}`
 }
 
 function humanStamp(zone: localtime.Zone, iso: string | null): string {

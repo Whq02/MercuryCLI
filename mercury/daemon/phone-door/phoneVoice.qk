@@ -18,21 +18,17 @@ function digestOf(audio: json.Value): string {
   return hash.sha256Hex(`${wirecore.text(audio, "media_type")}\n${wirecore.text(audio, "data")}`)
 }
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function answer(to: int, op: string, heard: clip.VoiceClipAnswer) uses files, shell {
   let said: Map<string, json.Value> = new Map()
   match (heard) {
     { kind: "heard", text } => {
-      said.set("to", str("transcribed"))
-      said.set("text", str(text))
+      said.set("to", jsonvalue.text("transcribed"))
+      said.set("text", jsonvalue.text(text))
     },
     { kind: "refused", refused, words } => {
-      said.set("to", str("not_transcribed"))
-      said.set("why", str(refused))
-      said.set("words", str(words))
+      said.set("to", jsonvalue.text("not_transcribed"))
+      said.set("why", jsonvalue.text(refused))
+      said.set("words", jsonvalue.text(words))
     }
   }
   machine.receipt(to, op, { kind: "map", map: said })
@@ -43,7 +39,7 @@ function offer(): json.Value | null uses files, shell {
   if (voice == null) {
     return null
   }
-  return { kind: "map", map: { bytes: { kind: "int", int: voice.bytes }, types: { kind: "list", list: voice.types.map(type => str(type)) } } }
+  return { kind: "map", map: { bytes: { kind: "int", int: voice.bytes }, types: { kind: "list", list: voice.types.map(type => jsonvalue.text(type)) } } }
 }
 
 door function standing(): Running | null {

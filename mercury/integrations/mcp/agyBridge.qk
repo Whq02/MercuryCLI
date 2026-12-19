@@ -28,10 +28,6 @@ failure Protocol { code: int, message: string }
 let bridges: Map<int, BridgeState> = new Map()
 let made = 0
 
-function str(text: string): json.Value {
-  return { kind: "string", string: text }
-}
-
 function obj(pairs: [string, json.Value][]): json.Value {
   let map: Map<string, json.Value> = new Map()
   for (const [key, value] of pairs) {
@@ -151,7 +147,7 @@ function lentTools(): json.Value[] uses files, shell, clock, random, screen, sec
     const description = tool.describe(t, "") catch {
       continue
     }
-    const described = obj([["name", str(t.name)], ["description", str(description)], ["inputSchema", wirecore.parse(tool.shape(t)) ?? obj([])]])
+    const described = obj([["name", jsonvalue.text(t.name)], ["description", jsonvalue.text(description)], ["inputSchema", wirecore.parse(tool.shape(t)) ?? obj([])]])
     const size = json.stringify(described).bytes().length + (listing.length > 0 ? 1 : 0)
     if (bytes + size > AGY_LENT_BYTES) {
       continue
@@ -163,7 +159,7 @@ function lentTools(): json.Value[] uses files, shell, clock, random, screen, sec
 }
 
 function failure(text: string): json.Value {
-  return obj([["isError", { kind: "bool", bool: true }], ["content", { kind: "list", list: [obj([["type", str("text")], ["text", str(text)]])] }]])
+  return obj([["isError", { kind: "bool", bool: true }], ["content", { kind: "list", list: [obj([["type", jsonvalue.text("text")], ["text", jsonvalue.text(text)]])] }]])
 }
 
 function resultOf(part: dialog.Part): json.Value {
@@ -174,15 +170,15 @@ function resultOf(part: dialog.Part): json.Value {
   const blocks = part.blocks
   if (blocks != null) {
     for (const block of blocks) {
-      parts.push(block.kind == "text" ? obj([["type", str("text")], ["text", str(block.text)]]) : obj([["type", str("image")], ["data", str(block.data)], ["mimeType", str(block.media)]]))
+      parts.push(block.kind == "text" ? obj([["type", jsonvalue.text("text")], ["text", jsonvalue.text(block.text)]]) : obj([["type", jsonvalue.text("image")], ["data", jsonvalue.text(block.data)], ["mimeType", jsonvalue.text(block.media)]]))
     }
   } else {
     const images = part.images ?? []
     if (images.length == 0 || part.text != "") {
-      parts.push(obj([["type", str("text")], ["text", str(part.text)]]))
+      parts.push(obj([["type", jsonvalue.text("text")], ["text", jsonvalue.text(part.text)]]))
     }
     for (const image of images) {
-      parts.push(obj([["type", str("image")], ["data", str(image.data)], ["mimeType", str(image.media)]]))
+      parts.push(obj([["type", jsonvalue.text("image")], ["data", jsonvalue.text(image.data)], ["mimeType", jsonvalue.text(image.media)]]))
     }
   }
   let pairs: [string, json.Value][] = []
@@ -252,7 +248,7 @@ function startAgyBridge(): AgyBridge uses files, shell, screen, network, clock, 
   const id = kept({ expected: hash.sha256Hex(`Bearer ${token}`), listener: listening, hosts: [`127.0.0.1:${port}`, `localhost:${port}`], current: null, lends: 0, calls: new Map(), callsMade: 0, closed: false })
   accepted(id, listening)
   const origin = `http://127.0.0.1:${port}`
-  return { id, entry: obj([["type", str("http")], ["name", str("mercury")], ["url", str(`${origin}/mcp`)], ["headers", { kind: "list", list: [obj([["name", str("Authorization")], ["value", str(`Bearer ${token}`)]])] }]]) }
+  return { id, entry: obj([["type", jsonvalue.text("http")], ["name", jsonvalue.text("mercury")], ["url", jsonvalue.text(`${origin}/mcp`)], ["headers", { kind: "list", list: [obj([["name", jsonvalue.text("Authorization")], ["value", jsonvalue.text(`Bearer ${token}`)]])] }]]) }
 }
 
 function lend(bridge: AgyBridge, turn: AgyBridgeTurn): int {
@@ -357,7 +353,7 @@ function served(id: int, state: BridgeState, fd: int, r: listener.Request) uses 
 }
 
 function rpcError(status: int, code: int, message: string, id: json.Value): Answered {
-  return { status, body: json.stringify(obj([["jsonrpc", str("2.0")], ["error", obj([["code", { kind: "int", int: code }], ["message", str(message)]])], ["id", id]])), sse: false }
+  return { status, body: json.stringify(obj([["jsonrpc", jsonvalue.text("2.0")], ["error", obj([["code", { kind: "int", int: code }], ["message", jsonvalue.text(message)]])], ["id", id]])), sse: false }
 }
 
 function accepts(r: listener.Request, kind: string): bool {
@@ -365,7 +361,7 @@ function accepts(r: listener.Request, kind: string): bool {
 }
 
 function reply(id: json.Value, result: json.Value, error: json.Value): string {
-  return json.stringify(error != null ? obj([["jsonrpc", str("2.0")], ["id", id], ["error", error]]) : obj([["jsonrpc", str("2.0")], ["id", id], ["result", result]]))
+  return json.stringify(error != null ? obj([["jsonrpc", jsonvalue.text("2.0")], ["id", id], ["error", error]]) : obj([["jsonrpc", jsonvalue.text("2.0")], ["id", id], ["result", result]]))
 }
 
 function answered(id: int, message: json.Value): string uses files, shell, screen, network, clock, random, secrets {
@@ -383,9 +379,9 @@ function answered(id: int, message: json.Value): string uses files, shell, scree
       case "tools/call":
         return reply(rid, mcpServer.stamped(answerCall(id, wirecore.text(params, "name"), wirecore.at(params, "arguments")), params), null)
     }
-    return reply(rid, null, obj([["code", { kind: "int", int: -32601 }], ["message", str("Method not found")]]))
+    return reply(rid, null, obj([["code", { kind: "int", int: -32601 }], ["message", jsonvalue.text("Method not found")]]))
   } catch (e: Protocol) {
-    return reply(rid, null, obj([["code", { kind: "int", int: e.code }], ["message", str(e.message)]]))
+    return reply(rid, null, obj([["code", { kind: "int", int: e.code }], ["message", jsonvalue.text(e.message)]]))
   }
 }
 

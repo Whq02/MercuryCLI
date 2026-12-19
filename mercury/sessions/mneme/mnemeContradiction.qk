@@ -59,7 +59,7 @@ function negatedClausesOf(text: string): string[][] {
       if (!NEGATION_WORDS.includes(clause[index])) {
         continue
       }
-      const governed = mnemeText.distinct(mnemeText.contentStemsSkipping(clause.slice(index + 1), skipped()))
+      const governed = [...new Set(mnemeText.contentStemsSkipping(clause.slice(index + 1), skipped()))]
       if (governed.length > 0) {
         out.push(governed)
       }
@@ -83,7 +83,7 @@ function analyse(text: string): Analysed {
   for (const clause of negatedClauses) {
     negated = negated.concat(clause)
   }
-  return { stems: mnemeText.distinct(mnemeText.contentStemsSkipping(words, skipped())), negatedClauses, negated: mnemeText.distinct(negated), sides: mnemePolarity.polaritySides(words), valueWords: valueWordsOf(text), labelWords: labelWordCount(text), scoped: isScoped(words) }
+  return { stems: [...new Set(mnemeText.contentStemsSkipping(words, skipped()))], negatedClauses, negated: [...new Set(negated)], sides: mnemePolarity.polaritySides(words), valueWords: valueWordsOf(text), labelWords: labelWordCount(text), scoped: isScoped(words) }
 }
 
 function negationFlip(a: Analysed, b: Analysed): bool {

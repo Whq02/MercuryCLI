@@ -52,22 +52,6 @@ function record(value: json.Value): Map<string, json.Value> {
   return value != null && value.kind == "map" ? value.map : new Map()
 }
 
-function strings(value: json.Value): string[] {
-  let out: string[] = []
-  if (value != null && value.kind == "list") {
-    for (const item of value.list) {
-      if (item != null && item.kind == "string") {
-        out.push(item.string)
-      }
-    }
-  }
-  return out
-}
-
-function text(value: json.Value): string | null {
-  return value != null && value.kind == "string" ? value.string : null
-}
-
 function jsonManifest(source: string): Map<string, json.Value> fails InvalidManifest {
   const parsed = json.parse(jsonc.withoutComments(source)) catch {
     fail InvalidManifest { message: prompts.IMPACT_INVALID_JSON_MANIFEST }
@@ -90,7 +74,7 @@ function nodeManifest(mut target: Unit, file: string, source: string) uses files
     const references = data.get("references") ?? null
     if (references != null && references.kind == "list") {
       for (const reference of references.list) {
-        const path = text(record(reference).get("path") ?? null)
+        const path = jsonvalue.textOf(record(reference).get("path") ?? null)
         if (path != null) {
           target.deps.push(placed(resolve(target.dir, path.endsWith(".json") ? paths.dirname(style, path) : path)))
         }
@@ -98,12 +82,12 @@ function nodeManifest(mut target: Unit, file: string, source: string) uses files
     }
     return
   }
-  const name = text(data.get("name") ?? null)
+  const name = jsonvalue.textOf(data.get("name") ?? null)
   if (name != null) {
     target.name = name
   }
   const workspaces = data.get("workspaces") ?? null
-  const members = strings(workspaces != null && workspaces.kind == "list" ? workspaces : record(workspaces).get("packages") ?? null)
+  const members = jsonvalue.strings(workspaces != null && workspaces.kind == "list" ? workspaces : record(workspaces).get("packages") ?? null)
   if (members.length > 0) {
     target.members = members
   }
@@ -114,7 +98,7 @@ function nodeManifest(mut target: Unit, file: string, source: string) uses files
     }
   }
   for (const [dep, version] of dependencies) {
-    const spec = text(version)
+    const spec = jsonvalue.textOf(version)
     if (spec != null && regex.test(LOCAL_VERSION, spec)) {
       target.deps.push(placed(resolve(target.dir, spec.slice(spec.indexOf(":") + 1))))
       continue
@@ -122,7 +106,7 @@ function nodeManifest(mut target: Unit, file: string, source: string) uses files
     const alias = spec != null ? regex.find(ALIAS_VERSION, spec, 0) : null
     target.deps.push(named(alias != null && spec != null ? regex.group(alias, spec, 1) ?? dep : dep))
   }
-  const test = text(record(data.get("scripts") ?? null).get("test") ?? null) ?? ""
+  const test = jsonvalue.textOf(record(data.get("scripts") ?? null).get("test") ?? null) ?? ""
   if (regex.test(VITEST_WORD, test) || dependencies.has("vitest")) {
     target.runner = "vitest"
   } else if (regex.test(JEST_WORD, test) || dependencies.has("jest")) {
