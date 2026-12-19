@@ -12,7 +12,7 @@ type Placed = { profile: int, session: string, transcript: string, daemonDir: st
 
 type Listed = { chat: string, session: string, record: concourseRecord.ConcourseWorkerRecordV1, face: string, facts: seatProjections.SessionFactsV1 | null, asksRead: seatProjections.SessionAsksV1 | null, asksKey: string, asks: chatLog.LiveAsk[], place: Place }
 
-type Committed = { changed: bool, frame: json.Value, left: string[], asks: Listed[], fresh: chatLog.LiveAsk[] }
+type Committed = { changed: bool, frame: json.Value, left: string[], asks: Listed[], fresh: chatLog.LiveAsk[], finished: string[] }
 
 let running = false
 let attendedNow = false
@@ -61,6 +61,14 @@ door function frame(): json.Value {
 
 door function place(chat: string): Place | null {
   return sent.get(chat)?.place ?? null
+}
+
+door function noticePath(chat: string): string {
+  const listed = sent.get(chat) ?? null
+  const name = chatWatch.chatNameOf(chat)
+  if (listed == null || name == null) return "/"
+  const folder = folderIdOf(name.profile, listed.place.workspace)
+  return `/m/${door.machine().id}/p/${name.profile}/f/${folder}/c/${chat}`
 }
 
 door function workspaceOf(folder: string): { profile: int, workspace: string } | null {
@@ -135,7 +143,7 @@ door function commit(built: string, next: Map<string, Listed>, now: int): Commit
   const before = sent
   const changed = built != body || !primed || mutes
   const nextRev = max(now, rev + 1)
-  let out: Committed = { changed: false, frame: null, left: [], asks: [], fresh: [] }
+  let out: Committed = { changed: false, frame: null, left: [], asks: [], fresh: [], finished: [] }
   if (changed && nextRev <= revsThrough) {
     mutes = false
     body = built
@@ -149,7 +157,12 @@ door function commit(built: string, next: Map<string, Listed>, now: int): Commit
     sent = next
   }
   for (const [id, chat] of next) {
-    if (before.get(id)?.asksKey != chat.asksKey) {
+    const prior = before.get(id) ?? null
+    const settled = chat.record.lastTurnSettledAt ?? 0
+    if (primed && prior != null && settled > (prior.record.lastTurnSettledAt ?? 0)) {
+      out.finished.push(id)
+    }
+    if (prior?.asksKey != chat.asksKey) {
       out.asks.push(chat)
     }
     for (const ask of chat.asks) {
@@ -493,6 +506,9 @@ function settle(now: int) uses files, shell, screen, network, clock, random, sec
   }
   for (const chat of out.asks) {
     chatWatch.asks(chat.chat, chat.asksRead)
+  }
+  for (const id of out.finished) {
+    notices.onReply(id)
   }
   for (const ask of out.fresh) {
     notices.onAsk(ask)

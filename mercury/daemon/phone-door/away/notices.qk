@@ -200,16 +200,19 @@ function deliver(key: string, id: int): int uses files, shell, screen, network, 
 }
 
 function onAsk(ask: chatLog.LiveAsk) uses files, shell, screen, network, clock, random {
-  if (isClosing()) {
-    return
-  }
+  publish(ask.chat, ask.id, ask.expires)
+}
+
+function onReply(chat: string) uses files, shell, screen, network, clock, random {
+  publish(chat, "", null)
+}
+
+function publish(chat: string, ask: string, expires: string | null) uses files, shell, screen, network, clock, random {
+  if (isClosing()) return
+  const notice: webPush.Notice = { chat, ask, expires, path: directory.noticePath(chat) }
   for (const phone of pairing.saved()) {
-    if (phone.push == null || phone.muted.includes(ask.chat)) {
-      continue
-    }
-    const key = `${phone.device}:${ask.chat}`
-    if (queued(key, { device: phone.device, notice: { chat: ask.chat, ask: ask.id, expires: ask.expires } })) {
-      spawnDelivery(key)
-    }
+    if (phone.push == null || phone.muted.includes(chat)) continue
+    const key = `${phone.device}:${chat}`
+    if (queued(key, { device: phone.device, notice })) spawnDelivery(key)
   }
 }

@@ -11,7 +11,7 @@ type Subscription = { endpoint: string, auth: int[], p256dh: int[] }
 
 type Token = { aud: string, authorization: string, exp: int }
 
-type Notice = { chat: string, ask: string, expires: string | null }
+type Notice = { chat: string, ask: string, expires: string | null, path: string }
 
 let secret: int[] = []
 let publicKey = ""
@@ -196,7 +196,7 @@ function send(folder: string, to: Subscription, notice: Notice): string uses fil
   if (ttl <= 0) {
     return "expired"
   }
-  const body = encrypt(to, json.stringify({ kind: "map", map: { chat: { kind: "string", string: notice.chat }, ask: { kind: "string", string: notice.ask } } }))
+  const body = encrypt(to, json.stringify({ kind: "map", map: { chat: { kind: "string", string: notice.chat }, ask: { kind: "string", string: notice.ask }, path: jsonvalue.text(notice.path) } }))
   if (body == null || body.length > 4096) {
     return "failed"
   }
