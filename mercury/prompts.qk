@@ -2158,20 +2158,6 @@ function browserHeldWords(count: string, shown: string[], more: int): string { r
 function browserDroppedFolder(name: string, count: string): string { return `${name} (a folder of ${count})` }
 function browserDroppedFile(name: string, size: string): string { return `${name} (${size})` }
 const BROWSER_ANOTHER_PAGE = "another page"
-function notebookOnly(edit: string): string { return `File must be a Jupyter notebook (.ipynb file). For other file types, use the ${edit} tool.` }
-const NOTEBOOK_EDIT_MODE_INVALID = "Edit mode must be replace, insert, or delete."
-const NOTEBOOK_INSERT_NEEDS_TYPE = "Cell type is required when using edit_mode=insert."
-const NOTEBOOK_NOT_READ = "File has not been read yet. Read it first before editing it."
-const NOTEBOOK_MODIFIED_SINCE_READ = "The notebook has been modified since it was last read, either by the user or by a linter or formatter. Read it again before attempting to edit it."
-const NOTEBOOK_MISSING = "Notebook does not exist."
-const NOTEBOOK_NOT_JSON = "Notebook is not valid JSON."
-const NOTEBOOK_CELL_ID_REQUIRED = "cell_id is required for edit_mode=replace and edit_mode=delete."
-function notebookEditCellNotFound(cellId: string): string { return `Cell with ID "${cellId}" not found in notebook.` }
-function notebookCellOutOfRange(index: int): string { return `Cell index ${index} is out of range for this notebook.` }
-function notebookCellUpdated(cellId: string, source: string): string { return `Updated cell ${cellId} with ${source}` }
-function notebookCellInserted(cellId: string, source: string): string { return `Inserted cell ${cellId} with ${source}` }
-function notebookCellDeleted(cellId: string): string { return `Deleted cell ${cellId}` }
-function uncheckedSinceRead(path: string): string { return `${path} could not be checked for changes since it was read (EACCES: permission denied, stat '${path}') \u{2014} read it again, then retry` }
 function noSuchFileOpen(path: string): string { return `ENOENT: no such file or directory, open '${path}'` }
 function cannotSetOnNull(key: string): string { return `Cannot set properties of null (setting '${key}')` }
 function cannotCreateProperty(key: string, kind: string, value: string): string { return `Cannot create property '${key}' on ${kind} '${value}'` }

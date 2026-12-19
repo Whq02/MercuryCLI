@@ -1,0 +1,17 @@
+const TERMS = [
+  "Jupyter",
+  "JSON",
+  "EACCES",
+  "stat",
+  "noun:cell",
+  "noun:cell type",
+  "noun:cell index",
+  "noun:cell id",
+  "noun:linter",
+  "noun:formatter",
+  "noun:notebook",
+  "noun:Jupyter notebook",
+  "noun:regular file",
+  "noun:property",
+  "noun:properties",
+]
