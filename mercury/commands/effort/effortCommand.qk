@@ -83,6 +83,10 @@ function executeEffort(args: string, stored: string, target: route.Target, model
   return { message: `Effort set to ${level} \u{2014} saved as your default for future sessions.${trailing}`, changed: true, value: level }
 }
 
+function levelsForSelection(target: route.Target) uses files, shell, network, screen, clock, random, secrets {
+  catalogueOnDemand.readCatalogueIfPending(target.family, false)
+}
+
 function selected(input: string, target: route.Target): string | null {
   const word = input.trim()
   return modelEffort.selectableEffortLevels(target).includes(word) ? word : effortLadder.normalizeEffortLevelString(word)
@@ -104,7 +108,7 @@ function session(): string uses files, shell {
   return modelEffort.sessionEffort(saved(), modelEffort.describeEffortEnvOverride())
 }
 
-function opened(chatting: chat.Chatting): bool uses files, shell, screen, secrets, clock {
+function opened(chatting: chat.Chatting): bool uses files, shell, screen, secrets, clock, network, random {
   if (!chat.screened()) {
     return false
   }
@@ -116,6 +120,7 @@ function opened(chatting: chat.Chatting): bool uses files, shell, screen, secret
   let standing = modelEffort.NO_EFFORT_CONTROL_LABEL
   let takes = false
   if (target != null) {
+    levelsForSelection(target)
     const truth = modelEffort.resolveEffortTruth(target, word)
     standing = truth.label
     takes = truth.supportsEffort
@@ -161,15 +166,20 @@ function applied(result: EffortCommandResult, mut chatting: chat.Chatting) uses 
 }
 
 function settle(args: string, mut chatting: chat.Chatting): EffortReceipt uses files, shell, screen, secrets, network, clock, random {
-  const want = wanted(args, chatting.target)
-  const model = engineModel.renderModelName(chatting.selector)
   const session = focusedConnector.focusedSessionId()
+  const selector = session == "" ? chatting.selector : focusedConnector.modelFacts().effective
+  const target = session == "" ? chatting.target : route.pick(selector) ?? chatting.target
+  const model = engineModel.renderModelName(selector)
   const lower = args.trim().toLowerCase()
   if (session != "" && (lower == "status" || lower == "current")) {
     return { text: showSeatEffort(focusedConnector.modelFacts()), seat: false }
   }
+  if (!HELP_TOKENS.includes(lower) && !INFO_TOKENS.includes(lower) && wanted(args, target) == null) {
+    levelsForSelection(target)
+  }
+  const want = wanted(args, target)
   const trouble = want == null ? "" : settings.updateSettingsAt(["engine", "effort"], want == "" ? null : { kind: "string", string: want })
-  const result = executeEffort(args, chatting.effort, chatting.target, model, trouble, modelEffort.describeEffortEnvOverride())
+  const result = executeEffort(args, chatting.effort, target, model, trouble, modelEffort.describeEffortEnvOverride())
   if (result.changed && session != "" && want != null) {
     return seated(session, modelEffort.toPersistableEffort(want), result, model, chatting)
   }

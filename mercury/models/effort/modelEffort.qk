@@ -117,6 +117,12 @@ function unserved(): EffortVocabularyView {
 }
 
 function effortVocabularyFor(target: route.Target): EffortVocabularyView {
+  if (target.family == "openai") {
+    const row = openaiCatalogue.liveGptModel(target.model)
+    if (row != null && (row.reasoningEffortsStated || row.supportedReasoningEfforts.length > 0)) {
+      return row.supportedReasoningEfforts.length == 0 ? unserved() : { kind: "provider", vocabulary: row.supportedReasoningEfforts, thinkingGated: false, thinkingOffWire: null, steps: new Map() }
+    }
+  }
   if (target.family == "local") {
     return target.wire == "responses" ? { kind: "provider", vocabulary: effortLadder.EFFORT_LEVELS, thinkingGated: false, thinkingOffWire: null, steps: new Map() } : unserved()
   }
@@ -263,7 +269,7 @@ function resolveEffortTruthWithEnv(target: route.Target, sessionEffortValue: str
   const stated = rawRequest
   if (target.family == "openai") {
     const row = openaiCatalogue.liveGptModel(target.model)
-    const live = row != null && row.supportedReasoningEfforts.length > 0
+    const live = row != null && (row.reasoningEffortsStated || row.supportedReasoningEfforts.length > 0)
     const vocabulary = row != null && live ? row.supportedReasoningEfforts : wireWords(target.variant)
     if (vocabulary.length == 0) {
       if (target.variant == "noeffort" || (row != null && row.reasoningEffortsStated)) {

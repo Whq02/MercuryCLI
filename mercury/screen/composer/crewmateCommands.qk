@@ -114,7 +114,7 @@ function setModel(seat: string, id: string): string uses shell, secrets, files {
   }
 }
 
-function setEffort(seat: string, args: string): string uses shell, secrets, files {
+function setEffort(seat: string, args: string): string uses files, shell, network, screen, clock, random, secrets {
   const kept = crew.current(seat)
   if (kept == null) {
     return crewmateWords.crewmateCommandUnreachableWords(seat, "effort")
@@ -126,7 +126,10 @@ function setEffort(seat: string, args: string): string uses shell, secrets, file
       crew.switched(seat, callModelRouter.open(kept.on.selector, ""), "")
       return crewmateWords.crewmateEffortClearedWords(seat, running)
     }
-    const level = effortLadder.normalizeEffortLevelString(token)
+    if (effortCommand.selected(args, kept.on.target) == null) {
+      effortCommand.levelsForSelection(kept.on.target)
+    }
+    const level = effortCommand.selected(args, kept.on.target)
     if (level == null) {
       return `Valid options: ${effortLadder.EFFORT_LEVELS.join("|")}|auto \u{2014} "${args}" is not an effort option.`
     }
