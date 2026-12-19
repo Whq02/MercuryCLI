@@ -1330,6 +1330,23 @@ function symbol(h: int, library: int, name: int): int {
   return table == 0 ? 0 : rt_native.direct(h, load(table + 8), library, name, 0)
 }
 
+function shaStart(h: int, state: int): bool {
+  const init = symbol(h, -2, literal("CC_SHA256_Init") + layout.TEXT)
+  const update = symbol(h, -2, literal("CC_SHA256_Update") + layout.TEXT)
+  const finish = symbol(h, -2, literal("CC_SHA256_Final") + layout.TEXT)
+  store(state, update)
+  store(state + 8, finish)
+  return init != 0 && update != 0 && finish != 0 && (rt_native.direct(h, init, state + 16, 0, 0) & 0xffffffff) == 1
+}
+
+function shaUpdate(h: int, state: int, bytes: int, size: int): bool {
+  return (rt_native.direct(h, load(state), state + 16, bytes, size) & 0xffffffff) == 1
+}
+
+function shaFinish(h: int, state: int, out: int): bool {
+  return (rt_native.direct(h, load(state + 8), out, state + 16, 0) & 0xffffffff) == 1
+}
+
 function borrow(h: int, size: int): int {
   const make = symbol(h, -2, literal("calloc") + layout.TEXT)
   return make == 0 ? 0 : rt_native.direct(h, make, 1, size, 0)

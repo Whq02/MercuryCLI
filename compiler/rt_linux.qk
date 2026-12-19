@@ -584,6 +584,43 @@ const LISTEN = 0xc90032
 const ACCEPT = 0xf20120
 const REUSE = 2
 const ABORTED = -103
+const AF_ALG = 38
+const MORE = 0x8000
+
+function shaStart(h: int, state: int): bool {
+  const algorithm = retrying(SOCKET, AF_ALG, 0x80005, 0, 0)
+  if (algorithm < 0) {
+    return false
+  }
+  store(state, AF_ALG)
+  rt_bytes.copy(state + 2, literal("hash") + layout.TEXT, 4)
+  rt_bytes.copy(state + 24, literal("sha256") + layout.TEXT, 6)
+  const bound = retrying(BIND, algorithm, state, 88, 0)
+  const fd = bound == 0 ? retrying(ACCEPT, algorithm, 0, 0, 0x80000) : -1
+  close(algorithm)
+  store(state, fd)
+  return fd >= 0
+}
+
+function shaUpdate(h: int, state: int, bytes: int, size: int): bool {
+  let at = 0
+  while (at < size) {
+    const sent = retrying(SEND, load(state), bytes + at, size - at, MORE | NO_SIGNAL)
+    if (sent <= 0) {
+      return false
+    }
+    at += sent
+  }
+  return true
+}
+
+function shaFinish(h: int, state: int, out: int): bool {
+  const fd = load(state)
+  const got = retrying(RECEIVE, fd, out, 32, 0)
+  close(fd)
+  return got == 32
+}
+
 function netSend(fd: int, ptr: int, size: int): int {
   return timed(retrying(SEND, fd, ptr, size, NO_SIGNAL))
 }

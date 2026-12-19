@@ -372,6 +372,28 @@ function digest(h: int, path: int): int {
   }
   const room = rt_heap.scratch(h, CHUNK + 192)
   const state = rt_heap.scratch(h, 576)
+  if (rt_os.shaStart(h, state)) {
+    const out = state + 512
+    let got = rt_os.read(fd, room, CHUNK)
+    while (got > 0) {
+      if (!rt_os.shaUpdate(h, state, room, got)) {
+        got = -5
+        break
+      }
+      got = rt_os.read(fd, room, CHUNK)
+    }
+    rt_os.close(fd)
+    const done = rt_os.shaFinish(h, state, out)
+    if (got < 0 || !done) {
+      return got < 0 ? got : -5
+    }
+    const text = rt_text.make(h, 64)
+    for (let i = 0; i < 64; i += 1) {
+      const digit = load8(out + (i >> 1)) >> (4 - 4 * (i & 1)) & 15
+      store8(text + layout.TEXT + i, digit < 10 ? 48 + digit : 87 + digit)
+    }
+    return text
+  }
   store(state, 0x6a09e667)
   store(state + 8, 0xbb67ae85)
   store(state + 16, 0x3c6ef372)

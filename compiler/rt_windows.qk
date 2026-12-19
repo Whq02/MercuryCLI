@@ -1660,6 +1660,41 @@ function symbol(h: int, library: int, name: int): int {
   return syscall(PROC_ADDRESS, library, name, 0, 0, 0, 0)
 }
 
+const OPEN_ALGORITHM = 156
+const CREATE_HASH = 157
+const HASH_DATA = 158
+const FINISH_HASH = 159
+const DESTROY_HASH = 160
+const CLOSE_ALGORITHM = 161
+
+function shaStart(h: int, state: int): bool {
+  const name = widen(h, literal("SHA256") + layout.TEXT)
+  if (name == 0) {
+    return false
+  }
+  const opened = syscall(OPEN_ALGORITHM, state, name, 0, 0, 0, 0)
+  rt_heap.free(h, name)
+  if ((opened & 0xffffffff) != 0) {
+    return false
+  }
+  if ((syscall(CREATE_HASH, load(state), state + 8, 0, 0, 0, 0, 0) & 0xffffffff) != 0) {
+    syscall(CLOSE_ALGORITHM, load(state), 0, 0, 0, 0, 0)
+    return false
+  }
+  return true
+}
+
+function shaUpdate(h: int, state: int, bytes: int, size: int): bool {
+  return (syscall(HASH_DATA, load(state + 8), bytes, size, 0, 0, 0) & 0xffffffff) == 0
+}
+
+function shaFinish(h: int, state: int, out: int): bool {
+  const result = syscall(FINISH_HASH, load(state + 8), out, 32, 0, 0, 0)
+  syscall(DESTROY_HASH, load(state + 8), 0, 0, 0, 0, 0)
+  syscall(CLOSE_ALGORITHM, load(state), 0, 0, 0, 0, 0)
+  return (result & 0xffffffff) == 0
+}
+
 function borrow(h: int, size: int): int {
   const kernel = library(h, literal("kernel32.dll") + layout.TEXT)
   const make = kernel == 0 ? 0 : symbol(h, kernel, literal("LocalAlloc") + layout.TEXT)
