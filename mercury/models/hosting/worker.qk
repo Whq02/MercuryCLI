@@ -665,7 +665,7 @@ type WatchHit = { name: hostVendors.HostVendorId, offer: runpod.HostOffer }
 
 type WatchRead = { offer: runpod.HostOffer | null, hit: hostVendors.HostVendorId, volume: hostVolumes.KeptVolume | null, outside: string }
 
-function watchRead(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVendors.HostVendorId, hostVendors.HostVendor>, maxPrice: float, current: hostStore.HostRecord): WatchRead uses files, shell, network, clock, random, screen fails hostVendors.VendorFailure | WatchStage {
+function watchRead(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVendors.HostVendorId, hostVendors.HostVendor>, maxPrice: float, current: hostStore.HostRecord): WatchRead uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure | WatchStage {
   let failures: string[] = []
   let hits: WatchHit[] = []
   for (const name of clients.keys()) {
@@ -716,6 +716,17 @@ function watchRead(ctx: JobCtx, recipe: recipes.HostRecipe, clients: Map<hostVen
       const cheapest = listed.sort((a, b) => a.price < b.price ? -1 : a.price > b.price ? 1 : 0)
       offer = cheapest.length > 0 ? cheapest[0] : null
     }
+  }
+  const vastClient = clients.get("vast")?.vast
+  if (offer != null && hit == "vast" && vastClient != null && wantsVolume) {
+    const disk = catch vastVolumes.vastRentalVolume(vastClient, offer)
+    if (!disk.ok) {
+      if (jobStopped(ctx.id) || unauthorized(() => { fail disk.failure })) {
+        fail disk.failure
+      }
+      fail WatchStage { stage: "Vast.ai volume not ready", message: disk.failure.message }
+    }
+    volume = disk.value
   }
   return { offer, hit, volume, outside }
 }

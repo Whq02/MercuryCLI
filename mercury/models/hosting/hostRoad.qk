@@ -569,6 +569,20 @@ function watchRow(row: hostStore.HostRecord): llmHost.LlmHostRow {
   return { value: `watch:${row.id}`, label: `${row.name} \u{b7} ${row.id} \u{b7} WATCHING \u{2264} ${price(row.maxPrice ?? row.price)} \u{b7} Cancel` }
 }
 
+function paidVastStock(api: vast.VastClient, disk: hostVolumes.KeptVolume): string uses files, shell, network, clock, secrets {
+  const recipe = disk.recipeRow
+  const machine = disk.machineId
+  if (recipe == null || machine == null) {
+    return ""
+  }
+  const stock = catch readVendor("vast", "stock", () => vast.recipeOffers(api, [recipe]))
+  if (!stock.ok) {
+    return " \u{b7} stock on that machine unread"
+  }
+  const offer = stock.value.find(row => row.machineId == machine)
+  return offer == null ? " \u{b7} no stock on that machine right now \u{b7} w watch it" : " \u{b7} " + hostDoor.shape(offer.recipe) + " in stock on that machine at " + price(offer.price)
+}
+
 function vastVolumeRows(): llmHost.LlmHostRow[] uses files, shell, clock, random, network, screen, secrets {
   const api = clientOf("vast")?.vast
   if (api == null) {
@@ -584,7 +598,7 @@ function vastVolumeRows(): llmHost.LlmHostRow[] uses files, shell, clock, random
   for (const record of kept) {
     if (record.state != "gone") {
       const found = live.find(row => String(row.id) == record.id)
-      rows.push({ value: "vastvolume:" + record.id, label: vastVolumes.vastVolumeLabel(record, found) })
+      rows.push({ value: "vastvolume:" + record.id, label: vastVolumes.vastVolumeLabel(record, found) + paidVastStock(api, record) })
     }
   }
   return rows
@@ -611,7 +625,8 @@ function podsRoad(door: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
   while (true) {
     read = paidPods()
     let rows: llmHost.LlmHostRow[] = (runpodVolumes() ?? []).map(volume => volumeRow(volume))
-    rows.push(...vastVolumeRows())
+    const diskRows = vastVolumeRows()
+    rows.push(...diskRows)
     rows.push(...modalVolumeRows())
     for (const row of hostJobs.activeHostWatches()) {
       rows.push(watchRow(row))
@@ -619,7 +634,8 @@ function podsRoad(door: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     for (const pod of read.pods) {
       rows.push({ value: paidValue(pod), label: paidWords(pod) })
     }
-    id = door.startsWith("pod:") ? door.slice(4) : ask({ step: "paid-pods", title: llmhostWords.word("paid"), found: paidSummary(read), willRun: "", rows })
+    const keys: llmHost.LlmHostKey[] = diskRows.length > 0 ? [{ key: "d", value: "delete", label: "delete" }, { key: "w", value: "watch", label: "watch stock" }] : []
+    id = door.startsWith("pod:") ? door.slice(4) : ask({ step: "paid-pods", title: llmhostWords.word("paid"), found: paidSummary(read), willRun: "", keys, rows })
     if (id != "refresh") {
       break
     }
@@ -643,7 +659,16 @@ function podsRoad(door: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     }
     return vastVolumes.vastVolumeDeleteDoor(client, picked.slice(picked.lastIndexOf(":") + 1), ask, emit)
   }
-  if (picked.startsWith("watch:") && !hostJobs.activeHostWatches().some(row => `watch:${row.id}` == picked)) {
+  if (picked.startsWith("watch:vastvolume:")) {
+    const kept = hostVolumes.readKeptVolume(picked.slice("watch:vastvolume:".length))
+    const recipe = kept?.recipeRow
+    if (recipe == null || kept == null || kept.kind != "vast" || kept.state == "gone") {
+      return { ok: false, words: "That volume no longer names a recipe; nothing was started." }
+    }
+    const watched = watchRoad(recipe, ["vast"], null, ask, emit)
+    return watched.kind == "result" ? watched.result : stoppedOf(freshRun("vast"))
+  }
+  if (picked.startsWith("delete:") || picked.startsWith("watch:") && !hostJobs.activeHostWatches().some(row => `watch:${row.id}` == picked)) {
     return stoppedOf(freshRun("runpod"))
   }
   if (picked.startsWith("watch:")) {
@@ -1464,12 +1489,23 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
   if (connected.length == 0) {
     return { kind: "result", result: { ok: false, words: "No connected provider to watch. Connect one from the model screen first; nothing was rented." } }
   }
+  const keptVolumes: hostVolumes.KeptVolume[] = hostVolumes.keptVolumes() catch {
+    []
+  }
+  const vastDisk = connected.length == 1 && connected[0] == "vast" ? keptVolumes.find(row => row.kind == "vast" && row.state == "kept" && hostVolumes.matchesVolume(row, watchRecipe)) : null
+  const vastClient = clients.get("vast")
+  if (vastDisk != null && vastClient != null) {
+    try {
+      readVendor("vast", "stock", () => hostVendors.offers(vastClient))
+    } catch {
+    }
+  }
   let shapes: KnownShape[] = []
   for (const id of connected) {
     const client = clients.get(id)
     if (client != null) {
       for (const row of hostVendors.shapes(client)) {
-        if (hostDoor.modelTitle(row.recipe) == chosenModel) {
+        if (hostDoor.modelTitle(row.recipe) == chosenModel && (vastDisk == null || row.machineId == vastDisk.machineId)) {
           shapes.push({ vendor: id, row })
         }
       }
@@ -1481,24 +1517,23 @@ function watchRoad(watchRecipe: recipes.HostRecipe, watchVendors: hostVendors.Ho
   const catalogueWords = cataloguePrice == null ? "no catalogue price now" : `catalogue ${price(cataloguePrice)}${connected.length > 1 && knownShape != null ? ` at ${hostVendors.vendorLabel(knownShape.vendor)}` : ""}`
   const providers = connected.map(hostVendors.vendorLabel).join(", ")
   const managedAll = connected.every(id => clients.get(id)?.capabilities.managed ?? false)
-  const keptVolumes: hostVolumes.KeptVolume[] = hostVolumes.keptVolumes() catch {
-    []
-  }
   const runpodVolume = connected.includes("runpod") ? keptVolumes.find(row => row.kind != "vast" && hostVolumes.matchesVolume(row, watchRecipe) && row.state != "gone") : null
-  const context: weightsSource.WeightsSourceDefaults = { recipe: watchRecipe, vendor: connected.find(id => id != "huggingface") ?? connected[0], managed: managedAll, volume: runpodVolume, volumeReason: runpodVolume == null ? "no kept volume for this model on the watched providers \u{b7} /llmhost \u{2192} Bank \u{2192} m mirrors to one" : undefined }
+  const watchVolume = vastDisk ?? runpodVolume
+  const watchScope = vastDisk == null ? "" : "Watch only " + vastVolumes.machineWords(vastDisk) + ", where your volume keeps the weights; other machines are not rented. The volume bills " + hostVolumes.vastVolumeBilling(vastDisk.price, vastDisk.size, vastDisk.storageCost) + ". "
+  const context: weightsSource.WeightsSourceDefaults = { recipe: watchRecipe, vendor: connected.find(id => id != "huggingface") ?? connected[0], managed: managedAll, volume: watchVolume, volumeReason: runpodVolume == null ? "no kept volume for this model on the watched providers \u{b7} /llmhost \u{2192} Bank \u{2192} m mirrors to one" : undefined }
   let watchSource = weightsSource.weightsSourceDefault(context)
   let ceiling = cataloguePrice
   while (true) {
     const window = watchRecipe.contextPerSlot ?? watchRecipe.context
     const limit = ceiling
     const found = `${watchRecipe.label} \u{b7} ${hostDoor.shape(watchRecipe)} \u{b7} ${shapes.length > 0 ? "watch for stock" : "no stock now"} \u{b7} ${limit == null ? `${catalogueWords} \u{b7} set a price ceiling` : `ceiling ${price(limit)} (${catalogueWords})${budget != null ? ` \u{b7} ~${spendSpelling.fixed(budget / limit, 1)}h for $${budget}` : ""}`}${connected.length > 1 ? ` \u{b7} ${providers}` : ""}`
-    const willRun = `${window != null ? `${projectBoundary.grouped(window)} context \u{b7} ` : ""}${watchRecipe.diskGb} GB disk extra. Rents automatically at or below the ceiling; storage bills separately. Stops after 12 hours or on Cancel.`
+    const willRun = watchScope + `${window != null ? `${projectBoundary.grouped(window)} context \u{b7} ` : ""}${watchRecipe.diskGb} GB disk extra. Rents automatically at or below the ceiling; storage bills separately. Stops after 12 hours or on Cancel.`
     let rows: llmHost.LlmHostRow[] = []
     if (limit != null) {
       rows.push({ value: "watch", label: `${llmhostWords.word("watchConfirm")} (${price(limit)})` })
     }
     rows.push({ value: "ceiling", label: cataloguePrice == null ? "Set a price ceiling" : `Set a lower price ceiling (catalogue ${price(cataloguePrice)})` })
-    rows.push({ value: weightsSource.WEIGHTS_SOURCE_ROW, label: `Weights: ${weightsSource.weightsSourceWords(watchSource, watchRecipe, runpodVolume)} \u{2014} change` })
+    rows.push({ value: weightsSource.WEIGHTS_SOURCE_ROW, label: `Weights: ${weightsSource.weightsSourceWords(watchSource, watchRecipe, watchVolume)} \u{2014} change` })
     rows.push({ value: "models", label: "Choose another model" })
     rows.push({ value: "cancel", label: llmhostWords.word("cancel") })
     const confirmWatch = ask({ step: "rent-confirm", lines: hostCosts.hostPriceLines(watchRecipe, limit) ?? [], title: llmhostWords.word("rentalConfirm"), found, willRun, rows })
