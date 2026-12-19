@@ -413,6 +413,50 @@ function readRelayLedger(id: string): RelayLedger | null uses files, shell {
   return parsed
 }
 
+function resolveTarget(record: runnerLease.RunnerRecord, boxes: hostBoxes.HostBox[]): string {
+  const labelled = record.targetLabel
+  if (labelled != null && labelled != "") {
+    return labelled
+  }
+  if (record.vendor == "box") {
+    const target = record.target
+    if (target == null) {
+      return "box:"
+    }
+    const port = target.port ?? 22
+    const exact = boxes.find(b => b.kind == "ssh" && b.target != null && b.target.host == target.host && (b.target.port ?? 22) == port && b.target.user == target.user && b.target.key == target.key)
+    const matched = exact ?? boxes.find(b => b.kind == "ssh" && b.target != null && b.target.host == target.host && (b.target.port ?? 22) == port)
+    return matched != null ? `box:${matched.name}` : `box:${target.host}`
+  }
+  if (record.vendor == "vast") {
+    return "vast"
+  }
+  const resource = record.resourceId
+  return resource != null && resource != "" ? `modal:${resource}` : "modal"
+}
+
+function inferRunnerKind(record: runnerLease.RunnerRecord, hasRelay: bool): string uses files, shell {
+  if (record.kind == "agent") {
+    return "agent"
+  }
+  if (record.kind == "ci") {
+    return "ci"
+  }
+  if (hasRelay) {
+    return "agent"
+  }
+  const tail = runnerEvents.readRunnerEvents(record.id, 0) catch { return "" }
+  for (const line of tail.lines.slice(0, 8)) {
+    if (line.includes("\"type\":\"node\"") || line.includes("\"type\":\"staged\"") || line.includes("\"type\":\"started\"") || line.includes("\"type\":\"attached\"")) {
+      return "agent"
+    }
+    if (line.includes("\"type\":\"runtime\"") || line.includes("\"type\":\"verdict\"")) {
+      return "ci"
+    }
+  }
+  return ""
+}
+
 function rowOf(line: string): Row | null {
   const row = json.parse<Row>(line) catch { return null }
   return row
@@ -1508,7 +1552,11 @@ function agentPrint(mut v: AgentView, text: string) uses screen, files, shell, c
     const ended = regex.find(ENDED_RE, text, 0)
     if (ended != null) {
       const runner = regex.group(ended, text, 1) ?? ""
-      const why = regex.group(ended, text, 2) ?? ""
+      let why = regex.group(ended, text, 2) ?? ""
+      const record: runnerLease.RunnerRecord | null = runnerLease.readRunnerRecord(runner) catch { null }
+      if (record != null) {
+        why = reasonWords(record.reason ?? record.status)
+      }
       termLine(v.term, `Runner ${runner} has ended (${why}), so there is nothing to follow. Its log: mercury cloud logs ${runner}`)
       return
     }
@@ -1556,6 +1604,10 @@ function agentClose(mut v: AgentView) uses screen {
   v.finish = null
 }
 
+function seedOf(record: runnerLease.RunnerRecord, target: string, id: string): ReplaySeed {
+  return { target, vendor: record.vendor, id, expires: record.expiresAt, rate: record.vendor == "box" ? null : record.pricePerHour }
+}
+
 function sessionOf(action: string, term: Terminal, ci: CiView | null, agent: AgentView | null, requested: string | null): CloudSession {
   return { action, term, ci, agent, requested, logId: "", logRunning: false }
 }
@@ -1584,6 +1636,10 @@ function createCloudSession(action: string | null, rest: string[], out: CloudStr
 }
 
 function write(mut s: CloudSession, line: string) uses screen, files, shell, clock fails json.BadJson | json.Mismatch {
+  if (s.action == "logs") {
+    logsWrite(s, line)
+    return
+  }
   if (s.ci != null) {
     ciWrite(s.ci, line)
     return
@@ -1696,4 +1752,229 @@ function modePrint(mut s: CloudSession, text: string) uses screen, files, shell 
     return
   }
   printUsage(s, "mode", text)
+}
+
+function renderLs(mut s: CloudSession, records: runnerLease.RunnerRecord[]) uses screen, files, shell, clock {
+  if (records.length == 0) {
+    termLine(s.term, "No runners yet. Start one: mercury cloud ci --target box:NAME -- COMMAND")
+    return
+  }
+  const now = clock.now()
+  const boxes = hostBoxes.listBoxes()
+  let running: runnerLease.RunnerRecord[] = []
+  let toClear: runnerLease.RunnerRecord[] = []
+  let ended: runnerLease.RunnerRecord[] = []
+  for (const r of records) {
+    const expired = (parsedMs(r.expiresAt) ?? now + 1) <= now
+    if (r.status == "released") {
+      ended.push(r)
+    } else if (r.status == "unconfirmed" && r.vendor == "box" && expired) {
+      ended.push(r)
+    } else if (r.status == "unconfirmed" || (r.status == "running" && expired)) {
+      toClear.push(r)
+    } else {
+      running.push(r)
+    }
+  }
+  const cutoff = now - 24 * 60 * 60 * 1000
+  const recentEnded = ended.filter(r => {
+    const parsed = parsedMs(r.endedAt ?? r.startedAt)
+    return parsed == null || parsed >= cutoff
+  })
+  const olderCount = ended.length - recentEnded.length
+  if (running.length > 0) {
+    let rentalRateSum = 0.0
+    let rentalComputeSum = 0.0
+    let modelSpendSum = 0.0
+    let rows: string[] = []
+    for (const record of running) {
+      const target = resolveTarget(record, boxes)
+      const relay = readRelayLedger(record.id)
+      const what = inferRunnerKind(record, relay != null)
+      const elapsedMs = max(0, now - (parsedMs(record.startedAt) ?? now))
+      const priced = record.pricePerHour
+      const rate = record.vendor == "box" || priced == null || !Number.isFinite(priced) ? null : priced
+      const rentalCompute = rate == null ? 0.0 : rate * Math.min(0.0 + (record.providerSeconds ?? 0), elapsedMs / 1000.0) / 3600.0
+      if (rate != null) {
+        rentalRateSum += rate
+        rentalComputeSum += rentalCompute
+      }
+      if (relay != null) {
+        modelSpendSum += relay.spentUsd
+      }
+      if (record.status == "opening") {
+        rows.push("  " + joined([target, what, "opening", `started ${duration(elapsedMs)} ago`, record.id]))
+      } else {
+        const rentalParts: string[] = rate == null ? [] : [`${money(rate)}/hr`, `${approxMoney(rentalCompute)} so far`]
+        const spendPart = relay != null ? `${countWord(relay.calls, "call")}, ${approxMoney(relay.spentUsd)} of ${exactMoney(relay.maxUsd)}` : ""
+        rows.push("  " + joined([target, what, `running ${duration(elapsedMs)}`, ...rentalParts, `ends by ${clockAt(record.expiresAt)}`, spendPart, record.id]))
+      }
+    }
+    let heading = ["RUNNING", `${running.length}`]
+    if (rentalRateSum > 0.0) {
+      heading.push(`${money(rentalRateSum)}/hr now`)
+    }
+    if (modelSpendSum > 0.0 && rentalComputeSum == 0.0) {
+      heading.push(`${approxMoney(modelSpendSum)} of model calls so far`)
+    } else if (modelSpendSum + rentalComputeSum > 0.0) {
+      heading.push(`${approxMoney(modelSpendSum + rentalComputeSum)} so far`)
+    }
+    termLine(s.term, joined(heading))
+    for (const row of rows) {
+      termLine(s.term, row)
+    }
+  }
+  if (toClear.length > 0) {
+    let mayBillSum = 0.0
+    let clearRows: string[] = []
+    for (const record of toClear) {
+      const target = resolveTarget(record, boxes)
+      const relay = readRelayLedger(record.id)
+      const what = inferRunnerKind(record, relay != null)
+      if (record.status == "unconfirmed") {
+        const cause = shortCause(record.reason)
+        const priced = record.pricePerHour
+        const rate = record.vendor == "box" || priced == null || !Number.isFinite(priced) ? null : priced
+        if (rate != null) {
+          mayBillSum += rate
+        }
+        if (record.vendor == "vast") {
+          const resource = record.resourceId
+          const inst = resource != null && resource != "" ? `Vast.ai instance ${resource}` : ""
+          const stateWord = cause != "" ? `destroy not confirmed (${cause})` : "destroy not confirmed"
+          clearRows.push("  " + joined([target, inst, what, stateWord, rate != null ? `may still bill ${money(rate)}/hr` : "", record.id]))
+        } else {
+          const mayBill = rate != null && record.vendor == "modal" ? `may bill ${money(rate)}/hr until ${clockAt(record.expiresAt)}` : ""
+          clearRows.push("  " + joined([target, what, "cleanup not confirmed", cause, mayBill, record.id]))
+        }
+      } else {
+        clearRows.push("  " + joined([target, what, `past its time limit since ${clockAt(record.expiresAt)}`, record.id]))
+      }
+    }
+    termLine(s.term, joined(["TO CLEAR", `${toClear.length}`, mayBillSum > 0.0 ? `may still bill ${money(mayBillSum)}/hr` : "", "mercury cloud down <id> checks each and clears it"]))
+    for (const row of clearRows) {
+      termLine(s.term, row)
+    }
+  }
+  if (recentEnded.length > 0) {
+    termLine(s.term, `ENDED \u{b7} ${recentEnded.length} in the last 24 hours`)
+    for (const record of recentEnded) {
+      const target = resolveTarget(record, boxes)
+      const what = inferRunnerKind(record, false)
+      const stamp = record.endedAt ?? (record.status == "unconfirmed" ? record.expiresAt : record.startedAt)
+      const stateText = record.status == "unconfirmed" ? "ended at its time limit \u{b7} cleanup not confirmed" : reasonWords(record.reason)
+      termLine(s.term, "  " + joined([target, what, stateText, clockAt(stamp), record.id]))
+    }
+  }
+  if (olderCount > 0) {
+    termLine(s.term, `${olderCount} older ${olderCount == 1 ? "runner is" : "runners are"} not shown \u{b7} mercury cloud ls --json lists every one`)
+  }
+  termLine(s.term, "mercury cloud attach <id> follows a running runner \u{b7} logs <id> prints its log \u{b7} down <id> stops it")
+}
+
+function beginLogs(mut s: CloudSession, id: string) uses screen, files, shell, clock fails computeTransport.ComputeFailed {
+  s.logId = id
+  const record = runnerLease.readRunnerRecord(id)
+  const target = resolveTarget(record, hostBoxes.listBoxes())
+  const what = inferRunnerKind(record, readRelayLedger(id) != null)
+  s.logRunning = record.status == "running" || record.status == "opening"
+  termLine(s.term, `Log of runner ${id} \u{b7} ${target} \u{b7} started ${clockAt(record.startedAt)}`)
+  const seed = seedOf(record, target, id)
+  const quiet: Tell = (_words: string) => {}
+  if (what == "agent") {
+    s.agent = agentOf([], s.term.out, quiet, seed, false)
+  } else {
+    s.ci = ciOf([], s.term.out, quiet, seed, false)
+  }
+}
+
+function logsWrite(mut s: CloudSession, line: string) uses screen, files, shell, clock fails json.BadJson | json.Mismatch {
+  const trimmed = line.trimEnd()
+  if (trimmed == "") {
+    return
+  }
+  const parsed = json.parse(trimmed) catch {
+    termLine(s.term, trimmed)
+    return
+  }
+  const kind = wirecore.text(parsed, "type")
+  if (kind == "omitted") {
+    const events = wirecore.at(parsed, "events")
+    const bytes = wirecore.at(parsed, "bytes")
+    if (events != null && events.kind == "int") {
+      termLine(s.term, `\u{2026} ${events.int} earlier lines are no longer kept`)
+    } else if (bytes != null && bytes.kind == "int") {
+      termLine(s.term, `\u{2026} one line too large to keep (${textFormat.formatFileSize(bytes.int)})`)
+    }
+    return
+  }
+  if (kind == "cursor") {
+    logsInnerClose(s)
+    const next = wirecore.at(parsed, "next")
+    if (s.logRunning && next != null && next.kind == "int") {
+      termLine(s.term, `Still running. Later lines: mercury cloud logs ${s.logId} --from ${next.int} \u{b7} follow it live: mercury cloud attach ${s.logId}`)
+    }
+    return
+  }
+  if (s.ci != null) {
+    ciWrite(s.ci, trimmed)
+  } else if (s.agent != null) {
+    agentWrite(s.agent, trimmed)
+  }
+}
+
+function logsInnerClose(mut s: CloudSession) uses screen {
+  if (s.ci != null) {
+    ciClose(s.ci)
+  } else if (s.agent != null) {
+    agentClose(s.agent)
+  }
+}
+
+function runDown(mut s: CloudSession, id: string, release: () => void uses files, shell, network, clock, random, secrets, screen fails DownFailed, forget: () => void uses files, shell) : int uses screen, files, shell, network, clock, random, secrets fails computeTransport.ComputeFailed {
+  const record = runnerLease.readRunnerRecord(id)
+  if (record.status == "released") {
+    forget()
+    termLine(s.term, `Runner ${id} had already ended (${reasonWords(record.reason)}). Nothing was changed.`)
+    return 0
+  }
+  const target = resolveTarget(record, hostBoxes.listBoxes())
+  const vendor = record.vendor
+  const rate = vendor == "box" ? null : record.pricePerHour
+  const started = clock.now()
+  const waitWord = vendor == "vast" ? "destroying the machine\u{2026}" : "stopping the runner\u{2026}"
+  termWait(s.term, fitStatus(`${target} \u{b7} `, waitWord, ` ${duration(max(0, clock.now() - started))}`, [], termWidth(s.term)))
+  release() catch (e) {
+    termStop(s.term)
+    const lines = presentSharedError("ci", target, id, vendor, rate, record.expiresAt, e.message)
+    if (lines != null) {
+      for (const each of lines) {
+        termLine(s.term, each)
+      }
+    } else {
+      termLine(s.term, e.message)
+    }
+    return 1
+  }
+  forget()
+  termStop(s.term)
+  termLine(s.term, vendor == "modal" ? `${target} \u{b7} sandbox ended \u{b7} its compute bills nothing more \u{b7} a volume you named still does` : vendor == "vast" ? `${target} \u{b7} the machine is destroyed, and Vast.ai no longer lists it` : `${target} \u{b7} runner stopped \u{b7} Mercury\u{2019}s folder and its processes are removed \u{b7} the machine stays on`)
+  return 0
+}
+
+function cloudLogLines(id: string, columns: int): string[] uses screen, files, shell, clock fails computeTransport.ComputeFailed | json.BadJson | json.Mismatch {
+  let lines: string[] = []
+  const out: CloudStream = { isTTY: false, columns, write: (words: string) => {
+    const text = words.endsWith("\n") ? words.slice(0, words.length - 1) : words
+    for (const each of text.split("\n")) {
+      lines.push(each)
+    }
+  }, cursorTo: (_col: int) => {}, clearLine: () => {} }
+  let view = sessionOf("logs", terminalOf(out, false), null, null, null)
+  beginLogs(view, id)
+  for (const line of runnerEvents.readRunnerEvents(id, 0).lines) {
+    logsWrite(view, line)
+  }
+  logsInnerClose(view)
+  return lines
 }
