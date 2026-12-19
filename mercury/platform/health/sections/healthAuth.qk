@@ -1,12 +1,120 @@
-function authChecks(): healthReport.CheckSpec[] {
-  return [
-    healthReport.waitsFor("auth-sign-in", "Sign-in", "models/sign-in/signInState.ts"),
+type AuthPresentation = { label: string, signIn: string }
+
+const PROVIDER_AUTH_PRESENTATION: Map<string, AuthPresentation> = {
+  anthropic: { label: "Anthropic", signIn: "Run /logins (or export ANTHROPIC_API_KEY)" },
+  openai: { label: "OpenAI", signIn: "Connect via /logins (browser or device code)" },
+  zai: { label: "Z.AI", signIn: "Add a Z.AI API key via /logins zai, or export ZAI_API_KEY" },
+  moonshot: { label: "Moonshot", signIn: "Sign in via /logins moonshot (Kimi, or an API key), or export MOONSHOT_API_KEY" },
+  meta: { label: "Meta", signIn: "Add a Meta Model API key via /logins meta, or export MODEL_API_KEY" },
+  mistral: { label: "Mistral", signIn: "Add a Mistral API key via /logins mistral, or export MISTRAL_API_KEY" },
+  deepseek: { label: "DeepSeek", signIn: "Add a DeepSeek API key via /logins deepseek, or export DEEPSEEK_API_KEY" },
+  xai: { label: "xAI", signIn: "Add an xAI API key via /logins xai, or export XAI_API_KEY" },
+  nous: { label: "Nous Portal", signIn: "Add a Nous Portal API key via /logins nous, or export NOUS_API_KEY" },
+  minimax: { label: "MiniMax", signIn: "Add a MiniMax API key via /logins minimax, or export MINIMAX_API_KEY" },
+  together: { label: "Together AI", signIn: "Add a Together AI API key via /logins together, or export TOGETHER_API_KEY" },
+  cohere: { label: "Cohere", signIn: "Add a Cohere API key via /logins cohere, or export COHERE_API_KEY" },
+  groq: { label: "Groq", signIn: "Add a Groq API key via /logins groq, or export GROQ_API_KEY" },
+  melious: { label: "Melious AI", signIn: "Add a Melious AI API key via /logins melious, or export MELIOUS_API_KEY" },
+  orcarouter: { label: "OrcaRouter", signIn: "Add an OrcaRouter API key via /logins orcarouter, or export ORCAROUTER_API_KEY" },
+  cerebras: { label: "Cerebras", signIn: "Add a Cerebras API key via /logins cerebras, or export CEREBRAS_API_KEY" },
+  fireworks: { label: "Fireworks", signIn: "Add a Fireworks API key via /logins fireworks, or export FIREWORKS_API_KEY" },
+  qwen: { label: "Qwen", signIn: "Add a QwenCloud or Model Studio API key via /logins qwen, or export DASHSCOPE_API_KEY" },
+  devin: { label: "Devin", signIn: "Sign in via /logins devin, or export WINDSURF_API_KEY" },
+  bedrock: { label: "Amazon Bedrock", signIn: "Add an Amazon Bedrock API key via /logins bedrock, or export AWS_BEARER_TOKEN_BEDROCK" },
+  "openai-compat": { label: "Custom endpoint", signIn: "Set MERCURY_COMPAT_BASE_URL (key optional \u{2014} MERCURY_COMPAT_API_KEY)" },
+  local: { label: "local", signIn: localAccounts.LOCAL_SETUP_WORDS },
+}
+
+function authChecks(): healthReport.CheckSpec[] uses files, shell, clock, random, screen, secrets {
+  const served = servingLocalEngines()
+  let routed: string | null = null
+  try {
+    routed = routedAuthFamily(served.length > 0)
+  } catch (e: files.Denied) {
+    routed = null
+  }
+  let checks: healthReport.CheckSpec[] = []
+  if (routed == null) {
+    checks.push({ id: "auth-sign-in", label: "Sign-in", run: () => ({ status: "warn", evidence: "no provider is signed in \u{2014} no turn can run until you sign in or start a local model", fix: "Run /logins to connect a provider, or /localsetup for a local model." }) })
+  }
+  for (const provider of modelRegistry.buildProviderSnapshot()) {
+    const meta = PROVIDER_AUTH_PRESENTATION.get(provider.id) ?? { label: provider.id, signIn: "Connect an account for this provider (see /capabilities)" }
+    checks.push({ id: `auth-${provider.id}`, label: meta.label, run: () => provider.id == "anthropic" ? anthropicAuth(meta, routed) : providerAuth(provider, meta, routed, served) })
+  }
+  return checks.concat([
     { id: "local-engine", label: helperModel.ENGINE_HEALTH_LABEL, run: () => localEngineRow() },
     { id: "provider-slots", label: "Provider slots", run: () => providerSlots() },
     { id: "model-lists", label: "Model lists", run: () => modelLists() },
     { id: "web-search-door", label: "Web search", run: () => webSearchDoor() },
     { id: "extra-ca-certs", label: "Extra CA bundle", run: () => extraCaCerts() },
-  ]
+  ])
+}
+
+function servingLocalEngines(): localEngineContracts.EngineServed[] uses files, shell, clock, random, screen {
+  const served = engineServe.servedByEngine("session").concat(engineServe.servedByEngine("helper")) catch {
+    return []
+  }
+  return served
+}
+
+function routedAuthFamily(hasServingEngine: bool): string | null uses files, shell, secrets {
+  if (engineModel.getUserSpecifiedModelSetting() == null) {
+    const decision = computedDefault.computedDefault()
+    if (decision.provider != null) {
+      return decision.provider
+    }
+    const signedIn = computedDefault.mostRecentSignInFamily()
+    if (signedIn != null) {
+      return signedIn
+    }
+    return hasServingEngine ? "local" : null
+  }
+  return routeLaw.declaredRouteOf(engineModel.getEngineModel()) ?? "anthropic"
+}
+
+function anthropicAuth(meta: AuthPresentation, routed: string | null): healthReport.CheckResult uses files, shell, clock, random, screen, network, secrets {
+  const now = clock.now()
+  const fresh = signInFreshness.checkAnthropicSignInFresh(now)
+  const subscriber = credentialsAuth.isClaudeAISubscriber()
+  const plan = oauthLifecycle.subscriptionType()
+  const bearer = credentialsAuth.getAuthTokenSource()
+  const envBearer = bearer != "none" && bearer != "claude.ai" && bearer != "credentials.keyCommand"
+  const credentialLabel = subscriber ? `Claude subscription${plan != null && plan != "" ? ` (${plan})` : ""}` : billing.hasResolvableApiKey() ? "Anthropic API key" : envBearer ? `Anthropic bearer token (${bearer})` : null
+  if (credentialLabel == null) {
+    if (routed != "anthropic") {
+      return { status: "info", evidence: routed == null ? "absent \u{2014} no bearer token or API key" : `absent \u{2014} no bearer token or API key (session routes to ${routed})`, fix: `${meta.signIn}.` }
+    }
+    return { status: "warn", evidence: "not signed in \u{2014} no bearer token or API key (owning resolvers: getAuthTokenSource + getAnthropicApiKeyWithSource)", fix: `${meta.signIn} \u{2014} no turn can run until you sign in.` }
+  }
+  if (oauthLifecycle.signInExpired(now) || fresh.state == "expired") {
+    return { status: "warn", evidence: `${credentialLabel} \u{2014} sign-in expired`, fix: anthropicRefusal.anthropicSignInWords(processState.getIsNonInteractiveSession()) }
+  }
+  if (bearer != "none") {
+    return { status: "ok", evidence: fresh.probed && fresh.state == "valid" ? `bearer token via ${bearer} (renewed on this check)` : `bearer token via ${bearer} (present \u{2014} validity untested: no network probe by design)` }
+  }
+  const key = credentialsAuth.getAnthropicApiKeyWithSource(false)
+  return { status: "ok", evidence: `${key.source != "" && key.source != "none" ? `API key via ${key.source}` : credentialLabel} (present \u{2014} validity untested: no network probe by design)` }
+}
+
+function providerAuth(provider: modelRegistry.ProviderRow, meta: AuthPresentation, routed: string | null, served: localEngineContracts.EngineServed[]): healthReport.CheckResult uses files, shell, clock, network, secrets {
+  if (provider.id == "openai" && signInFreshness.checkOpenaiSignInFresh(clock.now()).state == "expired") {
+    return { status: "warn", evidence: "ChatGPT subscription \u{2014} sign-in expired", fix: credentialWall.credentialWallLine("openai", "sign-in", processState.getIsNonInteractiveSession(), null, null) }
+  }
+  const account = provider.account
+  if (account.kind != "none") {
+    return { status: "ok", evidence: `${account.kind} \u{2014} ${account.label} (present \u{2014} validity untested: no network probe by design)` }
+  }
+  if (provider.id == "local" && served.length > 0) {
+    return { status: "ok", evidence: `keyless \u{2014} ${served.map(row => row.name).join(" \u{b7} ")} (Mercury's engine serving)` }
+  }
+  if (provider.id == routed) {
+    if (provider.id == "local") {
+      return { status: "warn", evidence: `${localAccounts.LOCAL_NO_SERVER_ANSWERING} \u{2014} ${account.label} (the session routes to ${routed})`, fix: `${meta.signIn}.` }
+    }
+    return { status: "warn", evidence: `not signed in \u{2014} ${account.label} (the session routes to ${routed}; no turn can run until you sign in)`, fix: `${meta.signIn} \u{2014} no turn can run until you sign in.` }
+  }
+  const reason = provider.reason
+  return { status: "info", evidence: `absent \u{2014} ${account.label}${reason != null && reason != "" ? ` (${reason})` : ""}`, fix: `${meta.signIn}.` }
 }
 
 const ENGINE_UNAVAILABLE_CODES = ["discovery-pending:", "no-executable:", "no-auth:", "no-api-key:", "no-account:", "not-configured:", "no-server:", "no-credential:", "disabled:"]
