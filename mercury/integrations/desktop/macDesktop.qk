@@ -1072,6 +1072,10 @@ door function eventSource(): int uses shell fails system.Missing | MacFault {
   if (source == 0) {
     fail MacFault { note: "no event source" }
   }
+  system.call(cg("CGEventSourceSetLocalEventsSuppressionInterval"), "pd>v", [source], [0.0])
+  for (const state of [0, 1]) {
+    system.call(cg("CGEventSourceSetLocalEventsFilterDuringSuppressionState"), "ppp>v", [source, 7, state])
+  }
   return source
 }
 

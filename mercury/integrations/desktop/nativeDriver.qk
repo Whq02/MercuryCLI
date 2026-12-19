@@ -169,7 +169,15 @@ function hostAsk(method: string): nativeHost.HostAsk {
 }
 
 function hostCall(ask: nativeHost.HostAsk, limitMs: int | null): HostCall uses files, shell, clock {
-  return desktopTransport.exchange(ask, limitMs)
+  if (ask.method != "releaseAll" && desktopHandoff.check()) {
+    return desktopTransport.stopped()
+  }
+  const injecting = desktopHandoff.begins(ask.method)
+  const answer = desktopTransport.exchange(ask, limitMs)
+  if (injecting) {
+    desktopHandoff.ended()
+  }
+  return answer
 }
 
 function headOf(text: string): nativeHost.HostHead | null {
@@ -808,6 +816,20 @@ function pageStillEmpty(elements: desktopDriver.DesktopTreeElement[], depthLimit
   return areas > 0
 }
 
+function waitForChange(pid: int, ms: int): bool | null uses files, shell, clock {
+  if (pid <= 0 || isClosed() || chat.stopped()) {
+    return null
+  }
+  let ask = hostAsk("waitForChange")
+  ask.pid = pid
+  ask.waitMs = max(0, ms)
+  const reply = answered(hostCall(ask, max(0, ms) + TREE_SUBPROCESS_TIMEOUT_MS), ask.method, NO_HOST_ANSWER)
+  if (reply.state != "ok") {
+    return null
+  }
+  return json.parse<bool | null>(reply.value) catch { return null }
+}
+
 function nativeAccessibilityTree(app: desktopDriver.DesktopApplication, limits: desktopDriver.DesktopTreeLimits): desktopDriver.DesktopAnswer<desktopDriver.DesktopTree> uses files, shell, clock, screen {
   const refused = closedError()
   if (refused != null) {
@@ -868,7 +890,7 @@ function nativeAccessibilityTree(app: desktopDriver.DesktopApplication, limits: 
   const shownPage = pageShown(requestKey, windowKey, raw.scope == "app")
   let tree: desktopDriver.DesktopTree = { elements: raw.elements, truncated: raw.truncated, reason: raw.reason == "" ? null : raw.reason }
   const focused = raw.focused
-  if (onMac) {
+  if (focused != null) {
     tree.focused = focused
   }
   if (raw.scope == "window") {

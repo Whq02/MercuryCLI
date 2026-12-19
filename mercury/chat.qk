@@ -947,6 +947,12 @@ door function idled() {
   }
 }
 
+door function stopDriving() {
+  if (app != null) {
+    app.stopping = true
+  }
+}
+
 door function stopped(): bool {
   return app != null && app.stopping || interruptArm.cut()
 }
