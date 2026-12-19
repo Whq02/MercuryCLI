@@ -155,7 +155,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - Grok sign-in · /logins xai · models/roads/xai/xaiLogin · equal (000dab54)
 - Kimi, Nous Portal, Hugging Face sign-ins · /logins moonshot, nous, huggingface · models/roads/* · equal (0f4ef00f, 00c59e70, 30942809)
 - OpenRouter sign-in, headless and browser · /logins openrouter · models/roads/openrouter · equal (05b0bb17: headless card, receipt); the browser leg not seen
-- DeepSeek · --model deepseek-v4-pro · models/roads/deepseek · differs: the image differs; both stream a tool call and accept its result (4be6e146e, B7-families/001)
+- DeepSeek · --model deepseek-v4-pro · models/roads/deepseek · both stream a tool call and send the same image in its result when the live catalogue allows it (48ab2ef86, B7-images-live/001)
 - Moonshot/Kimi · --model kimi-k3 · models/roads/moonshot · both stream a tool call and accept its result (4be6e146e, B7-families/002)
 - Z.AI · --model glm-5.4 · models/roads/zai · both stream a tool call and accept its result (4be6e146e, B7-families/003) · 9a44459cb: honor the stated reset, use Retry-After first, retry overload, stop at an empty balance
 - OpenRouter · --model openrouter/anthropic/claude-opus-5.5 · models/roads/openrouter · differs: the request omits high effort; both stream a tool call and accept its result (4be6e146e, B7-families/004) · 17de805ed: on a mixed-provider history refusal, retry once without the encrypted reasoning items
@@ -172,7 +172,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - Groq · --model groq/openai/gpt-oss-120b · models/roads/groq · both stream a tool call and accept its result (4be6e146e, B7-families/015)
 - Cerebras · --model cerebras/gpt-oss-120b · models/roads/cerebras · both stream a tool call and accept its result (4be6e146e, B7-families/016)
 - Fireworks · --model fireworks/accounts/fireworks/models/kimi-k3 · models/roads/fireworks · both stream a tool call and accept its result (4be6e146e, B7-families/017)
-- Melious · --model melious/kimi-k3 · models/roads/melious · differs: the image differs; the request omits high effort; both stream a tool call and accept its result (4be6e146e, B7-families/018)
+- Melious · --model melious/kimi-k3 · models/roads/melious · both stream a tool call and send the same image in its result (48ab2ef86, B7-images-live/002); differs: the request omits high effort
 - OrcaRouter · --model orcarouter/openai/gpt-5.4 · models/roads/orcarouter · both stream a tool call and accept its result (4be6e146e, B7-families/019)
 - a turn on OpenRouter · --model openrouter/<vendor>/<model> · models/roads/openrouter, wires/responses · equal (357d6e58: list read, /responses with tool search, /key read)
 - a Groq rate limit or a blocked key · a 429 or 403 from Groq · models/roads/groq · equal (a32e671a)
@@ -195,7 +195,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - Cursor · /logins compat/cursor · models/sign-in/slot/cursor · full turn not compared
 - Factory Droid · /logins compat/factory-droid · models/sign-in/slot/factory-droid · full turn not compared
 - GitLab Duo · /logins compat/gitlab-duo · models/sign-in/slot/gitlab-duo · full turn not compared
-- GitLab Duo Agent · /logins compat/gitlab-duo-agent · models/sign-in/slot/gitlab-duo-agent · browser and paste sign-in, model list, workflow and same-socket tool response on both (ea03fbc9d, B7-duo-landed); initial tool roster differed
+- GitLab Duo Agent · /logins compat/gitlab-duo-agent · models/sign-in/slot/gitlab-duo-agent · both finish browser sign-in by paste, list models, start a workflow with the same 11 tools, reconnect on approval and return the tool result on the same socket (04528dc72, B7-duo-roster, B7-duo-approval)
 - Google Vertex AI · /logins compat/google-vertex · models/sign-in/slot/google-vertex · full turn not compared
 - Kiro · /logins compat/kiro · models/sign-in/slot/kiro · model list and a streamed tool turn with the API key on both (b783ef36f, B7-kiro-main)
 - Otari · /logins compat/otari · models/sign-in/slot/otari · full turn not compared
