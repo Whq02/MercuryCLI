@@ -161,6 +161,6 @@ src/sessions/mneme/embedModels.ts -> mercury/sessions/mneme/embedModels.qk · Pr
 src/sessions/mneme/mnemeIndex.ts -> mercury/sessions/mneme/mnemeIndex.qk · Rank from the matching indexed vectors. Reuse rows with unchanged text.
 vendor/embed-models.lock.json → integrations/debugger/optionalAdapters.qk, sessions/mneme/embedModels.qk · carry the 117974304-byte BGE base English q8_0 weights through install and prefer the configured model.
 native/embed/src/lib.rs -> sessions/mneme/ggufBert.qk, bertPieces.qk, bertEncoder.qk; library/f32.qk, unicodeLower.qk: GGUF BERT and Nomic-BERT, WordPiece, attention, pooling and normalized vectors.
-src/sessions/mneme/embedModels.ts, mnemeIndex.ts -> mercury/sessions/mneme/embedModels.qk, mnemeIndex.qk, embedWorker.qk · the carried GGUF model and native addon, batch embeddings, query prefix, immediate Retain updates, warm worker eviction after five minutes.
+src/sessions/mneme/embedModels.ts, mnemeIndex.ts -> mercury/sessions/mneme/embedModels.qk, mnemeIndex.qk, embedWorker.qk · Load the pinned GGUF directly, encode batches and queries, keep Retain updates immediate and release the model after five idle minutes.
 src/sessions/transcripts/resumeSnapshot.ts -> mercury/sessions/transcripts/resumeSnapshot.qk (digest-checked prefix, history part and fold state; atomic publication on resume)
 src/sessions/transcripts/transcriptReader.ts -> mercury/sessions/transcripts/transcriptReader.qk, mercury/sessions/transcripts/resumeSnapshot.qk (two recent records, growth reads in 1 MiB slices)

@@ -433,3 +433,4 @@ A new effort in the live model list does not stop a turn at max. · equal · a8c
 - A reply cut mid-stream continues from the part already shown · Ctrl+O shows the fault · engine/loop/agentLoop · equal on Messages and Responses (1860f1f99)
 - A busy provider answers after retries · Ctrl+O shows the provider’s words and the waits · models/roads/busyRetry · equal on Responses (eee05c576)
 - A foreground crewmate pauses on overload and resumes when the provider answers · engine/tasks/local-agent/crewmateOverload · equal for pause, one-token probe and automatic resume (581800b7e)
+- Recall · Remember a note and find it by meaning · memory and sessions/mneme · equal for the indexed vectors and ordered results on macOS and Linux (4918fa080).

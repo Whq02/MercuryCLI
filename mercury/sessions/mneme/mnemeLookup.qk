@@ -243,7 +243,7 @@ door function keepScoredQuery(key: string, query: string, scores: Map<string, fl
   scoredQueries = { key, queries, scores: kept }
 }
 
-function semanticRead(query: string, pool: LookupCandidate[], dir: string): SemanticRead uses files, shell {
+function semanticRead(query: string, pool: LookupCandidate[], dir: string): SemanticRead uses files, shell, clock {
   let scores: Map<string, float> = new Map()
   if (dir == "") {
     return { hits: [], scores }
@@ -300,7 +300,7 @@ function semanticRead(query: string, pool: LookupCandidate[], dir: string): Sema
   return { hits: out, scores }
 }
 
-function semanticRanking(query: string, pool: LookupCandidate[], dir: string): string[] uses files, shell {
+function semanticRanking(query: string, pool: LookupCandidate[], dir: string): string[] uses files, shell, clock {
   return semanticRead(query, pool, dir).hits.map(hit => hit.id)
 }
 
@@ -333,7 +333,7 @@ function refineBySemantic(order: string[], scores: Map<string, float>): string[]
   return top.concat(order.slice(LOOKUP_LIMIT))
 }
 
-function automaticSemanticScores(query: string, pool: LookupCandidate[], dir: string): Map<string, float> uses files, shell {
+function automaticSemanticScores(query: string, pool: LookupCandidate[], dir: string): Map<string, float> uses files, shell, clock {
   let valid: Map<string, float> = new Map()
   const index = mnemeIndex.readEmbedIndex(dir)
   if (index == null) {
@@ -520,7 +520,7 @@ function admissionOf(hit: Scored, query: string, files: string[], rareTier: bool
   return taskConstraint(hit.text, query, files) ? "constraint" : stems ? "stems" : rare ? "rare-stem" : meaning ? "semantic" : tier ? "rare-tier" : ""
 }
 
-function automaticMemoryCandidates(query: string, pool: LookupCandidate[], files: string[], now: int, limit: int, rareTier: bool, dir: string, semantic: bool): AutomaticHit[] uses files, shell {
+function automaticMemoryCandidates(query: string, pool: LookupCandidate[], files: string[], now: int, limit: int, rareTier: bool, dir: string, semantic: bool): AutomaticHit[] uses files, shell, clock {
   const semanticScores: Map<string, float> = semantic && dir != "" ? automaticSemanticScores(query, pool, dir) : new Map()
   let admitted: AutomaticHit[] = []
   const observed = regex.find(CYCLE, [query].concat(files).join(" "), 0)
