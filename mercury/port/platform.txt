@@ -456,3 +456,4 @@ src/platform/processes/holdSessionJob.ts -> mercury/platform/processes/holdSessi
 src/platform/processes/adoptOrphans.ts -> mercury/platform/processes/adoptOrphans.qk (shell.adoptOrphans, then a kept job sweeps each second where today's sweeps a second after SIGCHLD)
 src/platform/host-os/peerMembership.ts -> mercury/platform/host-os/peerMembership.qk
 src/platform/substrate/storeRevision.ts -> mercury/platform/substrate/storeRevision.qk
+src/platform/network/mtls.ts -> mercury/platform/network/mtls.qk (the client certificate is handed to the network door once at boot with network.identity; a key the door refuses is said on standard error)
