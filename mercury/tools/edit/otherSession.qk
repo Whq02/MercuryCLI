@@ -1,3 +1,13 @@
+function otherLiveSessionsClause(): string uses files, shell, random {
+  const project = mnemePaths.mnemeProjectKey()
+  if (project == null) {
+    return ""
+  }
+  const own = processState.getSessionId()
+  const others = ledger.liveSessions(project).filter(session => session.sessionId != own)
+  return prompts.otherLiveSessions(others.map(session => session.sessionId.slice(0, 8) + " since " + session.startedAt))
+}
+
 function modifiedSinceReadMessage(): string {
   return prompts.FILE_UNEXPECTEDLY_MODIFIED_ERROR
 }
