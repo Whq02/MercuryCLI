@@ -1,8 +1,10 @@
+type Action = { kind: "prepare" | "file" | "browse", url: string }
+
 type Prepared = { title: string, body: string, paths: feedbackView.Paths, access: ghIssue.IssueAccess, formUrl: string | null, record: Map<string, json.Value> }
 
 type Gathered = { report: Map<string, json.Value>, errors: issueForms.RecentError[] }
 
-const GENERIC_TITLE = "Bug report from Mercury"
+const WORK_NAP_MS = 50
 const CLOSED = "Report closed \u{2014} nothing was filed."
 const DRAFT_WRITE_FAILURE: feedbackView.Failure = { note: "the draft files could not be written under the config home (see the error log)", remedy: "free disk space or fix the permissions of the config home, then run the command again" }
 const QUOTED_ANTHROPIC_KEY = regex.compile("[\"']sk-ant[A-Za-z0-9_-]{24,}[\"']", "")
@@ -33,6 +35,8 @@ let formUrl: string | null = null
 let record: Map<string, json.Value> | null = null
 let closing = CLOSED
 let epoch = 0
+let actions: Action[] = []
+let pendingNote: string | null = null
 
 function redactSensitiveInfo(text: string): string uses files, shell {
   let result = regex.replace(QUOTED_ANTHROPIC_KEY, text, "[REDACTED_API_KEY]")
@@ -339,6 +343,8 @@ door function opened(kind: issueForms.IssueKind | null, initial: string) {
   formUrl = null
   record = null
   closing = CLOSED
+  actions = []
+  pendingNote = null
   epoch += 1
 }
 
@@ -349,7 +355,7 @@ door function view(width: int, rows: int): feedbackView.View {
 }
 
 function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body uses files, shell {
-  return feedbackView.feedbackView({ ...view(geometry.inner, state.rows), slug: ghIssue.issueRepoSlug() }, geometry.inner)
+  return feedbackView.feedbackView({ ...view(geometry.width - 4, state.rows), slug: ghIssue.issueRepoSlug() }, geometry.width)
 }
 
 door function moved(next: feedbackView.Step) {
@@ -385,10 +391,6 @@ door function filed(at: int, url: string, message: string, kept: Map<string, jso
   closing = message
   record = kept
   step = "done"
-}
-
-door function finish() {
-  epoch += 1
 }
 
 door function epochNow(): int {
@@ -450,14 +452,37 @@ function fileIt(at: int, active: issueForms.IssueForm, filedTitle: string, draft
   failed({ note: result.note, remedy: result.remedy }, `${active.name} not filed \u{2014} ${result.note}; the draft is at ${drafted.json}`)
 }
 
-door function preparing(active: issueForms.IssueForm, finalAnswers: Map<string, string>, turns: dialog.Turn[]): int uses files, shell, screen, network, clock, random, secrets {
-  step = "preparing"
-  return jobs.kept(spawn prepare(epoch, active, finalAnswers, turns))
+door function queued(action: Action) {
+  actions.push(action)
+  if (action.kind == "prepare") {
+    step = "preparing"
+  } else if (action.kind == "file") {
+    step = "filing"
+  }
 }
 
-door function filing(active: issueForms.IssueForm, filedTitle: string, drafted: feedbackView.Paths, kept: Map<string, json.Value> | null): int uses files, shell, clock, random, screen {
-  step = "filing"
-  return jobs.kept(spawn fileIt(epoch, active, filedTitle, drafted, kept))
+door function nextAction(): Action | null {
+  if (actions.length == 0) {
+    return null
+  }
+  const first = actions[0]
+  actions = actions.slice(1)
+  return first
+}
+
+door function closingNote(note: string) {
+  pendingNote = note
+  epoch += 1
+}
+
+door function takeNote(): string | null {
+  const note = pendingNote
+  pendingNote = null
+  return note
+}
+
+door function answer(id: string, value: string) {
+  answers.set(id, value)
 }
 
 door function answersNow(): Map<string, string> {
@@ -470,10 +495,6 @@ door function recordNow(): Map<string, json.Value> | null {
 
 door function askedNow(): int {
   return askIndex
-}
-
-door function answer(id: string, value: string) {
-  answers.set(id, value)
 }
 
 door function asked(next: int) {
@@ -502,17 +523,52 @@ door function closingNow(): string {
   return closing
 }
 
-function done(request: settingsPopup.SettingsPopupRequest, message: string): settingsPopup.Pressed uses screen {
-  finish()
-  chat.note(message)
+door function started(): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn working())
+}
+
+function working() uses files, shell, screen, network, clock, random, secrets {
+  while (chat.alive() && chat.popupOpen("feedback")) {
+    const action = nextAction()
+    if (action == null) {
+      clock.sleep(WORK_NAP_MS)
+      continue
+    }
+    const v = view(80, 40)
+    const active = v.form
+    if (active == null) {
+      continue
+    }
+    if (action.kind == "prepare") {
+      prepare(epochNow(), active, answersNow(), chat.history())
+    } else if (action.kind == "file") {
+      const drafted = v.paths
+      if (drafted != null) {
+        fileIt(epochNow(), active, v.title, drafted, recordNow())
+      }
+    }
+  }
+  let note = takeNote()
+  for (let action = nextAction(); action != null; action = nextAction()) {
+    if (action.kind == "browse" && !hostBrowser.openBrowser(action.url)) {
+      note = `${note ?? ""}\n${action.url} could not be opened (could not open browser) \u{2014} open it yourself`
+    }
+  }
+  if (note != null) {
+    chat.note(note)
+  }
+}
+
+function done(request: settingsPopup.SettingsPopupRequest, message: string): settingsPopup.Pressed {
+  closingNote(message)
   return { position: request.position, close: true }
 }
 
-function cancel(request: settingsPopup.SettingsPopupRequest, active: issueForms.IssueForm | null): settingsPopup.Pressed uses screen {
+function cancel(request: settingsPopup.SettingsPopupRequest, active: issueForms.IssueForm | null): settingsPopup.Pressed {
   return done(request, `${active?.name ?? "Feedback"} cancelled \u{2014} nothing was filed.`)
 }
 
-function advance(request: settingsPopup.SettingsPopupRequest, active: issueForms.IssueForm, value: string): settingsPopup.Pressed uses files, shell, screen, network, clock, random, secrets {
+function advance(request: settingsPopup.SettingsPopupRequest, active: issueForms.IssueForm, value: string): settingsPopup.Pressed {
   const fields = issueForms.promptedFields(active)
   const at = askedNow()
   const current = fields[at] ?? fields[0]
@@ -525,20 +581,12 @@ function advance(request: settingsPopup.SettingsPopupRequest, active: issueForms
     asked(at + 1)
     return { position: request.position }
   }
-  let finalAnswers: Map<string, string> = new Map()
-  const given = answersNow()
-  for (const f of fields) {
-    const said = given.get(f.id)
-    if (said != null) {
-      finalAnswers.set(f.id, said)
-    }
-  }
-  preparing(active, finalAnswers, chat.history())
+  queued({ kind: "prepare", url: "" })
   return { position: request.position }
 }
 
-function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed uses files, shell, screen, network, clock, random, secrets {
-  const v = view(geometry.inner, state.rows)
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  const v = view(geometry.width - 4, state.rows)
   const active = v.form
   switch (v.step) {
     case "kind": {
@@ -559,13 +607,12 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
       if (active != null && key.name == "enter" && !key.shift && !key.alt) {
         return advance(request, active, v.typed.text)
       }
-      typedNow(input.apply(v.typed, key, max(1, geometry.inner), BaseTextInput.look(v.field?.source == "words" ? "What happened?" : "", "", feedbackView.ASK_ROWS, -1)).input)
+      typedNow(input.apply(v.typed, key, max(1, geometry.width - 4), BaseTextInput.look(v.field?.source == "words" ? "What happened?" : "", "", feedbackView.ASK_ROWS, -1)).input)
       return { position: request.position }
     }
     case "review": {
-      const drafted = v.paths
-      if (key.name == "enter" && active != null && drafted != null) {
-        filing(active, v.title, drafted, recordNow())
+      if (key.name == "enter" && active != null && v.paths != null) {
+        queued({ kind: "file", url: "" })
         return { position: request.position }
       }
       if (key.name == "escape") {
@@ -589,8 +636,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     case "unavailable": {
       const url = v.formUrl
       if (key.name == "enter" && url != null) {
-        const opened = hostBrowser.openBrowser(url)
-        return done(request, opened ? closingNow() : `${closingNow()}\n${url} could not be opened (could not open browser) \u{2014} open it yourself`)
+        queued({ kind: "browse", url })
       }
       return done(request, closingNow())
     }
