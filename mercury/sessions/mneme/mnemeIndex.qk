@@ -16,8 +16,6 @@ type EnsureOutcome = { built: bool, reused: bool, rows: int, ms: int, reason: st
 
 type EngineStatus = { state: "ok", model: string, dimension: int } | { state: "off", note: string }
 
-type EmbedSearchRow = { key: string, sim: float }
-
 type Cached = { path: string, stamp: string, file: EmbeddingIndexFile | null }
 
 let fileCache: Cached | null = null
@@ -43,13 +41,6 @@ function embedIndexOffNote(): string uses files, shell {
 
 function embedIndexEngineStatus(): EngineStatus uses files, shell {
   return { state: "off", note: embedIndexOffNote() }
-}
-
-function searchEmbedIndex(engineStatus: EngineStatus): EmbedSearchRow[] {
-  if (engineStatus.state != "ok") {
-    return []
-  }
-  return []
 }
 
 function digits(text: string, from: int, hex: bool): bool {
