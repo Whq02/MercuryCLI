@@ -130,8 +130,13 @@ function spans(tree: treesitter.Tree, language: string): Paint[] {
       role = leaf(node, parent, tree.text, language)
     }
     if (role != "") {
-      paints.push({ start: node.start, end: node.end, role })
       through = node.end
+      if (role == "params") {
+        while (through < tree.text.length && (tree.text.charCodeAt(through) == 32 || tree.text.charCodeAt(through) == 9)) {
+          through += 1
+        }
+      }
+      paints.push({ start: node.start, end: through, role })
     }
   }
   return paints
