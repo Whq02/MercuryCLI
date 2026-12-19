@@ -213,7 +213,8 @@ function applySizePersistence(part: dialog.Part, toolName: string, threshold: in
     return part
   }
   if (isToolResultContentEmpty(part)) {
-    return { ...part, text: prompts.noOutput(toolName) }
+    const words = resultText.format(discoveryWords.NO_OUTPUT, [["tool", toolName]])
+    return { ...part, text: words.today, modelText: words.text }
   }
   if (part.text.startsWith(PERSISTED_OUTPUT_TAG)) {
     return part

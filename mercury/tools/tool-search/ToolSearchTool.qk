@@ -7,9 +7,9 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, clock, 
   if (output.matches.length > 0) {
     return { kind: "result", id: use.id, text: "", failed: false, references: output.matches, toolUseResult: toolUseResult(output) }
   }
-  const base = output.unresolved.length > 0 ? selectMissText(output) : prompts.toolSearchNoMatch(output.query)
-  const suffix = output.pending_mcp_servers.length > 0 ? prompts.mcpServersConnecting(output.pending_mcp_servers) : ""
-  return { kind: "result", id: use.id, text: `${base}${suffix}`, failed: false, toolUseResult: toolUseResult(output) }
+  const base = output.unresolved.length > 0 ? selectMissText(output) : resultText.format(discoveryWords.TOOL_EMPTY, [["query", output.query]])
+  const suffix = output.pending_mcp_servers.length > 0 ? resultText.format(discoveryWords.MCP_CONNECTING, [["names", output.pending_mcp_servers.join(", ")]]) : null
+  return { kind: "result", id: use.id, text: base.today + (suffix?.today ?? ""), modelText: base.text + (suffix?.text ?? ""), failed: false, toolUseResult: toolUseResult(output) }
 }
 
 function quoted(name: string): string {
@@ -23,12 +23,12 @@ function orList(items: string[]): string {
   return `${items.slice(0, items.length - 1).join(", ")} or ${items[items.length - 1]}`
 }
 
-function selectMissText(output: Output): string {
+function selectMissText(output: Output): resultText.Pair {
   const misses = orList(output.unresolved.map(quoted))
   if (output.suggestions.length == 0 || output.suggestions.length != output.unresolved.length) {
-    return prompts.toolSearchSelectMiss(misses)
+    return resultText.format(discoveryWords.TOOL_MISS, [["misses", misses]])
   }
-  return prompts.toolSearchSelectSuggest(misses, orList(output.suggestions.map(quoted)), output.resolved.concat(output.suggestions).join(","))
+  return resultText.format(discoveryWords.TOOL_NEAR, [["misses", misses], ["suggestions", orList(output.suggestions.map(quoted))], ["retry", output.resolved.concat(output.suggestions).join(",")]])
 }
 
 function toolUseResult(output: Output): json.Value {

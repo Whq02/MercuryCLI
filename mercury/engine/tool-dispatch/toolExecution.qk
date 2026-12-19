@@ -74,7 +74,7 @@ door function confined(): bool {
   return confining
 }
 
-function unknownToolWords(requestedName: string, offered: dialog.Tool[], history: dialog.Turn[]): string uses files, shell, clock, secrets {
+function unknownToolWords(requestedName: string, offered: dialog.Tool[], history: dialog.Turn[]): resultText.Pair uses files, shell, clock, secrets {
   const context = permissionDoor.toolPermissionContext()
   const named = tool.findToolByName(tools.all(), requestedName)
   let covering: permissions.PermissionRule[] = []
@@ -83,19 +83,20 @@ function unknownToolWords(requestedName: string, offered: dialog.Tool[], history
   }
   if (covering.length > 0) {
     const said = ruleReason.withRuleReason(context, covering[0], () => covering)
-    return ruleReason.refusalWithReason(ruleReason.ruleSentence(`Using ${requestedName}`, "deny", said), said.ruleValue.reason ?? null)
+    const text = ruleReason.refusalWithReason(ruleReason.ruleSentence(`Using ${requestedName}`, "deny", said), said.ruleValue.reason ?? null)
+    return { today: text, text }
   }
   const names = offered.map(each => each.name)
   const shownName = toolNameDisplay.displayToolName(requestedName)
   const near = tool.closestToolByName(tools.records(names), requestedName)
   if (near == null) {
-    return prompts.noSuchTool(shownName, tool.offeredToolNamesClause(names))
+    return resultText.format(discoveryWords.UNKNOWN, [["shownName", shownName], ["offeredNames", tool.offeredToolNamesClause(names)]])
   }
   const held = offered.find(each => each.name == near.name)
   if (held != null && held.deferred == true && !toolSearch.extractDiscoveredToolNames(history).includes(near.name)) {
-    return prompts.noSuchToolDeferredNear(shownName, near.name)
+    return resultText.format(discoveryWords.UNKNOWN_DEFERRED, [["shownName", shownName], ["closestName", near.name]])
   }
-  return prompts.noSuchToolNear(shownName, near.name)
+  return resultText.format(discoveryWords.UNKNOWN_NEAR, [["shownName", shownName], ["closestName", near.name]])
 }
 
 function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets
@@ -107,7 +108,8 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   }
   const named = tool.findToolByName(tools.records(names), part.name)
   if (named == null) {
-    return dialog.result(part.id, prompts.toolUseError(unknownToolWords(part.name, offered, history)), true)
+    const message = unknownToolWords(part.name, offered, history)
+    return dialog.result(part.id, prompts.toolUseError(message.today), true, prompts.toolUseError(message.text))
   }
   const owner = resolveOwner.processOwnerForLane(seat)
   const started = clock.now()
