@@ -24,7 +24,7 @@ function join(dir: string, name: string): string uses files {
 
 function resolveLayoutRoots(): LayoutRoots uses files, shell {
   const isWindows = files.system() == "windows"
-  const home = settings.home() ?? ""
+  const home = settings.primaryHome() ?? ""
   const pinned = (flagRegistry.flagEnv("MERCURY_VERSIONS_DIR") ?? "").trim()
   const versionsDir = windowsPaths.stripExtendedLengthPrefix(pinned != "" ? pinned : join(home, "versions"))
   const localAppData = shell.env("LOCALAPPDATA") ?? ""
