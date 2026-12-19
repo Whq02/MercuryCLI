@@ -30,7 +30,7 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, scre
   if (order == "delete" && sub != null && sub.kind == "detail") {
     let failure = ""
     permissionDoor.deletePermissionRule(sub.rule, permissionDoor.toolPermissionContext()) catch (e) {
-      failure = e.message
+      failure = e.kind == "LockedRule" ? e.message : `${e}`
     }
     reopened(PermissionRuleList.deleted(s, failure))
   } else if (order.startsWith("add:") && sub != null && sub.kind == "add-destination") {
