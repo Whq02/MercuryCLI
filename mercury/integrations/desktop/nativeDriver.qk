@@ -22,7 +22,6 @@ const WEB_PENDING_MS = 6000
 const WEB_ASKS = 2
 const ACTIVATE_POLL_MS = 50
 const ACTIVATE_WAIT_MS = 1500
-const DESKTOP_HOST_COMMAND = "desktop-host"
 const ABORTED_NOTE = "the act was interrupted before it completed; every held key and button was released"
 const NO_HOST_ANSWER = "the native reader exited without an answer"
 const WRITER_LOCK = ".writer.lock"
@@ -170,28 +169,7 @@ function hostAsk(method: string): nativeHost.HostAsk {
 }
 
 function hostCall(ask: nativeHost.HostAsk, limitMs: int | null): HostCall uses files, shell, clock {
-  const child = shell.start([shell.program(), DESKTOP_HOST_COMMAND]) catch {
-    return { kind: "failed", note: "the native reader could not be started" }
-  }
-  child.write(`${json.stringify(ask)}\n`) catch {
-    shell.stop(child)
-    return { kind: "failed", note: NO_HOST_ANSWER }
-  }
-  if (limitMs == null) {
-    const whole = child.wait() catch {
-      return { kind: "failed", note: NO_HOST_ANSWER }
-    }
-    return { kind: "answered", text: whole.stdout }
-  }
-  const out = child.wait({ until: clock.now() + limitMs }) catch {
-    shell.stop(child)
-    return { kind: "failed", note: NO_HOST_ANSWER }
-  }
-  if (out == null) {
-    shell.stop(child)
-    return { kind: "deadline" }
-  }
-  return { kind: "answered", text: out.stdout }
+  return desktopTransport.exchange(ask, limitMs)
 }
 
 function headOf(text: string): nativeHost.HostHead | null {
@@ -234,6 +212,9 @@ function answered(call: HostCall, method: string, unanswered: string): Answered 
   const head = headOf(call.text)
   if (head == null) {
     return { state: "error", error: unreadable(method) }
+  }
+  if (head.held != null) {
+    keepHeld(head.held)
   }
   const refused = head.refused
   if (refused != null) {
@@ -401,7 +382,7 @@ function captureCall(ask: nativeHost.HostAsk): Answered uses files, shell, clock
   }
   const spread = CAPTURE_CHILD_RETRY_HIGH_MS - CAPTURE_CHILD_RETRY_LOW_MS
   const roll = random.bytes(2)
-  clock.sleep(CAPTURE_CHILD_RETRY_LOW_MS + (roll[0] * 256 + roll[1]) % spread)
+  desktopTransport.pause(CAPTURE_CHILD_RETRY_LOW_MS + (roll[0] * 256 + roll[1]) % spread)
   const second = hostCall(ask, CAPTURE_CHILD_TIMEOUT_MS)
   if (second.kind != "deadline") {
     return answered(second, "capture", NO_HOST_ANSWER)
@@ -801,7 +782,9 @@ function nativeActivateApplication(app: desktopDriver.DesktopApplication): deskt
     if (clock.now() >= deadline) {
       return { state: "error", error: { kind: "display", note: `${app.name} did not come to the front` } }
     }
-    clock.sleep(ACTIVATE_POLL_MS)
+    if (!desktopTransport.pause(ACTIVATE_POLL_MS)) {
+      return { state: "error", error: { kind: "aborted", note: ABORTED_NOTE } }
+    }
   }
   return { state: "error", error: { kind: "display", note: `${app.name} did not come to the front` } }
 }
@@ -931,10 +914,6 @@ function act(kind: desktopDriver.DesktopActKind, at: desktopDriver.DesktopPoint 
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }
-  const held = reply.head.held
-  if (held != null) {
-    keepHeld(held)
-  }
   return { state: "ok", value: { act: kind, at, completedAt: clock.now() } }
 }
 
@@ -1063,10 +1042,6 @@ function nativeReleaseAll(): desktopDriver.DesktopAnswer<desktopDriver.DesktopHe
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }
-  const held = reply.head.held
-  if (held != null) {
-    keepHeld(held)
-  }
   const released = json.parse<desktopDriver.DesktopHeld | null>(reply.value) catch {
     return { state: "error", error: unreadable("releaseAll") }
   }
@@ -1078,7 +1053,19 @@ function nativeClose() uses files, shell, clock, screen {
     return
   }
   markClosed(true)
-  nativeReleaseAll()
+  finishTurn()
+}
+
+function releaseHeld() uses files, shell, clock, screen {
+  const held = heldState()
+  if (held.buttons.length != 0 || held.keys.length != 0) {
+    nativeReleaseAll()
+  }
+}
+
+function finishTurn() uses files, shell, clock, screen {
+  releaseHeld()
+  desktopTransport.close()
 }
 
 function nativeDriverRecord(): desktopDriver.DesktopDriver uses files {

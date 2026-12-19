@@ -595,7 +595,7 @@ function observationChanged(before: DesktopObservation, after: DesktopObservatio
 function settledObservation(driver: desktopDriver.DesktopDriver, before: DesktopObservation, settleMs: float, verify: bool): { observation: DesktopObservation, changed: bool } uses files, shell, clock, screen {
   const delayMs = max(0, Math.ceil(settleMs))
   if (delayMs > 0) {
-    clock.sleep(delayMs)
+    desktopTransport.pause(delayMs)
   }
   const app = before.app
   const observation = readObservation(driver, verify, app == null ? null : app.identity, null)
@@ -759,7 +759,9 @@ function settledCapture(driver: desktopDriver.DesktopDriver, display: desktopDri
     if (left <= 0) {
       return frame
     }
-    clock.sleep(min(50, left))
+    if (!desktopTransport.pause(min(50, left))) {
+      break
+    }
   }
   fail CaptureFailed { note: "interrupted" }
 }

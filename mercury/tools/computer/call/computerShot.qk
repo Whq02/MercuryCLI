@@ -162,6 +162,9 @@ function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, hist
       }
     }
   } catch (e: fastRoad.CaptureFailed) {
+    if (chat.stopped()) {
+      return { kind: "failed", aborted: true, text: computerWords.interruptedText("screenshot") }
+    }
     return failedShot(`screenshot failed: ${e.note}`)
   } catch (e: imageProcessor.ProcessorFault) {
     return failedShot(`screenshot failed: ${e.message}`)
