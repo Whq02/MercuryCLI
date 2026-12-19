@@ -5,9 +5,6 @@ const DEFAULT_LIMIT = 50
 const MAX_LIMIT = 200
 const MAX_SOURCE_BYTES = 2000000
 const SKIP_DIRS = ["node_modules", ".git", "dist", "build", "out", "coverage", ".venv", "venv", "__pycache__", ".next", ".cache", "vendor"]
-const FUNCTION_VALUES = ["arrow_function", "function_expression", "generator_function"]
-const WITHIN_CLASS = ["class_declaration", "abstract_class_declaration", "class"]
-const WITHIN_FUNCTION = ["function_declaration", "generator_function_declaration", "function_signature", "arrow_function", "function_expression", "generator_function"]
 const LINE_BREAKS = ["\n", "\r", "\u{2028}", "\u{2029}"]
 
 type Seen = { at: int, kind: string, start: int, end: int, startRow: int, startColumn: int, endRow: int, endColumn: int, synthetic: bool }
@@ -217,31 +214,14 @@ function seen(tree: treesitter.Tree, i: int): Seen | null {
   return { at: i, kind, start: first.start, end: last.end, startRow: first.startRow, startColumn: first.startColumn, endRow: last.endRow, endColumn: last.endColumn, synthetic: false }
 }
 
-function nameNode(tree: treesitter.Tree, s: Seen): int {
-  const shape = tree.nodes[s.at].type
-  if (s.synthetic || shape == "shorthand_property_identifier") {
-    return s.at
-  }
-  if (shape == "pair") {
-    return tsFacility.field(tree, s.at, "key")
-  }
-  if (shape == "import_alias") {
-    return tsFacility.childOfType(tree, s.at, "identifier")
-  }
-  return tsFacility.field(tree, s.at, "name")
+function matchId(relFile: string, start: int, end: int, kind: string, text: string): string {
+  return `sm-${hash.sha1Hex(`${relFile}:${start}:${end}:${kind}:${prefix(text, 200)}`).slice(0, 12)}`
 }
 
-function wordOf(tree: treesitter.Tree, i: int): string {
-  const shape = tree.nodes[i].type
-  if (shape == "string") {
-    return tsFacility.cooked(tsFacility.textOf(tree, i))
-  }
-  return tsFacility.textOf(tree, i)
-}
-
-function nodeName(tree: treesitter.Tree, s: Seen): string | null {
-  const name = nameNode(tree, s)
-  return name < 0 ? null : wordOf(tree, name)
+function nodeName(t: tsNative.Source, i: int): string | null {
+  const name = tsNative.child(t, i, "name")
+  if (name == 0) return null
+  return t.nodes[name].kind == "StringLiteral" ? tsFacility.cooked(tsNative.code(t, name)) : tsNative.code(t, name)
 }
 
 function named(q: structureContracts.StructureQuery, n: string | null): Verdict {
@@ -249,260 +229,154 @@ function named(q: structureContracts.StructureQuery, n: string | null): Verdict 
   return { matched: wanted == "" || (n != null && matchesGlob(n, wanted)), name: n }
 }
 
-function anyNamed(names: string[], glob: string): bool {
-  for (const n of names) {
-    if (matchesGlob(n, glob)) {
-      return true
-    }
-  }
-  return false
-}
-
-function specifierNames(tree: treesitter.Tree, clause: int, specifier: string): string[] {
-  let names: string[] = []
-  for (const c of tree.nodes[clause].children) {
-    if (tree.nodes[c].type == specifier) {
-      const alias = tsFacility.field(tree, c, "alias")
-      const own = alias >= 0 ? alias : tsFacility.field(tree, c, "name")
-      if (own >= 0) {
-        names.push(wordOf(tree, own))
-      }
-    }
-  }
-  return names
-}
-
-function sourceOf(tree: treesitter.Tree, i: int): string {
-  const source = tsFacility.field(tree, i, "source")
-  return source >= 0 && tree.nodes[source].type == "string" ? tsFacility.cooked(tsFacility.textOf(tree, source)) : ""
-}
-
-function matchNode(tree: treesitter.Tree, s: Seen, q: structureContracts.StructureQuery): Verdict {
+function matchNode(t: tsNative.Source, i: int, q: structureContracts.StructureQuery): Verdict {
   const select = q.select ?? ""
-  const unmatched: Verdict = { matched: false, name: null }
   const wanted = q.name ?? ""
-  const node = tree.nodes[s.at]
-  if (select == "function") {
-    if (s.kind == "FunctionDeclaration") {
-      return named(q, nodeName(tree, s))
-    }
-    if (s.kind == "VariableDeclaration" && !s.synthetic) {
-      const value = tsFacility.field(tree, s.at, "value")
-      if (value >= 0 && FUNCTION_VALUES.includes(tree.nodes[value].type)) {
-        return named(q, nodeName(tree, s))
-      }
-    }
-    return unmatched
+  const n = t.nodes[i]
+  const k = n.kind
+  const no: Verdict = { matched: false, name: null }
+  if (select == "call" && k == "CallExpression") {
+    const callee = tsNative.code(t, tsNative.child(t, i, "expression"))
+    return (q.callee ?? "") != "" && !matchesGlob(callee, q.callee ?? "") ? no : named(q, callee)
   }
-  if (select == "class") {
-    return s.kind == "ClassDeclaration" || s.kind == "ClassExpression" ? named(q, nodeName(tree, s)) : unmatched
-  }
-  if (select == "interface") {
-    return s.kind == "InterfaceDeclaration" ? named(q, nodeName(tree, s)) : unmatched
-  }
-  if (select == "type-alias") {
-    return s.kind == "TypeAliasDeclaration" ? named(q, nodeName(tree, s)) : unmatched
-  }
-  if (select == "enum") {
-    return s.kind == "EnumDeclaration" ? named(q, nodeName(tree, s)) : unmatched
-  }
-  if (select == "method") {
-    return s.kind == "MethodDeclaration" ? named(q, nodeName(tree, s)) : unmatched
-  }
-  if (select == "variable") {
-    return s.kind == "VariableDeclaration" ? named(q, nodeName(tree, s)) : unmatched
-  }
-  if (select == "call") {
-    if (s.kind != "CallExpression") {
-      return unmatched
-    }
-    const callee = tsFacility.field(tree, s.at, "function")
-    if (callee < 0) {
-      return unmatched
-    }
-    const calleeText = tsFacility.textOf(tree, callee)
-    const glob = q.callee ?? ""
-    if ((glob != "" && !matchesGlob(calleeText, glob)) || (wanted != "" && !matchesGlob(calleeText, wanted))) {
-      return unmatched
-    }
-    return { matched: true, name: calleeText }
-  }
-  if (select == "import") {
-    if (s.kind != "ImportDeclaration") {
-      return unmatched
-    }
-    const spec = sourceOf(tree, s.at)
-    const moduleGlob = q.module ?? ""
-    if (moduleGlob != "" && !matchesGlob(spec, moduleGlob)) {
-      return unmatched
-    }
+  if (select == "import" && k == "ImportDeclaration" || select == "export" && k == "ExportDeclaration") {
+    const source = tsNative.child(t, i, "moduleSpecifier")
+    const spec = t.nodes[source].kind == "StringLiteral" ? tsFacility.cooked(tsNative.code(t, source)) : ""
+    if ((q.module ?? "") != "" && !matchesGlob(spec, q.module ?? "")) return no
     if (wanted != "") {
-      let names: string[] = []
-      const clause = tsFacility.childOfType(tree, s.at, "import_clause")
-      if (clause >= 0) {
-        for (const c of tree.nodes[clause].children) {
-          const shape = tree.nodes[c].type
-          if (shape == "identifier") {
-            names.push(tsFacility.textOf(tree, c))
-          } else if (shape == "named_imports") {
-            names = names.concat(specifierNames(tree, c, "import_specifier"))
-          } else if (shape == "namespace_import") {
-            const own = tsFacility.childOfType(tree, c, "identifier")
-            if (own >= 0) {
-              names.push(tsFacility.textOf(tree, own))
-            }
-          }
+      let hit = false
+      for (let j = i + 1; j < n.after; j += 1) {
+        const shape = t.nodes[j].kind
+        if (select == "import" ? ["ImportClause", "ImportSpecifier", "NamespaceImport"].includes(shape) : shape == "ExportSpecifier") {
+          const name = nodeName(t, j)
+          if (name != null && matchesGlob(name, wanted)) hit = true
         }
       }
-      if (!anyNamed(names, wanted)) {
-        return unmatched
-      }
+      if (!hit) return no
     }
     return { matched: true, name: spec }
   }
   if (select == "export") {
-    if (s.kind == "ExportDeclaration") {
-      const spec = sourceOf(tree, s.at)
-      const moduleGlob = q.module ?? ""
-      if (moduleGlob != "" && !matchesGlob(spec, moduleGlob)) {
-        return unmatched
-      }
-      if (wanted != "") {
-        const clause = tsFacility.childOfType(tree, s.at, "export_clause")
-        if (!anyNamed(clause < 0 ? [] : specifierNames(tree, clause, "export_specifier"), wanted)) {
-          return unmatched
-        }
-      }
-      return { matched: true, name: spec == "" ? null : spec }
+    if (k == "ExportAssignment") return named(q, "default")
+    let exported = false
+    for (const c of n.children) {
+      if (t.nodes[c].kind == "ExportKeyword") exported = true
     }
-    if (s.kind == "ExportAssignment") {
-      return { matched: wanted == "" || matchesGlob("default", wanted), name: "default" }
+    if (!exported) return no
+    if (k != "VariableStatement") return named(q, nodeName(t, i))
+    let names: string[] = []
+    let matches = wanted == ""
+    for (const c of t.nodes[tsNative.child(t, i, "declarationList")].children) {
+      const name = nodeName(t, c)
+      if (name == null) continue
+      names.push(name)
+      if (matchesGlob(name, wanted)) matches = true
     }
-    if (!s.synthetic && tsFacility.exported(tree, s.at)) {
-      if (s.kind == "FirstStatement") {
-        let names: string[] = []
-        for (const c of node.children) {
-          if (tree.nodes[c].type == "variable_declarator") {
-            const own = tsFacility.field(tree, c, "name")
-            if (own >= 0) {
-              names.push(wordOf(tree, own))
-            }
-          }
-        }
-        if (wanted != "" && !anyNamed(names, wanted)) {
-          return unmatched
-        }
-        return { matched: true, name: names.join(", ") }
-      }
-      return named(q, nodeName(tree, s))
-    }
-    return unmatched
+    return { matched: matches, name: names.join(", ") }
   }
-  if (select == "property") {
-    return s.kind == "PropertyAssignment" || s.kind == "ShorthandPropertyAssignment" ? named(q, nodeName(tree, s)) : unmatched
+  if (select == "string" && (k == "StringLiteral" || k == "NoSubstitutionTemplateLiteral")) {
+    const value = tsFacility.cooked(tsNative.code(t, i))
+    return { matched: value.includes(q.value ?? "") && (wanted == "" || matchesGlob(value, wanted)), name: prefix(value, 40) }
   }
-  if (select == "string") {
-    if (s.kind != "StringLiteral" && !(s.kind == "FirstTemplateToken" && (node.type == "template_string" || node.type == "template_literal_type"))) {
-      return unmatched
-    }
-    const text = tsFacility.cooked(tsFacility.textOf(tree, s.at))
-    const value = q.value ?? ""
-    if ((value != "" && !text.includes(value)) || (wanted != "" && !matchesGlob(text, wanted))) {
-      return unmatched
-    }
-    return { matched: true, name: prefix(text, 40) }
+  if (select == "jsx-element" && (k == "JsxElement" || k == "JsxSelfClosingElement")) {
+    const tag = k == "JsxElement" ? tsNative.child(t, i, "openingElement") : i
+    return named(q, tsNative.code(t, tsNative.child(t, tag, "tagName")))
   }
-  if (select == "jsx-element") {
-    let tag = -1
-    if (s.kind == "JsxElement") {
-      const open = tsFacility.field(tree, s.at, "open_tag")
-      tag = open < 0 ? -1 : tsFacility.field(tree, open, "name")
-    } else if (s.kind == "JsxSelfClosingElement") {
-      tag = tsFacility.field(tree, s.at, "name")
-    }
-    if (tag < 0) {
-      return unmatched
-    }
-    return named(q, tsFacility.textOf(tree, tag))
+  const accepted = match (select) {
+    "function" => k == "FunctionDeclaration" || k == "VariableDeclaration" && ["ArrowFunction", "FunctionExpression"].includes(t.nodes[tsNative.child(t, i, "initializer")].kind),
+    "class" => k == "ClassDeclaration" || k == "ClassExpression",
+    "interface" => k == "InterfaceDeclaration",
+    "type-alias" => k == "TypeAliasDeclaration",
+    "enum" => k == "EnumDeclaration",
+    "method" => k == "MethodDeclaration",
+    "variable" => k == "VariableDeclaration",
+    "property" => k == "PropertyAssignment" || k == "ShorthandPropertyAssignment",
+    _ => false
   }
-  return unmatched
+  return accepted ? named(q, nodeName(t, i)) : no
 }
 
-function withinOk(tree: treesitter.Tree, s: Seen, within: string): bool {
-  if (within == "") {
-    return true
-  }
+function withinOk(t: tsNative.Source, i: int, within: string): bool {
+  if (within == "") return true
   const colon = within.indexOf(":")
-  const kindRaw = colon < 0 ? within : within.slice(0, colon)
-  const nameRaw = colon < 0 ? "" : within.slice(colon + 1)
-  let cur = tree.nodes[s.at].parent
-  while (cur >= 0) {
-    const shape = tree.nodes[cur].type
-    let hit = false
-    if (kindRaw == "class") {
-      hit = WITHIN_CLASS.includes(shape)
-    } else if (kindRaw == "function") {
-      hit = WITHIN_FUNCTION.includes(shape) || tsFacility.kindOf(tree, cur) == "MethodDeclaration"
-    } else if (kindRaw == "interface") {
-      hit = shape == "interface_declaration"
+  const shape = colon < 0 ? within : within.slice(0, colon)
+  const name = colon < 0 ? "" : within.slice(colon + 1)
+  for (let j = t.nodes[i].parent; j != 0; j = t.nodes[j].parent) {
+    const k = t.nodes[j].kind
+    if (shape == "class" && (k == "ClassDeclaration" || k == "ClassExpression") || shape == "interface" && k == "InterfaceDeclaration" || shape == "function" && ["FunctionDeclaration", "MethodDeclaration", "ArrowFunction", "FunctionExpression"].includes(k)) {
+      if (name == "") return true
+      let own = nodeName(t, j)
+      const p = t.nodes[j].parent
+      if (own == null && (k == "ArrowFunction" || k == "FunctionExpression") && t.nodes[p].kind == "VariableDeclaration") own = nodeName(t, p)
+      if (own != null && matchesGlob(own, name)) return true
     }
-    if (hit) {
-      if (colon < 0 || nameRaw == "") {
-        return true
-      }
-      let own = tsFacility.field(tree, cur, "name")
-      if (own < 0 && FUNCTION_VALUES.includes(shape) && tree.nodes[cur].field == "value" && tree.nodes[tree.nodes[cur].parent].type == "variable_declarator") {
-        own = tsFacility.field(tree, tree.nodes[cur].parent, "name")
-      }
-      if (own >= 0 && matchesGlob(wordOf(tree, own), nameRaw)) {
-        return true
-      }
-    }
-    cur = tree.nodes[cur].parent
   }
   return false
 }
 
-function matchId(relFile: string, start: int, end: int, kind: string, text: string): string {
-  return `sm-${hash.sha1Hex(`${relFile}:${start}:${end}:${kind}:${prefix(text, 200)}`).slice(0, 12)}`
-}
-
-function queryMatches(tree: treesitter.Tree, text: string, rel: string, query: structureContracts.StructureQuery, limit: int): Found[] {
+function queryMatches(tree: tsNative.Source, text: string, rel: string, query: structureContracts.StructureQuery, limit: int): Found[] {
   const anchor = snapshotAnchor.mintFileAnchor(text)
   const plain = ascii(text)
-  const within = query.within ?? ""
   let found: Found[] = []
-  let stack = [0]
-  while (stack.length > 0 && found.length < limit) {
-    const i = stack[stack.length - 1]
-    stack.pop()
-    const s = seen(tree, i)
-    if (s != null) {
-      const verdict = matchNode(tree, s, query)
-      if (verdict.matched && withinOk(tree, s, within)) {
-        const nodeText = text.slice(s.start, s.end)
-        const start = plain ? s.start : units(text.slice(0, s.start))
-        const end = plain ? s.end : start + units(nodeText)
-        const name = verdict.name ?? ""
-        found.push({ match: { id: matchId(rel, start, end, s.kind, nodeText), file: rel, range: { startLine: s.startRow + 1, startCol: s.startColumn + 1, endLine: s.endRow + 1, endCol: s.endColumn + 1 }, kind: s.kind, text: units(nodeText) > MAX_MATCH_TEXT ? `${prefix(nodeText, MAX_MATCH_TEXT)}\u{2026}` : nodeText, context: `${name != "" ? `${name} \u{2014} ` : ""}${prefix(nodeText.split("\n")[0].trim(), 160)}`, anchor }, seen: s })
-      }
-    }
-    const children = tree.nodes[i].children
-    for (let k = children.length - 1; k >= 0; k -= 1) {
-      stack.push(children[k])
-    }
+  for (let i = 1; i < tree.nodes.length && found.length < limit; i += 1) {
+    const verdict = matchNode(tree, i, query)
+    if (!verdict.matched || !withinOk(tree, i, query.within ?? "")) continue
+    const n = tree.nodes[i]
+    const p = tsNative.position(tree, n.start)
+    const endPos = tsNative.position(tree, n.end)
+    const s: Seen = { at: i, kind: tsNative.displayKind(n.kind), start: n.start, end: n.end, startRow: p.line, startColumn: p.character, endRow: endPos.line, endColumn: endPos.character, synthetic: false }
+    const nodeText = text.slice(s.start, s.end)
+    const start = plain ? s.start : units(text.slice(0, s.start))
+    const end = plain ? s.end : start + units(nodeText)
+    const name = verdict.name ?? ""
+    found.push({ match: { id: matchId(rel, start, end, s.kind, nodeText), file: rel, range: { startLine: p.line + 1, startCol: p.character + 1, endLine: endPos.line + 1, endCol: endPos.character + 1 }, kind: s.kind, text: units(nodeText) > MAX_MATCH_TEXT ? `${prefix(nodeText, MAX_MATCH_TEXT)}\u{2026}` : nodeText, context: `${name != "" ? `${name} \u{2014} ` : ""}${prefix(nodeText.split("\n")[0].trim(), 160)}`, anchor }, seen: s })
   }
   return found
 }
 
-door function scan(root: string, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files fails grammarFacility.Unavailable {
-  if (grammarEngine == null) {
-    grammarEngine = grammarFacility.loadGrammarEngine()
+type Parsed = { tree: tsNative.Source, parseErrors: string[] }
+
+function nativeParse(mut session: tsNative.Session, fileName: string, text: string): Parsed uses shell, network, clock fails lspServerManager.LspError {
+  const tree = tsNative.parse(session, fileName, text)
+  let parseErrors: string[] = []
+  if ((tree.nodes[1].flags & 0x28000) != 0) {
+    const response = tsNative.request(session, "transpileModule", `{"input":${json.stringify(text)},"options":{"fileName":${json.stringify(fileName)},"reportDiagnostics":true}}`)
+    for (const d of wirecore.list(response, "diagnostics")) {
+      if (wirecore.number(d, "category") != 1) continue
+      const pos = wirecore.at(d, "startPosition")
+      const label = pos == null ? "" : `${wirecore.number(pos, "line") + 1}:${wirecore.number(pos, "character") + 1} `
+      parseErrors.push(`${label}${wirecore.text(d, "text")}`)
+      if (parseErrors.length == 5) break
+    }
   }
-  return scanWith(grammarEngine, root, rels, query, limit)
+  return { tree, parseErrors }
 }
 
-function scanWith(mut engine: grammarFacility.LoadedEngine, root: string, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files fails grammarFacility.Unavailable {
+function nativeFile(fileName: string, text: string): Parsed uses files, shell, network, clock fails grammarFacility.Unavailable {
+  let session = tsNative.open(paths.dirname(filesPath.style(), fileName)) catch (e: lspServerManager.LspError) {
+    fail grammarFacility.Unavailable { note: e.message }
+  }
+  const parsed = nativeParse(session, fileName, text) catch (e: lspServerManager.LspError) {
+    rpcChild.close(session.channel)
+    fail grammarFacility.Unavailable { note: e.message }
+  }
+  rpcChild.close(session.channel)
+  return parsed
+}
+
+function scan(root: string, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails grammarFacility.Unavailable {
+  let session = tsNative.open(root) catch (e: lspServerManager.LspError) {
+    fail grammarFacility.Unavailable { note: e.message }
+  }
+  const result = scanWith(session, root, rels, query, limit) catch (e: lspServerManager.LspError) {
+    rpcChild.close(session.channel)
+    fail grammarFacility.Unavailable { note: e.message }
+  }
+  rpcChild.close(session.channel)
+  return result
+}
+
+function scanWith(mut session: tsNative.Session, root: string, rels: string[], query: structureContracts.StructureQuery, limit: int): Scan uses files, shell, network, clock fails lspServerManager.LspError {
   const preToken = preFilterToken(query)
   let made: Scan = { matches: [], parsed: 0, parseFailures: [], truncated: false }
   for (const rel of rels) {
@@ -521,11 +395,11 @@ function scanWith(mut engine: grammarFacility.LoadedEngine, root: string, rels: 
       made.parseFailures.push({ file: rel, message: nodeFailure(true, "open", full) })
       continue
     }
-    if (text.length > MAX_SOURCE_BYTES || (preToken != null && !text.includes(preToken))) {
+    if (text.length > MAX_SOURCE_BYTES && units(text) > MAX_SOURCE_BYTES || (preToken != null && !text.includes(preToken))) {
       continue
     }
     made.parsed += 1
-    const parsed = tsFacility.parseSource(engine, full, text)
+    const parsed = nativeParse(session, full, text)
     if (parsed.parseErrors.length > 0) {
       made.parseFailures.push({ file: rel, message: parsed.parseErrors[0] })
       continue
@@ -548,15 +422,8 @@ function parseErrorsWith(mut engine: grammarFacility.LoadedEngine, fileName: str
   return tsFacility.parseSource(engine, fileName, text).parseErrors
 }
 
-door function plan(fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, wanted: string[], transform: structureContracts.StructureTransform): Plan fails grammarFacility.Unavailable {
-  if (grammarEngine == null) {
-    grammarEngine = grammarFacility.loadGrammarEngine()
-  }
-  return planWith(grammarEngine, fileName, rel, text, query, wanted, transform)
-}
-
-function planWith(mut engine: grammarFacility.LoadedEngine, fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, wanted: string[], transform: structureContracts.StructureTransform): Plan fails grammarFacility.Unavailable {
-  const parsed = tsFacility.parseSource(engine, fileName, text)
+function plan(fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, wanted: string[], transform: structureContracts.StructureTransform): Plan uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const parsed = nativeFile(fileName, text)
   if (parsed.parseErrors.length > 0) {
     return { parseError: parsed.parseErrors[0], located: [] }
   }
@@ -571,15 +438,8 @@ function planWith(mut engine: grammarFacility.LoadedEngine, fileName: string, re
   return { parseError: "", located }
 }
 
-door function explain(fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, id: string): Explained fails grammarFacility.Unavailable {
-  if (grammarEngine == null) {
-    grammarEngine = grammarFacility.loadGrammarEngine()
-  }
-  return explainWith(grammarEngine, fileName, rel, text, query, id)
-}
-
-function explainWith(mut engine: grammarFacility.LoadedEngine, fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, id: string): Explained fails grammarFacility.Unavailable {
-  const parsed = tsFacility.parseSource(engine, fileName, text)
+function explain(fileName: string, rel: string, text: string, query: structureContracts.StructureQuery, id: string): Explained uses files, shell, network, clock fails grammarFacility.Unavailable {
+  const parsed = nativeFile(fileName, text)
   if (parsed.parseErrors.length > 0) {
     return { parseError: parsed.parseErrors[0], ancestry: null }
   }
@@ -589,11 +449,8 @@ function explainWith(mut engine: grammarFacility.LoadedEngine, fileName: string,
     }
     let chain = [hit.seen.kind]
     let cur = parsed.tree.nodes[hit.seen.at].parent
-    if (hit.seen.synthetic && cur >= 0 && parsed.tree.nodes[cur].type == "for_in_statement") {
-      chain = ["VariableDeclarationList", "VariableDeclaration"]
-    }
-    while (cur >= 0) {
-      chain = tsFacility.ancestorKinds(parsed.tree, cur).concat(chain)
+    while (cur > 1) {
+      chain = [tsNative.displayKind(parsed.tree.nodes[cur].kind), ...chain]
       cur = parsed.tree.nodes[cur].parent
     }
     return { parseError: "", ancestry: chain }
@@ -672,12 +529,12 @@ function queryJson(query: structureContracts.StructureQuery): string {
   return `{${fields.join(",")}}`
 }
 
-function runStructureQuery(root: string, query: structureContracts.StructureQuery): structureContracts.StructureQueryResult uses files, clock fails grammarFacility.Unavailable {
+function runStructureQuery(root: string, query: structureContracts.StructureQuery): structureContracts.StructureQueryResult uses files, shell, network, clock fails grammarFacility.Unavailable {
   const started = clock.now()
   const limit = math.min(math.max(query.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT)
   const discovered = discoverSourceFiles(root, query.files ?? null)
   const made = scan(root, discovered.files, query, limit)
-  const base = root.slice(root.lastIndexOf("/") + 1)
+  const base = paths.basename(filesPath.style(), root)
   return {
     id: `sq-${hash.sha1Hex(`{"query":${queryJson(query)},"root":${json.stringify(base)}}`).slice(0, 10)}`,
     query,

@@ -106,7 +106,7 @@ function describeQueryResult(r: structureContracts.StructureQueryResult): string
   return lines.join("\n")
 }
 
-function runOp(input: StructureTool.Input, owner: string, root: string): Ran uses files, shell, clock, random {
+function runOp(input: StructureTool.Input, owner: string, root: string): Ran uses files, shell, network, clock, random {
   if (input.op == "query") {
     let query: structureContracts.StructureQuery = {}
     const select = input.select
@@ -297,7 +297,7 @@ function validated(given: json.Value, use: tool.Use): string uses shell {
   return validateInput(input, use.offered)
 }
 
-function structureCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
+function structureCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, network, clock, random fails tools.Refused {
   const input = json.parse<StructureTool.Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
   }
