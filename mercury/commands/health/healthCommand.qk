@@ -6,14 +6,34 @@ const STATUS_ORDER = ["fail", "stale", "warn", "unknown", "ok", "off", "info"]
 
 type Line = { text: string, check: int }
 
-let held: healthCertCore.HealthCertificate | null = null
+type Run = { cert: healthCertCore.HealthCertificate | null, failed: bool, why: string, turn: int }
 
-door function keep(cert: healthCertCore.HealthCertificate) {
-  held = cert
+let held: Run = { cert: null, failed: false, why: "", turn: 0 }
+
+door function kept(): Run {
+  return held
 }
 
-door function kept(): healthCertCore.HealthCertificate | null {
-  return held
+door function settled(turn: int, cert: healthCertCore.HealthCertificate | null, why: string) {
+  if (turn == held.turn) {
+    held = { cert, failed: cert == null, why, turn }
+  }
+}
+
+door function began(depth: string) uses files, clock, shell, screen, random, secrets, network {
+  held = { cert: null, failed: false, why: "", turn: held.turn + 1 }
+  jobs.kept(spawn checked(depth, held.turn))
+}
+
+function checked(depth: string, turn: int): int uses files, clock, shell, screen, random, secrets, network {
+  try {
+    settled(turn, await spawn healthReport.runAndRecordHealthReport(depth, false), "")
+    healthCertSnapshot.refreshHealthCertSnapshot()
+  } catch (e: Fault) {
+    settled(turn, null, e.what)
+  }
+  chat.repaint(clock.now())
+  return 0
 }
 
 function glyphOf(status: string): string {
@@ -121,9 +141,11 @@ function footer(rows: int, cursor: int): string {
 
 function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const t = useMercuryTokens.tokens()
-  const cert = kept()
+  const run = kept()
+  const cert = run.cert
   if (cert == null) {
-    return { rows: [] }
+    const why = run.why == "" ? "" : ` \u{b7} ${run.why}`
+    return { rows: [], line: run.failed ? color.paint(`${glyphs.GLYPH.warn} Health check failed \u{2014} r retries${why}`, mercuryPalette.AMBER) : color.paint(`${glyphs.GLYPH.inProgress} Checking\u{2026}`, mercuryPalette.FAINT), hint: footer(0, 0) }
   }
   const checks = healthCertCore.flattenChecks(cert.sections)
   const cursor = max(0, min(request.position, checks.length - 1))
@@ -145,7 +167,7 @@ function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPop
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
-  const cert = kept()
+  const cert = kept().cert
   const total = cert == null ? 0 : healthCertCore.flattenChecks(cert.sections).length
   const at = max(0, min(request.position, total - 1))
   if (key.name == "escape") {
@@ -173,10 +195,11 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
 }
 
 function open(depth: string): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets, network {
-  const cert = healthReport.runAndRecordHealthReport(depth, false)
-  keep(cert)
-  healthCertSnapshot.refreshHealthCertSnapshot()
-  if (!chat.popup(settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 999))) {
+  if (chat.popup(settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 999))) {
+    began(depth)
+  } else {
+    const cert = healthReport.runAndRecordHealthReport(depth, false)
+    healthCertSnapshot.refreshHealthCertSnapshot()
     chat.show(healthPresentation.renderPlainCertificate(cert))
   }
   return "done"
