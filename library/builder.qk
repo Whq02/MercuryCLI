@@ -92,18 +92,45 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
 }
 
 function sourceIssue(given: Map<string, string>, host: schema.Target): string {
-  const issue = arena misplacedPin(given, host)
+  const issue = misplacedPin(given, host)
   if (issue != "") return issue
   return modelCatalogue.check(given, host)
 }
 
+const ROUTES = "mercury/routetable.qk"
+const WIRE = PIN_FOLDER + "gptPins.qk"
+
+function sharedInput(path: string): bool {
+  return path == ROUTES || path == WIRE || path.startsWith(modelCatalogue.FOLDER) && path.endsWith("Terms.qk")
+}
+
+function changedIssue(given: Map<string, string>, prior: Map<string, string>, host: schema.Target): string {
+  if (prior.size == 0 || given.size != prior.size) { return sourceIssue(given, host) }
+  let changed: Map<string, string> = new Map()
+  for (const [path, text] of given) {
+    const before = prior.get(path)
+    if (before == null) { return sourceIssue(given, host) }
+    if (before != text) {
+      if (sharedInput(path)) { return sourceIssue(given, host) }
+      changed.set(path, text)
+    }
+  }
+  if (changed.size == 0) { return "" }
+  for (const [path, text] of given) {
+    if (sharedInput(path)) { changed.set(path, text) }
+  }
+  return sourceIssue(changed, host)
+}
+
 function checked(runtime: string, host: schema.Target, watch: bool): int uses files, screen, clock fails NotFound | Denied {
   let receipt: freshcheck.Receipt | null = null
+  let accepted: Map<string, string> = new Map()
   while (true) {
     if (watch && screen.readLine() == null) { return 0 }
     const paths = mercurySources.application()
     const given = contents(paths)
-    let error = sourceIssue(given, host)
+    let error = changedIssue(given, accepted, host)
+    if (error == "") { accepted = given }
     let code = 1
     if (error == "" && stands(runtime, host)) {
       const result = build.verdict(paths, given, host, runtime, receipt)
@@ -553,23 +580,16 @@ function literalPin(tree: schema.Tree, i: int, stems: string[], efforts: string[
   return value == "models" && i + 6 < tree.ready && syntax.at(tree, i + 3) == "{" && syntax.at(tree, i + 4) == "id" && ((tree.tokens[i + 6] >> 24) & 7) == tokenkind.STRING
 }
 
-function misplacedPin(given: Map<string, string>, host: schema.Target): string {
-  const routes = "mercury/routetable.qk"
-  const pins = PIN_FOLDER + "gptPins.qk"
-  const stems = pinVocabulary(routes, given.get(routes) ?? "", "SPACES", host)
-  const efforts = pinVocabulary(pins, given.get(pins) ?? "", "WIRE_EFFORT_WORDS", host)
-  if (stems.length == 0 || efforts.length == 0) {
-    return "mercury/routetable.qk:1:1: declare the model namespaces and wire effort vocabulary in their tables"
-  }
-  let tree = schema.empty([], host)
-  for (const [path, text] of given) {
-    if (!path.startsWith("mercury/") || path.startsWith(PIN_FOLDER) || !path.endsWith(".qk")) {
-      continue
-    }
-    const road = path.startsWith("mercury/models/") || path.startsWith("mercury/wires/") || path.startsWith("mercury/families/") || path.startsWith("mercury/transport/")
-    if (!road && !text.includes("contextWindow") && !text.includes("maxOutputTokens") && !text.includes("efforts") && !text.includes("models:") && !stems.some(stem => text.includes(stem))) {
-      continue
-    }
+type PinFile = { path: string, text: string, road: bool }
+type PinInputs = { files: PinFile[], host: schema.Target, stems: string[], efforts: string[] }
+type Slice = { from: int, to: int }
+
+function policy(input: PinInputs, span: Slice): string {
+  let tree = schema.empty([], input.host)
+  for (let j = span.from; j < span.to; j += 1) {
+    const path = input.files[j].path
+    const text = input.files[j].text
+    const road = input.files[j].road
     const unit = tree.files.length
     tree.files.push({ name: inputs.stem(path), path, text, supplied: true })
     lexer.begin(tree, unit)
@@ -578,11 +598,45 @@ function misplacedPin(given: Map<string, string>, host: schema.Target): string {
       return tree.error
     }
     for (let i = 0; i < tree.ready; i += 1) {
-      if (literalPin(tree, i, stems, efforts, road)) {
+      if (literalPin(tree, i, input.stems, input.efforts, road)) {
         return diag.at(tree, tree.tokens[i] >> 24, `move the model fact ${syntax.at(tree, i)} to ${PIN_FOLDER} with source and observedAt; use it only when the live row does not supply it`)
       }
     }
   }
+  return ""
+}
+
+function misplacedPin(given: Map<string, string>, host: schema.Target): string {
+  const stems = pinVocabulary(ROUTES, given.get(ROUTES) ?? "", "SPACES", host)
+  const efforts = pinVocabulary(WIRE, given.get(WIRE) ?? "", "WIRE_EFFORT_WORDS", host)
+  if (stems.length == 0 || efforts.length == 0) {
+    return "mercury/routetable.qk:1:1: declare the model namespaces and wire effort vocabulary in their tables"
+  }
+  let chosen: PinFile[] = []
+  let spans: Slice[] = []
+  let first = 0
+  let weight = 0
+  for (const [path, text] of given) {
+    if (!path.startsWith("mercury/") || path.startsWith(PIN_FOLDER) || !path.endsWith(".qk")) {
+      continue
+    }
+    const road = path.startsWith("mercury/models/") || path.startsWith("mercury/wires/") || path.startsWith("mercury/families/") || path.startsWith("mercury/transport/")
+    if (!road && !text.includes("contextWindow") && !text.includes("maxOutputTokens") && !text.includes("efforts") && !text.includes("models:") && !stems.some(stem => text.includes(stem))) {
+      continue
+    }
+    chosen.push({ path: path, text: text, road: road })
+    weight += text.length
+    if (weight >= 131072) {
+      spans.push({ from: first, to: chosen.length })
+      first = chosen.length
+      weight = 0
+    }
+  }
+  if (first < chosen.length) { spans.push({ from: first, to: chosen.length }) }
+  const input: PinInputs = { files: chosen, host: host, stems: stems, efforts: efforts }
+  let issues: string[] = []
+  for (const span of spans) { issues.push(arena policy(input, span)) }
+  for (const issue of issues) { if (issue != "") { return issue } }
   return ""
 }
 
