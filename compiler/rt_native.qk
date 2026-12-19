@@ -293,6 +293,66 @@ function gemvQ5(h: int, x: int, weights: int, out: int, rows: int, width: int, e
   return matrix(h, x, weights, out, 1, rows, width, width, width / 32 * 6, rows, 1, 0, entry)
 }
 
+const ROW_NORM = 1
+const ROW_GELU = 2
+const ROW_SOFTMAX = 3
+const ROW_BYTES = 80
+
+function normalize(h: int, src: int, output: int, weights: int, bias: int, rows: int, n: int, epsilon: int, entry: int): int {
+  return runRows(h, src, output, weights, bias, rows, n, epsilon, entry, ROW_NORM)
+}
+
+function activate(h: int, x: int, length: int, entry: int): int {
+  return runRows(h, x, 0, 0, 0, length, 1, 0, entry, ROW_GELU)
+}
+
+function probabilities(h: int, x: int, n: int, rows: int, entry: int): int {
+  return runRows(h, x, 0, 0, 0, rows, n, 0, entry, ROW_SOFTMAX)
+}
+
+function runRows(h: int, src: int, output: int, weights: int, bias: int, rows: int, n: int, epsilon: int, entry: int, kind: int): int {
+  if (rows <= 0 || n <= 0) { return 0 }
+  const group = rt_heap.alloc(h, 24)
+  const unit = kind == ROW_GELU ? 64 : 1
+  const units = 1 + (rows - 1) / unit
+  const work = rows * n / 32768
+  const parts = units < work ? units : work
+  const cores = parts > 1 ? rt_os.matrixCores(h, group) : 1
+  const count = cores <= 1 ? 1 : cores < parts ? cores : parts
+  const tasks = rt_heap.alloc(h, count * ROW_BYTES)
+  let begin = 0
+  for (let i = 0; i < count; i += 1) {
+    const part = tasks + i * ROW_BYTES
+    const end = i + 1 == count ? rows : (i + 1) * units / count * unit
+    const offset = begin * n * 4
+    store(part, 0)
+    store(part + 8, src + offset)
+    if (kind == ROW_NORM) {
+      store(part + 16, output + offset)
+      store(part + 24, weights)
+      store(part + 32, bias)
+      store(part + 40, end - begin)
+      store(part + 48, n)
+      store(part + 56, epsilon)
+    } else if (kind == ROW_GELU) {
+      store(part + 16, end - begin)
+    } else {
+      store(part + 16, n)
+      store(part + 24, end - begin)
+    }
+    const worker = i + 1 == count ? 0 : rt_os.matrixStart(h, group, entry, part)
+    store(part + 64, worker)
+    if (worker == 0) { direct(h, entry, part, 0, 0) }
+    begin = end
+  }
+  for (let i = 0; i + 1 < count; i += 1) {
+    const worker = load(tasks + i * ROW_BYTES + 64)
+    if (worker != 0) { rt_os.matrixJoin(h, group, worker) }
+  }
+  rt_heap.free(h, tasks)
+  return rt_heap.freed(h, group, 0)
+}
+
 const MATRIX_WORDS = 112
 
 function matrix(h: int, a: int, b: int, out: int, rows: int, cols: int, depth: int, left: int, right: int, stride: int, transposed: int, scale: int, entry: int): int {

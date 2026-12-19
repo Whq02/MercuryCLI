@@ -1,3 +1,16 @@
+function rows(mut a: schema.Code, count: int) {
+  const adjust = (count & 1) == 0
+  if (adjust) { x64.stack(a, -8) }
+  for (let k = 0; k < count; k += 1) {
+    x64.out(a, 0x1ff)
+    x64.memory(a, 6, 7, k * 8)
+  }
+  x64.out(a, 0x1e8)
+  x64.imm(a, adjust ? 5 : 1, 4)
+  if (adjust) { x64.stack(a, 8) }
+  x64.out(a, 0x1c3)
+}
+
 function relay(mut a: schema.Code, program: schema.Program) {
   assembly.enter(a, "rt_os.matrixRelay", 0)
   const selected = assembly.fresh(a, 1)
