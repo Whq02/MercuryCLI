@@ -194,12 +194,53 @@ function sovereignMode(): healthReport.CheckResult uses files, shell {
   return { status: "ok", evidence: `${off} \u{b7} ${trust}` }
 }
 
-function daemonSignIns(): healthReport.CheckResult uses files, shell, network, clock fails healthReport.Waits {
+function daemonSignIns(): healthReport.CheckResult uses files, shell, network, clock, secrets {
   const d = daemonSnapshot.daemonSnapshot()
   if (d.state != "live") {
     return { status: "off", evidence: `no live daemon to compare with \u{2014} ${d.reason}`, link: "/daemon" }
   }
-  return healthReport.waiting("daemon/session-seat/signInView.ts")
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", sessionVerbs.daemonOp("signIns"))
+  asked.set("refresh", true)
+  asked.set("readOnly", true)
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: 3000 })
+  const restart = controlSocket.restartDaemonWords()
+  const sent = reply.fields.get("view")
+  const theirs = sent == null ? null : json.parse<signInView.DaemonSignInView>(json.stringify(sent)) catch {
+    return { status: "warn", evidence: "the daemon did not answer signIns (EUNKNOWN: an unreadable view) \u{2014} a daemon of an older build", fix: `${restart} \u{2014} the successor answers the sign-in verb.`, link: "/daemon" }
+  }
+  if (!reply.ok || theirs == null) {
+    return { status: "warn", evidence: `the daemon did not answer signIns (${reply.code != "" ? reply.code : "?"}${reply.error != "" ? `: ${reply.error}` : ""}) \u{2014} a daemon of an older build`, fix: `${restart} \u{2014} the successor answers the sign-in verb.`, link: "/daemon" }
+  }
+  const mine = signInView.composeSignInView(true)
+  const gaps = signInView.compareSignInViews(mine, theirs)
+  const sameEstate = theirs.home == mine.home && theirs.store == mine.store
+  const where = `daemon read ${theirs.store} in ${theirs.home}; this process reads ${mine.store} in ${mine.home}`
+  if (gaps.length == 0 && sameEstate) {
+    return { status: "ok", evidence: `daemon and client agree \u{2014} ${signInView.summarizeSignInView(theirs)} \u{b7} ${where}`, link: "/daemon" }
+  }
+  const named = gaps.map(g => `${g.family}: client ${g.client} vs daemon ${g.daemon}`).join("; ")
+  const lists = `daemon: [${signInView.summarizeSignInView(theirs)}] \u{b7} client: [${signInView.summarizeSignInView(mine)}]`
+  const now = clock.now()
+  let older: string[] = []
+  for (const gap of gaps) {
+    const client = mine.families.find(f => f.family == gap.family)
+    const daemon = theirs.families.find(f => f.family == gap.family)
+    const clientAt = client?.catalogueReadAt
+    const daemonAt = daemon?.catalogueReadAt
+    if (client != null && daemon != null && client.credentialed && daemon.credentialed && client.refused == null && daemon.refused == null && clientAt != null && daemonAt != null && daemonAt > 0 && clientAt <= now && daemonAt < clientAt) {
+      older.push(`${gap.family}: daemon list read ${healthCertCore.formatAge(now - daemonAt)}`)
+    }
+  }
+  if (sameEstate && gaps.length > 0 && older.length == gaps.length) {
+    return { status: "info", evidence: `daemon model lists are older \u{2014} ${older.join("; ")} \u{b7} ${lists} \u{b7} ${where}`, link: "/daemon" }
+  }
+  return {
+    status: "fail",
+    evidence: `daemon \u{2260} client${named != "" ? ` \u{2014} ${named}` : " \u{2014} different home or store"} \u{b7} ${lists} \u{b7} ${where}`,
+    fix: "the daemon and this screen read different homes, stores or env keys, or a family is signed in on one estate and not the other \u{2014} point both at the same home or sign in there; the evidence names both reads.",
+    link: "/daemon",
+  }
 }
 
 function schedulerDaemon(): healthReport.CheckResult uses files, shell, network, clock, random, screen {

@@ -175,6 +175,8 @@ function released(raw: Map<string, json.Value>): string uses files, shell, scree
   return json.stringify(done)
 }
 
+type SignIns = { ok: bool, op: string, view: signInView.DaemonSignInView }
+
 type Withdrawn = { ok: bool, op: string, withdrawn: bool }
 
 function refusedDispatch(code: string, error: string): string {
@@ -518,6 +520,21 @@ function answer(op: string, raw: Map<string, json.Value>): string uses files, sh
     }
     const killed: Killed = { ok: true, op: "kill" }
     return json.stringify(killed)
+  }
+  if (op == sessionVerbs.daemonOp("signIns")) {
+    const refresh = protocol.flag(raw, "refresh")
+    const view = signInView.composeSignInView(refresh)
+    if (refresh && !protocol.flag(raw, "readOnly")) {
+      const told = seatDoor.relayToLongLivedRunners(sessionVerbs.runnerName("credentialsChanged"))
+      for (const short of told) {
+        seatFacts.requestSessionFacts(short, true)
+      }
+      if (told.length > 0) {
+        debugLog.logForDebugging(`[daemon] a credential moved in the screen: told ${told.length} runner(s) to read the account again \u{2014} ${told.join(", ")}`, "debug")
+      }
+    }
+    const answered: SignIns = { ok: true, op, view }
+    return json.stringify(answered)
   }
   fail NotYet { asked: `the daemon's ${op}` }
 }
