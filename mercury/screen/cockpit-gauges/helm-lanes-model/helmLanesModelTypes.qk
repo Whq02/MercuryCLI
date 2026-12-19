@@ -1,4 +1,5 @@
 type CrewSeat = {
+  seatName?: string,
   sentOn?: string, billingSources?: crewBilling.Source[],
   pause?: crewmatePause.Pause,
   name: string, model: string, effort: string, state: "running" | "idle" | "stopped" | "ended" | "failed", doing: string, tokens: int, tools: int, task: string, last: string, began: int, since: int, ended: int,
