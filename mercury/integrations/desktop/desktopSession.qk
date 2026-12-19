@@ -359,12 +359,12 @@ function publishDesktopIdle() uses files, shell, clock, random, screen {
   publish(IDLE_DESKTOP_SNAPSHOT)
 }
 
-function desktopPostureRefusal(seat: string): string | null {
+function desktopPostureRefusal(seat: string): resultText.Pair | null {
   if (seat != "") {
-    return prompts.CREWMATE_COMPUTER_REFUSAL
+    return computerResultWords.CREWMATE
   }
   if (processState.getIsNonInteractiveSession() && !runtimePosture.canAnswerAsks()) {
-    return prompts.HEADLESS_COMPUTER_REFUSAL
+    return computerResultWords.HEADLESS
   }
   return null
 }

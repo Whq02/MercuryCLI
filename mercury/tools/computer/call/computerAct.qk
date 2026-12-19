@@ -129,7 +129,7 @@ function stepped(mut run: ActRun, answer: desktopDriver.DesktopAnswer<desktopDri
 function tap(driver: desktopDriver.DesktopDriver, mut run: ActRun, keys: string): bool uses files, shell, clock, screen {
   const chord = keyChord.parseKeyChord(keys)
   if (chord.kind == "refused") {
-    run.fault = failedWith(`${run.action} failed: ${chord.reason}`)
+    run.fault = failedWith(`${run.action} failed: ${chord.reason.today}`)
     return false
   }
   return stepped(run, driver.keyTap(chord.chord.key, chord.chord.modifiers))

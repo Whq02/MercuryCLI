@@ -1,0 +1,151 @@
+const FIELD: resultText.Pair = { today: "{action} does not take {field}", text: "{action} does not accept {field}." }
+
+const SELECTOR: resultText.Pair = { today: "a target needs a nonempty role, name or text — read tree first", text: "Read \`tree\` first. Give \`target\` a \`role\`, \`name\` or \`text\` that is not empty." }
+
+const NTH: resultText.Pair = { today: "target.nth must be a whole number starting at 1", text: "Set \`target.nth\` to a whole number of 1 or more." }
+
+const DUPLICATE: resultText.Pair = { today: "find has {key} twice, in target and beside it, and the two differ — give it once", text: "\`find\`: {key} has different values inside and outside \`target\`. Give it once." }
+
+const NO_DEPTH: resultText.Pair = { today: "{action} does not take depth", text: "{action} does not accept \`depth\`." }
+
+const NO_LIMIT: resultText.Pair = { today: "{action} does not take limit", text: "{action} does not accept \`limit\`." }
+
+const REF: resultText.Pair = { today: "ref requires a positive row number from tree", text: "Use a positive row number from \`tree\` for \`ref\`." }
+
+const ONE_POINT: resultText.Pair = { today: "choose ref, target or x/y, not more than one", text: "Use only one of \`ref\`, \`target\` or \`x/y\`." }
+
+const READ_ONE: resultText.Pair = { today: "read requires one target, ref or clipboard:true", text: "For \`read\`, give one \`target\`, \`ref\` or \`clipboard:true\`." }
+
+const FOCUS: resultText.Pair = { today: "focusApp requires a nonempty application name or bundle id", text: "Give \`focusApp\` an application name or bundle ID. Do not leave it empty." }
+
+const POINT: resultText.Pair = { today: "choose target or x/y, not both", text: "Use \`target\` or \`x/y\`, not both." }
+
+const END_POINT: resultText.Pair = { today: "choose toTarget or toX/toY, not both", text: "Use \`toTarget\` or \`toX/toY\`, not both." }
+
+const FIND: resultText.Pair = { today: "find requires target (role, name or text)", text: "Give \`find\` a \`target\` with \`role\`, \`name\` or \`text\`." }
+
+const COUNT: resultText.Pair = { today: "click count must be 1, 2 or 3", text: "Set \`click\` \`count\` to 1, 2 or 3." }
+
+const REGION: resultText.Pair = { today: "region uses the last screenshot display — omit display", text: "\`region\` uses the last screenshot display. Omit \`display\`." }
+
+const LABEL: resultText.Pair = { today: "sequence takes label only for its final capture — put the label on the screenshot step, or drop capture: false", text: "\`sequence\` accepts \`label\` only for its final capture. Put \`label\` on the \`screenshot\` step or remove \`capture: false\`." }
+
+const STEPS: resultText.Pair = { today: "sequence requires nonempty steps", text: "Give \`sequence\` one or more \`steps\`." }
+
+const PIXELS: resultText.Pair = { today: "{action} requires x and y (pixels of the last screenshot), or target from tree", text: "For {action}, give \`x\` and \`y\` in last screenshot pixels or \`target\` from \`tree\`." }
+
+const DRAG: resultText.Pair = { today: "drag requires toX and toY (the end, in the same pixels), or toTarget from tree", text: "For \`drag\`, give \`toX\` and \`toY\` in the same pixels for the last point or \`toTarget\` from \`tree\`." }
+
+const SCROLL: resultText.Pair = { today: "scroll requires dx or dy (wheel notches)", text: "For \`scroll\`, give \`dx\` or \`dy\` in wheel notches." }
+
+const TEXT: resultText.Pair = { today: "{action} requires text (the characters to {verb})", text: "For {action}, give \`text\` with the characters to {verb}." }
+
+const TEXT_MAX: resultText.Pair = { today: "{action} takes up to {max} characters — this text is {length}; split it", text: "Split the {length} characters. {action} accepts at most {max}." }
+
+const CONTROL: resultText.Pair = { today: "{action} refuses the control character {control} — newline and tab are the only control characters typed", text: "{action} refuses {control}. Only newline and tab are valid control characters." }
+
+const FILL: resultText.Pair = { today: "fill requires target or ref from tree (the text field to set)", text: "For \`fill\`, give the text field as \`target\` or \`ref\` from \`tree\`." }
+
+const FILE_PATH: resultText.Pair = { today: "file requires path: the absolute path of the file to upload", text: "Set \`path\` to the absolute path of the file to upload with \`file\`." }
+
+const FILE_STAT: resultText.Pair = { today: "file: {path}: EACCES: permission denied, stat '{path}'", text: "file: {path}: \`EACCES: permission denied, stat '{path}'\`" }
+
+const NOT_FILE: resultText.Pair = { today: "file: {path} is not a file on this machine", text: "\`file\`: {path} is not a file on this machine." }
+
+const FILE_TIME: resultText.Pair = { today: "file takes durationMs as the milliseconds to wait for the dialog, up to {max}", text: "For \`file\`, set \`durationMs\` to the dialog wait in milliseconds, at most {max}." }
+
+const KEY: resultText.Pair = { today: "{action} requires key (one chord)", text: "For {action}, give one chord in \`key\`." }
+
+const HOLD: resultText.Pair = { today: "hold requires durationMs ({min}–{max})", text: "For \`hold\`, set \`durationMs\` from {min} to {max}." }
+
+const HOLD_RANGE: resultText.Pair = { today: "hold takes durationMs between {min} and {max} — {duration} is outside", text: "\`hold\`: {duration} is outside the \`durationMs\` range of {min} to {max}." }
+
+const WAIT: resultText.Pair = { today: "wait takes durationMs as a whole number of milliseconds", text: "For \`wait\`, set \`durationMs\` to a whole number of milliseconds." }
+
+const DISPLAY: resultText.Pair = { today: "screenshot takes display as a display number from displays", text: "For \`screenshot\`, set \`display\` to a display number from \`displays\`." }
+
+const SCALE: resultText.Pair = { today: "scale must be between 0.25 and 1", text: "Set \`scale\` between 0.25 and 1." }
+
+const FULL: resultText.Pair = { today: "choose full or region, not both", text: "Use \`full\` or \`region\`, not both." }
+
+const SETTLE: resultText.Pair = { today: "{action} takes settleMs as a number of milliseconds", text: "For {action}, give \`settleMs\` in milliseconds." }
+
+const DEPTH: resultText.Pair = { today: "tree takes depth as a whole number from 0 to {max} — {depth} is outside", text: "\`tree\`: {depth} is invalid. Set \`depth\` to a whole number from 0 to {max}." }
+
+const LIMIT: resultText.Pair = { today: "tree takes limit as a whole number from 1 to {max} — {limit} is outside", text: "\`tree\`: {limit} is invalid. Set \`limit\` to a whole number from 1 to {max}." }
+
+const EMPTY_CONDITION: resultText.Pair = { today: "until needs nonempty text, role/name, title, url or focus", text: "Give \`until\` a value for \`text\`, \`role/name\`, \`title\`, \`url\` or \`focus\`. Do not leave it empty." }
+
+const CONDITION: resultText.Pair = { today: "until needs nonempty text, role/name, title, url, dialog: true or focus", text: "Give \`until\` \`text\`, \`role/name\`, \`title\`, \`url\`, \`dialog: true\` or \`focus\`. Do not leave the value empty." }
+
+const ONE_CONDITION: resultText.Pair = { today: "until takes one element, title, url, dialog or focus condition", text: "For \`until\`, give one element, \`title\`, \`url\`, \`dialog\` or \`focus\` condition." }
+
+const GONE: resultText.Pair = { today: "until.gone needs an element target or dialog: true", text: "For \`until.gone\`, give an element target or \`dialog: true\`." }
+
+const STEP_FIELD: resultText.Pair = { today: "{label}: {action} does not take {key}", text: "{label}: {action} does not accept {key}." }
+
+const STEP_BODY: resultText.Pair = { today: "{label}: {action} requires nonempty steps", text: "{label}: Give {action} one or more \`steps\`." }
+
+const STEP_COUNT: resultText.Pair = { today: "{label}: repeat requires a positive whole count", text: "{label}: Set \`repeat\` \`count\` to a positive whole number." }
+
+const STEP_UNTIL: resultText.Pair = { today: "{label}: if requires until", text: "{label}: Give \`if\` an \`until\` condition." }
+
+const STEP_OTHER: resultText.Pair = { today: "{label}: otherwise requires steps", text: "{label}: Give \`otherwise\` a list of steps." }
+
+const STEP_ACTION: resultText.Pair = { today: "{label} must be an act, tree, find, fields, wait, screenshot, read or focusApp; no nested sequence", text: "{label}: Use an act, \`tree\`, \`find\`, \`fields\`, \`wait\`, \`screenshot\`, \`read\` or \`focusApp\`. Do not nest \`sequence\`." }
+
+const STEP_CAPTURE: resultText.Pair = { today: "{label}: put capture, region, scale and settleMs on the sequence", text: "{label}: Put \`capture\`, \`region\`, \`scale\` and \`settleMs\` on \`sequence\`." }
+
+const STEP_LABEL: resultText.Pair = { today: "{label}: a wait step captures nothing — put the label on the sequence", text: "{label}: A \`wait\` step captures nothing. Put \`label\` on \`sequence\`." }
+
+const STEP_PIXELS: resultText.Pair = { today: "{label}: {action} refused: {why}", text: "{label}: {action} refused: {why}" }
+
+const NOT_KEY: resultText.Pair = { today: "\"{word}\" is not a key — one chord takes {keys}", text: "\"{word}\" is not a key. Use one chord: {keys}" }
+
+const CANNOT_PRESS: resultText.Pair = { today: "\"{word}\" is not a key the desktop driver can press — type it as text instead", text: "The desktop driver cannot press \"{word}\". Use \`type\` to enter it as text." }
+
+const NO_CHORD: resultText.Pair = { today: "the chord is empty — one chord takes {keys}", text: "Empty chord. Use one chord: {keys}" }
+
+const EMPTY_PART: resultText.Pair = { today: "\"{trimmed}\" has an empty part — join the keys with a single +", text: "\"{trimmed}\" has an empty part. Join keys with one \`+\`." }
+
+const MODIFIER: resultText.Pair = { today: "\"{part}\" is not a modifier — a chord holds cmd, ctrl, alt or shift around ONE key ({trimmed})", text: "\"{part}\" is not a modifier. Use \`cmd\`, \`ctrl\`, \`alt\` or \`shift\` with one key ({trimmed})." }
+
+const MISSING_KEY: resultText.Pair = { today: "\"{trimmed}\" names no key after its modifiers", text: "\"{trimmed}\" has no key after the modifiers." }
+
+const CREWMATE: resultText.Pair = { today: "the Computer tool drives the operator's own screen; a crewmate never carries it in this release — the main session does", text: "Only the main session can use \`Computer\` on the operator's screen in this release, not a crewmate." }
+
+const HEADLESS: resultText.Pair = { today: "the Computer tool drives the screen of an interactive session; this headless run has no operator at the screen — open an interactive session to use Computer; this run cannot take the desktop", text: "No operator at the screen. This headless run cannot use the desktop. Open an interactive session to use \`Computer\` on the screen." }
+
+const DISABLED: resultText.Pair = { today: "the Computer tool is off — MERCURY_COMPUTER_USE=0 in this session's environment removes it; unset it before the session starts", text: "\`MERCURY_COMPUTER_USE=0\` in the session environment removes \`Computer\`. Unset it before the session starts." }
+
+const UNREAD: resultText.Pair = { today: "the Computer input could not be read", text: "Cannot read the \`Computer\` input." }
+
+const NO_DRIVER: resultText.Pair = { today: "no desktop driver: {reason}{remedy}", text: "No desktop driver: {reason}{remedy}" }
+
+const ROUTE: resultText.Pair = { today: "the Computer tool needs a model that receives images; {model} {where} receives text only in this release — switch to a model on a route that carries images (/model)", text: "\`Computer\` needs image input. In this release, {model} {where} accepts only text. Use \`/model\` to select a model and route that accept images." }
+
+const IMAGE_REFUSAL: resultText.Pair = { today: "the model on the {where} route refused the image: {error} — {model} cannot drive the screen until the route carries images; switch to a model that receives images (/model)", text: "The model on the {where} route refused the image: {error}. {model} cannot use the screen until the route accepts images. Use \`/model\` to select a model that accepts images." }
+
+const IMAGE_INPUT: resultText.Pair = { today: "the Computer tool needs a model that receives images; {reason}", text: "\`Computer\` needs a model that accepts images. {reason}" }
+
+const INTERRUPT: resultText.Pair = { today: "{action} interrupted by the operator — the act in flight ended, held keys and buttons were released, nothing further was done", text: "The operator stopped {action}. The current action ended. The driver released held keys and buttons. No more actions ran." }
+
+const AFTER_ACT: resultText.Pair = { today: "{action} interrupted by the operator after the act — no screenshot was taken; held keys and buttons were released, nothing further was done", text: "The operator stopped {action} after the action. No screenshot. The driver released held keys and buttons. No more actions ran." }
+
+const FAILED: resultText.Pair = { today: "{action} failed: {why}", text: "{action} failed: {why}" }
+
+const REFUSED: resultText.Pair = { today: "{action} refused: {why}", text: "{action} refused: {why}" }
+
+const POLICY: resultText.Pair = { today: "policy denial: ", text: "Policy refusal: " }
+
+const VERIFY_CHANGED: resultText.Pair = { today: "verification: front window changed — read tree in the application now in front", text: "Verification: The front window changed. Read \`tree\` in the application now in front." }
+
+const NO_MORE: resultText.Pair = { today: "; nothing further done", text: ". No more actions ran" }
+
+const NO_IMAGE: resultText.Pair = { today: "screenshot taken by the step but not returned: a failed answer carries no image, so the previous screenshot's coordinates still apply — take the screenshot alone to see it", text: "The step took a screenshot. A failed result has no image. Use the previous screenshot coordinates. Take the screenshot alone to see it." }
+
+const OMITTED: resultText.Pair = { today: "screenshot saved at {path} (not returned in this answer — only the last screenshot travels; use Read on that path to view it)", text: "Screenshot saved at {path}. Only the last screenshot is in this result. Use \`Read\` on this path to see the image." }
+
+const IMAGES: resultText.Pair = { today: "images: 1 of {total} returned (only the last screenshot travels; {count} earlier saved to disk — see paths above); coordinates now refer to {path}", text: "Images: 1 of {total}. Only the last screenshot is in this result. The {count} previous screenshots are on disk at the paths above. Coordinates now refer to {path}." }
+
+const CLAMPED: resultText.Pair = { today: "clamped: {values}", text: "Limits applied: {values}" }

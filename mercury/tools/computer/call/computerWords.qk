@@ -3,11 +3,11 @@ type RefPick = { kind: "element", element: desktopDriver.DesktopTreeElement } | 
 const REF_CHANGED = "its row or the rows around it changed since the tree was read \u{2014} read the tree again"
 
 function interruptedText(action: string): string {
-  return `${action} interrupted by the operator \u{2014} the act in flight ended, held keys and buttons were released, nothing further was done`
+  return computerResult.interrupted(action).today
 }
 
 function interruptedAfterActText(action: string): string {
-  return `${action} interrupted by the operator after the act \u{2014} no screenshot was taken; held keys and buttons were released, nothing further was done`
+  return computerResult.interrupted(action, true).today
 }
 
 function applicationWords(app: desktopDriver.DesktopApplication): string {

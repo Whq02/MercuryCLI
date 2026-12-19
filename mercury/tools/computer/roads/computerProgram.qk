@@ -82,7 +82,7 @@ function choose(mut cursor: Cursor, instruction: Instruction, matched: bool) {
   }
 }
 
-function blockRefusal(raw: json.Value[], sequence: computerSchema.ComputerInput, framed: bool, shot: bool): string | null uses files, shell {
+function blockRefusal(raw: json.Value[], sequence: computerSchema.ComputerInput, framed: bool, shot: bool): resultText.Pair | null uses files, shell {
   let sawDefiniteShot = shot
   for (let index = 0; index < raw.length; index += 1) {
     const value = raw[index]
@@ -94,52 +94,52 @@ function blockRefusal(raw: json.Value[], sequence: computerSchema.ComputerInput,
       const allowed = test ? ["action", "until", "steps", "otherwise", "depth", "limit", "scope"] : ["action", "count", "steps"]
       for (const key of fields.keys()) {
         if (!allowed.includes(key)) {
-          return `${label}: ${action} does not take ${key}`
+          return resultText.format(computerResultWords.STEP_FIELD, [["label", label], ["action", action], ["key", key]])
         }
       }
       const body = computerSchema.stepsOf(value)
       if (body.length == 0) {
-        return `${label}: ${action} requires nonempty steps`
+        return resultText.format(computerResultWords.STEP_BODY, [["label", label], ["action", action]])
       }
       if (!test && wirecore.number(value, "count") < 1) {
-        return `${label}: repeat requires a positive whole count`
+        return resultText.format(computerResultWords.STEP_COUNT, [["label", label]])
       }
       if (test && fields.get("until") == null) {
-        return `${label}: if requires until`
+        return resultText.format(computerResultWords.STEP_UNTIL, [["label", label]])
       }
       const branch = fields.get("otherwise")
       if (branch != null && branch.kind != "list") {
-        return `${label}: otherwise requires steps`
+        return resultText.format(computerResultWords.STEP_OTHER, [["label", label]])
       }
       const nested = blockRefusal(body, sequence, framed, sawDefiniteShot)
       if (nested != null) {
-        return `${label}: ${nested}`
+        return computerResult.join([label, ": ", nested])
       }
       if (!test) {
         continue
       }
       const other = blockRefusal(wirecore.list(value, "otherwise"), sequence, framed, sawDefiniteShot)
       if (other != null) {
-        return `${label}: ${other}`
+        return computerResult.join([label, ": ", other])
       }
     }
     const checked = toolErrors.checked(namesComputer.COMPUTER_TOOL_NAME, prompts.COMPUTER_PARSE_SCHEMA, test ? probe(value) : value)
     const step = checked.problem == "" ? computerSchema.computerSchemaStep(checked.value) : null
     if (step == null || (!computerSchema.ACT_ACTIONS.includes(step.action) && !computerSchema.STEP_ACTIONS.includes(step.action))) {
-      return `${label} must be an act, tree, find, fields, wait, screenshot, read or focusApp; no nested sequence`
+      return resultText.format(computerResultWords.STEP_ACTION, [["label", label]])
     }
     if (step.action != "screenshot" && (step.capture != null || step.region != null || step.settleMs != null || step.scale != null)) {
-      return `${label}: put capture, region, scale and settleMs on the sequence`
+      return resultText.format(computerResultWords.STEP_CAPTURE, [["label", label]])
     }
     if (step.action == "wait" && step.label != null) {
-      return `${label}: a wait step captures nothing \u{2014} put the label on the sequence`
+      return resultText.format(computerResultWords.STEP_LABEL, [["label", label]])
     }
     const refusal = computerSchema.tableRefusal(checked.value, framed)
     if (refusal != null) {
-      return `${label}: ${refusal}`
+      return computerResult.join([label, ": ", refusal])
     }
     if (sawDefiniteShot && computerSchema.usesScreenshotPixels(step)) {
-      return `${label}: ${step.action} refused: ${computerSchema.SCREENSHOT_UNSEEN}`
+      return resultText.format(computerResultWords.STEP_PIXELS, [["label", label], ["action", step.action], ["why", computerSchema.SCREENSHOT_UNSEEN]])
     }
     if (computerSchema.definitelyTakesImage(step, sequence)) {
       sawDefiniteShot = true
