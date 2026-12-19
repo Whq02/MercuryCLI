@@ -50,5 +50,9 @@ const TERMS = [
   "noun:key sequence", "noun:event type", "noun:API request", "noun:MCP tool", "noun:lookup table",
   "noun:background job", "noun:foreground job", "noun:pipeline", "noun:token count", "noun:provider API",
   "noun:server configuration", "noun:model catalogue", "noun:tool calls", "noun:source text", "noun:configuration file",
-  "noun:skill directory", "noun:skill file", "noun:profile home"
+  "noun:skill directory", "noun:skill file", "noun:profile home", "noun:root cause", "noun:arrow glyphs",
+  "noun:chord prefix", "noun:prefix key", "noun:case-insensitive", "noun:grace period", "noun:modifier chords",
+  "noun:keybindings schema", "noun:file watcher", "noun:fenced code blocks", "noun:double quotes", "noun:English",
+  "noun:action ID", "noun:action IDs", "noun:time-sensitive", "noun:invocation syntax", "noun:uppercase",
+  "noun:keystrokes", "noun:two-key sequences", "noun:skill trigger"
 ]
