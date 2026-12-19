@@ -110,7 +110,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   t.nodes[id].target = t.nodes[decl].target
   t.nodes[id].ref = decl
   if (vowed && b.error == "") {
-    vows.decide(t, b, id, decl)
+    vows.decide(t, b, s, id, decl)
   }
   return t.nodes[decl].ty
 }

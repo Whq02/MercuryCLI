@@ -65,6 +65,7 @@ function judge(mut t: schema.Tree, mut b: schema.Table, id: int) {
   if (t.nodes[params].ref >= 0) { nested.types(t, params) }
   let s = scopes.begin(t, b, id)
   const body = t.nodes[id].kids[3]
+  t.heeding = t.vowing.size > 0 && vows.heeds(t, body)
   const out = walk(t, b, s, body)
   if (b.locals.length > count && b.error == "") {
     b.locals = remaining(t, b)
@@ -129,12 +130,21 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       return fork(t, b, s, id)
     case tag.WHILE_STMT:
       settle(t, b, s, id)
+      if (t.heeding) {
+        vows.roused(t, id)
+      }
       const condition = t.nodes[id].kids[0]
       expressions.test(t, b, s, condition)
       const loop = repeat(t, b, s, condition, t.nodes[id].kids[1])
+      if (t.heeding && (loop & 2) == 0) {
+        vows.learned(t, s, condition, false)
+      }
       return t.nodes[condition].tag == tag.BOOL_LIT && t.nodes[condition].text == "true" ? loop >> 1 : 1
     case tag.FOR_STMT:
       settle(t, b, s, id)
+      if (t.heeding) {
+        vows.roused(t, id)
+      }
       const top = s.top
       const narrow = s.narrow
       walk(t, b, s, t.nodes[id].kids[0])
@@ -147,6 +157,9 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       needs.order(b, start, split)
       s.top = top
       s.narrow = narrow
+      if (t.heeding && condition != -1 && (loop & 2) == 0) {
+        vows.learned(t, s, condition, false)
+      }
       return t.nodes[id].kids[1] == -1 ? loop >> 1 : 1
     case tag.FOR_OF:
       const start = b.needed.length
@@ -164,6 +177,9 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
         return 1
       }
       settle(t, b, s, id)
+      if (t.heeding) {
+        vows.roused(t, id)
+      }
       const top = s.top
       const narrow = s.narrow
       s.loops += 1
@@ -216,6 +232,9 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
         return 1
       }
       expressions.infer(t, b, s, t.nodes[id].kids[0], 0)
+      if (t.nodes[id].text == vows.MARK) {
+        return 0
+      }
     case tag.FAIL_STMT:
       b.needed.push(id)
       const kids = t.nodes[id].kids
@@ -423,6 +442,9 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   } else {
     nulls.assigned(t, s, destination, ty, present(t, value))
   }
+  if (t.heeding) {
+    vows.changed(t, destination)
+  }
 }
 
 function hold(t: schema.Tree, mut s: schema.Scope, local: int, ty: int, value: int) {
@@ -505,6 +527,9 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     return 1
   }
   settle(t, b, s, id)
+  if (t.heeding) {
+    vows.roused(t, id)
+  }
   const domain = matching.labels(t, b, ty)
   let fallback = false
   let shared = false
