@@ -19,17 +19,17 @@ function collect(tree: schema.Tree, mut names: string[]): string {
   return ""
 }
 
-function entry(tree: schema.Tree, i: int, names: string[]): string {
+function entry(tree: schema.Tree, i: int, terms: ste100.Terms): string {
   if (i < 4 || i + 3 >= tree.ready || syntax.at(tree, i + 3) != "}" || syntax.at(tree, i - 4) != "today" || syntax.at(tree, i - 3) != ":" || kind(tree, i - 2) != tokenkind.STRING || syntax.at(tree, i - 1) != "," || syntax.at(tree, i + 1) != ":" || kind(tree, i + 2) != tokenkind.STRING) {
     return diag.at(tree, tree.tokens[i] >> 24, "write the original and model text together as { today: \"...\", text: \"...\" }")
   }
-  const findings = ste100.check(syntax.at(tree, i + 2), "auto", names)
+  const findings = ste100.checkWith(syntax.at(tree, i + 2), "auto", terms)
   if (findings.length == 0) return ""
   const first = findings[0]
   return diag.at(tree, tree.tokens[i + 2] >> 24, `model text ${first.line}:${first.column}, rule ${first.rule}: ${first.message}`)
 }
 
-function records(tree: schema.Tree, names: string[]): string {
+function records(tree: schema.Tree, terms: ste100.Terms): string {
   if (tree.error != "") return tree.error
   for (let i = 0; i < tree.ready; i += 1) {
     if (kind(tree, i) != tokenkind.ID || syntax.at(tree, i) != "const") continue
@@ -38,7 +38,7 @@ function records(tree: schema.Tree, names: string[]): string {
     if (i + 8 >= tree.ready || syntax.at(tree, i + 1) != "{" || syntax.at(tree, i + 6) != "text") {
       return diag.at(tree, tree.tokens[start] >> 24, "write a model catalogue entry as const NAME = { today: \"...\", text: \"...\" }")
     }
-    const issue = entry(tree, i + 6, names)
+    const issue = entry(tree, i + 6, terms)
     if (issue != "") return issue
     i += 8
   }
@@ -79,12 +79,12 @@ function check(given: Map<string, string>, host: schema.Target): string {
     const issue = collect(unit(path, text, host), names)
     if (issue != "") return issue
   }
+  const terms = ste100.vocabulary(names)
   for (const [path, text] of given) {
     if (path.startsWith(FOLDER)) {
       if (path.endsWith("Terms.qk")) continue
       if (!path.endsWith("Words.qk")) return `${path}:1:1: put code in the tool kit, paired wording in *Words.qk and technical names in *Terms.qk`
-      if (path.startsWith(FOLDER + "skill") && path != FOLDER + "skillWords.qk") continue
-      const issue = records(unit(path, text, host), names)
+      const issue = records(unit(path, text, host), terms)
       if (issue != "") return issue
     } else if (path.startsWith("mercury/tools/") || path.startsWith("mercury/integrations/skills/bundled/") || path == "mercury/prompts.qk" || path == "mercury/crew/board/CrewBoardTool.qk") {
       if (!text.includes(": tool.Tool =") && !text.includes("modelText:") && !text.includes("modelWhy:") && !text.includes("_SEARCH_HINT") && !text.includes("_SKILL_")) continue
