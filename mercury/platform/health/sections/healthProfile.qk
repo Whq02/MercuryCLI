@@ -2,7 +2,7 @@ function profileChecks(): healthReport.CheckSpec[] {
   return [
     { id: "appearance", label: "Resolved appearance", run: () => resolvedAppearance() },
     { id: "roster-normalization", label: "Agent roster", run: () => agentRoster() },
-    healthReport.waitsFor("crew-launch", "Crewmate launch", "tools/crewmate/launchMode.ts"),
+    { id: "crew-launch", label: "Crewmate launch", run: () => ({ status: "info", evidence: "in-process \u{2014} crewmates run inside this session's runner", link: "/crewmates" }) },
   ]
 }
 
