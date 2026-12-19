@@ -58,7 +58,61 @@ function listsDocuments(discovery: string[]): bool {
   return !typed
 }
 
+<<<<<<< Updated upstream
 function searchDocuments(root: string, args: string[], pattern: string, directory: bool, seat: string): Found uses files, shell, clock, random, network fails ripgrep.RipgrepUsageError {
+=======
+function textArgs(args: string[], pattern: string): string[] {
+  let result: string[] = []
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    if (arg == "-e") {
+      i += 1
+      result.push("-e", normaliseForMatch.normaliseForMatch(args[i]))
+    } else if (arg == "--glob" || arg == "--iglob" || arg == "--type" || arg == "--type-add" || arg == "--max-depth") {
+      i += 1
+    } else {
+      result.push(arg == pattern ? normaliseForMatch.normaliseForMatch(pattern) : arg)
+    }
+  }
+  return result
+}
+
+function content(mut lines: string[], rows: string[], path: string, text: string) {
+  let section = ""
+  let at = 0
+  let number = 0
+  for (const row of rows) {
+    if (row == "--") {
+      lines.push(row)
+      continue
+    }
+    const nul = row.indexOf("\0")
+    if (nul < 0) {
+      continue
+    }
+    const rest = row.slice(nul + 1)
+    const lead = grepCall.leading(rest)
+    if (lead == null) {
+      continue
+    }
+    while (number < lead.line && at < text.length) {
+      const end = text.indexOf("\n", at)
+      const line = text.slice(at, end < 0 ? text.length : end)
+      if (line.startsWith("--- page ") && line.endsWith(" ---") && grepCall.digits(line.slice(9, line.length - 4))) {
+        section = line.slice(4, line.length - 4)
+      } else if (line.startsWith("## ") && line.length > 3) {
+        section = line.slice(3)
+      }
+      number += 1
+      at = end < 0 ? text.length : end + 1
+    }
+    const label = section == "" ? "" : `[${section}] `
+    lines.push(`${path}\0${rest.slice(0, lead.size)}${label}${rest.slice(lead.size)}`)
+  }
+}
+
+function searchDocuments(root: string, args: string[], pattern: string, directory: bool, seat: string, mode: string, rules: permissions.ToolPermissionContext): Found uses files, shell, clock, random, network fails ripgrep.RipgrepUsageError | tools.Refused {
+>>>>>>> Stashed changes
   const discovery = discoveryArgs(args, pattern)
   if (directory ? !listsDocuments(discovery) : !documentText.isSearchableDocument(root)) {
     return { lines: [], paths: [], note: "" }
@@ -76,12 +130,33 @@ function searchDocuments(root: string, args: string[], pattern: string, director
     }
   }
   candidates.sort()
+  const search = textArgs(args, pattern)
+  let lines: string[] = []
   let skipped = 0
   for (const path of candidates.slice(0, MAX_DOCUMENTS)) {
-    try {
-      documentText.extractDocumentText(path)
-    } catch (e: documentText.DocumentRefusal) {
+    if (crew.halted(seat)) {
+      fail tools.Refused { why: prompts.SEARCH_INTERRUPTED }
+    }
+    if (filesPath.controlCharacterPathRefusal(path) != null || filesystem.checkReadPermissionForTool({ name: "Read", path }, { file_path: path }, rules).behavior != "allow") {
       skipped += 1
+      continue
+    }
+    const extracted = documentText.extractDocumentText(path) catch (e: documentText.DocumentRefusal) {
+      skipped += 1
+      continue
+    }
+    const text = normaliseForMatch.normaliseForMatch(extracted)
+    const result = grepCall.answerWithPcre2Fallback(pattern, search, path, seat, text)
+    if (!result.answer.complete) {
+      skipped += 1
+    } else if (mode == "content") {
+      content(lines, result.answer.lines, path, text)
+    } else if (mode == "count") {
+      for (const count of result.answer.lines) {
+        lines.push(`${path}:${count}`)
+      }
+    } else if (result.answer.lines.length > 0) {
+      lines.push(path)
     }
   }
   let notes: string[] = []
@@ -94,5 +169,5 @@ function searchDocuments(root: string, args: string[], pattern: string, director
   if (skipped > 0) {
     notes.push(prompts.documentsSkipped(skipped))
   }
-  return { lines: [], paths: candidates, note: notes.join(" ") }
+  return { lines, paths: candidates, note: notes.join(" ") }
 }

@@ -38,12 +38,24 @@ type Run = {
 
 type Stream = { line: int, at: int, last: int, next: int, until: int, found: int, done: bool }
 
-function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: string): RipgrepAnswer uses files, shell, clock fails RipgrepUsageError | RipgrepTimeoutError | RipgrepAbortError {
+function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: string, text?: string): RipgrepAnswer uses files, shell, clock fails RipgrepUsageError | RipgrepTimeoutError | RipgrepAbortError {
   const limit = timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_S * 1000
   let run: Run = { opts: blank(), out: [], bytes: 0, deadline: clock.now() + limit, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", dirs: [], global: null, kinds: [], seen: 0 }
   try {
     run.opts = parse(args)
-    search(run, target)
+    if (text == null) {
+      search(run, target)
+    } else {
+      let re = compiled(run.opts)
+      if (run.opts.multiline) {
+        spanned(run, re, target, text, true)
+      } else if (text.includes("\0")) {
+        whole(run, re, target, text)
+      } else {
+        streamed(run, re, target, text, true)
+      }
+      watch(run)
+    }
   } catch (e: Exit) {
     if (run.out.length == 0 && isRipgrepUsageDiagnostic(e.stderr)) {
       fail RipgrepUsageError { diagnostic: usageDiagnostic(e.stderr) }
@@ -850,14 +862,14 @@ function tallied(mut run: Run, path: string, count: int) {
   }
 }
 
-function streamed(mut run: Run, mut re: regexscan.Scanner, path: string, head: string) uses files, clock {
+function streamed(mut run: Run, mut re: regexscan.Scanner, path: string, head: string, complete: bool = false) uses files, clock {
   const o = run.opts
   let st = fresh()
   let text = head
   let own = 0
   let base = 0
   let fed = 0
-  let more = head.length == PIECE
+  let more = !complete && head.length == PIECE
   let fills: Fills = { end: 0, term: 0, room: BUFFER }
   let binary = -1
   while (true) {
