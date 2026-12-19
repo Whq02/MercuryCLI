@@ -21,6 +21,16 @@ function codeOf(result: fileHistory.RestoreResult): json.Value {
   return { kind: "map", map: { files_changed: { kind: "list", list: result.changed.map(p => jsonvalue.text(p)) }, insertions: { kind: "int", int: result.insertions }, deletions: { kind: "int", int: result.deletions } } }
 }
 
+function restoreFiles(id: string, options: fileHistory.RestoreOptions, prefix: string): fileHistory.RestoreResult uses files, shell, clock, random {
+  try {
+    return fileHistory.fileHistoryRestore(id, options)
+  } catch (e: fileHistory.RestoreThrew) {
+    return fileHistory.restoreRefused("restore-failed", [], `${prefix}${e.message}`)
+  } catch (e: files.Denied) {
+    return fileHistory.restoreRefused("restore-failed", [e.path], `${prefix}EACCES: permission denied, open '${e.path}'`)
+  }
+}
+
 function handleRewindSession(params: json.Value): json.Value uses files, shell, clock, random {
   const live = runnerPorts.state()
   const mode = wirecore.text(params, "mode")
@@ -64,9 +74,7 @@ function handleRewindSession(params: json.Value): json.Value uses files, shell, 
     if (!fileHistory.fileHistoryCanRestore(id)) {
       return refusedRewind(mode, "no-checkpoint", "no saved files at this point \u{2014} the checkpoint store holds nothing for it")
     }
-    const restored = fileHistory.fileHistoryRestore(id, { dryRun, ownerKey: `rewind:${id}`, seat: "", filePath: null, undo: false }) catch (e) {
-      return refusedRewind(mode, "restore-failed", `the restore threw before any file was written: ${e}`)
-    }
+    const restored = restoreFiles(id, { dryRun, ownerKey: `rewind:${id}`, seat: "", filePath: null, undo: false }, "the restore threw before any file was written: ")
     if (!restored.ok) {
       return refusedRewind(mode, restored.kind == "" ? "restore-failed" : restored.kind, restored.detail)
     }
@@ -114,9 +122,7 @@ function handleFileRestoreSession(params: json.Value): json.Value uses files, sh
   }
   const dryRun = flagged(params, "dry_run")
   const path = wirecore.text(params, "file_path")
-  const result = fileHistory.fileHistoryRestore(id, { dryRun, ownerKey: `rewind:${id}`, seat: "", filePath: undo || path == "" ? null : path, undo }) catch (e) {
-    return refusedRewind("code", "restore-failed", `the restore failed: ${e}`)
-  }
+  const result = restoreFiles(id, { dryRun, ownerKey: `rewind:${id}`, seat: "", filePath: undo || path == "" ? null : path, undo }, "the restore failed: ")
   if (!result.ok) {
     return refusedRewind("code", result.kind == "" ? "restore-failed" : result.kind, result.detail)
   }
