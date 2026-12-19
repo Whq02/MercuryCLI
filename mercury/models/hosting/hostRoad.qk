@@ -996,8 +996,11 @@ function canResume(run: RoadRun): bool uses files, shell, clock, random {
   return record != null && record.externalJob == null && !hostJobs.hostJobRunning(record) && pod?.status == "RUNNING"
 }
 
-function resumeLabel(run: RoadRun): string {
+function resumeLabel(run: RoadRun, control: modal.ModalControl | null): string {
   const api = run.api
+  if (control != null && run.pod?.status == "EXITED") {
+    return control.wakeRow
+  }
   return api != null && managedOf(api) ? "Resume endpoint" : "Resume setup"
 }
 
@@ -1027,7 +1030,8 @@ function mark(run: RoadRun, emit: llmHost.LlmHostEmit) uses files, shell, clock,
     return
   }
   const resume = canResume(run)
-  let host: llmHost.LlmHostHost = { id: pod.id, managed: managedOf(api), price: pod.cost, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, canResume: resume, resumeLabel: resumeLabel(run), canTune: canTune(run) }
+  const control = api.modal != null && pod.status == "EXITED" ? modal.controlWords(pod) : null
+  let host: llmHost.LlmHostHost = { id: pod.id, managed: managedOf(api), price: pod.cost, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, canResume: resume, resumeLabel: resumeLabel(run, control), canTune: canTune(run) }
   const stated = hostVendors.stateWords(api, pod)
   if (stated != null) {
     host = { ...host, stateWords: stated }
@@ -1052,28 +1056,28 @@ function refreshed(run: RoadRun): RoadRun uses files, shell {
   return { ...run, record }
 }
 
-function controlRows(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.HostPod): llmHost.LlmHostRow[] uses files, shell, clock, random {
+function controlRows(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.HostPod, control: modal.ModalControl | null): llmHost.LlmHostRow[] uses files, shell, clock, random {
   const managed = managedOf(api)
   let rows: llmHost.LlmHostRow[] = []
   if (canTune(run)) {
     rows.push({ value: "tune", label: "Tune \u{b7} quality, conversations \u{d7} context, thinking" })
   }
   if (canResume(run)) {
-    rows.push({ value: "resume", label: resumeLabel(run) })
+    rows.push({ value: "resume", label: resumeLabel(run, control) })
   }
   if (api.capabilities.stop && pod.family == null && pod.status != "EXITED") {
     rows.push({ value: "stop", label: managed ? "Pause \u{b7} end compute billing" : llmhostWords.word("stopPod") })
   }
   rows.push({ value: "logs", label: "Logs" })
-  rows.push({ value: "terminate", label: managed ? "Terminate \u{b7} delete the endpoint" : llmhostWords.word("terminatePod") })
-  rows.push({ value: "close", label: pod.status == "EXITED" ? managed ? "Close \u{b7} keep the paused endpoint" : llmhostWords.word("closePod") : pod.status == "RUNNING" ? llmhostWords.word("keepPod") : "Close" })
+  rows.push({ value: "terminate", label: control?.terminateRow ?? (managed ? "Terminate \u{b7} delete the endpoint" : llmhostWords.word("terminatePod")) })
+  rows.push({ value: "close", label: control?.close ?? (pod.status == "EXITED" ? managed ? "Close \u{b7} keep the paused endpoint" : llmhostWords.word("closePod") : pod.status == "RUNNING" ? llmhostWords.word("keepPod") : "Close") })
   return rows
 }
 
-function confirmWords(vendor: hostVendors.HostVendorId, api: hostVendors.HostVendor, pod: runpod.HostPod, action: string): string {
+function confirmWords(vendor: hostVendors.HostVendorId, api: hostVendors.HostVendor, pod: runpod.HostPod, action: string, control: modal.ModalControl | null): string {
   const family = pod.family
   if (managedOf(api)) {
-    return action == "stop" ? "End compute billing. No disk bills." : `Permanently delete this ${hostVendors.vendorResourceWord(vendor)}.`
+    return action == "stop" ? "End compute billing. No disk bills." : control?.terminateWords ?? `Permanently delete this ${hostVendors.vendorResourceWord(vendor)}.`
   }
   if (action == "stop") {
     return llmhostWords.word("stoppedDisk")
@@ -1139,7 +1143,7 @@ function stoppedPod(api: hostVendors.HostVendor, id: string, confirming: hostRet
   }
 }
 
-function terminated(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.HostPod, weightsChoice: string, volumeId: string | null, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+function terminated(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.HostPod, weightsChoice: string, volumeId: string | null, control: modal.ModalControl | null, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
   const record = run.record
   forgetProviders(pod, record)
   hostStore.removeHostRecord(pod.id) catch {
@@ -1157,7 +1161,7 @@ function terminated(run: RoadRun, api: hostVendors.HostVendor, pod: runpod.HostP
   }
   const spent = hostCosts.hostSpendSoFar([{ status: "RUNNING", cost: pod.cost, startedAt: pod.startedAt, createdAt: pod.createdAt }], clock.now())
   const ended = llmhostWords.word("terminatedPod")
-  const endedWords = managed ? `${hostVendors.vendorResourceWord(run.vendor)} terminated \u{b7} no compute bills.` : `${ended.endsWith(".") ? ended.slice(0, ended.length - 1) : ended} \u{b7} ~$${spendSpelling.fixed(spent, 2)} + storage.`
+  const endedWords = control != null ? control.terminateEnded + "." : managed ? `${hostVendors.vendorResourceWord(run.vendor)} terminated \u{b7} no compute bills.` : `${ended.endsWith(".") ? ended.slice(0, ended.length - 1) : ended} \u{b7} ~$${spendSpelling.fixed(spent, 2)} + storage.`
   emit({ title: llmhostWords.word("manage"), words: endedWords, host: { id: pod.id, managed, price: 0.0, startedAt: pod.createdAt, status: "TERMINATED" } })
   const saved = run.saved
   return saved != null ? { ...saved, words: endedWords } : { ok: true, words: endedWords }
@@ -1190,7 +1194,8 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
     const generation = watchingRecord()
     launchRecordWatch(pod.id, generation, snapshotOf(pod.id))
     const wake = llmHost.wakeCount()
-    const action = ask({ step: "pod-controls", title: llmhostWords.word("manage"), found: `${label} \u{b7} ${pod.name} \u{b7} ${pod.id} \u{b7} ${price(pod.cost)}`, willRun: pod.family != null ? "Cluster nodes and disks bill until Terminate." : "", rows: controlRows(run, api, pod), wake })
+    const control = api.modal != null ? modal.controlWords(pod) : null
+    const action = ask({ step: "pod-controls", title: llmhostWords.word("manage"), found: `${label} \u{b7} ${pod.name} \u{b7} ${pod.id} \u{b7} ${price(pod.cost)}`, willRun: pod.family != null ? "Cluster nodes and disks bill until Terminate." : "", rows: controlRows(run, api, pod, control), wake })
     watchingRecord()
     if (action == llmHost.WOKEN) {
       continue
@@ -1218,7 +1223,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
       }
       const held = run.record
       if (managedOf(api) && pod.status == "EXITED") {
-        const confirmed = ask({ step: "hf-resume", title: `Resume ${hostVendors.vendorResourceWord(run.vendor)}`, found: pod.name, willRun: "HF resumes compute billing at the current hardware rate. No new endpoint is created.", rows: [{ value: "resume", label: "Confirm resume" }, { value: "cancel", label: llmhostWords.word("cancel") }] })
+        const confirmed = ask({ step: "hf-resume", title: control?.wakeTitle ?? `Resume ${hostVendors.vendorResourceWord(run.vendor)}`, found: pod.name, willRun: control?.wakeWords ?? "HF resumes compute billing at the current hardware rate. No new endpoint is created.", rows: [{ value: "resume", label: control?.wakeConfirm ?? "Confirm resume" }, { value: "cancel", label: llmhostWords.word("cancel") }] })
         if (confirmed != "resume") {
           continue
         }
@@ -1251,7 +1256,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
       continue
     }
     const managed = managedOf(api)
-    const confirm = ask({ step: "pod-confirm", title: managed ? `${action == "stop" ? "Pause " : "Terminate "}${hostVendors.vendorResourceWord(run.vendor)}` : action == "stop" ? llmhostWords.word("stopPod") : llmhostWords.word("terminatePod"), found: `${pod.name} \u{b7} ${pod.id}`, willRun: confirmWords(run.vendor, api, pod, action), rows: [{ value: action, label: `Confirm ${action}` }, { value: "cancel", label: llmhostWords.word("cancel") }] })
+    const confirm = ask({ step: "pod-confirm", title: managed ? `${action == "stop" ? "Pause " : "Terminate "}${hostVendors.vendorResourceWord(run.vendor)}` : action == "stop" ? llmhostWords.word("stopPod") : llmhostWords.word("terminatePod"), found: `${pod.name} \u{b7} ${pod.id}`, willRun: confirmWords(run.vendor, api, pod, action, control), rows: [{ value: action, label: `Confirm ${action}` }, { value: "cancel", label: llmhostWords.word("cancel") }] })
     if (confirm != action) {
       continue
     }
@@ -1281,7 +1286,7 @@ function finish(start: RoadRun, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEm
         run = { ...run, saved: { ok: false, words: detail } }
         continue
       }
-      return terminated(run, api, pod, weightsChoice, volumeId, emit)
+      return terminated(run, api, pod, weightsChoice, volumeId, control, emit)
     }
     progress("stopping")
     const stopped = catch stoppedPod(api, pod.id, confirming)
