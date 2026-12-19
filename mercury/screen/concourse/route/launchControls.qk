@@ -1,8 +1,7 @@
 type Launched = { note: contracts.ControlNote, record: string }
 
-function newSession(ground: string, splitStands: bool): Launched | null uses files, shell, network, clock, random, screen, secrets {
-  const born = bornSession.bornSessionOrWait({ workspaceDir: ground, model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, false)
-  return born.waiting ? null : landed(born, splitStands)
+function newSession(ground: string) {
+  bornSession.startBirth({ workspaceDir: ground, model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, false)
 }
 
 function landed(born: bornSession.BirthOutcome, splitStands: bool): Launched {

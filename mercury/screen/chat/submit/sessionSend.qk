@@ -45,7 +45,7 @@ door function takeLanded(): Held[] {
 }
 
 function holdForLanding(text: string, pastes: Map<int, configSchema.PastedContent>, words: string, now: int): bool uses files, shell {
-  if (!focusedConnector.landingInFlight() || focusedConnector.hasFocusedSession()) {
+  if (!focusedConnector.landingInFlight() || (focusedConnector.hasFocusedSession() && !bornSession.firstBirthPending())) {
     return false
   }
   const name = words.startsWith("/") ? sessionCommandName(words) : null
