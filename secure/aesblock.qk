@@ -44,24 +44,30 @@ function word(data: int[], i: int): int {
 }
 
 function expand(key: int[]): int[] {
-  if (key.length != 32 || excess(key, 8) != 0) {
+  if ((key.length != 16 && key.length != 32) || excess(key, 8) != 0) {
     return []
   }
   let a0 = word(key, 0)
   let a1 = word(key, 4)
   let a2 = word(key, 8)
   let a3 = word(key, 12)
-  let b0 = word(key, 16)
-  let b1 = word(key, 20)
-  let b2 = word(key, 24)
-  let b3 = word(key, 28)
-  let rounds = [a0 | (a2 << 32), a1 | (a3 << 32), b0 | (b2 << 32), b1 | (b3 << 32)]
+  const short = key.length == 16
+  let b0 = short ? a0 : word(key, 16)
+  let b1 = short ? a1 : word(key, 20)
+  let b2 = short ? a2 : word(key, 24)
+  let b3 = short ? a3 : word(key, 28)
+  let rounds = [a0 | (a2 << 32), a1 | (a3 << 32)]
+  if (!short) {
+    rounds.push(b0 | (b2 << 32))
+    rounds.push(b1 | (b3 << 32))
+  }
+  const count = short ? 11 : 15
   let rcon = 1
-  for (let r = 2; r < 15; r += 1) {
+  for (let r = short ? 1 : 2; r < count; r += 1) {
     let t = b3
-    if ((r & 1) == 0) {
+    if (short || (r & 1) == 0) {
       t = (subBytes((t >> 8) | (t << 24)) & 0xffffffff) ^ rcon
-      rcon = rcon << 1
+      rcon = (rcon << 1) ^ (rcon >= 128 ? 0x11b : 0)
     } else {
       t = subBytes(t) & 0xffffffff
     }
@@ -71,10 +77,10 @@ function expand(key: int[]): int[] {
     const c3 = a3 ^ c2
     rounds.push(c0 | (c2 << 32))
     rounds.push(c1 | (c3 << 32))
-    a0 = b0
-    a1 = b1
-    a2 = b2
-    a3 = b3
+    a0 = short ? c0 : b0
+    a1 = short ? c1 : b1
+    a2 = short ? c2 : b2
+    a3 = short ? c3 : b3
     b0 = c0
     b1 = c1
     b2 = c2
@@ -97,17 +103,17 @@ function mixColumns(x: int): int {
 }
 
 function block(rounds: int[], block: int[]): int[] {
-  if (block.length != 16 || rounds.length != 30 || excess(block, 8) != 0) {
+  if (block.length != 16 || (rounds.length != 22 && rounds.length != 30) || excess(block, 8) != 0) {
     return []
   }
   let even = (word(block, 0) | (word(block, 8) << 32)) ^ rounds[0]
   let odd = (word(block, 4) | (word(block, 12) << 32)) ^ rounds[1]
-  for (let i = 2; i < 30; i += 2) {
+  for (let i = 2; i < rounds.length; i += 2) {
     const a = subBytes(even)
     const b = subBytes(odd)
     even = shiftRows(a, b)
     odd = shiftRows(b, (a << 32) | ((a >> 32) & 0xffffffff))
-    if (i < 28) {
+    if (i + 2 < rounds.length) {
       even = mixColumns(even)
       odd = mixColumns(odd)
     }
@@ -215,7 +221,7 @@ function columns(mut x: int): int {
 
 function planes(rounds: int[]): int[] {
   let keys: int[] = []
-  for (let i = 0; i < 30; i += 2) {
+  for (let i = 0; i < rounds.length; i += 2) {
     let a = (rounds[i] & 0xffffffff) | (rounds[i + 1] << 32)
     let b = ((rounds[i] >> 32) & 0xffffffff) | (rounds[i + 1] & 0xffffffff00000000)
     let c = a
@@ -251,10 +257,10 @@ function four(keys: int[], lo: int, hi: int, index: int): int[] {
   let g = lo
   let h = hi | counter(index + 3)
   transpose(a, b, c, d, e, f, g, h)
-  for (let i = 0; i < 120; i += 8) {
+  for (let i = 0; i < keys.length; i += 8) {
     if (i > 0) {
       substitute(a, b, c, d, e, f, g, h)
-      if (i < 112) {
+      if (i + 8 < keys.length) {
         const p0 = columns(a)
         const p1 = columns(b)
         const p2 = columns(c)
