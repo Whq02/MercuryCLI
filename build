@@ -58,7 +58,7 @@ builder=$d/bin/builder
 same_builder() {
     [ -x "$builder" ] && [ "$from" != compiler ] &&
         cmp -s "$quick" "$saved/quick" && cmp -s "$builder" "$saved/builder" &&
-        cmp -s build "$saved/recipe" && diff -rq "$from" "$saved/tools" >/dev/null 2>&1 || return 1
+        cmp -s build "$saved/recipe" && diff -rq compiler "$from" >/dev/null 2>&1 && diff -rq "$from" "$saved/tools" >/dev/null 2>&1 || return 1
     for source in $helpers; do
         cmp -s "$source" "$saved/$source" || return 1
     done
@@ -66,9 +66,14 @@ same_builder() {
 if ! same_builder; then
     set_builder() {
         set -- $helpers
-        for source in "$from"/*.qk; do
-            case "$source" in */main.qk) continue ;; esac
-            set -- "$@" "$source"
+        for source in compiler/*.qk; do
+          case "$source" in
+            */main.qk|*/rt_*.qk|*/layout.qk|*/faults.qk|*/shell.qk) continue ;;
+          esac
+          set -- "$@" "$source"
+        done
+        for source in "$from"/rt_*.qk "$from"/layout.qk "$from"/faults.qk "$from"/shell.qk; do
+          if [ -f "$source" ]; then set -- "$@" "$source"; fi
         done
         "$quick" "$builder.next" "$@"
     }
