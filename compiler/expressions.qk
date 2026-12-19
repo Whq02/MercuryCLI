@@ -121,7 +121,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       } else {
         const operand = t.nodes[id].kids[0]
         const ty = infer(t, b, s, operand, 0)
-        actual = ty == typekey.FLOAT && t.nodes[id].text == "-" ? typekey.FLOAT : typekey.INT
+        actual = typekey.real(ty) && t.nodes[id].text == "-" ? ty : typekey.INT
         fit(t, b, operand, ty, actual)
       }
     case tag.TERNARY:
@@ -272,6 +272,7 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
   if (actual == typekey.list(t, typekey.NONE) && t.forms[typekey.base(t, expected)] == typekey.LIST && lists.settle(t, id, typekey.base(t, expected))) {
     return fit(t, b, id, typekey.base(t, expected), expected)
   }
+  if (precision.fit(t, id, actual, expected)) { return true }
   if (actual == typekey.INT && (expected == typekey.FLOAT || expected == t.nulls[typekey.FLOAT])) {
     const scalar = (t.nodes[id].m & 15) == builtin.UNBOX
     ast.convert(t, id, expected == typekey.FLOAT ? scalar ? builtin.UNBOX_WIDE : builtin.WIDEN : scalar ? builtin.UNBOX_WIDE_BOX : builtin.WIDE_BOX)
@@ -387,14 +388,14 @@ function remedy(t: schema.Tree, b: schema.Table, id: int, actual: int, expected:
   if (expected == typekey.INT && actual == typekey.BOOL) {
     return ": a comparator gives an int, as in (a, b) => a - b, and a test becomes one with c ? 1 : 0"
   }
-  if (expected == typekey.INT && actual == typekey.FLOAT) {
+  if (expected == typekey.INT && typekey.real(actual)) {
     return named ? ": round it with Math.floor(" + x + "), Math.round(" + x + ") or Math.trunc(" + x + ")" : ": round it with Math.floor, Math.round or Math.trunc"
   }
-  if (expected == typekey.STRING && (actual == typekey.INT || actual == typekey.FLOAT || actual == typekey.BOOL)) {
+  if (expected == typekey.STRING && (actual == typekey.INT || typekey.real(actual) || actual == typekey.BOOL)) {
     return named ? ": write String(" + x + "), or ${" + x + "} in a template" : ": wrap it in String(), or put it in a template"
   }
   const base = typekey.base(t, actual)
-  if (expected == typekey.STRING && t.forms[actual] == typekey.OPTIONAL && (base == typekey.INT || base == typekey.FLOAT || base == typekey.BOOL)) {
+  if (expected == typekey.STRING && t.forms[actual] == typekey.OPTIONAL && (base == typekey.INT || typekey.real(base) || base == typekey.BOOL)) {
     return named ? ": test " + x + " != null first, or write ${" + x + "} in a template, which shows null as null" : ": test it against null first, or put it in a template, which shows null as null"
   }
   return ""
@@ -600,7 +601,7 @@ function belongs(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     t.nodes[id].kids = [ast.add(t, tag.MEMBER, "kind", t.nodes[subject].tok, [subject]), right]
     caught(t, b, s, id)
   } else if (want != 0) {
-    const kind = want == typekey.STRING ? "string" : want == typekey.INT || want == typekey.FLOAT ? "number" : want == typekey.BOOL ? "boolean" : ""
+    const kind = want == typekey.STRING ? "string" : want == typekey.INT || typekey.real(want) ? "number" : want == typekey.BOOL ? "boolean" : ""
     const left = t.nodes[id].kids[0]
     const x = t.nodes[left].tag == tag.NAME ? t.nodes[left].text : "x"
     diag.reject(t, b, id, jsonform.raw(t.types[ty]) && kind != "" ? `test a json value's kind with typeof ${x} == "${kind}": is takes a label type or a record type` : `test a string against a label type with is, not ${t.types[ty]} against ${t.types[want]}`)
@@ -668,8 +669,8 @@ function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     t.nodes[id].kids = [text(t, left), right]
     return typekey.STRING
   }
-  const real = (actual == typekey.FLOAT || other == typekey.FLOAT) && (joins || op == "-" || op == "*" || op == "/")
-  const ty = real ? typekey.FLOAT : typekey.INT
+  const real = (typekey.real(actual) || typekey.real(other)) && (joins || op == "-" || op == "*" || op == "/")
+  const ty = real ? precision.wider(actual, other) : typekey.INT
   if (op == "/" && ty == typekey.INT) {
     dividing(t, b, left)
     dividing(t, b, right)
@@ -807,7 +808,9 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     fit(t, b, left, ty, t.nulls[bare])
     fit(t, b, right, other, t.nulls[bare])
     t.nodes[id].target = builtin.SAME
-  } else if (ty == typekey.INT && other == typekey.FLOAT) {
+  } else if (typekey.real(ty) && typekey.real(other)) {
+    return
+  } else if (ty == typekey.INT && typekey.real(other)) {
     fit(t, b, left, ty, other)
   } else if (typekey.scalar(ty)) {
     fit(t, b, right, other, ty)
@@ -876,7 +879,7 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if (expected == 0 && ty == typekey.INT) {
     const other = infer(t, b, s, second, 0)
     s.narrow = scopes.kept(narrow, entered, s.narrow)
-    if (other == typekey.FLOAT) {
+    if (typekey.real(other)) {
       fit(t, b, first, ty, other)
       return other
     }

@@ -125,7 +125,7 @@ function named(labels: string[], text: string): bool {
 }
 
 function data(t: schema.Tree, ty: int): string {
-  if (ty == typekey.INT || ty == typekey.FLOAT) { return "number" }
+  if (ty == typekey.INT || typekey.real(ty)) { return "number" }
   if (ty == typekey.BOOL) { return "boolean" }
   if (ty == typekey.STRING) { return "string" }
   if (t.forms[ty] == typekey.FUNCTION) { return "function" }
