@@ -315,14 +315,13 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       noticed += 1
     }
     if (turn.role == "user") {
-      let settled = isTurnBoundary(turn)
+      let settled = turnReceipt.isTurnBoundary(turn)
       if (settled) {
         settle(w, tally)
         w.anchored = true
       }
       let advised: Row[] = []
       let attached: Row[] = []
-      let saidAt = turn.at
       for (const part of turn.parts) {
         if (part.kind == "text" && part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
           w.rows.push({ kind: "notice", level: "warning", text: turnCut.interruptedToolsLine(called) })
@@ -358,18 +357,18 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           w.anchored = true
           settled = true
         }
-        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, saidAt, false, part.id, part.system ?? false)) {
+        if (part.kind == "text" && userText(w, board, part.text, part.asWritten ?? false, turn.at, false, part.id, part.system ?? false)) {
           w.rows.push({ kind: "fold", text: part.text, landing: landing(history) })
           const asked = at == 0 && fold != null ? fold.asked ?? null : null
-          if (asked == null) {
-            w.previousPrompt = fold == null || at != 0 ? w.previousPrompt : fold.after
-            break
+          if (asked != null) {
+            userText(w, board, asked.text, false, asked.at)
+            turnReceipt.addCounts(tally, asked.counts)
+            w.previousPrompt = -1
+            w.baselineUnknown = true
+          } else if (at == 0 && fold != null) {
+            w.previousPrompt = fold.after
           }
-          turnReceipt.addCounts(tally, asked.counts)
-          w.previousPrompt = -1
-          w.baselineUnknown = true
-          saidAt = asked.at
-          continue
+          break
         }
         if (part.kind == "image") {
           w.rows.push({ kind: "image" })
@@ -822,7 +821,7 @@ function disclose(mut w: Walk, target: int) {
 
 function kept(history: dialog.Turn[], turn: dialog.Turn): bool {
   for (let i = history.length - 1; i >= 0; i -= 1) {
-    if (history[i].role == "user" && isTurnBoundary(history[i])) {
+    if (history[i].role == "user" && turnReceipt.isTurnBoundary(history[i])) {
       return history[i].parts == turn.parts
     }
   }
@@ -831,19 +830,6 @@ function kept(history: dialog.Turn[], turn: dialog.Turn): bool {
 
 function typedPrompt(said: string): bool {
   return said.trim() != "" && turnCut.turnCutOfText(said) == null && !said.startsWith(prompts.TURNOVER_INTRO) && !said.startsWith(prompts.BACKGROUND_FINISHED_HEAD) && !said.startsWith("<system-reminder>") && !said.startsWith("<task-notification>")
-}
-
-function isTurnBoundary(turn: dialog.Turn): bool {
-  let said = false
-  for (const part of turn.parts) {
-    if (part.kind == "result") {
-      return false
-    }
-    if (part.kind == "text" && part.meta != true && part.text.trim() != "" && part.text != prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
-      said = true
-    }
-  }
-  return said
 }
 
 function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {

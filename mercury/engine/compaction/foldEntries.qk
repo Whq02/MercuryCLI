@@ -6,7 +6,7 @@ type ToolCount = { name: string, count: int }
 
 type FoldWork = { turns: int, tools: ToolCount[], files: string[], toolFailures: int, failedToolUseIds: string[], receipts: string[] }
 
-type FoldAsked = { at: int, counts: turnReceipt.TurnReceiptCounts }
+type FoldAsked = { at: int, text: string, counts: turnReceipt.TurnReceiptCounts }
 
 type Entry = { from: string, to: string, text: string, work?: FoldWork, capsule?: string, memory?: string, retired?: foldRetirement.FoldMemoryEnvelope, asked?: FoldAsked }
 
