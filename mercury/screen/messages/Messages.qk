@@ -84,7 +84,7 @@ function reach(state: AppStateStore.AppState, width: int, height: int): int {
 
 function working(state: AppStateStore.AppState, width: int): string[] {
   const live = useChatStatus.statusLive(state)
-  if (state.composer.asks.length > 0) {
+  if (state.composer.asks.length > 0 || state.composer.model || state.composer.command) {
     return []
   }
   const critter = state.chrome.cockpit && sessionAccentState.isCritterShown()
