@@ -5,7 +5,7 @@ const DOWNLOAD_TIMEOUT_MS = 600000
 const UNSAFE_NAME = regex.compile("[\\x00-\\x1f\\\\:]", "")
 const UNSAFE_PART = regex.compile("[. ]$", "")
 const DEVICE_NAME = regex.compile("^(con|prn|aux|nul|com\\d|lpt\\d)(\\.|$)", "i")
-const CARRIED = ["node", "typescript", "languageservices", "js", "debugpy", "pyright", "rope"]
+const CARRIED = ["bge-base-en", "node", "typescript", "languageservices", "js", "debugpy", "pyright", "rope"]
 const NODE_HOSTS = ["nodejs.org", "launchpad.net", "launchpadlibrarian.net", "raw.githubusercontent.com"]
 const NODE_LIBRARY_LICENSES = ["lib/COPYING3", "lib/COPYING.RUNTIME"]
 const NODE_MEMBERS = ["bin/node", "LICENSE"]
@@ -36,6 +36,9 @@ type ZipEntry = { path: string, mode: int, size: int, directory: bool, compresse
 failure AdapterInstall { message: string }
 
 const PINS: Pin[] = [
+  { key: "bge-base-en", title: "BGE base English", version: "1.5-q8_0", repository: "https://huggingface.co/BAAI/bge-base-en-v1.5", license: "MIT", licenseFiles: [], licenseText: null, hosts: ["huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs.hf.co", "cas-bridge.xethub.hf.co", "us.aws.cdn.hf.co", "us-east-1.aws.cdn.hf.co", "us-west-2.aws.cdn.hf.co", "eu.aws.cdn.hf.co"], entry: "bge-base-en-v1.5-q8_0.gguf", assets: [
+    { platform: "any", archive: "bge-base-en-v1.5-q8_0.gguf", url: "https://huggingface.co/CompendiumLabs/bge-base-en-v1.5-gguf/resolve/main/bge-base-en-v1.5-q8_0.gguf", bytes: 117974304, sha256: "ad1afe72cd6654a558667a3db10878b049a75bfd72912e1dabb91310d671173c", sha512: "", unpack: "keep", strip: 0 },
+  ] },
   { key: "node", title: "Node.js", version: "26.14.0", repository: "https://github.com/nodejs/node", license: "MIT", licenseFiles: ["LICENSE"], licenseText: null, hosts: NODE_HOSTS, entry: "bin/node", assets: [
     { platform: "darwin-arm64", archive: "node-v26.14.0-darwin-arm64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz", bytes: 58318372, sha256: "1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
     { platform: "darwin-x64", archive: "node-v26.14.0-darwin-x64.tar.gz", url: "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-x64.tar.gz", bytes: 59814130, sha256: "beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8", sha512: "", unpack: "tgz", strip: 1, only: NODE_MEMBERS },
@@ -784,7 +787,7 @@ function fetchInstall(plan: OptionalAdapterPlan, stage: string, source: Source):
         fail AdapterInstall { message: prompts.adapterMissingEntry(file) }
       }
     }
-    if (!plan.entry.endsWith(".js")) {
+    if (!plan.entry.endsWith(".js") && !plan.entry.endsWith(".gguf")) {
       files.chmod(paths.join(style, unpack, plan.entry), 0o755)
     }
     const tree = treeRecord(unpack)
