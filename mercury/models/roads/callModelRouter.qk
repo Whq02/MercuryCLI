@@ -96,12 +96,20 @@ function streamWindows(target: route.Target, request: dialog.Request): driver.Wi
     const law = localLiveness.localStreamLawFor(target.model, cold, promptTokens, null)
     if (law != null) {
       localLiveness.armLaw(law)
-      return { firstByteMs: law.promiseMs, quietMs: 0, idleMs, liveness: localLiveness.localLiveness(law, target.model, idleMs) }
+      return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, null), quietMs: 0, idleMs, liveness: localLiveness.localLiveness(law, target.model, idleMs) }
     }
   }
   const turn = target.family == "openai-compat" ? compatCallModel.turnFacts(target) : null
   const prefill = turn?.prefill
-  return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, streamIdleBudget.measuredPrefillMs(promptTokens, prefill)), quietMs: streamIdleBudget.silentAfterHeadersWindowMs(target.family, turn?.dialect, cold, promptTokens, idleMs, prefill) ?? 0, idleMs }
+  let selfHosted: driver.SelfHosted | null = null
+  if (turn != null && streamIdleBudget.isSelfHostedCompatDialect(turn.dialect)) {
+    const road = compatCallModel.roadOf(target)
+    if (road != null) {
+      const fenceMs = streamIdleBudget.silentAfterHeadersWindowMs(target.family, null, cold, promptTokens, idleMs, null) ?? 0
+      selfHosted = compatProbe.selfHosted(road.endpoint, turn.dialect, road.wireId, turn.idSlot, fenceMs, promptTokens, cold)
+    }
+  }
+  return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, streamIdleBudget.measuredPrefillMs(promptTokens, prefill)), quietMs: streamIdleBudget.silentAfterHeadersWindowMs(target.family, turn?.dialect, cold, promptTokens, idleMs, prefill) ?? 0, idleMs, selfHosted }
 }
 
 type PromptDomain = { contract: behaviourContract.BehaviourContract, profileId: string }
