@@ -243,36 +243,34 @@ function listed(output: string, windows: bool): string[] {
   return output.split("\n").filter(line => line != "").map(line => canonicalizeSuggestionPath(line, windows))
 }
 
-function walkFiles(started: int): string[] uses files, clock {
-  let walker = walk.start(".", { hidden: true }) catch {
+function honourGitignore(): bool uses files, shell {
+  const flag = wirecore.at(wirecore.at(settings.getInitialSettings(), "files"), "honourGitignore")
+  return flag == null || flag.kind != "bool" || flag.bool
+}
+
+function walkFiles(windows: bool): string[] uses files, shell, clock {
+  let args = ["--files", "--follow", "--hidden"]
+  for (const dir of [".git/", ".svn/", ".hg/", ".bzr/", ".jj/", ".sl/"]) {
+    args.push("--glob", `!${dir}`)
+  }
+  if (!honourGitignore()) {
+    args.push("--no-ignore-vcs")
+  }
+  const found = ripgrep.ripGrepAnswer(args, ".", WALK_TIMEOUT_MS, "", null, WALK_MAX_BUFFER) catch {
     return []
   }
-  let out: string[] = []
-  let bytes = 0
-  let item = walk.next(walker)
-  while (item != null) {
-    if (bytes > WALK_MAX_BUFFER || clock.now() - started >= WALK_TIMEOUT_MS) {
-      return []
-    }
-    if (item.kind == "file" || item.kind == "link") {
-      out.push(item.relative)
-      bytes += item.relative.length + 1
-    }
-    item = walk.next(walker)
-  }
-  return out
+  return found.complete ? found.lines.map(line => canonicalizeSuggestionPath(line.slice(2), windows)) : []
 }
 
 function refresh() uses files, shell, clock {
   const windows = files.system() == "windows"
-  const started = clock.now()
   const root = shell.run("git rev-parse --show-toplevel", GIT_TRACKED_TIMEOUT_MS) catch {
-    buildIndexFrom(walkFiles(started), clock.now())
+    buildIndexFrom(walkFiles(windows), clock.now())
     settled()
     return
   }
   if (root.code != 0) {
-    buildIndexFrom(walkFiles(started), clock.now())
+    buildIndexFrom(walkFiles(windows), clock.now())
     settled()
     return
   }
@@ -282,13 +280,13 @@ function refresh() uses files, shell, clock {
     return
   }
   if (tracked.code != 0) {
-    buildIndexFrom(surviving(walkFiles(started), patterns), clock.now())
+    buildIndexFrom(surviving(walkFiles(windows), patterns), clock.now())
     settled()
     return
   }
   const trackedOnly = surviving(listed(tracked.stdout, windows), patterns)
   buildIndexFrom(trackedOnly, clock.now())
-  const others = shell.run("git -c core.quotepath=false ls-files --others --exclude-standard", GIT_UNTRACKED_TIMEOUT_MS) catch {
+  const others = shell.run(honourGitignore() ? "git -c core.quotepath=false ls-files --others --exclude-standard" : "git -c core.quotepath=false ls-files --others", GIT_UNTRACKED_TIMEOUT_MS) catch {
     settled()
     return
   }

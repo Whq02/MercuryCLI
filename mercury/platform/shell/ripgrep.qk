@@ -2,7 +2,6 @@ const OMITTED_MATCHING_LINE = "[Omitted long matching line]"
 
 const OMITTED_CONTEXT_LINE = "[Omitted long context line]"
 
-const OUTPUT_CAP = 20971520
 const DEFAULT_TIMEOUT_S = 20
 const BUFFER = 65536
 const PIECE = 8388608
@@ -23,7 +22,7 @@ type Glob = { text: string, pattern: glob.Pattern, negated: bool, caseless: bool
 type Options = {
   pattern: string, files: bool, list: bool, count: bool, nul: bool, numbered: bool, named: bool,
   before: int, after: int, multiline: bool, dotall: bool, fixed: bool, caseless: bool, pcre2: bool,
-  hidden: bool, noIgnore: bool, maxColumns: int, maxDepth: int, globs: Glob[], whitelists: int,
+  hidden: bool, noIgnore: bool, noVcs: bool, follow: bool, maxColumns: int, maxDepth: int, globs: Glob[], whitelists: int,
   types: string[], added: string[]
 }
 
@@ -32,15 +31,15 @@ type Dir = { base: string, custom: ignore.Rules | null, plain: ignore.Rules | nu
 type Frame = { path: string, rel: string, entries: files.Entry[], at: int, depth: int }
 
 type Run = {
-  opts: Options, out: string[], bytes: int, deadline: int, stopped: string, seat: string, sep: string,
+  opts: Options, out: string[], bytes: int, cap: int, deadline: int, stopped: string, seat: string, sep: string,
   dirs: Dir[], global: ignore.Rules | null, kinds: glob.Pattern[], seen: int
 }
 
 type Stream = { line: int, at: int, last: int, next: int, until: int, found: int, done: bool }
 
-function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: string, text?: string): RipgrepAnswer uses files, shell, clock fails RipgrepUsageError | RipgrepTimeoutError | RipgrepAbortError {
+function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: string, text?: string, cap: int = 20971520): RipgrepAnswer uses files, shell, clock fails RipgrepUsageError | RipgrepTimeoutError | RipgrepAbortError {
   const limit = timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_S * 1000
-  let run: Run = { opts: blank(), out: [], bytes: 0, deadline: clock.now() + limit, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", dirs: [], global: null, kinds: [], seen: 0 }
+  let run: Run = { opts: blank(), out: [], bytes: 0, cap, deadline: clock.now() + limit, stopped: "", seat, sep: files.system() == "windows" ? "\\" : "/", dirs: [], global: null, kinds: [], seen: 0 }
   try {
     run.opts = parse(args)
     if (text == null) {
@@ -73,13 +72,13 @@ function ripGrepAnswer(args: string[], target: string, timeoutMs: int, seat: str
   if (run.stopped == "timeout" && lines.length == 0) {
     fail RipgrepTimeoutError { message: searchResultText.searchTimedOut(limit / 1000), modelMessage: searchResultText.searchTimedOut(limit / 1000, true), partialResults: lines }
   }
-  return { lines, complete: false, reason: partial(run.stopped, limit, lines.length, false), modelReason: partial(run.stopped, limit, lines.length, true) }
+  return { lines, complete: false, reason: partial(run.stopped, limit, run.cap, lines.length, false), modelReason: partial(run.stopped, limit, run.cap, lines.length, true) }
 }
 
-function partial(stopped: string, limit: int, kept: int, model: bool): string {
+function partial(stopped: string, limit: int, cap: int, kept: int, model: bool): string {
   if (stopped == "timeout") return searchResultText.searchTimedOutPartial(limit / 1000, kept, model)
   if (stopped == "abort") return searchResultText.searchInterruptedPartial(kept, model)
-  return searchResultText.searchOverflowed(OUTPUT_CAP / 1048576, kept, model)
+  return searchResultText.searchOverflowed(cap / 1048576, kept, model)
 }
 
 function isRipgrepUsageDiagnostic(stderr: string): bool {
@@ -139,7 +138,7 @@ function splitOutput(raw: string[]): string[] {
 }
 
 function blank(): Options {
-  return { pattern: "", files: false, list: false, count: false, nul: false, numbered: false, named: false, before: 0, after: 0, multiline: false, dotall: false, fixed: false, caseless: false, pcre2: false, hidden: false, noIgnore: false, maxColumns: 0, maxDepth: -1, globs: [], whitelists: 0, types: [], added: [] }
+  return { pattern: "", files: false, list: false, count: false, nul: false, numbered: false, named: false, before: 0, after: 0, multiline: false, dotall: false, fixed: false, caseless: false, pcre2: false, hidden: false, noIgnore: false, noVcs: false, follow: false, maxColumns: 0, maxDepth: -1, globs: [], whitelists: 0, types: [], added: [] }
 }
 
 function parse(args: string[]): Options fails Exit {
@@ -154,6 +153,10 @@ function parse(args: string[]): Options fails Exit {
         o.hidden = true
       case "--no-ignore":
         o.noIgnore = true
+      case "--no-ignore-vcs":
+        o.noVcs = true
+      case "--follow":
+        o.follow = true
       case "--files":
         o.files = true
       case "-l":
@@ -436,11 +439,21 @@ function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files,
     }
     stack[top].at = frame.at + 1
     const entry = frame.entries[frame.entries.length - 1 - frame.at]
-    if (entry.kind != "file" && entry.kind != "folder") {
+    const path = frame.path + run.sep + entry.name
+    let kind = entry.kind
+    if (kind == "link" && o.follow) {
+      const target = files.stat(path) catch {
+        continue
+      }
+      kind = target.kind
+      if (kind == "folder" && looped(stack, path)) {
+        continue
+      }
+    }
+    if (kind != "file" && kind != "folder") {
       continue
     }
-    const folder = entry.kind == "folder"
-    const path = frame.path + run.sep + entry.name
+    const folder = kind == "folder"
     const rel = frame.rel == "" ? entry.name : frame.rel + "/" + entry.name
     if (o.maxDepth >= 0 && frame.depth + 1 > o.maxDepth) {
       continue
@@ -597,6 +610,21 @@ function excludes(config: string, home: string): string uses files {
   return ""
 }
 
+function looped(stack: Frame[], path: string): bool uses files {
+  const real = files.realpath(path) catch {
+    return true
+  }
+  for (const frame of stack) {
+    const above = files.realpath(frame.path) catch {
+      continue
+    }
+    if (above == real) {
+      return true
+    }
+  }
+  return false
+}
+
 function wanted(run: Run, path: string, rel: string, name: string, folder: bool): bool {
   const o = run.opts
   if (o.globs.length > 0) {
@@ -657,7 +685,7 @@ function ignored(run: Run, path: string, folder: bool): int {
   let git = -1
   let exclude = -1
   let sawGit = false
-  const anyGit = run.dirs.length > 0 && run.dirs[run.dirs.length - 1].anyGit
+  const anyGit = !run.opts.noVcs && run.dirs.length > 0 && run.dirs[run.dirs.length - 1].anyGit
   for (let i = run.dirs.length - 1; i >= 0; i -= 1) {
     const dir = run.dirs[i]
     if (custom < 0) {
@@ -707,7 +735,7 @@ function emit(mut run: Run, line: string) {
   if (run.stopped != "") {
     return
   }
-  if (run.bytes + line.length + 1 > OUTPUT_CAP) {
+  if (run.bytes + line.length + 1 > run.cap) {
     run.stopped = "overflow"
     return
   }
