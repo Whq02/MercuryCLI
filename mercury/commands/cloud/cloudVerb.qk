@@ -202,7 +202,7 @@ function cloudCommand(given: string[], o: CloudOptions): int uses files, shell, 
 }
 
 function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession | null, say: (text: string) => void uses files, shell, network, clock, random, secrets, screen, put: (line: string) => void uses files, shell, clock, screen, asJson: bool): int uses files, shell, network, clock, random, secrets, screen fails CloudRefused {
-  const action = args[0] ?? ""
+  const action = args.at(0) ?? ""
   const rest = args.slice(1)
   if (action == "" || action == "--help" || action == "-h") {
     say(presentation.CLOUD_HELP_TEXT)
@@ -307,7 +307,8 @@ function run(args: string[], o: CloudOptions, mut ui: presentation.CloudSession 
     return 0
   }
   if (action == "ci") {
-    const delegated = rest[0] == "run" || rest[0] == "status"
+    const first = rest.at(0)
+    const delegated = first == "run" || first == "status"
     const session = rest.length == 0 || delegated ? operatorCaller.callerSessionId() : null
     if (delegated && session == null) {
       fail CloudRefused { message: "A CI budget belongs to a chat. Open /cloud in that chat and choose CI." }
