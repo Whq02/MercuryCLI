@@ -154,6 +154,8 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       return reminder(wirecore.text(fields, "body"))
     case "date_change":
       return reminder(prompts.dateChange(wirecore.text(fields, "newDate")))
+    case "images_left_out":
+      return ""
     case "pdf_reference":
       return pdfReference(fields)
     case "dropped_image_file":

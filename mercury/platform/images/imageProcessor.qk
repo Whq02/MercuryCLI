@@ -28,7 +28,9 @@ function decodeImage(bytes: string): Pixels fails ProcessorFault {
     }
     return image
   }
-  fail ProcessorFault { message: prompts.notBuiltYet("decoding a WebP image") }
+  return webp.decode(bytes) catch (e: webp.BadImage) {
+    fail ProcessorFault { message: e.message }
+  }
 }
 
 function u16le(b: string, at: int): int {
@@ -471,8 +473,10 @@ function encodeJpeg(p: Pixels, quality: int): string {
   return jpeg.encode(p.width, p.height, p.rgba, quality)
 }
 
-function encodeWebp(p: Pixels, quality: int): string fails ProcessorFault {
-  fail ProcessorFault { message: prompts.notBuiltYet(`encoding a ${p.width}x${p.height} WebP at quality ${quality}`) }
+function encodeWebp(p: Pixels): string fails ProcessorFault {
+  return webpLossless.encode(p) catch (e: webp.BadImage) {
+    fail ProcessorFault { message: e.message }
+  }
 }
 
 type Box = { colours: int[], counts: int[] }

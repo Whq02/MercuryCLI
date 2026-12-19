@@ -327,6 +327,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           const advisor = part.attachment == "queued_command" && fields != null ? noticeRows.advisorOriginOf(wirecore.at(fields, "origin")) : null
           if (advisor != null) {
             advised.push({ kind: "advisor", at: turn.at, origin: advisor, lines: noticeRows.advisorPromptLines(AttachmentMessage.queuedPrompt(fields, true) ?? "") })
+          } else if (part.attachment == "images_left_out" && fields != null) {
+            advised.push({ kind: "notice", level: "warning", text: requestImages.imagesLeftOutNoticeLine(wirecore.number(fields, "count"), wirecore.number(fields, "images"), wirecore.number(fields, "sidePx")) })
           } else if (part.attachment == "queued_command" && fields != null) {
             const queued = AttachmentMessage.queuedPrompt(fields, verbose)
             const from = w.rows.length

@@ -233,9 +233,21 @@ function fitImagesToRequestCap(history: dialog.Turn[], model: string, owner: str
   return fit
 }
 
-function imagesLeftOutNoticeLine(fit: Fit): string {
-  const one = fit.leftOut == 1
-  const what = one ? "one image" : `${fit.leftOut} images`
-  const of = fit.images > fit.leftOut ? ` of the ${fit.images} in this request` : ""
-  return `${what}${of} could not be sized to the API's ${fit.sidePx} px limit and ${one ? "was" : "were"} left out of what the model sees — the transcript keeps the original${one ? "" : "s"}; /health's Image processor row names the road this Mercury is on`
+function leftOutReceipt(fit: Fit): dialog.Part {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("count", fit.leftOut)
+  fields.set("images", fit.images)
+  fields.set("sidePx", fit.sidePx)
+  return { kind: "text", id: "", text: "", meta: true, attachment: "images_left_out", fields: entryCodec.value(fields) }
+}
+
+function leftOutMarked(history: dialog.Turn[]): bool {
+  return history.some(turn => turn.parts.some(part => part.kind == "text" && part.attachment == "images_left_out"))
+}
+
+function imagesLeftOutNoticeLine(count: int, images: int, sidePx: int): string {
+  const one = count == 1
+  const what = one ? "one image" : `${count} images`
+  const of = images > count ? ` of the ${images} in this request` : ""
+  return `${what}${of} could not be sized to the API's ${sidePx} px limit and ${one ? "was" : "were"} left out of what the model sees — the transcript keeps the original${one ? "" : "s"}; /health's Image processor row names the road this Mercury is on`
 }

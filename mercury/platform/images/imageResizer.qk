@@ -123,7 +123,7 @@ function processed(source: imageProcessor.Pixels, sourceSubtype: string, target:
     return imageProcessor.encodeJpeg(image, encoding.kind == "jpeg" ? encoding.quality : 85)
   }
   if (kind == "webp") {
-    return imageProcessor.encodeWebp(image, encoding.kind == "webp" ? encoding.quality : 85)
+    return imageProcessor.encodeWebp(image)
   }
   return imageProcessor.encodePng(image, false)
 }
