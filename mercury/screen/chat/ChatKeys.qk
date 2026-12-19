@@ -237,7 +237,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
       interruptKeys.interrupt(state)
       s.state = state
     }
-    if (!covered && !viewing && s.state.busy && interruptKeys.shellRunning(s.state) && composer.emptyPlainPrompt(s.state.composer) && interruptKeys.backgroundShellKey(key, s.system)) {
+    if (!covered && !viewing && s.state.busy && interruptKeys.shellRunning(s.state) && composer.emptyPlainPrompt(s.state.composer) && interruptKeys.backgroundShellKey(key, s.system) && s.state.backgroundKey) {
       if (focusedConnector.hasFocusedSession()) {
         s.backgrounding = true
         continue

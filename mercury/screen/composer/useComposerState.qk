@@ -151,7 +151,7 @@ function facts(state: AppStateStore.AppState): Facts uses files, shell {
     branch: state.branch,
     permissionMode: state.permissionMode,
     busy: state.busy,
-    shellRunning: state.composer.permission == null && interruptKeys.shellRunning(state),
+    shellRunning: state.composer.permission == null && interruptKeys.shellRunning(state) && state.backgroundKey,
     sendNow: sendNowChord.sendNowLive({ inFlight: state.busy, toolsInFlight: state.live.running.length, queuedSends: state.queued.length }),
     queuedSends: state.queued.length,
     status: state.status,
