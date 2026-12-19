@@ -3,6 +3,7 @@ type BirthOutcome = { ok: bool, sessionId: string, title: string, reason: string
 type SeatWait = { req: BirthRequest, birthKey: string, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts, fallbackNote: string | null , flips: bool }
 
 type SeatWaitKept = { token: int, wait: SeatWait }
+type FirstBirth = { req: BirthRequest, token: int | null }
 
 type BirthRequest = { workspaceDir: string, model: string | null, titleGiven: bool, title: string | null, vacatingSessionId: string | null, permissionMode: string | null }
 
@@ -14,6 +15,7 @@ const ASK_THE_OPERATOR = regex.compile("\\bask the operator to ", "g")
 const NEWEST_ROW = regex.compile("leave the model out for its newest row \\(([^)]+)\\), or name '[a-z-]+' to pick that family", "g")
 
 let seatWait: SeatWaitKept | null = null
+let firstBirth: FirstBirth | null = null
 
 function refusedBirth(reason: string, modelRefused: bool): BirthOutcome {
   return { ok: false, sessionId: "", title: "", reason, modelRefused, waiting: false }
@@ -162,13 +164,58 @@ door function seatWaitKept(w: SeatWait) uses files, shell, network, clock {
   seatWait = { token: jobs.kept(spawn seatWaitReply(w)), wait: w }
 }
 
+door function startFirstBirth(req: BirthRequest) {
+  focusedConnector.landingBegan()
+  firstBirth = { req, token: null }
+}
+
+door function firstBirthPending(): bool {
+  return firstBirth != null
+}
+
+door function firstBirthOver(): int | null uses files, shell, network, clock, random, screen, secrets {
+  const held = firstBirth
+  if (held == null) {
+    return null
+  }
+  const token = held.token
+  if (token == null) {
+    firstBirth = { req: held.req, token: jobs.kept(spawn birth(held.req, true, true)) }
+    return null
+  }
+  if (!jobs.ended(token)) {
+    return null
+  }
+  firstBirth = null
+  return token
+}
+
+door function firstBirthLanded(): BirthOutcome | null uses files, shell, network, clock, random, screen, secrets {
+  const token = firstBirthOver()
+  if (token == null) {
+    return null
+  }
+  focusedConnector.landingEnded()
+  const job: Job<BirthOutcome> | null = jobs.taken(token)
+  if (job == null) {
+    bootBirthFacts.settleLandingWords()
+    return refusedBirth("no reply", false)
+  }
+  try {
+    return await job
+  } catch (e: Fault) {
+    bootBirthFacts.settleLandingWords()
+    return refusedBirth(e.what + " at " + e.at, false)
+  }
+}
+
 door function seatWaits(): bool {
-  return seatWait != null
+  return firstBirth != null || seatWait != null
 }
 
 door function seatWaitFlips(): bool {
   const kept = seatWait
-  return kept != null && kept.wait.flips
+  return firstBirth != null || kept != null && kept.wait.flips
 }
 
 door function seatWaitOver(): SeatWaitKept | null {
@@ -284,6 +331,9 @@ function bornSessionOrWait(req: BirthRequest, flips: bool): BirthOutcome uses fi
 }
 
 function seatWaitLanded(): BirthOutcome | null uses files, shell, network, clock, random, screen, secrets {
+  if (firstBirthPending()) {
+    return firstBirthLanded()
+  }
   const over = seatWaitOver()
   if (over == null) {
     return null

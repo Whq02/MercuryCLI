@@ -282,14 +282,18 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
       }
     } else {
       const asked: bornSession.BirthRequest = { workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }
-      const born = interactive ? bornSession.bornSessionOrWait(asked, true) : bornSession.bornSession(asked)
-      if (!born.ok && !born.waiting) {
-        screen.error(born.reason)
-        return 1
-      }
-      const hosted = born.ok ? daemonConnector.recordPathOf(born.sessionId) : ""
-      if (hosted != "") {
-        record = hosted
+      if (interactive) {
+        bornSession.startFirstBirth(asked)
+      } else {
+        const born = bornSession.bornSession(asked)
+        if (!born.ok) {
+          screen.error(born.reason)
+          return 1
+        }
+        const hosted = daemonConnector.recordPathOf(born.sessionId)
+        if (hosted != "") {
+          record = hosted
+        }
       }
     }
   }

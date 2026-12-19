@@ -7,7 +7,7 @@ src/boot/main/commandLine.ts -> mercury/boot/main/commandLine.qk
 src/boot/main/sessionDoors.ts -> mercury/boot/main/sessionDoors.qk
 src/boot/main/bootFlags.ts -> mercury/boot/main/bootFlags.qk
 src/boot/main/runPrompt.ts -> mercury/boot/main/runPrompt.qk
-src/boot/main/defaultAction.ts -> mercury/boot/main/defaultAction.qk
+src/boot/main/defaultAction.ts -> mercury/boot/main/defaultAction.qk (Enter opens the hosted prompt before admission completes)
 src/boot/entrypoints/commandHelp.ts -> mercury/boot/entrypoints/commandHelp.qk
 src/boot/sessionArgs.ts -> not needed: the command line is read once, by commandLine.qk
 src/boot/process-state/runtime/usage-ledger.ts -> mercury/boot/process-state/processState.qk (folded)
