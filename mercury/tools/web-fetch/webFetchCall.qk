@@ -89,7 +89,7 @@ function answered(use: tool.Use, r: FetchResult, rows: FetchResult[]): dialog.Pa
 function validateInput(given: json.Value, _use: tool.Use): tool.Validation {
   const args = given != null && given.kind == "map" ? given.map : new Map()
   if ((args.get("url") == null) == (args.get("urls") == null)) {
-    return webResultText.validation(webFetchResultWords.URL_OR_URLS)
+    return tool.schemaIssue(webFetchResultWords.URL_OR_URLS)
   }
   return ""
 }

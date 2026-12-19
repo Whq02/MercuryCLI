@@ -4,7 +4,11 @@ type ProgramCall = { parent: string, raw?: bool }
 
 type Use = { program?: ProgramCall, id: string, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[] }
 
-type Validation = string | { today: string, text: string }
+type Validation = string | { today: string, text: string, schemaIssue?: bool }
+
+function schemaIssue(message: resultText.Pair): Validation {
+  return { today: message.today, text: message.text, schemaIssue: true }
+}
 
 type Tool = {
   name: string,
