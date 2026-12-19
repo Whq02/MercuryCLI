@@ -82,7 +82,9 @@ function objection(authority: string, method: string, path: string, headers: Map
     if (seen.has(folded)) {
       return `the header ${key} is given twice`
     }
-    if (!wired(folded, headers.get(key) ?? "", authority) && (CONTROLLED.indexOf(" " + folded + " ") >= 0 || folded.startsWith("proxy-"))) {
+    const value = headers.get(key) ?? ""
+    const encoded = folded == "content-encoding" && value == "aes128gcm"
+    if (!encoded && !wired(folded, value, authority) && (CONTROLLED.indexOf(" " + folded + " ") >= 0 || folded.startsWith("proxy-"))) {
       return `the wire sets ${key} itself; leave it out`
     }
     seen.set(folded, true)
