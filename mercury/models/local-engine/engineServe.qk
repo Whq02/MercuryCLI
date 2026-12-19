@@ -6,7 +6,7 @@ type EnginePortPick = { port: int, busy?: BusyPort }
 
 type LiveRecord = { record: EngineServedRecord, service: serviceContracts.ServiceRecord }
 
-type EngineService = { cwd: string, name: string, startNeed?: localFitEvaluate.LocalStartNeed }
+type EngineService = { cwd: string, name: string, role: localEngineContracts.EngineServeRole, record: EngineServedRecord, startNeed?: localFitEvaluate.LocalStartNeed }
 
 type EngineTight = { needBytes: int, freeBytes: int, offers: string[], window?: int }
 
@@ -140,31 +140,26 @@ function servedEngineRecordStrict(role: localEngineContracts.EngineServeRole): L
   return service == null ? null : { record, service }
 }
 
-function engineServiceOf(root: string): EngineService | null uses files, shell, clock, random, screen {
+function engineServiceOf(root: string, deadPid: int | null): EngineService | null uses files, shell, clock, random, screen {
   const roles: localEngineContracts.EngineServeRole[] = ["session", "helper"]
   for (const role of roles) {
     const live = servedEngineRecord(role)
-    if (live != null && LIVE_STATES.includes(live.service.state) && root == `http://${ENGINE_HOST}:${live.record.port}`) {
-      let found: EngineService = { cwd: live.record.project, name: serviceName(role) }
-      if (live.record.startNeed != null) {
-        found.startNeed = live.record.startNeed
-      }
-      return found
+    if (live == null || root != `http://${ENGINE_HOST}:${live.record.port}`) {
+      continue
+    }
+    const died = deadPid != null && live.record.pid == deadPid && !live.service.explicitStop && (live.service.state == "failed" || live.service.state == "stopped")
+    if (deadPid == null ? LIVE_STATES.includes(live.service.state) : died) {
+      return { cwd: live.record.project, name: serviceName(role), role, record: live.record, startNeed: live.record.startNeed }
     }
   }
   return null
 }
 
-function engineDied(root: string, pid: int): bool uses files, shell, clock, random, screen {
-  const roles: localEngineContracts.EngineServeRole[] = ["session", "helper"]
-  for (const role of roles) {
-    const live = servedEngineRecord(role)
-    if (live == null || live.record.pid != pid || root != `http://${ENGINE_HOST}:${live.record.port}`) {
-      continue
-    }
-    return !live.service.explicitStop && (live.service.state == "failed" || live.service.state == "stopped")
+function rememberRestart(service: EngineService, pid: int) uses files, shell, clock, random, screen {
+  const held = readServedRecord(service.role)
+  if (held != null && held.pid == service.record.pid && held.project == service.cwd && held.port == service.record.port) {
+    keepRecord({ ...held, pid }, service.role)
   }
-  return false
 }
 
 function rememberedEnginePort(role: localEngineContracts.EngineServeRole): int | null uses files, shell, clock, random, screen {
