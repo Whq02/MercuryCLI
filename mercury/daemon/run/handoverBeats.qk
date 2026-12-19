@@ -107,7 +107,10 @@ function lockBeat() uses files, shell, random, screen, clock {
   if (daemonRunState.lockHeld() != null || planeRecords.lockHeldByLivePidSync() != null) {
     return
   }
-  const taken = controlSocket.acquireDaemonLock(daemonRunState.facts().startedAt)
+  const taken = controlSocket.acquireDaemonLock(daemonRunState.facts().startedAt) catch {
+    daemonHome.refused("the daemon lock")
+    return
+  }
   if (taken == null) {
     return
   }
