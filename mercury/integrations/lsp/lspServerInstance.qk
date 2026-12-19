@@ -214,6 +214,33 @@ function waitForIndex(mut w: lspServerManager.World, i: int) uses files, shell, 
   }
 }
 
+function sourced(source: string, report: json.Value): json.Value {
+  if (source == "" || report == null || report.kind != "map") {
+    return report
+  }
+  const items = report.map.get("items") ?? null
+  if (items == null || items.kind != "list") {
+    return report
+  }
+  let rows: json.Value[] = []
+  for (const item of items.list) {
+    if (item != null && item.kind == "map") {
+      let row: Map<string, json.Value> = new Map()
+      for (const [key, value] of item.map) {
+        row.set(key, key == "source" ? source : value)
+      }
+      rows.push(row)
+    } else {
+      rows.push(item)
+    }
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of report.map) {
+    out.set(key, key == "items" ? rows : value)
+  }
+  return out
+}
+
 function sendRequest(mut w: lspServerManager.World, i: int, method: string, params: string): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
   const name = w.servers[i].name
   if (w.servers[i].rust && !w.servers[i].quiescent && (method == "textDocument/codeAction" || method == "textDocument/rename")) {
@@ -280,7 +307,7 @@ function sendRequest(mut w: lspServerManager.World, i: int, method: string, para
       }
     }
     if (message == "" && code == 0) {
-      return result
+      return method == "textDocument/diagnostic" ? sourced(w.servers[lspServerManager.find(w, name)].config.diagnosticSource, result) : result
     }
     lastFailure = message
     if (code == CONTENT_MODIFIED_CODE && attempt < TRANSIENT_RETRIES) {

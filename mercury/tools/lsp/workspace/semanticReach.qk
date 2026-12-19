@@ -201,7 +201,7 @@ function readRefs(mut w: lspServerManager.World, mut st: Reach, mut scope: works
   }
   const params = `"textDocument":${textDocument(hostPaths.documentUri(file))},"position":${positionJson(at)}`
   try {
-    const answer = lspServerManager.sendRequest(w, file, "textDocument/references", `{${params},"context":{"includeDeclaration":false}}`)
+    const answer = lspServerManager.sendRequest(w, file, "textDocument/references", `{${params},"context":{"includeDeclaration":${serverName == builtinServers.MERCURY_TS_SERVER_NAME}}}`)
     const rows = answer.value
     if (rows == null || rows.kind != "list") {
       complete = false

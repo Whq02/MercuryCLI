@@ -20,7 +20,10 @@ type ServerConfig = {
   rootMarkers: string[],
   source: string,
   pullIsPush: bool,
-  packs: string[]
+  packs: string[],
+  helper: bool,
+  refactorsBy: string,
+  diagnosticSource: string
 }
 
 function blank(command: string, args: string[], extensionToLanguage: Map<string, string>, source: string): ServerConfig {
@@ -44,7 +47,10 @@ function blank(command: string, args: string[], extensionToLanguage: Map<string,
     rootMarkers: [],
     source,
     pullIsPush: false,
-    packs: []
+    packs: [],
+    helper: false,
+    refactorsBy: "",
+    diagnosticSource: ""
   }
 }
 

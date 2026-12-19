@@ -1893,7 +1893,6 @@ function lspNoSymbolsFor(query: string): string { return `No symbols found for "
 const LSP_WORKSPACE_ALL_CLEAN = " — all clean."
 const LSP_WORKSPACE_NO_PATHS = "no paths were given"
 const LSP_WORKSPACE_NONE_FOUND = " — no diagnostics in the files checked."
-function lspWorkspaceBatched(count: int): string { return `TypeScript project: ${count} file(s) checked in batches.` }
 function lspWorkspaceCursorInvalid(count: int): string { return `Partial: 0 checked, ${count} not checked. The file set changed or the cursor is invalid; repeat without cursor.` }
 function lspWorkspaceLeft(remaining: int, cursor: string): string { return `${remaining} left; repeat these paths with cursor:"${cursor}"` }
 function lspWorkspaceNoReportFrom(names: string): string { return `no report from ${names}` }
@@ -2028,11 +2027,12 @@ function lspNotificationFailed(method: string, name: string, message: string): s
 function lspNotificationUnhealthy(method: string, name: string): string { return `Cannot send notification ${method}: LSP server ${name} is not healthy` }
 function lspNotInitialized(name: string): string { return `LSP server ${name} not initialized` }
 function lspNotStarted(name: string): string { return `LSP server ${name} not started` }
+function lspNoHelper(name: string): string { return `the server ${name} that answers refactors is not configured` }
+function lspHelperUnread(path: string): string { return `${path} could not be read for the refactor` }
 const LSP_NO_SIDECAR_HOME = "no home folder to lay the language sidecars out in"
 function lspSidecarNotWritten(path: string): string { return `${path} could not be written` }
 function lspNoRuntimePack(platform: string): string { return `no Node.js pack exists for ${platform}` }
 function lspPackNotFetched(pack: string, cause: string): string { return `the ${pack} pack could not be fetched: ${cause}` }
-function lspProjectCompilerAnswers(answers: string, project: string): string { return `typescript@${answers} \u{b7} diagnostics by the project's typescript@${project}` }
 function lspProjectCompilerNoExecutable(project: string, platform: string, answers: string): string { return `the project's typescript@${project} has no executable for ${platform}, so ${answers} answers; run the project's install on this machine` }
 function lspNoTypescript(cwd: string): string { return `no resolvable 'typescript' package from ${cwd} and no packaged compiler beside the artifact` }
 function lspRemedyInstallTypescript(typecheck: string): string { return `install typescript in the project (npm install -D typescript), or check the files with ${typecheck}` }
@@ -4415,7 +4415,7 @@ const ADAPTER_RELEASE_MISMATCH = "Installed release does not match the requested
 const ADAPTER_FILES_CHANGED = "Installed files have changed"
 function healthNodeVendored(version: string): string { return `vendored node ${version} (vendor/node)` }
 function healthNodeNotLaidOut(version: string): string { return `node ${version} is not laid out yet (vendor/node): the install lays it out, and a source build fetches it at its first use` }
-const HEALTH_NODE_NO_PACK_FIX = "The built-in TypeScript, web and Pyright servers and the js debug adapter need Node.js; no pack exists for this system."
+const HEALTH_NODE_NO_PACK_FIX = "The web and Pyright servers, the TypeScript refactors and the js debug adapter need Node.js; no pack exists for this system."
 function adapterNoArchive(archive: string, folder: string): string { return `${archive} is not in ${folder}` }
 function packFetching(title: string, version: string, bytes: int): string { return `Fetching ${title} ${version} (${(bytes + 524288) / 1048576} MB)` }
 function packLaid(title: string, version: string, state: string, note: string): string { return `${title} ${version}: ${state}${note != "" ? ` (${note})` : ""}` }

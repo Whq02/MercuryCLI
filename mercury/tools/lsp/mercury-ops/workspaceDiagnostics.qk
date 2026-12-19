@@ -79,11 +79,6 @@ function listed(cwd: string, items: string[]): string uses files {
   return `${shown.join(", ")}${items.length > 5 ? ` (+${items.length - 5} more)` : ""}`
 }
 
-function batchable(w: lspServerManager.World, abs: string): bool uses files, shell {
-  const servers = lspServerManager.getServersForFile(w, abs)
-  return servers.length == 1 && w.servers[servers[0]].name == builtinServers.MERCURY_TS_SERVER_NAME && w.servers[servers[0]].config.source == "mercury-builtin" && !lspServerManager.isFileOpen(w, abs)
-}
-
 function inspectFailure(w: lspServerManager.World, abs: string, e: lspServerManager.LspError, cwd: string): Inspected uses files {
   const primary = lspServerManager.getServerForFile(w, abs)
   if (e.start && primary >= 0) {
@@ -199,7 +194,6 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
   let indeterminate = 0
   let remedies: string[] = []
   let lines: string[] = []
-  let batched = 0
   const until = clock.now() + WORKSPACE_SLICE_MS
   const stop = math.min(included.length, start + (env.input.limit ?? included.length))
   let next = start
@@ -208,50 +202,8 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
       const fault = lspServerInstance.aborted("workspaceDiagnostics", "")
       fail fault
     }
-    let end = next
-    while (end < math.min(stop, next + 128) && batchable(w, included[end])) {
-      end += 1
-    }
-    let batch: json.Value[] = []
-    if (end > next + 1) {
-      let wanted: string[] = []
-      for (const f of included.slice(next, end)) {
-        wanted.push(json.stringify(f))
-      }
-      try {
-        const answer = lspServerManager.sendRequest(w, included[next], "mercury/batchDiagnostics", `{"files":[${wanted.join(",")}]}`).value
-        if (answer != null && answer.kind == "list") {
-          batch = answer.list
-        }
-      } catch (e: lspServerManager.LspError) {
-        if (e.aborted) {
-          fail e
-        }
-      }
-    }
-    for (const items of batch) {
-      if (items != null) {
-        batched += 1
-      }
-    }
-    const slice = included.slice(next, batch.length > 0 ? end : math.min(stop, next + DIAGNOSTIC_BATCH_SIZE))
-    let reports: Inspected[] = []
-    if (batch.length > 0) {
-      let rest: string[] = []
-      for (let k = 0; k < slice.length; k += 1) {
-        const items = k < batch.length ? batch[k] : null
-        if (items != null && items.kind == "list") {
-          let fresh = opsPull.pulled("fresh")
-          fresh.items = items
-          reports.push({ abs: slice[k], pulled: fresh, what: "", remedy: "" })
-        } else {
-          rest.push(slice[k])
-        }
-      }
-      reports = reports.concat(inspectSlice(w, env, rest))
-    } else {
-      reports = inspectSlice(w, env, slice)
-    }
+    const slice = included.slice(next, math.min(stop, next + DIAGNOSTIC_BATCH_SIZE))
+    const reports = inspectSlice(w, env, slice)
     next += reports.length
     for (const report of reports) {
       const display = opsShared.displayPathFor(env.cwd, report.abs)
@@ -323,9 +275,6 @@ function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpE
   let summary = prompts.lspWorkspaceSummary(complete, answered, partly, notSeen, start, attempted, errors, warnings, filesWithFindings, indeterminate, failedFiles)
   if (lines.length == 0) {
     summary += complete ? prompts.LSP_WORKSPACE_ALL_CLEAN : prompts.LSP_WORKSPACE_NONE_FOUND
-  }
-  if (batched > 0) {
-    summary += `\n${prompts.lspWorkspaceBatched(batched)}`
   }
   if (leftOut.length > 0) {
     summary += `\n${prompts.lspWorkspaceNotChecked(leftOut.join("; "))}`

@@ -133,7 +133,8 @@ function projectImpact(mut w: lspServerManager.World, input: lspSchemas.Input, e
     const named = workspaceGraph.owners(graph, row.file).map(unit => graph.units[unit].name).join(", ")
     const owner = named != "" ? named : prompts.IMPACT_OTHER_FILES
     let rows = byPackage.get(owner) ?? []
-    const topLevel = row.caller != "" && row.caller.split("\\").join("/") == row.file.split("\\").join("/")
+    const file = row.file.split("\\").join("/")
+    const topLevel = row.caller != "" && (row.caller.split("\\").join("/") == file || row.caller == file.slice(file.lastIndexOf("/") + 1))
     const caller = topLevel ? "top level" : row.caller
     rows.push(`  ${caller != "" ? `caller ${caller}` : "use"} \u{2014} ${display(row.file)}:${row.line}:${row.character}`)
     byPackage.set(owner, rows)
