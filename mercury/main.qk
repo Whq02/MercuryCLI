@@ -189,6 +189,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
   const waitedBy = flagRegistry.flagEnv("MERCURY_WAITED_BY")
   shell.setenv("MERCURY_WAITED_BY", null)
   const command = parsed.operands.at(0) ?? ""
+  const lean = commandLine.on(parsed.given, "lean") || command == "run" && commandLine.on(commandLine.parse(sessionDoors.runOptions(), [], parsed.unknown).given, "lean")
   if (files.system() == "windows" && !argv.some(word => OUTPUT_REQUESTS.includes(word.split("=")[0])) && !STARTS_NOTHING.includes(command)) {
     const refused = holdSessionJob.holdSessionJob()
     if (refused != null) {
@@ -205,12 +206,17 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
     return refused.code
   }
   settingsEnv.applyStartupConfigEnvironment()
+  if (lean) {
+    shell.setenv("MERCURY_BARE", "1")
+  }
   caCertsConfig.applyExtraCACertsFromConfig()
   mtls.configureGlobalMTLS()
   pipePage.notePipePage()
   authFileDescriptor.readFileDescriptorCredentials()
   credentialsAuth.noteEnvironmentApiKeyChoice()
-  oauthClient.startPopulateOAuthAccountInfo()
+  if (!loadSkillsDir.isBareMode()) {
+    oauthClient.startPopulateOAuthAccountInfo()
+  }
   modelEffort.noteSessionEffortFacts()
   stampEntrypoint(argv)
   startupProfiler.profileCheckpoint("main_before_run")
