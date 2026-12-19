@@ -74,12 +74,8 @@ function verdict(sources: string[], given: Map<string, string>, target: schema.T
     return { program: nothing, error: t.error, lacks: "", claims: false, meter: timing, doors: [] }
   }
   t.whole = true
-  if (prior != null && freshcheck.apply(t, prior)) {
-    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
-    return { program: nothing, error: "", lacks: "", claims: false, meter: timing, doors: [], receipt: prior }
-  }
-  const answer = front.examine(t, true, false, timing, { path: "", at: 0, review: true })
-  if (answer.lacks != "" || answer.error != "" && prior != null) {
+  const answer = freshcheck.review(t, prior, timing)
+  if (answer.lacks != "") {
     return program(sources, given, target, runtime, true, false, false, false, timing)
   }
   const checked = settled(t, runtime, t.catalog.length, answer)

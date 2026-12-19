@@ -5,6 +5,7 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
   let lacks = ""
   for (let i = 0; i < b.functions.length && found.length < 12 && b.error == ""; i += 1) {
     const kept = b.locals.length
+    if (freshcheck.retained(t, b.functions[i])) { continue }
     judge(t, b, b.functions[i])
     floats.keep(t, b)
     if (b.error != "" || b.more.length > 0) {
