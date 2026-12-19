@@ -72,22 +72,44 @@ function stripThinkingFromIndex(history: dialog.Turn[], fromIndex: int): dialog.
   return out
 }
 
-function carriesThinking(turn: dialog.Turn, target: string, prefix: string | null, dropped: Map<string, int[]>): bool uses files, shell {
-  const model = turn.model ?? ""
-  if (isSameModel(model, target)) {
+type WriterReading = { same: bool, reads: bool }
+
+function writerReading(writer: string, target: string): WriterReading uses files, shell {
+  const same = isSameModel(writer, target)
+  return { same, reads: same || readsThinkingOf(target, writer) }
+}
+
+function carriedBy(turn: dialog.Turn, reading: WriterReading, prefix: string | null, dropped: Map<string, int[]>): bool {
+  if (reading.same) {
     return true
   }
-  if (prefix == null || turn.thinkingPrefix != prefix || !readsThinkingOf(target, model)) {
+  if (prefix == null || turn.thinkingPrefix != prefix || !reading.reads) {
     return false
   }
   return (dropped.get(turn.id ?? "") ?? []).length == 0
 }
 
+function carriesThinking(turn: dialog.Turn, target: string, prefix: string | null, dropped: Map<string, int[]>): bool uses files, shell {
+  return carriedBy(turn, writerReading(turn.model ?? "", target), prefix, dropped)
+}
+
 function stripThinkingFromOtherModels(history: dialog.Turn[], target: string, prefix: string | null, dropped: Map<string, int[]>): dialog.Turn[] uses files, shell {
-  return history.map(turn => {
+  let readings: Map<string, WriterReading> = new Map()
+  let out: dialog.Turn[] = []
+  for (const turn of history) {
     const model = turn.model ?? ""
-    return turn.role == "assistant" && model != "" && !carriesThinking(turn, target, prefix, dropped) ? withoutThinking(turn, NOT_CARRIED) : turn
-  })
+    if (turn.role != "assistant" || model == "") {
+      out.push(turn)
+      continue
+    }
+    const known = readings.get(model)
+    const reading = known ?? writerReading(model, target)
+    if (known == null) {
+      readings.set(model, reading)
+    }
+    out.push(carriedBy(turn, reading, prefix, dropped) ? turn : withoutThinking(turn, NOT_CARRIED))
+  }
+  return out
 }
 
 const SETTING_LABELS: Map<string, string> = { mode: "the permission mode", code: "Code mode", profile: "the response profile" }
