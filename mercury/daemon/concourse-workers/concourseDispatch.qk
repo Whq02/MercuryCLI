@@ -140,6 +140,7 @@ function failedWith(rec: ConcourseDispatchRecordV1, reason: string): ConcourseDi
 
 function withdrawConcourseDispatch(clientMessageId: string): bool uses files, shell, clock fails storeLock.LockBusy {
   let withdrawn = false
+  let pictures: stagedImages.StagedImageBlock[] = []
   updateDispatches(clientMessageId, held => {
     let dispatches = held
     const rec = dispatches.get(clientMessageId)
@@ -147,9 +148,13 @@ function withdrawConcourseDispatch(clientMessageId: string): bool uses files, sh
       return dispatches
     }
     dispatches.set(clientMessageId, { ...rec, state: "failed", heldReason: null, heldOp: null, reason: "withdrawn by the operator (x on the queued row)" })
+    pictures = heldImages(rec)
     withdrawn = true
     return dispatches
   })
+  if (pictures.length > 0) {
+    stagedImages.dropStagedImages(imageStore.cacheHome(), clientMessageId, pictures)
+  }
   return withdrawn
 }
 
@@ -191,7 +196,47 @@ function digestOf(words: string): string {
   return numerals.hex(shash256.digest(words.bytes()))
 }
 
-function inputBlocksOf(raw: json.Value): json.Value[] fails NotYet {
+const PICTURE_NOT_KEPT = "a picture of this message is no longer kept on this computer, so the message was not delivered"
+
+function stagedOf(content: json.Value[] | null): stagedImages.StagedImageBlock[] {
+  let blocks: stagedImages.StagedImageBlock[] = []
+  for (const block of content ?? []) {
+    const staged = stagedImages.stagedImageOf(block)
+    if (staged != null) {
+      blocks.push(staged)
+    }
+  }
+  return blocks
+}
+
+function heldImages(rec: ConcourseDispatchRecordV1): stagedImages.StagedImageBlock[] {
+  const content = wirecore.at(rec.heldOp, "content")
+  return content != null && content.kind == "list" ? stagedOf(content.list) : []
+}
+
+function withStagedImages(req: ConcourseDispatchRequest): ConcourseDispatchRequest | null uses files, shell {
+  const content = req.content
+  if (content == null || !content.some(stagedImages.isStagedImage)) {
+    return req
+  }
+  const home = imageStore.cacheHome()
+  let blocks: json.Value[] = []
+  for (const raw of content) {
+    const staged = stagedImages.stagedImageOf(raw)
+    if (staged == null) {
+      blocks.push(raw)
+      continue
+    }
+    const taken = stagedImages.takeStagedImage(home, req.clientMessageId, staged)
+    if (taken == null) {
+      return null
+    }
+    blocks.push(taken)
+  }
+  return { ...req, content: blocks }
+}
+
+function inputBlocksOf(raw: json.Value): json.Value[] {
   if (raw == null || raw.kind != "map") {
     return []
   }
@@ -209,8 +254,11 @@ function inputBlocksOf(raw: json.Value): json.Value[] fails NotYet {
   if (source == null || source.kind != "map") {
     return []
   }
+  if (imageStore.isStoredImageRef(raw)) {
+    return [raw]
+  }
   if (protocol.text(source.map, "type") != "base64") {
-    fail NotYet { asked: "a staged or stored picture in a message (waits for platform/images/stagedImages)" }
+    return []
   }
   block.set("type", jsonvalue.text("image"))
   block.set("media_type", jsonvalue.text(protocol.text(source.map, "media_type")))
@@ -368,6 +416,11 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
     rec = saved(failedWith(rec, why))
     return { ...answered(rec, false), error: why, moves: [move] }
   }
+  const prepared = withStagedImages(req)
+  if (prepared == null) {
+    rec = saved(failedWith(rec, PICTURE_NOT_KEPT))
+    return { ...answered(rec, false), error: PICTURE_NOT_KEPT }
+  }
   const starting = advanced({ ...rec, heldReason: null, heldOp: null }, "starting")
   if (starting == null) {
     rec = saved({ ...rec, heldReason: null, heldOp: null })
@@ -377,7 +430,7 @@ function attemptRedirectDelivery(start: ConcourseDispatchRecordV1, target: strin
   if (operatorSpoke) {
     park.operatorTookSessionBack(target)
   }
-  const row = buildConcoursePromptRow(req.prompt, req, rec.clientMessageId, "")
+  const row = buildConcoursePromptRow(req.prompt, prepared, rec.clientMessageId, "")
   const current = concourseStore.readSessionWorkers().get(reached.runnerId)
   if (current?.parkIntent != null || current?.parkedAt != null || (!calledOff && runnerQuiescence.fenced(reached.runnerId))) {
     return heldFor(rec, "session-retiring", reached.runnerId, target, parkWords, parkMove)
@@ -457,6 +510,11 @@ function heldOpOf(req: ConcourseDispatchRequest): json.Value {
 
 function launched(start: ConcourseDispatchRecordV1, req: ConcourseDispatchRequest): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
   let rec = start
+  const prepared = withStagedImages(req)
+  if (prepared == null) {
+    rec = saved(failedWith(rec, PICTURE_NOT_KEPT))
+    return { ...answered(rec, false), error: PICTURE_NOT_KEPT }
+  }
   let admitted: admit.ConcourseAdmitResult = { ok: false }
   try {
     admitted = admit.admit(req.launch)
@@ -494,6 +552,7 @@ function launched(start: ConcourseDispatchRecordV1, req: ConcourseDispatchReques
   if (starting != null) {
     rec = { ...starting, workerId: runnerId, sessionId }
   }
+  let superseded: ConcourseDispatchRecordV1[] = []
   updateDispatches(rec.clientMessageId, held => {
     let dispatches = held
     dispatches.set(rec.clientMessageId, rec)
@@ -501,13 +560,17 @@ function launched(start: ConcourseDispatchRecordV1, req: ConcourseDispatchReques
       if (other.clientMessageId == rec.clientMessageId || other.heldReason == null || other.sessionId != null || other.promptDigest != rec.promptDigest || other.workspaceId != rec.workspaceId) {
         continue
       }
+      superseded.push(other)
       dispatches.set(other.clientMessageId, failedWith(other, `superseded \u{2014} the same instruction admitted as ${rec.clientMessageId}`))
     }
     return dispatches
   })
   const admittedRec = concourseStore.readSessionWorkers().get(runnerId)
   const groundNote = admittedRec == null ? "" : isolationNote.isolationAwarenessNote({ isolation: admittedRec.isolation, workspaceId: admittedRec.workspaceId, branchName: admittedRec.branchName })
-  const row = buildConcoursePromptRow(req.prompt, req, rec.clientMessageId, groundNote)
+  for (const other of superseded) {
+    stagedImages.dropStagedImages(imageStore.cacheHome(), other.clientMessageId, heldImages(other))
+  }
+  const row = buildConcoursePromptRow(req.prompt, prepared, rec.clientMessageId, groundNote)
   return { ...deliverDispatch(rec, runnerId, row), branchName: admitted.branchName, mainHolderTitle: admitted.mainHolderTitle, modelId: admitted.modelId, modelDisplayName: admitted.modelDisplayName, effort: admitted.effort, kitSource: admitted.kitSource, presetName: admitted.presetName, presetNote: admitted.presetNote }
 }
 
@@ -523,12 +586,22 @@ function parkLanded(runnerId: string): bool uses files, shell, clock {
 }
 
 function dispatch(req: ConcourseDispatchRequest): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
-  const sent = attempt(req, false)
-  const runnerId = sent.runnerId
-  if (sent.heldReason != "session-retiring" || runnerId == null) {
-    return sent
+  const staged = stagedOf(req.content)
+  try {
+    const sent = attempt(req, false)
+    const runnerId = sent.runnerId
+    if (sent.heldReason != "session-retiring" || runnerId == null) {
+      return sent
+    }
+    return attempt(req, !parkLanded(runnerId))
+  } finally {
+    if (staged.length > 0) {
+      const rec = readConcourseDispatches().get(req.clientMessageId)
+      if (rec == null || rec.heldReason == null) {
+        stagedImages.dropStagedImages(imageStore.cacheHome(), req.clientMessageId, staged)
+      }
+    }
   }
-  return attempt(req, !parkLanded(runnerId))
 }
 
 function attempt(req: ConcourseDispatchRequest, expired: bool): ConcourseDispatchResult uses files, shell, screen, network, clock, random, secrets fails NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {

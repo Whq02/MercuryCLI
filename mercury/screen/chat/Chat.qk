@@ -170,7 +170,9 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
         continue
       }
       words = promptHistory.expandPastedTextRefs(act.text, resolved.pastedContents)
-      images = imageParts(resolved.pastedContents)
+      if (!focusedConnector.hasFocusedSession()) {
+        images = imageParts(resolved.pastedContents)
+      }
     }
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? commandOrders.obey(words, chatting) : focusedConnector.hasFocusedSession() && submitLine.runsInSession(words) ? "raw" : submitLine.commanded(chatting, words)
     if (ran == "close") {
@@ -458,12 +460,20 @@ function crewOrder(order: string) uses files, shell, screen, network, clock, ran
   }
 }
 
-function pastedImages(wanted: chat.Imaging) uses files, shell, clock, random {
+function attachImage(image: imagePaste.ImageWithDimensions, filename: string | null, path: string | null) uses files, shell, clock, random, screen {
+  const paste = chat.imagePasted(image, filename, path, clock.now())
+  if (paste != null) {
+    imageStore.storeImage(paste)
+  }
+}
+
+function pastedImages(wanted: chat.Imaging) uses files, shell, clock, random, screen {
+  const model = chat.readAppState(state => state.model) ?? ""
   try {
     if (wanted.kind != "paths") {
-      const image = imagePaste.getImageFromClipboard()
+      const image = imagePaste.getImageFromClipboard(model)
       if (image != null) {
-        chat.imagePasted(image, null, null, clock.now())
+        attachImage(image, null, null)
       } else {
         chat.noImage(wanted.kind == "chord", shell.env("SSH_TTY") != null, clock.now())
       }
@@ -478,26 +488,28 @@ function pastedImages(wanted: chat.Imaging) uses files, shell, clock, random {
         remaining.push(candidate)
         continue
       }
-      const found = imagePaste.tryReadImageFromPath(candidate)
+      const found = imagePaste.tryReadImageFromPath(candidate, model)
       if (found == null) {
         remaining.push(candidate)
         continue
       }
       handled += 1
-      chat.imagePasted(found.image, paths.basename(windows ? "windows" : "posix", found.path), found.path, clock.now())
+      attachImage(found.image, paths.basename(windows ? "windows" : "posix", found.path), found.path)
     }
     if (handled > 0) {
       chat.textPasted(remaining.join("\n"))
       return
     }
     if (files.system() == "macos" && candidates.some(candidate => macScreenshot(candidate))) {
-      const image = imagePaste.getImageFromClipboard()
+      const image = imagePaste.getImageFromClipboard(model)
       if (image != null) {
-        chat.imagePasted(image, null, null, clock.now())
+        attachImage(image, null, null)
         return
       }
     }
     chat.textPasted(wanted.text)
+  } catch (e: imageResizer.ImageResizeError) {
+    chat.imageFailed(e.message, clock.now())
   } catch (e: imagePaste.NotYet) {
     chat.imageFailed(`${e.asked} is not built yet`, clock.now())
   }
@@ -521,7 +533,7 @@ function copy(text: string) uses files, shell, screen, clock {
   }
 }
 
-function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[] {
+function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[] uses files, shell, clock, screen, random {
   let ids: int[] = []
   for (const [id, paste] of pastes) {
     if (paste.type == "image" && paste.content != "") {
@@ -532,7 +544,8 @@ function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[]
   for (const id of ids.sort((a, b) => a - b)) {
     const paste = pastes.get(id)
     if (paste != null) {
-      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content })
+      const stored = imageStore.storedImageRefBlock(paste)
+      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: stored == null ? paste.content : "", stored, pasteId: id, sourcePath: paste.sourcePath })
     }
   }
   return parts

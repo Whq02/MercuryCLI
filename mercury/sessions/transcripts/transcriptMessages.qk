@@ -394,7 +394,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       }
     } else if (part.kind == "image") {
       row = blocks.length == 0 ? part.row ?? "" : row
-      blocks.push(imageBlock(part.media, part.data))
+      blocks.push(part.stored ?? imageBlock(part.media, part.data))
     } else if (part.kind == "document") {
       row = blocks.length == 0 ? part.row ?? "" : row
       blocks.push(mediaBlock("document", part.media, part.data))
@@ -623,7 +623,7 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
       parts.push(result)
     } else if (kind == "image") {
       const source = entryCodec.object(b.get("source")) ?? new Map()
-      parts.push({ kind: "image", media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")) })
+      parts.push({ kind: "image", media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")), stored: imageStore.isStoredImageRef(content.list[i]) ? content.list[i] : null })
     } else if (kind == "document") {
       const source = entryCodec.object(b.get("source")) ?? new Map()
       parts.push({ kind: "document", media: rowGraph.str(source.get("media_type")), data: rowGraph.str(source.get("data")) })

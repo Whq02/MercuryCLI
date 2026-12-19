@@ -15,7 +15,7 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   transcriptsWriter.text("setting", kept.setting, out)
   transcriptsWriter.text("line", line, out)
   out.push(",\"parts\":[")
-  transcriptsWriter.parts(given, out)
+  transcriptsWriter.parts(processUserInput.fitInputImages(given, selector), out)
   out.push("]")
   if (kept.effort != "") {
     transcriptsWriter.text("effort", kept.effort, out)

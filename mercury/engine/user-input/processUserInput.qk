@@ -12,3 +12,50 @@ function turnStartHooks(prompt: string, turnId: string, seat: string): TurnStart
   }
   return { blocked: "", block: "", stopped: result.answer.stop != null, contexts: toolHooks.hookRowParts(result), shown }
 }
+
+function fitInputImages(parts: dialog.Part[], model: string): dialog.Part[] uses files, shell {
+  if (!parts.some(part => part.kind == "image")) {
+    return parts
+  }
+  let fitted: dialog.Part[] = []
+  let notes: string[] = []
+  for (const original of parts) {
+    const part = imageStore.readPart(original)
+    if (part.kind != "image") {
+      fitted.push(part)
+      continue
+    }
+    const raw = wirebase64.decode(part.data)
+    if (raw == null) {
+      fitted.push(original)
+      continue
+    }
+    const bytes = String.fromCharCode(...raw)
+    let dimensions: imageResizer.ImageDimensions | null = null
+    let image = original
+    try {
+      const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(bytes, bytes.length, part.media.split("/").at(1) ?? "png", { model, imagesInRequest: 0, role: "input" })
+      dimensions = resized.dimensions
+      if (resized.buffer != bytes) {
+        image = { kind: "image", media: `image/${resized.mediaType}`, data: wirebase64.encode(resized.buffer.bytes()) }
+      }
+    } catch (e: imageResizer.ImageResizeError) {
+      const header = imageResizer.readDimensions(bytes)
+      if (header != null) {
+        dimensions = { originalWidth: header.width, originalHeight: header.height }
+      }
+    }
+    fitted.push(image)
+    const width = dimensions?.displayWidth ?? dimensions?.originalWidth
+    const height = dimensions?.displayHeight ?? dimensions?.originalHeight
+    if (width != null && height != null) {
+      notes.push(prompts.inputImageDimensions(part.pasteId, width, height))
+    } else if (part.pasteId != null && part.sourcePath != null) {
+      notes.push(prompts.inputImageSource(part.pasteId, part.sourcePath))
+    }
+  }
+  if (notes.length > 0) {
+    fitted.push({ kind: "text", text: notes.join("\n"), id: "", meta: true })
+  }
+  return fitted
+}

@@ -73,7 +73,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const tailed = operatorRules.tailed({ ...request, history: planned }, session.rules)
       const override = state.maxOutputTokensOverride
       const bound = { ...tailed, tools: toolSchemaDelta.asFirstSent(request) }
-      const asking = turnAttachments.withFirstTurnContext(override == null ? bound : { ...bound, maxOutput: override })
+      const attached = turnAttachments.withFirstTurnContext(override == null ? bound : { ...bound, maxOutput: override })
+      const asking = { ...attached, history: imageStore.readStoredImageRefsForRequest(attached.history) }
       const oversized = imageValidation.validateImagesForAPI(asking.history, request.model)
       if (oversized != null) {
         request.history.push({ role: "assistant", parts: [dialog.text(oversized)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true })

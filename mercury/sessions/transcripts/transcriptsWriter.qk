@@ -955,6 +955,9 @@ function parts(given: dialog.Part[], mut out: string[]) {
           text("row", row, out)
         }
       case "image", "document":
+        if (p.kind == "image" && p.stored != null) {
+          out.push(",\"stored\":", json.stringify(p.stored))
+        }
         text("media", p.media, out)
         text("data", p.data, out)
         const row = p.row

@@ -147,7 +147,7 @@ function imageToCells(source: imageProcessor.Pixels, maxCols: int, maxRows: int,
   const pixels = imageProcessor.resizeInside(source, maxCols, maxRows * 2)
   const width = pixels.width
   const height = pixels.height
-  const data = pixels.rgba
+  const data = pixels.rgba.bytes()
   const ground = groundRgb()
   let lines: string[] = []
   for (let y = 0; y < height; y += 2) {
@@ -191,7 +191,7 @@ function renderImageForTerminal(filePath: string, maxCols: int, maxRows: int, pi
         const decoded = imageProcessor.decodeImage(bytes)
         const wide = math.min(800, maxCols * 10)
         const sized = decoded.width > wide ? imageProcessor.resizeInside(decoded, wide, decoded.height) : decoded
-        return { protocol, payload: encodeSixel(sized.rgba, sized.width, sized.height) }
+        return { protocol, payload: encodeSixel(sized.rgba.bytes(), sized.width, sized.height) }
       } catch (e: imageProcessor.ProcessorFault) {
         return { protocol: "link", payload: imageLinkLine(filePath, e.message) }
       }

@@ -3389,6 +3389,8 @@ function imageSmallestOver(sizeWords: string, width: int, height: int, kind: str
 function imageNotReencoded(sizeWords: string, limits: string, reason: string): string { return `The image is ${sizeWords}, over ${limits}, and it could not be re-encoded here.${reason == "" ? "" : ` ${reason}.`}` }
 function notBuiltYet(what: string): string { return `not built yet \u{2014} waits for ${what}` }
 function imageCompressionFailed(size: string, budget: string): string { return `Image compression failed: the image is ${size} and no encoding tried fit the ${budget} read budget (the Read tool's token budget, not a provider limit). Supply a smaller image or a smaller budget.` }
+function inputImageDimensions(id: int | null, width: int, height: int): string { return `[Image${id == null ? "" : ` #${id}`} dimensions: ${width}x${height}]` }
+function inputImageSource(id: int, path: string): string { return `[Image #${id} source: ${path}]` }
 function imageSourceOnly(path: string): string { return `[Image source: ${path}]` }
 function imageSourcePart(path: string): string { return `source: ${path}` }
 function imageOriginalDimensions(width: int, height: int): string { return `original dimensions: ${width}x${height}` }

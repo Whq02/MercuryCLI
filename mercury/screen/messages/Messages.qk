@@ -365,7 +365,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           }
           break
         }
-        if (part.kind == "image") {
+        if (part.kind == "image" && !turn.parts.some(word => word.kind == "text" && word.meta != true && word.text.includes("[Image #"))) {
           w.rows.push({ kind: "image" })
         }
         if (part.kind == "result") {

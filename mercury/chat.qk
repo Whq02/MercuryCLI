@@ -198,10 +198,13 @@ door function imaging(): Imaging | null {
   return wanted
 }
 
-door function imagePasted(image: imagePaste.ImageWithDimensions, filename: string | null, sourcePath: string | null, now: int) {
-  if (app != null) {
-    app.state.composer = useComposerAttachments.handleImagePaste(app.state.composer, image, filename, sourcePath, now)
+door function imagePasted(image: imagePaste.ImageWithDimensions, filename: string | null, sourcePath: string | null, now: int): configSchema.PastedContent | null {
+  if (app == null) {
+    return null
   }
+  const after = useComposerAttachments.handleImagePaste(app.state.composer, image, filename, sourcePath, now)
+  app.state.composer = after
+  return after.pastedContents.get(after.nextPasteId - 1)
 }
 
 door function imageFailed(message: string, now: int) {

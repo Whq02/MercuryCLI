@@ -1,6 +1,6 @@
 failure ProcessorFault { message: string }
 
-type Pixels = { width: int, height: int, rgba: int[] }
+type Pixels = png.Image
 
 type Taps = { first: int[], weights: float[][] }
 
@@ -14,7 +14,7 @@ function decodeImage(bytes: string): Pixels fails ProcessorFault {
     const image = png.decode(bytes) catch (e: png.BadImage) {
       fail ProcessorFault { message: `PNG image data is not decodable: ${e.reason}` }
     }
-    return { width: image.width, height: image.height, rgba: image.rgba.bytes() }
+    return image
   }
   if (format == "bmp") {
     return decodeBmp(bytes)
@@ -26,7 +26,7 @@ function decodeImage(bytes: string): Pixels fails ProcessorFault {
     const image = jpeg.decode(bytes) catch (e: jpeg.BadImage) {
       fail ProcessorFault { message: `JPEG image data is not decodable: ${e.reason}` }
     }
-    return { width: image.width, height: image.height, rgba: image.rgba.bytes() }
+    return image
   }
   fail ProcessorFault { message: prompts.notBuiltYet("decoding a WebP image") }
 }
@@ -55,11 +55,12 @@ function decodeBmp(b: string): Pixels fails ProcessorFault {
     fail ProcessorFault { message: `BMP ${bits}-bit compression ${compression} is not decodable` }
   }
   const rowBytes = (bits * width + 31) / 32 * 4
-  if (width <= 0 || pixelOffset + rowBytes * height > b.length) {
+  if (width <= 0 || height <= 0 || pixelOffset < 0 || pixelOffset > b.length || height > (b.length - pixelOffset) / rowBytes) {
     fail ProcessorFault { message: "BMP pixel data runs past the end" }
   }
-  let data: int[] = []
+  let rows: string[] = []
   for (let y = 0; y < height; y += 1) {
+    let data: int[] = []
     const srcRow = pixelOffset + (bottomUp ? height - 1 - y : y) * rowBytes
     for (let x = 0; x < width; x += 1) {
       if (bits == 32) {
@@ -73,8 +74,9 @@ function decodeBmp(b: string): Pixels fails ProcessorFault {
         data.push(((v >> 10) & 0x1f) * 255 / 31, ((v >> 5) & 0x1f) * 255 / 31, (v & 0x1f) * 255 / 31, 255)
       }
     }
+    rows.push(String.fromCharCode(...data))
   }
-  return { width, height, rgba: data }
+  return { width, height, rgba: rows.join("") }
 }
 
 function decodeGif(b: string): Pixels fails ProcessorFault {
@@ -157,7 +159,7 @@ function decodeGif(b: string): Pixels fails ProcessorFault {
         canvas[o + 3] = 255
       }
     }
-    return { width, height, rgba: canvas }
+    return { width, height, rgba: String.fromCharCode(...canvas) }
   }
   fail ProcessorFault { message: "GIF holds no image" }
 }
@@ -262,30 +264,22 @@ function insideSize(width: int, height: int, boxWidth: int, boxHeight: int): { w
   return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) }
 }
 
-function hasAlpha(p: Pixels): bool {
-  for (let i = 3; i < p.rgba.length; i += 4) {
-    if (p.rgba[i] != 255) {
-      return true
-    }
-  }
-  return false
-}
-
 function boxShrink(p: Pixels, kx: int, ky: int): Pixels {
   const width = Math.max(1, p.width / kx)
   const height = Math.max(1, p.height / ky)
-  let out: int[] = []
+  let rows: string[] = []
   for (let y = 0; y < height; y += 1) {
+    let out: int[] = []
     for (let x = 0; x < width; x += 1) {
       let sums = [0, 0, 0, 0]
       let n = 0
       for (let yy = y * ky; yy < y * ky + ky && yy < p.height; yy += 1) {
         for (let xx = x * kx; xx < x * kx + kx && xx < p.width; xx += 1) {
           const o = (yy * p.width + xx) * 4
-          const a = p.rgba[o + 3]
-          sums[0] += p.rgba[o] * a
-          sums[1] += p.rgba[o + 1] * a
-          sums[2] += p.rgba[o + 2] * a
+          const a = p.rgba.charCodeAt(o + 3)
+          sums[0] += p.rgba.charCodeAt(o) * a
+          sums[1] += p.rgba.charCodeAt(o + 1) * a
+          sums[2] += p.rgba.charCodeAt(o + 2) * a
           sums[3] += a
           n += 1
         }
@@ -296,8 +290,9 @@ function boxShrink(p: Pixels, kx: int, ky: int): Pixels {
         out.push((sums[0] + sums[3] / 2) / sums[3], (sums[1] + sums[3] / 2) / sums[3], (sums[2] + sums[3] / 2) / sums[3], (sums[3] + n / 2) / n)
       }
     }
+    rows.push(String.fromCharCode(...out))
   }
-  return { width, height, rgba: out }
+  return { width, height, rgba: rows.join("") }
 }
 
 function lanczos(x: float): float {
@@ -349,8 +344,9 @@ function clampByte(v: float): int {
 function lanczosResize(p: Pixels, width: int, height: int): Pixels {
   const across = taps(p.width, width)
   const down = taps(p.height, height)
-  let wide: int[] = []
+  let rows: string[] = []
   for (let y = 0; y < p.height; y += 1) {
+    let wide: int[] = []
     for (let x = 0; x < width; x += 1) {
       let r = 0.0
       let g = 0.0
@@ -360,19 +356,21 @@ function lanczosResize(p: Pixels, width: int, height: int): Pixels {
       const start = (y * p.width + across.first[x]) * 4
       for (let k = 0; k < row.length; k += 1) {
         const o = start + k * 4
-        const alpha = p.rgba[o + 3]
+        const alpha = p.rgba.charCodeAt(o + 3)
         const w = row[k]
         const wa = w * alpha / 255.0
-        r += p.rgba[o] * wa
-        g += p.rgba[o + 1] * wa
-        b += p.rgba[o + 2] * wa
+        r += p.rgba.charCodeAt(o) * wa
+        g += p.rgba.charCodeAt(o + 1) * wa
+        b += p.rgba.charCodeAt(o + 2) * wa
         a += alpha * w
       }
       wide.push(clampByte(r), clampByte(g), clampByte(b), clampByte(a))
     }
+    rows.push(String.fromCharCode(...wide))
   }
-  let out: int[] = []
+  let resized: string[] = []
   for (let y = 0; y < height; y += 1) {
+    let out: int[] = []
     const row = down.weights[y]
     const start = down.first[y]
     for (let x = 0; x < width; x += 1) {
@@ -381,12 +379,13 @@ function lanczosResize(p: Pixels, width: int, height: int): Pixels {
       let b = 0.0
       let a = 0.0
       for (let k = 0; k < row.length; k += 1) {
-        const o = ((start + k) * width + x) * 4
+        const wide = rows[start + k]
+        const o = x * 4
         const w = row[k]
-        r += wide[o] * w
-        g += wide[o + 1] * w
-        b += wide[o + 2] * w
-        a += wide[o + 3] * w
+        r += wide.charCodeAt(o) * w
+        g += wide.charCodeAt(o + 1) * w
+        b += wide.charCodeAt(o + 2) * w
+        a += wide.charCodeAt(o + 3) * w
       }
       const alpha = clampByte(a)
       if (alpha == 0) {
@@ -397,19 +396,18 @@ function lanczosResize(p: Pixels, width: int, height: int): Pixels {
         out.push(clampByte(r * back), clampByte(g * back), clampByte(b * back), alpha)
       }
     }
+    resized.push(String.fromCharCode(...out))
   }
-  return { width, height, rgba: out }
+  return { width, height, rgba: resized.join("") }
 }
 
 function cropPixels(p: Pixels, left: int, top: int, width: int, height: int): Pixels {
-  let rgba: int[] = []
+  let rows: string[] = []
   for (let row = top; row < top + height; row += 1) {
     const from = (row * p.width + left) * 4
-    for (let i = from; i < from + width * 4; i += 1) {
-      rgba.push(p.rgba[i])
-    }
+    rows.push(p.rgba.slice(from, from + width * 4))
   }
-  return { width, height, rgba }
+  return { width, height, rgba: rows.join("") }
 }
 
 function cropAndScale(buffer: string, box: int[], scale: float): string fails ProcessorFault {
@@ -436,7 +434,7 @@ function cropAndScale(buffer: string, box: int[], scale: float): string fails Pr
     for (let x = 0; x < cut.width; x += 1) {
       const i = (y * cut.width + x) * 4
       for (let k = 0; k < n; k += 1) {
-        row.push(cut.rgba[i], cut.rgba[i + 1], cut.rgba[i + 2], cut.rgba[i + 3])
+        row.push(cut.rgba.charCodeAt(i), cut.rgba.charCodeAt(i + 1), cut.rgba.charCodeAt(i + 2), cut.rgba.charCodeAt(i + 3))
       }
     }
     const bytes = String.fromCharCode(...row)
@@ -447,30 +445,30 @@ function cropAndScale(buffer: string, box: int[], scale: float): string fails Pr
   return png.encode(width, height, rows.join(""))
 }
 
+function resizeExact(p: Pixels, width: int, height: int): Pixels {
+  const kx = p.width / width / 2
+  const ky = p.height / height / 2
+  const shrunk = kx >= 2 || ky >= 2 ? boxShrink(p, Math.max(1, kx), Math.max(1, ky)) : p
+  return lanczosResize(shrunk, width, height)
+}
+
 function resizeInside(p: Pixels, boxWidth: int, boxHeight: int): Pixels {
   const size = insideSize(p.width, p.height, boxWidth, boxHeight)
   if (size == null) {
     return p
   }
-  const kx = p.width / size.width / 2
-  const ky = p.height / size.height / 2
-  const shrunk = kx >= 2 || ky >= 2 ? boxShrink(p, Math.max(1, kx), Math.max(1, ky)) : p
-  return lanczosResize(shrunk, size.width, size.height)
-}
-
-function rgbaText(p: Pixels): string {
-  return String.fromCharCode(...p.rgba)
+  return resizeExact(p, size.width, size.height)
 }
 
 function encodePng(p: Pixels, palette: bool): string {
   if (palette) {
     return encodePalettePng(p)
   }
-  return png.encode(p.width, p.height, rgbaText(p))
+  return png.encode(p.width, p.height, p.rgba)
 }
 
 function encodeJpeg(p: Pixels, quality: int): string {
-  return jpeg.encode(p.width, p.height, rgbaText(p), quality)
+  return jpeg.encode(p.width, p.height, p.rgba, quality)
 }
 
 function encodeWebp(p: Pixels, quality: int): string fails ProcessorFault {
@@ -505,7 +503,7 @@ function spread(box: Box): int[] {
 function quantize(p: Pixels): { palette: int[], index: Map<int, int> } {
   let tally: Map<int, int> = new Map()
   for (let i = 0; i < p.rgba.length; i += 4) {
-    const colour = (p.rgba[i] << 24) | (p.rgba[i + 1] << 16) | (p.rgba[i + 2] << 8) | p.rgba[i + 3]
+    const colour = (p.rgba.charCodeAt(i) << 24) | (p.rgba.charCodeAt(i + 1) << 16) | (p.rgba.charCodeAt(i + 2) << 8) | p.rgba.charCodeAt(i + 3)
     tally.set(colour, (tally.get(colour) ?? 0) + 1)
   }
   let boxes: Box[] = [{ colours: [...tally.keys()], counts: [...tally.values()] }]
@@ -603,7 +601,7 @@ function encodePalettePng(p: Pixels): string {
     raw.push(0)
     for (let x = 0; x < p.width; x += 1) {
       const o = (y * p.width + x) * 4
-      const colour = (p.rgba[o] << 24) | (p.rgba[o + 1] << 16) | (p.rgba[o + 2] << 8) | p.rgba[o + 3]
+      const colour = (p.rgba.charCodeAt(o) << 24) | (p.rgba.charCodeAt(o + 1) << 16) | (p.rgba.charCodeAt(o + 2) << 8) | p.rgba.charCodeAt(o + 3)
       raw.push(q.index.get(colour) ?? 0)
     }
   }

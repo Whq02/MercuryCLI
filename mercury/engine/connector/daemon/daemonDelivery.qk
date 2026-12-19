@@ -4,7 +4,7 @@ const ADMISSION_POLL_MS = 50
 
 type Options = { blocks: json.Value[], mode: string, meta: string | null, named: string | null, notes: bool, pastes?: Map<int, configSchema.PastedContent> }
 
-function imageBlocksOf(pastes: Map<int, configSchema.PastedContent>): json.Value[] {
+function imageBlocksOf(pastes: Map<int, configSchema.PastedContent>): json.Value[] uses files, shell, clock, random, screen {
   let ids: int[] = []
   for (const [id, paste] of pastes) {
     if (paste.type == "image" && paste.content != "") {
@@ -15,6 +15,11 @@ function imageBlocksOf(pastes: Map<int, configSchema.PastedContent>): json.Value
   for (const id of ids.sort((a, b) => a - b)) {
     const paste = pastes.get(id)
     if (paste != null) {
+      const ref = imageStore.storedImageRefBlock(paste)
+      if (ref != null) {
+        blocks.push(ref)
+        continue
+      }
       let source: Map<string, json.Value> = new Map()
       source.set("type", "base64")
       source.set("media_type", paste.mediaType ?? "image/png")

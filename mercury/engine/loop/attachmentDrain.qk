@@ -17,7 +17,7 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
   let ids: int[] = []
   if (pastes != null) {
     for (const [id, paste] of pastes) {
-      if (paste.type == "image" && paste.content != "") {
+      if (paste.type == "image" && (paste.content != "" || paste.stored != null)) {
         ids.push(id)
       }
     }
@@ -63,7 +63,7 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
     for (const id of ids) {
       const paste = pastes.get(id)
       if (paste != null) {
-        parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content })
+        parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content, stored: paste.stored })
       }
     }
   }

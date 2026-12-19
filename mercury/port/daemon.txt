@@ -112,7 +112,7 @@ src/daemon/switchboard/hopIntoSession.ts -> mercury/daemon/switchboard/hopIntoSe
 src/daemon/session-seat/stream.ts -> mercury/daemon/session-seat/seatStream.qk
 src/daemon/session-seat/rows.ts -> mercury/daemon/session-seat/seatRows.qk
 src/daemon/session-seat/lifecycle.ts -> mercury/daemon/session-seat/seatRows.qk (folded)
-src/daemon/concourse-workers/concourseDispatch.ts -> mercury/daemon/concourse-workers/concourseDispatch.qk (NotYet inside: staged and stored pictures; missing: the control-ops ledger, preflight)
+src/daemon/concourse-workers/concourseDispatch.ts -> mercury/daemon/concourse-workers/concourseDispatch.qk (staged and stored pictures; missing: the control-ops ledger, preflight)
 src/daemon/concourse-workers/spec.ts -> mercury/daemon/concourse-workers/spec.qk
 src/daemon/concourse-workers/admit.ts -> mercury/daemon/concourse-workers/admit.qk (missing: a vacated session's model and code mode carried, a local model not served admitted for the screen, the neutral default when a resumed session's model lost its sign-in)
 src/daemon/concourse-workers/admitCold.ts -> mercury/daemon/concourse-workers/admit.qk (folded)

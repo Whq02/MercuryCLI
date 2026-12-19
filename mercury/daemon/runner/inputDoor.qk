@@ -5,7 +5,9 @@ function contentParts(content: json.Value): dialog.Part[] {
   let parts: dialog.Part[] = []
   if (content != null && content.kind == "list") {
     for (const block of content.list) {
-      if (wirecore.text(block, "type") == "image") {
+      if (imageStore.isStoredImageRef(block)) {
+        parts.push({ kind: "image", media: wirecore.text(wirecore.at(block, "source"), "media_type"), data: "", stored: block })
+      } else if (wirecore.text(block, "type") == "image") {
         parts.push({ kind: "image", media: wirecore.text(block, "media_type"), data: wirecore.text(block, "data") })
       } else {
         parts.push(dialog.text(wirecore.text(block, "text")))
@@ -30,7 +32,7 @@ function pastedImages(parts: dialog.Part[]): Map<int, configSchema.PastedContent
   for (const part of parts) {
     if (part.kind == "image") {
       const id = pastes.size + 1
-      pastes.set(id, { id, type: "image", content: part.data, mediaType: part.media })
+      pastes.set(id, { id, type: "image", content: part.data, mediaType: part.media, stored: part.stored })
     }
   }
   return pastes
@@ -42,8 +44,8 @@ function queuedWords(cmd: commandQueue.QueuedCommand): runnerPorts.Queued {
   }
   let parts: dialog.Part[] = [dialog.text(cmd.value)]
   for (const paste of (cmd.pastedContents ?? new Map()).values()) {
-    if (paste.type == "image" && paste.content != "") {
-      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content })
+    if (paste.type == "image" && (paste.content != "" || paste.stored != null)) {
+      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content, stored: paste.stored })
     }
   }
   return { id: cmd.uuid ?? "", kind: "prompt", text: cmd.value, parts, priority: cmd.priority ?? "next", at: cmd.sentAt ?? 0 }

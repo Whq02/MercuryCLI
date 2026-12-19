@@ -331,3 +331,4 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - New Session on the first screen when every seat is taken · Enter on New Session with five sessions live · daemon/switchboard/bornSession.qk, screen/routes/SurfaceRouter.qk, screen/boot-face/BootSplashScreen.qk · differs beside today's (o-small-newceil) only by a blank row above the waiting receipt: the chat at once with the receipt, 20 s later the first screen with `▲ the chat could not start — …` on its last row
 - large MCP replies · a tool that returns 2 MB · integrations/mcp/client/mcpResults, engine/tool-dispatch/toolResultStorage · equal (266363fb4): the whole answer in tool-results, a preview and the Read call
 A new effort in the live model list does not stop a turn at max. · equal · a8c58bcf0
+- crop and enlarge part of an image · Read a picture with crop and scale · platform/images/imageProcessor.qk · equal 99d1526f0 8759ade7d

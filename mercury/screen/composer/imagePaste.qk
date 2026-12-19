@@ -178,13 +178,13 @@ function normalizeBmp(raw: string): string fails NotYet {
   return raw
 }
 
-function described(raw: string): ImageWithDimensions {
-  const header = imageProcessorJs.imageDimensionsFromHeader(raw)
-  const dimensions: imageResizer.ImageDimensions | null = header == null ? null : { originalWidth: header.width, originalHeight: header.height, displayWidth: header.width, displayHeight: header.height }
-  return { base64: wirebase64.encode(raw.bytes()), mediaType: imageResizer.detectImageFormatFromBuffer(raw), dimensions, byteLength: raw.length }
+function fitted(raw: string, ext: string, model: string): ImageWithDimensions fails imageResizer.ImageResizeError {
+  const resized = imageResizer.maybeResizeAndDownsampleImageBuffer(raw, raw.length, ext, { model, imagesInRequest: 0, role: "input" })
+  const bytes = resized.buffer
+  return { base64: wirebase64.encode(bytes.bytes()), mediaType: imageResizer.detectImageFormatFromBuffer(bytes), dimensions: resized.dimensions, byteLength: bytes.length }
 }
 
-function getImageFromClipboard(): ImageWithDimensions | null uses files, shell, random fails NotYet {
+function getImageFromClipboard(model: string): ImageWithDimensions | null uses files, shell, random fails NotYet | imageResizer.ImageResizeError {
   const platform = clipboardPlatform()
   const path = nextPasteArtifactPath()
   if (!checkClipboardImage(platform)) {
@@ -206,14 +206,14 @@ function getImageFromClipboard(): ImageWithDimensions | null uses files, shell, 
     return null
   }
   deleteArtifact(platform, path)
-  return described(normalizeBmp(raw))
+  return fitted(normalizeBmp(raw), "png", model)
 }
 
 function getImagePathFromClipboard(): string | null uses files, shell {
   return readClipboardPathText(clipboardPlatform())
 }
 
-function tryReadImageFromPath(text: string): PathImage | null uses files, shell fails NotYet {
+function tryReadImageFromPath(text: string, model: string): PathImage | null uses files, shell fails NotYet | imageResizer.ImageResizeError {
   const windows = files.system() == "windows"
   const path = imagePath.asImageFilePath(text, windows)
   if (path == null) {
@@ -243,5 +243,6 @@ function tryReadImageFromPath(text: string): PathImage | null uses files, shell 
   if (raw.length == 0) {
     return null
   }
-  return { image: described(normalizeBmp(raw)), path }
+  const extension = paths.extname(style, path).slice(1).toLowerCase()
+  return { image: fitted(normalizeBmp(raw), extension == "" ? "png" : extension, model), path }
 }

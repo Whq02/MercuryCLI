@@ -1,4 +1,17 @@
 const MAX_TRACKED_PATHS = 200
+const READ_BACK_MEMO_CAP = 16
+let readBackMemo: Map<string, json.Value> = new Map()
+
+door function rememberedImage(key: string): json.Value {
+  return readBackMemo.get(key)
+}
+
+door function rememberImage(key: string, block: json.Value) {
+  if (readBackMemo.size >= READ_BACK_MEMO_CAP) {
+    readBackMemo.delete(readBackMemo.keys()[0])
+  }
+  readBackMemo.set(key, block)
+}
 
 const STORED_IMAGE_SOURCE_TYPE = "mercury-stored-image"
 
@@ -62,7 +75,10 @@ function storeImage(content: configSchema.PastedContent): string | null uses fil
   }
   const dir = sessionCacheDir()
   const path = imagePathFor(content, dir)
-  const bytes = wirebase64.decode(content.content) ?? []
+  const bytes = wirebase64.decode(content.content)
+  if (bytes == null) {
+    return null
+  }
   try {
     folders.make(dir) catch {}
     files.write(path, String.fromCharCode(...bytes))
@@ -112,26 +128,22 @@ function missingStoredImageWords(imageId: int, path: string): string {
   return `[Image #${imageId}] file missing: ${path} — paste the image again`
 }
 
-function storedImageRefBlock(content: configSchema.PastedContent): json.Value uses files, shell, random {
+function storedImageRefBlock(content: configSchema.PastedContent): json.Value uses files, shell, random, clock, screen {
   if (content.type != "image" || content.content == "") {
     return null
   }
-  const dir = sessionCacheDir()
-  const path = rememberedPath(storedPathKey(content.id, dir)) ?? imagePathFor(content, dir)
-  const bytes = String.fromCharCode(...(wirebase64.decode(content.content) ?? []))
-  try {
-    const onDisk = files.stat(path)
-    if (onDisk.kind != "file" || onDisk.size != bytes.length) {
-      return null
-    }
-  } catch {
+  const path = storeImage(content)
+  if (path == null) {
+    return null
+  }
+  const digest = files.digest(path) catch {
     return null
   }
   let source: Map<string, json.Value> = new Map()
   source.set("type", STORED_IMAGE_SOURCE_TYPE)
   source.set("path", path)
   source.set("media_type", content.mediaType ?? "image/png")
-  source.set("sha256", hash.sha256Hex(bytes))
+  source.set("sha256", digest)
   source.set("imageId", content.id)
   let block: Map<string, json.Value> = new Map()
   block.set("type", "image")
@@ -157,7 +169,16 @@ function readStoredImageRef(block: json.Value): StoredImageRead uses files, shel
   if (!paths.isAbsolute(filesPath.style(), path) || !paths.within(filesPath.style(), imageCacheDir(cacheHome()), path)) {
     return { kind: "missing", block: null, words: `[Image #${imageId}] refused: ${path} is not in the image store` }
   }
-  const bytes = files.read(path) catch {
+  const canonical = files.realpath(path) catch {
+    return { kind: "missing", block: null, words: missingStoredImageWords(imageId, path) }
+  }
+  const root = files.realpath(imageCacheDir(cacheHome())) catch {
+    return { kind: "missing", block: null, words: missingStoredImageWords(imageId, path) }
+  }
+  if (!paths.within(filesPath.style(), root, canonical)) {
+    return { kind: "missing", block: null, words: `[Image #${imageId}] refused: ${path} is not in the image store` }
+  }
+  const bytes = files.read(canonical) catch {
     return { kind: "missing", block: null, words: missingStoredImageWords(imageId, path) }
   }
   if (hash.sha256Hex(bytes) != jsonvalue.textOf(field(source, "sha256"))) {
@@ -173,27 +194,41 @@ function readStoredImageRef(block: json.Value): StoredImageRead uses files, shel
   return { kind: "image", block: image, words: "" }
 }
 
-function readStoredImageRefsInBlocks(blocks: json.Value[]): json.Value[] | null uses files, shell {
-  if (!blocks.some(isStoredImageRef)) {
-    return null
+function readStoredImageRefBlock(ref: json.Value): StoredImageRead uses files, shell {
+  const source = field(ref, "source")
+  const key = `${wirecore.text(source, "path")}
+${wirecore.text(source, "sha256")}`
+  const cached = rememberedImage(key)
+  if (cached != null) {
+    return { kind: "image", block: cached, words: "" }
   }
-  let out: json.Value[] = []
-  for (const block of blocks) {
-    if (!isStoredImageRef(block)) {
-      out.push(block)
-      continue
-    }
-    const read = readStoredImageRef(block)
-    if (read.kind == "missing") {
-      let text: Map<string, json.Value> = new Map()
-      text.set("type", "text")
-      text.set("text", read.words)
-      out.push(text)
-    } else {
-      out.push(read.block)
+  const read = readStoredImageRef(ref)
+  if (read.kind == "image") {
+    rememberImage(key, read.block)
+  }
+  return read
+}
+
+function readPart(part: dialog.Part): dialog.Part uses files, shell {
+  if (part.kind != "image" || part.stored == null) {
+    return part
+  }
+  const read = readStoredImageRefBlock(part.stored)
+  if (read.kind == "missing") {
+    return dialog.text(read.words)
+  }
+  const source = field(read.block, "source")
+  return { ...part, media: wirecore.text(source, "media_type"), data: wirecore.text(source, "data"), stored: null }
+}
+
+function readStoredImageRefsForRequest(turns: dialog.Turn[]): dialog.Turn[] uses files, shell {
+  let rows = turns
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].role == "user" && rows[i].parts.some(part => part.kind == "image" && part.stored != null)) {
+      rows[i].parts = rows[i].parts.map(readPart)
     }
   }
-  return out
+  return rows
 }
 
 function newestModified(dir: string): int uses files {
