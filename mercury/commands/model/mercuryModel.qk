@@ -29,6 +29,7 @@ type Held = {
   address: string,
   served: string,
   confirm?: Confirm,
+  handoff?: capFailover.CapHandoffNote,
   answer: string
 }
 
@@ -335,11 +336,20 @@ function call(chatting: chat.Chatting, ask: Ask | null): bool uses files, shell,
 }
 
 function select(mut chatting: chat.Chatting, id: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  return selectWithIntent(chatting, id, null)
+}
+
+function selectWithIntent(mut chatting: chat.Chatting, id: string, handoff: capFailover.CapHandoffNote | null): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   if (!call(chatting, null)) {
     return "done"
   }
   const now = view()
-  return now == null ? "done" : handleSelect(now, chatting, id, null)
+  if (now == null) {
+    return "done"
+  }
+  const selection: Held = { ...now, handoff }
+  raise(selection)
+  return handleSelect(selection, chatting, id, null)
 }
 
 function closed() {
@@ -355,12 +365,16 @@ function done(words: string) uses files, shell, screen, clock, secrets {
   useAuthWallHold.afterDoor("model")
 }
 
-door function seat(session: string, value: string, label: string, pick: pickerSelect.PickRoad): int uses files, shell, screen, network, clock, secrets, random {
-  return jobs.kept(spawn seating(session, value, label, pick))
+door function seat(session: string, value: string, label: string, pick: pickerSelect.PickRoad, handoff: capFailover.CapHandoffNote | null): int uses files, shell, screen, network, clock, secrets, random {
+  return jobs.kept(spawn seating(session, value, label, pick, handoff))
 }
 
-function seating(session: string, value: string, label: string, pick: pickerSelect.PickRoad): int uses files, shell, screen, network, clock, secrets, random {
-  chat.note(pickerApply.applyOnSeat(session, value, label, pick, clock.now()).words)
+function seating(session: string, value: string, label: string, pick: pickerSelect.PickRoad, handoff: capFailover.CapHandoffNote | null): int uses files, shell, screen, network, clock, secrets, random {
+  const applied = pickerApply.applyOnSeat(session, value, label, pick, clock.now())
+  if (!applied.refused && handoff != null && session == focusedConnector.focusedSessionId()) {
+    capFailover.noteCapHandoff(handoff.homeModel, handoff.homeFamily)
+  }
+  chat.note(applied.words)
   useAuthWallHold.afterDoor("model")
   return 0
 }
@@ -374,13 +388,17 @@ function applySelection(now: Held, mut chatting: chat.Chatting, value: string, i
   const session = focusedConnector.focusedSessionId()
   if (session != "") {
     closed()
-    seat(session, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door })
+    seat(session, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door }, now.handoff ?? null)
     return
   }
   const applied = pickerApply.applyLocally(chatting, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door }, transcriptReader.history(chatting.kept.record), clock.now())
   if (applied.refused) {
     say(applied.words)
     return
+  }
+  const handoff = now.handoff
+  if (handoff != null) {
+    capFailover.noteCapHandoff(handoff.homeModel, handoff.homeFamily)
   }
   switched(chatting)
   done(applied.words)
