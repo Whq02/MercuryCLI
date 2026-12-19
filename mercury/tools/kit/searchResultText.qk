@@ -14,7 +14,7 @@ function paginationNote(limited: bool, appliedLimit: int, appliedOffset: int, mo
   let parts: string[] = []
   if (limited) parts.push(resultText.render(grepResultWords.FIRST_RESULTS, [["count", `${appliedLimit}`]], model))
   if (appliedOffset > 0) parts.push(resultText.render(grepResultWords.OFFSET, [["offset", `${appliedOffset}`]], model))
-  return parts.length == 0 ? "" : resultText.render(grepResultWords.PAGINATION_NOTE, [["parts", parts.join(", ")]], model)
+  return parts.length == 0 ? "" : " " + resultText.render(grepResultWords.PAGINATION_NOTE, [["parts", parts.join(", ")]], model)
 }
 
 function documentsCovered(covered: int, candidates: int, model?: bool): string { return resultText.render(grepResultWords.DOCUMENTS_COVERED, [["covered", `${covered}`], ["candidates", `${candidates}`]], model) }

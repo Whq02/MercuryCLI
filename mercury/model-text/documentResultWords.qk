@@ -189,3 +189,5 @@ const INSPECT_FILE: resultText.Pair = { today: "inspect requires source and does
 const INSPECT_FORMAT: resultText.Pair = { today: "Unsupported inspect format: {format}", text: "\`inspect\` does not support this format: {format}" }
 
 const INPUT_ERROR: resultText.Pair = { today: "Error: {message}", text: "Error: {message}" }
+
+const DOCX_PAGINATION: resultText.Pair = { today: "DOCX page count depends on layout; explicit page breaks are counted separately", text: "Layout sets the DOCX page count. Explicit page breaks have a separate count." }

@@ -1400,8 +1400,7 @@ async function inspectDocument(input, io) {
             }),
             images: elements(doc, DRAW_NS, 'blip').length,
             wordCount: words(paragraphs.map((p)=>elements(p, WORD_NS, 't').map((t)=>t.textContent ?? '').join('')).join('\n')),
-            metadata: metadataOf(archive),
-            pagination: 'DOCX page count depends on layout; explicit page breaks are counted separately'
+            metadata: metadataOf(archive)
         };
     } else if (format === 'pptx') {
         const archive = await openDocumentArchive(bytes);
@@ -1494,6 +1493,7 @@ async function inspectDocument(input, io) {
     return {
         files: [],
         road,
+        docxPagination: format === 'docx',
         detail: {
             ...base,
             ...structure
@@ -1510,7 +1510,7 @@ try {
   for (const file of result.files) send({kind:'file', path:file.path}, Buffer.from(file.bytes))
   const warning = result.detail?.warnings?.[0]?.warning
   if (warning) result.detail.warnings.shift()
-  send({kind:'result', road:result.road, detail:result.detail, warning})
+  send({kind:'result', road:result.road, detail:result.detail, warning, docxPagination:result.docxPagination})
 } catch (error) {
   if (error instanceof DocumentIssue) send({kind:'error', issue:error.issue, slots:error.slots})
   else send({kind:'error', message:error instanceof Error ? error.message : String(error)})

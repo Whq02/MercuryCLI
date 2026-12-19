@@ -1,4 +1,6 @@
 const TERMS = [
+  "noun:layout",
+  "noun:explicit page breaks",
   "noun:Administrator",
   "noun:BOM",
   "noun:BibTeX",

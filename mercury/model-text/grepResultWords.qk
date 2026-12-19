@@ -24,13 +24,13 @@ const AS_WHOLE: resultText.Pair = { today: "pass {name} as a whole number", text
 
 const CAPPED_MATCHES: resultText.Pair = { today: "More than {most} matches in {files}; pass path: {path} to see that file, or head_limit: 0 for all matches.", text: "Over {most} matches in {files}. Use path: {path} for that file or head_limit: 0 for all matches." }
 
-const COUNT_SUMMARY: resultText.Pair = { today: "{matches} {matchUnit} across {files} {fileUnit}", text: "{matches} {matchUnit} in {files} {fileUnit}" }
+const COUNT_SUMMARY: resultText.Pair = { today: "{matches} {matchUnit} across {files} {fileUnit}", text: "{matches} {matchUnit} across {files} {fileUnit}" }
 
 const FOUND_FILES: resultText.Pair = { today: "Found {count} {unit}", text: "{count} {unit} found" }
 
 const PAGE_MORE: resultText.Pair = { today: "{page}: {summary}; more exist", text: "{page}: {summary}. More results follow." }
 
-const PAGINATION_NOTE: resultText.Pair = { today: " (showing {parts} — use offset to paginate)", text: " ({parts} shown. Use offset for pages.)" }
+const PAGINATION_NOTE: resultText.Pair = { today: "(showing {parts} — use offset to paginate)", text: "({parts} shown. Use offset for pages.)" }
 
 const FIRST_RESULTS: resultText.Pair = { today: "first {count} results", text: "first {count} results" }
 

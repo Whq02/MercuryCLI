@@ -1,6 +1,6 @@
 type Io = { seat: string, cwd: string, read: (path: string) => string uses files, shell fails documentSchema.DocumentError | shell.NotStarted }
 
-type Request = { kind: string, size: int, path?: string, message?: string, issue?: string, slots?: { name: string, value: string }[], warning?: string, road?: string, detail?: json.Value }
+type Request = { kind: string, size: int, path?: string, message?: string, issue?: string, slots?: { name: string, value: string }[], warning?: string, docxPagination?: bool, road?: string, detail?: json.Value }
 
 type Reader = { child: int, pending: string, errors: string, seat: string }
 
@@ -92,6 +92,13 @@ function createDocument(input: documentSchema.Input, io: Io): documentSchema.Pro
         case "result": {
           const note = documentResultText.warning(request.warning ?? "")
           const detail = request.detail ?? null
+          if (request.docxPagination == true && detail != null && detail.kind == "map") {
+            let original = detail.map
+            let projected = documentResultText.copy(original)
+            original.set("pagination", documentResultWords.DOCX_PAGINATION.today)
+            projected.set("pagination", documentResultWords.DOCX_PAGINATION.text)
+            return { files: output, road: request.road ?? "", detail: { kind: "map", map: original }, modelDetail: { kind: "map", map: projected } }
+          }
           if (note == null) return { files: output, road: request.road ?? "", detail }
           return { files: output, road: request.road ?? "", detail: documentResultText.withWarning(detail, note.today), modelDetail: documentResultText.withWarning(detail, note.text) }
         }
