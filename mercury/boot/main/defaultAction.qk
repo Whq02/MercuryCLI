@@ -221,7 +221,6 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   }
   let chosen = resumed
   let entered = false
-  let bornRecord = ""
   if (chosen == "" && prompt == null && request.message == null) {
     const landing = BootSplashScreen.BootSplashScreen()
     if (landing.kind == "quit") {
@@ -229,11 +228,7 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
     }
     bootBeacon.stampBootAttempt()
     entered = landing.entered ?? false
-    if (landing.kind == "new" && entered) {
-      bornRecord = landing.record
-    } else {
-      chosen = landing.record
-    }
+    chosen = landing.record
   }
   let opened: callModelRouter.Opened | null = null
   try {
@@ -269,9 +264,6 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   }
   if (!main.enroll()) {
     return 1
-  }
-  if (bornRecord != "") {
-    record = bornRecord
   }
   if (request.message == null && (interactive || prompt == null) && !entered) {
     const resumedId = chosen == "" ? null : transcriptsPaths.sessionIdOf(chosen)

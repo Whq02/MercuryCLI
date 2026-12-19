@@ -225,17 +225,7 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, scr
   const outcome = rowActions.runRowOf(f.facts, row)
   switch (outcome.kind) {
     case "chat": {
-      pending(f, "starting a session\u{2026}")
-      if (f.overChat) {
-        f.landing = { kind: "new", record: "", dir: "" }
-        return
-      }
-      const born = bornSession.bornSessionOrWait({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null }, true)
-      if (!born.ok && !born.waiting) {
-        f.note = born.reason
-        return
-      }
-      f.landing = { kind: "new", record: born.ok ? daemonConnector.recordPathOf(born.sessionId) : "", dir: "", entered: true }
+      f.landing = { kind: "new", record: "", dir: "" }
     }
     case "open": {
       if (!grounded(f, outcome.dir)) {
