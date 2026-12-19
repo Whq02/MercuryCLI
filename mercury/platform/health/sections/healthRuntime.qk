@@ -72,19 +72,36 @@ function goneLeft(): healthCertCore.RemedyOutcome uses files, shell, clock, rand
   return remaining.length == 0 ? { ok: true, note: rescan.summary.evidence } : { ok: false, note: `${remaining.length} record(s) still point at a missing folder` }
 }
 
-function terminalColor(): healthReport.CheckResult uses shell {
+function terminalColor(): healthReport.CheckResult uses files, shell, screen {
   const noColor = shell.env("NO_COLOR")
-  if (noColor != null && noColor != "") {
-    return { status: "info", evidence: "chalk level 0 \u{2014} no color (NO_COLOR honored)" }
-  }
-  const depth = compositor.depth()
-  const level = match (depth) {
+  const force = shell.env("FORCE_COLOR")
+  const offered = match (compositor.depth()) {
     "rgb" => 3,
     "palette" => 2,
     "basic" => 1,
     _ => 0
   }
-  return { status: level == 0 ? "info" : "ok", evidence: `chalk level ${level}${level == 3 ? " \u{2014} truecolor" : level == 2 ? " \u{2014} 256 colors" : level == 1 ? " \u{2014} 16 colors" : " \u{2014} no color"}` }
+  const applied = screen.isTerminal("out")
+  const level = (noColor != null && noColor != "") || (!applied && force == null) ? 0 : offered
+  if (appearanceSnapshot.getMercuryAppearanceSnapshot().concreteTheme == "mono") {
+    return { status: "info", evidence: `no color \u{2014} the Black and white theme paints no colour; bold and reverse stay (the terminal itself offers chalk level ${level})` }
+  }
+  if (level == 0) {
+    return { status: "info", evidence: `chalk level 0 \u{2014} no color (${noColor != null && noColor != "" ? "NO_COLOR honored" : "non-TTY output"})` }
+  }
+  const appliedNote = applied ? "" : " \u{b7} computed from the environment \u{2014} stdout is not a TTY, this output itself carries no color"
+  if (level == 3) {
+    const fingerprint = colorize.truecolorFingerprint()
+    return { status: applied ? "ok" : "info", evidence: `chalk level 3 \u{2014} truecolor \u{b7} ${fingerprint == null ? "the terminal advertises 24-bit color" : `the terminal advertises 24-bit color (${fingerprint})`} \u{b7} brand hues exact${appliedNote}` }
+  }
+  if (level == 1) {
+    return { status: "info", evidence: `chalk level 1 \u{2014} basic 16-color ANSI; the brand accent snaps to the nearest of 16${appliedNote}` }
+  }
+  return {
+    status: "info",
+    evidence: `chalk level 2 \u{2014} 256-color \u{b7} the terminal advertises no 24-bit color (COLORTERM is unset and no known truecolor terminal is named) \u{b7} the brand accent renders on the nearest cube${appliedNote}`,
+    fix: "The exact palette needs a terminal with 24-bit color (iTerm2, Ghostty, WezTerm, Kitty, Windows Terminal); MERCURY_TRUECOLOR=1 forces the full depth on a terminal that has it and does not say so.",
+  }
 }
 
 function localMedia(): healthReport.CheckResult uses files, shell {
