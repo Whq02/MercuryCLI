@@ -747,6 +747,11 @@ door function providerFamilyPresences(families: string[], model: string): Provid
       }
       presence.probedAtMs = snapshot?.probedAtMs
     }
+    if (id == "openai-compat" && row != null && row.account.kind != "none") {
+      const label = shownIdentityWords(id, row.account.label, shown, row.identity ?? "")
+      presence.identityLine = { kind: "label", text: label }
+      presence.keyLabel = row.account.kind == "api-key" ? label : null
+    }
     if (id == "openai-compat" && presence.usage.sourceKind != "none") {
       presence.rental = hostCosts.hostRentalUsage(model, clock.now())
     }
