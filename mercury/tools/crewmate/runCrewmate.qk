@@ -365,6 +365,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   boardSeam.saved()
   boardSeam.settled(agent.id, name, settledOutcome.status, report)
   leaseDoor.finished(agent.id, status == 130)
+  const hushed = crew.hushedFor(name)
   if (status == 130 && crew.queuedFor(name)) {
     return
   }
@@ -388,5 +389,7 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
     notice.landedWrites = landedWritesOf(history)
   }
   runnerRows.taskEnded(agent.id, crew.parentCall(name), tokens, toolUses, now - began, crewmateTask.summaryOf(notice), settledOutcome.status, crew.outputFile(name), now)
-  restartCarry.rememberCompletion(crewmateTask.crewmateNotification(notice), now)
+  if (!hushed) {
+    restartCarry.rememberCompletion(crewmateTask.crewmateNotification(notice), now)
+  }
 }

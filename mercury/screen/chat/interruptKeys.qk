@@ -1,6 +1,8 @@
 const BACKGROUND_HINT_AFTER_MS = 100000
 const BACKGROUND_HINT_WORDS = "run in background"
 const BACKGROUND_MOVED_WORDS = "Running in the background \u{2014} see /runs"
+const KILL_CONFIRM_WINDOW_MS = 3000
+const NONE_RUNNING_TIMEOUT_MS = 2000
 
 function interruptTurnOf(mut state: AppStateStore.AppState) {
   const line = crewFacts.crewStillRunningLine(crewFacts.crewRunning(crewFacts.crewmatesOf(state.crew)).length)
@@ -58,4 +60,23 @@ function movedToBackgroundByOperator(result: json.Value | null): bool {
   }
   const moved = wirecore.at(result, "backgroundedByUser")
   return moved != null && moved.kind == "bool" && moved.bool
+}
+
+function killAgents(mut state: AppStateStore.AppState) {
+  const now = state.now
+  const shown = notificationQueue.removeNotification(state.composer.notifications, "kill-agents-confirm", now)
+  if (!state.crew.some(seat => seat.state == "running")) {
+    state.killArmedAt = 0
+    state.composer.notifications = notificationQueue.enqueueNotification(shown, { key: "kill-agents-none", text: "no background crewmates are running", priority: "immediate", timeoutMs: NONE_RUNNING_TIMEOUT_MS }, now)
+    return
+  }
+  if (state.killArmedAt > 0 && now - state.killArmedAt <= KILL_CONFIRM_WINDOW_MS) {
+    state.killArmedAt = 0
+    state.composer.notifications = shown
+    state.crewOrders.push("kill all")
+    return
+  }
+  state.killArmedAt = now
+  const chord = shortcutFormat.getShortcutDisplay("chat:killAgents", "Chat", "ctrl+x ctrl+k", state.system)
+  state.composer.notifications = notificationQueue.enqueueNotification(state.composer.notifications, { key: "kill-agents-confirm", text: `press ${chord} again to stop the background crewmates`, priority: "immediate", timeoutMs: KILL_CONFIRM_WINDOW_MS }, now)
 }

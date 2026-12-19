@@ -42,6 +42,7 @@ let definitions: Map<string, agentDefinition.AgentDefinition> = new Map()
 let reconciled = ""
 let posters: string[] = []
 let forks: Map<string, string> = new Map()
+let hushed: Map<string, bool> = new Map()
 
 door function defined(name: string, definition: agentDefinition.AgentDefinition) {
   definitions.set(name, definition)
@@ -532,6 +533,8 @@ function obey(order: string) uses files, shell, screen, network, clock, random, 
       chat.crewed(change(name, { reason: crewFacts.CREW_STOPPED_FROM_VIEW_WORDS }))
     }
     operatorStop.stopFromView(name)
+  } else if (order == "kill all") {
+    operatorStop.killAll()
   } else if (order.startsWith("cut ") && held(name)) {
     interrupt(name)
   } else if (order.startsWith("say ")) {
@@ -885,6 +888,16 @@ door function halting(seat: string): bool {
 
 door function halt(seat: string) {
   halts.set(seat, true)
+}
+
+door function hush(name: string) {
+  hushed.set(name, true)
+}
+
+door function hushedFor(name: string): bool {
+  const had = hushed.has(name)
+  hushed.delete(name)
+  return had
 }
 
 door function halts_(seat: string): bool {

@@ -1,5 +1,9 @@
 const RECEIPT_TIMEOUT_MS = 8000
 
+type Held = { text: string, pastes: Map<int, configSchema.PastedContent> }
+
+let landingHeld: Held[] = []
+
 function sessionCommandName(text: string): string | null {
   if (!text.startsWith("/")) {
     return null
@@ -28,4 +32,27 @@ function sendNote(note: string) uses clock {
   if (note != "") {
     chat.toast({ key: "focused-session-send-note", text: note, priority: "high", timeoutMs: RECEIPT_TIMEOUT_MS }, clock.now())
   }
+}
+
+door function hold(text: string, pastes: Map<int, configSchema.PastedContent>) {
+  landingHeld.push({ text, pastes })
+}
+
+door function takeLanded(): Held[] {
+  const had = landingHeld
+  landingHeld = []
+  return had
+}
+
+function holdForLanding(text: string, pastes: Map<int, configSchema.PastedContent>, words: string, now: int): bool uses files, shell {
+  if (!focusedConnector.landingInFlight() || focusedConnector.hasFocusedSession()) {
+    return false
+  }
+  const name = words.startsWith("/") ? sessionCommandName(words) : null
+  if (words.startsWith("/") && !submitLine.runsInSession(words)) {
+    return false
+  }
+  hold(text, pastes)
+  chat.toast({ key: "landing-hold", text: name != null ? `the session is landing \u{2014} /${name} sends when it lands` : "the session is landing \u{2014} your line sends when it lands", priority: "immediate", timeoutMs: notificationQueue.STANDS }, now)
+  return true
 }

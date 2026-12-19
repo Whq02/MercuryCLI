@@ -323,6 +323,10 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell, c
         s.state.permissionMode = getNextPermissionMode.getNextPermissionMode(s.state.permissionMode, s.state.sovereignAvailable)
       case "tasks":
         s.state.expandedView = s.state.expandedView == "tasks" ? "none" : "tasks"
+      case "killAgents":
+        let killing = s.state
+        interruptKeys.killAgents(killing)
+        s.state = killing
       case "transcript":
         let flipped = s.state
         useChatSearch.toggle(flipped)

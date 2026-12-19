@@ -70,6 +70,7 @@ type AppState = {
   deck: bool,
   mission: tasks.Task[],
   expandedView: "none" | "tasks",
+  killArmedAt: int,
 }
 
 function getDefaultAppState(): AppState {
@@ -143,5 +144,6 @@ function getDefaultAppState(): AppState {
     deck: false,
     mission: [],
     expandedView: "none",
+    killArmedAt: 0,
   }
 }
