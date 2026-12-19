@@ -361,10 +361,12 @@ function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: co
   }
   const fold = SessionMirror.readFold(sel.sessionId, workspace, b.fold)
   b.fold = fold
-  return mirrorOf(b, sel, workspace, fold, paneRows, paneWidth, b.region == "live", b.hover == "mirror-enter", b.controlNotes.get("board:open"), b.mirrorScroll, b.mirrorScroll > 0 ? max(0, fold.history.length - b.mirrorSeen) : 0, now, t)
+  const drawn = mirrorOf(b, sel, workspace, fold, paneRows, paneWidth, b.region == "live", b.hover == "mirror-enter", b.controlNotes.get("board:open"), b.mirrorScroll, b.mirrorScroll > 0 ? max(0, fold.history.length - b.mirrorSeen) : 0, now, t)
+  b.mirrorScroll = drawn.scroll
+  return drawn.rows
 }
 
-function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fold: SessionMirror.Fold, paneRows: int, paneWidth: int, focused: bool, hover: bool, note: contracts.ControlNote | null, scroll: int, newSince: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock, random, screen {
+function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fold: SessionMirror.Fold, paneRows: int, paneWidth: int, focused: bool, hover: bool, note: contracts.ControlNote | null, scroll: int, newSince: int, now: int, t: mercuryTokens.Tokens): SessionMirror.Drawn uses files, shell, clock, random, screen {
   const store = sessionStoragePortable.getProjectDir(workspace)
   let receipts: sessionReceipts.SessionReceiptEntry[] = []
   if (store != null) {
@@ -410,7 +412,7 @@ function splitPaneRows(mut b: Board, chatCols: int, termRows: int, now: int, t: 
   if (row != null && workspace != "") {
     const fold = SessionMirror.readFold(row.sessionId, workspace, b.splitFold)
     b.splitFold = fold
-    mirror = mirrorOf(b, row, workspace, fold, max(0, termRows - 1), chatCols, b.region == "chat", b.hover == "mirror-enter", null, 0, 0, now, t)
+    mirror = mirrorOf(b, row, workspace, fold, max(0, termRows - 1), chatCols, b.region == "chat", b.hover == "mirror-enter", null, 0, 0, now, t).rows
   }
   return SplitChatPane.SplitChatPane(termRows, chatCols, b.region == "chat", b.snapshot, b.hover, mirror, t)
 }

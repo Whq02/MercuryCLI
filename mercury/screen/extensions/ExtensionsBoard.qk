@@ -312,7 +312,7 @@ function sourcePress(s: State, key: keys.Key, now: int, cols: int, termRows: int
   return stay(next)
 }
 
-function extPress(s: State, id: string, key: keys.Key): Pressed {
+function extPress(s: State, id: string, key: keys.Key, cols: int, termRows: int): Pressed {
   const entry = entryOf(s, id)
   const facts = s.ext
   if (entry == null || facts == null) {
@@ -320,7 +320,7 @@ function extPress(s: State, id: string, key: keys.Key): Pressed {
   }
   const back: extensionBoardShapes.BoardSeed = { section: "installed", row: `ext:${id}` }
   const r = ExtensionView.press(entry, facts, s.kb, key, s.scroll)
-  const next: State = { ...s, scroll: r.scroll }
+  const next: State = { ...s, scroll: min(r.scroll, ExtensionView.reach(ExtensionView.bodyLines(entry, healthOf(s, entry.id), facts, max(10, cols - 4), useMercuryTokens.tokens()).length, termRows)) }
   if (r.act == "back") {
     return stay(toBoard(next, back))
   }
@@ -347,13 +347,13 @@ function extPress(s: State, id: string, key: keys.Key): Pressed {
   return stay(next)
 }
 
-function cardPress(s: State, card: extensionBoardShapes.CardSpec, key: keys.Key): Pressed {
+function cardPress(s: State, card: extensionBoardShapes.CardSpec, key: keys.Key, termRows: int): Pressed {
   const built = s.card
   if (built == null) {
     return stay(toBoard(s, card.back))
   }
   const r = ApprovalCardView.press(card, built, key, s.scroll)
-  const next: State = { ...s, scroll: r.scroll }
+  const next: State = { ...s, scroll: min(r.scroll, ExtensionView.reach(1 + (built.error != null ? 1 : built.lines.length), termRows)) }
   return r.act == "order" ? ordered(next, r.text) : stay(next)
 }
 
@@ -364,9 +364,9 @@ function press(s: State, key: keys.Key, now: int, cols: int, termRows: int): Pre
     case "source":
       return sourcePress(s, key, now, cols, termRows)
     case "ext":
-      return extPress(s, s.view.id, key)
+      return extPress(s, s.view.id, key, cols, termRows)
     case "card":
-      return cardPress(s, s.view.card, key)
+      return cardPress(s, s.view.card, key, termRows)
   }
   return stay(s)
 }

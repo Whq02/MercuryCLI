@@ -90,8 +90,7 @@ function ApprovalCardView(card: extensionBoardShapes.CardSpec, b: Built, scroll:
       body.push(cardLine(line, inner, t))
     }
   }
-  const bodyHeight = max(3, termRows - 6)
-  const top = min(scroll, max(0, body.length - bodyHeight))
+  const top = min(scroll, ExtensionView.reach(body.length, termRows))
   const header = ExtensionView.headerRow(regex.replace(TITLE_KIND, b.title, ""), color.paint(card.cardKind, t.textMuted), inner, t)
   const footer = wrap.clip(color.paint(footerHint.packFooter(footerWords(card, b), inner), t.textMuted), inner, "\u{2026}")
   return ExtensionView.framed(header, body.slice(top), footer, cols, termRows, t)

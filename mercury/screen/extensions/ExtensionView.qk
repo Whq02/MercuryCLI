@@ -344,12 +344,15 @@ function headerRow(subtitle: string, right: string, inner: int, t: mercuryTokens
   return compositor.fit(wrap.lines(lockup, max(1, room))[0] ?? "", room) + " " + right
 }
 
+function reach(bodyRows: int, termRows: int): int {
+  return max(0, bodyRows - max(3, termRows - 6))
+}
+
 function ExtensionView(entry: extensionRoster.RosterEntry, health: extensionHealth.Health | null, facts: Facts, kb: extensionBindings.ExtensionsBindings, scroll: int, cols: int, termRows: int): string[] {
   const t = useMercuryTokens.tokens()
   const inner = max(10, cols - 4)
   const body = bodyLines(entry, health, facts, inner, t)
-  const bodyHeight = max(3, termRows - 6)
-  const top = min(scroll, max(0, body.length - bodyHeight))
+  const top = min(scroll, reach(body.length, termRows))
   const header = headerRow(`${entry.name} ${entry.version}`, color.paint(`from ${entry.home == "project" ? "this project" : entry.label}`, t.textMuted), inner, t)
   const footer = wrap.clip(color.paint(footerHint.packFooter(footerWords(entry, facts, kb), inner), t.textMuted), inner, "\u{2026}")
   return framed(header, body.slice(top), footer, cols, termRows, t)

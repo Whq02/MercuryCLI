@@ -181,8 +181,16 @@ function transcriptRows(fold: Fold, m: Mirror, app: AppStateStore.AppState, want
   return Messages.latest(state, m.paneWidth, want)
 }
 
-function SessionMirror(m: Mirror, fold: Fold, receipts: sessionReceipts.SessionReceiptEntry[], app: AppStateStore.AppState, g: LiveGlyphs.Glyphs, t: mercuryTokens.Tokens): string[] {
+type Drawn = { rows: string[], scroll: int }
+
+function SessionMirror(m: Mirror, fold: Fold, receipts: sessionReceipts.SessionReceiptEntry[], app: AppStateStore.AppState, g: LiveGlyphs.Glyphs, t: mercuryTokens.Tokens): Drawn {
+  const drawn = laid(m, fold, receipts, app, g, t)
+  return m.scroll > 0 && drawn.scroll == 0 ? laid({ ...m, scroll: 0 }, fold, receipts, app, g, t) : drawn
+}
+
+function laid(m: Mirror, fold: Fold, receipts: sessionReceipts.SessionReceiptEntry[], app: AppStateStore.AppState, g: LiveGlyphs.Glyphs, t: mercuryTokens.Tokens): Drawn {
   let out: string[] = []
+  let scroll = 0
   if (!m.bare) {
     out.push(titleRow(m, g, t))
   }
@@ -228,7 +236,8 @@ function SessionMirror(m: Mirror, fold: Fold, receipts: sessionReceipts.SessionR
       out.push(color.paint(glyphs.truncateToWidth(`${glyphs.GLYPH.dot} older history capped here \u{2014} ${fold.shed} earlier record${fold.shed == 1 ? "" : "s"} stay in the session's transcript`, m.paneWidth), t.textMuted))
     }
     const all = transcriptRows(fold, m, app, viewport + m.scroll - (fold.shed > 0 ? 1 : 0))
-    const end = max(0, all.length - m.scroll)
+    scroll = min(m.scroll, max(0, all.length - viewport))
+    const end = all.length - scroll
     const start = max(0, end - viewport)
     for (const line of all.slice(start, end)) {
       out.push(line)
@@ -237,5 +246,5 @@ function SessionMirror(m: Mirror, fold: Fold, receipts: sessionReceipts.SessionR
   while (out.length < m.paneRows - tail.length) {
     out.push("")
   }
-  return [...out.slice(0, max(0, m.paneRows - tail.length)), ...tail].slice(0, m.paneRows).map(line => glyphs.padTo(line, m.paneWidth))
+  return { rows: [...out.slice(0, max(0, m.paneRows - tail.length)), ...tail].slice(0, m.paneRows).map(line => glyphs.padTo(line, m.paneWidth)), scroll }
 }
