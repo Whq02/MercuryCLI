@@ -133,11 +133,15 @@ function records(names: string[]): tool.Tool[] {
   return found
 }
 
-function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
   return invokeWith(part, seat, allowed, target, model, offered, history, null, "")
 }
 
-function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[], keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
   for (const t of all()) {
     if (t.name == dialog.nameOf(part)) {
       try {
@@ -182,7 +186,9 @@ function observable(name: string, input: json.Value, seat: string): json.Value u
   return { kind: "map", map: filled }
 }
 
-function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, given: json.Value, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, given: json.Value, use: tool.Use, keeps: ((given: json.Value) => bool) | null, changed: string): dialog.Part uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
   const reading = offeredInput.readOfferedInput(t, asked, given)
   if (reading.behavior == "deny") {
     return dialog.result(dialog.idOf(part), prompts.toolUseError(reading.message), true)
@@ -196,7 +202,9 @@ function offeredCall(t: tool.Tool, part: dialog.Part, asked: json.Value, given: 
   return called(t, reading.input, use, keeps, changed)
 }
 
-function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offered: string[], history: dialog.Turn[]): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
+function guardRefusal(part: dialog.Part, input: json.Value, seat: string, offered: string[], history: dialog.Turn[]): dialog.Part | null uses files, shell, screen, network, clock, random, secrets
+  requires part.kind == "call"
+{
   const sessionId = processState.getSessionId()
   wardsGuard.registerWardsGuard(sessionId, seat)
   const context = permissionDoor.toolPermissionContext()
