@@ -27,17 +27,7 @@ function accountUuid(): string uses files, shell {
 }
 
 function uuid(bytes: int[]): string {
-  const digits = "0123456789abcdef"
-  let out = ""
-  for (let i = 0; i < 16; i += 1) {
-    const b = i == 6 ? (bytes[i] & 15) | 64 : i == 8 ? (bytes[i] & 63) | 128 : bytes[i]
-    if (i == 4 || i == 6 || i == 8 || i == 10) {
-      out += "-"
-    }
-    out += digits[b >> 4]
-    out += digits[b & 15]
-  }
-  return out
+  return Uuid.formatted(bytes)
 }
 
 door function due(now: int): bool {

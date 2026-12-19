@@ -10,6 +10,8 @@ const APPEND_BYTES_PER_SECOND = 131072
 
 type Append = { seqno: int, data: string }
 
+type Usable = { id: string, name: string, maxMode: bool }
+
 type Turn = {
   key: string,
   kept: cursorHistory.Kept | null,
@@ -35,7 +37,7 @@ let conversations: slotKeeper.Keeper<cursorHistory.Kept> = { held: new Map(), by
 
 let wireIds: slotKeeper.Keeper<string> = { held: new Map(), bytes: 0 }
 
-let models: slotKeeper.Keeper<cursorModels.UsableModel[]> = { held: new Map(), bytes: 0 }
+let models: slotKeeper.Keeper<Usable[]> = { held: new Map(), bytes: 0 }
 
 door function keptConversation(key: string): cursorHistory.Kept | null {
   return slotKeeper.take(conversations, key)
@@ -57,11 +59,11 @@ door function keepWireId(key: string, id: string) uses network {
   slotKeeper.keep(wireIds, key, id, 0, null)
 }
 
-door function keptModels(): cursorModels.UsableModel[] | null {
+door function keptModels(): Usable[] | null {
   return slotKeeper.take(models, "usable-models")
 }
 
-door function keepModels(listed: cursorModels.UsableModel[]) uses network {
+door function keepModels(listed: Usable[]) uses network {
   slotKeeper.keep(models, "usable-models", listed, 0, null)
 }
 
@@ -85,19 +87,6 @@ door function answer(token: int): fetchDeadline.Answered uses network {
   }
 }
 
-function modelsOf(token: string): cursorModels.UsableModel[] uses network, random {
-  const kept = keptModels()
-  if (kept != null) {
-    return kept
-  }
-  const run: slotSignIn.Run = { id: "cursor", label: "Cursor", card: false, fields: new Map() }
-  const listed = cursorModels.usableModels(run, token) catch {
-    return []
-  }
-  keepModels(listed)
-  return listed
-}
-
 function tokenOf(headers: Map<string, string>): string {
   for (const [name, value] of headers) {
     if (name.toLowerCase() == "authorization" && value.startsWith("Bearer ")) {
@@ -114,11 +103,11 @@ function opened(request: dialog.Request, chat: json.Value, given: Map<string, st
   const kept = keptConversation(key)
   const conversationId = wireId(key) ?? key
   const model = wirecore.text(chat, "model")
-  const usable = modelsOf(token).find(each => each.id == model)
+  const usable = (keptModels() ?? []).find(each => each.id == model)
   const built = cursorHistory.runRequest(chat, cursorHistory.failedCalls(request.history), { id: model, name: usable?.name ?? model, maxMode: usable?.maxMode ?? false, conversationId }, kept) catch (e: cursorHistory.Refused | cursorProto.ProtoError) {
     return { turn: null, payload: "", headers: new Map(), fault: { kind: "bad_request", message: e.message, retryMs: -1, status: 400, code: "invalid-request", retryable: false } }
   }
-  const requestId = cursorModels.uuid()
+  const requestId = uuid.randomUUID()
   let headers = cursorIdentity.clientHeaders(token, "application/connect+proto")
   headers.set("x-request-id", requestId)
   headers.set("x-cursor-streaming", "true")
@@ -218,7 +207,7 @@ function finish(mut t: Turn, cut: dialog.Fault | null): dialog.Reply uses networ
     let worn = own
     if (own.code == "conversation-rejected" && !t.reader.visible) {
       dropConversation(t.key)
-      keepWireId(t.key, cursorModels.uuid())
+      keepWireId(t.key, uuid.randomUUID())
       worn = { ...own, retryable: true }
     }
     fault = faultOf(worn)
