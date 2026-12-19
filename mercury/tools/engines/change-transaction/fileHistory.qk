@@ -455,7 +455,13 @@ function fileHistoryRestore(messageId: string, opts: RestoreOptions): RestoreRes
       let name: string | null = null
       if (t.kind != "create") {
         name = `${backupFileName(t.canonicalPath, 0)}-${hex}`
-        tools.parents(backupDirectory(processState.getSessionId()))
+        try {
+          tools.parents(backupDirectory(processState.getSessionId()))
+        } catch (e: files.NotFound) {
+          fail RestoreThrew { message: `ENOENT: no such file or directory, mkdir '${e.path}'` }
+        } catch (e: files.Denied) {
+          fail RestoreThrew { message: `EACCES: permission denied, mkdir '${e.path}'` }
+        }
         try {
           files.write(backupPath(name), t.originalBytes)
         } catch (e: files.NotFound) {
