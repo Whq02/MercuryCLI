@@ -70,7 +70,9 @@ function next(mut d: Decoder): int {
   return -1
 }
 
-function pair(data: string, at: int): int {
+function pair(data: string, at: int): int
+  requires at >= 0 && at + 1 < data.length
+{
   return data.charCodeAt(at) << 8 | data.charCodeAt(at + 1)
 }
 
