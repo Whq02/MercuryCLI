@@ -42,6 +42,7 @@ type GptSeatDisabledWhy = "no-account" | "auth-expired" | "catalogue-pending" | 
 type GptSeatAvailability = { state: "disabled" | "ready", why?: GptSeatDisabledWhy, reason: string, ids: string[], source: string, sourceKind?: OpenaiAccountSourceKind }
 
 let cache: Map<string, OpenaiCatalogueSnapshot> = new Map()
+let claimedSource: OpenaiAccountSourceKind | null = null
 
 function resolveOpenaiAccount(): OpenaiAccount | null {
   const slot = accountSlots.activeSlot("openai")
@@ -172,6 +173,7 @@ door function getCachedOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind): Ope
 
 door function primeOpenaiCatalogue(snapshot: OpenaiCatalogueSnapshot) {
   if (snapshot.models.length == 0 || snapshot.fetchedAtMs <= 0) return
+  claimedSource = snapshot.sourceKind
   const cached = cache.get(snapshot.sourceKind)
   if (cached != null && cached.fetchedAtMs >= snapshot.fetchedAtMs) return
   cache.set(snapshot.sourceKind, { sourceKind: snapshot.sourceKind, models: snapshot.models, fetchedAtMs: snapshot.fetchedAtMs, lastAttemptAtMs: snapshot.fetchedAtMs })
@@ -200,7 +202,13 @@ door function settled(sourceKind: OpenaiAccountSourceKind, read: Listed, now: in
   return next.lastError != cached?.lastError || byPriority(next.models) != byPriority(before)
 }
 
+door function catalogueForSessionFacts(account: OpenaiAccount | null): OpenaiCatalogueSnapshot | null {
+  const source = account == null ? claimedSource : account.kind
+  return source == null ? null : cache.get(source)
+}
+
 door function forget() {
+  claimedSource = null
   cache = new Map()
 }
 
