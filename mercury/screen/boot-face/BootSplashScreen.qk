@@ -515,6 +515,7 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
     screen.cooked()
   } else {
     screen.write(keys.mouseOff() + paste.off())
+    chat.inheritSurface()
   }
   return landing
 }

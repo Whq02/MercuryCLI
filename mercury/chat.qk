@@ -26,8 +26,14 @@ let dressedUp = false
 
 let chatTarget: route.Target | null = null
 
-function entered(keyboard: capabilities.KeyboardModes, capture: bool, system: string): string {
-  return compositor.enter() + paste.on() + keys.focusOn() + keyboard.on + mouseCapture.armScrollInput(capture, system)
+function entered(keyboard: capabilities.KeyboardModes, capture: bool, system: string, first: bool = true): string {
+  return (first ? compositor.enter() : "") + paste.on() + keys.focusOn() + keyboard.on + mouseCapture.armScrollInput(capture, system)
+}
+
+let fromSplash = false
+
+door function inheritSurface() {
+  fromSplash = true
 }
 
 let staying = false
@@ -37,8 +43,9 @@ door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: 
     return false
   }
   if (!staying) {
-    screen.write(entered(keyboard, capture, system))
+    screen.write(entered(keyboard, capture, system, !fromSplash))
   }
+  fromSplash = false
   staying = false
   app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: true, editing: null, used: [], imaging: null, imageKeys: [], clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
   born += 1

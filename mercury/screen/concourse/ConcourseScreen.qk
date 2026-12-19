@@ -23,6 +23,7 @@ type Board = {
   doorCtx: string,
   snapshot: contracts.ConcourseSnapshotV1,
   builtAt: int,
+  reading: int,
   stamp: string,
   stampAt: int,
   failing: bool,
@@ -106,9 +107,47 @@ function stampOf(): string uses files, shell {
   return parts.join("|")
 }
 
+type BoardRead = { serial: int, snapshot: contracts.ConcourseSnapshotV1 | null, error: string }
+
+let readSerial = 0
+let pendingRead: BoardRead | null = null
+
+door function publishRead(result: BoardRead) {
+  if (result.serial == readSerial) {
+    pendingRead = result
+  }
+}
+
+function readBoard(serial: int, peek: string, host: string, zone: localtime.Zone, system: string, now: int): int uses files, shell, clock, random, screen, secrets {
+  try {
+    const snapshot = await spawn concourseSnapshot.buildConcourseSnapshot(peek, host, zone, system, now)
+    publishRead({ serial, snapshot, error: "" })
+  } catch (fault: Fault) {
+    publishRead({ serial, snapshot: null, error: `${fault.at}: ${fault.what}` })
+  }
+  return 0
+}
+
+door function refreshBoard(peek: string, host: string, zone: localtime.Zone, system: string, now: int): int uses files, shell, clock, random, screen, secrets {
+  readSerial += 1
+  pendingRead = null
+  jobs.kept(spawn readBoard(readSerial, peek, host, zone, system, now))
+  return readSerial
+}
+
+door function takeRead(serial: int): BoardRead | null {
+  const read = pendingRead
+  if (read == null || read.serial != serial) {
+    return null
+  }
+  pendingRead = null
+  return read
+}
+
 function rebuild(mut b: Board, now: int) uses files, shell, clock, random, screen, secrets {
   b.snapshot = concourseSnapshot.buildConcourseSnapshot(b.peek, b.hostSessionId, b.zone, b.system, now)
   b.builtAt = now
+  b.reading = 0
   b.failing = false
 }
 
@@ -2014,6 +2053,7 @@ function start(now: int, held: contracts.ConcourseSnapshotV1 | null): Board uses
     doorCtx: "",
     snapshot,
     builtAt: known == null ? now : 0,
+    reading: 0,
     stamp: stampOf(),
     stampAt: known == null ? now : 0,
     failing: false,
@@ -2183,7 +2223,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
   while (b.landing == null) {
     const now = clock.now()
     const ahead = keyCarry.take()
-    const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
+    const wait = ahead.length > 0 || b.builtAt == 0 ? 0 : b.reader.pending != "" || b.reading != 0 || workerModels.heldRegistryReading() || rowControls.controlsRunning() ? HELD : bornSession.seatWaits() ? TICK : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : motionGovernor.nextIdleFrame(b.motion, true, now, liveGlyphs.WORK_TICK_MS, TICK * 6)
     ownedDaemon.pokeChanges()
     const bytes = screen.keys(wait)
     if (bytes == null) {
@@ -2229,6 +2269,20 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       b.builtAt = 0
     }
     settleControlNotes(b, after)
+    if (b.reading != 0 && b.builtAt != 0 && found.length == 0) {
+      const read = takeRead(b.reading)
+      if (read != null) {
+        b.reading = 0
+        const next = read.snapshot
+        b.failing = next == null
+        if (next == null) {
+          noteControl(b, "strip:composer", { state: "failed", reason: read.error })
+        } else {
+          b.snapshot = next
+          pumped(b, after)
+        }
+      }
+    }
     const held = b.builtAt == 0
     if (found.length == 0 && (held || after - b.stampAt >= STAMP_EVERY_MS || workerModels.heldRegistryChanges() != b.registryChanges)) {
       const stamp = stampOf()
@@ -2236,8 +2290,8 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       b.registryChanges = workerModels.heldRegistryChanges()
       if (held || stamp != b.stamp || after - b.builtAt >= SNAPSHOT_EVERY_MS) {
         b.stamp = stamp
-        rebuild(b, after)
-        pumped(b, after)
+        b.reading = refreshBoard(b.peek, b.hostSessionId, b.zone, b.system, after)
+        b.builtAt = after
       }
     }
     if (b.landing == null) {
