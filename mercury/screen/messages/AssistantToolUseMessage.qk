@@ -71,7 +71,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       rows[rows.length - 1] += tailText
     }
   } else {
-    rows.push(lead + plate + (wrap.width(head) > room ? truncateMiddle(head, room) : head) + tailText)
+    rows.push(lead + plate + wrapText.wrapped(head, room, "truncate-middle") + tailText)
   }
   if (summary != "" && !showInlineSummary) {
     for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(summary), max(1, width - 2), 1)) {
@@ -103,26 +103,4 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     }
   }
   return rows
-}
-
-function truncateMiddle(text: string, room: int): string {
-  if (room < 4) {
-    return wrap.clip(text, room, "")
-  }
-  const plain = wrap.plain(text)
-  const keepHead = (room - 1 + 1) / 2
-  const keepTail = room - 1 - keepHead
-  const headEnd = cells.fit(plain, 0, plain.length, keepHead, wrap.joinerCells())
-  let tailStart = plain.length
-  let used = 0
-  while (tailStart > headEnd) {
-    const before = grapheme.previous(plain, tailStart)
-    const w = cells.cluster(plain, before, tailStart, wrap.joinerCells())
-    if (used + w > keepTail) {
-      break
-    }
-    used += w
-    tailStart = before
-  }
-  return wrap.clip(text, keepHead, "") + "\u{2026}" + plain.slice(tailStart)
 }
