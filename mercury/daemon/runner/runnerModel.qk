@@ -6,6 +6,7 @@ function applySeatModel(selector: string) uses files, shell, screen, network, cl
   }
   runnerPorts.chose(opened.target, opened.selector, live.effort, live.mode, live.allowed)
   processState.setEngineModelOverride(opened.selector)
+  localWarm.switched()
   shell.setenv("MERCURY_MODEL", opened.selector)
   processState.setModelChoice(opened.selector, providerUsage.choiceSignOuts(opened.selector))
 }
