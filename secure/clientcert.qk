@@ -84,6 +84,10 @@ door function proof(content: int[]): Proof | null uses network {
   if (mine == null) {
     return null
   }
+  return signProof(mine, content)
+}
+
+door function signProof(mine: Identity, content: int[]): Proof | null uses network {
   const digest = shash256.digest(content)
   if (mine.kind == "rsa") {
     const signature = rsapss.sign(mine.key, digest, network.fresh(32))
@@ -173,4 +177,30 @@ function tlv(tag: int, body: int[]): int[] {
   const n = body.length
   const head = n < 128 ? [tag, n] : n < 256 ? [tag, 0x81, n] : n < 65536 ? [tag, 0x82, n >> 8, n & 255] : [tag, 0x83, n >> 16, n >> 8 & 255, n & 255]
   return [...head, ...body]
+}
+
+door function choose12(schemes: int[]): int {
+  const mine = held
+  if (mine == null) {
+    return 0
+  }
+  for (const scheme of schemes) {
+    if ((mine.kind == "rsa" && (scheme == 0x0804 || scheme == 0x0401)) || (mine.kind == "p256" && scheme == 0x0403)) {
+      return scheme
+    }
+  }
+  return 0
+}
+
+door function proof12(scheme: int, content: int[]): Proof | null uses network {
+  const mine = held
+  if (mine == null) {
+    return null
+  }
+  if (scheme == 0x0401 && mine.kind == "rsa") {
+    const signature = rsapkcs.sign(mine.key, shash256.digest(content))
+    return signature == null ? null : { scheme, signature }
+  }
+  const signed = signProof(mine, content)
+  return signed != null && signed.scheme == scheme ? signed : null
 }

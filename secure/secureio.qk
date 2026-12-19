@@ -435,6 +435,10 @@ function reveal(mut c: Connection, wire: int[], until: int): tlsrecord.Content |
     quit(c, code, "untrusted", "EPROTO: " + refusal(code), until - network.now())
     return null
   }
+  if (content.kind == 22 && tlsrecord.legacy(read)) {
+    quit(c, 10, "untrusted", "EPROTO: the server requested TLS renegotiation", until - network.now())
+    return null
+  }
   if (content.kind == 22) {
     const result = control(c, content.data)
     if (result.error != "") {
