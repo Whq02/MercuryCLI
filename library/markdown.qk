@@ -369,13 +369,34 @@ function wrapped(s: Stream, text: string, columns: int): string[] {
 }
 
 function show(mut s: Stream, text: string) {
-  const found = wrapped(s, pending(s) + markers(s) + text, room(s))
+  const lead = markers(s)
+  const found = wrapped(s, pending(s) + lead + kept(s, lead, text), room(s))
   if (found.length == 0) {
     put(s, "")
   }
   for (const row of found) {
     put(s, row)
   }
+}
+
+function kept(s: Stream, lead: string, text: string): string {
+  if (s.look.hang) {
+    return text
+  }
+  let items = 0
+  for (const b of s.boxes) {
+    if (b.kind == "item") {
+      items += 1
+    }
+  }
+  if (items == 0) {
+    return text
+  }
+  if (lead != "") {
+    return text.split("\n").join("\n" + repeat(" ", wrap.width(lead)))
+  }
+  const gap = repeat("  ", items)
+  return text.split("\n").map(row => row == "" ? row : gap + row).join("\n")
 }
 
 function markers(mut s: Stream): string {
