@@ -14,26 +14,28 @@ function deliveredHeads(history: dialog.Turn[]): string[] {
   return heads
 }
 
-function getToolManualAttachments(history: dialog.Turn[], selected: string[] | null): contextCapsule.Raw[] uses files, shell {
-  const messages = afterFoldBoundary(history)
-  let names = selected ?? toolSearch.extractDiscoveredToolNames(messages)
-  if (selected == null) {
-    for (const turn of messages) {
-      if (turn.role == "assistant") {
-        for (const part of turn.parts) {
-          if (part.kind == "call" && !names.includes(part.name)) {
-            names.push(part.name)
-          }
+function getToolManualAttachments(request: dialog.Request): contextCapsule.Raw[] uses files, shell {
+  const messages = afterFoldBoundary(request.history)
+  let names = toolSearch.extractDiscoveredToolNames(messages)
+  for (const turn of messages) {
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        if (part.kind == "call" && !names.includes(part.name)) {
+          names.push(part.name)
         }
       }
     }
   }
+  const offered = request.tools.filter(t => names.includes(t.name))
+  if (offered.length == 0) {
+    return []
+  }
   const delivered = deliveredHeads(messages)
   let attachments: contextCapsule.Raw[] = []
-  for (const t of tools.all()) {
+  for (const t of tools.records(offered.map(item => item.name))) {
     const manual = t.manual
     const head = prompts.toolManualHead(t.name)
-    if (manual == null || !names.includes(t.name) || delivered.includes(head)) {
+    if (manual == null || delivered.includes(head)) {
       continue
     }
     const text = manual() catch {
