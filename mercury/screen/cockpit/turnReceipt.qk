@@ -109,6 +109,43 @@ function countToolUse(mut c: TurnReceiptCounts, id: string, name: string) {
   }
 }
 
+function countedTurns(turns: dialog.Turn[]): TurnReceiptCounts {
+  let c = emptyCounts()
+  let calls: Map<string, dialog.Part> = new Map()
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      if (turn.role == "assistant" && part.kind == "call") {
+        calls.set(part.id, part)
+        countToolUse(c, part.id, part.name)
+      } else if (turn.role == "user" && part.kind == "result") {
+        const call = calls.get(part.id)
+        if (call != null) {
+          countResult(c, call, part)
+        }
+      }
+    }
+  }
+  settleTally(c)
+  return c
+}
+
+function addCounts(mut into: TurnReceiptCounts, from: TurnReceiptCounts) {
+  into.scratchpadEdits += from.scratchpadEdits
+  into.fileEdits += from.fileEdits
+  into.adds += from.adds
+  into.dels += from.dels
+  into.reads += from.reads
+  into.searches += from.searches
+  into.fetches += from.fetches
+  into.commands += from.commands
+  into.browser += from.browser
+  into.agents += from.agents
+  into.delegatedTokens += from.delegatedTokens
+  for (const [name, n] of from.tools) {
+    into.tools.set(name, (into.tools.get(name) ?? 0) + n)
+  }
+}
+
 function settleTally(mut c: TurnReceiptCounts) {
   for (const [, name] of c.pending) {
     c.tools.set(name, (c.tools.get(name) ?? 0) + 1)
