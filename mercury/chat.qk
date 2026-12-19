@@ -30,12 +30,17 @@ function entered(keyboard: capabilities.KeyboardModes, capture: bool, system: st
   return compositor.enter() + paste.on() + keys.focusOn() + keyboard.on + mouseCapture.armScrollInput(capture, system)
 }
 
+let staying = false
+
 door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen, shell {
-  if (!screen.isTerminal() || !screen.raw(pointer.POINTER_SHAPE_RESET + keyboard.off + shutdownRestoration.cleanupTerminalModes() + terminalWrite.tabRingLeave() + (terminalExperience.titles() ? osc.CLEAR_TERMINAL_TITLE : ""))) {
+  if (!staying && (!screen.isTerminal() || !screen.raw(pointer.POINTER_SHAPE_RESET + keyboard.off + shutdownRestoration.cleanupTerminalModes() + terminalWrite.tabRingLeave() + (terminalExperience.titles() ? osc.CLEAR_TERMINAL_TITLE : "")))) {
     return false
   }
-  screen.write(entered(keyboard, capture, system))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, used: [], imaging: null, clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
+  if (!staying) {
+    screen.write(entered(keyboard, capture, system))
+  }
+  staying = false
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: true, editing: null, used: [], imaging: null, clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
   born += 1
   dressedUp = false
   return true
@@ -91,7 +96,10 @@ door function repaint(now: int) uses screen, clock, files, shell {
 
 door function end(): string uses screen {
   const last = app == null ? "" : app.state.status
-  screen.cooked()
+  staying = app != null && hop != ""
+  if (!staying) {
+    screen.cooked()
+  }
   app = null
   return last
 }
@@ -643,6 +651,10 @@ door function hopTo(record: string) {
   hop = record
 }
 
+door function hopping(): bool {
+  return hop != ""
+}
+
 door function takeHop(): string {
   const record = hop
   hop = ""
@@ -710,7 +722,7 @@ door function popupOpen(view: string): bool {
 }
 
 door function held(): bool {
-  return app != null && app.away
+  return app != null && app.away && hop == ""
 }
 
 door function untoast(key: string, now: int) {

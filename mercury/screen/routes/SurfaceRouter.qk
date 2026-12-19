@@ -54,9 +54,9 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
   chat.hold(true)
   const landing = SurfaceRouter(start, route == "bootmenu")
   chat.regained()
-  chat.hold(false)
   match (landing.kind) {
     "quit" => {
+      chat.hold(false)
       chat.pass(null, clock.now())
       return false
     },
@@ -88,6 +88,9 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
     },
     _ => {}
   }
-  chat.repaint(clock.now())
+  if (!chat.hopping()) {
+    chat.hold(false)
+    chat.repaint(clock.now())
+  }
   return true
 }
