@@ -76,9 +76,10 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
   let parts: dialog.Part[] = []
   let words: chat.Drained[] = []
   for (const cmd of taken) {
-    parts = parts.concat(queuedParts(cmd.uuid == null && commandQueue.isOperatorLine(cmd) ? { ...cmd, uuid: transcriptMessages.mint() } : cmd, now))
-    if (commandQueue.isOperatorLine(cmd)) {
-      words.push({ text: cmd.value.text, at: cmd.sentAt ?? now })
+    const line = commandQueue.asOperator(cmd)
+    parts = parts.concat(queuedParts(cmd.uuid == null && line != null ? { ...cmd, uuid: transcriptMessages.mint() } : cmd, now))
+    if (line != null) {
+      words.push({ input: line.value, at: cmd.sentAt ?? now })
     }
   }
   if (seat == "") {
@@ -87,7 +88,7 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
     for (let i = 0; i < notes.length; i += 1) {
       parts = parts.concat(queuedParts({ value: systemNotice.task(fitted[i]), sentAt: notes[i].at }, now))
     }
-    chat.drained(words, queuedTexts())
+    chat.drained(words, queuedInputs())
   }
   return parts
 }
@@ -143,10 +144,6 @@ function modeNoticeParts(): dialog.Part[] {
   return queuedParts({ value: systemNotice.reminder(text.wrapInSystemReminder(reminder)) }, 0)
 }
 
-function queuedTexts(): string[] {
-  let texts: string[] = []
-  for (const cmd of commandQueue.queuedOperatorLines()) {
-    texts.push(cmd.value.text)
-  }
-  return texts
+function queuedInputs(): operatorInput.Input[] {
+  return commandQueue.queuedOperatorLines().map(cmd => cmd.value)
 }

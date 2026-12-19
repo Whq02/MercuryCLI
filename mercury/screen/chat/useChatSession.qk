@@ -102,8 +102,9 @@ function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | nul
   return started.contexts
 }
 
-function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
+function once(target: route.Target, selector: string, allowCommands: bool, wake: systemNotice.Notice): int uses files, shell, screen, network, clock, random, secrets {
   shellTaskState.live("turn")
+  const text = wake.text
   runtimePosture.markSessionPosture("run")
   const warning = turnPrompt.settleSessionBriefs("", [], false)
   if (warning != "") {
@@ -113,8 +114,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
   let session: chat.Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands), rules: "", fold: makeRequest.unrecorded() }
   sessionStart.runSessionStartHooks("new", processState.getSessionId(), selector)
   const hooked = sessionStart.takeFirstPrompt()
-  let prompt: dialog.Part[] = hooked == null ? [] : [dialog.text(hooked)]
-  prompt.push(dialog.text(text))
+  const prompt = attachmentDrain.noticeParts(hooked == null ? [wake] : [systemNotice.hook(hooked), wake], clock.now())
   const started = promptHooks(prompt, "")
   if (started == null) {
     sessionStart.runSessionEndHooks("quit", processState.getSessionId())
@@ -172,7 +172,8 @@ function turn(target: route.Target, selector: string, allowed: bool, record: str
   return transcriptsWriter.ended(note.turn, status, request.history.slice(session.fold.recorded), session.user, session.model)
 }
 
-function single(target: route.Target, selector: string, allowCommands: bool, text: string, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+function single(target: route.Target, selector: string, allowCommands: bool, input: operatorInput.Input, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets, memory {
+  const text = input.text
   runtimePosture.markSessionPosture("run")
   factsCapabilities.noteStatedContextWindow(selector)
   for (const withheld of tools.toolsWithheldByDeny(permissionDoor.toolPermissionContext())) {
@@ -201,7 +202,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   }
   lineage.asked(text, clock.now())
   const asked = chatting.prompted.length > 0 ? processSlashCommand.promptParts(chatting.prompted, []) : [dialog.text(text)]
-  let kept = startTurn.run(target, selector, allowCommands, chatting.kept, text, [...(hooked == null ? [] : [dialog.text(hooked)]), ...asked], "")
+  let kept = startTurn.run(target, selector, allowCommands, chatting.kept, input, [...attachmentDrain.noticeParts(hooked == null ? [] : [systemNotice.hook(hooked)], clock.now()), ...asked], "")
   const limit = budgetGuard.reachedLimit()
   if (limit != null) {
     screen.error(limit.sentence)
@@ -211,7 +212,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
     if (lines.length == 0) {
       break
     }
-    kept = startTurn.run(target, selector, allowCommands, kept, "", attachmentDrain.noticeParts(lines, clock.now()), "")
+    kept = startTurn.run(target, selector, allowCommands, kept, null, attachmentDrain.noticeParts(lines, clock.now()), "")
   }
   crew.close()
   left(record, kept == null ? 70 : kept.status)
