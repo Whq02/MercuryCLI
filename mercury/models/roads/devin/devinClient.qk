@@ -1,6 +1,53 @@
 const UNARY_TIMEOUT_MS = 30000
 const CONNECT_UNAUTHENTICATED = "unauthenticated"
 
+type ConnectStatus = { status: int, retried: bool }
+
+const CONNECT_CODES: Map<string, ConnectStatus> = {
+  canceled: { status: 499, retried: false },
+  unknown: { status: 500, retried: true },
+  invalid_argument: { status: 400, retried: false },
+  deadline_exceeded: { status: 504, retried: true },
+  not_found: { status: 404, retried: false },
+  already_exists: { status: 409, retried: false },
+  permission_denied: { status: 403, retried: false },
+  resource_exhausted: { status: 429, retried: true },
+  failed_precondition: { status: 400, retried: false },
+  aborted: { status: 409, retried: true },
+  out_of_range: { status: 400, retried: false },
+  unimplemented: { status: 501, retried: false },
+  internal: { status: 500, retried: true },
+  unavailable: { status: 503, retried: true },
+  data_loss: { status: 500, retried: false },
+  unauthenticated: { status: 401, retried: false }
+}
+
+const SPENT_PLAN_WORDS = regex.compile("\\bquota\\b[^.]{0,80}\\b(?:exhausted|exceeded|used up|reached)\\b|\\b(?:out of|no|insufficient) (?:credits?|quota)\\b", "i")
+
+function streamFault(fault: dialog.Fault, typed: string | null): dialog.Fault uses files, shell, clock, random, screen, secrets {
+  const body = fault.body
+  if (body == null) {
+    return fault
+  }
+  const inStream = fault.inStream == true
+  const error = inStream ? devinFrames.connectStreamError(body) : devinFrames.connectUnaryError(body)
+  const shell = fault.status
+  if (error == null || (!inStream && (!error.coded || !CONNECT_CODES.has(error.code)))) {
+    const mapped = wirefault.compat(fault, "", "")
+    return { ...mapped, body: null, wire: null, classification: shell == 403 ? "invalid_request" : null }
+  }
+  const known = CONNECT_CODES.get(error.code) ?? CONNECT_CODES["unknown"]
+  const raw = error.message == "" ? error.code : error.message
+  const token = typed ?? devinAccounts.resolveDevinCredential()?.token ?? ""
+  const message = token == "" ? raw : raw.split(token).join("«masked»")
+  const spent = shell == 402 || ((error.code == "failed_precondition" || error.code == "resource_exhausted") && regex.test(SPENT_PLAN_WORDS, message))
+  const classification = error.code == CONNECT_UNAUTHENTICATED ? "authentication_failed" : spent ? "billing_error" : error.code == "permission_denied" ? "invalid_request" : null
+  const status = shell == 402 ? 402 : known.status
+  const unmarked = error.code != CONNECT_UNAUTHENTICATED && credentialWall.classifyCredentialWall(status, message, null) == "sign-in"
+  const mapped: dialog.Fault = { ...fault, body: null, wire: null, code: `connect-${error.code}`, said: message, message, retryable: known.retried && !spent, classification, status: unmarked ? null : status }
+  return { ...mapped, kind: compatFaults.faultKindOf(compatFaults.compatFaultToTypedError(mapped), mapped) }
+}
+
 failure DevinUnaryError { status: int, code: string, message: string, refusesCredential: bool }
 
 function devinRefusesCredential(code: string): bool {

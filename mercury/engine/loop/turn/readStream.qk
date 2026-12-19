@@ -138,6 +138,9 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   }
   const rejection = stream.rejection
   const fault = reply.fault
+  if (fault != null && target.family == "devin" && target.wire == "connectwire") {
+    return { ...reply, fault: devinClient.streamFault(fault, typed) }
+  }
   if (rejection != null && fault != null) {
     const path = dumpPrompts.captureRejectedOpenaiRequest(rejection, fault, clock.now())
     if (path != null) {

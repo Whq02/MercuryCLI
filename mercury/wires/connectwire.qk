@@ -361,7 +361,7 @@ function settle(mut state: Stream, mut out: dialog.Event[], payload: string) {
   }
   if (trailer.map.has("error")) {
     const code = wirecore.text(wirecore.at(trailer, "error"), "code")
-    halt(state, out, refusal(code))
+    halt(state, out, refusal(code), payload)
     return
   }
   state.done = true
@@ -401,8 +401,9 @@ function refusal(code: string): string {
   return "protocol"
 }
 
-function halt(mut state: Stream, mut out: dialog.Event[], kind: string) {
-  const fault = kind == "cut_off" ? wirefault.transport("cut_off") : wirecore.fault(kind, said(kind))
+function halt(mut state: Stream, mut out: dialog.Event[], kind: string, trailer?: string) {
+  const base = kind == "cut_off" ? wirefault.transport("cut_off") : wirecore.fault(kind, said(kind))
+  const fault = trailer == null ? base : { ...base, body: trailer, inStream: true }
   state.fault = fault
   out.push({ ...wirecore.event("error", -1, "", "", ""), fault: fault })
 }

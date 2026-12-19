@@ -149,6 +149,7 @@ type StreamCut = { events: int, blocks: int, silentMs: int, words: string }
 
 type Fault = {
   kind: string,
+  classification?: string,
   message: string,
   retryMs: int,
   imageSidePx?: int,

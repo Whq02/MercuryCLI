@@ -92,6 +92,9 @@ function vendorWordClass(code: string): string | null {
 }
 
 function compatFaultToTypedError(fault: dialog.Fault): string {
+  if (fault.classification != null) {
+    return fault.classification
+  }
   const code = fault.code ?? ""
   const word = vendorWordClass(code)
   if (word == "authentication_failed" || word == "billing_error" || word == "rate_limit") {

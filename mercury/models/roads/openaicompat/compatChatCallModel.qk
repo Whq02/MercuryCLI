@@ -1,7 +1,7 @@
 type Admitted = { refusal: string, kind: string, target: route.Target, notes?: string[] }
 
 function onLane(target: route.Target): bool {
-  return target.family == "local" || target.family == "openai-compat" || target.family == "qwen" || road(target.family) != null
+  return target.family == "local" || target.family == "openai-compat" || target.family == "qwen" || target.family == "devin" || road(target.family) != null
 }
 
 function road(lane: string): laneRoad.LaneRoad | null {
@@ -233,6 +233,9 @@ function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses 
   if (target.family == "qwen") {
     return qwenCallModel.remedy()
   }
+  if (target.family == "devin") {
+    return { auth: devinCallModel.DEVIN_AUTH_REMEDY, billing: "the Devin plan has no quota left for this model \u{2014} check the plan at app.devin.ai, then retry; /model picks another model meanwhile." }
+  }
   const own = road(target.family)?.remedy
   const stated = own == null ? null : own()
   return stated ?? { auth: signInAuth }
@@ -243,6 +246,7 @@ function providerLabel(target: route.Target): string uses files, shell, secrets 
     "openai-compat" => compatCallModel.label(target),
     "local" => localCallModel.label(target),
     "qwen" => "Qwen",
+    "devin" => "Devin",
     _ => route.lane(target.family)?.label ?? target.family
   }
 }
@@ -343,8 +347,8 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy, recov
   if (target.family == "local") {
     return compatWorded(target, fault, remedy, localCallModel.label(target), null, null, recovery, asked)
   }
-  if (target.family == "qwen") {
-    return compatWorded(target, fault, remedy, "Qwen", null, null, recovery, asked)
+  if (target.family == "qwen" || target.family == "devin") {
+    return compatWorded(target, fault, remedy, providerLabel(target), null, null, recovery, asked)
   }
   const line = route.lane(target.family)
   if (line == null || road(target.family) == null) {
