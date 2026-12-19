@@ -16,6 +16,7 @@ type ServerConfig = {
   scope: string,
   extensionSource: string | null,
   unexpanded: Unexpanded | null,
+  bundledBootstrap?: string,
 }
 
 function transportOf(config: ServerConfig): string {

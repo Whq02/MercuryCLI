@@ -1,0 +1,45 @@
+let cold: Map<string, string> = new Map()
+
+door function hold(name: string, manifest: string) {
+  cold.set(name, manifest)
+}
+
+door function heldFor(name: string): string | null {
+  return cold.get(name)
+}
+
+door function release(name: string): bool {
+  const was = cold.has(name)
+  cold.delete(name)
+  return was
+}
+
+function initializeResult(manifest: json.Value, protocolVersion: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("protocolVersion", { kind: "string", string: protocolVersion })
+  if (manifest != null && manifest.kind == "map") {
+    for (const [key, value] of manifest.map) {
+      if (key != "tools") {
+        fields.set(key, value)
+      }
+    }
+  }
+  return { kind: "map", map: fields }
+}
+
+function coldResult(method: string, manifest: json.Value): json.Value | null {
+  let fields: Map<string, json.Value> = new Map()
+  const empty: json.Value[] = []
+  if (method == "tools/list") {
+    fields.set("tools", wirecore.at(manifest, "tools") ?? { kind: "list", list: empty })
+  } else if (method == "resources/list") {
+    fields.set("resources", { kind: "list", list: empty })
+  } else if (method == "resources/templates/list") {
+    fields.set("resourceTemplates", { kind: "list", list: empty })
+  } else if (method == "prompts/list") {
+    fields.set("prompts", { kind: "list", list: empty })
+  } else if (method != "ping") {
+    return null
+  }
+  return { kind: "map", map: fields }
+}
