@@ -1,168 +1,291 @@
-type Entry = { kind: string, said: string, slot: int }
+type Entry = { key: string, kind: string, said: string, slot: int }
+type Model = { id: string, root: string, projectId: string, model: string }
+type Stream = { log: Entry[], seen: Map<string, string>, said: Map<string, bool>, next: int, call: dialog.Part | null, stop: string, done: bool, approval: bool, fault: dialog.Fault | null }
+type Live = { key: string, start: string, at: route.Origin, headers: Map<string, string>, timeout: int, approvals: int, goalBytes: int, discard: (() => bool uses network) }
+type Pending = { socket: websocket.Socket, requestId: string, live: Live, seen: Map<string, string>, said: Map<string, bool> }
 
-type Stream = { log: Entry[], next: int, call: dialog.Part | null, stop: string, done: bool, fault: dialog.Fault | null }
+let held: Map<string, Pending> = new Map()
 
-function body(r: dialog.Request, workflow: string): string fails dialog.Fault {
-  const lone = alone(r.history)
-  const goal = lone == null ? transcript(r.history) : lone
-  let offered: string[] = []
-  let names: string[] = []
-  for (const tool of r.tools) {
-    const name = wirecore.quote(tool.name)
-    offered.push(`{"name":${name},"description":${wirecore.quote(tool.description)},"inputSchema":${wirecore.quote(tool.schema)}}`)
-    names.push(name)
-  }
-  let system = dialog.instructions(r)
-  if (lone == null) {
-    system = system == "" ? prompts.DUO_FRAME : `${system}\n\n${prompts.DUO_FRAME}`
-  }
-  const prompt = `{"name":"mercury","prompt_id":"mercury","unit_primitives":["duo_agent_platform"],"prompt_template":{"system":${wirecore.quote(literal(system))},"user":"{{goal}}","placeholder":"history"}}`
-  const flow = `{"version":"v1","environment":"ambient","components":[{"name":"mercury","type":"AgentComponent","prompt_id":"mercury","inputs":["context:goal"],"ui_log_events":["on_agent_reasoning","on_agent_final_answer"]}],"routers":[{"from":"mercury","to":"end"}],"flow":{"entry_point":"mercury"},"prompts":[${prompt}]}`
-  return `{"startRequest":{"workflowID":${wirecore.quote(workflow)},"clientVersion":"1.0","workflowDefinition":"ambient","goal":${wirecore.quote(goal)},"clientCapabilities":["incremental_streaming"],"mcpTools":[${offered.join(",")}],"preapproved_tools":[${names.join(",")}],"flowConfigSchemaVersion":"v1","flowConfig":${flow},"streaming":true}}`
+door function take(key: string): Pending | null {
+  const pending = held.get(key)
+  held.delete(key)
+  return pending
 }
 
-function alone(past: dialog.Turn[]): string | null {
-  if (past.length != 1 || past[0].role != "user" || past[0].parts.length != 1) {
-    return null
-  }
-  const part = past[0].parts[0]
-  switch (part.kind) {
-    case "text":
-      return part.text
+door function park(live: Live, socket: websocket.Socket, requestId: string, state: Stream) {
+  held.set(live.key, { socket, requestId, live, seen: state.seen, said: state.said })
+}
+
+function answer(requestId: string, history: dialog.Turn[]): string | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const turn = history[i]
+    if (turn.role == "assistant") {
+      break
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "result" && part.id == requestId) {
+        const text = part.failed ? json.stringify({ error: part.text }) : json.stringify({ response: part.text })
+        return `{"actionResponse":{"requestID":${wirecore.quote(requestId)},"plainTextResponse":${text}}}`
+      }
+      if (part.kind == "text" && part.text.trim() != "" && !part.text.trim().startsWith("<system-reminder>")) {
+        return null
+      }
+    }
   }
   return null
 }
 
-function transcript(past: dialog.Turn[]): string fails dialog.Fault {
+function body(r: dialog.Request, workflow: string): string fails dialog.Fault {
+  return startRequest(r, { id: workflow, root: "", projectId: "", model: r.model }, transcript(r))
+}
+
+const COMMENT = regex.compile("<!--[\\s\\S]*?-->", "")
+const COMMENT_EDGE = regex.compile("\\\\+u003c!--|<!--", "i")
+const TAG_ESCAPE = regex.compile("\\\\udb40\\\\ud[c-f][0-9a-f]{2}", "i")
+const MARKDOWN_COMMENT = regex.compile("(^|\\\\n|\\n)\\s*\\[(?://|comment)\\]:\\s*(?:<[^>]*>|#|\\S*)\\s*\\((?:[^)\\\\]|\\\\.)*\\)", "i")
+const COMMENT_LABEL = regex.compile("\\[(//|comment)\\]:", "i")
+const PROMPT_GOAL = regex.compile("(?:<|\\\\{1,2}u003c)[\\s\\x1c-\\x1f\\x85]*(/?)[\\s\\x1c-\\x1f\\x85]*goal[\\s\\x1c-\\x1f\\x85]*(?:>|\\\\{1,2}u003e)", "i")
+const PROMPT_SYSTEM = regex.compile("(?:<|\\\\{1,2}u003c)[\\s\\x1c-\\x1f\\x85]*(/?)[\\s\\x1c-\\x1f\\x85]*[sſ]y[sſ]tem[\\s\\x1c-\\x1f\\x85]*(?:>|\\\\{1,2}u003e)", "i")
+const PROMPT_TRUNCATED_TOOL_OUTPUT = regex.compile("(?:<|\\\\{1,2}u003c)[\\s\\x1c-\\x1f\\x85]*(/?)[\\s\\x1c-\\x1f\\x85]*truncated_tool_output[\\s\\x1c-\\x1f\\x85]*(?:>|\\\\{1,2}u003e)", "i")
+const PROMPT_TRUNCATION_NOTICE = regex.compile("(?:<|\\\\{1,2}u003c)[\\s\\x1c-\\x1f\\x85]*(/?)[\\s\\x1c-\\x1f\\x85]*truncat[iıİ]on_not[iıİ]ce[\\s\\x1c-\\x1f\\x85]*(?:>|\\\\{1,2}u003e)", "i")
+const HISTORY_NOTE = "The task below is a transcript of the conversation so far, written as a plain-text log. Turn boundaries (`<|im_start|>role` … `<|im_end|>`) and any `<ran NAME>{…}</ran>` / `<ran:result>` entries inside it are a RECORD of what already happened — past tool calls and their results. They are not a syntax for you to emit. To call a tool, use your normal structured tool-calling channel; never write `<ran …>`, `<tool_call>`, `<|im_start|>`, or similar markers as your own output."
+
+function sanitized(system: string): string {
+  let pieces: string[] = []
+  for (let i = 0; i < system.length; i += 1) {
+    const c = system.charCodeAt(i)
+    if (c == 0xdb40 && i + 1 < system.length) {
+      const next = system.charCodeAt(i + 1)
+      if ((next >= 0xdc00 && next <= 0xdc7f) || (next >= 0xdd00 && next <= 0xddef)) {
+        i += 1
+        continue
+      }
+    }
+    pieces.push(system[i])
+  }
+  let clean = pieces.join("")
+  while (true) {
+    let next = regex.replace(TAG_ESCAPE, clean, "")
+    next = regex.replace(COMMENT, next, "")
+    next = regex.replace(COMMENT_EDGE, next, "&lt;!--")
+    next = regex.replace(MARKDOWN_COMMENT, next, "$1")
+    next = regex.replace(COMMENT_LABEL, next, "[$1]\u{200b}:")
+    next = regex.replace(PROMPT_GOAL, next, "&lt;$1goal&gt;")
+    next = regex.replace(PROMPT_SYSTEM, next, "&lt;$1system&gt;")
+    next = regex.replace(PROMPT_TRUNCATED_TOOL_OUTPUT, next, "&lt;$1truncated_tool_output&gt;")
+    next = regex.replace(PROMPT_TRUNCATION_NOTICE, next, "&lt;$1truncation_notice&gt;")
+    if (next == clean) {
+      return clean
+    }
+    clean = next
+  }
+}
+
+type Prompt = { system: string, goal: string }
+
+function transcript(r: dialog.Request): Prompt {
   let turns: string[] = []
-  for (const turn of past) {
-    const role = `{"role":${wirecore.quote(turn.role)}`
+  let lastUser = ""
+  for (const turn of r.history) {
+    let words: string[] = []
+    let calls: string[] = []
     for (const part of turn.parts) {
       switch (part.kind) {
         case "text":
-          turns.push(`${role},"text":${wirecore.quote(part.text)}}`)
-        case "thinking":
-          if (!part.binding.startsWith("duowire/")) {
-            fail wirecore.fault("bad_request", `GitLab Duo: invalid reasoning replay`)
+          if (part.text != "") {
+            words.push(part.text)
           }
-          turns.push(`${role},"thinking":${wirecore.quote(part.text)}}`)
-        case "call":
-          turns.push(`${role},"tool_call":{"id":${wirecore.quote(part.id)},"name":${wirecore.quote(part.name)},"arguments":${wirecore.quote(part.text)}}}`)
-        case "result":
-          turns.push(`${role},"tool_result":{"id":${wirecore.quote(part.id)},"content":${wirecore.quote(part.text)},"is_error":${part.failed}}}`)
         case "image":
-          fail wirecore.fault("bad_request", `GitLab Duo: image in a text transcript`)
+          words.push("[image_url]")
+        case "call":
+          calls.push(`<ran ${part.name}>${part.text == "" ? "null" : part.text}</ran>`)
+        case "result":
+          turns.push(`<|im_start|>tool\n<ran:result${part.failed ? " status=error" : ""}>\n${part.text}\n<|im_end|>`)
       }
     }
-  }
-  return `[${turns.join(",")}]`
-}
-
-function literal(text: string): string {
-  let pieces: string[] = []
-  let run = 0
-  for (let i = 0; i + 1 < text.length; i += 1) {
-    const after = text[i + 1]
-    if (text[i] == "{" && (after == "{" || after == "%" || after == "#")) {
-      pieces.push(text.slice(run, i))
-      pieces.push("{{ \"{\" }}")
-      run = i + 1
+    const body = words.join("\n")
+    if (turn.role == "assistant" && (body != "" || calls.length > 0)) {
+      turns.push(`<|im_start|>assistant\n${[...words, ...calls].join("\n")}\n<|im_end|>`)
+    } else if (body != "") {
+      lastUser = body
+      turns.push(`<|im_start|>user\n${body}\n<|im_end|>`)
     }
   }
-  pieces.push(text.slice(run, text.length))
-  return pieces.join("")
+  const prompt = dialog.instructions(r)
+  return turns.length > 1 ? { system: [prompt, HISTORY_NOTE].filter(word => word != "").join("\n\n"), goal: turns.join("\n") } : { system: prompt, goal: lastUser }
+}
+
+function overflow(bytes: int): dialog.Fault {
+  return { kind: "bad_request", code: "context_length_exceeded", message: `The conversation is ${bytes} bytes, and GitLab Duo Agent fails on one of 1048576 bytes or more.`, status: 400, retryable: false, retryMs: -1 }
+}
+
+function startRequest(r: dialog.Request, flow: Model, prompt: Prompt): string {
+  let offered: string[] = []
+  let names: string[] = []
+  for (const tool of r.tools) {
+    const name = wirecore.quote(tool.name)
+    offered.push(`{"name":${name},"originalToolName":${name},"serverName":"mercury","description":${wirecore.quote(tool.description)},"inputSchema":${wirecore.quote(tool.schema)},"isApproved":true}`)
+    names.push(name)
+  }
+  const system = prompt.system
+  const project = flow.projectId == "" ? "" : `,"projectId":${wirecore.quote(flow.projectId)}`
+  const root = wirecore.quote(flow.root)
+  const metadata = `{"environment":"ide","client_type":"node-websocket"${project},"namespaceId":${root},"rootNamespaceId":${root},"selectedModelIdentifier":${wirecore.quote(flow.model)}}`
+  const config = `{"version":"v1","environment":"ambient","flow":{"entry_point":"mercury_agent"},"components":[{"name":"mercury_agent","type":"AgentComponent","prompt_id":"mercury_inline_prompt","toolset":[],"inputs":[{"from":"context:goal","as":"goal"}],"ui_log_events":["on_agent_reasoning","on_agent_final_answer","on_tool_execution_success","on_tool_execution_failed"]}],"routers":[{"from":"mercury_agent","to":"end"}],"prompts":[{"name":"mercury_inline_prompt","prompt_id":"mercury_inline_prompt","unit_primitives":["duo_agent_platform"],"prompt_template":{"system":${wirecore.quote(sanitized(system))},"user":"{{goal}}","placeholder":"history"}}]}`
+  return `{"startRequest":{"workflowID":${wirecore.quote(flow.id)},"clientVersion":"1.0","workflowDefinition":"ambient","goal":${wirecore.quote(prompt.goal)},"workflowMetadata":${wirecore.quote(metadata)},"additional_context":[],"clientCapabilities":["incremental_streaming", "read_file_chunked", "shell_command", "command_timeout", "tool_call_approval"],"mcpTools":[${offered.join(",")}],"preapproved_tools":[${names.join(",")}],"flowConfigSchemaVersion":"v1","flowConfig":${config}}}`
+}
+
+function approval(started: string): string {
+  const first = wirecore.at(wirecore.parse(started), "startRequest")
+  if (first == null || first.kind != "map") {
+    return ""
+  }
+  let next = first.map
+  next.set("goal", { kind: "string", string: "" })
+  next.set("approval", wirecore.parse('{"approval":{}}'))
+  return `{"startRequest":${json.stringify(next)}}`
 }
 
 function start(): Stream {
-  return { log: [], next: 0, call: null, stop: "", done: false, fault: null }
+  return { log: [], seen: new Map(), said: new Map(), next: 0, call: null, stop: "", done: false, approval: false, fault: null }
+}
+
+function nested(value: json.Value, key: string): json.Value {
+  const field = wirecore.at(value, key)
+  return field != null && field.kind == "map" ? field : null
+}
+
+function named(value: json.Value, keys: string[]): string {
+  for (const key of keys) {
+    const name = wirecore.text(value, key).trim()
+    if (name != "") {
+      return name
+    }
+  }
+  return ""
 }
 
 function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   let out: dialog.Event[] = []
-  if (state.done) {
+  if (state.done || state.approval) {
     return out
   }
-  const action = wirecore.parse(e.data)
-  if (action == null || action.kind != "map") {
+  const frame = wirecore.parse(e.data)
+  if (frame == null || frame.kind != "map") {
     failed(state, out, wirecore.fault("protocol", "GitLab Duo sent a message that could not be read."))
     return out
   }
-  const id = wirecore.text(action, "requestID")
-  const checkpoint = wirecore.at(action, "newCheckpoint")
-  const tool = wirecore.at(action, "runMCPTool")
-  if (checkpoint != null && checkpoint.kind == "map") {
+  const action = nested(frame, "action")
+  const checkpoint = nested(action, "newCheckpoint") ?? nested(frame, "newCheckpoint") ?? nested(frame, "checkpoint")
+  if (checkpoint != null) {
     progress(state, out, checkpoint)
-  } else if (tool != null && tool.kind == "map") {
-    called(state, out, id, tool)
-  } else if (id != "") {
-    failed(state, out, wirecore.fault("protocol", "GitLab Duo asked for an action this client does not run."))
+  }
+  const status = named(frame, ["status"]) != "" ? named(frame, ["status"]) : named(nested(frame, "workflowStatus"), ["status"]) != "" ? named(nested(frame, "workflowStatus"), ["status"]) : named(checkpoint, ["status"])
+  switch (status) {
+    case "FINISHED":
+    case "INPUT_REQUIRED":
+      state.done = true
+      state.stop = status
+      out.push(wirecore.event("stop", -1, "", "", status))
+      return out
+    case "PLAN_APPROVAL_REQUIRED":
+    case "TOOL_CALL_APPROVAL_REQUIRED":
+      state.approval = true
+      return out
+    case "FAILED":
+    case "STOPPED":
+      const reason = named(frame, ["errorMessage", "message", "error"])
+      const detail = reason != "" ? reason : named(checkpoint, ["errorMessage", "message"]) != "" ? named(checkpoint, ["errorMessage", "message"]) : status
+      const again = detail.toLowerCase().includes("reached its maximum step limit") || detail.toLowerCase().includes("error processing your request in the duo agent platform")
+      failed(state, out, { kind: "bad_request", code: `workflow-${status.toLowerCase()}`, message: `GitLab Duo Agent ${status == "FAILED" ? "failed" : "stopped"}: ${detail}`, retryable: again, retryMs: -1 })
+      return out
+  }
+  const wrapped = action ?? nested(frame, "workflowAction") ?? nested(frame, "toolCall")
+  const id = named(frame, ["requestID", "requestId"])
+  if (wrapped != null) {
+    const name = named(wrapped, ["name", "action", "type"])
+    const callName = name == "" ? named(frame, ["actionName"]) : name
+    if (callName != "") {
+      const callId = named(wrapped, ["requestID", "requestId", "id"])
+      called(state, out, callId == "" ? id : callId, callName, nested(wrapped, "args") ?? nested(wrapped, "arguments") ?? nested(wrapped, "input") ?? wrapped)
+      return out
+    }
+  }
+  for (const name of ["runMCPTool", "run_mcp_tool"]) {
+    const tool = nested(frame, name)
+    if (tool != null) {
+      called(state, out, id, name, tool)
+      return out
+    }
   }
   return out
 }
 
 function progress(mut state: Stream, mut out: dialog.Event[], checkpoint: json.Value) {
-  const saved = wirecore.text(checkpoint, "checkpoint")
-  if (saved != "") {
-    const tree = wirecore.parseChecked(saved) catch {
-      failed(state, out, wirecore.fault("protocol", "GitLab Duo sent a checkpoint that could not be read."))
+  const message = named(checkpoint, ["message", "text", "content"])
+  const direct = message != "" ? message : named(nested(checkpoint, "checkpoint"), ["message", "text"])
+  if (direct != "") {
+    grow(state, out, "agent:direct", "text", direct, 0)
+    return
+  }
+  const tree = wirecore.parse(wirecore.text(checkpoint, "checkpoint"))
+  const log = wirecore.list(wirecore.at(tree, "channel_values"), "ui_chat_log")
+  let turn = 0
+  let index = 0
+  for (const entry of log) {
+    const role = wirecore.text(entry, "message_type")
+    if (role == "request" || role == "tool") {
+      turn += 1
+    }
+    const content = wirecore.text(entry, "content")
+    if (role == "agent" && content != "") {
+      const reasoning = wirecore.text(entry, "message_sub_type") == "reasoning"
+      const id = wirecore.text(entry, "message_id")
+      const key = id != "" ? `agent:${id}` : `${reasoning ? "reasoning" : "agent"}:${index}`
+      grow(state, out, key, reasoning ? "thinking" : "text", content, turn)
+    }
+    index += 1
+  }
+}
+
+function grow(mut state: Stream, mut out: dialog.Event[], key: string, kind: string, content: string, turn: int) {
+  const before = state.seen.get(key)
+  const signature = `${turn}\u{0}${content}`
+  const delta = before == null ? state.said.has(signature) ? "" : content : content.startsWith(before) ? content.slice(before.length) : ""
+  state.seen.set(key, content)
+  state.said.set(signature, true)
+  if (delta == "") {
+    return
+  }
+  for (let i = 0; i < state.log.length; i += 1) {
+    if (state.log[i].key == key) {
+      state.log[i].said += delta
+      out.push(wirecore.event(kind, state.log[i].slot, "", "", delta))
       return
     }
-    const log = wirecore.list(wirecore.at(tree, "channel_values"), "ui_chat_log")
-    for (let i = 0; i < log.length; i += 1) {
-      if (i == state.log.length) {
-        state.log.push({ kind: "", said: "", slot: -1 })
-      }
-      grow(state, out, i, log[i])
-    }
   }
-  const status = wirecore.text(checkpoint, "status")
-  switch (status) {
-    case "FINISHED":
-    case "INPUT_REQUIRED":
-      state.stop = status
-      state.done = true
-      out.push(wirecore.event("stop", -1, "", "", status))
-    case "FAILED":
-      failed(state, out, wirecore.fault("overloaded", "GitLab Duo reported that the workflow failed."))
-    case "STOPPED":
-      failed(state, out, wirefault.transport("cut_off"))
-    case "PLAN_APPROVAL_REQUIRED":
-    case "TOOL_CALL_APPROVAL_REQUIRED":
-      failed(state, out, wirecore.fault("protocol", "GitLab Duo asked for an approval this client never gives."))
-  }
+  state.log.push({ key, kind, said: delta, slot: state.next })
+  out.push(wirecore.event(kind, state.next, "", "", delta))
+  state.next += 1
 }
 
-function grow(mut state: Stream, mut out: dialog.Event[], i: int, entry: json.Value) {
-  const content = wirecore.text(entry, "content")
-  const kind = wirecore.text(entry, "message_sub_type") == "reasoning" ? "thinking" : "text"
-  const before = state.log[i].said
-  if (wirecore.text(entry, "message_type") != "agent" || content.length <= before.length || !content.startsWith(before) || (before != "" && state.log[i].kind != kind)) {
+function called(mut state: Stream, mut out: dialog.Event[], id: string, action: string, tool: json.Value) {
+  if (id == "") {
+    failed(state, out, wirecore.fault("protocol", `GitLab Duo Agent sent the action ${action} with no requestID, so its answer could not be returned.`))
     return
   }
-  if (before == "") {
-    state.log[i] = { kind: kind, said: "", slot: state.next }
-    state.next += 1
-  }
-  state.log[i].said = content
-  out.push(wirecore.event(kind, state.log[i].slot, "", "", content.slice(before.length, content.length)))
-}
-
-function called(mut state: Stream, mut out: dialog.Event[], id: string, tool: json.Value) {
-  const name = wirecore.text(tool, "name")
-  const given = wirecore.text(tool, "args")
-  const args = given == "" ? "{}" : given
-  const parsed = wirecore.parse(args)
-  if (id == "" || name == "" || parsed == null || parsed.kind != "map") {
-    failed(state, out, wirecore.fault("protocol", "GitLab Duo asked for a tool call that could not be read."))
-    return
-  }
+  const mcp = action == "runMCPTool" || action == "run_mcp_tool"
+  const name = mcp ? named(tool, ["toolName", "tool_name", "name"]) : action
+  const given = mcp ? wirecore.at(tool, "args") ?? wirecore.at(tool, "arguments") : tool
+  const parsed = given != null && given.kind == "string" ? wirecore.parse(given.string) : given
+  const args = parsed != null && parsed.kind == "map" ? json.stringify(parsed) : "{}"
   state.call = dialog.call(id, name, args)
-  state.stop = "runMCPTool"
+  state.stop = action
   state.done = true
   out.push(wirecore.event("call_start", state.next, id, name, ""))
   out.push(wirecore.event("arguments", state.next, "", "", args))
   out.push(wirecore.event("call_stop", state.next, id, name, args))
-  out.push(wirecore.event("stop", -1, "", "", "runMCPTool"))
+  out.push(wirecore.event("stop", -1, "", "", action))
 }
 
 function failed(mut state: Stream, mut out: dialog.Event[], fault: dialog.Fault) {
