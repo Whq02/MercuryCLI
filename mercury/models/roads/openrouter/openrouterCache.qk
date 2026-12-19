@@ -81,41 +81,57 @@ function openrouterChatCache(body: string, model: string, shared: string): strin
   if (request == null || request.kind != "map") {
     return body
   }
+  if (!developer) {
+    return blockMarks(request, anthropic, anthropic)
+  }
   let messages = wirecore.list(request, "messages")
-  let tools = wirecore.list(request, "tools")
-  if (developer) {
-    if (messages.length == 0 || wirecore.text(messages[0], "role") != "system" || wirecore.text(messages[0], "content") != shared) {
-      return body
+  if (messages.length == 0 || wirecore.text(messages[0], "role") != "system" || wirecore.text(messages[0], "content") != shared) {
+    return body
+  }
+  let explicit: Map<string, json.Value> = new Map()
+  explicit.set("mode", "explicit")
+  messages[0] = withField(messages[0], "content", { kind: "list", list: [textPart(shared, "prompt_cache_breakpoint", { kind: "map", map: explicit })] })
+  return rebuilt(request, messages, wirecore.list(request, "tools"))
+}
+
+function claudeChatCache(body: string): string {
+  const request = wirecore.parse(body)
+  return request == null || request.kind != "map" ? body : blockMarks(request, true, false)
+}
+
+function blockMarks(request: json.Value, anthropic: bool, tools: bool): string {
+  let messages = wirecore.list(request, "messages")
+  let listed = wirecore.list(request, "tools")
+  let firstSystem = -1
+  let tail = -1
+  for (let i = 0; i < messages.length; i += 1) {
+    if (!cacheableText(wirecore.at(messages[i], "content"))) {
+      continue
     }
-    let explicit: Map<string, json.Value> = new Map()
-    explicit.set("mode", "explicit")
-    messages[0] = withField(messages[0], "content", { kind: "list", list: [textPart(shared, "prompt_cache_breakpoint", { kind: "map", map: explicit })] })
-  } else {
-    let firstSystem = -1
-    let tail = -1
-    for (let i = 0; i < messages.length; i += 1) {
-      if (!cacheableText(wirecore.at(messages[i], "content"))) {
-        continue
-      }
-      if (wirecore.text(messages[i], "role") != "system") {
-        tail = i
-      } else if (firstSystem < 0) {
-        firstSystem = i
-      }
-    }
-    if (firstSystem >= 0) {
-      messages[firstSystem] = withField(messages[firstSystem], "content", cacheContent(wirecore.at(messages[firstSystem], "content"), anthropic))
-    }
-    if (tail >= 0) {
-      messages[tail] = withField(messages[tail], "content", cacheContent(wirecore.at(messages[tail], "content"), false))
-    }
-    if (anthropic && tools.length > 0) {
-      tools[tools.length - 1] = withField(tools[tools.length - 1], "cache_control", ephemeral())
+    if (wirecore.text(messages[i], "role") != "system") {
+      tail = i
+    } else if (firstSystem < 0) {
+      firstSystem = i
     }
   }
+  if (firstSystem >= 0) {
+    messages[firstSystem] = withField(messages[firstSystem], "content", cacheContent(wirecore.at(messages[firstSystem], "content"), anthropic))
+  }
+  if (tail >= 0) {
+    messages[tail] = withField(messages[tail], "content", cacheContent(wirecore.at(messages[tail], "content"), false))
+  }
+  if (tools && listed.length > 0) {
+    listed[listed.length - 1] = withField(listed[listed.length - 1], "cache_control", ephemeral())
+  }
+  return rebuilt(request, messages, listed)
+}
+
+function rebuilt(request: json.Value, messages: json.Value[], tools: json.Value[]): string {
   let next: Map<string, json.Value> = new Map()
-  for (const [key, held] of request.map) {
-    next.set(key, key == "messages" ? { kind: "list", list: messages } : key == "tools" ? { kind: "list", list: tools } : held)
+  if (request != null && request.kind == "map") {
+    for (const [key, held] of request.map) {
+      next.set(key, key == "messages" ? { kind: "list", list: messages } : key == "tools" ? { kind: "list", list: tools } : held)
+    }
   }
   return json.stringify({ kind: "map", map: next })
 }

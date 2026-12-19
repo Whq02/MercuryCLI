@@ -46,7 +46,7 @@ function flowsOf(id: string): Flows {
     case "qwen-portal":
       return { hosts: qwenPortalSignIn.hosts, start: qwenPortalSignIn.start, refresh: qwenPortalSignIn.refresh, wire: qwenPortalSignIn.wire }
     case "snowflake":
-      return { hosts: snowflakeSignIn.hosts, start: snowflakeSignIn.start, refresh: snowflakeSignIn.refresh, wire: snowflakeSignIn.wire, ambient: snowflakeSignIn.ambient }
+      return { hosts: snowflakeSignIn.hosts, start: snowflakeSignIn.start, refresh: snowflakeSignIn.refresh, wire: snowflakeSignIn.wire, ambient: snowflakeSignIn.ambient, shape: snowflakeSignIn.shape }
     case "xiaomi":
       return { hosts: xiaomiSignIn.hosts, start: xiaomiSignIn.start, wire: xiaomiSignIn.wire }
     case "zai-coding-plan":

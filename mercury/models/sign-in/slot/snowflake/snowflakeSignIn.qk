@@ -44,6 +44,11 @@ function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login
   fail slotSignIn.Ended { message: "Snowflake gave this sign-in no refresh token" }
 }
 
+function shape(_login: slotSignIn.Login, sent: slotSignIn.Sent): slotSignIn.Shaped {
+  const claude = wirecore.text(wirecore.parse(sent.body), "model").startsWith("claude-")
+  return { body: claude ? openrouterCache.claudeChatCache(sent.body) : sent.body, headers: new Map() }
+}
+
 function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
   const openai = ["minimal", "low", "medium", "high"]
   return {
