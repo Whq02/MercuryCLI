@@ -30,7 +30,7 @@ function opened(model: string, efforts: string[], effort: string, slot: MercuryM
     pendingNext: null,
     headings: fresh.headings,
     topGroup: fresh.topGroup,
-    expand: null,
+    expand: pickerRows.expandedDoors(fresh.models, known.no1m),
     initialFilter: "",
     engine: null,
     recentAt: pickerRows.recentOf(known.ledger),

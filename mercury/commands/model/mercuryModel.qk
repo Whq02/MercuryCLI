@@ -249,7 +249,7 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     pendingNext: pending == null ? null : pickerRows.resolveCurrentRowId(fresh.models, engineModel.parseUserSpecifiedModel(pending.setting ?? engineModel.getDefaultEngineModel()), known.no1m),
     headings: fresh.headings,
     topGroup: fresh.topGroup,
-    expand: null,
+    expand: pickerRows.expandedDoors(fresh.models, known.no1m),
     initialFilter: ask?.filter ?? "",
     engine: engine?.picker,
     recentAt: pickerRows.recentOf(known.ledger),

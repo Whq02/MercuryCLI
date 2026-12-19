@@ -21,7 +21,7 @@ function MercuryModelChoicePicker(leading: modelPickerChoice.ModelChoice[], curr
     pendingNext: null,
     headings: pickerHeadings.providerHeadingsOf(facts.identityShown),
     topGroup: pickerRows.seatGroupOf(models, current),
-    expand: null,
+    expand: pickerRows.expandedDoors(models, facts.no1m),
     initialFilter: "",
     engine: null,
     recentAt: null,

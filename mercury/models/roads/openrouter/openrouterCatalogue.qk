@@ -290,6 +290,15 @@ function getOpenrouterModelOptions(): modelOptions.ModelOption[] {
   return rows
 }
 
+function getOpenrouterFullModelOptions(): modelOptions.ModelOption[] {
+  const ready = getOpenrouterAvailability()
+  if (!ready.ready) {
+    return []
+  }
+  const models = heldFor(ready.keySource)?.models ?? []
+  return openrouterCatalogueRows(models, ready.source, models.length)
+}
+
 function openrouterCatalogueRows(models: OpenrouterLiveModel[], source: string, bound: int): modelOptions.ModelOption[] {
   let rows: modelOptions.ModelOption[] = []
   const listedIds = models.map(model => model.id)
