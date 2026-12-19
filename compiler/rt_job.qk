@@ -266,7 +266,11 @@ function begin(h: int, args: int, program: int, code: int, words: int, namedRoot
 }
 
 function ready(state: int, task: int): int {
-  if ((load(task + ATOMIC) == 0 && load(state + HOLD) == 0) || load(state + HEAD) == 0) {
+  return enqueue(state, task, false)
+}
+
+function enqueue(state: int, task: int, foreground: bool): int {
+  if ((!foreground && load(task + ATOMIC) == 0 && load(state + HOLD) == 0) || load(state + HEAD) == 0) {
     return queue(state, task)
   }
   store(task + NEXT, load(state + HEAD))
@@ -797,7 +801,10 @@ function rouse(h: int, state: int): int {
   const first = load(state + READING) != 0 ? 0 : reader(state)
   while (task != 0) {
     const rest = load(task + NEXT)
-    if ((!reads(task) || task == first) && check(h, load(task + PARK), 0)) {
+    const record = load(task + PARK)
+    const key = load(record + KIND) == INPUT && !reads(task)
+    const pressed = key && rt_screen.inputReady(h, record + SCRATCH, load(record + HANDLE), 0)
+    if (pressed || (key ? rt_os.steady(h) >= load(record + END) : (!reads(task) || task == first) && check(h, record, 0))) {
       if (before == 0) {
         store(state + PARKED, rest)
       } else {
@@ -806,7 +813,7 @@ function rouse(h: int, state: int): int {
       if (task == first) {
         store(state + READING, task)
       }
-      ready(state, task)
+      enqueue(state, task, pressed)
       woke += 1
     } else {
       before = task
