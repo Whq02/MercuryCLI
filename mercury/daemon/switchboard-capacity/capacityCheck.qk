@@ -77,7 +77,6 @@ let memorySampleMemo: HeldMemorySample | null = null
 let held: HeldReading | null = null
 let lastSampledAt = 0
 let refreshing = false
-let heldReadingServedFromBackground = false
 
 function availableFromVmStat(text: string): int | null {
   return availableMemory.parseDarwinVmStat(text)
@@ -188,10 +187,6 @@ door function readingAge(now: int): int {
   return now - lastSampledAt
 }
 
-door function servedFromBackground(): bool {
-  return heldReadingServedFromBackground
-}
-
 function refreshHeldReading(): int uses files, shell, clock {
   const memory = refreshMemorySample()
   const sample: SeatReadingSample = { cores: availableCores.availableCores(), availableBytes: memory.availableBytes, read: memory.read, sampledAt: clock.now() }
@@ -207,14 +202,6 @@ function seatCeilingFactsAsync(): SeatCeilingFacts uses files, shell, clock {
   return seatCeilingFacts()
 }
 
-door function serveHeldReadingFromBackground() {
-  heldReadingServedFromBackground = true
-}
-
-door function releaseHeldReading() {
-  heldReadingServedFromBackground = false
-}
-
 function freshSample(): SeatReadingSample uses files, shell, clock {
   const memory = sampleAvailableMemory()
   return { cores: availableCores.availableCores(), availableBytes: memory.availableBytes, read: memory.read, sampledAt: clock.now() }
@@ -226,17 +213,15 @@ function heldMachineSeatReading(): int uses files, shell, clock {
 
 function heldMachineSeatFacts(): HeldReading uses files, shell, clock {
   const standing = heldReading()
-  if (standing == null || readingAge(clock.now()) >= SAMPLE_TTL_MS) {
-    if (servedFromBackground() && standing != null) {
-      if (claimRefresh()) {
-        keepRefresh()
-      }
-      return standing
-    }
+  if (standing == null) {
     const sample = freshSample()
     holdReading(machineSeatReading(sample.cores, sample.availableBytes), sample)
+    return heldReading() ?? { seats: SEAT_FLOOR, sample: null }
   }
-  return heldReading() ?? { seats: SEAT_FLOOR, sample: null }
+  if (readingAge(clock.now()) >= SAMPLE_TTL_MS && claimRefresh()) {
+    keepRefresh()
+  }
+  return standing
 }
 
 function stampedSeats(): int | null uses shell {
