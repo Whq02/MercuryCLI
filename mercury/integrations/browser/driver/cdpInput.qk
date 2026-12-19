@@ -371,14 +371,20 @@ function buttonOf(buttons: int): string {
   return "none"
 }
 
-function mouseMove(mut w: sessionShapes.World, h: int, p: int, x: float, y: float) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+function mouseMove(mut w: sessionShapes.World, h: int, p: int, x: float, y: float) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const state = w.holds[h].pages[p].input
   cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mouseMoved","modifiers":${state.modifiers},"buttons":${state.buttons},"button":${cdp.quote(buttonOf(state.buttons))},"x":${cdp.floatText(x)},"y":${cdp.floatText(y)}}`)
   w.holds[h].pages[p].input.x = x
   w.holds[h].pages[p].input.y = y
 }
 
-function mouseDown(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+function mouseDown(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const state = w.holds[h].pages[p].input
   if ((state.buttons & 1) != 0) {
     fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: prompts.browserDriverPressed("left") }
@@ -388,7 +394,10 @@ function mouseDown(mut w: sessionShapes.World, h: int, p: int) uses files, netwo
   w.holds[h].pages[p].input.buttons = buttons
 }
 
-function mouseUp(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+function mouseUp(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const state = w.holds[h].pages[p].input
   if ((state.buttons & 1) == 0) {
     fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: prompts.browserDriverNotPressed("left") }

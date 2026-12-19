@@ -220,11 +220,17 @@ function adoptPages(mut w: sessionShapes.World, h: int): int uses files, network
   return adopted
 }
 
-function armAttachedPage(mut w: sessionShapes.World, h: int, p: int) uses network, random, secrets {
+function armAttachedPage(mut w: sessionShapes.World, h: int, p: int) uses network, random, secrets
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   cdp.post(w, h, w.holds[h].pages[p].session, "Network.enable", "{}")
 }
 
-function adoptAttachedPage(mut w: sessionShapes.World, h: int, p: int): int uses network, random, secrets {
+function adoptAttachedPage(mut w: sessionShapes.World, h: int, p: int): int uses network, random, secrets
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const target = w.holds[h].pages[p].target
   const known = wiring.tabOf(w, h, target)
   if (known >= 0) {
@@ -244,7 +250,10 @@ function adoptAttachedPage(mut w: sessionShapes.World, h: int, p: int): int uses
   return t
 }
 
-function adoptPopup(mut w: sessionShapes.World, h: int, p: int, t: int) uses files, network, shell, clock, random, secrets {
+function adoptPopup(mut w: sessionShapes.World, h: int, p: int, t: int) uses files, network, shell, clock, random, secrets
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const url = w.holds[h].pages[p].url
   const target = w.holds[h].pages[p].target
   const openerTarget = w.tabs[t].target

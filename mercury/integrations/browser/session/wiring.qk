@@ -148,11 +148,17 @@ function isMainNavigation(w: sessionShapes.World, h: int, p: int, request: sessi
   return request.navigation && request.frame == cdpPage.mainFrame(w, h, p)
 }
 
-function settleNav(mut w: sessionShapes.World, h: int, p: int) {
+function settleNav(mut w: sessionShapes.World, h: int, p: int)
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   w.holds[h].pages[p].wiring.navWatch.pendingUrl = null
 }
 
-function settleFrame(mut w: sessionShapes.World, h: int, p: int) {
+function settleFrame(mut w: sessionShapes.World, h: int, p: int)
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const frames = w.holds[h].pages[p].wiring.navWatch.frames
   w.holds[h].pages[p].wiring.navWatch.frames = frames > 0 ? frames - 1 : 0
 }
@@ -204,7 +210,10 @@ function pageClosed(mut w: sessionShapes.World, h: int, target: string) uses fil
   }
 }
 
-function crashed(mut w: sessionShapes.World, h: int, p: int) uses clock {
+function crashed(mut w: sessionShapes.World, h: int, p: int) uses clock
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   w.holds[h].pages[p].crashed = true
   const t = tabOf(w, h, w.holds[h].pages[p].target)
   if (t >= 0 && !w.tabs[t].crashed) {
@@ -286,7 +295,10 @@ function docResponse(mut w: sessionShapes.World, h: int, p: int, url: string, de
   w.holds[h].pages[p].wiring.docResponses = kept.length > 32 ? kept.slice(1) : kept
 }
 
-function docType(w: sessionShapes.World, h: int, p: int, url: string): string | null {
+function docType(w: sessionShapes.World, h: int, p: int, url: string): string | null
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   for (const d of w.holds[h].pages[p].wiring.docResponses) {
     if (d.url == url) {
       return d.type
@@ -408,7 +420,10 @@ function requestFailed(mut w: sessionShapes.World, h: int, p: int, request: sess
   capture(w, h, p, "net", prompts.browserNetFailed(request.method, redactUrl(request.url), errorText, resourceType(request.type)))
 }
 
-function said(mut w: sessionShapes.World, h: int, p: int, kind: string, text: string, from: string) uses clock {
+function said(mut w: sessionShapes.World, h: int, p: int, kind: string, text: string, from: string) uses clock
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   if (w.holds[h].attached == null || from == w.holds[h].pages[p].shown) {
     capture(w, h, p, kind, text)
   }
@@ -463,7 +478,10 @@ function consoleCalled(mut w: sessionShapes.World, h: int, p: int, params: json.
   finishConsole(w, h, p)
 }
 
-function consoleValue(mut w: sessionShapes.World, h: int, p: int, id: int, response: json.Value) uses clock {
+function consoleValue(mut w: sessionShapes.World, h: int, p: int, id: int, response: json.Value) uses clock
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   for (let i = 0; i < w.holds[h].pages[p].consoleWaits.length; i += 1) {
     const asked = w.holds[h].pages[p].consoleWaits[i].asked
     for (let k = 0; k < asked.length; k += 1) {
@@ -480,7 +498,10 @@ function consoleValue(mut w: sessionShapes.World, h: int, p: int, id: int, respo
   finishConsole(w, h, p)
 }
 
-function finishConsole(mut w: sessionShapes.World, h: int, p: int) uses clock {
+function finishConsole(mut w: sessionShapes.World, h: int, p: int) uses clock
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   const waits = w.holds[h].pages[p].consoleWaits
   let kept: sessionShapes.ConsoleWait[] = []
   let ready: sessionShapes.ConsoleWait[] = []
@@ -753,7 +774,10 @@ function downloadMoved(mut w: sessionShapes.World, h: int, params: json.Value) u
   }
 }
 
-function downloadInNewTab(mut w: sessionShapes.World, h: int, p: int, download: sessionShapes.DownloadNotice) uses clock {
+function downloadInNewTab(mut w: sessionShapes.World, h: int, p: int, download: sessionShapes.DownloadNotice) uses clock
+  requires h >= 0 && h < w.holds.length
+  requires p >= 0 && p < w.holds[h].pages.length
+{
   w.holds[h].pages[p].wiring.downloads.count += 1
   w.holds[h].pages[p].wiring.downloads.last = download
   capture(w, h, p, "download", prompts.browserDownloadInNewTab(download.filename, download.url))
