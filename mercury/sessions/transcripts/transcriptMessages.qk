@@ -797,6 +797,9 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
       turns[last].parts = turns[last].parts.concat(parts)
       if (turns[last].id == null && prompt(row)) {
         turns[last].id = rowGraph.uuidOf(row)
+        if (at != null) {
+          turns[last].at = at
+        }
       }
       if (usage != null) {
         turns[last].usage = usage
