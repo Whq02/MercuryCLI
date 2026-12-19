@@ -98,10 +98,10 @@ function cents(amount: float): float {
   return Math.round(amount * hundred) / hundred
 }
 
+const STANDARD_GB_MONTH = 0.09
+
 function networkMonthly(size: int): float {
-  const first: float = min(size, 1000)
-  const rest: float = max(0, size - 1000)
-  return cents(first * 0.07 + rest * 0.05)
+  return cents(size * STANDARD_GB_MONTH)
 }
 
 function volumePrice(kind: string, price: float): string {

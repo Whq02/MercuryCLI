@@ -340,7 +340,7 @@ function mirrorToVolume(runpodHost: hostVendors.HostVendor | null, vastHost: hos
     }
     return action == null ? cancelled() : null
   }
-  const how = ask({ step: "fast-load-how", title: recipe.label + " \u{b7} How?", found: spendSpelling.fixed(recipe.weightsGb, 2) + " GB of weights \u{b7} " + (vastDisk != null ? vastVolumes.vastVolumeState(recipe, vastDisk) : "not kept"), willRun: "Choose where to keep this model. No disk has been created.", rows: [{ value: "network", label: "Runpod network volume \u{b7} one data centre \u{b7} $0.07/GB/month" }, { value: "global", label: "Runpod global volume (beta) \u{b7} any data centre \u{b7} $0.09/GB/month + IOPS" }, ...vastRow, { value: "ssh", label: "My own bank over SSH \u{b7} mercury host" }, { value: "back", label: "Back" }] })
+  const how = ask({ step: "fast-load-how", title: recipe.label + " \u{b7} How?", found: spendSpelling.fixed(recipe.weightsGb, 2) + " GB of weights \u{b7} " + (vastDisk != null ? vastVolumes.vastVolumeState(recipe, vastDisk) : "not kept"), willRun: "Choose where to keep this model. No disk has been created.", rows: [{ value: "network", label: `Runpod network volume \u{b7} one data centre \u{b7} $${spendSpelling.fixed(hostVolumes.STANDARD_GB_MONTH, 2)}/GB/month` }, { value: "global", label: "Runpod global volume (beta) \u{b7} any data centre \u{b7} $0.09/GB/month + IOPS" }, ...vastRow, { value: "ssh", label: "My own bank over SSH \u{b7} mercury host" }, { value: "back", label: "Back" }] })
   if (how == null) {
     return cancelled()
   }
