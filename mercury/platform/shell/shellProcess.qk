@@ -18,7 +18,7 @@ function watched(id: string): int uses files, shell, clock, random, screen, netw
   const confined = task.confined
   const env = task.env
   try {
-    const handed = subprocessEnv.handedOnSecrets()
+    const handed = subprocessEnv.handedOnSecrets(false)
     child = env == null ? shell.start(task.frame, { confine: confined, session: true, secrets: handed }) : shell.start(task.frame, { env, confine: confined, session: true, secrets: handed })
   } catch (e: shell.NotStarted) {
     shellTaskState.settle(id, 1, "unstarted", clock.now())

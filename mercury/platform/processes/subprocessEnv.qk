@@ -243,10 +243,10 @@ function languageServerEnv(): Map<string, string> uses files, shell {
   return clone
 }
 
-function handedOnSecrets(): string[] uses files, shell {
+function handedOnSecrets(stripProviderCredentials: bool): string[] uses files, shell {
   const platform = files.system()
   let withheld = [...ALWAYS_STRIP_TOKEN_VARS]
-  if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION"))) {
+  if (stripProviderCredentials || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION"))) {
     withheld = withheld.concat(credentialEnvSpellings.childWithheldCredentialEnvVars())
   }
   if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_ENV_SCRUB"))) {

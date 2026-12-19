@@ -11,7 +11,7 @@ type CommandHookRun = { command: string, shell: string, name: string, event: str
 
 type Started = { child: int, end: CommandHookEnd | null, startedAt: int, deadline: int, timeoutMs: int, carried: string }
 
-type Prepared = { command: string, env: Map<string, string>, cwd: string }
+type Prepared = { command: string, env: Map<string, string>, cwd: string, secrets: string[] }
 
 type Spawned = { child: int, carried: string }
 
@@ -94,7 +94,7 @@ function prepareCommand(run: CommandHookRun, sessionId: string): Prepared uses f
   if (cwd != wanted) {
     debugLog.logForDebugging(`hook cwd ${wanted} is gone; running in ${cwd} instead`, "warn")
   }
-  return { command, env, cwd }
+  return { command, env, cwd, secrets: subprocessEnv.handedOnSecrets(true) }
 }
 
 function hookEnvFilePath(event: string, index: int, sessionId: string): string uses files, shell {
@@ -108,10 +108,10 @@ function spawnHook(run: CommandHookRun, prepared: Prepared): Spawned uses files,
     if (pwsh == null) {
       fail Unprepared { detail: `No PowerShell on PATH (pwsh or powershell) for hook "${run.command}", which asks for it: install PowerShell, or remove "shell": "powershell" so the hook runs under bash.` }
     }
-    return { child: shell.start([pwsh, ...powershellProvider.buildPowerShellArgs(prepared.command)], { env: prepared.env, cwd: prepared.cwd }), carried: "" }
+    return { child: shell.start([pwsh, ...powershellProvider.buildPowerShellArgs(prepared.command)], { env: prepared.env, cwd: prepared.cwd, secrets: prepared.secrets }), carried: "" }
   }
   if (files.system() != "windows") {
-    return { child: shell.start(prepared.command, { env: prepared.env, cwd: prepared.cwd }), carried: "" }
+    return { child: shell.start(prepared.command, { env: prepared.env, cwd: prepared.cwd, secrets: prepared.secrets }), carried: "" }
   }
   const bash = windowsShellRoad.hookBashShell(run.command) catch (e: windowsShellRoad.NoBash) {
     fail Unprepared { detail: e.message }
@@ -119,7 +119,7 @@ function spawnHook(run: CommandHookRun, prepared: Prepared): Spawned uses files,
   const env = windowsShellRoad.hookBashEnv(prepared.env)
   if (windowsShellRoad.windowsBashRoad().kind == "engine" || msysArgv.msysArgvCarries(prepared.command, env)) {
     const command = windowsShellRoad.windowsBashRoad().kind == "engine" ? prepared.command : msysArgv.protectBackslashRunsFromMsysArgv(prepared.command)
-    return { child: shell.start([bash, "-c", command], { env, cwd: prepared.cwd }), carried: "" }
+    return { child: shell.start([bash, "-c", command], { env, cwd: prepared.cwd, secrets: prepared.secrets }), carried: "" }
   }
   const file = `${filesPath.tmpdir()}\\mercury-hook-${numerals.hex(random.bytes(6))}`
   const mark = numerals.hex(random.bytes(6))
@@ -128,7 +128,7 @@ function spawnHook(run: CommandHookRun, prepared: Prepared): Spawned uses files,
   }
   const gone: msysArgv.Gone = { words: `The hook did not run: the file that carries its command to bash is gone (${file}).`, exit: 2, mark }
   const line = msysArgv.protectBackslashRunsFromMsysArgv(msysArgv.msysSourceLine(windowsPaths.windowsPathToPosixPath(file), gone))
-  const child = shell.start([bash, "-c", line], { env, cwd: prepared.cwd }) catch (e: shell.NotStarted) {
+  const child = shell.start([bash, "-c", line], { env, cwd: prepared.cwd, secrets: prepared.secrets }) catch (e: shell.NotStarted) {
     dropCarried(file)
     fail e
   }
