@@ -70,7 +70,7 @@ src/platform/text/diff.ts -> mercury/platform/text/diff.qk
 src/platform/storage/yaml.ts -> mercury/platform/storage/yaml.qk
 src/platform/text/frontmatterParser.ts -> mercury/platform/text/frontmatterParser.qk
 src/platform/settings/markdownConfigLoader.ts -> mercury/platform/settings/markdownConfigLoader.qk
-src/platform/product/product.ts -> mercury/platform/product/product.qk
+src/platform/product/product.ts -> mercury/platform/product/product.qk (no package URL: the repository this product is published from is not settled)
 src/platform/secrets/detectSecrets.ts -> mercury/platform/secrets/detectSecrets.qk
 src/platform/shell/shellRecord.ts -> mercury/platform/shell/shellRecord.qk
 src/platform/shell/shellExec.ts -> mercury/platform/shell/shellExec.qk (an engine run is one engine process a command; the persistent engine session comes with engineSession)
@@ -240,7 +240,7 @@ src/platform/storage/boxLock.ts -> mercury/platform/storage/boxLock.qk
 src/platform/processes/pidAlive.ts -> mercury/platform/processes/pidAlive.qk
 src/platform/storage/lockfile.ts -> not needed: files.lock is the door's own lock, held until unlock or the process ends
 src/platform/repo-host/repoHost.ts -> mercury/platform/repo-host/repoHost.qk (the review context says no live diagnostics provider: the pending LSP count is kept in the language-server actor's world, which nothing outside it reads yet)
-src/platform/repo-host/ghIssue.ts -> mercury/platform/repo-host/ghIssue.qk
+src/platform/repo-host/ghIssue.ts -> mercury/platform/repo-host/ghIssue.qk (no issue repository unless MERCURY_ISSUES_REPO_URL names one)
 src/platform/repo-host/runWatch.ts -> mercury/platform/repo-host/runWatch.qk
 src/platform/images/stagedImages.ts -> mercury/platform/images/stagedImages.qk
 src/platform/images/phoneImages.ts -> mercury/platform/images/phoneImages.qk
@@ -343,7 +343,7 @@ src/platform/files/tempFilePath.ts -> mercury/platform/files/filesPath.qk (folde
 src/platform/observability/stats.tsx -> not needed: the React context that carried the frame-rate store
 src/platform/update-channel/releaseTarget.ts -> mercury/platform/update-channel/releaseTarget.qk (ours' five targets, named as ./build ready names them, each release asset the binary it writes: mercury-<target>)
 src/platform/update-channel/channelCore.ts -> mercury/platform/update-channel/channelCore.qk (the checksum manifest is ./build ready's SHA256SUMS; the payload descriptors of a node bundle are not needed, a release asset being the binary itself)
-src/platform/update-channel/channelTransport.ts -> mercury/platform/update-channel/channelTransport.qk
+src/platform/update-channel/channelTransport.ts -> mercury/platform/update-channel/channelTransport.qk (no release channel unless MERCURY_UPDATE_CHANNEL_REPO names one, read as today's reads a pinned channel)
 src/platform/update-channel/ghRelease.ts -> mercury/platform/update-channel/ghRelease.qk
 src/platform/update-channel/installLayout.ts -> mercury/platform/update-channel/installLayout.qk (versions/<version>/quicksilver with its manifest, current.txt and previous.txt, the update lock, the launcher at ~/.local/bin/quicksilver or quicksilver.cmd on Windows; the Windows mercury.exe command beside the launcher and its PowerShell entry, the blob store and profile commands are not built yet)
 src/platform/update-channel/updateService.ts -> mercury/platform/update-channel/updateService.qk (status, check, update and rollback, a release archive's Ed25519 signature checked against the compiled-in release key; the daemon moved onto the installed version as today's; there is no compile cache to warm)

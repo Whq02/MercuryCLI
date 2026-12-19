@@ -297,7 +297,7 @@ function deleteKeptVolume(client: runpod.RunpodClient, id: string, readOnly: hos
 }
 
 function recipeEstimate(recipe: recipes.HostRecipe, kept: bool): string {
-  return llmhostWords.hostSetupEstimate(recipe.engine, recipe.pythonInstall, recipe.image, recipe.diskGb, recipe.weightsGb, kept)
+  return llmhostWords.hostSetupEstimate(recipe.engine, recipe.pythonInstall, recipe.diskGb, recipe.weightsGb, kept)
 }
 
 function fastLoadEstimate(recipe: recipes.HostRecipe, volume: KeptVolume | null): string {

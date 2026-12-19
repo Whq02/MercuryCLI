@@ -4,30 +4,21 @@ const VIEW_TIMEOUT_MS = 15000
 
 const CREATE_TIMEOUT_MS = 60000
 
-const PUBLIC_HOME_SLUG = "Whq02/MercuryCLI"
-
 const SLUG_SHAPE = regex.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "")
 
 const ISSUE_URL = regex.compile("https?://\\S+/issues/\\d+", "")
 
-type IssueAccess = { state: "ok" | "gh-missing" | "not-signed-in" | "no-repo-access", note: string, remedy: string }
+type IssueAccess = { state: "ok" | "no-repo" | "gh-missing" | "not-signed-in" | "no-repo-access", note: string, remedy: string }
 
 type IssueToFile = { slug: string, title: string, bodyFile: string }
 
 type FileIssueResult = { state: "filed", url: string } | { state: "failed", note: string, remedy: string }
 
-function issueRepoSlug(): string uses shell {
+const NO_ISSUE_REPO: IssueAccess = { state: "no-repo", note: "no issue repository is set", remedy: "set MERCURY_ISSUES_REPO_URL to its GitHub URL or owner/repo slug" }
+
+function issueRepoSlug(): string | null uses shell {
   const configured = (flagRegistry.flagEnv("MERCURY_ISSUES_REPO_URL") ?? "").trim()
-  if (configured != "") {
-    if (regex.test(SLUG_SHAPE, configured)) {
-      return configured
-    }
-    const fromUrl = channelCore.repoSlugFromUrl(configured)
-    if (fromUrl != null) {
-      return fromUrl
-    }
-  }
-  return channelCore.repoSlugFromUrl(product.PACKAGE_URL) ?? PUBLIC_HOME_SLUG
+  return regex.test(SLUG_SHAPE, configured) ? configured : channelCore.repoSlugFromUrl(configured)
 }
 
 function issuesPageUrl(slug: string): string {

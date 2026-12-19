@@ -8,16 +8,6 @@
   "ggmlSourceSha256": "b9d78326a718c78caadb2d64663026853f3995587bbce6faf1a35baf1057cbc1",
   "vocabSource": "https://github.com/ggml-org/llama.cpp/blob/5c28615b8266246ce5859320fad5ca622682e4aa/src/llama-vocab.cpp",
   "vocabSourceSha256": "8dae4ad0c94659f37ac34caca3d2eb7d73da8158bae84665bd0a5036c7f34af1",
-  "image": {
-    "ref": "ghcr.io/owner/mercury-llamacpp",
-    "digest": "sha256:6a3433cdaaf5c18e6092f8a2c4b5b5e08fc385e81f5ecd7d6f57d7301ccf495f",
-    "manifest": "sha256:e059e5460eb4c74f26d512ece6a9504e38df27c3d9f03ca91427071f4deae6b0",
-    "revision": "5c28615b8266246ce5859320fad5ca622682e4aa",
-    "cudaArchitectures": "100;103;120",
-    "created": "2026-12-09T09:21:49Z",
-    "readOn": "2026-12-09",
-    "evidence": "OCI labels of the linux/amd64 config read from ghcr.io on 2026-12-09 · says which commit and CUDA targets the binary was built with · not a boot test"
-  },
   "typeCount": 44,
   "types": {
     "F32": 0,

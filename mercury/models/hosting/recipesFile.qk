@@ -2,16 +2,11 @@ const SHIPPED_HOST_RECIPES_PATH = "assets/host/recipes.json"
 const SHIPPED_HOST_RECIPES = carried("vendor/host/recipes.json")
 const HOST_RECIPES_FILE_VERSION = 3
 const HOST_RECIPES_PUBLISHED_AT = "2026-12-09"
-const HOST_RECIPES_FETCH_TTL_MS = 21600000
-const HOST_RECIPES_FETCH_TIMEOUT_MS = 5000
-const FETCHED_FACT_FIELDS = ["verified", "verification", "context", "contextPerSlot", "efforts"]
 const RECIPE_FIELDS = ["id", "label", "model", "gpu", "count", "nodes", "vramGb", "diskGb", "weightsGb", "image", "cuda", "flags", "source", "verification", "verified", "efforts", "pythonInstall", "context", "contextPerSlot", "kvBytesPerToken", "environment", "files", "engine", "imageSource", "install", "weightFile", "chatTemplateFile", "mmproj", "include", "weightManifest"]
 const VERIFICATION_KINDS = ["measured", "documented", "community", "unverified"]
 const EFFORT_WORDS = ["low", "medium", "high", "xhigh", "max"]
 
 type HostRecipesFile = { version: int, publishedAt: string, recipes: recipes.HostRecipe[] }
-
-type HostRecipesCache = { checkedAt: int, url: string, document?: json.Value }
 
 type PrivateHostRecipes = { path?: string, recipes: recipes.HostRecipe[], errors: string[] }
 
@@ -20,7 +15,6 @@ type Checked = { recipe: recipes.HostRecipe | null, issues: string[] }
 type Envelope = { version: int, publishedAt: string, rows: json.Value[], issues: string[] }
 
 let session: recipes.HostRecipe[] = []
-let refreshing = false
 
 door function remembered(): recipes.HostRecipe[] {
   return session
@@ -28,18 +22,6 @@ door function remembered(): recipes.HostRecipe[] {
 
 door function remember(row: recipes.HostRecipe) {
   session = [...session.filter(each => each.id != row.id), row]
-}
-
-door function claimRefresh(): bool {
-  if (refreshing) {
-    return false
-  }
-  refreshing = true
-  return true
-}
-
-door function releaseRefresh() {
-  refreshing = false
 }
 
 function controlOrFormat(c: int): bool {
@@ -453,59 +435,26 @@ function envelopeOf(raw: json.Value): Envelope {
   return { version: version != null && version.kind == "int" ? version.int : 0, publishedAt: publishedAt != null && publishedAt.kind == "string" ? publishedAt.string : "", rows: rows != null && rows.kind == "list" ? rows.list : [], issues }
 }
 
-function canonical(value: json.Value): string {
-  if (value == null || value.kind != "map") {
-    if (value != null && value.kind == "list") {
-      return `[${value.list.map(item => canonical(item)).join(",")}]`
-    }
-    return json.stringify(value)
-  }
-  let names: string[] = []
-  for (const name in value.map) {
-    names.push(name)
-  }
-  return `{${names.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0).map(name => `${json.stringify(name)}:${canonical(value.map.get(name))}`).join(",")}}`
-}
-
 function asValue(recipe: recipes.HostRecipe): json.Value {
   return wirecore.parse(json.stringify(recipe))
-}
-
-function fetchedRowRefusal(row: recipes.HostRecipe, shipped: recipes.HostRecipe[], seen: string[]): string | null {
-  if (seen.includes(row.id)) {
-    return `duplicate id ${row.id}`
-  }
-  const own = shipped.find(each => each.id == row.id)
-  if (own == null) {
-    return `id ${row.id} is not a shipped recipe; a fetched file only updates the facts of shipped recipes`
-  }
-  const mine = asValue(own)
-  const theirs = asValue(row)
-  const changed = RECIPE_FIELDS.filter(field => !FETCHED_FACT_FIELDS.includes(field) && canonical(wirecore.at(theirs, field)) != canonical(wirecore.at(mine, field)))
-  return changed.length > 0 ? `${changed.join(", ")} differ from the shipped recipe ${row.id}; commands, images and shapes change only with a Mercury release` : null
 }
 
 function note(message: string) uses files, shell, clock, random, screen {
   debugLog.logForDebugging(message, "debug")
 }
 
-function parseHostRecipesDocument(raw: json.Value, origin: string, shipped: recipes.HostRecipe[] | null): HostRecipesFile | null uses files, shell, clock, random, screen {
+function parseHostRecipesDocument(raw: json.Value, origin: string): HostRecipesFile | null uses files, shell, clock, random, screen {
   const envelope = envelopeOf(raw)
   if (envelope.issues.length > 0) {
     note(`Host recipes (${origin}): invalid file envelope \u{2014} ${envelope.issues.join("; ")}`)
     return null
   }
-  let seen: string[] = []
   let valid: recipes.HostRecipe[] = []
   for (let index = 0; index < envelope.rows.length; index += 1) {
     const checked = validateRecipe(envelope.rows[index])
     const recipe = checked.recipe
-    const reason = recipe == null ? checked.issues.join("; ") : shipped != null ? fetchedRowRefusal(recipe, shipped, seen) : null
-    if (recipe != null) {
-      seen.push(recipe.id)
-    }
-    if (reason != null || recipe == null) {
-      note(`Host recipes (${origin}): dropped row ${index} \u{2014} ${reason ?? "invalid row"}`)
+    if (recipe == null) {
+      note(`Host recipes (${origin}): dropped row ${index} \u{2014} ${checked.issues.join("; ")}`)
       continue
     }
     valid.push(recipe)
@@ -515,23 +464,6 @@ function parseHostRecipesDocument(raw: json.Value, origin: string, shipped: reci
     return null
   }
   return { version: envelope.version, publishedAt: envelope.publishedAt, recipes: sortUnverifiedLast(valid) }
-}
-
-function hostRecipesCachePath(): string uses files, shell {
-  return paths.join(filesPath.style(), hostStore.hostDirectory(), "recipes.json")
-}
-
-function readHostRecipesCache(path: string): HostRecipesCache | null uses files, shell, clock, random, screen {
-  const text = files.read(path) catch {
-    return null
-  }
-  try {
-    const cache: HostRecipesCache = json.parse(text)
-    return cache
-  } catch {
-    note(`Host recipes cache (${path}) is not a cache record`)
-    return null
-  }
 }
 
 function rememberSessionHostRecipe(recipe: recipes.HostRecipe): recipes.HostRecipe fails hostStore.HostFailed {
@@ -682,68 +614,8 @@ function loadedHostRecipes(): recipes.HostRecipe[] uses files, shell, clock, ran
 
 function catalogueHostRecipes(): recipes.HostRecipe[] uses files, shell, clock, random, screen {
   const compiled: HostRecipesFile = { version: HOST_RECIPES_FILE_VERSION, publishedAt: HOST_RECIPES_PUBLISHED_AT, recipes: sortUnverifiedLast(recipes.HOST_RECIPES) }
-  const shipped = parseHostRecipesDocument(wirecore.parse(SHIPPED_HOST_RECIPES), SHIPPED_HOST_RECIPES_PATH, null)
-  const base = shipped != null && shipped.version >= compiled.version ? shipped : compiled
-  const cachePath = hostRecipesCachePath()
-  const cache = readHostRecipesCache(cachePath)
-  const document = cache?.document
-  if (document == null) {
-    return base.recipes
-  }
-  const envelope = envelopeOf(document)
-  if (envelope.issues.length > 0) {
-    return base.recipes
-  }
-  if (envelope.version <= base.version) {
-    note(`Host recipes: ignoring fetched version ${envelope.version} \u{2264} shipped version ${base.version}`)
-    return base.recipes
-  }
-  return parseHostRecipesDocument(document, cachePath, base.recipes)?.recipes ?? base.recipes
-}
-
-function hostRecipesUrl(): string {
-  const slug = channelCore.repoSlugFromUrl(product.PACKAGE_URL) ?? "Whq02/MercuryCLI"
-  return `https://raw.githubusercontent.com/${slug}/main/${SHIPPED_HOST_RECIPES_PATH}`
-}
-
-function fetchHostRecipes(url: string, cachePath: string, previous: json.Value, now: int) uses files, shell, network, clock, random, screen {
-  let document = previous
-  const answer = fetchDeadline.fetchWithProviderDeadline("host recipes", HOST_RECIPES_FETCH_TIMEOUT_MS, "GET", url, { accept: "application/json" }, "")
-  const fetched = answer.status == 200 ? wirecore.parse(answer.body) : null
-  const parsed = fetched == null ? null : parseHostRecipesDocument(fetched, url, null)
-  const kept = previous == null ? null : envelopeOf(previous)
-  if (answer.status != 200) {
-    note(`Host recipes fetch (${url}) failed: ${answer.status == 0 ? answer.error : `HTTP ${answer.status}`}`)
-  } else if (parsed == null) {
-    note(`Host recipes fetch (${url}) failed: not a recipes file with a valid row`)
-  } else if (kept != null && kept.issues.length == 0 && kept.version > parsed.version) {
-    note(`Host recipes fetch (${url}) failed: version ${parsed.version} is older than the cached version ${kept.version}`)
-  } else {
-    document = fetched
-  }
-  const record: HostRecipesCache = { checkedAt: now, url, document }
-  try {
-    fileStore.publishAtomicSync(cachePath, `${json.stringify(record)}\n`, { mode: 384 })
-  } catch {
-    note(`Host recipes cache (${cachePath}) could not be written`)
-  }
-}
-
-function refreshHostRecipes(now: int) uses files, shell, network, clock, random, screen {
-  if (privacyLevel.isEssentialTrafficOnly()) {
-    return
-  }
-  const url = hostRecipesUrl()
-  const cachePath = hostRecipesCachePath()
-  const cache = readHostRecipesCache(cachePath)
-  if (cache != null && cache.url == url && now - cache.checkedAt >= 0 && now - cache.checkedAt < HOST_RECIPES_FETCH_TTL_MS) {
-    return
-  }
-  if (!claimRefresh()) {
-    return
-  }
-  fetchHostRecipes(url, cachePath, cache?.document, now)
-  releaseRefresh()
+  const shipped = parseHostRecipesDocument(wirecore.parse(SHIPPED_HOST_RECIPES), SHIPPED_HOST_RECIPES_PATH)
+  return (shipped != null && shipped.version >= compiled.version ? shipped : compiled).recipes
 }
 
 function hostRecipeOfRecord(recipe: string, recipeRow: recipes.HostRecipe | null): recipes.HostRecipe | null {

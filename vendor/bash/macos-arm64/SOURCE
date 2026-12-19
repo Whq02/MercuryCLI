@@ -47,7 +47,7 @@ The corresponding source is the GNU release tarball with the official patches ap
     sha256 df217ed3a9122aa2286d9b67bbe348661b6a9db262b580c29150dae55d532896
 Each file is signed by the bash maintainer: the .sig beside it on the same server, key 7C0135FB088AAF6C66C650B9BB5869F064EA74AB.
 
-How this binary was built, by scripts/vendor/build-bash.ts from vendor/bash.lock.json of the Mercury source tree (https://github.com/Whq02/MercuryCLI):
+How this binary was built, by scripts/vendor/build-bash.ts from vendor/bash.lock.json of the Mercury source tree:
   CFLAGS=-O2 ./configure --without-bash-malloc --disable-nls --enable-readline --without-installed-readline ac_cv_func_strchrnul=no bash_cv_func_strchrnul_works=no
   make YACC=false
   toolchain: Apple clang version 21.0.0 (clang-2100.3.34.2); macOS SDK 27.0; deployment target 13.5

@@ -83,7 +83,7 @@ function statusJson(status: updateService.ChannelStatus, provenance: Provenance)
   for (const version of status.versionsPresent) {
     present.push(version)
   }
-  const out: Map<string, json.Value> = { mode: "status", runningVersion: status.runningVersion, installedVersion: textOrNull(status.installedVersion), installedPointer: status.installedPointer, previousVersion: textOrNull(status.previousVersion), versionsPresent: present, versionsDir: status.versionsDir, shim: status.shim, shimPath: status.shimPath, channelRepo: status.channelRepo, access, provenance: record }
+  const out: Map<string, json.Value> = { mode: "status", runningVersion: status.runningVersion, installedVersion: textOrNull(status.installedVersion), installedPointer: status.installedPointer, previousVersion: textOrNull(status.previousVersion), versionsPresent: present, versionsDir: status.versionsDir, shim: status.shim, shimPath: status.shimPath, channelRepo: textOrNull(status.channelRepo), access, provenance: record }
   return out
 }
 
@@ -161,7 +161,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       `versions present:  ${read.versionsPresent.length > 0 ? read.versionsPresent.join(", ") : "(none)"}`,
       `versions dir:      ${read.versionsDir}`,
       `stable command:    ${read.shimPath} (${read.shim})`,
-      `channel:           ${read.channelRepo} (GitHub releases \u{2014} read anonymously, or through gh when it is signed in)`,
+      `channel:           ${read.channelRepo != null ? `${read.channelRepo} (GitHub releases \u{2014} read anonymously, or through gh when it is signed in)` : "(none)"}`,
       `channel access:    ${accessWords(read.access)}`,
     ]
     return read.installedPointer == "unreadable" ? bad(reinstall, lines.join("\n")) : ok(lines.join("\n"))

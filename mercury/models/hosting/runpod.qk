@@ -112,10 +112,6 @@ door function clusterReadError(client: RunpodClient): string | null {
   return clusterFailures.get(client.id)
 }
 
-door function refreshing(now: int) uses files, shell, network, clock, random, screen {
-  jobs.kept(spawn recipesFile.refreshHostRecipes(now))
-}
-
 function stockRank(value: string | null): int {
   return value == "HIGH" ? 3 : value == "MEDIUM" ? 2 : value == "LOW" ? 1 : 0
 }
@@ -303,7 +299,6 @@ function sortOffers(mut rows: HostOffer[]) {
 }
 
 function offers(client: RunpodClient): HostOffer[] uses files, shell, network, clock, random, screen fails RunpodHttpError | hostHttp.HostVendorNetworkError | hostHttp.HostVendorShapeError {
-  refreshing(clock.now())
   const allRecipes = recipesFile.currentHostRecipes()
   const single = allRecipes.filter(recipe => (recipe.nodes ?? 1) == 1)
   let found: HostOffer[] = []

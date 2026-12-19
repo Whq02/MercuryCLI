@@ -10,8 +10,6 @@ type ReleaseSelection = { state: "update-available", tag: string, version: Priva
 
 type ChecksumLookup = { state: "ok", sha256: string } | { state: "missing-entry" } | { state: "duplicate-entry", count: int } | { state: "malformed", note: string }
 
-type ChannelRepo = { slug: string, source: "override" | "packaged" | "fallback" }
-
 const VERSION_RE = regex.compile("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([a-z]+)\\.([1-9]\\d*))?$", "")
 
 const CHECKSUM_LINE = regex.compile("^([0-9a-fA-F]{64}) [ *](.+)$", "")
@@ -23,8 +21,6 @@ const REPO_SLUG_OF_URL = regex.compile("github\\.com[/:]([^/]+)/([^/]+?)(?:\\.gi
 const CHECKSUM_MANIFEST_NAME = "SHA256SUMS"
 
 const SIGNED_ARCHIVES_FIRST_VERSION = "1.1.1"
-
-const PUBLIC_HOME_SLUG = "Whq02/MercuryCLI"
 
 function formatPrivateVersion(v: PrivateVersion): string {
   const core = `${v.major}.${v.minor}.${v.patch}`
@@ -192,16 +188,9 @@ function repoSlugFromUrl(url: string): string | null {
   return `${regex.group(m, url, 1) ?? ""}/${regex.group(m, url, 2) ?? ""}`
 }
 
-function resolveChannelRepo(override: string | null, packagedUrl: string | null): ChannelRepo {
+function resolveChannelRepo(override: string | null): string | null {
   const pinned = (override ?? "").trim()
-  if (regex.test(SLUG_SHAPE, pinned)) {
-    return { slug: pinned, source: "override" }
-  }
-  const packaged = packagedUrl == null ? null : repoSlugFromUrl(packagedUrl)
-  if (packaged != null) {
-    return { slug: packaged, source: "packaged" }
-  }
-  return { slug: PUBLIC_HOME_SLUG, source: "fallback" }
+  return regex.test(SLUG_SHAPE, pinned) ? pinned : null
 }
 
 function rateLimitResetMinutes(rateLimitReset: string | null, retryAfter: string | null, nowMs: int): int | null {

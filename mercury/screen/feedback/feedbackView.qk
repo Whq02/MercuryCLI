@@ -114,7 +114,7 @@ function feedbackView(v: View, width: int): settingsPopup.Body {
           rows = rows.concat(wrapped(formUrl, inner, t.textMuted))
         }
         rows.push("")
-        rows = rows.concat(wrapped("enter to open the prefilled form in your browser \u{b7} any other key to close (the link stays in the transcript, to copy)", inner, t.textMuted))
+        rows = rows.concat(wrapped(formUrl != null ? "enter to open the prefilled form in your browser \u{b7} any other key to close (the link stays in the transcript, to copy)" : "press any key to close", inner, t.textMuted))
       }
     }
     case "failed": {
@@ -123,7 +123,7 @@ function feedbackView(v: View, width: int): settingsPopup.Body {
         rows = rows.concat(wrapped(`Not filed: ${failure.note}`, inner, t.failureText))
         rows.push("")
         const paths = v.paths
-        rows = rows.concat(wrap.lines(`${failure.remedy}.${paths != null ? ` The body to paste is at ${paths.body} and the local draft at ${paths.json}; the issues page is ${ghIssue.issuesPageUrl(v.slug)}.` : ""}`, inner))
+        rows = rows.concat(wrap.lines(`${failure.remedy}.${paths != null ? ` The body to paste is at ${paths.body} and the local draft at ${paths.json}${v.slug != "" ? `; the issues page is ${ghIssue.issuesPageUrl(v.slug)}` : ""}.` : ""}`, inner))
         rows.push("")
         rows = rows.concat(wrapped("press any key to close", inner, t.textMuted))
       }

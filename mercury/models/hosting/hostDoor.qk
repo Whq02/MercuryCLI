@@ -292,8 +292,8 @@ function digitsAfterQ(variant: string): string {
   return ""
 }
 
-function qualityWords(recipe: recipes.HostRecipe): string {
-  let variant = recipe.label.split(" \u{b7} ").slice(1).join(" \u{b7} ")
+function qualityWords(label: string): string {
+  let variant = label.split(" \u{b7} ").slice(1).join(" \u{b7} ")
   const found = "found on Hugging Face \u{b7} not booted by Mercury \u{b7} "
   if (variant.startsWith(found)) {
     variant = variant.slice(found.length)
@@ -638,6 +638,7 @@ function modelScreen(model: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHo
   let returnTo = from
   let awaiting = waiting
   const variantsOf = listed.filter(recipe => modelTitle(recipe) == model)
+  const missing = recipes.MISSING_HOST_RECIPES.filter(row => row.label.split(" \u{b7} ")[0] == model)
   if (variantsOf.length == 0) {
     return { kind: "result", result: { ok: false, words: "That model no longer has a recipe. Open /llmhost for the current models." } }
   }
@@ -724,7 +725,7 @@ function modelScreen(model: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHo
       }
     }
     const connecting = awaiting != null && returnTo != null && returnTo.startsWith("connect") && held.reads.get(awaiting)?.state == "reading" ? awaiting : null
-    let factLines = [`QUALITY \u{b7} ${qualityWords(picked)} \u{b7} ${shape(picked)}`, `CONVERSATIONS \u{d7} CONTEXT \u{b7} ${conversationWords(picked)}`, `THINKING \u{b7} ${thinkingWords(picked)} \u{b7} /effort`, `WEIGHTS \u{b7} ${hostBank.weightsLine(picked, bank)}`]
+    let factLines = [`QUALITY \u{b7} ${qualityWords(picked.label)} \u{b7} ${shape(picked)}`, `CONVERSATIONS \u{d7} CONTEXT \u{b7} ${conversationWords(picked)}`, `THINKING \u{b7} ${thinkingWords(picked)} \u{b7} /effort`, `WEIGHTS \u{b7} ${hostBank.weightsLine(picked, bank)}`]
     if (reading.length > 0) {
       factLines.push(`reading ${reading.join(", ")}\u{2026}`)
     }
@@ -768,7 +769,7 @@ function modelScreen(model: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHo
         rows.push(row)
       }
     }
-    if (variants.length > 1) {
+    if (variants.length + missing.length > 1) {
       rows.push({ value: "quality", label: "Choose quality \u{2192}" })
     }
     if (privateIds.includes(picked.id)) {
@@ -837,7 +838,11 @@ function modelScreen(model: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHo
       return { kind: "door", title: model, focus: { vendor: id, recipe: picked, watch: false }, returnTo: choice, awaiting: id, reread: true }
     }
     if (choice == "quality") {
-      const selected = ask({ step: "door-quality", title: `Choose quality \u{b7} ${model}`, found: "", willRun: "", initial: picked.id, rows: variants.map(row => ({ value: row.id, label: `${qualityWords(row)} \u{b7} ${shape(row)} \u{b7} ${tokenWords(windowOf(row))}` })) })
+      let qualityRows: llmHost.LlmHostRow[] = variants.map(row => ({ value: row.id, label: `${qualityWords(row.label)} \u{b7} ${shape(row)} \u{b7} ${tokenWords(windowOf(row))}` }))
+      for (const row of missing) {
+        qualityRows.push({ value: row.id, label: `${qualityWords(row.label)} \u{b7} ${row.count}\u{d7} ${row.gpu} \u{b7} missing: no llama.cpp engine image` })
+      }
+      const selected = ask({ step: "door-quality", title: `Choose quality \u{b7} ${model}`, found: "", willRun: "", initial: picked.id, rows: qualityRows })
       if (selected == null) {
         return { kind: "result", result: stopped() }
       }
