@@ -90,11 +90,8 @@ function activateOrdinal(s: State, p: Props, target: optionMap.SelectOption): Pr
 }
 
 function wheel(key: keys.Key): string {
-  const mouse = key.mouse
-  if (key.name != "mouse" || mouse == null) {
-    return ""
-  }
-  return mouse.action == "wheelup" ? "wheelup" : mouse.action == "wheeldown" ? "wheeldown" : ""
+  const action = key.mouse?.action
+  return action == "wheelup" ? "wheelup" : action == "wheeldown" ? "wheeldown" : ""
 }
 
 function press(s: State, p: Props, key: keys.Key, termCols: int): Pressed {

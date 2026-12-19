@@ -1,10 +1,18 @@
+function wheelArrow(key: keys.Key): keys.Key {
+  const action = key.mouse?.action
+  return action == "wheelup" ? { ...key, name: "up" } : action == "wheeldown" ? { ...key, name: "down" } : key
+}
+
 function getKeyName(key: keys.Key): string | null {
+  const action = key.mouse?.action
+  if (action == "wheelup" || action == "wheeldown") {
+    return action
+  }
   switch (key.name) {
     case "escape", "enter", "tab", "backspace", "delete", "up", "down", "left", "right", "pageup", "pagedown", "home", "end":
       return key.name
     case "mouse":
-      const action = key.mouse?.action
-      return action == "wheelup" ? "wheelup" : (action == "wheeldown" ? "wheeldown" : null)
+      return null
     case "text":
       return textName(key.text)
     default:

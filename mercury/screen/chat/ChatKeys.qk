@@ -120,8 +120,8 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell {
       continue
     }
     const beyond = covered && pointer.outside(heard, s.popup)
-    const key = beyond ? ESCAPE : heard
-    if (key.name == "mouse" && !(covered && Messages.notch(key) != 0)) {
+    const key = beyond ? ESCAPE : Messages.notch(heard) != 0 && (covered || composer.suggesting(s.state.composer, useComposerState.facts(s.state))) ? keysMatch.wheelArrow(heard) : heard
+    if (key.name == "mouse") {
       const m = key.mouse
       notches += Messages.notch(key)
       let hand = s.state.pointer

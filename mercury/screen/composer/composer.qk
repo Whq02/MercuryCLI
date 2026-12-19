@@ -87,6 +87,11 @@ function commandPopped(c: useComposerState.Composer, on: bool): useComposerState
   return on ? { ...c, picker: null, popup: null, surface: null, modal: null, model: false, command: true, help: false } : { ...c, command: false }
 }
 
+function suggesting(c: useComposerState.Composer, facts: useComposerState.Facts): bool {
+  const listed = suggested(c, facts)
+  return listed.suggestions.length > 0 || listed.files.length > 0
+}
+
 function covered(c: useComposerState.Composer): bool {
   return c.permission != null || c.picker != null || c.popup != null || c.surface != null || c.modal != null || c.model || c.command
 }
