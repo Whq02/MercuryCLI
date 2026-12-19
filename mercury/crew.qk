@@ -17,7 +17,7 @@ type Review = { receipt: string, worktree: string }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
 type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, mergeBack?: bool, reviewReceipt?: string, resumed?: bool, output?: string, rowCallId?: string, handoverReason?: string, fork?: bool, allowedTools?: string[], bare?: bool, prompt?: string[], kitNames?: string[] }
 type Outcome = { billingSources?: crewBilling.Source[], status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, costUSD: float, unpriced: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
-type Launch = { text: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
+type Launch = { text: string, modelText?: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 type Note = { notice: systemNotice.Notice, at: int }
 type SeatTurn = { kind: "message", text: string } | { kind: "wake", notices: systemNotice.Notice[] }
 
@@ -1057,24 +1057,24 @@ function wake(name: string, packet: systemNotice.Notice) uses files, shell, scre
   hold(name, start(name, { kind: "wake", notices: [packet] }))
 }
 
-function urgent(name: string): string uses files, shell, screen, network, clock, random, secrets {
+function urgent(name: string): resultText.Pair | null uses files, shell, screen, network, clock, random, secrets {
   if (!held(name)) {
-    return prompts.URGENT_UNSEEN
+    return crewResultWords.URGENT_UNSEEN
   }
   if (pauseGate.holds(name)) {
-    return prompts.URGENT_PAUSED
+    return crewResultWords.URGENT_PAUSED
   }
   if (halts_(name)) {
-    return prompts.URGENT_STOPPING
+    return crewResultWords.URGENT_STOPPING
   }
   const packet = boardSeam.boundaryParts(name)
   if (packet.length == 0) {
-    return prompts.URGENT_UNSEEN
+    return crewResultWords.URGENT_UNSEEN
   }
   stopping(name, prompts.CREWMATE_CUT_BY_LEAD_POST)
   enqueueWake(name, packet)
   cut(name)
-  return ""
+  return null
 }
 
 door function finish(token: int): string uses files, shell, screen, network, clock, random, secrets {
