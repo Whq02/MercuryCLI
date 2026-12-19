@@ -112,6 +112,7 @@ function hookClaim() uses files, shell, clock, random, screen {
     restamp(desktopSession.drivingAppOfSnapshot(view))
   })
   cleanupRegistry.registerCleanup(() => {
+    nativeDriver.finishTurn()
     releaseDesktopClaim()
   })
 }
@@ -206,6 +207,9 @@ function idleWatch(): int uses files, shell, clock, random, screen {
 }
 
 function releaseDesktopClaim() uses files, shell, clock, random, screen {
+  if (!claimState().held) {
+    return
+  }
   setIdleDue(0)
   releaseOwnedClaim()
 }

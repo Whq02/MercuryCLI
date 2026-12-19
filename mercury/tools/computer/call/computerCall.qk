@@ -235,7 +235,9 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
       if (left <= 0) {
         break
       }
-      clock.sleep(min(100, left))
+      if (!desktopTransport.pause(min(100, left))) {
+        return
+      }
     }
     metAfterMs = clock.now() - waitStarted
     const captchaWords = lastTree == null ? "" : computerPlan.captchaLine(lastTree, app)
@@ -246,7 +248,9 @@ function waitRoad(mut call: Call, driver: desktopDriver.DesktopDriver, turnFront
     }
     waitNote = `${returned}${captchaWords}`
   } else {
-    clock.sleep(pause)
+    if (!desktopTransport.pause(pause)) {
+      return
+    }
   }
   const head = until != null ? `${metaComputer.waitConditionWords(until)} \u{b7} met after ${metAfterMs}ms of ${pause}` : `${pause}ms`
   if (input.capture == false || (input.capture != true && until == null)) {
@@ -591,8 +595,8 @@ function focusAppRoad(mut call: Call, driver: desktopDriver.DesktopDriver, check
   call.run.result = `focusApp: ${computerWords.applicationWords(focused)}`
   if (input.capture == true) {
     const settleMs = Math.trunc(computerSchema.clamp(input.settleMs ?? (alreadyFront ? 0.0 : 300.0), 0.0, 5000.0))
-    if (settleMs > 0) {
-      clock.sleep(settleMs)
+    if (!desktopTransport.pause(settleMs)) {
+      return refused(call, computerWords.interruptedAfterActText(input.action))
     }
     const shot = takeShot(call, driver, null, input.label, 0.0)
     if (shot.kind == "shot") {
@@ -675,6 +679,9 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
     }
     break
   }
+  if (chat.stopped()) {
+    return refused(call, computerWords.interruptedText(input.action))
+  }
   const claim = desktopClaim.claimDesktop({ identity: live.identity, name: live.name })
   if (!claim.held) {
     return refused(call, `computer refused: ${desktopClaim.desktopClaimBusyNote(claim.holder)}`)
@@ -706,8 +713,8 @@ function actRoad(mut call: Call, driver: desktopDriver.DesktopDriver, plan: comp
   }
   const settleMs = Math.trunc(computerSchema.clamp(input.settleMs ?? 300.0, 0.0, 5000.0))
   if (inSequence && factsOwed(input)) {
-    if (settleMs > 0) {
-      clock.sleep(settleMs)
+    if (!desktopTransport.pause(settleMs)) {
+      return refused(call, computerWords.interruptedAfterActText(input.action))
     }
     call.run.result = act.words
     return finish(call)
@@ -824,6 +831,9 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
   let readable: string[] = []
   const context = permissionDoor.toolPermissionContext()
   for (let index = 0; index < steps.length; index += 1) {
+    if (chat.stopped()) {
+      return refused(call, `sequence ${completed}/${steps.length} completed\n${lines.join("\n")}\n${computerWords.interruptedText("sequence")}`)
+    }
     const step = steps[index]
     const stepJson = raw[index]
     if (shotInSequence && computerSchema.usesScreenshotPixels(step)) {
@@ -1005,6 +1015,15 @@ function sequenceRoad(mut call: Call, driver: desktopDriver.DesktopDriver, raw: 
 
 function finish(mut call: Call): ComputerAnswer uses files, shell, clock, random, screen {
   let run = call.run
+  if (chat.stopped()) {
+    if (!run.result.includes("interrupted by the operator")) {
+      run.result = run.claimedForAct && run.outcome == "succeeded" ? computerWords.interruptedAfterActText(call.input.action) : computerWords.interruptedText(call.input.action)
+    }
+    run.outcome = "failed"
+  }
+  if (run.claimedForAct && run.outcome == "failed") {
+    nativeDriver.releaseHeld()
+  }
   if (run.outcome == "failed" && run.imagePath != null) {
     run.result = run.result.split("\n").map(line => call.shotLines.includes(line) ? computerSchema.SCREENSHOT_NOT_RETURNED : line).join("\n")
     run.imagePath = null

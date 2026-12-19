@@ -234,7 +234,9 @@ function awaitDialog(driver: desktopDriver.DesktopDriver, wanted: (state: string
     if (left <= 0) {
       return read ? "unmet" : "unread"
     }
-    clock.sleep(min(100, left))
+    if (!desktopTransport.pause(min(100, left))) {
+      return "unread"
+    }
   }
   return "unread"
 }
@@ -252,7 +254,7 @@ function performFile(driver: desktopDriver.DesktopDriver, input: computerSchema.
   const pause = Math.trunc(computerSchema.clamp(input.durationMs ?? 3000.0, 0.0, 10000.0))
   let opened = awaitDialog(driver, state => state != "none", clock.now() + pause, before)
   if (opened != "unread" && opened != "unmet") {
-    clock.sleep(computerSchema.FILE_KEY_GAP_MS)
+    desktopTransport.pause(computerSchema.FILE_KEY_GAP_MS)
     if (mac) {
       opened = awaitDialog(driver, state => state != "none", clock.now() + pause, before)
     }
@@ -269,7 +271,7 @@ function performFile(driver: desktopDriver.DesktopDriver, input: computerSchema.
   const steps = fileDialogKeys(path)
   for (let at = 0; at < steps.length; at += 1) {
     if (at > 0) {
-      clock.sleep(computerSchema.FILE_KEY_GAP_MS)
+      desktopTransport.pause(computerSchema.FILE_KEY_GAP_MS)
     }
     const step = steps[at]
     const ok = step.key != "" ? tap(driver, run, step.key) : stepped(run, driver.typeText(step.text, {}))
@@ -392,7 +394,7 @@ function performFill(driver: desktopDriver.DesktopDriver, input: computerSchema.
       }
     }
     if (waitMs > 0) {
-      clock.sleep(waitMs)
+      desktopTransport.pause(waitMs)
     }
     if (!stepped(run, driver.typeText(text, {}))) {
       return { done: false, held: null }
@@ -408,7 +410,7 @@ function performFill(driver: desktopDriver.DesktopDriver, input: computerSchema.
       if (left <= 0) {
         break
       }
-      clock.sleep(min(computerSchema.FILL_READ_GAP_MS, left))
+      desktopTransport.pause(min(computerSchema.FILL_READ_GAP_MS, left))
     }
     return { done: true, held }
   }
@@ -521,7 +523,9 @@ function performAct(driver: desktopDriver.DesktopDriver, input: computerSchema.C
       if (!stepped(run, driver.keyDown(chord.key))) {
         return failed(run)
       }
-      clock.sleep(Math.trunc(input.durationMs ?? 0.0))
+      if (!desktopTransport.pause(Math.trunc(input.durationMs ?? 0.0))) {
+        return abortedAct()
+      }
       if (!stepped(run, driver.keyUp(chord.key))) {
         return failed(run)
       }

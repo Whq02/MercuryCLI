@@ -616,22 +616,30 @@ function click(mut held: desktopDriver.DesktopHeld, at: desktopDriver.DesktopPoi
   }
 }
 
-function dragSteps(button: desktopDriver.DesktopButton, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint uses files, shell, network, clock fails HostFault {
+function actPause(ms: int) uses screen, clock fails HostFault {
+  if (!listening()) {
+    clock.sleep(ms)
+  } else if (screen.keys(ms) != "") {
+    fail HostFault { note: "aborted" }
+  }
+}
+
+function dragSteps(button: desktopDriver.DesktopButton, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint): desktopDriver.DesktopPoint uses files, shell, network, clock, screen fails HostFault {
   backendButton(button, true, from, 1)
-  clock.sleep(DRAG_HOLD_MS)
+  actPause(DRAG_HOLD_MS)
   backendDrag(button, nudgeTowardOrigin(from))
-  clock.sleep(DRAG_STEP_MS)
+  actPause(DRAG_STEP_MS)
   let last = from
   for (let step = 1; step <= DRAG_STEPS; step += 1) {
     const t: float = step / DRAG_STEPS
     last = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }
     backendDrag(button, last)
-    clock.sleep(DRAG_STEP_MS)
+    actPause(DRAG_STEP_MS)
   }
   return last
 }
 
-function drag(mut held: desktopDriver.DesktopHeld, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton) uses files, shell, network, clock fails HostFault {
+function drag(mut held: desktopDriver.DesktopHeld, from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton) uses files, shell, network, clock, screen fails HostFault {
   backendMove(from)
   if (!held.buttons.includes(button)) {
     held.buttons.push(button)
@@ -769,7 +777,7 @@ function cursorReply(): string uses files, shell, network {
   return replied(json.stringify(read))
 }
 
-function actReply(ask: HostAsk): string uses files, shell, network, clock {
+function actReply(ask: HostAsk): string uses files, shell, network, clock, screen {
   let held = ask.held
   try {
     switch (ask.method) {
@@ -820,8 +828,8 @@ function actReply(ask: HostAsk): string uses files, shell, network, clock {
         const list = characters(ask.text)
         for (let i = 0; i < list.length; i += 1) {
           backendTypeChar(list[i])
-          if (gap > 0 && i + 1 < list.length) {
-            clock.sleep(gap)
+          if (i + 1 < list.length) {
+            actPause(gap)
           }
         }
       }
@@ -831,8 +839,10 @@ function actReply(ask: HostAsk): string uses files, shell, network, clock {
       }
     }
   } catch (e: HostFault) {
+    releaseAll(held)
     return erred(e.note, held)
   } catch (e: desktopKeys.NoSuchKey) {
+    releaseAll(held)
     return erred(e.note, held)
   }
   return acted(held)
@@ -905,7 +915,7 @@ function emptyElement(): desktopDriver.DesktopTreeElement {
   return { depth: 0, role: "", title: null, value: null, frame: null }
 }
 
-function answer(ask: HostAsk): string uses files, shell, network, clock {
+function answer(ask: HostAsk): string uses files, shell, network, clock, screen {
   const gate = gateOf(ask.method)
   if (gate != "none") {
     const permissions = backendPermissions(false)
@@ -944,18 +954,39 @@ function answer(ask: HostAsk): string uses files, shell, network, clock {
   return queryReply(ask)
 }
 
-function desktopHostMain(_rest: string[]): int uses files, shell, screen, network, clock {
-  const line = screen.readLine() ?? ""
-  let ask: HostAsk | null = null
-  try {
-    ask = json.parse<HostAsk>(line)
-  } catch (e: json.BadJson) {
-    screen.write(erred("the desktop host read no request", null))
-    return 1
-  } catch (e: json.Mismatch) {
-    screen.write(erred("the desktop host read no request", null))
-    return 1
+let streaming = false
+
+door function listen() {
+  streaming = true
+}
+
+door function listening(): bool {
+  return streaming
+}
+
+function desktopHostMain(rest: string[]): int uses files, shell, screen, network, clock {
+  const stream = rest.length > 0 && rest[0] == "stream"
+  if (stream) {
+    listen()
   }
-  screen.write(answer(ask))
+  while (true) {
+    const line = screen.readLine()
+    if (line == null) {
+      return 0
+    }
+    if (stream && line == "stop") {
+      continue
+    }
+    const ask = json.parse<HostAsk>(line) catch {
+      screen.write(erred("the desktop host read no request", null))
+      return 1
+    }
+    const result = answer(ask)
+    if (!stream) {
+      screen.write(result)
+      return 0
+    }
+    screen.print(result)
+  }
   return 0
 }
