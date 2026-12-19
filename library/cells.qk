@@ -1,8 +1,8 @@
-function width(text: string): int {
-  return columns(text, 0, text.length)
+function width(text: string, joiner: int = 0): int {
+  return columns(text, 0, text.length, joiner)
 }
 
-function columns(text: string, at: int, end: int): int {
+function columns(text: string, at: int, end: int, joiner: int = 0): int {
   const stop = end < text.length ? end : text.length
   let total = 0
   let i = at > 0 ? at : 0
@@ -17,7 +17,7 @@ function columns(text: string, at: int, end: int): int {
       c = d
     } else {
       const after = bound(text, i, stop)
-      total += cluster(text, i, after)
+      total += cluster(text, i, after, joiner)
       i = after
       c = i < stop ? text.charCodeAt(i) : 0
     }
@@ -25,7 +25,7 @@ function columns(text: string, at: int, end: int): int {
   return total
 }
 
-function fit(text: string, at: int, end: int, limit: int): int {
+function fit(text: string, at: int, end: int, limit: int, joiner: int = 0): int {
   const stop = end < text.length ? end : text.length
   const start = at > 0 ? at : 0
   let i = start < stop ? start : stop
@@ -39,7 +39,7 @@ function fit(text: string, at: int, end: int, limit: int): int {
       size = c >= 0x20 && c != 0x7F ? 1 : 0
     } else {
       after = bound(text, i, stop)
-      size = cluster(text, i, after)
+      size = cluster(text, i, after, joiner)
     }
     if (used + size > limit) {
       return i
@@ -51,25 +51,27 @@ function fit(text: string, at: int, end: int, limit: int): int {
   return i
 }
 
-function cluster(text: string, at: int, end: int): int {
+function cluster(text: string, at: int, end: int, joiner: int = 0): int {
   const stop = end < text.length ? end : text.length
   let i = at > 0 ? at : 0
   let base = 0
   let size = 0
+  let joined = 0
   while (size == 0 && i < stop) {
     base = utf8.point(text, i)
     size = scalar(base)
+    joined += base == 0x200C || base == 0x200D ? joiner : 0
     i = utf8.next(text, i)
   }
   if (size == 0 || i >= stop) {
-    return size
+    return size + joined
   }
   if (regional(base)) {
     return regional(utf8.point(text, i)) ? 2 : size
   }
   const emoji = grapheme.pictographic(base)
   if (!emoji && !keycap(base)) {
-    return size
+    return size + joined + joiner * joiners(text, i, stop)
   }
   while (i < stop) {
     const c = utf8.point(text, i)
@@ -81,7 +83,18 @@ function cluster(text: string, at: int, end: int): int {
       return 2
     }
   }
-  return size
+  return size + joiner * joiners(text, utf8.next(text, at > 0 ? at : 0), stop)
+}
+
+function joiners(text: string, from: int, stop: int): int {
+  let found = 0
+  let i = from
+  while (i < stop) {
+    const c = utf8.point(text, i)
+    found += c == 0x200C || c == 0x200D ? 1 : 0
+    i = utf8.next(text, i)
+  }
+  return found
 }
 
 function bound(text: string, at: int, stop: int): int {
