@@ -24,7 +24,7 @@ function foldReceiptWords(fold: foldResult.Fold, landing: int): string[] {
   if (fold.reason == "") {
     return []
   }
-  let words = [roundWords(fold), "nothing pruned"]
+  let words = fold.proseSkipped == true ? [roundWords(fold), "no summary taken", "nothing pruned"] : [roundWords(fold), "nothing pruned"]
   if (fold.before > 0) {
     if (landing > 0) {
       words.push(`${textFormat.formatTokens(fold.before)} \u{2192} ${textFormat.formatTokens(landing)} tokens (provider)`)

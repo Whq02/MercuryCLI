@@ -1,4 +1,4 @@
-type Summarised = { splitRounds: int, response: dialog.Reply, rawSummary: string, input: dialog.Turn[] }
+type Summarised = { splitRounds: int, response: dialog.Reply | null, rawSummary: string, input: dialog.Turn[], proseSkipped: string | null, proseSkippedReceipt: string | null }
 
 type SummaryNeeds = {
   messages: dialog.Turn[],
@@ -35,14 +35,21 @@ function summariseForFold(s: summarise.Summariser, n: SummaryNeeds): Summarised 
   let steps = ladder.newFoldLadder(n.instructed, fit.budgetTokens)
   let splitRounds = 0
   let summaryInput = n.messages
-  if (n.overflow || n.preFoldTokenCount + fit.promptTokens > fit.blockingLimit || summariserFit.measure(n.messages) > fit.limitTokens) {
-    const split = splitFor(n, fit)
-    const prefitted = summariserFit.prefitSummariserInput(s, n.messages, fit, split, n.promptText, steps)
-    summaryInput = prefitted.input
-    if (prefitted.shaped && split != null) {
-      splitRounds = split.rounds
+  try {
+    if (n.overflow || n.preFoldTokenCount + fit.promptTokens > fit.blockingLimit || summariserFit.measure(n.messages) > fit.limitTokens) {
+      const split = splitFor(n, fit)
+      const prefitted = summariserFit.prefitSummariserInput(s, n.messages, fit, split, n.promptText, steps)
+      summaryInput = prefitted.input
+      if (prefitted.shaped && split != null) {
+        splitRounds = split.rounds
+      }
     }
+    const response = ladder.summarizeWithPtlRetry(s, summaryInput, n.promptText, steps)
+    return { splitRounds, response, rawSummary: summaryCheck.validateSummary(response, steps.instructed), input: summaryInput, proseSkipped: null, proseSkippedReceipt: null }
+  } catch (e: foldLimits.Failed) {
+    if (!ladder.foldLadderExhausted(e.message) || crew.halted(s.seat)) {
+      fail foldLimits.Failed { message: e.message, cause: e.cause }
+    }
+    return { splitRounds, response: null, rawSummary: "", input: summaryInput, proseSkipped: ladder.proseSkippedLine(e.message, steps.unsectioned), proseSkippedReceipt: ladder.proseSkippedNote(e.message) }
   }
-  const response = ladder.summarizeWithPtlRetry(s, summaryInput, n.promptText, steps)
-  return { splitRounds, response, rawSummary: summaryCheck.validateSummary(response, steps.instructed), input: summaryInput }
 }

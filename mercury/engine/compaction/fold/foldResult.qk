@@ -1,6 +1,6 @@
 type FoldLive = { summarized: int, kept: int, focus: string }
 
-type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string, live?: FoldLive }
+type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string, live?: FoldLive, proseSkipped?: bool }
 
 type RefoldInfo = { isRefold: bool, turnsSincePreviousFold: int, autoFoldThreshold: int, previousFoldTurnId: string, mustShrink: bool }
 
@@ -21,7 +21,8 @@ type FoldResult = {
   ledger: foldLedger.FoldLedger,
   handedIn: int,
   preFoldTokenCount: int,
-  truePostFoldTokenCount: int
+  truePostFoldTokenCount: int,
+  notes?: string[]
 }
 
 function foldNote(at: int, result: FoldResult): string {
@@ -46,6 +47,9 @@ function foldNote(at: int, result: FoldResult): string {
   }
   out.push("]")
   transcriptsWriter.text("who", facts.who, out)
+  if (facts.proseSkipped == true) {
+    out.push(",\"proseSkipped\":true")
+  }
   const live = facts.live ?? null
   if (live != null) {
     out.push(`,"live":${json.stringify(live)}`)
@@ -99,5 +103,8 @@ function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note)
   const live = note.live ?? null
   if (live != null) {
     past.fold = { ...past.fold, live }
+  }
+  if (note.proseSkipped == true) {
+    past.fold = { ...past.fold, proseSkipped: true }
   }
 }

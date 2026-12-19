@@ -24,6 +24,7 @@ const SPLIT_STAND_IN_LANDING_SHARE = 4
 const PROVIDER_FINISH_FAULT_PREFIX = "finish:"
 const ERROR_MESSAGE_NO_SUMMARY = "The summariser produced no summary"
 const PROSE_SKIPPED_KEY = "The prose summary was skipped"
+const UNSECTIONED_ANSWER_LABEL = "The first answer that carried none of the summary's sections, whole (the model's own words, not a summary):"
 const UNSECTIONED_ANSWER_CAP_CHARS = 2000
 const PART_TEXT_CHUNK_CHARS = 40000
 const PART_TEXT_CHUNK_FLOOR_CHARS = 2000

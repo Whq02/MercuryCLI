@@ -1,4 +1,4 @@
-function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int, model: string): string uses shell {
+function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int, notes: string[], model: string): string uses shell {
   let facts: string[] = []
   if (folded > 0) {
     facts.push(`folded ${folded} message${folded == 1 ? "" : "s"} into the summary`)
@@ -12,6 +12,9 @@ function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int, mode
   const head = facts.length > 0 ? `Compacted \u{2014} ${facts.join(" \u{b7} ")}` : "Compacted"
   const live = !processState.getIsNonInteractiveSession() || flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1"
   let parts: string[] = live ? ["(ctrl+o reads the full summary \u{2014} what the agent retains)"] : []
+  for (const note of notes) {
+    parts.push(note)
+  }
   const tip = contextWindowUpgradeCheck.getUpgradeMessage(model)?.tip
   if (tip != null) {
     parts.push(tip)
@@ -107,5 +110,5 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   postFoldCleanup.runPostFoldCleanup("", result.history)
   foldStatusAndRestore.ended("", "landed", clock.now(), "", result.preFoldTokenCount)
   chat.renewed(transcriptReader.past(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
-  return processSlashCommand.closed("compact", args, manualFoldDisplayText(max(0, result.handedIn - result.ledger.keptRecordIds.length), result.preFoldTokenCount, result.facts.after, result.ledger.keptRecordIds.length, chatting.selector), "user", false, chatting)
+  return processSlashCommand.closed("compact", args, manualFoldDisplayText(max(0, result.handedIn - result.ledger.keptRecordIds.length), result.preFoldTokenCount, result.facts.after, result.ledger.keptRecordIds.length, result.notes ?? [], chatting.selector), "user", false, chatting)
 }
