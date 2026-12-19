@@ -27,7 +27,7 @@ src/models/facts/pins/metaPins.ts -> mercury/models/facts/pins/metaPins.qk
 src/models/facts/pins/minimaxPins.ts -> mercury/models/facts/pins/minimaxPins.qk
 src/models/facts/pins/mistralPins.ts -> mercury/models/facts/pins/mistralPins.qk
 src/models/facts/pins/togetherPins.ts -> mercury/models/facts/pins/togetherPins.qk
-src/models/facts/pins/xaiPins.ts -> mercury/models/facts/pins/xaiPins.qk
+src/models/facts/pins/xaiPins.ts -> mercury/models/facts/pins/xaiPins.qk (Grok 4.3 fallback: none, low, medium. https://docs.grok.com/developers/model-capabilities/text/reasoning, 2026-12-19)
 src/models/facts/pins/zenPins.ts -> mercury/models/facts/pins/zenPins.qk
 src/models/facts/providers.ts -> mercury/models/facts/providers.qk
 src/models/local-server/localServerMemory.ts -> mercury/models/local-server/localServerMemory.qk
