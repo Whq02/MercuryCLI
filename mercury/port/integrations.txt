@@ -79,8 +79,8 @@ src/integrations/mcp/envExpansion.ts -> mercury/integrations/mcp/envExpansion.qk
 src/integrations/mcp/eraVerdictCache.ts -> mercury/integrations/mcp/eraVerdictCache.qk
 src/integrations/mcp/mcpContentSize.ts -> mercury/integrations/mcp/mcpContentSize.qk
 src/integrations/mcp/mcpInstructionsDelta.ts -> mercury/integrations/mcp/mcpInstructionsDelta.qk
-src/integrations/mcp/mcpOutputStorage.ts -> mercury/integrations/mcp/mcpOutputStorage.qk (NotYet inside)
-src/integrations/mcp/mcpOutputTruncation.ts -> mercury/integrations/mcp/mcpOutputTruncation.qk (NotYet inside)
+src/integrations/mcp/mcpOutputStorage.ts -> mercury/integrations/mcp/mcpOutputStorage.qk
+src/integrations/mcp/mcpOutputTruncation.ts -> mercury/integrations/mcp/mcpOutputTruncation.qk
 src/integrations/mcp/stdioCommandSafety.ts -> mercury/integrations/mcp/stdioCommandSafety.qk
 src/integrations/event-hooks/background.ts -> mercury/integrations/event-hooks/background.qk
 src/integrations/event-hooks/contextBound.ts -> mercury/integrations/event-hooks/contextBound.qk
