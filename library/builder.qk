@@ -1,19 +1,20 @@
 function main(args: string[]): int uses files, screen, shell, clock fails NotFound | Denied {
   const runtime = files.catalog()
   const ready = args.length == 3 && args[0] == "ready"
-  if (args.length != 0 && !ready) {
+  const cross = args.length == 2 && args[0] == "--target"
+  if (args.length != 0 && !ready && !cross) {
     screen.error("usage: build | build ready FOLDER URL")
     return 2
   }
-  const host = targets.choose(files.target())
+  const host = targets.choose(cross ? args[1] : files.target())
   if (host == null) {
-    screen.error(`${files.target()}: this system has no target to build for`)
+    screen.error(`${cross ? args[1] : files.target()}: this system has no target to build for`)
     return 1
   }
   const end = host.system == "windows" ? ".exe" : ""
   const quick = `.mercury/quick${end}`
   folders(".mercury/bin")
-  if (!current(runtime, host, quick)) {
+  if (!cross && !current(runtime, host, quick)) {
     const climbed = climb(runtime, host, quick)
     if (climbed != 0) {
       return climbed
@@ -39,6 +40,9 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   }
   if (!stands(runtime, host)) {
     return 1
+  }
+  if (cross) {
+    return written(".mercury/bin/quicksilver", compiled(paths, given, runtime, host, false)) ? 0 : 1
   }
   if (!ready) {
     const app = `.mercury/bin/quicksilver${end}`
