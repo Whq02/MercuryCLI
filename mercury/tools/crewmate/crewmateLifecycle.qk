@@ -232,7 +232,7 @@ function arm(name: string, saved: pauseCarry.Record, restoring: bool) uses files
 
 function pauseOf(name: string, agent: crew.Agent, failed: bool, model: string, now: int): pauseCarry.Record | null uses files, shell {
   const ended = settled(name, failed)
-  if (ended.pause == null || !agent.background || model == "") {
+  if (ended.pause == null || (!agent.background && !agent.foreground) || model == "") {
     return null
   }
   let pause = ended.pause
