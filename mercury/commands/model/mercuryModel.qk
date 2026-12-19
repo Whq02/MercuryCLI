@@ -1,5 +1,7 @@
 const ORDER = "model"
 
+const HOST_RUN = "host-run:"
+
 type Ask = { notice: string, filter: string }
 
 type Confirm = { value: string, id: string, plan: modelTransition.TransitionPlan, refreshed: bool, door?: string, usability?: providerUsability.ProviderUsability }
@@ -209,12 +211,16 @@ function listing(facts: Facts): Listing uses files, shell {
   return { options, models, current, headings: pickerHeadings.providerHeadingsOf(facts.identityShown), topGroup: pickerRows.seatGroupOf(listed, current), gpt }
 }
 
-door function refit(notice: string | null) uses files, shell {
+function withHostRuns(models: modelPickerChoice.ModelChoice[], facts: Facts): modelPickerChoice.ModelChoice[] uses files, shell, clock, random, screen, secrets {
+  return facts.seated ? models : [...models, ...hostDoor.hostRunModelRows([])]
+}
+
+door function refit(notice: string | null) uses files, shell, clock, random, screen, secrets {
   if (held == null) {
     return
   }
   const fresh = listing(held.facts)
-  const after: MercuryModelPicker.Props = { ...held.props, models: fresh.models, current: fresh.current, headings: fresh.headings, topGroup: fresh.topGroup, gpt: fresh.gpt, notice: notice ?? held.props.notice }
+  const after: MercuryModelPicker.Props = { ...held.props, models: withHostRuns(fresh.models, held.facts), current: fresh.current, headings: fresh.headings, topGroup: fresh.topGroup, gpt: fresh.gpt, notice: notice ?? held.props.notice }
   try {
     held.state = MercuryModelPicker.refreshed(held.state, held.props, after, held.slot)
   } catch (e: engineRows.NotYet) {
@@ -223,7 +229,7 @@ door function refit(notice: string | null) uses files, shell {
   held.options = fresh.options
 }
 
-function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSeat | null, ask: Ask | null): Held uses files, shell, screen, secrets, clock {
+function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSeat | null, ask: Ask | null): Held uses files, shell, screen, secrets, clock, random {
   facts()
   const hosted = seat == null && focusedConnector.focusedSessionId() != "" ? focusedConnector.modelFacts() : null
   const served = seat != null ? seat.model : hosted != null ? hosted.effective : chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector
@@ -238,7 +244,7 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
   const pending = hosted?.pendingSwitch ?? null
   const fresh = listing(known)
   const props: MercuryModelPicker.Props = {
-    models: fresh.models,
+    models: withHostRuns(fresh.models, known),
     current: fresh.current,
     ctxPct: seat != null ? seat.contextPercent : chat.gauge(),
     efforts,
@@ -346,6 +352,12 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
   }
   if (now.seat != "") {
     done(crewmateCommands.setModel(now.seat, id))
+    return "done"
+  }
+  if (id.startsWith(HOST_RUN)) {
+    const title = id.slice(HOST_RUN.length)
+    done(`Opening ${title} in /llmhost`)
+    llmhostCommand.opened(title)
     return "done"
   }
   if (id == modelOptions.ANTHROPIC_CONNECT_OPTION_VALUE) {
