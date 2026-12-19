@@ -103,11 +103,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       thinkingRound.settled(target, request, received)
       modelSeat.giveBack(permit)
       if (images.leftOut > 0 && !requestImages.leftOutMarked(request.history)) {
-        const receipt = requestImages.leftOutReceipt(images)
-        const end = request.history.length - 1
-        if (end >= 0 && request.history[end].role == "user") {
-          request.history[end].parts.push(receipt)
-        }
+        request.history.push({ role: "user", parts: [requestImages.leftOutReceipt(images)], at: clock.now() })
         if (processState.getIsNonInteractiveSession() && runnerRows.sessionId() == "" && session.crew.name == crew.LEAD) {
           chat.noticed("warning", requestImages.imagesLeftOutNoticeLine(images.leftOut, images.images, images.sidePx))
         }
