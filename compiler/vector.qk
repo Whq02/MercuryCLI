@@ -1,5 +1,5 @@
 function arity(name: string): int {
-  if (name == "rt_vector.expandHalf" || name == "rt_vector.expandQ5" || name == "rt_vector.expandQ8" || name == "rt_vector.dotQ5" || name == "rt_vector.dotQ8") { return 4 }
+  if (name == "rt_vector.expandHalf" || name == "rt_vector.expandQ5" || name == "rt_vector.expandQ8" || name == "rt_vector.expandQ8Win" || name == "rt_vector.dotQ5" || name == "rt_vector.dotQ8") { return 4 }
   if (name == "rt_vector.softmax") { return 4 }
   if (name == "rt_vector.gemm") { return 12 }
   if (name == "rt_vector.dot32") { return 4 }
@@ -32,6 +32,8 @@ function arm(mut a: schema.Code, name: string): bool {
     return true
   }
   if (name == "rt_vector.expandQ8") {
+    arm64.word(a, 0xa9400801)
+    arm64.word(a, 0xf9400803)
     for (const step of [
       0xf100007f, 0x5400068d, 0x7c402420, 0x1ee24000, 0xacc10c22, 0xf08a444, 0x4f08a445, 0xf10a490,
       0x4f10a491, 0xf10a4b2, 0x4f10a4b3, 0xf08a464, 0x4f08a465, 0xf10a494, 0x4f10a495, 0xf10a4b6,
@@ -143,7 +145,9 @@ function intel(mut a: schema.Code, name: string): bool {
     ]) { x64.out(a, step) }
     return true
   }
-  if (name == "rt_vector.expandQ8") {
+  if (name == "rt_vector.expandQ8" || name == "rt_vector.expandQ8Win") {
+    const bridge = name == "rt_vector.expandQ8Win" ? [0x90, 0x48, 0x83, 0xec, 0x18, 0x44, 0x0f, 0x11, 0x0c, 0x24, 0x6a, 0x00, 0xff, 0x31, 0xff, 0x71, 0x08, 0xff, 0x71, 0x10, 0xe8, 0x0a, 0x00, 0x00, 0x00, 0x44, 0x0f, 0x10, 0x0c, 0x24, 0x48, 0x83, 0xc4, 0x18, 0xc3] : [0x90, 0x48, 0x83, 0xec, 0x18, 0x44, 0x0f, 0x11, 0x0c, 0x24, 0x6a, 0x00, 0xff, 0x37, 0xff, 0x77, 0x08, 0xff, 0x77, 0x10, 0xe8, 0x0a, 0x00, 0x00, 0x00, 0x44, 0x0f, 0x10, 0x0c, 0x24, 0x48, 0x83, 0xc4, 0x18, 0xc3]
+    for (const byte of bridge) { a.stage.push(byte) }
     for (const step of [
       0x14c1824448b4c, 0x18b4c10244c8b, 0x1ec8148082454, 0x10f4500000080, 0x10fd2854dc957, 0x141000000cc8e, 0x125c28900b70f, 0x1e28100007fff,
       0x1e2c100008000, 0x1000004003d10, 0x1007c003d1b72, 0x10de0c10a7300, 0x1eb3800000005, 0x1000d0de0c11f, 0x1f315eb7f8000, 0x10000b8c82a0f,
