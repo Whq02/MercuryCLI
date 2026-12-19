@@ -10,5 +10,5 @@ function runAdviseCommand(rawArg: string, record: string): string uses files, sh
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
-  return processSlashCommand.closed("advise", args, runAdviseCommand(args, chatting.kept.record), "system", false, chatting)
+  return processSlashCommand.said("advise", args, runAdviseCommand(args, chatting.kept.record), false, chatting)
 }
