@@ -97,13 +97,6 @@ function controlled(raw: Map<string, json.Value>): string uses files, shell, scr
   const action = protocol.text(raw, "action")
   const sessionId = protocol.text(raw, "sessionId")
   const by = protocol.text(raw, "by")
-  if (!concourseControl.isSessionControlAction(action) || sessionId == "" || by == "") {
-    return protocol.refusal("EUNKNOWN", concourseControl.unknownControlActionError())
-  }
-  const refusal = controlRefusal(action, raw)
-  if (refusal != null) {
-    return protocol.refusal("EUNKNOWN", refusal)
-  }
   let fields: Map<string, json.Value> = new Map()
   fields.set("ok", { kind: "bool", bool: true })
   fields.set("op", { kind: "string", string: protocol.text(raw, "op") == "concourseControl" ? "concourseControl" : "sessionControl" })
@@ -466,6 +459,18 @@ function replay(raw: Map<string, json.Value>, prior: concourseDispatch.Concourse
 }
 
 function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  if (op == "sessionControl") {
+    const action = protocol.text(raw, "action")
+    const sessionId = protocol.text(raw, "sessionId")
+    const by = protocol.text(raw, "by")
+    if (!concourseControl.isSessionControlAction(action) || sessionId == "" || by == "") {
+      return protocol.refusal("EUNKNOWN", concourseControl.unknownControlActionError())
+    }
+    const refusal = controlRefusal(action, raw)
+    if (refusal != null) {
+      return protocol.refusal("EUNKNOWN", refusal)
+    }
+  }
   const id = protocol.text(raw, "clientOpId")
   if (id == "" || (op != "sessionControl" && op != "sessionRelease" && op != "concourseWithdraw")) return execute(op, raw)
   const action = op == "sessionControl" ? protocol.text(raw, "action") : op
