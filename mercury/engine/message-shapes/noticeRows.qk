@@ -39,7 +39,8 @@ function crewmateSummary(description: string, status: string, said: string): str
 
 function taskNoticeBlock(description: string, status: string, result: string): TaskNotice {
   const lines = noticeLines(result)
-  return { plate: `[Crewmate] ${description}`, outcome: status == "killed" ? "stopped" : status, status, lines, count: lines.length, last: "", detail: "", folded: false }
+  const kept = (status == "failed" || status == "killed") && result != "" ? [`partial result kept (${utf8.count(result)} chars) \u{2014} send it a message to resume`] : []
+  return { plate: `[Crewmate] ${description}`, outcome: status == "killed" ? "stopped" : status, status, lines: kept.concat(lines), count: kept.length + lines.length, last: "", detail: "", folded: false }
 }
 
 function tagged(text: string, name: string): string {

@@ -1053,7 +1053,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       const plate = plated ? TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate) : ""
       const asked = row.result == null && state.composer.asks.some(ask => ask.callId == dialog.idOf(row.call))
       const backgroundChord = !transcriptScreen && row.running && dialog.nameOf(row.call) == "Bash" ? interruptKeys.backgroundHintChord(state) : null
-      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running && !asked, queued: asked, startedAt: row.started, now, sessionModel: state.model, crewmate: dialog.nameOf(row.call) == "Crewmate" && row.running ? crewmateOfCall(state, dialog.idOf(row.call)) : null, backgroundChord }, plate, expanded, width)
+      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running && !asked, queued: asked, startedAt: row.started, now, sessionModel: state.model, crewmate: dialog.nameOf(row.call) == "Crewmate" && row.running ? crewmateOfCall(state, dialog.idOf(row.call)) : null, backgroundChord, waitingFor: row.result == null && !row.running && !asked ? inProgressNames(state.live, dialog.idOf(row.call)) : [] }, plate, expanded, width)
       skip = wrap.width(plate) + 2
       const result = row.result
       if (result != null) {
@@ -1155,4 +1155,21 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     out.push(line)
   }
   return out
+}
+
+function inProgressNames(live: streamToScreen.Live, id: string): string[] {
+  let names: string[] = []
+  for (const other of live.running) {
+    if (other == id) {
+      continue
+    }
+    for (const block of live.blocks) {
+      if (block.kind == "call" && block.id == other) {
+        const name = toolViewsRegistry.userFacingName(block.name, toolViewsRegistry.parsed(block.text))
+        names.push(name == "" ? block.name : name)
+        break
+      }
+    }
+  }
+  return names
 }
