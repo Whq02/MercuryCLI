@@ -34,11 +34,7 @@ function unknownControlActionError(): string {
     }
   }
   for (const action of all) {
-<<<<<<< Updated upstream
-    if (!advertised.includes(action) && action != sessionVerbs.daemonAction("mcpAction") && action != sessionVerbs.daemonAction("mcpTools") && action != sessionVerbs.daemonAction("slackChannels")) {
-=======
-    if (!advertised.includes(action) && action != sessionVerbs.daemonAction("mcpAction") && action != sessionVerbs.daemonAction("mcpTools") && action != sessionVerbs.daemonAction("typing")) {
->>>>>>> Stashed changes
+    if (!advertised.includes(action) && action != sessionVerbs.daemonAction("mcpAction") && action != sessionVerbs.daemonAction("mcpTools") && action != sessionVerbs.daemonAction("slackChannels") && action != sessionVerbs.daemonAction("typing")) {
       advertised.push(action)
     }
   }
