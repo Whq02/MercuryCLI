@@ -1,5 +1,12 @@
 function take(request: dialog.Request, session: chat.Session): string | null uses files, shell, screen, network, clock, random, secrets {
   const seated = request.seat ?? ""
+  if (seated != "") {
+    let ticket = messageStarts.arrival(seated)
+    while (ticket != 0) {
+      clock.wait(ticket, 2147483647)
+      ticket = messageStarts.arrival(seated)
+    }
+  }
   const permitKey = governor.callKey(seated)
   composeCeilings.refreshGovernorCeilings()
   if (governor.acquireModelPermit({ lane: session.crew.name == crew.LEAD ? "foreground" : "background-session", callId: permitKey, holder: crew.seatHolder(seated) }, seated, seated == "" ? null : words => foldDoor.seatWaits(seated, words ?? "")) == null) {
@@ -13,5 +20,6 @@ function giveBack(permitKey: string) {
 }
 
 function dropped(request: dialog.Request) {
+  messageStarts.release(request.seat ?? "")
   governor.releaseSeat(request.seat ?? "")
 }

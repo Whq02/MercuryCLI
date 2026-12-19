@@ -147,16 +147,18 @@ function launching(parts: dialog.Part[], crew: Crew) uses files, shell, screen, 
     return
   }
   const prior = working()
+  const batch = messageStarts.batch()
   let changed = false
   try {
     for (const part of parts) {
       if (part.kind == "call" && part.name == crewmate.CREWMATE_TOOL_NAME) {
-        if (crewmateCall.prelaunch(part, crew.target, crew.allowed, prior)) {
+        if (crewmateCall.prelaunch(part, crew.target, crew.allowed, prior, batch)) {
           changed = true
         }
       }
     }
   } finally {
+    messageStarts.enrolled(batch)
     if (changed) {
       boardSeam.saved()
     }
@@ -700,6 +702,7 @@ door function resumedBy(name: string, toolUseId: string) {
 }
 
 door function ended(name: string, status: string) {
+  messageStarts.release(name)
   const agent = agents.get(name)
   if (agent != null) {
     agents.set(name, { ...agent, status })

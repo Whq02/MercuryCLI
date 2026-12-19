@@ -31,7 +31,7 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   return waited(use.id, done)
 }
 
-function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, prior: int): bool uses files, shell, screen, network, clock, random, secrets {
+function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, prior: int, batch: int): bool uses files, shell, screen, network, clock, random, secrets {
   if (part.kind != "call") {
     return false
   }
@@ -39,7 +39,7 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool, prior
     return false
   }
   try {
-    const done = launch(part.id, given, target, allowed, prior)
+    const done = launch(part.id, given, target, allowed, prior, batch)
     crew.launched(part.id, done)
     return !done.failed
   } catch (e: tools.Refused) {
@@ -55,7 +55,7 @@ function definitionWaits(definition: agentDefinition.AgentDefinition): string {
   return ""
 }
 
-function launch(callId: string, given: json.Value, target: route.Target, allowed: bool, prior?: int): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+function launch(callId: string, given: json.Value, target: route.Target, allowed: bool, prior?: int, batch?: int): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail crewResult.refusal(grepResultWords.FIELDS)
   }
@@ -202,6 +202,9 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   chat.crewed(crew.enrol(name, shown, on.label, on.selector, crew.brief(input.description), crew.brief(input.prompt), clock.now()))
   if (first) {
     boardSeam.notice(boardStore.LEAD, boardStore.LEAD, "launched", prompts.BOARD_SWARM_LAUNCHED, "", "")
+  }
+  if (batch != null && on.target.wire == "anthropic" && on.target.family == "anthropic") {
+    messageStarts.include(batch, on.selector, name)
   }
   crew.begin(name, prompt)
   if (prior == null) {

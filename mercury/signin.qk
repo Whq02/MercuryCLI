@@ -85,7 +85,8 @@ door function road(id: string, seat: string): anthropicClient.Road uses files, s
     return { kind: "nous", session: "", request: "", entrypoint: requestHeaders.getEntrypoint(), account: "", contract: "" }
   }
   if (id == "openai" && openaiAccounts.subscribed()) {
-    return { kind: "chatgpt", session: openaiConversation.openaiConversationHeader(processState.getSessionId(), seat), request: "", entrypoint: requestHeaders.getEntrypoint(), account: openaiAccounts.readAuthFile().accountId ?? "", contract: "" }
+    const session = processState.getSessionId()
+    return { kind: "chatgpt", session, request: openaiConversation.threadId(session, seat), entrypoint: requestHeaders.getEntrypoint(), account: openaiAccounts.readAuthFile().accountId ?? "", contract: "" }
   }
   return anthropicClient.keyRoad()
 }
