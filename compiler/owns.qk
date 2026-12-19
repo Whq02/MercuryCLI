@@ -15,7 +15,7 @@ type Flow = {
   used: Map<int, bool>,
   blocks: Map<int, int>,
   carriers: Map<int, int>,
-  forced: Map<int, bool>
+  lent: Map<int, bool>
 }
 
 function carries(mut flow: Flow, to: int, from: int) {
@@ -52,7 +52,9 @@ function sent(t: schema.Tree, mut flow: Flow, call: int, at: int): int {
   if (t.nodes[param].tag == tag.MUT_PARAM) {
     const arg = t.nodes[call].kids[at]
     if (closures.shared(t, param) && t.nodes[arg].tag == tag.NAME && t.nodes[arg].ref >= 0) {
-      flow.forced.set(t.nodes[arg].ref, true)
+      const actual = t.nodes[arg].ref
+      flow.lent.set(actual, true)
+      carries(flow, t.nodes.length + param, t.nodes.length + actual)
     }
     return LEAVES
   }
@@ -131,7 +133,7 @@ function frames(mut t: schema.Tree, b: schema.Table) {
   if (!t.sharing || t.arrows.length == 0) {
     return
   }
-  let flow: Flow = { sources: new Map(), out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), blocks: new Map(), carriers: new Map(), forced: new Map() }
+  let flow: Flow = { sources: new Map(), out: [], owners: new Map(), terminal: new Map(), region: new Map(), used: new Map(), blocks: new Map(), carriers: new Map(), lent: new Map() }
   for (const root of b.functions) {
     trace(t, flow, root, t.nodes[root].kids[3], LEAVES, root, root, false)
   }
@@ -143,6 +145,9 @@ function frames(mut t: schema.Tree, b: schema.Table) {
     for (const decl of closures.captures(t, b, arrow)) {
       if (carrier(t, decl)) {
         carries(flow, arrow, decl)
+      }
+      if (t.nodes[decl].tag == tag.MUT_PARAM) {
+        carries(flow, arrow, t.nodes.length + decl)
       }
       if (flow.owners.has(decl)) {
         const known = users.get(decl)
@@ -168,11 +173,14 @@ function frames(mut t: schema.Tree, b: schema.Table) {
       }
     }
   }
-  for (const decl of users.keys()) {
-    if (flow.forced.has(decl)) {
+  for (const decl of flow.owners.keys()) {
+    if (far.has(t.nodes.length + decl)) {
       continue
     }
     const arrows = users.get(decl)
+    if (arrows == null && flow.lent.has(decl)) {
+      t.cells.set(decl, -1)
+    }
     let owner = -1
     if (arrows != null) {
       for (const arrow of arrows) {
