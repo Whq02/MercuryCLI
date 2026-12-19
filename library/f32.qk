@@ -1,0 +1,66 @@
+const ACCELERATE = "/System/Library/Frameworks/Accelerate.framework/Accelerate"
+
+let symbols: Map<string, int> = new Map()
+let library = 0
+
+door function accelerate(name: string): int uses files, shell {
+  const cached = symbols.get(name)
+  if (cached != null) {
+    return cached
+  }
+  let found = 0
+  if (files.system() == "macos") {
+    try {
+      if (library == 0) {
+        library = system.open(ACCELERATE)
+      }
+      found = system.find(library, name)
+    } catch (e: system.Missing) {
+      found = 0
+    }
+  }
+  symbols.set(name, found)
+  return found
+}
+
+door function dot(a: int, b: int, n: int): float uses files, shell {
+  const blas = accelerate("cblas_sdot")
+  if (blas != 0) {
+    return system.reals(blas, "ppppp>f", [n, a, 1, b, 1], [])[0]
+  }
+  return product(a, b, n)
+}
+
+door function product(a: int, b: int, n: int): float uses shell {
+  let sum: float = 0
+  for (let i = 0; i < n; i += 1) {
+    sum += system.real(a + i * 4, 4) * system.real(b + i * 4, 4)
+  }
+  return sum
+}
+
+door function gemm(a: int, b: int, out: int, m: int, n: int, k: int, lda: int, ldb: int, ldc: int, transposeB: bool, alpha: float) uses files, shell {
+  const blas = accelerate("cblas_sgemm")
+  if (blas != 0) {
+    system.call(blas, "ppppppfppppfpp>v", [101, 111, transposeB ? 112 : 111, m, n, k, a, lda, b, ldb, out, ldc], [alpha, 0.0])
+    return
+  }
+  for (let i = 0; i < m; i += 1) {
+    const row = a + 4 * i * lda
+    for (let j = 0; j < n; j += 1) {
+      let value: float = 0
+      if (transposeB) {
+        value = product(row, b + 4 * j * ldb, k)
+      } else {
+        for (let t = 0; t < k; t += 1) {
+          value += system.real(row + t * 4, 4) * system.real(b + (t * ldb + j) * 4, 4)
+        }
+      }
+      system.setReal(out + (i * ldc + j) * 4, 4, value * alpha)
+    }
+  }
+}
+
+door function matmul(a: int, b: int, out: int, m: int, n: int, k: int) uses files, shell {
+  gemm(a, b, out, m, n, k, k, k, n, true, 1.0)
+}
