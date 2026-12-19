@@ -173,7 +173,8 @@ function hostCall(ask: nativeHost.HostAsk, limitMs: int | null): HostCall uses f
 }
 
 function headOf(text: string): nativeHost.HostHead | null {
-  const line = text.split("\n")[0]
+  const end = text.indexOf("\n")
+  const line = end < 0 ? text : text.slice(0, end)
   const head = json.parse<nativeHost.HostHead>(line) catch {
     return null
   }
@@ -182,7 +183,7 @@ function headOf(text: string): nativeHost.HostHead | null {
 
 function valueText(text: string): string {
   const at = text.indexOf("\n")
-  return at < 0 ? "null" : text.slice(at + 1).trim()
+  return at < 0 ? "null" : text.slice(at + 1)
 }
 
 function unreadable(method: string): desktopDriver.DesktopError uses files {
@@ -405,14 +406,17 @@ function captureAnswer(display: int, region: desktopDriver.DesktopBounds | null)
   if (reply.state != "ok") {
     return { state: "error", error: reply.error }
   }
-  const raw = json.parse<nativeHost.CaptureRead | null>(reply.value) catch {
+  const at = reply.value.indexOf("\n")
+  if (at < 0) {
+    return { state: "error", error: unreadable("capture") }
+  }
+  const raw = json.parse<nativeHost.CaptureRead | null>(reply.value.slice(0, at)) catch {
     return { state: "error", error: unreadable("capture") }
   }
   if (raw == null) {
     return { state: "error", error: unreadable("capture") }
   }
-  const bytes = wirebase64.decode(raw.png) ?? []
-  return { state: "ok", value: { png: String.fromCharCode(...bytes), width: raw.width, height: raw.height, scale: raw.scale, display: raw.display, displayId: raw.displayId, originX: raw.originX, originY: raw.originY, capturedAt: clock.now() } }
+  return { state: "ok", value: { png: reply.value.slice(at + 1), width: raw.width, height: raw.height, scale: raw.scale, display: raw.display, displayId: raw.displayId, originX: raw.originX, originY: raw.originY, capturedAt: clock.now() } }
 }
 
 function nativeCapture(display: int): desktopDriver.DesktopAnswer<desktopDriver.DesktopCapture> uses files, shell, clock, screen, random {

@@ -1,5 +1,7 @@
 let idle = -1
 const INTERRUPT_MS = 16
+const TREE_SUBPROCESS_BUFFER = 16 * 1024 * 1024
+const CAPTURE_CHILD_BUFFER = 64 * 1024 * 1024
 
 function pause(ms: int): bool uses clock {
   const end = clock.now() + ms
@@ -55,6 +57,8 @@ door function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriv
   const until = limitMs == null ? null : clock.now() + limitMs
   let stopping = false
   let text = ""
+  let length = -1
+  const buffer = ask.method == "capture" ? CAPTURE_CHILD_BUFFER : TREE_SUBPROCESS_BUFFER
   try {
     shell.write(child, `${json.stringify(ask)}\n`)
     while (true) {
@@ -77,7 +81,20 @@ door function exchange(ask: nativeHost.HostAsk, limitMs: int | null): nativeDriv
           return { kind: "failed", note: nativeDriver.NO_HOST_ANSWER }
         }
         text += piece.stdout
-        if (text.endsWith("\n") && text.indexOf("\n") < text.length - 1) {
+        if (length < 0) {
+          const at = text.indexOf("\n")
+          if (at < 0) {
+            continue
+          }
+          length = parseInt(text.slice(0, at)) ?? -1
+          if (length < 0 || length > buffer) {
+            shell.stop(child)
+            const reader = ask.method == "capture" ? "the capture child" : "the native reader"
+            return { kind: "failed", note: length < 0 ? nativeDriver.NO_HOST_ANSWER : `${reader} answered more than ${buffer / 1048576} MiB` }
+          }
+          text = text.slice(at + 1)
+        }
+        if (text.length == length) {
           keep(child)
           return { kind: "answered", text }
         }
