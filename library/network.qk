@@ -101,28 +101,44 @@ function resume(r: Request, path: string, deadlineMs: int, maxBytes: int, stoppe
     let h = dial(at, { method: r.method, url: from, headers, timeoutMs: left }, true)
     let bytes = had
     let begun = false
-    while (!h.ended && bytes <= maxBytes && (code(h) == 0 || code(h) >= 200 && code(h) < 300)) {
-      if (stopped != null && stopped()) {
-        release(h)
-        fail Closed { fd: h.fd }
+    let pieces: string[] = []
+    let pending = 0
+    let flushAt = network.now() + 1000
+    try {
+      while (!h.ended && bytes <= maxBytes && (code(h) == 0 || code(h) >= 200 && code(h) < 300)) {
+        if (stopped != null && stopped()) {
+          fail Closed { fd: h.fd }
+        }
+        const got = head(h, at.host, stopped == null ? 0 : 100)
+        if (got.length > 0 && code(h) >= 200 && code(h) < 300) {
+          if (!begun && code(h) != 206) {
+            files.write(path, "")
+            bytes = 0
+          }
+          begun = true
+          bytes += got.length
+          if (bytes <= maxBytes) {
+            pieces.push(String.fromCharCode(...got))
+            pending += got.length
+          }
+        }
+        if (pending >= 4194304 || (pending > 0 && network.now() >= flushAt)) {
+          const chunk = pieces.join("")
+          pieces = []
+          pending = 0
+          files.append(path, chunk)
+          flushAt = network.now() + 1000
+        }
       }
-      const got = head(h, at.host, stopped == null ? 0 : 100)
-      if (got.length > 0 && code(h) >= 200 && code(h) < 300) {
-        if (!begun && code(h) != 206) {
-          files.write(path, "")
-          bytes = 0
-        }
-        begun = true
-        bytes += got.length
-        if (bytes <= maxBytes) {
-          files.append(path, String.fromCharCode(...got))
-        }
+    } finally {
+      release(h)
+      if (pending > 0) {
+        files.append(path, pieces.join(""))
       }
     }
     const status = code(h)
     const next = heads(h).get("location")
     const range = heads(h).get("content-range") ?? ""
-    release(h)
     if (next == null || status < 301 || status > 308 || status == 304) {
       if (!begun && status >= 200 && status < 300 && status != 206) {
         files.write(path, "")
