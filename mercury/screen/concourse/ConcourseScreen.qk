@@ -2037,16 +2037,46 @@ function carriedRegion(carried: concourseCapsule.ConcourseCapsuleV2 | null): str
   return region ?? "list"
 }
 
+let previewVersion = 0
+let previewHost = ""
+let previewReady: contracts.ConcourseSnapshotV1 | null = null
+
+door function putPreview(version: int, host: string, snapshot: contracts.ConcourseSnapshotV1) {
+  if (version == previewVersion) {
+    previewHost = host
+    previewReady = snapshot
+  }
+}
+
+function prefetch(version: int, host: string): int uses files, shell, clock, random, screen, secrets {
+  const snapshot = concourseSnapshot.buildConcourseSnapshot(host, host, localtime.load(), files.system(), clock.now())
+  putPreview(version, host, snapshot)
+  return 0
+}
+
+door function prepare(host: string) uses files, shell, clock, random, screen, secrets {
+  previewVersion += 1
+  jobs.kept(spawn prefetch(previewVersion, host))
+}
+
+door function takePreview(host: string): contracts.ConcourseSnapshotV1 | null {
+  previewVersion += 1
+  const snapshot = previewReady
+  previewReady = null
+  return previewHost == host ? snapshot : null
+}
+
 function start(now: int, held: contracts.ConcourseSnapshotV1 | null): Board uses files, shell, clock, random, secrets, screen {
   const zone = localtime.load()
   const system = files.system()
   const depth = compositor.depth()
   const hostSessionId = processState.getSessionId()
-  const known = held != null && (!focusedConnector.hasFocusedSession() || sessionRowsOf(held.groups).find(r => r.sessionId == hostSessionId) != null) ? held : null
+  const previous = held != null && (!focusedConnector.hasFocusedSession() || sessionRowsOf(held.groups).find(r => r.sessionId == hostSessionId) != null) ? held : null
+  const known = takePreview(hostSessionId) ?? previous
   const snapshot = known ?? concourseSnapshot.buildConcourseSnapshot("", hostSessionId, zone, system, now)
   const rows = sessionRowsOf(snapshot.groups)
   const first = rows.length > 0 ? rows[0].sessionId : null
-  const left = held != null && known == null && rows.find(r => r.sessionId == hostSessionId) != null ? hostSessionId : null
+  const left = held != null && previous == null && rows.find(r => r.sessionId == hostSessionId) != null ? hostSessionId : null
   const carried = takeCapsule()
   return {
     doorNoteAt: 0,

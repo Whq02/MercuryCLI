@@ -102,6 +102,7 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
   let moved = false
   let beatAt = 0
   let shown = -1
+  let prepared = ""
   let presented: string[] = []
   let chosen = chat.shownPermissionMode()
   let launched = 0
@@ -144,6 +145,12 @@ function mirroring(mine: int): int uses files, shell, network, clock, random, sc
         daemonConnector.interrupt(id, now)
       }
       useAuthWallHold.observed(daemonConnector.records(id))
+      if (displayedLive(id).inFlight) {
+        prepared = ""
+      } else if (prepared != id) {
+        prepared = id
+        ConcourseScreen.prepare(id)
+      }
       if (CostThresholdDialog.costThresholdDue()) {
         chat.surface(CostThresholdDialog.opened())
       }
