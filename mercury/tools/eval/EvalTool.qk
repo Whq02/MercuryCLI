@@ -3,6 +3,7 @@ const TOOL: tool.Tool = { name: "Eval", description: evalPrompt.DESCRIPTION, man
 type Failure = { name: string, value: string, traceback: string }
 type Status = "ok" | "error" | "cancelled"
 type Outcome = {
+  screenshot?: evalBridge.BridgeScreenshot,
   language: string, title?: string, status: Status, executionCount: int,
   stdout: evalContracts.EvalStreamCapture, stderr: evalContracts.EvalStreamCapture,
   displays: evalContracts.EvalDisplay[], samples: sampleContracts.SampleItem[], error?: Failure,
@@ -47,7 +48,21 @@ function composeResultText(output: Outcome): string {
   return parts.length == 0 ? "(the cell produced no output)" : parts.join("\n")
 }
 
-function result(id: string, output: Outcome, screenshot: dialog.Picture | null): dialog.Part {
+function cellResult(id: string, output: Outcome, model: string): dialog.Part uses files {
+  const shot = output.screenshot
+  if (shot == null || !factsCapabilities.modelReceivesImageBlocks(model)) {
+    return result(id, output, null)
+  }
+  const path = shot.inlinePath ?? shot.imagePath
+  const bytes = files.read(path) catch (e) {
+    const reason = e.kind == "NotFound" ? `ENOENT: no such file or directory, open '${path}'` : `EACCES: permission denied, open '${path}'`
+    return result(id, output, null, `\n(image not inlined — could not read ${path} (${reason}))`)
+  }
+  const media = shot.inlinePath != null && shot.inlineMediaType == "image/jpeg" ? "image/jpeg" : "image/png"
+  return result(id, output, { media, data: wirebase64.encode(httpwire.bytes(bytes)) })
+}
+
+function result(id: string, output: Outcome, screenshot: dialog.Picture | null, note: string = ""): dialog.Part {
   let images: dialog.Picture[] = []
   if (screenshot != null) {
     images.push(screenshot)
@@ -57,5 +72,5 @@ function result(id: string, output: Outcome, screenshot: dialog.Picture | null):
       images.push({ media: d.mime, data: d.data })
     }
   }
-  return { kind: "result", id, text: composeResultText(output), failed: output.status != "ok", images, toolUseResult: wirecore.parse(json.stringify(output)) }
+  return { kind: "result", id, text: composeResultText(output) + note, failed: output.status != "ok", images, toolUseResult: wirecore.parse(json.stringify(output)) }
 }

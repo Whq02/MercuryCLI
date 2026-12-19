@@ -250,7 +250,7 @@ function finish(cell: Cell, input: evalCall.Input, id: string, count: int, initi
       made.push(call)
     }
   }
-  return EvalTool.result(id, { language: input.language, title: input.title, status, executionCount: count, stdout, stderr, displays: cell.displays, resultRepr: cell.resultRepr, error: cell.error, samples: bridge.samples, annotations: notes, runtimeMs: cell.runtimeMs, bridgeMs: cell.bridgeMs, spillPath, bridgeTools: { calls: bridge.made.length, elapsedMs, made } }, bridge.screenshot)
+  return EvalTool.cellResult(id, { screenshot: bridge.screenshot, language: input.language, title: input.title, status, executionCount: count, stdout, stderr, displays: cell.displays, resultRepr: cell.resultRepr, error: cell.error, samples: bridge.samples, annotations: notes, runtimeMs: cell.runtimeMs, bridgeMs: cell.bridgeMs, spillPath, bridgeTools: { calls: bridge.made.length, elapsedMs, made } }, bridge.use.model)
 }
 function spilled(id: string, out: outputSink.Sink, err: outputSink.Sink, mut notes: string[]): string uses files, shell, random {
   const dir = toolResultStorage.getToolResultsDir() ?? `${settings.home() ?? "."}/eval/spill`
