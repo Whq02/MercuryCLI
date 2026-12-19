@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { validateInput: validated, name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globCall.globCall, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => checkPermissions(given, context, seat), maxResultSizeChars: 100000 }
+const TOOL: tool.Tool = { validateInput: validated, name: "Glob", description: globWords.DESCRIPTION.today, modelDescription: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globCall.globCall, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => checkPermissions(given, context, seat), maxResultSizeChars: 100000 }
 
 type Input = { pattern: string, path: string }
 
