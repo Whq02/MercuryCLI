@@ -64,55 +64,29 @@ function performInstall(roots: installLayout.LayoutRoots, progress: updateServic
 
 function installTransaction(roots: installLayout.LayoutRoots, progress: updateService.Progress, force: bool, program: string): InstallOutcome uses files, shell, clock, random, screen {
   const version = product.MERCURY_VERSION
-  const staged = updateService.smokeVersion(program, version)
-  if (staged.state != "ok") {
-    return refusedInstall("staged-smoke", `staged smoke failed: ${staged.note}`, `re-download the release binary and rerun \`${product.binaryName()} install\``)
-  }
   const digest = files.digest(program) catch {
     return refusedInstall("staging", `${program} could not be read`, `rerun \`${product.binaryName()} install\``)
   }
-  const target = installLayout.commandPathOf(roots, version)
-  let present = ""
-  try {
-    present = files.digest(target)
-  } catch {
-  }
-  const changed = present != digest
+  const changed = !installLayout.versionDirIntact(roots, version) || installLayout.digestAt(installLayout.commandPathOf(roots, version)) != digest
   if (changed) {
     progress("staging", version)
-    const copy = paths.join(filesPath.style(), roots.versionsDir, `.install-${shell.self()}`)
-    try {
-      folders.make(roots.versionsDir) catch {}
-      if (folders.exists(copy)) {
-        files.remove(copy)
-      }
-      files.copy(program, copy)
-    } catch (e: files.NotFound | files.Denied) {
-      return refusedInstall("staging", `staging into the versions directory failed: ${e.path} could not be written`, `${updateService.NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${product.binaryName()} install\``)
-    }
-    const installed = installLayout.installPayload(roots, copy, version, digest, null)
-    if (installed.state == "failed") {
-      return refusedInstall("staging", `staging into the versions directory failed: ${installed.note}`, `${updateService.NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${product.binaryName()} install\``)
-    }
   }
-  if (installLayout.readCurrentVersion(roots) != version) {
-    progress("activating", version)
-  }
-  let switched: installLayout.PointerSwitch = { previous: null, priorPrevious: null }
-  try {
-    switched = installLayout.switchCurrent(roots, version)
-  } catch (e: installLayout.PointerHeld) {
-    return refusedInstall("pointer", `pointer selection failed: ${installLayout.pointerHeldWords(e.path)}`, installLayout.pointerHeldRemedy(`${product.binaryName()} install`))
-  } catch (e: files.NotFound | files.Denied) {
-    return refusedInstall("pointer", `pointer selection failed: ${e.path} could not be written`, `the active installation is unchanged; rerun \`${product.binaryName()} install\``)
-  }
-  const post = updateService.smokeVersion(target, version)
-  if (post.state != "ok") {
-    try {
-      installLayout.restoreCurrent(roots, switched)
-    } catch {
+  const installed = installLayout.installPayload(roots, changed ? program : "", version, digest, null, force, progress)
+  if (installed.state == "failed") {
+    const cmd = `${product.binaryName()} install`
+    if (installed.stage == "staged-smoke") {
+      return refusedInstall("", `staged smoke failed: ${installed.note}`, `re-extract the archive and rerun \`${cmd}\``)
     }
-    return refusedInstall("", `post-activation smoke failed: ${post.note}`, "the previous pointer was restored")
+    if (installed.stage == "pointer") {
+      return refusedInstall("pointer", `pointer selection failed: ${installed.note}`, installed.held != "" ? installLayout.pointerHeldRemedy(cmd) : `the active installation is unchanged; rerun \`${cmd}\``)
+    }
+    if (installed.stage == "staging") {
+      return refusedInstall("staging", `staging into the versions directory failed: ${installed.note}`, `${updateService.NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${cmd}\``)
+    }
+    if (installed.stage == "post-switch-smoke") {
+      return refusedInstall("", `post-activation smoke failed: ${installed.note}`, "the previous pointer was restored")
+    }
+    return refusedInstall(installed.stage, installed.note, installed.restored ? "the previous pointer was restored" : `rerun \`${cmd}\``)
   }
   const shim = installLayout.settleShim(roots, force)
   const pruned = installLayout.pruneSupersededVersions(roots, program)
@@ -126,6 +100,16 @@ function uninstall(roots: installLayout.LayoutRoots): int uses files, shell, scr
   if (status == "foreign") {
     screen.error(`${roots.shimPath} is not a launcher this installer wrote, so it was left as found`)
     return 1
+  }
+  if (roots.isWindows && installLayout.ownsNative(roots)) {
+    const command = installLayout.nativePath(roots)
+    try {
+      files.remove(command)
+    } catch (e: files.NotFound | files.Denied) {
+      screen.error(`${e.path} could not be removed`)
+      return 1
+    }
+    screen.print(`removed: ${command}`)
   }
   if (status == "managed") {
     try {
