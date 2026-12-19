@@ -92,7 +92,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
     }
     if (moved || now - beatAt >= projectionFeed.HEARTBEAT_MS) {
       beatAt = now
-      daemonConnector.beat(id, now)
+      daemonConnector.follow(id, now)
     }
     hopIntoSession.resumeRecapTick(id)
     const version = daemonConnector.versionOf(id)

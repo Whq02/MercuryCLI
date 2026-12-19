@@ -681,6 +681,11 @@ function beat(sessionId: string, now: int): bool uses files, shell, network, clo
   return versionOf(sessionId) != before
 }
 
+function follow(sessionId: string, now: int): bool uses files, shell, network, clock, random, screen {
+  attach(sessionId, now)
+  return beat(sessionId, now)
+}
+
 door function recordFingerprint(sessionId: string): string {
   const seat = seats.get(sessionId)
   return seat == null ? "" : seat.transcript.lastFingerprint
