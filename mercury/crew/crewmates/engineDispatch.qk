@@ -300,9 +300,7 @@ function resolveEngineDispatch(model: string): Dispatch | null uses files, shell
       qwenCatalogue.refreshQwenCatalogue(false, clock.now())
     }
   } else {
-    catalogueOnDemand.readCatalogueIfPending(provider, false) catch (e: catalogueOnDemand.NotYet) {
-      fail crewmateModelWord.ModelWordRefused { message: e.asked }
-    }
+    catalogueOnDemand.readCatalogueIfPending(provider, false)
   }
   if (provider == "openai") {
     return resolveGptClass(id.toLowerCase())
