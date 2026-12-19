@@ -123,7 +123,7 @@ function openTake(current: Hold) uses files, shell, clock, random, screen {
     keep(null)
     return
   }
-  keep({ ...now, phase: "recording" })
+  keep({ ...now, phase: "recording", lastAt: clock.now() })
 }
 
 function tick(now: int) uses files, shell, clock, random, screen {

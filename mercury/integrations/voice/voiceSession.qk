@@ -172,7 +172,6 @@ function finishCapture(reason: "key" | "bound"): int uses files, shell, clock, r
   if (take == null || capture.settledOf(take.capture)) {
     return 0
   }
-  publish(voiceInputEnabled(), "transcribing", current().startedAt, current().backend)
   if (reason == "bound") {
     receipt(`capture stopped at the ${boundLabel(capture.CAPTURE_BOUND_MS)} bound \u{2014} transcribing`, "info")
   }
@@ -217,6 +216,9 @@ function finishCapture(reason: "key" | "bound"): int uses files, shell, clock, r
 }
 
 door function finishing(reason: "key" | "bound") uses files, shell, clock, random, screen {
+  const before = current()
+  if (before.phase != "recording") { return }
+  publish(before.enabled, "transcribing", before.startedAt, before.backend)
   jobs.kept(spawn finishCapture(reason))
 }
 
@@ -319,7 +321,7 @@ function startVoiceCapture(road: VoiceRoad): VoiceToggleOutcome uses files, shel
   return { kind: "started", text: `recording \u{2014} ${stop} (${choice.label} transcribes)` }
 }
 
-function cancelVoiceCapture(): bool uses files, shell, clock {
+function cancelVoiceCapture(notify: bool = true): bool uses files, shell, clock {
   const take = takeActive()
   if (take == null) {
     return false
@@ -327,7 +329,7 @@ function cancelVoiceCapture(): bool uses files, shell, clock {
   capture.cancel(take.capture)
   transcribe.cancelStream(take.stream)
   idle()
-  receipt(CANCELLED_RECEIPT, "info")
+  if (notify) { receipt(CANCELLED_RECEIPT, "info") }
   return true
 }
 
@@ -443,6 +445,12 @@ function describeVoiceReadiness(): VoiceReadiness uses files, shell {
     }
   }
   detail.push(`transcriber: ${transcriberWords(transcriber)}`)
+  match (transcriber.local) {
+    { state: "ok", pack } => {
+      if (pack.floor != "") { detail.push(`on-device CPU floor: ${pack.floor}`) }
+    },
+    _ => {}
+  }
   if (cost != null) {
     detail.push(cost)
   }
