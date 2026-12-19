@@ -42,6 +42,7 @@ type Face = {
   warnSeq: int,
   warnInitial: bool,
   overChat: bool,
+  root: AppStateStore.AppState | null,
   chatBoot: bool,
   plainWhy: string,
   landing: Landing | null
@@ -487,6 +488,7 @@ function start(now: int, overChat: bool): Face uses files, shell, clock, random,
     warnInitial: seatReceipts.recentWarningReceipt() != null || seatReceipts.hasQueuedWarningReceipt(),
     pickerZones: [],
     overChat,
+    root: null,
     chatBoot: surfaceRoute.chatBootMarked(),
     plainWhy: surfaceRoute.plainWorldWhy(),
     landing: null
@@ -501,14 +503,14 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   ensureDaemon.ensureAtBoot()
   let f = start(clock.now(), false)
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
-  let window = Chat.windowDefaults()
   const landing = faceLoop(f)
   if (landing.kind == "quit") {
     oasisBg.finishTerminal()
   } else {
     screen.write(keys.mouseOff() + paste.off())
     chat.inheritSurface()
-    if (landing.kind == "new") {
+    let window = f.root
+    if (landing.kind == "new" && window != null) {
       Chat.presentRoot(window)
     }
   }
@@ -526,6 +528,9 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     visitMenu(f)
   }
   paint(f, clock.now())
+  if (!f.overChat) {
+    f.root = Chat.prepareRoot()
+  }
   ConcourseScreen.warm()
   while (f.landing == null) {
     const now = clock.now()
@@ -566,6 +571,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
         break
       }
     }
+    const changed = f.menu || f.logins || f.profiles || f.concourse
     while (f.landing == null && (f.menu || f.logins || f.profiles || f.concourse)) {
       if (f.menu) {
         visitMenu(f)
@@ -579,6 +585,9 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
       if (f.concourse) {
         visitConcourse(f)
       }
+    }
+    if (changed && !f.overChat && (f.landing == null || f.landing?.kind == "new")) {
+      f.root = Chat.prepareRoot()
     }
     if (f.landing == null) {
       paint(f, clock.now())
