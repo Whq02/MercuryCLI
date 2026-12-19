@@ -99,14 +99,15 @@ function session(): string uses files, shell {
   return modelEffort.sessionEffort(saved(), modelEffort.describeEffortEnvOverride())
 }
 
-function opened(chatting: chat.Chatting): bool uses files, shell, screen, secrets {
+function opened(chatting: chat.Chatting): bool uses files, shell, screen, secrets, clock {
   if (!chat.screened()) {
     return false
   }
   const seat = chat.pickerSeat()
-  const model = seat != null ? seat.model : chatting.selector
-  const target = seat != null ? route.pick(seat.model) : chatting.target
-  const word = seat != null ? seat.effort : chatting.effort
+  const hosted = seat == null && focusedConnector.focusedSessionId() != "" ? focusedConnector.modelFacts() : null
+  const model = seat != null ? seat.model : hosted != null ? hosted.effective : chatting.selector
+  const target = seat != null || hosted != null ? route.pick(model) : chatting.target
+  const word = seat != null ? seat.effort : hosted != null ? hosted.effortSent ?? hosted.effort ?? chatting.effort : chatting.effort
   let standing = modelEffort.NO_EFFORT_CONTROL_LABEL
   let takes = false
   if (target != null) {
