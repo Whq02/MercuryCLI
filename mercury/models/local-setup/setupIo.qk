@@ -1,4 +1,4 @@
-function currentSessionModel(): string | null uses files, shell, secrets, clock {
+function currentSessionModel(): string | null uses files, shell, secrets {
   const facts = focusedConnector.focusedSessionModelFacts()
   return facts != null ? facts.effective : engineModel.getEngineModel()
 }

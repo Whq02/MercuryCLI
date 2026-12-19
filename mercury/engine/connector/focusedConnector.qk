@@ -29,7 +29,7 @@ function hasFocusedSession(): bool {
   return focusedSessionId() != ""
 }
 
-function focusedSessionModelFacts(): connectorTypes.ModelFactsV1 | null uses files, shell, secrets, clock {
+function focusedSessionModelFacts(): connectorTypes.ModelFactsV1 | null uses files, shell, secrets {
   const id = focusedSessionId()
   if (id == "") {
     return null
@@ -134,7 +134,7 @@ function asks(): connectorTypes.SessionAskV1[] {
   return id == "" ? [] : daemonConnector.asks(id)
 }
 
-function modelFacts(): connectorTypes.ModelFactsV1 uses files, shell, secrets, clock {
+function modelFacts(): connectorTypes.ModelFactsV1 uses files, shell, secrets {
   const id = focusedSessionId()
   return id == "" ? noSessionConnector.modelFacts() : daemonConnector.modelFacts(id)
 }

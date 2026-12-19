@@ -40,7 +40,7 @@ function providerUnavailableRefusal(provider: string, reason: string | null): st
   return `Engine provider ${provider} is unavailable (${why}). /health ROUTER names the fix; mercury://models lists the providers that are signed in.`
 }
 
-function providerRefusal(provider: string): string | null uses files, shell, secrets, clock {
+function providerRefusal(provider: string): string | null uses files, shell, secrets {
   const entry = modelRegistry.buildProviderSnapshot().find(each => each.id == provider)
   if (entry != null && entry.available) {
     return null

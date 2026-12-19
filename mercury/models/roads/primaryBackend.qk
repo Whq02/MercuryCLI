@@ -106,7 +106,7 @@ function resolvePrimaryAgentBackend(model: string | null): PrimaryAgentBackend |
   return BACKENDS.find(backend => backend.provider == route)
 }
 
-function primaryBackendReadiness(backend: PrimaryAgentBackend): BackendReadiness uses files, shell, secrets, clock {
+function primaryBackendReadiness(backend: PrimaryAgentBackend): BackendReadiness uses files, shell, secrets {
   const id = backend.provider
   if (id == "anthropic") {
     return ready("main-loop Anthropic transport")

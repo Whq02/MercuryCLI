@@ -78,7 +78,7 @@ function semanticEmbedder(): healthReport.CheckResult uses files, shell {
   return ready.state == "ok" ? { status: "ok", evidence } : { status: "info", evidence, link: "/memory" }
 }
 
-function contextResume(): healthReport.CheckResult uses files, shell, secrets, clock {
+function contextResume(): healthReport.CheckResult uses files, shell, secrets {
   const model = focusedConnector.focusedSessionModelFacts()?.effective ?? engineModel.getEngineModel()
   const usage = contextUsageLive.getLiveContextUsage(chat.history(), model)
   const arms = [

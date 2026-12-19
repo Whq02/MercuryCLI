@@ -156,7 +156,7 @@ function fetchGeminiLiveModels(baseUrl: string, key: string): Fetched uses shell
   return { models, error: "", status: 0, said: "" }
 }
 
-function refreshGeminiCatalogue(force: bool, now: int): GeminiCatalogueSnapshot | null uses files, shell, network, secrets, clock {
+function refreshGeminiCatalogue(force: bool, now: int): GeminiCatalogueSnapshot | null uses files, shell, network, secrets {
   const key = resolveGeminiApiKey()
   if (key == null) {
     noted(null)
