@@ -54,5 +54,10 @@ const TERMS = [
   "noun:chord prefix", "noun:prefix key", "noun:case-insensitive", "noun:grace period", "noun:modifier chords",
   "noun:keybindings schema", "noun:file watcher", "noun:fenced code blocks", "noun:double quotes", "noun:English",
   "noun:action ID", "noun:action IDs", "noun:time-sensitive", "noun:invocation syntax", "noun:uppercase",
-  "noun:keystrokes", "noun:two-key sequences", "noun:skill trigger"
+  "noun:keystrokes", "noun:two-key sequences", "noun:skill trigger", "noun:local cron", "noun:interval token",
+  "noun:self-paced", "noun:off-minute", "noun:taskId", "noun:loop file", "noun:loop-stop brake",
+  "noun:daemon session record", "noun:PID", "noun:uptime", "noun:recurring interval", "noun:shell task",
+  "noun:background jobs", "noun:time option", "noun:trigger object", "noun:self-contained", "noun:early cancellation",
+  "noun:stop condition", "noun:cron expressions", "noun:task notification", "noun:loop sentinel", "noun:in-place update",
+  "noun:fallback delay", "noun:process exit", "noun:scheduled cadence", "noun:run time", "noun:verification check"
 ]
