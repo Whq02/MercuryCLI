@@ -136,7 +136,9 @@ function give(mut r: Reader, value: int) {
   }
 }
 
-function word(data: string, at: int, big: bool): int {
+function word(data: string, at: int, big: bool): int
+  requires at >= 0 && at + 3 < data.length
+{
   const a = data.charCodeAt(at)
   const b = data.charCodeAt(at + 1)
   const c = data.charCodeAt(at + 2)
