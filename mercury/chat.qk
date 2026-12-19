@@ -822,7 +822,6 @@ door function relay(event: dialog.Event): bool uses screen, clock, files, shell 
   return true
 }
 
-<<<<<<< Updated upstream
 function issuedCall(history: dialog.Turn[], id: string): dialog.Part | null {
   for (let i = history.length - 1; i >= 0; i -= 1) {
     if (history[i].role == "assistant") {
@@ -835,10 +834,7 @@ function issuedCall(history: dialog.Turn[], id: string): dialog.Part | null {
   return null
 }
 
-door function mirrored(history: dialog.Turn[], tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, facts: seatLive.LiveTurnFactsV1, now: int): bool uses screen, clock, files, shell {
-=======
 door function mirrored(history: dialog.Turn[], fold: foldResult.Fold | null, tail: string, busy: bool, startedAt: int, queued: string[], tools: string[], calls: Map<string, seatProjections.SessionCallV1>, facts: seatLive.LiveTurnFactsV1, now: int): bool uses screen, clock, files, shell {
->>>>>>> Stashed changes
   if (app == null) {
     return false
   }
