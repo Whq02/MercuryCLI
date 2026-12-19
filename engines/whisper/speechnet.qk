@@ -33,12 +33,12 @@ door function transpose(src: int, dst: int, rows: int, cols: int, stride: int, p
   }
 }
 
-door function attention(q: int, k: int, v: int, out: int, rows: int, history: int, heads: int, scratch: int, packedStride: int, causal: bool = false) uses files, shell {
+door function attention(q: int, k: int, v: int, out: int, rows: int, history: int, heads: int, scratch: int, packedStride: int, causal: bool = false, groupedKeys: bool = false) uses files, shell {
   const stride = heads * 64
   for (let head = 0; head < heads; head += 1) {
     const base = head * 64 * 4
     const began4 = clock.ticks()
-    f32.gemm(q + base, k + base, scratch, rows, history, 64, stride, stride, history, true, 0.125)
+    f32.gemm(q + base, k + base * (groupedKeys ? history : 1), scratch, rows, history, 64, stride, groupedKeys ? 64 : stride, history, true, 0.125)
     listen.note("net:f32.gemm", clock.ticks() - began4)
     if (causal && rows > 1) {
       for (let j = 0; j < rows; j += 1) {
@@ -79,6 +79,26 @@ door function release(s: State) uses shell {
   }
 }
 
+door function values(src: int, dst: int, m: tensor.Model, key: string) uses files, shell fails tensor.ModelFault {
+  const weights = tensor.weight(m, key + "value.weight")
+  const started = clock.ticks()
+  f32.matmul(weights, src, dst, m.dim, m.frames, m.dim)
+  listen.note("net:values", clock.ticks() - started)
+}
+
+door function keys(src: int, dst: int, m: tensor.Model, key: string, work: int) uses files, shell fails tensor.ModelFault {
+  const started = clock.ticks()
+  const weights = tensor.weight(m, key + "key.weight")
+  f32.matmul(src, weights, work, m.frames, m.dim, m.dim)
+  for (let head = 0; head < m.heads; head += 1) {
+    const segment = dst + head * 256 * m.frames
+    for (let i = 0; i < m.frames; i += 1) {
+      system.write(segment + i * 256, system.read(work + i * m.dim * 4 + head * 256, 256))
+    }
+  }
+  listen.note("net:keys", clock.ticks() - started)
+}
+
 door function transformer(m: tensor.Model, s: State, position: int, count: int = 1) uses files, shell fails tensor.ModelFault {
   const encoder = position < 0
   const packed = files.system() != "macos"
@@ -100,16 +120,19 @@ door function transformer(m: tensor.Model, s: State, position: int, count: int =
     affine(ln, q, m, prefix + "attn.query", rows)
     const delta = encoder ? 0 : position * bytes
     affine(ln, k + delta, m, prefix + "attn.key", rows)
-    if (packed) {
+    if (packed && encoder) {
+      values(ln, v, m, prefix + "attn.")
+    } else if (packed) {
       const arranged = up + 2 * size
       affine(ln, arranged, m, prefix + "attn.value", rows)
       const started = clock.ticks()
-      transpose(arranged, v, rows, m.dim, encoder ? m.frames : m.text, encoder ? 0 : position)
+      transpose(arranged, v, rows, m.dim, m.text, position)
       listen.note("value pack", clock.ticks() - started)
     } else {
       affine(ln, v + delta, m, prefix + "attn.value", rows)
     }
     attention(q, k, v, combined, rows, encoder ? rows : position + rows, m.heads, s.scratch, packed ? (encoder ? m.frames : m.text) : 0, !encoder)
+    if (packed && encoder) { f32.bias(combined, tensor.weight(m, prefix + "attn.value.bias"), rows, m.dim) }
     affine(combined, ln, m, prefix + "attn.out", rows)
     const began8 = clock.ticks()
     f32.add(x, ln, x, m.dim * rows)
@@ -118,7 +141,8 @@ door function transformer(m: tensor.Model, s: State, position: int, count: int =
       const cross = bytes * i * m.frames
       norm(x, ln, m, prefix + "cross_attn_ln", rows)
       affine(ln, q, m, prefix + "cross_attn.query", rows)
-      attention(q, s.crossK + cross, s.crossV + cross, combined, rows, m.frames, m.heads, s.scratch, packed ? m.frames : 0)
+      attention(q, s.crossK + cross, s.crossV + cross, combined, rows, m.frames, m.heads, s.scratch, packed ? m.frames : 0, false, packed)
+      if (packed) { f32.bias(combined, tensor.weight(m, prefix + "cross_attn.value.bias"), rows, m.dim) }
       affine(combined, ln, m, prefix + "cross_attn.out", rows)
       const began9 = clock.ticks()
       f32.add(x, ln, x, m.dim * rows)
@@ -145,12 +169,12 @@ door function encode(m: tensor.Model, s: State) uses files, shell fails tensor.M
   for (let i = 0; i < m.layers; i += 1) {
     const offset = i * m.dim * m.frames * 4
     const key = `decoder.blocks.${i}.cross_attn.`
-    affine(s.enc, s.crossK + offset, m, key + "key", m.frames)
     if (files.system() == "macos") {
+      affine(s.enc, s.crossK + offset, m, key + "key", m.frames)
       affine(s.enc, s.crossV + offset, m, key + "value", m.frames)
     } else {
-      affine(s.enc, s.block, m, key + "value", m.frames)
-      transpose(s.block, s.crossV + offset, m.frames, m.dim, m.frames, 0)
+      keys(s.enc, s.crossK + offset, m, key, s.block)
+      values(s.enc, s.crossV + offset, m, key)
     }
   }
 }
