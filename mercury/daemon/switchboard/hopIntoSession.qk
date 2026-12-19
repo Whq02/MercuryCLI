@@ -19,11 +19,8 @@ function basename(path: string): string {
   return at < 0 ? path : path.slice(at + 1)
 }
 
-function hopIntoBoardSessionLanding(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen, secrets {
-  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
-  if (rec == null) {
-    return { ok: false, title: "", reason: "no live session record owns this id" }
-  }
+function focusedOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1): string uses files, shell, network, clock, random, screen {
+  const sessionId = rec.sessionId
   const title = sessionNaming.sessionTitleOf(rec.title, rec.workspaceId, olderChats.headBriefLabel(rec.sessionId, rec.workspaceId, 48, false))
   if (!focusedConnector.hasFocusedSession()) {
     focusedConnector.emitFocusedSessionConnectorChanged()
@@ -41,6 +38,15 @@ function hopIntoBoardSessionLanding(sessionId: string): HopOutcome uses files, s
     effort: rec.effort,
     worktreePath: rec.worktreePath
   }, queries.sessionOwnedByLiveWorker(sessionId) != null, clock.now())
+  return title
+}
+
+function hopIntoBoardSessionLanding(sessionId: string): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  const rec = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (rec == null) {
+    return { ok: false, title: "", reason: "no live session record owns this id" }
+  }
+  const title = focusedOnRecord(rec)
   ensureDaemon.ensureOwnedDaemon()
   return { ok: true, title, reason: "" }
 }
@@ -256,6 +262,13 @@ door function resumeRecapTick(sessionId: string) uses files, shell, clock {
   recaps.set(sessionId, { until: pending.until, shown: true, toolFailures: recap.toolFailures, endedOnError: recap.endedOnError, facts })
 }
 
+function resumedLanding(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  focusedConnector.landingBegan()
+  const outcome = admitResumedSession(sessionId, transcriptPath, opts)
+  focusedConnector.landingEnded()
+  return outcome
+}
+
 function focusResumedSession(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
   if (uuid.validateUuid(sessionId) == null) {
     return { ok: false, title: "", reason: "no live session record owns this id" }
@@ -263,10 +276,56 @@ function focusResumedSession(sessionId: string, transcriptPath: string | null, o
   if (heldLiveUnderDaemon(sessionId)) {
     return hopIntoBoardSession(sessionId)
   }
+  return resumedLanding(sessionId, transcriptPath, opts)
+}
+
+type DueResume = { sessionId: string, transcriptPath: string | null, opts: ResumeOptions }
+
+let dueResume: DueResume | null = null
+
+door function resumeIsDue(due: DueResume) {
+  dueResume = due
+}
+
+door function takeDueResume(): DueResume | null {
+  const due = dueResume
+  dueResume = null
+  return due
+}
+
+function openResumedSession(sessionId: string, transcriptPath: string | null, opts: ResumeOptions): HopOutcome uses files, shell, network, clock, random, screen, secrets {
+  if (uuid.validateUuid(sessionId) == null) {
+    return { ok: false, title: "", reason: "no live session record owns this id" }
+  }
+  if (heldLiveUnderDaemon(sessionId)) {
+    return hopIntoBoardSession(sessionId)
+  }
+  const standing = concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+  if (standing == null) {
+    return resumedLanding(sessionId, transcriptPath, opts)
+  }
   focusedConnector.landingBegan()
-  const outcome = admitResumedSession(sessionId, transcriptPath, opts)
+  const title = focusedOnRecord(standing)
   focusedConnector.landingEnded()
-  return outcome
+  resumeIsDue({ sessionId, transcriptPath, opts })
+  return { ok: true, title, reason: "" }
+}
+
+function resumeFailedLine(sessionId: string, reason: string): string {
+  return `Failed to resume session ${sessionId}: ${reason}`
+}
+
+function resumeDueLanded(): string uses files, shell, network, clock, random, screen, secrets {
+  const due = takeDueResume()
+  if (due == null || focusedConnector.focusedSessionId() != due.sessionId) {
+    return ""
+  }
+  const outcome = resumedLanding(due.sessionId, due.transcriptPath, due.opts)
+  if (!outcome.ok) {
+    return resumeFailedLine(due.sessionId, outcome.reason)
+  }
+  daemonConnector.announce(due.sessionId)
+  return ""
 }
 
 type Cleared = { ok: bool, cleared: bool, reason: string }

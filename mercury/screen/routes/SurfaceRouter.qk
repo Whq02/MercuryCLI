@@ -35,9 +35,16 @@ function SurfaceRouter(start: surfaceRoute.StripStop, bootMenu: bool): RouteLand
 
 const HOP = "route:hop"
 
-function hopInto(record: string) uses files {
+function hopInto(record: string) uses files, shell, screen, network, clock, random, secrets {
   const opened = transcriptsPaths.sessionIdOf(record)
   if (opened != null) {
+    if (focusedConnector.hasFocusedSession() && focusedConnector.focusedSessionId() != opened) {
+      const back = hopIntoSession.openResumedSession(opened, record, { title: null, permissionMode: null, model: null, effort: null, restart: false })
+      if (!back.ok) {
+        chat.warned(hopIntoSession.resumeFailedLine(opened, back.reason), clock.now())
+        return
+      }
+    }
     processState.switchSession(opened)
   }
   chat.hopTo(record)
