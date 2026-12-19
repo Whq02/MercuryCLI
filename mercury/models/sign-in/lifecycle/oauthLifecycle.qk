@@ -7,6 +7,7 @@ const PLAN_FIELD = "oauthSubscriptionType"
 const SCOPES_FIELD = "oauthScopes"
 const PREFERS_FIELD = "anthropicPrefersKey"
 const REFRESH_SETTLE_MS = 30000
+const MAX_LOCK_RETRIES = 5
 
 let expiresAt = 0
 let refreshedAt = 0
@@ -152,15 +153,58 @@ function refusal(message: string, why: string): string {
 }
 
 door function refresh(now: int): string uses files, shell, clock, network, secrets {
+  const home = envUtils.getAuthConfigHomeDir()
+  if (home == "") {
+    return "Cannot update the sign-in store."
+  }
+  const path = paths.join(filesPath.style(), home, ".claude-refresh.lock")
+  try {
+    const token = secrets.get(REFRESH)
+    if (token == null || token == "") {
+      return "No Claude subscription refresh token is saved."
+    }
+    const access = secrets.get(ACCESS)
+    let attempt = 0
+    while (true) {
+      try {
+        const held = files.lock(path)
+        const result = refreshUnderLock(token, access, attempt == 0 ? now : clock.now())
+        files.unlock(held)
+        return result
+      } catch (e: files.Locked) {
+        if (attempt >= MAX_LOCK_RETRIES) {
+          return "The Claude sign-in is still refreshing in another session."
+        }
+        attempt += 1
+        clock.sleep(1000 + (clock.now() + shell.self()) % 1000)
+        if (secrets.get(REFRESH) != token || secrets.get(ACCESS) != access) {
+          return ""
+        }
+      }
+    }
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  } catch (e: files.NotFound) {
+    return "Cannot update the sign-in store."
+  } catch (e: files.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}
+
+door function refreshUnderLock(token: string, access: string | null, now: int): string uses files, shell, clock, network, secrets {
   if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
     return ""
   }
   try {
-    const token = secrets.get(REFRESH)
-    if (token == null) {
-      return "No Claude subscription refresh token is saved."
+    if (secrets.get(REFRESH) != token || secrets.get(ACCESS) != access) {
+      return ""
     }
     const refreshed = oauthRefresh.refreshOAuthToken(token, [], storedPlan())
+    if (secrets.get(REFRESH) != token || secrets.get(ACCESS) != access) {
+      return ""
+    }
     const data = refreshed.exchanged
     if (data == null) {
       if (refreshed.invalidGrant) {
