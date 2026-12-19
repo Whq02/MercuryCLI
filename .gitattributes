@@ -1,5 +1,5 @@
 compiler/faults.qk merge=union
-mercury/integrations/lsp/web-sidecar/sidecar.mjs linguist-generated
-build linguist-detectable=false
-build.cmd linguist-detectable=false
-editor/langserver/neovim.lua linguist-detectable=false
+mercury/integrations/lsp/web-sidecar/sidecar.mjs linguist-generated linguist-vendored
+build linguist-vendored linguist-detectable=false
+build.cmd linguist-vendored linguist-detectable=false
+editor/langserver/neovim.lua linguist-vendored linguist-detectable=false
