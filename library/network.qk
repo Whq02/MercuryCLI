@@ -73,7 +73,7 @@ function download(url: string, path: string, deadlineMs: int, maxBytes: int): Do
   fail Unreachable { host: url, code: "ERR_TOO_MANY_REDIRECTS" }
 }
 
-function resume(r: Request, path: string, deadlineMs: int, maxBytes: int, stopped?: () => bool): Downloaded uses network, files fails Unreachable | TimedOut | Untrusted | Closed | NotFound | Denied {
+function resume(r: Request, path: string, deadlineMs: int, maxBytes: int, stopped?: () => bool, checksum?: "sha256" | "deferred"): Downloaded uses network, files fails Unreachable | TimedOut | Untrusted | Closed | NotFound | Denied {
   const until = network.now() + deadlineMs
   const first = target(r.url)
   let from = r.url
@@ -146,7 +146,7 @@ function resume(r: Request, path: string, deadlineMs: int, maxBytes: int, stoppe
       }
       const done = status >= 200 && status < 300 || status == 416 && had > 0 && range.endsWith(`/${had}`)
       const whole = bytes <= maxBytes && done
-      return { status, bytes, sha256: whole ? files.digest(path) : "", whole }
+      return { status, bytes, sha256: whole && checksum != "deferred" ? files.digest(path) : "", whole }
     }
     from = toward(from, next)
   }

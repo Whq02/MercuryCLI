@@ -156,7 +156,7 @@ function pullFile(recipe: recipes.HostRecipe, revision: string, file: PullFile, 
     const have = sizeOf(part) ?? 0
     let done: network.Downloaded | null = null
     try {
-      done = network.resume({ method: "GET", url, headers }, part, min(left, PULL_CHUNK_DEADLINE_MS), have + PULL_CHUNK_BYTES, stopped)
+      done = network.resume({ method: "GET", url, headers }, part, min(left, PULL_CHUNK_DEADLINE_MS), have + PULL_CHUNK_BYTES, stopped, "deferred")
     } catch (e: network.TimedOut | network.Closed) {
       continue
     } catch (e) {
