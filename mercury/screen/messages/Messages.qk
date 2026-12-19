@@ -734,8 +734,8 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
     for (const block of noticeRows.monitorNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
     }
-  } else if (board != null && crew.posted(said)) {
-    heard(w, board, said, at)
+  } else if ((lane || board != null) && crew.posted(said)) {
+    heard(w, board ?? [], said, at)
   } else if (noticed != null) {
     for (const block of noticed) {
       w.rows.push({ kind: "task", at, delivered: null, block })

@@ -16,18 +16,16 @@ function kickHeldNotices(now: int, mut settleAt: int): runnerPorts.Queued | null
   if (now < settleAt && (crew.working() > 0 || shellTaskState.owned("").length > 0)) return null
   settleAt = 0
   let parts: dialog.Part[] = []
-  let lines: string[] = []
   for (const note of pending) {
-    lines.push(note.value)
     parts = parts.concat(attachmentDrain.queuedParts(note, now))
   }
   commandQueue.remove(pending, now)
-  const other = noticed()
-  lines = lines.concat(other)
-  parts = parts.concat(seamed(other))
-  if (lines.length == 0) return null
+  for (const note of noticed()) {
+    parts = parts.concat(attachmentDrain.queuedParts({ mode: "task-notification", value: note, sentAt: now }, now))
+  }
+  if (parts.length == 0) return null
   queueRows()
-  return { id: "", kind: "notification", text: lines.join("\n"), parts, priority: "", at: now }
+  return { id: "", kind: "notification", text: "", parts, priority: "", at: now }
 }
 
 function drive(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
@@ -123,14 +121,6 @@ function nextUp(): runnerPorts.Queued | null uses clock {
   return runnerPorts.dequeue()
 }
 
-function seamed(lines: string[]): dialog.Part[] {
-  let parts: dialog.Part[] = []
-  for (let i = 0; i < lines.length; i += 1) {
-    parts.push(dialog.text(i + 1 < lines.length ? lines[i] + "\n" : lines[i]))
-  }
-  return parts
-}
-
 function noticed(): string[] uses files, clock {
   return crew.news().concat(shellTaskState.drain(""))
 }
@@ -213,7 +203,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     lineage.asked(item.text, clock.now())
   }
   const id = item.kind == "prompt" ? item.id : item.kind == "shell" ? (item.id != "" ? item.id : uuid.randomUUID()) : ""
-  const ran = startTurn.run(target, live.selector, live.allowed, kept, item.text, asked, id)
+  const ran = startTurn.run(target, live.selector, live.allowed, kept, item.kind == "notification" ? "" : item.text, asked, id)
   const status = ran == null ? 70 : ran.status
   const limit = budgetGuard.reachedLimit()
   const cutWords = runnerPorts.cutWords()
