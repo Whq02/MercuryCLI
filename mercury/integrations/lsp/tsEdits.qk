@@ -91,7 +91,7 @@ function unique(t: tsNative.Source, name: string): string {
 
 function message(mut w: lspServerManager.World, t: tsNative.Source, node: int, method: string): json.Value uses files, shell, network, clock fails lspServerManager.LspError {
   const pos = tsNative.position(t, t.nodes[node].start)
-  const context = method == "references" ? `,"context":{"includeDeclaration":false}` : ""
+  const context = method == "references" ? `,"context":{"includeDeclaration":true}` : ""
   const params = `{"textDocument":{"uri":${json.stringify(hostPaths.documentUri(t.path))}},"position":{"line":${pos.line},"character":${pos.character}}${context}}`
   return lspServerManager.sendRequest(w, t.path, `textDocument/${method}`, params).value
 }

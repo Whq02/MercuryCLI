@@ -144,7 +144,7 @@ function choices(t: tsNative.Source, target: Target, refs: Capture[]): Choice[] 
     if (local && t.nodes[tsNative.child(t, scope, "body")].kind != "Block") continue
     const where = label(t, scope)
     const title = `Extract function: Extract to ${member ? "method" : local ? "inner function" : "function"} in ${where}`
-    if (!titles.has(title) && !(hasThis && local && tsNative.ancestor(t, scope, "ClassDeclaration") != 0)) {
+    if (!titles.has(title)) {
       titles.add(title)
       choices.push({ title, kind: "refactor.extract.function", scope })
     }
@@ -191,7 +191,7 @@ function typeText(mut w: lspServerManager.World, t: tsNative.Source, c: Capture)
   return `typeof ${c.name}`
 }
 
-function declaration(t: tsNative.Source, target: Target, scope: int, given: string): tsEdits.Edit[] {
+function declaration(t: tsNative.Source, target: Target, scope: int, given: string, namedAction: bool): tsEdits.Edit[] {
   let node = target.first
   const n = t.nodes[node]
   const parent = t.nodes[n.parent]
@@ -199,7 +199,7 @@ function declaration(t: tsNative.Source, target: Target, scope: int, given: stri
   const local = tsNative.name(t, node)
   const baseName = member ? "newProperty" : n.kind == "PropertyAccessExpression" && !local.startsWith("#") && local != "" && !t.nodes.some(c => c.field == "name" && c.start != t.nodes[tsNative.child(t, node, "name")].start && t.text.slice(c.start, c.end) == local) ? local : "newLocal"
   const name = given != "" ? given : tsEdits.unique(t, baseName)
-  const statement = enclosing(t, node, scope)
+  const statement = enclosing(t, node, namedAction && !member ? 0 : scope)
   const at = tsEdits.before(t, t.nodes[statement].start)
   const margin = tsEdits.indent(t, t.nodes[statement].start)
   const sameLine = at > 0 && t.text[at - 1] != "\n"
@@ -211,12 +211,25 @@ function declaration(t: tsNative.Source, target: Target, scope: int, given: stri
   const binding = `${prefix} ${name} = ${value}${semi}`
   let use = member ? `${staticMember ? tsNative.name(t, scope) : "this"}.${name}` : name
   if (parent.kind == "JsxAttribute" || parent.kind == "JsxElement" || parent.kind == "JsxFragment") use = `{${use}}`
+  if (namedAction && !member) {
+    for (let i = target.first; i != statement && i != 0; i = t.nodes[i].parent) {
+      const part = t.nodes[i]
+      const p = t.nodes[part.parent]
+      const arrow = p.kind == "ArrowFunction" && part.field == "body" && part.kind != "Block"
+      const single = ["thenStatement", "elseStatement", "statement"].includes(part.field) && part.kind != "Block"
+      if (!arrow && !single) continue
+      const pad = tsEdits.indent(t, p.start)
+      const revised = t.text.slice(part.start, n.start) + use + t.text.slice(n.end, part.end)
+      const inner = arrow ? `return ${revised}${semi}` : revised
+      return [tsEdits.replace(t, i, `{\n${pad}  ${binding}\n${pad}  ${inner}\n${pad}}`)]
+    }
+  }
   const decl = tsNative.ancestor(t, target.first, "VariableDeclaration")
   if (decl != 0 && t.nodes[t.nodes[decl].parent].children.length > 1 && encloses(t, decl, node)) {
     return [tsEdits.insert(t.nodes[decl].start, `${name} = ${value}, `), tsEdits.replace(t, target.first, use)]
   }
   if (parent.kind == "ExpressionStatement" && statement == n.parent) return [tsEdits.replace(t, n.parent, binding)]
-  const before = sameLine ? `${binding}${semi == "" ? ";" : ""} ` : `${margin}${binding}\n${member ? "\n" : ""}`
+  const before = `${sameLine ? "" : margin}${binding}\n${member ? "\n" : ""}`
   return [tsEdits.insert(at, before), tsEdits.replace(t, target.first, use)]
 }
 
@@ -289,7 +302,7 @@ function functionEdits(mut w: lspServerManager.World, t: tsNative.Source, target
   const block = body == 0 ? s : t.nodes[body]
   const close = root ? t.text.length : block.end - 1
   const at = tsEdits.before(t, close)
-  const margin = root ? "" : `${tsEdits.indent(t, s.start)}  `
+  const margin = root || at == close && tsNative.position(t, s.start).line == tsNative.position(t, close).line ? "" : `${tsEdits.indent(t, s.start)}  `
   const statement = enclosing(t, target.first, scope)
   const staticMember = member && tsEdits.modified(t, statement, "StaticKeyword")
   const modifiers = member ? `${js ? "" : "private "}${staticMember ? "static " : ""}` : ""

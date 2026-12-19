@@ -56,7 +56,7 @@ function selected(action: json.Value, intent: string): bool {
   }
 }
 
-function prepare(mut w: lspServerManager.World, choices: Choices, action: json.Value, given: string): opsPrepare.Prepared uses files, shell, network, clock fails lspServerManager.LspError {
+function prepare(mut w: lspServerManager.World, choices: Choices, action: json.Value, given: string, namedAction: bool): opsPrepare.Prepared uses files, shell, network, clock fails lspServerManager.LspError {
   const t = choices.source
   const target = choices.target
   const scope = wirecore.number(action, "nativeScope")
@@ -65,7 +65,7 @@ function prepare(mut w: lspServerManager.World, choices: Choices, action: json.V
   if (kind == "refactor.inline.variable") {
     changes = choices.inline
   } else if (kind == "refactor.extract.constant") {
-    changes = tsExtract.declaration(t, target, scope, given)
+    changes = tsExtract.declaration(t, target, scope, given, namedAction)
   } else if (kind == "refactor.extract.function") {
     changes = tsExtract.functionEdits(w, t, target, choices.refs, scope, given)
   } else if (kind == "refactor.extract.type" || kind == "refactor.extract.interface") {

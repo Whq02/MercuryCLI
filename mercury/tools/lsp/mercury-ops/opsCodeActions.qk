@@ -417,7 +417,7 @@ function opCodeActions(mut w: lspServerManager.World, env: opsTypes.OpEnv, targe
   const identity = actionIdentity(selected)
   let prepared = opsPrepare.refusedPrepare("")
   if (choices != null && wirecore.at(selected, "nativeScope") != null) {
-    prepared = tsRefactors.prepare(w, choices, selected, newName)
+    prepared = tsRefactors.prepare(w, choices, selected, newName, named != null)
   } else {
     const resolution = resolveActionEdit(w, env, selected, "")
     if (resolution.resolveFailure != "") {
