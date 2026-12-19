@@ -64,7 +64,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "review": return reviewCommand.call(command, args, chatting)
     case "rewind": return rewindCommand.call(chatting)
     case "run": return runCommand.call()
-    case "runs": return runsCommand.call()
+    case "runs": return runsCommand.call(args)
     case "samples": return samplesCommand.call(args, chatting)
     case "schedule": return saturnCommand.call(chatting)
     case "seats": return seatsCommand.call(args, chatting)

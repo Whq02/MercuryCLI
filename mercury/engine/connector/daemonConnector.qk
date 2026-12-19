@@ -1189,6 +1189,14 @@ function backgroundShell(id: string): connectorTypes.CrewmateControlReceiptV1 us
   return controlCarrier.sendEmptyDetailControl(id, "backgroundShell")
 }
 
+function stopAgent(id: string, agentId: string, note: string | null): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  return daemonVerbs.agentVerb(id, sessionVerbs.daemonAction("stopAgent"), agentId, note)
+}
+
+function resumeAgent(id: string, agentId: string, note: string | null): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  return daemonVerbs.agentVerb(id, sessionVerbs.daemonAction("resumeAgent"), agentId, note)
+}
+
 function queuedWords(id: string): string[] {
   const seat = seatOf(id)
   return seat == null ? [] : sends.queuedWords(seat.sends)

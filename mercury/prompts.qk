@@ -197,6 +197,8 @@ const SEAT_INTERRUPTED = "interrupted by the operator on its screen"
 
 const CREWMATE_RESUME_NOTE = "The operator resumed you from the crew view after a stop. Continue from where your transcript ends \u{2014} the work before the stop stands; do not redo it."
 
+function operatorResumeWords(description: string): string { return `Crewmate "${description}" resumed from the crew view \u{b7} it runs on under the same id` }
+
 const NO_REPORT = "the turn ended without a report"
 
 const TURN_FAILED = "the turn failed: the lead's terminal shows why"
