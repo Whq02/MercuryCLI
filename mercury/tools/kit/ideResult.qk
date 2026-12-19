@@ -18,14 +18,6 @@ function validation(e: tools.Refused): tool.Validation {
   return { today: e.why, text: model }
 }
 
-function emptyMessage(output: json.Value, value: string): string | null {
-  if (wirecore.text(output, "outcome") != "no-change" || wirecore.number(output, "resultCount") != 0) return null
-  for (const note of [ideResultWords.LSP_NO_CALL_HIERARCHY_ITEM, ideResultWords.LSP_NO_DEFINITION, ideResultWords.LSP_NO_DOCUMENT_SYMBOLS, ideResultWords.LSP_NO_HOVER, ideResultWords.LSP_NO_INCOMING_CALLS, ideResultWords.LSP_NO_OUTGOING_CALLS, ideResultWords.LSP_NO_REFERENCES, ideResultWords.LSP_NO_WORKSPACE_SYMBOLS]) {
-    if (value == note.today) return note.text
-  }
-  return null
-}
-
 function report(pair: Note): tool.Validation {
   return { today: pair.today, text: pair.text }
 }

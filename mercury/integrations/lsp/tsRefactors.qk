@@ -88,7 +88,7 @@ function prepare(mut w: lspServerManager.World, choices: Choices, action: json.V
     const raw = tsNative.code(t, value)
     changes.push(tsEdits.replace(t, scope, t.nodes[value].kind == "ObjectLiteralExpression" ? `(${raw})` : raw))
   }
-  if (changes.length == 0) return opsPrepare.refusedPrepare(prompts.LSP_REFACTOR_NO_MATCH)
+  if (changes.length == 0) return opsPrepare.refusedPrepare(ideLspWords.LSP_REFACTOR_NO_MATCH.today)
   let snapshots: Map<string, string> = new Map()
   snapshots.set(t.path, t.text)
   return { ok: true, files: [tsEdits.file(t, changes, false)], snapshots, reason: "" }
