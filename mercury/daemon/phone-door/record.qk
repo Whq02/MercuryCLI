@@ -83,6 +83,15 @@ function releaseDoorLock(held: HeldDoorLock) uses files {
   files.unlock(held.lock)
 }
 
+function unlistedWords(): string | null uses files, shell {
+  const members = profiles.familyHomes()
+  if (!members.some(member => member.offTheList)) return null
+  const listed = members.filter(member => !member.offTheList).sorted((a, b) => a.id - b.id)
+  const names = listed.map(row => row.name == `Profile ${row.id}` ? `profile ${row.id}` : `profile ${row.id} (${row.name})`)
+  const whose = names.length < 2 ? names.join("") : `${names.slice(0, names.length - 1).join(", ")} and ${names[names.length - 1]}`
+  return `This profile is not on the list of profiles, so the phone\u{2019}s door is not its to open: it is the door of ${whose}, and /phone off typed here still turns it off.`
+}
+
 function agreedOn(folder: string): bool uses files {
   const record = readDoorRecord(folder) catch {
     return false

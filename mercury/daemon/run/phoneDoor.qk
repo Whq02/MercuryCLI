@@ -102,7 +102,9 @@ function hostOf(rec: record.DoorRecord | null): record.DoorHost | null uses shel
   return host != null && host.pid != shell.self() && shell.alive(host.pid) ? host : null
 }
 
-function whose(host: record.DoorHost): string {
+function whose(host: record.DoorHost): string uses files, shell {
+  const member = profiles.familyHomes().find(row => row.home == host.home)
+  if (member != null) return `profile ${member.id}\u{2019}s Mercury daemon`
   return `the Mercury daemon of ${host.home}`
 }
 
@@ -234,8 +236,8 @@ function standby() uses files, shell, screen, network, clock, random, secrets {
   unclaim(null)
 }
 
-function keptElsewhere(host: record.DoorHost): Answer {
-  return { refused: `The phone\u{2019}s door is kept by the Mercury daemon of ${host.home} now: type /phone again.`, elsewhere: true, door: null, result: null }
+function keptElsewhere(host: record.DoorHost): Answer uses files, shell {
+  return { refused: `The phone\u{2019}s door is kept by ${whose(host)} now: type /phone again.`, elsewhere: true, door: null, result: null }
 }
 
 function servesThePlane(): bool uses files, shell, clock {
@@ -531,6 +533,8 @@ function ask(raw: Map<string, json.Value>): Answer uses files, shell, screen, ne
     const agreed = raw.get("agreed") ?? null
     const app = raw.get("app") ?? null
     const port = raw.get("port") ?? null
+    const unlisted = record.unlistedWords()
+    if (unlisted != null) return refused(unlisted)
     return open(agreed != null && agreed.kind == "bool" && agreed.bool, app != null && app.kind == "string" ? app.string : null, port != null && port.kind == "int" && port.int > 0 && port.int < 65536 ? port.int : null)
   }
   if (what == "close") {
@@ -623,8 +627,9 @@ function settle(startsServing: bool) uses files, shell, screen, network, clock, 
     return
   }
   const rec = knownRecord()
+  const unlisted = rec != null && rec.on && record.unlistedWords() != null
   if (door.isOpen()) {
-    if (rec == null || !rec.on || rec.agreedAt == null) {
+    if (rec == null || !rec.on || rec.agreedAt == null || unlisted) {
       say("the family\u{2019}s door record says the phone\u{2019}s door is off, so this daemon closes it")
       for (const sentence of stop("off", null)) say(sentence)
       door.phonesPaired(0)
@@ -632,6 +637,7 @@ function settle(startsServing: bool) uses files, shell, screen, network, clock, 
     }
     return
   }
+  if (unlisted) return
   if (rec == null || rec.agreedAt == null || !rec.on) {
     stopStandingBy()
     if (startsServing && rec != null && rec.offRequested) {

@@ -86,8 +86,12 @@ function normalizeHoldReason(raw: string | null): string | null {
 }
 
 function readConcourseDispatches(): Map<string, ConcourseDispatchRecordV1> uses files, shell {
+  return readConcourseDispatchesIn(controlSocket.daemonDir())
+}
+
+function readConcourseDispatchesIn(dir: string): Map<string, ConcourseDispatchRecordV1> uses files, shell {
   try {
-    const raw = json.parse<DispatchFileV1>(files.read(concourseDispatchesPath()))
+    const raw = json.parse<DispatchFileV1>(files.read(paths.join(filesPath.style(), dir, "concourse-dispatches.json")))
     if (raw.version != 1) {
       return new Map()
     }
@@ -750,8 +754,12 @@ function concourseControlOpsPath(): string uses files, shell {
 }
 
 function readConcourseControlOps(): Map<string, ConcourseControlOpRecordV1> uses files, shell {
+  return readConcourseControlOpsIn(controlSocket.daemonDir())
+}
+
+function readConcourseControlOpsIn(dir: string): Map<string, ConcourseControlOpRecordV1> uses files, shell {
   let ops: Map<string, ConcourseControlOpRecordV1> = new Map()
-  const text = files.read(concourseControlOpsPath()) catch {
+  const text = files.read(paths.join(filesPath.style(), dir, "concourse-control-ops.json")) catch {
     return ops
   }
   const raw = json.parse(text) catch {

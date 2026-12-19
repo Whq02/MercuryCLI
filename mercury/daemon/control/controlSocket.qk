@@ -2,7 +2,7 @@ const SUN_PATH_SAFE_MAX = 100
 
 failure ControlFolder { words: string }
 
-type RpcOptions = { timeoutMs?: int, path?: string, protoRetry?: bool, probe?: bool, knowHost?: bool, host?: operatorCaller.PeerProcess }
+type RpcOptions = { profileDir?: string, timeoutMs?: int, path?: string, protoRetry?: bool, probe?: bool, knowHost?: bool, host?: operatorCaller.PeerProcess }
 
 type Served = { serves: bool, working: int | null }
 
@@ -223,14 +223,18 @@ function reassertControlKey(key: string) uses files, shell {
   }
 }
 
-function readLiveControlKey(): string | null uses files, shell {
-  const key = files.read(controlKeyPath()) catch {
+function readKeyIn(dir: string): string | null uses files, shell {
+  const key = files.read(paths.join(filesPath.style(), dir, "control.key")) catch {
     return null
   }
   if (key.trim() == "") {
     return null
   }
   return key.trim()
+}
+
+function readLiveControlKey(): string | null uses files, shell {
+  return readKeyIn(daemonDir())
 }
 
 door function rememberedKey(): string {
@@ -397,8 +401,18 @@ function rpcOnce(line: string, timeoutMs: int, path: string, opts: RpcOptions): 
   return answeredBy == null ? reply : { ...reply, answeredBy }
 }
 
+function forMember(member: profiles.Member, asked: Map<string, json.Value>, timeoutMs: int): protocol.DaemonReply uses files, shell, network, clock {
+  if (member.own) return daemonControlRpc(asked, { timeoutMs })
+  const dir = paths.join(filesPath.style(), member.home, "daemon")
+  const sock = controlPathIn(dir) catch (e: ControlFolder) {
+    return protocol.refused("ENOCONN", e.words)
+  }
+  return daemonControlRpc(asked, { timeoutMs, path: sock, profileDir: dir, knowHost: false })
+}
+
 function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): protocol.DaemonReply uses files, shell, network, clock {
   const timeoutMs = opts.timeoutMs ?? 2000
+  const profileDir = opts.profileDir ?? null
   const op = protocol.text(asked, "op")
   const action = protocol.text(asked, "action")
   let path = opts.path ?? ""
@@ -413,19 +427,19 @@ function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): pro
     outbound.set("proto", { kind: "int", int: protoToStamp() })
   }
   if (authed) {
-    const key = controlKeyForStamp()
+    const key = profileDir == null ? controlKeyForStamp() : readKeyIn(profileDir) ?? ""
     if (key != "") {
       outbound.set("auth", { kind: "string", string: key })
     }
   }
   let reply = rpcOnce(framed(outbound), timeoutMs, path, opts)
-  if (!reply.ok && reply.code == "ENOCONN") {
+  if (profileDir == null && !reply.ok && reply.code == "ENOCONN") {
     noteUnreachable(clock.now())
   }
   if (authed && !reply.ok && reply.code == "EAUTH") {
-    const stale = rememberedKey()
-    rememberKey("")
-    const fresh = controlKeyForStamp()
+    const stale = protocol.text(outbound, "auth")
+    if (profileDir == null) rememberKey("")
+    const fresh = profileDir == null ? controlKeyForStamp() : readKeyIn(profileDir) ?? ""
     if (fresh != "" && fresh != stale) {
       outbound.set("auth", { kind: "string", string: fresh })
       reply = rpcOnce(framed(outbound), timeoutMs, path, opts)
@@ -433,9 +447,7 @@ function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): pro
   }
   const host = protocol.number(reply.fields, "host")
   if (!reply.ok && reply.code == "EREDIRECT" && host != null && host > 0) {
-    const door = predecessorSockPath(host) catch (e: ControlFolder) {
-      return protocol.refused("ENOCONN", e.words)
-    }
+    const door = predecessorSockPathOf(host, path)
     reply = rpcOnce(framed(outbound), timeoutMs, door, opts)
     if (!reply.ok && reply.code == "EREDIRECT") {
       const again = protocol.number(reply.fields, "host")

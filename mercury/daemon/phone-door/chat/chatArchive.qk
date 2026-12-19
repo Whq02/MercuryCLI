@@ -5,7 +5,7 @@ function archiveChat(from: machine.Conn, op: string, chat: string) uses files, s
     chatActs.receipt(from, op, chatActs.refused("no_such_chat"))
     return
   }
-  const reply = chatActs.control(from, sessionVerbs.daemonAction("archiveIdle"), name.session, { clientOpId: { kind: "string", string: chatActs.once(from, op) } })
+  const reply = chatActs.control(from, name.profile, sessionVerbs.daemonAction("archiveIdle"), name.session, { clientOpId: { kind: "string", string: chatActs.once(from, op) } })
   if (!reply.ok) {
     chatActs.receipt(from, op, chatActs.notDelivered(unavailable))
     return
