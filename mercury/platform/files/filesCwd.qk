@@ -1,7 +1,5 @@
 const QUOTED = regex.compile("[\"\\p{Cc}]", "u")
 
-const ASK = 5s
-
 let standing = ""
 let real = ""
 let seated: Map<string, string> = new Map()
@@ -12,6 +10,7 @@ door function known(): string {
 
 door function keep(folder: string) {
   standing = folder
+  real = ""
 }
 
 function getOriginalCwd(): string uses files, shell {
@@ -19,17 +18,22 @@ function getOriginalCwd(): string uses files, shell {
   if (had != "") {
     return had
   }
-  const windows = files.system() == "windows"
-  let folder = shell.env("PWD") ?? "."
-  try {
-    const said = shell.run(windows ? "cd" : "pwd", ASK)
-    const line = said.stdout.split("\r").join("").split("\n")[0]
-    if (said.code == 0 && paths.isAbsolute(windows ? "windows" : "posix", line)) {
-      folder = line
+  const absolute = files.realpath(".") catch {
+    return shell.env("PWD") ?? "."
+  }
+  const logical = shell.env("PWD") ?? ""
+  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  let folder = absolute
+  if (logical != absolute && paths.isAbsolute(style, logical)) {
+    try {
+      if (files.realpath(logical) == absolute) {
+        folder = logical
+      }
+    } catch (e: FileError) {
     }
-  } catch (e: shell.TimedOut | shell.NotStarted) {
   }
   keep(folder)
+  settle(absolute)
   return folder
 }
 
@@ -46,19 +50,10 @@ function physical(): string uses files, shell {
   if (had != "") {
     return had
   }
-  let folder = getOriginalCwd()
-  if (files.system() != "windows") {
-    try {
-      const said = shell.run("pwd -P", ASK)
-      const line = said.stdout.split("\n")[0]
-      if (said.code == 0 && paths.isAbsolute("posix", line)) {
-        folder = line
-      }
-    } catch (e: shell.TimedOut | shell.NotStarted) {
-    }
-  }
-  settle(folder)
-  return folder
+  const folder = getOriginalCwd()
+  const path = files.realpath(folder) catch { return folder }
+  settle(path)
+  return path
 }
 
 function inside(path: string): string | null uses files, shell {
