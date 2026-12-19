@@ -5,7 +5,7 @@ const SEAT_STARTING_WORDS = "initialising\u{2026}"
 
 type SeatSide = { counts: string[], words: string, after: string[] }
 
-function seatSideOf(facts: crewFacts.CrewmateFacts, nowMs: int): SeatSide {
+function seatSideOf(facts: crewFacts.CrewmateFacts, seat: boardStore.Seat | null, nowMs: int): SeatSide {
   if (facts.running) {
     let counts: string[] = []
     const context = crewFacts.crewTokensLabel(facts)
@@ -17,6 +17,10 @@ function seatSideOf(facts: crewFacts.CrewmateFacts, nowMs: int): SeatSide {
       counts.push(flow)
     }
     return { counts, words: crewFacts.crewPhaseWords(facts, nowMs) ?? (counts.length == 0 ? SEAT_STARTING_WORDS : ""), after: [] }
+  }
+  const wait = seat?.wait
+  if (facts.state == "landed" && seat != null && seat.state == "parked" && wait != null) {
+    return { counts: [], words: boardChat.parkedWords(boardStore.waitWords(wait.predicate)), after: [] }
   }
   const context = crewFacts.crewTokensLabel(facts)
   return { counts: [], words: crewFacts.crewTimeWords(facts, nowMs), after: context == null ? [] : [context] }

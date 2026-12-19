@@ -733,9 +733,22 @@ function noticeText(mut w: Walk, board: crew.Line[] | null, notice: systemNotice
     return
   }
   const blocks = tasks.length > 0 ? tasks : noticeRows.noticeOfText(said, true) ?? []
-  for (const block of blocks) {
-    w.rows.push({ kind: "task", at, delivered: null, block })
+  const replies: crew.Line[] = board == null || tasks.length == 0 ? [] : crew.hearing(said).filter(line => line.via == crew.VIA_REPLY)
+  for (let i = 0; i < blocks.length; i += 1) {
+    const reply = replies.length == blocks.length ? replies[i] : null
+    if (reply == null || !parkedRow(w, crew.origin(board ?? [], reply), at)) {
+      w.rows.push({ kind: "task", at, delivered: null, block: blocks[i] })
+    }
   }
+}
+
+function parkedRow(mut w: Walk, origin: crew.Line, at: int | null): bool {
+  const waiting = origin.waiting
+  if (origin.via != crew.VIA_REPLY || waiting == null) {
+    return false
+  }
+  w.rows.push({ kind: "crew", at: origin.at > 0 ? origin.at : at, name: origin.from, slot: w.slots.get(origin.from), words: boardChat.parkedWords(waiting), seat: "", blocker: false, fold: noticeRows.noticeLines(origin.text) })
+  return true
 }
 
 function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null, id: string = "", system: bool = false): bool {
@@ -835,10 +848,10 @@ function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | n
       continue
     }
     const at: int | null = origin.at > 0 ? origin.at : delivered
-    const waiting = origin.waiting
-    if (origin.via == crew.VIA_REPLY && waiting != null) {
-      w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: boardChat.parkedWords(waiting), seat: "", blocker: false, fold: noticeRows.noticeLines(line.text) })
-    } else if (origin.via == crew.VIA_REPLY || line.kind == crew.INTERRUPTED || line.kind == "stopped") {
+    if (parkedRow(w, origin, at)) {
+      continue
+    }
+    if (origin.via == crew.VIA_REPLY || line.kind == crew.INTERRUPTED || line.kind == "stopped") {
       w.rows.push({ kind: "task", at, delivered, block: line.from == "" ? noticeRows.summaryNoticeBlock(line.kind, line.text) : noticeRows.taskNoticeBlock(w.described.get(line.from) ?? line.described ?? line.from, noticeRows.taskStatusOf(line.kind), line.kept == true ? line.text : "", line.text) })
     } else {
       w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: origin.owner == true && origin.to.length > 0 ? `@${origin.to[0]} ${line.text}` : party.addressedWords(line.text, origin.to), seat: "", blocker: line.kind == "blocker", owner: origin.owner == true, cloud: origin.cloud })
